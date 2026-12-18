@@ -70,7 +70,8 @@ pub mod slot {
     pub const NEXT: u32 = 0x28;
     /// The step.
     pub const STEP: u32 = 0x34;
-    /// The velocity at entry, gravity taken off its vertical.
+    /// The velocity at entry, as `109a00` rewrites it through `ebx` when
+    /// the item rides a mover, gravity taken off its vertical.
     pub const OLD_VELOCITY: u32 = 0x38;
     /// The velocity along the normal.
     pub const ALONG: u32 = 0x44;
@@ -102,7 +103,8 @@ use slot::*;
 pub mod addr {
     /// `(object)`: the item's rest bookkeeping.
     pub const SETTLE: u32 = 0x0010_b360;
-    /// `esi` object, `edi` body `+88`; `(object, &push, 1)`: `al` adds the push.
+    /// `ebx` `&frame[38]` (it stores the velocity there), `esi` object,
+    /// `edi` body `+88`; `(object, &push, 1)`: `al` adds the push.
     pub const MOVE: u32 = 0x0010_9a00;
     /// `(flags, &start, &delta, ignore, -1, &record)`: `al` a hit.
     pub const QUERY: u32 = 0x0016_97c0;
@@ -252,7 +254,9 @@ async fn travel<H: FollowHost>(h: &mut H, s: &mut St) {
     h.write_u32(f + OLD_VELOCITY + 4, v[1]);
     h.write_u32(f + OLD_VELOCITY + 8, v[2]);
     h.write_u16(f + 0x7c, 0xffff);
-    let call = GuestCall::new(addr::MOVE).esi(object).edi(velocity).args([object, f + PUSH, 1]);
+    // `lea ebx, [esp+44h]` (`0x10b90a`): `109a00` stores the velocity it
+    // starts from through `ebx` (`0x109cc8`, `0x109d7b`) without setting it.
+    let call = GuestCall::new(addr::MOVE).ebx(s.ebx).esi(object).edi(velocity).args([object, f + PUSH, 1]);
     let moved = h.call("item follow 109a00", call).await.eax as u8;
 
     let k = h.f32_at(f + STEP);
@@ -340,3 +344,6 @@ async fn travel<H: FollowHost>(h: &mut H, s: &mut St) {
         s.eax = h.call("item follow bb950", GuestCall::new(addr::WAKE).eax(object).args([1, n])).await.eax;
     }
 }
+
+#[cfg(test)]
+mod tests;

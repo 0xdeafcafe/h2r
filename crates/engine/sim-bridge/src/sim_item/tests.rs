@@ -6,7 +6,7 @@
 //! calls of them too.
 
 use super::*;
-use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, fill, put, putf};
+use crate::lifted_diff::{Case, Pointee, Rng, STACK, Stub, Writes, check_balanced, fill, put, putf};
 
 /// The frame `0x10b850` keeps below its entry `ESP`.
 const F: u32 = STACK - follow::FRAME;
@@ -168,7 +168,8 @@ fn follow_case(rng: &mut Rng, f: u32) -> (Writes, Vec<Stub>) {
     let length = rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]);
     let stubs = vec![
         Stub::new(follow::addr::SETTLE, 1, 4, rng.next()),
-        Stub::new(follow::addr::MOVE, 3, 12, rng.pick(&[0, 1, 0x100])),
+        // `109a00` stores the velocity through `ebx`, which it never sets.
+        Stub { reads: &[(Pointee::Ebx, 12)], ..Stub::new(follow::addr::MOVE, 3, 12, rng.pick(&[0, 1, 0x100])) },
         Stub::new(follow::addr::QUERY, 6, 0x18, rng.pick(&[0, 1, 1, 1, 0x100])),
         Stub { xmm0: rng.pick(&WEIGHTS), ..Stub::new(contact::addr::WEIGH, 0, 0, rng.next()) },
         Stub::new(contact::addr::EFFECT, 8, 0x20, rng.next()),

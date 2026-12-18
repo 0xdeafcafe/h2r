@@ -52,7 +52,7 @@ body `+b8` (the waking mover):
 
 | Reader | Called from | Walk | Record it sees |
 |---|---|---|---|
-| `109a00` `(object: stack 0, ..)`, `ret 0c` | projectile update `f8de0` (`f8e52`); item update `10b4d0` → `10b850` | pre-physics | the previous tick's |
+| `109a00` `(object: stack 0, &displacement, flag)`, `ebx` the caller's velocity copy (stored through, never set), `ret 0c` | projectile update `f8de0` (`f8e52`); item update `10b4d0` → `10b850` | pre-physics | the previous tick's |
 | `109e00` (root ancestor's mover), `ret 0c` | biped update `dd360` → `e3700` | pre-physics | the previous tick's |
 | `109e00` | biped post-physics `dd990` → `e4680` → `e4770` | post-physics slot pass | this tick's (the early-mover pass ran first) |
 | `109e00` | barrel fire `104150` (from `fd910` → `fd980`), players `14e200`, AI `1e0fe0`, `1ed340`, `1a68a0`, `e7aa6` | post-physics step 3 for weapons; others outside the walks | this tick's |

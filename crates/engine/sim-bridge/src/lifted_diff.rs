@@ -89,11 +89,14 @@ pub struct Stub {
     pub reads: &'static [(Pointee, u32)],
 }
 
-/// Where a [`Stub::reads`] pointer is: a stack argument, or `edx`.
+/// Where a [`Stub::reads`] pointer is: a stack argument, `edx` or `ebx`.
+/// A register the typed call does not set fails the case: the callee
+/// would go through whatever the register held.
 #[derive(Clone, Copy, Debug)]
 pub enum Pointee {
     Arg(usize),
     Edx,
+    Ebx,
 }
 
 /// One scripted call of a [`Stub`]: its `eax` and the word it writes.
@@ -314,6 +317,7 @@ fn run(
                     let at = match p {
                         Pointee::Arg(i) => word(&mut ram, esp + 4 + 4 * i as u32),
                         Pointee::Edx => cpu.gpr[2],
+                        Pointee::Ebx => cpu.gpr[3],
                     };
                     let mut b = vec![0; len as usize];
                     ram.read(at, &mut b).unwrap_or_else(|e| panic!("{name}: {:#x} reads {at:#x}: {e:?}", stub.target));
@@ -396,6 +400,7 @@ fn run(
                     let at = match p {
                         Pointee::Arg(i) => c.args[i],
                         Pointee::Edx => c.edx.unwrap_or_else(|| panic!("{name}: {:#x} reads through an edx the call does not set", c.target)),
+                        Pointee::Ebx => c.ebx.unwrap_or_else(|| panic!("{name}: {:#x} reads through an ebx the call does not set", c.target)),
                     };
                     mem.bytes(at, len as usize).unwrap_or_else(|e| panic!("{name}: {:#x} reads {at:#x}: {e:?}", c.target))
                 })

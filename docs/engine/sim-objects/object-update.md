@@ -566,7 +566,7 @@ flowchart LR
 
 | Step | What it does |
 |---|---|
-| Move | velocity `+88` to the frame; `109a00`; gravity off the vertical unless definition `+bc` bit 2 |
+| Move | velocity `+88` to the frame; `109a00` with `ebx` the frame's copy (`+38`), which it rewrites when the item rides a mover; gravity off the vertical unless definition `+bc` bit 2 |
 | Query | `1697c0` from `+64` along velocity times the step; J's record at the frame's `+58` |
 | Contact | every hit: `10c880` weighs the velocity (`1201a0`), plays the definition's effect `+58` (`188180`) and sound `+100` (`1895f0`) at a third of it, clamped to `0..1` |
 | Bounce | velocity plus the normal times `-v.n * -1.4` or `-1.8` (cap 15 off ground); a structure surface with flag bit 5 adds its direction (`181db0`); the next position from `168f40` |
