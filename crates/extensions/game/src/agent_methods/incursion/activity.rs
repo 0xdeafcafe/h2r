@@ -4,6 +4,8 @@ use super::{Plan, Point, Sequence};
 use crate::markers_world::{self, IncursionKind as Kind, IncursionMarker as Marker};
 use serde::{Deserialize, Serialize};
 
+mod protect;
+
 #[derive(Debug, Copy, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Activity {
@@ -11,6 +13,7 @@ pub(super) enum Activity {
     Territory,
     Officer,
     Stores,
+    Protect,
     Controls,
     Relic,
 }
@@ -27,6 +30,7 @@ impl super::Encounter {
             Some(Activity::Territory) => "Route open. Hold territory as two guards fall for Merit.",
             Some(Activity::Officer) => "Route open. Kill the marked officer for Merit.",
             Some(Activity::Stores) => "Route open. Defeat the guards assigned to stores for Merit.",
+            Some(Activity::Protect) => "Route open. Protect the Marine from the strike team for Merit.",
             Some(Activity::Controls) => {
                 "Route open. Kill the officer and use the controls for Merit."
             }
@@ -47,6 +51,12 @@ impl Activity {
             && plan.squad_size >= 6
             && match self {
                 Self::Territory => plan.sequence == Sequence::Either,
+                Self::Protect => {
+                    plan.deck[1].abs() == 56.
+                        && plan.squad_size >= 12
+                        && plan.sequence == Sequence::Single
+                        && plan.objective == super::Zone::Deck
+                }
                 Self::Relic => {
                     plan.deck[1].abs() == 56.
                         && plan.sequence == Sequence::Relay
@@ -103,6 +113,8 @@ fn area(plan: &Plan, territory: bool) -> Marker {
 
 #[derive(Default, Serialize)]
 pub(super) struct State {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    defense: Option<protect::Defense>,
     pub progress: u32,
     pub goal: u32,
     pub occupied: bool,
@@ -214,6 +226,11 @@ impl State {
     ) -> bool {
         use crate::rules::feature::{incursion_control, incursion_target};
         let result = match task {
+            Activity::Protect => {
+                return self.protect(crew.defense(), player, |remaining, total| {
+                    incursion_target(plan.index, remaining, total)
+                });
+            }
             Activity::Controls => {
                 let officer = crew.officer();
                 let confirmed = incursion_target(plan.index, u8::from(officer.is_some()), 1);
@@ -279,6 +296,9 @@ impl State {
         pos: Option<Point>,
         carrying: bool,
     ) -> Option<crate::hud_kit::IncursionObjective> {
+        if plan.activity == Some(Activity::Protect) {
+            return self.protection_guidance(pos);
+        }
         let (text, label, at) = if plan.activity == Some(Activity::Relic) {
             if carrying {
                 ("Optional - Extract the relic", "Extraction", plan.yard)
@@ -312,7 +332,7 @@ impl State {
                     ("Optional - Clear the controls", "Controls")
                 }
                 Activity::Controls => ("Optional - Hold Action to activate", "Controls"),
-                Activity::Relic => unreachable!("relic guidance above"),
+                Activity::Protect | Activity::Relic => unreachable!("dedicated guidance above"),
             };
             (text, label, self.target.unwrap_or(plan.deck))
         };
@@ -353,6 +373,9 @@ mod tests {
             plan.intel = route.intel.last().copied();
             plan.guide_walk = Some(route.intel);
         }
+        if task == Activity::Protect {
+            plan.squad_size = 12;
+        }
         plan
     }
 
@@ -366,6 +389,7 @@ mod tests {
             (Territory, "Hold territory as two guards fall"),
             (Officer, "Kill the marked officer"),
             (Stores, "Defeat the guards assigned to stores"),
+            (Protect, "Protect the Marine from the strike team"),
             (Controls, "Kill the officer and use the controls"),
             (Relic, "Carry the relic back to the yard"),
         ] {

@@ -251,6 +251,10 @@ clearance on the same tick.
 least six defenders. The [encounter matrix](../../apps/studio/incursion-encounters.md)
 sets out each win condition and its base Merit.
 
+On either coast, `protect` requires `single`, the deck objective and 12 or 13 defenders.
+The escort is `challenge.target`. The `challenge.defense` record reports
+`engaged`, `failed` and the nearest live `attacker` position.
+
 Status echoes `activity` and reports `challenge` with `target`, `occupied`,
 `contested`, `progress`, `goal`, `acknowledged` and `flag`. Progress counts
 verified losses. The rules VM must acknowledge the result before payment.

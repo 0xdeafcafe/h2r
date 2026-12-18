@@ -275,8 +275,14 @@ impl Run {
             request.as_object_mut().unwrap().remove("convoy");
             request.as_object_mut().unwrap().remove("outpost");
             request.as_object_mut().unwrap().remove("carrier");
-            // The revealed task stays stable on approach. Change only a
-            // scheduled pass, never enable aircraft in a ground-only run.
+            // Protection needs the full coastal roster. The officer is
+            // still present in the retained six and uses the same deck walk.
+            if request["activity"] == "protect"
+                && plan.squad_size < super::activities::PROTECT_DEFENDERS
+            {
+                request["activity"] = json!("officer");
+            }
+            // Change only a scheduled pass, never enable aircraft in a ground-only run.
             if self.director.is_some() && plan.design.environment.is_some() {
                 super::air_request(request, plan, self.pacing, false);
             }
@@ -286,9 +292,13 @@ impl Run {
         state.info["pacing"] = json!(self.pacing);
         state.info["current"] = json!(self.current);
         state.info["response"] = json!(response);
+        if let Some((_, request)) = &self.awaiting_crew {
+            state.info["activity"] = request["activity"].clone();
+        }
+        let activity = state.info["activity"].clone();
         state.record(
             json!({"kind":"pacing_changed","index":self.index,"tick":tick,
-            "reason":reason,"response":response,"vitality":vitality,"staged":staged,
+            "reason":reason,"response":response,"vitality":vitality,"staged":staged,"activity":activity,
             "squad_size":self.current.as_ref().map(|plan| plan.squad_size)}),
         );
     }
@@ -610,6 +620,60 @@ mod tests {
             .for_each(|actor| actor.alive = false);
         tempo.sample(&sample(116), healthy, Some(&no_crew));
         assert_eq!(tempo.response, Pacing::Hold);
+    }
+
+    #[test]
+    fn staged_protection_becomes_an_officer_on_recovery_before_start() {
+        use super::super::{MAX_INDEX, MenuOptions, activities, place};
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            dir: dir.path().to_owned(),
+            ..Default::default()
+        };
+        let shared = Arc::new(Mutex::new(State::new(&config).unwrap()));
+        let mut run = Run::new(17, &config).unwrap();
+        run.native = true;
+        run.index = MAX_INDEX + 1;
+        let mut plan = Plan::default();
+        plan.design.environment = Some(place::Environment::Island);
+        plan.design.scale = place::Scale::Wide;
+        plan.design.shape = Some([128; 8]);
+        plan.squad_size = defenders(plan.design.scale, Pacing::Hold);
+        let task = activities::select(
+            MenuOptions::default(),
+            run.index,
+            &mut plan,
+            Pacing::Hold,
+            true,
+            false,
+        );
+        assert_eq!(task, Some("protect"));
+        shared.lock().unwrap().info["activity"] = json!(task);
+        run.awaiting_crew = Some((
+            NativeEncounter {
+                index: run.index,
+                site: 2,
+                commit: 11,
+                generation: 7,
+                landings: vec![[0.; 3]; usize::from(plan.squad_size) + 1],
+                placement: None,
+                roster: None,
+            },
+            json!({"activity":task,"squad_size":plan.squad_size,"sequence":plan.sequence,
+                "objective":plan.objective,"native":{"site":2,"commit":11}}),
+        ));
+        run.current = Some(plan);
+        let mut death = sample(600);
+        death.dead = true;
+        run.adapt(&shared, &death, None);
+        let (owned, request) = run.awaiting_crew.unwrap();
+        assert_eq!(owned.landings.len(), 7);
+        assert_eq!(request["native"]["site"], 2);
+        assert_eq!(request["squad_size"], 6);
+        assert_eq!(request["sequence"], "single");
+        assert_eq!(request["objective"], "deck");
+        assert_eq!(request["activity"], "officer");
+        assert_eq!(shared.lock().unwrap().info["activity"], "officer");
     }
 
     #[test]

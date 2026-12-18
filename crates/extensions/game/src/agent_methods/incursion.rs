@@ -884,6 +884,8 @@ impl Encounter {
                 crate::rules::feature::bank_merit(body.player as u8, delta);
                 let title = if self.plan.activity == Some(activity::Activity::Controls) {
                     "Controls activated"
+                } else if self.plan.activity == Some(activity::Activity::Protect) {
+                    "Marine protected"
                 } else if self.plan.activity == Some(activity::Activity::Relic) {
                     "Relic extracted"
                 } else if self.plan.optional_challenge() {

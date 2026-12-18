@@ -361,6 +361,52 @@ impl Roster {
             .map(|m| m.position)
     }
 
+    #[cfg(feature = "rules")]
+    fn defense_marine(&self, count: u8) -> Option<Point> {
+        // Only a complete, settled mainland placement establishes the roles.
+        // A transfer can change a squad's orders, never a post's identity.
+        let placed = self.placement.as_deref()?;
+        if !(12..=MAX_DEFENDERS as u8).contains(&count)
+            || placed.len() != 1 + usize::from(count)
+            || self.members.len() != placed.len()
+        {
+            return None;
+        }
+        for (i, (original, current)) in placed.iter().zip(&self.members).enumerate() {
+            if (original.slot, original.actor, original.unit)
+                != (current.slot, current.actor, current.unit)
+                || !current.position.iter().all(|v| v.is_finite())
+            {
+                return None;
+            }
+            if orders::duty(count, i) == orders::Duty::Strike
+                && (!current.opposed_to_player || current.role != "defender" || current.driver_of.is_some())
+            {
+                return None;
+            }
+        }
+        let marine = &self.members[0];
+        (marine.alive && marine.role == "crew" && !marine.opposed_to_player && marine.class_row == 1)
+            .then_some(marine.position)
+    }
+
+    #[cfg(feature = "rules")]
+    fn defense(&self, count: u8) -> Option<(Point, Vec<(usize, Point)>, u8)> {
+        let marine = self.defense_marine(count)?;
+        let mut living = Vec::with_capacity(3);
+        let mut total = 0;
+        for (i, member) in self.members.iter().enumerate() {
+            if orders::duty(count, i) == orders::Duty::Strike {
+                total += 1;
+                if member.alive {
+                    living.push((i, member.position));
+                }
+            }
+        }
+        // An empty living list is evidence of a clear only after deployment.
+        (2..=3).contains(&total).then_some((marine, living, total))
+    }
+
     fn stores_alive(&self) -> usize {
         if self.placement.is_none() {
             return 0;
@@ -856,6 +902,14 @@ impl Native {
         self.job.roster().members.iter().any(|m| m.alive && !m.opposed_to_player)
     }
 
+    #[cfg(feature = "rules")]
+    pub fn defense(&self) -> Option<(Point, Vec<(usize, Point)>, u8)> {
+        if !self.activated || self.failure.is_some() || self.job.cancelled.load(Ordering::Acquire) {
+            return None;
+        }
+        self.job.roster().defense(self.job.defenders)
+    }
+
     pub fn assigned(&self) -> u8 {
         garrison(self.job.defenders)
     }
@@ -911,7 +965,7 @@ impl Native {
             #[cfg(feature = "rules")]
             traffic: convoy::Control::default(),
             #[cfg(feature = "rules")]
-            squads: orders::Squads::new(p.squad_size),
+            squads: orders::Squads::new(p.squad_size, p.activity == Some(super::activity::Activity::Protect)),
             #[cfg(feature = "rules")]
             reinforcement: reinforcement::Response::new(p),
             pending: Some(pending),
@@ -1603,6 +1657,55 @@ mod tests {
         });
         sample_members(&m, &mut roster, intent, true).unwrap();
         (m, pool, units, roster)
+    }
+
+    #[test]
+    #[cfg(feature = "rules")]
+    fn defense_requires_the_original_marine_and_tracks_only_settled_strike_posts() {
+        let intent = plan().native.unwrap();
+        for count in [11u8, 12, 13] {
+            let (mut m, _, _, members) = active_roster::<14>();
+            let members = members[..=usize::from(count)].to_vec();
+            let mut r = Roster {
+                attempted: members.iter().map(|a| (a.slot, a.squad)).collect(),
+                members,
+                ..Default::default()
+            };
+            assert!(r.defense(count).is_none());
+            r.sample(&m, intent, 1, 0, count).unwrap();
+            if count == 11 {
+                assert!(r.defense(count).is_none());
+                continue;
+            }
+            // A passing driver and a live reinforcement cannot pad the group.
+            r.members[4].driver_of = Some(42);
+            r.reserve.members.push(r.members[11].clone());
+            let marine = [289., 23., 4.];
+            Object::at(0x3_0000).set(&mut m, Object::POSITION, marine).unwrap();
+            Object::at(0x3_b000).set(&mut m, Object::POSITION, [293., 23., 4.2]).unwrap();
+            r.sample(&m, intent, 1, 0, count).unwrap();
+            let mut living = vec![(11, [293., 23., 4.2]), (12, intent.post(12))];
+            if count == 13 {
+                living.push((13, intent.post(13)));
+            }
+            assert_eq!(r.defense(count), Some((marine, living, count - 10)));
+            let mut lost = r.clone();
+            lost.members.pop();
+            assert!(lost.defense(count).is_none());
+            let mut stale = r.clone();
+            stale.members[0].actor ^= 1 << 16;
+            assert!(stale.defense(count).is_none());
+            for i in 11..=count {
+                Object::at(0x3_0000 + u32::from(i) * 0x1000)
+                    .set(&mut m, Object::DAMAGE_FLAGS, object::DEPLETED)
+                    .unwrap();
+            }
+            r.sample(&m, intent, 1, 0, count).unwrap();
+            assert_eq!(r.defense(count), Some((marine, Vec::new(), count - 10)));
+            Object::at(0x3_0000).set(&mut m, Object::DAMAGE_FLAGS, object::DEPLETED).unwrap();
+            r.sample(&m, intent, 1, 0, count).unwrap();
+            assert!(r.defense(count).is_none());
+        }
     }
 
     #[test]

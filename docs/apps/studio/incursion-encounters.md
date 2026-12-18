@@ -23,6 +23,7 @@ The player must be alive for an award.
 | Activity | Where to look | What counts | What can go wrong | Base |
 |---|---|---|---|---:|
 | Officer | Marked Elite on the upper landing | That specific Elite falls | Killing the other Elites leaves the target alive | 200 |
+| Protect the Marine | Wide coastal return, near the escort | Repel the advancing strike team and keep the Marine alive | A lost Marine or a clear from outside the fight leaves the road open without Merit | 200 |
 | Activate controls | Gorge gallery | Defeat the officer, clear the console and hold Action on foot for one second | Releasing Action, moving away or renewed contest interrupts the hold | 200 |
 | Extract relic | Island temple, below the landing | Take the relic and carry it back to the yard | The first pickup calls pursuit. Recover a dropped flag or retake virtual intel after death | 300 |
 | Clear the stores | Lower room | All guards posted to the room fall, even if they move | Walking into an empty room while the guards are outside earns nothing | 200 |
@@ -158,6 +159,16 @@ candidate and the routes to the pier, stores and return road.
 The [coastal gateway](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/architecture.rs)
 recesses both sides of the arch to clear the turret and leave the centre
 of the landing open. The gunner faces down the approach ramp.
+
+On selected returns to a wide seafront or island, the Director can offer
+[Marine defense](../../../crates/extensions/game/src/agent_methods/incursion/activity/protect.rs).
+The player must join the Marine within 16 world units. The attack counts
+when a member of the original strike team advances at least one world unit
+towards the Marine’s starting position and comes within 16 units of the Marine.
+
+The player must stay nearby for the final loss and the rules confirmation.
+The convoy, patrol and reinforcements never substitute for the two or three
+attackers. Relief before deployment changes the offer to an officer hunt.
 
 The [crossing](../../../crates/extensions/game/src/agent_methods/incursion/native/pickups/crossing.rs)
 gives an outbound driver a second marker at the island landing.
@@ -303,6 +314,5 @@ These rows describe design options. They are outside the playable pool.
 |---|---|---|---|
 | Veteran hunt | Pick a fight with a distinct higher-tier leader | Escort guards protect that actor | Verified loss of the named veteran, with a separate character definition |
 | Call an airstrike | Capture a support console and spend a charge | A game support event affects a marked hostile group | Confirm the event and its outcome. A flyover alone earns nothing |
-| Defend a position | Choose to protect a Marine or a cache | A visible attacking group crosses a connected approach | The assault actually arrives, the defenders repel it and the protected target survives |
 | Territory chain | Take either of two numbered positions | Survivors contest the other point via a connected route | Win both contested fights in either order. The through road stays open |
 | Rescue and escort | Free an ally in the stores | The ally follows a validated route back to safety | The rescued actor reaches safety alive. Requires a connection out of the lower room |

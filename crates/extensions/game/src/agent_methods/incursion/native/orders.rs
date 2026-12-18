@@ -71,6 +71,7 @@ pub(super) fn initial(count: u8, i: usize) -> Target {
 
 #[derive(Default)]
 struct Contact {
+    protect: bool,
     officer_lost: Option<u64>,
     last_seen: Option<u64>,
     strike: bool,
@@ -87,7 +88,7 @@ impl Contact {
         }
         // Already deployed guards react to a real loss. Never attach a
         // second response to a single death, or pile on a new wave.
-        if near && count >= 12 && !hurt && self.officer_lost.is_none() {
+        if !self.protect && near && count >= 12 && !hurt && self.officer_lost.is_none() {
             self.strike = true;
         }
         if near
@@ -98,6 +99,22 @@ impl Contact {
         {
             self.avenge = true;
         }
+    }
+
+    fn strike_target(&mut self, player: Option<Point>, marine: Option<Point>, hurt: bool) -> Option<Point> {
+        if !self.protect {
+            return player;
+        }
+        // Commit the resident strike only once the player reaches the
+        // Marine. Losing health after contact doesn't recall the group.
+        if marine.is_none() {
+            self.strike = false;
+        }
+        let (player, marine) = player.zip(marine)?;
+        if !hurt && distance2(player, marine) <= 16. * 16. {
+            self.strike = true;
+        }
+        self.strike.then_some(marine)
     }
 }
 
@@ -115,11 +132,11 @@ pub(super) struct Squads {
 }
 
 impl Squads {
-    pub fn new(count: u8) -> Self {
+    pub fn new(count: u8, protect: bool) -> Self {
         Self {
             patrol: Column::new(Mode::Patrol, Area::Approach),
             transit: Column::new(Mode::Transit, Area::Landing),
-            contact: Contact::default(),
+            contact: Contact { protect, ..Default::default() },
             strike: Chase::default(),
             revenge: Chase::default(),
             responders: [false; MAX_DEFENDERS + 1],
@@ -165,7 +182,7 @@ impl Squads {
         for duty_needed in [Duty::Patrol, Duty::Guard, Duty::Strike] {
             for i in 2..=usize::from(count) {
                 if duty(count, i) == duty_needed
-                    && !(duty_needed == Duty::Strike && self.contact.strike)
+                    && !(duty_needed == Duty::Strike && (self.contact.strike || self.contact.protect))
                     && !matches!(self.applied[i], Target::Attack(_))
                     && available(i)
                 {
@@ -194,10 +211,20 @@ impl Squads {
         }
     }
 
+    fn strike_order(&self, i: usize) -> Target {
+        if self.contact.protect {
+            // Attack also calls see_players. This is a movement order
+            // towards the escort; native perception decides whom to fire at.
+            self.strike.target.map_or(self.applied[i], Target::Calm)
+        } else {
+            self.strike.order(i, self.applied[i])
+        }
+    }
+
     pub fn advance(&mut self, m: &dyn GuestMemory, job: &Job, calls: &Shared, tick: u64) {
         let free = self.drain();
         let count = job.defenders;
-        let (patrol, transit, leader) = {
+        let (patrol, transit, leader, marine) = {
             let r = job.roster();
             let positions = |role| {
                 r.members
@@ -216,6 +243,11 @@ impl Squads {
                 positions(Duty::Patrol),
                 positions(Duty::Transit),
                 r.officer().is_some(),
+                if self.contact.protect {
+                    r.defense_marine(count).filter(|&p| column::contact(job.intent, p))
+                } else {
+                    None
+                },
             )
         };
         self.transit.observe(tick, job.intent, &transit);
@@ -233,6 +265,7 @@ impl Squads {
         self.stand_down(tick);
         self.contact
             .observe(tick, count, leader, player.is_some(), hurt);
+        let strike_target = self.contact.strike_target(player, marine, hurt);
         if self.contact.avenge && !decided {
             let r = job.roster();
             self.mobilize(count, |i| {
@@ -262,7 +295,7 @@ impl Squads {
             if self.contact.strike {
                 self.strike.observe(
                     job.intent,
-                    player,
+                    strike_target,
                     walking().filter(|(i, _)| !responding[*i] && duty(count, *i) == Duty::Strike),
                 );
             }
@@ -281,7 +314,7 @@ impl Squads {
         for i in 1..=usize::from(count) {
             let desired = match self.task(count, i) {
                 Duty::Patrol => Target::Calm(self.patrol.target()),
-                Duty::Strike if self.contact.strike => self.strike.order(i, self.applied[i]),
+                Duty::Strike if self.contact.strike => self.strike_order(i),
                 Duty::Retaliation => self.revenge.order(i, self.applied[i]),
                 Duty::Guard | Duty::Strike => initial(count, i),
                 _ => continue,
@@ -372,6 +405,48 @@ impl Squads {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protection_moves_the_strike_to_the_marine_without_radioing_the_player() {
+        for y in [-56., 56.] {
+            let w = Intent {
+                site: Some(1),
+                commit: 1,
+                generation: 1,
+                start: [351., y, 4.],
+                deck: [402., y, 11.],
+                formation: 0,
+            };
+            let mut squads = Squads::new(13, true);
+            // The player is uphill of the responders, the Marine downhill.
+            let player = Some([366., y, 6.]);
+            let marine = Some(w.start);
+            let pair = [(11, [360., y, 5.]), (12, [362., y, 5.5])];
+            squads.contact.observe(1, 13, true, true, false);
+            assert_eq!(squads.contact.strike_target(Some(w.deck), marine, false), None);
+            assert_eq!(squads.contact.strike_target(player, marine, true), None);
+            squads.contact.observe(2, 13, false, true, false);
+            squads.mobilize(13, |i| i >= 11);
+            assert!(!squads.responders.contains(&true));
+            let target = squads.contact.strike_target(player, marine, false);
+            assert_eq!(target, marine);
+            squads.strike.observe(w, target, pair.into_iter());
+            assert_eq!(squads.strike_order(11), Target::Calm(Area::Approach));
+            assert_eq!(squads.strike_order(12), Target::Calm(Area::Approach));
+            assert_eq!(squads.contact.strike_target(player, marine, true), marine);
+            assert_eq!(squads.contact.strike_target(None, marine, false), None);
+            assert_eq!(squads.contact.strike_target(player, None, false), None);
+            assert!(!squads.contact.strike);
+
+            let mut normal = Squads::new(13, false);
+            normal.contact.observe(1, 13, true, true, false);
+            let target = normal.contact.strike_target(player, marine, false);
+            assert_eq!(target, player);
+            normal.strike.observe(w, target, pair.into_iter());
+            assert_eq!(normal.strike_order(11), Target::Attack(Area::Landing));
+        }
+    }
+
     #[test]
     fn ridge_strike_closes_uphill_before_a_single_radio_sighting() {
         let w = Intent {
@@ -409,7 +484,7 @@ mod tests {
 
     #[test]
     fn losing_contact_releases_both_teams_without_a_second_revenge_wave() {
-        let mut squads = Squads::new(12);
+        let mut squads = Squads::new(12, false);
         squads.contact.observe(1, 12, true, true, false);
         squads.contact.observe(2, 12, false, true, false);
         squads.contact.observe(62, 12, false, true, false);
@@ -467,14 +542,14 @@ mod tests {
 
     #[test]
     fn losing_the_patrol_with_the_officer_calls_only_surviving_local_guards() {
-        let mut squads = Squads::new(10);
+        let mut squads = Squads::new(10, false);
         squads.mobilize(10, |i| i > 3);
         assert_eq!(squads.task(10, 10), Duty::Retaliation);
         assert_eq!(squads.responders.iter().filter(|&&b| b).count(), 1);
-        let mut empty = Squads::new(9);
+        let mut empty = Squads::new(9, false);
         empty.mobilize(9, |i| i > 3);
         assert!(!empty.responders.contains(&true));
-        let mut busy = Squads::new(12);
+        let mut busy = Squads::new(12, false);
         busy.applied[11] = Target::Attack(Area::Approach);
         busy.mobilize(12, |i| i > 3);
         assert_eq!(busy.task(12, 11), Duty::Strike);
@@ -484,7 +559,7 @@ mod tests {
 
     #[test]
     fn officer_loss_redirects_patrol_once_and_hurt_players_get_time() {
-        let mut squads = Squads::new(12);
+        let mut squads = Squads::new(12, false);
         squads.contact.observe(1, 12, true, false, false);
         assert!(!squads.contact.strike);
         squads.contact.observe(5, 12, true, true, false);
