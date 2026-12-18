@@ -291,10 +291,18 @@ from the short pier inlet. The coast requires all 18 near-shore tiles
 and dry land on three sides. Its seaward edge meets the shared offshore
 sheet at |y| = 96 with matching positions and texture coordinates.
 
+Inland banks also use sand. The terrain renderer closes exposed faces
+toward the ocean only on banks where sand reaches the outer row of
+cells. Sand along the gorge alone leaves these faces open.
+
 The island, seafront and short pier share `agent_proto::hot::SEA_LEVEL`
 at world z = 0 on both banks in every slot. The generator and water pass
 use the same `COAST_BOUNDS` for the two full coasts. The ocean has longer
 wind streaks and a bluer deep tint. The inland gorge river sits at −5.5.
+
+The generated river samples shadows, ripple displacement and distance fade
+every two world units along both axes. Both ripple layers follow curved
+texture coordinates, while impacts stay at their world positions.
 
 The ocean uses `water::COAST_LOOK` on both sides of the mesh seam. The
 water pass projects the distance to the unbent scene onto the vertical

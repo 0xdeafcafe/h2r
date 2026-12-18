@@ -101,14 +101,37 @@ fn ocean_mesh(sheet: &mut Surface) {
         y += 16.;
     }
     ys.push(hi[1]);
+    mesh(sheet, &xs, &ys, ocean_uv);
+}
+
+// The river's four original corners are all far from a wader. Sample
+// shadow, contact displacement and the distance fade along the channel.
+// Shear both ripple layers with the current. Contact UVs stay in world XY.
+fn river_mesh(sheet: &mut Surface) {
+    let (lo, hi) = sheet.bounds().unwrap();
+    let axis = |k: usize| {
+        let n = ((hi[k] - lo[k]) / 2.).ceil() as usize;
+        let mut points: Vec<_> = (0..n).map(|i| lo[k] + 2. * i as f32).collect();
+        points.push(hi[k]);
+        points
+    };
+    mesh(sheet, &axis(0), &axis(1), |x, y| {
+        let along = x + 0.38 * (0.17 * x + 0.29 * y).sin();
+        let across = y + 0.65 * (0.21 * x + 0.09 * y).sin() + 0.18 * (0.59 * x - 0.37 * y).sin();
+        [along * authored::UV_PER_UNIT, across * authored::UV_PER_UNIT]
+    });
+}
+
+fn mesh(sheet: &mut Surface, xs: &[f32], ys: &[f32], uv: impl Fn(f32, f32) -> [f32; 2]) {
     let mut vertex = sheet.vertices[0];
     sheet.vertices.clear();
     sheet.triangles.clear();
     let stride = xs.len() as u32;
-    for (r, y) in ys.into_iter().enumerate() {
+    for (r, &y) in ys.iter().enumerate() {
         for (c, &x) in xs.iter().enumerate() {
-            vertex.position = [x, y, SEA_LEVEL];
-            vertex.uv = ocean_uv(x, y);
+            vertex.position[0] = x;
+            vertex.position[1] = y;
+            vertex.uv = uv(x, y);
             let i = sheet.vertices.len() as u32;
             sheet.vertices.push(vertex);
             if r > 0 && c > 0 {
@@ -133,7 +156,8 @@ impl Inlets {
         let only_inlets = pack.surfaces.is_empty();
         let mut doc = authored::Doc::default();
         let mut placed = 0;
-        let mut coast_start = pack.surfaces.len();
+        let first = pack.surfaces.len();
+        let mut coast_start = first;
         for i in 0..COUNT {
             let b = bounds(i);
             if pack
@@ -180,6 +204,12 @@ impl Inlets {
             // Stretch the main ripple along the long axis of both cuts.
             // The crossing layer keeps its smaller, independent scale.
             p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.43, 0.79]);
+        }
+        // Leave authored surfaces alone, even at matching bounds.
+        for sheet in pack.surfaces.iter_mut().take(coast_start).skip(first) {
+            if sheet.vertices.first().is_some_and(|v| v.position[2] < SEA_LEVEL) {
+                river_mesh(sheet);
+            }
         }
         // The ocean shares the reflection and ripple maps with the gorge.
         // The small pool ripples disappear into the distance on the drive.
@@ -557,6 +587,28 @@ mod tests {
                 grid.heights[row * SAMPLES + 12] = 256; // exactly at -5.5
             }
             assert_eq!(active(instances, &patches), 0);
+        }
+    }
+
+    #[test]
+    fn river_samples_both_banks_at_wading_range_without_folding_the_texture() {
+        let mut pack = Pack::default();
+        Inlets::bind(&mut pack, &mut Vec::new());
+        for i in RIVER..COAST {
+            let surface = &pack.surfaces[usize::from(i)];
+            let b = bounds(i);
+            assert_eq!(surface.bounds(), Some((b.min, b.max)));
+            assert_eq!(surface.triangles.len(), 51 * 11 * 2);
+            let mut min = f32::INFINITY;
+            let mut max = f32::NEG_INFINITY;
+            for &[a, b, c] in &surface.triangles {
+                let [a, b, c] = [a, b, c].map(|i| surface.vertices[i as usize].uv);
+                let det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+                let area = det / (2. * authored::UV_PER_UNIT).powi(2);
+                min = min.min(area);
+                max = max.max(area);
+            }
+            assert!(min > 0.72 && max < 1.28 && max - min > 0.1, "{min}..{max}");
         }
     }
 

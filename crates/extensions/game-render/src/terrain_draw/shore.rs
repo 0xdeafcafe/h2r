@@ -14,7 +14,10 @@ pub(super) fn banks(all: &[Patch]) -> [bool; 2] {
         let row = p.grid.at[1];
         if (row == -extent || row == extent - 1)
             && instance_draw::incursion_ground(&p.id).is_some()
-            && p.materials.iter().any(|m| m == BEACH_SAND)
+            // Inland alluvium uses this material too. Only a painted
+            // strand reaching the map edge opens onto the ocean.
+            && let Some(sand) = p.materials.iter().position(|m| m == BEACH_SAND)
+            && (0..CELLS).any(|c| p.weight(c, if row < 0 { 0 } else { CELLS - 1 }, sand) != 0)
         {
             banks[usize::from(row >= 0)] = true;
         }
@@ -188,9 +191,27 @@ mod tests {
                 "cliff".into(),
                 BEACH_SAND.into(),
             ],
-            weights: None,
+            weights: Some(Arc::new([0, 0, 0, 255].repeat(CELLS * CELLS))),
             solid: true,
             reveal: 1.,
+        }
+    }
+
+    #[test]
+    fn inland_sand_opens_neither_ocean_until_it_reaches_the_outer_row() {
+        for row in [-3, 2] {
+            let mut p = patch(18, row, -5);
+            let edge = if row < 0 { 0 } else { CELLS - 1 };
+            let mut paint = [0, 0, 0, 255].repeat(CELLS * CELLS);
+            for c in 0..CELLS {
+                let at = 4 * (edge * CELLS + c);
+                paint[at..at + 4].copy_from_slice(&[0, 0, 255, 0]);
+            }
+            p.weights = Some(Arc::new(paint));
+            assert_eq!(banks(std::slice::from_ref(&p)), [false; 2]);
+            let i = 4 * (edge * CELLS + 7);
+            Arc::make_mut(p.weights.as_mut().unwrap())[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
+            assert_eq!(banks(&[p]), [row < 0, row > 0]);
         }
     }
 

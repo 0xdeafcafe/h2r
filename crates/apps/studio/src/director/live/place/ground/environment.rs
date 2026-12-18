@@ -100,17 +100,35 @@ fn gorge(u: f32, v: f32, floor: f32, relief: f32, cut: f32, noise: [f32; 3]) -> 
     // Keep both ends and both banks above the sheet at -5.5. Vary the
     // meander and pool width independently of the long walk on the lip.
     let bend = ((u - 70.) * 0.065 + cut * 3.).sin();
-    let axis = 64. + 4. * bend + crag;
+    // At the gravel bar the current swings towards the opposite wall.
+    // Keep a pool beyond the wading shelf even on the narrowest bend.
+    let bar = window(u, 74., 85., 107., 118.);
+    let axis = mix(64. + 4. * bend + crag, 66.6 + 0.8 * bend + 0.3 * crag, bar);
     let width = 2. + 1.8 * relief + 1.5 * window(u, 93., 111., 120., 151.);
     let channel =
         window(u, 70., 82., 160., 172.) * window(v, 53., 57., 71., 75.) * strip(v, axis, width, 4.);
+    // A longer, sloping bank below the high ramp opens onto a deep pool.
+    // Start beyond the terrace so neither end of the ramp loses support.
+    let inlet = window(v, 53., 63. + bend, (axis + width).clamp(65., 70.), 75.);
+    let channel = mix(channel, inlet, window(u, 115., 125., 133., 146.));
     z = mix(z, -7.5 + 0.35 * stone, channel);
+
+    // Ease down from the dry lip outside the flight. Curl the shoulders
+    // downstream while leaving the centre at u=95 on a repeatable grade.
+    // At v=60.5 the wheel line is ankle deep. The wading shelf continues
+    // through v=64 before the bed falls into the main current.
+    let curl = 0.65 * window(u, 80., 86., 87. + cut, 95.)
+        + 0.5 * window(u, 95., 102. + relief, 104., 113.);
+    let fall = ease((v - 51.5 - curl) / 11.);
+    let shelf = bar * window(v, 49., 51.5, 64., 67.5);
+    z = mix(z, mix(floor, -5.765625, fall), shelf);
     let far = ease((v - 71. + 3. * crag) / 9.);
     let notch = window(fault, 114., 123. + 12. * cut, 146., 161.);
     z += far * (20. + 12. * peak + 6. * stone)
         + ease((v - 79. + stone * 4.) / 10.) * (1. - notch) * (31. + 19. * relief);
     let cliff = (bluff * (1. - west.max(east).max(exit))).max(far);
-    [z, cliff, (channel * 1.4 - 0.23).max(0.18 * bluff)]
+    let gravel = channel.max(shelf * fall);
+    [z, cliff, (gravel * 1.4 - 0.23).max(0.18 * bluff)]
 }
 
 // A fault separates the two tall faces. The low passage crosses their
@@ -214,6 +232,61 @@ mod tests {
                         let h = site.ground_height(u as f32, site.side() * v as f32);
                         assert!((h - BED).abs() < 0.001);
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gorge_gravel_bar_keeps_the_wheels_and_waders_above_the_deep_current() {
+        use super::super::Z_UNITS;
+        use crate::director::live::place::Exit;
+
+        for side in [Side::North, Side::South] {
+            for (relief, cut) in [(0, 0), (0, 255), (255, 0), (255, 255), (128, 128)] {
+                let mut shape = [relief; 8];
+                shape[5] = cut;
+                let site = Layout::destination(
+                    2,
+                    Design {
+                        environment: Some(Environment::Gorge),
+                        side,
+                        shape: Some(shape),
+                        exit: Exit::Pass,
+                        ..Design::default()
+                    },
+                );
+                let z = |u, v| (site.ground_height(u, site.side() * v) * Z_UNITS).round() / Z_UNITS;
+                // Include the shoulders of both tracks. Bound the slope
+                // on either diagonal of the quantised half-unit cells.
+                for i in 170..214 {
+                    let u = i as f32 * 0.5;
+                    assert_eq!(z(u, 51.5), -4.);
+                    assert!((-5.65..-5.5).contains(&z(u, 60.5)));
+                    assert!((-5.8..-5.74).contains(&z(u, 62.5)));
+                    for j in 103..128 {
+                        let v = j as f32 * 0.5;
+                        let (a, b) = (z(u, v), z(u + 0.5, v));
+                        let (c, d) = (z(u, v + 0.5), z(u + 0.5, v + 0.5));
+                        let along = (b - a).abs().max((d - c).abs());
+                        let down = (c - a).abs().max((d - b).abs());
+                        assert!(
+                            c <= a && d <= b && 2. * along.hypot(down) < 15f32.to_radians().tan(),
+                            "bar grade at {u},{v} on {side:?} {relief}/{cut}"
+                        );
+                    }
+                }
+                assert!(z(95., 58.5) > -5.3);
+                assert_eq!(z(95., 60.5), -5.611328125);
+                assert!(z(87., 60.) > -5.5 && z(95., 60.) < -5.5);
+                assert!(z(95., 67.5) < -7.);
+                // Below the high ramp a second, longer bank still dips
+                // into a pool rather than repeating the shallow shelf.
+                assert_eq!(z(128., 53.), -4.);
+                assert!(z(128., 64.) < -7.);
+                for j in 106..128 {
+                    let v = j as f32 * 0.5;
+                    assert!((z(128., v) - z(128., v + 0.5)).abs() < 0.38);
                 }
             }
         }

@@ -16,6 +16,7 @@ mod fork;
 mod opening;
 mod pass;
 mod road;
+mod sediment;
 pub(super) use fork::CROSSING;
 
 fn ease(t: f32) -> f32 {
@@ -681,15 +682,20 @@ impl Layout {
             };
             columns.extend(span(x).map(|cx| (cx, span(y))));
         }
+        let gorge = self.design.environment == Some(super::Environment::Gorge);
         let sand = self.design.environment
-            .filter(|kind| kind.is_coast())
+            .filter(|kind| kind.is_coast() || gorge)
             .map(|_| roles.resolve("role:ground.sand"))
             .transpose()?;
         for (cx, rows) in columns {
             for cy in rows {
                 let mut materials = mats.clone();
+                let u0 = (cx * 32) as f32 - self.x;
+                let v0 = (cy * 32) as f32;
+                let centre = [u0 + 16., self.side() * (v0 + 16.)];
+                let river = gorge && sediment::tile(centre);
                 if let Some(sand) = &sand
-                    && coast::sand_tile((cx * 32 + 16) as f32 - self.x, self.side() * (cy * 32 + 16) as f32)
+                    && (river || (!gorge && coast::sand_tile(centre[0], centre[1])))
                 {
                     materials[3] = sand.clone();
                 }
@@ -705,7 +711,14 @@ impl Layout {
                 for r in 0..CELLS {
                     for c in 0..CELLS {
                         let k = r * SAMPLES + c;
-                        weights.extend(cell_weights(&values, k));
+                        let paint = if river {
+                            let u = u0 + c as f32 * 0.5 + 0.25;
+                            let v = (v0 + r as f32 * 0.5 + 0.25) * self.side();
+                            sediment::paint(&values, k, u, v)
+                        } else {
+                            cell_weights(&values, k)
+                        };
+                        weights.extend(paint);
                     }
                 }
                 let z0 = -12 * 512;

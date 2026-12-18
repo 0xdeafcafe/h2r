@@ -7,6 +7,7 @@ use crate::director::{templates, terrain::Ground};
 use forge_shapes::noise::Stream;
 use std::f32::consts::TAU;
 
+mod gorge;
 mod island;
 mod overhang;
 mod shorefront;
@@ -354,6 +355,9 @@ impl Layout {
             }
         }
 
+        if self.design.environment == Some(Environment::Gorge) {
+            gorge::dress(self, kit, &ground)?;
+        }
         if let Some(env) = self.design.environment.filter(|env| env.is_coast()) {
             shorefront::dress(self, kit, &ground)?;
             if env == Environment::Island {

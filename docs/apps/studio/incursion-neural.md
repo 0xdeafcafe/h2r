@@ -295,7 +295,7 @@ The sand detail takes its tint from the brightest tenth of the installed Zanziba
 Ocean water stays at world elevation 0 across slots and banks. The inland gorge river sits at −5.5.
 Scene depth keeps the bed visible in the shallows and attenuates light toward deep teal in the channel. On the ocean, two ripple layers follow broad curves shared across the beach and offshore meshes.
 
-The bed has terrain collision. Water adds no swimming or vehicle physics.
+The gorge has a [gravel bar](../../../crates/apps/studio/src/director/live/place/ground/environment.rs) below the west approach. Sand follows the shallows and breaks up on steep rock. Three groups of stones sit against the far wall, clear of the driving line. The bed supports walkers and vehicles without swimming or buoyancy.
 
 The blockouts follow Ick brief
 `bfe84520e83ad98823c376f740ac421225e8d58a5920fc93f70211f47f6a3e4b`
