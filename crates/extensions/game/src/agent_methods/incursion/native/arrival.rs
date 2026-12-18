@@ -115,6 +115,31 @@ struct Arrival {
 }
 
 impl Arrival {
+    fn marker(&self, m: &dyn GuestMemory) -> Option<hud_kit::IncursionObjective> {
+        if self.departed || self.error.is_some() || self.owner.cancelled() {
+            return None;
+        }
+        let player = body(m, None)?;
+        if player.body.parent(m).ok()?.is_some() || !within(player.at, self.owner.ground, 18.) {
+            return None;
+        }
+        let (label, at) = if let Some(pod) = &self.pod {
+            if let Some(at) = pod.weapon() {
+                let names = ["SMG", "Plasma rifle", "Carbine", "Needler", "Plasma pistol"];
+                (names[LOADOUT.iter().position(|&w| w == self.weapon)?], at)
+            } else {
+                ("Weapon pod", pod.falling()?)
+            }
+        } else {
+            ("Pelican", self.flight.approaching(m)?)
+        };
+        // A single arrow. Leave the Action prompt clear once within reach.
+        if !at.into_iter().all(f32::is_finite) || distance2(player.at, at) < 0.4 * 0.4 {
+            return None;
+        }
+        Some(crate::objective_hud::incursion("", None, (label, at), None, None))
+    }
+
     fn view(&self) -> Value {
         json!({"accepted":true, "epoch":self.epoch, "weapon":self.weapon, "ground":self.owner.ground,
             "flight":self.flight.view(), "departed":self.departed, "pod":self.pod.as_ref().map(Pod::view),
@@ -238,6 +263,9 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
         let mut slot = state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(a) = slot.as_mut() else { return };
         if ctx.edit_epoch() != a.epoch || !is_incursion(ctx.at.map.as_deref()) {
+            hud_kit::set_incursion_supply(None);
+            #[cfg(feature = "gpu")]
+            crate::native_objects_glue::set_opening_formation(None);
             *slot = None;
             return;
         }
@@ -247,9 +275,22 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
             && a.active()
         {
             let tick = ctx.at.ticks;
-            if let Err(e) = ctx.read_guest(|m| a.advance(m, &calls, tick)) {
+            let marker = ctx.read_guest(|m| {
+                a.advance(m, &calls, tick);
+                a.marker(m)
+            }).unwrap_or_else(|e| {
                 a.error = Some(e.message);
-            }
+                None
+            });
+            hud_kit::set_incursion_supply(marker);
+            #[cfg(feature = "gpu")]
+            crate::native_objects_glue::set_opening_formation(
+                if a.departed || a.error.is_some() || a.owner.cancelled() {
+                    None
+                } else {
+                    a.flight.formation(tick as u32)
+                },
+            );
         }
     });
 }

@@ -332,6 +332,8 @@ On a seeded live start, the game keeps its player spawn, variant loadout and veh
 
 Seed bit 2 requests a Pelican from the private host and bit 3 picks its direction. Play continues as the aircraft approaches. The capsule must land and settle before the selected weapon appears beside it.
 
+The aircraft forms from the survey grid as it approaches the pad. A single marker follows the aircraft, the falling pod and the loose weapon until departure. It yields to encounter guidance and disappears when the player boards a vehicle, leaves the pad area or gets within reach of the weapon.
+
 Hosts without the method or a safe equipped flight can place the loose weapon directly. Once the host accepts or the reply is uncertain, Studio cannot issue another spawn. The `arrival` trace records the delivery receipt, loose pickup or reason for skipping.
 
 | Policy field | Selection rule per attempt |

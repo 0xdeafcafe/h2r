@@ -26,3 +26,26 @@ fn object_scatter(a: SurfaceAtmosphere, p: vec4f) -> SurfaceScatter {
     let air = surface_scatter(a, eye + adj * clip / det, eye);
     return SurfaceScatter(air.extinction * sky, air.inscatter);
 }
+
+// Keep the survey lattice on the hull while it moves. Fade each axis
+// independently when it is constant on a face or smaller than a pixel.
+fn object_form(surface: vec3f, p: vec3f, progress: f32) -> vec3f {
+    if (progress < 0.0) {
+        return surface;
+    }
+    let cell = p * 2.5;
+    let width = fwidth(cell);
+    let d = abs(fract(cell + 0.5) - 0.5) / max(width, vec3f(0.00001));
+    let line = (vec3f(1.0) - smoothstep(vec3f(0.4), vec3f(1.45), d))
+        * smoothstep(vec3f(0.00001), vec3f(0.001), width)
+        * (vec3f(1.0) - smoothstep(vec3f(0.24), vec3f(0.6), width));
+    let ice = vec3f(0.42, 0.88, 1.0);
+    let wire = max(line.x, max(line.y, line.z));
+    let survey = vec3f(0.018, 0.053, 0.088) + ice * (0.12 + 0.87 * wire);
+    // A soft scan advances down the long axis. Keep the nose and tail
+    // inside the sweep even on a model with an offset origin.
+    let front = 0.66 - 0.25 * clamp(p.x / 5.0, -1.0, 1.0);
+    let age = progress - front;
+    let edge = 1.0 - smoothstep(0.0, 0.075, abs(age));
+    return mix(survey, surface, smoothstep(-0.09, 0.09, age)) + edge * ice * 0.55;
+}

@@ -707,6 +707,7 @@ impl Glue {
         let plan = builder.push_object_plan(plan).expect("one_frame: objects outside a view");
         native_render::stage::frame_builder().push(native_render::stage::FrameOp::Plan(Box::new(super::plan::ObjectsPlan {
             models: Arc::clone(&models),
+            formation: super::formation::snapshot(),
             plan,
             view: view_index,
             token,

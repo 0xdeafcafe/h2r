@@ -24,7 +24,8 @@ use crate::light_gpu::StaticLightTexture;
 
 // The level atmosphere follows the ordinary pixel constants on object
 // draws only. The shared bind group exposes both blocks to both stages.
-const OBJECT_PIXEL_SIZE: usize = PixelUniforms::SIZE + std::mem::size_of::<crate::surface_fog::Atmosphere>();
+const AIR_SIZE: usize = std::mem::size_of::<crate::surface_fog::Atmosphere>();
+const OBJECT_PIXEL_SIZE: usize = PixelUniforms::SIZE + AIR_SIZE + 16;
 
 fn object_source<'a>(device: &wgpu::Device, pass: &ObjectPass, wgsl: &'a str) -> Option<std::borrow::Cow<'a, str>> {
     let source = crate::stereo::single_pass::program_source(device, wgsl, pass.program.stereo_entry.as_deref());
@@ -1675,6 +1676,8 @@ fn view_dimension(dim: shaders::psh::TextureDim) -> wgpu::TextureViewDimension {
 /// accumulation level.
 #[derive(Clone, Debug)]
 pub struct PlannedDraw {
+    /// Optional model-local grid to surface transition, from zero to one.
+    pub formation: Option<f32>,
     /// Salted handle of the object whose record supplied this draw.
     pub instance: frame_scene::InstanceKey,
     /// The part's index in the model's lit set.
@@ -3049,7 +3052,12 @@ impl LitObjects {
                 let air = atmosphere.filter(|a| crate::surface_fog::for_projection(a, planned.1.drawn_aux_depth().is_some()))
                     .and_then(|a| crate::surface_fog::for_material(a, &self.models[&planned.0].programs[planned.1.program].pass, fitted))
                     .and_then(|a| crate::surface_fog::for_blend(a, planned.1.state.blend));
-                tail.copy_from_slice(bytemuck::bytes_of(air.as_ref().unwrap_or(&crate::surface_fog::OFF)));
+                let (fog, grid) = tail.split_at_mut(AIR_SIZE);
+                fog.copy_from_slice(bytemuck::bytes_of(air.as_ref().unwrap_or(&crate::surface_fog::OFF)));
+                let draw = &planned.1;
+                let progress = draw.formation.filter(|_| draw.drawn_aux_depth().is_none()
+                    && draw.state.blend.is_none_or(|b| b.color == wgpu::BlendComponent::REPLACE));
+                grid.copy_from_slice(bytemuck::bytes_of(&[progress.unwrap_or(-1.), 0., 0., 0.]));
             },
         ).ok_or("object constants unavailable")?;
         let scissor = ScissorRect::full(target_size.0, target_size.1);
@@ -3458,6 +3466,7 @@ fn plan_layer_part_at_entry<'a>(
             object_state::mark(&mut state);
         }
         out.push(PlannedDraw {
+            formation: None,
             instance,
             scene_rows: 0..0,
             aux_shown: None,
@@ -3729,6 +3738,7 @@ fn plan_indexed_part<'a>(
         state
     };
     Ok(PlannedDraw {
+        formation: None,
         instance: frame.instance,
         scene_rows: 0..0,
         aux_shown: None,
@@ -6206,6 +6216,10 @@ mod tests {
         assert!(overlay.surface_fog);
         let source = crate::surface_fog::object_source(&overlay.program.wgsl).unwrap();
         shaders::validate(&source).unwrap();
+        let body = crate::surface_fog::object_source(&build.input.programs[0].pass.program.wgsl).unwrap();
+        assert!(body.contains("out.model_point = "));
+        assert!(body.contains("object_form(r.color.rgb, v.model_point, xps.formation.x)"));
+        shaders::validate(&body).unwrap();
         assert!(build.input.programs[0].pass.program.state.as_ref().unwrap().blend.is_none());
         assert_eq!(build.layer_refused.len(), 1, "{:?}", build.layer_refused);
         let (m, layer, why) = &build.layer_refused[0];

@@ -36,6 +36,8 @@ use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, pa
 use native_render::stage_images::{LayeredImages, MapStageSource};
 
 mod display;
+mod formation;
+pub use formation::set_opening_formation;
 mod far;
 pub mod host;
 mod hologram;

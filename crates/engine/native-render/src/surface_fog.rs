@@ -170,7 +170,7 @@ pub(crate) fn for_blend(mut a: Atmosphere, blend: Option<wgpu::BlendState>) -> O
 /// Extend a translated scene object's program, after selection of
 /// the mono/stereo and stipple variants. The vertex stage can read the
 /// pixel uniform tail because the object layout exposes both bindings to
-/// both stages. The extra two varyings interpolate after skinning.
+/// both stages. The air and optional body grid interpolate after skinning.
 #[cfg(feature = "gpu")]
 pub(crate) fn object_source(source: &str) -> Result<String, &'static str> {
     const FOG: &str = "@location(8) fog: f32,";
@@ -190,15 +190,32 @@ pub(crate) fn object_source(source: &str) -> Result<String, &'static str> {
         "xvs.c[i]"
     };
     let vertex = include_str!("object_surface.wgsl");
-    let body = source
-        .replacen(FOG, "@location(8) fog: f32,\n    @location(9) extinction: vec3f,\n    @location(10) inscatter: vec3f,", 1)
-        .replacen(GRID, "stipple_scale: vec2u,\n    atmosphere: SurfaceAtmosphere,", 1)
-        .replacen(
-            POSITION,
-            "out.position = xvs_fixup(o.pos);\n    let air = object_scatter(xps.atmosphere, o.pos);\n    out.extinction = air.extinction;\n    out.inscatter = air.inscatter;",
-            1,
+    // Only the ordinary xyz position streams supply model coordinates.
+    // Packed normals, window positions and a missing v0 keep their output.
+    let local = if source.contains("@location(0) v0: vec4f")
+        && !source.contains("vec4f(v0.xy, 0.0, v0.z)")
+        && !source.contains("v0.xy * xvs.ui_transform")
+    {
+        "v0.xyz"
+    } else if source.contains("@location(0) v0: vec4i") {
+        "vec3f(v0.xyz)"
+    } else {
+        ""
+    };
+    let (varying, point, colour) = if local.is_empty() {
+        ("", String::new(), "r.color.rgb")
+    } else {
+        (
+            "\n    @location(11) model_point: vec3f,",
+            format!("\n    out.model_point = {local} * object_view_row(170).xyz + object_view_row(171).xyz;"),
+            "object_form(r.color.rgb, v.model_point, xps.formation.x)",
         )
-        .replacen(OUTPUT, "return XpsOut(vec4f(surface_display(r.color.rgb, v.extinction, v.inscatter), r.color.a), depth);", 1);
+    };
+    let body = source
+        .replacen(FOG, &format!("{FOG}\n    @location(9) extinction: vec3f,\n    @location(10) inscatter: vec3f,{varying}"), 1)
+        .replacen(GRID, "stipple_scale: vec2u,\n    atmosphere: SurfaceAtmosphere,\n    formation: vec4f,", 1)
+        .replacen(POSITION, &format!("{POSITION}\n    let air = object_scatter(xps.atmosphere, o.pos);\n    out.extinction = air.extinction;\n    out.inscatter = air.inscatter;{point}"), 1)
+        .replacen(OUTPUT, &format!("return XpsOut(vec4f(surface_display({colour}, v.extinction, v.inscatter), r.color.a), depth);"), 1);
     Ok(format!(
         "{WGSL}\nfn object_view_row(i: i32) -> vec4f {{ return {row}; }}\n{vertex}\n{body}"
     ))

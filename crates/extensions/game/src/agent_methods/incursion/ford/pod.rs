@@ -136,11 +136,16 @@ impl Pod {
         )
     }
 
-    pub(super) fn weapon(&self) -> Option<Point> {
+    pub(in super::super) fn weapon(&self) -> Option<Point> {
         match self.stage {
             Stage::Delivered(at) => Some(at),
             _ => None,
         }
+    }
+
+    #[cfg(feature = "rules")]
+    pub(in super::super) fn falling(&self) -> Option<Point> {
+        self.position.filter(|_| matches!(self.stage, Stage::Falling | Stage::Dispensing(_)))
     }
 
     pub(in super::super) fn view(&self) -> Value {
@@ -361,6 +366,8 @@ mod tests {
         assert_eq!(b.position(&m).unwrap(), [5., 0., 9.]);
         pod.advance(&m, &calls, 1).unwrap();
         pod.advance(&m, &calls, 30).unwrap();
+        #[cfg(feature = "rules")]
+        assert_eq!(pod.falling(), Some([5., 0., 9.]));
         assert!(!calls::lock(&calls).has_pending());
         b.set_position(&mut m, pod.ground).unwrap();
         let o = Object::at(b.addr);
@@ -378,9 +385,14 @@ mod tests {
         let pickup = finish_spawn(&mut m, &calls, ObjectType::Weapon, pod.weapon_tag);
         pod.advance(&m, &calls, 55).unwrap();
         assert_eq!(pod.weapon(), Some(pickup.position(&m).unwrap()));
+        #[cfg(feature = "rules")]
+        assert_eq!(pod.falling(), None);
         assert!(!pod.busy());
         assert!(pod.start(&m, &calls, pod.ground, 56).is_err());
         pod.advance(&m, &calls, 57).unwrap();
+        pickup.set_parent(&mut m, pod.crate_id.map(DatumHandle)).unwrap();
+        pod.advance(&m, &calls, 58).unwrap();
+        assert_eq!(pod.weapon(), None);
         assert!(!calls::lock(&calls).has_pending());
     }
 

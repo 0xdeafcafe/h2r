@@ -2407,7 +2407,10 @@ pub(crate) mod tests {
         let p = &pass.program;
         for source in [p.wgsl.clone(), stipple_wgsl(p).unwrap()] {
             let mono = crate::surface_fog::object_source(&source).unwrap();
-            assert!(mono.contains("surface_display(r.color.rgb, v.extinction, v.inscatter), r.color.a"));
+            assert!(mono.contains(concat!(
+                "surface_display(object_form(r.color.rgb, v.model_point, xps.formation.x), ",
+                "v.extinction, v.inscatter), r.color.a"
+            )));
             assert!(mono.contains("object_scatter(xps.atmosphere, o.pos)"));
             shaders::validate(&mono).unwrap_or_else(|e| panic!("{e:?}"));
             if let Some(entry) = p.stereo_entry.as_deref() {

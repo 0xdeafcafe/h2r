@@ -323,6 +323,7 @@ pub(super) struct Pass {
     aircraft: Option<Aircraft>,
     route: Option<Route>,
     arrival: Option<Point>,
+    arrival_tick: Option<u32>,
     stage: Stage,
     phase: &'static str,
     tag: u32,
@@ -345,6 +346,7 @@ impl Pass {
             aircraft: None,
             route: None,
             arrival: None,
+            arrival_tick: None,
             stage: Stage::Launch,
             phase: if dir == 0 { "off" } else { "ready" },
             tag: 0,
@@ -397,6 +399,28 @@ impl Pass {
         self.aircraft
     }
 
+    // Measure from the acknowledged spawn, not the Director request.
+    // Let the surface settle during the first second over the pad.
+    #[cfg(any(feature = "gpu", test))]
+    pub(super) fn formation(&self, tick: u32) -> Option<(u32, f32)> {
+        if self.error.is_some() || !matches!(self.stage, Stage::Inbound | Stage::Hover) {
+            return None;
+        }
+        let age = tick.wrapping_sub(self.arrival_tick?);
+        const DURATION: u32 = ARRIVAL_TICKS + 30;
+        (age < DURATION).then_some((self.object?, age as f32 / DURATION as f32))
+    }
+
+    pub(super) fn approaching(&self, m: &dyn GuestMemory) -> Option<Point> {
+        let id = self.object?;
+        if self.error.is_some() || !matches!(self.stage, Stage::Inbound | Stage::Hover)
+            || !owned(m, id, self.tag).ok()?
+        {
+            return None;
+        }
+        objects::get(m, DatumHandle(id)).ok()??.1.position(m).ok()
+    }
+
     pub(super) fn station(&self) -> Option<Station> {
         if self.phase != "hover" || self.error.is_some() {
             return None;
@@ -412,6 +436,7 @@ impl Pass {
         let craft = self.aircraft.ok_or("no selected craft")?;
         let route = self.route.ok_or("no flight path")?;
         let travel = if self.arrival.is_some() && self.stage == Stage::Launch {
+            self.arrival_tick = Some(tick);
             ARRIVAL_TICKS
         } else {
             (craft.ticks() - HOVER) / 2
@@ -681,6 +706,27 @@ mod tests {
     }
 
     #[test]
+    fn formation_tracks_the_acknowledged_starter_and_ends_during_hover() {
+        let mut pass = Pass::new(1, Some(FlyoverRole::Support), 0);
+        let [start, end] = route(335., 1, 10.).unwrap();
+        let hover = [335., -62., 28.];
+        pass.aircraft = Some(Aircraft::Pelican);
+        pass.route = Some(Route { start, hover, end });
+        pass.arrival = Some(hover);
+        let begin = u32::MAX - 20;
+        assert_eq!(pass.formation(begin), None);
+        pass.object = Some(0xe1290007);
+        pass.next(0xe1290007, begin).unwrap();
+        assert_eq!(pass.formation(begin), Some((0xe1290007, 0.)));
+        assert_eq!(pass.formation(begin.wrapping_add(39)), Some((0xe1290007, 0.5)));
+        pass.next(0xe1290007, 29).unwrap();
+        assert!(pass.formation(29).is_some());
+        assert_eq!(pass.formation(begin.wrapping_add(78)), None);
+        pass.error = Some("cancelled".into());
+        assert_eq!(pass.formation(30), None);
+    }
+
+    #[test]
     fn both_transports_require_acknowledged_hover_before_deployment() {
         for (dir, role, craft) in [
             (1, FlyoverRole::Pressure, Aircraft::Phantom),
@@ -693,6 +739,7 @@ mod tests {
             pass.route = Some(Route { start, hover, end });
             pass.object = Some(8);
             pass.next(8, 10).unwrap();
+            assert!(pass.formation(11).is_none());
             assert_eq!(pass.flights.step(175).steps[0].at, hover);
             assert!(pass.station().is_none());
             pass.next(8, 183).unwrap();

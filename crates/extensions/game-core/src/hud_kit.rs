@@ -372,14 +372,44 @@ pub struct IncursionTarget {
     pub metres: Option<u16>,
 }
 
-static INCURSION: Mutex<Option<IncursionObjective>> = Mutex::new(None);
+struct IncursionHud {
+    objective: Option<IncursionObjective>,
+    supply: Option<IncursionObjective>,
+}
+
+impl IncursionHud {
+    fn visible(&self) -> Option<IncursionObjective> {
+        self.objective.or(self.supply)
+    }
+}
+
+static INCURSION: Mutex<IncursionHud> = Mutex::new(IncursionHud { objective: None, supply: None });
 
 pub fn set_incursion(objective: Option<IncursionObjective>) {
-    *lock(&INCURSION) = objective;
+    lock(&INCURSION).objective = objective;
+}
+
+/// A brief opening marker can never overwrite or clear a live objective.
+pub fn set_incursion_supply(supply: Option<IncursionObjective>) {
+    lock(&INCURSION).supply = supply;
 }
 
 pub fn incursion() -> Option<IncursionObjective> {
-    *lock(&INCURSION)
+    lock(&INCURSION).visible()
+}
+
+#[test]
+fn incursion_supply_yields_to_an_encounter_in_either_tick_order() {
+    let delivery = IncursionObjective { merit: None, text: "", targets: [None; 2], capture: None };
+    let fight = IncursionObjective { text: "Defend", ..delivery };
+    let mut hud = IncursionHud { objective: None, supply: Some(delivery) };
+    assert_eq!(hud.visible(), Some(delivery));
+    hud.objective = Some(fight);
+    assert_eq!(hud.visible(), Some(fight));
+    hud.supply = None;
+    assert_eq!(hud.visible(), Some(fight));
+    hud.objective = None;
+    assert_eq!(hud.visible(), None);
 }
 
 /// A registered HUD.

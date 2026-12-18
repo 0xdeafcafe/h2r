@@ -33,6 +33,7 @@ use super::{Models, ObjectsPass, frame_accumulation, objects_op};
 /// One view's object layers, to plan from the sealed scene, with the
 /// Halo 1 opaque parts' ops the frame step made.
 pub(super) struct ObjectsPlan {
+    pub formation: Option<super::formation::Formation>,
     /// The models the plan was made against: held to the draw.
     pub models: Arc<Models>,
     /// The inputs' index in the scene's `object_plans`.
@@ -90,7 +91,7 @@ impl Plan for ObjectsPlan {
     }
 
     fn plan(self: Box<Self>, scene: &FrameScene) -> Vec<FrameOp> {
-        let ObjectsPlan { models, plan, view, token, own_body, layers, h1, world } = *self;
+        let ObjectsPlan { models, formation, plan, view, token, own_body, layers, h1, world } = *self;
         let LayerPlans { passes, entry, sorted_of, sorted } = layers;
         let frame = scene.id.frame;
         let Some((scene_view, instances, inputs)) = scene.object_plan(plan) else {
@@ -168,7 +169,12 @@ impl Plan for ObjectsPlan {
         // agent's capture is not taken of it.
         let ops = match opaque {
             Opaque::Draws(draws, states) => {
-                let (draws, _, waits) = issue(draws, &states, &held, view);
+                let (mut draws, _, waits) = issue(draws, &states, &held, view);
+                if let Some(f) = formation {
+                    for (_, d) in &mut draws {
+                        d.formation = f.for_body(scene.id.map_epoch, d.instance);
+                    }
+                }
                 render_bridge::frame_wait::planned(frame, "objects", waiting || waits);
                 // The owner's body draws in the mirrors alone.
                 let (draws, own) = split_by(draws, |(_, d)| d.instance, &own_body.iter().map(|&h| InstanceKey(h)).collect::<Vec<_>>());
@@ -532,6 +538,7 @@ mod tests {
     fn objects(plan: u32, models: Models) -> Box<ObjectsPlan> {
         Box::new(ObjectsPlan {
             models: Arc::new(models),
+            formation: None,
             plan,
             view: 0,
             token: 0,
