@@ -241,8 +241,11 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     assert!((direction[0] - 0.866_025_4 * 0.6).abs() < 1e-6 && (direction[1] - 0.866_025_4 * 0.8).abs() < 1e-6);
     assert_eq!(direction[2], 0.5);
     assert_eq!((scale, wheel), (1.0, None), "the hull point rides no powered mass point");
-    let StepEvent::MaterialEffect { wheel, .. } = events[1].clone() else { panic!() };
+    let StepEvent::MaterialEffect { metallic, .. } = events[0].clone() else { panic!() };
+    assert!(metallic, "the hull point is metallic: `0x37330` plays its kind 10");
+    let StepEvent::MaterialEffect { wheel, metallic, .. } = events[1].clone() else { panic!() };
     assert_eq!(wheel, Some(0), "the first wheel");
+    assert!(!metallic, "a tyre plays kind 9");
     let StepEvent::MaterialEffect { wheel, .. } = events[2].clone() else { panic!() };
     assert_eq!(wheel, None, "a lifting point is no wheel");
 

@@ -332,6 +332,29 @@ fn a_stepped_vehicles_contacts_end_when_not_asked_for_or_stale() {
 }
 
 #[test]
+fn a_point_with_no_friction_point_plays_the_vehicle_material_effects() {
+    let foot = 0xe1f0_0123;
+    // A wheel within the definition's friction points is Halo 2's.
+    assert_eq!(point_contact(Some(1), 4, foot, false), PointContact::Friction(1));
+    assert_eq!(point_contact(Some(3), 4, NONE, true), PointContact::Friction(3));
+    // A converted Halo 1 vehicle's definition has none: its four wheels
+    // (the live "wheel 0 has no friction point (the definition has 0)",
+    // wheels 0 to 3) play its vehicle material effects as `0x37330`
+    // plays every sliding point, the slide kind (Halo 1's 9), a metallic
+    // point the metal kind (Halo 1's 10).
+    for wheel in 0..4 {
+        assert_eq!(point_contact(Some(wheel), 0, foot, false), PointContact::Foot { foot, kind: FOOT_SLIDE });
+    }
+    assert_eq!(point_contact(None, 0, foot, true), PointContact::Foot { foot, kind: FOOT_METAL }, "a metallic hull point");
+    assert_eq!(point_contact(Some(4), 4, foot, false), PointContact::Foot { foot, kind: FOOT_SLIDE }, "a wheel past them");
+    // A Halo 2 vehicle's vehicle material effects are null: a hull point,
+    // or a wheel past its friction points, plays nothing.
+    assert_eq!(point_contact(None, 4, NONE, false), PointContact::None);
+    assert_eq!(point_contact(Some(0), 0, NONE, false), PointContact::None);
+    assert_eq!((FOOT_SLIDE, FOOT_METAL), (11, 12), "h1_objects::rebuild::FOOT_KINDS puts Halo 1's 9 and 10 there");
+}
+
+#[test]
 fn a_friction_point_rolls_moving_without_slip_and_skids_slipping() {
     // Still, or slipping no more than 0.05: neither (kind 1).
     assert_eq!(sort_point(0.0, 0.0), None);

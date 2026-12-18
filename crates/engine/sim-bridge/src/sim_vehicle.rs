@@ -159,6 +159,45 @@ const DEF_FRICTION_POINTS: u32 = 0x2f0;
 const FRICTION_POINT: u32 = 0x4c;
 const FRICTION_SLIP: u32 = 0x18;
 const FRICTION_MATERIAL: u32 = 0x40;
+/// The unit definition's vehicle material effects (`+294`, a `foot`
+/// reference; its datum at `+298`): null on every retail Halo 2 vehicle
+/// (`tag-defs-data/defs/unit.txt`); a converted Halo 1 vehicle's holds
+/// Halo 1's (`vehi +3d0`), whose slide and metal kinds 9 and 10 it keeps
+/// at [`FOOT_SLIDE`] and [`FOOT_METAL`] (`h1_objects::rebuild::FOOT_KINDS`,
+/// the kinds Halo 2's own vehicle feet fill with skids and impacts).
+const DEF_VEHICLE_MATERIAL_EFFECTS: u32 = 0x298;
+const FOOT_SLIDE: u32 = 11;
+const FOOT_METAL: u32 = 12;
+
+/// How a stepped vehicle's sliding point plays ([`point_contact`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PointContact {
+    /// As Halo 2's friction point of this index.
+    Friction(u32),
+    /// As Halo 1's `0x37330`: the vehicle material effects `foot`, kind
+    /// `kind`.
+    Foot { foot: u32, kind: u32 },
+    /// Nothing: no friction point and no vehicle material effects.
+    None,
+}
+
+/// How a sliding point whose wheel ordinal is `wheel` plays on a
+/// definition with `friction_points` friction points and vehicle material
+/// effects `foot` (a datum, -1 for none): a wheel within the friction
+/// points as Halo 2's friction point; any other point (a hull point, or a
+/// wheel of a definition with fewer friction points than wheels, as a
+/// converted Halo 1 vehicle's) as Halo 1 plays every sliding point, the
+/// vehicle material effects' slide kind or, for a `metallic` point, the
+/// metal kind (`0x37330`: kind 10 with the mass point's metallic bit,
+/// else 9); with no vehicle material effects, nothing (Halo 1's `0x37330`
+/// runs only with `vehi +3dc`, and a hull point has no friction point).
+pub(crate) fn point_contact(wheel: Option<u8>, friction_points: u32, foot: u32, metallic: bool) -> PointContact {
+    match wheel.map(u32::from) {
+        Some(w) if w < friction_points => PointContact::Friction(w),
+        _ if foot != NONE => PointContact::Foot { foot, kind: if metallic { FOOT_METAL } else { FOOT_SLIDE } },
+        _ => PointContact::None,
+    }
+}
 /// A contact's calls: `188f90` (a loop row owned by an object), `17b030`
 /// (an effect moved), `177260` (an effect destroyed).
 const OBJECT_LOOP: u32 = 0x0018_8f90;
@@ -496,16 +535,20 @@ impl VehicleCalls {
     /// kind: `1883e0` for the sounds and effects of `kind` of the own
     /// material `own` on the ground's `index`, the first two pairs
     /// (`follow` hands it no third). A friction point's contact names no
-    /// object material effects (`2285d0` keeps `ebx` -1 for an entry with a
-    /// point, `0x2286be`), so `1883e0` takes the own material's, walking its
-    /// parents (`1882d0`, the global material's `+0xb0`). With `sounds`
-    /// each sound a loop owned by `object` at `level` (the material pair's
-    /// hold); with `effects` each effect spawned at the point (the point's).
+    /// object material effects (`foot` -1: `2285d0` keeps `ebx` -1 for an
+    /// entry with a point, `0x2286be`), so `1883e0` takes the own
+    /// material's, walking its parents (`1882d0`, the global material's
+    /// `+0xb0`); a point with none names the definition's vehicle material
+    /// effects in `ebx` and no own material ([`Self::step_foot_contact`]).
+    /// With `sounds` each sound a loop owned by `object` at `level` (the
+    /// material pair's hold); with `effects` each effect spawned at the
+    /// point (the point's).
     #[allow(clippy::too_many_arguments)]
     async fn contact_start(
         &mut self,
         object: u32,
         own: u32,
+        foot: u32,
         size: u32,
         index: u32,
         kind: u32,
@@ -516,7 +559,6 @@ impl VehicleCalls {
         effects: bool,
         c: &mut Contact,
     ) {
-        let foot = NONE;
         let at = self.s(STEP_CONTACT);
         let outs = at + CONTACT_OUTS;
         self.put(at + CONTACT_POSITION, &position.map(f32::to_bits));
@@ -613,10 +655,41 @@ impl VehicleCalls {
                 self.contact_release(c).await;
             }
             c = Contact { ticks, ..Contact::pending(tick) };
-            self.contact_start(h.object, h.tyre, h.size, h.ground, h.kind, position, direction, h.level, h.sounds, h.effects, &mut c)
+            self.contact_start(h.object, h.tyre, h.foot, h.size, h.ground, h.kind, position, direction, h.level, h.sounds, h.effects, &mut c)
                 .await;
         }
         contacts::put(h.key, c);
+    }
+
+    /// A sliding point with no friction point, played as Halo 1's
+    /// `0x37330` plays every sliding point: the definition's vehicle
+    /// material effects `foot` (`unit +294`, which a converted Halo 1
+    /// vehicle carries and every retail Halo 2 vehicle leaves null), of
+    /// kind `kind`, on the ground's global material, at the step's `scale`.
+    /// The point's own hold makes both its sounds and its effects (no
+    /// tyre material: no material pair), and lets them go the first tick
+    /// the point asks for none ([`Self::step_contacts_end`]).
+    #[allow(clippy::too_many_arguments)]
+    async fn step_foot_contact(
+        &mut self,
+        body: &mut ObjectRecord,
+        object: u32,
+        def: u32,
+        point: u8,
+        material: Option<&'static str>,
+        position: [f32; 3],
+        direction: [f32; 3],
+        scale: f32,
+        foot: u32,
+        kind: u32,
+    ) {
+        let Some(ground) = self.contact_material(body, position, material).await else {
+            return;
+        };
+        let size = u32::from(self.u8_at(def + DEF_EFFECT_SIZE));
+        let key = (object, u32::from(point));
+        let hold = Hold { object, key, tyre: NO_MATERIAL, foot, ground, kind, level: scale, size, sounds: true, effects: true };
+        self.contact_hold(hold, position, direction).await;
     }
 
     /// A held contact's tick: its loops at `level`, its effects moved to
@@ -1159,10 +1232,11 @@ impl VehicleHost for VehicleCalls {
         material: Option<&'static str>,
         position: [f32; 3],
         direction: [f32; 3],
-        _scale: f32,
+        scale: f32,
         wheel: Option<u8>,
         slip: f32,
         speed: f32,
+        metallic: bool,
     ) {
         // Halo 2 plays a vehicle's ground contacts through its friction
         // points' activity entries (`2078f0` from the friction loop,
@@ -1178,24 +1252,35 @@ impl VehicleHost for VehicleCalls {
         //
         // A stepped vehicle has no activity entries, so this host keeps
         // the holds itself ([`Contact`]): a point's here, its pair's in
-        // [`Self::step_contacts_end`] once every point has sorted. A hull
-        // point has no friction point and holds nothing. The loops are
-        // owned by the vehicle (`188f90`, owner type 1, flag bit 0 with the
-        // level at `+8`, which the sound pass reads instead of the object's
-        // function; a row whose object is gone the pass stops itself,
-        // `18c19c`).
-        let Some(wheel) = wheel else {
-            return;
-        };
+        // [`Self::step_contacts_end`] once every point has sorted. The loops
+        // are owned by the vehicle (`188f90`, owner type 1, flag bit 0 with
+        // the level at `+8`, which the sound pass reads instead of the
+        // object's function; a row whose object is gone the pass stops
+        // itself, `18c19c`).
+        //
+        // A point the definition gives no friction point (a hull point, or
+        // any point of a vehicle whose definition has none: a converted
+        // Halo 1 vehicle Halo 1's step drives) plays as Halo 1 plays every
+        // sliding point (`0x37330`): the definition's vehicle material
+        // effects ([`point_contact`]).
         let def = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
         let count = self.u32_at(def + DEF_FRICTION_POINTS);
-        if u32::from(wheel) >= count {
-            return logging::gap!(
-                (),
-                "vehicle: a stepped vehicle's wheel {wheel} has no friction point (the definition has {count}); it plays none"
-            );
-        }
-        let at = self.u32_at(def + DEF_FRICTION_POINTS + 4) + u32::from(wheel) * FRICTION_POINT;
+        let foot = self.u32_at(def + DEF_VEHICLE_MATERIAL_EFFECTS);
+        let wheel = match point_contact(wheel, count, foot, metallic) {
+            PointContact::Friction(wheel) => wheel,
+            PointContact::Foot { foot, kind } => {
+                return self.step_foot_contact(body, object, def, point, material, position, direction, scale, foot, kind).await;
+            }
+            // A hull point with neither holds nothing, as Halo 2's.
+            PointContact::None if wheel.is_none() => return,
+            PointContact::None => {
+                return logging::gap!(
+                    (),
+                    "vehicle: a stepped vehicle's wheel {wheel:?} has no friction point (the definition has {count}) and the definition names no vehicle material effects; it plays none"
+                );
+            }
+        };
+        let at = self.u32_at(def + DEF_FRICTION_POINTS + 4) + wheel * FRICTION_POINT;
         let tyre = u32::from(self.u16_at(at + FRICTION_MATERIAL));
         let difference = f32::from_bits(self.u32_at(at + FRICTION_SLIP));
         let Some(ground) = self.contact_material(body, position, material).await else {
@@ -1210,7 +1295,7 @@ impl VehicleHost for VehicleCalls {
         match kind {
             Some((kind, level)) => {
                 let size = u32::from(self.u8_at(def + DEF_EFFECT_SIZE));
-                let hold = Hold { object, key, tyre, ground, kind, level, size, sounds: false, effects: true };
+                let hold = Hold { object, key, tyre, foot: NONE, ground, kind, level, size, sounds: false, effects: true };
                 self.contact_hold(hold, position, direction).await;
             }
             None => {
@@ -1246,7 +1331,7 @@ impl VehicleHost for VehicleCalls {
                     continue;
                 };
                 let key = (object, pair_key(tyre, ground));
-                let hold = Hold { object, key, tyre, ground, kind, level, size, sounds: true, effects: false };
+                let hold = Hold { object, key, tyre, foot: NONE, ground, kind, level, size, sounds: true, effects: false };
                 self.contact_hold(hold, position, [0.0, 0.0, 1.0]).await;
             }
         }
@@ -1703,14 +1788,17 @@ impl Contact {
 }
 
 /// What a contact's tick asks of its hold ([`VehicleCalls::contact_hold`]):
-/// the vehicle, the hold's key, the tyre's and the ground's global
-/// materials, the kind and level, the definition's size class, and which
-/// of the sounds (a material pair's) and effects (a point's) it makes.
+/// the vehicle, the hold's key, the tyre's global material, the object
+/// material effects `1883e0` is handed (`ebx`, -1 for a friction point's),
+/// the ground's global material, the kind and level, the definition's
+/// size class, and which of the sounds (a material pair's) and effects (a
+/// point's) it makes.
 #[derive(Clone, Copy, Debug)]
 struct Hold {
     object: u32,
     key: (u32, u32),
     tyre: u32,
+    foot: u32,
     ground: u32,
     kind: u32,
     level: f32,

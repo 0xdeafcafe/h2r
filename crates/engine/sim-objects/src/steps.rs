@@ -594,7 +594,10 @@ pub enum StepEvent {
     /// gives a friction point, in the step's order; `None` for a hull
     /// point), its slide across its forward and the vehicle's speed (both
     /// per second), which Halo 2's contact holds sort a friction point by
-    /// (`228f30`).
+    /// (`228f30`), and whether the point is metallic. A point the
+    /// definition gives no friction point plays the definition's vehicle
+    /// material effects instead (Halo 1's model, `0x37330`): their slide
+    /// kind, a metallic point's impact kind.
     MaterialEffect {
         point: u8,
         material: Option<&'static str>,
@@ -604,6 +607,7 @@ pub enum StepEvent {
         wheel: Option<u8>,
         slip: f32,
         speed: f32,
+        metallic: bool,
     },
     /// The definition's effect (thrusters) where the incident ray
     /// (`forward`) meets the surface facing `normal`, at `scale`.
@@ -697,6 +701,17 @@ pub trait MovementStep: Send + Sync {
     /// velocity before it moves. A step that probes the ground itself
     /// can opt out. The host still checks its move against objects.
     fn needs_biped_ground(&self) -> bool {
+        true
+    }
+    /// Whether the step moves the biped `object` by its playing
+    /// animation's root motion this tick (`player`: a player drives it),
+    /// so a clip that carries none under a held stick holds it where it
+    /// is (`biped::step_host::run` names that once). A step that moves
+    /// the biped by speeds of its own answers no for it: Halo 1 moves a
+    /// player's biped, a biped whose tag has player physics and a flier
+    /// by their speeds, any other by its root motion. The default is yes.
+    fn moves_by_root_motion(&self, object: u32, player: bool, host: &mut dyn StepHost) -> bool {
+        let _ = (object, player, host);
         true
     }
 }

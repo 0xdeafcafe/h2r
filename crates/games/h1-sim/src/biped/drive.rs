@@ -310,6 +310,25 @@ fn crouch(m: &mut Move, b: &mut Biped, def: &Definition, tag: &Tag, requests: &R
     m.flags = flags;
 }
 
+/// `0x4c133`: whether a biped that does not fly takes the player's
+/// speeds ([`player`]): its tag has player physics or a player drives it
+/// (`player`), unless its animation turn byte is `0x1c`.
+fn takes_player_speeds(def: &Definition, player: bool, animation_turn: i8) -> bool {
+    (def.flags & tag_flag::PLAYER_PHYSICS != 0 || player) && animation_turn != 0x1c
+}
+
+/// Whether [`block`] moves a living biped by its animation's root motion:
+/// one that neither flies (`0x4bfac`) nor takes the player's speeds
+/// (`0x4c133`), whose ground velocity is the root motion (`0x4c2ef`).
+/// The cyborg (player physics) and any biped a player drives move by the
+/// globals' run and sneak speeds, so the clip they play moves them not at
+/// all; an actor's marine or crewman moves only as far as its clip
+/// carries it. A live frame is never limp and its turn byte is never
+/// `0x1c` ([`crate::host::frame`]).
+pub fn moves_by_root_motion(def: &Definition, player: bool) -> bool {
+    def.flags & definition_flag::FLYING == 0 && !takes_player_speeds(def, player, 0)
+}
+
 /// `0x4b9d0` up to its call of `0x49600`: the move block for the biped
 /// `handle`, with the requests' move byte written. `None` when the routine
 /// does nothing (`0x4b9f9`).
@@ -371,9 +390,7 @@ pub fn block(
     }
     if flies {
         flying(&mut m, b, tag, k);
-    } else if (def.flags & tag_flag::PLAYER_PHYSICS != 0 || b.frame.player != u32::MAX)
-        && b.frame.animation_turn != 0x1c
-    {
+    } else if takes_player_speeds(def, b.frame.player != u32::MAX, b.frame.animation_turn) {
         // A biped a player drives takes the player's speeds whether or not
         // its tag has the bit. Halo 1 only lets a player drive the cyborg,
         // which has it, so retail is unchanged; the sandbox's Elite is an

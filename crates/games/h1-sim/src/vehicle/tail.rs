@@ -241,6 +241,8 @@ pub fn material_effects(records: &[Record], phys: &Phys, velocity: [f32; 3], tai
             wheel,
             slip: (across(t, r.forward.map(ld)) * TICKS) as f32,
             speed: speed as f32,
+            // `0x37330`: kind 10 for a metallic point, else 9.
+            metallic: mp.flags & METALLIC != 0,
         });
     }
 }
@@ -252,6 +254,9 @@ fn is_wheel(phys: &Phys, powered: i16) -> bool {
     usize::try_from(powered).ok().and_then(|i| phys.powered.get(i)).is_some_and(|p| p.flags & GROUND_FRICTION != 0 && p.flags & ANTIGRAVITY == 0)
 }
 
+/// Mass point flags (`phys::point::FLAGS`): bit 0 metallic, which
+/// `0x37330` plays the material effects' kind 10 for, not 9.
+const METALLIC: u32 = 1;
 /// Powered mass point flags (`phys::powered::FLAGS`): ground friction, antigravity.
 const GROUND_FRICTION: u32 = 1;
 const ANTIGRAVITY: u32 = 1 << 6;

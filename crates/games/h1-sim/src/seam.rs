@@ -170,6 +170,18 @@ impl MovementStep for Halo1Movement {
     fn needs_biped_ground(&self) -> bool {
         false
     }
+
+    /// Halo 1 moves the cyborg, a biped a player drives and a flier by
+    /// speeds of its own and any other biped by its root motion
+    /// (`biped::drive::moves_by_root_motion`). A biped whose entry the
+    /// store cannot bind answers yes: its step names its own gap.
+    fn moves_by_root_motion(&self, object: u32, player: bool, host: &mut dyn StepHost) -> bool {
+        if bind_object(host, object).is_err() {
+            return true;
+        }
+        let def = h1(host).and_then(|s| s.read_of(object)).and_then(|read| crate::biped::Definition::of(&read));
+        def.is_none_or(|d| crate::biped::drive::moves_by_root_motion(&d, player))
+    }
 }
 
 /// The host's `H1` store.

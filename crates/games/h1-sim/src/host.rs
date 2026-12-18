@@ -652,4 +652,24 @@ mod tests {
         crate::biped::after::melee(&mut b, &mut Live::default());
         assert_eq!(b.frame.melee, [0, 0]);
     }
+
+    #[test]
+    fn only_an_actors_walking_biped_moves_by_its_root_motion() {
+        // Halo 1 runs a player at the globals' speeds (`0x4c133`): its
+        // clip's motion is not read, and the biped moves with none (the
+        // full stick test above, whose motion carries none). Only a
+        // walking actor's biped (`0x4c2ef`) is held by a clip with none,
+        // so only it is named by the host's "no root motion under a held
+        // stick" note.
+        use crate::biped::definition_flag::FLYING;
+        use crate::biped::drive::moves_by_root_motion;
+        let cyborg = cyborg().0;
+        let crewman = Definition { flags: 0x200, ..cyborg };
+        let flier = Definition { flags: 0x200 | FLYING, ..cyborg };
+        assert!(!moves_by_root_motion(&cyborg, true), "the player's cyborg");
+        assert!(!moves_by_root_motion(&cyborg, false), "the cyborg's tag has player physics");
+        assert!(moves_by_root_motion(&crewman, false), "an actor's crewman walks by its clip");
+        assert!(!moves_by_root_motion(&crewman, true), "a crewman a player drives takes the player's speeds");
+        assert!(!moves_by_root_motion(&flier, false), "a flier by its tag's velocities");
+    }
 }

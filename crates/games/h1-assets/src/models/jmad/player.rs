@@ -263,15 +263,7 @@ pub(super) fn bindings(
     plan.weapon_pairs.push(("any".into(), "any".into()));
     plan.weapon_pairs.sort();
     plan.weapon_pairs.dedup();
-    data.damage = damage(g)?;
-    if !data.damage.is_empty() {
-        tree.entry("any".into())
-            .or_default()
-            .entry("any".into())
-            .or_default()
-            .entry("any".into())
-            .or_default();
-    }
+    data.bind_damage(g, tree)?;
     Ok(data)
 }
 
@@ -281,7 +273,7 @@ fn damage(g: &Graph) -> Result<Vec<Block>> {
     const NAMES: [&str; 4] = ["s_ping", "h_ping", "s_kill", "h_kill"];
     if g.damage_slots.len() > 4 * 4 * 11 {
         return Err(Error::Invalid(format!(
-            "cyborg has {} damage slots",
+            "unit graph has {} damage slots",
             g.damage_slots.len()
         )));
     }
@@ -315,6 +307,27 @@ fn damage(g: &Graph) -> Result<Vec<Block>> {
 }
 
 impl PlayerData {
+    /// The graph's unit damage table (Halo 1's root block `+0x3c`: the
+    /// flinches `s_ping`, `h_ping` and the deaths `s_kill`, `h_kill` by
+    /// direction and region), kept for [`Self::write_damage`] at
+    /// `any:any:any`, whose type it makes. Halo 1 plays a dying unit's
+    /// kill animation from this table whatever the unit (the cyborg and
+    /// every actor's biped); Halo 2 looks a unit's flinch and death
+    /// animations up only in its graph's damage table (type `+0x14`), so
+    /// a graph without one flinches and dies with none.
+    pub(super) fn bind_damage(&mut self, g: &Graph, tree: &mut Actions) -> Result<()> {
+        self.damage = damage(g)?;
+        if !self.damage.is_empty() {
+            tree.entry("any".into())
+                .or_default()
+                .entry("any".into())
+                .or_default()
+                .entry("any".into())
+                .or_default();
+        }
+        Ok(())
+    }
+
     pub(super) fn write_damage(&mut self, ty: &mut Block) {
         if !self.damage.is_empty() {
             ty.block(

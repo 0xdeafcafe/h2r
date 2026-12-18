@@ -91,6 +91,49 @@ fn borrowed_idle_variant_and_talk_resolve_on_separate_channels() {
     assert_eq!(lookup("combat", "unarmed", "any", "idle", false), Some(0));
 }
 
+/// Halo 1 plays a dying actor's kill animation from the graph's unit
+/// damage table, as the cyborg's; Halo 2 looks a death animation up only in
+/// the damage table of `any:any:any` (type `+0x14`). An actor's biped graph
+/// kept none, so a dying marine or crewman played no death animation.
+#[test]
+fn an_actors_biped_keeps_halo_1s_kill_animations() {
+    let (mut img, at) = synthetic_graph();
+    // Four kinds of 44 (four directions of eleven regions): s-ping,
+    // h-ping, s-kill, h-kill. Only s-kill front gut (region 0) is filled.
+    let mut table = vec![-1i16; 2 * 44 + 1];
+    table[2 * 44] = 1;
+    let damage = img.alloc(&table.into_iter().flat_map(i16::to_le_bytes).collect::<Vec<_>>());
+    block(&mut img.0[(at - BASE) as usize..], 0x3c, 2, damage);
+    let mut g = h1::Graph::read(&img, at).unwrap();
+    g.animations[0].name = "idle".into();
+    g.units = vec![h1::UnitSlots {
+        label: "stand".into(),
+        classes: vec![h1::ClassSlots { label: "rifle".into(), slots: vec![0], ..Default::default() }],
+        ..Default::default()
+    }];
+    let (out, _) = jmad::convert_graph_for(&g, None, &Default::default(), jmad::GraphRole::Biped(&[])).unwrap();
+    let r = Raw32::new(out);
+    let any = r.ty(["any"; 3]).expect("the damage table's type");
+    let damage = r.level(any + 0x14, 12);
+    assert_eq!(damage.iter().map(|d| d.0.as_str()).collect::<Vec<_>>(), ["s_kill"], "the kinds the graph fills");
+    let directions = r.w(damage[0].1 + 8);
+    let regions = r.w(directions + 4);
+    // Region 0 of the front: animation 1, the region used (-1 low).
+    assert_eq!(r.w(regions), 0x0001_ffff);
+    // A graph with no damage table writes none.
+    let (img, at) = synthetic_graph();
+    let mut g = h1::Graph::read(&img, at).unwrap();
+    g.animations[0].name = "idle".into();
+    g.units = vec![h1::UnitSlots {
+        label: "stand".into(),
+        classes: vec![h1::ClassSlots { label: "rifle".into(), slots: vec![0], ..Default::default() }],
+        ..Default::default()
+    }];
+    let (out, _) = jmad::convert_graph_for(&g, None, &Default::default(), jmad::GraphRole::Biped(&[])).unwrap();
+    let r = Raw32::new(out);
+    assert!(r.ty(["any"; 3]).is_none_or(|any| r.w(any + 0x14) == 0), "no damage kinds");
+}
+
 #[test]
 #[ignore = "reads all ten campaign maps from H1_ISO"]
 fn campaign_biped_slots_and_talk_frames() {

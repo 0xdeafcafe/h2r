@@ -769,6 +769,11 @@ pub(crate) fn convert_graph_for(
     } else {
         player::PlayerData::default()
     };
+    if npc {
+        // An actor's biped dies by Halo 1's kill animations as the cyborg
+        // does ([`player::PlayerData::bind_damage`]).
+        player_data.bind_damage(g, &mut tree)?;
+    }
     for (i, anim) in g.animations.iter().enumerate() {
         if anim.frame_count == 0 {
             return Err(Error::Unsupported(format!("{}: no frames", anim.name)));
@@ -941,7 +946,7 @@ pub(crate) fn convert_graph_for(
                                 .map(|o| o.iter().map(action_block).collect::<Vec<_>>())
                                 .unwrap_or_default();
                             let mut b = Block::zeroed(TYPE_LEN);
-                            if player && mode == "any" && class == "any" && kind == "any" {
+                            if (player || npc) && mode == "any" && class == "any" && kind == "any" {
                                 player_data.write_damage(&mut b);
                             }
                             b.string_id(0, &kind);

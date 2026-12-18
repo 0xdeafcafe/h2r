@@ -109,6 +109,20 @@ pub const WALK_SPEED: f32 = 3.0;
 /// as none.
 const NO_ROOT_MOTION: f32 = 1e-6;
 
+/// Whether a biped whose playing clip gives `root_motion` under the
+/// stick `throttle` (forward, left) is held where it is by a step that
+/// moves it by its root motion: the clip plays, carries none, and the
+/// stick is held. [`run`] names it once, with the definition, only for a
+/// step that moves this biped by its root motion
+/// ([`crate::steps::MovementStep::moves_by_root_motion`]): Halo 1 moves
+/// a player's biped by the globals' speeds, whatever its clip carries.
+pub(crate) fn still_under_stick(root_motion: Option<[f32; 3]>, throttle: [f32; 3]) -> bool {
+    root_motion.is_some_and(|m| length(m) <= NO_ROOT_MOTION) && (throttle[0] != 0.0 || throttle[1] != 0.0)
+}
+
+/// The note [`run`] logs once for a biped [`still_under_stick`].
+const STILL_UNDER_STICK: &str = "its playing animation carries no root motion under a held stick, and its step moves it by its root motion, so it does not move (docs/games/h3/bipeds.md, \"The engine host\")";
+
 /// The biped part's flag bit the unit's airborne state is (the animation
 /// reads it; [`Motion::unit_airborne`]).
 pub(super) const UNIT_AIRBORNE: u8 = 1 << 2;
@@ -597,21 +611,9 @@ async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool)
     let walk = if walk > 0.0 { walk } else { WALK_SPEED };
     let throttle = unit(host, object, UnitPart::THROTTLE);
     let by_stick = Some([throttle[0] * walk / 30.0, throttle[1] * walk / 30.0, 0.0]);
-    let root_motion = match host.step_root_motion(object).await {
-        // A clip that plays but carries no motion under a held stick moves
-        // the biped as retail's would (not at all); the gap is named once.
-        some @ Some(m) if length(m) <= NO_ROOT_MOTION && (throttle[0] != 0.0 || throttle[1] != 0.0) => {
-            // Retail's own outcome, not a port gap: logged, never a panic.
-            logging::log_once!(
-                warn,
-                target: "sim",
-                "a biped's playing animation carries no root motion under a held stick, so it does not move (docs/games/h3/bipeds.md, \"The engine host\")"
-            );
-            some
-        }
-        some @ Some(_) => some,
-        None => by_stick,
-    };
+    // A clip that plays but carries no motion is read as none; whether that
+    // holds the biped is the step's ([`still_under_stick`], [`run`]).
+    let root_motion = host.step_root_motion(object).await.or(by_stick);
     let handle = unit(host, object, UnitPart::PLAYER).raw();
     let traits = if handle != NONE { host.step_player_traits(handle) } else { PlayerTraits::default() };
     let gravity = host.step_gravity();
@@ -1183,7 +1185,15 @@ pub(crate) async fn run<H: BipedHost>(
         mark_stepped(object, None);
         return crate::steps::ran(ans, model, "biped", datum);
     };
+    let throttle = unit(host, object, UnitPart::THROTTLE);
+    let player = unit(host, object, UnitPart::PLAYER).raw() != NONE;
     let mut view = StepView::new(host, &prepared, model, datum);
+    if still_under_stick(prepared.root_motion, throttle)
+        && steps.for_model(model).is_some_and(|s| s.moves_by_root_motion(object, player, &mut view))
+    {
+        // Retail's own outcome for such a clip, not a port gap: logged once, never a panic.
+        logging::log_once!(warn, target: "sim", "{model} biped (definition {datum:#010x}): {STILL_UNDER_STICK}");
+    }
     let ans = steps.step(model, Kind::Biped, object, &mut view);
     let motions = view.motions();
     let requests = std::mem::take(&mut view.requests);
@@ -2165,6 +2175,60 @@ mod tests {
         near(p[2], 7.0, 1e-6);
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 0.0, 60.0]);
         take_stepped(o);
+    }
+
+    /// A step that records whether the host asked it if it moves the biped
+    /// by its root motion, and for which driver; it answers `answer`.
+    struct AsksRoot {
+        answer: bool,
+        asked: std::sync::Mutex<Vec<bool>>,
+    }
+
+    impl crate::steps::MovementStep for AsksRoot {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo1
+        }
+        fn serves(&self, _: Kind) -> bool {
+            true
+        }
+        fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step {
+            Step::Ran
+        }
+        fn moves_by_root_motion(&self, _: u32, player: bool, _: &mut dyn StepHost) -> bool {
+            self.asked.lock().unwrap().push(player);
+            self.answer
+        }
+    }
+
+    #[test]
+    fn a_clip_with_no_root_motion_under_a_held_stick_is_the_steps_to_judge() {
+        assert!(still_under_stick(Some([0.0; 3]), [1.0, 0.0, 0.0]));
+        assert!(still_under_stick(Some([0.0; 3]), [0.0, -0.5, 0.0]), "a sidestep is a held stick");
+        assert!(!still_under_stick(Some([0.0; 3]), [0.0; 3]), "no stick: nothing to move");
+        assert!(!still_under_stick(Some([0.05, 0.0, 0.0]), [1.0, 0.0, 0.0]), "the clip carries motion");
+        assert!(!still_under_stick(None, [1.0, 0.0, 0.0]), "no clip plays: the stick walks it");
+
+        // The host asks the step only for a biped whose clip carries none
+        // under a held stick, and says whether a player drives it: Halo 1
+        // answers no for a player's biped, which its speeds move.
+        let ask = |root: Option<[f32; 3]>, throttle: [f32; 3]| {
+            let (mut f, o) = standing(0.0);
+            f.root = root;
+            set_unit(&mut f, o, UnitPart::THROTTLE, throttle);
+            let step = Arc::new(AsksRoot { answer: false, asked: Default::default() });
+            let mut steps = MovementSteps::default();
+            steps.register(step.clone());
+            assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None)));
+            take_stepped(o);
+            let asked = step.asked.lock().unwrap().clone();
+            asked
+        };
+        assert_eq!(ask(Some([0.0; 3]), [1.0, 0.0, 0.0]), [false], "an actor's biped held by its clip");
+        assert_eq!(ask(Some([0.05, 0.0, 0.0]), [1.0, 0.0, 0.0]), Vec::<bool>::new());
+        assert_eq!(ask(Some([0.0; 3]), [0.0; 3]), Vec::<bool>::new());
     }
 
     /// A step that walks the biped 1 along +y in a tick, placed.
