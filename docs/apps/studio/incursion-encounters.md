@@ -154,11 +154,11 @@ The [coastal gateway](../../../crates/apps/studio/src/director/live/place/kit/fo
 recesses both sides of the arch to clear the turret and leave the centre
 of the landing open. The gunner faces down the approach ramp.
 
-On the submerged [crossing](../../../crates/extensions/game/src/agent_methods/incursion/native/pickups/crossing.rs),
-a moving driver can see a second marker at the far end of the shallows.
-The marker follows vehicle motion, including when reversing. It leaves
-the current objective in place and yields to deliveries, active captures
-and existing second targets.
+The [crossing](../../../crates/extensions/game/src/agent_methods/incursion/native/pickups/crossing.rs)
+gives a moving driver a second marker at the far end of the shallows.
+The return marker starts on the dry island saddle as soon as the vehicle
+heads home, including in reverse. It leaves the current objective in place
+and yields to deliveries, active captures and existing second targets.
 
 The offshore lookout offers a detour for a rifle in the rear bay.
 The host checks the route and tries a sniper rifle, carbine, then battle
@@ -251,12 +251,14 @@ The Phantom waits one second for a strong player, three for a mixed
 fight or seven during relief. Its pair is respectively two Elites, a
 Grunt and an Elite, or two Grunts. Injury can ease the remaining seats.
 
-Each passenger starts beneath the hull over a clear column. The host
-requests a Phantom exit clip from the passenger's animation graph, with
-an airborne clip as a fallback. The ship stays unoccupied.
+Each passenger starts beneath the hull over a clear column. A Phantom
+uses the corresponding seat exit with an airborne fallback. A carrier
+uses only the airborne clip for the passenger's weapon. The ship stays
+unoccupied.
 
-A guided descent hands movement to native gravity and combat AI 1.75 units above
-the ramp. A displaced, boarded or dead passenger leaves lift control.
+Each placement clears saved step motion and the rigid body velocity so an earlier
+fall cannot build up across ticks. Native gravity and combat AI take over
+1.75 units above the ramp. Displacement, boarding or death ends lift control.
 
 One quarter of run seeds allow the carrier opportunity. It replaces a
 pressure Phantom and cannot replace a reward, fighter or relief pass.

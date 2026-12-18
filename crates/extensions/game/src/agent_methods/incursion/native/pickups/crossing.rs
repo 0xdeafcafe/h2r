@@ -1,7 +1,10 @@
-//! A steering marker for the drivable shoal between the two beaches.
+//! A steering marker for the drivable shoal and the way home from the island.
 use super::*;
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SHOAL_Z};
 use guest_layout::{Object, Unit, object::DEPLETED};
+
+// End of the level turning strip under the lookout in Studio's island terrain.
+const SADDLE_END: f32 = ISLAND_V + 11.;
 
 impl Native {
     pub fn guide_crossing(
@@ -10,7 +13,7 @@ impl Native {
         local: Body,
         cue: &mut hud_kit::IncursionObjective,
     ) {
-        if local.at[1].abs() > COAST_BOUNDS[3] && local.at[1].abs() < ISLAND_V - ISLAND_HALF {
+        if local.at[1].abs() > COAST_BOUNDS[3] && local.at[1].abs() <= SADDLE_END {
             add_marker(cue, || self.crossing_target(m, local));
         }
     }
@@ -64,13 +67,27 @@ fn crossing(
     let near = COAST_BOUNDS[3];
     let far = ISLAND_V - ISLAND_HALF;
     let v = y * side;
-    let lane = origin + LAUNCH_U + (ISLAND_U - LAUNCH_U) * (v - near) / (far - near);
-    if !(v > near && v < far && (x - lane).abs() <= ISLAND_HALF && (z - SHOAL_Z).abs() <= 1.5) {
+    let along = velocity[1] * side;
+    if !velocity[0].is_finite() || !along.is_finite() || along.abs() <= velocity[0].abs().max(0.5) {
         return None;
     }
-    let along = velocity[1] * side;
-    if !along.is_finite() || along.abs() <= velocity[0].abs().max(0.5) {
-        return None;
+    if v >= far {
+        // A driver can remount well inland of the water. Stay within the
+        // flat saddle and graded landing in ground/coast.rs::island.
+        // Arriving drivers already have the lookout cue here.
+        let half_width = if v > ISLAND_V + 3. { 2. } else { 6. };
+        if !(along < 0.
+            && v <= SADDLE_END
+            && (x - (origin + ISLAND_U)).abs() <= half_width
+            && (SHOAL_Z - 1.5..=2.5 + 1.5).contains(&z))
+        {
+            return None;
+        }
+    } else {
+        let lane = origin + LAUNCH_U + (ISLAND_U - LAUNCH_U) * (v - near) / (far - near);
+        if !(v > near && (x - lane).abs() <= ISLAND_HALF && (z - SHOAL_Z).abs() <= 1.5) {
+            return None;
+        }
     }
     let (label, u, end) = if along > 0. {
         ("Island landing", ISLAND_U, far)
@@ -102,9 +119,46 @@ mod tests {
                     assert!(crossing(x, side, at, v).is_none());
                 }
                 for p in [out.at, back.at, [x + 160., at[1], 0.], [at[0], at[1], 4.]] {
-                    assert!(crossing(x, side, p, [0., 4., 0.]).is_none());
+                    assert!(crossing(x, side, p, [0., side * 4., 0.]).is_none());
                 }
                 assert!(crossing(x, -side, at, [0., 4., 0.]).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn crossing_guides_the_remounted_driver_home_from_either_saddle() {
+        for side in [-1., 1.] {
+            // Parked position from the recovery trial. The drive samples
+            // come from the separate reverse run across the shoal.
+            let parked = [351.987, side * 386.219, 2.533];
+            let home = [0.12, -side * 4., 0.];
+            let mut cue =
+                crate::objective_hud::incursion("Optional", None, ("Relic", [0.; 3]), None, None);
+            let mut expected = cue;
+            expected.targets[1] = crossing(224., side, [352.19, side * 341., -0.092], home);
+            assert_eq!(expected.targets[1].unwrap().at, [320., side * 96., SHOAL_Z]);
+            for at in [
+                parked,
+                [352.147, side * 373.683, 2.462],
+                [352.184, side * 365.676, 1.494],
+                [352.186, side * 357.351, 0.243],
+                [352., side * 352., SHOAL_Z],
+            ] {
+                cue.targets[1] = None;
+                add_marker(&mut cue, || crossing(224., side, at, home));
+                assert_eq!(cue, expected);
+                for v in [[0.; 3], [0., side * 6., 0.], [3., -side, 0.]] {
+                    assert!(crossing(224., side, at, v).is_none());
+                }
+            }
+            for at in [
+                [359., parked[1], 2.5],
+                [355., side * 390., 2.5],
+                [352., side * (SADDLE_END + 1.), 2.5],
+                [352., parked[1], 11.4],
+            ] {
+                assert!(crossing(224., side, at, home).is_none());
             }
         }
     }
@@ -132,9 +186,13 @@ mod tests {
         assert_eq!(driver_velocity(&m, rider), None);
         unit.set(&mut m, Unit::SEAT, 0).unwrap();
         assert_eq!(driver_velocity(&m, rider), Some(v));
-        car.set_damage_flags(&mut m, DEPLETED).unwrap();
-        assert_eq!(driver_velocity(&m, rider), None);
         rider.set_parent(&mut m, None).unwrap();
+        assert_eq!(driver_velocity(&m, rider), None);
+        rider.set_parent(&mut m, Some(id)).unwrap();
+        let home = driver_velocity(&m, rider)
+            .and_then(|v| crossing(224., 1., [351.987, 386.219, 2.533], v));
+        assert_eq!(home.unwrap().label, "Mainland beach");
+        car.set_damage_flags(&mut m, DEPLETED).unwrap();
         assert_eq!(driver_velocity(&m, rider), None);
     }
 

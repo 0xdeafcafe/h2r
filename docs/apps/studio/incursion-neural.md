@@ -286,14 +286,14 @@ The road returns to the centre before the next passage. At nonterminal exits,
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
 A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio/src/director/live/place/kit/landscape/strand.rs) that shelters infantry. Two outcrops in the grass screen a vehicle west of the tree pair and back the alder against the slope. The roadside veranda and headlands use the bank's rock.
+
 About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. Two stone supports follow the grade beneath the switchback. Its guarded turns climb to the lookout, where recessed lights mark the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 
 The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture. Wind streaks cross the launch and lift the shoulders outside the wheel tracks. Sand darkens near the waterline on each active bank. Live lighting supplies the shadows.
 
-Ocean water stays at world elevation 0 across slots and banks. The inland gorge river sits at −5.5.
-Scene depth keeps the bed visible in the shallows and attenuates light toward deep teal in the channel. On the ocean, two ripple layers follow broad curves shared across the beach and offshore meshes.
+Ocean water stays at world elevation 0 across slots and banks. The inland gorge river sits at −5.5. Scene depth keeps the bed visible in the shallows and attenuates light toward deep teal in the channel. On the ocean, two ripple layers follow broad curves shared across the beach and offshore meshes.
 
 The [gorge](../../../crates/apps/studio/src/director/live/place/ground/environment.rs) has a drivable gravel bar below the west approach. Sand follows the shallows and breaks up on steep rock. On the far wall two tilted rock beds expose shelves above three groups of stones. The cut ends above the river, clear of the ford and driving line.
 

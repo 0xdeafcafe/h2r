@@ -440,9 +440,9 @@ impl Job {
                     Ok(())
                 })?;
                 set_order(cx, squad, order).await?;
-            } else if let Some(height) = height {
+            } else if let (Some(seat), Some(height)) = (reserve, height) {
                 let order = k.hunt_orders[usize::from(zone)].ok_or("missing reserve hunt order")?;
-                self.embark(cx, local, point, height, order).await?;
+                self.embark(cx, seat, point, height, order).await?;
             }
         }
         Ok(())

@@ -1,4 +1,4 @@
-//! Play a stock Phantom exit on the biped's own primary animation channel.
+//! Play a transport exit or a carrier airborne clip on the biped's own primary animation channel.
 //! The aircraft has no attached passengers. Attaching a reserve would transfer
 //! squad ownership and vehicle_unload cannot target a checked landing column.
 use super::{Cx, DatumHandle, GuestMemory, Serialize, objects};
@@ -102,7 +102,7 @@ struct Clip {
 fn select(
     m: &dyn GuestMemory,
     unit: u32,
-    ordinal: usize,
+    phantom_seat: Option<usize>,
     row: u16,
     sid: impl Fn(&str) -> Option<u32>,
 ) -> Option<Clip> {
@@ -124,8 +124,11 @@ fn select(
     }
     first.checked_add(count as u32 * 0x6c)?;
     let mut exits = EXITS;
-    exits.rotate_left(ordinal % EXITS.len());
-    exits.into_iter().chain([airborne]).find_map(|name| {
+    let names = phantom_seat.into_iter().flat_map(|ordinal| {
+        exits.rotate_left(ordinal % EXITS.len());
+        exits
+    });
+    names.chain([airborne]).find_map(|name| {
         let id = sid(name)?;
         for index in 0..count as u16 {
             let at = first + u32::from(index) * 0x6c;
@@ -174,9 +177,9 @@ impl Clip {
     }
 }
 
-pub(super) async fn start(cx: &Cx, unit: u32, ordinal: usize, row: u16) -> Playback {
+pub(super) async fn start(cx: &Cx, unit: u32, phantom_seat: Option<usize>, row: u16) -> Playback {
     let clip = cx.read(|m| {
-        select(m, unit, ordinal, row, |name| {
+        select(m, unit, phantom_seat, row, |name| {
             sim_bridge::step_structure::string_id(m, name).flatten()
         })
     });
@@ -232,16 +235,23 @@ mod tests {
     }
 
     #[test]
+    fn a_carrier_has_no_phantom_seat_even_if_the_graph_has_exits() {
+        let (m, unit, _) = guest();
+        assert_eq!(select(&m, unit, None, 3, sid).unwrap().index, 0);
+        assert!(select(&m, unit, None, 2, sid).is_none());
+    }
+
+    #[test]
     fn picks_individual_exits_and_skips_overlays_and_missing_clips() {
         let (mut m, unit, at) = guest();
-        assert_eq!(select(&m, unit, 0, 2, sid).unwrap().index, 1);
-        assert_eq!(select(&m, unit, 1, 3, sid).unwrap().index, 2);
+        assert_eq!(select(&m, unit, Some(0), 2, sid).unwrap().index, 1);
+        assert_eq!(select(&m, unit, Some(1), 3, sid).unwrap().index, 2);
         m.put_u8(0xa000 + 0x6c + 0x10, 1)
             .put_u16(0xa000 + 2 * 0x6c + 0x14, 0);
-        assert_eq!(select(&m, unit, 0, 3, sid).unwrap().index, 0);
-        assert!(select(&m, unit, 0, 2, sid).is_none());
+        assert_eq!(select(&m, unit, Some(0), 3, sid).unwrap().index, 0);
+        assert!(select(&m, unit, Some(0), 2, sid).is_none());
         m.put_u32(at + layout::MANAGER_GRAPH, GRAPH ^ (1 << 16));
-        assert!(select(&m, unit, 0, 3, sid).is_none());
+        assert!(select(&m, unit, Some(0), 3, sid).is_none());
     }
 
     #[test]
@@ -249,7 +259,7 @@ mod tests {
         let (m, unit, at) = guest();
         let entry = move |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                let clip = cx.read(|m| select(m, unit, 0, 2, sid)).unwrap();
+                let clip = cx.read(|m| select(m, unit, Some(0), 2, sid)).unwrap();
                 let mut playback = clip.play(&cx, unit).await;
                 assert!(matches!(
                     playback,
@@ -308,7 +318,7 @@ mod tests {
         let (m, unit, at) = guest();
         let entry = move |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                let clip = cx.read(|m| select(m, unit, 0, 2, sid)).unwrap();
+                let clip = cx.read(|m| select(m, unit, Some(0), 2, sid)).unwrap();
                 assert!(matches!(
                     clip.play(&cx, unit).await,
                     Playback::Refused { .. }

@@ -125,11 +125,18 @@ pub(super) fn phantom_push(host: &impl BipedHost, object: u32) -> bool {
 /// Discard the step's floor and history before the next tick can mistake
 /// a purely vertical launch for depenetration (keep_velocity and undo_lift).
 pub(super) fn accept_phantom(host: &mut impl BipedHost, object: u32) {
+    forget_motion(object);
+    set_part(host, object, BipedPart::CONTACT_NORMAL, [0; 3]);
+    set_core(host, object, tail::SPEED, 0.0);
+}
+
+/// A controller replaced both pose and velocity. Discard only this biped's
+/// step history so neither post-update nor the next step restores old motion.
+pub fn forget_motion(object: u32) {
+    mark_stepped(object, None);
     note_velocity(object, None);
     note_placed(object, None);
     forget_slide(object);
-    set_part(host, object, BipedPart::CONTACT_NORMAL, [0; 3]);
-    set_core(host, object, tail::SPEED, 0.0);
 }
 
 /// The manager's `+0x80`: the blend weight of the secondary channel against
@@ -1452,6 +1459,23 @@ mod tests {
         set_core(&mut f, o, ObjectCore::VELOCITY, [0.0; 3]);
         keep_velocity(&mut f, o);
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0; 3], "a biped no step moved is not touched");
+    }
+
+    #[test]
+    fn a_guided_drop_discards_only_its_passengers_fall_speed_and_position() {
+        let (mut f, o) = standing(0.0);
+        let fall = [0.0, 0.0, -0.65];
+        let last = [1.0, 2.0, 46.32];
+        note_velocity(o, Some(fall));
+        note_placed(o, Some(last));
+        mark_stepped_at(o, Some(fall), Some(last));
+        mark_stepped(o + 1, Some(fall));
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0; 3]);
+        forget_motion(o);
+        assert_eq!(take_stepped_at(o), None);
+        assert_eq!(take_stepped(o + 1), Some(fall));
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0; 3]);
     }
 
     #[test]

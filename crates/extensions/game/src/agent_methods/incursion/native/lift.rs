@@ -1,4 +1,4 @@
-//! A Phantom's lift guides one newly placed biped at a time per column.
+//! A transport or carrier lift guides one newly placed biped at a time per column.
 //! The kit needs a ground start. Put it below the hull in that same guest
 //! job, before the next simulation step. Never disable AI or gravity.
 use super::*;
@@ -72,14 +72,14 @@ impl Lift {
     // can ride. Never pull a passenger out of a vehicle or recover a
     // displaced actor after an impact.
     fn verify(self, m: &dyn GuestMemory, member: &Member) -> Result<Point, String> {
-        let read = |e| format!("Phantom passenger: {e:?}");
+        let read = |e| format!("lift passenger: {e:?}");
         if self.actor != member.actor
             || self.unit != member.unit
             || !member.alive
             || member.role != "reinforcement"
             || member.rider_squad.is_some()
         {
-            return Err("Phantom passenger changed".into());
+            return Err("lift passenger changed".into());
         }
         let header = objects::array(m)
             .map_err(read)?
@@ -94,7 +94,7 @@ impl Lift {
             || body.parent(m).map_err(read)?.is_some()
             || body.damage_flags(m).map_err(read)? & guest_layout::object::DEPLETED != 0
         {
-            return Err("Phantom passenger unavailable".into());
+            return Err("lift passenger unavailable".into());
         }
         body.position(m).map_err(read)
     }
@@ -112,6 +112,19 @@ impl Lift {
         )
         .await
         .map_err(|e| e.to_string())?;
+        // OBJECT_SET_VELOCITY updates the replicated fields only. Use the
+        // same component sync as the biped step, or the next world step
+        // copies the rigid body's accumulated fall back over the new pose.
+        let still = cx.entry().esp.wrapping_sub(12);
+        cx.call(
+            guest_layout::entry::GuestCall::new(guest_layout::points::PROJECTILE_COMPONENT_SYNC.base)
+                .eax(self.unit)
+                .ebx(still)
+                .args([0, 1, 0, 0, 0]),
+        )
+        .await
+        .map_err(|e| format!("lift component velocity: {e:?}"))?;
+        sim_objects::biped::step_host::forget_motion(self.unit);
         self.target = at;
         Ok(())
     }
@@ -121,11 +134,12 @@ impl Job {
     pub(super) async fn embark(
         &self,
         cx: &Cx,
-        ordinal: usize,
+        seat: reinforcement::Seat,
         ground: Point,
         height: f32,
         order: u16,
     ) -> Result<(), String> {
+        let ordinal = seat.ordinal;
         let (mut lift, row) = cx.read(|m| -> Result<_, String> {
             self.authorize(m, true)?;
             runtime::active(m)?;
@@ -151,7 +165,7 @@ impl Job {
                 || !owned_slot(m, member.squad, &r.reserve.members)?
                 || r.reserve.lifts.len() != ordinal
             {
-                return Err("unverified Phantom passenger".into());
+                return Err("unverified lift passenger".into());
             }
             clearance(
                 m,
@@ -169,9 +183,9 @@ impl Job {
             runtime::set_order(cx, squad, order).await?;
             return Err(e);
         }
-        // One stock exit on the reserve biped. Its animation manager remains
+        // One departure clip on the reserve biped. Its animation manager remains
         // under unit control, including when a hit interrupts the animation.
-        lift.departure = departure::start(cx, lift.unit, ordinal, row).await;
+        lift.departure = departure::start(cx, lift.unit, seat.phantom_seat(), row).await;
         self.roster().reserve.lifts.push(lift);
         Ok(())
     }
@@ -338,6 +352,22 @@ mod tests {
     }
 
     #[test]
+    fn carrier_descent_stays_guided_past_the_phantom_drop_distance() {
+        let (_, _, mut lift, _, _) = passenger();
+        lift.target[2] = lift.ground[2] + 131.77;
+        let mut steps = 0;
+        while lift.target[2] > lift.ground[2] + RELEASE {
+            let mut observed = lift.target;
+            observed[2] -= 0.00454; // One gravity step between placements.
+            lift.target = lift.next(observed).expect("guided down to release");
+            steps += 1;
+            assert!(steps < 210);
+        }
+        assert_eq!(steps, 201);
+        assert_eq!(lift.target[2], lift.ground[2] + RELEASE);
+    }
+
+    #[test]
     fn lift_only_moves_the_same_living_unattached_passenger() {
         let (mut m, mut member, lift, body, header) = passenger();
         assert_eq!(lift.verify(&m, &member).unwrap(), lift.start);
@@ -393,12 +423,17 @@ mod tests {
             ..Regs::default()
         });
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
-        assert_eq!(run.calls.len(), 2);
+        assert_eq!(run.calls.len(), 3);
         assert_eq!(run.calls[0].target, points::OBJECT_SET_VELOCITY.base);
         let pose = &run.calls[1];
         assert_eq!(pose.target, points::OBJECT_SET_TRANSFORM.base);
         assert_eq!(pose.args[0], lift.unit);
         assert_eq!(&pose.args[9..12], &at.map(f32::to_bits));
         assert_eq!(&pose.args[12..15], &[0, 1f32.to_bits(), 0]);
+        let sync = &run.calls[2];
+        assert_eq!(sync.target, points::PROJECTILE_COMPONENT_SYNC.base);
+        assert_eq!(sync.eax, Some(lift.unit));
+        assert_eq!(sync.ebx, run.calls[0].ecx);
+        assert_eq!(&sync.args[..], &[0, 1, 0, 0, 0]);
     }
 }

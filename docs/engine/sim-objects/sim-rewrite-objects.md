@@ -641,8 +641,8 @@ checks the watch epoch, stamp, coverage and pending writes, and the
 array's allocation state. With an unchanged arena,
 `ObjectTable::publish_bodies` compares 64-byte blocks and writes one span
 from the first changed block through the last. It copies the same span
-into the baseline. Only the World's object watch is muted for those stores. Its
-stamp advances so it cannot vouch for an older copy.
+into the baseline. The World mutes only its own object watch and advances
+the stamp so it cannot vouch for an older copy.
 
 Every other reader continues to see the writes. A header or heap change, an intervening
 guest edit or missing watch coverage uses `scatter_dirty_at` with its

@@ -52,6 +52,10 @@ impl Source {
 }
 
 impl Seat {
+    pub(super) fn phantom_seat(self) -> Option<usize> {
+        matches!(self.station, Source::Transport(_)).then_some(self.ordinal)
+    }
+
     pub(super) fn height(self, m: &dyn GuestMemory) -> Result<f32, String> {
         self.station.release_height(m, self.at[2])
     }
