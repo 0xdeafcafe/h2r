@@ -694,6 +694,12 @@ impl Layout {
                 let v0 = (cy * 32) as f32;
                 let centre = [u0 + 16., self.side() * (v0 + 16.)];
                 let river = gorge && sediment::tile(centre);
+                let dune = self.design.shape.filter(|_| {
+                    self.index != 0
+                        && self.design.environment == Some(super::Environment::Seafront)
+                        && (64. ..128.).contains(&centre[0])
+                        && centre[1] > 0.
+                });
                 if let Some(sand) = &sand
                     && (river || (!gorge && coast::sand_tile(centre[0], centre[1])))
                 {
@@ -711,10 +717,12 @@ impl Layout {
                 for r in 0..CELLS {
                     for c in 0..CELLS {
                         let k = r * SAMPLES + c;
+                        let u = u0 + c as f32 * 0.5 + 0.25;
+                        let v = (v0 + r as f32 * 0.5 + 0.25) * self.side();
                         let paint = if river {
-                            let u = u0 + c as f32 * 0.5 + 0.25;
-                            let v = (v0 + r as f32 * 0.5 + 0.25) * self.side();
                             sediment::paint(&values, k, u, v)
+                        } else if let Some(shape) = dune {
+                            coast::tyre_wear(cell_weights(&values, k), shape, u, v)
                         } else {
                             cell_weights(&values, k)
                         };

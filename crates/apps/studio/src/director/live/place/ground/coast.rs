@@ -15,6 +15,51 @@ pub(super) fn sand_tile(u: f32, v: f32) -> bool {
     v >= 32. && u >= west && u <= east
 }
 
+fn dune_crest(u: f32, cut: f32) -> f32 {
+    57.5 + 2. * cut + 0.08 * (u - 85.5).powi(2)
+}
+
+// Studio material brief 6bdfd9ea182e, terrain article. Scuff the existing
+// gravel through grass and dry sand. Work at cell centres on both banks.
+// On the seafront the tracks turn back inland before the water.
+pub(super) fn tyre_wear(base: [u8; 4], shape: [u8; 8], u: f32, v: f32) -> [u8; 4] {
+    if !(83.5..104.5).contains(&u) || !(9. ..84.).contains(&v) {
+        return base;
+    }
+    let cut = f32::from(shape[5]) / 255.;
+    let offset = (u - 94.).hypot((v - 73.5).max(0.)) - 8.5;
+    if offset.abs() > 2. {
+        return base;
+    }
+    // Both wheels leave the lip together. Pick them up again beyond
+    // the landing, with the lightest marks on the seaward bend.
+    let mut reach = window(v, 9., 21., 80., 84.);
+    if u < 94. {
+        let crest = dune_crest(u, cut);
+        reach *= 1. - window(v, crest - 2., crest, 65.5, 69.);
+    }
+    let drift = value(613, [u * 0.12, v * 0.17, 3. * cut]);
+    let grain = value(617, [u * 0.78, v * 0.51, 5. * cut]);
+    let rut = ((offset + 0.32 * drift).abs() - 0.7).abs();
+    let wear = reach * (1. - ease(rut / 0.77)) * ease(0.63 + 0.68 * grain);
+    let [grass, rock, cliff, sand] = base;
+    // The four cells that meet at a vertex share their weights. A narrow
+    // rut must cut through the surface at its centre to survive that blend.
+    let grass_loss = (0.84 * wear * f32::from(grass)).round() as u8;
+    // Layer four is the road finish on the inland tile.
+    let sand_loss = if sand_tile(u, v) {
+        (0.86 * wear * f32::from(sand)).round() as u8
+    } else {
+        0
+    };
+    [
+        grass - grass_loss,
+        rock + grass_loss + sand_loss,
+        cliff,
+        sand - sand_loss,
+    ]
+}
+
 // Break up the bright sand detail with the existing fine rock layer.
 // Follow the local tide height through zero, then fade back to the pure
 // sand of the submerged support before either wheel track crosses it.
@@ -152,7 +197,7 @@ pub(super) fn surface(
     // A long windward face followed by a shorter slip face. The crown
     // curves away at each end but stays broad under both wheels. Keep the
     // entire dune outside the straight 17-unit drive, including its toe.
-    let crest = 57.5 + 2. * cut + 0.08 * (u - 85.5).powi(2);
+    let crest = dune_crest(u, cut);
     let dune = window(u, 81.5, 84.5, 86.5, COAST_LAUNCH[0])
         * window(v, crest - 4., crest, crest, crest + 3.25);
     z += dune * (0.78 + 0.08 * relief);
@@ -422,6 +467,60 @@ mod tests {
                     assert_eq!(paint(u, ISLAND_V - ISLAND_HALF + 0.5), [0, 0, 0, 255]);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn seafront_tracks_break_over_the_jump_and_turn_inland_on_both_banks() {
+        use super::super::CELLS;
+        // The island departure shares the mainland heights and base
+        // paint, but its driver needs the straight line to sea.
+        for side in [Side::North, Side::South] {
+            let site = |kind| {
+                Layout::destination(
+                    3,
+                    Design {
+                        kind: Kind::Shore,
+                        environment: Some(kind),
+                        side,
+                        shape: Some([128; 8]),
+                        ..Design::default()
+                    },
+                )
+            };
+            let coast = site(Environment::Seafront);
+            let island = site(Environment::Island).ground().unwrap();
+            let mut seen = [false; 5];
+            for patch in coast.ground().unwrap() {
+                let bare = island.iter().find(|p| p.at == patch.at).unwrap();
+                assert_eq!(patch.heights, bare.heights);
+                assert_eq!(patch.materials, bare.materials);
+                let [x, y] = patch.at.map(|c| (c * 32) as f32);
+                let cells = patch
+                    .weights
+                    .chunks_exact(4)
+                    .zip(bare.weights.chunks_exact(4));
+                for (i, (paint, base)) in cells.enumerate().filter(|(_, (a, b))| a != b) {
+                    let u = x - coast.x + (i % CELLS) as f32 * 0.5 + 0.25;
+                    let v = coast.side() * (y + (i / CELLS) as f32 * 0.5 + 0.25);
+                    assert!((83.5..104.5).contains(&u) && (9. ..84.).contains(&v));
+                    assert_eq!(paint.iter().copied().map(u16::from).sum::<u16>(), 255);
+                    assert!(paint[1] > base[1] && paint[2] == base[2]);
+                    assert!(paint[3] >= base[3] / 8);
+                    if v < 32. {
+                        assert_eq!(paint[3], base[3]);
+                    }
+                    if u < 88. {
+                        assert!(!(60. ..65.5).contains(&v), "airborne at {u},{v}");
+                        seen[0] |= u < 85.5 && v < 32.;
+                        seen[1] |= u > 85.5 && v < 32.;
+                        seen[2] |= v > 66. && base[3] - paint[3] > 100;
+                    }
+                    seen[3] |= v > 79. && base[3] - paint[3] > 75;
+                    seen[4] |= u > 100. && v < 48.;
+                }
+            }
+            assert!(seen.into_iter().all(|hit| hit), "{side:?}: {seen:?}");
         }
     }
 
