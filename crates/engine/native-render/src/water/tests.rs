@@ -347,6 +347,8 @@ fn generated_sheets_keep_the_sky_across_the_room_probe_radius() {
     }
     let code = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(code.contains("var probe_dir = vec3f(r.xy, -r.z); if (!local_scene) { probe_dir = xps_ssr_probe_dir(r); }"));
+    assert!(code.contains("if (coast && view.z > 0.0) { probe_dir.z = -max(0.015, r.z); sky_visibility = smoothstep(-0.075, 0.115, r.z); }"));
+    assert!(code.contains("reflection = mix(water_body, reflection, sky_visibility); if (ratio0"));
     assert!(code.contains("textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, 0.0)"));
 }
 

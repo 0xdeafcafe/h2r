@@ -330,6 +330,11 @@ and shadow sampling. Generated sheets reflect nearby objects with scene
 depth and sample the distant sky along the reflected ray. This keeps the
 sky continuous across the local reflection probe's radius.
 
+On the ocean, overlapping wind layers use a reduced slope range.
+At driver height the distant reflection fades into the lit water colour
+where a wave hides the horizon. Nearby objects still use the original
+ray and contact ripples retain their own strength.
+
 Wakes follow the submerged collision hull across the shallows and the
 terrain grid at the landing. The shelf slopes away along its sides and
 beyond the beach. Open water without a floor does not support vehicles.

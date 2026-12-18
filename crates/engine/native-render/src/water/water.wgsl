@@ -575,12 +575,21 @@ fn fs_main(v: V) -> Out {
     if (!local_scene) {
         probe_dir = xps_ssr_probe_dir(r);
     }
+    // At driver height the next wave hides the horizon on back-facing
+    // slopes. Fade through that narrow band into the lit water body.
+    // Clamping every submerged ray to the sky alone produces white sheets.
+    var sky_visibility = 1.0;
+    if (coast && view.z > 0.0) {
+        probe_dir.z = -max(0.015, r.z);
+        sky_visibility = smoothstep(-0.075, 0.115, r.z);
+    }
     let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, 0.0);
     var reflection = sky + sun;
     let river = look.reflect.z > 0.5 || local_scene;
     if (local_scene) {
         let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
         reflection = select(sky, water_from_screen(probe.rgb) * look.colour.y, live) + sun;
+        reflection = mix(water_body, reflection, sky_visibility);
         if (ratio0 >= 1.0 && view.z > 0.0) {
             let hit = water_scene_hit(r, size, frag_w);
             reflection = mix(reflection, water_from_screen(hit.rgb) * look.colour.y, hit.a);

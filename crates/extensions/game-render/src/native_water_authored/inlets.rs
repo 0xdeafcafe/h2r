@@ -240,6 +240,11 @@ impl Inlets {
             let mut ocean = pack.looks[usize::from(first.look)].clone();
             ocean.name = native_render::water::COAST_LOOK.into();
             let p = &mut ocean.params;
+            // Both wind fields read the same installed normal map. At full
+            // strength their combined slopes turn away from a low driver.
+            if installed {
+                p[param::SLOPE_RANGE..param::SLOPE_RANGE + 2].fill(0.48);
+            }
             p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.24, 0.53]);
             p[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2].copy_from_slice(&[-0.012, 0.024]);
             p[param::LAYER..param::LAYER + param::LAYER_FLOATS]
@@ -532,6 +537,10 @@ mod tests {
         let sheet = |i: u8| &pack.looks[usize::from(pack.surfaces[usize::from(i)].look)].params;
         for param in [param::SLOPE_RANGE, param::REFLECTION_COEFFICIENT] {
             assert!(sheet(RIVER)[param] < sheet(COAST)[param]);
+        }
+        for i in 0..2 {
+            let wind = sheet(COAST)[param::SLOPE_RANGE + i];
+            assert!(wind > sheet(RIVER)[param::SLOPE_RANGE + i] && wind < 0.5);
         }
         let mut slopes = textures.iter().filter(|t| t.key == key);
         let levels = &slopes.next().unwrap().levels;
