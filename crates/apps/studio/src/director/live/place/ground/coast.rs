@@ -21,16 +21,34 @@ fn dune_crest(u: f32, cut: f32) -> f32 {
 
 // Studio material brief 6bdfd9ea182e, terrain article. Scuff the existing
 // gravel through grass and dry sand. Work at cell centres on both banks.
-pub(super) fn tyre_wear(base: [u8; 4], kind: Environment, shape: [u8; 8], u: f32, v: f32) -> [u8; 4] {
+pub(super) fn tyre_wear(
+    base: [u8; 4],
+    kind: Environment,
+    shape: [u8; 8],
+    [u, v, z]: [f32; 3],
+) -> [u8; 4] {
     let cut = f32::from(shape[5]) / 255.;
-    let (offset, reach) = match kind {
+    let (offset, reach, [x, y]) = match kind {
+        Environment::Island if v >= ISLAND_V - ISLAND_HALF => {
+            // Pick up the same axle width on dry sand. The tracks curve
+            // between the two cover rocks and disperse at the turnaround.
+            let (x, y) = (u - ISLAND_U, v - ISLAND_V);
+            if x.abs() >= 2.5 || y >= -3. || z <= SEA_LEVEL + 0.1 {
+                return base;
+            }
+            let bend = 0.38 * (0.22 * y + 3. * cut).sin();
+            let scuff = value(623, [2. + cut, y * 0.29, f32::from(shape[4]) / 64.]);
+            let dry = ease((z - SEA_LEVEL - 0.1) / 0.45);
+            let reach = dry * ease((-y - 3.) / 6.) * ease(0.85 + 0.36 * scuff);
+            (x - bend, reach, [x, y])
+        }
         Environment::Island if (93.5..98.5).contains(&u) && (13. ..91.).contains(&v) => {
             // Lead back to the road from the checked launch at u=96.
             // Ease across the sand, then let the tide erase both tracks.
             let bend = 0.62 * (0.097 * v + 3. * cut).sin() * window(v, 13., 33., 68., 88.);
             let scuff = value(623, [1. + cut, v * 0.23, f32::from(shape[4]) / 64.]);
             let reach = window(v, 13., 28., 81., 91.) * ease(0.72 + 0.58 * scuff);
-            (u - 96. - bend, reach)
+            (u - 96. - bend, reach, [u, v])
         }
         Environment::Seafront if (83.5..104.5).contains(&u) && (9. ..84.).contains(&v) => {
             // Both wheels leave the lip together. Pick them up again beyond
@@ -40,15 +58,15 @@ pub(super) fn tyre_wear(base: [u8; 4], kind: Environment, shape: [u8; 8], u: f32
                 let crest = dune_crest(u, cut);
                 reach *= 1. - window(v, crest - 2., crest, 65.5, 69.);
             }
-            ((u - 94.).hypot((v - 73.5).max(0.)) - 8.5, reach)
+            ((u - 94.).hypot((v - 73.5).max(0.)) - 8.5, reach, [u, v])
         }
         _ => return base,
     };
     if offset.abs() > 2. {
         return base;
     }
-    let drift = value(613, [u * 0.12, v * 0.17, 3. * cut]);
-    let grain = value(617, [u * 0.78, v * 0.51, 5. * cut]);
+    let drift = value(613, [x * 0.12, y * 0.17, 3. * cut]);
+    let grain = value(617, [x * 0.78, y * 0.51, 5. * cut]);
     let rut = ((offset + 0.32 * drift).abs() - 0.7).abs();
     let wear = reach * (1. - ease(rut / 0.77)) * ease(0.63 + 0.68 * grain);
     let [grass, rock, cliff, sand] = base;
@@ -353,6 +371,16 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     // Carry a dry drift over the lip and up the west side of the drive.
     let drift = -y - 1.5 - 0.27 * x + 3. * ripple + 2. * stone;
     let sand = sand.max(drive * ease(drift / 10.));
+    // Let tongues of shingle reach inland between the reef and the
+    // wheel tracks. On higher ground the grass shows through between
+    // them. Use the same stone and ripples as the surrounding strand.
+    let edge = x.abs() + 2.6 * ripple + 1.7 * stone + crag;
+    let shoulder = window(y, -28., -23., -13., -7.5)
+        * window(x.abs(), 2.25, 4., 8., 11.)
+        * ease((z - SEA_LEVEL - 0.18) / 0.7)
+        * ease((edge - 2.7) / 3.3);
+    let sand = sand * (1. - 0.73 * shoulder);
+    let gravel = gravel.max(-0.25 + shoulder * (0.36 - 0.2 * crag));
     let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, crag]);
     let wear = beach_wear(x, y, ripple, stone) * ease((z - SEA_LEVEL - 0.85) / 0.55);
     let sand = sand * (1. - 0.38 * wear);
@@ -483,7 +511,7 @@ mod tests {
     fn island_launch_tracks_wander_across_the_join_and_wash_out_before_the_tide() {
         let base = [0, 35, 0, 220];
         for byte in [0, 64, 128, 192, 255] {
-            let paint = |u, v| tyre_wear(base, Environment::Island, [byte; 8], u, v);
+            let paint = |u, v| tyre_wear(base, Environment::Island, [byte; 8], [u, v, 2.5]);
             let mut rows = [0; 2];
             for v in half_steps(32., 80.5).map(|v| v + 0.25) {
                 let mut total = 0.;
@@ -919,11 +947,40 @@ mod tests {
                 assert!(paint(4., -2.)[0] > 200);
                 assert_eq!(paint(0., -31.5), [0, 0, 0, 255]);
                 // Fine gravel breaks through the sand at the first
-                // step off each shoulder. The drive stays unmarked.
+                // step off each shoulder. Boot wear misses the drive.
                 for (u, v) in [(4., -15.), (-6.5, -13.)] {
                     assert!(paint(u, v)[1] > 48, "{byte} at {u},{v}");
                 }
                 assert_eq!(beach_wear(0., -11., 1., 1.), 0.);
+            }
+        }
+    }
+
+    #[test]
+    fn island_shoulders_mix_shingle_and_grass_beside_the_sandy_drive() {
+        for byte in [0, 64, 128, 192, 255] {
+            let site = Layout::destination(
+                2,
+                Design {
+                    kind: Kind::Shore,
+                    environment: Some(Environment::Island),
+                    shape: Some([byte; 8]),
+                    ..Design::default()
+                },
+            );
+            for x in [-5., 5.] {
+                let mut low = 255;
+                let mut high = 0;
+                let mut grass = 0;
+                for y in half_steps(-22., -12.5) {
+                    let paint = |u| bare_cell(&site, ISLAND_U + u, site.side() * (ISLAND_V + y));
+                    let [tuft, _, _, sand] = paint(x);
+                    low = low.min(sand);
+                    high = high.max(sand);
+                    grass = grass.max(tuft);
+                    assert!(paint(0.)[3] > 170);
+                }
+                assert!(high - low > 45 && grass > 24, "flat shoulder {byte} at {x}");
             }
         }
     }
@@ -974,6 +1031,7 @@ mod tests {
             let patches = site.ground().unwrap();
             assert_eq!(patches.len(), 52);
             let mut corners = std::collections::BTreeMap::new();
+            let mut tracks = [0; 2];
             for p in &patches {
                 let [cx, cy] = p.at;
                 if (-3..3).contains(&cy) {
@@ -991,6 +1049,28 @@ mod tests {
                     continue;
                 }
                 assert_eq!(p.materials[3], BEACH_SAND);
+                // Check the published cells, including both sides of the
+                // centre seam. A painter restricted to the mainland would
+                // leave these identical to the bare four-corner samples.
+                for (i, paint) in p.weights.chunks_exact(4).enumerate() {
+                    let u = (cx * 32) as f32 - site.x + (i % 64) as f32 * 0.5;
+                    let y = (cy * 32) as f32 + (i / 64) as f32 * 0.5;
+                    let x = u + 0.25 - ISLAND_U;
+                    let v = (y + 0.25) * site.side() - ISLAND_V;
+                    if x.abs() >= 3. || v > 0. {
+                        continue;
+                    }
+                    let base = bare_cell(&site, u, y);
+                    if paint == base.as_slice() {
+                        continue;
+                    }
+                    assert!(x.abs() < 2.5 && (-28. ..-3.).contains(&v));
+                    assert_eq!(paint.iter().copied().map(u16::from).sum::<u16>(), 255);
+                    assert!(paint[1] > base[1] && paint[2] == base[2]);
+                    if (-22. ..-13.).contains(&v) && base[3] - paint[3] >= 55 {
+                        tracks[usize::from(x > 0.)] += 1;
+                    }
+                }
                 for j in 0..=64 {
                     for i in 0..=64 {
                         let x = cx * 64 + i as i32 - (site.x * 2.) as i32;
@@ -1013,6 +1093,7 @@ mod tests {
                     }
                 }
             }
+            assert!(tracks.iter().all(|n| *n >= 10), "missing wheel wear: {tracks:?}");
             assert_eq!(corners.len(), 129 * 129);
             let centre_v = ISLAND_V as i32;
             let height = |u: i32, v: i32| corners[&(2 * u, 2 * v)];

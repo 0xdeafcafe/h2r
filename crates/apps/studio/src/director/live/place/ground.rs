@@ -696,10 +696,14 @@ impl Layout {
                 let centre = [u0 + 16., self.side() * (v0 + 16.)];
                 let river = gorge && sediment::tile(centre);
                 let tracks = self.design.environment.zip(self.design.shape).filter(|(kind, _)| {
-                    self.index != 0
-                        && kind.is_coast()
+                    let mainland = kind.is_coast()
                         && (64. ..128.).contains(&centre[0])
-                        && (0. ..COAST_BOUNDS[3]).contains(&centre[1])
+                        && (0. ..COAST_BOUNDS[3]).contains(&centre[1]);
+                    // The landing straddles the join at ISLAND_U.
+                    let landing = *kind == super::Environment::Island
+                        && (centre[0] - ISLAND_U).abs() < ISLAND_HALF
+                        && (ISLAND_V - ISLAND_HALF..ISLAND_V).contains(&centre[1]);
+                    self.index != 0 && (mainland || landing)
                 });
                 // The opening always faces south, regardless of the pass.
                 // Keep the pad, the common port and their paving palette.
@@ -736,7 +740,8 @@ impl Layout {
                                 [grass, rock + cliff, 0, finish]
                             }
                         } else if let Some((kind, shape)) = tracks {
-                            coast::tyre_wear(cell_weights(&values, k), kind, shape, u, v)
+                            let z = 0.5 * (values[k][0] + values[k + SAMPLES + 1][0]);
+                            coast::tyre_wear(cell_weights(&values, k), kind, shape, [u, v, z])
                         } else {
                             cell_weights(&values, k)
                         };

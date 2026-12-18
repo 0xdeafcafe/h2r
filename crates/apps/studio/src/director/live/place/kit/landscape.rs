@@ -132,14 +132,40 @@ fn shore_bed(
     rise: f32,
     mat: &str,
 ) -> Result<site::Hull, String> {
+    joint(rng, ground, at, span, rise, mat, Profile::Shelf)
+}
+
+#[derive(Clone, Copy)]
+enum Profile {
+    Shelf,
+    Crest,
+}
+
+fn joint(
+    rng: &mut Stream,
+    ground: &Ground,
+    at: [f32; 3],
+    span: f32,
+    rise: f32,
+    mat: &str,
+    profile: Profile,
+) -> Result<site::Hull, String> {
     let side = at[1].signum();
     let strike = side * rng.range(0.08, 0.19);
     let depth = rng.range(0.32, 0.44);
     let dip = rng.range(-0.2, 0.08);
-    let lip = rng.range(0.61, 0.84);
+    // Keep the strike, footprint and random stream intact. The exposed
+    // crest loses most of its width above a much lower break in slope.
+    let (shoulder, lip) = match profile {
+        Profile::Shelf => (0.94, rng.range(0.61, 0.84)),
+        Profile::Crest => (0.8, rng.range(0.22, 0.38)),
+    };
     let points: [_; 6] =
         std::array::from_fn(|i| ((i as f32 + 0.24 + rng.signed() * 0.15) * (TAU / 6.)).sin_cos());
-    let crown = rng.range(0.61, 0.83);
+    let crown = match profile {
+        Profile::Shelf => rng.range(0.61, 0.83),
+        Profile::Crest => rng.range(0.14, 0.32),
+    };
     // Contract towards an interior point on the high side. Applying the
     // dip to all three sections keeps the joint faces planar after burial.
     let ring = |r: f32, h: f32| {
@@ -155,7 +181,7 @@ fn shore_bed(
     };
     let mut toe = ring(1., -0.22);
     bury_toe(ground, at, &mut toe)?;
-    Ok(loft(at, [toe, ring(0.94, lip), ring(crown, 1.)], mat))
+    Ok(loft(at, [toe, ring(shoulder, lip), ring(crown, 1.)], mat))
 }
 
 // Matching convex rings, wound outwards at the last section.
@@ -611,6 +637,23 @@ impl Layout {
                     shore_bed(&mut rng, &ground, middle, span * 0.64, rise * 0.45, bed)?,
                     shore_bed(&mut rng, &ground, low, span * 0.51, rise * 0.30, &earth)?,
                 ]
+            } else if i >= walls.len() && y < 0. && self.opening() == Some(Opening::Beach)
+                && let Some(shape) = self.design.shape
+            {
+                // Studio briefs bfe84520e83a / 6bdfd9ea182e. From the
+                // cove these exit cheeks overlap in profile. Raise one
+                // ridge above the saddle and taper away on both sides.
+                let divide = 161. + 14. * f32::from(shape[4]) / 255.;
+                let peak = (1. - (u - divide).abs() / 23.).max(0.);
+                let relief = rise.min(span * 0.76);
+                let mut crest = |at, scale, height, mat: &str| {
+                    joint(&mut rng, &ground, at, span * scale, relief * height, mat, Profile::Crest)
+                };
+                vec![
+                    crest(main, 1., 0.39 + 0.57 * peak, &sandstone)?,
+                    crest(foot, 0.83, 0.20, &earth)?,
+                    crest(back, 0.68, 0.36 + 0.27 * peak, &sandstone)?,
+                ]
             } else if self.opening() == Some(Opening::Beach) {
                 // A headland weathered into broad beds, including at the
                 // mouth of the pass. Keep the highest bed back from the
@@ -725,6 +768,7 @@ fn fractured_faces_match_their_collision_even_in_the_last_slot() {
             ledge(&mut rng, &ground, [1220., -70., 42.], 12., 31., "stone").unwrap(),
             shore_bed(&mut rng, &ground, [1220., 62., 35.], 16., 22., "stone").unwrap(),
             shore_bed(&mut rng, &ground, [1220., -70., 42.], 5., 0.19, "stone").unwrap(),
+            joint(&mut rng, &ground, [1220., -70., 42.], 16., 12., "stone", Profile::Crest).unwrap(),
         ];
         for rib in &ribs {
             for &[x, y, z] in &rib.faces[0].ring {
@@ -748,6 +792,55 @@ fn fractured_faces_match_their_collision_even_in_the_last_slot() {
                         .all(|p| distance(p) < 0.002)
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn cove_exit_crests_taper_and_break_the_skyline_from_the_wash() {
+    use crate::director::live::place::{Approach, Design, Scale, Side};
+
+    let cove = [161, 132, 44, 111, 65, 153, 25, 211];
+    for (side, shape) in [(Side::North, cove), (Side::South, [0; 8]), (Side::North, [255; 8])] {
+        let layout = Layout::start(Design {
+            approach: Approach::Switchback,
+            exit: Exit::Pass,
+            kind: Kind::Shore,
+            scale: Scale::Wide,
+            shape: Some(shape),
+            side,
+            ..Design::default()
+        });
+        // Also checks all collision planes and both drives past the cheeks.
+        let place = layout.solve().unwrap();
+        let walls = layout.walls().len();
+        let mut peaks = Vec::new();
+        for i in walls..walls + 7 {
+            let id = format!("live.0.wall:{i}");
+            let cheek = place.instances.iter().find(|p| p.id == id).unwrap();
+            assert_eq!(cheek.hulls.len(), 3);
+            for h in &cheek.hulls {
+                let toe = &h.faces[0].ring;
+                let crown = &h.faces[1].ring;
+                let width = |ring: &[[f32; 3]]| {
+                    let xs = ring.iter().map(|p| p[0]);
+                    xs.clone().fold(f32::NEG_INFINITY, f32::max) - xs.fold(f32::INFINITY, f32::min)
+                };
+                let ratio = width(crown) / width(toe);
+                if toe[0][1] > 0. {
+                    assert!(ratio > 0.6, "inland shelf changed on {id}");
+                    continue;
+                }
+                assert!(ratio < 0.33, "wide cap on {id}");
+                // Elevation above the horizon at the beach camera.
+                let slope = crown.iter().map(|&[x, y, z]| (z - 1.25) / (x - 41.).hypot(y + 51.));
+                peaks.push(slope.fold(f32::NEG_INFINITY, f32::max));
+            }
+        }
+        assert_eq!(peaks.len(), if side == Side::North { 9 } else { 12 });
+        if shape == cove {
+            peaks.sort_by(|a, b| b.total_cmp(a));
+            assert!(peaks[0] - peaks[1] > 0.04, "level row of caps: {peaks:?}");
         }
     }
 }
