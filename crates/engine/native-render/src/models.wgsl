@@ -583,6 +583,51 @@ fn wet_sand(colour: vec4f, above: f32, weight: f32) -> vec4f {
     return vec4f(colour.rgb * mix(vec3f(1.0), vec3f(0.58, 0.62, 0.65), wet), colour.a);
 }
 
+// Irregular material edges. Paint is one set of weights per half-unit
+// cell, so a linear blend of the vertex weights draws every transition
+// as a soft ramp stair-stepped along the 0.5 wu grid. Halo 2's blends
+// break along the textures' own relief instead. Inside a transition each
+// layer bids its weight plus world-space value noise (two octaves, its
+// own per layer), its texture's brightness as relief, and on sloping
+// ground a lift for the two rock layers. The bids within EDGE_WIDTH of
+// the highest share the fragment. Fully painted ground is untouched, and
+// every input (vertex weights, world position, shared normal, world UV)
+// agrees on both sides of a patch seam. `model_gpu::ground_edges` is the
+// CPU copy the tests read.
+const EDGE_NOISE: f32 = 0.45;
+const EDGE_RELIEF: f32 = 0.2;
+const EDGE_SLOPE: f32 = 0.25;
+const EDGE_WIDTH: f32 = 0.1;
+
+fn edge_bid(weight: f32, relief: f32, world: vec2f, layer: f32, rock: f32) -> f32 {
+    if (weight <= 0.0) {
+        return -1000.0;
+    }
+    let coarse = reveal_noise(vec3f(world * 0.5, layer * 17.0), 0x51u);
+    let close = reveal_noise(vec3f(world * 1.9, layer * 17.0 + 5.0), 0x52u);
+    return weight + EDGE_NOISE * (0.65 * coarse + 0.35 * close)
+        + EDGE_RELIEF * (relief - 0.5) + EDGE_SLOPE * rock;
+}
+
+fn ground_edges(w: vec4f, relief: vec4f, world: vec2f, up: f32) -> vec4f {
+    if (max(max(w.x, w.y), max(w.z, w.w)) >= 0.999) {
+        return w;
+    }
+    let steep = 1.0 - clamp(up, 0.0, 1.0);
+    let bid = vec4f(
+        edge_bid(w.x, relief.x, world, 0.0, 0.0),
+        edge_bid(w.y, relief.y, world, 1.0, steep),
+        edge_bid(w.z, relief.z, world, 2.0, steep),
+        edge_bid(w.w, relief.w, world, 3.0, 0.0));
+    let top = max(max(bid.x, bid.y), max(bid.z, bid.w));
+    let share = max(bid - vec4f(top - EDGE_WIDTH), vec4f(0.0));
+    return share / dot(share, vec4f(1.0));
+}
+
+fn relief_of(c: vec4f) -> f32 {
+    return dot(c.rgb, vec3f(0.299, 0.587, 0.114));
+}
+
 fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
     var axis = vec3f(0.0, 0.0, 1.0);
     if (abs(n.z) < 0.95) {
@@ -592,33 +637,39 @@ fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
     // Low four bits vary the broad patches. High four add close grain.
     let mask = u32(round(v.highlight.r * 255.0)) | (u32(round(v.highlight.b * 255.0)) << 8u);
     let fine = sand_detail(v.world);
-    let w = max(v.layers, vec4f(0.0));
-    let total = dot(w, vec4f(1.0));
+    let painted = max(v.layers, vec4f(0.0));
+    let total = dot(painted, vec4f(1.0));
     if (total <= 0.0) {
         return ground_layer(base_map, mask, fine, axis, v.uv, dx, dy);
     }
-    var colour = vec4f(0.0);
-    if (w.x > 0.0) {
-        colour += w.x * ground_layer(base_map, mask, fine, axis, v.uv, dx, dy);
+    var c0 = vec4f(0.0);
+    var c1 = vec4f(0.0);
+    var c2 = vec4f(0.0);
+    var c3 = vec4f(0.0);
+    if (painted.x > 0.0) {
+        c0 = ground_layer(base_map, mask, fine, axis, v.uv, dx, dy);
     }
-    if (w.y > 0.0) {
-        colour += w.y * ground_layer(layer_1, mask >> 1u, fine, axis, v.uv, dx, dy);
+    if (painted.y > 0.0) {
+        c1 = ground_layer(layer_1, mask >> 1u, fine, axis, v.uv, dx, dy);
     }
-    if (w.z > 0.0) {
-        colour += w.z * ground_layer(layer_2, mask >> 2u, fine, axis, v.uv, dx, dy);
+    if (painted.z > 0.0) {
+        c2 = ground_layer(layer_2, mask >> 2u, fine, axis, v.uv, dx, dy);
     }
-    if (w.w > 0.0) {
-        colour += w.w * ground_layer(layer_3, mask >> 3u, fine, axis, v.uv, dx, dy);
+    if (painted.w > 0.0) {
+        c3 = ground_layer(layer_3, mask >> 3u, fine, axis, v.uv, dx, dy);
     }
+    let relief = vec4f(relief_of(c0), relief_of(c1), relief_of(c2), relief_of(c3));
+    let w = ground_edges(painted / total, relief, v.world.xy, n.z);
+    let colour = w.x * c0 + w.y * c1 + w.z * c2 + w.w * c3;
     // Sand holds a film above the waterline. Use the actual blend weight
     // and the mesh elevation, so dry rock and a rising reveal stay stable.
     let level = round(v.highlight.g * 255.0);
     if (level > 0.0 && (mask & 240u) != 0u) {
         let sand = vec4f((vec4u(mask) >> vec4u(4u, 5u, 6u, 7u)) & vec4u(1u));
         let above = -v.uv.z / frame.ambient.w - (level - 128.0) * 0.125;
-        return wet_sand(colour / total, above, dot(sand, w) / total);
+        return wet_sand(colour, above, dot(sand, w));
     }
-    return colour / total;
+    return colour;
 }
 
 fn filament(p: vec2f, a: vec2f, b: vec2f) -> f32 {

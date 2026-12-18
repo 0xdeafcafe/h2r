@@ -198,6 +198,65 @@ pub fn lit(lighting: &Lighting, built: Option<&BuiltLight>, normal: [f32; 3], sh
     lighting.ambient.map(|a| a + lighting.diffuse * facing)
 }
 
+/// The terrain edge constants `models.wgsl` declares under the same names.
+pub const EDGE_NOISE: f32 = 0.45;
+pub const EDGE_RELIEF: f32 = 0.2;
+pub const EDGE_SLOPE: f32 = 0.25;
+pub const EDGE_WIDTH: f32 = 0.1;
+
+fn edge_hash([x, y, z]: [i32; 3], seed: u32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x8da6b343)
+        ^ (y as u32).wrapping_mul(0xd8163841)
+        ^ (z as u32).wrapping_mul(0xcb1ab31f)
+        ^ seed.wrapping_mul(0x9e3779b9);
+    h = (h ^ (h >> 16)).wrapping_mul(0x7feb352d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x846ca68b);
+    h ^= h >> 16;
+    (h >> 8) as f32 / 16_777_215.0
+}
+
+/// `models.wgsl`'s `reveal_noise`: smooth value noise in -1..1.
+pub fn edge_noise(p: [f32; 3], seed: u32) -> f32 {
+    let i = p.map(|v| v.floor() as i32);
+    let u: [f32; 3] = std::array::from_fn(|k| {
+        let f = p[k] - p[k].floor();
+        f * f * (3.0 - 2.0 * f)
+    });
+    let at = |dx, dy, dz| edge_hash([i[0] + dx, i[1] + dy, i[2] + dz], seed);
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let a = mix(at(0, 0, 0), at(1, 0, 0), u[0]);
+    let b = mix(at(0, 1, 0), at(1, 1, 0), u[0]);
+    let c = mix(at(0, 0, 1), at(1, 0, 1), u[0]);
+    let d = mix(at(0, 1, 1), at(1, 1, 1), u[0]);
+    mix(mix(a, b, u[1]), mix(c, d, u[1]), u[2]) * 2.0 - 1.0
+}
+
+/// `models.wgsl`'s irregular terrain edges (`ground_edges`), on the CPU for
+/// tests: how much of each of four normalized paint weights a fragment at
+/// `world` (x, y) shows, given each layer's texture brightness (`relief`)
+/// and the normal's up component. Fully painted ground is unchanged.
+pub fn ground_edges(w: [f32; 4], relief: [f32; 4], world: [f32; 2], up: f32) -> [f32; 4] {
+    if w.iter().copied().fold(0.0, f32::max) >= 0.999 {
+        return w;
+    }
+    let steep = 1.0 - up.clamp(0.0, 1.0);
+    let bid: [f32; 4] = std::array::from_fn(|k| {
+        if w[k] <= 0.0 {
+            return -1000.0;
+        }
+        let layer = k as f32;
+        let coarse = edge_noise([world[0] * 0.5, world[1] * 0.5, layer * 17.0], 0x51);
+        let close = edge_noise([world[0] * 1.9, world[1] * 1.9, layer * 17.0 + 5.0], 0x52);
+        let rock = if k == 1 || k == 2 { steep } else { 0.0 };
+        w[k] + EDGE_NOISE * (0.65 * coarse + 0.35 * close) + EDGE_RELIEF * (relief[k] - 0.5)
+            + EDGE_SLOPE * rock
+    });
+    let top = bid.iter().copied().fold(f32::MIN, f32::max);
+    let share = bid.map(|b| (b - (top - EDGE_WIDTH)).max(0.0));
+    let total: f32 = share.iter().sum();
+    share.map(|s| s / total)
+}
+
 /// Where the shader's stand-ins for the live sun sit in `models.wgsl`: the
 /// receiving pass's source has [`LIVE_WGSL`] there.
 const LIVE_BEGIN: &str = "// live-sun-begin";
@@ -1012,6 +1071,74 @@ pub const INSTANCE_RECORD_SIZE: usize = std::mem::size_of::<InstanceRecord>();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_edges_match_the_shader_constants_and_keep_painted_ground() {
+        for (name, value) in [("EDGE_NOISE", EDGE_NOISE), ("EDGE_RELIEF", EDGE_RELIEF),
+            ("EDGE_SLOPE", EDGE_SLOPE), ("EDGE_WIDTH", EDGE_WIDTH)] {
+            assert!(SHADER.contains(&format!("const {name}: f32 = {value};")), "{name}");
+        }
+        assert!(SHADER.contains("let w = ground_edges(painted / total, relief, v.world.xy, n.z);"));
+        for full in [[1., 0., 0., 0.], [0., 0., 0., 1.]] {
+            assert_eq!(ground_edges(full, [0.5; 4], [3.7, -9.1], 1.0), full);
+        }
+        // An absent layer never appears, and the shares stay a partition.
+        for i in 0..400 {
+            let world = [i as f32 * 0.37, i as f32 * -0.23];
+            let w = ground_edges([0.6, 0.4, 0., 0.], [0.4, 0.6, 0.5, 0.5], world, 0.8);
+            assert!(w[2] == 0. && w[3] == 0. && w.iter().all(|&s| s >= 0.));
+            assert!((w.iter().sum::<f32>() - 1.).abs() < 1e-5);
+        }
+    }
+
+    // A grass-to-rock ramp across one half-unit cell, as `terrain_draw`'s
+    // vertex paint draws it. Linear blending puts the midpoint on the same
+    // line in every row (stair steps along the grid) and spends the whole
+    // cell half-mixed. The shader's edge must wander and stay crisp.
+    #[test]
+    fn terrain_edges_wander_off_the_grid_and_stay_crisp() {
+        let mut crossings = Vec::new();
+        let (mut mixed, mut samples) = (0, 0);
+        for row in 0..400 {
+            let y = row as f32 * 0.25;
+            let mut crossing = None;
+            for step in 0..=50 {
+                let t = step as f32 / 50.;
+                let x = 10. + 0.5 * t;
+                let share = ground_edges([1. - t, t, 0., 0.], [0.5; 4], [x, y], 1.0)[1];
+                samples += 1;
+                mixed += usize::from((0.1..0.9).contains(&share));
+                if crossing.is_none() && share >= 0.5 {
+                    crossing = Some(x);
+                }
+            }
+            crossings.push(crossing.unwrap());
+        }
+        let mean = crossings.iter().sum::<f32>() / crossings.len() as f32;
+        let spread = (crossings.iter().map(|x| (x - mean).powi(2)).sum::<f32>()
+            / crossings.len() as f32).sqrt();
+        assert!(spread > 0.04, "edge spread {spread} wu");
+        assert!(mixed * 3 < samples, "{mixed} of {samples} half-mixed");
+        // Rows one cell apart differ, so the edge does not repeat on the grid.
+        let repeats = crossings.windows(3).filter(|w| (w[0] - w[2]).abs() < 0.01).count();
+        assert!(repeats * 4 < crossings.len(), "{repeats} rows repeat the row a cell before");
+    }
+
+    #[test]
+    fn terrain_edges_are_continuous_and_favour_rock_on_slopes() {
+        // Value noise across its lattice: no seam where a patch or a
+        // noise cell begins.
+        for k in -4..4 {
+            let at = k as f32 * 2.;
+            let a = ground_edges([0.5, 0.5, 0., 0.], [0.5; 4], [at - 1e-3, 7.3], 1.0);
+            let b = ground_edges([0.5, 0.5, 0., 0.], [0.5; 4], [at + 1e-3, 7.3], 1.0);
+            assert!((a[1] - b[1]).abs() < 0.05, "{a:?} {b:?}");
+        }
+        let rock = |up| (0..500).map(|i| {
+            ground_edges([0.5, 0.5, 0., 0.], [0.5; 4], [i as f32 * 0.61, 3.], up)[1]
+        }).sum::<f32>() / 500.;
+        assert!(rock(0.4) > rock(1.0) + 0.2, "{} vs {}", rock(0.4), rock(1.0));
+    }
 
     #[test]
     fn terrain_views_keep_patch_order_through_missing_and_late_images() {

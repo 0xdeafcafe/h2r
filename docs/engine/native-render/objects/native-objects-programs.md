@@ -224,6 +224,8 @@ The renderer and collision share `Grid::section()` ([terrain-patches.md](../../s
 
 The rigid mesh's node weights carry four normalized shares. `BodyModel::terrain_layers` keeps the texture IDs in palette order, including layers that never dominate a cell. In one draw, `models.wgsl::ground_blend` interpolates the shares and samples only contributing layers before lighting.
 
+Interpolated linearly, those shares would draw every material edge as a soft ramp stair-stepped along the 0.5 wu grid. `ground_edges` breaks the edges up instead. Inside a transition each contributing layer bids its share plus two octaves of world-space value noise (its own per layer), its texture's brightness as relief, and a lift for the two rock layers on sloping ground. Layers bidding within `EDGE_WIDTH` of the highest share the fragment. Fully painted ground is unchanged, and every input agrees on both sides of a patch seam. `model_gpu::ground_edges` is the CPU copy the tests read (`terrain_edges_*`), and the constants must match the shader's.
+
 Each view tests the same section tree as collision against its frustum. The first visible leaf admits the section, then material boxes cull individual draws. A rising section translates both tests by its reveal offset.
 
 Normals use central differences across matching patch edges. Where a neighbour is missing or at a different height, the patch uses its own one-sided slope.
