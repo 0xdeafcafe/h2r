@@ -646,13 +646,16 @@ fn fs_main(v: V) -> Out {
         let crest = smoothstep(0.50, 0.545, rip.x);
         froth *= 0.08 + 0.57 * crest;
     }
-    if (look.reflect.w > 1.5) {
-        // Project the unbent depth onto the vertical. Along the beach the
-        // water film thins to zero. At grazing angles a distant sandbar
-        // can occupy that pixel, so let the ordinary reflection take over.
-        let depth_here = thick0 * max(view.z, 0.0);
-        let visible = smoothstep(0.035, 0.16, view.z);
-        bank *= mix(1.0, smoothstep(0.0, 0.045, depth_here), visible);
+    // Measure the film above the bed at the unbent pixel. A grazing ray
+    // may hit a distant bank, so restore the usual reflection there.
+    let depth_here = thick0 * max(view.z, 0.0);
+    let visible = smoothstep(0.035, 0.16, view.z);
+    let coast = look.reflect.w > 1.5;
+    if (local_scene) {
+        let film = smoothstep(0.0, select(0.065, 0.045, coast), depth_here);
+        bank *= mix(1.0, film, visible);
+    }
+    if (coast) {
         // Break the line with the two live wave layers. Ignore the wake
         // slope and stop short of the entire 0.125-unit drive shelf.
         let swell = dot(bent - rip_slope, vec2f(0.65, 0.76));

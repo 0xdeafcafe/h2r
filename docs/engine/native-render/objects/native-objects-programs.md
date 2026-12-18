@@ -221,6 +221,8 @@ For Incursion rock solids, `instance_draw::bind_sandstone` binds the installed s
 
 On generated terrain, the upper four bits of the same red byte select the beach sand layer by material. Its horizontal projection blends in a finer sample of the same tinted sand, fading out from 2.5 to 12 world units. The blend leaves the terrain paint and the rock projections intact.
 
+The green byte carries the active bank's water elevation in eighths of a world unit plus 128. Zero means dry. The shader darkens sand near that height in proportion to its weight and lets the grain break up the damp edge. It uses the mesh elevation during the reveal, so the band stays attached as the beach rises.
+
 `model_gpu::GpuModels` shares each terrain material's texture and sampler binding across patches in the group. Terrain uses the source mip chain, including the tint on every level of a detail map. Each projection filters between levels using its own screen-space gradients. The side views take their gradients before the slope branch so adjacent pixels can use different projections.
 
 Built ground is lit by the sun and the sky at each vertex's baked shares (`game::built_light`, [terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw"). `instance_draw::frame` hands every patch's model and the `quick` instances' model to `built_light::frame`, which answers a light a vertex for each (the last bake, or open until one lands) and asks the "built-light" thread for the bakes a change reaches. The group carries them as `InstanceGroup::lights` and the frame's sky and sun as `InstanceGroup::built` (`built_light::sky`), its direction the light that casts (`built_light::to_light`). `world.patches` and `world.instances` report each through `Consumers::set_lights`.

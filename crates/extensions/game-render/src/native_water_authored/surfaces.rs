@@ -104,6 +104,15 @@ pub(super) fn apply(
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
+    apply_with(pack, doc, plain, super::styles::make)
+}
+
+pub(super) fn apply_with(
+    pack: &mut Pack,
+    doc: &authored::Doc,
+    plain: &dyn Fn() -> Look,
+    mut make: impl FnMut(&str, u64) -> Option<(Look, Vec<Texture>, [f32; 9])>,
+) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
     let mut done = Appended::default();
     let mut built = Vec::new();
     let mut extra = Vec::new();
@@ -122,7 +131,7 @@ pub(super) fn apply(
         while (0..KEYS).any(|n| used.contains(&(first + n))) {
             first -= KEYS;
         }
-        let Some((look, textures, wave)) = super::styles::make(style, first) else {
+        let Some((look, textures, wave)) = make(style, first) else {
             skipped.push(format!("{id}: unknown water style {style:?}"));
             return None;
         };

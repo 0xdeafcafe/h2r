@@ -184,6 +184,20 @@ fn natural_mask(p: &Patch) -> u8 {
     })
 }
 
+fn ground_params(p: &Patch, water: crate::native_water_authored::inlets::Mask) -> [u8; 4] {
+    let mask = natural_mask(p);
+    // Green carries the sheet height in eighths of a world unit, biased
+    // by 128. Zero means dry. Alpha stays zero to disable selection tint.
+    let level = if mask & 0xf0 != 0 {
+        instance_draw::incursion_ground(&p.id)
+            .and_then(|slot| crate::native_water_authored::inlets::waterline(water, slot, p.grid.at[1] >= 0))
+            .map_or(0, |z| (128. + z * 8.).round() as u8)
+    } else {
+        0
+    };
+    [mask, level, 0, 0]
+}
+
 /// The models of the set as of the mesh change count and the base map
 /// loads' count.
 #[derive(Default)]
@@ -277,7 +291,7 @@ impl Meshes {
     /// lights each of its models by, in the models' order. The caller
     /// gives the group its built light and its lights a vertex; until then
     /// it is lit by the model path's default towards `to_light`.
-    pub fn group(&self, rev: u64, all: &[Patch], to_light: [f32; 3]) -> (InstanceGroup, Vec<Item>) {
+    pub fn group(&self, rev: u64, all: &[Patch], to_light: [f32; 3], water: crate::native_water_authored::inlets::Mask) -> (InstanceGroup, Vec<Item>) {
         let mut set = Set::default();
         let mut items = Vec::new();
         let mut sections = Vec::new();
@@ -295,7 +309,7 @@ impl Meshes {
                 position: [0.0, 0.0, -drop],
                 yaw: 0.0,
                 pitch: 0.0,
-                highlight: [natural_mask(p), 0, 0, 0],
+                highlight: ground_params(p, water),
                 sphere: (centre, radius),
             });
         }
@@ -347,13 +361,13 @@ pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot:
         instance_draw::request(&names, running);
     }
     meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running));
-    let (group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
-    if group.set.bodies.is_empty() {
-        return (None, Vec::new(), grids, 0);
-    }
     let mut inlets = 0;
     if agent::hot::region::is_incursion(running) {
         inlets = crate::native_water_authored::inlets::active(instances, &all);
+    }
+    let (group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light, inlets);
+    if group.set.bodies.is_empty() {
+        return (None, Vec::new(), grids, 0);
     }
     (Some(group), items, grids, inlets)
 }
@@ -505,6 +519,22 @@ mod tests {
     }
 
     #[test]
+    fn wet_sand_uses_the_local_waterline_and_clears_on_retirement() {
+        let mut p = flat();
+        p.id = "live.2.ground.19.2".into();
+        p.materials = vec![agent_proto::hot::BEACH_SAND.into()];
+        let north_sea = 1 << (16 + 3);
+        let north_river = 1 << (8 + 3);
+        assert_eq!(ground_params(&p, north_sea), [0x11, 128, 0, 0]);
+        assert_eq!(ground_params(&p, north_river), [0x11, 84, 0, 0]);
+        assert_eq!(ground_params(&p, 0)[1], 0);
+        assert_eq!(ground_params(&p, north_sea >> 1)[1], 0);
+        assert_eq!(ground_params(&p, north_sea << 2)[1], 0);
+        p.id = "hand-painted".into();
+        assert_eq!(ground_params(&p, north_sea), [0; 4]);
+    }
+
+    #[test]
     fn variation_is_per_layer_and_never_rotates_paving() {
         let mut p = flat();
         p.id = "live.0.ground.-1.0".into();
@@ -526,7 +556,7 @@ mod tests {
         let mut meshes = Meshes::default();
         let all = [p];
         meshes.refresh(1, 0, &all, &|_| None);
-        let (group, _) = meshes.group(1, &all, [0., 0., 1.]);
+        let (group, _) = meshes.group(1, &all, [0., 0., 1.], 0);
         assert_eq!(group.set.bodies[0].highlight, [7, 0, 0, 0]);
         assert_eq!(group.set.models[0].terrain_layers, [0, 1, 2, 3]);
     }
@@ -596,7 +626,7 @@ mod tests {
         east.materials = vec!["ledge".into()];
         let all = [west.clone(), east.clone()];
         m.refresh(2, 0, &all, &none);
-        let (group, items) = m.group(2, &all, [0., 0., 1.]);
+        let (group, items) = m.group(2, &all, [0., 0., 1.], 0);
         assert_eq!(group.set.models.len(), 2);
         assert_eq!(group.set.bodies.len(), 2);
         assert_eq!(group.sections.len(), 2);
@@ -636,7 +666,7 @@ mod tests {
         let mut m = Meshes::default();
         let mut p = flat();
         m.refresh(1, 0, std::slice::from_ref(&p), &|_| None);
-        let (full, items) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
+        let (full, items) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0], 0);
         assert_eq!(full.set.bodies[0].position, [0.0; 3]);
         assert_eq!(full.depth_offset, None, "terrain takes no depth offset");
         assert_eq!(full.terrain_frequency, Some(1.0 / UNITS_PER_REPEAT));
@@ -650,7 +680,7 @@ mod tests {
         assert_eq!(items[0].model.model.vertices.len(), SAMPLES * SAMPLES);
         assert!(full.built.is_none() && full.lights.is_empty(), "the frame gives the light");
         p.reveal = 0.5;
-        let (half, _) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
+        let (half, _) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0], 0);
         assert_eq!(half.set.bodies[0].position, [0.0, 0.0, -0.5 * HIDDEN_MARGIN]);
         assert!(Arc::ptr_eq(&full.set.models[0], &half.set.models[0]));
     }

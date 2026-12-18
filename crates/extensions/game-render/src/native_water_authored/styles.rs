@@ -27,7 +27,7 @@ pub(super) const KEYS: u64 = 16;
 pub(super) fn make(id: &str, first_key: u64) -> Option<(Look, Vec<Texture>, [f32; 9])> {
     let made = match id {
         "halo1" => halo1(first_key),
-        "halo2" => halo2(first_key),
+        "halo2" => halo2(first_key, None),
         "halo3" => halo3(first_key),
         _ => return None,
     };
@@ -202,12 +202,12 @@ const H2_SINES: [Sine; 8] = [
     Sine { k: [-4, -11], height: 0.15, phase: 9 },
 ];
 
-fn halo2(first_key: u64) -> (Look, Vec<Texture>, [f32; 9]) {
+pub(super) fn halo2(first_key: u64, slopes: Option<Bump>) -> (Look, Vec<Texture>, [f32; 9]) {
     let shader = Shader {
         name: "halo2".to_owned(),
         h1: None,
         tile: [2.5, 2.5],
-        bump: Some(bump(256, &H2_SINES, 0.45)),
+        bump: Some(slopes.unwrap_or_else(|| bump(256, &H2_SINES, 0.45))),
         reflection: Some(Reflection::Cube {
             side: 32,
             faces: sky_faces(32, &Sky { zenith: [0.18, 0.27, 0.45], horizon: [0.80, 0.66, 0.50], ground: [0.16, 0.12, 0.09], sun: [0.7, -0.3, 0.25], glow_from: 0.85, sun_colour: [0.6, 0.45, 0.25] }),

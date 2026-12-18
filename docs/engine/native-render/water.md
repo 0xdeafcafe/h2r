@@ -300,9 +300,18 @@ at world z = 0 on both banks in every slot. The generator and water pass
 use the same `COAST_BOUNDS` for the two full coasts. The ocean has longer
 wind streaks and a bluer deep tint. The inland gorge river sits at −5.5.
 
+The BSP worker reads `scenarios\bitmaps\water\water_mip` from the installed
+Zanzibar map alongside the sand. The generated sea, pier and river share one
+slope texture. Sheltered cuts have gentler surface slopes and dimmer sky
+reflections than open water.
+
+If the bitmap is unavailable, the worker logs
+a warning and the sheets use the pool preset. Authored water keeps its own maps.
+
 The generated river samples shadows, ripple displacement and distance fade
 every two world units along both axes. Both ripple layers follow curved
-texture coordinates, while impacts stay at their world positions.
+texture coordinates, while impacts stay at their world positions. Reflections
+fade over the last 0.065 world units of depth on the inland banks.
 
 The ocean uses `water::COAST_LOOK` on both sides of the mesh seam. The
 water pass projects the distance to the unbent scene onto the vertical

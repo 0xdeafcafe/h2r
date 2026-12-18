@@ -579,6 +579,18 @@ fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
     if (w.w > 0.0) {
         colour += w.w * ground_layer(layer_3, mask >> 3u, fine, axis, v.uv, dx, dy);
     }
+    // Sand holds a film above the waterline. Use the actual blend weight
+    // and the mesh elevation, so dry rock and a rising reveal stay stable.
+    let level = round(v.highlight.g * 255.0);
+    if (level > 0.0 && (mask & 240u) != 0u) {
+        let sand = vec4f((vec4u(mask) >> vec4u(4u, 5u, 6u, 7u)) & vec4u(1u));
+        let above = -v.uv.z / frame.ambient.w - (level - 128.0) * 0.125;
+        // Let the texture's own grain interrupt the top of the wet band.
+        let grain = clamp(colour.g / total - 0.4, -0.2, 0.2);
+        let wet = (1.0 - smoothstep(0.01, 0.27, above + grain * 0.34))
+            * smoothstep(-0.4, -0.04, above) * dot(sand, w) / total;
+        colour = vec4f(colour.rgb * mix(vec3f(1.0), vec3f(0.58, 0.62, 0.65), wet), colour.a);
+    }
     return colour / total;
 }
 

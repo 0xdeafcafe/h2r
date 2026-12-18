@@ -297,7 +297,10 @@ impl Slot {
 
 type Images = HashMap<(String, String), Slot>;
 
-pub(crate) struct Preload(Images);
+pub(crate) struct Preload {
+    pictures: Images,
+    pub(crate) water: Option<crate::native_water_h2::Bump>,
+}
 
 #[derive(Default)]
 struct ImageCache {
@@ -330,8 +333,8 @@ impl ImageCache {
     fn publish(&mut self, preload: Option<Preload>) -> u64 {
         if !self.pending.is_empty() || preload.is_some() {
             self.slots.extend(self.pending.drain());
-            if let Some(Preload(pictures)) = preload {
-                self.slots.extend(pictures);
+            if let Some(preload) = preload {
+                self.slots.extend(preload.pictures);
             }
             self.revision = self.revision.wrapping_add(1);
         }
@@ -458,7 +461,22 @@ pub(crate) fn preload_incursion(
         logging::warn!(target: "instance_draw", "no cliff detail map for {SANDSTONE}");
     }
     pictures.insert((running.to_owned(), SANDSTONE.to_owned()), Slot::Ready(detail));
-    Some(Preload(pictures))
+    // The sand and the water share one Zanzibar read on the BSP worker.
+    // Keep the signed slopes out of the diffuse-image colour correction.
+    const WATER: &str = r"scenarios\bitmaps\water\water_mip";
+    let water = (|| {
+        let (map, files) = donors.entry("zanzibar".to_owned())
+            .or_insert_with(|| crate::native_map::open("zanzibar").ok()).as_mut()?;
+        let id = map.tag(map::TagQuery::NameInGroup(WATER, map::FourCC(*b"bitm"))).ok()?.id;
+        let image = native_render::load::decode_first(map, files, id)?;
+        Some(crate::native_water_h2::Bump::of(&image))
+    })();
+    if let Some(bump) = &water {
+        logging::info!(target: "native_world", "Incursion water slopes from {WATER}, side {}", bump.side);
+    } else {
+        logging::warn!(target: "native_world", "Incursion could not read {WATER} from Zanzibar, using preset ripples");
+    }
+    Some(Preload { pictures, water })
 }
 
 // The beach atlas includes dark margins, cliff shadows and weed beds.
@@ -1021,7 +1039,7 @@ mod tests {
         assert!(cache.begin(&wall_key));
         // The wall read ends before the BSP is drawn, the floor read after.
         assert!(cache.complete(wall_key, Slot::Ready(None)));
-        let revision = cache.publish(Some(Preload(pictures)));
+        let revision = cache.publish(Some(Preload { pictures, water: None }));
         assert_eq!(revision, 1);
         assert_eq!(cache.image(level, agent_proto::hot::BEACH_SAND, false).unwrap().rgba, [176, 158, 114, 255]);
         assert!(!cache.begin(&floor), "terrain reuses the preloaded floor");
@@ -1049,7 +1067,7 @@ mod tests {
         }];
         let mut meshes = crate::terrain_draw::Meshes::default();
         assert!(meshes.refresh(1, cache.revision, &patches, &|name| cache.image(level, name, false)));
-        let (ground, _) = meshes.group(group_rev(1, cache.revision), &patches, [0., 0., 1.]);
+        let (ground, _) = meshes.group(group_rev(1, cache.revision), &patches, [0., 0., 1.], 0);
         assert!(ground.formation.spans.is_empty());
         assert_eq!(ground.rev, first[0].1.rev);
         assert_eq!(ground.set.models[0].bases[0].1.rgba[0], 20);

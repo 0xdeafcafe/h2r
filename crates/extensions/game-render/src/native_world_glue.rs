@@ -1904,7 +1904,7 @@ fn load_ready(
     } = load::load_world(&mut map, &mut raw, index, wide.as_ref())?;
     let mut files = raw.0;
     if !key.current() { return Ok(()); }
-    let instance_preload = crate::instance_draw::preload_incursion(key, &mut map, &mut files);
+    let mut instance_preload = crate::instance_draw::preload_incursion(key, &mut map, &mut files);
 
     // Lightmap pages through their palettes, with their mip chains.
     let mut lightmaps = HashMap::new();
@@ -2208,6 +2208,7 @@ fn load_ready(
             if agent::hot::region::is_incursion(Some(&key.map)) {
                 inlets = Some(crate::native_water_authored::inlets::Inlets::bind(
                     &mut built.pack, &mut built.textures.textures,
+                    instance_preload.as_mut().and_then(|p| p.water.take()),
                 ));
             }
             crate::native_water_h2::install(&mut set, &device, &queue, &built, &|k| lightmaps.get(&k).cloned());

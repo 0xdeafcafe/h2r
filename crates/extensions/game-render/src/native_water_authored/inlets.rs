@@ -34,6 +34,18 @@ pub(crate) fn without_slot(mask: Mask, slot: u8) -> Mask {
     remaining & with_ocean(local)
 }
 
+/// Height for the sand on this particular bank, including the offshore
+/// tiles. The ocean on an adjacent slot must not wet an inland valley.
+pub(crate) fn waterline(mask: Mask, slot: u8, north: bool) -> Option<f32> {
+    if !(1..=4).contains(&slot) {
+        return None;
+    }
+    let bit = 2 * (slot - 1) + u8::from(north);
+    [RIVER, COAST, 0].into_iter().map(|family| family + bit)
+        .find(|i| mask & (1 << i) != 0)
+        .map(|i| bounds(i).min[2])
+}
+
 pub(super) fn bounds(i: u8) -> Aabb {
     let x = 224. + 256. * f32::from((i % RIVER) / 2);
     let (start, end, near, far, height) = if i >= OPEN {
@@ -152,7 +164,11 @@ pub(crate) struct Inlets {
 }
 
 impl Inlets {
-    pub(crate) fn bind(pack: &mut Pack, textures: &mut Vec<Texture>) -> Self {
+    pub(crate) fn bind(
+        pack: &mut Pack,
+        textures: &mut Vec<Texture>,
+        mut slopes: Option<crate::native_water_h2::Bump>,
+    ) -> Self {
         let only_inlets = pack.surfaces.is_empty();
         let mut doc = authored::Doc::default();
         let mut placed = 0;
@@ -181,7 +197,11 @@ impl Inlets {
             });
         }
         let start = pack.looks.len();
-        let (done, _, extra) = surfaces::apply(pack, &doc, &crate::native_water_h2::plain_look);
+        let installed = slopes.is_some();
+        let (done, _, extra) = surfaces::apply_with(
+            pack, &doc, &crate::native_water_h2::plain_look,
+            |style, first| (style == "halo2").then(|| super::styles::halo2(first, slopes.take())),
+        );
         for why in done.skipped {
             logging::warn!(target: "native_world", "Incursion inlet omitted: {why}");
         }
@@ -231,6 +251,18 @@ impl Inlets {
             for sheet in &mut pack.surfaces[coast_start..] {
                 sheet.look = index;
                 ocean_mesh(sheet);
+            }
+        }
+        // The ocean bitmap has stronger slopes than the pool preset. Reduce
+        // the wind and sky on the sheltered cuts after cloning the open sea.
+        // Keep contact ripples independent of the wind.
+        if installed {
+            for look in &mut pack.looks[start..] {
+                if look.name == native_render::water::SCENE_REFLECTION_LOOK {
+                    let p = &mut look.params;
+                    p[param::SLOPE_RANGE..param::SLOPE_RANGE + 2].fill(0.18);
+                    p[param::REFLECTION_COEFFICIENT] = 0.41;
+                }
             }
         }
         textures.extend(extra);
@@ -484,11 +516,36 @@ mod tests {
     }
 
     #[test]
+    fn installed_slopes_feed_both_banks_and_the_ocean_once() {
+        use crate::native_water_h2::{Bump, slope_texels};
+        use level_packs::water_pack::map;
+        let mut pack = Pack::default();
+        let mut textures = vec![];
+        let bump = Bump {
+            side: 2,
+            rgba: vec![0, 128, 0, 255, 255, 128, 0, 255, 128, 0, 0, 255, 128, 255, 0, 255],
+        };
+        let expected = slope_texels(&bump);
+        Inlets::bind(&mut pack, &mut textures, Some(bump));
+        let key = pack.looks[0].maps[map::SLOPE].key;
+        assert!(pack.surfaces.iter().all(|s| pack.looks[usize::from(s.look)].maps[map::SLOPE].key == key));
+        let sheet = |i: u8| &pack.looks[usize::from(pack.surfaces[usize::from(i)].look)].params;
+        for param in [param::SLOPE_RANGE, param::REFLECTION_COEFFICIENT] {
+            assert!(sheet(RIVER)[param] < sheet(COAST)[param]);
+        }
+        let mut slopes = textures.iter().filter(|t| t.key == key);
+        let levels = &slopes.next().unwrap().levels;
+        assert_eq!(levels[0], expected);
+        assert_eq!(levels[1].len(), 4);
+        assert!(slopes.next().is_none());
+    }
+
+    #[test]
     fn coast_and_cuts_show_the_shingle_and_absorb_light_over_the_deep_bed() {
         use level_packs::water_pack::map;
         let mut pack = Pack::default();
         let mut textures = vec![];
-        Inlets::bind(&mut pack, &mut textures);
+        Inlets::bind(&mut pack, &mut textures, None);
         assert!(native_render::water::planes(&pack).is_empty());
         assert_eq!(
             textures.len(),
@@ -533,7 +590,7 @@ mod tests {
     fn only_a_complete_bank_draws_and_removal_hides_it_again() {
         let mut pack = Pack::default();
         let mut textures = vec![];
-        let water = Inlets::bind(&mut pack, &mut textures);
+        let water = Inlets::bind(&mut pack, &mut textures, None);
         assert!(water.only_inlets);
         assert_eq!(pack.surfaces.len(), usize::from(COUNT));
         assert_eq!(pack.looks.len(), 2);
@@ -593,7 +650,7 @@ mod tests {
     #[test]
     fn river_samples_both_banks_at_wading_range_without_folding_the_texture() {
         let mut pack = Pack::default();
-        Inlets::bind(&mut pack, &mut Vec::new());
+        Inlets::bind(&mut pack, &mut Vec::new(), None);
         for i in RIVER..COAST {
             let surface = &pack.surfaces[usize::from(i)];
             let b = bounds(i);
@@ -635,7 +692,7 @@ mod tests {
     #[test]
     fn adjacent_coasts_share_one_continuous_ocean_until_the_last_retires() {
         let mut pack = Pack::default();
-        let water = Inlets::bind(&mut pack, &mut vec![]);
+        let water = Inlets::bind(&mut pack, &mut vec![], None);
         assert_eq!(water.snapshot(), 0);
         for north in [false, true] {
             let (a, mut patches) = coast(1, north);
@@ -748,11 +805,11 @@ mod tests {
     fn package_surface_at_the_same_bounds_keeps_its_own_visibility() {
         let mut pack = Pack::default();
         let mut textures = Vec::new();
-        let _ = Inlets::bind(&mut pack, &mut textures);
+        let _ = Inlets::bind(&mut pack, &mut textures, None);
         pack.surfaces.truncate(1);
         pack.looks[0].options.refraction = crate::native_water_h2::REFRACTION_FIXED;
         let placed = pack.looks[0].clone();
-        let bank = Inlets::bind(&mut pack, &mut textures);
+        let bank = Inlets::bind(&mut pack, &mut textures, None);
         assert!(!bank.only_inlets);
         assert_eq!(pack.looks[0], placed);
         assert_eq!(pack.surfaces.len(), usize::from(COUNT));
