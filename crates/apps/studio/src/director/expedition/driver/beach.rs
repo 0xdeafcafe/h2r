@@ -5,6 +5,11 @@ use super::{GameLink, Value, check, handle, json, position, rows, vector, wartho
 use agent_proto::hot::{ISLAND_HALF, SEA_LEVEL};
 use std::collections::BTreeMap;
 
+/// Island-local shelter and the first exposed step around each shoulder.
+/// The same two segments guide the wear in the published sand.
+pub(in crate::director) const BEACH_PATHS: [[[f32; 2]; 2]; 2] =
+    [[[7.75, -16.], [3., -14.75]], [[-10., -13.5], [-3., -12.5]]];
+
 fn dry(link: &mut dyn GameLink, x: f32, y: f32) -> Result<Option<f32>, String> {
     let p = link.call("world.patch.at", json!({"at":[x,y]}))?;
     Ok(p["z"].as_f64().map(|z| z as f32).filter(|z| {
@@ -118,7 +123,7 @@ pub(in crate::director) fn recover_beach(
     let side = cy.signum();
     // Inside the two dismount shoulders in landscape/island.rs. Always
     // trace back to the saddle, even when the patrol has been cleared.
-    'shelter: for (u, v) in [(7.75, -16.), (-10., -13.5)] {
+    'shelter: for [[u, v], [a, b]] in BEACH_PATHS {
         let (x, y) = (cx + u, cy + side * v);
         let Some(floor) = dry(link, x, y)? else {
             continue;
@@ -174,11 +179,15 @@ pub(in crate::director) fn recover_beach(
                 continue 'shelter;
             }
         }
+        // Look along the clear side of the stone without moving the
+        // screened spawn itself into the patrol's line of fire.
+        let length = (a - u).hypot(b - v);
+        let facing = [(a - u) / length, side * (b - v) / length, 0.];
         check(link, expected)?;
         let reply = link.call(
             "sim.state.set",
             json!({
-                "player":"player.0", "pos":[x,y,z], "exact":true, "facing":[0,side,0]
+                "player":"player.0", "pos":[x,y,z], "exact":true, "facing":facing
             }),
         )?;
         check(link, expected)?;

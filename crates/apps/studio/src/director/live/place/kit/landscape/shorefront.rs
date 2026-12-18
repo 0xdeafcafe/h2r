@@ -135,14 +135,37 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         tide(185., -0.8, 3.1, 0.93, &wet)?,
         tide(191., -2., 6.4, 1.8 + relief, &warm)?,
     ];
-    // Set the scatter on the shallow runout. The steep cut beside the
-    // slab exposes the buried part of even a small rock on its downhill side.
+    // Set the scatter on the shallow runout. Keep the smallest toe
+    // back from the lane too: offsetting its acute sides for a vehicle
+    // sweep can extend their intersection past the visible corners.
     for (u, v, span, rise, mat) in [
-        (107.25, 81.6, 1.24, 0.38, &warm),
-        (106.26, 82.1, 0.73, 0.26, &wet),
-        (107.64, 82.5 + 0.35 * cut, 0.48, 0.16, &wet),
+        (108., 81.6, 1.24, 0.38, &warm),
+        (107., 82.1, 0.73, 0.26, &wet),
+        (108.4, 82.5 + 0.35 * cut, 0.48, 0.16, &wet),
     ] {
         hulls.push(fragment(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
+    }
+    // Break the eastern end of the launch with a low, broad bed facing
+    // the crossing. Follow the tide, leaving dry sand at v=85 between
+    // this lip and the return stones. The fractured end runs away from
+    // the wheels so a player can step west to see past the high face.
+    let mut lip = 87.5;
+    while lip < 90. && anchor(107.5, lip - 1.)?[2] > SEA_LEVEL {
+        lip += 0.5;
+    }
+    hulls.push(shore_bed(
+        &mut rng,
+        ground,
+        anchor(107.8, lip)?,
+        1.1,
+        1.,
+        &warm,
+    )?);
+    for (u, v, span, rise) in [
+        (108.8, lip + 0.2, 0.94, 0.45),
+        (109.65, lip + 0.7, 0.52, 0.2),
+    ] {
+        hulls.push(fragment(&mut rng, ground, anchor(u, v)?, span, rise, &wet)?);
     }
     kit.items.push(site::Instance {
         id: format!("{}.shorefront:1", kit.prefix),
@@ -156,37 +179,40 @@ mod tests {
     use super::*;
     use crate::director::live::place::{Design, Environment, Kind, Side};
 
+    fn coast(index: u32, env: Environment, side: Side, byte: u8) -> (Layout, Kit) {
+        let layout = Layout::destination(
+            index,
+            Design {
+                kind: Kind::Shore,
+                environment: Some(env),
+                side,
+                shape: Some([byte; 8]),
+                ..Design::default()
+            },
+        );
+        let mut kit = Kit {
+            prefix: "terrain".into(),
+            origin: [layout.x, 0., 4.],
+            items: Vec::new(),
+        };
+        layout.rocks(&mut kit, &layout.ground().unwrap()).unwrap();
+        kit.items
+            .retain(|i| i.id.starts_with("terrain.shorefront:"));
+        (layout, kit)
+    }
+
     #[test]
     fn both_strands_bury_their_rocks_and_leave_the_full_launch_open() {
         for (env, side, byte) in [
             (Environment::Island, Side::North, 0),
             (Environment::Seafront, Side::South, 255),
         ] {
-            let layout = Layout::destination(
-                4,
-                Design {
-                    kind: Kind::Shore,
-                    environment: Some(env),
-                    side,
-                    shape: Some([byte; 8]),
-                    ..Design::default()
-                },
-            );
-            let mut kit = Kit {
-                prefix: "terrain".into(),
-                origin: [layout.x, 0., 4.],
-                items: Vec::new(),
-            };
-            layout.rocks(&mut kit, &layout.ground().unwrap()).unwrap();
-            let batches: Vec<_> = kit
-                .items
-                .iter()
-                .filter(|i| i.id.starts_with("terrain.shorefront:"))
-                .collect();
+            let (layout, kit) = coast(4, env, side, byte);
+            let batches = &kit.items;
             assert_eq!(batches.len(), 2);
             assert_eq!(batches[0].hulls.len(), 16);
-            assert_eq!(batches[1].hulls.len(), 11);
-            for h in &batches[1].hulls[8..] {
+            assert_eq!(batches[1].hulls.len(), 14);
+            for h in &batches[1].hulls[8..11] {
                 for &[x, y, z] in h.faces.iter().flat_map(|f| &f.ring) {
                     assert!(x > layout.x + 105.1 && y * layout.side() > 80.);
                     assert!(z - layout.ground_height(x - layout.x, y) < 0.75);
@@ -216,6 +242,54 @@ mod tests {
                 }
             }
             assert!(tidal >= 8);
+            check_outcrop(&layout, &kit);
+        }
+    }
+
+    fn check_outcrop(layout: &Layout, kit: &Kit) {
+        use crate::director::terrain::Z_UNITS;
+        use agent_proto::hot::SHOAL_Z;
+        use pathfind::incursion::{blocks_walk, intersects, obscures_posts};
+
+        let foot = |u, v| {
+            let y = layout.side() * v;
+            let z = (layout.ground_height(u, y) * Z_UNITS).round() / Z_UNITS;
+            [layout.x + u, y, z]
+        };
+        let cover = foot(107.5, 85.);
+        let peek = foot(105.5, 85.);
+        let target = foot(106., 95.5);
+        let rocks = || kit.items.iter().flat_map(|i| &i.hulls);
+        assert!(target[2] < SEA_LEVEL);
+        for i in 0..=4 {
+            assert!(foot(105.5 + 0.5 * i as f32, 85.)[2] > SEA_LEVEL);
+        }
+        assert!(rocks().any(|h| obscures_posts(&h.planes, [cover, target])));
+        assert!(rocks().all(|h| !blocks_walk(&h.planes, cover, peek)));
+        assert!(rocks().all(|h| !obscures_posts(&h.planes, [peek, target])));
+
+        // Sweep to the shoal with the outside wheels against each
+        // edge of the launch. Include the buried parts of the stones.
+        for u in [89.5, 96., 103.5] {
+            let at = |v| [layout.x + u, layout.side() * v, SHOAL_Z];
+            for batch in &kit.items {
+                for (i, hull) in batch.hulls.iter().enumerate() {
+                    assert!(
+                        !intersects(&hull.planes, at(80.), at(96.), 0., 2.5, 1.5),
+                        "{} hull {i} blocks the launch at {:?}",
+                        batch.id,
+                        at(80.)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mainland_outcrop_shelters_a_dry_sidestep_beside_both_launches() {
+        for side in [Side::North, Side::South] {
+            let (layout, kit) = coast(2, Environment::Island, side, 128);
+            check_outcrop(&layout, &kit);
         }
     }
 

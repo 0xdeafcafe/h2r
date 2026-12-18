@@ -285,7 +285,7 @@ The road returns to the centre before the next passage. At nonterminal exits,
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
-Sand buries the wall tip and stones sit on the gentle slope beyond it. About 800 metres offshore, rocks follow the measured tide line of the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs).
+A low outcrop beside the buried wall tip marks the return and shelters a dry firing position. About 800 metres offshore, rocks follow the measured tide line of the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs).
 Two staggered outcrops shelter dismounts on either side of the drive. A switchback climbs to the lookout, where a low sill faces the launch and glass protects the console.
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.

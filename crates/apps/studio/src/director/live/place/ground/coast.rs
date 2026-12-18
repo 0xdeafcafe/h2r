@@ -3,6 +3,7 @@
 //! Both temple sites have the same continuous mainland. The distant
 //! island occupies a separate four-patch square on the same height datum.
 use super::{BED, ease, mix, window};
+use crate::director::expedition::driver::BEACH_PATHS;
 use crate::director::live::place::{COAST_LAUNCH, Environment};
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
 use forge_shapes::noise::{fbm, value};
@@ -183,6 +184,29 @@ pub(super) fn surface(
     std::array::from_fn(|i| mix(original[i], target[i], reach))
 }
 
+// Studio material brief 6bdfd9ea182e, article guidance only. The existing
+// fine rock shows through the sand where boots turn around the two beds.
+// Soften the edges with the same ripples as the strand, then lose the
+// tread in the grass before the lower flight.
+fn beach_wear(x: f32, y: f32, ripple: f32, stone: f32) -> f32 {
+    if !(-11.5..9.).contains(&x) || !(-17.5..-2.5).contains(&y) {
+        return 0.;
+    }
+    let distance = |[a, b]: [f32; 2], [u, v]: [f32; 2]| {
+        let (dx, dy) = (u - a, v - b);
+        let t = (((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+        (x - a - t * dx).hypot(y - b - t * dy)
+    };
+    let mut edge = 2.;
+    for [foot, bend] in BEACH_PATHS {
+        let d = distance(foot, bend).min(distance(bend, [4.25, -1.2]));
+        edge = d.min(edge);
+    }
+    let fade = window(y, -17.5, -15., -9., -2.5);
+    let width = 0.74 + 0.22 * ripple + 0.16 * stone + 0.18 * fade;
+    fade * (1. - ease(edge / width))
+}
+
 /// A split ridge runs down to a hook of sand on the east. Only the approach
 /// and the two neighbouring equipment pads have a prescribed grade.
 pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
@@ -202,7 +226,14 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let inland = west.max(east).max(hook) + bend;
     let edge = ease((h - x.abs().max(y.abs())) / 5.);
     let shore = edge * ease((inland + 1.) / 9.);
-    let drive = 1. - ease((x.abs() - 6.) / 9.);
+    // Break the straight west apron into a low bar and a shallow inlet
+    // before it meets the reef. Only shift the shoulder blend. Both
+    // wheel tracks, the shelf and the dry dismount beds keep their grade.
+    let along = y + 0.8 * (cut - 0.5);
+    let bar = window(along, -26., -23., -22., -19.) * (0.9 + 0.15 * cut);
+    let inlet = window(along, -21., -18.5, -18., -15.5) * (0.65 + 0.15 * relief);
+    let wash = (bar - inlet) * window(-x, 8., 11.5, 13., 15.);
+    let drive = 1. - ease((x.abs() - 6. - wash) / 9.);
     let apron = ease((y + h) / (h - 8.));
     let court = (1. - ease((x.abs() - 14.) / 5.)) * window(y, -15., -6., 0., 5.);
     // Narrow the turnout into a dry passage below the projecting lookout.
@@ -243,6 +274,9 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let drift = -y - 1.5 - 0.27 * x + 3. * ripple + 2. * stone;
     let sand = sand.max(drive * ease(drift / 10.));
     let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, crag]);
+    let wear = beach_wear(x, y, ripple, stone) * ease((z - SEA_LEVEL - 0.85) / 0.55);
+    let sand = sand * (1. - 0.38 * wear);
+    let gravel = gravel.max(0.27 * wear - 0.25);
     [z, sand, rock, gravel.max(rock - 0.25), 0.65 * (1. - rock)]
 }
 
@@ -594,6 +628,39 @@ mod tests {
     }
 
     #[test]
+    fn west_apron_folds_around_a_shallow_inlet_outside_the_drive() {
+        use super::super::Z_UNITS;
+        for cut in [0, 64, 128, 192, 255] {
+            for relief in [0, 128, 255] {
+                let mut shape = [128; 8];
+                shape[4] = relief;
+                shape[5] = cut;
+                let z = |x, y| {
+                    let h = island(shape, ISLAND_U + x, ISLAND_V + y)[0];
+                    (h * Z_UNITS).round() / Z_UNITS
+                };
+                // Follow one line across the bar, inlet and dry bank.
+                assert!(z(-12.5, -22.) > SEA_LEVEL);
+                assert!(z(-12.5, -18.5) < SEA_LEVEL);
+                assert!(z(-12.5, -15.) > SEA_LEVEL);
+                for y in half_steps(-26.5, -15.) {
+                    let centre = z(0., y);
+                    for x in [-6., -1.5, 1.5, 6.] {
+                        assert_eq!(z(x, y), centre);
+                    }
+                    for x in half_steps(-15., -8.) {
+                        let h = z(x, y);
+                        if (h - SEA_LEVEL).abs() <= 0.16 {
+                            let rise = (h - z(x - 0.5, y)).hypot(h - z(x, y - 0.5));
+                            assert!(rise <= 0.2, "abrupt tide at {x},{y}: {rise}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn island_sand_crosses_the_visible_lip_and_fades_before_the_climb() {
         use super::super::{SAMPLES, cell_weights};
 
@@ -616,6 +683,52 @@ mod tests {
                 assert!(west > 128 && east < 128, "{byte}: {west}, {east}");
                 assert!(paint(4., -2.)[0] > 200);
                 assert_eq!(paint(0., -31.5), [0, 0, 0, 255]);
+                // Fine gravel breaks through the sand at the first
+                // step off each shoulder. The drive stays unmarked.
+                for (u, v) in [(4., -15.), (-6.5, -13.)] {
+                    assert!(paint(u, v)[1] > 48, "{byte} at {u},{v}");
+                }
+                assert_eq!(beach_wear(0., -11., 1., 1.), 0.);
+            }
+        }
+    }
+
+    #[test]
+    fn both_beach_returns_face_a_clear_step_out_of_cover() {
+        use pathfind::incursion::{beach_posts, blocks_walk, obscures_posts};
+
+        for site in sites(Environment::Island) {
+            let ground = site.ground().unwrap();
+            let (items, _) = site.structures(&ground).unwrap();
+            let hulls = || items.iter().flat_map(|i| &i.hulls);
+            let side = site.side();
+            let bank = Environment::Island.offset() * side as i32;
+            let guards = beach_posts(site.index as u8, bank).unwrap();
+            let foot = |[u, v]: [f32; 2]| {
+                let x = site.x + ISLAND_U + u;
+                let y = side * (ISLAND_V + v);
+                let at = [(x / 32.).floor() as i32, (y / 32.).floor() as i32];
+                let patch = ground.iter().find(|p| p.at == at).unwrap();
+                let a = 2. * x.rem_euclid(32.);
+                let b = 2. * y.rem_euclid(32.);
+                let (i, j) = (a as usize, b as usize);
+                // The four points lie on grid edges, so a single
+                // interpolation gives the published triangle height.
+                assert!(a.fract() == 0. || b.fract() == 0.);
+                let z = mix(patch.z(i, j), patch.z(i + 1, j), a.fract());
+                let z = mix(z, patch.z(i, j + 1), b.fract());
+                assert!(z > SEA_LEVEL);
+                [x, y, z]
+            };
+            for [start, end] in BEACH_PATHS {
+                let mut spawn = foot(start);
+                spawn[2] += 0.08;
+                let peek = foot(end);
+                assert!(hulls().all(|h| !blocks_walk(&h.planes, spawn, peek)));
+                for guard in guards {
+                    assert!(hulls().any(|h| obscures_posts(&h.planes, [guard, spawn])));
+                    assert!(hulls().all(|h| !obscures_posts(&h.planes, [guard, peek])));
+                }
             }
         }
     }

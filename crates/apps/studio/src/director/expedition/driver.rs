@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 mod beach;
-pub(in crate::director) use beach::recover_beach;
+pub(in crate::director) use beach::{BEACH_PATHS, recover_beach};
 
 const HOG: &str = r"objects\vehicles\warthog\warthog";
 const PAD: [f32; 3] = [2.0, 0.0, 0.8];
@@ -587,7 +587,17 @@ mod tests {
                 }
                 "sim.state.set" => {
                     assert_eq!(params["exact"], true);
-                    assert_eq!(vector(&params["facing"]), Some([0., self.side, 0.]));
+                    let [x, y, _] = vector(&params["pos"]).unwrap();
+                    let [dx, dy, dz] = vector(&params["facing"]).unwrap();
+                    let (u, v) = if x > 608. {
+                        (611., 369.25)
+                    } else {
+                        (605., 371.5)
+                    };
+                    let len = (u - x).hypot(self.side * v - y);
+                    assert!((x + dx * len - u).abs() < 0.001);
+                    assert!((y + dy * len - self.side * v).abs() < 0.001);
+                    assert_eq!(dz, 0.);
                     self.game.restored = Some(params["pos"].clone());
                     json!({"teleport":{"faced":true,"pos":params["pos"],"unit":"e0010001"}})
                 }
@@ -599,6 +609,9 @@ mod tests {
     #[test]
     fn beach_return_screens_each_guard_and_reuses_the_parked_car() {
         for side in [1., -1.] {
+            let mut east = Beach::new(side);
+            assert!(east.recover().unwrap());
+            assert_eq!(east.game.restored.unwrap()[0], 615.75);
             let mut link = Beach::new(side);
             link.game
                 .objects

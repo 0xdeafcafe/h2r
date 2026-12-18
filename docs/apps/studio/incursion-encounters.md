@@ -164,7 +164,8 @@ After a continuous crossing onto the saddle, the first death on the island
 can return the player behind a rock on the beach. The
 [recovery check](../../../crates/apps/studio/src/director/expedition/driver/beach.rs)
 requires a parked, upright, empty Warthog on dry ground. It checks clearance
-and traces sight lines from the saddle and nearby live bipeds.
+and traces sight lines from the saddle and nearby live bipeds. The player
+faces the gravel trail leading past the rock toward the ramp.
 
 An exposed or occupied landing sends the player back to the road. Returning
 to the beach adds no vehicle, ammunition or Merit. Losing the position fix,
