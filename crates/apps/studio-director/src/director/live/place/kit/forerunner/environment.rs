@@ -4,6 +4,7 @@
 use super::super::{Part, human, slab};
 use super::{FLOOR, Kit, Layout, MASS, PANEL, SLOT, Section};
 use crate::director::live::place::Environment;
+use architecture::{LIGHT, TRIM};
 
 mod architecture;
 mod interior;
@@ -50,6 +51,119 @@ fn return_abutment(kit: &mut Kit, side: f32) {
         );
     }
     wall.on_grade(kit, "return_abutment", [106., 0., 0.], [0., 0.8]);
+}
+
+// Retail Forerunner decks never end in a bare slab edge or a bare pier
+// face: a chamfered trim band runs under the walking edge, the pier ends
+// carry an inset panel, and a light line runs under the soffit. The deck
+// top, the beam and the cheeks keep their places, so the landing, the
+// walk and both reaches are unchanged; everything here sits under the
+// deck top or within a few centimetres of a face.
+fn dress_station(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
+    let mut fascia = Section::default();
+    for sign in [-1., 1.] {
+        let e = sign * d + 5.;
+        fascia.cut(
+            TRIM,
+            [x - 12., x + 12.],
+            s * sign,
+            &[
+                [e - 0.02, rise - 0.64],
+                [e + 0.06, rise - 0.64],
+                [e + 0.18, rise - 0.52],
+                [e + 0.18, rise - 0.14],
+                [e + 0.06, rise - 0.02],
+                [e - 0.02, rise - 0.02],
+            ],
+        );
+    }
+    // An inset panel on each end of each cheek, its edges clear of the
+    // cheek's raked inner face and its outer face.
+    for a in [x - 8., x + east] {
+        for sign in [-1., 1.] {
+            let e = sign * d;
+            let plate = [
+                [e + 3.55, 0.4],
+                [e + 4.75, 0.4],
+                [e + 4.6, rise - 0.9],
+                [e + 3.0, rise - 0.9],
+            ];
+            fascia.cut(PANEL, [a - 0.06, a + 0.02], s * sign, &plate);
+            fascia.cut(PANEL, [a + 0.98, a + 1.06], s * sign, &plate);
+        }
+    }
+    fascia.place(kit, "fascia", [0.; 3], 0.);
+    // Two light lines let into the beam's soffit between the cheeks, and
+    // one up each cheek's inner end: the lamps that light the stores
+    // (game-render built_light, `Scene::glow`).
+    let mut lamps = Section::default();
+    for v in [d - 1.7, d + 1.3] {
+        lamps.cut(
+            LIGHT,
+            [x - 6.5, x + east - 0.5],
+            s,
+            &[[v, rise - 1.06], [v + 0.4, rise - 1.06], [v + 0.4, rise - 0.98], [v, rise - 0.98]],
+        );
+    }
+    for (a, b) in [(x - 7., x - 6.91), (x + east - 0.09, x + east)] {
+        for sign in [-1., 1.] {
+            let e = sign * d;
+            lamps.cut(
+                LIGHT,
+                [a, b],
+                s * sign,
+                &[[e + 3.95, 0.8], [e + 4.15, 0.8], [e + 3.95, rise - 1.3], [e + 3.75, rise - 1.3]],
+            );
+        }
+    }
+    lamps.place(kit, "lamps", [0.; 3], 0.);
+}
+
+// The ridge undercroft's roof slab and its two walls (`station`, Ridge).
+// The roof's top runs 7 to 12 and its soffit 3 to 9.2 over v 25 to 57.
+const CROFT: [f32; 2] = [25., 57.];
+fn croft_top(v: f32) -> f32 {
+    7. + 5. * (v - CROFT[0]) / (CROFT[1] - CROFT[0])
+}
+fn croft_soffit(v: f32) -> f32 {
+    3. + 6.2 * (v - CROFT[0]) / (CROFT[1] - CROFT[0])
+}
+
+// The undercroft read as a plain slab box: give its roof a trim band and a
+// raised lip along both eaves with a light line under each, an inset panel
+// on each wall's outer face, and light lines along the passage's wall
+// heads and soffit. None reaches more than a few centimetres into the
+// passage.
+fn dress_undercroft(kit: &mut Kit, s: f32) {
+    let band = |v: f32, lo: f32, hi: f32| [[v, croft_top(v) + lo], [v, croft_top(v) + hi]];
+    let strip = |a: f32, b: f32, lo: f32, hi: f32, at: fn(f32) -> f32| {
+        [[a, at(a) + lo], [b, at(b) + lo], [b, at(b) + hi], [a, at(a) + hi]]
+    };
+    let (a, b) = (CROFT[0] + 0.3, CROFT[1] - 0.3);
+    let mut trim = Section::default();
+    for u in [[150.85, 151.02], [161.98, 162.15]] {
+        let [p, q] = band(a, -0.75, 0.08);
+        let [r, t] = band(b, -0.75, 0.08);
+        trim.cut(TRIM, u, s, &[p, r, t, q]);
+    }
+    for u in [[150.94, 151.02], [160.98, 161.06]] {
+        trim.cut(
+            PANEL,
+            u,
+            s,
+            &[[27., -0.5], [55., -0.5], [55., croft_soffit(55.) - 0.6], [27., croft_soffit(27.) - 0.6]],
+        );
+    }
+    trim.place(kit, "undercroft_trim", [0.; 3], 0.);
+    let mut lamps = Section::default();
+    for u in [[150.88, 151.01], [161.99, 162.12]] {
+        lamps.cut(LIGHT, u, s, &strip(a + 0.5, b - 0.5, -0.95, -0.85, croft_top));
+    }
+    for u in [[153., 153.05], [158.95, 159.]] {
+        lamps.cut(LIGHT, u, s, &strip(26., 56., -0.35, -0.25, croft_soffit));
+    }
+    lamps.cut(LIGHT, [155.8, 156.2], s, &strip(26., 56., -0.06, 0.02, croft_soffit));
+    lamps.place(kit, "undercroft_lamps", [0.; 3], 0.);
 }
 
 impl Layout {
@@ -119,6 +233,7 @@ impl Layout {
             ],
         );
         shell.place(&mut local, "bearing", [0.; 3], 0.);
+        dress_station(&mut local, s, d, x, east, rise);
         if !env.is_coast() {
             human::raised(&mut local, rise, |upper| {
                 if env == Environment::Gorge {
@@ -232,6 +347,7 @@ impl Layout {
                 }
                 basement.0.extend(super::super::landscape::overhang::ridge_cave(s, shape)?);
                 basement.place(&mut local, "undercroft", [0.; 3], 0.);
+                dress_undercroft(&mut local, s);
             }
         }
         kit.items.extend(local.items);
@@ -306,6 +422,59 @@ mod tests {
                     let p = [layout.x + 106.02, y, BED - 0.54];
                     assert!(contains(&wall[0], p));
                     assert!(slabs.iter().any(|h| contains(h, p)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_station_deck_carries_a_trim_band_and_lamps_under_its_top() {
+        for (env, kind) in [
+            (Environment::Gorge, Kind::Freight),
+            (Environment::Island, Kind::Shore),
+            (Environment::Seafront, Kind::Shore),
+            (Environment::Ridge, Kind::Landing),
+        ] {
+            for side in [Side::North, Side::South] {
+                let layout = Layout::destination(
+                    1,
+                    Design {
+                        environment: Some(env),
+                        kind,
+                        side,
+                        shape: Some([128; 8]),
+                        ..Design::default()
+                    },
+                );
+                // Solving runs the walk, stores and landing checks.
+                let place = layout.solve().unwrap_or_else(|e| panic!("{env:?} {side:?}: {e}"));
+                let (_, floor, rise) = pathfind::incursion::profile(env.offset()).unwrap();
+                let named = |name: &str| -> Vec<&Hull> {
+                    place
+                        .instances
+                        .iter()
+                        .filter(|i| i.id.contains(&format!(".{name}:")))
+                        .flat_map(|i| &i.hulls)
+                        .collect()
+                };
+                let (fascia, lamps) = (named("fascia"), named("lamps"));
+                assert!(fascia.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM), "{env:?}");
+                assert!(fascia.iter().flat_map(|h| &h.faces).any(|f| f.material == PANEL), "{env:?}");
+                assert_eq!(lamps.len(), 6, "{env:?}");
+                assert!(lamps.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
+                for h in fascia.iter().chain(&lamps) {
+                    assert_eq!(h.planes.len(), h.faces.len());
+                    for p in h.faces.iter().flat_map(|f| &f.ring) {
+                        assert!(p[2] <= floor + rise - 0.01, "{env:?}: {p:?} reaches the deck top");
+                    }
+                }
+                let croft = (named("undercroft_trim"), named("undercroft_lamps"));
+                if env == Environment::Ridge {
+                    assert!(croft.0.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM));
+                    assert_eq!(croft.1.len(), 5);
+                    assert!(croft.1.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
+                } else {
+                    assert!(croft.0.is_empty() && croft.1.is_empty());
                 }
             }
         }

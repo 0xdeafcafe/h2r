@@ -254,6 +254,16 @@ as the host. The road sits at elevation 4 in world units.
 | Shore | `seafront` | Visit the coastal temple and descend the sand beach to the sea | 4 / 11 |
 | Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/overhang.rs), take the high walk through two [lit gateways](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/summits.rs) and descend through the basement | 6 / 11 |
 
+Every station deck has a chamfered trim band under both walking edges and
+an inset panel on each end of its cheeks. Light lines run under the beam
+and up the cheeks' inner ends. The ridge basement has trimmed eaves with a
+raised lip, panelled walls, and light lines along the wall heads and the
+soffit.
+
+All of it sits below the deck top or within centimetres of a face, so the
+walk, stores and landing checks are unchanged. The lamps light the faces
+near them through the built-light bake.
+
 The [interior kit](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/interior.rs)
 fits a wall complex in the gorge and a relic temple on either coast. The
 gorge control gallery has a screened flank behind the gun line and a
