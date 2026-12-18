@@ -69,6 +69,9 @@ pub(super) fn tyre_wear(
             let scuff = value(623, [2. + cut, y * 0.29, f32::from(shape[4]) / 64.]);
             let dry = ease((z - SEA_LEVEL - 0.1) / 0.45);
             let reach = dry * ease((-y - 3.) / 6.) * ease(0.85 + 0.36 * scuff);
+            // On turf the scuffed layer shows as pale stripes running up
+            // the slope. The grassy island keeps them on the beach sand.
+            let reach = if grassy_island(shape) { reach * ease((-y - 19.) / 4.) } else { reach };
             (x - bend, reach, [x, y])
         }
         Environment::Island if (93.5..98.5).contains(&u) && (13. ..91.).contains(&v) => {
@@ -591,8 +594,16 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     // At standing height the convex landing hides most of the wet sand.
     // Carry a dry drift over the lip and up the west side of the drive.
     let drift = -y - 1.5 - 0.27 * x + 3. * ripple + 2. * stone;
-    // On the grassy island only the wheel lane keeps its sand.
-    let carry = if grassy { 1. - ease((x.abs() - 2.5) / 2.) } else { drive };
+    // On the grassy island the wheel lane keeps its sand only where it
+    // meets the beach, with ragged edges; turf covers the climb. A lane of
+    // sand up the slope, rutted down its middle, reads from offshore as
+    // two pale streaks, like a waterfall.
+    let carry = if grassy {
+        let lane = 1. - ease((x.abs() - 2.5 - 0.8 * ripple - 0.5 * stone) / 2.);
+        lane * ease((-y - 20. + 2. * stone) / 4.)
+    } else {
+        drive
+    };
     let sand = sand.max(carry * ease(drift / 10.));
     // Let tongues of shingle reach inland between the reef and the
     // wheel tracks. On higher ground the grass shows through between
@@ -1275,8 +1286,12 @@ mod tests {
                     cell_weights(&cell, 0)
                 };
                 // Looking back towards the mainland from the dismount,
-                // dry sand must be visible before the grade rolls away.
-                assert!(paint(0., -11.)[3] > 170);
+                // dry sand must be visible before the grade rolls away. The
+                // grassy island turfs the climb, so its sand stops lower.
+                // The grassy island turfs the climb, so its lane's sand shows
+                // only where it meets the beach.
+                let lip = if grassy_island([byte; 8]) { [-27., -22.] } else { [-11., -11.] };
+                assert!(half_steps(lip[0], lip[1]).any(|y| paint(0., y)[3] > 170));
                 let west = paint(-4., -7.)[3];
                 let east = paint(4., -7.)[3];
                 // The sandy island carries a drift up the west side; the
@@ -1451,14 +1466,28 @@ mod tests {
                         }
                         outcrop[i] += u32::from(w[2]);
                     }
-                    if x.abs() <= 1.5 && (-22. ..=-11.).contains(&y) {
-                        assert!(b[3] > 170, "{byte}: grassy lane at {x},{y}: {b:?}");
+                    // Turf up the climb: no streak of sand up the slope.
+                    if x.abs() <= 3. && (-20. ..=-2.).contains(&y) {
+                        assert!(b[3] < 40, "{byte}: sand streak at {x},{y}: {b:?}");
                     }
                 }
             }
             assert!(10 * turf[1] > 12 * turf[0], "{byte}: turf {turf:?}");
             assert!(rim[1] > rim[0], "{byte}: rim {rim:?}");
             assert!(outcrop[1] > 0 && outcrop[1] * 10 > outcrop[0] * 9, "{byte}: {outcrop:?}");
+            // No scuffed stripes up the turf: the grassy island's tyre wear
+            // stays on the beach sand below the climb.
+            let turf = [255, 0, 0, 0];
+            let scuffed = |shape, y: f32| {
+                (-16..=16).any(|i| {
+                    let at = [ISLAND_U + i as f32 * 0.125, ISLAND_V + y, 2.];
+                    tyre_wear(turf, Environment::Island, shape, at) != turf
+                })
+            };
+            for y in [-14., -8., -4.] {
+                assert!(!scuffed(grassy, y), "{byte}: stripe at {y}");
+                assert!(scuffed(sandy, y), "{byte}: sandy wear at {y}");
+            }
         }
     }
 
@@ -1487,7 +1516,9 @@ mod tests {
                     low = low.min(cell[layer]);
                     high = high.max(cell[layer]);
                     grass = grass.max(tuft);
-                    assert!(paint(0.)[3] > 170);
+                    if !grassy_island([byte; 8]) {
+                        assert!(paint(0.)[3] > 170);
+                    }
                 }
                 assert!(high - low > 45 && grass > 24, "flat shoulder {byte} at {x}: {low}..{high} grass {grass}");
             }
@@ -1579,7 +1610,14 @@ mod tests {
                     assert!(x.abs() < 2.5 && (-28. ..-3.).contains(&v));
                     assert_eq!(paint.iter().copied().map(u16::from).sum::<u16>(), 255);
                     assert!(paint[1] > base[1] && paint[2] == base[2]);
-                    if (-22. ..-13.).contains(&v) && base[3] - paint[3] >= 55 {
+                    // The grassy island wears its tracks only on the narrow
+                    // beach, through what sand and turf it has there.
+                    let worn = if grassy_island(shape) {
+                        (-28. ..-19.).contains(&v) && paint[1] - base[1] >= 40
+                    } else {
+                        (-22. ..-13.).contains(&v) && base[3] - paint[3] >= 55
+                    };
+                    if worn {
                         tracks[usize::from(x > 0.)] += 1;
                     }
                 }
