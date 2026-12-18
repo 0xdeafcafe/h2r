@@ -178,9 +178,22 @@ live collision.
 | Method | Access | Params |
 |---|---|---|
 | `incursion.status` | read | `{epoch, index}` |
+| `incursion.arrival` | act | `{epoch, weapon, rear, dir}` |
+| `incursion.arrival.status` | read | `{epoch}` |
 | `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, guide_walk?, squad_size, target, objective, sequence?, activity?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
 | `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
+
+In private Incursion with rules, `incursion.arrival` requests one starter
+delivery in the first 600 map ticks. Use a loaded secondary tag path from
+the [opening profiles](../../apps/studio/incursion-neural.md), `rear` for
+the near shoulder and `dir` of 1 or −1 for the flight along Y. The game
+selects and checks the ground, aircraft clearance and release position.
+
+A repeated request returns the same delivery's current state. Only an
+explicit `accepted: false` on the act call allows a loose pickup instead.
+Read `incursion.arrival.status` for `flight`, `departed`, `pod` and `error`.
+The receipt persists through the map epoch, independently of encounters.
 
 In the solo campaign map `incursion_fold_cascade`, the game starts the
 [ford encounter](../../../scripts/incursion/fold/README.md#play-the-south-ford)

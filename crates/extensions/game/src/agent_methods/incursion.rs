@@ -1136,6 +1136,8 @@ fn apply(
 }
 
 pub(super) fn install(agent: &Agent, calls: Shared) {
+    #[cfg(feature = "rules")]
+    native::arrival::install(agent, calls.clone());
     #[cfg(feature = "gpu")]
     headlights::install(agent);
     let ford = ford::install(agent, calls.clone());

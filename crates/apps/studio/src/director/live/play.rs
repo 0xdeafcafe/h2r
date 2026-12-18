@@ -1390,12 +1390,23 @@ impl Run {
         self.start_encounter(link, shared, tick, opened, request)
     }
 
-    fn approach(&mut self, link: &mut dyn GameLink, shared: &Shared, sample: &Sample) -> Result<(), String> {
+    fn approach(
+        &mut self,
+        link: &mut dyn GameLink,
+        shared: &Shared,
+        sample: &Sample,
+        revisit: Option<returning::Approach>,
+    ) -> Result<(), String> {
         let Some((owned, request)) = &self.awaiting_crew else { return Ok(()) };
         // Stage both groups as the player enters the destination, before
         // either fork reaches the foot of the ramp. No lateral penalty.
         let emerging = request["carrier"] == true && !sample.dead && sample.pos.is_some();
-        if !emerging && !approaching_post(sample.pos, sample.dead, sample.in_vehicle, owned.landings[0]) {
+        let ready = if owned.index > MAX_INDEX {
+            returning::ready(&self.place, owned, sample, revisit)
+        } else {
+            emerging || approaching_post(sample.pos, sample.dead, sample.in_vehicle, owned.landings[0])
+        };
+        if !ready {
             return Ok(());
         }
         let (owned, request) = self.awaiting_crew.take().unwrap();
@@ -1624,7 +1635,7 @@ impl Run {
                 }
                 self.adapt(shared, &sample, vitality);
                 if self.awaiting_crew.is_some() {
-                    self.approach(link, shared, &sample)?;
+                    self.approach(link, shared, &sample, None)?;
                 } else {
                     if let Err(error) = self.explore(link, shared, &sample) {
                         // A refused optional cache cannot close the main exit.
@@ -1656,9 +1667,9 @@ impl Run {
             }
             let revisit = config
                 .neural_seed
-                .is_some_and(|seed| self.revisit(seed, &sample));
+                .and_then(|seed| self.revisit(seed, &sample));
             if !config.observe_only
-                && (revisit
+                && (revisit.is_some()
                     || at_exit
                         && (if rolling {
                             self.index < MAX_INDEX
@@ -1689,7 +1700,7 @@ impl Run {
                 sample = fresh;
                 tick = sample.tick;
                 self.adapt(shared, &sample, vitality);
-                self.approach(link, shared, &sample)?;
+                self.approach(link, shared, &sample, revisit)?;
                 self.track(&sample, false);
                 respawn |= sample.dead;
                 if sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {

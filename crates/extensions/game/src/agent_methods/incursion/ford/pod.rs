@@ -30,7 +30,8 @@ pub(in super::super) struct Pod {
     ground: Point,
     since: u64,
     capsule: u32,
-    rifle: u32,
+    weapon_tag: u32,
+    starter: Option<&'static str>,
     crate_id: Option<u32>,
     position: Option<Point>,
     still: Option<(Point, u64)>,
@@ -86,6 +87,17 @@ fn live(m: &dyn GuestMemory, id: u32, kind: ObjectType, tag: u32) -> Result<obje
 
 impl Pod {
     #[cfg(feature = "rules")]
+    pub(in super::super) fn available(m: &dyn GuestMemory, weapon: &str) -> bool {
+        resolve(m, CAPSULE, *b"bloc").is_ok() && resolve(m, weapon, *b"weap").is_ok()
+    }
+
+    #[cfg(feature = "rules")]
+    pub(in super::super) fn starter(mut self, weapon: &'static str) -> Self {
+        self.starter = Some(weapon);
+        self
+    }
+
+    #[cfg(feature = "rules")]
     pub(in super::super) fn guarded(submit: Submit) -> Self {
         Self {
             submit: Some(submit),
@@ -117,7 +129,7 @@ impl Pod {
         }
     }
 
-    pub(super) fn busy(&self) -> bool {
+    pub(in super::super) fn busy(&self) -> bool {
         matches!(
             self.stage,
             Stage::Waiting | Stage::Releasing(_) | Stage::Falling | Stage::Dispensing(_)
@@ -143,7 +155,8 @@ impl Pod {
             Stage::Failed => "failed",
         };
         json!({"phase":phase, "capsule":self.crate_id, "position":self.position,
-            "pickup":self.pickup, "weapon":self.weapon(), "item":"battle_rifle"})
+            "pickup":self.pickup, "weapon":self.weapon(),
+            "item":self.starter.unwrap_or(RIFLE).rsplit('\\').next()})
     }
 
     pub(in super::super) fn start(
@@ -160,7 +173,7 @@ impl Pod {
             return Err("invalid supply drop site".into());
         }
         self.capsule = resolve(m, CAPSULE, *b"bloc")?;
-        self.rifle = resolve(m, RIFLE, *b"weap")?;
+        self.weapon_tag = resolve(m, self.starter.unwrap_or(RIFLE), *b"weap")?;
         self.ground = ground;
         self.since = tick;
         self.stage = Stage::Waiting;
@@ -177,7 +190,7 @@ impl Pod {
         if let Stage::Delivered(_) = self.stage {
             self.stage = self
                 .pickup
-                .and_then(|id| live(m, id, ObjectType::Weapon, self.rifle).ok())
+                .and_then(|id| live(m, id, ObjectType::Weapon, self.weapon_tag).ok())
                 .and_then(|b| b.position(m).ok())
                 .filter(|pos| pos.iter().all(|v| v.is_finite()))
                 .map_or(Stage::Gone, Stage::Delivered);
@@ -238,12 +251,19 @@ impl Pod {
                 }
                 // The crate's bounding radius is 0.52 WU. Leave room both
                 // for it and the clearance probe around the pickup.
-                for [dx, dy] in [[1.2, 0.], [-1.2, 0.], [0., 1.2], [0., -1.2]] {
+                let mut offsets = [[1.2, 0.], [-1.2, 0.], [0., 1.2], [0., -1.2]];
+                if self.starter.is_some() && self.ground[0] > 4. {
+                    offsets.swap(0, 1);
+                }
+                for [dx, dy] in offsets {
                     let site = [at[0] + dx, at[1] + dy, self.ground[2] + 0.25];
+                    if self.starter.is_some() && (!(2.0..=5.75).contains(&site[0]) || !(-5.75..=-2.75).contains(&site[1])) {
+                        continue;
+                    }
                     if native::clear_drop(m, site).is_ok() {
                         self.stage = Stage::Dispensing(self.place(
                             calls,
-                            self.rifle,
+                            self.weapon_tag,
                             site,
                             ObjectType::Weapon,
                         )?);
@@ -253,7 +273,7 @@ impl Pod {
             }
             Stage::Dispensing(ticket) => {
                 if let Some(id) = receipt(ticket)? {
-                    let b = live(m, id, ObjectType::Weapon, self.rifle)?;
+                    let b = live(m, id, ObjectType::Weapon, self.weapon_tag)?;
                     let at = b.position(m).map_err(|_| "missing pickup position")?;
                     if !at.iter().all(|v| v.is_finite()) {
                         return Err("invalid pickup position".into());
@@ -300,7 +320,7 @@ mod tests {
             stage: Stage::Waiting,
             ground: [5., 0., 0.],
             capsule: 0xe4e5_0371,
-            rifle: 0xe3f1_027d,
+            weapon_tag: 0xe3f1_027d,
             ..Pod::default()
         };
         (m, calls, pod)
@@ -355,7 +375,7 @@ mod tests {
         }
         pod.advance(&m, &calls, 54).unwrap();
         assert!(pod.weapon().is_none());
-        let pickup = finish_spawn(&mut m, &calls, ObjectType::Weapon, pod.rifle);
+        let pickup = finish_spawn(&mut m, &calls, ObjectType::Weapon, pod.weapon_tag);
         pod.advance(&m, &calls, 55).unwrap();
         assert_eq!(pod.weapon(), Some(pickup.position(&m).unwrap()));
         assert!(!pod.busy());

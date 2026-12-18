@@ -284,14 +284,14 @@ pub(in crate::director) fn start(link: &mut dyn GameLink, expected: u64) -> Resu
     }
 }
 
-/// One optional loose weapon after the ride is secured. The grid's pad
+/// One optional weapon after the ride is secured. The grid's pad
 /// extends to ±6.5. Keep both Warthog bays on y=0, the Ghost on the
 /// north shoulder, and the scenario's own rifle at (0, -4.5) clear.
 pub(in crate::director) fn starter_supply(
     link: &mut dyn GameLink,
     expected: u64,
     choices: &[&str],
-    rear_first: bool,
+    seed: u32,
     active: impl Fn() -> bool,
 ) -> Result<Value, String> {
     let catalogue = link.call("edit.tags", json!({"group":"weap","limit":128}))?;
@@ -306,7 +306,7 @@ pub(in crate::director) fn starter_supply(
     }).ok_or("no matching loaded weapon")?;
     let objects = link.call("sim.objects", json!({"kinds":["vehi","bipd","weap","eqip","bloc","scen"]}))?;
     let mut spots = [[5.25_f32, -4.25_f32], [2.25, -4.25]];
-    if rear_first {
+    if seed & 2 != 0 {
         spots.reverse();
     }
     let mut clear = [true; 2];
@@ -335,17 +335,40 @@ pub(in crate::director) fn starter_supply(
     let pos = [xy[0], xy[1], z as f32 + 0.12];
     // A changed epoch, pause or stop skips optional work. No retries on
     // ambiguous replies: the game may already have placed the weapon.
-    let map = check_identity(link, expected)?;
-    require_gameplay(&map)?;
-    if map["at"]["paused"] == true || !active() {
-        return Err("arrival no longer active".into());
+    let check_active = |link: &mut dyn GameLink| -> Result<(), String> {
+        let map = check_identity(link, expected)?;
+        require_gameplay(&map)?;
+        if map["at"]["paused"] == true || !active() {
+            return Err("arrival no longer active".into());
+        }
+        Ok(())
+    };
+    check_active(link)?;
+    let mut pickup = json!({"weapon":weapon["name"],"pos":pos});
+    if seed & 4 != 0 && link.has("incursion.arrival") {
+        let dir: i8 = if seed & 8 == 0 { 1 } else { -1 };
+        let delivery = link.call("incursion.arrival", json!({
+            "epoch":expected, "weapon":weapon["name"], "rear":xy[0] == 2.25, "dir":dir
+        }))?;
+        // A duplicate is also an acceptance. Only an explicit preflight
+        // refusal leaves Studio responsible for the weapon.
+        let accepted = delivery["accepted"].as_bool().ok_or("ambiguous arrival reply")?;
+        pickup["delivery"] = delivery;
+        if accepted {
+            return Ok(pickup);
+        }
+        check_active(link)?;
+    }
+    if !link.has("sim.spawn") {
+        return Err("missing sim.spawn".into());
     }
     let reply = link.call("sim.spawn", json!({"tag":weapon["tag"],"pos":pos,"yaw":90}))?;
     handle(&reply["object"]).ok_or("missing starter weapon handle")?;
     if epoch(link)? != expected {
         return Err("map changed during arrival".into());
     }
-    Ok(json!({"weapon":weapon["name"],"object":reply["object"],"pos":pos}))
+    pickup["object"] = reply["object"].clone();
+    Ok(pickup)
 }
 
 /// False means the player recovered safely, but both vehicle bays were
@@ -648,11 +671,26 @@ mod tests {
     struct Arrival {
         game: Link,
         floor: Value,
+        delivery: Option<Result<Value, String>>,
+        requested: Option<Value>,
+        reload: bool,
+    }
+
+    impl Default for Arrival {
+        fn default() -> Self {
+            Self {
+                game: Link::default(),
+                floor: json!({"solid":true,"hole":false,"id":"live.0.ground.0.-1","z":0.03125}),
+                delivery: None,
+                requested: None,
+                reload: false,
+            }
+        }
     }
 
     impl GameLink for Arrival {
-        fn has(&self, _: &str) -> bool {
-            true
+        fn has(&self, method: &str) -> bool {
+            method != "incursion.arrival" || self.delivery.is_some()
         }
 
         fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -662,6 +700,13 @@ mod tests {
                     {"name":"smg","group":"weap","tag":"0x0002","address":"0x80000000","size":320}
                 ]})),
                 "world.patch.at" => Ok(self.floor.clone()),
+                "incursion.arrival" => {
+                    assert!(self.requested.replace(params).is_none());
+                    if self.reload {
+                        self.game.map["epoch"] = json!(2);
+                    }
+                    self.delivery.take().expect("unadvertised delivery")
+                }
                 _ => self.game.call(method, params),
             }
         }
@@ -669,29 +714,78 @@ mod tests {
 
     #[test]
     fn arrival_preserves_the_ride_and_checks_the_shoulder_before_spawning() {
-        let mut link = Arrival {
-            game: Link::default(),
-            floor: json!({"solid":true,"hole":false,"id":"live.0.ground.0.-1","z":0.03125}),
-        };
+        let mut link = Arrival::default();
         start(&mut link, 1).unwrap();
         let ride = link.game.objects[1].clone();
         let kit = ["absent", "unloaded", "smg"];
-        assert!(starter_supply(&mut link, 1, &kit[..2], false, || true).is_err());
-        assert!(starter_supply(&mut link, 7, &kit, false, || true).is_err());
-        assert!(starter_supply(&mut link, 1, &kit, false, || false).is_err());
+        assert!(starter_supply(&mut link, 1, &kit[..2], 4, || true).is_err());
+        assert!(starter_supply(&mut link, 7, &kit, 4, || true).is_err());
+        assert!(starter_supply(&mut link, 1, &kit, 4, || false).is_err());
         link.floor["hole"] = json!(true);
-        assert!(starter_supply(&mut link, 1, &kit, false, || true).is_err());
+        assert!(starter_supply(&mut link, 1, &kit, 4, || true).is_err());
         link.floor["hole"] = json!(false);
         assert_eq!(link.game.spawn_count, 1);
         link.game.objects.push(json!({"kind":"bipd","position":[5.25,-4.25,0.]}));
-        let item = starter_supply(&mut link, 1, &kit, false, || true).unwrap();
+        let item = starter_supply(&mut link, 1, &kit, 4, || true).unwrap();
+        assert!(link.requested.is_none());
         assert_eq!(item["weapon"], "smg");
         assert_eq!(item["pos"][0], 2.25);
         assert_eq!(item["pos"][1], -4.25);
         assert_eq!(link.game.objects[1], ride);
         assert_eq!(link.game.objects.last().unwrap()["definition"], "0x0002");
-        assert!(starter_supply(&mut link, 1, &kit, false, || true).is_err());
+        assert!(starter_supply(&mut link, 1, &kit, 4, || true).is_err());
         assert_eq!(link.game.spawn_count, 2);
+    }
+
+    #[test]
+    fn arrival_delivery_uses_the_checked_shoulder_and_never_duplicates_a_weapon() {
+        for seed in 0..16 {
+            let reply = json!({"accepted":true,"duplicate":seed & 1 != 0,"ticket":42});
+            let mut link = Arrival { delivery: Some(Ok(reply.clone())), ..Default::default() };
+            if seed & 1 != 0 {
+                link.game.objects.push(json!({"kind":"bloc","position":[5.25,-4.25,0.]}));
+            }
+            let item = starter_supply(&mut link, 1, &["unloaded", "smg"], seed, || true).unwrap();
+            if seed & 4 == 0 {
+                assert!(link.requested.is_none());
+                assert_eq!(link.game.spawn_count, 1);
+                continue;
+            }
+            let rear = seed & 3 != 0;
+            assert_eq!(link.requested.unwrap(), json!({
+                "epoch":1, "weapon":"smg", "rear":rear, "dir":if seed & 8 == 0 {1} else {-1}
+            }));
+            assert_eq!(item["pos"][0], if rear { 2.25 } else { 5.25 });
+            assert_eq!(item["delivery"], reply);
+            assert!(item.get("object").is_none());
+            assert_eq!(link.game.spawn_count, 0);
+        }
+    }
+
+    #[test]
+    fn arrival_only_falls_back_on_a_live_explicit_decline() {
+        use std::cell::Cell;
+        let decline = Ok(json!({"accepted":false,"reason":"busy"}));
+        for (result, reload, stop, spawn) in [
+            (decline.clone(), false, false, true),
+            (decline.clone(), true, false, false),
+            (decline, false, true, false),
+            (Err("timeout".to_owned()), false, false, false),
+            (Ok(json!({})), false, false, false),
+            (Ok(json!({"accepted":"false"})), false, false, false),
+        ] {
+            let mut link = Arrival { delivery: Some(result), reload, ..Default::default() };
+            let active = Cell::new(true);
+            let item = starter_supply(&mut link, 1, &["smg"], 6, || active.replace(!stop));
+            assert!(link.requested.is_some());
+            assert_eq!(link.game.spawn_count, usize::from(spawn));
+            assert_eq!(item.is_ok(), spawn);
+            if let Ok(item) = item {
+                assert_eq!(item["delivery"]["reason"], "busy");
+                assert_eq!(item["object"], "e0020002");
+                assert_eq!(item["pos"][0], 2.25);
+            }
+        }
     }
 
     #[test]

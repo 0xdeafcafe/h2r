@@ -125,6 +125,23 @@ impl Job {
         }
         Ok(())
     }
+}
+
+impl Delivery for Job {
+    fn supplied(&self, id: u32, tag: u32, kind: ObjectType) {
+        self.roster().reserve.supplies.push((id, tag, kind as u8));
+    }
+}
+
+/// Both deliveries verify the aircraft and floor at the point of use.
+/// Encounter equipment retires with its roster. Starter items belong to
+/// the same world as the other loose weapons on the pad.
+pub(super) trait Delivery: flyover::FlightOwner {
+    fn supplied(&self, id: u32, tag: u32, kind: ObjectType);
+
+    fn check_site(&self, _m: &dyn GuestMemory, _at: Point) -> Result<(), String> {
+        Ok(())
+    }
 
     fn pod(&self, station: Station, ground: Point) -> Pod {
         let job = self.clone();
@@ -133,7 +150,7 @@ impl Job {
             calls::submit_incursion(calls, move |cx, scratch| {
                 let job = job.clone();
                 async move {
-                    job.supply(&cx, scratch, station, ground, at, tag, kind)
+                    supply(&job, &cx, scratch, station, ground, at, tag, kind)
                         .await
                         .map(|id| json!({"object":format!("{id:08x}")}))
                         .map_err(unavailable)
@@ -141,57 +158,58 @@ impl Job {
             })
         }))
     }
+}
 
-    async fn supply(
-        &self,
-        cx: &Cx,
-        scratch: u32,
-        station: Station,
-        ground: Point,
-        at: Point,
-        tag: u32,
-        kind: ObjectType,
-    ) -> Result<u32, String> {
-        cx.read(|m| self.authorize(m, true))?;
-        let crate_drop = kind == ObjectType::Crate;
-        let z = ground[2];
-        let mut at = at;
-        if crate_drop {
-            at[2] = cx.read(|m| station.release_height(m, z))?;
-        }
-        // Reject a roof over the strip and a moved or missing floor.
-        guest::ground(cx, scratch, [at[0], at[1]], at[2] + 0.25, z - 0.25)
-            .await
-            .map_err(|e| e.to_string())?
-            .filter(|floor| (floor - z).abs() <= 0.125)
-            .ok_or("unsafe supply floor")?;
-        cx.read(|m| -> Result<(), String> {
-            self.authorize(m, true)?;
-            let group = if crate_drop { *b"bloc" } else { *b"weap" };
-            if !matches!(Tags.get(m, DatumHandle(tag), GroupTag::from_chars(group)), Ok(Some(addr)) if addr != 0) {
-                return Err("supply asset unavailable".into());
-            }
-            if crate_drop {
-                station.check(m)?;
-                if !body(m,None).is_some_and(|p| (p.at[0]-at[0]).hypot(p.at[1]-at[1]) >= 2.) {
-                    return Err("unsafe pod release".into());
-                }
-                for dz in 0..=(at[2] - z).floor() as u32 {
-                    clear_drop(m, [at[0],at[1],z+dz as f32])?;
-                }
-                clear_drop(m, at)?;
-            } else {
-                clear_drop(m, at)?;
-            }
-            Ok(())
-        })?;
-        let id = calls::spawn(cx, scratch, tag, at, None)
-            .await
-            .map_err(|e| format!("supply spawn: {e:?}"))?
-            .map_err(|e| e.message)?;
-        self.roster().reserve.supplies.push((id, tag, kind as u8));
-        Ok(id)
+async fn supply(
+    owner: &impl Delivery,
+    cx: &Cx,
+    scratch: u32,
+    station: Station,
+    ground: Point,
+    at: Point,
+    tag: u32,
+    kind: ObjectType,
+) -> Result<u32, String> {
+    cx.read(|m| owner.authorize_flight(m, true))?;
+    let crate_drop = kind == ObjectType::Crate;
+    let z = ground[2];
+    let mut at = at;
+    if crate_drop {
+        at[2] = cx.read(|m| station.release_height(m, z))?;
     }
+    // Reject a roof over the strip and a moved or missing floor.
+    guest::ground(cx, scratch, [at[0], at[1]], at[2] + 0.25, z - 0.25)
+        .await
+        .map_err(|e| e.to_string())?
+        .filter(|floor| (floor - z).abs() <= 0.125)
+        .ok_or("unsafe supply floor")?;
+    cx.read(|m| -> Result<(), String> {
+        owner.authorize_flight(m, true)?;
+        owner.check_site(m, at)?;
+        let group = if crate_drop { *b"bloc" } else { *b"weap" };
+        if !matches!(Tags.get(m, DatumHandle(tag), GroupTag::from_chars(group)), Ok(Some(addr)) if addr != 0) {
+            return Err("supply asset unavailable".into());
+        }
+        if crate_drop {
+            station.check(m)?;
+            if !body(m,None).is_some_and(|p| (p.at[0]-at[0]).hypot(p.at[1]-at[1]) >= 2.) {
+                return Err("unsafe pod release".into());
+            }
+            for dz in 0..=(at[2] - z).floor() as u32 {
+                clear_drop(m, [at[0],at[1],z+dz as f32])?;
+            }
+            clear_drop(m, at)?;
+        } else {
+            clear_drop(m, at)?;
+        }
+        Ok(())
+    })?;
+    let id = calls::spawn(cx, scratch, tag, at, None)
+        .await
+        .map_err(|e| format!("supply spawn: {e:?}"))?
+        .map_err(|e| e.message)?;
+    owner.supplied(id, tag, kind);
+    Ok(id)
 }
 
 #[derive(Default)]

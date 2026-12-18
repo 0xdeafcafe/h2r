@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "rules")]
 mod column;
 #[cfg(feature = "rules")]
+pub(super) mod arrival;
+#[cfg(feature = "rules")]
 mod convoy;
 #[cfg(feature = "rules")]
 mod bastion;

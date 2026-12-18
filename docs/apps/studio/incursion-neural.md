@@ -317,15 +317,9 @@ The trace records placement, unavailability
 and cleanup. An ambiguous spawn reply stops further planting until the
 next run and can leave an unidentified tree until map teardown.
 
-Studio checks
-the spawn, routes and join before publishing. The opening counts as
-history for the first destination. Later draws use published destinations.
-The offline `opening` report includes the design, scores and rejected tries.
+Studio checks the spawn, routes and join before publishing. The opening counts as history for the first destination. Later draws use published destinations. The offline `opening` report includes the design, scores and rejected tries.
 
-On a seeded live start, the game keeps its player spawn, variant loadout
-and vehicle bays. After securing the Warthog, Studio's `play/arrival.rs`
-offers one loose secondary weapon on the south shoulder of the pad.
-The seed chooses between the first two weapons for that profile.
+On a seeded live start, the game keeps its player spawn, variant loadout and vehicle bays. After securing the Warthog, Studio's `play/arrival.rs` offers one secondary weapon on the south shoulder of the pad. The seed chooses between the first two weapons for that profile.
 
 | Opening | Preferred extra equipment |
 |---|---|
@@ -334,13 +328,11 @@ The seed chooses between the first two weapons for that profile.
 | Beach | Needler or SMG |
 | Alpine | Carbine or plasma rifle |
 
-`expedition/driver.rs` checks the loaded weapon catalogue, free space,
-the solid opening patch and the current map epoch before spawning.
-It can use another available secondary from the profile. A missing kit,
-blocked pad or failed placement leaves the regular start intact.
+`expedition/driver.rs` checks the loaded weapon catalogue, free space, solid ground and current map epoch. It can substitute another secondary from the profile. A missing kit, blocked pad or failed placement leaves the regular start intact.
 
-The `arrival` trace row records the pickup handle and position or the
-reason for skipping it. The game owns the pickup through map teardown.
+Seed bit 2 requests a Pelican from the private host and bit 3 picks its direction. Play continues as the aircraft approaches. The capsule must land and settle before the selected weapon appears beside it.
+
+Hosts without the method or a safe equipped flight can place the loose weapon directly. Once the host accepts or the reply is uncertain, Studio cannot issue another spawn. The `arrival` trace records the delivery receipt, loose pickup or reason for skipping.
 
 | Policy field | Selection rule per attempt |
 |---|---|
@@ -549,9 +541,9 @@ The order and the noise come from the published geometry, so a replay of the sam
 publication and `streamed` names the installed stretch ahead. Each
 acknowledged removal adds a `portal` row.
 
-A `reveal` starts a new visit
-on fresh ground. A `revisit` reuses a physical `site` with a fresh
-encounter `index`, without adding terrain or design history.
+A `reveal` starts a new visit on fresh ground. A `revisit` reuses a physical `site` with a fresh encounter `index`, without adding terrain or design history.
+
+The return check uses the Marine's bound start post. One consecutive, plausible movement sample can carry the approach through retirement of the old roster, including a dismount. A pause, death or changed binding discards it.
 
 Live `counts` keeps the destination totals and walk binding while
 `at`, `commit` and `live_instances` advance with each cut. Native start

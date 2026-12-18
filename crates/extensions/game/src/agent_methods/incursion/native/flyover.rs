@@ -9,11 +9,30 @@ use guest_layout::{DatumHandle, entry::GuestCall, object::DEPLETED, tags::GroupT
 
 const TICKS: u32 = 300;
 const MARGIN: f32 = 12.;
+const ARRIVAL_TICKS: u32 = 48;
+const ARRIVAL_RUN: f32 = 36.;
 
 use super::super::ford::air::{
     Craft as Aircraft,
     live::{HOVER, Route, Stage},
 };
+
+/// The starter delivery precedes the first encounter. Both owners must
+/// authorize each queued write, including removal after cancellation.
+pub(super) trait FlightOwner: Clone + Send + Sync + 'static {
+    fn authorize_flight(&self, m: &dyn GuestMemory, placing: bool) -> Result<(), String>;
+    fn cancelled(&self) -> bool;
+}
+
+impl FlightOwner for Job {
+    fn authorize_flight(&self, m: &dyn GuestMemory, placing: bool) -> Result<(), String> {
+        self.authorize(m, placing)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire) || !self.region.current() || self.binding().is_err()
+    }
+}
 
 impl Aircraft {
     fn ticks(self) -> u32 {
@@ -150,6 +169,17 @@ fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8, craft: Aircraft) -> O
     Some(Route { start, hover: [x, y, z], end })
 }
 
+// Start on the final stretch of the surveyed crossing. Over a tall ridge
+// this point is already on the 1:1 descent. Keep the full departure.
+fn final_approach(mut route: Route, floor: f32, dir: i8) -> Route {
+    // Even the largest allowed hull needs 2.5 below it for the probe,
+    // 3 above the floor for the capsule and room for hover drift.
+    route.hover[2] = route.hover[2].max(floor + MARGIN + 7.);
+    route.start[1] = route.hover[1] - f32::from(dir) * ARRIVAL_RUN;
+    route.start[2] = route.start[2].min(route.hover[2] + ARRIVAL_RUN);
+    route
+}
+
 // OBJECT_SET_TRANSFORM retains velocity. Zero it before each put so an
 // unpiloted vehicle cannot accumulate downwards speed through approach.
 pub(in super::super) async fn put(cx: &Cx, p: ShipPut) -> Result<(), RpcError> {
@@ -253,8 +283,8 @@ enum Action {
 }
 
 impl Action {
-    async fn run(self, job: Job, tag: u32, cx: Cx, scratch: u32) -> Result<Value, RpcError> {
-        cx.read(|m| job.authorize(m, !matches!(self, Self::Remove(_))))
+    async fn run(self, owner: impl FlightOwner, tag: u32, cx: Cx, scratch: u32) -> Result<Value, RpcError> {
+        cx.read(|m| owner.authorize_flight(m, !matches!(self, Self::Remove(_))))
             .map_err(unavailable)?;
         let id = match self {
             Self::Launch([start, end]) => {
@@ -292,6 +322,7 @@ pub(super) struct Pass {
     variant: u8,
     aircraft: Option<Aircraft>,
     route: Option<Route>,
+    arrival: Option<Point>,
     stage: Stage,
     phase: &'static str,
     tag: u32,
@@ -313,6 +344,7 @@ impl Pass {
             variant,
             aircraft: None,
             route: None,
+            arrival: None,
             stage: Stage::Launch,
             phase: if dir == 0 { "off" } else { "ready" },
             tag: 0,
@@ -320,6 +352,28 @@ impl Pass {
             pending: None,
             flights: Flights::default(),
             error: None,
+        }
+    }
+
+    pub(super) fn arrival(m: &dyn GuestMemory, at: Point, dir: i8) -> Option<Self> {
+        if !matches!(dir, -1 | 1) || !at.iter().all(|v| v.is_finite())
+            || at[0].abs() > 6.5 || at[1].abs() > 6.5 || at[2].abs() > 0.2
+        {
+            return None;
+        }
+        let mut pass = Self::new(dir, Some(FlyoverRole::Support), 0);
+        let craft = pass.select()?;
+        pass.arrival = Some(at);
+        pass.route = Some(pass.survey(m, at, craft)?);
+        Some(pass)
+    }
+
+    fn survey(&self, m: &dyn GuestMemory, at: Point, craft: Aircraft) -> Option<Route> {
+        let route = path(m, self.tag, at, self.dir, craft)?;
+        match self.arrival {
+            Some(pad) if pad == at => Some(final_approach(route, at[2], self.dir)),
+            Some(_) => None,
+            None => Some(route),
         }
     }
 
@@ -357,12 +411,12 @@ impl Pass {
     fn next(&mut self, object: u32, tick: u32) -> Result<(), String> {
         let craft = self.aircraft.ok_or("no selected craft")?;
         let route = self.route.ok_or("no flight path")?;
-        let Some((stage, path, ticks)) = route.leg(
-            self.stage,
-            craft,
-            (craft.ticks() - HOVER) / 2,
-            craft.ticks(),
-        ) else {
+        let travel = if self.arrival.is_some() && self.stage == Stage::Launch {
+            ARRIVAL_TICKS
+        } else {
+            (craft.ticks() - HOVER) / 2
+        };
+        let Some((stage, path, ticks)) = route.leg(self.stage, craft, travel, craft.ticks()) else {
             self.stage = Stage::Removing;
             return Ok(());
         };
@@ -373,10 +427,13 @@ impl Pass {
             Stage::Outbound => "outbound",
             _ => "flying",
         };
-        let descent = route.start[2] - route.hover[2];
-        if descent > 0.01 && matches!(stage, Stage::Inbound | Stage::Outbound) {
+        let high = if stage == Stage::Outbound { route.end[2] } else { route.start[2] };
+        let descent = high - route.hover[2];
+        if descent > 0.01 && matches!(stage, Stage::Inbound | Stage::Outbound)
+            && !(self.arrival.is_some() && stage == Stage::Inbound && descent >= ARRIVAL_RUN)
+        {
             let side = if stage == Stage::Inbound { -self.dir } else { self.dir };
-            let shoulder = [route.hover[0], route.hover[1] + f32::from(side) * descent, route.start[2]];
+            let shoulder = [route.hover[0], route.hover[1] + f32::from(side) * descent, high];
             return self.flights
                 .begin(object, &[path[0], shoulder, path[1]], tick, ticks)
                 .map_err(|e| e.to_string());
@@ -392,13 +449,13 @@ impl Pass {
     pub(super) fn advance(
         &mut self,
         m: &dyn GuestMemory,
-        job: &Job,
+        owner: &impl FlightOwner,
         calls: &Shared,
         tick: u64,
         launch: Option<Point>,
     ) -> Result<bool, String> {
         let tick = tick as u32;
-        let stop = job.cancelled.load(Ordering::Acquire) || !job.region.current() || job.binding().is_err();
+        let stop = owner.cancelled();
         if let Some((action, ticket)) = &self.pending {
             let Some(answer) = ticket.outcome() else {
                 return Ok(false);
@@ -449,7 +506,7 @@ impl Pass {
             && let Some(at) = launch
             && let Some(craft) = self.select()
         {
-            let Some(path) = path(m, self.tag, at, self.dir, craft) else {
+            let Some(path) = self.survey(m, at, craft) else {
                 self.phase = "no_clearance";
                 return Ok(true);
             };
@@ -459,10 +516,10 @@ impl Pass {
         } else {
             return Ok(true);
         };
-        let job = job.clone();
+        let owner = owner.clone();
         let tag = self.tag;
         match calls::submit_incursion(calls, move |cx, scratch| {
-            action.run(job.clone(), tag, cx, scratch)
+            action.run(owner.clone(), tag, cx, scratch)
         }) {
             Ok(ticket) => self.pending = Some((action, ticket)),
             Err(e) if matches!(action, Action::Remove(_)) => return Err(e),
@@ -492,6 +549,62 @@ mod tests {
         assert_eq!(select(FlyoverRole::Pressure, 128, all), Some((Phantom, 1)));
         assert_eq!(select(FlyoverRole::Pressure, 128, base), Some((Banshee, 2)));
         assert!(Phantom.ticks() > Banshee.ticks());
+    }
+
+    #[test]
+    fn arrival_refuses_bad_pad_coordinates_or_direction_before_tag_lookup() {
+        let m = FakeGuest::new();
+        for at in [[f32::NAN, 0., 0.], [6.6, 0., 0.], [5., -7., 0.], [5., -4., 1.]] {
+            assert!(Pass::arrival(&m, at, 1).is_none());
+        }
+        assert!(Pass::arrival(&m, [5.25, -4.25, 0.], 0).is_none());
+    }
+
+    #[test]
+    fn arrival_uses_only_the_last_approach_and_keeps_hover_and_full_departure() {
+        for dir in [-1, 1] {
+            for roof in [4., 96.] {
+                let at = [5.25, -4.25, 0.];
+                let [start, end] = route(at[0], dir, roof).unwrap();
+                let hover = [at[0], at[1], MARGIN];
+                let approach = final_approach(Route { start, hover, end }, at[2], dir);
+                assert!(approach.hover[2] >= MARGIN + 5.5);
+                assert_eq!(approach.start[1], at[1] - ARRIVAL_RUN * f32::from(dir));
+                let mut pass = Pass::new(dir, Some(FlyoverRole::Support), 0);
+                pass.arrival = Some(at);
+                pass.route = Some(approach);
+                pass.aircraft = Some(Aircraft::Pelican);
+                pass.object = Some(7);
+                // Every sample stays on the high crossing or its 1:1
+                // descent. A direct diagonal would clip the low roof.
+                let on_path = |p: Point| {
+                    let z = (approach.hover[2] + (p[1] - at[1]).abs()).min(end[2]);
+                    assert_eq!(p[0], at[0]);
+                    assert!((p[2] - z).abs() < 0.001, "height at {p:?}, expected {z}");
+                };
+                pass.next(7, 0).unwrap();
+                assert!(pass.station().is_none());
+                for t in 0..=48 {
+                    let p = pass.flights.step(t).steps[0].at;
+                    on_path(p);
+                    if t == 0 { assert_eq!(p, approach.start); }
+                    if t == 48 { assert_eq!(p, approach.hover); }
+                }
+                assert!(pass.flights.is_empty());
+                assert!(pass.station().is_none());
+                pass.next(7, 49).unwrap();
+                assert_eq!(pass.station().unwrap().id, 7);
+                assert_eq!(pass.flights.step(49 + 90).arrived, [7]);
+                pass.next(7, 140).unwrap();
+                assert!(pass.station().is_none());
+                for t in 0..=165 {
+                    let p = pass.flights.step(140 + t).steps[0].at;
+                    on_path(p);
+                    if t == 165 { assert_eq!(p, end); }
+                }
+                assert!(pass.flights.is_empty());
+            }
+        }
     }
 
     #[test]

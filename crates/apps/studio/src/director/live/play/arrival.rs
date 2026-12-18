@@ -1,5 +1,5 @@
 //! A single secondary weapon on the launch pad. Keep the variant loadout,
-//! scenario spawns and both vehicles intact. The game owns loose pickups.
+//! scenario spawns and both vehicles intact. The game owns any accepted delivery.
 use super::{GameLink, Place, Shared, driver, json};
 use crate::director::obs::ClientLink;
 use agent_proto::Endpoint;
@@ -49,13 +49,12 @@ pub(super) fn supply(endpoint: &Endpoint, shared: &Shared, place: &Place, epoch:
             "edit.tags",
             "sim.objects",
             "world.patch.at",
-            "sim.spawn",
         ] {
             if !link.has(method) {
                 return Err(format!("missing {method}"));
             }
         }
-        driver::starter_supply(&mut link, epoch, &order, seed & 2 != 0, active)
+        driver::starter_supply(&mut link, epoch, &order, seed, active)
     };
     let pickup = attempt().unwrap_or_else(|reason| json!({"skipped":reason}));
     shared.lock().unwrap().record(json!({
