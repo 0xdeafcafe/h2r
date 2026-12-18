@@ -494,8 +494,8 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     });
     // A larger island's extra ground: its own stream, so the landing kit
     // above is the same on every size.
-    let [cover, stone] = camp::dress(shape, &ground, &anchor, [&warm, &wet])?;
-    for (name, hulls) in [("island_camp", cover), ("island_ridge", stone)] {
+    let [cover, stone, scatter] = camp::dress(shape, &ground, &anchor, [&warm, &wet])?;
+    for (name, hulls) in [("island_camp", cover), ("island_ridge", stone), ("island_scatter", scatter)] {
         if !hulls.is_empty() {
             kit.items.push(site::Instance { id: format!("{}.{name}:0", kit.prefix), hulls });
         }
@@ -590,9 +590,11 @@ mod tests {
             };
             dress(&layout, &mut kit, &layout.ground().unwrap()).unwrap();
             // Six batches on the 64 wu island; a larger one adds the camp
-            // cover and the ridge and beach stone.
+            // cover and the ridge and beach stone, and
             let larger = crate::director::live::place::ground::island_sides([byte; 8]) > 2;
-            assert_eq!(kit.items.len(), 6 + 2 * usize::from(larger));
+            // Cover clusters on its plain come as one more batch when any fit.
+            let extra = kit.items.len() - 6;
+            assert!(if larger { (2..=3).contains(&extra) } else { extra == 0 }, "{extra}");
             assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
             let cx = layout.x + ISLAND_U;
             let point = |u: f32, v: f32| [cx + u, layout.side() * (ISLAND_V + v), 2.5];

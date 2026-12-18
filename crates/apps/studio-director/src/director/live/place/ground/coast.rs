@@ -470,6 +470,53 @@ pub(in crate::director::live::place) fn causeway_sections(shape: [u8; 8]) -> Vec
         .collect()
 }
 
+/// The larger island's ridge at (x, y): its height as a share of the full
+/// rise, the cliff rock weight and the rubble weight. Studio briefs
+/// bfe84520e83a / 6bdfd9ea182e, valley-landmarks and forerunner-terrain.
+/// A lower cliff band, a sloping bench and an upper band rise from a talus
+/// apron. Towards the camp the bench is broad; on the weather side the
+/// two bands close into one face. Slumps pull both bands back in places
+/// and spread their debris down the apron, so the rim never reads as a
+/// drum. `q` runs from 1 at the axis to 0 at the old rib's rim.
+fn ridge_profile(
+    [x, y]: [f32; 2],
+    [cx, cy, w, d]: [f32; 4],
+    bend: f32,
+    cut: f32,
+    relief: f32,
+) -> (f32, f32, f32) {
+    let a = (x - cx + 0.37 * (y - cy) + 0.52 * bend) / w;
+    let b = (y - cy - 0.3 * bend) / d;
+    let q = 1. - a.hypot(b);
+    if q < -0.32 {
+        return (0., 0., 0.);
+    }
+    let angle = b.atan2(a);
+    let (sin, cos) = angle.sin_cos();
+    // 1 on the camp side (south), 0 on the weather side.
+    let lee = 0.5 - 0.5 * (angle - 0.6 * (cut - 0.5)).sin();
+    let slump = ease((value(613, [1.6 * cos, 1.6 * sin, 3. * relief]) - 0.05) / 0.45);
+    let jag = 0.025 * fbm(617, [3.1 * cos, 3.1 * sin, cut], 2);
+    let e1 = 0.02 + 0.11 * slump + jag;
+    let w1 = 0.05 + 0.07 * lee;
+    let b1 = e1 + w1;
+    let e2 = b1 + 0.03 + 0.17 * lee + 0.06 * slump;
+    let w2 = 0.05 + 0.05 * lee;
+    let b2 = e2 + w2;
+    let apron = (0.13 + 0.1 * slump) * ease((q + 0.3 - 0.06 * slump) / (0.3 + e1));
+    let lower = 0.36 * ease((q - e1) / w1);
+    let bench = 0.06 * ease((q - b1) / (e2 - b1));
+    let upper = 0.4 * ease((q - e2) / w2);
+    let crown = (0.07 + 0.05 * a) * ease((q - b2) / 0.3)
+        + 0.04 * fbm(619, [2.2 * a, 2.2 * b, cut], 2) * ease((q - b2) / 0.1);
+    let height = (apron + lower + bench + upper + crown).max(0.);
+    let rock = window(q, e1 - 0.03, e1 + 0.005, b1 - 0.005, b1 + 0.03)
+        .max(window(q, e2 - 0.03, e2 + 0.005, b2 - 0.005, b2 + 0.03));
+    let talus = window(q, -0.3, -0.18, e1 - 0.02, e1 + 0.01)
+        .max(0.6 * window(q, b1, b1 + 0.02, e2 - 0.03, e2));
+    (height, rock, talus)
+}
+
 /// A split ridge runs down to a hook of sand on the east. Only the approach
 /// and the two neighbouring equipment pads have a prescribed grade.
 pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
@@ -546,16 +593,29 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let spur = rib(20., -8. - 4. * cut, 6., 11.);
     let hill = rib(13., 14., 14., 12.);
     // Beyond the landing a long ridge stands on cliffs above the massif's
-    // beaches, as on Death Island. Its flat top meets a steep fall.
-    let ridge = if grow > 0. {
-        rib(rx, ry, rw, rd)
+    // beaches, as on Death Island: two cliff bands round a bench, merged
+    // into one face on the weather side, slumped in places, standing on a
+    // talus apron (see `ridge_profile`).
+    let (ridge, ridge_rock, talus) = if grow > 0. {
+        ridge_profile([x, y], [rx, ry, rw, rd], bend, cut, relief)
     } else {
-        0.
+        (0., 0., 0.)
     };
     let rise = ((9. + 6. * relief) * crown).max((6. + 3. * cut) * tooth)
         + hill * (3. + 2. * cut)
         + spur * (2. + relief)
-        + (grow / 16.) * (6. + 6. * relief) * ease(2.6 * ridge);
+        + (grow / 16.) * (6. + 6. * relief) * ridge;
+    // Low rises break the larger island's plain: hummocks up to a unit
+    // and a half, beyond the landing frame. The camp's margin is reserved
+    // below and its trail graded over them.
+    let rise = rise
+        + if grow > 0. {
+            let swell = value(631, [x / 9.5, y / 8., cut]);
+            let knoll = value(637, [x / 4.5 + 3., y / 4., relief]);
+            (1.15 * ease((swell - 0.05) / 0.6) + 0.35 * knoll.max(0.)) * ease((y - 28.) / 6.)
+        } else {
+            0.
+        };
     let reserve = court.max(lane).max(camp);
     let (offset, scree) = headland::weather(x, y, cut, relief);
     let relief_z = (rise + 0.42 * stone + 0.23 * crag + offset) * (1. - reserve);
@@ -567,7 +627,7 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     // A flat shelf across the whole patch prints a square through the sea.
     let apron_z = mix(bed, SHOAL_Z, lane);
     let z = mix(bed, mix(apron_z, 2.5 + relief_z, strand), rim);
-    let rock = ease(crown.max(tooth).max(spur * 0.7).max(ridge) * 1.65) * (1. - reserve);
+    let rock = ease(crown.max(tooth).max(spur * 0.7) * 1.65).max(ridge_rock) * (1. - reserve);
     let rock = rock * (1. - scree);
     // Grade the camp trail into the ground on a larger island.
     let (path, graded) = if grow > 0. { camp_trail(x, y) } else { (0., 0.) };
@@ -584,6 +644,8 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
         1. - ease((z - SEA_LEVEL - 1.1 + 0.16 * bend) / 1.15)
     };
     let gravel = -0.38 + 0.32 * crag + 0.19 * stone;
+    // Rubble lies on the ridge's talus apron and its benches.
+    let gravel = gravel.max(-0.25 + 0.85 * talus * (1. - reserve) * (1. - path));
     let gravel = if grassy {
         let rim = window(z - SEA_LEVEL + 0.1 * bend, 0.15, 0.45, 0.85, 1.3);
         gravel.max(-0.25 + 0.62 * rim * ease(0.55 + 0.5 * stone + 0.4 * crag))

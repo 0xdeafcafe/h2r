@@ -4,7 +4,7 @@
 //! break the ridge's cliffs and worn stone lies on the far beaches.
 use super::super::{Ground, Stream, ledge, shore_bed, site};
 use super::fragment;
-use crate::director::live::place::ground::{IslandFrame, island_frame};
+use crate::director::live::place::ground::{CAMP_TRAIL, IslandFrame, island_frame};
 use agent_proto::hot::SEA_LEVEL;
 use pathfind::incursion::CAMP_OFFSET;
 
@@ -22,20 +22,26 @@ pub(super) fn dress(
     ground: &Ground,
     anchor: &dyn Fn(f32, f32) -> Result<[f32; 3], &'static str>,
     [warm, wet]: [&str; 2],
-) -> Result<[Vec<site::Hull>; 2], String> {
+) -> Result<[Vec<site::Hull>; 3], String> {
     let IslandFrame { mid, top, grow, ridge, massif, .. } = island_frame(shape);
     if grow <= 0. {
-        return Ok([Vec::new(), Vec::new()]);
+        return Ok([Vec::new(), Vec::new(), Vec::new()]);
     }
     let mut rng = Stream::new(u32::from_le_bytes([shape[3], shape[4], shape[5], 0x5c]));
     let [cx, cy] = CAMP_OFFSET;
     let mut cover = Vec::new();
+    // Jitter every bed's place and size within 0.4 units and never larger, so each guard
+    // keeps cover and the flank beds stay off the trail.
     for [dx, dy, rise] in CAMP_COVER {
-        cover.push(shore_bed(&mut rng, ground, anchor(cx + dx, cy + dy)?, 2.2, rise, warm)?);
+        let (dx, dy) = (dx + 0.4 * rng.signed(), dy + 0.4 * rng.signed());
+        let (span, rise) = (2.2 * rng.range(0.75, 1.), rise * rng.range(0.85, 1.2));
+        cover.push(shore_bed(&mut rng, ground, anchor(cx + dx, cy + dy)?, span, rise, warm)?);
     }
 
-    // Ledges stand where the ridge's flat top breaks into cliff: round
-    // its north, west and east flanks. The south flank faces the camp.
+    // Ledges stand on the ridge's lower cliff band and bench: round its
+    // north, west and east flanks. The south flank faces the camp. Jitter
+    // each one's bearing, reach and size so no row of equal blocks lines
+    // the rim.
     let mut stone = Vec::new();
     let [rx, ry, w, d] = ridge;
     for (angle, span, rise) in [
@@ -46,9 +52,11 @@ pub(super) fn dress(
         (160., 3.6, 3.2),
         (205., 2.8, 2.6),
     ] {
-        let (sin, cos) = angle.to_radians().sin_cos();
+        let (sin, cos) = (angle + rng.range(-14., 14.)).to_radians().sin_cos();
+        let reach = rng.range(0.7, 0.93);
+        let (span, rise) = (span * rng.range(0.65, 1.35), rise * rng.range(0.7, 1.35));
         // The rib is sheared: x leans back by 0.37 units per unit of y.
-        let (a, b) = (0.8 * cos, 0.8 * sin);
+        let (a, b) = (reach * cos, reach * sin);
         let (x, y) = (rx - 0.37 * d * b + w * a, ry + d * b);
         stone.push(ledge(&mut rng, ground, anchor(x, y)?, span, rise, warm)?);
     }
@@ -84,8 +92,56 @@ pub(super) fn dress(
             stone.push(fragment(&mut rng, ground, p, span, rise, mat)?);
         }
     }
-    if cover.len() > site::MAX_HULLS || stone.len() > site::MAX_HULLS {
+    // Cover clusters break the open plain between the camp and the
+    // ridge's apron: two or three stones each, jittered in size and
+    // spacing, clear of the camp, its trail and the beaches.
+    let mut scatter = Vec::new();
+    let mut clusters: Vec<[f32; 2]> = Vec::new();
+    let mut spots = Vec::new();
+    let mut y = 30.;
+    while y < top - 10. {
+        let mut x = mid - 30.;
+        while x < mid + 30. {
+            spots.push([x + 3. * rng.signed(), y + 3. * rng.signed()]);
+            x += 9.;
+        }
+        y += 9.;
+    }
+    for [x, y] in spots {
+        if clusters.len() == 4 {
+            break;
+        }
+        let a = (x - rx + 0.37 * (y - ry)) / w;
+        let b = (y - ry) / d;
+        let near_trail = CAMP_TRAIL.windows(2).any(|s| {
+            let ([ax, ay, _], [bx, by, _]) = (s[0], s[1]);
+            let (dx, dy) = (bx - ax, by - ay);
+            let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+            (x - ax - t * dx).hypot(y - ay - t * dy) < 10.
+        });
+        if a.hypot(b) < 1.5
+            || (x - cx).hypot(y - cy) < 15.
+            || near_trail
+            || clusters.iter().any(|c| (c[0] - x).hypot(c[1] - y) < 14.)
+            || !matches!(anchor(x, y), Ok(p) if p[2] > SEA_LEVEL + 1.4)
+        {
+            continue;
+        }
+        let count = if rng.unit() < 0.5 { 2 } else { 3 };
+        let mut placed = 0;
+        for _ in 0..count {
+            let (u, v) = (x + 2.2 * rng.signed(), y + 2.2 * rng.signed());
+            let Ok(p) = anchor(u, v) else { continue };
+            let (span, rise) = (rng.range(0.9, 2.3), rng.range(0.45, 1.3));
+            scatter.push(fragment(&mut rng, ground, p, span, rise, warm)?);
+            placed += 1;
+        }
+        if placed > 0 {
+            clusters.push([x, y]);
+        }
+    }
+    if cover.len() > site::MAX_HULLS || stone.len() > site::MAX_HULLS || scatter.len() > site::MAX_HULLS {
         return Err("island extras overflow a batch".into());
     }
-    Ok([cover, stone])
+    Ok([cover, stone, scatter])
 }
