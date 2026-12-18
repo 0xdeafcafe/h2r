@@ -6,6 +6,12 @@ use super::{FLOOR, Kit, Layout, MASS, PANEL, SLOT, Section};
 use crate::director::live::place::Environment;
 use architecture::{LIGHT, TRIM};
 
+// The station's cheeks and the basement walls: the generator panels, not
+// the grey tech wall, whose vertical grain reads as streaks on a tall
+// face. Its every face is this material (`Section::cut` maps only the
+// wall and panel picks).
+const WALL: &str = "starter/forerunner_tech";
+
 mod architecture;
 mod interior;
 mod summits;
@@ -318,7 +324,7 @@ impl Layout {
         for a in [x - 8., x + east] {
             for sign in [-1., 1.] {
                 shell.cut(
-                    MASS,
+                    WALL,
                     [a, a + 1.],
                     s * sign,
                     &[
@@ -443,14 +449,14 @@ impl Layout {
                 // ridge. The western cave crosses the outbound dogleg.
                 let mut basement = Section::default();
                 basement.cut(
-                    MASS,
+                    SLOT,
                     [151., 162.],
                     s,
                     &[[25., 3.], [57., 9.2], [57., 12.], [25., 7.]],
                 );
                 for a in [151., 159.] {
                     basement.cut(
-                        PANEL,
+                        WALL,
                         [a, a + 2.],
                         s,
                         &[[25., -3.], [57., -3.], [57., 10.], [25., 4.]],
