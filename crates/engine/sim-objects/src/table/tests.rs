@@ -111,6 +111,7 @@ fn same_state_matches_encoded_equality_through_edits_and_reuse() {
     let original = ObjectTable::import(&p.ram).unwrap().unwrap();
     let check = |t: &ObjectTable| {
         assert_eq!(original.same_state(t), original.encode() == t.encode());
+        assert_eq!(t.matches_import(&p.ram).unwrap(), original.same_state(t));
     };
     let mut t = original.frame_copy();
     check(&t);
@@ -148,11 +149,39 @@ fn import_owns_mixed_size_bodies_and_keeps_their_merge_baselines() {
         p.ram.write_bytes(addr, &vec![slot as u8 + 1; usize::from(size)]).unwrap();
     }
     let t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    assert!(t.matches_import(&p.ram).unwrap());
     assert!(t.bufs.body.is_empty());
     for (slot, size) in sizes {
         let expected = vec![slot as u8 + 1; usize::from(size)];
         assert_eq!(t.pool.get(t.handle_at(slot).unwrap()).unwrap().body, expected);
         assert_eq!(t.imported.get(slot), Some(&expected));
+    }
+}
+
+#[test]
+fn streamed_import_checks_every_live_byte_and_ignores_free_slots() {
+    let mut p = counted();
+    // Include a second bitmap word and an allocated header without a body.
+    p.add(32, 0xee30, ObjectType::Scenery, 0);
+    p.add(33, 0xee31, ObjectType::Scenery, 0);
+    p.header(33).set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x130).unwrap();
+    p.ram.write_bytes(synth::DATA + 33 * STRIDE + 8, &[0; 4]).unwrap();
+    let t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    assert_eq!(t.high_water(), 34);
+    assert!(t.matches_import(&p.ram).unwrap());
+    for at in [
+        synth::POOL + 0x40, synth::BITMAP + 4,
+        synth::DATA + STRIDE, synth::DATA + 3 * STRIDE + 4, synth::DATA + 33 * STRIDE + 3,
+        synth::BODIES, synth::BODIES + 4 * synth::BODY_SIZE + 0x12f,
+        synth::BODIES + 2 * synth::BODY_SIZE, synth::DATA + 2 * STRIDE + 3,
+    ] {
+        let mut byte = [0];
+        Mem::read_bytes(&p.ram, at, &mut byte).unwrap();
+        p.ram.write_bytes(at, &[byte[0] ^ 1]).unwrap();
+        let full = ObjectTable::import(&p.ram).unwrap().unwrap();
+        assert_eq!(t.matches_import(&p.ram).unwrap(), t.same_state(&full), "byte at {at:#x}");
+        p.ram.write_bytes(at, &byte).unwrap();
+        assert!(t.matches_import(&p.ram).unwrap());
     }
 }
 

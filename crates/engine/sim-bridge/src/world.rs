@@ -131,10 +131,14 @@ pub fn import_world_objects_watched(world: &World, m: &mut dyn guest_layout::mem
 /// The in-place read `held` is a whole import of the arena, bit for bit: a
 /// difference is a bug in [`ObjectTable::resync_in_place`], and panics.
 pub(crate) fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectTable) {
+    if held.matches_import(m).expect("objects: compare the full guest arena") && !held.is_dirty() {
+        return;
+    }
+    // Materialize the second table only for the record-by-record diagnostic.
     let full = ObjectTable::import(m).ok().flatten().expect("objects: the arena imports after an in-place read");
-    assert!(
-        held.same_state(&full) && !held.is_dirty(),
-        "objects: an in-place read differs from a whole import: {:?}",
+    panic!(
+        "objects: an in-place read differs from a whole import (dirty={}, same_state={}): {:?}",
+        held.is_dirty(), held.same_state(&full),
         held.differences(&full).iter().take(5).collect::<Vec<_>>()
     );
 }

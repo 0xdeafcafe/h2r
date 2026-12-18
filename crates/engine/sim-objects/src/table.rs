@@ -650,6 +650,73 @@ impl ObjectTable {
             && self.iter().eq(other.iter())
     }
 
+    /// Compare a whole guest import with this table as the records arrive.
+    /// This is independent of the write watch, the merge baselines and the
+    /// resync reader. Only byte buffers survive a check, never a prior record.
+    pub fn matches_import<M: Mem + ?Sized>(&self, m: &M) -> Result<bool, ImportError> {
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
+            return Ok(false);
+        };
+        let head = ArrayHead::read(m, addr);
+        let high = head.get(DatumArray::HIGH_WATER)?.max(0) as u32;
+        let data = head.get(DatumArray::DATA)?;
+        if high != self.high_water()
+            || data != self.data_addr
+            || head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32 != self.capacity()
+            || head.get(DatumArray::ELEMENT_SIZE)? as u32 != STRIDE
+            || head.get(FREE_SCAN_START)?.max(0) as u32 != self.free_scan_start()
+            || head.get(NEXT_SALT)? != self.next_salt()
+        {
+            return Ok(false);
+        }
+        let bitmap = head.get(DatumArray::BITMAP)?;
+        thread_local! {
+            static BUFS: std::cell::RefCell<ReadBufs> = Default::default();
+        }
+        BUFS.with_borrow_mut(|bufs| {
+            let ReadBufs { headers, words, body, .. } = bufs;
+            headers.resize((high * STRIDE) as usize, 0);
+            words.resize((high.div_ceil(32) * 4) as usize, 0);
+            if high != 0 {
+                m.read_bytes(data, headers)?;
+                m.read_bytes(bitmap, words)?;
+            }
+            // Import counts live slots from the bitmap and nonzero salts,
+            // including holes below the high water. Do the same here.
+            let mut records = self.iter();
+            let mut live = 0;
+            for (slot, h) in headers.chunks_exact(STRIDE as usize).enumerate() {
+                if words[slot / 8] & (1 << (slot % 8)) == 0 || (h[0] | h[1]) == 0 {
+                    continue;
+                }
+                let Some((handle, record)) = records.next() else { return Ok(false) };
+                if usize::from(handle.index()) != slot || header_bytes(handle, record) != h {
+                    return Ok(false);
+                }
+                live += 1;
+                let len = if record.body_addr == 0 { 0 } else { usize::from(record.body_size) };
+                if body.len() < len {
+                    body.resize(len, 0);
+                }
+                if len != 0 {
+                    m.read_bytes(record.body_addr, &mut body[..len])?;
+                }
+                if body[..len] != record.body {
+                    return Ok(false);
+                }
+            }
+            if records.next().is_some() || live != self.len() {
+                return Ok(false);
+            }
+            let heap = match BlockPool::import(m) {
+                Ok(heap) => heap,
+                Err(HeapError::Fault(_)) => BlockPool::default(),
+                Err(HeapError::Corrupt(what)) => return Err(ImportError::Corrupt(what)),
+            };
+            Ok(self.heap == heap)
+        })
+    }
+
     /// A table of its own holding this table's state: what a frame reads
     /// while the tick goes on changing this one (`sim_bridge::frame_world`).
     /// A typed copy of saved state, with fresh dirty marks and read

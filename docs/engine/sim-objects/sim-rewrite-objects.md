@@ -704,10 +704,10 @@ The row seams' reads (`import_stores`, the tick's first read of
 (`import_world_objects_watched`, passed to `players_seam::enter_with`) go
 over the same watch as the callout's (`import_object_table_watched`). A debug
 build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
-import. `ObjectTable::same_state` compares the heap, data address, pool
-header and ordered handles and records directly. Each imported body
-goes into its final allocation. A refresh stages its read in scratch so
-a fault leaves the old record intact.
+import. `ObjectTable::matches_import` independently checks headers, bitmap, bodies and heap in slot order with reusable buffers.
+A mismatch builds a second table for `same_state` and per-record diagnostics.
+
+Refresh reads use scratch so a fault leaves the old record intact.
 
 A scattered body keeps each word the guest changed after the table
 read it and the record did not (`ObjectTable::write_body`, while the slot's guest header still names the
