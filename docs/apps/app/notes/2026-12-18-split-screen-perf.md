@@ -42,9 +42,18 @@ ticks):
 - A campaign with 3 or 4 players fails retail's options check and never
   starts ticking (the run stays in `loading` at tick 0).
 
-Seen in the captures, not measured: view 0's first-person weapon and arms
-draw past its viewport into the views below it, and a black region with
-no world showed in view 1 on Lockout's first frames.
+Seen in the captures of these runs: view 0's first-person weapon and arms
+drew past its viewport into the views below it. The frame graph clips a
+view's world stages to its viewport after this note's commit
+([native-renderer.md](../../../engine/native-render/native-renderer.md#split-screen));
+`render.capture` on 2-player Outskirts and 4-player Lockout then shows each
+weapon cut at its own view's edges. The clip is a scissor and does not
+change the numbers above.
+
+Also seen, still open: for Lockout's first second or two with 4 players,
+each view is black except the 160 target pixels (40 of the game's)
+beside the screen's vertical centre line. The strip shows that view's world and HUD in place,
+and it does not fade (`render.capture` at map ticks 3 to 40).
 
 Reproduce: `h2 play --level lockout --variant slayer --endless --players 4`
 with `H2_AGENT` set, then the steps above through `h2 agent`.

@@ -49,7 +49,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [app.md](apps/app/app.md): the host shell, `h2 play`, `h2 play --follow` and `h2 play --watch` (`crates/apps/app`): flags, pacing, frame stats, embedded hosts (tvOS, iOS)
 - [app-overlays.md](apps/app/app-overlays.md): app: the `--frame-stats` overlay and the watermark
 - [app-follow.md](apps/app/app-follow.md): app: `h2 play --follow` and `--watch`
-- [level-boot.md](apps/app/level-boot.md): `h2 play --level` / `H2_LEVEL`: start a campaign level or a local multiplayer game directly
+- [level-boot.md](apps/app/level-boot.md): `h2 play --level` / `H2_LEVEL`: start a campaign level or a local multiplayer game directly ([split-screen frame cost](apps/app/notes/2026-12-18-split-screen-perf.md))
 - [kernel-imports.md](runtime/kernel/kernel-imports.md): work list of every kernel import Halo 2 uses, with signatures
 - [scheduler.md](runtime/kernel/scheduler.md): kernel: the slice loop, the wake pass and its fixed wake order
 - [2026-12-05-kernel-overhead-profile.md](runtime/kernel/notes/2026-12-05-kernel-overhead-profile.md): kernel scheduler overhead, from lab profile 0078

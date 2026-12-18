@@ -98,6 +98,22 @@ that every stage gate follows it. There are no per-stage switches.
 
 Shared modules: `native-render`: `program`, `look`, `pass_state`, `instances`. Sections that code comments cite and on the stage pages: "Object lighting" and "Object programs" in [native-objects.md](objects/native-objects.md); "Skip only the replaced work" in [native-world.md](world/native-world.md). "What a world pass reads" is a subsection of "Next: matching the look" in the same page.
 
+### Split screen
+
+Each game view draws its own stages with its own camera. A view's world
+stages (slots `Opaque` to `Transparents`, the first person's included)
+draw only inside the view's viewport, as D3D's viewport kept them: the
+frame graph intersects each of their packets' scissors with the view's
+rectangle, mapped from the game's 640 x 480 to the target
+(`frame_graph::view_window`, `Cameras::windows`). Without the clip, a view's
+first-person weapon, which runs past the bottom of its view, draws into the
+view below it.
+
+Post, the overlay and the HUD keep their own rectangles. A view that fills
+the screen, a mirror replay, a stereo eye and a draw into another target
+are not clipped. Test:
+`frame_graph::tests::a_split_views_world_stages_draw_only_in_its_window`.
+
 ## Map resource lifetime
 
 A load is a generation. `render_bridge::native_map_work::reset` invalidates
@@ -601,7 +617,6 @@ and ABI return writes run through the common adapter.
 - Display frames between scenes (framescene.md, section 7): typed
   stages other than the indexed world, object and transparent passes are
   drawn at their tick's camera (`render.stats`' `display_rate.held_stages`).
-- Split screen: one native pass per view with the view's camera.
 - All-stage runtime counts of the residual callers
   ([retire-d3d.md](../../graphics/retire-d3d.md), "Measurement plan").
 

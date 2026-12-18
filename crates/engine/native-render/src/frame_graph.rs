@@ -136,6 +136,12 @@ impl Cameras {
         self.sealed.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
 
+    /// Each view's viewport in the game's pixels ([`guest_rect`]), for
+    /// [`view_window`]; a view whose camera has none is left out.
+    pub(crate) fn windows(&self) -> Vec<(u8, (u32, u32, u32, u32))> {
+        self.views.iter().filter_map(|(v, c)| Some((*v, guest_rect(c)?))).collect()
+    }
+
     /// The view's fog block words; `None` for a view with none.
     pub fn view_fog(&self, view: u8) -> Option<frame_scene::ViewFog> {
         self.fog.iter().find(|(v, _)| *v == view).map(|(_, f)| *f)
@@ -416,6 +422,9 @@ struct Walk<'a, 'g> {
     /// (`reflection_copy`) this walk has written so far.
     early_written: Vec<u8>,
     late_written: Vec<u8>,
+    /// The frame's game views' viewports ([`Cameras::windows`]): a view's
+    /// world stages draw only inside its own ([`view_window`]).
+    windows: Vec<(u8, (u32, u32, u32, u32))>,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -464,6 +473,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             late_rows: Vec::new(),
             early_written: Vec::new(),
             late_written: Vec::new(),
+            windows: Vec::new(),
         }
     }
 
@@ -1162,6 +1172,18 @@ impl<'a, 'g> Walk<'a, 'g> {
                         packet.intersect_scissor(rect);
                     }
                 }
+                // A view's world draws stay in its window, as the D3D
+                // viewport kept them in split screen.
+                if mirrored.is_none()
+                    && self.stereo.is_none()
+                    && self.into_target.is_none()
+                    && c.size == self.targets.size()
+                    && let Some(rect) = view_window(&self.windows, slot, c.size)
+                {
+                    for packet in &mut draws.packets {
+                        packet.intersect_scissor(rect);
+                    }
+                }
                 // Mirrors and probe faces replay the opaque world and objects
                 // with the same light and maps. Only layer 3 needs the sun's
                 // pixel-to-world rows, scoped to the replay's own target.
@@ -1318,6 +1340,25 @@ fn mirror_slot(slot: &'static str) -> &'static str {
         "transparents" => "transparents~mirror",
         _ => "other~mirror",
     }
+}
+
+/// The window a stage in `slot` draws in on a frame-sized target of
+/// `size`: its game view's viewport (`windows`, [`guest_rect`]) scaled to
+/// the target. Retail draws a view's world, from its entry to its screen
+/// effects (`Opaque` to `Transparents`), under that view's D3D viewport,
+/// so nothing it draws (the first person's own projection included)
+/// reaches another view. `None` for the other slots (the frame's post and
+/// the overlay span the target), a view with no camera, or a window that
+/// covers the target.
+fn view_window(windows: &[(u8, (u32, u32, u32, u32))], slot: SlotAt, size: (u32, u32)) -> Option<gfx::ScissorRect> {
+    if !matches!(slot.slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights | Slot::Transparents) {
+        return None;
+    }
+    let &(_, (x, y, width, height)) = windows.iter().find(|(v, _)| *v == slot.view)?;
+    let clip = frame_scene::ClipRect { x, y, width, height };
+    let s = crate::overlay::scissor(&clip, [GUEST.0, GUEST.1], [size.0, size.1])?;
+    let rect = gfx::ScissorRect { x: s.x, y: s.y, width: s.width, height: s.height };
+    (!rect.covers(size.0, size.1)).then_some(rect)
 }
 
 /// The inputs a stage in `slot` gets on a target of `size`: its game
@@ -1964,6 +2005,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // with, however long after the seal, and however often, it is drawn.
         let _drawing = crate::stage::Drawing::enter(frame);
         let Frame { scene, ops, .. } = frame;
+        self.walk.windows = cameras.windows();
         let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
         for i in range {
             if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
@@ -2162,6 +2204,27 @@ mod tests {
 
     fn stage(slot: Slot, view: u8) -> FrameOp {
         FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Named) }
+    }
+
+    /// Split screen: each view's world draws stay in its own half, as the
+    /// D3D viewport kept them; the post and the overlay span the target,
+    /// and a single full-screen view is not clipped.
+    #[test]
+    fn a_split_views_world_stages_draw_only_in_its_window() {
+        let halves = [(0, (0, 0, 640, 240)), (1, (0, 240, 640, 240))];
+        let size = (2560, 1440);
+        let at = |slot, view| SlotAt { slot, view };
+        let top = gfx::ScissorRect { x: 0, y: 0, width: 2560, height: 720 };
+        let bottom = gfx::ScissorRect { x: 0, y: 720, width: 2560, height: 720 };
+        for slot in [Slot::Opaque, Slot::AfterOpaque, Slot::AfterLights, Slot::Transparents] {
+            assert_eq!(view_window(&halves, at(slot, 0), size), Some(top));
+            assert_eq!(view_window(&halves, at(slot, 1), size), Some(bottom));
+        }
+        for slot in [Slot::AfterPost, Slot::Overlay, Slot::Outside] {
+            assert_eq!(view_window(&halves, at(slot, 0), size), None);
+        }
+        assert_eq!(view_window(&halves, at(Slot::Transparents, 2), size), None);
+        assert_eq!(view_window(&[(0, (0, 0, 640, 480))], at(Slot::Transparents, 0), size), None);
     }
 
     /// The clouds follow a view's last stage before its transparents, so
