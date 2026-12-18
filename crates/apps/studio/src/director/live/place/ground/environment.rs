@@ -78,8 +78,27 @@ pub(super) fn surface(
         let terrace = window(u, 130., 136., 160., 164.) * window(v, 38., 42., 53., 55.);
         surface[0] = mix(surface[0], floor, terrace);
         far_wall(&mut surface, u, v, relief, cut);
+    } else if kind == Environment::Ridge {
+        ridge_stone(&mut surface, u, v, relief, cut);
     }
     surface
+}
+
+// Break up the long mossy bands on the far face with the same warm rock
+// as the cave. Work in the plane of the cliff: one horizontal grid cell
+// can span several units of elevation. Keep the two layers continuous
+// across patch edges, and leave the gully, crest outline and road alone.
+fn ridge_stone(surface: &mut [f32; 5], u: f32, v: f32, relief: f32, cut: f32) {
+    let z = surface[0];
+    let face = window(u, 60., 74., 177., 192.) * ease((v - 74.) / 6.) * ease((z + 1.) / 7.);
+    if face == 0. {
+        return;
+    }
+    let shear = u + (0.25 + 0.32 * cut) * z;
+    let seam = value(154, [shear / 16., z / 23., 3. * relief]);
+    let flake = value(203, [(u - z * 0.33) / 5.5, z / 10., 4. * cut]);
+    let weather = ease(0.55 + 0.97 * seam + 0.53 * flake);
+    surface[4] = mix(surface[4], 0.14 + 0.83 * weather, face);
 }
 
 // On the outer wall, stack the lower bluff and the rim along separate
@@ -208,6 +227,27 @@ mod tests {
                     )
                 })
             })
+    }
+
+    #[test]
+    fn ridge_stone_changes_only_the_exposed_material_above_the_gully() {
+        for shape in [0., 0.5, 1.] {
+            let mut beds = [0; 2];
+            for u in 76..172 {
+                for z in [8., 14., 22., 31., 42.] {
+                    let mut sample = [z, 0., 1., 0.63, 0.];
+                    let before = sample;
+                    ridge_stone(&mut sample, u as f32, 72., shape, shape);
+                    assert_eq!(sample, before);
+                    ridge_stone(&mut sample, u as f32, 86., shape, shape);
+                    assert_eq!(&sample[..4], &before[..4]);
+                    assert!((0. ..=1.).contains(&sample[4]));
+                    beds[0] += usize::from(sample[4] < 0.35);
+                    beds[1] += usize::from(sample[4] > 0.75);
+                }
+            }
+            assert!(beds.iter().all(|n| *n > 20), "{shape}: {beds:?}");
+        }
     }
 
     #[test]
