@@ -3248,7 +3248,7 @@ impl GpuWorld {
         let state = overdraw.then(overdraw_state);
         let stencil = wgpu::StencilState::default();
         let fixed = if overdraw { &self.fixed_overdraw } else { &self.fixed };
-        let pipeline = fixed.get(color_format, depth_format, &stencil, None)?.clone();
+        let pipeline = fixed.get(color_format, depth_format, &stencil, None, state.as_ref())?.clone();
         let key = fixed.described(color_format, depth_format, state.as_ref(), None, &stencil);
         let pipeline = self.packet_pipelines.entry(pipeline.clone())
             .or_insert_with(|| gfx::compile::Pending::ready(Some(pipeline)))
@@ -3491,7 +3491,8 @@ impl GpuWorld {
                     pass.set_viewport(viewport.x, viewport.y, viewport.width, viewport.height, 0.0, 1.0);
                     pass.set_vertex_buffer(0, self.vertices.slice(..));
                     let fixed = if mode == DebugMode::Overdraw { &self.fixed_overdraw } else { &self.fixed };
-                    let Some(pipeline) = fixed.get(color_format, depth_format, &wgpu::StencilState::default(), None) else {
+                    let state = (mode == DebugMode::Overdraw).then(overdraw_state);
+                    let Some(pipeline) = fixed.get(color_format, depth_format, &wgpu::StencilState::default(), None, state.as_ref()) else {
                         return 0;
                     };
                     pass.set_pipeline(pipeline);

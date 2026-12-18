@@ -453,7 +453,7 @@ impl WaterSet {
                     }
                 };
                 let pass_cull = cull.draw(g.program.inherits_cull, state);
-                let pipeline = pipelines.get(color_format, depth_format, &wgpu::StencilState::default(), pass_cull).ok_or("a water pipeline is not made")?;
+                let pipeline = pipelines.get(color_format, depth_format, &wgpu::StencilState::default(), pass_cull, Some(state)).ok_or("a water pipeline is not made")?;
                 items.push(WaterItem {
                     key: described_pipeline(WATER_PROGRAM, color_format, depth_format, Some(state), pass_cull, stencil.clone()),
                     pipeline: pipeline.clone(),

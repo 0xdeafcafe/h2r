@@ -73,10 +73,22 @@ clip. Those stages now clip to the view's window
 world, sky and first person inside its own quarter; 4-player
 Coagulation is unchanged.
 
-Not split screen: Battle Creek's creek draws blue with black holes at
+Not split screen: Battle Creek's creek drew blue with black holes at
 Reflections Planar and Full, in one view as in four (`sim.state.set`
-to `[14.2, 20.0, 1.5]` facing `[0, -1, -0.4]`); at Retail it draws
-whole.
+to `[14.2, 20.0, 1.5]` facing `[0, -1, -0.4]`, or `[14.1, 20.0, -0.95]`
+facing `[1, 0, 0]`); at Retail it drew whole.
+
+The water reads the live
+probe there, and `render.reflection_probe` showed the probe holding only
+the sky. `render.stats`' `probes[].stage_draws` counted world draws in
+the faces, and those draws tested depth `Equal` against a depth no
+replay lays.
+
+The world's replay now lays its own
+([graphics-options.md](../../../engine/native-render/post/graphics-options.md#the-mirrors-replay),
+step 6). The probe then holds the canyon, and the creek reflects it
+without holes at Planar and Full in one view and in four. The creek
+reads darker than at Retail, whose cube is painted bright.
 
 Reproduce: `h2 play --level lockout --variant slayer --endless --players 4`
 with `H2_AGENT` set, then the steps above through `h2 agent`.

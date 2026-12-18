@@ -666,6 +666,11 @@ pub struct ReflectionProbeStats {
     pub age_frames: u64,
     /// Objects drawn in its faces (0: the faces hold the world and sky).
     pub objects: u64,
+    /// Draws each stage recorded into the faces of its last update, by
+    /// stage name (`world`, `objects`, `sky`, ...). A stage the faces
+    /// replayed that drew nothing reads 0.
+    #[serde(default)]
+    pub stage_draws: std::collections::BTreeMap<String, u64>,
 }
 
 /// Marked draws by what their rows offered (`native_render::frame_graph::reflections::MarkedDraws`).
@@ -2855,11 +2860,12 @@ mod tests {
         let back: RenderReflectionProbeReply = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
         assert_eq!(back, reply);
         let stats = ReflectionStats {
-            probes: vec![ReflectionProbeStats { view: 0, centre: [1.0, 2.0, 3.0], faces_drawn: 8, whole: true, age_frames: 2, objects: 0 }],
+            probes: vec![ReflectionProbeStats { view: 0, centre: [1.0, 2.0, 3.0], faces_drawn: 8, whole: true, age_frames: 2, objects: 0, stage_draws: [("world".into(), 12)].into() }],
             marked_draws: MarkedDrawStats { probe: 5, mirror: 1, cube: 2 },
         };
         let v = serde_json::to_value(&stats).unwrap();
         assert_eq!(v["probes"][0]["faces_drawn"], 8);
+        assert_eq!(v["probes"][0]["stage_draws"]["world"], 12);
         assert_eq!(v["marked_draws"]["probe"], 5);
         assert_eq!(serde_json::from_value::<ReflectionStats>(v).unwrap(), stats);
     }

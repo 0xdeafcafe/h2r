@@ -229,6 +229,7 @@ fn reflections_of(
                 whole: p.whole,
                 age_frames: p.age_frames,
                 objects: p.objects,
+                stage_draws: p.stage_draws.iter().map(|(n, d)| (n.to_string(), *d)).collect(),
             })
             .collect(),
         marked_draws: agent_proto_render::MarkedDrawStats { probe: marked.probe, mirror: marked.mirror, cube: marked.cube },
@@ -300,11 +301,13 @@ mod tests {
             whole: true,
             age_frames: 3,
             objects: 0,
+            stage_draws: vec![("world", 4), ("sky", 0)],
         };
         let marked = native_render::frame_graph::reflections::MarkedDraws { probe: 7, mirror: 2, cube: 5 };
         let v = serde_json::to_value(reflections_of(vec![probe], marked)).unwrap();
         assert_eq!(v["probes"][0]["view"], 1);
         assert_eq!(v["probes"][0]["centre"], json!([1.0, 2.0, 3.0]));
+        assert_eq!(v["probes"][0]["stage_draws"], json!({"world": 4, "sky": 0}));
         assert_eq!((&v["probes"][0]["faces_drawn"], &v["probes"][0]["whole"], &v["probes"][0]["age_frames"]), (&json!(10), &json!(true), &json!(3)));
         assert_eq!((&v["marked_draws"]["probe"], &v["marked_draws"]["mirror"], &v["marked_draws"]["cube"]), (&json!(7), &json!(2), &json!(5)));
     }

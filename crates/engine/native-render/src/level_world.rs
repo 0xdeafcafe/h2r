@@ -831,7 +831,7 @@ impl GameWorldDraw<'_> {
         accumulation: Option<(&wgpu::TextureView, (u32, u32))>,
     ) -> Result<GameWorldEncoded, String> {
         let (color_format, depth_format) = formats;
-        gpu.set_inherited_cull(program::InheritedCull { device: None, placements: true, clusters: true, turned: false });
+        gpu.set_inherited_cull(program::InheritedCull { device: None, placements: true, clusters: true, turned: false, replay: false });
         gpu.set_stencil(self.stencil.clone());
         let mut selection: WorldSelection = gpu.select_unculled(self.parts).ok_or("a part has no resident draw")?;
         let unready = gpu.unready_materials(on.device, color_format, depth_format, &selection);

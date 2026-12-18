@@ -2038,6 +2038,11 @@ pub struct InheritedCull {
     /// the camera's basis is mirrored, so every culled pass's winding
     /// turns, the inherited cull's and a pass's own ([`InheritedCull::pass`]).
     pub turned: bool,
+    /// The draws replay the view into another target (a mirror or a probe
+    /// face, `frame_graph::mirror::Replay`) without the view's earlier
+    /// layers, whose depth a pass testing `Equal` draws on: such a pass lays
+    /// its own ([`InheritedCull::replay_state`]).
+    pub replay: bool,
 }
 
 impl InheritedCull {
@@ -2063,6 +2068,18 @@ impl InheritedCull {
     pub fn pass(&self, state: Option<&PassState>, inherits: bool, cluster: bool) -> Option<Cull> {
         let cull = self.of(inherits, cluster);
         if self.turned { reversed_winding(state, cull) } else { cull }
+    }
+
+    /// The state a pass in `state` draws with: its own, or under a replay
+    /// ([`InheritedCull::replay`]) one that tests `Equal` against an earlier
+    /// layer's depth tested `LessEqual`, written where it replaces the colour
+    /// (no blend). A replay draws no earlier layer, so an `Equal` pass
+    /// there matched the cleared far plane and drew nothing: a Halo 1
+    /// level's world was missing from its probe faces, the creek's water
+    /// reflecting black.
+    pub fn replay_state(&self, state: Option<&PassState>) -> Option<PassState> {
+        let s = state.filter(|s| self.replay && s.depth_compare == wgpu::CompareFunction::Equal)?;
+        Some(PassState { depth_compare: wgpu::CompareFunction::LessEqual, depth_write: s.depth_write || s.blend.is_none(), ..*s })
     }
 }
 
@@ -2751,15 +2768,22 @@ pub(crate) struct Gpu {
 }
 
 /// A world or rigid pipeline's key: target formats, stencil state, the
-/// inherited cull it was made with ([`InheritedCull::of`]) and whether it
-/// draws both eyes in one multiview pass ([`multiview_scope`]).
+/// inherited cull it was made with ([`InheritedCull::of`]), whether it
+/// draws both eyes in one multiview pass ([`multiview_scope`]) and the
+/// depth write and compare of its state ([`InheritedCull::replay_state`]).
 type PipelineKey = (
     wgpu::TextureFormat,
     wgpu::TextureFormat,
     wgpu::StencilState,
     Option<Cull>,
     bool,
+    Option<(bool, wgpu::CompareFunction)>,
 );
+
+/// The depth write and compare `state` draws with, part of its pipeline's key.
+fn depth_of(state: Option<&PassState>) -> Option<(bool, wgpu::CompareFunction)> {
+    state.map(|s| (s.depth_write, s.depth_compare))
+}
 
 thread_local! {
     /// Whether the draws this thread now records go to a multiview pass
@@ -2880,7 +2904,7 @@ impl WorldPipelines {
         }
         let pending = self
             .pending
-            .entry((color, depth, stencil.clone(), cull, multiview))
+            .entry((color, depth, stencil.clone(), cull, multiview, depth_of(state)))
             .or_insert_with(|| {
                 let mut key =
                     described_pipeline(self.shader, color, depth, state, cull, stencil.clone());
@@ -2916,9 +2940,10 @@ impl WorldPipelines {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
         cull: Option<Cull>,
+        state: Option<&PassState>,
     ) -> Option<&wgpu::RenderPipeline> {
         self.pending
-            .get(&(color, depth, stencil.clone(), cull, drawing_multiview()))?
+            .get(&(color, depth, stencil.clone(), cull, drawing_multiview(), depth_of(state)))?
             .try_get()?
             .as_ref()
     }
@@ -5526,7 +5551,8 @@ impl ProgramSet {
         stippled: bool,
         usage: PipelineUse,
     ) -> bool {
-        let state = g.program.state.as_ref();
+        let relaid = cull.replay_state(g.program.state.as_ref());
+        let state = relaid.as_ref().or(g.program.state.as_ref());
         let mut ready = true;
         if cluster {
             let c = cull.pass(state, g.program.inherits_cull, true);
@@ -5540,7 +5566,6 @@ impl ProgramSet {
                 .pipelines
                 .prepare(device, color, depth, state, c, stencil, usage);
             if stippled {
-                let state = g.program.state.as_ref();
                 ready &= r
                     .stipple_for(device, g)
                     .is_some_and(|s| s.pipelines.prepare(device, color, depth, state, c, stencil, usage));
@@ -5859,6 +5884,7 @@ impl ProgramSet {
     ) -> Option<gfx::pipeline::PipelineKey> {
         let g = self.materials.get(&material)?;
         let cull = self.cull.pass(g.program.state.as_ref(), g.program.inherits_cull, !rigid);
+        let relaid = self.cull.replay_state(g.program.state.as_ref());
         let shader = if rigid {
             WORLD_RIGID_PROGRAM
         } else {
@@ -5868,7 +5894,7 @@ impl ProgramSet {
             shader,
             color,
             depth,
-            g.program.state.as_ref(),
+            relaid.as_ref().or(g.program.state.as_ref()),
             cull,
             stencil.clone(),
         ))
@@ -5902,7 +5928,9 @@ impl ProgramSet {
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
         let g = self.materials.get(&material)?;
         let cull = self.cull.pass(g.program.state.as_ref(), g.program.inherits_cull, true);
-        Some((g.pipelines.get(color, depth, stencil, cull)?, &g.uniforms))
+        let relaid = self.cull.replay_state(g.program.state.as_ref());
+        let state = relaid.as_ref().or(g.program.state.as_ref());
+        Some((g.pipelines.get(color, depth, stencil, cull, state)?, &g.uniforms))
     }
 
     /// The rigid pipeline, uniforms and dynamic offset placement
@@ -5920,8 +5948,10 @@ impl ProgramSet {
         let r = self.rigid.get(&material)?;
         let program = &self.materials.get(&material)?.program;
         let cull = self.cull.pass(program.state.as_ref(), program.inherits_cull, false);
+        let relaid = self.cull.replay_state(program.state.as_ref());
+        let state = relaid.as_ref().or(program.state.as_ref());
         Some((
-            r.pipelines.get(color, depth, stencil, cull)?,
+            r.pipelines.get(color, depth, stencil, cull, state)?,
             &r.uniforms,
             r.offset(instance)?,
         ))
@@ -5945,7 +5975,9 @@ impl ProgramSet {
         let program = &self.materials.get(&material)?.program;
         let cull = self.cull.pass(program.state.as_ref(), program.inherits_cull, false);
         let pixel = u32::try_from(u64::from(level.min(STIPPLE_LEVELS as u8 - 1)) * s.stride).ok()?;
-        Some((s.pipelines.get(color, depth, stencil, cull)?, &s.uniforms, [r.offset(instance)?, pixel]))
+        let relaid = self.cull.replay_state(program.state.as_ref());
+        let state = relaid.as_ref().or(program.state.as_ref());
+        Some((s.pipelines.get(color, depth, stencil, cull, state)?, &s.uniforms, [r.offset(instance)?, pixel]))
     }
 
     /// How many materials draw their placements with rigid programs.
@@ -6733,7 +6765,7 @@ mod tests {
         let stencil = wgpu::StencilState::default();
         // A pending compile must refuse the whole reservation without running
         // the compiler on the frame thread. This pending value has no worker.
-        let key = (format, depth, stencil.clone(), None, false);
+        let key = (format, depth, stencil.clone(), None, false, depth_of(set.materials[&1].program.state.as_ref()));
         let pending = PendingPipeline::new(|| panic!("admission tried to compile a pipeline"));
         set.materials
             .get_mut(&1)
@@ -8352,6 +8384,81 @@ mod tests {
         assert_eq!(clamped.nearest(&gpu.world().draws[0].bounds), 40.0 / view.z_scale);
     }
 
+    /// A replay of the view (a mirror, a probe face) draws no earlier
+    /// layer, so a pass that tests its depth `Equal` against one lays its
+    /// own there (`InheritedCull::replay_state`): on a cleared depth the
+    /// view's draw leaves the colour clear and the replay's draws the wall.
+    #[test]
+    fn a_replay_draws_a_depth_equal_pass_on_a_cleared_depth() {
+        use crate::camera::RenderCamera;
+        use crate::gpu::GpuWorld;
+        use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
+        use wgpu::{TextureFormat as F, TextureUsages as U};
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        const SIZE: u32 = 16;
+        let wall = SectionInput {
+            positions: vec![[10.0, 8.0, -8.0], [10.0, -8.0, -8.0], [10.0, 8.0, 8.0], [10.0, -8.0, 8.0]],
+            uvs: vec![[0.5; 2]; 4],
+            lightmap_uvs: vec![[0.5; 2]; 4],
+            normals: vec![[-1.0, 0.0, 0.0]; 4],
+            parts: vec![PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &wall, &Placement::IDENTITY, Some(LightmapKey { page: 0, palette: Some(0) }));
+        let world = b.finish();
+        let mut equal = compile(&plain_look(), &game_program()).unwrap();
+        equal.state = Some(PassState { depth_compare: wgpu::CompareFunction::Equal, depth_write: false, ..world_pass(plain_look()).state });
+        let set = ProgramSet::new(&ctx.device, &ctx.queue, &world, [(0, equal)].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])));
+        let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 60f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, SIZE as i16, SIZE as i16],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let view = ViewInputs::from_camera(&camera, (SIZE, SIZE));
+        let texture = |format, usage| ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+            usage, view_formats: &[],
+        });
+        let color = texture(F::Rgba8Unorm, U::RENDER_ATTACHMENT | U::COPY_SRC);
+        let depth = texture(F::Depth32Float, U::RENDER_ATTACHMENT);
+        let centre = |gpu: &mut GpuWorld, replay: bool| {
+            gpu.set_inherited_cull(InheritedCull { replay, ..InheritedCull::default() });
+            let selection = gpu.select_unculled(&[(Owner::Cluster(0), 0)]).unwrap();
+            assert!(gpu.prepare_selection(&ctx.device, F::Rgba8Unorm, F::Depth32Float, &selection));
+            let draws = gpu.selection_draws_bound(F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selection, &view,
+                crate::lighting::Lighting::Retail, None).unwrap();
+            let (cv, dv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+            let target = gfx::RenderTarget {
+                color: &cv, color_format: F::Rgba8Unorm, depth: Some(&dv), depth_format: Some(F::Depth32Float),
+                size: (SIZE, SIZE), samples: 1,
+            };
+            let arena = gfx::ring::UploadPool::default().begin();
+            for (buffer, offset, bytes) in &draws.writes {
+                arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
+            }
+            let mut enc = ctx.device.create_command_encoder(&Default::default());
+            let clear = gfx::Clear { color: Some([0.0; 4]), depth: Some(1.0), ..gfx::Clear::NONE };
+            gfx::renderer::encode_pass(&mut enc, &target, clear, &draws.packets);
+            let front = arena.upload_commands(&ctx.queue);
+            ctx.queue.submit(front.into_iter().chain([enc.finish()]));
+            let pixels = gfx::readback::read_texture(&ctx, &color, wgpu::TextureAspect::All, 4, (SIZE, SIZE));
+            let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+            pixels[at..at + 4].to_vec()
+        };
+        assert_eq!(centre(&mut gpu, false), [0, 0, 0, 0], "the view's Equal pass finds no earlier depth");
+        assert_ne!(centre(&mut gpu, true), [0, 0, 0, 0], "the replay's lays its own and draws the wall");
+    }
+
     /// A game view's occlusion (`GpuWorld::culled_selection_draws` with
     /// its depth): a box behind a wall drawn last view is drawn early and
     /// found hidden, so the next view draws only the wall; the box is drawn
@@ -9140,6 +9247,7 @@ mod tests {
             placements: true,
             clusters: false,
             turned: false,
+            replay: false,
         };
         assert_eq!(cull.of(true, false), Some(cw), "a placement");
         assert_eq!(cull.of(true, true), None, "a cluster, unless asked");
@@ -9181,13 +9289,32 @@ mod tests {
         assert!(p.inherits_cull);
     }
 
+    /// Under a replay a pass testing `Equal` tests `LessEqual`, writing
+    /// depth unless it blends; any other pass, and every pass of the view,
+    /// keeps its state.
+    #[test]
+    fn a_replay_lays_the_depth_an_equal_pass_tested() {
+        let view = InheritedCull::default();
+        let replay = InheritedCull { replay: true, ..view };
+        let opaque = world_pass(final_look(false)).state;
+        let equal = PassState { depth_compare: wgpu::CompareFunction::Equal, depth_write: false, ..opaque };
+        let blended = PassState { blend: Some(wgpu::BlendState::ALPHA_BLENDING), ..equal };
+        assert_eq!(view.replay_state(Some(&equal)), None, "the view draws on its layers' depth");
+        let laid = replay.replay_state(Some(&equal)).expect("relaid");
+        assert_eq!((laid.depth_compare, laid.depth_write), (wgpu::CompareFunction::LessEqual, true));
+        let over = replay.replay_state(Some(&blended)).expect("relaid");
+        assert_eq!((over.depth_compare, over.depth_write), (wgpu::CompareFunction::LessEqual, false), "a blend writes no depth");
+        assert_eq!(replay.replay_state(Some(&opaque)), None, "a pass that lays its own depth");
+        assert_eq!(replay.replay_state(None), None);
+    }
+
     /// In a mirror every culled pass's winding turns: the inherited cull's
     /// and a pass's own `CULLMODE`. A pass that culls nothing still culls
     /// nothing.
     #[test]
     fn a_mirror_turns_the_winding_of_every_culled_pass() {
         let cw: Cull = (Some(wgpu::Face::Front), wgpu::FrontFace::Cw);
-        let view = InheritedCull { device: Some(cw), placements: true, clusters: true, turned: false };
+        let view = InheritedCull { device: Some(cw), placements: true, clusters: true, turned: false, replay: false };
         let mirror = InheritedCull { turned: true, ..view };
         let mut own = world_pass(final_look(false)).state;
         own.primitive.cull_mode = Some(wgpu::Face::Back);

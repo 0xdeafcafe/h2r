@@ -87,6 +87,8 @@ A Halo 1 `swat` converts to a `water\water_pool` shader under a `halo1\` tag nam
 
 Its surfaces are no mirror planes (`water::planes` skips a cube-reflecting look), so `frame_graph::lake` plans no mirror replay for them; a level's other water keeps its mirrors. The shader's `reflect.x` row also keeps a fragment of such a look off the mirror and the march when a Halo 2 pool's plane shares the frame.
 
+The probe holds the level's world as well as its sky: the world's passes that test depth `Equal` against the view's earlier layers lay their own depth in a probe face ([graphics-options.md](post/graphics-options.md), "The mirrors' replay", step 6). The water then reflects the canyon around it, which reads darker than the painted cube Retail reflects: the look's tint weighs the live image as it weighs the cube.
+
 **Painted reflection.** When `swat` flag 0 selects the masked pass
 (`0x650c0`), bitmap 2 holds the base map. The water renderer reads its
 alpha at the original mesh UVs. Two vectors after the ripple offsets carry the facing

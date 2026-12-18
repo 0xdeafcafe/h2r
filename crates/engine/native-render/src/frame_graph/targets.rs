@@ -649,6 +649,7 @@ impl Targets {
         for row in &mut stats {
             if let Some((_, cube, _)) = set.cubes.iter().find(|(v, _, _)| *v == row.view) {
                 row.objects = cube.objects;
+                row.stage_draws = cube.stage_draws.clone();
             }
         }
         stats

@@ -1318,21 +1318,31 @@ fn configure_world(
     gpu: &mut GpuWorld, depth: wgpu::TextureFormat, cull: Option<native_render::program::Cull>,
     stencil: &(gfx::state::StencilState, Vec<Owner>),
 ) {
-    configure_world_turned(gpu, depth, cull, stencil, false);
+    configure_world_as(gpu, depth, cull, stencil, false, false);
 }
 
-/// [`configure_world`] for draws whose camera is mirrored (`turned`: a
-/// planar mirror's, `native_render::frame_graph::mirror::turned`): every
-/// culled pass draws with its winding turned.
-fn configure_world_turned(
+/// [`configure_world`] for a replay of the view (a mirror or a probe face,
+/// `InheritedCull::replay`): a pass that tests `Equal` against the view's
+/// earlier layers lays its own depth, and where the camera is mirrored
+/// (`turned`: a planar mirror's, `native_render::frame_graph::mirror::turned`)
+/// every culled pass draws with its winding turned.
+fn configure_world_replay(
     gpu: &mut GpuWorld, depth: wgpu::TextureFormat, cull: Option<native_render::program::Cull>,
-    (state, marked): &(gfx::state::StencilState, Vec<Owner>), turned: bool,
+    stencil: &(gfx::state::StencilState, Vec<Owner>), turned: bool,
+) {
+    configure_world_as(gpu, depth, cull, stencil, turned, true);
+}
+
+fn configure_world_as(
+    gpu: &mut GpuWorld, depth: wgpu::TextureFormat, cull: Option<native_render::program::Cull>,
+    (state, marked): &(gfx::state::StencilState, Vec<Owner>), turned: bool, replay: bool,
 ) {
     gpu.set_inherited_cull(native_render::program::InheritedCull {
         device: cull,
         placements: true,
         clusters: true,
         turned,
+        replay,
     });
     let mut stencil = PassStencil::from_device(state, depth);
     if stencil != PassStencil::default() {
@@ -1646,7 +1656,7 @@ impl WorldPass {
         // face's camera is an ordinary one (`mirror::turned`).
         // Every culled pass turns, the inherited cull's and a pass's own
         // (`InheritedCull::turned`).
-        configure_world_turned(gpu, t.depth_format, self.cull, &self.stencil, native_render::frame_graph::mirror::turned(request));
+        configure_world_replay(gpu, t.depth_format, self.cull, &self.stencil, native_render::frame_graph::mirror::turned(request));
         let Some(selection) = self.mirror_selection(gpu, &parts) else {
             if parts.is_empty() && native_render::frame_graph::mirror::turned(request) {
                 logging::warn_once!(

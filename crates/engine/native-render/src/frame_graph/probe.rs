@@ -276,6 +276,9 @@ pub struct ProbeStats {
     pub whole: bool,
     pub age_frames: u64,
     pub objects: u64,
+    /// Draws each stage recorded into the faces of the probe's last
+    /// update, by stage name, in the order they first drew.
+    pub stage_draws: Vec<(&'static str, u64)>,
 }
 
 impl Schedules {
@@ -405,6 +408,7 @@ impl Schedules {
                     whole: tally.drawn_at.iter().all(Option::is_some),
                     age_frames: self.frame.saturating_sub(oldest),
                     objects: 0,
+                    stage_draws: Vec::new(),
                 }
             })
             .collect()
@@ -730,6 +734,8 @@ pub(crate) struct ProbeSet {
 pub(crate) struct ProbeTargets {
     pub cube: wgpu::Texture,
     pub objects: u64,
+    /// Draws by stage in the last update's faces ([`ProbeStats::stage_draws`]).
+    pub stage_draws: Vec<(&'static str, u64)>,
     /// The cube, all its levels, as the objects sample it.
     pub view: wgpu::TextureView,
     pub colour: super::Target,
@@ -762,6 +768,7 @@ impl ProbeTargets {
         Self {
             cube,
             objects: 0,
+            stage_draws: Vec::new(),
             view,
             colour: super::Target::new(device, "reflection probe face", (SIZE, SIZE), super::targets::COLOUR_FORMAT, 1),
             depth: super::Target::new(device, "reflection probe depth", (SIZE, SIZE), super::targets::DEPTH_FORMAT, 1),
@@ -983,11 +990,12 @@ impl super::Walk<'_, '_> {
             OBJECTS.with_borrow_mut(|seen| seen.clear());
         }
         let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: SIZE, world: true, objects };
-        self.cube_faces(ops, plan.view, plan.centre, &plan.camera, &plan.faces, &into, clear, inputs);
+        let stage_draws = self.cube_faces(ops, plan.view, plan.centre, &plan.camera, &plan.faces, &into, clear, inputs);
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("probe mips") });
         let encoder = &mut self.encoder;
         let dispatches = self.targets.with_probe(device, plan.view, |p| {
             p.objects = if objects { OBJECTS.with_borrow(|seen| seen.len() as u64) } else { 0 };
+            p.stage_draws = stage_draws;
             p.mips.encode(device, encoder, &cube, &plan.faces)
         });
         if let Some(scope) = scope {
@@ -1017,9 +1025,14 @@ impl super::Walk<'_, '_> {
         into: &CubeFaces<'_>,
         clear: [f32; 4],
         inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
-    ) {
+    ) -> Vec<(&'static str, u64)> {
         use crate::passes::Pass;
         let size = into.size;
+        let mut drew: Vec<(&'static str, u64)> = Vec::new();
+        let mut tally = |name: &'static str, draws: u64| match drew.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, d)) => *d += draws,
+            None => drew.push((name, draws)),
+        };
         // The live probe replays the sky tint and any 3D bodies.
         // The clouds' cubes keep the paint they are lit by.
         let places = if into.world { super::sky_stage::replay_places(ops, view) } else { Vec::new() };
@@ -1053,10 +1066,14 @@ impl super::Walk<'_, '_> {
                     };
                     let replay = super::mirror::Replay::Probe { words: &words, guest: (size, size) };
                     if take {
+                        let before = self.report.draws;
                         self.stage_with(*slot, &mut **stage, inputs, Some(replay));
+                        tally(stage.name(), self.report.draws - before);
                         if sky {
                             for place in places.iter().filter(|p| p.at == i) {
+                                let before = self.report.draws;
                                 self.stage_with(*slot, &mut *super::sky_stage::replayed(*place), inputs, Some(replay));
+                                tally("sky place", self.report.draws - before);
                             }
                         }
                     }
@@ -1065,7 +1082,9 @@ impl super::Walk<'_, '_> {
                     if coast && !sky && slot.slot == Slot::Opaque {
                         for (index, group) in stage.probe_groups().iter().enumerate() {
                             let mut live = super::bodies::probe_group(index, group, lens);
+                            let before = self.report.draws;
                             self.stage_with(*slot, &mut live, inputs, Some(replay));
+                            tally("coast", self.report.draws - before);
                         }
                     }
                 }
@@ -1082,6 +1101,7 @@ impl super::Walk<'_, '_> {
                 wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
             );
         }
+        drew
     }
 
     /// The clouds' sky cube ([`crate::clouds::SkyCube`]) for game view

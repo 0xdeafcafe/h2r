@@ -1640,12 +1640,12 @@ impl FogSet {
                     Owner::Instance(n) => {
                         let r = rigid.as_ref().ok_or("a fog placement has no rigid program")?;
                         let offset = r.offset(n).ok_or("a fog placement has no slot")?;
-                        let pipeline = r.pipelines.get(color, depth, &stencil, pass_cull).ok_or("a fog pipeline is not made")?;
+                        let pipeline = r.pipelines.get(color, depth, &stencil, pass_cull, Some(state)).ok_or("a fog pipeline is not made")?;
                         slots.insert(n);
                         (FOG_RIGID_PROGRAM, pipeline, r.uniforms.clone(), vec![offset])
                     }
                     Owner::Cluster(_) => {
-                        let pipeline = g.pipelines.get(color, depth, &stencil, pass_cull).ok_or("a fog pipeline is not made")?;
+                        let pipeline = g.pipelines.get(color, depth, &stencil, pass_cull, Some(state)).ok_or("a fog pipeline is not made")?;
                         (FOG_CLUSTER_PROGRAM, pipeline, g.uniforms.clone(), Vec::new())
                     }
                 };
@@ -1891,11 +1891,11 @@ impl FogSet {
                 Owner::Instance(i) => {
                     let r = rigid.as_ref().ok_or(refuse("a placement's pass has no rigid program"))?;
                     let offset = r.offset(i).ok_or(refuse("a placement has no uniform slot"))?;
-                    let pipeline = r.pipelines.get(color, depth, stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
+                    let pipeline = r.pipelines.get(color, depth, stencil, pass_cull, Some(state)).ok_or(refuse("a pass's pipeline is not made"))?;
                     (pipeline, &r.uniforms, Some(offset))
                 }
                 Owner::Cluster(_) => {
-                    let pipeline = g.pipelines.get(color, depth, stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
+                    let pipeline = g.pipelines.get(color, depth, stencil, pass_cull, Some(state)).ok_or(refuse("a pass's pipeline is not made"))?;
                     (pipeline, &g.uniforms, None)
                 }
             };

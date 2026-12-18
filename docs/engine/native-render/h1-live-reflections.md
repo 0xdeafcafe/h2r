@@ -209,7 +209,7 @@ One lane each, in order. A lane writes code and tests and attaches the checks; t
 - That a converted level's water reaches `lake::plan` in a running game: its parts' flatness within `world::WATER_FLAT` on the disc's levels, and the mirror's replay holding the level. The unit tests hold the chain from the stem to the plan; slice 1's live line shows the rest.
 - Which stage the first person's marked passes bind today. Slice 5 reads the code and fixes it.
 - That Halo 1's vertex programs give the cube a world-space reflection vector (`soso` program `0x0a`, `senv`'s). Read with h1-shaders.md's slices 8 and 10; until then the stems' vectors are Halo 2's.
-- The look of a live image under Halo 1's terms: its cubes are painted bright, and `senv`'s `cube^8` highlight expects them, so a live image may read dimmer than Retail. No gain is designed; the owner judges captures from slices 4 and 6.
+- The look of a live image under Halo 1's terms: its cubes are painted bright, and `senv`'s `cube^8` highlight expects them, so a live image may read dimmer than Retail. No gain is designed; the owner judges captures from slices 4 and 6. Battle Creek's creek at Planar reflects its canyon much darker than Retail's blue ([the note](../../apps/app/notes/2026-12-18-split-screen-perf.md)).
 - Every cost in "Cost".
 - That every object of a converted level reaches layer 3 with its cube on a bitmap stage in a running game; slice 4's live line (`marked_draws.probe` above zero at Planar) shows it.
 - That binding group 2 on layer-3 passes keeps the stereo single-pass run on a Halo 1 level (stereo-single-pass.md keeps a marching stage per eye; a probe read marches nothing).

@@ -710,6 +710,7 @@ the native renderer. Code: `native_render::frame_graph::probe::stats`,
 | `probes[].whole` | every face has been drawn |
 | `probes[].age_frames` | frames since the oldest face was drawn |
 | `probes[].objects` | distinct object spheres admitted to the last face drawn. Only Full probes serving world materials alone include objects. |
+| `probes[].stage_draws` | draws each stage recorded into the faces of the probe's last update, by stage name (`world`, `objects`, `sky place`, `coast`, ...); a stage the faces replayed that drew nothing reads 0 |
 | `marked_draws.probe` | marked draws whose rows held a drawn probe |
 | `marked_draws.mirror` | marked draws whose rows held lake mirrors and no probe |
 | `marked_draws.cube` | marked draws that read the material's cube: no rows (Retail, a stage drawn before its view's rows) or rows with neither |
