@@ -202,6 +202,16 @@ fn island_clump(place: &Place, origin: i32, seed: usize) -> Option<[[f32; 3]; 2]
     ])
 }
 
+// On both coasts the bluff shelters a grass strip just inland of the
+// sand. The outer crown ends at u=83, a unit short of the swept dune
+// approach. If either root would sit on scree, leave the strip bare.
+fn mainland_clump(place: &Place, origin: i32) -> Option<[[f32; 3]; 2]> {
+    place.route.as_ref().filter(|r| !r.drive.is_empty())?;
+    let side = place.deck[1].signum() as i32;
+    let grass = |u, v| seat_on(place, origin + u, side * v, 192);
+    Some([grass(70, 20)?, grass(79, 21)?])
+}
+
 // Work directly on the committed half-unit grid. Exclude both roads,
 // the entire native ramp and stores footprint, and the port throats.
 // Spread small groves along the approach. Try both banks before
@@ -216,6 +226,9 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     let preferred = if place.deck[1] > 0. { -1 } else { 1 };
     let mut trees = bend_clump(place, seed);
     if let Some(pair) = island_clump(place, origin, seed) {
+        trees.extend(pair);
+    }
+    if let Some(pair) = mainland_clump(place, origin) {
         trees.extend(pair);
     }
     let mut stations = [33, 49, 65, 81, 41, 73, 25, 57, 89];
@@ -330,6 +343,10 @@ fn coastal_route(place: &Place, x: f32, y: f32) -> bool {
 }
 
 fn seat(place: &Place, x: i32, y: i32) -> Option<[f32; 3]> {
+    seat_on(place, x, y, 0)
+}
+
+fn seat_on(place: &Place, x: i32, y: i32, min_grass: u8) -> Option<[f32; 3]> {
     if coastal_route(place, x as f32, y as f32) {
         return None;
     }
@@ -347,7 +364,10 @@ fn seat(place: &Place, x: i32, y: i32) -> Option<[f32; 3]> {
     for row in r - 1..=r + 1 {
         for col in c - 1..=c + 1 {
             let bit = row * 64 + col;
-            if patch.holes[bit / 8] & (1 << (bit % 8)) != 0 || (patch.z(col, row) - z).abs() > 0.26
+            // The first channel of every generated ground tile is grass.
+            if patch.holes[bit / 8] & (1 << (bit % 8)) != 0
+                || (patch.z(col, row) - z).abs() > 0.26
+                || (min_grass > 0 && *patch.weights.get(bit * 4)? < min_grass)
             {
                 return None;
             }
@@ -485,6 +505,56 @@ mod tests {
             }
             assert!(seat(&place, pair[1][0] as i32, pair[1][1] as i32).is_some());
             assert!(clump(&place, 128).iter().all(|p| p[1].abs() < 96.));
+        }
+    }
+
+    #[test]
+    fn mainland_pair_sits_on_grass_clear_of_the_dune_and_shares_the_tree_budget() {
+        use super::super::place::{Design, Environment, Exit, Kind, Side, build};
+        for (index, environment) in [(2, Environment::Island), (3, Environment::Seafront)] {
+            for side in [Side::North, Side::South] {
+                let design = Design {
+                    environment: Some(environment),
+                    kind: Kind::Shore,
+                    side,
+                    shape: Some([128; 8]),
+                    exit: Exit::Pass,
+                    ..Default::default()
+                };
+                let mut place = build(index, &design).unwrap();
+                let origin = place.waypoints[0][0] as i32;
+                let sign = place.deck[1].signum() as i32;
+                let pair = mainland_clump(&place, origin).unwrap();
+                let trees = clump(&place, 128);
+                assert!(trees.len() <= 10 && trees.windows(2).any(|p| p == pair));
+                assert!(trees.starts_with(&bend_clump(&place, 128)));
+                if environment == Environment::Island {
+                    let island = island_clump(&place, origin, 128).unwrap();
+                    assert!(trees.windows(2).any(|p| p == island));
+                }
+                for (p, (u, v)) in pair.into_iter().zip([(70, 20), (79, 21)]) {
+                    assert_eq!(Some(p), seat(&place, origin + u, sign * v));
+                    // The jump starts west of the launch. Keep the four-unit
+                    // canopy outside even the near wheel at full clearance.
+                    assert!(p[0] + 4. < origin as f32 + 85.5 - 1.5);
+                    assert!(p[1].abs() + 4. < 32.);
+                }
+
+                // Change only a neighbouring cell to stone. Both seats
+                // remain level and free of collision, but neither tree
+                // should be planted on its own or migrate onto the sand.
+                let [x, y, _] = pair[1];
+                let (x, y) = (x as i32, y as i32);
+                let at = [x.div_euclid(32), y.div_euclid(32)];
+                let patch = place.patches.iter_mut().find(|p| p.at == at).unwrap();
+                let col = x.rem_euclid(32) as usize * 2 + 1;
+                let row = y.rem_euclid(32) as usize * 2;
+                let start = 4 * (row * 64 + col);
+                patch.weights[start..start + 4].copy_from_slice(&[0, 255, 0, 0]);
+                assert_eq!(seat(&place, x, y), Some(pair[1]));
+                assert!(mainland_clump(&place, origin).is_none());
+                assert!(clump(&place, 128).iter().all(|p| !pair.contains(p)));
+            }
         }
     }
 

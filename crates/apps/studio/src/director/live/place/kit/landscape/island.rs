@@ -206,7 +206,7 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
 // Two flights share a sloping turn on the seaward side of the gallery.
 // The lower one starts flush with the saddle and passes under the glazed
 // cantilever. The upper one lands between the rear pier and the core.
-fn access(at: [f32; 3], side: f32) -> Vec<site::Hull> {
+fn access(at: [f32; 3], side: f32) -> (Vec<site::Hull>, [site::Hull; 2]) {
     let flight = |material: &str, span: [f32; 2], [a, b]: [f32; 2], z: [f32; 2], depth: f32| {
         let mut rings = span.map(|u| {
             let v = |y: f32| side * (y + 0.19 * u);
@@ -236,7 +236,7 @@ fn access(at: [f32; 3], side: f32) -> Vec<site::Hull> {
     let lower = [1.5, 26.51];
     let upper = [11.89, 26.51];
     let landing = [26.5, 28.9];
-    vec![
+    let structure = vec![
         deck(flight(SHELL, [3., 5.5], lower, [2.5, 7.75], 0.6)),
         deck(flight(SHELL, [8.5, 11.], upper, [11.4, 8.37], 0.6)),
         deck(turn(SHELL, landing, [3., 7.75, 5.5, 7.75], 0.6)),
@@ -264,6 +264,10 @@ fn access(at: [f32; 3], side: f32) -> Vec<site::Hull> {
         flight(EDGE, [8.46, 8.72], upper, [11.79, 8.76], 0.68),
         flight(EDGE, [10.78, 11.04], upper, [11.79, 8.76], 0.68),
         turn(EDGE, [28.58, 28.94], [2.96, 8.14, 11.04, 8.76], 0.72),
+        // Wrap the outside of each corner at its own landing height.
+        // Step the sides out slightly where the returns overlap the rails.
+        turn(EDGE, [26.49, 28.6], [2.94, 8.14, 3.24, 8.14], 0.68),
+        turn(EDGE, [26.49, 28.6], [10.76, 8.76, 11.06, 8.76], 0.68),
         // The marker at the foot faces the driver. Continue its light
         // along the inner return to pick out the entrance from the turn.
         cut(
@@ -286,6 +290,10 @@ fn access(at: [f32; 3], side: f32) -> Vec<site::Hull> {
             [1.54, 1.62],
             [[5.86, 2.85], [6.12, 2.85], [6.05, 4.], [5.86, 4.]],
         ),
+    ];
+    // Keep the walk and both guards in one 16-hull instance. The two
+    // gallery lights share the cache fittings' existing instance.
+    let lights = [
         flight(LIGHT, [8.52, 8.68], upper, [11.82, 8.79], 0.05),
         // Continue the guide lights under the roof, above the rifle bay.
         // Keep the bottom face exposed so the fixture lights the floor.
@@ -296,7 +304,8 @@ fn access(at: [f32; 3], side: f32) -> Vec<site::Hull> {
             [9.9, 10.3],
             [[5.55, 13.94], [7.45, 13.94], [7.55, 14.02], [5.45, 14.02]],
         ),
-    ]
+    ];
+    (structure, lights)
 }
 
 pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result<(), String> {
@@ -477,13 +486,16 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         id: format!("{}.island_lookout:0", kit.prefix),
         hulls: lookout(centre, side, 4. * cut),
     });
+    let (structure, lights) = access(centre, side);
     kit.items.push(site::Instance {
         id: format!("{}.island_access:0", kit.prefix),
-        hulls: access(centre, side),
+        hulls: structure,
     });
+    let mut fittings = cache::fittings(centre, side);
+    fittings.extend(lights);
     kit.items.push(site::Instance {
         id: format!("{}.island_cache:0", kit.prefix),
-        hulls: cache::fittings(centre, side),
+        hulls: fittings,
     });
     Ok(())
 }
@@ -492,6 +504,28 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
 mod tests {
     use super::*;
     use crate::director::live::place::{Design, Environment, Kind, Side};
+
+    #[test]
+    fn switchback_turn_guards_both_ends_and_walks_both_ways() {
+        use pathfind::incursion::blocks_walk;
+        for side in [-1., 1.] {
+            let (rails, _) = access([480. + ISLAND_U, side * ISLAND_V, 0.], side);
+            let path = agent_proto::hot::lookout_path(480., side);
+            let blocked = |a, b| rails.iter().any(|h| blocks_walk(&h.planes, a, b));
+            for pair in path[3..=8].windows(2) {
+                assert!(!blocked(pair[0], pair[1]) && !blocked(pair[1], pair[0]));
+            }
+            // Continue straight across the turn instead of following the
+            // next flight. Only the side returns can catch these steps.
+            for (p, dx) in [(path[4], -1.6), (path[7], 1.6)] {
+                for dv in [-0.3, 0., 0.3] {
+                    let a = [p[0], p[1] + side * dv, p[2]];
+                    let b = [a[0] + dx, a[1] + side * 0.19 * dx, a[2]];
+                    assert!(!blocked(a, a) && blocked(a, b), "open turn {a:?} -> {b:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn four_dressed_islands_fit_the_published_region() {

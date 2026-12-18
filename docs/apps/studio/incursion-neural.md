@@ -286,7 +286,7 @@ The road returns to the centre before the next passage. At nonterminal exits,
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
 A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio/src/director/live/place/kit/landscape/strand.rs) that shelters infantry. The roadside veranda and headlands use the bank's rock.
-About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. A switchback climbs to the lookout, where recessed lights mark the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
+About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. A switchback with guarded turns climbs to the lookout, where recessed lights mark the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 
@@ -309,9 +309,9 @@ its radio when the Director chooses the facility or terrace.
 
 The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
 seats up to ten native cedars and alders on dry ground off the routes.
-An island can spend two of those slots behind the western ridge if both
-trees clear the rock and the driving line. The Director keeps acknowledged
-trees for the return trip.
+A coastal approach can use two slots on the grass behind the dune and an island
+two more behind the western ridge. Both trees in a pair must clear rock and
+traffic. The Director keeps acknowledged trees for the return trip.
 
 The trace records placement, unavailability
 and cleanup. An ambiguous spawn reply stops further planting until the
