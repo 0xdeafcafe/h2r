@@ -202,6 +202,7 @@ pub mod particle_definition;
 pub mod particle_light;
 pub mod particle_material;
 pub mod particle_mirror;
+pub mod particle_models;
 #[cfg(feature = "gpu")]
 pub mod particle_set;
 pub mod sprite_stack;

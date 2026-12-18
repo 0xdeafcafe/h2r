@@ -246,7 +246,7 @@ async fn game_view(
                     let _t = ledger::time(Ft::EffectsDraw);
                     // The sorted dispatch's particle entries (0x1e370 ->
                     // 0x173c90): each makes its particle walk (0x175610).
-                    effects::draw(cx, key.view, first_person).await?;
+                    effects::draw(cx, key.view, first_person, fpu).await?;
                 }
             }
             let t = ledger::time(Ft::Player);

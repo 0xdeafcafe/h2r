@@ -541,11 +541,13 @@ The native views run neither the sorted dispatch nor the layer draws.
   `scene_step::tests::world_effects_drawn_after_the_first_person_opens_go_to_the_game_view`.
 - Each `0x00173c90` row: the definition, singleton and draw as guest
   calls, without the `c[15]` pair. A `PRTM` row (`0x00224d90`) is
-  not called (its prologue sets device constants through `0x003f7330`);
-  its walk is made in Rust ([Particle models](#particle-models)). A singleton or draw not known is a gap, not called.
+  not called (its device setup is the stage's): its prologue and walk are
+  made in Rust and its particles drawn by the particle model stage, in the
+  row's place ([Particle models](#particle-models), `effects::draw_model`). A singleton or draw not known is a gap, not called.
 - Scene list 0's particle items have no drawer: counted, and a gap.
 - Counters: `scene_effect_sorted_draws` and `scene_effect_layer_items`
-  (`render.stats` `effects.sorted_draws`, `effects.layer_items`).
+  (`render.stats` `effects.sorted_draws`, `effects.layer_items`), and
+  `scene_effect_model_particles` (`render.scene`: the `PRTM` rows' particles).
 - Tests: `one_frame::effects::tests`.
 
 #### Contrails, light volumes and lightning in the native views
@@ -701,12 +703,14 @@ A refusal names the system, not only the cause, because one cause covers many ta
 A `PRTM` draw (`0x00224d90` to `0x00224db0`) walks with callback `0x00224fd0`,
 which draws each particle as one of the model's mesh parts. The guest draw is
 never called: `one_frame::effects` runs its walk in Rust
-(`native_particle_walk::walk_model`) over the model data at `[singleton + 8]`.
+(`native_particle_walk::walk_model`, from `effects::draw_model`) over the model
+data at `[singleton + 8]` (`0x00224d90`: `mov eax, [ecx + 8]`).
 The draw's prologue is `engine::particle_model::start`: the input block in the
-guest's scratch (below the entry's stack) takes the system `+0x48`, the
-location `+0x4c` and the inputs `[model + 0xd8] & 0x107f0` cached
-(`0x00173ba0`); its device setup (the shader begin, `0x0012de70`'s residency
-check) has no native counterpart.
+guest's scratch (`MODEL_SCRATCH` bytes below the frame's reserve) takes the
+system `+0x48`, the location `+0x4c` and the inputs `[model + 0xd8] & 0x107f0`
+cached (`0x00173ba0`); its device setup (the shader begin, the vertex program,
+the stream, `0x0012de70`'s residency check) is the particle model stage's
+([The model stage](#the-model-stage)).
 
 The walk model takes the callback (`particle_walk::MODEL_ENTRY`): its input
 mask is the model's `+0xd8`, and each `Emitted` carries the particle's `+0x1a`
@@ -716,11 +720,12 @@ model's `+0x80` count, a zero count is the refusal `no_parts`), the part
 record's two words at `+4` and `+6` of the 8-byte record at `+0x84` (the first
 index and the index count of `DrawIndexedVertices(TRIANGLELIST)` over `[model +
 0x94]`), the callback's arguments and their placement. A refusal of the
-placement is a gap by name (`orientation_other`, a class past 4). `answer_model`
-keeps them for the frame; at the seal `Host::publish_models` takes them (every
-frame, an empty one included). The default host has no model stage: that is one
-gap, logged once (`particle model: the frame's PRTM particles ... no model
-stage`).
+placement is a gap by name (`orientation_other`, a class past 4). `walk_model`
+returns them to the sorted row, which hands them to the model stage at once. A
+walk the hook answers instead (`answer_model`, a guest call of the draw) keeps
+them for the frame; at the seal `Host::publish_models` takes them (every frame,
+an empty one included), and no stage draws those: one gap, logged once
+(`particle model: placed PRTM instances ... have no mesh stage to draw them`).
 
 #### Placement
 
@@ -738,30 +743,61 @@ x87 (`Ops`, `X87`), over the inputs the walk cached:
 | pushes | the three rows `(m[0], m[3], m[6], x)`, `(m[1], m[4], m[7], y)`, `(m[2], m[5], m[8], z)` as `SET_VERTEX_DATA4F` at methods `0x1ac0`, `0x1ad0`, `0x1ae0` (`v12..v14`, the decorator's own row layout, [native-decorators.md](native-decorators.md)); the tint as (red, green, blue, alpha) to the register of the shader's input `0xe` (`[draw + 4]`, `0x00224f2c`) | `Placement` |
 
 `render_bridge::native_particle_models` is the stage's side: each particle as an
-`Instance` (model, shader, the part's index range, rows, tint) in the guest's
-order, replacing the last frame's, taken by `take`; `runs` joins neighbours of
-one model, part and shader into one instanced draw. The game host
-(`native_particle_systems::Systems::publish_models`) fills it and counts
+`Instance` (`native_render::particle_models::Placed`: model, shader, the part's
+index range, rows, tint) in the guest's order. A sorted row's instances go to
+the host at once (`native_particle_models::draw`, the game view the row is
+drawn for); the hook's go to the frame's list (`publish`, `take`, `runs`),
+which `native_particle_systems::Systems::publish_models` fills and counts
 `particle_model_instances`.
 
-Not built: the draw of those instances. The decorator stage has the row layout,
-a vertex class (class 1, the one the `PRTM` shader's `vrtx` carries at
-`0x00224e57`..`0x00224eaf`) and the instanced pass, but its sets are the map's
-`DECR` tags and it draws at the opaque slot; a `PRTM`'s mesh (`+0x80` parts, `+0x88`
-vertices, `+0x90` indices, the geometry block at `+0xa0`) is not loaded into it,
-its layer-15 pass is not in its looks, and the sorted blend slot is the decal
-decorators'. The game host says so once (`particle model: placed PRTM instances
-... have no mesh stage to draw them`), and the particles draw as nothing.
+#### The model stage
+
+The draw `0x00224db0` sets up the device before its walk, and the stage takes
+each step from the tags instead:
+
+| Step | Draw | Stage |
+|---|---|---|
+| mesh | the model's geometry block info at `+0xa0` made resident (`0x0012de70` at `0x00224e93`), its one vertex descriptor `[model + 0x9c]` bound as stream 0 (`0x0001c620` at `0x00224ed3`: byte 0 the type, byte 1 the stride, `+8` the offset); the callback draws over the index block at `+0x90` (`[model + 0x94]`) | `decorators_load::load_particle_model_geometry` from the `PRTM` tag (the decorator set's layout at other offsets, `load_set_geometry`); the stream's format from guest memory (`StreamFormats`) |
+| pass | the `shad` at `+0x1c` begun at detail level 0, layer 15, the row's pass 0, implementation 1 (`0x0001bbf0` at `0x00224f20`, `push 1` at `0x00224f1a`); `0x00016b90` indexes the implementation with no range check | `decorators_load::decorator_look_at` with `particle_models::{LOD, LAYER, PASS, IMPLEMENTATION}` |
+| program | classification 1 of implementation 1's `vrtx` (`0x00224e5d`, the record at `+0x132`; `0x0001c590` at `0x00224eaf`, `push 1`) | the same program (`DECORATOR_CLASSIFICATION`), translated by `decorators_load::compile_particle_model` |
+| tint register | the first input of semantic `0xe` (`0x00224f29`..`0x00224f49`), -1 for none | `particle_models::tint_register` |
+| per particle | `v12..v14` and the tint register, then the part's indexed draw | one instance-rate row of `v11..v15` (`particle_models::registers`); neighbours of one model, part and shader are one instanced draw (`particle_models::plan`) |
+
+`compile_particle_model` is the decorator stage's translation with what this
+draw gives: the instance buffer supplies `v12..v14` and the tint register (one
+of `v11..v15`, else refused), so a program reading another of `v11..v15` or
+`c[53]` (the draw sets no batch constant) is refused by name; the pixel shader
+is one-sided (the draw sets no `TwoSidedLighting`, which the decorator draw
+leaves off). The game host (`native_particle_models_glue`) builds a model's
+material at first sight on the game thread, as the particle walk's host builds
+a sprite system: the running map opened, the `PRTM` tag found by its data's
+address, the shader resolved, the stage bitmaps decoded and the material
+uploaded (`decorators_gpu::MaterialGpu`, instanced). A material that does not
+build is logged once with its reason (`particle model <model> shader <shad>
+does not draw: <why>`) and kept refused for the map. Each row's instances are
+pushed as one stage at the game view's transparents slot
+(`Slot::Transparents`, the `Particles` pass switch), drawn under the stencil
+and cull the guest's render-state shadow holds at the dispatch
+(`native_targets_glue::stencil_state`, `cull_state`), with no GPU cull: the
+walk placed only what the location keeps. A row whose instances draw nothing
+is a gap by the first material's reason (`particle model: <why>; its
+particles draw as nothing`).
 
 Counters (`layer_plan_15_particle_walk_*`): `model_taken`, `model_particles`,
-`model_refused`, `model_unpublished`, and `layer_plan_15_particle_model_instances`.
+`model_refused`, `model_unpublished`; `layer_plan_15_particle_model_drawn` and
+`_refused` (a row's instances), and `layer_plan_15_particle_model_instances`.
 
 Tests: `engine::particle_model::tests` (the maths with hand-computed values,
 the placement end to end over a property, the class refusal),
 `native_particle_walk::tests` (the draw's prologue block, the seal),
-`one_frame::effects::tests`, `native_particle_models::tests`,
+`one_frame::effects::tests` (the row walked in Rust, not called),
+`native_particle_models::tests` (the host's call), `native_render::particle_models::tests`
+(the tint register, the instance rows, the batches),
+`decorators_load::tests::a_particle_models_mesh_is_read_from_its_prtm_root`,
+`decorators_load::tests::a_particle_models_program_takes_the_rows_and_tint_from_the_instances_and_nothing_else`,
 `native_particle_systems::tests` (the host's publishing). The retail values are
-not compared against a run: no trace or lifted oracle of `0x00224fd0` was made.
+not compared against a run: no trace or lifted oracle of `0x00224fd0` was made,
+and the stage was not seen drawing on a running game.
 
 `cargo xtask probe particle-census` counts the systems each static refusal blocks over every disc map's `prt3` tags; the last count is in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
 

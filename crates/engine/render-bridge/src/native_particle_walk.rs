@@ -254,17 +254,26 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     with_frame(|f| f.extend(marked(batches, origin())));
 }
 
-/// The particle model's walk (callback `0x00224fd0`): its particles
-/// ([`particle_births::model_births`]) join the frame's, the block's
-/// writes go to the guest and the walk returns without running, as the
-/// particle walk does. A refusal is a gap by name; `fault` panics.
+/// The particle model's walk (callback `0x00224fd0`) answered by the
+/// hook: its particles ([`model_particles`]) join the frame's for the
+/// seal (`Host::publish_models`).
 fn answer_model(mem: &mut dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) {
+    let particles = model_particles(mem, call, mxcsr, fcw);
+    with_models(|f| f.extend(particles));
+}
+
+/// The particle model's walk (callback `0x00224fd0`): its particles
+/// ([`particle_births::model_births`]), the block's writes made in the
+/// guest and the walk returning without running, as the particle walk
+/// does. A refusal is a gap by name, and no particles; `fault` panics.
+fn model_particles(mem: &mut dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Vec<ModelParticle> {
     let ModelBirths { particles, writes } = match particle_births::model_births(&*mem, call, mxcsr, fcw) {
         Ok(b) => b,
         Err("fault") => fault(),
         Err(name) => {
             count("model_refused", 1);
-            return refused(&*mem, call.draw, name);
+            refused(&*mem, call.draw, name);
+            return Vec::new();
         }
     };
     if write(mem, &writes).is_err() {
@@ -272,7 +281,7 @@ fn answer_model(mem: &mut dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) {
     }
     count("model_taken", 1);
     count("model_particles", particles.len() as u64);
-    with_models(|f| f.extend(particles));
+    particles
 }
 
 /// Where the model walk's input block (`+0`, 0x54 bytes) and draw record
@@ -284,11 +293,14 @@ pub const MODEL_SCRATCH: u32 = 0x100;
 /// the model data at `model`: the draw's prologue (its input block, the
 /// emitter inputs the model reads cached) and the walk with callback
 /// `0x00224fd0`, answered here as [`answer`] answers a hooked one, with no
-/// guest code run (the draw's device setup has no native answer, and the
-/// model stage draws instead). `scratch` is [`MODEL_SCRATCH`] bytes of the
-/// guest nothing else holds. A refusal is a gap by name; a walk that does
-/// not read panics.
-pub fn walk_model(mem: &mut dyn GuestMemory, scratch: u32, system: u32, location: u32, model: u32, mxcsr: u32, fcw: u16) {
+/// guest code run (the draw's device setup has no native answer: the
+/// particle model stage draws instead, `crate::native_particle_models`).
+/// `scratch` is [`MODEL_SCRATCH`] bytes of the guest nothing else holds.
+/// The walk's particles, in its order: a refusal is a gap by name, and
+/// none; a walk that does not read panics.
+pub fn walk_model(
+    mem: &mut dyn GuestMemory, scratch: u32, system: u32, location: u32, model: u32, mxcsr: u32, fcw: u16,
+) -> Vec<ModelParticle> {
     let (state, draw) = (scratch, scratch.wrapping_add(0x60));
     if mem.set_u32(draw, model).and_then(|()| mem.set_u32(draw.wrapping_add(4), u32::MAX)).is_err() {
         fault();
@@ -302,10 +314,11 @@ pub fn walk_model(mem: &mut dyn GuestMemory, scratch: u32, system: u32, location
         Err("fault") => fault(),
         Err(name) => {
             count("model_refused", 1);
-            return refused(&*mem, draw, name);
+            refused(&*mem, draw, name);
+            return Vec::new();
         }
     }
-    answer_model(mem, Call { system, location, callback: pw::MODEL_ENTRY, draw, state }, mxcsr, fcw);
+    model_particles(mem, Call { system, location, callback: pw::MODEL_ENTRY, draw, state }, mxcsr, fcw)
 }
 
 /// A walk that does not read: a guest memory fault stops
@@ -588,7 +601,10 @@ mod tests {
         let mut m = world(pw::MODEL_ENTRY, true);
         set_host(Arc::new(Recorder::default()));
         // No particle input to cache; the draw record names the model.
-        walk_model(&mut m, SCRATCH, SYSTEM, LOCATION, MODEL, 0x1f80, 0x027f);
+        let particles = walk_model(&mut m, SCRATCH, SYSTEM, LOCATION, MODEL, 0x1f80, 0x027f);
+        // Returned to the caller's stage, not kept for the seal.
+        assert!(particles.is_empty());
+        assert!(with_models(|f| f.is_empty()));
         assert_eq!((m.u32(SCRATCH + 0x44).unwrap(), m.u32(SCRATCH + 0x48).unwrap()), (0, SYSTEM));
         assert_eq!((m.u32(SCRATCH + 0x4c).unwrap(), m.u32(SCRATCH + 0x50).unwrap()), (LOCATION, 0));
         assert_eq!((m.u32(SCRATCH + 0x60).unwrap(), m.u32(SCRATCH + 0x64).unwrap()), (MODEL, u32::MAX));

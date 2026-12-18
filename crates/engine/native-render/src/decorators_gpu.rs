@@ -71,6 +71,10 @@ pub struct Bound {
     /// ([`PassState::stencil`](crate::pass_state::PassState::stencil)),
     /// over the target's; `None`: the device's.
     pub stencil_reference: Option<u32>,
+    /// The material draws from the instance buffer (a decorator or a
+    /// particle model's batch); a sorted decal's draws its own vertices,
+    /// one draw ([`MaterialGpu::new_staged`]).
+    pub instanced: bool,
 }
 
 /// The device's state at the layer-3 call that a material's pipeline
@@ -165,7 +169,7 @@ pub fn encode(
         }
         pass.set_index_buffer(b.indices.slice(..), wgpu::IndexFormat::Uint16);
         let range = batch.first_index..batch.first_index + batch.index_count;
-        if batch.material.layer == crate::decorators::DECAL_LAYER {
+        if !b.instanced {
             pass.draw_indexed(range, 0, batch.instances.clone());
             continue;
         }
@@ -507,8 +511,9 @@ pub fn bind(
     let mut out = Vec::with_capacity(plan.batches.len());
     for (k, batch) in plan.batches.iter().enumerate() {
         let m = materials.get_mut(&batch.material).ok_or("a batch's material is not uploaded")?;
+        let instanced = m.instanced;
         let pending = m.pipeline(device, color, depth, draw).ok_or("decorator pipeline unavailable")?;
-        let pipeline = if batch.material.layer == crate::decorators::DECAL_LAYER {
+        let pipeline = if !instanced {
             pending.get().as_ref()
         } else {
             pending.try_get().and_then(Option::as_ref)
@@ -525,6 +530,7 @@ pub fn bind(
             blend_constant: m.program.state.blend_constant,
             occludable,
             stencil_reference: m.stencil_reference(),
+            instanced,
         });
     }
     Ok(out)
@@ -675,7 +681,7 @@ struct Out { @builtin(position) pos: vec4f, @location(0) c: vec4f }
         let arena = gfx::ring::UploadPool::default().begin();
         let bound = [Bound {
             pipeline, bind_groups: Vec::new(), uniform_offsets: [0; 2], streams: vec![(vertices, 0)], indices, blend_constant: wgpu::Color::BLACK,
-            occludable: false, stencil_reference: None,
+            occludable: false, stencil_reference: None, instanced: true,
         }];
         let target = DecoratorTarget {
             color: &cv, depth: &dv, stencil: false, stencil_reference: 0, size: (SIZE, SIZE),

@@ -115,6 +115,22 @@ pub fn decorator_look(
     pass: u8,
     program: &mut dyn FnMut(TagId) -> Option<(Vec<u8>, Vec<u16>)>,
 ) -> Result<DecoratorLook, String> {
+    decorator_look_at(material, lod, layer, pass, 0, program)
+}
+
+/// As [`decorator_look`], of implementation `implementation` of the pass:
+/// the particle model's draw `0x00224db0` begins its shader at
+/// implementation 1 (`0x00224f1a`, `push 1`) and loads that
+/// implementation's `vrtx` (`0x00224e5d`, the implementation record at
+/// `+0x132`), where the decorator draw takes implementation 0.
+pub fn decorator_look_at(
+    material: &TagMaterial,
+    lod: u8,
+    layer: u8,
+    pass: u8,
+    implementation: usize,
+    program: &mut dyn FnMut(TagId) -> Option<(Vec<u8>, Vec<u16>)>,
+) -> Result<DecoratorLook, String> {
     let list = material
         .layers
         .iter()
@@ -126,8 +142,8 @@ pub fn decorator_look(
         .ok_or_else(|| format!("the layer has no pass {pass}"))?;
     let imp = p
         .implementations
-        .first()
-        .ok_or("the pass has no implementation")?;
+        .get(implementation)
+        .ok_or_else(|| format!("the pass has no implementation {implementation}"))?;
     // Engine-driven states over the pass's own, from the instance's
     // inputs: the stage translates the pass once for every draw.
     let applied =
@@ -198,15 +214,31 @@ fn two_sided(def: &PixelShaderDef, options: &PixelOptions) -> psh::PixelShader {
     )
 }
 
+/// The pixel shader as the particle model's draw has it: the draw
+/// `0x00224db0` does not set `TwoSidedLighting`, which the decorator draw
+/// leaves off (`0x0004ebb4`).
+fn one_sided(def: &PixelShaderDef, options: &PixelOptions) -> psh::PixelShader {
+    psh::translate(def, options)
+}
+
 /// Whether the stage sets `c[c]`: the view's (`c[0..18]`, from the device
-/// at the pass), the instance's, and `c[53]` (per batch).
-fn sets_constant(look: &PassLook, c: u8) -> bool {
+/// at the pass), the instance's, and with `lod` `c[53]` (per batch).
+fn sets_constant(look: &PassLook, c: u8, lod: bool) -> bool {
     usize::from(c) < VIEW_CONSTANTS
-        || usize::from(c) == LOD_CONSTANT
+        || (lod && usize::from(c) == LOD_CONSTANT)
         || look
             .vertex_constants
             .iter()
             .any(|r| r.index == c && r.written != 0)
+}
+
+/// How a stage draws a decorator-shaped pass: the registers of `v11..v15`
+/// its instance buffer gives a value, whether it sets `c[53]`, and the
+/// pixel shader's lighting side.
+struct Drawn {
+    instance_inputs: u16,
+    lod: bool,
+    pixel: fn(&PixelShaderDef, &PixelOptions) -> psh::PixelShader,
 }
 
 /// Translates `look` for a set whose stream has the format `stream` (its
@@ -222,17 +254,41 @@ fn sets_constant(look: &PassLook, c: u8) -> bool {
 /// - the stream supplies the registers the program reads but
 ///   `v11..v15`, which the instance buffer supplies, and none of those.
 pub fn compile(look: &DecoratorLook, stream: &[StreamElement]) -> Result<DecoratorProgram, String> {
-    compile_with_inputs(look, stream, PROVIDED_INPUTS)
+    compile_with_inputs(look, stream, &Drawn { instance_inputs: PROVIDED_INPUTS, lod: true, pixel: two_sided })
 }
 
 /// Decal positions and attributes are baked into the BSP's vertex resource.
 pub fn compile_decal(look: &DecoratorLook, stream: &[StreamElement]) -> Result<DecoratorProgram, String> {
-    compile_with_inputs(look, stream, 0)
+    compile_with_inputs(look, stream, &Drawn { instance_inputs: 0, lod: true, pixel: two_sided })
+}
+
+/// A particle model's pass (`PRTM`: the draw `0x00224db0` and its
+/// callback `0x00224fd0`) translated for the model's stream, as
+/// [`compile`] but for what that draw sets: the instance buffer gives
+/// only the callback's rows `v12..v14` and, with `tint` (the register of
+/// the program's input of semantic `0xe`,
+/// `crate::particle_models::tint_register`), the tint. A program reading
+/// another register of `v11..v15` (the callback sets none) or `c[53]`
+/// (the draw sets no batch constant) is refused by name, and the pixel
+/// shader is one-sided ([`one_sided`]). A tint register outside
+/// `v11..v15` is refused.
+pub fn compile_particle_model(
+    look: &DecoratorLook, stream: &[StreamElement], tint: Option<u8>,
+) -> Result<DecoratorProgram, String> {
+    use frame_scene::decorator::{FIRST_REGISTER, REGISTERS};
+    let tint = match tint {
+        None => 0,
+        Some(r) if (FIRST_REGISTER..FIRST_REGISTER + REGISTERS as u8).contains(&r) => 1u16 << r,
+        Some(r) => return Err(format!("the tint register v{r} is not one the instance buffer supplies")),
+    };
+    let drawn = Drawn { instance_inputs: crate::particle_models::ROW_INPUTS | tint, lod: false, pixel: one_sided };
+    compile_with_inputs(look, stream, &drawn)
 }
 
 fn compile_with_inputs(
-    look: &DecoratorLook, stream: &[StreamElement], instance_inputs: u16,
+    look: &DecoratorLook, stream: &[StreamElement], drawn: &Drawn,
 ) -> Result<DecoratorProgram, String> {
+    let instance_inputs = drawn.instance_inputs;
     let pass = &look.look;
     if pass.per_draw_inputs {
         return Err("per-draw engine inputs".into());
@@ -242,7 +298,7 @@ fn compile_with_inputs(
         vsh::Program::parse(&look.microcode).map_err(|e| format!("vertex program: {e:?}"))?;
     if let Some(c) = constants_read(&program)?
         .into_iter()
-        .find(|&c| !sets_constant(pass, c))
+        .find(|&c| !sets_constant(pass, c, drawn.lod))
     {
         return Err(format!(
             "vertex program reads c[{c}], which the decorator stage does not set"
@@ -250,10 +306,13 @@ fn compile_with_inputs(
     }
     let declaration = declaration(&look.semantics, &[stream.to_vec()]);
     let streamed = registers(&declaration);
-    if streamed & instance_inputs != 0 {
+    // An instanced draw binds the whole of `v11..v15` from its instance
+    // buffer, so the stream may feed none of them.
+    let instanced = if instance_inputs != 0 { PROVIDED_INPUTS } else { 0 };
+    if streamed & instanced != 0 {
         return Err(format!(
             "the set's stream supplies an instance register ({:#06x})",
-            streamed & instance_inputs
+            streamed & instanced
         ));
     }
     if declaration.is_empty() {
@@ -280,7 +339,7 @@ fn compile_with_inputs(
             sun_receive: false,
             view: ViewGiven::game_view("decorators"),
         },
-        two_sided,
+        drawn.pixel,
     )?;
     // The pass's polygon offset is its fragments' (`frame_pixel` keeps it).
     let mut pixel = t.pixel;
@@ -482,18 +541,38 @@ fn record_instances(block: &tags::geometry::LoadedBlock) -> tags::Result<Vec<Ins
 pub fn load_set_geometry(
     view: &tags::geometry::TagView<'_>, raw: &mut dyn tags::geometry::RawSource,
 ) -> tags::Result<SetGeometry> {
+    load_geometry(view, raw, 0x6c, 0x28, 0x38)
+}
+
+/// A particle model's mesh from its `PRTM` tag, laid out as a decorator
+/// set's ([`load_set_geometry`]): the index block at root `+0x90` (inline
+/// `u16`s, the buffer the callback `0x00224fd0` draws each part's range
+/// of, `[model + 0x94]`) and the geometry block info at `+0xa0`, whose
+/// raw block the draw `0x00224db0` makes resident (`0x0012de70` at
+/// `0x00224e93`) and whose one vertex descriptor it binds as stream 0
+/// (`[model + 0x9c]`: byte 0 the stream type, byte 1 the stride, `+8` the
+/// offset; `0x0001c620` at `0x00224ed3`).
+pub fn load_particle_model_geometry(
+    view: &tags::geometry::TagView<'_>, raw: &mut dyn tags::geometry::RawSource,
+) -> tags::Result<SetGeometry> {
+    load_geometry(view, raw, tags::shader::PRTM_ROOT, 0x90, 0xa0)
+}
+
+/// The geometry of a tag whose root (`root_size` bytes) holds an index
+/// block at `indices` and a geometry block info at `info`.
+fn load_geometry(
+    view: &tags::geometry::TagView<'_>, raw: &mut dyn tags::geometry::RawSource,
+    root_size: usize, indices: usize, info: usize,
+) -> tags::Result<SetGeometry> {
     use tags::geometry::{GeometryBlockInfo, ResourceKind, load_block};
 
-    const ROOT_SIZE: usize = 0x6c;
-    const INDICES: usize = 0x28;
-    const INFO: usize = 0x38;
-    let root = view.at(0, ROOT_SIZE)?;
-    let indices: Vec<u16> = view.block(root, INDICES, 2)?.into_iter()
+    let root = view.at(0, root_size)?;
+    let indices: Vec<u16> = view.block(root, indices, 2)?.into_iter()
         .map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
-    let info = GeometryBlockInfo::decode(view, root, INFO)?;
-    let block = load_block(&info, raw)?.ok_or(tags::Error::Invalid("decorator set has no geometry block"))?;
+    let info = GeometryBlockInfo::decode(view, root, info)?;
+    let block = load_block(&info, raw)?.ok_or(tags::Error::Invalid("decorator set or particle model has no geometry block"))?;
     let descriptor = block.section().get(..12)
-        .ok_or(tags::Error::Invalid("decorator set vertex descriptor truncated"))?;
+        .ok_or(tags::Error::Invalid("decorator set or particle model vertex descriptor truncated"))?;
     let [stream_type, stride] = [descriptor[0], descriptor[1]];
     let offset = u32::from_le_bytes(descriptor[8..12].try_into().unwrap()) as usize;
     let Some(max) = indices.iter().max() else {
@@ -502,12 +581,12 @@ pub fn load_set_geometry(
     let resource = block.resources().iter()
         .find(|r| r.kind == ResourceKind::VertexBuffer && r.field_offset == 0)
         .and_then(|r| block.resource(r))
-        .ok_or(tags::Error::Invalid("decorator set has no vertex buffer resource"))?;
+        .ok_or(tags::Error::Invalid("decorator set or particle model has no vertex buffer resource"))?;
     let bytes = (usize::from(*max) + 1).checked_mul(usize::from(stride))
         .filter(|&n| stride != 0 && n != 0)
-        .ok_or(tags::Error::Invalid("decorator set vertex stride is zero"))?;
+        .ok_or(tags::Error::Invalid("decorator set or particle model vertex stride is zero"))?;
     let vertices = resource.get(offset..).and_then(|v| v.get(..bytes))
-        .ok_or(tags::Error::Invalid("decorator set indices name vertices past its buffer"))?;
+        .ok_or(tags::Error::Invalid("decorator set or particle model indices name vertices past its buffer"))?;
     Ok(SetGeometry { stream_type, stride, vertices: vertices.to_vec(), indices })
 }
 
@@ -580,7 +659,15 @@ pub(crate) mod tests {
     /// A `DECR` tag built by hand at address `0x8000_0000`: `indices`, and a
     /// raw block of `vertex_count` vertices of `stride` bytes.
     fn set_tag(indices: &[u16], stride: u8, vertex_count: usize) -> (Vec<u8>, Vec<u8>) {
-        let mut tag = vec![0u8; 0x6c];
+        geometry_tag((0x6c, 0x28, 0x38), indices, stride, vertex_count)
+    }
+
+    /// As [`set_tag`], a tag whose root of `root` bytes has its index block
+    /// at `indices_at` and its geometry block info at `info`.
+    fn geometry_tag(
+        (root, indices_at, info): (usize, usize, usize), indices: &[u16], stride: u8, vertex_count: usize,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let mut tag = vec![0u8; root];
         let index_at = tag.len() as u32;
         tag.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
         // A block's pointer is 4-aligned (`TagView` refuses one that is not).
@@ -595,8 +682,8 @@ pub(crate) mod tests {
         table[12..16].copy_from_slice(&4u32.to_le_bytes());
         tag.extend(table);
         let at = |o: u32| 0x8000_0000 + o;
-        tag[0x28..0x2c].copy_from_slice(&(indices.len() as u32).to_le_bytes());
-        tag[0x2c..0x30].copy_from_slice(&at(index_at).to_le_bytes());
+        tag[indices_at..indices_at + 4].copy_from_slice(&(indices.len() as u32).to_le_bytes());
+        tag[indices_at + 4..indices_at + 8].copy_from_slice(&at(index_at).to_le_bytes());
         let mut section = vec![0u8; 0x20];
         section[0] = 0x33;
         section[1] = stride;
@@ -607,7 +694,6 @@ pub(crate) mod tests {
         block.extend(&section);
         block.extend(&area);
         block.extend(b"fklb");
-        let info = 0x38;
         tag[info..info + 4].copy_from_slice(&0x4000u32.to_le_bytes());
         tag[info + 4..info + 8].copy_from_slice(&(block.len() as u32).to_le_bytes());
         tag[info + 8..info + 12].copy_from_slice(&0x20u32.to_le_bytes());
@@ -659,6 +745,20 @@ pub(crate) mod tests {
         let e = load_set_geometry(&view, &mut Block(block)).unwrap_err();
         assert!(e.to_string().contains("no geometry block"), "{e}");
     }
+
+    /// A `PRTM` keeps its index block at `+0x90` and its geometry block
+    /// info at `+0xa0` (`0x00224e85`), in a root of `0xdc` bytes.
+    #[test]
+    fn a_particle_models_mesh_is_read_from_its_prtm_root() {
+        let (tag, block) = geometry_tag((tags::shader::PRTM_ROOT, 0x90, 0xa0), &[0, 2, 1, 1, 2, 3], 8, 6);
+        let view = tags::geometry::TagView::new(&tag, 0x8000_0000);
+        let mesh = load_particle_model_geometry(&view, &mut Block(block)).unwrap();
+        assert_eq!((mesh.stream_type, mesh.stride), (0x33, 8));
+        assert_eq!(mesh.indices, [0, 2, 1, 1, 2, 3]);
+        assert_eq!(mesh.vertex_count(), 4, "the vertices the indices name");
+        assert_eq!(mesh.vertices, (0..32).collect::<Vec<u8>>());
+    }
+
     use shaders::vsh::encode::{Inst, Operand as O, program};
     use shaders::vsh::{MacOp, OutReg};
 
@@ -819,6 +919,54 @@ pub(crate) mod tests {
         let mut d = decorator(None);
         d.look.per_draw_inputs = true;
         assert!(compile(&d, &stream()).unwrap_err().contains("per-draw"));
+    }
+
+    /// A particle model's program: `v0` placed by the callback's rows
+    /// `v12..v14`, then `c[0..3]`; the tint register `tint` to `oD0`, and
+    /// `extra` read as well. No `c[53]`, no `v11`.
+    fn particle_code(tint: u8, extra: Option<O>) -> Vec<u8> {
+        let mut code = vec![Inst::mac(MacOp::Mov, Some(O::v(0)), None, None).to_temp(1, 0xf)];
+        for k in 0..3u8 {
+            code.push(Inst::mac(MacOp::Dph, Some(O::r(1)), Some(O::v(12 + k)), None).to_temp(0, 8 >> k));
+        }
+        for k in 0..4u8 {
+            code.push(Inst::mac(MacOp::Dph, Some(O::r(0)), Some(O::c(k)), None).to_out(false, OutReg::Pos, 8 >> k));
+        }
+        code.push(Inst::mac(MacOp::Mov, Some(O::v(tint)), None, None).to_out(false, OutReg::D0, 0xf));
+        if let Some(extra) = extra {
+            code.push(Inst::mac(MacOp::Mov, Some(extra), None, None).to_out(false, OutReg::T(1), 0xf));
+        }
+        program(&code)
+    }
+
+    fn particle_model(tint: u8, extra: Option<O>) -> DecoratorLook {
+        DecoratorLook { microcode: particle_code(tint, extra), ..decorator(None) }
+    }
+
+    #[test]
+    fn a_particle_models_program_takes_the_rows_and_tint_from_the_instances_and_nothing_else() {
+        let p = compile_particle_model(&particle_model(15, None), &stream(), Some(15)).unwrap();
+        assert_eq!(p.declaration.len(), 1, "the position alone is streamed");
+        assert!(p.wgsl.contains("vs_main") && p.wgsl.contains("fs_main"));
+        // The tint in another register of `v11..v15`.
+        compile_particle_model(&particle_model(11, None), &stream(), Some(11)).expect("v11 holds the tint");
+        // The callback sets no `v11` when the tint is elsewhere, and no
+        // `c[53]`: the decorator program reads both.
+        let e = compile_particle_model(&particle_model(15, Some(O::v(11))), &stream(), Some(15)).unwrap_err();
+        assert!(e.contains("do not supply"), "{e}");
+        let e = compile_particle_model(&decorator(None), &stream(), Some(15)).unwrap_err();
+        assert!(e.contains("c[53]"), "{e}");
+        // No tint input: the tint register is not given either.
+        let e = compile_particle_model(&particle_model(15, None), &stream(), None).unwrap_err();
+        assert!(e.contains("do not supply"), "{e}");
+        // A tint register the instance buffer does not hold.
+        let e = compile_particle_model(&particle_model(15, None), &stream(), Some(3)).unwrap_err();
+        assert!(e.contains("v3"), "{e}");
+        // The stream may feed no instance register.
+        let mut d = particle_model(15, Some(O::v(11)));
+        d.semantics = (0..12).collect();
+        let s = vec![StreamElement::Attribute { semantic: 11, format: Attribute::Float(4) }, stream()[0]];
+        assert!(compile_particle_model(&d, &s, Some(15)).unwrap_err().contains("instance register"));
     }
 
     /// A game view gives the whole of `c[0..17]`: a program reading the

@@ -23,7 +23,9 @@
 //! which draws the location through `0x00174f80` and its definition's
 //! singleton (`[vtable + 0x2c]`, `prt3` `0x002242b0` to `0x002243c0`), the
 //! only caller of the particle walk `0x00175610`. Without [`draw`] no walk
-//! runs and no particle is published.
+//! runs and no particle is published. A `PRTM` singleton's draw
+//! (`0x00224d90`) is made in Rust, its particles drawn by the particle
+//! model stage in the dispatch's order ([`draw_model`]).
 //!
 //! A stop (a system the selection does not read) is a gap, logged once;
 //! the systems after it are not updated this view.
@@ -31,6 +33,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use engine::render::light_gather::first_person_effects::{self as fx, Stop};
+use engine::light_constants::Fpu;
 use engine::render::light_gather::first_person_items as lists;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
@@ -46,6 +49,7 @@ static CONTRAILS_QUEUED: AtomicU64 = AtomicU64::new(0);
 static CONTRAIL_DRAWS: AtomicU64 = AtomicU64::new(0);
 static LIGHT_VOLUMES: AtomicU64 = AtomicU64::new(0);
 static LIGHTNING: AtomicU64 = AtomicU64::new(0);
+static MODEL_PARTICLES: AtomicU64 = AtomicU64::new(0);
 
 /// The sorted handler `0x00174420` queues a location under (`0x001748be`).
 pub const SORTED_PARTICLES: u32 = 0x0017_3c90;
@@ -60,10 +64,10 @@ pub const DEFINITION_OBJECT: u32 = 0x0013_7bd0;
 /// the walk with callback `0x00224550`.
 pub const DRAW: u32 = 0x0022_42b0;
 /// The `PRTM` singleton's draw (to `0x00224db0`, the walk with callback
-/// `0x00224fd0`), thiscall like [`DRAW`]. Not called: its prologue sets
-/// device constants through `0x3f7330`, which has no native answer. Its
-/// walk (`native_particle_walk`) is ready for the model stage that
-/// replaces this caller.
+/// `0x00224fd0`), thiscall like [`DRAW`]. Not called: its device setup
+/// (the shader begin, the vertex program and stream) has no native
+/// answer. Its prologue and walk are made in Rust and the particle model
+/// stage draws the particles ([`draw_model`]).
 pub const MODEL_DRAW: u32 = 0x0022_4d90;
 /// The layer `0x00173c90` draws in (`0x00173c9c`).
 const LAYER: u32 = 0xf;
@@ -178,7 +182,7 @@ pub(super) async fn update(cx: &Cx) -> Result<(), EntryError> {
 /// particles, contrails, light volumes and lightning; the geometry rows
 /// are not this pass's. Scene list 0's particle items are counted: no
 /// layer draw takes them, a gap.
-pub(super) async fn draw(cx: &Cx, view: u8, first_person: u32) -> Result<(), EntryError> {
+pub(super) async fn draw(cx: &Cx, view: u8, first_person: u32, fpu: Fpu) -> Result<(), EntryError> {
     queue_contrails(cx).await?;
     let end = cx.read(sorted_end)?.min(lists::SORTED_CAPACITY);
     let first_person = first_person.min(end);
@@ -191,7 +195,7 @@ pub(super) async fn draw(cx: &Cx, view: u8, first_person: u32) -> Result<(), Ent
         // person has opened its view by now (`crate::scene_step::push_effect`).
         crate::native_particle_walk::set_origin(owner);
         crate::scene_step::set_world_effects(owner.is_none());
-        let rows = draw_rows(cx, first, end).await;
+        let rows = draw_rows(cx, first, end, view, fpu).await;
         crate::scene_step::set_world_effects(false);
         crate::native_particle_walk::set_origin(None);
         drawn += rows?;
@@ -207,7 +211,7 @@ pub(super) async fn draw(cx: &Cx, view: u8, first_person: u32) -> Result<(), Ent
     Ok(())
 }
 
-async fn draw_rows(cx: &Cx, first: u32, end: u32) -> Result<u64, EntryError> {
+async fn draw_rows(cx: &Cx, first: u32, end: u32, view: u8, fpu: Fpu) -> Result<u64, EntryError> {
     if first >= end {
         return Ok(0);
     }
@@ -219,7 +223,7 @@ async fn draw_rows(cx: &Cx, first: u32, end: u32) -> Result<u64, EntryError> {
     };
     let mut drawn = 0;
     for (position, row) in order.into_iter().enumerate() {
-        drawn += u64::from(draw_row(cx, position as u32, u32::from(row)).await?);
+        drawn += u64::from(draw_row(cx, position as u32, u32::from(row), view, fpu).await?);
     }
     Ok(drawn)
 }
@@ -227,7 +231,7 @@ async fn draw_rows(cx: &Cx, first: u32, end: u32) -> Result<u64, EntryError> {
 /// Row `row` as the dispatch calls its handler (`0x0001e3e3`, `call ecx`
 /// with the entry's `+0x24`, the payload): whether it drew a particle
 /// location.
-async fn draw_row(cx: &Cx, position: u32, row: u32) -> Result<bool, EntryError> {
+async fn draw_row(cx: &Cx, position: u32, row: u32, view: u8, fpu: Fpu) -> Result<bool, EntryError> {
     let (entries, handler, data) = cx.read(|m| -> Result<_, MemFault> {
         let entries = m.u32(lists::SORTED_ENTRIES)?;
         let entry = entries.wrapping_add(row * lists::SORTED_ENTRY);
@@ -237,7 +241,7 @@ async fn draw_row(cx: &Cx, position: u32, row: u32) -> Result<bool, EntryError> 
         SORTED_PARTICLES => {
             let (system, location) =
                 cx.read(|m| Ok::<_, MemFault>((m.u32(data)?, m.u32(data.wrapping_add(4))?)))?;
-            draw_location(cx, system, location).await
+            draw_location(cx, system, location, view, fpu).await
         }
         CONTRAIL_ROWS => {
             draw_contrail(cx, data).await?;
@@ -422,8 +426,9 @@ async fn stage_contrail(cx: &Cx, up: Upload) -> Result<bool, EntryError> {
 /// draw. The draw's `c[15]` around it (`0x0016e210`, `0x00025ca0`,
 /// `0x00175056`) is device state no stage reads
 /// (docs/engine/native-render/world/native-world.md, "Per-view constants"), so it is not made.
+/// A `PRTM` singleton's draw is made in Rust ([`draw_model`]).
 /// Whether the draw was made; a singleton or draw not known is a gap.
-async fn draw_location(cx: &Cx, system: u32, location: u32) -> Result<bool, EntryError> {
+async fn draw_location(cx: &Cx, system: u32, location: u32, view: u8, fpu: Fpu) -> Result<bool, EntryError> {
     let definition = cx
         .call(
             GuestCall::new(fx::DEFINITION)
@@ -449,12 +454,8 @@ async fn draw_location(cx: &Cx, system: u32, location: u32) -> Result<bool, Entr
     }
     let draw = cx.read(|m| m.u32(m.u32(object)?.wrapping_add(0x2c)))?;
     if draw == MODEL_DRAW {
-        // Not walked: the guest draw's prologue sets device constants
-        // (0x3f7330), and the native walk over guest stack scratch
-        // (`native_particle_walk::walk_model`) is held until the model stage
-        // draws its instances; no stage draws them yet.
-        crate::gap::once("one_frame: sorted particle model (PRTM draw 0x00224d90) has no stage");
-        return Ok(false);
+        draw_model(cx, object, system, location, view, fpu)?;
+        return Ok(true);
     }
     if draw != DRAW {
         crate::gap::once(format_args!(
@@ -468,6 +469,29 @@ async fn draw_location(cx: &Cx, system: u32, location: u32) -> Result<bool, Entr
         .reserve(fx::RESERVE);
     cx.call(call).await?;
     Ok(true)
+}
+
+/// The `PRTM` singleton `object`'s draw ([`MODEL_DRAW`]) for `system` at
+/// `location`, made in Rust: `0x00224d90` takes the model's data
+/// (`mov eax, [ecx + 8]`) into `0x00224db0`, whose prologue and walk
+/// `native_particle_walk::walk_model` makes over [`MODEL_SCRATCH`] bytes
+/// below the frame's reserve (no guest code runs; the guest draw's device
+/// setup, `0x0001c590`..`0x0001bbf0`, is the stage's). The walk's particles
+/// go to the particle model stage for game view `view`, in the sorted
+/// dispatch's order (`native_particle_models::draw`), under `fpu`.
+///
+/// [`MODEL_SCRATCH`]: crate::native_particle_walk::MODEL_SCRATCH
+fn draw_model(cx: &Cx, object: u32, system: u32, location: u32, view: u8, fpu: Fpu) -> Result<(), EntryError> {
+    use crate::native_particle_walk::{MODEL_SCRATCH, walk_model};
+    let model = cx.read(|m| m.u32(object.wrapping_add(8)))?;
+    let scratch = cx.entry().esp.wrapping_sub(fx::RESERVE + MODEL_SCRATCH);
+    let particles = cx.write(|m| walk_model(m, scratch, system, location, model, fpu.mxcsr, fpu.x87_control));
+    MODEL_PARTICLES.fetch_add(particles.len() as u64, Ordering::Relaxed);
+    if !particles.is_empty() {
+        let instances = crate::native_particle_models::instances(&particles);
+        cx.read(|m| crate::native_particle_models::draw(m, view, &instances));
+    }
+    Ok(())
 }
 
 /// Scene list 0's particle items (`[0x004c1a48]`, from its first `+0xc`
@@ -514,6 +538,7 @@ pub fn counters() -> Vec<(String, u64)> {
         ("scene_effect_stopped", &STOPPED),
         ("scene_effect_sorted_draws", &SORTED_DRAWS),
         ("scene_effect_layer_items", &LAYER_ITEMS),
+        ("scene_effect_model_particles", &MODEL_PARTICLES),
     ]
     .into_iter()
     .map(|(name, n)| (name.to_owned(), n.load(Ordering::Relaxed)))
@@ -537,6 +562,8 @@ mod tests {
     const VTABLE: u32 = 0x0063_0100;
     const TAG: u32 = 0xe123_0007;
     const CAMERA: u32 = 0x004b_9da0;
+    /// The game's floating-point state.
+    const FPU: Fpu = Fpu { mxcsr: 0x1f80, x87_control: 0x027f };
 
     /// Four rows: 0 a geometry entry, 1 and 3 the main view's particles
     /// (row 3 farther), 2 the first person's (the first person's rows are
@@ -707,7 +734,7 @@ mod tests {
         }
         let body = |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                draw(&cx, 0, 0).await?;
+                draw(&cx, 0, 0, FPU).await?;
                 Ok(Ret::new(0, 0))
             })
         };
@@ -769,7 +796,7 @@ mod tests {
 
     fn body0(cx: Cx) -> EntryFuture {
         Box::pin(async move {
-            draw(&cx, 0, 0).await?;
+            draw(&cx, 0, 0, FPU).await?;
             Ok(Ret::new(0, 0))
         })
     }
@@ -783,7 +810,7 @@ mod tests {
         g.put_u32(ROWS + 0x20, CONTRAIL_ROWS).put_u32(ROWS + 0x24, 0x0012_3456);
         let body = |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                draw(&cx, 0, 0).await?;
+                draw(&cx, 0, 0, FPU).await?;
                 Ok(Ret::new(0, 0))
             })
         };
@@ -794,7 +821,7 @@ mod tests {
 
     fn body(cx: Cx) -> EntryFuture {
         Box::pin(async move {
-            draw(&cx, 0, 1).await?;
+            draw(&cx, 0, 1, FPU).await?;
             Ok(Ret::new(0, 0))
         })
     }
@@ -828,7 +855,7 @@ mod tests {
         let regs = Regs { esp: STACK, ..Default::default() };
         let body = |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                draw(&cx, 3, 1).await?;
+                draw(&cx, 3, 1, FPU).await?;
                 Ok(Ret::new(0, 0))
             })
         };
@@ -898,22 +925,38 @@ mod tests {
         assert!(run.calls.iter().all(|c| c.target != 0x0012_3456));
     }
 
-    /// The draw is never called and its walk is held until the model stage
-    /// draws (the guest's prologue would run device code first).
+    /// The `PRTM` draw is never called (its device setup is the stage's):
+    /// its prologue and walk are made here, over the scratch below the
+    /// frame's reserve, for the model `0x00224d90` reads at the singleton's
+    /// `+8`.
     #[test]
-    fn a_particle_models_draw_is_a_gap_and_not_called() {
+    fn a_particle_models_draw_is_walked_here_and_not_called() {
+        use crate::native_particle_walk::MODEL_SCRATCH;
+        const SYSTEM: u32 = 0x0052_0000;
+        const LOCATION: u32 = 0x0052_1000;
+        const MODEL: u32 = 0x0052_2000;
+        const TAG_TABLE: u32 = 0x0052_3000;
         let mut g = guest();
-        g.put_u32(VTABLE + 0x2c, MODEL_DRAW);
-        let run = entry::testing::run(
-            &body,
-            g,
-            Regs {
-                esp: STACK,
-                ..Default::default()
-            },
-            callee,
-        );
+        // What the walk reads, as `native_particle_walk`'s tests give it:
+        // the globals, tag 0 of no group, a location with no emitter.
+        g.map(0x0045_0000, 0x0010_0000);
+        g.put_u32(engine::function_eval::constant::ONE, 1.0f32.to_bits())
+            .put_u32(engine::particle_walk::TAGS, TAG_TABLE)
+            .put_u32(LOCATION + 4, u32::MAX);
+        g.put_u32(VTABLE + 0x2c, MODEL_DRAW).put_u32(OBJECT + 8, MODEL);
+        // Row 0 alone draws, the model's location.
+        for i in [1, 3] {
+            g.put_u32(ROWS + i * lists::SORTED_ENTRY + 0x20, 0);
+        }
+        g.put_u32(ROWS + 0x24, SYSTEM).put_u32(ROWS + 0x28, LOCATION);
+        let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
         assert!(run.calls.iter().all(|c| c.target != MODEL_DRAW && c.target != DRAW));
+        // The prologue's block and the draw record, in the scratch.
+        let scratch = STACK - fx::RESERVE - MODEL_SCRATCH;
+        let at = |o: u32| run.guest.u32(scratch + o).unwrap();
+        assert_eq!((at(0x48), at(0x4c)), (SYSTEM, LOCATION));
+        assert_eq!((at(0x60), at(0x64)), (MODEL, u32::MAX));
     }
 
     #[test]

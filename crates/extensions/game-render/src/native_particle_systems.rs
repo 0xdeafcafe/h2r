@@ -286,7 +286,7 @@ pub fn sprite_page(m: &dyn GuestMemory, definition: u32, bitmap: u32) -> Result<
 }
 
 /// The running map's name (the cache header's, `CACHE_MAP_NAME`).
-fn map_name(m: &dyn GuestMemory) -> Result<String, &'static str> {
+pub(crate) fn map_name(m: &dyn GuestMemory) -> Result<String, &'static str> {
     let bytes = m.bytes(guest_layout::global::CACHE_MAP_NAME.base, 32).map_err(|_| "map_name")?;
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     let name = String::from_utf8_lossy(&bytes[..end]).into_owned();
