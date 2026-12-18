@@ -931,7 +931,7 @@ impl Encounter {
                         challenge.unwrap_or_else(|| self.objective.native_guidance(&self.plan, pos, alive))
                     };
                     let mut cue = match detour {
-                        Some((n, p)) => n.island_guidance(m, p, tick, mainland),
+                        Some((n, p)) => n.detour_guidance(m, p, tick, mainland),
                         None => mainland(),
                     };
                     cue.merit = Some(self.merit.total);

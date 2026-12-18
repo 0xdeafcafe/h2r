@@ -382,7 +382,7 @@ hulls. A missing asset or unsafe route skips the optional flight.
 |---|---|
 | `none` | No aircraft. |
 | `pressure` | `flyover_variant` below 128 prefers a Banshee crossing. Higher values prefer a Phantom above the ramp. Either can substitute for the other if its tag is missing. |
-| `support` | Studio requests a Pelican for an earned reward. It approaches on contact within 15 world units of a living defender. A supply capsule can release one battle rifle after it settles beside the ramp, beyond the entrance roof. |
+| `support` | Studio requests a Pelican for an earned reward. It approaches when the player comes within 15 world units of a living defender. After the capsule settles beside the ramp, `pod.item` identifies the selected weapon and `pod.pickup` holds its object handle. |
 
 The Phantom responds to a confirmed loss during contact or a relic pickup.
 Shield, health and recent losses set a launch delay of 30, 90 or 210 ticks

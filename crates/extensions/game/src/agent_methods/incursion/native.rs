@@ -1523,7 +1523,7 @@ mod tests {
         }
     }
 
-    fn member() -> Member {
+    pub(super) fn member() -> Member {
         Member {
             role: "crew",
             slot: 0,

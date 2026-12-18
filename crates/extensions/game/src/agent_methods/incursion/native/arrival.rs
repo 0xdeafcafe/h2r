@@ -131,7 +131,7 @@ impl Arrival {
                 ("Weapon pod", pod.falling()?)
             }
         } else {
-            ("Pelican", self.flight.approaching(m)?)
+            ("Pelican", self.flight.incoming_pelican(m)?)
         };
         // A single arrow. Leave the Action prompt clear once within reach.
         if !at.into_iter().all(f32::is_finite) || distance2(player.at, at) < 0.4 * 0.4 {

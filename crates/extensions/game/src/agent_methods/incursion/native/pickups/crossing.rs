@@ -7,7 +7,7 @@ use guest_layout::{Object, Unit, object::DEPLETED};
 const SADDLE_END: f32 = ISLAND_V + 11.;
 
 impl Native {
-    pub fn island_guidance(
+    pub fn detour_guidance(
         &mut self,
         m: &dyn GuestMemory,
         local: Body,
@@ -15,7 +15,14 @@ impl Native {
         mainland: impl FnOnce() -> hud_kit::IncursionObjective,
     ) -> hud_kit::IncursionObjective {
         let target = self.crossing_target(m, local, tick);
-        guidance(target, || self.lookout_guidance(m, local), mainland)
+        let mut cue = guidance(target, || self.lookout_guidance(m, local), mainland);
+        if target.is_none()
+            && let Some(drop) = self.reinforcement.reward(m, self.job.intent.start, local.at)
+            && local.body.parent(m).ok() == Some(None)
+        {
+            mark_supply(&mut cue, local.at, drop);
+        }
+        cue
     }
 
     fn crossing_target(
@@ -39,6 +46,22 @@ impl Native {
         let marker = steer(origin, side, local.at, velocity, tick, &mut last_tick)?;
         self.homeward = last_tick.map(|t| (local.unit, t));
         Some(marker)
+    }
+}
+
+// Keep the primary objective, alternate exits and capture progress intact.
+// The pickup prompt takes over at arm's reach.
+fn mark_supply(
+    cue: &mut hud_kit::IncursionObjective,
+    player: Point,
+    (label, at): (&'static str, Point),
+) {
+    if cue.targets[1].is_none()
+        && !cue.capture.is_some_and(|p| p > 0.)
+        && at.into_iter().all(f32::is_finite)
+        && distance2(at, player) >= 0.4 * 0.4
+    {
+        cue.targets[1] = crate::objective_hud::incursion("", Some(player), (label, at), None, None).targets[0];
     }
 }
 
@@ -156,6 +179,29 @@ fn steer(
 mod tests {
     use super::*;
     use guest_layout::{global, testing::FakeGuest, view::fake};
+
+    #[test]
+    fn supply_marker_keeps_the_objective_and_yields_to_an_exit_capture_or_pickup() {
+        let player = [0.; 3];
+        let mut cue = crate::objective_hud::incursion("Optional", None, ("Deck", [50.; 3]), None, None);
+        let primary = cue.targets[0];
+        let supply = ("Shotgun", [5., 0., 0.]);
+        mark_supply(&mut cue, player, supply);
+        assert_eq!(cue.targets[0], primary);
+        assert_eq!(cue.targets[1].unwrap().label, "Shotgun");
+        mark_supply(&mut cue, player, ("Weapon pod", [6., 0., 0.]));
+        assert_eq!(cue.targets[1].unwrap().label, "Shotgun");
+        cue.targets[1] = None;
+        mark_supply(&mut cue, [5.1, 0., 0.], supply);
+        mark_supply(&mut cue, player, ("Pelican", [f32::NAN, 0., 0.]));
+        assert_eq!(cue.targets[1], None);
+        mark_supply(&mut cue, player, ("Pelican", [0., 54., 31.]));
+        assert_eq!(cue.targets[1].unwrap().label, "Pelican");
+        cue.targets[1] = None;
+        cue.capture = Some(0.25);
+        mark_supply(&mut cue, player, supply);
+        assert_eq!(cue.targets[1], None);
+    }
 
     #[test]
     fn crossing_tracks_the_vehicle_in_forward_and_reverse_on_both_banks() {

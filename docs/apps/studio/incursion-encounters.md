@@ -259,11 +259,20 @@ slots and earn no additional Merit.
 | Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts from any checked formation |
 | Capital ship | First eligible fortress exit into an open island on a selected run | Slipspace opens and the ship's gravity beam covers the two staggered drops |
 | Banshee | A pressure encounter with a narrow approach selected by the Director | One overhead crossing |
-| Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a capsule drops beyond the entrance roof on the inside shoulder of the ramp. It yields a battle rifle after it settles |
+| Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a capsule drops beyond the entrance roof on the inside shoulder of the ramp. It yields one weapon after it settles |
+
+The host prefers loaded weapons the player lacks, then ones absent from nearby racks. It favours a shotgun in the gorge and a sniper rifle elsewhere. A battle rifle and carbine are also candidates.
+
+On foot within 24 world units of the landing site, a spare marker tracks the inbound Pelican, follows the falling capsule and then names the weapon. It yields to objective and crossing guidance and clears at pickup range.
 
 The Phantom waits one second for a strong player, three for a mixed
 fight or seven during relief. Its pair is respectively two Elites, a
 Grunt and an Elite, or two Grunts. Injury can ease the remaining seats.
+
+When the last nearby guard falls, the fight stays active for up to eight
+seconds while the player remains within 15 world units of that position.
+This covers the longest Phantom delay. Leaving the area ends that window.
+Convoy casualties and bodies found on arrival cannot start it.
 
 Each passenger starts beneath the hull over a clear column. A Phantom
 uses the corresponding seat exit with an airborne fallback. A carrier

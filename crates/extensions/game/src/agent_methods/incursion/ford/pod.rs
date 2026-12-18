@@ -31,7 +31,8 @@ pub(in super::super) struct Pod {
     since: u64,
     capsule: u32,
     weapon_tag: u32,
-    starter: Option<&'static str>,
+    weapon_path: Option<&'static str>,
+    starter_pad: bool,
     crate_id: Option<u32>,
     position: Option<Point>,
     still: Option<(Point, u64)>,
@@ -100,8 +101,33 @@ impl Pod {
 
     #[cfg(feature = "rules")]
     pub(in super::super) fn starter(mut self, weapon: &'static str) -> Self {
-        self.starter = Some(weapon);
+        self.starter_pad = true;
+        self.with_weapon(weapon)
+    }
+
+    #[cfg(feature = "rules")]
+    pub(in super::super) fn with_weapon(mut self, weapon: &'static str) -> Self {
+        self.weapon_path = Some(weapon);
         self
+    }
+
+    fn item(&self) -> &'static str {
+        self.weapon_path.unwrap_or(RIFLE)
+    }
+
+    #[cfg(feature = "rules")]
+    pub(in super::super) fn reward(&self) -> Option<(&'static str, Point)> {
+        if let Some(at) = self.falling() {
+            return Some(("Weapon pod", at));
+        }
+        let label = match self.item().rsplit('\\').next()? {
+            "shotgun" => "Shotgun",
+            "sniper_rifle" => "Sniper rifle",
+            "covenant_carbine" => "Carbine",
+            "battle_rifle" => "Battle rifle",
+            _ => return None,
+        };
+        Some((label, self.weapon()?))
     }
 
     #[cfg(feature = "rules")]
@@ -168,7 +194,7 @@ impl Pod {
         };
         json!({"phase":phase, "capsule":self.crate_id, "position":self.position,
             "pickup":self.pickup, "weapon":self.weapon(),
-            "item":self.starter.unwrap_or(RIFLE).rsplit('\\').next()})
+            "item":self.item().rsplit('\\').next()})
     }
 
     pub(in super::super) fn start(
@@ -185,7 +211,7 @@ impl Pod {
             return Err("invalid supply drop site".into());
         }
         self.capsule = resolve(m, CAPSULE, *b"bloc")?;
-        self.weapon_tag = resolve(m, self.starter.unwrap_or(RIFLE), *b"weap")?;
+        self.weapon_tag = resolve(m, self.item(), *b"weap")?;
         self.ground = ground;
         self.since = tick;
         self.stage = Stage::Waiting;
@@ -265,12 +291,12 @@ impl Pod {
                 // The crate's bounding radius is 0.52 WU. Leave room both
                 // for it and the clearance probe around the pickup.
                 let mut offsets = [[1.2, 0.], [-1.2, 0.], [0., 1.2], [0., -1.2]];
-                if self.starter.is_some() && self.ground[0] > 4. {
+                if self.starter_pad && self.ground[0] > 4. {
                     offsets.swap(0, 1);
                 }
                 for [dx, dy] in offsets {
                     let site = [at[0] + dx, at[1] + dy, self.ground[2] + 0.25];
-                    if self.starter.is_some() && (!(2.0..=5.75).contains(&site[0]) || !(-5.75..=-2.75).contains(&site[1])) {
+                    if self.starter_pad && (!(2.0..=5.75).contains(&site[0]) || !(-5.75..=-2.75).contains(&site[1])) {
                         continue;
                     }
                     if native::clear_drop(m, site).is_ok() {
@@ -369,6 +395,23 @@ mod tests {
         o.set(m, Object::BOUND_RADIUS, 0.52).unwrap();
         calls::lock(calls).finish(*ticket, Ok(json!({"object":format!("{:08x}",id.raw())})));
         (id.raw(), b)
+    }
+
+    #[cfg(feature = "rules")]
+    #[test]
+    fn earned_cargo_tracks_its_landing_outside_the_starter_pad() {
+        let (_, _, pod) = waiting();
+        assert_eq!(pod.item(), RIFLE);
+        let mut pod = pod.with_weapon(r"objects\weapons\rifle\shotgun\shotgun");
+        assert!(!pod.starter_pad);
+        assert_eq!(pod.reward(), None);
+        pod.position = Some([619., 51.5, 6.]);
+        pod.stage = Stage::Falling;
+        assert_eq!(pod.reward(), Some(("Weapon pod", [619., 51.5, 6.])));
+        pod.stage = Stage::Delivered([619., 52., 4.]);
+        assert_eq!(pod.reward(), Some(("Shotgun", [619., 52., 4.])));
+        assert!(pod.drain());
+        assert_eq!(pod.reward(), None);
     }
 
     #[test]

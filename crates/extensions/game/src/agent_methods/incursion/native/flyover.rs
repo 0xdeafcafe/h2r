@@ -411,9 +411,10 @@ impl Pass {
         (age < DURATION).then_some((self.object?, age as f32 / DURATION as f32))
     }
 
-    pub(super) fn approaching(&self, m: &dyn GuestMemory) -> Option<Point> {
+    pub(super) fn incoming_pelican(&self, m: &dyn GuestMemory) -> Option<Point> {
         let id = self.object?;
-        if self.error.is_some() || !matches!(self.stage, Stage::Inbound | Stage::Hover)
+        if self.aircraft != Some(Aircraft::Pelican)
+            || self.error.is_some() || !matches!(self.stage, Stage::Inbound | Stage::Hover)
             || !owned(m, id, self.tag).ok()?
         {
             return None;

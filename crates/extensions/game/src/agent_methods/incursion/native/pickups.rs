@@ -62,6 +62,24 @@ fn lookout_rifle(
     candidates.min_by_key(|&(_, tag)| carried.contains(&Some(tag)))
 }
 
+// Only loaded weapons compete. Keep the earned drop useful even when
+// the approach rack or the island already offers the preferred weapon.
+fn cargo(
+    gorge: bool,
+    carried: [Option<u32>; 4],
+    mut loaded: impl FnMut(&'static str) -> Option<u32>,
+    nearby: impl Fn(u32) -> bool,
+) -> Option<&'static str> {
+    let mut choices = [REWARD[1], REWARD[0], APPROACH[0], APPROACH[2]];
+    if gorge {
+        choices.swap(0, 1);
+    }
+    choices.into_iter()
+        .filter_map(|path| Some((path, loaded(path)?)))
+        .min_by_key(|&(_, tag)| (carried.contains(&Some(tag)), nearby(tag)))
+        .map(|(path, _)| path)
+}
+
 fn sites([x, y, _]: Point, room: bool) -> impl Iterator<Item = (Point, bool)> {
     // The pair moves with the strip. The side room stays on the main road.
     let (turn, floor, _) = profile(y as i32).expect("checked native flight");
@@ -83,6 +101,17 @@ pub(super) fn available(m: &dyn GuestMemory, path: &str) -> Option<u32> {
 }
 
 impl Job {
+    pub(super) fn reward_weapon(&self, m: &dyn GuestMemory, player: Body) -> Option<&'static str> {
+        let carried = inventory(m, player);
+        let roster = self.roster();
+        cargo(
+            self.intent.deck[1].abs() == 48.,
+            carried,
+            |path| available(m, path),
+            |tag| roster.pickups.iter().any(|p| p.object.is_some() && p.tag == Some(tag)),
+        )
+    }
+
     pub(super) async fn place_pickups(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
         let mut used = Vec::new();
         let cache = self.binding()?.lookout_cache;
@@ -356,6 +385,21 @@ fn item_body(m: &dyn GuestMemory, id: u32, kind: u8) -> Result<Option<objects::B
 mod tests {
     use super::*;
     use guest_layout::{Datum, Unit, global, testing::FakeGuest, view::fake};
+
+    #[test]
+    fn earned_cargo_prefers_a_missing_weapon_over_shelf_and_inventory_duplicates() {
+        let kit = [REWARD[1], REWARD[0], APPROACH[0], APPROACH[2]];
+        let loaded = |name| kit.iter().position(|&p| p == name).map(|i| i as u32);
+        let empty = [None; 4];
+        assert_eq!(cargo(false, empty, loaded, |_| false), Some(REWARD[1]));
+        assert_eq!(cargo(true, empty, loaded, |_| false), Some(REWARD[0]));
+        let carried = [Some(2), None, Some(0), None];
+        assert_eq!(cargo(false, carried, loaded, |tag| tag == 1), Some(APPROACH[2]));
+        assert_eq!(cargo(false, carried, loaded, |_| true), Some(REWARD[0]));
+        let only_br = |p| (p == APPROACH[0]).then_some(2);
+        assert_eq!(cargo(true, carried, only_br, |_| true), Some(APPROACH[0]));
+        assert_eq!(cargo(false, empty, |_| None, |_| false), None);
+    }
 
     fn rifle(m: &mut FakeGuest, tag: u32, at: Point, owner: Option<u32>) -> u32 {
         let pool = objects::array(m).unwrap().unwrap();

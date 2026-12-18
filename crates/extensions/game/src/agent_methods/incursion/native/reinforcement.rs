@@ -212,6 +212,46 @@ async fn supply(
     Ok(id)
 }
 
+/// A casualty can be the last defender in range. Remember that specific
+/// engagement through the longest launch delay while the player stays there.
+#[derive(Default)]
+struct Contact {
+    close: [bool; MAX_DEFENDERS + 1],
+    last_fight: Option<(u64, Point)>,
+}
+
+impl Contact {
+    fn sample(
+        &mut self,
+        members: &[Member],
+        count: u8,
+        player: Option<Point>,
+        tick: u64,
+    ) -> (usize, bool) {
+        let nearby = |at| player.is_some_and(|p| distance2(at, p) < 15. * 15.);
+        self.last_fight = self.last_fight.filter(|&(start, at)| {
+            tick.saturating_sub(start) <= 8 * 30 && nearby(at)
+        });
+        let mut losses = 0;
+        let mut close = [false; MAX_DEFENDERS + 1];
+        for (i, a) in members.iter().enumerate() {
+            if !a.opposed_to_player || in_transit(count, i) {
+                continue;
+            }
+            if a.alive {
+                close[i] = nearby(a.position);
+            } else {
+                losses += 1;
+                if self.close[i] && nearby(a.position) {
+                    self.last_fight = Some((tick, a.position));
+                }
+            }
+        }
+        self.close = close;
+        (losses, close.contains(&true))
+    }
+}
+
 #[derive(Default)]
 struct Schedule {
     pace: Pace,
@@ -246,6 +286,7 @@ impl Schedule {
 
 pub(super) struct Response {
     pub flight: Pass,
+    contact: Contact,
     carrier: Option<carrier::Pass>,
     lift: lift::Controller,
     schedule: Schedule,
@@ -257,6 +298,26 @@ pub(super) struct Response {
 }
 
 impl Response {
+    pub(super) fn reward(
+        &self,
+        m: &dyn GuestMemory,
+        start: Point,
+        player: Point,
+    ) -> Option<(&'static str, Point)> {
+        // Range belongs to the landing site. The aircraft may still be
+        // crossing the far ridge when the player first hears it.
+        if self.error.is_some() || !(0. ..=24. * 24.).contains(&distance2(player, supply_pad(start))) {
+            return None;
+        }
+        if let Some(pod) = &self.pod {
+            let target = pod.reward();
+            if target.is_some() || !pod.busy() {
+                return target;
+            }
+        }
+        Some(("Pelican", self.flight.incoming_pelican(m)?))
+    }
+
     pub(super) fn new(p: &Plan) -> Self {
         // A package without both scenery tags keeps its ordinary pressure pass.
         let carrier = carrier::Pass::new(p.carrier);
@@ -267,6 +328,7 @@ impl Response {
         };
         Self {
             flight,
+            contact: Contact::default(),
             lift: lift::Controller::default(),
             schedule: Schedule { carrier: carrier.is_some(), ..Schedule::default() },
             carrier,
@@ -372,23 +434,13 @@ impl Response {
             {
                 self.error = Some(e);
             }
-            (
-                r.members
-                    .iter()
-                    .enumerate()
-                    .filter(|(i,a)| a.opposed_to_player && !a.alive && !in_transit(job.defenders,*i))
-                    .count(),
-                player.is_some_and(|p| {
-                    r.members.iter().enumerate().any(|(i,a)| {
-                        a.alive && a.opposed_to_player && !in_transit(job.defenders,i) && distance2(a.position, p.at) < 15. * 15.
-                    })
-                }),
-            )
+            self.contact.sample(&r.members, job.defenders, player.map(|p| p.at), tick)
         };
         let defenders = garrison(job.defenders);
         let active = !complete && losses < usize::from(defenders) && player.is_some();
         let craft = self.flight.select();
         let pressure = craft == Some(Craft::Phantom) || self.carrier.is_some();
+        let fighting = near || self.contact.last_fight.is_some();
         if let Some(p) = player
             && pressure
         {
@@ -396,7 +448,7 @@ impl Response {
             let health = p.body.health(m).unwrap_or(f32::NAN);
             if active {
                 self.schedule
-                    .observe(tick, defenders, losses, near, shield, health);
+                    .observe(tick, defenders, losses, fighting, shield, health);
             }
         }
         if active
@@ -413,7 +465,7 @@ impl Response {
             Some(Craft::Banshee) if active => Some([x + 16., y, z]),
             // Studio requests support only for a reward earned on the last visit.
             Some(Craft::Pelican) if active && near => Some(supply),
-            _ if active && pressure && (near || self.schedule.pursuit || self.schedule.carrier) => self
+            _ if active && pressure && (fighting || self.schedule.pursuit || self.schedule.carrier) => self
                 .schedule
                 .wave
                 .as_mut()
@@ -456,7 +508,11 @@ impl Response {
         if let Source::Transport(hover) = station
             && craft == Some(Craft::Pelican) && active && self.pod.is_none()
         {
-            let mut pod = job.pod(hover, supply);
+            let Some(path) = player.and_then(|p| job.reward_weapon(m, p)) else {
+                self.error = Some("no loaded supply weapon".into());
+                return Ok(());
+            };
+            let mut pod = job.pod(hover, supply).with_weapon(path);
             if let Err(e) = pod.start(m, calls, supply, tick) {
                 self.error = Some(e);
             }
@@ -503,6 +559,35 @@ impl Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_close_guard_can_call_a_wave_but_a_convoy_or_old_body_cannot() {
+        let player = Some([613., 56., 4.]);
+        let mut group = vec![super::super::tests::member(); 13];
+        for i in [4, 12] {
+            group[i].position = [622., 56., 6.];
+            group[i].opposed_to_player = true;
+        }
+        let mut contact = Contact::default();
+        assert_eq!(contact.sample(&group, 12, player, 0), (0, true));
+        group[4].alive = false;
+        assert_eq!(contact.sample(&group, 12, player, 1), (0, true));
+        assert!(contact.last_fight.is_none());
+        group[12].alive = false;
+        assert_eq!(contact.sample(&group, 12, player, 2), (1, false));
+        assert!(contact.last_fight.is_some());
+        contact.sample(&group, 12, player, 212);
+        assert!(contact.last_fight.is_some());
+        contact.sample(&group, 12, player, 243);
+        assert!(contact.last_fight.is_none());
+        group[12].alive = true;
+        contact.sample(&group, 12, player, 250);
+        group[12].alive = false;
+        contact.sample(&group, 12, player, 251);
+        contact.sample(&group, 12, Some([584., 56., 4.]), 252);
+        contact.sample(&group, 12, player, 253);
+        assert!(contact.last_fight.is_none());
+    }
 
     #[test]
     fn carrier_arrival_uses_the_same_staggered_pair_before_first_contact() {
