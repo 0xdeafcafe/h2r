@@ -127,8 +127,9 @@ provides a compatible cargo Shadow, a Grunt leads in the Shadow
 with a Ghost in its cargo seat. The Elite and second Grunt escort it
 on Ghosts.
 
-The route stays inside one valley. The cargo stays aboard at the
-destination.
+The route stays inside one valley. At the destination the escorts
+stop two and four waypoints behind the lead vehicle. The cargo stays
+aboard the Shadow.
 
 ### Occupied approaches
 

@@ -13,6 +13,15 @@ const CRUISE: f32 = 6.5;
 // The packed Grunt graph includes creep_d and ghost_d. The shared
 // multiplayer Elite graph can drive the escort but lacks creep_d.
 const LEAD: usize = 4;
+const LEAD_START: usize = 4;
+const COLUMN: [(usize, usize); 3] = [(LEAD, LEAD_START), (8, 2), (9, 0)];
+
+// Keep the initial spacing at the far end of the drive. A parked rider
+// leaves the steering loop, so following its live position alone would
+// send both escorts to the same point as the carrier.
+fn arrival(road: &[Point], start: usize) -> usize {
+    road.len() - 1 - (LEAD_START - start)
+}
 
 #[derive(Clone, Default, Serialize)]
 pub(super) struct Traffic {
@@ -35,6 +44,8 @@ struct Rider {
     cargo: Option<cargo::Payload>,
     position: Point,
     waypoint: usize,
+    #[serde(skip)]
+    destination: usize,
     phase: &'static str,
 }
 
@@ -94,7 +105,7 @@ impl Rider {
         // Never skip an unvisited bend or pull a displaced vehicle back.
         let mut next = *road.get(self.waypoint)?;
         while (at[0] - next[0]).hypot(at[1] - next[1]) < 2.4 {
-            if self.waypoint + 1 == road.len() {
+            if self.waypoint == self.destination {
                 self.phase = "arrived";
                 return Some([0.; 3]);
             }
@@ -168,7 +179,7 @@ impl Job {
         });
         if let Some(kit) = carrier {
             match self
-                .mount(cx, scratch, kit.tag, LEAD, 4, &drive, "shadow")
+                .mount(cx, scratch, kit.tag, LEAD, LEAD_START, &drive, "shadow")
                 .await
             {
                 Ok(rider) => {
@@ -179,7 +190,7 @@ impl Job {
                 Err(e) => self.roster().convoy.transport_error = Some(e),
             }
         }
-        for (post, start) in [(LEAD, 4), (8, 2), (9, 0)] {
+        for (post, start) in COLUMN {
             if post == LEAD && carrier.is_some() {
                 continue;
             }
@@ -246,6 +257,7 @@ impl Job {
             cargo: None,
             position: at,
             waypoint: start + 1,
+            destination: arrival(road, start),
             phase: "unseated",
         };
         self.roster().convoy.vehicles.push(rider);
@@ -420,6 +432,7 @@ mod tests {
             cargo: None,
             position: [12., 0., 4.],
             waypoint: 1,
+            destination: ROAD.len() - 1,
             phase: "moving",
         }
     }
@@ -469,6 +482,33 @@ mod tests {
         assert_eq!(r.phase, "arrived");
         assert!(!r.active());
     }
+    #[test]
+    fn escorts_park_behind_the_lead_even_after_its_steering_stops() {
+        let road: [Point; 29] = std::array::from_fn(|i| [184. - i as f32 * 4., 0., 4.]);
+        let mut stops = vec![];
+        for (post, start) in COLUMN {
+            let mut r = Rider {
+                post,
+                position: road[start],
+                waypoint: start + 1,
+                destination: arrival(&road, start),
+                ..rider()
+            };
+            for &at in &road[start + 1..] {
+                r.position = at;
+                let speed = r.steer(&road, None, None).unwrap();
+                if !r.active() {
+                    assert_eq!(speed, [0.; 3]);
+                    assert_eq!(r.phase, "arrived");
+                    stops.push(at[0]);
+                    break;
+                }
+                assert!(speed[0] < 0.);
+            }
+        }
+        assert_eq!(stops, [72., 80., 88.]);
+    }
+
     #[test]
     fn convoy_relinquishes_a_displaced_vehicle() {
         let mut r = rider();
