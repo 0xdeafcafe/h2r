@@ -738,6 +738,8 @@ impl Run {
                     "index":index,"error":error,"status":reply}));
                 return Err(error);
             }
+            shared.lock().unwrap().record(json!({"kind":"crew_retired","index":index,
+                "commit":commit}));
         } else if !self.native
             && let Some(index) = previous
         {
@@ -1383,7 +1385,8 @@ impl Run {
                 json!({"kind":if returning {"revisit"} else {"reveal"},"tick":tick,"index":index,"site":site,"source":source,
                 "decision":decision,"revision":self.revision,"plan":plan,"why":why,"activity":activity,
                 "pacing":pacing,"formation":self.native.then_some(layout),"signals":signals,"clean":clean,"died":died,"island_visit":island_visit,"reward_room":self.reward_room,"discovery":self.discovery,
-                "released":self.place.gate,"counts":counts,"journey_counts":total}),
+                "released":self.place.gate,"counts":counts,"journey_counts":total,
+                "geometry":place.report.clone()}),
             );
             state.info["pacing"] = json!(pacing);
             state.info["response"] = json!(self.tempo.response);
@@ -1713,7 +1716,8 @@ pub(super) fn drive(
             state.info["counts"] = counts.clone();
             state.info["journey_counts"] = json!(run.journey_counts);
             state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch,
-                "opening":run.place.report["opening"],"design":run.place.report["design"]}));
+                "opening":run.place.report["opening"],"design":run.place.report["design"],
+                "geometry":run.place.report.clone()}));
             if !state.active() {
                 return Ok(());
             }

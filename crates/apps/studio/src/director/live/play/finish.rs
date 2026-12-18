@@ -135,6 +135,11 @@ impl Run {
             return Ok(false);
         }
         extraction.done = true;
+        // The last crew stands down as the run ends, as every earlier one
+        // did at the next join. A failed stop is its own trace row.
+        if self.native_encounter.is_some() {
+            let _ = self.retire(link, shared, None);
+        }
         let summary = self.ledger.summary(seed, sample.tick);
         let mut request = summary.clone();
         request["epoch"] = json!(self.epoch);
