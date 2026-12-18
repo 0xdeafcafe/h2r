@@ -17,5 +17,9 @@ serde.workspace = true
 serde_json.workspace = true
 starter-templates = { path = "../../tools/starter-templates" }
 
+[dev-dependencies]
+bots = { path = "../../live/bots" }
+sim-collision.workspace = true
+
 [lints]
 workspace = true

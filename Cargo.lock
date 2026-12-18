@@ -11122,12 +11122,14 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "base64 0.22.1",
+ "bots",
  "forge-shapes",
  "map",
  "pathfind",
  "scenario-edit",
  "serde",
  "serde_json",
+ "sim-collision",
  "starter-templates",
 ]
 

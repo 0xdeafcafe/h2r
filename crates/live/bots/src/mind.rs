@@ -2068,8 +2068,14 @@ impl Mind {
         self.navigated = true;
         // Orders on freshly published terrain can lie far outside the
         // map's baked mesh. Never substitute a straight walk on failure.
-        if let Some(crate::brain::Order::GoUntilCleared(_) | crate::brain::Order::Hold(..)) =
-            self.decisions.order()
+        // Once the live mesh (`crate::live_nav`) holds both ends, the map's
+        // own follower takes them, jumps and drops included.
+        let meshed = map.is_some_and(|m| {
+            m.nav.locate(at, 1.0).is_some() && m.nav.nearest(goal, 1.5, 1.0, 1.5).is_some()
+        });
+        if !meshed
+            && let Some(crate::brain::Order::GoUntilCleared(_) | crate::brain::Order::Hold(..)) =
+                self.decisions.order()
             && let Some(direction) = self.live_route.steer(at, goal, bodies)
         {
             self.follower = None;

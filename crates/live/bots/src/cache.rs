@@ -208,7 +208,7 @@ pub fn build_with_pathfinding(
     build_geometry(bsp, obstacles, instances, checksum, crate::vis::Threads::foreground())
 }
 
-fn build_geometry(
+pub(crate) fn build_geometry(
     bsp: &Bsp,
     obstacles: &[Vec<[f32; 3]>],
     instances: usize,

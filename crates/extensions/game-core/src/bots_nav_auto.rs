@@ -48,6 +48,8 @@ pub fn start_with(
     // The maps' verified spot files (`superbounce.verify`) live with the
     // nav caches, whether or not the worker runs.
     bots::spots::set_verified_dir(bots::cache::dir(data_root));
+    // Live ground (Incursion) gets its mesh from what it publishes, cached or not.
+    bots::live_nav::start();
     if !on {
         logging::info!(
             target: "bots", "nav meshes are not built automatically ({}=0); `h2 bots nav all` builds them",

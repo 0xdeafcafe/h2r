@@ -29,6 +29,7 @@ pub mod harvest;
 mod human_input;
 mod incoming;
 pub mod learn;
+pub mod live_nav;
 pub mod lobby;
 pub mod los;
 pub mod mind;

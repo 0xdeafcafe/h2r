@@ -4,12 +4,32 @@ Status: part of [bots-perception-navigation.md](bots-perception-navigation.md); 
 
 ## 3.2 Navigation
 
-### Orders on live ground
+### The live mesh
 
 On Incursion, the published terrain and buildings can extend well beyond
-the starting pad. A Phantom Clanker following a `GoUntilCleared` or `Hold`
-order uses those surfaces when either end of the walk lies on a live
-patch. [The planner](../../../../crates/live/bots/src/mind/live.rs) reads
+the starting pad, and no cached `.bots` file covers them.
+[`bots::live_nav`](../../../../crates/live/bots/src/live_nav.rs) builds the
+ordinary nav mesh from what is published. Its thread watches the
+collision the game publishes (`sim_collision::patches::current`,
+`hulls::current`) and rebuilds when a `world.region.set` changes it. The
+game thread does no part of the build.
+
+| Step | What it does |
+|---|---|
+| Terrain | Each patch becomes cells of 2 samples (1 wu), or coarser above 12,000 cells: a planar cell is one quad, another two triangles. A cell with a hole is left out. A patch keeps its cells while its grid is unchanged. |
+| Hulls | Every face of every convex hull, wound outward. |
+| The map | The loaded map's own floors and walls stay in. |
+| Table | [`pathfind::soup`](../../../../crates/formats/pathfind/src/soup.rs) welds them into one surface table. Edges shared in XYZ with opposite winding become portals. |
+| Mesh | The generator keeps the walkable surfaces as sectors. `NavMesh::from_collision` adds the walk, step, drop and jump links a baked map gets, and every surface is a wall for sight and clearance. |
+| Publish | `autonav::offer_loaded` replaces the loaded map's data, so brains, `player.bot` and `player.goto` read it from `cache::current`. A build the ground moved past is redone. |
+
+`input.route` still reads only the cached file.
+
+### Orders on live ground
+
+Before the live mesh holds both ends of a walk, a Phantom Clanker
+following a `GoUntilCleared` or `Hold` order uses the published surfaces
+when either end lies on a live patch. [The planner](../../../../crates/live/bots/src/mind/live.rs) reads
 the same solid terrain grids and convex hulls as collision.
 
 A destination is a world position at foot height. The encounter can check it first with

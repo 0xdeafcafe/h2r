@@ -328,6 +328,14 @@ impl Job {
             }
             return;
         }
+        // A live rebuild (`bots::live_nav`) replaces the loaded map's data.
+        if let Some(held) = &self.nav
+            && let Some(now) = bots::cache::current()
+            && !Arc::ptr_eq(held, &now)
+            && bots::autonav::loaded() == self.map
+        {
+            self.nav = Some(now);
+        }
         let nav = match self.nav.clone() {
             Some(n) => n,
             None => match nav_for(&self.map, file) {

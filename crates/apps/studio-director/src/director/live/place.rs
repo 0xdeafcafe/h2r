@@ -398,3 +398,5 @@ pub use check::{seam, survey, sweep};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod live_nav_tests;
