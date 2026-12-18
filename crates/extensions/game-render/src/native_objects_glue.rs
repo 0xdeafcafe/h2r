@@ -4111,6 +4111,7 @@ impl ObjectsPass {
         // A far model takes the sky's sun in its own lighting, never the
         // level's cascades.
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic && !self.far());
+        lit.set_fitted_ambient(!self.sky && !self.far() && self.slot == ViewSlot::OpaqueBase && crate::built_light::fitted_scene());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         let live = self.live_objects(t.lighting);
         let atmosphere = self.object_scale(t.lighting, true);
@@ -4219,6 +4220,7 @@ impl ObjectsPass {
         let view = ViewInputs { size: t.size, ..*request };
         // The frame graph installs the reflected projection for layer 3.
         lit.set_sun_live(self.slot == ViewSlot::OpaqueBase && t.lighting == gfx::external::Lighting::Dynamic);
+        lit.set_fitted_ambient(!self.sky && !self.far() && self.slot == ViewSlot::OpaqueBase && crate::built_light::fitted_scene());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         let live = self.live_objects(t.lighting);

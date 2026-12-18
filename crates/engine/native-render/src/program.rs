@@ -1590,6 +1590,36 @@ enum Unsupplied {
     DeadOutputs,
 }
 
+/// The alpha-tested detail pass without a bump map sends only UV to
+/// passthrough T2. Its combiner nevertheless uses expanded T2.b as the
+/// weight for twice the fitted ambient. Preserve any authored Z output.
+fn missing_ambient_weight(program: &vsh::Program, def: &PixelShaderDef) -> bool {
+    use psh::{Input, InputMap, OutMap, Reg, TexMode};
+    use vsh::{OutDest, OutReg};
+    let c = def.decode();
+    if c.texture_modes[2] != TexMode::Passthru || !c.unique_c0 || c.stages.len() != 4 {
+        return false;
+    }
+    let alpha = c.stages[0].alpha;
+    let rgb = c.stages[2].rgb;
+    let xy_only = || {
+        let mut mask = 0;
+        for i in &program.instructions {
+            if let Some(o) = i.out && o.dest == OutDest::Output(OutReg::T(2)) {
+                mask |= o.mask.0;
+            }
+        }
+        mask == 0b1100
+    };
+    alpha.inputs[0] == Input { reg: Reg::T(2), alpha: false, map: InputMap::ExpandNormal }
+        && alpha.inputs[1].reg == Reg::Zero && alpha.inputs[1].map == InputMap::UnsignedInvert
+        && alpha.output.ab == Reg::T(2) && alpha.output.map == OutMap::Identity
+        && rgb.inputs[0] == Input { reg: Reg::T(2), alpha: true, map: InputMap::UnsignedIdentity }
+        && rgb.inputs[1] == Input { reg: Reg::C0, alpha: false, map: InputMap::UnsignedIdentity }
+        && rgb.output.ab == Reg::T(2) && rgb.output.map == OutMap::Shl1
+        && xy_only()
+}
+
 fn translate_program(
     p: &PassParts<'_>,
     translate_pixel: fn(&PixelShaderDef, &PixelOptions) -> psh::PixelShader,
@@ -1644,6 +1674,7 @@ fn translate_program(
         // one program draws every Lighting value.
         dynamic_branch: BUNDLE.get() && !DYNAMIC_LIGHT.get() && p.sun_stage.is_some(),
         sun_receive: p.sun_receive,
+        fitted_ambient_weight: p.sun_receive && p.alpha_test.is_some() && missing_ambient_weight(&program, &def),
         local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
         // the view's copies for its reflections.
@@ -8662,6 +8693,50 @@ mod tests {
         def.rgb_outputs[0] = bits::outputs(bits::REG_T0, 0, 0, 0);
         pass.look.pixel_shader = def.to_bytes();
         refused(&pass, &code);
+    }
+
+    #[test]
+    fn fitted_ambient_reaches_the_no_bump_alpha_pass_even_in_full_shadow() {
+        use psh::bits::*;
+        use vsh::encode::{Inst, Operand as O, program};
+        use vsh::{MacOp, OutReg};
+
+        let vertex = |mask| {
+            let uv = Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(2), mask);
+            vsh::Program::parse(&program(&[uv])).unwrap()
+        };
+        let mut def = PixelShaderDef {
+            texture_modes: texture_modes([0, 0, TEX_PASSTHRU, 0]),
+            combiner_count: 4 | COUNT_UNIQUE_C0,
+            ..Default::default()
+        };
+        def.alpha_inputs[0] = inputs(REG_T2 | MAP_EXPAND_NORMAL, ONE, REG_T0 | CHAN_ALPHA, ONE);
+        def.alpha_outputs[0] = outputs(REG_T2, REG_R0, 0, OUT_IDENTITY);
+        def.rgb_inputs[2] = inputs(REG_T2 | CHAN_ALPHA, REG_C0, 0, 0);
+        def.rgb_outputs[2] = outputs(REG_T2, 0, 0, OUT_SHIFTLEFT_1);
+        def.rgb_inputs[3] = inputs(REG_T2, ONE, 0, 0);
+        def.rgb_outputs[3] = outputs(REG_R0, 0, 0, OUT_IDENTITY);
+        assert!(missing_ambient_weight(&vertex(0xc), &def));
+        assert!(!missing_ambient_weight(&vertex(0xe), &def));
+        let options = PixelOptions { fitted_ambient_weight: true, ..Default::default() };
+        let shader = psh::translate(&def, &options);
+        assert!(shader.body.contains("bitcast<i32>(xps.eye.w) < 0"));
+        struct NoTextures;
+        impl psh::interp::Sampler for NoTextures {
+            fn sample(&self, _: usize, _: TextureDim, _: [f32; 3]) -> [f32; 4] {
+                unreachable!()
+            }
+        }
+        let mut u = psh::interp::Uniforms::default();
+        u.c0[2] = [0.125, 0.25, 0.375, 0.0];
+        for share in [0.0_f32, 0.5, -0.0, -0.5] {
+            u.eye[3] = share;
+            let result = psh::interp::run(&def, &options, &Default::default(), &u, &NoTextures).unwrap();
+            let expected = if share.is_sign_negative() { [0.125, 0.25, 0.375] } else { [0.; 3] };
+            assert_eq!(result[..3], expected);
+        }
+        def.alpha_inputs[0] = inputs(REG_T2 | CHAN_ALPHA, ONE, 0, 0);
+        assert!(!missing_ambient_weight(&vertex(0xc), &def));
     }
 
     /// The sky's `transparent_generic_reflection` program blends the

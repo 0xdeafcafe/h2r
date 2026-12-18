@@ -1331,6 +1331,8 @@ pub struct LitObjects {
     /// Whether the next draws take the live sun's shadow: the view's block
     /// holds this view's rows ([`LitObjects::set_sun_live`]).
     sun_live: bool,
+    /// The planned object lighting already includes the current sky.
+    fitted_ambient: bool,
     /// Whether the next draws draw the world debug views' flat grey
     /// ([`LitObjects::set_debug_grey`]).
     debug_grey: bool,
@@ -1769,6 +1771,8 @@ impl PlannedDraw {
             blend: format!("{:?}", s.blend),
             alpha_test: s.alpha_test.is_some(),
             pixel_argb: None,
+            fitted_light: None,
+            ambient_fill: None,
             color_writes: s.color_writes.bits(),
             stencil: s.stencil.enable,
             stipple: self.stipple.is_some(),
@@ -1917,6 +1921,7 @@ impl LitObjects {
             view_copies: Default::default(),
             snapshots: Default::default(),
             sun_live: false,
+            fitted_ambient: false,
             debug_grey: false,
         }
     }
@@ -1941,6 +1946,7 @@ impl LitObjects {
             view_copies: Default::default(),
             snapshots: Default::default(),
             sun_live: false,
+            fitted_ambient: false,
             debug_grey: false,
         }
     }
@@ -1976,6 +1982,12 @@ impl LitObjects {
     /// retail's colour: its share is zeroed per draw (`issued`).
     pub fn set_sun_live(&mut self, live: bool) {
         self.sun_live = live;
+    }
+
+    /// Use the planned sky fit for detail passes with an unwritten ambient
+    /// weight. A second fit at draw time would repeat all the visibility rays.
+    pub fn set_fitted_ambient(&mut self, fitted: bool) {
+        self.fitted_ambient = fitted;
     }
 
     /// The GPU resources this set made for its programs so far.
@@ -2635,6 +2647,9 @@ impl LitObjects {
         if !self.sun_live || d.aux_depth.is_some() {
             pixel.eye[3] = 0.0;
         }
+        if self.fitted_ambient && d.aux_depth.is_none() && pass.program.pixel_options.fitted_ambient_weight {
+            pixel.eye[3] = -pixel.eye[3].abs();
+        }
         if let Some(aux) = d.drawn_aux_depth() {
             with_aux_depth(&mut vertex, &mut pixel, &aux_for_display(aux, view, projection_factor));
         }
@@ -2997,8 +3012,9 @@ impl LitObjects {
             issued.push((d, blocks));
         }
         if let Some((armed, records)) = tap {
-            for (record, (_, (_, pixel))) in records.iter_mut().zip(issued.iter().filter(|(d, _)| d.1.instance.0 == armed)) {
-                record.set_pixel(pixel);
+            for (record, (d, (_, pixel))) in records.iter_mut().zip(issued.iter().filter(|(d, _)| d.1.instance.0 == armed)) {
+                let options = &self.models[&d.0].programs[d.1.program].pass.program.pixel_options;
+                record.set_pixel(pixel, options.fitted_ambient_weight);
             }
         }
         // Whether each draw found its pipeline and texture group resident.
@@ -7063,7 +7079,13 @@ mod tests {
         assert_eq!(crate::light_look::repack(d.pixel.c0[0]) & 0x00ff_ffff, 0x0040_80ff);
         let mut draw = d.tapped("objects:view0:opaque", (640, 480), None);
         assert!(draw.pixel_argb.is_none());
-        draw.set_pixel(&d.pixel);
+        draw.set_pixel(&d.pixel, false);
+        assert_eq!(draw.ambient_fill, Some(false));
+        let mut fitted = d.pixel;
+        fitted.eye[3] = -0.0;
+        draw.set_pixel(&fitted, true);
+        assert_eq!(draw.fitted_light, Some(true));
+        assert_eq!(draw.ambient_fill, Some(true));
         let [c0, c1] = draw.pixel_argb.unwrap();
         assert_eq!(c0[0] & 0x00ff_ffff, 0x0040_80ff);
         assert_eq!(c1, d.pixel.c1.map(crate::light_look::repack));

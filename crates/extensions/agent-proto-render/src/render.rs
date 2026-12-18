@@ -1217,6 +1217,12 @@ pub struct RenderObjectGpuDraw {
     /// The draw's packed ARGB colours, [c0, c1] with nine slots each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pixel_argb: Option<[[u32; 9]; 2]>,
+    /// The bound light already includes sky colour and strength.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fitted_light: Option<bool>,
+    /// This program supplies the missing ambient weight for a fitted light.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient_fill: Option<bool>,
     pub implementation: usize,
     /// Indices into the model's lit programs and buffers.
     pub program: usize,
@@ -2665,6 +2671,8 @@ mod tests {
                 outcome: "dropped".into(),
                 reason: Some("object pipeline pending or invalid".into()),
                 pixel_argb: Some([[0xff00_107f; 9], [0x8010_2020; 9]]),
+                fitted_light: Some(true),
+                ambient_fill: Some(false),
                 ranges: vec![[0, 36]],
                 ..Default::default()
             }],
@@ -2675,6 +2683,7 @@ mod tests {
         let ok = serde_json::to_value(RenderObjectGpuDraw { outcome: "encoded".into(), ..Default::default() }).unwrap();
         assert!(ok.get("reason").is_none(), "no reason, no key");
         assert!(ok.get("pixel_argb").is_none());
+        assert!(ok.get("fitted_light").is_none() && ok.get("ambient_fill").is_none());
     }
 
     #[test]

@@ -415,6 +415,14 @@ static LEVEL: Mutex<Option<Arc<Occluders>>> = Mutex::new(None);
 static CURRENT: Mutex<Option<(Arc<Scene>, [f32; 3])>> = Mutex::new(None);
 static ANY_BUILT: AtomicBool = AtomicBool::new(false);
 
+/// Incursion fits the whole play space at planning time. Other levels
+/// can have a mix of ordinary records and isolated patches.
+pub(crate) fn fitted_scene() -> bool {
+    ANY_BUILT.load(Ordering::Acquire)
+        && CURRENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            .is_some_and(|(scene, _)| matches!(scene.balance, Balance::Incursion))
+}
+
 /// One ray per view through the current geometry, independent of pending
 /// bakes. The diagonal of the full Incursion volume fits inside 1536 units.
 /// The flare must see distant ridges even outside the local shadow radius.
@@ -689,6 +697,13 @@ pub fn report(key: &Key, sky: &BuiltLight) -> Option<Report> {
 /// light travels.
 pub fn object_light(scene: &Scene, sky: &BuiltLight, centre: [f32; 3], to_light: [f32; 3]) -> ObjectLight {
     let sky = scene.balance.light(*sky);
+    // At a vertical surface the generated ground shader sees half of
+    // each hemisphere, including the bounce off the floor. Fit the same
+    // horizon and retain the upward colour where the fill can reach it.
+    let mut lower = sky.ground;
+    if matches!(scene.balance, Balance::Incursion) {
+        lower = std::array::from_fn(|k| lower[k] + sky.bounce[k]);
+    }
     let seen = scene.balance.ambient(scene.sky(centre, [0.0, 0.0, 1.0], 3));
     let sun = if scene.blocked(centre, to_light) { 0.0 } else { 1.0 };
     let mut spill = 0.0;
@@ -703,10 +718,10 @@ pub fn object_light(scene: &Scene, sky: &BuiltLight, centre: [f32; 3], to_light:
         }
     }
     ObjectLight {
-        ambient: std::array::from_fn(|k| 0.5 * (sky.upper[k] + sky.ground[k]) * seen + [0.115, 0.1925, 0.245][k] * spill),
+        ambient: std::array::from_fn(|k| 0.5 * (sky.upper[k] + lower[k]) * seen + [0.115, 0.1925, 0.245][k] * spill),
         primary: sky.sun.map(|c| c * sun),
         primary_direction: to_light.map(|d| -d),
-        secondary: std::array::from_fn(|k| 0.5 * (sky.upper[k] - sky.ground[k]).max(0.0) * seen),
+        secondary: std::array::from_fn(|k| 0.5 * (sky.upper[k] - lower[k]).max(0.0) * seen),
         secondary_direction: [0.0, 0.0, -1.0],
     }
 }
@@ -956,8 +971,29 @@ mod tests {
         assert_eq!(object.primary, [0.0; 3]);
         let light = scene.balance.light(PLAIN);
         for i in 0..3 {
-            let expected = (light.upper[i] + light.ground[i]) * 0.5 * ambient;
+            let expected = (light.upper[i] + light.ground[i] + light.bounce[i]) * 0.5 * ambient;
             assert!((object.ambient[i] - expected).abs() < 1.0 / 255.0);
+        }
+    }
+
+    #[test]
+    fn incursion_bounce_matches_the_generated_horizon_without_doubling_the_sky() {
+        let mut scene = Scene::new(&[], &[], None);
+        let sky = BuiltLight {
+            upper: [0.6, 0.7, 0.8],
+            ground: [0.2; 3],
+            bounce: [0.3, 0.2, 0.1],
+            sun: [0.; 3],
+            receive: false,
+        };
+        let level = object_light(&scene, &sky, [0.; 3], UP);
+        scene.balance = Balance::Incursion;
+        let built = object_light(&scene, &sky, [0.; 3], UP);
+        for i in 0..3 {
+            let horizon = (sky.upper[i] + sky.ground[i] + sky.bounce[i]) * 0.5;
+            assert!((built.ambient[i] - horizon).abs() < 1e-5);
+            assert!((built.ambient[i] + built.secondary[i] - sky.upper[i]).abs() < 1e-5);
+            assert!((level.ambient[i] + 0.5 * sky.bounce[i] - horizon).abs() < 1e-5);
         }
     }
 

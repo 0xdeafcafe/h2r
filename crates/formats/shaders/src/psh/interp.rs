@@ -396,7 +396,12 @@ pub fn run(
                     r.t[i] = u.border[i];
                 }
             }
-            Passthru => r.t[i] = clamp01(t),
+            Passthru => {
+                r.t[i] = clamp01(t);
+                if i == 2 && options.fitted_ambient_weight && u.eye[3].is_sign_negative() {
+                    r.t[i][2] = 0.75;
+                }
+            }
             ClipPlane => {
                 r.t[i] = [0.0; 4];
                 for (j, &x) in t.iter().enumerate() {

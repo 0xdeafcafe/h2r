@@ -64,6 +64,19 @@ A level that lights its objects itself answers the level-light seam (`engine::re
 
 ## Live instances
 
+On generated Incursion ground, native objects take the same indirect
+light as a vertical terrain face. The lower hemisphere includes light
+bouncing off the ground. The secondary light supplies only the remaining
+contrast with the sky. The planned sky fit applies in both the
+main view and its reflection, without tracing the same rays again.
+
+On alpha-tested detail passes without a bump map, the vertex program
+can write only UV into T2 while the pixel program uses its blue channel
+to scale ambient light. For a fitted light record, `missing_ambient_weight`
+recognizes the expand and double operations and supplies 0.75 so the
+ambient multiplier is one. An authored Z, ordinary light record or
+different combiner keeps its own inputs.
+
 The convex solids an editor puts in the level without a map build (`world.instance.set`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live instances") draw in the opaque world pass. `game::instance_draw::frame` runs once a frame from the native world's `begin_frame`: it builds one model per light model (`native_render::instance_models::build`: each face a fan of its ring, one part per material, vertices in world space, one identity node) when the instances' change count moves, and publishes the groups (`bodies::publish_instances`). `WorldPass` submits each group alongside the BSP packets in the same colour and depth pass with `GpuModels`, keeping a group's upload per device until its change count moves.
 
 `quick` is built ground: its vertices take the sun and the sky at their baked shares ("Terrain patches", `built_light`); `draft` is flat. A `quick` vertex with no light of its own would take the group's `Lighting`: the world's sun (`glamour::sun`), the ambient of the level's objects and the model path's diffuse. That ambient is the first lit object's lighting record's `+0x10` colour (`instance_models::ambient_of`, noted by `native_objects_glue::frame` each frame: `note_ambient`), the model path's default (`Lighting::DEFAULT`) until an object has been lit; a black record is not one.

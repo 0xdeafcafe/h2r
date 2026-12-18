@@ -271,6 +271,10 @@ pub struct PixelOptions {
     /// for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub sun_receive: bool,
+    /// A live object pass whose vertex program supplies T2.xy only and
+    /// whose combiner multiplies ambient by twice the expanded T2.b.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fitted_ambient_weight: bool,
     /// The pass is a light's receiver (layer 11) in Lighting Dynamic
     /// (docs/engine/native-render/lighting/dynamic-lighting.md, slice 6): each shadow stage
     /// (`shadow[i]`) is [`local_receive_wgsl`]'s `xps_local_receive` of the
@@ -2749,6 +2753,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                     }
                 }
             }
+            // Fitted probes mark the direct share with a sign bit, including
+            // negative zero in full shade. 2 * (2 * 0.75 - 1) gives unit gain.
+            TexMode::Passthru if i == 2 && options.fitted_ambient_weight => format!(
+                "t2 = clamp({tc}, vec4f(0.0), vec4f(1.0));\n    if (bitcast<i32>(xps.eye.w) < 0) {{ t2.z = 0.75; }}"
+            ),
             TexMode::Passthru => format!("t{i} = clamp({tc}, vec4f(0.0), vec4f(1.0));"),
             TexMode::ClipPlane => {
                 let mut l = format!("t{i} = vec4f(0.0);");
