@@ -763,7 +763,11 @@ func (r *incRun) capture(i int) {
 		err := try(func() {
 			if r.vehicle == "" {
 				rad := yaw * math.Pi / 180
-				r.call("sim.state.set", Obj{"player": "player.0", "facing": floats(math.Cos(rad), math.Sin(rad), 0)})
+				face := Obj{"player": "player.0", "facing": floats(math.Cos(rad), math.Sin(rad), 0)}
+				// Between lives there is no unit to turn: wait for the respawn.
+				r.waitUntil("player.0 to respawn", 20, func() bool {
+					return try(func() { r.call("sim.state.set", face) }) == nil
+				})
 			}
 			waitTicks(r.call, 4, 10000)
 			shot := r.call("render.capture", Obj{"rpc_timeout": 60})
