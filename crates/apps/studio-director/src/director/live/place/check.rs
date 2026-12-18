@@ -475,6 +475,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         gate: Vec::new(),
     };
     let mut ids = BTreeSet::new();
+    let mut spit = Vec::new();
     let island = place.instances.iter().any(|i| i.id.ends_with(".shoal:0"));
     let reservation = super::MAINLAND_PATCHES + if island { super::ISLAND_PATCHES_MAX } else { 0 };
     if place.patches.len() > reservation || place.instances.len() > INSTANCE_LIMIT {
@@ -530,6 +531,9 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         }
         if place.gate.contains(&i.id) || place.webs.contains(&i.id) {
             world.gate.extend(&i.hulls);
+        } else if i.id.ends_with(".causeway:0") {
+            // The spit is driven on, so it supports rather than blocks.
+            spit.extend(&i.hulls);
         } else {
             world.solids.extend(&i.hulls);
         }
@@ -763,7 +767,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         checks["interior"] = interior;
     }
     if island || world.cells.keys().any(|p| !(-3..3).contains(&p[1])) {
-        checks["sea_drive"] = sea::crossing(&world, place)?;
+        checks["sea_drive"] = sea::crossing(&world, place, &spit)?;
         checks["lookout_walk"] = sea::lookout(&world, place)?;
     }
     Ok(checks)

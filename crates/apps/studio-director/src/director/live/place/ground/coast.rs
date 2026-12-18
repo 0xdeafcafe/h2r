@@ -361,6 +361,12 @@ pub(super) fn grassy_island(shape: [u8; 8]) -> bool {
     shape[1] >= 128
 }
 
+/// The next quarter of byte 1 (bit 6) joins the island to the mainland
+/// with a causeway: a peninsula on the same landmass, at no patch cost.
+pub(in crate::director::live::place) fn peninsula(shape: [u8; 8]) -> bool {
+    shape[1] & 64 != 0
+}
+
 /// A split ridge runs down to a hook of sand on the east. Only the approach
 /// and the two neighbouring equipment pads have a prescribed grade.
 pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {

@@ -1,6 +1,7 @@
 //! An island is an offshore extension of its mainland seafront. Verify
 //! the quantized beaches, the actual submerged support and both landfalls.
 use super::{Place, World};
+use crate::director::site::Hull;
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
 use serde_json::{Value, json};
 
@@ -13,7 +14,7 @@ pub(super) fn lookout(world: &World<'_>, place: &Place) -> Result<Value, String>
     }))
 }
 
-pub(super) fn crossing(world: &World<'_>, place: &Place) -> Result<Value, String> {
+pub(super) fn crossing(world: &World<'_>, place: &Place, spit: &[&Hull]) -> Result<Value, String> {
     let bed = place
         .instances
         .iter()
@@ -70,8 +71,17 @@ pub(super) fn crossing(world: &World<'_>, place: &Place) -> Result<Value, String
             }
         }
     }
-    let grade = world.path(&launch, true)?.max(world.path(&landing, true)?);
-    world.sweep_clear(launch[1], landing[0], 1.5, 2.5)?;
+    let mut grade = world.path(&launch, true)?.max(world.path(&landing, true)?);
+    // A peninsula drives dry along its spit; an island wades the shoal.
+    let causeway = if spit.is_empty() {
+        world.sweep_clear(launch[1], landing[0], 1.5, 2.5)?;
+        None
+    } else {
+        let line = [launch[0], launch[1], landing[0], landing[1]];
+        let (steepest, lowest) = causeway(world, spit, &line)?;
+        grade = grade.max(steepest);
+        Some(json!({"max_grade_deg": steepest, "lowest_crown": lowest, "reversible": true}))
+    };
     // A clear centreline permits reversing all the way home, but says
     // nothing about turning around. Mirror the driven Warthog manoeuvre
     // about the mainland. Centre the five-unit turn between both cover
@@ -95,9 +105,81 @@ pub(super) fn crossing(world: &World<'_>, place: &Place) -> Result<Value, String
             .map_err(|why| format!("island turnaround: {why}"))?;
     }
     Ok(json!({
-        "via":"seafront", "sea_level":SEA_LEVEL, "bed":SHOAL_Z,
+        "via": if causeway.is_some() { "causeway" } else { "seafront" },
+        "causeway": causeway, "sea_level":SEA_LEVEL, "bed":SHOAL_Z,
         "minimum_wet_metres":metres, "max_grade_deg":grade,
         "turnaround":{"waypoints":turn, "reverse_to":1, "max_grade_deg":return_grade},
         "waypoints":[launch[0],launch[1],landing[0],landing[1]], "reversible":true,
     }))
+}
+
+// The crown of a convex spit above (x, y): the lowest upward-facing plane,
+// if the column passes through the hull at all.
+fn crown(h: &Hull, x: f32, y: f32) -> Option<f32> {
+    let (mut top, mut bottom) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &[a, b, c, d] in &h.planes {
+        let rest = d - a * x - b * y;
+        if c > 1e-4 {
+            top = top.min(rest / c);
+        } else if c < -1e-4 {
+            bottom = bottom.max(rest / c);
+        } else if rest < -1e-4 {
+            return None;
+        }
+    }
+    (top >= bottom).then_some(top)
+}
+
+// Drive the Warthog along the spit in both directions on whichever is
+// higher, the beach or the spit's crown: level wheel tracks, a clear
+// sweep and no grade over 15 degrees. Between the two joins every
+// sample stays above the sea. Returns the steepest grade and the
+// lowest point between the joins.
+fn causeway(world: &World<'_>, spit: &[&Hull], line: &[[f32; 3]; 4]) -> Result<(f32, f32), String> {
+    let support = |x: f32, y: f32| -> Result<f32, String> {
+        let deck = spit.iter().filter_map(|h| crown(h, x, y)).fold(f32::NEG_INFINITY, f32::max);
+        // Open sea between the two terrains has no patch: the spit alone.
+        match world.z(x, y) {
+            Ok(z) => Ok(z.max(deck)),
+            Err(_) if deck.is_finite() => Ok(deck),
+            Err(why) => Err(why),
+        }
+    };
+    let (mut steepest, mut lowest) = (0f32, f32::INFINITY);
+    for (leg, way) in [(line.to_vec(), "out"), (line.iter().rev().copied().collect(), "home")] {
+        for (k, pair) in leg.windows(2).enumerate() {
+            let [x, y] = [pair[0][0], pair[0][1]];
+            let [dx, dy] = [pair[1][0] - x, pair[1][1] - y];
+            let length = dx.hypot(dy);
+            let steps = (length * 2.).ceil() as usize;
+            let mut last: Option<f32> = None;
+            for n in 0..=steps {
+                let t = n as f32 / steps as f32;
+                let (x, y) = (x + t * dx, y + t * dy);
+                let ground = support(x, y).map_err(|e| format!("causeway {way}: {e}"))?;
+                for s in [-1.25, 1.25] {
+                    let wheel = support(x - s * dy / length, y + s * dx / length)?;
+                    if (wheel - ground).abs() > 0.45 {
+                        return Err(format!("causeway {way}: uneven wheel tracks at {x},{y}"));
+                    }
+                }
+                world.clear([x, y, ground], 1.5, 2.5).map_err(|e| format!("causeway {way}: {e}"))?;
+                if k == 1 {
+                    lowest = lowest.min(ground);
+                    if ground <= SEA_LEVEL {
+                        return Err(format!("causeway {way}: awash at {x},{y},{ground}"));
+                    }
+                }
+                if let Some(old) = last {
+                    let grade = ((ground - old) * steps as f32 / length).abs().atan().to_degrees();
+                    if grade > 15. {
+                        return Err(format!("causeway {way}: grade {grade:.1} at {x},{y}"));
+                    }
+                    steepest = steepest.max(grade);
+                }
+                last = Some(ground);
+            }
+        }
+    }
+    Ok((steepest, lowest))
 }

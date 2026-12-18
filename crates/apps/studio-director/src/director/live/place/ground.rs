@@ -19,6 +19,7 @@ mod road;
 mod sediment;
 #[cfg(test)]
 pub(super) use coast::island_sides;
+pub(super) use coast::peninsula;
 pub(super) use fork::CROSSING;
 
 fn ease(t: f32) -> f32 {

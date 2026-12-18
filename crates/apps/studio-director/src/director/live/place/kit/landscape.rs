@@ -7,6 +7,7 @@ use crate::director::{templates, terrain::Ground};
 use forge_shapes::noise::Stream;
 use std::f32::consts::TAU;
 
+mod causeway;
 mod cove;
 mod gorge;
 mod island;
@@ -401,6 +402,9 @@ impl Layout {
             strand::dress(self, kit, &ground)?;
             if env == Environment::Island {
                 island::dress(self, kit, patches)?;
+                if self.design.shape.is_some_and(crate::director::live::place::ground::peninsula) {
+                    causeway::dress(self, kit)?;
+                }
             }
         }
         let shore = self.index != 0 && self.design.kind == Kind::Shore;

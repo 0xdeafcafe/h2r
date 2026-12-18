@@ -631,7 +631,8 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
             if environment == Environment::Island {
                 let sides = usize::from(super::ground::island_sides([byte; 8]));
                 assert_eq!(site.patches.len(), 48 + sides * sides);
-                assert_eq!(checks["sea_drive"]["via"], "seafront");
+                let joined = super::ground::peninsula([byte; 8]);
+                assert_eq!(checks["sea_drive"]["via"], if joined { "causeway" } else { "seafront" });
                 let wet = checks["sea_drive"]["minimum_wet_metres"].as_f64().unwrap();
                 assert!((798. ..=805.).contains(&wet), "{wet}");
                 let saddle = agent_proto::hot::ISLAND_V - 3.;
@@ -670,6 +671,66 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
                 assert!(checks.get("sea_drive").is_none());
                 assert!(checks.get("lookout_walk").is_none());
             }
+        }
+    }
+}
+
+#[test]
+fn a_peninsula_joins_the_same_island_by_a_dry_causeway_both_ways() {
+    for (index, side) in [(1, Side::North), (4, Side::South)] {
+        for (grassy, size) in [(0, 0), (128, 128), (0, 255)] {
+            let mut shape = [90, grassy, 40, size, 170, 60, 30, 200];
+            let island = Design {
+                environment: Some(Environment::Island),
+                kind: Kind::Shore,
+                side,
+                shape: Some(shape),
+                ..Default::default()
+            };
+            shape[1] |= 64;
+            let design = Design { shape: Some(shape), ..island };
+            let open = build(index, &island).unwrap_or_else(|e| panic!("{island:?}: {e}"));
+            let joined = build(index, &design).unwrap_or_else(|e| panic!("{design:?}: {e}"));
+            // The same island landmass and no patch spent on the join.
+            // Byte 1 also leans the mainland skyline, so compare offshore.
+            assert_eq!(joined.patches.len(), open.patches.len());
+            let offshore = |p: &&crate::director::terrain::Patch| !(-3..3).contains(&p.at[1]);
+            assert!(
+                joined.patches.iter().filter(offshore).zip(open.patches.iter().filter(offshore))
+                    .all(|(a, b)| a.at == b.at && a.z0 == b.z0 && a.heights == b.heights)
+            );
+            let drive = &joined.report["checks"]["sea_drive"];
+            assert_eq!(drive["via"], "causeway", "{design:?}");
+            assert_eq!(open.report["checks"]["sea_drive"]["via"], "seafront");
+            let spit = &drive["causeway"];
+            assert_eq!(spit["reversible"], true);
+            assert!(spit["lowest_crown"].as_f64().unwrap() > f64::from(agent_proto::hot::SEA_LEVEL) + 0.2);
+            assert!(spit["max_grade_deg"].as_f64().unwrap() <= 15.);
+            let stones: usize = joined
+                .instances
+                .iter()
+                .filter(|i| i.id.contains(".causeway_stones:"))
+                .map(|i| i.hulls.len())
+                .sum();
+            assert_eq!(stones, 32);
+            // A boulder rolled onto the crown halfway across stops the drive.
+            let [x, y, _]: Point = serde_json::from_value(drive["waypoints"][1].clone()).unwrap();
+            let [u, v, _]: Point = serde_json::from_value(drive["waypoints"][2].clone()).unwrap();
+            let [cx, cy] = [(x + u) * 0.5, (y + v) * 0.5];
+            let mut cut = joined;
+            cut.instances.push(crate::director::site::Instance {
+                id: format!("live.{index}.test_boulder:0"),
+                hulls: vec![crate::director::site::Hull {
+                    faces: vec![],
+                    planes: vec![
+                        [1., 0., 0., cx + 0.5], [-1., 0., 0., -cx + 0.5],
+                        [0., 1., 0., cy + 0.5], [0., -1., 0., -cy + 0.5],
+                        [0., 0., 1., 2.], [0., 0., -1., 1.],
+                    ],
+                }],
+            });
+            let why = check::verify(&cut, &cut.alternative).unwrap_err();
+            assert!(why.contains("causeway out"), "{why}");
         }
     }
 }

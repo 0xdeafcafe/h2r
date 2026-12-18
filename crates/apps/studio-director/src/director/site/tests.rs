@@ -32,6 +32,28 @@ fn curved_shoal_supports_the_landing_on_both_banks() {
     }
 }
 
+#[test]
+fn causeway_is_one_closed_spit_crowned_above_the_sea_between_both_joins() {
+    use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL};
+    for side in [-1., 1.] {
+        let x = 1120.;
+        let spit = causeway(x, side, SEA_LEVEL + 0.35, 4., 4.).unwrap();
+        assert_hull("causeway", &spit);
+        let (a, b) = ([x + 96., side * COAST_BOUNDS[3]], [x + ISLAND_U, side * (ISLAND_V - ISLAND_HALF)]);
+        for t in [0., 0.25, 0.5, 0.75, 1.] {
+            let [px, py] = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+            for off in [-3.9, 0., 3.9] {
+                let (u, v) = (px + off * 0.99, py - side * off * 0.12);
+                assert!(hits(&spit, [u, v, 1.], [u, v, 0.34]), "crown missing at {u},{v}");
+                assert!(!hits(&spit, [u, v, 1.], [u, v, 0.36]), "crown too high at {u},{v}");
+            }
+        }
+        // Twelve units out to either side the flanks are under the shoal.
+        let mid = [(a[0] + b[0]) * 0.5 + 12., (a[1] + b[1]) * 0.5];
+        assert!(!hits(&spit, [mid[0], mid[1], 1.], [mid[0], mid[1], -2.]));
+    }
+}
+
 fn spec(v: Value) -> Spec {
     serde_json::from_value(v).unwrap()
 }
