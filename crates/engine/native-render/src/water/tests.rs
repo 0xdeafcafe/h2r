@@ -356,18 +356,49 @@ fn generated_sheets_keep_the_sky_across_the_room_probe_radius() {
     }
     let code = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(code.contains("var probe_dir = vec3f(r.xy, -r.z); if (!local_scene) { probe_dir = xps_ssr_probe_dir(r); }"));
-    assert!(code.contains("if (coast && view.z > 0.0) { probe_dir.z = -max(0.015, r.z); sky_visibility = smoothstep(-0.075, 0.115, r.z); }"));
+    assert!(code.contains("probe_dir.z = -max(horizon, r.z); sky_visibility = smoothstep(-0.075, 0.115, r.z); }"));
     assert!(code.contains("reflection = mix(water_body, reflection, sky_visibility); if (ratio0"));
-    assert!(code.contains("textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, 0.0)"));
+    assert!(code.contains("textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, probe_lod)"));
+}
+
+fn shader_without_comments() -> String {
+    WGSL.lines()
+        .map(|line| line.split_once("//").map_or(line, |(before, _)| before))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn only_the_distant_coast_filters_the_live_probe() {
+    assert!(shader_without_comments().contains(concat!(
+        "var probe_lod = 0.0; if (coast && view.z > 0.0) { ",
+        "probe_lod = 1.65 * smoothstep(40.0, 160.0, distance); ",
+        "let horizon = mix(0.015, 0.032, min(1.0, probe_lod)); ",
+        "probe_dir.z = -max(horizon, r.z);"
+    )));
+    let filter = |distance: f32| {
+        let t = ((distance - 40.) / 120.).clamp(0., 1.);
+        let lod = 1.65 * t * t * (3. - 2. * t);
+        (lod, 0.015 + 0.017 * lod.min(1.))
+    };
+    assert_eq!(filter(39.), (0., 0.015)); // End of the local depth march.
+    let (lod, rise) = filter(300.); // Lookout to mainland.
+    assert!((1.0..2.0).contains(&lod));
+    assert!(rise >= 1. / (crate::frame_graph::probe::SIZE >> 2) as f32);
+    assert!(rise < 12. / 300.); // Leave the flat-water ray from the lookout alone.
+
+    // A black/white edge aligned to a cube texel boundary, sampled a
+    // level-zero texel apart. Linear filtering spans 2 and 4 texels.
+    let edge = |x: f32, width: f32| (0.5 + x / width).clamp(0., 1.);
+    let far = |x| (2. - lod) * edge(x, 2.) + (lod - 1.) * edge(x, 4.);
+    assert_eq!(edge(0.5, 1.) - edge(-0.5, 1.), 1.);
+    assert!(far(0.5) - far(-0.5) < 0.35);
 }
 
 #[test]
 fn only_the_coast_softens_wind_before_contacts() {
-    let code = WGSL.lines()
-        .map(|line| line.split_once("//").map_or(line, |(before, _)| before))
-        .flat_map(str::split_whitespace)
-        .collect::<Vec<_>>()
-        .join(" ");
+    let code = shader_without_comments();
     assert!(code.contains("let coast = look.reflect.w > 1.5;"));
     // The wind's grazing-angle rolloff must not damp local contact
     // slopes or change the near-field refraction offset.

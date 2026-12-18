@@ -319,6 +319,12 @@ and sky. Inland pools and rivers alone do not request it. A coastal view
 also draws generated terrain and opaque structures into any live probe
 that a world material requests at Planar.
 
+Above the generated coast, `water.wgsl` filters the live reflection
+from mip 0 at 40 world units to mip 1.65 at 160. This softens distant
+cliff silhouettes without blurring tyre wakes or nearby screen hits.
+The minimum upward sampling angle widens with the filter to keep the
+lower half of the probe out of the horizon.
+
 At grazing angles the ocean and its horizon use 55% of the wind slope, reaching full
 strength at an absolute vertical view component of 0.38. The shader adds
 footsteps, tyres and impacts afterward. Refraction retains the full waves.

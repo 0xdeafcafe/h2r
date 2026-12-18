@@ -614,11 +614,18 @@ fn fs_main(v: V) -> Out {
     // slopes. Fade through that narrow band into the lit water body.
     // Clamping every submerged ray to the sky alone produces white sheets.
     var sky_visibility = 1.0;
+    var probe_lod = 0.0;
     if (coast && view.z > 0.0) {
-        probe_dir.z = -max(0.015, r.z);
+        // Beyond the local depth march the damped waves resolve a whole
+        // cliff in just a few rows of the 128-square probe. Widen the
+        // reflection gradually over the crossing. By the time the filter
+        // includes mip 2, stay half a texel above its horizon (1/32).
+        probe_lod = 1.65 * smoothstep(40.0, 160.0, distance);
+        let horizon = mix(0.015, 0.032, min(1.0, probe_lod));
+        probe_dir.z = -max(horizon, r.z);
         sky_visibility = smoothstep(-0.075, 0.115, r.z);
     }
-    let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, 0.0);
+    let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, probe_lod);
     var reflection = sky + sun;
     let river = look.reflect.z > 0.5 || local_scene;
     if (local_scene) {
