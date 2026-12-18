@@ -659,6 +659,19 @@ fn clearance(
     height: f32,
     ignore: Option<u32>,
 ) -> Result<(), String> {
+    if obstacle(m, point, allow_bodies, height, ignore)?.is_some() {
+        return Err("native start blocked by a unit or crate".into());
+    }
+    Ok(())
+}
+
+fn obstacle(
+    m: &dyn GuestMemory,
+    point: Point,
+    allow_bodies: bool,
+    height: f32,
+    ignore: Option<u32>,
+) -> Result<Option<u32>, String> {
     use guest_layout::{ObjectHeader, object::ObjectType};
     let read = |e| format!("native clearance read: {e:?}");
     let pool = objects::array(m).map_err(read)?.ok_or("missing native object pool")?;
@@ -693,10 +706,10 @@ fn clearance(
             if kind == Some(ObjectType::Scenery) && carrier::visual(m, id.raw()) {
                 continue;
             }
-            return Err("native start blocked by a unit or crate".into());
+            return Ok(Some(id.raw()));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 impl Job {

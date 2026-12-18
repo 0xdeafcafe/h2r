@@ -43,7 +43,16 @@ pub(super) struct Lift {
     target: Point,
     order: u16,
     phase: Phase,
+    interruption: Option<Interruption>,
     departure: departure::Playback,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+enum Interruption {
+    Displaced { observed: Point },
+    Blocked { observed: Point, object: u32 },
+    Unavailable,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -66,6 +75,18 @@ impl Lift {
         let [x, y, z] = self.ground;
         let next = (self.target[2] - STEP).max(z + RELEASE);
         (next < position[2]).then_some([x, y, next])
+    }
+
+    fn checked_step(&mut self, m: &dyn GuestMemory, at: Point) -> Result<Option<Point>, String> {
+        let Some(next) = self.next(at) else {
+            self.interruption = Some(Interruption::Displaced { observed: at });
+            return Ok(None);
+        };
+        if let Some(object) = obstacle(m, next, false, at[2] - next[2] + 1.6, Some(self.unit))? {
+            self.interruption = Some(Interruption::Blocked { observed: at, object });
+            return Ok(None);
+        }
+        Ok(Some(next))
     }
 
     // Only the reciprocal actor/unit pair in our separate reserve bank
@@ -112,18 +133,9 @@ impl Lift {
         )
         .await
         .map_err(|e| e.to_string())?;
-        // OBJECT_SET_VELOCITY updates the replicated fields only. Use the
-        // same component sync as the biped step, or the next world step
-        // copies the rigid body's accumulated fall back over the new pose.
-        let still = cx.entry().esp.wrapping_sub(12);
-        cx.call(
-            guest_layout::entry::GuestCall::new(guest_layout::points::PROJECTILE_COMPONENT_SYNC.base)
-                .eax(self.unit)
-                .ebx(still)
-                .args([0, 1, 0, 0, 0]),
-        )
-        .await
-        .map_err(|e| format!("lift component velocity: {e:?}"))?;
+        flyover::stop_component(cx, self.unit)
+            .await
+            .map_err(|e| e.message)?;
         sim_objects::biped::step_host::forget_motion(self.unit);
         self.target = at;
         Ok(())
@@ -159,6 +171,7 @@ impl Job {
                 target: ground,
                 order,
                 phase: Phase::Descending,
+                interruption: None,
                 departure: departure::Playback::Unavailable,
             };
             if !(distance2(lift.verify(m, member)?, ground) <= 0.25)
@@ -199,11 +212,15 @@ impl Job {
             let member = &r.reserve.members[index];
             let at = lift.verify(m, member)?;
             lift.departure.observe(m, lift.unit);
-            let next = lift
-                .next(at)
-                .filter(|p| clearance(m, *p, false, at[2] - p[2] + 1.6, Some(lift.unit)).is_ok());
-            Ok((member.squad, next))
+            Ok((member.squad, lift.checked_step(m, at)))
         })?;
+        let next = match next {
+            Ok(next) => next,
+            Err(e) => {
+                runtime::set_order(cx, squad, lift.order).await?;
+                return Err(e);
+            }
+        };
         if let Some(at) = next {
             if let Err(e) = lift.move_to(cx, at).await {
                 runtime::set_order(cx, squad, lift.order).await?;
@@ -229,6 +246,7 @@ impl Job {
         for (i, mut lift) in lifts.into_iter().enumerate().filter(|(_, l)| l.active()) {
             if let Err(e) = self.lower(cx, i, &mut lift).await {
                 lift.phase = Phase::Interrupted;
+                lift.interruption.get_or_insert(Interruption::Unavailable);
                 failure = Some(e);
             }
             self.roster().reserve.lifts[i] = lift;
@@ -324,6 +342,7 @@ mod tests {
             target: start,
             order: 3,
             phase: Phase::Descending,
+            interruption: None,
             departure: departure::Playback::Unavailable,
         };
         (m, member, lift, body, header)
@@ -383,6 +402,29 @@ mod tests {
         body.set_damage_flags(&mut m, 0).unwrap();
         m.put_u8(header.addr + ObjectHeader::FLAGS.offset, DELETE);
         assert!(lift.verify(&m, &member).is_err());
+    }
+
+    #[test]
+    fn interrupted_descent_identifies_a_blocker_or_unexpected_motion() {
+        let (mut m, member, mut lift, body, _) = passenger();
+        assert!(lift.checked_step(&m, lift.start).unwrap().is_some());
+        assert!(lift.interruption.is_none());
+        // Put the existing biped in the path of a different passenger.
+        let mut other = lift;
+        other.unit += 1;
+        for (i, p) in lift.start.into_iter().enumerate() {
+            m.put_f32(body.addr + guest_layout::Object::BOUND_CENTER.offset + 4 * i as u32, p);
+        }
+        assert!(other.checked_step(&m, other.start).unwrap().is_none());
+        let blocked = serde_json::to_value(other).unwrap();
+        assert_eq!(blocked["interruption"]["reason"], "blocked");
+        assert_eq!(blocked["interruption"]["object"], member.unit);
+        let mut displaced = lift.start;
+        displaced[0] += 2.;
+        assert!(lift.checked_step(&m, displaced).unwrap().is_none());
+        let stop = serde_json::to_value(lift).unwrap();
+        assert_eq!(stop["interruption"]["reason"], "displaced");
+        assert_eq!(stop["interruption"]["observed"][0], displaced[0]);
     }
 
     #[test]

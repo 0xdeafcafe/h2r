@@ -180,13 +180,28 @@ fn final_approach(mut route: Route, floor: f32, dir: i8) -> Route {
     route
 }
 
-// OBJECT_SET_TRANSFORM retains velocity. Zero it before each put so an
-// unpiloted vehicle cannot accumulate downwards speed through approach.
+// Reset both representations. Otherwise the next physics step copies
+// accumulated fall speed back and the hull descends into its passengers.
 pub(in super::super) async fn put(cx: &Cx, p: ShipPut) -> Result<(), RpcError> {
+    let object = p.object;
     zero_velocity(cx, p.object).await?;
     ship::put_ship(cx, p)
         .await
-        .map_err(|e| unavailable(e.to_string()))
+        .map_err(|e| unavailable(e.to_string()))?;
+    stop_component(cx, object).await
+}
+
+pub(super) async fn stop_component(cx: &Cx, object: u32) -> Result<(), RpcError> {
+    let still = cx.entry().esp.wrapping_sub(12);
+    cx.call(
+        GuestCall::new(guest_layout::points::PROJECTILE_COMPONENT_SYNC.base)
+            .eax(object)
+            .ebx(still)
+            .args([0, 1, 0, 0, 0]),
+    )
+    .await
+    .map_err(|e| unavailable(format!("transport component velocity: {e:?}")))?;
+    Ok(())
 }
 
 pub(super) async fn zero_velocity(cx: &Cx, object: u32) -> Result<(), RpcError> {
@@ -629,6 +644,43 @@ mod tests {
                     if t == 165 { assert_eq!(p, end); }
                 }
                 assert!(pass.flights.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn hover_stops_the_rigid_body_after_a_successful_placement_only() {
+        use guest_layout::{entry::{EntryFuture, Regs, Ret, testing}, points};
+        for placed in [false, true] {
+            let mut m = FakeGuest::new();
+            let units = fake::datums::<objects::Header>(&mut m, 0x2_0000, 8);
+            m.put_u32(global::OBJECTS.base, units.array.addr);
+            let (id, header) = fake::push(&mut m, &units);
+            m.map(0x3_0000, 0x1000);
+            header.set_body(&mut m, 0x3_0000).unwrap();
+            header.set_kind(&mut m, objects::VEHICLE).unwrap();
+            let object = id.raw();
+            let entry = move |cx: Cx| -> EntryFuture {
+                Box::pin(async move {
+                    let pose = ShipPut { object, at: [630., 56., 23.], forward: [0., 1., 0.] };
+                    assert_eq!(put(&cx, pose).await.is_ok(), placed);
+                    Ok(Ret::new(0, 0))
+                })
+            };
+            let run = testing::run(&entry, m, Regs::default(), |_, _| Regs {
+                eax: u32::from(placed),
+                ..Regs::default()
+            });
+            assert_eq!(run.result, Ok(Ret::new(0, 0)));
+            assert_eq!(run.calls.len(), if placed { 3 } else { 2 });
+            assert_eq!(run.calls[0].target, points::OBJECT_SET_VELOCITY.base);
+            assert_eq!(run.calls[1].target, points::OBJECT_SET_TRANSFORM.base);
+            if placed {
+                let sync = &run.calls[2];
+                assert_eq!(sync.target, points::PROJECTILE_COMPONENT_SYNC.base);
+                assert_eq!(sync.eax, Some(object));
+                assert_eq!(sync.ebx, run.calls[0].ecx);
+                assert_eq!(&sync.args[..], &[0, 1, 0, 0, 0]);
             }
         }
     }

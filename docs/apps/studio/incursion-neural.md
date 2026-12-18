@@ -289,17 +289,11 @@ A dune west of the launch offers a jump beside a [sand-capped shelf](../../../cr
 
 About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. Two stone supports follow the grade beneath the switchback. A guard light marks the turn and a downlight marks the lookout entrance. Recessed lights frame the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
 
-The eastern reef tapers towards the water. In the [opening cove](../../../crates/apps/studio/src/director/live/place/kit/landscape/cove.rs), the first dry sample along the outer headland anchors a rock spur. Two smaller stones step down into the surf, leaving the central beach open.
+In the [opening cove](../../../crates/apps/studio/src/director/live/place/kit/landscape/cove.rs), the first dry sample on the outer headland anchors a spur. Two smaller stones step down into the surf. The [southern cliffs](../../../crates/apps/studio/src/director/live/place/kit/landscape.rs) rise to staggered crests that vary with the seed while their bases stay clear of the route.
 
-A lone sentry covers the eastern turn at the foot of the switchback. With eight or more mainland defenders, two sentries cover the landing from opposite sides. The dismount lane between them stays clear.
+The eastern reef tapers towards the water. A sentry covers the turn at the foot of the switchback. With eight or more mainland defenders, sentries flank the dismount lane on both sides.
 
-On both ends of the crossing, a pair of tyre marks leads inland from the water.
-The tracks bend gently across the dry sand and fade out before the foam.
-They change the blend of surface materials and leave the driving surface level.
-
-The [beach exit cliffs](../../../crates/apps/studio/src/director/live/place/kit/landscape.rs)
-rise from broad shoulders to staggered, narrow crests on the south side.
-The upper profile varies with the seed while the foot of the cliff stays clear of the route.
+At both ends of the crossing, paired tyre marks bend inland across the sand and fade before the foam. They change the surface blend and leave the driving surface level.
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. `checks.sea_drive.turnaround` checks the wheel tracks and body clearance as the driver backs east off the saddle, turns between the two cover rocks and drives home. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 

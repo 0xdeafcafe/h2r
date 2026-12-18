@@ -411,12 +411,14 @@ the approach permits it. The ramp can receive troops at any checked
 formation post within nine units of the drop axis.
 
 `native.reinforcement.lifts` tracks each actor and unit from `start`
-through its current `target` to `ground`. Phase is `descending`,
+through its current `target` to `ground`. A sent seat counts deployment
+at the hull. Phase is `descending`,
 `released` or `interrupted`. Release hands off to native physics 1.75
 units above the ramp.
 
-Check `lift_error` and actor positions for a
-failed descent. A sent seat counts deployment at the hull.
+An interrupted descent records `interruption.reason`. A `blocked` step
+includes the blocking `object` handle. Both `blocked` and `displaced`
+include the observed position. For `unavailable`, check `lift_error`.
 
 `native.reinforcement` also reports `pace`, `wave`, `actors`, `alive`, `pod`,
 `pursuit`, `ordered`, `interceptors`, `pursuit_error`, `pending` and `error`.
