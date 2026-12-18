@@ -53,8 +53,8 @@ pub(super) fn dress(
         (205., 2.8, 2.6),
     ] {
         let (sin, cos) = (angle + rng.range(-14., 14.)).to_radians().sin_cos();
-        let reach = rng.range(0.7, 0.93);
-        let (span, rise) = (span * rng.range(0.65, 1.35), rise * rng.range(0.7, 1.35));
+        let reach = rng.range(0.72, 0.86);
+        let (span, rise) = (span * rng.range(0.65, 1.), rise * rng.range(0.7, 1.35));
         // The rib is sheared: x leans back by 0.37 units per unit of y.
         let (a, b) = (reach * cos, reach * sin);
         let (x, y) = (rx - 0.37 * d * b + w * a, ry + d * b);
@@ -119,7 +119,11 @@ pub(super) fn dress(
             let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
             (x - ax - t * dx).hypot(y - ay - t * dy) < 10.
         });
+        // Leave the grove north of the lookout's cove (studio's scenery
+        // pass plants a pair at local x -7..-5, y 41..47) open.
+        let grove = (-13. ..=1.).contains(&x) && (35. ..=53.).contains(&y);
         if a.hypot(b) < 1.5
+            || grove
             || (x - cx).hypot(y - cy) < 15.
             || near_trail
             || clusters.iter().any(|c| (c[0] - x).hypot(c[1] - y) < 14.)

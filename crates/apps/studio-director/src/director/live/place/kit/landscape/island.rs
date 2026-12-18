@@ -590,9 +590,9 @@ mod tests {
             };
             dress(&layout, &mut kit, &layout.ground().unwrap()).unwrap();
             // Six batches on the 64 wu island; a larger one adds the camp
-            // cover and the ridge and beach stone, and
+            // cover and the ridge and beach stone, and its plain's cover
+            // clusters come as one more batch when any fit.
             let larger = crate::director::live::place::ground::island_sides([byte; 8]) > 2;
-            // Cover clusters on its plain come as one more batch when any fit.
             let extra = kit.items.len() - 6;
             assert!(if larger { (2..=3).contains(&extra) } else { extra == 0 }, "{extra}");
             assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));

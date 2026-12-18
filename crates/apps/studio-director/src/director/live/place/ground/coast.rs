@@ -503,7 +503,7 @@ fn ridge_profile(
     let e2 = b1 + 0.03 + 0.17 * lee + 0.06 * slump;
     let w2 = 0.05 + 0.05 * lee;
     let b2 = e2 + w2;
-    let apron = (0.13 + 0.1 * slump) * ease((q + 0.3 - 0.06 * slump) / (0.3 + e1));
+    let apron = (0.09 + 0.08 * slump) * ease((q + 0.3 - 0.06 * slump) / (0.3 + e1));
     let lower = 0.36 * ease((q - e1) / w1);
     let bench = 0.06 * ease((q - b1) / (e2 - b1));
     let upper = 0.4 * ease((q - e2) / w2);
@@ -607,12 +607,14 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
         + (grow / 16.) * (6. + 6. * relief) * ridge;
     // Low rises break the larger island's plain: hummocks up to a unit
     // and a half, beyond the landing frame. The camp's margin is reserved
-    // below and its trail graded over them.
+    // below and its trail graded over them. The glade west of the ridge,
+    // where studio plants a grove, stays level.
     let rise = rise
         + if grow > 0. {
             let swell = value(631, [x / 9.5, y / 8., cut]);
             let knoll = value(637, [x / 4.5 + 3., y / 4., relief]);
-            (1.15 * ease((swell - 0.05) / 0.6) + 0.35 * knoll.max(0.)) * ease((y - 28.) / 6.)
+            let glade = window(x, -16., -12., 0., 4.) * window(y, 32., 36., 52., 56.);
+            (1.15 * ease((swell - 0.05) / 0.6) + 0.35 * knoll.max(0.)) * ease((y - 28.) / 6.) * (1. - glade)
         } else {
             0.
         };
