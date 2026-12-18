@@ -19,22 +19,22 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
             .ok_or_else(|| format!("missing terrain below the strand at {x},{y}"))
     };
 
-    // The clipped nose stops west of the landing line at u=85.5. Keep
-    // the same dip in all three sections so every exposed joint is planar.
+    // Break the nose into two oblique facets. The sand catches on a
+    // narrow ridge above the broad shoulder, back from the landing line.
     let at = anchor(81.5, 79.5)?;
     let dip = rng.range(0.10, 0.16);
     let outline = [
         [-2.6, -0.12],
-        [-0.95, -0.92],
-        [0.96, -0.73],
-        [1.72, -0.34],
-        [1.54, 0.56],
-        [-1., 0.98],
+        [-0.75, -0.98],
+        [0.99, -0.75],
+        [1.62, -0.06],
+        [0.86, 0.68],
+        [-1.35, 0.96],
     ];
     let ring = |scale: f32, h: f32| {
         let mut points = outline.map(|[x, y]| {
-            let u = scale * x + (1. - scale) * 0.63;
-            let v = scale * y - (1. - scale) * 0.05;
+            let u = scale * x + (1. - scale) * 0.42;
+            let v = scale * y - (1. - scale) * 0.12;
             [u, side * v, h + dip * u - 0.08 * v]
         });
         if side < 0. {
@@ -44,14 +44,14 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
     };
     let mut toe = ring(1., -0.45);
     bury_toe(ground, at, &mut toe)?;
-    let mut shelf = loft(at, [toe, ring(0.93, 0.62), ring(0.66, 0.92)], &warm);
+    let mut shelf = loft(at, [toe, ring(0.68, 0.35), ring(0.21, 0.97)], &warm);
     shelf.faces[1].material = roles.resolve("role:ground.sand")?;
-    // Two pieces of the seaward break, deliberately tucked against the
-    // low end. Leave the opposite end clear to step out of cover.
+    // Keep one broken piece at the low end. The little wet stone
+    // nestles under the nose, clear of the dry sidestep behind it.
     let hulls = vec![
         shelf,
         fragment(&mut rng, ground, anchor(79.4, 80.)?, 0.97, 0.53, &warm)?,
-        fragment(&mut rng, ground, anchor(80.4, 80.6)?, 0.49, 0.24, &wet)?,
+        fragment(&mut rng, ground, anchor(82.65, 79.9)?, 0.49, 0.34, &wet)?,
     ];
     kit.items.push(site::Instance {
         id: format!("{}.dune_shelf:0", kit.prefix),
@@ -98,6 +98,19 @@ mod tests {
                     .unwrap();
                 assert_eq!(batch.hulls.len(), 3);
                 assert_eq!(batch.hulls[0].faces[1].material, BEACH_SAND);
+                // Seen from the wash the nose should recede towards
+                // a small sand catch, with the wet chip at its foot.
+                let shelf = &batch.hulls[0];
+                let extent = |ring: &[[f32; 3]]| {
+                    ring.iter().fold([f32::INFINITY, f32::NEG_INFINITY], |[a, b], p| {
+                        [a.min(p[0]), b.max(p[0])]
+                    })
+                };
+                let [left, tip] = extent(&shelf.faces[1].ring);
+                assert!(tip - left < 1.1 && tip < layout.x + 82.4);
+                let [_, toe] = extent(&shelf.faces[0].ring);
+                assert!(toe > tip + 0.8);
+                assert!(extent(&batch.hulls[2].faces[1].ring)[1] > tip);
                 let foot = |u, v| {
                     let y = layout.side() * v;
                     let z = (layout.ground_height(u, y) * Z_UNITS).round() / Z_UNITS;

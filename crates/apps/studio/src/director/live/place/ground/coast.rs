@@ -342,6 +342,7 @@ fn beach_wear(x: f32, y: f32, ripple: f32, stone: f32) -> f32 {
 }
 
 mod headland;
+mod landing;
 
 /// A split ridge runs down to a hook of sand on the east. Only the approach
 /// and the two neighbouring equipment pads have a prescribed grade.
@@ -422,6 +423,7 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let sand = sand * (1. - 0.73 * shoulder);
     let gravel = gravel.max(-0.25 + shoulder * (0.36 - 0.2 * crag));
     let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, crag]);
+    let (sand, gravel) = landing::sediment([x, y, z], cut, sand, gravel);
     let wear = beach_wear(x, y, ripple, stone) * ease((z - SEA_LEVEL - 0.85) / 0.55);
     let sand = sand * (1. - 0.38 * wear);
     let gravel = gravel.max(0.27 * wear - 0.25);

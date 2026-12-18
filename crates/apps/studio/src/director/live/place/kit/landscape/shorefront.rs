@@ -29,6 +29,23 @@ pub(super) fn fragment(
     rise: f32,
     mat: &str,
 ) -> Result<site::Hull, String> {
+    fractured(rng, ground, at, span, rise, mat, Exposure::Beach)
+}
+
+enum Exposure {
+    Beach,
+    WestBank,
+}
+
+fn fractured(
+    rng: &mut Stream,
+    ground: &Ground,
+    at: [f32; 3],
+    span: f32,
+    rise: f32,
+    mat: &str,
+    profile: Exposure,
+) -> Result<site::Hull, String> {
     let (sin, cos) = (at[1].signum() * rng.range(-0.74, 0.96)).sin_cos();
     let depth = rng.range(0.44, 0.82);
     let lean = rng.range(-0.39, 0.39);
@@ -47,7 +64,22 @@ pub(super) fn fragment(
         })
     };
     let mut toe = ring(1., -0.5);
+    let before = toe[0][2];
     bury_toe(ground, at, &mut toe)?;
+    if let Exposure::WestBank = profile {
+        // The root sits high on the bank while the nose reaches the
+        // strand. Divide the full drop after burial, so both fractures
+        // follow the cliff down instead of leaving a tall vertical slab.
+        let low = -0.5 + (toe[0][2] - before) / rise;
+        let shoulder = rng.range(0.53, 0.59);
+        let top = rng.range(0.13, 0.26);
+        let band = |t, inset| ring(1. - inset * (1. - top), low + t * (0.94 - low));
+        return Ok(loft(
+            at,
+            [toe, band(0.28, 0.18), band(0.68, shoulder), ring(top, 0.94)],
+            mat,
+        ));
+    }
     let bevel = ring(rng.range(0.49, 0.64), 0.69);
     let crown = ring(rng.range(0.13, 0.26), 0.94);
     Ok(loft(at, [toe, ring(0.88, 0.16), bevel, crown], mat))
@@ -99,8 +131,16 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
     ] {
         hulls.push(shore_bed(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
     }
+    hulls.push(fractured(
+        &mut rng,
+        ground,
+        anchor(77., 71. + cut)?,
+        6.6,
+        1.65,
+        &warm,
+        Exposure::WestBank,
+    )?);
     for (u, v, span, rise, mat) in [
-        (77., 71. + cut, 6.6, 1.65, &warm),
         (81., 69., 2.4, 0.72, &wet),
         (182., 79., 6.8, 1.4, &warm),
         (178., 79. + 2. * cut, 3.7, 0.67, &wet),
@@ -241,6 +281,29 @@ mod tests {
         kit.items
             .retain(|i| i.id.starts_with("terrain.shorefront:"));
         (layout, kit)
+    }
+
+    #[test]
+    fn west_bank_breaks_across_the_full_drop_to_the_jump_runout() {
+        use pathfind::incursion::intersects;
+        for side in [Side::North, Side::South] {
+            for byte in [0, 128, 255] {
+                let (layout, kit) = coast(3, Environment::Seafront, side, byte);
+                let bed = &kit.items[0].hulls[4];
+                // Measure perpendicular to the tilted crown. A buried
+                // toe must not stretch the bottom band into a sheer wall.
+                let [a, b, c, d] = bed.planes[1];
+                let depth = |[x, y, z]: [f32; 3]| d - a * x - b * y - c * z;
+                let drop = depth(bed.faces[0].ring[0]);
+                assert_eq!(bed.faces.len(), 20);
+                for face in &bed.faces[2..] {
+                    let fraction = (depth(face.ring[0]) - depth(face.ring[3])) / drop;
+                    assert!((0.24..0.45).contains(&fraction), "{side:?} {byte}: {fraction}");
+                }
+                let at = |v| [layout.x + 85.5, layout.side() * v, agent_proto::hot::SHOAL_Z];
+                assert!(!intersects(&bed.planes, at(60.), at(80.), 0., 2.5, 1.5));
+            }
+        }
     }
 
     #[test]
