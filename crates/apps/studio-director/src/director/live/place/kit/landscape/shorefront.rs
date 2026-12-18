@@ -131,10 +131,12 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
     ] {
         hulls.push(shore_bed(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
     }
+    // Root it far enough west that its acute nose corner, widened by the
+    // wheel sweep, clears the jump runout at u=85.5.
     hulls.push(fractured(
         &mut rng,
         ground,
-        anchor(77., 71. + cut)?,
+        anchor(76.4, 71. + cut)?,
         6.6,
         1.65,
         &warm,
