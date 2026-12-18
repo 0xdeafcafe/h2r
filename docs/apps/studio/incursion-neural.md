@@ -293,7 +293,11 @@ The lookout bend has a broad downhill shoulder where drivers can steer back onto
 
 The eastern reef tapers towards the water. A sentry covers the turn at the foot of the switchback. With eight or more mainland defenders, sentries flank the dismount lane on both sides.
 
+On the seafront, wind exposes shingle along the shoulders of the dune jump. The crest stays pale and the scoured patches fade before the surf.
+
 At both ends of the crossing, paired tyre marks bend inland across the sand and fade before the foam. They change the surface blend and leave the driving surface level.
+
+A [drainage channel](../../../crates/apps/studio/src/director/live/place/ground/coast/headland.rs) cuts into the western bluff above the island landing. Two [rock crowns](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/crag.rs) step back from the edge.
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. `checks.sea_drive.turnaround` checks the wheel tracks and body clearance as the driver backs east off the saddle, turns between the two cover rocks and drives home. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 
@@ -303,15 +307,9 @@ Ocean water stays at world elevation 0 across slots and banks. The inland gorge 
 
 The [gorge](../../../crates/apps/studio/src/director/live/place/ground/environment.rs) has a drivable gravel bar below the west approach. Sand follows the shallows and breaks up on steep rock. On the far wall two tilted rock beds expose shelves above three groups of stones. The cut ends above the river, clear of the ford and driving line.
 
-The blockouts follow Ick brief
-`bfe84520e83ad98823c376f740ac421225e8d58a5920fc93f70211f47f6a3e4b`
-using the valley-landmarks, forerunner-architecture and forerunner-terrain
-articles. There are no approved cards.
+The blockouts follow Ick brief `bfe84520e83ad98823c376f740ac421225e8d58a5920fc93f70211f47f6a3e4b` using the valley-landmarks, forerunner-architecture and forerunner-terrain articles. There are no approved cards.
 
-The [facility](../../../crates/apps/studio/src/director/live/place/kit/human.rs)
-keeps the radio and deck controls on an older structure. Tents, service
-yards and cranes belong to unshaped fixtures. The opening lookout keeps
-its radio when the Director chooses the facility or terrace.
+The [facility](../../../crates/apps/studio/src/director/live/place/kit/human.rs) keeps the radio and deck controls on an older structure. Tents, service yards and cranes belong to unshaped fixtures. The opening lookout keeps its radio when the Director chooses the facility or terrace.
 
 The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
 seats up to ten native cedars and alders on dry ground off the routes.

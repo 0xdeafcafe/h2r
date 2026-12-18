@@ -19,6 +19,30 @@ fn dune_crest(u: f32, cut: f32) -> f32 {
     57.5 + 2. * cut + 0.08 * (u - 85.5).powi(2)
 }
 
+// On the seafront the drive bends across a broad exposed dune. Fine
+// stone shows through in the hollows between wind-blown tongues of sand.
+// The crest stays pale. Lower down the hollows merge into damp sand,
+// fading out before strand_paint takes over at the water's edge.
+fn seafront_sand(base: [u8; 4], [u, v, z]: [f32; 3], cut: f32) -> [u8; 4] {
+    let reach = window(u, 80., 85., 103., 109.)
+        * window(v, 41., 47., 78., 87.)
+        * ease((z - SEA_LEVEL - 0.2) / 0.4);
+    if reach == 0. || base[3] == 0 {
+        return base;
+    }
+    let crown =
+        window(u, 81.5, 84.5, 86.5, 89.) * window(v - dune_crest(u, cut), -4., -0.65, 0.65, 4.);
+    let bend = value(677, [u / 5.5, v / 7., 4. * cut]);
+    let run = v + 0.29 * (u - 96.) + 1.25 * bend;
+    let ripple = value(683, [u / 5., run / 2.1, 5. * cut]);
+    let hollow = ease(0.37 + 0.68 * ripple + 0.28 * bend);
+    let damp = ease((SEA_LEVEL + 1.56 - z + 0.26 * bend) / 0.96);
+    let tint = mix(0.31 * hollow, 0.17 + 0.21 * hollow, damp);
+    let [grass, grain, cliff, sand] = base;
+    let loss = (f32::from(sand) * reach * (1. - crown) * tint).round() as u8;
+    [grass, grain + loss, cliff, sand - loss]
+}
+
 // Studio material brief 6bdfd9ea182e, terrain article. Scuff the existing
 // gravel through grass and dry sand. Work at cell centres on both banks.
 pub(super) fn tyre_wear(
@@ -28,6 +52,11 @@ pub(super) fn tyre_wear(
     [u, v, z]: [f32; 3],
 ) -> [u8; 4] {
     let cut = f32::from(shape[5]) / 255.;
+    let base = if kind == Environment::Seafront {
+        seafront_sand(base, [u, v, z], cut)
+    } else {
+        base
+    };
     let (offset, reach, [x, y]) = match kind {
         Environment::Island if v >= ISLAND_V - ISLAND_HALF => {
             // Pick up the same axle width on dry sand. The tracks curve
@@ -312,6 +341,8 @@ fn beach_wear(x: f32, y: f32, ripple: f32, stone: f32) -> f32 {
     fade * (1. - ease(edge / width))
 }
 
+mod headland;
+
 /// A split ridge runs down to a hook of sand on the east. Only the approach
 /// and the two neighbouring equipment pads have a prescribed grade.
 pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
@@ -361,7 +392,8 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
         + hill * (3. + 2. * cut)
         + spur * (2. + relief);
     let reserve = court.max(lane);
-    let relief_z = (rise + 0.42 * stone + 0.23 * crag) * (1. - reserve);
+    let (offset, scree) = headland::weather(x, y, cut, relief);
+    let relief_z = (rise + 0.42 * stone + 0.23 * crag + offset) * (1. - reserve);
     // Hide the three outer seams under the sloping seabed. Across the
     // near edge the wheels transfer from one floor to the next at SHOAL_Z.
     let rim = ease((h - x.abs().max(y)) / 1.5);
@@ -371,6 +403,7 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let apron_z = mix(bed, SHOAL_Z, lane);
     let z = mix(bed, mix(apron_z, 2.5 + relief_z, strand), rim);
     let rock = ease(crown.max(tooth).max(spur * 0.7) * 1.65) * (1. - reserve);
+    let rock = rock * (1. - scree);
     let sand = 1. - ease((z - SEA_LEVEL - 1.1 + 0.16 * bend) / 1.15);
     let gravel = -0.38 + 0.32 * crag + 0.19 * stone;
     let ripple = value(241, [x / 6.8, (y + x * 0.18) / 3.2, cut]);
@@ -451,15 +484,23 @@ mod tests {
     }
 
     // Sample the four corners that the real patch painter reads, in
-    // world row order even on the mirrored bank, before either tyre pass.
-    fn bare_cell(site: &Layout, u: f32, y: f32) -> [u8; 4] {
+    // world row order even on the mirrored bank. The 00–11 diagonal
+    // gives the height at the cell centre before mesh quantisation.
+    fn cell(site: &Layout, u: f32, y: f32) -> ([u8; 4], f32) {
         use super::super::{SAMPLES, cell_weights};
         let mut cell = [[0.; 5]; SAMPLES + 2];
         cell[0] = site.sample(u, y);
         cell[1] = site.sample(u + 0.5, y);
         cell[SAMPLES] = site.sample(u, y + 0.5);
         cell[SAMPLES + 1] = site.sample(u + 0.5, y + 0.5);
-        cell_weights(&cell, 0)
+        (
+            cell_weights(&cell, 0),
+            0.5 * (cell[0][0] + cell[SAMPLES + 1][0]),
+        )
+    }
+
+    fn bare_cell(site: &Layout, u: f32, y: f32) -> [u8; 4] {
+        cell(site, u, y).0
     }
 
     #[test]
@@ -585,10 +626,65 @@ mod tests {
     }
 
     #[test]
+    fn seafront_scours_the_dune_shoulders_but_leaves_the_crest_and_surf_clear() {
+        for side in [Side::North, Side::South] {
+            for byte in [0, 128, 255] {
+                let shape = [byte; 8];
+                let site = Layout::destination(
+                    3,
+                    Design {
+                        kind: Kind::Shore,
+                        environment: Some(Environment::Seafront),
+                        side,
+                        shape: Some(shape),
+                        ..Design::default()
+                    },
+                );
+                let sample = |u, v| {
+                    let (base, z) = cell(&site, u - 0.25, site.side() * v - 0.25);
+                    let paint = tyre_wear(base, Environment::Seafront, shape, [u, v, z]);
+                    (base, paint)
+                };
+                // The broad apron visible between the two wheel paths.
+                let mut pale = 0;
+                let mut scoured = 0;
+                for u in half_steps(88., 99.5) {
+                    for v in half_steps(47., 64.5) {
+                        let (base, paint) = sample(u + 0.25, v + 0.25);
+                        assert_eq!((paint[0], paint[2]), (base[0], base[2]));
+                        let loss = base[3] - paint[3];
+                        assert_eq!(paint[1] - base[1], loss);
+                        pale += usize::from(loss <= 5);
+                        scoured += usize::from(loss > 45);
+                    }
+                }
+                assert!(
+                    pale > 20 && scoured > 100,
+                    "{side:?} {byte}: {pale} {scoured}"
+                );
+                let crest = dune_crest(85.25, f32::from(byte) / 255.);
+                let (base, paint) = sample(85.25, (crest * 2.).floor() * 0.5 + 0.25);
+                assert_eq!(paint, base);
+                // At a fixed wind exposure, darken towards the tide and
+                // give the wet strip back to the existing shingle layer.
+                let tint = |z| seafront_sand(base, [96., 74., z], f32::from(byte) / 255.);
+                assert!(tint(0.65)[1] > tint(2.)[1]);
+                assert_eq!(tint(SEA_LEVEL + 0.2), base);
+                for u in half_steps(80., 108.5) {
+                    for v in half_steps(87., 95.5) {
+                        let (base, paint) = sample(u + 0.25, v + 0.25);
+                        assert_eq!(paint, base);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn seafront_tracks_break_over_the_jump_and_turn_inland_on_both_banks() {
         use super::super::CELLS;
-        // The island departure shares the mainland heights and base
-        // paint, but its driver needs the straight line to sea.
+        // The island departure shares the mainland heights. Measure each
+        // set of tracks against the sand the vehicle actually drives on.
         for side in [Side::North, Side::South] {
             let site = |kind| {
                 Layout::destination(
@@ -619,7 +715,7 @@ mod tests {
                 for (i, (paint, trail)) in cells.enumerate().filter(|(_, (a, b))| a != b) {
                     let u = x - coast.x + (i % CELLS) as f32 * 0.5 + 0.25;
                     let v = coast.side() * (y + (i / CELLS) as f32 * 0.5 + 0.25);
-                    let base = bare_cell(&coast, u - 0.25, coast.side() * v - 0.25);
+                    let (base, z) = cell(&coast, u - 0.25, coast.side() * v - 0.25);
                     if trail != base.as_slice() {
                         assert!((93.5..98.5).contains(&u) && (13. ..91.).contains(&v));
                         assert_eq!(trail.iter().copied().map(u16::from).sum::<u16>(), 255);
@@ -629,6 +725,7 @@ mod tests {
                         }
                         marked = true;
                     }
+                    let base = seafront_sand(base, [u, v, z], 128. / 255.);
                     if paint == base.as_slice() {
                         continue;
                     }

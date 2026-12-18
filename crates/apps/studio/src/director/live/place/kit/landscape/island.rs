@@ -5,6 +5,7 @@
 
 mod abutment;
 mod cache;
+mod crag;
 mod signal;
 
 use super::shorefront::fragment;
@@ -328,9 +329,15 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     // down its near face to a broken reef. A separate low run curls round
     // the eastern sand hook, leaving both flat equipment sites untouched.
     let mut hulls = Vec::new();
+    for (u, v, span, rise, dip) in [
+        (-17., 13. + 2. * cut, 6., 6. + 2. * relief, 0.21),
+        (-20., 9., 6.7, 5., -0.13),
+    ] {
+        hulls.push(crag::bed(
+            &mut rng, &ground, anchor(u, v)?, span, rise, dip, &warm,
+        )?);
+    }
     for (u, v, span, rise, mat) in [
-        (-17., 13. + 2. * cut, 6., 6. + 2. * relief, &warm),
-        (-20., 9., 6.7, 5., &warm),
         (-13., 9., 5., 3.6, &warm),
         (-10., 6., 3.2, 3. + cut, &warm),
         (-21., 3., 5., 2.8, &warm),
