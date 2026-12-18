@@ -13,6 +13,13 @@ pub const fn incursion_defender_team(home: u8) -> u8 {
     if home == 0 { 2 } else { 0 }
 }
 
+/// Three ramp posts form a passing column when all three are staffed.
+/// Use the ordinal in the placement receipt (Marine 0, defenders 1..=count),
+/// independent of the physical squad bank or the vehicle a member boards.
+pub const fn incursion_in_transit(count: u8, ordinal: usize) -> bool {
+    count >= 9 && matches!(ordinal, 4 | 8 | 9)
+}
+
 /// Island and Seafront share one sea plane in Incursion world units.
 pub const SEA_LEVEL: f32 = 0.0;
 /// Local [west, inland, east, offshore] limits of the beach water.

@@ -11,6 +11,20 @@ const LOW_TICKS: u64 = 60;
 const BURST_TICKS: u64 = 360;
 const COOLDOWN: u64 = 300;
 
+// Keep the receipt index for comparing sightings across samples. The
+// Marine is already split off, so the first defender is post one.
+fn garrison(defenders: &[NativeActor]) -> impl Iterator<Item = (usize, &NativeActor)> {
+    defenders.iter().enumerate().filter(move |(i, _)| {
+        !agent_proto::hot::incursion_in_transit(defenders.len() as u8, i + 1)
+    })
+}
+
+pub(super) fn clean_win(roster: &[NativeActor]) -> bool {
+    roster.split_first().is_some_and(|(crew, defenders)| {
+        crew.alive && !defenders.is_empty() && garrison(defenders).all(|(_, d)| !d.alive)
+    })
+}
+
 // Only the offshore component of a published walk has these posts. The
 // physical site can differ from the visit number on a return.
 struct Crossing {
@@ -202,7 +216,7 @@ impl Tempo {
         // Compare stable slot ordinals in two verified receipts. Neither a
         // dead Marine nor distant fighting counts. We cannot assign kills.
         let mut nearby = 0;
-        for (i, actor) in defenders.iter().enumerate() {
+        for (i, actor) in garrison(defenders) {
             let slot = 1u16 << i;
             let [a, b, c] = actor.position;
             if actor.alive {
@@ -477,7 +491,7 @@ mod tests {
     }
 
     fn roster(down: usize) -> Vec<NativeActor> {
-        (0..=10)
+        (0..=pathfind::incursion::MAX_DEFENDERS)
             .map(|i| NativeActor {
                 id: NativeIdentity {
                     role: if i == 0 {
@@ -498,6 +512,30 @@ mod tests {
                 position: [10., 0., 0.],
             })
             .collect()
+    }
+
+    #[test]
+    fn passing_traffic_neither_blocks_a_clean_win_nor_earns_a_drop() {
+        for count in 1..=pathfind::incursion::MAX_DEFENDERS {
+            let mut actors = roster(0);
+            actors.truncate(count + 1);
+            let mut tempo = Tempo::default();
+            tempo.sample(&sample(0), vitality(1.), Some(&actors));
+            for (i, actor) in actors.iter_mut().enumerate().skip(1) {
+                actor.alive = !(count >= 9 && matches!(i, 4 | 8 | 9));
+            }
+            assert!(!clean_win(&actors));
+            assert_eq!(tempo.sample(&sample(6), vitality(1.), Some(&actors)), None);
+            assert_eq!(tempo.response, Pacing::Hold);
+            for actor in &mut actors[1..] {
+                actor.alive = !actor.alive;
+            }
+            assert!(clean_win(&actors));
+            actors[0].alive = false;
+            assert!(!clean_win(&actors));
+        }
+        assert!(!clean_win(&[]));
+        assert!(!clean_win(&roster(0)[..1]));
     }
 
     #[test]
@@ -524,7 +562,8 @@ mod tests {
             None
         );
         assert_eq!(
-            tempo.sample(&sample(330), vitality(1.), Some(&roster(9))),
+            // Posts 7, 10 and 11. Posts 8 and 9 are in transit.
+            tempo.sample(&sample(330), vitality(1.), Some(&roster(11))),
             Some("nearby_defender_losses")
         );
         assert_eq!(
@@ -540,7 +579,7 @@ mod tests {
             Pacing::Relief
         );
         for tick in (336..=396).step_by(6) {
-            tempo.sample(&sample(tick), vitality(0.1), Some(&roster(9)));
+            tempo.sample(&sample(tick), vitality(0.1), Some(&roster(11)));
         }
         assert_eq!(
             tempo.next(Pacing::Hold, false, true, true, true),

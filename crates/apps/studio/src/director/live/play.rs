@@ -1185,10 +1185,8 @@ impl Run {
         } = next;
         let signals = self.director.as_ref().map(Director::signals).unwrap_or_default();
         let clean = why == "earned_exit" && self.native_encounter.as_ref()
-            .and_then(|e| e.roster.as_deref()?.split_first())
-            .is_some_and(|(crew, enemies)| {
-                crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
-            });
+            .and_then(|e| e.roster.as_deref())
+            .is_some_and(tempo::clean_win);
         let died = std::mem::take(&mut self.died_since_reveal);
         let earned = clean || self.tempo.response == Pacing::Reward;
         let island_visit = self.tempo.landed();

@@ -1,6 +1,7 @@
 //! A Marine holds the approach behind the player entering the ramp.
 //! The game owns their perception and movement. A binding is no proof of travel.
 use super::*;
+use agent_proto::hot::incursion_in_transit as in_transit;
 use agent::hot::region::{
     FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, RAMP_START, environment, formation, profile,
 };
@@ -578,12 +579,6 @@ fn sentries_watch_the_arrival_fork_while_guards_face_the_crest() {
         assert!(yaw.cos() < 0.);
         assert_eq!(yaw.sin().signum(), y.signum());
     }
-}
-
-// Three physically connected ramp posts form a passing column. They are
-// accounted for in the population budget but never required for a clear.
-fn in_transit(count: u8, i: usize) -> bool {
-    count >= 9 && matches!(i, 4 | 8 | 9)
 }
 
 fn garrison(count: u8) -> u8 {

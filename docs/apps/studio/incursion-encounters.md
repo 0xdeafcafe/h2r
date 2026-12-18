@@ -47,7 +47,7 @@ On a hill or territory a living player must occupy the marked volume.
 A defender within 24 world units of the centre on this sample or the preceding
 occupied sample establishes contact.
 
-The loss count covers the whole squad, including losses caused by the Marine.
+The loss count covers the garrison, including losses caused by the Marine.
 For example, defeating one guard in the hill and backing away leaves one
 of two marks. Doing the same at a territory leaves zero. Defeating every
 defender completes either challenge without a trip back to an empty marker.
@@ -113,8 +113,10 @@ also resumes travel, even if the player retreats along the same ramp.
 Three seconds out of contact end the search. Troops above the disconnected
 stores cannot follow the player onto that floor.
 
-The three transit members can fight on contact. Their deaths contribute
-neither to objective progress nor to the trigger for another Phantom.
+The three transit members can fight on contact. The game and Director
+exclude the same posts from objective progress, Phantom triggers and
+nearby loss bursts. Clearing the garrison with the Marine alive earns
+a clean win even if the convoy drives away.
 
 On a first visit with ten or more enemies the Director can give them
 a westbound Ghost route. The host checks the launch floor, vehicle and
