@@ -93,7 +93,7 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x25db60, Sig::new(&[], 0, RetKind::Al), thunk_25db60).replaces_guest(),
     Entry::new(0x26b230, Sig::new(&[Reg::Ecx, Reg::Edi], 0, RetKind::Eax), thunk_26b230).replaces_guest(),
     // The written senses (docs/engine/sim-ai/ai-boundary.md, lane 3); the thunks are in `sense` at the end of the file.
-    // `25bcb0` and `25bcf0` are not `replaces_guest`: `25d020` under them holds two named gaps.
+    // `25bcb0` and `25bcf0` run through `25d020`. Their guest entries stay available.
     // `25d670` is not hooked: it answers a guest pointer into the prop or track array, which the Rust
     // copy cannot give; it is a two-copy reader (the lifted copy runs, `f25d670` serves the ports).
     // `249c20` and `249d60` read the bsp's sound tables and their two clusters only: a hook calls
@@ -813,12 +813,6 @@ pub fn f25d690(cx: &AiCx, reference: u32) -> Obs {
         return Obs::Prop(prop);
     }
     Obs::Track(track)
-}
-
-/// `25d690` of a null record, as retail's `25d020` calls it when the reference was found there: the
-/// zero page reads kind 0 (the row's word `+6` is not 1) and track slot 0.
-fn f25d690_null(_cx: &AiCx) -> Obs {
-    if l2::kind_row(0, 0x25d690).0 == 1 { Obs::Prop(0) } else { Obs::Track(0) }
 }
 
 /// The `0x6c` bytes `25d020` copies of an observation block (the block and the two bytes after it).
@@ -1924,7 +1918,7 @@ pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handl
 /// `25d020` (stack 0 an actor, stack 1 an object, stack 2 a word `mode`, stack 3 a prop reference or none,
 /// stack 4 unread, stack 5 a second reference or none): the actor takes notice of a reference to an
 /// object. With none for the reference the actor's own (`25d810`, made if it has none; none: false). A
-/// reference below state 1 is first noticed (`25c230`, at its `+0x1a` level, 2 when it was none) and
+/// reference below state 1 is first noticed (`25c230`, at the source's `+0x1a` level, 2 without a source) and
 /// is `fresh`; one at state 1 or 2 goes straight to the end. A reference whose actor may notice
 /// (`25da40`) goes to state 3 when fresh (`25c860`); then, with no second reference, one whose
 /// observation is older than this tick has its view and the actor's (`2640c0`, `2641c0`) look at it
@@ -1935,10 +1929,9 @@ pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handl
 /// the point kept. With `mode` 2 the unit is told (`25b620`, the fresh flag). A track ends with the
 /// reference's score at `+0x3c` (`265d30`). True, but for the none case.
 ///
-/// With `other` set, the observation of the record the prologue kept (`25d690`) is compared with this
+/// With `other` set, the source's observation (`25d690`) is compared with this
 /// reference's: a newer one is copied over it (`0x6c` bytes), the track takes its direction (`+0x94`)
-/// and the reference's range (`+0x28`) is the eye's distance to the point. The prologue's record is
-/// null when `reference` was none, so retail reads the zero page there: kind 0, track slot 0.
+/// and the reference's range (`+0x28`) is the eye's distance to the point.
 pub async fn f25d020(
     cx: &mut AiCx<'_>,
     actor: Handle,
@@ -1947,10 +1940,10 @@ pub async fn f25d020(
     reference: u32,
     other: u32,
 ) -> bool {
-    let given = reference != NONE;
+    // [esp+94h] is slot 5 before saving ebx and edi, slot 3 after those pushes.
+    let level = if other != NONE { u32::from(l2::prop_ref(cx.ai, other).o1a() as u16) } else { 2 };
     let mut reference = reference;
-    let level = if given { u32::from(l2::prop_ref(cx.ai, reference).o1a() as u16) } else { 2 };
-    if !given {
+    if reference == NONE {
         reference = f25d810(cx, object, actor, true).await;
         if reference == NONE {
             return false;
@@ -1972,16 +1965,12 @@ pub async fn f25d020(
                 f25c860(cx, reference).await;
             }
             if other != NONE {
-                // Retail reads the second observation through the record pointer its prologue
-                // kept, which is null when the reference was found here: the zero page.
-                let again = if given { f25d690(cx, reference) } else { f25d690_null(cx) };
+                let again = f25d690(cx, other);
                 if again != obs && (rd32(again.bytes(cx.ai), 0) as i32) > (rd32(obs.bytes(cx.ai), 0) as i32) {
                     let block = obs_block(cx.ai, again);
                     set_obs_block(cx.ai, obs, &block);
                     if track != NONE {
-                        // `25d740` of the same record: its track's block at `+0x94`.
-                        let from = if given { f25d740(cx, reference) } else { Some(0) };
-                        if let Some(from) = from {
+                        if let Some(from) = f25d740(cx, other) {
                             let dir = l2::rd_vec(l2::track_block(l2::track(cx.ai, from)), 0x94);
                             l2::wr_vec(l2::tb(cx, track), 0x94, dir);
                         }

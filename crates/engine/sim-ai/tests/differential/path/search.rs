@@ -69,7 +69,11 @@ pub(super) struct Record {
 
 /// The level: one walkable sector, a square of side 40 round the origin, its four vertices and the links
 /// between them, and one hint of kind 3 (which no leg reads).
-pub(super) fn level(f: &mut Fixture) {
+pub(super) fn sector(f: &mut Fixture) {
+    // No moving frames are attached to a static pathfinding sector.
+    for entry in 0..sim_ai::records::PathRefs::COUNT as i32 {
+        f.ai.path_refs.set_object(entry, u32::MAX);
+    }
     let mut e = Block::new(ELEMENT, 0x60);
     e.u32(0, 1);
     e.u32(4, SECTORS);
@@ -119,6 +123,13 @@ pub(super) fn level(f: &mut Fixture) {
     let mut g = Block::new(0x0046_86c4, 4);
     g.u32(0, u32::MAX);
     g.put(f);
+}
+
+/// Path smoothing can search for nearby objects even in an empty level.
+/// A zero head points back to slot zero. Both lists must end at NONE.
+pub(super) fn level(f: &mut Fixture) {
+    sector(f);
+    super::objects::lists(f, &[]);
 }
 
 /// The state: awake, the goal 10 units east, no hash entries, and `records` from the first.

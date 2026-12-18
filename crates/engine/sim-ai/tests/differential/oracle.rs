@@ -48,6 +48,8 @@ const BLOCKS: u32 = STACK - 0x1000;
 /// An argument word of this high half and a slot below it stands for the guest pointer to that
 /// record of the prop reference array: the retail functions that take the record, not its handle.
 pub const PROP_REF_RECORD: u32 = 0xfeed_0000;
+/// The structure tag pointer written by AiTags::write_guest for sound queries.
+pub const SOUND_BSP: u32 = 0xfeec_0000;
 /// Where the entry's own pointer blocks go (a callout's blocks reuse [`BLOCKS`]).
 const ENTRY_BLOCKS: u32 = STACK - 0x1800;
 /// The tick rate both sides run at.
@@ -148,6 +150,7 @@ fn lay_objects(m: &mut Ram<'_>, heap: &mut u32, table: &mut ObjectTable) {
 struct Lifted {
     code: Original,
     ram: FlatMemory,
+    heap: u32,
 }
 
 impl Lifted {
@@ -185,7 +188,7 @@ impl Lifted {
         for (at, bytes) in &f.raw {
             m.write_bytes(*at, bytes).unwrap_or_else(|e| panic!("seed the guest block at {at:#x}: {e:?}"));
         }
-        let mut l = Self { code: image.original(), ram };
+        let mut l = Self { code: image.original(), ram, heap: word + 4 };
         l.put(ai, rng);
         l
     }
@@ -223,6 +226,9 @@ impl Lifted {
         for w in out.regs.iter_mut().chain(out.stack.iter_mut()) {
             if *w >> 16 == PROP_REF_RECORD >> 16 {
                 *w = data + (*w & 0xffff) * 0x3c;
+            } else if *w == SOUND_BSP {
+                *w = Ram(&mut self.ram).word(sim_collision::layout::ACTIVE_STRUCTURE);
+                assert_ne!(*w, 0, "missing structure for a sound query");
             }
         }
         let mut at = [0u32; MEMS];
@@ -255,6 +261,17 @@ impl Lifted {
 
     /// Runs the lifted function at `addr` with `args`, its pointer blocks read back into `args`.
     fn run(&mut self, addr: u32, args: &mut Args) -> Ret {
+        // The game normally constructs the arena before 25c170. Supply
+        // its allocate(size) slot only. The original creates the array
+        // headers, bitmaps and pointers and chooses all three capacities.
+        const ALLOCATE: u32 = 0xfffe_0010;
+        if addr == 0x25c170 {
+            let manager = bump(&mut self.heap, 8);
+            let mut m = Ram(&mut self.ram);
+            m.write_bytes(0x0051_0c2c, &manager.to_le_bytes()).expect("arena");
+            m.write_bytes(manager, &(manager + 4).to_le_bytes()).expect("vtable");
+            m.write_bytes(manager + 4, &ALLOCATE.to_le_bytes()).expect("allocate slot");
+        }
         let (put, at) = self.place(args, BLOCKS);
         let (regs, stack) = (put.regs, put.stack);
         assert!(self.ram.load(STACK, &HARNESS_EXIT.to_le_bytes()));
@@ -276,6 +293,16 @@ impl Lifted {
                 let sp = cpu.gpr[4];
                 let words: Vec<String> = (0..64).map(|i| format!("{:x}", Ram(&mut self.ram).word(sp + 4 * i))).collect();
                 panic!("the lifted body at {addr:#x} ran past {STEPS} steps at {:#x}; stack {words:?}", cpu.eip);
+            }
+            if addr == 0x25c170 && cpu.eip == ALLOCATE {
+                let sp = cpu.gpr[4];
+                let m = Ram(&mut self.ram);
+                let size = m.word(sp + 4);
+                assert!(size > 0 && size <= RAW_BASE - self.heap.next_multiple_of(16));
+                cpu.gpr[0] = bump(&mut self.heap, size);
+                cpu.eip = m.word(sp);
+                cpu.gpr[4] += 8;
+                continue;
             }
             step(&mut self.code, &mut cpu, &mut self.ram).unwrap_or_else(|e| panic!("the lifted body at {addr:#x}: {e}"));
         }
@@ -318,6 +345,19 @@ impl Host for LiftedHost {
 }
 
 fn entry_of(addr: u32) -> Option<Entry> {
+    // This inner helper runs through its callers in the game. Exercise the
+    // independent source and destination arguments directly in the oracle.
+    if addr == 0x25d020 {
+        use sim_ai::entry::{RetKind, Sig};
+        return Some(Entry::new(addr, Sig::new(&[], 6, RetKind::Al), |cx, args| {
+            Box::pin(async move {
+                Ret::al(sim_ai::perception::f25d020(
+                    cx, sim_world::Handle::from_raw(args.stack(0)), args.stack(1),
+                    args.stack(2) as i16, args.stack(3), args.stack(5),
+                ).await)
+            })
+        }));
+    }
     sim_ai::all_entries().into_iter().flat_map(|(_, e)| e.iter()).find(|e| e.addr == addr).copied()
 }
 
@@ -336,6 +376,16 @@ fn drive<T>(f: impl Future<Output = T>) -> T {
 fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     let Some(entry) = entry_of(c.addr) else { return false };
     let name = format!("{module}: {:?} ({:#x})", c.name, c.addr);
+    // A gap can panic before the result assertions that name the case.
+    struct Context<'a>(&'a str);
+    impl Drop for Context<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                eprintln!("differential case: {}", self.0);
+            }
+        }
+    }
+    let _context = Context(&name);
     let seeded = || {
         let mut f = Fixture::new();
         (c.seed)(&mut f);
@@ -345,7 +395,22 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     let mut f = seeded();
     let mut o = Lifted::seeded(image, &mut f);
     let mut oargs = c.args.clone();
+    let arena = o.heap;
     let oret = o.run(c.addr, &mut oargs);
+    if c.addr == 0x25c170 {
+        // Pool::new includes data_make_valid. The game separates allocation
+        // from validation, which seeds the salt from the array name. Check
+        // the newly allocated headers before running that lifted step.
+        use sim_ai::entry::Reg;
+        use sim_ai::guest::at;
+        for field in [at::PROPS, at::PROP_REFS, at::TRACKS] {
+            let m = Ram(&mut o.ram);
+            let header = m.word(field);
+            assert!((arena..o.heap).contains(&header), "{name}: missing new array");
+            assert_eq!(m.word(header + 0x38), 0, "{name}: occupied new array");
+            o.run(0x16b790, &mut Args::none().with_reg(Reg::Eax, header));
+        }
+    }
     let (mut oai, mut orng) = (Ai::new(), Rng::new(0));
     o.take(&mut oai, &mut orng);
     let oobjects = o.objects();
@@ -377,12 +442,16 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     for cmp in c.compare {
         match cmp {
             Cmp::Ret => {
-                // A `bool` return is `al`; the rest of `eax` is whatever the body last held.
-                let mask = if entry.sig.ret == sim_ai::entry::RetKind::Al { 0xff } else { u32::MAX };
-                // xmm0 is a return only for a float function; elsewhere it holds what the body last
-                // computed (`1e1500` leaves its 0.1 lift constant there).
-                let float = |r: &Ret| if entry.sig.ret == sim_ai::entry::RetKind::Float { r.float.to_bits() } else { 0 };
-                assert_eq!((pret.eax & mask, float(&pret)), (oret.eax & mask, float(&oret)), "{name}: the return");
+                // Compare every bit of the declared return. For example, 249d60
+                // returns a distance in xmm0 and can leave a cluster index in eax.
+                use sim_ai::entry::RetKind;
+                let bits = |r: &Ret| match entry.sig.ret {
+                    RetKind::Float => r.float.to_bits(),
+                    RetKind::Al => r.eax & 0xff,
+                    RetKind::Eax => r.eax,
+                    RetKind::None => panic!("{name}: asked for the return of a void function"),
+                };
+                assert_eq!(bits(&pret), bits(&oret), "{name}: the return");
             }
             Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
             Cmp::Raw => {

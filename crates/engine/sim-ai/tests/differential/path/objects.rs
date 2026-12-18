@@ -16,7 +16,7 @@ use sim_ai::case::{Case, Cmp, Fixture, RAW_BASE};
 use sim_collision::layout::{ACTIVE_STRUCTURE, COLLIDEABLE_ARRAY, COLLIDEABLE_HEADS, OTHER_ARRAY, OTHER_HEADS, STRUCTURE_BSP};
 use sim_collision::synth::{Portals, Reference, References};
 
-use super::search::{BSP, ELEMENT, Record, STATE, args, level, pad_masks, state};
+use super::search::{BSP, ELEMENT, Record, STATE, args, pad_masks, sector, state};
 use crate::seed;
 
 /// The BSP walk's one node, the leaf table and the structure's leaf pointer.
@@ -67,7 +67,7 @@ fn structure(f: &mut Fixture) {
 }
 
 /// The reference lists: the objects in the collideable one (`bb050`'s list bit 1), nothing in the other.
-fn lists(f: &mut Fixture, objects: &[(sim_world::Handle, [f32; 3])]) {
+pub(super) fn lists(f: &mut Fixture, objects: &[(sim_world::Handle, [f32; 3])]) {
     let refs = References {
         clusters: vec![
             objects
@@ -132,7 +132,7 @@ fn record(next: u16, tag: u32, point: [f32; 3], leg: u16) -> Record {
 
 /// The level, its collision structure, and the request: awake, the goal east, the records from the first.
 fn request(f: &mut Fixture, first: [f32; 3], records: &[Record], objects: &[[f32; 3]]) {
-    level(f);
+    sector(f);
     state(f, true, 10.0, 0, 0.0, records);
     pad_masks(f);
     // The point the first leg ends at (`+0x9c`, the sector at `+0xc`).
