@@ -170,6 +170,41 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         id: format!("{}.shorefront:1", kit.prefix),
         hulls,
     });
+
+    // Break the grass bank at either end of the grove. The high bed
+    // screens a parked vehicle on the flat. The smaller joint emerges
+    // from the steep return behind the alder and points down the dune.
+    let mut hulls = vec![
+        shore_bed(
+            &mut rng,
+            ground,
+            anchor(57.5, 21.5)?,
+            3.5,
+            1.65 + 0.45 * relief,
+            &warm,
+        )?,
+        shore_bed(
+            &mut rng,
+            ground,
+            anchor(79.5, 29.5)?,
+            2.15,
+            1.13 + 0.37 * cut,
+            &warm,
+        )?,
+    ];
+    for (u, v, span, rise, mat) in [
+        (55.2, 20.5, 1.54, 1.15, &warm),
+        (59.8, 21.1, 1.39, 0.85, &wet),
+        (61.1, 20.6 - 0.6 * cut, 0.69, 0.38, &warm),
+        (81., 28.6, 1.07, 0.81, &warm),
+        (81.6, 27.8 + 0.4 * relief, 0.54, 0.33, &wet),
+    ] {
+        hulls.push(fragment(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
+    }
+    kit.items.push(site::Instance {
+        id: format!("{}.shorefront:2", kit.prefix),
+        hulls,
+    });
     Ok(())
 }
 
@@ -208,9 +243,10 @@ mod tests {
         ] {
             let (layout, kit) = coast(4, env, side, byte);
             let batches = &kit.items;
-            assert_eq!(batches.len(), 2);
+            assert_eq!(batches.len(), 3);
             assert_eq!(batches[0].hulls.len(), 16);
             assert_eq!(batches[1].hulls.len(), 14);
+            assert_eq!(batches[2].hulls.len(), 7);
             for h in &batches[1].hulls[8..11] {
                 for &[x, y, z] in h.faces.iter().flat_map(|f| &f.ring) {
                     assert!(x > layout.x + 105.1 && y * layout.side() > 80.);
@@ -289,6 +325,47 @@ mod tests {
         for side in [Side::North, Side::South] {
             let (layout, kit) = coast(2, Environment::Island, side, 128);
             check_outcrop(&layout, &kit);
+        }
+    }
+
+    #[test]
+    fn bluff_screens_a_vehicle_clear_of_the_grove_and_dune_on_both_banks() {
+        use crate::director::terrain::Z_UNITS;
+        use pathfind::incursion::{blocks_walk, intersects};
+
+        for side in [Side::North, Side::South] {
+            for (env, byte) in [
+                (Environment::Island, 0),
+                (Environment::Seafront, 128),
+                (Environment::Island, 255),
+            ] {
+                let (layout, kit) = coast(2, env, side, byte);
+                let foot = |u, v| {
+                    let y = layout.side() * v;
+                    let z = (layout.ground_height(u, y) * Z_UNITS).round() / Z_UNITS;
+                    [layout.x + u, y, z]
+                };
+                let bluff = &kit.items[2].hulls;
+                let park = foot(57.5, 16.);
+                let bank = foot(57.5, 23.);
+                // The main bed breaks a driver-height sightline. Leave room
+                // to drive out and walk across the flat towards the beach.
+                assert!(intersects(&bluff[0].planes, park, bank, 1.2, 0., 0.));
+                for h in bluff {
+                    let drive = |a, b| !intersects(&h.planes, a, b, 0., 2.5, 1.5);
+                    assert!(drive(park, foot(85.5, 16.)));
+                    assert!(!blocks_walk(&h.planes, foot(54., 17.5), foot(88., 17.5)));
+                    for u in [85.5, 89.5, 96.] {
+                        assert!(drive(foot(u, 0.), foot(u, 38.)));
+                    }
+                    // Same conservative canopy cylinder as scenery::seat_on.
+                    for [x, y, z] in [foot(70., 20.), foot(79., 21.)] {
+                        assert!(h.planes.iter().any(|&[a, b, c, d]| {
+                            a * x + b * y + c * z + c.min(0.) * 12. > d + 4. * a.hypot(b)
+                        }));
+                    }
+                }
+            }
         }
     }
 

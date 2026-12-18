@@ -3,6 +3,7 @@
 //! The eastern cantilever points back over the sheltered landing. The
 //! natural headland opposite it stays taller, with sky between the two.
 
+mod abutment;
 mod cache;
 
 use super::shorefront::fragment;
@@ -203,6 +204,10 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
     parts
 }
 
+// The run and walking heights also set the cut of the stone bearings.
+const LOWER: ([f32; 2], [f32; 2]) = ([1.5, 26.51], [2.5, 7.75]);
+const UPPER: ([f32; 2], [f32; 2]) = ([11.89, 26.51], [11.4, 8.37]);
+
 // Two flights share a sloping turn on the seaward side of the gallery.
 // The lower one starts flush with the saddle and passes under the glazed
 // cantilever. The upper one lands between the rear pier and the core.
@@ -233,12 +238,12 @@ fn access(at: [f32; 3], side: f32) -> (Vec<site::Hull>, [site::Hull; 2]) {
     };
     // Let each sloped slab run slightly under the landing. At the outer
     // slots the two independently translated end planes can round apart.
-    let lower = [1.5, 26.51];
-    let upper = [11.89, 26.51];
+    let (lower, lower_z) = LOWER;
+    let (upper, upper_z) = UPPER;
     let landing = [26.5, 28.9];
     let structure = vec![
-        deck(flight(SHELL, [3., 5.5], lower, [2.5, 7.75], 0.6)),
-        deck(flight(SHELL, [8.5, 11.], upper, [11.4, 8.37], 0.6)),
+        deck(flight(SHELL, [3., 5.5], lower, lower_z, 0.6)),
+        deck(flight(SHELL, [8.5, 11.], upper, upper_z, 0.6)),
         deck(turn(SHELL, landing, [3., 7.75, 5.5, 7.75], 0.6)),
         deck(turn(SHELL, landing, [5.5, 7.75, 8.5, 8.37], 0.6)),
         deck(turn(SHELL, landing, [8.5, 8.37, 11., 8.37], 0.6)),
@@ -493,6 +498,8 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     });
     let mut fittings = cache::fittings(centre, side);
     fittings.extend(lights);
+    // Pack the two bearings alongside the lights to keep the six batches.
+    fittings.extend(abutment::stone(&ground, centre, side, &warm)?);
     kit.items.push(site::Instance {
         id: format!("{}.island_cache:0", kit.prefix),
         hulls: fittings,
