@@ -13,6 +13,8 @@
 //	forge-screenshots    capture the Forge player guide
 //	repro-mm-hopper      Clanker Doubles matchmaking on a local Live server
 //	readme-art           the README header and gameplay WebPs (scripts/readme-art.sh)
+//	incursion-run        one neural Incursion run, start to extraction, judged
+//	incursion-suite      incursion-run on the three fixed seeds
 package main
 
 import (
@@ -47,6 +49,10 @@ func main() {
 		code = runReproMMHopper(args)
 	case "readme-art":
 		code = runReadmeArt(args)
+	case "incursion-run":
+		code = runIncursionRun(args)
+	case "incursion-suite":
+		code = runIncursionSuite(args)
 	default:
 		usage()
 	}
@@ -54,6 +60,6 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "h2-agentdrive h3-mp-check|h3-showcase|h1-opening-contacts|wait-socket|h1-boot-landing|h1-turret-crate-check|theater-e2e|forge-screenshots|repro-mm-hopper|readme-art")
+	fmt.Fprintln(os.Stderr, "h2-agentdrive h3-mp-check|h3-showcase|h1-opening-contacts|wait-socket|h1-boot-landing|h1-turret-crate-check|theater-e2e|forge-screenshots|repro-mm-hopper|readme-art|incursion-run|incursion-suite")
 	os.Exit(2)
 }

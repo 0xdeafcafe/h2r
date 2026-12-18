@@ -19,7 +19,8 @@ Leave that run under the companion's control.
 
 `h2 play --level incursion --seed N` fixes the Director's seed (0 to
 4294967295) for a reproducible run; without it the companion draws one.
-The log prints the seed, the game shows it on the pause screen and the
+The log prints the seed, the game shows it while GAME MENU (or a campaign
+pause) is open, and the
 [run summary](#finish-the-run) repeats it.
 
 For tests, `--incursion-force LIST` turns seed-gated features on for that
@@ -750,8 +751,9 @@ records the rung in the leg's `fallback`.
 | Native `capacity` trace row | A [pool snapshot](../../extensions/agent/agent-api-world.md#simpools) at the opening, crew start or refusal and objective completion. Compare map-local drops with changes in process-wide path searches and `render_effects.particles.skipped.capacity`. Renderer totals come from a separate read. Missing renderer data is null. |
 | Offline `journey` row | `index`, `signals`, `plan`, `report`, `policy`, `attempt`, `fallback`, `rejections` and `seam_checked`. The solver checks each join starting at the opening. If all four attempts fail, the slot falls back down the ladder (`fallback` names the rung); if that fails too, the call reports the causes. |
 | Live `proposal` trace row | Links the policy output to the observation and queued decision or refusal. A revision can replace the unseen proposal. |
-| Live `reveal` trace row | Names the actual published plan and source. If no proposal is ready or the upload is definitively refused, a checked reserve can open the exit. Look for `committed_by: "fallback"` in status. |
+| Live `reveal` trace row | Names the actual published plan and source. `geometry` is the published place's report (road `waypoints`, `entry`, `yard`, `exit`, `checks`); the `canyon` row carries the opening's. If no proposal is ready or the upload is definitively refused, a checked reserve can open the exit. Look for `committed_by: "fallback"` in status. |
 | Live `fallback` trace row | One per failed or used fallback rung: `index`, `rung`, `design`, `stage` and `error`. |
+| Live `crew_activated` and `crew_retired` rows | A native crew started for `index`, and its host confirmed retirement (the next join, or the extraction for destination 4). |
 
 Offline `compose` returns top-level `counts`. Live status and `reveal` rows
 use `journey_counts` for the same cumulative totals.
@@ -774,6 +776,48 @@ The connection points, four destination slots, building parts and
 control rules remain shared. The original forms follow Studio brief
 `723de5383bf16760cbc73f9bbee1a3da9fddffa8fc14a8e5fc9a11973fe9df8f`
 with article guidance only and no approved cards.
+
+## Test it
+
+`scripts/agent-drive incursion-run` plays one whole run with no player and
+judges it. It starts `h2 play --level incursion --seed N --offline` with the
+companion, follows the Director's `incursion.jsonl` and drives `player.0`
+over the agent socket. In a lab job it adds `--lab-companion`.
+
+```sh
+scripts/agent-drive incursion-suite --h2 target/debug/h2 --out /tmp/inc
+scripts/agent-drive incursion-run --seed 7 --force island,causeway --out /tmp/inc7
+```
+
+The suite runs seed 20 with `warthog`, seed 42, and seed 7 with
+`island,causeway`, one game each, and writes `suite.json`.
+
+| Step | How the harness does it |
+|---|---|
+| Walk | `player.bot` plays the seat on a route along each place's road `waypoints`, over the [live mesh](../../live/bots/navigation/bots-navigation.md#the-live-mesh). A skipped waypoint is a `stuck` finding. With no progress it teleports to the waypoint and logs a `teleport` finding. `--drive route` uses `input.route` and teleports instead. |
+| Warthog | `sim.unit.enter` seat `warthog_d`, then `input.pad` steering. An 8-second stall moves the vehicle to the next point. It gets out at destination 1. |
+| Encounters | It waits for each crew and watches it move, then the bot fights through the yard and deck for up to 150 seconds. An objective left undone is an `objective_not_taken` finding. `--god` turns the god cheat on. |
+| Finish | Walks to the pickup and boards the Pelican with `sim.unit.enter`, else stands in the zone. |
+
+`--record FILE` records `--record-ticks` (default 1,800, 60 seconds) with game
+sound from the end of the arrival, through `scripts/agent-hook record`
+with `H2_AUDIO_CLOCK=logical` and `H2_MIX_THREAD=0`. `report.json` lists
+the bot's `findings`: deaths, stuck spots, teleports and objectives left.
+
+Each run writes `report.json`, `game.log` and four captures per place to
+`--out`. It exits 1 when any check fails:
+
+| Check | Passes when |
+|---|---|
+| `destinations_published` | A `reveal` row for destinations 1 to 4 |
+| `encounters_started`, `encounters_stopped` | `crew_activated` and `crew_retired` for each |
+| `squads_moved_on_live_ground` | A live crew member inside the place moved 1.5 units |
+| `director_kept_running` | No failed or stopped `end` row and no exhausted fallbacks |
+| `extraction_offered`, `summary_with_seed` | An `extraction` row, and a `summary` with the run's seed |
+| `seed_on_game_menu` | Start shows the seed line (`seed_line`); closing GAME MENU hides it |
+| `four_views_per_place` | Four captures at the opening and each destination |
+
+Code: [incursion.go](../../../scripts/agentdrive/incursion.go).
 
 ## Not verified
 
