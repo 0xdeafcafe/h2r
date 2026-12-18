@@ -202,7 +202,10 @@ pub(super) fn surface(
     let point_bar = window(u, 53., 66., 72. + 5. * cut, 88.);
     let hook = window(u, 121., 132. + 4. * cut, 137., 148.);
     let scoop = window(u, 137., 148., 151. + 4. * relief, 165.);
-    let eddy = value(583 + 6 * alt as u32, [u / 5.5, 1. + 2. * cut, relief]);
+    // The launch lane's wash and elbow keep the common eddy; the free
+    // shore takes the island leg's own.
+    let tidal = value(583, [u / 5.5, 1. + 2. * cut, relief]);
+    let eddy = if alt > 0. { value(589, [u / 5.5, 1. + 2. * cut, relief]) } else { tidal };
     let shore = 5. + 8. * bight + 6. * point_bar - 6. * hook
         + 7. * scoop
         + 2.5 * eddy
@@ -218,7 +221,7 @@ pub(super) fn surface(
     // both wheel tracks (94.5..97.5) on the unbroken centre grade.
     let tongue = 1.5 * window(u, 90., 92., 92., 94.5);
     let wash =
-        (lane * shoulder * (4.8 + 0.8 * eddy) + tongue).min(5.6) * window(v, 72., 86., 87., far);
+        (lane * shoulder * (4.8 + 0.8 * tidal) + tongue).min(5.6) * window(v, 72., 86., 87., far);
     let t = ((v + wash - toe) / (bottom - toe)).clamp(0., 1.);
     let tide = mix(ease(t), t, 0.6 * lane);
     let mut z = mix(BED, SHOAL_Z, tide);
@@ -287,7 +290,7 @@ pub(super) fn surface(
     // them away. Leave the wheel tracks and the waterline undisturbed.
     let drive = window(u, 81., 84., 103., 105.);
     let blown = drive * window(v, 38., 53., 78., 84.);
-    let wind = blown * (0.53 * v + 0.28 * (u - 96.) + 0.68 * eddy + 4. * cut).sin();
+    let wind = blown * (0.53 * v + 0.28 * (u - 96.) + 0.68 * tidal + 4. * cut).sin();
     let flanks = window(u, 88., 90., 103., 105.) * ease(((u - 96.).abs() - 1.5) / 3.5);
     z += 0.02 * wind * flanks * ease((v - 72.) / 4.);
 
@@ -304,7 +307,7 @@ pub(super) fn surface(
     // and sweeps back towards the terrace across the next two units.
     let turn = window(u, 105.5, 106., 106., 108. + 0.5 * cut);
     let run = (v - 68. + 0.5 * turn).max(0.);
-    let shoulder = 0.7 + (3.4 + 0.6 * eddy) * window(u, 105.5, 108. + cut, 109., 113.);
+    let shoulder = 0.7 + (3.4 + 0.6 * tidal) * window(u, 105.5, 108. + cut, 109., 113.);
     let curve = run.min(shoulder);
     let bank = BED - 0.5 - 0.25 * (run - curve + 0.5 * curve * curve / shoulder);
     // At the stones the 1:4 slope meets almost level wet sand. Round
@@ -331,9 +334,9 @@ pub(super) fn surface(
     // tongues over the turf. Bias only the mixed cells, retaining the
     // slope mask and fading out before the road palette and dune crest.
     let fringe = drive * window(v, 32., 36., 49., 54.);
-    let gust = (1.45 * eddy + 0.37 * ripple + 0.48 * stone).clamp(-1., 1.);
+    let gust = (1.45 * tidal + 0.37 * ripple + 0.48 * stone).clamp(-1., 1.);
     let sand = sand + fringe * gust * sand * (1. - sand);
-    let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone + wind, ripple, eddy]);
+    let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone + wind, ripple, tidal]);
     // At the wash the tidal gravel already takes its share of the sand.
     // Add wind-scoured seams only above that band.
     let dry = ease((z - SEA_LEVEL - 0.8) / 0.42);
@@ -970,8 +973,9 @@ mod tests {
     #[test]
     fn seafront_tracks_break_over_the_jump_and_turn_inland_on_both_banks() {
         use super::super::CELLS;
-        // The island departure shares the mainland heights. Measure each
-        // set of tracks against the sand the vehicle actually drives on.
+        // The island departure shares the launch's heights (its free shore
+        // is its own). Measure each set of tracks against the sand the
+        // vehicle actually drives on.
         for side in [Side::North, Side::South] {
             let site = |kind| {
                 Layout::destination(
@@ -991,20 +995,29 @@ mod tests {
             let mut launch_tiles = 0;
             for patch in coast.ground().unwrap() {
                 let launch = island.iter().find(|p| p.at == patch.at).unwrap();
-                assert_eq!(patch.heights, launch.heights);
                 assert_eq!(patch.materials, launch.materials);
                 let [x, y] = patch.at.map(|c| (c * 32) as f32);
+                let lane = |c: usize| (COAST_LAUNCH[0]..=COAST_LAUNCH[1]).contains(&(x - coast.x + c as f32 * 0.5));
+                // The swept tracks run from 83.5; a cell's paint reads its
+                // neighbours' slope, so stop half a unit short of the lane's end.
+                let inner = |c: usize| (83. ..COAST_LAUNCH[1] - 0.5).contains(&(x - coast.x + c as f32 * 0.5));
+                for r in 0..=CELLS {
+                    for c in (0..=CELLS).filter(|&c| lane(c)) {
+                        assert_eq!(patch.z(c, r), launch.z(c, r), "launch height at {:?} {c},{r}", patch.at);
+                    }
+                }
                 let mut marked = false;
                 let cells = patch
                     .weights
                     .chunks_exact(4)
                     .zip(launch.weights.chunks_exact(4));
-                for (i, (paint, trail)) in cells.enumerate().filter(|(_, (a, b))| a != b) {
+                for (i, (paint, trail)) in cells.enumerate().filter(|(i, (a, b))| a != b && inner(i % CELLS)) {
                     let u = x - coast.x + (i % CELLS) as f32 * 0.5 + 0.25;
                     let v = coast.side() * (y + (i / CELLS) as f32 * 0.5 + 0.25);
                     let (base, z) = cell(&coast, u - 0.25, coast.side() * v - 0.25);
-                    if trail != base.as_slice() {
-                        assert!((93.5..98.5).contains(&u) && (13. ..91.).contains(&v));
+                    // West of the launch the island leg's point is its own ground.
+                    if u >= COAST_LAUNCH[0] && trail != base.as_slice() {
+                        assert!((93.5..98.5).contains(&u) && (13. ..91.).contains(&v), "trail at {u},{v}: {trail:?} {base:?}");
                         assert_eq!(trail.iter().copied().map(u16::from).sum::<u16>(), 255);
                         assert!(trail[1] > base[1] && trail[2] == base[2]);
                         if v < 32. {
@@ -1093,18 +1106,23 @@ mod tests {
     }
 
     #[test]
-    fn rocky_points_frame_the_same_open_strand_on_both_coasts() {
+    fn rocky_points_frame_an_open_strand_on_both_coasts() {
         for byte in [0, 128, 255] {
             let strand = |kind, u, v| surface(kind, [byte; 8], [u, v], [0.; 3], [BED; 5]);
             for (u, v) in [(68., 67.), (188., 77.)] {
                 let [z, sand, rock, _, _] = strand(Environment::Seafront, u, v);
                 assert!(z > SEA_LEVEL + 3. && rock >= 0.8 && sand < 0.2);
             }
+            // The island leg's shore is its own, but the launch lane is the
+            // same on both and neither strand dips under the shoal.
             for u in half_steps(64., 192.) {
                 for v in half_steps(68., 96.) {
                     let sample = strand(Environment::Seafront, u, v);
-                    assert_eq!(sample, strand(Environment::Island, u, v));
-                    assert!(sample[0] >= SHOAL_Z);
+                    let island = strand(Environment::Island, u, v);
+                    if (COAST_LAUNCH[0]..=COAST_LAUNCH[1]).contains(&u) {
+                        assert_eq!(sample, island, "{u},{v}");
+                    }
+                    assert!(sample[0] >= SHOAL_Z && island[0] >= SHOAL_Z);
                 }
             }
             // Sand remains dominant across the entire approach, even
