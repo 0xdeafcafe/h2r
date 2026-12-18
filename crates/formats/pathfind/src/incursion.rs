@@ -1,12 +1,17 @@
-//! The fixed flights, road joins and beach patrols in the Incursion starter.
+//! The fixed flights, road joins, beach patrols and island camps in the
+//! Incursion starter.
 //! Each strip has its own physical surface rows. No static leaf or MOPP
 //! points at these rows.
 use crate::{corridor, generate};
 use tags::{collision::Bsp, pathfinding::PathfindingData};
 
 mod beach;
+mod camp;
 pub mod environment;
-pub use beach::{BEACHES, BEACH_OFFSETS, Beach, beach, beach_index, beach_posts, beach_quads};
+pub use beach::{
+    BEACHES, BEACH_OFFSETS, Beach, CROSSING_POST, beach, beach_index, beach_posts, beach_quads,
+};
+pub use camp::{CAMP_HALF, CAMP_OFFSET, CAMP_Z, CAMPS, camp, camp_index, camp_posts, camp_quads};
 
 pub type Quad = [[f32; 3]; 4];
 
@@ -15,7 +20,9 @@ pub type Quad = [[f32; 3]; 4];
 pub const OFFSETS: [i32; 10] = [23, -23, 34, -34, 48, -48, 56, -56, 62, -62];
 pub const FLIGHTS: usize = 4 * OFFSETS.len();
 pub const JOINS: u8 = 4;
-const PAIRS: usize = JOINS as usize + BEACHES;
+/// Island zones after the mainland flights: every beach, then every camp.
+pub const PATROLS: usize = BEACHES + CAMPS;
+const PAIRS: usize = JOINS as usize + PATROLS;
 pub const LIVE_SURFACES: usize = FLIGHTS * 5 + PAIRS * 2;
 
 /// Local x of the approach turn, foundation elevation and ramp rise.
@@ -310,6 +317,12 @@ pub fn append(bsp: &mut Bsp) -> Result<(), String> {
             rows.extend(beach_quads(index, y)?);
         }
     }
+    // The camps follow every beach, so the beach rows keep their places.
+    for index in 1..=4 {
+        for y in BEACH_OFFSETS {
+            rows.extend(camp_quads(index, y)?);
+        }
+    }
     corridor::append_quads(bsp, &rows, 0)?;
     Ok(())
 }
@@ -344,6 +357,7 @@ pub fn tables(bsp: &Bsp, checksum: u32) -> Result<PathfindingData, String> {
         join(&pf, index)?;
         for y in BEACH_OFFSETS {
             beach(&pf, index, y)?;
+            camp(&pf, index, y)?;
         }
         for y in OFFSETS {
             flight(&pf, index, y)?;

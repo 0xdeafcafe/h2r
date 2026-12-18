@@ -651,8 +651,8 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
         &pad.vertices[..prefix.vertices.len()],
         prefix.vertices.as_slice()
     );
-    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 224);
-    assert_eq!(pad.edges.len(), prefix.edges.len() + 764);
+    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 240);
+    assert_eq!(pad.edges.len(), prefix.edges.len() + 820);
     let pf = round_trip(&tables(&pad, 19).unwrap());
     let mut used = std::collections::HashSet::new();
     for index in 1..=4 {
@@ -757,6 +757,57 @@ fn incursion_beaches_have_one_local_portal_and_mirrored_posts_after_the_roads() 
     assert_eq!(used.len(), 16);
 }
 
+#[test]
+fn incursion_camps_follow_every_beach_with_one_portal_on_the_patch_seam() {
+    use pathfind::incursion::{
+        BEACHES, CAMP_Z, append, beach, camp, camp_index, camp_posts, tables,
+    };
+    let mut pad = level();
+    let first = pad.surfaces.len() + 208 + 2 * BEACHES;
+    append(&mut pad).unwrap();
+    let pf = round_trip(&tables(&pad, 19).unwrap());
+    for (i, y) in [(0, 56), (5, -56), (1, 23), (2, i32::MIN)] {
+        assert!(camp_index(i, y).is_none());
+        assert!(camp_posts(i, y).is_err());
+        assert!(camp(&pf, i, y).is_err());
+    }
+    let mut used = std::collections::HashSet::new();
+    for i in 1..=4 {
+        for y in [56, -56] {
+            let b = beach(&pf, i, y).unwrap();
+            let c = camp(&pf, i, y).unwrap();
+            let ordinal = camp_index(i, y).unwrap();
+            assert_eq!(c.surfaces.map(usize::from), [first + 2 * ordinal, first + 2 * ordinal + 1]);
+            assert!(b.sectors.iter().chain(&c.sectors).all(|&s| used.insert(s)));
+            // The quads meet on a patch seam and stay in one patch row.
+            let x = 352. + 256. * f32::from(i - 1);
+            assert_eq!(c.quads[0][1][0], x + 32.);
+            assert_eq!((c.quads[0][1][0] / 32.).fract(), 0.);
+            let side = y.signum() as f32;
+            let rows: Vec<_> = c.quads[0].iter().map(|q| (q[1] / 32.).floor()).collect();
+            assert!(rows.iter().all(|&r| r == (side * 416.5 / 32.).floor()), "{rows:?}");
+            // Guards stand on the seaward half, nearer the landing.
+            assert!(c.posts[0][1].abs() < c.posts[2][1].abs());
+            for (j, [u, v, z]) in c.posts.into_iter().enumerate() {
+                assert_eq!(z, CAMP_Z);
+                let q = c.quads[j % 2];
+                assert!(u > q[0][0] + 0.5 && u < q[1][0] - 0.5);
+                assert!(v > q[0][1] + 0.5 && v < q[3][1] - 0.5);
+                assert!(q.iter().all(|corner| corner[2] == z));
+            }
+            let cut = pf
+                .links
+                .iter()
+                .map(|l| [l.left_sector, l.right_sector] == c.sectors)
+                .collect::<Vec<_>>();
+            assert_eq!(cut.iter().filter(|&&c| c).count(), 1);
+            let broken = pathfind::trim::cut_links(&pf, &cut);
+            assert!(camp(&broken, i, y).is_err());
+            assert!(beach(&broken, i, y).is_ok());
+        }
+    }
+    assert_eq!(used.len(), 32);
+}
 #[test]
 fn corridor_refuses_guest_overflow_before_mutating_the_pad() {
     let mut pad = level();

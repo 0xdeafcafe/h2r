@@ -70,3 +70,8 @@ pub fn beach(pf: &PathfindingData, index: u8, y: i32) -> Result<Beach, String> {
         posts: beach_posts(index, y)?,
     })
 }
+
+/// On a peninsula one more guard holds the island end of the causeway
+/// from this post: the west alternate, nearer the spit, which runs in from
+/// the west. It is free whichever posts the patrol's sentries take.
+pub const CROSSING_POST: usize = 2;
