@@ -814,8 +814,10 @@ The suite runs seed 20 with `warthog`, seed 42, and seed 7 with
 | Finish | Walks to the pickup and boards the Pelican with `sim.unit.enter`, else stands in the zone. |
 
 `--record FILE` records `--record-ticks` (default 1,800, 60 seconds) with game
-sound from the end of the arrival, through `scripts/agent-hook record`
-with `H2_AUDIO_CLOCK=logical` and `H2_MIX_THREAD=0`. `report.json` lists
+sound after the arrival, through `scripts/agent-hook record` with
+`H2_AUDIO_CLOCK=logical` and `H2_MIX_THREAD=0`. The recorder holds the
+session, so the bot gets destination 1's route first and plays on while
+the recorder steps the game. `report.json` lists
 the bot's `findings`: deaths, stuck spots, teleports and objectives left.
 
 Each run writes `report.json`, `game.log` and four captures per place to

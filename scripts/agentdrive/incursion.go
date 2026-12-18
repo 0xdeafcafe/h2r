@@ -296,7 +296,6 @@ type incRun struct {
 	vehicle    string // the Warthog the player drives, while it does
 	pause      Obj    // the seed_on_game_menu check
 	findings   Arr    // what the bot did badly: stuck spots, deaths, fallbacks
-	recorder   chan error
 	objectives map[int]any
 }
 
@@ -353,14 +352,6 @@ func incRunOne(o *incOpts) bool {
 		}
 		if e := incRows(r.trace.rows, "extraction"); len(e) > 0 {
 			r.report["extraction"] = e[len(e)-1]
-		}
-	}
-	if r.recorder != nil {
-		select {
-		case err := <-r.recorder:
-			r.report["recording"] = Obj{"path": o.record, "error": fmt.Sprint(err)}
-		case <-time.After(2 * time.Minute):
-			r.report["recording"] = Obj{"path": o.record, "error": "still recording at the end of the run"}
 		}
 	}
 	r.report["findings"], r.report["objectives"] = r.findings, r.objectives
@@ -464,7 +455,7 @@ func (r *incRun) play() {
 	r.arrive()
 	r.capture(0)
 	r.pauseSeed()
-	r.startRecording()
+	r.recordClip()
 	for i := 0; i <= incDestinations; i++ {
 		r.travel(i)
 	}
@@ -1038,30 +1029,35 @@ func orArr(x any) any {
 	return x
 }
 
-// startRecording records the run with game sound (scripts/agent-hook
-// record) in the background, for --record-ticks.
-func (r *incRun) startRecording() {
+// recordClip records --record-ticks with game sound (scripts/agent-hook
+// record). The recorder claims the session and steps it, so other act
+// calls are refused while it runs: the bot gets destination 1's route
+// first and plays on as the recorder steps the game.
+func (r *incRun) recordClip() {
 	if r.o.record == "" {
 		return
 	}
+	place := r.places[0]
+	route := Arr{floats(vec(get(place, "yard"))...)}
+	for _, p := range vecs(orArr(opt(place, "to_deck"))) {
+		route = append(route, floats(p...))
+	}
+	route = append(route, floats(vec(get(place, "deck"))...))
+	r.call("player.bot", Obj{"on": true, "route": route, "engage": true, "within": 2.0, "stuck_seconds": 15})
 	hook := filepath.Join(os.Getenv("H2_SCRIPTS_DIR"), "agent-hook")
 	socket := r.o.socket
 	if socket == "" {
 		socket = filepath.Join(r.o.out, "agent.sock")
 	}
 	_ = os.MkdirAll(filepath.Dir(r.o.record), 0o755)
-	cmd := exec.Command(hook, "record", socket, r.o.record, "--ticks", strconv.Itoa(r.o.recordTicks))
-	log, _ := os.Create(filepath.Join(r.o.out, "record.log"))
-	cmd.Stdout, cmd.Stderr = log, log
-	r.recorder = make(chan error, 1)
-	if err := cmd.Start(); err != nil {
-		r.recorder <- err
-		return
-	}
 	r.logf("recording %d ticks to %s", r.o.recordTicks, r.o.record)
-	go func() {
-		err := cmd.Wait()
-		log.Close()
-		r.recorder <- err
-	}()
+	out, err := exec.Command(hook, "record", socket, r.o.record, "--ticks", strconv.Itoa(r.o.recordTicks)).CombinedOutput()
+	_ = os.WriteFile(filepath.Join(r.o.out, "record.log"), out, 0o644)
+	rec := Obj{"path": r.o.record, "ticks": r.o.recordTicks}
+	if err != nil {
+		rec["error"] = fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out)))
+	}
+	r.report["recording"] = rec
+	r.logf("recording done: %s", repr(rec))
+	_ = try(func() { r.call("player.bot", Obj{"on": false}) })
 }
