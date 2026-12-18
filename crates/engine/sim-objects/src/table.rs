@@ -708,12 +708,11 @@ impl ObjectTable {
             if records.next().is_some() || live != self.len() {
                 return Ok(false);
             }
-            let heap = match BlockPool::import(m) {
-                Ok(heap) => heap,
-                Err(HeapError::Fault(_)) => BlockPool::default(),
-                Err(HeapError::Corrupt(what)) => return Err(ImportError::Corrupt(what)),
-            };
-            Ok(self.heap == heap)
+            match self.heap.matches_import(m) {
+                Ok(same) => Ok(same),
+                Err(HeapError::Fault(_)) => Ok(self.heap == BlockPool::default()),
+                Err(HeapError::Corrupt(what)) => Err(ImportError::Corrupt(what)),
+            }
         })
     }
 

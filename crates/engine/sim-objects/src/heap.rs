@@ -84,9 +84,14 @@ pub struct BlockPool {
 impl PartialEq for BlockPool {
     /// State only: the dirty marks are not state.
     fn eq(&self, o: &Self) -> bool {
+        self.same_header(o) && self.blocks == o.blocks
+    }
+}
+
+impl BlockPool {
+    fn same_header(&self, o: &Self) -> bool {
         (self.addr, self.base, self.region, self.free, self.fixed, self.fill_gaps, self.stamped)
             == (o.addr, o.base, o.region, o.free, o.fixed, o.fill_gaps, o.stamped)
-            && self.blocks == o.blocks
     }
 }
 
@@ -183,6 +188,20 @@ impl BlockPool {
         Ok(pool)
     }
 
+    /// Compare a fresh guest walk with the stored blocks in address order.
+    /// Keep reading after a mismatch: a later fault or corrupt link changes
+    /// the result of an import. Never use the dirty-page hints here.
+    pub(super) fn matches_import<M: Mem + ?Sized>(&self, m: &M) -> Result<bool, HeapError> {
+        let mut header = Self::default();
+        let (lowest, highest) = header.read_header(m)?;
+        let mut same = self.same_header(&header);
+        let mut expected = self.blocks.iter();
+        Self::walk(m, lowest, highest, |at, block| {
+            same &= expected.next() == Some((&at, &block));
+        })?;
+        Ok(same && expected.next().is_none())
+    }
+
     /// [`Self::import`] done in place, for a pool read at an earlier time:
     /// the header in one read, then each block checked against the list the
     /// pool holds. A block header `unwritten` vouches for is not read; any
@@ -192,23 +211,14 @@ impl BlockPool {
     /// The result is what an import would give; the pool is clean after.
     /// An `Err` leaves it in an unspecified state, to be replaced.
     pub fn resync<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn crate::Unwritten) -> Result<(), HeapError> {
-        let addr = rd(m, HEAP)?;
+        let previous = self.addr;
+        let (lowest, highest) = self.read_header(m)?;
         self.clear_dirty();
-        if addr == 0 {
-            (self.addr, self.base, self.region, self.free) = (0, 0, 0, 0);
-            (self.fixed, self.fill_gaps, self.stamped) = (false, false, false);
+        if self.addr == 0 {
             self.blocks.clear();
             return Ok(());
         }
-        let mut head = [0u8; 0x40];
-        m.read_bytes(addr, &mut head)?;
-        let word = |off: u32| u32::from_le_bytes(head[off as usize..off as usize + 4].try_into().unwrap());
-        let flag = |off: u32| head[off as usize] != 0;
-        let moved = addr != self.addr;
-        (self.addr, self.base, self.region, self.free) = (addr, word(field::BASE), word(field::SIZE), word(field::FREE));
-        (self.fixed, self.fill_gaps, self.stamped) = (flag(field::FIXED), flag(field::FILL_GAPS), flag(field::STAMPED));
-        let (lowest, highest) = (word(field::LOWEST), word(field::HIGHEST));
-        if !moved && lowest == self.lowest() && highest == self.highest() {
+        if previous == self.addr && lowest == self.lowest() && highest == self.highest() {
             let listed = unwritten.written_pages().filter(|w| lowest == 0 || w.covers(lowest, highest - lowest + BLOCK_HEADER));
             let same = match listed {
                 Some(w) => self.check_listed(m, &w)?,
@@ -219,6 +229,30 @@ impl BlockPool {
             }
         }
         self.blocks.clear();
+        Self::walk(m, lowest, highest, |at, block| {
+            self.blocks.insert(at, block);
+        })
+    }
+
+    fn read_header<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(u32, u32), HeapError> {
+        let addr = rd(m, HEAP)?;
+        if addr == 0 {
+            (self.addr, self.base, self.region, self.free) = (0, 0, 0, 0);
+            (self.fixed, self.fill_gaps, self.stamped) = (false, false, false);
+            return Ok((0, 0));
+        }
+        let mut head = [0u8; 0x40];
+        m.read_bytes(addr, &mut head)?;
+        let word = |off: u32| u32::from_le_bytes(head[off as usize..off as usize + 4].try_into().unwrap());
+        let flag = |off: u32| head[off as usize] != 0;
+        (self.addr, self.base, self.region, self.free) = (addr, word(field::BASE), word(field::SIZE), word(field::FREE));
+        (self.fixed, self.fill_gaps, self.stamped) = (flag(field::FIXED), flag(field::FILL_GAPS), flag(field::STAMPED));
+        Ok((word(field::LOWEST), word(field::HIGHEST)))
+    }
+
+    fn walk<M: Mem + ?Sized>(
+        m: &M, lowest: u32, highest: u32, mut visit: impl FnMut(u32, Block),
+    ) -> Result<(), HeapError> {
         let (mut below, mut block) = (0u32, lowest);
         while block != 0 {
             if block <= below {
@@ -228,7 +262,7 @@ impl BlockPool {
             if down != below {
                 return Err(HeapError::Corrupt("a block's down link is not the block below it"));
             }
-            self.blocks.insert(block, Block { size, owner });
+            visit(block, Block { size, owner });
             (below, block) = (block, above);
         }
         if below != highest {

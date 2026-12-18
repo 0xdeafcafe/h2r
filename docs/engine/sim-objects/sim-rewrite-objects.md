@@ -704,7 +704,7 @@ The row seams' reads (`import_stores`, the tick's first read of
 (`import_world_objects_watched`, passed to `players_seam::enter_with`) go
 over the same watch as the callout's (`import_object_table_watched`). A debug
 build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
-import. `ObjectTable::matches_import` independently checks headers, bitmap, bodies and heap in slot order with reusable buffers.
+import. `ObjectTable::matches_import` checks headers, bitmap and bodies in slot order and walks every heap link in address order without rebuilding the block map.
 A mismatch builds a second table for `same_state` and per-record diagnostics.
 
 Refresh reads use scratch so a fault leaves the old record intact.

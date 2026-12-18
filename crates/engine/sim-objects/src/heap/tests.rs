@@ -164,6 +164,33 @@ fn a_saved_pool_decodes_to_itself() {
 }
 
 #[test]
+fn streamed_heap_comparison_keeps_mismatches_distinct_from_corrupt_lists_and_faults() {
+    let mut ram = guest(false, false, false);
+    let mut store = imported(&ram);
+    store.alloc(OWNERS, 0x20).unwrap();
+    store.alloc(OWNERS + 4, 0x20).unwrap();
+    store.scatter(&mut ram).unwrap();
+    assert_eq!(store.matches_import(&ram), Ok(true));
+
+    // Same list and same owner count, but a different owner. A bad link
+    // later in that list still has to report the original import error.
+    let first = store.lowest();
+    let last = store.highest();
+    put(&mut ram, first + 4, OWNERS + 8);
+    assert_eq!(store.matches_import(&ram), Ok(false));
+    put(&mut ram, last + 12, 0);
+    assert_eq!(store.matches_import(&ram).unwrap_err(), BlockPool::import(&ram).unwrap_err());
+    put(&mut ram, last + 12, first);
+    put(&mut ram, last + 8, 0x0080_0000);
+    let fault = store.matches_import(&ram).unwrap_err();
+    assert!(matches!(fault, HeapError::Fault(_)));
+    assert_eq!(fault, BlockPool::import(&ram).unwrap_err());
+    put(&mut ram, HEAP, 0);
+    assert_eq!(store.matches_import(&ram), Ok(false));
+    assert_eq!(BlockPool::default().matches_import(&ram), Ok(true));
+}
+
+#[test]
 fn no_global_is_no_pool_and_a_broken_list_is_named() {
     let ram = FlatRam::new(0x0041_0000, 0x0020_0000);
     assert!(!BlockPool::import(&ram).unwrap().is_loaded());
@@ -215,8 +242,10 @@ fn a_resync_in_place_equals_an_import() {
             }
             _ => {}
         }
+        assert_eq!(held.matches_import(&ram).unwrap(), held == imported(&ram), "before step {step}");
         held.resync(&ram, &crate::AnyWritten).unwrap();
         assert_eq!(held, imported(&ram), "step {step}");
+        assert!(held.matches_import(&ram).unwrap(), "after step {step}");
         assert!(!held.is_dirty());
         let base = before.base();
         let mut pages: Vec<u32> = (before.bytes().iter().zip(ram.bytes()).enumerate())
