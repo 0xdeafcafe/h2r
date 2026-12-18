@@ -180,16 +180,18 @@ fn slab(o: [f32; 3], inv: [f32; 3], min: [f32; 3], max: [f32; 3], far: f32) -> b
     let mut t0 = 0.0f32;
     let mut t1 = far;
     for k in 0..3 {
+        // A parallel ray on either face stays inside the closed slab.
+        // Sorting the products first would compare 0 * infinity (NaN).
+        if inv[k].is_infinite() {
+            if o[k] < min[k] || o[k] > max[k] {
+                return false;
+            }
+            continue;
+        }
         let a = (min[k] - o[k]) * inv[k];
         let b = (max[k] - o[k]) * inv[k];
-        let (a, b) = if a <= b { (a, b) } else { (b, a) };
-        // NaN (0 * inf, a ray in the slab's plane) keeps the interval.
-        if a.is_finite() || a == f32::INFINITY {
-            t0 = t0.max(a);
-        }
-        if b.is_finite() || b == f32::NEG_INFINITY {
-            t1 = t1.min(b);
-        }
+        t0 = t0.max(a.min(b));
+        t1 = t1.min(a.max(b));
         if t0 > t1 {
             return false;
         }
@@ -326,6 +328,35 @@ mod tests {
             [[-half, -half, z], [half, -half, z], [half, half, z]],
             [[-half, -half, z], [half, half, z], [-half, half, z]],
         ]
+    }
+
+    #[test]
+    fn parallel_rays_hit_both_bounds_and_miss_one_ulp_outside() {
+        let roof = Occluders::new(quad(2., 1.).to_vec());
+        let (min, max) = ([-1., -1., 2.], [1., 1., 2.]);
+        for side in [-1., 1.] {
+            for dx in [0.0f32, -0.0] {
+                let inv = [dx.recip(), f32::INFINITY, 1.];
+                let edge = [side, 0., 0.];
+                let outside = [side * (1. + f32::EPSILON), 0., 0.];
+                assert!(slab(edge, inv, min, max, 2.));
+                assert!(!slab(outside, inv, min, max, f32::INFINITY));
+                assert!(roof.blocked(edge, [dx, 0., 1.]));
+                assert!(!roof.blocked(outside, [dx, 0., 1.]));
+            }
+        }
+    }
+
+    #[test]
+    fn oblique_slab_rays_respect_direction_and_nearest_distance() {
+        let (min, max) = ([-1., -1., 2.], [1., 1., 2.]);
+        for side in [-1., 1.] {
+            let origin = [2. * side, 0., 0.];
+            let inward = [-side, 4., 1.];
+            assert!(slab(origin, inward, min, max, 2.));
+            assert!(!slab(origin, inward, min, max, 1.99));
+            assert!(!slab(origin, [side, 4., 1.], min, max, f32::INFINITY));
+        }
     }
 
     #[test]
