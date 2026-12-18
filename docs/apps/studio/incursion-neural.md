@@ -376,6 +376,13 @@ service room with a river window below.
 The temple has a split roof over the return bridge, a glazed upper gallery and a second porch entrance to the relic room.
 The lower window frames a faceted socket that remains after the player takes the relic.
 
+Both upper halls are coffered with prism ribs at least 3.5 units over the
+deck, kept clear of the roof cuts, which stay their only daylight. The
+nave's west mouth is framed as a portal, with a trim lintel and jambs
+against both parapets. Their focal points are the lit console and the
+suspended pointer, and their sightlines out are the open water side and
+the nave's open bays. The rooms below them are the furnished stores.
+
 The [proposal check](../../../crates/apps/studio-director/src/director/live/place/check/interior.rs)
 walks each flank in both directions, checks cover between the aisles and
 requires 1.2 world units of clearance at the interaction. The report's

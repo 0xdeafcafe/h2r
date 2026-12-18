@@ -312,6 +312,21 @@ pub(super) fn relic_temple(kit: &mut Kit, [x, y, top]: [f32; 3], shape: [u8; 8])
     }
     temple::lantern(&mut nave, s, top, eaves, gap);
     nave.place(kit, "temple_nave", [x, y, 0.], 0.);
+    // Coffer both roof spans with prism ribs, never over the roof slot
+    // or the suspended pointer, and frame the nave's west mouth as a
+    // portal: a trim lintel under the roof and trim jambs against both
+    // parapets. Light still comes only through the slot.
+    let mut ribs = Section::default();
+    for u in [-3.9, -1.5, 6.3] {
+        if u + 0.2 < 2. - gap - 0.3 || u - 0.2 > 2. + gap + 0.3 {
+            coffer(&mut ribs, s, u, [-3.8, 3.8], eaves);
+        }
+    }
+    ribs.bevel(TRIM, [-5.1, -4.75], s, [-4.25, 4.25], [eaves - 0.42, eaves + 0.02], 0.12);
+    for edge in [-s, s] {
+        ribs.cut(TRIM, [-5.1, -4.8], edge, &[[4.0, top], [4.25, top], [4.25, eaves - 0.4], [4.0, eaves - 0.4]]);
+    }
+    ribs.place(kit, "temple_coffers", [x, y, 0.], 0.);
 
     let mut crypt = Section::default();
     for range in [[-9.5, -3.55], [-1.85, -1.1], [1.1, 9.5]] {

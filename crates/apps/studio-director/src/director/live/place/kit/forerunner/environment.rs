@@ -752,6 +752,29 @@ mod tests {
                         }
                     }
                 }
+                // The upper hall is coffered (gorge gallery, coastal nave),
+                // with no rib lower than 3.5 over the deck top, and the
+                // nave's mouth is framed in trim. No new light.
+                let upper = named(if env == Environment::Gorge { "wall_coffers" } else { "temple_coffers" });
+                if env == Environment::Ridge {
+                    assert!(upper.is_empty());
+                } else {
+                    assert!(upper.len() >= 3, "{env:?}: {}", upper.len());
+                    assert_eq!(env != Environment::Gorge, upper.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM));
+                    for h in &upper {
+                        // A jamb stands on the deck against a parapet;
+                        // everything else is overhead.
+                        let jamb = h.faces.iter().flat_map(|f| &f.ring).any(|p| p[2] < deck_top + 3.5);
+                        for p in h.faces.iter().flat_map(|f| &f.ring) {
+                            let v = p[1] * layout.side() - env.offset() as f32;
+                            assert!(!jamb || v.abs() >= 3.99, "{env:?}: {p:?} hangs into the hall");
+                            for &[a, b, c, d] in &h.planes {
+                                assert!(a * p[0] + b * p[1] + c * p[2] <= d + 1e-3, "{p:?}");
+                            }
+                        }
+                        assert!(h.faces.iter().all(|f| f.material != LIGHT));
+                    }
+                }
                 // The flight's ribs and lights stand outside its width and
                 // under its surface, on both sides.
                 let (turn, _, _) = pathfind::incursion::profile(env.offset()).unwrap();
