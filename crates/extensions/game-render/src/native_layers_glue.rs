@@ -461,9 +461,15 @@ impl Stage for LayerViewPass {
     /// The engine textures the structure's passes sample, and the
     /// accumulation target an object draw samples in place, except in
     /// layer 1, which draws into it and samples a copy
-    /// ([`LayerViewPass::accumulates`]); each once.
+    /// ([`LayerViewPass::accumulates`]); each once. Then the weapon screen
+    /// copy, target `0x10`, when an object draw samples it (the first
+    /// person's engine texture 27, [`LayerViewPass::weapon_screen`]).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        layer_samples(&self.targets, self.texaccum.is_some(), self.accumulates())
+        let mut samples = layer_samples(&self.targets, self.texaccum.is_some(), self.accumulates());
+        if self.samples_weapon_screen() {
+            samples.push(frame_types::TargetRef::Slot(native_render::frame_graph::targets::WEAPON_SCREEN_SLOT));
+        }
+        samples
     }
 
     /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md)
@@ -691,6 +697,23 @@ fn texaccum_index(targets: &[frame_types::TargetRef], texaccum: bool, accumulate
 }
 
 impl LayerViewPass {
+    /// Whether an object draw samples the weapon screen copy (engine
+    /// texture 27 in the first person).
+    fn samples_weapon_screen(&self) -> bool {
+        self.object_draws().any(|d| d.weapon_screen)
+    }
+
+    /// The weapon screen copy the object draws bind, last in
+    /// `Stage::samples`; `None` when none samples it.
+    fn weapon_screen(&self, t: &ExternalAttachments) -> Result<Option<wgpu::TextureView>, &'static str> {
+        if !self.samples_weapon_screen() {
+            return Ok(None);
+        }
+        let at = layer_samples(&self.targets, self.texaccum.is_some(), self.accumulates()).len();
+        let level = t.sampled.get(at).and_then(Option::as_ref).ok_or("object weapon screen unavailable")?;
+        Ok(Some(level.view.clone()))
+    }
+
     /// The accumulation level an object draw of this stage binds as engine
     /// texture 3, at its place in `Stage::samples`.
     fn accumulation<'t>(
@@ -784,6 +807,7 @@ impl LayerViewPass {
             return Err("layer object geometry or material unavailable");
         }
         lit.set_debug_grey(native_render::debug_mode::objects_grey());
+        lit.set_weapon_screen(self.weapon_screen(t)?);
         let atmosphere = if self.objects_pass == Pass::Objects && native_render::surface_fog::object_layer(self.layer) {
             let camera = native_render::surface_fog::current();
             if self.layer == native_render::frame_graph::reflections::LAYER {

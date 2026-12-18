@@ -272,6 +272,10 @@ pub enum FrameOp {
     Bind { colour: TargetRef, depth: TargetRef },
     Clear { colour: TargetRef, depth: TargetRef, clear: Clear },
     Copy { from: TargetRef, to: TargetRef },
+    /// The part `region` of `from` (normalized `[x, y, w, h]`) filtered onto
+    /// the whole of `to`: the player chain's weapon screen copy
+    /// (`0x0002afa0`), a fan over target `0x10` reading a window of the view.
+    CopyRegion { from: TargetRef, to: TargetRef, region: [f32; 4] },
     /// A typed stage at its slot, drawn on the bound attachments.
     Stage { slot: SlotAt, stage: Box<dyn Stage> },
     /// The ocean's mirror (`0x0003bd00`, docs/engine/native-render/post/graphics-options.md,
@@ -297,6 +301,9 @@ impl std::fmt::Debug for FrameOp {
                 .field("clear", clear)
                 .finish(),
             Self::Copy { from, to } => f.debug_struct("Copy").field("from", from).field("to", to).finish(),
+            Self::CopyRegion { from, to, region } => {
+                f.debug_struct("CopyRegion").field("from", from).field("to", to).field("region", region).finish()
+            }
             Self::Stage { slot, stage } => f.debug_struct("Stage").field("slot", slot).field("stage", &stage.name()).finish(),
             Self::Mirror { view, height, .. } => f.debug_struct("Mirror").field("view", view).field("height", height).finish(),
             Self::Plan(plan) => f.debug_tuple("Plan").field(&plan.name()).finish(),

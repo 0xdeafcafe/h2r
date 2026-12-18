@@ -514,6 +514,18 @@ impl Host for Glue {
         let h3 = h3_draws(self, &models, &set, natives, view);
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&models);
+        // The player chain's weapon screen copy (`0x0002afa0`, with the fog
+        // byte set before the first person): a window of the view about the
+        // centre anchor, filtered into the 64 by 64 target `0x10` the first
+        // person's engine texture 27 samples (the sniper rifle's screen).
+        // Read while the view's render camera and user are current.
+        if let Some(Some(screen)) = render_bridge::sim_view::with_sim_owned(mem, scene_extract::hud::weapon_screen) {
+            native_render::frame_builder().push(native_render::stage::FrameOp::CopyRegion {
+                from: frame_types::TargetRef::SceneColour,
+                to: frame_types::TargetRef::Slot(native_render::frame_graph::targets::WEAPON_SCREEN_SLOT),
+                region: weapon_screen_region(screen.source()),
+            });
+        }
         let (first, later): (Vec<_>, Vec<_>) = layered.into_iter().filter(|(_, p)| !p.is_empty()).partition(|(layer, _)| *layer == 1);
         for (layer, planned) in first {
             let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
@@ -622,6 +634,16 @@ impl std::fmt::Display for DrawName {
 /// 7) is left out until it is ready, as the scene's objects leave theirs
 /// (`native_objects_glue::plan::holds_object`): a new variant of one must not
 /// hide the arms and weapon while the level's compiles queue ahead of it.
+/// The weapon screen's window of the view (`[x, y, w, h]` in the view's
+/// target's guest pixels, `scene_extract::hud::WeaponScreen::source`) in
+/// the frame graph's normalized coordinates over the scene colour, which
+/// holds the guest's 640 by 480 target at the render scale.
+fn weapon_screen_region([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    let (gw, gh) = native_render::frame_graph::targets::GUEST;
+    let (gw, gh) = (gw as f32, gh as f32);
+    [x / gw, y / gh, w / gw, h / gh]
+}
+
 fn holds_view(layer: u8) -> bool {
     matches!(layer, 1 | 3)
 }
@@ -681,6 +703,12 @@ mod warm_tests {
 
     fn draw(keep: Vec<bool>, overdue: bool) -> Admit {
         Admit::Draw { keep, overdue }
+    }
+
+    #[test]
+    fn the_weapon_screen_window_is_normalized_over_the_guest_target() {
+        assert_eq!(super::weapon_screen_region([280.0, 180.0, 80.0, 120.0]), [0.4375, 0.375, 0.125, 0.25]);
+        assert_eq!(super::weapon_screen_region([0.0, 0.0, 640.0, 480.0]), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]
@@ -1128,6 +1156,16 @@ impl FirstPersonPass {
         }
         let view = ViewInputs { size: target.size, ..*request };
         let accumulation = crate::native_objects_glue::texaccum_level(target, self.texaccum)?;
+        // The weapon screen copy (engine texture 27), after the
+        // accumulation level in `Stage::samples`.
+        let screen = if self.draws.iter().any(|(_, d)| d.weapon_screen) {
+            let at = usize::from(self.texaccum.is_some());
+            let level = target.sampled.get(at).and_then(Option::as_ref).ok_or("first-person weapon screen unavailable")?;
+            Some(level.view.clone())
+        } else {
+            None
+        };
+        lit.set_weapon_screen(screen);
         let draws = lit.draws_with_view(
             &target.device,
             &target.queue,
@@ -1163,7 +1201,9 @@ impl native_render::stage::Stage for FirstPersonPass {
     fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::FirstPerson) }
 
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
+        let screen = self.draws.iter().any(|(_, d)| d.weapon_screen)
+            .then_some(frame_types::TargetRef::Slot(native_render::frame_graph::targets::WEAPON_SCREEN_SLOT));
+        self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().chain(screen).collect()
     }
 
     fn record(

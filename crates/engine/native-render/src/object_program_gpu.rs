@@ -311,7 +311,7 @@ impl LitProgramInput {
         for n in 0..4 {
             let sampled = p.dims[n].is_some()
                 && !(self.pass.normalization[n] || self.pass.texaccum[n] || self.pass.view[n]
-                    || self.pass.scene_copy[n] || self.pass.camera[n]);
+                    || self.pass.scene_copy[n] || self.pass.camera[n] || self.pass.weapon_screen[n]);
             if !sampled || self.layered[n].is_some() {
                 continue;
             }
@@ -1294,9 +1294,11 @@ pub struct Texaccum<'a> {
 }
 
 /// The views a program's per-encode group binds: the texture
-/// accumulation level's, the view copy's, the scene copy's and the texture
-/// camera's, each when it samples one.
-type EncodeViews = (Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>);
+/// accumulation level's, the view copy's, the scene copy's, the texture
+/// camera's and the weapon screen's, each when it samples one.
+type EncodeViews = (
+    Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>,
+);
 
 struct LitModel {
     programs: Vec<LitProgram>,
@@ -1337,6 +1339,9 @@ pub struct LitObjects {
     /// Whether the next draws draw the world debug views' flat grey
     /// ([`LitObjects::set_debug_grey`]).
     debug_grey: bool,
+    /// The weapon screen copy the draws that follow bind at their engine
+    /// texture 27 stages ([`LitObjects::set_weapon_screen`]).
+    weapon_screen: Option<wgpu::TextureView>,
 }
 
 /// The size of the scene copy: [`crate::snapshot_gpu::extent`].
@@ -1719,6 +1724,9 @@ pub struct PlannedDraw {
     /// Whether it samples the texture camera's picture: drawn only with
     /// target `0x12` ([`LitObjects::draws_with_view`]).
     pub camera: bool,
+    /// Whether it samples the weapon screen copy (engine texture 27):
+    /// drawn only with target `0x10` set ([`LitObjects::set_weapon_screen`]).
+    pub weapon_screen: bool,
     pub default_final: bool,
     /// A layer-5 PRT variant's draw: where its stream is in guest memory
     /// (`frame_scene::PrtStream`), and, once the hook has gathered it
@@ -1926,6 +1934,7 @@ impl LitObjects {
             sun_live: false,
             fitted_ambient: false,
             debug_grey: false,
+            weapon_screen: None,
         }
     }
 
@@ -1951,6 +1960,7 @@ impl LitObjects {
             sun_live: false,
             fitted_ambient: false,
             debug_grey: false,
+            weapon_screen: None,
         }
     }
 
@@ -1985,6 +1995,15 @@ impl LitObjects {
     /// retail's colour: its share is zeroed per draw (`issued`).
     pub fn set_sun_live(&mut self, live: bool) {
         self.sun_live = live;
+    }
+
+    /// The weapon screen copy the draws that follow bind where they sample
+    /// engine texture 27 ([`crate::object_program::WEAPON_SCREEN_TEXTURE`]):
+    /// the frame graph's target `0x10` the first person's stages sample.
+    /// A draw that samples it with none set is not drawn. Each stage that
+    /// draws first-person passes sets it before its draws.
+    pub fn set_weapon_screen(&mut self, view: Option<wgpu::TextureView>) {
+        self.weapon_screen = view;
     }
 
     /// Use the planned sky fit for detail passes with an unwritten ambient
@@ -2132,7 +2151,7 @@ impl LitObjects {
                 views.push((n, self.normalization.clone()?));
                 continue;
             }
-            if pass.texaccum[n] || pass.view[n] || pass.scene_copy[n] || pass.camera[n] {
+            if pass.texaccum[n] || pass.view[n] || pass.scene_copy[n] || pass.camera[n] || pass.weapon_screen[n] {
                 // The pass's level or the view's copy, bound per encode.
                 continue;
             }
@@ -2172,7 +2191,9 @@ impl LitObjects {
         let compiler = self.shared.shader(device, &source, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
         drop(modules_timer);
         let wgsl = self.shared.intern_wgsl(&p.wgsl);
-        let textures = if pass.texaccum.contains(&true) || pass.view.contains(&true) || pass.scene_copy.contains(&true) || pass.camera.contains(&true) {
+        let textures = if pass.texaccum.contains(&true) || pass.view.contains(&true) || pass.scene_copy.contains(&true) || pass.camera.contains(&true)
+            || pass.weapon_screen.contains(&true)
+        {
             None
         } else {
             Some(gfx::program::validated_resource(device, || {
@@ -2621,7 +2642,9 @@ impl LitObjects {
         view_copy: Option<Texaccum<'_>>, scene_copy: Option<Texaccum<'_>>, camera: Option<Texaccum<'_>>,
     ) -> Option<(VertexUniforms, PixelUniforms)> {
         let pass = &self.models.get(&index)?.programs.get(d.program)?.pass;
-        if (d.texaccum && texaccum.is_none()) || (d.view && view_copy.is_none()) || (d.scene_copy && scene_copy.is_none()) || (d.camera && camera.is_none()) {
+        if (d.texaccum && texaccum.is_none()) || (d.view && view_copy.is_none()) || (d.scene_copy && scene_copy.is_none()) || (d.camera && camera.is_none())
+            || (d.weapon_screen && self.weapon_screen.is_none())
+        {
             return None;
         }
         let mut vertex = frame_vertex(&d.vertex, view);
@@ -2877,6 +2900,7 @@ impl LitObjects {
         draws.iter().all(|(model, d)| {
             d.aux_depth.is_none()
                 && !d.camera
+                && !d.weapon_screen
                 && d.sky_fade.is_none()
                 && self.models.get(model).and_then(|m| m.programs.get(d.program)).is_some_and(|p| p.stereo)
         })
@@ -2987,6 +3011,9 @@ impl LitObjects {
         if draws.is_empty() {
             return Err("no object draws");
         }
+        // The weapon screen copy the caller set, held apart from `self`,
+        // which the encode borrows.
+        let weapon_screen = self.weapon_screen.clone();
         let mut issued: Vec<(&(u32, PlannedDraw), (VertexUniforms, PixelUniforms))> = Vec::with_capacity(draws.len());
         // Instances are planned part by part. Sample once per body run,
         // then update only the light inputs in the existing upload blocks.
@@ -3123,7 +3150,13 @@ impl LitObjects {
                     } else {
                         None
                     };
-                    let key: (EncodeViews, [Option<u32>; 4]) = ((accum.cloned(), copy.cloned(), scene.cloned(), picture.cloned()), d.frames);
+                    let screen = if p.pass.weapon_screen.contains(&true) {
+                        Some(weapon_screen.as_ref().ok_or("object weapon screen unavailable")?)
+                    } else {
+                        None
+                    };
+                    let key: (EncodeViews, [Option<u32>; 4]) =
+                        ((accum.cloned(), copy.cloned(), scene.cloned(), picture.cloned(), screen.cloned()), d.frames);
                     let slot = if let Some(at) = p.accum_groups.iter().position(|(views, _)| *views == key) {
                         at
                     } else {
@@ -3144,6 +3177,8 @@ impl LitObjects {
                             } else if let (true, Some(v)) = (p.pass.scene_copy[n], scene) {
                                 extra.push((n, v));
                             } else if let (true, Some(v)) = (p.pass.camera[n], picture) {
+                                extra.push((n, v));
+                            } else if let (true, Some(v)) = (p.pass.weapon_screen[n], screen) {
                                 extra.push((n, v));
                             }
                         }
@@ -3502,6 +3537,7 @@ fn plan_layer_part_at_entry<'a>(
             view: compiled.view.contains(&true),
             scene_copy: compiled.scene_copy.contains(&true),
             camera: compiled.camera.contains(&true),
+            weapon_screen: compiled.weapon_screen.contains(&true),
             default_final: compiled.default_final,
             prt: item.prt.clone().map(|s| (s, None)),
             frames,
@@ -3774,6 +3810,7 @@ fn plan_indexed_part<'a>(
         view: pass.view.contains(&true),
         scene_copy: pass.scene_copy.contains(&true),
         camera: pass.camera.contains(&true),
+        weapon_screen: pass.weapon_screen.contains(&true),
         default_final: pass.default_final,
         // A structure-lit program's streams are gathered after the plan
         // ([`LitObjects::fill_structure_lit`]); the encode refuses the draw
@@ -3807,6 +3844,10 @@ pub struct EngineStages {
     /// 18, target `0x12`, [`crate::object_program::CAMERA_TEXTURE`]) to layer
     /// 3's passes ([`LitObjects::draws_with_view`]).
     pub camera: bool,
+    /// Whether the host binds the weapon screen copy (engine texture 27,
+    /// target `0x10`, [`crate::object_program::WEAPON_SCREEN_TEXTURE`]): the
+    /// first person's ([`LitObjects::set_weapon_screen`]).
+    pub weapon_screen: bool,
     /// The model is a world object of a level whose cubes read the live
     /// probe (the app's game crates claim it, `game_render::live_cubes`): its layer-3
     /// cube reflections on its own bitmaps read the view's live probe at
@@ -4263,6 +4304,12 @@ pub fn lit_model(
                             if compiled.camera[k] {
                                 if !engine.camera {
                                     return Err(format!("implementation {n} stage {k} samples the texture camera's picture, which the host does not bind"));
+                                }
+                                continue;
+                            }
+                            if compiled.weapon_screen[k] {
+                                if !engine.weapon_screen {
+                                    return Err(format!("implementation {n} stage {k} samples the weapon screen (target 0x10), which the host binds only in the first person"));
                                 }
                                 continue;
                             }
@@ -4732,6 +4779,12 @@ fn compile_layer_sections(
                     }
                     continue;
                 }
+                if compiled.weapon_screen[k] {
+                    if !engine.weapon_screen {
+                        return Err(format!("stage {k} samples the weapon screen (target 0x10), which the host binds only in the first person"));
+                    }
+                    continue;
+                }
                 let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
                     return Err(format!("stage {k} samples no bitmap"));
                 };
@@ -5066,7 +5119,7 @@ mod tests {
         );
         assert!(without.taken.is_empty());
         assert!(without.refused[0].1.contains("samples the lightmap"), "{:?}", without.refused);
-        let engine = EngineStages { normalization: false, lightmap: Some(grey.clone()), texaccum: false, view: false, scene_copy: false, camera: false, live_cubes: false };
+        let engine = EngineStages { normalization: false, lightmap: Some(grey.clone()), texaccum: false, view: false, scene_copy: false, camera: false, weapon_screen: false, live_cubes: false };
         let with = lit_model(&[section], &materials, &structure_formats(), &engine, &mut vertex, &mut image);
         assert_eq!(with.taken, vec![0], "{:?}", with.refused);
         let p = &with.input.parts[0];

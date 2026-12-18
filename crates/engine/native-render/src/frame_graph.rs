@@ -576,6 +576,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Bind { colour, depth } => self.bound = (*colour, *depth),
             FrameOp::Clear { colour, depth, clear } => self.clear(*colour, *depth, *clear),
             FrameOp::Copy { from, to } => self.copy(*from, *to),
+            FrameOp::CopyRegion { from, to, region } => self.copy_region(*from, *to, *region),
             // The 3D sky's far models draw on their own layer (a stereo run,
             // whose layered targets hold none, draws them as any stage).
             FrameOp::Stage { slot, stage } if stage.far_layer() && self.stereo.is_none() => self.far_stage(*slot, &mut **stage, view),
@@ -875,6 +876,19 @@ impl<'a, 'g> Walk<'a, 'g> {
             (None, Some(t)) => t.untimed(key, "a texture copy is no pass: only TIMESTAMP_QUERY_INSIDE_ENCODERS times it"),
             (None, None) => {}
         }
+        if let Some(o) = self.watching() {
+            o.copy(from_ref, to_ref);
+        }
+    }
+
+    /// [`FrameOp::CopyRegion`]: the part `region` of `from` filtered onto the
+    /// whole of `to` (`Targets::copy_region`).
+    fn copy_region(&mut self, from_ref: TargetRef, to_ref: TargetRef, region: [f32; 4]) {
+        let (Some(from), Some(to)) = (self.target(from_ref), self.target(to_ref)) else {
+            return;
+        };
+        self.note_command("copy", vec![format!("{from_ref:?}")], vec![format!("{to_ref:?}")]);
+        self.targets.copy_region(self.gpu.device, &mut self.encoder, &from, &to, region);
         if let Some(o) = self.watching() {
             o.copy(from_ref, to_ref);
         }

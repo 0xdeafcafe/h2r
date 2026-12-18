@@ -227,6 +227,82 @@ pub fn aim(mem: &dyn GuestMemory) -> Option<Option<f32>> {
     Some(inside.then_some(y))
 }
 
+/// The raster rectangle (`0x00485648`): top, left, bottom, right shorts,
+/// the view's window in its target's pixels.
+pub const RASTER: u32 = 0x0048_5648;
+/// The weapon definition's two zoom fractions the player chain reads
+/// (`+0x314`, `+0x318`).
+const WEAPON_SCREEN_ZOOM: u32 = 0x314;
+
+/// The player chain's weapon screen copy (`0x0002c1d0`..`0x0002c2a6`,
+/// then `0x0002afa0`): the window of the view it reads into target `0x10`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeaponScreen {
+    /// The weapon definition's `+0x314` and `+0x318`, both non-zero.
+    pub zoom: [f32; 2],
+    /// The centre anchor (`0x001396c7(4)`): the HUD frame's midpoints,
+    /// its y where the aim point projects ([`aim`]).
+    pub centre: [f32; 2],
+    /// The raster rectangle's width and height ([`RASTER`]).
+    pub window: [f32; 2],
+}
+
+impl WeaponScreen {
+    /// The part of the view's target the fan reads, in its pixels: `[x, y,
+    /// w, h]`. The attribute callback `0x0002b220` (attribute 1) puts each
+    /// corner's coordinate at the centre less or plus the window's width
+    /// times `zoom[0]` times 0.5 (`[0x0045dbbc]`), and the height times
+    /// `zoom[1]` likewise; a linear target's coordinates are its pixels.
+    pub fn source(&self) -> [f32; 4] {
+        let half = [self.window[0] * self.zoom[0] * 0.5, self.window[1] * self.zoom[1] * 0.5];
+        [self.centre[0] - half[0], self.centre[1] - half[1], 2.0 * half[0], 2.0 * half[1]]
+    }
+}
+
+/// Whether user `user` is on its first-person camera (`0x00155760` gives
+/// 0): its director runs the first-person camera's update, at rest.
+fn first_person_camera(mem: &dyn GuestMemory, user: u32) -> Option<bool> {
+    let director = DIRECTORS.checked_add(user.checked_mul(0x140)?)?;
+    Some(mem.u32(director + 0xc).ok()? == FIRST_PERSON && mem.f32(director + 4).ok()? == 0.0)
+}
+
+/// The weapon screen copy the player chain draws for the view's user
+/// (`0x0002c1d0`): with a user on its first-person camera, its player's
+/// unit's held weapon (`+0x212` into the handles at `+0x218`,
+/// `0x000cbd50`) and that weapon's definition's two zoom fractions, both
+/// non-zero (`ucomiss`, so a NaN counts as non-zero). `Some(None)`: the
+/// chain draws nothing.
+pub fn weapon_screen(mem: &dyn GuestMemory) -> Option<Option<WeaponScreen>> {
+    let user = mem.u32(VIEW_USER).ok()?;
+    if user == u32::MAX || !first_person_camera(mem, user)? {
+        return Some(None);
+    }
+    let Some(player) = sim_state::local_player(mem, user).ok()? else { return Some(None) };
+    let unit = player.unit(mem).ok()?;
+    if unit.raw() == u32::MAX {
+        return Some(None);
+    }
+    let Some(unit) = sim_state::object(mem, sim_state::ObjectId(unit.raw())).ok()? else { return Some(None) };
+    let Some(unit) = unit.as_unit().ok()? else { return Some(None) };
+    let Some(weapon) = unit.held_weapon().ok()? else { return Some(None) };
+    let Some(weapon) = sim_state::object(mem, weapon).ok()? else { return Some(None) };
+    let definition = weapon.definition().ok()?;
+    if definition.is_none() {
+        return Some(None);
+    }
+    let data = tag_data(mem, definition.raw())?;
+    let zoom = [mem.f32(data + WEAPON_SCREEN_ZOOM).ok()?, mem.f32(data + WEAPON_SCREEN_ZOOM + 4).ok()?];
+    if zoom.contains(&0.0) {
+        return Some(None);
+    }
+    let [top, left, bottom, right] = shorts(mem, RASTER)?.map(f32::from);
+    let [f_top, f_left, f_bottom, f_right] = shorts(mem, FRAME)?.map(i32::from);
+    // `0x0013978a`: the integer halves (`cdq`, `sar`), towards zero.
+    let x = ((f_left + f_right) / 2) as f32;
+    let y = aim(mem).flatten().unwrap_or(((f_top + f_bottom) / 2) as f32);
+    Some(Some(WeaponScreen { zoom, centre: [x, y], window: [right - left, bottom - top] }))
+}
+
 /// Pointers to the two colour blocks a text widget's draw hands the font
 /// renderer: the string's (`0x0022abf4`, through `0x0013eb60`) and its
 /// shadow's (`0x0022abfe`, through `0x0013ed50`). Four floats each:
@@ -582,6 +658,34 @@ mod tests {
         // Past the window's edge the centre keeps the frame's.
         m.put_f32(VIEW_MATRIX + 0x2c, 1.5);
         assert_eq!(aim(&m), Some(None));
+    }
+
+    /// The fan reads the window's width times the first zoom fraction and
+    /// its height times the second, about the centre anchor.
+    #[test]
+    fn the_weapon_screen_reads_the_zoomed_window_about_the_centre() {
+        let screen = WeaponScreen { zoom: [0.125, 0.25], centre: [320.0, 250.0], window: [640.0, 480.0] };
+        assert_eq!(screen.source(), [280.0, 190.0, 80.0, 120.0]);
+        let whole = WeaponScreen { zoom: [1.0, 1.0], centre: [320.0, 240.0], window: [640.0, 480.0] };
+        assert_eq!(whole.source(), [0.0, 0.0, 640.0, 480.0]);
+    }
+
+    /// The chain draws nothing off a first-person camera, with no player or
+    /// with a unit that does not resolve.
+    #[test]
+    fn the_weapon_screen_needs_a_first_person_users_unit() {
+        let mut m = first_person();
+        // No object pool: the unit resolves to nothing.
+        m.put_u32(0x004e_0300, 0);
+        assert_eq!(weapon_screen(&m), Some(None), "the unit is not in the object pool");
+        m.put_u32(DIRECTORS + 0xc, 0x0023_cbb0);
+        assert_eq!(weapon_screen(&m), Some(None), "another camera");
+        let mut m = first_person();
+        m.put_u32(0x1000 + 0xc, u32::MAX);
+        assert_eq!(weapon_screen(&m), Some(None), "no player");
+        let mut m = first_person();
+        m.put_u32(VIEW_USER, u32::MAX);
+        assert_eq!(weapon_screen(&m), Some(None), "no user");
     }
 
     #[test]

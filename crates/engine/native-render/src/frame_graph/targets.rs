@@ -123,6 +123,16 @@ pub const STATIC_SLOT: u32 = 0x0050_9384;
 /// fog's fans sample it (docs/graphics/retire-d3d-fog-fans.md).
 pub const TARGET3_SLOT: u32 = 0x0050_9370;
 
+/// The select's target `0x10` (`[0x00509378]`, also index `0x1d`): level 0
+/// of the 64 x 64 `A8R8G8B8` texture `[0x00509374]` (`0x00014850`), not a
+/// table entry. The player chain's weapon screen copy (`0x0002afa0`) draws
+/// into it and the first person's engine texture 27 samples it
+/// (`object_program::WEAPON_SCREEN_TEXTURE`).
+pub const WEAPON_SCREEN_SLOT: u32 = 0x0050_9378;
+/// [`WEAPON_SCREEN_SLOT`]'s texels (the `0x40` the creation passes, and the
+/// copy's fan rectangle `[0x0045dc90]`, 64.0).
+pub const WEAPON_SCREEN_SIZE: (u32, u32) = (64, 64);
+
 /// One target's texture and the view of its level.
 #[derive(Clone, Debug)]
 pub struct Target {
@@ -245,6 +255,7 @@ pub fn guest_target(r: TargetRef) -> Option<GameTarget> {
         }
         TargetRef::Slot(STATIC_SLOT) => made(9).map(|t| GameTarget { format: GameFormat::LinearArgb, ..t }),
         TargetRef::Slot(TARGET3_SLOT) => Some(GameTarget { index: 3, size: GUEST, format: GameFormat::LinearArgb, levels: 1 }),
+        TargetRef::Slot(WEAPON_SCREEN_SLOT) => Some(GameTarget { index: 0x10, size: WEAPON_SCREEN_SIZE, format: GameFormat::Argb, levels: 1 }),
         TargetRef::Slot(g) => {
             logging::error_once!(target: "native_render", "targets: the slot target at {g:#x}, which has no home in the frame graph");
             None
@@ -529,6 +540,27 @@ impl Targets {
             depth_or_array_layers: 1,
         };
         encoder.copy_texture_to_texture(from.image_copy(), to.image_copy(), size);
+    }
+
+    /// Records `FrameOp::CopyRegion`: the part `region` of `from` (normalized
+    /// `[x, y, w, h]`) filtered onto the whole of `to`, as the weapon
+    /// screen's fan (`0x0002afa0`) reads a window of the view into the 64 by
+    /// 64 target `0x10` with a linear filter. A stereo run's two-layer
+    /// colour gives its first eye's: the target has one layer.
+    pub(crate) fn copy_region(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, from: &Target, to: &Target, region: [f32; 4]) {
+        let source = if from.texture.depth_or_array_layers() > 1 {
+            from.texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_mip_level: from.level,
+                mip_level_count: Some(1),
+                base_array_layer: 0,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        } else {
+            from.view.clone()
+        };
+        self.copies.region(device, encoder, &source, &to.view, to.format, region);
     }
 
     /// The copies Reflections: Full marches (`shaders::psh::ssr`): the
@@ -1005,7 +1037,13 @@ mod tests {
 
     #[test]
     fn another_slot_is_none() {
-        assert_eq!(guest_target(TargetRef::Slot(0x0050_9378)), None);
+        assert_eq!(guest_target(TargetRef::Slot(0x0050_9380)), None);
+    }
+
+    #[test]
+    fn the_weapon_screen_slot_is_its_64_square_texture() {
+        let t = guest_target(TargetRef::Slot(WEAPON_SCREEN_SLOT)).unwrap();
+        assert_eq!((t.index, t.size, t.format, t.levels), (0x10, (64, 64), GameFormat::Argb, 1));
     }
 
     #[test]

@@ -3816,6 +3816,7 @@ pub(crate) fn object_engine_stages(
         camera: copies,
         normalization,
         lightmap,
+        weapon_screen: false,
         live_cubes: false,
     }
 }

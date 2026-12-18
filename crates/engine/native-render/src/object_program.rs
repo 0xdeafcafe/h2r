@@ -219,6 +219,10 @@ pub struct ObjectPass {
     /// ([`CAMERA_TEXTURE`]; empty in `program.stages`; the host binds
     /// target [`CAMERA_TARGET`], in texel coordinates of its guest size).
     pub camera: [bool; 4],
+    /// The stages that sample the first person's weapon screen copy
+    /// ([`WEAPON_SCREEN_TEXTURE`]; empty in `program.stages`; the host binds the
+    /// frame graph's target [`WEAPON_SCREEN_TARGET`], in normalized coordinates).
+    pub weapon_screen: [bool; 4],
     /// The vertex program's instruction words (four per instruction, no
     /// header) and the translation's options: what the D3D path's draw of
     /// the same part binds.
@@ -642,6 +646,7 @@ fn compile_object_pass(
             view,
             scene_copy,
             camera,
+            weapon_screen,
         },
     ) = object_look_stages_with(pass, imp, blends)?;
     if !lightmap && look.textures.contains(&crate::look::Stage::Lightmap) {
@@ -672,6 +677,7 @@ fn compile_object_pass(
             view,
             scene_copy,
             camera,
+            weapon_screen,
         },
         layered,
         microcode,
@@ -720,6 +726,7 @@ fn compile_object_pass(
         view,
         scene_copy,
         camera,
+        weapon_screen,
         words,
         options,
         prt: None,
@@ -892,6 +899,24 @@ pub const CAMERA_TARGET: u32 = 0x12;
 /// scale (`frame_graph::targets::GAME`, entry `0x12`).
 pub const CAMERA_SIZE: (u32, u32) = (640, 480);
 
+/// The engine texture of the weapon screen (Code): the table binds for 27
+/// (`0x00019ad5`) target `0x10` through `0x00014f60` while the fog byte
+/// `[0x00485a76]` is set, else the rasterizer data's default texture. The
+/// byte is set around the player chain and the first person
+/// (`0x0002c1d9`), and nowhere else an object draws, so only the first
+/// person's passes sample the target; a world object's load binds the
+/// default ([`bind_default_engine_textures`]). Target `0x10`'s case
+/// (`[0x00015164]` is 7, `0x00014ffc`) binds the 64 by 64 `A8R8G8B8`
+/// texture `[0x00509374]` (`0x00014850`), whose level 0 is the target select's
+/// `0x10` (`[0x00509378]`), swizzled, so its coordinates are normalized.
+/// Table entry `0x10` is never made, so the stage's size words are 0
+/// (`0x00019b15`), as the resolver leaves them. The player chain
+/// `0x0002afa0` fills it each frame its weapon zooms (natively
+/// `scene_extract::hud::weapon_screen` and a `FrameOp::CopyRegion`); the
+/// sniper rifle's `sniper_rifle_screen` samples it.
+pub const WEAPON_SCREEN_TEXTURE: u8 = 27;
+pub const WEAPON_SCREEN_TARGET: u32 = 0x10;
+
 /// The stages of an object pass the host binds an engine texture at
 /// (empty in the look).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -910,6 +935,10 @@ pub struct EngineBound {
     /// The texture camera's picture (engine texture 18, target `0x12`, 2D,
     /// unbiased, read in texels of [`CAMERA_SIZE`]).
     pub camera: [bool; 4],
+    /// The weapon screen copy (engine texture 27 under the fog byte, target
+    /// `0x10`, [`WEAPON_SCREEN_TEXTURE`]): a 64 by 64 swizzled texture, 2D,
+    /// unbiased, read in normalized coordinates.
+    pub weapon_screen: [bool; 4],
 }
 
 /// Binds the rasterizer data's default texture (`default`) at the stages of
@@ -985,14 +1014,18 @@ fn object_look_stages_with(
         use crate::screen_look::{Bound, EngineWords, bound};
         // Engine texture 18 is the texture camera's target `0x12` here
         // (`0x00025960`): the draw binds the target whether or not a
-        // camera drew into it this frame.
-        let words = EngineWords { target_18: Some(CAMERA_TARGET), ..EngineWords::LAYER };
+        // camera drew into it this frame. Engine texture 27 is the weapon
+        // screen's target `0x10`: only the first person draws with the fog
+        // byte set, and a world object's load has bound the default there
+        // ([`bind_default_engine_textures`]) before its look is made.
+        let words = EngineWords { target_18: Some(CAMERA_TARGET), fog: true, ..EngineWords::LAYER };
         let slot = match bound(id, &words) {
             Bound::Bitmap { offset: tags_material::RASTERIZER_NORMALIZATION, .. } => &mut engine.normalization[n],
             Bound::Target(TEXACCUM_TARGET) => &mut engine.texaccum[n],
             Bound::View => &mut engine.view[n],
             Bound::Target(SCENE_COPY_TARGET) => &mut engine.scene_copy[n],
             Bound::Target(CAMERA_TARGET) => &mut engine.camera[n],
+            Bound::Target(WEAPON_SCREEN_TARGET) => &mut engine.weapon_screen[n],
             // The stage is cleared: sampled as nothing.
             Bound::Cleared => {
                 t.source = tags_material::TextureSource::None;
@@ -1241,7 +1274,7 @@ fn compile_with_layer_constants(
             dims: std::array::from_fn(|n| {
                 if engine.normalization[n] {
                     Some(shaders::psh::TextureDim::Cube)
-                } else if engine.texaccum[n] || engine.view[n] || engine.scene_copy[n] || engine.camera[n] {
+                } else if engine.texaccum[n] || engine.view[n] || engine.scene_copy[n] || engine.camera[n] || engine.weapon_screen[n] {
                     Some(shaders::psh::TextureDim::D2)
                 } else if let Some(dim) = layered[n] {
                     Some(dim)
@@ -1881,6 +1914,11 @@ pub(crate) mod tests {
         let (look, bound) = with(18).unwrap();
         assert_eq!(bound.camera, [false, true, false, false], "18 is the texture camera's target");
         assert_eq!((bound.view, bound.texaccum, bound.scene_copy), ([false; 4], [false; 4], [false; 4]));
+        assert_eq!(look.textures[1], Stage::Empty);
+        // The first person draws with the fog byte set: 27 is target `0x10`.
+        let (look, bound) = with(WEAPON_SCREEN_TEXTURE).unwrap();
+        assert_eq!(bound.weapon_screen, [false, true, false, false], "27 is the weapon screen's target");
+        assert_eq!((bound.camera, bound.view, bound.texaccum), ([false; 4], [false; 4], [false; 4]));
         assert_eq!(look.textures[1], Stage::Empty);
         for id in [6, 9, 24] {
             assert!(with(id).is_err(), "{id} is not given to an object draw");

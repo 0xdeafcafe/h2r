@@ -175,6 +175,19 @@ impl Snapshots {
         }
     }
 
+    /// Records the part `region` (normalized `[x, y, w, h]`) of `from`, a
+    /// single-layer 2D view, filtered linearly onto the whole of `to` (of
+    /// `format`): the weapon screen's fan (`0x0002afa0`), which reads a
+    /// window of the view into target `0x10`.
+    pub fn region(
+        &self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, from: &wgpu::TextureView, to: &wgpu::TextureView,
+        format: wgpu::TextureFormat, region: [f32; 4],
+    ) {
+        let mut guard = self.blitter.lock().unwrap_or_else(|e| e.into_inner());
+        let blitter = guard.get_or_insert_with(|| gfx::blit::Blitter::on_device(device));
+        blitter.blit_on(device, encoder, from, to, format, gfx::blit::BlitOptions { linear: true, src_rect: region, ..Default::default() });
+    }
+
     /// The snapshot of `color` into a guest render target's own colour
     /// `to` (of `format`) at its size: the copy a caller of `0x000352e0`
     /// makes into a target other samplers bind, such as `0x0003bea0`'s

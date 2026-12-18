@@ -31,7 +31,7 @@ The colour pass and the screen effects see the scene only. The HUD goes over the
 
 ## The scene passes' tail
 
-From `0x0002c19a`, in order: the sorted transparents `0x0001e370`, `0x00025dc0` (view kind not 2), the player chain with `[0x00485a76]` set and `0x0002afa0`, the first person (`0x0003fdf0(0)`, its lights `0x000404b0`, `0x0003fdf0(1)`), and `0x00040870` when BL is set (the transparents again, then `[0x004b6284]` copied to `[0x004b6280]`). Then `[0x00485a76]` is cleared and the late passes run:
+From `0x0002c19a`, in order: the sorted transparents `0x0001e370`, `0x00025dc0` (view kind not 2), the player chain with `[0x00485a76]` set and `0x0002afa0` (the weapon screen copy, [native-objects-first-person.md](../objects/native-objects-first-person.md)), the first person (`0x0003fdf0(0)`, its lights `0x000404b0`, `0x0003fdf0(1)`), and `0x00040870` when BL is set (the transparents again, then `[0x004b6284]` copied to `[0x004b6280]`). Then `[0x00485a76]` is cleared and the late passes run:
 
 | Late pass | Gate | What it does |
 |---|---|---|

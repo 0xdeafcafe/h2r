@@ -277,10 +277,12 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   [d3d-visibility.md](../../graphics/d3d-visibility.md#lens-flares)).
 - **After** (not kind 2): `0x00025dc0` again, and with the fog byte
   `0x00485a76` set around it, the player object chain (`0x004b9ed8`,
-  `0x00155760`, `0x0014ddc0`, `0x0014de70`, `0x000cbd50`, the shader tag
-  through `[0x004e3b44]`) that calls `0x0002afa0` when both floats at the
-  shader's `+0x314` and `+0x318` are non-zero (`ucomiss` + `lahf`, so NaN
-  counts as non-zero); `0x0003fdf0(0)`, `0x000404b0`, `0x0003fdf0(1)`,
+  `0x00155760`, `0x0014ddc0`, `0x0014de70`, `0x000cbd50`, the held weapon's
+  definition through `[0x004e3b44]`) that calls `0x0002afa0` when both floats at
+  the definition's `+0x314` and `+0x318` are non-zero (`ucomiss` + `lahf`, so
+  NaN counts as non-zero): the weapon screen copy into target `0x10`, which
+  the native first person makes as a `FrameOp::CopyRegion`
+  ([native-objects-first-person.md](../native-render/objects/native-objects-first-person.md)); `0x0003fdf0(0)`, `0x000404b0`, `0x0003fdf0(1)`,
   `0x00040870`, `0x0002dd30`, layer 17, `0x00020770`, `0x00013870`.
 - **Flares' setup.** `0x0002dd30` clears the shader-draw cache, binds
   target `[0x00485602]`, sets the stencil mode (`0x00015370`), puts the

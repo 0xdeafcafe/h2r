@@ -983,12 +983,15 @@ fn lit_parts(
     };
     // The objects' supplies: the accumulation target as layer 3 binds it
     // for every record, and no view copy, since the first person draws
-    // under no sorted handler.
-    let engine = crate::native_objects_glue::object_engine_stages(
+    // under no sorted handler. The first person draws with the fog byte
+    // set, so its engine texture 27 is the weapon screen copy, target
+    // `0x10` (`native_render::object_program::WEAPON_SCREEN_TEXTURE`).
+    let mut engine = crate::native_objects_glue::object_engine_stages(
         opened.normalization.as_ref().is_some_and(Option::is_some),
         opened.lightmap.clone().and_then(Result::ok),
         crate::native_objects_glue::SortedHandlers::None,
     );
+    engine.weapon_screen = true;
     let mut build = lit_model(
         &sections,
         &materials,

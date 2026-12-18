@@ -242,7 +242,7 @@ The game binds every target through its select `0x00014bc0(index)` (Code; the ca
 | 1, 5 to 8, `0xa` to `0xc`, `0xf`, `0x12` to `0x16`, `0x19` to `0x1b` | the table entry's first surface | `Game(n)` |
 | `0xd` | the table entry's surface of the call's second argument | `Game(0xd)`, `GameLevel` |
 | 3 | `[0x00509370]`: a colour surface over the depth buffer's memory (`0x00014600`) | `Slot(0x00509370)` |
-| `0x10`, `0x1d`; `0x11` | `[0x00509378]`, `[0x00509380]`: level 0 of the 64 x 64 textures `[0x00509374]`, `[0x0050937c]` (`0x00014850` through `0x000158f0` and `0x003fb7a0`, on the heap) | `Slot(..)` |
+| `0x10`, `0x1d`; `0x11` | `[0x00509378]`, `[0x00509380]`: level 0 of the 64 x 64 textures `[0x00509374]`, `[0x0050937c]` (`0x00014850` through `0x000158f0` and `0x003fb7a0`, on the heap) | `Slot(..)`; the native frame graph homes `Slot(0x00509378)` as target `0x10` (`frame_graph::targets::WEAPON_SCREEN_SLOT`) |
 | 9 | `[0x00509384]`: the static surface `0x00484f50`, entry 9's memory as linear A8R8G8B8 | `Slot(0x00509384)` |
 | `0x21` to `0x26` | `[0x00509390]` to `[0x005093a4]`, depth `[0x005093a8]`; no code names them as written | `Slot(..)` |
 | 2, `0xe`, `0x17`, `0x18`, `0x1c`, `0x1e` to `0x20` | none | |

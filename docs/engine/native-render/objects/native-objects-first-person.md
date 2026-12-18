@@ -247,6 +247,7 @@ vertex programs (`vertex_program`).
 |---|---|---|
 | Engine texture 3 (texture accumulation) | bound | bound |
 | View and scene copies (engine texture 17) | bound for the sorted handlers' layers | none: no sorted handler draws them |
+| Engine texture 27 | the rasterizer default (`bind_default_engine_textures`) | the weapon screen copy, target `0x10` |
 | Normalisation cube, uniform lightmap | as loaded | as loaded |
 
 A record's layer-3 implementation comes from the record writer's
@@ -265,6 +266,22 @@ streams"). The part publishes only the implementations that compile. A record th
 picks another one panics with the part and the implementation
 (`one_frame: first-person model ... the part has no implementation n`).
 
+### The weapon screen (engine texture 27)
+
+The engine-texture table binds 27 (`0x00019ad5`) to target `0x10` while the fog byte `[0x00485a76]` is set, else to the rasterizer default. The scene passes set the byte around the player chain and the first person (`0x0002c1d9`), so only the first person samples the target: the sniper rifle's scope screen (`fp_sniper_rifle`, shader `sniper_rifle_screen`, layer 7). Target `0x10`'s case in `0x00014f60` (`[0x00015164]` is 7, `0x00014ffc`) binds the texture `[0x00509374]`: 64 by 64, `A8R8G8B8`, swizzled (`0x00014850`), so the stage reads it in normalized coordinates. Table entry `0x10` is never made, so the size words `0x00019b15` writes are 0, as the resolver leaves them.
+
+The player chain (`0x0002c1d0`..`0x0002c2a6`) fills it. With the view's user on its first-person camera (`0x00155760` gives 0), it takes the player's unit's held weapon (`+0x212` into the handles at `+0x218`, `0x000cbd50`). When both floats at the weapon definition's `+0x314` and `+0x318` are non-zero, `0x0002afa0` draws a fan over the whole target (the rectangle `[0x0045dc90]`, 64.0). Its setup `0x0002b000` binds target `0x10` and samples the view's target at stage 0, linear and clamped. Its attribute callback `0x0002b220` sets each corner's coordinate about the centre anchor (`0x001396c7(4)`: the HUD frame's midpoints, with y where the aim point projects). The half extents are the raster rectangle's (`0x00485648`) width times `+0x314` and height times `+0x318`, each times 0.5. The view's target is linear, so the coordinates are its pixels.
+
+The native frame makes the same copy:
+
+- `scene_extract::hud::weapon_screen` reads the chain and gives the window (`WeaponScreen::source`).
+- `native_first_person_glue` pushes `FrameOp::CopyRegion` of that window of the scene colour into `Slot(0x00509378)` (`frame_graph::targets::WEAPON_SCREEN_SLOT`), before the first person's stages.
+- The frame graph filters it onto the whole target (`Targets::copy_region`).
+- The first person's load compiles 27 as an engine stage (`EngineStages::weapon_screen`, `ObjectPass::weapon_screen`).
+- Its stages name the slot in `Stage::samples` and bind it (`LitObjects::set_weapon_screen`).
+
+A frame whose weapon does not zoom leaves the target as the last copy left it. The copy writes alpha as well, which retail's colour write mask (`0x10101`) leaves.
+
 ## Tests
 
 | Test | Shows |
@@ -276,6 +293,7 @@ picks another one panics with the part and the implementation
 | `an_unreadable_part_is_a_named_drop` | the drop name |
 | `the_first_persons_view_takes_the_render_camera_the_game_view_drew_with` | the camera |
 | `a_committed_pass_draws_every_planned_part_and_names_each_drop` (`native_first_person_glue`) | the host's pass |
+| `the_weapon_screen_window_is_normalized_over_the_guest_target` (`native_first_person_glue`), `the_weapon_screen_reads_the_zoomed_window_about_the_centre`, `the_weapon_screen_needs_a_first_person_users_unit` (`scene_extract::hud`), `the_weapon_screen_slot_is_its_64_square_texture` (`frame_graph::targets`), `the_object_binder_follows_the_engine_texture_supply` (`object_program`) | the weapon screen copy and its binding |
 | `a_compiling_variant_holds_the_view_until_the_budget_then_draws_without_it`, `a_failed_variant_never_holds_the_view`, `a_gap_names_the_model_part_shader_and_layer` (`native_first_person_glue`) | the pipeline gate and its gap's name |
 | `first_person_items_match_the_lifted_original` (`engine/tests/light_gather_differential.rs`) | runs `0x0003fdf0` lifted to the end of its record loop against the item build, byte for byte |
 
