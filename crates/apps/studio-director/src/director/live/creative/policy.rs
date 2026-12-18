@@ -399,7 +399,10 @@ fn select(
         // Rank what the player will see. A forced tunnel uses this same
         // draw's section even when its unconstrained exit was a pass.
         menu.apply(slot, &mut plan, Some(section(&y)));
-        one_island(&mut plan.design, history);
+        follow_route(&mut plan.design, &y, slot, history);
+        (plan, y, travel_weight)
+    };
+    let score = |plan: Plan, y: Output, travel_weight: f32| {
         let rank = novelty(&plan.design, history, slot);
         let scale_bonus = if strategy == Strategy::Responsive {
             contrast(&plan.design, history)
@@ -441,6 +444,18 @@ fn select(
     };
     let (plan, scores, (repeats, distance), _, preference, travel_weight) = (0..draws)
         .map(&mut draw)
+        // After a seafront every draw may also carry on out to the island,
+        // ranked like any other candidate.
+        .flat_map(|(plan, y, travel_weight)| {
+            let island = coast(&plan.design, slot, history).map(|design| Plan {
+                design,
+                ..plan.clone()
+            });
+            std::iter::once(plan)
+                .chain(island)
+                .map(move |plan| (plan, y, travel_weight))
+        })
+        .map(|(plan, y, travel_weight)| score(plan, y, travel_weight))
         .max_by(|a, b| prefer(&a.3, &b.3))
         .unwrap();
     let receipt = json!({
@@ -459,15 +474,96 @@ fn select(
     (plan, receipt)
 }
 
-// A run raises at most one island. The mainland fills 240 of the 256
-// collision patches, and one island may take all 16 that remain
-// (place::ISLAND_PATCHES_MAX). A later island draw keeps its shape and
-// becomes a seafront, the other side of the same cut control.
-fn one_island(d: &mut Design, history: &[Design]) {
-    let island = Some(Environment::Island);
-    if d.environment == island && history.iter().any(|old| old.environment == island) {
-        d.environment = Some(Environment::Seafront);
+// The route rules. Every proposal obeys them, whatever the strategy:
+// - an island is reached only from a seafront, so the leg before it is a
+//   seafront, and a run raises at most one island (the mainland fills 240
+//   of the 256 collision patches and one island may take all 16 that
+//   remain, place::ISLAND_PATCHES_MAX);
+// - no environment twice in a row;
+// - the last leg differs from the first in environment or template.
+// `history` holds the committed legs before `slot`, or only the opening
+// for slot 1. The opening and legacy designs have no environment.
+pub fn route_allows(d: &Design, slot: u32, history: &[Design]) -> bool {
+    let Some(env) = d.environment else {
+        return true;
+    };
+    let previous = history.last().and_then(|old| old.environment);
+    if previous == Some(env) {
+        return false;
     }
+    if env == Environment::Island
+        && (previous != Some(Environment::Seafront)
+            || history.iter().any(|old| old.environment == Some(env)))
+    {
+        return false;
+    }
+    // Slot 1's history is the opening, so the first leg is history[0]
+    // only once at least one leg has been committed.
+    if slot == MAX_INDEX
+        && history.len() + 1 == slot as usize
+        && let Some(first) = history.first()
+        && first.environment == Some(env)
+        && template(first) == template(d)
+    {
+        return false;
+    }
+    true
+}
+
+/// The large layout choices that make two legs of one environment read as
+/// the same place: the approach (split or switchback) and the scale.
+pub fn template(d: &Design) -> (Approach, Scale) {
+    (d.approach, d.scale)
+}
+
+// Constrained decode: when the draw's environment breaks a rule, take the
+// strongest landscape head that may follow, keeping every other head of
+// the same draw. A Shore head prefers its own cut and otherwise takes the
+// other side of the same control: an island cut that may not raise an
+// island becomes a seafront, and a seafront cut right after a seafront
+// carries on out to the island. The shape is kept either way. Gorge and
+// Ridge differ, so one of them always follows any environment, and with
+// the seafront at least one also differs from the first leg.
+fn follow_route(d: &mut Design, y: &Output, slot: u32, history: &[Design]) {
+    if route_allows(d, slot, history) {
+        return;
+    }
+    let mut kinds = [0, 1, 2];
+    kinds.sort_by(|&a, &b| y[8 + b].total_cmp(&y[8 + a]));
+    for k in kinds {
+        let options: &[Environment] = match KINDS[k] {
+            Kind::Freight => &[Environment::Gorge],
+            Kind::Shore if y[5] < 0. => &[Environment::Seafront, Environment::Island],
+            Kind::Shore => &[Environment::Island, Environment::Seafront],
+            Kind::Landing => &[Environment::Ridge],
+        };
+        for &env in options {
+            let next = Design {
+                environment: Some(env),
+                kind: KINDS[k],
+                ..*d
+            };
+            if route_allows(&next, slot, history) {
+                *d = next;
+                return;
+            }
+        }
+    }
+    unreachable!("no environment may follow {history:?} at slot {slot}");
+}
+
+// The coastal continuation of a draw: right after a seafront, while the
+// run has no island, the same layout out on the island.
+fn coast(d: &Design, slot: u32, history: &[Design]) -> Option<Design> {
+    let island = Design {
+        environment: Some(Environment::Island),
+        kind: Kind::Shore,
+        ..*d
+    };
+    (d.environment != island.environment
+        && history.last().and_then(|old| old.environment) == Some(Environment::Seafront)
+        && route_allows(&island, slot, history))
+    .then_some(island)
 }
 
 // Discourage repeating the same walk, even with a different fork or

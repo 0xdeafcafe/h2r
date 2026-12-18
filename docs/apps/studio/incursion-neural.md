@@ -281,7 +281,11 @@ The same curve guides both wheel tracks and the exposed outer bank.
 The road returns to the centre before the next passage. At nonterminal exits,
 `checks.return_drive` lists the 17 checked points from the seam back through both mouths of the passage.
 
-For Shore the sixth shape logit selects the seafront when negative and the island otherwise. A run raises at most one island: the mainland fills 240 of the 256 collision patches, and the [policy](../../../crates/apps/studio-director/src/director/live/creative/policy.rs) turns a later island draw into a seafront. The [coast generator](../../../crates/apps/studio-director/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
+For Shore the sixth shape logit selects the seafront when negative and the island otherwise.
+
+An island follows only a seafront, and a run raises at most one: the mainland fills 240 of the 256 collision patches. The [policy](../../../crates/apps/studio-director/src/director/live/creative/policy.rs) turns an island draw that may not follow into a seafront (see [Route rules](#route-rules)).
+
+The [coast generator](../../../crates/apps/studio-director/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
 A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/strand.rs) that shelters infantry; its steep root stays under the sand, and its bands step in unevenly and slide west as they rise, from a scarp to a shoulder and up gentler bedding to a small tilted crown, so the bed reads as fractured rock with no sheer face and no centred peak. Where windblown sand feathers into grass, worn tracks break across the jump, resume on the sand and turn back inland. Two outcrops in the grass screen a vehicle west of the tree pair and back the alder against the slope. The roadside veranda, headlands and three sloped bands on the high cuts share the bank’s rock.
 
@@ -354,7 +358,7 @@ On vehicle flights, seed bit 5 requests a Marine in the passenger seat after lan
 |---|---|
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
-| `environment_cost` | Subtract 0.9 for repeating the last environment and 0.3 for each earlier match. A new roof or opposite bank still counts as the same route. |
+| `environment_cost` | Subtract 0.3 for each earlier match of the environment (the last one can't repeat; see [Route rules](#route-rules)). A new roof or opposite bank still counts as the same route. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
 | `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Driving favours either coastal pier, exploration and returns favour the ridge, and low-road travel favours the gorge. Affinity also includes the passage and stores responses. Distance and affinity are null without a previous shaped design. |
 | `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. The first proposal uses the opening as its predecessor. |
@@ -437,6 +441,35 @@ measures player preference.
 The policy favours physical variety without guaranteeing unique layouts.
 Changing only the side, kind or tunnel section earns no variety credit.
 The [offline scorer](incursion-scorer.md) is a separate model.
+
+### Route rules
+
+Every candidate keeps three rules, whatever its scores
+([`route_allows`](../../../crates/apps/studio-director/src/director/live/creative/policy.rs)):
+
+| Rule | Detail |
+|---|---|
+| An island only right after a seafront | The leg before an island is a seafront, so destination 1 is never an island. A run still raises at most one island. |
+| No environment twice in a row | The opening has no environment and constrains nothing. |
+| Destinations 1 and 4 differ | In environment or in template, the approach (split or switchback) and scale. |
+
+The policy enforces them while decoding each draw, not by throwing
+proposals away. A draw whose environment head breaks a rule takes its
+strongest head that may follow and keeps every other head.
+
+A Shore head
+keeps its cut when it can and otherwise takes the other side of the same
+control: an island cut becomes a seafront, and a seafront cut right after
+a seafront carries on to the island. Right after a seafront each draw is
+also ranked as the same layout out on the island, so the coast continues
+when play favours it. Gorge and ridge differ, so a legal environment
+always exists.
+
+`five_hundred_routes_keep_the_rules_and_their_variety` composes 500 seeds
+with varied signals, checks the rules leg by leg and holds a floor and
+ceiling on each environment per leg. On 2026-12-18 the counts per leg
+(gorge, island, seafront, ridge) were 174/0/145/181, 116/26/149/209,
+155/50/184/111 and 111/103/93/193.
 
 ## How a tunnel responds
 

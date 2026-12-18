@@ -380,6 +380,39 @@ impl Director {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use place::Environment;
+
+    // Seeds 7, 4242 and 123 broke the route rules on 2026-12-18: islands
+    // after a gorge or ridge, and a near-identical ridge at legs 1 and 4.
+    #[test]
+    fn reported_seeds_compose_routes_that_keep_the_rules() {
+        for seed in [7, 123, 4242] {
+            let report = compose(&json!({"seed":seed,"signals":[
+                [0.5,0.5,0,0,0,0], [1,1,0,0,0,0], [0.5,0.3,0.7,0,1,0], [0,1,0,1,0,1]
+            ]}))
+            .unwrap();
+            let legs: Vec<Design> = report["journey"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|leg| serde_json::from_value(leg["plan"]["design"].clone()).unwrap())
+                .collect();
+            let envs: Vec<_> = legs.iter().map(|d| d.environment.unwrap()).collect();
+            for i in 1..legs.len() {
+                assert_ne!(envs[i], envs[i - 1], "seed {seed}: {envs:?}");
+                if envs[i] == Environment::Island {
+                    assert_eq!(envs[i - 1], Environment::Seafront, "seed {seed}: {envs:?}");
+                }
+            }
+            assert_ne!(envs[0], Environment::Island);
+            let (first, last) = (&legs[0], &legs[3]);
+            assert!(
+                first.environment != last.environment
+                    || policy::template(first) != policy::template(last),
+                "seed {seed}: {legs:?}"
+            );
+        }
+    }
 
     #[test]
     fn walking_an_order_counts_as_travel_but_exploration_requires_a_detour() {

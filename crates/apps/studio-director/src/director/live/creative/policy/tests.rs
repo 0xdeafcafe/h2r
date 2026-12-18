@@ -17,18 +17,35 @@ fn coastal_cut_selects_two_different_biomes_without_changing_the_pier_route() {
 }
 
 #[test]
-fn a_run_raises_at_most_one_island() {
+fn an_island_follows_only_a_seafront_and_a_run_raises_at_most_one() {
     let mut scores = [0.; 22];
     scores[9] = 1.;
     scores[5] = 0.4;
-    let island = decode(&scores, 1, None).design;
+    let island = decode(&scores, 2, None).design;
     assert_eq!(island.environment, Some(Environment::Island));
-    let mut later = island;
-    one_island(&mut later, &[]);
-    assert_eq!(later.environment, Some(Environment::Island));
-    one_island(&mut later, &[island]);
-    assert_eq!(later.environment, Some(Environment::Seafront));
-    assert_eq!((later.shape, later.kind), (island.shape, island.kind));
+    let leg = |environment| Design {
+        environment: Some(environment),
+        shape: Some([128; 8]),
+        ..Design::default()
+    };
+    let (seafront, gorge) = (leg(Environment::Seafront), leg(Environment::Gorge));
+    let routed = |history: &[Design], slot| {
+        let mut d = island;
+        follow_route(&mut d, &scores, slot, history);
+        d
+    };
+    assert_eq!(routed(&[seafront], 2), island);
+    // Without a seafront before it, the island cut becomes a seafront.
+    for history in [&[gorge][..], &[leg(Environment::Ridge)][..], &[opening(7, 0).0][..]] {
+        let d = routed(history, history.len() as u32 + 1);
+        assert_eq!(d.environment, Some(Environment::Seafront));
+        assert_eq!((d.shape, d.kind), (island.shape, island.kind));
+    }
+    // A second island is refused, and so is a second seafront in a row:
+    // the next strongest head decides.
+    let d = routed(&[island, seafront], 3);
+    assert_eq!((d.environment, d.kind), (Some(Environment::Gorge), Kind::Freight));
+    assert_eq!(d.shape, island.shape);
 
     let mut raised = 0;
     for seed in 0..48 {
@@ -46,6 +63,37 @@ fn a_run_raises_at_most_one_island() {
         raised += islands;
     }
     assert!(raised > 0);
+}
+
+#[test]
+fn the_last_leg_differs_from_the_first_in_environment_or_template() {
+    let ridge = Design {
+        environment: Some(Environment::Ridge),
+        kind: Kind::Landing,
+        shape: Some([128; 8]),
+        ..Design::default()
+    };
+    let gorge = Design {
+        environment: Some(Environment::Gorge),
+        kind: Kind::Freight,
+        ..ridge
+    };
+    let history = [ridge, gorge, Design { environment: Some(Environment::Seafront), ..ridge }];
+    assert!(!route_allows(&ridge, MAX_INDEX, &history));
+    let wide = Design { scale: Scale::Wide, ..ridge };
+    let switchback = Design { approach: Approach::Switchback, ..ridge };
+    assert!(route_allows(&wide, MAX_INDEX, &history));
+    assert!(route_allows(&switchback, MAX_INDEX, &history));
+    assert!(route_allows(&gorge, MAX_INDEX, &history));
+    // Only the first and last legs are compared.
+    assert!(route_allows(&ridge, 3, &history[..2]));
+    let mut scores = [0.; 22];
+    scores[10] = 1.;
+    let mut d = decode(&scores, MAX_INDEX, None).design;
+    assert_eq!(template(&d), template(&ridge));
+    follow_route(&mut d, &scores, MAX_INDEX, &history);
+    assert_ne!(d.environment, Some(Environment::Ridge));
+    assert!(route_allows(&d, MAX_INDEX, &history));
 }
 
 #[test]
@@ -99,8 +147,15 @@ fn menu_constrains_candidates_before_ranking_and_preserves_the_terminal() {
                     _ => {}
                 }
             }
-            one_island(&mut expected.design, &history);
-            assert_eq!(plan, expected, "bits {bits}, slot {slot}");
+            follow_route(&mut expected.design, &scores, slot, &history);
+            let island = coast(&expected.design, slot, &history).map(|design| Plan {
+                design,
+                ..expected.clone()
+            });
+            assert!(
+                plan == expected || Some(&plan) == island.as_ref(),
+                "bits {bits}, slot {slot}: {plan:?} vs {expected:?}"
+            );
             if bits == 0 {
                 assert_eq!(
                     propose(42, slot, NEUTRAL, &history, 0),
@@ -529,4 +584,69 @@ fn route_preferences_distinguish_the_walk_from_the_roof() {
     assert!(repeated_environment(&next, &[recent]) > 0.);
     next.environment = Some(Gorge);
     assert_eq!(repeated_environment(&next, &[recent]), 0.);
+}
+
+// Compose 500 seeds the way `compose` does (the opening stands in for
+// history only before the first leg) with varied play, then check the
+// route rules leg by leg, independently of `route_allows`, and keep the
+// spread of environments per leg from collapsing.
+#[test]
+fn five_hundred_routes_keep_the_rules_and_their_variety() {
+    use Environment::*;
+    const ENVS: [Environment; 4] = [Gorge, Island, Seafront, Ridge];
+    let mut table = [[0usize; 4]; MAX_INDEX as usize];
+    for seed in 0..500u32 {
+        let mut rng = Stream(u64::from(seed).wrapping_mul(0x2545f4914f6cdd1d));
+        let mut unit = || (rng.signed() + 1.) / 2.;
+        let start = opening(seed, 0).0;
+        let mut history: Vec<Design> = Vec::new();
+        let mut task = None;
+        for slot in 1..=MAX_INDEX {
+            let bit = |u: f32| if u >= 0.5 { 1. } else { 0. };
+            let signals = [unit(), unit(), unit(), bit(unit()), bit(unit()), bit(unit())];
+            let context = if history.is_empty() { std::slice::from_ref(&start) } else { &history };
+            let (plan, _) = propose_with_menu(seed, slot, signals, context, 0, MenuOptions::default(), task);
+            history.push(plan.design);
+            task = Some(plan.sequence);
+        }
+        let envs: Vec<_> = history
+            .iter()
+            .map(|d| d.environment.unwrap_or_else(|| panic!("seed {seed}: leg without environment")))
+            .collect();
+        let why = format!("seed {seed}: {envs:?}");
+        for (i, env) in envs.iter().enumerate() {
+            table[i][ENVS.iter().position(|e| e == env).unwrap()] += 1;
+            if i > 0 {
+                assert_ne!(envs[i - 1], *env, "{why}: repeated environment");
+            }
+            if *env == Island {
+                assert!(i > 0 && envs[i - 1] == Seafront, "{why}: island not after a seafront");
+            }
+        }
+        assert!(envs.iter().filter(|e| **e == Island).count() <= 1, "{why}: two islands");
+        let (first, last) = (history[0], history[MAX_INDEX as usize - 1]);
+        assert!(
+            first.environment != last.environment
+                || (first.approach, first.scale) != (last.approach, last.scale),
+            "{why}: legs 1 and 4 share environment and template"
+        );
+    }
+    eprintln!("environments per leg (gorge, island, seafront, ridge): {table:?}");
+    for (leg, row) in table.iter().enumerate() {
+        assert_eq!(row.iter().sum::<usize>(), 500);
+        for (env, &n) in ENVS.iter().zip(row) {
+            if *env == Island && leg == 0 {
+                assert_eq!(n, 0, "an island at leg 1");
+                continue;
+            }
+            // Floors and a ceiling well inside the spread on 2026-12-18:
+            // [[174, 0, 145, 181], [116, 26, 149, 209], [155, 50, 184, 111],
+            // [111, 103, 93, 193]].
+            let floor = if *env == Island { 15 } else { 75 };
+            assert!(n >= floor, "leg {}: {env:?} {n}/500 of {row:?}", leg + 1);
+            assert!(n <= 260, "leg {}: {env:?} {n}/500 of {row:?}", leg + 1);
+        }
+    }
+    let islands: usize = table.iter().map(|row| row[1]).sum();
+    assert!(islands >= 100, "{islands} islands in 500 runs");
 }
