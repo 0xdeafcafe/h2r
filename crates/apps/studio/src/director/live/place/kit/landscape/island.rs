@@ -41,24 +41,12 @@ fn cut<const N: usize>(
     loft(at, rings, material)
 }
 
-fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
+fn lookout(at: [f32; 3], side: f32, reach: f32, stone: &str) -> Vec<site::Hull> {
     let tip = 3. - reach;
+    let [bed, pier] = abutment::gallery(at, side, stone);
     let mut parts = vec![
-        // A battered root and sloping knee carry the overhanging gallery.
-        cut(
-            at,
-            side,
-            SHELL,
-            [5., 11.],
-            [[12., -1.], [18., -1.], [16., 9.], [13., 11.], [9., 9.]],
-        ),
-        cut(
-            at,
-            side,
-            CORE,
-            [5.4, 10.6],
-            [[5., 9.5], [12., 5.], [15., 9.5], [14., 11.3], [5., 11.3]],
-        ),
+        bed,
+        pier,
         // Carry the floor out over the saddle. The glass sits back from
         // the bevel so the sky shows through between the angled piers.
         deck(cut(
@@ -504,7 +492,7 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     });
     kit.items.push(site::Instance {
         id: format!("{}.island_lookout:0", kit.prefix),
-        hulls: lookout(centre, side, 4. * cut),
+        hulls: lookout(centre, side, 4. * cut, &warm),
     });
     let (structure, lights) = access(centre, side);
     kit.items.push(site::Instance {

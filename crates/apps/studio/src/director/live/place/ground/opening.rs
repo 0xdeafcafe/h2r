@@ -121,6 +121,20 @@ pub(super) fn surface(
                 * (1. - point)
                 * (1. - ease((z - SEA_LEVEL - 1.08 + 0.19 * peak) / 0.82))
                 * (0.91 - 0.05 * stone + 0.04 * grit - wash * (0.21 + 0.13 * crag));
+
+            // The same broken sandstone beds as the outer spur emerge
+            // above the spray. Let the dark rock run up the clefts and
+            // out across the sand at the foot of each headland.
+            let face = bank * ease((v - 39.) / 16.);
+            let wall = face * ease(point / 0.32);
+            let cleft = 0.68 * grit + 0.55 * stone - 0.38 * crag;
+            let dry = ease((z - SEA_LEVEL - 0.9 - cleft) / 1.8);
+            rock = mix(rock, rock.max(0.9), wall);
+            ochre = mix(ochre, 1. - dry * (0.76 - 0.16 * grit), wall);
+            let scree = face
+                * ease((17. - margin + 3. * cleft) / 6.)
+                * window(z - SEA_LEVEL, -0.5, -0.05, 0.7, 1.55);
+            sand *= 1. - scree * (0.42 + 0.24 * grit);
         }
         Opening::Alpine => {
             // Keep the near meadow low. A long scree fan ends in a broken
@@ -230,6 +244,35 @@ mod tests {
             assert!(wet && dry);
             assert!(tile(0, -2).unwrap().z(10, 8) > 2.); // west point
             assert!(tile(3, -3).unwrap().z(8, 48) > 2.); // east point
+        }
+    }
+
+    #[test]
+    fn cove_headland_exposes_warm_cliff_above_the_dark_tidal_foot() {
+        // The eastern face seen from the beach, sampled at the elevations
+        // of the actual half-unit lattice. Layers one and two use the same
+        // rock pair as the independent spur in the wash.
+        let layout = Layout::start(Design {
+            approach: Approach::Switchback,
+            exit: Exit::Pass,
+            kind: Kind::Shore,
+            scale: Scale::Wide,
+            shape: Some([161, 132, 44, 111, 65, 153, 25, 211]),
+            side: Side::North,
+            ..Default::default()
+        });
+        let patches = layout.ground().unwrap();
+        let head = patches.iter().find(|p| p.at == [2, -3]).unwrap();
+        for (x, y) in [(81, -70), (82, -78), (84, -82)] {
+            let r = ((y + 96) * 2) as usize;
+            let c = (x - 64) * 2;
+            let paint = |col| &head.weights[(r * CELLS + col) * 4..][..4];
+            let wet = paint(c);
+            let dry = paint(c + 6);
+            assert!((0. ..0.5).contains(&head.z(c, r)));
+            assert!(head.z(c + 6, r) > 2.5);
+            assert!(wet[1] > 200 && wet[2] < 30, "wet toe at {x},{y}: {wet:?}");
+            assert!(dry[2] > 115 && dry[1] > 15, "cliff at {x},{y}: {dry:?}");
         }
     }
 

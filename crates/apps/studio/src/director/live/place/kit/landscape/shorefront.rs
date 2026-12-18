@@ -4,6 +4,20 @@
 use super::{Ground, Kit, Layout, Stream, TAU, bury_toe, ledge, loft, shore_bed, site, templates};
 use agent_proto::hot::{COAST_BOUNDS, SEA_LEVEL};
 
+// On stones rooted in the tide, follow the first natural fracture
+// around the foot. The bevel and crown retain the dry sandstone.
+pub(super) fn tidal_foot(mut hull: site::Hull, wet: &str) -> site::Hull {
+    let toe = &hull.faces[0].ring;
+    let sides = toe.len();
+    if hull.faces[1].material != wet && toe.iter().all(|p| p[2] < SEA_LEVEL) {
+        // loft emits both caps, then one band per successive pair of rings.
+        for face in &mut hull.faces[2..2 + sides] {
+            face.material = wet.into();
+        }
+    }
+    hull
+}
+
 // Break up the long sandstone joints with water-worn fragments. Successive
 // rings contract faster towards an eccentric crown. The common tilt is a
 // shear of every section so the broad sloping faces stay planar and convex.
@@ -103,7 +117,7 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
             v += 0.5;
         }
         let at = anchor(u, (v + offset).min(far - span - 0.1))?;
-        fragment(&mut rng, ground, at, span, rise, mat)
+        fragment(&mut rng, ground, at, span, rise, mat).map(|bed| tidal_foot(bed, &wet))
     };
     for (u, offset, span, rise, mat) in [
         (76., -1.6, 4.4, 1.48, &warm),
@@ -152,14 +166,8 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
     while lip < 90. && anchor(107.5, lip - 1.)?[2] > SEA_LEVEL {
         lip += 0.5;
     }
-    hulls.push(shore_bed(
-        &mut rng,
-        ground,
-        anchor(107.8, lip)?,
-        1.1,
-        1.,
-        &warm,
-    )?);
+    let bed = shore_bed(&mut rng, ground, anchor(107.8, lip)?, 1.1, 1., &warm)?;
+    hulls.push(tidal_foot(bed, &wet));
     for (u, v, span, rise) in [
         (108.8, lip + 0.2, 0.94, 0.45),
         (109.65, lip + 0.7, 0.52, 0.2),
@@ -388,6 +396,16 @@ mod tests {
                 (b[0] - a[0]).hypot(b[1] - a[1])
             };
             assert!(span(1) < 0.4 * span(0));
+            let banded = tidal_foot(stone.clone(), "wet");
+            assert_eq!(stone.planes, banded.planes);
+            assert_eq!(stone.faces.len(), banded.faces.len());
+            for (i, (a, b)) in stone.faces.iter().zip(&banded.faces).enumerate() {
+                assert_eq!(a.ring, b.ring);
+                assert_eq!(
+                    b.material,
+                    if (2..8).contains(&i) { "wet" } else { "stone" }
+                );
+            }
             for &[x, y, z] in stone.faces.iter().flat_map(|f| &f.ring) {
                 for &[a, b, c, d] in &stone.planes {
                     assert!(a * x + b * y + c * z <= d + 0.002);

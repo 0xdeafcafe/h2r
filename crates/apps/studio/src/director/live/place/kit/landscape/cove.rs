@@ -2,7 +2,8 @@
 //! The opening faces south on either approach. Keep the two points
 //! distinct and the sand between them open from the fork to the sea.
 
-use super::{Ground, Kit, Stream, shore_bed, shorefront::fragment, site};
+use super::shorefront::{fragment, tidal_foot};
+use super::{Ground, Kit, Stream, shore_bed, site};
 use agent_proto::hot::SEA_LEVEL;
 
 pub(super) fn dress(
@@ -51,15 +52,16 @@ pub(super) fn dress(
     }
     let step = [point - 2.6, -87.5, SEA_LEVEL];
     let tip = [point - 4.5, -89., SEA_LEVEL];
+    let head = shore_bed(
+        &mut rng,
+        ground,
+        at(point, -86.)?,
+        5.4,
+        3.1 + 0.8 * f32::from(shape[3]) / 255.,
+        cliff,
+    )?;
     let spur = vec![
-        shore_bed(
-            &mut rng,
-            ground,
-            at(point, -86.)?,
-            5.4,
-            3.1 + 0.8 * f32::from(shape[3]) / 255.,
-            cliff,
-        )?,
+        tidal_foot(head, rock),
         fragment(&mut rng, ground, step, 3.2, 1.8, rock)?,
         fragment(&mut rng, ground, tip, 1.6, 0.72, rock)?,
     ];
@@ -96,6 +98,10 @@ fn cove_spur_repeats_on_the_wet_edge_clear_of_the_drive_and_horizon() {
             let point = spur(&place.instances);
             assert_eq!(point, spur(&layout.structures(&place.patches).unwrap().0));
             assert_eq!(point.hulls.len(), 3);
+            let head = &point.hulls[0];
+            let stone = &point.hulls[1].faces[1].material;
+            assert_ne!(head.faces[1].material, *stone);
+            assert!(head.faces[2..8].iter().all(|f| f.material == *stone));
             let mut wet = false;
             let mut dry = false;
             for h in &point.hulls {
