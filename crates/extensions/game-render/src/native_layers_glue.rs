@@ -960,11 +960,11 @@ impl LayerViewPass {
                     }
                     p
                 }));
-                out.discards |= draws.discards;
+                // A discarding draw (every structure run's: its programs'
+                // alpha tests and kills) records in the segment's pass as
+                // the frame graph records one in its own: no renderer path
+                // splits a pass at a discard any more.
                 out.writes.extend(draws.writes);
-            }
-            if out.discards {
-                return Err("a discarding draw in a layer recorded as commands");
             }
             for (dst, offset, bytes) in out.writes {
                 let (src, from) = t.uploads.stage(&t.device, &t.queue, &bytes);
