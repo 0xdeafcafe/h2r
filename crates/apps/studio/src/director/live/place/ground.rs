@@ -374,7 +374,17 @@ impl Layout {
         } else {
             5.5
         };
-        floor += (lane - floor) * (1. - ease((dist - width) / 6.));
+        // A driver who runs wide of the beach lookout needs to be able
+        // to steer back up from the hollow. Spread the downhill side
+        // across the outside of the bend without moving either wheel line.
+        let runout = if self.index == 0 && y > a && floor < lane
+            && self.opening() == Some(Opening::Beach)
+        {
+            6. + 10. * window(u, 92., 108., 126., 142.)
+        } else {
+            6.
+        };
+        floor += (lane - floor) * (1. - ease((dist - width) / runout));
         let mut crossing = 0.;
         if self.index != 0
             && let Some(shape) = self.design.shape
@@ -824,6 +834,31 @@ mod tests {
             let drop = CANYON - 12.;
             assert_eq!(paint(&start, drop, start.bend(drop)), 0);
             assert_eq!(paint(&next, CROSSING, -10. * next.side()), 255);
+        }
+    }
+
+    #[test]
+    fn beach_lookout_runout_allows_a_driver_to_climb_back_to_the_road() {
+        let layout = Layout::start(Design {
+            exit: Exit::Pass,
+            scale: Scale::Wide,
+            shape: Some([159, 183, 137, 141, 79, 140, 164, 199]),
+            ..Design::default()
+        });
+        for u in [112., 114., 116., 117.5, 118., 120.] {
+            let [_, y, z] = layout.line(u, false);
+            for d in [-1.5, 0., 1.5] {
+                assert!((layout.ground_height(u, y + d) - z).abs() < 0.02);
+            }
+            // From the outside of the observed wheel envelope back to
+            // the crest, including the half-cells beside the old pinch.
+            let mut last = layout.ground_height(u, 29.);
+            for row in ((2. * y).ceil() as i32..58).rev() {
+                let v = row as f32 * 0.5;
+                let next = layout.ground_height(u, v);
+                assert!((next - last).abs() < 0.25, "steep shoulder at {u},{v}: {next} vs {last}");
+                last = next;
+            }
         }
     }
 

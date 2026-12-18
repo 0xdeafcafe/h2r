@@ -91,8 +91,7 @@ installed designs. Studio uploads one stretch ahead when the player is
 within 104 world units of the join on foot or 132 in a vehicle. It clears
 the temporary barriers while the current encounter stays active.
 
-Crossing
-the approach line changes the active challenge, even during a fight.
+Crossing the approach line changes the active challenge, even during a fight.
 A late sample can trigger both operations together.
 
 All four stretches stay in the same map. The last court is a place to
@@ -225,8 +224,7 @@ Owner requests for neural `start` and `compose` require an unsigned 32-bit seed.
 
 `compose` takes 1–4 rows of six numbers in [0, 1], one row per destination.
 Use `[0.5,0.5,0,0,0,0]` for no evidence. Live play derives `signals`
-from samples and resets them when the active visit changes. Only committed destination
-designs enter `history`.
+from samples and resets them when the active visit changes. Only committed destination designs enter `history`.
 
 The first two shares each stay at 0.5 until they have 3 world units of
 eligible travel. For the fork, both ends of a step must match the same
@@ -289,7 +287,9 @@ A dune west of the launch offers a jump beside a [sand-capped shelf](../../../cr
 
 About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. Two stone supports follow the switchback grade and a tapered pier carries the lookout on a sloping sandstone bed. A guard light marks the turn and a downlight marks the lookout entrance. Recessed lights frame the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
 
-In the [opening cove](../../../crates/apps/studio/src/director/live/place/kit/landscape/cove.rs), the first dry sample on the outer headland anchors a spur. Two smaller stones step down into the surf. Dark rock follows the wet foot of the cliff and the first fracture around the tidal stones. The [southern cliffs](../../../crates/apps/studio/src/director/live/place/kit/landscape.rs) rise to staggered crests that vary with the seed while their bases stay clear of the route.
+In the [opening cove](../../../crates/apps/studio/src/director/live/place/kit/landscape/cove.rs), the first dry sample on the outer headland anchors a spur with two smaller stones stepping down into the surf. Dark rock follows the wet foot of the cliff and the first fracture around the tidal stones. The [southern cliffs](../../../crates/apps/studio/src/director/live/place/kit/landscape.rs) rise to staggered crests that vary with the seed while their bases stay clear of the route.
+
+The lookout bend has a broad downhill shoulder where drivers can steer back onto the trail. Worn wheel tracks mark both routes from the fork.
 
 The eastern reef tapers towards the water. A sentry covers the turn at the foot of the switchback. With eight or more mainland defenders, sentries flank the dismount lane on both sides.
 

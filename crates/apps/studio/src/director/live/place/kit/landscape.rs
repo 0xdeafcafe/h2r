@@ -406,6 +406,7 @@ impl Layout {
         let shore = self.index != 0 && self.design.kind == Kind::Shore;
         let mut parts = Vec::new();
         let mut strand = 0..0;
+        let mut outer_bank = None;
         if self.index == 0 {
             // Leave the crest open on the lookout side. The lower wash
             // runs between successive tongues of rock and the centre fin.
@@ -428,7 +429,16 @@ impl Layout {
                 (92., -17., 4.8),
                 (102., -39., 3.2),
                 (108., -37., 4.2),
-                (116., 31., 5.2),
+            ]);
+            // A wide line over the beach crest runs out along y=29. Seat
+            // the whole cluster beyond it, including its little inside toe.
+            if self.opening() == Some(Opening::Beach) {
+                outer_bank = Some(parts.len());
+                parts.push((115., 35., 5.2));
+            } else {
+                parts.push((116., 31., 5.2));
+            }
+            parts.extend([
                 (127., -28.5, 5.4),
                 (135., 17., 3.8),
                 (144., -35., 5.7),
@@ -525,7 +535,11 @@ impl Layout {
                 hulls.push(if beach {
                     shore_bed(&mut rng, &ground, at, width * size, height * rise, mat)?
                 } else {
-                    loft(at, shard(&mut rng, width * size, height * rise), mat)
+                    let mut rings = shard(&mut rng, width * size, height * rise);
+                    if outer_bank == Some(i) {
+                        bury_toe(&ground, at, &mut rings[0])?;
+                    }
+                    loft(at, rings, mat)
                 });
             }
             // Replace the wash cluster after drawing its fragments. Every
@@ -791,6 +805,59 @@ fn fractured_faces_match_their_collision_even_in_the_last_slot() {
                         .flat_map(|f| &f.ring)
                         .all(|p| distance(p) < 0.002)
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn cove_upper_bend_leaves_space_to_recover_after_the_crest() {
+    use crate::director::live::place::{Approach, Design, Scale, Side};
+    use pathfind::incursion::intersects;
+
+    // Seated drive, seed 4080944140. Follow the wide line down from the
+    // crest, then leave room to steer back in before the exit cheek.
+    let shape = [159, 183, 137, 141, 79, 140, 164, 199];
+    for side in [Side::North, Side::South] {
+        let layout = Layout::start(Design {
+            approach: Approach::Switchback,
+            exit: Exit::Pass,
+            kind: Kind::Shore,
+            scale: Scale::Wide,
+            shape: Some(shape),
+            side,
+            ..Design::default()
+        });
+        let place = layout.solve().unwrap();
+        let cluster = place
+            .instances
+            .iter()
+            .find(|p| p.id == "live.0.stone:12")
+            .unwrap();
+        assert_eq!(cluster.hulls.len(), 3);
+        for hull in &cluster.hulls {
+            for &[x, y, z] in &hull.faces[0].ring {
+                assert!(z < layout.ground_height(x, y));
+            }
+        }
+        let stall = [117.58, 27.62, 4.52];
+        let line = [
+            (106.68, 29.31),
+            (112.09, 29.11),
+            (116.58, 28.85),
+            (stall[0], stall[1]),
+            (123., 24.),
+        ]
+        .map(|(x, y)| [x, y, layout.ground_height(x, y)]);
+        for item in &place.instances {
+            for hull in &item.hulls {
+                assert!(!intersects(&hull.planes, stall, stall, 0., 2.5, 1.5), "{}", item.id);
+                for pair in line.windows(2) {
+                    assert!(
+                        !intersects(&hull.planes, pair[0], pair[1], 0., 2.5, 1.5),
+                        "{} at {pair:?}", item.id
+                    );
+                }
             }
         }
     }

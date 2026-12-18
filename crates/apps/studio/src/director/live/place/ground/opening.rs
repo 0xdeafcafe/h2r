@@ -153,6 +153,27 @@ pub(super) fn surface(
     if matches!(opening, Opening::Beach | Opening::Alpine) && u.abs().max(y.abs()) > 6.5 {
         road *= 1. - reach;
     }
+    // Both beach banks carry loose scree right across the level ground.
+    // Let grass reappear on the verges and wear the darker earth through
+    // it along the two actual drive lines, including where they merge.
+    if opening == Opening::Beach && u > 6.5 {
+        let across = y + 0.24 * stone + 0.12 * grit;
+        let d = (across - high).abs().min((across - low).abs());
+        let verge =
+            window(u, 6.5, 8., 131., 136.) * ease((7.6 + 1.2 * stone + 0.85 * grit - d) / 3.2);
+        let bed = ease((3.65 + 0.42 * grit + 0.53 * crag - d) / 2.2);
+        let rut = 1. - ease((d - 0.75).abs() / 0.85);
+        let turf = -0.19 + 0.12 * crag + 0.16 * grit;
+        gravel = mix(gravel, turf + bed * (0.27 + 0.32 * rut), verge);
+
+        // A little pale stone shows on the wheel lines after the apron.
+        // The apron spends that slot on sand. Leave the last layer alone
+        // throughout, as it switches between sand and the built floor.
+        let exposed = verge * bed * ease((u - 32.) / 8.);
+        let scuff = (0.25 + 0.56 * rut) * (0.84 + 0.32 * grit);
+        rock = mix(rock, scuff, exposed);
+        ochre = mix(ochre, 0.08, exposed);
+    }
     [z, road.max(sand), rock, gravel, ochre]
 }
 
@@ -245,6 +266,50 @@ mod tests {
             assert!(tile(0, -2).unwrap().z(10, 8) > 2.); // west point
             assert!(tile(3, -3).unwrap().z(8, 48) > 2.); // east point
         }
+    }
+
+    #[test]
+    fn beach_wheel_wear_follows_both_forks_from_the_pad_through_the_bend() {
+        let layout = Layout::start(Design {
+            approach: Approach::Switchback,
+            exit: Exit::Pass,
+            kind: Kind::Shore,
+            scale: Scale::Wide,
+            shape: Some([159, 183, 137, 141, 79, 140, 164, 199]),
+            side: Side::North,
+            ..Default::default()
+        });
+        let patches = layout.ground().unwrap();
+        let paint = |u: i32, y: f32| {
+            let row = (y * 2.).round() as i32;
+            let tile = [u / 32, row.div_euclid(64)];
+            let p = patches.iter().find(|p| p.at == tile).unwrap();
+            let k = row.rem_euclid(64) as usize * CELLS + (u * 2 % 64) as usize;
+            &p.weights[k * 4..][..4]
+        };
+        for u in [8, 20, 34, 48, 76, 92, 102, 108, 117, 127, 132] {
+            for alternative in [false, true] {
+                let [_, y, _] = layout.line(u as f32, alternative);
+                for side in [-1., 1.] {
+                    let wheel = paint(u, y + side);
+                    let verge = paint(u, y + 3.5 * side);
+                    assert!(
+                        wheel[0] < 60 && verge[0] > wheel[0] + 30,
+                        "at {u},{y} side {side}: {wheel:?} vs {verge:?}"
+                    );
+                    assert_eq!(wheel[3], 0);
+                    if u >= 48 {
+                        assert!(
+                            wheel[2] > 45 && verge[2] < 25,
+                            "{u},{y}: {wheel:?} vs {verge:?}"
+                        );
+                    }
+                }
+            }
+        }
+        // The level lookout continues straight past the actual turn.
+        // Don't lead a driver out onto its downhill shoulder.
+        assert_eq!(paint(117, 27.)[2], 0);
     }
 
     #[test]
