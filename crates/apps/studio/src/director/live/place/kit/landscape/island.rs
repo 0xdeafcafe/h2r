@@ -5,6 +5,7 @@
 
 mod abutment;
 mod cache;
+mod signal;
 
 use super::shorefront::fragment;
 use super::{Ground, Kit, Layout, Patch, Stream, ledge, loft, shore_bed, site, templates};
@@ -63,13 +64,7 @@ fn lookout(at: [f32; 3], side: f32, reach: f32, stone: &str) -> Vec<site::Hull> 
                 [tip, 11.4],
             ],
         )),
-        cut(
-            at,
-            side,
-            CORE,
-            [4.45, 11.55],
-            [[12., 11.3], [17.6, 11.3], [16., 14.1], [10., 14.1]],
-        ),
+        signal::beacon(at, side),
         // The middle pier separates the glazed console from the open
         // firing bay. Bury the edge of the pane inside the raked pier.
         cut(
@@ -153,29 +148,7 @@ fn lookout(at: [f32; 3], side: f32, reach: f32, stone: &str) -> Vec<site::Hull> 
             [tip + 1.18, 11.24],
         ],
     ));
-    // The operator stands between the raked windows, looking back along
-    // the crossing. Recess the illuminated sight into the sloped binnacle.
-    parts.push(cut(
-        at,
-        side,
-        CORE,
-        [5.1, 6.05],
-        [
-            [8.8, 11.36],
-            [10.6, 11.36],
-            [10.95, 11.72],
-            [10.8, 11.81],
-            [8.65, 11.81],
-            [8.5, 11.72],
-        ],
-    ));
-    parts.push(cut(
-        at,
-        side,
-        LIGHT,
-        [5.68, 5.93],
-        [[8.88, 11.8], [10.53, 11.8], [10.46, 11.85], [8.95, 11.85]],
-    ));
+    parts.extend(signal::console(at, side));
     // Leave the rear bay open as a second, sheltered firing position.
     parts.push(cut(
         at,

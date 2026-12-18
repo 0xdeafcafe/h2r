@@ -46,25 +46,49 @@ pub(super) fn dress(
     // dry sample. Carry one joint out of the slope, breaking down to
     // smaller, darker caps in the surf. The exposed heights start at the
     // waterline; each buried toe still follows the actual seabed.
-    let mut point = 76.;
-    while point < 108. && at(point, -86.)?[2] < SEA_LEVEL {
-        point += ground.step;
-    }
+    let shoreline = |y| {
+        let mut x = 76.;
+        while x < 108. && at(x, y)?[2] < SEA_LEVEL {
+            x += ground.step;
+        }
+        at(x, y)
+    };
+    let head_at = shoreline(-86.)?;
+    let point = head_at[0];
     let step = [point - 2.6, -87.5, SEA_LEVEL];
     let tip = [point - 4.5, -89., SEA_LEVEL];
     let head = shore_bed(
         &mut rng,
         ground,
-        at(point, -86.)?,
+        head_at,
         5.4,
         3.1 + 0.8 * f32::from(shape[3]) / 255.,
         cliff,
     )?;
-    let spur = vec![
+    let mut spur = vec![
         tidal_foot(head, rock),
         fragment(&mut rng, ground, step, 3.2, 1.8, rock)?,
         fragment(&mut rng, ground, tip, 1.6, 0.72, rock)?,
     ];
+    // Two falls of talus interrupt the long smooth face inside the spur.
+    // Follow the measured contour separately at each fall. Let the darker
+    // chips splay in opposite directions, leaving a gap of open water.
+    let near = shoreline(-66. - 1.5 * f32::from(shape[4]) / 255.)?;
+    let far = shoreline(-76. - 2. * f32::from(shape[2]) / 255.)?;
+    for (root, dx, dy, span, rise, mat) in [
+        (near, 0., 0., 2.45, 1.4, cliff),
+        (near, -1.85, -1.1, 1.25, 0.67, rock),
+        (near, -1.2, 1.6, 0.83, 0.45, rock),
+        (far, 0., 0., 3.15, 2.25, cliff),
+        (far, -2., 1.35, 1.72, 1.12, rock),
+        (far, -3.2, 0.15, 1.05, 0.62, rock),
+        (far, -1.6, -2.35, 1.15, 0.54, rock),
+    ] {
+        let mut base = at(root[0] + dx, root[1] + dy)?;
+        base[2] = base[2].max(SEA_LEVEL);
+        let h = fragment(&mut rng, ground, base, span, rise, mat)?;
+        spur.push(tidal_foot(h, rock));
+    }
     for (i, hulls) in [west, east, spur].into_iter().enumerate() {
         kit.items.push(site::Instance {
             id: format!("{}.cove:{i}", kit.prefix),
@@ -97,23 +121,35 @@ fn cove_spur_repeats_on_the_wet_edge_clear_of_the_drive_and_horizon() {
             let place = layout.solve().unwrap();
             let point = spur(&place.instances);
             assert_eq!(point, spur(&layout.structures(&place.patches).unwrap().0));
-            assert_eq!(point.hulls.len(), 3);
+            assert_eq!(point.hulls.len(), 10);
+            assert!(point.hulls.len() <= site::MAX_HULLS);
             let head = &point.hulls[0];
             let stone = &point.hulls[1].faces[1].material;
             assert_ne!(head.faces[1].material, *stone);
             assert!(head.faces[2..8].iter().all(|f| f.material == *stone));
-            let mut wet = false;
-            let mut dry = false;
-            for h in &point.hulls {
+            let mut wet = [false; 3];
+            let mut dry = [false; 3];
+            for (i, h) in point.hulls.iter().enumerate() {
+                let (group, bank) = match i {
+                    0..=2 => (0, -94. ..-81.),
+                    3..=5 => (1, -70. ..-63.),
+                    _ => (2, -82. ..-72.),
+                };
                 for &[x, y, z] in &h.faces[0].ring {
                     let bed = layout.ground_height(x, y);
                     assert!(z < bed);
-                    wet |= bed < SEA_LEVEL;
-                    dry |= bed > SEA_LEVEL;
+                    wet[group] |= bed < SEA_LEVEL;
+                    dry[group] |= bed > SEA_LEVEL;
                 }
                 assert!(h.faces[1].ring.iter().all(|p| p[2] > SEA_LEVEL));
+                assert!(
+                    h.faces[1]
+                        .ring
+                        .iter()
+                        .any(|&[x, y, z]| z > layout.ground_height(x, y))
+                );
                 for &[x, y, _] in h.faces.iter().flat_map(|f| &f.ring) {
-                    assert!(x > 69. && (-94. ..-81.).contains(&y));
+                    assert!(x > 69. && bank.contains(&y), "hull {i} at {x},{y}");
                     // The view down the sand from the fork, yaw -1.07.
                     assert!((x - 26.) * 1.07_f32.sin() + (y + 24.) * 1.07_f32.cos() > 4.);
                 }
@@ -121,7 +157,8 @@ fn cove_spur_repeats_on_the_wet_edge_clear_of_the_drive_and_horizon() {
                 let surf = [48., -53., 0.];
                 assert!(!intersects(&h.planes, fork, surf, 0., 2.5, 1.5));
             }
-            assert!(wet && dry);
+            assert_eq!(wet, [true; 3]);
+            assert_eq!(dry, [true; 3]);
         }
     }
 }
