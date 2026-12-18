@@ -23,7 +23,7 @@ game thread does no part of the build.
 | Mesh | The generator keeps the walkable surfaces as sectors. `NavMesh::from_collision` adds the walk, step, drop and jump links a baked map gets, and every surface is a wall for sight and clearance. |
 | Publish | `autonav::offer_loaded` replaces the loaded map's data, so brains, `player.bot` and `player.goto` read it from `cache::current`. A build the ground moved past is redone. |
 
-`input.route` still reads only the cached file.
+`input.route` takes the live mesh while one is published (`live_nav::published`), and a running route follows each rebuild.
 
 ### Orders on live ground
 

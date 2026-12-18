@@ -181,6 +181,17 @@ pub fn status() -> Status {
     STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The last mesh [`start`] published.
+static PUBLISHED: Mutex<Option<Arc<MapData>>> = Mutex::new(None);
+
+/// The live mesh, while it is still the loaded map's data: for a caller
+/// that otherwise reads the cached file (`input.route`).
+pub fn published() -> Option<Arc<MapData>> {
+    let current = cache::current()?;
+    let last = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+    last.as_ref().filter(|p| Arc::ptr_eq(p, &current)).map(Arc::clone)
+}
+
 static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Watches the published ground from a thread of its own (once per
@@ -243,6 +254,7 @@ pub fn start() {
                     let data = Arc::new(data);
                     status.polys = data.nav.polys.len();
                     if crate::autonav::offer_loaded(&map, Arc::clone(&data)) {
+                        *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&data));
                         ours = Some(data);
                         status.builds += 1;
                         status.patches = set.len();

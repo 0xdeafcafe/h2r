@@ -166,6 +166,10 @@ impl Controllers {
         region: &Region,
         stamp: Stamp,
     ) -> Result<Arc<MapData>, RpcError> {
+        // Live ground (Incursion) has no cached file: its published mesh.
+        if let Some(live) = bots::live_nav::published() {
+            return Ok(live);
+        }
         if let Some((key, cached_stamp, nav)) = &self.mesh
             && key == region
             && *cached_stamp == stamp
@@ -291,6 +295,12 @@ impl Track {
     fn advance(&mut self, biped: Biped, tick: u32) {
         let Some(drive) = &mut self.drive else { return };
         drive.tick = tick;
+        // A route keeps walking as the live mesh is rebuilt under it.
+        if let Some(live) = bots::live_nav::published()
+            && !Arc::ptr_eq(&live, &drive.nav)
+        {
+            drive.nav = live;
+        }
         if let Some(motion) = self.run.tick(&drive.nav, biped, tick) {
             let pad = drive.motion.report(biped.aim, tick, motion);
             drive
