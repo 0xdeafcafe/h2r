@@ -84,6 +84,8 @@ static HELP: Help = Help {
                 ("--variant <NAME>", "play this stock game type (slayer, ctf, ...)"),
                 ("--time-limit <SECS>", "the game variant's time limit, 0 for none"),
                 ("--endless", "no time limit or score to win (multiplayer)"),
+                ("--seed <N>", "with --level incursion: the Director's seed, 0 to 4294967295 (default: random)"),
+                ("--incursion-force <LIST>", "with --level incursion, for tests: force seed-gated features on (pelican, warthog, marine, island, causeway, carrier)"),
             ],
         ),
         (
@@ -702,6 +704,7 @@ pub(crate) fn run_with_theater(
         ..app::AppConfig::default()
     };
     let mut lobby = None;
+    let mut direct = incursion::Direct::default();
     #[cfg(unix)]
     let mut replay = incursion_menu::Replay::default();
     let mut it = args.iter().cloned();
@@ -796,6 +799,8 @@ pub(crate) fn run_with_theater(
                 ensure!(lobby.is_none(), "Repeated Incursion menu options");
                 lobby = Some(incursion_menu::Choice::parse(&val()?)?);
             }
+            "--seed" => direct.seed(&val()?)?,
+            "--incursion-force" => direct.force(&val()?)?,
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
             "--variant" => variant_flags.name = Some(val()?),
             "--time-limit" => {
@@ -1018,6 +1023,10 @@ pub(crate) fn run_with_theater(
     } else {
         None
     };
+    ensure!(
+        !direct.is_set() || native_incursion && !env_set("H2_LAB_JOB_ID"),
+        "--seed and --incursion-force need private h2 play --level incursion with no editor, variant or lab"
+    );
     if let (Some(levels), Some((name, _))) = (&lab_levels, &requested)
         && boot::level_boot::names_disc_level(levels, name)
     {
@@ -1266,7 +1275,7 @@ pub(crate) fn run_with_theater(
     // Lab games have their own external Director and lifetime.
     let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
         let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
-        Some(incursion::Companion::start(&opts.data_root, banner, lobby.map(|c| c.options))?)
+        Some(incursion::Companion::start(&opts.data_root, banner, lobby.map(|c| c.options), &direct)?)
     } else {
         None
     };

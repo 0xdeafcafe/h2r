@@ -50,6 +50,60 @@ fn acknowledge(expected: &str, hello: &str, mut pipe: impl Write) -> Result<()> 
     Ok(())
 }
 
+/// `h2 play --level incursion --seed N --incursion-force LIST`: test controls
+/// for one direct run, passed to the companion after the menu options.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Direct {
+    seed: Option<u32>,
+    force: Vec<&'static str>,
+}
+
+impl Direct {
+    pub(super) fn seed(&mut self, value: &str) -> Result<()> {
+        ensure!(self.seed.is_none(), "Repeated --seed");
+        ensure!(
+            !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()),
+            "--seed {value:?}: expected a decimal number from 0 to 4294967295"
+        );
+        self.seed = Some(value.parse().with_context(|| format!("--seed {value} does not fit in 32 bits"))?);
+        Ok(())
+    }
+
+    pub(super) fn force(&mut self, list: &str) -> Result<()> {
+        ensure!(self.force.is_empty(), "Repeated --incursion-force");
+        for name in list.split(',') {
+            let known = starter_map::INCURSION_FORCES
+                .into_iter()
+                .find(|f| *f == name)
+                .with_context(|| {
+                    format!(
+                        "--incursion-force {name:?}: use a comma-separated list of {}",
+                        starter_map::INCURSION_FORCES.join(", ")
+                    )
+                })?;
+            if !self.force.contains(&known) {
+                self.force.push(known);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn is_set(&self) -> bool {
+        self != &Self::default()
+    }
+
+    fn args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(seed) = self.seed {
+            args.extend(["--seed".to_owned(), seed.to_string()]);
+        }
+        if !self.force.is_empty() {
+            args.extend(["--force".to_owned(), self.force.join(",")]);
+        }
+        args
+    }
+}
+
 enum Shutdown {
     GameReturned,
     Stop,
@@ -68,7 +122,7 @@ impl Companion {
     pub(super) fn preflight(data: &Path) -> Result<()> {
         let path = Self::endpoint()?;
         check_game(&path)?;
-        let (child, want, hello) = Self::hello(&path, data, Some(0), None, COLD_START)?;
+        let (child, want, hello) = Self::hello(&path, data, Some(0), &Direct::default(), None, COLD_START)?;
         let check = acknowledge(&want, &hello, std::io::sink());
         drop(child);
         check
@@ -94,6 +148,7 @@ impl Companion {
         path: &Path,
         data: &Path,
         options: Option<u32>,
+        direct: &Direct,
         feedback: Option<feedback::Feedback>,
         timeout: Duration,
     ) -> Result<(OwnedChild, String, String)> {
@@ -108,6 +163,7 @@ impl Companion {
         if let Some(bits) = options {
             command.arg(bits.to_string());
         }
+        command.args(direct.args());
         let mut process = OwnedChild(
             command
                 .stdin(Stdio::piped())
@@ -143,7 +199,7 @@ impl Companion {
         Ok((process, want, hello))
     }
 
-    pub fn start(data: &Path, banner: app::Banner, options: Option<u32>) -> Result<Self> {
+    pub fn start(data: &Path, banner: app::Banner, options: Option<u32>, direct: &Direct) -> Result<Self> {
         let path = Self::endpoint()?;
         ensure!(
             !path.exists()
@@ -157,7 +213,7 @@ impl Companion {
 
         let feedback = feedback::Feedback::default();
         let (mut process, want, hello) =
-            Self::hello(&path, data, options, Some(feedback.clone()), COLD_START)?;
+            Self::hello(&path, data, options, direct, Some(feedback.clone()), COLD_START)?;
         let pipe = process
             .0
             .stdin
@@ -179,6 +235,7 @@ impl Companion {
                 &path,
                 &root,
                 Some(options),
+                &Direct::default(),
                 Some(feedback),
                 Duration::from_secs(10),
             )?;
@@ -363,6 +420,27 @@ fn shutdown_child(mut child: OwnedChild, timeout: Duration) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_seed_and_forces_reach_the_companion_as_one_checked_list() {
+        let mut direct = Direct::default();
+        assert!(!direct.is_set() && direct.args().is_empty());
+        direct.seed("42").unwrap();
+        assert!(direct.seed("43").is_err());
+        direct.force("warthog,island,warthog").unwrap();
+        assert!(direct.force("carrier").is_err());
+        assert_eq!(direct.args(), ["--seed", "42", "--force", "warthog,island"]);
+        for bad in ["", "-1", "+1", "0x10", "4294967296", "1.5"] {
+            assert!(Direct::default().seed(bad).is_err(), "{bad}");
+        }
+        Direct::default().seed("4294967295").unwrap();
+        for bad in ["", "boat", "pelican,", "Pelican"] {
+            assert!(Direct::default().force(bad).is_err(), "{bad}");
+        }
+        let mut all = Direct::default();
+        all.force(&starter_map::INCURSION_FORCES.join(",")).unwrap();
+        assert_eq!(all.args()[1], starter_map::INCURSION_FORCES.join(","));
+    }
 
     #[test]
     fn only_a_normal_guest_return_confirms_socket_teardown() {

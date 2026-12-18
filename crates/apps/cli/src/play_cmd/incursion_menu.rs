@@ -285,6 +285,8 @@ impl Replay {
                 | "--film"
                 | "--input-timeline"
                 | "--incursion-lobby"
+                | "--seed"
+                | "--incursion-force"
         ) {
             return;
         }
