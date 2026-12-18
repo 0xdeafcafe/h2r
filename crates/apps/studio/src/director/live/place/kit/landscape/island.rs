@@ -394,6 +394,15 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         )?);
     }
 
+    let worn = |rng: &mut Stream, u, v, span, rise| {
+        let at = anchor(u, v)?;
+        let mat = if at[2] > SEA_LEVEL + 0.15 {
+            &warm
+        } else {
+            &wet
+        };
+        fragment(rng, &ground, at, span, rise, mat)
+    };
     // Find each group's waterline on the quantized island. In particular
     // the eastern sand hook can advance by ten units between designs.
     let mut tide = |u, pieces: &[[f32; 4]]| -> Result<(), String> {
@@ -403,13 +412,7 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         }
         for &[du, dv, span, rise] in pieces {
             let y = (v + dv).max(span + 0.1 - ISLAND_HALF);
-            let at = anchor(u + du, y)?;
-            let mat = if at[2] > SEA_LEVEL + 0.15 {
-                &warm
-            } else {
-                &wet
-            };
-            wash.push(fragment(&mut rng, &ground, at, span, rise, mat)?);
+            wash.push(worn(&mut rng, u + du, y, span, rise)?);
         }
         Ok(())
     };
@@ -441,6 +444,32 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     kit.items.push(site::Instance {
         id: format!("{}.island_reef:1", kit.prefix),
         hulls: wash,
+    });
+    // Let one long bed break down into the wash. Opposite it, split
+    // the lower hook into a dry root and a detached tongue. Leave the
+    // oblique return to the mainland open, including the buried toes.
+    let mut lip = Vec::new();
+    for (u, v, span, rise) in [
+        (-7.55, -22.6, 2.28, 0.71 + 0.16 * relief),
+        (-5.95, -24.3, 1.25, 0.45),
+        (-5.07, -23.95, 0.53, 0.20),
+        (-5.63, -26.12, 0.64, 0.26),
+        (-6.25, -28.85, 1.28, 0.42),
+        (-5.15, -29.22, 0.63, 0.25),
+        (8.95, -20.2 - cut, 2.26, 0.57),
+        (7.53, -20.47 - cut, 1.32, 0.42),
+        (6.3, -19.7 - cut, 0.64, 0.20),
+        (7.2, -25.6, 1.89, 0.64),
+        (5.86, -25.85, 1.19, 0.42),
+        (5.1, -26.75, 0.81, 0.24),
+        (4.7, -27.77, 0.52, 0.20),
+        (4.65, -29.45, 0.46, 0.19),
+    ] {
+        lip.push(worn(&mut rng, u, v, span, rise)?);
+    }
+    kit.items.push(site::Instance {
+        id: format!("{}.island_reef:2", kit.prefix),
+        hulls: lip,
     });
     kit.items.push(site::Instance {
         id: format!("{}.island_lookout:0", kit.prefix),
@@ -479,6 +508,11 @@ mod tests {
             };
             let destination = place::build(index, &design).unwrap();
             counts = counts.including(&destination).unwrap();
+            for wall in destination.instances.iter().filter(|i| i.id.contains(".wall:")) {
+                for face in wall.hulls.iter().flat_map(|h| &h.faces) {
+                    assert_ne!(face.material, "starter/covenant_rock");
+                }
+            }
             assert!(
                 destination
                     .instances
@@ -510,7 +544,7 @@ mod tests {
                 items: Vec::new(),
             };
             dress(&layout, &mut kit, &layout.ground().unwrap()).unwrap();
-            assert_eq!(kit.items.len(), 4);
+            assert_eq!(kit.items.len(), 5);
             assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
             let cx = layout.x + ISLAND_U;
             let point = |u: f32, v: f32| [cx + u, layout.side() * (ISLAND_V + v), 2.5];
@@ -547,7 +581,7 @@ mod tests {
             }
             // Project the whole reef, including buried toes. A crest
             // clear of the concrete can still bury the foot of the wall.
-            let (reef, building) = kit.items.split_at(2);
+            let (reef, building) = kit.items.split_at(3);
             for rock in reef.iter().flat_map(|i| &i.hulls) {
                 let separated = (0..2).any(|axis| {
                     let extent = |h: &site::Hull| {
@@ -599,6 +633,20 @@ mod tests {
             }
         }
         assert!(tidal.iter().all(|&n| n >= 1), "dry flank {tidal:?}");
+
+        // The small ends must actually emerge from the sea, not just
+        // bury a toe below sea level under dry sand farther inland.
+        let mut shallows = [false; 2];
+        for rock in &reef[2].hulls {
+            for &[x, y, z] in &rock.faces[1].ring {
+                let floor = layout.ground_height(x - layout.x, y);
+                assert!(z - floor < 1.1);
+                if floor < SEA_LEVEL && z > SEA_LEVEL {
+                    shallows[usize::from(x > cx)] = true;
+                }
+            }
+        }
+        assert_eq!(shallows, [true; 2]);
 
         // A dismount behind each shoulder can break contact, then step
         // out towards the drive and sight the corresponding sentry.

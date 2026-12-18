@@ -285,17 +285,17 @@ The road returns to the centre before the next passage. At nonterminal exits,
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
-A low outcrop beside the buried wall tip marks the return and shelters a dry firing position. About 800 metres offshore, rocks follow the measured tide line of the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs).
+A low outcrop shelters the mainland return while a dune west of the launch gives drivers an optional jump. About 800 metres offshore, three groups of low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs), leaving the centre clear.
 Two staggered outcrops shelter dismounts on either side of the drive. A switchback climbs to the lookout, where a low sill faces the launch and glass protects the console.
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 
-The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture. Streaks of fine rock darken the wet strand and fade to sand at both ends of the crossing. Live lighting supplies the shadows.
+The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture. Wind streaks cross the launch and lift the shoulders outside the wheel tracks. Sand darkens near the waterline on each active bank. Live lighting supplies the shadows.
 
 Ocean water stays at world elevation 0 across slots and banks. The inland gorge river sits at −5.5.
 Scene depth keeps the bed visible in the shallows and attenuates light toward deep teal in the channel. On the ocean, two ripple layers follow broad curves shared across the beach and offshore meshes.
 
-The gorge has a [gravel bar](../../../crates/apps/studio/src/director/live/place/ground/environment.rs) below the west approach. Sand follows the shallows and breaks up on steep rock. Three groups of stones sit against the far wall, clear of the driving line. The bed supports walkers and vehicles without swimming or buoyancy.
+The [gorge](../../../crates/apps/studio/src/director/live/place/ground/environment.rs) has a drivable gravel bar below the west approach. Sand follows the shallows and breaks up on steep rock. On the far wall two tilted rock beds expose shelves above three groups of stones. The cut ends above the river, clear of the ford and driving line.
 
 The blockouts follow Ick brief
 `bfe84520e83ad98823c376f740ac421225e8d58a5920fc93f70211f47f6a3e4b`

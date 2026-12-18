@@ -448,7 +448,13 @@ impl Layout {
         let roles = templates::roles_for("incursion");
         let earth = roles.resolve("role:ground.rock")?;
         let sandstone = roles.resolve("role:cliff.rock")?;
-        let grey = roles.resolve("starter/covenant_rock")?;
+        // Continue the terrain's stone through the road cut. The grey
+        // alpine rock reads as a separate slab against these warm banks.
+        let sedimentary = matches!(
+            self.design.environment,
+            Some(Environment::Gorge | Environment::Island | Environment::Seafront)
+        );
+        let cap = roles.resolve(if sedimentary { "role:ground.rock" } else { "starter/covenant_rock" })?;
         let anchor = |u: f32, y: f32| {
             let x = self.x + u;
             ground
@@ -495,7 +501,7 @@ impl Layout {
                 let wall = anchor(u, y)?;
                 kit.items.push(site::Instance {
                     id: format!("{}.overhang:0", kit.prefix),
-                    hulls: overhang::wash(wall, shape, &sandstone, &grey),
+                    hulls: overhang::wash(wall, shape, &sandstone, &cap),
                 });
             } else {
                 kit.items.push(site::Instance {
@@ -564,14 +570,32 @@ impl Layout {
             // on tall ribs. Keep it on low outcrops and the shore apron.
             let tall = self.design.shape.is_some() && rise > 8.;
             let mat = if alpine || tall || v.abs() >= 65. {
-                &grey
+                &cap
             } else {
                 &sandstone
             };
             let main = anchor(u, y)?;
             let foot = anchor(u - span * 0.19, y - s * span * 0.32)?;
             let back = anchor(u + span * 0.53, y + s * span * 0.24)?;
-            let hulls = if self.opening() == Some(Opening::Beach) {
+            let hulls = if self.design.environment.is_some_and(|kind| {
+                (kind == Environment::Gorge && self.design.kind == Kind::Freight)
+                    || (kind.is_coast() && shore)
+            }) && u < 65. && v > 0.
+            {
+                // The western bluff drops through the entire height of a
+                // cliff rib. Seat each bed on its own step down to the pool
+                // so the exposed end broadens at the foot of the wall.
+                let [middle, low] = if v > 50. {
+                    [anchor(u + 0.72 * span, y - 3. * s)?, anchor(u + span, y + 3. * s)?]
+                } else {
+                    [back, foot]
+                };
+                vec![
+                    shore_bed(&mut rng, &ground, main, span, rise * 0.52, &sandstone)?,
+                    shore_bed(&mut rng, &ground, middle, span * 0.64, rise * 0.45, &sandstone)?,
+                    shore_bed(&mut rng, &ground, low, span * 0.51, rise * 0.30, &earth)?,
+                ]
+            } else if self.opening() == Some(Opening::Beach) {
                 // A headland weathered into broad beds, including at the
                 // mouth of the pass. Keep the highest bed back from the
                 // strand. Isolated vertical shards hide the next valley.

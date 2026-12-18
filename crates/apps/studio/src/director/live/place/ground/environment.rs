@@ -2,7 +2,7 @@
 //! and forerunner-terrain. Articles only. The signed station bank carries
 //! the foot routes and the exact foundation of the selected native flight.
 
-use super::{BED, ease, mix, window};
+use super::{BED, ease, mix, value, window};
 use crate::director::live::place::Environment;
 
 // Keep the outbound and returning footpaths on the inside of the bend.
@@ -77,8 +77,35 @@ pub(super) fn surface(
     if kind == Environment::Gorge {
         let terrace = window(u, 130., 136., 160., 164.) * window(v, 38., 42., 53., 55.);
         surface[0] = mix(surface[0], floor, terrace);
+        far_wall(&mut surface, u, v, relief, cut);
     }
     surface
+}
+
+// On the outer wall, stack the lower bluff and the rim along separate
+// fracture lines. Warp only the interior of this cut so its foot, skyline
+// and both ends still meet the surrounding terrain at the same elevations.
+fn far_wall(surface: &mut [f32; 5], u: f32, v: f32, relief: f32, cut: f32) {
+    let face = window(u, 70., 79., 167., 179.) * window(v, 72., 75., 85., 92.)
+        * ease((surface[0] + 2.) / 5.);
+    if face == 0. {
+        return;
+    }
+    let z = surface[0];
+    let along = u + 0.22 * z;
+    let joint = value(57, [along / 10., 2. * cut, relief]);
+    let breakage = value(89, [(u - 0.13 * z) / 3.8, z / 8., cut]);
+    let slip = 2.8 * joint + 0.85 * breakage;
+    // Steep risers with different lengths of run separate patches of
+    // gentler scree. Follow the same two contacts with the rock paint.
+    let lower = z - (4. + slip + 0.085 * (u - 105.));
+    let upper = z - (15. + relief * 5. - slip - 0.14 * (u - 128.));
+    let bench = window(lower, -5., -2., -1., 2.)
+        .max(window(upper, -6., -3., -1., 2.));
+    let rib = window(lower, -2., 1., 2., 6.) + window(upper, -2., 1., 3., 9.);
+    surface[0] += face * (slip + 1.65 * rib - 1.1 * bench);
+    surface[3] = surface[3].max(0.25 * face);
+    surface[4] = mix(surface[4], (0.22 + 0.6 * bench + 0.26 * breakage).clamp(0., 1.), face);
 }
 
 // Two cuts through the bluff lead to the same river terrace. The steeper
@@ -234,6 +261,31 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn gorge_rock_beds_leave_water_and_section_boundaries_in_place() {
+        for cut in [0., 0.5, 1.] {
+            let mut beds = [0; 2];
+            for u in [70., 95., 116., 132., 156., 179.] {
+                for v in [63., 72., 80., 92.] {
+                    for z in -8..=32 {
+                        let before = [z as f32, 0., 1., 0.8, 0.];
+                        let mut sample = before;
+                        far_wall(&mut sample, u, v, 1. - cut, cut);
+                        if z <= -2 || u == 70. || u == 179. || v != 80. {
+                            assert_eq!(sample, before);
+                        } else {
+                            assert!(sample[0] > -5.5);
+                            assert_eq!(sample[1..4], before[1..4]);
+                            assert!((0. ..=1.).contains(&sample[4]));
+                            beds[usize::from(sample[4] >= 0.5)] += 1;
+                        }
+                    }
+                }
+            }
+            assert!(beds.iter().all(|&count| count > 10));
         }
     }
 

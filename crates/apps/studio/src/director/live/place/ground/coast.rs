@@ -67,7 +67,10 @@ pub(super) fn surface(
     }
     let relief = f32::from(shape[4]) / 255.;
     let cut = f32::from(shape[5]) / 255.;
-    let lane = window(u, 79., COAST_LAUNCH[0], COAST_LAUNCH[1], 112.);
+    // Draw the west bluff back just enough for a second line over the
+    // dune. Its runout meets the launch inland of the first tidal rocks.
+    let runout = 4. * window(v, 9., 14., 68., 76.);
+    let lane = window(u, 79., COAST_LAUNCH[0] - runout, COAST_LAUNCH[1], 112.);
     let fracture = (stone * 4. + peak * 2. + crag * 3.).clamp(-5., 5.);
     // The mooring, lower aisle and temple share one continuous shelf.
     // Along the launch lane the same grade runs under all four wheels.
@@ -146,6 +149,22 @@ pub(super) fn surface(
         * ease(0.44 + 0.54 * stone + 0.24 * ripple);
     z += drift * (0.65 + 0.5 * cut);
 
+    // A long windward face followed by a shorter slip face. The crown
+    // curves away at each end but stays broad under both wheels. Keep the
+    // entire dune outside the straight 17-unit drive, including its toe.
+    let crest = 57.5 + 2. * cut + 0.08 * (u - 85.5).powi(2);
+    let dune = window(u, 81.5, 84.5, 86.5, COAST_LAUNCH[0])
+        * window(v, crest - 4., crest, crest, crest + 3.25);
+    z += dune * (0.78 + 0.08 * relief);
+
+    // The dry streaks carry on across the drive as grain alone. On the
+    // two shoulders they lift a few centimetres before the wash takes
+    // them away. Leave the wheel tracks and the waterline undisturbed.
+    let blown = window(u, 81., 84., 103., 105.) * window(v, 38., 53., 78., 84.);
+    let wind = blown * (0.53 * v + 0.28 * (u - 96.) + 0.68 * eddy + 4. * cut).sin();
+    let flanks = window(u, 88., 90., 103., 105.) * ease(((u - 96.).abs() - 1.5) / 3.5);
+    z += 0.02 * wind * flanks * ease((v - 72.) / 4.);
+
     // The low return turns inland at u=108. Without a bank here a
     // standing player can enter under its seaward end and get wedged
     // where the sand rises. Seat the whole elbow up to the first pile.
@@ -179,7 +198,14 @@ pub(super) fn surface(
         * (1. - rock);
     let gravel =
         (-0.32 + 0.18 * stone + 0.07 * peak + 0.18 * lane).max(0.56 * bed.max(rubble * fan) - 0.24);
-    let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, eddy]);
+    // Studio material brief 6bdfd9ea182e. Sand still caps the raised
+    // crest, with fine stone showing through along the wind streaks.
+    let sand = sand.max(blown * (1. - rock));
+    let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone + wind, ripple, eddy]);
+    // At the wash the tidal gravel already takes its share of the sand.
+    // Add wind-scoured seams only above that band.
+    let dry = ease((z - SEA_LEVEL - 0.8) / 0.42);
+    let sand = sand * (1. - 0.065 * wind.max(0.) * dry);
     let target = [z, cache.max(sand), rock, gravel.max(rock - 0.25), 1. - rock];
     std::array::from_fn(|i| mix(original[i], target[i], reach))
 }
@@ -382,7 +408,9 @@ mod tests {
                 };
                 let (low, high, dry) = band(64., 71.5);
                 let (_, _, wet) = band(85., 92.);
-                assert!(high - low >= 12, "uniform sand: {side:?} {byte}");
+                // Wind streaks span more of the rock layer than the
+                // underlying dry tint alone (0.11 * 255).
+                assert!(high - low >= 30, "uniform sand: {side:?} {byte}");
                 assert!(
                     (0.04..=0.16).contains(&dry) && wet > dry + 0.05,
                     "{dry} {wet}"
@@ -392,6 +420,59 @@ mod tests {
                 }
                 for u in half_steps(ISLAND_U - 5., ISLAND_U + 5.) {
                     assert_eq!(paint(u, ISLAND_V - ISLAND_HALF + 0.5), [0, 0, 0, 255]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn western_dune_has_a_clear_runout_and_leaves_the_wheel_tracks_on_grade() {
+        use super::super::Z_UNITS;
+        let snap = |z: f32| (z * Z_UNITS).round() / Z_UNITS;
+        let [_, near, _, far] = COAST_BOUNDS;
+        for kind in [Environment::Island, Environment::Seafront] {
+            for side in [Side::North, Side::South] {
+                for (cut, relief) in [(0, 255), (128, 128), (255, 0)] {
+                    let mut shape = [128; 8];
+                    shape[4] = relief;
+                    shape[5] = cut;
+                    let site = Layout::destination(
+                        2,
+                        Design {
+                            kind: Kind::Shore,
+                            side,
+                            environment: Some(kind),
+                            shape: Some(shape),
+                            ..Design::default()
+                        },
+                    );
+                    let z = |u, v| snap(site.ground_height(u, site.side() * v));
+                    for v in half_steps(near, far) {
+                        let t = (v - near) / (far - near);
+                        let grade = snap(mix(BED, SHOAL_Z, mix(ease(t), t, 0.6)));
+                        for u in half_steps(94.5, 97.5) {
+                            assert_eq!(z(u, v), grade, "{kind:?} {side:?} at {u},{v}");
+                        }
+                    }
+                    // Measure both tyre lines and the crown between
+                    // them on the same half-unit grid as collision.
+                    for u in half_steps(84.5, 86.5) {
+                        let mut height = 0_f32;
+                        let mut rise = 0_f32;
+                        for v in half_steps(32., 68.) {
+                            let h = z(u, v);
+                            let step = h - z(u, v - 0.5);
+                            assert!((-0.23..=0.135).contains(&step), "lip at {u},{v}");
+                            assert!((h - z(85.5, v)).abs() <= 0.04, "cant at {u},{v}");
+                            let delta = h - z(96., v);
+                            if !(53. ..63.).contains(&v) {
+                                assert_eq!(delta, 0., "runout at {u},{v}");
+                            }
+                            height = height.max(delta);
+                            rise = rise.max(step);
+                        }
+                        assert!((0.75..=0.87).contains(&height) && rise >= 0.1);
+                    }
                 }
             }
         }

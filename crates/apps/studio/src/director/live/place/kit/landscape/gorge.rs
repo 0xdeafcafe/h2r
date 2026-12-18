@@ -131,6 +131,36 @@ mod tests {
                     let patch = place.patches.iter().find(|p| p.at == at).unwrap();
                     patch.z(x.rem_euclid(64) as usize, y.rem_euclid(64) as usize)
                 };
+                let wall = place
+                    .instances
+                    .iter()
+                    .find(|i| i.id.ends_with(".wall:1"))
+                    .unwrap();
+                let roles = templates::roles_for("incursion");
+                let beds = [
+                    roles.resolve("role:cliff.rock").unwrap(),
+                    roles.resolve("role:ground.rock").unwrap(),
+                ];
+                assert_eq!(wall.hulls.len(), 3);
+                for bed in &wall.hulls {
+                    for face in &bed.faces {
+                        assert!(beds.contains(&face.material));
+                        for &[x, y, _] in &face.ring {
+                            assert!(x - layout.x < 77. && y * layout.side() > 48.);
+                        }
+                    }
+                }
+                // A broad crown must reach out over the exposed floor.
+                // A single buried point at the toe is not enough.
+                let ledge = &wall.hulls[2].faces[1].ring;
+                let visible = ledge
+                    .iter()
+                    .filter(|&&[x, y, z]| {
+                        x > layout.x + 68.
+                            && z > height((x * 2.).round() as i32, (y * 2.).round() as i32) + 1.
+                    })
+                    .count();
+                assert!(visible >= 2, "upstream ledge too narrow on {side:?} {byte}");
                 let mut wet = 0;
                 for rock in &batch.hulls {
                     let toe = &rock.faces[0].ring;
