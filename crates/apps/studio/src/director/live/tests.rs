@@ -1377,8 +1377,20 @@ fn composed_designs_replay_with_the_same_reports_and_only_accepted_history() {
         patches += replay["report"]["patches"].as_u64().unwrap();
         instances += replay["report"]["instances"].as_u64().unwrap();
     }
-    let islands = journey.iter().filter(|leg| leg["plan"]["design"]["environment"] == "island").count();
-    assert_eq!(patches, 240 + 4 * islands as u64);
+    // Each leg publishes 48 mainland patches. At most one raises an
+    // island, a square of 2, 3 or 4 patches a side beyond them.
+    let mut islands = 0;
+    for leg in journey {
+        let extra = leg["report"]["patches"].as_u64().unwrap() - 48;
+        if leg["plan"]["design"]["environment"] == "island" {
+            assert!([4, 9, 16].contains(&extra), "island patches {extra}");
+            islands += extra;
+        } else {
+            assert_eq!(extra, 0);
+        }
+    }
+    assert!(islands <= 16);
+    assert_eq!(patches, 240 + islands);
     assert!(instances <= 1024);
     assert_eq!(
         result["counts"],
