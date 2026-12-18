@@ -129,8 +129,10 @@ On a first visit with ten or more enemies the Director can give them
 a westbound Ghost route. The host checks the launch floor, vehicle and
 driver. An unavailable seat leaves its assigned actor on foot.
 
-Drivers follow the checked bends and yield to the player. When the kit
-provides a compatible cargo Shadow, a Grunt leads in the Shadow
+When the lead driver yields to the player, both escorts brake on the same
+steering update. Escorts leave more room behind the loaded carrier and
+brake for vehicles that remain on the road after the convoy releases control.
+When the kit provides a compatible cargo Shadow, a Grunt leads in the Shadow
 with a Ghost in its cargo seat. The Elite and second Grunt escort it
 on Ghosts.
 

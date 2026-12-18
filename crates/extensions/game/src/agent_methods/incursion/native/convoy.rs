@@ -65,6 +65,23 @@ fn along(from: Point, to: Point, speed: f32) -> Point {
     [dx * scale, dy * scale, 0.]
 }
 
+// A leader holds its place in the column. An uncontrolled vehicle can
+// leave the line or fall behind, so only consider it while it is ahead.
+fn obstacle(
+    x: f32,
+    leader: Option<(Point, f32)>,
+    released: &[Option<(Point, f32)>],
+) -> Option<(Point, f32)> {
+    let stop = |(p, space): &(Point, f32)| p[0] + space;
+    released
+        .iter()
+        .flatten()
+        .copied()
+        .filter(|(p, _)| p[0] <= x)
+        .chain(leader)
+        .max_by(|a, b| stop(a).total_cmp(&stop(b)))
+}
+
 impl Rider {
     // Same linear-only call as the vehicle solver's pull. b7740 alone
     // changes the object's copy, which the next Havok pose overwrites.
@@ -98,7 +115,8 @@ impl Rider {
     fn steer(
         &mut self,
         road: &[Point],
-        leader: Option<Point>,
+        braking: bool,
+        leader: Option<(Point, f32)>,
         player: Option<Point>,
     ) -> Option<Point> {
         let at = self.position;
@@ -121,23 +139,56 @@ impl Rider {
         } else {
             CRUISE
         };
-        let speed = leader.map_or(cruise, |p| ((at[0] - p[0] - 3.) * 1.6).clamp(0., cruise));
+        // The westbound column follows decreasing X even in a bend. A
+        // stopped Shadow and its load need more space than an escort.
+        // Stop once the gap settles instead of creeping into the tail.
+        let speed = leader.map_or(cruise, |(p, space)| {
+            let room = at[0] - p[0] - space;
+            if room < 0.1 {
+                0.
+            } else {
+                (room * 2.).min(cruise)
+            }
+        });
         let gap = if self.vehicle_type == "shadow" {
             8.
         } else {
             6.
         };
         let yield_to_player = player.is_some_and(|p| p[0] < at[0] && distance2(p, at) < gap * gap);
-        self.phase = if yield_to_player || speed == 0. {
-            "yielding"
-        } else {
-            "moving"
-        };
-        Some(along(at, next, if yield_to_player { 0. } else { speed }))
+        let stop = braking || yield_to_player || speed == 0.;
+        self.phase = if stop { "yielding" } else { "moving" };
+        Some(along(at, next, if stop { 0. } else { speed }))
     }
 
     fn active(self) -> bool {
         matches!(self.phase, "moving" | "yielding")
+    }
+
+    fn following_gap(self) -> f32 {
+        if self.vehicle_type == "shadow" {
+            5.75
+        } else {
+            4.25
+        }
+    }
+
+    // A released escort can still be physically between the carrier
+    // and its wingman. Observe the actual vehicle without claiming it
+    // or issuing another impulse. Ignore vehicles taken off the road.
+    fn obstruction(self, m: &dyn GuestMemory, road: &[Point]) -> Option<Point> {
+        let (objects::VEHICLE, vehicle) = objects::get(m, DatumHandle(self.vehicle)).ok()?? else {
+            return None;
+        };
+        if vehicle.definition(m).ok()? != Some(DatumHandle(self.tag))
+            || vehicle.parent(m).ok()?.is_some()
+        {
+            return None;
+        }
+        let pos = Object::at(vehicle.addr).position(m).ok()?;
+        road.iter()
+            .any(|&p| distance2(pos, p) < 3.5 * 3.5)
+            .then_some(pos)
     }
 }
 
@@ -358,22 +409,33 @@ impl Control {
             }
             self.last = Some(tick);
             let player = body(m, None).map(|p| p.at);
-            let mut leader = None;
-            for v in &mut traffic.vehicles {
+            let mut leader: Option<(Point, f32)> = None;
+            let mut released = [None; COLUMN.len()];
+            // Propagate the brake directly. At a bend or on uneven ground
+            // a following Ghost may be outside its normal spacing.
+            let mut braking = false;
+            for (slot, v) in traffic.vehicles.iter_mut().enumerate() {
                 if let Some(load) = &mut v.cargo {
                     load.observe(m, v.vehicle);
                 }
-                if !v.active() {
-                    continue;
+                if v.active() {
+                    if let Some(pos) = v.body(m).and_then(|b| b.position(m).ok()) {
+                        v.position = pos;
+                        let ahead = obstacle(pos[0], leader, &released[..slot]);
+                        if let Some(vel) = v.steer(&traffic.drive, braking, ahead, player) {
+                            braking |= v.phase == "yielding";
+                            commands.push((*v, vel));
+                            leader = Some((pos, v.following_gap()));
+                        }
+                    } else {
+                        v.phase = "released";
+                    }
                 }
-                let Some(pos) = v.body(m).and_then(|b| b.position(m).ok()) else {
-                    v.phase = "released";
-                    continue;
-                };
-                v.position = pos;
-                if let Some(vel) = v.steer(&traffic.drive, leader, player) {
-                    commands.push((*v, vel));
-                    leader = Some(pos);
+                if v.phase == "released"
+                    && let Some(pos) = v.obstruction(m, &traffic.drive)
+                {
+                    v.position = pos;
+                    released[slot] = Some((pos, v.following_gap()));
                 }
             }
         }
@@ -452,33 +514,82 @@ mod tests {
             ..rider()
         };
         let player = Some([5., 0., 4.]);
-        assert_eq!(lead.steer(&ROAD, None, player), Some([0.; 3]));
-        assert_eq!(rider().steer(&ROAD, None, player), Some([-CRUISE, 0., 0.]));
-        assert_eq!(lead.steer(&ROAD, None, None), Some([-4.5, 0., 0.]));
+        assert_eq!(lead.steer(&ROAD, false, None, player), Some([0.; 3]));
         assert_eq!(
-            rider().steer(&ROAD, Some([9., 0., 4.]), None),
+            rider().steer(&ROAD, false, None, player),
+            Some([-CRUISE, 0., 0.])
+        );
+        assert_eq!(lead.steer(&ROAD, false, None, None), Some([-4.5, 0., 0.]));
+        assert_eq!(
+            rider().steer(
+                &ROAD,
+                false,
+                Some(([9., 0., 4.], lead.following_gap())),
+                None
+            ),
             Some([0.; 3])
         );
     }
 
     #[test]
+    fn escorts_stop_short_of_a_loaded_shadow_and_resume_in_order() {
+        let carrier = Rider {
+            vehicle_type: "shadow",
+            ..rider()
+        };
+        let mut column = [carrier, rider(), rider()];
+        let road: [Point; 29] = std::array::from_fn(|i| [364. - i as f32 * 4., 0., 4.]);
+        for (r, (_, start)) in column.iter_mut().zip(COLUMN) {
+            r.position = road[start];
+            r.waypoint = start + 1;
+            r.destination = arrival(&road, start);
+        }
+        // One steering sample should be enough to stop the whole column.
+        column[1].position[0] += 0.25;
+        let mut leader = None;
+        let mut braking = false;
+        for r in &mut column {
+            let v = r
+                .steer(&road, braking, leader, Some([341., 0., 4.]))
+                .unwrap();
+            braking |= r.phase == "yielding";
+            leader = Some((r.position, r.following_gap()));
+            r.position[0] += 0.1 * v[0];
+        }
+        assert!(column.iter().all(|r| r.phase == "yielding"));
+        let [_, first, mut last] = column;
+        assert_eq!([first.position[0], last.position[0]], [356.25, 364.]);
+        let disabled = Some((first.position, first.following_gap()));
+        let moving = Some(([340., 0., 4.], carrier.following_gap()));
+        assert_eq!(obstacle(last.position[0], moving, &[disabled]), disabled);
+        assert_eq!(obstacle(351., moving, &[disabled]), moving);
+        assert!(last.steer(&road, false, moving, None).unwrap()[0] < 0.);
+    }
+
+    #[test]
     fn convoy_yields_to_traffic_then_follows_the_bend() {
         let mut r = rider();
-        assert_eq!(r.steer(&ROAD, Some([10., 0., 4.]), None), Some([0.; 3]));
-        assert_eq!(r.steer(&ROAD, None, Some([9., 0., 4.])), Some([0.; 3]));
+        assert_eq!(
+            r.steer(&ROAD, false, Some(([10., 0., 4.], 4.25)), None),
+            Some([0.; 3])
+        );
+        assert_eq!(
+            r.steer(&ROAD, false, None, Some([9., 0., 4.])),
+            Some([0.; 3])
+        );
         assert_eq!(r.phase, "yielding");
         assert_eq!(
-            r.steer(&ROAD, None, Some([16., 0., 4.])),
+            r.steer(&ROAD, false, None, Some([16., 0., 4.])),
             Some([-CRUISE, 0., 0.])
         );
         r.position = ROAD[1];
-        let [x, y, z] = r.steer(&ROAD, None, None).unwrap();
+        let [x, y, z] = r.steer(&ROAD, false, None, None).unwrap();
         assert!(x < 0. && y > 0. && z == 0.);
         assert_eq!(r.waypoint, 2);
         r.position = ROAD[2];
-        r.steer(&ROAD, None, None);
+        r.steer(&ROAD, false, None, None);
         r.position = ROAD[3];
-        assert_eq!(r.steer(&ROAD, None, None), Some([0.; 3]));
+        assert_eq!(r.steer(&ROAD, false, None, None), Some([0.; 3]));
         assert_eq!(r.phase, "arrived");
         assert!(!r.active());
     }
@@ -496,7 +607,7 @@ mod tests {
             };
             for &at in &road[start + 1..] {
                 r.position = at;
-                let speed = r.steer(&road, None, None).unwrap();
+                let speed = r.steer(&road, false, None, None).unwrap();
                 if !r.active() {
                     assert_eq!(speed, [0.; 3]);
                     assert_eq!(r.phase, "arrived");
@@ -513,7 +624,7 @@ mod tests {
     fn convoy_relinquishes_a_displaced_vehicle() {
         let mut r = rider();
         r.position[1] = 20.;
-        assert!(r.steer(&ROAD, None, None).is_none());
+        assert!(r.steer(&ROAD, false, None, None).is_none());
         assert_eq!(r.phase, "diverted");
         assert!(!r.active());
     }
