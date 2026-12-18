@@ -426,7 +426,13 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let wear = beach_wear(x, y, ripple, stone) * ease((z - SEA_LEVEL - 0.85) / 0.55);
     let sand = sand * (1. - 0.38 * wear);
     let gravel = gravel.max(0.27 * wear - 0.25);
-    [z, sand, rock, gravel.max(rock - 0.25), 0.65 * (1. - rock)]
+    // Hand part of the dry crest's sand to the warm cliff layer. Size its
+    // share of the remainder so the stone and grass weights stay as they
+    // were, and lift the ochre that would otherwise hold the cliff back.
+    let tan = landing::dry_crest([x, y, z], cut) * sand;
+    let share = if tan > 0. { tan / (1. - sand + tan) } else { 0. };
+    let ochre = 0.65 * (1. - rock) * (1. - ease(tan / 0.02));
+    [z, sand - tan, rock.max(share), gravel.max(rock - 0.25), ochre]
 }
 
 #[cfg(test)]

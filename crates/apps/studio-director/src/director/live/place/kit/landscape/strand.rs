@@ -43,8 +43,16 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         points
     };
     let mut toe = ring(1., -0.45);
+    let before = toe[0][2];
     bury_toe(ground, at, &mut toe)?;
-    let mut shelf = loft(at, [toe, ring(0.68, 0.35), ring(0.21, 0.97)], &warm);
+    // As on the west bank, place the bands after burial. The steep
+    // root stays under the sand; above it each band steps in farther
+    // than the one below, so the nose tapers into the beach instead of
+    // standing on a sheer wall with a square end. Burial only lowers
+    // the toe, so the root band always rises.
+    let low = -0.45 + toe[0][2] - before;
+    let root = ring(0.95, -0.25_f32.max(low + 0.1));
+    let mut shelf = loft(at, [toe, root, ring(0.57, 0.4), ring(0.21, 0.97)], &warm);
     shelf.faces[1].material = roles.resolve("role:ground.sand")?;
     // Keep one broken piece at the low end. The little wet stone
     // nestles under the nose, clear of the dry sidestep behind it.
@@ -110,6 +118,20 @@ mod tests {
                 assert!(tip - left < 1.1 && tip < layout.x + 82.4);
                 let [_, toe] = extent(&shelf.faces[0].ring);
                 assert!(toe > tip + 0.8);
+                // No sheer slab above the sand: every exposed side leans
+                // back at least 22 degrees from the vertical.
+                assert_eq!(shelf.faces.len(), 20);
+                let sides = shelf.faces.iter().zip(&shelf.planes).enumerate();
+                for (i, (face, plane)) in sides.skip(2) {
+                    let above = face.ring.iter().fold(f32::MIN, |top, &[x, y, z]| {
+                        top.max(z - layout.ground_height(x - layout.x, y))
+                    });
+                    if above > 0. {
+                        let [a, b, c, _] = *plane;
+                        let lean = c / a.hypot(b);
+                        assert!(lean > 0.4, "{side:?} {byte}: sheer face {i} {lean} {above}");
+                    }
+                }
                 assert!(extent(&batch.hulls[2].faces[1].ring)[1] > tip);
                 let foot = |u, v| {
                     let y = layout.side() * v;

@@ -283,7 +283,7 @@ The road returns to the centre before the next passage. At nonterminal exits,
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio-director/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
-A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/strand.rs) that shelters infantry. Where windblown sand feathers into grass, worn tracks break across the jump, resume on the sand and turn back inland. Two outcrops in the grass screen a vehicle west of the tree pair and back the alder against the slope. The roadside veranda, headlands and three sloped bands on the high cuts share the bank’s rock.
+A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/strand.rs) that shelters infantry; its steep root stays under the sand, so the nose tapers into the beach with no sheer face. Where windblown sand feathers into grass, worn tracks break across the jump, resume on the sand and turn back inland. Two outcrops in the grass screen a vehicle west of the tree pair and back the alder against the slope. The roadside veranda, headlands and three sloped bands on the high cuts share the bank’s rock.
 
 About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. A tapered pier carries the lookout and its [lit crest](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/island/signal.rs) above the switchback. The console points through the window toward the mainland launch. Recessed lights frame the [rifle bay](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/island/cache.rs).
 
@@ -293,7 +293,7 @@ The lookout bend has a broad downhill shoulder where drivers can steer back onto
 
 The eastern reef tapers towards the water. A sentry covers the turn at the foot of the switchback. With eight or more mainland defenders, sentries flank the dismount lane on both sides.
 
-On the seafront, wind exposes shingle along the shoulders of the dune jump. The crest stays pale and the scoured patches fade before the surf.
+On the seafront, wind exposes shingle along the shoulders of the dune jump. The crest stays pale and the scoured patches fade before the surf. On the island [landing beach](../../../crates/apps/studio-director/src/director/live/place/ground/coast/landing.rs), ebb lines band the wet sand, broken shingle marks the berm and warm sandstone tints the dry crest beside the wheel lane.
 
 At both ends of the crossing, paired tyre marks bend inland across the sand and fade before the foam. They change the surface blend and leave the driving surface level.
 
