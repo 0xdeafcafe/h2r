@@ -636,11 +636,32 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
                 let saddle = agent_proto::hot::ISLAND_V - 3.;
                 assert_eq!(checks["sea_drive"]["waypoints"][3][1], site.yard[1].signum() * saddle);
                 assert!(checks["sea_drive"]["max_grade_deg"].as_f64().unwrap() <= 15.);
+                let turn = &checks["sea_drive"]["turnaround"];
+                assert_eq!(turn["reverse_to"], 1);
+                assert_eq!(turn["waypoints"][0], checks["sea_drive"]["waypoints"][3]);
+                assert!(turn["max_grade_deg"].as_f64().unwrap() <= 15.);
+                let [x, y, z]: Point = serde_json::from_value(turn["waypoints"][4].clone()).unwrap();
                 let walk = &checks["lookout_walk"];
                 assert_eq!(walk["waypoints"][0], checks["sea_drive"]["waypoints"][3]);
                 assert_eq!(walk["reversible"], true);
                 assert!(walk["max_grade_deg"].as_f64().unwrap() <= 15.);
                 let mut cut = site;
+                // A post beside the arrival line only catches the return.
+                let post = crate::director::site::Hull {
+                    faces: vec![],
+                    planes: vec![
+                        [1., 0., 0., x + 0.1], [-1., 0., 0., -x + 0.1],
+                        [0., 1., 0., y + 0.1], [0., -1., 0., -y + 0.1],
+                        [0., 0., 1., z + 1.], [0., 0., -1., -z],
+                    ],
+                };
+                cut.instances.push(crate::director::site::Instance {
+                    id: format!("live.{index}.test_post:0"),
+                    hulls: vec![post],
+                });
+                let why = check::verify(&cut, &cut.alternative).unwrap_err();
+                assert!(why.contains("island turnaround"), "{why}");
+                cut.instances.pop();
                 cut.instances.retain(|i| !i.id.ends_with(".island_access:0"));
                 assert!(check::verify(&cut, &cut.alternative).unwrap_err().contains("up to lookout"));
             } else {

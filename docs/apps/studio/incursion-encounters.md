@@ -155,9 +155,12 @@ recesses both sides of the arch to clear the turret and leave the centre
 of the landing open. The gunner faces down the approach ramp.
 
 The [crossing](../../../crates/extensions/game/src/agent_methods/incursion/native/pickups/crossing.rs)
-gives a moving driver a second marker at the far end of the shallows.
-The return marker starts on the dry island saddle as soon as the vehicle
-heads home, including in reverse. It leaves the current objective in place
+gives an outbound driver a second marker at the island landing.
+On the way back, “Shoal crossing” points between the rocks as soon as
+the vehicle heads home, including in reverse. Within three world units of
+the crossing or once at sea, “Mainland beach” takes over.
+
+The second marker leaves the current objective in place
 and yields to deliveries, active captures and existing second targets.
 
 The offshore lookout offers a detour for a rifle in the rear bay.
@@ -189,7 +192,7 @@ the rifle. Inside 0.4 world units the pickup prompt has the view to itself.
 
 Carrying that rifle back down reverses the directions to the landing.
 Reaching the saddle, leaving the route with the rifle or remounting restores
-the mainland cue. Delivery guidance takes priority throughout.
+the return guidance. Delivery guidance takes priority throughout.
 
 Success grants an overshield and the base plus 25 per assigned defender.
 Each consecutive win with the Marine alive adds another 50 to the rescue

@@ -72,9 +72,32 @@ pub(super) fn crossing(world: &World<'_>, place: &Place) -> Result<Value, String
     }
     let grade = world.path(&launch, true)?.max(world.path(&landing, true)?);
     world.sweep_clear(launch[1], landing[0], 1.5, 2.5)?;
+    // A clear centreline permits reversing all the way home, but says
+    // nothing about turning around. Mirror the driven Warthog manoeuvre
+    // about the mainland. Centre the five-unit turn between both cover
+    // rocks by backing east off the saddle before turning west. Aim
+    // back at the wet join to clear the reef on the way downhill.
+    let turn = [
+        landing[1],
+        point(ISLAND_U + 2.5, ISLAND_V - 11.)?,
+        point(ISLAND_U + 0.75, ISLAND_V - 9.)?,
+        point(ISLAND_U - 1., ISLAND_V - 9.)?,
+        point(ISLAND_U - 2.5, ISLAND_V - 11.)?,
+        point(ISLAND_U, far + 3.)?,
+        landing[0],
+    ];
+    let return_grade = world
+        .path(&turn, true)
+        .map_err(|why| format!("island turnaround: {why}"))?;
+    for pair in turn.windows(2) {
+        world
+            .sweep_clear(pair[0], pair[1], 1.5, 2.5)
+            .map_err(|why| format!("island turnaround: {why}"))?;
+    }
     Ok(json!({
         "via":"seafront", "sea_level":SEA_LEVEL, "bed":SHOAL_Z,
         "minimum_wet_metres":metres, "max_grade_deg":grade,
+        "turnaround":{"waypoints":turn, "reverse_to":1, "max_grade_deg":return_grade},
         "waypoints":[launch[0],launch[1],landing[0],landing[1]], "reversible":true,
     }))
 }

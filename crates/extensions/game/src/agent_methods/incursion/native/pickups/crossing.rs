@@ -67,6 +67,7 @@ fn crossing(
     let near = COAST_BOUNDS[3];
     let far = ISLAND_V - ISLAND_HALF;
     let v = y * side;
+    let offset = x - (origin + ISLAND_U);
     let along = velocity[1] * side;
     if !velocity[0].is_finite() || !along.is_finite() || along.abs() <= velocity[0].abs().max(0.5) {
         return None;
@@ -78,7 +79,7 @@ fn crossing(
         let half_width = if v > ISLAND_V + 3. { 2. } else { 6. };
         if !(along < 0.
             && v <= SADDLE_END
-            && (x - (origin + ISLAND_U)).abs() <= half_width
+            && offset.abs() <= half_width
             && (SHOAL_Z - 1.5..=2.5 + 1.5).contains(&z))
         {
             return None;
@@ -91,6 +92,11 @@ fn crossing(
     }
     let (label, u, end) = if along > 0. {
         ("Island landing", ISLAND_U, far)
+    } else if v >= far && offset.hypot(v - far) > 3. {
+        // The mainland lies west of the turn. Pointing directly at it
+        // cuts across the reef. Aim between the rocks until the driver
+        // reaches the shoal, including when reversing off the saddle.
+        ("Shoal crossing", ISLAND_U, far)
     } else {
         ("Mainland beach", LAUNCH_U, near)
     };
@@ -136,14 +142,16 @@ mod tests {
             let mut cue =
                 crate::objective_hud::incursion("Optional", None, ("Relic", [0.; 3]), None, None);
             let mut expected = cue;
-            expected.targets[1] = crossing(224., side, [352.19, side * 341., -0.092], home);
-            assert_eq!(expected.targets[1].unwrap().at, [320., side * 96., SHOAL_Z]);
+            expected.targets[1] = crossing(224., side, parked, home);
+            assert_eq!(
+                expected.targets[1].unwrap().at,
+                [352., side * 352., SHOAL_Z]
+            );
             for at in [
                 parked,
                 [352.147, side * 373.683, 2.462],
                 [352.184, side * 365.676, 1.494],
                 [352.186, side * 357.351, 0.243],
-                [352., side * 352., SHOAL_Z],
             ] {
                 cue.targets[1] = None;
                 add_marker(&mut cue, || crossing(224., side, at, home));
@@ -159,6 +167,29 @@ mod tests {
                 [352., parked[1], 11.4],
             ] {
                 assert!(crossing(224., side, at, home).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn crossing_return_clears_the_reef_before_aiming_for_the_mainland() {
+        for side in [-1., 1.] {
+            let target =
+                |x, v, z| crossing(480., side, [x, side * v, z], [0.5, -side * 5., 0.]).unwrap();
+            for (x, v, z) in [
+                (605.5, 373., 2.44),    // west end of the turnaround
+                (603.02, 373.05, 2.42), // wider driven turn
+                (605.5, 354., 0.),      // near the join, still off line
+                (612., 353., 0.),
+            ] {
+                let cue = target(x, v, z);
+                assert_eq!(cue.label, "Shoal crossing");
+                assert_eq!(cue.at, [608., side * 352., SHOAL_Z]);
+            }
+            for (x, v) in [(608., 355.), (608., 352.), (604., 351.), (600., 333.)] {
+                let cue = target(x, v, SHOAL_Z);
+                assert_eq!(cue.label, "Mainland beach");
+                assert_eq!(cue.at, [576., side * 96., SHOAL_Z]);
             }
         }
     }
@@ -191,7 +222,7 @@ mod tests {
         rider.set_parent(&mut m, Some(id)).unwrap();
         let home = driver_velocity(&m, rider)
             .and_then(|v| crossing(224., 1., [351.987, 386.219, 2.533], v));
-        assert_eq!(home.unwrap().label, "Mainland beach");
+        assert_eq!(home.unwrap().label, "Shoal crossing");
         car.set_damage_flags(&mut m, DEPLETED).unwrap();
         assert_eq!(driver_velocity(&m, rider), None);
     }
