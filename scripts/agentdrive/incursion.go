@@ -971,7 +971,7 @@ func (r *incRun) botRoute(i int, points [][]float64, engage bool) {
 		r.call("player.bot", Obj{"on": true, "route": route, "engage": engage, "within": 2.0, "stuck_seconds": 15})
 	}
 	start(route)
-	skipped, deaths, teleports := 0.0, 0.0, 0
+	skipped, deaths, teleports, handbacks := 0.0, 0.0, 0, 0
 	limit := r.window(float64(60 + 12*len(route)))
 	for {
 		r.trace.poll()
@@ -996,7 +996,17 @@ func (r *incRun) botRoute(i int, points [][]float64, engage bool) {
 		}
 		if off := strOr(s["off"]); off != "" && !truthy(s["on"]) {
 			r.finding("handback", i, Obj{"off": off, "route": rt})
-			break
+			// A real pad press (a controller on the desk) takes the seat
+			// back: carry on from the waypoint it headed for.
+			idx := intv(orNum(rt["index"]))
+			if off != "pad" || handbacks >= 3 || idx >= len(route) {
+				break
+			}
+			handbacks++
+			route = route[idx:]
+			start(route)
+			sleepMs(1000)
+			continue
 		}
 		if r.over(limit) || time.Now().After(r.deadline) {
 			// Teleport to the waypoint it heads for, then go on from there.
