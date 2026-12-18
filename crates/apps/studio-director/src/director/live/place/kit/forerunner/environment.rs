@@ -101,10 +101,11 @@ fn sweep(section: &mut Section, mat: &str, s: f32, ring: &[[f32; 3]], run: [f32;
 }
 
 // Retail Forerunner decks never end in a bare slab edge or a bare pier
-// face. A canted skirt overhangs both walking edges with a trim band and a
-// light line on its face; the pier ends carry an inset panel; two raked
-// pylons stand off the far edge, lit above the deck so the station reads
-// from the yard; light lines run under the soffit. The deck top, the beam
+// face. A canted skirt overhangs both walking edges with a trim band on
+// its face; the pier ends carry an inset panel; two raked pylons stand
+// off the far edge, rising above the deck so the station reads from the
+// yard. None of it is lit (encyclopedia, forerunner-lighting: walls and
+// rims stay unlit; light comes from wells and focal pieces). The deck top, the beam
 // and the cheeks keep their places, so the landing, the walk and both
 // reaches are unchanged. The skirt hangs only 0.15 below the beam.
 fn dress_station(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
@@ -160,52 +161,6 @@ fn dress_station(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
         );
     }
     pylons.place(kit, "pylons", [0.; 3], 0.);
-    // Light lines under the soffit between the cheeks, up each cheek's
-    // inner end, along both skirts and up both faces of each pylon: the
-    // lamps that light the stores (game-render built_light, `Scene::glow`)
-    // and that mark the station from the yard.
-    let mut lamps = Section::default();
-    for v in [d - 1.7, d + 1.3] {
-        for u in [[x - 6.5, x - WELL - 0.2], [x + WELL + 0.2, x + east - 0.5]] {
-            lamps.cut(
-                LIGHT,
-                u,
-                s,
-                &[[v, rise - 1.06], [v + 0.4, rise - 1.06], [v + 0.4, rise - 0.98], [v, rise - 0.98]],
-            );
-        }
-    }
-    for (a, b) in [(x - 7., x - 6.91), (x + east - 0.09, x + east)] {
-        for sign in [-1., 1.] {
-            let e = sign * d;
-            lamps.cut(
-                LIGHT,
-                [a, b],
-                s * sign,
-                &[[e + 3.95, 0.8], [e + 4.15, 0.8], [e + 3.95, rise - 1.3], [e + 3.75, rise - 1.3]],
-            );
-        }
-    }
-    for sign in [-1., 1.] {
-        let e = sign * d + 5.;
-        lamps.cut(
-            LIGHT,
-            [x - 11., x + 11.],
-            s * sign,
-            &[[e + 0.88, rise - 0.56], [e + 0.94, rise - 0.56], [e + 0.94, rise - 0.44], [e + 0.88, rise - 0.44]],
-        );
-    }
-    for [a, _] in [[x - 11.8, x - 10.4], [x + 10.4, x + 11.8]] {
-        let (lo, hi) = (rise + 0.3, rise + 2.7);
-        lamps.cut(LIGHT, [a + 0.45, a + 0.95], s, &[[e + 0.14, lo], [e + 0.22, lo], [e + 0.22, hi], [e + 0.14, hi]]);
-        lamps.cut(
-            LIGHT,
-            [a + 0.45, a + 0.95],
-            s,
-            &[[outer(lo) - 0.02, lo], [outer(lo) + 0.05, lo], [outer(hi) + 0.05, hi], [outer(hi) - 0.02, hi]],
-        );
-    }
-    lamps.place(kit, "lamps", [0.; 3], 0.);
 }
 
 /// Half the light well's length: the beam stops this far either side of the
@@ -290,13 +245,12 @@ fn furnish_stores(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
 
 // The walk's flight is a long plain wedge: from the yard its side reads
 // as one featureless wall. Rib both sides with raked buttresses, capped by
-// a chamfer, each lit on its face, and run a trim band under both edges.
+// a chamfer, and run a trim band under both edges. No lights: rims stay unlit.
 // Everything stays below the walking surface and outside its width, so
 // the walk and its sight lines are unchanged.
 fn dress_walk(kit: &mut Kit, s: f32, d: f32, [u0, u1]: [f32; 2], rise: f32) {
     let surface = |u: f32| rise * (u - u0) / (u1 - u0);
     let mut ribs = Section::default();
-    let mut lamps = Section::default();
     let mut u = u0 + 4.;
     while u + 0.7 <= u1 - 1. {
         let top = surface(u) - 0.06;
@@ -309,12 +263,6 @@ fn dress_walk(kit: &mut Kit, s: f32, d: f32, [u0, u1]: [f32; 2], rise: f32) {
                     s * sign,
                     &[[e - 0.05, -3.], [e + 0.8, -3.], [e + 0.8, top - 0.9], [e + 0.3, top], [e - 0.05, top]],
                 );
-                lamps.cut(
-                    LIGHT,
-                    [u + 0.2, u + 0.5],
-                    s * sign,
-                    &[[e + 0.78, top - 1.7], [e + 0.84, top - 1.7], [e + 0.84, top - 1.05], [e + 0.78, top - 1.05]],
-                );
             }
         }
         u += 6.;
@@ -326,7 +274,6 @@ fn dress_walk(kit: &mut Kit, s: f32, d: f32, [u0, u1]: [f32; 2], rise: f32) {
         sweep(&mut ribs, TRIM, s, &ring, [b - a, 0., surface(b) - z]);
     }
     ribs.place(kit, "walk_ribs", [0.; 3], 0.);
-    lamps.place(kit, "walk_lamps", [0.; 3], 0.);
 }
 
 // The ridge undercroft's roof slab and its two walls (`station`, Ridge).
@@ -339,35 +286,38 @@ fn croft_soffit(v: f32) -> f32 {
     3. + 6.2 * (v - CROFT[0]) / (CROFT[1] - CROFT[0])
 }
 
+/// The roof gap over the basement passage: the roof stops at the first
+/// and resumes at the second, so a shaft of sky lights the passage.
+const CROFT_GAP: [f32; 2] = [39.5, 42.];
+
 // The undercroft read as a plain slab box. Its roof now carries a canted
-// cornice overhanging both eaves and a raised, lit spine; a canted hood
-// stands over the passage mouth facing the yard with a wide light band on
-// its face; the walls carry inset panels and the passage light lines on
-// its wall heads and soffit. The hood keeps 3 units over the mouth and
-// nothing reaches more than a few centimetres into the passage.
+// cornice overhanging both eaves and a raised spine, both broken over the
+// roof gap that lights the passage; a canted hood stands over the passage
+// mouth facing the yard; the walls carry inset panels. Nothing is lit:
+// the gap's shaft of sky lights the passage (encyclopedia,
+// forerunner-lighting). The hood keeps 3 units over the mouth and nothing
+// reaches more than a few centimetres into the passage.
 fn dress_undercroft(kit: &mut Kit, s: f32) {
-    let strip = |a: f32, b: f32, lo: f32, hi: f32, at: fn(f32) -> f32| {
-        [[a, at(a) + lo], [b, at(b) + lo], [b, at(b) + hi], [a, at(a) + hi]]
-    };
-    let (a, b) = (CROFT[0] + 0.3, CROFT[1] - 0.3);
-    let t = croft_top(a);
-    let run = [0., b - a, croft_top(b) - t];
     let mut trim = Section::default();
-    // The cornices, swept up the roof's slope: each leans out from the
-    // eave and is chamfered at its head.
-    for (eave, out) in [(151.02, -1.), (161.98, 1.)] {
-        let ring = [
-            [eave, a, t - 0.9],
-            [eave + out * 0.6, a, t - 0.9],
-            [eave + out * 1.0, a, t - 0.25],
-            [eave + out * 0.5, a, t + 0.15],
-            [eave, a, t + 0.15],
-        ];
-        sweep(&mut trim, TRIM, s, &ring, run);
+    for (a, b) in [(CROFT[0] + 0.3, CROFT_GAP[0] - 0.1), (CROFT_GAP[1] + 0.1, CROFT[1] - 0.3)] {
+        let t = croft_top(a);
+        let run = [0., b - a, croft_top(b) - t];
+        // The cornices, swept up the roof's slope: each leans out from
+        // the eave and is chamfered at its head.
+        for (eave, out) in [(151.02, -1.), (161.98, 1.)] {
+            let ring = [
+                [eave, a, t - 0.9],
+                [eave + out * 0.6, a, t - 0.9],
+                [eave + out * 1.0, a, t - 0.25],
+                [eave + out * 0.5, a, t + 0.15],
+                [eave, a, t + 0.15],
+            ];
+            sweep(&mut trim, TRIM, s, &ring, run);
+        }
+        // The spine, stepped up on the roof's crown.
+        let spine = [[154.5, a, t - 0.05], [158.5, a, t - 0.05], [158.1, a, t + 0.7], [154.9, a, t + 0.7]];
+        sweep(&mut trim, SLOT, s, &spine, run);
     }
-    // The spine, stepped up on the roof's crown.
-    let spine = [[154.5, a, t - 0.05], [158.5, a, t - 0.05], [158.1, a, t + 0.7], [154.9, a, t + 0.7]];
-    sweep(&mut trim, SLOT, s, &spine, run);
     for u in [[150.94, 151.02], [160.98, 161.06]] {
         trim.cut(
             PANEL,
@@ -384,26 +334,6 @@ fn dress_undercroft(kit: &mut Kit, s: f32) {
         &[[25.2, 3.0], [25.2, 7.3], [24.4, 7.3], [22.4, 5.2], [22.4, 4.2], [23.4, 3.0]],
     );
     trim.place(kit, "undercroft_trim", [0.; 3], 0.);
-    let mut lamps = Section::default();
-    for (eave, out) in [(151.02, -1.), (161.98, 1.)] {
-        let ring = [
-            [eave + out * 0.05, a + 0.5, t - 0.96],
-            [eave + out * 0.55, a + 0.5, t - 0.96],
-            [eave + out * 0.55, a + 0.5, t - 0.88],
-            [eave + out * 0.05, a + 0.5, t - 0.88],
-        ];
-        let lift = croft_top(a + 0.5) - t;
-        let ring = ring.map(|[u, v, z]| [u, v, z + lift]);
-        sweep(&mut lamps, LIGHT, s, &ring, [0., run[1] - 1., run[2] * (run[1] - 1.) / run[1]]);
-    }
-    let crest = [[156.2, a, t + 0.68], [156.8, a, t + 0.68], [156.8, a, t + 0.76], [156.2, a, t + 0.76]];
-    sweep(&mut lamps, LIGHT, s, &crest, run);
-    lamps.cut(LIGHT, [152.5, 160.5], s, &[[22.34, 4.35], [22.42, 4.35], [22.42, 5.05], [22.34, 5.05]]);
-    for u in [[153., 153.05], [158.95, 159.]] {
-        lamps.cut(LIGHT, u, s, &strip(26., 56., -0.35, -0.25, croft_soffit));
-    }
-    lamps.cut(LIGHT, [155.8, 156.2], s, &strip(26., 56., -0.06, 0.02, croft_soffit));
-    lamps.place(kit, "undercroft_lamps", [0.; 3], 0.);
 }
 
 impl Layout {
@@ -577,12 +507,14 @@ impl Layout {
                 // Travel under the eastern shoulder and emerge below the
                 // ridge. The western cave crosses the outbound dogleg.
                 let mut basement = Section::default();
-                basement.cut(
-                    SLOT,
-                    [151., 162.],
-                    s,
-                    &[[25., 3.], [57., 9.2], [57., 12.], [25., 7.]],
-                );
+                // The roof breaks over the passage (`CROFT_GAP`): its one light.
+                let [g0, g1] = CROFT_GAP;
+                for profile in [
+                    [[25., 3.], [g0, croft_soffit(g0)], [g0, croft_top(g0)], [25., 7.]],
+                    [[g1, croft_soffit(g1)], [57., 9.2], [57., 12.], [g1, croft_top(g1)]],
+                ] {
+                    basement.cut(SLOT, [151., 162.], s, &profile);
+                }
                 for a in [151., 159.] {
                     basement.cut(
                         WALL,
@@ -703,18 +635,46 @@ mod tests {
                         .flat_map(|i| &i.hulls)
                         .collect()
                 };
-                let (fascia, lamps, pylons) = (named("fascia"), named("lamps"), named("pylons"));
+                let (fascia, pylons) = (named("fascia"), named("pylons"));
                 assert!(fascia.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM), "{env:?}");
                 assert!(fascia.iter().flat_map(|h| &h.faces).any(|f| f.material == PANEL), "{env:?}");
-                assert_eq!(lamps.len(), 14, "{env:?}");
                 assert_eq!(pylons.len(), 2, "{env:?}");
-                assert!(lamps.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
                 let deck_top = floor + rise;
-                for h in fascia.iter().chain(&lamps).chain(&pylons) {
+                // Light comes only from wells and focal pieces
+                // (encyclopedia, forerunner-lighting): the stores' well
+                // panel and lit column, the gallery console, the temple
+                // pointer, the crypt hologram lens, the ridge gate lights.
+                // No other piece of the station is lit, and the stores'
+                // lights are the well (in the deck's underside) and the
+                // column (on the far side).
+                const FOCAL: [&str; 5] = ["stores_lamps", "wall_gallery", "temple_nave", "temple_crypt", "summits"];
+                let fascia_id = &place.instances.iter().find(|i| i.id.contains(".fascia:")).unwrap().id;
+                let ours = format!("{}.", fascia_id.split(".fascia:").next().unwrap());
+                const STATION: [&str; 22] = [
+                    "bearing", "fascia", "pier", "pylons", "relay", "return", "return_abutment", "stores_fit",
+                    "stores_floor", "stores_lamps", "summits", "temple_coffers", "temple_crypt", "temple_nave",
+                    "undercroft_trim", "undercroft", "vault", "walk_ribs", "walk", "wall_coffers", "wall_gallery",
+                    "wall_service",
+                ];
+                for i in place.instances.iter().filter(|i| i.id.starts_with(&ours)) {
+                    let name = i.id[ours.len()..].split(':').next().unwrap();
+                    if !STATION.contains(&name) {
+                        continue;
+                    }
+                    let lit = i.hulls.iter().flat_map(|h| &h.faces).any(|f| f.material == LIGHT);
+                    assert!(!lit || FOCAL.contains(&name), "{env:?}: {} is lit", i.id);
+                }
+                let stores_lamps = named("stores_lamps");
+                assert_eq!(stores_lamps.len(), 2, "{env:?}");
+                for h in &stores_lamps {
+                    let well = h.faces.iter().flat_map(|f| &f.ring).all(|p| p[2] >= deck_top - 0.5);
+                    let column = h.faces.iter().flat_map(|f| &f.ring).all(|p| p[1] * layout.side() - env.offset() as f32 > 4.2);
+                    assert!(well || column, "{env:?}: a stores light is neither the well nor the column");
+                }
+                for h in fascia.iter().chain(&pylons) {
                     assert_eq!(h.planes.len(), h.faces.len());
                     for p in h.faces.iter().flat_map(|f| &f.ring) {
-                        // Above the deck top only off its far edge: a
-                        // pylon or the light on it.
+                        // Above the deck top only off its far edge: a pylon.
                         let v = p[1] * layout.side() - env.offset() as f32;
                         assert!(p[2] <= deck_top - 0.01 || v > 5.1, "{env:?}: {p:?} stands on the deck");
                     }
@@ -775,15 +735,14 @@ mod tests {
                         assert!(h.faces.iter().all(|f| f.material != LIGHT));
                     }
                 }
-                // The flight's ribs and lights stand outside its width and
-                // under its surface, on both sides.
+                // The flight's ribs stand outside its width and under its
+                // surface, on both sides.
                 let (turn, _, _) = pathfind::incursion::profile(env.offset()).unwrap();
                 let (u0, u1) = (turn + 6., turn + 42.);
-                let (ribs, walk_lamps) = (named("walk_ribs"), named("walk_lamps"));
-                assert!(ribs.len() >= 10 && walk_lamps.len() >= 8, "{env:?}: {} {}", ribs.len(), walk_lamps.len());
+                let ribs = named("walk_ribs");
+                assert!(ribs.len() >= 10, "{env:?}: {}", ribs.len());
                 assert!(ribs.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM));
-                assert!(walk_lamps.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
-                for h in ribs.iter().chain(&walk_lamps) {
+                for h in &ribs {
                     for p in h.faces.iter().flat_map(|f| &f.ring) {
                         let u = p[0] - layout.x;
                         let v = p[1] * layout.side() - env.offset() as f32;
@@ -797,14 +756,20 @@ mod tests {
                         }
                     }
                 }
-                let croft = (named("undercroft_trim"), named("undercroft_lamps"));
+                let croft = named("undercroft_trim");
                 if env == Environment::Ridge {
-                    assert!(croft.0.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM));
-                    assert_eq!(croft.1.len(), 7);
-                    assert!(croft.1.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
+                    assert!(croft.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM));
+                    // The roof gap is open to the sky over the passage.
+                    let gap = [layout.x + 156.5, layout.side() * 40.75];
+                    let roof = named("undercroft");
+                    let open = (0..20).all(|k| {
+                        let p = [gap[0], gap[1], floor + 2. + k as f32];
+                        !roof.iter().chain(&croft).any(|h| h.planes.iter().all(|&[a, b, c, d]| a * p[0] + b * p[1] + c * p[2] <= d))
+                    });
+                    assert!(open, "the basement roof gap is closed");
                     // The swept pieces are closed convex solids with
                     // outward faces: every corner is inside every plane.
-                    for h in croft.0.iter().chain(&croft.1) {
+                    for h in &croft {
                         assert_eq!(h.planes.len(), h.faces.len());
                         for p in h.faces.iter().flat_map(|f| &f.ring) {
                             for &[a, b, c, d] in &h.planes {
@@ -813,7 +778,7 @@ mod tests {
                         }
                     }
                 } else {
-                    assert!(croft.0.is_empty() && croft.1.is_empty());
+                    assert!(croft.is_empty());
                 }
             }
         }

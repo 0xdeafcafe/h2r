@@ -334,15 +334,20 @@ as the host. The road sits at elevation 4 in world units.
 | Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/overhang.rs), take the high walk through two [lit gateways](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/summits.rs) and descend through the basement | 6 / 11 |
 
 Every station deck has a canted skirt overhanging both walking edges, with
-a trim band and a light line on its face. Each cheek end has an inset
-panel. Two raked pylons stand off the far edge and rise 3.7 units above the
-deck, lit on both faces, so the station reads from the yard. Light lines
-run under the beam and up the cheeks' inner ends.
+a trim band on its face. Each cheek end has an inset panel. Two raked
+pylons stand off the far edge and rise 3.7 units above the deck, so the
+station reads from the yard.
 
-The ridge basement has a canted cornice on both eaves and a raised, lit
-spine on its roof. A canted hood with a wide light band stands over the
-passage mouth facing the yard. The walls are panelled, with light lines
-along the wall heads and the soffit.
+The ridge basement has a canted cornice on both eaves and a raised spine
+on its roof. Both break over a gap in the roof that lets a shaft of sky
+into the passage. A canted hood stands over the passage mouth facing the
+yard, and the walls are panelled.
+
+Following forerunner-lighting, walls and rims are unlit. Light comes only
+from roof gaps, light wells and focal pieces: the stores' well and lit
+column, the gallery console, the temple's suspended pointer, the crypt's
+hologram lens and the ridge gate lights. The station test fails if any
+other station piece carries light.
 
 The stores under each deck are furnished as a Forerunner interior. Prism
 ribs hang 0.3 under the soffit as coffers. The beam breaks over the middle
@@ -351,7 +356,8 @@ well on the far side, a lit column between two dark fins is the room's
 focal point, flanked by two pilasters with trim capitals.
 
 Trim inlays run either side of the spawn line. Both doorways have trim
-jambs up the raked cheeks and a lintel. The long sides stay open as the sightline out.
+jambs up the raked cheeks and a lintel. The long sides stay open as the
+sightline out.
 
 The stores' spawn line, the stores point and the native navigation strip
 stay clear, with at least 2.15 units of headroom under the ribs. The design
@@ -359,14 +365,13 @@ follows the forerunner-architecture, forerunner-scale, forerunner-lighting
 and holograms articles. No reference card covers an interior yet.
 
 The walk's flight is ribbed on both sides: raked buttresses every 6 units
-with chamfered caps and a light on each face, under a trim band along
-both edges. All of it stays below the walking surface and outside its
-width.
+with chamfered caps, under a trim band along both edges. All of it stays
+below the walking surface and outside its width.
 
 Only the pylons rise above the deck top, and only off its far edge. The
 skirt hangs 0.15 below the beam and the hood keeps 3 units over the mouth,
-so the walk, stores and landing checks are unchanged. The lamps light the
-faces near them through the built-light bake.
+so the walk, stores and landing checks are unchanged. The well and the
+column light the room through the built-light bake.
 
 The [interior kit](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/interior.rs)
 fits a wall complex in the gorge and a relic temple on either coast. The
