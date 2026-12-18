@@ -647,7 +647,8 @@ on its surveyed departure.
 Read `incursion.extraction.status` for
 `flight`, `extracted`, `extracted_tick`, `how`, `departed` and `error`.
 Its `seed_line` is the seed the pause screen draws now, or null, before
-and after an extraction.
+and after an extraction. The line follows GAME MENU; an agent pause
+(`session.pause`) draws none.
 
 `incursion.summary` is refused before extraction. It replaces the marker
 with a centred Merit summary: the total, one line per destination with its

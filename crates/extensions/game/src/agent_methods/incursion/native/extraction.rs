@@ -312,12 +312,11 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
             run.reset(None);
         }
         // Multiplayer play never pauses: the seed line follows GAME MENU
-        // (any menu that owns the screen), or a campaign pause.
-        // Between ticks the guest may be unreadable: keep the last answer.
-        match ctx.read_guest(|m| game_core::ui_audit::pointed(m).is_some()) {
-            Ok(menu) => hud_kit::set_incursion_paused(ctx.at.paused || menu),
-            Err(_) if ctx.at.paused => hud_kit::set_incursion_paused(true),
-            Err(_) => {}
+        // (any menu that owns the screen). The agent's pause (a recorder
+        // stepping the game) is no menu and shows no line. Between ticks
+        // the guest may be unreadable: keep the last answer.
+        if let Ok(menu) = ctx.read_guest(|m| game_core::ui_audit::pointed(m).is_some()) {
+            hud_kit::set_incursion_paused(menu);
         }
         let Some(e) = run.extraction.as_mut() else { return };
         if ctx.at.phase != Phase::Gameplay || ctx.at.boundary != Boundary::Tick || ctx.at.paused {
