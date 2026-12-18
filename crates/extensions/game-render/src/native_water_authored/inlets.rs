@@ -16,7 +16,8 @@ pub(crate) type Mask = u32;
 const RIVER: u8 = 8;
 pub(super) const COAST: u8 = 16;
 const OPEN: u8 = COAST + 8;
-const COUNT: u8 = OPEN + 2;
+const BACKDROP: u8 = OPEN + 2;
+const COUNT: u8 = BACKDROP + 1;
 const HORIZON: f32 = 4096.;
 
 // Each bank shares one offshore mesh. Only the near strip belongs to a
@@ -24,7 +25,7 @@ const HORIZON: f32 = 4096.;
 fn with_ocean(mask: Mask) -> Mask {
     let south = Mask::from(mask & (0x55 << COAST) != 0);
     let north = Mask::from(mask & (0xaa << COAST) != 0);
-    mask | (south << OPEN) | (north << (OPEN + 1))
+    mask | (south << OPEN) | (north << (OPEN + 1)) | ((south | north) << BACKDROP)
 }
 
 pub(crate) fn without_slot(mask: Mask, slot: u8) -> Mask {
@@ -47,6 +48,12 @@ pub(crate) fn waterline(mask: Mask, slot: u8, north: bool) -> Option<f32> {
 }
 
 pub(super) fn bounds(i: u8) -> Aabb {
+    if i == BACKDROP {
+        return Aabb {
+            min: [-HORIZON, -HORIZON, SEA_LEVEL],
+            max: [HORIZON, HORIZON, SEA_LEVEL],
+        };
+    }
     let x = 224. + 256. * f32::from((i % RIVER) / 2);
     let (start, end, near, far, height) = if i >= OPEN {
         (
@@ -172,6 +179,7 @@ impl Inlets {
         let only_inlets = pack.surfaces.is_empty();
         let mut doc = authored::Doc::default();
         let mut placed = 0;
+        let mut backdrop = None;
         let first = pack.surfaces.len();
         let mut coast_start = first;
         for i in 0..COUNT {
@@ -188,13 +196,19 @@ impl Inlets {
             if i < COAST {
                 coast_start += 1;
             }
-            doc.styles.insert(format!("placed:{id}"), "halo2".into());
-            doc.surfaces.push(authored::Placed {
+            let sheet = authored::Placed {
                 id,
                 rect: [b.min[0], b.min[1], b.max[0], b.max[1]],
                 height: b.min[2],
                 look: authored::PLAIN.into(),
-            });
+            };
+            if i == BACKDROP {
+                backdrop = Some(sheet);
+            } else {
+                doc.styles
+                    .insert(format!("placed:{}", sheet.id), "halo2".into());
+                doc.surfaces.push(sheet);
+            }
         }
         let start = pack.looks.len();
         let installed = slopes.is_some();
@@ -256,6 +270,15 @@ impl Inlets {
             for sheet in &mut pack.surfaces[coast_start..] {
                 sheet.look = index;
                 ocean_mesh(sheet);
+            }
+            // Fill only clear depth past the end of the published ground
+            // and the view's far clip. These two triangles share the
+            // sea's light and maps, never its contacts.
+            if let (Some(sheet), Some(next)) = (backdrop, index.checked_add(1)) {
+                let mut horizon = pack.looks[usize::from(index)].clone();
+                horizon.name = native_render::water::COAST_BACKDROP_LOOK.into();
+                pack.looks.push(horizon);
+                pack.surfaces.push(authored::surface_of(&sheet, next));
             }
         }
         // The ocean bitmap has stronger slopes than the pool preset. Reduce
@@ -602,15 +625,17 @@ mod tests {
         let water = Inlets::bind(&mut pack, &mut textures, None);
         assert!(water.only_inlets);
         assert_eq!(pack.surfaces.len(), usize::from(COUNT));
-        assert_eq!(pack.looks.len(), 2);
+        assert_eq!(pack.looks.len(), 3);
         assert_eq!(
             pack.looks[0].name,
             native_render::water::SCENE_REFLECTION_LOOK
         );
         assert!(pack.looks[0].options.cube_reflection);
         assert_eq!(pack.looks[1].name, native_render::water::COAST_LOOK);
+        assert_eq!(pack.looks[2].name, native_render::water::COAST_BACKDROP_LOOK);
         for (i, sheet) in pack.surfaces.iter().enumerate() {
-            assert_eq!(sheet.look == 1, i >= usize::from(COAST));
+            let coast = (usize::from(COAST)..usize::from(BACKDROP)).contains(&i);
+            assert_eq!(sheet.look == 1, coast);
         }
         assert!(!textures.is_empty());
         for i in 0..OPEN {
@@ -711,7 +736,7 @@ mod tests {
             let mask = active(&[a, b], &patches);
             water.publish(mask);
             let live = water.snapshot();
-            assert_eq!(live.count_ones(), 3);
+            assert_eq!(live.count_ones(), 4);
             let offshore = OPEN + bank;
             assert!(visible(live, &bounds(offshore)));
             assert!(!visible(live, &bounds(offshore ^ 1)));
@@ -741,6 +766,42 @@ mod tests {
             let remaining = without_slot(live, 1);
             assert!(visible(remaining, &bounds(offshore)));
             assert_eq!(without_slot(remaining, 2), 0);
+        }
+    }
+
+    #[test]
+    fn sea_backdrop_is_shared_and_never_opens_an_inland_or_contact_sheet() {
+        let mut pack = Pack::default();
+        let water = Inlets::bind(&mut pack, &mut vec![], None);
+        let sky = &pack.surfaces[usize::from(BACKDROP)];
+        assert_eq!(sky.triangles.len(), 2);
+        assert_eq!(sky.look, 2);
+        let b = bounds(BACKDROP);
+        assert_eq!(sky.bounds(), Some((b.min, b.max)));
+        // Pixel offsets below the vanishing line in the two 2496×1662
+        // carrier views. The 1024-unit clip leaves a band up to 146 px
+        // tall. Even the nearest edge of the backdrop reaches within 1 px.
+        for height in [64.617_f32, 111.096] {
+            let offset = |depth: f32| height * 1340. / depth;
+            assert!(offset(1024.) > 80.);
+            assert!(offset(b.max[0] * height) < 1.);
+        }
+        let gorge = 1 << (RIVER + 4);
+        let pool = 1 << 7;
+        water.publish(gorge | pool);
+        assert!(!visible(water.snapshot(), &b));
+        let shores = (1 << COAST) | (1 << (COAST + 3));
+        water.publish(gorge | pool | shores);
+        let live = water.snapshot();
+        assert!(visible(live, &b));
+        assert_eq!(water.generated(live), gorge | pool | shores);
+        assert_eq!(waterline(live, 3, false), Some(-5.5));
+        assert_eq!(waterline(live, 3, true), None);
+        assert_eq!(waterline(live, 4, true), Some(SEA_LEVEL));
+        for (first, last) in [(1, 2), (2, 1)] {
+            let one_bank = without_slot(live, first);
+            assert!(visible(one_bank, &b));
+            assert_eq!(without_slot(one_bank, last), gorge | pool);
         }
     }
 

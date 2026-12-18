@@ -330,6 +330,11 @@ and shadow sampling. Generated sheets reflect nearby objects with scene
 depth and sample the distant sky along the reflected ray. This keeps the
 sky continuous across the local reflection probe's radius.
 
+While either coast is visible, a shared pair of triangles extends sea
+level to the horizon beyond the published banks and the far clipping
+plane. The continuation draws only at clear depth. It adds no collision,
+contact ripples or traversable ground and retires with the last coast.
+
 On the ocean, overlapping wind layers use a reduced slope range.
 At driver height the distant reflection fades into the lit water colour
 where a wave hides the horizon. Nearby objects still use the original

@@ -61,6 +61,7 @@ struct Look {
     // x 1 for cube or live probe instead of a scheduled mirror.
     // y is the slope map mip bias, z enables continuous river reflections.
     // w 1 and 2 enable local reflections. Only 2 has surf.
+    // 3 continues the open sea behind all occupied depth.
     reflect: vec4<f32>,
     facing: vec4<f32>,
     grazing: vec4<f32>,
@@ -283,6 +284,22 @@ fn vs_main(i: VIn) -> V {
     out.fog_extinction = fog.extinction;
     out.fog_inscatter = fog.inscatter;
     out.ripple_world = i.position.xy;
+    if (look.reflect.w > 2.5) {
+        // A ray to the sea one eye-height away projects identically at
+        // every altitude. Keep the 4096:1 rim within a pixel of the
+        // horizon and retain the true sea intersection for light and UVs.
+        let height = look.eye.z - i.position.z;
+        let ray = vec3f(i.position.xy, -1.0);
+        out.position = h1_position(look.eye.xyz + ray);
+        out.position.z = 0.5 * out.position.w;
+        if (height <= 0.0 || frame.clip.x < 0.0) {
+            out.position = vec4f(0.0, 0.0, -1.0, 1.0);
+        }
+        out.world = look.eye.xyz + height * ray;
+        out.ripple_world = out.world.xy;
+        out.uv = 0.5 * vec2f(out.world.x, out.world.y + 0.15 * out.world.x);
+        out.shape.z = 1.0;
+    }
     return out;
 }
 
@@ -432,10 +449,14 @@ fn river_reflection(z: f32, r: vec3f, view: vec3f, size: vec2f, distance: f32,
 fn fs_main(v: V) -> Out {
     xps_frag = v.position;
     xps.depth = frame.depth;
-    let depth = h1_w_depth(v.position);
+    // Water draws with LessEqual against the game's forward W-buffer.
+    // The continuation may only fill still-clear pixels, including after
+    // the real ocean has already written its own depth in this pass.
+    let backdrop = look.reflect.w > 2.5;
+    let depth = select(h1_w_depth(v.position), 1.0, backdrop);
     // The ripples' slope and weight (neutral: none live).
     var rip = vec4<f32>(0.5, 0.5, 0.5, 0.0);
-    let ripple_live = ripple_on();
+    let ripple_live = ripple_on() && !backdrop;
     if (ripple_live) {
         let contact_uv = ripple_uv(v.ripple_world, ripple_window);
         rip = textureSampleLevel(ripple_slope, ripple_sampler, contact_uv, 0.0);
@@ -545,6 +566,9 @@ fn fs_main(v: V) -> Out {
         // Halo 2's pass shows the scene behind whole: no extinction.
         clear = 1.0;
     }
+    if (backdrop) {
+        clear = 0.0;
+    }
     var colour = look.pure.rgb;
     if (look.pure.w > 0.5) {
         colour = water_degamma(textureSample(watercolor_map, clamped_map, v.foam.xy).rgb, look.curves.x);
@@ -590,7 +614,7 @@ fn fs_main(v: V) -> Out {
         let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
         reflection = select(sky, water_from_screen(probe.rgb) * look.colour.y, live) + sun;
         reflection = mix(water_body, reflection, sky_visibility);
-        if (ratio0 >= 1.0 && view.z > 0.0) {
+        if (ratio0 >= 1.0 && view.z > 0.0 && !backdrop) {
             let hit = water_scene_hit(r, size, frag_w);
             reflection = mix(reflection, water_from_screen(hit.rgb) * look.colour.y, hit.a);
         }
@@ -676,7 +700,7 @@ fn fs_main(v: V) -> Out {
     }
     // Measure the film above the bed at the unbent pixel. A grazing ray
     // may hit a distant bank, so restore the usual reflection there.
-    let depth_here = thick0 * max(view.z, 0.0);
+    let depth_here = select(thick0 * max(view.z, 0.0), 1.0, backdrop);
     let visible = smoothstep(0.035, 0.16, view.z);
     if (local_scene) {
         let film = smoothstep(0.0, select(0.065, 0.045, coast), depth_here);
@@ -719,6 +743,13 @@ fn fs_main(v: V) -> Out {
         lamps = colour * look.colour.x * water_dynamic(v.world, n);
     }
     var fogged = lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount));
+    if (backdrop) {
+        // Start the haze at the actual far cut in view depth. The last
+        // ordinary sea row and the first distant one share the same light.
+        let w = dot(v.world - look.eye.xyz, frame.c3.xyz);
+        let haze = 1.0 - smoothstep(0.0, 1.0, frame.clip.y / max(w, 1e-6));
+        fogged = mix(fogged, look.horizon.rgb * exposure, haze);
+    }
     // The surface seen from below (`b103`, `water::under::fogged`): the
     // underwater fog, half the colour left at no distance.
     if (look.curves.z > 0.5) {

@@ -323,6 +323,15 @@ fn generated_sheets_reflect_the_scene_without_scheduling_mirrors() {
     for mode in [Mode::Retail, Mode::Planar, Mode::Full] {
         assert_eq!(flag(&sheet, mode), 2.0);
     }
+    sheet.name = COAST_BACKDROP_LOOK.into();
+    for mode in [Mode::Retail, Mode::Planar, Mode::Full] {
+        assert_eq!(flag(&sheet, mode), 3.0);
+    }
+    // The projected continuation is at clear depth in the forward
+    // W-buffer. A real foreground surface must always win the depth test.
+    assert!(WGSL.contains("let backdrop = look.reflect.w > 2.5;"));
+    assert!(WGSL.contains("let depth = select(h1_w_depth(v.position), 1.0, backdrop);"));
+    assert!(WGSL.contains("if (height <= 0.0 || frame.clip.x < 0.0)"));
     let pack = Pack { looks: vec![sheet.clone()], surfaces: vec![quad([0.0; 4]), quad([-5.5; 4])], ..Default::default() };
     assert!(planes(&pack).is_empty());
     assert!(mirror::bounds(&pack).is_empty());
@@ -679,7 +688,10 @@ fn water_daylight_leaves_live_scene_samples_alone() {
     assert!(flat.contains("select(cube.rgb * look.horizon.rgb, probe.rgb, live)"));
     assert!(flat.contains("let banked = mix(behind, water, bank);"));
     assert_eq!(flat.matches("look.ambient").count(), 1);
-    assert_eq!(flat.matches("look.horizon").count(), 2);
+    // Two sky samples and the distant ocean's haze. Scene hits retain
+    // their own lighting, even when the horizon colour is non-neutral.
+    assert!(flat.contains("fogged = mix(fogged, look.horizon.rgb * exposure, haze);"));
+    assert_eq!(flat.matches("look.horizon").count(), 3);
     assert_eq!(flat.matches("look.direct").count(), 1);
 }
 

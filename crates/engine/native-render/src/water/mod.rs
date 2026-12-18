@@ -41,6 +41,8 @@ pub const WGSL: &str = include_str!("water.wgsl");
 pub const SCENE_REFLECTION_LOOK: &str = "generated/scene_reflection";
 /// A generated sea with a shallow, breaking edge over the beach.
 pub const COAST_LOOK: &str = "generated/coast";
+/// A draw-only continuation of the open sea at clear depth.
+pub const COAST_BACKDROP_LOOK: &str = "generated/coast_backdrop";
 
 /// The most triangles the tessellated water of a level takes: the level
 /// of every surface is the largest that keeps under it ([`level_for`]).
@@ -265,6 +267,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         match look.name.as_str() {
             SCENE_REFLECTION_LOOK => 1.,
             COAST_LOOK => 2.,
+            COAST_BACKDROP_LOOK => 3.,
             _ => 0.,
         }
     } else {
