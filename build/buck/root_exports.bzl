@@ -251,6 +251,7 @@ def root_exports():
             "content/incursion/playspace/delta.json",
             "content/incursion/playspace/interior.json",
             "content/incursion/playspace/mp-outdoor.json",
+            "content/incursion/regions/archetypes.json",
             "content/incursion/surface-profiles.json",
             "content/incursion/templates/README.md",
             "content/incursion/templates/coasts.json",
