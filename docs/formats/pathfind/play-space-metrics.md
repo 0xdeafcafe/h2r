@@ -42,7 +42,7 @@ Ray casts use a 4 wu XY grid over the triangles.
 | Retail, `h2 playspace MAP... [--bsp N] [--out FILE]` | every scenario BSP's collision surfaces (`scenario_edit::collision_view::LevelCollision`) | the BSPs' AI pathfinding sectors where they exist (campaign), else every floor (multiplayer) |
 | Generated, `place::playspace::profile` | a built `Place`: terrain patches at 1 wu cells, plus every hull face | floors within 16 wu across and 12 wu up or down of its route (waypoints, walk to the deck, arrivals, alternative, entry, yard, deck, exit) |
 
-The retail profiles live in `content/incursion/playspace/`: `delta.json` (Delta Halo, Regret, Sacred Icon, Uprising, The Great Journey), `mp-outdoor.json` (Ascension, Coagulation, Zanzibar, Headlong, Waterworks, Burial Mounds) and `interior.json` (Armory spacestation, Outskirts, Quarantine lab, Gravemind ship, Midship, Lockout). Each is one `h2 playspace ... --out` run.
+The retail profiles live in `content/incursion/playspace/`: `delta.json` (05a_deltaapproach, 05b_deltatowers, 06a_sentinelwalls, 08a_deltacliffs, 08b_deltacontrol), `mp-outdoor.json` (ascension, coagulation, zanzibar, headlong, waterworks, burial_mounds) and `interior.json` (01b_spacestation, 03a_oldmombasa, 04b_floodlab, 07b_forerunnership, midship, lockout). Each is one `h2 playspace ... --out` run.
 
 The report test writes, for each test design, every histogram beside the retail one and their distance. It runs only when both variables are set:
 
