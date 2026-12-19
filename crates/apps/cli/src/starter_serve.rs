@@ -174,6 +174,16 @@ pub fn ensure(name: &str, disc: &Path, data: &Path) -> Result<Served> {
         &file,
     )
     .map_err(|e| anyhow!("writing {}: {e}", file.display()))?;
+    let tree = data.join("tags");
+    let built_bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+    if let Some((bytes, taken)) = import::add(&template, &built_bytes, &tree)
+        .with_context(|| format!("importing tags into {name}"))?
+    {
+        std::fs::write(&file, bytes).with_context(|| format!("writing {}", file.display()))?;
+        for line in taken {
+            eprintln!("{name}: imported {line}");
+        }
+    }
     let stamp_path = dir.join(stamp_file(name));
     std::fs::write(&stamp_path, want).with_context(|| format!("writing {}", stamp_path.display()))?;
     Ok(Served { dir, level, built: true, weapons })
@@ -237,6 +247,7 @@ pub(crate) fn prepare(who: &str, level: &str, disc: &Path, data: &Path, want_var
 }
 
 pub(crate) mod native;
+mod import;
 
 #[cfg(test)]
 mod tests {

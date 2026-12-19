@@ -118,9 +118,10 @@ struct Ctx<'a> {
     /// Local resources already in a pinned file prefix, by hash: pointed
     /// at there instead of copied.
     in_prefix: HashMap<[u8; 32], u32>,
-    /// The region a fresh build lays; `None` onto a retail file
-    /// ([`add_closure`], [`onto_retail_adding`]), whose region is pinned:
-    /// pictures stay as the source has them.
+    /// The region a fresh build lays, or the set's own region that
+    /// [`add_closure`] grows; `None` onto a retail file whose region is
+    /// pinned ([`onto_retail_adding`], [`add_closure`] onto a set with no
+    /// region of its own): pictures stay as the source has them.
     low_detail: Option<LowDetailBuild>,
 }
 
@@ -825,6 +826,7 @@ pub fn add_closure(
         let id = set.add_tag(k.group, &k.path, TagPayload::Empty)?;
         ids.insert(k.clone(), id);
     }
+    let low_detail_base = set.low_detail.and_then(|id| set.raw.get(id.0)).map(|r| LowDetail::new(r.bytes.clone()));
     let mut payloads = Vec::new();
     let mut heard = Vec::new();
     let raw = {
@@ -836,7 +838,14 @@ pub fn add_closure(
             sections: HashMap::new(),
             report: BuildReport::default(),
             in_prefix: HashMap::new(),
-            low_detail: None,
+            // A set with its own region (a starter's import, [`TagSet::low_detail`])
+            // takes each other map's pictures into it; otherwise the region
+            // is the retail file's, pinned, and pictures stay as they are.
+            low_detail: low_detail_base.map(|base| LowDetailBuild {
+                bytes: base.bytes.to_vec(),
+                base: Some(base),
+                placed: HashMap::new(),
+            }),
         };
         for t in &found {
             let Body::Tree(tree) = &t.body else {
@@ -848,6 +857,9 @@ pub fn add_closure(
             }
             let l = lay(&t.key, tree)?;
             payloads.push((ids[&t.key], TagPayload::Built(cx.root(&t.key, &l)?)));
+        }
+        if let (Some(ld), Some(id)) = (cx.low_detail.as_mut().filter(|ld| !ld.placed.is_empty()), cx.set.low_detail) {
+            cx.set.raw[id.0].bytes = std::mem::take(&mut ld.bytes);
         }
         cx.report.raw
     };

@@ -61,9 +61,16 @@ fn fabric_channel(name: &str) -> Option<u8> {
     }
 }
 
+// The Delta biome's ground roles (content/new-map/incursion.yaml, delta.*).
+const DELTA_GROUND: [&str; 3] = [
+    r"shad:scenarios\shaders\solo\deltatemple\ground_moss_a",
+    r"shad:scenarios\shaders\solo\deltatemple\granite_mossy",
+    r"shad:scenarios\shaders\solo\deltatemple\stone_walls",
+];
+
 // Both the heightfield and the freestanding cliff hulls use these roles.
 pub(crate) fn natural_surface(name: &str) -> bool {
-    matches!(name,
+    DELTA_GROUND.contains(&name) || matches!(name,
         r"shad:scenarios\shaders\multi\halo\coagulation\coag_ground"
         | ROCK
         | CLIFF
@@ -399,6 +406,15 @@ fn picture_from(
         bitmaps.iter().map(|&b| map.tag(b).ok().and_then(|t| t.name.clone()).unwrap_or_default()).collect();
     let (index, detail) = picture_index(&template, &names)?;
     let mut image = native_render::load::decode_first(map, files, bitmaps[index])?;
+    // `tex_bump` draws base times detail times two (`lightmap_tex_detail`'s
+    // stage 2), the detail at its own scale: the base alone is colourless.
+    if template.to_ascii_lowercase().ends_with(r"opaque\tex_bump")
+        && let Some(at) = names.iter().position(|n| n.to_ascii_lowercase().contains(r"\detail_maps\"))
+        && let Some(scale) = native_render::load::shader_vectors(map, shader).ok().and_then(|v| v.get(2).map(|v| v[0]))
+        && let Some(grain) = native_render::load::decode_first(map, files, bitmaps[at])
+    {
+        image = detail_composite(&image, &grain, scale);
+    }
     // The level's pass draws detail times base times two.
     if detail
         && let Some(base) = names.iter().position(|n| !n.is_empty() && native_render::load::is_base_map_name(n))
@@ -549,6 +565,65 @@ pub fn tinted(image: &Image, tint: [f32; 3]) -> Image {
         }
     }
     Image::from_rgba(image.width, image.height, rgba, mips)
+}
+
+/// `base` times `detail` repeated `scale` times across it, times two, as
+/// one tile: the larger of the base and `scale` details wide, capped at
+/// 1024, each level box-filtered from the one above.
+pub fn detail_composite(base: &Image, detail: &Image, scale: f32) -> Image {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let size = |b: u32, d: u32| b.max((d as f32 * scale) as u32).next_power_of_two().clamp(1, 1024);
+    let (w, h) = (size(base.width, detail.width), size(base.height, detail.height));
+    // Bilinear, wrapping, in 0..1 texture space.
+    let sample = |img: &Image, u: f32, v: f32| -> [f32; 3] {
+        let (iw, ih) = (img.width as usize, img.height as usize);
+        let x = u.rem_euclid(1.0) * iw as f32 - 0.5;
+        let y = v.rem_euclid(1.0) * ih as f32 - 0.5;
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let at = |dx: i32, dy: i32| {
+            let px = (x0 as i32 + dx).rem_euclid(iw as i32) as usize;
+            let py = (y0 as i32 + dy).rem_euclid(ih as i32) as usize;
+            let i = (py * iw + px) * 4;
+            [0, 1, 2].map(|k| f32::from(img.rgba[i + k]))
+        };
+        let (a, b, c, d) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+        std::array::from_fn(|k| (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy)
+    };
+    let mut rgba = vec![255u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let b = sample(base, u, v);
+            let d = sample(detail, u * scale, v * scale);
+            let i = ((y * w + x) * 4) as usize;
+            for k in 0..3 {
+                rgba[i + k] = (b[k] * d[k] * 2.0 / 255.0).round().min(255.0) as u8;
+            }
+        }
+    }
+    let mut mips = Vec::new();
+    let (mut lw, mut lh) = (w, h);
+    let mut last = rgba.clone();
+    while lw > 1 || lh > 1 {
+        let (nw, nh) = ((lw / 2).max(1), (lh / 2).max(1));
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                for k in 0..4 {
+                    let mut sum = 0u32;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (sx, sy) = ((2 * x + dx).min(lw - 1), (2 * y + dy).min(lh - 1));
+                        sum += u32::from(last[((sy * lw + sx) * 4 + k) as usize]);
+                    }
+                    next[((y * nw + x) * 4 + k) as usize] = ((sum + 2) / 4) as u8;
+                }
+            }
+        }
+        mips.push(next.clone());
+        (last, lw, lh) = (next, nw, nh);
+    }
+    Image::from_rgba(w, h, rgba, mips)
 }
 
 /// The picture alone ([`read_picture`]).

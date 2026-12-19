@@ -34,6 +34,7 @@ run, comma-separated:
 | `island` | A seafront on destination 1 and the run's one island on destination 2, as the [route rules](#route-rules) require |
 | `causeway` | The same, with the island as a peninsula on a causeway (implies `island`) |
 | `carrier` | The capital ship on the first island visit with ten or more defenders, outside relief |
+| `delta` | Destination 1 in the Delta Halo biome: a ridge when the route allows, Delta's moss and granite ground (`place::Biome::Delta`, the `delta.*` roles) and up to 36 of its ancient trees, leafy trees and bushes in dense groves. The pieces come from `05a_deltaapproach` through the template's `import` |
 
 The flags apply only to direct private play, not to rounds started from
 the Incursion menu or the lab. The other seed bits still come from the

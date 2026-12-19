@@ -886,6 +886,29 @@ pub fn decode_image<R: Read + Seek>(
 /// element, `0x7c` bytes) whose `+4` block lists the bitmap parameters
 /// (`0xc` bytes, datum first; docs/formats/tags/shader-instances.md).
 pub fn shader_bitmaps<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Result<(String, Vec<TagId>), Error> {
+    let (template, params) = postprocess_block(map, shader, 4, 0xc)?;
+    let ids = params
+        .chunks_exact(0xc)
+        .map(|p| TagId(u32::from_le_bytes(p[..4].try_into().unwrap())))
+        .filter(|&id| id != TagId::NULL)
+        .collect();
+    Ok((template, ids))
+}
+
+/// A shader's vector parameters in order: the compiled postprocess's
+/// `+0x14` block, four floats each. What each means is the template's:
+/// `tex_bump`'s third is its detail map's scale over the base map's.
+pub fn shader_vectors<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Result<Vec<[f32; 4]>, Error> {
+    let (_, bytes) = postprocess_block(map, shader, 0x14, 0x10)?;
+    Ok(bytes
+        .chunks_exact(0x10)
+        .map(|v| std::array::from_fn(|i| f32::from_le_bytes(v[i * 4..i * 4 + 4].try_into().unwrap())))
+        .collect())
+}
+
+/// The template's name and the bytes of the block at `at` (elements of
+/// `stride` bytes) of `shader`'s compiled postprocess, empty for none.
+fn postprocess_block<R: Read + Seek>(map: &mut Map<R>, shader: TagId, at: usize, stride: u32) -> Result<(String, Vec<u8>), Error> {
     let tag = map.tag(shader)?.clone();
     if tag.group != map::FourCC(*b"shad") {
         return Err("not a shader".into());
@@ -920,19 +943,11 @@ pub fn shader_bitmaps<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Result
     };
     let (offset, _) = block(&bytes, 0x20, 0x7c)?.ok_or("no compiled postprocess")?;
     let post = map.read_file_range(offset, 0x7c)?;
-    let mut ids = Vec::new();
-    if let Some((offset, size)) = block(&post, 4, 0xc)? {
-        for param in map
-            .read_file_range(offset, u64::from(size))?
-            .chunks_exact(0xc)
-        {
-            let id = TagId(word(param, 0)?);
-            if id != TagId::NULL {
-                ids.push(id);
-            }
-        }
-    }
-    Ok((template, ids))
+    let data = match block(&post, at, stride)? {
+        Some((offset, size)) => map.read_file_range(offset, u64::from(size))?,
+        None => Vec::new(),
+    };
+    Ok((template, data))
 }
 
 /// Whether a bitmap's tag name reads as a base (diffuse) map: not a

@@ -290,6 +290,21 @@ pub struct Multiplayer {
     /// shader for.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub roles: BTreeMap<String, String>,
+    /// Tags taken from other disc maps after the build, each with what it
+    /// reaches that the map lacks, from the tag tree (`<data>/tags`, the
+    /// tree `h2 tags extract` makes). A role may draw with an imported
+    /// shader; it is then not kept from the base.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import: Vec<Import>,
+}
+
+/// Tags of one donor map, each `<group>:<path>`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Import {
+    /// The donor's map name on the disc (`05a_deltaapproach`).
+    pub from: String,
+    pub tags: Vec<String>,
 }
 
 /// The tag `<group>:<path>` names: a group of one to four characters,
@@ -316,10 +331,34 @@ fn role_name(s: &str) -> bool {
 }
 
 impl Multiplayer {
+    /// [`Multiplayer::import`] by donor: each donor's map name and the tag
+    /// keys it gives, each key once across all donors.
+    pub fn imported(&self) -> Result<Vec<(String, Vec<TagKey>)>> {
+        let mut seen: Vec<TagKey> = Vec::new();
+        let mut out = Vec::new();
+        for donor in &self.import {
+            if donor.from.trim().is_empty() || donor.tags.is_empty() {
+                return Err(Error::Template("multiplayer: import needs a donor map and its tags".into()));
+            }
+            let mut keys = Vec::new();
+            for s in &donor.tags {
+                let key = tag_key(&format!("multiplayer: import from {}", donor.from), s)?;
+                if seen.contains(&key) {
+                    return Err(Error::Template(format!("multiplayer: import names {s:?} twice")));
+                }
+                seen.push(key.clone());
+                keys.push(key);
+            }
+            out.push((donor.from.clone(), keys));
+        }
+        Ok(out)
+    }
+
     /// The tags [`Multiplayer::keep`] and [`Multiplayer::roles`] name, the
     /// kept ones first, each once.
     pub fn kept(&self) -> Result<Vec<TagKey>> {
         let mut out: Vec<TagKey> = Vec::new();
+        let imported = self.imported()?.into_iter().flat_map(|(_, keys)| keys).collect::<Vec<_>>();
         for s in &self.keep {
             let key = tag_key("multiplayer: keep", s)?;
             if out.contains(&key) {
@@ -335,7 +374,7 @@ impl Multiplayer {
             }
             tag_path(&format!("multiplayer: role {role}"), path)?;
             let key = TagKey::new(map::FourCC(*b"shad"), path.clone());
-            if !out.contains(&key) {
+            if !out.contains(&key) && !imported.contains(&key) {
                 out.push(key);
             }
         }

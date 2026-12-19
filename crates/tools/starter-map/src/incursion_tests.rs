@@ -5,6 +5,7 @@
 
 use content_kit::stage::kit::{WORLD_MARGIN, world_box};
 use map::FourCC;
+use tags::repo::TagKey;
 
 use crate::build::{self, Request};
 use crate::template::{Kind, Mode, Template, Volume, tag_key};
@@ -166,7 +167,9 @@ fn the_kept_tags_are_the_vehicles_the_sky_and_the_role_shaders() {
     assert!(!mp.roles.is_empty());
     for (role, path) in &mp.roles {
         assert!(ROLES.contains(&role.as_str()), "{role} is not a ground role");
-        assert!(kept.iter().any(|k| k.group == FourCC(*b"shad") && &k.path == path), "{role}'s shader is kept");
+        let shader = |k: &TagKey| k.group == FourCC(*b"shad") && &k.path == path;
+        let imported = mp.imported().unwrap().into_iter().flat_map(|(_, keys)| keys).any(|k| shader(&k));
+        assert!(imported || kept.iter().any(shader), "{role}'s shader is kept or imported");
         assert_eq!(mp.role(role), Some(path.as_str()));
     }
     assert!(mp.role("ground.grass").is_some());

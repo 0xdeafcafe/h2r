@@ -1545,6 +1545,7 @@ dependencies = [
  "symbols",
  "syn 2.0.119",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "tempfile",
  "time",

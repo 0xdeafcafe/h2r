@@ -88,16 +88,6 @@ multiplayer:
     - 'scen:scenarios\objects\nature\trees\tree_redcedar\redcedar_m\redcedar_m'
     - 'scen:scenarios\objects\nature\trees\tree_redalder\redalder_s\redalder_s'
     - 'scen:scenarios\objects\nature\trees\tree_redalder\redalder_saplingm\redalder_saplingm'
-    # The Delta biome's plants, by size: giant and angkor under cliffs, large
-    # trees below banks, medium trees, leafy trees and bushes in the open.
-    - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_giant\tree_ancient_giant'
-    - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_angkor\tree_ancient_angkor'
-    - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_large\tree_ancient_large'
-    - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_medium\tree_ancient_medium'
-    - 'scen:scenarios\objects\nature\trees\tree_leafy\tree_leafy_large\tree_leafy_large'
-    - 'scen:scenarios\objects\nature\trees\tree_leafy\tree_leafy_small\tree_leafy_small'
-    - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_bush\tree_bush'
-    - 'scen:scenarios\objects\nature\bush\bush_beach_a\bush_beach_a'
   # The ground roles the base has a shader for (content/incursion/templates/README.md,
   # "Format"), picked by tag name. ground.dirt, ground.sand, ground.snow and
   # road.dirt have none on this base.
@@ -105,11 +95,32 @@ multiplayer:
     ground.grass: 'scenarios\shaders\multi\halo\coagulation\coag_ground'
     ground.rock: 'scenarios\shaders\multi\halo\coagulation\coag_rocks'
     cliff.rock: 'scenarios\shaders\multi\halo\coagulation\blood_cliffs'
-    # The Delta biome's ground (place::Biome::Delta), from this base's own
-    # Delta Halo shaders.
+    # The Delta biome's ground (place::Biome::Delta), imported below.
     delta.grass: 'scenarios\shaders\solo\deltatemple\ground_moss_a'
     delta.rock: 'scenarios\shaders\solo\deltatemple\granite_mossy'
     delta.cliff: 'scenarios\shaders\solo\deltatemple\stone_walls'
+  # Delta Halo pieces Coagulation lacks, taken from the disc's Delta Halo
+  # level with what they reach (place::Biome::Delta): the ground the delta
+  # roles draw with, its plants by size (giant and angkor under cliffs, large
+  # below banks, medium, leafy and bushes in the open), the temple bridge,
+  # the door tower and the large statue shard.
+  import:
+    - from: 05a_deltaapproach
+      tags:
+        - 'shad:scenarios\shaders\solo\deltatemple\ground_moss_a'
+        - 'shad:scenarios\shaders\solo\deltatemple\granite_mossy'
+        - 'shad:scenarios\shaders\solo\deltatemple\stone_walls'
+        - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_giant\tree_ancient_giant'
+        - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_angkor\tree_ancient_angkor'
+        - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_large\tree_ancient_large'
+        - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_ancient_medium\tree_ancient_medium'
+        - 'scen:scenarios\objects\nature\trees\tree_leafy\tree_leafy_large\tree_leafy_large'
+        - 'scen:scenarios\objects\nature\trees\tree_leafy\tree_leafy_small\tree_leafy_small'
+        - 'scen:scenarios\objects\nature\trees\tree_ancient\tree_bush\tree_bush'
+        - 'scen:scenarios\objects\nature\bush\bush_beach_a\bush_beach_a'
+        - 'mach:scenarios\objects\solo\deltatemple\bridge\bridge'
+        - 'mach:scenarios\objects\solo\deltatemple\door_tower\door_tower'
+        - 'scen:scenarios\objects\solo\deltatemple\statue_shard_large\statue_shard_large'
 
 campaign:
   base: 05a_deltaapproach

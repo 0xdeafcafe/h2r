@@ -585,7 +585,8 @@ A template may say where things can be beyond its built faces, and keep tags of 
 | `volume: {min, max}` | a box in world units joined with the structure's world box. Every spawn, flag, item, start, squad and crate is inside it, or the template is refused | `starter_map::template::Volume`, `content_kit::stage::kit::world_box` |
 | `multiplayer.sky` | sky tag path on the multiplayer base. A sky in the structure's mood takes precedence. Campaign uses a different base and ignores this field | `Template::sky_for` |
 | `multiplayer.keep` | tags of the base as `<group>:<path>`, each a root of the closure: in the map with all it reaches though nothing places it. A tag the base lacks stops the build by name | `Multiplayer::kept`, `starter_map::build::place` |
-| `multiplayer.roles` | a ground role (`ground.grass`) to the base `shad` it draws with; each is kept like `keep`. A role with no entry has no shader on the base | `Multiplayer::role` |
+| `multiplayer.roles` | a ground role (`ground.grass`) to the base `shad` it draws with; each is kept like `keep`, or imported when `import` names it. A role with no entry has no shader on the base | `Multiplayer::role` |
+| `multiplayer.import` | `[{from, tags}]`: tags of another disc map (`from`, a map name) as `<group>:<path>`, copied into the built map with all they reach. The live starter build (`h2 play --level`) adds them after the base build, from the extracted tag tree (`h2 tags extract`). A tag the donor lacks, a tag named twice, or metadata past the multiplayer cache's limit stops the build | `Multiplayer::imported`, `cli`'s `starter_serve::import::add` (`firefight_kit::copy_unit`) |
 
 Omitted fields leave the build key unchanged (`the_other_templates_have_no_volume_and_keep_nothing`).
 

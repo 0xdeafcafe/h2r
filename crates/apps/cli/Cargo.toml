@@ -50,6 +50,7 @@ variants = { path = "../../formats/variants", optional = true }
 # The built-in Firefight kits build themselves at start (firefight_kits.rs), the Elite from the tag tree.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 content-kit = { path = "../../tools/content-kit", optional = true }
+tag-repo-build = { workspace = true, optional = true }
 # `h2 flood-pod`: Firefight's Flood pod put into a map to look at.
 forge = { workspace = true, optional = true }
 # `h2 live maps census`: the start gate's census of a map file.
@@ -242,6 +243,7 @@ desktop = [
     "dep:variants",
     "dep:firefight-kit",
     "dep:content-kit",
+    "dep:tag-repo-build",
     "dep:forge",
     "dep:forge-doc",
     "dep:gfx",

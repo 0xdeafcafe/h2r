@@ -238,6 +238,36 @@ fn another_maps_picture_goes_after_the_base() {
     assert_eq!(&built[0x280..0x300], &other.bytes[0x100..0x180]);
 }
 
+/// A closure added from another map to a set with its own region (a
+/// starter's import): the donor's picture is laid after the set's region
+/// and repointed; a copy from the set's own region keeps its offset. Onto
+/// a set with no region the donor's offsets stay as they were.
+#[test]
+fn an_added_closure_lays_another_maps_picture_into_the_sets_region() {
+    let own = region(0x210, 3);
+    let base = LowDetail::new(own.clone());
+    let donor = LowDetail::new(region(0x400, 9));
+    let mut first = source(Vec::new());
+    let (mut set, _) = build(&mut first, &options(Some(own.clone()))).unwrap();
+    let mut src = source(vec![
+        (bitmap("x\\own", &[(0x80, 0x80)]), Some(&base)),
+        (bitmap("x\\moss", &[(0x300, 0x80)]), Some(&donor)),
+    ]);
+    let roots = [TagKey::new(g(b"bitm"), "x\\own"), TagKey::new(g(b"bitm"), "x\\moss")];
+    crate::build::add_closure(&mut set, &mut src, &roots, None).unwrap();
+    let built = region_of(&set);
+    assert_eq!(&built[..own.len()], own.as_slice());
+    assert_eq!(pictures(&set, "x\\own"), [(0x80, 0x80)]);
+    assert_eq!(pictures(&set, "x\\moss"), [(0x280, 0x80)]);
+    assert_eq!(&built[0x280..0x300], &donor.bytes[0x300..0x380]);
+    // No region of the set's own: pinned, as extracted.
+    let (mut bare, _) = build(&mut source(Vec::new()), &options(None)).unwrap();
+    let mut src = source(vec![(bitmap("x\\moss", &[(0x300, 0x80)]), Some(&donor))]);
+    crate::build::add_closure(&mut bare, &mut src, &roots[1..], None).unwrap();
+    assert_eq!(pictures(&bare, "x\\moss"), [(0x300, 0x80)]);
+    assert!(bare.low_detail.is_none());
+}
+
 /// A picture with no region to come from fails, naming the tag.
 #[test]
 fn a_picture_no_region_holds_is_a_named_error() {

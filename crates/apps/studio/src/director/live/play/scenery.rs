@@ -22,10 +22,14 @@ fn limit(place: &Place) -> usize {
 fn available(tags: &serde_json::Value) -> Result<Vec<String>, String> {
     let rows = tags["tags"].as_array().ok_or("missing scenery catalogue")?;
     let template = starter_map::Template::named("incursion").map_err(|e| e.to_string())?;
+    // Kept from the base, then taken from other maps (the Delta biome's).
+    let imported = template.multiplayer.import.iter().flat_map(|donor| donor.tags.iter().cloned());
     let names: Vec<_> = template
         .multiplayer
         .keep
+        .clone()
         .into_iter()
+        .chain(imported)
         .filter(|tag| {
             tag.strip_prefix("scen:").is_some_and(|path| {
                 path.starts_with(r"scenarios\objects\nature\")
@@ -350,7 +354,18 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     if let Some(pair) = mainland_clump(place, origin) {
         trees.extend(pair);
     }
-    let mut stations = [33, 49, 65, 81, 41, 73, 25, 57, 89];
+    // Delta Halo grounds are overgrown: tighter groves, more of them.
+    let dense = delta(place);
+    let (gap, shape): (f32, &[(i32, i32)]) = if dense {
+        (9., &[(0, 0), (5, 2), (-3, 5), (3, -4), (-5, -2), (7, -3)])
+    } else {
+        (18., &[(0, 0), (5, 2), (-3, 5), (3, -4)])
+    };
+    let mut stations: Vec<i32> = if dense {
+        (0..28).map(|i| 16 + ((i * 11) % 28) * 8).collect()
+    } else {
+        vec![33, 49, 65, 81, 41, 73, 25, 57, 89]
+    };
     let shift = seed % stations.len();
     stations.rotate_left(shift);
     // The dry banks above a beach can be almost entirely occupied by the
@@ -361,12 +376,12 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
         for side in [bank, -bank] {
             for across in [39, 49, 55, 27, 21, 33, 45, 59, 15, 25, 37] {
                 if trees.iter().any(|p| {
-                    (p[0] - (origin + along) as f32).hypot(p[1] - (side * across) as f32) < 18.
+                    (p[0] - (origin + along) as f32).hypot(p[1] - (side * across) as f32) < gap
                 }) {
                     continue;
                 }
                 group.clear();
-                for (dx, dy) in [(0, 0), (5, 2), (-3, 5), (3, -4)] {
+                for &(dx, dy) in shape {
                     let x = origin + along + dx;
                     let y = side * (across + dy);
                     if !opening && x >= origin + 56 && side != preferred {
@@ -477,6 +492,8 @@ fn seat_on(place: &Place, x: i32, y: i32, min_grass: u8) -> Option<[f32; 3]> {
         return None;
     }
     let z = patch.z(c, r);
+    // Delta Halo's trees cling to banks; elsewhere roots need level ground.
+    let slope = if delta(place) { 0.45 } else { 0.26 };
     if !(1. ..=16.).contains(&z) {
         return None;
     }
@@ -485,7 +502,7 @@ fn seat_on(place: &Place, x: i32, y: i32, min_grass: u8) -> Option<[f32; 3]> {
             let bit = row * 64 + col;
             // The first channel of every generated ground tile is grass.
             if patch.holes[bit / 8] & (1 << (bit % 8)) != 0
-                || (patch.z(col, row) - z).abs() > 0.26
+                || (patch.z(col, row) - z).abs() > slope
                 || (min_grass > 0 && *patch.weights.get(bit * 4)? < min_grass)
             {
                 return None;

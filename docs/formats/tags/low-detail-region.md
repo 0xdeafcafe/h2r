@@ -39,6 +39,11 @@ has no base: its region is only the pictures its Halo 2 bitmaps need.
 
 The adds onto a retail file (`add_closure`, `onto_retail_adding`) keep
 that file's pinned region and leave pictures as the source has them.
+An `add_closure` onto a set with a region of its own (`TagSet::low_detail`)
+lays another map's pictures after it, as a fresh build does: a starter's
+`import` gives the set a copy of its map's region first
+(`cli`'s `starter_serve::import::add`), so a donor's bitmaps stop naming
+bytes of the wrong region.
 
 ## Interfaces
 
