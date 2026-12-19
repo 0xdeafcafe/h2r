@@ -36,6 +36,7 @@ mod map_testbuild;
 mod maps;
 mod object;
 mod package_cmd;
+mod playspace_cmd;
 mod rules_cmd;
 mod rules_editors;
 mod rules_lsp;
@@ -90,6 +91,7 @@ fn main() -> Result<()> {
         "anim" => anim::run(rest),
         "collision" => collision::run(rest),
         "superbounce" => superbounce_cmd::run(rest),
+        "playspace" => playspace_cmd::run(rest),
         "siege" => siege_cmd::run(rest),
         "hud" => hud_cmd::run(rest),
         "object" => object::run(rest),

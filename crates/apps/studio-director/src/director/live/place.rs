@@ -12,6 +12,7 @@ mod margin;
 mod settle;
 mod kit;
 mod native;
+pub mod playspace;
 pub mod neural;
 
 type Point = [f32; 3];

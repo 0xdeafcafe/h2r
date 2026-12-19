@@ -290,7 +290,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [localization.md](formats/tags/localization.md): string IDs and localised text
 - [mopp.md](formats/mopp/mopp.md): Havok MOPP code in structure BSPs: the engine's opcodes, a query model, and the writer (`crates/formats/mopp`)
 - [objects.md](formats/tags/objects.md): object tags (`obje` family, `hlmt`, `itmc`, `vehc`; `h2 object`)
-- [pathfinding.md](formats/tags/pathfinding.md): AI pathfinding data in structure BSPs, and generating it from collision (`crates/formats/pathfind`)
+- [pathfinding.md](formats/tags/pathfinding.md): AI pathfinding data in structure BSPs, and generating it from collision (`crates/formats/pathfind`); [play-space-metrics.md](formats/pathfind/play-space-metrics.md): play-space histograms over retail collision and generated Incursion places (`h2 playspace`)
 - [shader-instances.md](formats/tags/shader-instances.md): shader instance, template and pass tags (`shad`, `stem`, `spas`)
 - [sound.md](formats/tags/sound.md): sound tags (`snd!`, `ugh!`) and `h2 sound`
 - [xenos-ucode.md](formats/xenos-ucode/xenos-ucode.md): the Xbox 360 Xenos shader microcode disassembler (`crates/formats/xenos-ucode`): control flow, ALU, fetch, the XDK container

@@ -18,5 +18,6 @@ pub mod generate;
 pub mod geom;
 pub mod incursion;
 pub mod merge;
+pub mod metrics;
 pub mod soup;
 pub mod trim;
