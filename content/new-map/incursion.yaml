@@ -121,6 +121,13 @@ multiplayer:
         - 'mach:scenarios\objects\solo\deltatemple\bridge\bridge'
         - 'mach:scenarios\objects\solo\deltatemple\door_tower\door_tower'
         - 'scen:scenarios\objects\solo\deltatemple\statue_shard_large\statue_shard_large'
+    # Granite boulders in four sizes for Delta's outcrops (play/scenery.rs, boulders).
+    - from: ascension
+      tags:
+        - 'scen:scenarios\objects\nature\boulders\granite\giant\boulder_granite_giant'
+        - 'scen:scenarios\objects\nature\boulders\granite\large\boulder_granite_large'
+        - 'scen:scenarios\objects\nature\boulders\granite\medium\boulder_granite_medium'
+        - 'scen:scenarios\objects\nature\boulders\granite\small\boulder_granite_small'
 
 campaign:
   base: 05a_deltaapproach

@@ -9,7 +9,7 @@ pub use navigation::{Beach, Join, Walk, joins, walk};
 pub use pathfind::incursion::{
     BEACHES, CAMPS, CROSSING_POST, FLIGHTS, FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, OFFSETS,
     OPENING_SLOT, PATROLS, RAMP_START, STORES_OFFSETS, beach_index, beach_posts, camp_index,
-    camp_posts, checked_posts, defender_surface, defenders, environment, formation, profile,
+    camp_posts, checked_posts, defender_surface, defenders, environment, formation, profile, ramp_point,
 };
 pub use stream::{drawn, set_render_stats, snapshot};
 

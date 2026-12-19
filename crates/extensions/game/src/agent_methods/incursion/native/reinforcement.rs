@@ -4,7 +4,7 @@ use super::super::ford::{
     air::Craft,
     pace::{Pace, Tier},
     pod::Pod,
-    waves::{Troop, Wave},
+    waves::{FULL_LOAD, Troop, Wave},
 };
 use super::*;
 use crate::firefight::guest;
@@ -92,6 +92,21 @@ fn landing(intent: Intent) -> impl Iterator<Item = (usize, Point)> {
         })
         .map(|(i, at)| (i + 1, at))
         .collect();
+    // A full bay needs more than the posts: the ramp line between them
+    // (the same line, so the same checked floor), each point under the
+    // nearest post's ordinal, 1.5 units apart as the troops spread.
+    if let Some(&(first, _)) = posts.first() {
+        let crest = intent.deck[0] - 10.;
+        for step in 0..=16 {
+            let down = crest - drop_axis(intent) - 12. + 1.5 * step as f32;
+            let Some(at) = agent::hot::region::ramp_point(intent.deck, down) else { continue };
+            if (at[0] - drop_axis(intent)).abs() > 12. || posts.iter().any(|(_, p)| (p[0] - at[0]).abs() < 0.75) {
+                continue;
+            }
+            let post = posts.iter().min_by(|a, b| (a.1[0] - at[0]).abs().total_cmp(&(b.1[0] - at[0]).abs())).map_or(first, |p| p.0);
+            posts.push((post, at));
+        }
+    }
     posts.sort_by(|(_, a), (_, b)| {
         let distance = |p: &Point| (p[0] - drop_axis(intent)).abs();
         distance(a).total_cmp(&distance(b))
@@ -118,7 +133,7 @@ impl Job {
                 .iter()
                 .any(|a| a.opposed_to_player && a.alive)
             || roster.reserve.attempted.len() != seat.ordinal
-            || seat.ordinal >= 2
+            || seat.ordinal >= usize::from(FULL_LOAD)
             || !landing(self.intent).any(|p| p == (seat.post, seat.at))
         {
             return Err("reinforcement no longer authorized".into());
@@ -279,7 +294,9 @@ impl Schedule {
         if let Some(w) = &mut self.wave {
             w.adapt(tier);
         } else if (losses > 0 && near || self.pursuit || self.carrier) && losses < usize::from(defenders) {
-            self.wave = Some(Wave::new(1, tick, tier));
+            // A Phantom brings a full bay; the carrier's beam keeps its pair.
+            let load = if self.carrier { 2 } else { FULL_LOAD };
+            self.wave = Some(Wave::new(1, tick, tier).loaded(load));
         }
     }
 }
@@ -295,6 +312,8 @@ pub(super) struct Response {
     pursuit_error: Option<String>,
     pod: Option<Pod>,
     error: Option<String>,
+    /// When the Phantom's held hover began ([`Pass::hold`]).
+    held_at: Option<u64>,
 }
 
 impl Response {
@@ -337,6 +356,7 @@ impl Response {
             pursuit_error: None,
             pod: None,
             error: None,
+            held_at: None,
         }
     }
 
@@ -489,8 +509,21 @@ impl Response {
                 }),
             _ => None,
         };
+        // A full bay holds the hover until it is empty, the fight ends or
+        // twenty seconds pass with seats left (no clear drop column).
+        if launch.is_some() && craft == Some(Craft::Phantom) && self.carrier.is_none() {
+            self.flight.hold();
+            self.held_at = Some(tick);
+        }
+        if let Some(since) = self.held_at {
+            let emptied = self.schedule.wave.as_ref().is_some_and(|w| w.sent >= w.manifest && tick >= w.next_at + 20);
+            if emptied || !active || tick.saturating_sub(since) > 600 {
+                self.flight.release();
+                self.held_at = None;
+            }
+        }
         let station = if let Some(pass) = &mut self.carrier {
-            let delivered = self.schedule.wave.as_ref().is_some_and(|w| w.sent == 2)
+            let delivered = self.schedule.wave.as_ref().is_some_and(|w| w.sent >= w.manifest)
                 && !job.roster().reserve.lifts.iter().any(lift::Lift::active);
             pass.advance(job, calls, tick, launch, active, delivered).map(Source::Carrier)
         } else {
@@ -625,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn relief_keeps_a_delayed_grunt_pair_even_after_recovery() {
+    fn relief_keeps_a_grunt_bay_even_after_recovery() {
         let mut relief = Schedule::default();
         for t in 0..=45 {
             relief.observe(t, 6, usize::from(t >= 30), true, 1., 1.);
@@ -634,10 +667,12 @@ mod tests {
         assert_eq!(w.launch_at, 240);
         assert_eq!(w.next(true), Some(Troop::Grunt));
         w.deployed(500, [0.; 3]);
-        assert_eq!(w.next_at, 540);
-        assert_eq!(w.next(true), Some(Troop::Grunt));
-        w.deployed(540, [3.; 3]);
-        assert_eq!(w.next(true), None);
+        assert_eq!(w.next_at, 510, "a full bay drops in a quick stream");
+        for i in 1..4 {
+            assert_eq!(w.next(true), Some(Troop::Grunt), "relief seat {i}");
+            w.deployed(510 + 10 * i, [i as f32; 3]);
+        }
+        assert_eq!(w.next(true), None, "relief carries four");
     }
 
     #[test]

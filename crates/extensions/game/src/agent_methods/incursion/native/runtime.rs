@@ -189,12 +189,13 @@ fn zone_for([x, y, z]: Point, zones: &[guest::KitZone]) -> Result<u8, String> {
     Ok(zone.index as u8)
 }
 
-// Reserve slots 0 and 1 belong to the aircraft. Keep the island guards out
-// of both the wave counters and the objective roster: the beach sentries,
-// a peninsula's crossing guard, then the camp's two guards.
-const BEACH_START: usize = 2;
-const CROSSING_SLOT: usize = 4;
-const CAMP_START: usize = 5;
+// Reserve slots 0 to 5 belong to the aircraft (a Phantom's full bay,
+// `ford::waves::FULL_LOAD`). Keep the island guards out of both the wave
+// counters and the objective roster: the beach sentries, a peninsula's
+// crossing guard, then the camp's two guards.
+const BEACH_START: usize = 6;
+const CROSSING_SLOT: usize = 8;
+const CAMP_START: usize = 9;
 const CAMP_GUARDS: usize = 2;
 
 /// The two offshore zones a walk can bind: the beach saddle and, on a 96

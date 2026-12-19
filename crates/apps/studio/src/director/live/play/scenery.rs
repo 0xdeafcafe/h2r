@@ -265,7 +265,51 @@ fn planting(place: &Place, seed: usize, names: &[String]) -> Vec<(usize, [f32; 3
         trees.truncate(limit(place) - pockets.len());
         trees.extend(pockets);
     }
+    if delta(place) {
+        let rocks = boulders(place, seed, names, &trees);
+        trees.extend(rocks);
+    }
     trees
+}
+
+// Delta Halo's granite lies about in every size: giant boulders at
+// cliff feet, large and medium ones on the banks, small ones among the
+// groves, each sunk a third of a unit so it grows out of the moss. Keep
+// them off the road and the deck walk (AI paths do not know them) and
+// clear of trees and each other.
+fn boulders(place: &Place, seed: usize, names: &[String], trees: &[(usize, [f32; 3])]) -> Vec<(usize, [f32; 3])> {
+    const LIMIT: usize = 16;
+    let Some(first) = place.waypoints.first() else { return Vec::new() };
+    let origin = first[0] as i32;
+    let size = |s: &str| names.iter().position(|n| n.ends_with(s));
+    let mut out: Vec<(usize, [f32; 3])> = Vec::new();
+    for i in 0..40usize {
+        let along = 12 + ((i * 7 + seed) % 40) as i32 * 5;
+        let across = [44, 30, 52, 22, 38, 58, 26, 48][(i + seed) % 8] * if i % 2 == 0 { 1 } else { -1 };
+        let Some(pos) = seat(place, origin + along, across) else { continue };
+        if place.waypoints.iter().chain(&place.to_deck).any(|p| (p[0] - pos[0]).hypot(p[1] - pos[1]) < 13.)
+            || trees.iter().any(|(_, t)| (t[0] - pos[0]).hypot(t[1] - pos[1]) < 4.)
+            || out.iter().any(|(_, b)| (b[0] - pos[0]).hypot(b[1] - pos[1]) < 9.)
+        {
+            continue;
+        }
+        let over = overlook(place, pos);
+        let wanted: &[&str] = if over > 7. {
+            &[r"\boulder_granite_giant", r"\boulder_granite_large"]
+        } else if over > 3. {
+            &[r"\boulder_granite_large", r"\boulder_granite_medium"]
+        } else if i % 2 == 0 {
+            &[r"\boulder_granite_medium", r"\boulder_granite_small"]
+        } else {
+            &[r"\boulder_granite_small"]
+        };
+        let Some(tag) = wanted.iter().find_map(|s| size(s)) else { continue };
+        out.push((tag, [pos[0], pos[1], pos[2] - 0.3]));
+        if out.len() == LIMIT {
+            break;
+        }
+    }
+    out
 }
 
 // Scale each tree against the ground that stands over it: a mature cedar
@@ -307,7 +351,11 @@ fn species(place: &Place, pos: [f32; 3], names: &[String], turn: usize) -> usize
     wanted
         .into_iter()
         .find_map(|size| names.iter().position(|name| name.ends_with(size)))
-        .unwrap_or(turn % names.len())
+        .unwrap_or_else(|| {
+            // Never a boulder for a tree.
+            let plants: Vec<usize> = (0..names.len()).filter(|&i| !names[i].contains(r"\boulders\")).collect();
+            plants.get(turn % plants.len().max(1)).copied().unwrap_or(turn % names.len())
+        })
 }
 
 // How far the highest ground within twelve units rises above a root.

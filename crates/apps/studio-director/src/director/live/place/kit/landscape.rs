@@ -338,7 +338,16 @@ impl Layout {
     // cold starter/covenant_rock the ridge and opening used to take
     // clashed with the tan strata beside it (look-7 tour, 2026-12-18).
     pub(super) fn bank_rock(&self) -> Result<String, String> {
-        templates::roles_for("incursion").resolve("role:ground.rock")
+        templates::roles_for("incursion").resolve(self.rock_roles()[0])
+    }
+
+    // The outcrops' earth and cliff stone: the biome's, so Delta's
+    // granite never meets Coagulation's red sandstone.
+    pub(super) fn rock_roles(&self) -> [&'static str; 2] {
+        match self.design.biome {
+            Some(crate::director::live::place::Biome::Delta) => ["role:delta.rock", "role:delta.cliff"],
+            None => ["role:ground.rock", "role:cliff.rock"],
+        }
     }
 
     // Local u, signed setback, half-length and rise. Leave breaks between
@@ -532,8 +541,8 @@ impl Layout {
         }
         let mut rng = Stream::new(2103 + self.index);
         let roles = templates::roles_for("incursion");
-        let earth = roles.resolve("role:ground.rock")?;
-        let sandstone = roles.resolve("role:cliff.rock")?;
+        let [earth, sandstone] = self.rock_roles();
+        let (earth, sandstone) = (roles.resolve(earth)?, roles.resolve(sandstone)?);
         if let (Some(Opening::Beach), Some(shape)) = (self.opening(), self.design.shape) {
             cove::dress(kit, &ground, shape, &sandstone, &earth)?;
         }

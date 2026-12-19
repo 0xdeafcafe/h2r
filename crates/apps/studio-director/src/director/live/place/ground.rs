@@ -63,6 +63,14 @@ fn cell_weights(values: &[[f32; 5]], k: usize) -> [u8; 4] {
     [255 - road - cliff - stone, stone, cliff, road]
 }
 
+// Delta Halo's ground is moss over granite: the grain's light stone on
+// gentle ground goes back to grass (stone squared keeps only what is
+// mostly stone), so rock reads as outcrops, not as the whole floor.
+fn overgrow([grass, stone, cliff, road]: [u8; 4]) -> [u8; 4] {
+    let kept = ((u32::from(stone) * u32::from(stone) + 127) / 255) as u8;
+    [grass + (stone - kept), kept, cliff, road]
+}
+
 // Forerunner paving is laid or it is not. Its field ramps over several
 // units (the yard window, the road-level fade, the 0.92 apron), and the
 // terrain blends paint linearly, so a part weight showed the floor's
@@ -724,6 +732,7 @@ impl Layout {
             columns.extend((cell(x + west)..cell(x + east)).map(|cx| (cx, rows.clone())));
         }
         let gorge = self.design.environment == Some(super::Environment::Gorge);
+        let lush = self.design.biome == Some(super::Biome::Delta);
         let beach = self.opening() == Some(Opening::Beach);
         let coast = self.design.environment.is_some_and(super::Environment::is_coast);
         let sand = (beach || coast || gorge)
@@ -787,6 +796,7 @@ impl Layout {
                         } else {
                             cell_weights(&values, k)
                         };
+                        let paint = if lush { overgrow(paint) } else { paint };
                         weights.extend(if floor { lay_floor(paint) } else { paint });
                     }
                 }
@@ -821,6 +831,17 @@ impl Layout {
 mod tests {
     use super::*;
     use crate::director::live::place::{CANYON, DECK, Design, Exit, Scale, Side, WIDTH};
+
+    #[test]
+    fn delta_ground_gives_light_stone_back_to_grass() {
+        for paint in [[0, 255, 0, 0], [55, 100, 100, 0], [255, 0, 0, 0], [10, 200, 30, 15]] {
+            let out = overgrow(paint);
+            assert_eq!(out.map(u16::from).iter().sum::<u16>(), 255, "{paint:?}");
+            assert_eq!([out[2], out[3]], [paint[2], paint[3]], "cliff and paving stay");
+        }
+        assert_eq!(overgrow([0, 255, 0, 0]), [0, 255, 0, 0], "all stone stays stone");
+        assert_eq!(overgrow([155, 100, 0, 0])[1], 39, "light stone mostly goes");
+    }
 
     #[test]
     fn paving_checks_both_triangles_and_keeps_gentle_ramps() {

@@ -109,7 +109,7 @@ perception and pathfinding.
 | Strike | At twelve or more enemies, dispatch two or three sentries once a healthy player closes within 32 units of the approach or deck |
 | Retaliation | If the player is nearby, losing the officer redirects up to two surviving patrol members or available guards after two seconds, or six during relief or injury |
 | Intercept | A relic pickup redirects the surviving connected garrison to the approach. Transit keeps its own destination |
-| Reinforce | A separate pair arrives by air when the Director selects a Phantom and contact warrants it |
+| Reinforce | A Phantom brings a full bay of six (four in relief) when the Director selects one and contact warrants it |
 
 Strike and retaliation teams choose the approach or landing from their
 position relative to the player. Only members within 16 world units share
@@ -284,7 +284,7 @@ slots and earn no additional Merit.
 
 | Response | Trigger | Arrival |
 |---|---|---|
-| Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts from any checked formation |
+| Phantom | A defender falls during contact or the relic is taken | The Phantom holds a verified hover over the exposed ramp until its bay is empty: up to six troops, ten ticks apart, at clear posts from any checked formation or on the ramp line between them (`pathfind::incursion::ramp_point`). The hover ends early when the fight does or after twenty seconds with seats left |
 | Capital ship | First eligible fortress exit into an open island on a selected run | Slipspace opens and the ship's gravity beam covers the two staggered drops |
 | Banshee | A pressure encounter with a narrow approach selected by the Director | One pass across the approach, dipping over the arrival lane where the terrain permits |
 | Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a capsule drops beyond the entrance roof on the inside shoulder of the ramp. It yields one weapon after it settles |
@@ -294,8 +294,18 @@ The host prefers loaded weapons the player lacks, then ones absent from nearby r
 On foot within 24 world units of the landing site, a spare marker tracks the inbound Pelican, follows the falling capsule and then names the weapon. It yields to objective and crossing guidance and clears at pickup range.
 
 The Phantom waits one second for a strong player, three for a mixed
-fight or seven during relief. Its pair is respectively two Elites, a
-Grunt and an Elite, or two Grunts. Injury can ease the remaining seats.
+fight or seven during relief. The bay opens with the same pair, two
+Elites, a Grunt and an Elite, or two Grunts, and fills behind it
+(`ford::waves::Wave::next`):
+
+| Player | Bay |
+|---|---|
+| Strong | Elite, Elite, Grunt, Grunt, Elite, Grunt |
+| Mixed | Grunt, Elite, Grunt, Grunt, Elite, Grunt |
+| Relief | four Grunts |
+
+Injury can ease the remaining seats. The aircraft use reserve slots 0
+to 5; the island guards follow from slot 6 (`native/runtime.rs`).
 
 When the last nearby guard falls, the fight stays active for up to eight
 seconds while the player remains within 15 world units of that position.

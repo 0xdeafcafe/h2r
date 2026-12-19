@@ -106,6 +106,15 @@ pub fn formation([x, y, z]: [f32; 3], layout: u8) -> Option<[[f32; 3]; MAX_DEFEN
     }))
 }
 
+/// A point on the ramp's centre line `down` units below the crest, the
+/// line every ramp post stands on ([`formation`]); `None` off the bound
+/// profile or outside the posts' depths, where no floor was checked.
+pub fn ramp_point([x, y, z]: [f32; 3], down: f32) -> Option<[f32; 3]> {
+    let (_, _, rise) = profile(y as i32).filter(|_| y == y as i32 as f32)?;
+    let (lo, hi) = RAMP_DEPTHS.iter().flatten().fold((f32::MAX, f32::MIN), |(a, b), &d| (a.min(d), b.max(d)));
+    (lo..=hi).contains(&down).then(|| [x - 10. - down, y, z - down * (rise / 36.)])
+}
+
 /// Check every selectable post when binding the walk, before the Director
 /// activates a crew. Repeated sites only need one live floor cast.
 pub fn checked_posts(landing: [f32; 3]) -> impl Iterator<Item = (usize, [f32; 3])> {
@@ -460,6 +469,21 @@ mod tests {
             assert!(profile(y).is_none());
             assert!(quads(1, y).is_err());
         }
+    }
+
+    #[test]
+    fn the_ramp_line_runs_through_every_ramp_post() {
+        let landing = [400., 34., 7.];
+        for layout in 0..FORMATIONS {
+            let posts = formation(landing, layout).unwrap();
+            for (i, depth) in RAMP_DEPTHS[usize::from(layout)].iter().enumerate() {
+                let post = posts.iter().find(|p| p[0] == landing[0] - 10. - depth).unwrap();
+                assert_eq!(ramp_point(landing, *depth), Some(*post), "layout {layout} post {i}");
+            }
+        }
+        assert_eq!(ramp_point(landing, 8.), None, "above the checked depths");
+        assert_eq!(ramp_point(landing, 34.), None, "below them");
+        assert_eq!(ramp_point([400., 35., 7.], 12.), None, "off the bound profiles");
     }
 
     #[test]

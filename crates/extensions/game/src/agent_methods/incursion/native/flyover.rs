@@ -468,6 +468,12 @@ impl Pass {
         None
     }
 
+    /// Hold the hover until [`Self::release`]: a full troop bay empties
+    /// before the Phantom leaves.
+    pub(super) fn hold(&mut self) {
+        self.hold = true;
+    }
+
     /// End a held hover. The transport leaves on its surveyed departure.
     pub(super) fn release(&mut self) {
         self.hold = false;
