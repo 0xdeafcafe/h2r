@@ -12,6 +12,8 @@ hostfs.workspace = true
 # The package manifest of a converted map.
 content-hash.workspace = true
 h1-map = { path = "../h1-map" }
+# Ground types and the floor rule of the play-space metrics (playspace.rs).
+pathfind = { path = "../../formats/pathfind" }
 h1-store = { path = "../h1-store" }
 # The structure's lightmap pages, converted to a Halo 2 bitmap.
 h1-assets = { path = "../h1-assets" }

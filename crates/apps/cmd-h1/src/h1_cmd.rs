@@ -25,6 +25,7 @@ static HELP: Help = Help {
         "h2 h1 sound ISO|MAP [MAP] TAG --out DIR [--force]",
         "h2 h1 store status|errors [--data DIR]",
         "h2 h1 cards [OPTIONS]",
+        "h2 h1 playspace MAP... [--disc ISO] [--out FILE] [--tiles FILE]",
     ],
     summary: "Look inside the Halo 1 disc and its cache files.",
     commands: &[
@@ -34,6 +35,7 @@ static HELP: Help = Help {
         ("sound", "decode one sound tag's permutations to 16-bit PCM WAV files"),
         ("store", "what the tag store holds of Halo 1 (`h2 h1 store --help`)"),
         ("cards", "render each level's menu picture (`h2 h1 cards --help`)"),
+        ("playspace", "play-space histograms of levels' collision (`h2 h1 playspace --help`)"),
     ],
     options: &[
         ("--group <G>", "tags: only this tag group, such as scnr"),
@@ -136,6 +138,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         "sound" => sound(rest),
         "store" => crate::h1_store_import::run_store(rest),
         "cards" => crate::h1_cards::run(rest),
+        "playspace" => crate::h1_playspace::run(rest),
         "-h" | "--help" => HELP.exit(),
         other => Err(HELP.error(format!("unknown h1 command {other}"))),
     }

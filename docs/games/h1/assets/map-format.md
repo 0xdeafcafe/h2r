@@ -150,6 +150,7 @@ Retail Halo PC (2004) maps, cache version 7 (`PC_RETAIL_VERSION`), are refused b
 | `h2 h1 info <iso\|map> [map]` | a disc: title and each map's header; a map: header, index, base, what a protected map had put back, BSPs, tag counts by group |
 | `h2 h1 tags <iso\|map> [map] [--group G]` | ID, group, data range, name of each tag |
 | `h2 h1 bitmap <iso\|map> [map] <tag> --out DIR [--mips]` | a bitmap's images as PNGs ([bitmaps.md](bitmaps.md)) |
+| `h2 h1 playspace MAP... [--disc ISO] [--out FILE] [--tiles FILE]` | play-space histograms and per-space features of the levels' structure collision, as `h2 playspace` writes them plus `"game":"h1"` ([play-space-metrics.md](../../../formats/pathfind/play-space-metrics.md)) |
 | `h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only LEVEL]...` | the import into the tag store ([asset-store.md](../asset-store.md), "Import CLI"); `h2 h1 store status\|errors` reads it |
 
 ## Checking on the disc

@@ -16,6 +16,7 @@
 //! - [`fresh`]: unpin a cache for campaign and cache comparisons.
 //! - [`scenery_collision`]: placed solid scenery merged into the level's
 //!   collision.
+//! - [`playspace`]: the structure collision as play-space metrics read it.
 //!
 //! No game data is in this crate or its tests. Tests build invented BSPs;
 //! the `#[ignore]`d ones read maps from `$H1_MAP_DIR` at run time.
@@ -49,6 +50,7 @@ pub mod level;
 pub mod materials;
 pub mod model_rig;
 pub mod placements;
+pub mod playspace;
 pub mod query;
 pub mod race_variants;
 pub mod scenery_collision;

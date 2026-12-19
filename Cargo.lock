@@ -1767,6 +1767,7 @@ dependencies = [
  "hs",
  "libc",
  "map",
+ "pathfind",
  "serde_json",
  "sha2 0.10.9",
  "studio-proto",
@@ -4614,6 +4615,7 @@ dependencies = [
  "level-geo",
  "map",
  "mopp",
+ "pathfind",
  "rules",
  "scenario-edit",
  "serde",
@@ -8157,6 +8159,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "map",
+ "serde_json",
  "tags",
  "xiso",
 ]
