@@ -93,6 +93,16 @@ fn approaching_post(pos: Option<[f32; 3]>, dead: bool, riding: bool, [x, _, _]: 
     !dead && pos.is_some_and(|[a, _, _]| a >= x - lead)
 }
 
+/// The game refuses a native start within 3 wu of the player and that
+/// refusal ends the run. Hold Start while the player stands on or beside
+/// any post (with a margin for a tick of motion) and start once they step off.
+fn clear_of_posts(pos: Option<[f32; 3]>, posts: &[[f32; 3]]) -> bool {
+    const REACH2: f32 = 3.5 * 3.5;
+    pos.is_some_and(|[a, b, c]| {
+        posts.iter().all(|[x, y, z]| (a - x).powi(2) + (b - y).powi(2) + (c - z).powi(2) > REACH2)
+    })
+}
+
 #[derive(Debug, Default, PartialEq, Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Pacing {
@@ -1574,7 +1584,7 @@ impl Run {
         } else {
             emerging || approaching_post(sample.pos, sample.dead, sample.in_vehicle, owned.landings[0])
         };
-        if !ready {
+        if !ready || !clear_of_posts(sample.pos, &owned.landings) {
             return Ok(());
         }
         let (owned, request) = self.awaiting_crew.take().unwrap();
@@ -1903,6 +1913,14 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_waits_while_the_player_stands_on_a_post() {
+        let posts = [[10., 0., 0.], [20., 4., 0.]];
+        assert!(!clear_of_posts(Some([20., 5., 0.5]), &posts));
+        assert!(!clear_of_posts(None, &posts));
+        assert!(clear_of_posts(Some([15., 0., 0.]), &posts));
+    }
 
     #[test]
     fn only_earned_support_replaces_the_transport() {
