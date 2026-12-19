@@ -15,6 +15,17 @@ const CELL: f32 = SIZE / CELLS as f32;
 /// The place's ground and hull faces. A terrain cell with any hole in it
 /// has no ground.
 pub fn polygons(place: &Place) -> Vec<Vec<[f32; 3]>> {
+    let mut out = ground(place);
+    for i in &place.instances {
+        for h in &i.hulls {
+            out.extend(h.faces.iter().map(|f| f.ring.clone()));
+        }
+    }
+    out
+}
+
+/// The place's terrain alone.
+pub fn ground(place: &Place) -> Vec<Vec<[f32; 3]>> {
     let mut out = Vec::new();
     for p in &place.patches {
         let (ox, oy) = (p.at[0] as f32 * SIZE, p.at[1] as f32 * SIZE);
@@ -32,11 +43,6 @@ pub fn polygons(place: &Place) -> Vec<Vec<[f32; 3]>> {
                 out.push(vec![a, b, d]);
                 out.push(vec![a, d, e]);
             }
-        }
-    }
-    for i in &place.instances {
-        for h in &i.hulls {
-            out.extend(h.faces.iter().map(|f| f.ring.clone()));
         }
     }
     out
@@ -69,7 +75,12 @@ fn route(place: &Place) -> Vec<[f32; 3]> {
 
 /// The place's play-space profile, sampled on the floors near its route.
 pub fn profile(place: &Place) -> Option<Profile> {
-    let polys = polygons(place);
+    profile_of(place, polygons(place))
+}
+
+/// A profile of `polys` (the whole place, or a part of it such as
+/// [`ground`]), sampled on its floors near the place's route.
+pub fn profile_of(place: &Place, polys: Vec<Vec<[f32; 3]>>) -> Option<Profile> {
     let route = route(place);
     let near = |p: &[[f32; 3]]| {
         let n = p.len() as f32;
@@ -134,9 +145,27 @@ mod tests {
             };
             let p = profile(&place).unwrap();
             let per = metrics::per_histogram(&p, &retail);
-            writeln!(text, "{name}: {} samples, distance {:.3}", p.samples, metrics::distance(&p, &retail)).unwrap();
-            for (((label, _), (g, r)), d) in HISTOGRAMS.iter().zip(p.histograms.iter().zip(&retail.histograms)).zip(per) {
-                writeln!(text, "  {label:<18} {d:.2}  ours {:<30} retail {}", row(g), row(r)).unwrap();
+            let bare = profile_of(&place, ground(&place)).unwrap();
+            let bare_per = metrics::per_histogram(&bare, &retail);
+            writeln!(
+                text,
+                "{name}: {} samples, distance {:.3}, ground alone {:.3}",
+                p.samples,
+                metrics::distance(&p, &retail),
+                metrics::distance(&bare, &retail)
+            )
+            .unwrap();
+            for (k, (label, _)) in HISTOGRAMS.iter().enumerate() {
+                writeln!(
+                    text,
+                    "  {label:<18} {:.2} ground {:.2}  ours {:<30} ground {:<30} retail {}",
+                    per[k],
+                    bare_per[k],
+                    row(&p.histograms[k]),
+                    row(&bare.histograms[k]),
+                    row(&retail.histograms[k])
+                )
+                .unwrap();
             }
         }
         std::fs::write(out, text).unwrap();
