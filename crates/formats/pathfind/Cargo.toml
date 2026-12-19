@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 map.workspace = true
+# The play-space files (metrics_json.rs).
+serde_json.workspace = true
 tags.workspace = true
 
 [dev-dependencies]

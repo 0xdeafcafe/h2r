@@ -39,6 +39,8 @@ pub mod root {
     pub const CLUSTERS: usize = 0x134;
     /// Cluster-to-cluster visibility raw data.
     pub const CLUSTER_VISIBILITY: usize = 0x140;
+    /// Pathfinding surfaces block, one byte per collision surface.
+    pub const PATHFINDING_SURFACES: usize = 0x1e4;
     /// Bytes in the root struct.
     pub const LEN: usize = 0x288;
 }
@@ -142,6 +144,12 @@ impl<'a> StructureBsp<'a> {
             .into_iter()
             .map(|e| TagRef::read(e, 0).unwrap())
             .collect())
+    }
+
+    /// The pathfinding surfaces block: one byte per surface of the first
+    /// collision BSP, as stored (empty when the BSP has none).
+    pub fn pathfinding_surfaces(&self) -> Result<Vec<u8>> {
+        Ok(self.space.block_at(self.root, root::PATHFINDING_SURFACES, 1)?.into_iter().map(|e| e[0]).collect())
     }
 
     /// The collision BSPs (retail maps have one).

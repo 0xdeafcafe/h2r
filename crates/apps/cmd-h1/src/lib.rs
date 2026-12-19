@@ -21,6 +21,8 @@ pub mod h1_cmd;
 #[cfg(feature = "desktop")]
 pub mod h1_import;
 #[cfg(feature = "desktop")]
+pub mod h1_playspace;
+#[cfg(feature = "desktop")]
 pub use ::h1_import::console as h1_store_console;
 #[cfg(feature = "desktop")]
 pub mod h1_store_import;

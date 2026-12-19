@@ -19,5 +19,6 @@ pub mod geom;
 pub mod incursion;
 pub mod merge;
 pub mod metrics;
+pub mod metrics_json;
 pub mod soup;
 pub mod trim;

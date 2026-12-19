@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use cli_help::Help;
 use pathfind::metrics::{self, FEATURES, HISTOGRAMS, Options, Profile};
+use pathfind::metrics_json::{profile as json, round};
 use scenario_edit::collision_view::LevelCollision;
 
 /// Samples per 32 wu space when cutting a map into spaces.
@@ -112,9 +113,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             let tiles = metrics::tiles(&polys, Some(&labels), regions, &opts);
             eprintln!("{name}: {} spaces", tiles.len());
             for t in &tiles {
-                let mut v = json(std::slice::from_ref(name), &t.profile);
-                v["features"] = serde_json::json!(t.features.iter().map(round).collect::<Vec<_>>());
-                tile_lines.push_str(&serde_json::to_string(&v)?);
+                tile_lines.push_str(&serde_json::to_string(&pathfind::metrics_json::tile(name, t))?);
                 tile_lines.push('\n');
             }
         }
@@ -145,24 +144,6 @@ fn print(name: &str, p: &Profile) {
         let bins: Vec<String> = h.iter().map(|v| format!("{v:.3}")).collect();
         println!("  {label:<10} {}", bins.join(" "));
     }
-}
-
-/// The profile file: the maps it came from, the bin edges and each
-/// histogram. `pathfind::metrics` reads none of it back; the generator's
-/// tuning reads it (docs/formats/pathfind/play-space-metrics.md).
-pub(crate) fn json(maps: &[String], p: &Profile) -> serde_json::Value {
-    let histograms: serde_json::Map<String, serde_json::Value> = HISTOGRAMS
-        .iter()
-        .zip(&p.histograms)
-        .map(|((label, edges), h)| {
-            (label.to_string(), serde_json::json!({ "edges": edges, "share": h.iter().map(round).collect::<Vec<_>>() }))
-        })
-        .collect();
-    serde_json::json!({ "maps": maps, "samples": p.samples, "histograms": histograms })
-}
-
-fn round(v: &f32) -> f64 {
-    (f64::from(*v) * 1000.).round() / 1000.
 }
 
 /// The ground type of every collision surface, from the shader its
