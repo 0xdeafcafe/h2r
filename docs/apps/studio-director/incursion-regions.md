@@ -100,6 +100,33 @@ features, and the most missed features and histograms; then the perceptron's
 weights. It holds no geometry. One evaluation (3 regions built and measured)
 takes 0.1 to 0.25 s on one core.
 
+## Looking at them
+
+[`region-export`](../../../crates/apps/studio-director/src/bin/region-export.rs)
+builds each archetype's fitted controls and writes the regions as game
+uploads, side by side in a row so a driver can set them beside a running
+Incursion map and capture them.
+
+```sh
+scripts/agent-build cargo build --release -p studio-director --bin region-export
+REGION_EXPORT=<out.json> REGION_Z=6 target/release/region-export
+```
+
+| Variable | Default | What |
+|---|---|---|
+| `REGION_FIT` | `content/incursion/regions/archetypes.json` | the fit to read |
+| `REGION_AT` | `-24,-24` | lattice cell of the first region's corner |
+| `REGION_GAP` | `2` | patches between regions along +x |
+| `REGION_Z` | `0` | lift in wu (the sea is at 0; 6 keeps every region dry) |
+| `REGION_SEED` | `11` | build seed (the first held-out seed) |
+
+Each region in `regions` has `name`, `ground`, `maps`, `controls`, `at`,
+`start`, `end`, `route`, `reach`, `route_ok`, `patches` (`world.patch.set`
+wires) and `instances` (`world.instance.set` instances), in world units with
+ids prefixed by the archetype. 14 regions are 56 patches and about 100
+instances. Incursion's Director refuses a map with patches already set, so a
+driver sets these after the run's canyon is up.
+
 ## Results
 
 The [first full fit](notes/2026-12-19-region-fit.md) (700 evaluations a target)
