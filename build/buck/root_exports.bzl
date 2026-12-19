@@ -259,6 +259,7 @@ def root_exports():
             "content/incursion/templates/links.json",
             "content/incursion/templates/relics.json",
             "content/incursion/templates/unsc.json",
+            "content/incursion/terrain/placement-stats.json",
             "content/lighting/lightmaps/default.lightmap.yaml",
             "content/lighting/package.toml",
             "content/map-images/halo3/010_jungle.jpg",
