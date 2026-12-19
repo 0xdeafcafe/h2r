@@ -76,3 +76,41 @@ fn an_empty_class_on_one_side_is_the_farthest_apart() {
     roofed.histograms[i] = vec![1., 0., 0., 0.];
     assert_eq!(per_histogram(&plain, &roofed)[i], 1.);
 }
+
+#[test]
+fn a_square_yard_is_symmetric_and_an_l_is_less_so() {
+    let square = tiles(&[quad(0., 0., 24., 24., 0.)], None, None, &Options::default());
+    let sym = FEATURES.iter().position(|f| *f == "symmetry").unwrap();
+    assert!(square[0].features[sym] > 0.95, "{:?}", square[0].features);
+    let ell = tiles(&[quad(0., 0., 24., 8., 0.), quad(0., 8., 8., 24., 0.)], None, None, &Options::default());
+    assert!(ell[0].features[sym] < 0.8, "{:?}", ell[0].features);
+}
+
+#[test]
+fn ground_types_come_from_material_names_and_reach_the_tile() {
+    assert_eq!(GROUNDS[usize::from(ground_of("scenarios\\shaders\\deltatemple\\ground_moss_a"))], "earth");
+    assert_eq!(GROUNDS[usize::from(ground_of("beach_sand_wet"))], "sand");
+    assert_eq!(GROUNDS[usize::from(ground_of("cliff_sandstone"))], "rock");
+    assert_eq!(GROUNDS[usize::from(ground_of("forerunner_floor_panel"))], "built");
+    let t = tiles(&[quad(0., 0., 24., 24., 0.)], Some(&[1]), None, &Options::default());
+    let sand = FEATURES.iter().position(|f| *f == "ground.sand").unwrap();
+    assert_eq!(t[0].features[sand], 1.);
+}
+
+#[test]
+fn separate_spaces_are_separate_tiles_and_cluster_apart() {
+    // An open pad and a low, walled room far away from it.
+    let mut soup = vec![quad(0., 0., 30., 30., 0.)];
+    soup.extend([quad(200., 0., 206., 6., 0.), quad(200., 0., 206., 6., 2.)]);
+    soup.push(wall([200., 0.], [206., 0.], 0., 2.));
+    soup.push(wall([206., 0.], [206., 6.], 0., 2.));
+    soup.push(wall([206., 6.], [200., 6.], 0., 2.));
+    soup.push(wall([200., 6.], [200., 0.], 0., 2.));
+    let t = tiles(&soup, None, Some(&[quad(0., 0., 30., 30., 0.), quad(200., 0., 206., 6., 0.)]), &Options::default());
+    assert_eq!(t.len(), 1, "the 6 wu room has too few samples for a space");
+    let mut f: Vec<Vec<f32>> = (0..10).map(|i| vec![0.1 + i as f32 * 0.001, 0.9]).collect();
+    f.extend((0..10).map(|i| vec![0.9 - i as f32 * 0.001, 0.1]));
+    let (c, g) = cluster(&f, 2, 7);
+    assert_eq!(c.len(), 2);
+    assert!(g[..10].iter().all(|&x| x == g[0]) && g[10..].iter().all(|&x| x == g[10]) && g[0] != g[10]);
+}
