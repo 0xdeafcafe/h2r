@@ -180,7 +180,9 @@ pub fn step_in(
     if bodies.is_empty() {
         return m;
     }
-    step(f, position, m, dt, gravity, &|p| bodies.sample(p, tick))
+    // A corner out of the water is skipped by `step` whatever its normal, so
+    // it is asked for under the surface only (one height query, not five).
+    step(f, position, m, dt, gravity, &|p| bodies.sample_under(p, tick))
 }
 
 #[cfg(test)]

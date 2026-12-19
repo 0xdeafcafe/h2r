@@ -17,7 +17,9 @@
 use std::sync::{Arc, OnceLock, RwLock};
 
 mod grid;
-use grid::{EDGE, Grid, barycentric};
+use grid::{EDGE, Index, barycentric};
+#[cfg(test)]
+use grid::Grid;
 
 /// Game ticks a second (the sim's fixed rate).
 pub const TICKS_PER_SECOND: u32 = 30;
@@ -268,9 +270,9 @@ impl WaveSurface {
     /// vertex by `n * up + side * across + t * forward`; a horizontal
     /// shift of the surface does not change a point's height to first
     /// order, so only the normal's share of the rise is taken.
-    fn height_near(&self, grid: Option<&Grid>, x: f32, y: f32, z: f32, seconds: f32) -> Option<f32> {
+    fn height_near(&self, index: Option<&Index>, x: f32, y: f32, z: f32, seconds: f32) -> Option<f32> {
         let mut best: Option<f32> = None;
-        let candidates = grid.and_then(|g| g.candidates(x, y)).unwrap_or(&self.triangles);
+        let candidates = index.map_or(&self.triangles[..], |i| i.candidates(self, x, y));
         for t in candidates {
             let c = t.map(|k| &self.corners[k as usize]);
             let Some([l0, l1]) = barycentric(c, x, y) else { continue };
@@ -307,22 +309,45 @@ pub trait WaveSurfaces: Send + Sync {
     /// `tick`: of the surfaces holding its x and y, the one whose height
     /// is nearest its z. `None` where no surface holds the point.
     fn sample(&self, position: [f32; 3], tick: u32) -> Option<Sample>;
+
+    /// [`WaveSurfaces::sample`] for a point under the surface only: `None`
+    /// also where the surface found is not above `position`, and then no
+    /// normal is worked out (a buoyancy corner out of the water, the
+    /// common case, costs one height query, not five).
+    fn sample_under(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
+        self.sample(position, tick).filter(|s| under(s.height, position))
+    }
+}
+
+/// Whether a surface at `height` is above `position`: a finite, positive
+/// depth, the test a buoyancy point takes.
+fn under(height: f32, position: [f32; 3]) -> bool {
+    let depth = height - position[2];
+    depth.is_finite() && depth > 0.0
 }
 
 struct IndexedBody {
     body: WaveBody,
-    grids: Vec<Option<Grid>>,
+    index: Vec<Index>,
 }
 
 impl WaveSurfaces for IndexedBody {
     fn sample(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
-        self.body.query(&self.grids, position, tick)
+        self.body.query(&self.index, position, tick, false)
+    }
+
+    fn sample_under(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
+        self.body.query(&self.index, position, tick, true)
     }
 }
 
 impl WaveSurfaces for WaveBody {
     fn sample(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
-        self.query(&[], position, tick)
+        self.query(&[], position, tick, false)
+    }
+
+    fn sample_under(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
+        self.query(&[], position, tick, true)
     }
 }
 
@@ -330,21 +355,26 @@ impl WaveBody {
     /// Index the level's immutable surfaces once. Taking ownership prevents
     /// subsequent mesh edits from leaving the triangle lists stale.
     pub fn indexed(self) -> impl WaveSurfaces {
-        let grids = self.surfaces.iter().map(Grid::new).collect();
-        IndexedBody { body: self, grids }
+        let index = self.surfaces.iter().map(Index::new).collect();
+        IndexedBody { body: self, index }
     }
 
-    fn query(&self, grids: &[Option<Grid>], position: [f32; 3], tick: u32) -> Option<Sample> {
+    /// `under_only`: [`WaveSurfaces::sample_under`], `None` before the
+    /// normal's four taps when the surface is not above the point.
+    fn query(&self, index: &[Index], position: [f32; 3], tick: u32, under_only: bool) -> Option<Sample> {
         let seconds = game_seconds(tick);
         let [x, y, z] = position;
         let height = |px: f32, py: f32| -> Option<f32> {
             self.surfaces
                 .iter()
                 .enumerate()
-                .filter_map(|(i, s)| s.height_near(grids.get(i).and_then(Option::as_ref), px, py, z, seconds))
+                .filter_map(|(i, s)| s.height_near(index.get(i), px, py, z, seconds))
                 .min_by(|a, b| (a - z).abs().total_cmp(&(b - z).abs()))
         };
         let h = height(x, y)?;
+        if under_only && !under(h, position) {
+            return None;
+        }
         let e = NORMAL_STEP;
         // A slope the edge of the water cannot give is flat on that axis.
         let slope = |lo: Option<f32>, hi: Option<f32>| match (lo, hi) {
@@ -393,6 +423,20 @@ impl Bodies {
             .iter()
             .filter_map(|b| b.sample(position, tick))
             .min_by(|a, b| (a.height - position[2]).abs().total_cmp(&(b.height - position[2]).abs()))
+    }
+
+    /// [`Bodies::sample`] for a point under the surface only (what a
+    /// buoyancy point reads): the same answer filtered to a surface above
+    /// `position`. With one body, as a level has, the body skips the
+    /// normal of a point out of the water ([`WaveSurfaces::sample_under`]);
+    /// with more, the nearest body is chosen first, as `sample` chooses it.
+    pub fn sample_under(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
+        let held = self.held.read().unwrap_or_else(|e| e.into_inner());
+        if let [one] = held.as_slice() {
+            return one.sample_under(position, tick);
+        }
+        drop(held);
+        self.sample(position, tick).filter(|s| under(s.height, position))
     }
 
     /// How far `position` is below the surface at `tick` (positive under
@@ -478,6 +522,48 @@ mod tests {
             }
         }
         assert!(indexed.sample([-0.000005, 0.25, 0.0], 0).is_some());
+        let i = Index::new(&direct.surfaces[0]);
+        assert!(i.candidates(&direct.surfaces[0], 40.0, 4.0).is_empty(), "off the sheet, nothing to walk");
+        assert!(!i.candidates(&direct.surfaces[0], 16.000005, 4.0).is_empty(), "within the margin, the walk decides");
+    }
+
+    /// `sample_under` is `sample` kept to points under the surface, from a
+    /// body direct or indexed, and from the bodies with one or two held
+    /// (with two, the nearest is chosen before the filter, as `sample` does).
+    #[test]
+    fn sampling_under_the_surface_is_the_sample_kept_to_points_under_it() {
+        let mut s = surface(Texels::new(1, 1, 2, vec![0, 0, 0, 255, 0, 0, 255, 255], true).unwrap());
+        for c in &mut s.corners {
+            c.position[2] += 0.5 * c.position[0];
+        }
+        let mut upper = s.clone();
+        for c in &mut upper.corners {
+            c.position[2] += 3.0;
+        }
+        let direct = WaveBody { surfaces: vec![s.clone()] };
+        let indexed = direct.clone().indexed();
+        let one = Bodies::default();
+        one.register(Arc::new(direct.clone().indexed()));
+        let two = Bodies::default();
+        two.register(Arc::new(direct.clone()));
+        two.register(Arc::new(WaveBody { surfaces: vec![upper] }));
+        let kept = |s: Option<Sample>, p: [f32; 3]| s.filter(|s| s.height - p[2] > 0.0);
+        let mut wet = 0;
+        for x in [-60.0, -1.0, -0.005, 0.5, 2.0, 4.0, 7.9, 8.005, 90.0] {
+            for y in [-40.0, 0.5, 4.0, 7.5, 50.0] {
+                for z in [-10.0, 0.0, 1.0, 2.5, 3.9, 6.0, 30.0] {
+                    for tick in [0, 41] {
+                        let p = [x, y, z];
+                        assert_eq!(direct.sample_under(p, tick), kept(direct.sample(p, tick), p), "{p:?}");
+                        assert_eq!(indexed.sample_under(p, tick), kept(indexed.sample(p, tick), p), "{p:?}");
+                        assert_eq!(one.sample_under(p, tick), kept(one.sample(p, tick), p), "{p:?}");
+                        assert_eq!(two.sample_under(p, tick), kept(two.sample(p, tick), p), "{p:?}");
+                        wet += usize::from(one.sample_under(p, tick).is_some());
+                    }
+                }
+            }
+        }
+        assert!(wet > 0, "some points are under the water");
     }
 
     #[test]
