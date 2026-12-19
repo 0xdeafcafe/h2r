@@ -87,19 +87,35 @@ A Halo 1 `swat` converts to a `water\water_pool` shader under a `halo1\` tag nam
 
 Its surfaces are no mirror planes (`water::planes` skips a cube-reflecting look), so `frame_graph::lake` plans no mirror replay for them; a level's other water keeps its mirrors. The shader's `reflect.x` row also keeps a fragment of such a look off the mirror and the march when a Halo 2 pool's plane shares the frame.
 
-The probe holds the level's world as well as its sky: the world's passes that test depth `Equal` against the view's earlier layers lay their own depth in a probe face ([graphics-options.md](post/graphics-options.md), "The mirrors' replay", step 6). The water then reflects the canyon around it, which reads darker than the painted cube Retail reflects: the look's tint weighs the live image as it weighs the cube.
+The probe holds the level's world as well as its sky: the world's passes that test depth `Equal` against the view's earlier layers lay their own depth in a probe face ([graphics-options.md](post/graphics-options.md), "The mirrors' replay", step 6). The water then reflects the canyon around it, which reads darker than the painted cube Retail reflects: the look's tint and opacity weigh the live image as they weigh the cube.
 
 **Painted reflection.** When `swat` flag 0 selects the masked pass
-(`0x650c0`), bitmap 2 holds the base map. The water renderer reads its
-alpha at the original mesh UVs. Two vectors after the ripple offsets carry the facing
+(`0x650c0`), bitmap 2 holds the base map. The water renderer reads it
+at the original mesh UVs. Two vectors after the ripple offsets carry the facing
 and grazing RGB tints and opacities from `+0x6c` and `+0x7c`
 (`0x65243`, `0x6526f`, `0x657e9`).
+The mips vector after them carries flag bit 1 in its last value.
 
-The view angle against the surface normal interpolates the two endpoints.
+The Xbox draws the water in three passes (`0x64f90`):
+
+| Pass | Writes | Blend |
+|---|---|---|
+| masked (`0x650c0`, flag bit 0) | alpha only: the ramp's opacity times the base map's alpha | none |
+| background (`0x652f1`, flag bit 1) | colour only: the base map's colour | `ZERO`, `SRCCOLOR`: the scene times it |
+| reflection (`0x6542d`) | colour only: `mix(cube^8, cube, tint)` | `DESTALPHA`, `ONE`, add (`ONE`, `ONE` unmasked) |
+
+The renderer does the same in one pass (`water.wgsl`, `reference::painted`).
+It multiplies the undistorted scene by the base map's colour where the look's `watercolor` is 1 (flag bit 1, `native_water_h2::H1Water::background`).
+It then adds the reflection weighed by the ramp's opacity and the base map's alpha, saturating at 1.
+The reflection never covers the scene, so a shader with opacity 1 keeps its bed in view.
+
+Battle Creek's `beaver water` (flags 3, both opacities 1, deep blue tints, a noise cube) tints its creek bed by the base map and adds blue glints.
+b30's `water` (flags 1, facing opacity 0.1) adds a tenth of its cube looking down.
+
+The view angle against the surface normal interpolates the two endpoints. The Xbox takes the opacity's angle per pixel and the tint's per draw, from the camera against the surface; the renderer takes both per pixel.
 Ripples bend the reflection. The cube and live probe already supply display colours.
 
-The painted coverage and ramp opacity
-blend it over the undistorted scene in screen colour space.
+The `atmospheric fog` flag (bit 2) fades both passes towards the fog on the Xbox; the renderer does not apply it.
 The separate `sotr` beach waves use the transparent pass.
 
 **Distant ripples.** The next vector carries the mip count, fade and

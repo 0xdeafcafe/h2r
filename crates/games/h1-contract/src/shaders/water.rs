@@ -9,8 +9,21 @@ pub const ROOT_LEN: usize = 0x140;
 
 /// Bit 0 selects the masked reflection pass (0x650c0).
 pub const FLAGS: usize = 0x28;
+/// Flag bit 1: a pass multiplies the scene behind by the base map's colour
+/// (0x652f1: colour writes RGB, blend `ZERO`, `SRCCOLOR`), before the
+/// reflection is added.
+pub const FLAG_MODULATE_BACKGROUND: u8 = 2;
+
+/// Whether the base map's colour multiplies the scene behind the water
+/// ([`FLAG_MODULATE_BACKGROUND`]).
+pub fn modulates_background(data: &[u8]) -> bool {
+    data.get(FLAGS).is_some_and(|f| f & FLAG_MODULATE_BACKGROUND != 0)
+}
 /// Facing and grazing reflection brightness followed by RGB tint
-/// (0x65243, 0x6526f and 0x657e9..0x65815).
+/// (0x65243, 0x6526f and 0x657e9..0x65815). The brightnesses make the
+/// masked pass's destination alpha, which weighs the reflection the last
+/// pass adds to the scene (`DESTALPHA`, `ONE`); the tints mix the cube
+/// between its eighth power and itself.
 pub const FACING: usize = 0x6c;
 pub const GRAZING: usize = 0x7c;
 /// Ripple texture mip count, fade to a flat normal, and sampler bias.

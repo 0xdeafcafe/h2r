@@ -44,7 +44,8 @@ struct Look {
     // x the exposure; y the reflections (0 retail, 1 planar, 2 full);
     // z refraction on; w reflection on.
     modes: vec4<f32>,
-    // water_color_pure; w 1 when the colour map draws.
+    // water_color_pure; w 1 when the colour map draws (on a painted
+    // reflection: the mask's colour multiplies the scene behind).
     pure: vec4<f32>,
     // The camera's world position.
     eye: vec4<f32>,
@@ -682,9 +683,13 @@ fn fs_main(v: V) -> Out {
     }
     let diffuse = clamp(n.z, 0.0, 1.0) * look.diffuse.rgb * light * exposure;
     var bank = 1.0;
+    // A painted reflection's mask: its colour for the scene behind, its
+    // alpha the coverage.
+    var mask = vec4<f32>(1.0);
     if (look.foam.w > 1.5) {
         let mask_uv = select(v.foam.xy, v.uv, painted_reflection);
-        bank = textureSample(watercolor_map, clamped_map, mask_uv).a;
+        mask = textureSample(watercolor_map, clamped_map, mask_uv);
+        bank = mask.a;
     } else if (look.foam.w > 0.5) {
         bank = clamp(v.shape.w / max(look.bank.x, 1e-6), 0.0, 1.0);
     }
@@ -740,18 +745,31 @@ fn fs_main(v: V) -> Out {
     amount = clamp(amount * foam_t.a * foam_d.a, 0.0, 1.0);
     let foam = water_degamma(foam_t.rgb, look.curves.y) * water_degamma(foam_d.rgb, look.curves.y) * light * exposure;
 
-    // A painted reflection overlays the undistorted background. The
-    // surface normal drives the ramp while the ripples bend the cube.
-    // Apply its tint and opacity in the original screen colour space.
+    // A painted reflection is Halo 1's masked `swat` (`reference::painted`,
+    // docs/engine/native-render/water.md, "Painted reflection"): the mask's
+    // colour multiplies the undistorted scene behind where the look says
+    // so, then the reflection is added to it, weighed by the ramp's
+    // opacity and the mask's alpha (`DESTALPHA`, `ONE`): never drawn over
+    // it. The tint mixes the reflection between its eighth power and
+    // itself. The surface normal drives the ramp while the ripples bend
+    // the cube; all of it in the original screen colour space.
     if (painted_reflection) {
         let facing = clamp(dot(normalize(v.normal), view), 0.0, 1.0);
         let ramp = mix(look.grazing, look.facing, facing);
         // Cube texels and the live probe are already display colours.
         // Applying the HDR tone curve again bleaches the horizon.
         let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
-        let reflected = select(cube.rgb * look.horizon.rgb, probe.rgb, live) * ramp.rgb;
+        let seen = clamp(select(cube.rgb * look.horizon.rgb, probe.rgb, live), vec3<f32>(0.0), vec3<f32>(1.0));
+        let seen2 = seen * seen;
+        let seen4 = seen2 * seen2;
+        let reflected = mix(seen4 * seen4, seen, ramp.rgb);
         let coverage = clamp(bank * ramp.a * look.modes.w, 0.0, 1.0);
-        let over = mix(scene_here, reflected, coverage);
+        var beneath = scene_here;
+        if (look.pure.w > 0.5) {
+            beneath = scene_here * mask.rgb;
+        }
+        // The Xbox's blend saturates at 1; a brighter scene keeps its own.
+        let over = min(beneath + reflected * coverage, max(beneath, vec3<f32>(1.0)));
         return Out(vec4<f32>(mix(over, water_to_screen(foam), amount), 1.0), depth);
     }
     let water = mix(refraction, reflection, fresnel) + diffuse;

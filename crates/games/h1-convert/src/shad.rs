@@ -1075,6 +1075,9 @@ pub struct WaterRipples {
     pub ramp: Option<[[f32; 4]; 2]>,
     /// Ripple mip count, fade and sampler bias.
     pub mips: [f32; 3],
+    /// The base map's colour multiplies the scene behind
+    /// ([`water::modulates_background`]).
+    pub background: bool,
 }
 
 impl Extras {
@@ -1398,7 +1401,7 @@ impl Library {
                 water::Ripple::append_layers(&r.layers, &mut vectors);
                 if let Some(ramp) = r.ramp {
                     vectors.extend(ramp);
-                    vectors.push([r.mips[0], r.mips[1], r.mips[2], 0.0]);
+                    vectors.push([r.mips[0], r.mips[1], r.mips[2], f32::from(u8::from(r.background))]);
                 }
             }
         }
@@ -3495,6 +3498,7 @@ fn swat_water(d: &[u8], ripples: &[u8]) -> Option<(Vec<(Role, H1Bound)>, Extras)
             ],
             root: [angle, velocity, scale],
             layers,
+            background: water::modulates_background(d),
         }),
         ..Extras::default()
     };
@@ -4498,6 +4502,15 @@ mod tests {
         assert_eq!(record.at("postprocess[0].bitmaps[2].bitmap"), Some(&Val::Datum(Target::Id(TagId(0xe300_0003)))));
         assert_eq!(record.at("postprocess[0].vectors[5].vector"), Some(&Val::floats(&[0.0, 0.0, 0.0, 0.1])));
         assert_eq!(record.at("postprocess[0].vectors[7].vector"), Some(&Val::floats(&[4.0, 0.9, 0.6, 0.0])));
+        // Flag bit 1 (Battle Creek's `beaver water`: flags 3) rides the
+        // mips vector's last value: the base map's colour multiplies the
+        // scene behind.
+        d[water::FLAGS] = 3;
+        let (_, modulated) = swat_water(&d, &block).unwrap();
+        assert!(modulated.ripples.as_ref().is_some_and(|r| r.background));
+        let record = lib.record_with(&WATER_POOL, &on, &modulated).unwrap();
+        assert_eq!(record.at("postprocess[0].vectors[7].vector"), Some(&Val::floats(&[4.0, 0.9, 0.6, 1.0])));
+        d[water::FLAGS] = 1;
         // Still water has no tree; no ripple map, no water.
         put(&mut d, SWAT_RIPPLE_VELOCITY, 0.0);
         assert_eq!(swat_water(&d, &[]).unwrap().1.scroll, None);

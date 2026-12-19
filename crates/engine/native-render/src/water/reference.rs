@@ -117,6 +117,26 @@ pub fn compose(scene: [f32; 3], refraction: [f32; 3], reflection: [f32; 3], diff
     })
 }
 
+/// A painted reflection (Halo 1's masked `swat`, docs/engine/native-render/water.md,
+/// "Painted reflection"), in screen colour: `scene` the undistorted scene
+/// behind, `seen` the cube or live probe the ripples pick, `ramp` the
+/// tint and opacity the view angle picks between the facing and grazing
+/// endpoints, `mask` the base map's texel, `background` the look's
+/// `watercolor` (`swat` flag bit 1). Retail's three passes: the ramp's
+/// opacity times the mask's alpha into destination alpha (`0x650c0`); the
+/// scene times the mask's colour where `background` (`0x652f1`: `ZERO`,
+/// `SRCCOLOR`); the reflection, `mix(seen^8, seen, tint)`, added weighed by
+/// that alpha (`0x65543`: `DESTALPHA`, `ONE`, add), saturating at 1.
+pub fn painted(scene: [f32; 3], seen: [f32; 3], ramp: [f32; 4], mask: [f32; 4], background: bool) -> [f32; 3] {
+    let coverage = (mask[3] * ramp[3]).clamp(0.0, 1.0);
+    std::array::from_fn(|i| {
+        let c = seen[i].clamp(0.0, 1.0);
+        let reflected = c.powi(8) + (c - c.powi(8)) * ramp[i];
+        let beneath = if background { scene[i] * mask[i] } else { scene[i] };
+        (beneath + reflected * coverage).min(beneath.max(1.0))
+    })
+}
+
 /// The surface's colour under the atmosphere: `lit * extinction +
 /// inscatter * exposure` (`lit` is exposed; the inscatter is not, as the
 /// atmosphere is added before the exposure).

@@ -146,6 +146,9 @@ pub struct H1Water {
     pub mask: Option<Bump>,
     /// Ripple mip count, fade and sampler bias.
     pub mips: [f32; 3],
+    /// The mask's colour multiplies the scene behind before the reflection
+    /// is added (`swat` flag bit 1, `h1_contract::shaders::water::modulates_background`).
+    pub background: bool,
 }
 
 /// The resample of a `w` x `h` RGBA8 image to `side` square: each output
@@ -385,7 +388,10 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
     if shader.reflection.is_some() {
         maps[water_pack::map::ENVIRONMENT] = MapRef { key: key(material, 2), layout: Layout::Cube, layers: 6, clamp: true };
     }
-    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: REFRACTION_FIXED, bank_alpha: if painted.is_some() { 2 } else { 0 }, watercolor: 0, no_dynamic_lights: false, cube_reflection: shader.h1.is_some() };
+    // On a painted reflection the colour map is the mask: `watercolor` 1
+    // multiplies the scene behind by its colour, as `swat` flag bit 1 does.
+    let background = painted.is_some() && shader.h1.as_ref().is_some_and(|h| h.background);
+    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: REFRACTION_FIXED, bank_alpha: if painted.is_some() { 2 } else { 0 }, watercolor: u8::from(background), no_dynamic_lights: false, cube_reflection: shader.h1.is_some() };
     Look { name: shader.name.clone(), options, params: p, maps }
 }
 
@@ -566,7 +572,10 @@ pub fn h1_water(vectors: &[[f32; 4]]) -> H1Water {
     let ramp = at(start).zip(at(start + 1)).map(|(a, b)| [a, b]);
     let mips = at(start + 2).map(|[n, fade, bias, _]| [n, fade, bias])
         .filter(|v| v.iter().all(|x| x.is_finite())).unwrap_or_default();
-    H1Water { root, ripples, ramp, mask: None, mips }
+    // The mips vector's last value is the background flag; a shader
+    // converted before it was carried holds 0 there.
+    let background = at(start + 2).is_some_and(|v| v[3] > 0.5);
+    H1Water { root, ripples, ramp, mask: None, mips, background }
 }
 
 /// The water of `world`: each transparent part's material whose shader's
@@ -976,6 +985,30 @@ mod tests {
         let key = look.maps[water_pack::map::WATERCOLOR].key;
         let mask = textures_of(&shader, 5).into_iter().find(|t| t.key == key).unwrap();
         assert_eq!(mask.levels[0][3], 37);
+        // b30's `water` (flags 1): the mask's colour leaves the scene alone.
+        assert_eq!(look.options.watercolor, 0);
+    }
+
+    /// Battle Creek's `beaver water` as converted (flags 3: the mips
+    /// vector's last value 1): its mask's colour multiplies the scene
+    /// behind (`watercolor` 1). A shader converted before the flag was
+    /// carried holds 0 there and leaves the scene alone; with no mask
+    /// there is no painted reflection, so no colour map either.
+    #[test]
+    fn a_painted_reflection_with_flag_bit_1_multiplies_the_scene_by_its_mask() {
+        let facing = [0.1686, 0.2235, 0.957, 1.0];
+        let grazing = [0.251, 0.306, 0.957, 1.0];
+        let vectors = |flag: f32| [[4.0, 4.0, 0.0, 0.0], [1.658, 0.05, 4.0, 0.0], facing, grazing, [1.0, 0.95, 0.2, flag]];
+        let mut beaver = h1_water(&vectors(1.0));
+        assert!(beaver.background);
+        assert_eq!((beaver.ramp, beaver.mips), (Some([facing, grazing]), [1.0, 0.95, 0.2]));
+        assert!(!h1_water(&vectors(0.0)).background);
+        assert_eq!(look_of(&h1_pool(beaver.clone()), 5).options.watercolor, 0, "no mask, no painted reflection");
+        beaver.mask = Some(Bump { side: 1, rgba: vec![74, 109, 222, 255] });
+        let look = look_of(&h1_pool(beaver.clone()), 5);
+        assert_eq!((look.options.watercolor, look.options.bank_alpha), (1, 2));
+        beaver.background = false;
+        assert_eq!(look_of(&h1_pool(beaver), 5).options.watercolor, 0);
     }
 
     /// A Halo 1 water reflects its cube or the probe, never a mirror: the

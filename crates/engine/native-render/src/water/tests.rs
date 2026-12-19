@@ -566,6 +566,44 @@ fn the_water_composes_scene_refraction_reflection_and_foam() {
     assert_eq!(lod(4.0, 8.0), 1.0);
 }
 
+/// Halo 1's masked `swat` adds its reflection to the scene behind,
+/// weighed by the ramp's opacity and the mask's alpha; it never draws over
+/// it. Battle Creek's `beaver water` (read off the disc: flags 3, both
+/// brightnesses 1, deep blue tints, its mask's alpha 1 over the creek)
+/// keeps the creek bed: where the cube is dark the bed shows, tinted by
+/// the mask's colour, and a bright texel brightens it towards blue. Drawn
+/// over the bed at its opacity, the tinted cube hid the bed: black where
+/// the cube was dark, saturated blue where it was bright.
+#[test]
+fn a_painted_reflection_adds_to_the_scene_behind() {
+    let bed = [0.45, 0.38, 0.30];
+    let facing = [0.1686, 0.2235, 0.957, 1.0];
+    let mask = [74.0 / 255.0, 109.0 / 255.0, 222.0 / 255.0, 1.0];
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+    // A dark texel: the bed as it is, or times the mask's colour.
+    assert_eq!(painted(bed, [0.0; 3], facing, mask, false), bed);
+    assert!(near(painted(bed, [0.0; 3], facing, mask, true), [bed[0] * mask[0], bed[1] * mask[1], bed[2] * mask[2]]));
+    // A bright texel: the tint keeps blue and takes red and green towards
+    // the eighth power; the sum saturates at 1.
+    let c8 = 0.8f32.powi(8);
+    let lit = painted(bed, [0.8; 3], facing, mask, false);
+    assert!(near(lit, [bed[0] + c8 + (0.8 - c8) * facing[0], bed[1] + c8 + (0.8 - c8) * facing[1], 1.0]));
+    // No coverage, no reflection; a brighter scene keeps its own value.
+    assert_eq!(painted(bed, [1.0; 3], facing, [1.0, 1.0, 1.0, 0.0], false), bed);
+    assert_eq!(painted([1.5; 3], [1.0; 3], facing, mask, false), [1.5; 3]);
+    // b30's `water` (facing opacity 0.1, white grazing): a tenth of the
+    // cube looking straight down.
+    let b30 = painted(bed, [0.5; 3], [0.3, 0.51, 0.49, 0.1], [1.0; 4], false);
+    assert!(b30.iter().zip(bed).all(|(x, y)| *x > y && *x - y < 0.05));
+
+    let flat = shader_without_comments();
+    assert!(flat.contains("let reflected = mix(seen4 * seen4, seen, ramp.rgb);"));
+    assert!(flat.contains("let coverage = clamp(bank * ramp.a * look.modes.w, 0.0, 1.0);"));
+    assert!(flat.contains("if (look.pure.w > 0.5) { beneath = scene_here * mask.rgb; }"));
+    assert!(flat.contains("let over = min(beneath + reflected * coverage, max(beneath, vec3<f32>(1.0)));"));
+    assert!(!flat.contains("mix(scene_here, reflected, coverage)"), "the reflection is added to the scene, not drawn over it");
+}
+
 fn a_lamp() -> Lamp {
     Lamp {
         position: [0.0, 0.0, 4.0],

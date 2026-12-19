@@ -223,6 +223,20 @@ fn water_ripples_read_and_travel_in_a_vector() {
     assert!(water::Ripple::read_all(&bytes[..water::RIPPLE_STRIDE - 1]).is_empty());
 }
 
+/// Battle Creek's `beaver water` has flags 3 and b30's `water` flags 1
+/// (both read off the disc): only bit 1 multiplies the scene behind by the
+/// base map's colour.
+#[test]
+fn water_flag_bit_1_modulates_the_background() {
+    let mut d = root(Group::Water);
+    assert!(!water::modulates_background(&d));
+    d[water::FLAGS] = 1;
+    assert!(!water::modulates_background(&d));
+    d[water::FLAGS] = 3;
+    assert!(water::modulates_background(&d));
+    assert!(!water::modulates_background(&d[..water::FLAGS]));
+}
+
 #[test]
 fn water_glass_meter_and_plasma_read_their_maps() {
     let mut d = root(Group::Water);

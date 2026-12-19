@@ -309,6 +309,8 @@ The authored sun and Retail lighting use a multiplier of one.
 
 A `swat` with a ripple map converts to `water\water_pool` and is drawn by the game-neutral water renderer ([water.md](water.md), "Halo 1"), not by this family. Retail draws a cube through the ripple's four layers and no planar mirror, so the converted water reflects its cube (the live probe where the frame has one) and never a lake mirror; the root ripple's angle, velocity and scale and the ripples block's contribution, angle, velocity, UV offset and repeats (`h1_contract::shaders::water`) ride the shader's vectors after the tile and become the look's slope layers.
 
+A masked `swat` (flag bit 0) also carries its base map, its facing and grazing tints and opacities, and flag bit 1, and adds its reflection to the scene behind rather than drawing over it ([water.md](water.md), "Painted reflection").
+
 The b30 disc test checks the element layout. The four layers share the weight by contribution. The root scrolls their combined slopes as described in [water.md](water.md). The family's own `swat` code (slice 6) stays unbuilt: only a `swat` with no ripple map reaches it, as the placeholder.
 
 ### `smet`, meter
