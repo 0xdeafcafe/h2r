@@ -49,6 +49,8 @@ pub struct Force {
     pub island: bool,
     pub causeway: bool,
     pub carrier: bool,
+    /// Destination 1 in the Delta Halo biome (place::Biome::Delta).
+    pub delta: bool,
 }
 
 impl Force {
@@ -63,6 +65,7 @@ impl Force {
                 "island" => &mut force.island,
                 "causeway" => &mut force.causeway,
                 "carrier" => &mut force.carrier,
+                "delta" => &mut force.delta,
                 _ => {
                     return Err(format!(
                         "unknown Incursion force {name:?}: use {}",

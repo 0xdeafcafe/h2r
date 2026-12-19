@@ -60,6 +60,18 @@ pub struct Design {
     /// Tunnel shoulder projection, skylight position and aperture width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<[u8; 3]>,
+    /// The look laid over the landform: ground, plants, structures and
+    /// cast. None keeps the default Coagulation palette.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub biome: Option<Biome>,
+}
+
+/// A Delta Halo look: moss and granite ground, the ancient trees and
+/// the base map's own Forerunner pieces (`content/new-map/incursion.yaml`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Biome {
+    Delta,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]

@@ -64,7 +64,7 @@ pub const VERSION: u32 = 10;
 pub const INCURSION_PROTOCOL: &str = "incursion-native-v8";
 
 /// Test-only features `h2 play --level incursion --incursion-force` can turn on.
-pub const INCURSION_FORCES: [&str; 6] = ["pelican", "warthog", "marine", "island", "causeway", "carrier"];
+pub const INCURSION_FORCES: [&str; 7] = ["pelican", "warthog", "marine", "island", "causeway", "carrier", "delta"];
 
 pub use starter_templates::{EMPTY, INCURSION, RANGE, SOURCE, TEMPLATES};
 

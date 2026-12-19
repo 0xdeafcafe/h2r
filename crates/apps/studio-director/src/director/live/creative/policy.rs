@@ -157,6 +157,7 @@ fn decode(y: &Output, slot: u32, prior: Option<f64>) -> Plan {
             },
             exit,
             section: (slot < MAX_INDEX && exit == Exit::Tunnel).then(|| section(y)),
+            biome: None,
         },
         objective,
         sequence: SEQUENCES[strongest(&y[16..19])],
@@ -401,6 +402,7 @@ fn select(
         menu.apply(slot, &mut plan, Some(section(&y)));
         follow_route(&mut plan.design, &y, slot, history);
         menu.force_coast(slot, &mut plan.design, history);
+        menu.force_biome(slot, &mut plan.design, history);
         part_from_seafront(&mut plan.design, history);
         (plan, y, travel_weight)
     };

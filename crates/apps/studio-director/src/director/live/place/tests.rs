@@ -91,6 +91,7 @@ fn revising_a_destination_keeps_the_port_but_changes_both_approaches_and_the_lan
         shape: None,
         environment: None,
         section: None,
+        biome: None,
     };
     let replacement = build(1, &choice).unwrap();
     shared_port(&origin, &initial);

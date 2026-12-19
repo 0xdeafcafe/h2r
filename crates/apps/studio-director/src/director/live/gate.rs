@@ -35,6 +35,9 @@ pub struct MenuOptions {
     island: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     causeway: bool,
+    /// Test-only: destination 1 in the Delta Halo biome.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    delta: bool,
 }
 
 impl TryFrom<u32> for MenuOptions {
@@ -74,6 +77,25 @@ impl MenuOptions {
 
     pub fn forces_coast(self) -> bool {
         self.island
+    }
+
+    pub fn with_forced_delta(mut self, delta: bool) -> Self {
+        self.delta = delta;
+        self
+    }
+
+    /// Lay destination 1 in the Delta Halo biome. An inland ridge carries
+    /// it where the route rules allow one; otherwise the drawn landform
+    /// keeps the biome. A forced coast wins.
+    pub fn force_biome(self, slot: u32, design: &mut Design, history: &[Design]) {
+        if !self.delta || slot != 1 || self.island {
+            return;
+        }
+        let ridge = Design { kind: Kind::Landing, environment: Some(Environment::Ridge), ..*design };
+        if super::creative::policy::route_allows(&ridge, slot, history) {
+            *design = ridge;
+        }
+        design.biome = Some(super::place::Biome::Delta);
     }
 
     /// Applied to every candidate after the route rules. Each keeps the

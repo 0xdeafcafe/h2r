@@ -159,8 +159,10 @@ fn the_kept_tags_are_the_vehicles_the_sky_and_the_role_shaders() {
     assert!(!mp.keep.iter().any(|k| mp.items.iter().any(|i| &i.tag == k)), "a placed tag is not kept too");
 
     // Every role is one of the ground roles and names a kept shader.
-    const ROLES: [&str; 7] =
-        ["ground.grass", "ground.dirt", "ground.sand", "ground.snow", "ground.rock", "cliff.rock", "road.dirt"];
+    const ROLES: [&str; 10] = [
+        "ground.grass", "ground.dirt", "ground.sand", "ground.snow", "ground.rock", "cliff.rock", "road.dirt",
+        "delta.grass", "delta.rock", "delta.cliff",
+    ];
     assert!(!mp.roles.is_empty());
     for (role, path) in &mp.roles {
         assert!(ROLES.contains(&role.as_str()), "{role} is not a ground role");

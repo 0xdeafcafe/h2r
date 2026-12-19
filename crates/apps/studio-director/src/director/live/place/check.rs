@@ -945,6 +945,7 @@ fn sweep_slot(index: u32) -> Result<Slot, String> {
                             shape: None,
                             environment: None,
                             section: None,
+                            biome: None,
                         },
                     );
                     // Exit style controls the overhead kit alone. Both

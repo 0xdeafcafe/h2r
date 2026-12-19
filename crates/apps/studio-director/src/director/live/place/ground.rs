@@ -691,10 +691,14 @@ impl Layout {
 
     pub(super) fn ground(&self) -> Result<Vec<Patch>, String> {
         let roles = templates::roles_for("incursion");
+        let [grass, rock, cliff] = match self.design.biome {
+            Some(super::Biome::Delta) => ["role:delta.grass", "role:delta.rock", "role:delta.cliff"],
+            None => ["role:ground.grass", "role:ground.rock", "role:cliff.rock"],
+        };
         let mats = vec![
-            roles.resolve("role:ground.grass")?,
-            roles.resolve("role:ground.rock")?,
-            roles.resolve("role:cliff.rock")?,
+            roles.resolve(grass)?,
+            roles.resolve(rock)?,
+            roles.resolve(cliff)?,
             // The threshold straddles a port. Keep the same material
             // there regardless of which destination the Director chose.
             roles.resolve("starter/forerunner_floor")?,

@@ -271,7 +271,7 @@ pub fn run() -> Result<()> {
                 dir,
                 neural_seed: Some(seed),
                 force,
-                menu: menu.with_forced_coast(force.island, force.causeway),
+                menu: menu.with_forced_coast(force.island, force.causeway).with_forced_delta(force.delta),
                 traversal: true,
                 native: true,
                 ..Config::default()

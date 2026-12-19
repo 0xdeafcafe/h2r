@@ -7,6 +7,17 @@ use agent_proto::{Endpoint, Kind, ObjectId};
 use std::time::Duration;
 
 const TREE_LIMIT: usize = 10;
+/// A Delta place is a forest: the ancient trees, leafy trees and bushes
+/// stand close, so it spends more live objects on plants.
+const DELTA_LIMIT: usize = 36;
+
+fn delta(place: &Place) -> bool {
+    place.report["design"]["biome"] == "delta"
+}
+
+fn limit(place: &Place) -> usize {
+    if delta(place) { DELTA_LIMIT } else { TREE_LIMIT }
+}
 
 fn available(tags: &serde_json::Value) -> Result<Vec<String>, String> {
     let rows = tags["tags"].as_array().ok_or("missing scenery catalogue")?;
@@ -17,7 +28,7 @@ fn available(tags: &serde_json::Value) -> Result<Vec<String>, String> {
         .into_iter()
         .filter(|tag| {
             tag.strip_prefix("scen:").is_some_and(|path| {
-                path.starts_with(r"scenarios\objects\nature\trees\")
+                path.starts_with(r"scenarios\objects\nature\")
                     && rows.iter().any(|row| row["name"] == path)
             })
         })
@@ -247,7 +258,7 @@ fn planting(place: &Place, seed: usize, names: &[String]) -> Vec<(usize, [f32; 3
         }
         // The bend, back ridge and mainland pairs take at most seven
         // slots. Spend only the last two approach slots on the landing.
-        trees.truncate(TREE_LIMIT - pockets.len());
+        trees.truncate(limit(place) - pockets.len());
         trees.extend(pockets);
     }
     trees
@@ -264,6 +275,22 @@ fn species(place: &Place, pos: [f32; 3], names: &[String], turn: usize) -> usize
     const ALDER: &str = r"\redalder_s";
     const SAPLING: &str = r"\redalder_saplingm";
     let over = overlook(place, pos);
+    if delta(place) {
+        // Delta Halo: the giant and angkor trees root at cliff feet, large
+        // ancient and leafy trees below banks, and the open ground mixes
+        // medium trees with leafy trees and bushes.
+        let wanted: &[&str] = if over > 7. {
+            if turn % 2 == 0 { &[r"\tree_ancient_giant", r"\tree_ancient_angkor"] } else { &[r"\tree_ancient_angkor", r"\tree_ancient_giant"] }
+        } else if over > 3. {
+            if turn % 2 == 0 { &[r"\tree_ancient_large", r"\tree_leafy_large"] } else { &[r"\tree_leafy_large", r"\tree_ancient_large"] }
+        } else {
+            const OPEN: [&str; 4] = [r"\tree_ancient_medium", r"\tree_bush", r"\tree_leafy_small", r"\bush_beach_a"];
+            &OPEN[turn % OPEN.len()..turn % OPEN.len() + 1]
+        };
+        if let Some(found) = wanted.iter().find_map(|size| names.iter().position(|name| name.ends_with(size))) {
+            return found;
+        }
+    }
     let wanted = if over > 7. {
         [CEDAR, ALDER]
     } else if over > 3. {
@@ -350,8 +377,8 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
                     }
                 }
                 if group.len() >= 2 {
-                    trees.extend(group.drain(..).take(TREE_LIMIT - trees.len()));
-                    if trees.len() == TREE_LIMIT {
+                    trees.extend(group.drain(..).take(limit(place) - trees.len()));
+                    if trees.len() == limit(place) {
                         return trees;
                     }
                     break;
