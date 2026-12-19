@@ -3279,16 +3279,28 @@ struct SkyBatches {
     /// The materials with a lightmap batch that draws no sky group, and why
     /// ([`ProgramSet::sky_gaps`]): under Dynamic they draw retail's page.
     gaps: std::collections::BTreeMap<u16, &'static str>,
+    /// The sky group of every choice of frame images for a material with
+    /// animated bitmap frames, by material, page, cluster and choice
+    /// ([`ProgramSet::sky_frame_group`]): what Dynamic draws in place of
+    /// the batch's group when the frame selects images.
+    frames: HashMap<(u16, Option<LightmapKey>, u32, [Option<u32>; 4]), wgpu::BindGroup>,
+    /// Per batch of the world, the cluster its sky group was made for.
+    clusters: Vec<u32>,
+    /// The white page bound where a batch has none, kept for a rebind
+    /// ([`ProgramSet::refilter`]).
+    stand_in: Option<wgpu::TextureView>,
 }
 
 /// Why a lightmap batch of a material takes no sky group under Dynamic
 /// ([`ProgramSet::install_sky`]): `arm`, its program has Dynamic's arm;
-/// `frames`, it binds animated frames.
-fn sky_gap_why(arm: bool, frames: bool) -> &'static str {
-    match (arm, frames) {
-        (false, _) => "its lightmap stage has no Dynamic arm (not a plain projective fetch)",
-        (true, true) => "it binds animated bitmap frames, which the sky groups do not",
-        (true, false) => "its sky group binding is unavailable",
+/// `frames`, it binds animated frames; `accumulates`, its pass reads the
+/// accumulation target.
+fn sky_gap_why(arm: bool, frames: bool, accumulates: bool) -> &'static str {
+    match (arm, frames, accumulates) {
+        (false, _, _) => "its lightmap stage has no Dynamic arm (not a plain projective fetch)",
+        (true, true, true) => "it binds animated bitmap frames in an accumulating pass, which the sky groups do not",
+        (true, true, false) => "a choice of its animated bitmap frames has no sky group binding",
+        (true, false, _) => "its sky group binding is unavailable",
     }
 }
 
@@ -3682,18 +3694,37 @@ impl Gpu {
     fn frame_groups(
         &self, device: &wgpu::Device, material: u16, lightmap: Option<LightmapKey>, page: Option<&wgpu::TextureView>,
     ) -> Vec<((u16, Option<LightmapKey>, [Option<u32>; 4]), wgpu::BindGroup)> {
-        let counts = self.frame_views.each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
-        if counts.iter().all(Option::is_none) {
-            return Vec::new();
-        }
         let mut out = Vec::new();
-        for choice in crate::fog_gpu::frame_choices(counts).unwrap_or_default() {
-            let chosen = std::array::from_fn(|k| choice[k].and_then(|i| self.frame_views[k].get(i as usize)));
-            if let Some(group) = self.textures_framed(device, page, chosen) {
+        for choice in self.frame_choices() {
+            if let Some(group) = self.textures_framed(device, page, self.chosen_frames(choice)) {
                 out.push(((material, lightmap, choice), group));
             }
         }
         out
+    }
+
+    /// Every choice of frame images ([`crate::fog_gpu::frame_choices`]);
+    /// none for a program with no animated frame, or with more choices
+    /// than the groups are made for.
+    fn frame_choices(&self) -> Vec<[Option<u32>; 4]> {
+        let counts = self.frame_views.each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
+        if counts.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        crate::fog_gpu::frame_choices(counts).unwrap_or_default()
+    }
+
+    fn chosen_frames(&self, choice: [Option<u32>; 4]) -> [Option<&wgpu::TextureView>; 4] {
+        std::array::from_fn(|k| choice[k].and_then(|i| self.frame_views[k].get(i as usize)))
+    }
+
+    /// The sky group ([`ProgramSet::install_sky`]) of frame images
+    /// `choice`: `page` and the sky's `layers` with the chosen images at
+    /// their stages.
+    fn sky_frame_group(
+        &self, device: &wgpu::Device, page: &wgpu::TextureView, layers: &crate::bundle_world::BundleLayers, choice: [Option<u32>; 4],
+    ) -> Option<wgpu::BindGroup> {
+        self.textures_with(device, Some(page), &HashMap::new(), self.chosen_frames(choice), None, Some(layers), false)
     }
 
     fn has_frames(&self) -> bool {
@@ -4715,6 +4746,20 @@ impl ProgramSet {
                     *group = made.clone();
                 }
             }
+            // The frame groups again, each with the layers it was made with.
+            for (&(material, lightmap, cluster, choice), group) in &mut sky.frames {
+                let Some(gpu) = self.materials.get(&material) else { continue };
+                let decoded = lightmap.and_then(|k| self.pages.get(&k)).and_then(Option::as_ref);
+                let Some(page) = decoded.or(sky.stand_in.as_ref()) else { continue };
+                let layers = if gpu.program.pixel_options.dynamic_branch {
+                    crate::bundle_world::BundleLayers { draw: sky.draws.get(&(cluster, decoded.is_none())).cloned(), ..sky.layers.clone() }
+                } else {
+                    sky.layers.clone()
+                };
+                if let Some(made) = gpu.sky_frame_group(device, page, &layers, choice) {
+                    *group = made;
+                }
+            }
         }
         true
     }
@@ -5011,9 +5056,12 @@ impl ProgramSet {
     /// sun the level's sky names, as its live sun: `N.L` on the bump or
     /// vertex normal under the cascades, its `k` written each Dynamic frame
     /// ([`Self::sky_write`]). With no `sun` the block has none and Dynamic
-    /// draws the sky term alone. Answers how many lightmap batches could
-    /// not take it (no arm, animated frames): those draw retail's page
-    /// under Dynamic, which the caller logs. Refused when no batch takes it.
+    /// draws the sky term alone. A material with animated bitmap frames
+    /// also gets a sky group for every choice of frame images, by cluster
+    /// ([`Self::sky_frame_group`]). Answers how many lightmap batches could
+    /// not take it (no arm, animated frames in an accumulating pass, a
+    /// frame choice that does not bind): those draw retail's page under
+    /// Dynamic, which the caller logs. Refused when no batch takes it.
     pub fn install_sky(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World, sun: Option<crate::nobake::AuthoredSun>,
     ) -> Result<usize, &'static str> {
@@ -5028,6 +5076,7 @@ impl ProgramSet {
         };
         let mut stand_in: Option<wgpu::TextureView> = None;
         let mut groups: HashMap<(u16, Option<LightmapKey>, u32), Option<BatchTextures>> = HashMap::new();
+        let mut frames = HashMap::new();
         let mut draws = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
@@ -5039,7 +5088,10 @@ impl ProgramSet {
                 batches.push(None);
                 continue;
             };
-            let group = if gpu.program.pixel_options.lightmap_arm.is_some() && !gpu.has_frames() {
+            let arm = gpu.program.pixel_options.lightmap_arm.is_some();
+            let framed = gpu.has_frames();
+            let accumulates = gpu.program.texaccum_stages().contains(&true);
+            let group = if arm && !(framed && accumulates) {
                 let cluster = clusters_of[batch_index];
                 // The sky groups are Dynamic's alone: the stage is on, in
                 // the batch's cluster.
@@ -5063,11 +5115,21 @@ impl ProgramSet {
                             Some(page) => page.clone(),
                             None => stand_in.get_or_insert_with(|| texture(device, queue, &Image::solid([255; 4]), "no-bake page")).clone(),
                         };
-                        if gpu.program.texaccum_stages().contains(&true) {
-                            Some(BatchTextures::Accumulation { page: Some(page), direct: None, layers: Some(layers.clone()) })
-                        } else {
-                            gpu.textures_bundle(device, Some(&page), &layers).map(BatchTextures::Resident)
+                        if accumulates {
+                            return Some(BatchTextures::Accumulation { page: Some(page), direct: None, layers: Some(layers.clone()) });
                         }
+                        // A material with animated frames draws the group of
+                        // the frame's choice; it takes the sky only when every
+                        // choice binds, so a frame never falls back to the page.
+                        if framed {
+                            let choices = gpu.frame_choices();
+                            let made: Vec<_> = choices.iter().filter_map(|&c| Some((c, gpu.sky_frame_group(device, &page, &layers, c)?))).collect();
+                            if choices.is_empty() || made.len() != choices.len() {
+                                return None;
+                            }
+                            frames.extend(made.into_iter().map(|(c, g)| ((batch.material, batch.lightmap, cluster, c), g)));
+                        }
+                        gpu.textures_bundle(device, Some(&page), &layers).map(BatchTextures::Resident)
                     })
                     .clone()
             } else {
@@ -5075,14 +5137,14 @@ impl ProgramSet {
             };
             if group.is_none() {
                 missing += 1;
-                gaps.entry(batch.material).or_insert_with(|| sky_gap_why(gpu.program.pixel_options.lightmap_arm.is_some(), gpu.has_frames()));
+                gaps.entry(batch.material).or_insert_with(|| sky_gap_why(arm, framed, accumulates));
             }
             batches.push(group);
         }
         if batches.iter().flatten().next().is_none() {
             return Err("no native world batch that samples a lightmap draws through the arm");
         }
-        self.sky = Some(SkyBatches { draws, batches, layers, sun, block: buffer, gaps });
+        self.sky = Some(SkyBatches { draws, batches, layers, sun, block: buffer, gaps, frames, clusters: clusters_of, stand_in });
         Ok(missing)
     }
 
@@ -5816,6 +5878,16 @@ impl ProgramSet {
         &self, material: u16, lightmap: Option<LightmapKey>, choice: [Option<u32>; 4],
     ) -> Option<&wgpu::BindGroup> {
         self.frame_groups.get(&(material, lightmap, choice))
+    }
+
+    /// [`Self::frame_group`] under Dynamic's sky groups: batch `index`
+    /// (of `material` on page `lightmap`) with frame images `choice` and the
+    /// sky's layers ([`Self::install_sky`]). `None` before the install.
+    pub(crate) fn sky_frame_group(
+        &self, index: usize, material: u16, lightmap: Option<LightmapKey>, choice: [Option<u32>; 4],
+    ) -> Option<&wgpu::BindGroup> {
+        let sky = self.sky.as_ref()?;
+        sky.frames.get(&(material, lightmap, *sky.clusters.get(index)?, choice))
     }
 
     /// The whole blocks of the selection's sampled materials
@@ -7602,6 +7674,55 @@ mod tests {
         }
     }
 
+    /// A level pass with animated bitmap frames takes the sky under
+    /// Dynamic: a group for each choice of frame images, which the draw
+    /// picks in place of the batch's when the frame selects images
+    /// (`gpu.rs`), and keeps after the Texture Filtering row rebinds.
+    #[test]
+    fn animated_frames_take_a_sky_group_for_every_choice() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, key, slot) = one_lit_wall_with_a_level();
+        let mut framed = level_lit_program(true);
+        framed.frame_images[1] = (0..3).map(|image| Stage::Bitmap { bitmap: map::TagId(0xe000_0042), image }).collect();
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(true)), (slot, framed)].into(),
+            &mut |_| Some(Image::solid([128; 4])), &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        assert_eq!(set.install_sky(&ctx.device, &ctx.queue, &world, None), Ok(0));
+        assert!(set.sky_gaps().is_empty(), "{:?}", set.sky_gaps());
+        let (_, source) = set.lit_batch_pick(1, crate::lighting::Lighting::Dynamic).expect("a group");
+        assert_eq!(source, crate::bundle_world::LightmapSource::Sky);
+        for image in 0..3 {
+            let choice = [None, Some(image), None, None];
+            assert!(set.sky_frame_group(1, slot, Some(key), choice).is_some(), "frame {image}");
+            assert!(set.frame_group(slot, Some(key), choice).is_some(), "retail's frame {image}");
+        }
+        assert!(set.sky_frame_group(1, slot, Some(key), [None, Some(3), None, None]).is_none());
+        assert_eq!(set.sky.as_ref().expect("installed").frames.len(), 3);
+        set.refilter(&ctx.device);
+        assert_eq!(set.sky.as_ref().expect("installed").frames.len(), 3, "a rebind keeps every choice");
+    }
+
+    /// An accumulating pass with animated frames takes no sky group, and
+    /// the log names why.
+    #[test]
+    fn an_accumulating_pass_with_frames_keeps_retails_page() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (world, _, slot) = one_lit_wall_with_a_level();
+        let mut framed = accumulating_lit_program(true);
+        framed.frame_images[1] = (0..2).map(|image| Stage::Bitmap { bitmap: map::TagId(0xe000_0042), image }).collect();
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, framed), (slot, level_lit_program(true))].into(),
+            &mut |_| Some(Image::solid([128; 4])), &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        assert_eq!(set.install_sky(&ctx.device, &ctx.queue, &world, None), Ok(1));
+        assert_eq!(set.sky_gaps(), vec![(0, sky_gap_why(true, true, true))]);
+    }
+
     /// An accumulating material's batches in two clusters, on one page,
     /// take sky groups with each cluster's own draw block, and the frame's
     /// group cache (`gpu::accumulation_key`) keeps them apart: the second
@@ -7646,9 +7767,10 @@ mod tests {
     /// Each reason a lightmap batch takes no sky group is named.
     #[test]
     fn a_sky_gap_names_its_cause() {
-        assert!(sky_gap_why(false, false).contains("no Dynamic arm"));
-        assert!(sky_gap_why(true, true).contains("animated"));
-        assert!(sky_gap_why(true, false).contains("unavailable"));
+        assert!(sky_gap_why(false, false, false).contains("no Dynamic arm"));
+        assert!(sky_gap_why(true, true, true).contains("accumulating"));
+        assert!(sky_gap_why(true, true, false).contains("frames"));
+        assert!(sky_gap_why(true, false, false).contains("unavailable"));
     }
 
     /// The no-bake path (dynamic-live-gi.md, "No bake"): with the sky's sun

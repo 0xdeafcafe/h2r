@@ -3138,8 +3138,14 @@ impl GpuWorld {
                     }
                 }
             };
+            // A frame's images: under Dynamic's sky groups the sky's group
+            // of the choice, so the frame keeps the live light.
             let textures = match selection.frames.get(&batch.material) {
-                Some(&choice) => p.frame_group(batch.material, batch.lightmap, choice).ok_or("world frame group unavailable")?,
+                Some(&choice) => match source {
+                    crate::bundle_world::LightmapSource::Sky => p.sky_frame_group(i, batch.material, batch.lightmap, choice),
+                    _ => p.frame_group(batch.material, batch.lightmap, choice),
+                }
+                .ok_or("world frame group unavailable")?,
                 None => textures,
             };
             let draws = &world.draws[first..last];

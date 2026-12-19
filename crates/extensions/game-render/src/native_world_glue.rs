@@ -2575,11 +2575,16 @@ fn top_rejections(refused: &Refused) -> Vec<(String, usize)> {
 /// draw natively, then one line per reason the rest stay on the guest,
 /// most parts first, with a material that has it.
 /// The tag name of material `material`'s shader, else its index.
+/// A material's shader tag name for the log; a shader-level slot
+/// (`native_render::world::level_material`) is named by its base material
+/// and level.
 fn shader_name<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, shaders: &[TagId], material: u16) -> String {
-    shaders
-        .get(usize::from(material))
+    let (base, level) = native_render::world::material_level(material).unwrap_or((material, 0));
+    let name = shaders
+        .get(usize::from(base))
         .and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone()))
-        .unwrap_or_else(|| format!("material {material}"))
+        .unwrap_or_else(|| format!("material {base}"));
+    if level == 0 { name } else { format!("{name} (level {level})") }
 }
 
 fn log_coverage<R: std::io::Read + std::io::Seek>(

@@ -85,15 +85,22 @@ light and the night hemisphere (`NightShare`, `SkyFollow::with_night`;
 ## Gaps
 
 Every lit surface takes Dynamic's stage, or is logged once, by its
-shader's name, as a gap (`logging::gap!` in
+shader's name (a shader-level slot as its base shader and level, `world::material_level`), as a gap (`logging::gap!` in
 `native_world_glue::load_ready`; Studio's World lists the same lines in its
 `refused`, `level_world::GameWorld`). Under Dynamic a gap draws its
 retail light.
 
 | Gap | Why | Where |
 |---|---|---|
-| A lightmap batch with no sky group | its lightmap stage has no arm, it binds animated frames, or its binding is unavailable | `ProgramSet::sky_gaps`, `program::sky_gap_why` |
+| A lightmap batch with no sky group | its lightmap stage has no arm, it binds animated frames in a pass that reads the accumulation target, a choice of its frames does not bind, or its binding is unavailable | `ProgramSet::sky_gaps`, `program::sky_gap_why` |
 | A per-vertex lit placement (implementation 1) | its pass reads the baked vertex colour, not a lightmap stage | `level_world::vertex_lit_materials` |
+
+A material with animated bitmap frames (Colossus's level-1 and level-2
+passes) takes a sky group for every choice of frame images, per cluster
+(`ProgramSet::install_sky`, `SkyBatches::frames`); the draw binds the
+choice's sky group where the batch draws the sky (`ProgramSet::sky_frame_group`
+in `gpu.rs`), and the Texture Filtering row rebinds them with the rest
+(`ProgramSet::refilter`). It takes them only when every choice binds.
 
 A batch whose pass reads the texture accumulation target is bound per
 frame; the frame's group cache is keyed by the batch's whole binding

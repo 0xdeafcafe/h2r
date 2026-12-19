@@ -467,21 +467,26 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 | The clock: `game_seconds(tick)` (30 ticks a second) | `sim-core/src/water.rs`; `water::sim::time_at` is what the water stage reads |
 | The wave maths: `signed`, `displacement_texel`, `Wave`, `displace` (the vertex stage's, one source; `water::reference` re-exports it) | `sim-core/src/water.rs` |
 | A look's wave values and a displacement array read on the CPU (`WaveLook`, `Texels`: bilinear within a slice, two slices mixed, as `water_array`) | `sim-core/src/water.rs` |
-| The query: `WaveSurfaces::sample(position, tick)` gives the surface height and normal; `Bodies::depth` how far a point is under it | `sim-core/src/water.rs` |
+| The query: `WaveSurfaces::sample(position, tick)` gives the surface height and normal; `sample_under` the same only for a point under the surface, returning before the normal's four extra height taps for a dry point (with several bodies held it filters the full sample, so the nearest body is chosen as `sample` chooses it); `Bodies::depth` how far a point is under it | `sim-core/src/water.rs` |
 | The seam: `sim_core::water::bodies()`, the level's bodies; a game's loader registers, a map change clears | `native_render::water::sim::register` builds a body from a water pack and its texture pack; `native_world_glue` calls it beside `h3_render::water::install` |
 
-Registration consumes the body through `WaveBody::indexed`. Large sheets
-keep an XY grid of candidate triangles in source order (`sim-core/src/water/grid.rs`).
+Registration consumes the body through `WaveBody::indexed`, which indexes each
+sheet (`Index` in `sim-core/src/water/grid.rs`). Every sheet keeps its corners' XY
+bounds, widened by a thousandth of the span plus 0.01 world units: a point
+off them has no candidate, far enough out that no weight can meet the edge
+tolerance, so an object away from the water walks no triangles. Large sheets
+also keep an XY grid of candidate triangles in source order (`sim-core/src/water/grid.rs`).
 A cell excludes a triangle only when a barycentric weight cannot meet the
 query's edge tolerance anywhere in the cell.
 
 The centre and each normal tap
-look up their own cell. Small sheets, heavily overlapping sheets and queries
-outside the index range use the full walk.
+look up their own cell. Small sheets and heavily overlapping sheets
+have no grid, and a point inside the bounds walks the whole sheet; a sheet
+with a non-finite corner has no bounds.
 
 The query takes the triangle of the surface holding the point's x and y (of several, the one whose height is nearest its z), mixes its corners' uv, amplitude, depth and shape coordinates, and adds the displaced rise times the normal's z to the surface's height. The normal is the slope of that height 0.05 world units either side. The forward and side shifts the vertex stage also makes do not change a point's height to first order and are left out; the painted global shape is read from its map as the shader does.
 
-The buoyancy step reads `Bodies`: `sim_objects::buoyancy::step_in(bodies, tick, floater, position, motion, dt, gravity)` takes each of a floating body's eight points (the corners of its water box) and, under the surface at the game tick, adds a push along the wave's normal of `mass / 8 / density * min(depth / box height, 1) * gravity` and a drag against the point's velocity, as a change of linear and angular velocity (the torque over a box's inertia).
+The buoyancy step reads `Bodies`: `sim_objects::buoyancy::step_in(bodies, tick, floater, position, motion, dt, gravity)` takes each of a floating body's eight points (the corners of its water box), reads each with `Bodies::sample_under` (a dry corner costs one height query) and, under the surface at the game tick, adds a push along the wave's normal of `mass / 8 / density * min(depth / box height, 1) * gravity` and a drag against the point's velocity, as a change of linear and angular velocity (the torque over a box's inertia).
 
 The values come from the object's own definition through `sim_objects::object_floats` (the order: a game's `FloaterSource` that claims the definition's format; a claimed definition that gives no valid values has no lift, `Source::Unlifted`, the neutral box at density 1000, so it takes drag and stands on the bottom; only a format no source claims takes the named neutral default, logged once per definition): Halo 3's `vehi` extension ([vehicles.md](../../games/h3/vehicles.md), "Buoyancy"), `bipd`, `bloc`, `scen`, `mach`, `weap` and `eqip` extensions (`h3_sim::water`; [objects.md](../../games/h3/objects.md), "Buoyancy"), Halo 1's `phys` (`h1_sim::floats`: density over `water_density`, `water_depth` the box height, `water_friction` the drag; a Halo 1 biped, weapon, equipment, garbage, scenery or crate has no water term, so the source answers a box at density 1e9 with no drag, [Water](../../games/h1/physics.md#water)), and for a Halo 2 definition, which has no water field in `obje`, `phmo` or `vehc`, the base source `sim_objects::phmo_floats::Halo2Floats` (always registered, `FloaterSources::base`), which computes the values from the definition's physics model: density is the bodies' mass (kilograms) over the volume of their shapes (spheres, pills, boxes, convex polyhedra, through lists, MOPPs and type 6 shapes) in cubic world units (1 wu = 3.048 m) over water's 28,316.85 (1000 kg/m^3), floored at 0.05; the box is the bounds of the heaviest body's shapes and the bodies on its node; the drag is the kind's neutral drag. Retail densities are 0.23 for the Warthog, Ghost, Spectre and crates, 0.05 for small gear and 0.35 for the tanks, so every vehicle and crate floats and no per-class override exists ([the table](../notes/2026-12-10-halo-2-phmo-densities.md)).
 

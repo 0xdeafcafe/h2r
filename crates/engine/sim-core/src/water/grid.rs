@@ -69,6 +69,59 @@ fn axis(s: &WaveSurface, dim: usize) -> Option<Axis> {
     Some(cuts)
 }
 
+/// A sheet's broad phase: its XY bounds, widened by [`margin`], and the
+/// grid when the sheet is big enough for one. A point off the bounds has
+/// no candidate (the common buoyancy query: an object away from the
+/// water), so it costs four compares instead of a walk of every triangle
+/// in an edge bin or, on a sheet with no grid, the whole sheet.
+pub(super) struct Index {
+    bounds: Option<[f32; 4]>,
+    grid: Option<Grid>,
+}
+
+/// How far past a sheet's corners a point can still pass the narrow test.
+/// A point `d` outside the corners' box has an exact weight at most
+/// `-d / (2 * span)`, so a margin of a thousandth of the span puts the weight
+/// at `-5e-4` or less, fifty times past [`EDGE`]. The fixed part covers a
+/// sheet with no extent on an axis.
+fn margin(lo: f32, hi: f32) -> f32 {
+    (hi - lo) * 1e-3 + 1e-2
+}
+
+fn bounds(s: &WaveSurface) -> Option<[f32; 4]> {
+    let mut b = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    for t in &s.triangles {
+        for &k in t {
+            let p = s.corners.get(k as usize)?.position;
+            if !(p[0].is_finite() && p[1].is_finite()) {
+                return None; // the walk decides non-finite sheets
+            }
+            b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+        }
+    }
+    if b[0] > b[2] {
+        return None;
+    }
+    let (mx, my) = (margin(b[0], b[2]), margin(b[1], b[3]));
+    Some([b[0] - mx, b[1] - my, b[2] + mx, b[3] + my])
+}
+
+impl Index {
+    pub(super) fn new(s: &WaveSurface) -> Self {
+        Self { bounds: bounds(s), grid: Grid::new(s) }
+    }
+
+    /// The triangles that can hold `(x, y)`, in source order.
+    pub(super) fn candidates<'a>(&'a self, s: &'a WaveSurface, x: f32, y: f32) -> &'a [Triangle] {
+        if let Some([x0, y0, x1, y1]) = self.bounds
+            && (x < x0 || x > x1 || y < y0 || y > y1)
+        {
+            return &[];
+        }
+        self.grid.as_ref().and_then(|g| g.candidates(x, y)).unwrap_or(&s.triangles)
+    }
+}
+
 pub(super) struct Grid {
     x: Axis,
     y: Axis,
