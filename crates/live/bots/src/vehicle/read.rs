@@ -572,7 +572,7 @@ fn sight_all(
                 seat: seat as u16,
                 role: s.role,
             },
-            crate::guest::player_machine(m, p.addr)?,
+            crate::guest::player_key(m, &p)?,
         );
     }
     Ok(())

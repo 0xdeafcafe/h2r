@@ -343,9 +343,45 @@ pub fn player_machine(m: &dyn GuestMemory, p: u32) -> R<[u8; 6]> {
     Ok(id)
 }
 
-/// Whether player `p` is the phantom on this machine.
+/// The first two bytes of a local seat's key ([`local_seat_key`]), which no
+/// phantom's machine id (`phantom::MACHINE_PREFIX`) shares.
+pub const LOCAL_SEAT_PREFIX: [u8; 2] = [0x10, 0xca];
+
+/// Brains find local players by seat, not by machine
+/// ([`set_local_seat_keys`]).
+static LOCAL_SEAT_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The key a brain playing local seat `user` (the controller port,
+/// player `+0x28`) finds its player by while [`set_local_seat_keys`] is
+/// on. Split screen's players share one machine id, so the machine can't
+/// tell them apart (`player.bot` on any seat,
+/// docs/extensions/agent/agent-api-sim.md, "`player.bot`").
+pub fn local_seat_key(user: u8) -> [u8; 6] {
+    [LOCAL_SEAT_PREFIX[0], LOCAL_SEAT_PREFIX[1], 0, 0, 0, user]
+}
+
+/// Makes every local player (one with a local user) key as
+/// [`local_seat_key`] of its user, not as its machine; a remote player
+/// keys as its machine either way.
+pub fn set_local_seat_keys(on: bool) {
+    LOCAL_SEAT_KEYS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Player `p`'s key, which a brain finds itself by: its machine id, or
+/// for a local player while [`set_local_seat_keys`] is on its seat's.
+pub fn player_key(m: &dyn GuestMemory, p: &players::Player) -> R<[u8; 6]> {
+    if LOCAL_SEAT_KEYS.load(std::sync::atomic::Ordering::Relaxed) {
+        let user = p.local_user(m)?;
+        if (0..4).contains(&user) {
+            return Ok(local_seat_key(user as u8));
+        }
+    }
+    player_machine(m, p.addr)
+}
+
+/// Whether player `p` is the brain's own ([`player_key`]).
 pub(crate) fn is(m: &dyn GuestMemory, p: &players::Player, machine: [u8; 6]) -> R<bool> {
-    Ok(player_machine(m, p.addr)? == machine)
+    Ok(player_key(m, p)? == machine)
 }
 
 /// What the phantom sees in a multiplayer game: itself and the other
@@ -445,7 +481,7 @@ impl Roster {
             }
             let id = u32::from(handle.index());
             let team = i16::from(p.team(m)?);
-            let machine = player_machine(m, p.addr)?;
+            let machine = player_key(m, &p)?;
             let living = living_unit(m, &p)?;
             let unit = match living {
                 Some(_) => p.unit(m)?,

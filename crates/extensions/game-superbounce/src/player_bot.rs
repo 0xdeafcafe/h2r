@@ -1,5 +1,6 @@
-//! `player.bot`: hand `player.0`, the local human seat, to a Clanker brain
-//! for benchmarks and spectating, and back (docs/extensions/agent/agent-api-sim.md,
+//! `player.bot`: hand a local human seat (`player.0` by default, any seat
+//! of a split-screen game) to a Clanker brain for benchmarks, spectating
+//! and split-screen tests, and back (docs/extensions/agent/agent-api-sim.md,
 //! "`player.bot`: a Clanker plays the player's seat").
 //!
 //! The brain is the one phantoms run ([`bots::Brain`]), with the
@@ -9,10 +10,12 @@
 //! only holds the pad.
 //!
 //! It plays through the pad tap ([`crate::superbounce_assist::AssistTap`],
-//! the one `player.goto` drives): at each read of the first controller
-//! the tap calls [`pad_read`], which finds the seat on that port in a
-//! multiplayer game, samples the brain once per game tick (its view read
-//! from guest memory by the seat's machine id, as a phantom's is) and
+//! the one `player.goto` drives): at each read of a driven seat's
+//! controller the tap calls [`pad_read`], which finds the seat on that
+//! port in a multiplayer game, samples the brain once per game tick (its
+//! view read from guest memory by the seat's key,
+//! [`bots::guest::local_seat_key`]: split screen's seats share one machine
+//! id, so the brain can't find itself by machine as a phantom does) and
 //! gives the game the brain's pad in place of the one held. In a
 //! campaign level the brain fights the level's AI (`bots::coop`'s actor
 //! read, the seat played alone: [`bots::coop::set_solo`]) and, with a
@@ -23,7 +26,7 @@
 //! `player.goto` asks for it ([`crate::player_goto::nav_for`]), so the
 //! brain has it with no phantom in the game.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use agent::{Access, GameCtx};
@@ -37,8 +40,11 @@ use guest_layout::view::players;
 use input::gamepad::Gamepad;
 use serde_json::Value;
 
-/// The controller port whose pad the brain holds: the first local player.
+/// The controller port `player.bot` drives by default: the first local
+/// player.
 pub const PORT: u32 = crate::superbounce_assist::PORT;
+/// The local seats (controller ports) a brain can hold.
+pub const SEATS: usize = 4;
 /// A real stick this far from centre (either way, either axis) is a press.
 pub const STICK_PRESS: i16 = i16::MAX / 2;
 /// A real face button or trigger this far down is a press.
@@ -140,7 +146,8 @@ pub fn ask_for(p: &BotParams) -> Result<Ask, String> {
 pub struct View {
     /// The game's tick.
     pub tick: u32,
-    /// The seat's machine id, which the brain finds its player by.
+    /// The seat's key ([`bots::guest::local_seat_key`]), which the brain
+    /// finds its player by.
     pub machine: [u8; 6],
     /// The seat's name, which its personality is hashed from.
     pub name: String,
@@ -155,11 +162,12 @@ pub struct View {
 /// The name a seat with none plays under.
 pub const NO_NAME: &str = "Player";
 
-/// The seat on [`PORT`] in a multiplayer or campaign game: `Ok(None)`
-/// with no such game or seat (menus, a load), `Err` when the brain can't
-/// play it: another listed player shares its machine (split screen), and
-/// the brain, which finds itself by machine, can't tell them apart.
-pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
+/// The seat on controller `port` in a multiplayer or campaign game:
+/// `Ok(None)` with no such game or seat (menus, a load). The brain finds
+/// it by its seat's key, which every local player keys as while a seat
+/// is driven ([`bots::guest::set_local_seat_keys`]), so a split-screen
+/// seat, whose machine the others share, is played like any other.
+pub fn view(m: &dyn GuestMemory, port: u32) -> Result<Option<View>, String> {
     let campaign = match bots::guest::game_mode(m) {
         Some(bots::guest::MODE_MULTIPLAYER) => false,
         Some(bots::guest::MODE_CAMPAIGN) => true,
@@ -168,36 +176,21 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
     let Some(tick) = bots::guest::game_tick(m) else {
         return Ok(None);
     };
-    let read = || -> Result<Option<([u8; 6], String, usize, players::Player)>, guest_layout::memory::MemFault> {
+    let read = || -> Result<Option<(String, players::Player)>, guest_layout::memory::MemFault> {
         let Some(array) = players::array(m)? else {
             return Ok(None);
         };
-        let mut seat = None;
-        let mut machines = Vec::new();
         for entry in array.live_iter(m, 16)? {
             let (_, p) = entry?;
-            if !p.listed(m)? {
-                continue;
+            if p.listed(m)? && p.local_user(m)? == port as i16 {
+                return Ok(Some((p.name(m).unwrap_or_default(), p)));
             }
-            let machine = p.machine(m)?;
-            if p.local_user(m)? == PORT as i16 && seat.is_none() {
-                seat = Some((machine, p.name(m).unwrap_or_default(), p));
-            }
-            machines.push(machine);
         }
-        Ok(seat.map(|(machine, name, player)| {
-            let sharing = machines.iter().filter(|x| **x == machine).count();
-            (machine, name, sharing, player)
-        }))
+        Ok(None)
     };
+    let machine = bots::guest::local_seat_key(port as u8);
     match read() {
-        Ok(Some((machine, name, sharing, player))) => {
-            if sharing > 1 {
-                return Err(format!(
-                    "player.0 shares its machine with {} other local player(s) (split screen)",
-                    sharing - 1
-                ));
-            }
+        Ok(Some((name, player))) => {
             let name = if name.trim().is_empty() {
                 NO_NAME.to_owned()
             } else {
@@ -241,6 +234,32 @@ pub fn pressed(pad: &Gamepad) -> bool {
             .any(|&v| v.unsigned_abs() >= STICK_PRESS as u16)
 }
 
+/// What press `pad` holds, for the status of a seat it handed back
+/// (`a`, `right_trigger`, `left_stick`, ...; the first found, buttons
+/// first); `None` with no press.
+pub fn press_of(pad: &Gamepad) -> Option<String> {
+    const BUTTONS: [(u16, &str); 8] = [
+        (0x0001, "dpad_up"),
+        (0x0002, "dpad_down"),
+        (0x0004, "dpad_left"),
+        (0x0008, "dpad_right"),
+        (0x0010, "start"),
+        (0x0020, "back"),
+        (0x0040, "left_thumb"),
+        (0x0080, "right_thumb"),
+    ];
+    const ANALOG: [&str; 8] = ["a", "b", "x", "y", "black", "white", "left_trigger", "right_trigger"];
+    let stick = |x: i16, y: i16| x.unsigned_abs().max(y.unsigned_abs()) >= STICK_PRESS as u16;
+    BUTTONS
+        .iter()
+        .find(|(bit, _)| pad.buttons.0 & bit != 0)
+        .map(|(_, name)| *name)
+        .or_else(|| (0..8).find(|&i| pad.analog[i] >= BUTTON_PRESS).map(|i| ANALOG[i]))
+        .or_else(|| stick(pad.thumb_lx, pad.thumb_ly).then_some("left_stick"))
+        .or_else(|| stick(pad.thumb_rx, pad.thumb_ry).then_some("right_stick"))
+        .map(str::to_owned)
+}
+
 /// The brain for a seat named `name`: a phantom's, its personality from
 /// the name ([`bots::name_profile::NameProfile::for_name`], seeded by it
 /// too, so the same name plays the same way).
@@ -257,12 +276,14 @@ pub fn brain(ask: Ask, name: &str) -> Box<dyn PadSource> {
 #[derive(Clone, Copy)]
 struct Hooks {
     make: fn(Ask, &str) -> Box<dyn PadSource>,
-    view: fn(&dyn GuestMemory) -> Result<Option<View>, String>,
+    view: fn(&dyn GuestMemory, u32) -> Result<Option<View>, String>,
 }
 
 const GAME: Hooks = Hooks { make: brain, view };
 
 struct Seat {
+    /// The controller port it plays.
+    port: u32,
     ask: Ask,
     hooks: Hooks,
     source: Option<Box<dyn PadSource>>,
@@ -286,8 +307,9 @@ struct Seat {
 }
 
 impl Seat {
-    fn new(ask: Ask, hooks: Hooks) -> Seat {
+    fn new(port: u32, ask: Ask, hooks: Hooks) -> Seat {
         Seat {
+            port,
             ask,
             hooks,
             source: None,
@@ -306,7 +328,7 @@ impl Seat {
 
     /// Out of a game: the brain's input stream ends.
     fn idle(&mut self) {
-        solo(None);
+        solo(self.port, None);
         if std::mem::take(&mut self.driving)
             && let Some(s) = &mut self.source
         {
@@ -342,13 +364,14 @@ impl Seat {
         } else {
             "multiplayer"
         });
-        solo(v.campaign.then_some(v.machine));
+        solo(self.port, v.campaign.then_some(v.machine));
         let (ask, make) = (self.ask, self.hooks.make);
         if self.source.is_none() {
             // A new brain has no order yet.
             self.issued = None;
         }
-        let source = self.source.get_or_insert_with(|| make(ask, &v.name));
+        let personality = personality(&v.name, self.port);
+        let source = self.source.get_or_insert_with(|| make(ask, &personality));
         if let Some(r) = &mut self.route {
             let firing =
                 self.pad.analog(input::gamepad::AnalogButton::RightTrigger) >= BUTTON_PRESS;
@@ -407,6 +430,9 @@ struct Books {
     /// Ticks played since it was turned on.
     ticks: u64,
     off: Option<String>,
+    /// The press that handed the seat back (`off: "pad"`), as [`press_of`]
+    /// says it.
+    press: Option<String>,
     /// The last ask, for the status once off.
     last: Ask,
     /// The route as it stood when the seat was handed back.
@@ -415,37 +441,63 @@ struct Books {
     generation: u64,
 }
 
-static BOOKS: Mutex<Books> = Mutex::new(Books {
-    seat: None,
-    ticks: 0,
-    off: None,
-    last_route: None,
-    generation: 0,
-    last: Ask {
-        skill: Skill::Normal,
-        style: Style::Normal,
-        engage: true,
-    },
-});
-/// The brain has the seat: the tap's one check when it hasn't.
-static ON: AtomicBool = AtomicBool::new(false);
+impl Books {
+    const EMPTY: Books = Books {
+        seat: None,
+        ticks: 0,
+        off: None,
+        press: None,
+        last_route: None,
+        generation: 0,
+        last: Ask {
+            skill: Skill::Normal,
+            style: Style::Normal,
+            engage: true,
+        },
+    };
+}
+
+/// Each local seat's books, by controller port.
+static BOOKS: [Mutex<Books>; SEATS] = [const { Mutex::new(Books::EMPTY) }; SEATS];
+/// The seats a brain has, a bit a port: the tap's one check when none.
+static ON: AtomicU8 = AtomicU8::new(0);
 /// A cutscene holds the player (`cinematic_start` to `cinematic_stop`,
 /// `engine::hs_runtime::on_cinematic`): the route counts no stall.
 static CINEMATIC: AtomicBool = AtomicBool::new(false);
 
-/// Whether the brain has `player.0`'s pad.
+/// Whether a brain has any local seat's pad.
 pub fn active() -> bool {
-    ON.load(Ordering::Relaxed)
+    ON.load(Ordering::Relaxed) != 0
 }
 
-fn turn_on_with(ask: Ask, hooks: Hooks, route: Option<route::Route>) {
-    let mut b = lock(&BOOKS);
+/// Whether a brain has controller `port`'s pad.
+pub fn active_on(port: u32) -> bool {
+    (port as usize) < SEATS && ON.load(Ordering::Relaxed) & (1 << port) != 0
+}
+
+/// The books of controller `port` (a port past the seats has none).
+fn books(port: u32) -> Option<MutexGuard<'static, Books>> {
+    BOOKS.get(port as usize).map(lock)
+}
+
+/// The name the brain on `port`'s personality is hashed from: the seat's
+/// own, told apart by seat past the first, as split screen's seats can
+/// share one.
+pub fn personality(name: &str, port: u32) -> String {
+    match port {
+        0 => name.to_owned(),
+        p => format!("{name} ({})", p + 1),
+    }
+}
+
+fn turn_on_with(port: u32, ask: Ask, hooks: Hooks, route: Option<route::Route>) {
+    let Some(mut b) = books(port) else { return };
     let same = b.seat.as_ref().is_some_and(|s| s.ask == ask);
     if !same || route.is_some() {
         b.generation = b.generation.wrapping_add(1);
     }
     if !same {
-        b.seat = Some(Seat::new(ask, hooks));
+        b.seat = Some(Seat::new(port, ask, hooks));
         b.ticks = 0;
     }
     if let (Some(r), Some(seat)) = (route, b.seat.as_mut()) {
@@ -459,52 +511,74 @@ fn turn_on_with(ask: Ask, hooks: Hooks, route: Option<route::Route>) {
     }
     b.last = ask;
     b.off = None;
+    b.press = None;
     b.last_route = None;
-    ON.store(true, Ordering::Relaxed);
+    bots::guest::set_local_seat_keys(true);
+    ON.fetch_or(1 << port, Ordering::Relaxed);
 }
 
-/// Hands the seat to the brain (a new ask starts a new brain).
-pub fn turn_on(ask: Ask) {
-    turn_on_with(ask, GAME, None);
+/// Hands seat `port` to the brain (a new ask starts a new brain).
+pub fn turn_on(port: u32, ask: Ask) {
+    turn_on_with(port, ask, GAME, None);
 }
 
 /// Hands the seat to the brain with a route to walk (it replaces the
 /// one it walks, if any).
-pub fn turn_on_route(ask: Ask, route: route::Route) {
-    turn_on_with(ask, GAME, Some(route));
+pub fn turn_on_route(port: u32, ask: Ask, route: route::Route) {
+    turn_on_with(port, ask, GAME, Some(route));
 }
 
-/// Tells the bots which campaign seat a brain plays alone, when that
-/// changes.
-fn solo(machine: Option<[u8; 6]>) {
-    if bots::coop::solo() != machine {
-        bots::coop::set_solo(machine);
+/// Each seat's key while a brain plays it alone in a campaign.
+static SOLO: Mutex<[Option<[u8; 6]>; SEATS]> = Mutex::new([None; SEATS]);
+
+/// Tells the bots which campaign seats brains play alone, when seat
+/// `port`'s changes.
+fn solo(port: u32, key: Option<[u8; 6]>) {
+    let mut s = lock(&SOLO);
+    let Some(slot) = s.get_mut(port as usize) else { return };
+    if *slot != key {
+        *slot = key;
+        let seats: Vec<[u8; 6]> = s.iter().flatten().copied().collect();
+        bots::coop::set_solo(&seats);
     }
 }
 
-/// Hands the seat back, saying why.
-pub fn turn_off(why: &str) {
-    let mut b = lock(&BOOKS);
-    off(&mut b, why);
+/// Hands seat `port` back, saying why.
+pub fn turn_off(port: u32, why: &str) {
+    if let Some(mut b) = books(port) {
+        off(&mut b, port, why);
+    }
 }
 
-fn off(b: &mut Books, why: &str) {
+/// Hands every seat back, saying why.
+pub fn turn_off_all(why: &str) {
+    for port in 0..SEATS as u32 {
+        if active_on(port) {
+            turn_off(port, why);
+        }
+    }
+}
+
+fn off(b: &mut Books, port: u32, why: &str) {
     if let Some(seat) = b.seat.take() {
         b.off = Some(why.to_owned());
         b.last_route = seat.route.as_ref().map(route::Route::status);
     }
-    solo(None);
-    ON.store(false, Ordering::Relaxed);
+    solo(port, None);
+    if ON.fetch_and(!(1 << port), Ordering::Relaxed) & !(1 << port) == 0 {
+        bots::guest::set_local_seat_keys(false);
+    }
 }
 
-/// Where the seat stands.
-pub fn status() -> BotStatus {
-    snapshot(&lock(&BOOKS))
+/// Where seat `port` stands.
+pub fn status(port: u32) -> BotStatus {
+    books(port).map_or_else(BotStatus::default, |b| snapshot(&b, port))
 }
 
-fn snapshot(b: &Books) -> BotStatus {
+fn snapshot(b: &Books, port: u32) -> BotStatus {
     let ask = b.seat.as_ref().map_or(b.last, |s| s.ask);
     BotStatus {
+        player: port,
         on: b.seat.is_some(),
         driving: b.seat.as_ref().is_some_and(|s| s.driving),
         difficulty: skill_name(ask.skill).into(),
@@ -513,6 +587,7 @@ fn snapshot(b: &Books) -> BotStatus {
         name: b.seat.as_ref().and_then(|s| s.name.clone()),
         ticks: b.ticks,
         off: b.off.clone(),
+        press: b.press.clone(),
         game: b.seat.as_ref().and_then(|s| s.game).map(str::to_owned),
         route: match &b.seat {
             Some(s) => s.route.as_ref().map(route::Route::status),
@@ -532,36 +607,37 @@ fn snapshot(b: &Books) -> BotStatus {
     }
 }
 
-/// At a read of [`PORT`]'s pad (the tap): `real` is what the player
-/// holds. The pad to give the game in its place, or `None` to let the
+/// At a read of controller `port`'s pad (the tap): `real` is what the
+/// player holds. The pad to give the game in its place, or `None` to let the
 /// real one through: the brain is off, there is no multiplayer or
 /// campaign game, or the press in `real` has just handed the seat back.
-pub fn pad_read(real: &Gamepad, m: &dyn GuestMemory) -> Option<Gamepad> {
-    if !active() {
+pub fn pad_read(port: u32, real: &Gamepad, m: &dyn GuestMemory) -> Option<Gamepad> {
+    if !active_on(port) {
         return None;
     }
-    let mut b = lock(&BOOKS);
+    let mut b = books(port)?;
     let seat = b.seat.as_mut()?;
-    let v = match (seat.hooks.view)(m) {
+    let v = match (seat.hooks.view)(m, port) {
         Ok(Some(v)) => v,
         Ok(None) => {
             seat.idle();
             return None;
         }
         Err(why) => {
-            off(&mut b, &why);
+            off(&mut b, port, &why);
             return None;
         }
     };
     if pressed(real) {
-        off(&mut b, "pad");
+        b.press = press_of(real);
+        off(&mut b, port, "pad");
         return None;
     }
     if seat.route.as_ref().is_some_and(|r| r.direct)
         && let (Some(old), Some(new)) = (&seat.map, &v.map)
         && old != new
     {
-        off(&mut b, "map_changed");
+        off(&mut b, port, "map_changed");
         return None;
     }
     let fresh = seat.tick != Some(v.tick);
@@ -571,7 +647,7 @@ pub fn pad_read(real: &Gamepad, m: &dyn GuestMemory) -> Option<Gamepad> {
         .as_ref()
         .and_then(|r| r.handback(seat.ask.engage))
     {
-        off(&mut b, why);
+        off(&mut b, port, why);
     }
     if fresh {
         b.ticks += 1;
@@ -587,11 +663,11 @@ pub fn pad_read(real: &Gamepad, m: &dyn GuestMemory) -> Option<Gamepad> {
 pub fn follow_setting(store: &settings::Store) {
     let key = crate::setting_defs::PLAYER_BOT.key;
     if store.handle::<bool>(key).get() {
-        turn_on(Ask::default());
+        turn_on(PORT, Ask::default());
     }
     store.on_change(key, |v| match v {
-        settings::Value::Bool(true) => turn_on(Ask::default()),
-        _ if active() => turn_off("setting"),
+        settings::Value::Bool(true) => turn_on(PORT, Ask::default()),
+        _ if active_on(PORT) => turn_off(PORT, "setting"),
         _ => {}
     });
 }
@@ -698,33 +774,37 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     } else {
         serde_json::from_value(v).map_err(|e| invalid(format!("{}: {e}", wire::BOT)))?
     };
+    let port = p.player.unwrap_or(PORT);
+    if port as usize >= SEATS {
+        return Err(invalid(format!("{}: player {port}: a local seat, 0 to 3", wire::BOT)));
+    }
     match want(&p).map_err(|e| invalid(format!("{}: {e}", wire::BOT)))? {
         Want::Read => {}
         Want::Off => {
-            if active() {
-                turn_off("agent");
+            if active_on(port) {
+                turn_off(port, "agent");
             }
         }
         Want::On(ask, route_ask) => {
             if !crate::superbounce_assist::tapped() {
                 return Err(unavailable(
                     "the pad tap is not in place (the superbounce-assist feature is off), so \
-                     player.0 can't be driven",
+                     no seat can be driven",
                 ));
             }
-            if crate::player_goto::running() {
+            if port == PORT && crate::player_goto::running() {
                 return Err(invalid(
                     "a player.goto drive holds player.0; player.goto_cancel stops it",
                 ));
             }
-            if crate::superbounce_verify::drives_pad() {
+            if port == PORT && crate::superbounce_verify::drives_pad() {
                 return Err(invalid(
                     "a superbounce.verify batch is driving player.0; superbounce.verify_cancel stops it",
                 ));
             }
-            ctx.read_guest(view)?.map_err(unavailable)?;
+            ctx.read_guest(|m| view(m, port))?.map_err(unavailable)?;
             match route_ask {
-                None => turn_on(ask),
+                None => turn_on(port, ask),
                 Some(r) => {
                     let legs = ctx
                         .read_guest(|m| agent::campaign_route::resolve(m, &r.ways))?
@@ -732,17 +812,17 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
                     let legs = legs.into_iter().map(route::Leg::from_resolved).collect();
                     let mut route = route::Route::new(legs, r.looped, r.within, r.window);
                     route.direct = p.to.is_some();
-                    turn_on_route(ask, route);
+                    turn_on_route(port, ask, route);
                 }
             }
         }
     }
-    let reply = || serde_json::to_value(status()).expect("player.bot serialises");
+    let reply = || serde_json::to_value(status(port)).expect("player.bot serialises");
     let wait = p.wait_ticks.unwrap_or(0);
     if wait == 0 {
         return Ok(reply());
     }
-    let Some((generation, started)) = pending_route() else {
+    let Some((generation, started)) = pending_route(port) else {
         return Ok(reply());
     };
     // Read only the host's route book. In an accelerated game the seat
@@ -750,7 +830,9 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     let since = timeline::host_clock::Instant::now();
     ctx.defer_host_wall(std::time::Duration::from_secs(60), move || {
         let result = {
-            let b = lock(&BOOKS);
+            let Some(b) = books(port) else {
+                return Some(Err(unavailable("no such seat")));
+            };
             if b.generation != generation {
                 return Some(Err(unavailable("another drive replaced this route")));
             }
@@ -760,7 +842,7 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
             {
                 return None;
             }
-            snapshot(&b)
+            snapshot(&b, port)
         };
         Some(Ok(
             serde_json::to_value(result).expect("player.bot serialises")
@@ -769,8 +851,8 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     Ok(Value::Null)
 }
 
-fn pending_route() -> Option<(u64, u64)> {
-    let b = lock(&BOOKS);
+fn pending_route(port: u32) -> Option<(u64, u64)> {
+    let b = books(port)?;
     running_route(&b).then_some((b.generation, b.ticks))
 }
 

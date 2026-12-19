@@ -1201,11 +1201,12 @@ impl AssistTap {
             }
             return;
         }
-        // A Clanker playing the player's seat (player_bot.rs) gives the
-        // pad, until a real press in it hands the seat back.
+        // A Clanker playing a local seat (player_bot.rs; any seat of a
+        // split-screen game) gives its pad, until a real press in it hands
+        // the seat back.
         if status == 0
-            && self.ports.get(&handle) == Some(&PORT)
-            && crate::player_bot::active()
+            && let Some(&port) = self.ports.get(&handle)
+            && crate::player_bot::active_on(port)
             && let Some(m) = memory
         {
             let raw: &[u8; Gamepad::SIZE] = (&packet[4..])
@@ -1214,8 +1215,12 @@ impl AssistTap {
             // What the player holds, not what the agent's steps made of it: the
             // agent's own presses (`h2 bots test`'s driver) are not the player's.
             let held = agent::live_pad(handle).unwrap_or_else(|| Gamepad::from_bytes(raw));
-            if let Some(pad) = crate::player_bot::pad_read(&held, &Mem(m)) {
+            if let Some(pad) = crate::player_bot::pad_read(port, &held, &Mem(m)) {
                 packet[4..].copy_from_slice(&pad.to_bytes());
+                if port != PORT {
+                    // The superbounce assist is the first seat's alone.
+                    return;
+                }
                 publish_crouch(None);
                 if self.live || self.latch.0 {
                     self.release();

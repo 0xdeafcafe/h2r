@@ -487,7 +487,7 @@ fn goto(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
             "a superbounce.verify batch is driving player.0; superbounce.verify_cancel stops it",
         ));
     }
-    if crate::player_bot::active() {
+    if crate::player_bot::active_on(crate::player_bot::PORT) {
         return Err(invalid(
             "a Clanker brain plays player.0; player.bot {\"on\": false} hands it back",
         ));

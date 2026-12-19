@@ -1,10 +1,10 @@
-//! `player.bot`: hand `player.0`, the local human seat, to a Clanker brain
+//! `player.bot`: hand a local human seat (`player.0` by default), to a Clanker brain
 //! and back (docs/extensions/agent/agent-api-sim.md, "`player.bot`: a Clanker plays
 //! the player's seat"; the glue is `game::player_bot`). Wire types only.
 
 use serde::{Deserialize, Serialize};
 
-/// `player.bot`: turn the brain on or off for `player.0`. An act.
+/// `player.bot`: turn the brain on or off for a local seat. An act.
 pub const BOT: &str = "player.bot";
 
 /// The methods above.
@@ -14,6 +14,10 @@ pub const ALL: &[&str] = &[BOT];
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BotParams {
+    /// The local seat (controller port) to drive, 0 to 3 (default 0):
+    /// any seat of a split-screen game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
     /// One destination. Implies on, releases the controller on completion.
@@ -132,6 +136,9 @@ pub struct RouteStatus {
 /// Where the seat stands, the reply to every call.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BotStatus {
+    /// The local seat (controller port) this is.
+    #[serde(default)]
+    pub player: u32,
     /// The brain has the seat (it may still wait for a game).
     pub on: bool,
     /// The brain's pad went to the game at the last pad read: a
@@ -157,6 +164,10 @@ pub struct BotStatus {
     /// the seat could not be played.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off: Option<String>,
+    /// With `off: "pad"`: the press that handed the seat back (`a`,
+    /// `right_trigger`, `left_stick`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press: Option<String>,
     /// The game at the last pad read: `multiplayer` or `campaign`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
@@ -254,7 +265,7 @@ mod tests {
     #[test]
     fn an_off_status_is_small() {
         let v = serde_json::to_value(BotStatus::default()).unwrap();
-        assert_eq!(v, json!({"on": false, "driving": false, "ticks": 0}));
+        assert_eq!(v, json!({"player": 0, "on": false, "driving": false, "ticks": 0}));
         let s = BotStatus {
             on: true,
             difficulty: "normal".into(),

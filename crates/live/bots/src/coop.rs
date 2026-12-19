@@ -67,26 +67,35 @@ pub fn current() -> Option<Arc<Context>> {
     CONTEXT.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// The machine of a campaign seat a brain plays alone (`player.bot` on
-/// `player.0` in a campaign level, docs/extensions/agent/agent-api-sim.md,
-/// "`player.bot`"): no co-op session, no people to assist.
-static SOLO: RwLock<Option<[u8; 6]>> = RwLock::new(None);
+/// The keys (`guest::player_key`) of the campaign seats brains play alone
+/// (`player.bot` on a local seat in a campaign level,
+/// docs/extensions/agent/agent-api-sim.md, "`player.bot`"): no co-op
+/// session, no people to assist.
+static SOLO: RwLock<Vec<[u8; 6]>> = RwLock::new(Vec::new());
 
-/// Sets the campaign seat a brain plays alone, or `None`.
-pub fn set_solo(machine: Option<[u8; 6]>) {
-    *SOLO.write().unwrap_or_else(|e| e.into_inner()) = machine;
+/// Sets the campaign seats brains play alone; an empty list for none.
+pub fn set_solo(seats: &[[u8; 6]]) {
+    let mut s = SOLO.write().unwrap_or_else(|e| e.into_inner());
+    if s.as_slice() != seats {
+        s.clear();
+        s.extend_from_slice(seats);
+    }
 }
 
-/// [`set_solo`]'s seat.
-pub fn solo() -> Option<[u8; 6]> {
-    *SOLO.read().unwrap_or_else(|e| e.into_inner())
+/// [`set_solo`]'s seats.
+pub fn solo() -> Vec<[u8; 6]> {
+    SOLO.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn is_solo(machine: [u8; 6]) -> bool {
+    SOLO.read().unwrap_or_else(|e| e.into_inner()).contains(&machine)
 }
 
 /// Whether the brains read a campaign game as they read a multiplayer
 /// one: a co-op campaign runs ([`current`]) or a seat is played alone
 /// ([`solo`]).
 pub fn campaign_reads() -> bool {
-    current().is_some() || solo().is_some()
+    current().is_some() || !SOLO.read().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 
 /// The campaign as the brain on `machine` holds it: the co-op one, else
@@ -100,7 +109,7 @@ pub fn context_for(machine: [u8; 6]) -> Option<Arc<Context>> {
             leash: 0.0,
         })
     });
-    current().or_else(|| (solo() == Some(machine)).then(|| Arc::clone(&ALONE)))
+    current().or_else(|| is_solo(machine).then(|| Arc::clone(&ALONE)))
 }
 
 /// The players' team in the engine's team relations, the one the AI and

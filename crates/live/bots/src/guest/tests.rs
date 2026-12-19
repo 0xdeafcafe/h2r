@@ -202,11 +202,11 @@ fn a_co_op_campaign_reads_like_a_multiplayer_game() {
     assert_eq!(perceive(&g, machine(1)).unwrap(), Perception::default());
     // A campaign seat a brain plays alone (`player.bot`) reads the same,
     // and only that seat's brain holds the empty campaign.
-    crate::coop::set_solo(Some(machine(1)));
+    crate::coop::set_solo(&[machine(1)]);
     let alone = perceive(&g, machine(1)).unwrap();
     let mine = crate::coop::context_for(machine(1));
     let theirs = crate::coop::context_for(machine(2));
-    crate::coop::set_solo(None);
+    crate::coop::set_solo(&[]);
     assert_eq!(alone, multiplayer);
     assert!(mine.is_some_and(|c| c.humans.is_empty()));
     assert!(theirs.is_none());
@@ -869,4 +869,30 @@ fn the_breakable_state_reads_each_bsps_mask_after_the_enable_byte() {
     assert!(!crate::glass::intact(&one.mask, 1));
     g.put_u8(STATE, 0);
     assert!(!breakable(&g, 0).unwrap().unwrap().enabled);
+}
+
+/// Split screen: the local players share one machine id, so a brain
+/// playing a local seat finds itself by its seat's key, and only while
+/// the keys are on; a remote player keys as its machine either way.
+#[test]
+fn a_local_seat_perceives_itself_by_its_seat_not_its_shared_machine() {
+    let mut g = three();
+    for i in 0..3u32 {
+        let p = PLAYERS_DATA + i * 0x21c;
+        g.put(p + PLAYER_MACHINE, &[1, 2, 3, 4, 5, 6]);
+        // Player 2 is remote.
+        g.put_u16(p + 0x28, if i == 2 { u16::MAX } else { i as u16 });
+    }
+    g.put(PLAYERS_DATA + 2 * 0x21c + PLAYER_MACHINE, &machine(9));
+    assert_eq!(perceive(&g, local_seat_key(1)).unwrap().me, None, "keys off");
+    set_local_seat_keys(true);
+    let seat = perceive(&g, local_seat_key(1)).unwrap();
+    let remote = perceive(&g, machine(9)).unwrap();
+    let shared = perceive(&g, [1, 2, 3, 4, 5, 6]).unwrap();
+    set_local_seat_keys(false);
+    assert_eq!(seat.me.map(|m| m.position), Some([5.0, 0.0, 0.0]));
+    let ids: Vec<u32> = seat.others.iter().map(|s| s.id).collect();
+    assert_eq!(ids, vec![0, 2], "the other seat and the remote player");
+    assert_eq!(remote.me.map(|m| m.position), Some([9.0, 0.0, 0.0]));
+    assert_eq!(shared.me, None, "no local player keys as the machine");
 }

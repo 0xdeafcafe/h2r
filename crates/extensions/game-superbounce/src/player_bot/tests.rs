@@ -19,12 +19,16 @@ static X: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 const MACHINE: [u8; 6] = [1, 2, 3, 4, 5, 6];
 
-fn fake_view(_: &dyn GuestMemory) -> Result<Option<View>, String> {
+fn seat_key(port: u32) -> [u8; 6] {
+    [1, 2, 3, 4, 5, 6 + port as u8]
+}
+
+fn fake_view(_: &dyn GuestMemory, port: u32) -> Result<Option<View>, String> {
     let mode = MODE.load(Ordering::Relaxed);
     match mode {
         0 | 3 => Ok(Some(View {
             tick: TICK.load(Ordering::Relaxed),
-            machine: MACHINE,
+            machine: seat_key(port),
             name: "Chief".into(),
             map: None,
             campaign: mode == 3,
@@ -130,7 +134,7 @@ fn game_pad(frame: u64) -> Gamepad {
 
 fn fresh() -> MutexGuard<'static, ()> {
     let g = lock(&SERIAL);
-    turn_off("test");
+    turn_off_all("test");
     MODE.store(0, Ordering::Relaxed);
     TICK.store(100, Ordering::Relaxed);
     X.store(0, Ordering::Relaxed);
@@ -177,9 +181,10 @@ fn params_turn_it_on_or_off_or_only_read() {
 #[test]
 fn the_status_says_what_plays_and_why_it_stopped() {
     let _g = fresh();
-    let s = status();
+    let s = status(0);
     assert!(!s.on && !s.driving);
     turn_on_with(
+        0,
         Ask {
             skill: Skill::Heroic,
             style: Style::Calm,
@@ -188,15 +193,15 @@ fn the_status_says_what_plays_and_why_it_stopped() {
         STAND_IN,
         None,
     );
-    let s = status();
+    let s = status(0);
     assert!(s.on && !s.driving, "on, but no pad read yet");
     assert_eq!(
         (s.difficulty.as_str(), s.style.as_str()),
         ("heroic", "calm")
     );
     assert_eq!(s.off, None);
-    turn_off("agent");
-    let s = status();
+    turn_off(0, "agent");
+    let s = status(0);
     assert!(!s.on);
     assert_eq!(s.off.as_deref(), Some("agent"));
     assert_eq!(s.difficulty, "heroic", "the last ask, once off");
@@ -210,11 +215,11 @@ fn the_brains_pad_reaches_the_tap_once_a_tick() {
     let mut t = tap();
     // Off: the player's pad goes through.
     assert_eq!(read(&mut t, Gamepad::default()), Gamepad::default());
-    turn_on_with(Ask::default(), STAND_IN, None);
+    turn_on_with(0, Ask::default(), STAND_IN, None);
     assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
     // Another read in the same tick: the same pad, no second sample.
     assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
-    let s = status();
+    let s = status(0);
     assert!(s.on && s.driving);
     assert_eq!((s.ticks, s.name.as_deref()), (1, Some("Chief")));
     TICK.store(101, Ordering::Relaxed);
@@ -222,15 +227,15 @@ fn the_brains_pad_reaches_the_tap_once_a_tick() {
     assert_eq!(pad, game_pad(2));
     assert_eq!(pad.analog(AnalogButton::RightTrigger), 255, "it fires");
     assert!(pad.thumb_ly > i16::MAX / 2, "and walks");
-    assert_eq!(status().ticks, 2);
-    turn_off("test");
+    assert_eq!(status(0).ticks, 2);
+    turn_off(0, "test");
 }
 
 #[test]
 fn a_real_press_hands_the_seat_back() {
     let _g = fresh();
     let mut t = tap();
-    turn_on_with(Ask::default(), STAND_IN, None);
+    turn_on_with(0, Ask::default(), STAND_IN, None);
     // A stick resting a little off centre is not a press.
     let drift = Gamepad {
         thumb_lx: 3000,
@@ -245,7 +250,7 @@ fn a_real_press_hands_the_seat_back() {
         press,
         "the press itself goes to the game"
     );
-    let s = status();
+    let s = status(0);
     assert!(!s.on && !active());
     assert_eq!(s.off.as_deref(), Some("pad"));
     // From then on the player's pad is the player's.
@@ -266,7 +271,7 @@ fn read_through_agent(t: &mut AssistTap, held: Gamepad, merged: Gamepad) -> Game
 fn an_agent_press_does_not_hand_the_seat_back_but_a_physical_one_does() {
     let _g = fresh();
     let mut t = tap();
-    turn_on_with(Ask::default(), STAND_IN, None);
+    turn_on_with(0, Ask::default(), STAND_IN, None);
     let mut press = Gamepad::default();
     press.analog[AnalogButton::A.index()] = 255;
     // The agent presses A over an idle pad: the merged packet has the press.
@@ -278,14 +283,14 @@ fn an_agent_press_does_not_hand_the_seat_back_but_a_physical_one_does() {
     let pad = read_through_agent(&mut t, press, press);
     assert_eq!(pad, press);
     assert!(!active());
-    assert_eq!(status().off.as_deref(), Some("pad"));
+    assert_eq!(status(0).off.as_deref(), Some("pad"));
 }
 
 #[test]
 fn outside_a_game_the_real_pad_goes_through_and_the_brain_waits() {
     let _g = fresh();
     let mut t = tap();
-    turn_on_with(Ask::default(), STAND_IN, None);
+    turn_on_with(0, Ask::default(), STAND_IN, None);
     MODE.store(1, Ordering::Relaxed);
     let mut press = Gamepad::default();
     press.buttons.0 = Buttons::START.0;
@@ -297,7 +302,7 @@ fn outside_a_game_the_real_pad_goes_through_and_the_brain_waits() {
     MODE.store(2, Ordering::Relaxed);
     TICK.store(101, Ordering::Relaxed);
     assert_eq!(read(&mut t, Gamepad::default()), Gamepad::default());
-    assert_eq!(status().off.as_deref(), Some("split screen"));
+    assert_eq!(status(0).off.as_deref(), Some("split screen"));
     assert!(!active());
 }
 
@@ -396,7 +401,7 @@ fn in_a_campaign_the_brain_plays_and_walks_the_route() {
     let _g = fresh();
     let mut t = tap();
     MODE.store(3, Ordering::Relaxed);
-    turn_on_with(Ask::default(), ORDERED, Some(three_points()));
+    turn_on_with(0, Ask::default(), ORDERED, Some(three_points()));
     assert_eq!(
         read(&mut t, Gamepad::default()),
         game_pad(1),
@@ -404,11 +409,11 @@ fn in_a_campaign_the_brain_plays_and_walks_the_route() {
     );
     assert_eq!(
         bots::coop::solo(),
-        Some(MACHINE),
+        vec![MACHINE],
         "alone: it fights the level's AI"
     );
     assert_eq!(*lock(&ORDERS), [Some(Order::Go([10.0, 0.0, 0.0]))]);
-    let s = status();
+    let s = status(0);
     assert_eq!(s.game.as_deref(), Some("campaign"));
     let r = s.route.expect("a route");
     assert_eq!((r.index, r.reached, r.total), (0, 0, 3));
@@ -422,7 +427,7 @@ fn in_a_campaign_the_brain_plays_and_walks_the_route() {
         Some(&Some(Order::Go([20.0, 0.0, 0.0])))
     );
     assert_eq!(lock(&ORDERS).len(), 2);
-    let r = status().route.unwrap();
+    let r = status(0).route.unwrap();
     assert_eq!((r.index, r.reached, r.last_reached_tick), (1, 1, Some(101)));
     // Not getting nearer (it fires: script_pad holds the trigger, so
     // only the hard limit counts): skipped, no replan.
@@ -430,7 +435,7 @@ fn in_a_campaign_the_brain_plays_and_walks_the_route() {
         TICK.store(tick, Ordering::Relaxed);
         read(&mut t, Gamepad::default());
     }
-    let r = status().route.unwrap();
+    let r = status(0).route.unwrap();
     assert_eq!((r.index, r.skipped), (2, 1));
     assert_eq!(REPLANS.load(Ordering::Relaxed), 0);
     assert_eq!(
@@ -442,13 +447,13 @@ fn in_a_campaign_the_brain_plays_and_walks_the_route() {
     TICK.store(200, Ordering::Relaxed);
     read(&mut t, Gamepad::default());
     assert_eq!(lock(&ORDERS).last(), Some(&None));
-    let r = status().route.unwrap();
+    let r = status(0).route.unwrap();
     assert!(r.done);
     assert_eq!((r.reached, r.skipped, r.total), (2, 1, 3));
     // Handed back: the route as it stood stays in the status.
-    turn_off("agent");
-    assert_eq!(bots::coop::solo(), None);
-    let s = status();
+    turn_off(0, "agent");
+    assert_eq!(bots::coop::solo(), Vec::<[u8; 6]>::new());
+    let s = status(0);
     assert!(!s.on);
     assert!(s.route.is_some_and(|r| r.done && r.reached == 2));
 }
@@ -457,15 +462,15 @@ fn in_a_campaign_the_brain_plays_and_walks_the_route() {
 fn a_seat_without_a_unit_counts_a_death_and_multiplayer_is_not_alone() {
     let _g = fresh();
     let mut t = tap();
-    turn_on_with(Ask::default(), ORDERED, Some(three_points()));
+    turn_on_with(0, Ask::default(), ORDERED, Some(three_points()));
     read(&mut t, Gamepad::default());
-    assert_eq!(bots::coop::solo(), None, "multiplayer: no campaign seat");
-    assert_eq!(status().game.as_deref(), Some("multiplayer"));
+    assert_eq!(bots::coop::solo(), Vec::<[u8; 6]>::new(), "multiplayer: no campaign seat");
+    assert_eq!(status(0).game.as_deref(), Some("multiplayer"));
     X.store(-1, Ordering::Relaxed);
     TICK.store(101, Ordering::Relaxed);
     read(&mut t, Gamepad::default());
-    assert_eq!(status().route.unwrap().deaths, 1);
-    turn_off("test");
+    assert_eq!(status(0).route.unwrap().deaths, 1);
+    turn_off(0, "test");
 }
 
 #[test]
@@ -509,17 +514,17 @@ fn destination_releases_the_pad_on_arrival_without_one_tick_of_free_play() {
     let mut route = route::Route::new(vec![goal.clone()], false, 0.5, 10);
     route.direct = true;
     assert!(!route.reaches(&goal, route::Position::test_point([10.0, 0.0, 2.0])));
-    turn_on_with(Ask::default(), ORDERED, Some(route));
-    assert!(pending_route().is_some());
+    turn_on_with(0, Ask::default(), ORDERED, Some(route));
+    assert!(pending_route(0).is_some());
     assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
     X.store(1000, Ordering::Relaxed);
     TICK.store(101, Ordering::Relaxed);
     assert_eq!(read(&mut t, Gamepad::default()), Gamepad::default());
-    let s = status();
-    assert!(!s.on && !s.driving && pending_route().is_none());
+    let s = status(0);
+    assert!(!s.on && !s.driving && pending_route(0).is_none());
     assert_eq!(s.off.as_deref(), Some("arrived"));
     assert_eq!(s.route.unwrap().reached, 1);
-    assert_eq!(bots::coop::solo(), None);
+    assert_eq!(bots::coop::solo(), Vec::<[u8; 6]>::new());
 }
 
 #[test]
@@ -583,6 +588,7 @@ fn telling(_: Ask, _: &str) -> Box<dyn PadSource> {
 fn the_status_carries_the_brains_own_view_once_it_plays() {
     let _g = fresh();
     turn_on_with(
+        0,
         Ask::default(),
         Hooks {
             make: telling,
@@ -591,11 +597,11 @@ fn the_status_carries_the_brains_own_view_once_it_plays() {
         None,
     );
     // No brain yet: nothing to show.
-    let s = status();
+    let s = status(0);
     assert_eq!((s.nav, s.brain, s.firefight), (None, None, None));
     let mut t = tap();
     read(&mut t, Gamepad::default());
-    let s = status();
+    let s = status(0);
     let brain = s.brain.expect("the brain's diagnostics");
     assert_eq!(brain["goal"], "play");
     assert_eq!(brain["sight"], "alive");
@@ -605,8 +611,8 @@ fn the_status_carries_the_brains_own_view_once_it_plays() {
     assert_eq!(ff["quiet_since"], 40);
     // The stand-in view names no map, so no mesh was asked for.
     assert_eq!(s.nav, None);
-    turn_off("test");
-    let s = status();
+    turn_off(0, "test");
+    let s = status(0);
     assert_eq!((s.nav, s.brain, s.firefight), (None, None, None));
 }
 
@@ -620,4 +626,81 @@ fn the_nav_status_says_ready_loading_or_why_it_failed() {
     assert_ne!(s.state, NAV_READY);
     // A map that is no mounted Firefight kit keeps its own name.
     assert_eq!(crate::player_goto::nav_name("lockout"), "lockout");
+}
+
+/// One read of controller `handle` through the tap, the player holding
+/// `real`: the pad the guest gets.
+fn read_on(t: &mut AssistTap, handle: u32, real: Gamepad) -> Gamepad {
+    let mut packet = [0u8; PACKET];
+    packet[4..].copy_from_slice(&real.to_bytes());
+    let mut status = 0;
+    t.read_with_memory(handle, &mut status, &mut packet, Some(&Zeros));
+    let raw: &[u8; Gamepad::SIZE] = (&packet[4..]).try_into().unwrap();
+    Gamepad::from_bytes(raw)
+}
+
+/// Split screen: each local seat has its own brain, ticks and handback,
+/// and a seat no brain has keeps its player's pad.
+#[test]
+fn every_split_screen_seat_plays_its_own_brain() {
+    let _g = fresh();
+    let mut t = tap();
+    let (one, two) = (HANDLE + 1, HANDLE + 2);
+    t.opened(one, 1);
+    t.opened(two, 2);
+    turn_on_with(0, Ask::default(), STAND_IN, None);
+    turn_on_with(2, Ask::default(), STAND_IN, None);
+    assert!(active_on(0) && !active_on(1) && active_on(2));
+    assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
+    assert_eq!(read_on(&mut t, one, Gamepad::default()), Gamepad::default(), "seat 1 is the player's");
+    assert_eq!(read_on(&mut t, two, Gamepad::default()), game_pad(1), "seat 2's own first sample");
+    TICK.store(101, Ordering::Relaxed);
+    assert_eq!(read_on(&mut t, two, Gamepad::default()), game_pad(2));
+    assert_eq!((status(0).ticks, status(2).ticks), (1, 2));
+    assert_eq!(status(2).player, 2);
+    // Campaign: both seats are played alone, each by its own key.
+    MODE.store(3, Ordering::Relaxed);
+    TICK.store(102, Ordering::Relaxed);
+    read(&mut t, Gamepad::default());
+    read_on(&mut t, two, Gamepad::default());
+    assert_eq!(bots::coop::solo(), vec![seat_key(0), seat_key(2)]);
+    // A press on seat 2's pad hands back seat 2 only.
+    let press = Gamepad {
+        thumb_lx: i16::MAX,
+        ..Gamepad::default()
+    };
+    assert_eq!(read_on(&mut t, two, press), press);
+    assert!(active_on(0) && !active_on(2));
+    assert_eq!(status(2).off.as_deref(), Some("pad"));
+    assert_eq!(status(2).press.as_deref(), Some("left_stick"), "what pressed");
+    assert_eq!(bots::coop::solo(), vec![seat_key(0)]);
+    turn_off_all("test");
+    assert!(!active());
+    assert_eq!(bots::coop::solo(), Vec::<[u8; 6]>::new());
+}
+
+#[test]
+fn the_brains_on_each_seat_have_their_own_personality() {
+    assert_eq!(personality("Chief", 0), "Chief");
+    assert_eq!(personality("Chief", 1), "Chief (2)");
+    assert_eq!(personality("Chief", 3), "Chief (4)");
+}
+
+#[test]
+fn a_handback_says_which_press_made_it() {
+    assert_eq!(press_of(&Gamepad::default()), None);
+    let drift = Gamepad {
+        thumb_rx: 3000,
+        ..Gamepad::default()
+    };
+    assert_eq!(press_of(&drift), None, "a resting stick");
+    let mut pad = Gamepad {
+        thumb_ry: i16::MIN,
+        ..Gamepad::default()
+    };
+    assert_eq!(press_of(&pad).as_deref(), Some("right_stick"));
+    pad.analog[AnalogButton::RightTrigger as usize] = 255;
+    assert_eq!(press_of(&pad).as_deref(), Some("right_trigger"), "a trigger before a stick");
+    pad.buttons = Buttons::START;
+    assert_eq!(press_of(&pad).as_deref(), Some("start"), "a button first");
 }

@@ -153,6 +153,10 @@ later.
   Anywhere else `bots.add` is `UNAVAILABLE` and says why: the main menu, a
   level boot's local game, Split Screen, a campaign played alone, a game
   another console hosts.
+- **Split screen.** A phantom has no view on this screen: the split views
+  are the local seats'. To have Clankers play a split-screen game, hand
+  each seat to one with [`player.bot`](#playerbot-a-clanker-plays-the-players-seat)
+  `{on: true, player: N}`.
 - **Names.** The host's roster draw (`live_proto::bots::names`), skipping
   names a phantom has; the brain's personality is the stable hash of the
   name. Xuids are host-made (`local_xuid`, from `0x100`), apart from the
@@ -791,22 +795,25 @@ h2 agent player.goto_cancel
 
 ## `player.bot`: a Clanker plays the player's seat
 
-`player.bot {on: true}` hands `player.0`, the local human seat, to a
-Clanker brain for benchmarks and spectating: it moves, fights and picks
-up weapons on the first controller's pad, through the pad tap
-`player.goto` drives. `on: false`, or any real press on that pad (a
-button, a trigger, a stick past half), hands it back at once; a press
+`player.bot {on: true}` hands a local human seat to a Clanker brain for
+benchmarks, spectating and split-screen tests: it moves, fights and
+picks up weapons on that seat's controller pad, through the pad tap
+`player.goto` drives. `player` picks the seat, the controller port 0 to
+3 (default 0), and each seat has its own brain, state and reply: four
+calls play all four views of a split-screen game. `on: false`, or any
+real press on that seat's pad (a button, a trigger, a stick past half;
+on controller 0 the keyboard and mouse too), hands it back at once; a press
 `input.pad` makes does not (the tap reads the pad as it was before the
 agent's steps, `agent::live_pad`). The
 glue is `crates/extensions/game-superbounce/src/player_bot.rs`.
 
 | | |
 |---|---|
-| The brain | the phantoms' (`bots::Brain`), sampled once a game tick at the pad read, finding its player by the seat's machine id |
-| Personality | hashed from the seat's own name, as a phantom's is from its gamertag ([bots.md](../../live/bots/bots.md#personality-and-temperament)) |
+| The brain | the phantoms' (`bots::Brain`), sampled once a game tick at the pad read, finding its player by the seat's key (`bots::guest::local_seat_key`): split screen's seats share one machine id, so while a seat is driven every local player keys as its controller port, not its machine |
+| Personality | hashed from the seat's own name (past seat 0, with the seat number added, `Player (2)`: split screen's seats can share a name), as a phantom's is from its gamertag ([bots.md](../../live/bots/bots.md#personality-and-temperament)) |
 | The seat | stays the player's: no sign-in, no bot account, and the game record does not mark it a bot |
 | Where it plays | multiplayer games and campaign levels; elsewhere (menus, loads) the real pad goes through and the brain waits |
-| In a campaign | the seat is played alone (`bots::coop::set_solo`): the brain reads the campaign as a co-op Clanker does, its enemies the level's AI actors on teams the engine counts hostile to the player (`bots::coop::read_enemies`), never Marines; with no people to assist it plays free, fighting, picking up weapons and ammo |
+| In a campaign | each driven seat is played alone (`bots::coop::set_solo`, by its key): the brain reads the campaign as a co-op Clanker does, its enemies the level's AI actors on teams the engine counts hostile to the player (`bots::coop::read_enemies`), never Marines; with no people to assist it plays free, fighting, picking up weapons and ammo |
 | Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game, under `player_goto::nav_name`: the map's own name, a Firefight kit's alias included, which the nav worker builds under |
 
 With `on: true`, set `difficulty` (`easy`, `normal` (default),
@@ -814,15 +821,16 @@ With `on: true`, set `difficulty` (`easy`, `normal` (default),
 (`calm`, `normal` (default), `wild`), and a route (below). No params
 reads the state; a new ask starts a new brain.
 
-The reply includes `on`, `driving`, `difficulty`, `style`, `engage`, `name`,
-`ticks`, `off`, `game`, `route`, `nav`, `brain` and `firefight`.
+The reply includes `player`, `on`, `driving`, `difficulty`, `style`, `engage`, `name`,
+`ticks`, `off`, `press`, `game`, `route`, `nav`, `brain` and `firefight`.
 
 - `driving`: the brain's pad reached the game at the last read.
 - `name`: the name its personality comes from.
 - `ticks`: game ticks it has played.
-- `off`: why it last stopped: `agent`, `pad`, `setting`, or a seat it
-  can't play (one sharing its machine with another local player, split
-  screen).
+- `off`: why it last stopped: `agent`, `pad` (a real press), `setting`,
+  or a route's end (`arrived`, `stuck`, `map_changed`).
+- `press`: with `off: "pad"`, the press that handed the seat back
+  (`a`, `start`, `right_trigger`, `left_stick`, ...).
 - `game`: `campaign` or `multiplayer`, at the last read.
 - `route`: the route's progress, while one is set and after the seat is
   handed back (as it stood then).
