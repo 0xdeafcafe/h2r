@@ -1,0 +1,1247 @@
+{
+  "classes": [
+    "tree",
+    "boulder",
+    "rock",
+    "shard",
+    "bush",
+    "other"
+  ],
+  "families": [
+    {
+      "classes": [
+        {
+          "class": "tree",
+          "clustering": 0.156,
+          "count": 83,
+          "density": 0.069,
+          "dz": [
+            -19.908,
+            -5.894,
+            0.099
+          ],
+          "edge": [
+            0.5,
+            10.207,
+            128.0
+          ],
+          "height_preference": [
+            0.767,
+            0.333,
+            1.301,
+            1.773
+          ],
+          "local_density": 1.833,
+          "nearest": [
+            2.308,
+            8.571,
+            14.536
+          ],
+          "on_floor": 0.928,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            2.105,
+            1.221,
+            0.823,
+            0.667
+          ],
+          "tags": [
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.663,
+              "tag": "scenarios\\objects\\nature\\trees\\tree_ancient\\tree_branch\\tree_branch"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.108,
+              "tag": "scenarios\\objects\\nature\\trees\\tree_ancient\\tree_ancient_medium\\tree_ancient_medium"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.096,
+              "tag": "scenarios\\objects\\nature\\trees\\tree_ancient\\tree_ancient_large\\tree_ancient_large"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.084,
+              "tag": "scenarios\\objects\\nature\\trees\\tree_ancient\\tree_ancient_giant\\tree_ancient_giant"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.024,
+              "tag": "scenarios\\objects\\nature\\trees\\tree_ancient\\tree_ancient_angkor\\tree_ancient_angkor"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.024,
+              "tag": "scenarios\\objects\\nature\\trees\\tree_leafy\\tree_leafy_small\\tree_leafy_small"
+            }
+          ],
+          "window_density": [
+            0.259,
+            1.539,
+            3.87
+          ],
+          "windows_with": 0.034
+        },
+        {
+          "class": "boulder",
+          "clustering": 0.054,
+          "count": 80,
+          "density": 0.067,
+          "dz": [
+            -3.041,
+            -0.139,
+            0.147
+          ],
+          "edge": [
+            0.5,
+            2.414,
+            23.914
+          ],
+          "height_preference": [
+            0.142,
+            0.282,
+            2.855,
+            0.664
+          ],
+          "local_density": 2.904,
+          "nearest": [
+            0.863,
+            2.278,
+            5.207
+          ],
+          "on_floor": 0.988,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            2.353,
+            0.581,
+            0.674,
+            1.208
+          ],
+          "tags": [
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.287,
+              "tag": "instance:boulder_giant_b"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.1,
+              "tag": "instance:boulder_medium_e"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.087,
+              "tag": "instance:boulder_medium_d"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.087,
+              "tag": "instance:boulder_small_b"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.075,
+              "tag": "instance:boulder_large_d"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.063,
+              "tag": "instance:boulder_large_e"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.063,
+              "tag": "instance:boulder_medium_b"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.05,
+              "tag": "instance:boulder_large_c"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.038,
+              "tag": "instance:boulder_small_e"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.025,
+              "tag": "instance:boulder_small_d"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.013,
+              "tag": "instance:boulder_giant_a"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.013,
+              "tag": "instance:boulder_giant_c"
+            }
+          ],
+          "window_density": [
+            0.769,
+            3.071,
+            3.474
+          ],
+          "windows_with": 0.021
+        },
+        {
+          "class": "rock",
+          "clustering": 0.152,
+          "count": 5,
+          "density": 0.004,
+          "dz": [
+            -1.404,
+            6.36,
+            10.078
+          ],
+          "edge": [
+            -4.0,
+            -0.5,
+            21.414
+          ],
+          "height_preference": [
+            3.785,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "local_density": 0.677,
+          "nearest": [
+            28.362,
+            28.915,
+            71.376
+          ],
+          "on_floor": 0.4,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            0.0,
+            0.0,
+            1.422,
+            1.583
+          ],
+          "tags": [
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 1.0,
+              "tag": "instance:seastack"
+            }
+          ],
+          "window_density": [
+            0.571,
+            0.632,
+            0.81
+          ],
+          "windows_with": 0.008
+        },
+        {
+          "class": "shard",
+          "clustering": 0.0,
+          "count": 1,
+          "density": 0.001,
+          "dz": [
+            -23.05,
+            -23.05,
+            -23.05
+          ],
+          "edge": [
+            41.5,
+            41.5,
+            41.5
+          ],
+          "height_preference": [
+            0.0,
+            0.0,
+            3.807,
+            0.0
+          ],
+          "local_density": 0.277,
+          "nearest": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "on_floor": 1.0,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            0.0,
+            0.0,
+            2.844,
+            0.0
+          ],
+          "tags": [
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 1.0,
+              "tag": "scenarios\\objects\\solo\\deltatemple\\statue_shard_large\\statue_shard_large"
+            }
+          ],
+          "window_density": [
+            0.277,
+            0.277,
+            0.277
+          ],
+          "windows_with": 0.003
+        },
+        {
+          "class": "bush",
+          "clustering": 0.088,
+          "count": 123,
+          "density": 0.103,
+          "dz": [
+            -24.273,
+            -6.084,
+            0.328
+          ],
+          "edge": [
+            1.0,
+            15.414,
+            36.406
+          ],
+          "height_preference": [
+            0.554,
+            0.55,
+            1.702,
+            1.256
+          ],
+          "local_density": 2.721,
+          "nearest": [
+            0.783,
+            3.085,
+            8.478
+          ],
+          "on_floor": 0.992,
+          "scale": [
+            1.0,
+            1.0,
+            2.0
+          ],
+          "slope_preference": [
+            1.412,
+            1.105,
+            0.735,
+            1.082
+          ],
+          "tags": [
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.715,
+              "tag": "scenarios\\objects\\nature\\trees\\tree_ancient\\tree_bush\\tree_bush"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.163,
+              "tag": "instance:bush_med_b"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.098,
+              "tag": "instance:swordfern_hang"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach"
+              ],
+              "share": 0.024,
+              "tag": "scenarios\\objects\\nature\\bush\\bush_beach_a\\bush_beach_a"
+            }
+          ],
+          "window_density": [
+            1.026,
+            2.526,
+            4.095
+          ],
+          "windows_with": 0.034
+        },
+        {
+          "class": "other",
+          "clustering": 0.156,
+          "count": 1512,
+          "density": 1.262,
+          "dz": [
+            -18.362,
+            -2.666,
+            5.573
+          ],
+          "edge": [
+            6.0,
+            28.178,
+            49.207
+          ],
+          "height_preference": [
+            0.549,
+            0.673,
+            2.133,
+            0.558
+          ],
+          "local_density": 10.655,
+          "nearest": [
+            0.223,
+            0.743,
+            2.679
+          ],
+          "on_floor": 0.982,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            2.695,
+            0.447,
+            0.48,
+            1.405
+          ],
+          "tags": [
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.067,
+              "tag": "instance:column"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.052,
+              "tag": "instance:moss_hanging_meh"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.046,
+              "tag": "instance:column_wide"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.046,
+              "tag": "scenarios\\objects\\special\\cooke_cutter_1x1\\cooke_cutter_1x1"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.034,
+              "tag": "instance:column_house"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.034,
+              "tag": "scenarios\\objects\\solo\\deltatemple\\temple_dynamic\\stone_block_medium_tall\\stone_block_medium_tall"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.033,
+              "tag": "instance:mast_house"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.03,
+              "tag": "scenarios\\objects\\solo\\deltatemple\\temple_dynamic\\stone_block_large\\stone_block_large"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.028,
+              "tag": "instance:moss_hanging_tiny"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.026,
+              "tag": "instance:fixture_door"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.026,
+              "tag": "instance:wall_house_narrow_slit"
+            },
+            {
+              "maps": [
+                "05a_deltaapproach",
+                "05b_deltatowers"
+              ],
+              "share": 0.024,
+              "tag": "instance:arch_1_storey"
+            }
+          ],
+          "window_density": [
+            0.249,
+            2.33,
+            37.778
+          ],
+          "windows_with": 0.104
+        }
+      ],
+      "family": "delta",
+      "floor_area": 1197672.75,
+      "height_edges": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "maps": [
+        "05a_deltaapproach",
+        "05b_deltatowers"
+      ],
+      "relief": [
+        0.514,
+        16.116,
+        36.292,
+        67.538,
+        107.879
+      ],
+      "slope_edges": [
+        5.0,
+        15.0,
+        30.0
+      ],
+      "slope_share": [
+        0.106,
+        0.226,
+        0.352,
+        0.316
+      ],
+      "windows": 383
+    },
+    {
+      "classes": [
+        {
+          "class": "tree",
+          "clustering": 0.207,
+          "count": 28,
+          "density": 0.264,
+          "dz": [
+            -11.906,
+            -0.627,
+            1.043
+          ],
+          "edge": [
+            1.0,
+            7.571,
+            28.5
+          ],
+          "height_preference": [
+            0.926,
+            2.527,
+            1.147,
+            0.0
+          ],
+          "local_density": 0.979,
+          "nearest": [
+            2.051,
+            3.158,
+            7.182
+          ],
+          "on_floor": 0.964,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            0.703,
+            0.918,
+            1.389,
+            3.264
+          ],
+          "tags": [
+            {
+              "maps": [
+                "03a_oldmombasa",
+                "zanzibar"
+              ],
+              "share": 0.607,
+              "tag": "instance:palmtree_c"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa",
+                "zanzibar"
+              ],
+              "share": 0.179,
+              "tag": "instance:palmtree_b"
+            },
+            {
+              "maps": [
+                "coagulation"
+              ],
+              "share": 0.107,
+              "tag": "instance:redcedar"
+            },
+            {
+              "maps": [
+                "zanzibar"
+              ],
+              "share": 0.071,
+              "tag": "instance:tree_cliff_med"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.036,
+              "tag": "instance:tree_ancient_angkor"
+            }
+          ],
+          "window_density": [
+            0.481,
+            0.812,
+            2.025
+          ],
+          "windows_with": 0.158
+        },
+        {
+          "class": "boulder",
+          "clustering": 0.294,
+          "count": 32,
+          "density": 0.302,
+          "dz": [
+            -3.019,
+            -0.595,
+            -0.171
+          ],
+          "edge": [
+            1.914,
+            6.0,
+            27.0
+          ],
+          "height_preference": [
+            1.989,
+            0.804,
+            0.167,
+            0.0
+          ],
+          "local_density": 0.858,
+          "nearest": [
+            1.055,
+            3.147,
+            24.142
+          ],
+          "on_floor": 1.0,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            0.727,
+            0.803,
+            0.911,
+            4.285
+          ],
+          "tags": [
+            {
+              "maps": [
+                "03a_oldmombasa",
+                "coagulation",
+                "zanzibar"
+              ],
+              "share": 0.406,
+              "tag": "instance:boulder_narrow"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa",
+                "zanzibar"
+              ],
+              "share": 0.375,
+              "tag": "instance:boulder_narrow_sm"
+            },
+            {
+              "maps": [
+                "coagulation"
+              ],
+              "share": 0.125,
+              "tag": "instance:boulder_tall"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.094,
+              "tag": "instance:boulder_narrow_tall"
+            }
+          ],
+          "window_density": [
+            0.546,
+            0.756,
+            1.287
+          ],
+          "windows_with": 0.224
+        },
+        {
+          "class": "rock",
+          "clustering": 0.194,
+          "count": 23,
+          "density": 0.217,
+          "dz": [
+            -2.133,
+            -1.792,
+            0.538
+          ],
+          "edge": [
+            3.5,
+            8.0,
+            21.207
+          ],
+          "height_preference": [
+            2.255,
+            0.28,
+            0.0,
+            0.0
+          ],
+          "local_density": 1.593,
+          "nearest": [
+            2.691,
+            3.99,
+            9.189
+          ],
+          "on_floor": 1.0,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            0.0,
+            1.118,
+            1.691,
+            7.948
+          ],
+          "tags": [
+            {
+              "maps": [
+                "coagulation"
+              ],
+              "share": 0.391,
+              "tag": "instance:upper_rock"
+            },
+            {
+              "maps": [
+                "coagulation"
+              ],
+              "share": 0.217,
+              "tag": "instance:medium_rock"
+            },
+            {
+              "maps": [
+                "coagulation"
+              ],
+              "share": 0.174,
+              "tag": "instance:lil_rock"
+            },
+            {
+              "maps": [
+                "coagulation"
+              ],
+              "share": 0.13,
+              "tag": "instance:lower_rock"
+            },
+            {
+              "maps": [
+                "coagulation"
+              ],
+              "share": 0.087,
+              "tag": "instance:flat_rock"
+            }
+          ],
+          "window_density": [
+            0.296,
+            0.576,
+            4.872
+          ],
+          "windows_with": 0.211
+        },
+        {
+          "class": "bush",
+          "clustering": 0.038,
+          "count": 15,
+          "density": 0.142,
+          "dz": [
+            -11.098,
+            -0.021,
+            1.772
+          ],
+          "edge": [
+            1.207,
+            3.207,
+            9.536
+          ],
+          "height_preference": [
+            0.629,
+            3.002,
+            1.427,
+            0.0
+          ],
+          "local_density": 1.391,
+          "nearest": [
+            0.739,
+            1.242,
+            1.608
+          ],
+          "on_floor": 1.0,
+          "scale": [
+            1.0,
+            1.0,
+            3.0
+          ],
+          "slope_preference": [
+            0.596,
+            0.49,
+            0.0,
+            8.125
+          ],
+          "tags": [
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.6,
+              "tag": "instance:fern"
+            },
+            {
+              "maps": [
+                "zanzibar"
+              ],
+              "share": 0.4,
+              "tag": "scenarios\\objects\\nature\\bush\\bush_beach_a\\bush_beach_a"
+            }
+          ],
+          "window_density": [
+            1.007,
+            1.519,
+            1.937
+          ],
+          "windows_with": 0.053
+        },
+        {
+          "class": "other",
+          "clustering": 0.326,
+          "count": 1199,
+          "density": 11.312,
+          "dz": [
+            -11.5,
+            -4.542,
+            1.048
+          ],
+          "edge": [
+            2.207,
+            9.707,
+            30.0
+          ],
+          "height_preference": [
+            0.59,
+            1.041,
+            2.951,
+            0.157
+          ],
+          "local_density": 12.447,
+          "nearest": [
+            0.175,
+            0.76,
+            2.888
+          ],
+          "on_floor": 0.986,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            0.981,
+            0.29,
+            0.612,
+            4.72
+          ],
+          "tags": [
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.044,
+              "tag": "instance:weelight"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.031,
+              "tag": "instance:wall_ac_unit"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.026,
+              "tag": "instance:awning_small"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.026,
+              "tag": "scenarios\\objects\\special\\pathfinding\\pathfinding_small"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.023,
+              "tag": "instance:pipes"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.023,
+              "tag": "instance:clamp"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.023,
+              "tag": "instance:pipe"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.022,
+              "tag": "instance:small_strut_rebar"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.018,
+              "tag": "instance:door_inseta"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.018,
+              "tag": "scenarios\\objects\\special\\invisible_box1x2x2\\invisible_box1x2x2"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.018,
+              "tag": "instance:fireescapetall"
+            },
+            {
+              "maps": [
+                "03a_oldmombasa"
+              ],
+              "share": 0.018,
+              "tag": "scenarios\\objects\\special\\cooke_cutter_1x1\\cooke_cutter_1x1"
+            }
+          ],
+          "window_density": [
+            0.573,
+            4.197,
+            20.234
+          ],
+          "windows_with": 0.395
+        }
+      ],
+      "family": "beach",
+      "floor_area": 105989.25,
+      "height_edges": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "maps": [
+        "03a_oldmombasa",
+        "coagulation",
+        "zanzibar"
+      ],
+      "relief": [
+        1.222,
+        5.555,
+        23.789,
+        34.186,
+        39.627
+      ],
+      "slope_edges": [
+        5.0,
+        15.0,
+        30.0
+      ],
+      "slope_share": [
+        0.559,
+        0.272,
+        0.103,
+        0.066
+      ],
+      "windows": 76
+    },
+    {
+      "classes": [
+        {
+          "class": "other",
+          "clustering": 0.447,
+          "count": 57,
+          "density": 13.86,
+          "dz": [
+            -18.8,
+            -0.021,
+            2.831
+          ],
+          "edge": [
+            0.5,
+            1.707,
+            3.414
+          ],
+          "height_preference": [
+            0.042,
+            11.964,
+            5.188,
+            17.743
+          ],
+          "local_density": 19.422,
+          "nearest": [
+            0.685,
+            1.39,
+            3.682
+          ],
+          "on_floor": 0.912,
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slope_preference": [
+            0.27,
+            0.928,
+            1.502,
+            12.405
+          ],
+          "tags": [
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.544,
+              "tag": "instance:lightmed"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.088,
+              "tag": "objects\\multi\\flag_base\\flag_base"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.053,
+              "tag": "instance:lightbig"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.035,
+              "tag": "instance:lighthigh"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.035,
+              "tag": "instance:lightthick"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.035,
+              "tag": "instance:wall_cap_left"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.035,
+              "tag": "instance:wall_cap_right"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.035,
+              "tag": "objects\\multi\\2way_teleporter\\2way_teleporter"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.018,
+              "tag": "instance:lift_arms"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.018,
+              "tag": "instance:rockpoop"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.018,
+              "tag": "instance:small_door"
+            },
+            {
+              "maps": [
+                "ascension"
+              ],
+              "share": 0.018,
+              "tag": "instance:small_door_bent"
+            }
+          ],
+          "window_density": [
+            14.477,
+            14.82,
+            28.575
+          ],
+          "windows_with": 1.0
+        }
+      ],
+      "family": "ascension",
+      "floor_area": 4112.5,
+      "height_edges": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "maps": [
+        "ascension"
+      ],
+      "relief": [
+        40.619,
+        40.67,
+        47.551,
+        47.897,
+        48.24
+      ],
+      "slope_edges": [
+        5.0,
+        15.0,
+        30.0
+      ],
+      "slope_share": [
+        0.832,
+        0.088,
+        0.027,
+        0.053
+      ],
+      "windows": 7
+    }
+  ],
+  "source": "h2 playspace terrain",
+  "step": 0.5,
+  "window": 64.0
+}

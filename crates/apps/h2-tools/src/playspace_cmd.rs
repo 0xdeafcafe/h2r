@@ -15,7 +15,7 @@ const TILE_CAP: usize = 160;
 /// A single floor surface larger than this is a boundary plane under or
 /// around the level (the gas mine's, the tutorial's), not ground anyone
 /// stands on.
-const MAX_FLOOR_AREA: f32 = 4096.;
+pub(crate) const MAX_FLOOR_AREA: f32 = 4096.;
 
 /// Maps whose outdoor spaces don't belong on the ring: only their inside
 /// spaces join the archetypes. The gas mine's exteriors would put a jump
@@ -27,17 +27,20 @@ pub(crate) static HELP: Help = Help {
     usage: &[
         "h2 playspace MAP... [--bsp <N>] [--out <FILE>] [--tiles <FILE>] [--disc <ISO>]",
         "h2 playspace archetypes TILES [--groups <N>] [--seed <N>] [--inside-only <MAPS>] [--out <FILE>]",
+        "h2 playspace terrain MAP... --out <FILE> [--stats <FILE>] [--disc <ISO>]",
     ],
     summary: "Measure the play-space profile of retail maps' collision.",
     commands: &[
         ("MAP...", "print each map's histograms, then their mean"),
         ("archetypes TILES", "group the spaces of a --tiles file into archetypes"),
+        ("terrain MAP...", "sample each map's natural outdoor ground as 64 wu heightfield windows with their scenery; --out the windows (JSONL), --stats each style family's placement statistics"),
     ],
     options: &[
         ("--bsp <N>", "measure only this structure BSP (default: all)"),
-        ("--out <FILE>", "write the maps' mean profile as JSON"),
+        ("--out <FILE>", "write the maps' mean profile as JSON (terrain: the windows as JSONL)"),
         ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
         ("--tiles <FILE>", "also cut each map into 32 wu spaces and write one JSON line per space"),
+        ("--stats <FILE>", "terrain: write each style family's placement statistics as JSON"),
         ("--groups <N>", "archetypes: how many groups (default 8)"),
         ("--seed <N>", "archetypes: the grouping's seed (default 1)"),
         ("--inside-only <MAPS>", "archetypes: keep only inside spaces of these maps, comma-separated (default: the gas mine, 04a_gasgiant,04b_floodlab)"),
@@ -50,6 +53,9 @@ pub(crate) static HELP: Help = Help {
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     if args.first().map(String::as_str) == Some("archetypes") {
         return archetypes(args[1..].to_vec());
+    }
+    if args.first().map(String::as_str) == Some("terrain") {
+        return super::playspace_terrain::run(args[1..].to_vec());
     }
     let (mut maps, mut bsp, mut out, mut disc, mut tiles_out) = (Vec::new(), None, None, None, None);
     let mut tile_lines = String::new();
@@ -158,7 +164,7 @@ fn print(name: &str, p: &Profile) {
 /// whose material names no shader: an unseen boundary. Instanced geometry
 /// has no row here and
 /// stays unknown.
-fn grounds<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, level: &LevelCollision, bsp: Option<usize>) -> Vec<Option<u8>> {
+pub(crate) fn grounds<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, level: &LevelCollision, bsp: Option<usize>) -> Vec<Option<u8>> {
     let mut per_bsp: Vec<Vec<Option<u8>>> = Vec::new();
     for &id in &level.bsps {
         let mut read = || -> Option<Vec<Option<u8>>> {
@@ -269,6 +275,7 @@ fn archetypes(args: Vec<String>) -> Result<()> {
 mod tests {
     #[test]
     fn help_documents_every_flag() {
-        cli_help::assert_help_documented!(super::HELP, &[]);
+        // `terrain` reads --stats in playspace_terrain.rs.
+        cli_help::assert_help_documented!(super::HELP, &["--stats"]);
     }
 }

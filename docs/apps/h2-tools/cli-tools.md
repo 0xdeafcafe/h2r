@@ -57,6 +57,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `cache export\|check\|import\|info` | `cache_cmd.rs`, `cache_vista_mcc.rs`, `cache_import.rs`, `cache_info.rs` (over `tags::cache_export`, `vista_mcc_tags::export`, `vista_mcc_tags::import` and `vista-mcc-map`; [vista-import.md](../../formats/map/vista-import.md), [vista-mcc-container.md](../../formats/map/vista-mcc-container.md), [cache-targets.md](../../formats/map/cache-targets.md)) |
 | `testmap` | `testmap_cmd.rs` |
 | `collision`, `superbounce scan`, `playspace`, `hud preview\|sheet` | `collision.rs`, `superbounce_cmd.rs`, `playspace_cmd.rs`, `hud_cmd.rs` |
+| `playspace terrain` | `playspace_terrain.rs` (over `pathfind::terrain`; [retail-ground.md](../studio-director/retail-ground.md)) |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |
 | `object`, `strings`, `effect`, `lights`, `shader`, `hs` | `object.rs`, `strings.rs`, `effects.rs`, `lights.rs`, `shader.rs`, `scripts.rs` |
 | `hs lsp` | `hs_lsp.rs` (over `hs::ide`), `studio_link.rs` (the editor commands' calls to Studio) |

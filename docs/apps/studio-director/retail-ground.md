@@ -1,0 +1,114 @@
+# Retail-ground places
+
+Status: Partly built. Regions are built offline from retail windows and previewed in game; the Director does not place them in a run yet.
+Code: sampler and statistics [`pathfind::terrain`](../../../crates/formats/pathfind/src/terrain.rs), CLI [`h2 playspace terrain`](../../../crates/apps/h2-tools/src/playspace_terrain.rs), builder [`retail_ground`](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground.rs), export [`region-export`](../../../crates/apps/studio-director/src/bin/region-export.rs). Tests: [terrain tests](../../../crates/formats/pathfind/src/terrain_tests.rs), [retail-ground tests](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground_tests.rs).
+Switch: none.
+
+An Incursion outdoor region (64 × 64 wu, the [region](incursion-regions.md)
+frame: route from `(0, 32)` to `(64, 32)`) built from a Halo 2 level's own
+ground and dressed with real scenery objects. The
+[play-space metrics](../../formats/pathfind/play-space-metrics.md) only
+score the result; they don't shape it.
+
+```
+disc map ──h2 playspace terrain──▶ windows.jsonl   (retail geometry: $RUSH_KEEP only)
+                               └─▶ placement-stats.json (numbers: committed)
+windows + stats ──retail_ground::build(style, seed)──▶ Region + objects
+                 └─region-export REGION_RETAIL──▶ world.patch.set / sim.spawn uploads
+```
+
+## Sampling (`h2 playspace terrain`)
+
+| Step | What |
+|---|---|
+| floors | campaign: visible structure surfaces with an AI pathfinding reference; multiplayer: visible surfaces facing up within 45° (as `h2 playspace`) |
+| solids | every visible surface (shader, not invisible, at most 4096 wu²) |
+| windows | 64 wu, 129 × 129 samples at 0.5 wu; campaign on a 64 wu lattice, at least 40% floor; multiplayer on 32 wu (overlapping), at least 25% |
+| keep | at most 15% of the floor covered (a solid 0.7 to 16 wu above) and at most 30% built ground |
+| per sample | height of the top floor (NaN = hole), top visible surface facing up (for filling holes), ground label (`metrics::ground_of`) |
+| placements | the scenario's scenery, crates and machines, and every instanced geometry placement (`instance:<name>`, name = string id at `+0x50` of the 0x58-byte `sbsp+0x140` row) |
+| per placement | tag, class, window-local XY, height over the floor, yaw, scale, slope, distance to the floor's edge, height share of the window's floor range |
+
+Classes (`terrain::class_of`): tree, boulder, rock, bush come only from
+`objects\nature\` or instanced geometry, by words in the leaf name; a
+statue shard is a shard anywhere; the rest is other.
+
+Style families (`playspace_terrain::family_of`): `delta` (05a, 05b, 06a,
+08a, 08b), `beach` (coagulation, zanzibar, 03a_oldmombasa, beavercreek),
+`ascension`.
+
+```sh
+h2 playspace terrain 05a_deltaapproach 05b_deltatowers 03a_oldmombasa ascension coagulation zanzibar \
+  --out "$RUSH_KEEP/terrain/windows.jsonl" --stats content/incursion/terrain/placement-stats.json
+```
+
+## Placement statistics
+
+`content/incursion/terrain/placement-stats.json`, one entry per family.
+Overlapping windows count each floor sample and placement once.
+
+| Field | Meaning |
+|---|---|
+| `relief` | window floor relief: lowest, 10th, 50th, 90th percentile, highest |
+| `density` | placements per 1000 wu² of all floor |
+| `windows_with`, `local_density` | share of windows holding the class; density over those windows |
+| `window_density` | density of each window holding the class: 10th, 50th, 90th percentile |
+| `nearest`, `clustering` | same-class nearest neighbour percentiles; Clark-Evans ratio (under 1 clumps) |
+| `slope_preference`, `height_preference` | share of placements in a bin over the share of floor in it (slope 5/15/30°, height quarters) |
+| `edge`, `on_floor`, `dz`, `scale` | distance to the floor's edge, share on floor, height over floor, scale |
+| `tags` | the 12 commonest tags (instance names without their number), share, levels |
+
+## Building (`retail_ground::build`)
+
+| Step | What |
+|---|---|
+| pool | the style's windows with at least 55% floor and relief up to the family median (else all) |
+| draw | window a, then b from another level when the family has one; each turned by one of the 8 square symmetries |
+| fill | holes relaxed between their floors, pulled halfway to the top visible surface (if within 4 wu below to 6 wu above the floor range); floor within 3 wu of a sheer step (over 1.5 wu between samples) is softened; filled samples held to grade 1.5 |
+| blend | both levelled to their median floor; low-frequency mask, a the larger share |
+| warp | domain warp up to 2.5 wu at 20 wu |
+| relief | rescaled to a value drawn within the family's range and 0.8 to 1.2 × the sources' reliefs |
+| route | cheapest 1 wu walk `(0,32)`→`(64,32)` (grade over 0.3 costly, over 1 or holes very costly), smoothed, then the region's route bed, reach and ramps (`press_route`, `settle`) |
+| retry | up to 8 draws until the route crosses walkably, else the one reaching most |
+| paint | per cell by slope: ground below the style's slope (Delta 32°, beach 28°, Ascension 18°), rock to 46°, cliff past; rock leans in over filled holes and rock-labelled ground; noise breaks edges |
+| scenery | per class: count = density drawn between the median and 90th percentile `window_density` × reached floor; cells weighted by slope and height preference; kept 2.5 to 3.75 wu off the route; clumped (Clark-Evans under 0.8: parents plus children at the median neighbour distance) or spread (10th-percentile gap) |
+
+Roles: Delta paints `role:delta.grass/rock/cliff`; beach and Ascension
+paint `role:ground.grass`, `role:ground.rock`, `role:cliff.rock`
+(Coagulation's). Ascension's windows hold no natural scenery, so it places
+only boulders and rocks, by the beach family's statistics.
+
+Retail tags map onto what the Incursion map can spawn
+(`content/new-map/incursion.yaml` imports and Coagulation's base): a
+spawnable tag keeps its share; an instanced boulder or rock goes to the
+granite of its size word; hanging branches and ferns don't vote; the rest
+spreads over the class's list. Beach trees are Coagulation's red cedar and
+alder (no palms on the base). Giant granite is left out: it draws with a
+broken striped shader on the Incursion map.
+
+## Looking at them
+
+```sh
+REGION_EXPORT=<out.json> REGION_RETAIL="$RUSH_KEEP/terrain/windows.jsonl" \
+  [REGION_STATS=content/incursion/terrain/placement-stats.json] [REGION_STYLES=delta:2,beach:2,ascension:2] \
+  target/release/region-export
+```
+
+Each region in the output also carries `objects` (`{tag, class, pos,
+yaw}` for `sim.spawn`), `score` and `source_score` (the three nearest
+archetypes of `REGION_FIT` by mean profile distance plus feature gap, for
+the region and for its first window unvaried). Region `k` of a style uses
+seed `REGION_SEED + 101 k`.
+
+## Rules and limits
+
+- Retail geometry stays on the disc and in `$RUSH_KEEP`; only the
+  statistics are committed. The runtime has no loader yet: wiring one means
+  reading the disc map at run time and sampling windows as the CLI does.
+- Most of Halo 2's dense foliage and rock is structure geometry, not
+  placements, so retail placement densities are low (Delta's densest window
+  holds 16 trees, 19 bushes, 26 boulders).
+- Window edges drop to the void: nothing joins a region to its neighbours.
+- The route bed is pressed into the ground and can show as a trench.
+
+Numbers: [first look](notes/2026-12-20-retail-ground.md).

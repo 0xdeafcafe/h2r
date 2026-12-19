@@ -21,4 +21,5 @@ pub mod merge;
 pub mod metrics;
 pub mod metrics_json;
 pub mod soup;
+pub mod terrain;
 pub mod trim;

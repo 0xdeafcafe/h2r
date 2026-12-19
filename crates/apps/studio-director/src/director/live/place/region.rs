@@ -14,6 +14,7 @@ use pathfind::metrics::{self, FLOOR_COS, Options, Tile};
 
 pub mod fit;
 pub mod mlp;
+pub mod retail_ground;
 #[cfg(test)]
 mod tests;
 
@@ -590,68 +591,7 @@ pub fn build(controls: &Controls, ground: u8, seed: u64) -> Region {
         *z += r;
     }
 
-    // The route bed: the ground along the route, smoothed, held to the
-    // grade, then pressed into the ground.
-    let along: Vec<f32> = plan.iter().map(|q| h.sample(q[0], q[1])).collect();
-    let mut bed: Vec<f32> = (0..along.len())
-        .map(|i| {
-            let (a, b) = (i.saturating_sub(8), (i + 8).min(along.len() - 1));
-            along[a..=b].iter().sum::<f32>() / (b - a + 1) as f32
-        })
-        .collect();
-    for i in 1..bed.len() {
-        let step = ROUTE_GRADE * (plan[i][0] - plan[i - 1][0]).hypot(plan[i][1] - plan[i - 1][1]);
-        bed[i] = bed[i].clamp(bed[i - 1] - step, bed[i - 1] + step);
-    }
-    let mut bed_mask = vec![false; S * S];
-    for r in 0..S {
-        for c in 0..S {
-            let q = [c as f32 * STEP, r as f32 * STEP];
-            let (mut best, mut at) = (f32::INFINITY, 0);
-            for (k, pt) in plan.iter().enumerate().step_by(2) {
-                let d = (q[0] - pt[0]).hypot(q[1] - pt[1]);
-                if d < best {
-                    (best, at) = (d, k);
-                }
-            }
-            if best > ROUTE_HALF + BANK + 1. {
-                continue;
-            }
-            let lo = at.saturating_sub(2);
-            let hi = (at + 2).min(plan.len() - 1);
-            for k in lo..=hi {
-                let d = (q[0] - plan[k][0]).hypot(q[1] - plan[k][1]);
-                if d < best {
-                    (best, at) = (d, k);
-                }
-            }
-            // The bed height at the foot of the perpendicular on the nearer
-            // neighbouring segment, so the bed rises smoothly between points.
-            let mut target = bed[at];
-            let mut near = f32::INFINITY;
-            for k in [at.saturating_sub(1), at] {
-                if k + 1 >= plan.len() {
-                    continue;
-                }
-                let (a, b) = (plan[k], plan[k + 1]);
-                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let l2 = (dx * dx + dy * dy).max(1e-9);
-                let t = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0., 1.);
-                let d = (q[0] - a[0] - t * dx).hypot(q[1] - a[1] - t * dy);
-                if d < near {
-                    near = d;
-                    target = bed[k] + (bed[k + 1] - bed[k]) * t;
-                }
-            }
-            let best = best.min(near);
-            let w = 1. - smooth((best - ROUTE_HALF) / BANK);
-            if best <= ROUTE_HALF - 0.25 {
-                bed_mask[r * S + c] = true;
-            }
-            let z = &mut h.0[r * S + c];
-            *z += (target - *z) * w;
-        }
-    }
+    let (bed, bed_mask) = press_route(&mut h, &plan);
 
     // Hulls: walls, roofs, tunnel roof, cover.
     let mats = materials();
@@ -758,25 +698,7 @@ pub fn build(controls: &Controls, ground: u8, seed: u64) -> Region {
         }
     }
 
-    // Reach, then ramps cut to whatever ground stays out of it.
-    let route_cells: Vec<usize> = plan.iter().map(|q| cell_of(q[0], q[1])).collect();
-    let mut tried = vec![false; GRID * GRID];
-    let mut reach = Reach::of(&h, &blocks, &route_cells);
-    for _ in 0..32 {
-        let Some(comp) = reach.largest_unreached(&tried) else { break };
-        for &c in &comp {
-            tried[c] = true;
-        }
-        let ok = reach.ramp(&mut h, &comp, &bed_mask);
-        if !ok {
-            continue;
-        }
-        reach = Reach::of(&h, &blocks, &route_cells);
-    }
-
-    let route: Vec<[f32; 3]> = plan.iter().step_by(4).chain(plan.last()).map(|q| [q[0], q[1], h.sample(q[0], q[1])]).collect();
-    let route_ok = reach.route_ok(&route_cells)
-        && route.windows(2).all(|w| (w[1][2] - w[0][2]).abs() <= (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) + 1e-3);
+    let (reach, route, route_ok) = settle(&mut h, &plan, &blocks, &bed_mask);
     let mut instances = Vec::new();
     for (kind, hulls) in [("wall", walls), ("roof", roofs), ("tunnel", tunnel_roof), ("cover", cover)] {
         for (k, chunk) in hulls.chunks(site::MAX_HULLS).enumerate() {
@@ -794,6 +716,96 @@ pub fn build(controls: &Controls, ground: u8, seed: u64) -> Region {
         heights: h.0,
         reached: reach.reached,
     }
+}
+
+/// The route bed: the ground along the route, smoothed, held to the
+/// grade, then pressed into the ground. Returns the bed height at each
+/// plan point and the samples under the flat bed.
+fn press_route(h: &mut Heights, plan: &[[f32; 2]]) -> (Vec<f32>, Vec<bool>) {
+    let along: Vec<f32> = plan.iter().map(|q| h.sample(q[0], q[1])).collect();
+    let mut bed: Vec<f32> = (0..along.len())
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(8), (i + 8).min(along.len() - 1));
+            along[a..=b].iter().sum::<f32>() / (b - a + 1) as f32
+        })
+        .collect();
+    for i in 1..bed.len() {
+        let step = ROUTE_GRADE * (plan[i][0] - plan[i - 1][0]).hypot(plan[i][1] - plan[i - 1][1]);
+        bed[i] = bed[i].clamp(bed[i - 1] - step, bed[i - 1] + step);
+    }
+    let mut bed_mask = vec![false; S * S];
+    for r in 0..S {
+        for c in 0..S {
+            let q = [c as f32 * STEP, r as f32 * STEP];
+            let (mut best, mut at) = (f32::INFINITY, 0);
+            for (k, pt) in plan.iter().enumerate().step_by(2) {
+                let d = (q[0] - pt[0]).hypot(q[1] - pt[1]);
+                if d < best {
+                    (best, at) = (d, k);
+                }
+            }
+            if best > ROUTE_HALF + BANK + 1. {
+                continue;
+            }
+            let lo = at.saturating_sub(2);
+            let hi = (at + 2).min(plan.len() - 1);
+            for k in lo..=hi {
+                let d = (q[0] - plan[k][0]).hypot(q[1] - plan[k][1]);
+                if d < best {
+                    (best, at) = (d, k);
+                }
+            }
+            // The bed height at the foot of the perpendicular on the nearer
+            // neighbouring segment, so the bed rises smoothly between points.
+            let mut target = bed[at];
+            let mut near = f32::INFINITY;
+            for k in [at.saturating_sub(1), at] {
+                if k + 1 >= plan.len() {
+                    continue;
+                }
+                let (a, b) = (plan[k], plan[k + 1]);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = (dx * dx + dy * dy).max(1e-9);
+                let t = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2).clamp(0., 1.);
+                let d = (q[0] - a[0] - t * dx).hypot(q[1] - a[1] - t * dy);
+                if d < near {
+                    near = d;
+                    target = bed[k] + (bed[k + 1] - bed[k]) * t;
+                }
+            }
+            let best = best.min(near);
+            let w = 1. - smooth((best - ROUTE_HALF) / BANK);
+            if best <= ROUTE_HALF - 0.25 {
+                bed_mask[r * S + c] = true;
+            }
+            let z = &mut h.0[r * S + c];
+            *z += (target - *z) * w;
+        }
+    }
+    (bed, bed_mask)
+}
+
+/// Reach from the route, then ramps cut to whatever ground stays out of
+/// it; the route at 2 wu and whether it is walkable end to end.
+fn settle(h: &mut Heights, plan: &[[f32; 2]], blocks: &[Block], bed_mask: &[bool]) -> (Reach, Vec<[f32; 3]>, bool) {
+    let route_cells: Vec<usize> = plan.iter().map(|q| cell_of(q[0], q[1])).collect();
+    let mut tried = vec![false; GRID * GRID];
+    let mut reach = Reach::of(h, blocks, &route_cells);
+    for _ in 0..32 {
+        let Some(comp) = reach.largest_unreached(&tried) else { break };
+        for &c in &comp {
+            tried[c] = true;
+        }
+        let ok = reach.ramp(h, &comp, bed_mask);
+        if !ok {
+            continue;
+        }
+        reach = Reach::of(h, blocks, &route_cells);
+    }
+    let route: Vec<[f32; 3]> = plan.iter().step_by(4).chain(plan.last()).map(|q| [q[0], q[1], h.sample(q[0], q[1])]).collect();
+    let route_ok = reach.route_ok(&route_cells)
+        && route.windows(2).all(|w| (w[1][2] - w[0][2]).abs() <= (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) + 1e-3);
+    (reach, route, route_ok)
 }
 
 fn cell_of(x: f32, y: f32) -> usize {

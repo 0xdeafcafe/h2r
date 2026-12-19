@@ -105,7 +105,8 @@ takes 0.1 to 0.25 s on one core.
 [`region-export`](../../../crates/apps/studio-director/src/bin/region-export.rs)
 builds each archetype's fitted controls and writes the regions as game
 uploads, side by side in a row so a driver can set them beside a running
-Incursion map and capture them.
+Incursion map and capture them. With `REGION_RETAIL` it builds
+[retail-ground regions](retail-ground.md) instead.
 
 ```sh
 scripts/agent-build cargo build --release -p studio-director --bin region-export
