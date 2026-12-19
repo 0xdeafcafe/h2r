@@ -86,7 +86,7 @@ static HELP: Help = Help {
                 ("--endless", "no time limit or score to win (multiplayer)"),
                 ("--seed <N>", "with --level incursion: the Director's seed, 0 to 4294967295 (default: random)"),
                 ("--incursion-force <LIST>", "with --level incursion, for tests: force seed-gated features on (pelican, warthog, marine, island, causeway, carrier)"),
-                ("--lab-companion", "with --level incursion in a lab job: run the Director companion anyway (scripts/agent-drive incursion-run)"),
+                ("--lab-director", "with --level incursion in a lab job: run the in-game Director anyway (scripts/agent-drive incursion-run)"),
                 ("--players <N>", "seat N local players (1 to 4) in split screen, the extra ones on neutral pads"),
             ],
         ),
@@ -708,7 +708,7 @@ pub(crate) fn run_with_theater(
     };
     let mut lobby = None;
     let mut direct = incursion::Direct::default();
-    let mut lab_companion = false;
+    let mut lab_director = false;
     #[cfg(unix)]
     let mut replay = incursion_menu::Replay::default();
     let mut it = args.iter().cloned();
@@ -805,7 +805,7 @@ pub(crate) fn run_with_theater(
             }
             "--seed" => direct.seed(&val()?)?,
             "--incursion-force" => direct.force(&val()?)?,
-            "--lab-companion" => lab_companion = true,
+            "--lab-director" => lab_director = true,
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
             "--variant" => variant_flags.name = Some(val()?),
             "--time-limit" => {
@@ -1033,14 +1033,14 @@ pub(crate) fn run_with_theater(
         None
     };
     // Lab jobs run their own external Director unless a harness opts in.
-    let lab_without_companion = env_set("H2_LAB_JOB_ID") && !lab_companion;
+    let lab_without_director = env_set("H2_LAB_JOB_ID") && !lab_director;
     ensure!(
-        !lab_companion || native_incursion,
-        "--lab-companion needs private h2 play --level incursion with no editor or variant"
+        !lab_director || native_incursion,
+        "--lab-director needs private h2 play --level incursion with no editor or variant"
     );
     ensure!(
-        !direct.is_set() || native_incursion && !lab_without_companion,
-        "--seed and --incursion-force need private h2 play --level incursion with no editor or variant, and --lab-companion in a lab job"
+        !direct.is_set() || native_incursion && !lab_without_director,
+        "--seed and --incursion-force need private h2 play --level incursion with no editor or variant, and --lab-director in a lab job"
     );
     if let (Some(levels), Some((name, _))) = (&lab_levels, &requested)
         && boot::level_boot::names_disc_level(levels, name)
@@ -1300,14 +1300,15 @@ pub(crate) fn run_with_theater(
         let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
         Some(replay.install(closer.clone(), banner, opts.disc.clone(), opts.data_root.clone()))
     };
-    // Lab games have their own external Director and lifetime.
-    let companion = if native_incursion && !lab_without_companion {
+    // The Director runs in this game (boot::incursion_director). Lab games
+    // have their own external Director and lifetime unless --lab-director.
+    let in_game_director = if native_incursion && !lab_without_director {
         let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
-        Some(incursion::Companion::start(&opts.data_root, banner, lobby.map(|c| c.options), &direct)?)
+        Some(incursion::Director::start(&opts.data_root, banner, lobby.map(|c| c.options), &direct)?)
     } else {
         None
     };
-    let game_returned = companion.as_ref().map(incursion::Companion::on_game_return);
+    let game_returned = in_game_director.as_ref().map(incursion::Director::on_game_return);
     #[cfg(unix)]
     let active_menu = menu_launch.clone();
     let ran = app::run(config, move |host| {
@@ -1406,8 +1407,8 @@ pub(crate) fn run_with_theater(
         println!("last eip: {:#010x}", r.eip);
         Ok(())
     });
-    // Keep the play log open through the companion's final diagnostics.
-    let director = companion.map(incursion::Companion::finish).transpose();
+    // Keep the play log open through the Director's final diagnostics.
+    let director = in_game_director.map(incursion::Director::finish).transpose();
     #[cfg(unix)]
     let director = {
         let session = menu_launch.as_ref().map(incursion_menu::Menu::finish).transpose();
@@ -1420,7 +1421,7 @@ pub(crate) fn run_with_theater(
     }
     if let Err(error) = director {
         return match ran {
-            Err(game) => Err(game.context(format!("Incursion companion also failed: {error:#}"))),
+            Err(game) => Err(game.context(format!("Incursion Director also failed: {error:#}"))),
             Ok(_) => Err(error),
         };
     }

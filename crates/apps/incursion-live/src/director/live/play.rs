@@ -1641,7 +1641,7 @@ pub(super) fn drive(
     shared: &Shared,
     config: &Config,
     tx: SyncSender<()>,
-    scenery_endpoint: Option<&agent_proto::Endpoint>,
+    scenery_endpoint: Option<&crate::director::obs::Game>,
 ) -> Result<(), String> {
     if config.neural_seed.is_some() && (!config.traversal || config.observe_only || config.scripted)
     {

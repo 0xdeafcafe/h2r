@@ -192,21 +192,21 @@ impl<T: Send + 'static> Preflight<T> {
             .spawn(move || {
                 let _ = tx.send(probe());
             })
-            .map_err(|e| format!("Cannot check Ick: {e}"))?;
+            .map_err(|e| format!("Cannot prepare Incursion: {e}"))?;
         *self = Self::Waiting(rx);
         Ok(false)
     }
 }
 
 #[cfg(unix)]
-use super::incursion::Companion;
+use super::incursion::Director;
 
 #[cfg(unix)]
 enum Round {
     Preparing(Preflight<Box<boot::level_boot::Request>>),
     Armed(u32),
-    Playing(Companion),
-    Draining(Companion),
+    Playing(Director),
+    Draining(Director),
 }
 
 #[cfg(unix)]
@@ -227,9 +227,9 @@ impl Round {
 
     fn end(&mut self) {
         match std::mem::replace(self, Self::idle()) {
-            Self::Playing(child) | Self::Draining(child) => {
-                child.stop_round();
-                *self = Self::Draining(child);
+            Self::Playing(director) | Self::Draining(director) => {
+                director.stop_round();
+                *self = Self::Draining(director);
             }
             Self::Preparing(_) | Self::Armed(_) => {}
         }
@@ -250,8 +250,8 @@ impl Menu {
     }
 
     pub(super) fn game_returned(&self, outcome: &str) {
-        if let Round::Playing(child) = &*self.lock() {
-            child.on_game_return()(outcome);
+        if let Round::Playing(director) = &*self.lock() {
+            director.on_game_return()(outcome);
         }
     }
 
@@ -259,7 +259,7 @@ impl Menu {
     pub(super) fn finish(&self) -> Result<()> {
         let round = std::mem::replace(&mut *self.lock(), Round::idle());
         match round {
-            Round::Playing(child) | Round::Draining(child) => child.finish(),
+            Round::Playing(director) | Round::Draining(director) => director.finish(),
             _ => Ok(()),
         }
     }
@@ -287,7 +287,7 @@ impl Replay {
                 | "--incursion-lobby"
                 | "--seed"
                 | "--incursion-force"
-                | "--lab-companion"
+                | "--lab-director"
         ) {
             return;
         }
@@ -325,8 +325,8 @@ impl Replay {
         boot::incursion_menu::install_preflight(move |retry| {
             let (disc, data) = (disc.clone(), data.clone());
             let mut round = state.lock();
-            if let Round::Draining(child) = &*round {
-                if !child.finished() {
+            if let Round::Draining(director) = &*round {
+                if !director.finished() {
                     return Ok(false);
                 }
                 // The worker has already reported any cleanup error.
@@ -336,10 +336,6 @@ impl Replay {
                 return Ok(false);
             };
             check.check(retry, move || {
-                Companion::preflight(&data).map_err(|error| {
-                    eprintln!("play: Incursion preflight: {error:#}");
-                    "Check that h2 and Ick are installed together and match. Press Start to retry.".to_owned()
-                })?;
                 // Keep the original window and lobby while the disc is read.
                 let request = crate::starter_serve::ensure(crate::starter_serve::INCURSION, &disc, &data)
                     .and_then(|served| {
@@ -365,9 +361,9 @@ impl Replay {
             let Round::Armed(options) = *round else {
                 return Err("Incursion launch was cancelled.".into());
             };
-            let child = Companion::attach(&round_data, banner.clone(), options)
+            let director = Director::attach(&round_data, banner.clone(), options)
                 .map_err(|error| error.to_string())?;
-            *round = Round::Playing(child);
+            *round = Round::Playing(director);
             Ok(())
         });
         let state = menu.clone();

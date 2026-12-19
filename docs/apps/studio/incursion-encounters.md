@@ -1,7 +1,7 @@
 # Incursion encounters and activities
 
 Status: Native Director play offers optional challenges. The last table lists design proposals.
-Code: [Live play](../../../crates/apps/studio/src/director/live/play.rs), [host](../../../crates/extensions/game/src/agent_methods/incursion.rs), [rules](../../../content/modes/rules/incursion.rules).
+Code: [Live play](../../../crates/apps/incursion-live/src/director/live/play.rs), [host](../../../crates/extensions/game/src/agent_methods/incursion.rs), [rules](../../../content/modes/rules/incursion.rules).
 Tests: [Host objectives](../../../crates/extensions/game/src/agent_methods/incursion/objective.rs), [rules runtime](../../../crates/extensions/game-rules/src/rules/runtime/tests.rs).
 Switch: none.
 
@@ -142,7 +142,7 @@ aboard the Shadow.
 
 ### Occupied approaches
 
-The [placement search](../../../crates/apps/studio/src/director/live/play/scenery.rs)
+The [placement search](../../../crates/apps/incursion-live/src/director/live/play/scenery.rs)
 reserves two dry positions for crates and checks a lookout's footing,
 clearance and sightline back to the drive. The [native garrison](../../../crates/extensions/game/src/agent_methods/incursion/native/bastion.rs)
 checks the floor and nearby occupants before placing each group.
@@ -155,7 +155,7 @@ checks the floor and nearby occupants before placing each group.
 
 The tower is an observation structure. The sniper holds the connected
 landing. The Director never counts an optional vehicle or tower as a kill.
-On either coast the [outpost search](../../../crates/apps/studio/src/director/live/play/scenery.rs)
+On either coast the [outpost search](../../../crates/apps/incursion-live/src/director/live/play/scenery.rs)
 keeps the beach launch clear and leaves four world units between each
 candidate and the routes to the pier, stores and return road.
 
@@ -213,7 +213,7 @@ local perception and retire with the encounter. Bypassing them costs no Merit an
 
 After a continuous crossing onto the saddle, the first death on the island
 can return the player behind a rock on the beach. The
-[recovery check](../../../crates/apps/studio/src/director/expedition/driver/beach.rs)
+[recovery check](../../../crates/apps/incursion-live/src/director/expedition/driver/beach.rs)
 requires a parked, upright Warthog on dry ground with the driver seat open.
 The original Marine may be in the passenger seat or on the gun if the
 opening receipt matches the vehicle, actor, unit and local team.

@@ -58,7 +58,7 @@ pickup check. A light, flyover or proximity alone earns nothing.
 
 ## Stream away from the player
 
-Extend [live play](../../../crates/apps/studio/src/director/live/play.rs)
+Extend [live play](../../../crates/apps/incursion-live/src/director/live/play.rs)
 to reserve candidates beyond bends on either branch. Compare measured
 build and upload time at driving speed with time to first visibility from
 either approach. Recheck visibility and occupancy before publication.
@@ -67,7 +67,7 @@ crossings, including views from jump crests. Retain opened doors, claimed
 supplies and promised objectives on return.
 
 Use the region receipt and matching walk binding before activating one
-native roster. Apply [tempo](../../../crates/apps/studio/src/director/live/play/tempo.rs)
+native roster. Apply [tempo](../../../crates/apps/incursion-live/src/director/live/play/tempo.rs)
 to unplaced crews only. Death or two seconds at ≤20% shields favours
 relief. Keep an engaged group or active carry pinned.
 Require confirmed retirement against the original commit before reusing

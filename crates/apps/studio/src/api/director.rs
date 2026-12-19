@@ -331,10 +331,9 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
             .incursion_door
             .clone()
             .ok_or_else(|| err(code::REFUSED, "No ick listener"))?;
-        config.socket = door
+        let socket = door
             .path(&config.run_id)
             .map_err(|e| err(code::REFUSED, e))?;
-        config.listener = Some(door);
         app.director.check_account(system_runner());
         let probe = app.director.account().ok_or_else(|| {
             err(
@@ -343,7 +342,10 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
             )
         })?;
         pick_agent(&probe, Some("codex")).map_err(|e| err(code::REFUSED, e))?;
-        config.rush = probe.rush.clone().map_err(|e| err(code::REFUSED, e))?;
+        let rush = probe.rush.clone().map_err(|e| err(code::REFUSED, e))?;
+        config.brain = Some(crate::director::live::BrainSource::new(
+            crate::director::live::RushBrains { socket, rush, door },
+        ));
     }
     app.incursion
         .start(endpoint, config)

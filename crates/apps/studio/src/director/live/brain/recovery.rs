@@ -1,6 +1,5 @@
 //! A Studio crash releases the file lock. Another window may stop that
 //! session only when the receipt and Rush's Incursion list agree.
-use super::Config;
 use crate::app::chat_session::short_id;
 use crate::app::rush_run::{
     Invocation, Runner, find_rush, list_args, path_env, stop_args, system_runner,
@@ -30,21 +29,20 @@ impl Lease {
     }
 }
 
-impl Config {
-    /// Called once after the window or headless server opens its socket.
-    pub fn recover(data: PathBuf) {
-        let root = data.join("director").join("incursion");
-        if !root.is_dir() {
-            return;
-        }
-        let _ = std::thread::Builder::new()
-            .name("incursion-cleanup".into())
-            .spawn(move || {
-                if let Ok(rush) = find_rush() {
-                    cleanup(&root, &rush, system_runner());
-                }
-            });
+/// Sweeps the Rush sessions a crashed window left. Called once after the
+/// window or headless server opens its socket.
+pub fn recover(data: PathBuf) {
+    let root = data.join("director").join("incursion");
+    if !root.is_dir() {
+        return;
     }
+    let _ = std::thread::Builder::new()
+        .name("incursion-cleanup".into())
+        .spawn(move || {
+            if let Ok(rush) = find_rush() {
+                cleanup(&root, &rush, system_runner());
+            }
+        });
 }
 
 fn cleanup(root: &Path, rush: &Path, run: Runner) {

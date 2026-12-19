@@ -21,7 +21,7 @@ struct Region<'a> {
     walk: Option<&'a Value>,
 }
 
-pub(in crate::director) fn publish(
+pub fn publish(
     link: &mut dyn GameLink,
     epoch: u64,
     patches: &[Patch],
@@ -43,7 +43,7 @@ pub(in crate::director) fn publish(
 
 /// Staging changes no terrain. Stop can abandon the upload until the
 /// single commit that both installs the ground and removes the old gate.
-pub(in crate::director) fn publish_while(
+pub fn publish_while(
     link: &mut dyn GameLink,
     epoch: u64,
     patches: &[Patch],
@@ -71,7 +71,7 @@ pub(in crate::director) fn publish_while(
 
 /// Bind exactly the solved native strip in the same transaction as the
 /// destination. The initial canyon and ordinary traversal never request it.
-pub(in crate::director) fn publish_destination(
+pub fn publish_destination(
     link: &mut dyn GameLink,
     epoch: u64,
     patches: &[Patch],
@@ -111,7 +111,7 @@ pub(in crate::director) fn publish_destination(
 
 /// Removal is a tick-boundary edit too. Only remove the named web, with
 /// no stage, replacement geometry or new navigation binding.
-pub(in crate::director) fn remove_web(
+pub fn remove_web(
     link: &mut dyn GameLink,
     epoch: u64,
     id: &str,

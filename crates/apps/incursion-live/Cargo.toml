@@ -1,0 +1,26 @@
+[package]
+name = "incursion-live"
+description = "The live Incursion Director: drives one Incursion run over a game link, in the game process or from Studio (docs/apps/studio/incursion-neural.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+agent-proto = { path = "../../extensions/agent-proto" }
+anyhow.workspace = true
+base64 = "0.22"
+pathfind = { path = "../../formats/pathfind" }
+serde.workspace = true
+serde_json.workspace = true
+# The Incursion template the grove reads, and the force names.
+starter-map = { path = "../../tools/starter-map" }
+studio-director = { path = "../studio-director" }
+
+[dev-dependencies]
+tags.workspace = true
+tag-defs-data.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

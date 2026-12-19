@@ -151,7 +151,7 @@ fn eye_height(
     Ok((h.is_finite() && h > 0.).then_some(h))
 }
 
-pub(in crate::director) fn recover_beach(
+pub fn recover_beach(
     link: &mut dyn GameLink,
     expected: u64,
     center: [f32; 2],

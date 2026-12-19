@@ -112,6 +112,8 @@ snapshot = { path = "../../runtime/snapshot" }
 # The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
 agent = { path = "../../extensions/agent", default-features = false }
 agent-proto = { path = "../../extensions/agent-proto" }
+# The direct-play Incursion Director, in-process over the agent (src/incursion_director.rs).
+incursion-live = { path = "../incursion-live", optional = true }
 # Our debug menu (debug_menu_glue.rs, docs/extensions/debug-menu/debug-menu.md).
 debug-menu = { path = "../../extensions/debug-menu" }
 # Hot iteration on the agent (src/hot_glue.rs, docs/platform/hot-render/hot-iteration.md).
@@ -145,6 +147,9 @@ test-maps = ["game/test-maps", "dep:scenario-edit", "dep:firefight-kit", "dep:fo
 # The rules host runtime (docs/formats/rules/rules-engine.md); on at run time
 # unless H2_FEATURES=-rules.
 rules = ["game/rules"]
+# The Incursion Director runs in the game (src/incursion_director.rs). Its
+# planning crates pull in the scenario editor.
+incursion-director = ["dep:incursion-live"]
 
 [dev-dependencies]
 # The checkout's UI docs on first ask (game_core::ui_kit::data::docs, behind

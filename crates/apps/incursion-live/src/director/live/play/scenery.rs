@@ -3,7 +3,8 @@
 //! here must never poison the encounter and publication socket.
 use super::{GameLink, Place, Run, Shared, driver, json};
 use crate::director::obs::ClientLink;
-use agent_proto::{Endpoint, Kind, ObjectId};
+use crate::director::obs::Game;
+use agent_proto::{Kind, ObjectId};
 use std::time::Duration;
 
 const TREE_LIMIT: usize = 10;
@@ -50,7 +51,7 @@ pub(super) struct Grove {
 }
 
 impl Grove {
-    pub(super) fn connect(endpoint: &Endpoint, shared: &Shared) -> Option<Self> {
+    pub(super) fn connect(endpoint: &Game, shared: &Shared) -> Option<Self> {
         let open = || -> Result<Self, String> {
             let (mut link, _) = ClientLink::incursion(endpoint, Duration::from_secs(1))?;
             link.discover()?;
@@ -77,7 +78,7 @@ impl Grove {
             .ok()
     }
 
-    pub(super) fn clear(mut self, shared: &Shared, epoch: u64, endpoint: &Endpoint) {
+    pub(super) fn clear(mut self, shared: &Shared, epoch: u64, endpoint: &Game) {
         // The socket may have expired after a partial planting. A fresh
         // connection can still retire previously acknowledged objects.
         if self.names.is_empty()

@@ -10,6 +10,7 @@ on:
       - 'crates/apps/studio/**'
       - 'crates/apps/studio-proto/**'
       - 'crates/apps/studio-director/**'
+      - 'crates/apps/incursion-live/**'
       - 'crates/tools/starter-templates/**'
       - 'content/new-map/**'
       - 'content/incursion/**'
@@ -73,7 +74,7 @@ jobs:
           H2_BUILD_BRANCH: unknown
           H2_BUILD_UNIX: "0"
         run: >-
-          cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto
+          cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p incursion-live -p studio-proto
           --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
       # Use the same nextest binary to read the archive, including on reruns.
       - id: upload
@@ -132,7 +133,7 @@ jobs:
           - group: headless
             filter: "package(=studio) & test(/^headless::/)"
           - group: director
-            filter: "package(=studio-director) | (package(=studio) & test(/^director::/))"
+            filter: "package(=studio-director) | package(=incursion-live) | (package(=studio) & test(/^director::/))"
           - group: rest
             filter: "package(=studio-proto) | (package(=studio) & not (test(/^api::/) | test(/^headless::/) | test(/^director::/)))"
     steps:

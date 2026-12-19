@@ -2,6 +2,7 @@
 //! injected at the same gate used by a session, never in the game logic.
 use super::*;
 use crate::director::obs::GameLink;
+use agent_proto::Endpoint;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 /// Patches an island destination adds beyond its 48 mainland patches.
@@ -1456,7 +1457,7 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
         traversal: true,
         ..Default::default()
     };
-    assert!(matches!(brain::Brain::start(&config), Err(e) if e.contains("without a session")));
+    assert!(matches!(brain::start(&config), Err(e) if e.contains("without a session")));
     let (_, _, result) = trial_source(false, Fault::None, false, Some(42));
     assert!(result.unwrap_err().contains("traversal"));
     for fault in [Fault::None, Fault::RejectFirst] {
@@ -1553,7 +1554,7 @@ fn incursion_waits_through_a_cold_frame_on_the_same_request() {
         })
         .unwrap(),
     ));
-    with_game(&endpoint, &task, |mut link| {
+    with_game(&endpoint.into(), &task, |mut link| {
         assert!(link.has("edit.map"));
         assert_eq!(link.call("edit.map", json!({}))?["epoch"], 17);
         Ok(())

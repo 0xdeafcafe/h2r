@@ -1,7 +1,7 @@
 # Incursion with the neural Director
 
 Status: Direct play requests native actors. Studio supports offline route composition, traversal and native encounters. Squad travel remains a [design target](director.md#incursion-design-target).
-Code: [Composition and observations](../../../crates/apps/studio-director/src/director/live/creative.rs), [policy](../../../crates/apps/studio-director/src/director/live/creative/policy.rs) and [publication](../../../crates/apps/studio/src/director/live/play.rs).
+Code: [Composition and observations](../../../crates/apps/studio-director/src/director/live/creative.rs), [policy](../../../crates/apps/studio-director/src/director/live/creative/policy.rs) and [publication](../../../crates/apps/incursion-live/src/director/live/play.rs).
 Tests: `incursion_compose_replays_checked_geometry_offline` and `incursion_neural_requires_seeded_live_traversal` in `crates/apps/studio/src/api/director.rs`.
 Switch: none.
 
@@ -13,12 +13,18 @@ Players select Incursion through [Change Rules](../../extensions/game/party-lobb
 The game type supplies the world without a map selection or preview.
 
 For a development run use `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
-uses the local Open kit and packed navigation. A matching `h2studio`
-runs the Director headlessly and prints the seed and trace directory.
-Leave that run under the companion's control.
+uses the local Open kit and packed navigation. The Director runs inside the
+game process ([in-process](editor-scenario.md#new-maps)) and prints the seed
+and trace directory. Leave that run under its control.
+
+```text
+ h2 play (one process)
+ ├─ game thread ── agent queue ◄── LineRpc ── Director thread (incursion-live)
+ └─ socket ◄── h2 agent, Studio (read-only checks)
+```
 
 `h2 play --level incursion --seed N` fixes the Director's seed (0 to
-4294967295) for a reproducible run; without it the companion draws one.
+4294967295) for a reproducible run; without it the Director draws one.
 The log prints the seed, the game shows it while GAME MENU (or a campaign
 pause) is open, and the
 [run summary](#finish-the-run) repeats it.
@@ -55,7 +61,7 @@ the rating.
 Holding a key or voting the same way twice adds no extra vote.
 The arrows retain their normal function in menus and text entry.
 
-The private companion reports the starting area, a committed destination
+The direct-play Director reports the starting area, a committed destination
 or a confirmed patrol warning. A fresh challenge on familiar ground names
 the same destination with its own tick. Hidden plans and gate cuts leave
 the target unchanged.
@@ -70,7 +76,7 @@ vote for each combination of run, kind, index, tick and elapsed_ms.
 ### Launch options
 
 **Menu play** passes the selected Incursion variant's options to the
-companion at launch. Both settings default to Director.
+Director at launch. Both settings default to Director.
 
 In native play Sweep requires clearing the defenders and reaching the upper deck.
 
@@ -178,7 +184,7 @@ placement.
 
 ### Moment-to-moment response
 
-[Tempo](../../../crates/apps/studio/src/director/live/play/tempo.rs)
+[Tempo](../../../crates/apps/incursion-live/src/director/live/play/tempo.rs)
 reads the player's body and shield and the verified roster every sample
 (at least six game ticks apart). Three nearby defender losses within
 12 seconds with the Marine alive, shield at least 60% and body at least
@@ -260,7 +266,7 @@ board it, or stand within 6 wu of the spot while it hovers
 incursion.summary ──► Merit summary on screen, log line, trace row "summary"
         │
         ▼
-Director state "completed"; the companion exits
+Director state "completed"; the Director thread ends
 ```
 
 The [proposal check](../../../crates/apps/studio-director/src/director/live/place/check.rs)
@@ -279,14 +285,14 @@ the Pelican or the spot over every other Incursion marker.
 The summary lists the total Merit, each opened destination with the Merit
 banked there and whether its objective was done (a revisit's Merit counts
 for its physical site), objectives done, deaths and game time, and the
-seed. It stays on screen until the map changes. The companion's log
+seed. It stays on screen until the map changes. The play log
 closes with the same figures:
 
 ```text
 play: Incursion extraction complete, seed 42, 1350 Merit [1:300, 2:475, 3:275, 4:300], 4 objectives, 1 deaths, 812s
 ```
 
-Code: [play/finish.rs](../../../crates/apps/studio/src/director/live/play/finish.rs).
+Code: [play/finish.rs](../../../crates/apps/incursion-live/src/director/live/play/finish.rs).
 Tests: `every_terminal_place_offers_a_checked_extraction_on_its_turning_court`,
 `the_ledger_banks_merit_and_completions_per_site_and_counts_each_death_once`
 and the game's `a_pickup_holds_its_hover_until_released_then_leaves_on_the_full_departure`.
@@ -458,7 +464,7 @@ The blockouts follow Ick brief `bfe84520e83ad98823c376f740ac421225e8d58a5920fc93
 
 The [facility](../../../crates/apps/studio-director/src/director/live/place/kit/human.rs) keeps the radio and deck controls on an older structure. Tents, service yards and cranes belong to unshaped fixtures. The opening lookout keeps its radio when the Director chooses the facility or terrace.
 
-The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
+The [scenery pass](../../../crates/apps/incursion-live/src/director/live/play/scenery.rs)
 seats up to ten native cedars and alders on dry ground off the routes.
 Each takes its size from the ground over it (`species`): a mature cedar
 where ground within twelve units rises more than seven above its root, a
@@ -806,9 +812,9 @@ with article guidance only and no approved cards.
 ## Test it
 
 `scripts/agent-drive incursion-run` plays one whole run with no player and
-judges it. It starts `h2 play --level incursion --seed N --offline` with the
-companion, follows the Director's `incursion.jsonl` and drives `player.0`
-over the agent socket. In a lab job it adds `--lab-companion`.
+judges it. It starts `h2 play --level incursion --seed N --offline` with its
+in-game Director, follows the Director's `incursion.jsonl` and drives `player.0`
+over the agent socket. In a lab job it adds `--lab-director`.
 
 ```sh
 scripts/agent-drive incursion-suite --h2 target/debug/h2 --out /tmp/inc

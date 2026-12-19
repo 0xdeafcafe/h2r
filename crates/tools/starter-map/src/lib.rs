@@ -60,9 +60,6 @@ pub use template::{FlagKind, Kind, Mode, Template, Volume};
 /// The starter map's build version: part of every build key.
 pub const VERSION: u32 = 10;
 
-/// Shared by the game and Director when negotiating live region support.
-pub const INCURSION_PROTOCOL: &str = "incursion-native-v8";
-
 /// Test-only features `h2 play --level incursion --incursion-force` can turn on.
 pub const INCURSION_FORCES: [&str; 7] = ["pelican", "warthog", "marine", "island", "causeway", "carrier", "delta"];
 

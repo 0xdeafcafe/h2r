@@ -56,6 +56,6 @@ FOLD_EXPORTS="$RUSH_KEEP/basin" go test -run TestStream -v *.go
 
 Before live use, measure generation and upload latency and check the full
 footprint again on the host at publication. Bind accepted terrain and
-navigation to the same region receipt as [live play](../../../crates/apps/studio/src/director/live/play.rs).
+navigation to the same region receipt as [live play](../../../crates/apps/incursion-live/src/director/live/play.rs).
 Keep active groups, claimed rewards and changed objects attached to that
 receipt on return. See [Encounters](encounters.md) for the actor checks.

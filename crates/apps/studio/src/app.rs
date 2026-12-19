@@ -1321,6 +1321,7 @@ impl App {
     pub(crate) fn campaign_evolved_scan(&self) -> Option<&campaign_evolved_scan::Scan> { self.campaign_evolved_scan.as_ref() }
     pub fn new() -> Self {
         ::campaign_evolved_import::register();
+        crate::director::obs::register_lab_relay();
         let codex: std::sync::Arc<crate::codex_link::CodexLink> = Default::default();
         let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
             std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))

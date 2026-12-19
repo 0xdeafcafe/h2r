@@ -225,6 +225,8 @@ desktop = [
     "boot/movie-playback",
     "boot/local-io",
     "boot/test-maps",
+    # The Incursion Director runs in the game (boot::incursion_director).
+    "boot/incursion-director",
     "dep:cli-common",
     "dep:game",
     "dep:hs",

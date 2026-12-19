@@ -66,8 +66,8 @@ Forge are unsupported. The lobby status explains a refusal.
 
 `crates/extensions/game-core/src/incursion_menu.rs` checks the effective
 script prefix, including the block Quick Options edited. The desktop
-launcher checks for a matching build of Ick, the Halo 2 Editing Studio
-(`h2studio`), on selection. Incursion is absent from the pause
+launcher prepares the map on selection; the Director runs inside the game
+([editor-scenario.md](../../apps/studio/editor-scenario.md#new-maps)). Incursion is absent from the pause
 menu's next-round picker.
 
 A on row zero (`LOBBY_ROW_PRESS`)

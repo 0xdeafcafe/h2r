@@ -499,32 +499,31 @@ for a Marine in the opening Warthog so the vehicle crew can stay with
 the player when the Director retires an encounter.
 
 The [desktop menu](../../../crates/apps/cli/src/play_cmd/incursion_menu.rs)
-prepares the map and checks Ick in the background. Start queues the selected
+prepares the map in the background. Start queues the selected
 options during preparation. Leaving the lobby, opening a dialog or changing
 the variant cancels that request.
 
 Solo Split Screen loads the generated map in the running game. The menu
 applies Quick Options to the built-in Incursion record. The Director starts
-only once the game confirms the local round. Before acknowledging Ick,
-the launcher checks that `session.takeover_info` identifies this window's
-process. Returning to the menu stops the companion. Another expedition
-waits for it to exit and takes a fresh map and option selection.
+only once the game confirms the local round. Returning to the menu stops
+the Director. Another expedition
+waits for it to finish and takes a fresh map and option selection.
 
 In direct play, one player joins a private loopback
 Incursion host with unlimited lives, no time or score limit and friendly
-fire off. The matching `h2studio` beside `h2` or on PATH runs the neural
-Director headlessly over the game's own local agent socket. Both binaries
-must carry the same known Git revision from `app::BuildInfo`. Direct play
-refuses a mismatch before opening the window or attaching the Director.
+fire off. The neural Director runs inside the game process on its own
+thread ([`boot::incursion_director`](../../../crates/apps/boot/src/incursion_director.rs)).
+It reaches the game through the game's own agent in-process: each request
+goes on the agent's queue and is answered at a tick boundary, as a socket
+client's is. No Studio binary or socket is involved. The menu round starts
+it at the game's first owned gameplay boundary; direct play starts it with
+the window, and it waits for the game.
 
-Direct play and lobby preparation allow 45 seconds for the first Ick
-identity reply. Attaching the prepared companion in play allows ten seconds.
-
-The [startup probe](../../../crates/apps/studio/src/incursion_companion/startup.rs)
+The [startup probe](../../../crates/apps/incursion-live/src/companion/startup.rs)
 waits on `session.status` while the game prepares content. It reports progress
 after ten seconds and every thirty seconds thereafter. Closing the game
-interrupts the wait, including a blocked socket read. Lost connections get
-a fresh socket with a delay of 250 ms to four seconds between attempts.
+interrupts the wait, including a blocked read. Lost connections get
+a fresh connection with a delay of 250 ms to four seconds between attempts.
 
 The first unpaused gameplay report starts a two-minute readiness budget.
 An agent pause suspends the clock. Reconnection preserves the remaining
@@ -534,7 +533,7 @@ The Director waits for free control,
 the local player and a fresh native host. A wrong map, mismatched epoch,
 missing method or explicit host refusal fails startup.
 
-After startup the [live Director](../../../crates/apps/studio/src/director/live.rs)
+After startup the [live Director](../../../crates/apps/incursion-live/src/director/live.rs)
 opens its own game connection. Its socket allows 45 seconds of inactivity
 while a slow frame delays a reply. A timeout ends the connection. The
 Director never replays an edit whose outcome is unknown.

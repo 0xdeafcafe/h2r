@@ -29,19 +29,19 @@ static CANCEL: AtomicU64 = AtomicU64::new(0);
 static OWNED: Mutex<Option<Epoch>> = Mutex::new(None);
 static LIGHT: AtomicU8 = AtomicU8::new(0);
 
-/// Validate the selected Quick Options and arm the desktop companion.
+/// Validate the selected Quick Options and arm the in-game Director.
 pub fn install_launch(
     callback: impl Fn(Options) -> Result<boot::Request, String> + Send + Sync + 'static,
 ) {
     assert!(LAUNCH.set(Box::new(callback)).is_ok());
 }
 
-/// Attach the companion to the verified local game.
+/// Start the Director on the verified local game.
 pub fn install_started(callback: impl Fn() -> Result<(), String> + Send + Sync + 'static) {
     assert!(STARTED.set(Box::new(callback)).is_ok());
 }
 
-/// Cancel or drain the companion after every successful arm.
+/// Cancel or drain the Director after every successful arm.
 pub fn install_finish(callback: impl Fn() + Send + Sync + 'static) {
     assert!(FINISH.set(Box::new(callback)).is_ok());
 }
@@ -348,7 +348,7 @@ impl Round {
     ) {
         *OWNED.lock().unwrap_or_else(|e| e.into_inner()) = None;
         LIGHT.store(0, Ordering::Release);
-        FINISH.get().expect("installed companion")();
+        FINISH.get().expect("installed Director hooks")();
         if let Some(why) = &reason {
             logging::warn!(target: "incursion", "Ending launch: {why}");
         }
@@ -400,7 +400,7 @@ pub fn install_queue(
         let action = active.tick(&mut rt.memory(), &queue, ctx);
         match action {
             Action::Wait => {}
-            Action::Attach => match STARTED.get().expect("installed companion")() {
+            Action::Attach => match STARTED.get().expect("installed Director hooks")() {
                 Ok(()) => active.phase = Phase::Playing,
                 Err(why) => active.stop(&queue, Some(why), false, true),
             },

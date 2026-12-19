@@ -55,10 +55,6 @@ pub mod brand;
 pub mod ai;
 #[cfg(feature = "native")]
 pub mod director;
-#[cfg(feature = "native")]
-mod incursion_companion;
-#[cfg(feature = "native")]
-pub use incursion_companion::run as run_incursion_companion;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 mod rules_web;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]

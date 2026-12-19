@@ -76,6 +76,9 @@ pub mod map_ground;
 pub mod nav_builder;
 #[cfg(feature = "test-maps")]
 pub mod test_maps_recipes;
+// The direct-play Incursion Director over this game's own agent.
+#[cfg(feature = "incursion-director")]
+pub mod incursion_director;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -1727,6 +1730,10 @@ fn run_configured(
     )?;
     let mut harness = late.harness;
     let mut agent = late.agent;
+    // The game's own Incursion Director reaches the game through this agent
+    // (incursion_director.rs), for as long as this run lasts.
+    #[cfg(feature = "incursion-director")]
+    let _director_agent = incursion_director::serve(agent.as_ref().map(|a| a.agent.clone()));
     if local_forge {
         forge_glue::install(
             &mut features,

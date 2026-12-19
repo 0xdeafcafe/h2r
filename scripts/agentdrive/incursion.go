@@ -209,9 +209,9 @@ func incStart(o *incOpts, socket, logPath string) (*incGame, error) {
 	if o.speed != "" {
 		args = append(args, "--speed", o.speed)
 	}
-	// Lab jobs skip the companion unless asked (play_cmd.rs).
+	// Lab jobs skip the in-game Director unless asked (play_cmd.rs).
 	if os.Getenv("H2_LAB_JOB_ID") != "" {
-		args = append(args, "--lab-companion")
+		args = append(args, "--lab-director")
 	}
 	cmd := exec.Command(h2Binary(o.h2), args...)
 	cmd.Env = append(os.Environ(), "H2_AGENT="+socket)

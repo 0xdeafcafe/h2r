@@ -1,20 +1,24 @@
-//! Direct play owns the game and sends us its one local endpoint. This entry
-//! never opens an editor, creates a host or searches for a game to control.
+//! Direct play's Director: one neural run on the game this process is.
+//! The game hands it a [`Game`] (its own agent, in-process) and the
+//! [`Launch`] the player chose; it never opens an editor, creates a host
+//! or searches for a game to control.
 mod startup;
 
-use crate::director::live::{Config, Force, Handle, MenuOptions};
-use agent_proto::Endpoint;
+use crate::director::live::{ActionSink, Config, Force, Handle, MenuOptions};
+use crate::director::obs::Game;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::hash::{BuildHasher, RandomState};
-use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, SystemTime};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shutdown {
+/// Why the game asked the Director to stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shutdown {
+    /// The game returned normally; a lost connection is expected.
     GameReturned,
+    /// The player left the round, or the owner dropped the sender.
     ParentGone,
 }
 
@@ -44,36 +48,6 @@ fn check_host(status: &Value, epoch: u64) -> Result<()> {
         status["native_refusal"]
             .as_str()
             .unwrap_or("missing native readiness")
-    );
-    Ok(())
-}
-
-/// Announce our own baked revision. Do not touch the socket until the
-/// launching h2 has verified the entire line and echoed it on its pipe.
-fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<()> {
-    ensure!(
-        (7..=64).contains(&sha.len())
-            && sha.bytes().all(|c| c.is_ascii_hexdigit())
-            && sha.bytes().any(|c| c != b'0'),
-        "Incursion requires a known h2studio build revision"
-    );
-    let hello = format!(
-        "{} {} {} {} {} {sha}\n",
-        starter_map::INCURSION_PROTOCOL,
-        env!("CARGO_PKG_VERSION"),
-        agent_proto::PROTOCOL,
-        starter_map::VERSION,
-        firefight_kit::KIT_VERSION
-    );
-    output.write_all(hello.as_bytes())?;
-    output.flush()?;
-    let mut reply = vec![0; hello.len()];
-    input
-        .read_exact(&mut reply)
-        .context("h2 did not confirm the Incursion build identity")?;
-    ensure!(
-        reply == hello.as_bytes(),
-        "Incursion build identity mismatch"
     );
     Ok(())
 }
@@ -150,7 +124,7 @@ fn final_status(result: &Value, reason: Option<Shutdown>, stop: &Receiver<Shutdo
 }
 
 // Handle::drop joins the worker. Keep the join and the stop lock on the
-// draining thread so even an orphaned companion has a shutdown deadline.
+// draining thread so even a Director whose owner is gone has a shutdown deadline.
 fn drain(director: Handle) -> Result<Value> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
@@ -168,85 +142,37 @@ fn drain(director: Handle) -> Result<Value> {
         .context("waiting for final Incursion Director status")
 }
 
-fn menu_options(arg: Option<&str>) -> Result<MenuOptions> {
-    let Some(text) = arg else {
-        return Ok(MenuOptions::default());
-    };
-    ensure!(
-        text.bytes().all(|b| b.is_ascii_digit()),
-        "expected decimal Incursion menu options"
-    );
-    let bits = text
-        .parse::<u32>()
-        .context("invalid Incursion menu options")?;
-    MenuOptions::try_from(bits).map_err(anyhow::Error::msg)
+/// What the player chose for one run: the Incursion menu's options, and
+/// `h2 play --level incursion --seed N --incursion-force LIST`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Launch {
+    /// The game's data root; traces go under `director/incursion/<run>`.
+    pub data: PathBuf,
+    pub menu: MenuOptions,
+    pub seed: Option<u32>,
+    pub force: Force,
 }
 
-/// What h2 passes after the pid: the menu options, then `--seed N` and
-/// `--force LIST` from `h2 play --level incursion`.
-#[derive(Debug, Default, PartialEq)]
-struct Launch {
-    menu: MenuOptions,
-    seed: Option<u32>,
-    force: Force,
-}
-
-fn launch(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Launch> {
-    let args = args
-        .into_iter()
-        .map(|a| a.into_string().map_err(|_| anyhow::anyhow!("invalid Incursion companion argument")))
-        .collect::<Result<Vec<_>>>()?;
-    let mut rest = args.iter().map(String::as_str).peekable();
-    let options = rest.next_if(|a| !a.starts_with("--"));
-    let mut out = Launch { menu: menu_options(options)?, ..Launch::default() };
-    while let Some(flag) = rest.next() {
-        let value = rest.next().with_context(|| format!("{flag} needs a value"))?;
-        match flag {
-            "--seed" if out.seed.is_none() => {
-                ensure!(value.bytes().all(|b| b.is_ascii_digit()), "expected a decimal Incursion seed");
-                out.seed = Some(value.parse().context("the Incursion seed must fit in 32 bits")?);
-            }
-            "--force" if !out.force.any() => {
-                out.force = Force::parse(value).map_err(anyhow::Error::msg)?;
-            }
-            _ => bail!("unexpected Incursion companion argument {flag}"),
-        }
+impl Launch {
+    /// The menu's option bits (`incursion_menu::Choice::options`) and
+    /// the forced features by name ([`starter_map::INCURSION_FORCES`]).
+    pub fn new(data: PathBuf, menu: Option<u32>, seed: Option<u32>, force: &[&str]) -> Result<Self> {
+        let menu = menu
+            .map(MenuOptions::try_from)
+            .transpose()
+            .map_err(anyhow::Error::msg)?
+            .unwrap_or_default();
+        let force = Force::parse(&force.join(",")).map_err(anyhow::Error::msg)?;
+        Ok(Self { data, menu, seed, force })
     }
-    Ok(out)
 }
 
-/// Run the companion selected by the launcher's `--incursion-companion` mode.
-pub fn run() -> Result<()> {
-    let mut args = std::env::args_os().skip(2);
-    let endpoint = Endpoint::Unix(PathBuf::from(args.next().context("missing game socket")?));
-    let data = PathBuf::from(args.next().context("missing game data root")?);
-    let pid = args
-        .next()
-        .context("missing game pid")?
-        .to_str()
-        .context("invalid game pid")?
-        .parse::<std::num::NonZeroU32>()?
-        .get();
-    let Launch { menu, seed, force } = launch(args)?;
-    handshake(
-        ::app::BuildInfo::baked().sha,
-        std::io::stdin().lock(),
-        std::io::stdout().lock(),
-    )?;
-    let (tx, stop) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("incursion-parent".into())
-        .spawn(move || {
-            let mut byte = [0u8];
-            let reason = if std::io::stdin().read_exact(&mut byte).is_ok() && byte == *b"Q" {
-                Shutdown::GameReturned
-            } else {
-                Shutdown::ParentGone
-            };
-            let _ = tx.send(reason);
-        })?;
-    boot::install_tag_definitions();
-    if !startup::ready(&endpoint, pid, &stop, Duration::from_secs(120))?
+/// Runs one Director on `game` until it completes or `stop` says the game
+/// returned or the player left. `on_action` gets each action the player
+/// can rate.
+pub fn run(game: Game, launch: Launch, stop: Receiver<Shutdown>, on_action: ActionSink) -> Result<()> {
+    let Launch { data, menu, seed, force } = launch;
+    if !startup::ready(&game, &stop, Duration::from_secs(120))?
         || stopped(&stop, Duration::ZERO).is_some()
     {
         return Ok(());
@@ -265,7 +191,7 @@ pub fn run() -> Result<()> {
     let mut director = Handle::default();
     director
         .start_with_actions(
-            endpoint,
+            game,
             Config {
                 run_id,
                 dir,
@@ -276,9 +202,7 @@ pub fn run() -> Result<()> {
                 native: true,
                 ..Config::default()
             },
-            Some(|action| {
-                let _ = writeln!(std::io::stdout().lock(), "incursion-action {action}");
-            }),
+            Some(on_action),
         )
         .map_err(anyhow::Error::msg)?;
     while director.running() {
@@ -307,32 +231,25 @@ fn summary_line(status: &Value) -> Option<String> {
     ))
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn seed_and_force_follow_the_menu_options_in_any_order() {
-        let args = |list: &[&str]| launch(list.iter().map(|s| std::ffi::OsString::from(*s)));
-        assert_eq!(args(&[]).unwrap(), Launch::default());
-        let full = args(&["5", "--seed", "42", "--force", "warthog,island"]).unwrap();
+    fn a_launch_takes_the_menu_bits_and_forces_by_name() {
+        let launch = |menu, force: &[&str]| Launch::new(PathBuf::new(), menu, Some(42), force);
+        assert_eq!(launch(None, &[]).unwrap().menu, MenuOptions::default());
+        let full = launch(Some(5), &["warthog", "island"]).unwrap();
         assert_eq!(full.menu, MenuOptions::try_from(5).unwrap());
         assert_eq!(full.seed, Some(42));
         assert!(full.force.warthog && full.force.island && !full.force.carrier);
-        let reordered = args(&["--force", "carrier", "--seed", "4294967295"]).unwrap();
-        assert_eq!((reordered.menu, reordered.seed), (MenuOptions::default(), Some(u32::MAX)));
-        assert!(reordered.force.carrier);
-        for bad in [
-            &["--seed"][..],
-            &["--seed", "-1"],
-            &["--seed", "4294967296"],
-            &["--seed", "0x10"],
-            &["--seed", "1", "--seed", "2"],
-            &["--force", "boat"],
-            &["0", "1"],
-            &["--speed", "2"],
-        ] {
-            assert!(args(bad).is_err(), "{bad:?}");
+        assert!(launch(None, &["boat"]).is_err());
+        for word in 0u32..12 {
+            assert_eq!(launch(Some(word), &[]).unwrap().menu, MenuOptions::try_from(word).unwrap());
+        }
+        for bad in [12, 16, u32::MAX] {
+            assert!(launch(Some(bad), &[]).is_err());
         }
     }
 
@@ -364,20 +281,6 @@ mod tests {
             summary_line(&status).unwrap(),
             "play: Incursion extraction complete, seed 42, 600 Merit [1:600, 2:0 (skipped)], 1 objectives, 2 deaths, 95s"
         );
-    }
-
-    #[test]
-    fn menu_options_are_optional_and_bounded() {
-        assert_eq!(menu_options(None).unwrap(), MenuOptions::default());
-        for word in 0u32..12 {
-            assert_eq!(
-                menu_options(Some(&word.to_string())).unwrap(),
-                MenuOptions::try_from(word).unwrap()
-            );
-        }
-        for bad in ["", "+1", "0x04", "-1", "12", "16", "4294967296"] {
-            assert!(menu_options(Some(bad)).is_err());
-        }
     }
 
     #[test]
@@ -423,20 +326,6 @@ mod tests {
             "incursion.encounter: missing native retirement receipt".into(),
         ] {
             assert!(final_status(&failure(&error), Some(Shutdown::GameReturned), &rx).is_err());
-        }
-    }
-
-    #[test]
-    fn attachment_requires_acknowledgement_of_this_baked_revision() {
-        let mut hello = Vec::new();
-        assert!(handshake("12abcde", &[][..], &mut hello).is_err());
-        assert!(hello.ends_with(b" 12abcde\n"));
-        assert!(handshake("12abcde", hello.as_slice(), std::io::sink()).is_ok());
-        assert!(handshake("12abcd0", hello.as_slice(), std::io::sink()).is_err());
-        for sha in ["unknown", "local", "", "0000000", "1234xyz"] {
-            let mut out = Vec::new();
-            assert!(handshake(sha, &[][..], &mut out).is_err());
-            assert!(out.is_empty());
         }
     }
 

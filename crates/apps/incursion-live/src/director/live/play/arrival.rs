@@ -2,7 +2,7 @@
 //! scenario spawns and both vehicles intact. The game owns any accepted delivery.
 use super::{GameLink, Place, Shared, driver, json};
 use crate::director::obs::ClientLink;
-use agent_proto::Endpoint;
+use crate::director::obs::Game;
 use std::time::Duration;
 
 const SMG: &str = r"objects\weapons\rifle\smg\smg";
@@ -30,7 +30,7 @@ fn choices(profile: &str, seed: u32) -> Option<[&'static str; 4]> {
 
 /// `seed` picks the weapon; `delivery` carries the seed bits for the flight,
 /// with any forced Pelican, Warthog or Marine set.
-pub(super) fn supply(endpoint: &Endpoint, shared: &Shared, place: &Place, epoch: u64, seed: u32, delivery: u32) {
+pub(super) fn supply(endpoint: &Game, shared: &Shared, place: &Place, epoch: u64, seed: u32, delivery: u32) {
     let Some(profile) = place.report["opening"].as_str() else {
         return;
     };

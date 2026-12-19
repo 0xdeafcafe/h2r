@@ -8,21 +8,21 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 mod beach;
-pub(in crate::director) use beach::recover_beach;
+pub use beach::recover_beach;
 
 const HOG: &str = r"objects\vehicles\warthog\warthog";
 const PAD: [f32; 3] = [2.0, 0.0, 0.8];
 const WAIT_TIMEOUT: &str = "session.when: timed out before the condition held";
 
-pub(in crate::director) use crate::director::obs::Sample;
+pub use crate::director::obs::Sample;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
-pub(in crate::director) struct Vitality {
+pub struct Vitality {
     pub body: f32,
     pub shield: f32,
 }
 
-pub(in crate::director) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
+pub fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
     let map = link.call("edit.map", json!({}))?;
     let epoch = identity(&map)?;
     require_gameplay(&map)?;
@@ -99,7 +99,7 @@ fn check_identity(link: &mut dyn GameLink, expected: u64) -> Result<Value, Strin
 /// A region commits at a tick boundary, before its first rendered frame.
 /// The agent reports a loading slice if that frame takes over 500 ms.
 /// Wait through the next frame before starting a vehicle or encounter.
-pub(in crate::director) fn after_publish(
+pub fn after_publish(
     link: &mut dyn GameLink,
     expected: u64,
     receipt: &Value,
@@ -223,7 +223,7 @@ fn observe(player: &Value, objects: &Value) -> Result<(Sample, Option<Vitality>)
 
 /// A wait deadline is not a new game sample. Return control to the run
 /// so a pause keeps the current encounter intact and Stop still works.
-pub(in crate::director) fn next_live(
+pub fn next_live(
     link: &mut dyn GameLink,
     expected: u64,
     tick: u64,
@@ -237,7 +237,7 @@ pub(in crate::director) fn next_live(
     }
 }
 
-pub(in crate::director) fn sample(
+pub fn sample(
     link: &mut dyn GameLink,
     expected: u64,
     after: Option<u64>,
@@ -269,7 +269,7 @@ fn reading(
     Ok((sample, vitality))
 }
 
-pub(in crate::director) fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
+pub fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
     start_seeded(link, expected, None)
 }
 
@@ -277,7 +277,7 @@ fn ride_flight(seed: u32) -> bool {
     seed & 0x14 == 0x14
 }
 
-pub(in crate::director) fn start_seeded(
+pub fn start_seeded(
     link: &mut dyn GameLink,
     expected: u64,
     seed: Option<u32>,
@@ -297,7 +297,7 @@ pub(in crate::director) fn start_seeded(
 /// One optional weapon after the ride is secured. The grid's pad
 /// extends to ±6.5. Keep both Warthog bays on y=0, the Ghost on the
 /// north shoulder, and the scenario's own rifle at (0, -4.5) clear.
-pub(in crate::director) fn starter_supply(
+pub fn starter_supply(
     link: &mut dyn GameLink,
     expected: u64,
     choices: &[&str],
@@ -383,7 +383,7 @@ pub(in crate::director) fn starter_supply(
 
 /// False means the player recovered safely, but both vehicle bays were
 /// obstructed. Leave wrecks in place and continue on foot.
-pub(in crate::director) fn restore(
+pub fn restore(
     link: &mut dyn GameLink,
     expected: u64,
     at: [f32; 3],

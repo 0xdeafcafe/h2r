@@ -308,9 +308,6 @@ fn main() -> Result<()> {
     // The games, before any subcommand runs: a sandbox file names its games
     // by their keys, and the level store's games are theirs.
     boot::register_games();
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--incursion-companion")) {
-        return studio::run_incursion_companion();
-    }
     // The agent API's client: `h2studio call <call> [args]`.
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2studio call", std::env::args().skip(2).collect());
@@ -590,7 +587,7 @@ fn main() -> Result<()> {
             Ok(l) => {
                 app.set_agent_socket(Some(socket.clone()));
                 app.incursion_door = Some(l.0.incursion_door());
-                studio::director::live::Config::recover(app.data_root());
+                studio::director::live::recover(app.data_root());
                 // The Chat's listener: the whole API but the owner's
                 // verdicts (docs/apps/studio/studio-chat.md, "Scope").
                 let chat = studio::app::chat_session::chat_socket(&socket);
@@ -678,7 +675,7 @@ fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
     eprintln!("h2studio: agent API on {} (no window)", socket.display());
     app.incursion_door = Some(listener.incursion_door());
-    studio::director::live::Config::recover(app.data_root());
+    studio::director::live::recover(app.data_root());
     // The Director's listener, as the window opens it: a headless run can
     // put the Director's own session on a game (docs/apps/studio/director.md).
     let director = studio::api::server::director_socket(socket);

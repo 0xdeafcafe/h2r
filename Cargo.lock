@@ -974,6 +974,7 @@ dependencies = [
  "hot-tags",
  "hs",
  "iced-x86",
+ "incursion-live",
  "input",
  "ir",
  "kernel",
@@ -5737,6 +5738,23 @@ name = "imagesize"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edcd27d72f2f071c64249075f42e205ff93c9a4c5f6c6da53e79ed9f9832c285"
+
+[[package]]
+name = "incursion-live"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "anyhow",
+ "base64 0.22.1",
+ "pathfind",
+ "serde",
+ "serde_json",
+ "starter-map",
+ "studio-director",
+ "tag-defs-data",
+ "tags",
+ "tempfile",
+]
 
 [[package]]
 name = "indexmap"
@@ -11051,6 +11069,7 @@ dependencies = [
  "hud-edit",
  "hud-kit",
  "image",
+ "incursion-live",
  "input",
  "jma",
  "js-sys",
