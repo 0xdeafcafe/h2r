@@ -14,6 +14,7 @@ mod kit;
 mod native;
 pub mod playspace;
 pub mod neural;
+pub mod region;
 
 type Point = [f32; 3];
 

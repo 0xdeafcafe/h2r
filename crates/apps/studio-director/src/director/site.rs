@@ -299,6 +299,14 @@ pub(super) fn causeway(sections: &[([f32; 2], f32)], top: f32, run: f32) -> Resu
     Ok(hulls)
 }
 
+/// A box hull centred at `centre`, turned `yaw` radians about z, with half
+/// sizes `half` along its own axes, every face of `material`.
+pub fn cuboid(centre: [f32; 3], yaw: f32, half: [f32; 3], material: &str) -> Result<Hull, String> {
+    let v = |a: [f32; 3]| a.map(f64::from);
+    let solid = Solid { poly: parts::Poly::cuboid(v(centre), f64::from(yaw), v(half)), role: Role::Wall };
+    hull(&solid, &Materials { wall: material.to_owned(), ..Default::default() })
+}
+
 fn hull(solid: &Solid, materials: &Materials) -> Result<Hull, String> {
     let material = materials.of(solid.role);
     let mut faces = Vec::with_capacity(solid.poly.faces.len());

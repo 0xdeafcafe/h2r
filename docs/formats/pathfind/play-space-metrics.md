@@ -1,6 +1,6 @@
 # Play-space metrics
 
-Status: Partly built. Retail maps and generated places are measured the same way. The generator isn't tuned against the result yet.
+Status: Partly built. Retail maps and generated places are measured the same way. Procedural regions are fitted to the archetypes ([Incursion regions](../../apps/studio-director/incursion-regions.md)); the destination builder is not tuned against them yet.
 Code: `crates/formats/pathfind/src/metrics.rs` (`measure`, `measure_in`, `tiles`, `cluster`, `distance`). Retail: `crates/apps/h2-tools/src/playspace_cmd.rs` (`h2 playspace`). Halo 1: `crates/games/h1-convert/src/playspace.rs`, `crates/apps/cmd-h1/src/h1_playspace.rs` (`h2 h1 playspace`). Files: `crates/formats/pathfind/src/metrics_json.rs`. Generated: `crates/apps/studio-director/src/director/live/place/playspace.rs` (`profile`). Tests: `crates/formats/pathfind/src/metrics_tests.rs`.
 Switch: none.
 
