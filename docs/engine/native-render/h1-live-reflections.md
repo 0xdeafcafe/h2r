@@ -72,6 +72,7 @@ A layer-3 pass and the family's opaque pass draw before the frame's faces, so th
 | Faces hold | opaque world and sky | Planar: the same. Full: also the view's objects (`ObjectsPass::mirrored_packets`) whose sphere does not hold the centre |
 | Budget | 2 faces a frame | 2 faces a frame over all views (`probe::Rota`): 4 players, a whole cube every 12 frames |
 | Readers | objects' layer-8 passes | every marked fetch of the level: objects, first person, world, glass |
+| Accumulation (`Game(1)`) | the same as a Halo 1 level's | one texel, the mean of the view's own window of the target (`frame_graph::face_accumulation`), taken before the faces: a face draws no layer 1 and its pixels are not the view's, so a world material that reads the accumulation (Halo 1's converted `senv`) is its lighting times the view's average albedo. In split screen each view's layer 1 clears the whole target, so the view's texels at a face's pixels were nothing for every view but the top-left one |
 
 `FrameScene::halo1` is set where `campaign` is (`render_bridge::scene_step`), from `engine::render::object_lighting::light::halo1_level`: the level's `ltmp` carries the converter's marker. The object rule at Full keeps a player's own body, and the vehicle the camera sits in, out of their own cube. Halo 1's families must draw in a probe face and a mirror (slice 8), or a level loses its surfaces from its reflections as each family lands.
 

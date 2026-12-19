@@ -11,6 +11,7 @@
 //! drawn again with each view's camera blended from the frame before.
 
 pub mod display_rate;
+mod face_accumulation;
 pub mod observe;
 pub(crate) mod bodies;
 mod exposure;
@@ -425,6 +426,9 @@ struct Walk<'a, 'g> {
     /// The frame's game views' viewports ([`Cameras::windows`]): a view's
     /// world stages draw only inside its own ([`view_window`]).
     windows: Vec<(u8, (u32, u32, u32, u32))>,
+    /// While a probe's faces are drawn ([`Walk::probe`]): the one texel
+    /// its stages sample for the accumulation target ([`face_accumulation`]).
+    face_accumulation: Option<gfx::external::SampledLevel>,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -474,6 +478,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             early_written: Vec::new(),
             late_written: Vec::new(),
             windows: Vec::new(),
+            face_accumulation: None,
         }
     }
 
@@ -1063,7 +1068,16 @@ impl<'a, 'g> Walk<'a, 'g> {
             };
             (c, d)
         };
-        let sampled = self.sampled(&*stage, (colour, depth));
+        let mut sampled = self.sampled(&*stage, (colour, depth));
+        // A probe face reads the view's mean accumulation, not texels of
+        // pixels that are not its own ([`face_accumulation`]).
+        if let (Some(mirror::Replay::Probe { .. }), Some(level)) = (&mirrored, &self.face_accumulation) {
+            for (r, s) in stage.samples().into_iter().zip(sampled.iter_mut()) {
+                if r == TargetRef::Game(1) && s.is_some() {
+                    *s = Some(level.clone());
+                }
+            }
+        }
         // A multiview run's stage draws on the two-layer targets.
         let (c, d) = match &self.stereo {
             Some(s) => (s.colour.clone(), s.depth.clone()),

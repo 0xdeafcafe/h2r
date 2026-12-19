@@ -990,7 +990,15 @@ impl super::Walk<'_, '_> {
             OBJECTS.with_borrow_mut(|seen| seen.clear());
         }
         let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: SIZE, world: true, objects };
+        // The faces' world reads the view's mean accumulation
+        // (`face_accumulation`), taken from the view's own window of it.
+        if let Some(accumulation) = self.target(frame_types::TargetRef::Game(1)) {
+            let slot = SlotAt { slot: Slot::Opaque, view: plan.view };
+            let window = super::view_window(&self.windows, slot, accumulation.size);
+            self.face_accumulation = Some(super::face_accumulation::encode(device, &mut self.encoder, &accumulation, window));
+        }
         let stage_draws = self.cube_faces(ops, plan.view, plan.centre, &plan.camera, &plan.faces, &into, clear, inputs);
+        self.face_accumulation = None;
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("probe mips") });
         let encoder = &mut self.encoder;
         let dispatches = self.targets.with_probe(device, plan.view, |p| {
