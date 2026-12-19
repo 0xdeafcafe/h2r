@@ -101,11 +101,53 @@ pub(super) async fn scene_setup(cx: &Cx, addr: u32, fpu: Fpu) -> Result<bool, En
     Ok(true)
 }
 
+/// The render camera's HUD frame (`+0x38`, i16 top, left, bottom, right)
+/// inset evenly in its viewport (`+0x30`), as the screen's inner rectangle
+/// ([`engine::view_records::INNER`]) is in the screen, scaled to the view.
+///
+/// Retail cuts a split view's frame from the screen's TV-safe rectangle
+/// (`0x0002f6b0`): 48 and 36 pixels in on the screen's edges, 4 at the
+/// dividers. Every HUD corner, the crosshair and the projection's centre
+/// (`projection::update`) follow that frame, so on a screen with no
+/// overscan each view's HUD hugs the dividers and the top and bottom views
+/// aim at different heights. A view that fills the screen keeps its frame.
+/// docs/engine/native-render/post/high-resolution.md, "Split views' HUD frame".
+fn even_frame(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    use engine::view_records::{INNER, SCREEN, record};
+    let rect = |m: &dyn GuestMemory, at: u32| -> Result<[i32; 4], MemFault> {
+        let mut r = [0; 4];
+        for (k, v) in r.iter_mut().enumerate() {
+            *v = i32::from(m.u16(at + 2 * k as u32)? as i16);
+        }
+        Ok(r)
+    };
+    let view = rect(mem, camera::RENDER_CAMERA + record::VIEWPORT)?;
+    let screen = rect(mem, SCREEN)?;
+    let inner = rect(mem, INNER)?;
+    let (sw, sh) = (screen[3] - screen[1], screen[2] - screen[0]);
+    let (vw, vh) = (view[3] - view[1], view[2] - view[0]);
+    if view == screen || sw <= 0 || sh <= 0 || vw <= 0 || vh <= 0 {
+        return Ok(());
+    }
+    let scale = |inset: i32, v: i32, s: i32| (inset * v + s / 2).div_euclid(s);
+    let frame = [
+        view[0] + scale(inner[0] - screen[0], vh, sh),
+        view[1] + scale(inner[1] - screen[1], vw, sw),
+        view[2] - scale(screen[2] - inner[2], vh, sh),
+        view[3] - scale(screen[3] - inner[3], vw, sw),
+    ];
+    for (k, v) in frame.into_iter().enumerate() {
+        mem.set_u16(camera::RENDER_CAMERA + record::INNER + 2 * k as u32, v as i16 as u16)?;
+    }
+    Ok(())
+}
+
 pub(super) fn publish_camera(mem: &mut dyn GuestMemory, source: u32, fpu: Fpu,
     stack: u32) -> Result<frame_scene::Camera, MemFault> {
     let mut bytes = [0; record::CAMERA_SIZE as usize];
     mem.read(source, &mut bytes)?;
     mem.write(camera::RENDER_CAMERA, &bytes)?;
+    even_frame(mem)?;
     let extents = stack.wrapping_sub(16);
     projection::update(mem, extents, fpu.mxcsr)
         .unwrap_or_else(|why| panic!("one_frame: camera extents: {why}"));
@@ -152,6 +194,7 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
     // using the original range here makes nearby surfaces fully fogged.
     display[0x44..0x48].copy_from_slice(&camera.far.to_le_bytes());
     mem.write(camera::RENDER_CAMERA, &display[..record::CAMERA_SIZE as usize])?;
+    even_frame(mem)?;
     let extents = stack.wrapping_sub(16);
     // The displayed copy's projection takes the window's lens too, as the
     // guest's hook fits the saved camera's terms.
@@ -364,6 +407,46 @@ mod tests {
         assert_eq!(mem.u32(SETUP).unwrap(), u32::MAX);
         pop_context(&mut mem).unwrap();
         assert_eq!(mem.u32(CONTEXT_DEPTH).unwrap(), u32::MAX);
+    }
+
+    #[test]
+    fn a_split_views_hud_frame_is_inset_evenly_in_its_viewport() {
+        use engine::view_records::{INNER, SCREEN, record};
+        let mut mem = guest_layout::FlatMemory::new(0x0048_0000, 0x0004_0000);
+        let shorts = |m: &mut guest_layout::FlatMemory, at: u32, r: [i16; 4]| {
+            for (k, v) in r.into_iter().enumerate() {
+                m.set_u16(at + 2 * k as u32, v as u16).unwrap();
+            }
+        };
+        let read = |m: &guest_layout::FlatMemory, at: u32| -> [i16; 4] {
+            std::array::from_fn(|k| m.u16(at + 2 * k as u32).unwrap() as i16)
+        };
+        shorts(&mut mem, SCREEN, [0, 0, 480, 640]);
+        shorts(&mut mem, INNER, [36, 48, 444, 592]);
+        let view = camera::RENDER_CAMERA + record::VIEWPORT;
+        let frame = camera::RENDER_CAMERA + record::INNER;
+        // Four views: each 24 and 18 in from every edge of its own quarter,
+        // where retail leaves 48 or 36 at the screen's edge and 4 at a divider.
+        for (viewport, retail, even) in [
+            ([0, 0, 240, 320], [36, 48, 236, 316], [18, 24, 222, 296]),
+            ([0, 320, 240, 640], [36, 324, 236, 592], [18, 344, 222, 616]),
+            ([240, 0, 480, 320], [244, 48, 444, 316], [258, 24, 462, 296]),
+            ([240, 320, 480, 640], [244, 324, 444, 592], [258, 344, 462, 616]),
+        ] {
+            shorts(&mut mem, view, viewport);
+            shorts(&mut mem, frame, retail);
+            even_frame(&mut mem).unwrap();
+            assert_eq!(read(&mem, frame), even, "{viewport:?}");
+        }
+        // Two views, one above the other: the full width's inset, half the height's.
+        shorts(&mut mem, view, [240, 0, 480, 640]);
+        even_frame(&mut mem).unwrap();
+        assert_eq!(read(&mem, frame), [258, 48, 462, 592]);
+        // One view keeps retail's frame.
+        shorts(&mut mem, view, [0, 0, 480, 640]);
+        shorts(&mut mem, frame, [36, 48, 444, 592]);
+        even_frame(&mut mem).unwrap();
+        assert_eq!(read(&mem, frame), [36, 48, 444, 592]);
     }
 
     #[test]
