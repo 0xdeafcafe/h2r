@@ -1,7 +1,7 @@
 # Play-space metrics
 
 Status: Partly built. Retail maps and generated places are measured the same way. The generator isn't tuned against the result yet.
-Code: `crates/formats/pathfind/src/metrics.rs` (`measure`, `measure_in`, `distance`). Retail: `crates/apps/h2-tools/src/playspace_cmd.rs` (`h2 playspace`). Generated: `crates/apps/studio-director/src/director/live/place/playspace.rs` (`profile`). Tests: `crates/formats/pathfind/src/metrics_tests.rs`.
+Code: `crates/formats/pathfind/src/metrics.rs` (`measure`, `measure_in`, `tiles`, `cluster`, `distance`). Retail: `crates/apps/h2-tools/src/playspace_cmd.rs` (`h2 playspace`). Generated: `crates/apps/studio-director/src/director/live/place/playspace.rs` (`profile`). Tests: `crates/formats/pathfind/src/metrics_tests.rs`.
 Switch: none.
 
 One set of measurements runs on any polygon soup, so a Halo 2 level's collision and an Incursion place can be compared directly. Inside spaces (rooms, halls, corridors) and outside spaces (yards, terraces, open ground) are measured separately, so each can be trained on its own. A profile holds only normalised histograms. No coordinates, geometry or tag data leave the disc, so a retail profile may be committed.
@@ -35,11 +35,33 @@ Ray casts use a 4 wu XY grid over the triangles.
 
 `distance` is the mean earth mover's distance across the histograms, each scaled to 0..1. Zero means identical. A class that is empty on one side only counts as 1. `mean` averages several maps' profiles with equal weight.
 
+## Spaces and archetypes
+
+`tiles` cuts a soup into spaces 32 wu across and 12 wu tall. Each space with at least 40 samples (at most 160 per space) gets its own profile and a feature vector:
+
+| Feature | Value |
+|---|---|
+| `inside` | share of samples inside |
+| `ceiling` | mean ceiling, capped at 16, over 16 |
+| `clearance`, `sightline` | medians, capped at 32, over 32 |
+| `span` | median, capped at 48, over 48 |
+| `flat`, `drop` | share with relief under 0.5, over 6 |
+| `step` | share with another tier within 6 |
+| `slope` | mean floor angle, capped at 45, over 45 |
+| `symmetry` | best of a mirror across X, across Y and a half turn: share of 2 wu floor cells whose image is floor within 1 wu of the same height |
+| `ground.*` | share of samples on each ground type |
+
+Ground types come from each collision surface's shader name (`ground_of`: sand, earth, rock, snow, built, else unknown). On a retail `sbsp` the shader is the second reference of each 0x14-byte collision material row.
+
+Retail samples stand only on visible surfaces: the material names a shader, the invisible flag (bit 1) is clear, and the surface is at most 4096 wu². Bigger surfaces are boundary planes under or around a level.
+
+`h2 playspace MAP... --tiles FILE` writes one JSON line per space. `h2 playspace archetypes FILE --groups N` groups the spaces by k-means on their features and prints each group's centre and source maps; `--out` writes each group's mean profile. Only inside spaces of the gas mine (`04a_gasgiant`, `04b_floodlab`) join the groups, because its exteriors don't belong on the ring (`--inside-only` changes the list).
+
 ## Interfaces
 
 | Side | Input | Samples on |
 |---|---|---|
-| Retail, `h2 playspace MAP... [--bsp N] [--out FILE]` | every scenario BSP's collision surfaces (`scenario_edit::collision_view::LevelCollision`) | the BSPs' AI pathfinding sectors where they exist (campaign), else every floor (multiplayer) |
+| Retail, `h2 playspace MAP... [--bsp N] [--out FILE]` | every scenario BSP's collision surfaces (`scenario_edit::collision_view::LevelCollision`) | visible structure surfaces with an AI pathfinding reference (campaign), else visible floors (multiplayer) |
 | Generated, `place::playspace::profile` | a built `Place`: terrain patches at 1 wu cells, plus every hull face | floors within 16 wu across and 12 wu up or down of its route (waypoints, walk to the deck, arrivals, alternative, entry, yard, deck, exit) |
 
 The retail profiles live in `content/incursion/playspace/`: `delta.json` (05a_deltaapproach, 05b_deltatowers, 06a_sentinelwalls, 08a_deltacliffs, 08b_deltacontrol), `mp-outdoor.json` (ascension, coagulation, zanzibar, headlong, waterworks, burial_mounds) and `interior.json` (01b_spacestation, 03a_oldmombasa, 04b_floodlab, 07b_forerunnership, midship, lockout). Each is one `h2 playspace ... --out` run.
@@ -54,6 +76,6 @@ PLAYSPACE_RETAIL="$TMPDIR/delta.json" PLAYSPACE_REPORT="$TMPDIR/report.txt" scri
 ## Rules and limits
 
 - Multiplayer soups include invisible boundaries and skybox shells. They block rays and add floors the player never reaches.
-- Pathfinding sectors cover where AI walks, which is close to, but not the same as, where the player goes.
+- Surfaces with pathfinding references cover where AI walks, which is close to, but not the same as, where the player goes.
 - Generated places omit live scenery (trees, boulders), because it is placed at run time.
 - The measurements are geometric. Facade style (rooflines, openings, materials) and routes are not measured yet.

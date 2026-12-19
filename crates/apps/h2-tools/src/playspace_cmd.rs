@@ -16,11 +16,16 @@ const TILE_CAP: usize = 160;
 /// stands on.
 const MAX_FLOOR_AREA: f32 = 4096.;
 
+/// Maps whose outdoor spaces don't belong on the ring: only their inside
+/// spaces join the archetypes. The gas mine's exteriors would put a jump
+/// from the ring to the mine into a run.
+const INSIDE_ONLY: [&str; 2] = ["04a_gasgiant", "04b_floodlab"];
+
 pub(crate) static HELP: Help = Help {
     name: "h2 playspace",
     usage: &[
         "h2 playspace MAP... [--bsp <N>] [--out <FILE>] [--tiles <FILE>] [--disc <ISO>]",
-        "h2 playspace archetypes TILES [--groups <N>] [--seed <N>] [--out <FILE>]",
+        "h2 playspace archetypes TILES [--groups <N>] [--seed <N>] [--inside-only <MAPS>] [--out <FILE>]",
     ],
     summary: "Measure the play-space profile of retail maps' collision.",
     commands: &[
@@ -34,6 +39,7 @@ pub(crate) static HELP: Help = Help {
         ("--tiles <FILE>", "also cut each map into 32 wu spaces and write one JSON line per space"),
         ("--groups <N>", "archetypes: how many groups (default 8)"),
         ("--seed <N>", "archetypes: the grouping's seed (default 1)"),
+        ("--inside-only <MAPS>", "archetypes: keep only inside spaces of these maps, comma-separated (default: the gas mine, 04a_gasgiant,04b_floodlab)"),
     ],
     sections: &[],
     examples: &["h2 playspace ascension lockout", "h2 playspace 05a_deltaapproach --out delta.json"],
@@ -216,12 +222,14 @@ fn grounds<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, level: &Leve
 /// profile and centre.
 fn archetypes(args: Vec<String>) -> Result<()> {
     let (mut input, mut k, mut out, mut seed) = (None, 8usize, None, 1u64);
+    let mut inside_only: Vec<String> = INSIDE_ONLY.iter().map(|m| m.to_string()).collect();
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "-h" | "--help" => HELP.exit(),
             "--groups" => k = args.next().context("--groups needs N")?.parse()?,
             "--seed" => seed = args.next().context("--seed needs N")?.parse()?,
+            "--inside-only" => inside_only = args.next().context("--inside-only needs MAPS")?.split(',').filter(|m| !m.is_empty()).map(str::to_owned).collect(),
             "--out" => out = Some(PathBuf::from(args.next().context("--out needs FILE")?)),
             s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => input = Some(PathBuf::from(a)),
@@ -234,6 +242,11 @@ fn archetypes(args: Vec<String>) -> Result<()> {
     let mut profiles = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let v: serde_json::Value = serde_json::from_str(line)?;
+        let map = v["maps"][0].as_str().unwrap_or("?");
+        let inside = v["features"][0].as_f64().unwrap_or(0.);
+        if inside_only.iter().any(|m| m == map) && inside < 0.5 {
+            continue;
+        }
         maps.push(v["maps"][0].as_str().unwrap_or("?").to_owned());
         features.push(v["features"].as_array().context("tile without features")?.iter().map(|x| x.as_f64().unwrap_or(0.) as f32).collect::<Vec<f32>>());
         profiles.push(Profile {
