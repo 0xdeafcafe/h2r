@@ -97,3 +97,35 @@ dense look comes from structure geometry (no placement unit) and
 instanced moss, vines and boulders. `world.instance.set` takes convex
 hulls with shader materials, not instance definitions, so it can't place
 those; that needs a new import path (each definition as a scenery tag).
+
+## Shapes to 32 wu, shape-scale paint, retail dressing
+
+Code: the commit that adds this section (parent `f68521da51`). The
+low-pass is 32 wu, paint reads slope over 3 wu where retail ground leads,
+the bank rock kit gives way, and the retail placement model dresses the
+destination. Reproduce as above.
+
+All 16 designs still pass every check on real Delta windows, with the
+bank rock kit removed: no check needed an outcrop, rib or cheek.
+
+| Design | Moved over 0.25 wu | Archetype, procedural | retail | Retail objects | Instances |
+|---|---|---|---|---|---|
+| 1 Landing Compact | 42% | a9 0.120 | a9 0.117 | 104 | 121 → 91 |
+| 1 Landing Compact Ridge | 33% | a6 0.099 | a6 0.100 | 91 | 73 → 54 |
+| 1 Freight Wide | 38% | a9 0.103 | a9 0.103 | 102 | 130 → 97 |
+| 1 Freight Wide Ridge | 33% | a9 0.100 | a6 0.107 | 100 | 75 → 53 |
+| 2 Shore Compact Ridge | 33% | a7 0.092 | a6 0.098 | 101 | 77 → 54 |
+| 3 Landing Wide | 39% | a9 0.118 | a9 0.108 | 102 | 123 → 93 |
+| 3 Landing Wide Gorge | 35% | a9 0.081 | a9 0.101 | 102 | 73 → 53 |
+
+In the run (seed 42, destination 1, Ridge): 98 retail objects in the
+report, 95 planted (5 giant, 9 large and 11 medium ancient trees, 4 small
+leafy trees, 29 tree bushes, 3 beach bushes, 16 large, 10 medium and 8
+small granite boulders); the 3 statue shards aren't under
+`objects\nature\` and stay unplanted. `world.ground` finds no hole;
+neighbour steps at the joins: median 0.21 and 0.16 wu.
+
+Looks: rolling moss slopes with trees on their crests now fill the
+regions (`seam-u80-north`); the overview keeps a cobbled rock band on
+the steep procedural banks outside the regions, the yard and roads, and
+the ridge station's summit gates and the installation boxes, which stay.

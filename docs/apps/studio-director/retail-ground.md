@@ -112,26 +112,26 @@ disc 05a + 05b ──retail_disc::sample──▶ <data>/director/retail-ground/
                                          │
                retail_field::Field::lay ◀┘  3 regions along × 4 across, 64 wu, ≥16 wu overlap
                                          │
-procedural surface ── low-pass 12 wu ──▶ + retail relief (high-passed) ──▶ mix by keep mask ──▶ patches
+procedural surface ── low-pass 32 wu ──▶ + retail relief (high-passed) ──▶ mix by keep mask ──▶ patches
+                                                                   └─▶ paint by slope over 3 wu, scenery by the placement model
 ```
 
 | Step | What |
 |---|---|
 | cache | `<data>/director/retail-ground/delta.bin`: name, origin, fill, inside, heights, tops and ground of each window, little-endian (`retail_disc::encode`); read back when present, else sampled from the disc and written |
 | regions | local u 24 to 184 (clear of both ports' throats) × v −96 to 96: 3 × 4 regions, each two pool windows varied as in building; neighbours overlap by at least 16 wu and blend by weights that ramp across the overlap |
-| relief | the joined field less its 12 wu low-pass: retail shapes up to that size |
-| surface | `mix(procedural, low-pass(procedural) + relief, w)`: the destination keeps its canyon, banks, shelves and ports, and takes retail ground below 12 wu |
+| relief | the joined field less its 32 wu low-pass: retail shelves, knolls and hollows up to that size |
+| surface | `mix(procedural, low-pass(procedural) + relief, w)`: the destination keeps its canyon, banks, shelves and ports, and takes retail ground below 32 wu |
 | keep mask | `w` is 0 within 9 wu of every line the checks walk (both roads, the deck approach, the east return, the dispatch shortcut, the fork crosslink, an environment's outbound, back, intel and drive), within 6 wu of each stop (yard, deck, side room, arrivals, ports) and over the installation (u 100 to 132, out to depth + 12); it rises to 1 over the next 8 wu |
-| paint | unchanged: cells are painted by slope after the overlay, so retail slopes take rock and cliff |
-| report | the destination's report carries `retail_ground`: span, overlap, and each region's origin and windows |
+| paint | where retail ground leads, the slope is read from the surface smoothed over 3 wu (`SHADE`) and painted moss below 32°, rock to 46°, cliff past, edges broken by noise (`retail::paint`), with no procedural stone; blended by `w` into the procedural paint |
+| rock kit | the bank rock kit gives way: outcrops (`.stone:`), ribs and exit cheeks (`.wall:`) and the wash overhang (`kit::RETAIL_DROPS`). The installation, side room, gate, webs, sanctuary, an environment's station (the ridge's summit gates included), the gorge dressing and the margin batch stay: the checks and the encounter use them |
+| scenery | the retail placement model (`content/incursion/terrain/placement-stats.json`, embedded) places trees, bushes, boulders and shards (`retail_ground::place_in`) on 1 wu cells where `w` is at least 0.9, at most 32 of a class; the Director plants those the map has (`edit.tags` under `objects\nature\`), clear of every hull, in place of its Delta clumps and boulders (`scenery::retail`) |
+| report | the destination's report carries `retail_ground`: span, overlap, each region's origin and windows, and the scenery as `{tag, class, pos, yaw}` |
 
 Edges: outside the regions the destination's own banks rise to the
 skyline, so ground never ends in a cut or a drop. Coast destinations and
 the island keep procedural ground. Without a disc, or when it can't be
 read, the run logs why and Delta stays procedural.
-
-Objects: the Director's own Delta dressing stays; the retail placement
-model isn't applied in a run.
 
 ## Rules and limits
 

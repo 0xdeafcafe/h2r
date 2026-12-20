@@ -45,7 +45,7 @@ impl Style {
     }
 
     /// The family whose scenery statistics place its objects.
-    fn scenery_family(self) -> &'static str {
+    pub fn scenery_family(self) -> &'static str {
         match self {
             Style::Ascension => "beach",
             s => s.name(),
@@ -641,26 +641,48 @@ fn clearance(class: usize) -> f32 {
     }
 }
 
-/// Places scenery on the reached ground by the model: each class at its
-/// retail local density, cells drawn by its slope and height preferences,
-/// in clumps when retail clusters it (Clark-Evans under 0.8: a few parents,
-/// children scattered at its median neighbour distance), else spread with
-/// its 10th-percentile neighbour distance as the least gap.
+/// Ground to dress, on 1 wu cells: `open` cells may take scenery, `clear`
+/// is each cell's distance to the route, `z` the height at a point,
+/// `origin` the world XY of cell `(0, 0)`'s corner.
+pub struct Area<'a> {
+    pub cols: usize,
+    pub rows: usize,
+    pub origin: [f32; 2],
+    pub open: Vec<bool>,
+    pub clear: Vec<f32>,
+    pub z: &'a dyn Fn(f32, f32) -> f32,
+}
+
+/// Places scenery on the reached ground by the model.
 fn place(style: Style, model: &Model, h: &Heights, reached: &[bool], plan: &[[f32; 2]], seed: u64) -> Vec<Object> {
-    let mut rng = Stream::new((seed ^ (seed >> 32)) as u32 ^ 0x5ce4_e2f1);
-    let route_d: Vec<f32> = (0..GRID * GRID)
+    let clear: Vec<f32> = (0..GRID * GRID)
         .map(|c| {
             let p = [(c % GRID) as f32 + 0.5, (c / GRID) as f32 + 0.5];
             plan.iter().step_by(2).map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f32::INFINITY, f32::min)
         })
         .collect();
-    let (lo, hi) = (0..GRID * GRID).filter(|&c| reached[c]).map(|c| h.sample((c % GRID) as f32 + 0.5, (c / GRID) as f32 + 0.5)).fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), z| (a.min(z), b.max(z)));
+    let z = |x: f32, y: f32| h.sample(x, y);
+    let area = Area { cols: GRID, rows: GRID, origin: [0., 0.], open: reached.to_vec(), clear, z: &z };
+    place_in(style, model, &area, seed, 60)
+}
+
+/// Places scenery on `area` by the model: each class at its retail local
+/// density (at most `cap` of a class), cells drawn by its slope and height
+/// preferences, in clumps when retail clusters it (Clark-Evans under 0.8: a
+/// few parents, children scattered at its median neighbour distance), else
+/// spread with its 10th-percentile neighbour distance as the least gap.
+/// Positions are world.
+pub fn place_in(style: Style, model: &Model, area: &Area, seed: u64, cap: usize) -> Vec<Object> {
+    let mut rng = Stream::new((seed ^ (seed >> 32)) as u32 ^ 0x5ce4_e2f1);
+    let (cols, rows, [ox, oy]) = (area.cols, area.rows, area.origin);
+    let h = |x: f32, y: f32| (area.z)(ox + x, oy + y);
+    let (lo, hi) = (0..cols * rows).filter(|&c| area.open[c]).map(|c| h((c % cols) as f32 + 0.5, (c / cols) as f32 + 0.5)).fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), z| (a.min(z), b.max(z)));
     let slope_at = |x: f32, y: f32| {
-        let gx = (h.sample(x + 0.5, y) - h.sample(x - 0.5, y)) / 1.;
-        let gy = (h.sample(x, y + 0.5) - h.sample(x, y - 0.5)) / 1.;
+        let gx = (h(x + 0.5, y) - h(x - 0.5, y)) / 1.;
+        let gy = (h(x, y + 0.5) - h(x, y - 0.5)) / 1.;
         gx.hypot(gy).atan().to_degrees()
     };
-    let area = reached.iter().filter(|r| **r).count() as f32;
+    let surface = area.open.iter().filter(|r| **r).count() as f32;
     let mut out: Vec<Object> = Vec::new();
     // Big things first, so small ones fill around them.
     let order = ["tree", "boulder", "shard", "rock", "bush"];
@@ -676,43 +698,42 @@ fn place(style: Style, model: &Model, h: &Heights, reached: &[bool], plan: &[[f3
         // As densely as a dressed retail window: between the median and the
         // 90th percentile of the windows holding the class.
         let density = if m.window_density[2] > 0. { rng.range(m.window_density[1], m.window_density[2]) } else { m.local_density * rng.range(0.7, 1.3) };
-        let want = (density / 1000. * area).round() as usize;
-        let want = want.min(60);
+        let want = ((density / 1000. * surface).round() as usize).min(cap);
         if want == 0 {
             continue;
         }
         let keep = clearance(m.class);
         let weight = |c: usize| -> f32 {
-            if !reached[c] || route_d[c] < keep {
+            if !area.open[c] || area.clear[c] < keep {
                 return 0.;
             }
-            let (x, y) = ((c % GRID) as f32 + 0.5, (c / GRID) as f32 + 0.5);
+            let (x, y) = ((c % cols) as f32 + 0.5, (c / cols) as f32 + 0.5);
             let s = bin(&SLOPE_EDGES, slope_at(x, y));
-            let hs = if hi > lo { (h.sample(x, y) - lo) / (hi - lo) } else { 0.5 };
+            let hs = if hi > lo { (h(x, y) - lo) / (hi - lo) } else { 0.5 };
             let k = bin(&HEIGHT_EDGES, hs);
             m.slope_preference[s].max(0.05) * m.height_preference[k].max(0.05)
         };
-        let weights: Vec<(usize, f32)> = (0..GRID * GRID).map(|c| (c, weight(c))).filter(|(_, w)| *w > 0.).collect();
+        let weights: Vec<(usize, f32)> = (0..cols * rows).map(|c| (c, weight(c))).filter(|(_, w)| *w > 0.).collect();
         if weights.is_empty() {
             continue;
         }
         let gap = m.nearest[0].max(1.);
         let free = |p: [f32; 2], out: &[Object]| {
             out.iter().all(|o| {
-                let d = (o.pos[0] - p[0]).hypot(o.pos[1] - p[1]);
+                let d = (o.pos[0] - ox - p[0]).hypot(o.pos[1] - oy - p[1]);
                 let need = if o.class == m.class { gap } else if CLASSES[o.class] == "tree" || name == "tree" { 2.5 } else { 1.5 };
                 d >= need
             })
         };
         let cell_ok = |p: [f32; 2]| {
-            if p[0] < 0.5 || p[1] < 0.5 || p[0] > WIDTH - 0.5 || p[1] > WIDTH - 0.5 {
+            if p[0] < 0.5 || p[1] < 0.5 || p[0] > cols as f32 - 0.5 || p[1] > rows as f32 - 0.5 {
                 return false;
             }
-            let c = (p[1] as usize).min(GRID - 1) * GRID + (p[0] as usize).min(GRID - 1);
-            reached[c] && route_d[c] >= keep
+            let c = (p[1] as usize).min(rows - 1) * cols + (p[0] as usize).min(cols - 1);
+            area.open[c] && area.clear[c] >= keep
         };
         let mut points: Vec<[f32; 2]> = Vec::new();
-        let jitter = |c: usize, rng: &mut Stream| [(c % GRID) as f32 + rng.unit(), (c / GRID) as f32 + rng.unit()];
+        let jitter = |c: usize, rng: &mut Stream| [(c % cols) as f32 + rng.unit(), (c / cols) as f32 + rng.unit()];
         let mut placed_here: Vec<Object> = Vec::new();
         let try_add = |p: [f32; 2], points: &mut Vec<[f32; 2]>, placed_here: &mut Vec<Object>, out: &[Object], rng: &mut Stream| -> bool {
             if !cell_ok(p) || !free(p, out) || !free(p, placed_here) {
@@ -720,7 +741,7 @@ fn place(style: Style, model: &Model, h: &Heights, reached: &[bool], plan: &[[f3
             }
             let Some(tag) = pick(&tags, rng) else { return false };
             let dz = m.dz[1].clamp(-0.6, 0.);
-            placed_here.push(Object { tag: format!("scen:{tag}"), class: m.class, pos: [p[0], p[1], h.sample(p[0], p[1]) + dz], yaw: rng.range(0., std::f32::consts::TAU) });
+            placed_here.push(Object { tag: format!("scen:{tag}"), class: m.class, pos: [ox + p[0], oy + p[1], h(p[0], p[1]) + dz], yaw: rng.range(0., std::f32::consts::TAU) });
             points.push(p);
             true
         };

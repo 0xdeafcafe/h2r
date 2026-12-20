@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use forge_shapes::noise::Stream;
 use pathfind::terrain::{N, Window};
 
-use super::retail_ground::{Style, fill, vary_filled};
+use super::retail_ground::{Model, Style, fill, read_models, vary_filled};
 use super::{STEP, smooth};
 
 /// A region's side, wu.
@@ -20,7 +20,7 @@ pub const OVERLAP: f32 = 16.;
 /// The low-pass radius, wu: the field keeps the retail shapes smaller than
 /// this, and the destination keeps its own larger ones (the canyon, its
 /// banks and shelves).
-pub const LOW_PASS: f32 = 12.;
+pub const LOW_PASS: f32 = 32.;
 
 type Filled = Arc<(Vec<f32>, Vec<bool>)>;
 
@@ -58,6 +58,14 @@ impl Library {
         self.filled.lock().unwrap()[i] = Some(f.clone());
         f
     }
+}
+
+/// The committed placement statistics (`h2 playspace terrain --stats`).
+const STATS: &str = include_str!("../../../../../../../../content/incursion/terrain/placement-stats.json");
+
+/// The placement model that dresses `style`'s ground in a run.
+pub fn model(style: Style) -> Option<Model> {
+    read_models(STATS).ok()?.into_iter().find(|m| m.family == style.scenery_family())
 }
 
 static INSTALLED: Mutex<Option<Arc<Library>>> = Mutex::new(None);

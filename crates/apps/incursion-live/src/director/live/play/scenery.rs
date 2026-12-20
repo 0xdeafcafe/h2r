@@ -60,7 +60,9 @@ impl Grove {
                     return Err(format!("missing {method}"));
                 }
             }
-            let tags = link.call("edit.tags", json!({"group":"scen","name":"trees"}))?;
+            // Every plant and boulder: trees, bushes and the granite the
+            // Delta dressing and the retail placements use.
+            let tags = link.call("edit.tags", json!({"group":"scen","name":r"objects\nature\","limit":400}))?;
             let names = available(&tags)?;
             Ok(Self {
                 link,
@@ -238,6 +240,9 @@ fn planting(place: &Place, seed: usize, names: &[String]) -> Vec<(usize, [f32; 3
     if names.is_empty() {
         return Vec::new();
     }
+    if let Some(dressed) = retail(place, names) {
+        return dressed;
+    }
     let mut trees: Vec<_> = clump(place, seed)
         .into_iter()
         .enumerate()
@@ -271,6 +276,24 @@ fn planting(place: &Place, seed: usize, names: &[String]) -> Vec<(usize, [f32; 3
         trees.extend(rocks);
     }
     trees
+}
+
+// A destination on retail ground carries its own dressing, placed by the
+// retail placement model (`retail_ground` objects in its report): plant
+// those the map has, clear of every hull, in place of the clumps.
+fn retail(place: &Place, names: &[String]) -> Option<Vec<(usize, [f32; 3])>> {
+    let objects = place.report["retail_ground"]["objects"].as_array().filter(|o| !o.is_empty())?;
+    Some(
+        objects
+            .iter()
+            .filter_map(|o| {
+                let tag = names.iter().position(|n| o["tag"] == n.as_str())?;
+                let p = o["pos"].as_array()?;
+                let [x, y, z] = [0, 1, 2].map(|i| p.get(i).and_then(|v| v.as_f64()).unwrap_or(f64::NAN) as f32);
+                (z.is_finite() && !under_hull(place, x, y, z)).then_some((tag, [x, y, z]))
+            })
+            .collect(),
+    )
 }
 
 // Delta Halo's granite lies about in every size: giant boulders at
@@ -525,6 +548,15 @@ fn coastal_route(place: &Place, x: f32, y: f32) -> bool {
         })
 }
 
+// Same cylinder test as place/check.rs, with space for a canopy.
+fn under_hull(place: &Place, x: f32, y: f32, z: f32) -> bool {
+    place.instances.iter().flat_map(|i| &i.hulls).any(|h| {
+        h.planes
+            .iter()
+            .all(|&[a, b, c, d]| a * x + b * y + c * z + c.min(0.) * 12. <= d + 4. * a.hypot(b))
+    })
+}
+
 fn seat(place: &Place, x: i32, y: i32) -> Option<[f32; 3]> {
     seat_on(place, x, y, 0)
 }
@@ -568,12 +600,7 @@ fn seat_on(place: &Place, x: i32, y: i32, min_grass: u8) -> Option<[f32; 3]> {
     {
         return None;
     }
-    // Same cylinder test as place/check.rs, with space for a canopy.
-    if place.instances.iter().flat_map(|i| &i.hulls).any(|h| {
-        h.planes
-            .iter()
-            .all(|&[a, b, c, d]| a * x + b * y + c * z + c.min(0.) * 12. <= d + 4. * a.hypot(b))
-    }) {
+    if under_hull(place, x, y, z) {
         return None;
     }
     Some([x, y, z - 0.05])
@@ -583,6 +610,31 @@ fn seat_on(place: &Place, x: i32, y: i32, min_grass: u8) -> Option<[f32; 3]> {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn retail_dressing_plants_known_tags_clear_of_hulls_in_place_of_clumps() {
+        use super::super::place::{Biome, Design, build};
+        let mut place = build(1, &Design { biome: Some(Biome::Delta), ..Default::default() }).unwrap();
+        let names = vec!["scen:a".to_owned(), "scen:b".to_owned()];
+        // A point inside a hull: the mean of its face corners.
+        let inside = place
+            .instances
+            .iter()
+            .flat_map(|i| &i.hulls)
+            .find_map(|hull| {
+                let corners: Vec<[f32; 3]> = hull.faces.iter().flat_map(|f| f.ring.iter().copied()).collect();
+                let at = [0, 1, 2].map(|k| corners.iter().map(|c| c[k]).sum::<f32>() / corners.len().max(1) as f32);
+                under_hull(&place, at[0], at[1], at[2]).then_some(at)
+            })
+            .unwrap();
+        let open = (0..400).map(|i| [250. + (i % 20) as f32 * 8., -76. + (i / 20) as f32 * 8., 6.]).find(|p| !under_hull(&place, p[0], p[1], p[2])).unwrap();
+        place.report["retail_ground"] = json!({"objects": [
+            {"tag": "scen:b", "pos": open, "yaw": 1.0},
+            {"tag": "scen:unknown", "pos": [301.0, 61.0, 9.0], "yaw": 0.0},
+            {"tag": "scen:a", "pos": inside, "yaw": 0.0},
+        ]});
+        assert_eq!(planting(&place, 0, &names), vec![(1, open)]);
+    }
 
     #[test]
     fn only_a_tree_kept_and_loaded_can_be_planted() {

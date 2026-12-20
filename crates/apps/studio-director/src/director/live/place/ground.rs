@@ -64,6 +64,22 @@ fn cell_weights(values: &[[f32; 5]], k: usize) -> [u8; 4] {
     [255 - road - cliff - stone, stone, cliff, road]
 }
 
+/// `a` to `b` by `t`, cell weights that still sum to 255.
+fn blend(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
+    let mut out = [0u8; 4];
+    for k in 1..4 {
+        out[k] = mix(f32::from(a[k]), f32::from(b[k]), t).round() as u8;
+    }
+    let mut over = out[1..].iter().map(|&v| u16::from(v)).sum::<u16>().saturating_sub(255);
+    for k in 1..4 {
+        let cut = over.min(u16::from(out[k]));
+        out[k] -= cut as u8;
+        over -= cut;
+    }
+    out[0] = 255 - out[1..].iter().map(|&v| v as u16).sum::<u16>() as u8;
+    out
+}
+
 // Delta Halo's ground is moss over granite: the grain's light stone on
 // gentle ground goes back to grass (stone squared keeps only what is
 // mostly stone), so rock reads as outcrops, not as the whole floor.
@@ -773,15 +789,25 @@ impl Layout {
                     materials[if apron { 2 } else { 3 }] = sand.clone();
                 }
                 let mut values = Vec::with_capacity(SAMPLES * SAMPLES);
+                // What the paint reads: where retail ground leads, its slope
+                // over a shape (`retail::SHADE`), and no procedural stone.
+                let mut shade = Vec::with_capacity(SAMPLES * SAMPLES);
+                let mut lead = Vec::with_capacity(SAMPLES * SAMPLES);
                 for r in 0..SAMPLES {
                     for c in 0..SAMPLES {
                         let u = (cx * 32) as f32 - self.x + c as f32 * 0.5;
                         let y = (cy * 32) as f32 + r as f32 * 0.5;
                         let mut value = self.sample(u, y);
-                        if let Some(z) = retail.as_ref().and_then(|o| o.at(u, y)) {
+                        let mut painted = value;
+                        let mut w = 0.;
+                        if let Some([z, smooth, weight]) = retail.as_ref().and_then(|o| o.at(u, y)) {
+                            w = weight;
                             value[0] = z;
+                            painted = [smooth, value[1], value[2] * (1. - w), mix(value[3], -1., w), value[4]];
                         }
                         values.push(value);
+                        shade.push(painted);
+                        lead.push(w);
                     }
                 }
                 let floor = materials[3] == mats[3];
@@ -805,8 +831,12 @@ impl Layout {
                         } else if let Some((kind, shape)) = tracks {
                             let z = 0.5 * (values[k][0] + values[k + SAMPLES + 1][0]);
                             coast::tyre_wear(cell_weights(&values, k), kind, shape, [u, v, z])
+                        } else if lead[k] > 0. {
+                            let w = lead[k].min(lead[k + SAMPLES + 1]);
+                            let wx = self.x + u;
+                            blend(cell_weights(&shade, k), retail::paint(&shade, k, [wx, v * self.side()]), w)
                         } else {
-                            cell_weights(&values, k)
+                            cell_weights(&shade, k)
                         };
                         let paint = if lush { overgrow(paint) } else { paint };
                         weights.extend(if floor { lay_floor(paint) } else { paint });

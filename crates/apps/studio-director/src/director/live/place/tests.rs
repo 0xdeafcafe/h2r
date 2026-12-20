@@ -1024,7 +1024,19 @@ fn retail_ground_delta_destinations_pass_their_checks() {
                     all += a.heights.len();
                     moved += a.heights.iter().zip(&b.heights).filter(|(p, q)| p.abs_diff(**q) > 128).count();
                 }
-                report += &format!("{index} {:?} {:?} {:?} {:?}: {:.0}% of the surface moved over 0.25 wu; nearest archetype procedural {}, retail {}\n", design.kind, design.scale, design.environment, design.shape.map(|s| s[0]), 100. * moved as f32 / all as f32, nearest(&procedural), nearest(&retail));
+                let objects = retail.report["retail_ground"]["objects"].as_array().map_or(0, Vec::len);
+                let mut kinds = std::collections::BTreeMap::new();
+                for i in &retail.instances {
+                    let kind = i.id.split('.').nth(2).unwrap_or("?").split(':').next().unwrap_or("?").to_owned();
+                    *kinds.entry(kind).or_insert(0) += 1;
+                }
+                assert!(objects > 0, "{index} {design:?}: no retail scenery");
+                for o in retail.report["retail_ground"]["objects"].as_array().unwrap() {
+                    let p = [o["pos"][0].as_f64().unwrap() as f32, o["pos"][1].as_f64().unwrap() as f32];
+                    let near = retail.waypoints.iter().chain(&retail.to_deck).map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f32::INFINITY, f32::min);
+                    assert!(near > 9., "{index} {design:?}: scenery {near} wu from the route at {p:?}");
+                }
+                report += &format!("{index} {:?} {:?} {:?} {:?}: {:.0}% of the surface moved over 0.25 wu; nearest archetype procedural {}, retail {}; {objects} retail objects; instances {} to {} {kinds:?}\n", design.kind, design.scale, design.environment, design.shape.map(|s| s[0]), 100. * moved as f32 / all as f32, nearest(&procedural), nearest(&retail), procedural.instances.len(), retail.instances.len());
                 changed += usize::from(moved > 0);
             }
             Err(why) => failed.push(format!("{index} {design:?}: {why}")),

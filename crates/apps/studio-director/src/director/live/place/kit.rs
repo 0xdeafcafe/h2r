@@ -66,6 +66,9 @@ impl Kit {
     }
 }
 
+/// The bank rock kit's pieces that retail ground replaces.
+const RETAIL_DROPS: [&str; 3] = [".stone:", ".wall:", ".overhang:"];
+
 impl Layout {
     pub(super) fn experimental_roof_finishes(&self) -> Option<[&'static str; 5]> {
         if self.index == 0 || self.index == MAX_INDEX || self.design.exit != Exit::Tunnel {
@@ -85,6 +88,12 @@ impl Layout {
             items: Vec::new(),
         };
         self.rocks(&mut kit, patches)?;
+        if self.retail_leads() {
+            // Retail ground gives the banks and the cover: the bank rock
+            // kit (outcrops, ribs, exit cheeks) gives way to it
+            // (docs/apps/studio-director/retail-ground.md, "In the game").
+            kit.items.retain(|item| !RETAIL_DROPS.iter().any(|kind| item.id.contains(kind)));
+        }
         let first = kit.items.len();
         if self.index != 0 {
             if let Some(env) = self.design.environment {

@@ -6,7 +6,7 @@
 //! Design: docs/apps/studio-director/retail-ground.md, "In the game".
 
 use super::super::region::retail_field::{self, Field, LOW_PASS};
-use super::super::region::retail_ground::Style;
+use super::super::region::retail_ground::{Area, Style, place_in};
 use super::{BED, Layout, Point, ease, mix};
 
 /// The span of the destination the retail regions cover, local u: three
@@ -18,6 +18,13 @@ const KEEP: f32 = 9.;
 const RAMP: f32 = 8.;
 /// Stops (the yard, deck, side room, arrivals) keep a disc this wide, wu.
 const STOP: f32 = 6.;
+/// The paint reads slope over this span where retail ground leads, wu.
+const SHADE: f32 = 3.;
+/// Scenery stands only where retail ground leads at least this much.
+const DRESS: f32 = 0.9;
+/// At most this many of a scenery class in a destination: the live
+/// object budget.
+const DRESS_CAP: usize = 32;
 /// Sample spacing, wu (the patches').
 const STEP: f32 = 0.5;
 /// The rows of the mainland grid, local v: the patches' -3..3.
@@ -29,20 +36,29 @@ pub(super) struct Overlay {
     cols: usize,
     rows: usize,
     heights: Vec<f32>,
+    /// The heights smoothed over [`SHADE`] where retail ground leads, for
+    /// the paint's slope: a shape's face, not each bump.
+    shade: Vec<f32>,
+    /// How far retail ground leads each sample, 0 to 1.
+    weight: Vec<f32>,
     /// The regions laid, for the destination's report: each its origin
     /// and the two retail windows drawn on (level, window origin, turn).
     pub report: serde_json::Value,
 }
 
 impl Overlay {
-    /// The height at local `(u, y)`, when it is on the grid.
-    pub(super) fn at(&self, u: f32, y: f32) -> Option<f32> {
+    /// The height, the paint's smoothed height and the retail weight at
+    /// local `(u, y)`, when it is on the grid.
+    pub(super) fn at(&self, u: f32, y: f32) -> Option<[f32; 3]> {
         let (c, r) = (u / STEP, (y - V[0]) / STEP);
         if c < -0.01 || r < -0.01 {
             return None;
         }
         let (c, r) = (c.round() as usize, r.round() as usize);
-        (c < self.cols && r < self.rows).then(|| self.heights[r * self.cols + c])
+        (c < self.cols && r < self.rows).then(|| {
+            let k = r * self.cols + c;
+            [self.heights[k], self.shade[k], self.weight[k]]
+        })
     }
 }
 
@@ -80,13 +96,19 @@ impl Layout {
         (lines, stops)
     }
 
-    /// The overlay for a Delta destination when the Director has a Delta
-    /// library installed; `None` keeps the procedural surface.
+    /// Whether this destination is laid on retail ground: a Delta
+    /// destination, not on the coast, with a Delta library installed.
+    pub(in super::super) fn retail_leads(&self) -> bool {
+        self.index != 0
+            && self.design.biome == Some(super::super::Biome::Delta)
+            && !self.design.environment.is_some_and(super::super::Environment::is_coast)
+            && retail_field::installed(Style::Delta).is_some()
+    }
+
+    /// The overlay for a destination that [`Self::retail_leads`]; `None`
+    /// keeps the procedural surface.
     pub(super) fn retail(&self) -> Option<Overlay> {
-        if self.index == 0 || self.design.biome != Some(super::super::Biome::Delta) {
-            return None;
-        }
-        if self.design.environment.is_some_and(super::super::Environment::is_coast) {
+        if !self.retail_leads() {
             return None;
         }
         let library = retail_field::installed(Style::Delta)?;
@@ -146,19 +168,51 @@ impl Layout {
         chamfer(&mut dist, cols, rows);
         let seed = self.index.wrapping_mul(0x9e37_79b9) ^ self.design.shape.map_or(0, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])) ^ self.design.kind as u32;
         let field = Field::lay(&library, [self.x + SPAN[0], V[0], self.x + SPAN[1], V[1]], seed);
-        let heights = (0..cols * rows)
+        let weight: Vec<f32> = (0..cols * rows)
             .map(|k| {
                 let (u, y) = at(k % cols, k / cols);
                 let along = ease((u - SPAN[0] - 4.) / 12.) * (1. - ease((u - SPAN[1] + 16.) / 12.));
-                let w = along * ease((dist[k] - KEEP) / RAMP);
-                match field.at(self.x + u, y) {
-                    Some(f) if w > 0. => mix(surface[k], low[k] + f, w),
-                    _ => surface[k],
-                }
+                if field.at(self.x + u, y).is_some() { along * ease((dist[k] - KEEP) / RAMP) } else { 0. }
             })
             .collect();
-        let report = serde_json::json!({ "span": SPAN, "overlap": retail_field::OVERLAP, "regions": field.regions });
-        Some(Overlay { cols, rows, heights, report })
+        let heights: Vec<f32> = (0..cols * rows)
+            .map(|k| match field.at(self.x + at(k % cols, k / cols).0, at(k % cols, k / cols).1) {
+                Some(f) if weight[k] > 0. => mix(surface[k], low[k] + f, weight[k]),
+                _ => surface[k],
+            })
+            .collect();
+        let smooth = retail_field::blur(&heights, cols, rows, (SHADE / STEP / 2.) as usize);
+        let shade = (0..cols * rows).map(|k| mix(heights[k], smooth[k], weight[k])).collect();
+        let objects = self.dress(&heights, &weight, &dist, seed);
+        let report = serde_json::json!({ "span": SPAN, "overlap": retail_field::OVERLAP, "regions": field.regions, "objects": objects });
+        Some(Overlay { cols, rows, heights, shade, weight, report })
+    }
+}
+
+impl Layout {
+    /// Scenery by the retail placement model on the retail ground well off
+    /// the walked lines (weight over [`DRESS`]), at most [`DRESS_CAP`] of a
+    /// class, world positions: `{tag, class, pos, yaw}` for `sim.spawn`.
+    fn dress(&self, heights: &[f32], weight: &[f32], dist: &[f32], seed: u32) -> Vec<serde_json::Value> {
+        let Some(model) = retail_field::model(Style::Delta) else { return Vec::new() };
+        let cols = (self.len / STEP) as usize + 1;
+        let grid = |u: f32, y: f32| {
+            let (c, r) = ((u / STEP).round().max(0.) as usize, ((y - V[0]) / STEP).round().max(0.) as usize);
+            (r.min(heights.len() / cols - 1)) * cols + c.min(cols - 1)
+        };
+        let (along, across) = ((SPAN[1] - SPAN[0]) as usize, (V[1] - V[0]) as usize);
+        let centre = |c: usize| (SPAN[0] + (c % along) as f32 + 0.5, V[0] + (c / along) as f32 + 0.5);
+        let open = (0..along * across).map(|c| { let (u, y) = centre(c); weight[grid(u, y)] >= DRESS }).collect();
+        let clear = (0..along * across).map(|c| { let (u, y) = centre(c); dist[grid(u, y)] }).collect();
+        let z = |x: f32, y: f32| heights[grid(x - self.x, y)];
+        let area = Area { cols: along, rows: across, origin: [self.x + SPAN[0], V[0]], open, clear, z: &z };
+        place_in(Style::Delta, &model, &area, u64::from(seed) ^ 0xd3e5_5ed0, DRESS_CAP)
+            .into_iter()
+            .map(|o| {
+                let r = |v: f32| (v * 100.).round() / 100.;
+                serde_json::json!({"tag": o.tag, "class": pathfind::terrain::CLASSES[o.class], "pos": o.pos.map(r), "yaw": r(o.yaw)})
+            })
+            .collect()
     }
 }
 
@@ -204,4 +258,28 @@ fn chamfer(d: &mut [f32], cols: usize, rows: usize) {
             d[k] = v;
         }
     }
+}
+
+/// Slope, degrees, where Delta's moss gives way to rock on retail ground,
+/// and where rock gives way to cliff: a shape's face, read from the
+/// smoothed heights (`SHADE`), so rolling ground stays moss.
+const MOSS_SLOPE: f32 = 32.;
+const CLIFF_SLOPE: f32 = 46.;
+
+/// Cell `k`'s weights where retail ground leads: moss, rock, cliff by the
+/// slope of the smoothed surface (the patch samples' first value), with
+/// noise breaking the edges. `at` is the cell's world XY.
+pub(super) fn paint(shade: &[[f32; 5]], k: usize, at: [f32; 2]) -> [u8; 4] {
+    use crate::director::terrain::SAMPLES;
+    let z = |i: usize| shade[i][0];
+    let dz = (z(k + SAMPLES + 1) - z(k)).abs().max((z(k + 1) - z(k + SAMPLES)).abs());
+    let slope = (dz / (STEP * std::f32::consts::SQRT_2)).atan().to_degrees();
+    let n = forge_shapes::noise::fbm(5, [at[0] / 6., at[1] / 6., 0.], 3);
+    let moss = 1. - ease((slope - MOSS_SLOPE + 6. * n) / 12.);
+    let cliff = ease((slope - CLIFF_SLOPE + 6. * n) / 8.);
+    let rock = (1. - moss - cliff).max(0.);
+    let total = (moss + rock + cliff).max(1e-3);
+    let c = (cliff / total * 255.).round() as u8;
+    let r = ((rock / total * 255.).round() as u8).min(255 - c);
+    [255 - c - r, r, c, 0]
 }
