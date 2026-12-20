@@ -320,10 +320,15 @@ fn floor_relief(h: &[f32], hole: &[bool]) -> (f32, f32, f32) {
 /// within both the family's retail range `range` and 0.8 to 1.2 times the
 /// sources' own reliefs. Deterministic in `seed`.
 pub fn vary(a: &Window, b: &Window, turns: [u8; 2], range: [f32; 2], seed: u32) -> Varied {
+    let (fa, fb) = (fill(a), fill(b));
+    vary_filled([(a, (&fa.0, &fa.1)), (b, (&fb.0, &fb.1))], turns, range, seed)
+}
+
+/// [`vary`] over windows whose holes are already filled ([`fill`]).
+pub fn vary_filled([(a, fa), (b, fb)]: [(&Window, (&[f32], &[bool])); 2], turns: [u8; 2], range: [f32; 2], seed: u32) -> Varied {
     let mut rng = Stream::new(seed ^ 0x7e11_a1d5);
-    let prep = |w: &Window, t: u8| {
-        let (h, hole) = fill(w);
-        let floor = median(h.iter().zip(&hole).filter(|(_, o)| !**o).map(|(z, _)| *z).collect());
+    let prep = |w: &Window, (h, hole): (&[f32], &[bool]), t: u8| {
+        let floor = median(h.iter().zip(hole.iter()).filter(|(_, o)| !**o).map(|(z, _)| *z).collect());
         let mut out = vec![0.; N * N];
         let mut holes = vec![false; N * N];
         let mut ground = vec![0u8; N * N];
@@ -338,8 +343,8 @@ pub fn vary(a: &Window, b: &Window, turns: [u8; 2], range: [f32; 2], seed: u32) 
         }
         (out, holes, ground)
     };
-    let (ha, oa, ga) = prep(a, turns[0]);
-    let (hb, ob, gb) = prep(b, turns[1]);
+    let (ha, oa, ga) = prep(a, fa, turns[0]);
+    let (hb, ob, gb) = prep(b, fb, turns[1]);
     let s = seed.wrapping_mul(2_654_435_761);
     let mut blend = vec![0.; N * N];
     let mut hole = vec![false; N * N];

@@ -70,8 +70,10 @@ pub(super) struct Director {
 impl Director {
     /// Direct play: the Director waits on its own thread for this game's
     /// private Incursion host, then runs until the game returns.
-    pub fn start(data: &Path, banner: app::Banner, options: Option<u32>, direct: &Direct) -> Result<Self> {
-        let launch = direct.launch(data, options)?;
+    /// Delta destinations are laid on `disc`'s retail ground.
+    pub fn start(data: &Path, disc: &Path, banner: app::Banner, options: Option<u32>, direct: &Direct) -> Result<Self> {
+        let mut launch = direct.launch(data, options)?;
+        launch.disc = Some(disc.to_owned());
         Self::monitor(data, banner, feedback::Feedback::default(), launch)
     }
 

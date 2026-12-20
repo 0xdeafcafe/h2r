@@ -957,3 +957,83 @@ fn margins_rise_beside_the_route_on_most_legs() {
     }
     assert!(dressed.iter().filter(|d| d.2 > 0).count() * 3 >= dressed.len() * 2, "{dressed:?}");
 }
+
+/// Delta destinations on retail ground pass every check the procedural
+/// ones do, and the retail ground shows: their surface differs.
+#[test]
+fn retail_ground_delta_destinations_pass_their_checks() {
+    use region::retail_field::{Library, with_library};
+    // `RETAIL_GROUND_WINDOWS=<h2 playspace terrain --out file>` runs on
+    // its Delta windows in place of the synthetic ones.
+    let real: Option<Vec<(String, pathfind::terrain::Window)>> = std::env::var("RETAIL_GROUND_WINDOWS").ok().map(|path| {
+        let sources = region::retail_ground::read_sources(&std::fs::read_to_string(path).unwrap()).unwrap();
+        sources.into_iter().filter(|s| s.family == "delta").map(|s| (s.map, s.window)).collect()
+    });
+    let library = || {
+        if let Some(windows) = &real {
+            return Library::new(region::retail_ground::Style::Delta, windows.clone());
+        }
+        let windows = (0..8)
+            .map(|k| {
+                let mut heights = vec![0.; 129 * 129];
+                let (fx, fy, amp) = (7. + k as f32 * 1.7, 9. + k as f32 * 2.3, 2. + k as f32 * 0.6);
+                for (i, z) in heights.iter_mut().enumerate() {
+                    let (x, y) = ((i % 129) as f32 * 0.5, (i / 129) as f32 * 0.5);
+                    *z = amp * (x / fx).sin() * (y / fy).cos() + 0.05 * x;
+                }
+                let w = pathfind::terrain::Window { origin: [k as f32 * 64., 0.], tops: vec![f32::NAN; 129 * 129], heights, ground: vec![3; 129 * 129], fill: 1., inside: 0. };
+                (if k % 2 == 0 { "a" } else { "b" }.to_owned(), w)
+            })
+            .collect();
+        Library::new(region::retail_ground::Style::Delta, windows)
+    };
+    let library = std::sync::Arc::new(library());
+    // With a report asked for, each surface's play-space distance to the
+    // nearest fitted retail archetype too, procedural then retail.
+    let archetypes: Vec<(String, pathfind::metrics::Profile)> = if std::env::var("RETAIL_GROUND_REPORT").is_ok() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content/incursion/regions/archetypes.json");
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        v["targets"].as_array().unwrap().iter().filter(|t| t["map"].is_null()).filter_map(|t| Some((t["name"].as_str()?.to_owned(), region::fit::read_profile(&json!({"histograms": t["histograms"]["retail"]}))?))).collect()
+    } else {
+        Vec::new()
+    };
+    let nearest = |place: &Place| -> String {
+        let Some(p) = playspace::profile(place) else { return "-".into() };
+        archetypes.iter().map(|(n, a)| (n, pathfind::metrics::distance(&p, a))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or("-".into(), |(n, d)| format!("{n} {d:.3}"))
+    };
+    let mut failed = Vec::new();
+    let (mut changed, mut tested, mut report) = (0, 0, String::new());
+    let mut designs = Vec::new();
+    for (index, kind, scale, approach, side) in [
+        (1, Kind::Landing, Scale::Compact, Approach::Split, Side::North),
+        (1, Kind::Freight, Scale::Wide, Approach::Switchback, Side::South),
+        (2, Kind::Shore, Scale::Compact, Approach::Split, Side::South),
+        (3, Kind::Landing, Scale::Wide, Approach::Split, Side::North),
+    ] {
+        for (environment, shape) in [(None, None), (None, Some([96u8; 8])), (Some(Environment::Ridge), Some([160u8; 8])), (Some(Environment::Gorge), Some([64u8; 8]))] {
+            designs.push((index, Design { kind, scale, approach, side, environment, shape, biome: Some(Biome::Delta), ..Design::default() }));
+        }
+    }
+    for (index, design) in designs {
+        let Ok(procedural) = build(index, &design) else { continue };
+        tested += 1;
+        match with_library(library.clone(), || build(index, &design)) {
+            Ok(retail) => {
+                let (mut moved, mut all) = (0usize, 0usize);
+                for (a, b) in retail.patches.iter().zip(&procedural.patches) {
+                    all += a.heights.len();
+                    moved += a.heights.iter().zip(&b.heights).filter(|(p, q)| p.abs_diff(**q) > 128).count();
+                }
+                report += &format!("{index} {:?} {:?} {:?} {:?}: {:.0}% of the surface moved over 0.25 wu; nearest archetype procedural {}, retail {}\n", design.kind, design.scale, design.environment, design.shape.map(|s| s[0]), 100. * moved as f32 / all as f32, nearest(&procedural), nearest(&retail));
+                changed += usize::from(moved > 0);
+            }
+            Err(why) => failed.push(format!("{index} {design:?}: {why}")),
+        }
+    }
+    assert!(failed.is_empty(), "{} failed:\n{}", failed.len(), failed.join("\n"));
+    // `RETAIL_GROUND_REPORT=<file>` writes how much of each surface moved.
+    if let Ok(path) = std::env::var("RETAIL_GROUND_REPORT") {
+        std::fs::write(path, &report).unwrap();
+    }
+    assert_eq!(changed, tested, "every destination takes retail ground");
+}

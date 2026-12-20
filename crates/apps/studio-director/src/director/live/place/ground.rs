@@ -15,6 +15,7 @@ mod environment;
 mod fork;
 mod opening;
 mod pass;
+mod retail;
 mod road;
 pub(super) mod rubble;
 mod sediment;
@@ -698,6 +699,12 @@ impl Layout {
     }
 
     pub(super) fn ground(&self) -> Result<Vec<Patch>, String> {
+        self.ground_and_retail().map(|(patches, _)| patches)
+    }
+
+    /// The patches, and the retail regions laid under them when the
+    /// destination took retail ground (`retail::Overlay::report`).
+    pub(super) fn ground_and_retail(&self) -> Result<(Vec<Patch>, Option<serde_json::Value>), String> {
         let roles = templates::roles_for("incursion");
         let [grass, rock, cliff] = match self.design.biome {
             Some(super::Biome::Delta) => ["role:delta.grass", "role:delta.rock", "role:delta.cliff"],
@@ -738,6 +745,7 @@ impl Layout {
         let sand = (beach || coast || gorge)
             .then(|| roles.resolve("role:ground.sand"))
             .transpose()?;
+        let retail = self.retail();
         for (cx, rows) in columns {
             for cy in rows {
                 let mut materials = mats.clone();
@@ -769,7 +777,11 @@ impl Layout {
                     for c in 0..SAMPLES {
                         let u = (cx * 32) as f32 - self.x + c as f32 * 0.5;
                         let y = (cy * 32) as f32 + r as f32 * 0.5;
-                        values.push(self.sample(u, y));
+                        let mut value = self.sample(u, y);
+                        if let Some(z) = retail.as_ref().and_then(|o| o.at(u, y)) {
+                            value[0] = z;
+                        }
+                        values.push(value);
                     }
                 }
                 let floor = materials[3] == mats[3];
@@ -823,7 +835,7 @@ impl Layout {
                 });
             }
         }
-        Ok(patches)
+        Ok((patches, retail.map(|o| o.report)))
     }
 }
 

@@ -151,6 +151,9 @@ pub struct Launch {
     pub menu: MenuOptions,
     pub seed: Option<u32>,
     pub force: Force,
+    /// The disc the game runs from: Delta destinations are laid on its
+    /// retail ground (`retail_ground`). `None` keeps procedural ground.
+    pub disc: Option<PathBuf>,
 }
 
 impl Launch {
@@ -163,7 +166,7 @@ impl Launch {
             .map_err(anyhow::Error::msg)?
             .unwrap_or_default();
         let force = Force::parse(&force.join(",")).map_err(anyhow::Error::msg)?;
-        Ok(Self { data, menu, seed, force })
+        Ok(Self { data, menu, seed, force, disc: None })
     }
 }
 
@@ -171,7 +174,7 @@ impl Launch {
 /// returned or the player left. `on_action` gets each action the player
 /// can rate.
 pub fn run(game: Game, launch: Launch, stop: Receiver<Shutdown>, on_action: ActionSink) -> Result<()> {
-    let Launch { data, menu, seed, force } = launch;
+    let Launch { data, menu, seed, force, disc } = launch;
     if !startup::ready(&game, &stop, Duration::from_secs(120))?
         || stopped(&stop, Duration::ZERO).is_some()
     {
@@ -188,6 +191,10 @@ pub fn run(game: Game, launch: Launch, stop: Receiver<Shutdown>, on_action: Acti
         if force.any() { format!(", forcing {}", json!(force)) } else { String::new() },
         dir.display()
     );
+    // Only a forced Delta run lays Delta destinations (`gate::force_biome`).
+    if let Some(disc) = disc.as_ref().filter(|_| force.delta) {
+        retail_ground(disc, &data);
+    }
     let mut director = Handle::default();
     director
         .start_with_actions(
@@ -215,6 +222,23 @@ pub fn run(game: Game, launch: Launch, stop: Receiver<Shutdown>, on_action: Acti
         eprintln!("{line}");
     }
     final_status(&status, None, &stop)
+}
+
+/// Reads the disc's Delta ground (or the cache of it under `data`) and
+/// installs it, so Delta destinations are laid on retail ground. A disc
+/// that cannot be read leaves them procedural, and says why.
+fn retail_ground(disc: &std::path::Path, data: &std::path::Path) {
+    use studio_director::director::live::place::region::{retail_disc, retail_field, retail_ground::Style};
+    let started = std::time::Instant::now();
+    let mut log = |line: String| eprintln!("play: retail ground: {line}");
+    match retail_disc::load(disc, data, Style::Delta, &mut log) {
+        Ok(windows) if !windows.is_empty() => {
+            eprintln!("play: retail ground: {} Delta windows in {:.1}s", windows.len(), started.elapsed().as_secs_f32());
+            retail_field::install(Some(retail_field::Library::new(Style::Delta, windows)));
+        }
+        Ok(_) => eprintln!("play: retail ground: no Delta windows on the disc; Delta stays procedural"),
+        Err(why) => eprintln!("play: retail ground: {why}; Delta stays procedural"),
+    }
 }
 
 // The extraction's Merit summary, as the log's one closing line.

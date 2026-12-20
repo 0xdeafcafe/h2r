@@ -1304,7 +1304,7 @@ pub(crate) fn run_with_theater(
     // have their own external Director and lifetime unless --lab-director.
     let in_game_director = if native_incursion && !lab_without_director {
         let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
-        Some(incursion::Director::start(&opts.data_root, banner, lobby.map(|c| c.options), &direct)?)
+        Some(incursion::Director::start(&opts.data_root, &opts.disc, banner, lobby.map(|c| c.options), &direct)?)
     } else {
         None
     };

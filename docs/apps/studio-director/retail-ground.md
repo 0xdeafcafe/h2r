@@ -1,7 +1,7 @@
 # Retail-ground places
 
-Status: Partly built. Regions are built offline from retail windows and previewed in game; the Director does not place them in a run yet.
-Code: sampler and statistics [`pathfind::terrain`](../../../crates/formats/pathfind/src/terrain.rs), CLI [`h2 playspace terrain`](../../../crates/apps/h2-tools/src/playspace_terrain.rs), builder [`retail_ground`](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground.rs), export [`region-export`](../../../crates/apps/studio-director/src/bin/region-export.rs). Tests: [terrain tests](../../../crates/formats/pathfind/src/terrain_tests.rs), [retail-ground tests](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground_tests.rs).
+Status: Partly built. A forced Delta run lays its Delta destinations on retail ground; other styles are built offline and previewed in game.
+Code: sampler and statistics [`pathfind::terrain`](../../../crates/formats/pathfind/src/terrain.rs), CLI [`h2 playspace terrain`](../../../crates/apps/h2-tools/src/playspace_terrain.rs), builder [`retail_ground`](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground.rs), disc reader and cache [`retail_disc`](../../../crates/apps/studio-director/src/director/live/place/region/retail_disc.rs), destination field [`retail_field`](../../../crates/apps/studio-director/src/director/live/place/region/retail_field.rs) and overlay [`ground/retail`](../../../crates/apps/studio-director/src/director/live/place/ground/retail.rs), export [`region-export`](../../../crates/apps/studio-director/src/bin/region-export.rs). Tests: [terrain tests](../../../crates/formats/pathfind/src/terrain_tests.rs), [retail-ground tests](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground_tests.rs), [field tests](../../../crates/apps/studio-director/src/director/live/place/region/retail_field_tests.rs), `retail_ground_delta_destinations_pass_their_checks` in [place tests](../../../crates/apps/studio-director/src/director/live/place/tests.rs).
 Switch: none.
 
 An Incursion outdoor region (64 × 64 wu, the [region](incursion-regions.md)
@@ -33,7 +33,7 @@ Classes (`terrain::class_of`): tree, boulder, rock, bush come only from
 `objects\nature\` or instanced geometry, by words in the leaf name; a
 statue shard is a shard anywhere; the rest is other.
 
-Style families (`playspace_terrain::family_of`): `delta` (05a, 05b, 06a,
+Style families (`retail_disc::family_of`): `delta` (05a, 05b, 06a,
 08a, 08b), `beach` (coagulation, zanzibar, 03a_oldmombasa, beavercreek),
 `ascension`.
 
@@ -100,15 +100,54 @@ archetypes of `REGION_FIT` by mean profile distance plus feature gap, for
 the region and for its first window unvaried). Region `k` of a style uses
 seed `REGION_SEED + 101 k`.
 
+## In the game
+
+With `--incursion-force delta` the in-game Director
+(`incursion_live::companion::run`) reads Delta's windows before the run
+starts and installs them (`retail_field::install`). Every Delta
+destination is then laid on them (`Layout::retail`):
+
+```
+disc 05a + 05b ──retail_disc::sample──▶ <data>/director/retail-ground/delta.bin   (first run only)
+                                         │
+               retail_field::Field::lay ◀┘  3 regions along × 4 across, 64 wu, ≥16 wu overlap
+                                         │
+procedural surface ── low-pass 12 wu ──▶ + retail relief (high-passed) ──▶ mix by keep mask ──▶ patches
+```
+
+| Step | What |
+|---|---|
+| cache | `<data>/director/retail-ground/delta.bin`: name, origin, fill, inside, heights, tops and ground of each window, little-endian (`retail_disc::encode`); read back when present, else sampled from the disc and written |
+| regions | local u 24 to 184 (clear of both ports' throats) × v −96 to 96: 3 × 4 regions, each two pool windows varied as in building; neighbours overlap by at least 16 wu and blend by weights that ramp across the overlap |
+| relief | the joined field less its 12 wu low-pass: retail shapes up to that size |
+| surface | `mix(procedural, low-pass(procedural) + relief, w)`: the destination keeps its canyon, banks, shelves and ports, and takes retail ground below 12 wu |
+| keep mask | `w` is 0 within 9 wu of every line the checks walk (both roads, the deck approach, the east return, the dispatch shortcut, the fork crosslink, an environment's outbound, back, intel and drive), within 6 wu of each stop (yard, deck, side room, arrivals, ports) and over the installation (u 100 to 132, out to depth + 12); it rises to 1 over the next 8 wu |
+| paint | unchanged: cells are painted by slope after the overlay, so retail slopes take rock and cliff |
+| report | the destination's report carries `retail_ground`: span, overlap, and each region's origin and windows |
+
+Edges: outside the regions the destination's own banks rise to the
+skyline, so ground never ends in a cut or a drop. Coast destinations and
+the island keep procedural ground. Without a disc, or when it can't be
+read, the run logs why and Delta stays procedural.
+
+Objects: the Director's own Delta dressing stays; the retail placement
+model isn't applied in a run.
+
 ## Rules and limits
 
-- Retail geometry stays on the disc and in `$RUSH_KEEP`; only the
-  statistics are committed. The runtime has no loader yet: wiring one means
-  reading the disc map at run time and sampling windows as the CLI does.
-- Most of Halo 2's dense foliage and rock is structure geometry, not
-  placements, so retail placement densities are low (Delta's densest window
-  holds 16 trees, 19 bushes, 26 boulders).
-- Window edges drop to the void: nothing joins a region to its neighbours.
+- Retail geometry stays on the disc, in the player's data folder and in
+  `$RUSH_KEEP`; only the statistics are committed.
+- The yard, the roads and the installation stay procedural: the checks
+  need their grades and flats.
+- Delta's trees are all scenario scenery (82 on 05a); no tree is
+  instanced geometry or a decorator. Its instanced geometry is boulders,
+  hanging moss, vines and ferns, which `world.instance.set` can't place:
+  it takes convex hulls with shader materials, not instance definitions.
+  The rest of Delta's density is structure geometry, so retail placement
+  densities are low (Delta's densest window holds 16 trees, 19 bushes, 26
+  boulders). Counts: [in the game](notes/2026-12-20-retail-ground-in-game.md).
+- An offline region's window edges drop to the void; in a run, regions
+  join each other and the destination's banks.
 - The route bed is pressed into the ground and can show as a trench.
 
-Numbers: [first look](notes/2026-12-20-retail-ground.md).
+Numbers: [first look](notes/2026-12-20-retail-ground.md), [in the game](notes/2026-12-20-retail-ground-in-game.md).

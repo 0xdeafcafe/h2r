@@ -4921,6 +4921,7 @@ dependencies = [
  "shaders",
  "sim-collision-bridge",
  "sound-clips",
+ "studio-director",
  "studio-proto",
  "superbounce",
  "tag-defs-data",
@@ -11147,6 +11148,7 @@ dependencies = [
  "agent-proto",
  "base64 0.22.1",
  "bots",
+ "cli-common",
  "forge-shapes",
  "map",
  "pathfind",
@@ -11155,6 +11157,7 @@ dependencies = [
  "serde_json",
  "sim-collision",
  "starter-templates",
+ "tags",
 ]
 
 [[package]]

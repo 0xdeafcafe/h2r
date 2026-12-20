@@ -14,6 +14,8 @@ use pathfind::metrics::{self, FLOOR_COS, Options, Tile};
 
 pub mod fit;
 pub mod mlp;
+pub mod retail_disc;
+pub mod retail_field;
 pub mod retail_ground;
 #[cfg(test)]
 mod tests;

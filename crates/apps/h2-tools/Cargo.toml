@@ -68,6 +68,8 @@ content-kit = { path = "../../tools/content-kit" }
 # `h2 superbounce scan` (docs/live/superbounce/superbounce.md, "Spots in the geometry").
 superbounce = { path = "../../live/superbounce" }
 pathfind = { path = "../../formats/pathfind" }
+# `h2 playspace terrain`: the retail ground sampler the Director shares.
+studio-director = { path = "../studio-director" }
 # `h2 rules`: the scripted game types' tooling (docs/formats/rules/rules-engine.md).
 rules.workspace = true
 settings = { path = "../../formats/settings" }
