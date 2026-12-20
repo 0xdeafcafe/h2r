@@ -672,6 +672,11 @@ fn place(style: Style, model: &Model, h: &Heights, reached: &[bool], plan: &[[f3
 /// few parents, children scattered at its median neighbour distance), else
 /// spread with its 10th-percentile neighbour distance as the least gap.
 /// Positions are world.
+/// How much likelier bushes, boulders and rocks stand near a tree...
+const UNDERSTORY: f32 = 4.;
+/// ...within about this many wu of its trunk.
+const GROVE: f32 = 6.;
+
 pub fn place_in(style: Style, model: &Model, area: &Area, seed: u64, cap: usize) -> Vec<Object> {
     let mut rng = Stream::new((seed ^ (seed >> 32)) as u32 ^ 0x5ce4_e2f1);
     let (cols, rows, [ox, oy]) = (area.cols, area.rows, area.origin);
@@ -714,6 +719,22 @@ pub fn place_in(style: Style, model: &Model, area: &Area, seed: u64, cap: usize)
             m.slope_preference[s].max(0.05) * m.height_preference[k].max(0.05)
         };
         let weights: Vec<(usize, f32)> = (0..cols * rows).map(|c| (c, weight(c))).filter(|(_, w)| *w > 0.).collect();
+        // Groves, not a scatter: the understory gathers under the trees
+        // already placed, up to 1 + [`UNDERSTORY`] times as likely within
+        // a crown or two of a trunk.
+        let trees: Vec<[f32; 2]> = out.iter().filter(|o| CLASSES[o.class] == "tree").map(|o| [o.pos[0] - ox, o.pos[1] - oy]).collect();
+        let weights: Vec<(usize, f32)> = if name == "tree" || trees.is_empty() {
+            weights
+        } else {
+            weights
+                .into_iter()
+                .map(|(c, w)| {
+                    let (x, y) = ((c % cols) as f32 + 0.5, (c / cols) as f32 + 0.5);
+                    let d2 = trees.iter().map(|t| (t[0] - x).powi(2) + (t[1] - y).powi(2)).fold(f32::INFINITY, f32::min);
+                    (c, w * (1. + UNDERSTORY * (-d2 / (2. * GROVE * GROVE)).exp()))
+                })
+                .collect()
+        };
         if weights.is_empty() {
             continue;
         }
@@ -748,7 +769,9 @@ pub fn place_in(style: Style, model: &Model, area: &Area, seed: u64, cap: usize)
         if m.clustering < 0.8 {
             let per = (1. / m.clustering.max(0.17)).round().clamp(1., 6.) as usize;
             let parents = want.div_ceil(per);
-            let sigma = m.nearest[1].clamp(1., 6.);
+            // Children spread by the median nearest-neighbour distance, so a
+            // clump's spacing matches retail's (trees: 8.6 wu).
+            let sigma = m.nearest[1].clamp(1., 12.);
             for _ in 0..parents {
                 let Some(&c) = pick(&weights, &mut rng) else { break };
                 let centre = jitter(c, &mut rng);

@@ -1037,6 +1037,19 @@ fn retail_ground_delta_destinations_pass_their_checks() {
                     assert!(near > 9., "{index} {design:?}: scenery {near} wu from the route at {p:?}");
                 }
                 report += &format!("{index} {:?} {:?} {:?} {:?}: {:.0}% of the surface moved over 0.25 wu; nearest archetype procedural {}, retail {}; {objects} retail objects; instances {} to {} {kinds:?}\n", design.kind, design.scale, design.environment, design.shape.map(|s| s[0]), 100. * moved as f32 / all as f32, nearest(&procedural), nearest(&retail), procedural.instances.len(), retail.instances.len());
+                let mut classes = std::collections::BTreeMap::new();
+                let mut trees = Vec::new();
+                for o in retail.report["retail_ground"]["objects"].as_array().unwrap() {
+                    let class = o["class"].as_str().unwrap_or("?").to_owned();
+                    if class == "tree" {
+                        trees.push([o["pos"][0].as_f64().unwrap() as f32, o["pos"][1].as_f64().unwrap() as f32]);
+                    }
+                    *classes.entry(class).or_insert(0) += 1;
+                }
+                // Mean distance from a tree to its nearest tree: retail's
+                // median is 8.6 wu (groves), an even scatter is far wider.
+                let spacing = trees.iter().enumerate().map(|(i, a)| trees.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(f32::INFINITY, f32::min)).sum::<f32>() / trees.len().max(1) as f32;
+                report += &format!("  scenery {classes:?}, tree spacing {spacing:.1} wu\n");
                 changed += usize::from(moved > 0);
             }
             Err(why) => failed.push(format!("{index} {design:?}: {why}")),

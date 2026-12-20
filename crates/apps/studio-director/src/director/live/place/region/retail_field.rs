@@ -21,6 +21,9 @@ pub const OVERLAP: f32 = 16.;
 /// this, and the destination keeps its own larger ones (the canyon, its
 /// banks and shelves).
 pub const LOW_PASS: f32 = 32.;
+/// The banks' high-pass, wu: a bank keeps retail shapes up to a window's
+/// size.
+pub const BANK_PASS: f32 = 48.;
 
 type Filled = Arc<(Vec<f32>, Vec<bool>)>;
 
@@ -31,6 +34,9 @@ pub struct Library {
     pub windows: Vec<(String, Window)>,
     /// The playable half: at least 55% floor, relief up to the median.
     pool: Vec<usize>,
+    /// The steep quarter: at least 40% floor, relief from the 75th
+    /// percentile, the cliffs and slopes that make banks.
+    steep: Vec<usize>,
     /// Lowest and highest window relief.
     range: [f32; 2],
     filled: Mutex<Vec<Option<Filled>>>,
@@ -46,8 +52,13 @@ impl Library {
         if pool.len() < 2 {
             pool = (0..windows.len()).collect();
         }
+        let high = reliefs.get(reliefs.len() * 3 / 4).copied().unwrap_or(0.);
+        let mut steep: Vec<usize> = (0..windows.len()).filter(|&i| windows[i].1.fill >= 0.4 && windows[i].1.relief() >= high).collect();
+        if steep.len() < 2 {
+            steep = pool.clone();
+        }
         let filled = Mutex::new(vec![None; windows.len()]);
-        Self { style, windows, pool, range, filled }
+        Self { style, windows, pool, steep, range, filled }
     }
 
     fn filled(&self, i: usize) -> Filled {
@@ -148,6 +159,16 @@ impl Field {
     /// their neighbours by weights that ramp across each overlap, then the
     /// whole high-passed. Deterministic in `seed`.
     pub fn lay(library: &Library, extent: [f32; 4], seed: u32) -> Self {
+        Self::lay_from(library, &library.pool, extent, seed, LOW_PASS)
+    }
+
+    /// [`Self::lay`] for banks: windows from the steep pool, high-passed at
+    /// [`BANK_PASS`], so whole cliffs and ledges come through.
+    pub fn lay_banks(library: &Library, extent: [f32; 4], seed: u32) -> Self {
+        Self::lay_from(library, &library.steep, extent, seed, BANK_PASS)
+    }
+
+    fn lay_from(library: &Library, pool: &[usize], extent: [f32; 4], seed: u32, pass: f32) -> Self {
         let [x0, y0, x1, y1] = extent;
         let cols = ((x1 - x0) / STEP).round() as usize + 1;
         let rows = ((y1 - y0) / STEP).round() as usize + 1;
@@ -155,7 +176,6 @@ impl Field {
         let mut weight = vec![0f32; cols * rows];
         let mut rng = Stream::new(seed ^ 0x0f1e_1d5a);
         let mut regions = Vec::new();
-        let pool = &library.pool;
         let (along, across) = (starts(x1 - x0), starts(y1 - y0));
         for &sy in &across {
             for &sx in &along {
@@ -200,7 +220,7 @@ impl Field {
             }
         }
         let joined: Vec<f32> = sum.iter().zip(&weight).map(|(s, w)| if *w > 0. { s / w } else { 0. }).collect();
-        let low = blur(&joined, cols, rows, (LOW_PASS / STEP / 2.) as usize);
+        let low = blur(&joined, cols, rows, (pass / STEP / 2.) as usize);
         let values = joined.iter().zip(&low).map(|(j, l)| j - l).collect();
         Self { origin: [x0, y0], cols, rows, values, regions }
     }

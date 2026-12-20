@@ -129,3 +129,61 @@ Looks: rolling moss slopes with trees on their crests now fill the
 regions (`seam-u80-north`); the overview keeps a cobbled rock band on
 the steep procedural banks outside the regions, the yard and roads, and
 the ridge station's summit gates and the installation boxes, which stay.
+
+## Retail banks, station drops, groves
+
+Code: the commit that adds this section (parent `ed0048e4f4`). A second
+retail field from the steep windows takes the banks and throats, the
+ridge's summit gates, the fork's landmark spire and the yard margin batch
+give way, the scenery cap is 64 a class and the understory gathers under
+the trees. Reproduce as above.
+
+Station pieces, tested one at a time against the 16 designs on real
+windows:
+
+| Piece | Dropped | Why |
+|---|---|---|
+| summit gates (`.summits:`) | yes | no check or encounter step reads them |
+| landmark spire (`.cleft:`) | yes | no check or encounter step reads it |
+| margin batch (`margin:0`) | yes | `with_ground` falls back to bare; no check needs it |
+| veranda (`.veranda:`) | no | "veranda exposes the yard before the bend" fails on 1 Landing Compact and 2 Shore Compact shaped |
+
+Tree size: the placement stats' scale field is 1.0 at p10, p50 and p90
+for every class, so the ancient trees stand at their tag's size; the
+sparse look came from the 32-a-class cap, which the retail densities
+(trees 1.54 to 3.87 per 1000 wu² in the windows holding them) exceeded.
+
+All 16 designs pass every check on real Delta windows. The banks first
+failed two checks, both fixed in the overlay: the steep relief dug below
+the patch height range (`BANK_DIG`, `BANK_TOP` bound it), and it buried
+the fortress rooms walked before the bridge, now in `walked()`.
+
+| Design | Moved over 0.25 wu | Archetype, procedural | retail | Objects | Trees | Tree spacing |
+|---|---|---|---|---|---|---|
+| 1 Landing Compact | 67% | a9 0.120 | a9 0.116 | 187 | 47 | 6.4 wu |
+| 1 Landing Compact Ridge | 57% | a6 0.099 | a9 0.114 | 131 | 26 | 7.2 wu |
+| 1 Freight Wide | 64% | a9 0.103 | a9 0.105 | 193 | 60 | 5.8 wu |
+| 1 Freight Wide Ridge | 58% | a9 0.100 | a9 0.114 | 158 | 46 | 6.0 wu |
+| 2 Shore Compact Ridge | 58% | a7 0.092 | a9 0.116 | 149 | 39 | 6.7 wu |
+| 3 Landing Wide | 64% | a9 0.118 | a9 0.104 | 186 | 52 | 6.1 wu |
+| 3 Landing Wide Gorge | 59% | a9 0.081 | a9 0.090 | 173 | 62 | 5.2 wu |
+
+Tree spacing is the mean distance to the nearest tree; retail's median is
+8.6 wu. The banks move far more ground but don't bring the play space
+closer to an archetype: Ridge designs go from 0.092 to 0.100 to about
+0.114.
+
+In the run (seed 42, destination 1, Ridge): 144 retail objects in the
+report, 140 planted (9 giant, 9 large, 10 medium and 3 angkor ancient
+trees, 3 small leafy trees, 50 tree bushes, 5 beach bushes, 28 large,
+12 medium and 11 small granite boulders). `world.ground` finds no hole;
+neighbour steps median 0.16 to 0.33 wu. The encounter runs without the
+summit gates and spire: `crew_activated` with the crew and defenders on
+the deck walk, status `active`, 11 alive, no `encounter_error` or
+refusal.
+
+Looks: rolling moss with cream cliff banks rising to the skyline replaces
+the cobbled band. At eye level along the road the two big boxy rocks are
+the veranda (granite) and the ridge undercroft (`coag_rocks`, brown);
+the trees stand on the banks, well off the road, and none is in a
+walker's view until the yard.

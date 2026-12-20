@@ -371,7 +371,8 @@ impl Layout {
             .step_by(4)
             .map(|u| self.line(u as f32, true))
             .collect::<Vec<_>>();
-        if margins {
+        // Retail ground gives the yard's margins their cover: no rock batch.
+        if margins && !self.retail_leads() {
             let mut keep = margin::Keep { lines: vec![&waypoints, &alternative, &to_deck], stops: arrivals.clone() };
             if let Some(path) = &route {
                 keep.lines.extend([&path.outbound[..], &path.back, &path.intel, &path.drive]);

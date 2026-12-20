@@ -20,11 +20,24 @@ const RAMP: f32 = 8.;
 const STOP: f32 = 6.;
 /// The paint reads slope over this span where retail ground leads, wu.
 const SHADE: f32 = 3.;
+/// Banks take retail ground from this far inside each port, local u.
+const BANKS: f32 = 8.;
+/// A bank is where the destination's low-passed surface stands this far
+/// above the bed, fully this much higher, wu...
+const BANK_FOOT: f32 = 3.;
+const BANK_RISE: f32 = 8.;
+/// ...and its retail cliffs are lifted this much, so the skyline stays up.
+const BANK_LIFT: f32 = 3.;
+/// A bank's retail relief digs at most this far below the destination's
+/// own bank and stands at most this far above it, wu: banks rise, and stay
+/// inside the patch height range.
+const BANK_DIG: f32 = 2.;
+const BANK_TOP: f32 = 20.;
 /// Scenery stands only where retail ground leads at least this much.
 const DRESS: f32 = 0.9;
 /// At most this many of a scenery class in a destination: the live
 /// object budget.
-const DRESS_CAP: usize = 32;
+const DRESS_CAP: usize = 64;
 /// Sample spacing, wu (the patches').
 const STEP: f32 = 0.5;
 /// The rows of the mainland grid, local v: the patches' -3..3.
@@ -83,6 +96,15 @@ impl Layout {
         lines.push(vec![deck, [x + 126.75, y, BED], [x + 126.75, back, BED], [x + 107.4, back, BED], [x + 107.4, y, BED], [x + 111.4, y, BED], [x + 111.4, 3. * s, BED], yard]);
         lines.push(vec![yard, [x + 105.15, 3. * s, BED], [x + 105.15, 19.35 * s, BED], [x + 105.15, y, BED], deck]);
         lines.push(vec![self.line(super::CROSSING, false), self.line(super::CROSSING, true)]);
+        // The fortress rooms walked before the bridge (check.rs, "fortress
+        // ingress"): the road and a lane 11.25 wu in, 52 to 28 wu short of
+        // the exit (`place.rs`, `end`).
+        let end = if self.index == super::super::MAX_INDEX { self.len - 44. } else { self.len };
+        let room = |back: f32, offset: f32| {
+            let [rx, ry, _] = self.line(end - back, false);
+            [rx, ry - offset * ry.signum(), BED]
+        };
+        lines.push([(52., 0.), (52., 11.25), (48., 11.25), (40., 11.25), (32., 11.25), (28., 11.25), (28., 0.)].map(|(b, o)| room(b, o)).to_vec());
         let mut stops = vec![yard, deck, [x + 8., 0., BED], [x + self.len, 0., BED]];
         if let Some(environment) = self.design.environment
             && let Some(path) = pathfind::incursion::environment::route(self.index as u8, environment.offset() * self.side() as i32)
@@ -168,19 +190,25 @@ impl Layout {
         chamfer(&mut dist, cols, rows);
         let seed = self.index.wrapping_mul(0x9e37_79b9) ^ self.design.shape.map_or(0, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])) ^ self.design.kind as u32;
         let field = Field::lay(&library, [self.x + SPAN[0], V[0], self.x + SPAN[1], V[1]], seed);
+        let banks = Field::lay_banks(&library, [self.x + BANKS, V[0], self.x + self.len - BANKS, V[1]], seed ^ 0xba45);
+        // Where the destination's own large shapes rise above the bed, its
+        // banks: retail cliffs and ledges from the steep windows ride them,
+        // lifted so the skyline stays up.
+        let bank: Vec<f32> = low.iter().map(|z| ease((z - BED - BANK_FOOT) / BANK_RISE)).collect();
+        let mut detail = vec![0f32; cols * rows];
         let weight: Vec<f32> = (0..cols * rows)
             .map(|k| {
                 let (u, y) = at(k % cols, k / cols);
-                let along = ease((u - SPAN[0] - 4.) / 12.) * (1. - ease((u - SPAN[1] + 16.) / 12.));
-                if field.at(self.x + u, y).is_some() { along * ease((dist[k] - KEEP) / RAMP) } else { 0. }
+                let mid = field.at(self.x + u, y).map_or(0., |_| ease((u - SPAN[0] - 4.) / 12.) * (1. - ease((u - SPAN[1] + 16.) / 12.)));
+                let side = banks.at(self.x + u, y).map_or(0., |_| ease((u - BANKS - 4.) / 10.) * (1. - ease((u - self.len + BANKS + 14.) / 10.))) * bank[k];
+                let f = if mid > 0. { field.at(self.x + u, y).unwrap_or(0.) } else { 0. };
+                let b = banks.at(self.x + u, y).unwrap_or(0.).clamp(-BANK_DIG, BANK_TOP) + BANK_LIFT;
+                let share = if mid + side > 0. { side / (mid + side) } else { 0. };
+                detail[k] = mix(f, b, share);
+                mid.max(side) * ease((dist[k] - KEEP) / RAMP)
             })
             .collect();
-        let heights: Vec<f32> = (0..cols * rows)
-            .map(|k| match field.at(self.x + at(k % cols, k / cols).0, at(k % cols, k / cols).1) {
-                Some(f) if weight[k] > 0. => mix(surface[k], low[k] + f, weight[k]),
-                _ => surface[k],
-            })
-            .collect();
+        let heights: Vec<f32> = (0..cols * rows).map(|k| if weight[k] > 0. { mix(surface[k], low[k] + detail[k], weight[k]) } else { surface[k] }).collect();
         let smooth = retail_field::blur(&heights, cols, rows, (SHADE / STEP / 2.) as usize);
         let shade = (0..cols * rows).map(|k| mix(heights[k], smooth[k], weight[k])).collect();
         let objects = self.dress(&heights, &weight, &dist, seed);

@@ -68,6 +68,10 @@ impl Kit {
 
 /// The bank rock kit's pieces that retail ground replaces.
 const RETAIL_DROPS: [&str; 3] = [".stone:", ".wall:", ".overhang:"];
+/// The station pieces retail ground replaces: the ridge's summit gates
+/// and the fork's landmark spire. The veranda stays: it screens the yard
+/// from the approach (check.rs, "veranda exposes the yard before the bend").
+const RETAIL_STATION_DROPS: [&str; 2] = [".summits:", ".cleft:"];
 
 impl Layout {
     pub(super) fn experimental_roof_finishes(&self) -> Option<[&'static str; 5]> {
@@ -109,6 +113,9 @@ impl Layout {
             self.sanctuary(&mut kit, first, shape);
         }
         let gate = self.monuments(&mut kit)?;
+        if self.retail_leads() {
+            kit.items.retain(|item| !RETAIL_STATION_DROPS.iter().any(|kind| item.id.contains(kind)));
+        }
         if let Some(env) = self.design.environment.filter(|env| env.is_coast()) {
             let island = env == super::Environment::Island;
             let name = if island { "shoal" } else { "strand" };
