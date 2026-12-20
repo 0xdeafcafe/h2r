@@ -17,6 +17,7 @@ pub mod corridor;
 pub mod generate;
 pub mod geom;
 pub mod incursion;
+pub mod interior;
 pub mod merge;
 pub mod metrics;
 pub mod metrics_json;
