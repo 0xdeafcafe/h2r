@@ -128,8 +128,8 @@ Every structure surface is keyed exactly once on every retail BSP (V).
 
 Type 6 is not retail's: the engine's live faces (`sim_collision::live_faces`),
 appended to the box query's keys and the level ray's, never emitted by a
-MOPP program. Bit 28 clear is a live hull face (`generation << 16 | slot`,
-generation 12 bits, slot 16); bit 28 set is a terrain patch triangle (`slot
+MOPP program. Bit 28 clear is a live hull face (`generation << 18 | slot`,
+generation 10 bits, slot 18); bit 28 set is a terrain patch triangle (`slot
 << 20 | generation << 13 | cell << 1 | triangle`, 8, 7, 12 and 1 bits).
 Retail's filter has no entry for type 6, but two of its readers take any
 type other than 1 for an instance's surface

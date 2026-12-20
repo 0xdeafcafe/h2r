@@ -43,8 +43,9 @@ planes collide. Hulls are packed 16 to an instance.
 ## Rules and limits
 
 - `world.instance.set`: 1024 instances of 16 hulls; Havok live faces stop at
-  65,536 and count every face of every slab (about 5.9 a surface), so a run
-  holds about 11,000 surfaces of chunks at once.
+  262,144 (`sim_collision::live_faces::MAX_FACES`) and count every face of
+  every slab (about 5.9 a surface), so a run holds about 44,000 surfaces of
+  chunks at once.
 - Retail rooms run 80 to 13,000 collision surfaces; a 30 wu hall is 4,000
   to 7,000.
 - Joins are checked pairwise; a chain must check every placed chunk against

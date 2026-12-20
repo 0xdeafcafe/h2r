@@ -420,7 +420,7 @@ instead.
 `world.instances` also gives `body`, from `live_faces::stats`: `faces` held,
 `queries` (level box queries answered), `keys` handed out, `children`
 (polygons built), `stale` (stale keys answered with the empty shape) and
-`dropped` (faces past 65,536).
+`dropped` (faces past 262,144).
 
 Instances use a small polygon offset toward the camera so a face coplanar
 with structure wins its depth test. Incursion's quick-lit sand shelf keeps

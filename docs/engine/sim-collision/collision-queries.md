@@ -534,7 +534,8 @@ remaining faces in slot order. Terrain keys follow the hull keys.
 
 A hull that went frees its slots and bumps their generation, so a
 key still held for it answers stale, even when a new hull takes the slot.
-At most 65,536 faces are held; the rest are counted as dropped.
+At most 262,144 faces (`live_faces::MAX_FACES`, an 18-bit slot) are held; the rest are counted as dropped
+([measurements](notes/2026-12-20-live-face-cap.md)).
 `live_faces::stats` reports faces, queries, keys, children, stale and
 dropped; `register_bodies` is what the collision world calls to say it reads
 the faces, and `bodies()` is what `world.instance.*` answers `bodies` from.

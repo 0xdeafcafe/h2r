@@ -90,7 +90,7 @@ impl Index {
                     })
                     .meets(query)
                     {
-                        out.push(super::key((start + offset) as u16, slot.generation));
+                        out.push(super::key((start + offset) as u32, slot.generation));
                     }
                 }
             }

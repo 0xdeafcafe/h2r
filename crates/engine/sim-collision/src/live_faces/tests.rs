@@ -77,13 +77,13 @@ fn check_face(f: &Face) {
 
 #[test]
 fn the_key_packs_type_generation_and_slot() {
-    let k = key(0x1234, 0x0abc);
+    let k = key(0x3_1234, 0x02bc);
     assert_eq!(k >> 29, KEY_TYPE);
-    assert_eq!(decode(k), Some((0x1234, 0x0abc)));
+    assert_eq!(decode(k), Some((0x3_1234, 0x02bc)));
     assert_eq!(
-        decode(key(1, 0x1001)),
+        decode(key(1, 0x0401)),
         Some((1, 1)),
-        "the generation keeps 12 bits"
+        "the generation keeps 10 bits"
     );
     assert_eq!(decode(5 << 29 | 7), None);
     assert_eq!(decode(0), None);
@@ -208,9 +208,9 @@ fn a_new_hull_in_a_freed_slot_has_another_generation() {
 }
 
 #[test]
-fn the_generation_wraps_at_twelve_bits() {
+fn the_generation_wraps_at_ten_bits() {
     let mut s = State::new();
-    for round in 0..=0x1001u32 {
+    for round in 0..=0x401u32 {
         s.publish(&[Hull {
             planes: vec![[0.0, 0.0, 1.0, round as f32]],
         }]);
@@ -220,7 +220,7 @@ fn the_generation_wraps_at_twelve_bits() {
     assert_eq!(
         decode(k[0]),
         Some((0, 1)),
-        "4098 publishes, 4097 frees: 4095, back to 0, then 1"
+        "1026 publishes, 1025 frees: 1023, back to 0, then 1"
     );
 }
 
@@ -272,7 +272,7 @@ fn region_edits_keep_box_hits_in_slot_order_across_freed_and_reused_slots() {
                     if let Some(f) = &slot.face
                         && (0..3).all(|a| f.min[a] <= max[a] && f.max[a] >= min[a])
                     {
-                        expected.push(key(idx as u16, slot.generation));
+                        expected.push(key(idx as u32, slot.generation));
                     }
                 }
                 let mut got = vec![42];
@@ -296,15 +296,42 @@ fn an_empty_publish_makes_overlapping_write_nothing() {
 #[test]
 fn faces_past_the_limit_are_counted_not_held() {
     let mut s = State::new();
-    let hulls: Vec<Hull> = (0..70_000)
-        .map(|i| Hull {
-            planes: vec![[0.0, 0.0, 1.0, i as f32]],
-        })
-        .collect();
-    s.publish(&hulls);
+    let over = MAX_FACES + 4_000;
+    s.publish(&planes(over, 0.0));
     assert_eq!(s.stats.faces as usize, MAX_FACES);
-    assert_eq!(s.stats.dropped, 70_000 - MAX_FACES as u32);
+    assert_eq!(s.stats.dropped as usize, over - MAX_FACES);
     assert_eq!(keys(&mut s).len(), MAX_FACES);
+}
+
+/// `n` one-plane hulls, each one face, the first at height `z0`.
+fn planes(n: usize, z0: f32) -> Vec<Hull> {
+    (0..n).map(|i| Hull { planes: vec![[0.0, 0.0, 1.0, z0 + i as f32]] }).collect()
+}
+
+#[test]
+fn two_hundred_thousand_faces_are_all_held() {
+    let mut s = State::new();
+    s.publish(&planes(200_000, 0.0));
+    assert_eq!(s.stats.faces, 200_000);
+    assert_eq!(s.stats.dropped, 0);
+    let all = keys(&mut s);
+    assert_eq!(all.len(), 200_000);
+    assert!(all.iter().all(|&k| matches!(s.face(k), Lookup::Live(_))));
+}
+
+#[test]
+fn a_key_round_trips_at_the_last_slot_and_goes_stale_when_the_slot_is_reused() {
+    let mut s = State::new();
+    s.publish(&planes(MAX_FACES, 0.0));
+    let last = key(0x3_ffff, 0);
+    assert_eq!(decode(last), Some((0x3_ffff, 0)));
+    let Lookup::Live(face) = s.face(last) else { panic!("the last slot holds a face") };
+    assert_eq!(face.plane[3], (MAX_FACES - 1) as f32);
+    // Every hull goes and new ones take the same slots, one generation on.
+    s.publish(&planes(MAX_FACES, 1e6));
+    assert_eq!(s.stats.dropped, 0);
+    assert_eq!(s.face(last), Lookup::Stale, "the old generation's key");
+    assert!(matches!(s.face(key(0x3_ffff, 1)), Lookup::Live(_)));
 }
 
 #[test]
@@ -312,7 +339,7 @@ fn a_key_that_is_not_ours_is_stale() {
     let mut s = State::new();
     s.publish(&[cube(0.0, 2.0)]);
     assert_eq!(s.face(3 << 29 | 1), Lookup::Stale);
-    assert_eq!(s.face(key(60_000, 0)), Lookup::Stale, "a slot never made");
+    assert_eq!(s.face(key(0x3_ffff, 0)), Lookup::Stale, "a slot never made");
 }
 
 mod patch_keys {
@@ -361,15 +388,15 @@ mod patch_keys {
 
     #[test]
     fn a_hull_key_never_has_bit_28_and_never_decodes_as_a_patch() {
-        for (slot, generation) in [(0u16, 0u16), (0xffff, 0xfff), (0xffff, 0x1fff), (1, 0x1000), (0x1234, 0xabc)] {
+        for (slot, generation) in [(0u32, 0u16), (0x3_ffff, 0x3ff), (0x3_ffff, 0x7ff), (1, 0x400), (0x1_1234, 0x2bc)] {
             let k = key(slot, generation);
             assert_eq!(k & PATCH_BIT, 0, "{k:#x}");
             assert_eq!(k >> 29, KEY_TYPE);
             assert_eq!(decode_patch(k), None);
-            assert_eq!(decode(k), Some((slot, generation & 0xfff)));
+            assert_eq!(decode(k), Some((slot, generation & 0x3ff)));
         }
         // Every hull key and every patch key differ, over the extremes of both.
-        let hulls = [key(0, 0), key(0xffff, 0xfff), key(0, 0xfff), key(0xffff, 0)];
+        let hulls = [key(0, 0), key(0x3_ffff, 0x3ff), key(0, 0x3ff), key(0x3_ffff, 0)];
         let patches = [patch_key(0, 0, 0, 0), patch_key(255, 127, 4095, 1), patch_key(0, 127, 0, 0)];
         for h in hulls {
             for p in patches {

@@ -3,9 +3,9 @@
 //!
 //! [`crate::hulls::publish`] hands the set here. Every hull's planes become
 //! face polygons ([`crate::hulls::faces`]); each face holds a slot and the
-//! slot's generation. The key is `KEY_TYPE << 29 | generation << 16 | slot`
-//! (generation 12 bits, slot 16 bits, bit 28 clear). A hull identical to one already held keeps its slots, so its
-//! keys do not change; a hull that went frees its slots and bumps their
+//! slot's generation. The key is `KEY_TYPE << 29 | generation << 18 | slot`
+//! (generation 10 bits, slot 18 bits, bit 28 clear). A hull identical to one
+//! already held keeps its slots, so its keys do not change; a hull that went frees its slots and bumps their
 //! generation, so a key still held for it answers [`Lookup::Stale`], even
 //! when a new hull takes the slot.
 //!
@@ -48,12 +48,14 @@ impl Face {
 
 /// The key's type bits (`key >> 29`). Retail emits 1 to 5.
 pub const KEY_TYPE: u32 = 6;
-/// Faces held at once: the slot is 16 bits.
-pub const MAX_FACES: usize = 1 << 16;
+/// Faces held at once: the slot is 18 bits.
+pub const MAX_FACES: usize = 1 << SLOT_BITS;
+const SLOT_BITS: u32 = 18;
+const SLOT_MASK: u32 = (1 << SLOT_BITS) - 1;
 /// Corners a face holds; a larger ring is cut into fans of this many.
 pub const MAX_RING: usize = 8;
 
-const GENERATION_MASK: u16 = 0x0fff;
+const GENERATION_MASK: u16 = 0x03ff;
 
 /// Set in a type 6 key that names a patch triangle, clear in a hull face's.
 pub const PATCH_BIT: u32 = 1 << 28;
@@ -63,16 +65,17 @@ pub const PATCH_BIT: u32 = 1 << 28;
 /// linear scan, so a query that grows without bound costs the guest squared.
 pub const MAX_QUERY_KEYS: usize = 2048;
 
-/// The key of the face in `slot` at `generation` (12 bits kept).
-pub fn key(slot: u16, generation: u16) -> u32 {
-    KEY_TYPE << 29 | u32::from(generation & GENERATION_MASK) << 16 | u32::from(slot)
+/// The key of the face in `slot` (18 bits kept) at `generation` (10 bits
+/// kept).
+pub fn key(slot: u32, generation: u16) -> u32 {
+    KEY_TYPE << 29 | u32::from(generation & GENERATION_MASK) << SLOT_BITS | slot & SLOT_MASK
 }
 
 /// The slot and generation of a hull face's key (type [`KEY_TYPE`], [`PATCH_BIT`]
 /// clear), or none.
-pub fn decode(key: u32) -> Option<(u16, u16)> {
+pub fn decode(key: u32) -> Option<(u32, u16)> {
     (key >> 29 == KEY_TYPE && key & PATCH_BIT == 0)
-        .then(|| ((key & 0xffff) as u16, ((key >> 16) & u32::from(GENERATION_MASK)) as u16))
+        .then(|| (key & SLOT_MASK, ((key >> SLOT_BITS) & u32::from(GENERATION_MASK)) as u16))
 }
 
 /// The key of a patch triangle: `slot` and `generation` (7 bits kept) of the
@@ -137,7 +140,7 @@ struct Slot {
 struct Held {
     /// The planes' bits: what makes a hull the same hull.
     planes: Vec<[u32; 4]>,
-    slots: Vec<u16>,
+    slots: Vec<u32>,
     /// Faces the hull has, held or not.
     total: usize,
 }
@@ -145,7 +148,7 @@ struct Held {
 struct State {
     slots: Vec<Slot>,
     index: index::Index,
-    free: BTreeSet<u16>,
+    free: BTreeSet<u32>,
     held: Vec<Held>,
     stats: Stats,
 }
@@ -191,7 +194,7 @@ impl State {
         }
         for gone in old.into_iter().flatten() {
             for slot in gone.slots {
-                let s = &mut self.slots[usize::from(slot)];
+                let s = &mut self.slots[slot as usize];
                 s.face = None;
                 s.generation = (s.generation + 1) & GENERATION_MASK;
                 self.free.insert(slot);
@@ -204,7 +207,7 @@ impl State {
             for face in faces {
                 match self.allocate() {
                     Some(slot) => {
-                        self.slots[usize::from(slot)].face = Some(face);
+                        self.slots[slot as usize].face = Some(face);
                         slots.push(slot);
                     }
                     None => break,
@@ -222,7 +225,7 @@ impl State {
         self.index.rebuild(&self.slots);
     }
 
-    fn allocate(&mut self) -> Option<u16> {
+    fn allocate(&mut self) -> Option<u32> {
         if let Some(slot) = self.free.pop_first() {
             return Some(slot);
         }
@@ -233,7 +236,7 @@ impl State {
             face: None,
             generation: 0,
         });
-        Some((self.slots.len() - 1) as u16)
+        Some((self.slots.len() - 1) as u32)
     }
 
     fn overlapping(&mut self, min: [f32; 3], max: [f32; 3], out: &mut Vec<u32>) {
@@ -315,7 +318,7 @@ impl State {
             }),
             None => {
                 let held = decode(key).and_then(|(slot, generation)| {
-                    let s = self.slots.get(usize::from(slot))?;
+                    let s = self.slots.get(slot as usize)?;
                     (s.generation == generation).then_some(s.face.as_ref()).flatten()
                 });
                 match (held, out) {

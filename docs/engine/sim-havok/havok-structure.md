@@ -155,8 +155,8 @@ other key as a gap; the getter writes a type 7 key's polygon as
 `structure::build_live_bits` writes it, with the collidable's ring and
 material (`sim_collision_bridge::mopp::wide_keys`).
 
-A hull face's key is `6 << 29 | generation << 16 | slot` (generation 12
-bits, slot 16, bit 28 clear). A terrain patch's triangle ([terrain
+A hull face's key is `6 << 29 | generation << 18 | slot` (generation 10
+bits, slot 18, bit 28 clear). A terrain patch's triangle ([terrain
 patches](../sim-collision/terrain-patches.md)) is a type 6 key with bit 28
 set, `6 << 29 | 1 << 28 | slot << 20 | generation << 13 | cell << 1 |
 triangle` (slot 8 bits, generation 7, cell `row * 64 + column` 12,
