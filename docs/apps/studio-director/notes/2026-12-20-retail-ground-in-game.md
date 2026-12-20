@@ -226,3 +226,48 @@ hole; one neighbour step inside reaches 40.9 wu (p99 5.7), not traced.
 The coast reads as before: flat grass, sand and the coast's sandstone rock
 kit; the retail relief takes only the land above the bed, which is
 little of a seafront.
+
+## The coast step, coast banks, a bank for the veranda
+
+Code: the commit that adds this section (parent `821b6f0485`). Reproduce
+as above.
+
+The coast's 40.9 wu step is not the ground. Built offline, the Seafront
+destination's patches never step more than 7 wu between neighbours, the
+same with and without retail ground (a steep procedural face at v 61).
+`world.ground` with `live` reads the top of whatever stands there: at the
+largest steps in the next runs (19.6 wu at 396.5, −59 on the coast, 9.8 wu
+at 360, −68.5 on Delta) every sample reports material 65535, a structure
+(the station by the deck, the Ridge deck walk), not a terrain patch. The
+40.9 wu was a top of the coast kit that this round removes. No fix.
+
+The veranda check counts the ground now: the three sight lines (dismount
+to yard, dismount and elbow to exit, at eye height) must be blocked, by
+the veranda's hulls or the ground. On the shaped compact designs the rim
+road runs 3 to 5 wu outside the dismount-to-yard line, so the bank comes
+within 2 wu of the road centre (wheel tracks at 1.25). A probe of design
+1 Landing Compact shaped: the line at eye height 5.2 to 5.1 meets bank
+12.0 at u 68 to 72; procedural ground there is 4.0 to 4.2.
+
+All 16 Delta designs pass with the veranda gone (the bank where the
+checks walk it, nothing on Ridge and Gorge, which don't walk it). All 8
+coast designs pass with the shore front, dune shelf, spire, veranda,
+outcrops, ribs, overhang and margin batch gone.
+
+| Design | Instances | Archetype, procedural | retail |
+|---|---|---|---|
+| Delta Ridge (3) | 72–77 → 47 | 0.092–0.100 | 0.096–0.101 |
+| Delta shaped compact (2) | 89–106 → 57–70 | 0.098–0.104 | 0.119–0.121 |
+| Coast Seafront (4) | 88–94 → 56–63 | 0.111–0.119 | 0.132–0.142 |
+| Coast Island (4) | 95–107 → 62–75 | 0.115–0.127 | 0.136–0.142 |
+
+The coast moves further from every archetype as its kit goes: the nearest
+archetypes are Delta-fitted (a6, a9), so this measures little of
+Coagulation.
+
+Runs (seed 42): Delta Ridge, the encounter starts (`crew_activated`, 11
+alive, no error); trees in all 5 walk captures; at u 48 the veranda is
+gone and banks and trees stand there. Coast (`--incursion-force island`):
+124 of 124 retail objects planted, the encounter starts; the veranda and
+shore kit are gone, the banks are retail ground painted with Coagulation's
+cliffs, the bed stays mostly flat grass with few trees in view.

@@ -27,6 +27,19 @@ fn intersects(h: &Hull, p: Point, radius: f32, height: f32) -> bool {
 }
 
 impl World<'_> {
+    /// Whether the ground rises over the sight line between two standing
+    /// eye proxies ([`pathfind::incursion::EYE_HEIGHT`] over each point),
+    /// sampled every half unit between them.
+    fn ground_obscures(&self, from: Point, to: Point) -> bool {
+        let eye = pathfind::incursion::EYE_HEIGHT;
+        let n = ((to[0] - from[0]).hypot(to[1] - from[1]) / 0.5).ceil() as usize;
+        (1..n).any(|i| {
+            let t = i as f32 / n as f32;
+            let line = from[2] + (to[2] - from[2]) * t + eye;
+            self.z(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t).is_ok_and(|z| z > line)
+        })
+    }
+
     fn z(&self, x: f32, y: f32) -> Result<f32, String> {
         let i = (x / 32.).floor() as i32;
         let j = (y / 32.).floor() as i32;
@@ -272,15 +285,17 @@ impl World<'_> {
         for pair in walk.windows(2) {
             self.sweep_clear(pair[0], pair[1], 0.55, 1.6)?;
         }
-        // Only the permanent rock and bearing count. A closed gate on
-        // the far side of the basin cannot prove a blind approach.
-        let screened = |from, to| {
+        // Only the permanent rock, bearing and ground count. A closed gate
+        // on the far side of the basin cannot prove a blind approach. On
+        // retail ground a bank stands in for the veranda (`Layout::screen`).
+        let screened = |from: Point, to: Point| {
             place
                 .instances
                 .iter()
                 .filter(|item| item.id.contains(".veranda:"))
                 .flat_map(|item| &item.hulls)
                 .any(|h| pathfind::incursion::obscures_posts(&h.planes, [from, to]))
+                || self.ground_obscures(from, to)
         };
         if !screened(start, place.yard) {
             return Err("veranda exposes the yard before the bend".into());

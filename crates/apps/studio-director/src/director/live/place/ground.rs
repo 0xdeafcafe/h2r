@@ -804,12 +804,12 @@ impl Layout {
                             && let Some([z, smooth, weight]) = overlay.at(u, y)
                         {
                             value[0] = z;
-                            if overlay.paint {
+                            if overlay.paint && !(overlay.keep_sand && materials[3] != mats[3]) {
                                 w = weight;
                                 painted = [smooth, value[1], value[2] * (1. - w), mix(value[3], -1., w), value[4]];
                             } else {
-                                // The coast keeps its own paint (sand,
-                                // stone), read over the shapes' slope.
+                                // A sand tile keeps its own paint, read
+                                // over the shapes' slope.
                                 painted[0] = smooth;
                             }
                         }

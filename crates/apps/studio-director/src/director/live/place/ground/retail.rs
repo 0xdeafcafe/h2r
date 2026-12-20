@@ -33,8 +33,16 @@ const BANK_LIFT: f32 = 3.;
 /// inside the patch height range.
 const BANK_DIG: f32 = 2.;
 const BANK_TOP: f32 = 20.;
-/// On the coast retail ground takes only land this far above the bed, wu.
-const COAST_FOOT: f32 = 1.;
+/// On the coast retail ground takes the land down to this far below the
+/// bed, wu: the bed and above, not the beach and the sea.
+const COAST_FOOT: f32 = 0.5;
+/// A screening block rises to its height over this much inside its
+/// footprint, wu.
+const SCREEN_EDGE: f32 = 1.;
+/// ...and keeps this far off every walked line, wu, before rising over
+/// the next 1: the roads' wheel tracks (1.25 off the centre, `check.rs`)
+/// stay even. The sight lines run 3 to 5 wu inside the rim road.
+const SCREEN_CLEAR: f32 = 2.;
 /// Scenery stands only where retail ground leads at least this much
 /// (before the keep mask)...
 const DRESS: f32 = 0.9;
@@ -65,9 +73,11 @@ pub(super) struct Overlay {
     /// The regions laid, for the destination's report: each its origin
     /// and the two retail windows drawn on (level, window origin, turn).
     pub report: serde_json::Value,
-    /// Whether the retail paint (moss, rock, cliff) takes the ground: Delta
-    /// only; the coast keeps its sand and stone.
+    /// Whether the retail paint (grass or moss, rock, cliff by the slope of
+    /// a shape) takes the ground.
     pub paint: bool,
+    /// Whether sand tiles keep their own paint: the coast.
+    pub keep_sand: bool,
 }
 
 impl Overlay {
@@ -229,17 +239,29 @@ impl Layout {
                 detail[k] = mix(f, b, share);
                 // On the coast, only the land: the beach, the shallows and
                 // the sea keep their own grades.
-                let land = if style == Style::Beach { ease((low[k] - BED - COAST_FOOT) / 3.) } else { 1. };
+                let land = if style == Style::Beach { ease((low[k] - BED + COAST_FOOT) / 1.5) } else { 1. };
+                // On the coast's bed the relief only rises: dunes, knolls
+                // and grass rises, no ponds.
+                if style == Style::Beach && low[k] < BED + 2. {
+                    detail[k] = detail[k].max(0.);
+                }
                 reach[k] = mid.max(side) * land;
                 reach[k] * ease((dist[k] - KEEP) / RAMP)
             })
             .collect();
         let heights: Vec<f32> = (0..cols * rows).map(|k| if weight[k] > 0. { mix(surface[k], low[k] + detail[k], weight[k]) } else { surface[k] }).collect();
+        // Where the veranda gives way, a retail bank screens the yard and
+        // the exit from the rim (`Self::screen`): it stands over the ground
+        // and is painted as a face.
+        let screen: Vec<f32> = (0..cols * rows).map(|k| { let (u, y) = at(k % cols, k / cols); self.screen(u, y) * ease(dist[k] - SCREEN_CLEAR) }).collect();
+        // Its top carries the retail relief, so it reads as ledges.
+        let heights: Vec<f32> = (0..cols * rows).map(|k| if screen[k] > 0. { heights[k].max(BED + screen[k] + detail[k].clamp(-1., 2.) * ease(screen[k] / 4.)) } else { heights[k] }).collect();
+        let weight: Vec<f32> = weight.iter().zip(&screen).map(|(w, s)| w.max(ease(s / 2.))).collect();
         let smooth = retail_field::blur(&heights, cols, rows, (SHADE / STEP / 2.) as usize);
         let shade = (0..cols * rows).map(|k| mix(heights[k], smooth[k], weight[k])).collect();
         let objects = self.dress(style, &heights, &reach, &dist, seed);
         let report = serde_json::json!({ "span": SPAN, "overlap": retail_field::OVERLAP, "regions": field.regions, "objects": objects });
-        Some(Overlay { cols, rows, heights, shade, weight, report, paint: style == Style::Delta })
+        Some(Overlay { cols, rows, heights, shade, weight, report, paint: true, keep_sand: style == Style::Beach })
     }
 }
 
@@ -360,4 +382,47 @@ pub(super) fn paint(shade: &[[f32; 5]], k: usize, at: [f32; 2]) -> [u8; 4] {
     let c = (cliff / total * 255.).round() as u8;
     let r = ((rock / total * 255.).round() as u8).min(255 - c);
     [255 - c - r, r, c, 0]
+}
+
+impl Layout {
+    /// Whether a retail bank stands in for the veranda: a Delta destination
+    /// on retail ground whose kit has one and whose checks walk it (no
+    /// environment: `check.rs` walks the veranda where the deck is 23 off).
+    pub(in super::super) fn screens(&self) -> bool {
+        self.retail_leads() && self.design.shape.is_some() && self.design.scale == super::super::Scale::Compact && self.design.environment.is_none()
+    }
+
+    /// The screening bank's height above the bed at local `(u, y)`, 0 off
+    /// it. Its blocks stand where the veranda's masses do (`veranda.rs`),
+    /// leaving the dismount open: down u 64 from the rim road to v 9, east
+    /// along v 9 to the mouth at u 76. The block beside the dismount screens
+    /// the yard from the rim, the return at the mouth and the headland
+    /// screen the exit (`check.rs`, `veranda_walk`).
+    pub(in super::super) fn screen(&self, u: f32, y: f32) -> f32 {
+        if !self.screens() {
+            return 0.;
+        }
+        let v = y * -self.side();
+        let rim = self.line(64., self.design.approach == super::super::Approach::Split)[1].abs();
+        let blocks = [
+            // The west wall behind the dismount.
+            ([56., 62.6], [3., rim - 4.], 12.),
+            // Beside the dismount, up to the rim road's inner edge (the
+            // walked-line clearance carves the road out).
+            ([65.6, 79.], [10.6, rim + 3.], 9.),
+            // South of the walk to the mouth.
+            ([61., 74.], [2.8, 7.4], 8.),
+            // The return at the mouth.
+            ([76.5, 79.], [5., 10.], 5.5),
+            // The outer headland.
+            ([85., 92.], [13., rim + 3.], 15.),
+        ];
+        blocks
+            .iter()
+            .map(|([u0, u1], [v0, v1], h)| {
+                let inside = (u - u0).min(u1 - u).min(v - v0).min(v1 - v);
+                if inside < 0. { 0. } else { h * ease(inside / SCREEN_EDGE) }
+            })
+            .fold(0., f32::max)
+    }
 }

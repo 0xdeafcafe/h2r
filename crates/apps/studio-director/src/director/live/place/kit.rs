@@ -70,8 +70,11 @@ impl Kit {
 const RETAIL_DROPS: [&str; 3] = [".stone:", ".wall:", ".overhang:"];
 /// The station pieces retail ground replaces: the ridge's summit gates,
 /// the fork's landmark spire and the ridge undercroft with its cave (the
-/// encounter starts without them). The veranda stays: it screens the yard
-/// from the approach (check.rs, "veranda exposes the yard before the bend").
+/// encounter starts without them). The veranda gives way too, below.
+/// The coast's sandstone kit the beach family's banks replace: the shore
+/// front, the dune shelf and the fork's landmark spire. The seabed
+/// (`strand`, `shoal`) stays: it is the water's floor.
+const COAST_DROPS: [&str; 3] = [".shorefront:", ".dune_shelf:", ".cleft:"];
 const RETAIL_STATION_DROPS: [&str; 3] = [".summits:", ".cleft:", ".undercroft"];
 
 impl Layout {
@@ -93,7 +96,7 @@ impl Layout {
             items: Vec::new(),
         };
         self.rocks(&mut kit, patches)?;
-        if self.retail_leads() {
+        if self.retail_style().is_some() {
             // Retail ground gives the banks and the cover: the bank rock
             // kit (outcrops, ribs, exit cheeks) gives way to it
             // (docs/apps/studio-director/retail-ground.md, "In the game").
@@ -114,8 +117,17 @@ impl Layout {
             self.sanctuary(&mut kit, first, shape);
         }
         let gate = self.monuments(&mut kit)?;
+        if self.retail_style() == Some(super::region::retail_ground::Style::Beach) {
+            kit.items.retain(|item| !COAST_DROPS.iter().any(|kind| item.id.contains(kind)));
+        }
         if self.retail_leads() {
             kit.items.retain(|item| !RETAIL_STATION_DROPS.iter().any(|kind| item.id.contains(kind)));
+        }
+        if self.retail_style().is_some() {
+            // A retail bank screens the dismount where the checks walk it
+            // (`ground::retail`, `Layout::screen`); elsewhere (an environment,
+            // the coast) nothing reads the veranda.
+            kit.items.retain(|item| !item.id.contains(".veranda:"));
         }
         if let Some(env) = self.design.environment.filter(|env| env.is_coast()) {
             let island = env == super::Environment::Island;

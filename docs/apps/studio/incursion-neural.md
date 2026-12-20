@@ -531,8 +531,11 @@ Studio reports the dismount, reveal, waypoints and steepest grade in
 sets the width, the vault sets roof height and the rim span and fork
 timing set how far the shelf projects.
 
-Studio checks the walk in both directions. The exit must be hidden
-from the dismount and elbow, and the yard visible from the mouth.
+Studio checks the walk in both directions. The yard must be hidden
+from the dismount, the exit from the dismount and elbow, and the yard
+visible from the mouth. The veranda's rock or the ground hides them: on
+retail ground a bank stands in for the veranda
+([retail ground](../studio-director/retail-ground.md), "In the game").
 The squad uses the same front ramp on either scale.
 
 After an open pass, the Director favours a compact approach. After a
