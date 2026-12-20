@@ -278,7 +278,12 @@ impl Layout {
     }
 
     fn solve(&self) -> Result<Place, String> {
-        self.with_ground(self.ground()?)
+        let (patches, retail) = self.ground_and_retail()?;
+        let mut place = self.with_ground(patches)?;
+        if let Some(retail) = retail {
+            place.report["retail_ground"] = retail;
+        }
+        Ok(place)
     }
 
     fn with_ground(&self, patches: Vec<Patch>) -> Result<Place, String> {

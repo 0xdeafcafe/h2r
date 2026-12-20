@@ -12,10 +12,7 @@ use scenario_edit::collision_view::LevelCollision;
 
 /// Samples per 32 wu space when cutting a map into spaces.
 const TILE_CAP: usize = 160;
-/// A single floor surface larger than this is a boundary plane under or
-/// around the level (the gas mine's, the tutorial's), not ground anyone
-/// stands on.
-pub(crate) const MAX_FLOOR_AREA: f32 = 4096.;
+use studio_director::director::live::place::region::retail_disc::{MAX_FLOOR_AREA, grounds};
 
 /// Maps whose outdoor spaces don't belong on the ring: only their inside
 /// spaces join the archetypes. The gas mine's exteriors would put a jump
@@ -158,50 +155,6 @@ fn print(name: &str, p: &Profile) {
     }
 }
 
-/// The ground type of every collision surface, from the shader its
-/// structure collision material names (`sbsp` +0x0c, 0x14-byte rows, the
-/// shader's tag reference at +0 and again at +0xc). `None` is a surface
-/// whose material names no shader: an unseen boundary. Instanced geometry
-/// has no row here and
-/// stays unknown.
-pub(crate) fn grounds<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, level: &LevelCollision, bsp: Option<usize>) -> Vec<Option<u8>> {
-    let mut per_bsp: Vec<Vec<Option<u8>>> = Vec::new();
-    for &id in &level.bsps {
-        let mut read = || -> Option<Vec<Option<u8>>> {
-            let address = map.tag(id).ok()?.location?.address;
-            let bytes = map.read_tag_bytes(id).ok()?;
-            let u32_at = |o: usize| bytes.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-            let (count, at) = (u32_at(0x0c)? as usize, u32_at(0x10)?.checked_sub(address)? as usize);
-            // Each row names its shader twice; on disc maps the first
-            // reference is null and the second (+0xc) carries it.
-            let shaders: Vec<u32> = (0..count)
-                .map(|i| {
-                    let row = at + i * 0x14;
-                    u32_at(row + 0x10).filter(|&id| id != u32::MAX).or_else(|| u32_at(row + 4)).unwrap_or(u32::MAX)
-                })
-                .collect();
-            Some(
-                shaders
-                    .into_iter()
-                    .map(|s| {
-                        (s != u32::MAX)
-                            .then(|| map.tag(map::TagId(s)).ok().and_then(|t| t.name.clone()).map_or(0, |n| metrics::ground_of(&n)))
-                    })
-                    .collect(),
-            )
-        };
-        per_bsp.push(read().unwrap_or_default());
-    }
-    level
-        .surfaces
-        .iter()
-        .filter(|s| bsp.is_none_or(|b| s.bsp == b))
-        .map(|s| match s.instance {
-            Some(_) => Some(0),
-            None => per_bsp.get(s.bsp).and_then(|m| m.get(usize::from(s.material))).copied().unwrap_or(Some(0)),
-        })
-        .collect()
-}
 
 /// `h2 playspace archetypes TILES --groups N [--out FILE]`: group the spaces
 /// of a `--tiles` file by their features and print each group: its size,
