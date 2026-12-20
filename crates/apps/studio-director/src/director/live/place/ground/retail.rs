@@ -33,8 +33,16 @@ const BANK_LIFT: f32 = 3.;
 /// inside the patch height range.
 const BANK_DIG: f32 = 2.;
 const BANK_TOP: f32 = 20.;
-/// Scenery stands only where retail ground leads at least this much.
+/// On the coast retail ground takes only land this far above the bed, wu.
+const COAST_FOOT: f32 = 1.;
+/// Scenery stands only where retail ground leads at least this much
+/// (before the keep mask)...
 const DRESS: f32 = 0.9;
+/// ...at least the first of these from a walked line, wu; a quarter of
+/// each class stands out to the second, in the walker's sightline.
+/// Trees are 1 + [`SIGHTLINE`] times likelier on the first rise.
+const SIGHT: [f32; 2] = [10., 24.];
+const SIGHTLINE: f32 = 6.;
 /// At most this many of a scenery class in a destination: the live
 /// object budget.
 const DRESS_CAP: usize = 64;
@@ -57,6 +65,9 @@ pub(super) struct Overlay {
     /// The regions laid, for the destination's report: each its origin
     /// and the two retail windows drawn on (level, window origin, turn).
     pub report: serde_json::Value,
+    /// Whether the retail paint (moss, rock, cliff) takes the ground: Delta
+    /// only; the coast keeps its sand and stone.
+    pub paint: bool,
 }
 
 impl Overlay {
@@ -118,22 +129,32 @@ impl Layout {
         (lines, stops)
     }
 
-    /// Whether this destination is laid on retail ground: a Delta
-    /// destination, not on the coast, with a Delta library installed.
-    pub(in super::super) fn retail_leads(&self) -> bool {
-        self.index != 0
-            && self.design.biome == Some(super::super::Biome::Delta)
-            && !self.design.environment.is_some_and(super::super::Environment::is_coast)
-            && retail_field::installed(Style::Delta).is_some()
+    /// The retail family this destination is laid on: Delta's for a Delta
+    /// destination inland, the beach family's for the coast, when that
+    /// family's library is installed.
+    pub(in super::super) fn retail_style(&self) -> Option<Style> {
+        let coast = self.design.environment.is_some_and(super::super::Environment::is_coast);
+        let style = if coast {
+            Style::Beach
+        } else if self.design.biome == Some(super::super::Biome::Delta) {
+            Style::Delta
+        } else {
+            return None;
+        };
+        (self.index != 0 && retail_field::installed(style).is_some()).then_some(style)
     }
 
-    /// The overlay for a destination that [`Self::retail_leads`]; `None`
+    /// Whether this destination is laid on Delta's retail ground, which
+    /// also takes the bank rock kit and the station pieces it replaces.
+    pub(in super::super) fn retail_leads(&self) -> bool {
+        self.retail_style() == Some(Style::Delta)
+    }
+
+    /// The overlay for a destination with a [`Self::retail_style`]; `None`
     /// keeps the procedural surface.
     pub(super) fn retail(&self) -> Option<Overlay> {
-        if !self.retail_leads() {
-            return None;
-        }
-        let library = retail_field::installed(Style::Delta)?;
+        let style = self.retail_style()?;
+        let library = retail_field::installed(style)?;
         let cols = (self.len / STEP) as usize + 1;
         let rows = ((V[1] - V[0]) / STEP) as usize + 1;
         let at = |c: usize, r: usize| (c as f32 * STEP, V[0] + r as f32 * STEP);
@@ -196,6 +217,7 @@ impl Layout {
         // lifted so the skyline stays up.
         let bank: Vec<f32> = low.iter().map(|z| ease((z - BED - BANK_FOOT) / BANK_RISE)).collect();
         let mut detail = vec![0f32; cols * rows];
+        let mut reach = vec![0f32; cols * rows];
         let weight: Vec<f32> = (0..cols * rows)
             .map(|k| {
                 let (u, y) = at(k % cols, k / cols);
@@ -205,36 +227,64 @@ impl Layout {
                 let b = banks.at(self.x + u, y).unwrap_or(0.).clamp(-BANK_DIG, BANK_TOP) + BANK_LIFT;
                 let share = if mid + side > 0. { side / (mid + side) } else { 0. };
                 detail[k] = mix(f, b, share);
-                mid.max(side) * ease((dist[k] - KEEP) / RAMP)
+                // On the coast, only the land: the beach, the shallows and
+                // the sea keep their own grades.
+                let land = if style == Style::Beach { ease((low[k] - BED - COAST_FOOT) / 3.) } else { 1. };
+                reach[k] = mid.max(side) * land;
+                reach[k] * ease((dist[k] - KEEP) / RAMP)
             })
             .collect();
         let heights: Vec<f32> = (0..cols * rows).map(|k| if weight[k] > 0. { mix(surface[k], low[k] + detail[k], weight[k]) } else { surface[k] }).collect();
         let smooth = retail_field::blur(&heights, cols, rows, (SHADE / STEP / 2.) as usize);
         let shade = (0..cols * rows).map(|k| mix(heights[k], smooth[k], weight[k])).collect();
-        let objects = self.dress(&heights, &weight, &dist, seed);
+        let objects = self.dress(style, &heights, &reach, &dist, seed);
         let report = serde_json::json!({ "span": SPAN, "overlap": retail_field::OVERLAP, "regions": field.regions, "objects": objects });
-        Some(Overlay { cols, rows, heights, shade, weight, report })
+        Some(Overlay { cols, rows, heights, shade, weight, report, paint: style == Style::Delta })
     }
 }
 
 impl Layout {
-    /// Scenery by the retail placement model on the retail ground well off
-    /// the walked lines (weight over [`DRESS`]), at most [`DRESS_CAP`] of a
-    /// class, world positions: `{tag, class, pos, yaw}` for `sim.spawn`.
-    fn dress(&self, heights: &[f32], weight: &[f32], dist: &[f32], seed: u32) -> Vec<serde_json::Value> {
-        let Some(model) = retail_field::model(Style::Delta) else { return Vec::new() };
+    /// Scenery by the retail placement model on the retail ground off the
+    /// walked lines (lead over [`DRESS`], at least [`SIGHT`]`[0]` from a
+    /// line), at most [`DRESS_CAP`] of a class, world positions:
+    /// `{tag, class, pos, yaw}` for `sim.spawn`. Trees favour the walker's
+    /// sightline: [`SIGHT`] off the lines, on the first rise above the bed.
+    fn dress(&self, style: Style, heights: &[f32], reach: &[f32], dist: &[f32], seed: u32) -> Vec<serde_json::Value> {
+        let Some(model) = retail_field::model(style) else { return Vec::new() };
         let cols = (self.len / STEP) as usize + 1;
         let grid = |u: f32, y: f32| {
             let (c, r) = ((u / STEP).round().max(0.) as usize, ((y - V[0]) / STEP).round().max(0.) as usize);
             (r.min(heights.len() / cols - 1)) * cols + c.min(cols - 1)
         };
-        let (along, across) = ((SPAN[1] - SPAN[0]) as usize, (V[1] - V[0]) as usize);
-        let centre = |c: usize| (SPAN[0] + (c % along) as f32 + 0.5, V[0] + (c / along) as f32 + 0.5);
-        let open = (0..along * across).map(|c| { let (u, y) = centre(c); weight[grid(u, y)] >= DRESS }).collect();
-        let clear = (0..along * across).map(|c| { let (u, y) = centre(c); dist[grid(u, y)] }).collect();
+        let (u0, u1) = (BANKS, self.len - BANKS);
+        let (along, across) = ((u1 - u0) as usize, (V[1] - V[0]) as usize);
+        let centre = |c: usize| (u0 + (c % along) as f32 + 0.5, V[0] + (c / along) as f32 + 0.5);
+        let open: Vec<bool> = (0..along * across).map(|c| { let (u, y) = centre(c); let k = grid(u, y); reach[k] >= DRESS && dist[k] >= SIGHT[0] }).collect();
+        let clear: Vec<f32> = (0..along * across).map(|c| { let (u, y) = centre(c); dist[grid(u, y)] }).collect();
+        // Trees favour the first rise above the bed.
+        let groves: Vec<f32> = (0..along * across)
+            .map(|c| {
+                let (u, y) = centre(c);
+                let rise = heights[grid(u, y)] - BED;
+                1. + SIGHTLINE * ease((rise - 0.5) / 2.) * (1. - ease((rise - 10.) / 4.))
+            })
+            .collect();
         let z = |x: f32, y: f32| heights[grid(x - self.x, y)];
-        let area = Area { cols: along, rows: across, origin: [self.x + SPAN[0], V[0]], open, clear, z: &z };
-        place_in(Style::Delta, &model, &area, u64::from(seed) ^ 0xd3e5_5ed0, DRESS_CAP)
+        // First the walker's sightline, [`SIGHT`] off the lines: a share of
+        // each class there, so groves stand where the road sees them...
+        let band: Vec<bool> = open.iter().zip(&clear).map(|(o, d)| *o && *d <= SIGHT[1]).collect();
+        let near = Area { cols: along, rows: across, origin: [self.x + u0, V[0]], open: band, clear: clear.clone(), groves: groves.clone(), z: &z };
+        let mut placed = place_in(style, &model, &near, u64::from(seed) ^ 0x51e1_7e5e, DRESS_CAP / 4);
+        // ...then the rest of the ground, around them.
+        let open = (0..along * across)
+            .map(|c| {
+                let (x, y) = (self.x + u0 + (c % along) as f32 + 0.5, V[0] + (c / along) as f32 + 0.5);
+                open[c] && placed.iter().all(|o| (o.pos[0] - x).hypot(o.pos[1] - y) >= 3.)
+            })
+            .collect();
+        let area = Area { cols: along, rows: across, origin: [self.x + u0, V[0]], open, clear, groves, z: &z };
+        placed.extend(place_in(style, &model, &area, u64::from(seed) ^ 0xd3e5_5ed0, DRESS_CAP - DRESS_CAP / 4));
+        placed
             .into_iter()
             .map(|o| {
                 let r = |v: f32| (v * 100.).round() / 100.;

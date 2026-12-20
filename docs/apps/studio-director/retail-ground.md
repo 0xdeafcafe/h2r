@@ -1,6 +1,6 @@
 # Retail-ground places
 
-Status: Partly built. A forced Delta run lays its Delta destinations on retail ground; other styles are built offline and previewed in game.
+Status: Partly built. A forced Delta run lays its Delta destinations on retail ground and a forced coast run its coast on the beach family's; Ascension is built offline and previewed in game.
 Code: sampler and statistics [`pathfind::terrain`](../../../crates/formats/pathfind/src/terrain.rs), CLI [`h2 playspace terrain`](../../../crates/apps/h2-tools/src/playspace_terrain.rs), builder [`retail_ground`](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground.rs), disc reader and cache [`retail_disc`](../../../crates/apps/studio-director/src/director/live/place/region/retail_disc.rs), destination field [`retail_field`](../../../crates/apps/studio-director/src/director/live/place/region/retail_field.rs) and overlay [`ground/retail`](../../../crates/apps/studio-director/src/director/live/place/ground/retail.rs), export [`region-export`](../../../crates/apps/studio-director/src/bin/region-export.rs). Tests: [terrain tests](../../../crates/formats/pathfind/src/terrain_tests.rs), [retail-ground tests](../../../crates/apps/studio-director/src/director/live/place/region/retail_ground_tests.rs), [field tests](../../../crates/apps/studio-director/src/director/live/place/region/retail_field_tests.rs), `retail_ground_delta_destinations_pass_their_checks` in [place tests](../../../crates/apps/studio-director/src/director/live/place/tests.rs).
 Switch: none.
 
@@ -104,8 +104,11 @@ seed `REGION_SEED + 101 k`.
 
 With `--incursion-force delta` the in-game Director
 (`incursion_live::companion::run`) reads Delta's windows before the run
-starts and installs them (`retail_field::install`). Every Delta
-destination is then laid on them (`Layout::retail`):
+starts and installs them (`retail_field::install`); with `island` or
+`causeway` it reads the beach family's (Outskirts, Coagulation,
+Zanzibar) into `beach.bin` too. Every Delta destination inland, and
+every coast destination when the beach library is installed, is then
+laid on them (`Layout::retail_style`, `Layout::retail`):
 
 ```
 disc 05a + 05b ──retail_disc::sample──▶ <data>/director/retail-ground/delta.bin   (first run only)
@@ -118,22 +121,23 @@ procedural surface ── low-pass 32 wu ──▶ + retail relief (high-passed)
 
 | Step | What |
 |---|---|
-| cache | `<data>/director/retail-ground/delta.bin`: name, origin, fill, inside, heights, tops and ground of each window, little-endian (`retail_disc::encode`); read back when present, else sampled from the disc and written |
+| cache | `<data>/director/retail-ground/<style>.bin` (`delta`, `beach`): name, origin, fill, inside, heights, tops and ground of each window, little-endian (`retail_disc::encode`); read back when present, else sampled from the disc and written |
 | regions | local u 24 to 184 (clear of both ports' throats) × v −96 to 96: 3 × 4 regions, each two pool windows varied as in building; neighbours overlap by at least 16 wu and blend by weights that ramp across the overlap |
 | relief | the joined field less its 32 wu low-pass: retail shelves, knolls and hollows up to that size |
 | banks | a second field from the steep windows (fill at least 0.4, relief in the top quarter; `Library::steep`, `Field::lay_banks`) spans u 8 to len − 8 and its relief, high-passed at 48 wu (`BANK_PASS`) and lifted 3 wu, rides wherever the destination's 32 wu low-pass stands 3 to 11 wu above the bed: the banks and throats outside the middle span become retail cliffs and ledges, rising to the skyline |
 | surface | `mix(procedural, low-pass(procedural) + relief, w)`: the destination keeps its canyon, banks, shelves and ports, and takes retail ground below 32 wu in the middle and below 48 wu on the banks |
 | keep mask | `w` is 0 within 9 wu of every line the checks walk (both roads, the deck approach, the east return, the dispatch shortcut, the fork crosslink, an environment's outbound, back, intel and drive), within 6 wu of each stop (yard, deck, side room, arrivals, ports) and over the installation (u 100 to 132, out to depth + 12); it rises to 1 over the next 8 wu |
 | paint | where retail ground leads, the slope is read from the surface smoothed over 3 wu (`SHADE`) and painted moss below 32°, rock to 46°, cliff past, edges broken by noise (`retail::paint`), with no procedural stone; blended by `w` into the procedural paint |
-| rock kit | the bank rock kit gives way: outcrops (`.stone:`), ribs and exit cheeks (`.wall:`) and the wash overhang (`kit::RETAIL_DROPS`), the yard margin batch (`assemble`), and the ridge station's summit gates and the fork's landmark spire (`kit::RETAIL_STATION_DROPS`). The installation, side room, gate, webs, sanctuary, the veranda (its check: the yard hidden before the bend) and the gorge dressing stay |
-| scenery | the retail placement model (`content/incursion/terrain/placement-stats.json`, embedded) places trees, bushes, boulders and shards (`retail_ground::place_in`) on 1 wu cells where `w` is at least 0.9, at most 64 of a class, trees first in clumps and the understory up to five times likelier within about 6 wu of a trunk (groves); the Director plants those the map has (`edit.tags` under `objects\nature\`), clear of every hull, in place of its Delta clumps and boulders (`scenery::retail`) |
+| rock kit | the bank rock kit gives way: outcrops (`.stone:`), ribs and exit cheeks (`.wall:`) and the wash overhang (`kit::RETAIL_DROPS`), the yard margin batch (`assemble`), and the ridge station's summit gates, the fork's landmark spire and the ridge undercroft with its cave (`kit::RETAIL_STATION_DROPS`). The installation, side room, gate, webs, sanctuary, the veranda (its check: the yard hidden before the bend) and the gorge dressing stay. Delta only: the coast keeps its kit |
+| scenery | the retail placement model (`content/incursion/terrain/placement-stats.json`, embedded) places trees, bushes, boulders and shards (`retail_ground::place_in`) on 1 wu cells where retail ground leads at least 0.9 and at least 10 wu from a walked line, u 8 to len − 8, at most 64 of a class: first a quarter of each class within 24 wu of a line (`SIGHT`, the walker's sightline), then the rest around them; trees first in clumps, 7 times likelier on the first rise above the bed, and the understory up to five times likelier within about 6 wu of a trunk (groves); the Director plants those the map has (`edit.tags` under `objects\nature\`), clear of every hull, in place of its Delta clumps and boulders (`scenery::retail`) |
+| coast | a Seafront or Island destination lays the beach family's windows the same way, only on land at least 1 wu above the bed (`COAST_FOOT`, eased over 3 wu): the beach, shallows and sea keep their grades. The coast keeps its own paint (sand, stone) read over the smoothed slope, and its rock kit; the beach family's placement model dresses it |
 | report | the destination's report carries `retail_ground`: span, overlap, each region's origin and windows, and the scenery as `{tag, class, pos, yaw}` |
 
 Edges: the bank field rides the destination's own banks, which rise to
 the skyline, so ground never ends in a cut or a drop; the ports stay
-procedural for 8 wu and ease in over the next 10. Coast destinations and
-the island keep procedural ground. Without a disc, or when it can't be
-read, the run logs why and Delta stays procedural.
+procedural for 8 wu and ease in over the next 10. The island's own
+patches past v ±96 keep procedural ground. Without a disc, or when it
+can't be read, the run logs why and the style stays procedural.
 
 ## Rules and limits
 

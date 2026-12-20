@@ -191,9 +191,16 @@ pub fn run(game: Game, launch: Launch, stop: Receiver<Shutdown>, on_action: Acti
         if force.any() { format!(", forcing {}", json!(force)) } else { String::new() },
         dir.display()
     );
-    // Only a forced Delta run lays Delta destinations (`gate::force_biome`).
-    if let Some(disc) = disc.as_ref().filter(|_| force.delta) {
-        retail_ground(disc, &data);
+    // Only a forced Delta run lays Delta destinations (`gate::force_biome`),
+    // and a forced coast run its coast on the beach family's ground.
+    if let Some(disc) = disc.as_ref() {
+        use studio_director::director::live::place::region::retail_ground::Style;
+        if force.delta {
+            retail_ground(disc, &data, Style::Delta);
+        }
+        if force.island || force.causeway {
+            retail_ground(disc, &data, Style::Beach);
+        }
     }
     let mut director = Handle::default();
     director
@@ -224,20 +231,21 @@ pub fn run(game: Game, launch: Launch, stop: Receiver<Shutdown>, on_action: Acti
     final_status(&status, None, &stop)
 }
 
-/// Reads the disc's Delta ground (or the cache of it under `data`) and
-/// installs it, so Delta destinations are laid on retail ground. A disc
-/// that cannot be read leaves them procedural, and says why.
-fn retail_ground(disc: &std::path::Path, data: &std::path::Path) {
-    use studio_director::director::live::place::region::{retail_disc, retail_field, retail_ground::Style};
+/// Reads the disc's ground of `style` (or the cache of it under `data`)
+/// and installs it, so that style's destinations are laid on retail
+/// ground. A disc that cannot be read leaves them procedural, and says why.
+fn retail_ground(disc: &std::path::Path, data: &std::path::Path, style: studio_director::director::live::place::region::retail_ground::Style) {
+    use studio_director::director::live::place::region::{retail_disc, retail_field};
     let started = std::time::Instant::now();
     let mut log = |line: String| eprintln!("play: retail ground: {line}");
-    match retail_disc::load(disc, data, Style::Delta, &mut log) {
+    let name = style.name();
+    match retail_disc::load(disc, data, style, &mut log) {
         Ok(windows) if !windows.is_empty() => {
-            eprintln!("play: retail ground: {} Delta windows in {:.1}s", windows.len(), started.elapsed().as_secs_f32());
-            retail_field::install(Some(retail_field::Library::new(Style::Delta, windows)));
+            eprintln!("play: retail ground: {} {name} windows in {:.1}s", windows.len(), started.elapsed().as_secs_f32());
+            retail_field::install(Some(retail_field::Library::new(style, windows)));
         }
-        Ok(_) => eprintln!("play: retail ground: no Delta windows on the disc; Delta stays procedural"),
-        Err(why) => eprintln!("play: retail ground: {why}; Delta stays procedural"),
+        Ok(_) => eprintln!("play: retail ground: no {name} windows on the disc; {name} stays procedural"),
+        Err(why) => eprintln!("play: retail ground: {why}; {name} stays procedural"),
     }
 }
 

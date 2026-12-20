@@ -643,13 +643,16 @@ fn clearance(class: usize) -> f32 {
 
 /// Ground to dress, on 1 wu cells: `open` cells may take scenery, `clear`
 /// is each cell's distance to the route, `z` the height at a point,
-/// `origin` the world XY of cell `(0, 0)`'s corner.
+/// `origin` the world XY of cell `(0, 0)`'s corner. `groves`, when not empty,
+/// multiplies each cell's weight for trees: where a caller wants groves
+/// seen.
 pub struct Area<'a> {
     pub cols: usize,
     pub rows: usize,
     pub origin: [f32; 2],
     pub open: Vec<bool>,
     pub clear: Vec<f32>,
+    pub groves: Vec<f32>,
     pub z: &'a dyn Fn(f32, f32) -> f32,
 }
 
@@ -662,7 +665,7 @@ fn place(style: Style, model: &Model, h: &Heights, reached: &[bool], plan: &[[f3
         })
         .collect();
     let z = |x: f32, y: f32| h.sample(x, y);
-    let area = Area { cols: GRID, rows: GRID, origin: [0., 0.], open: reached.to_vec(), clear, z: &z };
+    let area = Area { cols: GRID, rows: GRID, origin: [0., 0.], open: reached.to_vec(), clear, groves: Vec::new(), z: &z };
     place_in(style, model, &area, seed, 60)
 }
 
@@ -716,7 +719,8 @@ pub fn place_in(style: Style, model: &Model, area: &Area, seed: u64, cap: usize)
             let s = bin(&SLOPE_EDGES, slope_at(x, y));
             let hs = if hi > lo { (h(x, y) - lo) / (hi - lo) } else { 0.5 };
             let k = bin(&HEIGHT_EDGES, hs);
-            m.slope_preference[s].max(0.05) * m.height_preference[k].max(0.05)
+            let favour = if name == "tree" { area.groves.get(c).copied().unwrap_or(1.) } else { 1. };
+            m.slope_preference[s].max(0.05) * m.height_preference[k].max(0.05) * favour
         };
         let weights: Vec<(usize, f32)> = (0..cols * rows).map(|c| (c, weight(c))).filter(|(_, w)| *w > 0.).collect();
         // Groves, not a scatter: the understory gathers under the trees

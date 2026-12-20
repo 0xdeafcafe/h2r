@@ -79,30 +79,43 @@ pub fn model(style: Style) -> Option<Model> {
     read_models(STATS).ok()?.into_iter().find(|m| m.family == style.scenery_family())
 }
 
-static INSTALLED: Mutex<Option<Arc<Library>>> = Mutex::new(None);
+static INSTALLED: Mutex<Vec<Arc<Library>>> = Mutex::new(Vec::new());
 
-/// Makes `library` the one destinations of its style draw on (`None`
-/// takes it away: destinations go back to procedural ground).
+/// Makes `library` the one destinations of its style draw on, beside the
+/// other styles' (`None` takes them all away: destinations go back to
+/// procedural ground).
 pub fn install(library: Option<Library>) {
-    *INSTALLED.lock().unwrap() = library.map(Arc::new);
+    let mut installed = INSTALLED.lock().unwrap();
+    match library {
+        Some(library) => {
+            installed.retain(|l| l.style != library.style);
+            installed.push(Arc::new(library));
+        }
+        None => installed.clear(),
+    }
 }
 
 thread_local! {
-    static SCOPED: std::cell::RefCell<Option<Arc<Library>>> = const { std::cell::RefCell::new(None) };
+    static SCOPED: std::cell::RefCell<Vec<Arc<Library>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Runs `f` with `library` installed on this thread only, over the
-/// process's: a test's library never reaches another test.
+/// process's: a test's libraries never reach another test, and while any
+/// is scoped the process's are not read.
 pub fn with_library<T>(library: Arc<Library>, f: impl FnOnce() -> T) -> T {
-    let previous = SCOPED.with(|s| s.replace(Some(library)));
+    SCOPED.with(|s| s.borrow_mut().push(library));
     let out = f();
-    SCOPED.with(|s| *s.borrow_mut() = previous);
+    SCOPED.with(|s| s.borrow_mut().pop());
     out
 }
 
-/// The library this thread's destinations draw on, when it is of `style`.
+/// The library this thread's destinations of `style` draw on.
 pub fn installed(style: Style) -> Option<Arc<Library>> {
-    SCOPED.with(|s| s.borrow().clone()).or_else(|| INSTALLED.lock().unwrap().clone()).filter(|l| l.style == style)
+    let pick = |list: &Vec<Arc<Library>>| list.iter().rev().find(|l| l.style == style).cloned();
+    SCOPED.with(|s| {
+        let scoped = s.borrow();
+        if scoped.is_empty() { pick(&INSTALLED.lock().unwrap()) } else { pick(&scoped) }
+    })
 }
 
 /// Retail relief on a 0.5 wu grid: the shapes smaller than [`LOW_PASS`]

@@ -187,3 +187,42 @@ the cobbled band. At eye level along the road the two big boxy rocks are
 the veranda (granite) and the ridge undercroft (`coag_rocks`, brown);
 the trees stand on the banks, well off the road, and none is in a
 walker's view until the yard.
+
+## Undercroft dropped, groves in sight, the coast
+
+Code: the commit that adds this section (parent `ca41606c6e`). The ridge
+undercroft and its cave give way on retail ground, a quarter of each
+scenery class stands in the walker's sightline, and coast destinations
+take the beach family's ground. Reproduce as above, plus
+`retail_ground_coast_destinations_pass_their_checks` for the coast and
+`--incursion-force island` for a coast run.
+
+All 16 Delta designs and 8 coast designs (Seafront and Island, two
+shapes, destinations 1 and 2) pass every check on real windows. Without
+the undercroft the Ridge run's encounter still starts (seed 42):
+`crew_activated`, status `active`, 11 alive, no error or refusal.
+
+The veranda check: hulls whose id holds `.veranda:` must cut the sight
+line from the dismount (u 64 on the rim) to the yard, and from the
+dismount and the elbow to the exit, while nothing solid cuts the line
+from the mouth to the yard (`check.rs`, `veranda_walk`). It counts only
+the veranda's hulls, not ground, so a retail bank can't meet it as it
+stands, and the banks aren't shaped to a sight line.
+
+| Design | Trees | Within 24 wu of the road |
+|---|---|---|
+| Delta, 16 designs | 52 to 64 | 0 to 18 (one Ridge design 0) |
+| Coast, 8 designs | 16 to 34 | 0 to 5 |
+
+Run, Delta (seed 42, Ridge): 202 retail objects, 190 planted (52 ancient
+and 4 leafy trees, 59 tree bushes, 70 boulders). Trees are in view in 4
+of the 5 walk captures (u 0, 24, 72, 96; not u 48, between the veranda
+and a bank).
+
+Run, coast (`--incursion-force island`, destination 1 Seafront): 76 beach
+windows read from the disc in 2.2 s; 94 retail objects, 77 planted (red
+alder and cedar, beach bushes, granite boulders). `world.ground` finds no
+hole; one neighbour step inside reaches 40.9 wu (p99 5.7), not traced.
+The coast reads as before: flat grass, sand and the coast's sandstone rock
+kit; the retail relief takes only the land above the bed, which is
+little of a seafront.

@@ -68,10 +68,11 @@ impl Kit {
 
 /// The bank rock kit's pieces that retail ground replaces.
 const RETAIL_DROPS: [&str; 3] = [".stone:", ".wall:", ".overhang:"];
-/// The station pieces retail ground replaces: the ridge's summit gates
-/// and the fork's landmark spire. The veranda stays: it screens the yard
+/// The station pieces retail ground replaces: the ridge's summit gates,
+/// the fork's landmark spire and the ridge undercroft with its cave (the
+/// encounter starts without them). The veranda stays: it screens the yard
 /// from the approach (check.rs, "veranda exposes the yard before the bend").
-const RETAIL_STATION_DROPS: [&str; 2] = [".summits:", ".cleft:"];
+const RETAIL_STATION_DROPS: [&str; 3] = [".summits:", ".cleft:", ".undercroft"];
 
 impl Layout {
     pub(super) fn experimental_roof_finishes(&self) -> Option<[&'static str; 5]> {

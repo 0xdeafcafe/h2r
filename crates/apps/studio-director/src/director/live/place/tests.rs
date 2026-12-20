@@ -962,16 +962,26 @@ fn margins_rise_beside_the_route_on_most_legs() {
 /// ones do, and the retail ground shows: their surface differs.
 #[test]
 fn retail_ground_delta_destinations_pass_their_checks() {
+    retail_ground_destinations_pass_their_checks(false);
+}
+
+/// So do coast destinations on the beach family's ground.
+#[test]
+fn retail_ground_coast_destinations_pass_their_checks() {
+    retail_ground_destinations_pass_their_checks(true);
+}
+
+fn retail_ground_destinations_pass_their_checks(coast: bool) {
     use region::retail_field::{Library, with_library};
     // `RETAIL_GROUND_WINDOWS=<h2 playspace terrain --out file>` runs on
     // its Delta windows in place of the synthetic ones.
-    let real: Option<Vec<(String, pathfind::terrain::Window)>> = std::env::var("RETAIL_GROUND_WINDOWS").ok().map(|path| {
+    let real: Option<Vec<(String, String, pathfind::terrain::Window)>> = std::env::var("RETAIL_GROUND_WINDOWS").ok().map(|path| {
         let sources = region::retail_ground::read_sources(&std::fs::read_to_string(path).unwrap()).unwrap();
-        sources.into_iter().filter(|s| s.family == "delta").map(|s| (s.map, s.window)).collect()
+        sources.into_iter().filter(|s| s.family == "delta" || s.family == "beach").map(|s| (s.family, s.map, s.window)).collect()
     });
-    let library = || {
+    let library = |style: region::retail_ground::Style, family: &str| {
         if let Some(windows) = &real {
-            return Library::new(region::retail_ground::Style::Delta, windows.clone());
+            return Library::new(style, windows.iter().filter(|w| w.0 == family).map(|w| (w.1.clone(), w.2.clone())).collect());
         }
         let windows = (0..8)
             .map(|k| {
@@ -985,9 +995,10 @@ fn retail_ground_delta_destinations_pass_their_checks() {
                 (if k % 2 == 0 { "a" } else { "b" }.to_owned(), w)
             })
             .collect();
-        Library::new(region::retail_ground::Style::Delta, windows)
+        Library::new(style, windows)
     };
-    let library = std::sync::Arc::new(library());
+    let beach = std::sync::Arc::new(library(region::retail_ground::Style::Beach, "beach"));
+    let library = std::sync::Arc::new(library(region::retail_ground::Style::Delta, "delta"));
     // With a report asked for, each surface's play-space distance to the
     // nearest fitted retail archetype too, procedural then retail.
     let archetypes: Vec<(String, pathfind::metrics::Profile)> = if std::env::var("RETAIL_GROUND_REPORT").is_ok() {
@@ -1004,20 +1015,28 @@ fn retail_ground_delta_destinations_pass_their_checks() {
     let mut failed = Vec::new();
     let (mut changed, mut tested, mut report) = (0, 0, String::new());
     let mut designs = Vec::new();
-    for (index, kind, scale, approach, side) in [
+    for row in if coast { [].as_slice() } else { [
         (1, Kind::Landing, Scale::Compact, Approach::Split, Side::North),
         (1, Kind::Freight, Scale::Wide, Approach::Switchback, Side::South),
         (2, Kind::Shore, Scale::Compact, Approach::Split, Side::South),
         (3, Kind::Landing, Scale::Wide, Approach::Split, Side::North),
-    ] {
+    ].as_slice() } {
+        let (index, kind, scale, approach, side) = *row;
         for (environment, shape) in [(None, None), (None, Some([96u8; 8])), (Some(Environment::Ridge), Some([160u8; 8])), (Some(Environment::Gorge), Some([64u8; 8]))] {
             designs.push((index, Design { kind, scale, approach, side, environment, shape, biome: Some(Biome::Delta), ..Design::default() }));
+        }
+    }
+    // The coast, on the beach family's windows.
+    for (index, side) in if coast { [(1, Side::North), (2, Side::South)].as_slice() } else { [].as_slice() } {
+        let (index, side) = (*index, *side);
+        for (environment, shape) in [(Environment::Seafront, [0u8; 8]), (Environment::Seafront, [200u8; 8]), (Environment::Island, [0u8; 8]), (Environment::Island, [255u8; 8])] {
+            designs.push((index, Design { kind: Kind::Shore, side, environment: Some(environment), shape: Some(shape), ..Design::default() }));
         }
     }
     for (index, design) in designs {
         let Ok(procedural) = build(index, &design) else { continue };
         tested += 1;
-        match with_library(library.clone(), || build(index, &design)) {
+        match with_library(library.clone(), || with_library(beach.clone(), || build(index, &design))) {
             Ok(retail) => {
                 let (mut moved, mut all) = (0usize, 0usize);
                 for (a, b) in retail.patches.iter().zip(&procedural.patches) {
@@ -1049,7 +1068,8 @@ fn retail_ground_delta_destinations_pass_their_checks() {
                 // Mean distance from a tree to its nearest tree: retail's
                 // median is 8.6 wu (groves), an even scatter is far wider.
                 let spacing = trees.iter().enumerate().map(|(i, a)| trees.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(f32::INFINITY, f32::min)).sum::<f32>() / trees.len().max(1) as f32;
-                report += &format!("  scenery {classes:?}, tree spacing {spacing:.1} wu\n");
+                let seen = trees.iter().filter(|p| retail.waypoints.iter().map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f32::INFINITY, f32::min) <= 24.).count();
+                report += &format!("  scenery {classes:?}, tree spacing {spacing:.1} wu, {seen} trees within 24 wu of the road\n");
                 changed += usize::from(moved > 0);
             }
             Err(why) => failed.push(format!("{index} {design:?}: {why}")),
@@ -1058,7 +1078,7 @@ fn retail_ground_delta_destinations_pass_their_checks() {
     assert!(failed.is_empty(), "{} failed:\n{}", failed.len(), failed.join("\n"));
     // `RETAIL_GROUND_REPORT=<file>` writes how much of each surface moved.
     if let Ok(path) = std::env::var("RETAIL_GROUND_REPORT") {
-        std::fs::write(path, &report).unwrap();
+        std::fs::write(if coast { format!("{path}.coast") } else { path }, &report).unwrap();
     }
     assert_eq!(changed, tested, "every destination takes retail ground");
 }

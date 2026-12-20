@@ -800,10 +800,18 @@ impl Layout {
                         let mut value = self.sample(u, y);
                         let mut painted = value;
                         let mut w = 0.;
-                        if let Some([z, smooth, weight]) = retail.as_ref().and_then(|o| o.at(u, y)) {
-                            w = weight;
+                        if let Some(overlay) = &retail
+                            && let Some([z, smooth, weight]) = overlay.at(u, y)
+                        {
                             value[0] = z;
-                            painted = [smooth, value[1], value[2] * (1. - w), mix(value[3], -1., w), value[4]];
+                            if overlay.paint {
+                                w = weight;
+                                painted = [smooth, value[1], value[2] * (1. - w), mix(value[3], -1., w), value[4]];
+                            } else {
+                                // The coast keeps its own paint (sand,
+                                // stone), read over the shapes' slope.
+                                painted[0] = smooth;
+                            }
                         }
                         values.push(value);
                         shade.push(painted);
