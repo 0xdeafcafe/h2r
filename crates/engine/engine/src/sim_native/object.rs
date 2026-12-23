@@ -4,7 +4,9 @@
 //! (`tests/sim_native_differential.rs`).
 use super::*;
 use crate::function_eval::constant::ONE;
-use guest_layout::points::OBJECTS;
+use guest_layout::points::{OBJECTS, TAG_ENTRIES};
+use guest_layout::View;
+use sim_tags::generated::layout::{Obje, ObjeFunctions};
 
 pub const DESCRIPTORS: u32 = 0x0046_8630;
 // The imm32 follows the opcode and ModR/M byte in both CMP EDI instructions.
@@ -187,17 +189,18 @@ fn after_import(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         let slots = g.u32(at(objects, 0x44))?;
         c.ecx = g.u32(at(slots, at(c.esi, 8)))?;
         let tag = g.u32(c.ecx)?;
-        c.edi = tag_data(g, g.u32(guest_layout::points::TAG_ENTRIES.base)?, tag)?;
-        c.edx = g.u32(at(c.edi, 0x64))?;
+        let definition = tag_view::<Obje>(g, g.u32(TAG_ENTRIES.base)?, tag)?;
+        c.edi = definition.addr();
+        c.edx = g.u32(definition.addr_of(Obje::FUNCTIONS_COUNT))?;
         c.esi = 0;
         g.set_u32(at(c.esp, 32), c.ecx)?;
         if (c.edx as i32) > 0 {
             c.ebx = 0;
             // The scan ends at the export count the loop reads below.
             loop {
-                let exports = g.u32(at(c.edi, 0x68))?;
+                let exports = g.u32(definition.addr_of(Obje::FUNCTIONS))?;
                 c.ecx = at(exports, c.ebx);
-                c.edx = g.u32(at(c.ecx, 8))?;
+                c.edx = g.u32(ObjeFunctions::OUTPUT.at(c.ecx))?;
                 let name = g.u32(at(c.esp, 28))?;
                 sub_flags(c, c.edx, name, 32);
                 if c.edx == name {
@@ -208,9 +211,9 @@ fn after_import(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
                     const EVALUATE_EXPORT: u32 = 0x000b_a8c0;
                     return call(c, g, EVALUATE_EXPORT, 0x000b_ac3c);
                 }
-                c.ecx = g.u32(at(c.edi, 0x64))?;
+                c.ecx = g.u32(definition.addr_of(Obje::FUNCTIONS_COUNT))?;
                 c.esi = at(c.esi, 1);
-                c.ebx = at(c.ebx, 32);
+                c.ebx = at(c.ebx, ObjeFunctions::SIZE);
                 sub_flags(c, c.esi, c.ecx, 32);
                 if (c.esi as i32) >= (c.ecx as i32) {
                     break;

@@ -12,7 +12,7 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
-use sim_objects::vehicle_physics::forces::{self, addr};
+use sim_objects::vehicle_physics::forces::{self, callee};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -22,16 +22,16 @@ pub const LABEL: &str = "vehicle contact forces: typed";
 /// Every guest function the entry calls (the kernel's, and so the
 /// solver's through it).
 pub const GUEST_CALLS: &[u32] = &[
-    addr::ROOT_VELOCITY,
-    addr::NOISE,
-    addr::PROBE,
-    addr::CONTACT_RECORDS,
-    addr::PUSH,
-    addr::HOLD_FEED,
-    addr::HOLD_RELEASE,
-    addr::HOLD_LOOKUP,
-    addr::HOLD_RUN,
-    addr::HOLD_END,
+    callee::ROOT_VELOCITY,
+    callee::NOISE,
+    callee::PROBE,
+    callee::CONTACT_RECORDS,
+    callee::PUSH,
+    callee::HOLD_FEED,
+    callee::HOLD_RELEASE,
+    callee::HOLD_LOOKUP,
+    callee::HOLD_RUN,
+    callee::HOLD_END,
 ];
 
 /// `206090 (contacts, force, torque: stack 0 to 2) -> al`; `ret 0Ch`: the

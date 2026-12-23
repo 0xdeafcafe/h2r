@@ -106,7 +106,7 @@ fn compare_switch(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) 
 #[test]
 fn bsp_switch_matches_the_guest() {
     with_oracle("bsp switch differential test", |oracle, image| {
-        let mut m0 = fresh(image);
+        let m0 = fresh(image);
         let cases: [(u32, u16, u16); 9] = [
             (2, 2, 2),          // already active and loaded: AL 1, no calls
             (0xffff, 0xffff, 0xffff), // nothing to switch to

@@ -446,7 +446,7 @@ mod anim {
             c(0xb8bd0, 1, &[EAX], &[], &[]),
             c(0xe4300, 0, &[EAX], &[], &[]),
             c(0xe5840, 1, &[ESI], &[(0, 0xff)], &[(Src::Reg(ECX), 3)]),
-            c(0x11b710, 1, &[EAX], &[], &[]),
+            c(0x11b710, 1, &[EAX, ECX], &[], &[]),
             c(0x10f5f0, 0, &[EAX], &[], &[]),
             c(0xa7670, 0, &[EAX], &[], &[]),
             c(0xd6bc0, 1, &[], &[], &[]),
@@ -507,13 +507,29 @@ mod anim {
 
     /// One case: the unit and its two blocks dressed from the seed.
     pub fn dress(mem: &mut FlatMemory, r: &mut Rng) -> Vec<u32> {
+        use sim_tags::generated::layout::{Jmad, JmadAnimations as Clip};
+
         let pool = names(mem);
         let b = UNIT_BODY;
-        // Each definition's graph: its element array (`+0x30`) is the record
-        // block, so the element of a clip whose element half is 0 is the
-        // block the stub callees below are given (`1daea0` reads the graph).
-        for d in 0..4u32 {
-            put(mem, DEFS + d * 0x400 + 0x30, RECORD_BLOCK);
+
+        // Every channel below selects clip 1, clip 7 or no clip. Give the
+        // graph terminal links, including clip 0. Zero-filled links would
+        // make clip 0 its own successor in the variant walk at 1dd630.
+        // The channel handles name slots 0..2. The manager remaps a
+        // looping clip through its own handle at +0x68, in slot 5.
+        const MANAGER_GRAPH: u32 = 5;
+        const CLIP_COUNT: u32 = 8;
+        for d in [0, 1, 2, 3, MANAGER_GRAPH] {
+            let address = DEFS + d * 0x400;
+            put(mem, guest_layout::tags::entry_layout::data_field(TAGS, d), address);
+            let graph = Jmad::at(address);
+            put(mem, graph.addr_of(Jmad::ANIMATIONS_COUNT), CLIP_COUNT);
+            put(mem, graph.addr_of(Jmad::ANIMATIONS), RECORD_BLOCK);
+        }
+        for index in 0..CLIP_COUNT {
+            let clip = Clip::at(RECORD_BLOCK + index * Clip::SIZE);
+            put8(mem, clip.addr_of(Clip::LINKED_ANIMATION_A), &(-1i16).to_le_bytes());
+            put8(mem, clip.addr_of(Clip::LINKED_ANIMATION_B), &(-1i16).to_le_bytes());
         }
         let any = |r: &mut Rng, pool: &[u32]| if r.below(4) == 0 { r.next() } else { r.pick(pool) };
         // The core: the parent, the body kind, the damage flags, and the
@@ -522,8 +538,20 @@ mod anim {
         put8(mem, b + 0xaa, &[r.below(3) as u8]);
         put8(mem, b + 0xc1, &[r.below(2) as u8]);
         put8(mem, b + 0x10a, &[r.below(8) as u8]);
-        for at in [0x10e, 0x110, 0x112] {
-            put8(mem, b + at, &(r.below(0x400) as u16).to_le_bytes());
+        // A blend copies 32 bytes per node. Keep both poses after the
+        // record at +0x5c0, clear of the channels and the parent body.
+        const POSE_START: u32 = 0x600;
+        const POSE_SIZE: u32 = (BODY_SIZE - POSE_START) / 2;
+        let capacity = POSE_SIZE / 32;
+        let nodes = r.below(capacity + 1);
+        let slots = capacity + 1 - nodes.max(1);
+        let saved = POSE_START + r.below(slots) * 32;
+        let live = POSE_START + POSE_SIZE + r.below(slots) * 32;
+        for (at, value) in [(0x10e, saved), (0x110, nodes * 32), (0x112, live)] {
+            put8(mem, b + at, &(value as u16).to_le_bytes());
+        }
+        for i in 0..nodes {
+            put(mem, b + live + i * 32, (1.0 + i as f32).to_bits());
         }
         put8(mem, b + 0x12a, &(AB as u16).to_le_bytes());
         put8(mem, b + 0x33e, &(LIM as u16).to_le_bytes());
@@ -561,7 +589,7 @@ mod anim {
         put8(mem, RECORD_BLOCK + 0x2e, &0u16.to_le_bytes());
         put8(mem, RECORD_BLOCK + 0x18, &[r.pick(&[0u8, 2])]);
         let ab = b + AB;
-        put(mem, ab + 0x68, r.pick(&[NONE, 5]));
+        put(mem, ab + 0x68, r.pick(&[NONE, MANAGER_GRAPH]));
         put8(mem, ab + 0x6c, &[r.pick(&[0, 0, 1]) as u8]);
         put8(mem, ab + 0x6e, &[r.below(2) as u8]);
         for at in [0x70, 0x74, 0x78, 0x7c] {
@@ -1850,6 +1878,7 @@ mod biped {
 mod creature {
     use super::*;
     use sim_bridge::sim_creature as typed;
+    use sim_objects::transforms::addr::{REPLICATION_DIRTY, RIGID_LINEAR};
 
     const TIME: u32 = 0x0060_f000;
     const STEP: u32 = 0x0060_f100;
@@ -1918,7 +1947,8 @@ mod creature {
                 c(0x118f90, 0, &[EDX], &[], &[]),
                 c(0x119380, 2, &[], &[], &[]),
                 c(0x1197b0, 1, &[], &[], &[]),
-                c(0xba1d0, 1, &[EAX, ECX], &[], &[]),
+                // Both sides run root velocity (ba1d0), including the parent walk.
+                c(RIGID_LINEAR, 0, &[EAX, ECX, EDX], &[], &[]),
                 // The two bool arguments pushed with garbage above their
                 // low byte are compared by that byte.
                 c(
@@ -1928,7 +1958,7 @@ mod creature {
                     &[(3, 0xff), (8, 0xff)],
                     &[(Src::Reg(EDI), 24), (Src::Arg(14), 3), (Src::Arg(15), 3), (Src::Arg(16), 3), (Src::Arg(19), 3)],
                 ),
-                c(0x1e6360, 2, &[EDI, XMM0], &[], &[]),
+                c(0x1e6360, 2, &[EAX, EDI, XMM0], &[], &[]),
                 c(0x1e5af0, 1, &[EAX, ECX, EDX], &[], &[(Src::Arg(0), 3)]),
                 c(0x1e6120, 4, &[EAX, EDX, XMM0], &[], &[]),
                 c(0x1e55d0, 2, &[EAX], &[], &[]),
@@ -1939,13 +1969,15 @@ mod creature {
                 // `119c10` is Rust: its callees are the stubs.
                 c(0xbb050, 7, &[], &[], &[]),
                 c(0x1df560, 0, &[ECX, ESI], &[], &[]),
-                c(0x1696d0, 5, &[EAX, EDI], &[], &[]),
+                c(0x1696d0, 5, &[EAX, EBX, ESI, EDI], &[], &[]),
                 c(0xd66d0, 2, &[], &[], &[]),
-                c(0xd7b80, 6, &[], &[], &[(Src::Arg(0), 36)]),
+                c(0xd7b80, 6, &[EAX, ECX, ESI], &[], &[(Src::Arg(0), 36)]),
                 c(0x11d180, 1, &[EAX, ESI, EBX, EDI], &[], &[(Src::Reg(EAX), 3), (Src::Arg(0), 3)]),
                 c(0xb75a0, 3, &[EAX, ECX, EDX], &[], &[(Src::Reg(ECX), 3), (Src::Reg(EDX), 3)]),
                 c(0xb93b0, 3, &[], &[], &[]),
-                c(0xb7740, 1, &[EAX, ECX, EDI], &[], &[(Src::Reg(ECX), 3)]),
+                // Both sides run the setter (b7740). Compare its replication
+                // call here and its writes to the body through same_ram.
+                c(REPLICATION_DIRTY, 2, &[], &[], &[]),
                 c(0xb9b90, 1, &[DL], &[], &[]),
                 c(0xb7360, 0, &[EAX], &[], &[]),
                 c(0x11a140, 0, &[EBX], &[], &[]),
@@ -1964,7 +1996,7 @@ mod creature {
                         }
                         r.pick(&[0, 0, 1, 2])
                     }
-                    0xba1d0 => {
+                    RIGID_LINEAR => {
                         floats(ram, s.regs[ECX], 3, &mut r);
                         0
                     }
@@ -2002,7 +2034,7 @@ mod creature {
                         ram.put(out + 0x40, r.pick(&[UNIT, PARENT]));
                         r.pick(&[0, 1, 1, 1])
                     }
-                    0xb7740 | 0xb93b0 | 0xb75a0 | 0xb7360 => 0,
+                    REPLICATION_DIRTY | 0xb93b0 | 0xb75a0 | 0xb7360 => 0,
                     0x11d180 => {
                         floats(ram, s.regs[EDI], 6, &mut r);
                         0
@@ -2025,6 +2057,13 @@ mod creature {
                 let mut mem = ram.clone();
                 world(&mut mem, &mut r);
                 dress(&mut mem, &mut r);
+                // The two component slots in dress. Exercise the body velocity,
+                // rigid velocity and early mover paths with the same body seeds.
+                for slot in [2, 3] {
+                    let record = COMPONENT_DATA + slot * 0xa0;
+                    put8(&mut mem, record + 0x18, &[r.pick(&[0, 1, 2, 0xff])]);
+                    put(&mut mem, record + 0x74, 2);
+                }
                 case(0x118700, &f, &[UNIT], Init::default(), Cmp::Byte, &callees, &answer(seed), &mem, &format!("seed {seed}"));
             }
         }

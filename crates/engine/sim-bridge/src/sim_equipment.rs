@@ -45,8 +45,7 @@ pub const GUEST_CALLS: &[u32] = &[PLACEMENT_NEW, OBJECT_MAKE, points::OBJECT_DEL
 const PLACEMENT_NEW: u32 = 0x000b_7930;
 const OBJECT_MAKE: u32 = 0x000b_7b40;
 
-/// The tag table's base and the players' datum array.
-const TAG_TABLE: u32 = 0x004e_3b44;
+/// The players' datum array.
 const PLAYER_ARRAY: u32 = 0x004e_8c24;
 const PLAYER_ROW: u32 = 0x21c;
 /// The player record's local slot (a word, all ones for a remote player).
@@ -118,10 +117,10 @@ impl Mem {
         }
     }
 
-    /// A tag's data (`[tags + (datum & ffff) * 16 + 8]`).
+    /// Equipment skips the second read when no table is published.
     fn tag(&self, datum: u32) -> u32 {
-        let entries = self.u32(TAG_TABLE);
-        if entries == 0 { 0 } else { self.u32(entries.wrapping_add((datum & 0xffff) << 4).wrapping_add(8)) }
+        let entries = self.u32(points::TAG_ENTRIES.base);
+        if entries == 0 { 0 } else { self.u32(guest_layout::tags::entry_layout::data_field(entries, datum)) }
     }
 
     /// A word of the definition `datum`'s root.
@@ -152,6 +151,20 @@ impl Mem {
     fn table(&self) -> Option<ObjectTable> {
         self.0.read(|m| ObjectTable::import(m)).ok().flatten()
     }
+}
+
+#[test]
+fn equipment_skips_the_tag_field_when_the_table_is_null() {
+    use guest_layout::entry::{EntryFuture, Regs, Ret, testing};
+    use guest_layout::testing::FakeGuest;
+
+    let mut guest = FakeGuest::new();
+    guest.put_u32(points::TAG_ENTRIES.base, 0).put_u32(0x18, 123);
+    let entry = |cx: Cx| -> EntryFuture {
+        Box::pin(async move { Ok(Ret::new(Mem(cx).tag(1), 0)) })
+    };
+    let run = testing::run(&entry, guest, Regs::default(), |_, _| unreachable!());
+    assert_eq!(run.result, Ok(Ret::new(0, 0)));
 }
 
 /// The registry and the match's movement model, `None` when no game

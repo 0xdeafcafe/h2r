@@ -318,11 +318,14 @@ impl Lifted {
 /// The port side's host: every callee runs on the lifted image.
 struct LiftedHost {
     l: Lifted,
+    /// The addresses called out to, in order.
+    calls: Vec<u32>,
 }
 
 impl Host for LiftedHost {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, st: Stores<'a>) -> HostFuture<'a> {
         Box::pin(async move {
+            self.calls.push(addr);
             if st.objects.is_dirty() {
                 st.objects.scatter(&mut Ram(&mut self.l.ram)).expect("scatter the objects");
                 st.objects.clear_dirty();
@@ -358,6 +361,68 @@ fn entry_of(addr: u32) -> Option<Entry> {
             })
         }));
     }
+    // `1caa10` runs only under its AI callers in the game: the root vehicle of `esi`.
+    if addr == 0x1caa10 {
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        return Some(Entry::new(addr, Sig::new(&[Reg::Esi], 0, RetKind::Eax), |cx, args| {
+            Box::pin(async move { Ret::eax(sim_ai::top_tail::ai_get_root_vehicle(cx, args.esi())) })
+        }));
+    }
+    // `b9dd0` is reached through `x::obj::fb9dd0`, which reads the AI's own table or calls the guest: the object
+    // in `eax`, the position written at `esi`.
+    if addr == 0xb9dd0 {
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        return Some(Entry::new(addr, Sig::new(&[Reg::Eax, Reg::Esi], 0, RetKind::None), |cx, args| {
+            Box::pin(async move {
+                let at = sim_ai::x::obj::fb9dd0(cx, args.eax()).await;
+                for (i, v) in at.iter().enumerate() {
+                    cx.set_mem_u32(args.esi() + 4 * i as u32, v.to_bits());
+                }
+                Ret::none()
+            })
+        }));
+    }
+    // The dialogue pattern's matchers run only under its entry (`20c440`) in the game. The
+    // pattern weight is stack 2's pointer (null for none): read before the call and written
+    // back after, so `Cmp::Mem` compares it with the block the lifted function scaled.
+    {
+        use sim_ai::dialogue;
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        match addr {
+            0x20bb70 => {
+                return Some(Entry::new(addr, Sig::new(&[Reg::Ecx], 0, RetKind::Al), |cx, args| {
+                    Box::pin(async move { Ret::al(dialogue::is_turret(cx, args.ecx())) })
+                }));
+            }
+            0x20bbb0 => {
+                return Some(Entry::new(addr, Sig::new(&[], 3, RetKind::Al), |cx, args| {
+                    Box::pin(async move {
+                        let at = args.stack(2);
+                        let mut weight = (at != 0).then(|| f32::from_bits(cx.mem_u32(at)));
+                        let hit = dialogue::matches_object_type(cx, args.stack(0) as u16, args.stack(1), weight.as_mut()).await;
+                        if let Some(w) = weight {
+                            cx.set_mem_u32(at, w.to_bits());
+                        }
+                        Ret::al(hit)
+                    })
+                }));
+            }
+            0x20c2f0 => {
+                return Some(Entry::new(addr, Sig::new(&[], 3, RetKind::Al), |cx, args| {
+                    Box::pin(async move {
+                        let at = args.stack(2);
+                        let mut weight = (at != 0).then(|| f32::from_bits(cx.mem_u32(at)));
+                        let hit = dialogue::matches_ai_type_name(cx, args.stack(0), args.stack(1), weight.as_mut()).await;
+                        if let Some(w) = weight {
+                            cx.set_mem_u32(at, w.to_bits());
+                        }
+                        Ret::al(hit)
+                    })
+                }));
+            }
+            _ => {}
+        }
+    }
     sim_ai::all_entries().into_iter().flat_map(|(_, e)| e.iter()).find(|e| e.addr == addr).copied()
 }
 
@@ -373,8 +438,13 @@ fn drive<T>(f: impl Future<Output = T>) -> T {
 }
 
 /// Runs one case; false when its function has no entry.
-fn run_case(image: &Image, module: &str, c: &Case) -> bool {
-    let Some(entry) = entry_of(c.addr) else { return false };
+fn run_case(image: &Image, module: &str, c: &Case, original_failures: &mut Vec<String>) -> bool {
+    run_case_calls(image, module, c, original_failures).is_some()
+}
+
+/// Runs one case; the addresses the port called out to, in order, or `None` when its function has no entry.
+fn run_case_calls(image: &Image, module: &str, c: &Case, original_failures: &mut Vec<String>) -> Option<Vec<u32>> {
+    let entry = entry_of(c.addr)?;
     let name = format!("{module}: {:?} ({:#x})", c.name, c.addr);
     // A gap can panic before the result assertions that name the case.
     struct Context<'a>(&'a str);
@@ -393,6 +463,8 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     };
     // The oracle.
     let mut f = seeded();
+    // The stream as the seed leaves it, before the lifted function runs.
+    let seed_stream = f.rng.state();
     let mut o = Lifted::seeded(image, &mut f);
     let mut oargs = c.args.clone();
     let arena = o.heap;
@@ -413,14 +485,25 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     }
     let (mut oai, mut orng) = (Ai::new(), Rng::new(0));
     o.take(&mut oai, &mut orng);
+    // What the lifted original itself left, before the port is compared with it: a speaker case
+    // that expects a speaker must have the original append one (both sides appending nothing
+    // would pass the comparison and prove nothing). Only the dialogue module's `20c440` cases.
+    let speaker_case = crate::dialogue::is_speaker_case(module, c);
+    if speaker_case {
+        crate::dialogue::check_original(c, &oargs, orng.state() != seed_stream, original_failures);
+    }
     let oobjects = o.objects();
 
     // The port.
     let mut f = seeded();
-    let mut host = LiftedHost { l: Lifted::seeded(image, &mut f) };
+    let mut host = LiftedHost { l: Lifted::seeded(image, &mut f), calls: Vec::new() };
     let players = PlayersState::default();
     let mut game = GameState::default();
     game.inputs.engine = Some(sim_game::engine::Env { mode: f.engine_mode, ..Default::default() });
+    // The pair tables the guest holds at `[0x4f55ec]` (a seeded raw block), in the game store the port reads.
+    if speaker_case {
+        crate::dialogue::seed_game(&f, &mut game);
+    }
     let nav = Nav::default();
     let mut pargs = c.args.clone();
     let (put, at) = host.l.place(&pargs, ENTRY_BLOCKS);
@@ -482,13 +565,15 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
             _ => assert_eq!(f.ai.encode(), oai.encode(), "{name}: the AI's store ({cmp:?}; compared whole)"),
         }
     }
-    true
+    Some(host.calls)
 }
 
 #[test]
 fn cases_match_the_lifted_original() {
     let Some(image) = Image::get() else { return };
     let (mut ran, mut skipped) = (0, 0);
+    // The speaker cases whose original did not do what the seed says, reported together at the end.
+    let mut original_failures = Vec::new();
     let only = std::env::var("H2_CASE_MODULE").ok();
     for (module, cases) in all_cases() {
         if only.as_deref().is_some_and(|o| !module.starts_with(o)) {
@@ -499,7 +584,7 @@ fn cases_match_the_lifted_original() {
             if std::env::var("H2_CASE_ADDR").is_ok_and(|v| !v.split(',').any(|a| u32::from_str_radix(a.trim().trim_start_matches("0x"), 16) == Ok(c.addr))) {
                 continue;
             }
-            if run_case(image, module, c) {
+            if run_case(image, module, c, &mut original_failures) {
                 ran += 1;
             } else {
                 skipped += 1;
@@ -507,4 +592,37 @@ fn cases_match_the_lifted_original() {
         }
     }
     eprintln!("sim-ai differential: {ran} cases against the lifted original, {skipped} without an entry");
+    crate::dialogue::report_original_failures(&original_failures);
+}
+
+/// `b9dd0` over the AI's own object table against the lifted original: the typed read answers its cases with no
+/// callout, and the cases it leaves to the guest make the one `b9dd0` call.
+#[test]
+fn origin_matches_the_lifted_original() {
+    let Some(image) = Image::get() else { return };
+    let mut original_failures = Vec::new();
+    for (c, typed) in crate::obj_origin::cases() {
+        let calls = run_case_calls(image, "x::obj", &c, &mut original_failures).unwrap_or_else(|| panic!("{:?}: no entry for b9dd0", c.name));
+        let expected: &[u32] = if typed { &[] } else { &[0xb9dd0] };
+        assert_eq!(calls, expected, "{:?}: the callouts the port made", c.name);
+    }
+}
+
+/// The seat walks are Rust (`sim_ai::seats`): the last-man matcher's and the vehicle search's cases run the lifted
+/// `c8b80`, `c8a40` and `c8f60` nested under the oracle over a seeded seat chain, and the port side calls none of
+/// them out.
+#[test]
+fn the_seat_cases_call_no_seat_walk() {
+    let Some(image) = Image::get() else { return };
+    let mut original_failures = Vec::new();
+    let cases: Vec<Case> = crate::dialogue::cases()
+        .into_iter()
+        .filter(|c| (c.addr == 0x20bbb0 && c.name.contains("last man")) || (c.addr == 0x20c440 && c.name.contains("vehicle search")))
+        .collect();
+    assert!(cases.len() >= 10, "the seat cases: {}", cases.len());
+    for c in &cases {
+        let calls = run_case_calls(image, "dialogue", c, &mut original_failures).unwrap_or_else(|| panic!("{:?}: no entry", c.name));
+        assert!(!calls.iter().any(|a| [0xc8a40, 0xc8b80, 0xc8f60].contains(a)), "{:?}: the port called a seat walk: {calls:x?}", c.name);
+    }
+    crate::dialogue::report_original_failures(&original_failures);
 }

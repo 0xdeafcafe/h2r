@@ -139,6 +139,8 @@ pub mod h1_options;
 pub mod h1_options_row;
 pub mod sandbox;
 pub mod sky_tag_store;
+mod map_tags;
+pub mod pogo_camera_tag;
 pub mod health;
 pub mod hires;
 pub mod weapon_origin;

@@ -128,11 +128,7 @@ pub(crate) mod relight;
 #[cfg(feature = "gpu")]
 pub mod lightmap_state;
 #[cfg(feature = "gpu")]
-#[cfg(feature = "gpu")]
 pub mod auto_rebake;
-#[cfg(feature = "gpu")]
-#[cfg(feature = "gpu")]
-pub mod native_world_layers_glue;
 #[cfg(feature = "gpu")]
 pub mod scene_glue;
 #[cfg(feature = "gpu")]

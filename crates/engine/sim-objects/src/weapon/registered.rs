@@ -14,12 +14,9 @@ use guest_layout::Datum;
 use std::sync::Arc;
 
 use super::*;
+use super::part::{self, BarrelState};
 use crate::movement::MovementModel;
 use crate::weapon_steps::{BarrelNow, ChargeRule, HeatRule, WeaponStepHost};
-
-/// Body offset of the first barrel's record, and a record's size.
-const BARREL_BASE: u32 = 0x1a4;
-const BARREL_STRIDE: u32 = 0x34;
 
 /// A host seen as the seam's [`WeaponStepHost`].
 struct View<'a, H: WeaponHost>(&'a mut H);
@@ -50,8 +47,8 @@ fn model_of<H: WeaponHost>(host: &mut H, datum: Datum) -> Option<MovementModel> 
 fn barrels_now(body: &ObjectRecord, def: &Definition) -> Vec<BarrelNow> {
     (0..def.barrel_count.max(0) as u32)
         .map(|i| {
-            let at = BARREL_BASE + BARREL_STRIDE * i;
-            BarrelNow { state: body.b8(at + 1), burst: body.b16(at + 6) as i16 }
+            let at = part::barrel_state(0, i);
+            BarrelNow { state: body.b8(BarrelState::STATE.at(at)), burst: body.b16(BarrelState::ROUNDS_FIRED.at(at)) as i16 }
         })
         .collect()
 }

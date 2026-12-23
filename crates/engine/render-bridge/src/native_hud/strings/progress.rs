@@ -6,7 +6,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 
 use super::{Entry, StringCall};
 
-const LANGUAGE: u32 = 0x0047_ff38;
+use crate::native_hud::LANGUAGE;
 const VIEWPORT: u32 = 0x0048_5a92;
 
 // A rectangle and the NUL-terminated 32-bit units 0x1fa50 passes to

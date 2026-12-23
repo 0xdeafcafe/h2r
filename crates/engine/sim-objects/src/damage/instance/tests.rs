@@ -48,6 +48,7 @@ struct Fake {
     model: MovementModel,
     steps: DamageSteps,
     format: TagFormat,
+    omnipotent: bool,
 }
 
 impl Fake {
@@ -64,6 +65,7 @@ impl Fake {
             model: MovementModel::Halo2,
             steps: DamageSteps::default(),
             format: TagFormat::Halo2,
+            omnipotent: false,
         };
         // The record: tag 1, no pending marker, no source.
         f.write_u32(RECORD, 1);
@@ -82,6 +84,9 @@ impl Fake {
 }
 
 impl InstanceHost for Fake {
+    fn omnipotent(&self) -> bool {
+        self.omnipotent
+    }
     fn read_u8(&self, at: u32) -> u8 {
         self.mem.get(&at).copied().unwrap_or(0)
     }
@@ -250,6 +255,48 @@ fn a_report_with_bit_2_depletes_the_shield_and_the_notify_is_the_inverted_bit_7(
     with_info(&mut f, 5 | 0x80);
     run(&mut f, A);
     assert_eq!(f.calls[2], format!("deplete 0xe2000001 {:#x} 0x0", RECORD + rec::OWNER));
+}
+
+/// A record from a player (its owner word is a handle) that does not itself ask for the depletion.
+fn from_a_player(f: &mut Fake) {
+    with_info(f, 1);
+    f.write_u32(RECORD + rec::OWNER, 0xe000_0000);
+}
+
+#[test]
+fn the_omnipotent_cheat_depletes_what_a_player_hits_and_off_is_retail() {
+    let mut f = Fake::new();
+    f.omnipotent = true;
+    from_a_player(&mut f);
+    run(&mut f, A);
+    assert_eq!(f.calls[1], "shield_depleted 0xe2000001");
+    assert_eq!(f.calls[2], format!("deplete 0xe2000001 {:#x} 0x1", RECORD + rec::OWNER));
+    assert_eq!(f.read_u32(FRAME + frame::FLAGS) & flag::DEPLETED, flag::DEPLETED);
+
+    let mut f = Fake::new();
+    from_a_player(&mut f);
+    run(&mut f, A);
+    assert!(!f.calls.iter().any(|c| c.starts_with("shield_depleted")));
+}
+
+#[test]
+fn the_omnipotent_cheat_leaves_damage_with_no_player_behind_it_alone() {
+    let mut f = Fake::new();
+    f.omnipotent = true;
+    from_a_player(&mut f);
+    f.write_u32(RECORD + rec::OWNER, u32::MAX);
+    run(&mut f, A);
+    assert!(!f.calls.iter().any(|c| c.starts_with("shield_depleted")));
+}
+
+#[test]
+fn the_omnipotent_cheat_does_not_kill_what_cannot_die() {
+    let mut f = Fake::new();
+    f.omnipotent = true;
+    from_a_player(&mut f);
+    f.write_u16(body_of(A) + body::FLAGS, body::CANNOT_DIE);
+    run(&mut f, A);
+    assert!(!f.calls.iter().any(|c| c.starts_with("shield_depleted")));
 }
 
 #[test]

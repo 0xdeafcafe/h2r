@@ -528,7 +528,7 @@ The console can't name its frames, so it writes them module-relative
 (`perf::remote`, `h2prof 1`): `LocalState\profile.h2prof`. The Mac names
 them against the same build's `build/symbols/`: for `h2game.dll`, its
 exported `h2gen_module` table (each lifted function's guest address) and
-`.pdata` extents, with the names from `disc/ghidra-functions.tsv`; for
+`.pdata` extents, with the names from `disc/zword/functions.tsv`; for
 `h2uwp.exe`, the linker map. No PDB is needed.
 
 ```sh

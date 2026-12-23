@@ -24,7 +24,7 @@ pub const BUFFER_FROM_ESP: u32 = 8;
 /// own `+0x14`, set to -1, through `+0x10` pointing 0x100 below it.
 const PASS_WORD: u32 = 0x14;
 
-/// The shader draw's cache (`0x00016b90`, docs: `layer_pass::skip_holds`):
+/// The shader draw's cache (`0x00016b90`):
 /// the cached pass descriptor and implementation under the layer setup's
 /// context `0x00485b48`.
 pub const CACHED_DESCRIPTOR: u32 = 0x0048_5b48 + 0x20;

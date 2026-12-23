@@ -17,25 +17,94 @@
 //! written without a test, as retail does.
 
 use guest_layout::entry::GuestCall;
+use guest_layout::Off;
 
+use super::barrel::words;
 use super::NONE;
 use crate::callout::Callout;
-use crate::damage::guest::ZERO;
+use crate::damage::guest::IMAGE_ZERO;
+use crate::fields::Fields;
 
 /// `sub esp, 0x20` and three pushes.
 pub const FRAME: u32 = 0x2c;
-/// The players' array's pointer; the data at `+0x44`, records of `0x888` bytes.
-pub const PLAYERS: u32 = 0x004f_55f0;
-/// The other array's pointer (records of `0x3c` bytes at `+0x44`).
-pub const TARGETS: u32 = 0x0050_2418;
-/// `(eax: player, ecx: out)`, the player's aim vector.
-pub const PLAYER_AIM: u32 = 0x001f_e120;
-/// `(eax: out, ecx: vector)`, a vector perpendicular to `ecx` (`VECTOR_PERPENDICULAR`).
-pub const PERPENDICULAR: u32 = 0x0011_d000;
-/// `[45dfd8]`, the dot threshold and the position scale; `[45e2a8]` and `[45dbbc]`, the rotation's scales.
-pub const THRESHOLD: u32 = 0x0045_dfd8;
-pub const SCALE_A: u32 = 0x0045_e2a8;
-pub const SCALE_B: u32 = 0x0045_dbbc;
+
+/// The guest functions the aim source calls.
+pub mod callee {
+    /// `(eax: player, ecx: out)`, the player's aim vector.
+    pub const PLAYER_AIM: u32 = 0x001f_e120;
+    /// `(eax: out, ecx: vector)`, a vector perpendicular to `ecx` (`VECTOR_PERPENDICULAR`).
+    pub const PERPENDICULAR: u32 = 0x0011_d000;
+}
+
+/// The guest globals the aim source reads.
+pub mod global {
+    /// The players' array's pointer; the data at `+0x44`, records of `0x888` bytes.
+    pub const PLAYERS: u32 = 0x004f_55f0;
+    /// The other array's pointer (records of `0x3c` bytes at `+0x44`).
+    pub const TARGETS: u32 = 0x0050_2418;
+    /// `[45dfd8]`, the dot threshold and the position scale.
+    pub const THRESHOLD: u32 = 0x0045_dfd8;
+    /// `[45e2a8]`, the rotation's scale of the dot.
+    pub const SCALE_A: u32 = 0x0045_e2a8;
+    /// `[45dbbc]`, the rotation's scale of the cross product.
+    pub const SCALE_B: u32 = 0x0045_dbbc;
+}
+
+use callee::*;
+use global::*;
+
+guest_layout::layout! {
+    /// The aim source's frame (`esp` once its registers are pushed).
+    pub struct Frame: 0x2c {
+        /// Set to one in the two modes that answer.
+        ANSWERED answered @ 0x0f: u8,
+        /// The target's id, none unless the target is taken.
+        ID id @ 0x10: u32,
+        /// The cross product of the direction and the aim vector.
+        CROSS cross @ 0x14: [f32; 3],
+        /// The player's aim vector (`1fe120`).
+        AIM aim @ 0x20: [f32; 3],
+    }
+}
+
+guest_layout::layout! {
+    /// A player's record in the players' array, the fields the aim source
+    /// reads.
+    pub struct Player: 0x888 {
+        /// The aim mode: 4 answers with no target, 2 with the record's aim.
+        MODE mode @ 0x6fe: u16,
+        /// Whether the record's target is one of the other array's.
+        TARGET_KIND target_kind @ 0x722: u16,
+        /// The target's handle in the other array.
+        TARGET target @ 0x724: u32,
+        /// The point the aim goes at.
+        POINT point @ 0x79c: [f32; 3],
+        /// Whether the record stores its own direction.
+        HAS_DIRECTION has_direction @ 0x7a8: u8,
+        /// The stored direction's aim word.
+        DIRECTION_AIM direction_aim @ 0x7ac: u32,
+        /// The stored direction.
+        DIRECTION direction @ 0x7b0: [f32; 3],
+        /// The angle word the call passes back.
+        ANGLE angle @ 0x7bc: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A record in the other array.
+    pub struct Target: 0x3c {
+        /// The target's id.
+        ID id @ 0x20: u32,
+        /// A count that must be at least one for the id to be taken.
+        COUNT count @ 0x24: i16,
+    }
+}
+
+/// The array header's data pointer.
+const DATA: Off<u32> = Off::new(0x44);
+/// [`Player::MODE`]s.
+const MODE_NO_TARGET: u16 = 4;
+const MODE_AIMED: u16 = 2;
 
 /// The stack arguments: pointers, the first two written only when set.
 #[derive(Clone, Copy, Debug)]
@@ -49,31 +118,30 @@ pub struct Args {
 pub async fn aim_source<H: Callout>(h: &mut H, entry_esp: u32, player: u32, out: u32, reference: u32, a: Args) -> u8 {
     let s = entry_esp.wrapping_sub(FRAME);
     h.enter(s);
-    let at = |n: u32| s.wrapping_add(n);
-    let data = h.read_u32(h.read_u32(PLAYERS).wrapping_add(0x44));
-    let record = data.wrapping_add((player & 0xffff).wrapping_mul(0x888));
-    let mode = h.read_u16(record.wrapping_add(0x6fe));
+    let data = h.field(h.read_u32(PLAYERS), DATA);
+    let record = data.wrapping_add((player & 0xffff).wrapping_mul(Player::SIZE));
+    let mode = h.field(record, Player::MODE);
     let mut id = NONE;
     let mut result = 0u8;
-    h.write_u32(at(0x10), NONE);
-    if mode == 4 {
+    h.set_field(s, Frame::ID, NONE);
+    if mode == MODE_NO_TARGET {
         result = 1;
-        h.write_u8(at(0x0f), 1);
-    } else if mode == 2 {
+        h.set_field(s, Frame::ANSWERED, 1);
+    } else if mode == MODE_AIMED {
         result = 1;
-        h.write_u8(at(0x0f), 1);
-        if h.read_u16(record.wrapping_add(0x722)) == 1 {
-            let target = h.read_u32(record.wrapping_add(0x724));
+        h.set_field(s, Frame::ANSWERED, 1);
+        if h.field(record, Player::TARGET_KIND) == 1 {
+            let target = h.field(record, Player::TARGET);
             if target != NONE {
-                let base = h.read_u32(h.read_u32(TARGETS).wrapping_add(0x44));
-                let t = base.wrapping_add((target & 0xffff).wrapping_mul(0x3c));
-                if (h.read_u16(t.wrapping_add(0x24)) as i16) >= 1 {
-                    id = h.read_u32(t.wrapping_add(0x20));
+                let base = h.field(h.read_u32(TARGETS), DATA);
+                let t = base.wrapping_add((target & 0xffff).wrapping_mul(Target::SIZE));
+                if h.field(t, Target::COUNT) >= 1 {
+                    id = h.field(t, Target::ID);
                 }
             }
         }
         direction(h, s, player, out, reference, record, a).await;
-        let angle = h.read_u32(record.wrapping_add(0x7bc));
+        let angle = h.field(record, Player::ANGLE);
         h.write_u32(a.angle, angle);
     }
     if a.id != 0 {
@@ -84,26 +152,25 @@ pub async fn aim_source<H: Callout>(h: &mut H, entry_esp: u32, player: u32, out:
 
 /// The direction into `out` and, in mode 2, the turn toward the aim vector.
 async fn direction<H: Callout>(h: &mut H, s: u32, player: u32, out: u32, reference: u32, record: u32, a: Args) {
-    let at = |n: u32| s.wrapping_add(n);
-    if h.read_u8(record.wrapping_add(0x7a8)) != 0 {
+    if h.field(record, Player::HAS_DIRECTION) != 0 {
         for i in 0..3 {
-            let v = h.read_u32(record.wrapping_add(0x7b0 + 4 * i));
+            let v = h.element(record, words(Player::DIRECTION), i);
             h.write_u32(out.wrapping_add(4 * i), v);
         }
         if a.aim != 0 {
-            let v = h.read_u32(record.wrapping_add(0x7ac));
+            let v = h.field(record, Player::DIRECTION_AIM);
             h.write_u32(a.aim, v);
         }
     } else {
         for i in 0..3 {
-            let v = h.f32_at(record.wrapping_add(0x79c + 4 * i)) - h.f32_at(reference.wrapping_add(4 * i));
+            let v = h.element(record, Player::POINT, i) - h.f32_at(reference.wrapping_add(4 * i));
             h.put_f32(out.wrapping_add(4 * i), v);
         }
-        h.call("aim source normalise 30bf0", GuestCall::new(super::eye::NORMALIZE).eax(out)).await;
+        h.call("aim source normalise 30bf0", GuestCall::new(super::eye::callee::NORMALIZE).eax(out)).await;
     }
-    h.call("aim source player aim 1fe120", GuestCall::new(PLAYER_AIM).eax(player).ecx(at(0x20))).await;
+    h.call("aim source player aim 1fe120", GuestCall::new(PLAYER_AIM).eax(player).ecx(Frame::AIM.at(s))).await;
     let p = [h.f32_at(out), h.f32_at(out.wrapping_add(4)), h.f32_at(out.wrapping_add(8))];
-    let ax = [h.f32_at(at(0x20)), h.f32_at(at(0x24)), h.f32_at(at(0x28))];
+    let ax = h.field(s, Frame::AIM);
     let dot = p[2] * ax[2] + p[1] * ax[1] + p[0] * ax[0];
     let threshold = h.f32_at(THRESHOLD);
     // `comiss`, `jbe`: an unordered dot, or one at least the threshold, skips the turn.
@@ -114,37 +181,34 @@ async fn direction<H: Callout>(h: &mut H, s: u32, player: u32, out: u32, referen
 
 /// `30bf0` on the vector at `v`: the length it answers in `xmm0`.
 async fn normalise<H: Callout>(h: &mut H, v: u32) -> f32 {
-    let r = h.call("aim source normalise 30bf0", GuestCall::new(super::eye::NORMALIZE).eax(v)).await;
+    let r = h.call("aim source normalise 30bf0", GuestCall::new(super::eye::callee::NORMALIZE).eax(v)).await;
     f32::from_bits(r.xmm0 as u32)
 }
 
 /// The turn: the cross product of the direction and the aim vector (when it
 /// has length), the aim vector into `out` and a rotation about the cross.
 async fn turn<H: Callout>(h: &mut H, s: u32, out: u32, p: [f32; 3], a: [f32; 3]) {
-    let at = |n: u32| s.wrapping_add(n);
-    h.put_f32(at(0x14), p[2] * a[1] - p[1] * a[2]);
-    h.put_f32(at(0x18), p[0] * a[2] - p[2] * a[0]);
-    h.put_f32(at(0x1c), p[1] * a[0] - p[0] * a[1]);
+    h.set_field(s, Frame::CROSS, [p[2] * a[1] - p[1] * a[2], p[0] * a[2] - p[2] * a[0], p[1] * a[0] - p[0] * a[1]]);
     let mut usable = true;
-    let zero = h.f32_at(ZERO);
+    let zero = h.f32_at(IMAGE_ZERO);
     // `ucomiss`, `jp`: only an ordered zero length takes the perpendicular.
-    let length = normalise(h, at(0x14)).await;
+    let length = normalise(h, Frame::CROSS.at(s)).await;
     if length == zero {
-        h.call("aim source perpendicular 11d000", GuestCall::new(PERPENDICULAR).eax(at(0x14)).ecx(at(0x20))).await;
-        let length = normalise(h, at(0x14)).await;
+        h.call("aim source perpendicular 11d000", GuestCall::new(PERPENDICULAR).eax(Frame::CROSS.at(s)).ecx(Frame::AIM.at(s))).await;
+        let length = normalise(h, Frame::CROSS.at(s)).await;
         if length == zero {
             usable = false;
         }
     }
     // The aim vector replaces the direction whether or not the cross was usable.
     for i in 0..3 {
-        let v = h.read_u32(at(0x20 + 4 * i));
+        let v = h.element(s, words(Frame::AIM), i);
         h.write_u32(out.wrapping_add(4 * i), v);
     }
     if !usable {
         return;
     }
-    let n = [h.f32_at(at(0x14)), h.f32_at(at(0x18)), h.f32_at(at(0x1c))];
+    let n = h.field(s, Frame::CROSS);
     // The direction is now the aim vector.
     let p = [h.f32_at(out), h.f32_at(out.wrapping_add(4)), h.f32_at(out.wrapping_add(8))];
     let c = h.f32_at(THRESHOLD);

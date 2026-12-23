@@ -322,7 +322,7 @@ enum Slots {
 
 /// The stencil test and write the layer's draws take on the D3D path, as
 /// the device holds them when the native pass is asked for, and the
-/// sections the game draws in its mode 2 (`skip::StencilPlan::marked`):
+/// sections the game draws in its mode 2 (`frame_scene::PartFlags::STENCIL_MARK`):
 /// the same state with reference [`PassStencil::MARK`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PassStencil {

@@ -88,24 +88,6 @@ impl Tier {
     }
 }
 
-/// Whether the bake fits its sources to the retail lightmap first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Calibrate {
-    #[default]
-    Retail,
-    None,
-}
-
-impl Calibrate {
-    pub fn name(self) -> &'static str {
-        match self {
-            Calibrate::Retail => "retail",
-            Calibrate::None => "none",
-        }
-    }
-}
-
 /// A BSP's recipe, every field resolved.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Recipe {
@@ -118,14 +100,9 @@ pub struct Recipe {
     pub shade_density: u8,
     /// The sun disc's angular radius, in degrees.
     pub sun_radius_deg: f32,
-    /// What the sky's fitted radiance is multiplied by.
+    /// Multiplier for the authored sky radiance.
     pub sky_gain: f32,
-    /// What the fitted fill is multiplied by before the bake adds it to
-    /// each texel's `ambient` (`light_bake::page_fill`).
-    pub fill: f32,
-    pub calibrate: Calibrate,
-    /// The tier the CLI bakes at when it is given none. A player's first
-    /// bake is Standard whatever this says; the queue then bakes it.
+    /// The bake tier the CLI selects when `--tier` is omitted.
     pub tier: Tier,
     /// Final's target texels per metre for the repacked charts
     /// (gpu-lightmaps.md, "Repacked charts"): each chart is drawn at this
@@ -144,16 +121,13 @@ impl Recipe {
 }
 
 impl Default for Recipe {
-    /// The built-in item's recipe ("Risks and decisions": 2x, fitted with
-    /// the fill, Final; the sun disc `light_bake::sun::DISC_DEGREES`).
+    /// The built-in recipe for custom maps.
     fn default() -> Self {
         Self {
             density: 2,
             shade_density: 1,
             sun_radius_deg: 2.0,
             sky_gain: 1.0,
-            fill: 1.0,
-            calibrate: Calibrate::Retail,
             tier: Tier::Final,
             texels_per_metre: None,
         }
@@ -174,10 +148,6 @@ pub struct RecipeDoc {
     pub sun_radius_deg: Option<f32>,
     #[serde(default)]
     pub sky_gain: Option<f32>,
-    #[serde(default)]
-    pub fill: Option<f32>,
-    #[serde(default)]
-    pub calibrate: Option<Calibrate>,
     #[serde(default)]
     pub tier: Option<Tier>,
     #[serde(default)]
@@ -222,12 +192,10 @@ impl RecipeDoc {
         {
             return Err(format!("texels_per_metre must be above 0, not {t}"));
         }
-        for (name, v) in [("sky_gain", self.sky_gain), ("fill", self.fill)] {
-            if let Some(v) = v
-                && !(v.is_finite() && v >= 0.0)
-            {
-                return Err(format!("{name} must be a number not below 0, not {v}"));
-            }
+        if let Some(v) = self.sky_gain
+            && !(v.is_finite() && v >= 0.0)
+        {
+            return Err(format!("sky_gain must be a number not below 0, not {v}"));
         }
         Ok(())
     }
@@ -245,12 +213,6 @@ impl RecipeDoc {
         }
         if let Some(v) = self.sky_gain {
             recipe.sky_gain = v;
-        }
-        if let Some(v) = self.fill {
-            recipe.fill = v;
-        }
-        if let Some(v) = self.calibrate {
-            recipe.calibrate = v;
         }
         if let Some(v) = self.tier {
             recipe.tier = v;
@@ -379,10 +341,9 @@ pub fn state_hash(s: &StateInputs) -> Sha256 {
     }
     let r = s.recipe;
     h.update(&[r.density, r.shade_density]);
-    for v in [r.sun_radius_deg, r.sky_gain, r.fill] {
+    for v in [r.sun_radius_deg, r.sky_gain] {
         h.update(&v.to_bits().to_le_bytes());
     }
-    h.update(r.calibrate.name().as_bytes());
     // 0 is the default: the pages filled.
     h.update(&r.texels_per_metre.unwrap_or(0.0).to_bits().to_le_bytes());
     h.update(&(s.lights.len() as u64).to_le_bytes());
@@ -392,19 +353,6 @@ pub fn state_hash(s: &StateInputs) -> Sha256 {
         h.update(&(bytes.len() as u64).to_le_bytes());
         h.update(bytes);
     }
-    h.finish()
-}
-
-/// The state hash of a bake fitted to a level's own lighting (a converted
-/// level's imported bundle, gpu-lightmaps.md "Other games"): the BSP's
-/// [`state_hash`] with the state of the bundle it is fitted to, so a new
-/// import makes the bake stale. The bake and the game's loader both take
-/// it here.
-pub fn fitted_state(base: Sha256, fitted_to: Sha256) -> Sha256 {
-    let mut h = Hasher::default();
-    h.update(b"h2lm-fitted-1");
-    h.update(&base.0);
-    h.update(&fitted_to.0);
     h.finish()
 }
 

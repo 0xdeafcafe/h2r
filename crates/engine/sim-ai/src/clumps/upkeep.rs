@@ -6,6 +6,7 @@
 //! record's address, which names the same slot. The object marks are the guest's: the stamp
 //! `[0x4de2fc]`, the flag byte `[0x4de2f8]` and the table at `0x4de300`, one dword an object slot.
 
+use sim_core::crt_qsort;
 use sim_objects::marks::{self, Marks};
 use sim_world::Handle;
 
@@ -734,7 +735,8 @@ pub async fn f269580(cx: &mut AiCx<'_>, dest: u32, src: u32) {
 }
 
 /// `269da0` (stack 0 and 1 two candidates): the order of the candidates `269870` sorts: the larger score word
-/// (`+8`) first; of equal scores the one with a prop (`+0xc`) after one with none.
+/// (`+8`) first. For equal scores an existing prop (`+0xc`) comes before none.
+/// With both present or both absent the comparator returns +1 in either order.
 pub fn f269da0(a: &[u32; 4], b: &[u32; 4]) -> i32 {
     let (x, y) = (a[2] as u16 as i16, b[2] as u16 as i16);
     if x > y {
@@ -952,120 +954,6 @@ async fn change_kind(cx: &mut AiCx<'_>, prop: u32, kind: i16) {
         }
     }
     l2::prop_mut(cx.ai, prop).set_o2(kind);
-}
-
-/// The C runtime's `qsort` (`0x321460`: the median-of-three quicksort with an explicit stack, partitions of at most
-/// 8 left to a selection sort that moves the largest to the end): the same comparisons and swaps, so the same
-/// order where `cmp` ties. Not stable.
-pub(crate) fn crt_qsort<T>(v: &mut [T], cmp: &dyn Fn(&T, &T) -> i32) {
-    const CUTOFF: usize = 8;
-    if v.len() < 2 {
-        return;
-    }
-    let mut stack: Vec<(usize, usize)> = Vec::new();
-    let (mut lo, mut hi) = (0usize, v.len() - 1);
-    loop {
-        let size = hi - lo + 1;
-        if size <= CUTOFF {
-            short_sort(v, lo, hi, cmp);
-        } else {
-            let mut mid = lo + size / 2;
-            if cmp(&v[lo], &v[mid]) > 0 {
-                v.swap(lo, mid);
-            }
-            if cmp(&v[lo], &v[hi]) > 0 {
-                v.swap(lo, hi);
-            }
-            if cmp(&v[mid], &v[hi]) > 0 {
-                v.swap(mid, hi);
-            }
-            let mut loguy = lo;
-            let mut higuy = hi as isize;
-            loop {
-                if mid > loguy {
-                    loop {
-                        loguy += 1;
-                        if !(loguy < mid && cmp(&v[loguy], &v[mid]) <= 0) {
-                            break;
-                        }
-                    }
-                }
-                if mid <= loguy {
-                    loop {
-                        loguy += 1;
-                        if !(loguy <= hi && cmp(&v[loguy], &v[mid]) <= 0) {
-                            break;
-                        }
-                    }
-                }
-                loop {
-                    higuy -= 1;
-                    if !(higuy > mid as isize && cmp(&v[higuy as usize], &v[mid]) > 0) {
-                        break;
-                    }
-                }
-                if higuy < loguy as isize {
-                    break;
-                }
-                v.swap(loguy, higuy as usize);
-                if mid as isize == higuy {
-                    mid = loguy;
-                }
-            }
-            higuy += 1;
-            if (mid as isize) < higuy {
-                loop {
-                    higuy -= 1;
-                    if !(higuy > mid as isize && cmp(&v[higuy as usize], &v[mid]) == 0) {
-                        break;
-                    }
-                }
-            }
-            if mid as isize >= higuy {
-                loop {
-                    higuy -= 1;
-                    if !(higuy > lo as isize && cmp(&v[higuy as usize], &v[mid]) == 0) {
-                        break;
-                    }
-                }
-            }
-            if higuy - lo as isize >= hi as isize - loguy as isize {
-                if (lo as isize) < higuy {
-                    stack.push((lo, higuy as usize));
-                }
-                if loguy < hi {
-                    lo = loguy;
-                    continue;
-                }
-            } else {
-                if loguy < hi {
-                    stack.push((loguy, hi));
-                }
-                if (lo as isize) < higuy {
-                    hi = higuy as usize;
-                    continue;
-                }
-            }
-        }
-        match stack.pop() {
-            Some((l, h)) => (lo, hi) = (l, h),
-            None => return,
-        }
-    }
-}
-
-/// `qsort`'s selection sort over `lo..=hi`: the last largest swapped to the end, the end moved in.
-fn short_sort<T>(v: &mut [T], lo: usize, mut hi: usize, cmp: &dyn Fn(&T, &T) -> i32) {
-    while hi > lo {
-        let mut max = lo;
-        for p in lo + 1..=hi {
-            if cmp(&v[p], &v[max]) > 0 {
-                max = p;
-            }
-        }
-        v.swap(max, hi);
-        hi -= 1;
-    }
 }
 
 /// The word `w` of the cluster mask as `269b56` tests it: `test [esp+eax*4+34h]`, no bounds. The mask

@@ -211,7 +211,10 @@ mod arguments {
 
     #[test]
     fn lightmaps_only_is_a_switch_that_reads_no_other_argument() {
-        let a = parse(&s(&["--map", "guardian", "--lightmaps-only"])).unwrap();
+        let a = parse(&s(&["--map", "guardian", "--lightmaps-only", "--data", "/data"])).unwrap();
+        assert_eq!(a.maps, ["guardian"]);
+        assert_eq!(a.data, Some("/data".into()));
+        assert_eq!(a.iso, None);
         assert!(a.lightmaps_only && !a.force && !a.dry_run);
         assert!(!parse(&s(&["--map", "guardian"])).unwrap().lightmaps_only);
     }

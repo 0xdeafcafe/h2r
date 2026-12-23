@@ -2,8 +2,7 @@
 //! ([`frame_scene::LayerInputs`]), read when the draw begins
 //! (docs/engine/frame-scene/frame-scene.md, slice 4).
 //!
-//! Research points (Code, `h2 disasm`; the evaluator of record is the
-//! port `engine::render_loop::world_registers`):
+//! Guest code traced with `h2 disasm` provides the following inputs.
 //!
 //! - `0x000132d0` copies the view's `0x298` bytes to the render context
 //!   `0x00485600` at each view's begin; the material block `0x00485768`

@@ -31,19 +31,19 @@ mod objects;
 use mesh::{append_triangles, vertex_run};
 pub(in crate::lighting) use mesh::ClusterLookup;
 
-pub(super) struct Inputs {
-    pub pages: Vec<Page>,
+pub(super) struct Inputs<M = Mip> {
+    pub pages: Vec<Page<M>>,
     pub vertices: Vec<VertexRun>,
     pub warnings: Vec<String>,
 }
 
-pub(super) struct Page {
+pub(super) struct Page<M> {
     pub group: usize,
     pub image: usize,
     /// The group's palette of a P8 page; `None` for a colour page.
     pub palette: Option<usize>,
     pub triangles: Vec<Triangle>,
-    pub mips: Vec<Mip>,
+    pub mips: Vec<M>,
 }
 
 pub(super) struct Mip {
@@ -159,15 +159,8 @@ fn page_key(r: &LightmapRenderInfo) -> Result<Option<PageKey>> {
     }))
 }
 
-/// A page's levels: a P8 page expanded through `palette`, a colour page
-/// (`Rgb565`, `Argb8888`, `Xrgb8888`: the converted Halo 1 pages) as it
-/// decodes. A P8 page with no palette, or a colour page with one, is
-/// refused: the render info and the bitmap disagree.
-fn mips(
-    image: &tags::Image,
-    palette: Option<&[u32; 256]>,
-    files: &mut ResourceFiles,
-) -> Result<Vec<Mip>> {
+/// The render info and bitmap must agree even when only reading the grid.
+fn check_page(image: &tags::Image, palette: Option<&[u32; 256]>) -> Result<()> {
     use PixelFormat as F;
     ensure!(image.kind == TextureKind::D2, "expected a 2D lightmap");
     match (image.format, palette) {
@@ -178,6 +171,26 @@ fn mips(
         }
         (f, _) => anyhow::bail!("unsupported lightmap format {f:?}"),
     }
+    Ok(())
+}
+
+/// The offline bake uses the chart dimensions, including any stored lower mip.
+pub(super) fn grids(
+    image: &tags::Image,
+    palette: Option<&[u32; 256]>,
+    files: &mut ResourceFiles,
+) -> Result<Vec<gfx::texture::LevelLayout>> {
+    check_page(image, palette)?;
+    Ok(assets::bitmap::base_image_layout(image, files)?.levels)
+}
+
+/// The split needs every stored colour and alpha, including palette expansion.
+pub(super) fn mips(
+    image: &tags::Image,
+    palette: Option<&[u32; 256]>,
+    files: &mut ResourceFiles,
+) -> Result<Vec<Mip>> {
+    check_page(image, palette)?;
     let chain = assets::decode_image(image, files)?;
     ensure!(
         chain.size_matches() && chain.lod == 0,
@@ -216,14 +229,15 @@ fn mips(
         .collect()
 }
 
-pub(super) fn load<R: Read + Seek>(
+pub(super) fn load<R: Read + Seek, M>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     bsp: &StructureRender,
     ltmp: TagId,
     selected_clusters: &[bool],
     scenery: &[Scenery],
-) -> Result<Inputs> {
+    read_levels: impl Fn(&tags::Image, Option<&[u32; 256]>, &mut ResourceFiles) -> Result<Vec<M>>,
+) -> Result<Inputs<M>> {
     ensure!(
         selected_clusters.len() == bsp.clusters.len(),
         "sky/cluster count mismatch"
@@ -393,7 +407,7 @@ pub(super) fn load<R: Read + Seek>(
         let entries = palette
             .map(|p| group.palettes.get(p).context("lightmap palette out of range"))
             .transpose()?;
-        let levels = mips(
+        let levels = read_levels(
             bitmap
                 .images
                 .get(image)
@@ -421,14 +435,14 @@ pub(super) fn placed_position(inst: &InstancedGeometryInstance, local: [f32; 3])
     std::array::from_fn(|i| inst.position[i] + rotated[i])
 }
 
-fn append_instances(
+fn append_instances<M>(
     bsp: &StructureRender,
     sections: &StructureSections,
     group: &LightmapGroup,
     raw: &mut dyn RawSource,
     buckets: &mut [Bucket],
     charts: &mut BTreeMap<PageKey, Vec<Triangle>>,
-    inputs: &mut Inputs,
+    inputs: &mut Inputs<M>,
     next_chart: &mut u32,
     unnormalled: &mut usize,
     selected: &dyn Fn([f32; 3]) -> bool,
@@ -641,6 +655,11 @@ mod tests {
         palette[1] = 0xa1b2_c3d4;
         palette[2] = 0x1020_3040;
         let levels = mips(&image, Some(&palette), &mut files).unwrap();
+        let layout = grids(&image, Some(&palette), &mut files).unwrap();
+        assert_eq!(layout.len(), levels.len());
+        for (grid, mip) in layout.iter().zip(&levels) {
+            assert_eq!((grid.level, grid.width, grid.height), (mip.level, mip.width, mip.height));
+        }
         assert_eq!(levels.len(), 2);
         assert_eq!(levels[0].retail[1], [0xb2, 0xc3, 0xd4]);
         assert_eq!(levels[0].alpha[1], 0xa1);
@@ -657,6 +676,7 @@ mod tests {
         );
         // A P8 page bound with palette -1 disagrees with its bitmap.
         assert!(mips(&image, None, &mut files).is_err());
+        assert!(grids(&image, None, &mut files).is_err());
     }
 
     /// The converted Halo 1 pages are colour pages, bound with palette -1:
@@ -714,5 +734,6 @@ mod tests {
         assert_eq!(levels[0].retail, [[0x10, 0x20, 0x30]; 4]);
         assert_eq!(levels[0].alpha, [0xff; 4]);
         assert!(mips(&image, Some(&[0; 256]), &mut files).is_err());
+        assert!(grids(&image, Some(&[0; 256]), &mut files).is_err());
     }
 }

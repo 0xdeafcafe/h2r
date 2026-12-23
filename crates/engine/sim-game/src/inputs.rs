@@ -22,6 +22,8 @@ pub struct Inputs {
     pub results: Option<Results>,
     /// Row 22's clock, constants and flags.
     pub save: Option<Save>,
+    /// The cheats of the tick ([`crate::cheats::active`] when the crossing read the game).
+    pub cheats: crate::cheats::Cheats,
 }
 
 /// What row 7 reads from the players and the network.

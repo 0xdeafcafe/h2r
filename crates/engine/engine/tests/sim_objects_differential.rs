@@ -3077,13 +3077,7 @@ impl ::sim_objects::item::ItemHost for TypedVehicle<'_> {
     fn definition(&self, datum: guest_layout::Datum) -> ::sim_objects::item::Definition {
         let tags = self.u32(points::TAG_ENTRIES.base);
         let d = self.u32(tags + ((datum.raw() & 0xffff) << 4) + 8);
-        ::sim_objects::item::Definition {
-            address: d,
-            flags_bc: self.u32(d + 0xbc),
-            weight: self.u32(d + 0x104) as i32,
-            effect: self.u32(d + 0x110),
-            deleted: self.u32(d + 0x128),
-        }
+        ::sim_objects::item::Definition::read(d, |at| self.u32(at))
     }
     fn network_mode(&self) -> u8 {
         self.g.u8(self.u32(points::GAME_GLOBALS.base) + 0xc).unwrap()
@@ -3091,11 +3085,11 @@ impl ::sim_objects::item::ItemHost for TypedVehicle<'_> {
     async fn ground_test(&mut self, body: &mut ::sim_objects::ObjectRecord, a: u8, b: i16) -> bool {
         self.al(body, 0x184000, [Some(u32::from(a)), Some(i32::from(b) as u32), None, None, None, None], &[])
     }
-    async fn lookup(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32) -> u32 {
-        self.call(Some(body), 0xbadc0, [Some(holder), None, None, None, None, None], &[u32::MAX]).0
+    async fn lookup(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32, edx: u32) -> (u32, u32) {
+        self.call(Some(body), 0xbadc0, [Some(holder), None, Some(edx), None, None, None], &[u32::MAX])
     }
-    async fn node_matrices(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32, node: u8) -> u32 {
-        self.call(Some(body), 0xb8bd0, [Some(holder), None, None, None, None, None], &[u32::from(node)]).0
+    async fn node_matrices(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32, node: u32) -> u32 {
+        self.call(Some(body), 0xb8bd0, [Some(holder), None, None, None, None, None], &[node]).0
     }
     async fn transform(&mut self, body: &mut ::sim_objects::ObjectRecord, matrix: u32) -> u32 {
         let at = self.body_addr + 0x140;

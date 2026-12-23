@@ -205,8 +205,7 @@ pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Cand
         }
         let parent = cx.obj(unit).field(foreign::OBJECT_14);
         if parent != NONE {
-            let carrier = x::obj::fbaf40(cx, parent).await;
-            let ridden = if cx.obj(carrier).kind == 1 { carrier } else { parent };
+            let ridden = crate::top_tail::ai_get_root_vehicle(cx, parent);
             if ridden == cx.actor(actor).o26c() {
                 continue;
             }

@@ -14,51 +14,34 @@
 //! all null but for what `0x0020a1a0` writes at startup ([`castable`]). A
 //! pair it lacks calls address 0 (b30's first fault: a Halo 1 string literal
 //! where Halo 2's `vehicle_load_magic` wants a `unit_seat_mapping`).
+use crate::vm::{Cast, HsType, classify};
 use crate::{Catalog, Result, Scenario};
 
 /// Type indices the casts name (Halo 2's type table, `0x0046ff00`).
 pub mod types {
-    pub const PASSTHROUGH: u16 = 3;
-    pub const VOID: u16 = 4;
-    pub const BOOLEAN: u16 = 5;
-    pub const REAL: u16 = 6;
-    pub const SHORT: u16 = 7;
-    pub const LONG: u16 = 8;
-    pub const STRING: u16 = 9;
-    pub const AI: u16 = 19;
-    pub const OBJECT_LIST: u16 = 31;
-    pub const GAME_DIFFICULTY: u16 = 44;
-    pub const NETWORK_EVENT: u16 = 49;
-    pub const OBJECT: u16 = 50;
-    pub const SCENERY: u16 = 55;
-    pub const OBJECT_NAME: u16 = 56;
-    pub const SCENERY_NAME: u16 = 61;
-    /// Types in the table (`62`).
-    pub const COUNT: u16 = 62;
+    use crate::vm::HsType;
+
+    pub const PASSTHROUGH: u16 = HsType::PASSTHROUGH.0;
+    pub const VOID: u16 = HsType::VOID.0;
+    pub const BOOLEAN: u16 = HsType::BOOLEAN.0;
+    pub const REAL: u16 = HsType::REAL.0;
+    pub const SHORT: u16 = HsType::SHORT.0;
+    pub const LONG: u16 = HsType::LONG.0;
+    pub const STRING: u16 = HsType::STRING.0;
+    pub const AI: u16 = HsType::AI.0;
+    pub const OBJECT_LIST: u16 = HsType::OBJECT_LIST.0;
+    pub const GAME_DIFFICULTY: u16 = HsType::FIRST_ENUM.0;
+    pub const NETWORK_EVENT: u16 = HsType::LAST_ENUM.0;
+    pub const OBJECT: u16 = HsType::OBJECT.0;
+    pub const SCENERY: u16 = HsType::LAST_OBJECT.0;
+    pub const OBJECT_NAME: u16 = HsType::FIRST_OBJECT_NAME.0;
+    pub const SCENERY_NAME: u16 = HsType::LAST_OBJECT_NAME.0;
+    pub const COUNT: u16 = HsType::COUNT;
 }
 
 /// Whether the retail interpreter can convert a `from` value to `to`.
 pub fn castable(to: u16, from: u16) -> bool {
-    use types::*;
-    let objects = OBJECT..=SCENERY;
-    let names = OBJECT_NAME..=SCENERY_NAME;
-    if from == to || from == PASSTHROUGH || names.contains(&to) {
-        return true;
-    }
-    // An object type takes any value: a name through `0x000bb760`, anything
-    // else unchanged (`0x0020a2a7`..`0x0020a2bf`).
-    if objects.contains(&to) {
-        return true;
-    }
-    match to {
-        VOID => (BOOLEAN..COUNT).contains(&from),
-        BOOLEAN => matches!(from, REAL | SHORT | LONG | STRING),
-        REAL => matches!(from, SHORT | LONG) || (GAME_DIFFICULTY..=NETWORK_EVENT).contains(&from),
-        SHORT => matches!(from, REAL | LONG),
-        LONG => matches!(from, REAL | SHORT),
-        OBJECT_LIST => from == AI || objects.contains(&from) || names.contains(&from),
-        _ => false,
-    }
+    classify(HsType(from), HsType(to)) != Cast::Invalid
 }
 
 /// A node whose value the retail interpreter cannot convert, or a call it

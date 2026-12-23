@@ -76,7 +76,7 @@ refusing and comparing arms. Marked so far:
 | `RASTERIZER_INITIALIZE`, `BOOT_DISPLAY_ONCE`, `RASTERIZER_DISPOSE` and the eleven under them (`0x12560`, `0x12420`, `0x141c0`; [d3d-entries.md](../../engine/render-bridge/guest-entries.md#start-up-and-shutdown)) | `rasterizer` (`crates/engine/render-bridge/src/rasterizer.rs`) | no device to make or free: the bodies write what the game reads and call only the game functions they declare with `calls_guest`; no arm runs a body |
 | `OBJECT_CARRIER`, `GAME_SECONDS_TO_TICKS`, `BIPED_ANIMATION_KIND`, `BIPED_AIRBORNE_TEST`, `SCENERY_UPDATE`, `DEVICE_UPDATE`, `PROJECTILE_UPDATE`, `PROJECTILE_STEP`, `UNIT_ANIMATION_STATE`, `EFFECT_CULLED`, `EFFECT_DELETE`, `EFFECT_PART_CREATE`, `AIM_ASSIST_PARAMS` | `sim-native` typed entries (`sim_biped_leaves`, `sim_scenery`, `sim_device`, `sim_projectile`, `sim_units/anim`, `sim_effect_bodies`, `sim_effects_parts`, `present`) | typed Rust over callouts; no arm runs a body. Each module's `GUEST_CALLS` declares what it calls out to |
 | the weapon leaf queries (`WEAPON_DEF_FLAG_3` to `WEAPON_BARREL_EFFECT`, 16 points from `0x100f00` to `0x1029d0`, and `GAME_STATE_TEST` `0x159d40`) and the damage section queries (`DAMAGE_INFO` to `DAMAGE_ANY_SET`, 8 points from `0xd5260` to `0xd74b0`), and the placement re-create pass `OBJECT_PLACEMENTS_RESPAWN` (`0xd5640`) | `sim-native` typed entries (`sim_weapon_leaves`, `sim_damage_leaves`, `sim_placement_respawn`) | each leaf reads guest memory and answers `eax`; none calls the guest. `sim_damage_update` and `sim_damage_appliers` run `d5b60` as a Rust function, so no list declares it. The re-create pass runs the leaves `d58a0`, `d5990`, `d59f0` as functions and calls `bf380`, `18e470` and `bf0f0`, declared with `calls_guest_slice` |
-| the pool initialisers `LIGHTS_INITIALIZE` (`0xbffa0`), `EFFECTS_INITIALIZE` (`0x175b50`) and `PARTICLES_INITIALIZE` (`0x173de0`) | `sim-native` typed entries (`sim_pool_setup`; [effects-parts.md](../../engine/sim-effects/effects-parts.md#pool-setup)) | each array is laid out in Rust; the allocator `0x124700` (reached through its vtable), `0x163ba0` and `0x1cabc0` are declared with `calls_guest_slice`. `0x175b50` runs `0x173de0`'s body in Rust in place of its tail jump |
+| the pool initialisers `LIGHTS_INITIALIZE` (`0xbffa0`), `EFFECTS_INITIALIZE` (`0x175b50`) and `PARTICLES_INITIALIZE` (`0x173de0`) | `sim-native` typed entries (`sim_pool_setup`; [effects-parts.md](../../engine/sim-effects/effects-parts.md#pool-setup)) | each array is laid out in Rust; the allocator `0x124700` (reached through its vtable) and `0x163ba0` run in Rust, as does the lights' `0x1cabc0` (`guest_layout::game_state::cluster`); `0x11c9c0` and `0x296270` are declared with `calls_guest_slice` for another allocator or an unmodelled format. `0x175b50` runs `0x173de0`'s body in Rust in place of its tail jump |
 | the barrel fire's callees (`WEAPON_HELD_BY` `0x101f20`, `WEAPON_OWNER`, `WEAPON_IN_HANDS`, `WEAPON_ENTRY_SHAPE`, `WEAPON_SEAT_TEST`, `WEAPON_START_EFFECT`, `WEAPON_HOLDER_EFFECT`, `WEAPON_SPREAD_ROTATE`, `WEAPON_SET_STATE`, `WEAPON_SHOT_RECORD`, `BARREL_PROJECTILE`, `OBJECT_SUPPORT_VELOCITY`) | `sim-native` typed entries (`sim_weapon_fire`) | typed Rust over the guest memory; the unported callees they call are declared in the module's `GUEST_CALLS`, and the typed ones are reached through their hooks, so they are not listed |
 | the weapon barrel and magazine writers (`WEAPON_BARREL_MARK_4` to `WEAPON_MAGAZINE_BEGIN`, 5 points from `0x100390` to `0x102cc0`) and the damage appliers `DAMAGE_SHIELD_DEPLETED` (`0xd6a70`), `DAMAGE_DESTROYED` (`0xd6bc0`), `DAMAGE_CHILDREN_DETACHED` (`0xd6b60`), `DAMAGE_UNIT_DESTROYED` (`0xe6460`) | `sim-native` typed entries (`sim_weapon_writers`, `sim_damage_appliers`) | typed Rust over the body's typed part; each module's `GUEST_CALLS` declares the callees still lifted (`0x1008f0`, `0x1058b0`, `0x105a80`, `0x1039a0`, `0x100b80`, `0xa7cd0`; `0x176780`, `0xba7f0`, `0xd6800`, `0xb8540`, `0x108fd0`, `0xb9dd0`, `0x1e0fe0`) |
 | the guest's scene-pass list builders: `RENDER_SCENE_PASSES`, `RENDER_LIGHT_PASSES`, `SCENE_ITEMS`, `LAYER_DRAW`, `LAYER_ENTRIES`, `LAYER_BUILD`, `WORLD_GEOMETRY_BUILD`, and the present's disc-error picture blit `RENDER_PRESENT_BLIT` `0x13d80` (`render_unreached::LIST_BUILDERS`) | `render-list-builders-gone` (`render_bridge::render_unreached`, registered in every profile) | the Rust frame builds the world, object and transparent lists itself ([native-renderer.md](../../engine/native-render/native-renderer.md#render-front-end-plan)) and never calls the guest's scene passes, so no profile reaches the bodies; declared with `replaces_guest_at`. The blit's only caller is the present `0x13f10`, which Rust makes in every profile and whose picture `render_frame::publish` places natively. `RENDER_GAME_VIEW` and `SCENE_TRANSPARENTS` have exposed interior sites and are not in the list |
@@ -84,7 +84,7 @@ refusing and comparing arms. Marked so far:
 | `LAYER_END` (`0x445d0`) | `cache-flush` (`render_bridge::cache_flush`) | the Rust body handles its four guest callouts with runner continuations, retaining the callee roots without registering the retail return PCs as image resumes |
 | `OBJECT_TRANSFORM_COMPOSE`, `OBJECT_ROOT_TRANSFORM`, `OBJECT_POSE_MATRIX`, `SIM_MARKER_TRANSFORMS` (where no subsystem body owns the point) | `sim-native`, `ENTRIES` (`crates/engine/sim-bridge/src/sim_native.rs`) | the Rust answers every call and the entries have no resume site; `engine/tests/sim_native_differential.rs` checks each against the lifted body, so nothing compares at run time |
 | the animation group: the pose bodies `UNIT_AIM_UPDATE`, `FIRST_PERSON_FILTER_UPDATE` and the 113 manager and graph rows (`manager::bodies`, the named graph lookup `1dd560` included) | `sim-native` (`sim_native.rs`, `install_anim_bodies`) | every row answers from Rust, names no resume site and continues after a guest callee in a runner continuation (`port_callout::finish`); the marker lookup `b8d30` is whole in Rust (its parent resolver `b8ca0` and test `10cf50` included), so no row and no marker segment returns into left-out text |
-| `SIM_UNIT_POSE` (`0x112070`), `UNIT_AFTER_ROOT` (`0x112dc0`) | `pose slots, scenery after root, crate: typed` (`sim_bridge::sim_poses_crate`) | typed entries marked `replaces_guest` over `sim_objects::unit_slots`; every callee a guest call declared in `unit_slots::GUEST_CALLS`, no resume site |
+| `SIM_UNIT_POSE` (`0x112070`), `UNIT_AFTER_ROOT` (`0x112dc0`) | `pose slots, scenery after root, crate: typed` (`sim_bridge::sim_poses_crate`) | typed entries marked `replaces_guest` over `sim_objects::unit_slots`; every guest call declared in `unit_slots::GUEST_CALLS` (its animation operations run as Rust), no resume site |
 | `UNIT_AIM_UPDATE`, `FIRST_PERSON_POSE_UPDATE`, `FIRST_PERSON_FILTER_UPDATE` | `sim-native` and `native-simulation-physics` (`sim_native.rs`, `sim_physics.rs`) | the Rust calls the declared guest helpers and finishes through runner continuations. The retail PCs select Rust segments and are covered by the physics and animation differentials |
 | The nine effect ports, including decal root and lifetime, contrail release, particle birth, system update and the event step | `sim-native` (`crates/engine/sim-bridge/src/sim_effects.rs`) | the ports finish guest callouts through runner continuations. The unlink hands the freed slot to datum delete (`0x16ba40`) by a declared tail jump. `engine/tests/sim_effects_differential.rs` checks the ports against the original |
 | `EFFECT_NEXT_EVENT`, `EFFECT_START_EVENT`, `EFFECT_EVENT_BEAMS` (`0x179190`, `0x1782a0`, `0x17add0`) | `effect-events` (`crates/engine/sim-bridge/src/sim_effect_events.rs`) | typed over guest memory by `sim_effects::event`; no guest call, the bodies are replaced |
@@ -265,7 +265,7 @@ answer before a range such as the D3D code is cut:
 h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 ```
 
-`H2_REPLACED_OUT=<file> cargo xtask test --disc -p boot -- --ignored the_replaced_list_is_written_for_the_prune_report` writes the plan's replaced list in the form `--replaced` reads.
+`H2_REPLACED_OUT=<file> cargo xtask test --disc -p boot -E 'test(the_replaced_list_is_written_for_the_prune_report)'` writes the plan's replaced list in the form `--replaced` reads.
 
 | Row | Fields |
 |---|---|
@@ -565,34 +565,26 @@ Results go in `notes/lift-pruning.md`, dated, with the commit.
 
 ## Measured
 
-`registration::tests::the_retail_image_leaves_out_most_of_what_rust_replaces`
-(ignored; `H2_XBE=<default.xbe> cargo xtask test --disc -p boot`) runs the
-real plan over the retail XBE and pins a floor. The no-disc test
-`the_replacing_features_are_replaced_in_every_profile` pins the replaced
-count on the plan alone.
+[The retail measurement](notes/lift-pruning.md) records the replacement
+count, retained bodies by reason and guest bytes left out. It separates
+the boot plan from the standalone report.
 
-| | replaced | functions left out | bytes |
-|---|---|---|---|
-| only `controls-text`, rasterizer, walks | 14 | 11 | 2.3 KB |
-| every full replacement counted | 67 | 153 | 42.9 KB |
-| and the D3D range cold | 67 | 234 | 66.1 KB |
-| D3D out of the lift, before the render marks below | 72 | 162 | 46.7 KB |
-| with the twelve render marks below | estimate 84; to fill after a run | to fill | estimate 52 KB; to fill |
-| the twelve render marks, coincidental stored words held (before the rule above, render list only) | n/a | 65 | 20.3 KB |
-| and the rule above | to fill after a run | to fill | to fill |
+The ignored boot test
+`the_retail_image_leaves_out_most_of_what_rust_replaces` runs the keep
+walk over the retail XBE and checks the replacement and byte floors.
+Each kept body counts once, by the first reason the walk reached it.
+An explicit root can be a guest call from Rust or a continuation site.
+A control transfer can be a direct call, tail transfer, branch or switch.
 
-Of 18647 functions. The rest stay because kept guest code still calls
-them or a data table names them; kept callers still reach 150 functions
-of the D3D range. Every hook with a fallback to its guest body (physics,
-animation, effects, lightmap, seats, the decal and light passes) stays
-lifted: a fallback arm runs the body.
+The no-disc test `the_replacing_features_are_replaced_in_every_profile`
+checks shared replacements and lists the ones specific to a subset of
+the window, playback and host plans. A fallback that runs the guest body
+keeps it in the lift.
 
 ## Not verified
 
-- That a hooked hot callee is already reached through dispatch, not a
-  static direct call, in both tiers.
-- Whether the headless host and Theater playback register the same
-  replacing features as the window profile.
+- Whether a hooked hot callee is reached through dispatch or a static
+  direct call in each tier.
 
 ## Related
 

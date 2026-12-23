@@ -18,7 +18,7 @@ pub(super) fn plan_lod(
 ) -> Option<Vec<(u32, PlannedDraw)>> {
     let (entry, w_buffered) = entry_states(mem);
     let stencil = mem.u32(native_render::skip::STENCIL_OFF_FLAGS).ok()?;
-    if !w_buffered || stencil & 0x00ff_ff00 != 0 {
+    if !w_buffered || native_render::skip::fog_bytes_set(stencil) {
         return None;
     }
     let fog = device_state::fog_words(mem);

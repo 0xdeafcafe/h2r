@@ -124,7 +124,6 @@ pub(crate) fn cvtsi2ss(c: &mut CpuAbi, dst: usize, i: u32) -> u32 {
 }
 
 /// `cvttss2si r32, b`.
-#[allow(dead_code, reason = "pairs the guest conversion to float with the truncating conversion back")]
 pub(crate) fn cvttss2si(c: &mut CpuAbi, b: u32) -> u32 {
     simd::cvttss2si(&mut c.mxcsr, b).expect("bodies run with every SSE exception masked")
 }

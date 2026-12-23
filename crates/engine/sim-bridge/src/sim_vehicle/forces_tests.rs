@@ -36,7 +36,7 @@ use super::solve_tests::{
 use super::*;
 use crate::lifted_diff::{Answer, Case, STACK, Stub, check_balanced};
 use guest_layout::entry::EntryFuture;
-use sim_objects::vehicle_physics::forces::{FRAME_BYTES, addr as f};
+use sim_objects::vehicle_physics::forces::{FRAME_BYTES, callee, global};
 
 type Writes = Vec<(u32, Vec<u8>)>;
 
@@ -79,36 +79,36 @@ pub(super) fn forces_fill(w: &mut Writes, rng: &mut Rng, set: u32, own_set: bool
 pub(super) fn forces_world(w: &mut Writes, rng: &mut Rng, set: u32, own_set: bool) {
     const PICK: [f32; 8] = [1.0, 0.5, 0.01, 2.0, 3.0, 0.3, 10.0, 0.0];
     for at in [
-        f::K_TILT,
-        f::K_RIPPLE_SPREAD,
-        f::K_TWO,
-        f::K_RIPPLE_RATE,
-        f::K_RIPPLE_STEP,
-        f::K_RIPPLE_SCALE,
-        f::K_RIPPLE_BIAS,
-        f::K_PUSH_HIGH,
-        f::K_PUSH_LOW,
-        f::K_HALF,
-        f::K_PUSH_FLOOR,
-        f::K_HOLD_SECONDS,
-        f::K_HOLD_GROWTH,
+        global::TILT,
+        global::RIPPLE_SPREAD,
+        global::TWO,
+        global::RIPPLE_RATE,
+        global::RIPPLE_STEP,
+        global::RIPPLE_SCALE,
+        global::RIPPLE_BIAS,
+        global::PUSH_HIGH,
+        global::PUSH_LOW,
+        global::HALF,
+        global::PUSH_FLOOR,
+        global::HOLD_SECONDS,
+        global::HOLD_GROWTH,
     ] {
         putf(w, at, PICK[(rng.next() >> 5) as usize % PICK.len()]);
     }
     // Retail's `K_ZERO` is a threshold the solver's damping also reads:
     // zero on most cases, so the exact-zero tests are reached.
-    putf(w, f::K_ZERO, [0.0f32, 0.0, 0.01, 1.0][(rng.next() >> 5) as usize % 4]);
+    putf(w, global::ZERO_SCALAR, [0.0f32, 0.0, 0.01, 1.0][(rng.next() >> 5) as usize % 4]);
 
     // The globals: the vectors, the gravity, the no-material word, the
     // hold arrays, the clock's tick.
-    put(w, f::ZERO, VECTORS);
-    put(w, f::UP, VECTORS + 0x10);
-    put(w, f::NORMAL, VECTORS + 0x20);
-    put(w, f::GRAVITY, VECTORS + 0x30);
-    w.push((f::NO_MATERIAL, (rng.next() as u16).to_le_bytes().to_vec()));
-    put(w, f::HOLD_LISTS, LISTS);
+    put(w, global::ZERO, VECTORS);
+    put(w, global::UP, VECTORS + 0x10);
+    put(w, global::NORMAL, VECTORS + 0x20);
+    put(w, global::GRAVITY, VECTORS + 0x30);
+    w.push((global::NO_MATERIAL, (rng.next() as u16).to_le_bytes().to_vec()));
+    put(w, global::HOLD_LISTS, LISTS);
     put(w, LISTS + 0x44, LIST_DATA);
-    put(w, f::HOLDS, HOLDS);
+    put(w, global::HOLDS, HOLDS);
     put(w, HOLDS + 0x44, HOLD_DATA);
     put(w, CLOCK_AT + 8, rng.next() % 5000);
 
@@ -216,16 +216,16 @@ static FEED_OTHERS: [Answer; 4] = [answer(5), answer(0x0bad_0005), answer(7), an
 pub(super) fn forces_stubs(seed: u32) -> Vec<Stub> {
     let feeds: [&'static [Answer]; 4] = [&FEED_REPEATS, &FEED_NONE, &FEED_ONE, &FEED_OTHERS];
     vec![
-        Stub { xmm0: [0.25f32, -0.5, 1.0, 0.0][(seed >> 2) as usize % 4].to_bits(), ..Stub::new(f::NOISE, 1, 4, 0x4444_0000) },
-        Stub::new(f::PROBE, 0, 0, [0, 1, 0x100, 0xff01][(seed >> 4) as usize % 4]),
-        Stub::new(f::CONTACT_RECORDS, 4, 0x10, 0),
+        Stub { xmm0: [0.25f32, -0.5, 1.0, 0.0][(seed >> 2) as usize % 4].to_bits(), ..Stub::new(callee::NOISE, 1, 4, 0x4444_0000) },
+        Stub::new(callee::PROBE, 0, 0, [0, 1, 0x100, 0xff01][(seed >> 4) as usize % 4]),
+        Stub::new(callee::CONTACT_RECORDS, 4, 0x10, 0),
         Stub::new(MOTION_TYPE, 0, 0, [6, 0, 1, 0x106][(seed >> 6) as usize % 4]),
-        Stub::new(f::PUSH, 0, 0, 0),
-        Stub { script: feeds[(seed >> 8) as usize % 4], ..Stub::new(f::HOLD_FEED, 5, 0x14, 0) },
-        Stub::new(f::HOLD_RELEASE, 2, 8, 0),
-        Stub::new(f::HOLD_LOOKUP, 4, 0x10, 0),
-        Stub::new(f::HOLD_RUN, 3, 0xc, 0),
-        Stub::new(f::HOLD_END, 0, 0, 0),
+        Stub::new(callee::PUSH, 0, 0, 0),
+        Stub { script: feeds[(seed >> 8) as usize % 4], ..Stub::new(callee::HOLD_FEED, 5, 0x14, 0) },
+        Stub::new(callee::HOLD_RELEASE, 2, 8, 0),
+        Stub::new(callee::HOLD_LOOKUP, 4, 0x10, 0),
+        Stub::new(callee::HOLD_RUN, 3, 0xc, 0),
+        Stub::new(callee::HOLD_END, 0, 0, 0),
     ]
 }
 
@@ -244,7 +244,7 @@ fn the_typed_contact_forces_match_the_lifted_one() {
         fill_stack(&mut w, &mut rng, STACK);
         forces_frame(&mut w, &mut rng, STACK);
         let mut stubs = forces_stubs(seed);
-        stubs.push(Stub::new(f::ROOT_VELOCITY, 1, 4, 0));
+        stubs.push(Stub::new(callee::ROOT_VELOCITY, 1, 4, 0));
         let a = STACK - FRAME_BYTES;
         let case = Case {
             point: points::VEHICLE_CONTACT_FORCES.base,

@@ -508,3 +508,56 @@ fn the_day_cycle_params_reach_the_sun_and_the_night() {
     assert_eq!(day_cycle::night().strength, None);
     sun_live::retire();
 }
+
+#[test]
+fn pogo_camera_edits_and_reverts_follow_the_loaded_index() {
+    use crate::pogo_camera_tag as camera;
+    use guest_layout::tags::{TAG_ENTRIES_GLOBAL, TAG_INDEX_GLOBAL, entry_layout as slot, index_layout};
+    use runtime::guest::Permissions;
+    use tags::defs::{self, Defs};
+
+    const INDEX: u32 = 0x1000_0000;
+    const ENTRY: u32 = INDEX + 0x100;
+    const ROOT: u32 = INDEX + 0x200;
+    const TAG: u32 = 0xe100_0000;
+    let group = FourCC(pogo::CAMERA_GROUP);
+    let def = Defs::builtin().group(group).unwrap();
+    let block = defs::to_built(def, &defs::default_record(def), &mut |_| None).unwrap();
+    let mut g = runtime::Guest::new();
+    for page in [TAG_INDEX_GLOBAL & !0xfff, TAG_ENTRIES_GLOBAL & !0xfff, INDEX] {
+        g.map_zeroed(page, 0x1000, Permissions::RW).unwrap();
+    }
+    g.set_u32(TAG_INDEX_GLOBAL, INDEX).unwrap();
+    g.set_u32(TAG_ENTRIES_GLOBAL, ENTRY).unwrap();
+    g.set_u32(INDEX + index_layout::TAG_COUNT, 1).unwrap();
+    g.set_u32(ENTRY + slot::GROUP, group.as_u32()).unwrap();
+    g.set_u32(ENTRY + slot::DATUM, TAG).unwrap();
+    g.set_u32(ENTRY + slot::ADDRESS, ROOT).unwrap();
+    g.set_u32(ENTRY + slot::SIZE, def.size).unwrap();
+    g.write_bytes(ROOT, &block.bytes, 1).unwrap();
+    let boom = ROOT + def.field("boom").unwrap().offset;
+    g.set_u32(boom, 2.25f32.to_bits()).unwrap();
+    camera::install(&g);
+    assert_eq!(camera::current().boom, 2.25);
+
+    let mut notice = hot_tags::TagWrite {
+        group,
+        tag: TAG,
+        address: ROOT,
+        size: def.size,
+        range: boom..boom + 4,
+        spans: Vec::new(),
+        moved_blocks: Vec::new(),
+        revert: false,
+    };
+    g.set_u32(boom, 3.0f32.to_bits()).unwrap();
+    tag_written(&mut g, &notice);
+    assert_eq!(camera::current().boom, 3.0);
+    notice.revert = true;
+    g.set_u32(boom, 2.25f32.to_bits()).unwrap();
+    tag_written(&mut g, &notice);
+    assert_eq!(camera::current().boom, 2.25);
+    g.set_u32(INDEX + index_layout::TAG_COUNT, 0).unwrap();
+    camera::install(&g);
+    assert_eq!(camera::current(), camera::CameraSettings::default());
+}

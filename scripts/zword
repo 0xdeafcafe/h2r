@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Query the same image and store as a default h2 zword build.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+tool="$root/.tools/zword/bin/zword"
+if [[ ! -x "$tool" && ! -x "$tool.exe" ]]; then
+  echo "Run scripts/setup-zword.sh first" >&2
+  exit 1
+fi
+case "${1:-}" in
+  ""|-h|--help)
+    echo "Usage: scripts/zword COMMAND [ARGS...] (supplies the retail XBE and store)"
+    echo "Example: scripts/zword decompile 0x12000"
+    exit 0 ;;
+  --version) exec "$tool" --version ;;
+esac
+cmd=$1
+shift
+exec "$tool" "$cmd" --store "$root/disc/zword/store" "$root/disc/default.xbe" "$@"

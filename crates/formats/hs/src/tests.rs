@@ -659,26 +659,48 @@ fn menu_documentation_is_only_a_runtime_inspection_pointer() {
     assert!(!doc.contains("mainmenu_"));
 }
 
-/// The cast rules of `0x0020a290` and the table `0x0020a1a0` fills.
+/// Reconstruct the startup writes by row and column, then overlay the
+/// shortcuts taken before dispatch. Keep the fixture independent of the
+/// VM's type constants and predicates so a shifted range fails here.
 #[test]
 fn castable_follows_the_retail_converter() {
-    use crate::castable;
-    // Same type, passthrough, and anything to a name or object type.
-    assert!(castable(12, 12));
-    assert!(castable(12, 3));
-    assert!(castable(56, 9));
-    assert!(castable(51, 50));
-    assert!(castable(50, 57));
-    // The table's entries.
-    assert!(castable(4, 9) && castable(4, 61) && !castable(4, 0));
-    assert!(castable(5, 9) && castable(5, 6) && !castable(5, 11));
-    assert!(castable(6, 7) && castable(6, 44) && castable(6, 49) && !castable(6, 50));
-    assert!(castable(7, 6) && castable(8, 7) && !castable(7, 5));
-    assert!(castable(31, 19) && castable(31, 55) && castable(31, 61) && !castable(31, 9));
-    // b30's fault: no string to unit_seat_mapping (nor string_id: the
-    // compiler writes those as string ID literals).
-    assert!(!castable(12, 9));
-    assert!(!castable(11, 9));
+    use crate::vm::{Cast, Cast::Pure, HsType, PureCast::*, classify};
+
+    // The non-null entries filled by 0x0020a1a0, indexed [to][from].
+    assert_eq!(HsType::COUNT, 62);
+    let mut expected = [[Cast::Invalid; 62]; 62];
+    expected[4][5..].fill(Pure(Zero));
+    expected[5][6] = Pure(BooleanFromDwordIsZero);
+    expected[5][7] = Pure(BooleanFromShortIsZero);
+    expected[5][8] = Pure(BooleanFromDwordIsZero);
+    expected[5][9] = Pure(BooleanFromStringIsEmpty);
+    expected[6][7] = Pure(RealFromShort);
+    expected[6][8] = Pure(RealFromLong);
+    expected[6][44..50].fill(Pure(RealFromEnumPlusOne));
+    expected[7][6] = Pure(ShortFromReal);
+    expected[7][8] = Pure(ShortFromLong);
+    expected[8][6] = Pure(LongFromReal);
+    expected[8][7] = Pure(LongFromShort);
+    expected[31][19] = Cast::ObjectListFromAi;
+    expected[31][50..56].fill(Cast::ObjectListFromObject);
+    expected[31][56..].fill(Cast::ObjectListFromName);
+
+    // The guards in 0x0020a290 and 0x00209ae0.
+    for row in &mut expected[50..] {
+        row.fill(Cast::Identity);
+    }
+    for row in &mut expected[50..56] {
+        row[56..].fill(Cast::ObjectFromName);
+    }
+    for (to, row) in expected.iter_mut().enumerate() {
+        row[to] = Cast::Identity;
+        row[3] = Cast::Identity;
+        for (from, &want) in row.iter().enumerate() {
+            let (from, to) = (from as u16, to as u16);
+            assert_eq!(classify(HsType(from), HsType(to)), want, "{from} -> {to}");
+            assert_eq!(castable(to, from), want != Cast::Invalid, "{from} -> {to}");
+        }
+    }
 }
 
 /// The catalog and the scenario's tables read from memory laid out as the

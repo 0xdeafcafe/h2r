@@ -653,9 +653,12 @@ fn bake_one(
         });
     }
     phases.lap("bundle check");
-    let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp).with_context(|| format!("{name} BSP {bsp_index}: reading the lightmap receivers"))?;
+    let charts = crate::lighting::solver::gi_inputs::load(map, files, &bsp, b.ltmp)
+        .with_context(|| format!("{name} BSP {bsp_index}: reading lightmap charts"))?;
+    let input = receivers_mesh::from_charts(map, bsp_index, &bsp, &charts)
+        .with_context(|| format!("{name} BSP {bsp_index}: reading the lightmap receivers"))?;
     phases.lap("receivers");
-    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette).with_context(|| format!("{name} BSP {bsp_index}: reading the level's geometry, lights and materials"))?;
+    let level = disc::load(map, files, bsp_index, &bsp, charts, b.palette).with_context(|| format!("{name} BSP {bsp_index}: reading the level's geometry, lights and materials"))?;
     let disc::Level {
         tris,
         water,
@@ -787,7 +790,6 @@ fn bake_one(
             cluster_sky: &sources.cluster_sky,
             texel_sky: &texel_sky,
         }),
-        fill: None,
         receivers_cache: Some(&dir),
     };
     let cache = Some((&transport, &solved));

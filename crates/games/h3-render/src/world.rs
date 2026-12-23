@@ -141,6 +141,26 @@ pub struct H3Look {
     pub shader: Halo3Shader,
 }
 
+impl H3Look {
+    /// Recognise the family even when the tag's root is unreadable.
+    pub fn is_group(group: map::FourCC) -> bool {
+        group == h3_tags::shader::GROUP
+    }
+
+    /// `None` lets other shader families try the tag. A damaged root of
+    /// our own group belongs to this family and must report an error.
+    pub fn read(lib: &tags_material::ShaderLibrary, tag: map::TagId) -> Option<Result<Self, String>> {
+        if !Self::is_group(lib.group_of(tag)?) {
+            return None;
+        }
+        let shader = lib
+            .stored_bytes(tag, h3_tags::shader::GROUP, h3_tags::shader::ROOT)
+            .and_then(Halo3Shader::parse);
+        Some(shader.map(|shader| Self { tag, shader })
+            .ok_or_else(|| format!("halo 3 shader {:#x}: its root does not read", tag.0)))
+    }
+}
+
 /// Imported structure parts use the same mask as object shadow casters.
 /// Separate charts can bind the same texture and transform. Share the
 /// decoded alpha and its GPU buffer across those material slots.
@@ -2082,6 +2102,35 @@ mod map_tests {
 
     fn pack(width: u32, height: u32, format: Format, levels: Vec<Vec<u8>>) -> Pack {
         Pack { structure_checksum: 0, textures: vec![Texture { key: 7, width, height, format, curve: Curve::Gamma2, levels }] }
+    }
+
+    #[test]
+    fn stored_look_distinguishes_foreign_tags_from_unreadable_roots() {
+        use h3_tags::shader::{GROUP, ROOT};
+        use map::{FourCC, TagId};
+        use tags::shader::Metadata;
+
+        let base = 0x8000_0000;
+        let shader = Halo3Shader { page: Some(3), ..Default::default() };
+        let mut bytes = shader.to_bytes();
+        let bad = base + ROOT as u32;
+        bytes.resize(ROOT * 2, 0); // Full root with no drawn layer.
+        let lib = tags_material::ShaderLibrary::new(
+            Metadata::new(base, bytes),
+            [
+                (TagId(1), GROUP, base),
+                (TagId(2), FourCC(*b"shad"), base),
+                (TagId(3), GROUP, bad),
+                (TagId(4), GROUP, bad + 1), // One byte short.
+            ],
+        );
+        assert_eq!(H3Look::read(&lib, TagId(1)), Some(Ok(H3Look { tag: TagId(1), shader })));
+        assert_eq!(H3Look::read(&lib, TagId(2)), None);
+        assert_eq!(H3Look::read(&lib, TagId(5)), None);
+        for id in [3, 4] {
+            let error = H3Look::read(&lib, TagId(id)).unwrap().unwrap_err();
+            assert_eq!(error, format!("halo 3 shader {id:#x}: its root does not read"));
+        }
     }
 
     #[test]

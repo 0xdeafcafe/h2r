@@ -23,9 +23,13 @@ use std::cmp::Ordering::{Equal, Greater, Less};
 
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
-use guest_layout::points::TAG_ENTRIES;
+use sim_tags::generated::layout::{
+    Jmad, JmadDataResources as Resource, JmadModes as Mode, JmadModesClasses as Class,
+    JmadModesClassesTypes as WeaponType, JmadModesClassesTypesActions as Action,
+    JmadModesClassesTypesOverlays as Overlay, JmadModesClassesTypesPreloadedResourcesA as Preload,
+};
 
-use crate::graph_clips::PRELOAD;
+use crate::graph_clips::{PRELOAD, inherited_graph};
 use crate::players_phases::Host;
 
 /// `1236f0(eax record; cl priority)`: the resource's request, a declared guest call.
@@ -44,11 +48,15 @@ pub enum Block {
 }
 
 impl Block {
-    const fn offset(self) -> u32 {
-        match self {
-            Self::Action => 4,
-            Self::Overlay => 12,
-        }
+    /// A slot and animation index form one packed clip. Read both halves
+    /// together, only when the name was present in the selected block.
+    fn clip(self, m: &dyn GuestMemory, weapon: u32, name: u32) -> Result<u32, MemFault> {
+        let (block, stride, index) = match self {
+            Self::Action => (WeaponType::ACTIONS_COUNT, Action::SIZE, Action::GRAPH_INDEX),
+            Self::Overlay => (WeaponType::OVERLAYS_COUNT, Overlay::SIZE, Overlay::GRAPH_INDEX),
+        };
+        let record = find_record(m, block.at(weapon), name, stride)?;
+        if record == 0 { Ok(NONE) } else { m.u32(index.at(record)) }
     }
 }
 
@@ -118,7 +126,7 @@ impl Path {
             if self.mode == 0 {
                 if let Some(name) = self.name(0) {
                     self.shown[0] = name;
-                    self.mode = find_record(m, self.graph.wrapping_add(0x34), name, 0x14)?;
+                    self.mode = find_record(m, Jmad::MODES_COUNT.at(self.graph), name, Mode::SIZE)?;
                     self.class = 0;
                 }
             }
@@ -130,7 +138,7 @@ impl Path {
             if self.class == 0 {
                 if let Some(name) = self.name(1) {
                     self.shown[1] = name;
-                    self.class = find_record(m, self.mode.wrapping_add(4), name, 0x14)?;
+                    self.class = find_record(m, Mode::CLASSES_COUNT.at(self.mode), name, Class::SIZE)?;
                 }
             }
             if self.class == 0 {
@@ -143,7 +151,7 @@ impl Path {
             let mut found = 0;
             if let Some(name) = self.name(2) {
                 self.shown[2] = name;
-                found = find_record(m, self.class.wrapping_add(4), name, 0x34)?;
+                found = find_record(m, Class::TYPES_COUNT.at(self.class), name, WeaponType::SIZE)?;
             }
             self.combination = self.combination.wrapping_add(1);
             if self.combination & 1 == 0 {
@@ -196,11 +204,7 @@ pub async fn lookup_graph_clip(
         if found == 0 {
             break;
         }
-        let record = cx.read(|m| find_record(m, found.wrapping_add(block.offset()), name, 8))?;
-        let mut clip = NONE;
-        if record != 0 {
-            clip = cx.read(|m| m.u32(record.wrapping_add(4)))?;
-        }
+        let clip = cx.read(|m| block.clip(m, found, name))?;
         cell = clip;
         if (clip >> 16) as u16 != u16::MAX {
             break;
@@ -229,28 +233,16 @@ pub async fn lookup_graph_clip(
 /// each, as the guest does.
 async fn dependencies(cx: &impl Host, reserve: u32, graph: u32, names: [u32; 3]) -> Result<(), EntryError> {
     walk(cx, reserve, graph, names).await?;
-    let count = cx.read(|m| m.u32(graph.wrapping_add(0x4c)))? as i32;
-    if count <= 0 {
-        return Ok(());
-    }
-    let (mut index, mut offset) = (0i32, 0u32);
+    let graph = Jmad::at(graph);
+    let mut index = 0;
     loop {
-        let parent = cx.read(|m| -> Result<u32, MemFault> {
-            let slots = m.u32(graph.wrapping_add(0x50))?;
-            let tag = m.u32(slots.wrapping_add(offset).wrapping_add(4))?;
-            if tag == NONE {
-                return Ok(0);
-            }
-            let tags = m.u32(TAG_ENTRIES.base)?;
-            m.u32(tags.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
-        })?;
-        walk(cx, reserve, parent, names).await?;
-        index = index.wrapping_add(1);
-        offset = offset.wrapping_add(0x20);
-        let count = cx.read(|m| m.u32(graph.wrapping_add(0x4c)))? as i32;
+        let count = cx.read(|m| m.i32(graph.addr_of(Jmad::INHERITANCE_COUNT)))?;
         if index >= count {
             return Ok(());
         }
+        let parent = cx.read(|m| inherited_graph(|a| m.u32(a), graph, index, count))?;
+        walk(cx, reserve, parent, names).await?;
+        index += 1;
     }
 }
 
@@ -265,39 +257,34 @@ async fn walk(cx: &impl Host, reserve: u32, graph: u32, names: [u32; 3]) -> Resu
         (ANY, ANY, ANY),
     ] {
         let found = cx.read(|m| -> Result<u32, MemFault> {
-            let record = find_record(m, graph.wrapping_add(0x34), m_key, 0x14)?;
+            let record = find_record(m, Jmad::MODES_COUNT.at(graph), m_key, Mode::SIZE)?;
             if record == 0 {
                 return Ok(0);
             }
-            let record = find_record(m, record.wrapping_add(4), c_key, 0x14)?;
+            let record = find_record(m, Mode::CLASSES_COUNT.at(record), c_key, Class::SIZE)?;
             if record == 0 {
                 return Ok(0);
             }
-            find_record(m, record.wrapping_add(4), t_key, 0x34)
+            find_record(m, Class::TYPES_COUNT.at(record), t_key, WeaponType::SIZE)
         })?;
         if found == 0 {
             continue;
         }
-        if (cx.read(|m| m.u32(found.wrapping_add(0x24)))? as i32) <= 0 {
-            continue;
-        }
+        let weapon = WeaponType::at(found);
         let mut i = 0u32;
-        loop {
+        while (i as i32) < cx.read(|m| m.i32(weapon.addr_of(WeaponType::PRELOADED_RESOURCES_A_COUNT)))? {
             let (record, queued) = cx.read(|m| -> Result<(u32, bool), MemFault> {
-                let list = m.u32(found.wrapping_add(0x28))?;
-                let index = m.u32(list.wrapping_add(i.wrapping_mul(4)))?;
-                let records = m.u32(graph.wrapping_add(0xb0))?;
-                let record = records.wrapping_add(index.wrapping_mul(0x14));
-                Ok((record, m.u8(record.wrapping_add(0x10))? != 0))
+                let list = m.u32(weapon.addr_of(WeaponType::PRELOADED_RESOURCES_A))?;
+                let entry = list.wrapping_add(i.wrapping_mul(Preload::SIZE));
+                let index = m.u32(Preload::RESOURCE.at(entry))?;
+                let records = m.u32(Jmad::DATA_RESOURCES.at(graph))?;
+                let record = records.wrapping_add(index.wrapping_mul(Resource::SIZE));
+                Ok((record, m.u8(Resource::LOAD_FLAG.at(record))? != 0))
             })?;
             if queued {
                 cx.call(GuestCall::new(REQUEST_RESOURCE).reserve(reserve).eax(record).ecx(1)).await?;
             }
-            let count = cx.read(|m| m.u32(found.wrapping_add(0x24)))? as i32;
-            i = i.wrapping_add(1);
-            if (i as i32) >= count {
-                break;
-            }
+            i += 1;
         }
     }
     Ok(())

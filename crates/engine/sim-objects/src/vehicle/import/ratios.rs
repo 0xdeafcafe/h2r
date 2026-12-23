@@ -3,7 +3,7 @@
 //! (`fstp dword [esp]`), `y` a definition magnitude through `E+4` or
 //! `f78e0`'s limit by index.
 
-use super::{Out, Step, W, addr};
+use super::{Out, Step, W, addr, at_body, at_def};
 use crate::callout::Callout;
 
 impl W {
@@ -16,7 +16,7 @@ impl W {
         let v = self.x.fstp()?;
         h.put_f32(self.slot4(), v);
         let y = h.read_u32(self.slot4());
-        self.x.fld(self.b(h, 0x35c))?;
+        self.x.fld(self.b(h, at_body::STEER))?;
         self.x.fabs()?;
         self.stored_ratio(h, y).await
     }
@@ -55,7 +55,7 @@ impl W {
         let y = h.read_u32(self.slot4());
         let level = self.frame();
         let pushed = self.push(h, level, y);
-        let len = self.length(h, pushed, self.body.wrapping_add(0x88)).await?;
+        let len = self.length(h, pushed, self.body.wrapping_add(at_body::VELOCITY[0])).await?;
         Ok(Out::Clamp(self.ratio(h, level, len.to_bits(), y).await))
     }
 
@@ -64,13 +64,13 @@ impl W {
     pub(super) async fn f6f24<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let level = self.frame();
         let limit = self.limit(h, level, 2).await;
-        self.x.fld(self.b(h, 0x90))?;
-        self.x.fmul(self.b(h, 0x84))?;
-        self.x.fld(self.b(h, 0x8c))?;
-        self.x.fmul(self.b(h, 0x80))?;
+        self.x.fld(self.b(h, at_body::VELOCITY[2]))?;
+        self.x.fmul(self.b(h, at_body::UP[2]))?;
+        self.x.fld(self.b(h, at_body::VELOCITY[1]))?;
+        self.x.fmul(self.b(h, at_body::UP[1]))?;
         self.x.faddp()?;
-        self.x.fld(self.b(h, 0x7c))?;
-        self.x.fmul(self.b(h, 0x88))?;
+        self.x.fld(self.b(h, at_body::UP[0]))?;
+        self.x.fmul(self.b(h, at_body::VELOCITY[0]))?;
         self.x.faddp()?;
         self.abs_ratio(h, limit.to_bits()).await
     }
@@ -80,12 +80,12 @@ impl W {
     pub(super) async fn f72af<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let (a, b) = (self.slot4(), self.slot8());
         let k = h.f32_at(addr::SPEED_SCALE);
-        self.x.fld(self.d(h, 0x204))?;
+        self.x.fld(self.d(h, at_def::LEFT_TURN))?;
         self.x.fmul(k)?;
         self.x.fabs()?;
         let v = self.x.fstp()?;
         h.put_f32(a, v);
-        self.x.fld(self.d(h, 0x208))?;
+        self.x.fld(self.d(h, at_def::RIGHT_TURN))?;
         let mut wide = h.f32_at(a);
         self.x.fmul(h.f32_at(addr::SPEED_SCALE))?;
         self.x.fabs()?;
@@ -98,7 +98,7 @@ impl W {
             wide = h.f32_at(b);
         }
         // `f72f8`.
-        self.x.fld(self.b(h, 0x35c))?;
+        self.x.fld(self.b(h, at_body::STEER))?;
         h.put_f32(a, wide);
         let y = h.read_u32(a);
         self.x.fabs()?;
@@ -111,24 +111,24 @@ impl W {
     pub(super) async fn f723d<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let e = |x: u32| self.esp.wrapping_sub(x);
         let (c0, c1, c2) = (e(0x18), e(0x14), e(0x10));
-        self.x.fld(self.b(h, 0x78))?;
-        self.x.fmul(self.b(h, 0x80))?;
-        self.x.fld(self.b(h, 0x74))?;
-        self.x.fmul(self.b(h, 0x84))?;
+        self.x.fld(self.b(h, at_body::FORWARD[2]))?;
+        self.x.fmul(self.b(h, at_body::UP[1]))?;
+        self.x.fld(self.b(h, at_body::FORWARD[1]))?;
+        self.x.fmul(self.b(h, at_body::UP[2]))?;
         self.x.fsubp()?;
         let v = self.x.fstp()?;
         h.put_f32(c0, v);
-        self.x.fld(self.b(h, 0x70))?;
-        self.x.fmul(self.b(h, 0x84))?;
-        self.x.fld(self.b(h, 0x7c))?;
-        self.x.fmul(self.b(h, 0x78))?;
+        self.x.fld(self.b(h, at_body::FORWARD[0]))?;
+        self.x.fmul(self.b(h, at_body::UP[2]))?;
+        self.x.fld(self.b(h, at_body::UP[0]))?;
+        self.x.fmul(self.b(h, at_body::FORWARD[2]))?;
         self.x.fsubp()?;
         let v = self.x.fstp()?;
         h.put_f32(c1, v);
-        self.x.fld(self.b(h, 0x7c))?;
-        self.x.fmul(self.b(h, 0x74))?;
-        self.x.fld(self.b(h, 0x70))?;
-        self.x.fmul(self.b(h, 0x80))?;
+        self.x.fld(self.b(h, at_body::UP[0]))?;
+        self.x.fmul(self.b(h, at_body::FORWARD[1]))?;
+        self.x.fld(self.b(h, at_body::FORWARD[0]))?;
+        self.x.fmul(self.b(h, at_body::UP[1]))?;
         self.x.fsubp()?;
         let v = self.x.fstp()?;
         h.put_f32(c2, v);
@@ -136,12 +136,12 @@ impl W {
         let limit = self.limit(h, level, 2).await;
         // `f7288`.
         self.x.fld(h.f32_at(c2))?;
-        self.x.fmul(self.b(h, 0x90))?;
+        self.x.fmul(self.b(h, at_body::VELOCITY[2]))?;
         self.x.fld(h.f32_at(c1))?;
-        self.x.fmul(self.b(h, 0x8c))?;
+        self.x.fmul(self.b(h, at_body::VELOCITY[1]))?;
         self.x.faddp()?;
         self.x.fld(h.f32_at(c0))?;
-        self.x.fmul(self.b(h, 0x88))?;
+        self.x.fmul(self.b(h, at_body::VELOCITY[0]))?;
         self.x.faddp()?;
         self.abs_ratio(h, limit.to_bits()).await
     }
@@ -149,17 +149,17 @@ impl W {
     /// `f7576`: `|body +70 . body +88|` (`+78 * +90`, `+74 * +8c`, `+88 *
     /// +70`) over the wider of `|definition +1f4|` and `|definition +1f8|`.
     pub(super) async fn f7576<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
-        let wide = self.wider(h, 0x1f4, 0x1f8)?;
+        let wide = self.wider(h, at_def::FORWARD_SPEED, at_def::REVERSE_SPEED)?;
         // `f75b3`.
-        self.x.fld(self.b(h, 0x78))?;
+        self.x.fld(self.b(h, at_body::FORWARD[2]))?;
         h.put_f32(self.slot4(), wide);
-        self.x.fmul(self.b(h, 0x90))?;
+        self.x.fmul(self.b(h, at_body::VELOCITY[2]))?;
         let y = h.read_u32(self.slot4());
-        self.x.fld(self.b(h, 0x74))?;
-        self.x.fmul(self.b(h, 0x8c))?;
+        self.x.fld(self.b(h, at_body::FORWARD[1]))?;
+        self.x.fmul(self.b(h, at_body::VELOCITY[1]))?;
         self.x.faddp()?;
-        self.x.fld(self.b(h, 0x88))?;
-        self.x.fmul(self.b(h, 0x70))?;
+        self.x.fld(self.b(h, at_body::VELOCITY[0]))?;
+        self.x.fmul(self.b(h, at_body::FORWARD[0]))?;
         self.x.faddp()?;
         self.abs_ratio(h, y).await
     }
@@ -170,8 +170,8 @@ impl W {
     /// `f770a`: the first when above the second), clamped.
     pub(super) async fn f7655<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let at = self.slot4();
-        self.x.fld(self.d(h, 0x1f4))?;
-        self.x.fld(self.d(h, 0x1f8))?;
+        self.x.fld(self.d(h, at_def::FORWARD_SPEED))?;
+        self.x.fld(self.d(h, at_def::REVERSE_SPEED))?;
         self.x.fabs()?;
         let v = self.x.fstp()?;
         h.put_f32(at, v);
@@ -180,23 +180,23 @@ impl W {
         self.x.fxch(1)?;
         let ja = self.x.fcomip()?;
         self.x.fpop()?;
-        let pick = if ja { 0x1f4 } else { 0x1f8 };
+        let pick = if ja { at_def::FORWARD_SPEED } else { at_def::REVERSE_SPEED };
         // `f7692`.
         self.x.fld(self.d(h, pick))?;
         self.x.fabs()?;
         let v = self.x.fstp()?;
         h.put_f32(at, v);
         let y = h.read_u32(at);
-        self.x.fld(self.b(h, 0x354))?;
+        self.x.fld(self.b(h, at_body::SPEED))?;
         self.x.fabs()?;
         let x = self.x.fstp()?;
         let level = self.frame();
         let first = self.ratio(h, level, x.to_bits(), y).await;
         // `f76ae`: `movaps xmm1, xmm0` between the `fld` and the rest.
         self.xmm1 = Some(first);
-        let wide = self.wider(h, 0x22c, 0x230)?;
+        let wide = self.wider(h, at_def::LEFT_SLIDE, at_def::RIGHT_SLIDE)?;
         // `f76ee`.
-        self.x.fld(self.b(h, 0x358))?;
+        self.x.fld(self.b(h, at_body::INPUT_358))?;
         h.put_f32(at, wide);
         let y = h.read_u32(at);
         self.x.fabs()?;
@@ -210,8 +210,8 @@ impl W {
     pub(super) async fn f7718<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let level = self.frame();
         let limit = self.limit(h, level, 2).await;
-        self.x.fld(self.b(h, 0x354))?;
-        self.x.fop(x87::abi::arith_op::SUB, self.b(h, 0x35c))?;
+        self.x.fld(self.b(h, at_body::SPEED))?;
+        self.x.fop(x87::abi::arith_op::SUB, self.b(h, at_body::STEER))?;
         self.abs_ratio(h, limit.to_bits()).await
     }
 
@@ -219,8 +219,8 @@ impl W {
     pub(super) async fn f7751<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let level = self.frame();
         let limit = self.limit(h, level, 2).await;
-        self.x.fld(self.b(h, 0x35c))?;
-        self.x.fop(x87::abi::arith_op::ADD, self.b(h, 0x354))?;
+        self.x.fld(self.b(h, at_body::STEER))?;
+        self.x.fop(x87::abi::arith_op::ADD, self.b(h, at_body::SPEED))?;
         self.abs_ratio(h, limit.to_bits()).await
     }
 
@@ -228,7 +228,7 @@ impl W {
     pub(super) async fn f7835<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let level = self.frame();
         let limit = self.limit(h, level, 2).await;
-        self.x.fld(self.b(h, 0x354))?;
+        self.x.fld(self.b(h, at_body::SPEED))?;
         self.abs_ratio(h, limit.to_bits()).await
     }
 }

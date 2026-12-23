@@ -95,6 +95,8 @@ use crate::havok_split::Split;
 use crate::havok_timer;
 use crate::sim_tick::{Callee as Declared, Callouts, RowFuture, WorldRow};
 
+mod memory;
+
 /// The tick's physics world, `[0x51e9a4]`.
 pub const WORLD: u32 = 0x0051_e9a4;
 /// The game-time record's pointer; `dt` is the float at `+4`.
@@ -715,9 +717,35 @@ impl Shell {
         Shell { stage: Stage::Deactivate, step_world: world, deact_island: island, ..Shell::new(block) }
     }
 
-    /// The next call, or [`Next::Done`]. `eax` is the last call's return
-    /// value. A fault is the guest's own.
-    pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> Result<Next, MemFault> {
+    /// The next guest call, or [`Next::Done`]. `eax` is the last call's
+    /// return value. A fault is the guest's own.
+    ///
+    /// A call of the memory system whose target is an entry its model
+    /// covers is answered here and never returned ([`memory`]): the step's
+    /// storage of a class, its frees and its LIFO blocks are Rust while
+    /// the LIFO's table holds retail's functions. An MXCSR edit such a call
+    /// carried stays owed to the next guest call: the model has no float
+    /// state.
+    pub fn advance(&mut self, m: &mut dyn GuestMemory, mut eax: u32) -> Result<Next, MemFault> {
+        loop {
+            let want = match self.sequence(m, eax)? {
+                Next::Call(want) => want,
+                Next::Done => return Ok(Next::Done),
+            };
+            match memory::answer(m, &want)? {
+                Some(answer) => {
+                    if want.mxcsr.is_some() {
+                        self.edit = want.mxcsr;
+                    }
+                    eax = answer;
+                }
+                None => return Ok(Next::Call(want)),
+            }
+        }
+    }
+
+    /// The sequencer: the next call of any kind, the memory system's included.
+    fn sequence(&mut self, m: &mut dyn GuestMemory, eax: u32) -> Result<Next, MemFault> {
         loop {
             if let Some((mut op, array, entity)) = self.defer.take() {
                 match op.advance(m, eax)? {
@@ -2538,10 +2566,11 @@ fn overflow_close(m: &mut dyn GuestMemory, mark: Mark, subject: u32) -> Result<(
     Ok(())
 }
 
-/// The guest's words, for the island solve's journal.
-struct SolveWords<'a>(&'a dyn GuestMemory);
+/// The guest's words, for the journals of the step's kernels (the solve, the motions, the
+/// deactivators) and the memory system ([`memory`]).
+struct GuestWords<'a>(&'a dyn GuestMemory);
 
-impl sim_havok::mem::Words for SolveWords<'_> {
+impl sim_havok::mem::Words for GuestWords<'_> {
     fn get(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
@@ -2558,7 +2587,7 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
     let impulses = m.u32(args.island.wrapping_add(island_solve::ISLAND_IMPULSES))?;
     havok_timer::value(m, TAG_SOLVE, ((impulses as i32) as f32).to_bits())?;
     let writes = {
-        let words = SolveWords(&*m);
+        let words = GuestWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
         let fpu = STEP_FPU;
         // The shell is the solve's only caller, so it counts each island for `havok.islands`
@@ -2613,7 +2642,7 @@ fn integrate_motion(m: &mut dyn GuestMemory, motion: u32, step: u32, gravity: u3
     let forces_at = m.u32(table.wrapping_add(island_integrate::MOTION_FORCES_SLOT))?;
     let pose_at = m.u32(table.wrapping_add(island_integrate::MOTION_POSE_SLOT))?;
     let writes = {
-        let words = SolveWords(&*m);
+        let words = GuestWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
         let stepped = match FreeClass::of(forces_at, pose_at) {
             None => Err(("an unported class", Decline::Motion)),
@@ -2655,7 +2684,7 @@ fn integrate_motion(m: &mut dyn GuestMemory, motion: u32, step: u32, gravity: u3
 /// the island stays awake and integrates this step, and no lifted virtual runs in its place.
 fn deactivation_test(m: &mut dyn GuestMemory, island: u32, step: u32) -> Result<bool, MemFault> {
     let (deactivates, writes) = {
-        let words = SolveWords(&*m);
+        let words = GuestWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
         match deactivation::test(&mut journal, island, None, step, STEP_FPU) {
             Ok(out) => (out, journal.finish()),
@@ -3165,17 +3194,26 @@ mod tests {
         assert_eq!(nexts, 3);
     }
 
-    /// `0x30f030`: island `b` folds into `a`. Both are awake. The entity, constraint and record
-    /// arrays of `a` are short, so each grows through the reserve callout (answered here: new
-    /// storage, the old words copied, the capacity set); the objects point at `a`, the amounts add,
-    /// `b` leaves the world's array and is destroyed.
-    #[test]
-    fn a_merge_moves_the_entities_constraints_pairs_and_records_of_one_island_into_the_other() {
-        let mut g = guest(WORLD_OBJECT);
+    /// Two awake islands of [`WORLD_OBJECT`] for a merge of `b` into `a`, and their words.
+    struct MergeIslands {
+        a: u32,
+        b: u32,
+        c: u32,
+        islands: u32,
+        objects: u32,
+        a_ents: u32,
+        a_cons: u32,
+        a_recs: u32,
+    }
+
+    /// The islands `a`, `b` and `c` in the world's array (`b` at slot 1). `a`'s entity,
+    /// constraint and record arrays are short of `b`'s, so each grows through the reserve
+    /// callout; the pairs have room.
+    fn merge_islands(g: &mut FakeGuest) -> MergeIslands {
         g.map(0x0061_0000, 0x4000);
         let w = WORLD_OBJECT;
         let (a, b, c) = (0x0061_0000, 0x0061_0200, 0x0061_0400);
-        let (islands, table, spare) = (0x0061_0800, 0x0061_0900, 0x0061_3000);
+        let (islands, table) = (0x0061_0800, 0x0061_0900);
         // The world's island array: a, b, c (b at slot 1).
         g.put_u32(w + W_ISLANDS, islands).put_u32(w + W_ISLAND_COUNT, 3);
         g.put_u32(islands, a).put_u32(islands + 4, b).put_u32(islands + 8, c);
@@ -3205,8 +3243,26 @@ mod tests {
         g.put_u32(a + 8, 3).put_u32(b + 8, 5).put_u32(a + 0xc, 1).put_u32(b + 0xc, 2).put_u32(a + 0x10, 10).put_u32(b + 0x10, 20);
         g.put_u32(a + 0x14, 100).put_u32(b + 0x14, 200).put_u32(a + 0x18, 7).put_u32(b + 0x18, 8);
         g.put_u8(b + 0x28, 1).put_u8(b + 0xae, 1);
+        MergeIslands { a, b, c, islands, objects, a_ents, a_cons, a_recs }
+    }
+
+    /// The shell at the merge `0x30f030` of `b` into `a`.
+    fn merge(a: u32, b: u32) -> Shell {
         let mut shell = Shell::new(BLOCK);
-        (shell.step_world, shell.stage, shell.after_merge) = (w, Stage::Merge { a, b, step: 0 }, Stage::Finished);
+        (shell.step_world, shell.stage, shell.after_merge) = (WORLD_OBJECT, Stage::Merge { a, b, step: 0 }, Stage::Finished);
+        shell
+    }
+
+    /// `0x30f030`: island `b` folds into `a`. Both are awake. The entity, constraint and record
+    /// arrays of `a` are short, so each grows through the reserve callout (answered here: new
+    /// storage, the old words copied, the capacity set); the objects point at `a`, the amounts add,
+    /// `b` leaves the world's array and is destroyed.
+    #[test]
+    fn a_merge_moves_the_entities_constraints_pairs_and_records_of_one_island_into_the_other() {
+        let mut g = guest(WORLD_OBJECT);
+        let MergeIslands { a, b, c, islands, objects, a_ents, a_cons, a_recs } = merge_islands(&mut g);
+        let (w, spare) = (WORLD_OBJECT, 0x0061_3000);
+        let mut shell = merge(a, b);
         let (mut calls, mut eax, mut next_spare) = (Vec::new(), 0, spare);
         loop {
             match shell.advance(&mut g, eax).unwrap() {
@@ -3249,6 +3305,40 @@ mod tests {
         // b left the array (c took its slot), and its flags carried over.
         assert_eq!((g.u32(w + W_ISLAND_COUNT).unwrap(), g.u32(islands + 4).unwrap(), g.u32(c + 0x24).unwrap()), (2, c, 1));
         assert_eq!((g.u8(a + 0x28).unwrap(), g.u8(a + 0xae).unwrap()), (1, 1));
+    }
+
+    /// The same merge with the LIFO's table holding retail's dispatcher over a directory pool
+    /// (mode 1): each reserve's new storage is the pool's, taken in Rust with no call; the old
+    /// storage lies in no pool's range, so its free stays the guest's call (the overflow pool's).
+    #[test]
+    fn a_merges_storage_comes_from_the_pool_in_rust_and_a_foreign_free_stays_a_call() {
+        use sim_havok::layout as l;
+        use sim_havok::mem::{DISPATCH_ALLOCATE, DISPATCH_FREE};
+        let mut g = guest(WORLD_OBJECT);
+        let MergeIslands { a, b, objects, a_ents, a_cons, a_recs, .. } = merge_islands(&mut g);
+        let pool = 0x0064_0000;
+        let blocks = pool + l::DIRECTORY_AT;
+        g.map(pool, l::DIRECTORY_AT + l::DIRECTORY_POOL_BYTES);
+        for (i, f) in [0x0022_c0a0, 0x0022_c0c0, 0x0022_c0d0, 0x0022_c280, 0x0022_c300, 0x0022_c320].into_iter().enumerate() {
+            g.put_u32(l::DIRECTORY_VTABLE + 4 * i as u32, f);
+        }
+        g.put_u32(pool, l::DIRECTORY_VTABLE).put_u32(pool + l::DIR_BASE, blocks).put_u32(pool + l::DIR_BYTES, l::DIRECTORY_POOL_BYTES);
+        g.put_u32(l::POOL_MODE, 1).put_u32(l::DIRECTORY_POOL, pool);
+        let table = LIFO_OBJECT + 0x100;
+        g.put_u32(table + 0x10, DISPATCH_ALLOCATE).put_u32(table + 0x14, DISPATCH_FREE);
+        let mut shell = merge(a, b);
+        let mut calls = Vec::new();
+        while let Next::Call(want) = shell.advance(&mut g, 0).unwrap() {
+            calls.push(want);
+        }
+        let kinds: Vec<_> = calls.iter().map(|c| c.callee).collect();
+        assert_eq!(kinds, [C::LifoGrow, C::LifoGrow, C::LifoGrow, C::Destroy]);
+        let frees: Vec<_> = calls[..3].iter().map(|c| (c.target, c.args.clone())).collect();
+        assert_eq!(frees, [(DISPATCH_FREE, vec![a_ents, 8, 0x12]), (DISPATCH_FREE, vec![a_cons, 4, 0x12]), (DISPATCH_FREE, vec![a_recs, 8, 0x12])]);
+        // The pool's first fit at 16-byte offsets: 20, 12 and 16 bytes.
+        assert_eq!((g.u32(a + 0x3c).unwrap(), g.u32(a + 0x4c).unwrap(), g.u32(a + 0x74).unwrap()), (blocks, blocks + 0x20, blocks + 0x30));
+        assert_eq!(g.u32(pool + l::DIR_COUNT).unwrap(), 3);
+        assert_eq!((g.u32(a + 0x40).unwrap(), g.u32(blocks + 4 * 4).unwrap()), (5, objects + 0x400));
     }
 
     /// Run the shell from the island integrate `0x316a20` of `island` over `input`.
@@ -3295,7 +3385,7 @@ mod tests {
         let mut g = guest(WORLD_OBJECT);
         let (island, input, world, m1, m2) = free_island(&mut g);
         let expected = {
-            let words = SolveWords(&g);
+            let words = GuestWords(&g);
             let mut j = sim_havok::mem::Journal::new(&words);
             for (m, class) in [(m2, FreeClass::Sphere), (m1, FreeClass::Keyframed)] {
                 motion_solve::forces(&mut j, class, m, input + 0x10, world + 0xe0, STEP_FPU).unwrap();

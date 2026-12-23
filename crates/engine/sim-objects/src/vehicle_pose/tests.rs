@@ -81,8 +81,8 @@ fn vehicle() -> ObjectRecord {
     r.body[AT + 0x78..][..4].copy_from_slice(&2u32.to_le_bytes());
     r.set_part_field(VehiclePart::STEER, 0.4);
     r.set_part_field(VehiclePart::SPEED, 3.0);
-    r.set_part_field(VehiclePart::THRUST, 2.5);
-    r.set_part_field(VehiclePart::BRAKE, -1.0);
+    r.set_part_field(VehiclePart::FRONT_WHEEL_TRAVEL, 2.5);
+    r.set_part_field(VehiclePart::BACK_WHEEL_TRAVEL, -1.0);
     r
 }
 

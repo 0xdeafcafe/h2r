@@ -1453,6 +1453,40 @@ fn loop_carries_no_mask_on_the_counter_it_decrements() {
     assert_ne!(jt.kind, SwitchKind::Bounded, "{jt:x?}");
 }
 
+#[test]
+fn supplied_entries_split_tail_jumps_without_losing_existing_evidence() {
+    let data = xbe_with(&pieces(&[
+        (TEXT, &[0xeb, 0x03, 0x90, 0x90, 0x90, 0x31, 0xc0, 0xc3]),
+    ]));
+    let x = Xbe::parse(&data).unwrap();
+    let original = analyze(&x).unwrap();
+    assert!(!original.functions.contains_key(&(TEXT + 5)));
+    let a = analyze_with_entries(&x, &[TEXT, TEXT + 5, TEXT + 5]).unwrap();
+    assert!(a.converged && a.conflicts.is_empty());
+    for (va, f) in &original.functions {
+        assert_eq!(a.functions[va].source, f.source);
+    }
+    let a = Analysis::decode(&a.encode()).unwrap();
+    assert_eq!(a.functions[&(TEXT + 5)].source, Source::Supplied);
+    let cfgs = a.cfgs(&x);
+    assert_eq!(cfgs[&TEXT].blocks[&TEXT].edges, [cfg::Edge {
+        kind: cfg::EdgeKind::Tail, target: Some(TEXT + 5), exits: true,
+    }]);
+    assert_eq!(cfgs[&(TEXT + 5)].insn_count(), 2);
+}
+
+#[test]
+fn supplied_entries_do_not_split_operands_or_promote_data() {
+    let data = xbe_with(&[0xb8, 0x11, 0x22, 0x33, 0x44, 0xc3]);
+    let x = Xbe::parse(&data).unwrap();
+    let a = analyze_with_entries(&x, &[TEXT + 1, RDATA, u32::MAX]).unwrap();
+    assert!(a.conflicts.is_empty());
+    assert_eq!(a.claim(TEXT + 1), Some(('i', Some(TEXT))));
+    for va in [TEXT + 1, RDATA, u32::MAX] {
+        assert!(!a.functions.contains_key(&va));
+    }
+}
+
 /// Discovery plus the CFG of every function, for `.text` holding `code`.
 fn cfgs_of(code: Vec<u8>) -> (Analysis, BTreeMap<u32, cfg::FunctionCfg>) {
     let data = xbe_with(&code);

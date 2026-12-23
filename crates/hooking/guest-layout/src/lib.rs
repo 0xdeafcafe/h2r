@@ -37,6 +37,7 @@ mod mem;
 // The guest boundary and the named points, from `engine`, which
 // re-exports them (docs/dev/crate-structure.md, S2).
 pub mod datum;
+pub mod game_state;
 pub mod handle;
 pub mod memory;
 pub mod points;

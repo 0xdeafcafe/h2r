@@ -59,10 +59,11 @@
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
-use guest_layout::{Datum, points};
+use guest_layout::tags::entry_layout;
+use guest_layout::{Datum, Off, View, points};
 use hooks::Builder;
-use sim_objects::unit_update::{self, IdleLines, UnitHost};
-use sim_tags::generated::{Unit, Vehi, VehiSeats, Weap};
+use sim_objects::unit_update::{self, UnitHost, ZoomSound};
+use sim_tags::generated::{Unit, Vehi, VehiSeats, Weap, layout};
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
@@ -229,13 +230,13 @@ const PLAYER_GLOBALS: u32 = points::PLAYER_GLOBALS.base;
 /// The `imm32`s of the name tests (`c4cf4`, `c4cfc`, `c4dfc`, `c4e04`).
 const DRIVER_NAMES: (u32, u32) = (0x000c_4cf5, 0x000c_4cfd);
 const GUNNER_NAMES: (u32, u32) = (0x000c_4dfd, 0x000c_4e05);
-const IDLE_START: u32 = 0x0018_9210;
+const ZOOM_SOUND_START: u32 = 0x0018_9210;
 const WEAPON_FLAGS: u32 = 0x0010_0430;
 /// The `imm32`s of the half the two `113d..` steps get (`c59e1`, `c59fa`)
-/// and of the idle line's name (`c5c03`).
+/// and of the zoom sound's name (`c5c03`).
 const HALF_A: u32 = 0x000c_59e2;
 const HALF_B: u32 = 0x000c_59fb;
-const IDLE_NAME: u32 = 0x000c_5c04;
+const ZOOM_SOUND_NAME: u32 = 0x000c_5c04;
 
 /// The globals and constants the kernel reads.
 const TIME: u32 = points::GAME_TIME.base;
@@ -361,9 +362,9 @@ impl UnitCalls {
         self.u32_at(self.u32_at(global).wrapping_add(0x44))
     }
 
-    /// A tag's data (`[tags + (datum & ffff) * 16 + 8]`).
-    fn tag_data(&self, datum: Datum) -> u32 {
-        self.u32_at(self.u32_at(TAGS).wrapping_add((datum.raw() & 0xffff) << 4).wrapping_add(8))
+    /// Resolve a live definition through its slot, retaining the guest's lookup order.
+    fn tag_view<V: View>(&self, datum: Datum) -> V {
+        V::at(self.u32_at(entry_layout::data_field(self.u32_at(TAGS), datum.raw())))
     }
 
     /// The `T` record of definition `tag` from the typed tag store
@@ -460,6 +461,60 @@ impl sim_objects::grenade_steps::GrenadeStepHost for UnitCalls {
         }
         self.grenades.clone().flatten()
     }
+}
+
+/// `1dae20` and `1dae50` read the frame of the first matching event.
+/// Both fetch the list pointer even for a nonpositive count.
+fn read_animation_marker(
+    clip: layout::JmadAnimations,
+    flag: bool,
+    mut word: impl FnMut(u32) -> u16,
+    mut dword: impl FnMut(u32) -> u32,
+) -> i16 {
+    use layout::{JmadAnimations, JmadAnimationsFrameEvents as Event};
+
+    let kind = if flag { 0 } else { 1 };
+    let count = dword(clip.addr_of(JmadAnimations::FRAME_EVENTS_COUNT)) as i32;
+    let list = dword(clip.addr_of(JmadAnimations::FRAME_EVENTS));
+    for n in 0..count.max(0) as u32 {
+        let event = Event::at(list.wrapping_add(n.wrapping_mul(Event::SIZE)));
+        if word(event.addr_of(Event::EVENT_TYPE)) == kind {
+            return word(event.addr_of(Event::FRAME)) as i16;
+        }
+    }
+    -1
+}
+
+/// `0xc5b91..0xc5be5` reads only the selected sound. A zoom-in reads
+/// the level count after the sound, even when it tested that count earlier.
+fn read_zoom_sound(
+    weapon: Option<layout::Weap>,
+    zoom_out: bool,
+    word: impl Fn(u32) -> u16,
+    dword: impl Fn(u32) -> u32,
+) -> ZoomSound {
+    use layout::{Matg, MatgPlayerInformation, Weap};
+
+    if let Some(weapon) = weapon {
+        let levels = || i32::from(word(weapon.addr_of(Weap::MAGNIFICATION_LEVELS)) as i16);
+        if levels() > 0 {
+            if zoom_out {
+                return ZoomSound { sound: Datum(dword(weapon.addr_of(Weap::ZOOM_OUT_SOUND))), levels: 0 };
+            }
+            let sound = Datum(dword(weapon.addr_of(Weap::ZOOM_IN_SOUND)));
+            return ZoomSound { sound, levels: levels() };
+        }
+    }
+
+    let globals = Matg::at(dword(GLOBALS_TAG));
+    let player = MatgPlayerInformation::at(dword(globals.addr_of(Matg::PLAYER_INFORMATION)));
+    if zoom_out {
+        let sound = Datum(dword(player.addr_of(MatgPlayerInformation::BINOCULARS_ZOOM_OUT_SOUND_REFERENCE)));
+        return ZoomSound { sound, levels: 0 };
+    }
+    let sound = Datum(dword(player.addr_of(MatgPlayerInformation::BINOCULARS_ZOOM_IN_SOUND_REFERENCE)));
+    let levels = dword(player.addr_of(MatgPlayerInformation::BINOCULARS_ZOOM_COUNT)) as i32;
+    ZoomSound { sound, levels }
 }
 
 impl UnitHost for UnitCalls {
@@ -679,8 +734,20 @@ impl UnitHost for UnitCalls {
         (self.u32_at(GUNNER_NAMES.0), self.u32_at(GUNNER_NAMES.1))
     }
     fn unit_ramp(&self, def: Datum) -> [f32; 4] {
-        let data = self.tag_data(def);
-        [0x1d4, 0x1d8, 0x1dc, 0x1e0].map(|o| self.f32_at(data.wrapping_add(o)))
+        use layout::{Bipd, Vehi};
+        // Both groups put the boost fields at the same offsets.
+        // Retail does not read the group or branch on it.
+        const RAMP: [Off<f32>; 4] = [
+            Bipd::BOOST_RISE_POWER, Bipd::BOOST_PEAK_TIME, Bipd::BOOST_FALL_POWER, Bipd::BOOST_DEAD_TIME,
+        ];
+        const {
+            assert!(RAMP[0].offset == Vehi::BOOST_RISE_POWER.offset);
+            assert!(RAMP[1].offset == Vehi::BOOST_PEAK_DURATION.offset);
+            assert!(RAMP[2].offset == Vehi::BOOST_FALL_POWER.offset);
+            assert!(RAMP[3].offset == Vehi::BOOST_RECOVERY_TIME.offset);
+        }
+        let unit = self.tag_view::<Bipd>(def);
+        RAMP.map(|field| self.f32_at(unit.addr_of(field)))
     }
     fn node_matrix(&self, parent: Datum, node: i8) -> [f32; 9] {
         // `c4ac2`'s `movsx` sums leave the parent's body, so the floats
@@ -703,21 +770,9 @@ impl UnitHost for UnitCalls {
     fn unit_def_flags(&self, def: Datum) -> u32 {
         self.record::<Unit>(def).flags
     }
-    fn weapon_idle_lines(&self, def: Datum) -> IdleLines {
-        let data = self.tag_data(def);
-        IdleLines {
-            count: i32::from(self.u16_at(data.wrapping_add(0x1fe)) as i16),
-            begin: self.u32_at(data.wrapping_add(0x270)),
-            end: self.u32_at(data.wrapping_add(0x278)),
-        }
-    }
-    fn globals_idle_lines(&self) -> IdleLines {
-        let block = self.u32_at(self.u32_at(GLOBALS_TAG).wrapping_add(0x134));
-        IdleLines {
-            count: self.u32_at(block.wrapping_add(0xb8)) as i32,
-            begin: self.u32_at(block.wrapping_add(0xc8)),
-            end: self.u32_at(block.wrapping_add(0xd0)),
-        }
+    fn zoom_sound(&self, weapon: Option<Datum>, zoom_out: bool) -> ZoomSound {
+        let weapon = weapon.map(|def| self.tag_view::<layout::Weap>(def));
+        read_zoom_sound(weapon, zoom_out, |at| self.u16_at(at), |at| self.u32_at(at))
     }
     fn blend_weights(&self, reset: bool) -> (f32, f32) {
         let (a, b) = if reset { BLEND_RESET } else { BLEND };
@@ -903,19 +958,10 @@ impl UnitHost for UnitCalls {
         seed >> 16
     }
     async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16 {
-        let data = self.tag_data(graph);
-        let g = GuestCall::new(GRAPH_ELEMENT).edx(data).args([packed]);
+        let graph = self.tag_view::<layout::Jmad>(graph);
+        let g = GuestCall::new(GRAPH_ELEMENT).edx(graph.addr()).args([packed]);
         let entry = self.callout("animation element 1daea0", g).await.eax;
-        // `1dae20` (kind 0) and `1dae50` (kind 1): the first word of the
-        // entry's list (`+0x50`, `+0x4c` of them, four bytes each) that
-        // has the kind answers its second half; the end answers -1.
-        let kind = if flag { 0 } else { 1 };
-        let count = self.u32_at(entry.wrapping_add(0x4c)) as i32;
-        let list = self.u32_at(entry.wrapping_add(0x50));
-        (0..count.max(0) as u32)
-            .map(|n| list.wrapping_add(4 * n))
-            .find(|at| self.u16_at(*at) == kind)
-            .map_or(-1, |at| self.u16_at(at.wrapping_add(2)) as i16)
+        read_animation_marker(layout::JmadAnimations::at(entry), flag, |at| self.u16_at(at), |at| self.u32_at(at))
     }
     async fn channel_step(&mut self, unit: Datum, up: bool) {
         let r: &ObjectRecord = self
@@ -931,18 +977,18 @@ impl UnitHost for UnitCalls {
         let g = GuestCall::new(CHANNEL_STEP).ecx(block).ebx(u32::from(up)).args([half]);
         self.callout(if up { "channel step up 113d60" } else { "channel step down 113d20" }, g).await;
     }
-    async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32) {
-        let name = self.u32_at(IDLE_NAME);
+    async fn play_zoom_sound(&mut self, unit: Datum, sound: Datum, fraction: f32) {
+        let name = self.u32_at(ZOOM_SOUND_NAME);
         let s = Scratch::new(&self.cx, 16);
         self.cx
             .write(|m| {
                 let words: Vec<u8> =
-                    [u32::MAX, line, fraction.to_bits(), 0].iter().flat_map(|w| w.to_le_bytes()).collect();
+                    [u32::MAX, sound.raw(), fraction.to_bits(), 0].iter().flat_map(|w| w.to_le_bytes()).collect();
                 m.write(s.at(0), &words)
             })
-            .unwrap_or_else(|e| panic!("units: the idle record does not write: {e:?}"));
-        let g = s.below(GuestCall::new(IDLE_START).eax(name).esi(unit.raw()).edi(s.at(0)));
-        self.callout("unit idle pose 189210", g).await;
+            .unwrap_or_else(|e| panic!("units: the zoom sound record does not write: {e:?}"));
+        let g = s.below(GuestCall::new(ZOOM_SOUND_START).eax(name).esi(unit.raw()).edi(s.at(0)));
+        self.callout("unit zoom sound 189210", g).await;
     }
     async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32) {
         let g = GuestCall::new(WEAPON_FLAGS).args([weapon.raw(), u32::from(flags), value.to_bits()]);
@@ -1054,7 +1100,7 @@ pub const GUEST_CALLS: &[u32] = &[
     MARKER_MATRIX,
     STATE_SET,
     WEAPON_FLAGS,
-    IDLE_START,
+    ZOOM_SOUND_START,
     INJURY,
     WEAPON_TEST,
     FRIENDLY,

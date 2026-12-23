@@ -105,13 +105,12 @@ pub use state::state;
 pub use team::{SeatWalk, team};
 pub use timers::timers;
 
-/// An idle pose's lines: how many poses there are, the line a pose starts
-/// and the line the pose ends with (all-ones for none).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct IdleLines {
-    pub count: i32,
-    pub begin: u32,
-    pub end: u32,
+/// The selected zoom sound and the number of levels used to scale it.
+/// Zooming out plays at full scale and skips the count used for scaling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZoomSound {
+    pub sound: Datum,
+    pub levels: i32,
 }
 
 /// The image's constants of the aim update (`c7840`, `c7300`, `c75d0`,
@@ -272,12 +271,8 @@ pub trait UnitHost {
     fn game_time(&self) -> u32;
     /// The unit definition's flags word (`+0xbc`).
     fn unit_def_flags(&self, def: Datum) -> u32;
-    /// The idle pose lines of a weapon definition (the count a signed
-    /// word at `+0x1fe`, the lines at `+0x270` and `+0x278`).
-    fn weapon_idle_lines(&self, def: Datum) -> IdleLines;
-    /// The idle pose lines of the globals (the block `+0x134` of the
-    /// globals tag: the count at `+0xb8`, the lines at `+0xc8`, `+0xd0`).
-    fn globals_idle_lines(&self) -> IdleLines;
+    /// Use binoculars when the held weapon has no magnification levels.
+    fn zoom_sound(&self, weapon: Option<Datum>, zoom_out: bool) -> ZoomSound;
 
     /// The constant vectors the image points at (`[0x4687a4]`,
     /// `[0x4687a8]`).
@@ -420,9 +415,8 @@ pub trait UnitHost {
     {
         weapon_hold::weapon_hold(self, unit)
     }
-    /// `189210(name, unit, {none, line, fraction, 0})`: starts the idle
-    /// pose's line; `name` is the image's immediate at `c5c04`.
-    async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32);
+    /// `189210(name, unit, {none, sound, fraction, 0})` at `c5c26`.
+    async fn play_zoom_sound(&mut self, unit: Datum, sound: Datum, fraction: f32);
     /// `100430(weapon, flags, value)`; the guest reads the flags as a
     /// word and its upper half is the stack's leftover.
     async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32);

@@ -1,19 +1,12 @@
 use super::*;
-use guest_layout::points::TAG_ENTRIES;
+use crate::graph_clips::{element_at, inherited_graph};
+use sim_tags::generated::layout::{Jmad, JmadAnimations as Clip, JmadDataResources};
 
 pub const ENABLED: u32 = 0x0051_0c20;
 const AFTER_GRAPH: u32 = 0x001d_da11;
 const AFTER_FIRST: u32 = 0x001d_da4e;
 const AFTER_LINK: u32 = 0x001d_da8d;
 const PREFETCH: u32 = 0x0012_36f0;
-
-fn clip(g: &impl Memory, graph: u32, index: u32) -> std::result::Result<u32, GuestFault> {
-    Ok(if index == u32::MAX {
-        0
-    } else {
-        at(g.u32(at(graph, 48))?, index.wrapping_mul(108))
-    })
-}
 
 /// Resolve an inherited graph, follow clip aliases and preload chained
 /// resources. A cache request can call back into the scheduler; return to
@@ -45,26 +38,21 @@ pub fn resolve(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         push(c, g, AFTER_GRAPH)?;
         let saved = c.esi;
         push(c, g, saved)?;
-        let count = g.u32(at(c.edx, 0x4c))? as i32;
+        let graph = Jmad::at(c.edx);
+        let count = g.u32(graph.addr_of(Jmad::INHERITANCE_COUNT))? as i32;
         c.eax = 0;
-        if parent < count {
-            let parents = g.u32(at(c.edx, 0x50))?;
-            let h = g.u32(at(parents, (parent as u32).wrapping_shl(5).wrapping_add(4)))?;
-            if h != u32::MAX {
-                c.eax = tag_data(g, g.u32(TAG_ENTRIES.base)?, h)?;
-            }
-        }
+        c.eax = inherited_graph(|a| g.u32(a), graph, parent, count)?;
         c.esi = pop(c, g)?;
         pop(c, g)?;
         c.edi = c.eax;
     }
     c.eax = c.esi as i16 as u32;
-    let first = clip(g, c.edi, c.eax)?;
-    let alias = g.u16(at(first, 48))? as i16;
+    let first = element_at(|a| g.u32(a), c.edi, c.eax as u16)?;
+    let alias = g.u16(Clip::LINKED_ANIMATION_A.at(first))? as i16;
     c.esi = if alias == -1 {
         first
     } else {
-        clip(g, c.edi, alias as u32)?
+        element_at(|a| g.u32(a), c.edi, alias as u16)?
     };
     c.edx = c.edi;
     // 1dd840 receives the original index, even when the chain starts
@@ -81,12 +69,12 @@ pub fn resolve(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         // text would stop the run unnamed (the lift leaves it out), so the
         // gap panics by name.
         assert!(depth < 256, "anim graph resolve: clip link chain deeper than 256");
-        let next = g.u16(at(c.esi, 50))?;
+        let next = g.u16(Clip::LINKED_ANIMATION_B.at(c.esi))?;
         sub_flags(c, u32::from(next), 0xffff, 16);
         if next == 0xffff {
             break;
         }
-        c.eax = clip(g, c.edi, next as i16 as u32)?;
+        c.eax = element_at(|a| g.u32(a), c.edi, next)?;
         c.ecx = c.eax;
         let link = c.ecx;
         if request(c, g)? {
@@ -103,15 +91,15 @@ pub fn resolve(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
 }
 
 fn request(c: &mut CpuAbi, g: &impl Memory) -> std::result::Result<bool, GuestFault> {
-    let resident = u32::from(g.u8(at(c.ecx, 22))?) & 16;
+    let resident = u32::from(g.u8(Clip::FLAGS.at(c.ecx))?) & 16;
     logic_flags(c, resident);
     if resident == 0 {
         return Ok(false);
     }
-    let index = g.u32(at(c.ecx, 36))?;
-    c.ecx = g.u32(at(c.edi, 176))?;
-    c.eax = at(c.ecx, index.wrapping_mul(20));
-    let active = g.u8(at(c.eax, 16))?;
+    let index = g.u32(Clip::RESOURCE_INDEX.at(c.ecx))?;
+    c.ecx = g.u32(Jmad::DATA_RESOURCES.at(c.edi))?;
+    c.eax = at(c.ecx, index.wrapping_mul(JmadDataResources::SIZE));
+    let active = g.u8(JmadDataResources::LOAD_FLAG.at(c.eax))?;
     c.ecx = low(c.ecx, active);
     test_byte(c, active);
     if active != 0 {

@@ -10,7 +10,7 @@ use analyze::{Analysis, is_code_section};
 use xbe::Xbe;
 
 use super::model::{Acc, Edge, Func, Indirect, LiveIn, Location, Model, OwnerRow, Region, Side};
-use crate::ghidra::export::Knowledge;
+use crate::zword::export::Knowledge;
 
 /// What the repository says about the image: who owns which function, what
 /// things are called and which data is named.
@@ -38,7 +38,7 @@ pub struct Overlay {
 }
 
 /// The overlay the repository's own tables give: `k` is the knowledge export
-/// (`crate::ghidra::export`) with the plan, the image and the labels added;
+/// (`crate::zword::export`) with the plan, the image and the labels added;
 /// `feature_calls` are the guest callees each feature declares; `consts` the
 /// extra address constants (the sim-bridge's stores).
 pub fn overlay(
@@ -47,7 +47,7 @@ pub fn overlay(
     replaced: &emit::pruned::Replaced,
     feature_calls: &[(String, u32)],
     tick_edges: &[(u32, u32)],
-    consts: &[crate::ghidra::scan::Const],
+    consts: &[crate::zword::scan::Const],
 ) -> Overlay {
     let is_data = |a: u32| x.sections.iter().any(|s| !is_code_section(s) && s.contains(a));
     let mut o = Overlay { replaced: replaced.entries.keys().copied().collect(), ..Overlay::default() };

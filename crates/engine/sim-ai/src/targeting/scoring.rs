@@ -144,7 +144,7 @@ pub async fn f264b50(cx: &mut AiCx<'_>, actor: Handle, reference: u32, eye: &Eye
     }
     // The object a unit rides is the one the line of sight passes through.
     let carrier = if l2::body_u8(cx, object, 0xaa) == 0 { l2::body_u32(cx, object, 0x14) } else { NONE };
-    let noted = x::obj::fbaf40(cx, if carrier != NONE { carrier } else { object }).await;
+    let noted = l2::object_get_root_object(cx, if carrier != NONE { carrier } else { object });
     let grade: i16 = if o25 != 0 && o23 != 0 { 2 } else { 0 };
     let (here, there) = (point(view), point(eye));
     let held = cx.actor(actor).o26c() != NONE;
@@ -604,7 +604,7 @@ pub async fn f266540(cx: &mut AiCx<'_>, actor: Handle) {
     if !(since > cx.tick.dt * EIGHT) {
         return;
     }
-    if !(x::ai::f20e190(cx, unit).await > 0.0) {
+    if !(x::ai::dialogue_player_weighting(cx, unit).await > 0.0) {
         return;
     }
     x::ai::f1fb7e0(cx, 0xb7, actor, None, object, NONE).await;

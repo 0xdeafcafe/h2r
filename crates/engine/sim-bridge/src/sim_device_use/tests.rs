@@ -72,6 +72,7 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (RECORD + 4, le(s.record_value.to_bits())),
         (RECORD + 8, le(0x3f40_0000)),
         (TAGS + (EFFECT_TAG << 4), le(sim_objects::device::GROUP_EFFECT)),
+        (TAGS - 16, le(sim_objects::device::GROUP_EFFECT)),
         (TAGS + (SOUND_TAG << 4), le(sim_objects::device::GROUP_SOUND)),
         (TAGS + (OTHER_TAG << 4), le(0x1234_5678)),
         (0x0046_87a8, le(0x0071_0001)),
@@ -109,7 +110,9 @@ fn walk(s: &Scene) -> &'static [Answer] {
 
 fn stubs(s: &Scene) -> Vec<Stub> {
     vec![
-        Stub { script: walk(s), ..Stub::new(OBJECT_NEXT, 1, 4, 0) },
+        // 1072d0 compares the clamped value still in xmm0 after baeb0.
+        // The integer iterator leaves it intact on every return path.
+        Stub { script: walk(s), preserve_xmm0: true, ..Stub::new(OBJECT_NEXT, 1, 4, 0) },
         Stub::new(EFFECT_FLAGS, 2, 8, 0x4444_4444),
         Stub::new(MARK_CHAIN, 0, 0, 0x5555_5555),
         Stub::new(EFFECT_AT, 4, 16, 0x7777_7777),
@@ -138,6 +141,7 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("above one clamps", Scene { value: 1.5, ..base() }),
         ("below zero, already at zero", Scene { value: -3.0, record_value: 0.0, ..base() }),
         ("one device of the power group, rising", Scene { devices: vec![power], ..base() }),
+        ("trigger slot minus one", Scene { devices: vec![Dev { increasing: 0x4321_ffff, ..power }], ..base() }),
         ("one device of the power group, to zero", Scene { value: 0.0, devices: vec![power], ..base() }),
         ("a nan value takes the decreasing tag", Scene { value: f32::NAN, devices: vec![power], ..base() }),
         ("a power device with no tag", Scene { devices: vec![Dev { increasing: NONE, ..power }], ..base() }),

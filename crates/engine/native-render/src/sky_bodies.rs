@@ -921,6 +921,7 @@ pub fn names_stars(shader: &str) -> bool {
 /// and the painted one would stay a faint halo at the tag sun's heading
 /// all night. Read by the sky's planning, so by its tint
 /// ([`crate::sky_compose::plan_tint`]), not the walk's notes alone.
+#[cfg(feature = "gpu")]
 pub fn painted_sun_off() -> bool {
     crate::day_cycle::sky_3d() && crate::sky_compose::plan_tint().is_some_and(|t| t.dome <= 0.0)
 }

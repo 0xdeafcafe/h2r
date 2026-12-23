@@ -30,6 +30,7 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::MemFault;
 use guest_layout::points;
+use guest_layout::tags::{entry_layout, tag_data_raw};
 use hooks::Builder;
 use sim_objects::ObjectCore;
 use sim_objects::device::{
@@ -53,8 +54,7 @@ const UPDATE_DEPTH: u32 = 0x34;
 /// `176780` and `189060`, the effect and the sound `107980` starts.
 const EFFECT_AT: u32 = 0x0017_6780;
 const SOUND_ON_OBJECT: u32 = 0x0018_9060;
-/// The tag table's base, and `189060`'s two register arguments.
-const TAG_TABLE: u32 = 0x004e_3b44;
+/// `189060`'s two register arguments.
 const SOUND_ARG_A: u32 = 0x0046_87a8;
 const SOUND_ARG_B: u32 = 0x0046_8788;
 const NONE: u32 = u32::MAX;
@@ -113,8 +113,11 @@ impl DeviceCalls {
         if trigger == NONE {
             return trigger;
         }
-        let tags = self.u32_at(TAG_TABLE);
-        let group = self.u32_at(tags.wrapping_add((i32::from(trigger as u16 as i16) << 4) as u32));
+        // The trigger reads the group with a sign-extended slot.
+        let tags = self.u32_at(points::TAG_ENTRIES.base);
+        let slot = trigger as i16 as u32;
+        let entry = tags.wrapping_add(slot.wrapping_mul(entry_layout::STRIDE));
+        let group = self.u32_at(entry.wrapping_add(entry_layout::GROUP));
         let body = self.u32_at(self.table().wrapping_add((object & 0xffff) * 12 + 8));
         match device::trigger_kind(group) {
             device::TriggerKind::Effect => {
@@ -203,11 +206,7 @@ impl DeviceHost for DeviceCalls {
     fn definition(&self) -> DeviceDefinition {
         let at = self
             .cx
-            .read(|m| -> Result<u32, MemFault> {
-                let datum = m.u32(self.body)?;
-                let entries = m.u32(points::TAG_ENTRIES.base)?;
-                m.u32(entries.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
-            })
+            .read(|m| tag_data_raw(m, m.u32(self.body)?))
             .unwrap_or_else(|e| panic!("device: the definition: {e:?}"));
         DeviceDefinition::from_retail(&self.bytes_at(at + DEFINITION_FROM, DeviceDefinition::SIZE))
     }

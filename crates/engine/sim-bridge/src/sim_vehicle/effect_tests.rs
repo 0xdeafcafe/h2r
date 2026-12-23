@@ -11,7 +11,7 @@ use super::*;
 use crate::lifted_diff::{Answer, Case, STACK, Stub, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
-use sim_objects::vehicle_effects::{TYPE3_FRAME_BYTES, TYPE4_FRAME_BYTES, addr as a};
+use sim_objects::vehicle_effects::{TYPE3_FRAME_BYTES, TYPE4_FRAME_BYTES, callee as a, global as g};
 
 const ARRAY: u32 = 0x0064_0000;
 const DATA_PTR: u32 = 0x0064_0100;
@@ -132,14 +132,14 @@ fn world(f: &Fx) -> Writes {
     put(&mut w, points::TAG_ENTRIES.base, TAGS);
     put(&mut w, TAGS + ((TAG & 0xffff) << 4) + 8, DEF);
     put(&mut w, DEF + 0x2a0, f.effect);
-    put(&mut w, a::RANDOM_STATE, SEED_OWNER);
-    put(&mut w, a::FACE_BASIS, BASIS_AT);
-    w.push((a::ENABLED, vec![f.enabled]));
+    put(&mut w, g::RANDOM_STATE, SEED_OWNER);
+    put(&mut w, g::FALLBACK_DIRECTION, BASIS_AT);
+    w.push((g::ENABLED, vec![f.enabled]));
     putf(&mut w, 0x0045_dbc0, 1.0);
     putf(&mut w, 0x0045_dbd8, 0.0);
-    putf(&mut w, a::K_SCALE, 0.5);
-    putf(&mut w, a::K_OFFSET, 2.0);
-    putf(&mut w, a::K_MEAN, 0.25);
+    putf(&mut w, g::RATE_SCALE, 0.5);
+    putf(&mut w, g::RATE_OFFSET, 2.0);
+    putf(&mut w, g::MEAN_SCALE, 0.25);
     w
 }
 
@@ -161,10 +161,10 @@ fn answers(eax: &[u32]) -> &'static [Answer] {
 
 fn stubs(f: &Fx, lookups: &[u32]) -> Vec<Stub> {
     vec![
-        Stub { script: answers(lookups), ..Stub::new(a::MARKERS, 3, 12, 0) },
+        Stub { script: answers(lookups), ..Stub::new(a::FIND_MARKERS, 3, 12, 0) },
         Stub { script: answers(&f.sweeps), ..Stub::new(a::SWEEP, 6, 0x18, 0) },
         Stub::new(a::CONE, 2, 8, 0),
-        Stub::new(a::FACE, 0, 0, 0),
+        Stub::new(a::NORMALISE, 0, 0, 0),
         Stub::new(a::CHAIN_POINT, 1, 4, 0),
         Stub::new(a::SPAWN, 1, 4, 0),
     ]

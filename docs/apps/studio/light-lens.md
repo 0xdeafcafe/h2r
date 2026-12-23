@@ -494,22 +494,21 @@ see
 
 ## Recipe
 
-The map's lightmap recipe ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md),
-"Install"): the four fields a look is tuned by, read as the bake resolves
-them over `content/lighting` and the packages under the data root.
+Studio exposes three fields of the map's [lightmap recipe](../../engine/native-render/lighting/gpu-lightmaps.md#install).
+The editor and the bake resolve them over `content/lighting` and the
+packages under the data root.
 
 | Field | Control | Range (`RecipeDoc::check`) |
 |---|---|---|
 | `sun_radius_deg` | slider | above 0, at most 10 |
 | `shade_density` | 1x, 2x, 4x, 8x | 1, 2, 4 or 8 |
 | `sky_gain` | slider | 0 or more |
-| `fill` | slider | 0 or more |
 
 **Save recipe** writes the changed fields into the file of the last
 `lightmap` item that takes the map: only those lines change, comments stay,
 a field the file lacks is added, and a file changed since it was read is
-refused. A file whose item takes other maps too (`maps = "all"`) is marked
-**Shared**: a save changes their recipe as well. An edit marks
+refused. When maps share a recipe, Studio warns that saving also affects
+the other maps. An edit marks
 "rebake needed once saved"; a save marks **Rebake needed** until a bake
 started after it succeeds, since the bundles on disk are of the old
 recipe's state hash. **Revert** puts the values back.

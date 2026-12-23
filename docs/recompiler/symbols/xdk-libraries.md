@@ -54,7 +54,7 @@ The repo is MIT OR Apache-2.0. XbSymbolDatabase is mixed:
 
 So the data is **not vendored**. `scripts/setup-xbsymboldb.sh` downloads a
 pinned commit into `.tools/XbSymbolDatabase` (git-ignored, same pattern as
-`scripts/setup-ghidra.sh`), and `crates/recompiler/symbols` reads the C sources from
+`scripts/setup-zword.sh`), and `crates/recompiler/symbols` reads the C sources from
 there at run time. The matcher is our own pure-Rust code with no dependency
 on the C project. Nothing derived from the data is committed, including this
 page's numbers beyond the summary counts.

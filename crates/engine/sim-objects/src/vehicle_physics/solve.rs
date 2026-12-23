@@ -15,7 +15,7 @@
 //! velocities on, and the contact mask `+38e` takes one bit per contact.
 //!
 //! Every guest callee stays one [`Callout`] with the registers and stack
-//! arguments retail sets (the names in [`addr`]): the root velocity
+//! arguments retail sets (the names in [`callee`]): the root velocity
 //! `ba1d0`, the rigid body's transform (a Havok virtual), the matrix
 //! product `142eb0` and transpose `142b80`, and the impulse `b77d0`.
 //! The frame is retail's (aligned to 16 bytes below the saved `ebp`), so a
@@ -34,11 +34,24 @@ use guest_layout::entry::GuestCall;
 use x87::abi::arith_op;
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
 use crate::projectile_hit::fpu::Fpu;
 use crate::sse::Sse;
+use crate::vehicle::VehiclePart;
+use crate::vehicle_gather::{
+    BODY_ENTRY_BODY, BODY_RIGID, ContactBuffer, FRICTION_CONTACTS, FrictionContact, PhysicsComponent, buffer_definition,
+    physics_component,
+};
+use sim_tags::generated::layout::Vehi;
 
-/// The guest functions and globals.
+/// Shared guest entry for callers that apply an impulse directly.
 pub mod addr {
+    pub use super::callee::APPLY_IMPULSE as IMPULSE;
+}
+
+/// The guest functions the solver calls.
+pub mod callee {
     /// The solver itself.
     pub const SOLVE: u32 = 0x0020_56e0;
     /// `206090 (stack: buffer, &force, &torque) -> al`; `ret 0Ch`: the
@@ -47,27 +60,65 @@ pub mod addr {
     /// `ba1d0 (eax: object, ecx: &linear; stack: &angular)`; `ret 4`.
     pub const ROOT_VELOCITY: u32 = 0x000b_a1d0;
     /// `142eb0 (eax: out, edx: a, ecx: b)`: the matrix product.
-    pub const PRODUCT: u32 = 0x0014_2eb0;
+    pub const MATRIX_PRODUCT: u32 = 0x0014_2eb0;
     /// `142b80 (eax: out, ecx: in) -> eax`: the transpose.
-    pub const TRANSPOSE: u32 = 0x0014_2b80;
-    /// `b77d0 (esi: object, eax: &angular; stack: &linear)`; `ret 4`.
-    pub const IMPULSE: u32 = 0x000b_77d0;
+    pub const MATRIX_TRANSPOSE: u32 = 0x0014_2b80;
+    /// `b77d0 (esi: object, eax: &angular; stack: &linear)`; `ret 4`: hands
+    /// the new velocities on.
+    pub const APPLY_IMPULSE: u32 = 0x000b_77d0;
+}
+
+/// The guest globals and image constants the solver reads.
+pub mod global {
     /// The clock record's pointer (its step at `+4`).
     pub const CLOCK: u32 = 0x0051_0c54;
-    /// The physics components' array (`+44` its data, `a0` bytes each).
-    pub const COMPONENTS: u32 = 0x0051_e9b8;
     /// `1.0`.
-    pub const K_ONE: u32 = 0x0045_dbc0;
-    /// The squared lengths above which each damping push is clamped.
-    pub const K_LINEAR_FLOOR: u32 = 0x0045_e5d8;
-    pub const K_ANGULAR_FLOOR: u32 = 0x0045_e5d4;
-    /// The clamped pushes' lengths.
-    pub const K_LINEAR_REACH: u32 = 0x0044_56b4;
-    pub const K_ANGULAR_REACH: u32 = 0x0044_56b8;
+    pub const ONE: u32 = 0x0045_dbc0;
+    /// The squared length above which the damping push on the linear
+    /// velocity is clamped.
+    pub const LINEAR_PUSH_LIMIT: u32 = 0x0045_e5d8;
+    /// The same for the angular velocity.
+    pub const ANGULAR_PUSH_LIMIT: u32 = 0x0045_e5d4;
+    /// The length the clamped linear push is brought to.
+    pub const LINEAR_PUSH_REACH: u32 = 0x0044_56b4;
+    /// The length the clamped angular push is brought to.
+    pub const ANGULAR_PUSH_REACH: u32 = 0x0044_56b8;
     /// The clamped linear push's third component, per unit of reach.
-    pub const K_LIFT: u32 = 0x0045_dbd8;
+    pub const LINEAR_PUSH_LIFT: u32 = 0x0045_dbd8;
 }
-use addr::*;
+use callee::*;
+use global::*;
+
+guest_layout::layout! {
+    /// The solver's frame (`ESP` after the three saved registers, aligned
+    /// to 16 bytes below the saved `ebp`). Several slots hold one value and
+    /// then another; each name is one of them.
+    pub struct Frame: 0xd0 {
+        /// The contact forces' force, then it over the step scale.
+        FORCE force @ 0x18: [f32; 3],
+        /// The damping push on the angular velocity.
+        ANGULAR_PUSH angular_push @ 0x18: [f32; 3],
+        /// The contact forces' torque.
+        TORQUE torque @ 0x24: [f32; 3],
+        /// The damping push on the linear velocity.
+        LINEAR_PUSH linear_push @ 0x24: [f32; 3],
+        /// A tick's seconds, then the squared length of a push.
+        STEP step @ 0x30: f32,
+        LENGTH length @ 0x30: f32,
+        /// The root's angular velocity ([`callee::ROOT_VELOCITY`]'s stack
+        /// out).
+        ANGULAR angular @ 0x34: [f32; 3],
+        /// The root's linear velocity ([`callee::ROOT_VELOCITY`]'s `ecx`
+        /// out).
+        LINEAR linear @ 0x40: [f32; 3],
+        /// The rigid body's rotation, packed to nine floats.
+        ROTATION rotation @ 0x4c: [f32; 9],
+        /// The rigid body's transform: three rows of a vector and a pad.
+        TRANSFORM transform @ 0x70: [f32; 12],
+        /// The buffer's matrix basis, copied.
+        BASIS basis @ 0xac: [f32; 9],
+    }
+}
 
 /// Where a caller that is a typed kernel too enters the solver: `entry` is
 /// the solver's `ESP` at its first instruction, the five words above its
@@ -98,80 +149,100 @@ pub async fn solve<H: Callout>(
     let ebp = entry.wrapping_sub(4);
     let a = (ebp & !0xf).wrapping_sub(0xc4).wrapping_sub(0xc);
     h.enter(a);
-    let l = move |o: u32| a.wrapping_add(o);
     let mut s = Sse::new();
     let mut f = Fpu::new();
     let zero = 0.0f32;
 
     let step = h.f32_at(h.read_u32(CLOCK).wrapping_add(4));
-    let body = h.read_u32(h.header(Datum(object)).wrapping_add(8));
-    let component = h.read_u32(body.wrapping_add(0xb4)) & 0xffff;
-    let record = h.read_u32(h.read_u32(COMPONENTS).wrapping_add(0x44)).wrapping_add(component.wrapping_mul(0xa0));
+    let body = h.body(Datum(object));
+    let part = kind_part(body);
+    let handle = h.field(body, ObjectCore::PHYSICS);
+    let record = physics_component(h, handle);
 
     // The contact forces (the kernel, at the `ESP` retail's call gives it):
-    // the force at `a + 18`, the torque at `a + 24`.
-    h.put_f32(l(0x30), step);
-    let al = super::forces::pushed(h, a.wrapping_sub(0x10), [buffer, l(0x18), l(0x24)]).await;
+    // the force and the torque in the frame.
+    h.set_field(a, Frame::STEP, step);
+    let al = super::forces::pushed(h, a.wrapping_sub(0x10), [buffer, Frame::FORCE.at(a), Frame::TORQUE.at(a)]).await;
     let mut fraction = f32::from_bits(fraction);
     if al as u8 == 0 {
         fraction = zero;
-        h.put_f32(ebp.wrapping_add(0x10), zero);
+        // The fraction's stack slot.
+        h.put_f32(entry.wrapping_add(0xc), zero);
     }
-    let (mut fx, mut fy, mut fz) = if force != 0 {
-        let x = s.add(h.f32_at(force), h.f32_at(l(0x18)));
-        let y = s.add(h.f32_at(force.wrapping_add(4)), h.f32_at(l(0x1c)));
-        let z = s.add(h.f32_at(force.wrapping_add(8)), h.f32_at(l(0x20)));
-        (x, y, z)
+    let [mut fx, mut fy, mut fz] = if force != 0 {
+        let x = s.add(h.f32_at(force), h.element(a, Frame::FORCE, 0));
+        let y = s.add(h.f32_at(force.wrapping_add(4)), h.element(a, Frame::FORCE, 1));
+        let z = s.add(h.f32_at(force.wrapping_add(8)), h.element(a, Frame::FORCE, 2));
+        [x, y, z]
     } else {
-        (h.f32_at(l(0x18)), h.f32_at(l(0x1c)), h.f32_at(l(0x20)))
+        [0, 1, 2].map(|k| h.element(a, Frame::FORCE, k))
     };
     if torque != 0 {
-        for o in [0u32, 4, 8] {
-            let v = s.add(h.f32_at(torque.wrapping_add(o)), h.f32_at(l(0x24 + o)));
-            h.put_f32(l(0x24 + o), v);
+        for k in 0..3 {
+            let v = s.add(h.f32_at(torque.wrapping_add(4 * k)), h.element(a, Frame::TORQUE, k));
+            h.set_element(a, Frame::TORQUE, k, v);
         }
     }
 
-    // The root velocities: linear at `a + 40`, angular at `a + 34`.
+    // The root velocities.
     h.call(
         "contact solve root velocity ba1d0",
-        GuestCall::new(ROOT_VELOCITY).eax(object).ecx(l(0x40)).args([l(0x34)]),
+        GuestCall::new(ROOT_VELOCITY).eax(object).ecx(Frame::LINEAR.at(a)).args([Frame::ANGULAR.at(a)]),
     )
     .await;
 
-    // The force over the buffer's step scale; the rigid body's transform at
-    // `a + 70`.
-    let rigid = h.read_u32(h.read_u32(h.read_u32(record.wrapping_add(0x70)).wrapping_add(0x40)).wrapping_add(0x3c));
+    // The force over the buffer's step scale; the rigid body's transform.
+    let bodies = h.read_u32(h.field(record, PhysicsComponent::BODIES).wrapping_add(BODY_ENTRY_BODY));
+    let rigid = h.read_u32(bodies.wrapping_add(BODY_RIGID));
     let vtable = h.read_u32(rigid);
-    let inverse = s.div(h.f32_at(K_ONE), h.f32_at(buffer.wrapping_add(0x6c)));
+    let inverse = s.div(h.f32_at(ONE), h.field(buffer, ContactBuffer::MASS));
     fx = s.mul(fx, inverse);
     fy = s.mul(fy, inverse);
     fz = s.mul(fz, inverse);
-    h.put_f32(l(0x18), fx);
-    h.put_f32(l(0x1c), fy);
-    h.put_f32(l(0x20), fz);
+    h.set_element(a, Frame::FORCE, 0, fx);
+    h.set_element(a, Frame::FORCE, 1, fy);
+    h.set_element(a, Frame::FORCE, 2, fz);
     let transform = h.read_u32(vtable.wrapping_add(0x34));
-    h.call("contact solve rigid body transform [vtable+34]", GuestCall::new(transform).ecx(rigid).args([l(0x70)]))
-        .await;
+    h.call(
+        "contact solve rigid body transform [vtable+34]",
+        GuestCall::new(transform).ecx(rigid).args([Frame::TRANSFORM.at(a)]),
+    )
+    .await;
 
-    // Its rotation rows (`10h` apart) to `a + 4c`, the buffer's matrix to
-    // `a + ac`; the rotation times the matrix, times the matrix's transpose.
-    for (to, from) in [(0x4c, 0x70), (0x50, 0x74), (0x54, 0x78), (0x58, 0x80), (0x5c, 0x84), (0x60, 0x88), (0x64, 0x90)] {
-        h.write_u32(l(to), h.read_u32(l(from)));
+    // Its rotation rows (`10h` apart) packed into `ROTATION`, the buffer's
+    // basis into `BASIS`; the rotation times the basis, times the basis's
+    // transpose.
+    for (to, from) in [(0, 0), (1, 1), (2, 2), (3, 4), (4, 5), (5, 6), (6, 8), (7, 9)] {
+        let v = h.element(a, Frame::TRANSFORM, from);
+        h.set_element(a, Frame::ROTATION, to, v);
     }
-    h.write_u32(l(0x68), h.read_u32(l(0x94)));
     for i in 0..9u32 {
-        h.write_u32(l(0xac + 4 * i), h.read_u32(buffer.wrapping_add(0xc + 4 * i)));
+        let v = h.element(buffer, ContactBuffer::MATRIX, 1 + i);
+        h.set_element(a, Frame::BASIS, i, f32::from_bits(v));
     }
-    h.write_u32(l(0x6c), h.read_u32(l(0x98)));
-    h.call("contact solve product 142eb0", GuestCall::new(PRODUCT).eax(l(0x4c)).ecx(l(0x4c)).edx(l(0xac))).await;
-    let r = h.call("contact solve transpose 142b80", GuestCall::new(TRANSPOSE).eax(l(0xac)).ecx(l(0xac))).await;
-    h.call("contact solve product 142eb0", GuestCall::new(PRODUCT).eax(l(0x4c)).ecx(r.eax).edx(l(0x4c))).await;
+    let v = h.element(a, Frame::TRANSFORM, 10);
+    h.set_element(a, Frame::ROTATION, 8, v);
+    h.call(
+        "contact solve product 142eb0",
+        GuestCall::new(MATRIX_PRODUCT).eax(Frame::ROTATION.at(a)).ecx(Frame::ROTATION.at(a)).edx(Frame::BASIS.at(a)),
+    )
+    .await;
+    let r = h
+        .call(
+            "contact solve transpose 142b80",
+            GuestCall::new(MATRIX_TRANSPOSE).eax(Frame::BASIS.at(a)).ecx(Frame::BASIS.at(a)),
+        )
+        .await;
+    h.call(
+        "contact solve product 142eb0",
+        GuestCall::new(MATRIX_PRODUCT).eax(Frame::ROTATION.at(a)).ecx(r.eax).edx(Frame::ROTATION.at(a)),
+    )
+    .await;
 
-    // The torque through the rotation `m` (rows at `a + 4c`), and both
-    // velocities moved by the step.
-    let t = [h.f32_at(l(0x24)), h.f32_at(l(0x28)), h.f32_at(l(0x2c))];
-    let m: [f32; 9] = std::array::from_fn(|i| h.f32_at(l(0x4c + 4 * i as u32)));
+    // The torque through the rotation `m`, and both velocities moved by the
+    // step.
+    let t = [0, 1, 2].map(|k| h.element(a, Frame::TORQUE, k));
+    let m: [f32; 9] = std::array::from_fn(|i| h.element(a, Frame::ROTATION, i as u32));
     let r0 = {
         let p = s.mul(m[3], t[1]);
         let q = s.mul(m[6], t[2]);
@@ -193,38 +264,38 @@ pub async fn solve<H: Callout>(
         let p = s.mul(m[2], t[0]);
         s.add(sum, p)
     };
-    let step = h.f32_at(l(0x30));
+    let step = h.field(a, Frame::STEP);
     let ly = {
-        let p = s.mul(h.f32_at(l(0x1c)), step);
-        s.add(p, h.f32_at(l(0x44)))
+        let p = s.mul(h.element(a, Frame::FORCE, 1), step);
+        s.add(p, h.element(a, Frame::LINEAR, 1))
     };
     let a0 = {
         let p = s.mul(r0, step);
-        s.add(p, h.f32_at(l(0x34)))
+        s.add(p, h.element(a, Frame::ANGULAR, 0))
     };
     let a2 = {
         let p = s.mul(r2, step);
-        s.add(p, h.f32_at(l(0x3c)))
+        s.add(p, h.element(a, Frame::ANGULAR, 2))
     };
-    h.put_f32(l(0x3c), a2);
+    h.set_element(a, Frame::ANGULAR, 2, a2);
     let damp = s.above(fraction, zero);
     let lx = {
-        let p = s.mul(h.f32_at(l(0x18)), step);
-        s.add(p, h.f32_at(l(0x40)))
+        let p = s.mul(h.element(a, Frame::FORCE, 0), step);
+        s.add(p, h.element(a, Frame::LINEAR, 0))
     };
     let lz = {
-        let p = s.mul(h.f32_at(l(0x20)), step);
-        s.add(p, h.f32_at(l(0x48)))
+        let p = s.mul(h.element(a, Frame::FORCE, 2), step);
+        s.add(p, h.element(a, Frame::LINEAR, 2))
     };
     let a1 = {
         let p = s.mul(r1, step);
-        s.add(p, h.f32_at(l(0x38)))
+        s.add(p, h.element(a, Frame::ANGULAR, 1))
     };
-    h.put_f32(l(0x40), lx);
-    h.put_f32(l(0x44), ly);
-    h.put_f32(l(0x48), lz);
-    h.put_f32(l(0x34), a0);
-    h.put_f32(l(0x38), a1);
+    h.set_element(a, Frame::LINEAR, 0, lx);
+    h.set_element(a, Frame::LINEAR, 1, ly);
+    h.set_element(a, Frame::LINEAR, 2, lz);
+    h.set_element(a, Frame::ANGULAR, 0, a0);
+    h.set_element(a, Frame::ANGULAR, 1, a1);
 
     if damp {
         // The damping push, `-fraction / step` of each velocity, clamped
@@ -235,33 +306,33 @@ pub async fn solve<H: Callout>(
         };
         let mut dx = s.mul(lx, k);
         let mut dy = s.mul(ly, k);
-        h.put_f32(l(0x2c), zero);
+        h.set_element(a, Frame::LINEAR_PUSH, 2, zero);
         let length = {
             let yy = s.mul(dy, dy);
             let xx = s.mul(dx, dx);
             s.add(yy, xx)
         };
-        let clamp = s.above(length, h.f32_at(K_LINEAR_FLOOR));
-        h.put_f32(l(0x24), dx);
-        h.put_f32(l(0x28), dy);
-        h.put_f32(l(0x30), length);
+        let clamp = s.above(length, h.f32_at(LINEAR_PUSH_LIMIT));
+        h.set_element(a, Frame::LINEAR_PUSH, 0, dx);
+        h.set_element(a, Frame::LINEAR_PUSH, 1, dy);
+        h.set_field(a, Frame::LENGTH, length);
         if clamp {
-            f.ld(h.read_u32(l(0x30)));
+            f.ld(h.field(a, Frame::LENGTH).to_bits());
             f.sqrt();
-            f.op_mem(arith_op::DIVR, h.read_u32(K_LINEAR_REACH));
-            f.ld(h.read_u32(l(0x24)));
+            f.op_mem(arith_op::DIVR, h.read_u32(LINEAR_PUSH_REACH));
+            f.ld(h.element(a, Frame::LINEAR_PUSH, 0).to_bits());
             f.op_st(arith_op::MUL, 0, 1);
-            h.write_u32(l(0x24), f.store(true));
-            dx = h.f32_at(l(0x24));
-            f.ld(h.read_u32(l(0x28)));
+            h.set_element(a, Frame::LINEAR_PUSH, 0, f32::from_bits(f.store(true)));
+            dx = h.element(a, Frame::LINEAR_PUSH, 0);
+            f.ld(h.element(a, Frame::LINEAR_PUSH, 1).to_bits());
             f.op_st(arith_op::MUL, 0, 1);
-            h.write_u32(l(0x28), f.store(true));
-            dy = h.f32_at(l(0x28));
-            f.op_mem(arith_op::MUL, h.read_u32(K_LIFT));
-            h.write_u32(l(0x2c), f.store(true));
+            h.set_element(a, Frame::LINEAR_PUSH, 1, f32::from_bits(f.store(true)));
+            dy = h.element(a, Frame::LINEAR_PUSH, 1);
+            f.op_mem(arith_op::MUL, h.read_u32(LINEAR_PUSH_LIFT));
+            h.set_element(a, Frame::LINEAR_PUSH, 2, f32::from_bits(f.store(true)));
         }
         let mut e0 = s.mul(a0, k);
-        let mut e2 = s.mul(h.f32_at(l(0x3c)), k);
+        let mut e2 = s.mul(h.element(a, Frame::ANGULAR, 2), k);
         let mut e1 = s.mul(a1, k);
         let length = {
             let zz = s.mul(e2, e2);
@@ -270,77 +341,84 @@ pub async fn solve<H: Callout>(
             let xx = s.mul(e0, e0);
             s.add(sum, xx)
         };
-        let clamp = s.above(length, h.f32_at(K_ANGULAR_FLOOR));
-        h.put_f32(l(0x18), e0);
-        h.put_f32(l(0x1c), e1);
-        h.put_f32(l(0x20), e2);
-        h.put_f32(l(0x30), length);
+        let clamp = s.above(length, h.f32_at(ANGULAR_PUSH_LIMIT));
+        h.set_element(a, Frame::ANGULAR_PUSH, 0, e0);
+        h.set_element(a, Frame::ANGULAR_PUSH, 1, e1);
+        h.set_element(a, Frame::ANGULAR_PUSH, 2, e2);
+        h.set_field(a, Frame::LENGTH, length);
         if clamp {
-            f.ld(h.read_u32(l(0x30)));
+            f.ld(h.field(a, Frame::LENGTH).to_bits());
             f.sqrt();
-            f.op_mem(arith_op::DIVR, h.read_u32(K_ANGULAR_REACH));
-            for (o, e) in [(0x18u32, &mut e0), (0x1c, &mut e1), (0x20, &mut e2)] {
-                f.ld(h.read_u32(l(o)));
+            f.op_mem(arith_op::DIVR, h.read_u32(ANGULAR_PUSH_REACH));
+            for (k, e) in [(0u32, &mut e0), (1, &mut e1), (2, &mut e2)] {
+                f.ld(h.element(a, Frame::ANGULAR_PUSH, k).to_bits());
                 f.op_st(arith_op::MUL, 0, 1);
-                h.write_u32(l(o), f.store(true));
-                *e = h.f32_at(l(o));
+                h.set_element(a, Frame::ANGULAR_PUSH, k, f32::from_bits(f.store(true)));
+                *e = h.element(a, Frame::ANGULAR_PUSH, k);
             }
             f.drop_top();
         }
         let lx = {
             let p = s.mul(dx, step);
-            s.add(p, h.f32_at(l(0x40)))
+            s.add(p, h.element(a, Frame::LINEAR, 0))
         };
-        h.put_f32(l(0x40), lx);
-        let dz = h.f32_at(l(0x2c));
+        h.set_element(a, Frame::LINEAR, 0, lx);
+        let dz = h.element(a, Frame::LINEAR_PUSH, 2);
         let ly = {
             let p = s.mul(dy, step);
-            s.add(p, h.f32_at(l(0x44)))
+            s.add(p, h.element(a, Frame::LINEAR, 1))
         };
         let lz = {
             let p = s.mul(dz, step);
-            s.add(p, h.f32_at(l(0x48)))
+            s.add(p, h.element(a, Frame::LINEAR, 2))
         };
         let a0 = {
             let p = s.mul(e0, step);
-            s.add(p, h.f32_at(l(0x34)))
+            s.add(p, h.element(a, Frame::ANGULAR, 0))
         };
         let a1 = {
             let p = s.mul(e1, step);
-            s.add(p, h.f32_at(l(0x38)))
+            s.add(p, h.element(a, Frame::ANGULAR, 1))
         };
         let a2 = {
             let p = s.mul(e2, step);
-            s.add(p, h.f32_at(l(0x3c)))
+            s.add(p, h.element(a, Frame::ANGULAR, 2))
         };
-        h.put_f32(l(0x44), ly);
-        h.put_f32(l(0x48), lz);
-        h.put_f32(l(0x34), a0);
-        h.put_f32(l(0x38), a1);
-        h.put_f32(l(0x3c), a2);
+        h.set_element(a, Frame::LINEAR, 1, ly);
+        h.set_element(a, Frame::LINEAR, 2, lz);
+        h.set_element(a, Frame::ANGULAR, 0, a0);
+        h.set_element(a, Frame::ANGULAR, 1, a1);
+        h.set_element(a, Frame::ANGULAR, 2, a2);
     }
 
-    h.call("contact solve impulse b77d0", GuestCall::new(IMPULSE).esi(object).eax(l(0x34)).args([l(0x40)])).await;
+    h.call(
+        "contact solve impulse b77d0",
+        GuestCall::new(APPLY_IMPULSE).esi(object).eax(Frame::ANGULAR.at(a)).args([Frame::LINEAR.at(a)]),
+    )
+    .await;
 
-    // The contact mask: bit `i` clear for a contact whose `+b90` byte is
-    // set and `+b91` clear, set otherwise (`shl` takes the count mod 32).
-    h.write_u16(body.wrapping_add(0x38e), 0);
-    let mut eax = h.read_u32(buffer.wrapping_add(4));
-    if h.read_u32(eax.wrapping_add(0x44)) as i32 > 0 {
+    // The contact mask: bit `i` clear for a contact that pressed without
+    // sliding, set otherwise (`shl` takes the count mod 32).
+    h.set_field(part, VehiclePart::CONTACT_MASK, 0);
+    let contacts = |h: &H| h.field(buffer_definition(h, buffer), Vehi::FRICTION_POINTS_COUNT);
+    let mut eax = h.field(buffer, ContactBuffer::PHYSICS_FLAGS);
+    if contacts(h) > 0 {
         let mut i = 0u32;
-        eax = buffer.wrapping_add(0xb90);
+        let mut contact = buffer.wrapping_add(FRICTION_CONTACTS);
+        eax = FrictionContact::PRESSED.at(contact);
         while (i as i32) < 0x1_0000 {
             let bit = (1u32 << (i & 31)) as u16;
-            let mask = h.read_u16(body.wrapping_add(0x38e));
-            if h.read_u8(eax.wrapping_add(1)) == 0 && h.read_u8(eax) != 0 {
-                h.write_u16(body.wrapping_add(0x38e), mask & !bit);
+            let mask = h.field(part, VehiclePart::CONTACT_MASK);
+            if h.field(contact, FrictionContact::SLIDING) == 0 && h.field(contact, FrictionContact::PRESSED) != 0 {
+                h.set_field(part, VehiclePart::CONTACT_MASK, mask & !bit);
             } else {
-                h.write_u16(body.wrapping_add(0x38e), mask | bit);
+                h.set_field(part, VehiclePart::CONTACT_MASK, mask | bit);
             }
-            let count = h.read_u32(h.read_u32(buffer.wrapping_add(4)).wrapping_add(0x44)) as i32;
+            let count = contacts(h);
             i = i.wrapping_add(1);
-            eax = eax.wrapping_add(0xd8);
-            if (i as i32) >= count {
+            contact = contact.wrapping_add(FrictionContact::SIZE);
+            eax = FrictionContact::PRESSED.at(contact);
+            if i as i32 >= count {
                 break;
             }
         }

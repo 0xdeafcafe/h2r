@@ -533,22 +533,9 @@ impl App {
         Ok((map, files, id))
     }
 
-    /// Where the maps that hold `key` are, as a worker can read them
-    /// without the App (the source is not `Clone`).
-    pub(crate) fn tag_locator(&mut self, key: &tags::repo::TagKey) -> Result<Locator, String> {
-        let maps = self
-            .index()
-            .ok()
-            .and_then(|ix| ix.reach(&super::graph::Address::tag(key)))
-            .unwrap_or_default();
-        let source = self.source.as_ref().ok_or("Open a map source to preview this tag")?;
-        Ok(Locator::new(source, &maps))
-    }
-
-    /// [`Self::tag_locator`], and while the Index knows no map that holds
-    /// `key` (not built yet, or it missed the tag) every map of the source:
-    /// the shared caches and the main menu first, then the levels. A read
-    /// that must find a tag with no map open (the Wave tab) asks this.
+    /// The Wave tab can read `key` without an open map. Use the maps the
+    /// Index lists for the tag. If it lists none, try every source map,
+    /// starting with the shared caches and the main menu.
     pub(crate) fn tag_locator_anywhere(&mut self, key: &tags::repo::TagKey) -> Result<Locator, String> {
         let mut maps = self
             .index()

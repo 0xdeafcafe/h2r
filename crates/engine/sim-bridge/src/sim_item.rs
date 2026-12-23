@@ -7,8 +7,8 @@
 //! into an `ObjectRecord`, the bytes the kernel changed are written before
 //! each callout, and the whole body is read again after it).
 //!
-//! The frame the retail function made below its `ESP` (`c0` bytes) is a
-//! [`Scratch`] at retail's offsets: the vector `bc190` makes at `+14`, the
+//! The item update reserves `0xac` bytes and saves four registers. Its
+//! [`Scratch`] starts `0xbc` bytes below entry ESP and holds the vector `bc190` makes at `+14`, the
 //! origin `sim_objects::world_position` (`b9dd0`) makes at `+28`, the effect record (`d6660`'s bytes, written in Rust) at `+34`
 //! (its word `+7c` none at `+b0`), the location `ba300` makes at `+50`
 //! and the record's floats at `+3c`, `+58` and `+88` (`+b8`: a byte, 4).
@@ -60,21 +60,24 @@ pub const SPIN_LABEL: &str = "item spin: typed";
 pub const ATTACHED_LABEL: &str = "item attached move: typed";
 pub const CONTACT_LABEL: &str = "item contact: typed";
 
-/// How far below the update's entry `ESP` the follow and the spin begin
-/// (`10b837`, `10b6dc`: `0xac`, four registers, and the call).
-const CALL_ESP: u32 = 0xc0;
+/// `10b4d0` reserves locals and saves EBX, EBP and ESI. The in-world path
+/// saves EDI as well, then pops it before the bitmap and follow calls.
+const OUTER_FRAME: u32 = 0xac + 3 * 4;
+const FRAME: u32 = OUTER_FRAME + 4;
+/// Spin pushes the return address. Follow has popped EDI and pushes the item.
+const CALL_ESP: u32 = FRAME + 4;
 /// Where the follow returns to in `10b4d0`.
 const FOLLOW_RETURN: u32 = 0x0010_b83c;
 /// How far below the update's entry `ESP` the attached move begins
 /// (`10b624`: two arguments more), and where it returns to.
-const ATTACHED_CALL_ESP: u32 = 0xc8;
+const ATTACHED_CALL_ESP: u32 = CALL_ESP + 8;
 const ATTACHED_RETURN: u32 = 0x0010_b629;
 
-/// `10b4d0`'s frame, and where its slots sit in it.
-const FRAME: u32 = 0xc0;
+/// Slots relative to ESP after the fourth push.
 const VECTOR: u32 = 0x14;
 const ORIGIN: u32 = 0x28;
 const RECORD: u32 = 0x34;
+const _: () = assert!(RECORD + damage::SIZE as u32 == FRAME);
 const RECORD_NONE: u32 = 0xb0;
 const RECORD_KIND: u32 = 0xb8;
 const LOCATION: u32 = 0x50;
@@ -138,14 +141,7 @@ impl ItemHost for ItemCalls {
 
     fn definition(&self, datum: Datum) -> Definition {
         let h = &self.0;
-        let d = h.definition_address(datum.raw());
-        Definition {
-            address: d,
-            flags_bc: h.u32_at(d + 0xbc),
-            weight: h.u32_at(d + 0x104) as i32,
-            effect: h.u32_at(d + 0x110),
-            deleted: h.u32_at(d + 0x128),
-        }
+        Definition::read(h.definition_address(datum.raw()), |at| h.u32_at(at))
     }
 
     fn network_mode(&self) -> u8 {
@@ -158,13 +154,14 @@ impl ItemHost for ItemCalls {
         self.0.on(body, "item ground test 184000", call).await.eax as u8 != 0
     }
 
-    async fn lookup(&mut self, body: &mut ObjectRecord, holder: u32) -> u32 {
-        let call = GuestCall::new(points::OBJECT_GET_TYPED.base).eax(holder).args([NONE]);
-        self.0.on(body, "item holder badc0", call).await.eax
+    async fn lookup(&mut self, body: &mut ObjectRecord, holder: u32, edx: u32) -> (u32, u32) {
+        let call = GuestCall::new(points::OBJECT_GET_TYPED.base).eax(holder).edx(edx).args([NONE]);
+        let result = self.0.on(body, "item holder badc0", call).await;
+        (result.eax, result.edx)
     }
 
-    async fn node_matrices(&mut self, body: &mut ObjectRecord, holder: u32, node: u8) -> u32 {
-        let call = GuestCall::new(NODE_MATRICES).eax(holder).args([u32::from(node)]);
+    async fn node_matrices(&mut self, body: &mut ObjectRecord, holder: u32, node: u32) -> u32 {
+        let call = GuestCall::new(NODE_MATRICES).eax(holder).args([node]);
         self.0.on(body, "item node matrices b8bd0", call).await.eax
     }
 
@@ -274,7 +271,10 @@ impl ItemHost for ItemCalls {
     }
 
     async fn definition_call(&mut self, body: &mut ObjectRecord, address: u32) {
-        self.0.on(body, "item definition call 16eb20", GuestCall::new(DEFINITION_CALL).args([address])).await;
+        self.0.flush(body);
+        let bitmap_call = GuestCall::new(DEFINITION_CALL).reserve(OUTER_FRAME).args([address]);
+        call(&self.0.cx, "item definition call 16eb20", bitmap_call).await;
+        self.0.reload(body);
     }
 
     async fn follow(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
@@ -390,7 +390,8 @@ pub async fn contact_entry(cx: Cx) -> EntryResult {
 pub async fn update_entry(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
     let (body_addr, mut body) = VehicleCalls::record(&cx, object);
-    let scratch = Scratch::new(&cx, FRAME);
+    // Scratch::new rounds to 16 bytes, shifting every pointer into this frame.
+    let scratch = Scratch { base: cx.entry().esp.wrapping_sub(FRAME), bytes: FRAME };
     let equipment = cx.clone();
     let kind = body.kind;
     let mut host = ItemCalls(VehicleCalls { cx, scratch, body_addr, synced: body.body.clone(), record: 0 });
@@ -398,7 +399,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     host.0.flush(&body);
     // A deployed equipment item asks its step for the tick's actions
     // (docs/games/h3/equipment.md); the registry is empty for Halo 2.
-    crate::sim_equipment::tick(&equipment, object, kind, FRAME).await;
+    crate::sim_equipment::tick(&equipment, object, kind, CALL_ESP).await;
     Ok(Ret::new(eax, 4))
 }
 

@@ -162,7 +162,9 @@ same rule as telemetry and keeps two sources with the same bare name
 distinct. The loader checks the level, checksum, metadata,
 definition order, stream formats, live cube mode, the palettes bound at stages 0..2 and those used
 for decoding. A mismatch or a failed preparation takes the normal load
-path. Only the activation worker publishes the full set, including
+path.
+
+Only the activation worker publishes the full set, including
 skies, developer models and shadow casters. It publishes in the two phases below;
 the reader skips the definitions the preparation built.
 
@@ -235,7 +237,7 @@ workers:  [parse][parse][parse]…  (H2_SHADER_THREADS, default cores − 2, at 
 ```
 
 - A reader sends each definition's resolved variant, absence or refusal. Only the first definition of a render model carries its geometry and programs. The uploader consumes the same resolution even for a shared model. The loader takes message `n` before it uploads definition `n` (`LoadAhead::wait_for`), so it never waits for a model the reader will not send. A model the reader did not read (a Forge twin, a reader that stopped) is read at its upload.
-- Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The readers and the loader decode each bitmap once between them: their decoders share one `stage_images::SharedDecodes`, whose tables (`OnceTable`) are keyed by (bitmap, image) for a cube or volume and by (bitmap, image) plus, for a palettized image, the first stage holding its palette, for a 2D stage image. The first asker of a key claims its slot and decodes with no table lock held; any other asker of that key takes the same `Arc` (blocking on that slot alone while it is made) instead of decoding again. A decoder still keeps its own image map and records. `render.scene` lists `native_stage_image_decoded`, `native_stage_image_shared` (decodes avoided) and `native_stage_image_waited` (of those, asks that blocked on a decode in progress). `load_objects` empties the tables once its last model is uploaded. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
+- Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The readers and the loader decode each bitmap once between them: their decoders share one `stage_images::SharedDecodes`, whose tables (`once_table::OnceTable`, which also holds the counters) are keyed by (bitmap, image) for a cube or volume and by (bitmap, image) plus, for a palettized image, the first stage holding its palette, for a 2D stage image. The first asker of a key claims its slot and decodes with no table lock held; any other asker of that key takes the same `Arc` (blocking on that slot alone while it is made) instead of decoding again. A decoder still keeps its own image map and records. `render.scene` lists `native_stage_image_decoded`, `native_stage_image_shared` (decodes avoided) and `native_stage_image_waited` (of those, asks that blocked on a decode in progress). `load_objects` empties the tables once its last model is uploaded. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
 - The prewarm lives until the loader has uploaded its last model (`LoadAhead::finish`); a load that ends early closes the channel, and a reader waiting to send ends.
 - Each source is still parsed once: a worker skips a slot that is made, and an upload that reaches a source first parses it itself.
 - The first ask of a source a worker made counts as neither parsed nor reused, so the counters read as they do with no workers.
@@ -623,7 +625,7 @@ Per view: one walk of layer 3's list, one object lookup per drawn object, a copy
 - **`native-render`.**
   - `model`: the game's node matrix, `Model::build` (one vertex and index buffer per model in rest space, vertex node indices through the section's node map, one draw per opaque part sorted by material, the inverse rest frames), `Model::skin` (the shader's arithmetic on the CPU).
   - `model_load`: definition -> `hlmt` -> `mode`, the section pick of "Permutations and regions", the inverse frames from node `+0x28`.
-  - `objects`: the handle lookup, the node block at body `+0x114`/`+0x116`, the sphere; `clear_objects`, `keep_only`, `restore` on the base layers' layer 3.
+  - `objects` resolves handles, the body's node block at `+0x114`/`+0x116`, bounding sphere, render-record owner and item key.
   - `instances`: per view the node array, one instance record per object, a draw per (object, part) sorted by model and material, the sphere-frustum cull, the node-count guard.
   - `model_gpu`: `GpuModels`, models added one at a time, per view one uniform and two storage writes, one pass with an indexed draw per (object, part), `instance_index` the object.
   - `models.wgsl`: skinning `Σ w · N · I · p`, base map times ambient plus one directional term, mixed towards the instance's highlight, the W depth.

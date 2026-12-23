@@ -4,19 +4,37 @@
 //! "Biped leaves"). It calls nothing; its floats are retail's scalar SSE
 //! and its two `fistp`s round to nearest as the game's control word does.
 
+use guest_layout::Off;
+
 use super::guest::GuestMem;
+use crate::fields::Fields;
 use crate::sse::Sse;
 use crate::unit_update::fistp;
 
 /// The image's words, by address.
-pub mod addr {
-    /// The default rates (`[45dc0c]`), one, the floor and the tick rate's
-    /// record (`[510c54]`, the rate at `+2`).
-    pub const K_RATE: u32 = 0x0045_dc0c;
-    pub const K_ONE: u32 = 0x0045_dbc0;
-    pub const K_FLOOR: u32 = 0x0045_dbdc;
+pub mod global {
+    /// `[45dc0c]`: the decay rate used when no rates record is given.
+    pub const DEFAULT_RATE: u32 = 0x0045_dc0c;
+    /// `[45dbc0]`: `1.0`.
+    pub const ONE: u32 = super::super::guest::IMAGE_ONE;
+    /// `[45dbdc]`: the smallest rate that decays.
+    pub const FLOOR: u32 = super::super::guest::IMAGE_EPSILON;
+    /// `[510c54]`: the tick rate's record, the rate a word at `+2`.
     pub const TICK_RATE: u32 = 0x0051_0c54;
 }
+
+/// The rates record: the delay before, and the rate of, the decay of the
+/// sum and of the pending damage.
+const SUM_DELAY: Off<f32> = Off::new(0x30);
+const SUM_RATE: Off<f32> = Off::new(0x34);
+const PENDING_DELAY: Off<f32> = Off::new(0x38);
+const PENDING_RATE: Off<f32> = Off::new(0x3c);
+/// The tick rate record's word, the ticks per second.
+const TICKS_PER_SECOND: Off<i16> = Off::new(2);
+/// The count byte that stops the decay: nothing is left to decay.
+const DONE: u8 = 0xff;
+/// The count the byte steps up to at most.
+const COUNT_MAX: i32 = 0x7f;
 
 /// `d8b50`. `e` is the entry `ESP` (`E-8` and `E-4` take the `fistp`
 /// words as retail); `eax` the entry's. A count byte of `ff` answers 0 at
@@ -29,24 +47,22 @@ pub mod addr {
 /// 1 in `al`, the tick rate's pointer past it.
 pub fn recent<H: GuestMem>(h: &mut H, e: u32, eax: u32, rates: u32, count: u32, pending: u32, sum: u32, flag: u32) -> u32 {
     let c = h.read_u8(count);
-    if c == 0xff {
+    if c == DONE {
         return eax & !0xff;
     }
     let mut s = Sse::new();
-    let k = h.f32_at(addr::K_RATE);
+    let k = h.f32_at(global::DEFAULT_RATE);
     let (d_sum, r_sum, d_pend, r_pend) = if rates == 0 {
         (0.0, k, k, k)
     } else {
-        let f = |o: u32| h.f32_at(rates.wrapping_add(o));
-        (f(0x30), f(0x34), f(0x38), f(0x3c))
+        (h.field(rates, SUM_DELAY), h.field(rates, SUM_RATE), h.field(rates, PENDING_DELAY), h.field(rates, PENDING_RATE))
     };
-    let n = (i32::from(c as i8) + 1).min(0x7f);
+    let n = (i32::from(c as i8) + 1).min(COUNT_MAX);
     h.write_u8(count, n as u8);
-    let floor = h.f32_at(addr::K_FLOOR);
-    let one = h.f32_at(addr::K_ONE);
-    let ticks = h.read_u32(addr::TICK_RATE);
-    let rate = || f32::from(h.read_u16(ticks.wrapping_add(2)) as i16);
-    let rate = rate();
+    let floor = h.f32_at(global::FLOOR);
+    let one = h.f32_at(global::ONE);
+    let ticks = h.read_u32(global::TICK_RATE);
+    let rate = f32::from(h.field(ticks, TICKS_PER_SECOND));
     if s.above(h.f32_at(sum), 0.0) {
         let delay = s.mul(rate, d_sum);
         h.write_u32(e.wrapping_sub(8), delay.to_bits());
@@ -74,7 +90,7 @@ pub fn recent<H: GuestMem>(h: &mut H, e: u32, eax: u32, rates: u32, count: u32, 
     if s.differs(h.f32_at(pending), 0.0) {
         return answer;
     }
-    h.write_u8(count, 0xff);
+    h.write_u8(count, DONE);
     answer
 }
 

@@ -248,6 +248,8 @@ impl std::error::Error for Sealed {}
 #[derive(Debug, Default)]
 pub struct Match {
     model: MovementModel,
+    /// Captured when the map is published, together with the bot profile.
+    table: Option<(TagFormat, crate::steps::MovementTable)>,
     /// The sandbox's Gameplay is the level's own game: a vehicle runs the
     /// game of its format ([`vehicle_game`]).
     own_game: bool,
@@ -278,6 +280,11 @@ impl Match {
         self.model
     }
 
+    fn table(&self, claims: &dyn Fn(TagFormat) -> bool) -> Option<crate::steps::MovementTable> {
+        let (format, table) = self.table?;
+        claims(format).then_some(table)
+    }
+
     /// Whether the match plays the level's own game.
     pub fn own_game(&self) -> bool {
         self.own_game
@@ -296,6 +303,7 @@ impl Match {
 
 static MATCH: Mutex<Match> = Mutex::new(Match {
     model: MovementModel::Halo2,
+    table: None,
     own_game: false,
     sealed: false,
     gaps: Gaps(BTreeSet::new()),
@@ -328,10 +336,16 @@ fn mirrored_model() -> MovementModel {
 /// Game start: the sandbox's `movement` becomes the match's model, with
 /// `own_game` when its Gameplay is the level's own game, and the gap list
 /// is emptied.
-pub fn start(model: MovementModel, own_game: bool) {
-    current_match(|m| *m = Match::start(model, own_game));
+pub fn start(model: MovementModel, own_game: bool, table: Option<(TagFormat, crate::steps::MovementTable)>) {
+    current_match(|m| *m = Match { table, ..Match::start(model, own_game) });
     crate::steps::clear_unported();
     crate::bridge::clear_gaps();
+}
+
+/// The fallback numbers for a biped lacking the match model's data.
+/// A rules override can only use a table its new step claims.
+pub fn table(claims: &dyn Fn(TagFormat) -> bool) -> Option<crate::steps::MovementTable> {
+    MATCH.lock().unwrap_or_else(|e| e.into_inner()).table(claims)
 }
 
 /// A rules capability's override of the model, before the first tick.

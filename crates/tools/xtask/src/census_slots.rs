@@ -484,7 +484,7 @@ pub const LIMIT_SITES: &[LimitSite] = &[
     one(0x191cb2, Limit::Harmless, "19188c: 0x800 + object index is a HUD prompt key; a clash only skips a prompt's fade"),
     body(0x1a54a0, 0x1a56ae, Limit::Ported, "1a54a0 aim candidates: mark_walks::aim_candidates, a list of aim_object_capacity(marks) in a frame sized to it"),
     one(0x1c3964, Limit::Ported, "1c3930 room check: [[0x51e9a0]] < 0x200 marked objects; typed entry tag_ready compares with the components array's maximum"),
-    body(0x1cabc0, 0x1cac5c, Limit::Harmless, "1cabc0 cluster tables: the objects' two are object_storage's at ObjectLimits::slots; the lifted body serves the lights' table alone"),
+    body(0x1cabc0, 0x1cac5c, Limit::Harmless, "1cabc0 cluster tables: both are guest_layout::game_state::cluster::partition_new; the objects' two at ObjectLimits::slots (object_storage), the lights' at retail's 0x800, a count of its own and not the pool's; the lifted body no longer runs"),
     one(0x1cec5b, Limit::Ported, "1cec30 components initialize: mov ebx, 0x200; typed entry over physics_components::initialize at PhysicsLimits::components"),
     one(0x1d7137, Limit::Harmless, "1d70d0: mov esi, 0x802 is collision flags for 1d8d60"),
     one(0x215f8e, Limit::Harmless, "215f8e: sbb; and edx, 0x75 picks 0 or 0x75, a value pushed to a callee"),
@@ -878,7 +878,7 @@ mod tests {
         assert_eq!(limit_site(0xbf272).map(|s| s.status), Some(Limit::Ported));
         assert_eq!(limit_site(0xb6854).map(|s| s.status), Some(Limit::Ported), "b67c0's marks clear");
         assert_eq!(limit_site(0x1a5595).map(|s| s.status), Some(Limit::Ported), "1a54a0's push 0x800");
-        assert_eq!(limit_site(0x1cabdb).map(|s| s.status), Some(Limit::Harmless), "1cabc0 serves the lights alone");
+        assert_eq!(limit_site(0x1cabdb).map(|s| s.status), Some(Limit::Harmless), "1cabc0's lists are the lights' retail count or the objects' slots, in Rust");
         assert!(LIMIT_SITES.iter().all(|s| s.status != Limit::Open), "no reviewed site is open");
         assert_eq!(limit_site(0xbb4ef).map(|s| s.status), Some(Limit::Ported), "a bb430 marks read");
         assert_eq!(limit_site(0xbf273), None);

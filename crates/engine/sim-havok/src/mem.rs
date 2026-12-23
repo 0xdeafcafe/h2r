@@ -667,6 +667,98 @@ pub fn lifo_free(sys: &System, j: &mut Journal, this: u32, request: u32) -> Opti
     sys.free(j, block, bytes)
 }
 
+// ---- the entries by address ------------------------------------------------
+
+/// The dispatcher's allocate and free, its table's `vt[+0x10]` and
+/// `vt[+0x14]` ([`System::allocate`], [`System::free`]).
+pub const DISPATCH_ALLOCATE: u32 = 0x0014_72c0;
+pub const DISPATCH_FREE: u32 = 0x0014_7320;
+/// The LIFO's overflow push and pop, a pool's `vt[+0x24]` and `vt[+0x28]`
+/// ([`lifo_allocate`], [`lifo_free`]).
+pub const LIFO_ALLOCATE: u32 = 0x002d_7020;
+pub const LIFO_FREE: u32 = 0x002d_7090;
+
+/// One call of an entry this model covers, as the entry reads it: `this`
+/// from `ecx`, the rest from its stack words. A caller that reads the
+/// target from a table at the call decodes it by that target, so a table
+/// that holds another function is no [`Call`] and stays the guest's call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// `0x0022c300 (size, tag)`: [`directory_allocate`].
+    DirectoryAllocate { pool: u32, size: u32 },
+    /// `0x0022c320 (block, size, tag)`: [`directory_free`].
+    DirectoryFree { pool: u32, block: u32 },
+    /// `0x001472c0 (size, class)`: [`System::allocate`]; the class word is
+    /// one the pools ignore.
+    Allocate { size: u32 },
+    /// `0x00147320 (block, size, tag)`: [`System::free`].
+    Free { block: u32, size: u32 },
+    /// `0x002d7020 (request)`: [`lifo_allocate`] on `this`'s descriptor.
+    LifoAllocate { this: u32, request: u32 },
+    /// `0x002d7090 (block, request)`: [`lifo_free`]; the block word is
+    /// unused, the descriptor names the block.
+    LifoFree { this: u32, request: u32 },
+}
+
+/// What a [`Call`] leaves in `eax`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Returned {
+    /// The block, the guest's null, or the directory's new count.
+    Eax(u32),
+    /// A free whose `eax` no caller reads: the LIFO pop's, and the
+    /// dispatcher free's (its pool free's scratch).
+    Unread,
+}
+
+impl Call {
+    /// The call `entry` makes of `this` and its stack words `args`, first
+    /// first; `None` for an entry the model does not cover, or too few
+    /// words.
+    pub fn decode(entry: u32, this: u32, args: &[u32]) -> Option<Self> {
+        let arg = |i: usize| args.get(i).copied();
+        Some(match entry {
+            DIRECTORY_ALLOCATE => Self::DirectoryAllocate { pool: this, size: arg(0)? },
+            DIRECTORY_FREE => Self::DirectoryFree { pool: this, block: arg(0)? },
+            DISPATCH_ALLOCATE => Self::Allocate { size: arg(0)? },
+            DISPATCH_FREE => Self::Free { block: arg(0)?, size: arg(1)? },
+            LIFO_ALLOCATE => Self::LifoAllocate { this, request: arg(0)? },
+            LIFO_FREE => Self::LifoFree { this, request: arg(1)? },
+            _ => return None,
+        })
+    }
+
+    /// The stack bytes the entry's `ret` pops.
+    pub const fn pop(&self) -> u32 {
+        match self {
+            Self::LifoAllocate { .. } => 4,
+            Self::DirectoryAllocate { .. } | Self::Allocate { .. } | Self::LifoFree { .. } => 8,
+            Self::DirectoryFree { .. } | Self::Free { .. } => 12,
+        }
+    }
+
+    /// The entry on `j`. The dispatcher's routes read the pools once, under
+    /// the page limit the heap was made at ([`System::read`]). `None` is a
+    /// route the model declines (the overflow pool, a class free over
+    /// `0x2000` bytes, a foreign vtable, an unreadable word); the journal's
+    /// writes are then the caller's to drop.
+    pub fn run(&self, j: &mut Journal) -> Option<Returned> {
+        Some(match *self {
+            Self::DirectoryAllocate { pool, size } => Returned::Eax(directory_allocate(j, pool, size)?),
+            Self::DirectoryFree { pool, block } => Returned::Eax(directory_free(j, pool, block)?),
+            Self::Allocate { size } => Returned::Eax(System::read(j)?.allocate(j, size)?),
+            Self::Free { block, size } => {
+                System::read(j)?.free(j, block, size)?;
+                Returned::Unread
+            }
+            Self::LifoAllocate { this, request } => Returned::Eax(lifo_allocate(&System::read(j)?, j, this, request)?),
+            Self::LifoFree { this, request } => {
+                lifo_free(&System::read(j)?, j, this, request)?;
+                Returned::Unread
+            }
+        })
+    }
+}
+
 // ---- the memory system's init and quit ------------------------------------
 
 /// The size class `0x0022c3e0`'s compare ladder gives a size up to
@@ -1074,6 +1166,52 @@ mod retail_tests {
         assert_eq!(h.w(this + l::POOL_LIFO_CURSOR), 0xaaa0);
         assert_eq!(h.w(this + l::POOL_LIFO_PAYLOAD), 0xddd0);
         assert_eq!(directory_blocks(&h, DIR), Vec::<(u32, u32)>::new());
+    }
+
+    #[test]
+    fn a_call_decodes_by_its_entry_and_pops_its_frame() {
+        let this = 0x3000_0000;
+        assert_eq!(Call::decode(0x22c300, DIR, &[40, 7]), Some(Call::DirectoryAllocate { pool: DIR, size: 40 }));
+        assert_eq!(Call::decode(0x22c320, DIR, &[DIR + 0x30, 40, 7]), Some(Call::DirectoryFree { pool: DIR, block: DIR + 0x30 }));
+        assert_eq!(Call::decode(DISPATCH_ALLOCATE, this, &[0x40, 0x12]), Some(Call::Allocate { size: 0x40 }));
+        assert_eq!(Call::decode(DISPATCH_FREE, this, &[0x1234, 0x40, 0x12]), Some(Call::Free { block: 0x1234, size: 0x40 }));
+        assert_eq!(Call::decode(LIFO_ALLOCATE, this, &[0x20]), Some(Call::LifoAllocate { this, request: 0x20 }));
+        assert_eq!(Call::decode(LIFO_FREE, this, &[0x5678, 0x20]), Some(Call::LifoFree { this, request: 0x20 }));
+        // Another function in the slot, or a frame short of the words it reads, is no call.
+        assert_eq!(Call::decode(0x0070_0100, this, &[0x40, 0x12]), None);
+        assert_eq!(Call::decode(DISPATCH_FREE, this, &[0x1234]), None);
+        let pops = [(0x22c300, 8), (0x22c320, 12), (DISPATCH_ALLOCATE, 8), (DISPATCH_FREE, 12), (LIFO_ALLOCATE, 4), (LIFO_FREE, 8)];
+        for (entry, pop) in pops {
+            assert_eq!(Call::decode(entry, this, &[0; 3]).unwrap().pop(), pop, "{entry:#x}");
+        }
+    }
+
+    /// Each call runs the function its entry names: the same words as the
+    /// function itself on the same heap, and a declined route writes nothing.
+    #[test]
+    fn a_call_runs_what_its_entry_runs() {
+        let mut direct = Heap::default();
+        let sys = system(&mut direct, 1);
+        let mut called = Heap::default();
+        system(&mut called, 1);
+        let this = 0x3000_0000;
+        let block = direct.run(|j| sys.allocate(j, 0x40)).unwrap();
+        assert_eq!(called.run(|j| Call::Allocate { size: 0x40 }.run(j)), Some(Returned::Eax(block)));
+        let payload = direct.run(|j| lifo_allocate(&sys, j, this, 0x20)).unwrap();
+        assert_eq!(called.run(|j| Call::LifoAllocate { this, request: 0x20 }.run(j)), Some(Returned::Eax(payload)));
+        direct.run(|j| lifo_free(&sys, j, this, 0x20)).unwrap();
+        assert_eq!(called.run(|j| Call::LifoFree { this, request: 0x20 }.run(j)), Some(Returned::Unread));
+        direct.run(|j| sys.free(j, block, 0x40)).unwrap();
+        assert_eq!(called.run(|j| Call::Free { block, size: 0x40 }.run(j)), Some(Returned::Unread));
+        assert_eq!(called.0, direct.0);
+        // The directory's own entries answer its count on a free.
+        let at = called.run(|j| Call::DirectoryAllocate { pool: DIR, size: 8 }.run(j));
+        assert_eq!(at, Some(Returned::Eax(DIR + 0x30)));
+        assert_eq!(called.run(|j| Call::DirectoryFree { pool: DIR, block: DIR + 0x30 }.run(j)), Some(Returned::Eax(0)));
+        // A block no pool's range holds is the overflow pool's: declined, nothing written.
+        let before = called.0.clone();
+        assert_eq!(called.run(|j| Call::Free { block: 0x0800_0000, size: 0x40 }.run(j)), None);
+        assert_eq!(called.0, before);
     }
 
     #[test]

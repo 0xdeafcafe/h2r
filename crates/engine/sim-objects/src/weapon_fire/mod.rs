@@ -3,7 +3,7 @@
 //! deferred fire `fd910` -> `fd980`, docs/engine/sim-objects/object-update-bodies-core.md).
 //! Each function is read at its address with `h2 disasm`. A callee that is
 //! not ported stays one [`crate::callout::Callout`] with the registers and
-//! stack arguments retail sets; the guest functions are in [`addr`].
+//! stack arguments retail sets; the guest functions are in [`callee`], its globals in [`global`].
 //!
 //! [`leaves`] holds the small callees, leaves first.
 
@@ -38,7 +38,7 @@ pub mod support;
 pub const NONE: u32 = u32::MAX;
 
 /// The guest functions the kernels call.
-pub mod addr {
+pub mod callee {
     /// `(object: eax, types: stack 0) -> eax`, the typed object lookup.
     pub const GET_TYPED: u32 = 0x000b_adc0;
     /// `(unit: eax) -> al`.
@@ -55,9 +55,6 @@ pub mod addr {
     pub const HOLDER_SPAWN: u32 = 0x0017_66b0;
     /// `(eax, ecx: the sound globals' words, ebx: sound; stack: attachment, none, scale); ret 0c`.
     pub const SOUND_START: u32 = 0x0018_9060;
-    /// The words `189060` takes in `eax` and `ecx`.
-    pub const SOUND_ARG_A: u32 = 0x0046_87a8;
-    pub const SOUND_ARG_B: u32 = 0x0046_8788;
     /// `(object: eax)`, marks the object's data changed.
     pub const MARK_CHANGED: u32 = 0x000b_7360;
     /// `(weapon: eax) -> eax`, the held test (typed, `WEAPON_HELD_BY`).
@@ -76,16 +73,9 @@ pub mod addr {
     pub const SHOT_TELL: u32 = 0x0019_6e60;
 }
 
-/// The weapon body's fields.
-pub mod body {
-    pub const TAG: u32 = 0x00;
-    pub const PARENT: u32 = 0x14;
-    /// The unit body's type byte.
-    pub const TYPE: u32 = 0xaa;
-    pub const ANIMATION: u32 = 0x12a;
-    pub const FLAGS: u32 = 0x12c;
-    pub const STATE: u32 = 0x178;
-    pub const HOLDER: u32 = 0x154;
-    pub const OWNER: u32 = 0x24c;
-    pub const TRIGGER_STATE: u32 = 0x20c;
+/// The guest globals the kernels read.
+pub mod global {
+    /// The words [`super::callee::SOUND_START`] takes in `eax` and `ecx`.
+    pub const SOUND_ARG_A: u32 = 0x0046_87a8;
+    pub const SOUND_ARG_B: u32 = 0x0046_8788;
 }

@@ -46,7 +46,6 @@ mod pose;
 pub(crate) mod clouds_editor;
 pub mod library;
 pub mod tag_tree;
-mod tags_side;
 mod source_view;
 mod campaign_evolved_scan;
 pub(crate) mod camera_track;

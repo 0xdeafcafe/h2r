@@ -35,7 +35,7 @@ any point of the tick.
 
 ### The subsystems
 
-Size and state. "Written" is Rust that exists; "hooked" replaces the guest
+Size and state, as the census at `04a35de12` measured them ([the note](notes/2026-11-30-ai-boundary.md)); the chart above is the same snapshot, and ports since then are under "Limits", not in these counts. "Written" is Rust that exists; "hooked" replaces the guest
 function for every caller; "live" runs only because row 3 or a hooked entry
 calls it from Rust; "not reached" is written code no caller arrives at.
 
@@ -334,6 +334,34 @@ Stage 3, closing the boundary:
 - Swarms and flocks stay as they are: 23 written functions (21 live), no further lanes. Their arrays' counts are in lane 10.
 - A two-copy reader is proved the same as any port, by its differential; the lifted copy is not pruned.
 - The written senses (lane 3) are hooked in `perception.rs` and `firing_positions.rs` (`sim-bridge/src/sim_ai_entries.rs`, `SENSE_POINTS`), each `replaces_guest` but three. `25bcb0` and `25bcf0` retain their guest entries. Their helper `25d020` takes the destination reference in slot 3 and the reporting reference in slot 5. The latter supplies the initial level (default 2), newer observations and track direction. `25d610`, `25d970` and `25da00` take the prop reference's record (`[ecx+0x18]`, `[eax+0x24]`), not its handle; their thunks turn the pointer into the slot with the array's data (`[[0x502418]+0x44]`, `0x3c` a record), and the differential names the record with `PROP_REF_RECORD | slot`. `25d670` is a two-copy reader, not hooked: it answers a guest pointer into the prop or track array, which the Rust copy cannot give. `x::ai` `25c050`, `25c170`, `25d770` and `26b230` call their Rust ports; `25c170` is still not installed as a hook (the guest allocates its prop arrays).
+- The dialogue pattern island is ported after the census ([2026-11-29](notes/2026-11-29-ai-census.md)), whose subsystem table still counts dialogue as unwritten. It is hooked at its entry `20c440` (`AI_DIALOGUE_EVALUATE_PATTERN`, `replaces_guest`), which the retail dialogue event `20cbd0` and reply `20cdc0` call for each pattern.
+
+  `sim-ai/src/dialogue.rs` ports it with its matchers `20bbb0` (the 25 cause and subject types), `20c2f0` (AI type names) and `20bb70` (turrets). No guest caller of those three remains, so the differential oracle gives them entries of its own, as it does `25d020`. Those entries read the weight pointer before the call and write it back after.
+
+  The matchers read the unit's weapon slot (`cbd50`) from the object body. They take the vehicle a unit rides from `top_tail::ai_get_root_vehicle` (`1caa10`) over `l2::object_get_root_object` (`baf40`). That runs the biped update's parent walk `sim_objects::biped_leaves::carrier` over the AI's object reads, as the AI's other callers of `baf40` do.
+
+  The speaker searches are implementation details of `evaluate_pattern`, with no `PORTS` rows or guest callees of their own:
+
+  | Module | Ports |
+  |---|---|
+  | `dialogue::eligibility` | `20d8c0`, the line a unit says |
+  | `dialogue::nearby` | `20e720`, `20e460`, `20e580`; the AI-index walk `272d90`, `272e20` with its squad and group walks `204d30` to `204e10` and `272b70`; the actors near the subject over the clumps, `1e4770`, `1e47d0` |
+  | `dialogue::groups` | `20ea60`, `20ec80`, `20eeb0` |
+  | `dialogue::facts` | the actor facts the searches share |
+  | `dialogue::selection` | the choice: `Line::hear` asks a candidate for the line, `Best` keeps the best score above 0 and answers the four values in a `SpeakerSearch` |
+
+  The seat walks are Rust: `sim-ai/src/seats.rs` lists a unit's seats and those of the units it carries (`c8b80`, which is `c8a40` from a count of 0) and finds a seat's occupant (`c8f60`, the first child that is a unit with that seat word) from the object bodies. The last-man matcher, the vehicle search and the look's far reach (`263810`, targeting) share them; `x::unit` has no wrapper for either and the AI row declares no callee for them. The last-man and vehicle-search differential cases (`20bbb0` type 21, `20c440`) seed a real seat chain, so the lifted callers run the nested originals over it. `263810`'s cases cannot reach its seat walk (its floats come in `xmm`), so its unit tests cover the occupants there.
+
+  The object position (`b9dd0`) is read from the AI's object table by `x::obj::object_origin`, shared by every AI caller, the spatial matchers and the nearby search among them; it calls the guest only for a body or a node matrix the table does not hold (see [ai-port-plan.md](ai-port-plan.md), "Object position").
+
+  The guest calls that remain:
+
+  | Call | Made by |
+  |---|---|
+  | `15e020`, the engine's allegiance test | `1df560` and `20f040`, in mode 2 only |
+  | `20e190`, the player weighting | `dialogue::player_weighting`, only to fill the actor's cache; a unit with no actor, or one whose weighting is cached this tick, is answered in Rust |
+
+  The AI-index walk has three named gaps where retail reads past its data. A free squad group slot reads as a group with no links, which ends the walk. A group below the walk's root with no parent ends it, and an actor index past the actor array names none.
 - A raised limit is safe only for a count no retail function repeats as a constant. [ai-port-plan.md](ai-port-plan.md), "Fixed counts" lists them; one that exists puts its function on the owned list.
 - The Halo 1 hold on `1a7cc0` uses `Host::behaviour_held` for the World row and lifted callers. The movement hold uses the raw hook on `1e4390`. See [Behaviours](ai-port-plan.md#behaviours).
 

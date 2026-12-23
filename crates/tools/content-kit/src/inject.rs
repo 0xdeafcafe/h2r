@@ -22,7 +22,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::kit::{self, Facts};
 use crate::placed::Placed;
-use crate::Style;
 
 /// What the kit costs a map.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,16 +92,22 @@ pub fn add_pogo_with(original: &[u8], stem: &str, given: &Given) -> Result<Added
             header.cache_type
         );
     }
-    let facts = match &given.class {
-        Some(class) => Facts::read_with_class(&mut map, class.clone()),
-        None => Facts::read(&mut map),
-    }
-    .with_context(|| format!("{stem}: the pogo kit"))?;
-
     let mut set = TagSet::from_map(&mut map).with_context(|| format!("{stem}: its tags"))?;
     let before = set.slots.len();
-    let looks =
-        kit::install_all_with(&mut set, &facts, given.atlas.as_ref()).with_context(|| format!("{stem}: the pogo kit"))?;
+    let placed = if let Some(placed) = crate::served::placed_in_map(&map) {
+        kit::make_index_room(&mut set);
+        ensure!(kit::install_camera(&mut set)?, "{stem}: the map already has the pogo kit");
+        placed
+    } else {
+        let facts = match &given.class {
+            Some(class) => Facts::read_with_class(&mut map, class.clone()),
+            None => Facts::read(&mut map),
+        }
+        .with_context(|| format!("{stem}: the pogo kit"))?;
+        let looks =
+            kit::install_all_with(&mut set, &facts, given.atlas.as_ref()).with_context(|| format!("{stem}: the pogo kit"))?;
+        Placed { weapons: looks.map(|look| look.weapon.0) }
+    };
     // The version travels in the map.
     set.intern(&marker_string())?;
     // The headroom is checked here, against the layout built, so a
@@ -128,13 +133,9 @@ pub fn add_pogo_with(original: &[u8], stem: &str, given: &Given) -> Result<Added
         costs.tag_growth <= costs.available,
         "{stem}: no room for the pogo kit: {costs}"
     );
-    let mut weapons = [0u32; 3];
-    for style in Style::ALL {
-        weapons[style.index()] = looks[style.index()].weapon.0;
-    }
     Ok(Added {
         bytes,
-        placed: Placed { weapons },
+        placed,
         costs,
     })
 }

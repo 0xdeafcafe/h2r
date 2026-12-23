@@ -1,30 +1,13 @@
 # Retiring D3D: R5, the rest of a game view
 
 Status: Partly built. Fog, water and layers 2 and 17 draw per item; the sky's constants, rows, look and geometry come from the plan, and its cut passes over the guest's sky.
-Code: `crates/engine/native-render/src/sorted_entries.rs`, `crates/engine/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/engine/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/engine/render-bridge/src/native_layers.rs` (`frame_layer`, `frame_late`). Tests: in those files, `crates/engine/render-bridge/tests/native_fog.rs`.
+Code: `crates/engine/native-render/src/{sorted_entries,fog,layer_pass}.rs`, `crates/engine/render-bridge/src/native_layers.rs` (`frame_layer`, `frame_late`).
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 R5 of [retire-d3d.md](retire-d3d.md) moves the rest of a game view off the
 guest's draws: the sky, layers 2 and 17, the late layers 6 and 16, and
-the passes named in "By caller" there. The rule is the plan's: an item a
-stage cannot draw keeps its guest draw in its place, counted
-`scene_kept_*` by cause.
-
-## What is kept
-
-Each counter is in `render.scene` (**Code**; causes in
-[native-world-walk.md](../engine/native-render/world/native-world-walk.md), "What the scene cannot draw
-keeps its guest draw").
-
-| Stage | Counter | Kept |
-|---|---|---|
-| Layer 2, scene and alternate view | `scene_kept_2_*`, `scene_kept_alt2_*` | what the plan refuses, plus `set` and `entry` from the sorted runs |
-| Layer 17 | `scene_kept_17_*` | the same, at the scene's view only |
-| Colour pass, screen effects | `scene_kept_post_colour_*`, `scene_kept_post_screen_effect_*` | a call the host does not arm (`host`, `args`, `plan`, `arm`, the screen effect's preflight causes); a glow that draws nothing is not counted. A HUD widget's call is R6's |
-| Flare fans | `scene_kept_flare_<site>_<cause>` | a fan left to the device: `boundary`, `entry`, `preparation` or the check's refusal (`flares::Refusal::cause`) |
-| Fog, layer 16 | `scene_kept_16_*` | the walk's per-slot causes, `state` and `entry` from the sorted runs, objects' items, other callers, view refusals. A record with no layer-16 entry draws nothing and is not counted (`fog::guest_items`) |
-| Water, layer 6 | `scene_kept_6_*` | as the fog's, plus `target_view` and `no_parts` |
-| Sky strip | `scene_kept_sky_*` | extraction, view and range refusals, then `IndexedPass::for_sky`'s |
+the passes named in "By caller" there. The frame schedules the layers from
+the scene. Each planner reports which inputs it can resolve.
 
 ## Fog and water per item
 

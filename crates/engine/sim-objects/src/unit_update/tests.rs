@@ -54,8 +54,9 @@ pub(super) struct Host {
     primary: Vec<i16>,
     def_flags: u32,
     time: u32,
-    weapon_lines: IdleLines,
-    globals_lines: IdleLines,
+    zoom_in: u32,
+    zoom_out: u32,
+    zoom_levels: i32,
     ready: bool,
     link_names: Option<[u32; 5]>,
     /// The state `10f720` answers: 0 none, 1 or 2 (the marker the graph
@@ -214,11 +215,12 @@ impl UnitHost for Host {
     fn unit_def_flags(&self, _: Datum) -> u32 {
         self.def_flags
     }
-    fn weapon_idle_lines(&self, _: Datum) -> IdleLines {
-        self.weapon_lines
-    }
-    fn globals_idle_lines(&self) -> IdleLines {
-        self.globals_lines
+    fn zoom_sound(&self, _: Option<Datum>, zoom_out: bool) -> ZoomSound {
+        if zoom_out {
+            ZoomSound { sound: Datum(self.zoom_out), levels: 0 }
+        } else {
+            ZoomSound { sound: Datum(self.zoom_in), levels: self.zoom_levels }
+        }
     }
     async fn control_read(&mut self, _: Datum) {
         self.log.push("control_read".into());
@@ -255,8 +257,8 @@ impl UnitHost for Host {
         self.log.push("ready".into());
         self.ready
     }
-    async fn idle_pose_start(&mut self, _: Datum, line: u32, fraction: f32) {
-        self.log.push(format!("idle_pose({line:x},{fraction})"));
+    async fn play_zoom_sound(&mut self, _: Datum, sound: Datum, fraction: f32) {
+        self.log.push(format!("zoom({:x},{fraction})", sound.raw()));
     }
     async fn weapon_flags(&mut self, weapon: Datum, flags: u16, value: f32) {
         self.log.push(format!("weapon_flags({:x},{flags:x},{value})", weapon.raw()));
@@ -1068,30 +1070,31 @@ fn state_tells_each_held_weapon_its_flags() {
 }
 
 #[test]
-fn state_follows_the_idle_pose_and_names_its_line() {
+fn state_scales_zoom_in_and_resets_the_phase_on_zoom_out() {
     let mut h = Host {
         def_flags: 1 << 11,
-        globals_lines: IdleLines { count: 5, begin: 0x11, end: 0x22 },
+        zoom_levels: 5,
+        zoom_in: 0x11,
+        zoom_out: 0x22,
         ..Default::default()
     };
     let u = h.add(0);
     let r = h.rec(u);
     r.set_unit_field(UnitPart::HELD_LAST, [-1, -1]);
-    r.set_unit_field(UnitPart::IDLE_POSE, -1);
-    r.set_unit_field(UnitPart::IDLE_POSE_WANT, 3);
+    r.set_unit_field(UnitPart::ZOOM_LEVEL, -1);
+    r.set_unit_field(UnitPart::ZOOM_LEVEL_WANT, 3);
     r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
-    r.set_unit_field(UnitPart::IDLE_PHASE, 7.0);
+    r.set_unit_field(UnitPart::ZOOM_PHASE, 7.0);
     assert!(!block_on(state(&mut h, u)));
-    assert_eq!(h.log, ["idle_pose(11,0.75)"]);
-    assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), 3);
-    // Not idle: the pose goes back to none, the phase to zero, and the
-    // end line starts.
+    assert_eq!(h.log, ["zoom(11,0.75)"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::ZOOM_LEVEL), 3);
+    // The failed idle test forces zoom out and clears the phase.
     h.log.clear();
     h.rec(u).body[0x304] |= 1;
     block_on(state(&mut h, u));
-    assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), -1);
-    assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_PHASE), 0.0);
-    assert_eq!(h.log.last().unwrap(), "idle_pose(22,1)");
+    assert_eq!(h.rec(u).unit_field(UnitPart::ZOOM_LEVEL), -1);
+    assert_eq!(h.rec(u).unit_field(UnitPart::ZOOM_PHASE), 0.0);
+    assert_eq!(h.log.last().unwrap(), "zoom(22,1)");
 }
 
 #[test]

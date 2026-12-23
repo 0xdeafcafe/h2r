@@ -100,7 +100,7 @@ fn the_package_reads_and_checks_clean() {
             count(Kind::Sound),
             count(Kind::Data)
         ),
-        (3, 3, 3, 5)
+        (3, 4, 3, 5)
     );
     assert_eq!(check_package(&p), vec![]);
     assert_eq!(check_set(&[p]), vec![]);
@@ -137,8 +137,9 @@ fn on_the_fixture_the_package_builds_the_tags_the_kit_builds() {
     // The whole file, too: the datums, the layout, the strings.
     assert!(built == want, "the package's map differs from the kit's");
 
-    // Seventeen tags, five groups each look, and the shared two.
-    assert_eq!(report.added.len(), 2 + 5 * 3);
+    // Five groups each look, shared physics, HUD and camera.
+    assert_eq!(report.added.len(), 3 + 5 * 3);
+    assert!(got_set.find(kit::CAMERA, r"objects\weapons\multiplayer\pogo\camera").is_some());
     for style in Style::ALL {
         let path = style.tag_path();
         for group in [b"bitm", b"shad", b"mode", b"hlmt", b"weap"] {
@@ -149,8 +150,51 @@ fn on_the_fixture_the_package_builds_the_tags_the_kit_builds() {
             );
         }
     }
-    // Three models, three weapons, five data files, three clips.
-    assert_eq!(report.packages, vec![("pogo".to_owned(), 14)]);
+    // Three models, three weapons, one camera, five data files, three clips.
+    assert_eq!(report.packages, vec![("pogo".to_owned(), 15)]);
+}
+
+#[test]
+fn the_rewrite_adds_just_the_camera_to_existing_weapons() {
+    let mut looks = pogo();
+    looks.package.manifest.items.retain(|i| {
+        i.source.as_deref() != Some("tags/camera.pgcm.yaml")
+    });
+    let (base, _) = build_map(&fixture(0), &[looks], &court()).unwrap();
+    let weapons = content_kit::served::placed_in(Cursor::new(&base)).unwrap();
+    assert!(!pogo_kit::installed(&base));
+    let injected = content_kit::inject::add_pogo(&base, "court").unwrap();
+    assert_eq!(injected.costs.tags, 1);
+    assert_eq!(injected.placed, weapons.0);
+    assert!(pogo_kit::installed(&injected.bytes));
+    let mut rw = PackageRewrite::new(vec![pogo()]);
+    let served = rw.rewrite(r"maps\court.map", &base).expect("add the camera");
+    assert!(pogo_kit::installed(&served));
+    assert_eq!(content_kit::served::placed_in(Cursor::new(&served)), Some(weapons));
+    assert_eq!(rw.served().lock().unwrap()["court"].added, 1);
+    assert_eq!(rw.rewrite(r"maps\court.map", &served), None);
+}
+
+#[test]
+fn the_pogo_preserves_a_maps_own_camera_at_any_path() {
+    let authored = pkg(
+        "authored",
+        &[],
+        &[("tag", "view.pgcm.yaml", Some(r"camera\my_view"), "all")],
+        &[("view.pgcm.yaml", b"fields: {boom: 2.1}\n")],
+    );
+    let (base, _) = build_map(&fixture(0), &[authored], &court()).unwrap();
+    let before = decomposed(&base);
+    let id = before.find(kit::CAMERA, r"camera\my_view").unwrap();
+    let mut rw = PackageRewrite::new(vec![pogo()]);
+    let served = rw.rewrite(r"maps\court.map", &base).expect("add the looks");
+    assert!(pogo_kit::installed(&served));
+    let after = decomposed(&served);
+    assert_eq!(names(&after).iter().filter(|(g, _)| *g == kit::CAMERA).count(), 1);
+    assert_eq!(after.find(kit::CAMERA, r"camera\my_view"), Some(id));
+    assert_eq!(tag_hash(&after, id).unwrap(), tag_hash(&before, id).unwrap());
+    assert_eq!(rw.rewrite(r"maps\court.map", &served), None);
+    assert_eq!(rw.served().lock().unwrap()["court"].held, ["pogo"]);
 }
 
 #[test]

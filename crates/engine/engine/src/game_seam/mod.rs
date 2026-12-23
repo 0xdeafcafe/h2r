@@ -70,10 +70,12 @@ pub fn import(m: &dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemFault>
 /// which the team tests `1df560`, `1df5d0` and `20f040` read. The AI row and every Rust AI
 /// entry take it at their start, so a script's `ai_allegiance` (`2742f0` to `1df6c0`, whose
 /// fire `1df9c0` sets the pair's bits) holds from the next AI call on. Outside the campaign the
-/// tests do not read the matrices and the table may not be there, so they stay clear.
+/// tests do not read the matrices and the table may not be there, so they stay clear. The cheats
+/// are the running tick's (`sim_game::cheats::active`), off outside a cheating tick.
 pub fn ai_view(m: &dyn GuestMemory) -> Result<GameState, MemFault> {
     let env = engine::env(m)?;
     let mut game = GameState::default();
+    game.inputs.cheats = sim_game::cheats::active();
     if env.mode == 1 {
         game.timers = timers::read(m)?;
     }

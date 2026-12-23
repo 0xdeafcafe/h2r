@@ -5,8 +5,9 @@
 //! and [`program`] resolve them from guest memory as the guest's own
 //! binders do, for the device's supplied draw.
 
-/// The tag instance table pointer (16-byte slots: group, datum, data).
-pub const TAG_TABLE: u32 = 0x004e_3b44;
+use scene_extract::tags::{Bitm, BitmImages, MatgRasterizerData, TagEntry, Vrtx, VrtxPrograms, tag_view};
+pub use scene_extract::tags::TAG_ENTRIES_GLOBAL as TAG_TABLE;
+
 /// The rasterizer data (`[0x00485a80]`): `+0x5c` the engine vertex shader
 /// table (8-byte elements, the `vrtx` datum at `+4`), `+0x64` the default
 /// bitmap's datum.
@@ -99,10 +100,6 @@ pub fn resolve(
     Ok(Resolved { textures, program })
 }
 
-fn tag_data(word: &dyn Fn(u32) -> Option<u32>, datum: u32) -> Option<u32> {
-    word(word(TAG_TABLE)?.checked_add((datum & 0xffff) * 16 + 8)?)
-}
-
 /// The texture header `0x000143c0` binds for `bitmap`'s `image`: the
 /// rasterizer default (`+0x64`, image 0) for datum -1 or an image out of
 /// range, the image at `+0x48 + 0x74 * image` (`0x00137550`), and its
@@ -143,9 +140,9 @@ pub fn bound_image(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -
 }
 
 /// [`bound_image`] with the bitmap's tag data.
-fn bound(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<(u32, u32, u32), Unresolved> {
+fn bound(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<(u32, u32, Bitm), Unresolved> {
     let rasterizer = word(RASTERIZER).ok_or(UNREAD)?;
-    let default = || word(rasterizer.checked_add(0x64)?);
+    let default = || word(rasterizer.checked_add(MatgRasterizerData::DEFAULT_2D.offset)?);
     let (mut datum, mut image) = (bitmap, image);
     if datum == u32::MAX {
         datum = default().ok_or(UNREAD)?;
@@ -154,14 +151,14 @@ fn bound(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<(
             return Err("texture_unbound");
         }
     }
-    let mut tag = tag_data(word, datum).ok_or(UNREAD)?;
-    let count = |tag: u32| word(tag.checked_add(0x44)?).map(|c| c as i32);
+    let mut tag = tag_view::<Bitm>(word, datum).ok_or(UNREAD)?;
+    let count = |tag: Bitm| word(tag.addr.checked_add(Bitm::IMAGES_COUNT.offset)?).map(|c| c as i32);
     if image < 0 || image >= count(tag).ok_or(UNREAD)? {
         datum = default().ok_or(UNREAD)?;
         image = 0;
-        tag = tag_data(word, datum).ok_or(UNREAD)?;
+        tag = tag_view::<Bitm>(word, datum).ok_or(UNREAD)?;
     }
-    if tag == 0 || count(tag).ok_or(UNREAD)? <= 0 || image >= count(tag).ok_or(UNREAD)? {
+    if tag.addr == 0 || count(tag).ok_or(UNREAD)? <= 0 || image >= count(tag).ok_or(UNREAD)? {
         return Err("texture_unbound");
     }
     Ok((datum, image as u32, tag))
@@ -171,15 +168,16 @@ fn bound(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<(
 /// `image` ([`bound`]).
 fn image_record(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<u32, Unresolved> {
     let (_, image, tag) = bound(word, bitmap, image)?;
-    Ok(word(tag + 0x48).ok_or(UNREAD)?.wrapping_add(image * 0x74))
+    let first = word(tag.addr.checked_add(Bitm::IMAGES.offset).ok_or(UNREAD)?).ok_or(UNREAD)?;
+    Ok(first.wrapping_add(image.wrapping_mul(BitmImages::SIZE)))
 }
 
 
 /// The datum of engine vertex shader `slot` (`[[0x00485a80] + 0x5c] + 8 *
 /// slot + 4`).
 pub fn engine_vertex_shader(word: &dyn Fn(u32) -> Option<u32>, slot: u32) -> Option<u32> {
-    let table = word(word(RASTERIZER)?.checked_add(0x5c)?)?;
-    word(table.checked_add(slot * 8 + 4)?)
+    let table = word(word(RASTERIZER)?.checked_add(MatgRasterizerData::GLOBAL_VERTEX_SHADERS.offset)?)?;
+    word(table.checked_add(slot.checked_mul(8)?)?.checked_add(4)?)
 }
 
 /// Program `index` of `vrtx` tag `datum` as `0x0001c2e0` selects it: the
@@ -192,24 +190,41 @@ pub fn program(
     datum: u32,
     index: u32,
 ) -> Result<Vec<u8>, Unresolved> {
+    read_program(word, bytes, datum, index).map(|(_, code)| code)
+}
+
+/// Keep the validated entry for callers that also need the input streams.
+fn read_program(
+    word: &dyn Fn(u32) -> Option<u32>,
+    bytes: &dyn Fn(u32, usize) -> Option<Vec<u8>>,
+    datum: u32,
+    index: u32,
+) -> Result<(VrtxPrograms, Vec<u8>), Unresolved> {
     let unread = "vertex_program_unread";
     if datum == u32::MAX {
         return Err("vertex_builtin");
     }
-    let slot = word(TAG_TABLE).ok_or(unread)?.checked_add((datum & 0xffff) * 16).ok_or(unread)?;
-    if word(slot).ok_or(unread)? != u32::from_be_bytes(*b"vrtx") || word(slot + 4).ok_or(unread)? != datum {
+    let field = |base: u32, offset| word(base.checked_add(offset).ok_or(unread)?).ok_or(unread);
+    let slot = word(TAG_TABLE).ok_or(unread)?.checked_add((datum & 0xffff) * TagEntry::SIZE).ok_or(unread)?;
+    if field(slot, TagEntry::GROUP.offset)? != u32::from_be_bytes(*b"vrtx")
+        || field(slot, TagEntry::DATUM.offset)? != datum
+    {
         return Err("vertex_not_vrtx");
     }
-    let tag = word(slot + 8).ok_or(unread)?;
-    if index >= word(tag.checked_add(4).ok_or(unread)?).ok_or(unread)? {
+    let tag = field(slot, TagEntry::ADDRESS.offset)?;
+    let count = field(tag, Vrtx::PROGRAMS_COUNT.offset)? as i32;
+    if count <= 0 || index >= count as u32 {
         return Err("vertex_program_index");
     }
-    let e = word(tag + 8).ok_or(unread)?.checked_add(index * 0x1c).ok_or(unread)?;
-    let (size, at) = (word(e + 0xc).ok_or(unread)?, word(e + 0x10).ok_or(unread)?);
+    let programs = field(tag, Vrtx::PROGRAMS.offset)?;
+    let offset = index.checked_mul(VrtxPrograms::SIZE).ok_or(unread)?;
+    let entry = VrtxPrograms::at(programs.checked_add(offset).ok_or(unread)?);
+    let size = field(entry.addr, VrtxPrograms::COMPILED_SHADER_SIZE.offset)?;
+    let at = field(entry.addr, VrtxPrograms::COMPILED_SHADER.offset)?;
     if size == 0 || size > 0x1_0000 {
         return Err("vertex_program_size");
     }
-    bytes(at, size as usize).ok_or(unread)
+    Ok((entry, bytes(at, size as usize).ok_or(unread)?))
 }
 
 /// The input semantics of program `index` of `vrtx` tag `datum`, by
@@ -223,14 +238,12 @@ pub fn program_semantics(
     index: u32,
 ) -> Result<Vec<u16>, Unresolved> {
     let unread = "vertex_program_unread";
-    program(word, bytes, datum, index)?;
-    let tag = word(word(TAG_TABLE).ok_or(unread)?.wrapping_add((datum & 0xffff) * 16 + 8)).ok_or(unread)?;
-    let e = word(tag + 8).ok_or(unread)?.wrapping_add(index * 0x1c);
-    let count = word(e + 4).ok_or(unread)?;
+    let (entry, _) = read_program(word, bytes, datum, index)?;
+    let count = word(entry.addr_of(VrtxPrograms::INPUT_STREAMS_COUNT)).ok_or(unread)?;
     if count > 16 {
         return Err("vertex_program_inputs");
     }
-    let list = word(e + 8).ok_or(unread)?;
+    let list = word(entry.addr_of(VrtxPrograms::INPUT_STREAMS)).ok_or(unread)?;
     let b = bytes(list, 2 * count as usize).ok_or(unread)?;
     Ok(b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
 }
@@ -359,6 +372,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn material_program_reads_reject_stale_slots_and_invalid_ranges() {
+        let mut w = guest();
+        let read = |w: &Words, datum, index| program(&|a| w.word(a), &|_, _| panic!("invalid program"), datum, index);
+        assert_eq!(read(&w, 0x1234_0005, 1), Err("vertex_not_vrtx"));
+        w.set(0x5004, u32::MAX);
+        assert_eq!(read(&w, 0xe000_0005, 1), Err("vertex_program_index"));
+        w.set(0x5004, i32::MAX as u32);
+        assert_eq!(read(&w, 0xe000_0005, 0x4000_0000), Err("vertex_program_unread"));
+        w.set(0x5008, 0xffff_fff0);
+        assert_eq!(read(&w, 0xe000_0005, 1), Err("vertex_program_unread"));
+        assert_eq!(engine_vertex_shader(&|a| w.word(a), u32::MAX), None);
+    }
+
+    #[test]
     fn a_programs_inputs_are_its_elements_semantic_list_by_register() {
         let mut w = guest();
         w.set(0x6000 + 0x1c + 4, 2);
@@ -369,7 +396,15 @@ pub(crate) mod tests {
             0x7100 => Some([3u8, 0, 0, 0].into_iter().take(n).collect()),
             _ => None,
         };
-        assert_eq!(program_semantics(&word, &bytes, 0xe000_0005, 1), Ok(vec![3, 0]));
+        // The input streams must belong to the same entry as the program bytes.
+        let resolved = std::cell::Cell::new(false);
+        let once = |at| {
+            if at == TAG_TABLE && resolved.replace(true) {
+                return None;
+            }
+            w.word(at)
+        };
+        assert_eq!(program_semantics(&once, &bytes, 0xe000_0005, 1), Ok(vec![3, 0]));
         assert_eq!(program_semantics(&word, &bytes, 0xe000_0005, 2), Err("vertex_program_index"));
         w.set(0x6000 + 0x1c + 4, 17);
         let word = |a| w.word(a);

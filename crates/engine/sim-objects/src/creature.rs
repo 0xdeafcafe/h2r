@@ -51,7 +51,9 @@
 //! Without a physics component it returns at once.
 
 use guest_layout::datum::layout::DATA;
-use guest_layout::points;
+use guest_layout::tags::entry_layout;
+use guest_layout::{Object, points};
+use sim_tags::generated::layout::Crea;
 
 pub mod leaves;
 pub mod parent;
@@ -103,10 +105,13 @@ pub trait CreatureHost {
         self.read32(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8))
     }
 
-    /// A tag's data (`[[tags] + (datum & ffff) * 16 + 8]`).
-    fn tag_data(&self, datum: u32) -> u32 {
+    /// Resolve the body’s `crea` pointer without copying the definition.
+    /// Retail reads the datum, the tag table, then the slot’s pointer,
+    /// even for a stale salt or a null table. Fields stay live across calls.
+    fn definition(&self, body: u32) -> Crea {
+        let datum = self.read32(Object::DEFINITION.at(body));
         let tags = self.read32(points::TAG_ENTRIES.base);
-        self.read32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
+        Crea::at(self.read32(entry_layout::data_field(tags, datum)))
     }
 
     /// `S`: the base of the entry's frame, [`UPDATE_FRAME`] or
@@ -132,9 +137,9 @@ pub trait CreatureHost {
     /// `+17c`, `edx` body `+b4`, `edi` the out block (`S+b0`), `xmm0`
     /// `threshold`, stack: the 21 words of `args`, first argument first.
     async fn ai_update(&mut self, block: u32, state: u32, component: u32, out: u32, threshold: u32, args: [u32; 21]);
-    /// `1e6360`: `edi` the out block, `xmm0` the float of body `+178`,
-    /// stack: the object, 0.
-    async fn ai_convert(&mut self, object: u32, out: u32, scale: u32);
+    /// `1e6360`: `eax` the physics flags shifted right four bits, `edi` the
+    /// out block, `xmm0` the float of body `+178`, stack: the object, 0.
+    async fn ai_convert(&mut self, object: u32, out: u32, scale: u32, shifted_flags: u32);
     /// `1e5af0`: `eax` the out block, `ecx` body `+7c`, `edx` body
     /// `+17c`, stack: body `+70`.
     async fn ai_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32);
@@ -165,20 +170,21 @@ pub trait CreatureHost {
         let data = self.read32(array.wrapping_add(DATA));
         self.read8(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(3))
     }
-    /// `b050` (`OBJECT_SPATIAL_VISIT`), with the lists, types and capacity
+    /// `bb050` (`OBJECT_SPATIAL_VISIT`), with the lists, types and capacity
     /// `119c10` passes: the number of handles it wrote at `out`.
     async fn spatial_visit(&mut self, location: u32, center: u32, radius: u32, out: u32) -> u16;
     /// `1df560`: `ecx` and `esi` whose low halves are the two words; `al`.
     async fn pair_test(&mut self, ecx: u32, esi: u32) -> u8;
-    /// `1696d0`: `eax` the flags, `edi` the out block, stack: the object,
-    /// the start, the direction, -1, -1; `al`.
-    async fn ray(&mut self, object: u32, from: u32, direction: u32, out: u32) -> u8;
+    /// `1696d0`: `eax` the flags, `edi` the out block, `ebx` the hit index,
+    /// `esi` as at `1df560`, stack: the object, the start, the direction, -1, -1; `al`.
+    async fn ray(&mut self, object: u32, from: u32, direction: u32, out: u32, index: u32, esi: u32) -> u8;
     /// `d6660`: the damage record for tag `link`, written at `at`.
     async fn damage_record(&mut self, at: u32, link: u32);
     /// `d66d0`: stack: the object, the record's `+8`.
     async fn damage_fill(&mut self, object: u32, vector: u32);
-    /// `d7b80`: stack: the record, the child, three words, a pointer.
-    async fn child_apply(&mut self, args: [u32; 6]);
+    /// `d7b80` receives the registers left by the contact or countdown
+    /// caller and six stack words (record, child, three words, pointer).
+    async fn child_apply(&mut self, eax: u32, ecx: u32, esi: u32, args: [u32; 6]);
     /// `11d180`: `eax` and `esi` the vector, `ebx` body `+7c`, `edi` the
     /// out block, stack: the direction.
     async fn orient(&mut self, vector: u32, body_7c: u32, out: u32, direction: u32);
@@ -278,7 +284,7 @@ fn update_byte(host: &mut impl CreatureHost, addr: u32, f: impl FnOnce(u8) -> u8
 /// `118700 (object: stack 0) -> al`.
 pub async fn update<H: CreatureHost>(host: &mut H, object: u32) -> u8 {
     let body = host.body(object);
-    let definition = host.tag_data(host.read32(body));
+    let definition = host.definition(body);
     let block = at(body, host.read16(at(body, 0x12a)) as i16 as i32 as u32);
     if host.read32(at(body, 0xb4)) == NONE {
         return 0;
@@ -306,7 +312,7 @@ pub async fn update<H: CreatureHost>(host: &mut H, object: u32) -> u8 {
     host.root_velocity(object, at(s, 0x34)).await;
 
     // The AI update.
-    let flags = at(definition, 0xd4);
+    let flags = definition.addr_of(Crea::PHYSICS_FLAGS);
     let w = host.read16(at(body, 0x12c));
     let c0 = host.read16(at(body, 0xc0));
     let step = host.read32(host.read32(STEP));
@@ -337,9 +343,11 @@ pub async fn update<H: CreatureHost>(host: &mut H, object: u32) -> u8 {
         0,
     ];
     host.ai_update(block, at(body, 0x17c), component, at(s, 0xb0), threshold, args).await;
-    if (host.read32(flags) >> 4) & 1 != 0 {
+    // `1188a5` shifts eax, then tests al without masking the upper bits.
+    let shifted_flags = host.read32(flags) >> 4;
+    if shifted_flags & 1 != 0 {
         let scale = host.read32(at(body, 0x178));
-        host.ai_convert(object, at(s, 0xb0), scale).await;
+        host.ai_convert(object, at(s, 0xb0), scale, shifted_flags).await;
         host.ai_vectors(at(s, 0xb0), at(body, 0x7c), at(body, 0x17c), forward).await;
     } else {
         let flag = u32::from((host.read8(at(body, 0x12c)) >> 6) & 1);
@@ -478,7 +486,7 @@ pub async fn post_update<H: CreatureHost>(host: &mut H, object: u32) {
     let components = host.read32(points::PHYSICS_COMPONENTS.base);
     let data = host.read32(at(components, DATA));
     let component = at(data, (index & 0xffff).wrapping_mul(0xa0));
-    let definition = host.tag_data(host.read32(body));
+    let definition = host.definition(body);
 
     let root = host.root(object).await;
     let root_body = host.body(root);
@@ -495,7 +503,7 @@ pub async fn post_update<H: CreatureHost>(host: &mut H, object: u32) {
     // The AI post update.
     let c0 = host.read16(at(body, 0xc0));
     let carried = if (c0 as u8 >> 2) & 1 != 0 || (c0 as u8 >> 1) & 1 != 0 { host.read32(at(body, 0xb8)) } else { NONE };
-    let flags = at(definition, 0xd4);
+    let flags = definition.addr_of(Crea::PHYSICS_FLAGS);
     let args = [
         flags,
         host.read32(at(body, 0xb4)),

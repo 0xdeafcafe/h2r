@@ -457,9 +457,14 @@ The packet's damage tag (its bounds `+0x1c`..`+0x24`, damage names
 is read from the typed store's `Jpt` record (`sim_bridge::tag_store`,
 [tag-store.md](sim-tags/tag-store.md)), not from the tag's guest words;
 a tag the store does not hold as a `jpt!` is a gap, and the break or the
-area does nothing. The pane effect tag (`bsdt`: health, sound, effect
-entries) is read from the guest, as the shatter hands each effect entry
-to `0x173fd0` by its address.
+area does nothing.
+
+The shatter reads the live `bsdt` tag through `Bsdt` and passes each
+particle effect's guest address to `0x173fd0`. All effects share the
+pane's `particle_density` at `+0x1c` as their cell spacing. When its
+magnitude falls below the threshold at `0x45dbdc`, the shatter uses the
+default spacing at `0x45dc20`. The same offset within an effect holds
+the LOD fade width.
 
 Tests (`sim_glass/tests.rs`): against the lifted bodies on retail data,
 every call's registers, arguments and the blocks it reads, the mask, the

@@ -7,6 +7,7 @@
 use super::*;
 use crate::function_eval::constant::ONE;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
+use sim_tags::generated::layout::{Hlmt, Obje};
 
 /// No guest function is called: the lookup answers every call itself.
 pub const GUEST_CALLS: &[u32] = &[];
@@ -42,8 +43,8 @@ fn owner(g: &impl Memory, mut handle: u32) -> std::result::Result<u32, GuestFaul
         let body = g.u32(at(slots, object_slot(handle) + 8))?;
         let parent = g.u32(at(body, 20))?;
         if parent != u32::MAX {
-            let definition = tag_data(g, tags, g.u32(body)?)?;
-            if g.u8(at(definition, 2))? >> 4 & 1 != 0 {
+            let definition = tag_view::<Obje>(g, tags, g.u32(body)?)?;
+            if g.u8(definition.addr_of(Obje::FLAGS))? & (1 << 4) != 0 {
                 handle = parent;
                 continue;
             }
@@ -57,6 +58,27 @@ fn owner(g: &impl Memory, mut handle: u32) -> std::result::Result<u32, GuestFaul
         return Ok(handle);
     }
     unimplemented!("anim marker: parent chain deeper than {CHAIN}")
+}
+
+/// Both marker entry points resolve the same object and model handle.
+/// The transform call reads node offsets before dereferencing the handle.
+struct MarkerSource {
+    body: u32,
+    tags: u32,
+    model: u32,
+}
+
+fn marker_source(g: &impl Memory, handle: u32) -> std::result::Result<Option<MarkerSource>, GuestFault> {
+    if handle == u32::MAX {
+        return Ok(None);
+    }
+    let objects = g.u32(OBJECTS.base)?;
+    let slots = g.u32(at(objects, 0x44))?;
+    let body = g.u32(at(slots, object_slot(handle) + 8))?;
+    let tags = g.u32(TAG_ENTRIES.base)?;
+    let definition = tag_view::<Obje>(g, tags, g.u32(body)?)?;
+    let model = g.u32(definition.addr_of(Obje::MODEL))?;
+    Ok((model != u32::MAX).then_some(MarkerSource { body, tags, model }))
 }
 
 /// The epilogue `b8ecc` with the count in `bp`: restore the saved
@@ -205,43 +227,35 @@ fn transforms_inner(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         c.eax = owner(g, c.esi)?;
     }
     let sp = c.esp;
-    if c.eax != u32::MAX {
-        let objects = g.u32(OBJECTS.base)?;
-        let slots = g.u32(at(objects, 0x44))?;
-        let obj = g.u32(at(slots, object_slot(c.eax) + 8))?;
-        let tags = g.u32(TAG_ENTRIES.base)?;
-        let def = tag_data(g, tags, g.u32(obj)?)?;
-        let model = g.u32(at(def, 0x38))?;
-        if model != u32::MAX {
-            c.esi = at(obj, g.u16(at(obj, 0x11a))? as i16 as u32);
-            c.ebp = at(obj, g.u16(at(obj, 0x116))? as i16 as u32);
-            let model = tag_data(g, tags, model)?;
-            let bytes = g.u16(at(obj, 0x114))? as i16 as u32;
-            g.set_u8(at(sp, 12), ((g.u32(at(obj, 4))? >> 10) & 1) as u8)?;
-            // The compiler divides the byte count by sizeof(matrix).
-            // EAX retains the low half of the widening multiply on entry
-            // to the lookup.
-            let wide = u64::from(bytes) * u64::from(DIVISOR_RECIPROCAL);
-            c.eax = wide as u32;
-            c.ecx = g.u32(at(model, 4))?;
-            c.edi = g.u32(at(sp, 28))?;
-            let high = (wide >> 32) as u32;
-            c.edx = high >> 4;
-            let carry = (high >> 3) & 1;
-            flags(c, szp(c.edx) | carry, STATUS & !(0x800 | 0x10));
-            g.set_u32(at(sp, 16), c.edx)?;
-            g.set_u32(at(sp, 16), c.ecx)?;
-            // The scan `1d8f00` and the transform fill `1d8f50` as one
-            // Rust call (engine::sim_anim::markers); a decline panics.
-            let count = crate::sim_anim::markers::run(c, g)?;
-            // `b8ded`: `mov ebp, eax; test bp, bp; jne b8ecc`.
-            c.ebp = count;
-            logic_flags(c, count & 0xffff);
-            if count as u16 != 0 {
-                return leave(c, g);
-            }
-            return root(c, g, sp);
-        }
+    let Some(MarkerSource { body: obj, tags, model }) = marker_source(g, c.eax)? else {
+        return root(c, g, sp);
+    };
+    c.esi = at(obj, g.u16(at(obj, 0x11a))? as i16 as u32);
+    c.ebp = at(obj, g.u16(at(obj, 0x116))? as i16 as u32);
+    let model = tag_view::<Hlmt>(g, tags, model)?;
+    let bytes = g.u16(at(obj, 0x114))? as i16 as u32;
+    g.set_u8(at(sp, 12), ((g.u32(at(obj, 4))? >> 10) & 1) as u8)?;
+    // The compiler divides the byte count by sizeof(matrix).
+    // EAX retains the low half of the widening multiply on entry
+    // to the lookup.
+    let wide = u64::from(bytes) * u64::from(DIVISOR_RECIPROCAL);
+    c.eax = wide as u32;
+    c.ecx = g.u32(model.addr_of(Hlmt::RENDER_MODEL))?;
+    c.edi = g.u32(at(sp, 28))?;
+    let high = (wide >> 32) as u32;
+    c.edx = high >> 4;
+    let carry = (high >> 3) & 1;
+    flags(c, szp(c.edx) | carry, STATUS & !(0x800 | 0x10));
+    g.set_u32(at(sp, 16), c.edx)?;
+    g.set_u32(at(sp, 16), c.ecx)?;
+    // The scan `1d8f00` and the transform fill `1d8f50` as one
+    // Rust call (engine::sim_anim::markers); a decline panics.
+    let count = crate::sim_anim::markers::run(c, g)?;
+    // `b8ded`: `mov ebp, eax; test bp, bp; jne b8ecc`.
+    c.ebp = count;
+    logic_flags(c, count & 0xffff);
+    if count as u16 != 0 {
+        return leave(c, g);
     }
     root(c, g, sp)
 }
@@ -282,35 +296,26 @@ pub fn world_position(
     object: u32,
     name: u32,
 ) -> std::result::Result<std::result::Result<[u32; 3], crate::sim_anim::markers::Decline>, GuestFault> {
-    let owner = owner(g, object)?;
-    if owner != u32::MAX {
-        let objects = g.u32(OBJECTS.base)?;
-        let slots = g.u32(at(objects, 0x44))?;
-        let obj = g.u32(at(slots, object_slot(owner) + 8))?;
-        let tags = g.u32(TAG_ENTRIES.base)?;
-        let def = tag_data(g, tags, g.u32(obj)?)?;
-        let model = g.u32(at(def, 0x38))?;
-        if model != u32::MAX {
-            let model = tag_data(g, tags, model)?;
-            let call = crate::sim_anim::markers::Call {
-                handle: g.u32(at(model, 4))?,
-                name,
-                nodes_at: at(obj, g.u16(at(obj, 0x11a))? as i16 as u32),
-                matrices_at: at(obj, g.u16(at(obj, 0x116))? as i16 as u32),
-                // The output is never written; zero keeps clear of every read.
-                out: 0,
-                mirror: (g.u32(at(obj, 4))? >> 10) & 1 != 0,
-                capacity: 1,
-                remap: 0,
-            };
-            match crate::sim_anim::markers::records(mxcsr, &call, g) {
-                Ok(records) => {
-                    if let Some(first) = records.first() {
-                        return Ok(Ok(first.world.position.0));
-                    }
+    if let Some(MarkerSource { body: obj, tags, model }) = marker_source(g, owner(g, object)?)? {
+        let model = tag_view::<Hlmt>(g, tags, model)?;
+        let call = crate::sim_anim::markers::Call {
+            handle: g.u32(model.addr_of(Hlmt::RENDER_MODEL))?,
+            name,
+            nodes_at: at(obj, g.u16(at(obj, 0x11a))? as i16 as u32),
+            matrices_at: at(obj, g.u16(at(obj, 0x116))? as i16 as u32),
+            // The output is never written; zero keeps clear of every read.
+            out: 0,
+            mirror: (g.u32(at(obj, 4))? >> 10) & 1 != 0,
+            capacity: 1,
+            remap: 0,
+        };
+        match crate::sim_anim::markers::records(mxcsr, &call, g) {
+            Ok(records) => {
+                if let Some(first) = records.first() {
+                    return Ok(Ok(first.world.position.0));
                 }
-                Err(why) => return Ok(Err(why)),
             }
+            Err(why) => return Ok(Err(why)),
         }
     }
     // `b8df8`: the root frame of the object itself.
@@ -337,10 +342,15 @@ mod tests {
     const CHILD_HANDLE: u32 = 4;
     const PARENT_HANDLE: u32 = 5;
     const ATTACHED_HANDLE: u32 = 6;
+    const RAM_END: u32 = 0x0080_0000;
+    const FRAME: u32 = 0x007f_0000;
+    const OUT: u32 = 0x007e_0000;
+    const EYE: u32 = 0x0400_0095;
+    const MXCSR: u32 = 0x1f80;
 
     fn world() -> Guest {
         let mut g = Guest::new();
-        g.map_zeroed(0, 0x0080_0000, Permissions::RW).unwrap();
+        g.map_zeroed(0, RAM_END, Permissions::RW).unwrap();
         let word = |g: &mut Guest, a: u32, v: u32| g.set_u32(a, v).unwrap();
         word(&mut g, OBJECTS.base, HEADER);
         word(&mut g, HEADER + 0x44, SLOTS);
@@ -383,6 +393,43 @@ mod tests {
         g.set_u8(ATTACHED + 0x12c, 1).unwrap();
         g.set_u8(ATTACHED + 0xaa, 5).unwrap();
         assert_eq!(owner(&g, ATTACHED_HANDLE).unwrap(), ATTACHED_HANDLE);
+    }
+
+    #[test]
+    fn a_missing_inherited_model_uses_the_childs_root_in_both_lookups() {
+        let mut g = world();
+        g.set_u32(CHILD + 0x14, PARENT_HANDLE).unwrap();
+        g.set_u8(DEF + 2, 0x10).unwrap();
+        // Only the parent has no model. Following the child's model or
+        // using the absent model as a slot would fault.
+        let parent_def = DEF + 0x1000;
+        g.set_u32(PARENT, 2).unwrap();
+        g.set_u32(TAGS + 2 * 16 + 8, parent_def).unwrap();
+        g.set_u32(parent_def + 0x38, u32::MAX).unwrap();
+        g.set_u32(DEF + 0x38, 3).unwrap();
+        for slot in [3, 0xffff] {
+            g.set_u32(TAGS + slot * 16 + 8, RAM_END).unwrap();
+        }
+        g.set_u32(ONE, 1.0f32.to_bits()).unwrap();
+        g.set_u16(CHILD + 0x116, 0x200).unwrap();
+        let position = [1.5f32, -2.0, 3.25].map(f32::to_bits);
+        for (i, word) in position.into_iter().enumerate() {
+            g.set_u32(CHILD + 0x200 + 0x28 + 4 * i as u32, word).unwrap();
+        }
+        assert_eq!(world_position(&g, MXCSR, CHILD_HANDLE, EYE).unwrap().unwrap(), position);
+        lookup(&mut g, MXCSR, FRAME, CHILD_HANDLE, EYE, 1, OUT).unwrap();
+        assert_eq!([0x60, 0x64, 0x68].map(|at| g.u32(OUT + at).unwrap()), position);
+    }
+
+    #[test]
+    fn both_lookups_fault_on_the_render_model_word_of_a_truncated_model() {
+        let mut g = world();
+        // The salted handle's unsigned slot points at the last mapped word.
+        g.set_u32(DEF + 0x38, 0xe300_fffe).unwrap();
+        g.set_u32(TAGS + 0xfffe * 16 + 8, RAM_END - 4).unwrap();
+        let fault = world_position(&g, MXCSR, CHILD_HANDLE, EYE).unwrap_err();
+        assert_eq!((fault.addr, fault.len), (RAM_END, 4));
+        assert_eq!(lookup(&mut g, MXCSR, FRAME, CHILD_HANDLE, EYE, 1, OUT).unwrap_err(), fault);
     }
 
     /// A parent cycle loops forever in retail; here it panics by name.

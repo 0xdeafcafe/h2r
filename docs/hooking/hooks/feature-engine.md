@@ -18,8 +18,9 @@ Switch: `H2_FEATURES` (`id`, `-id`, `impl.<name>=on|off`), listed in
 An opt-in enhancement (a setting, a UI screen or row, a game variant, a
 render stage, a Live extra) is a `Feature`. It declares what it attaches to
 through a `Builder`: events on the frame and game loops, our strings, or hooks
-on named guest points. Nothing is installed while features build. The
-registry turns every declaration into one `Plan`: one ordered chain per guest
+on named guest points. Nothing is installed while features build.
+
+The registry turns every declaration into one `Plan`: one ordered chain per guest
 address, or a list of conflicts naming both parties. One rule must hold: a
 guest address has one override, and the plan places it.
 
@@ -96,6 +97,7 @@ Typed access comes from the signature: `Obs::arg_u32(name)`,
 A `before` hook may answer with an async body
 (`Call::answer_async`, see
 [Calling code that is still recompiled](#calling-code-that-is-still-recompiled)).
+
 A hook marked `HookRef::context_only` acts only on the registers, stack and
 memory of the context it runs on, so a chain made only of such hooks may run
 on a second executor (`Chain::render_thread`,
@@ -113,7 +115,9 @@ hooks, the implementation (or the generated original), `after` hooks in
 reverse, observers after (`plan::order`, `install::place`). Within a kind,
 hooks sort by `Order` (`First`, `Default`, `Last`), then by declared
 `after_feature` (`HookRef::after_feature`: this hook sits inside that
-feature's), then by feature id. Two mutating hooks (`before` or `after`) of
+feature's), then by feature id.
+
+Two mutating hooks (`before` or `after`) of
 different features in one `Order` class with no `after_feature` between them
 are a conflict, so boot refuses the plan and the game stops at boot
 (`crates/extensions/game/src/registration.rs`). The ordering is per class, so
@@ -168,7 +172,9 @@ registered (`InstallError::Occupied`).
 for synthetic guests. A point that resolves to nothing drops an optional hook
 with a note, and turns off the feature of any other hook with the reason. At
 install, a point with no generated original turns its features off the same
-way. Each point expects a shape at its address (a function start, a call,
+way. A feature that is off installs nothing: no hooks, entries, tick rows, render rows or guest pages, so no row of it runs over memory that was never mapped.
+
+Each point expects a shape at its address (a function start, a call,
 a frame prologue; `engine::point_shapes`); install checks it against the
 loaded image, and a point that is not what it says turns its features off
 with its name ([guest-layout.md](../guest-layout/guest-layout.md)). A `Sig::Site` is
@@ -178,7 +184,9 @@ holds it (`Dispatch::has_resume`) and a call instruction ends there
 code at its continuation and never consults an override, so a hook there
 would never run. A site's hook goes on the next instruction reached by
 falling through, with the stack and the registers it reads unchanged
-(`hooks::verify`). A title update maps the table through `ImageAddrs`
+(`hooks::verify`).
+
+A title update maps the table through `ImageAddrs`
 ([title-updates.md](../../formats/map/title-updates.md) section 3.3).
 Structure layouts for a title update would go through `engine::view`
 ([Guest data access](#guest-data-access)); no title-update map exists yet.
@@ -201,6 +209,7 @@ range (`crates/hooking/hooks/src/arena.rs`, `ARENA_START` to `ARENA_END`,
 of a page or more gets whole pages of its own. A smaller one is packed,
 16-byte aligned, into a page shared with other features' small requests of
 the same protection, so a feature uses only the bytes it asked for.
+
 `Builder::entry` takes 16 bytes of a shared executable page. Return shadows
 are packed 4 bytes apart on shadow pages of their own. `Plan::mappings`
 lists each page once, and install maps it once. Presentation-only features
@@ -222,8 +231,9 @@ list of `id` (on), `-id` (off) or `id=on|off`. A feature is on unless its
 manifest says `off_by_default` or the list switches it. A feature whose
 manifest says `always_on` is how the game works and has no switch:
 `Registry::add` refuses `-id` or `id=off` for it by name, and boot stops
-with the reason (the party lobby, `game::lobby_mode`). An `impl.<name>`
-entry switches an implementation: `Switches::implementation(name, default)`
+with the reason (the party lobby, `game::lobby_mode`).
+
+An `impl.<name>` entry switches an implementation: `Switches::implementation(name, default)`
 falls back from `impl.engine.tags.<name>` to `impl.engine.tags`, then
 `impl.engine`. The native renderer's one switch, `impl.render.native`, is
 looked up exactly (`switches::NATIVE`). Every `impl.*` switch is a row of
@@ -335,8 +345,9 @@ sources.
 implementations in `engine::abi::OVERRIDES` (datum arrays, tag lookup, locale
 lookup) as implementations. Each is switched by
 `impl.engine.<group>.<name>`, falling back to `impl.engine.<group>` and
-`impl.engine`; the groups are `locale`, `tags` and `datums`. Only `locale` is
-on by default: the locale point is overridden for our strings anyway, so the
+`impl.engine`; the groups are `locale`, `tags` and `datums`.
+
+Only `locale` is on by default: the locale point is overridden for our strings anyway, so the
 Rust lookup adds no dispatch there, while each datum or tag override takes
 one of the hottest functions off the direct-call path. All are context-only
 and stateless for snapshots. The differential evidence for the 22 functions
@@ -480,7 +491,9 @@ The retail Controls row text is ported (`crates/extensions/game-core/src/control
 feature `controls-text`, an implementation). Every string id is read at run
 time from its instruction in the loaded image and named by instruction address;
 nothing is copied. Our rows' hooks run around it as they did around the
-original. Not ported: the Button Layout list's handlers. The shared list hooks
+original.
+
+The Button Layout list still uses the original handlers. The shared list hooks
 (the datum array constructor, the pane, the screen tag, the text set), the
 layouts, the Live menu's Custom Game Browser row, the added item widgets and
 the camera's field of view are still raw hooks in
@@ -492,12 +505,15 @@ The render front-end is replaced by the native renderer
 ([native-renderer.md](../../engine/native-render/native-renderer.md)), whose stages are
 features in `crates/engine/render-bridge/src/native_*`; its one switch is
 `impl.render.native`. The reads of the retail call tree are in
-[render-loop.md](../../engine/engine/render-loop.md). `render-timing`
-(`crates/engine/render-bridge/src/render_timing.rs`, off by default) puts observers on both
-sides of the four orchestrators, `render_frame_and_present` and the per-light
-pass, and reports the front-end's guest time as the frame stats' `render`
-phase with an exclusive split per stage
+[render-loop.md](../../engine/engine/render-loop.md).
+
+`render-timing`
+(`crates/engine/render-bridge/src/render_timing.rs`, off by default) brackets
+`render_frame_and_present`. The Rust frame times the inner stages through
+`hooks::render_rows`. Frame stats report exclusive time for `frame`,
+`game_views`, `views` and `game_view`
 ([gameplay-budget.md](../../live/sim-bench/notes/gameplay-budget.md)).
+
 `guest_layout::points::scene_effects::instruction_entries` lists the retail
 instruction boundaries those stages hook mid-function, and
 `render_aspect::instruction_entries` the aspect and HUD sites;

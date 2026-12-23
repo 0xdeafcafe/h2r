@@ -47,9 +47,9 @@ fn world(radius: f32, mark: u32, to: [f32; 3], answers: Vec<bool>) -> (Sweeps, D
     let mut m = Mem::new();
     let o = m.object(1, 5, 9);
     let b = Mem::slot_body(1);
-    m.write_u32(b + body::MARK, mark);
-    m.write_u32(b + body::SPACE, 0x42);
-    m.put_f32(Mem::def_of(9) + RADIUS, radius);
+    m.write_u32(ObjectCore::DAMAGE_OWNER_PLAYER.at(b), mark);
+    m.write_u32(ProjectilePart::HIT_MARKER.at(kind_part(b)), 0x42);
+    m.put_f32(Proj::COLLISION_RADIUS.at(Mem::def_of(9)), radius);
     for (i, c) in to.into_iter().enumerate() {
         m.put_f32(TO + 4 * i as u32, c);
     }

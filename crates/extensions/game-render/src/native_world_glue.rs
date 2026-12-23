@@ -2863,9 +2863,8 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // positions and texture coordinates; its maps are the BSP's texture
         // pack's and its lighting the BSP's Halo 3 bundle, both beside the
         // map.
-        if crate::native_objects_glue::is_h3_shader(&compiler.lib, shader) {
-            let tag = shader;
-            let Some(h3) = crate::native_objects_glue::h3_root(&compiler.lib, tag) else {
+        if let Some(look) = h3_render::world::H3Look::read(&compiler.lib, shader) {
+            let Ok(look) = look else {
                 refused.entry("halo 3 shader: its root does not read".into()).or_default().push(m);
                 continue;
             };
@@ -2892,7 +2891,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 }
             }
             if any {
-                h3_looks.insert(m, h3_render::world::H3Look { tag, shader: h3 });
+                h3_looks.insert(m, look);
                 if hooks::native_verbose() {
                     for (why, count) in reasons {
                         logging::info!(target: "native_world", "halo 3 material {m} leaves {count} parts undrawn: {why}");

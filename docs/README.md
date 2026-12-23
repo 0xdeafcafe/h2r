@@ -17,7 +17,6 @@
 Each guide gives its implementation status. Dated notes record tests and measurements for specific builds.
 
 ## Lifter: analysis, lifting and CPU semantics (`lifter/`)
-
 - [LIFTER.md](recompiler/README.md) (**start here**): the lifter: x86 to IR to C11, the runtime contract, the validation plan. Where it and the code differ, the code wins
 - [FLOAT.md](recompiler/float.md): what floating point the game uses (measured with `h2 fpstats`) and the correctness-first plan
 - [FLOAT-ABI.md](recompiler/x87/float-abi.md): the x87 IR ops and `h2x87_v1_*` runtime helpers (`crates/recompiler/x87`), #MF included; read when touching x87 lowering
@@ -35,7 +34,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [locate.md](recompiler/locate/locate.md): where every memory operand, indirect call and return of the lifted image can point, the residue with a reason per site, and the live in of each guest function Rust calls ([P0 and P1 residue](recompiler/locate/notes/2026-12-01-p0-p1-residue.md), [P2 residue](recompiler/locate/notes/2026-12-01-p2-residue.md), [live-in check](recompiler/locate/notes/2026-12-01-live-in-check.md)).
 - [xdk-libraries.md](recompiler/symbols/xdk-libraries.md): how `h2 symbols` identifies statically linked XDK library code
 - [BUILD-CACHE.md](recompiler/emit/build-cache.md): generated-source and object caches, locking, iteration builds, `H2_EMIT_TARGET`; read before changing the build
-- [lift-pruning.md](recompiler/emit/lift-pruning.md): design for leaving out guest functions that Rust replaces outright and all that only they reach: the replaced list, reachability, the named stop
+- [lift-pruning.md](recompiler/emit/lift-pruning.md): design for leaving out guest functions that Rust replaces outright and all that only they reach: the replaced list, reachability, the named stop; [measurements](recompiler/emit/notes/lift-pruning.md) cover the retail boot plans and library audit
 - Notes: [2026-11-29-perf-drive.md](recompiler/emit/notes/2026-11-29-perf-drive.md) (the ranked plan for faster, smaller builds), [2026-12-01-build-output.md](recompiler/emit/notes/2026-12-01-build-output.md) (what a clang build writes and keeps, by size), [2026-12-06-c-size.md](recompiler/emit/notes/2026-12-06-c-size.md) (what the generated C is made of, and shared lazy-flag formulas), [2026-12-07-cold-oz.md](recompiler/emit/notes/2026-12-07-cold-oz.md) (image code size by -O level and memory model; cold tier at -Oz), [2026-11-29-wasm-retail-boot.md](recompiler/wasmgen/notes/2026-11-29-wasm-retail-boot.md) (the retail XBE lifted to wasm and booted on the browser runtime), [build-perf.md](recompiler/emit/notes/build-perf.md) (build-time measurements behind the caches), [fp-census.md](recompiler/notes/fp-census.md) (floating-point census of the retail image), [not-adopted.md](recompiler/notes/not-adopted.md) (lifter experiments that lost), [precedents.md](recompiler/notes/precedents.md) (public lifter projects read), [x87-native.md](recompiler/emit/notes/x87-native.md) (guarded native x87 measurements), [x87-transcendentals.md](recompiler/x87/notes/x87-transcendentals.md) (guarded transcendental measurements)
 
 ## Runtime: booting and running the game (`runtime/`)
@@ -118,7 +117,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [2026-12-01-menu-trips.md](runtime/notes/2026-12-01-menu-trips.md): the runner's trips on the main menu
 - [2026-12-05-load-cpu-waits.md](runtime/notes/2026-12-05-load-cpu-waits.md): 05a menu to gameplay, launch to menu and the gameplay frame wait, ranked
 - [2026-12-01-runner-trips.md](runtime/notes/2026-12-01-runner-trips.md): the runner's trips: the retail image's sites and the wasm boot
-- [debug-menu.md](extensions/debug-menu/debug-menu.md): our in-game debug menu: an overlay over the game image, in the 8x8 font, over the same registries as `h2 agent` (built and unit tested, not yet seen in the game)
+- [debug-menu.md](extensions/debug-menu/debug-menu.md): our in-game debug menu: an overlay over the game image, in the 8x8 font, over the same registries as `h2 agent` (built and unit tested, not yet seen in the game; cheats in [cheats.md](extensions/debug-menu/cheats.md))
 - [contract-thin-transfers-flat-ram.md](runtime/contract-thin-transfers-flat-ram.md): spec for the first recompiler-contract change: calls and host calls that stay off the runner, and one-instruction guest memory with a fixup table and card marking; why the opt-in flat RAM is slower; slices, gates and measurements (design only)
 - [contract-thin-transfers-flat-ram-target.md](runtime/contract-thin-transfers-flat-ram-target.md): spec section 4: the flat memory model and the thin transfers
 - [runner-trips.md](runtime/runner-trips.md): the runner's trips: every transfer it routes counted by why control came back to it, read on the host, in `retail_boot` and on the page's `pace:` line
@@ -307,6 +306,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
   - Notes: [2026-11-30-engine-map-graph.md](retail/notes/2026-11-30-engine-map-graph.md) (the graph measurements behind the map: group sizes, call pairs, how to repeat them)
 - [feature-engine.md](hooking/hooks/feature-engine.md): the feature engine: Rust subsystems at clean boundaries, hooks, settings; what is built and what is design
 - [guest-layout.md](hooking/guest-layout/guest-layout.md): `crates/hooking/guest-layout`: guest structure offsets and globals, the `impl.*` switch table, hook point shapes
+- [game-state.md](hooking/guest-layout/game-state.md): the game-state block's allocator, pool, size checksum and named datum arrays as Rust (`guest_layout::game_state`)
 - [anim-sampling.md](engine/sim-anim/anim-sampling.md): animation sampling in Rust (`sim-anim`), native only: the contract, the decoded clips and the disc sweep
 - [skeleton-walk.md](engine/engine/skeleton-walk.md): `bd090`'s skeleton walk (node records to node matrices) as one Rust call, `sim_anim::build_matrices`
 - [pose-callees.md](engine/engine/pose-callees.md): six of `bd090`'s animation callees as Rust leaf ports at its call sites, declining to the guest where a callee reaches guest code, `impl.sim.pose-callees`
@@ -318,7 +318,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [first-person-filters.md](engine/engine/first-person-filters.md): the first-person seat and weapon-slot update `166d75`, including the inline axis filter `11eed0`
 - [sim-effects.md](engine/sim-effects/sim-effects.md): phase 6 effects, particles and contrails ports, always installed, and their parity arm
 - [object-functions-native.md](engine/sim-objects/object-functions-native.md): object function exports another game evaluates with its own formulas (flag bit 31), and Halo 1's evaluator behind the seam; research in [the note](games/h1/objects/notes/2026-12-07-h1-function-evaluator.md)
-- [object-update.md](engine/sim-objects/object-update.md): the object update's contracts read from the lifted code (callouts, flag setters, register liveness) and how the phase 3 bodies, native only, keep them
+- [object-update.md](engine/sim-objects/object-update.md): the object update's contracts read from the lifted code (callouts, flag setters, register liveness) and how the phase 3 bodies, native only, keep them; [kernel-style.md](engine/sim-objects/kernel-style.md): how a kernel names its fields, frame slots, callees and control flow while keeping retail's guest traffic
 - [object-update-bodies-core.md](engine/sim-objects/object-update-bodies-core.md): the object update bodies of slices 0, 1, 3 and 4 (walks, function values, post-update shell)
 - [object-update-bodies-types.md](engine/sim-objects/object-update-bodies-types.md): the bodies of slices 8, 11, 5 and 6b (damage, small types, lights, unit state)
 - [object-update-bodies-units.md](engine/sim-objects/object-update-bodies-units.md): the bodies of the unit, weapon, vehicle and biped updates
@@ -581,7 +581,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 
 ## Tools (`tools/`)
 
-- [ghidra.md](apps/cli/ghidra.md): the Ghidra project of the retail XBE with the repo's knowledge applied: `h2 ghidra export` (the JSON), `h2 ghidra build` and the apply script (`crates/apps/cli/src/ghidra`, `scripts/ghidra-scripts`)
+- [zword.md](apps/cli/zword.md) covers retail function discovery, annotations, decompilation and profiling with `h2 zword`.
 - [graph.md](apps/cli/graph.md): the retail XBE's call and global-data graph in SQLite with the Rust/lifted ownership overlay, and `h2 graph` queries (`callers`, `path`, `reach`, `touches`, `boundary`, `vital`, `dead`, `clusters`, `core`, `cut`) for choosing what to port (`crates/recompiler/analyze/src/access.rs`, `crates/apps/cli/src/graph`)
 - [notes/islands.md](tools/notes/islands.md): dated: the single-entry islands of retail Halo 2 against now, as a treemap, and what can be cut
 - [port.md](apps/cli/port.md): `h2 port plumb <cluster>`, the static rewrite tool of hybrid porting: calls across the cut, guest calls and raw field access into one form, plus the cluster's registration rows (`crates/apps/cli/src/port`)

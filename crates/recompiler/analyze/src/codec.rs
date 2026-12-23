@@ -120,6 +120,7 @@ fn source_tag(s: Source) -> u8 {
         Source::CodeRef => 3,
         Source::DataPointer => 4,
         Source::GapScan => 5,
+        Source::Supplied => 6,
     }
 }
 
@@ -131,6 +132,7 @@ fn source_of(t: u8) -> Res<Source> {
         3 => Source::CodeRef,
         4 => Source::DataPointer,
         5 => Source::GapScan,
+        6 => Source::Supplied,
         _ => return None,
     })
 }

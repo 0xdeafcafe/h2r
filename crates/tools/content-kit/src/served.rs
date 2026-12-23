@@ -17,6 +17,11 @@ use crate::{NEVER, Style};
 /// all of them, with the name its header carries.
 pub fn placed_in(map: impl Read + Seek) -> Option<(Placed, String)> {
     let map = Map::from_reader(map).ok()?;
+    Some((placed_in_map(&map)?, map.header().name.clone()))
+}
+
+/// The three looks in an already opened map.
+pub fn placed_in_map<R: Read + Seek>(map: &Map<R>) -> Option<Placed> {
     let mut weapons = [0u32; 3];
     for style in Style::ALL {
         let path = style.tag_path();
@@ -28,7 +33,7 @@ pub fn placed_in(map: impl Read + Seek) -> Option<(Placed, String)> {
         })?;
         weapons[style.index()] = tag.id.0;
     }
-    Some((Placed { weapons }, map.header().name.clone()))
+    Some(Placed { weapons })
 }
 
 /// Records the weapons of the map `stem` as served (`map`), under its

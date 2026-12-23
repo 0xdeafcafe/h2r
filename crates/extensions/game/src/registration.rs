@@ -1198,9 +1198,6 @@ pub fn register_late_for_profile(
         features
             .add(&render_bridge::native_first_person::NativeFirstPerson)
             .map_err(|e| anyhow::anyhow!("native first person: {e}"))?;
-        features
-            .add(&render_bridge::native_world_layers::NativeWorldLayers)
-            .map_err(|e| anyhow::anyhow!("native world layers: {e}"))?;
         if let Some(scale) = view_scale {
             features.add(&NativeSceneLists::with_lod_scale(scale))
         } else {

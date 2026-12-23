@@ -82,3 +82,8 @@ success-output = "final"
 [[profile.xtask.overrides]]
 filter = 'test(=image_lifts_to_one_valid_module) | test(=retail_boot) | test(=menu_trips_disc)'
 success-output = "final"
+
+# Show the keep walk's measurements from the real boot plan on a disc run.
+[[profile.xtask.overrides]]
+filter = 'package(boot) & test(the_retail_image_leaves_out_most_of_what_rust_replaces)'
+success-output = "final"

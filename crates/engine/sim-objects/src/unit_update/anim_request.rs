@@ -22,9 +22,15 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
-use super::anim_leaves::{anim_block, channels};
+use sim_tags::generated::layout::Unit;
+
+use super::anim_leaves::{AnimationChannel, Channels, anim_block, channels};
 use super::anim_state::name_allowed;
 use crate::callout::{Callout, inline_frame};
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::scenery::{AnimationBlock, block_tail};
+use crate::unit_part::UnitPart;
 use crate::sse::Sse;
 
 const NONE: u32 = u32::MAX;
@@ -34,15 +40,8 @@ const NONE: u32 = u32::MAX;
 pub const FRAME: u32 = 0x48;
 
 /// The image's words, by address.
-pub mod addr {
-    /// The slot's name, channel name and request index tables.
-    pub const SLOT_NAME: u32 = 0x0044_0918;
-    pub const SLOT_CHANNEL: u32 = 0x0044_0938;
-    pub const SLOT_INDEX: u32 = 0x0044_08f8;
-    /// The request names, by index.
-    pub const REQUEST_NAMES: u32 = 0x0046_fc30;
-    /// The channel rate's scale.
-    pub const RATE_SCALE: u32 = 0x0045_dc6c;
+/// The guest functions.
+pub mod callee {
     /// `c8fc0 (ecx unit) -> eax`.
     pub const UNIT_C8FC0: u32 = 0x000c_8fc0;
     /// `e70b0 (ecx unit, eax out)`: the word `+36` of the unit's block
@@ -63,6 +62,18 @@ pub mod addr {
     /// `1cb410 (eax block, ebx flags; channel, entry, name, -1, -1, 1) -> al`,
     /// `ret 0x18`.
     pub const CHANNEL_RESTART: u32 = 0x001c_b410;
+}
+
+/// The guest globals and image constants.
+pub mod global {
+    /// The slot's name, channel name and request index tables.
+    pub const SLOT_NAME: u32 = 0x0044_0918;
+    pub const SLOT_CHANNEL: u32 = 0x0044_0938;
+    pub const SLOT_INDEX: u32 = 0x0044_08f8;
+    /// The request names, by index.
+    pub const REQUEST_NAMES: u32 = 0x0046_fc30;
+    /// The channel rate's scale.
+    pub const RATE_SCALE: u32 = 0x0045_dc6c;
     /// The tag entries' pointer, which `114330` leaves in `ecx`.
     pub const TAG_ENTRIES: u32 = 0x004e_3b44;
 }
@@ -101,10 +112,10 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
     let a = anim_block(h, body);
     h.write_u8(args[3], 0);
     let ki = k.wrapping_mul(4);
-    let mut name = h.read_u32(addr::SLOT_NAME.wrapping_add(ki));
-    let channel_name = h.read_u32(addr::SLOT_CHANNEL.wrapping_add(ki));
-    let index = h.read_u32(addr::SLOT_INDEX.wrapping_add(ki));
-    let mut request = if index == NONE { NONE } else { h.read_u32(addr::REQUEST_NAMES.wrapping_add(index.wrapping_mul(4))) };
+    let mut name = h.read_u32(global::SLOT_NAME.wrapping_add(ki));
+    let channel_name = h.read_u32(global::SLOT_CHANNEL.wrapping_add(ki));
+    let index = h.read_u32(global::SLOT_INDEX.wrapping_add(ki));
+    let mut request = if index == NONE { NONE } else { h.read_u32(global::REQUEST_NAMES.wrapping_add(index.wrapping_mul(4))) };
     let mut notice = 0u8;
     let mut held = false;
     // `[S+14]`: the channel `C+dc` once the second test has looked at it.
@@ -113,13 +124,13 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
     if !second {
         if (k as i32) < 3 {
             let mut busy = false;
-            if h.read_u32(a.wrapping_add(0x7c)) == 0x0600_008c {
-                let rate = if h.read_u32(a) != NONE && h.read_u16(a.wrapping_add(6)) != 0xffff {
-                    s.mul(h.f32_at(a.wrapping_add(0x1c)), h.f32_at(addr::RATE_SCALE))
+            if h.field(a, block_tail::OVERLAY_NAME) == 0x0600_008c {
+                let rate = if h.field(a, AnimationChannel::TAG) != NONE && h.field(a, AnimationChannel::INDEX) != 0xffff {
+                    s.mul(h.field(a, AnimationChannel::RATE), h.f32_at(global::RATE_SCALE))
                 } else {
                     0.0
                 };
-                busy = s.above(rate, h.f32_at(def.wrapping_add(0x110)));
+                busy = s.above(rate, h.field(def, Unit::HARD_PING_INTERRUPT_TIME));
             }
             if !busy {
                 held = request_held(h, e.wrapping_sub(FRAME), [request, a, body], unit, header, name, at(0x12)).await;
@@ -129,9 +140,9 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
         // held request does; one it takes goes on to the notice.
         let mut refused = false;
         if request != NONE {
-            let g = GuestCall::new(addr::CHANNEL_COPY).eax(at(0x28)).ecx(a);
+            let g = GuestCall::new(callee::CHANNEL_COPY).eax(at(0x28)).ecx(a);
             h.call("unit request copy 1c6390", g).await;
-            let g = GuestCall::new(addr::CHANNEL_START).eax(args[1]).ebx(request).esi(a).edi(body).args([
+            let g = GuestCall::new(callee::CHANNEL_START).eax(args[1]).ebx(request).esi(a).edi(body).args([
                 at(0x28),
                 request,
                 args[1],
@@ -152,20 +163,20 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
         }
     }
     if second {
-        live = c.wrapping_add(0xdc);
-        if h.read_u8(c) >> 7 & 1 != 0
-            && h.read_u32(live) != NONE
-            && h.read_u16(live.wrapping_add(6)) != 0xffff
+        live = Channels::ACTION.at(c);
+        if h.field(c, Channels::FLAGS) >> 7 & 1 != 0
+            && h.field(live, AnimationChannel::TAG) != NONE
+            && h.field(live, AnimationChannel::INDEX) != 0xffff
         {
-            let rate = s.mul(h.f32_at(live.wrapping_add(0x1c)), h.f32_at(addr::RATE_SCALE));
-            if s.at_least(h.f32_at(def.wrapping_add(0x108)), rate) {
+            let rate = s.mul(h.field(live, AnimationChannel::RATE), h.f32_at(global::RATE_SCALE));
+            if s.at_least(h.field(def, Unit::MINOR_HIT_INTERRUPT_TIME), rate) {
                 return notice;
             }
         }
     }
     if name != NONE {
         let flags = if request == NONE { 2 } else { 0xe };
-        let parent_free = h.read_u32(body.wrapping_add(0x14)) == NONE || h.read_u16(body.wrapping_add(0x1fc)) == 0xffff;
+        let parent_free = h.field(body, ObjectCore::PARENT).0 == NONE || h.field(kind_part(body), UnitPart::SEAT) == -1;
         let block_name = if parent_free && channel_name != NONE { channel_name } else { PROBE };
         let call_args = [block_name, PROBE, PROBE, name, 0, 0];
         // `call 10f430` at `110166`: its `push ecx` (the unit), `ebx`, `ebp`
@@ -178,7 +189,7 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
         return notice;
     }
     let started = if live != 0 {
-        let g = GuestCall::new(addr::CHANNEL_START).eax(live).ebx(request).esi(a).edi(body).args([
+        let g = GuestCall::new(callee::CHANNEL_START).eax(live).ebx(request).esi(a).edi(body).args([
             live, request, args[1], args[2], args[4], args[5],
         ]);
         let started = h.call("unit request start 1cbb50", g).await.eax as u8 != 0;
@@ -188,7 +199,7 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
         }
         started
     } else {
-        let g = GuestCall::new(addr::BLOCK_START)
+        let g = GuestCall::new(callee::BLOCK_START)
             .eax(args[5])
             .ecx(args[4])
             .edx(args[2])
@@ -218,17 +229,17 @@ async fn request_held<H: Callout>(h: &mut H, s: u32, regs: [u32; 3], unit: u32, 
     if allowed == 0 {
         return true;
     }
-    if h.call("unit request c8fc0", GuestCall::new(addr::UNIT_C8FC0).ecx(unit)).await.eax != 0 {
+    if h.call("unit request c8fc0", GuestCall::new(callee::UNIT_C8FC0).ecx(unit)).await.eax != 0 {
         return true;
     }
-    h.call("unit request e70b0", GuestCall::new(addr::UNIT_E70B0).eax(word).ecx(unit)).await;
+    h.call("unit request e70b0", GuestCall::new(callee::UNIT_E70B0).eax(word).ecx(unit)).await;
     if h.read_u16(word) != 0 {
         return true;
     }
     if h.read_u8(header.wrapping_add(3)) != 0 {
         return false;
     }
-    h.call("unit request e4050", GuestCall::new(addr::LANDING_TEST).eax(unit)).await.eax as u8 != 0
+    h.call("unit request e4050", GuestCall::new(callee::LANDING_TEST).eax(unit)).await.eax as u8 != 0
 }
 
 /// `114330`'s frame (`push ecx` and two pushes): its calls are made at the
@@ -252,16 +263,16 @@ pub async fn channel_restart<H: Callout>(h: &mut H, e: u32, unit: Datum, ecx: u3
     let body = h.body(unit);
     let a = anim_block(h, body);
     let c = channels(h, body);
-    let graph = h.read_u32(a.wrapping_add(0x68));
+    let graph = h.field(a, AnimationBlock::STATE);
     if graph == NONE {
         return;
     }
     let kept = e.wrapping_sub(4);
     let (x, y) = (h.read_u32(a.wrapping_add(0x74)), h.read_u32(a.wrapping_add(0x78)));
-    let w = h.read_u32(a.wrapping_add(0x70));
-    let g = GuestCall::new(addr::GRAPH_FIND)
+    let w = h.field(a, block_tail::STATE_NAME);
+    let g = GuestCall::new(callee::GRAPH_FIND)
         .eax(RESTART_NAME)
-        .ecx(h.read_u32(addr::TAG_ENTRIES))
+        .ecx(h.read_u32(global::TAG_ENTRIES))
         .edx(h.definition(graph))
         .ebx(ebx)
         .esi(a)
@@ -272,16 +283,16 @@ pub async fn channel_restart<H: Callout>(h: &mut H, e: u32, unit: Datum, ecx: u3
         return;
     }
     let found = h.read_u32(kept);
-    let g = GuestCall::new(addr::CHANNEL_RESTART)
+    let g = GuestCall::new(callee::CHANNEL_RESTART)
         .eax(a)
-        .ecx(c.wrapping_add(0xdc))
+        .ecx(Channels::ACTION.at(c))
         .ebx(0x803f)
         .esi(a)
         .edi(c)
-        .args([c.wrapping_add(0xdc), found, RESTART_NAME, NONE, NONE, 1]);
+        .args([Channels::ACTION.at(c), found, RESTART_NAME, NONE, NONE, 1]);
     if h.call("unit restart 1cb410", g).await.eax as u8 != 0 {
-        let b = h.read_u8(c);
-        h.write_u8(c, b & 0x7f);
+        let b = h.field(c, Channels::FLAGS);
+        h.set_field(c, Channels::FLAGS, b & 0x7f);
     }
 }
 
@@ -308,8 +319,8 @@ mod tests {
         async fn call(&mut self, _: &'static str, c: GuestCall) -> Regs {
             self.calls.push(c.target);
             let eax = match c.target {
-                addr::CHANNEL_START => self.start,
-                addr::BLOCK_START => 1,
+                callee::CHANNEL_START => self.start,
+                callee::BLOCK_START => 1,
                 _ => 0,
             };
             Regs { eax, ..Regs::default() }
@@ -324,10 +335,10 @@ mod tests {
         let body = Mem::slot_body(1);
         m.write_u16(body + 0x12a, 0x100);
         m.write_u16(body + 0x33e, 0x200);
-        m.write_u32(addr::SLOT_NAME + 12, 0x0a00_0001);
-        m.write_u32(addr::SLOT_CHANNEL + 12, NONE);
-        m.write_u32(addr::SLOT_INDEX + 12, 0);
-        m.write_u32(addr::REQUEST_NAMES, 0x0500_0002);
+        m.write_u32(global::SLOT_NAME + 12, 0x0a00_0001);
+        m.write_u32(global::SLOT_CHANNEL + 12, NONE);
+        m.write_u32(global::SLOT_INDEX + 12, 0);
+        m.write_u32(global::REQUEST_NAMES, 0x0500_0002);
         let out = 0x8000;
         m.write_u8(out, 0x5a);
         (S { m, start, calls: Vec::new() }, [unit.raw(), 0, 0, out, 0, 0])
@@ -343,13 +354,13 @@ mod tests {
         let al = block_on(slot_request(&mut s, 0x9_0000, 3, args));
         assert_eq!(al, 1);
         assert_eq!(s.m.read_u8(args[3]), 1);
-        assert!(s.calls.contains(&crate::unit_update::anim_notice::addr::START), "the notice ran: {:x?}", s.calls);
-        assert_eq!(s.calls.last(), Some(&addr::BLOCK_START));
+        assert!(s.calls.contains(&crate::unit_update::anim_notice::callee::START), "the notice ran: {:x?}", s.calls);
+        assert_eq!(s.calls.last(), Some(&callee::BLOCK_START));
 
         let (mut s, args) = slot_three(0);
         let al = block_on(slot_request(&mut s, 0x9_0000, 3, args));
         assert_eq!(al, 0);
         assert_eq!(s.m.read_u8(args[3]), 0);
-        assert_eq!(s.calls, [addr::CHANNEL_COPY, addr::CHANNEL_START]);
+        assert_eq!(s.calls, [callee::CHANNEL_COPY, callee::CHANNEL_START]);
     }
 }

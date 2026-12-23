@@ -21,6 +21,15 @@ use crate::x::{Host, HostFuture, Stores};
 
 const CHAR: u32 = 0xe001_0007;
 
+/// The tag index the seat walk reads through `[0x4e3b44]`, and the one unit definition (tag 0) every
+/// [`World::unit`] shares: its seat count at `+0x1c8`.
+const TAG_INDEX: u32 = 0x004e_3b44;
+const TAGS: u32 = 0x0060_0000;
+const DEF: u32 = 0x0061_0000;
+/// Object kinds: the units.
+const BIPED: u8 = 0;
+const VEHICLE: u8 = 1;
+
 type Answer = Box<dyn FnMut(&mut Args) -> Ret + Send>;
 
 #[derive(Default)]
@@ -132,6 +141,31 @@ impl World {
         }
         let record = ObjectRecord { kind: 0, body_size: 0x400, body, ..ObjectRecord::default() };
         self.objects.alloc(record).expect("room")
+    }
+
+    /// A live unit of `kind` (header and body) of the shared definition ([`DEF`], tag 0): no parent,
+    /// child, sibling, actor, player or seat.
+    fn unit(&mut self, kind: u8) -> u32 {
+        self.put(TAG_INDEX, TAGS);
+        self.put(TAGS + 8, DEF);
+        let mut body = vec![0u8; 0x400];
+        for at in [0xc, 0x10, 0x14, 0x12c, 0x13c] {
+            body[at..at + 4].copy_from_slice(&NONE.to_le_bytes());
+        }
+        body[0xaa] = kind;
+        body[0x1fc..0x1fe].copy_from_slice(&(-1i16).to_le_bytes());
+        let record = ObjectRecord { kind, body_size: 0x400, body, ..ObjectRecord::default() };
+        self.objects.alloc(record).expect("room").raw()
+    }
+
+    /// `unit` hung first under `vehicle` (unlisted) in seat `seat`: what `c8f60` walks.
+    fn seat_in(&mut self, unit: u32, vehicle: u32, seat: i16) {
+        let first = rd32(&self.objects.get(Handle::from_raw(vehicle)).expect("live").body, 0x10);
+        let body = &mut self.objects.get_mut(Handle::from_raw(unit)).expect("live").body;
+        body[0xc..0x10].copy_from_slice(&first.to_le_bytes());
+        body[0x14..0x18].copy_from_slice(&vehicle.to_le_bytes());
+        body[0x1fc..0x1fe].copy_from_slice(&seat.to_le_bytes());
+        self.objects.get_mut(Handle::from_raw(vehicle)).expect("live").body[0x10..0x14].copy_from_slice(&unit.to_le_bytes());
     }
 
     /// A prop reference of the actor to a new prop (kind `1`, `level` at its `+0xc`), at `state`, with no track,
@@ -474,20 +508,48 @@ fn the_far_reach_walks_the_targets_seats() {
     let flagged = |w: &mut World| with_cx!(*w, cx, f263810(&mut cx, a, [3.0, 0.0, 0.0], &eye, None, 2, 0, true, 0).await);
     // No target: the first answer only: the far 10 and near 7, as without the flag.
     assert_eq!(flagged(&mut w), 3);
-    assert_eq!(w.calls(), Vec::<u32>::new());
-    // A target whose unit has no seats: the same.
-    w.ai.actors.get_mut(a).expect("live").set_o26c(5);
-    w.answer(0xc8b80, |_| Ret::eax(0));
+    // A target vehicle with no seats: the same.
+    let target = w.unit(VEHICLE);
+    w.ai.actors.get_mut(a).expect("live").set_o26c(target);
     assert_eq!(flagged(&mut w), 3);
-    assert_eq!(w.calls(), vec![0xc8b80]);
     // A seat with no occupant is skipped.
-    w.answer(0xc8b80, |a| {
-        a.mem[0].as_mut().expect("the block").words[..3].copy_from_slice(&[9, 1, 0]);
-        Ret::eax(1)
-    });
-    w.answer(0xc8f60, |_| Ret::eax(NONE));
+    w.put(DEF + 0x1c8, 1);
     assert_eq!(flagged(&mut w), 3);
-    assert_eq!(w.calls().last(), Some(&0xc8f60));
+    assert_eq!(w.calls(), Vec::<u32>::new(), "the seats and their occupants are Rust's");
+}
+
+#[test]
+fn an_occupant_with_a_player_widens_the_far_reach_and_one_without_does_not() {
+    let mut w = World::new();
+    let a = w.actor();
+    w.character(a, &[(4, bits(10.0)), (8, 0x3f00_0000), (0xc, 0x3f80_0000), (0x10, 0x3fc0_0000), (0x14, 0x4000_0000)]);
+    // The actor's u = (1, 0, 0): its dot with the offset (-3, 0, 0) is -3, an angle past the block's
+    // `+0x10`, so its own rates are 0 and it sees nothing.
+    wr32(&mut w.ai.actors.get_mut(a).expect("live").bytes, 0x2a8, bits(1.0));
+    let eye: Eye = [0; 14];
+    let flagged = |w: &mut World| with_cx!(*w, cx, f263810(&mut cx, a, [3.0, 0.0, 0.0], &eye, None, 2, 0, true, 0).await);
+    let target = w.unit(VEHICLE);
+    w.put(DEF + 0x1c8, 2);
+    w.ai.actors.get_mut(a).expect("live").set_o26c(target);
+    assert_eq!(flagged(&mut w), 0, "two empty seats");
+    // An occupant facing (-1, 0, 0) in seat 1: its dot is 3, the angle 0, the far 10 and near 7.
+    let rider = w.unit(BIPED);
+    w.seat_in(rider, target, 1);
+    for (at, v) in [(0x18c, -1.0), (0x190, 0.0), (0x194, 0.0)] {
+        w.objects.get_mut(Handle::from_raw(rider)).expect("live").body[at..at + 4].copy_from_slice(&bits(v).to_le_bytes());
+    }
+    assert_eq!(flagged(&mut w), 0, "an occupant with no player (`+0x13c` none) is passed over");
+    w.objects.get_mut(Handle::from_raw(rider)).expect("live").body[0x13c..0x140].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(flagged(&mut w), 3, "the occupant's rates are kept");
+    // In a seat past the vehicle's count, or under another seat word, it is not found.
+    w.put(DEF + 0x1c8, 1);
+    assert_eq!(flagged(&mut w), 0);
+    w.put(DEF + 0x1c8, 2);
+    w.objects.get_mut(Handle::from_raw(rider)).expect("live").body[0x1fc..0x1fe].copy_from_slice(&2u16.to_le_bytes());
+    assert_eq!(flagged(&mut w), 0, "in seat 2 of a vehicle of two it sits in no seat listed");
+    w.objects.get_mut(Handle::from_raw(rider)).expect("live").body[0x1fc..0x1fe].copy_from_slice(&0u16.to_le_bytes());
+    assert_eq!(flagged(&mut w), 3, "in seat 0 it is found again");
+    assert_eq!(w.calls(), Vec::<u32>::new());
 }
 
 #[test]

@@ -17,6 +17,9 @@ use guest_layout::entry::GuestCall;
 use super::anim_leaves::{anim_block, channels};
 use crate::biped::notice::{PROBE, speed_of};
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::scenery::block_tail;
+use crate::unit_part::UnitPart;
 
 const NONE: u32 = u32::MAX;
 
@@ -26,16 +29,8 @@ const NONE: u32 = u32::MAX;
 pub const FRAME: u32 = 0x14;
 
 /// The image's words and the guest callees, by address.
-pub mod addr {
-    /// `[468684 + 8k]` (k < 4): a name, and at `+4` the block name it
-    /// stands for.
-    pub const NAME_TABLE: u32 = 0x0046_8684;
-    /// The split-screen byte that suppresses the second-player flag.
-    pub const SPLIT_FLAG: u32 = 0x0051_07f8;
-    /// The speed's base, its slow value and the floor it must pass.
-    pub const K_BASE: u32 = 0x0044_54e4;
-    pub const K_SLOW: u32 = 0x0045_dcd0;
-    pub const K_ZERO: u32 = 0x0045_dbd8;
+/// The guest functions.
+pub mod callee {
     /// `1cd070 (eax name, ecx block; a1, a2, a3, flags, 3f) -> al`, `ret 0x14`.
     pub const START: u32 = 0x001c_d070;
     /// `113740 (eax object)`: the channels reset.
@@ -46,6 +41,19 @@ pub mod addr {
     pub const RATE: u32 = 0x000b_a350;
     /// `113410 (object)`, `ret 4`: the channels update.
     pub const UPDATE: u32 = 0x0011_3410;
+}
+
+/// The guest globals and image constants.
+pub mod global {
+    /// `[468684 + 8k]` (k < 4): a name, and at `+4` the block name it
+    /// stands for.
+    pub const NAME_TABLE: u32 = 0x0046_8684;
+    /// The split-screen byte that suppresses the second-player flag.
+    pub const SPLIT_FLAG: u32 = 0x0051_07f8;
+    /// The speed's base, its slow value and the floor it must pass.
+    pub const K_BASE: u32 = 0x0044_54e4;
+    pub const K_SLOW: u32 = 0x0045_dcd0;
+    pub const K_ZERO: u32 = 0x0045_dbd8;
 }
 
 /// `10f430`. `entry` is the entry `ESP` (the typed entry; `111650`'s
@@ -73,8 +81,8 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
     let body = h.body(Datum(object));
     let block = anim_block(h, body);
     let c = channels(h, body);
-    let name = h.read_u32(block.wrapping_add(0x7c));
-    let before = h.read_u32(block.wrapping_add(0x70));
+    let name = h.field(block, block_tail::OVERLAY_NAME);
+    let before = h.field(block, block_tail::STATE_NAME);
     if let Some(e) = entry {
         h.place(e.wrapping_sub(FRAME));
         h.write_u32(e.wrapping_sub(4), before);
@@ -85,20 +93,20 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
             ebx |= 0x20;
         } else {
             let mapped = (0..4u32)
-                .find(|&k| h.read_u32(addr::NAME_TABLE.wrapping_add(8 * k)) == a4)
-                .map_or(NONE, |k| h.read_u32(addr::NAME_TABLE.wrapping_add(8 * k + 4)));
+                .find(|&k| h.read_u32(global::NAME_TABLE.wrapping_add(8 * k)) == a4)
+                .map_or(NONE, |k| h.read_u32(global::NAME_TABLE.wrapping_add(8 * k + 4)));
             if name == mapped {
                 ebx |= 0x40;
             }
         }
     }
-    if h.read_u32(body.wrapping_add(0x13c)) != NONE && h.read_u8(addr::SPLIT_FLAG) == 0 {
+    if h.field(kind_part(body), UnitPart::PLAYER).0 != NONE && h.read_u8(global::SPLIT_FLAG) == 0 {
         ebx |= 0x200;
     }
     if a1 == PROBE && a4 == a1 {
         ebx = (ebx & !0xff) | 1;
     } else {
-        let g = GuestCall::new(addr::START)
+        let g = GuestCall::new(callee::START)
             .eax(a4)
             .ecx(block)
             .edx(a4)
@@ -119,9 +127,9 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
     }
     let moves = !((name == a4 || a4 == PROBE) && a6b == 0);
     if change {
-        let g = GuestCall::new(addr::RESET).eax(object).ebx(ebx).esi(block).edi(c);
+        let g = GuestCall::new(callee::RESET).eax(object).ebx(ebx).esi(block).edi(c);
         let r = h.call("unit notice reset 113740", g).await;
-        let g = GuestCall::new(addr::BUSY).eax(r.eax).ebx(ebx).esi(block).edi(c);
+        let g = GuestCall::new(callee::BUSY).eax(r.eax).ebx(ebx).esi(block).edi(c);
         let busy = h.call("unit notice busy 1cc0a0", g).await.eax as u8 != 0;
         let byte = h.read_u8(c);
         h.write_u8(c, if busy { byte | 2 } else { byte & !2 });
@@ -133,8 +141,8 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
         crate::callout::inline_frame(h, e.wrapping_sub(FRAME), 0x0010_f579, &[0, a5], 0, &[]);
     }
     let speed = speed_of(
-        h.f32_at(addr::K_BASE),
-        h.f32_at(addr::K_SLOW),
+        h.f32_at(global::K_BASE),
+        h.f32_at(global::K_SLOW),
         a4,
         name,
         u8::from(change),
@@ -144,9 +152,9 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
         h.write_u32(e.wrapping_add(0x1c), speed.to_bits());
     }
     let mut esi = block;
-    let bit4 = u32::from(h.read_u8(block.wrapping_add(0x6c))) >> 4;
-    if speed > h.f32_at(addr::K_ZERO) && bit4 & 1 == 0 {
-        let g = GuestCall::new(addr::RATE)
+    let bit4 = u32::from(h.field(block, block_tail::FLAGS)) >> 4;
+    if speed > h.f32_at(global::K_ZERO) && bit4 & 1 == 0 {
+        let g = GuestCall::new(callee::RATE)
             .eax(a4)
             .ecx(bit4)
             .edx(speed.to_bits())
@@ -157,7 +165,7 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
         h.call("unit notice rate ba350", g).await;
         esi = object;
     }
-    let g = GuestCall::new(addr::UPDATE).eax(object).ebx(ebx).esi(esi).edi(c).args([object]);
+    let g = GuestCall::new(callee::UPDATE).eax(object).ebx(ebx).esi(esi).edi(c).args([object]);
     let r = h.call("unit notice update 113410", g).await.eax;
     (r & !0xff) | (ebx & 0xff)
 }

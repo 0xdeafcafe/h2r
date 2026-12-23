@@ -9,7 +9,7 @@ use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
-use sim_objects::vehicle_gather::{FRAME_BYTES, addr as a};
+use sim_objects::vehicle_gather::{FRAME_BYTES, callee as a, global};
 
 const ARRAY: u32 = 0x0064_0000;
 const DATA_PTR: u32 = 0x0064_0100;
@@ -135,7 +135,7 @@ fn check(g: &G, what: &str) -> bool {
     for i in 0..6u32 {
         put(&mut w, SHAPE + 0x48 + 4 * i, g.shape_word + i);
     }
-    put(&mut w, a::ROWS, TABLE_AT);
+    put(&mut w, global::COMPONENTS, TABLE_AT);
     put(&mut w, TABLE_AT + 0x44, ROWS);
     let row = ROWS + HANDLE * 0xa0;
     put(&mut w, row + 0x74, g.row_count);
@@ -164,7 +164,7 @@ fn check(g: &G, what: &str) -> bool {
         Stub { xmm0: g.value, ..Stub::new(a::ROW_VALUE, 0, 0, 0) },
         Stub::new(a::WORLD_MATRIX, 1, 4, 0),
         Stub::new(a::NORMALIZE, 0, 0, 0),
-        Stub::new(a::MARKER, 3, 12, 1),
+        Stub::new(a::FIND_MARKER, 3, 12, 1),
         Stub::new(a::ROW_FINISH, 0, 0, 0),
         Stub::new(a::ROW_PLACE, 0, 0, 0),
     ];

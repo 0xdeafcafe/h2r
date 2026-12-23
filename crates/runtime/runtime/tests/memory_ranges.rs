@@ -32,6 +32,30 @@ fn four_pages() -> Guest {
 }
 
 #[test]
+fn contiguous_physical_requires_both_virtual_and_physical_adjacency() {
+    let mut g = four_pages();
+    g.protect_range(0x11000, P, Permissions::READ).unwrap();
+    assert_eq!(g.contiguous_physical(0x10fff, 0x1002), Some(0x8fff));
+    assert!(g.check(0x10fff, 0x1002, Access::Write, 1).is_err());
+    g.map(0x14000, P, 0x20000, Permissions::RW).unwrap();
+    assert_eq!(g.contiguous_physical(0x13fff, 1), Some(0xbfff));
+    assert_eq!(g.contiguous_physical(0x13fff, 2), None);
+    g.map(0x16000, P, 0x21000, Permissions::RW).unwrap();
+    assert_eq!(g.contiguous_physical(0x14fff, 0x1002), None);
+    assert_eq!(g.contiguous_physical(0x15000, 0), None);
+    assert_eq!(g.contiguous_physical(0x16000, 0), Some(0x21000));
+}
+
+#[test]
+fn contiguous_physical_allows_the_last_byte_but_never_wraps() {
+    let mut g = Guest::new();
+    g.map(0xffff_f000, P, 0, Permissions::RW).unwrap();
+    assert_eq!(g.contiguous_physical(u32::MAX, 1), Some(P - 1));
+    assert_eq!(g.contiguous_physical(u32::MAX, 2), None);
+    assert_eq!(g.contiguous_physical(u32::MAX, usize::MAX), None);
+}
+
+#[test]
 fn protect_range_splits_at_both_edges_and_keeps_physical_offsets() {
     let mut g = four_pages();
     g.set_u32(0x11ffc, 0x1111_1111).unwrap();

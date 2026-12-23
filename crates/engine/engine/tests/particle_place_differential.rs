@@ -35,7 +35,6 @@ const MXCSR: u32 = 0x1f80;
 
 const A: u32 = 0x0300_0000;
 const B: u32 = 0x0300_0100;
-const C: u32 = 0x0300_0200;
 const OUT: u32 = 0x0300_0300;
 const FALLBACK: u32 = 0x0300_0400;
 const UP: u32 = 0x0300_0500;

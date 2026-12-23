@@ -161,31 +161,6 @@ fn one_stage(b: &mut Block) {
     b.set(ALPHA_OUTPUT0, 0xc0);
 }
 
-/// The rasterizer data (`[0x00485a80]`), whose `+0x5c` is the table of
-/// engine vertex shaders (8-byte elements, the `vrtx` datum at `+4`).
-pub const RASTERIZER: u32 = 0x0048_5a80;
-/// The tag instance table pointer (16-byte slots: group, datum, data).
-pub const TAG_TABLE: u32 = 0x004e_3b44;
-
-/// A tag's data: `[[TAG_TABLE] + 16 * index + 8]`.
-pub(crate) fn tag_data(word: &dyn Fn(u32) -> Option<u32>, datum: u32) -> Option<u32> {
-    word(word(TAG_TABLE)?.checked_add((datum & 0xffff) * 16 + 8)?)
-}
-
-/// The image `0x00137550` gives for image `index` of `bitmap`: 0 for a
-/// tag that is not there or an index outside the tag's images.
-pub(crate) fn image_at(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, index: i32) -> Option<u32> {
-    let tag = tag_data(word, bitmap)?;
-    let index = index as i16;
-    if tag == 0 || index < 0 {
-        return Some(0);
-    }
-    if i32::from(index) >= word(tag.checked_add(0x44)?)? as i32 {
-        return Some(0);
-    }
-    Some(word(tag.checked_add(0x48)?)?.wrapping_add(index as u32 * 0x74))
-}
-
 /// The vertex default `v10` the callback sets from a record's tint
 /// (`+0x24`, a `D3DCOLOR`): `D3DDevice_SetVertexData4ub(10, r, g, b, a)`
 /// at `0x00044132`, each byte over 255 as the device takes it.

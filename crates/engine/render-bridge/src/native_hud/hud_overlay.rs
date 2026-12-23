@@ -2,8 +2,10 @@
 
 use guest_layout::memory::GuestMemory;
 use scene_extract::hud;
+use sim_tags::generated::layout::Unic;
 
 use super::ui_overlay::text::tokens;
+use super::{LANGUAGE, RANGE_BYTES};
 
 /// Material inputs at the completed shader quad, after the guest has selected
 /// the widget image and evaluated its (possibly animated) shader parameters.
@@ -100,16 +102,7 @@ pub fn menu_shader_quad(mem: &dyn GuestMemory, frame: u32) -> Option<HudTagQuad>
 /// the HUD's strings come from (`0x13925f`).
 const STRINGS_OWNER: u32 = 0x0051_0c94;
 const OWNER_UNIC: u32 = 0x3fc;
-/// The tag instance table (`0x10` bytes each, tag data at `+8`) and the
-/// language index (`-1` until the lookup first picks one, `0x1a0188`).
-const TAG_TABLE: u32 = 0x004e_3b44;
-const TAG_STRIDE: u32 = 0x10;
-const TAG_DATA: u32 = 8;
-const LANGUAGE: u32 = 0x0047_ff38;
-/// The globals tag's data, whose locale records are the string tables.
-const GLOBALS: u32 = 0x004e_034c;
-/// A `unic`'s `(start, count)` pair of `i16`s per language, from its `+0x10`.
-const RANGES: u32 = 0x10;
+const GLOBALS: u32 = guest_layout::global::GLOBALS_TAG.base;
 /// The text widget's string ID (`+0x28`, `0x22a97e`).
 pub const WIDGET_STRING: u32 = 0x28;
 /// The string draw's replacements (`0x22d2ee`): 18 entries, each a wide
@@ -264,12 +257,11 @@ fn looked_up(mem: &dyn GuestMemory, key: u32) -> Result<Vec<u16>, NoString> {
     if language == u32::MAX {
         return Err(NoString::Unread("language"));
     }
-    let tags = mem.u32(TAG_TABLE).map_err(|_| tables)?;
-    let instance = tags.checked_add((datum & 0xffff).checked_mul(TAG_STRIDE).ok_or(tables)?).ok_or(tables)?;
-    let data = mem.u32(instance.checked_add(TAG_DATA).ok_or(tables)?).map_err(|_| tables)?;
-    let range = data.checked_add(RANGES).and_then(|r| r.checked_add(language.checked_mul(4)?)).ok_or(tables)?;
-    let start = i32::from(mem.u16(range).map_err(|_| tables)? as i16);
-    let count = i32::from(mem.u16(range.checked_add(2).ok_or(tables)?).map_err(|_| tables)? as i16);
+    let data = scene_extract::tags::tag_view::<Unic>(|at| mem.u32(at).ok(), datum).ok_or(tables)?;
+    let range = data.addr.checked_add(language.checked_mul(RANGE_BYTES).ok_or(tables)?).ok_or(tables)?;
+    let half = |offset| mem.u16(range.checked_add(offset).ok_or(tables)?).map_err(|_| tables);
+    let start = i32::from(half(Unic::ENGLISH_START.offset)? as i16);
+    let count = i32::from(half(Unic::ENGLISH_COUNT.offset)? as i16);
     let table = LocaleTable::in_globals(mem.u32(GLOBALS).map_err(|_| tables)?, language);
     if !table.is_loaded(mem).map_err(|_| tables)? {
         return Ok(Vec::new());
@@ -400,10 +392,10 @@ mod tests {
         let mut m = FakeGuest::new();
         let (owner, tags, unic, globals, blob) = (0x1000, 0x2000, 0x3000, 0x4000, 0x6000);
         m.put_u32(STRINGS_OWNER, owner).put_u32(owner + OWNER_UNIC, 0x8001_0002);
-        m.put_u32(LANGUAGE, 1).put_u32(TAG_TABLE, tags).put_u32(GLOBALS, globals);
-        m.put_u32(tags + 2 * TAG_STRIDE + TAG_DATA, unic);
+        m.put_u32(LANGUAGE, 1).put_u32(0x004e_3b44, tags).put_u32(GLOBALS, globals);
+        m.put_u32(tags + 2 * 0x10 + 8, unic);
         // Language 1 owns entries 1 to 2.
-        m.put_u16(unic + RANGES + 4, 1).put_u16(unic + RANGES + 6, 2);
+        m.put_u16(unic + 0x10 + 4, 1).put_u16(unic + 0x10 + 6, 2);
         // The locale record of language 1: three entries.
         let record = globals + 0x188 + 0x1c;
         let index = 0x5000;

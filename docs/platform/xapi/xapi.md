@@ -40,12 +40,11 @@ Reproduce matching with the pinned database from
 H2_XBSYMDB=<pinned-database-checkout> cargo run -p cli --release -- symbols disc/default.xbe --list
 ```
 
-Use the main checkout's `scripts/ghidra --json x-ref to <address> --limit 0`
-to inspect references, and `h2 disasm <absolute-xbe> <address> <count>` to check
-an epilogue and its callers. Ghidra's stored `undefined name()` signatures and
-`unknown` conventions do not establish an ABI. Exception-filter subroutines
-can contain plain returns inside a stdcall function; a function's Ghidra byte
-count need not describe one contiguous address interval.
+Use `scripts/zword xrefs <address>` after `h2 zword build` to inspect
+references. Check the epilogue and callers with
+`h2 disasm <absolute-xbe> <address> <count>`. Inferred signatures alone
+cannot establish the ABI. Exception-filter subroutines can contain plain
+returns inside a stdcall function.
 
 All guest pointers/handles/stack slots are 32 bits; WCHAR is UTF-16LE. `S<n>`
 is the x86 stack convention whose public return removes `n` argument bytes,

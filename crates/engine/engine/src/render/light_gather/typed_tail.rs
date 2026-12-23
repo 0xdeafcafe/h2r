@@ -13,7 +13,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 
 const DIFFUSE: u32 = 1 << 12;
 const SPECULAR: u32 = 1 << 13;
-const LAYER: u32 = 0x0046_7130;
+const LAYER: u32 = guest_layout::global::RENDER_LAYER.base;
 const LIGHT_LIST: u32 = 0x004c_1a60;
 const VIEW_TARGET: u32 = 0x0048_58b8;
 const CURRENT_TARGET: u32 = 0x0048_58b4;

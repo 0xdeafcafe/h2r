@@ -213,7 +213,7 @@ fn weapon() -> ObjectRecord {
     r.put16(ANIMATION, 0xffff);
     r.put32(LINK, NONE);
     r.put32(EFFECT, NONE);
-    r.put8(FLAGS_16C, 0x20);
+    r.put8(STATE_FLAGS, 0x20);
     r
 }
 
@@ -311,11 +311,11 @@ fn the_owner_gives_the_holder_and_a_dead_link_is_cleared() {
 fn the_countdown_sets_its_bit_at_zero_and_the_result() {
     let mut host = Fake { def: def(), ..Default::default() };
     let mut body = weapon();
-    body.put8(FLAGS_16C, 0);
+    body.put8(STATE_FLAGS, 0);
     body.put16(COUNTDOWN, 1);
     assert_eq!(run(&mut host, &mut body) & 0xff, 1);
     assert_eq!(body.b16(COUNTDOWN), 0);
-    assert_eq!(body.b8(FLAGS_16C) & 0x20, 0x20);
+    assert_eq!(body.b8(STATE_FLAGS) & 0x20, 0x20);
 }
 
 #[test]
@@ -323,16 +323,16 @@ fn the_value_moves_toward_its_target_and_clamps() {
     let mut host = Fake { def: Definition { value_rise: 4.0, value_fall: 1.0, ..def() }, ..Default::default() };
     let mut body = weapon();
     body.putf(VALUE, 0.0);
-    body.putf(TARGET, 1.0);
+    body.putf(VALUE_GOAL, 1.0);
     run(&mut host, &mut body);
     assert_eq!(body.bf(VALUE), 1.0, "0 + 4 × 0.5 is past the target");
-    assert_eq!(body.b8(FLAGS_16C) & 0x10, 0x10);
+    assert_eq!(body.b8(STATE_FLAGS) & 0x10, 0x10);
     assert!(!host.calls.iter().any(|c| c.starts_with("value started")), "no start is named");
 
     let mut host = Fake { def: Definition { value_rise: 4.0, value_fall: 1.0, value_down_start: 3, ..def() }, ..Default::default() };
     let mut body = weapon();
     body.putf(VALUE, 1.0);
-    body.putf(TARGET, 0.0);
+    body.putf(VALUE_GOAL, 0.0);
     run(&mut host, &mut body);
     assert_eq!(body.bf(VALUE), 0.5);
     // `1039a0` reads the start in `eax` (`1039a3 mov ebx, eax`): the
@@ -342,7 +342,7 @@ fn the_value_moves_toward_its_target_and_clamps() {
     let mut host = Fake { def: Definition { value_rise: 1.0, value_up_start: 5, value_down_start: 3, ..def() }, ..Default::default() };
     let mut body = weapon();
     body.putf(VALUE, 0.0);
-    body.putf(TARGET, 1.0);
+    body.putf(VALUE_GOAL, 1.0);
     run(&mut host, &mut body);
     assert!(host.calls.contains(&"value started 0x5".to_string()), "{:?}", host.calls);
 }
@@ -353,7 +353,7 @@ fn the_heat_over_the_limit_starts_the_overheat_and_cools() {
     let mut body = weapon();
     body.putf(HEAT, 2.0);
     run(&mut host, &mut body);
-    assert_eq!(body.b8(FLAGS_16C) & 2, 2);
+    assert_eq!(body.b8(STATE_FLAGS) & 2, 2);
     assert_eq!(body.bf(HEAT), 1.5, "2 − 0.5 × 1");
     assert_eq!(host.calls[4..7], ["overheat owner", "overheat 0xe", "overheat ticks"]);
     assert!(host.calls.contains(&"overheat 0xf".to_string()), "(1.5 − 0) / 0.5 is 3, within 5 ticks: it ends");
@@ -363,11 +363,11 @@ fn the_heat_over_the_limit_starts_the_overheat_and_cools() {
 fn the_effect_follows_the_overheat_bit() {
     let mut host = Fake { def: Definition { effect: 1, ..def() }, ..Default::default() };
     let mut body = weapon();
-    body.put8(FLAGS_16C, 0x22);
+    body.put8(STATE_FLAGS, 0x22);
     run(&mut host, &mut body);
     assert_eq!(body.b32(EFFECT), 0x55);
     let mut host = Fake { def: Definition { effect: 1, ..def() }, ..Default::default() };
-    body.put8(FLAGS_16C, 0x20);
+    body.put8(STATE_FLAGS, 0x20);
     run(&mut host, &mut body);
     assert_eq!(host.calls.iter().filter(|c| c.starts_with("effect end")).count(), 1);
     assert_eq!(body.b32(EFFECT), NONE);
@@ -377,10 +377,10 @@ fn the_effect_follows_the_overheat_bit() {
 fn the_entries_or_into_the_result_and_not_ready_is_set_while_rounds_remain() {
     let mut host = Fake { def: Definition { entries: 2, ..def() }, entry: 4, ..Default::default() };
     let mut body = weapon();
-    body.put16(ROUNDS, 3);
+    body.put16(BUSY_TICKS, 3);
     assert_eq!(run(&mut host, &mut body) & 0xff, 5, "1 | 4");
-    assert_eq!(body.b16(ROUNDS), 2);
-    assert_eq!(body.b8(LOADED), 0);
+    assert_eq!(body.b16(BUSY_TICKS), 2);
+    assert_eq!(body.b8(INPUT_COUNT), 0);
     assert!(host.calls.contains(&"entry 1".to_string()));
 }
 
@@ -609,7 +609,7 @@ fn an_ai_in_a_seat_that_disallows_ai_shooting_does_not_pull_the_trigger() {
     for (held_back, starts) in [(false, true), (true, false)] {
         let mut host = Fake { def: with_trigger(t), start_ok: true, ai_held: held_back, ..Default::default() };
         let mut body = weapon();
-        body.put16(FLAGS_16E, 1 << 1 | 1 << 3);
+        body.put16(SHOT_FLAGS, 1 << 1 | 1 << 3);
         run(&mut host, &mut body);
         assert_eq!(host.calls.iter().any(|c| c == "start 1"), starts, "held back {held_back}: {:?}", host.calls);
     }

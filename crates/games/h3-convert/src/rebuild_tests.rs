@@ -89,9 +89,9 @@ fn the_source_names_levels_as_served_and_reads_their_import() {
 /// The command imports one level's lightmaps and nothing else.
 #[test]
 fn the_import_command_is_lightmaps_only_for_the_bare_stem() {
-    let args = Halo3Import.import_args("halo3_guardian", Path::new("h2.iso"), Path::new("/data"));
+    let args = Halo3Import.import_args("halo3_guardian", Path::new("/data"));
     let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    assert_eq!(args, ["import", "halo3", "--map", "guardian", "--lightmaps-only", "--data", "/data", "--disc", "h2.iso"]);
+    assert_eq!(args, ["import", "halo3", "--map", "guardian", "--lightmaps-only", "--data", "/data"]);
 }
 
 /// Registering twice leaves one source, which the rebuild's registry hands back.

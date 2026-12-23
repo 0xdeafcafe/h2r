@@ -46,14 +46,102 @@ use x87::abi::{self as fp, SW_C1, X87Abi, arith_op, src_kind};
 use super::addr::*;
 use super::{NONE, sx16};
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::scenery::AnimationBlock;
+
+guest_layout::layout! {
+    /// `bd970`'s frame at `S`, and its arguments above the return address.
+    pub struct Frame: 0x64 {
+        /// The function's value.
+        VALUE value @ 0x10: u32,
+        /// The x87 operand: the tick sum, then the frame count.
+        OPERAND operand @ 0x14: u32,
+        /// The layer's clip.
+        CLIP clip @ 0x18: u32,
+        /// The layer index, -1 first.
+        INDEX index @ 0x24: u16,
+        /// The animation channel.
+        CHANNEL channel @ 0x28: [u32; 8],
+        /// The object (the argument).
+        OBJECT object @ 0x4c: u32,
+        /// The block.
+        BLOCK block @ 0x54: u32,
+        /// The mask.
+        MASK mask @ 0x58: u32,
+        /// The count.
+        COUNT count @ 0x5c: u32,
+        /// The output.
+        OUT out @ 0x60: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The channel the layers build (`20` bytes).
+    pub struct Channel: 0x20 {
+        /// The graph tag, -1 first.
+        TAG tag @ 0x00: u32,
+        /// The clip's low word, then `ffff`; with [`Channel::CLIP_HIGH`] the packed clip.
+        PACKED packed @ 0x04: u32,
+        CLIP_LOW clip_low @ 0x04: u16,
+        /// The clip's graph index.
+        CLIP_HIGH clip_high @ 0x06: u16,
+        NONE_A none_a @ 0x08: u32,
+        NONE_B none_b @ 0x0c: u8,
+        NONE_C none_c @ 0x0d: u8,
+        NONE_WORD none_word @ 0x0e: u16,
+        ZERO_A zero_a @ 0x10: u8,
+        ZERO_B zero_b @ 0x11: u8,
+        ZERO_WORD zero_word @ 0x12: u16,
+        WORD_A word_a @ 0x14: u16,
+        WORD_B word_b @ 0x16: u16,
+        /// The weight, 1.0.
+        WEIGHT weight @ 0x18: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The block's graph.
+    pub struct Graph: 0x4c {
+        /// The layer count.
+        COUNT count @ 0x44: u32,
+        /// The layer records.
+        RECORDS records @ 0x48: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A layer record.
+    pub struct Layer: 0x14 {
+        /// The clip.
+        CLIP clip @ 0x04: u32,
+        /// The mode.
+        MODE mode @ 0x0a: u16,
+        /// The function name.
+        NAME name @ 0x0c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A clip's element.
+    pub struct Element: 0x16 {
+        /// The frame count.
+        FRAMES frames @ 0x14: u16,
+    }
+}
+
+guest_layout::layout! {
+    /// The game time record.
+    pub struct Time: 0xc {
+        /// Seconds per tick.
+        SECONDS seconds @ 4: u32,
+        /// The tick.
+        TICK tick @ 8: u32,
+    }
+}
 
 /// The bytes `sub esp` reserves.
 const LOCALS: u32 = 0x38;
-/// The channel, in the frame.
-pub const CHANNEL: u32 = 0x28;
-/// The function value, in the frame.
-pub const VALUE: u32 = 0x10;
-/// The game time record: `+4` seconds per tick (`f32`), `+8` the tick.
+/// The game time record.
 const TIME: u32 = 0x0051_0c54;
 /// `[45dbb8]`: 2^32, for a negative `fild`. `[45dc6c]`: the frame rate.
 const TWO_32: u32 = 0x0045_dbb8;
@@ -89,35 +177,37 @@ pub async fn layers<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
     }
     h.enter(s);
     // The channel, and the layer index -1.
-    h.write_u16(l(0x24), 0xffff);
-    h.write_u32(l(0x28), NONE);
-    h.write_u16(l(0x2c), 0xffff);
-    h.write_u16(l(0x2e), 0xffff);
-    h.write_u8(l(0x38), 0);
-    h.write_u8(l(0x39), 0);
-    h.write_u16(l(0x3a), 0);
-    h.write_u32(l(0x40), h.read_u32(0x0045_dbc0));
-    h.write_u16(l(0x3c), 0);
-    h.write_u16(l(0x3e), 0);
-    h.write_u32(l(0x30), NONE);
-    h.write_u16(l(0x36), 0xffff);
-    h.write_u8(l(0x34), 0xff);
-    h.write_u8(l(0x35), 0xff);
+    h.set_field(s, Frame::INDEX, 0xffff);
+    let ch = l(Frame::CHANNEL.offset);
+    h.set_field(ch, Channel::TAG, NONE);
+    h.set_field(ch, Channel::CLIP_LOW, 0xffff);
+    h.set_field(ch, Channel::CLIP_HIGH, 0xffff);
+    h.set_field(ch, Channel::ZERO_A, 0);
+    h.set_field(ch, Channel::ZERO_B, 0);
+    h.set_field(ch, Channel::ZERO_WORD, 0);
+    let one = h.read_u32(0x0045_dbc0);
+    h.set_field(ch, Channel::WEIGHT, one);
+    h.set_field(ch, Channel::WORD_A, 0);
+    h.set_field(ch, Channel::WORD_B, 0);
+    h.set_field(ch, Channel::NONE_A, NONE);
+    h.set_field(ch, Channel::NONE_WORD, 0xffff);
+    h.set_field(ch, Channel::NONE_B, 0xff);
+    h.set_field(ch, Channel::NONE_C, 0xff);
     loop {
-        let block = h.read_u32(l(0x54));
-        let graph = h.definition(h.read_u32(block.wrapping_add(0x68)));
-        let cx = h.read_u16(l(0x24)).wrapping_add(1);
+        let block = h.field(s, Frame::BLOCK);
+        let graph = h.definition(h.field(block, AnimationBlock::STATE));
+        let cx = h.field(s, Frame::INDEX).wrapping_add(1);
         let i = sx16(cx);
-        if i as i32 >= h.read_u32(graph.wrapping_add(0x44)) as i32 {
+        if i as i32 >= h.field(graph, Graph::COUNT) as i32 {
             return i;
         }
-        h.write_u16(l(0x24), cx);
-        let records = h.read_u32(graph.wrapping_add(0x48));
+        h.set_field(s, Frame::INDEX, cx);
+        let records = h.field(graph, Graph::RECORDS);
         let record = records.wrapping_add(i.wrapping_mul(20));
-        let clip = h.read_u32(record.wrapping_add(4));
-        let name = h.read_u32(record.wrapping_add(0xc));
-        let mode = h.read_u16(record.wrapping_add(0xa));
-        h.write_u32(l(0x18), clip);
+        let clip = h.field(record, Layer::CLIP);
+        let name = h.field(record, Layer::NAME);
+        let mode = h.field(record, Layer::MODE);
+        h.set_field(s, Frame::CLIP, clip);
         if (clip >> 16) as u16 != 0xffff {
             let c = GuestCall::new(GRAPH_RESOLVE).eax(clip >> 16).ecx(records).edx(graph).ebx(NONE).esi(clip).edi(name);
             h.call("layers: the clip's preload 1dd9d0", c.args([clip])).await;
@@ -125,50 +215,50 @@ pub async fn layers<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
         if name == 0 {
             continue;
         }
-        let block = h.read_u32(l(0x54));
-        if h.read_u32(block.wrapping_add(0x68)) == NONE {
+        let block = h.field(s, Frame::BLOCK);
+        if h.field(block, AnimationBlock::STATE) == NONE {
             continue;
         }
         let c = GuestCall::new(CHANNEL_SET).eax(block).edx(block).ebx(SEVEN_F).esi(clip).edi(name);
-        let set = h.call("layers: the channel's clip 1cb410", c.args([l(CHANNEL), clip, NONE, NONE, NONE, NONE])).await;
+        let set = h.call("layers: the channel's clip 1cb410", c.args([l(Frame::CHANNEL.offset), clip, NONE, NONE, NONE, NONE])).await;
         if set.eax as u8 == 0 {
             continue;
         }
         let (mut eax, mut element) = (set.eax, 0);
-        if h.read_u16(l(0x2e)) != 0xffff {
-            let tag = h.read_u32(l(0x28));
+        if h.field(ch, Channel::CLIP_HIGH) != 0xffff {
+            let tag = h.field(ch, Channel::TAG);
             let graph = h.definition(tag);
-            let packed = h.read_u32(l(0x2c));
+            let packed = h.field(ch, Channel::PACKED);
             let c = GuestCall::new(GRAPH_ELEMENT).eax(packed).ecx((tag & 0xffff) << 4).edx(graph).ebx(SEVEN_F).esi(0).edi(name);
             element = h.call("layers: the channel's element 1daea0", c.args([packed])).await.eax;
             eax = element;
         }
-        let object = h.read_u32(l(0x4c));
-        let c = GuestCall::new(FUNCTION_VALUE).eax(eax).ecx(l(VALUE)).edx(object).ebx(SEVEN_F).esi(element).edi(name);
-        let value = h.call("layers: the function's value bab40", c.args([object, name, l(VALUE)])).await;
+        let object = h.field(s, Frame::OBJECT);
+        let c = GuestCall::new(FUNCTION_VALUE).eax(eax).ecx(l(Frame::VALUE.offset)).edx(object).ebx(SEVEN_F).esi(element).edi(name);
+        let value = h.call("layers: the function's value bab40", c.args([object, name, l(Frame::VALUE.offset)])).await;
         match mode {
             0 => {
-                let frames = sx16(h.read_u16(element.wrapping_add(0x14))).wrapping_sub(1);
+                let frames = sx16(h.field(element, Element::FRAMES)).wrapping_sub(1);
                 let mut f = Fp::modeled(r.mxcsr);
-                let frame = f.mul(from_int(frames as i32), h.read_u32(l(VALUE)));
+                let frame = f.mul(from_int(frames as i32), h.field(s, Frame::VALUE));
                 if !f.exact() {
                     logging::gap!((), "layers bd970: MXCSR {:#x} unmasks the frame's mulss; the guest would trap", r.mxcsr);
                 }
                 let raised = f.mxcsr().unwrap_or(r.mxcsr) & !r.mxcsr & 0x3f;
-                let mut c = GuestCall::new(CHANNEL_FRAME).eax(l(CHANNEL)).ecx(value.ecx).ebx(SEVEN_F).esi(element).edi(name);
+                let mut c = GuestCall::new(CHANNEL_FRAME).eax(l(Frame::CHANNEL.offset)).ecx(value.ecx).ebx(SEVEN_F).esi(element).edi(name);
                 c.mxcsr = Some((u32::MAX, raised));
                 h.call("layers: the channel's frame 1c6560", c.args([frame])).await;
-                let (mask, count, out) = (h.read_u32(l(0x58)), h.read_u32(l(0x5c)), h.read_u32(l(0x60)));
-                let c = GuestCall::new(CHANNEL_EVALUATE).eax(mask).ecx(out).edx(count).ebx(l(CHANNEL)).esi(element).edi(name);
+                let (mask, count, out) = (h.field(s, Frame::MASK), h.field(s, Frame::COUNT), h.field(s, Frame::OUT));
+                let c = GuestCall::new(CHANNEL_EVALUATE).eax(mask).ecx(out).edx(count).ebx(l(Frame::CHANNEL.offset)).esi(element).edi(name);
                 h.call("layers: the channel's pose 1c6f60", c.args([ONE, mask, count, out])).await;
             }
             1 => {
                 if timed_frame(h, s, r, element, name).await.is_none() {
                     return logging::gap!(i, "layers bd970: the x87 model refuses the frame (control {:#x}); the layers stop", r.control);
                 }
-                let weight = h.read_u32(l(VALUE));
-                let (mask, count, out) = (h.read_u32(l(0x58)), h.read_u32(l(0x5c)), h.read_u32(l(0x60)));
-                let c = GuestCall::new(CHANNEL_EVALUATE).eax(weight).ecx(count).edx(mask).ebx(l(CHANNEL)).esi(element).edi(name);
+                let weight = h.field(s, Frame::VALUE);
+                let (mask, count, out) = (h.field(s, Frame::MASK), h.field(s, Frame::COUNT), h.field(s, Frame::OUT));
+                let c = GuestCall::new(CHANNEL_EVALUATE).eax(weight).ecx(count).edx(mask).ebx(l(Frame::CHANNEL.offset)).esi(element).edi(name);
                 h.call("layers: the channel's pose 1c6f60", c.args([weight, mask, count, out])).await;
             }
             _ => {}
@@ -181,16 +271,16 @@ pub async fn layers<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
 async fn timed_frame<H: Callout>(h: &mut H, s: u32, r: In, element: u32, name: u32) -> Option<u32> {
     let l = move |o: u32| s.wrapping_add(o);
     let time = h.read_u32(TIME);
-    let sum = h.read_u32(time.wrapping_add(8)).wrapping_add(h.read_u32(l(0x4c)));
-    h.write_u32(l(0x14), sum);
+    let sum = h.field(time, Time::TICK).wrapping_add(h.field(s, Frame::OBJECT));
+    h.set_field(s, Frame::OPERAND, sum);
     let mut x = model(r.control);
     ok(fp::ld_int(&mut x, i64::from(sum as i32)))?;
     if (sum as i32) < 0 {
         ok(fp::arith(&mut x, arith_op::ADD, 0, src_kind::F32, u64::from(h.read_u32(TWO_32))))?;
     }
-    ok(fp::arith(&mut x, arith_op::MUL, 0, src_kind::F32, u64::from(h.read_u32(time.wrapping_add(4)))))?;
-    let frames = sx16(h.read_u16(element.wrapping_add(0x14)));
-    h.write_u32(l(0x14), frames);
+    ok(fp::arith(&mut x, arith_op::MUL, 0, src_kind::F32, u64::from(h.field(time, Time::SECONDS))))?;
+    let frames = sx16(h.field(element, Element::FRAMES));
+    h.set_field(s, Frame::OPERAND, frames);
     ok(fp::arith(&mut x, arith_op::MUL, 0, src_kind::F32, u64::from(h.read_u32(RATE))))?;
     ok(fp::ld_int(&mut x, i64::from(frames as i32)))?;
     let (rc, dividend) = fp::st_f80(&x, 1);
@@ -210,7 +300,7 @@ async fn timed_frame<H: Callout>(h: &mut H, s: u32, r: In, element: u32, name: u
     let (rc, store) = fp::st_f32(&y, 0);
     ok(rc)?;
     fp::store_commit(&mut y, store.status, true);
-    let mut c = GuestCall::new(CHANNEL_FRAME).eax(l(CHANNEL)).ecx(left.ecx).ebx(SEVEN_F).esi(element).edi(name);
+    let mut c = GuestCall::new(CHANNEL_FRAME).eax(l(Frame::CHANNEL.offset)).ecx(left.ecx).ebx(SEVEN_F).esi(element).edi(name);
     c.x87_status = Some(effect(&y));
     h.call("layers: the channel's frame 1c6560", c.args([store.value])).await;
     Some(store.value)

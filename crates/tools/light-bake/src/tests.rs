@@ -1,6 +1,5 @@
 //! Invented rooms (live-gi.md, slice G1's tests): form factors against the
-//! closed form, colour bleeding, a sealed room, a thin wall, the fit
-//! recovering known scales and the fill closing a hidden emitter.
+//! closed form, colour bleeding, a sealed room and a thin wall.
 use super::solve::{self, Direct};
 use super::transport::{self, At, Inputs, Links, Receiver, Transport, sender, weight};
 use super::*;

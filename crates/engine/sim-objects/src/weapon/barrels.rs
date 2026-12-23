@@ -25,6 +25,8 @@
 //! loop ended on (`0` for no barrels).
 
 use super::*;
+use super::part::{BARREL_SIZE, BARREL_STATES, BarrelState, WeaponPart};
+use crate::kind_part::in_body;
 
 /// A barrel of the definition (`ec` bytes at `+2d4`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -52,6 +54,8 @@ pub struct Barrel {
     pub value_down: f32,
 }
 
+/// Body `+175`: the byte that follows the heat.
+const HEAT_BYTE: u32 = in_body(WeaponPart::HEAT_BYTE).offset;
 const FRAME_FIRED: usize = 0x15;
 const FRAME_OUT_DOWN: usize = 0x14;
 const FRAME_OUT_STOP: usize = 0x17;
@@ -107,7 +111,7 @@ fn below_or_equal_f64(a: f64, b: f64) -> bool {
 fn effect_owner(body: &ObjectRecord, object: u32, def: &Definition) -> u32 {
     let child = body.flags & 0x10 != 0;
     if child || body.b8(4) & 1 != 0 || def.link_38 == NONE {
-        let parent = body.b32(0x14);
+        let parent = body.field(ObjectCore::PARENT).raw();
         if parent != NONE {
             return parent;
         }
@@ -127,11 +131,11 @@ async fn one<H: WeaponHost>(
     blend: f32,
 ) {
     let bd = &def.barrels[i as usize];
-    let st = 0x1a4u32.wrapping_add(i.wrapping_mul(0x34));
+    let st = BARREL_STATES.wrapping_add(i.wrapping_mul(BARREL_SIZE));
     frame.set(FRAME_FIRED, 0);
-    fall(body, frame, st + 0x14, bd.timer_a, k.tick);
-    fall(body, frame, st + 0x18, bd.timer_b, k.tick);
-    let cd = body.b16(st + 2);
+    fall(body, frame, st + BarrelState::EJECTION.offset, bd.timer_a, k.tick);
+    fall(body, frame, st + BarrelState::ILLUMINATION.offset, bd.timer_b, k.tick);
+    let cd = body.b16(st + BarrelState::COOLDOWN.offset);
     if (cd as i16) > 0 {
         body.put16(st + 2, cd.wrapping_sub(1));
         frame.set(Frame::RESULT, 1);
@@ -172,10 +176,10 @@ async fn idle<H: WeaponHost>(
     st: u32,
 ) {
     if frame.get(Frame::NOT_READY) != 0 {
-        body.put8(st + 4, body.b8(st + 4) & 0xfe);
+        body.put8(st + BarrelState::FLAGS.offset, body.b8(st + BarrelState::FLAGS.offset) & 0xfe);
         return;
     }
-    if body.b8(st + 4) & 1 == 0 {
+    if body.b8(st + BarrelState::FLAGS.offset) & 1 == 0 {
         // `ff14c`: `eax` still holds the loop's barrel index.
         if host.c1023d0(body, object, i).await != 0 {
             frame.set(Frame::RESULT, 1);
@@ -186,7 +190,7 @@ async fn idle<H: WeaponHost>(
     let mut wait = false;
     if (bit9 || bit10) && def.barrel_count > 1 {
         let other = if i as u16 == 0 { 1 } else { 0 };
-        let other = body.b8(0x1a4 + other * 0x34 + 1);
+        let other = body.b8(BARREL_STATES + other * BARREL_SIZE + BarrelState::STATE.offset);
         let mut held = false;
         if other == 1 && bit9 {
             held = true;
@@ -220,12 +224,12 @@ async fn firing<H: WeaponHost>(
         return host.c103e60(body, object, i).await;
     }
     let fire = host.c102100(body, frame, object, i).await;
-    let released = frame.get(FRAME_OUT_DOWN) != 0 && body.b8(st + 4) & 1 == 0;
+    let released = frame.get(FRAME_OUT_DOWN) != 0 && body.b8(st + BarrelState::FLAGS.offset) & 1 == 0;
     if fire {
         if released {
             return host.c103e60(body, object, i).await;
         }
-        body.put8(st + 4, body.b8(st + 4) & 0xfe);
+        body.put8(st + BarrelState::FLAGS.offset, body.b8(st + BarrelState::FLAGS.offset) & 0xfe);
         // `ff1b8`: `mov byte [esp+1d], 1` after two pushes is `[S+15]`.
         frame.set(FRAME_FIRED, 1);
         return host.c102fb0(body, object, i).await;
@@ -236,7 +240,7 @@ async fn firing<H: WeaponHost>(
     // `ff1ee`: one more shot, up to `7f`.
     let shots = i32::from(body.b8(st) as i8) + 1;
     frame.set(FRAME_FIRED, 1);
-    body.put8(st, shots.min(0x7f) as u8);
+    body.put8(st + BarrelState::LATCH.offset, shots.min(0x7f) as u8);
 }
 
 /// `ff237..ff419`: the heat, the overheat effect and body `+175`.
@@ -252,60 +256,60 @@ async fn heat<H: WeaponHost>(
     k: &Constants,
 ) {
     if frame.get(FRAME_FIRED) != 0 {
-        let heat = bd.heat_up * k.tick + body.bf(st + 0x10);
-        body.putf(st + 0x10, if heat > 1.0 { 1.0 } else { heat });
-        let past = !(bd.overheat == 0.0) && body.b8(st + 4) & 8 == 0 && !below_or_equal(body.bf(st + 0x10), bd.overheat);
+        let heat = bd.heat_up * k.tick + body.bf(st + BarrelState::FIRING.offset);
+        body.putf(st + BarrelState::FIRING.offset, if heat > 1.0 { 1.0 } else { heat });
+        let past = !(bd.overheat == 0.0) && body.b8(st + BarrelState::FLAGS.offset) & 8 == 0 && !below_or_equal(body.bf(st + BarrelState::FIRING.offset), bd.overheat);
         if past {
             let owner = effect_owner(body, object, def);
             host.overheat_effect(body, owner, [NONE, 0, NONE]).await;
-            body.put8(st + 4, body.b8(st + 4) | 8);
+            body.put8(st + BarrelState::FLAGS.offset, body.b8(st + BarrelState::FLAGS.offset) | 8);
         }
     } else {
-        let heat = body.bf(st + 0x10);
+        let heat = body.bf(st + BarrelState::FIRING.offset);
         if !below_or_equal(heat, 0.0) {
             let heat = heat - bd.heat_down * k.tick;
-            body.putf(st + 0x10, if 0.0 > heat { 0.0 } else { heat });
+            body.putf(st + BarrelState::FIRING.offset, if 0.0 > heat { 0.0 } else { heat });
             frame.set(Frame::RESULT, 1);
         }
-        if body.b8(st + 4) & 8 != 0 && !below_or_equal(bd.overheat, body.bf(st + 0x10)) {
+        if body.b8(st + BarrelState::FLAGS.offset) & 8 != 0 && !below_or_equal(bd.overheat, body.bf(st + BarrelState::FIRING.offset)) {
             let owner = effect_owner(body, object, def);
             host.overheat_effect(body, owner, [NONE, 0, 0]).await;
-            body.put8(st + 4, body.b8(st + 4) & 0xf7);
+            body.put8(st + BarrelState::FLAGS.offset, body.b8(st + BarrelState::FLAGS.offset) & 0xf7);
         }
     }
     // `ff3ab`: the byte at body `+175` follows the heat.
-    let heat = body.bf(st + 0x10);
+    let heat = body.bf(st + BarrelState::FIRING.offset);
     if below_or_equal(heat, 0.0) {
         return;
     }
-    let scaled = f32::from(body.b8(0x175)) * k.heat_scale;
+    let scaled = f32::from(body.b8(HEAT_BYTE)) * k.heat_scale;
     let mut weighted = heat * k.heat_weight;
     if !below_or_equal(bd.heat_scale, 0.0) {
         weighted *= bd.heat_scale;
     }
     let byte = host.heat_byte(body, weighted, scaled).await;
-    body.put8(0x175, byte);
+    body.put8(HEAT_BYTE, byte);
 }
 
 /// `ff419..ff551`: the spin and the value.
 fn spin(body: &mut ObjectRecord, frame: &mut Frame, bd: &Barrel, st: u32, k: &Constants, blend: f32) {
     if frame.get(FRAME_FIRED) != 0 {
-        let spun = bd.spin_up * k.tick + body.bf(st + 0x20);
-        body.putf(st + 0x20, clamp(spun, k.spin_max, true));
+        let spun = bd.spin_up * k.tick + body.bf(st + BarrelState::ANGLE_CHANGE.offset);
+        body.putf(st + BarrelState::ANGLE_CHANGE.offset, clamp(spun, k.spin_max, true));
         let rate = (1.0 - blend) * bd.value_up + bd.value_up_blend * blend;
-        let value = rate * k.tick + body.bf(st + 0x1c);
-        body.putf(st + 0x1c, if value > 1.0 { 1.0 } else { value });
+        let value = rate * k.tick + body.bf(st + BarrelState::ERROR.offset);
+        body.putf(st + BarrelState::ERROR.offset, if value > 1.0 { 1.0 } else { value });
         frame.set(Frame::RESULT, 1);
         return;
     }
-    let value = body.bf(st + 0x1c);
+    let value = body.bf(st + BarrelState::ERROR.offset);
     if below_or_equal(value, 0.0) {
         return;
     }
-    let spun = body.bf(st + 0x20) - bd.spin_down * k.tick;
-    body.putf(st + 0x20, clamp(spun, k.spin_min, false));
+    let spun = body.bf(st + BarrelState::ANGLE_CHANGE.offset) - bd.spin_down * k.tick;
+    body.putf(st + BarrelState::ANGLE_CHANGE.offset, clamp(spun, k.spin_min, false));
     let rate = (1.0 - blend) * bd.value_down + bd.value_down_blend * blend;
     let value = value - rate * k.tick;
-    body.putf(st + 0x1c, if below_or_equal(value, 0.0) { 0.0 } else { value });
+    body.putf(st + BarrelState::ERROR.offset, if below_or_equal(value, 0.0) { 0.0 } else { value });
     frame.set(Frame::RESULT, 1);
 }

@@ -10,14 +10,18 @@
 //!
 //! | [`Source::pixels`] | Guest path | `0x000d2f90` returns |
 //! |---|---|---|
-//! | `Some(token)` | `0x000d15e0` non-null, `0x000d1680` null, the lock succeeds (`0x000d303f`..`0x000d3064`, `0x000d315c`..`0x000d3175`) | 3 |
+//! | `Some(Loaded(token))` | `0x000d15e0` non-null, `0x000d1680` non-null (`0x000d303b`) | 0 |
+//! | `Some(Locked(token))` | `0x000d15e0` non-null, `0x000d1680` null, the lock succeeds (`0x000d303f`..`0x000d3064`, `0x000d315c`..`0x000d3175`) | 3 |
+//! | `Some(_)`, the lock fails | as `Locked`, `0x0001d2f0` AL 0: zero colour | 1 |
 //! | `None`, `[image+0x54]` set | `0x000d15e0` null, `0x000d2fff`/`0x000d3130`: the image itself | 0 |
 //! | `None` | not resident: zero colour (`0x000d3015`, `0x000d3141`) | 1 |
 //!
-//! The guest's other resident path, `0x000d1680` non-null after
-//! `0x000d15e0`, reads the image's own `+0x54`, which no tag image sets
-//! (the cache does not write it); its sample is `0x001362b0`'s -1 and
-//! takes no pixels, so no store answer stands for it.
+//! The simulation's `View` answers `Loaded`: our renderer's
+//! cache holds the store's textures in its loaded set. Retail's loaded
+//! path reads the image's own `+0x54`, which no tag image sets (the cache
+//! does not write it), so both residencies read the store's pixels
+//! through the lock's record. A fixture that answers `0x000d1680` null, as
+//! the lifted oracle's does, answers `Locked`.
 //!
 //! The lock builds an image record from the texture's surface
 //! ([`locked`]): its level-0 size, the bitmap format `0x0001d4b0` maps the
@@ -35,7 +39,7 @@
 //! yellow checker (`0xf800`, `0xffe0`, halved to `0x8000`, `0x8400`)
 //! between them, so the row-by-row read returns black or the checker's
 //! red and green with no blue.
-use super::{LIGHTMAP, Run, Source, at, clamp, f, pack3, pack4, round, unpack, unported};
+use super::{LIGHTMAP, Residency, Run, Source, at, clamp, f, pack3, pack4, round, unpack, unported};
 use crate::render::object_lighting::light::HALO1_MARKER;
 use runtime::GuestFault;
 
@@ -189,17 +193,22 @@ fn bits<S: Source>(r: &Run<S>, format: u16) -> Result<i32, GuestFault> {
 }
 
 /// The cache's answer for `image`, as [`Source::pixels`] gives it (the
-/// module's table). Pixels the store holds are a texture the cache has
-/// resident: `0x000d3032`'s `0x000d1680` answers and EDI is 0
-/// (`0x000d303b`). EDI 3 (`0x000d305f`) is retail's fallback lock of a
-/// texture the cache does not hold, which `0x000d1850` counts as a failed
-/// sample (`0x000d191f`): answered that way, no object ever took the
+/// module's table). A texture in the loaded set is EDI 0 (`0x000d303b`);
+/// the fallback lock of one outside it is EDI 3 (`0x000d305f`), which
+/// `0x000d1850` counts as a failed sample (`0x000d191f`). The simulation
+/// answers `Loaded`: answered `Locked`, no object ever took the
 /// lightmap's light and every one stayed at the default grey.
 fn resolve<S: Source>(r: &Run<S>, image: u32) -> Result<Resolved, GuestFault> {
     let record = Image::read(r, image)?;
     Ok(match r.src.pixels(image)? {
-        Some(token) => match locked(r, &record, token, halo1_level(r)?)? {
-            Some(l) => Resolved::Texel(l, 0),
+        Some(held) => match locked(r, &record, held.token(), halo1_level(r)?)? {
+            Some(l) => Resolved::Texel(
+                l,
+                match held {
+                    Residency::Loaded(_) => 0,
+                    Residency::Locked(_) => 3,
+                },
+            ),
             None => Resolved::Nothing,
         },
         None if record.pixels != 0 => Resolved::Texel(record, 0),

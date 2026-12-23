@@ -110,8 +110,7 @@ pub const GUEST_CALLS: &[u32] = &[
     ADD_WEAPON,
 ];
 
-/// The tag table's base, the players' datum array and the match's globals.
-const TAG_TABLE: u32 = 0x004e_3b44;
+/// The players' datum array and the match's globals.
 const PLAYER_ARRAY: u32 = 0x004e_8c24;
 const GLOBALS: u32 = points::GLOBALS_TAG.base;
 /// A pointer to the game's engine record; its byte `+0xc` is 4 when no
@@ -229,12 +228,8 @@ impl Mem {
         })
     }
 
-    /// A tag's data (`[tags + (datum & ffff) * 16 + 8]`).
     fn tag(&self, datum: u32) -> u32 {
-        self.read("tag", datum, |m| {
-            let entries = m.u32(TAG_TABLE)?;
-            m.u32(entries.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
-        })
+        self.read("tag", datum, |m| guest_layout::tags::tag_data_raw(m, datum))
     }
 
     /// The unit's held state: the selected and wanted slots, the body's counts.
@@ -529,8 +524,9 @@ fn f32_at(m: &Mem, a: u32) -> f32 {
     f32::from_bits(m.u32(a))
 }
 
-/// `cce00`'s counts: what the profile's two counts do to the unit.
-async fn profile_counts(cx: &Cx, unit: u32, body: u32, row: u32, fresh: bool) {
+/// Apply both counts and return the second profile byte. The weapon loop
+/// leaves eax zero, then 0xccf01 loads this byte into al before the add.
+fn profile_counts(cx: &Cx, unit: u32, body: u32, row: u32, fresh: bool) -> u8 {
     let m = Mem::new(cx);
     let add = [m.u8(row + PROFILE_COUNTS), m.u8(row + PROFILE_COUNTS + 1)];
     let served = serving(cx);
@@ -563,7 +559,7 @@ async fn profile_counts(cx: &Cx, unit: u32, body: u32, row: u32, fresh: bool) {
         }
         if let Some(s) = next {
             m.put_held(body, &s);
-            return;
+            return add[1];
         }
     }
     // Halo 2's own: the bytes add.
@@ -571,19 +567,20 @@ async fn profile_counts(cx: &Cx, unit: u32, body: u32, row: u32, fresh: bool) {
         let at = body + COUNTS + i as u32;
         m.set_u8(at, m.u8(at).wrapping_add(*a));
     }
+    add[1]
 }
 
 /// `cce00 (ax: profile; unit: stack 0, fresh: stack 1, mode: stack 2)`;
 /// `ret 12`: the starting profile applied to the unit.
-async fn profile_apply(cx: Cx, profile: i16, unit: u32, fresh: bool, mode: u32) {
-    let cx = &cx;
+async fn profile_apply(cx: &Cx, profile: i16, unit: u32, fresh: bool, mode: u32) -> u32 {
     let m = Mem::new(cx);
     if unit == u32::MAX || profile == -1 {
-        return;
+        return cx.entry().eax;
     }
     let row = m.u32(m.u32(PROFILE_GLOBALS) + PROFILE_BLOCK).wrapping_add((profile as i32 as u32).wrapping_mul(PROFILE_ROW));
+    // 0xcce4b saves the body pointer across the weapon calls.
+    let body = m.body(unit);
     if fresh {
-        let body = m.body(unit);
         call(cx, "unit profile clear ccff0", GuestCall::new(CLEAR_WEAPONS).args([unit])).await;
         let one = m.u32(FLOAT_ONE);
         m.set_u32(body + BODY_VALUE_B, one);
@@ -605,19 +602,17 @@ async fn profile_apply(cx: Cx, profile: i16, unit: u32, fresh: bool, mode: u32) 
             call(cx, "unit profile delete b8540", GuestCall::new(OBJECT_DELETE).args([weapon])).await;
         }
     }
-    // The body is read again after the calls, as retail does.
-    let body = m.body(unit);
     m.set_u32(body + BODY_VALUE_B, (f32_at(&m, body + BODY_VALUE_B) - f32_at(&m, row + PROFILE_SHIELD_B)).to_bits());
     m.set_u32(body + BODY_VALUE_A, (f32_at(&m, body + BODY_VALUE_A) - f32_at(&m, row + PROFILE_SHIELD_A)).to_bits());
-    profile_counts(cx, unit, body, row, fresh).await;
+    u32::from(profile_counts(cx, unit, body, row, fresh))
 }
 
 /// `cce00`'s entry.
 async fn profile_entry(cx: Cx) -> EntryResult {
     let profile = cx.entry().eax as u16 as i16;
     let (unit, fresh, mode) = (cx.arg(0)?, cx.arg(1)? as u8 != 0, cx.arg(2)?);
-    profile_apply(cx.clone(), profile, unit, fresh, mode).await;
-    Ok(Ret::new(cx.entry().eax, 12))
+    let eax = profile_apply(&cx, profile, unit, fresh, mode).await;
+    Ok(Ret::new(eax, 12))
 }
 
 /// A unit's destruction: the step's drops become items at the unit's

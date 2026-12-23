@@ -37,11 +37,17 @@
 //! 11, retail's table at `e2f70`), and a kind other than 0 writes the byte
 //! to `out`. Nothing happens at `+34c` 1.
 
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
 use guest_layout::entry::{GuestCall, Regs};
 
-use super::state1::unit_row;
+use super::state1::{UnitRow, unit_row};
+use sim_tags::generated::layout::Bipd;
+
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::kinds::biped::BipedPart;
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
 use crate::xmm::Xmm;
 
 const NONE: u32 = u32::MAX;
@@ -53,8 +59,8 @@ pub const CROUCH_GATE_FRAME_BYTES: u32 = 0x14;
 pub const VECTORS_FRAME_BYTES: u32 = 0x38;
 pub const CROUCH_WALK_FRAME_BYTES: u32 = 0x0c;
 
-/// The guest functions, globals and constants.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
     /// `17ca10 (ax, xmm0) -> xmm0`: the curve.
     pub const CURVE: u32 = 0x0017_ca10;
     /// `ba160 (object: eax, stack: &matrix)`; `ret 4`.
@@ -66,8 +72,12 @@ pub mod addr {
     pub const REQUEST: u32 = 0x001c_3770;
     /// `1cb920 (block: eax, name: esi) -> al`.
     pub const BLOCK_HAS: u32 = 0x001c_b920;
-    /// The crouch records' table pointer (`+44` its rows, `0x21c` each).
-    pub const CROUCH_TABLE: u32 = 0x004e_8c24;
+}
+
+/// The guest globals and image constants.
+pub mod global {
+    /// The players table pointer (`+44` its rows, `0x21c` each).
+    pub const PLAYERS: u32 = 0x004e_8c24;
     pub const GAME_GLOBALS: u32 = 0x004e_034c;
     /// The tick record's pointer: `+2` the ticks a second (`i16`), `+4` the
     /// tick's seconds.
@@ -78,7 +88,80 @@ pub mod addr {
     pub const K_ZERO: u32 = 0x0045_dbd8;
     pub const K_WALK: u32 = 0x0044_07b8;
 }
-use addr::*;
+use callee::*;
+use global::*;
+
+guest_layout::layout! {
+    /// `dfa60`'s frame at `B`.
+    pub struct CrouchFrame: 0x14 {
+        /// A product spilled to round it, and the blend `dfa60` returns.
+        SPILL spill @ 0x04: f32,
+        /// The record's lag, rounded to ticks (`+8`), then its blend.
+        LAG lag @ 0x08: u32,
+        BLEND blend @ 0x08: f32,
+        /// The crouch element's start seconds, rounded to ticks.
+        START_TICKS start_ticks @ 0x0c: u32,
+        /// The crouch element's fade seconds, rounded to ticks.
+        FADE_TICKS fade_ticks @ 0x10: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A row of the players table the unit's player datum (`+13c`) names:
+    /// the crouch it reads.
+    pub struct CrouchPlayer: 0x21c {
+        /// Ticks the crouch has run, signed.
+        CROUCH_TICKS crouch_ticks @ 0x17c: i16,
+        /// The crouch's lag in ticks, signed.
+        LAG_TICKS lag_ticks @ 0x17e: i16,
+        /// The crouch's blend.
+        BLEND blend @ 0x19c: f32,
+    }
+}
+
+guest_layout::layout! {
+    /// The game globals' crouch element.
+    pub struct CrouchElement: 0x30 {
+        /// Seconds before the crouch starts.
+        START_SECONDS start_seconds @ 0x20: f32,
+        /// Seconds the crouch fades over.
+        FADE_SECONDS fade_seconds @ 0x24: f32,
+        /// The scale of the lag.
+        LAG_SCALE lag_scale @ 0x28: f32,
+        /// The curve's peak.
+        PEAK peak @ 0x2c: f32,
+    }
+}
+
+guest_layout::layout! {
+    /// The game globals tag.
+    pub struct Globals: 0xf8 {
+        /// The crouch element ([`CrouchElement`]).
+        CROUCH crouch @ 0xf4: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The tick record [`global::CLOCK`] points at.
+    pub struct Clock: 0x8 {
+        /// Ticks a second.
+        TICKS_A_SECOND ticks_a_second @ 0x02: i16,
+        /// The tick's seconds.
+        SECONDS seconds @ 0x04: f32,
+    }
+}
+
+guest_layout::layout! {
+    /// The matrix `ba160` fills.
+    pub struct Matrix: 0x34 {
+        /// A scale; exactly 1 leaves the vectors alone.
+        SCALE scale @ 0x00: f32,
+        /// The rotation, nine floats.
+        ROTATION rotation @ 0x04: [f32; 9],
+        /// The origin.
+        ORIGIN origin @ 0x28: [f32; 3],
+    }
+}
 
 /// The names `e2e90` gives the kinds 1 to 11 (retail's table at `e2f70`).
 const KIND_NAMES: [u32; 11] =
@@ -107,8 +190,8 @@ fn fistp(v: f32) -> u32 {
 /// The unit's current record (`+18`) when it is below `+74`, else none:
 /// `movsx`, `cmp`, `or eax, -1`.
 fn current_record<H: Callout>(h: &H, unit: u32) -> u32 {
-    let byte = h.read_u8(unit.wrapping_add(0x18)) as i8;
-    if byte < 0 || i32::from(byte) >= h.read_u32(unit.wrapping_add(0x74)) as i32 { NONE } else { i32::from(byte) as u32 }
+    let byte = h.field(unit, UnitRow::RECORD_INDEX) as i8;
+    if byte < 0 || i32::from(byte) >= h.field(unit, UnitRow::RECORD_COUNT) as i32 { NONE } else { i32::from(byte) as u32 }
 }
 
 /// `dfa60 (object: eax) -> xmm0`. `B` is `ESP` after `edi`: the spill at
@@ -117,43 +200,42 @@ pub async fn crouch_gate<H: Callout>(h: &mut H, entry: u32, object: u32, x: &mut
     let b = entry.wrapping_sub(CROUCH_GATE_FRAME_BYTES);
     // `esi` is pushed below `B`.
     h.enter(b.wrapping_sub(4));
-    let l = move |o: u32| b.wrapping_add(o);
     x.r[2] = h.f32_at(K_ONE);
     let body = h.body(Datum(object));
-    let index = h.read_u32(body.wrapping_add(0x13c));
+    let index = h.field(kind_part(body), UnitPart::PLAYER).0;
     x.r[0] = x.r[2];
     if index == NONE {
         return;
     }
     let globals = h.read_u32(GAME_GLOBALS);
     x.r[1] = 0.0;
-    let rows = h.read_u32(h.read_u32(CROUCH_TABLE).wrapping_add(0x44));
-    let record = (index & 0xffff).wrapping_mul(0x21c).wrapping_add(rows);
-    let element = h.read_u32(globals.wrapping_add(0xf4));
+    let rows = h.read_u32(h.read_u32(PLAYERS).wrapping_add(0x44));
+    let record = (index & 0xffff).wrapping_mul(CrouchPlayer::SIZE).wrapping_add(rows);
+    let element = h.field(globals, Globals::CROUCH);
     let clock = h.read_u32(CLOCK);
     // Three products spilled to `B + 4` and rounded by the x87.
-    let round = |h: &mut H, x: &mut Xmm, v: i16, k: u32, slot: u32| {
+    let round = |h: &mut H, x: &mut Xmm, v: i16, k: Off<f32>, slot: Off<u32>| {
         x.r[0] = f32::from(v);
-        x.mul(0, h.f32_at(element.wrapping_add(k)));
-        h.put_f32(l(4), x.r[0]);
-        let n = fistp(h.f32_at(l(4)));
-        h.write_u32(l(slot), n);
+        x.mul(0, h.field(element, k));
+        h.set_field(b, CrouchFrame::SPILL, x.r[0]);
+        let n = fistp(h.field(b, CrouchFrame::SPILL));
+        h.set_field(b, slot, n);
     };
-    let rate = h.read_u16(clock.wrapping_add(2)) as i16;
-    round(&mut *h, &mut *x, rate, 0x20, 0xc);
-    let rate = h.read_u16(clock.wrapping_add(2)) as i16;
-    round(&mut *h, &mut *x, rate, 0x24, 0x10);
-    let lag = h.read_u16(record.wrapping_add(0x17e)) as i16;
-    round(&mut *h, &mut *x, lag, 0x28, 8);
-    let ecx = i32::from(h.read_u16(record.wrapping_add(0x17c)) as i16);
-    let edx = h.read_u32(l(8)) as i32;
-    x.r[0] = h.f32_at(record.wrapping_add(0x19c));
-    let eax = h.read_u32(l(0xc)) as i32;
+    let rate = h.field(clock, Clock::TICKS_A_SECOND);
+    round(&mut *h, &mut *x, rate, CrouchElement::START_SECONDS, CrouchFrame::START_TICKS);
+    let rate = h.field(clock, Clock::TICKS_A_SECOND);
+    round(&mut *h, &mut *x, rate, CrouchElement::FADE_SECONDS, CrouchFrame::FADE_TICKS);
+    let lag = h.field(record, CrouchPlayer::LAG_TICKS);
+    round(&mut *h, &mut *x, lag, CrouchElement::LAG_SCALE, CrouchFrame::LAG);
+    let ecx = i32::from(h.field(record, CrouchPlayer::CROUCH_TICKS));
+    let edx = h.field(b, CrouchFrame::LAG) as i32;
+    x.r[0] = h.field(record, CrouchPlayer::BLEND);
+    let eax = h.field(b, CrouchFrame::START_TICKS) as i32;
     let ecx = ecx.wrapping_sub(edx);
-    h.put_f32(l(8), x.r[0]);
+    h.set_field(b, CrouchFrame::BLEND, x.r[0]);
     if ecx > eax {
         let ecx = ecx.wrapping_sub(eax);
-        let eax = (h.read_u32(l(0x10)) as i32).wrapping_sub(1);
+        let eax = (h.field(b, CrouchFrame::FADE_TICKS) as i32).wrapping_sub(1);
         x.r[0] = ecx as f32;
         x.r[3] = eax as f32;
         let d = x.r[3];
@@ -168,14 +250,15 @@ pub async fn crouch_gate<H: Callout>(h: &mut H, entry: u32, object: u32, x: &mut
         x.r[2] = h.f32_at(K_ONE);
         x.r[1] = x.r[0];
         if x.cmp(x.r[1], h.f32_at(K_ZERO)).ja() {
-            h.write_u8(body.wrapping_add(0x348), h.read_u8(body.wrapping_add(0x348)) | 0x10);
+            let part = kind_part(body);
+            h.set_field(part, BipedPart::FLAGS, h.field(part, BipedPart::FLAGS) | 0x10);
         }
     }
-    x.r[0] = h.f32_at(element.wrapping_add(0x2c));
+    x.r[0] = h.field(element, CrouchElement::PEAK);
     let (one, scale) = (x.r[2], x.r[1]);
     x.sub(0, one);
     x.mul(0, scale);
-    x.add(0, h.f32_at(l(8)));
+    x.add(0, h.field(b, CrouchFrame::BLEND));
 }
 
 /// `e59e0 (object: eax, look: ebx, position: esi)`. `M`, the matrix
@@ -184,14 +267,14 @@ pub async fn crouch_gate<H: Callout>(h: &mut H, entry: u32, object: u32, x: &mut
 pub async fn vectors<H: Callout>(h: &mut H, entry: u32, object: u32, look: u32, pos: u32, x: &mut Xmm) {
     let a = entry.wrapping_sub(VECTORS_FRAME_BYTES);
     h.enter(a);
-    let m = move |o: u32| a.wrapping_add(4).wrapping_add(o);
+    let matrix = a.wrapping_add(4);
     let body = h.body(Datum(object));
-    let block = body.wrapping_add(h.read_u16(body.wrapping_add(0x12a)) as i16 as i32 as u32);
-    xcall(h, x, "biped vectors world matrix ba160", GuestCall::new(WORLD_MATRIX).eax(object).args([m(0)])).await;
+    let block = body.wrapping_add(h.field(body, ObjectCore::ANIMATION_MANAGER) as i32 as u32);
+    xcall(h, x, "biped vectors world matrix ba160", GuestCall::new(WORLD_MATRIX).eax(object).args([matrix])).await;
     let c = GuestCall::new(BLOCK_FRAME).ebx(look).esi(pos).edi(block).args([pos, look]);
     let r = xcall(h, x, "biped vectors block frame 1cdcd0", c).await;
     if r.eax as u8 == 0 {
-        let (o0, o1, o2) = (h.read_u32(m(0x28)), h.read_u32(m(0x2c)), h.read_u32(m(0x30)));
+        let (o0, o1, o2) = (h.element(matrix, Matrix::ORIGIN, 0).to_bits(), h.element(matrix, Matrix::ORIGIN, 1).to_bits(), h.element(matrix, Matrix::ORIGIN, 2).to_bits());
         h.write_u32(pos, o0);
         let zero = h.read_u32(ZERO_VECTOR);
         h.write_u32(pos.wrapping_add(4), o1);
@@ -203,7 +286,7 @@ pub async fn vectors<H: Callout>(h: &mut H, entry: u32, object: u32, look: u32, 
         return;
     }
     let one = h.f32_at(K_ONE);
-    x.r[6] = h.f32_at(m(0));
+    x.r[6] = h.field(matrix, Matrix::SCALE);
     let scaled = x.ucmp(x.r[6], one).jp();
     x.r[3] = h.f32_at(pos);
     x.r[4] = h.f32_at(pos.wrapping_add(4));
@@ -216,45 +299,45 @@ pub async fn vectors<H: Callout>(h: &mut H, entry: u32, object: u32, look: u32, 
             x.r[n] = x.r[0];
         }
     }
-    x.r[0] = h.f32_at(m(0x1c));
-    x.r[2] = h.f32_at(m(0x10));
-    x.r[7] = h.f32_at(m(0x14));
+    x.r[0] = h.element(matrix, Matrix::ROTATION, 6);
+    x.r[2] = h.element(matrix, Matrix::ROTATION, 3);
+    x.r[7] = h.element(matrix, Matrix::ROTATION, 4);
     let (r3, r4, r5) = (x.r[3], x.r[4], x.r[5]);
     x.mul(2, r4);
     x.r[1] = x.r[0];
     x.mul(1, r5);
     let t = x.r[2];
     x.add(1, t);
-    x.r[2] = h.f32_at(m(4));
+    x.r[2] = h.element(matrix, Matrix::ROTATION, 0);
     x.mul(2, r3);
     let t = x.r[2];
     x.add(1, t);
-    x.add(1, h.f32_at(m(0x28)));
+    x.add(1, h.element(matrix, Matrix::ORIGIN, 0));
     x.mul(7, r4);
     h.put_f32(pos, x.r[1]);
-    x.r[1] = h.f32_at(m(0x20));
+    x.r[1] = h.element(matrix, Matrix::ROTATION, 7);
     x.r[2] = x.r[1];
     x.mul(2, r5);
     let t = x.r[7];
     x.add(2, t);
-    x.r[7] = h.f32_at(m(8));
+    x.r[7] = h.element(matrix, Matrix::ROTATION, 1);
     x.mul(7, r3);
     let t = x.r[7];
     x.add(2, t);
-    x.add(2, h.f32_at(m(0x2c)));
+    x.add(2, h.element(matrix, Matrix::ORIGIN, 1));
     h.put_f32(pos.wrapping_add(4), x.r[2]);
-    x.r[2] = h.f32_at(m(0x24));
+    x.r[2] = h.element(matrix, Matrix::ROTATION, 8);
     x.r[7] = x.r[2];
     x.mul(7, r5);
-    x.r[5] = h.f32_at(m(0x18));
+    x.r[5] = h.element(matrix, Matrix::ROTATION, 5);
     x.mul(5, r4);
-    x.r[4] = h.f32_at(m(0xc));
+    x.r[4] = h.element(matrix, Matrix::ROTATION, 2);
     let t = x.r[5];
     x.add(7, t);
     x.mul(4, r3);
     let t = x.r[4];
     x.add(7, t);
-    x.add(7, h.f32_at(m(0x30)));
+    x.add(7, h.element(matrix, Matrix::ORIGIN, 2));
     h.put_f32(pos.wrapping_add(8), x.r[7]);
 
     // The look vector by the same rotation.
@@ -268,31 +351,31 @@ pub async fn vectors<H: Callout>(h: &mut H, entry: u32, object: u32, look: u32, 
         x.mul(5, s);
     }
     let (r3, r4, r5) = (x.r[3], x.r[4], x.r[5]);
-    x.r[6] = h.f32_at(m(0x10));
+    x.r[6] = h.element(matrix, Matrix::ROTATION, 3);
     x.mul(0, r5);
     x.mul(6, r4);
     let t = x.r[6];
     x.add(0, t);
-    x.r[6] = h.f32_at(m(4));
+    x.r[6] = h.element(matrix, Matrix::ROTATION, 0);
     x.mul(6, r3);
     let t = x.r[6];
     x.add(0, t);
     h.put_f32(look, x.r[0]);
-    x.r[0] = h.f32_at(m(0x14));
+    x.r[0] = h.element(matrix, Matrix::ROTATION, 4);
     x.mul(0, r4);
     x.mul(1, r5);
     let t = x.r[0];
     x.add(1, t);
-    x.r[0] = h.f32_at(m(8));
+    x.r[0] = h.element(matrix, Matrix::ROTATION, 1);
     x.mul(0, r3);
     let t = x.r[0];
     x.add(1, t);
-    x.r[0] = h.f32_at(m(0x18));
+    x.r[0] = h.element(matrix, Matrix::ROTATION, 5);
     x.mul(0, r4);
     x.mul(2, r5);
     let t = x.r[0];
     x.add(2, t);
-    x.r[0] = h.f32_at(m(0xc));
+    x.r[0] = h.element(matrix, Matrix::ROTATION, 2);
     x.mul(0, r3);
     let t = x.r[0];
     x.add(2, t);
@@ -307,32 +390,34 @@ pub async fn crouch_walk<H: Callout>(h: &mut H, entry: u32, word: u32, object: u
     h.write_u32(out, word);
     h.enter(entry.wrapping_sub(CROUCH_WALK_FRAME_BYTES));
     let body = h.body(Datum(object));
+    let part = kind_part(body);
     let def = h.definition(h.read_u32(body));
     let mut walked = false;
-    if h.read_u8(body.wrapping_add(0x3aa)) != 0 && h.read_u32(body.wrapping_add(0xb4)) != NONE {
-        let unit = unit_row(h, h.read_u32(body.wrapping_add(0xb4)));
+    if h.field(part, BipedPart::CROUCH_COUNT) != 0 && h.field(body, ObjectCore::PHYSICS) != NONE {
+        let unit = unit_row(h, h.field(body, ObjectCore::PHYSICS));
         let record = current_record(h, unit);
         if record != NONE {
-            x.r[0] = h.f32_at(h.read_u32(CLOCK).wrapping_add(4));
-            let table = h.read_u32(def.wrapping_add(0x290)).wrapping_add(0x20);
+            x.r[0] = h.field(h.read_u32(CLOCK), Clock::SECONDS);
+            let table = h.field(def, Bipd::PILL_SHAPES).wrapping_add(0x20);
             x.mul(0, h.f32_at(K_WALK));
-            let eax = h.read_u8(body.wrapping_add(0x3aa)) as i8 as i32 as u32;
+            let eax = h.field(part, BipedPart::CROUCH_COUNT) as i8 as i32 as u32;
             let args = [unit, record, 9, table, x.r[0].to_bits(), out];
             let c = GuestCall::new(WALK).eax(eax).ecx(unit).edx(record).ebx(object).esi(body).edi(table).args(args);
             let r = xcall(h, x, "biped crouch walk 1d5120", c).await;
             if r.eax as u8 != 0 {
                 let byte = h.read_u8(out);
-                h.write_u8(body.wrapping_add(0x3aa), byte);
-                h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) & 0x9f);
+                h.set_field(part, BipedPart::CROUCH_COUNT, byte);
+                h.set_field(part, BipedPart::MARKS, h.field(part, BipedPart::MARKS) & 0x9f);
                 xcall(h, x, "biped crouch walk request 1c3770", GuestCall::new(REQUEST).args([object, 0])).await;
                 walked = true;
             }
         }
     }
     if !walked {
-        h.write_u32(body.wrapping_add(0x134), h.read_u32(body.wrapping_add(0x134)) | 0x0080_0000);
+        let unit = kind_part(body);
+        h.set_field(unit, UnitPart::FLAGS, h.field(unit, UnitPart::FLAGS) | 0x0080_0000);
     }
-    h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) & 0x9f);
+    h.set_field(part, BipedPart::MARKS, h.field(part, BipedPart::MARKS) & 0x9f);
 }
 
 /// `e2e90 (object: eax, record: ebx, word: edi, kind, byte, out: stack)`;
@@ -342,12 +427,12 @@ pub async fn state_record<H: Callout>(h: &mut H, entry: u32, object: u32, record
     // `ebp`, then `esi` around `1cb920`.
     h.enter(entry.wrapping_sub(8));
     let body = h.body(Datum(object));
-    if h.read_u16(body.wrapping_add(0x34c)) == 1 {
+    if h.field(kind_part(body), BipedPart::LANDING_KIND) == 1 {
         return;
     }
-    match h.read_u8(body.wrapping_add(0x3dc)) {
+    match h.field(kind_part(body), BipedPart::STATE) {
         2 => {
-            let block = body.wrapping_add(h.read_u16(body.wrapping_add(0x12a)) as i16 as i32 as u32);
+            let block = body.wrapping_add(h.field(body, ObjectCore::ANIMATION_MANAGER) as i32 as u32);
             let c = GuestCall::new(BLOCK_HAS).eax(block).ebx(record).esi(BLOCK_NAME).edi(word);
             if xcall(h, x, "biped state record block 1cb920", c).await.eax as u8 != 0 {
                 h.write_u32(record, BLOCK_NAME);

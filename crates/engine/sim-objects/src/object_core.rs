@@ -10,9 +10,63 @@
 //! field names are carried unchanged, and `sim-bridge/untyped-bytes.toml`
 //! bounds them.
 
-use guest_layout::{Datum, Field, Off, RecordImage};
+use guest_layout::{Datum, DatumArray, Field, ObjectHeader, Off, RecordImage, points};
 
+use crate::damage::guest::GuestMem;
 use crate::table::ObjectRecord;
+
+/// Load the object header array at this point in the guest call sequence.
+pub(crate) fn header_data(h: &impl GuestMem) -> u32 {
+    h.read_u32(DatumArray::DATA.at(h.read_u32(points::OBJECTS.base)))
+}
+
+/// Re-read a body pointer using the byte offset saved in a guest frame.
+pub(crate) fn slot_body(h: &impl GuestMem, offset: u32) -> u32 {
+    h.read_u32(ObjectHeader::BODY.at(header_data(h).wrapping_add(offset)))
+}
+
+/// Byte offset of an object's slot. Inline guest lookups use the unsigned
+/// low word even for stale salts. Some callers also pass this offset in a register.
+pub(crate) const fn header_offset(object: u32) -> u32 {
+    Datum(object).index() as u32 * ObjectHeader::SIZE
+}
+
+/// Address in a previously loaded header array. The object table can change
+/// during a callout, so its owner chooses when to load it.
+pub(crate) const fn header_address(data: u32, object: u32) -> u32 {
+    data.wrapping_add(header_offset(object))
+}
+
+guest_layout::layout! {
+    /// An object's physics component in the pool at `PHYSICS_COMPONENTS`.
+    pub struct PhysicsComponent: 0xa0 {
+        /// Bit 5 selects live components for release and shape probes.
+        FLAGS flags @ 0x04: u32,
+        /// Body selected for root velocity and vehicle sync, negative for none.
+        NAMED_BODY named_body @ 0x18: i8,
+        /// The component's hold list, all ones for none.
+        HOLD_LIST hold_list @ 0x20: u32,
+        /// First entry in the array of [`PhysicsBodyEntry`] records.
+        BODIES bodies @ 0x70: u32,
+        COUNT count @ 0x74: i32,
+        /// The shape the anti-gravity probe casts against.
+        SHAPE shape @ 0x9c: u32,
+    }
+}
+
+impl PhysicsComponent {
+    /// The pool uses the unsigned low word, even if the salt is stale.
+    pub fn address(data: u32, handle: u32) -> u32 {
+        data.wrapping_add(u32::from(Datum(handle).index()) * Self::SIZE)
+    }
+}
+
+guest_layout::layout! {
+    /// One body in a physics component's array.
+    pub struct PhysicsBodyEntry: 0x60 {
+        BODY body @ 0x40: u32,
+    }
+}
 
 guest_layout::record! {
     /// An object body's shared part (`0x12c` bytes), the same fields as
@@ -34,6 +88,8 @@ guest_layout::record! {
         parent_node @ 0x18: i8,
         /// The byte after the first flag byte: bit 3 (`c58f0`).
         gate_flags @ 0x19: u8,
+        /// The next root in the collector's list of root objects, or none.
+        next_root @ 0x1c: Datum,
         /// The scenario placement index, -1 for objects it did not place.
         placement_index @ 0x1a: i16,
         /// The 8-byte structure BSP location record.
@@ -52,20 +108,34 @@ guest_layout::record! {
         up @ 0x7c: [f32; 3],
         /// World units a second, not a tick.
         velocity @ 0x88: [f32; 3],
+        /// Radians a second about each world axis.
+        angular_velocity @ 0x94: [f32; 3],
         scale @ 0xa0: f32,
         /// The type again, as a byte (the header's is the one the walks read).
         body_kind @ 0xaa: u8,
         /// The netgame equipment entry that spawned the object, 0xff none
         /// (`guest_layout::object::netgame_entry`).
         netgame_equipment @ 0xaf: u8,
+        /// Set to none when the object is deleted; what reads it is not named.
+        slot_a4 @ 0xa4: u32,
+        /// Set to none when the object is deleted.
+        slot_a8 @ 0xa8: u16,
+        /// Set to none when the object is deleted.
+        slot_ab @ 0xab: u8,
+        /// The model variant the object shows, signed.
+        model_variant @ 0xb1: i8,
         /// Ticks the object stays awake with nothing to do.
         sleep_timer @ 0xb3: u8,
         /// The physics component index, -1 none.
         physics @ 0xb4: u32,
         /// The early mover whose sphere woke this object.
         woken_by @ 0xb8: Datum,
+        /// The game tick the crate update last ran.
+        updated_tick @ 0xbc: u32,
         /// `guest_layout::object::physics_flags`.
         physics_flags @ 0xc0: u8,
+        /// The byte after `physics_flags`: bit 0 the physics state changed since it was last replicated (cleared when the component is released; the crate update stores its tick while it is clear), bit 4 the crate steps its physics component.
+        physics_flags_2 @ 0xc1: u8,
         /// Team credited for damage caused by this object.
         damage_owner_team @ 0xc2: i16,
         /// Player credited for damage caused by this object.
@@ -76,10 +146,29 @@ guest_layout::record! {
         render_state @ 0xcc: u32,
         /// Full replication entity index, or all ones until attachment.
         entity @ 0xd4: u32,
+        /// Bit 0: the object's replicated transform is yet to be read.
+        replication @ 0xd8: u8,
+        /// The body's maximum vitality: the damage scales by it, and a
+        /// unit's team rate multiplies it.
+        max_health @ 0xe4: f32,
+        /// The shield's maximum vitality; zero for a body with no shield.
+        max_shield @ 0xe8: f32,
         /// Body vitality, 1.0 full.
         health @ 0xec: f32,
         /// Shield vitality, 1.0 full.
         shield @ 0xf0: f32,
+        /// Likely: body damage taken lately, the `recent_body_damage` function.
+        recent_body_damage @ 0xf4: f32,
+        /// Likely: shield damage taken lately, the `recent_shield_damage` function.
+        recent_shield_damage @ 0xf8: f32,
+        /// A float; its sum with `damage_b` above zero starts the unit's injury notice (`ca0b0`).
+        damage_a @ 0xfc: f32,
+        /// The float summed with `damage_a`.
+        damage_b @ 0x100: f32,
+        /// Ticks the shield stays stunned after a hit.
+        shield_stun @ 0x104: u16,
+        /// Ticks the body stays stunned after a hit.
+        body_stun @ 0x106: u16,
         /// `guest_layout::object::{DEPLETED, OVERSHIELD}`.
         damage_flags @ 0x10a: u16,
         /// The node matrices' total size in bytes (`0x34` each).
@@ -88,7 +177,13 @@ guest_layout::record! {
         nodes_offset @ 0x116: i16,
         regions_size @ 0x118: u16,
         regions_offset @ 0x11a: i16,
+        /// The attachment table's size in bytes (`8` each), signed.
+        attachments_size @ 0x11c: i16,
         attachments_offset @ 0x11e: i16,
+        /// The damage sections' records' size in bytes (8 a section).
+        damage_sections_size @ 0x120: u16,
+        /// The damage sections' records' offset from the body (signed).
+        damage_sections_offset @ 0x122: i16,
         /// The animation manager's offset from the body, -1 none.
         animation_manager @ 0x12a: i16,
     }

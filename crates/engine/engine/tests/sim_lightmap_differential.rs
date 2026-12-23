@@ -13,8 +13,8 @@
 //! | Guest | Harness (an exit, answered and returned from) | Rust side |
 //! |---|---|---|
 //! | `0x0012de70` (ECX the block info) | AL 1 for a resident block, else 0; the section sits at `[info+0x28]` | [`Source::section`] from the same map |
-//! | `0x000d15e0` (EAX the image) | the image itself (a non-null texture) when resident, else 0 | [`Source::pixels`] `Some(pixels)` |
-//! | `0x000d1680` | 0: not in the loaded set, so the lock path | |
+//! | `0x000d15e0` (EAX the image) | the image itself (a non-null texture) when resident, else 0 | [`Source::pixels`] `Some(..)` |
+//! | `0x000d1680` | 0: not in the loaded set, so the lock path | [`Residency::Locked`] (EAX 3; the simulation's view answers `Loaded`, EAX 0) |
 //! | `0x000d1630`, `0x0001cfb0`, `0x00012360` | nothing (cache stamps and requests) | |
 //! | `0x0001d2f0(texture, record)` | the lock's record over the same pixels: zeroed, `'mtib'`, the image's size, depth 1, its format, flags 1 / 2 (DXT) / 4 (P8), one level, `+0x54` the pixels and `+0x34` from the guest's own `0x00136490`; AL 0 for a linear image or V8U8/G8B8 | |
 //! | `[0x005093e8]` | 0 (no PRT entries) | [`Source::prt_entries`] 0 |
@@ -47,7 +47,7 @@ mod common;
 use std::collections::{BTreeMap, HashMap};
 
 use common::{IMAGE_SHA256, sha256, xbe_path};
-use engine::sim_lightmap::sample::{self, Sampled, Source};
+use engine::sim_lightmap::sample::{self, Residency, Sampled, Source};
 use ir::IrInsn;
 use ir::interp::{self, Cpu, FlatMemory, MemFault};
 use runtime::GuestFault;
@@ -685,8 +685,10 @@ impl Source for Fixture<'_> {
     fn section(&self, info: u32) -> Result<Option<u32>, GuestFault> {
         Ok(self.0.sections.get(&info).copied())
     }
-    fn pixels(&self, image: u32) -> Result<Option<u32>, GuestFault> {
-        Ok(self.0.pixels.get(&image).copied())
+    /// The harness answers `0x000d1680` 0, so every texture it gives is
+    /// outside the loaded set and the guest locks it.
+    fn pixels(&self, image: u32) -> Result<Option<Residency>, GuestFault> {
+        Ok(self.0.pixels.get(&image).copied().map(Residency::Locked))
     }
     fn prt_entries(&self) -> u32 {
         0

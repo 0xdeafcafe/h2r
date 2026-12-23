@@ -7,11 +7,10 @@
 
 use super::*;
 use sim_objects::damage::guest::{MODE_RECORD, ZERO};
-use sim_objects::weapon_fire::magazine::UNIT_ACTION;
-use sim_objects::weapon_fire::states::{SET_STATE, START_EFFECT};
-use sim_objects::weapon_fire::triggers::{
-    AMMO_TOTAL, BARREL_RECOVER, CHARGE_SCALE, DELETE, DESTROY, OVERHEAT_STATE, RATE_RECORD, TRIGGER_NOTICE,
-};
+use sim_objects::weapon_fire::magazine::callee::UNIT_ACTION;
+use sim_objects::weapon_fire::states::callee::{SET_STATE, START_EFFECT};
+use sim_objects::weapon_fire::triggers::callee::{AMMO_TOTAL, BARREL_RECOVER, DELETE, DESTROY, OVERHEAT_STATE, TRIGGER_NOTICE};
+use sim_objects::weapon_fire::triggers::global::{CHARGE_SCALE, RATE_RECORD};
 
 const TRIGGERS: u32 = 0x0062_8000;
 const WORDS: u32 = 0x0062_8400;

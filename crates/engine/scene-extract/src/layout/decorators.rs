@@ -559,20 +559,6 @@ pub fn read_decal(
     Ok((item, cache_stamp(mem, geometry)?))
 }
 
-/// The cache stamps the build `0x0004de20` of list item `item` makes when
-/// it runs (its two `0x0012de70` calls, on the placement's geometry
-/// record and the set's geometry): what a skipped item's native draw
-/// writes in its place, so the cache ages its geometry as the guest's
-/// draw would. An error when either is not resident (the build would ask
-/// the cache to load it).
-pub fn build_stamps(mem: &dyn GuestRead, item: u32) -> Result<[(u32, u32); 2], Refusal> {
-    let argument = word(mem, item, 0xc)?;
-    let (_, _, def, geometry) = placement_blocks(mem, argument)?;
-    let record = cache_stamp(mem, geometry)?.ok_or(Refusal::NotResident)?;
-    let set = cache_stamp(mem, def.wrapping_add(SET_GEOMETRY))?.ok_or(Refusal::NotResident)?;
-    Ok([record, set])
-}
-
 /// The draw of list item `item` (build [`DECORATOR_BUILD`]) at `slot`,
 /// layer `layer`, with its instances: what `0x0004e260` would set and
 /// draw. `Ok(None)` for layer 1, where the build takes nothing, and where

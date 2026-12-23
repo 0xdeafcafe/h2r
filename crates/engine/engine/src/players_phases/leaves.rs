@@ -27,6 +27,8 @@
 //! callers' `fstp dword` did. `fistp` is [`fistp`].
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::tag_data_raw;
+use sim_tags::generated::layout::{Jmad, Mode, ModeNodes};
 
 use super::object_of;
 use crate::animation_manager::Manager;
@@ -188,9 +190,11 @@ pub fn animation_valid(m: &dyn GuestMemory, record: u32) -> Result<bool, MemFaul
         && m.u16(record.wrapping_add(6))? != 0xffff)
 }
 
-/// A tag's data: `[[0x4e3b44] + 16 * (id & 0xffff) + 8]`.
-pub fn tag_data(m: &dyn GuestMemory, id: u32) -> Result<u32, MemFault> {
-    m.u32(m.u32(super::slot::TAGS)?.wrapping_add((id & 0xffff) << 4).wrapping_add(8))
+/// Both the transform map and the pose overlay reload the node table for
+/// every entry, including ones whose palette slots will be skipped.
+pub(super) fn model_node(m: &dyn GuestMemory, model: Mode, index: u32) -> Result<ModeNodes, MemFault> {
+    let table = m.u32(model.addr_of(Mode::NODES))?;
+    Ok(ModeNodes::at(table.wrapping_add(index.wrapping_mul(ModeNodes::SIZE))))
 }
 
 /// `0x1cbdb0(eax manager; transform, count, out)`, which calls `0x1dd4c0`:
@@ -202,15 +206,15 @@ pub fn tag_data(m: &dyn GuestMemory, id: u32) -> Result<u32, MemFault> {
 pub fn transform(m: &mut dyn GuestMemory, manager: u32, transform: u32, count: u32, out: u32) -> Result<bool, MemFault> {
     let manager = Manager(manager);
     let graph = manager.graph(|addr| m.u32(addr))?.graph;
-    let tag = tag_data(m, transform)?;
-    m.set_u32(count, m.u32(tag.wrapping_add(0x48))?)?;
+    let model = Mode::at(tag_data_raw(m, transform)?);
+    m.set_u32(count, m.u32(model.addr_of(Mode::NODES_COUNT))?)?;
     let mut found = true;
     let mut i = 0u32;
-    while (i as i32) < m.u32(tag.wrapping_add(0x48))? as i32 {
-        let entry = m.u32(tag.wrapping_add(0x4c))?.wrapping_add(i.wrapping_mul(0x60));
-        let nodes = m.u32(graph.wrapping_add(0xc))? as i32;
+    while (i as i32) < m.u32(model.addr_of(Mode::NODES_COUNT))? as i32 {
+        let entry = model_node(m, model, i)?;
+        let nodes = m.i32(Jmad::NODES_COUNT.at(graph))?;
         // The name is read only when the graph has nodes, as the guest does.
-        let node = if nodes > 0 { manager.node_index(m, m.u32(entry)?)? } else { None };
+        let node = if nodes > 0 { manager.node_index(m, m.u32(entry.addr_of(ModeNodes::NAME))?)? } else { None };
         let node = node.unwrap_or(u32::MAX);
         m.set_u32(out.wrapping_add(i.wrapping_mul(4)), node)?;
         found &= node != u32::MAX;
@@ -284,6 +288,19 @@ mod tests {
         g.map(0, 0x1000).map(0x0045_0000, 0x1_0000).map(0x004e_0000, 0x1_0000).map(0x0051_0000, 0x1000);
         g.map(0x0054_7000, 0x1000).map(0x0060_0000, 0x1000).map(0x0051_e000, 0x1000);
         g
+    }
+
+    #[test]
+    fn an_empty_graph_never_dereferences_the_model_node_name() {
+        let mut m = guest();
+        let (manager, tags, graph, model, count, out) = (0x100, 0x200, 0x300, 0x400, 0x500, 0x504);
+        m.put_u32(guest_layout::tags::TAG_ENTRIES_GLOBAL, tags);
+        m.put_u32(manager + 0x68, 0xe000_0000).put_u32(tags + 8, graph);
+        m.put_u32(tags + 0x18, model).put_u32(model + 0x48, 1).put_u32(model + 0x4c, 0x80000);
+        assert_eq!(transform(&mut m, manager, 0xe001_0001, count, out), Ok(false));
+        assert_eq!((m.u32(count), m.u32(out)), (Ok(1), Ok(u32::MAX)));
+        m.put_u32(graph + 0xc, 1);
+        assert_eq!(transform(&mut m, manager, 0xe001_0001, count, out).unwrap_err().addr, 0x80000);
     }
 
     /// `fistp` rounds to nearest even and gives the integer indefinite out of range.

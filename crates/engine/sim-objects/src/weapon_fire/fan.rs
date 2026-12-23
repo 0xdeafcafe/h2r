@@ -13,14 +13,30 @@
 //! projectile's direction by one cell of the grid. Close enough, not the
 //! retail ray placement (docs/games/h3/weapon-sim.md, Decisions).
 
-use crate::callout::Callout;
+use guest_layout::Off;
 
-/// `h3_blocks`, and the block's fields, in the `proj` definition.
-const BLOCKS: u32 = 0x1a8;
-const YAW: u32 = 0x1e0;
-const PITCH: u32 = 0x1e2;
-const EXPONENT: u32 = 0x1e4;
-const ANGLE: u32 = 0x1e8;
+use crate::callout::Callout;
+use crate::fields::Fields;
+
+guest_layout::layout! {
+    /// The fields the Halo 3 extension adds past the retail root of a
+    /// `proj` definition ([`carries`]).
+    pub struct ProjExtension: 0x1ec {
+        /// `h3_blocks`: which blocks the converted tag carried.
+        BLOCKS blocks @ 0x1a8: u32,
+        /// The conical spread block: the yaw ray count.
+        YAW yaw @ 0x1e0: i16,
+        /// The pitch ray count.
+        PITCH pitch @ 0x1e2: i16,
+        /// The exponent that bends the grid.
+        EXPONENT exponent @ 0x1e4: f32,
+        /// The grid's half width in radians.
+        ANGLE angle @ 0x1e8: f32,
+    }
+}
+
+/// A vector in guest memory, three floats.
+const VECTOR: Off<[f32; 3]> = Off::new(0);
 /// `h3_blocks` bit 2: the source had a `conical_spread` block.
 const HAS_CONE: u32 = 1 << 2;
 
@@ -49,14 +65,14 @@ pub fn of<H: Callout>(h: &mut H, tag: u32) -> Option<Fan> {
         return None;
     }
     let def = h.definition(tag);
-    if h.read_u32(def.wrapping_add(BLOCKS)) & HAS_CONE == 0 {
+    if h.field(def, ProjExtension::BLOCKS) & HAS_CONE == 0 {
         return None;
     }
     Fan::new(
-        h.read_u16(def.wrapping_add(YAW)) as i16,
-        h.read_u16(def.wrapping_add(PITCH)) as i16,
-        h.f32_at(def.wrapping_add(EXPONENT)),
-        h.f32_at(def.wrapping_add(ANGLE)),
+        h.field(def, ProjExtension::YAW),
+        h.field(def, ProjExtension::PITCH),
+        h.field(def, ProjExtension::EXPONENT),
+        h.field(def, ProjExtension::ANGLE),
     )
 }
 
@@ -116,11 +132,8 @@ impl Fan {
 
 /// Turns the direction at `at` (three floats) by ray `cell`.
 pub fn turn_at<H: Callout>(h: &mut H, at: u32, fan: &Fan, cell: u32) {
-    let dir = [h.f32_at(at), h.f32_at(at.wrapping_add(4)), h.f32_at(at.wrapping_add(8))];
-    let out = fan.turn(dir, cell);
-    for (k, v) in out.into_iter().enumerate() {
-        h.put_f32(at.wrapping_add(4 * k as u32), v);
-    }
+    let dir = h.field(at, VECTOR);
+    h.set_field(at, VECTOR, fan.turn(dir, cell));
 }
 
 #[cfg(test)]

@@ -33,9 +33,10 @@ use std::cmp::Ordering::Greater;
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
+use guest_layout::tags::{entry_layout, tag_data_raw};
 use sim_core::det::comiss;
 
-use super::{Channel, Manager, ONE, SMALL};
+use super::{Channel, Clip, Manager, ONE, SMALL};
 use crate::graph_clips::{remap_clip, resolve_element};
 use crate::players_phases::Host;
 
@@ -109,12 +110,9 @@ pub async fn channel_ready(cx: &impl Host, below: u32, channel: u32) -> Result<b
     if handle == NONE || index == NONE16 {
         return Ok(true);
     }
-    let graph = cx.read(|mem| -> Result<u32, MemFault> {
-        let tags = mem.u32(TAG_ENTRIES.base)?;
-        mem.u32(tags.wrapping_add((handle & 0xffff) << 4).wrapping_add(8))
-    })?;
+    let graph = cx.read(|mem| tag_data_raw(mem, handle))?;
     let element = resolve_element(cx, below.wrapping_add(16), graph, clip).await?;
-    Ok(cx.read(|mem| mem.u8(element.wrapping_add(0x18)))? & 1 == 0)
+    Ok(cx.read(|mem| mem.u8(Clip::PLAYBACK_OPTIONS.at(element)))? & 1 == 0)
 }
 
 /// `e6800(eax channel)` is the negation: the channel plays and has neither
@@ -138,7 +136,7 @@ fn release(mem: &mut dyn GuestMemory, channel: u32) -> Result<(), MemFault> {
 
 /// The element's frame count as a float less the small constant.
 fn span(mem: &dyn GuestMemory, element: u32) -> Result<u32, MemFault> {
-    let count = mem.u16(element.wrapping_add(0x14))? as i16;
+    let count = mem.u16(Clip::FRAME_COUNT.at(element))? as i16;
     let frames = sim_core::det::from_int(i32::from(count));
     let mut mxcsr = 0x1f80;
     Ok(simd::subss(&mut mxcsr, frames.into(), mem.u32(SMALL)?).expect("masked SSE") as u32)
@@ -224,12 +222,12 @@ impl Manager {
         if bound(m)? {
             let graph = cx.read(|mem| -> Result<u32, MemFault> {
                 let tags = mem.u32(TAG_ENTRIES.base)?;
-                mem.u32(tags.wrapping_add((mem.u32(m)? & 0xffff) << 4).wrapping_add(8))
+                mem.u32(entry_layout::data_field(tags, mem.u32(m)?))
             })?;
             let clip = rd32(at(4))?;
             let element = resolve_element(cx, reserve.wrapping_add(16), graph, clip).await?;
             // Bit 1 of the old element's flags clear.
-            let held = rd8(element.wrapping_add(0x18))?;
+            let held = rd8(Clip::PLAYBACK_OPTIONS.at(element))?;
             wr8(l(0x13), !(held >> 1) & 1)?;
         }
         if flags & 0x10 != 0 {

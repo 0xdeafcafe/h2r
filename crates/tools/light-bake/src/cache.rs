@@ -1,7 +1,7 @@
 //! The transport cache file: one per BSP, keyed by map, structure
 //! checksum and bake version, little-endian, written outside the
 //! repository. It holds every product of "Transport, offline" and the
-//! fitted baseline; the fit's report is a JSON file beside it.
+//! baseline from the authored sources.
 use super::V3;
 use super::transport::{At, Cell, Footprint, Links, Probe, Receiver, Surfel, Transport};
 use anyhow::{Context, Result, bail, ensure};
@@ -12,7 +12,7 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// [`TRACE_SINCE`] is refused by name and traced again. Version 10 added
 /// the fit's albedo gain ([`Baseline::gain`]), which the live sun's bounce
 /// file takes its bounce colours from (`live`); version 11 the fill alone
-/// ([`Baseline::fill`]), which the bake adds to its pages; version 12 the
+/// ([`Baseline::fill`]); version 12 the
 /// placed lights' fitted scales ([`Baseline::lights`]), which the bake
 /// lights its texels with; version 13 the cards' and water's trace
 /// ([`TRACE_SINCE`]); version 14 the fit's tints (`fit::Unknowns`): a
@@ -64,7 +64,7 @@ pub struct Key {
     pub structure_checksum: u32,
 }
 
-/// The converged solve with the fitted static sources and the fill, in
+/// The converged solve with the authored static sources, in
 /// the retail page's stored units (0 to 255 a channel), linear.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Baseline {
@@ -72,61 +72,30 @@ pub struct Baseline {
     pub surfels: Vec<V3>,
     pub receivers: Vec<V3>,
     pub probes: Vec<[V3; 9]>,
-    /// The fitted radiance of each sky sender: `skies * SKY_BINS` values,
+    /// The radiance of each sky sender: `skies * SKY_BINS` values,
     /// sky by sky, bin by bin (`Transport::sky_sender` less the surfels).
     pub sky: Vec<V3>,
-    /// The fitted scale of each sun (`Sources::suns`' order): its direct
+    /// The scale of each sun (`Sources::suns`' order): its direct
     /// light on a surface facing it, unshadowed.
     pub suns: Vec<V3>,
-    /// The fitted scale of each glow group (`Group::Glow`), on the
+    /// The scale of each glow group (`Group::Glow`), on the
     /// materials' emission at unit strength.
     pub glows: Vec<V3>,
-    /// The fit's gain on every albedo (`fit::Report::gain`): the surfels'
-    /// bounce colour is `solve::reflectance` at it.
+    /// Albedo gain for `solve::reflectance`.
     pub gain: f32,
-    /// Per receiver, the fill alone (`fit::Fitted::fill`): the light the
-    /// fitted sources leave under retail, with its bounce. Part of
-    /// `receivers`; the bake adds it to its pages ([`Baseline::page_fill`]).
+    /// Reserved per-receiver data in the cache layout. Authored solves leave it empty.
     pub fill: Vec<V3>,
-    /// The fitted scale of each placed light definition (`Group::Light`,
+    /// The scale of each placed light definition (`Group::Light`,
     /// `Sources::definitions`' order): its direct light on a surface facing
     /// it at a share of 1 (`transport::light_share`).
     pub lights: Vec<V3>,
 }
 
 impl Baseline {
-    /// The fitted scale of each sun and glow group, from the fit's
-    /// `scales`: `(suns, glows)`, zero for a group the fit has none of.
-    pub fn group_scales(scales: &[(crate::Group, V3)], suns: usize, glows: usize) -> (Vec<V3>, Vec<V3>) {
-        let (mut s, mut g) = (vec![[0.0; 3]; suns], vec![[0.0; 3]; glows]);
-        for &(group, v) in scales {
-            match group {
-                crate::Group::Sun(k) => s.get_mut(k as usize).into_iter().for_each(|o| *o = v),
-                crate::Group::Glow(k) => g.get_mut(k as usize).into_iter().for_each(|o| *o = v),
-                _ => {}
-            }
-        }
-        (s, g)
-    }
-
-    /// The fitted scale of each of `definitions` placed light definitions,
-    /// from the fit's `scales`: zero for one the fit has none of.
-    pub fn light_scales(scales: &[(crate::Group, V3)], definitions: usize) -> Vec<V3> {
-        let mut l = vec![[0.0; 3]; definitions];
-        for &(group, v) in scales {
-            if let crate::Group::Light(k) = group
-                && let Some(o) = l.get_mut(k as usize)
-            {
-                *o = v;
-            }
-        }
-        l
-    }
-
     /// The light the bake's paths take, in page units (gpu-lightmaps.md,
-    /// "Units"): the fitted sky times `sky_gain`, the surfels and the glows
+    /// "Units"): the sky times `sky_gain`, the surfels and the glows
     /// over `255 pi`, the suns and the placed lights over 255, and the
-    /// fit's transfer.
+    /// baseline's transfer.
     ///
     /// The solve's sky, surfels and emission are exitance: a receiver's
     /// light is its links' weighted sum, the weights summing to 1, so a
@@ -145,14 +114,6 @@ impl Baseline {
             lights: units(&self.lights, 1.0),
             transfer: if self.transfer_gamma { Transfer::Gamma22 } else { Transfer::Linear },
         }
-    }
-
-    /// Each receiver's fill in page units, times the recipe's `fill`
-    /// (gpu-lightmaps.md, "Units"). The fill is light on the receiver, as
-    /// its retail value is and as a texel's `ambient` is: over 255 alone,
-    /// with no `pi`.
-    pub fn page_fill(&self, gain: f32) -> Vec<V3> {
-        self.fill.iter().map(|c| c.map(|x| x * gain * PAGE_UNIT)).collect()
     }
 }
 

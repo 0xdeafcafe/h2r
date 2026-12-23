@@ -16,6 +16,7 @@ use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 /// (`compile.rs`) and the pipeline cache").
 pub fn republish(m: &dyn GuestMemory) {
     publish_file(m);
+    crate::pogo_camera_tag::install(m);
     if let Ok(name) = crate::health::loaded_map_name(m) {
         install_formats(m, &name);
         kernel::level::publish(&name);
@@ -34,17 +35,15 @@ fn install_formats(m: &dyn GuestMemory, name: &str) {
     // Gameplay each vehicle runs the game of its format.
     let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get(), crate::coop_players::is_campaign(m));
     let movement = built.as_ref().map_or_else(String::new, |b| b.movement.clone());
-    sim_bridge::tag_store::start_movement(&movement, own_game);
     let table = built.map(|b| b.formats).unwrap_or_default();
     if !table.is_empty() {
         logging::info!(target: "sandbox", "{name}: {} tag(s) in Halo 1's or Halo 3's format", table.len());
     }
     sim_bridge::tag_store::install_formats(table);
-    // The bots' nav links and files are made for this match's movement:
-    // Halo 1's constants, Halo 3's table (read once the formats are in), or
-    // Halo 2's. Set before the map's mesh is loaded or built.
-    let halo3 = movement.trim().eq_ignore_ascii_case("halo3");
-    let numbers = halo3.then(|| sim_bridge::tag_store::h3_movement(m)).flatten();
+    // Capture the match's table once, after format selection and before
+    // building or loading the bots' navigation mesh.
+    let numbers = sim_bridge::tag_store::start_movement(m, &movement, own_game)
+        .map(|row| (row.jump_velocity, row.gravity_scale));
     let profile = bots::movement::MovementProfile::of_model(&movement, numbers);
     if !profile.is_default() {
         logging::info!(target: "sandbox", "{name}: bots' movement profile {profile:?}");

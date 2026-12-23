@@ -303,7 +303,9 @@ it, as for a control with no group.
 `0x1071e0`: the control use, the network apply and the machine update
 (`sim_machine`, through `UseCalls::below`, its frame under the machine's)
 call it directly. The script leaf `leaf_001071e0` in
-`hs_runtime/host/leaves.rs` is a separate twin with logged gaps.
+`hs_runtime/host/leaves.rs` walks the group in steps for the script host.
+Both use `device_use::power_trigger_field` to select the repowered datum
+for a positive value and the depowered datum otherwise.
 
 **Left as guest calls.** `0x107430` (the group set at once; the lifted
 `0x107370` still calls it, and the script leaves have a Rust twin),

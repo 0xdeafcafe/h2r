@@ -23,11 +23,17 @@ text, or --json
 
 ## Commands
 
-`<fn>` is a point or library name, or a hex address; an address inside a function means that function. `--direct` keeps only `call`, `tail`, `branch` and `switch` edges. `--db FILE` picks another database. `--json` prints the result as JSON.
+`<fn>` accepts a function label or a hex address. An address inside a
+function selects that function. `--direct` keeps only `call`, `tail`,
+`branch` and `switch` edges. `--json` prints the result as JSON.
+
+`--db FILE` picks another database. The writer reserves a sibling with
+extension `.db.tmp` and replaces the database only after SQLite succeeds.
+If the sibling already exists, the build fails and leaves both files alone.
 
 | Command | Answers |
 |---|---|
-| `build <xbe\|iso> [--no-symbols] [--symbols-db DIR] [--no-locations]` | writes the database; `--no-locations` skips the location analysis (about a minute) and leaves `locations` and `live_in` empty |
+| `build <xbe\|iso> [--names FILE] [--no-symbols] [--symbols-db DIR] [--no-locations]` | writes the database. [Known starts](zword.md#supply-known-function-starts) guide discovery and nonempty labels take precedence. `--no-locations` skips the location analysis and leaves `locations` and `live_in` empty |
 | `callers <fn> [--depth N]`, `callees <fn> [--depth N]` | who calls it, whom it calls, N levels (default 1); `callees` also counts indirect call sites in the closure |
 | `path <a> <b>` | the shortest chain of edges, with the kind of each |
 | `reach <fn> [--limit N]` | the closure: functions and bytes by side (lifted, rust, dropped) and the edges crossing between lifted and Rust |
@@ -48,7 +54,7 @@ text, or --json
 
 | Table | Rows | From |
 |---|---|---|
-| `functions` | entry, end, bytes, section, how found, name, side, library | `analyze`; names from `guest_layout::points` and `symbols`; side from the overlay |
+| `functions` | entry, end, bytes, section, how found, name, side, library | `analyze`, labels from `--names`, `guest_layout::points` and `symbols`, side from the overlay |
 | `calls` | caller, callee, kind, first site, count | kinds `call`, `tail`, `branch`, `switch` from the CFG; `ref` when the code holds the callee's address; `vtable` for each slot of a table of code pointers the code names; `address_taken`, `indirect` and `declared` ([Edges the code does not make](#edges-the-code-does-not-make)) |
 | `indirect_calls` | caller, site, how resolved, global, offset | `access::CallVia` |
 | `accesses` | function, base, offset, absolute or through a pointer, size, read, write, array, first site, count | `access::collect` |
@@ -152,6 +158,10 @@ Tick reach is a forward walk over every edge kind from the game tick (its `decla
 | wshared | globals written inside and touched outside, or written outside and touched inside |
 | calls to Rust | edges from the region to Rust functions outside it |
 | tick | the tick reaches the entry without going through the virtual root |
+
+`islands --json` lists the lifted non-library guest addresses in each
+region's `members` array. Its length matches `functions`. Join these
+addresses to `functions.addr` for names and `calls` for edges.
 
 `brief --island <entry>` takes the region as the brief's members, Rust and dropped functions in it included.
 

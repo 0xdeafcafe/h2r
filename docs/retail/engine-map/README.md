@@ -426,7 +426,7 @@ more stateful than the first leaf overrides.
 
 ## Reproduce and extend
 
-These commands are read-only. The CLI's explicit disc argument, when used,
+Run `h2 zword build` before the Zword queries. The CLI's explicit disc argument, when used,
 comes **before** disassembly address/count, despite its abbreviated usage text.
 
 ```sh
@@ -434,8 +434,8 @@ target/release/h2 info disc/default.xbe
 target/release/h2 analyze disc/default.xbe
 target/release/h2 disasm disc/default.xbe 0x2d0a7a 35
 target/release/h2 disasm disc/default.xbe 0x18eaa0 60
-scripts/ghidra decompile 0x12b450
-scripts/ghidra x-ref to 0x4e3b44
+scripts/zword decompile 0x12b450
+scripts/zword xrefs 0x4e3b44
 target/release/h2 symbols disc/default.xbe --list --no-xcheck
 h2 graph callers 0x1c83c0            # who calls a function, by edge kind
 h2 graph touches 0x4e0300            # who reads and writes a global

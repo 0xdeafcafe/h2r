@@ -34,6 +34,8 @@
 
 use std::future::Future;
 
+use sim_tags::generated::layout::Devi;
+
 use crate::device_slots::NONE;
 
 /// The object types a notify marks: machine, control and light fixture.
@@ -129,11 +131,13 @@ pub mod iterator {
     pub const SIZE: u32 = 0x10;
 }
 
-/// The definition's tags a group set triggers on a device of the power
-/// group: the increasing one when the value is above 0, else the
-/// decreasing one.
-const INCREASING: u32 = 0x108;
-const DECREASING: u32 = 0x100;
+/// Address of the trigger datum for a device power-group update.
+/// Zero and unordered values select the depowered trigger.
+pub fn power_trigger_field(definition: u32, value: f32) -> u32 {
+    let field = if value > 0.0 { Devi::REPOWERED } else { Devi::DEPOWERED };
+    field.at(definition)
+}
+
 /// The body's effect handle, and the effect flag the group set raises on
 /// a device of the position group.
 const EFFECT: u32 = 0xd4;
@@ -529,7 +533,7 @@ pub async fn group_set<H: UseHost>(h: &mut H, datum: u32, value: f32) -> u8 {
         let definition = h.definition(h.u32(body + at::DEFINITION));
         let object = h.u32(it + iterator::HANDLE);
         if h.u32(body + at::POWER_GROUP) == datum {
-            let field = h.u32(definition + if value > 0.0 { INCREASING } else { DECREASING });
+            let field = h.u32(power_trigger_field(definition, value));
             h.group_trigger(object, field).await;
             h.mark_chain(object).await;
         }

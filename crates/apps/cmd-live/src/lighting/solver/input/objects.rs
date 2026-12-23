@@ -65,13 +65,13 @@ pub(super) fn offsets(group: &LightmapGroup) -> Vec<BTreeSet<usize>> {
     starts
 }
 
-pub(super) fn append_objects(
+pub(super) fn append_objects<M>(
     group: &LightmapGroup,
     view: &TagView<'_>,
     buckets: &mut [Bucket],
     objects: &[Scenery],
     selected: &dyn Fn([f32; 3]) -> bool,
-    inputs: &mut Inputs,
+    inputs: &mut Inputs<M>,
 ) -> Result<()> {
     let rows = view.block(&group.raw, 0x58, 12)?;
     if rows.len() != group.cluster_bucket_refs.len() {

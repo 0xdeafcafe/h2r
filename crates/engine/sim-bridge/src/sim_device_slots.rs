@@ -70,8 +70,6 @@ const PLACE_ONE: u32 = 0x001d_0ee0;
 /// `0x1d0e50` read for the sync.
 const CURRENT_BSP: u32 = 0x0046_86c4;
 const SYNC_GLOBAL: u32 = 0x0046_87a4;
-/// The tag table's base.
-const TAG_TABLE: u32 = 0x004e_3b44;
 /// The block `20a9a0` fills.
 const POSE_BYTES: u32 = 0x54;
 /// The frame: the pose block, then the overlay slot in its top word.
@@ -141,10 +139,7 @@ impl SlotHost for SlotCalls {
     }
 
     fn definition(&self, datum: u32) -> u32 {
-        self.read("definition", datum, |m| {
-            let entries = m.u32(TAG_TABLE)?;
-            m.u32(entries.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
-        })
+        self.read("definition", datum, |m| guest_layout::tags::tag_data_raw(m, datum))
     }
 
     fn group_array(&self) -> u32 {

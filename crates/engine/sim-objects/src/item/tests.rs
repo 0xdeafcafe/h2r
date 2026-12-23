@@ -20,7 +20,7 @@ impl ItemHost for Fake {
         Constants { special: 7, step: 0.5, fall_scale: 4.0, fall_vector: [0.0, 0.0, -1.0], damping: 0.5 }
     }
     fn definition(&self, _: Datum) -> Definition {
-        Definition { address: 0x6000, flags_bc: 0, weight: 3, effect: self.effect, deleted: 0x77 }
+        Definition { address: 0x6000, flags: 0, predicted_bitmap_count: 3, effect: self.effect, deleted: 0x77 }
     }
     fn network_mode(&self) -> u8 {
         self.mode
@@ -29,11 +29,11 @@ impl ItemHost for Fake {
         self.calls.push(format!("ground {a} {b}"));
         self.ground
     }
-    async fn lookup(&mut self, _: &mut ObjectRecord, holder: u32) -> u32 {
+    async fn lookup(&mut self, _: &mut ObjectRecord, holder: u32, edx: u32) -> (u32, u32) {
         self.calls.push(format!("lookup {holder:#x}"));
-        self.holder
+        (self.holder, edx)
     }
-    async fn node_matrices(&mut self, _: &mut ObjectRecord, holder: u32, node: u8) -> u32 {
+    async fn node_matrices(&mut self, _: &mut ObjectRecord, holder: u32, node: u32) -> u32 {
         self.calls.push(format!("nodes {holder:#x} {node}"));
         0x900
     }
@@ -142,6 +142,18 @@ fn the_ground_test_and_the_fall_follow_the_flags() {
 }
 
 #[test]
+fn the_node_replaces_only_the_low_half_of_the_holder_register() {
+    let mut host = Fake { holder: 1, ..Default::default() };
+    let mut body = item(true);
+    body.set_field(ObjectCore::BODY_FLAGS, 0x2000_0100);
+    body.set_field(FLAGS, 0x60);
+    body.set_field(SPECIAL, 0xffff);
+    body.set_field(NODE, 5);
+    run(&mut host, &mut body);
+    assert_eq!(host.calls[1], format!("nodes 0x0 {}", 0x0020_0005));
+}
+
+#[test]
 fn a_holder_hands_its_matrices_to_the_attached_move_or_the_item_falls() {
     let mut host = Fake { holder: 1, ..Default::default() };
     let mut body = item(true);
@@ -175,10 +187,10 @@ fn the_damping_scales_the_velocity_change() {
     let mut host = Fake::default();
     let mut body = item(true);
     body.set_field(FLAGS, 0x10);
-    body.set_field(DAMPING, [1.0, -2.0, 4.0]);
+    body.set_field(ANGULAR_VELOCITY, [1.0, -2.0, 4.0]);
     run(&mut host, &mut body);
     assert_eq!(host.calls, ["damped", "follow"]);
-    assert_eq!(body.field(DAMPING), [0.5, -1.0, 2.0]);
+    assert_eq!(body.field(ANGULAR_VELOCITY), [0.5, -1.0, 2.0]);
 }
 
 #[test]
@@ -214,4 +226,16 @@ fn the_garbage_timer_counts_down_and_deletes_at_zero_unless_network_mode_four() 
     body.set_field(TIMER, 1);
     run(&mut host, &mut body);
     assert_eq!(host.calls, ["before delete", "delete effect 0x77", "delete", "follow"]);
+}
+
+/// The weapon's part names the item base's fields it reads at the same
+/// places the item kernels do.
+#[test]
+fn the_weapon_part_names_the_item_base_where_the_item_part_does() {
+    use crate::weapon::part::WeaponPart;
+    assert_eq!(WeaponPart::FLAGS.offset, ItemPart::FLAGS.offset);
+    assert_eq!(WeaponPart::HOLDER.offset, ItemPart::HOLDER.offset);
+    assert_eq!(WeaponPart::FIRED_FLAGS.offset, ItemPart::NOTICE_FLAGS.offset);
+    assert_eq!(in_body(ItemPart::HOLDER).offset, 0x154);
+    assert_eq!(in_body(ItemPart::NOTICE_FLAGS).offset, 0x16c);
 }

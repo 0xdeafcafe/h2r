@@ -343,6 +343,10 @@ impl Model {
     /// model's (what `clusters` and `core` write back).
     pub fn save_analysis(&self, path: &Path) -> Result<()> {
         let sql = format!("BEGIN;\nDELETE FROM analysis;\n{}COMMIT;\n", self.analysis_inserts());
+        Self::run_sql(path, &sql)
+    }
+
+    fn run_sql(path: &Path, sql: &str) -> Result<()> {
         let mut child = Command::new("sqlite3")
             .arg(path)
             .stdin(Stdio::piped())
@@ -350,12 +354,12 @@ impl Model {
             .stderr(Stdio::piped())
             .spawn()
             .context("running sqlite3 (it ships with macOS; install it elsewhere)")?;
-        child.stdin.take().context("sqlite3 stdin")?.write_all(sql.as_bytes())?;
+        let written = child.stdin.take().context("sqlite3 stdin")?.write_all(sql.as_bytes());
         let out = child.wait_with_output()?;
         if !out.status.success() {
             bail!("sqlite3 failed: {}", String::from_utf8_lossy(&out.stderr));
         }
-        Ok(())
+        written.context("writing SQL to sqlite3")
     }
 
     /// Writes the database at `path`, replacing one that is there.
@@ -364,23 +368,15 @@ impl Model {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
         let tmp = path.with_extension("db.tmp");
-        let _ = std::fs::remove_file(&tmp);
-        let mut child = Command::new("sqlite3")
-            .arg(&tmp)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("running sqlite3 (it ships with macOS; install it elsewhere)")?;
-        let sql = self.to_sql();
-        child.stdin.take().context("sqlite3 stdin")?.write_all(sql.as_bytes())?;
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
+        // A sibling file can be an input or another build's database.
+        std::fs::File::create_new(&tmp).with_context(|| format!("reserving {}", tmp.display()))?;
+        let result = Self::run_sql(&tmp, &self.to_sql()).and_then(|()| {
+            std::fs::rename(&tmp, path).with_context(|| format!("moving the database to {}", path.display()))
+        });
+        if result.is_err() {
             let _ = std::fs::remove_file(&tmp);
-            bail!("sqlite3 failed: {}", String::from_utf8_lossy(&out.stderr));
         }
-        std::fs::rename(&tmp, path).with_context(|| format!("moving the database to {}", path.display()))?;
-        Ok(())
+        result
     }
 
     /// Reads the database at `path`.

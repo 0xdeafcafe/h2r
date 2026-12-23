@@ -28,7 +28,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use guest_layout::Off;
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::tag_data_raw;
 use sim_effects::decal_build::emit::{DecalShade, Shade};
 use sim_effects::decal_build::{
     Bitmap, CallerWords, ClusterId, DecalTag, DecalWorld, EdgeId, EdgeInfo, GameTime, Image, PlaneId, Placement, Sequence,
@@ -38,8 +40,9 @@ use sim_effects::decals::{Allocator, NONE};
 use sim_collision::Bsp;
 use sim_collision::wide_level::{self, WideEdges};
 use sim_effects::page_pool::{self, PagePool, layout};
+use sim_tags::generated::layout::{Bitm, BitmImages, BitmSequences, BitmSequencesSprites, Deca};
 
-use super::{ALLOCATION_RELEASED, FLOOD_ACTIVE, FLOOD_EPOCH, FLOOD_RETURN, GEOMETRY, HIT_WORDS, SITE, STAMP, TAGS, TIME};
+use super::{ALLOCATION_RELEASED, FLOOD_ACTIVE, FLOOD_EPOCH, FLOOD_RETURN, GEOMETRY, HIT_WORDS, SITE, STAMP, TIME};
 
 /// The guest's memory for one step, shared by the world and the pool.
 pub(crate) type Shared<'c, 'm> = &'c RefCell<&'m mut dyn GuestMemory>;
@@ -49,10 +52,14 @@ pub(crate) fn widen(v: u16) -> u32 {
     if v == u16::MAX { u32::MAX } else { u32::from(v) }
 }
 
-/// A tag's data: `[[0x4e3b44] + (datum & 0xffff) * 16 + 8]`.
-pub(crate) fn tag_data(m: &dyn GuestMemory, datum: u32) -> Result<u32, MemFault> {
-    let table = m.u32(TAGS)?;
-    m.u32(table.wrapping_add((datum & 0xffff) * 16 + 8))
+/// The builder takes float bits one word at a time. Reading an entire
+/// array at once would move the fault when a later word is unmapped.
+fn float_words<const N: usize>(m: &dyn GuestMemory, base: u32, field: Off<[f32; N]>) -> Result<[u32; N], MemFault> {
+    let mut words = [0; N];
+    for (i, word) in words.iter_mut().enumerate() {
+        *word = m.u32(field.at(base).wrapping_add(4 * i as u32))?;
+    }
+    Ok(words)
 }
 
 /// The `deca` fields the builder reads, from the tag's data.
@@ -60,24 +67,24 @@ pub(crate) fn read_decal_tag(m: &dyn GuestMemory, datum: u32) -> Result<Option<D
     if datum == NONE {
         return Ok(None);
     }
-    let d = tag_data(m, datum)?;
+    let d = tag_data_raw(m, datum)?;
     if d == 0 {
         return Ok(None);
     }
-    let w = |o: u32| m.u32(d + o);
+    let tag = Deca::at(d);
     Ok(Some(DecalTag {
-        flags: m.u16(d)?,
-        kind: m.u16(d + 2)?,
-        layer: m.u16(d + 4)?,
-        max_overlapping: m.u16(d + 6)?,
-        next: w(0xc)?,
-        radius: [w(0x10)?, w(0x14)?],
-        overlap_scale: w(0x18)?,
-        colour: [[w(0x1c)?, w(0x20)?, w(0x24)?], [w(0x28)?, w(0x2c)?, w(0x30)?]],
-        lifetime: [w(0x34)?, w(0x38)?],
-        decay: [w(0x3c)?, w(0x40)?],
-        bitmap: w(0x8c)?,
-        maximum_sprite_extent: w(0xa4)?,
+        flags: tag.flags(m)?,
+        kind: tag.kind(m)?,
+        layer: tag.layer(m)?,
+        max_overlapping: tag.max_overlapping(m)?,
+        next: tag.next_decal(m)?.raw(),
+        radius: float_words(m, d, Deca::RADIUS)?,
+        overlap_scale: tag.radius_overlapping_rejection(m)?.to_bits(),
+        colour: [float_words(m, d, Deca::COLOUR_LOWER)?, float_words(m, d, Deca::COLOUR_UPPER)?],
+        lifetime: float_words(m, d, Deca::LIFETIME_BOUNDS)?,
+        decay: float_words(m, d, Deca::DECAY_TIME_BOUNDS)?,
+        bitmap: tag.bitmap(m)?.raw(),
+        maximum_sprite_extent: tag.maximum_sprite_extent(m)?.to_bits(),
     }))
 }
 
@@ -92,33 +99,38 @@ pub(crate) fn read_bitmap(m: &dyn GuestMemory, datum: u32) -> Result<Option<Bitm
     if datum == NONE {
         return Ok(None);
     }
-    let d = tag_data(m, datum)?;
+    let d = tag_data_raw(m, datum)?;
     if d == 0 {
         return Ok(None);
     }
-    let (n, first) = block(m, d + 0x3c)?;
+    let (n, first) = block(m, Bitm::SEQUENCES_COUNT.at(d))?;
     let mut sequences = Vec::with_capacity(n as usize);
     for i in 0..n {
-        let s = first + i * 0x3c;
-        let (k, sprites_at) = block(m, s + 0x34)?;
+        let s = first + i * BitmSequences::SIZE;
+        let (k, sprites_at) = block(m, BitmSequences::SPRITES_COUNT.at(s))?;
         let mut sprites = Vec::with_capacity(k as usize);
         for j in 0..k {
-            let p = sprites_at + j * 0x20;
+            let p = BitmSequencesSprites::at(sprites_at + j * BitmSequencesSprites::SIZE);
             sprites.push(Sprite {
-                image: m.u16(p)? as i16,
-                rect: [m.u32(p + 8)?, m.u32(p + 0xc)?, m.u32(p + 0x10)?, m.u32(p + 0x14)?],
-                registration: [m.u32(p + 0x18)?, m.u32(p + 0x1c)?],
+                image: p.image_index(m)?,
+                rect: [
+                    p.left_edge(m)?.to_bits(),
+                    p.right_edge(m)?.to_bits(),
+                    p.top_edge(m)?.to_bits(),
+                    p.bottom_edge(m)?.to_bits(),
+                ],
+                registration: float_words(m, p.addr, BitmSequencesSprites::REGISTRATION_POINT)?,
             });
         }
         sequences.push(Sequence { sprites });
     }
-    let (n, first) = block(m, d + 0x44)?;
+    let (n, first) = block(m, Bitm::IMAGES_COUNT.at(d))?;
     let mut images = Vec::with_capacity(n as usize);
     for i in 0..n {
-        let p = first + i * 0x74;
-        images.push(Image { width: m.u16(p + 4)? as i16, height: m.u16(p + 6)? as i16 });
+        let p = BitmImages::at(first + i * BitmImages::SIZE);
+        images.push(Image { width: p.width(m)? as i16, height: p.height(m)? as i16 });
     }
-    Ok(Some(Bitmap { layout: m.u16(d)?, sequences, images }))
+    Ok(Some(Bitmap { layout: Bitm::TEXTURE_LAYOUT.read(m, d)?, sequences, images }))
 }
 
 /// `[0x510c54]`, `None` when the pointer is null.

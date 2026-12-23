@@ -1,19 +1,11 @@
-//! `DefTable`: object definitions read through the typed tag store
-//! (docs/engine/sim-objects/sim-rewrite-objects.md section 4, docs/engine/sim-tags/tag-store.md).
-//!
-//! A definition is the object header (`sim_tags::generated::Obje`) of the
-//! tag an object names, decoded once per epoch from the tag bytes resident
-//! in guest memory: the bytes the guest itself would read, so it cannot
-//! disagree with them. Map patching writes tags at load, before any object
-//! exists, so decoding on first use sees the patched bytes. The table is
-//! derived state: it is dropped when the epoch moves (map load, revert,
-//! restore, snapshot load) and one tag is decoded again after a tag write
-//! ([`DefTable::written`]); dropping it never changes a result.
+//! Object definitions in the live tag index and the checked tag store.
+//! See docs/engine/sim-objects/sim-rewrite-objects.md section 4.
 
+use crate::transforms::ObjectMemory;
+use guest_layout::tags::{TAG_ENTRIES_GLOBAL, entry_layout};
 use guest_layout::{Datum, Fault, Mem, TagEntry, TagIndex};
-use sim_core::Epoch;
 use sim_tags::generated::Obje;
-use sim_tags::{TagBytes, TagLoc, TagStore};
+use sim_tags::{TagBytes, TagLoc};
 
 /// What the object kernels read from a definition. Slices add fields as
 /// their kernels need them (functions, change colours, attachments,
@@ -31,6 +23,14 @@ pub struct Def {
 }
 
 impl Def {
+    /// Resolve the object layer as the bounds update does. Only the unsigned
+    /// slot participates. Keep the view across the component call, then read
+    /// only the fields needed by the selected sphere paths.
+    pub fn live(h: &impl ObjectMemory, tag: Datum) -> sim_tags::generated::layout::Obje {
+        let entries = h.read32(TAG_ENTRIES_GLOBAL);
+        sim_tags::generated::layout::Obje::at(h.read32(entry_layout::data_field(entries, tag.raw())))
+    }
+
     /// The definition of `tag` from its decoded header.
     pub fn from_header(tag: Datum, o: &Obje) -> Def {
         Def {
@@ -86,59 +86,16 @@ impl<M: Mem + ?Sized> TagBytes for GuestTags<'_, M> {
     }
 }
 
-/// A store fault as a guest fault, for callers that speak `guest_layout`.
-pub fn guest_fault(f: sim_tags::Fault) -> Fault {
-    match f {
-        sim_tags::Fault::Read { at, len } => Fault { addr: at, len, write: false },
-        sim_tags::Fault::Count { at, .. } => Fault { addr: at, len: 0, write: false },
-    }
-}
-
-/// Definitions by tag, held in a [`TagStore`]: the first reader of it.
-#[derive(Default)]
-pub struct DefTable {
-    store: TagStore,
-}
-
-impl DefTable {
-    pub const fn new() -> DefTable {
-        DefTable { store: TagStore::new() }
-    }
-
-    /// Decoded tags held now.
-    pub fn len(&self) -> usize {
-        self.store.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.store.is_empty()
-    }
-
-    /// Drop every entry.
-    pub fn clear(&mut self) {
-        self.store.clear();
-    }
-
-    /// The definition `tag` names, decoded now if this epoch has not seen
-    /// it. `None` when the tag does not resolve. The group is not checked;
-    /// callers pass a definition the object names. A stale salt resolves
-    /// again rather than returning the other tag's entry.
-    pub fn get<M: Mem + ?Sized>(&mut self, m: &M, epoch: &Epoch, tag: Datum) -> Result<Option<Def>, Fault> {
-        let header = self.store.get::<Obje>(&GuestTags(m), epoch, tag.raw()).map_err(guest_fault)?;
-        Ok(header.map(|o| Def::from_header(tag, &o)))
-    }
-
-    /// The tag's bytes were written (a `hot-tags` `TagWrite`): drop it so
-    /// the next `get` reads the new bytes.
-    pub fn written<M: Mem + ?Sized>(&mut self, m: &M, epoch: &Epoch, tag: Datum) -> Result<(), Fault> {
-        self.store.written(&GuestTags(m), epoch, tag.raw()).map_err(guest_fault)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::synth::Pool;
+    use sim_core::Epoch;
+    use sim_tags::TagStore;
+
+    fn definition(store: &mut TagStore, pool: &Pool, epoch: &Epoch, tag: Datum) -> Option<Def> {
+        store.get::<Obje>(&GuestTags(&pool.ram), epoch, tag.raw()).unwrap().map(|o| Def::from_header(tag, &o))
+    }
 
     #[test]
     fn a_definition_decodes_once_per_epoch_from_guest_bytes() {
@@ -147,8 +104,8 @@ mod tests {
         let (tag, data) = pool.tag(3, 0xe001, 0.5, [1.0, 2.0, 3.0]);
         pool.put_u16(data + 2, 0x1000);
         pool.put_f32s(data + 0x20, &[2.0]);
-        let mut t = DefTable::new();
-        let d = t.get(&pool.ram, &epoch, tag).unwrap().unwrap();
+        let mut t = TagStore::new();
+        let d = definition(&mut t, &pool, &epoch, tag).unwrap();
         assert_eq!(d.tag, tag);
         assert_eq!((d.flags, d.bounding_radius, d.bounding_offset), (0x1000, 0.5, [1.0, 2.0, 3.0]));
         assert_eq!(d.dynamic_scale, 2.0);
@@ -157,15 +114,15 @@ mod tests {
         // Within the epoch the decoded entry stands, even if the bytes
         // move (tags are immutable after load; this shows it is cached).
         pool.put_f32s(data + 4, &[9.0]);
-        assert_eq!(t.get(&pool.ram, &epoch, tag).unwrap().unwrap().bounding_radius, 0.5);
+        assert_eq!(definition(&mut t, &pool, &epoch, tag).unwrap().bounding_radius, 0.5);
         assert_eq!(t.len(), 1);
 
         // A tag write decodes it again, and so does a new epoch.
-        t.written(&pool.ram, &epoch, tag).unwrap();
-        assert_eq!(t.get(&pool.ram, &epoch, tag).unwrap().unwrap().bounding_radius, 9.0);
+        t.written(&GuestTags(&pool.ram), &epoch, tag.raw()).unwrap();
+        assert_eq!(definition(&mut t, &pool, &epoch, tag).unwrap().bounding_radius, 9.0);
         pool.put_f32s(data + 4, &[4.0]);
         epoch.bump();
-        assert_eq!(t.get(&pool.ram, &epoch, tag).unwrap().unwrap().bounding_radius, 4.0);
+        assert_eq!(definition(&mut t, &pool, &epoch, tag).unwrap().bounding_radius, 4.0);
         assert_eq!(t.len(), 1);
     }
 
@@ -174,24 +131,24 @@ mod tests {
         let epoch = Epoch::new();
         let mut pool = Pool::new();
         let (tag, _) = pool.tag(5, 0xe002, 1.0, [0.0; 3]);
-        let mut t = DefTable::new();
-        assert!(t.get(&pool.ram, &epoch, Datum::NONE).unwrap().is_none());
+        let mut t = TagStore::new();
+        assert!(definition(&mut t, &pool, &epoch, Datum::NONE).is_none());
         // A stale salt.
         let stale = Datum(tag.raw() ^ 0x0001_0000);
-        assert!(t.get(&pool.ram, &epoch, stale).unwrap().is_none());
+        assert!(definition(&mut t, &pool, &epoch, stale).is_none());
         // Past the index's count.
         pool.set_tag_count(5);
-        assert!(t.get(&pool.ram, &epoch, tag).unwrap().is_none());
+        assert!(definition(&mut t, &pool, &epoch, tag).is_none());
         pool.set_tag_count(6);
-        assert!(t.get(&pool.ram, &epoch, tag).unwrap().is_some());
+        assert!(definition(&mut t, &pool, &epoch, tag).is_some());
         // An entry with no data.
         let (empty, _) = pool.tag(6, 0xe003, 1.0, [0.0; 3]);
         let entry = TagEntry::at(crate::synth::TAG_ENTRIES + 6 * TagEntry::SIZE);
         entry.set(&mut pool.ram, TagEntry::ADDRESS, 0).unwrap();
         pool.set_tag_count(64);
-        assert!(t.get(&pool.ram, &epoch, empty).unwrap().is_none());
+        assert!(definition(&mut t, &pool, &epoch, empty).is_none());
         // A negative index (the high bit of the low half).
-        assert!(t.get(&pool.ram, &epoch, Datum(0xe004_8001)).unwrap().is_none());
+        assert!(definition(&mut t, &pool, &epoch, Datum(0xe004_8001)).is_none());
     }
 
     #[test]
@@ -199,10 +156,10 @@ mod tests {
         let epoch = Epoch::new();
         let mut pool = Pool::new();
         let (old, _) = pool.tag(2, 0xe010, 1.0, [0.0; 3]);
-        let mut t = DefTable::new();
-        assert!(t.get(&pool.ram, &epoch, old).unwrap().is_some());
+        let mut t = TagStore::new();
+        assert!(definition(&mut t, &pool, &epoch, old).is_some());
         let (new, _) = pool.tag(2, 0xe011, 4.0, [0.0; 3]);
-        assert_eq!(t.get(&pool.ram, &epoch, new).unwrap().unwrap().bounding_radius, 4.0);
-        assert!(t.get(&pool.ram, &epoch, old).unwrap().is_none());
+        assert_eq!(definition(&mut t, &pool, &epoch, new).unwrap().bounding_radius, 4.0);
+        assert!(definition(&mut t, &pool, &epoch, old).is_none());
     }
 }

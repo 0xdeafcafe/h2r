@@ -41,7 +41,6 @@ use crate::gpu::Tracer;
 use crate::gpu_paths::{self, PathTracer, SkyTable};
 use crate::mask::Masks;
 use crate::memory::Memory;
-use crate::page_fill::PageFill;
 use crate::paths::{self, Dark, Lights, Look, Plan, Scene, SolvedTail, Tail};
 use crate::receivers::{self, Mesh, Rasteriser};
 use crate::shade;
@@ -216,9 +215,6 @@ pub struct BspInput<'a> {
     /// The same sky as the GPU's paths read it; `None` keeps the paths on
     /// the CPU, which read `sky`.
     pub sky_table: Option<SkyTable<'a>>,
-    /// The fit's fill in page units, times the recipe's `fill`, added to
-    /// each page's `ambient` (`page_fill`); `None` bakes the sources alone.
-    pub fill: Option<&'a PageFill>,
     /// Where the receivers' cache lives ([`crate::receivers_cache`], beside
     /// the transport cache); `None` keeps no cache.
     pub receivers_cache: Option<&'a std::path::Path>,
@@ -522,7 +518,6 @@ struct Finishing<'s, 'a, 'w> {
     sun_params: &'s [SunParams],
     shade_cap: u32,
     tier: Tier,
-    fill: Option<&'s PageFill>,
 }
 
 /// What a group's last steps made: its pages and their shade, in order.
@@ -581,7 +576,7 @@ impl Finishing<'_, '_, '_> {
     /// are `None`; then, side by side, the shade of each page in turn (on
     /// a thread of its own: it traces, and holds one strip's work at a
     /// time) and each page's denoise (where the GPU has not), placed
-    /// lights, fill, sun layers and finish, on `workers` threads
+    /// lights, sun layers and finish, on `workers` threads
     /// ([`finish_workers`]). `visible` is each sun's `V` over the group's
     /// pages, `baked` each page's paths.
     fn run(
@@ -646,9 +641,6 @@ impl Finishing<'_, '_, '_> {
                 let started = Instant::now();
                 crate::placed::apply(self.scene, self.mesh, &w.page, &mut baked);
                 let placed = started.elapsed();
-                if let Some(fill) = self.fill {
-                    fill.apply(&w.page, &mut baked);
-                }
                 let mut times = PageTimes {
                     denoise,
                     placed,
@@ -1089,7 +1081,6 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         sun_params: &sun_params,
         shade_cap: u32::from(input.recipe.shade_density),
         tier,
-        fill: input.fill,
     };
     // A group's head: its suns' visibility and its paths. Where the bake
     // is not paced, the paths' inputs are made on a thread of their own

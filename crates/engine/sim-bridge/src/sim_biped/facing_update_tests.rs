@@ -9,7 +9,7 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
-use sim_objects::biped::facing_update::{self, FRAME_BYTES, addr as a};
+use sim_objects::biped::facing_update::{self, FRAME_BYTES, callee as a};
 
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
 use crate::sim_damage_appliers::callees::Rt;
@@ -73,18 +73,18 @@ fn check(seed: u32, state: u8) -> bool {
         putf(&mut w, at, v);
     }
     let stubs = [
-        Stub::new(a::F_2B400, 0, 0, 0),
-        Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]), ..Stub::new(a::F_30BF0, 0, 0, 0) },
-        Stub::new(a::F_BF5D0, 0, 0, rng.pick(&[0, 1])),
-        Stub::new(a::F_CBD50, 0, 0, rng.pick(&[0, 1])),
-        Stub::new(a::F_E5D50, 3, 12, rng.pick(&[0, 1])),
-        Stub::new(a::F_E63B0, 0, 0, rng.pick(&[0, 1])),
-        Stub::new(a::F_1012C0, 0, 0, rng.pick(&[0, 1])),
-        Stub::new(a::F_11D090, 0, 0, rng.pick(&[0, 1])),
-        Stub::new(a::F_11DBB0, 2, 8, 0),
-        Stub::new(a::F_1417B0, 1, 4, 0),
-        Stub::new(a::F_142360, 0, 0, 0),
-        Stub::new(a::F_1FAF80, 4, 16, rng.pick(&[0, 1])),
+        Stub::new(a::NORMALIZE_FLAT, 0, 0, 0),
+        Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]), ..Stub::new(a::NORMALIZE, 0, 0, 0) },
+        Stub::new(a::NODE_TURN_GATE, 0, 0, rng.pick(&[0, 1])),
+        Stub::new(a::SLOT_WEAPON, 0, 0, rng.pick(&[0, 1])),
+        Stub::new(a::SIGHT_FRAME, 3, 12, rng.pick(&[0, 1])),
+        Stub::new(a::SEAT_AIM_TEST, 0, 0, rng.pick(&[0, 1])),
+        Stub::new(a::WEAPON_AIM_BYTE, 0, 0, rng.pick(&[0, 1])),
+        Stub::new(a::REFERENCE, 0, 0, rng.pick(&[0, 1])),
+        Stub::new(a::NODE_APPLY, 2, 8, 0),
+        Stub::new(a::TURN_MATRIX, 1, 4, 0),
+        Stub::new(a::MATRIX_ORIENTATION, 0, 0, 0),
+        Stub::new(a::STATE2_FACING, 4, 16, rng.pick(&[0, 1])),
     ];
     let case = Case {
         point: 0x000e_01d0,

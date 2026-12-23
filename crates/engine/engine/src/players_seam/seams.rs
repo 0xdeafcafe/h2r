@@ -158,6 +158,11 @@ impl Seams<'_, '_, '_> {
 impl BeforeSeams for Seams<'_, '_, '_> {
     type Error = EntryError;
 
+    /// Row 1 runs inside the game tick, so the tick's cheats are in force.
+    fn jetpack(&self) -> bool {
+        sim_game::cheats::active().jetpack
+    }
+
     async fn prologue(&mut self, st: &mut Stores<'_>) -> Result<(), EntryError> {
         let call = self.builder(&c::PROLOGUE).ecx(self.callouts.record());
         self.call(st, &c::PROLOGUE, call).await?;

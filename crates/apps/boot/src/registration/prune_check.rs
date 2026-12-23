@@ -87,6 +87,8 @@ const DIFFERENTIAL_ONLY: &[&str] = &[
     // The Havok closest-query port is an oracle (`sim_physics::ORACLES`),
     // never installed; its guest calls run under the differential tests.
     "engine/engine/src/sim_physics/support.rs",
+    // Only built for the lifted comparison in sim_native_differential.rs.
+    "engine/engine/src/sim_native/object.rs",
 ];
 
 /// Test, bench and example sources, and this file: what runs in a test

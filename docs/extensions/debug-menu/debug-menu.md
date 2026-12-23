@@ -7,8 +7,10 @@ Code: `crates/apps/cli/src/play_cmd.rs` (the overlay is created in `h2 play` and
 `h2 run`), `crates/extensions/agent/src/hostpads.rs`.
 Switch: `H2_DEBUG_MENU` (on), listed in [switches.md](../../runtime/switches.md).
 
-The retail game has no debug menu, so this one is ours. It is an overlay the
-host draws over the game image, like the perf watermark, in the same 8x8 font.
+The retail game has no debug menu. This one is ours, drawn in the look of
+the debug menu in Halo 2's internal debug build: numbered bars on a blue
+panel ([Layout](#layout)). It is an overlay the host draws over the game
+image, like the perf watermark, in the same 8x8 font.
 It reads and changes the same registries `h2 agent` does.
 
 Every row is an
@@ -90,7 +92,7 @@ that was part of the chord does not move the cursor.
 - **Results.** A change's result shows in the menu for 3 s, above the
   controls: the row's own text for its result (`Row::on_ok`), else
   "<label>: done" for an action and "<label>: <value>" for an edit. Errors
-  show the same way, in red. The overlay also draws the result for those
+  show the same way, in orange. The overlay also draws the result for those
   3 s after the menu closes, on a small plate of its own (see
   [Layout](#layout)).
 - **Footer.** The last line teaches the controls of the device last used
@@ -125,56 +127,118 @@ swallowed.
 
 ## Layout
 
-`debug_menu::layout` turns the menu into lines of text, each with a tone,
-64 characters wide (`COLS`). `crates/apps/app/src/menu_overlay.rs` draws
-them on one dark panel in the top left of the game image, one step bigger
-than the watermark:
+`debug_menu::layout` turns the menu into lines. Each line has its text, a
+tone and, for a row, the row itself (`Line::row`, a `RowInfo`); the title
+line also carries the page's look (`Line::look`, a `Look`).
+`crates/apps/app/src/menu_overlay.rs` draws them in the look of the
+original debug menu in Halo 2's internal debug build: a blue panel of
+numbered bars, in the watermark's 8x8 font.
+
+There are two looks, chosen from the page's section id
+(`layout::Look::of`), never from its title:
+
+| | `Look::Classic` | `Look::Standard` |
+|---|---|---|
+| Pages | the Cheats page (`cheats`, `layout::CLASSIC_PAGE`) and every page under it (`cheats/...`) | every other page, the first page, and a search's results |
+| Line | 40 characters (`CLASSIC_COLS`), bars 320 font px: the original's 400 | 64 characters (`COLS`), bars 532 font px |
+| Value | 16 characters at most (`CLASSIC_VALUE_COLS`) | 40 (`VALUE_COLS`) |
+| Title | `DEBUG MENU > Cheats > ...`; when that is too long, the last two pages (`Drop Objects > Human Weapons`), else the last, cut | the breadcrumb, cut at its end |
+| Help, or why a row is greyed | wrapped on phrases, up to three lines | up to two lines |
+| The selected row's agent call | not shown | `agent: cheat.set {...}` under the help |
+| Controls | `layout::short_controls`, 40 characters at most | `layout::controls` |
 
 ```text
-+==================================================================+
-| DEBUG MENU > Player                                              |  <- title bar
-+==================================================================+
-| mainmenu · tick 376 · 11 fps · offline                           |  <- status
-|------------------------------------------------------------------|  <- rule
-| > God mode                                               < off > |  <- selected: bar, panel width
-|   Infinite ammo                                              off |
-|   Give weapon  >                                                 |  <- chevrons by the labels
-|   Teleport     >                                                 |
-|------------------------------------------------------------------|  <- rule
-| makes you take no damage                                         |  <- help, wrapped on phrases
-| agent: cheat.set {"name":"god","value":true}                     |  <- the call
-| Full-speed ready. Restart from debug menu > Game > Game code.    |  <- window notice
-|------------------------------------------------------------------|  <- rule
-| arrows move/change · Enter select · Esc back · F star · / search |  <- controls
-+------------------------------------------------------------------+
+ the Cheats page (Look::Classic), rows 4 to 7 left out
+ panel tv_blue: 56 + 320 + 8 font px wide, 16 a line, 8 a rule
+ +---------------------------------------------------+
+ |        [DEBUG MENU > Cheats                     ] |  title: grey bar, magenta
+ |        [campaign · tick 5412 · 60 fps           ] |  status: grey bar, tv_white
+ |                                                   |  rule: a half-row gap
+ |        [ 1   teleport to camera                 ] |  command: orange
+ | [ on ] [ 2   deathless player              < >  ] |  selected: pulsing dark bar
+ | [ off] [ 3   infinite ammo                      ] |  global: grey, value in the box
+ |          8   active camouflage                    |  greyed: no bar, dimmed
+ |        [ 9   Drop Objects                       ] |  page: green
+ |        [  Other cheats                          ] |  heading: grey bar, magenta, no number
+ |        [ 10  active camouflage off              ] |  the next row reads 10
+ |                                                   |
+ |        [the local players take no damage        ] |  help, wrapped to 40
+ |                                                   |
+ |        [arrows · Enter · Esc · F star · / search] |  short controls
+ +---------------------------------------------------+
+  |<-56->||<------------- bars, 320 -------------->|
+   value    number at 6, name at 32
 ```
 
-- **Title bar.** The breadcrumb (`DEBUG MENU > Game > Game code`) on a bar
-  across the top of the panel, in the same font and near-white as the
-  rows.
+| Part | The original (640x480, from its point (120, 120)) | Here (font px: the original's units x 0.8) |
+|---|---|---|
+| Panel | `tv_blue`, 70 left of the point to 410 right, a 20-high row a line | `TV_BLUE`, 56 + the bars + 8 wide, a 16-high row a line |
+| Title | `grey` bar 400 wide, 2 to 16 down its row; `tv_magenta` text, black shadow | the same bar the bars' width; the title by the look |
+| Item bar | `tv_white`; the selected one pulsing from black towards `tv_white`; none on a disabled item | the same, but a selected greyed row keeps its bar |
+| Number | `index + 1`, 7 right of the point | `RowInfo::number`, 6 right of the bars' left; headings take none; a third digit moves left, a cell clear of the name |
+| Name | 25 right of the point; `tv_green` a page, `tv_orange` a command, `grey` a global, black a disabled item | 32 right (two digits and a cell's gap); the same colours by `RowKind`; a selected global `tv_white`, a greyed row `DISABLED` |
+| Value | a 60-wide box left of the point, with the item's bar | a value of 5 characters or fewer in that box; a longer one right-aligned at the bar's end; `< >` there on a row that steps |
+| Caption | a row like the title, under the items | every other line: status, search, help, call, results, notices, controls |
+
+- **Colours.** The original's, opaque (its rectangle call takes an alpha
+  and never uses it): `tv_blue` (0.2, 0.2, 0.45), `grey` (0.3, 0.42,
+  0.33), `tv_white` (0.8, 0.8, 0.75), `tv_magenta` (0.7, 0.05, 0.7),
+  `tv_orange` (1, 0.5, 0), `tv_green` (0.05, 0.65, 0.05), `white` (0.9, 0.9,
+  0.8), and a black shadow one font pixel down and right.
+- **The pulse.** The selected bar is `tv_white` x f, f going 0.05 to 0.45
+  and back over 80 steps of the menu's clock (milliseconds x 0.03), about
+  2.7 s a cycle (`menu_overlay::glow`). The panel is rasterised again at
+  each step while a row is selected.
+- **Rows are typed.** `RowInfo` carries the row's place in the list shown
+  (`index`: a heading takes a place), its number as drawn (`number`:
+  headings take none, so on the Cheats page the row after Other cheats
+  reads 10), its whole label, its kind (`Page`, `Command`, `Value`), its
+  value uncut and without `< >`, and whether it steps, is selected, greyed
+  or starred. The overlay draws from it and never reads the text back.
+  The text keeps the plain layout (`> label ..... < on >`, the chevron,
+  `... 16 more`) at the look's width, for search, tests and agents. A star
+  is drawn after the name.
+- **Everything fits.** A name is cut (`..`) to the room its value, its
+  `< >` and its star leave; a long value keeps the look's value width, a
+  path its ends (`layout::fit_value`); a caption is cut to its bar. A
+  look's panel is the same width page to page.
 - **Rules.** The parts (status, rows, help, controls) are split by
-  `Tone::Rule` lines, drawn one font pixel thick across the whole panel
-  with equal space above and below. A heading among the rows (Favourites,
-  Recent) is its label with a thin line on to the right edge.
-- **Rows.** The label on the left and the value on the right. A page's
-  chevron sits two columns after the longest page label shown, so it reads
-  with its label. The selected row is on a bar exactly the panel's width.
-- **Help.** The selected row's description, or why it is greyed, on up to
-  two lines, broken after a phrase (`,` `;` `:` `.`) when one ends at
-  least half a line in, else at a space (`layout::wrap_phrases`). Section
-  descriptions fit one line (a test checks every section).
-- **Width and padding.** The panel is always 64 characters wide, so it
-  keeps its size from page to page; the padding is the same at the sides
-  and the bottom.
+  `Tone::Rule` lines, drawn as half a row of panel.
+- **Help.** The selected row's description, or why it is greyed, broken
+  after a phrase (`,` `;` `:` `.`) when one ends at least half a line in,
+  else at a space (`layout::wrap_phrases`), on up to the look's lines.
+  Section descriptions fit one line (a test checks every section).
+- **Place and scale.** The panel sits where the original's did on the
+  4:3 frame centred in the game image (the whole height of a widescreen
+  image): the bars' left at 120/640 of the frame's width, the title at
+  120/480 of its height. A font pixel is `frame height x 5 / 1920` image
+  pixels, whole (2 at 1080p, 3 at 1440p, 5 at 2160p), smaller until the
+  panel fits with a 6 font pixel margin, and the panel is then kept inside
+  the image (`menu_overlay::place`, `scale_in`).
 - **The window's notices.** While the menu is open, the window's banner
   (the full-speed build, an update) and the paired editor's status
-  ("Editor · edits blocked") are lines inside the panel above the controls,
-  in the menu's tones (`layout::lines_with`, `menu_overlay::notice_tone`),
-  up to three lines each. Nothing is drawn over the open menu. While it is
-  closed they are their own plates (the banner top left, the editor's top
-  right), in the panel's dark colour with a strip in their tone down the
-  left edge (`app::overlay`). The menu's lone result then goes below any
-  plate it would cover (`menu_overlay::place`).
+  ("Editor · edits blocked") are captions inside the panel above the
+  controls, wrapped to the look's width, in the menu's tones
+  (`layout::lines_with`, `menu_overlay::notice_tone`), up to three lines
+  each. Nothing is drawn over the open menu. While it is closed they are
+  their own plates (the banner top left, the editor's top right), in the
+  panel's dark colour with a strip in their tone down the left edge
+  (`app::overlay`). The menu's lone result is then a plate of captions
+  fitted to its text, in the top left, below any plate it would cover.
+
+Where it differs from the original, and why:
+
+| Here | The original | Why |
+|---|---|---|
+| A selected greyed row keeps its pulsing bar | no bar on a disabled item | the cursor is always seen |
+| Greyed text `DISABLED` (`tv_white` x 0.75) | black | black is lost on `tv_blue` |
+| A selected global's text `tv_white` | `grey` | `grey` is lost on the dark bar |
+| Help, status, call and controls `tv_white`; results `white`, failures `tv_orange` | captions `tv_magenta` | magenta on `grey` is hard to read at length; the title and headings keep it |
+| Long values at the bar's end | the value box only | paths and names don't fit 5 characters |
+| `< >`, stars, status, search, help, controls; the call on ours | none | our controls, kept from the text layout; a classic page keeps its 40 columns for the rows |
+| Ours 532 wide | 400 | 64 columns for long labels, values and the call; classic pages keep 400 |
+| The name 32 right | 25 right of the point (20 here) | two digits of this font and a cell between them and the name |
+| A heading takes no number | the original has no headings | the rows below it number on from the rows above |
 
 ## Sections
 
@@ -205,6 +269,8 @@ its own words.
 
 | Section | Calls | Rows |
 |---|---|---|
+| Cheats | `cheat.list`, `cheat.set`, `sim.session`, `session.status`, `sim.spawn` | The debug build's Cheats menu in its order: teleport to camera, deathless player, infinite ammo, bottomless clip, bump possession, jetpack, medusa, active camouflage, then Drop Objects >. Under an Other cheats divider: active camouflage off, reflexive damage, `cheat_all_weapons`, `cheat_all_vehicles`, `cheat_all_powerups`, then `cheat_valhalla`, `cheat_chevy`, `cheat_omnipotent` and `cheat_super_jump`, each shown only when the game lists the cheat. A one-shot is an action row; a switch a toggle. A cheat the game does not list keeps its row greyed ("this game does not offer this cheat"), except the last four. |
+| Cheats > Drop Objects | `sim.session`, `cheat.list`, `session.status`, `edit.tags`, `sim.view`, `sim.spawn` | its seven submenus; each item drops the tag the debug build dropped in front of the local player only (never another player's), when the loaded map has it; a networked host follows the simulation policy ([Cheats](cheats.md#differences-from-the-debug-builds-cheats-menu) has the rule that greys them) |
 | Player | `cheat.list`, `cheat.set`, `sim.session`, `session.status`, `player.mark`, `player.recall` | God mode, Infinite ammo, Bottomless clip, Fly, Noclip, Give weapon >, Teleport >, Mark position, Recall position, Appearance >, Hide HUD, then any cheat no page lists. At the main menu every cheat says no game is running instead of looking accepted, and there is no player to mark or put back; Appearance stays open there. |
 | Player > Give weapon | `edit.tags {group: "weap"}`, `sim.view`, `sim.give` | the map's weapons by name; select one to put it in the local player's hands (it replaces what they hold). The result reads `gave <name>`. |
 | Player > Teleport | `sim.view`, `sim.state.set` | each other player by name; select one to move beside them, facing the way they do. Mark position and Recall position sit beside it on the Player page: Mark keeps the local player's position and facing in the default slot (`quick`), Recall teleports back to it: a host write, greyed with the session's reason in co-op; an empty slot is the call's error. |
@@ -268,7 +334,9 @@ Where each lives, and what it calls:
 | Difficulty | Game > Load level > Campaign on ... | `game.load {difficulty}` |
 | BSP switch | World > Switch BSP | `sim.bsp.switch` |
 | Spawn weapon or vehicle | Player > Give weapon, World > Spawn | `sim.give`, `sim.spawn` |
-| Teleport to camera | View | `sim.state.set` |
+| Teleport to camera | View (menu), cheat `teleport_to_camera` | `sim.state.set`, `cheat.set` |
+| Bump possession, jetpack, medusa, reflexive damage, super jump, valhalla, chevy, omnipotent | Player (the classic cheats) | `cheat.set {name: "bump_possession" \| "jetpack" \| "medusa" \| "reflexive_damage_effects" \| "super_jump" \| "valhalla" \| "chevy" \| "omnipotent"}` |
+| Active camouflage, all weapons, all vehicles, all powerups | Player (the classic cheats) | `cheat.set {name: "active_camouflage" \| "all_weapons" \| "all_vehicles" \| "all_powerups", value: true}` |
 | First-person weapon, sky, fog | View | `render.toggle` |
 | Wireframe and other draw modes | View > Draw mode | `render.mode` |
 | Every render pass | View > Render passes | `render.toggle`, `render.param` |
@@ -353,109 +421,12 @@ lines. See [Drawing world-space lines over the frame](../agent/agent-api-edit.md
 
 ## Cheats
 
-The retail game has no usable cheat commands, so these are our own
-(`crates/extensions/game-core/src/cheats.rs`). They are applied after each game tick to the
-local players' units, with the helpers our custom skulls use:
-
-| Cheat | What it does |
+| Page | Holds |
 |---|---|
-| `god` (god mode) | sets the body's cannot-take-damage flag; switching off clears it only on the units we set it on |
-| `infinite_ammo` | each magazine's reserve to its maximum, an energy weapon's charge to full, both grenade counts topped; reloads still happen |
-| `bottomless_clip` | each magazine's loaded rounds to its maximum, so no reloads (plasma heat still builds) |
-| `game_speed` | 0.1x, 0.25x, 0.5x, 1x, 1.5x, 2x or 4x game time, set the way the game's own set-speed helper sets it; a new map puts it back to 1 |
-| `fly` | flight through the game's own physics (walls still stop you); controls below |
-| `noclip` | the same flight through walls: the unit itself moves through geometry, by the game's own move before each tick; the body takes no damage while it is on |
-| `hide_hud` | the HUD hidden through the game's own HUD switch (the flag a script's HUD builtin sets); the game's last value goes back when off |
-| `ai_off` | the actors stand still: the AI globals' on byte (`[0x4f55d0]+0`, which `ai_update` checks and the script's `ai` switch writes) held at 0; the game's last value goes back when off |
-| `hidden` (Hidden from AI) | the AI disregards the local players while the actors keep fighting each other: the unit flag HaloScript's `ai_disregard` sets (bit `0x80` of the unit's long at `+0x134`, as `0x275160` sets it), held while on; switching off clears it only on the units we set it on |
+| [cheats.md](cheats.md) | every cheat and what it does, how a switch or action acts, fly and noclip, who may cheat, the differences from the debug build's Cheats menu |
 
-A cheat switched on at the main menu is kept and takes hold when a
-campaign or multiplayer game starts; until then `cheat.list` gives it a
-`pending` reason.
-
-### Fly and noclip
-
-Both read the player's own controls from the unit after the tick: the
-control flags (crouch, jump), the move stick (throttle) and the aiming
-vector. With either on:
-
-- **Move stick**: fly where you look. Forward follows the view, up and down
-  included, so look up and push forward to climb. Sideways stays level.
-- **Jump**: climb. **Crouch**: sink.
-- **Speed boost**: hold the stick all the way for half a second and the
-  speed ramps from 5 to 20 world units a second over the next second. Let
-  go and it drops back.
-- **Fly only, take off**: on the ground, a crouch press takes off (a lift
-  of 0.1 and a climb). No jump is needed.
-- **Fly only, land**: sink onto a floor with crouch held. Crouch still held
-  after landing does not take off again; a fresh press does. So with fly
-  on, crouching on the ground always takes off: switch fly off to
-  crouch-walk.
-- **Fly off in the air**: you drop, shielded from damage for three seconds.
-
-Noclip flies from the moment it is on, with no take-off. It holds a
-position of its own and, before each tick, moves the unit there with the
-game's own move (`object_set_position`, `0xb75a0`, its position alone), so
-the body, its physics, its pose and its place in the world go there, not
-only the view: nothing stops it. (A write of the body's position alone is
-undone by its physics at the next tick, and moves only the view.) A body
-something else moves between ticks (`sim.state.set`'s teleport,
-`profile.view`) is held where it lands.
-
-Turning noclip off hands the body back to the physics where it is. For
-three seconds after, the body is shielded and watched. If it does not
-move for half a second while airborne or while you push the stick (stuck
-in a wall), or falls 20 units, it is put back on the last floor the
-physics stood it on (where noclip began, if none since), with the same
-move before the next tick. With fly on too, turning noclip off leaves you
-flying, with walls again.
-
-Fly sets the body's velocity, the way our Acrophobia skull does. Noclip
-moves the unit with the game's move. Both act only on a biped on foot: in a vehicle, the
-vehicle moves you. The research points are in the module doc.
-
-### Who may cheat
-
-- **Off Xbox Live** (offline, split screen, System Link): anyone.
-- **On Live** (a local player signed in to our Live service): only the
-  gamertags on `cheats::policy::LIVE_ALLOWED` (today `afr`, matched
-  case-insensitively and trimmed). Every signed-in Live player on this
-  machine must be on it. Otherwise every cheat is refused with "cheats are
-  off on Xbox Live". The gamertags come from the Live client's signed-in
-  xuids, named from this machine's accounts file; a xuid it can't name
-  refuses.
-- **Whoever you are**, where a cheat would break the run:
-
-| Session | Refused | Allowed |
-|---|---|---|
-| lockstep run (`H2_LOCKSTEP`, input record or replay) | every cheat | none |
-| synchronous co-op (simulation world modes 2, 3) | all but `hide_hud`: only this machine's simulation would change, and the players would desync | `hide_hud` |
-| a networked game's guest (world mode 5) | all but `hide_hud`: the host's simulation decides | `hide_hud` |
-| a networked game's host (world mode 4) | `game_speed`: the guests' clocks would not follow | god, ammo, clip, fly, noclip and hidden on the host's own players; `hide_hud` |
-
-They act only in a campaign or multiplayer game, not on the main menu,
-where the menu says so on each row. When every cheat is refused, the menu
-shows "Cheats are off" with the
-reason and greys every row. A cheat refused on its own greys only its row,
-with its own reason. `cheat.set` answers `UNAVAILABLE` with the reason. If
-the session turns into one that refuses a cheat while it is on (someone
-else signs in to Live, a co-op session starts), it is switched off and
-undone.
-
-`h2 agent cheat.set '{"name":"noclip","value":true}'` does the same as the
-menu.
-
-Not built:
-
-- infinite plasma heat: the heat fields are not researched;
-- active camouflage, one-hit kills, teleport to the crosshair: each needs
-  more research, or calls into the game (ray casts)
-  that these cheats do not make yet;
-- kill all enemies: the only delete, `world.object.delete`, is an editor
-  edit that frees the object without telling the AI that owns it, so it is
-  not offered for an actor;
-- low gravity: our Low Gravity skull already owns the gravity constant, and
-  two writers would fight over it.
+The menu's Cheats, Player and Time pages are rows over `cheat.list` and
+`cheat.set`; the cheats themselves are in `crates/extensions/game-core/src/cheats.rs`.
 
 ## Adding an item
 
@@ -580,3 +551,7 @@ controller three ways. Run it while the buttons are held:
 - Switch BSP, Skip cutscene, Draw mode and the pass switches in a
   campaign level.
 - The cheat line at the bottom left, with the perf overlay off.
+- The menu's look in a running game: the font against the original's
+  (its metrics, shadow offset and blending were not read), the place and
+  scale at 1080p, 1440p and in a narrow window, and that every row, value
+  and caption reads on its bar while the selected bar pulses.

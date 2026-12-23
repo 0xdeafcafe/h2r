@@ -105,6 +105,7 @@ pub fn compare<R: Read + Seek>(
         ltmp,
         &scene.selected_clusters,
         &scene.objects,
+        input::mips,
     )?;
     let mut report = report::Report::new(
         map_name,

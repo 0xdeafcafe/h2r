@@ -20,6 +20,10 @@ use std::cmp::Ordering::{Equal, Greater};
 
 use guest_layout::entry::GuestCall;
 use sim_core::det::comiss;
+use sim_tags::generated::layout::{
+    JmadAnimationsEffectEvents as EffectEvent, JmadAnimationsSoundEvents as SoundEvent,
+    JmadEffectReferences as EffectRef, JmadSoundReferences as SoundRef,
+};
 
 use super::*;
 use crate::players_phases::{finish::CALLBACKS, slot};
@@ -27,6 +31,13 @@ use crate::players_phases::{finish::CALLBACKS, slot};
 /// The record's constant word `+0x10` in tables 1 and 3.
 const TAG: u32 = 0x0600_008a;
 const NONE: u32 = u32::MAX;
+
+/// Kind word in the callback record. Frame events use zero.
+#[derive(Clone, Copy)]
+enum ReferenceKind {
+    Sound = 1,
+    Effect = 2,
+}
 
 fn frame_float(frame: i16) -> u32 {
     f32::from(frame).to_bits()
@@ -110,12 +121,13 @@ pub async fn dispatch_events(
     let r16 = |at: u32| cx.read(|m| m.u16(at));
     let mut mask = 0u32;
 
-    // Table 1.
+    // Frame events also set the mask when no callback is installed.
     if playback & 0x80 == 0 {
-        let count = r32(element.wrapping_add(0x4c))? as i32;
+        let count = r32(Clip::FRAME_EVENTS_COUNT.at(element))? as i32;
         for i in 0..count.max(0) as u32 {
-            let entry = r32(element.wrapping_add(0x50))?.wrapping_add(i.wrapping_mul(4));
-            let (kind, frame) = (r16(entry)? as i16, r16(entry.wrapping_add(2))? as i16);
+            let entry = r32(Clip::FRAME_EVENTS.at(element))?.wrapping_add(i.wrapping_mul(FrameEvent::SIZE));
+            let kind = r16(FrameEvent::EVENT_TYPE.at(entry))? as i16;
+            let frame = r16(FrameEvent::FRAME.at(entry))? as i16;
             let float = frame_float(frame);
             if !within(float, lo, hi) {
                 continue;
@@ -128,56 +140,49 @@ pub async fn dispatch_events(
         }
     }
 
-    // Table 2.
-    if playback & 0x100 == 0 {
-        let count = r32(element.wrapping_add(0x54))? as i32;
-        for i in 0..count.max(0) as u32 {
-            let entry = r32(element.wrapping_add(0x58))?.wrapping_add(i.wrapping_mul(8));
-            let (index, frame) = (r16(entry)?, r16(entry.wrapping_add(2))? as i16);
-            let float = frame_float(frame);
-            if !within(float, lo, hi) || index == 0xffff {
-                continue;
-            }
-            let record = r32(owner.wrapping_add(0x18))?.wrapping_add((i32::from(index as i16) as u32).wrapping_mul(12));
-            if record == 0 {
-                continue;
-            }
-            let value = r32(record.wrapping_add(4))?;
-            if value == NONE || callback == 0 {
-                continue;
-            }
-            let flags = u32::from(r16(record.wrapping_add(8))?);
-            if !passes(flags, playback, start, end) {
-                continue;
-            }
-            let extra = r32(entry.wrapping_add(4))?;
-            deliver(cx, below, callback, context, event, float, [1, frame as u16], [value, NONE, flags, extra]).await?;
+    // Sound and effect events have the same dispatch rules. Each callback
+    // can replace either block, so read counts per table and pointers per row.
+    use ReferenceKind::{Effect, Sound};
+    for table in [Sound, Effect] {
+        let (disabled, count, entries, stride) = match table {
+            Sound => (0x100, Clip::SOUND_EVENTS_COUNT, Clip::SOUND_EVENTS, SoundEvent::SIZE),
+            Effect => (0x200, Clip::EFFECT_EVENTS_COUNT, Clip::EFFECT_EVENTS, EffectEvent::SIZE),
+        };
+        if playback & disabled != 0 {
+            continue;
         }
-    }
-
-    // Table 3.
-    if playback & 0x200 == 0 {
-        let count = r32(element.wrapping_add(0x5c))? as i32;
+        let count = r32(count.at(element))? as i32;
         for i in 0..count.max(0) as u32 {
-            let entry = r32(element.wrapping_add(0x60))?.wrapping_add(i.wrapping_mul(4));
-            let (index, frame) = (r16(entry)?, r16(entry.wrapping_add(2))? as i16);
-            let float = frame_float(frame);
-            if !within(float, lo, hi) || index == 0xffff {
+            let entry = r32(entries.at(element))?.wrapping_add(i.wrapping_mul(stride));
+            let (index, frame) = match table {
+                Sound => (r16(SoundEvent::SOUND.at(entry))?, r16(SoundEvent::FRAME.at(entry))?),
+                Effect => (r16(EffectEvent::EFFECT.at(entry))?, r16(EffectEvent::FRAME.at(entry))?),
+            };
+            let float = frame_float(frame as i16);
+            if !within(float, lo, hi) || index == u16::MAX {
                 continue;
             }
-            let record = r32(owner.wrapping_add(0x20))?.wrapping_add((i32::from(index as i16) as u32).wrapping_mul(12));
+            let (refs, size, datum, flags) = match table {
+                Sound => (Jmad::SOUND_REFERENCES, SoundRef::SIZE, SoundRef::SOUND, SoundRef::FLAGS),
+                Effect => (Jmad::EFFECT_REFERENCES, EffectRef::SIZE, EffectRef::EFFECT, EffectRef::FLAGS),
+            };
+            let record = r32(refs.at(owner))?.wrapping_add((index as i16 as u32).wrapping_mul(size));
             if record == 0 {
                 continue;
             }
-            let value = r32(record.wrapping_add(4))?;
+            let value = r32(datum.at(record))?;
             if value == NONE || callback == 0 {
                 continue;
             }
-            let flags = u32::from(r16(record.wrapping_add(8))?);
+            let flags = u32::from(r16(flags.at(record))?);
             if !passes(flags, playback, start, end) {
                 continue;
             }
-            deliver(cx, below, callback, context, event, float, [2, frame as u16], [value, NONE, flags, TAG]).await?;
+            let extra = match table {
+                Sound => r32(SoundEvent::MARKER_NAME.at(entry))?,
+                Effect => TAG,
+            };
+            deliver(cx, below, callback, context, event, float, [table as u16, frame], [value, NONE, flags, extra]).await?;
         }
     }
     Ok(mask as u16)

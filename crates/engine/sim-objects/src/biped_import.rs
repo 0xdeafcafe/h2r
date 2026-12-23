@@ -16,7 +16,12 @@
 
 use guest_layout::Datum;
 
+use sim_tags::generated::layout::Bipd;
+
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
+use crate::kinds::biped::BipedPart;
+use crate::object_core::ObjectCore;
 use crate::sse::Sse;
 use crate::unit_update::fx::Fx;
 
@@ -44,14 +49,14 @@ pub fn biped_import<H: GuestMem>(h: &mut H, e: u32, object: u32, name: u32, valu
 
     let v = match name {
         names::STATE => {
-            if h.read_u8(body.wrapping_add(0x3dc)) == 2 {
+            if h.field(kind_part(body), BipedPart::STATE) == 2 {
                 one
             } else {
                 zero
             }
         }
         names::FLAG => {
-            if h.read_u8(body.wrapping_add(0x39d)) == 0 {
+            if h.field(kind_part(body), BipedPart::TIMER_COUNTER) == 0 {
                 return eax;
             }
             // `de48e`: `xmm1` is `xmm0`, one.
@@ -59,12 +64,12 @@ pub fn biped_import<H: GuestMem>(h: &mut H, e: u32, object: u32, name: u32, valu
             return eax | 1;
         }
         names::SPEED => {
-            let scale = h.f32_at(def.wrapping_add(0x2dc));
+            let scale = h.field(def, Bipd::MAXIMUM_VELOCITY);
             if !x.above(scale, zero) {
                 return eax;
             }
             let v = speed(
-                [h.f32_at(body.wrapping_add(0x88)), h.f32_at(body.wrapping_add(0x8c)), h.f32_at(body.wrapping_add(0x90))],
+                [0, 1, 2].map(|i| h.element(body, ObjectCore::VELOCITY, i)),
                 scale,
             );
             h.put_f32(e.wrapping_add(4), v);

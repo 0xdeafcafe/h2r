@@ -26,6 +26,16 @@ impl Global {
 }
 
 crate::globals! { GLOBALS;
+    /// Layer selected for the current render list.
+    RENDER_LAYER @ 0x0046_7130; "docs/engine/engine/layer-draw.md";
+    /// Pointer to the active list of layer items.
+    RENDER_LIST @ 0x0046_7138; "docs/engine/engine/layer-draw.md";
+    /// Array of 0x20-byte geometry records indexed by the item argument.
+    RENDER_RECORDS @ 0x004b_a138; "docs/engine/native-render/world/native-world.md";
+    /// View fog block. Its first word selects the fog mode.
+    VIEW_FOG @ 0x0048_574c; "docs/engine/engine/layer-draw.md";
+    /// The low byte selects a combiner. Bytes 1 and 2 control fog and stencil.
+    RENDER_FLAGS @ 0x0048_5a74; "docs/engine/engine/layer-draw.md";
     /// Multiplayer engine state and its per-variant views (§3.7). Points
     /// at [`crate::game::GameEngine`].
     GAME_ENGINE @ 0x004e_9ae8; "docs/live/bots/bots.md";
@@ -197,6 +207,11 @@ crate::globals! { GLOBALS;
     ENGINE_TABLE @ 0x0055_e4d0; "docs/formats/rules/game-types-without-carriers.md";
     /// Slayer's engine vtable (51 slots); its object is `0x47fc80`.
     SLAYER_VTABLE @ 0x0045_c6d8; "docs/engine/notes/2026-11-21-engine-vtables.md";
+}
+
+/// Either fog flag enables layer 16 and disables the stencil during geometry draws.
+pub const fn fog_bytes_set(render_flags: u32) -> bool {
+    render_flags & 0x00ff_ff00 != 0
 }
 
 /// The global at `base`, if the table names one.

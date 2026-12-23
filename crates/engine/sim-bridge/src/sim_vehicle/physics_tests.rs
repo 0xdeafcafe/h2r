@@ -137,15 +137,15 @@ pub(super) fn regs() -> Regs {
     Regs { eax: 0x77, ecx: 0x1234, edx: 0x5678, ebx: 9, ebp: 10, esi: 11, edi: 12, ..Default::default() }
 }
 
-mod f2360_case {
+mod human_plane_case {
     use super::*;
-    use sim_objects::vehicle_physics::f2360::{FRAME_BYTES, addr as a};
+    use sim_objects::vehicle_physics::human_plane::{FRAME_BYTES, callee as a};
 
     async fn entry(cx: Cx) -> EntryResult {
         let e = cx.entry();
         let (object, buffer) = (cx.arg(0)?, cx.arg(1)?);
         let mut rt = Rt::new(&cx, e.esp);
-        vehicle_physics::f2360::f2360(&mut rt, e.esp, object, buffer).await;
+        vehicle_physics::human_plane::human_plane(&mut rt, e.esp, object, buffer).await;
         Ok(Ret::new(0, 8))
     }
 
@@ -164,12 +164,12 @@ mod f2360_case {
         fill_stack(&mut w, &mut rng, t);
         forces_frame(&mut w, &mut rng, below_solve(t - 0x18));
         let mut stubs = vec![
-            Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
+            Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::IMPORT_FRACTION, 0, 0, 0) },
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
-            Stub::new(a::INVERT, 0, 0, 0),
-            Stub::new(a::MULTIPLY, 1, 4, 0),
-            Stub::new(a::TRACE, 0, 0, 0),
-            Stub::new(a::ORIENT, 0, 0, 0),
+            Stub::new(a::MATRIX_INVERT, 0, 0, 0),
+            Stub::new(a::MATRIX_MULTIPLY, 1, 4, 0),
+            Stub::new(a::MATRIX_TO_QUATERNION, 0, 0, 0),
+            Stub::new(a::QUATERNION_TO_AXIS_ANGLE, 0, 0, 0),
         ];
         stubs.extend(solve_stubs(seed));
         let case = Case {
@@ -182,14 +182,14 @@ mod f2360_case {
             // caller's, which the typed kernel never sees.
             watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x400), (BUF, 0x400), (0x0055_eff4, 8)],
         };
-        check_masked(&format!("f2360 seed {seed}"), &case, &entry_fn, 0)
+        check_masked(&format!("human plane f2360 seed {seed}"), &case, &entry_fn, 0)
     }
 }
 
 #[test]
-fn the_typed_f2360_matches_the_lifted_one() {
+fn the_typed_human_plane_matches_the_lifted_one() {
     for seed in 1..=400 {
-        if !f2360_case::check(seed) {
+        if !human_plane_case::check(seed) {
             return;
         }
     }

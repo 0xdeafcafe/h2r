@@ -2,9 +2,7 @@
 //! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Rebuild at
 //! launch"; docs/games/h3/lighting.md, "The bundle"): which converted levels
 //! are installed, whether each one's import bundles are current, and the
-//! `h2 import halo3 --lightmaps-only` command that writes them again. Our
-//! bake of a converted level is fitted to the import, so the rebuild
-//! imports first and bakes after.
+//! `h2 import halo3 --lightmaps-only` command that writes them again.
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Arc;
@@ -46,21 +44,14 @@ impl ImportSource for Halo3Import {
         }
     }
 
-    fn import_args(&self, map: &str, disc: &Path, data: &Path) -> Vec<OsString> {
+    fn import_args(&self, map: &str, data: &Path) -> Vec<OsString> {
         let stem = split_map_name(map).map_or(map, |(_, s)| s);
+        // Let the Halo 3 importer locate its own disc and loose maps.
         ["import", "halo3", "--map", stem, "--lightmaps-only", "--data"]
             .map(OsString::from)
             .into_iter()
-            .chain([data.as_os_str().to_owned(), "--disc".into(), disc.as_os_str().to_owned()])
+            .chain([data.as_os_str().to_owned()])
             .collect()
-    }
-
-    /// The newest import bundle of the structure, by its state hash.
-    fn import_hash(&self, data: &Path, bsp: u16, structure_checksum: u32) -> Option<content_hash::Sha256> {
-        lm::of_structure(data, bsp, structure_checksum, Basis::Halo3)
-            .into_iter()
-            .find(|(_, m)| m.is_import())
-            .map(|(_, m)| m.state_hash)
     }
 }
 

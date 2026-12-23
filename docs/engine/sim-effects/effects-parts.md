@@ -159,7 +159,7 @@ What still bounds a count in the running game:
 | The header word `maximum_count` (`+0x20`) | `datum_new` `0x16b840`, which the lifted creators call: effect creation, the location maker `0x1785c0`, `LIGHT_CREATE` `0xc0350`, the system create `0x173fd0`, the particle birth `0x247950` and the emitter and location makers | nothing: the creators read the count from the header |
 | The handle's slot | 16 bits (`sim_world::Handle`; every lifted reader masks `and reg, 0FFFFh`) | no count past `0xffff` (`sim_objects::pool_setup::MAX_COUNT`): index `0xffff` under salt `0xffff` is the handle -1 |
 | The effect element's layout | 32 location heads at `+0x7c`, 16 owner pairs; read by offset in `0x178360`, `0x179fb0`, `0x178af0` | a wider element, with every lifted reader ported |
-| The lights' cluster table | `0x1cabc0` (called by `0xbffa0`): `0x800` bytes of heads at `[0x4e0310]` (`0x200` words, set to -1 by `0xc0040`) and the two reference arrays at `[0x4e0314]`, `[0x4e0318]` made by `0x296270` at their own sizes | the table ported with sizes from the light count |
+| The lights' cluster table | `0x1cabc0` (called by `0xbffa0`): `0x800` bytes of heads at `[0x4e0310]` (`0x200` words, set to -1 by `0xc0040`) and the two reference arrays at `[0x4e0314]`, `[0x4e0318]` made by `0x296270` at their own sizes | the lights' `cluster::Table::count` taken from the light count and its bytes planned like the arrays' (`partition_new` takes any count; the lights pass retail's `0x800`) |
 | The render's light gather | `0x31910` stops at 128 lights a list (`cmp dword ptr [esp+10h], 80h` at `0x319a6`) | a render cap, not a pool count: more lights exist, at most 128 are gathered per list |
 
 A scan of the 112 functions that name one of the seven globals found no
@@ -203,15 +203,21 @@ The kernels are `sim_effects::setup::{effects, particles}` and
 
 ```text
 per array, in retail's order
-  a = [[0x510c2c]](retail's bytes)        guest call: the allocator 0x124700
+  a = [[0x510c2c]](retail's bytes)        slot 0 read first: 0x124700 is
+                                           guest_layout::game_state::allocate,
+                                           any other slot a guest call
   at = outside slice, or a                 sim_objects::pool_setup::plan
   if at: header, data, bitmap at `count`   DatumArray::initialize_contiguous (0x16b5f0)
          [at+0x2a] |= 4                    the contiguous flag
   [global] = at
 0xbffa0 then
-  0xc arena bytes for [0x5107e8], byte +8 = 1
-  0x163ba0 (the size's CRC)                guest call
-  0x1cabc0(0x4e0310, "light", 0)           guest call, with an array
+  0xc arena bytes for [0x5107e8],          game_state::allocate_record: no
+  their size at [esp-4], 0x163ba0 (CRC)    rounding, the word in the frame
+  [0x5107e8] = them, byte +8 = 1
+  0x1cabc0(0x4e0310, "light", 0)           game_state::cluster::partition_new, with
+                                           an array: its 0x11c9c0 and 0x296270 are
+                                           guest calls only for another allocator
+                                           or an unmodelled format
 ```
 
 The arena always gives each array retail's bytes, so the game-state
@@ -251,7 +257,7 @@ sections decode only into tables of the capacity they were saved at.
 - The switch's arms, the record layout and the frame offsets: disassembly of `0x17a8a0`, `0xd6660`, `0x188dd0`, `0x259a0`, `0x259d0`, `0x1ca290` and `0x176e40` (`h2 disasm`).
 - The per-effect kernels: disassembly of `0x1794e0`, `0x179730`, `0x1774f0` and `0x1792b0` (`h2 disasm`).
 - `damage_parts_match_lifted` runs the lifted `0x17a8a0` on the interpreter over 64 seeded parts and compares the record it passes to `0xd6c80`, its place in the frame and the call's depth.
-- The initialisers: disassembly of `0x175b50`, `0x173de0`, `0xbffa0`, the allocator `0x124700` (vtable `0x453498`, set by `0x123b30`), `0x16b5f0` and `0x1cabc0` (`h2 disasm`). `sim_bridge::sim_pool_setup::tests` runs the lifted `0x175b50` (through its tail jump), `0x173de0` and `0xbffa0` against the typed entries over junk-filled arrays at retail's counts, with an allocation of 0 too; `counts_over_retail_go_outside_and_the_arena_keeps_retail_bytes` checks the outside layout on the typed side alone.
+- The initialisers: disassembly of `0x175b50`, `0x173de0`, `0xbffa0`, the allocator `0x124700` (vtable `0x453498`, set by `0x123b30`), `0x16b5f0` and `0x1cabc0` (`h2 disasm`). `sim_bridge::sim_pool_setup::tests` runs the lifted `0x175b50` (through its tail jump), `0x173de0` and `0xbffa0` against the typed entries over junk-filled arrays at retail's counts, with `0x124700`, `0x163ba0` and, in `the_light_cluster_table_is_what_the_lifted_one_makes`, `0x1cabc0` with `0x11c9c0` and `0x296270` running lifted against `guest_layout::game_state` over one block cursor, checksum register and CRC table, and an allocator of another vtable (a stub answering 0) called through its slot on both sides. On the typed side alone, `counts_over_retail_go_outside_and_the_arena_keeps_retail_bytes` checks the outside layout and the block's cursor and checksum, `another_allocator_is_called_through_its_slot` the dispatch, and `the_lights_take_the_block_and_its_checksum_in_rust` the lights' cursor, checksum and frame word.
 
 ## Not verified
 

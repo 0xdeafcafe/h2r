@@ -12,19 +12,45 @@
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use sim_tags::generated::layout::{Weap, WeapBarrels, WeapBarrelsFiringEffects, WeapTriggers};
 
 use super::NONE;
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE, ZERO};
+use crate::damage::guest::{GuestMem, IMAGE_ONE, IMAGE_ZERO};
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::weapon::part::{BarrelState, TriggerState, WeaponPart, barrel_state, trigger_state};
 
-/// `(eax: holder; stack: 1)`, the holder's notice of a trigger state (`c86e0`); `ret 4`.
-pub const TRIGGER_NOTICE: u32 = 0x000c_86e0;
-/// `(eax: effect, ecx: weapon; stack: instance, scale, extra) -> eax`; `ret 0c`, the effect start (typed, `WEAPON_START_EFFECT`).
-pub const START_EFFECT: u32 = 0x0010_39a0;
-/// `(stack: weapon, state, force) -> al`; `ret 0c`, the state setter (typed, `WEAPON_SET_STATE`).
-pub const SET_STATE: u32 = 0x0010_58b0;
-/// `[510c54]`: the pointer to the record whose word `+2` the third marker stores.
-pub const WORD_RECORD: u32 = 0x0051_0c54;
+/// The guest functions the state callees call.
+pub mod callee {
+    /// `(eax: holder; stack: 1)`, the holder's notice of a trigger state (`c86e0`); `ret 4`.
+    pub const TRIGGER_NOTICE: u32 = 0x000c_86e0;
+    /// `(eax: effect, ecx: weapon; stack: instance, scale, extra) -> eax`; `ret 0c`, the effect start (typed, `WEAPON_START_EFFECT`).
+    pub const START_EFFECT: u32 = 0x0010_39a0;
+    /// `(stack: weapon, state, force) -> al`; `ret 0c`, the state setter (typed, `WEAPON_SET_STATE`).
+    pub const SET_STATE: u32 = 0x0010_58b0;
+}
+
+/// The guest globals the state callees read.
+pub mod global {
+    /// `[510c54]`: the pointer to the record whose word `+2` the third marker stores.
+    pub const WORD_RECORD: u32 = 0x0051_0c54;
+}
+
+use callee::*;
+use global::*;
+
+/// [`WeaponPart::FLAGS`] bit 0: the weapon is in a holder's hand.
+const HELD: u32 = 1;
+/// [`WeapBarrels::FLAGS`] bit 4: the barrel's recovery sets its ejection
+/// fraction.
+const RECOVERY_FLASH: u32 = 1 << 4;
+/// The weapon states [`flash`] and [`reset`] test: the barrels' firing
+/// states, and the three [`reset`] leaves alone.
+const STATE_FIRST_BARREL: u32 = 3;
+const STATE_KEPT_FIRST: i32 = 7;
+const STATE_KEPT_LAST: i32 = 8;
+const STATE_KEPT_OTHER: i32 = 10;
 
 fn sext16(v: u32) -> u32 {
     i32::from(v as u16 as i16) as u32
@@ -33,18 +59,18 @@ fn sext16(v: u32) -> u32 {
 /// `103a90`: whether the trigger may fire; `al`.
 pub fn can_fire<H: GuestMem + ?Sized>(h: &H, weapon: u32, trigger: u32) -> u8 {
     let b = h.body(Datum(weapon));
-    let def = h.definition(h.read_u32(b));
-    let record = h.read_u32(def.wrapping_add(0x2cc)).wrapping_add(sext16(trigger) << 6);
+    let def = h.definition(h.field(b, ObjectCore::DEFINITION).0);
+    let record = h.field(def, Weap::TRIGGERS).wrapping_add(sext16(trigger).wrapping_mul(WeapTriggers::SIZE));
     let mut al = 1u8;
-    let barrel = h.read_u16(record.wrapping_add(0xa));
+    let barrel = h.field(record, WeapTriggers::SECONDARY_BARREL_INDEX) as u16;
     if barrel != 0xffff {
         let barrel = i32::from(barrel as i16);
-        if barrel < (h.read_u32(def.wrapping_add(0x2d0)) as i32) && h.read_u8(b.wrapping_add((barrel as u32).wrapping_mul(0x34)).wrapping_add(0x1a5)) != 0 {
+        if barrel < h.field(def, Weap::BARRELS_COUNT) && h.field(barrel_state(b, barrel as u32), BarrelState::STATE) != 0 {
             al = 0;
         }
     }
     // `comiss xmm0, [one]; jb`: below one (or unordered) keeps the answer.
-    if h.f32_at(b.wrapping_add(0x184)) >= h.f32_at(ONE) {
+    if h.field(kind_part(b), WeaponPart::AGE) >= h.f32_at(IMAGE_ONE) {
         al = 0;
     }
     al
@@ -55,11 +81,12 @@ pub fn can_fire<H: GuestMem + ?Sized>(h: &H, weapon: u32, trigger: u32) -> u8 {
 /// holder handle (none), which no caller reads.
 pub async fn mark_trigger<H: Callout>(h: &mut H, weapon: u32, trigger: u32, state: u8, with_word: bool) -> u32 {
     let b = h.body(Datum(weapon));
-    let holder = if h.read_u8(b.wrapping_add(0x12c)) & 1 != 0 { h.read_u32(b.wrapping_add(0x154)) } else { NONE };
+    let part = kind_part(b);
+    let holder = if h.field(part, WeaponPart::FLAGS) & HELD != 0 { h.field(part, WeaponPart::HOLDER) } else { NONE };
     let word = if with_word { h.read_u16(h.read_u32(WORD_RECORD).wrapping_add(2)) } else { 0 };
-    let record = b.wrapping_add(sext16(trigger).wrapping_mul(12));
-    h.write_u16(record.wrapping_add(0x20e), word);
-    h.write_u8(record.wrapping_add(0x20c), state);
+    let record = trigger_state(b, sext16(trigger));
+    h.set_field(record, TriggerState::DELAY, word);
+    h.set_field(record, TriggerState::STATE, state);
     if holder == NONE {
         return holder;
     }
@@ -69,17 +96,21 @@ pub async fn mark_trigger<H: Callout>(h: &mut H, weapon: u32, trigger: u32, stat
 /// `105740`: `eax` leaves as the body's address.
 pub fn flash<H: GuestMem + ?Sized>(h: &mut H, weapon: u32) -> u32 {
     let b = h.body(Datum(weapon));
-    let state = h.read_u32(b.wrapping_add(0x178)).wrapping_sub(3);
-    let def = h.definition(h.read_u32(b));
-    let block = h.read_u32(def.wrapping_add(0x2d4));
-    let (limit, flags, slot) = match state {
-        0 => (h.f32_at(block.wrapping_add(0x9c)), h.read_u32(block), 0x1b8),
-        1 => (h.f32_at(block.wrapping_add(0x188)), h.read_u32(block.wrapping_add(0xec)), 0x1ec),
+    let state = h.field(kind_part(b), WeaponPart::STATE) as u32;
+    let state = state.wrapping_sub(STATE_FIRST_BARREL);
+    let def = h.definition(h.field(b, ObjectCore::DEFINITION).0);
+    let block = h.field(def, Weap::BARRELS);
+    let barrel = match state {
+        0 | 1 => state,
         _ => return b,
     };
-    if limit > h.f32_at(ZERO) && (flags >> 4) & 1 != 0 {
-        let one = h.f32_at(ONE);
-        h.put_f32(b.wrapping_add(slot), one);
+    let record = block.wrapping_add(barrel.wrapping_mul(WeapBarrels::SIZE));
+    // The limit is read before the flags, as retail does.
+    let limit = h.field(record, WeapBarrels::EJECTION_PORT_RECOVERY_TIME);
+    let flags = h.field(record, WeapBarrels::FLAGS);
+    if limit > h.f32_at(IMAGE_ZERO) && flags & RECOVERY_FLASH != 0 {
+        let one = h.f32_at(IMAGE_ONE);
+        h.set_field(barrel_state(b, barrel), BarrelState::EJECTION, one);
     }
     b
 }
@@ -87,27 +118,26 @@ pub fn flash<H: GuestMem + ?Sized>(h: &mut H, weapon: u32) -> u32 {
 /// `105800`: `eax` is the state setter's, else the state read.
 pub async fn reset<H: Callout>(h: &mut H, weapon: u32) -> u32 {
     let b = h.body(Datum(weapon));
-    let current = h.read_u32(b.wrapping_add(0x178));
-    let state = current as i32;
-    if state < 7 || (state > 8 && state != 10) {
+    let state = h.field(kind_part(b), WeaponPart::STATE);
+    if state < STATE_KEPT_FIRST || (state > STATE_KEPT_LAST && state != STATE_KEPT_OTHER) {
         return h.call("weapon reset state 1058b0", GuestCall::new(SET_STATE).args([weapon, 0, 1])).await.eax;
     }
-    current
+    state as u32
 }
 
 /// `105840`: `eax` is the effect start's, else the last word read (the
 /// definition, the block or the effect).
 pub async fn idle_effect<H: Callout>(h: &mut H, weapon: u32) -> u32 {
     let b = h.body(Datum(weapon));
-    let def = h.definition(h.read_u32(b));
-    if (h.read_u32(def.wrapping_add(0x2d0)) as i32) <= 0 {
+    let def = h.definition(h.field(b, ObjectCore::DEFINITION).0);
+    if h.field(def, Weap::BARRELS_COUNT) <= 0 {
         return def;
     }
-    let block = h.read_u32(def.wrapping_add(0x2d4));
-    if (h.read_u32(block.wrapping_add(0xe4)) as i32) <= 0 {
+    let block = h.field(def, Weap::BARRELS);
+    if h.field(block, WeapBarrels::FIRING_EFFECTS_COUNT) <= 0 {
         return block;
     }
-    let effect = h.read_u32(h.read_u32(block.wrapping_add(0xe8)).wrapping_add(0x18));
+    let effect = h.field(h.field(block, WeapBarrels::FIRING_EFFECTS), WeapBarrelsFiringEffects::EMPTY_EFFECT).0;
     if effect == NONE {
         return effect;
     }

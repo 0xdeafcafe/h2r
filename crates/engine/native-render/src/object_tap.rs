@@ -56,6 +56,7 @@ pub struct DrawTap {
     pub stipple: bool,
 }
 
+#[cfg(feature = "gpu")]
 impl DrawTap {
     pub(crate) fn set_pixel(&mut self, pixel: &shaders::psh::PixelUniforms, missing_weight: bool) {
         let fitted = pixel.eye[3].is_sign_negative();

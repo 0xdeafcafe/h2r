@@ -35,11 +35,11 @@
 //!
 //! The bounds update `bdef0` uses the same host ([`crate::bounds::update`]).
 
-use guest_layout::datum::layout::DATA;
-use guest_layout::{Field, MAX_FIELD, Off, points};
+use guest_layout::datum::layout::{DATA, MAXIMUM_COUNT};
+use guest_layout::{Datum, Field, MAX_FIELD, ObjectHeader, Off, points};
 
 use crate::bounds::NodeMatrix;
-use crate::object_core::ObjectCore;
+use crate::object_core::{ObjectCore, PhysicsComponent};
 use crate::sse::Sse;
 
 /// The "no object" handle and the "no component" index.
@@ -58,7 +58,7 @@ pub mod addr {
     pub const ZERO_VECTOR: u32 = 0x0046_87a4;
     /// `[51e9b8]`: the physics components (`+44` their data, `0xa0` bytes
     /// each; `+18` the rigid body index, signed, below the count at `+74`).
-    pub const COMPONENTS: u32 = 0x0051_e9b8;
+    pub const COMPONENTS: u32 = guest_layout::points::PHYSICS_COMPONENTS.base;
     /// `1d09d0`, `1d0ad0` (`eax` index, `edx` record, `ecx` out; `ret`).
     pub const RIGID_LINEAR: u32 = 0x001d_09d0;
     pub const RIGID_ANGULAR: u32 = 0x001d_0ad0;
@@ -123,16 +123,6 @@ pub trait ObjectMemory {
     /// Writes `bytes` at `addr`.
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]);
 
-    fn read8(&self, addr: u32) -> u8 {
-        let mut b = [0u8; 1];
-        self.read_bytes(addr, &mut b);
-        b[0]
-    }
-    fn read16(&self, addr: u32) -> u16 {
-        let mut b = [0u8; 2];
-        self.read_bytes(addr, &mut b);
-        u16::from_le_bytes(b)
-    }
     fn read32(&self, addr: u32) -> u32 {
         let mut b = [0u8; 4];
         self.read_bytes(addr, &mut b);
@@ -161,19 +151,29 @@ pub trait ObjectMemory {
     /// not to write through a garbage handle.
     fn slot_in_range(&self, object: u32) -> bool {
         let array = self.read32(points::OBJECTS.base);
-        (object & 0xffff) < self.read32(array.wrapping_add(0x20))
+        u32::from(Datum(object).index()) < self.read32(array.wrapping_add(MAXIMUM_COUNT))
     }
     /// Where `object`'s body is in guest memory.
     fn body_addr(&self, object: u32) -> u32 {
         let array = self.read32(points::OBJECTS.base);
         let data = self.read32(array.wrapping_add(DATA));
-        self.read32(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8))
+        let header = data.wrapping_add(u32::from(Datum(object).index()) * ObjectHeader::SIZE);
+        self.read_field(header, ObjectHeader::BODY)
+    }
+    /// Resolve a component handle in the shared physics pool.
+    fn component_addr(&self, handle: u32) -> u32 {
+        let data = self.read32(self.read32(addr::COMPONENTS).wrapping_add(DATA));
+        PhysicsComponent::address(data, handle)
     }
     /// One field of `object`'s body.
     fn field<T: Field>(&self, object: u32, field: Off<T>) -> T {
+        self.read_field(self.body_addr(object), field)
+    }
+    /// Read a typed field from a body or definition already located in memory.
+    fn read_field<T: Field>(&self, base: u32, field: Off<T>) -> T {
         let mut b = [0u8; MAX_FIELD];
         let b = &mut b[..T::SIZE];
-        self.read_bytes(self.body_addr(object).wrapping_add(field.offset), b);
+        self.read_bytes(field.at(base), b);
         T::decode(b)
     }
     /// Sets one field of `object`'s body.
@@ -338,10 +338,9 @@ pub async fn root_velocity<H: TransformHost>(h: &mut H, object: u32, linear: u32
     }
     let component = h.field(root, ObjectCore::PHYSICS);
     if component != NONE {
-        let data = h.read32(h.read32(addr::COMPONENTS).wrapping_add(DATA));
-        let record = data.wrapping_add((component & 0xffff).wrapping_mul(0xa0));
-        let index = h.read8(record.wrapping_add(0x18)) as i8;
-        if index >= 0 && i32::from(index) < h.read32(record.wrapping_add(0x74)) as i32 {
+        let record = h.component_addr(component);
+        let index = h.read_field(record, PhysicsComponent::NAMED_BODY);
+        if index >= 0 && i32::from(index) < h.read_field(record, PhysicsComponent::COUNT) {
             let index = i32::from(index) as u32;
             let attached = h.field(root, MOVER_FLAGS) & 1 != 0;
             for (out, target) in [(linear, addr::RIGID_LINEAR), (angular, addr::RIGID_ANGULAR)] {

@@ -232,6 +232,19 @@ pub fn body_u32(cx: &crate::cx::AiCx, object: u32, off: u32) -> u32 {
 pub fn body_f32(cx: &crate::cx::AiCx, object: u32, off: u32) -> f32 {
     cx.obj(object).field(guest_layout::Off::<f32>::new(off))
 }
+
+/// An object's flags; bit 26 is set while it is attached to its parent.
+const OBJECT_FLAGS: u32 = 0x4;
+/// An object's parent.
+const OBJECT_PARENT: u32 = 0x14;
+
+/// `baf40` (`eax` an object): the object's root, walking up its parents while each is attached
+/// (flags bit 26): the first object that is not, or none. The walk is the one the biped update's
+/// entry runs (`sim_objects::biped_leaves::carrier`), here over the AI's object reads.
+pub fn object_get_root_object(cx: &crate::cx::AiCx, object: u32) -> u32 {
+    sim_objects::biped_leaves::carrier(object, |o| (body_u32(cx, o, OBJECT_FLAGS), body_u32(cx, o, OBJECT_PARENT)))
+}
+
 #[cfg(test)]
 mod free_slot_tests {
     use super::*;

@@ -19,22 +19,40 @@
 //! three-entry table by the slot's word `+8` being zero). `eax` leaves as
 //! the last callee left it, which no caller reads.
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::Datum;
+use sim_tags::generated::layout::{Weap, WeapMagazines};
 
 use super::NONE;
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
+use crate::weapon::part::{MagazineState, magazine_state};
 
 /// The pushes of the entry: `ecx`, `ebx`, `ebp`, `esi`, `edi`.
 pub const FRAME: u32 = 0x14;
-/// `[510c54]`: the clock record; its word `+2` is the tick rate.
-pub const CLOCK: u32 = 0x0051_0c54;
-/// `(ecx: code) -> eax`, the code's selector word.
-pub const CODE_SELECTOR: u32 = 0x0016_65c2;
-/// `(ecx: object; stack: selector word, mode) -> ax`, `ret 8`.
-pub const SELECTOR_TIME: u32 = 0x0016_85a6;
-/// `(ebx: object; stack: code)`, tells the owner of the slot's new code (`ret 4`).
-pub const NOTIFY: u32 = 0x0010_5fa0;
+
+/// The guest functions the installer calls.
+pub mod callee {
+    /// `(ecx: code) -> eax`, the code's selector word.
+    pub const CODE_SELECTOR: u32 = 0x0016_65c2;
+    /// `(ecx: object; stack: selector word, mode) -> ax`, `ret 8`.
+    pub const SELECTOR_TIME: u32 = 0x0016_85a6;
+    /// `(ebx: object; stack: code)`, tells the owner of the slot's new code (`ret 4`).
+    pub const NOTIFY: u32 = 0x0010_5fa0;
+}
+
+/// The guest globals the installer reads.
+pub mod global {
+    /// `[510c54]`: the clock record; its word `+2` is the tick rate.
+    pub const CLOCK: u32 = 0x0051_0c54;
+}
+
+use callee::*;
+use global::*;
+
+/// The clock record's tick rate word.
+const TICK_RATE: guest_layout::Off<i16> = guest_layout::Off::new(2);
 
 /// `105ba0`: the code of selector `selector` (1 to 3); `unarmed` is the
 /// slot's word `+8` being zero (`neg cl; sbb ecx, ecx` makes it `-1`).
@@ -75,18 +93,18 @@ pub async fn install_slot<H: Callout>(h: &mut H, entry_esp: u32, selector: u32, 
     let sel = selector as u16 as i16;
     let slot = i32::from(slot as u16 as i16);
     let body = h.body(Datum(object));
-    let record = body.wrapping_add(0x224).wrapping_add((slot as u32) << 4);
-    let def = h.definition(h.read_u32(body));
-    let entry = h.read_u32(def.wrapping_add(0x2c4)).wrapping_add((slot as u32).wrapping_mul(0x5c));
-    let unarmed = h.read_u16(record.wrapping_add(8)) == 0;
+    let record = magazine_state(body, slot as u32);
+    let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+    let entry = h.field(def, Weap::MAGAZINES).wrapping_add((slot as u32).wrapping_mul(WeapMagazines::SIZE));
+    let unarmed = h.field(record, MagazineState::ROUNDS_LOADED) == 0;
     let mut time = NONE;
     let mut handle = NONE;
     let mut told = NONE;
     match sel {
         0 | 4 | 5 => {}
         6 => {
-            let rate = i32::from(h.read_u16(h.read_u32(CLOCK).wrapping_add(2)) as i16);
-            time = fistp(rate as f32 * h.f32_at(entry.wrapping_add(0x18)));
+            let rate = i32::from(h.field(h.read_u32(CLOCK), TICK_RATE));
+            time = fistp(rate as f32 * h.field(entry, WeapMagazines::CHAMBER_TIME));
         }
         1..=3 => {
             told = code(sel, unarmed);
@@ -98,10 +116,10 @@ pub async fn install_slot<H: Callout>(h: &mut H, entry_esp: u32, selector: u32, 
         }
         s => panic!("trigger slot 105a80: selector {s} (retail's table has six)"),
     }
-    h.write_u16(record, sel as u16);
-    h.write_u16(record.wrapping_add(2), time as u16);
-    h.write_u16(record.wrapping_add(0x0c), handle as u16);
-    h.write_u16(record.wrapping_add(0x0e), handle as u16);
+    h.set_field(record, MagazineState::STATE, sel);
+    h.set_field(record, MagazineState::COUNTDOWN, time as i16);
+    h.set_field(record, MagazineState::HOLD, handle as i16);
+    h.set_field(record, MagazineState::HOLD_COPY, handle as i16);
     if told != NONE {
         h.call("slot notify 105fa0", GuestCall::new(NOTIFY).ebx(object).args([told])).await;
     }

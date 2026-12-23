@@ -167,7 +167,7 @@ impl CollisionMemory for Guest {
         // Readable, and physically contiguous across any page mappings it
         // crosses (the loader and the kernel map page by page).
         self.check(addr, len.max(1) as usize, Access::Read, 1).ok()?;
-        crate::glue::contiguous(self, addr, len as usize)
+        self.contiguous_physical(addr, len as usize)
     }
 
     fn writable(&self, addr: u32, len: u32) -> bool {

@@ -11,7 +11,7 @@ use super::lamp::PlacedLamp;
 type Rgb = [u8; 3];
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Triangle {
+pub(in crate::lighting) struct Triangle {
     pub position: [V3; 3],
     pub uv: [[f32; 2]; 3],
     pub chart: u32,

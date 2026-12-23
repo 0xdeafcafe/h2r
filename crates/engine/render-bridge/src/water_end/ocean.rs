@@ -14,7 +14,7 @@
 //! | pass `0x00131ed0`, `0x0003bd00` (bit 19) | Rust ([`reflection::pass`]): the sky drawn into `Game(0x15)` from the camera mirrored about the water's height |
 //! | alpha clear `0x0003c515` | `native_targets::cut_clear(0x10, 0x00ffffff, 0, 0)` on the bound target |
 //! | the draw state, the zeroed lighting `0x004c1a90`, shader begin `0x0001bbf0`, quads `0x0001c8a0(8, [geometry + 0x20], [geometry + 0x24])` | [`Device::draw`]: the native ocean program from the map over the frame's record ([`Draw`], `frame_scene::late::Ocean`), its registers `native_render::ocean_gpu::uniforms`; the quads and stream are the definition's section read from the map at the load (`native_render::load::OceanGeometry`), not the guest's copy |
-//! | stamps `0x0003bcb0` | Rust per image ([`stamps`], [`cache::stamp`]) |
+//! | stamps `0x0003bcb0` | Rust per image ([`stamp_images`], [`cache::stamp`]) |
 //!
 //! No device state of the draw is written: the stream record
 //! `0x0051f0f0`, the block at `0x004c1a90`, the shader cache
@@ -40,8 +40,16 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use engine::light_constants::Error as FloatError;
-use guest_layout::memory::{GuestMemory, MemFault};
 use engine::ocean_grid;
+use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::{TAG_ENTRIES_GLOBAL, entry_layout};
+use guest_layout::{TagEntry, View};
+use sim_tags::generated::layout::{
+    Bitm, BitmImages, PRTM, Prt3, Shad, ShadPostprocess, ShadPostprocessBitmaps, Spas, SpasPostprocess,
+    SpasPostprocessImplementations, Stem, StemPostprocess, StemPostprocessLayers, StemPostprocessLods,
+    StemPostprocessPasses,
+};
+use tags::shader::{IndexRange, OCEAN_LAYER};
 
 use super::{BSP, WATER_COUNT};
 use crate::native_targets::Host;
@@ -57,12 +65,12 @@ pub type Cause = &'static str;
 
 /// The tag table's pointer: entries of 16 bytes, the group at `+0`, the
 /// data at `+8`.
-pub const TAGS: u32 = 0x004e_3b44;
+pub const TAGS: u32 = TAG_ENTRIES_GLOBAL;
 /// The groups whose template is a virtual call (`0x00137bd0`, `[vtable +
 /// 0x28]`), and the static objects it picks for them (vtables
 /// `0x004535f0` and `0x00453598`).
-pub const GROUP_MTRP: u32 = 0x5052_544d;
-pub const GROUP_3TRP: u32 = 0x7072_7433;
+pub const GROUP_MTRP: u32 = u32::from_be_bytes(tags::shader::PRTM.0);
+pub const GROUP_3TRP: u32 = u32::from_be_bytes(tags::shader::PRT3.0);
 pub const OBJECT_3TRP: u32 = 0x0047_9868;
 pub const OBJECT_MTRP: u32 = 0x0047_9874;
 /// The definition's words: its shader and its geometry block info (the
@@ -190,10 +198,15 @@ fn word(mem: &dyn GuestMemory, at: u32) -> Result<u32, Cause> {
     mem.u32(at).map_err(unread)
 }
 
-/// Tag `index`'s data pointer (`index & 0xffff`).
-fn tag_data(mem: &dyn GuestMemory, index: u32) -> Result<u32, Cause> {
-    let table = word(mem, TAGS)?;
-    word(mem, table.wrapping_add((index & 0xffff) << 4).wrapping_add(8))
+/// The shader walk keeps the table in EDX across several lookups. Data
+/// uses the unsigned low word, even when the group lookup sign-extends it.
+fn tag_view<V: View>(mem: &dyn GuestMemory, table: u32, index: u32) -> Result<V, Cause> {
+    word(mem, entry_layout::data_field(table, index)).map(V::at)
+}
+
+fn shader_block(mem: &dyn GuestMemory, table: u32, index: u32) -> Result<ShadPostprocess, Cause> {
+    let shader = tag_view::<Shad>(mem, table, index)?;
+    word(mem, shader.addr_of(Shad::POSTPROCESS)).map(ShadPostprocess::at)
 }
 
 /// `0x0003bea0` (Code, `0x0003bea0..0x0003beff`): the frame's first call
@@ -231,67 +244,96 @@ fn first_copy(mem: &mut dyn GuestMemory, device: &dyn Device) -> Result<(), Caus
 /// `[vtable + 0x28]` gives the block: 3trp's (`0x002242a0`) its data's
 /// `+0x90`, MTRP's (`0x00224d70`) the `+0x24` of the shader its data's
 /// `+0x1c` names.
-pub fn template_block(mem: &mut dyn GuestMemory, index: u32) -> Result<u32, Cause> {
-    let table = word(&*mem, TAGS)?;
-    // `movsx ecx, ax`: the group by the signed index.
-    let group = word(&*mem, table.wrapping_add(((index as u16 as i16 as i32) << 4) as u32))?;
+fn template_block(mem: &mut dyn GuestMemory, index: u32) -> Result<(ShadPostprocess, u32), Cause> {
+    let table = word(mem, TAGS)?;
+    let slot = i32::from(index as i16) as u32;
+    let entry = TagEntry::at(table.wrapping_add(slot.wrapping_mul(TagEntry::SIZE)));
+    let group = word(mem, entry.addr_of(TagEntry::GROUP))?;
     let object = match group {
         GROUP_3TRP => OBJECT_3TRP,
         GROUP_MTRP => OBJECT_MTRP,
-        _ => return word(&*mem, tag_data(&*mem, index)?.wrapping_add(0x24)),
+        _ => return Ok((shader_block(mem, table, index)?, table)),
     };
-    let data = tag_data(&*mem, index)?;
+
+    // 0x2243a0 publishes the index before the data load, even if it faults.
+    let table = word(mem, TAGS)?;
     let unwritable = |_: MemFault| "unwritable";
     mem.set_u32(object.wrapping_add(4), index).map_err(unwritable)?;
+    let data = word(mem, entry_layout::data_field(table, index))?;
     mem.set_u32(object.wrapping_add(8), data).map_err(unwritable)?;
-    if group == GROUP_3TRP {
-        word(&*mem, data.wrapping_add(0x90))
+    let block = if group == GROUP_3TRP {
+        let particle = Prt3::at(data);
+        ShadPostprocess::at(word(mem, particle.addr_of(Prt3::POSTPROCESS))?)
     } else {
-        word(&*mem, tag_data(&*mem, word(&*mem, data.wrapping_add(0x1c))?)?.wrapping_add(0x24))
-    }
+        let model = PRTM::at(data);
+        let shader = word(mem, model.addr_of(PRTM::SHADER))?;
+        shader_block(mem, word(mem, TAGS)?, shader)?
+    };
+    // 0x3c477 reloads EDX only on the virtual path.
+    Ok((block, word(mem, TAGS)?))
 }
 
-/// The lookup from the shader `index` to its implementation's flags
-/// (`0x0003c439..0x0003c4d6`).
+/// The first LOD's ocean layer, first pass and first implementation
+/// (`0x0003c439..0x0003c4d6`). The guest uses only the packed range starts.
 pub fn shader(mem: &mut dyn GuestMemory, index: u32) -> Result<Shader, Cause> {
-    let block = template_block(mem, index)?;
-    let mem = &*mem;
-    let template = tag_data(mem, word(mem, block)?)?;
-    let c = word(mem, template.wrapping_add(0x5c))?;
-    let select = u32::from(mem.u16(word(mem, c.wrapping_add(4))?).map_err(unread)?) & 0x1ff;
-    let esi = word(mem, c.wrapping_add(0xc))?;
-    let options = word(mem, c.wrapping_add(0x14))?;
-    let option = u32::from(mem.u16(esi.wrapping_add(select * 2 + 6)).map_err(unread)?) & 0x1ff;
-    let implementation = word(mem, options.wrapping_add(option * 10 + 4))?;
-    let ecx = tag_data(mem, implementation)?;
-    let edx = word(mem, ecx.wrapping_add(0x20))?;
-    let p = word(mem, edx.wrapping_add(4))?;
-    Ok(Shader { index, word: word(mem, p.wrapping_add(0x100))?, flags: word(mem, p.wrapping_add(0x118))?, esi, ecx, edx })
+    let (block, table) = template_block(mem, index)?;
+    let template = tag_view::<Stem>(mem, table, word(mem, block.addr_of(ShadPostprocess::TEMPLATE))?)?;
+    let compiled = StemPostprocess::at(word(mem, template.addr_of(Stem::POSTPROCESS))?);
+    let lod = StemPostprocessLods::at(word(mem, compiled.addr_of(StemPostprocess::LODS))?);
+    let first = |at| mem.u16(at).map(|v| u32::from(IndexRange::decode(v).start)).map_err(unread);
+    let base = first(lod.addr_of(StemPostprocessLods::LAYERS))?;
+    let layers = word(mem, compiled.addr_of(StemPostprocess::LAYERS))?;
+    let passes = word(mem, compiled.addr_of(StemPostprocess::PASSES))?;
+    let offset = (base + OCEAN_LAYER as u32) * StemPostprocessLayers::SIZE;
+    let layer = StemPostprocessLayers::at(layers.wrapping_add(offset));
+    let offset = first(layer.addr_of(StemPostprocessLayers::PASSES))? * StemPostprocessPasses::SIZE;
+    let pass = StemPostprocessPasses::at(passes.wrapping_add(offset));
+    let tag = tag_view::<Spas>(mem, table, word(mem, pass.addr_of(StemPostprocessPasses::PASS))?)?;
+    let post = SpasPostprocess::at(word(mem, tag.addr_of(Spas::POSTPROCESS))?);
+    let implementation = SpasPostprocessImplementations::at(word(mem, post.addr_of(SpasPostprocess::IMPLEMENTATIONS))?);
+    Ok(Shader {
+        index,
+        word: word(mem, implementation.addr_of(SpasPostprocessImplementations::VERTEX_SHADER))?,
+        flags: word(mem, implementation.addr_of(SpasPostprocessImplementations::IMPLEMENTATION_FLAGS))?,
+        esi: layers,
+        ecx: tag.addr,
+        edx: post.addr,
+    })
 }
 
-/// The images the shader `index` stamps (`0x0003c5a9..0x0003c630`): each
-/// image of each bitmap of its block, and the bitmap count the loop ends
-/// on (signed, the guest's `jle`).
-pub fn stamps(mem: &dyn GuestMemory, index: u32) -> Result<(Vec<u32>, i32), Cause> {
-    let block = word(mem, tag_data(mem, index)?.wrapping_add(0x24))?;
-    let count = word(mem, block.wrapping_add(4))? as i32;
-    let mut out = Vec::new();
-    for i in 0..count.max(0) as u32 {
-        let elements = word(mem, block.wrapping_add(8))?;
-        let bitmap = word(mem, elements.wrapping_add(i * 0xc))?;
+/// Stamp in guest order (`0x3c5a9..0x3c630`). Both signed counts and
+/// both array addresses are live across calls to the texture cache.
+fn stamp_images(
+    mem: &mut dyn GuestMemory,
+    index: u32,
+    mut stamp: impl FnMut(&mut dyn GuestMemory, u32) -> Result<bool, Cause>,
+) -> Result<Ended, Cause> {
+    let block = shader_block(mem, word(mem, TAGS)?, index)?;
+    let mut i = 0i32;
+    loop {
+        let count = word(mem, block.addr_of(ShadPostprocess::BITMAPS_COUNT))?;
+        if i >= count as i32 {
+            return Ok(Ended { eax: (i as u32 & !0xff) | 1, ecx: count });
+        }
+        let elements = word(mem, block.addr_of(ShadPostprocess::BITMAPS))?;
+        let offset = (i as u32).wrapping_mul(ShadPostprocessBitmaps::SIZE);
+        let element = ShadPostprocessBitmaps::at(elements.wrapping_add(offset));
+        let bitmap = word(mem, element.addr_of(ShadPostprocessBitmaps::BITMAP))?;
+        i += 1;
         if bitmap == u32::MAX {
             continue;
         }
-        let data = tag_data(mem, bitmap)?;
-        let images = word(mem, data.wrapping_add(0x44))? as i32;
-        for n in 0..images.max(0) as u32 {
-            let image = word(mem, data.wrapping_add(0x48))?.wrapping_add(n * 0x74);
+        let data = tag_view::<Bitm>(mem, word(mem, TAGS)?, bitmap)?;
+        let mut n = 0i32;
+        while n < word(mem, data.addr_of(Bitm::IMAGES_COUNT))? as i32 {
+            let images = word(mem, data.addr_of(Bitm::IMAGES))?;
+            let image = images.wrapping_add((n as u32).wrapping_mul(BitmImages::SIZE));
             if image != 0 {
-                out.push(image);
+                stamp(mem, image)?;
             }
+            n += 1;
         }
     }
-    Ok((out, count))
 }
 
 /// The ocean of `definition`, the bound target's alpha cleared first when
@@ -367,12 +409,7 @@ fn stamps_then_return(mem: &mut dyn GuestMemory, definition: u32, ecx: u32) -> R
     if index == u32::MAX {
         return Ok(Ended { eax: (index & !0xff) | 1, ecx });
     }
-    let (images, count) = stamps(mem, index)?;
-    for image in images {
-        cache::stamp(mem, image)?;
-    }
-    let ended = count.max(0) as u32;
-    Ok(Ended { eax: (ended & !0xff) | 1, ecx: count as u32 })
+    stamp_images(mem, index, cache::stamp)
 }
 
 #[cfg(test)]

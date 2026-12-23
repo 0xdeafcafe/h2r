@@ -27,7 +27,8 @@
 use std::future::Future;
 
 use super::leaves;
-use super::part::{self, WeaponPart};
+use super::part::{self, TRIGGER_STATES, TriggerState, WeaponPart};
+use crate::kind_part::in_body;
 use crate::table::ObjectRecord;
 
 /// The words of the definition's magazine record (`0x5c` bytes at `+2c4`)
@@ -35,16 +36,18 @@ use crate::table::ObjectRecord;
 /// when the kernel asks, as retail does (a definition with no magazines has
 /// nothing to read past its array).
 pub mod magazine_at {
-    /// Byte `+0`: bit 0 empties the magazine before `102b90` fills it.
-    pub const FLAGS: u32 = 0x00;
-    /// Word `+a`: the rounds a magazine holds.
-    pub const CAPACITY: u32 = 0x0a;
-    /// Word `+14`: the rounds one fill adds, at most.
-    pub const PER_FILL: u32 = 0x14;
-    /// Dword `+38`: what `102a80` starts (`1039a0`'s `eax`).
-    pub const START_EFFECT: u32 = 0x38;
-    /// Dword `+48`: what `102cc0` starts.
-    pub const RELOAD_EFFECT: u32 = 0x48;
+    use sim_tags::generated::layout::WeapMagazines;
+
+    /// The flags; bit 0 empties the magazine before `102b90` fills it.
+    pub const FLAGS: u32 = WeapMagazines::FLAGS.offset;
+    /// The rounds a magazine holds (the tag's loaded maximum).
+    pub const CAPACITY: u32 = WeapMagazines::ROUNDS_LOADED_MAXIMUM.offset;
+    /// The rounds one fill adds, at most (the tag's rounds reloaded).
+    pub const PER_FILL: u32 = WeapMagazines::ROUNDS_RELOADED.offset;
+    /// What `102a80` starts (`1039a0`'s `eax`): the tag's reloading effect.
+    pub const START_EFFECT: u32 = WeapMagazines::RELOADING_EFFECT.offset;
+    /// What `102cc0` starts: the tag's chambering effect.
+    pub const RELOAD_EFFECT: u32 = WeapMagazines::CHAMBERING_EFFECT.offset;
 }
 
 /// What the writers read of the weapon's definition.
@@ -112,7 +115,7 @@ pub fn mark_barrel(
     let at = part::barrel(barrel, 4);
     let flags = body.weapon_at::<u8>(at);
     body.set_weapon_at::<u8>(at, flags | bit);
-    let state = body_address.wrapping_add(0x1a4).wrapping_add((barrel.wrapping_mul(part::BARREL_SIZE as i32)) as u32);
+    let state = part::barrel_state(body_address, barrel as u32);
     state & !0xff | 1
 }
 
@@ -226,7 +229,11 @@ pub async fn magazine_begin<H: WriterHost>(host: &mut H, body: &mut ObjectRecord
 /// `+178` are zero ([`leaves::idle`]).
 fn idle_of(body: &ObjectRecord) -> u32 {
     use super::Raw;
-    leaves::idle(body.b8(0x20c), body.b8(0x218), body.b32(0x178))
+    leaves::idle(
+        body.b8(TRIGGER_STATES + TriggerState::STATE.offset),
+        body.b8(TRIGGER_STATES + TriggerState::SIZE + TriggerState::STATE.offset),
+        body.b32(in_body(WeaponPart::STATE).offset),
+    )
 }
 
 #[cfg(test)]

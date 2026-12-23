@@ -4,7 +4,7 @@ The simulation's typed tag store: Rust structs generated from the tag definition
 
 ## Where it sits
 
-`rewrites` domain, guest-free. Depends on `sim-core`; dev-depends on `tags` (the generator). Used by `sim-objects` (`DefTable`) and `sim-bridge`.
+`rewrites` domain, guest-free. Depends on `sim-core`; dev-depends on `tags` (the generator). Used by `sim-objects` (`Def`, `GuestTags`) and `sim-bridge`.
 
 ## Layout
 

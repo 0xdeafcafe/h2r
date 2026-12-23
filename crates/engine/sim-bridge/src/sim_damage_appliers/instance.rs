@@ -124,6 +124,10 @@ fn low_f32(r: &Regs) -> f32 {
 }
 
 impl InstanceHost for InstanceCalls {
+    fn omnipotent(&self) -> bool {
+        sim_game::cheats::active().omnipotent
+    }
+
     fn read_u8(&self, at: u32) -> u8 {
         fault("read", at, self.cx.read(|m| m.u8(at)))
     }

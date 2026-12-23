@@ -8,6 +8,11 @@ candidates, and seeds callbacks supported by runtime-decoded pointer tables.
 The seeds live in `src/pointer_seeds.rs`; switch sizing remains in `lib.rs`.
 `analyze_with_pointer_seeds(&xbe, false)` reproduces the pre-seeding census.
 
+`analyze_with_entries(&xbe, &starts)` adds known entry points after
+ordinary discovery. Existing entries retain their evidence. The offline
+[CLI](../../../docs/apps/cli/zword.md#supply-known-function-starts) checks
+the image digest, file bounds and resulting instruction boundaries.
+
 For the six campaign systems, run the address-only TSV report:
 
 ```sh

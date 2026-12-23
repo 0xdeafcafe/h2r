@@ -52,6 +52,9 @@ level-store.workspace = true
 hs.workspace = true
 # The Grunt carry's machine (grunt_carry_glue.rs, sim_objects::biped::carry).
 sim-objects.workspace = true
+# The cheats a tick runs with, read by the ports that carry a cheat's branch
+# (cheats.rs enters the scope around the tick).
+sim-game.workspace = true
 coop = { path = "../../live/coop" }
 map.workspace = true
 # Our settings (setting_defs, the ui model).

@@ -218,6 +218,10 @@ struct Log {
     next_units: Vec<u32>,
     /// The units `reply_c` and `reply_d` were handed.
     reply_units: Vec<u32>,
+    /// The jetpack cheat the seams answer, and the entry flags (`+0`)
+    /// `reply_c` and `reply_d` were handed.
+    jetpack: bool,
+    reply_flags: Vec<u32>,
 }
 
 impl Log {
@@ -239,6 +243,10 @@ impl Log {
 
 impl BeforeSeams for Log {
     type Error = Infallible;
+
+    fn jetpack(&self) -> bool {
+        self.jetpack
+    }
 
     async fn prologue(&mut self, _: &mut Stores<'_>) -> Result<(), Infallible> {
         self.note("prologue");
@@ -295,10 +303,11 @@ impl BeforeSeams for Log {
         st: &mut Stores<'_>,
         p: Handle,
         unit: u32,
-        _: &mut Entry,
+        entry: &mut Entry,
     ) -> Result<(), Infallible> {
         self.note(format!("reply_c {}", p.index()));
         self.reply_units.push(unit);
+        self.reply_flags.push(entry.u32_at(0));
         self.change_unit(st, p);
         Ok(())
     }
@@ -307,10 +316,11 @@ impl BeforeSeams for Log {
         _: &mut Stores<'_>,
         p: Handle,
         unit: u32,
-        _: &mut Entry,
+        entry: &mut Entry,
     ) -> Result<(), Infallible> {
         self.note(format!("reply_d {}", p.index()));
         self.reply_units.push(unit);
+        self.reply_flags.push(entry.u32_at(0));
         Ok(())
     }
     async fn may_mark(&mut self, _: &mut Stores<'_>, p: Handle) -> Result<bool, Infallible> {
@@ -574,6 +584,36 @@ fn before_the_unit_path_reads_the_unit_again_for_each_reply() {
     assert_eq!(log.calls, ["prologue", "coop_walk", "user_entry 0", "reply_c 0", "reply_d 0"]);
     assert_eq!(log.reply_units, [0xe300_0007, u32::MAX]);
     assert_eq!(st.player(h).unwrap().u32_at(0x2c), u32::MAX);
+}
+
+/// The jetpack cheat on a unit path: the held pair (LT's grenade bit 26, RT's
+/// fire bit 16) becomes thrust before `14f6f0` makes bit 26 a press, so no
+/// reader sees a throw or a shot; a unit in a seat, or the cheat off, keeps
+/// retail's flags.
+#[test]
+fn before_the_jetpack_turns_both_triggers_into_thrust_before_any_reader() {
+    // One tick of the entry with flags `held`: what the replies were handed
+    // and the player's held flags (`+0x38`) after.
+    let run = |jetpack: bool, parent: u32| {
+        let mut ps = PlayersState::default();
+        let mut objects = ObjectTable::default();
+        let mut rng = Rng::new(7);
+        let unit = add_object(&mut objects, |b| {
+            b[0x134] = 1;
+            b[0x14..0x18].copy_from_slice(&parent.to_le_bytes());
+        });
+        let h = add_player(&mut ps, |p| p.set_u32(0x2c, unit.raw()));
+        let mut e = valid_entry();
+        e.set_u32(0, 0x0421_0040);
+        let env = Env { mask: 1, entries: entries_for(0, e), ..Env::default() };
+        let mut log = Log { jetpack, ..Log::default() };
+        let mut st = Stores::new(&mut ps, &mut objects, &mut rng);
+        block_on(before::run(&mut st, &env, &mut log)).unwrap();
+        (log.reply_flags, st.player(h).unwrap().u32_at(0x38))
+    };
+    assert_eq!(run(true, u32::MAX), (vec![0x440, 0x440], 0x40), "thrust, and nothing of LT held");
+    assert_eq!(run(true, 0xe300_0001), (vec![0x0421_0040; 2], 0x0400_0040), "in a seat");
+    assert_eq!(run(false, u32::MAX), (vec![0x0421_0040; 2], 0x0400_0040), "off: retail");
 }
 
 #[test]

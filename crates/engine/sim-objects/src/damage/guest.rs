@@ -3,17 +3,30 @@
 //! read and write: live guest memory by address, the object table and the
 //! tag table. One trait, so one live host serves all five kernels.
 
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
 
-/// `[0x45dbc0]`: `1.0`.
-pub const ONE: u32 = 0x0045_dbc0;
-/// `[0x45dbd8]`: `0.0`.
-pub const ZERO: u32 = 0x0045_dbd8;
-/// `[0x45dbdc]`: `1e-4`, the smallest sum that counts.
-pub const SMALL: u32 = 0x0045_dbdc;
+/// `[0x45dbc0]`: the image's `1.0` float constant.
+pub const IMAGE_ONE: u32 = 0x0045_dbc0;
+/// `[0x45dbd8]`: the image's `0.0` float constant.
+pub const IMAGE_ZERO: u32 = 0x0045_dbd8;
+/// `[0x45dbdc]`: the image's `1e-4` float constant, the smallest sum (or
+/// length) the kernels count as nonzero.
+pub const IMAGE_EPSILON: u32 = 0x0045_dbdc;
 /// The game-mode record's pointer; its byte `+0xc` is the mode and its
 /// dword `+8` the game type.
-pub const MODE_RECORD: u32 = 0x004e_6948;
+pub const GAME_MODE_RECORD: u32 = 0x004e_6948;
+/// [`IMAGE_ONE`] under its first name, for the kernels not yet renamed.
+pub const ONE: u32 = IMAGE_ONE;
+/// [`IMAGE_ZERO`] under its first name.
+pub const ZERO: u32 = IMAGE_ZERO;
+/// [`IMAGE_EPSILON`] under its first name.
+pub const SMALL: u32 = IMAGE_EPSILON;
+/// [`GAME_MODE_RECORD`] under its first name.
+pub const MODE_RECORD: u32 = GAME_MODE_RECORD;
+/// `[0x510c54]`: the tick rate's record.
+pub const TICK_RECORD: u32 = 0x0051_0c54;
+/// The tick rate record's word: ticks per second.
+pub const TICKS_PER_SECOND: Off<i16> = Off::new(2);
 /// The game mode in which the report's bit 0 is cleared and nothing is
 /// deleted.
 pub const MODE_SILENT: u8 = 4;
@@ -57,7 +70,7 @@ pub trait GuestMem {
     }
     /// The game mode byte, `[[0x4e6948] + 0xc]`.
     fn mode(&self) -> u8 {
-        self.read_u8(self.read_u32(MODE_RECORD).wrapping_add(0x0c))
+        self.read_u8(self.read_u32(GAME_MODE_RECORD).wrapping_add(0x0c))
     }
 }
 
@@ -95,10 +108,10 @@ pub mod fake {
     impl Mem {
         pub fn new() -> Self {
             let mut m = Mem { bytes: HashMap::new(), infos: HashMap::new(), lowest: u32::MAX };
-            m.put_f32(ONE, 1.0);
-            m.put_f32(ZERO, 0.0);
-            m.put_f32(SMALL, f32::from_bits(0x38d1_b717));
-            m.write_u32(MODE_RECORD, MODES);
+            m.put_f32(IMAGE_ONE, 1.0);
+            m.put_f32(IMAGE_ZERO, 0.0);
+            m.put_f32(IMAGE_EPSILON, f32::from_bits(0x38d1_b717));
+            m.write_u32(GAME_MODE_RECORD, MODES);
             m
         }
 

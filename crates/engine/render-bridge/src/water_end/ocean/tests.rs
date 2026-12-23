@@ -33,7 +33,7 @@ fn mem(flags: u32) -> FlatMemory {
     set(0x0050_6400 + 0xc, 0x0050_6600);
     set(0x0050_6400 + 0x14, 0x0050_6700);
     set(0x0050_6500, 0xfe03); // option select 3 (& 0x1ff)
-    set(0x0050_6600 + 3 * 2 + 6, 5);
+    set(0x0050_6600 + 3 * 2 + 6, 0xfe05); // option 5 (& 0x1ff)
     set(0x0050_6700 + 5 * 10 + 4, 0xabcd_0003);
     set(tag(3) + 8, 0x0050_6800);
     set(0x0050_6800 + 0x20, 0x0050_6900);
@@ -326,6 +326,48 @@ fn a_closed_gate_goes_to_the_stamps() {
     assert_eq!(end, Ended { eax: 0xffff_ff01, ecx: 0xecc });
 }
 
+fn stamps(mem: &mut dyn GuestMemory, index: u32) -> Result<(Vec<u32>, i32), Cause> {
+    let mut images = Vec::new();
+    let ended = stamp_images(mem, index, |_, image| {
+        images.push(image);
+        Ok(true)
+    })?;
+    Ok((images, ended.ecx as i32))
+}
+
+#[test]
+fn stamps_follow_live_counts_and_image_pointers_after_a_cache_miss() {
+    let mut m = mem(0);
+    m.set_u32(BITMAP + 0x44, 1).unwrap();
+    m.set_u32(BLOCK + 4, 2).unwrap();
+    let mut seen = Vec::new();
+    let ended = stamp_images(&mut m, SHADER_TAG, |mem, image| {
+        seen.push(image);
+        // The first stamp exposes a second image in another array,
+        // but the outer loop has no second bitmap left.
+        mem.set_u32(BITMAP + 0x44, 2).unwrap();
+        mem.set_u32(BITMAP + 0x48, IMAGES + 0x400).unwrap();
+        mem.set_u32(BLOCK + 4, 0).unwrap();
+        Ok(false)
+    });
+    assert_eq!(seen, [IMAGES, IMAGES + 0x400 + 0x74]);
+    assert_eq!(ended, Ok(Ended { eax: 1, ecx: 0 }));
+}
+
+#[test]
+fn a_stamp_fault_precedes_an_unreadable_next_bitmap() {
+    let mut m = mem(0);
+    let last = m.base + m.bytes.len() as u32 - 4;
+    m.set_u32(BLOCK + 4, 2).unwrap();
+    m.set_u32(BLOCK + 8, last).unwrap();
+    m.set_u32(last, 4).unwrap();
+    let result = stamp_images(&mut m, SHADER_TAG, |_, image| {
+        assert_eq!(image, IMAGES);
+        Err("unwritable")
+    });
+    assert_eq!(result, Err("unwritable"));
+}
+
 /// A bitmap index of -1 and a null image array are skipped as the guest
 /// skips them.
 #[test]
@@ -333,11 +375,53 @@ fn the_stamps_skip_what_the_guest_skips() {
     let mut m = mem(0);
     m.set_u32(BLOCK + 4, 2).unwrap();
     m.set_u32(0x0050_6200 + 0xc, u32::MAX).unwrap();
-    let (s, count) = stamps(&m, SHADER_TAG).unwrap();
+    let (s, count) = stamps(&mut m, SHADER_TAG).unwrap();
     assert_eq!((s.len(), count), (2, 2));
     m.set_u32(BITMAP + 0x48, 0).unwrap();
     // Image 0 of a null array is null; image 1 is not.
-    assert_eq!(stamps(&m, SHADER_TAG).unwrap().0, vec![0x74]);
+    assert_eq!(stamps(&mut m, SHADER_TAG).unwrap().0, vec![0x74]);
+}
+
+#[test]
+fn negative_stamp_counts_skip_the_array_pointer_read() {
+    let mut m = mem(0);
+    // End each record just after the count. Its array pointer would fault.
+    let end = m.base + m.bytes.len() as u32;
+    m.set_u32(TABLE + 4 * 16 + 8, end - 0x48).unwrap();
+    m.set_u32(end - 4, (-2i32) as u32).unwrap();
+    assert_eq!(stamps(&mut m, SHADER_TAG), Ok((vec![], 1)));
+
+    m.set_u32(0x0050_6000 + 0x24, end - 8).unwrap();
+    assert_eq!(stamps(&mut m, SHADER_TAG), Ok((vec![], -2)));
+    assert_eq!(run_seen(&mut m, false, false).1, Ended { eax: 1, ecx: (-2i32) as u32 });
+}
+
+#[test]
+fn particle_group_uses_the_signed_slot_and_data_the_unsigned_slot() {
+    let mut m = mem(0);
+    let index = 0xabcd_8000;
+    let table = 0x004e_0000;
+    m.set_u32(TAGS, table).unwrap();
+    m.set_u32(table - 0x8000 * 16, GROUP_3TRP).unwrap();
+    m.set_u32(table + 0x8000 * 16 + 8, 0x0050_6000).unwrap();
+    m.set_u32(0x0050_6000 + 0x90, BLOCK).unwrap();
+    assert_eq!(template_block(&mut m, index), Ok((ShadPostprocess::at(BLOCK), table)));
+    assert_eq!(m.u32(OBJECT_3TRP + 4).unwrap(), index);
+}
+
+#[test]
+fn particle_index_is_published_before_a_faulting_data_read() {
+    // At 0x2243aa the object gets the new index. The load at 0x2243b5
+    // faults here, leaving the old data pointer intact.
+    let mut m = mem(0);
+    let index = 0x1234_8000;
+    let table = m.base + m.bytes.len() as u32 - 0x8000 * 16;
+    m.set_u32(TAGS, table).unwrap();
+    m.set_u32(table - 0x8000 * 16, GROUP_MTRP).unwrap();
+    m.set_u32(OBJECT_MTRP + 8, BITMAP).unwrap();
+    assert_eq!(template_block(&mut m, index), Err("unread"));
+    assert_eq!(m.u32(OBJECT_MTRP + 4).unwrap(), index);
+    assert_eq!(m.u32(OBJECT_MTRP + 8).unwrap(), BITMAP);
 }
 
 /// An `MTRP` or `3trp` shader's template comes through its group's
@@ -372,3 +456,4 @@ fn unmade_steps_are_named() {
 }
 
 mod reflection;
+mod retail;

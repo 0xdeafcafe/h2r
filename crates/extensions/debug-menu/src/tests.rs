@@ -305,10 +305,14 @@ fn the_first_page_lists_the_sections_and_back_closes() {
     assert_eq!(
         titles,
         [
-            "Player", "World", "Game", "Time", "View", "Perf", "Settings", "Dev"
+            "Cheats", "Player", "World", "Game", "Time", "View", "Perf", "Settings", "Dev"
         ]
     );
-    go(&s, &[Nav::Down, Nav::Down, Nav::Select]);
+    // Down to Game, wherever the first page puts it.
+    let game = titles.iter().position(|t| t == "Game").unwrap();
+    let mut downs = vec![Nav::Down; game];
+    downs.push(Nav::Select);
+    go(&s, &downs);
     assert_eq!(
         s.lock().menu.current().map(|x| x.id.clone()),
         Some("game".into())
@@ -322,21 +326,59 @@ fn the_first_page_lists_the_sections_and_back_closes() {
         .into_iter()
         .filter(|a| !matches!(a, Action::Call(_)))
         .collect();
-    assert_eq!(
-        log,
-        vec![
-            Action::Open,
-            Action::Move(1),
-            Action::Move(2),
-            Action::Enter("game".into()),
-            Action::Back,
-            Action::Move(1),
-            Action::Close,
-        ]
-    );
+    let mut want = vec![Action::Open];
+    want.extend((1..=game).map(Action::Move));
+    want.extend([Action::Enter("game".into()), Action::Back, Action::Move(game - 1), Action::Close]);
+    assert_eq!(log, want);
     // Reopens where it was.
     s.key(Key::Toggle);
-    assert_eq!(s.lock().menu.cursor(), 1);
+    assert_eq!(s.lock().menu.cursor(), game - 1);
+}
+
+#[test]
+fn the_cheats_page_is_first_and_opens_drop_objects_and_its_submenus() {
+    let (s, fake) = menu();
+    s.key(Key::Toggle);
+    assert_eq!(rows(&s)[0].label, "Cheats");
+    go(&s, &[Nav::Select]);
+    assert_eq!(s.lock().menu.current().map(|x| x.id.clone()), Some("cheats".into()));
+    let labels: Vec<String> = rows(&s).iter().map(|r| r.label.clone()).collect();
+    assert_eq!(
+        labels[..9],
+        [
+            "teleport to camera",
+            "deathless player",
+            "infinite ammo",
+            "bottomless clip",
+            "bump possession",
+            "jetpack",
+            "medusa",
+            "active camouflage",
+            "Drop Objects",
+        ]
+    );
+    // A cheat this game does not list keeps its place, greyed, and sends nothing.
+    assert_eq!(row(&s, "teleport to camera").disabled.as_deref(), Some("this game does not offer this cheat"));
+    to(&s, "teleport to camera");
+    go(&s, &[Nav::Select]);
+    assert!(fake.writes().is_empty(), "{:?}", fake.writes());
+    // Deathless player is the god cheat, a switch.
+    to(&s, "deathless player");
+    go(&s, &[Nav::Select]);
+    assert_eq!(row(&s, "deathless player").value, json!(true));
+    assert_eq!(fake.writes(), vec![Call::new("cheat.set", json!({"name": "god", "value": true}))]);
+    to(&s, "Drop Objects");
+    go(&s, &[Nav::Select]);
+    assert_eq!(s.lock().menu.current().map(|x| x.id.clone()), Some("cheats/drop".into()));
+    let subs: Vec<String> = rows(&s).iter().map(|r| r.label.clone()).collect();
+    assert_eq!(
+        subs,
+        ["Human Weapons", "Covenant Weapons", "Sentinel Weapons", "Human Vehicles", "Covenant Vehicles", "Bipeds", "Misc"]
+    );
+    go(&s, &[Nav::Select]);
+    assert_eq!(s.lock().menu.current().map(|x| x.id.clone()), Some("cheats/drop/human_weapons".into()));
+    go(&s, &[Nav::Back, Nav::Back]);
+    assert_eq!(s.lock().menu.current().map(|x| x.id.clone()), Some("cheats".into()));
 }
 
 #[test]
@@ -932,15 +974,16 @@ fn chevrons_sit_in_one_column_by_the_labels() {
         .iter()
         .filter(|l| matches!(l.tone, Tone::Normal | Tone::Selected))
         .collect();
-    assert_eq!(pages.len(), 8, "{l:?}");
+    assert_eq!(pages.len(), 9, "{l:?}");
     // The longest label is "Settings" (8): every chevron two columns
     // after it, behind the two-column cursor mark.
     for p in &pages {
         assert!(p.text.ends_with('>'), "{p:?}");
         assert_eq!(p.text.chars().count(), 2 + 8 + 2 + 1, "{p:?}");
     }
-    assert_eq!(pages[0].text, "> Player    >");
-    assert_eq!(pages[6].text, "  Settings  >");
+    assert_eq!(pages[0].text, "> Cheats    >");
+    assert_eq!(pages[1].text, "  Player    >");
+    assert_eq!(pages[7].text, "  Settings  >");
 }
 
 #[test]
@@ -977,10 +1020,14 @@ fn the_windows_notices_go_inside_the_open_menu_above_the_controls() {
         Line {
             text: "Full-speed ready. Restart from debug menu > Game > Game code.".into(),
             tone: Tone::Done,
+            row: None,
+            look: None,
         },
         Line {
             text: "Editor \u{b7} edits blocked\nreopen the map".into(),
             tone: Tone::Error,
+            row: None,
+            look: None,
         },
     ];
     assert!(s.lines_with(&notices).is_none(), "closed: the window draws them");
@@ -1001,6 +1048,8 @@ fn the_windows_notices_go_inside_the_open_menu_above_the_controls() {
     let long = [Line {
         text: "word ".repeat(100),
         tone: Tone::Hint,
+        row: None,
+        look: None,
     }];
     let l = s.lines_with(&long).unwrap();
     assert_eq!(l.iter().filter(|l| l.text.starts_with("word")).count(), 3);

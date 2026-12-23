@@ -82,14 +82,16 @@ impl GuestMemory for Fake {
     }
 }
 
-impl WalkHost for Fake {
-    fn batch_reads(&self) -> bool {
-        !self.single_step
-    }
-
+impl WalkRead for Fake {
     fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T {
         self.read_batches.set(self.read_batches.get() + 1);
         visit(self)
+    }
+}
+
+impl WalkHost for Fake {
+    fn batch_reads(&self) -> bool {
+        !self.single_step
     }
 
     fn set_u8(&mut self, at: u32, v: u8) {
@@ -127,6 +129,9 @@ impl WalkHost for Fake {
     fn deleted(&mut self, handle: u32, _header: u32) {
         self.log.push(format!("deleted {handle:#x}"));
     }
+}
+
+impl TypeHost for Fake {
     async fn type_slot(&mut self, target: u32, object: u32) -> u32 {
         self.log.push(format!("slot {target:#x} {object:#x}"));
         target & 0xf0

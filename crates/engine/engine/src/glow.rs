@@ -33,7 +33,7 @@ pub const PSDEF: u32 = 0x0048_4f68;
 pub const PSDEF_WORDS: usize = 60;
 /// A byte the combiners read (`0x00485a74`): set, they take the second
 /// form of two words.
-pub const COMBINER_BYTE: u32 = 0x0048_5a74;
+pub const COMBINER_BYTE: u32 = guest_layout::global::RENDER_FLAGS.base;
 /// Image constants.
 pub mod constant {
     pub const ONE: u32 = 0x0045_dbc0;

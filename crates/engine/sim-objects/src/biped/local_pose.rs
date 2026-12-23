@@ -23,11 +23,12 @@
 //! | `141590` | `ecx` the matrix, `eax` the out | | the inverse |
 //! | `142a60` | `ecx` the parent, `edx` the child | the out; `ret 4` | `parent ∘ child` |
 
-use guest_layout::Off;
+use sim_tags::generated::layout::{Hlmt, HlmtNodes, Obje};
 use x87::abi::arith_op;
 
 use super::{BipedHost, NONE};
 use crate::ObjectCore;
+use crate::kinds::biped::tail;
 use crate::projectile_hit::fpu::Fpu;
 use crate::sse::Sse;
 
@@ -168,26 +169,26 @@ pub async fn local_pose<H: BipedHost + FrameHost>(h: &mut H, object: u32, mask: 
     let (b112, b116, b110, flags, scale, parent_handle, parent_node, def_datum) = {
         let r = h.rec(object);
         (
-            r.field(Off::<i16>::new(0x112)),
-            r.field(Off::<i16>::new(0x116)),
-            r.field(Off::<i16>::new(0x110)),
-            r.field(Off::<u32>::new(4)),
-            r.field(Off::<u32>::new(0xa0)),
-            r.field(Off::<u32>::new(0x14)),
-            r.field(Off::<u8>::new(0x18)) as i8,
+            r.field(tail::NODE_WORD) as i16,
+            r.field(ObjectCore::NODES_OFFSET),
+            r.field(tail::ORIENTATION_BYTES) as i16,
+            r.field(ObjectCore::BODY_FLAGS),
+            r.field(ObjectCore::SCALE).to_bits(),
+            r.field(ObjectCore::PARENT).raw(),
+            r.field(ObjectCore::PARENT_NODE),
             r.field(ObjectCore::DEFINITION).raw(),
         )
     };
     if b112 == -1 {
         return;
     }
-    let definition = h.tag_data(def_datum);
-    let model = h.read32(definition.wrapping_add(0x38));
+    let definition = super::tag_view::<Obje>(h, def_datum);
+    let model = h.read32(definition.addr_of(Obje::MODEL));
     if model == NONE {
         return;
     }
-    let model_def = h.tag_data(model);
-    if h.read32(model_def.wrapping_add(4)) == NONE {
+    let model_def = super::tag_view::<Hlmt>(h, model);
+    if h.read32(model_def.addr_of(Hlmt::RENDER_MODEL)) == NONE {
         return;
     }
     // `movsx ecx, word [+110]; shr ecx, 5`: a logical shift of the
@@ -198,7 +199,7 @@ pub async fn local_pose<H: BipedHost + FrameHost>(h: &mut H, object: u32, mask: 
     let (parent, mirrored) = if parent_handle != NONE {
         let (addr, node_array, parent_flags) = {
             let p = h.rec(parent_handle);
-            (h.body_addr(parent_handle), p.field(Off::<i16>::new(0x116)), p.field(Off::<u32>::new(4)))
+            (h.body_addr(parent_handle), p.field(ObjectCore::NODES_OFFSET), p.field(ObjectCore::BODY_FLAGS))
         };
         (node_matrix_addr(addr, node_array, i16::from(parent_node)), parent_flags >> 10 & 1 != 0)
     } else {
@@ -209,7 +210,7 @@ pub async fn local_pose<H: BipedHost + FrameHost>(h: &mut H, object: u32, mask: 
     let m2 = h.invert_frame(m1).await;
     let nodes = b116 as isize as usize;
     let poses = b112 as isize as usize;
-    let block = h.read32(model_def.wrapping_add(0x7c));
+    let block = h.read32(model_def.addr_of(Hlmt::NODES));
     for i in 0..count.max(0) as u32 {
         if mask != 0 {
             let word = h.read32(mask.wrapping_add(4 * (i >> 5)));
@@ -217,8 +218,8 @@ pub async fn local_pose<H: BipedHost + FrameHost>(h: &mut H, object: u32, mask: 
                 continue;
             }
         }
-        let record = block.wrapping_add(0x5c * i);
-        let parent_index = i32::from(h.read16(record.wrapping_add(4)) as i16);
+        let record = HlmtNodes::at(block.wrapping_add(HlmtNodes::SIZE * i));
+        let parent_index = i32::from(h.read16(record.addr_of(HlmtNodes::PARENT_INDEX)) as i16);
         let node = frame_at(&h.rec(object).body, nodes + 0x34 * i as usize, "node matrix");
         let inverse = if parent_index != -1 {
             let at = nodes.wrapping_add((parent_index.wrapping_mul(0x34)) as usize);

@@ -9,9 +9,10 @@
 //! the guest functions a system still needs; the live host is
 //! `sim_bridge::sim_biped`.
 
-use guest_layout::{Field, Off, points};
+use guest_layout::tags::entry_layout;
+use guest_layout::{Field, Off, View, points};
 
-use crate::{ObjectRecord, ObjectTable};
+use crate::{ObjectCore, ObjectRecord, ObjectTable};
 
 pub mod actions;
 pub mod airborne;
@@ -43,6 +44,16 @@ pub mod step_host;
 pub mod turn;
 pub mod update;
 pub mod walk;
+
+/// Keep the guest address across callouts and load fields only as needed.
+fn tag_view<V: View>(host: &impl BipedHost, datum: u32) -> V {
+    let tags = host.read32(points::TAG_ENTRIES.base);
+    V::at(host.read32(entry_layout::data_field(tags, datum)))
+}
+
+fn object_definition<V: View>(host: &impl BipedHost, object: u32) -> V {
+    tag_view(host, core(host, object, ObjectCore::DEFINITION).raw())
+}
 
 /// A field of `object`'s body, by its offset from the body's start (a core,
 /// unit or tail offset).
@@ -108,11 +119,6 @@ pub trait BipedHost {
     fn body_addr(&self, object: u32) -> u32 {
         self.rec(object).body_addr
     }
-    /// A tag's data (`[[tags] + (datum & ffff) * 16 + 8]`).
-    fn tag_data(&self, datum: u32) -> u32 {
-        let tags = self.read32(points::TAG_ENTRIES.base);
-        self.read32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
-    }
 
     /// An action callback of the action table (`e6830`): `ecx` the object,
     /// `(object, index)` on the stack; its `al`.
@@ -164,6 +170,25 @@ pub trait BipedHost {
     async fn contact_notice(&mut self, object: u32, contact: u32);
     /// `1fb6f0`: stack: the object; `al`.
     async fn contact_target(&mut self, object: u32) -> bool;
+
+    /// The classic jetpack cheat in force for this tick
+    /// (`sim_game::cheats`): a player's biped flies on the controls' thrust
+    /// bit ([`post::jetpack::THRUST`]) and sinks slowly with crouch held.
+    /// Off unless the live host runs a cheating tick, so retail by default.
+    fn jetpack(&self) -> bool {
+        false
+    }
+    /// The classic super jump cheat in force for this tick: a player's
+    /// jump is [`jump::SUPER_JUMP`] times as fast. Off by default.
+    fn super_jump(&self) -> bool {
+        false
+    }
+    /// The biped `object` has pushed `contact` past `[45dc68]` seconds (`e2fa0`'s bump), just
+    /// before its counter is set back to `counter` (minus the ticks of `[45dbbc]` seconds).
+    /// Retail does nothing here; the original's debug build gave the biped's player the contact
+    /// there under its bump possession cheat, and set a biped so taken to the same `counter`,
+    /// which a host that runs the cheats does (`sim_game::cheats`).
+    async fn contact_bumped(&mut self, _object: u32, _contact: u32, _counter: u8) {}
 
     /// `bytes` of the guest's stack below the update's own frame, kept until
     /// the entry returns as retail's locals are, and the address of its
@@ -555,6 +580,13 @@ pub(crate) mod fake {
         pub(crate) boxes: Option<Vec<([f32; 3], [f32; 3])>>,
         /// The hulls the fake's collision world holds.
         pub(crate) hulls: Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>>,
+        /// The classic cheats the fake's tick runs with.
+        pub(crate) jetpack: bool,
+        pub(crate) super_jump: bool,
+        /// What `contact_accepts` answers.
+        pub(crate) accepts: u32,
+        /// The bumps `contact_bumped` was told of: the biped, its contact, the counter.
+        pub(crate) bumped: Vec<(u32, u32, u8)>,
     }
 
     impl Fake {
@@ -680,11 +712,20 @@ pub(crate) mod fake {
             false
         }
         async fn contact_accepts(&mut self, _: u32) -> u32 {
-            0
+            self.accepts
         }
         async fn contact_notice(&mut self, _: u32, _: u32) {}
         async fn contact_target(&mut self, _: u32) -> bool {
             false
+        }
+        fn jetpack(&self) -> bool {
+            self.jetpack
+        }
+        fn super_jump(&self) -> bool {
+            self.super_jump
+        }
+        async fn contact_bumped(&mut self, object: u32, contact: u32, counter: u8) {
+            self.bumped.push((object, contact, counter));
         }
         fn frame(&mut self, bytes: u32) -> u32 {
             let at = 0x7000_0000 + self.frames;

@@ -95,9 +95,11 @@ The mesh holds:
     and shared-cache entries follow the same key. The game sets the profile
     at each map's load (`game-core` `loaded_map::install_formats`): Halo 1's
     constants (jump 2.1, gravity 10/13), Halo 3's movement table (jump
-    velocity and gravity scale, `sim_bridge::tag_store::h3_movement`), else
+    velocity and gravity scale, `sim_bridge::tag_store::start_movement`), else
     Halo 2's; the run speed is Halo 2's in every model
-    (`MovementProfile::of_model`). `h2 bots nav --sandboxes` builds one pass
+    (`MovementProfile::of_model`). The [biped fallback](../../../games/h3/bipeds.md#which-objects)
+    and navigation share the table captured at map activation. An edit to the
+    table applies to both at the next activation. `h2 bots nav --sandboxes` builds one pass
     per distinct profile ahead of play, assuming Halo 2's numbers for Halo 3
     (its table is the map's); a Halo 3 map whose table differs is built by
     the game when it loads;

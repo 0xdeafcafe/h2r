@@ -27,9 +27,17 @@ pub struct Clouds {
     pub painted: Vec<u32>,
 }
 
+/// First datums in the current index, including tags that failed to decode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Selected {
+    pub clouds: Option<u32>,
+    pub world: Option<u32>,
+}
+
 /// What one read of the index found.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
+    pub selected: Selected,
     pub clouds: Option<Clouds>,
     pub world: Option<(Entry, SkyWorld)>,
     /// What did not read: a tag whose values the layer cannot run on, a
@@ -40,6 +48,7 @@ pub struct Found {
 /// What is in force from the map's tags, for `render.clouds`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InForce {
+    pub selected: Selected,
     /// The `clds` tag in force (its datum), when the map has one that read.
     pub clouds: Option<u32>,
     pub painted: Vec<u32>,
@@ -74,7 +83,7 @@ pub fn put_world(world: Option<SkyWorld>) {
 /// planet). Logs once what did not read.
 pub fn install(map: &str, found: &Found, fallback: Option<(SkyClouds, Vec<u32>)>, level_world: Option<SkyWorld>) {
     for problem in &found.problems {
-        logging::gap!((), "sky tags: {map}: {problem}");
+        logging::warn!(target: "clouds", "sky tags: {map}: {problem}");
     }
     match (&found.clouds, fallback) {
         (Some(c), _) => {
@@ -93,6 +102,7 @@ pub fn install(map: &str, found: &Found, fallback: Option<(SkyClouds, Vec<u32>)>
     let level_world = level_world.filter(|_| found.world.is_none());
     put_world(found.world.map(|(_, w)| w).or(level_world));
     *IN_FORCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(InForce {
+        selected: found.selected,
         clouds: found.clouds.as_ref().map(|c| c.tag.datum),
         painted: found.clouds.as_ref().map(|c| c.painted.clone()).unwrap_or_default(),
         world: found.world.map(|(t, w)| (t.datum, w)),

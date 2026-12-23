@@ -65,6 +65,8 @@ const MAX_PLACED_SWITCH_HOLES: usize = 16;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Source {
     Entry,
+    /// An additional entry supplied by the caller for offline analysis.
+    Supplied,
     Call,
     /// A `jmp` to just after int3 padding: a tail call into a new function.
     TailCall,
@@ -616,11 +618,22 @@ pub fn analyze(xbe: &Xbe) -> Result<Analysis, xbe::Error> {
 
 /// Disable table seeds only to reproduce the pre-seeding coverage census.
 pub fn analyze_with_pointer_seeds(xbe: &Xbe, seed_tables: bool) -> Result<Analysis, xbe::Error> {
+    discover(xbe, seed_tables, &[])
+}
+
+/// Supplement ordinary discovery with independently supplied function
+/// starts for offline analysis. Inspect conflicts before using the result.
+/// The ordinary lift never supplies entries.
+pub fn analyze_with_entries(xbe: &Xbe, entries: &[u32]) -> Result<Analysis, xbe::Error> {
+    discover(xbe, true, entries)
+}
+
+fn discover(xbe: &Xbe, seed_tables: bool, entries: &[u32]) -> Result<Analysis, xbe::Error> {
     let mut blacklist = HashSet::new();
     let mut round = 0;
     loop {
         round += 1;
-        let mut a = run(xbe, &blacklist, seed_tables)?;
+        let mut a = run(xbe, &blacklist, seed_tables, entries)?;
         // When a better-evidenced function runs into bytes a speculative
         // one claimed first, the speculative one was wrong.
         let mut losers: Vec<u32> = a
@@ -645,7 +658,7 @@ pub fn analyze_with_pointer_seeds(xbe: &Xbe, seed_tables: bool) -> Result<Analys
     }
 }
 
-fn run(xbe: &Xbe, blacklist: &HashSet<u32>, seed_tables: bool) -> Result<Analysis, xbe::Error> {
+fn run(xbe: &Xbe, blacklist: &HashSet<u32>, seed_tables: bool, entries: &[u32]) -> Result<Analysis, xbe::Error> {
     let imports = xbe.kernel_imports()?;
     let mut a = Analyzer {
         xbe,
@@ -693,6 +706,19 @@ fn run(xbe: &Xbe, blacklist: &HashSet<u32>, seed_tables: bool) -> Result<Analysi
     }
     if seed_tables {
         pointer_seeds::seed(&mut a)?;
+    }
+    // Keep the original discoveries and their evidence independent of the
+    // list. Register all additional boundaries before exploring any of
+    // them. CFG construction treats jumps to other entries as tail calls.
+    if !entries.is_empty() {
+        for &entry in entries {
+            // A bad hint must not blacklist a speculative function by
+            // attributing the conflict to the last function explored.
+            if matches!(a.image.state(entry), Some(Byte::InsnStart | Byte::Unknown)) {
+                a.add_function(entry, Source::Supplied, entry);
+            }
+        }
+        a.run_certain();
     }
     Ok(a.finish(imports.len()))
 }
@@ -1478,8 +1504,8 @@ impl<'a> Analyzer<'a> {
     }
 
     /// Where a compiler would put a function: 16-byte aligned, or straight
-    /// after padding, `ret` or `ret n`. True for 97.6% of Ghidra's `.text`
-    /// functions, and rarely true of a pointer into the middle of one.
+    /// after padding, `ret` or `ret n`. This heuristic helps reject pointers
+    /// into the middle of a function.
     fn looks_like_start(&self, va: u32) -> bool {
         va.is_multiple_of(16) || self.after_boundary(va)
     }

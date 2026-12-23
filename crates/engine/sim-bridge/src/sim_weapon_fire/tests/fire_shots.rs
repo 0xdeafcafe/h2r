@@ -4,7 +4,7 @@
 use super::*;
 use crate::lifted_diff::STACK;
 use sim_objects::weapon_fire::shots::globals;
-use sim_objects::weapon_fire::support::MOVERS;
+use sim_objects::weapon_fire::support::global::MOVERS;
 
 const MODE_GLOBALS: u32 = 0x0061_0000;
 const CLOCK: u32 = 0x0061_0100;
@@ -30,7 +30,7 @@ fn barrel_projectile_matches() {
         for (i, v) in [0x1111_1111u32, 0x2222_2222, 0x3333_3333].into_iter().enumerate() {
             put(&mut w, body(1) + 0x88 + 4 * i as u32, v);
         }
-        let stubs = [Stub::new(addr::PROJECTILE_STEP, 2, 8, 0x7777)];
+        let stubs = [Stub::new(callee::PROJECTILE_STEP, 2, 8, 0x7777)];
         let case = Case {
             point: points::BARREL_PROJECTILE.base,
             writes: &w,
@@ -87,8 +87,8 @@ fn shot_record_matches() {
                                 }
                                 put(&mut w, globals::COUNTER, counter);
                                 let stubs = [
-                                    Stub::new(addr::SHOT_CODE, 0, 0, 0x1234_5678),
-                                    Stub::new(addr::SHOT_TELL, 1, 4, 0xabcd_0001),
+                                    Stub::new(callee::SHOT_CODE, 0, 0, 0x1234_5678),
+                                    Stub::new(callee::SHOT_TELL, 1, 4, 0xabcd_0001),
                                 ];
                                 let case = Case {
                                     point: points::WEAPON_SHOT_RECORD.base,
@@ -155,7 +155,7 @@ fn support_velocity_matches() {
                     for i in 0..3u32 {
                         w.push((OUT + 4 * i, f(0.0)));
                     }
-                    let stubs = [Stub::new(addr::WORLD_POSITION, 0, 0, 0)];
+                    let stubs = [Stub::new(callee::WORLD_POSITION, 0, 0, 0)];
                     let case = Case {
                         point: points::OBJECT_SUPPORT_VELOCITY.base,
                         writes: &w,

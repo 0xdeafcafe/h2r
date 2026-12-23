@@ -563,6 +563,7 @@ mod tests {
             level: LevelLink { data_root: Some("/data".into()), ..Default::default() },
         };
         let tags = game_core::sky_tag_store::InForce {
+            selected: game_core::sky_tag_store::Selected { clouds: Some(0xe100_0002), world: Some(0xe100_0003) },
             clouds: Some(0xe100_0002),
             painted: vec![0xe1a4_0010],
             world: Some((0xe100_0003, world)),

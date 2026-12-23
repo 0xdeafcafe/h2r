@@ -224,7 +224,7 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 | `clds` | Clouds | 0x124 bytes, align 4 | `sky\clouds` | `applies=frame` |
 | `wrld` | World | 0x20 bytes, align 4 | `sky\world` | `applies=frame` |
 
-**How the game finds them.** At a map's first BSP, `native_world_glue`'s `load_bsp` calls `game_render::sky_tags::ensure`, which calls `game_core::sky_tag_store::find`. That scans the guest's tag index (`TAG_INDEX`, `TAG_ENTRIES`) for the first tag of each group, whatever its path, reads the roots and puts them in force (`sky_tags::install`): the layer with `sky_clouds::set`, its painted layers with `sky_clouds::set_painted`, the world with `day_cycle::set_world`. A second tag of a group is named in `problems` and left out. A map's `sky ` tag cannot point at either, because a Halo 2 tag has no field for an extension, so the link is that a map holds one of each.
+**How the game finds them.** At a map's first BSP, `native_world_glue`'s `load_bsp` calls `game_render::sky_tags::ensure`, which calls `game_core::sky_tag_store::find`. That scans the guest's tag index (`TAG_INDEX`, `TAG_ENTRIES`) for the first tag of each group, whatever its path, reads the roots and puts them in force (`sky_tags::install`): the layer with `sky_clouds::set`, its painted layers with `sky_clouds::set_painted`, the world with `day_cycle::set_world`. The first entry stays selected even if its root fails to decode. A live edit can repair it. A second tag of a group is named in `problems` and ignored on both load and edit. A map's `sky ` tag cannot point at either, because a Halo 2 tag has no field for an extension, so the link is that a map holds one of each.
 
 | The map has | It draws |
 |---|---|

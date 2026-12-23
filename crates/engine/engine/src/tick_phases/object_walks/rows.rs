@@ -39,7 +39,7 @@ use sim_anim::skeleton::compose;
 use sim_core::det::Fp;
 use sim_core::math::NodeMatrix;
 use sim_objects::object_update::{self, UpdateHost};
-use sim_objects::object_walks::{self, PreVisit, WalkHost};
+use sim_objects::object_walks::{self, PreVisit, WalkHost, WalkRead};
 use sim_world::{Access, StoreId as S, StoreSet, Tick};
 
 use super::{
@@ -267,13 +267,15 @@ impl<'r, 'w, 'c> RowWalk<'r, 'w, 'c> {
     }
 }
 
+impl WalkRead for RowWalk<'_, '_, '_> {
+    fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T {
+        self.c.read(visit)
+    }
+}
+
 impl WalkHost for RowWalk<'_, '_, '_> {
     fn batch_reads(&self) -> bool {
         BATCH_READS.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T {
-        self.c.read(visit)
     }
 
     fn set_u8(&mut self, at: u32, v: u8) {
@@ -332,10 +334,6 @@ impl WalkHost for RowWalk<'_, '_, '_> {
 
     fn deleted(&mut self, handle: u32, header: u32) {
         self.c.read(|m| deleted_event(m, handle, header));
-    }
-
-    async fn type_slot(&mut self, target: u32, object: u32) -> u32 {
-        self.walk_call(GuestCall::new(target).args([object])).await.eax
     }
 }
 

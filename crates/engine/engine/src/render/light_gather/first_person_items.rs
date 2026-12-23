@@ -33,11 +33,13 @@
 //! levels or a record with no node matrices is a [`Refusal`], and the
 //! caller leaves the call to the guest.
 
-use super::guest::{NONE, TAGS};
+use super::guest::NONE;
 use super::items::{ALPHA_SCALE, List, Lod, PART, part_visible, subparts_visible, record_at, selected};
 use super::{Refusal, Result, Writes};
 use crate::light_constants::constant::ONE;
 use guest_layout::memory::GuestMemory;
+use guest_layout::tags::tag_data_raw;
+use sim_tags::generated::layout::{Mode, ModeMaterials, ModeSections, Shad};
 
 /// The record indices the first person draws (`u16`, `0xffff` none).
 pub const RECORDS: u32 = 0x004c_8740;
@@ -192,12 +194,6 @@ pub struct Items {
     pub layers: u32,
 }
 
-/// A tag's data, read as the guest reads it (`[TAGS] + 16 index + 8`).
-fn tag_data(m: &dyn GuestMemory, handle: u32) -> Result<u32> {
-    let table = m.u32(TAGS)?;
-    Ok(m.u32(table.wrapping_add((handle & 0xffff) * 16 + 8))?)
-}
-
 /// Fields used by the item and draw walks from a model's 0x48-byte part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModelPart {
@@ -294,14 +290,20 @@ impl Part {
     }
 }
 
+/// Reload the section table at each use, including the per-part node lookup.
+fn model_section(m: &dyn GuestMemory, model: Mode, index: u32) -> Result<ModeSections> {
+    let sections = m.u32(model.addr_of(Mode::SECTIONS))?;
+    Ok(ModeSections::at(sections.wrapping_add(index * ModeSections::SIZE)))
+}
+
 /// `0x000449e0` (DL 0). Native views own their section data in the
 /// mounted model. Retail stores a pointer to that data at section +0x34.
-fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<Mounted<'_, 'a>>) -> Result<Option<(u32, Parts<'a>)>> {
+fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<Mounted<'_, 'a>>) -> Result<Option<(Mode, Parts<'a>)>> {
     let model = m.u32(record + 4)?;
     if model == NONE {
         return Err(Refusal::Unsupported);
     }
-    let definition = tag_data(m, model)?;
+    let definition = Mode::at(tag_data_raw(m, model)?);
     let index = (m.u32(record + 0xc)? >> 9) & 0x1ff;
     let parts = if let Some(mounted) = mounted {
         let sections = match mounted {
@@ -319,8 +321,8 @@ fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<Mounted<'_, 'a
         }
         Parts::Mounted(&section.parts)
     } else {
-        let section = m.u32(definition + 0x28)?.wrapping_add(index * 0x5c);
-        let geometry = m.u32(section.wrapping_add(0x34))?;
+        let section = model_section(m, definition, index)?;
+        let geometry = m.u32(section.addr_of(ModeSections::RUNTIME_SECTION_DATA))?;
         if geometry == 0 {
             return Ok(None);
         }
@@ -335,18 +337,19 @@ fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<Mounted<'_, 'a
 
 /// `0x00045ce0` for an object's part: the scratch, or
 /// `None` when the part is not drawn (section `0xff`).
-fn material(m: &dyn GuestMemory, record: u32, definition: u32, part: Part, kind: u32) -> Result<Option<Scratch>> {
+fn material(m: &dyn GuestMemory, record: u32, definition: Mode, part: Part, kind: u32) -> Result<Option<Scratch>> {
     let size = part.size(m)?;
     // `comiss`, `jbe`: zero, negative or NaN take the image's 1.
     let size = if size > 0.0 { size } else { m.f32(ONE)? };
     let number = part.material(m)? as i16 as i32 as u32;
-    let material = m.u32(definition + 0x64)?.wrapping_add(number.wrapping_mul(32));
-    let shader = m.u32(material.wrapping_add(0xc))?;
+    let materials = m.u32(definition.addr_of(Mode::MATERIALS))?;
+    let material = materials.wrapping_add(number.wrapping_mul(ModeMaterials::SIZE));
+    let shader = m.u32(ModeMaterials::SHADER.at(material))?;
     let section = (m.u32(record + 0xc)? >> 9) & 0x1ff;
     if section == 0xff {
         return Ok(None);
     }
-    let section = m.u32(definition + 0x28)?.wrapping_add(section * 0x5c);
+    let section = model_section(m, definition, section)?;
     // `0x0001d6b0`: none for -1 or a negative offset, and the guest then
     // reads near zero.
     let offset = m.u32(record + 8)?;
@@ -354,11 +357,11 @@ fn material(m: &dyn GuestMemory, record: u32, definition: u32, part: Part, kind:
         return Err(Refusal::Unsupported);
     }
     let nodes = NODE_MATRICES.wrapping_add(offset & 0x0fff_ffff);
-    let node = m.u16(section.wrapping_add(0x2c))?;
+    let node = m.u16(section.addr_of(ModeSections::RIGID_NODE_INDEX))?;
     let matrix = if node == 0xffff {
         nodes.wrapping_add(0x44)
     } else {
-        let node = if m.u8(definition + 4)? & 4 != 0 {
+        let node = if m.u8(definition.addr_of(Mode::FLAGS))? & 4 != 0 {
             let remap = nodes.wrapping_add(4).wrapping_add((kind as u16 as i16 as i32 as u32).wrapping_mul(4));
             m.u16(remap)? as i16 as i32 as u32
         } else {
@@ -887,7 +890,7 @@ fn record_loop(
                 // 0x0001e2d0, then the fill.
                 made.sorted = Some(sorted);
                 sorted += 1;
-                let flags = m.u8(tag_data(m, shader)?.wrapping_add(0x16))?;
+                let flags = m.u8(Shad::SHADER_FLAGS.at(tag_data_raw(m, shader)?))?;
                 let d = [
                     scratch.centre[0] - view[0],
                     scratch.centre[1] - view[1],
@@ -957,6 +960,7 @@ pub const fn layers(call: u32) -> &'static [(u8, Option<u32>)] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::guest::TAGS;
 
     #[test]
     fn the_mode_filters_are_the_guests() {
@@ -1018,6 +1022,28 @@ mod tests {
         m.map(VIEW_POSITION, 0x20).map(NODE_MATRICES, 0x100).map(OVERRIDES, 0x100);
         m.put_u32(GROUP_DATA + group * GROUP_STRIDE + 0x20, cookie).put_u32(GROUP_COUNT, group + 1);
         m
+    }
+
+    #[test]
+    fn resident_parts_follow_the_live_section_and_signed_material_index() {
+        let mut m = world_record(2, 1, 0xff, 0x8008);
+        let record = record_at(0);
+        let model = tag_data_raw(&m, m.u32(record + 4).unwrap()).unwrap();
+        let sections = m.u32(model + 0x28).unwrap();
+        let materials = m.u32(model + 0x64).unwrap();
+        let (header, part, replacement) = (0x0200_0000, 0x0200_1000, 0x0200_2000);
+        m.put_u32(record + 0xc, 1 << 9).put_u32(sections + 0x5c + 0x34, header);
+        m.put_u32(header, 1).put_u32(header + 4, part);
+        m.put_u16(part + 4, 0xffff).put_u32(materials - 0x20 + 0xc, 0xe001_0001);
+        let (definition, parts) = geometry(&m, record, None).unwrap().unwrap();
+        assert_eq!(parts.len(), 1);
+
+        // Only the replacement section points at the second node matrix.
+        m.put_u32(model + 0x28, replacement).put_u16(replacement + 0x5c + 0x2c, 1);
+        m.put_f32(NODE_MATRICES + 0x44 + 0x30 + 0xc, 5.0);
+        let scratch = material(&m, record, definition, parts.part(0), 0).unwrap().unwrap();
+        assert_eq!(scratch.shader, 0xe001_0001);
+        assert_eq!(scratch.centre, [5.0, 0.0, 0.0]);
     }
 
     fn part() -> Vec<SectionParts> {

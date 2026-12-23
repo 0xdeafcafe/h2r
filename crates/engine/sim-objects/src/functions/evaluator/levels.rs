@@ -83,19 +83,6 @@ impl<M: Memory> Eval<'_, M> {
         self.w(at)
     }
 
-    /// The definition of `body`'s tag.
-    fn definition(&self, body: u32) -> R<u32> {
-        let tags = self.w(self.k().globals.tags)?;
-        self.w(tags.wrapping_add((self.w(body)? & 0xffff) << 4).wrapping_add(8))
-    }
-
-    /// `ucomiss; lahf; test ah, 44h; jnp`: ordered and equal.
-    fn equal(&mut self, a: u32, b: u32) -> bool {
-        self.fp.check_compared(a);
-        self.fp.check_compared(b);
-        det::compare(a, b) == std::cmp::Ordering::Equal
-    }
-
     /// `if !(v > x) v = x` (`comiss; ja` over a `movaps`).
     fn raise(&mut self, v: u32, x: u32) -> u32 {
         if self.above(v, x) { v } else { x }
@@ -199,7 +186,7 @@ impl<M: Memory> Eval<'_, M> {
             return Ok(Some(Weapon::Raw(0)));
         }
         let d = self.f(def.wrapping_add(0x150))?;
-        if self.equal(d, one) {
+        if self.is_equal(d, one) {
             return Ok(Some(Weapon::Raw(0)));
         }
         let (heat, d2) = (self.f(body.wrapping_add(0x180))?, self.f(def.wrapping_add(0x150))?);

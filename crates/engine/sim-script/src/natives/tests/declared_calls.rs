@@ -59,6 +59,7 @@ fn no_other_area_hands_the_host_a_guest_call() {
         ("campaign.rs", include_str!("../campaign.rs")),
         ("cinematic.rs", include_str!("../cinematic.rs")),
         ("cs.rs", include_str!("../cs.rs")),
+        ("function_variables.rs", include_str!("../function_variables.rs")),
         ("game.rs", include_str!("../game.rs")),
         ("generated.rs", include_str!("../generated.rs")),
         ("object.rs", include_str!("../object.rs")),

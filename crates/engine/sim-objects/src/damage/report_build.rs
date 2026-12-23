@@ -21,14 +21,46 @@
 
 use std::future::Future;
 
-use guest_layout::Datum;
+use guest_layout::{DamageReport, Datum};
 
-use super::guest::{GuestMem, ZERO, unit_kind};
+use super::guest::{GuestMem, IMAGE_ZERO, unit_kind};
+use super::record::{DamageRecord, InstanceFrame};
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
 
 /// The report's size.
 pub const REPORT_BYTES: usize = 0x54;
 /// The object type whose victims run `119280`.
 pub const KIND_SPECIAL: u8 = 12;
+
+guest_layout::layout! {
+    /// The report's words [`DamageReport`] does not name.
+    struct ReportTail: 0x54 {
+        /// The record's multiplier times its share.
+        AMOUNT amount @ 0x34: f32,
+        /// The record's weight.
+        WEIGHT weight @ 0x38: f32,
+        /// The frame's section, sign-extended.
+        SECTION section @ 0x3c: u32,
+        /// The frame's node word.
+        NODE node @ 0x40: u16,
+        /// Cleared.
+        END end @ 0x50: u32,
+    }
+}
+
+/// The frame's flag byte bits and the report flags they set: bits 0, 2, 3,
+/// 4, 6 and 7.
+const FRAME_BYTE_BITS: [(u8, u32); 6] = [(1, 1), (4, 0x400), (8, 2), (0x10, 0x10), (0x40, 0x40), (0x80, 0x80)];
+/// The record's flag byte bits and the report flags they set: bits 7, 0
+/// and 4.
+const RECORD_BYTE_BITS: [(u8, u32); 3] = [(0x80, 0x800), (1, 4), (0x10, 0x20)];
+/// The record's flag bit 13 and the report flag it sets.
+const RECORD_BIT_13: (u32, u32) = (1 << 13, 0x200);
+/// The frame's flag bit 9 and the report flag it sets.
+const FRAME_BIT_9: (u32, u32) = (1 << 9, 0x100);
+/// The report flag a positive first scale sets.
+const FIRST_SCALE_POSITIVE: u32 = 8;
 
 /// The calls the report makes.
 pub trait ReportHost: GuestMem {
@@ -48,80 +80,62 @@ fn copy3<H: GuestMem>(h: &mut H, from: u32, to: u32) {
 /// `d9490 (eax: report, edi: frame, esi: record; stack: victim)`.
 pub async fn build_report<H: ReportHost>(h: &mut H, report: u32, frame: u32, record: u32, victim: Datum) {
     let body = h.body(victim);
-    let at = |o: u32| report.wrapping_add(o);
-    h.write_u32(at(4), 0);
-    let tag = h.read_u32(record);
-    h.write_u32(at(8), tag);
-    let v = h.read_u32(frame.wrapping_add(0x28));
-    h.write_u32(at(0x44), v);
-    let v = h.read_u32(frame.wrapping_add(0x20));
-    h.write_u32(at(0x48), v);
-    copy3(h, record.wrapping_add(0x30), at(0x24));
-    copy3(h, record.wrapping_add(0x08), at(0x0c));
-    let amount = h.f32_at(record.wrapping_add(0x5c)) * h.f32_at(record.wrapping_add(0x54));
-    h.put_f32(at(0x34), amount);
-    let v = h.read_u32(record.wrapping_add(0x58));
-    h.write_u32(at(0x38), v);
-    let word = i32::from(h.read_u16(frame.wrapping_add(8)) as i16);
-    h.write_u32(at(0x3c), word as u32);
-    let v = h.read_u16(frame.wrapping_add(0x10));
-    h.write_u16(at(0x40), v);
-    let v = h.read_u32(record.wrapping_add(0x60));
-    h.write_u32(at(0x4c), v);
-    h.write_u32(at(0x50), 0);
+    h.set_field(report, DamageReport::FLAGS, 0);
+    let tag = h.field(record, DamageRecord::DEFINITION);
+    h.set_field(report, DamageReport::EFFECT, Datum(tag));
+    let v = h.field(frame, InstanceFrame::BODY_TAKEN).to_bits();
+    h.write_u32(DamageReport::BODY.at(report), v);
+    let v = h.field(frame, InstanceFrame::SHIELD_TAKEN).to_bits();
+    h.write_u32(DamageReport::SHIELD.at(report), v);
+    copy3(h, DamageRecord::POINT.at(record), DamageReport::ORIGIN.at(report));
+    copy3(h, DamageRecord::OWNER_PLAYER.at(record), DamageReport::OWNER_PLAYER.at(report));
+    let amount = h.field(record, DamageRecord::MULTIPLIER) * h.field(record, DamageRecord::SHARE);
+    h.set_field(report, ReportTail::AMOUNT, amount);
+    let v = h.field(record, DamageRecord::WEIGHT).to_bits();
+    h.write_u32(ReportTail::WEIGHT.at(report), v);
+    let word = i32::from(h.field(frame, InstanceFrame::SECTION) as i16);
+    h.set_field(report, ReportTail::SECTION, word as u32);
+    let v = h.read_u16(InstanceFrame::NODE.at(frame));
+    h.set_field(report, ReportTail::NODE, v);
+    let v = h.field(record, DamageRecord::DISTANCE).to_bits();
+    h.write_u32(DamageReport::DISTANCE.at(report), v);
+    h.set_field(report, ReportTail::END, 0);
 
-    let rflags = h.read_u8(record.wrapping_add(4));
-    let source = if rflags & 1 != 0 { 0x48 } else { 0x3c };
-    copy3(h, record.wrapping_add(source), at(0x18));
-    let v = h.read_u8(record.wrapping_add(0x84));
-    h.write_u8(at(0), v);
+    let rflags = h.field(record, DamageRecord::FLAG_BYTE);
+    let source = if rflags & 1 != 0 { DamageRecord::TO_CENTRE } else { DamageRecord::TO_NEAR };
+    copy3(h, source.at(record), DamageReport::DIRECTION.at(report));
+    let v = h.field(record, DamageRecord::TEAM_BYTE);
+    h.set_field(report, DamageReport::CODE, v);
 
-    let fb = h.read_u8(frame.wrapping_add(0x30));
+    let fb = h.field(frame, InstanceFrame::FLAG_BYTE);
     let mut bits = 0u32;
-    if fb & 1 != 0 {
-        bits = 1;
+    for (from, to) in FRAME_BYTE_BITS {
+        if fb & from != 0 {
+            bits |= to;
+        }
     }
-    if fb & 4 != 0 {
-        bits |= 0x400;
+    for (from, to) in RECORD_BYTE_BITS {
+        if rflags & from != 0 {
+            bits |= to;
+        }
     }
-    if fb & 8 != 0 {
-        bits |= 2;
+    let rword = h.field(record, DamageRecord::FLAGS);
+    if rword & RECORD_BIT_13.0 != 0 {
+        bits |= RECORD_BIT_13.1;
     }
-    if rflags & 0x80 != 0 {
-        bits |= 0x800;
+    let fword = h.field(frame, InstanceFrame::FLAGS);
+    if fword & FRAME_BIT_9.0 != 0 {
+        bits |= FRAME_BIT_9.1;
     }
-    if rflags & 1 != 0 {
-        bits |= 4;
+    if h.field(frame, InstanceFrame::FIRST_SCALE) > h.f32_at(IMAGE_ZERO) {
+        bits |= FIRST_SCALE_POSITIVE;
     }
-    if fb & 0x10 != 0 {
-        bits |= 0x10;
-    }
-    if rflags & 0x10 != 0 {
-        bits |= 0x20;
-    }
-    if fb & 0x40 != 0 {
-        bits |= 0x40;
-    }
-    if fb & 0x80 != 0 {
-        bits |= 0x80;
-    }
-    let rword = h.read_u32(record.wrapping_add(4));
-    if (rword >> 8) & 0x20 != 0 {
-        bits |= 0x200;
-    }
-    let fword = h.read_u32(frame.wrapping_add(0x30));
-    if fword & 0x200 != 0 {
-        bits |= 0x100;
-    }
-    if h.f32_at(frame.wrapping_add(0x18)) > h.f32_at(ZERO) {
-        bits |= 8;
-    }
-    h.write_u32(at(4), bits);
+    h.set_field(report, DamageReport::FLAGS, bits);
 
-    let kind = h.read_u8(body.wrapping_add(0xaa));
+    let kind = h.field(body, ObjectCore::BODY_KIND);
     if unit_kind(kind) {
         h.unit_report(victim, fword, record, report).await;
-    } else if (1u32 << (kind & 31)) & 0x1000 != 0 {
+    } else if (1u32 << (kind & 31)) & (1 << KIND_SPECIAL) != 0 {
         h.special_report(victim, fword, report).await;
     }
 }

@@ -4,7 +4,7 @@ Evidence for [objects.md](../objects.md), "The sky" and "The sky's atmosphere", 
 
 ## 2026-12-06
 
-Method: `default.xex` in the Ghidra project `h3` ([ghidra.md](../../../apps/cli/ghidra.md), "Halo 3 executable") read through a running bridge with a read-only disassembler; Guardian's and Valhalla's (`riverworld`) tags and shader ucode read from the owner's `halo3.iso` by a Python mirror of `h3-map`'s tag reader and the Xenos disassembler (the lane ran no Rust tests). Checked by `disc_the_skies_carry_their_vertex_colour_and_atmosphere` and `disc_guardian_s_render_models_read_with_their_side_streams` (h3-convert), `atmosphere::tests` and `h3::reference` tests. Commit: the one that adds this note.
+Method: `default.xex` in the Ghidra project `h3` ([Halo 3 executable](../../../apps/cli/zword.md), "Halo 3 executable") read through a running bridge with a read-only disassembler; Guardian's and Valhalla's (`riverworld`) tags and shader ucode read from the owner's `halo3.iso` by a Python mirror of `h3-map`'s tag reader and the Xenos disassembler (the lane ran no Rust tests). Checked by `disc_the_skies_carry_their_vertex_colour_and_atmosphere` and `disc_guardian_s_render_models_read_with_their_side_streams` (h3-convert), `atmosphere::tests` and `h3::reference` tests. Commit: the one that adds this note.
 
 ### The sky models
 

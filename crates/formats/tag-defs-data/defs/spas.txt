@@ -24,7 +24,7 @@ group spas 0x24 align 4
       0x104 u32[2] vector_inputs -- u64 engine vector-input mask; E 0x00016e16 to state +0x4c/+0x50, walked by 0x0001ae8f (shader.rs:943)
       0x10c u32[2] scalar_inputs -- u64 engine scalar-input mask; E 0x00016e04 to state +0x44/+0x48, walked by 0x0001ae7b (shader.rs:942)
       0x114 u32 int_inputs -- engine integer-input mask; E 0x00016e28 to state +0x54 (shader.rs:944)
-      0x118 u32 implementation_flags reserved=1 -- E bit 20 copies the render target, shader.rs
+      0x118 u32 implementation_flags reserved=1 -- E 0x0003c4c8 reads this word. Bit 20 copies the render target and bit 19 draws the ocean reflection.
       0x11c u16 restore_states -- E 0x00016dee: range into render_states applied when the next implementation replaces this one (shader.rs:946)
       0x11e u16 animated_render_states -- E 0x00016ef2, 0x0001a170: range into engine_bindings, engine-driven render states (shader.rs:947)
       0x120 u16 animated_stage_states -- E 0x00016f01, 0x0001ab50: range into engine_bindings, engine-driven sampler states (shader.rs:948)

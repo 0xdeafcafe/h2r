@@ -4,6 +4,7 @@
 //! fetch `0x0023ac30`. The geometry cache's residency call `0x0012de70`
 //! (flags 3) is `View::section`, as in `0x0014ac60`.
 use super::ray::{inside, untransform};
+use crate::sim_lightmap::hit as field;
 use super::{Collide, NONE, Run};
 use crate::sim_native::Memory;
 use runtime::GuestFault;
@@ -46,7 +47,7 @@ pub(super) fn model_hit<M: Memory, J: Collide<M>>(
     let f = entry.wrapping_sub(0x68);
     let at = |o: u32| f.wrapping_add(o);
     let result_at = entry.wrapping_add(0xc);
-    for o in [0x18, 8, 0x14, 0x20, 0x24, 0x28, 0xc, 0x10] {
+    for o in [field::SURFACE, field::OBJECT, field::SECTION, field::PART, field::FIRST_INDEX, field::TRIANGLE, field::RENDER_MODEL, field::COLLISION_MODEL] {
         r.set_u32(hit.wrapping_add(o), NONE)?;
     }
     let mode = r.tag(render)?;
@@ -63,7 +64,7 @@ pub(super) fn model_hit<M: Memory, J: Collide<M>>(
         let list = r.u32((region << 4).wrapping_add(regions).wrapping_add(0xc))?;
         r.i16(list.wrapping_add(permutation << 4).wrapping_add(0xc))?
     };
-    r.set_u32(hit.wrapping_add(0x14), index)?;
+    r.set_u32(hit.wrapping_add(field::SECTION), index)?;
     if index == 0xff {
         return Ok(false);
     }
@@ -101,7 +102,7 @@ pub(super) fn model_hit<M: Memory, J: Collide<M>>(
     }
     let key = r.u32(record.wrapping_add(0x48))?;
     let bsp = collision_bsp(r, at(0x44), key)?;
-    let index = r.u32(hit.wrapping_add(0x14))?;
+    let index = r.u32(hit.wrapping_add(field::SECTION))?;
     let lighting = r.u32(mode.wrapping_add(0x80))?.wrapping_add(index.wrapping_mul(8));
     r.set_u32(at(0x10), bsp)?;
     r.set_u32(at(0x20), lighting)?;
@@ -166,8 +167,8 @@ pub(super) fn model_hit<M: Memory, J: Collide<M>>(
             let Some((towards_v1, towards_v2)) = inside(r, q, v)? else {
                 break 'next;
             };
-            r.set_u32(hit.wrapping_add(0x30), towards_v1)?;
-            r.set_u32(hit.wrapping_add(0x34), towards_v2)?;
+            r.set_u32(hit.wrapping_add(field::TOWARDS_V1), towards_v1)?;
+            r.set_u32(hit.wrapping_add(field::TOWARDS_V2), towards_v2)?;
             return resolved(r, f, entry, record, render, hit);
         }
         let run = r.u32(at(0x2c))?;
@@ -190,22 +191,22 @@ fn resolved<M: Memory, J: Collide<M>>(
     hit: u32,
 ) -> Result<bool, GuestFault> {
     let at = |o: u32| f.wrapping_add(o);
-    r.set_u32(hit.wrapping_add(0x18), NONE)?;
+    r.set_u32(hit.wrapping_add(field::SURFACE), NONE)?;
     let object = r.u32(record.wrapping_add(0x40))?;
     let section = r.u32(at(0x20))?;
-    r.set_u32(hit.wrapping_add(8), object)?;
-    r.set_u32(hit.wrapping_add(0x20), 0)?;
+    r.set_u32(hit.wrapping_add(field::OBJECT), object)?;
+    r.set_u32(hit.wrapping_add(field::PART), 0)?;
     let count = r.u32(section)?;
     r.set_u8(entry.wrapping_add(0xc), 1)?;
     if count as i32 > 0 {
         // The part search inline, on `+0x24` as it stands.
         let mut p = r.u32(section.wrapping_add(4))?.wrapping_add(6);
-        let offset = r.u32(hit.wrapping_add(0x24))? as i32;
+        let offset = r.u32(hit.wrapping_add(field::FIRST_INDEX))? as i32;
         let mut n = 0u32;
         loop {
             let from = i32::from(r.u16(p)?);
             if offset >= from && offset < from + i32::from(r.u16(p.wrapping_add(2))?) {
-                r.set_u32(hit.wrapping_add(0x20), n)?;
+                r.set_u32(hit.wrapping_add(field::PART), n)?;
                 break;
             }
             n += 1;
@@ -217,14 +218,14 @@ fn resolved<M: Memory, J: Collide<M>>(
     }
     let entry8 = r.u32(at(0x30))?;
     let first = u32::from(r.u16(entry8)?);
-    r.set_u32(hit.wrapping_add(0x24), first)?;
-    r.set_u32(hit.wrapping_add(0xc), render)?;
+    r.set_u32(hit.wrapping_add(field::FIRST_INDEX), first)?;
+    r.set_u32(hit.wrapping_add(field::RENDER_MODEL), render)?;
     let word = u32::from(r.u16(entry8.wrapping_add(2))?);
-    r.set_u32(hit.wrapping_add(0x28), word)?;
+    r.set_u32(hit.wrapping_add(field::TRIANGLE), word)?;
     let region = r.i16(record.wrapping_add(0x44))?;
-    r.set_u32(hit.wrapping_add(0x1c), region)?;
+    r.set_u32(hit.wrapping_add(field::REGION), region)?;
     let node = r.u32(at(0x34))?;
-    r.set_u32(hit.wrapping_add(0x2c), node)?;
+    r.set_u32(hit.wrapping_add(field::NODE), node)?;
     Ok(true)
 }
 

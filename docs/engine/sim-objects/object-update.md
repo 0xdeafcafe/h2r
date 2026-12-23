@@ -56,7 +56,9 @@ which runs both updates of every new object (a spawned weapon, a thrown
 grenade). In the Waterworks attribution
 ([sim-10x.md](../../live/sim-bench/notes/sim-10x.md), "the Lockout budget model")
 units are 6.66% of the thread, bipeds 2.74%, vehicles 2.85% and weapons
-1.46%. A biped's update is its unit level `c6b30` then `dd360`, and a
+1.46%.
+
+A biped's update is its unit level `c6b30` then `dd360`, and a
 vehicle's its unit level then `efde0`, all Rust. A machine's update is its
 device level `106790` then `1152e0`; a control's and a light fixture's is
 the device level alone. Crates and creatures close the type table: every
@@ -150,10 +152,10 @@ virtual addresses; bare numbers in tables are hex. Names are ours.
   light record update `c0c80`) are in `engine::sim_physics::ORACLES`: never
   installed, kept as test oracles. The unit aim update `c7840` is the
   animation subsystem's hook (`engine::sim_anim::segments::unit_aim`), which runs
-  `sim_physics::unit_aim`. The function value, import and base
-  import ports (`sim_native::object`, `sim_native::object_base`) are not
-  installed either; `tests/sim_native_differential.rs` keeps them as
-  oracles.
+  `sim_physics::unit_aim`. `tests/sim_native_differential.rs` uses the function value,
+  import and base import ports as oracles. The `differential` feature
+  includes `sim_native::object`. Neither it nor `sim_native::object_base`
+  installs a hook.
 - The typed unit update (`sim_bridge::sim_units`) runs the dialogue update
   `114c60` and the integrated light `c50a0` as Rust kernels, so the lift
   prunes their guest bodies. A feature that hooks one calls
@@ -187,7 +189,7 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 |---|---|---|---|
 | `f8de0` `PROJECTILE_UPDATE` | `sim_objects::projectile::update` | `sim_projectile::ProjectileCalls` | the entry runs against the lifted `f8de0`, and its step against the lifted `f8eb0`, in `sim-bridge/src/sim_projectile/step_tests.rs` |
 | `b9b90`, `1c4b00` (replica settle, component sync); `fc030` (collision); `17c0e0` (contrail point spawn); `f87f0` (target point); `fc330` (detonation), `fcbc0` (effect spawn), `fcea0` (sound spawn); `faa60` (hit) | `sim_objects::{projectile_sync, projectile_collide, trail_spawn, projectile_target, projectile_detonate, projectile_hit}` | `sim_projectile_tree` (over `sim_damage_appliers::callees::Rt`) | (`sim_projectile_tree/tests.rs` and its `tests/spawn.rs`, `tests/target.rs`, `tests/ends.rs` and `tests/hit.rs` run each entry against it through `lifted_diff`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Projectile tree") |
-| `b6f10`, `b7060`, `b7150` `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECTS_FINALIZE`; `108c60` `OBJECT_TYPE_UPDATE` | `sim_objects::object_walks::{pre_physics, post_physics, finalize, type_update}` | `engine::tick_phases::object_walks` | Only `108c60` is installed (`replaces_guest`); the tick runs the walks as its `World` rows ([The tick's object rows](#the-ticks-object-rows)) and marks `b6f10`, `b7060` and `b7150` replaced, so the lift prunes them. `sim-bridge/src/sim_walks/tests.rs` runs the walks' uninstalled ABI entries (`tick_phases::object_walks::{pre_entry, post_entry, finalize_entry}`) and `108c60`'s entry against the lifted bodies through `lifted_diff`. The walks read the objects array, the list and the headers through the host at retail's points (the high-water mark and the bitmap once per scan, never cached across a callout) and call `109580`, `109660`, `fd910`, `b83b0`, `b8460`, `bf380` and each type slot as guest calls; finalize records its `ObjectDeleted` event before each delete. The rows run `bc470` and `bc820` as Rust; the ABI entries call them as guest calls and return retail's `eax` |
+| `b6f10`, `b7060`, `b7150` `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECTS_FINALIZE`; `108c60` `OBJECT_TYPE_UPDATE` | `sim_objects::object_walks::{pre_physics, post_physics, finalize, type_update}` | `engine::tick_phases::object_walks` | Only `108c60` is installed (`replaces_guest`); the tick runs the walks as its `World` rows ([The tick's object rows](#the-ticks-object-rows)) and marks `b6f10`, `b7060` and `b7150` replaced, so the lift prunes them. `sim-bridge/src/sim_walks/tests.rs` owns the three test-only ABI drivers and compares them and the installed `108c60` entry against the lifted bodies through `lifted_diff`. The type update uses `TypeHost` to read descriptors and call slots independently of `WalkHost`. The walks read the objects array, the list and the headers through the host at retail's points (the high-water mark and the bitmap once per scan, never cached across a callout) and call `109580`, `109660`, `fd910`, `b83b0`, `b8460`, `bf380` and each type slot as guest calls; finalize records its `ObjectDeleted` event before each delete. The rows run `bc470` and `bc820` as Rust; the ABI entries call them as guest calls and return retail's `eax` |
 | `b7360`, `baf80`, `bba20`, `bc7b0` (wake leaves), `109580` `OBJECT_EARLY_MOVER_WAKE`; `b6780`, `b8bd0`, `badc0`, `bf5a0`, `bfc90`, `bfe20`, `bfe80`, `bfed0`, `bff10` (getters and node-mask leaves) | `sim_objects::wake::{wake, root, wake_for_post, wake_children, early_mover}`, `sim_objects::object_getters` | `sim_wake_getters` (`Live` for `109580`'s `bb050`; the rest call nothing) | `sim-bridge/src/sim_wake_getters/tests.rs` runs each entry against its lifted body through `lifted_diff` |
 | `10a2f0` `SCENERY_UPDATE` | `sim_objects::scenery::update` | `sim_scenery::SceneryCalls` | `sim-bridge/src/sim_scenery/tests.rs` runs the entry against the lifted body through `lifted_diff` |
 | `106790` `DEVICE_UPDATE` | `sim_objects::device::update` | `sim_device::DeviceCalls` | `sim-bridge/src/sim_device/tests.rs` runs the entry against the lifted body through `lifted_diff` |
@@ -329,13 +331,20 @@ The pool's storage is sized from `LIMITS` too ("Object storage").
 ## Object storage
 
 `b67c0` (`objects_initialize`) is a typed entry marked `replaces_guest`
-(`sim_bridge::sim_object_callouts`, point `OBJECTS_INITIALIZE`) over
-`sim_objects::object_storage::initialize`, which takes an
-`ObjectLimits`; the entry passes `LIMITS`. Everything comes from the
-game-state block (`[0x4e6080]`, cursor `[0x4e6084]`, top `[0x4e6088]`):
+(`sim_bridge::sim_object_callouts`, point `OBJECTS_INITIALIZE`). It is two
+layers. `sim_objects::object_storage::initialize` is the plan: the order,
+the sizes (`arena_bytes`, one size function for the room check and every
+take), the stores and the clears, over `Operations`, which takes an
+`ObjectLimits`; the entry passes `LIMITS`.
+`sim_bridge::sim_object_callouts::storage` is the ABI: `b67c0`'s frame
+(`push ecx` at `E-4`, the return addresses), the registers of each guest
+call and every fallback. Everything comes from the game-state block
+(`[0x4e6080]`, cursor `[0x4e6084]`, top `[0x4e6088]`):
 
 | Piece | Retail | Sized by |
 |---|---|---|
+| the object state `[0x4e0320]` | `d4830`: `0x354` bytes from the allocator's slot 0, `16b5f0`, flag 4 | fixed |
+| the subsystems' arrays `[0x4e0334]`, `[0x4e0338]`, `[0x4e031c]` | `d4830`'s loop over the three rows at `0x4674a0` (stride `0x38`): `115d10`, `116a10`, `c3a40`, each the same allocate, `16b5f0` and store | fixed |
 | objects array `[0x4e0300]` | `data_new(0x800, 0xc)` (`16b570`) | `slots` |
 | body heap `[0x4de2ec]` | `game_state_pool_new(0x100000)` (`123dd0`) | `heap_bytes` |
 | phase state `[0x4de2f4]` | `0x84` bytes, cleared | fixed |
@@ -344,14 +353,30 @@ game-state block (`[0x4e6080]`, cursor `[0x4e6084]`, top `[0x4e6088]`):
 | cluster tables `[0x4de2e0]`, `[0x4de2d4]` | `1cabc0`: `0x800` bytes of heads, `cluster <name>` and `<name> cluster` arrays of `0x800` | heads fixed; both arrays `slots` |
 | a raised pool's marks | none | `4 * slots`, the block's last take |
 
-`1cabc0` runs in Rust for the objects (its guest calls `163ba0`,
-`11c9c0`, `296270`); the lights' table still calls it. Its
-`mov ebx, 0x800` sizes both the heads and the arrays, but the heads are
-one word per structure cluster (`bb430` indexes them by cluster), so only
-the arrays scale.
+`d4830` and its three table callbacks are one function four times (an
+`allocation_size` of `count * element`, the game-state allocator, `16b5f0`,
+the contiguous flag, a store that is kept even when the allocator answers
+none), so the plan makes them as `StateArray`s with `Operations::array`,
+the same call the objects array uses. A table word that is none of the
+three is the host's: a guest call at `d4830`'s depth with `eax` the target,
+`esi` the row and `edi` the rows left. Only `1088e0` (the types' list and
+their `+0x10` callbacks) and `bffa0` (the lights) remain guest calls on the
+normal path, two instead of the four the object state and its callbacks
+took.
+
+`1cabc0` is `guest_layout::game_state::cluster::partition_new` over
+`cluster::Table { out, name, element, count }` for the objects (the lights'
+table is the same function), its callees `163ba0`, `11c9c0`, `296270`,
+`16b570` and `123dd0` as `guest_layout::game_state`
+([game-state.md](../../hooking/guest-layout/game-state.md)): a guest call
+only for an allocator whose slot 0 is not `124700` or a format the module
+does not model. Its `mov ebx, 0x800` sizes both the heads and the arrays,
+but the heads are one word per structure cluster (`bb430` indexes them by
+cluster), so only the arrays scale.
 
 Past retail's size the entry first checks the block
-(`object_storage::check_room`): the pool's bytes
+(`object_storage::check_room`, after the state arrays and the two
+initialisers have taken theirs): the pool's bytes
 (`object_storage::arena_bytes`, with `data_new`'s and
 `game_state_pool_new`'s rounding) against `0x3fe000 - used - top`, and
 the marks at the cursor against `marks::check`. A refusal logs one gap
@@ -359,11 +384,14 @@ and the pool is made at `RETAIL`. A raised pool's marks are installed
 (`marks::install`); at `RETAIL` the entry resets them to retail's array.
 `LIMITS` is `RETAIL`, so only the tests reach the raised path.
 
-At `RETAIL` the entry matches the lifted body, which runs both `1cabc0`
-calls (`the_typed_objects_initialize_matches_b67c0`: the block's image,
-its cursor, the globals, the cleared marks). The unit tests in
-`object_storage` run `scaled(4096, 0x200000)`: the array's count, the
-2 MiB heap, the marks' place, and a block without room.
+At `RETAIL` the entry matches the lifted body, which runs `d4830`, its
+callbacks and both `1cabc0` calls (`the_typed_objects_initialize_matches_b67c0`:
+the block's image, its cursor, the globals, the cleared marks). The unit
+tests in `object_storage::tests` run the plan over a fake host, with
+`scaled(4096, 0x200000)`: the array's count, the 2 MiB heap, the marks'
+place, a block without room, the state arrays' order and sizes (`0x354`,
+`0x2120`, `0x9310`, `0x4454`), an unknown or empty table row, and another
+allocator.
 
 ## Visit marks
 
@@ -654,7 +682,7 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `e18d0` | `BIPED_STATE_FALLBACK` | `(object: eax; push: stack 0)`; `ret 4`. Called from the state 3 step (`state3_step`, a guest call) and lifted code | typed entry (`biped::fallback`); `10f430`, `df5f0`, `30bf0` as Rust under retail's call frames, seven guest calls |
 | `e6f90` | `BIPED_STATE4_FINISH` | `(object: eax)`; `ret`. Called from the movement step (`movement_step`, a guest call) and lifted code | typed entry (`biped::state_steps`); `ec0d0` its guest call |
 | `e5930` | `BIPED_STATE_TIMER` | `(object: eax)`; `ret`. Called from the movement step (a guest call) and lifted code | typed entry (`biped::state_steps`); `e5980`, `1e54d0`, `e5790` its guest calls, `e5750` its tail jump (`Ret::tail`) |
-| `df380` | `BIPED_SEAT_AIM` | `(object: eax; point, from, arg: stack)`; `ret 0xc`. Called from the seat aim (`movement_input`, a guest call), the weapon fire's eye and lifted code | typed entry (`biped::seat_aim`); `a74c0`, `322bd8`, `17ca10`, `de080` its guest calls |
+| `df380` | `BIPED_SEAT_AIM` | `(object: eax; point, from, arg: stack)`; `ret 0xc`. Called from the seat aim (`movement_input`, a guest call), the weapon fire's eye and lifted code | typed entry (`biped::seat_aim`); the axis test `a74c0` and the curve `17ca10` are Rust (`seat_aim::axes`, `seat_aim::curve`), `322bd8` and `de080` its guest calls |
 | `10b360` | `ITEM_UPRIGHT` | `(item: stack 0)`; `ret 4` | typed entry (`item::upright`); `30bf0` as Rust, `b75a0` its guest call |
 | `10c850` | `ITEM_DROP_RESET` | `(item: ecx)`; `ret` | typed entry (`item::flags`); `b9b90` its guest call |
 | `10cf50` | `ITEM_HELD` | `(item: ecx) -> al`; `ret` | typed entry (`item::flags`); no calls |
@@ -721,7 +749,9 @@ Slot `+6c`, called by the pose dispatcher `109050` as `(object, s0, s1, s2)`. Bo
 
 ### Walk callouts
 
-The callouts the walks, the per-object updates and the type callbacks make that are functions of their own. Each is a typed entry ("Typed guest callouts"): `109660` (`sim_bridge::sim_mover_record`); `a9570`, `108a90`, `fd910`, `bf380`, its gate `bf1c0`, its root gather `bf240` and `bb050` (`sim_bridge::sim_object_callouts` over `sim_objects::object_callouts`); `b7b40` (`sim_bridge::sim_object_new` over `sim_objects::object_new`); and the object delete group `b8540`, `b83b0` and `b8460` (`sim_bridge::sim_object_delete` over `sim_objects::object_delete::{delete, delete_tree, free_tree}`). All are `replaces_guest`. The trees call the delete and themselves as Rust, at the `ESP` retail's call gives the callee; every other callee of theirs is a guest call at retail's `ESP`. Every other callee is a guest call, but the two table writers below; `b7b40` makes all 35 of its callees guest calls, `108a90` and `b8540` among them.
+The callouts the walks, the per-object updates and the type callbacks make that are functions of their own. Each is a typed entry ("Typed guest callouts"): `109660` (`sim_bridge::sim_mover_record`); `a9570`, `108a90`, `fd910`, `bf380`, its gate `bf1c0`, its root gather `bf240` and `bb050` (`sim_bridge::sim_object_callouts` over `sim_objects::object_callouts`); `b7b40` (`sim_bridge::sim_object_new` over `sim_objects::object_new`); and the object delete group `b8540`, `b83b0` and `b8460` (`sim_bridge::sim_object_delete` over `sim_objects::object_delete::{delete, delete_tree, free_tree}`). All are `replaces_guest`.
+
+The trees call the delete and themselves as Rust, at the `ESP` retail's call gives the callee; every other callee of theirs is a guest call at retail's `ESP`. Every other callee is a guest call, but the two table writers below; `b7b40` makes all 35 of its callees guest calls, `108a90` and `b8540` among them.
 
 | Entry | Point | ABI | What it does |
 |---|---|---|---|

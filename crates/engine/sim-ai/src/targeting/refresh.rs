@@ -8,11 +8,12 @@
 //! address, which names the same slot. The positions, the sight cache and the scenario are guest memory, read and
 //! written through `AiCx::mem_*` as `props::third` does.
 
+use sim_core::crt_qsort;
 use sim_world::Handle;
 
 use crate::actor_tail;
 use crate::actors;
-use crate::clumps::upkeep::{begin_marks, crt_qsort, end_marks, mark};
+use crate::clumps::upkeep::{begin_marks, end_marks, mark};
 use crate::cx::AiCx;
 use crate::entry::Port;
 use crate::firing_positions::{eval, sets};
@@ -20,6 +21,7 @@ use crate::fp;
 use crate::l2::{self, NONE, rd8, rd16, rd_vec, rdf, wr16, wrf};
 use crate::perception::{self, Eye};
 use crate::records::Track;
+use crate::seats;
 use crate::x;
 
 use super::f264330;
@@ -368,7 +370,7 @@ pub fn f263740(
 /// crosses the actor's plane (`+0x2c0`, `26d370`). Its squared length must be inside the block's reach (`+4`)
 /// scaled by 1 (0.3 or 0.7 for selectors 0 and 1, when the block's flags have bit 0 clear); when it is not the
 /// byte, when given, is set. An actor with no unit (`+7`) set and the flag work the far reach through the
-/// seats of its target's unit (`c8b80`, `c8f60`): each occupant's cross vectors give two more rates by `263740`,
+/// seats of its target's unit (`c8b80`, `c8f60`, walked in Rust: [`crate::seats`]): each occupant's cross vectors give two more rates by `263740`,
 /// the greater of each kept; else the far reach is the scaled reach and the near 0.7 of that.
 #[allow(clippy::too_many_arguments)]
 pub async fn f263810(
@@ -452,9 +454,8 @@ pub async fn f263810(
         let (mut a, mut b) = f263740(cx, actor, d, qa, qb, qc, reach, scale);
         let target = cx.actor(actor).o26c();
         if target != NONE {
-            let seats = x::unit::fc8b80(cx, target, 0x40).await;
-            for (unit, seat) in seats {
-                let occupant = x::unit::fc8f60(cx, unit, seat).await;
+            for seat in seats::unit_seats(cx, target) {
+                let occupant = seats::seat_occupant(cx, seat.unit, seat.seat);
                 if occupant == NONE || l2::body_u32(cx, occupant, 0x13c) == NONE {
                     continue;
                 }

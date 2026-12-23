@@ -9,7 +9,7 @@ use super::*;
 use crate::lifted_diff::{Answer, Case, STACK, Stub, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
-use sim_objects::vehicle_contact_sound::{FRAME_BYTES, addr as a};
+use sim_objects::vehicle_contact_sound::{FRAME_BYTES, callee as c, global as g};
 
 const ARRAY: u32 = 0x0064_0000;
 const DATA_PTR: u32 = 0x0064_0100;
@@ -149,9 +149,9 @@ fn check(s: &Snd, what: &str) -> bool {
         put(&mut w, r + 0x48, link);
         put16(&mut w, r + 0x42, word);
     }
-    put(&mut w, a::CLOCK, CLOCK_AT);
+    put(&mut w, g::CLOCK, CLOCK_AT);
     put(&mut w, CLOCK_AT + 8, s.ticks);
-    put(&mut w, a::ROWS, TABLE_AT);
+    put(&mut w, g::SHAPES, TABLE_AT);
     put(&mut w, TABLE_AT + 0x44, TABLE_ROWS);
     let row = TABLE_ROWS + (s.handle & 0xffff).wrapping_mul(0xa0);
     if s.handle != NONE {
@@ -160,12 +160,12 @@ fn check(s: &Snd, what: &str) -> bool {
     }
     putf(&mut w, 0x0045_dbc0, 1.0);
     putf(&mut w, 0x0045_dbd8, 0.0);
-    putf(&mut w, a::K_BYTE, 1.0 / 255.0);
-    putf(&mut w, a::K_MEAN, 0.5);
-    putf(&mut w, a::K_FLOOR, 0.125);
-    putf(&mut w, a::K_SLIP, 2.0);
-    put(&mut w, a::SOUND_EAX, 0x111);
-    put(&mut w, a::SOUND_ECX, 0x222);
+    putf(&mut w, g::BYTE_TO_LEVEL, 1.0 / 255.0);
+    putf(&mut w, g::HALF, 0.5);
+    putf(&mut w, g::SLIP_FLOOR, 0.125);
+    putf(&mut w, g::SLIP_SCALE, 2.0);
+    put(&mut w, g::SOUND_EAX, 0x111);
+    put(&mut w, g::SOUND_ECX, 0x222);
     // What the iterator and the marker lookup leave in the frame.
     put(&mut w, l(0x60), s.id);
     put16(&mut w, l(0x88), s.word);
@@ -182,13 +182,13 @@ fn check(s: &Snd, what: &str) -> bool {
         .chain(std::iter::once((0, None)))
         .collect();
     let stubs = [
-        Stub { second: Some((l(0x5c), s.marker)), script: answers(&iterator), ..Stub::new(a::ITERATOR, 0, 0, 0) },
-        Stub { effect: Some((l(0x64), 0.5f32.to_bits())), second: Some((l(0x68), 0.25f32.to_bits())), ..Stub::new(a::MARKER, 3, 12, s.found) },
-        Stub::new(a::SHAPE, 0, 0, s.shape_ok),
-        Stub::new(a::PROBE, 4, 16, s.probe),
-        Stub { script: answers(&s.quantised.iter().map(|&q| (q, None)).collect::<Vec<_>>()), ..Stub::new(a::QUANTISE, 3, 12, 0) },
-        Stub::new(a::SOUND, 3, 12, 0),
-        Stub::new(a::WAKE, 0, 0, 0),
+        Stub { second: Some((l(0x5c), s.marker)), script: answers(&iterator), ..Stub::new(c::NEXT_CONTACT, 0, 0, 0) },
+        Stub { effect: Some((l(0x64), 0.5f32.to_bits())), second: Some((l(0x68), 0.25f32.to_bits())), ..Stub::new(c::FIND_MARKER, 3, 12, s.found) },
+        Stub::new(c::SHAPE_TEST, 0, 0, s.shape_ok),
+        Stub::new(c::GROUND_PROBE, 4, 16, s.probe),
+        Stub { script: answers(&s.quantised.iter().map(|&q| (q, None)).collect::<Vec<_>>()), ..Stub::new(c::QUANTISE, 3, 12, 0) },
+        Stub::new(c::PLAY_SOUND, 3, 12, 0),
+        Stub::new(c::WAKE, 0, 0, 0),
     ];
     let case = Case {
         point: 0x000f_6670,

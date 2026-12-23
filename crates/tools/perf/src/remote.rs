@@ -883,18 +883,14 @@ impl Symbols {
     }
 }
 
-/// Guest function names from a Ghidra export (`disc/ghidra-functions.tsv`:
-/// entry, size, min, max, source, name), leaving out Ghidra's
-/// placeholders (`FUN_...`), which only repeat the address.
-pub fn guest_names(tsv: &str) -> HashMap<u32, String> {
-    tsv.lines()
-        .filter_map(|l| {
-            let c: Vec<&str> = l.split('\t').collect();
-            let entry = u32::from_str_radix(c.first()?.trim_start_matches("0x"), 16).ok()?;
-            let name = c.get(5)?.trim();
-            (!name.is_empty() && !name.starts_with("FUN_")).then(|| (entry, name.to_owned()))
-        })
-        .collect()
+/// Exact-address names from the Zword export, including annotations on
+/// guest entries that the sweep missed.
+pub fn guest_names(tsv: &str) -> std::io::Result<HashMap<u32, String>> {
+    Ok(analyze::compare::parse_zword_tsv(tsv)?
+        .into_iter()
+        .filter(|f| !f.name.is_empty())
+        .map(|f| (f.entry, f.name.to_owned()))
+        .collect())
 }
 
 /// `guest 0x002d21c6` labels with the guest function's name appended.
@@ -1287,8 +1283,9 @@ mod tests {
         assert_eq!(p.stacks[0].category, Category::Guest);
         assert_eq!(p.stacks[3].category, Category::Other);
         let names = guest_names(
-            "entry\tsize\tmin\tmax\tsource\tname\n00012000\t1\t0\t0\tANALYSIS\tXAPILIB::XMemAlloc\n00030000\t1\t0\t0\tDEFAULT\tFUN_00030000\n",
-        );
+            "entry\tconfidence\tname\n00012000\tname_only\tXAPILIB::XMemAlloc\n00030000\tspeculative\t\n",
+        )
+        .unwrap();
         assert_eq!(names.len(), 1);
         assert_eq!(
             name_guest("guest 0x00012000", &names),

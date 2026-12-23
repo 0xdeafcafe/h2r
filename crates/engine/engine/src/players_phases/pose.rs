@@ -52,12 +52,17 @@
 
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::points::{GLOBALS_TAG, TAG_ENTRIES};
+use guest_layout::tags::entry_layout;
 use sim_players::seats::first_person::weapon_model_index;
+use sim_tags::generated::layout::{
+    Jmad, JmadAnimations, Matg, MatgPlayerRepresentations, Mode, ModeNodes, Weap, WeapFirstPerson, WeapMagazines,
+};
 
 use super::finish::{fp, half, put, put_half, spill, word};
-use super::slot::{self, ONE, SESSION, TAGS};
-use super::{BLOCK, ENGINE, Host, OBJECTS, SLOT_STRIDE, USER_SIZE, blend};
-use crate::animation_manager::Channel;
+use super::slot::{self, ONE};
+use super::{BLOCK, ENGINE, Host, SLOT_STRIDE, USER_SIZE, blend, leaves, object_of};
+use crate::animation_manager::{Channel, Manager};
 use crate::light_constants::Sse;
 
 /// `1cb490(eax manager, ebx 0; channel, name)`, `ret 8`: finds the manager's
@@ -143,9 +148,8 @@ const AXES: [(u32, Frame, Frame, bool); 4] = [
 /// `1cbd30(eax manager) -> ax`: the node count of the manager's graph,
 /// the word at `+0xc` of its tag data.
 pub fn node_count(m: &dyn GuestMemory, manager: u32) -> Result<u32, MemFault> {
-    let graph = m.u32(manager.wrapping_add(0x68))?;
-    let data = m.u32(m.u32(TAGS)?.wrapping_add((graph & 0xffff) << 4).wrapping_add(8))?;
-    Ok(m.u16(data.wrapping_add(0xc))? as i16 as i32 as u32)
+    let graph = Manager(manager).graph(|addr| m.u32(addr))?.graph;
+    Ok(m.u16(Jmad::NODES_COUNT.at(graph))? as i16 as u32)
 }
 
 /// `b6780(eax manager) -> al`: the manager has a graph and its channel is
@@ -188,17 +192,18 @@ pub fn fill(m: &mut dyn GuestMemory, bank: u32, nodes: u32) -> Result<(), MemFau
 /// `0xffff`: its rotation (`+0x18`, 16 bytes), its translation (`+0xc`, 12
 /// bytes) at `+0x10`, and 1.0 at `+0x1c`. The counter is a signed word.
 pub fn overlay(m: &mut dyn GuestMemory, bank: u32, model: u32, indices: u32) -> Result<(), MemFault> {
-    let count = m.u32(model.wrapping_add(0x48))? as i32;
+    let model = Mode::at(model);
+    let count = m.i32(model.addr_of(Mode::NODES_COUNT))?;
     let mut j = 0i16;
     while count > 0 && i32::from(j) < count {
         let step = i32::from(j) as u32;
         let name = m.u16(indices.wrapping_add(step.wrapping_mul(4)))?;
-        let node = step.wrapping_mul(96).wrapping_add(m.u32(model.wrapping_add(0x4c))?);
+        let node = leaves::model_node(m, model, step)?;
         if name != u16::MAX {
             let at = bank.wrapping_add((i32::from(name as i16) as u32) << 5);
-            let rotation = m.bytes(node.wrapping_add(0x18), 16)?;
+            let rotation = m.bytes(node.addr_of(ModeNodes::ORIENTATION), 16)?;
             m.write(at, &rotation)?;
-            let translation = m.bytes(node.wrapping_add(0xc), 12)?;
+            let translation = m.bytes(node.addr_of(ModeNodes::TRANSLATION), 12)?;
             m.write(at.wrapping_add(0x10), &translation)?;
             let one = m.u32(ONE)?;
             m.set_u32(at.wrapping_add(0x1c), one)?;
@@ -248,22 +253,22 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
     let mgr = s.wrapping_add(8);
 
     // Step 1.
-    let objects = word(cx, word(cx, OBJECTS)?.wrapping_add(0x44))?;
-    let w = word(cx, objects.wrapping_add((unit & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
-    let tags = word(cx, TAGS)?;
-    let tag_data = |id: u32| word(cx, tags.wrapping_add((id & 0xffff) << 4).wrapping_add(8));
-    let t = tag_data(word(cx, w)?)?;
+    let w = cx.read(|m| object_of(m, unit))?;
+    // The guest captures the tag table before reading the weapon datum,
+    // then reuses that table to resolve both render models.
+    let tags = word(cx, TAG_ENTRIES.base)?;
+    let weapon = Weap::at(word(cx, entry_layout::data_field(tags, word(cx, w)?))?);
     let selection = word(cx, b.wrapping_add(8))?;
     let mode = word(cx, word(cx, ENGINE)?.wrapping_add(8))?;
-    let index = weapon_model_index(mode, selection);
-    let models = word(cx, t.wrapping_add(0x2ac))?;
-    let session = word(cx, SESSION)?;
-    let table = word(cx, session.wrapping_add(0x13c))?;
-    let e2 = tag_data(word(cx, models.wrapping_add(index << 4).wrapping_add(4))?)?;
-    let e1 = tag_data(word(cx, table.wrapping_add(selection.wrapping_mul(0xbc)).wrapping_add(4))?)?;
+    let entry = slot::weapon_entry(cx, weapon, weapon_model_index(mode, selection))?;
+    let globals = Matg::at(word(cx, GLOBALS_TAG.base)?);
+    let player = slot::representation(cx, globals, selection)?;
+    let model = |at| word(cx, entry_layout::data_field(tags, word(cx, at)?));
+    let weapon_model = model(entry.addr_of(WeapFirstPerson::MODEL))?;
+    let hands_model = model(player.addr_of(MatgPlayerRepresentations::FIRST_PERSON_HANDS))?;
     cx.write(|m| Channel(tmp).reset(m))?;
-    if word(cx, s.wrapping_add(0xf4))? != word(cx, e2.wrapping_add(0x48))?
-        || word(cx, s.wrapping_add(0xf8))? != word(cx, e1.wrapping_add(0x48))?
+    if word(cx, s.wrapping_add(0xf4))? != word(cx, Mode::NODES_COUNT.at(weapon_model))?
+        || word(cx, s.wrapping_add(0xf8))? != word(cx, Mode::NODES_COUNT.at(hands_model))?
     {
         slot::refresh(cx, inner.wrapping_add(8), user, slot).await?;
     }
@@ -275,17 +280,17 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
     if (nodes as i32) > 0 {
         cx.write(|m| fill(m, bank, nodes))?;
     }
-    cx.write(|m| overlay(m, bank, e2, s.wrapping_add(0xfc)))?;
-    cx.write(|m| overlay(m, bank, e1, s.wrapping_add(0x1fc)))?;
+    cx.write(|m| overlay(m, bank, weapon_model, s.wrapping_add(0xfc)))?;
+    cx.write(|m| overlay(m, bank, hands_model, s.wrapping_add(0x1fc)))?;
 
     // Steps 3 to 8, for a manager with a graph and a bound channel.
     if cx.read(|m| manager_valid(m, mgr))? {
         let count = word(cx, s.wrapping_add(0x300))?;
         cx.call(call(BASE_POSE).esi(count).args([mgr, 0, F_ONE, 0, bank, 0, 0])).await?;
         let count = word(cx, s.wrapping_add(0x300))?;
-        cx.call(call(WEAPON_LAYERS).args([unit, e2, mgr, 0, count, bank])).await?;
+        cx.call(call(WEAPON_LAYERS).args([unit, weapon_model, mgr, 0, count, bank])).await?;
         let element = Channel(mgr).element(cx, inner).await?.unwrap_or(0);
-        let live = element != 0 && cx.read(|m| m.u8(element.wrapping_add(0x18)))? & 0x10 != 0;
+        let live = element != 0 && cx.read(|m| m.u8(JmadAnimations::PLAYBACK_OPTIONS.at(element)))? & 0x10 != 0;
 
         // Step 4: the block timer.
         let seconds = spill(word(cx, if live { TIMER_FORWARD } else { TIMER_BACK })?);
@@ -337,7 +342,7 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
                 let name = word(cx, s.wrapping_add(0xdc))?;
                 if found(cx.call(call(FIND_TRACK).eax(mgr).ebx(0).args([tmp, name])).await?.eax) {
                     let element = Channel(tmp).element(cx, inner).await?.unwrap_or(0);
-                    let frames = half(cx, element.wrapping_add(0x14))? as i16;
+                    let frames = half(cx, JmadAnimations::FRAME_COUNT.at(element))? as i16;
                     if frames < AIM_FRAMES {
                         put_half(cx, s.wrapping_add(0xdc), u16::MAX)?;
                         put_half(cx, s.wrapping_add(0xde), u16::MAX)?;
@@ -353,7 +358,7 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
             let name = word(cx, s.wrapping_add(0xe0))?;
             if found(cx.call(call(FIND_TRACK).eax(mgr).ebx(0).args([tmp, name])).await?.eax) {
                 let element = Channel(tmp).element(cx, inner).await?.unwrap_or(0);
-                let frame = reload_frame(cx, inner, &mut sse, [t, w, mgr, unit, element]).await?;
+                let frame = reload_frame(cx, inner, &mut sse, weapon, [w, mgr, unit, element]).await?;
                 let seconds = fp("the frame", sse.int(frame));
                 Channel(tmp).set_frame(cx, inner, seconds).await?;
                 evaluate(cx, inner, tmp, F_ONE, [b, s, event_count(cx, element)?], bank).await?;
@@ -369,7 +374,7 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
 
     // Step 9.
     put(cx, b, word(cx, b)? | 2)?;
-    let vector = t.wrapping_add(0x308);
+    let vector = weapon.addr_of(Weap::FIRST_PERSON_WEAPON_OFFSET);
     cx.write(|m| identity_matrix(m, matrix, vector))?;
     let third = word(cx, vector.wrapping_add(8))?;
     let node = half(cx, s.wrapping_add(0x2fc))?;
@@ -412,7 +417,7 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
 /// The bound channel's set-frame (1c6560) ends with 1c69b0. It stores
 /// the event count over the saved ecx at 1c6a1f and pops it at 1c6ba1.
 fn event_count(cx: &impl Host, element: u32) -> Result<u32, EntryError> {
-    Ok(word(cx, element.wrapping_add(0x4c))?)
+    Ok(word(cx, JmadAnimations::FRAME_EVENTS_COUNT.at(element))?)
 }
 
 /// At 1678d7 through 167d67 the caller keeps the user block in esi
@@ -478,9 +483,10 @@ async fn reload_frame(
     cx: &impl Host,
     inner: u32,
     sse: &mut Sse,
-    [t, w, mgr, unit, element]: [u32; 5],
+    weapon: Weap,
+    [w, mgr, unit, element]: [u32; 4],
 ) -> Result<i32, EntryError> {
-    let reloading = half(cx, t.wrapping_add(0x292))? == 2 && {
+    let reloading = half(cx, weapon.addr_of(Weap::WEAPON_TYPE))? == 2 && {
         let clip = word(cx, mgr.wrapping_add(0x7c))?;
         clip == RELOAD_ID_A || clip == RELOAD_ID_B
     };
@@ -489,7 +495,7 @@ async fn reload_frame(
         if counter < 0 {
             return Ok(0);
         }
-        let last = i32::from(half(cx, element.wrapping_add(0x14))? as i16) - 1;
+        let last = i32::from(half(cx, JmadAnimations::FRAME_COUNT.at(element))? as i16) - 1;
         return Ok(last.min(i32::from(counter)));
     }
     let mut var = half(cx, w.wrapping_add(0x22c))?;
@@ -498,7 +504,7 @@ async fn reload_frame(
         return Ok(i32::from(var as i16));
     }
     let one = word(cx, ONE)?;
-    let end = word(cx, t.wrapping_add(0x2c4))?;
+    let magazine = word(cx, weapon.addr_of(Weap::MAGAZINES))?;
     let held = fp("the reload", sse.int(i32::from(elapsed) - RELOAD_HOLD));
     let scaled = fp("the reload", sse.mul(held, word(cx, RELOAD_SCALE)?));
     let scale = if fp("the reload", sse.above(scaled, one)) { one } else { scaled };
@@ -506,7 +512,7 @@ async fn reload_frame(
         .call(GuestCall::new(RELOAD_FRAME).reserve(inner).eax(0).edx(unit).xmm0(u128::from(scale)).xmm1(u128::from(one)).args([0]))
         .await?;
     let scale = regs.xmm0 as u32;
-    let last = i32::from(half(cx, end.wrapping_add(0xa))? as i16);
+    let last = i32::from(half(cx, WeapMagazines::ROUNDS_LOADED_MAXIMUM.at(magazine))? as i16);
     let mut frame = regs.eax;
     if (frame as i16) > (last as i16) {
         frame = last as u32;
@@ -517,4 +523,27 @@ async fn reload_frame(
     let step = simd::cvttss2si(&mut sse.mxcsr, moved).expect("masked SSE");
     var = u32::from(var).wrapping_add(step) as u16;
     Ok(i32::from(var as i16))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn overlay_reloads_the_node_table_after_each_palette_write() {
+        let mut m = FakeGuest::new();
+        let (model, first, second, indices) = (0x10000, 0x20000, 0x30000, 0x40000);
+        m.put_u32(model + 0x48, 2).put_u32(model + 0x4c, first);
+        m.put_u16(indices, 0).put_u16(indices + 4, 1).put_f32(ONE, 1.0);
+
+        // Alias the first palette slot with the model's node pointer so the
+        // first orientation copy redirects the lookup of node 1.
+        let bank = model + 0x4c;
+        m.put_u32(first + 0x18, second);
+        m.put_f32(first + 0x60 + 0xc, 2.0).put_f32(second + 0x60 + 0xc, 3.0);
+        overlay(&mut m, bank, model, indices).unwrap();
+        assert_eq!(m.f32(bank + 0x20 + 0x10), Ok(3.0));
+        assert_eq!(m.f32(bank + 0x20 + 0x1c), Ok(1.0));
+    }
 }

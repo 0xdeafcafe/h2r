@@ -4,7 +4,7 @@ Evidence for [materials.md](../materials.md), "Exposure". Nothing here states wh
 
 ## 2026-12-06
 
-Method: `default.xex` in the Ghidra project `h3` ([ghidra.md](../../../apps/cli/ghidra.md), "Halo 3 executable") through ghidra-cli. Much of the code is not disassembled in the project, so calls were found by scanning the code words for `bl` to a target and for `lis`/`addi` pairs, and read with Ghidra's pseudo-disassembler. Guardian's tags: read from `guardian.map` on the owner's `halo3.iso`; the disc tests `disc_guardian_lighting_carries_the_camera_exposure` (h3-convert) and `disc_every_typed_tag_of_guardian_reads_and_writes_back_to_its_bytes` (h3-map, `cfxs`) check them. Commit: the one that adds this note.
+Method: `default.xex` in the Ghidra project `h3` ([Halo 3 executable](../../../apps/cli/zword.md), "Halo 3 executable") through ghidra-cli. Much of the code is not disassembled in the project, so calls were found by scanning the code words for `bl` to a target and for `lis`/`addi` pairs, and read with Ghidra's pseudo-disassembler. Guardian's tags: read from `guardian.map` on the owner's `halo3.iso`; the disc tests `disc_guardian_lighting_carries_the_camera_exposure` (h3-convert) and `disc_every_typed_tag_of_guardian_reads_and_writes_back_to_its_bytes` (h3-map, `cfxs`) check them. Commit: the one that adds this note.
 
 ### The constant
 

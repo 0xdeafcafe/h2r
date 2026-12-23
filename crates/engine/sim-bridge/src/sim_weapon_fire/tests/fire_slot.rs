@@ -2,7 +2,8 @@
 //! `105fa0`) are stubs; the slot record is compared whole.
 
 use super::*;
-use sim_objects::weapon_fire::slot::{CLOCK, CODE_SELECTOR, NOTIFY, SELECTOR_TIME};
+use sim_objects::weapon_fire::slot::callee::{CODE_SELECTOR, NOTIFY, SELECTOR_TIME};
+use sim_objects::weapon_fire::slot::global::CLOCK;
 
 const RECORDS: u32 = 0x0062_5000;
 const CLOCK_RECORD: u32 = 0x0062_5800;

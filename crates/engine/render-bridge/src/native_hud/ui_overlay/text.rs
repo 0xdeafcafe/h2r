@@ -5,7 +5,8 @@ use guest_layout::memory::GuestMemory;
 use scene_extract::GuestRead;
 use scene_extract::ui::{self, Justify, TextLayout, UiContent, UiWidget, Unread};
 
-use super::Gap;
+use super::{Gap, shared_globals};
+use sim_tags::generated::layout::Wigl;
 
 pub(in crate::native_hud) mod tokens;
 
@@ -17,7 +18,7 @@ fn word(mem: &dyn GuestRead, base: u32, off: u32) -> Result<u32, Unread> {
 
 fn half(mem: &dyn GuestRead, base: u32, off: u32) -> Result<u16, Unread> {
     let at = base.checked_add(off).ok_or(Unread::Unreadable)?;
-    Ok((word(mem, at & !3, 0)? >> ((at & 2) * 8)) as u16)
+    super::short(mem, at).map(|v| v as u16).ok_or(Unread::Unreadable)
 }
 
 fn number(mem: &dyn GuestRead, base: u32, off: u32) -> Result<f32, Unread> {
@@ -155,9 +156,6 @@ const REVEAL_LAST: i16 = 0x3fe;
 /// With no shared UI globals: the cursor glyph and the ticks per step.
 const REVEAL_GLYPH: u16 = 0xdb;
 const REVEAL_TICKS: u32 = 0x32;
-/// The shared UI globals' (`wigl`) ticks per step (`i16`) and cursor glyph.
-const WIGL_REVEAL_TICKS: u32 = 0x48;
-const WIGL_REVEAL_GLYPH: u32 = 0x4a;
 
 /// The interface's reveal cursor (`0x0022cdbf` to `0x0022ce2d`): the unit
 /// it is at (`+0x3c`, off when negative), the unit it stops at (`+0x3e`)
@@ -218,10 +216,10 @@ impl Reveal {
 /// The cursor glyph and the ticks per step: the shared UI globals' (the
 /// ticks an `i16`, compared unsigned), else `0xdb` and 50.
 fn reveal_style(mem: &dyn GuestRead) -> Result<(u16, u32), Unread> {
-    match super::bitmaps::shared_globals(mem).ok_or(Unread::Unreadable)? {
+    match shared_globals(mem).ok_or(Unread::Unreadable)? {
         Some(wigl) => Ok((
-            half(mem, wigl, WIGL_REVEAL_GLYPH)?,
-            half(mem, wigl, WIGL_REVEAL_TICKS)? as i16 as i32 as u32,
+            half(mem, wigl.addr, Wigl::TEXT_REVEAL_CHARACTER.offset)?,
+            half(mem, wigl.addr, Wigl::TEXT_REVEAL_INTERVAL.offset)? as i16 as i32 as u32,
         )),
         None => Ok((REVEAL_GLYPH, REVEAL_TICKS)),
     }

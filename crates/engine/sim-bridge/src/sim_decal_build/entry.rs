@@ -14,7 +14,8 @@ use std::collections::HashMap;
 
 use guest_layout::entry::{Cx, EntryError, EntryResult, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_collision::layout::{STRUCTURE_LEAF_COUNT, STRUCTURE_LEAVES};
+use guest_layout::tags::tag_data_raw;
+use sim_collision::layout::STRUCTURE_LEAVES;
 use sim_effects::decal_build::emit::{EmitArgs, emit};
 use sim_effects::decal_build::frame::frame_build_own;
 use sim_effects::decal_build::gather::{GatherArgs, gather};
@@ -25,9 +26,10 @@ use sim_effects::decal_build::{
 };
 use sim_effects::decals::{DecalLimits, Decals, NONE};
 use sim_effects::page_pool;
+use sim_tags::generated::layout::{Bitm, BitmImages};
 
 use super::arena::{self, Arena};
-use super::world::{GuestPool, GuestWorld, Services, Wide, read_bitmap, read_decal_tag, read_time, tag_data, widen};
+use super::world::{GuestPool, GuestWorld, Services, Wide, read_bitmap, read_decal_tag, read_time, widen};
 use super::{
     BSP_INDEX, GEOMETRY, NATIVES, RNG, STRUCTURE, STRUCTURE_BSP, TEXTURE_GET,
     TEXTURE_REQUEST, TEXTURE_STAMP, publish,
@@ -370,9 +372,9 @@ fn direction(m: &dyn GuestMemory, at: u32, tag: u32) -> Result<Option<[u32; 3]>,
 /// fails, its request `0x12ce00`.
 async fn resident(cx: &Cx, call: &Call, tag: u32, bitmap: u32, image: i16) -> Result<bool, EntryError> {
     let (base, img, texture, fresh) = cx.read(|m: &dyn GuestMemory| -> Result<_, MemFault> {
-        let data = tag_data(m, bitmap)?;
-        let base = m.u32(data + 0x48)?;
-        let img = base.wrapping_add((i32::from(image) * 0x74) as u32);
+        let data = Bitm::at(tag_data_raw(m, bitmap)?);
+        let base = data.images(m)?;
+        let img = base.wrapping_add((i32::from(image) * BitmImages::SIZE as i32) as u32);
         let texture = m.u32(img + 0x50)?;
         Ok((base, img, texture, m.i32(img + 0x70)? > m.i32(TEXTURE_STAMP)?))
     })?;
@@ -387,7 +389,7 @@ async fn resident(cx: &Cx, call: &Call, tag: u32, bitmap: u32, image: i16) -> Re
     }
     // 17ef26 loads this link's decal definition. 17fc4f..5c keeps the
     // bitmap's image array in edi and the selected image in esi.
-    let decal = cx.read(|m: &dyn GuestMemory| tag_data(m, tag))?;
+    let decal = cx.read(|m: &dyn GuestMemory| tag_data_raw(m, tag))?;
     let request = GuestCall::new(TEXTURE_REQUEST).ebx(decal).esi(img).edi(base).args([img, 2]);
     let asked = cx.call(request.xmm1(0).reserve(r)).await?;
     Ok(asked.eax != 0)
@@ -530,41 +532,32 @@ pub(crate) async fn place_unclustered_with(cx: Cx, env: Env, leaf: LeafFn) -> En
 /// `sim_collision_bridge::bsp::leaf_at`: on a wide map the installed wide
 /// BSP's leaf), then the leaf's cluster word in the
 /// structure's leaf table, which a wide map's structure keeps
-/// (docs/engine/wide-geometry.md, "What the guest keeps"). A walk that
-/// declines, or a leaf past the table, logs a gap and leaves its record
-/// unclustered; the solid sentinel leaves it unclustered as retail does.
-/// Retail has no bound: past the count it reads the bytes after the table
-/// as a cluster word and places by them (`0x17d3c6`), unless they are
-/// `0xffff`.
+/// (docs/engine/wide-geometry.md, "What the guest keeps"). A declined
+/// walk logs a gap. A solid leaf skips the table entirely. For other
+/// leaves `0x17d3c6` indexes the table without reading its count, so
+/// the guest read can fault or give a cluster beyond the published end.
 pub(crate) fn place_clusters(
     m: &mut dyn GuestMemory,
     list: &[([u32; 3], u32)],
     leaf: &mut dyn FnMut(&mut dyn GuestMemory, u32, u32) -> Result<u32, &'static str>,
 ) -> Result<HashMap<[u32; 3], ClusterId>, MemFault> {
     let mut placed = HashMap::new();
-    if list.is_empty() || m.u16(BSP_INDEX)? == u16::MAX {
-        return Ok(placed);
-    }
-    let bsp = m.u32(STRUCTURE_BSP)?;
-    let mut leaves = Vec::with_capacity(list.len());
     for &(position, at) in list {
-        match leaf(&mut *m, bsp, at) {
-            Ok(l) if l != NONE => leaves.push((position, l)),
-            Ok(_) => {}
-            Err(why) => {
-                logging::gap!((), "decals: 0x17d350: the leaf walk of the bsp at {bsp:#x} declined ({why}); the record stays unclustered");
-            }
-        }
-    }
-    let structure = m.u32(STRUCTURE)?;
-    let count = m.u32(structure.wrapping_add(STRUCTURE_LEAF_COUNT))?;
-    let table = m.u32(structure.wrapping_add(STRUCTURE_LEAVES))?;
-    for (position, leaf) in leaves {
-        if leaf >= count {
-            logging::gap!((), "decals: 0x17d350: leaf {leaf} is past the structure's {count} leaves; the record stays unclustered");
+        if m.u16(BSP_INDEX)? == u16::MAX {
             continue;
         }
-        let cluster = m.u16(table.wrapping_add(leaf.wrapping_mul(8)))?;
+        let bsp = m.u32(STRUCTURE_BSP)?;
+        let index = match leaf(m, bsp, at) {
+            Ok(NONE) => continue,
+            Ok(index) => index,
+            Err(why) => {
+                logging::gap!((), "decals: 0x17d350: the leaf walk of the bsp at {bsp:#x} declined ({why}); the record stays unclustered");
+                continue;
+            }
+        };
+        let structure = m.u32(STRUCTURE)?;
+        let table = m.u32(structure.wrapping_add(STRUCTURE_LEAVES))?;
+        let cluster = m.u16(table.wrapping_add(index.wrapping_mul(8)))?;
         placed.entry(position).or_insert(ClusterId::new(widen(cluster)));
     }
     Ok(placed)

@@ -17,6 +17,8 @@
 //!   instanced definition's block is its `wgeo` section's in the guest's
 //!   layout ([`install_wide`], docs/engine/wide-geometry.md, "Lightmap leaf
 //!   runs");
+//! - [`hit`]: the layout of the ray's hit, which [`object`] writes and
+//!   [`sample`] reads;
 //! - [`view`]: guest memory with the store over a token window, and the
 //!   three residency seams;
 //! - [`sample`]: `0x000d1e10` and its callees in Rust over a [`View`];
@@ -49,6 +51,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 pub mod bundle;
 pub mod decal;
+pub mod hit;
 pub mod object;
 pub mod sample;
 pub mod store;

@@ -1,14 +1,14 @@
 # Native renderer stage 1: the static world
 
 Status: Built. The static world draws natively in the default configuration.
-Code: `crates/engine/native-render/src/{world,load,camera,cull,cull_gpu,skip,gpu,program,look}.rs`, `crates/engine/native-render/src/{cull,cull_pyramid}.wgsl`, `crates/engine/render-bridge/src/{native_world,native_edits}.rs`, `crates/extensions/game-render/src/native_world_glue.rs`. Tests: `crates/engine/native-render/tests/gpu.rs`, `crates/engine/native-render/tests/cull_gpu.rs`, `crates/engine/native-render/tests/edits_gpu.rs`, `crates/engine/render-bridge/tests/native_world.rs`.
+Code: `crates/engine/native-render/src/{world,load,camera,cull,cull_gpu,gpu,program,look}.rs`, `crates/engine/native-render/src/{cull,cull_pyramid}.wgsl`, `crates/engine/render-bridge/src/{native_world,native_edits}.rs`, `crates/extensions/game-render/src/native_world_glue.rs`. Tests: `crates/engine/native-render/tests/gpu.rs`, `crates/engine/native-render/tests/cull_gpu.rs`, `crates/engine/native-render/tests/edits_gpu.rs`, `crates/engine/render-bridge/tests/native_world.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
-Stage 1 of [native-renderer.md](../native-renderer.md). The structure BSP's opaque geometry is read from the map's tags once, uploaded once, and drawn each frame from the game's render camera with frustum-culled indirect draws. The game skips its own layer-3 entries for the parts drawn natively. The rule that must hold: a part the native pass draws is exactly what the D3D path would have drawn, including depth, stencil and the state the layer leaves behind.
+Stage 1 of [native-renderer.md](../native-renderer.md). The renderer reads the structure BSP's opaque geometry from the map's tags once, uploads it and draws it from each view's camera with frustum-culled indirect draws.
 
 | Page | Holds |
 |---|---|
-| this page | load, per-frame draw, the skip, depth, the look rules, wiring, diagnosis, the guest's inputs to a world pass |
+| this page | load, per-frame draw, layer records, depth, materials, wiring and diagnosis |
 | [native-world-materials.md](native-world-materials.md) | how a material's pass is translated and what it refuses |
 | [native-world-live.md](native-world-live.md) | display lightmap replacement and live edits |
 | [native-world-walk.md](native-world-walk.md) | stage 1b: the other world layers, the BSP scene walk, the sorted handler, counters, draw sites |
@@ -16,11 +16,8 @@ Stage 1 of [native-renderer.md](../native-renderer.md). The structure BSP's opaq
 ```mermaid
 flowchart LR
   L[map load: geometry, pages, materials] --> W[resident world]
-  W --> Q{layer 3 call, list holds a BSP item}
-  Q -- no --> G[guest draws as before]
-  Q -- yes --> C[camera, cull, skip clear bit 3]
-  C --> P[external pass: one indirect draw per batch]
-  P --> R[next layer draw: bits restored]
+  W --> C[view camera and visible sections]
+  C --> P[frame plan and indirect draws]
 ```
 
 ## Stage 1: the static world
@@ -140,7 +137,7 @@ The admission's frustum test kept the selected-parts pass equal to the D3D path 
 | Packed vectors | The lighting vector (`v5`) and frame vectors (`v2..v4`) are `NORMPACKED3` words in the stream format table (`0x0043f408`, type `0x30`). A world vertex carries them as words (`WorldVertex::packed`) and the material programs decode them as the D3D path does (`program::INPUTS`, `WORLD_FETCH`), so a world program's module equals the D3D path's for the same draw, text for text (`a_world_program_s_module_is_the_d3d_path_s`). The CPU midpoint decode (`load::program_lighting_vector`) is not used for lighting. |
 | Block-compressed stages | Stage bitmaps keep their BC blocks (`assets::decode_image_blocks`, `Image::with_blocks`) and upload where the device takes BC, on the D3D path's rule (no signed channel: `bias_signed` drops them). The CPU DXT decode truncates interpolated colours and would be one level darker. `program::describe_image` prints a stage's native upload (format, size, levels, a hash of level 0) beside the D3D texture. |
 | Inherited cull | A pass that does not set `CULLMODE` takes the device's `CULLMODE` and `FRONTFACE` at the layer-3 call (`look::WorldPass::inherits_cull`, `native_targets_glue::cull_state`, read from the guest's render-state shadow at `0x00407498` as the stencil is; `program::InheritedCull`). Clusters and placements both take it. The Rust frame's world pass has no guest device to read: layer 3 is a layer draw (`0x00044550`), so its first shader draw runs the layer setup (`0x0001bbf0`: `CULLMODE` and `FRONTFACE` clockwise, a front-face cull), and the pass draws with that (`native_world_glue::layer_3_cull`, `fog_gpu::layer_cull`). A one-sided exterior panel is then not drawn from inside (test `the_tutorials_exterior_window_panel_is_culled_from_the_armour_room`). |
-| Placement fade | A placement the guest's walk fades carries a fade byte in its render record (`+0x1a`; `0xff` is solid). `scene_extract::layout::skip::placement_records` reads it per placement of layer 3; `render_bridge::native_world::placement_fades` rescales it by the display's LOD Distance word (`world_walk::placement_display_alpha`; Highest draws solid) and picks the pattern of the engine's stipple table (`0x00487288`, 17 patterns of 32 rows, `opaque_material::stipple_table`). `GpuWorld::set_fades` marks those placements on the selection; the selection's rigid draws of them bind the rigid program's stipple variant (`program::RigidStipple`, `object_program::stipple_module`) with the placement's vertex slot and the pattern's pixel block (dynamic offsets), so only a faded placement tests the rows. A solid placement draws as without fades. |
+| Placement fade | Retail records carry a fade byte at `+0x1a`. `0xff` means solid. |
 | Unmatched pixel fields | `explicit_final` (only when both final-combiner input words are zero, which a world pass's are not), an all-ones `stipple`, `fog_color` and `bump_mat`/`bump_lum` (read only by a fog-reading combiner and the bump-environment modes, which `world_parity` refuses) are not matched. |
 
 ### Skip only the replaced work (Code)
@@ -158,15 +155,11 @@ The scene list `0x004c1a48` (layer lists at `0x004c1a48 + 0x18·n`) holds items 
 
 Structure and model geometry are queued by `0x00041040` through `0x00040e30` with build `0x0004cbf0` and draw `0x0004d0b0` (pushed at `0x000412fa`/`0x0004132b`; the transparent path records `0x00041020`). The render record is `0x004ba138 + 0x20·index` (`0x0002cbf0` fills it). Its `+4` is an object's render model tag datum (not its handle; "Stage 2" in [native-objects.md](../objects/native-objects.md) says how a record names its object) and `-1` for the BSP. The cluster records (`0x00133390`, call at `0x00133504`) and instanced-geometry records (`0x00133520`, call at `0x001336d3`) both pass `-1`, and the build function tests `[record+4] != -1` (`0x0004cc2c`).
 
-A structure item in layer 3 is therefore: build `0x0004cbf0`, `[0x004ba138 + 0x20·(item[+0xc] >> 8) + 4] == -1`, mask bit 3 set. The skip is one hook per layer draw, not one per item:
-
-| When | What |
-|---|---|
-| Before the layer draw `0x00044550` with the current layer `[0x00467130] == 3` | Walk the current list (`[0x00467138]`; `+4` count, `+0xc` first, `+0x14` items), clear bit 3 of each structure item the native pass draws, remember them, and ask `d3d` for the native pass. The list's OR word `+8` stays, so the layer still walks its items and finds the drawn parts' masks clear. |
-| Same, for an item the pass does not draw | Leave its bit: the guest draws it. Counted `scene_kept_3_world_<cause>` ([native-world-walk.md](native-world-walk.md), "What the scene cannot draw keeps its guest draw"). |
-| Before the next layer draw (5 and up follow 3 on the scene list, in the same view) | Set the bits back, on each item that still holds the mask the skip left. It is not done after the layer itself, because the chain calls the body's tail through a Rust continuation that a second executor cannot run. |
-
-The layer draw then builds no entry for the world: no build call, no shader draw, no geometry submission, no push-buffer words. Objects, transparents, lights and the HUD keep their entries. Guest memory after the layer matches the run without the switch except for what the skipped draws would have written (the shader draw's state cache, D3D's shadows). That is render state only: the simulation never reads it, co-op lockstep hashes none of it, and the native renderer never writes guest memory.
+`scene_extract::layout::skip::GeometryItem` decodes the signed record index
+from bits 8 through 23 and the part from the low byte. A negative index
+has no record. Geometry build `0x0004cbf0` with model datum `-1` identifies
+a BSP cluster or placement. The frame reader tests the requested layer
+bit and leaves each item's mask intact.
 
 **Stencil.** The structure draw switches the stencil around an item in layers 1 and 3 (`0x0004d0b0`; modes by `0x00015370`'s table at `0x00015658`):
 
@@ -178,22 +171,13 @@ The layer draw then builds no entry for the world: no build call, no shader draw
 
 Bit 14 is the item's visibility flag `0x200` moved up (`0x001332f0`), the same for clusters and placements. An item with neither draws with the stencil as the layer found it.
 
-The feature reads how layer 3's items switch the stencil before asking the host (`skip::stencil_plan`: the flags, the marked BSP sections by cluster or placement, whether any item switches). Unreadable, the view's structure items keep their guest draw, counted `scene_kept_3_world_stencil_plan` (`native_world::stencil_views`). The native pass draws its parts before the layer's items and clears their items, so their switches do not run. `native_world_glue::pass_stencil` makes that exact:
-
-| Case | The native pass draws with |
-|---|---|
-| No item switches | the stencil the guest's render-state shadow holds when asked (`native_targets_glue::stencil_state`, translated as a draw's pipeline translates it, `gpu::PassStencil`) |
-| Some item switches, layer not in mode 1 | nothing: the D3D path draws the view (counted in the log). An item leaves mode 1, so the layer must start in mode 1 (`PassStencil::is_structure_mode`) for the items left to D3D to draw as they would. |
-| Some item switches, a flag set | every part with the stencil off (mode 0) |
-| Some item switches, no flag | a marked section's parts with reference `0xff` (mode 2, its own run in the batch, `PassStencil::reference_of`), the rest with mode 1 |
-
-Each part writes what its own item would where it is drawn (`ALWAYS`, `REPLACE` on pass), so which part is last at a pixel is the depth test's, as on the D3D path (S: coplanar ties may differ). The native pass sets no device state, so the layer's D3D items and everything after it see the state the layer started in: mode 1 whenever an item switches, which is what the game's last switching item leaves (`0x0004d720`). `native_world_glue`'s test checks the per-mode writes and that state against `engine::render::stencil::for_mode` over every stored value.
+Scene extraction maps the record's mark to `frame_scene::PartFlags::STENCIL_MARK`.
+The view supplies the stencil-off flags. The renderer uses those inputs
+when it prepares the pass.
 
 Nothing after layer 3 tests the stencil from engine code. Every caller of `0x00015370` passes mode 0, 1 or 2 (the light passes 0), and only `0x00015370` and the quad `0x0003bf20` set `STENCILFUNC` (vibey-lighting.md, "Stencil: every use, named"). The transparents and objects draw without the stencil (S).
 
-**Only the world's layer 3.** The layer draw also runs for the first-person render (`0x0003fdf0`, after the transparents): layers 1, 3, 8, 20 and 7 of a list holding the player's first-person models only, under its own projection. Its caller sets `0x00485a76` (so the stencil plan says "off") and no depth clear happens under that flag (`0x0004004f`..`0x00040066`). About a third of all layer-3 draws are these.
-
-The feature asks for the native pass only when the layer's list holds a BSP item (`skip::has_structure_items`). Otherwise the whole world would be drawn again over the finished scene with the first-person constants, nearer than the scene's depth, and paint bare world over decals, the dynamic lights' `ZFUNC` equal passes and the transparents (03a's fire and smoke).
+First-person views have their own records, camera and layer plan.
 
 ### Where the native pass goes, and depth
 
@@ -257,25 +241,15 @@ The native pass compiles the selected vertex program (`vrtx`) and pixel shader d
 | `camera` | The render camera record read from guest memory (rejects NaN, empty viewports, `far <= near`), the view, the projection by the game's aspect rule, the W-buffer depth formula | Test |
 | `cull` | Frustum planes and the conservative box test (the admission's, the models', and the reference for `cull.wgsl`) | Test |
 | `cull_gpu` | The whole-world pass's cull: bounds uploaded once, two indirect slot buffers, the early and late compute passes, the depth pyramid, the skip counters | `tests/cull_gpu.rs`: the compute cull keeps exactly what `Frustum::may_see` keeps on a random scene, with and without the pyramid; a box behind a wall is culled; a box revealed by a step aside is drawn that frame |
-| `skip` | The current list's walk, the structure-item test, clear and restore | Test, on invented guest memory |
+| `scene_extract::layout::skip` | Geometry record, part, cluster and placement identity | Sparse guest-memory fixtures and signed-index boundary tests |
 | `gpu` | Buffers and bind groups made once, one pipeline per (colour, depth) format pair, `prepare` (uniform, view, early cull) and `encode` (the early run, the pyramid and late cull, the late run; each run one pass that loads and keeps the target and depth, one `multi_draw_indexed_indirect` per batch) | `tests/gpu.rs` draws an invented wall at view depth 10 and a culled one behind the camera; colour is base times page and depth is `w_depth(10, far, D24)` within one step |
 | `program`, `look`, `pass_state` | The material translation ([native-world-materials.md](native-world-materials.md)) | |
 
 ### Wired into the game
 
-**`d3d` external pass.** World and object replacements use the ordered reservation in [native-renderer.md](../native-renderer.md), "Admission".
-
-**The feature `native-world`** (`crates/engine/render-bridge/src/native_world.rs`). `LAYER_DRAW` is an opaque point, so the hook is one observer before it:
-
-1. It sets back the bits the last layer 3 cleared, on items that still hold the mask it left.
-2. With layer 3 current, it reads the camera and the active BSP (`0x004e0348`) and asks the host.
-3. When the host accepts, it clears layer 3's bit on the BSP items whose part the world draws (`skip::clear_parts`).
-
-The observer sits inside `render-timing`'s observers (`after_feature`). It runs on the pipelined render thread (context-only, nothing after the body), once per layer draw and nothing per draw.
-
-It touches the guest memory its context sees (item masks, camera, active BSP, map name), the published host resources and the D3D device's current targets. The loader opens the map through the VFS and works from the map and the captured device palettes. The host drains previous commands, previews the list and confirms one batched reservation for the view before applying masks.
-
-Tests are in `crates/engine/render-bridge/tests/native_world.rs`: the plan with `render-timing`, deep, and the layer-draw port all on; alone, the chain runs on a second executor; on by default; `impl.render.native=off` places nothing; the skip and its restore at the next layer draw on synthetic memory, a rebuilt list left alone, and a part left to D3D keeping its bit though its shader is drawn.
+`render_bridge::one_frame` schedules the world from the view. The open scene
+supplies the visible clusters, placements and layer inputs. The world host
+selects the resident BSP and prepares the draws for that view.
 
 **Boot glue** (`crates/extensions/game-render/src/native_world_glue.rs`). On a new (map name, active BSP address) a worker runs this sequence:
 
@@ -288,14 +262,14 @@ Each ready stage transfers at `RENDER_VIEWS` before the first view. A busy GPU w
 
 The final packet releases the BSP's resources to a sleeping utility worker for destruction. Each layer-3 view then asks the device for a `WorldPass` with the view's camera.
 
-The skip goes by part. The host returns each drawn part, by cluster or placement and part index, with its material's shader, and `skip::clear_parts` clears an item only when its part is one of them with that shader. An item names its part exactly as the build `0x0004cbf0` reads it (`0x0004cec1`..`0x0004cf21`):
+`GeometryItem::structure_owner` interprets the packed key for a BSP record.
 
 | Record `+0` bit 12 | Reads |
 |---|---|
 | clear | the cluster at `+0xc` bits 9..17 (`[sbsp+0xa0] + 0xb0·cluster`, its section at `+0x50`) |
 | set | the placement at bits 18..28 (`[sbsp+0x144] + 0x58·placement`, its definition at `+0x34`, `[sbsp+0x13c] + 0xc8·definition`, section at `+0x50`) |
 
-The item argument's low byte then indexes the section's parts (`[section+4] + 0x48·part`, the order `tags::geometry` decodes and `native_render::load` keeps, undrawn parts included). A material that shares its shader with one left to D3D is native too. The lights' split clears by shader (`feature::native_lights`), so the lights take only the materials whose shader is native whole.
+The item's low byte indexes the section's parts (`[section+4] + 0x48·part`), including undrawn parts.
 
 Log lines per load:
 
@@ -316,7 +290,7 @@ On native surfaces only (the D3D ones are the game's own):
 | Shimmer or blur at a distance | Sampling (the bump stage is 4x anisotropic; mip chains) |
 | Cut-out foliage or grates filled in or missing | The pass's alpha test |
 | Stencil-driven effects after layer 3 | "Skip only the replaced work", above |
-| Decals, lights, fire and smoke gone, walls right | The world drawn over the finished scene by a native pass in a layer 3 that is not the world's (the first-person render's; `skip::has_structure_items`) |
+| Missing decals, lights, fire or smoke | Check the relevant scene pass and the depth or stencil it inherits. |
 
 ### What a world pass reads
 

@@ -8,6 +8,7 @@ use crate::anim_channels::{Channel, block};
 use crate::kinds::biped::tail;
 use crate::{BipedPart, ObjectCore};
 use guest_layout::{Off, points};
+use sim_tags::generated::layout::Bipd;
 
 /// `.rdata` constants: f32 at `45dc68` (a time in seconds), `45dbc0`,
 /// `45dc6c`, `44ac38`.
@@ -70,8 +71,8 @@ pub fn timer_mode(host: &impl BipedHost, object: u32) -> u32 {
     if (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0 {
         return 3;
     }
-    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
-    1 + ((host.read32(definition.wrapping_add(0x264)) >> 4) & 1)
+    let definition = super::object_definition::<Bipd>(host, object);
+    1 + ((host.read32(definition.addr_of(Bipd::PHYSICS_FLAGS)) >> 4) & 1)
 }
 
 /// `e5930 (object: eax)`: the movement state machine `1e54d0` takes the
@@ -91,7 +92,7 @@ pub async fn timer_begin<H: BipedHost>(host: &mut H, object: u32) {
         _ => {
             host.enter_state(object, 3).await;
             if super::post::landing_test(host, object) {
-                set_core(host, object, Off::<u8>::new(0x3f9), 0);
+                set_core(host, object, tail::NO_DEFAULT_REACH, 0);
                 set_core(host, object, tail::CROUCH_FORCED, 0);
             }
         }
@@ -108,8 +109,8 @@ pub async fn timer_begin<H: BipedHost>(host: &mut H, object: u32) {
 pub async fn timer_update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let counter = part(host, object, BipedPart::TIMER_COUNTER);
     let ready = counter != 0 && part(host, object, BipedPart::STATE) == 3 && {
-        let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
-        (host.read32(definition.wrapping_add(0x1f0)) >> 10) & 1 != 0
+        let definition = super::object_definition::<Bipd>(host, object);
+        (host.read32(definition.addr_of(Bipd::BIPD_FLAGS)) >> 10) & 1 != 0
             && (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 == 0
             && counter == 1
     };

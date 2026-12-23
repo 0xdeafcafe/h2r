@@ -14,18 +14,49 @@
 //! record it builds and hands to `d6660`, `ba300` and `d6c80` is the
 //! `0x88` bytes at `e-f8`, `b8d30`'s buffer at `e-70`.
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::{
+    Hlmt, HlmtNewDamageInfo as Information, HlmtNewDamageInfoDamageConstraints as Constraint,
+    HlmtNewDamageInfoDamageSectionsInstantResponses as State, HlmtVariants, HlmtVariantsObjects, Obje,
+};
 
-use super::guest::ONE;
+use super::guest::IMAGE_ONE;
+use super::record::DamageRecord;
 use super::section::draw;
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
 
-pub const MARKER: u32 = 0x000b_8d30;
-pub const DATA_INIT: u32 = 0x000d_6660;
-pub const PLACE: u32 = 0x000b_a300;
-pub const AREA: u32 = 0x000d_6c80;
-pub const DESTROYED: u32 = 0x000d_6bc0;
+/// The guest functions the kernels call.
+pub mod callee {
+    /// `b8d30`: the object's marker.
+    pub const MARKER: u32 = 0x000b_8d30;
+    /// `d6660`: fills an area record for a damage definition.
+    pub const DATA_INIT: u32 = 0x000d_6660;
+    /// `ba300`: the place of an object (a point and vectors).
+    pub const PLACE: u32 = 0x000b_a300;
+    /// `d6c80`: the area pass.
+    pub const AREA: u32 = 0x000d_6c80;
+    /// `d6bc0`: destroys a child.
+    pub const DESTROYED: u32 = 0x000d_6bc0;
+}
+
+pub use callee::*;
+
+/// The body flags bit 26 a child needs to be destroyed by `d9ff0`.
+const TAKES_PARENT_DAMAGE: u32 = 1 << 26;
+/// Where `b8d30`'s buffer lies in `d9e70`'s frame, and the area record.
+const SPAWN_MARKER_BUFFER: u32 = 0x90;
+const SPAWN_RECORD: u32 = 8;
+/// `ba300`'s output in `d9e70`'s frame: the point (three words), then
+/// three words of a vector.
+const PLACE_POINT: u32 = 0xf0;
+const PLACE_VECTOR: u32 = 0xcc;
+/// The owner block's words: the player, the object and the team.
+const OWNER_PLAYER: Off<u32> = Off::new(0);
+const OWNER_OBJECT: Off<u32> = Off::new(4);
+const OWNER_TEAM: Off<u32> = Off::new(8);
 
 /// The guest functions the three kernels call, for the lift's keep list.
 pub const CALLS: &[u32] = &[MARKER, DATA_INIT, PLACE, AREA, DESTROYED];
@@ -50,37 +81,40 @@ fn shl(n: u32) -> u32 {
 pub async fn spawn<H: Callout + Send>(h: &mut H, e: u32, owner: u32, object: u32, ecx: u32, what: u32, marker: u32, byte: u8) {
     let f = e.wrapping_sub(SPAWN_FRAME);
     h.enter(f);
-    let c = GuestCall::new(MARKER).ecx(ecx & !0xff).ebx(f.wrapping_add(0x90)).args([object, marker, 1]);
+    let c = GuestCall::new(MARKER).ecx(ecx & !0xff).ebx(f.wrapping_add(SPAWN_MARKER_BUFFER)).args([object, marker, 1]);
     let found = h.call("damage state spawn marker b8d30", c).await.eax as u16;
     if marker != u32::MAX && marker != 0 && found == 0 {
         return;
     }
-    let record = f.wrapping_add(8);
-    h.write_u16(f.wrapping_add(0x84), 0xffff);
+    let record = f.wrapping_add(SPAWN_RECORD);
+    h.set_field(record, DamageRecord::MATERIAL, 0xffff);
     h.call("damage state spawn data d6660", GuestCall::new(DATA_INIT).edx(record).args([what])).await;
-    let (a, c, b) = (h.read_u32(owner), h.read_u32(owner.wrapping_add(8)), h.read_u32(owner.wrapping_add(4)));
-    let one = h.read_u32(ONE);
-    h.write_u32(f.wrapping_add(0x10), a);
-    h.write_u32(f.wrapping_add(0x18), c);
-    h.write_u8(f.wrapping_add(0x8c), byte);
-    h.write_u32(f.wrapping_add(0x14), b);
-    h.write_u32(f.wrapping_add(0x5c), one);
-    h.call("damage state spawn place ba300", GuestCall::new(PLACE).eax(f.wrapping_add(0x24)).ecx(object)).await;
+    let (a, c, b) = (h.field(owner, OWNER_PLAYER), h.field(owner, OWNER_TEAM), h.field(owner, OWNER_OBJECT));
+    let one = h.read_u32(IMAGE_ONE);
+    h.write_u32(DamageRecord::OWNER_PLAYER.at(record), a);
+    h.write_u32(DamageRecord::OWNER_TEAM.at(record), c);
+    h.set_field(record, DamageRecord::TEAM_BYTE, byte);
+    h.write_u32(DamageRecord::OWNER_OBJECT.at(record), b);
+    h.write_u32(DamageRecord::SHARE.at(record), one);
+    h.call("damage state spawn place ba300", GuestCall::new(PLACE).eax(DamageRecord::PLACE.at(record)).ecx(object)).await;
     // The place's point and vectors copied where the area pass reads them.
-    let (x, y, z) = (h.read_u32(f.wrapping_add(0xf0)), h.read_u32(f.wrapping_add(0xf4)), h.read_u32(f.wrapping_add(0xf8)));
-    h.write_u32(f.wrapping_add(0x40), z);
-    h.write_u32(f.wrapping_add(0x34), z);
-    let w = h.read_u32(f.wrapping_add(0xcc));
-    h.write_u32(f.wrapping_add(0x44), w);
-    h.write_u32(f.wrapping_add(0x38), x);
-    h.write_u32(f.wrapping_add(0x3c), y);
-    h.write_u32(f.wrapping_add(0x2c), x);
-    let w = h.read_u32(f.wrapping_add(0xd0));
-    h.write_u32(f.wrapping_add(0x30), y);
-    let v = h.read_u32(f.wrapping_add(0xd4));
-    h.write_u32(f.wrapping_add(0x48), w);
-    h.write_u32(f.wrapping_add(0x4c), v);
-    h.write_u32(f.wrapping_add(0x20), object);
+    let place = f.wrapping_add(PLACE_POINT);
+    let (x, y, z) = (h.read_u32(place), h.read_u32(place.wrapping_add(4)), h.read_u32(place.wrapping_add(8)));
+    let (point, near, area_point) = (DamageRecord::POINT.at(record), DamageRecord::TO_NEAR.at(record), DamageRecord::AREA_POINT.at(record));
+    let vector = f.wrapping_add(PLACE_VECTOR);
+    h.write_u32(point.wrapping_add(8), z);
+    h.write_u32(area_point.wrapping_add(8), z);
+    let w = h.read_u32(vector);
+    h.write_u32(near, w);
+    h.write_u32(point, x);
+    h.write_u32(point.wrapping_add(4), y);
+    h.write_u32(area_point, x);
+    let w = h.read_u32(vector.wrapping_add(4));
+    h.write_u32(area_point.wrapping_add(4), y);
+    let v = h.read_u32(vector.wrapping_add(8));
+    h.write_u32(near.wrapping_add(4), w);
+    h.write_u32(near.wrapping_add(8), v);
+    h.write_u32(DamageRecord::SKIPPED_OBJECT.at(record), object);
     h.call("damage state spawn area d6c80", GuestCall::new(AREA).args([record, u32::MAX])).await;
 }
 
@@ -93,30 +127,30 @@ pub async fn spawn<H: Callout + Send>(h: &mut H, e: u32, owner: u32, object: u32
 pub async fn end<H: Callout + Send>(h: &mut H, e: u32, object: u32, word: u32) {
     h.enter(e.wrapping_sub(END_FRAME));
     let body = h.body(Datum(object));
-    let second = h.read_u32(h.definition(h.read_u32(body)).wrapping_add(0x38));
+    let second = h.field(h.definition(h.field(body, ObjectCore::DEFINITION).0), Obje::MODEL).0;
     if second == u32::MAX {
         return;
     }
     let def = h.definition(second);
-    let n = h.read_u32(def.wrapping_add(0x50)) as i32;
+    let n = h.field(def, Hlmt::VARIANTS_COUNT);
     for j in 0..n.max(0) as u32 {
-        let block = h.read_u32(def.wrapping_add(0x54)).wrapping_add(j.wrapping_mul(0x38));
-        let m = h.read_u32(block.wrapping_add(0x1c)) as i32;
+        let block = h.field(def, Hlmt::VARIANTS).wrapping_add(j.wrapping_mul(HlmtVariants::SIZE));
+        let m = h.field(block, HlmtVariants::OBJECTS_COUNT);
         for k in 0..m.max(0) as u32 {
-            let at = h.read_u32(block.wrapping_add(0x20)).wrapping_add(k.wrapping_mul(0x10));
-            if h.read_u32(at) != word {
+            let at = h.field(block, HlmtVariants::OBJECTS).wrapping_add(k.wrapping_mul(HlmtVariantsObjects::SIZE));
+            if h.field(at, HlmtVariantsObjects::PARENT_MARKER) != word {
                 continue;
             }
-            let tag = h.read_u32(at.wrapping_add(0x0c));
+            let tag = h.field(at, HlmtVariantsObjects::OBJECT).0;
             if tag == u32::MAX {
                 continue;
             }
-            let mut child = h.read_u32(body.wrapping_add(0x10));
+            let mut child = h.field(body, ObjectCore::FIRST_CHILD).0;
             while child != u32::MAX {
                 let cb = h.body(Datum(child));
-                let flags = h.read_u32(cb.wrapping_add(4));
-                let next = h.read_u32(cb.wrapping_add(0x0c));
-                if (flags >> 26) & 1 != 0 && h.read_u32(cb) == tag {
+                let flags = h.field(cb, ObjectCore::BODY_FLAGS);
+                let next = h.field(cb, ObjectCore::NEXT_SIBLING).0;
+                if flags & TAKES_PARENT_DAMAGE != 0 && h.field(cb, ObjectCore::DEFINITION).0 == tag {
                     h.call("damage state end destroyed d6bc0", GuestCall::new(DESTROYED).args([child])).await;
                 }
                 child = next;
@@ -128,8 +162,9 @@ pub async fn end<H: Callout + Send>(h: &mut H, e: u32, object: u32, word: u32) {
 /// One region's weight: its `+0c` when the word lacks its bit and its key
 /// (`+8`) is the state's `+3c`.
 fn weight<H: Callout>(h: &H, list: u32, entry: u32, word: u32, i: u32) -> Option<f32> {
-    let at = list.wrapping_add(i.wrapping_mul(0x14));
-    (word & shl(i) == 0 && h.read_u32(at.wrapping_add(8)) == h.read_u32(entry.wrapping_add(0x3c))).then(|| h.f32_at(at.wrapping_add(0xc)))
+    let at = list.wrapping_add(i.wrapping_mul(Constraint::SIZE));
+    (word & shl(i) == 0 && h.field(at, Constraint::DAMAGE_CONSTRAINT_GROUP_NAME) == h.field(entry, State::CONSTRAINT_GROUP_NAME))
+        .then(|| h.field(at, Constraint::GROUP_PROBABILITY_SCALE))
 }
 
 /// `da860 (information, entry, word, mask)`, entered at `e`: the regions
@@ -148,9 +183,9 @@ pub fn regions<H: Callout>(h: &mut H, e: u32, info: u32, entry: u32, word: u32, 
     let word = word & 0xffff;
     let mut sum = 0.0f32;
     let mut i = 0u32;
-    let n = h.read_u32(info.wrapping_add(0xe0)) as i32;
+    let n = h.field(info, Information::DAMAGE_CONSTRAINTS_COUNT);
     if n >= 4 {
-        let list = h.read_u32(info.wrapping_add(0xe4));
+        let list = h.field(info, Information::DAMAGE_CONSTRAINTS);
         loop {
             for j in i..i + 4 {
                 if let Some(x) = weight(h, list, entry, word, j) {
@@ -163,9 +198,9 @@ pub fn regions<H: Callout>(h: &mut H, e: u32, info: u32, entry: u32, word: u32, 
             }
         }
     }
-    let n = h.read_u32(info.wrapping_add(0xe0)) as i32;
+    let n = h.field(info, Information::DAMAGE_CONSTRAINTS_COUNT);
     if (i as i32) < n {
-        let list = h.read_u32(info.wrapping_add(0xe4));
+        let list = h.field(info, Information::DAMAGE_CONSTRAINTS);
         while (i as i32) < n {
             if let Some(x) = weight(h, list, entry, word, i) {
                 sum = x + sum;
@@ -175,11 +210,11 @@ pub fn regions<H: Callout>(h: &mut H, e: u32, info: u32, entry: u32, word: u32, 
     }
     let goal = (draw(h) * f64::from(sum)) as f32;
     h.put_f32(e.wrapping_add(4), goal);
-    let n = h.read_u32(info.wrapping_add(0xe0)) as i32;
+    let n = h.field(info, Information::DAMAGE_CONSTRAINTS_COUNT);
     if n <= 0 {
         return;
     }
-    let list = h.read_u32(info.wrapping_add(0xe4));
+    let list = h.field(info, Information::DAMAGE_CONSTRAINTS);
     let mut acc = 0.0f32;
     for c in 0..n as u32 {
         if let Some(x) = weight(h, list, entry, word, c) {

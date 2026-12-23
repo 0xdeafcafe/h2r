@@ -1,14 +1,32 @@
 use super::*;
 use guest_layout::entry::{self, Regs};
+use guest_layout::global::{GAME_STATE_BASE, GAME_STATE_CRC, GAME_STATE_USED};
 use guest_layout::testing::FakeGuest;
 
 const BLOCK: u32 = 0x0070_0000;
 const STACK: u32 = 0x0030_0800;
+/// The game state's block, cursor and checksum register before the start-up.
+const GAME_STATE: u32 = 0x0100_0000;
+const GAME_STATE_USED_BEFORE: u32 = 0x120;
+const CRC_BEFORE: u32 = 0x1234_5678;
+
+/// `0x163ba0`'s register: the reflected CRC-32 with no inversion, folded over `bytes`.
+fn fold_crc(mut crc: u32, bytes: &[u8]) -> u32 {
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+        }
+    }
+    crc
+}
 
 /// The image's globals, a block and a stack, with a 640 x 480 window.
 fn guest() -> FakeGuest {
     let mut g = FakeGuest::new();
     g.map(0x0040_0000, 0x0013_0000).map(BLOCK, 0x1000).map(0x0030_0000, 0x1000).map(0x8060_0000, 0x4_0000);
+    // The checksum's table and its ready byte lie past the image's mapped globals.
+    g.map(0x0055_e000, 0x1000);
     g.set_u16(WINDOW, 0).unwrap();
     g.set_u16(WINDOW + 2, 0).unwrap();
     g.set_u16(WINDOW + 4, 480).unwrap();
@@ -143,6 +161,9 @@ fn the_start_up_calls_the_games_functions_in_order() {
     g.set_u32(0x0046_8790, 0x11).unwrap();
     g.set_u32(PALETTE_ENTRIES + 4 * PALETTE_KIND, 1).unwrap();
     g.set_u32(PALETTE_SOURCE, 0x0102_0304).unwrap();
+    g.set_u32(GAME_STATE_BASE.base, GAME_STATE).unwrap();
+    g.set_u32(GAME_STATE_USED.base, GAME_STATE_USED_BEFORE).unwrap();
+    g.set_u32(GAME_STATE_CRC.base, CRC_BEFORE).unwrap();
     let f = |cx: Cx| -> EntryFuture { Box::pin(initialize(cx, BLOCK)) };
     let regs = Regs { esp: STACK, ..Default::default() };
     let run = entry::testing::run(&f, g, regs, |c, m| {
@@ -174,7 +195,6 @@ fn the_start_up_calls_the_games_functions_in_order() {
         &points::FADE_RECORD_CREATE,
         &points::GEOMETRY_CACHE_CREATE,
         &points::TEXTURE_CACHE_CREATE,
-        &points::GAME_STATE_SIZE_CRC,
         &points::RASTERIZER_STATE_CREATE,
     ]
     .map(|p| p.base);
@@ -201,6 +221,12 @@ fn the_start_up_calls_the_games_functions_in_order() {
     assert_eq!(g.u32(0x004b_72c0).unwrap(), u32::MAX);
     assert_eq!(g.u8(0x0048_5a88).unwrap(), 1);
     assert_ne!(g.u32(GAME_DEVICE).unwrap(), 0, "0x12000 tests it");
+    // The `0x34`-byte record is the block's next bytes, its address kept at `[0x50934c]`,
+    // the size word in the body's frame and the size folded into the checksum register.
+    assert_eq!(g.u32(0x0050_934c).unwrap(), GAME_STATE + GAME_STATE_USED_BEFORE);
+    assert_eq!(g.u32(GAME_STATE_USED.base).unwrap(), GAME_STATE_USED_BEFORE + 0x34);
+    assert_eq!(g.u32(STACK - 4).unwrap(), 0x34, "the size slot");
+    assert_eq!(g.u32(GAME_STATE_CRC.base).unwrap(), fold_crc(CRC_BEFORE, &0x34u32.to_le_bytes()));
 }
 
 #[test]

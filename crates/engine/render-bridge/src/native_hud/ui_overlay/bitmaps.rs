@@ -82,6 +82,10 @@
 //!    `+0x108`'s first element, its reference at `+0x60`), drawn by
 //!    `0x00052040` without the residency check.
 
+use super::{first_global, shared_globals, short};
+use guest_layout::{TagEntry, TagIndex};
+use scene_extract::tags::tag_view;
+use sim_tags::generated::layout::{Bitm, BitmImages, Matg, MatgRasterizerData, Wigl};
 use frame_scene::{Combiner, OverlayBlend, OverlayTexture, Sampler};
 use scene_extract::GuestRead;
 use scene_extract::ui::{self as walk, UiBitmap, UiContent, UiWidget, Unread};
@@ -148,10 +152,10 @@ pub mod at {
     pub const DEBUG_LABELS: u32 = 0x0054_d59f;
     /// The tag instances (`0x10` bytes each: the group at `+0`, the
     /// full datum at `+4`, the data pointer at `+8`).
-    pub const TAG_INSTANCES: u32 = 0x004e_3b44;
+    pub use guest_layout::tags::TAG_ENTRIES_GLOBAL as TAG_INSTANCES;
     /// The tag index header: the scenario's datum at `+0x0c`, the slot
     /// count at `+0x18` (docs/hooking/guest-layout/tag_get_checked.md).
-    pub const TAG_INDEX: u32 = 0x0054_7f00;
+    pub use guest_layout::tags::TAG_INDEX_GLOBAL as TAG_INDEX;
     /// The UI camera's distance (`0x002360c3`).
     pub const CAMERA_DISTANCE: u32 = 0x0054_d5b0;
     /// The constants `0x002360c3`, `0x00235e5e` and the tint read.
@@ -172,43 +176,17 @@ pub mod at {
     pub const BLEND_EQUATION: u32 = 0x0045_06b8;
     /// The scenario (`0x0013c050` draws nothing without one; its `i16`
     /// type at `+0x10` picks the interface's `wgtz`).
-    pub const SCENARIO: u32 = 0x004e_0350;
+    pub const SCENARIO: u32 = guest_layout::global::SCENARIO.base;
     /// The globals tag (`matg`).
-    pub const GLOBALS: u32 = 0x004e_034c;
-}
-
-/// The globals tag's blocks the meter's draw reads: each a count, then
-/// the elements' address.
-mod globals {
-    /// The rasterizer globals; the bitmap's reference at `+0x60`, its
-    /// datum at `+0x64`.
-    pub const RASTERIZER: u32 = 0x108;
-    pub const RASTERIZER_BITMAP: u32 = 0x64;
-    /// The interface; `wgtz` datums at `+0x8c`, `+0x94`, `+0x84` for
-    /// scenario types 0, 1 and 2.
-    pub const INTERFACE: u32 = 0x110;
-    pub const WGTZ: [u32; 3] = [0x8c, 0x94, 0x84];
-    /// `wgtz` `+4`: the `wigl` datum; `wigl` `+0x50`: the meter colour.
-    pub const WIGL: u32 = 0x04;
-    pub const METER_COLOUR: u32 = 0x50;
-    pub const SCENARIO_TYPE: u32 = 0x10;
+    pub const GLOBALS: u32 = guest_layout::global::GLOBALS_TAG.base;
 }
 
 /// The image of the rasterizer bitmap the meter draws (`0x0013c050`).
 pub const METER_IMAGE: u16 = 1;
 
-/// The bitmap tag's images (`0x002b0b19`): the count at `+0x44`, the
-/// first at `+0x48`, `0x74` bytes each.
-const IMAGE_COUNT: u32 = 0x44;
-const IMAGES: u32 = 0x48;
-const IMAGE_BYTES: u32 = 0x74;
-
-/// One image: width and height (`i16`) at `+4`, flags at `+0x0e` (bit 4
-/// linear), the registration point (`i16`) at `+0x10`, the texture at
-/// `+0x50`.
-const IMAGE_SIZE: u32 = 0x04;
-const IMAGE_FLAGS_WORD: u32 = 0x0c;
-const IMAGE_REGISTRATION: u32 = 0x10;
+// The draw reads the aligned word containing the image's flags.
+const IMAGE_FLAGS_WORD: u32 = BitmImages::FLAGS.offset & !3;
+const IMAGE_REGISTRATION: u32 = BitmImages::REGISTRATION_PIXEL.offset;
 const LINEAR: u16 = 0x10;
 
 fn word(mem: &dyn GuestRead, addr: u32) -> Option<u32> {
@@ -217,12 +195,6 @@ fn word(mem: &dyn GuestRead, addr: u32) -> Option<u32> {
 
 fn float(mem: &dyn GuestRead, addr: u32) -> Option<f32> {
     mem.read_f32(addr)
-}
-
-/// The `i16` at `addr` (even), read through its aligned word.
-fn short(mem: &dyn GuestRead, addr: u32) -> Option<i16> {
-    let w = mem.read_u32(addr & !3)?;
-    Some((if addr & 2 == 0 { w } else { w >> 16 }) as u16 as i16)
 }
 
 fn byte(mem: &dyn GuestRead, addr: u32) -> Option<u8> {
@@ -449,16 +421,6 @@ pub(super) fn blend(mem: &dyn GuestRead, mode: u32) -> Option<OverlayBlend> {
     })
 }
 
-/// The tag data a datum names (the instance's `+8`), unchecked as the
-/// guest's lookups are; `None` for -1.
-fn tag_data(mem: &dyn GuestRead, datum: u32) -> Option<Option<u32>> {
-    if datum == u32::MAX {
-        return Some(None);
-    }
-    let instance = word(mem, at::TAG_INSTANCES)?.checked_add((datum & 0xffff) * 0x10 + 8)?;
-    word(mem, instance).map(Some)
-}
-
 /// The bitmap group, as a tag instance holds it.
 const BITM: u32 = u32::from_be_bytes(*b"bitm");
 
@@ -466,21 +428,21 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 /// tag's images from `+0x48`, its count at `+0x44`, its instance still
 /// naming `datum`.
 fn holds(mem: &dyn GuestRead, datum: u32, image: u32) -> Option<Option<u16>> {
-    let entry = word(mem, at::TAG_INSTANCES)?.checked_add((datum & 0xffff) * 0x10)?;
-    if datum == u32::MAX || word(mem, entry.checked_add(4)?)? != datum {
+    let entry = word(mem, at::TAG_INSTANCES)?.checked_add((datum & 0xffff) * TagEntry::SIZE)?;
+    if datum == u32::MAX || word(mem, entry.checked_add(TagEntry::DATUM.offset)?)? != datum {
         return Some(None);
     }
-    let data = word(mem, entry.checked_add(8)?)?;
+    let data = word(mem, entry.checked_add(TagEntry::ADDRESS.offset)?)?;
     if data == 0 {
         return Some(None);
     }
-    let count = word(mem, data.checked_add(IMAGE_COUNT)?)? as i32;
-    let first = word(mem, data.checked_add(IMAGES)?)?;
+    let count = word(mem, data.checked_add(Bitm::IMAGES_COUNT.offset)?)? as i32;
+    let first = word(mem, data.checked_add(Bitm::IMAGES.offset)?)?;
     let Some(past) = image.checked_sub(first) else {
         return Some(None);
     };
-    let index = past / IMAGE_BYTES;
-    let held = past % IMAGE_BYTES == 0 && i64::from(index) < i64::from(count) && index <= 0x7fff;
+    let index = past / BitmImages::SIZE;
+    let held = past % BitmImages::SIZE == 0 && i64::from(index) < i64::from(count) && index <= 0x7fff;
     Some(held.then_some(index as u16))
 }
 
@@ -512,7 +474,7 @@ pub fn named_image(
     if header == 0 || entries == 0 {
         return Ok(None);
     }
-    let scenario = word(mem, header.checked_add(0x0c).ok_or(Unreadable)?).ok_or(Unreadable)?;
+    let scenario = word(mem, header.checked_add(TagIndex::SCENARIO.offset).ok_or(Unreadable)?).ok_or(Unreadable)?;
     let map = (entries, scenario);
     let kept = NAMED.with(|n| {
         let mut n = n.borrow_mut();
@@ -530,14 +492,14 @@ pub fn named_image(
         }
         None => {}
     }
-    let count = word(mem, header.checked_add(0x18).ok_or(Unreadable)?).ok_or(Unreadable)?;
+    let count = word(mem, header.checked_add(TagIndex::TAG_COUNT.offset).ok_or(Unreadable)?).ok_or(Unreadable)?;
     let mut found = None;
     for slot in 0..count.min(0x1_0000) {
-        let entry = entries.checked_add(slot * 0x10).ok_or(Unreadable)?;
+        let entry = entries.checked_add(slot * TagEntry::SIZE).ok_or(Unreadable)?;
         if word(mem, entry).ok_or(Unreadable)? != BITM {
             continue;
         }
-        let datum = word(mem, entry.checked_add(4).ok_or(Unreadable)?).ok_or(Unreadable)?;
+        let datum = word(mem, entry.checked_add(TagEntry::DATUM.offset).ok_or(Unreadable)?).ok_or(Unreadable)?;
         if let Some(index) = holds(mem, datum, image).ok_or(Unreadable)? {
             found = Some((datum, index));
             break;
@@ -545,41 +507,6 @@ pub fn named_image(
     }
     NAMED.with(|n| n.borrow_mut().1.insert(image, found));
     Ok(found)
-}
-
-/// A block's first element: its address when the count is not 0.
-fn first(mem: &dyn GuestRead, block: u32) -> Option<Option<u32>> {
-    if word(mem, block)? == 0 {
-        return Some(None);
-    }
-    word(mem, block.checked_add(4)?).map(|at| (at != 0).then_some(at))
-}
-
-/// `0x001482e8` then `0x00148350`: the shared UI globals (`wigl`) the
-/// scenario's interface names, when there are.
-pub fn shared_globals(mem: &dyn GuestRead) -> Option<Option<u32>> {
-    let scenario = word(mem, at::SCENARIO)?;
-    let matg = word(mem, at::GLOBALS)?;
-    if scenario == 0 || matg == 0 {
-        return Some(None);
-    }
-    let Some(interface) = first(mem, matg.checked_add(globals::INTERFACE)?)? else {
-        return Some(None);
-    };
-    let kind = short(mem, scenario.checked_add(globals::SCENARIO_TYPE)?)?;
-    let Some(&slot) = usize::try_from(kind)
-        .ok()
-        .and_then(|k| globals::WGTZ.get(k))
-    else {
-        return Some(None);
-    };
-    let Some(wgtz) = tag_data(mem, word(mem, interface.checked_add(slot)?)?)? else {
-        return Some(None);
-    };
-    if wgtz == 0 {
-        return Some(None);
-    }
-    Some(tag_data(mem, word(mem, wgtz.checked_add(globals::WIGL)?)?)?.filter(|&addr| addr != 0))
 }
 
 /// `_ftol2` (`0x00322b0c`): toward zero through 64 bits, the low word.
@@ -598,7 +525,7 @@ pub fn meter_tint(mem: &dyn GuestRead, channel: f32) -> Option<u32> {
     let scaled = match shared_globals(mem)? {
         Some(wigl) => {
             let c = |n: u32| {
-                float(mem, wigl.checked_add(globals::METER_COLOUR + 4 * n)?).map(|v| v * channel)
+                float(mem, wigl.addr.checked_add(Wigl::METER_COLOR.offset + 4 * n)?).map(|v| v * channel)
             };
             [c(0)?, c(1)?, c(2)?, c(3)?]
         }
@@ -657,24 +584,24 @@ pub fn rect_bitmap(mem: &dyn GuestRead, rect: [f32; 4], argb: u32) -> Result<Opt
         return Ok(None);
     }
     let matg = w32(Some(at::GLOBALS))?;
-    let Some(rasterizer) = first(
-        mem,
-        matg.checked_add(globals::RASTERIZER).ok_or(Unreadable)?,
-    )
-    .ok_or(Unreadable)?
+    let Some(rasterizer) = first_global(mem, matg, Matg::RASTERIZER_DATA_COUNT, Matg::RASTERIZER_DATA)
+        .ok_or(Unreadable)?
     else {
         // The guest reads through a null element.
         return Err(Unreadable);
     };
-    let datum = w32(rasterizer.checked_add(globals::RASTERIZER_BITMAP))?;
-    let data = tag_data(mem, datum).ok_or(Unreadable)?.ok_or(Unreadable)?;
+    let datum = w32(rasterizer.checked_add(MatgRasterizerData::DEFAULT_2D.offset))?;
+    if datum == u32::MAX {
+        return Err(Unreadable);
+    }
+    let data = tag_view::<Bitm>(|at| mem.read_u32(at), datum).ok_or(Unreadable)?.addr;
     // The guest takes the second image with no count check.
-    if (w32(data.checked_add(IMAGE_COUNT))? as i32) <= i32::from(METER_IMAGE) {
+    if (w32(data.checked_add(Bitm::IMAGES_COUNT.offset))? as i32) <= i32::from(METER_IMAGE) {
         return Err(State);
     }
     // The guest reads the image's record before it draws.
-    w32(data.checked_add(IMAGES))?
-        .checked_add(u32::from(METER_IMAGE) * IMAGE_BYTES)
+    w32(data.checked_add(Bitm::IMAGES.offset))?
+        .checked_add(u32::from(METER_IMAGE) * BitmImages::SIZE)
         .ok_or(Unreadable)?;
     // `0x00052040`.
     // Quads off: the guest draws none. The native overlay loads the
@@ -734,7 +661,7 @@ pub fn screen_image(
     let mem: &dyn GuestRead = &ro;
     let index = holds(mem, datum, image).ok_or(Unreadable)?.ok_or(State)?;
     let i16_at = |o: u32| image.checked_add(o).and_then(|a| short(mem, a)).ok_or(Unreadable);
-    let size = [i16_at(IMAGE_SIZE)?, i16_at(IMAGE_SIZE + 2)?];
+    let size = [i16_at(BitmImages::WIDTH.offset)?, i16_at(BitmImages::HEIGHT.offset)?];
     let registration = [i16_at(IMAGE_REGISTRATION)?, i16_at(IMAGE_REGISTRATION + 2)?];
     let flags = image.checked_add(IMAGE_FLAGS_WORD).and_then(|a| word(mem, a)).ok_or(Unreadable)?;
     let linear = (flags >> 16) as u16 & LINEAR != 0;
@@ -830,9 +757,8 @@ pub fn read(
         let (tag, index) = named_image(mem, datum, pointer)?.ok_or(Refusal::State)?;
         (tag, index, pointer)
     } else {
-        let instance = off(w32(at::TAG_INSTANCES)?, (datum & 0xffff) * 0x10 + 8)?;
-        let data = w32(instance)?;
-        let count = w32(off(data, IMAGE_COUNT)?)? as i32;
+        let data = tag_view::<Bitm>(|at| mem.read_u32(at), datum).ok_or(Unreadable)?.addr;
+        let count = w32(off(data, Bitm::IMAGES_COUNT.offset)?)? as i32;
         if count <= 0 {
             // No image: the guest draws nothing.
             return Ok(Drawn::Widget(header));
@@ -843,12 +769,12 @@ pub fn read(
         } else {
             0
         };
-        let image = off(w32(off(data, IMAGES)?)?, u32::from(index) * IMAGE_BYTES)?;
+        let image = off(w32(off(data, Bitm::IMAGES.offset)?)?, u32::from(index) * BitmImages::SIZE)?;
         (datum, index, image)
     };
     let size = [
-        i16_at(off(image, IMAGE_SIZE)?)?,
-        i16_at(off(image, IMAGE_SIZE + 2)?)?,
+        i16_at(off(image, BitmImages::WIDTH.offset)?)?,
+        i16_at(off(image, BitmImages::HEIGHT.offset)?)?,
     ];
     let linear = (w32(off(image, IMAGE_FLAGS_WORD)?)? >> 16) as u16 & LINEAR != 0;
     // The rectangle (`0x0022ea81`, `0x0023618e`), then the view's offset.
@@ -1036,6 +962,52 @@ pub(super) mod tests {
         for (n, v) in [0.5, 1.0, 0.25, 0.0].into_iter().enumerate() {
             m.f(WIGL_DATA + 0x50 + 4 * n as u32, v);
         }
+    }
+
+    #[test]
+    fn a_null_scenario_skips_the_globals_pointer() {
+        let mut m = Mem::default();
+        m.w(0x004e_0350, 0);
+        // 0x1482e8 returns before reading the absent word at 0x004e034c.
+        assert_eq!(shared_globals(&m), Some(None));
+        m.w(0x004e_0350, SCENARIO_AT);
+        assert_eq!(shared_globals(&m), None);
+    }
+
+    #[test]
+    fn shared_globals_reads_only_the_selected_interface_slot() {
+        let mut m = Mem::default();
+        meter_widget(&mut m);
+        // 0x1482e8 skips only a zero count.
+        m.w(MATG + 0x110, u32::MAX);
+        m.0.remove(&(INTERFACE_AT + 0x94));
+        for (kind, field) in [(0, 0x8c), (1, 0x94), (2, 0x84)] {
+            half(&mut m, SCENARIO_AT + 0x10, kind);
+            m.w(INTERFACE_AT + field, 0xe124_0003);
+            assert_eq!(shared_globals(&m), Some(Some(Wigl::at(WIGL_DATA))), "kind {kind}");
+            m.0.remove(&(INTERFACE_AT + field));
+        }
+        half(&mut m, SCENARIO_AT + 0x10, -1);
+        assert_eq!(shared_globals(&m), Some(None));
+    }
+
+    #[test]
+    fn shared_globals_distinguishes_absent_and_unreadable_tags() {
+        let mut m = Mem::default();
+        meter_widget(&mut m);
+        let slot = INSTANCES + 4 * 0x10 + 8;
+        m.0.remove(&slot);
+        assert_eq!(shared_globals(&m), None);
+        m.w(slot, 0);
+        assert_eq!(shared_globals(&m), Some(None));
+        m.w(WGTZ_DATA + 4, u32::MAX);
+        m.0.remove(&slot);
+        assert_eq!(shared_globals(&m), Some(None));
+
+        // Slot 3's address word would wrap to a readable null pointer.
+        m.w(at::TAG_INSTANCES, 0xffff_ffe0);
+        m.w(0x18, 0);
+        assert_eq!(shared_globals(&m), None);
     }
 
     /// `0x002b07e2`: one rectangle, the header's placed as the bitmap's

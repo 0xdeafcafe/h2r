@@ -32,8 +32,10 @@
 
 use crate::fog_layers::FogLayers;
 use crate::light_constants::{Error, Sse, X87};
-use guest_layout::memory::{GuestMemory, MemFault};
 use crate::screen_grid;
+use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::tag_data_raw;
+use sim_tags::generated::layout::Fpch;
 
 /// `0x00025dc0`.
 pub const FOG_FANS: u32 = 0x0002_5dc0;
@@ -56,7 +58,7 @@ pub mod setup {
 /// Guest globals and image constants `0x00025dc0` reads.
 pub mod global {
     /// The fog's tag datum: -1 or 0, no fans.
-    pub const DATUM: u32 = 0x0048_57b8;
+    pub use crate::fog_layers::global::DATUM;
     /// The fog's amount (`f32`), drawn only above [`ZERO`].
     pub const AMOUNT: u32 = 0x0048_57d8;
     /// 0.0.
@@ -154,10 +156,6 @@ pub fn composite(mem: &dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u
 /// The layers' globals and image constants (`h2 disasm 0x26880 240`,
 /// `0x26ca0 50`, `0x26e50 410`, `0x27520 40`).
 pub mod layers_global {
-    /// The tag table: entry `datum & 0xffff` (16 bytes) holds the tag's
-    /// data address at `+8`; the fog patch's bitmap datum is at `+0x18`.
-    pub const TAG_TABLE: u32 = 0x004e_3b44;
-    pub const BITMAP_DATUM: u32 = 0x18;
     // The layers' own state (`0x004b9cac + 0x38 n`, the branch byte
     // `0x004b9d9c`, the aspect `0x004b9d94` and the stage-3 scale
     // `0x004b9d90`) is `crate::fog_layers::FogLayers`.
@@ -181,15 +179,9 @@ pub const LAYERS_TARGET: u8 = 0x13;
 /// the `[0x004857b8]` tag's data) and each layer's image word, which the
 /// binder takes as signed.
 pub fn layers_bitmap(mem: &dyn GuestMemory, fog: &FogLayers) -> Result<(u32, [u16; 4]), MemFault> {
-    use layers_global as g;
-    let datum = mem.u32(global::DATUM)?;
-    let tag = mem.u32(mem.u32(g::TAG_TABLE)?.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))?;
-    let bitmap = mem.u32(tag.wrapping_add(g::BITMAP_DATUM))?;
-    let mut images = [0; 4];
-    for (n, i) in images.iter_mut().enumerate() {
-        *i = fog.layers[n].image as u16;
-    }
-    Ok((bitmap, images))
+    let patch = Fpch::at(tag_data_raw(mem, mem.u32(global::DATUM)?)?);
+    let bitmap = mem.u32(patch.addr_of(Fpch::BITMAP))?;
+    Ok((bitmap, fog.layers.each_ref().map(|layer| layer.image as u16)))
 }
 
 /// The layers' fan into target `0x13` (`0x00026880`, `0x00026ca0`).
@@ -359,7 +351,7 @@ pub mod plate_global {
     pub const KIND1_DIV_HIGH: u32 = 0x0045_dc10;
     /// The other planar fog setup's block (`0x00025e84`), read at
     /// `+0x1c`..`+0x28` and `+0x5c`..`+0x68` by kind 1.
-    pub const PLANAR_BLOCK: u32 = 0x0048_574c;
+    pub const PLANAR_BLOCK: u32 = guest_layout::global::VIEW_FOG.base;
     /// 1.0.
     pub const ONE: u32 = 0x0045_dbc0;
     /// The scale the depths are divided by and the result multiplied by
@@ -1047,9 +1039,11 @@ mod tests {
         use layers_global as g;
         let (mut m, _, rect) = composite_mem();
         let f = |m: &mut FlatMemory, a: u32, v: f32| m.set_f32(a, v).unwrap();
-        m.set_u32(g::TAG_TABLE, 0x0050_3000).unwrap();
-        m.set_u32(0x0050_3000 + (0x12 << 4) + 8, 0x0050_4000).unwrap();
-        m.set_u32(0x0050_4000 + g::BITMAP_DATUM, 0xabcd_0001).unwrap();
+        let entries = 0x0050_3000;
+        let patch = Fpch::at(0x0050_4000);
+        m.set_u32(crate::fog_layers::global::TAG_TABLE, entries).unwrap();
+        m.set_u32(guest_layout::tags::entry_layout::data_field(entries, 0xe1a3_0012), patch.addr).unwrap();
+        m.set_u32(patch.addr_of(Fpch::BITMAP), 0xabcd_0001).unwrap();
         f(&mut m, g::TWO, 2.0);
         (m, rect)
     }

@@ -522,7 +522,7 @@ impl<S: TagSource> SandboxSource<S> {
     /// sheet. A retail level's globals stay at the first metadata address,
     /// where Halo 2 finds them, and cannot grow there (their root is
     /// `0x284` bytes, the extension ends at `0x304`); the game finds the
-    /// numbers by the tag's Halo 3 format (`sim_bridge::tag_store::h3_globals`).
+    /// numbers by the tag's Halo 3 format (`sim_bridge::tag_store::globals`).
     /// The tag is the level's globals, swapped as for the level, with the
     /// extension copied in: every tag it names the globals name already.
     pub fn player_numbers_apart(&mut self) -> Option<TagKey> {

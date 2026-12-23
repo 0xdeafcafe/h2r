@@ -1,7 +1,7 @@
 # Native decorators: the BSP's grass and rocks in layer 3
 
 Status: Implemented. Runtime verification is pending.
-Code: `crates/engine/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`), `crates/engine/scene-extract/src/decorators.rs` (`extract`, `frame`, `clear_slots`), `crates/engine/frame-scene/src/decorator.rs`, `crates/engine/native-render/src/decorators.rs` (`plan`), `crates/engine/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`, `load_decorator_records`, `load_set_geometry`), `crates/engine/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/engine/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game-render/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
+Code: `crates/engine/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`), `crates/engine/scene-extract/src/decorators.rs` (`extract`, `frame`), `crates/engine/frame-scene/src/decorator.rs`, `crates/engine/native-render/src/decorators.rs` (`plan`), `crates/engine/native-render/src/decorators_load.rs` (`decorator_look`, `compile`, `buffers`, `load_decorator_records`, `load_set_geometry`), `crates/engine/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/engine/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game-render/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
 Switch: `impl.render.native` (the stage; extraction runs with the frame step, `frame-scene`).
 
 ```mermaid
@@ -144,49 +144,20 @@ A plan with no camera, or a load with no GPU world, draws every instance.
 
 ### The glue
 
-`render_bridge::native_decorators` is an observer before the layer draw, after the frame step's and the native world's; `native_decorators_glue` is its host. At the scene's layer 3:
-
-```mermaid
-flowchart TD
-  A[open view's materials made ready] --> B{skip_holds: restore list and pass states already hold?}
-  B -- no --> D[draws stay the guest's]
-  B -- yes --> C[plan_held over the kept materials]
-  C --> R[reserve one external pass, stage World]
-  R --> M[preview masks and stamps: clear_slots]
-  M --> W[record on every copy]
-  W --> K[apply masks and stamps, commit]
-```
-
-The state rule (`Host::holds`, `decorators_load::skip_holds`) exists because of what a guest draw does to the device:
-
-- The shader begin sets its pass's list (`0x00018900`) and its engine-driven values (`0x0001a170`) without comparing them with the device.
-- The next switch to another implementation (`0x00016b90`) or layer setup restores the implementation's restore list (`0x00018900`) first.
-- The draw leaves `TwoSidedLighting` off (`0x0004ebb4`).
-
-A material is therefore kept only when the restore list, every state of the pass's list the restore list does not write back (at the value the draw sets, `DecoratorLook::leaves`) and `TwoSidedLighting` off already hold at the call. The world layers' items follow the same rule (`layer_pass::skip_holds`).
-
-The host reserves one external pass as the fog's does. The device must be W-buffered, the stage palettes the load expanded palettized stage bitmaps through must still be bound (`palettes_hold`), the stencil in the guest's render-state shadow must read, and so must its cull when a planned pass inherits the cull. The draw `0x0004e260` sets neither, so the pipelines draw under the stencil and cull the render-state shadow holds at the layer-3 call (`decorators_gpu::DrawKey`, `native_targets_glue::stencil_state` and `cull_state`; the stencil through `fog_gpu::layer_stencil`, its reference set on the pass).
-
-A pass that sets its own stencil draws it, with its own reference per batch (`Bound::stencil_reference`). A pass's polygon offset is drawn in its fragments' W depth (`pass_state::DepthOffset`).
-
-Layer 3's bit is cleared on every planned item through a preview (`clear_slots`, all or nothing: each slot an item of build `0x0004de20` with the bit set). With each mask the preview writes the geometry cache stamps the item's build would have made (`layout::decorators::build_stamps`: `0x0012de70`'s resident path, the frame's stamp `[[0x004e649c] + 0x38]` into entry `u16[info + 0x20]`'s `+0x14` of the table `[[[0x004e649c] + 0x64] + 0x44]`, `0x18` bytes an entry, for the placement's geometry record and the set's geometry).
-
-The masks and stamps are applied and the reservation committed only once the pass has recorded on every copy. The next layer draw sets each bit back on the items that still hold the mask it left; a map activation forgets them.
+`render_bridge::native_decorators::draw_scene` asks the host to prepare the
+open view's materials. `native_render::decorators::plan` groups instances
+whose materials are ready. The host queues a draw only for a nonempty
+batch list. The frame owns submission and leaves the layer masks intact.
 
 ## Interfaces
 
-- **Read** at the layer draw `0x00044550` (the frame step's observer, scene site, layer 3): the current list `[0x00467138]`, its items, the BSP decorator block, the scenario's decorator palette (`[0x004e0350] + 0x37c`, 8 bytes, the set datum at `+4`), the tag table `[0x004e3b44]`, the visible clusters, the set and permutation records, the shader, template, pass and `vrtx` records of the lookup, the set's vertex buffer and indices, the stream format table `0x0043f408`, the constants (`0x0045dbb4`, `0x0045dbbc`, `0x0045dbc0`, `0x0045dbd8`, `0x0045dc10`, `0x0045dc18`, `0x0045dd34`, `0x0045dd38`, `0x0045dd3c`, `0x0045dd44`, `0x005259b4`, `0x0043fde4`) and the detail tables.
-- **Written:** layer 3's bit (`1 << 3`) of the drawn items' layer mask (item `+0x10`), cleared before the layer draw and set back at the next; the geometry cache entries' stamps (`+0x14`) of the drawn items' geometry record and set geometry. The glue writes the stamps, a residency write the entry census does not count.
+- **Inputs** include the view's visible placements, the active BSP's mounted instance records and the material handles prepared by the host.
 - **Counters** in `render.scene` ([agent-api.md](../../../extensions/agent/agent-api.md)):
 
   | Counter | Counts |
   |---|---|
   | `decorators`, `decorator_instances`, `decorator_remainder` (per view) | draws, instances, placements left to the guest |
   | `scene_decorator_draws`, `_instances`, `_remainder` | the same, summed |
-  | `scene_decorator_views`, `_views_native`, `_views_declined` | views with decorators, views the stage drew, views the host left to D3D |
-  | `scene_decorator_items_skipped` | items the guest skipped |
-  | `scene_decorator_draws_unready` | draws left to the guest, material not ready |
-  | `scene_decorator_draws_state` | draws left to the guest, skipping would change a held render state |
   | `scene_decorator_grid_compared`, `_differ`, `_native` | original grid calls checked, mismatches, calls replaced |
   | `scene_decorator_placements_equal`, `_differ` | view comparisons |
   | `_no_windows`, `_unread`, `_nonresident`, `_virtual_shader` | fallbacks before the list comparison |
@@ -195,17 +166,13 @@ The masks and stamps are applied and the reservation committed only once the pas
 
 ## Rules and limits
 
-- The stage draws all of a view's planned decorators or none: a refusal at the ask or on any copy leaves every item to the D3D path. Draws whose material is not ready, or whose skip would change a render state the device holds, stay the guest's while the rest draw natively.
-- The skip's state rule covers the device's render states only. The draw also leaves the engine input table pointer `[0x00485a58]` at 0 (`0x0001bd50`), the lightmap page at -1, `v11..v15`, `c[53]`, its stream, shader and stage textures, which a skip leaves as the draws before it left them.
 - A pass's engine-driven render and stage states go over its own (`engine_states::apply_static`): each value from the material's inputs, the render values after the pass's list where `pass_state` reads them, the stage values into the stage's states. A driven state whose source is not the instance's scalar 21 changes per draw and keeps the pass on the D3D path. The byte layouts are in [notes/decorator-stages.md](../../../graphics/notes/decorator-stages.md).
-- A pass stays on the D3D path when it computes anything per draw, reads a constant the stage does not set (it sets `c[0..18]`, `c[53]` and the pass's own), or its set's stream supplies one of `v11..v15`.
 - A stage sampling the lightmap binds the globals' rasterizer bitmap at `+0x64`, as an object's does: the draw sets the current page to -1 (`0x0004e277`) and adds no lightmap coordinates. The load reads it once (`native_objects_glue::engine_lightmap`) and takes it only when it is uniform (`decorators_load::stage_sources`); otherwise the passes that sample it stay on the D3D path with the reason.
 - A bitmap stage's image is uploaded at the load, with the signed channels its stage's sampler states read, and held as the texture alone, shared by (bitmap, image, signed channels) between materials (`native_decorators_glue::images::DecoratorImages`, as `native_lights_glue::stage_image::StageImage` holds a light stage's): the load's own walk names every image the level's decorator looks sample, so no decoded CPU copy survives the load and a material's first sight decodes nothing (on unified memory a decoded copy kept past its upload is waste). A live edit brings its own decoded pixels (`looks.edited`), drops the textures made from the old ones and uploads the new at the next material. A second signed-channel bias of an image already uploaded finds no pixels: it logs the gap and the material stays on the D3D path.
 - A palettized stage bitmap is expanded at load through the palette its stage holds then, as the world's are. A view whose stage palettes differ stays on the D3D path.
 - A pass that sets no `CULLMODE` draws with the device's cull and winding; a view where the cull does not read stays on the D3D path. On a copy whose depth has no stencil aspect (a `D16` surface) the pipeline draws with the stencil test off, as the D3D path does.
 - The pipeline draws with two-sided lighting on, as the draw sets it.
 - Extraction repeats the build's implementation lookup: an item whose build declines is not in the scene, as the guest draws nothing for it.
-- A skipped item gets no entry, so its build does not run. The skip writes the stamps its build would have made for its record and set, so the cache ages that geometry as the guest's draw would. A placement whose geometry is not resident is a remainder, and the skip refuses when an item's geometry is no longer resident at the layer draw, so the guest's build makes the cache's load request itself.
 
 ## Evidence
 
@@ -214,13 +181,10 @@ The masks and stamps are applied and the reservation committed only once the pas
 
 ## Not verified
 
-- That every guest draw after a skipped placement sets what it reads of the state the rule above does not cover (the engine input table pointer, the vertex data `v11..v15`, `c[53]`).
-- That the render states at a placement's place in the sorted layer are those at the layer-3 call, where `skip_holds` reads them: the layer's guest draws sorted before it may change them.
 - That the `f64` steps give the x87 results bit for bit under the game's precision control.
 - Whether `0x0012de70` ever gives a block that is not marked resident without loading it in the same call (a remainder here either way).
 - A frame comparison of the stage against the D3D path, and the counters in a run.
 - That the shader word at item `+8` and the tags' shader index agree (the load keys passes by the tag index, as the build reads the word).
-- That the stamp is the only state `0x0012de70`'s resident path changes (read from its disassembly, `0x0012de7f..0x0012de98`; not compared with a run).
 
 ## Related
 

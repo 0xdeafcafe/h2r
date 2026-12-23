@@ -14,7 +14,9 @@ mod declared_calls;
 mod cs_commands;
 mod guest_calls;
 mod hand_calls;
+mod function_variables;
 mod hud_timer;
+mod scripted_bodies;
 
 /// A host holding every field the bodies touch.
 #[derive(Default)]
@@ -71,6 +73,8 @@ pub(super) struct Mock {
     hud_warning: i16,
     hud_offsets: (i16, i16),
     control_byte_5: u8,
+    /// The function variable table: (owner, name) by slot; a slot not here is free.
+    variables: BTreeMap<u32, (u32, u32)>,
 }
 
 impl Mock {

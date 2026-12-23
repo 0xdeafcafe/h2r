@@ -186,12 +186,12 @@ pub mod layer {
     /// only when the fog mode is 3 or byte 1 or 2 of the word at
     /// [`FOG_BYTES`] is set (`native_render::fog::layer_draws`).
     pub const FOG_LAYER: u32 = 16;
-    pub const FOG_MODE: u32 = 0x0048_574c;
-    pub const FOG_BYTES: u32 = 0x0048_5a74;
+    pub const FOG_MODE: u32 = guest_layout::global::VIEW_FOG.base;
+    pub const FOG_BYTES: u32 = guest_layout::global::RENDER_FLAGS.base;
     /// The current layer the draw reads.
-    pub const CURRENT_LAYER: u32 = 0x0046_7130;
+    pub const CURRENT_LAYER: u32 = guest_layout::global::RENDER_LAYER.base;
     /// The current list the draw reads.
-    pub const CURRENT_LIST: u32 = 0x0046_7138;
+    pub const CURRENT_LIST: u32 = guest_layout::global::RENDER_LIST.base;
     /// The drawn layer: the current layer during the call, -1 after it.
     pub const DRAWN_LAYER: u32 = 0x0048_58b0;
     /// The byte the draw sets to 1.
@@ -203,7 +203,7 @@ pub mod layer {
     /// The float `0x00016b10` stores in the cache's four slots.
     pub const SETUP_FLOAT: u32 = 0x0045_dbd4;
     /// The render records an item's argument indexes.
-    pub const RENDER_RECORDS: u32 = 0x004b_a138;
+    pub const RENDER_RECORDS: u32 = guest_layout::global::RENDER_RECORDS.base;
     /// The structure and model geometry build (an item's `+0`).
     pub const GEOMETRY_BUILD: u32 = 0x0004_cbf0;
     /// Items walked at most.
@@ -301,7 +301,7 @@ pub mod layer {
         if layer != FOG_LAYER || mem.u32(FOG_MODE).map_err(unread)? == 3 {
             return Ok(true);
         }
-        Ok(mem.u32(FOG_BYTES).map_err(unread)? & 0x00ff_ff00 != 0)
+        mem.u32(FOG_BYTES).map(guest_layout::global::fog_bytes_set).map_err(unread)
     }
 
     /// Whether `layer`'s draw over the current list must run the guest

@@ -3080,7 +3080,6 @@ fn first_person_cases(image: &FlatMemory, mut lifted: Lifted<'_>) {
             a.bytes[put_at].copy_from_slice(&put_words);
             a.bytes[range_at].copy_from_slice(&range_words);
             let pushed = raw.iter().any(|c| c.target == first_person::call::PUSH_SPACE);
-            let port_esi = |site: u32| port_calls.iter().find(|c| c.site == site).map(|c| c.regs[2]);
             let calls: Vec<Callout> = raw
                 .into_iter()
                 .filter(|c| !matches!(c.target, first_person::call::PUSH_SPACE | first_person::call::PUSH_STATE))
@@ -3090,7 +3089,10 @@ fn first_person_cases(image: &FlatMemory, mut lifted: Lifted<'_>) {
                         // left, its ESI the device; the port's, 1 and the
                         // light's record.
                         c.regs[0] &= 0xff;
-                        c.regs[2] = port_esi(c.site).unwrap_or(c.regs[2]);
+                        assert_eq!(c.regs[2], FP_DEVICE, "{label}: view device");
+                        // EDI still holds this slot's light datum. The same
+                        // call site runs once per slot.
+                        c.regs[2] = light_record(c.regs[3] & 0xffff);
                     }
                     c
                 })

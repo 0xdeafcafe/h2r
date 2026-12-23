@@ -39,10 +39,10 @@ fn start_effect_matches() {
                             put(&mut w, SOUND_A, 0xa1a1_a1a1);
                             put(&mut w, SOUND_B, 0xb2b2_b2b2);
                             let stubs = [
-                                Stub::new(addr::HOLDER, 0, 0, holder),
-                                Stub::new(addr::EFFECT_PROBE, 1, 4, probe),
-                                Stub::new(addr::EFFECT_SPAWN, 4, 16, 0x5150),
-                                Stub::new(addr::SOUND_START, 3, 12, 0x9999),
+                                Stub::new(callee::HOLDER, 0, 0, holder),
+                                Stub::new(callee::EFFECT_PROBE, 1, 4, probe),
+                                Stub::new(callee::EFFECT_SPAWN, 4, 16, 0x5150),
+                                Stub::new(callee::SOUND_START, 3, 12, 0x9999),
                             ];
                             let name = format!("1039a0 {effect:#x} {group:#x} {flags} {holder:#x} {probe:#x} {instance:#x}");
                             let r = Regs { ecx: WEAPON, ..regs(effect) };
@@ -62,7 +62,7 @@ fn holder_effect_matches() {
     for effect in [NONE, EFFECT] {
         for holder in [NONE, GRAND] {
             let w = world([0; 3]);
-            let stubs = [Stub::new(addr::HOLDER, 0, 0, holder), Stub::new(addr::HOLDER_SPAWN, 4, 16, 0x6160)];
+            let stubs = [Stub::new(callee::HOLDER, 0, 0, holder), Stub::new(callee::HOLDER_SPAWN, 4, 16, 0x6160)];
             let name = format!("103a60 {effect:#x} {holder:#x}");
             let r = Regs { esi: effect, ..regs(WEAPON) };
             if !run(&name, points::WEAPON_HOLDER_EFFECT.base, &w, r, &[], &stubs, u32::MAX, &holder_effect_fn) {

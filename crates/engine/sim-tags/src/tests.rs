@@ -226,6 +226,45 @@ fn a_layer_reads_the_start_of_a_tag_of_any_group() {
     assert_eq!(store.get::<Obje>(&ram, &epoch, tag).unwrap().unwrap().bounding_radius, 0.75);
 }
 
+#[test]
+fn phantom_shape_layout_keeps_all_four_multispheres() {
+    use crate::generated::layout::VehiPhantomShapes as Shape;
+
+    let counts = [
+        Shape::NUMBER_OF_SPHERES,
+        Shape::MULTISPHERE_1_NUMBER_OF_SPHERES,
+        Shape::MULTISPHERE_2_NUMBER_OF_SPHERES,
+        Shape::MULTISPHERE_3_NUMBER_OF_SPHERES,
+    ];
+    assert_eq!(counts.map(|field| field.offset), [0x6c, 0xfc, 0x18c, 0x21c]);
+    for (child, count) in counts.iter().enumerate() {
+        let (prefix, radius) = if child == 0 {
+            (String::new(), "w_sphere")
+        } else {
+            (format!("multisphere_{child}_"), "sphere_radius")
+        };
+        for sphere in 0..8 {
+            let at = count.offset + 4 + sphere * 0x10;
+            for (name, offset, size) in [
+                (format!("{prefix}sphere_{sphere}"), at, 12),
+                (format!("{prefix}{radius}_{sphere}"), at + 12, 4),
+            ] {
+                let field = Shape::FIELDS.iter().find(|f| f.name == name).expect(&name);
+                assert_eq!((field.offset, field.size), (offset, size), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn projectile_and_object_flags_keep_separate_offsets() {
+    use crate::generated::layout::{Obje, Proj};
+
+    assert_eq!(Proj::FLAGS, Obje::FLAGS);
+    assert_eq!(Proj::FLAGS.offset, 0x2);
+    assert_eq!(Proj::PROJ_FLAGS.offset, 0xbc);
+}
+
 /// `generated.rs` is what `tags::rustgen` writes from the definitions:
 /// run `cargo xtask tags-gen` when this fails.
 #[test]
@@ -235,6 +274,7 @@ fn generated_file_is_current() {
         tags::rustgen::SIM_GROUPS,
         tags::rustgen::LAZY_GROUPS,
         tags::rustgen::SIM_LAYERS,
+        tags::rustgen::GUEST_VIEWS,
     );
     assert!(
         include_str!("generated.rs") == text,

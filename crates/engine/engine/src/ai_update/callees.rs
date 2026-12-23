@@ -75,14 +75,11 @@ pub const TABLE: &[Callee] = &[
     callee(0x000ba1d0, "obj_ba1d0"),
     getter(0x000badc0, "obj_badc0", OBJECTS),
     callee(0x000baeb0, "obj_baeb0"),
-    callee(0x000baf40, "obj_baf40"),
     callee(0x000baf80, "obj_baf80"),
     callee(0x000bb050, "obj_bb050"),
     callee(0x000bba80, "obj_bba80"),
     callee(0x000c6de0, "unit_c6de0"),
     callee(0x000c6f80, "unit_c6f80"),
-    callee(0x000c8b80, "unit_c8b80"),
-    callee(0x000c8f60, "unit_c8f60"),
     callee(0x000cb500, "obj_cb500"),
     callee(0x000cbd50, "unit_cbd50"),
     callee(0x000cbd80, "obj_cbd80"),
@@ -239,7 +236,6 @@ pub const TABLE: &[Callee] = &[
     callee(0x001c1730, "behaviour_1c1730"),
     callee(0x001c2130, "behaviour_1c2130"),
     callee(0x001c3770, "ai_1c3770"),
-    callee(0x001caa10, "ai_1caa10"),
     callee(0x001caa40, "ai_1caa40"),
     callee(0x001df950, "ai_1df950"),
     callee(0x001e1150, "ai_1e1150"),
@@ -303,7 +299,10 @@ pub const TABLE: &[Callee] = &[
     callee(0x0020b930, "ai_20b930"),
     callee(0x0020b9b0, "ai_20b9b0"),
     callee(0x0020ba60, "ai_20ba60"),
-    callee(0x0020e190, "ai_20e190"),
+    // The dialogue pattern's player weighting (`sim_ai::dialogue::player_weighting`, `x::ai`): it reads the actors and
+    // units and fills the actor's weighting cache; the players it reads are the guest's copy, which the row leaves
+    // current. The speaker searches (`20d8c0`, `20e460`, `20e720`, `20ea60`, `20ec80`, `20eeb0`) are Rust.
+    callee(0x0020e190, "dialogue_player_weighting"),
     callee(0x0020f8b0, "ai_20f8b0"),
     callee(0x0020fb30, "ai_20fb30"),
     callee(0x0020fe20, "ai_20fe20"),
@@ -471,15 +470,42 @@ mod tests {
         }
     }
 
+    /// Every Rust source under `sim-ai/src/x`, nested modules (`x/obj/origin.rs`) included, as
+    /// its path and text, in path order.
+    fn wrapper_sources() -> Vec<(std::path::PathBuf, String)> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    out.push((path, text));
+                }
+            }
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sim-ai/src/x");
+        let mut out = Vec::new();
+        walk(&dir, &mut out);
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        assert!(out.iter().any(|(p, _)| p.ends_with("mod.rs")), "no sources under {}", dir.display());
+        out
+    }
+
+    /// The walk reads the top-level wrappers and the nested modules' (`x/obj/origin.rs`).
+    #[test]
+    fn the_wrapper_sources_include_nested_modules() {
+        let paths: Vec<_> = wrapper_sources().into_iter().map(|(p, _)| p).collect();
+        assert!(paths.iter().any(|p| p.ends_with("x/ai.rs")), "{paths:?}");
+        assert!(paths.iter().any(|p| p.ends_with("x/obj/origin.rs")), "{paths:?}");
+    }
+
     /// Every address a `sim_ai::x` wrapper calls has a row, so no port reaches the row's
     /// named panic at run time.
     #[test]
     fn every_wrapper_has_a_row() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sim-ai/src/x");
         let mut missing = Vec::new();
-        for file in std::fs::read_dir(&dir).unwrap() {
-            let path = file.unwrap().path();
-            let text = std::fs::read_to_string(&path).unwrap();
+        for (path, text) in wrapper_sources() {
             for at in text.match_indices("cx, 0x").map(|(i, _)| i + 6) {
                 let pre = &text[..at - 6];
                 if !(pre.ends_with("call(") || pre.ends_with("call_mem(") || pre.ends_with("call_level(")) {
@@ -500,10 +526,8 @@ mod tests {
     /// reads nothing back after it.
     #[test]
     fn the_level_lookups_move_no_store_and_the_getters_write_none() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sim-ai/src/x");
         let mut level = Vec::new();
-        for file in std::fs::read_dir(&dir).unwrap() {
-            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+        for (_, text) in wrapper_sources() {
             for (i, _) in text.match_indices("call_level(cx, 0x") {
                 let hex: String = text[i + 17..].chars().take_while(|c| c.is_ascii_hexdigit() || *c == '_').filter(|c| *c != '_').collect();
                 level.push(u32::from_str_radix(&hex, 16).unwrap());

@@ -1,30 +1,13 @@
-//! The background rebuild's pure parts (docs/engine/native-render/lighting/gpu-lightmaps.md,
-//! "Rebuild at launch"): which disc maps' BSPs need a bake ([`order`],
-//! [`plan`], [`keeps`]) and which converted levels need their own lightmaps
-//! imported again first ([`ImportSource`], [`converted`]), how much of the GPU each bake takes by the game's
-//! phase ([`share_for`]) and how many bake at once ([`slots_for`]), the run's queue and progress across every BSP
-//! ([`Run`]), and what the main menu's card and the level's corner line say
-//! ([`card`], [`Corner`]). `game-render`'s `auto_rebake` drives them with the
-//! scan, the bake's child process and the draw.
-//!
-//! ```text
-//!  launch, BakeEnv set, setting on ──> scan every disc map's BSPs (state hash)
-//!        none missing ──> nothing runs, nothing is drawn
-//!        some missing ──> Run: the loaded map first, then multiplayer, then campaign
-//!  per BSP: share by phase, two at once in the menus ──> rebake_job ──> ended
-//!        the bakes when a level starts ──> stopped and queued first again, in order
-//!  all ended ──> "Lighting updated" once
-//! ```
+//! The launch rebuild queues missing or outdated lighting imports for
+//! converted levels. Each game registers an [`ImportSource`]. The renderer
+//! drives [`Run`] and displays its progress in the menu and in a level.
+//! See docs/engine/native-render/lighting/gpu-lightmaps.md, "Rebuild at launch".
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use level_packs::lightmap_recipe::Tier;
 use serde_json::{Value, json};
-
-/// The disc's maps that hold only shared resources: never baked.
-pub const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
 
 /// The plain-language reason the main menu's card gives.
 pub const WHY: &str = "This version of the game imports the lighting of converted levels. It runs \
@@ -46,7 +29,6 @@ pub const FADE_SECONDS: f64 = 1.0;
 pub struct Listed {
     pub map: String,
     pub name: String,
-    pub kind: Kind,
 }
 
 /// The name the levels list gives `map` (`03a_oldmombasa` is Outskirts),
@@ -68,73 +50,6 @@ pub fn opted_in(play: bool, lab: bool, env: Option<&str>) -> bool {
         Some("off" | "0" | "false") => false,
         _ => play && !lab,
     }
-}
-
-/// Which list a disc map is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Multiplayer,
-    Campaign,
-}
-
-/// A campaign or multiplayer map on the disc (`level_boot::disc_levels`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Level {
-    pub name: String,
-    pub kind: Kind,
-}
-
-/// The maps a rebuild bakes, in the order it bakes them, and the disc maps
-/// the levels list does not name: `playing` (the map loaded now) first,
-/// then the multiplayer maps, then the campaign, each in `listed`'s order;
-/// a map the list does not name after all of them, by stem (the caller logs
-/// each). The shared maps are never taken, and a map is taken once.
-pub fn order(levels: &[Level], listed: &[Listed], playing: Option<&str>) -> (Vec<String>, Vec<String>) {
-    let mut keyed: Vec<((u8, usize, String), String)> = Vec::new();
-    let mut unlisted = Vec::new();
-    for l in levels.iter().filter(|l| !SHARED_MAPS.iter().any(|s| l.name.eq_ignore_ascii_case(s))) {
-        let lower = l.name.to_ascii_lowercase();
-        let at = listed.iter().position(|e| e.map.eq_ignore_ascii_case(&l.name));
-        if at.is_none() && !unlisted.iter().any(|u: &String| u.eq_ignore_ascii_case(&l.name)) {
-            unlisted.push(l.name.clone());
-        }
-        let key = if playing.is_some_and(|p| p.eq_ignore_ascii_case(&l.name)) {
-            (0, 0, lower)
-        } else {
-            match at {
-                Some(i) if listed[i].kind == Kind::Multiplayer => (1, i, lower),
-                Some(i) => (2, i, lower),
-                None => (3, 0, lower),
-            }
-        };
-        keyed.push((key, l.name.clone()));
-    }
-    keyed.sort();
-    let mut out: Vec<String> = Vec::new();
-    for (_, name) in keyed {
-        if !out.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
-            out.push(name);
-        }
-    }
-    unlisted.sort_by_key(|u| u.to_ascii_lowercase());
-    (out, unlisted)
-}
-
-/// Where a BSP's bundle for its state stands (`game-render`'s scan).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Bundle {
-    /// The bundle of its state is there and stands for the recipe's bake.
-    Current,
-    /// None of its state, or one a stopped bake left short of the recipe's tier.
-    Missing,
-}
-
-/// One BSP the scan read: a BSP with no lightmap is not one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Scanned {
-    pub map: String,
-    pub bsp: u16,
-    pub bundle: Bundle,
 }
 
 /// What one queued item does.
@@ -169,13 +84,6 @@ impl Item {
     }
 }
 
-/// A converted level whose import must be redone, before its BSPs bake.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Import {
-    pub map: String,
-    pub label: String,
-}
-
 /// Where a converted level's own lightmap import stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImportState {
@@ -185,8 +93,8 @@ pub enum ImportState {
     Missing,
 }
 
-/// A game's converted levels, whose lightmaps are imported from the game's
-/// own data and which our bake fits to (docs/engine/native-render/lighting/gpu-lightmaps.md,
+/// A game's converted levels and their original lightmap imports
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md,
 /// "Rebuild at launch"). A game crate implements it and registers it at
 /// startup ([`register_import_source`]); the rebuild names no game.
 pub trait ImportSource: Send + Sync {
@@ -199,11 +107,7 @@ pub trait ImportSource: Send + Sync {
     /// Whether `map`'s import under `data` is current.
     fn state(&self, data: &Path, map: &str) -> ImportState;
     /// The `h2` arguments that re-import only `map`'s lightmaps.
-    fn import_args(&self, map: &str, disc: &Path, data: &Path) -> Vec<OsString>;
-    /// The state hash of the import our bake of BSP `bsp` (of structure
-    /// checksum `structure_checksum`) is fitted to, `None` with no import:
-    /// the bake's bundle is named by it (`lightmap_recipe::fitted_state`).
-    fn import_hash(&self, data: &Path, bsp: u16, structure_checksum: u32) -> Option<content_hash::Sha256>;
+    fn import_args(&self, map: &str, data: &Path) -> Vec<OsString>;
 }
 
 static IMPORT_SOURCES: RwLock<Vec<Arc<dyn ImportSource>>> = RwLock::new(Vec::new());
@@ -247,68 +151,14 @@ pub fn converted(sources: &[Arc<dyn ImportSource>], data: &Path) -> Vec<Converte
     out
 }
 
-/// `maps` (the disc's, in their order) and then the converted levels not
-/// among them, by name: a converted level is planned though the main
-/// menu's list does not name it.
-pub fn with_converted(mut maps: Vec<String>, converted: &[Converted]) -> Vec<String> {
-    for c in converted {
-        if !maps.iter().any(|m| m.eq_ignore_ascii_case(&c.map)) {
-            maps.push(c.map.clone());
-        }
-    }
-    maps
-}
-
-/// The converted levels whose import is missing or outdated.
-pub fn imports_needed(converted: &[Converted]) -> Vec<Import> {
+/// Queue one import per stale converted level, in discovery order.
+/// No disc map list or per-BSP bake scan is needed for an import.
+pub fn imports_needed(converted: &[Converted]) -> Vec<Item> {
     converted
         .iter()
         .filter(|c| c.state == ImportState::Missing)
-        .map(|c| Import { map: c.map.clone(), label: c.label.to_owned() })
+        .map(|c| Item::import(&c.map, c.label))
         .collect()
-}
-
-/// The work to do: for each of `maps` in their order, its import first
-/// when `imports` names it, then its [`Bundle::Missing`] BSPs by BSP.
-/// Nothing with the setting off (`enabled`), and nothing when every import
-/// and bundle is current. A level whose import is redone has no scan
-/// before it (its bundles are fitted to the import), so its BSPs are
-/// added when the import ends ([`Run::extend`]).
-pub fn plan(enabled: bool, maps: &[String], scanned: &[Scanned], imports: &[Import]) -> Vec<Item> {
-    if !enabled {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for map in maps {
-        if let Some(i) = imports.iter().find(|i| i.map.eq_ignore_ascii_case(map)) {
-            out.push(Item::import(map, &i.label));
-        }
-        let mut bsps: Vec<u16> = scanned
-            .iter()
-            .filter(|s| s.map.eq_ignore_ascii_case(map) && s.bundle == Bundle::Missing)
-            .map(|s| s.bsp)
-            .collect();
-        bsps.sort_unstable();
-        bsps.dedup();
-        out.extend(bsps.into_iter().map(|bsp| Item::bake(map, bsp)));
-    }
-    out
-}
-
-/// The tier a bake at the recipe's `tier` keeps: Preview is progressive,
-/// written first and then replaced by Standard (gpu-lightmaps.md,
-/// "Progressive bakes"), so it is Standard that stands for it.
-pub fn kept_tier(tier: Tier) -> Tier {
-    if tier == Tier::Preview { Tier::Standard } else { tier }
-}
-
-/// Whether a bundle of the BSP's state, of tier `held` (`None`: none, or
-/// it does not read) stands for a bake at the recipe's `tier`: as
-/// `h2 lighting lightmaps --resume` keeps one. A bake stopped part way
-/// leaves no bundle (bundles are written beside and renamed) or a
-/// progressive one's Preview, so its BSP is baked again.
-pub fn keeps(held: Option<&str>, tier: Tier) -> bool {
-    held.is_some_and(|h| Tier::rank(h) >= Tier::rank(kept_tier(tier).name()))
 }
 
 /// What the game is doing, as the rebuild paces itself by it.

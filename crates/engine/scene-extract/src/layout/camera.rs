@@ -49,7 +49,7 @@ pub fn read(mem: &dyn GuestRead, addr: u32) -> Option<RenderCamera> {
 /// The view's fog block, the render context's `+0x14c` (research
 /// point): what the view setup's `0x00025a10` makes `c[12..17]` from
 /// with this record's position and forward ([`frame_scene::ViewFog`]).
-pub const VIEW_FOG: u32 = 0x0048_574c;
+pub const VIEW_FOG: u32 = guest_layout::global::VIEW_FOG.base;
 
 /// The view's fog block words; `None` when one does not read.
 pub fn view_fog(mem: &dyn GuestRead) -> Option<frame_scene::ViewFog> {

@@ -40,6 +40,8 @@ use guest_layout::datum::layout;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
+use guest_layout::tags::tag_data_raw;
+use sim_tags::generated::layout::{Hlmt, Jmad, Mode, ModeNodes, Obje};
 
 // Guest addresses the pose build reads. Defined here, outside `runtime-glue`,
 // so the wasm32 build has them; `sim_anim::skeleton` and `sim_native::pose`
@@ -270,15 +272,19 @@ pub fn overlay_preloads(m: &dyn GuestMemory) -> Vec<(u32, u32)> {
         if salt == 0 || kind > 1 || body == 0 {
             continue;
         }
-        if let Some(found) = unit_preloads(m, body) {
-            out.extend(found);
+        if let Some((graph, clips)) = unit_preloads(m, body) {
+            for clip in clips {
+                if clip >> 16 != 0xffff {
+                    out.push((graph.addr, clip));
+                }
+            }
         }
     }
     out
 }
 
-/// One unit's [`overlay_preloads`].
-fn unit_preloads(m: &dyn GuestMemory, body: u32) -> Option<Vec<(u32, u32)>> {
+/// Read all three clips before publishing any. A fault skips the whole unit.
+fn unit_preloads(m: &dyn GuestMemory, body: u32) -> Option<(Jmad, [u32; 3])> {
     if m.u16(body.wrapping_add(0x112)).ok()? == 0xffff || m.u8(body.wrapping_add(0xb3)).ok()? != 0 {
         return None;
     }
@@ -289,15 +295,9 @@ fn unit_preloads(m: &dyn GuestMemory, body: u32) -> Option<Vec<(u32, u32)>> {
     let state = block(0x33e)?;
     let manager = block(0x12a)?;
     let graph = m.u32(manager.wrapping_add(0x68)).ok().filter(|&g| g != u32::MAX)?;
-    let definition = tag_data(m, graph).ok().filter(|&d| d != 0)?;
-    let mut clips = Vec::new();
-    for field in [0x30, 0x34, 0x5c] {
-        let clip = m.u32(state.wrapping_add(field)).ok()?;
-        if clip >> 16 != 0xffff {
-            clips.push((definition, clip));
-        }
-    }
-    Some(clips)
+    let definition = Jmad::at(tag_data_raw(m, graph).ok().filter(|&d| d != 0)?);
+    let clip = |field| m.u32(state.wrapping_add(field)).ok();
+    Some((definition, [clip(0x30)?, clip(0x34)?, clip(0x5c)?]))
 }
 
 /// Request every [`overlay_preloads`] clip (`0x001dd9d0`).
@@ -312,12 +312,6 @@ pub async fn preload_overlays(cx: &Cx, reserve: u32) -> Result<usize, EntryError
     }
     PRELOADS.fetch_add(wanted.len() as u64, Relaxed);
     Ok(wanted.len())
-}
-
-/// Tag data of `handle` (`[TAG_ENTRIES] + index * 16 + 8`).
-fn tag_data(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
-    let tags = m.u32(points::TAG_ENTRIES.base)?;
-    m.u32(tags.wrapping_add((handle & 0xffff) << 4).wrapping_add(8))
 }
 
 fn signed(m: &dyn GuestMemory, at: u32) -> Result<u32, MemFault> {
@@ -336,7 +330,7 @@ pub struct RenderOnly {
     /// The model definition's render-only node mask (`+0xa4`, 8 words).
     mask: u32,
     /// The render model's tag data (pushed `[esp+0x18]`).
-    render_model: u32,
+    render_model: Mode,
     /// The manager (`body + [body+0x12a]`).
     manager: u32,
     /// The orientation block (`body + [body+0x112]`), `0x20` bytes a node.
@@ -361,14 +355,16 @@ pub fn render_only(m: &dyn GuestMemory, handle: u32) -> Option<RenderOnly> {
     if !pending(flags) || m.u16(body.wrapping_add(0x112)).ok()? == 0xffff || m.u8(body.wrapping_add(0xb3)).ok()? != 0 {
         return None;
     }
-    let definition = tag_data(m, m.u32(body).ok()?).ok()?;
-    let model = m.u32(definition.wrapping_add(0x38)).ok()?;
+    let definition = Obje::at(tag_data_raw(m, m.u32(body).ok()?).ok()?);
+    let model = m.u32(definition.addr_of(Obje::MODEL)).ok()?;
     if model == u32::MAX {
         return None;
     }
-    let model = tag_data(m, model).ok()?;
-    let render_model = tag_data(m, m.u32(model.wrapping_add(4)).ok()?).ok()?;
-    let kind = u32::from(m.u8(definition).ok()?);
+    let model = Hlmt::at(tag_data_raw(m, model).ok()?);
+    let render = m.u32(model.addr_of(Hlmt::RENDER_MODEL)).ok()?;
+    let render_model = Mode::at(tag_data_raw(m, render).ok()?);
+    // The setup tests the low byte of the object's type.
+    let kind = u32::from(m.u8(definition.addr_of(Obje::OBJECT_TYPE)).ok()?);
     if 1u32.wrapping_shl(kind) & 1 != 0 && m.u8(body.wrapping_add(0x34b)).ok()? != 0 {
         return None;
     }
@@ -376,12 +372,12 @@ pub fn render_only(m: &dyn GuestMemory, handle: u32) -> Option<RenderOnly> {
     Some(RenderOnly {
         handle,
         body,
-        mask: model.wrapping_add(0xa4),
+        mask: model.addr_of(Hlmt::RENDER_ONLY_NODE_FLAGS_1),
         render_model,
         manager: at(0x12a)?,
         orientations: at(0x112)?,
         matrices: at(0x116)?,
-        count: signed(m, body.wrapping_add(0x110)).ok()? >> 5,
+        count: signed(m, body.wrapping_add(0x110)).ok()? / RECORD_BYTES,
     })
 }
 
@@ -411,7 +407,7 @@ impl RenderOnly {
                     .eax(self.count)
                     .ecx(self.mask)
                     .edx(self.handle)
-                    .args([self.render_model, self.manager, self.orientations]),
+                    .args([self.render_model.addr, self.manager, self.orientations]),
             )
             .await?;
         }
@@ -420,7 +416,7 @@ impl RenderOnly {
             for (i, w) in mask.iter_mut().enumerate() {
                 *w = m.u32(self.mask.wrapping_add(i as u32 * 4))?;
             }
-            Ok((mask, m.u32(self.render_model.wrapping_add(0x4c))?))
+            Ok((mask, m.u32(self.render_model.addr_of(Mode::NODES))?))
         })?;
         if native {
             let _t = crate::seam_static!("tick poses render-only walk", "poses", "").time();
@@ -439,22 +435,22 @@ impl RenderOnly {
                 continue;
             }
             CALLED_NODES.fetch_add(1, Relaxed);
-            let out = self.matrices.wrapping_add(node * 0x34);
-            let def = nodes.wrapping_add(node * 0x60);
-            let orientation = self.orientations.wrapping_add(node * 0x20);
+            let out = self.matrices.wrapping_add(node * MATRIX_BYTES);
+            let def = node_definition(nodes, node);
+            let orientation = self.orientations.wrapping_add(node * RECORD_BYTES);
             cx.call(
                 GuestCall::new(points::OBJECT_POSE_MATRIX.base)
                     .reserve(reserve)
-                    .esi(def)
+                    .esi(def.addr)
                     .edx(out)
                     .args([out, orientation]),
             )
             .await?;
-            let parent = cx.read(|m| signed(m, def.wrapping_add(4)))?;
+            let parent = cx.read(|m| signed(m, def.addr_of(ModeNodes::PARENT_INDEX)))?;
             cx.call(
                 GuestCall::new(points::OBJECT_TRANSFORM_COMPOSE.base)
                     .reserve(reserve)
-                    .ecx(self.matrices.wrapping_add(parent.wrapping_mul(0x34)))
+                    .ecx(self.matrices.wrapping_add(parent.wrapping_mul(MATRIX_BYTES)))
                     .edx(out)
                     .args([out]),
             )
@@ -492,7 +488,7 @@ impl RenderOnly {
         let written = (self.matrices, MATRIX_BYTES * count);
         let read = [
             (self.orientations, RECORD_BYTES * count),
-            (nodes, NODE_BYTES * count),
+            (nodes, ModeNodes::SIZE * count),
             (ONE, 4),
             (SMALL, 4),
             (SIGNS, 16),
@@ -509,7 +505,7 @@ impl RenderOnly {
             .map(|r| std::array::from_fn(|i| u32::from_le_bytes(r[4 * i..4 * i + 4].try_into().unwrap())))
             .collect();
         let parents = (0..count)
-            .map(|i| m.u16(nodes.wrapping_add(NODE_BYTES * i + 4)).map(|p| p as i16).ok())
+            .map(|i| m.u16(node_definition(nodes, i).addr_of(ModeNodes::PARENT_INDEX)).ok().map(|p| p as i16))
             .collect::<Option<Vec<i16>>>()?;
         let mut bytes = vec![0u8; (MATRIX_BYTES * count) as usize];
         m.read(self.matrices, &mut bytes).ok()?;
@@ -537,9 +533,12 @@ impl RenderOnly {
     }
 }
 
-const MATRIX_BYTES: u32 = 0x34;
-const RECORD_BYTES: u32 = 0x20;
-const NODE_BYTES: u32 = 0x60;
+const MATRIX_BYTES: u32 = std::mem::size_of::<NodeMatrix>() as u32;
+const RECORD_BYTES: u32 = std::mem::size_of::<Record>() as u32;
+
+fn node_definition(nodes: u32, index: u32) -> ModeNodes {
+    ModeNodes::at(nodes.wrapping_add(index * ModeNodes::SIZE))
+}
 
 /// Whether two `(start, length)` byte ranges share a byte.
 fn overlaps(a: (u32, u32), b: (u32, u32)) -> bool {
@@ -556,7 +555,7 @@ pub struct Walked {
     initialise: bool,
     threshold: u32,
     /// Each posed node's matrix and its address.
-    pub posed: Vec<(u32, [u8; 0x34])>,
+    pub posed: Vec<(u32, [u8; MATRIX_BYTES as usize])>,
 }
 
 impl Walked {

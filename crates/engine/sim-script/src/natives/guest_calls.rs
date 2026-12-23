@@ -17,8 +17,6 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_11c0, "damage_new", damage_new as Body),
     Spec::new(0x002a_1210, "damage_object", damage_object as Body),
     Spec::new(0x002a_12b0, "damage_players", damage_players as Body),
-    Spec::new(0x002a_1770, "object_clear_function_variable", object_clear_function_variable as Body),
-    Spec::new(0x002a_17c0, "object_clear_all_function_variables", object_clear_all_function_variables as Body),
     Spec::new(0x002a_1800, "object_dynamic_simulation_disable", object_dynamic_simulation_disable as Body),
     Spec::new(0x002a_1c30, "objects_attach", objects_attach as Body),
     Spec::new(0x002a_1c80, "object_at_marker", object_at_marker as Body),
@@ -157,20 +155,6 @@ pub const EVALUATORS: &[Evaluator] = &[
         ret: "void",
         start: 0x002a_12d5,
         code: &[0x85, 0xc0, 0x74, 0x11, 0x8b, 0x08, 0x51, 0xe8, 0x5f, 0xf5, 0xff, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_1770,
-        params: &["object", "string_id"],
-        ret: "void",
-        start: 0x002a_1795,
-        code: &[0x85, 0xc0, 0x74, 0x17, 0x56, 0x8b, 0x70, 0x04, 0x57, 0x8b, 0x38, 0xe8, 0xfb, 0x94, 0xe6, 0xff],
-    },
-    Evaluator {
-        evaluate: 0x002a_17c0,
-        params: &["object"],
-        ret: "void",
-        start: 0x002a_17e5,
-        code: &[0x85, 0xc0, 0x74, 0x10, 0x8b, 0x10, 0xe8, 0xf0, 0x94, 0xe6, 0xff],
     },
     Evaluator {
         evaluate: 0x002a_1800,
@@ -787,23 +771,6 @@ fn damage_object(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 fn damage_players(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x002a_0840, SoundThen::Void);
     c.stack = vec![long(a[0])];
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a1770` `object_clear_function_variable`(object, string_id) -> void: `0x10aca0(; esi long a1, edi long a0)`.
-fn object_clear_function_variable(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_aca0, SoundThen::Void);
-    c.esi = long(a[1]);
-    c.edi = long(a[0]);
-    h.sound_call(c)?;
-    Ok(VOID)
-}
-
-/// `0x2a17c0` `object_clear_all_function_variables`(object) -> void: `0x10ace0(; edx long a0)`.
-fn object_clear_all_function_variables(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0010_ace0, SoundThen::Void);
-    c.edx = long(a[0]);
     h.sound_call(c)?;
     Ok(VOID)
 }

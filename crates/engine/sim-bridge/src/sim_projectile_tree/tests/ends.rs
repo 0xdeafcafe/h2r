@@ -28,7 +28,7 @@ const EXTRA_AT: u32 = 0x0063_2930;
 pub(super) const TAG: u32 = 0xe3e3_0009;
 pub(super) const NONE: u32 = u32::MAX;
 
-use sim_objects::projectile_detonate::addr as a;
+use sim_objects::projectile_detonate::{callee as a, global as g};
 
 pub(super) fn put16(w: &mut Writes, at: u32, v: u16) {
     w.push((at, v.to_le_bytes().to_vec()));
@@ -52,13 +52,13 @@ pub(super) fn tables(w: &mut Writes, mode: u8, game_type: u32) {
     put(w, 0x004e_6948, MODE_AT);
     put8(w, MODE_AT + 0x0c, mode);
     put(w, MODE_AT + 8, game_type);
-    put(w, a::CLOCK, CLOCK_AT);
+    put(w, g::CLOCK, CLOCK_AT);
     putf(w, CLOCK_AT + 4, 0.5);
-    put(w, a::ZERO_VECTOR, ZERO_AT);
-    put(w, a::SOUND_VECTOR, SOUND_AT);
-    put(w, a::UP_VECTOR, UP_AT);
-    put(w, a::SPAWN_VECTOR, SPAWN_AT);
-    put(w, a::RANDOM_STATE, SEED_AT);
+    put(w, g::ZERO_VECTOR, ZERO_AT);
+    put(w, g::SOUND_VECTOR, SOUND_AT);
+    put(w, g::UP_VECTOR, UP_AT);
+    put(w, g::SPAWN_VECTOR, SPAWN_AT);
+    put(w, g::RANDOM_STATE, SEED_AT);
     for i in 0..3u32 {
         putf(w, ZERO_AT + 4 * i, 0.25 * i as f32);
         putf(w, SOUND_AT + 4 * i, 1.0 + i as f32);
@@ -66,7 +66,7 @@ pub(super) fn tables(w: &mut Writes, mode: u8, game_type: u32) {
         putf(w, SPAWN_AT + 4 * i, 2.0 * i as f32 - 1.0);
         putf(w, 0x0045_326c + 4 * i, 0.5 + i as f32);
     }
-    put16(w, a::NO_SURFACE, 0xffff);
+    put16(w, g::NO_SURFACE, 0xffff);
     putf(w, 0x0045_dbc0, 1.0);
     putf(w, 0x0045_dbd8, 0.0);
 }
@@ -203,22 +203,22 @@ fn det_stubs(d: &Det) -> Vec<Stub> {
         Stub::new(a::WORLD_BASIS, 0, 0, 0),
         Stub::new(a::DETACH, 0, 0, 0),
         Stub::new(a::PLACE, 3, 12, 0),
-        Stub::new(a::RELATIVE, 1, 4, 0),
-        Stub::new(a::MARKER_TRIPLE, 0, 0, 0),
+        Stub::new(a::CLEAR_PATH, 1, 4, 0),
+        Stub::new(a::COPY_DAMAGE_OWNER, 0, 0, 0),
         Stub::new(a::SOUND_SCALE, 0, 0, 0x3f80_0000),
-        Stub::new(a::SOUND_START, 1, 4, 0),
-        Stub::new(a::ATTACHMENT, 0, 0, d.attachment),
-        Stub::new(a::ATTACHMENT_UPDATE, 2, 8, 0),
-        Stub::new(a::DAMAGE_INIT, 1, 4, 0),
-        Stub::new(a::DAMAGE_INSTANCE, 6, 24, 0),
+        Stub::new(a::PLAY_SOUND_AT, 1, 4, 0),
+        Stub::new(a::ATTACHED_EFFECT, 0, 0, d.attachment),
+        Stub::new(a::UPDATE_EFFECT, 2, 8, 0),
+        Stub::new(a::NEW_DAMAGE_PACKET, 1, 4, 0),
+        Stub::new(a::DAMAGE_OBJECT, 6, 24, 0),
         Stub::new(a::DAMAGE_AREA, 2, 8, 0),
-        Stub::new(a::SWEEP, 6, 24, u32::from(d.hit)),
+        Stub::new(a::GROUND_SWEEP, 6, 24, u32::from(d.hit)),
         Stub::new(a::NOTICE, 3, 12, 0),
-        Stub::new(a::ROOT_POSITION, 0, 0, 0),
-        Stub::new(a::END, 1, 4, 0),
-        Stub::new(a::END_EFFECT, 5, 20, 0),
+        Stub::new(a::ROOT_LOCATION, 0, 0, 0),
+        Stub::new(a::END_OBJECT, 1, 4, 0),
+        Stub::new(a::AI_NOISE, 5, 20, 0),
         Stub::new(a::LOCATION, 0, 0, 0),
-        Stub::new(a::SOUND_SLOTS, 6, 24, 0),
+        Stub::new(a::MATERIAL_SLOTS, 6, 24, 0),
         Stub::new(a::CHAIN_POINT, 1, 4, 0),
         Stub::new(a::SPAWN, 1, 4, 0),
         Stub::new(a::SOUND_PLAY, 1, 4, 0),
@@ -379,7 +379,7 @@ fn the_typed_sound_spawn_matches_the_lifted_one() {
             put(&mut w, t + 0x14, 0x5678);
             let stubs = [
                 Stub::new(a::LOCATION, 0, 0, 0),
-                Stub::new(a::SOUND_SLOTS, 6, 24, 0),
+                Stub::new(a::MATERIAL_SLOTS, 6, 24, 0),
                 Stub::new(a::CHAIN_POINT, 1, 4, 0),
                 Stub::new(a::SPAWN, 1, 4, 0),
                 Stub::new(a::SOUND_SCALE, 0, 0, 0x3f00_0000),

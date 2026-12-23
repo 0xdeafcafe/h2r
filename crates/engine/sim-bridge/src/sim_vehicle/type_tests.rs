@@ -1,5 +1,5 @@
-//! The vehicle physics types `f3010` and `f4800`
-//! ([`sim_objects::vehicle_physics`]) against the lifted bodies on one
+//! The vehicle physics types `f3010` and `f4800` (the alien scout and
+//! fighter, [`sim_objects::vehicle_physics`]) against the lifted bodies on one
 //! memory (`crate::lifted_diff`; needs `H2_XBE`, else each test passes
 //! without running). Every guest callee is a stub but the contact solver
 //! `2056e0`: the kernel on the typed side, the lifted body on the other,
@@ -72,15 +72,15 @@ pub(super) fn f3010_world(seed: u32) -> Vec<(u32, Vec<u8>)> {
     w
 }
 
-mod f3010_case {
+mod alien_scout_case {
     use super::*;
-    use sim_objects::vehicle_physics::f3010::addr as a;
+    use sim_objects::vehicle_physics::alien_scout::callee as a;
 
     async fn entry(cx: Cx) -> EntryResult {
         let e = cx.entry();
         let (object, buffer, cell) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
         let mut rt = Rt::new(&cx, e.esp);
-        vehicle_physics::f3010::f3010(&mut rt, e.esp, object, buffer, cell).await;
+        vehicle_physics::alien_scout::alien_scout(&mut rt, e.esp, object, buffer, cell).await;
         Ok(Ret::new(0, 12))
     }
 
@@ -103,7 +103,7 @@ mod f3010_case {
         let length = [0.0f32, 1.3, -1.0, 0.0001][seed as usize % 4];
         let mut stubs = vec![
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
-            Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
+            Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::IMPORT_FRACTION, 0, 0, 0) },
             Stub { xmm0: length.to_bits(), ..Stub::new(a::NORMALISE, 0, 0, 0) },
         ];
         stubs.extend(solve_stubs(seed));
@@ -116,28 +116,28 @@ mod f3010_case {
             stubs: &stubs,
             watch: &[(locals, 0x74), (BODY, 0x400), (BUF, 0x400), (DEF, 0x400), (0x0055_eff4, 8)],
         };
-        check_masked(&format!("f3010 seed {seed}"), &case, &entry_fn, 0)
+        check_masked(&format!("alien scout f3010 seed {seed}"), &case, &entry_fn, 0)
     }
 }
 
 #[test]
-fn the_typed_f3010_matches_the_lifted_one() {
+fn the_typed_alien_scout_matches_the_lifted_one() {
     for seed in 1..=400 {
-        if !f3010_case::check(seed) {
+        if !alien_scout_case::check(seed) {
             return;
         }
     }
 }
 
-mod f4800_case {
+mod alien_fighter_case {
     use super::*;
-    use sim_objects::vehicle_physics::f4800::addr as a;
+    use sim_objects::vehicle_physics::alien_fighter::callee as a;
 
     async fn entry(cx: Cx) -> EntryResult {
         let e = cx.entry();
         let (object, buffer) = (cx.arg(0)?, cx.arg(1)?);
         let mut rt = Rt::new(&cx, e.esp);
-        vehicle_physics::f4800::f4800(&mut rt, e.esp, object, buffer).await;
+        vehicle_physics::alien_fighter::alien_fighter(&mut rt, e.esp, object, buffer).await;
         Ok(Ret::new(0, 8))
     }
 
@@ -182,16 +182,16 @@ mod f4800_case {
         let pick = |bit: u32| (seed >> bit) & 1;
         let mut stubs = vec![
             Stub::new(a::TRICK_START, 0, 0, pick(0)),
-            Stub::new(a::A9120, 2, 8, 0),
+            Stub::new(a::TRICK_STARTED, 2, 8, 0),
             Stub::new(a::TRICK_STEP, 2, 8, pick(1)),
-            Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
+            Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::IMPORT_FRACTION, 0, 0, 0) },
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
-            Stub::new(a::DIFFERENCE, 3, 12, 0),
+            Stub::new(a::ACCELERATION_TOWARD, 3, 12, 0),
             Stub { xmm0: [0.0f32, 1.3, 0.0001, -1.0][seed as usize % 4].to_bits(), ..Stub::new(a::NORMALISE, 0, 0, 0) },
-            Stub::new(a::TIMER_TEST, 0, 0, pick(2)),
-            Stub { xmm0: [0.0f32, 0.3, 1.0, 0.8][(seed >> 3) as usize % 4].to_bits(), ..Stub::new(a::FRACTION, 0, 0, 0) },
-            Stub::new(a::PRODUCT, 0, 0, locals),
-            Stub::new(a::TRACE, 0, 0, 0),
+            Stub::new(a::TRICK_TEST, 0, 0, pick(2)),
+            Stub { xmm0: [0.0f32, 0.3, 1.0, 0.8][(seed >> 3) as usize % 4].to_bits(), ..Stub::new(a::TRICK_FRACTION, 0, 0, 0) },
+            Stub::new(a::MATRIX_PRODUCT, 0, 0, locals),
+            Stub::new(a::MATRIX_TO_QUATERNION, 0, 0, 0),
         ];
         stubs.extend(solve_stubs(seed));
         let case = Case {
@@ -202,14 +202,14 @@ mod f4800_case {
             stubs: &stubs,
             watch: &[(locals, 0xd8), (BODY, 0x400), (BUF, 0x400), (DEF, 0x400), (0x0055_eff4, 8)],
         };
-        check_masked(&format!("f4800 seed {seed}"), &case, &entry_fn, 0)
+        check_masked(&format!("alien fighter f4800 seed {seed}"), &case, &entry_fn, 0)
     }
 }
 
 #[test]
-fn the_typed_f4800_matches_the_lifted_one() {
+fn the_typed_alien_fighter_matches_the_lifted_one() {
     for seed in 1..=400 {
-        if !f4800_case::check(seed) {
+        if !alien_fighter_case::check(seed) {
             return;
         }
     }

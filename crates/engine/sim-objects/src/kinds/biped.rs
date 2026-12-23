@@ -44,6 +44,8 @@ guest_layout::record! {
         contact_vector @ (0x380 - 0x12c): [u32; 3],
         /// Body `+38c`: the tick the stuck report last fired.
         stuck_stamp @ (0x38c - 0x12c): u32,
+        /// Body `+390`: the seat's target object (state 6), none without one.
+        seat_target @ (0x390 - 0x12c): u32,
         /// Body `+394`: the contact the counter counts.
         contact_last @ (0x394 - 0x12c): u32,
         /// Body `+398`: the contact counter, signed.
@@ -62,6 +64,16 @@ guest_layout::record! {
         jump_gate @ (0x39e - 0x12c): u8,
         /// Body `+39f`: the fall impact's weight, signed.
         impact_weight @ (0x39f - 0x12c): u8,
+        /// Body `+3a0`: state 2's scale, handed to its movement finisher.
+        state2_scale @ (0x3a0 - 0x12c): f32,
+        /// Body `+3a4`: a ramp the movement step walks by the unit's control flags: down to a floor, up to 1, or toward 0.
+        ramp @ (0x3a4 - 0x12c): f32,
+        /// Body `+3a8`: ticks the step word has held, cleared while `step_kind` is set.
+        step_count @ (0x3a8 - 0x12c): u8,
+        /// Body `+3a9`: the step word's animation kind (`dd300`).
+        step_kind @ (0x3a9 - 0x12c): u8,
+        /// Body `+3aa`: the crouch counter, signed; walks to zero unless the crouch is forced.
+        crouch_count @ (0x3aa - 0x12c): u8,
         /// Body `+3ab`: the stuck counter.
         stuck_count @ (0x3ab - 0x12c): u8,
         /// Body `+3c8`: the look's first-frame flag.
@@ -78,6 +90,16 @@ guest_layout::record! {
 pub mod tail {
     use guest_layout::Off;
 
+    /// Body `+348` as a word: bit 9 (byte `+349` bit 1) lifts the body and its nodes.
+    pub const FLAGS_WORD: Off<u16> = Off::new(0x348);
+    /// Body `+3ff`: the index of the biped's entry in the definition's dead sphere table.
+    pub const ANIMATION_ENTRY: Off<u8> = Off::new(0x3ff);
+    /// Body `+448`: the tick state 3 started its animation.
+    pub const STATE3_STAMP: Off<u32> = Off::new(0x448);
+    /// Body `+346`: the signed offset of the movement block.
+    pub const MOVEMENT_BLOCK: Off<i16> = Off::new(0x346);
+    /// Body `+3f9`: non-zero keeps the default reach off.
+    pub const NO_DEFAULT_REACH: Off<u8> = Off::new(0x3f9);
     /// Body `+3f8`: non-zero with the forced crouch.
     pub const CROUCH_FORCED: Off<u8> = Off::new(0x3f8);
     /// Body `+404`: a word whose being set gates the state 3 physics input.
@@ -90,6 +112,10 @@ pub mod tail {
     pub const TIMER_BLOCK: u32 = 0x3ec;
     /// Body `+bc`: the game tick the post update stamps.
     pub const TICK_STAMP: Off<u32> = Off::new(0xbc);
+    /// Body `+110`: the orientation block's size in bytes, signed.
+    pub const ORIENTATION_BYTES: Off<u16> = Off::new(0x110);
+    /// Body `+10e`: the orientations' offset from the body, signed.
+    pub const ORIENTATION_OFFSET: Off<i16> = Off::new(0x10e);
     /// Body `+112`: the node word the timer update tests.
     pub const NODE_WORD: Off<u16> = Off::new(0x112);
     /// Body `+34b` of a vehicle: the seat timer.

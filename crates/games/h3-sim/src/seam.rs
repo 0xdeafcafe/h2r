@@ -40,6 +40,24 @@ impl MovementStep for Halo3Movement {
         crate::lookup::has_data(format)
     }
 
+    fn globals(&self) -> Option<&'static steps::MovementGlobals> {
+        static LAYOUT: std::sync::OnceLock<steps::MovementGlobals> = std::sync::OnceLock::new();
+        Some(LAYOUT.get_or_init(|| {
+            let globals = h3_convert::player_globals::matg();
+            let offset = |name| globals.field(name).expect("matg player field").offset;
+            let row = globals.child("h3_biped_movement").expect("matg movement block");
+            steps::MovementGlobals {
+                format: TagFormat::Halo3,
+                table: offset("h3_biped_movement"),
+                row_offsets: steps::MovementTable::NAMES.map(|name| row.field(name).expect("matg movement field").offset as usize),
+                run_forward: offset("h3_run_forward"),
+                airborne_acceleration: offset("h3_airborne_acceleration"),
+                stun_movement_penalty: offset("h3_stun_movement_penalty"),
+                stun_jumping_penalty: offset("h3_stun_jumping_penalty"),
+            }
+        }))
+    }
+
     fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
         let Some(mut motion) = host.motion(object) else {
             return Step::Unported(crate::biped::NO_MOTION);

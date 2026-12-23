@@ -9,9 +9,24 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::kinds::biped::{BipedPart, tail};
+
+guest_layout::layout! {
+    /// The movement block (body plus [`tail::MOVEMENT_BLOCK`]) `e6f90` clears.
+    pub struct StateBlock: 0x38 {
+        /// Cleared.
+        WORD_4 word_4 @ 0x04: u32,
+        /// Cleared.
+        WORD_8 word_8 @ 0x08: u32,
+        /// Cleared.
+        HALF_36 half_36 @ 0x36: u16,
+    }
+}
 
 /// The image's guest callees, by address.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
     /// `ec0d0 (object, name, name)`, `ret 0xc`: the action request.
     pub const REQUEST: u32 = 0x000e_c0d0;
     /// `e5980 (eax object) -> eax`: the state timer's kind.
@@ -31,13 +46,13 @@ pub mod addr {
 /// Answers `eax`, the block.
 pub async fn state4_finish<H: Callout>(h: &mut H, e: u32, object: u32, ebx: u32, edi: u32) -> u32 {
     h.enter(e.wrapping_sub(4));
-    let g = GuestCall::new(addr::REQUEST).eax(object).ebx(ebx).esi(object).edi(edi).args([object, 0x0600_0086, 0x0400_000c]);
+    let g = GuestCall::new(callee::REQUEST).eax(object).ebx(ebx).esi(object).edi(edi).args([object, 0x0600_0086, 0x0400_000c]);
     h.call("biped state 4 finish ec0d0", g).await;
     let body = h.body(Datum(object));
-    let block = body.wrapping_add(i32::from(h.read_u16(body.wrapping_add(0x346)) as i16) as u32);
-    h.write_u32(block.wrapping_add(4), 0);
-    h.write_u32(block.wrapping_add(8), 0);
-    h.write_u16(block.wrapping_add(0x36), 0);
+    let block = body.wrapping_add(i32::from(h.field(body, tail::MOVEMENT_BLOCK)) as u32);
+    h.set_field(block, StateBlock::WORD_4, 0);
+    h.set_field(block, StateBlock::WORD_8, 0);
+    h.set_field(block, StateBlock::HALF_36, 0);
     block
 }
 
@@ -59,7 +74,7 @@ pub async fn state_timer<H: Callout>(h: &mut H, e: u32, object: u32, ebx: u32, e
     // `push ebx`.
     h.write_u32(e.wrapping_sub(4), ebx);
     h.place(e.wrapping_sub(4));
-    let g = GuestCall::new(addr::KIND).eax(object).ebx(object).esi(esi).edi(edi);
+    let g = GuestCall::new(callee::KIND).eax(object).ebx(object).esi(esi).edi(edi);
     let kind = h.call("biped state timer kind e5980", g).await.eax;
     match kind {
         1 => {
@@ -67,12 +82,12 @@ pub async fn state_timer<H: Callout>(h: &mut H, e: u32, object: u32, ebx: u32, e
             // `push edi`.
             h.write_u32(e.wrapping_sub(8), edi);
             h.place(e.wrapping_sub(8));
-            let g = GuestCall::new(addr::MACHINE).ebx(object & 0xffff).esi(esi).edi(body.wrapping_add(0x3dc)).args([1]);
+            let g = GuestCall::new(callee::MACHINE).ebx(object & 0xffff).esi(esi).edi(BipedPart::STATE.at(kind_part(body))).args([1]);
             Exit::Ret(h.call("biped state timer machine 1e54d0", g).await.eax)
         }
-        2 => Exit::Tail { eax: object, target: addr::KIND2 },
+        2 => Exit::Tail { eax: object, target: callee::KIND2 },
         _ => {
-            let g = GuestCall::new(addr::OTHER).eax(kind.wrapping_sub(2)).ebx(object).esi(esi).edi(edi);
+            let g = GuestCall::new(callee::OTHER).eax(kind.wrapping_sub(2)).ebx(object).esi(esi).edi(edi);
             Exit::Ret(h.call("biped state timer e5790", g).await.eax)
         }
     }

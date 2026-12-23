@@ -18,6 +18,9 @@ use guest_layout::entry::GuestCall;
 
 use super::clearance::clearance;
 use crate::callout::{Callout, inline_frame};
+use crate::fields::{Fields, kind_part};
+use crate::kinds::biped::{BipedPart, tail};
+use crate::object_core::ObjectCore;
 use crate::sse::Sse;
 use crate::unit_update::anim_notice::notice;
 use crate::unit_update::fx::normalise_framed;
@@ -27,21 +30,26 @@ use crate::unit_update::fx::normalise_framed;
 pub const FRAME: u32 = 0x28;
 
 /// The image's words and the guest callees, by address.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
     /// `bfa40 (eax object; 0)`, `ret 4`: the pose unwake.
     pub const UNWAKE: u32 = 0x000b_fa40;
     /// `ba350 (esi object; rate)`, `ret 4`.
     pub const RATE: u32 = 0x000b_a350;
-    /// `b9b90 (dl 0; object)`, `ret 4`.
-    pub const B9B90: u32 = 0x000b_9b90;
+    /// `b9b90 (dl 0; object)`, `ret 4`: with `dl` 0 clears the object's `+c1` bit 0 (the early-mover latch) and re-files it.
+    pub const UNLATCH: u32 = 0x000b_9b90;
     /// `1c3770 (object, 0)`, `ret 8`.
-    pub const C3770: u32 = 0x001c_3770;
+    pub const REQUEST: u32 = 0x001c_3770;
     /// `c5460 (object, -1, 0, 0, 0, push, 0)`, `ret 0x1c`.
-    pub const C5460: u32 = 0x000c_5460;
+    pub const PUSH: u32 = 0x000c_5460;
     /// `ba1d0 (eax object, ecx linear; angular)`, `ret 4`.
     pub const VELOCITY: u32 = 0x000b_a1d0;
     /// `b75a0 (eax 0, ecx vector, edx [4687b0]; object, 0, 0)`, `ret 0xc`.
-    pub const B75A0: u32 = 0x000b_75a0;
+    pub const BLOCK_VECTOR: u32 = 0x000b_75a0;
+}
+
+/// The guest globals and image constants.
+pub mod global {
     /// The rate `ba350` sets (`3e88b439`).
     pub const RATE_WORD: u32 = 0x3e88_b439;
     /// The half, the speed floor, the normalise's floor and the zero.
@@ -50,12 +58,32 @@ pub mod addr {
     pub const SMALL: u32 = 0x0045_dbdc;
     pub const ZERO: u32 = 0x0045_dbd8;
     /// `[4687b0]`, `b75a0`'s `edx`.
-    pub const B75A0_EDX: u32 = 0x0046_87b0;
+    pub const BLOCK_VECTOR_ARG: u32 = 0x0046_87b0;
     /// The game globals (`[4e6948]`, the counter at `+1130`).
     pub const GAME_GLOBALS: u32 = 0x004e_6948;
 }
 
 const PROBE: u32 = 0x0700_0101;
+
+guest_layout::layout! {
+    /// `e18d0`'s frame at `S`.
+    pub struct Frame: 0x28 {
+        /// The clearance's height.
+        HEIGHT height @ 0x0c: f32,
+        /// The body's velocity `ba1d0` answers.
+        VELOCITY velocity @ 0x10: [f32; 3],
+        /// The clearance's position, then the velocity's level part, normalised.
+        LEVEL level @ 0x1c: [u32; 3],
+    }
+}
+
+guest_layout::layout! {
+    /// The game globals `[4e6948]` points at.
+    pub struct Globals: 0x1134 {
+        /// A counter `e18d0` counts down when the state byte was 1.
+        COUNTER counter @ 0x1130: u32,
+    }
+}
 
 /// `e18d0`. `e` is the entry `ESP`; `ebx` the entry's (its low byte becomes
 /// whether the state byte `+34b` was 1) and `ebp` the entry's, which the
@@ -73,21 +101,22 @@ const PROBE: u32 = 0x0700_0101;
 /// the globals' `+1130`.
 pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx: u32, ebp: u32) -> u32 {
     let mut s = Sse::new();
-    let at = |off: u32| e.wrapping_sub(FRAME).wrapping_add(off);
+    let s_at = e.wrapping_sub(FRAME);
+    let at = |off: u32| s_at.wrapping_add(off);
     let body = h.body(Datum(object));
-    let was_one = h.read_u8(body.wrapping_add(0x34b)) == 1;
+    let was_one = h.field(kind_part(body), BipedPart::STATE3_FLAG) == 1;
     let ebx = (ebx & !0xff) | u32::from(was_one);
     let mut eax;
-    if (h.read_u32(body.wrapping_add(4)) >> 29) & 1 != 0 {
-        if object != u32::MAX && h.read_u16(body.wrapping_add(0x112)) != 0xffff {
-            if (h.read_u32(body.wrapping_add(4)) >> 29) & 1 != 0 {
-                let g = GuestCall::new(addr::UNWAKE).eax(object).ebx(ebx).esi(object).edi(body).args([0]);
+    if (h.field(body, ObjectCore::BODY_FLAGS) >> 29) & 1 != 0 {
+        if object != u32::MAX && h.field(body, tail::NODE_WORD) != 0xffff {
+            if (h.field(body, ObjectCore::BODY_FLAGS) >> 29) & 1 != 0 {
+                let g = GuestCall::new(callee::UNWAKE).eax(object).ebx(ebx).esi(object).edi(body).args([0]);
                 h.call("biped fallback unwake bfa40", g).await;
             }
-            let flags = h.read_u32(body.wrapping_add(4));
-            h.write_u32(body.wrapping_add(4), flags & 0xdfff_ffff);
+            let flags = h.field(body, ObjectCore::BODY_FLAGS);
+            h.set_field(body, ObjectCore::BODY_FLAGS, flags & 0xdfff_ffff);
         }
-        let g = GuestCall::new(addr::RATE).ebx(ebx).esi(object).edi(body).args([addr::RATE_WORD]);
+        let g = GuestCall::new(callee::RATE).ebx(ebx).esi(object).edi(body).args([global::RATE_WORD]);
         h.call("biped fallback rate ba350", g).await;
         // `call 10f430` at `e1955`: its `push ecx` (overwritten by the
         // notice before any call reads it), `ebx`, `ebp`, `esi`, `edi`.
@@ -96,48 +125,48 @@ pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx
         notice(h, Some(entry), 0x210, object, call_args).await;
         h.place(at(0));
     }
-    h.write_u8(body.wrapping_add(0x34b), 0);
-    let b = h.read_u8(body.wrapping_add(0x349));
-    h.write_u8(body.wrapping_add(0x349), b & 0xf8);
-    let g = GuestCall::new(addr::B9B90).edx(0).ebx(ebx).esi(object).edi(body).args([object]);
+    h.set_field(kind_part(body), BipedPart::STATE3_FLAG, 0);
+    let b = h.field(kind_part(body), BipedPart::MARKS);
+    h.set_field(kind_part(body), BipedPart::MARKS, b & 0xf8);
+    let g = GuestCall::new(callee::UNLATCH).edx(0).ebx(ebx).esi(object).edi(body).args([object]);
     h.call("biped fallback b9b90", g).await;
-    let g = GuestCall::new(addr::C3770).ebx(ebx).esi(object).edi(body).args([object, 0]);
+    let g = GuestCall::new(callee::REQUEST).ebx(ebx).esi(object).edi(body).args([object, 0]);
     eax = h.call("biped fallback 1c3770", g).await.eax;
-    if push as u8 != 0 && h.read_u8(body.wrapping_add(0x34b)) != 0 {
+    if push as u8 != 0 && h.field(kind_part(body), BipedPart::STATE3_FLAG) != 0 {
         // `df5f0`: the position at `S+1c`, the height at `S+c`, the radius
         // over `push` at `E+4`.
         // `call df5f0` at `e19a2`: `ebx`, `ebp`, `esi`, `edi` pushed.
-        let entry = inline_frame(h, at(0), 0x000e_19a7, &[at(0xc), e.wrapping_add(4)], 0, &[ebx, ebp, object, body]);
-        clearance(h, Some(entry), object, at(0x1c), at(0xc), e.wrapping_add(4)).await;
+        let entry = inline_frame(h, at(0), 0x000e_19a7, &[Frame::HEIGHT.at(s_at), e.wrapping_add(4)], 0, &[ebx, ebp, object, body]);
+        clearance(h, Some(entry), object, Frame::LEVEL.at(s_at), Frame::HEIGHT.at(s_at), e.wrapping_add(4)).await;
         h.place(at(0));
-        let half = s.mul(h.f32_at(e.wrapping_add(4)), h.f32_at(addr::HALF));
-        let g = GuestCall::new(addr::C5460).ebx(ebx).esi(object).edi(body).args([object, u32::MAX, 0, 0, 0, half.to_bits(), 0]);
+        let half = s.mul(h.f32_at(e.wrapping_add(4)), h.f32_at(global::HALF));
+        let g = GuestCall::new(callee::PUSH).ebx(ebx).esi(object).edi(body).args([object, u32::MAX, 0, 0, 0, half.to_bits(), 0]);
         h.call("biped fallback c5460", g).await;
-        let g = GuestCall::new(addr::VELOCITY).eax(object).ecx(at(0x10)).ebx(ebx).esi(object).edi(body).args([0]);
+        let g = GuestCall::new(callee::VELOCITY).eax(object).ecx(Frame::VELOCITY.at(s_at)).ebx(ebx).esi(object).edi(body).args([0]);
         eax = h.call("biped fallback velocity ba1d0", g).await.eax;
-        let v = [h.f32_at(at(0x10)), h.f32_at(at(0x14)), h.f32_at(at(0x18))];
+        let v = [0, 1, 2].map(|i| h.element(s_at, Frame::VELOCITY, i));
         let sum = s.mul(v[2], v[2]);
         let term = s.mul(v[0], v[0]);
         let sum = s.add(sum, term);
         let term = s.mul(v[1], v[1]);
         let sum = s.add(sum, term);
-        if s.above(sum, h.f32_at(addr::FLOOR)) {
+        if s.above(sum, h.f32_at(global::FLOOR)) {
             // The level part copied to `S+1c` and normalised in place (a
             // short one stays as copied, and `xmm0` is 0).
-            let (unit, len, stored) = normalise_framed([v[0], v[1], 0.0], h.f32_at(addr::SMALL));
+            let (unit, len, stored) = normalise_framed([v[0], v[1], 0.0], h.f32_at(global::SMALL));
             // `call 30bf0` at `e1a35`: its return address, and its `push ecx`
             // the length stores over.
             h.write_u32(at(0).wrapping_sub(4), 0x000e_1a3a);
             h.write_u32(at(0).wrapping_sub(8), stored.to_bits());
             for (i, w) in unit.iter().enumerate() {
-                h.write_u32(at(0x1c + 4 * i as u32), w.to_bits());
+                h.set_element(s_at, Frame::LEVEL, i as u32, w.to_bits());
             }
-            eax = at(0x1c);
-            if len == h.f32_at(addr::ZERO) {
-                let g = GuestCall::new(addr::B75A0)
+            eax = Frame::LEVEL.at(s_at);
+            if len == h.f32_at(global::ZERO) {
+                let g = GuestCall::new(callee::BLOCK_VECTOR)
                     .eax(0)
-                    .ecx(at(0x1c))
-                    .edx(h.read_u32(addr::B75A0_EDX))
+                    .ecx(Frame::LEVEL.at(s_at))
+                    .edx(h.read_u32(global::BLOCK_VECTOR_ARG))
                     .ebx(ebx)
                     .esi(object)
                     .edi(body)
@@ -147,9 +176,9 @@ pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx
         }
     }
     if was_one {
-        let globals = h.read_u32(addr::GAME_GLOBALS);
-        let n = h.read_u32(globals.wrapping_add(0x1130));
-        h.write_u32(globals.wrapping_add(0x1130), n.wrapping_sub(1));
+        let globals = h.read_u32(global::GAME_GLOBALS);
+        let n = h.field(globals, Globals::COUNTER);
+        h.set_field(globals, Globals::COUNTER, n.wrapping_sub(1));
         eax = globals;
     }
     eax

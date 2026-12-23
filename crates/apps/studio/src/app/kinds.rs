@@ -330,6 +330,7 @@ const GROUP_WORDS: &[([u8; 4], &str)] = &[
     (*b"mode", "Render model"),
     (*b"mulg", "Multiplayer globals"),
     (*b"nhdt", "HUD"),
+    (*b"pgcm", "Pogo chase camera"),
     (*b"phmo", "Physics model"),
     (*b"phys", "Physics"),
     (*b"pixl", "Pixel shader"),
@@ -450,6 +451,7 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"mode" => "render_model",
         b"mulg" => "multiplayer_globals",
         b"nhdt" => "new_hud_definition",
+        b"pgcm" => "pogo_camera",
         b"phmo" => "physics_model",
         b"phys" => "physics",
         b"pixl" => "pixel_shader",
@@ -660,7 +662,7 @@ mod tests {
             assert_eq!(group_label(FourCC(*code)), *word);
             assert_eq!(group_word(FourCC(code.map(|b| b.to_ascii_uppercase()))), Some(*word));
         }
-        // The definitions and schema (82 groups) plus the extension table's
+        // The definitions and schema plus the extension table's
         // four abstract or Halo 3 groups.
         let registry = Registry::builtin();
         assert_eq!(registry.groups.len() + 4, GROUP_WORDS.len());

@@ -2,7 +2,7 @@
 //! action-test block, the training HUD flags (builtins at `0x2a3ce0`,
 //! `0x2a41a0`, `0x2a8ee0`..`0x2a9550`, `0x2aa7a0`, `0x2aa840`). Each body is checked
 //! against its evaluator's disassembly (`h2 disasm`).
-use super::object::{Access, Width, types};
+use super::object::{Access, Width, set_bits, types};
 use super::{Body, Host, HostResult, NONE, Spec, VOID, answer, handle};
 use hs::vm::Cell;
 
@@ -104,7 +104,44 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_42c0, "unit_read_24c", unit_read_24c),
     Spec::new(0x002a_4380, "unit_holds_definition", unit_holds_definition),
     Spec::new(0x002a_43e0, "unit_holds_definition_in_hand", unit_holds_definition_in_hand),
+    Spec::new(0x002a_3ca0, "unit_enable_eye_tracking", unit_enable_eye_tracking),
+    Spec::new(0x002a_a4c0,"vehicle_count_bipeds_killed", vehicle_count_bipeds_killed),
 ];
+
+/// The unit's two eye bone indices (bytes `+0x1f6` and `+0x1f7`, `0xff` for a
+/// bone the model lacks), and the flags bit eye tracking sets.
+const EYE_BONES: [u32; 2] = [0x1f6, 0x1f7];
+const NO_BONE: u32 = 0xff;
+const EYE_TRACKING: u32 = 0x100_0000;
+/// The count of bipeds a vehicle has killed (body `+0x3ac`).
+const BIPEDS_KILLED: u32 = 0x3ac;
+
+/// `0x002a3ca0` (`unit_enable_eye_tracking`, callee `0x001130a0`): bit 24 of
+/// the unit flags, set for a true byte and cleared for a false one. A unit
+/// whose first or second eye bone is `0xff` cannot track: it is cleared
+/// whatever the byte. There is no none test, as in the callee; the handle's
+/// index alone reaches the body.
+fn unit_enable_eye_tracking(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let unit = handle(args, 0);
+    let mut on = args[1].0 as u8 != 0;
+    for bone in EYE_BONES {
+        if on && h.body_read(unit, Access::Unchecked, bone, Width::Byte)?.unwrap_or(0) == NO_BONE {
+            on = false;
+        }
+    }
+    set_bits(h, unit, Access::Unchecked, UNIT_FLAGS, EYE_TRACKING, on, Width::Long)?;
+    Ok(VOID)
+}
+
+/// `0x002aa4c0` (`vehicle_count_bipeds_killed`): the long at `+0x3ac`, 0 for
+/// none; an object that is not a vehicle is read the same way.
+fn vehicle_count_bipeds_killed(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let vehicle = handle(args, 0);
+    if vehicle == NONE {
+        return Ok(Cell(0));
+    }
+    Ok(Cell(h.body_read(vehicle, Access::Unchecked, BIPEDS_KILLED, Width::Long)?.unwrap_or(0)))
+}
 
 /// The unit flags word of a body.
 const UNIT_FLAGS: u32 = 0x134;

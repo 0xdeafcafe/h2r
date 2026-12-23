@@ -2,7 +2,7 @@
 //! triangles with their cutouts, each material's bounce colour and glow,
 //! the sources (sky lights, skies, baked placed spheres) and the
 //! receivers on its existing charts.
-use super::transport::{At, Receiver};
+use super::transport::Receiver;
 use super::{Cutout, Material, PointLight, Sources, SunLight, Tri, V3, unit};
 use crate::lighting::solver::{self, ClusterLookup, GiGeometry};
 use anyhow::{Context, Result};
@@ -57,7 +57,7 @@ pub(super) fn load(
     files: &mut ResourceFiles,
     bsp_index: usize,
     bsp: &StructureRender,
-    ltmp: TagId,
+    charts: solver::gi_inputs::Charts,
     palette: Option<&[u32; 256]>,
 ) -> Result<Level> {
     let lookup = ClusterLookup::read(map, bsp.tag)?;
@@ -187,7 +187,7 @@ pub(super) fn load(
     };
 
     // Only receiver positions and chart coordinates enter the solve.
-    let read = solver::gi_inputs::gi_receivers(map, files, bsp, ltmp)?;
+    let read = solver::gi_inputs::gi_receivers(charts);
     warnings.extend(read.warnings);
     let mut receivers = Vec::new();
     let mut outside = 0;
@@ -205,17 +205,13 @@ pub(super) fn load(
             outside += 1;
             continue;
         };
-        let at = match r.place {
-            solver::gi_inputs::Place::Texel { page, x, y } => At::Texel { page, x, y },
-            solver::gi_inputs::Place::Vertex { run, index } => At::Vertex { run, index },
-        };
         receivers.push(Receiver {
             position: r.position,
             normal,
             geometric,
             cluster: cluster as u32,
             chart: r.chart,
-            at,
+            at: r.at,
         });
     }
     if outside > 0 {

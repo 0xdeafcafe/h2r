@@ -6,6 +6,9 @@
 /// The folder every look's tags sit under.
 pub const FOLDER: &str = r"objects\weapons\multiplayer\pogo";
 
+/// One chase camera for all three looks on a map.
+pub const CAMERA_GROUP: [u8; 4] = *b"pgcm";
+
 /// A look. The index is the script's `enum PogoStyle { unsc, covenant,
 /// forerunner }`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -229,7 +229,7 @@ fn the_trigger_state_test_matches_the_lifted_one() {
     for index in [0u32, 1, 2, 0xffff, 0x1_0001, 0xffff_ffff] {
         for state in [0u16, 1, 2, 3, 0xffff] {
             let mut w = world();
-            let at = leaves::trigger_state_at(BODY, index);
+            let at = leaves::magazine_slot_at(BODY, index);
             put16(&mut w, at, state);
             let regs = Regs { eax: WEAPON, ecx: JUNK, ..Default::default() };
             if !run(&format!("1029d0 {index:#x} {state}"), points::WEAPON_TRIGGER_IS_TWO.base, &w, regs, &[index], &[], &e_trigger_is_two) {

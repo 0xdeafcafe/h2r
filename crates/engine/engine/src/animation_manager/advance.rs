@@ -60,22 +60,17 @@ impl Channel {
         if slot == u16::MAX {
             return Ok(graph.graph);
         }
-        let slot = i32::from(slot as i16);
-        let count = memory.u32(graph.graph.wrapping_add(0x4c))? as i32;
-        if slot >= count {
+        let owner = Jmad::at(graph.graph);
+        let count = memory.i32(owner.addr_of(Jmad::INHERITANCE_COUNT))?;
+        let read = |addr| memory.u32(addr);
+        let Some(parent) = crate::graph_clips::inherited_tag(read, owner, i32::from(slot as i16), count)? else {
             return Ok(0);
-        }
-        let parents = memory.u32(graph.graph.wrapping_add(0x50))?;
-        let parent = memory.u32(parents.wrapping_add((slot as u32) << 5).wrapping_add(4))?;
-        if parent == u32::MAX {
-            return Ok(0);
-        }
-        let record = graph.table.wrapping_add((parent & 0xffff) << 4);
-        memory.u32(record.wrapping_add(8))
+        };
+        memory.u32(entry_layout::data_field(graph.table, parent))
     }
 
     fn end_frame(memory: &dyn GuestMemory, element: u32, mxcsr: &mut u32) -> Result<u32, MemFault> {
-        let count = memory.u16(element.wrapping_add(0x14))? as i16;
+        let count = memory.u16(Clip::FRAME_COUNT.at(element))? as i16;
         let count = sim_core::det::from_int(i32::from(count));
         let small = memory.u32(SMALL)?;
         Ok(simd::subss(mxcsr, count.into(), small).expect("masked SSE") as u32)
@@ -172,7 +167,7 @@ impl Channel {
         }
 
         if playback.selects_loop_variant()
-            && cx.read(|memory| memory.u16(element.wrapping_add(0x2e)))? == 0
+            && cx.read(|memory| memory.u16(Clip::LOOP_FRAME.at(element)))? == 0
         {
             // The remapper writes a packed clip through ESI and returns
             // the result pointer. It may choose an alternate clip by RNG.
@@ -193,7 +188,7 @@ impl Channel {
 
         let (loop_frame, playback) = cx.read(|memory| -> Result<_, MemFault> {
             Ok((
-                memory.u16(element.wrapping_add(0x2e))? as i16,
+                memory.u16(Clip::LOOP_FRAME.at(element))? as i16,
                 self.playback(memory)?,
             ))
         })?;

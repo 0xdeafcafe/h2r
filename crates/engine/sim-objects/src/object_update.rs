@@ -33,13 +33,16 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use guest_layout::Datum;
+use guest_layout::{Datum, DatumArray, ObjectHeader};
+use guest_layout::tags::entry_layout;
 use guest_layout::entry::{GuestCall, Regs};
 use guest_layout::points;
 
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 use crate::kind_state::{Kind, Level};
+use crate::object_callouts::{GameGlobals, TypeDescriptor};
+use crate::object_core::{ObjectCore, header_address, header_offset};
 use crate::object_walks::DESCRIPTORS;
 use crate::poses_crate::{self, DEVICE_FRAME, SCENERY_FRAME, SlotHost, VEHICLE_FRAME};
 use crate::unit_slots::{self, UNIT_AFTER_ROOT_FRAME, UNIT_POSE_FRAME};
@@ -104,28 +107,37 @@ pub const DISPATCH_FRAME: u32 = 0xc;
 
 const NONE: u32 = u32::MAX;
 /// The objects' and the physics components' data pointer.
-const DATA: u32 = 0x44;
-const HEADER_BYTES: u32 = 12;
-const HEADER_FLAGS: u32 = 2;
-const HEADER_KIND: u32 = 3;
-const HEADER_BODY: u32 = 8;
-const NEXT_SIBLING: u32 = 0xc;
-const FIRST_CHILD: u32 = 0x10;
-const BODY_KIND: u32 = 0xaa;
-const TIMER: u32 = 0xb3;
-const COMPONENT: u32 = 0xb4;
-const PHYSICS_FLAGS: u32 = 0xc0;
-const REPLICATED: u32 = 0xd8;
-const NODE_BYTES: u32 = 0x114;
-const ANIMATION: u32 = 0x12a;
+const DATA: u32 = DatumArray::DATA.offset;
+#[cfg(test)]
+const HEADER_BYTES: u32 = ObjectHeader::SIZE;
+const HEADER_FLAGS: u32 = ObjectHeader::FLAGS.offset;
+/// Header flag bits: the object takes part in the update walks.
+const HEADER_ACTIVE: u8 = 2;
+/// Set when something woke the object since the pre update last ran; with
+/// it clear and nothing changed, the pre update puts the object to sleep.
+const HEADER_WOKEN: u8 = 4;
+/// The object is attached to a parent and is updated through it.
+const HEADER_ATTACHED: u8 = 0x20;
+const HEADER_KIND: u32 = ObjectHeader::KIND.offset;
+const HEADER_BODY: u32 = ObjectHeader::BODY.offset;
+const NEXT_SIBLING: u32 = ObjectCore::NEXT_SIBLING.offset;
+const FIRST_CHILD: u32 = ObjectCore::FIRST_CHILD.offset;
+const BODY_KIND: u32 = ObjectCore::BODY_KIND.offset;
+/// The stun timer.
+const TIMER: u32 = ObjectCore::SLEEP_TIMER.offset;
+const COMPONENT: u32 = ObjectCore::PHYSICS.offset;
+const PHYSICS_FLAGS: u32 = ObjectCore::PHYSICS_FLAGS.offset;
+const REPLICATED: u32 = ObjectCore::REPLICATION.offset;
+const NODE_BYTES: u32 = ObjectCore::NODES_SIZE.offset;
+const ANIMATION: u32 = ObjectCore::ANIMATION_MANAGER.offset;
 /// The animation block's word `bc470` tests before `1cd4e0`.
 const ANIMATION_STATE: u32 = 0x68;
 const COMPONENT_BYTES: u32 = 0xa0;
 const COMPONENT_FLAGS: u32 = 4;
 /// The game globals' network mode byte (`[[4e6948]+c]`).
-const MODE: u32 = 0xc;
+const MODE: u32 = GameGlobals::ROLE.offset;
 /// A descriptor's ancestry list (descriptor pointers, null-terminated).
-const ANCESTRY: u32 = 0x84;
+const ANCESTRY: u32 = TypeDescriptor::ANCESTRY.offset;
 const POST_SLOT: u32 = 0x44;
 const POSE_SLOT: u32 = 0x6c;
 const AFTER_ROOT_SLOT: u32 = 0x70;
@@ -279,10 +291,11 @@ impl<H: UpdateHost> GuestMem for SlotCalls<'_, H> {
     }
     fn header(&self, h: Datum) -> u32 {
         let data = self.h.read_u32(self.h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
-        data.wrapping_add((h.raw() & 0xffff).wrapping_mul(HEADER_BYTES))
+        header_address(data, h.raw())
     }
     fn definition(&self, tag: u32) -> u32 {
-        self.h.read_u32(self.h.read_u32(points::TAG_ENTRIES.base).wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
+        let tags = self.h.read_u32(points::TAG_ENTRIES.base);
+        self.h.read_u32(entry_layout::data_field(tags, tag))
     }
     fn info(&mut self, h: Datum) -> u32 {
         logging::gap!(0, "type dispatcher: no slot kernel here asks d5b60 (object {:#x})", h.raw())
@@ -397,19 +410,19 @@ type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub fn pre<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, edx: Option<u32>, object: u32) -> Boxed<'_, Scratch> {
     Box::pin(async move {
         let low = esp.wrapping_sub(PRE_FRAME);
-        let scaled = (object & 0xffff).wrapping_mul(HEADER_BYTES);
+        let scaled = header_offset(object);
         let array = h.read_u32(points::OBJECTS.base);
         let header = h.read_u32(array.wrapping_add(DATA)).wrapping_add(scaled);
         let flags = h.read_u8(header.wrapping_add(HEADER_FLAGS));
         let ebx = ebx & !0xff;
         h.write_u32(esp.wrapping_add(4), header);
-        if flags & 2 == 0 {
+        if flags & HEADER_ACTIVE == 0 {
             return Scratch { eax: low_byte(array, 0), ecx: Some(header), edx };
         }
-        if flags & 0x20 != 0 {
+        if flags & HEADER_ATTACHED != 0 {
             return Scratch { eax: low_byte(array, 1), ecx: Some(header), edx };
         }
-        let cleared = flags & !4;
+        let cleared = flags & !HEADER_WOKEN;
         let body = h.read_u32(header.wrapping_add(HEADER_BODY));
         h.write_u8(header.wrapping_add(HEADER_FLAGS), cleared);
         let bits = h.read_u8(body.wrapping_add(PHYSICS_FLAGS)) >> 2;
@@ -460,7 +473,7 @@ pub fn pre<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, edx: Option<u32>, objec
             bl |= s.eax as u8;
             let array = h.read_u32(points::OBJECTS.base);
             let data = h.read_u32(array.wrapping_add(DATA));
-            let child_body = h.read_u32(data.wrapping_add((esi & 0xffff).wrapping_mul(HEADER_BYTES)).wrapping_add(HEADER_BODY));
+            let child_body = h.read_u32(header_address(data, esi).wrapping_add(HEADER_BODY));
             esi = h.read_u32(child_body.wrapping_add(NEXT_SIBLING));
             s = Scratch { eax: array, ecx: Some(data), edx: Some(child_body) };
         }
@@ -488,8 +501,8 @@ pub fn pre<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, edx: Option<u32>, objec
             let header = h.read_u32(esp.wrapping_add(4));
             s.ecx = Some(header);
             let flags = h.read_u8(header.wrapping_add(HEADER_FLAGS));
-            if flags & 4 == 0 {
-                h.write_u8(header.wrapping_add(HEADER_FLAGS), flags & !2);
+            if flags & HEADER_WOKEN == 0 {
+                h.write_u8(header.wrapping_add(HEADER_FLAGS), flags & !HEADER_ACTIVE);
             }
         }
         Scratch { eax: low_byte(s.eax, bl), ..s }
@@ -561,7 +574,7 @@ pub fn post<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, object: u32) -> Boxed<
             post(&mut *h, child_esp, ebx, esi).await;
             let array = h.read_u32(points::OBJECTS.base);
             let data = h.read_u32(array.wrapping_add(DATA));
-            let child_body = h.read_u32(data.wrapping_add((esi & 0xffff).wrapping_mul(HEADER_BYTES)).wrapping_add(HEADER_BODY));
+            let child_body = h.read_u32(header_address(data, esi).wrapping_add(HEADER_BODY));
             esi = h.read_u32(child_body.wrapping_add(NEXT_SIBLING));
             s = Scratch { eax: array, ecx: Some(data), edx: Some(child_body) };
         }
@@ -604,7 +617,7 @@ async fn component_nodes<H: UpdateHost>(h: &mut H, esp: u32, body: u32, record: 
 /// [`Kind`] (`None` past the table, which retail indexes all the same).
 fn descriptor<H: UpdateHost>(h: &H, object: u32) -> (u32, u32, Option<Kind>) {
     let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
-    let body = h.read_u32(data.wrapping_add((object & 0xffff).wrapping_mul(HEADER_BYTES)).wrapping_add(HEADER_BODY));
+    let body = h.read_u32(header_address(data, object).wrapping_add(HEADER_BODY));
     let byte = h.read_u8(body.wrapping_add(BODY_KIND));
     let kind = byte as i8 as i32 as u32;
     (h.read_u32(DESCRIPTORS.wrapping_add(kind.wrapping_mul(4))), data, Kind::from_type(byte))

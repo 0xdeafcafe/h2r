@@ -7,6 +7,10 @@ use super::{Word, call, call_mem, vec3};
 use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 
+mod origin;
+
+pub use origin::object_origin;
+
 /// `b8540` (stack 0 an object): releases the object.
 pub async fn fb8540(cx: &mut AiCx<'_>, object: Handle) {
     call(cx, 0xb8540, &[], &[object.raw()]).await;
@@ -28,16 +32,16 @@ pub async fn fb9fc0(cx: &mut AiCx<'_>, object: impl Word, forward: Option<&mut [
     }
 }
 
-/// `b9dd0` (`eax` an object, `esi` a pointer to three floats, written): the object's position.
+/// `b9dd0` (`eax` an object, `esi` a pointer to three floats, written): the object's position. Read from the AI's own
+/// object table when it holds what the original reads ([`object_origin`]), with the original's arithmetic; else it is a guest call. Every caller shares this one read.
 pub async fn fb9dd0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
+    let object = object.word();
+    if let Some(at) = object_origin(&*cx.objects, object) {
+        return at.map(f32::from_bits);
+    }
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
-    call_mem(cx, 0xb9dd0, &[(Reg::Eax, object.word())], &[], &mut mem).await;
+    call_mem(cx, 0xb9dd0, &[(Reg::Eax, object)], &[], &mut mem).await;
     mem[0].as_ref().expect("the block comes back").to_floats::<3>()
-}
-
-/// `baf40` (`eax` an object word): the value the AI notes of a noticed unit.
-pub async fn fbaf40(cx: &mut AiCx<'_>, object: impl Word) -> u32 {
-    call(cx, 0xbaf40, &[(Reg::Eax, object.word())], &[]).await.eax
 }
 
 /// `baf80` (`ecx` an object): the object's outermost parent.

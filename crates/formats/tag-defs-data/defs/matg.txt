@@ -330,7 +330,7 @@ group matg 0x304 align 16 retail=0x284
     0x60 f32[3] grenade_origin
     0x6c pad 0xc
     0x78 f32 stun_movement_penalty
-    0x7c f32 stun_turning_penalty
+    0x7c f32 stun_turning_penalty -- E 0xe47fe scales the player jump with this field
     0x80 f32 stun_jumping_penalty
     0x84 f32 minimum_stun_time
     0x88 f32 maximum_stun_time
@@ -339,10 +339,10 @@ group matg 0x304 align 16 retail=0x284
     0x9c f32 first_person_skip_fraction min=0 max=1
     0xa0 pad 0x10
     0xb0 tagref coop_respawn_effect
-    0xb8 i32 binoculars_zoom_count min=0
+    0xb8 i32 binoculars_zoom_count min=0 -- E 0xc5bdf reads the level count on zoom in
     0xbc f32[2] binoculars_zoom_range
-    0xc4 u8[8] binoculars_zoom_in_sound_reference reserved=1 -- V null on Xbox, no cache fixup
-    0xcc u8[8] binoculars_zoom_out_sound_reference reserved=1 -- V null on Xbox, no cache fixup
+    0xc4 u8[8] binoculars_zoom_in_sound_reference reserved=1 -- V null on Xbox, no cache fixup. E 0xc5bd9 reads the datum on zoom in
+    0xcc u8[8] binoculars_zoom_out_sound_reference reserved=1 -- V null on Xbox, no cache fixup. E 0xc5bd1 reads the datum on zoom out
     0xd4 pad 0x10
     0xe4 tagref active_camouflage_on
     0xec tagref active_camouflage_off

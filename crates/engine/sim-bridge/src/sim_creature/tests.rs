@@ -206,7 +206,10 @@ fn countdown_end_matches_the_lifted_one() {
         w.push((sim_effects::damage::INIT_WORD_7C, vec![0x34, 0x12]));
         w.push((sim_effects::damage::INIT_WORD_22, vec![0x78, 0x56]));
         put(&mut w, sim_effects::damage::INIT_ONE, 0x3f80_0000);
-        let stubs = [Stub::new(DAMAGE_FILL, 2, 8, 0x1111_1111), Stub::new(CHILD_APPLY, 6, 24, 0x2222_2222)];
+        let stubs = [
+            Stub::new(DAMAGE_FILL, 2, 8, 0x1111_1111),
+            Stub { check_live_in: true, ..Stub::new(CHILD_APPLY, 6, 24, 0x2222_2222) },
+        ];
         let case = Case {
             point: points::CREATURE_COUNTDOWN_END.base,
             writes: &w,

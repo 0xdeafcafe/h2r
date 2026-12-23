@@ -10,6 +10,9 @@ status = "in progress"
 doc = ["engine/sim-tags/tag-store.md"]
 
 [dependencies]
+# `layout!`, for the generated `layout` views over a tag in guest memory
+# (generated.rs).
+guest-layout = { path = "../../hooking/guest-layout" }
 # The epoch the store drops everything on.
 sim-core.workspace = true
 # `TagFormat` and `FormatTable`, the per-tag source format the loaded map's

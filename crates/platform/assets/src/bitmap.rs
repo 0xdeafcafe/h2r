@@ -37,7 +37,7 @@
 
 use crate::resource::ResourceFiles;
 use crate::{Error, Result};
-use gfx::texture::{DecodeOptions, TextureDesc, TextureError, TextureKind, decode_texture, max_levels};
+use gfx::texture::{DecodeOptions, TextureDesc, TextureError, TextureKind, TextureLayout, decode_texture, max_levels};
 use gfx::{D3DFormat, HostFormat};
 use tags::{Image, PixelFormat, TextureKind as TagKind};
 
@@ -267,8 +267,20 @@ impl DecodedImage {
     /// bytes, as observed for well-formed images. A `false` here means the
     /// mapping is probably wrong even though decoding succeeded.
     pub fn size_matches(&self) -> bool {
-        self.layout_len.next_multiple_of(128) == self.data_len
+        lod_size_matches(self.layout_len, self.data_len)
     }
+}
+
+fn lod_size_matches(layout_len: usize, declared: usize) -> bool {
+    layout_len.next_multiple_of(128) == declared
+}
+
+fn check_output_size(layout: &TextureLayout) -> Result<()> {
+    let texels: u64 = layout.levels.iter().map(|l| u64::from(l.width) * u64::from(l.height) * u64::from(l.depth)).sum();
+    if texels * u64::from(layout.faces) * 4 > MAX_DECODED_BYTES {
+        return Err(invalid("decoded size exceeds cap"));
+    }
+    Ok(())
 }
 
 /// Decodes guest bytes for `desc` to RGBA8 levels. Checks the layout and output
@@ -279,10 +291,7 @@ pub fn decode_bytes(desc: &TextureDesc, data: &[u8]) -> Result<Vec<Level>> {
     if layout.total_size > MAX_LAYOUT_BYTES {
         return Err(invalid(format!("layout of {} bytes exceeds cap", layout.total_size)));
     }
-    let texels: u64 = layout.levels.iter().map(|l| u64::from(l.width) * u64::from(l.height) * u64::from(l.depth)).sum();
-    if texels * u64::from(layout.faces) * 4 > MAX_DECODED_BYTES {
-        return Err(invalid("decoded size exceeds cap"));
-    }
+    check_output_size(&layout)?;
     let decoded = decode_texture(desc, data, None, DecodeOptions { bc_supported: false, ..Default::default() })?;
     let swap = decoded.host == HostFormat::Bgra8Unorm;
     Ok(decoded
@@ -360,6 +369,23 @@ pub fn decode_image_blocks(image: &Image, files: &mut ResourceFiles) -> Result<(
 /// The first present LOD's descriptor, index and layout bytes, with its
 /// declared size and the layout's.
 fn read_image(image: &Image, files: &mut ResourceFiles) -> Result<(TextureDesc, u32, Vec<u8>, usize, usize)> {
+    let (desc, lod, range, layout) = image_info(image, files)?;
+    let data = files.read(range.pointer.file, range.pointer.offset, layout.total_size as u32)?;
+    Ok((desc, lod, data, range.size as usize, layout.total_size))
+}
+
+/// The complete base LOD's mip layout, for consumers of the grid alone.
+/// Check the resource bounds and size limits without fetching any pixels.
+pub fn base_image_layout(image: &Image, files: &ResourceFiles) -> Result<TextureLayout> {
+    let (_, lod, range, layout) = image_info(image, files)?;
+    if lod != 0 || !lod_size_matches(layout.total_size, range.size as usize) {
+        return Err(invalid("incomplete or mis-sized base LOD"));
+    }
+    check_output_size(&layout)?;
+    Ok(layout)
+}
+
+fn image_info(image: &Image, files: &ResourceFiles) -> Result<(TextureDesc, u32, tags::ResourceRange, TextureLayout)> {
     let (lod, range) = image
         .lods
         .iter()
@@ -367,7 +393,8 @@ fn read_image(image: &Image, files: &mut ResourceFiles) -> Result<(TextureDesc, 
         .find_map(|(i, r)| r.map(|r| (i as u32, r)))
         .ok_or(Error::NoData)?;
     let desc = texture_desc(image, lod)?;
-    let layout_len = desc.layout()?.total_size;
+    let layout = desc.layout()?;
+    let layout_len = layout.total_size;
     if layout_len > MAX_LAYOUT_BYTES {
         return Err(invalid(format!("layout of {layout_len} bytes exceeds cap")));
     }
@@ -384,8 +411,7 @@ fn read_image(image: &Image, files: &mut ResourceFiles) -> Result<(TextureDesc, 
             limit: file_len,
         }));
     }
-    let data = files.read(range.pointer.file, range.pointer.offset, layout_len as u32)?;
-    Ok((desc, lod, data, declared, layout_len))
+    Ok((desc, lod, range, layout))
 }
 
 #[cfg(test)]
@@ -484,6 +510,37 @@ mod tests {
         bad(image(PixelFormat::Xrgb8888, TagKind::Cube, [8, 4, 1], 0, SWZ));
         // a valid one still passes
         assert!(texture_desc(&image(PixelFormat::Xrgb8888, TagKind::D3, [4, 4, 4], 2, SWZ), 0).is_ok());
+    }
+
+    #[test]
+    fn base_grid_requires_a_complete_bounded_base_lod() {
+        struct LayoutOnly;
+        impl crate::ResourceSource for LayoutOnly {
+            fn len(&self) -> u64 { 256 }
+            fn read_exact_at(&self, _: u64, _: &mut [u8]) -> std::io::Result<()> {
+                panic!("a grid lookup must not fetch the pixels")
+            }
+        }
+        let mut files = ResourceFiles::new();
+        let mut img = image(PixelFormat::P8, TagKind::D2, [4, 2, 1], 1, SWZ);
+        let mut range = ResourceRange {
+            pointer: RawPointer { file: ResourceFile::Local, offset: 0 },
+            size: 128,
+        };
+        img.lods[0] = Some(range);
+        assert!(matches!(base_image_layout(&img, &files), Err(Error::MissingResource(_))));
+        files.set_source(ResourceFile::Local, std::sync::Arc::new(LayoutOnly));
+        let grid = base_image_layout(&img, &files).unwrap();
+        assert_eq!(grid.levels.iter().map(|l| (l.width, l.height)).collect::<Vec<_>>(), [(4, 2), (2, 1)]);
+        img.lods = [None, Some(range), None];
+        assert!(base_image_layout(&img, &files).is_err());
+        range.size = 256;
+        img.lods[0] = Some(range);
+        assert!(base_image_layout(&img, &files).is_err());
+        range.pointer.offset = 200;
+        range.size = 128;
+        img.lods[0] = Some(range);
+        assert!(matches!(base_image_layout(&img, &files), Err(Error::Map(map::Error::Bounds { .. }))));
     }
 
     #[test]

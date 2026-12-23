@@ -41,6 +41,7 @@ pub const BAKED: &[(&str, &[u8])] = &[
     ("tags/pogo_unsc.weap.yaml", include_bytes!("../../../../content/pogo/tags/pogo_unsc.weap.yaml")),
     ("tags/pogo_covenant.weap.yaml", include_bytes!("../../../../content/pogo/tags/pogo_covenant.weap.yaml")),
     ("tags/pogo_forerunner.weap.yaml", include_bytes!("../../../../content/pogo/tags/pogo_forerunner.weap.yaml")),
+    ("tags/camera.pgcm.yaml", include_bytes!("../../../../content/pogo/tags/camera.pgcm.yaml")),
 ];
 
 /// A file of [`BAKED`].

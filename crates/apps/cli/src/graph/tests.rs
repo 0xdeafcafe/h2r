@@ -11,6 +11,17 @@ use super::brief;
 use super::model::{Acc, Edge, Func, Indirect, Metrics, Model, OwnerRow, Region, Side, parse_rows};
 use super::query::{self, SideFilter};
 
+#[test]
+fn graph_write_preserves_an_existing_sibling() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("graph.db");
+    let sibling = db.with_extension("db.tmp");
+    std::fs::write(&sibling, b"input").unwrap();
+    assert!(Model::default().write(&db).is_err());
+    assert_eq!(std::fs::read(sibling).unwrap(), b"input");
+    assert!(!db.exists());
+}
+
 fn func(addr: u32, name: &str, side: Side) -> Func {
     Func { addr, end: addr + 0x20, bytes: 0x20, section: ".text".into(), source: "Call".into(), name: name.into(), side, library: false }
 }
@@ -830,6 +841,11 @@ fn islands_count_what_the_region_shares_with_the_rest() {
     assert_eq!(report.json["islands"].as_array().unwrap().len(), 1);
     assert_eq!(report.json["islands"][0]["entry"], TICK);
     assert_eq!(report.json["islands"][0]["root"], true);
+    let island = &report.json["islands"][0];
+    let members = island["members"].as_array().unwrap();
+    assert_eq!(members.len() as u64, island["functions"].as_u64().unwrap());
+    assert!(members.iter().any(|a| a == ENTRY_I));
+    assert!(!members.iter().any(|a| a == RS));
 }
 
 #[test]

@@ -11,6 +11,7 @@ mod bsp_notice;
 mod campaign;
 #[cfg(feature = "runtime-glue")]
 pub mod eye;
+mod function_variables;
 mod generated;
 mod hud_timer;
 mod leaves;

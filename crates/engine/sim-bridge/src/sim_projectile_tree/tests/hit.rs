@@ -13,7 +13,7 @@ use super::ends::{DEF_AT, NONE, SEED_AT, TABLE_AT, TAG, object, put16, putf, tab
 use super::*;
 use crate::lifted_diff::STACK;
 use sim_objects::projectile_hit as strike;
-use strike::addr as a;
+use strike::{callee as a, global as g};
 
 const REC_AT: u32 = 0x0063_3000;
 const ROW_AT: u32 = 0x0063_3100;
@@ -154,16 +154,16 @@ fn hit_world(c: &Hc) -> Writes {
     object(&mut w, 2, c.hit_kind);
     // The image's constants the typed side reads.
     putf(&mut w, 0x0045_dbdc, f32::from_bits(0x38d1_b717));
-    putf(&mut w, a::RANDOM_SCALE, 1.0 / 65536.0);
-    putf(&mut w, a::NEGATIVE_FIX, 4294967296.0);
-    putf(&mut w, a::ANGLE_BIAS, 0.5);
-    putf(&mut w, a::PUSH_OUT, 0.01);
-    putf(&mut w, a::SPEED_LIMIT, 4.0);
-    putf(&mut w, a::LIFT_LIMIT, 0.5);
-    putf(&mut w, a::INTENSITY_SCALE, 2.0);
-    putf(&mut w, a::DOT_LIMIT, 0.1);
+    putf(&mut w, g::RANDOM_SCALE, 1.0 / 65536.0);
+    putf(&mut w, g::NEGATIVE_FIX, 4294967296.0);
+    putf(&mut w, g::ANGLE_BIAS, 0.5);
+    putf(&mut w, g::PUSH_OUT, 0.01);
+    putf(&mut w, g::SPEED_LIMIT, 4.0);
+    putf(&mut w, g::LIFT_LIMIT, 0.5);
+    putf(&mut w, g::INTENSITY_SCALE, 2.0);
+    putf(&mut w, g::DOT_LIMIT, 0.1);
     put(&mut w, SEED_AT, c.seed);
-    put(&mut w, strike::addr::RANDOM_STATE, SEED_AT);
+    put(&mut w, strike::global::RANDOM_STATE, SEED_AT);
     // The tags.
     put(&mut w, TABLE_AT + ((OTHER_TAG & 0xffff) << 4) + 8, ODEF_AT);
     put(&mut w, TABLE_AT + ((LINK_TAG & 0xffff) << 4) + 8, LDEF_AT);
@@ -244,8 +244,8 @@ fn hit_world(c: &Hc) -> Writes {
 fn hit_stubs(c: &Hc) -> Vec<Stub> {
     let s = STACK - strike::FRAME_BYTES;
     vec![
-        Stub::new(a::SURFACE_ROW, 2, 8, ROW_AT),
-        Stub::new(a::SURFACE_OF, 1, 4, c.known),
+        Stub::new(a::MATERIAL_RESPONSE, 2, 8, ROW_AT),
+        Stub::new(a::MATERIAL_KNOWN, 1, 4, c.known),
         Stub { xmm0: c.angle.to_bits(), ..Stub::new(a::ANGLE, 0, 0, 0) },
         Stub {
             effect: c.set_b.map(|(i, v)| (s + 0xf4 + 4 * i, v)),
@@ -261,13 +261,13 @@ fn hit_stubs(c: &Hc) -> Vec<Stub> {
         Stub::new(a::CONE, 2, 8, 0),
         Stub::new(a::REPLICA, 1, 4, 0),
         Stub::new(a::RAISE_STATE, 0, 0, 0),
-        Stub::new(a::DAMAGE_INIT, 1, 4, 0),
+        Stub::new(a::NEW_DAMAGE_PACKET, 1, 4, 0),
         Stub {
             effect: Some((s + 0xdc, 0x0000_0033)),
             second: Some((s + 0xd8, 0.625f32.to_bits())),
-            ..Stub::new(a::DAMAGE_INSTANCE, 6, 24, 0)
+            ..Stub::new(a::DAMAGE_OBJECT, 6, 24, 0)
         },
-        Stub::new(a::MARKER_TRIPLE, 0, 0, 0),
+        Stub::new(a::COPY_DAMAGE_OWNER, 0, 0, 0),
         Stub::new(a::SOUND_SCALE, 0, 0, 0x3f80_0000),
         Stub::new(a::SPAWN, 1, 4, 0),
         Stub::new(a::SOUND_PLAY, 1, 4, 0),

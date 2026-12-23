@@ -10,7 +10,8 @@ use scene_extract::{
     ui::{self, UiBitmap, UiContent, UiText, Unread},
 };
 
-use super::super::text;
+use sim_tags::generated::layout::{Bitm, BitmSequences, Matg, MatgRasterizerData, Wigl};
+use super::super::{shared_globals, text};
 use super::{Gap, Read, Reader, bitmaps};
 
 /// The screen's typed buffer (`+0x818`) and its end (`+0x81c`), in `u16`s.
@@ -22,7 +23,7 @@ const HIGHLIGHT: u32 = 0x828;
 const TICK: u32 = 0x0054_d5b8;
 /// The shared UI globals' pointer (`0x004e034c`): their count (`+0x108`),
 /// block (`+0x10c`) and, in its first element, a bitmap datum (`+0x64`).
-const GLOBALS: u32 = 0x004e_034c;
+const GLOBALS: u32 = guest_layout::global::GLOBALS_TAG.base;
 /// The text field's first visible tick (`+0x50`) and flag byte (`+0x42`).
 const FIELD_TICK: u32 = 0x50;
 const FIELD_FLAGS: u32 = 0x42;
@@ -102,12 +103,12 @@ fn ink(glyphs: impl Iterator<Item = OverlayGlyph>) -> Option<[f32; 4]> {
 /// The guest reads through a null block for a count of 0, so that is a gap.
 fn art_by_image(r: &Reader) -> Read<Option<(u32, u16)>> {
     let globals = r.word(GLOBALS, 0)?;
-    if r.word(globals, 0x108)? == 0 {
+    if r.word(globals, Matg::RASTERIZER_DATA_COUNT.offset)? == 0 {
         return Err(Gap::class("keyboard_art"));
     }
-    let datum = r.word(r.word(globals, 0x10c)?, 0x64)?;
+    let datum = r.word(r.word(globals, Matg::RASTERIZER_DATA.offset)?, MatgRasterizerData::DEFAULT_2D.offset)?;
     let Some(bitm) = r.tag(datum)? else { return Ok(None) };
-    if r.word(bitm, 0x44)? < 2 {
+    if r.word(bitm, Bitm::IMAGES_COUNT.offset)? < 2 {
         return Err(Gap::new(Unread::Bitmap, "art_image"));
     }
     Ok(Some((datum, 1)))
@@ -117,19 +118,19 @@ fn art_by_image(r: &Reader) -> Read<Option<(u32, u16)>> {
 /// the first image of the first sequence of the bitmap the interface
 /// globals' `+0x114` names; none when any step is absent.
 fn art_by_sequence(r: &Reader) -> Read<Option<(u32, u16)>> {
-    let Some(globals) = r.ui_globals()? else { return Ok(None) };
-    let datum = r.word(globals, 0x114)?;
+    let Some(globals) = shared_globals(r.0).ok_or(Unread::Unreadable)? else { return Ok(None) };
+    let datum = r.word(globals.addr, Wigl::BITMAP.offset)?;
     let Some(bitm) = r.tag(datum)? else { return Ok(None) };
-    if (r.word(bitm, 0x3c)? as i32) <= 0 {
+    if (r.word(bitm, Bitm::SEQUENCES_COUNT.offset)? as i32) <= 0 {
         return Ok(None);
     }
-    let sequence = r.word(bitm, 0x40)?;
-    if r.short(sequence, 0x22)? <= 0 {
+    let sequence = r.word(bitm, Bitm::SEQUENCES.offset)?;
+    if r.short(sequence, BitmSequences::IMAGE_COUNT.offset)? <= 0 {
         // The guest's other path (`0x001375e5`) is not read.
         return Err(Gap::class("keyboard_art"));
     }
-    let image = r.short(sequence, 0x20)?;
-    if image < 0 || i32::from(image) >= r.word(bitm, 0x44)? as i32 {
+    let image = r.short(sequence, BitmSequences::FIRST_IMAGE.offset)?;
+    if image < 0 || i32::from(image) >= r.word(bitm, Bitm::IMAGES_COUNT.offset)? as i32 {
         return Ok(None);
     }
     Ok(Some((datum, image as u16)))

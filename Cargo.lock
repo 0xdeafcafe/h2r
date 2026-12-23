@@ -3231,6 +3231,7 @@ dependencies = [
  "sim-players",
  "sim-script",
  "sim-sound",
+ "sim-tags",
  "sim-world",
  "simd",
  "tags",
@@ -3913,6 +3914,7 @@ dependencies = [
  "sim-bench",
  "sim-bridge",
  "sim-collision-bridge",
+ "sim-game",
  "sim-objects",
  "sim-sound",
  "sim-world",
@@ -4018,7 +4020,6 @@ dependencies = [
  "h1-render",
  "h1-tags",
  "h3-render",
- "h3-tags",
  "hooks",
  "hs",
  "hud-edit",
@@ -5110,6 +5111,7 @@ dependencies = [
  "native-render",
  "shaders",
  "tags",
+ "tags-material",
  "timeline",
  "wgpu",
 ]
@@ -8194,6 +8196,7 @@ name = "perf"
 version = "0.1.0"
 dependencies = [
  "addr2line",
+ "analyze",
  "anyhow",
  "emit",
  "gfx",
@@ -10355,6 +10358,7 @@ dependencies = [
 name = "sim-tags"
 version = "0.1.0"
 dependencies = [
+ "guest-layout",
  "sim-core",
  "tag-defs-data",
  "tags",

@@ -54,7 +54,9 @@ fn entry_fn(cx: Cx) -> EntryFuture {
 fn the_typed_profile_matches_the_lifted_one() {
     for (taken, weapon) in [(1u32, 0xe200_0009u32), (0, 0xe200_0009), (1, u32::MAX)] {
         let stubs = [
-            Stub::new(CLEAR_WEAPONS, 1, 4, 0x11),
+            // Make a second lookup observable. The saved body must receive
+            // the shield deductions and counts even if the slot changes.
+            Stub { effect: Some((DATA_PTR + 12 + 8, BODY + 0x400)), ..Stub::new(CLEAR_WEAPONS, 1, 4, 0x11) },
             Stub::new(PROFILE_WEAPON, 2, 8, weapon),
             Stub::new(ADD_WEAPON, 3, 12, taken),
             Stub::new(OBJECT_DELETE, 1, 4, 0x22),
@@ -162,7 +164,7 @@ mod release_diff {
             (DATA_PTR + 2 * 12 + 8, le(GBODY)),
             (BODY, body),
             (GBODY, gbody),
-            (TAG_TABLE, le(TAGS)),
+            (points::TAG_ENTRIES.base, le(TAGS)),
             (TAGS + 3 * 16 + 8, le(DEF)),
             (DEF, def),
             (GLOBALS, le(GLOB)),

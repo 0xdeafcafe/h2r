@@ -58,8 +58,6 @@ pub const OBJECTS: u32 = 0x004e_0300;
 pub const TIME: u32 = guest_layout::points::GAME_TIME.base;
 /// The engine table, by `G+0xc14`.
 pub const ENGINES: u32 = 0x0055_e4d0;
-/// The tag entries pointer (16 bytes a tag, `+8` its data).
-pub const TAGS: u32 = 0x004e_3b44;
 
 /// `G+0xc14`: the engine index.
 pub const INDEX: u32 = 0xc14;
@@ -190,11 +188,6 @@ impl Mem<'_> {
         let pool = self.u32(OBJECTS)?;
         let rows = self.u32(pool.wrapping_add(0x44))?;
         self.u32(rows.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))
-    }
-    /// A tag's data: `[[0x4e3b44] + (handle & 0xffff) * 16 + 8]`.
-    pub fn tag_data(&self, handle: u32) -> R<u32> {
-        let entries = self.u32(TAGS)?;
-        self.u32(entries.wrapping_add((handle & 0xffff) << 4).wrapping_add(8))
     }
     /// `G+0x2c+4*slot`: the replicated entity of player `slot` (the low half
     /// sign-extended, as retail's `movsx`).

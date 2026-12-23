@@ -27,7 +27,7 @@
 # H2_XBOX_USER (default afr), its password the keychain item
 # h2-xbox-device-portal, kept in a mode-600 netrc file deleted on exit.
 # Symbolising needs build/symbols/ from the build that is installed
-# (build.sh fills it) and reads disc/ghidra-functions.tsv for names.
+# (build.sh fills it) and reads disc/zword/functions.tsv for names.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
@@ -59,7 +59,7 @@ symbolize() {
     if [ -f "$symbols/$f" ]; then set -- "$@" --image "$symbols/$f"; fi
   done
   [ -f "$symbols/h2uwp.map" ] && set -- "$@" --map "$symbols/h2uwp.map"
-  [ -f "$root/disc/ghidra-functions.tsv" ] && set -- "$@" --names "$root/disc/ghidra-functions.tsv"
+  [ -f "$root/disc/zword/functions.tsv" ] && set -- "$@" --names "$root/disc/zword/functions.tsv"
   [ $# -gt 0 ] || echo "xbox.sh: no $symbols (run build.sh): frames stay module+offset" >&2
   # shellcheck disable=SC2086
   (cd "$root" && $symbolize_cmd "$dump" "$@")

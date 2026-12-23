@@ -477,7 +477,6 @@ fn every_memory_profile_bakes_the_same_bundle() {
             cluster_sky: &cluster_sky,
             texel_sky: &texel_sky,
         }),
-        fill: None,
         receivers_cache: None,
     };
     let bake = |memory: Memory, bounds: Option<bsp::Bounds>| {
@@ -667,7 +666,6 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
             cluster_sky: &[],
             texel_sky: &no_sky,
         }),
-        fill: None,
         receivers_cache: None,
     };
     let baked = bsp::bake_bsp(

@@ -900,3 +900,326 @@ fn committed_pages_of_one_host_page_share_one_physical_host_page() {
         }
     }
 }
+
+/// Runs `ordinal` and returns the guest fault it ends in; fails if it ends
+/// any other way.
+fn faulted(h: &mut Harness, ordinal: u32, args: &[u32]) -> runtime::GuestFault {
+    let transfer = h.call(ordinal, args);
+    let Some(Event::MemoryFault { fault, .. }) = h.ctx.event(transfer.event_id) else {
+        panic!(
+            "ordinal {ordinal} did not fault: {:?}",
+            h.ctx.event(transfer.event_id)
+        );
+    };
+    fault.clone()
+}
+
+/// The end of the harness's DATA mapping: the first unmapped byte.
+const DATA_END: u32 = DATA + 0x20000;
+
+/// A commit over a reservation that already holds committed pages maps only
+/// the others, keeps the committed pages' bytes and protection, and reports
+/// the new protection only for the pages it added.
+#[test]
+fn committing_inside_a_reservation_skips_committed_pages_and_keeps_their_bytes() {
+    let mut h = Harness::new();
+    let (base, size, info) = (DATA, DATA + 4, DATA + 0x40);
+    let allocate = |h: &mut Harness, va: u32, len: u32, flags: u32, protect: u32| {
+        h.set(base, va);
+        h.set(size, len);
+        h.success(184, &[base, 0, size, flags, protect])
+    };
+    let region = 0x1200_0000;
+    assert_eq!(allocate(&mut h, region, 0x6000, MEM_RESERVE, PAGE_READWRITE), status::SUCCESS);
+    assert_eq!(allocate(&mut h, region + 0x3000, 0x1000, MEM_COMMIT, PAGE_READWRITE), status::SUCCESS);
+    h.set(region + 0x3000, 0xa5a5_5a5a);
+    assert_eq!(allocate(&mut h, region, 0x6000, MEM_COMMIT, PAGE_READONLY), status::SUCCESS);
+    assert_eq!((h.get(base), h.get(size)), (region, 0x6000));
+    assert_eq!(h.get(region + 0x3000), 0xa5a5_5a5a);
+    assert_eq!(h.success(179, &[region + 0x3000]), PAGE_READWRITE);
+    assert_eq!(h.success(179, &[region + 0x2000]), PAGE_READONLY);
+    assert_eq!(h.success(217, &[region, info]), status::SUCCESS);
+    assert_eq!((h.get(info + 12), h.get(info + 16), h.get(info + 20)), (0x3000, MEM_COMMIT, PAGE_READONLY));
+    assert_eq!(h.success(217, &[region + 0x3000, info]), status::SUCCESS);
+    assert_eq!((h.get(info + 12), h.get(info + 20)), (0x1000, PAGE_READWRITE));
+    assert_eq!(h.success(217, &[region + 0x4000, info]), status::SUCCESS);
+    assert_eq!((h.get(info + 12), h.get(info + 20)), (0x2000, PAGE_READONLY));
+    // A commit that is not wholly inside one reservation is refused.
+    assert_eq!(
+        allocate(&mut h, region + 0x5000, 0x2000, MEM_COMMIT, PAGE_READWRITE),
+        status::CONFLICTING_ADDRESSES
+    );
+}
+
+/// A foreign mapping in any run of the pages a commit would add refuses the
+/// whole commit: no page of an earlier run stays mapped, no output changes.
+#[test]
+fn a_commit_conflicting_in_a_later_run_of_pages_changes_nothing() {
+    let mut h = Harness::new();
+    let (base, size) = (DATA, DATA + 4);
+    let region = 0x1200_0000;
+    h.set(base, region);
+    h.set(size, 0x4000);
+    assert_eq!(h.success(184, &[base, 0, size, MEM_RESERVE, PAGE_READWRITE]), 0);
+    // Page 1 committed: the commit below adds the runs {0} and {2, 3}.
+    h.set(base, region + 0x1000);
+    h.set(size, 0x1000);
+    assert_eq!(h.success(184, &[base, 0, size, MEM_COMMIT, PAGE_READWRITE]), 0);
+    h.runtime
+        .memory()
+        .map(region + 0x3000, 0x1000, 0x0300_0000, Permissions::RW)
+        .unwrap();
+    let before = h.runtime.memory().mappings().to_vec();
+    h.set(base, region);
+    h.set(size, 0x4000);
+    assert_eq!(
+        h.success(184, &[base, 0, size, MEM_COMMIT, PAGE_READWRITE]),
+        status::CONFLICTING_ADDRESSES
+    );
+    assert_eq!(h.runtime.memory().mappings(), before);
+    assert!(!readable(&h, region));
+    assert!(!readable(&h, region + 0x2000));
+    assert_eq!((h.get(base), h.get(size)), (region, 0x4000));
+}
+
+/// NtQueryVirtualMemory reports each run of equal state to the end of its
+/// reservation, free space up to the next occupant, and writes its result
+/// only when the whole structure is writable.
+#[test]
+fn virtual_query_runs_free_space_and_output_range() {
+    let mut h = Harness::new();
+    let (base, size, info) = (DATA, DATA + 4, DATA + 0x40);
+    let region = 0x1200_0000;
+    h.set(base, region);
+    h.set(size, 0x4000);
+    assert_eq!(h.success(184, &[base, 0, size, MEM_RESERVE, PAGE_READWRITE]), 0);
+    h.set(base, region + 0x1000);
+    h.set(size, 0x2000);
+    assert_eq!(h.success(184, &[base, 0, size, MEM_COMMIT, PAGE_READONLY]), 0);
+
+    // The last byte of a committed run, and the reserved pages around it.
+    assert_eq!(h.success(217, &[region + 0x2fff, info]), 0);
+    assert_eq!([h.get(info), h.get(info + 4), h.get(info + 12)], [region + 0x2000, region, 0x1000]);
+    assert_eq!(h.get(info + 16), MEM_COMMIT);
+    assert_eq!(h.success(217, &[region + 0x1000, info]), 0);
+    assert_eq!([h.get(info), h.get(info + 12)], [region + 0x1000, 0x2000]);
+    assert_eq!(h.success(217, &[region + 0xabc, info]), 0);
+    assert_eq!([h.get(info), h.get(info + 12), h.get(info + 16), h.get(info + 20)], [region, 0x1000, MEM_RESERVE, 0]);
+    assert_eq!(h.success(217, &[region + 0x3000, info]), 0);
+    assert_eq!([h.get(info + 12), h.get(info + 16)], [0x1000, MEM_RESERVE]);
+    // Free space ends at the next reservation.
+    assert_eq!(h.success(217, &[region - 0x2000 + 0x10, info]), 0);
+    assert_eq!(
+        [h.get(info), h.get(info + 4), h.get(info + 12), h.get(info + 16)],
+        [region - 0x2000, 0, 0x2000, MEM_FREE]
+    );
+
+    // A structure that runs off the mapping faults before any write.
+    let out = DATA_END - 8;
+    let fault = faulted(&mut h, 217, &[region, out]);
+    assert_eq!((fault.addr, fault.access), (out, Access::Write));
+    assert_eq!((h.get(out), h.get(out + 4)), (0, 0));
+}
+
+/// MmQueryStatistics stores its nine dwords one at a time: a structure that
+/// runs off the mapping keeps the dwords before the fault and faults at the
+/// first one outside.
+#[test]
+fn query_statistics_faults_at_the_first_unwritable_dword() {
+    let mut h = Harness::new();
+    let out = DATA_END - 12;
+    h.set(out, MM_STATISTICS_SIZE);
+    let fault = faulted(&mut h, 181, &[out]);
+    assert_eq!((fault.addr, fault.len, fault.access), (DATA_END, 4, Access::Write));
+    assert_eq!(h.get(out), MM_STATISTICS_SIZE);
+    assert_eq!(h.get(out + 4) as usize, runtime::guest::RAM_SIZE / 4096);
+    assert!(h.get(out + 8) > 0);
+    // A bad Length is refused before any store.
+    let out = DATA_END - 8;
+    h.set(out, 0x20);
+    h.set(out + 4, 0xfeed_f00d);
+    assert_eq!(h.success(181, &[out]), status::INVALID_PARAMETER);
+    assert_eq!((h.get(out), h.get(out + 4)), (0x20, 0xfeed_f00d));
+}
+
+/// Result pointers inside the pages being freed are written after the unmap,
+/// so the call faults with the pages already decommitted: the reservation
+/// stays, its pages are gone.
+#[test]
+fn free_virtual_with_its_results_inside_the_freed_pages_faults_after_the_unmap() {
+    let mut h = Harness::new();
+    let (base, size, info) = (DATA, DATA + 4, DATA + 0x40);
+    let region = 0x1200_0000;
+    h.set(base, region);
+    h.set(size, 0x2000);
+    assert_eq!(
+        h.success(184, &[base, 0, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE]),
+        0
+    );
+    h.set(region, region);
+    h.set(region + 4, 0);
+    let fault = faulted(&mut h, 199, &[region, region + 4, MEM_DECOMMIT]);
+    assert_eq!((fault.addr, fault.access), (region, Access::Write));
+    assert!(!readable(&h, region));
+    assert!(!readable(&h, region + 0x1000));
+    assert_eq!(h.success(217, &[region, info]), 0);
+    assert_eq!((h.get(info + 12), h.get(info + 16)), (0x2000, MEM_RESERVE));
+}
+
+/// Interior addresses resolve to the allocation that holds them, also with
+/// two allocations side by side; the first byte past an allocation and the
+/// byte before the first belong to none.
+#[test]
+fn contiguous_lookups_resolve_interior_addresses_of_adjacent_allocations() {
+    let mut h = Harness::new();
+    let a = h.success(165, &[0x2000]);
+    let b = h.success(165, &[0x3000]);
+    assert_ne!(a, 0);
+    assert_ne!(b, 0);
+    for (start, len) in [(a, 0x2000), (b, 0x3000)] {
+        for offset in [0, 1, 0x1000, len - 1] {
+            assert_eq!(h.success(180, &[start + offset]), len, "{start:#x}+{offset:#x}");
+            assert_eq!(h.success(179, &[start + offset]), PAGE_READWRITE);
+        }
+    }
+    let (low, high) = (a.min(b), a.max(b));
+    h.stopped(180, &[low - 1]);
+    h.stopped(179, &[low - 1]);
+    let high_len = if high == a { 0x2000 } else { 0x3000 };
+    h.stopped(180, &[high + high_len]);
+}
+
+/// Freeing a contiguous allocation drops the protections recorded for its
+/// pages, and only its own: another allocation's stay, and the address
+/// allocated again reads the default.
+#[test]
+fn freeing_contiguous_memory_forgets_only_its_own_page_protections() {
+    let mut h = Harness::new();
+    let a = h.success(165, &[0x3000]);
+    let b = h.success(165, &[0x2000]);
+    h.success(182, &[a + 0x1000, 0x1000, PAGE_READONLY]);
+    h.success(182, &[b, 0x2000, PAGE_READONLY]);
+    assert_eq!(h.success(179, &[a + 0x1000]), PAGE_READONLY);
+    h.success(171, &[a]);
+    h.stopped(179, &[a + 0x1000]);
+    assert_eq!(h.success(179, &[b]), PAGE_READONLY);
+    assert_eq!(h.success(179, &[b + 0x1fff]), PAGE_READONLY);
+    let c = h.success(165, &[0x3000]);
+    assert_ne!(c, 0);
+    for page in 0..3 {
+        assert_eq!(h.success(179, &[c + page * 0x1000]), PAGE_READWRITE, "page {page}");
+    }
+}
+
+/// MmPersistContiguousMemory accepts whole pages of one allocation, from the
+/// page holding the first byte to the page holding the last, and stops for a
+/// range that leaves it, wraps the address space, or lies elsewhere; an empty
+/// range is a no-op wherever it points.
+#[test]
+fn persist_contiguous_checks_the_pages_of_one_allocation() {
+    let mut h = Harness::new();
+    let p = h.success(165, &[0x2000]);
+    assert_ne!(p, 0);
+    h.success(178, &[p, 0x2000, 1]);
+    h.success(178, &[p + 0x1ff0, 0x10, 1]);
+    h.success(178, &[p + 0x10, 0x1000, 0]);
+    h.success(178, &[0x1234, 0, 1]);
+    h.stopped(178, &[p + 0x1000, 0x1001, 1]);
+    h.stopped(178, &[p - 0x1000, 0x1000, 1]);
+    h.stopped(178, &[DATA, 0x1000, 1]);
+    h.stopped(178, &[0xffff_f000, 0x2000, 1]);
+}
+
+/// A pool request whose block cannot be sized in whole pages is refused as
+/// 0 without leaving a block behind, and the pool keeps working.
+#[test]
+fn pool_requests_too_large_to_page_round_return_null() {
+    let mut h = Harness::new();
+    assert_eq!(h.success(14, &[0xffff_fff0]), 0);
+    assert_eq!(h.success(14, &[0xffff_fff1]), 0);
+    let p = h.success(14, &[16]);
+    assert_ne!(p, 0);
+    assert_eq!(h.success(23, &[p]), 16);
+}
+
+fn put_words(h: &Harness, address: u32, words: &[u16]) {
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    h.bytes(address, &bytes);
+}
+
+fn get_words(h: &Harness, address: u32, count: u32) -> Vec<u16> {
+    let memory = h.runtime.memory();
+    (0..count).map(|i| memory.u16(address + 2 * i).unwrap()).collect()
+}
+
+/// RtlTimeFieldsToTime and RtlTimeToTimeFields convert through guest memory,
+/// ignore the input weekday, leave the output alone for fields out of range
+/// and for a negative time, and check the output range before anything else.
+#[test]
+fn rtl_time_conversions_round_trip_and_leave_outputs_alone_on_refusal() {
+    let mut h = Harness::new();
+    let (fields, time, out) = (DATA + 0x200, DATA + 0x230, DATA + 0x260);
+    put_words(&h, fields, &[2000, 2, 29, 13, 5, 9, 250, 0x7777]);
+    assert_eq!(h.success(304, &[fields, time]), 1);
+    let expected = 125_911_584_000_000_000u64
+        + 59 * 864_000_000_000
+        + (13 * 3600 + 5 * 60 + 9) * 10_000_000
+        + 250 * 10_000;
+    assert_eq!(h.runtime.memory().u64(time).unwrap(), expected);
+    h.success(305, &[time, out]);
+    // 2000-02-29 was a Tuesday.
+    assert_eq!(get_words(&h, out, 8), [2000, 2, 29, 13, 5, 9, 250, 2]);
+
+    // Fields out of range, signed as CSHORTs, return FALSE and write nothing.
+    h.runtime.memory().set_u64(time, 0x1122_3344_5566_7788).unwrap();
+    for bad in [
+        [2000u16, 13, 1, 0, 0, 0, 0, 0],
+        [1600, 1, 1, 0, 0, 0, 0, 0],
+        [0x8000, 1, 1, 0, 0, 0, 0, 0],
+        [2100, 2, 29, 0, 0, 0, 0, 0],
+        [2000, 1, 1, 0xffff, 0, 0, 0, 0],
+        [2000, 1, 1, 0, 0, 0, 1000, 0],
+    ] {
+        put_words(&h, fields, &bad);
+        assert_eq!(h.success(304, &[fields, time]), 0, "{bad:?}");
+        assert_eq!(h.runtime.memory().u64(time).unwrap(), 0x1122_3344_5566_7788);
+    }
+
+    // A negative time is unverified and stops, writing nothing.
+    put_words(&h, out, &[0xaaaa; 8]);
+    h.runtime.memory().set_u64(time, u64::MAX).unwrap();
+    h.stopped(305, &[time, out]);
+    assert_eq!(get_words(&h, out, 8), [0xaaaa; 8]);
+
+    // An output that is not wholly writable faults first.
+    let fault = faulted(&mut h, 304, &[fields, DATA_END - 4]);
+    assert_eq!((fault.addr, fault.len, fault.access), (DATA_END - 4, 8, Access::Write));
+    let fault = faulted(&mut h, 305, &[time, DATA_END - 8]);
+    assert_eq!((fault.addr, fault.len, fault.access), (DATA_END - 8, 16, Access::Write));
+}
+
+/// RtlCompareMemoryUlong counts leading whole ULONGs equal to the pattern,
+/// ignores a trailing partial ULONG, stops on an unaligned source, and checks
+/// the whole whole-ULONG range readable before it compares anything.
+#[test]
+fn rtl_compare_memory_ulong_counts_whole_leading_matches() {
+    let mut h = Harness::new();
+    let at = DATA + 0x300;
+    for (i, w) in [7u32, 7, 9, 7].into_iter().enumerate() {
+        h.set(at + 4 * i as u32, w);
+    }
+    assert_eq!(h.success(269, &[at, 16, 7]), 8);
+    assert_eq!(h.success(269, &[at, 15, 7]), 8);
+    assert_eq!(h.success(269, &[at, 7, 7]), 4);
+    assert_eq!(h.success(269, &[at, 3, 7]), 0);
+    assert_eq!(h.success(269, &[at, 0, 7]), 0);
+    assert_eq!(h.success(269, &[at, 16, 9]), 0);
+    assert_eq!(h.success(269, &[at + 8, 8, 9]), 4);
+    h.stopped(269, &[at + 2, 8, 7]);
+    // The whole range must be readable even when the first word differs.
+    let tail = DATA_END - 8;
+    h.set(tail, 1);
+    let fault = faulted(&mut h, 269, &[tail, 16, 5]);
+    assert_eq!((fault.addr, fault.len, fault.access), (tail, 16, Access::Read));
+    assert_eq!(h.success(269, &[tail, 8, 0xdead]), 0);
+}

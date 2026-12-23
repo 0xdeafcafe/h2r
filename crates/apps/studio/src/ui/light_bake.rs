@@ -297,7 +297,7 @@ fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result
     controls::note(ui, &format!("{}: {file}", edit.file.package), Some(theme::DIM));
     ui.set_item_tooltip(edit.file.path.display().to_string());
     if edit.file.shared {
-        controls::note(ui, "Shared: its item takes other maps, and a save changes their recipe too", Some(theme::WARN));
+        controls::note(ui, "Saving this shared recipe affects other maps.", Some(theme::WARN));
     }
     let v = &mut edit.values;
     slider(ui, "Sun radius (deg)", "light-recipe-sun", &mut v.sun_radius_deg, 0.05, 10.0);
@@ -309,9 +309,7 @@ fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result
         v.shade_density = SHADE_DENSITIES[i];
     }
     slider(ui, "Sky gain", "light-recipe-sky", &mut v.sky_gain, 0.0, 4.0);
-    ui.set_item_tooltip("What the sky's fitted radiance is multiplied by");
-    slider(ui, "Fill", "light-recipe-fill", &mut v.fill, 0.0, 4.0);
-    ui.set_item_tooltip("Scale on the fitted fill: the retail light the fitted sources leave out");
+    ui.set_item_tooltip("Scales the sky radiance used for the bake");
 
     let dirty = edit.dirty();
     if dirty {

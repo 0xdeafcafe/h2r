@@ -21,6 +21,10 @@
 //! | `0x445d0` ([`points::LAYER_END`]) | a layer's end with no `SetPalette` for the stage-0 clear |
 
 use guest_layout::points;
+use crate::render_loop::world_lightmap::{
+    LAST_PALETTE as PALETTE_LAST, Lightmap, LightmapGroup, PALETTE_CAPACITY,
+    PALETTE_COUNT, PALETTE_HEADERS, PaletteHeader, STAGE_PALETTES as PALETTE_STAGES,
+};
 use crate::sim_objects::frame::{pop, push};
 use crate::sim_objects::{Body, Cx, Next, Result, Table};
 use runtime::{CpuAbi, Guest};
@@ -312,20 +316,11 @@ fn entries_next(c: &mut CpuAbi) -> Result<Next> {
     call(DATUM_NEXT, 0x12e1da)
 }
 
-/// The four palette stages' bound slot (`-1`: none), and the slot last bound.
-const PALETTE_STAGES: u32 = 0x0048_4dc0;
-const PALETTE_LAST: u32 = 0x0046_7000;
-/// The scene's palette slot table: 32 entries of 12 bytes from here (`-8`
-/// flags, `-4` source address, `+0` the device palette: none).
-const PALETTE_SLOTS: u32 = 0x0048_4dd8;
-const PALETTE_SLOTS_END: u32 = 0x0048_4f58;
-/// How many slots the scene filled.
-const PALETTE_COUNT: u32 = 0x0050_93ac;
 /// The current structure-bsp index (a signed word), the scene globals and
 /// the tag instance table.
 const BSP_INDEX: u32 = 0x0046_86c4;
 const SCENE_GLOBALS: u32 = 0x004e_0350;
-const TAG_INSTANCES: u32 = 0x004e_3b44;
+const TAG_INSTANCES: u32 = points::TAG_ENTRIES.base;
 /// The first cache's data array, and the byte at `0x4e6479` that makes a
 /// flag-2 entry count as free.
 const CACHE_ARRAY: u32 = 0x004e_6454;
@@ -364,28 +359,27 @@ fn scene_palettes_reset(cx: &mut Cx<'_>, _pc: u32) -> Result<Next> {
         return Ok(Next::Ret { pop: 0 });
     }
     let tags = g.u32(TAG_INSTANCES)?;
-    let group = g.u32(((instance & 0xffff) << 4).wrapping_add(tags).wrapping_add(8))?;
-    let groups = g.u32(group.wrapping_add(0x80))? as i32;
+    let lightmap = g.u32(guest_layout::tags::entry_layout::data_field(tags, instance))?;
+    let groups = g.u32(Lightmap::GROUP_COUNT.at(lightmap))? as i32;
     if groups <= 0 {
         return Ok(Next::Ret { pop: 0 });
     }
-    let (mut filled, mut offset) = (0u32, 0u32);
-    for _ in 0..groups {
-        let list = g.u32(group.wrapping_add(0x84))?.wrapping_add(offset);
-        let count = g.u32(list.wrapping_add(8))? as i32;
-        if count > 0 {
-            let source = g.u32(list.wrapping_add(0xc))?;
-            for n in 0..count as u32 {
-                let slot = PALETTE_SLOTS + 12 * filled;
-                if (PALETTE_SLOTS..PALETTE_SLOTS_END).contains(&slot) {
-                    g.set_u32(slot - 4, source.wrapping_add(n.wrapping_mul(0x400)) & 0x7fff_ffff)?;
-                    g.set_u32(slot - 8, 0x0003_0001)?;
-                    g.set_u32(slot, 0)?;
-                    filled += 1;
-                }
-            }
+    let mut filled = 0;
+    for index in 0..groups as u32 {
+        let first = g.u32(Lightmap::GROUPS.at(lightmap))?;
+        let group = first.wrapping_add(index.wrapping_mul(LightmapGroup::SIZE));
+        let count = g.u32(LightmapGroup::PALETTE_COUNT.at(group))? as i32;
+        if count <= 0 {
+            continue;
         }
-        offset = offset.wrapping_add(0x68);
+        let source = g.u32(LightmapGroup::PALETTES.at(group))?;
+        for n in 0..(count as u32).min(PALETTE_CAPACITY - filled) {
+            let header = PALETTE_HEADERS + PaletteHeader::SIZE * filled;
+            g.set_u32(PaletteHeader::DATA.at(header), source.wrapping_add(n.wrapping_mul(0x400)) & 0x7fff_ffff)?;
+            g.set_u32(PaletteHeader::COMMON.at(header), 0x0003_0001)?;
+            g.set_u32(PaletteHeader::DEVICE.at(header), 0)?;
+            filled += 1;
+        }
     }
     g.set_u32(PALETTE_COUNT, filled)?;
     Ok(Next::Ret { pop: 0 })
@@ -675,7 +669,7 @@ const LAYER_STIPPLE: u32 = 0x004b_8494;
 const FLOAT_ONE: u32 = 0x0045_dbc0;
 const FLOAT_TOLERANCE: u32 = 0x0045_dbdc;
 /// The layer being drawn, and the word cleared at its end.
-const LAYER_CURRENT: u32 = 0x0046_7130;
+const LAYER_CURRENT: u32 = guest_layout::global::RENDER_LAYER.base;
 const LAYER_BOUND: u32 = 0x0048_58b4;
 /// The stage-0 palette's bound slot (`PALETTE_STAGES`), and the default palette's.
 const DEFAULT_PALETTE: u32 = 0x0048_4dbc;

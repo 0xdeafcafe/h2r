@@ -18,8 +18,8 @@ pub const SETUP_CONTEXT: u32 = 0x0048_5b48;
 pub const DRAWN_LAYERS: u32 = 0x00bf_fdee;
 /// Planar fog (layer 16) is drawn when `[0x0048574c] == 3` or either fog
 /// byte is set.
-pub const FOG_A: u32 = 0x0048_5a75;
-pub const FOG_B: u32 = 0x0048_5a76;
+pub const FOG_A: u32 = guest_layout::global::RENDER_FLAGS.base + 1;
+pub const FOG_B: u32 = guest_layout::global::RENDER_FLAGS.base + 2;
 
 /// Callees of the entry loop.
 pub const LAYER_ENTRIES: u32 = 0x0003_bc30;

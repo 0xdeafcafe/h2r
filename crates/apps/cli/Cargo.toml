@@ -66,7 +66,7 @@ movies = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 analyze = { workspace = true, optional = true }
 symbols = { workspace = true, optional = true }
-# `h2 ghidra export`: the named points and globals (docs/apps/cli/ghidra.md).
+# `h2 zword export`: the named points and globals (docs/apps/cli/zword.md).
 guest-layout = { path = "../../hooking/guest-layout" }
 lift = { workspace = true, optional = true }
 # `h2 graph build`: every site's locations and the guest callees' live in

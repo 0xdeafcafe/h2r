@@ -32,7 +32,7 @@ use frame_scene::{ClipRect, Overlay, OverlayBlend};
 use guest_layout::GuestMemory;
 use hooks::render_rows::At;
 use hooks::{Builder, Feature, Manifest};
-use level_light::auto_rebake::{self as auto, Converted, Corner, ImportSource, Item, Kind, Outcome, Phase, Run};
+use level_light::auto_rebake::{self as auto, Converted, Corner, ImportSource, Item, Outcome, Phase, Run};
 use serde_json::{Value, json};
 
 
@@ -159,17 +159,16 @@ fn frame_start(mem: &dyn GuestMemory) {
 /// draws each map's shipped lightmaps as they are.
 fn rebuild(env: BakeEnv) {
     let converted = auto::converted(&auto::import_sources(), &env.data);
-    let imports = auto::imports_needed(&converted);
     for c in &converted {
         logging::info!(
             target: "native_world",
             "lighting rebuild: {} ({}): {}",
             c.map,
             c.source.name(),
-            if c.state == auto::ImportState::Missing { "its imported lighting is missing or outdated; imported first" } else { "its imported lighting is current" }
+            if c.state == auto::ImportState::Missing { "its imported lighting is missing or outdated; queued for import" } else { "its imported lighting is current" }
         );
     }
-    let items = auto::plan(true, &[], &[], &imports);
+    let items = auto::imports_needed(&converted);
     if items.is_empty() {
         logging::info!(target: "native_world", "lighting rebuild: every converted level's imported lighting is current");
         with(|a| a.status = Status::Current);
@@ -221,14 +220,14 @@ fn levels_list() -> Vec<auto::Listed> {
             // A stable sort: the list's own order breaks a tie.
             mp.sort_by_key(|l| l.sort);
             out.extend(mp.iter().filter_map(|l| {
-                Some(auto::Listed { map: l.stem()?.to_owned(), name: l.name.clone(), kind: Kind::Multiplayer })
+                Some(auto::Listed { map: l.stem()?.to_owned(), name: l.name.clone() })
             }));
         }
         Err(e) => logging::info!(target: "native_world", "lighting rebuild: the multiplayer list does not read ({e}); those maps are named by their files"),
     }
     match tags::ui_levels::read_campaign(&mut menu) {
         Ok(campaign) => out.extend(campaign.iter().filter_map(|l| {
-            Some(auto::Listed { map: l.stem()?.to_owned(), name: l.name.clone(), kind: Kind::Campaign })
+            Some(auto::Listed { map: l.stem()?.to_owned(), name: l.name.clone() })
         })),
         Err(e) => logging::info!(target: "native_world", "lighting rebuild: the campaign list does not read ({e}); those levels are named by their files"),
     }
@@ -269,7 +268,7 @@ fn import_one(env: &BakeEnv, source: &Arc<dyn ImportSource>, item: &Item) -> Imp
     } else {
         Command::new(&env.exe)
     };
-    c.args(source.import_args(&item.map, &env.disc, &env.data)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(source.import_args(&item.map, &env.data)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(tier) = &env.tier {
         c.env("H2_TIER", tier);
     }

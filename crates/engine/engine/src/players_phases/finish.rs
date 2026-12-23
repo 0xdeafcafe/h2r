@@ -54,10 +54,11 @@
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
+use sim_tags::generated::layout::{Matg, MatgPlayerInformation, Weap};
 use x87::abi::arith_op;
 
 use super::{Host, blend, leaves, pose};
-use super::slot::{self, ONE, SESSION, TAGS};
+use super::slot::{self, ONE};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
 use crate::animation_manager::{Channel, ClipQuery, Manager, Update, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
@@ -158,12 +159,6 @@ pub(super) fn spill(bits: u32) -> u32 {
     fp("spill", x.fstp_m32())
 }
 
-/// A weapon object's tag data: `[[TAGS] + 16 * (tag & 0xffff) + 8]`.
-fn tag_data(m: &dyn GuestMemory, weapon: u32) -> Result<u32, MemFault> {
-    let tag = m.u32(object_of(m, weapon)?)? & 0xffff;
-    m.u32(m.u32(TAGS)?.wrapping_add(tag << 4).wrapping_add(8))
-}
-
 pub(super) fn word(cx: &impl Host, at: u32) -> Result<u32, MemFault> {
     cx.read(|m| m.u32(at))
 }
@@ -201,9 +196,15 @@ pub async fn run(cx: &impl Host, below: u32, user: u32) -> Result<(), EntryError
     }
     let weapon = word(cx, at(0xc + 4))?;
     if at(0xc) != 0 && weapon != NONE {
-        let def = cx.read(|m| tag_data(m, weapon))?;
-        for (k, v) in bounds.iter_mut().enumerate() {
-            let w = word(cx, def.wrapping_add(0x2e0 + 4 * k as u32))?;
+        let (_, definition) = cx.read(|m| slot::weapon_definition(m, weapon))?;
+        let fields = [
+            Weap::MAXIMUM_MOVEMENT_ACCELERATION,
+            Weap::MAXIMUM_MOVEMENT_VELOCITY,
+            Weap::MAXIMUM_TURNING_ACCELERATION,
+            Weap::MAXIMUM_TURNING_VELOCITY,
+        ];
+        for (v, field) in bounds.iter_mut().zip(fields) {
+            let w = word(cx, definition.addr_of(field))?;
             if !fp("a bound", sse.equal(w, 0)) {
                 *v = w;
             }
@@ -482,11 +483,13 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
     } else if clip != IDLE {
         put_half(cx, sa(0xec), 0)?;
     } else {
-        let range = word(cx, word(cx, SESSION)?.wrapping_add(0x134))?;
+        let globals = word(cx, points::GLOBALS_TAG.base)?;
+        let player = MatgPlayerInformation::at(word(cx, Matg::PLAYER_INFORMATION.at(globals))?);
         let random = word(cx, RANDOM)?;
         if half(cx, sa(0xee))? == 0 {
-            let lo = spill(word(cx, range.wrapping_add(0x94))?);
-            let hi = spill(word(cx, range.wrapping_add(0x98))?);
+            let range = player.addr_of(MatgPlayerInformation::FIRST_PERSON_IDLE_TIME);
+            let lo = spill(word(cx, range)?);
+            let hi = spill(word(cx, range.wrapping_add(4))?);
             let seconds = cx.write(|m| leaves::range(m, random.wrapping_add(4), lo, hi))?;
             let ticks = cx.read(|m| leaves::seconds_to_ticks(m, seconds))?;
             put_half(cx, sa(0xee), ticks as u16)?;
@@ -502,7 +505,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
             let mut x = X87::new(CW);
             fp("draw", x.fild((seed >> 16) as i32));
             fp("draw", x.fmul_m(word(cx, DRAW_SCALE)?));
-            fp("draw", x.fld(word(cx, range.wrapping_add(0x9c))?));
+            fp("draw", x.fld(word(cx, player.addr_of(MatgPlayerInformation::FIRST_PERSON_SKIP_FRACTION))?));
             fp("draw", x.fxch(1));
             let flags = fp("draw", x.fcomip(1));
             fp("draw", x.fstp_st(0));

@@ -355,11 +355,14 @@ fn a_loaded_machine_runs_the_same_slices_as_the_saved_one() {
 }
 
 #[test]
-fn mounted_snapshots_keep_version_four_and_refuse_closed_editor_copies() {
+fn mounted_snapshots_keep_the_current_core_version_and_refuse_closed_editor_copies() {
     let (host, machine) = boot(0);
     let bytes = save(&host, &machine).unwrap();
     let snap = Snapshot::open(&bytes, &build()).unwrap();
-    assert_eq!(snap.section(kernel::snapshot::KCORE).unwrap().unwrap().0, 4);
+    assert_eq!(
+        snap.section(kernel::snapshot::KCORE).unwrap().unwrap().0,
+        kernel::snapshot::KCORE_VERSION
+    );
     let (fresh, mut target) = boot(0);
     load(&fresh, &mut target, &bytes).unwrap();
 
@@ -378,13 +381,15 @@ fn incompatible_and_truncated_kernel_sections_leave_guest_ram_intact() {
     let good = save(&source, &machine).unwrap();
     let snap = Snapshot::open(&good, &build()).unwrap();
     let (fresh, mut target) = boot(0);
-    for version in [5, 4] {
+    // A version above and below the current one, and the current one cut short.
+    let current = kernel::snapshot::KCORE_VERSION;
+    for (version, truncated) in [(current + 1, false), (current - 1, false), (current, true)] {
         let mut out = SnapshotWriter::new(snap.header.clone());
         for tag in snap.tags() {
             let (mut v, mut raw) = snap.section(tag).unwrap().unwrap();
             if tag == kernel::snapshot::KCORE {
                 v = version;
-                if version == 4 {
+                if truncated {
                     raw.pop().unwrap();
                 }
             }

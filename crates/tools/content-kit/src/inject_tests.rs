@@ -13,7 +13,7 @@ use crate::tests::{check_chain, disc_multiplayer_maps, fixture, fixture_class};
 use crate::Style;
 
 /// The shared tags and five for each look.
-const KIT_TAGS: u32 = 2 + 5 * 3;
+const KIT_TAGS: u32 = 3 + 5 * 3;
 
 fn given() -> Given {
     Given {

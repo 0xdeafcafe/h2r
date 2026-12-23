@@ -16,8 +16,8 @@
 //! callback with its weight: [`VehiclePart::STEER`]; the velocity's
 //! projection on the body's basis over the definition's `+1f4`, scaled
 //! into 0..1; the speed or the forward speed over `+1f4` or `+1f8`
-//! clamped to 0..1 ([`ratio`]); and [`VehiclePart::THRUST`],
-//! [`VehiclePart::BRAKE`] over `+20c`. Then it walks the graph's channel
+//! clamped to 0..1 ([`ratio`]); and [`VehiclePart::FRONT_WHEEL_TRAVEL`],
+//! [`VehiclePart::BACK_WHEEL_TRAVEL`] over `+20c`. Then it walks the graph's channel
 //! list (`1dceb0`), binding and calling back each entry with a weight
 //! from the analog byte at body `+398` plus the entry's channel (a byte
 //! over 255, or 1.0 for `ff`), and the three indexed channels with their
@@ -216,7 +216,7 @@ fn named_weight(i: usize, body: &ObjectRecord, facts: &Facts, k: &Constants, v: 
         }
         _ => {
             let numerator =
-                if i == 4 { body.part_field(VehiclePart::THRUST) } else { body.part_field(VehiclePart::BRAKE) };
+                if i == 4 { body.part_field(VehiclePart::FRONT_WHEEL_TRAVEL) } else { body.part_field(VehiclePart::BACK_WHEEL_TRAVEL) };
             let weight = if facts.rate > 0.0 { numerator / facts.rate } else { 0.0 };
             weight.to_bits()
         }

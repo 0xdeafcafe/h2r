@@ -1,6 +1,6 @@
 //! The three object walks `b6f10` (pre-physics), `b7060` (post-physics)
 //! and `b7150` (finalize), and the type update dispatch `108c60`, as typed
-//! Rust over [`WalkHost`] (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
+//! Rust over [`WalkHost`] and [`TypeHost`] (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
 //!
 //! Each reads the objects array (the global `4e0300`: element size `+24`,
 //! high-water mark `+38`, data `+44`, occupancy bitmap `+48`) and the
@@ -67,15 +67,25 @@ pub enum PreVisit {
     New { slot: u32, header: u32 },
 }
 
+/// Both dispatchers release the borrow before the next callback.
+pub trait WalkRead {
+    /// Lends memory for one synchronous visit. The borrow ends before a callback.
+    fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T;
+}
+
+/// The type update only reads the descriptor chain and calls its slots.
+pub trait TypeHost: WalkRead {
+    /// A type slot's function, called `(object)`; its `eax`.
+    fn type_slot(&mut self, target: u32, object: u32) -> impl Future<Output = u32> + Send;
+}
+
 /// The storage and callback boundary for the walk.
-pub trait WalkHost {
+pub trait WalkHost: WalkRead {
     /// The comparison path releases the memory borrow after every live slot.
     fn batch_reads(&self) -> bool {
         true
     }
 
-    /// Lends memory for one synchronous visit. The borrow ends before a callback.
-    fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T;
     fn set_u8(&mut self, at: u32, v: u8);
     /// `bc470(handle)`.
     fn pre_object(&mut self, handle: u32, visit: PreVisit) -> impl Future<Output = ()> + Send;
@@ -96,11 +106,9 @@ pub trait WalkHost {
     /// The object finalize's delete pass is about to delete (the tick's
     /// event buffer), with the header's address.
     fn deleted(&mut self, handle: u32, header: u32);
-    /// A type slot's function, called `(object)`; its `eax`.
-    fn type_slot(&mut self, target: u32, object: u32) -> impl Future<Output = u32> + Send;
 }
 
-fn read<T>(h: &impl WalkHost, visit: impl FnOnce(&dyn GuestMemory) -> Result<T, MemFault>) -> T {
+fn read<T>(h: &impl WalkRead, visit: impl FnOnce(&dyn GuestMemory) -> Result<T, MemFault>) -> T {
     h.read(visit).unwrap_or_else(|e| panic!("object walks: read at {:#x}: {e:?}", e.addr))
 }
 
@@ -312,7 +320,7 @@ pub async fn finalize<H: WalkHost>(h: &mut H) -> u32 {
 /// object's type descriptor's ancestry, called `(object)`; `al` the OR of
 /// the results. The `eax` retail leaves is the address of the list's
 /// terminating entry with `al` that OR.
-pub async fn type_update<H: WalkHost>(h: &mut H, object: u32) -> u32 {
+pub async fn type_update<H: TypeHost>(h: &mut H, object: u32) -> u32 {
     let descriptor = read(h, |m| {
         let objects = m.u32(OBJECTS)?;
         let body = m.u32(header_of(m, objects, object)? + HEADER_BODY)?;

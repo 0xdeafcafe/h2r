@@ -61,9 +61,9 @@ pub const SETUP_FRAME: u32 = 0x64;
 /// Guest globals and image constants the quad reads.
 pub mod global {
     /// Set: `0x00025d50` returns at once.
-    pub const SKIP: u32 = 0x0048_5a75;
+    pub const SKIP: u32 = guest_layout::global::RENDER_FLAGS.base + 1;
     /// The view's fog mode (`i32`).
-    pub const MODE: u32 = 0x0048_574c;
+    pub const MODE: u32 = guest_layout::global::VIEW_FOG.base;
     /// Set: the other setup, whatever the mode.
     pub const OTHER: u32 = 0x0048_5860;
     /// The density (`f32`).

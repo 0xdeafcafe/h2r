@@ -183,7 +183,7 @@ fn a_map_that_is_not_custom_never_bakes_and_keeps_its_recipe() {
     // Its recipe is not written either: it would feed no bake.
     app.light_bake.store = Box::new(PackageStore { checkout: Some(checkout(t.path(), false)) });
     let mut edit = app.light_recipe_read("ascension").unwrap();
-    edit.values.fill = 0.25;
+    edit.values.sun_radius_deg = 0.25;
     assert!(app.light_recipe_write(&edit).is_err());
     assert!(!app.light_bake.rebake_needed);
 }
@@ -195,7 +195,6 @@ density: 2
 # The sun disc's angular radius in degrees.
 sun_radius_deg: 2.0
 sky_gain: 1.0 # the sky
-fill: 1.0
 tier: final
 ";
 
@@ -211,7 +210,7 @@ fn checkout(dir: &Path, own: bool) -> PathBuf {
     std::fs::write(pkg.join("lightmaps/default.lightmap.yaml"), DEFAULT_RECIPE).unwrap();
     if own {
         manifest.push_str("\n[[item]]\nkind = \"lightmap\"\nsource = \"lightmaps/ascension.lightmap.yaml\"\nmaps = [\"ascension\"]\n");
-        std::fs::write(pkg.join("lightmaps/ascension.lightmap.yaml"), "fill: 0.5\n").unwrap();
+        std::fs::write(pkg.join("lightmaps/ascension.lightmap.yaml"), "sun_radius_deg: 0.5\n").unwrap();
     }
     std::fs::write(pkg.join("package.toml"), manifest).unwrap();
     dir.join("checkout")
@@ -233,7 +232,7 @@ fn the_recipe_reads_the_maps_file_and_writes_only_the_changed_lines() {
     assert_eq!(edit.file.map, "ascension");
     assert!(edit.file.shared, "the default item takes every map");
     assert!(edit.file.path.ends_with("lightmaps/default.lightmap.yaml"));
-    assert_eq!(edit.values, RecipeValues { sun_radius_deg: 2.0, shade_density: 1, sky_gain: 1.0, fill: 1.0 });
+    assert_eq!(edit.values, RecipeValues { sun_radius_deg: 2.0, shade_density: 1, sky_gain: 1.0 });
     assert!(!edit.dirty());
     assert!(!app.light_recipe_write(&edit).unwrap().dirty());
     assert!(!app.light_bake.rebake_needed, "nothing changed, nothing written");
@@ -252,7 +251,7 @@ fn the_recipe_reads_the_maps_file_and_writes_only_the_changed_lines() {
 
     // The file read before the write is stale now.
     let mut stale = edit.clone();
-    stale.values.fill = 0.75;
+    stale.values.sun_radius_deg = 0.75;
     assert!(app.light_recipe_write(&stale).unwrap_err().contains("changed since"));
     // Out of the recipe's range: nothing written.
     let mut bad = back.clone();
@@ -268,7 +267,7 @@ fn a_maps_own_item_is_the_one_written() {
     let edit = app.light_recipe_read("ascension").unwrap();
     assert!(!edit.file.shared);
     assert!(edit.file.path.ends_with("lightmaps/ascension.lightmap.yaml"));
-    assert_eq!((edit.values.fill, edit.values.sky_gain), (0.5, 1.0), "laid over the default");
+    assert_eq!((edit.values.sun_radius_deg, edit.values.sky_gain), (0.5, 1.0), "laid over the default");
     let other = app.light_recipe_read("lockout").unwrap();
     assert!(other.file.path.ends_with("lightmaps/default.lightmap.yaml"));
     assert_eq!(
@@ -280,8 +279,8 @@ fn a_maps_own_item_is_the_one_written() {
 
 #[test]
 fn a_line_is_set_in_place_or_added() {
-    assert_eq!(set_line("a: 1\nfill: 1.0\n", "fill", "0.5"), "a: 1\nfill: 0.5\n");
-    assert_eq!(set_line("# fill: 2\nfill_x: 1", "fill", "0.5"), "# fill: 2\nfill_x: 1\nfill: 0.5\n");
+    assert_eq!(set_line("a: 1\nsky_gain: 1.0\n", "sky_gain", "0.5"), "a: 1\nsky_gain: 0.5\n");
+    assert_eq!(set_line("# sky_gain: 2\nsky_gain_x: 1", "sky_gain", "0.5"), "# sky_gain: 2\nsky_gain_x: 1\nsky_gain: 0.5\n");
 }
 
 #[cfg(unix)]
@@ -291,7 +290,7 @@ fn a_bake_after_a_recipe_save_clears_rebake_needed() {
     let mut app = recipe_app(t.path(), true);
     app.jobs.set_program(fake_h2(t.path(), &format!("cat <<'EOF'\n{BAKED}\nEOF")));
     let mut edit = app.light_recipe_read("ascension").unwrap();
-    edit.values.fill = 0.25;
+    edit.values.sun_radius_deg = 0.25;
     app.light_recipe_write(&edit).unwrap();
     assert!(app.light_bake.rebake_needed);
     let id = app.light_bake_start(ask(Bsps::One(0))).unwrap();
@@ -318,13 +317,19 @@ fn the_api_lists_the_bake_and_reads_and_writes_the_recipe() {
         assert!(names.contains(&name), "{name} is listed");
     }
     let v = api.call(&mut app, m::LIGHTING_RECIPE, json!({"map": "ascension"})).unwrap();
-    assert_eq!((v["shared"].clone(), v["values"]["fill"].clone()), (json!(false), json!(0.5)));
+    assert_eq!(v["shared"], false);
+    assert_eq!(v["values"], json!({"sun_radius_deg": 0.5, "shade_density": 1, "sky_gain": 1.0}));
+    for key in ["fill", "calibrate"] {
+        assert!(v["recipe"].get(key).is_none());
+    }
     let v = api
         .call(&mut app, m::LIGHTING_RECIPE_SET, json!({"map": "ascension", "values": {"sky_gain": 1.25}}))
         .unwrap();
     assert_eq!((v["written"].clone(), v["values"]["sky_gain"].clone(), v["rebake_needed"].clone()), (json!(true), json!(1.25), json!(true)));
-    let e = api.call(&mut app, m::LIGHTING_RECIPE_SET, json!({"map": "ascension", "values": {"tier": 1}})).unwrap_err();
-    assert_eq!(e.code, studio_proto::code::INVALID_PARAMS);
+    for key in ["tier", "fill", "calibrate"] {
+        let e = api.call(&mut app, m::LIGHTING_RECIPE_SET, json!({"map": "ascension", "values": {(key): 1}})).unwrap_err();
+        assert_eq!(e.code, studio_proto::code::INVALID_PARAMS);
+    }
     let e = api.call(&mut app, m::LIGHTING_BAKE_RELOAD, json!({})).unwrap_err();
     assert!(e.message.contains("no game paired"), "{}", e.message);
     let e = api.call(&mut app, m::LIGHTING_BAKE, json!({"map": "ascension", "bsp": 1, "all": true})).unwrap_err();

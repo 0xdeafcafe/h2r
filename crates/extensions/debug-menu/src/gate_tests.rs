@@ -158,17 +158,19 @@ fn swipes_move_and_change_a_click_selects_two_fingers_go_back() {
     r.sync(&[HostButton::Start], click());
     r.idle();
     assert!(r.s.is_open());
-    // Swipe down three rows to Time (one long drag, then a short one),
-    // click into it.
+    // Swipe down four rows, past Cheats, Player, World and Game, to Time
+    // (one long drag, then two short ones), click into it.
     for y in [0.6, 0.0, -0.6] {
         r.sync(&[], finger(0.0, y));
     }
     r.idle();
-    for y in [0.5, -0.1] {
-        r.sync(&[], finger(0.0, y));
+    for _ in 0..2 {
+        for y in [0.5, -0.1] {
+            r.sync(&[], finger(0.0, y));
+        }
+        r.idle();
     }
-    r.idle();
-    assert_eq!(r.s.lock().menu.cursor(), 3);
+    assert_eq!(r.s.lock().menu.cursor(), 4);
     r.sync(&[], finger(0.0, 0.0));
     r.sync(&[], click());
     r.idle();
@@ -213,12 +215,13 @@ fn swipes_move_and_change_a_click_selects_two_fingers_go_back() {
 fn the_d_pad_and_face_buttons_work_and_circle_never_reaches_the_game() {
     let mut r = Rig::new();
     r.s.key(Key::Toggle);
-    for b in [HostButton::DpadDown, HostButton::DpadDown] {
+    // Down three rows, past Cheats, Player and World, to Game.
+    for b in [HostButton::DpadDown, HostButton::DpadDown, HostButton::DpadDown] {
         let st = r.sync(&[b], Touchpad::default());
         assert_eq!(st.buttons, Default::default());
         r.idle();
     }
-    assert_eq!(r.s.lock().menu.cursor(), 2);
+    assert_eq!(r.s.lock().menu.cursor(), 3);
     r.sync(&[HostButton::South], Touchpad::default());
     r.idle();
     assert_eq!(
@@ -283,7 +286,7 @@ fn keys_drive_it_and_closed_keys_pass() {
 fn writes_are_only_what_the_user_asked() {
     let (s, fake) = menu();
     for id in [
-        "player", "world", "game", "time", "view", "perf", "settings", "dev",
+        "cheats", "player", "world", "game", "time", "view", "perf", "settings", "dev",
     ] {
         enter(&s, id);
     }
@@ -504,7 +507,7 @@ fn back_goes_back_and_start_closes_on_a_plain_pad() {
     r.s.key(Key::Toggle);
     plain(&mut r, &[HostButton::South]);
     plain(&mut r, &[]);
-    assert_eq!(r.s.lock().menu.current().map(|x| x.id.clone()), Some("player".into()));
+    assert_eq!(r.s.lock().menu.current().map(|x| x.id.clone()), Some("cheats".into()));
     // Back (View, the Xbox 360's back arrow) goes back a level.
     let st = plain(&mut r, &[HostButton::Back]);
     assert_eq!(st.buttons, Default::default());
@@ -623,7 +626,7 @@ fn a_and_b_on_player_ones_xbox_pad_drive_it_through_the_input_manager() {
     press(&mut m, &[]);
     assert_eq!(
         s.lock().menu.current().map(|x| x.id.clone()),
-        Some("player".into()),
+        Some("cheats".into()),
         "A on player one's pad selects"
     );
     press(&mut m, &[HostButton::East]);

@@ -219,12 +219,14 @@ group vehi 0x3a0 retail=0x300
 | A reader goes by the format marker before it trusts a byte past `retail`, and reads only the area of its own format: past a retail root lies whatever follows it | `StructDef::extension_present(format, root)`; `sim_tags::read::{extended, extended_by}`; `h3_sim::vehicle::Extension::read` |
 | A Halo 1 or Halo 3 store refuses a tag of a group with an area for its format whose root is shorter than the area's end | `h1_store::Store::put` |
 
-The groups with an extension: `vehi` ([objects.md](objects.md),
+The groups with an extension include `vehi` ([objects.md](objects.md),
 "Engine extension: vehi"), `mach` and `ctrl` ([objects.md](objects.md),
 "Engine extension: mach and ctrl"), `bloc` (`0xc0..0x100`: the water values, [objects.md](../../games/h3/objects.md), "Buoyancy"), and `bipd` (`0x314..0x39c`), `hlmt`
-(`0xfc..0x104`), which carry the numbers Halo 3's biped step reads, and
-`matg` (`0x284..0x2fc`: the player information, the falling damage effects
-and the four grenade slots, in the globals sheet)
+(`0xfc..0x104`), which carry the numbers Halo 3's biped step reads.
+`matg` (`0x284..0x304` in the globals sheet) carries the player information,
+falling damage effects, four grenade slots and the `h3_biped_movement`
+block at `+0x2fc`. Players and bot navigation share its 16 movement
+values at map load
 ([h3-bipeds.md](../../games/h3/bipeds.md), "The extension bytes"). `weap`
 (`0x31c..0x364`, with the `h3_triggers` and `h3_barrels` sidecar blocks), `proj`
 (`0x1a4..0x1ec`) and `matg`'s `h3_grenades` block carry Halo 3's weapon kinds
@@ -245,6 +247,7 @@ signature.
 
 | Group | Holds | Definition | Spec |
 |---|---|---|---|
+| `pgcm` | the shared Pogo chase camera | `defs/pgcm.txt`, `game_core::pogo_camera_tag` | [The camera](../../live/superbounce/pogo-stick.md#the-camera) |
 | `clds` | a map's volumetric cloud layer: every `sky_clouds::SkyClouds` field and the painted layers it crossfades with | `defs/clds.txt`, `sky_clouds::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag" |
 | `wrld` | a map's world for the day cycle: its kind, its `own_` flags and values | `defs/wrld.txt`, `sky_light::world::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag"; [day-night.md](../../engine/native-render/lighting/day-night.md) |
 | `wgeo` | a structure BSP's wide geometry: its `GeoLimits`, one raw resource per block (`render`, `collision`, three reserved) and the scenario structure slot it is for | `defs/wgeo.txt`, `level_geo::wgeo`, `sim_collision::bsp::wide` | [wide-geometry.md](../../engine/wide-geometry.md), "The `wgeo` tag" |
@@ -252,7 +255,15 @@ signature.
 The schema has them as hand-written entries ([tag-schema.md](tag-schema.md),
 "The schema"), and each crate's `the_definition_is_the_layout` test holds
 the definition to the code's byte layout. A content package adds one as a
-`tag` item; the game finds it by group, not by path.
+`tag` item. The game finds it by group.
+
+For `pgcm`, `clds` and `wrld`, `game_core::map_tags` selects the first
+occupied entry of each group in index order before decoding it. A bad
+root can be repaired in place. The game reports duplicates and ignores
+edits to them.
+
+Edits and undo on the selected entry apply at the next frame. An invalid
+edit keeps the last good settings.
 
 ### Display groups
 

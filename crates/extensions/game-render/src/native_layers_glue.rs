@@ -293,8 +293,7 @@ struct LayerViewPass {
     /// Each material's fog unit and colour, the device's at the ask under
     /// the material's own words.
     fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
-    /// The stencil the structure's draws take (`layer_pass::item_stencil`,
-    /// `fog_gpu::layer_stencil`).
+    /// The stencil for the structure draws (`fog_gpu::layer_stencil`).
     stencil: gfx::state::StencilState,
     /// The object draw before which the bound colour is copied into the
     /// refraction target, the plan's slot 0.

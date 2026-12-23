@@ -20,7 +20,7 @@
 //! | `b8bd0` | `eax` unit, stack: seat | `eax` pointer |
 //! | `e5840` | `esi` unit, `ecx` `&vector`, stack: restart | |
 //! | `e4300`, `114330`, `a7670`, `10f5f0` | `eax` unit | `al` / `eax` |
-//! | `11b710` | `eax` unit, stack: name | |
+//! | `11b710` | `eax` unit, `ecx` name or shifted channel flags, stack: name | |
 //! | `d6bc0` | stack: unit | |
 //! | `1ccba0`, `1c63f0` | `eax` block or channel | |
 //! | `1060a0` | `eax` weapon, `ecx` unit | |
@@ -78,8 +78,8 @@ impl AnimHost for UnitCalls {
     fn read8(&self, addr: u32) -> u8 {
         self.u8_at(addr)
     }
-    fn tag_data(&self, def: Datum) -> u32 {
-        UnitCalls::tag_data(self, def)
+    fn tag_view<V: guest_layout::View>(&self, def: Datum) -> V {
+        UnitCalls::tag_view(self, def)
     }
     fn tick_counter(&mut self) -> u32 {
         let n = self.u32_at(COUNTER).wrapping_add(1);
@@ -187,8 +187,9 @@ impl AnimHost for UnitCalls {
     async fn c_e4300(&mut self, unit: Datum) {
         self.callout("animation e4300", GuestCall::new(0x000e_4300).eax(unit.raw())).await;
     }
-    async fn c_11b710(&mut self, unit: Datum, name: u32) {
-        self.callout("animation name 11b710", GuestCall::new(0x0011_b710).eax(unit.raw()).args([name])).await;
+    async fn c_11b710(&mut self, unit: Datum, name: u32, source: u32) {
+        let call = GuestCall::new(0x0011_b710).eax(unit.raw()).ecx(source).args([name]);
+        self.callout("animation name 11b710", call).await;
     }
     async fn c_10f5f0(&mut self, unit: Datum) -> u32 {
         self.callout("animation 10f5f0", GuestCall::new(0x0010_f5f0).eax(unit.raw())).await.eax

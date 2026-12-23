@@ -23,6 +23,19 @@ use crate::weapon::leaves::with_low;
 
 /// The "no object", "no word" handle.
 pub const NONE: u32 = u32::MAX;
+/// A word that names nothing.
+const NO_WORD: u16 = 0xffff;
+/// The highest object kind `d58a0` answers for (a creature).
+const LAST_KIND: i8 = 12;
+/// The kinds `d5990` counts as live without looking at the definition:
+/// biped, vehicle, weapon, equipment, garbage, machine, control, crate and
+/// creature.
+const LIVE_KINDS: u32 = 0x199f;
+/// The kind (scenery) `d5990` asks the definition about.
+const LINKED_KIND: u32 = 1 << 6;
+/// The kinds a record with a word `+2c` is classed 0 for: biped, vehicle,
+/// weapon, equipment, garbage, crate and creature.
+const UNCLASSED_KINDS: u32 = 0x181f;
 
 /// The words of a kind's descriptor (`[0x468630 + kind * 4]`): the block's
 /// offset from the base (`+a`), a second word that is none when the kind
@@ -62,7 +75,7 @@ pub fn info(object: u32, link: impl FnOnce() -> u32, block: impl FnOnce(u32) -> 
 /// outside `0..count`, or when the descriptor's two words are none. The
 /// shape `d5260` and `d58a0` share. `header` reads the block's header.
 fn element(index: i32, d: Descriptor, base: u32, size: i32, header: impl FnOnce(u32) -> Header) -> u32 {
-    if d.offset == 0xffff || d.second == 0xffff || index < 0 {
+    if d.offset == NO_WORD || d.second == NO_WORD || index < 0 {
         return 0;
     }
     let block = header(base.wrapping_add(i32::from(d.offset as i16) as u32));
@@ -95,7 +108,7 @@ pub fn section(
     base: u32,
     header: impl FnOnce(u32) -> Header,
 ) -> u32 {
-    if index_word == 0xffff || !(0..=12).contains(&kind) {
+    if index_word == NO_WORD || !(0..=LAST_KIND).contains(&kind) {
         return 0;
     }
     let word = descriptor(kind as u32);
@@ -112,10 +125,10 @@ pub fn section(
 /// for the definition's address a chain answers.
 pub fn kind_live(eax_in: u32, kind: u8, chain: impl FnOnce() -> Option<(u32, i32)>) -> u32 {
     let bit = 1u32 << (kind & 31);
-    if bit & 0x199f != 0 {
+    if bit & LIVE_KINDS != 0 {
         return with_low(eax_in, 1);
     }
-    if bit & 0x40 == 0 {
+    if bit & LINKED_KIND == 0 {
         return with_low(eax_in, 0);
     }
     match chain() {
@@ -131,7 +144,7 @@ pub const fn class(byte_30: i8, byte_2f: i8, word_2c: u16, kind: u8) -> u32 {
         0 => match byte_2f {
             0 => 1,
             1 => {
-                if word_2c == 0xffff || (1u32 << (kind & 31)) & 0x181f != 0 { 0 } else { 1 }
+                if word_2c == NO_WORD || (1u32 << (kind & 31)) & UNCLASSED_KINDS != 0 { 0 } else { 1 }
             }
             _ => NONE,
         },
@@ -147,8 +160,8 @@ pub const fn class(byte_30: i8, byte_2f: i8, word_2c: u16, kind: u8) -> u32 {
 /// or its class is not 1 (a record with a word `+2` has no class test).
 pub fn ready(flags: u8, word_2: u16, live: impl FnOnce() -> bool, class: impl FnOnce() -> u32) -> u32 {
     let unset = !flags & 1 != 0;
-    let live = if word_2 != 0xffff { true } else { live() };
-    let other = if word_2 == 0xffff { class() != 1 } else { true };
+    let live = if word_2 != NO_WORD { true } else { live() };
+    let other = if word_2 == NO_WORD { class() != 1 } else { true };
     u32::from(unset && (live || other))
 }
 
@@ -189,11 +202,11 @@ pub fn check(
     }
     // `mov ax, [esi + 2c]`: the word replaces the low half of `eax`.
     let high = (eax_in & 0xffff_0000) | u32::from(s.word_2c);
-    if s.word_2 != 0xffff {
+    if s.word_2 != NO_WORD {
         return with_low(high, 1);
     }
     let r = ready();
-    let near = s.word_2c == 0xffff || s.word_2c == s.global;
+    let near = s.word_2c == NO_WORD || s.word_2c == s.global;
     if r as u8 != 0 || near { with_low(r, 1) } else { r }
 }
 

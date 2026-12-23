@@ -18,7 +18,9 @@
 mod vehicle;
 
 use super::{Decline, Eval, Memory, NONE, R};
+use guest_layout::tags::entry_layout;
 use sim_core::det;
+use sim_tags::generated::layout::{Jmad, JmadAnimations, JmadInheritance};
 
 /// `c6b90`'s string IDs: the imm32 of each `cmp ecx, imm32` and `sub eax,
 /// imm32`, named by the address it is read at, and the held weapon's
@@ -142,19 +144,6 @@ impl<M: Memory> Eval<'_, M> {
         let bits = (v as f32).to_bits();
         self.fp.check(bits);
         bits
-    }
-
-    /// `ucomiss; lahf; test ah, 44h; jnp`: ordered and equal.
-    fn is_equal(&mut self, a: u32, b: u32) -> bool {
-        self.fp.check_compared(a);
-        self.fp.check_compared(b);
-        det::compare(a, b) == std::cmp::Ordering::Equal
-    }
-
-    /// The definition of `body`'s tag.
-    fn def_of(&self, body: u32) -> R<u32> {
-        let tags = self.w(self.k().globals.tags)?;
-        self.w(tags.wrapping_add((self.w(body)? & 0xffff) << 4).wrapping_add(8))
     }
 
     /// The answer a level gives for `value`: active is "above zero".
@@ -312,7 +301,7 @@ impl<M: Memory> Eval<'_, M> {
         if !self.above(level, 0) {
             return Ok(0);
         }
-        let def = self.def_of(body)?;
+        let def = self.definition(body)?;
         let one = self.k().one;
         if self.is_equal(hold, 0) {
             let rise = self.w(def.wrapping_add(0x1d4))?;
@@ -365,9 +354,9 @@ impl<M: Memory> Eval<'_, M> {
             return Ok(0);
         }
         let tags = self.w(self.k().globals.tags)?;
-        let graph = self.w(tags.wrapping_add((self.w(record)? & 0xffff) << 4).wrapping_add(8))?;
+        let graph = self.w(entry_layout::data_field(tags, self.w(record)?))?;
         let element = self.clip_element(graph, clip)?;
-        let frames = i32::from(self.h(element.wrapping_add(0x14))? as i16);
+        let frames = i32::from(self.h(JmadAnimations::FRAME_COUNT.at(element))? as i16);
         if frames <= 0 {
             return Ok(0);
         }
@@ -387,19 +376,20 @@ impl<M: Memory> Eval<'_, M> {
             graph
         } else {
             let slot = i32::from(slot as i16);
-            if slot >= self.w(graph.wrapping_add(0x4c))? as i32 {
+            if slot >= self.w(Jmad::INHERITANCE_COUNT.at(graph))? as i32 {
                 return Err(Decline::Fault);
             }
-            let slots = self.w(graph.wrapping_add(0x50))?;
-            let parent = self.w(slots.wrapping_add((slot as u32) << 5).wrapping_add(4))?;
+            let slots = self.w(Jmad::INHERITANCE.at(graph))?;
+            let row = slots.wrapping_add((slot as u32).wrapping_mul(JmadInheritance::SIZE));
+            let parent = self.w(JmadInheritance::GRAPH.at(row))?;
             if parent == NONE {
                 return Err(Decline::Fault);
             }
             let tags = self.w(self.k().globals.tags)?;
-            self.w(tags.wrapping_add((parent & 0xffff) << 4).wrapping_add(8))?
+            self.w(entry_layout::data_field(tags, parent))?
         };
         let index = i32::from(element as i16);
-        Ok(self.w(owner.wrapping_add(0x30))?.wrapping_add((index as u32).wrapping_mul(0x6c)))
+        Ok(self.w(Jmad::ANIMATIONS.at(owner))?.wrapping_add((index as u32).wrapping_mul(JmadAnimations::SIZE)))
     }
 
     /// `de3b0`: the biped level, three names.
@@ -423,7 +413,7 @@ impl<M: Memory> Eval<'_, M> {
         }
         // `de41f`: the length of body `+88` over the definition's `+2dc`,
         // in the x87; no answer unless the scale is above zero.
-        let def = self.def_of(body)?;
+        let def = self.definition(body)?;
         let scale = self.w(def.wrapping_add(0x2dc))?;
         if !self.above(scale, 0) {
             return Ok(None);
@@ -448,7 +438,7 @@ impl<M: Memory> Eval<'_, M> {
         if !n.contains(&name) {
             return Ok(None);
         }
-        let def = self.def_of(body)?;
+        let def = self.definition(body)?;
         let flags = self.w(body.wrapping_add(0x12c))?;
         if name == n[0] {
             // `fbeda`: the body's `+168` over the definition's `+e0`.
@@ -498,7 +488,7 @@ impl<M: Memory> Eval<'_, M> {
         let Some(at) = n.device.iter().position(|&d| d == name) else {
             return Ok(None);
         };
-        let def = self.def_of(body)?;
+        let def = self.definition(body)?;
         let answer = match at {
             // `106e46`: one while body `+134` is zero; then, with the
             // body's type byte 7 and a power group, the group's flags.

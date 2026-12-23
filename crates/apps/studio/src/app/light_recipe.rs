@@ -1,6 +1,6 @@
 //! The Environment tool's recipe editor (docs/apps/studio/light-lens.md,
 //! "Recipe"): a map's lightmap recipe fields (`sun_radius_deg`,
-//! `shade_density`, `sky_gain`, `fill`) read and written through one
+//! `shade_density`, `sky_gain`) read and written through one
 //! trait, [`RecipeStore`], so where a save lands can be repointed without
 //! touching the lens or the API.
 //!
@@ -17,7 +17,7 @@ use level_packs::lightmap_recipe::{self as recipe, Recipe, RecipeDoc};
 use serde_json::{Value, json};
 
 /// The fields the editor shows, in its order.
-pub const FIELDS: [&str; 4] = ["sun_radius_deg", "shade_density", "sky_gain", "fill"];
+pub const FIELDS: [&str; 3] = ["sun_radius_deg", "shade_density", "sky_gain"];
 /// The shade densities a recipe takes (`RecipeDoc::check`).
 pub const SHADE_DENSITIES: [u8; 4] = [1, 2, 4, 8];
 
@@ -27,17 +27,16 @@ pub struct RecipeValues {
     pub sun_radius_deg: f32,
     pub shade_density: u8,
     pub sky_gain: f32,
-    pub fill: f32,
 }
 
 impl RecipeValues {
     pub fn of(r: &Recipe) -> Self {
-        Self { sun_radius_deg: r.sun_radius_deg, shade_density: r.shade_density, sky_gain: r.sky_gain, fill: r.fill }
+        Self { sun_radius_deg: r.sun_radius_deg, shade_density: r.shade_density, sky_gain: r.sky_gain }
     }
 
     pub fn json(&self) -> Value {
         json!({"sun_radius_deg": self.sun_radius_deg, "shade_density": self.shade_density,
-               "sky_gain": self.sky_gain, "fill": self.fill})
+               "sky_gain": self.sky_gain})
     }
 
     /// `self` with the fields `v` names; an unknown field or a value of
@@ -49,7 +48,6 @@ impl RecipeValues {
             match k.as_str() {
                 "sun_radius_deg" => self.sun_radius_deg = n as f32,
                 "sky_gain" => self.sky_gain = n as f32,
-                "fill" => self.fill = n as f32,
                 "shade_density" => {
                     self.shade_density = u8::try_from(x.as_u64().ok_or("shade_density is 1, 2, 4 or 8")?)
                         .map_err(|_| "shade_density is 1, 2, 4 or 8")?;
@@ -71,9 +69,6 @@ impl RecipeValues {
         }
         if self.sky_gain != other.sky_gain {
             out.push(("sky_gain", number(self.sky_gain)));
-        }
-        if self.fill != other.fill {
-            out.push(("fill", number(self.fill)));
         }
         out
     }

@@ -347,7 +347,7 @@ pub struct Hook {
     /// hooks besides this implementation ([`HookRef::when_shared`]).
     pub(crate) when_shared: Option<SharedFn>,
     /// Where the feature's builder declared the hook (the `file:line` the
-    /// builder's call site records; `h2 ghidra export`).
+    /// builder's call site records; `h2 zword export`).
     pub source: &'static std::panic::Location<'static>,
 }
 

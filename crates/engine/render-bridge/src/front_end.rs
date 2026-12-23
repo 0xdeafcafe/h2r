@@ -37,6 +37,8 @@
 //! (`native_scene_lists::setup`), so their answer is that setup's port.
 
 use guest_layout::entry::{self, Cx, EntryError, EntryFuture, EntryResult, GuestCall, Ret, f80_from_f32};
+use guest_layout::game_state;
+use guest_layout::global::{GAME_STATE_ALLOCATOR, GAME_STATE_BASE, GAME_STATE_TOP};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::{self, Loc, Point, Sig};
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
@@ -179,7 +181,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0001_fa50, // the HUD text draw
     points::RASTERIZER_POOL_DISPOSE.base,
     points::LAYER_SETUP.base,
-    points::GAME_STATE_SIZE_CRC.base,
     points::FREE_FAILED.base,
     VIRTUAL_ALLOC,
     OBJECT_NEXT,
@@ -495,6 +496,12 @@ pub fn screen_record_set(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
 /// header, the allocation callbacks at `+0x20` and `+0x24`.
 const DECAL_GEOMETRY: u32 = 0x0050_9448;
 const DECAL_STREAM: u32 = 0x0050_9444;
+/// The decal pool's stream, taken from the top of the game state.
+const DECAL_STREAM_BYTES: u32 = 0x14000;
+/// The decal pool's data array, from the game's allocator.
+const DECAL_POOL_BYTES: u32 = 0x613c;
+/// The object render cache's record, taken from the bottom of the game state.
+const OBJECT_CACHE_RECORD_BYTES: u32 = 0x18;
 const DECAL_CALLBACK_A: u32 = 0x0004_3820;
 const DECAL_CALLBACK_B: u32 = 0x0004_3850;
 /// The stamp's wrap value.
@@ -795,17 +802,14 @@ fn object_cache_init(cx: Cx) -> EntryFuture {
         plain(&cx, OBJECT_CACHE_CREATE).await?;
         plain(&cx, DEVICE_TABLES_RESET).await?;
         // `0x2b4f2`..: a `0x18`-byte record carved from the game state, its
-        // size added to the arena's checksum.
+        // size added to the arena's checksum (`game_state::allocate_record`:
+        // the cursor moves, the size word goes to the body's frame, then the
+        // checksum folds that word).
         let size = cx.entry().esp.wrapping_sub(4);
-        let record = cx.write(|m| -> Result<u32, MemFault> {
-            let used = m.u32(0x004e_6084)?;
-            let record = used.wrapping_add(m.u32(0x004e_6080)?);
-            m.set_u32(0x004e_6084, used.wrapping_add(0x18))?;
-            m.set_u32(size, 0x18)?;
-            Ok(record)
+        cx.write(|m| -> Result<(), MemFault> {
+            let record = game_state::allocate_record(m, OBJECT_CACHE_RECORD_BYTES, size)?;
+            m.set_u32(0x0050_942c, record)
         })?;
-        call(&cx, GuestCall::new(points::GAME_STATE_SIZE_CRC.base).eax(size).edi(4).args([0x004e_608c]).reserve(LOCALS)).await?;
-        cx.write(|m| m.set_u32(0x0050_942c, record))?;
         done(&cx, 0)
     })
 }
@@ -869,26 +873,32 @@ fn decal_pool_make(cx: Cx) -> EntryFuture {
         let size = e.esp.wrapping_sub(4);
         let physical = cx.write(|m| -> Result<u32, MemFault> {
             m.set_u32(pool, 1)?;
-            let top = m.u32(0x004e_6088)?.wrapping_add(0x14000);
-            let base = m.u32(0x004e_6080)?;
-            m.set_u32(0x004e_6088, top)?;
+            let top = m.u32(GAME_STATE_TOP.base)?.wrapping_add(DECAL_STREAM_BYTES);
+            let base = m.u32(GAME_STATE_BASE.base)?;
+            m.set_u32(GAME_STATE_TOP.base, top)?;
             m.set_u32(DECAL_STREAM, pool)?;
-            m.set_u32(size, 0x14000)?;
+            m.set_u32(size, DECAL_STREAM_BYTES)?;
             Ok(base.wrapping_sub(top).wrapping_add(0x003f_e000))
         })?;
-        call(&cx, GuestCall::new(points::GAME_STATE_SIZE_CRC.base).eax(size).edi(4).args([0x004e_608c]).reserve(LOCALS)).await?;
+        // The block's size checksum over the word just stored.
+        cx.write(|m| game_state::size_crc(m, DECAL_STREAM_BYTES))?;
         cx.write(|m| -> Result<(), MemFault> {
             m.set_u32(pool.wrapping_add(8), 0)?;
             let kind = m.u32(pool)? & 0x7_0000;
             let base = if kind == 0x2_0000 { physical } else { physical & 0x0fff_ffff };
             m.set_u32(pool.wrapping_add(4), base)
         })?;
-        // The pool's data array, made in the game's allocator.
+        // The pool's data array, made in the game's allocator: the
+        // game-state one in Rust, any other through its own function.
         let (allocator, make) = cx.read(|m| -> Result<(u32, u32), MemFault> {
-            let allocator = m.u32(0x0051_0c2c)?;
+            let allocator = m.u32(GAME_STATE_ALLOCATOR.base)?;
             Ok((allocator, m.u32(m.u32(allocator)?)?))
         })?;
-        let block = call(&cx, GuestCall::new(make).ecx(allocator).args([0x613c]).reserve(LOCALS)).await?.eax;
+        let block = if make == game_state::ALLOCATE_ENTRY {
+            cx.write(|m| game_state::allocate(m, DECAL_POOL_BYTES))?
+        } else {
+            call(&cx, GuestCall::new(make).ecx(allocator).args([DECAL_POOL_BYTES]).reserve(LOCALS)).await?.eax
+        };
         call(
             &cx,
             GuestCall::new(POOL_CREATE)

@@ -6,10 +6,9 @@ use guest_layout::testing::FakeGuest;
 use sim_objects::store::{LightsStore, ObjectStore};
 use sim_objects::lights;
 use sim_objects::{LightRecord, LightTable, ObjectTable};
-use sim_world::StoreId;
 
 use super::*;
-use crate::sim_tick::{Run, callout_rows};
+use crate::sim_tick::Run;
 
 const STACK: u32 = 0x0030_0000;
 const ARRAY: u32 = 0x0066_0000;
@@ -66,7 +65,6 @@ fn the_walk_is_a_world_row_that_declares_every_callee() {
             assert!(r.reads.union(r.writes).contains(store), "{} touches {}", c.name, store.name());
         }
     }
-    assert_eq!((callout_rows(SYSTEMS, StoreId::Lights), callout_rows(SYSTEMS, StoreId::Objects)), (32, 440), "seam-ledger.toml callout rows excluding the envelope");
 }
 
 #[test]

@@ -16,6 +16,7 @@ Surveyed 2026-11-14/15 against the owner's `disc/halo2.iso`, cache build
 `02.09.27.09809`. XBE SHA-256:
 `03215919bb7163259257d361f4c7bf802a7ab12aa85e2689436369b5c427935d`;
 title `4D530064`, certificate version 3, entry `0x002d0aee`.
+
 Addresses below are guest VAs. Descriptive function names are assigned from
 behaviour, not recovered debug symbols. Evidence is static instructions, tables,
 and cache contents, not an execution trace.
@@ -23,6 +24,7 @@ and cache contents, not an execution trace.
 Sources are the local executable and disc, inspected using this repository's
 `h2 disasm` and bounded cache reader. The starting anchors and source-use policy
 are [engine-map.md](../../retail/engine-map/README.md) and [map-format.md](../map/map-format.md).
+
 The prior scenario schema supplied the initial `+0x1a8/+0x1b0` leads. The engine
 map supplied the HS address window, pools and stride leads. No outside HS
 layouts, opcode lists, implementation bodies, or XML were fetched, translated,
@@ -47,10 +49,12 @@ cargo run -p cli --release -- disasm disc/halo2.iso 0x2a0c40 30
 
 Descriptors are `u32 count, u32 guest_address`, except the strings descriptor's
 count is bytes. Integers are little-endian. Each nonempty table starts on a
-four-byte boundary. A zero count ignores the address. In
-`crates/formats/hs/src/scenario.rs`, `Scenario::decode` bounds each span by
+four-byte boundary. A zero count ignores the address.
+
+In `crates/formats/hs/src/scenario.rs`, `Scenario::decode` bounds each span by
 the supplied scenario payload. `Scenario::read` reads the descriptors from
 the indexed scenario root and bounds each span by the map's ordinary metadata.
+
 This allows a packaged map to append script tables while keeping the root in
 place. Both paths preflight all five spans before allocating the tables.
 
@@ -86,6 +90,7 @@ Datums encode low 16-bit slot, high 16-bit salt; `0xffffffff` terminates lists.
 The engine often masks directly, but the host decoder validates the entire
 handle. Free slots can contain `0xba` poison beyond their zero salt: attempting
 to decode their remaining fields semantically invents corrupt links/types.
+
 Observed live flag combinations are 8, 9, 10 and 13. Other supported combinations
 have the same lower bits without the retained bit; unknown combinations fail.
 
@@ -100,11 +105,13 @@ A call node's child is a type-2 function-name atom; its sibling chain is the
 argument list. The call and its name atom both carry the opcode. For bit-1 calls
 that index selects the scenario script table, **not** the builtin table. Mapping
 all type-2 atoms to builtins incorrectly gives hundreds of conflicting names.
+
 Calls and argument links are a graph; validation rejects stale salts, free-slot
 links, malformed heads and cycles, including in unrooted live slots.
 
 Numeric/void atom `+0xc` values can point beyond the retained string blob; they
 refer to discarded source, not retained text. Render their stored bits instead.
+
 Type-9 runtime pointer words are also not portable cache pointers: use the
 retained offset just as the engine's load-time fixup does. Some strings contain
 non-UTF-8 bytes; the renderer preserves those as `\xNN`, not replacement chars.
@@ -140,9 +147,10 @@ count at `+0xc`, passes the array at `+0xe` to `0x00209d50`, which checks argume
 types and allocates four-byte result slots. Flags-2 special forms have custom
 argument evaluation, so a zero parameter count does not mean zero arguments.
 For example `sleep` has custom optional arguments, while `camera_set` has two
-ordinary parameters, type 15 and type 7. A null evaluate pointer is not a safe
-no-op: it is an explicit unsupported runtime dispatch if a compiled call reaches
-it. No inspected disc call reaches the null slot.
+ordinary parameters, type 15 and type 7.
+
+A compiled call that reaches a null evaluator fails at dispatch.
+No inspected disc call reaches the null slot.
 
 Builtin names are recovered at inspection time by joining each **builtin call**
 index with its child token's string offset. Across all 30 maps this yields 390
@@ -266,13 +274,17 @@ cargo run -p cli --release -- hs mainmenu --builtins --disc disc/halo2.iso
 A local `.map` path is accepted too; the XBE still comes from `--disc` (or
 `H2_DISC`). `--builtins` reports statically reached signatures and guest evaluate
 addresses. Script filtering prints one definition only. Missing/ambiguous script
-names are errors. Source is printed only to stdout; closed output pipes are
-accepted. Never commit redirected source or use it as a test fixture.
+names are errors.
+
+The command writes source to stdout and accepts a closed output pipe.
+Never commit redirected source or use it as a test fixture.
 
 All 30 disc maps passed, including the shared resource maps and maps with only
 free syntax slots. Aggregate counts: **338,867 slots; 295,322 live nodes;
-5,297 scripts; 798 globals; 2,307 references**. All live call indices resolve to
-the 911 builtin descriptors or their scenario script definitions. No unrooted
+5,297 scripts; 798 globals; 2,307 references**.
+
+All live call indices resolve to one of the 911 builtin descriptors or
+their scenario script definitions. No unrooted
 live nodes or salt mismatches were found. Every retained table passes byte-for-byte codec symmetry, including 43,545 free slots, name padding and reserved words.
 
 The decompiler preserves each call node and function-name atom as one Lisp
@@ -308,12 +320,15 @@ cargo test -p hs -p cli
 Token lookups inspect at most 4,097 bytes (4,096 bytes plus NUL); a longer or
 unterminated token is an error. This bounds repeated scanning and UTF-8 checks
 even when many nodes share one string offset. A blob is capped at 64 MiB.
+
 Before decoding any record, the table reader checks every count and span:
 65,535 syntax slots, 32,767 scripts/globals each, and 65,536 references.
 Retail's node pool covers 36,864 slots (`hs::RETAIL_NODES`); the larger
 limit is what the runtime provides for converted Halo 1 scenarios
 (docs/games/h1/campaign/scripts.md, Syntax storage). The reference/string/output
-limits are host resource policies, not recovered engine capacities. Output appends check remaining capacity before writing,
+limits reflect host resource policies.
+
+Output appends check remaining capacity before writing,
 including escaped atoms, definition headers and delimiters. The maximum source
 size is 64 MiB; callers can request a smaller budget. Node expansion has a
 separate bound for shared graphs.
@@ -321,7 +336,9 @@ separate bound for shared graphs.
 Global indices must have canonical 16-bit storage: zero extension, or sign
 extension for negative i16 external indices. The disc contains 906 sign-extended
 external references; rejecting every upper word would reject retail maps.
-Arbitrary upper bits are rejected. Fixed-signature builtin calls check argument
+Arbitrary upper bits are rejected.
+
+Fixed-signature builtin calls check argument
 count and expression types against the XBE parameters. Custom-argument forms
 (flag 2) retain their custom evaluator contract; their arity/type rules are not
 claimed to be validated by the fixed-signature check.
@@ -329,9 +346,12 @@ claimed to be validated by the fixed-signature check.
 `Scenario`, `Catalog` and their invariant-bearing records expose read-only
 accessors. `Scenario::expression(datum)` returns a borrowed `Expression`:
 `Call`, `ScriptCall`, `Global` or `Atom`. Calls expose bounded child-datum
-iterators; script calls expose their target definition. `Literal` distinguishes
+iterators. Script calls expose their target definition.
+
+`Literal` distinguishes
 void, boolean, real bits, short, long, byte string, function name and symbolic
 values with their raw bits. Real bits preserve NaN payloads and negative zero.
+
 The typed literal decoder dispatches on the original source type (node opcode),
 with the function-name special case, and is shared by validation and rendering.
 Use `validate(catalog)` before execution; a typed view alone is not a complete VM
@@ -450,15 +470,14 @@ H2_DISC=disc/halo2.iso cargo test -p hs --release --test compile_disc -- --ignor
 ## Casts (E)
 
 `0x0020a290(value, to = cx, from = dx)` converts every evaluated value to
-its node's type: literal atoms from their source type (node `+2`,
-`0x00209a88`), globals from the global's type (`0x00209a33`), calls from the
-return type (`0x00209ae0`). It returns the value unchanged when the types
-match, `from` is passthrough (3), `to` is a name type (56..61), or `to` is an
-object type (50..55) and `from` is not a name; a name to an object goes
-through `0x000bb760`. Anything else calls `[0x004f5770 + (to * 62 + from) * 4]`
-without a null check. `0x0020a1a0` fills only: void from 5..61; boolean from
-real, short, long, string; real from short, long, 44..49; short from real,
-long; long from real, short; object_list from ai, 50..55, 56..61.
-`hs::castable` is this rule; `Scenario::unrunnable` lists the reached nodes
-that break it or call a builtin past the table or without an evaluator.
+its node's type. Literal atoms use their source type (node `+2`,
+`0x00209a88`), globals use the global's type (`0x00209a33`) and calls use
+the return type (`0x00209ae0`).
+
+`hs::castable(to, from)` and `Vm::cast` share the [VM's conversion
+rules](hs_vm.md#casts) through `vm::convert::classify(from, to)`.
+The validator rejects `Cast::Invalid`, a call through an empty slot in the
+62 × 62 dispatch table. `Scenario::unrunnable` lists the reached nodes
+with invalid casts, out-of-range builtin indices or missing evaluators.
+
 V: none on the 30 retail scenarios (`tests/casts_disc.rs`).

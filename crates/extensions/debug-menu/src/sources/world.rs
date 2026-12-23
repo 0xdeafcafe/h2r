@@ -56,8 +56,8 @@ pub(super) const CYCLES: [(f64, &str); 5] = [
 ];
 
 /// World units ahead of the player: a vehicle needs room.
-const VEHICLE_AHEAD: f64 = 5.0;
-const OBJECT_AHEAD: f64 = 3.0;
+pub(super) const VEHICLE_AHEAD: f64 = 5.0;
+pub(super) const OBJECT_AHEAD: f64 = 3.0;
 /// And above the player's position.
 const UP: f64 = 0.5;
 
@@ -225,6 +225,17 @@ fn object_rows(a: &[Answer]) -> Vec<Row> {
         .collect()
 }
 
+/// Where to make an object `ahead` units in front of the local player, from
+/// the `sim.view {roots: ["player"]}` answer at `i`: its position and yaw,
+/// or why there is none. As of this listing: the menu lists again every
+/// second, so it follows the player.
+pub(super) fn spot(a: &[Answer], i: usize, ahead: f64) -> Result<([f64; 3], f64), String> {
+    let v = get(a, i)?;
+    local_player(&v)
+        .ok_or_else(|| "no local player in the game".to_owned())
+        .and_then(|p| p.ahead(ahead, UP).ok_or_else(|| "the player has no position (between lives)".to_owned()))
+}
+
 fn spawn_rows<const K: usize>(a: &[Answer]) -> Vec<Row> {
     let (_, title, group, ahead) = KINDS[K];
     let tags = match get(a, 0) {
@@ -235,17 +246,7 @@ fn spawn_rows<const K: usize>(a: &[Answer]) -> Vec<Row> {
     if entries.is_empty() {
         return nothing("None in this map", &format!("the loaded map has no {group} tags"));
     }
-    // Where to put it: in front of the player as of this listing (the menu
-    // lists again every second, so it follows).
-    let spot = match get(a, 1) {
-        Ok(v) => local_player(&v)
-            .ok_or_else(|| "no local player in the game".to_owned())
-            .and_then(|p| {
-                p.ahead(ahead, UP)
-                    .ok_or_else(|| "the player has no position (between lives)".to_owned())
-            }),
-        Err(e) => Err(e),
-    };
+    let spot = spot(a, 1, ahead);
     let off = writes_blocked(a, 2).or_else(|| spot.clone().err());
     let mut out: Vec<Row> = entries
         .into_iter()

@@ -32,6 +32,8 @@
 //! [`ChargeRule`]: crate::weapon_steps::ChargeRule
 
 use super::*;
+use super::part::{BARREL_SIZE, BARREL_STATES, BarrelState, TRIGGER_STATES, TriggerState, WeaponPart};
+use crate::kind_part::in_body;
 
 /// A trigger of the definition (`40` bytes at `+2cc`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,6 +62,11 @@ pub const WORD_OWNER: usize = 0x3c;
 pub const WORD_LINK: usize = 0x40;
 pub const WORD_TEST: usize = 0x44;
 
+/// Body offsets of the trigger input bytes and the aim node.
+const INPUT_HELD: u32 = in_body(WeaponPart::INPUT_HELD).offset;
+const INPUT_LAST: u32 = in_body(WeaponPart::INPUT_LAST).offset;
+const INPUT_EDGE: u32 = in_body(WeaponPart::INPUT_EDGE).offset;
+const TARGET_NODE: u32 = in_body(WeaponPart::TARGET_NODE).offset;
 const BITS_FIRE: u32 = 0x40;
 
 struct Tr<'a, H> {
@@ -76,7 +83,7 @@ struct Tr<'a, H> {
 
 /// `movsx` of a barrel field, then `* 34` and the base of its `+4`.
 pub(super) fn barrel_mark(barrel: u16) -> u32 {
-    0x1a8u32.wrapping_add((barrel as i16 as i32 as u32).wrapping_mul(0x34))
+    (BARREL_STATES + BarrelState::FLAGS.offset).wrapping_add((barrel as i16 as i32 as u32).wrapping_mul(BARREL_SIZE))
 }
 
 pub(super) async fn run<H: WeaponHost>(
@@ -93,7 +100,7 @@ pub(super) async fn run<H: WeaponHost>(
     let mut i = 0u32;
     loop {
         let t = def.triggers[i as usize];
-        let mut tr = Tr { host: &mut *host, body: &mut *body, frame: &mut *frame, object, holder, i, t: &t, ts: 0x20c + 12 * i };
+        let mut tr = Tr { host: &mut *host, body: &mut *body, frame: &mut *frame, object, holder, i, t: &t, ts: TRIGGER_STATES + TriggerState::SIZE * i };
         tr.iteration().await;
         i = i.wrapping_add(1);
         if (i as u16 as i16 as i32) >= def.trigger_count {
@@ -185,7 +192,7 @@ impl<H: WeaponHost> Tr<'_, H> {
             self.frame.set(Frame::RESULT, 1);
         }
         if !self.not_ready() {
-            let at = (0x1c + i32::from(self.t.input)) as usize;
+            let at = (Frame::INPUTS as i32 + i32::from(self.t.input)) as usize;
             let (mut down, mut held) = (self.frame.get(at), self.frame.get(at + 4));
             // An AI in a seat that disallows AI shooting does not fire.
             if (down != 0 || held != 0) && self.host.ai_fire_held(self.body, self.object) {
@@ -193,7 +200,7 @@ impl<H: WeaponHost> Tr<'_, H> {
             }
             self.frame.set(Frame::DOWN, down);
             self.frame.set(Frame::HELD, held);
-            if self.body.b8(self.ts + 4) & 0x80 != 0 {
+            if self.body.b8(self.ts + TriggerState::FLAGS.offset) & 0x80 != 0 {
                 self.frame.set(Frame::DOWN, 1);
             }
         }
@@ -259,7 +266,7 @@ impl<H: WeaponHost> Tr<'_, H> {
                 if self.bits() & 1 == 0 {
                     return;
                 }
-                let alt = self.body.b8(body::FLAGS_16E) >> 6 & 1;
+                let alt = self.body.b8(body::SHOT_FLAGS) >> 6 & 1;
                 self.frame.set(OUT_FLAG, alt);
                 let barrel = if alt != 0 { t.second } else { t.first };
                 if self.begin(barrel).await {
@@ -300,12 +307,12 @@ impl<H: WeaponHost> Tr<'_, H> {
         let t = *self.t;
         if self.not_ready() {
             // `febb5`.
-            for at in [0x171, 0x170, 0x173] {
+            for at in [INPUT_LAST, INPUT_HELD, INPUT_EDGE] {
                 self.body.put8(at, 0);
             }
             return;
         }
-        if self.body.b8(0x170) != 0 || self.body.b8(0x171) != 0 {
+        if self.body.b8(INPUT_HELD) != 0 || self.body.b8(INPUT_LAST) != 0 {
             return self.idle_shots().await;
         }
         if !self.held() {
@@ -488,7 +495,7 @@ impl<H: WeaponHost> Tr<'_, H> {
         }
         let owner = self.frame.word(WORD_OWNER);
         if self.body.b32(body::LINK) == owner {
-            self.body.put8(0x177, self.frame.get(OUT_BYTE));
+            self.body.put8(TARGET_NODE, self.frame.get(OUT_BYTE));
             if !self.countdown_zero() {
                 return;
             }
@@ -496,14 +503,14 @@ impl<H: WeaponHost> Tr<'_, H> {
         } else {
             self.host.owner_set(self.body, self.object, self.i).await;
             self.body.put32(body::LINK, owner);
-            self.body.put8(0x177, self.frame.get(OUT_BYTE));
+            self.body.put8(TARGET_NODE, self.frame.get(OUT_BYTE));
         }
     }
 
     /// State 6 (`feec6`).
     async fn state_six(&mut self) {
         if self.down() || self.not_ready() {
-            let handle = if self.body.b8(body::FLAGS_12C) & 1 != 0 { self.body.b32(body::CHARGE_HANDLE) } else { NONE };
+            let handle = if self.body.b8(body::FLAGS) & 1 != 0 { self.body.b32(body::HOLDER) } else { NONE };
             let ok = self.host.owner_link(self.body, self.frame, handle).await;
             if ok && self.body.b32(body::LINK) == self.frame.word(WORD_LINK) {
                 self.host.owner_spare(self.body, self.object, self.i).await;

@@ -248,11 +248,7 @@ fn note_fallback(m: &dyn GuestMemory) -> Result<(), MemFault> {
     // before (`render.sun`'s `tag`) when the sky's records do not give one.
     if let Some(tag) = sky_tag_sun(m)?.or_else(native_render::sun_live::noted_tag) {
         OURS.store(true, std::sync::atomic::Ordering::Relaxed);
-        native_render::sun_live::note_tag(tag);
-        let light = native_render::sun_live::light(tag);
-        native_render::sun_live::note_light(Some(light));
-        native_render::glamour::note_world_sun(Some(tag), false, |_| light.to_light);
-        native_render::atmosphere::note_live_tint();
+        native_render::world_sun::note_from_tag(tag);
     }
     Ok(())
 }
@@ -449,7 +445,7 @@ mod tests {
         let noted = native_render::sun_live::noted_light().expect("noted from the sky tag");
         assert!(!differs(noted.to_sun, tag), "no override: the tag's own sun");
         assert!(!differs(native_render::sun_live::noted_tag().unwrap(), tag));
-        assert!(native_render::glamour::sun().is_some());
+        assert!(native_render::world_sun::sun().is_some());
         native_render::sun_live::note_light(None);
     }
 

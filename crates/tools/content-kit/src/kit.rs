@@ -1,7 +1,7 @@
 //! One stick as tags in a map's [`TagSet`]: its atlas (`bitm`), a shader
 //! drawing it (`shad`), its render model (`mode`), its model (`hlmt`) and
 //! the weapon (`weap`), beside one physics model (`phmo`) and one empty
-//! weapon HUD (`nhdt`) the three looks share.
+//! weapon HUD (`nhdt`) and a chase camera (`pgcm`) the three looks share.
 //!
 //! Nothing here is copied from a retail tag. What a map must supply is read
 //! from it when the kit is built ([`Facts`]) and names tags the map already
@@ -802,7 +802,25 @@ pub fn install_all_with(
         };
         looks.push(one.with_context(|| style.id().to_owned())?);
     }
+    install_camera(set)?;
     looks
         .try_into()
         .map_err(|_| anyhow!("a kit of other than three looks"))
+}
+
+/// One chase camera for every look, selected by group.
+pub const CAMERA: FourCC = FourCC(pogo::CAMERA_GROUP);
+
+/// The package's camera.pgcm.yaml takes the definition defaults. Keep the
+/// map's own camera under any path and say whether we added one.
+pub(crate) fn install_camera(set: &mut TagSet) -> Result<bool> {
+    if set.slots.iter().any(|slot| slot.tag.as_ref().is_some_and(|t| t.group == CAMERA)) {
+        return Ok(false);
+    }
+    let d = def(&CAMERA.0)?;
+    let camera = defs::to_built(d, &defs::default_record(d), &mut |_| None)
+        .map_err(|e| anyhow!("pgcm: {e}"))?;
+    set.add_group(CAMERA, None, None);
+    set.add_tag(CAMERA, &format!(r"{}\camera", item().folder()), TagPayload::Built(camera))?;
+    Ok(true)
 }

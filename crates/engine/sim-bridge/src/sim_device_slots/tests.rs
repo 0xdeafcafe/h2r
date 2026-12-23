@@ -75,8 +75,10 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (ANIM + 0x70, le(0x0070_0070)),
         (ANIM + 0x74, le(0x0074_0074)),
         (ANIM + 0x78, le(0x0078_0078)),
-        (TAG_TABLE, le(TAGS)),
+        (points::TAG_ENTRIES.base, le(TAGS)),
+        (TAGS + 8, le(DEFINITION)),
         (TAGS + ((GRAPH & 0xffff) << 4) + 8, le(DEFINITION)),
+        (TAGS + 0x8000 * 16 + 8, le(DEFINITION)),
     ]
 }
 
@@ -108,6 +110,8 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("no animation block", Scene { manager: 0xffff, ..base() }),
         ("the channel holds the name", Scene { held: 0x1101, ..base() }),
         ("found and started", base()),
+        ("slot zero", Scene { graph: 0, ..base() }),
+        ("unsigned graph slot, stale salt", Scene { graph: 0x3333_8000, ..base() }),
         ("found, not started", Scene { started: 0x2200, ..base() }),
         ("nothing found", Scene { found: 0xffff_0003, ..base() }),
         ("found, the graph dropped", Scene { drops_graph: true, ..base() }),

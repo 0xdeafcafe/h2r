@@ -19,6 +19,7 @@ pub mod l2;
 pub mod limits;
 pub mod nav;
 pub mod records;
+pub(crate) mod seats;
 pub mod slots;
 pub mod stats;
 pub mod store;

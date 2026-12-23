@@ -18,7 +18,7 @@ fn the_part_names_the_bytes_the_update_reads() {
     assert_eq!(at("input_370"), Some(0x370));
     assert_eq!(at("input_374"), Some(0x374));
     assert_eq!(at("input_378"), Some(0x378));
-    assert_eq!(at("hold"), Some(0x38b));
+    assert_eq!(at("gear"), Some(0x38b));
     assert_eq!(at("contact_mean"), Some(0x3fc));
     assert_eq!(at("channels"), Some(0x404));
     assert_eq!(at("indexed"), Some(0x41c));
@@ -84,7 +84,7 @@ fn the_decay_zeroes_the_small_and_scales_the_rest() {
     assert!(v[5].is_nan());
     // Bit 5 of the state goes; the byte at `+38b` is set.
     assert_eq!(r.part_field(VehiclePart::STATE), 0xdf);
-    assert_eq!(r.part_field(VehiclePart::HOLD), 0xff);
+    assert_eq!(r.part_field(VehiclePart::GEAR), 0xff);
     assert_eq!(r.body[0x38b], 0xff);
 }
 
@@ -1137,15 +1137,15 @@ fn a_registered_steps_pose_is_the_words_the_vehicle_pose_reads() {
     assert!(host.calls.is_empty(), "{:?}", host.calls);
     assert_eq!(body.part_field(VehiclePart::STEER), 0.25);
     assert_eq!(body.part_field(VehiclePart::SPEED), 2.0);
-    assert_eq!(body.part_field(VehiclePart::THRUST), 0.5);
-    assert_eq!(body.part_field(VehiclePart::BRAKE), 0.125);
+    assert_eq!(body.part_field(VehiclePart::FRONT_WHEEL_TRAVEL), 0.5);
+    assert_eq!(body.part_field(VehiclePart::BACK_WHEEL_TRAVEL), 0.125);
     assert_eq!(body.part_field(VehiclePart::TREADS), [0.75, 1.5]);
     assert_eq!(body.part_field(VehiclePart::INPUT_358), -0.5);
     assert_eq!(body.part_field(VehiclePart::INPUT_370), 0.375);
     assert_eq!(body.part_field(VehiclePart::INPUT_374), 0.625);
     // The engine's share of the definition's top angular velocity.
     assert_eq!(body.part_field(VehiclePart::INPUT_378), 2.0);
-    assert_eq!(body.part_field(VehiclePart::HOLD), 0);
+    assert_eq!(body.part_field(VehiclePart::GEAR), 0);
     assert_eq!(&body.body[0x368..0x370], [0.75f32.to_le_bytes(), 1.5f32.to_le_bytes()].concat());
     assert_eq!(&body.body[0x398..0x39c], &[0, 0x80, 0xff, 0]);
 }

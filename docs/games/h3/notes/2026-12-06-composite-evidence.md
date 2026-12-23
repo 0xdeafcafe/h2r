@@ -4,7 +4,7 @@ Evidence for [materials.md](../materials.md), "To the screen" and "Exposure". No
 
 ## 2026-12-06
 
-Method. Shaders: the `pixl` tags under `rasterizer\shaders\` of `guardian.map` on the owner's `halo3.iso`, read and disassembled by a Python mirror of `h3_map::shader` and `xenos-ucode` (the disc test `disc_the_postprocess_pixel_shaders_disassemble` in `h3-map` writes the same text to `$H3_POSTPROCESS_UCODE_OUT`; it has not run as Rust). Code: `default.xex` in the Ghidra project `h3` ([ghidra.md](../../../apps/cli/ghidra.md), "Halo 3 executable"), its memory read through the ghidra-cli bridge and disassembled outside Ghidra (much of the code is not disassembled in the project). Function bounds from `.pdata`. Commit: the one that adds this note.
+Method. Shaders: the `pixl` tags under `rasterizer\shaders\` of `guardian.map` on the owner's `halo3.iso`, read and disassembled by a Python mirror of `h3_map::shader` and `xenos-ucode` (the disc test `disc_the_postprocess_pixel_shaders_disassemble` in `h3-map` writes the same text to `$H3_POSTPROCESS_UCODE_OUT`; it has not run as Rust). Code: `default.xex` in the Ghidra project `h3` ([Halo 3 executable](../../../apps/cli/zword.md), "Halo 3 executable"), its memory read through the ghidra-cli bridge and disassembled outside Ghidra (much of the code is not disassembled in the project). Function bounds from `.pdata`. Commit: the one that adds this note.
 
 ### Which shader is which
 

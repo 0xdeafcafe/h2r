@@ -30,7 +30,7 @@ use super::physics_tests::{Rng, fill, put, putf, regs, world};
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check_balanced};
 use guest_layout::entry::{EntryFuture, Regs};
-use sim_objects::vehicle_physics::{f1cd0, f1f80, solve};
+use sim_objects::vehicle_physics::{human_jeep, human_tank, solve};
 
 const BODY: u32 = 0x0064_1000;
 pub(super) const BUF: u32 = 0x0064_8000;
@@ -68,7 +68,7 @@ pub(super) fn solve_world(w: &mut Vec<(u32, Vec<u8>)>, rng: &mut Rng, set: u32, 
     }
     forces_fill(w, rng, set, point_buffer);
     put(w, BODY + 0xb4, 0xe5e5_0001);
-    put(w, solve::addr::COMPONENTS, COMPONENTS);
+    put(w, sim_objects::vehicle_gather::global::COMPONENTS, COMPONENTS);
     put(w, COMPONENTS + 0x44, COMPONENT_DATA);
     put(w, COMPONENT_DATA + 0xa0 + 0x70, HOLDER);
     put(w, HOLDER + 0x40, MOTION);
@@ -103,11 +103,11 @@ pub(super) fn fill_stack(w: &mut Vec<(u32, Vec<u8>)>, rng: &mut Rng, top: u32) {
 /// stubs.
 pub(super) fn solve_stubs(seed: u32) -> Vec<Stub> {
     let mut stubs = vec![
-        Stub::new(solve::addr::ROOT_VELOCITY, 1, 4, 0),
+        Stub::new(solve::callee::ROOT_VELOCITY, 1, 4, 0),
         Stub::new(TRANSFORM, 1, 4, 0),
-        Stub::new(solve::addr::PRODUCT, 0, 0, 0x0070_0400),
-        Stub::new(solve::addr::TRANSPOSE, 0, 0, 0x0070_0123),
-        Stub::new(solve::addr::IMPULSE, 1, 4, 0x0dd0_0001),
+        Stub::new(solve::callee::MATRIX_PRODUCT, 0, 0, 0x0070_0400),
+        Stub::new(solve::callee::MATRIX_TRANSPOSE, 0, 0, 0x0070_0123),
+        Stub::new(solve::callee::APPLY_IMPULSE, 1, 4, 0x0dd0_0001),
     ];
     stubs.extend(forces_stubs(seed));
     stubs
@@ -123,7 +123,7 @@ fn solve_locals(entry: u32) -> (u32, u32) {
 /// The CRT's `fmod`: pops its two operands, answers `st(0)`.
 fn fmod_stub(seed: u32) -> Stub {
     let v = [0.25f32, -0.5, 0.0, 3.0][(seed >> 2) as usize % 4];
-    Stub { st0: Some(f80_from_f32(v)), st_pops: 2, ..Stub::new(f1cd0::addr::FMOD, 0, 0, 0x5555_00aa ^ seed) }
+    Stub { st0: Some(f80_from_f32(v)), st_pops: 2, ..Stub::new(human_tank::callee::FMOD, 0, 0, 0x5555_00aa ^ seed) }
 }
 
 /// The engine, gear and after-step callees both types share.
@@ -131,12 +131,12 @@ fn type_stubs(seed: u32) -> Vec<Stub> {
     let power = [0.7f32, -1.25, 0.0, 2.5][seed as usize % 4];
     let fraction = [0.0f32, 0.5, -0.25, 2.0][(seed >> 3) as usize % 4];
     vec![
-        Stub::new(f1cd0::addr::ENGINE_LOAD, 1, 4, 0x1111_2222 ^ seed),
-        Stub::new(f1cd0::addr::ENGINE, 3, 12, 0xabcd_0000 | (seed & 0xffff)),
-        Stub { xmm0: power.to_bits(), ..Stub::new(f1cd0::addr::GEAR_POWER, 0, 0, 0) },
-        Stub { xmm0: fraction.to_bits(), ..Stub::new(f1cd0::addr::FRACTION, 0, 0, 0) },
-        Stub::new(f1cd0::addr::CONTACTS, 0, 0, 0),
-        Stub::new(f1cd0::addr::AFTER, 0, 0, 0x7777_0000 | seed),
+        Stub::new(human_tank::callee::ENGINE_LOAD, 1, 4, 0x1111_2222 ^ seed),
+        Stub::new(human_tank::callee::ENGINE_GEARS, 3, 12, 0xabcd_0000 | (seed & 0xffff)),
+        Stub { xmm0: power.to_bits(), ..Stub::new(human_tank::callee::GEAR_POWER, 0, 0, 0) },
+        Stub { xmm0: fraction.to_bits(), ..Stub::new(human_tank::callee::SOLVER_FRACTION, 0, 0, 0) },
+        Stub::new(human_tank::callee::CONTACT_SUMMARY, 0, 0, 0),
+        Stub::new(human_tank::callee::AFTER_STEP, 0, 0, 0x7777_0000 | seed),
         fmod_stub(seed),
     ]
 }
@@ -146,7 +146,7 @@ fn type_stubs(seed: u32) -> Vec<Stub> {
 fn type_world(seed: u32, top: u32) -> (Vec<(u32, Vec<u8>)>, Rng) {
     let mut w = world(seed, 0x300);
     let mut rng = Rng(seed.wrapping_mul(0x27d4_eb2d) | 1);
-    putf(&mut w, f1f80::addr::K_HALF, 0.5);
+    putf(&mut w, human_jeep::global::HALF, 0.5);
     let gear = [0xffu8, 0, 2, 0xfe][(rng.next() >> 3) as usize % 4];
     w.push((BODY + 0x38b, vec![gear]));
     let engine = [0u8, 1, 30, 200][(rng.next() >> 3) as usize % 4];
@@ -169,9 +169,9 @@ fn solve_fn(cx: Cx) -> EntryFuture {
 }
 
 #[test]
-fn the_typed_f1cd0_matches_the_lifted_one() {
+fn the_typed_human_tank_matches_the_lifted_one() {
     for seed in 1..=400 {
-        let a = STACK - f1cd0::FRAME_BYTES;
+        let a = STACK - human_tank::FRAME_BYTES;
         let (mut w, mut rng) = type_world(seed, STACK);
         // The locals hold whatever was there: random, on both sides.
         fill(&mut w, a + 0xc, 0x10, &mut rng);
@@ -205,9 +205,9 @@ fn the_typed_f1cd0_matches_the_lifted_one() {
 }
 
 #[test]
-fn the_typed_f1f80_matches_the_lifted_one() {
+fn the_typed_human_jeep_matches_the_lifted_one() {
     for seed in 1..=400 {
-        let a = STACK - f1f80::FRAME_BYTES;
+        let a = STACK - human_jeep::FRAME_BYTES;
         let (mut w, mut rng) = type_world(seed, STACK);
         fill(&mut w, a + 0x10, 0x30, &mut rng);
         let solver = a - 0x18;
@@ -216,9 +216,9 @@ fn the_typed_f1f80_matches_the_lifted_one() {
         let mut stubs = type_stubs(seed);
         stubs.extend(solve_stubs(seed));
         stubs.extend([
-            Stub::new(f1f80::addr::BEFORE, 0, 0, 0),
-            Stub::new(f1f80::addr::MATRIX, 0, 0, 0),
-            Stub::new(f1f80::addr::COMPOSE, 1, 4, 0),
+            Stub::new(human_jeep::callee::PRE_STEP, 0, 0, 0),
+            Stub::new(human_jeep::callee::QUATERNION_TO_MATRIX, 0, 0, 0),
+            Stub::new(human_jeep::callee::MATRIX_MULTIPLY, 1, 4, 0),
         ]);
         let case = Case {
             point: points::VEHICLE_WHEEL_UPDATE.base,

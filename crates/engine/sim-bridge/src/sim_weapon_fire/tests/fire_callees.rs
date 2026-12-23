@@ -6,9 +6,10 @@
 
 use super::*;
 use sim_objects::damage::guest::ONE;
-use sim_objects::weapon_fire::owner::{CLOCK, NOTIFY_FEEDBACK, OWNER_LOOKUP, PLAYERS, NOTIFY_SEAT_OF, SEATS};
-use sim_objects::weapon_fire::states::{START_EFFECT, TRIGGER_NOTICE};
-use sim_objects::weapon_fire::triggers::RATE_RECORD;
+use sim_objects::weapon_fire::owner::callee::{NOTIFY_FEEDBACK, NOTIFY_SEAT_OF, OWNER_LOOKUP};
+use sim_objects::weapon_fire::owner::global::{CLOCK, PLAYERS, SEATS};
+use sim_objects::weapon_fire::states::callee::{START_EFFECT, TRIGGER_NOTICE};
+use sim_objects::weapon_fire::triggers::global::RATE_RECORD;
 
 const OUT: u32 = 0x0062_9000;
 const CLOCK_RECORD: u32 = 0x0062_9100;

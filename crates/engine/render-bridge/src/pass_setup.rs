@@ -16,14 +16,14 @@ use std::sync::Arc;
 
 use guest_layout::entry::{Cx, EntryError, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::tag_data_raw;
+use sim_tags::generated::layout::{Vrtx, VrtxPrograms};
 
 use crate::device_state;
 use crate::native_targets::{self, Arm, Host, unhandled};
 
 pub const GUEST_CALLS: &[u32] = &[guest_layout::points::VERTEX_DECLARATION_BUILD.base];
 
-/// The tag table (16 bytes an entry, the data at `+8`).
-pub const TAGS: u32 = 0x004e_3b44;
 /// The combiner block (`D3DPIXELSHADERDEF`, 60 words; `native_render::hud::COMBINER`).
 pub const COMBINER: u32 = 0x0048_4f68;
 /// Halo's render-state cache, a word per state (`0x000222d0`).
@@ -35,6 +35,7 @@ pub const BLOCK: u32 = 0x0051_f0f0;
 /// The built-in programs' table for program -1 (20 bytes a kind, the
 /// function at `+0`).
 pub const BUILT_IN: u32 = 0x0046_70ec;
+const BUILT_IN_STRIDE: u32 = 20;
 
 pub static COMBINER_SET: Arm = Arm::new("combiner_set");
 pub static PROGRAM_LOAD: Arm = Arm::new("vertex_program_load");
@@ -62,27 +63,6 @@ pub(crate) fn device(made: bool) -> Result<(), Cause> {
     if made { Ok(()) } else { Err("device") }
 }
 
-/// Tag `index`'s data (`[[TAGS] + (index & 0xffff) * 16 + 8]`).
-fn tag_data(mem: &dyn GuestMemory, index: u32) -> Result<u32, Cause> {
-    word(
-        mem,
-        word(mem, TAGS)?
-            .wrapping_add((index & 0xffff) << 4)
-            .wrapping_add(8),
-    )
-}
-
-/// `0x00137550(eax tag, cx element)`: the bitmap tag's element (`+0x48`,
-/// `0x74` bytes each, `+0x44` of them), 0 when out of range or no tag.
-pub fn bitmap_element(mem: &dyn GuestMemory, tag: u32, element: i16) -> Result<u32, Cause> {
-    let data = tag_data(mem, tag)?;
-    if data == 0 || element < 0 || i32::from(element) >= word(mem, data.wrapping_add(0x44))? as i32
-    {
-        return Ok(0);
-    }
-    Ok(word(mem, data.wrapping_add(0x48))?.wrapping_add(0x74 * element as u32))
-}
-
 /// `0x0001ccf0` with EDX `definition`: the combiner set (0: none).
 pub fn combiner(mem: &mut dyn GuestMemory, host: &dyn Host, definition: u32) -> Result<(), Cause> {
     device(host.pixel_shader(mem, definition))
@@ -106,14 +86,16 @@ pub fn render_state(
     put(mem, device_state::render_state(state), value)
 }
 
-/// `0x0001c2e0`'s function word for `program` of `kind`.
+/// `0x0001c2e0`'s function word for `program` of `kind`. The guest
+/// indexes the live array without checking the group, salt or count.
 pub fn program_function(mem: &dyn GuestMemory, program: u32, kind: u32) -> Result<u32, Cause> {
     if program == u32::MAX {
-        return word(mem, BUILT_IN.wrapping_add(20u32.wrapping_mul(kind)));
+        return word(mem, BUILT_IN.wrapping_add(BUILT_IN_STRIDE.wrapping_mul(kind)));
     }
-    let entry = word(mem, tag_data(mem, program)?.wrapping_add(8))?
-        .wrapping_add(0x1c_u32.wrapping_mul(kind));
-    word(mem, entry.wrapping_add(0x10))
+    let shader = Vrtx::at(tag_data_raw(mem, program).map_err(unread)?);
+    let programs = word(mem, shader.addr_of(Vrtx::PROGRAMS))?;
+    let entry = VrtxPrograms::at(programs.wrapping_add(VrtxPrograms::SIZE.wrapping_mul(kind)));
+    word(mem, entry.addr_of(VrtxPrograms::COMPILED_SHADER))
 }
 
 /// `0x0001c590(eax program, esi block, kind)`: unless the block holds
@@ -322,10 +304,14 @@ pub fn place(b: &mut hooks::Builder<'_>) {
 }
 
 #[cfg(test)]
+mod retail;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Mutex;
 
     use guest_layout::memory::FlatMemory;
+    use guest_layout::tags::TAG_ENTRIES_GLOBAL as TAGS;
 
     use super::*;
     use crate::native_targets::Bind;
@@ -382,6 +368,10 @@ mod tests {
         }
     }
 
+    pub(super) fn bitmap_element(mem: &dyn GuestMemory, tag: u32, index: i16) -> Result<u32, Cause> {
+        scene_extract::tags::bitmap_element(&|at| mem.u32(at).ok(), tag, index).ok_or("unread")
+    }
+
     fn mem() -> FlatMemory {
         let mut m = FlatMemory::new(0x0040_0000, 0x0030_0000);
         // Headers for the simple states, the tag table with tag 2's data.
@@ -405,6 +395,58 @@ mod tests {
         assert_eq!(bitmap_element(&m, 2, 1).unwrap(), 0x0062_0074);
         assert_eq!(bitmap_element(&m, 2, 2).unwrap(), 0);
         assert_eq!(bitmap_element(&m, 2, -1).unwrap(), 0);
+    }
+
+    #[test]
+    fn bitmap_rejects_an_element_only_after_reading_the_slot() {
+        let mut m = mem();
+        let slot = 0x0060_0028;
+        let end = m.base + m.bytes.len() as u32;
+        // A null root or negative element skips even the count read.
+        m.set_u32(slot, 0).unwrap();
+        assert_eq!(bitmap_element(&m, 2, 0), Ok(0));
+        m.set_u32(slot, end - 0x44).unwrap();
+        assert_eq!(bitmap_element(&m, 2, -1), Ok(0));
+        assert_eq!(bitmap_element(&m, 2, 0), Err("unread"));
+
+        // The signed count is the last readable word before the array pointer.
+        m.set_u32(slot, end - 0x48).unwrap();
+        m.set_u32(end - 4, (-2i32) as u32).unwrap();
+        assert_eq!(bitmap_element(&m, 2, 0), Ok(0));
+        m.set_u32(end - 4, 1).unwrap();
+        assert_eq!(bitmap_element(&m, 2, 0), Err("unread"));
+        m.set_u32(0x004e_3b44, end).unwrap();
+        assert_eq!(bitmap_element(&m, 2, -1), Err("unread"));
+    }
+
+    #[test]
+    fn only_a_program_treats_the_all_ones_datum_as_built_in() {
+        let mut m = mem();
+        m.set_u32(0x006f_fff8, 0x0061_0000).unwrap(); // unsigned slot 0xffff
+        m.set_u32(0x0061_0044, 1).unwrap();
+        m.set_u32(0x0061_0048, 0x0062_0000).unwrap();
+        assert_eq!(bitmap_element(&m, u32::MAX, 0), Ok(0x0062_0000));
+
+        m.set_u32(0x0061_0008, 0x0063_0000).unwrap();
+        m.set_u32(0x0062_fff4, 0xabc).unwrap(); // kind -1, stride 0x1c, function +0x10
+        assert_eq!(program_function(&m, 0x1234_ffff, u32::MAX), Ok(0xabc));
+        let mut builtin = FlatMemory::new(0x0046_70d8, 4); // kind -1, stride 0x14
+        builtin.set_u32(0x0046_70d8, 0xdef).unwrap();
+        assert_eq!(program_function(&builtin, u32::MAX, u32::MAX), Ok(0xdef));
+        assert_eq!(program_function(&builtin, 0x1234_ffff, u32::MAX), Err("unread"));
+    }
+
+    #[test]
+    fn tag_slot_fields_and_elements_wrap_in_the_guest_address_space() {
+        let mut m = FlatMemory::new(0, 0x004e_3b48);
+        m.set_u32(0x004e_3b44, 0xffff_fff0).unwrap();
+        m.set_u32(0x18, 0xffff_fffc).unwrap(); // slot 2, data at +8
+        m.set_u32(0x40, 2).unwrap();
+        m.set_u32(0x44, 0xffff_fff0).unwrap();
+        assert_eq!(bitmap_element(&m, 0xabcd_0002, 1), Ok(0x64));
+        m.set_u32(4, 0xffff_fff0).unwrap();
+        m.set_u32(0x1c, 0xfee).unwrap();
+        assert_eq!(program_function(&m, 0xabcd_0002, 1), Ok(0xfee));
     }
 
     #[test]

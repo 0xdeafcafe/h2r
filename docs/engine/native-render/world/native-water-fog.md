@@ -1,7 +1,7 @@
 # Native renderer stage 4b: water, fog and camouflage
 
 Status: Partly built. The native renderer draws planar fog (layer 16), the water edge blend (layer 6), active camouflage (layers 18 and 19) and holograms (layer 21). Parity with D3D remains unverified.
-Code: `crates/engine/render-bridge/src/native_fog.rs`, `native_water.rs`, `native_layers.rs`, `crates/extensions/game-render/src/native_fog_glue.rs`, `native_water_glue.rs`, `native_layers_glue.rs`, `native_objects_glue.rs`, `crates/engine/native-render/src/fog.rs`, `fog_gpu.rs`, `water_gpu.rs`, `object_program_gpu.rs`, `crates/engine/scene-extract/src/layout/world_layers.rs` (`sorted_site`). Tests: `crates/engine/render-bridge/tests/native_fog.rs`, the unit tests of `render_bridge::native_layers`, `native_render::object_program` and `object_program_gpu`, `scene_extract::layout::world_layers`.
+Code: `crates/engine/render-bridge/src/native_fog.rs`, `native_water.rs`, `native_layers.rs`, `crates/extensions/game-render/src/native_fog_glue.rs`, `native_water_glue.rs`, `native_layers_glue.rs`, `native_objects_glue.rs`, `crates/engine/native-render/src/fog.rs`, `fog_gpu.rs`, `water_gpu.rs`, `object_program_gpu.rs`, `crates/engine/scene-extract/src/layout/world_layers.rs` (`sorted_site`). Tests: `crates/engine/render-bridge/tests/native_fog.rs`, the unit tests of `native_render::fog`, `render_bridge::native_layers`, `native_render::object_program` and `object_program_gpu`, `scene_extract::layout::world_layers`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 Part of [native-renderer.md](../native-renderer.md).
@@ -10,7 +10,7 @@ Part of [native-renderer.md](../native-renderer.md).
 |---|---|---|---|
 | 16 | planar fog | `one_frame::late::draw` after lights | `native_fog` over the world's loaded BSP |
 | (before 16) | planar fog screen quad, `0x00025d50` | `one_frame::late::draw` after the sky | `native_fog_quad` ([retire-d3d-fog-quad.md](../../../graphics/retire-d3d-fog-quad.md)) |
-| 6 | water edge blend | `one_frame::late::draw` after fog | `native_water`, inside the setup wrapper's window |
+| 6 | water edge blend | `one_frame::late::draw` after fog | `native_water` before `water_end::draw_scene` |
 | 15 | pool surfaces | `one_frame::late::draw` | the world's layer-15 set |
 | 18, 19 | active camouflage | `one_frame` | the object stage (`object_program_gpu`) |
 | 21 | hologram | `one_frame` | the object stage (`object_program_gpu`) |
@@ -78,9 +78,11 @@ The world's layer 3 (`look::selected_bsp_pass_sampled`) binds 18 as the rasteriz
 
 Id 20 is target `0x16`, the refraction target: the sorted handler's `0x000352e0(0x16, 1)` downsamples the bound colour into it before the layer-15 draws, and the layer-15 stage makes that copy itself (`native_layers_glue::frame::draw` pushes a `FrameOp::Copy` of the bound colour into `Game(0x16)` before the stage whenever its parts sample the id; the frame graph draws a copy between colours of two sizes as the whole source filtered onto the whole target, `frame_graph::targets::Targets::copy`, `copy_scales`), so the target's content does not depend on the guest's table holding it live. A world layer's pass that samples a render target stays an engine stage (`fog_gpu::Selection::targets`); `native_layers_glue::LayerViewPass::samples` names the frame graph's target for each id (`native_ocean_glue::sampled_targets`, the same lookup as the ocean's 19 and 20), and each view's draw gives `FogSet::supply` the sampled levels, which builds the passes' texture groups before the packets are made (`GpuWorld::layer_draws_from`, `culled_layer_draws`). An id the table holds no live entry for falls back to the frame graph's own target when the stage supplies it (`native_layers_glue::frame::supplied_views`): the refraction target, which the boot table shapes (`frame_graph::targets::game`) and the layer's copy fills, so a map whose water definitions draw no ocean (a null shader: Ivory Tower's single definition) still renders its pool. Every other id with no live entry stays a gap, logged once, and its parts draw nothing.
 
-The fog and water loaders resolve the rasterizer bitmap from the globals tag (`fog_gpu::Selection::rasterizer`, `look::rasterizer_image`) and sample it as an ordinary bitmap stage. A pass sampling a target the native side has no copy of stays on the D3D path.
+The fog and water loaders resolve the rasterizer bitmap from the globals tag (`fog_gpu::Selection::rasterizer`, `look::rasterizer_image`) and sample it as an ordinary bitmap stage. A pass that requires an unavailable target copy cannot draw.
 
-The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) resolves 14, 15 and 1 the same way (`ShaderLibrary::rasterizer_datum`, `fog_gpu::Selection::normalization`). Each stage compiles with its image's own shape (`stage_images::layered_dimension`, `FogProgram::compile_with_dims`): a cube or volume is decoded whole into `LayersView::layered` and bound as one (`FogSet::with_layered`, the layer-3 binding of `program::material_gpu`). A pass whose bitmap frame animates compiles at clock 0 with every image of the frame stage decoded (`FogPass::frames`); each draw binds the image its sampled frame selects (`LayerConstants::frames`, `layer_pass::frame_image`), one texture group per choice, at most `fog_gpu::MAX_FRAME_GROUPS`. A pass that also samples a per-view engine texture (`fog_gpu::engine_stages`) has its groups made per view by `FogSet::supply`, one per choice of frame images with the view's texture bound beside them (`Gpu::textures_supplied_framed`). What the load still refuses, a boot panic in `one_frame` when a visible part has it:
+The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) resolves 14, 15 and 1 the same way (`ShaderLibrary::rasterizer_datum`, `fog_gpu::Selection::normalization`). Each stage compiles with its image's own shape (`stage_images::layered_dimension`, `FogProgram::compile_with_dims`): a cube or volume is decoded whole into `LayersView::layered` and bound as one (`FogSet::with_layered`, the layer-3 binding of `program::material_gpu`).
+
+A pass whose bitmap frame animates compiles at clock 0 with every image of the frame stage decoded (`FogPass::frames`); each draw binds the image its sampled frame selects (`LayerConstants::frames`, `layer_pass::frame_image`), one texture group per choice, at most `fog_gpu::MAX_FRAME_GROUPS`. A pass that also samples a per-view engine texture (`fog_gpu::engine_stages`) has its groups made per view by `FogSet::supply`, one per choice of frame images with the view's texture bound beside them (`Gpu::textures_supplied_framed`). What the load still refuses, a boot panic in `one_frame` when a visible part has it:
 
 | Refusal (`FogRefusal`) | Cause |
 |---|---|
@@ -94,7 +96,7 @@ The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) 
 | `State` | blend or depth left to the previous draw |
 | `Compile: per-draw engine inputs` | inputs evaluated per draw (lighting, object functions) |
 
-The fog pass draws before layer 6 and touches no target but the bound one. The water edge blend reads the alpha of the bound target (the teardown clears it after), so its native pass runs inside the wrapper's window, before `0x0003c3c0`'s clear. The pass is issued at the next D3D entry, and the teardown's clear is an entry.
+The fog pass draws before layer 6 on the bound target. The water edge blend reads the target's alpha before the water end clears it.
 
 **Viewport and scissor.** The water edge blend and planar fog use the active player's physical viewport as their scissor. The water scene copy covers its entire colour attachment, so a shader can address the copy with the same coordinates as the source. The packet path and the direct encoder use the same viewport edges at fractional raster scales.
 
@@ -103,6 +105,8 @@ The fog pass draws before layer 6 and touches no target but the bound one. The w
 Code: `engine::fog_layers` (`update`, `FogLayers`, `compose`), called from `render_bridge::one_frame::game::scene_setup`; read by `engine::fog_fans`. Tests: `crates/engine/engine/src/fog_layers/tests.rs`.
 
 The second fog draws four drifting copies of the fog patch's bitmap ([retire-d3d-fog-fans.md](../../../graphics/retire-d3d-fog-fans.md)). Each view setup advances them: the original's `0x00027aa0`, reached through `0x00025a10` from the setup `0x000132d0`. `fog_layers::update` is that function. It does nothing while the fog tag (`[0x004857b8]`) is unset.
+
+`fog_layers::update` reads the `Fpch` controls and the referenced `Bitm` image count through the same tag table. At draw time, `fog_fans::layers_bitmap` resolves the current bitmap binding.
 
 | Step | What |
 |---|---|
@@ -117,22 +121,17 @@ The state is `FogLayers`, not guest memory: the words `0x004b9a00..0x004b9d9f` a
 
 ### Planar fog
 
-Code: `feature::native_fog`, `boot::native_fog_glue`, `native_render::fog` and `fog_gpu`. It is the most self-contained of the four stages: the same geometry the native world already loaded, drawn with each material's own translated layer-16 pass.
+The game view calls `native_fog::draw_view` when the view has visible clusters or placements and `fog::layer_draws` allows fog. The host draws the same geometry the native world loaded, using each material's translated layer-16 passes.
 
 ```mermaid
 flowchart TD
-  A[layer 16 draw, caller 0x0002c0e9, gate holds] --> B{BSP item or display-only cluster}
-  B -- no --> Z[guest draws]
-  B -- yes --> C[host previews the list]
-  C --> D[fog written into the frame step's scene; pass built from the scene copy]
-  D --> E{reservation ok, same map and BSP current}
-  E -- no --> Z
-  E -- yes --> F[apply mask edits, commit]
-  F --> G[range hook offers each range at its draw position]
-  G --> H[next layer draw: bits restored]
+  A[Visible clusters and placements] --> B[Select loaded fog parts in map order]
+  B --> C{Any parts?}
+  C -- no --> D[No fog stage]
+  C -- yes --> E[Resolve material fog words over device state]
+  E --> F[Record parts and materials in the frame scene]
+  F --> G[Push FogViewPass at AfterLights]
 ```
-
-At guest admission, `GpuWorld::prewarm_fog` and `prewarm_water` request the pipelines for the bound colour and depth formats. D3D keeps the layer while its programs compile. Once the formats are ready, later views use the cached pipelines with their own uniforms and sampled textures.
 
 #### The look
 
@@ -145,7 +144,7 @@ At guest admission, `GpuWorld::prewarm_fog` and `prewarm_water` request the pipe
 | Engine-driven states from a source other than the instance's scalar 21, or a driven fog colour with the fog on (`engine_states::apply_static`) | refused |
 | A definition without its own final combiner (D3D builds one from the fog and specular states), BRDF and `dot_rflct_spec_const` modes, bump-env stages without the structure's upload, border addressing | refused |
 | The fog register | not refused: the pass supplies it |
-| A pass that leaves blend to the previous draw while writing colour, or inherits depth writes while depth is enabled | stays on D3D |
+| A pass that leaves blend to the previous draw while writing colour, or inherits depth writes while depth is enabled | refused |
 
 The pipeline state must be the implementation's own (`pass_state`'s rule; the fog words decode to no pipeline state). `CULLMODE` is the exception, below.
 
@@ -159,7 +158,7 @@ In deltatowers, cyclotron, mainmenu and lockout, implementation 2 of the planar 
 | strength | `MATERIAL + 0x90` |
 | fade | `FADE` |
 
-The two weights are `(1 - fade) * strength` and `fade * strength` (`scene_extract::layout::layer_inputs`). The host samples these at the layer call for both guest-list replacements and display-only draws.
+The two weights are `(1 - fade) * strength` and `fade * strength` (`scene_extract::layout::layer_inputs`). The host reads the planar inputs once per view and samples the bindings for each selected material that uses them.
 
 Each pass applies its binding's transform, half-range packing and channel mask to the combiner bank and slot named by the material. The program takes its plane and camera calculations from the device's vertex constants. Each target copy uses its own projection for position. The display's horizontal projection scale does not multiply the weights.
 
@@ -173,9 +172,9 @@ Each pass applies its binding's transform, half-range packing and channel mask t
 | bit 7 set, bit 8 clear | 2 with the planar gate, 0 without it |
 | both set | 1 without the gate, none with it |
 
-The gate (`fog::planar_gate`) is `[0x004ba004]` non-zero with both fog bytes (`0x00485a75`, `0x00485a76`) clear. The skip (`fog::clear_fog`) computes the same from the record and carries it on `FogItem`. A structure or object record with no entry keeps its mask and contributes no draw.
+The retail planar gate (`fog::planar_gate`) opens when the byte at `0x004ba004` is nonzero and both fog bytes (`0x00485a75`, `0x00485a76`) are clear. It controls the retail implementation choice. The separate view gate (`fog::layer_draws`) decides whether to draw fog at all.
 
-The load compiles implementation 2 (`native_fog_glue::LOADED_IMPLEMENTATION`, the gate's) for every pass that has more than one (`fog_gpu::layer_passes_selected`). A pass with one draws it whatever the item binds. `FogView::draws` accepts an item of a material with a choice only when its record binds 2, so a view with a fog byte set (the gate shut: implementations 0 and 1) stays on D3D.
+The native loader compiles implementation 2 (`native_fog_glue::LOADED_IMPLEMENTATION`) for passes with a choice and the sole implementation for other passes (`fog_gpu::layer_passes_selected`). It uses that selection for every visible part of the material.
 
 #### The cull
 
@@ -193,33 +192,17 @@ The set walks its packets in draw order: items in the order given (layer 15's so
 
 #### The fog state
 
-`fog_gpu::FogWords`: the effective fog unit of a draw is the implementation's own render states overlaid on the device's (`d3d::nv2a::d3d_fog` over `D3DRS_FOGENABLE`, `FOGCOLOR`, `FOGTABLEMODE`, `FOGSTART`, `FOGEND`, `FOGDENSITY`, `RANGEFOGENABLE`, read from the guest's render-state shadow, `native_fog_glue::device_fog_words`, as `native_targets_glue::stencil_state` reads the stencil). The glue resolves it at the layer-16 call and fills the programs' `PixelUniforms::fog` and `fog_color`. Unreadable, the view stays on the D3D path.
+`fog_gpu::FogWords`: the effective fog unit of a draw is the implementation's own render states overlaid on the device's (`d3d::nv2a::d3d_fog` over `D3DRS_FOGENABLE`, `FOGCOLOR`, `FOGTABLEMODE`, `FOGSTART`, `FOGEND`, `FOGDENSITY`, `RANGEFOGENABLE`, read from the guest's render-state shadow, `native_fog_glue::device_fog_words`, as `native_targets_glue::stencil_state` reads the stencil). The glue resolves it at the layer-16 call and fills the programs' `PixelUniforms::fog` and `fog_color`. If neither the material nor the device supplies a required word, `native_fog_glue::scene_layer` panics with the layer and material.
 
-The vertex side needs nothing: the pass's own program writes `oFog` as the D3D path's does (the translated module is the D3D path's, text for text). The constants check is the world's. A constant outside the view's `c[0..18]`, the instance's, `c[50..52]` and `c[172]` keeps the material on D3D, and uploads by `0x25d50` outside that set show as these refusals.
-
-#### The skip
-
-`feature::native_fog` is one context-only observer before `LAYER_DRAW`, after the world's. It restores the last skip. Then, when all of these hold, it asks the host:
-
-- the current layer is 16;
-- the caller is the late passes' call (`[esp] == 0x0002c0e9`);
-- the layer-draw's own gate holds (`[0x0048574c] == 3` or a fog byte set);
-- a BSP item or a display-only cluster is available.
-
-For a guest-list replacement the host plans the skip over a preview, writes the view's fog into the frame step's scene and builds the pass from the scene's copy (framescene.md, slice 5). It reserves the pass (a scene stage the render thread prepares and records when it takes them, else through the ordered handoff, recording on every copy before anything is surrendered), checks that the same map and BSP load is current, applies the mask edits and commits.
-
-- The fog and water mask walk surrenders a list only when the stage can draw every entry. A mixed list keeps all its masks for the guest sort.
-- The native range hook offers each supported geometry range, including selected subparts, at its original draw position, after the handler commits its state.
-- The first-person call returning to `0x00040289` ordinarily begins layer 2 (`0x00040276`). It can supply an indexed fog range when both the live handler argument and current layer identify 16 and the emitter and entry-loop returns match.
-- A refused range continues through its guest draw. The hook restores a surrendered list's bits at the next layer draw.
-- A placement's part draws with its pass's rigid classification (the `vrtx` tag's classification 1, the model rows `c[50..52]` at its slot's dynamic offset, as its layer 3 does). A material whose rigid program does not compile, or whose placement's rows did not read, keeps those parts on the D3D path (by count in the load's log).
-- Objects' layer-16 items are never cleared: their fog is stage 2's.
+The vertex side needs nothing: the pass's own program writes `oFog` as the D3D path's does (the translated module is the D3D path's, text for text). The constants check is the world's. A constant outside the view's `c[0..18]`, the instance's, `c[50..52]` and `c[172]` excludes the material from the native pass, and uploads by `0x25d50` outside that set show as these refusals.
 
 #### The draw
 
-`fog_gpu::FogSet`, `GpuWorld::encode_fog`: the world's parts selected by the mask preview, in list order, each with its layer-16 passes blended over the loaded depth with the pass's own `PassState`. The 03a fog passes are `ZFUNC` equal without depth writes, so they use the depth the world's native pass already wrote bit for bit.
+Fog and water share `native_fog_glue::scene_parts` and `scene_layer`. The first filters the loaded parts by visible cluster or placement in map order. The second records the parts and resolved material words for the view key through `scene_step::record_late`. Objects draw through the object stage.
 
-The load line names the materials that stayed on D3D and why. Every 1,800 layer-16 views a line gives the skip counts.
+`FogViewPass::record` calls `GpuWorld::fog_draws` with that selection. A placement uses its rigid program and the model rows `c[50..52]` at its slot's dynamic offset. Each layer-16 pass blends over the loaded depth with its own `PassState`. The 03a fog passes test for equal depth without writing depth, so they depend on the exact depth the world pass wrote.
+
+`scene_fog_views`, `scene_fog_drawn` and `scene_fog_parts` count recorded views, submitted stages and their parts.
 
 ### Water and the rest
 
@@ -233,26 +216,15 @@ A pool's pass samples the refraction target as engine texture 20; the layer-15 s
 
 #### The water edge blend, drawn natively (layer 6)
 
-`one_frame::late::draw` runs the water stage after the fog, gated by the water branch's own gate (bit 4 of `0x004b9fe0` clear). The reservation drains the setup wrapper's pushes before the native draw.
-
-```mermaid
-sequenceDiagram
-  participant W as water setup wrapper
-  participant N as native water stage
-  participant T as water end 0x0003c3c0 (Rust)
-  W->>N: layer 6 observer reserves the pass
-  N->>T: layer 6 drawn
-  T-->>T: gates: return, no work
-  Note over T: an ocean to draw: its steps (water_end::ocean)
-```
+`one_frame::late::draw` runs the water stage after fog when the view has visible clusters or placements and bit 4 of `0x004b9fe0` is clear. It calls `water_end::draw_scene` with a flag indicating whether the view lacks water edge parts.
 
 The water end after it is Rust (`render_bridge::water_end`, [retire-d3d-display.md](../../render-bridge/display.md#the-water-end)). Its gates return with no work; the ocean is `water_end::ocean`: its alpha clear `0x0003c515` through `native_targets::cut_clear`, its grid, gates, first copy and texture stamps Rust, and its layer-3 pass compiled from the map and drawn natively over the grid's quads (`frame_scene::late::Ocean`, `native_render::ocean_gpu`, `native_ocean_glue`). Its reflection `0x0003bd00` is Rust too: the sky replayed into target `0x15` from the mirrored camera. A step it cannot make panics, `water ocean: <cause>`.
 
 **Halo 3 materials.** The edge path reads Halo 2 `shad` templates, so a BSP's Halo 1 and Halo 3 materials (`h1_looks`, `h3_looks` in `native_world_glue`) are never given to it (`native_water_glue::load`'s `foreign`): Halo 3 water draws through `h3_render::water`, and the world's summary line counts those materials as native ("N of them drawn by the Halo 1/3 renderers").
 
-**Layer-6 counters.** `scene_water_views`, `scene_water_drawn`, `scene_water_parts` and `native_water_walk_*` count only layer 6 and its composite, which Old Mombasa and Zanzibar use. They stay zero on Delta Towers, which has no layer-6 edge materials. Its `tower_pool` surfaces are drawn with the world's layer-15 set (above). Its bay's open water is the BSP water definition's ocean grid (`water_ocean`), which the water end's ocean draws (`water_end::ocean`). That grid is attached to the camera; its width in a wide window is in [high-resolution.md](../post/high-resolution.md#widescreen-projection).
+**Layer-6 counters.** `scene_water_views`, `scene_water_drawn` and `scene_water_parts` count recorded views, submitted stages and their parts for the water edge blend on maps such as Old Mombasa and Zanzibar. They stay zero on Delta Towers, which has no layer-6 edge materials. Its `tower_pool` surfaces are drawn with the world's layer-15 set (above). Its bay's open water is the BSP water definition's ocean grid (`water_ocean`), which the water end's ocean draws (`water_end::ocean`). That grid is attached to the camera; its width in a wide window is in [high-resolution.md](../post/high-resolution.md#widescreen-projection).
 
-**Parts.** Layer 6 draws the kind-4 transparent parts of clusters and placements. A placement uses its own model rows at the rigid program's dynamic uniform offset. Each pass must compile the rigid classification and the part must supply every vertex input it reads. Missing rows, streams or rigid programs leave the placement on the guest path. The look is the material's own layer-6 pass (`fog_gpu::supplied_layer_passes`), accepted by the fog layer's rule: the states the implementation sets itself, a final combiner of its own, no device-state texture modes.
+**Parts.** Layer 6 draws the kind-4 transparent parts of clusters and placements. A placement uses its own model rows at the rigid program's dynamic uniform offset. Each pass must compile the rigid classification and the part must supply every vertex input it reads. Missing rows, streams or rigid programs exclude the placement from the water edge blend. The look is the material's own layer-6 pass (`fog_gpu::supplied_layer_passes`), accepted by the fog layer's rule: the states the implementation sets itself, a final combiner of its own, no device-state texture modes.
 
 #### Water counts
 
@@ -293,9 +265,8 @@ Every layer goes through the layer begin `0x00044370`, the layer draw `0x0004455
 
 #### Layers 18, 19 and 21
 
-`one_frame` draws them (`scene_extract::layout::world_layers::sorted_site` names the handler from the layer draw's return). The items are object records only and draw from the scene's resident models, with the plan, skip and restore of the other object layers (framescene.md, slice 4).
+`one_frame` draws the object records from the scene's resident models. The view owns their layer order and render targets.
 
-- The bit goes back at the next layer draw only on an item that still holds the mask, shader and argument it left. Layer 18, 19 or 21 can be the handler's last taken layer, and the next entry's handler rebuilds the same items.
 - The begin runs before the layer draw, so the stage's pass draws on what it bound: the view's target for 18 and 21, render target 3 for 19.
 - A hologram item always draws the shader its record names, a camouflage item when the record's `+0` bit 15 is set. Either way the item's shader is the one its passes are looked up by.
 
@@ -309,14 +280,13 @@ Every layer goes through the layer begin `0x00044370`, the layer draw `0x0004455
 ## Rules and limits
 
 - The fog pass applies the layer draw's own gate (`[0x0048574c] == 3` or a fog byte set); otherwise it would fog views the game left clear.
-- Objects retain their layer-16 mask. In a mixed list, range admission uses the shader, geometry and texture bindings established by the sorted guest handler. A range that cannot sample its bound textures safely stays on the guest path.
-- Any engine texture id that is run-time chosen, the light's, a rasterizer bitmap other than 14 and 15 (which resolve) or a cleared stage refuses the material at load (`FogRefusal::Unsupplied`). The load line names the materials left on D3D and why, and every 1,800 layer-16 views a line gives the skip counts.
+- The fog and water stages only select loaded BSP parts. The load log lists materials and placements excluded from the compiled set and gives the reasons.
 - The retail camouflage handler submits layers 18 and 19 (returns `0x00042015` and `0x0004205f`), and the retail hologram handler submits layer 21 (`0x00042721`). Forge also submits layer 21 for its spawn and held-object records after the view's transparent geometry. These records use the same scene copy and compiled object programs. See [How Forge things look](../../../extensions/forge/forge-editing.md#how-forge-things-look).
 - A refused item (such as a fade byte while the device's stipple is on, a missing resident model or a shader that cannot compile) leaves that item and the remaining items to the guest dispatcher. Its resolved indexed ranges can still submit natively with the live material and stipple state.
 
 ## Not verified
 
-- The meaning of the render record's `+0` bits 7 and 8 and of `[0x004ba004]` (only their use in layer 16's build is read), the fog implementations 0 and 1 (views with a fog byte set stay on D3D), and that no draw between a layer's setup and the native passes changes the cull (read from the layer draw's order, not a captured trace).
+- The meaning of the render record's `+0` bits 7 and 8 and of `[0x004ba004]` (only their use in layer 16's build is read), the fog implementations 0 and 1 (the native loader selects 2 for a pass with multiple implementations), and that no draw between a layer's setup and the native passes changes the cull (read from the layer draw's order, not a captured trace).
 - Pixel parity of fog and the water edge blend against D3D, including the alpha channel the teardown clears.
 - Pixel parity of layers 18, 19 and 21 against D3D (19 drawn into render target 3). The view copy is made once before the layer, so a later item reads the target as it was before the earlier items drew, where the D3D path samples the target it draws into. That the camouflage and hologram shaders' engine inputs are ones the object path supplies (their refusals are logged at load).
 - What `0x00015680` sets from the layer descriptor's `+0x18` (read from the device at the call, not from the descriptor).

@@ -25,7 +25,7 @@
 use guest_layout::Datum;
 use guest_layout::entry::{GuestCall, Regs};
 
-use super::guest::{MODE_RECORD, SMALL, ZERO, unit_kind};
+use super::guest::{GAME_MODE_RECORD, IMAGE_EPSILON, IMAGE_ZERO, unit_kind};
 use super::section::draw;
 use crate::callout::Callout;
 use crate::projectile_leaves;
@@ -88,7 +88,7 @@ pub async fn test<H: Callout + Send>(h: &mut H, e: u32, object: u32, record: u32
     // `ecx` holds the header, or the mode record's pointer once read.
     let mut high = header;
     if flags & 0x8000 != 0 {
-        high = h.read_u32(MODE_RECORD);
+        high = h.read_u32(GAME_MODE_RECORD);
         if h.read_u32(high.wrapping_add(8)) == 1 && h.read_u32(body.wrapping_add(0x13c)) != u32::MAX {
             return false;
         }
@@ -135,7 +135,7 @@ pub async fn mark<H: Callout + Send>(h: &mut H, e: u32, slot: u32, object: u32, 
     }
     // `comiss; jbe`, then `fcomip; jbe` of the product over the draw (both
     // exact in `f64` at 53 bits).
-    if x > h.f32_at(ZERO) {
+    if x > h.f32_at(IMAGE_ZERO) {
         let d = draw(h);
         if f64::from(x) * f64::from(h.f32_at(MARK_SCALE)) > d {
             h.write_u8(slot, 0);
@@ -195,7 +195,7 @@ pub(super) async fn blocked_regs<H: Callout + Send>(h: &mut H, e: u32, object: u
     let point = record.wrapping_add(0x30);
     let (offset, side, cross, delta, hit, result) =
         (f.wrapping_add(8), f.wrapping_add(0x1c), f.wrapping_add(0x28), f.wrapping_add(0x34), f.wrapping_add(0x40), f.wrapping_add(0x4c));
-    if !unit_kind(h.read_u8(body.wrapping_add(0xaa))) || !(h.f32_at(def.wrapping_add(0x18)) > h.f32_at(SMALL)) {
+    if !unit_kind(h.read_u8(body.wrapping_add(0xaa))) || !(h.f32_at(def.wrapping_add(0x18)) > h.f32_at(IMAGE_EPSILON)) {
         let second = h.read_u32(record.wrapping_add(0x18));
         h.write_u16(result.wrapping_add(0x24), 0xffff);
         let root = h.call("damage area blocked root baf80", GuestCall::new(ROOT).ecx(object)).await.eax;

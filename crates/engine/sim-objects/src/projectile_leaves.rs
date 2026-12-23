@@ -23,17 +23,25 @@
 
 use std::future::Future;
 
-use guest_layout::Datum;
+use guest_layout::{Datum, DatumArray, ObjectHeader};
 
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::projectile_part::ProjectilePart;
+use crate::trail_spawn::Trail;
 
-/// The body's fields.
+/// The body's fields, as offsets from the body.
 pub mod body {
-    pub const PARENT: u32 = 0x14;
-    pub const SIZE: u32 = 0x11c;
-    pub const OFFSET: u32 = 0x11e;
-    pub const STATE: u32 = 0x130;
-    pub const SLOT: u32 = 0x14c;
+    use crate::fields::KIND_PART;
+    use crate::object_core::ObjectCore;
+    use crate::projectile_part::ProjectilePart;
+
+    pub const PARENT: u32 = ObjectCore::PARENT.offset;
+    pub const SIZE: u32 = ObjectCore::ATTACHMENTS_SIZE.offset;
+    pub const OFFSET: u32 = ObjectCore::ATTACHMENTS_OFFSET.offset;
+    pub const STATE: u32 = KIND_PART + ProjectilePart::STATE.offset;
+    pub const SLOT: u32 = KIND_PART + ProjectilePart::ATTACHMENT.offset;
 }
 
 /// The entry kind that holds an attachment.
@@ -41,19 +49,19 @@ pub const ATTACHMENT: u8 = 3;
 
 /// The table's base: the body plus the signed word `+11e`.
 fn base<H: GuestMem + ?Sized>(h: &H, body: u32) -> u32 {
-    body.wrapping_add(i32::from(h.read_u16(body.wrapping_add(body::OFFSET)) as i16) as u32)
+    body.wrapping_add(i32::from(h.field(body, ObjectCore::ATTACHMENTS_OFFSET)) as u32)
 }
 
 /// Whether `index` is in the table: not negative, under the count.
 fn in_table<H: GuestMem + ?Sized>(h: &H, body: u32, index: i32) -> bool {
-    let count = (i32::from(h.read_u16(body.wrapping_add(body::SIZE)) as i16) as u32) >> 3;
+    let count = (i32::from(h.field(body, ObjectCore::ATTACHMENTS_SIZE)) as u32) >> 3;
     index >= 0 && index < count as i32
 }
 
 /// `fd410 (eax: object) -> eax`.
 pub fn attachment<H: GuestMem + ?Sized>(h: &H, object: Datum) -> u32 {
     let body = h.body(object);
-    let index = h.read_u32(body.wrapping_add(body::SLOT)) as i32;
+    let index = h.field(kind_part(body), ProjectilePart::ATTACHMENT) as i32;
     if index == -1 || !in_table(h, body, index) {
         return u32::MAX;
     }
@@ -68,13 +76,13 @@ pub fn attachment<H: GuestMem + ?Sized>(h: &H, object: Datum) -> u32 {
 /// is read again after the kind is written, as retail does.
 pub fn attachment_set<H: GuestMem + ?Sized>(h: &mut H, object: Datum, handle: u32) -> u32 {
     let body = h.body(object);
-    let index = h.read_u32(body.wrapping_add(body::SLOT)) as i32;
+    let index = h.field(kind_part(body), ProjectilePart::ATTACHMENT) as i32;
     if index == -1 || !in_table(h, body, index) {
         return body;
     }
     let base = base(h, body);
     h.write_u8(base.wrapping_add((index as u32).wrapping_mul(8)), ATTACHMENT);
-    let again = h.read_u32(body.wrapping_add(body::SLOT));
+    let again = h.field(kind_part(body), ProjectilePart::ATTACHMENT);
     h.write_u32(base.wrapping_add(again.wrapping_mul(8)).wrapping_add(4), handle);
     again
 }
@@ -83,9 +91,9 @@ pub fn attachment_set<H: GuestMem + ?Sized>(h: &mut H, object: Datum, handle: u3
 /// larger of itself and `state`, signed.
 pub fn raise_state<H: GuestMem + ?Sized>(h: &mut H, object: Datum, state: u16) -> u32 {
     let body = h.body(object);
-    let at = body.wrapping_add(body::STATE);
-    if (state as i16) > (h.read_u16(at) as i16) {
-        h.write_u16(at, state);
+    let at = kind_part(body);
+    if (state as i16) > h.field(at, ProjectilePart::STATE) {
+        h.set_field(at, ProjectilePart::STATE, state as i16);
     }
     body
 }
@@ -121,19 +129,19 @@ pub fn root_flag<H: GuestMem + ?Sized>(h: &H, object: Datum) -> u32 {
     if at != u32::MAX {
         loop {
             root = at;
-            at = h.read_u32(h.body(Datum(at)).wrapping_add(body::PARENT));
+            at = h.field(h.body(Datum(at)), ObjectCore::PARENT).0;
             if at == u32::MAX {
                 break;
             }
         }
     }
-    u32::from((h.read_u8(h.header(Datum(root)).wrapping_add(2)) >> 6) & 1)
+    u32::from((h.field(h.header(Datum(root)), ObjectHeader::FLAGS) >> 6) & 1)
 }
 
 /// The effects table's owner pointer; its `+44` is the data, `0x48` bytes
 /// an effect.
 pub const EFFECTS: u32 = 0x004e_a944;
-pub const EFFECT_SIZE: u32 = 0x48;
+pub const EFFECT_SIZE: u32 = Trail::SIZE;
 
 /// What `17bbd0` calls.
 pub trait AttachmentHost: GuestMem {
@@ -149,20 +157,20 @@ pub trait AttachmentHost: GuestMem {
 /// effect is run for at least one count (the signed `ax` `17c040` answers,
 /// raised to 1); the time grows by the elapsed.
 pub async fn attachment_update<H: AttachmentHost>(h: &mut H, effect: u32, reset: u8, elapsed: f32) {
-    let data = h.read_u32(h.read_u32(EFFECTS).wrapping_add(0x44));
+    let data = h.field(h.read_u32(EFFECTS), DatumArray::DATA);
     let at = data.wrapping_add((effect & 0xffff).wrapping_mul(EFFECT_SIZE));
     if reset != 0 {
-        let flags = h.read_u8(at.wrapping_add(2));
-        h.write_u8(at.wrapping_add(2), flags & 0xfe);
-        h.write_u32(at.wrapping_add(8), u32::MAX);
+        let flags = h.field(at, Trail::FLAGS);
+        h.set_field(at, Trail::FLAGS, flags & 0xfe);
+        h.set_field(at, Trail::OBJECT, u32::MAX);
     }
-    if h.read_u8(at.wrapping_add(2)) & 1 != 0 {
+    if h.field(at, Trail::FLAGS) & 1 != 0 {
         let count = h.effect_count(effect, elapsed).await as i16;
         let count = if count < 1 { 1 } else { i32::from(count) };
         h.effect_run(effect, count as u32).await;
     }
-    let time = h.f32_at(at.wrapping_add(0x2c)) + elapsed;
-    h.put_f32(at.wrapping_add(0x2c), time);
+    let time = h.field(at, Trail::TIME) + elapsed;
+    h.set_field(at, Trail::TIME, time);
 }
 
 #[cfg(test)]

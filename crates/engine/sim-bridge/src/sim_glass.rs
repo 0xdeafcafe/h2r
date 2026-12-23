@@ -55,6 +55,7 @@ use sim_core::det::Fp;
 use sim_objects::projectile_hit::fpu::Fpu;
 use sim_objects::sse::Sse;
 use sim_tags::generated::Jpt;
+use sim_tags::generated::layout::{Bsdt, BsdtParticleEffects};
 use x87::abi::arith_op;
 
 use crate::callouts;
@@ -68,7 +69,7 @@ pub const BSP_INDEX: u32 = 0x0046_86c4;
 pub const STRUCTURE: u32 = 0x004e_0348;
 pub const STRUCTURE_BSP: u32 = 0x004e_0340;
 pub const GLOBALS: u32 = 0x004e_034c;
-pub const TAGS: u32 = 0x004e_3b44;
+pub use guest_layout::tags::TAG_ENTRIES_GLOBAL as TAGS;
 pub const RANDOM: u32 = 0x004e_7408;
 /// Shards on (a byte).
 pub const SHATTER_ON: u32 = 0x0046_dd50;
@@ -210,9 +211,10 @@ impl G<'_> {
     fn put_u8(&self, at: u32, v: u8) {
         crate::sim_vehicle::fault("pane break: write", at, self.0.write(|m| m.write(at, &[v])));
     }
-    /// A tag's data, `[[0x4e3b44] + (handle & 0xffff) * 16 + 8]`.
-    fn tag_data(&self, handle: u32) -> u32 {
-        self.u32(self.u32(TAGS).wrapping_add((handle & 0xffff) * 16 + 8))
+    /// The material's breakable surface stays live across particle calls.
+    fn pane(&self, handle: u32) -> Bsdt {
+        let slot = guest_layout::tags::entry_layout::data_field(self.u32(TAGS), handle);
+        Bsdt::at(self.u32(slot))
     }
 }
 
@@ -381,8 +383,8 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     if effect == NONE {
         return done();
     }
-    let pane = g.tag_data(effect);
-    let health = g.f(pane);
+    let pane = g.pane(effect);
+    let health = g.f(pane.addr_of(Bsdt::MAXIMUM_VITALITY));
     if !above(health, g.f(ZERO)) {
         return done();
     }
@@ -439,8 +441,11 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     shatter(cx, shatter_esp, Shatter { instance, breakable, packet, seed }).await;
     g.put_u8(MONITOR_BYTE, 0);
     let call = GuestCall::new(MESSAGE).edx(packet).args([instance, breakable, caller_seed]);
-    callouts::call(cx, "pane break a87a0", frame.below(call)).await;
-    callouts::call(cx, "pane break a8ee0", frame.below(GuestCall::new(NOTIFY).edx(breakable).esi(instance))).await;
+    let message = callouts::call(cx, "pane break a87a0", frame.below(call)).await;
+    // 0x1841fd reloads only edx. The notification reads the ecx left
+    // by the message call as well as the preserved instance in esi.
+    let notify = GuestCall::new(NOTIFY).ecx(message.ecx).edx(breakable).esi(instance);
+    callouts::call(cx, "pane break a8ee0", frame.below(notify)).await;
 
     let s = g.u32(STRUCTURE);
     let count = g.u32(s + 0x20c) as i32;
@@ -911,7 +916,7 @@ pub(crate) async fn shatter(cx: &Cx, esp: u32, a: Shatter) {
     if effect == NONE {
         return;
     }
-    let pane = g.tag_data(effect);
+    let pane = g.pane(effect);
     let (big, small) = (g.f(BIG), g.f(SMALL));
     // min x, max x, min y, max y, min z, max z.
     let mut world = [big, small, big, small, big, small];
@@ -1017,14 +1022,14 @@ pub(crate) async fn shatter(cx: &Cx, esp: u32, a: Shatter) {
         }
 
         // Each effect entry of the pane: a system, and a shard per cell.
-        let entries = g.u32(pane + 0x18);
-        for j in 0..(g.u32(pane + 0x14) as i32).max(0) as u32 {
-            let entry = entries.wrapping_add(j * 0x38);
-            let tag = g.u32(entry + 4);
+        let entries = g.u32(pane.addr_of(Bsdt::PARTICLE_EFFECTS));
+        for j in 0..(g.u32(pane.addr_of(Bsdt::PARTICLE_EFFECTS_COUNT)) as i32).max(0) as u32 {
+            let entry = BsdtParticleEffects::at(entries.wrapping_add(j * BsdtParticleEffects::SIZE));
+            let tag = g.u32(entry.addr_of(BsdtParticleEffects::PARTICLE));
             if tag == NONE {
                 continue;
             }
-            let class = g.u32(g.u32(TAGS).wrapping_add((tag as u16 as i16 as i32 as u32).wrapping_mul(16)));
+            let class = g.u32(g.u32(TAGS).wrapping_add((tag as u16 as i16 as i32 as u32).wrapping_mul(guest_layout::TagEntry::SIZE)));
             let object = match class {
                 PRTM => PRTM_OBJECT,
                 PRT3 => PRT3_OBJECT,
@@ -1034,16 +1039,18 @@ pub(crate) async fn shatter(cx: &Cx, esp: u32, a: Shatter) {
             let target = g.u32(table + 0x50);
             let call = GuestCall::new(target).eax(tag).ecx(object).edx(table).args([tag]);
             callouts::call(cx, "pane shatter particle tag (virtual 50)", frame.below(call)).await;
-            if g.u32(entry + 0x30) as i32 <= 0 {
+            if g.u32(entry.addr_of(BsdtParticleEffects::EMITTERS_COUNT)) as i32 <= 0 {
                 continue;
             }
-            let call = GuestCall::new(SYSTEM_NEW).edi(entry).args([NONE, g.u32(definition + 0x34), j, NONE]);
+            let call = GuestCall::new(SYSTEM_NEW).edi(entry.addr).args([NONE, g.u32(definition + 0x34), j, NONE]);
             let system = callouts::call(cx, "pane shatter 173fd0", frame.below(call)).await.eax;
             if system == NONE {
                 continue;
             }
             let record = g.u32(g.u32(SYSTEMS) + 0x44).wrapping_add((system & 0xffff) * 0x54);
-            let mut spacing = g.f(entry + 0x1c);
+            // 0x184e57 reads the pane (esi). The same offset on the
+            // particle effect (edi) is its LOD fade width.
+            let mut spacing = g.f(pane.addr_of(Bsdt::PARTICLE_DENSITY));
             {
                 let mut f = Fpu::new();
                 f.ld(spacing.to_bits());
@@ -1111,7 +1118,11 @@ pub(crate) async fn shatter(cx: &Cx, esp: u32, a: Shatter) {
                     let velocity = shard_velocity(cx, &g, &frame, packet, position, eps).await;
                     g.put(frame.at(POSITION), &position.map(f32::to_bits));
                     g.put(frame.at(VELOCITY), &velocity.map(f32::to_bits));
-                    let call = GuestCall::new(PARTICLE).args([record, frame.at(POSITION), frame.at(VELOCITY)]);
+                    // 0x1854cd..0x1854df pushes ecx, edx and eax and leaves
+                    // the particle system record live in eax at the call.
+                    let call = GuestCall::new(PARTICLE)
+                        .eax(record)
+                        .args([record, frame.at(POSITION), frame.at(VELOCITY)]);
                     callouts::call(cx, "pane shatter 175430", frame.below(call)).await;
                     stream = g.u32(RANDOM);
                 }
@@ -1120,7 +1131,7 @@ pub(crate) async fn shatter(cx: &Cx, esp: u32, a: Shatter) {
     }
 
     // The sound, at the centre of the panes' bounds.
-    let sound = g.u32(pane + 0x10);
+    let sound = g.u32(pane.addr_of(Bsdt::SOUND));
     if sound == NONE {
         return;
     }

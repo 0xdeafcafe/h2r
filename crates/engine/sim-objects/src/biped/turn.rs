@@ -16,22 +16,30 @@
 //! resets both to the constant vectors `[4687a8]` and `[4687b0]`.
 //!
 //! The frame is `0x24` bytes of locals and two saved registers: `A` is
-//! `ESP` after them, and a retail `[esp + x]` is `A + x`.
+//! `ESP` after them ([`Frame`]), and a retail `[esp + x]` is `A + x`.
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
 use x87::abi::arith_op;
 
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
 use crate::projectile_hit::fpu::Fpu;
 use crate::sse::Sse;
 
 /// Bytes of the frame below the entry's `ESP`.
 pub const FRAME_BYTES: u32 = 0x2c;
 
-/// The guest function, globals and constants.
-pub mod addr {
+/// The guest function.
+pub mod callee {
+    /// `30bf0`: normalises the vector at `eax`.
     pub const NORMALIZE: u32 = 0x0003_0bf0;
+}
+use callee::*;
+
+/// The guest globals and image constants.
+pub mod global {
     /// The tick record's pointer; `+4` is the tick's seconds.
     pub const TICK: u32 = 0x0051_0c54;
     /// The pointers to the forward and up a degenerate turn resets to.
@@ -42,37 +50,59 @@ pub mod addr {
     pub const K_SMALL: u32 = 0x0045_dbdc;
     pub const K_ZERO: u32 = 0x0045_dbd8;
 }
-use addr::*;
+use global::*;
+
+guest_layout::layout! {
+    /// The turn's frame at `A`.
+    pub struct Frame: 0x2c {
+        /// The angular velocity's length, 0 when too small to turn.
+        LENGTH length @ 0x08: f32,
+        /// Then the angle's cosine.
+        COSINE cosine @ 0x08: f32,
+        /// The angle's sine.
+        SINE sine @ 0x0c: f32,
+        /// One less the cosine.
+        ONE_MINUS_COSINE one_minus_cosine @ 0x10: f32,
+        /// The unit axis.
+        AXIS axis @ 0x14: [f32; 3],
+        /// The up as the forward's turn left it.
+        UP up @ 0x20: [f32; 3],
+    }
+}
+
+/// Float `k` of the three-float field `f` of the structure at `base`.
+fn component(base: u32, f: Off<[f32; 3]>, k: u32) -> u32 {
+    f.at(base).wrapping_add(4 * k)
+}
 
 /// `e3910 (object: eax)`; `entry` is the callee's `ESP` at its first
 /// instruction.
 pub async fn state3_turn<H: Callout>(h: &mut H, entry: u32, object: u32) {
     let a = entry.wrapping_sub(FRAME_BYTES);
     h.enter(a);
-    let l = move |o: u32| a.wrapping_add(o);
     let body = h.body(Datum(object));
 
     // The axis: the velocity at `A + 14`, its length at `A + 8`.
-    let v = body.wrapping_add(0x94);
+    let v = ObjectCore::ANGULAR_VELOCITY.at(body);
     let (vx, vy, vz) = (h.read_u32(v), h.read_u32(v.wrapping_add(4)), h.read_u32(v.wrapping_add(8)));
-    h.write_u32(l(0x1c), vz);
+    h.write_u32(component(a, Frame::AXIS, 2), vz);
     let mut f = Fpu::new();
-    f.ld(h.read_u32(l(0x1c)));
-    f.op_mem(arith_op::MUL, h.read_u32(l(0x1c)));
-    h.write_u32(l(0x18), vy);
-    f.ld(h.read_u32(l(0x18)));
-    h.write_u32(l(0x14), vx);
-    f.op_mem(arith_op::MUL, h.read_u32(l(0x18)));
+    f.ld(h.read_u32(component(a, Frame::AXIS, 2)));
+    f.op_mem(arith_op::MUL, h.read_u32(component(a, Frame::AXIS, 2)));
+    h.write_u32(component(a, Frame::AXIS, 1), vy);
+    f.ld(h.read_u32(component(a, Frame::AXIS, 1)));
+    h.write_u32(Frame::AXIS.at(a), vx);
+    f.op_mem(arith_op::MUL, h.read_u32(component(a, Frame::AXIS, 1)));
     let one = h.f32_at(K_ONE);
-    let mut z = h.f32_at(l(0x1c));
-    let mut y = h.f32_at(l(0x18));
+    let mut z = h.f32_at(component(a, Frame::AXIS, 2));
+    let mut y = h.f32_at(component(a, Frame::AXIS, 1));
     f.faddp();
-    f.ld(h.read_u32(l(0x14)));
-    f.op_mem(arith_op::MUL, h.read_u32(l(0x14)));
+    f.ld(h.read_u32(Frame::AXIS.at(a)));
+    f.op_mem(arith_op::MUL, h.read_u32(Frame::AXIS.at(a)));
     f.faddp();
     f.sqrt();
     let n = f.store(false);
-    h.write_u32(l(8), n);
+    h.write_u32(Frame::LENGTH.at(a), n);
     f.abs();
     f.ld(h.read_u32(K_SMALL));
     let still = f.above();
@@ -80,25 +110,25 @@ pub async fn state3_turn<H: Callout>(h: &mut H, entry: u32, object: u32) {
     let mut s = Sse::new();
     let x;
     if still {
-        x = h.f32_at(l(0x14));
-        h.put_f32(l(8), 0.0);
+        x = h.f32_at(Frame::AXIS.at(a));
+        h.set_field(a, Frame::LENGTH, 0.0);
     } else {
-        let inv = s.div(one, h.f32_at(l(8)));
-        x = s.mul(inv, h.f32_at(l(0x14)));
+        let inv = s.div(one, h.field(a, Frame::LENGTH));
+        x = s.mul(inv, h.f32_at(Frame::AXIS.at(a)));
         y = s.mul(y, inv);
         z = s.mul(z, inv);
-        h.put_f32(l(0x14), x);
-        h.put_f32(l(0x18), y);
-        h.put_f32(l(0x1c), z);
+        h.put_f32(Frame::AXIS.at(a), x);
+        h.put_f32(component(a, Frame::AXIS, 1), y);
+        h.put_f32(component(a, Frame::AXIS, 2), z);
     }
 
     // The angle, its cosine at `A + 8`, its sine at `A + c` and `1 - cos`
     // at `A + 10`.
-    f.ld(h.read_u32(l(8)));
+    f.ld(h.read_u32(Frame::LENGTH.at(a)));
     f.op_mem(arith_op::MUL, h.read_u32(h.read_u32(TICK).wrapping_add(4)));
-    let f2z = h.f32_at(body.wrapping_add(0x78));
-    let f1x = h.f32_at(body.wrapping_add(0x74));
-    let fw = body.wrapping_add(0x70);
+    let f2z = h.f32_at(component(body, ObjectCore::FORWARD, 2));
+    let f1x = h.f32_at(component(body, ObjectCore::FORWARD, 1));
+    let fw = ObjectCore::FORWARD.at(body);
     let fw4 = fw.wrapping_add(4);
     let fw8 = fw.wrapping_add(8);
     f.ld_st(0);
@@ -106,8 +136,8 @@ pub async fn state3_turn<H: Callout>(h: &mut H, entry: u32, object: u32) {
     f.cos();
     let f1x = s.mul(f1x, x);
     let c = f.store(true);
-    h.write_u32(l(8), c);
-    let c = h.f32_at(l(8));
+    h.write_u32(Frame::COSINE.at(a), c);
+    let c = h.field(a, Frame::COSINE);
     f.sin();
     let omc = s.sub(one, c);
 
@@ -119,7 +149,7 @@ pub async fn state3_turn<H: Callout>(h: &mut H, entry: u32, object: u32) {
     let f2 = h.f32_at(fw8);
     let d = s.mul(t, omc);
     let f2x = s.mul(f2, x);
-    h.put_f32(l(0x10), omc);
+    h.set_field(a, Frame::ONE_MINUS_COSINE, omc);
     let zf0 = s.mul(z, h.f32_at(fw));
     let c1 = s.sub(f2x, zf0);
     let yf0 = s.mul(y, h.f32_at(fw));
@@ -134,11 +164,11 @@ pub async fn state3_turn<H: Callout>(h: &mut H, entry: u32, object: u32) {
     let yd = s.mul(y, d);
     let zd = s.mul(z, d);
     let sin = f.store(true);
-    h.write_u32(l(0xc), sin);
-    let sin = h.f32_at(l(0xc));
+    h.write_u32(Frame::SINE.at(a), sin);
+    let sin = h.field(a, Frame::SINE);
     let t = s.mul(c0, sin);
     let n0 = s.sub(n0, t);
-    let c = h.f32_at(l(8));
+    let c = h.field(a, Frame::COSINE);
     h.put_f32(fw, n0);
     let n1 = s.mul(h.f32_at(fw4), c);
     let c1 = s.mul(c1, sin);
@@ -153,49 +183,49 @@ pub async fn state3_turn<H: Callout>(h: &mut H, entry: u32, object: u32) {
     h.call("biped state 3 turn normalise 30bf0", GuestCall::new(NORMALIZE).eax(fw)).await;
 
     // The up, turned the same way (its words at `A + 20`).
-    let z = h.f32_at(l(0x1c));
-    let up = body.wrapping_add(0x7c);
+    let z = h.f32_at(component(a, Frame::AXIS, 2));
+    let up = ObjectCore::UP.at(body);
     let (u0, u1, u2) = (h.read_u32(up), h.read_u32(up.wrapping_add(4)), h.read_u32(up.wrapping_add(8)));
-    h.write_u32(l(0x28), u2);
-    let u2f = h.f32_at(l(0x28));
-    h.write_u32(l(0x24), u1);
-    let u1f = h.f32_at(l(0x24));
-    h.write_u32(l(0x20), u0);
+    h.write_u32(component(a, Frame::UP, 2), u2);
+    let u2f = h.f32_at(component(a, Frame::UP, 2));
+    h.write_u32(component(a, Frame::UP, 1), u1);
+    let u1f = h.f32_at(component(a, Frame::UP, 1));
+    h.write_u32(Frame::UP.at(a), u0);
     let t = s.mul(u2f, z);
-    let y = h.f32_at(l(0x18));
-    let u0f = h.f32_at(l(0x20));
-    let x = h.f32_at(l(0x14));
+    let y = h.f32_at(component(a, Frame::AXIS, 1));
+    let u0f = h.f32_at(Frame::UP.at(a));
+    let x = h.f32_at(Frame::AXIS.at(a));
     let u = s.mul(u1f, y);
     let t = s.add(t, u);
     let u = s.mul(u0f, x);
     let t = s.add(t, u);
-    let d = s.mul(t, h.f32_at(l(0x10)));
+    let d = s.mul(t, h.field(a, Frame::ONE_MINUS_COSINE));
     let u2x = s.mul(u2f, x);
     let zu0 = s.mul(z, u0f);
     let c1 = s.sub(u2x, zu0);
     let yu0 = s.mul(y, u0f);
-    let u0c = s.mul(u0f, h.f32_at(l(8)));
+    let u0c = s.mul(u0f, h.field(a, Frame::COSINE));
     let u1x = s.mul(u1f, x);
     let c2 = s.sub(yu0, u1x);
     let dx = s.mul(d, x);
-    let u2b = h.f32_at(l(0x28));
+    let u2b = h.f32_at(component(a, Frame::UP, 2));
     let n0 = s.add(dx, u0c);
-    let u1z = s.mul(h.f32_at(l(0x24)), z);
+    let u1z = s.mul(h.f32_at(component(a, Frame::UP, 1)), z);
     let u2y = s.mul(u2b, y);
     let yd = s.mul(y, d);
     let zd = s.mul(z, d);
-    let u2c = h.f32_at(l(0x28));
+    let u2c = h.f32_at(component(a, Frame::UP, 2));
     let c0 = s.sub(u1z, u2y);
-    let c0 = s.mul(c0, h.f32_at(l(0xc)));
-    let c = h.f32_at(l(8));
+    let c0 = s.mul(c0, h.field(a, Frame::SINE));
+    let c = h.field(a, Frame::COSINE);
     let n0 = s.sub(n0, c0);
-    let u1c = h.f32_at(l(0x24));
+    let u1c = h.f32_at(component(a, Frame::UP, 1));
     let u2c = s.mul(u2c, c);
     let n2 = s.add(zd, u2c);
     let g1 = h.f32_at(fw4);
     let u1c = s.mul(u1c, c);
     let n1 = s.add(yd, u1c);
-    let sin = h.f32_at(l(0xc));
+    let sin = h.field(a, Frame::SINE);
     let c2 = s.mul(c2, sin);
     let n2 = s.sub(n2, c2);
     let g0n2 = s.mul(h.f32_at(fw), n2);

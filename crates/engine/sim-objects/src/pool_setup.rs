@@ -10,8 +10,10 @@
 //! [global] = a
 //! ```
 //!
-//! [`make`] is that sequence over a [`PoolHost`]: the allocator stays a
-//! guest call, `0x16b5f0` is [`DatumArray::initialize_contiguous`].
+//! [`make`] is that sequence over a [`PoolHost`], which answers the
+//! allocator's slot ([`PoolHost::alloc`]: the game-state allocator `0x124700`
+//! as `guest_layout::game_state::allocate`, any other slot a guest call);
+//! `0x16b5f0` is [`DatumArray::initialize_contiguous`].
 //!
 //! The arena always gives the array retail's bytes, so the game-state
 //! block's layout and its size checksum (`[0x4e608c]`) are retail's for any
@@ -23,13 +25,15 @@
 use std::future::Future;
 
 use guest_layout::datum::{DatumArray, flags, layout};
+use guest_layout::global;
 use guest_layout::memory::{GuestMemory, MemFault};
 
 /// The game-state allocator object; its vtable's first slot allocates
-/// `(bytes)` from the game-state arena (`0x124700` in retail: the size
-/// rounded up to 4, the cursor `[0x4e6084]` raised, the size fed to the
-/// arena's CRC; never 0, never bounds-checked).
-pub const ALLOCATOR: u32 = 0x0051_0c2c;
+/// `(bytes)` from the game-state block (`0x124700` in retail, which is
+/// `guest_layout::game_state::allocate`: the size rounded up to 4, the
+/// cursor `[0x4e6084]` raised, the size fed to the block's checksum; never
+/// 0, never bounds-checked).
+pub const ALLOCATOR: u32 = global::GAME_STATE_ALLOCATOR.base;
 
 /// The most elements an array may have: a handle's index is 16 bits, and
 /// index `0xffff` under salt `0xffff` would be the handle `-1` ("none").
@@ -123,7 +127,9 @@ pub trait PoolHost {
     /// Guest memory for one closure.
     fn mem<R>(&mut self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<R, MemFault>) -> Result<R, Self::Error>;
     /// `[[allocator]](bytes)`: the allocator's first vtable slot, `ecx` the
-    /// allocator, `bytes` on the stack; `eax`.
+    /// allocator, `bytes` on the stack; `eax`. A host checks the slot: the
+    /// game-state allocator `0x124700` may run in Rust
+    /// (`guest_layout::game_state::allocate`), any other is a guest call.
     fn alloc(&mut self, allocator: u32, bytes: u32) -> impl Future<Output = Result<u32, Self::Error>> + Send;
 }
 

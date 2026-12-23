@@ -88,6 +88,7 @@ fn incursion_road_search_crosses_both_ways_and_rejects_a_cut() {
     let mut f = Fixture::new();
     let mut host = LiftedHost {
         l: Lifted::seeded(image, &mut f),
+        calls: Vec::new(),
     };
     for (from, to) in [(0, 1), (1, 0)] {
         for cut in [false, true] {

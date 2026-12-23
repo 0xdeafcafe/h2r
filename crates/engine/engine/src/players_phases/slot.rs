@@ -27,15 +27,14 @@ use sim_players::seats::first_person::block::{flag, slot_flag};
 use sim_players::seats::first_person::weapon_model_index;
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::points::GLOBALS_TAG;
+use guest_layout::tags::tag_data_raw;
+use sim_tags::generated::layout::{Jmad, JmadNodes, Matg, MatgPlayerRepresentations, Weap, WeapFirstPerson};
 
 use crate::animation_manager::{Channel, ClipQuery, Manager};
 
 use super::{Host, events, object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
-/// The session pointer; `+0x138` counts the selection table, `+0x13c` is it.
-pub const SESSION: u32 = 0x004e_034c;
-/// The tag table; `+8 + 16 * id` is a tag's data.
-pub const TAGS: u32 = 0x004e_3b44;
 /// `1.0`.
 pub const ONE: u32 = 0x0045_dbc0;
 const NONE: u32 = u32::MAX;
@@ -99,17 +98,40 @@ pub async fn set_state(cx: &impl Host, below: u32, user: u32, slot: u32, new: u3
     Ok(())
 }
 
+/// The weapon tag's slot is also used by the graph trace. Calls which already
+/// hold the tag table (the pose walk) keep that table for the whole lookup.
+pub(super) fn weapon_definition(m: &dyn GuestMemory, handle: u32) -> Result<(u16, Weap), MemFault> {
+    let datum = m.u32(object_of(m, handle)?)?;
+    Ok((datum as u16, Weap::at(tag_data_raw(m, datum)?)))
+}
+
+/// The refresh checks both counts. The pose walk already has a selected
+/// weapon and goes straight to the same entries without loading the counts.
+pub(super) fn weapon_entry(cx: &impl Host, weapon: Weap, index: u32) -> Result<WeapFirstPerson, MemFault> {
+    let table = cx.read(|m| m.u32(weapon.addr_of(Weap::FIRST_PERSON)))?;
+    Ok(WeapFirstPerson::at(table.wrapping_add(index.wrapping_mul(WeapFirstPerson::SIZE))))
+}
+
+pub(super) fn representation(cx: &impl Host, globals: Matg, selection: u32) -> Result<MatgPlayerRepresentations, MemFault> {
+    let table = cx.read(|m| m.u32(globals.addr_of(Matg::PLAYER_REPRESENTATIONS)))?;
+    Ok(MatgPlayerRepresentations::at(table.wrapping_add(selection.wrapping_mul(MatgPlayerRepresentations::SIZE))))
+}
+
+fn graph_node(table: u32, index: u32) -> JmadNodes {
+    JmadNodes::at(table.wrapping_add(index.wrapping_mul(JmadNodes::SIZE)))
+}
+
 /// `0x1dd490`: the index of the first entry of the graph's table (count at
 /// `+0xc`, entries of `0x20` bytes at `+0x10`) whose flag byte `+0xa` has
 /// every bit of `mask`, or `-1`.
 pub fn find_flagged(m: &dyn GuestMemory, graph: u32, mask: u32) -> Result<u32, MemFault> {
-    let count = m.u32(graph.wrapping_add(0xc))? as i32;
+    let count = m.i32(Jmad::NODES_COUNT.at(graph))?;
     if count <= 0 {
         return Ok(NONE);
     }
-    let table = m.u32(graph.wrapping_add(0x10))?;
+    let table = m.u32(Jmad::NODES.at(graph))?;
     for i in 0..count as u32 {
-        let flags = m.u8(table.wrapping_add(i.wrapping_mul(0x20)).wrapping_add(0xa))? as u32;
+        let flags = m.u8(graph_node(table, i).addr_of(JmadNodes::MODEL_FLAGS))? as u32;
         if flags & mask == mask {
             return Ok(i);
         }
@@ -135,9 +157,8 @@ pub async fn slot_end(cx: &impl Host, below: u32, user: u32, slot: u32) -> Resul
     let at = cx.read(|m| slot_at(m, user, slot))?;
     let state = cx.read(|m| m.u32(at.wrapping_add(4)))?;
     if state != NONE {
-        let tag = cx.read(|m| m.u32(object_of(m, state)?))? & 0xffff;
-        let def = cx.read(|m| m.u32(m.u32(TAGS)?.wrapping_add(8).wrapping_add(tag << 4)))?;
-        events::tag_event(cx, below, def.wrapping_add(0x2b8), 0).await?;
+        let (_, weapon) = cx.read(|m| weapon_definition(m, state))?;
+        events::tag_event(cx, below, weapon.addr_of(Weap::WEAP_PREDICTED_RESOURCES_COUNT), 0).await?;
     }
     cx.write(|m| m.set_u16(at.wrapping_add(0xf0), 0x1e))?;
     Ok(())
@@ -153,9 +174,8 @@ pub async fn refresh(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result
 
 /// Steps 1 to 7: every early return of the guest is a return from here.
 async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
-    let _call = |target: u32| GuestCall::new(target).reserve(below);
     let r32 = |a: u32| cx.read(|m| m.u32(a));
-    let session = r32(SESSION)?;
+    let globals = Matg::at(r32(GLOBALS_TAG.base)?);
     let ub = r32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE));
     let s = ub.wrapping_add(0xc).wrapping_add(slot.wrapping_mul(SLOT_STRIDE));
     let on = cx.read(|m| m.u8(s))? & 1;
@@ -183,25 +203,24 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         return Ok(());
     }
     let sel = r32(ub.wrapping_add(8))?;
-    if (sel as i32) < 0 || (sel as i32) >= r32(session.wrapping_add(0x138))? as i32 {
+    if (sel as i32) < 0 || (sel as i32) >= r32(globals.addr_of(Matg::PLAYER_REPRESENTATIONS_COUNT))? as i32 {
         return Ok(());
     }
-    let e1 = r32(session.wrapping_add(0x13c))?.wrapping_add(sel.wrapping_mul(0xbc));
+    let player = representation(cx, globals, sel)?;
     // Step 3.
     let byte = cx.read(|m| m.u8(object_of(m, unit)?.wrapping_add(SLOT_BYTE + slot)))?;
     let wid = cx.read(|m| slot_id(m, unit, byte))?;
     if wid == NONE {
         return Ok(());
     }
-    let tag = cx.read(|m| m.u32(object_of(m, wid)?))? & 0xffff;
-    let d = cx.read(|m| m.u32(m.u32(TAGS)?.wrapping_add(8).wrapping_add(tag << 4)))?;
+    let (_tag, weapon) = cx.read(|m| weapon_definition(m, wid))?;
     let mode = cx.read(|m| m.u32(m.u32(ENGINE)?.wrapping_add(8)))?;
     let index = weapon_model_index(mode, sel) as i32;
-    if index < 0 || index >= r32(d.wrapping_add(0x2a8))? as i32 {
+    if index < 0 || index >= r32(weapon.addr_of(Weap::FIRST_PERSON_COUNT))? as i32 {
         return Ok(());
     }
-    let e2 = r32(d.wrapping_add(0x2ac))?.wrapping_add((index as u32) << 4);
-    if r32(e2.wrapping_add(4))? == NONE || r32(e2.wrapping_add(0xc))? == NONE {
+    let entry = weapon_entry(cx, weapon, index as u32)?;
+    if r32(entry.addr_of(WeapFirstPerson::MODEL))? == NONE || r32(entry.addr_of(WeapFirstPerson::ANIMATIONS))? == NONE {
         return Ok(());
     }
     // Step 4.
@@ -211,7 +230,7 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         m.set_u8(u2, 0)?;
         m.set_u8(u2.wrapping_add(3), 0)
     })?;
-    let graph_id = r32(e2.wrapping_add(0xc))?;
+    let graph_id = r32(entry.addr_of(WeapFirstPerson::ANIMATIONS))?;
     let mgr = s.wrapping_add(8);
     Manager(mgr).initialize_weapon(cx, below, graph_id).await?;
     // The graph trace is sim_anim's, which builds with runtime-glue only.
@@ -220,7 +239,7 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         cx.read(|m| {
             use crate::sim_anim::manager::graph_trace as trace;
             let from = format!(
-                "the first-person slot of user {user} slot {slot}, weapon {wid:#010x} tag {tag:#x}"
+                "the first-person slot of user {user} slot {slot}, weapon {wid:#010x} tag {_tag:#x}"
             );
             trace::bind(&trace::guest_reader(m), mgr, graph_id, &from);
         });
@@ -230,7 +249,7 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         cx.write(|m| m.set_u32(ub.wrapping_add(0x2094), node))?;
     }
     // Step 5.
-    let transform = r32(e1.wrapping_add(4))?;
+    let transform = r32(player.addr_of(MatgPlayerRepresentations::FIRST_PERSON_HANDS))?;
     if transform != NONE {
         let args = [transform, s.wrapping_add(0xf8), s.wrapping_add(0x1fc)];
         if cx.write(|m| super::leaves::transform(m, mgr, args[0], args[1], args[2]))? {
@@ -244,7 +263,8 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
                         let entry = r32(at)?;
                         if entry != NONE {
                             let flags = cx.read(|m| {
-                                m.u8(m.u32(graph.wrapping_add(0x10))?.wrapping_add(entry.wrapping_shl(5)).wrapping_add(0xa))
+                                let table = m.u32(Jmad::NODES.at(graph))?;
+                                m.u8(graph_node(table, entry).addr_of(JmadNodes::MODEL_FLAGS))
                             })?;
                             if flags & 0x20 == 0 {
                                 cx.write(|m| m.set_u32(at, NONE))?;
@@ -260,7 +280,7 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
         }
     }
     // Step 6.
-    let transform = r32(e2.wrapping_add(4))?;
+    let transform = r32(entry.addr_of(WeapFirstPerson::MODEL))?;
     let args = [transform, s.wrapping_add(0xf4), s.wrapping_add(0xfc)];
     if cx.write(|m| super::leaves::transform(m, mgr, args[0], args[1], args[2]))? {
         cx.write(|m| -> Result<(), MemFault> {
@@ -272,12 +292,11 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
             let graph = cx.read(|m| Manager(mgr).graph(|addr| m.u32(addr)))?.graph;
             let node = r32(s.wrapping_add(0xfc))?;
             if node != NONE {
-                let table = r32(graph.wrapping_add(0x10))?;
-                let clip = cx.read(|m| m.u16(table.wrapping_add(node.wrapping_shl(5)).wrapping_add(8)))?;
-                if clip != 0xffff {
-                    let flags = cx.read(|m| {
-                        m.u8(table.wrapping_add((clip as i16 as i32 as u32).wrapping_shl(5)).wrapping_add(0xa))
-                    })?;
+                let table = r32(Jmad::NODES.at(graph))?;
+                let parent = cx.read(|m| m.u16(graph_node(table, node).addr_of(JmadNodes::PARENT)))?;
+                if parent != 0xffff {
+                    let parent = graph_node(table, parent as i16 as u32);
+                    let flags = cx.read(|m| m.u8(parent.addr_of(JmadNodes::MODEL_FLAGS)))?;
                     let mask = if flags & 8 == 0 { 8 } else { 0x10 };
                     let found = cx.read(|m| find_flagged(m, graph, mask))?;
                     cx.write(|m| m.set_u16(s.wrapping_add(0x2fe), found as u16))?;

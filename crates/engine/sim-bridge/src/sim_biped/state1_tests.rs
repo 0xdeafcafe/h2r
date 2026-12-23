@@ -16,7 +16,7 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, Regs};
 use guest_layout::points;
 use sim_objects::biped::place;
-use sim_objects::biped::state1::addr as a;
+use sim_objects::biped::state1::{callee as a, global as ag};
 
 use super::callees;
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
@@ -61,7 +61,7 @@ fn world(w: &mut Writes, rng: &mut Rng) -> u32 {
     put(w, BODY, TAG);
     put(w, points::TAG_ENTRIES.base, TAGS);
     put(w, TAGS + ((TAG & 0xffff) << 4) + 8, DEF);
-    put(w, a::UNITS, TABLE_AT);
+    put(w, ag::UNITS, TABLE_AT);
     put(w, TABLE_AT + 0x44, ROWS);
     put(w, ROWS.wrapping_add(0xffff * 160) + 4, rng.pick(&[0, 0x800]));
     put(w, ROWS.wrapping_add(0xffff * 160) + 0x74, rng.pick(&[0, 1, 3, 33]));
@@ -90,7 +90,7 @@ fn tick_fn(cx: Cx) -> EntryFuture {
 /// The tick's words: the state, the channel count and the constants.
 fn tick_words(w: &mut Writes, rng: &mut Rng, row: u32) {
     put(w, row + 0x80, rng.pick(&[0, 1, 2, 4, 0x8000_0000]));
-    for (at, v) in [(a::K_ONE, 1.0f32), (a::K_W0, rng.float()), (a::K_W2, rng.float()), (a::K_W3, rng.float())] {
+    for (at, v) in [(ag::K_ONE, 1.0f32), (ag::K_W0, rng.float()), (ag::K_W2, rng.float()), (ag::K_W3, rng.float())] {
         putf(w, at, v);
     }
 }
@@ -113,9 +113,9 @@ fn place_frame(w: &mut Writes, rng: &mut Rng, esp: u32) {
 /// `e1b60`'s guest callees.
 fn place_stubs(rng: &mut Rng) -> [Stub; 3] {
     [
-        Stub::new(place::addr::SELECT, 1, 4, rng.next()),
-        Stub::new(place::addr::TRY, 7, 0x1c, rng.pick(&[0, 1, 0x100, 0xffff_ff01])),
-        Stub::new(place::addr::APPLY, 7, 0x1c, rng.pick(&[0, 1, 1, 0x100, 0xffff_ff01])),
+        Stub::new(place::callee::SELECT, 1, 4, rng.next()),
+        Stub::new(place::callee::TRY, 7, 0x1c, rng.pick(&[0, 1, 0x100, 0xffff_ff01])),
+        Stub::new(place::callee::APPLY, 7, 0x1c, rng.pick(&[0, 1, 1, 0x100, 0xffff_ff01])),
     ]
 }
 
@@ -134,10 +134,10 @@ fn start_case(seed: u32) -> bool {
     // The record list: up to three records of 52 bytes at `+200`.
     put16(&mut w, BODY + 0x114, rng.pick(&[0, 51, 52, 104, 156]) as u16);
     put16(&mut w, BODY + 0x116, 0x200);
-    putf(&mut w, a::K_LIFT, rng.float());
+    putf(&mut w, ag::K_LIFT, rng.float());
     put8(&mut w, BODY + 0x3dc, rng.pick(&[3, 3, 1]) as u8);
     put16(&mut w, BODY + 0x112, rng.pick(&[0xffff, 3]) as u16);
-    put(&mut w, a::CLOCK, CLOCK_AT);
+    put(&mut w, ag::CLOCK, CLOCK_AT);
     put(&mut w, CLOCK_AT + 8, rng.next());
     put(&mut w, row + 0x74, rng.pick(&[0, 1, 3, 3, 32, 33]));
     // `e1b60` is called below `A - 4`, after two pushes.
@@ -146,7 +146,7 @@ fn start_case(seed: u32) -> bool {
     let [fade, channel] = tick_stubs(&mut rng);
     let [select, try_, apply] = place_stubs(&mut rng);
     let stubs = [
-        Stub::new(a::F_B8840, 0, 0, rng.next()),
+        Stub::new(a::UNIT_RELEASE, 0, 0, rng.next()),
         Stub::new(a::POSITION, 0, 0, rng.next()),
         Stub::new(a::REQUEST, 2, 8, rng.next()),
         select,

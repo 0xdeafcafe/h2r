@@ -1,7 +1,7 @@
 //! The CPU solve (live-gi.md, "The solve, once per scene"), the reference
 //! the GPU passes of slice G2 must equal: relight, bounce to convergence,
 //! receive, probes. Linear in every source, so the bake solves each source
-//! group once at unit strength and the fit scales them.
+//! group once at unit strength and scales it by the authored colour.
 //!
 //! Units: a surfel's radiance out is `albedo * (direct + indirect) +
 //! emission`, with indirect the link-weighted sum of its senders'

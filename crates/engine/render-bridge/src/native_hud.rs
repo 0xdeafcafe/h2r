@@ -31,6 +31,7 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use runtime::abi::TransferAbi;
 use scene_extract::hud::walk::Kind;
+use sim_tags::generated::layout::Unic;
 use timeline::native::{Metric, Stage, Ui};
 
 use hooks::{BuildError, Builder, Feature, Flow, Manifest};
@@ -38,6 +39,10 @@ use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use crate::native_post;
 
 pub const ID: &str = "native-hud";
+
+/// The language index is -1 until the lookup first picks one (`0x1a0188`).
+const LANGUAGE: u32 = 0x0047_ff38;
+const RANGE_BYTES: u32 = Unic::JAPANESE_START.offset - Unic::ENGLISH_START.offset;
 
 pub use hud_overlay::HudTagQuad;
 pub use ui::UiScope;
@@ -93,8 +98,8 @@ fn normalise_uv(mem: &dyn GuestMemory, at: &HudTagQuad, vertices: &mut HudVertic
     if at.bitmap == u32::MAX {
         return;
     }
-    let Some(data) = scene_extract::hud::tag_data(mem, at.bitmap) else { return };
-    let Some(image) = (GuestBitmap { mem, data }).image(i32::from(at.image)) else { return };
+    let Some(bitmap) = GuestBitmap::from_tag(mem, at.bitmap) else { return };
+    let Some(image) = bitmap.image(i32::from(at.image)) else { return };
     for vertex in vertices.iter_mut() {
         if let [_, (3, uv), _] = vertex {
             let [u, v] = scene_extract::hud::walk::normalise_uv([uv[0], uv[1]], &image);

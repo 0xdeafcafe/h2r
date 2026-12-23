@@ -269,11 +269,22 @@ fn the_scene_reset_clears_the_stages_and_fills_the_slots() {
     assert_eq!(g.u32(PALETTE_LAST).unwrap(), u32::MAX);
     assert_eq!(g.u32(PALETTE_COUNT).unwrap(), 2);
     for n in 0..2u32 {
-        let slot = PALETTE_SLOTS + 12 * n;
+        let slot = 0x0048_4dd8 + 12 * n;
         assert_eq!(g.u32(slot - 4).unwrap(), 0x0000_1000 + n * 0x400);
         assert_eq!(g.u32(slot - 8).unwrap(), 0x0003_0001);
         assert_eq!(g.u32(slot).unwrap(), 0);
     }
+
+    // A second group fills the remaining slots without overwriting the next word.
+    g.set_u32(0x0030_3000 + 0x80, 2).unwrap();
+    g.set_u32(0x0030_3100 + 0x68 + 8, 32).unwrap();
+    g.set_u32(0x0030_3100 + 0x68 + 0xc, 0x8001_0000).unwrap();
+    g.set_u32(0x0048_4f50, 0xfeed_beef).unwrap();
+    c.esp = STACK;
+    run(body(&points::SCENE_PALETTES_RESET), &mut c, &mut g, &|_, _| false);
+    assert_eq!(g.u32(PALETTE_COUNT).unwrap(), 32);
+    assert_eq!(g.u32(0x0048_4dd4 + 31 * 12).unwrap(), 0x10000 + 29 * 0x400);
+    assert_eq!(g.u32(0x0048_4f50).unwrap(), 0xfeed_beef);
 }
 
 #[test]

@@ -89,7 +89,7 @@ const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 /// (`sim_objects::projectile_detonate`'s `SPAWN` and `CHAIN_POINT`): the
 /// melee clang's effect ([`WeaponHost::step_effect_at`]).
 const EFFECT_SPAWN: u32 = 0x0017_5fa0;
-const CHAIN_POINT: u32 = sim_objects::vehicle_effects::addr::CHAIN_POINT;
+const CHAIN_POINT: u32 = sim_objects::vehicle_effects::callee::CHAIN_POINT;
 const ONE_BITS: u32 = 0x3f80_0000;
 /// The damage data init and the area damage a melee blow's area lands through
 /// ([`WeaponHost::step_area_damage`]; the calls the projectile's burst makes).
@@ -315,7 +315,7 @@ impl WeaponHost for WeaponCalls {
     }
 
     async fn step_effect_at(&mut self, body: &mut ObjectRecord, effect: u32, position: [f32; 3], forward: [f32; 3]) {
-        // The projectile's effect descriptor (`sim_objects::projectile_detonate::sounds`'
+        // The projectile's effect descriptor (`sim_objects::projectile_detonate::material_effects`'
         // chain-point loop): the chain point `1763a0` made from the position
         // and the forward, then the `0x60`-byte descriptor `175fa0` spawns
         // from: flags 0 (the effect is not the surface's), the effect at

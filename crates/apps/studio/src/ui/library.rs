@@ -136,11 +136,6 @@ impl LibraryUi {
         })
     }
 
-    /// Select a tag (a click on its gallery card).
-    pub(super) fn set_selected(&mut self, address: &str) {
-        self.selected = Some(address.to_owned());
-    }
-
     /// The tag selected in the tree.
     pub fn selected(&self) -> Option<&str> {
         self.selected.as_deref()

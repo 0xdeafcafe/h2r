@@ -472,7 +472,6 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         transfer: level_packs::lightmap_bundle::Transfer::Gamma22,
         sky: &dark_sky,
         sky_table: None,
-        fill: None,
         receivers_cache: None,
     };
     let tail = Const([RADIANCE; 3]);
@@ -572,7 +571,6 @@ fn a_closed_room_lit_only_by_a_placed_light_bakes_its_direct_light() {
             transfer: level_packs::lightmap_bundle::Transfer::Linear,
             sky: &dark_sky,
             sky_table: None,
-            fill: None,
             receivers_cache: None,
         };
         bsp::bake_with_tail(&input, Tier::Draft, &ctx.device, &ctx.queue, &paths::Dark, "dark").unwrap()

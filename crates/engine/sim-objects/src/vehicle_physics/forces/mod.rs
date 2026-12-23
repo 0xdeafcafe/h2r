@@ -21,7 +21,7 @@
 //! | the answer: whether most contacts slid | `20789b` to the end | here |
 //!
 //! Every guest callee stays one [`Callout`] with the registers and stack
-//! arguments retail sets (the names in [`addr`], with why each stays). The
+//! arguments retail sets (the names in [`callee`], with why each stays). The
 //! contact setup `207ab0` is a Rust leaf ([`friction::setup`]): it calls
 //! nothing and writes only the contact. The frame is retail's (`58ch`
 //! bytes of locals and four saved registers), because the callees take
@@ -39,7 +39,12 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
 use crate::callout::Callout;
+use sim_tags::generated::layout::Vehi;
+
 use crate::damage::guest::GuestMem;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
+use crate::vehicle_gather::{ContactBuffer, physics_component};
 use crate::projectile_hit::fpu::Fpu;
 use crate::sse::Sse;
 
@@ -47,8 +52,8 @@ use crate::sse::Sse;
 /// saved registers.
 pub const FRAME_BYTES: u32 = 0x59c;
 
-/// The guest functions and globals.
-pub mod addr {
+/// The guest functions the forces call.
+pub mod callee {
     /// The contact forces themselves.
     pub const FORCES: u32 = 0x0020_6090;
     /// `ba1d0 (eax: object, ecx: &linear; stack: &angular)`; `ret 4`: the
@@ -93,6 +98,10 @@ pub mod addr {
     /// `22a4b0 (edi: hold)`; `ret`: ends a hold another live record
     /// continues. Stays: effects and sounds.
     pub const HOLD_END: u32 = 0x0022_a4b0;
+}
+
+/// The guest globals and image constants the forces read.
+pub mod global {
     /// The physics components' array (`+44` its data, `a0h` bytes each).
     pub const COMPONENTS: u32 = 0x0051_e9b8;
     /// The clock record's pointer (its tick rate at `+2`, step at `+4`,
@@ -112,38 +121,39 @@ pub mod addr {
     /// The word `207ab0` stores as no material.
     pub const NO_MATERIAL: u32 = 0x0054_e898;
     /// `1.0` and `-1.0`.
-    pub const K_ONE: u32 = 0x0045_dbc0;
-    pub const K_MINUS_ONE: u32 = 0x0045_dbcc;
+    pub const ONE: u32 = 0x0045_dbc0;
+    pub const MINUS_ONE: u32 = 0x0045_dbcc;
     /// The threshold the springs, pushes and directions compare with.
-    pub const K_ZERO: u32 = 0x0045_dbd8;
+    pub const ZERO_SCALAR: u32 = 0x0045_dbd8;
     /// The length under which a vector counts as none.
-    pub const K_SMALL: u32 = 0x0045_dbdc;
+    pub const SMALL: u32 = 0x0045_dbdc;
     /// `207ab0`'s floor under a contact's depth, and the anti-gravity
     /// band's floor.
-    pub const K_FLOOR: u32 = 0x0045_dc70;
+    pub const FLOOR: u32 = 0x0045_dc70;
     /// The anti-gravity tilt's scale and dead band.
-    pub const K_TILT: u32 = 0x0045_df80;
-    pub const K_DEAD_BAND: u32 = 0x0045_dc68;
+    pub const TILT: u32 = 0x0045_df80;
+    pub const DEAD_BAND: u32 = 0x0045_dc68;
     /// The ripple's phase terms (`45e5d0`, `45dc84`, `44ae90`, `45e3b0`)
     /// and its depth (`45dd24`, `45de20`); `45dc84` is also the friction's
     /// `2gh` factor.
-    pub const K_RIPPLE_SPREAD: u32 = 0x0045_e5d0;
-    pub const K_TWO: u32 = 0x0045_dc84;
-    pub const K_RIPPLE_RATE: u32 = 0x0044_ae90;
-    pub const K_RIPPLE_STEP: u32 = 0x0045_e3b0;
-    pub const K_RIPPLE_SCALE: u32 = 0x0045_dd24;
-    pub const K_RIPPLE_BIAS: u32 = 0x0045_de20;
+    pub const RIPPLE_SPREAD: u32 = 0x0045_e5d0;
+    pub const TWO: u32 = 0x0045_dc84;
+    pub const RIPPLE_RATE: u32 = 0x0044_ae90;
+    pub const RIPPLE_STEP: u32 = 0x0045_e3b0;
+    pub const RIPPLE_SCALE: u32 = 0x0045_dd24;
+    pub const RIPPLE_BIAS: u32 = 0x0045_de20;
     /// The push's mass clamp (`45df78`, `44541c` times the step scale),
     /// half (`45dbbc`) and its floor (`45dc18`).
-    pub const K_PUSH_HIGH: u32 = 0x0045_df78;
-    pub const K_PUSH_LOW: u32 = 0x0044_541c;
-    pub const K_HALF: u32 = 0x0045_dbbc;
-    pub const K_PUSH_FLOOR: u32 = 0x0045_dc18;
+    pub const PUSH_HIGH: u32 = 0x0045_df78;
+    pub const PUSH_LOW: u32 = 0x0044_541c;
+    pub const HALF: u32 = 0x0045_dbbc;
+    pub const PUSH_FLOOR: u32 = 0x0045_dc18;
     /// A hold's seconds before it renews, and its growth factor.
-    pub const K_HOLD_SECONDS: u32 = 0x0045_dc5c;
-    pub const K_HOLD_GROWTH: u32 = 0x0045_dff0;
+    pub const HOLD_SECONDS: u32 = 0x0045_dc5c;
+    pub const HOLD_GROWTH: u32 = 0x0045_dff0;
 }
-use addr::*;
+use callee::*;
+use global::*;
 
 /// The frame and arguments every phase reads.
 #[derive(Clone, Copy)]
@@ -159,6 +169,185 @@ impl Frame {
     /// Retail's `[esp + o]`.
     pub fn l(&self, o: u32) -> u32 {
         self.a.wrapping_add(o)
+    }
+}
+
+guest_layout::layout! {
+    /// The forces' frame (`ESP` after the four saved registers), with the
+    /// three arguments above it. Several slots hold one value and then
+    /// another; each name below is one of them, grouped by slot.
+    pub struct Locals: 0x5ac {
+        /// A friction row's tread flag; the hold phase's found flag.
+        TREAD tread @ 0x13: u8,
+        FOUND found @ 0x13: u8,
+        /// The contact's record, the push's body offset, a vector's length,
+        /// the ripple's phase.
+        RECORD record @ 0x14: u32,
+        OFFSET offset @ 0x14: u32,
+        LENGTH length @ 0x14: f32,
+        PHASE phase @ 0x14: u32,
+        /// One when a contact stood on moving ground.
+        MOVING_GROUND moving_ground @ 0x1b: u8,
+        /// The anti-gravity point or friction contact the loop is at.
+        INDEX index @ 0x1c: u32,
+        /// The set: the address of the definition's physics flags.
+        PHYSICS_SET physics_set @ 0x20: u32,
+        /// The friction row; the anti-gravity row's offset; the word the
+        /// hold lookup answers.
+        ROW row @ 0x24: u32,
+        ROW_OFFSET row_offset @ 0x24: u32,
+        /// The index of the other object's body; the slide speed; the hold
+        /// list's base.
+        OTHER_INDEX other_index @ 0x28: u32,
+        SLIDE_SPEED slide_speed @ 0x28: f32,
+        LIST_BASE list_base @ 0x28: u32,
+        /// The spring's share of the hover; the count of handles this tick
+        /// fed.
+        SHARE share @ 0x2c: f32,
+        FED fed @ 0x2c: u32,
+        /// The slip past the row's limit; the anti-gravity lift; the hold
+        /// list.
+        SLIP slip @ 0x30: f32,
+        LIFT lift @ 0x30: f32,
+        LIST list @ 0x30: u32,
+        /// How many contacts were processed; the anti-gravity spring.
+        PROCESSED processed @ 0x34: u32,
+        SPRING spring @ 0x34: f32,
+        /// The sign of the slide; the lift's hover weight; the hold index.
+        SIGN sign @ 0x38: f32,
+        LIFT_HOVER lift_hover @ 0x38: f32,
+        HOLD_INDEX hold_index @ 0x38: u32,
+        /// The rest grip; the lift's radius weight; the fed handles' index.
+        REST_GRIP rest_grip @ 0x3c: f32,
+        LIFT_RADIUS lift_radius @ 0x3c: f32,
+        FED_INDEX fed_index @ 0x3c: u32,
+        /// The grip; the hover's gap; the hold's handle.
+        GRIP grip @ 0x40: f32,
+        GAP gap @ 0x40: f32,
+        HANDLE handle @ 0x40: u32,
+        /// The velocity's direction (the default normal when it has none).
+        DIRECTION direction @ 0x44: [f32; 3],
+        /// The object's body; the word the hold lookup answers second.
+        BODY body @ 0x50: u32,
+        /// The two words the hold lookup answers.
+        LOOKUP_ROW lookup_row @ 0x24: u32,
+        LOOKUP_BODY lookup_body @ 0x50: u32,
+        /// The friction force; starts as the zero vector.
+        FRICTION friction @ 0x54: [f32; 3],
+        /// The velocity the friction works against.
+        AGAINST against @ 0x60: [f32; 3],
+        /// The sliding velocity's direction before it is made a unit.
+        SLIDING sliding @ 0x6c: [f32; 3],
+        /// The tangent along the contact's direction.
+        TANGENT tangent @ 0x78: [f32; 3],
+        /// The velocity's tangential part.
+        TANGENTIAL tangential @ 0x84: [f32; 3],
+        /// How many contacts held statically.
+        STATIC_COUNT static_count @ 0x90: u32,
+        /// The velocity along the normal; the hold's tick limit.
+        ALONG along @ 0x94: f32,
+        TICKS ticks @ 0x94: f32,
+        /// The weight of the contact's share; the hold lists.
+        WEIGHT weight @ 0x98: f32,
+        LISTS lists @ 0x98: u32,
+        /// The part of the velocity along the tangent.
+        ALONG_TANGENT along_tangent @ 0x9c: [f32; 3],
+        /// The force's components along the contact's direction.
+        ALONG_DIRECTION along_direction @ 0xa8: [f32; 3],
+        /// The root's linear velocity ([`callee::ROOT_VELOCITY`]'s `ecx`
+        /// out).
+        LINEAR linear @ 0xb4: [f32; 3],
+        /// The root's angular velocity ([`callee::ROOT_VELOCITY`]'s stack
+        /// out).
+        ANGULAR angular @ 0xc0: [f32; 3],
+        /// The physics component's record.
+        COMPONENT component @ 0xcc: u32,
+        /// The contact normal, copied.
+        NORMAL_COPY normal_copy @ 0xd0: [f32; 3],
+        /// The point on the surface the hold record takes.
+        SURFACE surface @ 0xdc: [f32; 3],
+        /// The anti-gravity probe's query ([`ProbeQuery`]).
+        QUERY query @ 0xe8: [u8; 0x28],
+        /// The push on the other object's body.
+        PUSH push @ 0x110: [f32; 3],
+        /// The hold record `2078f0` is fed ([`HoldRecord`]).
+        HOLD_RECORD hold_record @ 0x11c: [u8; 0x40],
+        /// The handles this tick fed, at most 32.
+        HELD held @ 0x15c: [u32; 32],
+        /// The sixteen contact records `1821d0` fills ([`ContactRecord`]).
+        RECORDS records @ 0x1dc: [u8; 0x3c0],
+        /// The first argument: the buffer.
+        BUFFER buffer @ 0x5a0: u32,
+        /// The second: where the force goes.
+        FORCE_OUT force_out @ 0x5a4: u32,
+        /// The third: where the torque goes.
+        TORQUE_OUT torque_out @ 0x5a8: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The anti-gravity probe's query ([`callee::PROBE`]).
+    pub struct ProbeQuery: 0x28 {
+        /// The ray's start.
+        POINT point @ 0x00: [f32; 3],
+        /// The ray's vector.
+        RAY ray @ 0x0c: [f32; 3],
+        /// Where along the ray it hit.
+        FRACTION fraction @ 0x18: f32,
+        /// The hit's normal.
+        NORMAL normal @ 0x1c: [f32; 3],
+    }
+}
+
+guest_layout::layout! {
+    /// One of the sixteen contact records `1821d0` fills.
+    pub struct ContactRecord: 0x3c {
+        /// Nonzero when the record holds a contact.
+        VALID valid @ 0x00: u8,
+        /// How deep the contact is.
+        DEPTH depth @ 0x04: f32,
+        /// The contact's material.
+        MATERIAL material @ 0x08: u16,
+        /// The contact's normal.
+        NORMAL normal @ 0x18: [f32; 3],
+        /// The other object (its component), none when static.
+        OTHER other @ 0x24: u32,
+        /// The index of the other object's body.
+        OTHER_INDEX other_index @ 0x28: u32,
+        /// Nonzero when the contact stands on moving ground.
+        MOVING moving @ 0x2c: u8,
+        /// The ground's velocity.
+        GROUND_VELOCITY ground_velocity @ 0x30: [f32; 3],
+    }
+}
+
+guest_layout::layout! {
+    /// The hold record the contact forces feed the hold feed `2078f0`.
+    pub struct HoldRecord: 0x40 {
+        /// Zero.
+        FLAG flag @ 0x00: u8,
+        /// The physics component.
+        COMPONENT component @ 0x04: u32,
+        /// Zero.
+        CLEARED cleared @ 0x08: u32,
+        /// The friction row's word `+40`.
+        WORD word @ 0x0c: u16,
+        /// None.
+        FIRST first @ 0x10: u32,
+        SECOND second @ 0x14: u32,
+        /// The contact's material.
+        MATERIAL material @ 0x18: u16,
+        /// The contact's point pushed back to the surface.
+        POINT point @ 0x1c: [f32; 3],
+        /// The contact's normal.
+        NORMAL normal @ 0x28: [f32; 3],
+        /// The contact's index.
+        INDEX index @ 0x34: u32,
+        /// Set for the second feed.
+        AGAIN again @ 0x38: u8,
+        /// None.
+        NONE_A none_a @ 0x3a: u16,
+        NONE_B none_b @ 0x3c: u16,
     }
 }
 
@@ -206,13 +395,13 @@ pub(super) fn length3<H: GuestMem + ?Sized>(h: &H, f: &mut Fpu, slots: [u32; 3])
     f.sqrt();
 }
 
-/// `fst [slot]; fabs; fld [K_SMALL]; fcomip st, st(1); fstp st(0)`: the
-/// length stored, and whether it is under `K_SMALL` (`ja`).
+/// `fst [slot]; fabs; fld [SMALL]; fcomip st, st(1); fstp st(0)`: the
+/// length stored, and whether it is under `SMALL` (`ja`).
 pub(super) fn small<H: GuestMem + ?Sized>(h: &mut H, f: &mut Fpu, slot: u32) -> bool {
     let v = f.store(false);
     h.write_u32(slot, v);
     f.abs();
-    f.ld(h.read_u32(K_SMALL));
+    f.ld(h.read_u32(SMALL));
     let under = f.above();
     f.drop_top();
     under
@@ -239,21 +428,19 @@ pub async fn forces<H: Callout>(h: &mut H, entry: u32, buffer: u32, force: u32, 
     let a = entry.wrapping_sub(FRAME_BYTES);
     h.enter(a);
     let fr = Frame { a, buffer, force, torque };
-    let l = move |o: u32| a.wrapping_add(o);
 
     // The object, its body and its physics component.
-    let object = h.read_u32(buffer);
-    let set = h.read_u32(buffer.wrapping_add(4));
-    let body = h.read_u32(h.header(Datum(object)).wrapping_add(8));
-    let component = h.read_u32(body.wrapping_add(0xb4)) & 0xffff;
-    let record = h.read_u32(h.read_u32(COMPONENTS).wrapping_add(0x44)).wrapping_add(component.wrapping_mul(0xa0));
-    h.write_u32(l(0xcc), record);
-    h.write_u32(l(0x50), body);
-    h.write_u32(l(0x20), set);
-    // The root velocities: linear at `a + b4`, angular at `a + c0`.
+    let object = h.field(buffer, ContactBuffer::OBJECT);
+    let set = h.field(buffer, ContactBuffer::PHYSICS_FLAGS);
+    let body = h.body(Datum(object));
+    let record = physics_component(h, h.field(body, ObjectCore::PHYSICS));
+    h.set_field(a, Locals::COMPONENT, record);
+    h.set_field(a, Locals::BODY, body);
+    h.set_field(a, Locals::PHYSICS_SET, set);
+    // The root velocities.
     h.call(
         "contact forces root velocity ba1d0",
-        GuestCall::new(ROOT_VELOCITY).eax(object).ecx(l(0xb4)).args([l(0xc0)]),
+        GuestCall::new(ROOT_VELOCITY).eax(object).ecx(Locals::LINEAR.at(a)).args([Locals::ANGULAR.at(a)]),
     )
     .await;
 
@@ -264,28 +451,30 @@ pub async fn forces<H: Callout>(h: &mut H, entry: u32, buffer: u32, force: u32, 
 
     let looped = antigravity::run(h, &fr, set).await;
     // `esi`: the body, reloaded from the frame after the anti-gravity loop.
-    let body = if looped { h.read_u32(l(0x50)) } else { body };
+    let body = if looped { h.field(a, Locals::BODY) } else { body };
 
-    // The contact records: every one's `+8` word -1 first.
-    h.write_u32(l(0x90), 0);
-    h.write_u32(l(0x34), 0);
-    h.write_u32(l(0x2c), 0);
-    h.write_u8(l(0x1b), 0);
+    // The contact records: every one's material word -1 first.
+    h.set_field(a, Locals::STATIC_COUNT, 0);
+    h.set_field(a, Locals::PROCESSED, 0);
+    h.set_field(a, Locals::FED, 0);
+    h.set_field(a, Locals::MOVING_GROUND, 0);
     for k in 0..16u32 {
-        h.write_u16(l(0x1e4 + 0x3c * k), 0xffff);
+        let record = Locals::RECORDS.at(a).wrapping_add(ContactRecord::SIZE * k);
+        h.set_field(record, ContactRecord::MATERIAL, 0xffff);
     }
-    let count = h.read_u32(set.wrapping_add(0x44));
-    if count as i32 > 0 {
-        let s18 = h.read_u32(set.wrapping_add(0x18));
-        let component = h.read_u32(body.wrapping_add(0xb4));
+    let vehicle = vehicle_of(set);
+    let count = h.field(vehicle, Vehi::FRICTION_POINTS_COUNT);
+    if count > 0 {
+        let slope = h.field(vehicle, Vehi::GROUND_MAXIMUM_SLOPE_1).to_bits();
+        let handle = h.field(body, ObjectCore::PHYSICS);
         h.call(
             "contact forces records 1821d0",
-            GuestCall::new(CONTACT_RECORDS).args([component, s18, l(0x1dc), count]),
+            GuestCall::new(CONTACT_RECORDS).args([handle, slope, Locals::RECORDS.at(a), count as u32]),
         )
         .await;
     }
-    h.write_u32(l(0x1c), 0);
-    if h.read_u32(set.wrapping_add(0x44)) as i32 > 0 {
+    h.set_field(a, Locals::INDEX, 0);
+    if h.field(vehicle, Vehi::FRICTION_POINTS_COUNT) > 0 {
         friction::run(h, &fr).await;
     }
 
@@ -293,17 +482,25 @@ pub async fn forces<H: Callout>(h: &mut H, entry: u32, buffer: u32, force: u32, 
 
     // The answer (after the four pops, retail's `[esp + x]` is `a + 10 + x`).
     let mut s = Sse::new();
-    if h.read_u8(l(0x1b)) != 0 {
+    if h.field(a, Locals::MOVING_GROUND) != 0 {
         return 0;
     }
-    let set = h.read_u32(l(0x20));
-    if h.read_u32(set.wrapping_add(0x44)) == 0 {
+    let vehicle = vehicle_of(h.field(a, Locals::PHYSICS_SET));
+    if h.field(vehicle, Vehi::FRICTION_POINTS_COUNT) == 0 {
         return 0;
     }
-    let half = (h.read_u32(l(0x34)) as i32) >> 1;
-    if h.read_u32(l(0x90)) as i32 <= half {
+    let half = (h.field(a, Locals::PROCESSED) as i32) >> 1;
+    if h.field(a, Locals::STATIC_COUNT) as i32 <= half {
         return 0;
     }
-    let buffer = h.read_u32(l(0x5a0));
-    if s.above(h.f32_at(buffer.wrapping_add(0x2c)), h.f32_at(set.wrapping_add(0x18))) { 1 } else { 0 }
+    let buffer = h.field(a, Locals::BUFFER);
+    // The matrix's up axis's z against the set's `+18`.
+    let upright = f32::from_bits(h.element(buffer, ContactBuffer::MATRIX, 9));
+    if s.above(upright, h.field(vehicle, Vehi::GROUND_MAXIMUM_SLOPE_1)) { 1 } else { 0 }
+}
+
+/// The vehicle's definition, from the set (the address of its physics
+/// flags, `+2ac`).
+pub(super) fn vehicle_of(set: u32) -> u32 {
+    set.wrapping_sub(Vehi::VEHICLE_PHYSICS_FLAGS.offset)
 }

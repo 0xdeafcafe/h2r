@@ -27,18 +27,25 @@
 //!
 //! The float arithmetic is scalar SSE in retail's operand order ([`Sse`]).
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, GameOptions, GameTime, Off, TagEntry, game};
+use sim_tags::generated::layout::{Weap, WeapMagazines, WeapTriggers};
 
+use super::BODY_MIN;
+use super::part::{
+    BarrelState, MagazineState, TriggerState, WeaponPart, WeaponTail, barrel_state, magazine_state, trigger_state,
+};
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
 use crate::sse::Sse;
 
 /// The guest functions the kernel calls.
-pub mod call {
+pub mod callee {
     /// A trigger's value `(object: eax, trigger: stack 0) -> xmm0`; `ret 4`.
     pub const TRIGGER_VALUE: u32 = 0x0010_2070;
     /// `(object: ecx) -> al`; `ret`.
-    pub const FLAG_10CF50: u32 = 0x0010_cf50;
+    pub const HELD_TEST: u32 = 0x0010_cf50;
     /// The multiplayer gate `(object: ecx) -> al`; `ret`.
     pub const MP_GATE: u32 = 0x0016_2b10;
     /// The multiplayer value `(object: stack 0) -> xmm0`; `ret 4`.
@@ -46,20 +53,18 @@ pub mod call {
 }
 
 /// The guest functions [`weapon_import`] calls, in a call list.
-pub const GUEST_CALLS: &[u32] = &[call::TRIGGER_VALUE, call::FLAG_10CF50, call::MP_GATE, call::MP_VALUE];
+pub const GUEST_CALLS: &[u32] = &[callee::TRIGGER_VALUE, callee::HELD_TEST, callee::MP_GATE, callee::MP_VALUE];
 
 /// The image's globals and constants the kernel reads.
-pub mod addr {
-    /// The object array global; data at `+44`, `0c`-byte headers.
-    pub const OBJECTS: u32 = 0x004e_0300;
+pub mod global {
     /// The tag entries global; `10`-byte entries, the definition at `+8`.
-    pub const TAGS: u32 = 0x004e_3b44;
-    /// A global whose byte `+82`, when set, answers zero for `NAME_FF66D`.
-    pub const GLOBAL_4DE2F4: u32 = 0x004d_e2f4;
+    pub const TAGS: u32 = guest_layout::points::TAG_ENTRIES.base;
+    /// Object phase state. Byte `+82` disables warthog chaingun illumination.
+    pub const MAXIMUM_OFF: u32 = guest_layout::points::OBJECT_PHASE_STATE.base;
     /// The game globals; `+8` the game mode (2 multiplayer).
-    pub const GAME_GLOBALS: u32 = 0x004e_6948;
+    pub const GAME_GLOBALS: u32 = guest_layout::points::GAME_GLOBALS.base;
     /// Game time; `+8` the tick (i32).
-    pub const GAME_TIME: u32 = 0x0051_0c54;
+    pub const GAME_TIME: u32 = guest_layout::points::GAME_TIME.base;
     /// One (f32).
     pub const ONE: u32 = 0x0045_dbc0;
     /// The scale of the byte at body `+175` (f32).
@@ -68,56 +73,120 @@ pub mod addr {
     pub const TENTH: u32 = 0x0045_dc68;
 }
 
-/// The imm32 of each `cmp esi, imm` (or `sub eax, imm`): the string IDs the
-/// name is compared with, at the address each is read.
+/// Addresses of the string-ID operands in `ff5f0`. Names follow the map
+/// string table. `SELECT_` and `TEST_` mark separate instructions that
+/// compare the same ID again. `_STEP` marks a delta from the previous ID.
 pub mod name {
-    pub const FF632: u32 = 0x000f_f632;
-    pub const FF649: u32 = 0x000f_f649;
-    pub const FF655: u32 = 0x000f_f655;
-    pub const FF661: u32 = 0x000f_f661;
-    pub const FF66D: u32 = 0x000f_f66d;
-    pub const FF7B2: u32 = 0x000f_f7b2;
-    pub const FF7C4: u32 = 0x000f_f7c4;
-    pub const FF7CE: u32 = 0x000f_f7ce;
-    pub const FF7D6: u32 = 0x000f_f7d6;
-    pub const FF7DE: u32 = 0x000f_f7de;
-    pub const FF82D: u32 = 0x000f_f82d;
-    pub const FF835: u32 = 0x000f_f835;
-    pub const FF8D8: u32 = 0x000f_f8d8;
-    pub const FF8E2: u32 = 0x000f_f8e2;
-    pub const FF8EE: u32 = 0x000f_f8ee;
-    pub const FF8F6: u32 = 0x000f_f8f6;
-    pub const FF90C: u32 = 0x000f_f90c;
-    pub const FF918: u32 = 0x000f_f918;
-    pub const FF955: u32 = 0x000f_f955;
-    pub const FF977: u32 = 0x000f_f977;
-    pub const FF9A1: u32 = 0x000f_f9a1;
-    pub const FF9D2: u32 = 0x000f_f9d2;
-    pub const FFA17: u32 = 0x000f_fa17;
-    pub const FFA29: u32 = 0x000f_fa29;
-    pub const FFA31: u32 = 0x000f_fa31;
-    pub const FFA39: u32 = 0x000f_fa39;
-    pub const FFA8A: u32 = 0x000f_fa8a;
-    pub const FFAB3: u32 = 0x000f_fab3;
-    pub const FFAFE: u32 = 0x000f_fafe;
-    pub const FFB37: u32 = 0x000f_fb37;
-    pub const FFB43: u32 = 0x000f_fb43;
-    pub const FFBA4: u32 = 0x000f_fba4;
-    pub const FFBFF: u32 = 0x000f_fbff;
+    pub const SECONDARY_FIRING: u32 = 0x000f_f632;
+    pub const PRIMARY_EJECTION_PORT: u32 = 0x000f_f649;
+    pub const PRIMARY_AMMUNITION_TENS: u32 = 0x000f_f655;
+    pub const SECONDARY_EJECTION_PORT: u32 = 0x000f_f661;
+    pub const WARTHOG_CHAINGUN_ILLUMINATION: u32 = 0x000f_f66d;
+    pub const BARREL_SPIN: u32 = 0x000f_f7b2;
+    pub const POWER: u32 = 0x000f_f7c4;
+    pub const AGE: u32 = 0x000f_f7ce;
+    pub const HEAT: u32 = 0x000f_f7d6;
+    pub const READY: u32 = 0x000f_f7de;
+    pub const TURNED_ON: u32 = 0x000f_f82d;
+    pub const OVERHEATED: u32 = 0x000f_f835;
+    pub const BOMB_IS_ARMING: u32 = 0x000f_f8d8;
+    pub const ILLUMINATION: u32 = 0x000f_f8e2;
+    pub const BOMB_IS_ARMED: u32 = 0x000f_f8ee;
+    pub const PRIMARY_FIRING: u32 = 0x000f_f8f6;
+    pub const PRIMARY_CHARGED: u32 = 0x000f_f90c;
+    pub const BOMB_IS_UNARMED: u32 = 0x000f_f918;
+    pub const TEST_BOMB_IS_UNARMED: u32 = 0x000f_f955;
+    pub const TEST_BOMB_IS_ARMING: u32 = 0x000f_f977;
+    pub const TEST_BOMB_IS_ARMED: u32 = 0x000f_f9a1;
+    pub const SELECT_PRIMARY_FIRING: u32 = 0x000f_f9d2;
+    pub const SECONDARY_AMMUNITION: u32 = 0x000f_fa17;
+    pub const SECONDARY_CHARGED: u32 = 0x000f_fa29;
+    pub const PRIMARY_AMMUNITION: u32 = 0x000f_fa31;
+    pub const BOMB_ARMING_AMOUNT: u32 = 0x000f_fa39;
+    pub const SELECT_PRIMARY_CHARGED: u32 = 0x000f_fa8a;
+    pub const SELECT_PRIMARY_AMMUNITION: u32 = 0x000f_fab3;
+    pub const PRIMARY_RATE_OF_FIRE: u32 = 0x000f_fafe;
+    pub const SECONDARY_RATE_OF_FIRE: u32 = 0x000f_fb37;
+    pub const PRIMARY_AMMUNITION_ONES_STEP: u32 = 0x000f_fb43;
+    pub const SELECT_PRIMARY_RATE_OF_FIRE: u32 = 0x000f_fba4;
+    pub const SELECT_PRIMARY_EJECTION_PORT: u32 = 0x000f_fbff;
     /// Every imm32 above, for a test that copies them out of the image.
     pub const ALL: [u32; 33] = [
-        FF632, FF649, FF655, FF661, FF66D, FF7B2, FF7C4, FF7CE, FF7D6, FF7DE, FF82D, FF835, FF8D8, FF8E2, FF8EE,
-        FF8F6, FF90C, FF918, FF955, FF977, FF9A1, FF9D2, FFA17, FFA29, FFA31, FFA39, FFA8A, FFAB3, FFAFE, FFB37,
-        FFB43, FFBA4, FFBFF,
+        SECONDARY_FIRING,
+        PRIMARY_EJECTION_PORT,
+        PRIMARY_AMMUNITION_TENS,
+        SECONDARY_EJECTION_PORT,
+        WARTHOG_CHAINGUN_ILLUMINATION,
+        BARREL_SPIN,
+        POWER,
+        AGE,
+        HEAT,
+        READY,
+        TURNED_ON,
+        OVERHEATED,
+        BOMB_IS_ARMING,
+        ILLUMINATION,
+        BOMB_IS_ARMED,
+        PRIMARY_FIRING,
+        PRIMARY_CHARGED,
+        BOMB_IS_UNARMED,
+        TEST_BOMB_IS_UNARMED,
+        TEST_BOMB_IS_ARMING,
+        TEST_BOMB_IS_ARMED,
+        SELECT_PRIMARY_FIRING,
+        SECONDARY_AMMUNITION,
+        SECONDARY_CHARGED,
+        PRIMARY_AMMUNITION,
+        BOMB_ARMING_AMOUNT,
+        SELECT_PRIMARY_CHARGED,
+        SELECT_PRIMARY_AMMUNITION,
+        PRIMARY_RATE_OF_FIRE,
+        SECONDARY_RATE_OF_FIRE,
+        PRIMARY_AMMUNITION_ONES_STEP,
+        SELECT_PRIMARY_RATE_OF_FIRE,
+        SELECT_PRIMARY_EJECTION_PORT,
     ];
     /// The imm8 of `sub eax, imm8` at `ffb08` and `ffb3d` (differences
     /// between string IDs, sign-extended).
-    pub const STEP_FFB0A: u32 = 0x000f_fb0a;
-    pub const STEP_FFB3F: u32 = 0x000f_fb3f;
+    pub const PRIMARY_TRIGGER_DOWN_STEP: u32 = 0x000f_fb0a;
+    pub const SECONDARY_TRIGGER_DOWN_STEP: u32 = 0x000f_fb3f;
 }
+
+/// `ff677` tests this byte of object phase state for the warthog import only.
+const DISABLE_CHAINGUN_ILLUMINATION: Off<u8> = Off::new(0x82);
+/// Bits of `WeaponPart::FIRED_FLAGS` used by the power and heat checks.
+const OVERHEATED: u8 = 1 << 1;
+const TURNED_ON_WHEN_HELD: u8 = 1 << 5;
+/// Bits of `WeaponPart::SHOT_FLAGS`.
+const PRIMARY_TRIGGER_DOWN: u8 = 1 << 1;
+const SECONDARY_TRIGGER_DOWN: u8 = 1 << 2;
+const CHARGED: u8 = 2;
 
 /// The bytes below the entry `ESP` retail's frame takes: five pushes.
 pub const FRAME_BYTES: u32 = 0x14;
+
+guest_layout::layout! {
+    /// Stack from `E-14` through the last argument. The maximum overwrites
+    /// the name's slot with the trigger count and rereads it on each pass.
+    struct Frame: 0x28 {
+        EDI edi @ 0x00: u32,
+        ESI esi @ 0x04: u32,
+        EBP ebp @ 0x08: u32,
+        EBX ebx @ 0x0c: u32,
+        DEFINITION definition @ 0x10: u32,
+        OBJECT object @ 0x18: u32,
+        NAME_OR_COUNT name_or_count @ 0x1c: u32,
+        VALUE_OUT value_out @ 0x20: u32,
+        ACTIVE_OUT active_out @ 0x24: u32,
+    }
+}
+
+/// The tag table is loaded once. The warthog import rereads the body
+/// handle and the entry through that same pointer at `ff677`.
+fn definition<H: Callout>(h: &H, tags: u32, body: u32) -> u32 {
+    let index = h.field(body, ObjectCore::DEFINITION).index();
+    h.field(tags.wrapping_add(u32::from(index) * TagEntry::SIZE), TagEntry::ADDRESS)
+}
 
 /// The caller's registers retail pushes, written to the frame as it does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -140,8 +209,8 @@ enum Out {
 
 /// The registers retail keeps across the search.
 struct W {
-    /// The entry `ESP` (`E`).
-    esp: u32,
+    /// The frame at `E-14`.
+    frame: u32,
     object: u32,
     name: u32,
     body: u32,
@@ -155,20 +224,20 @@ struct W {
 /// `ff5f0`. `esp` is the entry `ESP` (the stack arguments above it);
 /// `saved` the caller's registers retail pushes. Answers `eax`.
 pub async fn weapon_import<H: Callout>(h: &mut H, esp: u32, saved: Saved) -> u32 {
-    let e = |x: u32| esp.wrapping_add(x);
-    let tags = h.read_u32(addr::TAGS);
-    let one = h.f32_at(addr::ONE);
-    let name = h.read_u32(e(8));
-    let object = h.read_u32(e(4));
+    let frame = esp.wrapping_sub(FRAME_BYTES);
+    let tags = h.read_u32(global::TAGS);
+    let one = h.f32_at(global::ONE);
+    let name = h.field(frame, Frame::NAME_OR_COUNT);
+    let object = h.field(frame, Frame::OBJECT);
     let body = h.body(Datum(object));
-    let def = h.read_u32(tags.wrapping_add((h.read_u32(body) & 0xffff) << 4).wrapping_add(8));
-    h.write_u32(esp.wrapping_sub(4), def);
-    h.write_u32(esp.wrapping_sub(8), saved.ebx);
-    h.write_u32(esp.wrapping_sub(0xc), saved.ebp);
-    h.write_u32(esp.wrapping_sub(0x10), saved.esi);
-    h.write_u32(esp.wrapping_sub(0x14), saved.edi);
-    h.enter(esp.wrapping_sub(FRAME_BYTES));
-    let mut w = W { esp, object, name, body, def, tags, one, s: Sse::new() };
+    let def = definition(h, tags, body);
+    h.set_field(frame, Frame::DEFINITION, def);
+    h.set_field(frame, Frame::EBX, saved.ebx);
+    h.set_field(frame, Frame::EBP, saved.ebp);
+    h.set_field(frame, Frame::ESI, saved.esi);
+    h.set_field(frame, Frame::EDI, saved.edi);
+    h.enter(frame);
+    let mut w = W { frame, object, name, body, def, tags, one, s: Sse::new() };
     let v = match w.search(h).await {
         Out::Unknown(eax) => return eax & !0xff,
         Out::Value(v) => v,
@@ -176,9 +245,9 @@ pub async fn weapon_import<H: Callout>(h: &mut H, esp: u32, saved: Saved) -> u32
     };
     // `ffc28`.
     let active = w.s.above(v, 0.0);
-    let value_out = h.read_u32(e(0xc));
+    let value_out = h.field(frame, Frame::VALUE_OUT);
     h.put_f32(value_out, v);
-    let active_out = h.read_u32(e(0x10));
+    let active_out = h.field(frame, Frame::ACTIVE_OUT);
     h.write_u8(active_out, u8::from(active));
     1
 }
@@ -186,10 +255,6 @@ pub async fn weapon_import<H: Callout>(h: &mut H, esp: u32, saved: Saved) -> u32
 impl W {
     fn id<H: Callout>(&self, h: &H, at: u32) -> i32 {
         h.read_u32(at) as i32
-    }
-
-    fn f<H: Callout>(&self, h: &H, off: u32) -> f32 {
-        h.f32_at(self.body.wrapping_add(off))
     }
 
     /// `setne` after `xor r, r; cmp esi, imm`: the barrel, trigger or
@@ -222,111 +287,111 @@ impl W {
     /// `ff63e`: the top of the search.
     async fn search<H: Callout>(&mut self, h: &mut H) -> Out {
         let n = self.name as i32;
-        if n <= self.id(h, name::FF632) {
+        if n <= self.id(h, name::SECONDARY_FIRING) {
             return self.low(h).await;
         }
-        if n <= self.id(h, name::FF649) {
+        if n <= self.id(h, name::PRIMARY_EJECTION_PORT) {
             return self.mid(h).await;
         }
-        if n <= self.id(h, name::FF655) {
+        if n <= self.id(h, name::PRIMARY_AMMUNITION_TENS) {
             return self.high(h);
         }
-        if n == self.id(h, name::FF661) {
-            return self.barrel(h, name::FFBFF, 0x1b8);
+        if n == self.id(h, name::SECONDARY_EJECTION_PORT) {
+            return self.barrel(h, name::SELECT_PRIMARY_EJECTION_PORT, BarrelState::EJECTION);
         }
-        if n != self.id(h, name::FF66D) {
+        if n != self.id(h, name::WARTHOG_CHAINGUN_ILLUMINATION) {
             return Out::Unknown(self.tags);
         }
         // `ff677`.
-        let global = h.read_u32(addr::GLOBAL_4DE2F4);
-        if h.read_u8(global.wrapping_add(0x82)) != 0 {
+        let phase = h.read_u32(global::MAXIMUM_OFF);
+        if h.field(phase, DISABLE_CHAINGUN_ILLUMINATION) != 0 {
             return Out::Value(0.0);
         }
-        self.def = h.read_u32(self.tags.wrapping_add((h.read_u32(self.body) & 0xffff) << 4).wrapping_add(8));
-        h.write_u32(self.esp.wrapping_sub(4), self.def);
+        self.def = definition(h, self.tags, self.body);
+        h.set_field(self.frame, Frame::DEFINITION, self.def);
         self.maximum(h).await
     }
 
-    /// `ff7aa`: names at or below `FF632`.
+    /// `ff7aa`: names at or below `SECONDARY_FIRING`.
     async fn low<H: Callout>(&mut self, h: &mut H) -> Out {
         let n = self.name as i32;
-        if n == self.id(h, name::FF632) {
+        if n == self.id(h, name::SECONDARY_FIRING) {
             return self.barrel_age(h);
         }
-        let m = self.id(h, name::FF7B2);
+        let m = self.id(h, name::BARREL_SPIN);
         if n > m {
             return self.low_upper(h).await;
         }
         if n == m {
             // `ff8be`.
-            let b = f32::from(h.read_u8(self.body.wrapping_add(0x175)));
-            let scale = h.f32_at(addr::BYTE_SCALE);
+            let b = f32::from(h.field(kind_part(self.body), WeaponPart::HEAT_BYTE));
+            let scale = h.f32_at(global::BYTE_SCALE);
             return Out::Clamp(self.s.mul(b, scale));
         }
-        let m = self.id(h, name::FF7C4);
+        let m = self.id(h, name::POWER);
         if n > m {
-            return self.ff82b(h).await;
+            return self.power_state(h).await;
         }
         if n == m {
-            return Out::Clamp(self.f(h, 0x18c));
+            return Out::Clamp(h.field(kind_part(self.body), WeaponPart::VALUE));
         }
-        if n == self.id(h, name::FF7CE) {
-            return Out::Clamp(self.f(h, 0x184));
+        if n == self.id(h, name::AGE) {
+            return Out::Clamp(h.field(kind_part(self.body), WeaponPart::AGE));
         }
-        if n == self.id(h, name::FF7D6) {
-            return Out::Clamp(self.f(h, 0x180));
+        if n == self.id(h, name::HEAT) {
+            return Out::Clamp(h.field(kind_part(self.body), WeaponPart::HEAT));
         }
-        if n != self.id(h, name::FF7DE) {
+        if n != self.id(h, name::READY) {
             return Out::Unknown(self.tags);
         }
         // `ff7e8`, then `ff7ef`.
-        let c = self.regs(GuestCall::new(call::FLAG_10CF50).ecx(self.object), 0.0);
+        let c = self.regs(GuestCall::new(callee::HELD_TEST).ecx(self.object), 0.0);
         let r = h.call("weapon import ff5f0: 10cf50", c).await;
         Out::Value(if r.eax as u8 != 0 { self.one } else { 0.0 })
     }
 
-    /// `ff82b`.
-    async fn ff82b<H: Callout>(&mut self, h: &mut H) -> Out {
+    /// `ff82b`: the turned-on and overheated imports.
+    async fn power_state<H: Callout>(&mut self, h: &mut H) -> Out {
         let n = self.name as i32;
-        if n == self.id(h, name::FF82D) {
+        if n == self.id(h, name::TURNED_ON) {
             // `ff885`, then `ff88c`: body `+16c` bit 5 when `al` is set.
-            let c = self.regs(GuestCall::new(call::FLAG_10CF50).ecx(self.object), 0.0);
+            let c = self.regs(GuestCall::new(callee::HELD_TEST).ecx(self.object), 0.0);
             let r = h.call("weapon import ff5f0: 10cf50", c).await;
-            if r.eax as u8 != 0 && (h.read_u8(self.body.wrapping_add(0x16c)) >> 5) & 1 == 0 {
+            if r.eax as u8 != 0 && h.field(kind_part(self.body), WeaponPart::FIRED_FLAGS) & TURNED_ON_WHEN_HELD == 0 {
                 return Out::Value(0.0);
             }
             // `ff8a1`.
             let one = self.one;
-            let m = self.f(h, 0x184);
+            let m = h.field(kind_part(self.body), WeaponPart::AGE);
             return Out::Value(if self.s.above(one, m) { one } else { 0.0 });
         }
-        if n != self.id(h, name::FF835) {
+        if n != self.id(h, name::OVERHEATED) {
             return Out::Unknown(self.tags);
         }
         // `ff83f`: body `+16c` bit 1, then `(+180 - d) / (1 - d)` with `d`
         // definition `+150`, unless `d` is one.
-        if (h.read_u8(self.body.wrapping_add(0x16c)) >> 1) & 1 == 0 {
+        if h.field(kind_part(self.body), WeaponPart::FIRED_FLAGS) & OVERHEATED == 0 {
             return Out::Value(0.0);
         }
-        let d = h.f32_at(self.def.wrapping_add(0x150));
+        let d = h.field(self.def, Weap::HEAT_RECOVERY_THRESHOLD);
         if !self.s.differs(d, self.one) {
             return Out::Value(0.0);
         }
-        let v = self.s.sub(self.f(h, 0x180), d);
-        let t = self.s.sub(self.one, h.f32_at(self.def.wrapping_add(0x150)));
+        let v = self.s.sub(h.field(kind_part(self.body), WeaponPart::HEAT), d);
+        let t = self.s.sub(self.one, h.field(self.def, Weap::HEAT_RECOVERY_THRESHOLD));
         Out::Clamp(self.s.div(v, t))
     }
 
-    /// `ff8d6`: names above `FF7B2` up to `FF632`.
+    /// `ff8d6`: names above `BARREL_SPIN` up to `SECONDARY_FIRING`.
     async fn low_upper<H: Callout>(&mut self, h: &mut H) -> Out {
         let n = self.name as i32;
-        let m = self.id(h, name::FF8D8);
+        let m = self.id(h, name::BOMB_IS_ARMING);
         if n > m {
             // `ff90a`.
-            if n == self.id(h, name::FF90C) {
+            if n == self.id(h, name::PRIMARY_CHARGED) {
                 return self.trigger(h).await;
             }
-            if n != self.id(h, name::FF918) {
+            if n != self.id(h, name::BOMB_IS_UNARMED) {
                 return Out::Unknown(self.tags);
             }
             return self.multiplayer(h, true).await;
@@ -334,72 +399,72 @@ impl W {
         if n == m {
             return self.multiplayer(h, true).await;
         }
-        if n == self.id(h, name::FF8E2) {
+        if n == self.id(h, name::ILLUMINATION) {
             return self.maximum(h).await;
         }
-        if n == self.id(h, name::FF8EE) {
+        if n == self.id(h, name::BOMB_IS_ARMED) {
             return self.multiplayer(h, true).await;
         }
-        if n == self.id(h, name::FF8F6) {
+        if n == self.id(h, name::PRIMARY_FIRING) {
             return self.barrel_age(h);
         }
         Out::Unknown(self.tags)
     }
 
-    /// `ffa0f`: names above `FF632` up to `FF649`.
+    /// `ffa0f`: names above `SECONDARY_FIRING` up to `PRIMARY_EJECTION_PORT`.
     async fn mid<H: Callout>(&mut self, h: &mut H) -> Out {
         let n = self.name as i32;
-        if n == self.id(h, name::FF649) {
-            return self.barrel(h, name::FFBFF, 0x1b8);
+        if n == self.id(h, name::PRIMARY_EJECTION_PORT) {
+            return self.barrel(h, name::SELECT_PRIMARY_EJECTION_PORT, BarrelState::EJECTION);
         }
-        let m = self.id(h, name::FFA17);
+        let m = self.id(h, name::SECONDARY_AMMUNITION);
         if n > m {
             // `ffafb`.
-            let a = self.name.wrapping_sub(h.read_u32(name::FFAFE));
+            let a = self.name.wrapping_sub(h.read_u32(name::PRIMARY_RATE_OF_FIRE));
             if a == 0 {
-                return self.barrel(h, name::FFBA4, 0x1b4);
+                return self.barrel(h, name::SELECT_PRIMARY_RATE_OF_FIRE, BarrelState::FIRING);
             }
-            let a = a.wrapping_sub(step(h, name::STEP_FFB0A));
+            let a = a.wrapping_sub(step(h, name::PRIMARY_TRIGGER_DOWN_STEP));
             if a != 0 {
                 return Out::Unknown(a);
             }
             // `ffb11`: body `+16e` bit 1.
-            let set = (h.read_u8(self.body.wrapping_add(0x16e)) >> 1) & 1 != 0;
+            let set = h.field(kind_part(self.body), WeaponPart::SHOT_FLAGS) & PRIMARY_TRIGGER_DOWN != 0;
             return Out::Value(if set { self.one } else { 0.0 });
         }
         if n == m {
             return self.magazine(h);
         }
-        if n == self.id(h, name::FFA29) {
+        if n == self.id(h, name::SECONDARY_CHARGED) {
             return self.trigger(h).await;
         }
-        if n == self.id(h, name::FFA31) {
+        if n == self.id(h, name::PRIMARY_AMMUNITION) {
             return self.magazine(h);
         }
-        if n != self.id(h, name::FFA39) {
+        if n != self.id(h, name::BOMB_ARMING_AMOUNT) {
             return Out::Unknown(self.tags);
         }
         // `ffa43`.
         self.multiplayer(h, false).await
     }
 
-    /// `ffb2e`: names above `FF649` up to `FF655`.
+    /// `ffb2e`: names above `PRIMARY_EJECTION_PORT` up to `PRIMARY_AMMUNITION_TENS`.
     fn high<H: Callout>(&mut self, h: &mut H) -> Out {
-        if self.name as i32 == self.id(h, name::FF655) {
+        if self.name as i32 == self.id(h, name::PRIMARY_AMMUNITION_TENS) {
             // `ffbbd`: the tens digit of magazine 0's rounds.
             return self.digit(h, |r| (r / 10) % 10);
         }
-        let a = self.name.wrapping_sub(h.read_u32(name::FFB37));
+        let a = self.name.wrapping_sub(h.read_u32(name::SECONDARY_RATE_OF_FIRE));
         if a == 0 {
-            return self.barrel(h, name::FFBA4, 0x1b4);
+            return self.barrel(h, name::SELECT_PRIMARY_RATE_OF_FIRE, BarrelState::FIRING);
         }
-        let a = a.wrapping_sub(step(h, name::STEP_FFB3F));
+        let a = a.wrapping_sub(step(h, name::SECONDARY_TRIGGER_DOWN_STEP));
         if a == 0 {
             // `ffb7b`: body `+16e` bit 2.
-            let set = (h.read_u8(self.body.wrapping_add(0x16e)) >> 2) & 1 != 0;
+            let set = h.field(kind_part(self.body), WeaponPart::SHOT_FLAGS) & SECONDARY_TRIGGER_DOWN != 0;
             return Out::Value(if set { self.one } else { 0.0 });
         }
-        let a = a.wrapping_sub(h.read_u32(name::FFB43));
+        let a = a.wrapping_sub(h.read_u32(name::PRIMARY_AMMUNITION_ONES_STEP));
         if a != 0 {
             return Out::Unknown(a);
         }
@@ -412,46 +477,46 @@ impl W {
     /// and the reciprocal multiply both truncate toward zero, as `/` and
     /// `%` on `i32` do; the digit is in `-9..=9`, exact as `f32`.
     fn digit<H: Callout>(&mut self, h: &mut H, digit: fn(i32) -> i32) -> Out {
-        if h.read_u32(self.def.wrapping_add(0x2c0)) as i32 <= 0 {
+        if h.field(self.def, Weap::MAGAZINES_COUNT) <= 0 {
             return Out::Value(0.0);
         }
-        let rounds = i32::from(h.read_u16(self.body.wrapping_add(0x22c)) as i16);
-        let tenth = h.f32_at(addr::TENTH);
+        let rounds = i32::from(h.field(magazine_state(self.body, 0), MagazineState::ROUNDS_LOADED) as i16);
+        let tenth = h.f32_at(global::TENTH);
         Out::Clamp(self.s.mul(digit(rounds) as f32, tenth))
     }
 
-    /// `ffbf5` and `ffb9a`: barrel 0 or 1's float at body `off + 34 × i`.
-    fn barrel<H: Callout>(&mut self, h: &mut H, at: u32, off: u32) -> Out {
-        let count = h.read_u32(self.def.wrapping_add(0x2d0)) as i32;
+    /// `ffbf5` and `ffb9a`: barrel 0 or 1's firing or ejection fraction.
+    fn barrel<H: Callout>(&mut self, h: &mut H, at: u32, field: Off<f32>) -> Out {
+        let count = h.field(self.def, Weap::BARRELS_COUNT);
         let i = self.index(h, at);
         if i as i32 >= count {
             return Out::Value(0.0);
         }
-        Out::Clamp(self.f(h, i.wrapping_mul(0x34).wrapping_add(off)))
+        Out::Clamp(h.field(barrel_state(self.body, i), field))
     }
 
     /// `ff9c8`: barrel 0 or 1's float at body `+1b4`, zero unless the
     /// body's tick at `+248` is at most one tick old.
     fn barrel_age<H: Callout>(&mut self, h: &mut H) -> Out {
-        let count = h.read_u32(self.def.wrapping_add(0x2d0)) as i32;
-        let i = self.index(h, name::FF9D2);
+        let count = h.field(self.def, Weap::BARRELS_COUNT);
+        let i = self.index(h, name::SELECT_PRIMARY_FIRING);
         if i as i32 >= count {
             return Out::Value(0.0);
         }
-        let now = h.read_u32(h.read_u32(addr::GAME_TIME).wrapping_add(8));
-        let then = h.read_u32(self.body.wrapping_add(0x248));
-        let v = self.f(h, i.wrapping_mul(0x34).wrapping_add(0x1b4));
+        let now = h.field(h.read_u32(global::GAME_TIME), GameTime::TICK);
+        let then = h.field(self.body.wrapping_add(BODY_MIN as u32), WeaponTail::LAST_FIRED);
+        let v = h.field(barrel_state(self.body, i), BarrelState::FIRING);
         if now.wrapping_sub(then) as i32 <= 1 { Out::Clamp(v) } else { Out::Value(0.0) }
     }
 
     /// `ffa80`: trigger 0 or 1's value (`102070`), then `ffaa1`.
     async fn trigger<H: Callout>(&mut self, h: &mut H) -> Out {
-        let count = h.read_u32(self.def.wrapping_add(0x2c8)) as i32;
-        let i = self.index(h, name::FFA8A);
+        let count = h.field(self.def, Weap::TRIGGERS_COUNT);
+        let i = self.index(h, name::SELECT_PRIMARY_CHARGED);
         if i as i32 >= count {
             return Out::Value(0.0);
         }
-        let c = self.regs(GuestCall::new(call::TRIGGER_VALUE).eax(self.object).args([i]), 0.0);
+        let c = self.regs(GuestCall::new(callee::TRIGGER_VALUE).eax(self.object).args([i]), 0.0);
         let r = h.call("weapon import ff5f0: the trigger's value 102070", c).await;
         Out::Clamp(f32::from_bits(r.xmm0 as u32))
     }
@@ -460,34 +525,36 @@ impl W {
     /// its definition's word at `+0a` (records `+2c4`, `5c` bytes), when
     /// that is not zero.
     fn magazine<H: Callout>(&mut self, h: &mut H) -> Out {
-        let count = h.read_u32(self.def.wrapping_add(0x2c0)) as i32;
-        let i = self.index(h, name::FFAB3);
+        let count = h.field(self.def, Weap::MAGAZINES_COUNT);
+        let i = self.index(h, name::SELECT_PRIMARY_AMMUNITION);
         if i as i32 >= count {
             return Out::Value(0.0);
         }
-        let records = h.read_u32(self.def.wrapping_add(0x2c4));
-        let full = h.read_u16(i.wrapping_mul(0x5c).wrapping_add(records).wrapping_add(0x0a));
+        let records = h.field(self.def, Weap::MAGAZINES);
+        let record = records.wrapping_add(i.wrapping_mul(WeapMagazines::SIZE));
+        let full = h.field(record, WeapMagazines::ROUNDS_LOADED_MAXIMUM);
         if full == 0 {
             return Out::Value(0.0);
         }
-        let rounds = h.read_u16((i << 4).wrapping_add(self.body).wrapping_add(0x22c)) as i16;
-        Out::Clamp(self.s.div(f32::from(rounds), f32::from(full as i16)))
+        let rounds = h.field(magazine_state(self.body, i), MagazineState::ROUNDS_LOADED) as i16;
+        Out::Clamp(self.s.div(f32::from(rounds), f32::from(full)))
     }
 
     /// `ff91e` (`compare`, back at `ff953`) and `ffa43` (back at `ffa78`):
     /// zero unless the game mode is 2, body `+17e` is not `ffff` and
     /// `162b10` answers; then `162b70`'s value.
     async fn multiplayer<H: Callout>(&mut self, h: &mut H, compare: bool) -> Out {
-        let mode = h.read_u32(h.read_u32(addr::GAME_GLOBALS).wrapping_add(8));
-        if mode != 2 || h.read_u16(self.body.wrapping_add(0x17e)) == 0xffff {
+        let options = h.read_u32(global::GAME_GLOBALS).wrapping_add(game::OPTIONS);
+        let mode = h.field(options, GameOptions::MODE);
+        if mode != game::MODE_MULTIPLAYER || h.field(kind_part(self.body), WeaponPart::NET_SLOT) == 0xffff {
             return Out::Value(0.0);
         }
-        let c = self.regs(GuestCall::new(call::MP_GATE).ecx(self.object), 0.0);
+        let c = self.regs(GuestCall::new(callee::MP_GATE).ecx(self.object), 0.0);
         let r = h.call("weapon import ff5f0: the multiplayer gate 162b10", c).await;
         if r.eax as u8 == 0 {
             return Out::Value(0.0);
         }
-        let c = self.regs(GuestCall::new(call::MP_VALUE).args([self.object]), 0.0);
+        let c = self.regs(GuestCall::new(callee::MP_VALUE).args([self.object]), 0.0);
         let r = h.call("weapon import ff5f0: the multiplayer value 162b70", c).await;
         let x = f32::from_bits(r.xmm0 as u32);
         if !compare {
@@ -496,14 +563,14 @@ impl W {
         // `ff953`: zero, strictly inside `(0, 1)`, or one, each as 0 or 1
         // (NaN fails all three).
         let one = self.one;
-        if self.name == h.read_u32(name::FF955) {
+        if self.name == h.read_u32(name::TEST_BOMB_IS_UNARMED) {
             return Out::Value(if self.s.differs(x, 0.0) { 0.0 } else { one });
         }
-        if self.name == h.read_u32(name::FF977) {
+        if self.name == h.read_u32(name::TEST_BOMB_IS_ARMING) {
             let inside = self.s.above(x, 0.0) && self.s.above(one, x);
             return Out::Value(if inside { one } else { 0.0 });
         }
-        if self.name != h.read_u32(name::FF9A1) {
+        if self.name != h.read_u32(name::TEST_BOMB_IS_ARMED) {
             return Out::Value(0.0);
         }
         Out::Value(if self.s.differs(x, one) { 0.0 } else { one })
@@ -514,71 +581,53 @@ impl W {
     /// each trigger's value, and of the heat; then clamped.
     async fn maximum<H: Callout>(&mut self, h: &mut H) -> Out {
         let mut v = 0.0f32;
-        let count = h.read_u32(self.def.wrapping_add(0x2d0));
-        let mut i = 0u32;
-        if count as i32 >= 4 {
-            let groups = (count.wrapping_sub(4) >> 2).wrapping_add(1);
-            let mut p = self.body.wrapping_add(0x1f0);
-            i = groups.wrapping_mul(4);
-            for _ in 0..groups {
-                for off in [0u32.wrapping_sub(0x34), 0, 0x34, 0x68] {
-                    let x = h.f32_at(p.wrapping_add(off));
-                    v = self.raise(v, x);
-                }
-                p = p.wrapping_add(0xd0);
-            }
-        }
-        // `ff6f2`.
-        if (i as i32) < count as i32 {
-            let mut p = i.wrapping_mul(0x34).wrapping_add(self.body).wrapping_add(0x1bc);
-            for _ in 0..count.wrapping_sub(i) {
-                let x = h.f32_at(p);
-                v = self.raise(v, x);
-                p = p.wrapping_add(0x34);
-            }
+        let count = h.field(self.def, Weap::BARRELS_COUNT);
+        // Both retail loops read barrel illumination in ascending order.
+        for i in 0..count {
+            let x = h.field(barrel_state(self.body, i as u32), BarrelState::ILLUMINATION);
+            v = self.raise(v, x);
         }
         // `ff713`: the triggers (definition `+2c8` count, `+2cc` records of
         // `40` bytes; body `+20c` states of `0c` bytes). The count goes over
         // the name's argument slot and is read back each trigger.
-        let slot = self.esp.wrapping_add(8);
-        let triggers = h.read_u32(self.def.wrapping_add(0x2c8));
-        h.write_u32(slot, triggers);
-        if triggers as i32 > 0 {
-            let def = h.read_u32(self.esp.wrapping_sub(4));
-            let mut record = h.read_u32(def.wrapping_add(0x2cc)).wrapping_add(0x28);
-            let mut state = self.body.wrapping_add(0x20c);
+        let triggers = h.field(self.def, Weap::TRIGGERS_COUNT);
+        h.set_field(self.frame, Frame::NAME_OR_COUNT, triggers as u32);
+        if triggers > 0 {
+            let def = h.field(self.frame, Frame::DEFINITION);
+            let mut record = h.field(def, Weap::TRIGGERS);
+            let mut state = trigger_state(self.body, 0);
             let mut t = 0u32;
             loop {
                 // `ff736`.
-                let x = h.f32_at(record.wrapping_sub(0x0c));
+                let x = h.field(record, WeapTriggers::CHARGING_TIME);
                 if self.s.above(x, 0.0) {
-                    let object = h.read_u32(self.esp.wrapping_add(4));
-                    let c = self.regs(GuestCall::new(call::TRIGGER_VALUE).eax(object).args([t]), v).xmm0(u128::from(x.to_bits()));
+                    let object = h.field(self.frame, Frame::OBJECT);
+                    let c = self.regs(GuestCall::new(callee::TRIGGER_VALUE).eax(object).args([t]), v).xmm0(u128::from(x.to_bits()));
                     let r = h.call("weapon import ff5f0: the trigger's value 102070", c).await;
                     // `ff74a`.
-                    let x = self.s.mul(f32::from_bits(r.xmm0 as u32), h.f32_at(record));
+                    let x = self.s.mul(f32::from_bits(r.xmm0 as u32), h.field(record, WeapTriggers::CHARGED_ILLUMINATION));
                     v = self.raise(v, x);
                 }
                 // `ff756`: a trigger in state 2, `f + (1 - f) × body +188`.
-                if h.read_u8(state) == 2 {
-                    let x = self.s.sub(self.one, h.f32_at(record));
-                    let x = self.s.mul(x, self.f(h, 0x188));
-                    let x = self.s.add(x, h.f32_at(record));
+                if h.field(state, TriggerState::STATE) == CHARGED {
+                    let x = self.s.sub(self.one, h.field(record, WeapTriggers::CHARGED_ILLUMINATION));
+                    let x = self.s.mul(x, h.field(kind_part(self.body), WeaponPart::HEAT_HOLD));
+                    let x = self.s.add(x, h.field(record, WeapTriggers::CHARGED_ILLUMINATION));
                     v = self.raise(v, x);
                 }
                 // `ff776`.
-                let count = h.read_u32(slot);
+                let count = h.field(self.frame, Frame::NAME_OR_COUNT);
                 t = t.wrapping_add(1);
-                record = record.wrapping_add(0x40);
-                state = state.wrapping_add(0x0c);
+                record = record.wrapping_add(WeapTriggers::SIZE);
+                state = state.wrapping_add(TriggerState::SIZE);
                 if t as i32 >= count as i32 {
                     break;
                 }
             }
         }
         // `ff785`: the heat, body `+180` times definition `+164`.
-        let def = h.read_u32(self.esp.wrapping_sub(4));
-        let x = self.s.mul(self.f(h, 0x180), h.f32_at(def.wrapping_add(0x164)));
+        let def = h.field(self.frame, Frame::DEFINITION);
+        let x = self.s.mul(h.field(kind_part(self.body), WeaponPart::HEAT), h.field(def, Weap::HEAT_ILLUMINATION));
         v = self.raise(v, x);
         Out::Clamp(v)
     }

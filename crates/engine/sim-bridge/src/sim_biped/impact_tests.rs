@@ -8,7 +8,7 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
-use sim_objects::biped::impact::{self, EFFECTS_FRAME_BYTES, FALL_FRAME_BYTES, addr as a};
+use sim_objects::biped::impact::{self, EFFECTS_FRAME_BYTES, FALL_FRAME_BYTES, callee as a, global as g};
 
 use crate::lifted_diff::{Answer, Case, STACK, Stub, check_masked};
 use crate::sim_damage_appliers::callees::Rt;
@@ -125,10 +125,10 @@ fn fall_world(f: &Fall) -> Writes {
     for i in 0..8u32 {
         put(&mut w, NAMES + 4 * i, 0x0600_0000 + i);
     }
-    putf(&mut w, a::K_LIFT, 0.125);
-    putf(&mut w, a::K_OFFSET, 0.5);
-    put(&mut w, a::OFFSET_VECTOR, VEC1);
-    put(&mut w, a::FORWARD_VECTOR, VEC2);
+    putf(&mut w, g::K_LIFT, 0.125);
+    putf(&mut w, g::K_OFFSET, 0.5);
+    put(&mut w, g::OFFSET_VECTOR, VEC1);
+    put(&mut w, g::FORWARD_VECTOR, VEC2);
     for i in 0..3u32 {
         putf(&mut w, VEC1 + 4 * i, f.floats[i as usize]);
         putf(&mut w, VEC2 + 4 * i, 1.0 - f.floats[i as usize]);
@@ -206,9 +206,9 @@ fn the_typed_e4d90_matches_the_lifted_one_over_the_leaf_and_the_sweep() {
 fn check_effects(handles: [(u32, u32); 2], scale: u32, forward: u32, what: &str) -> bool {
     let t = STACK - EFFECTS_FRAME_BYTES;
     let mut w = Writes::new();
-    putf(&mut w, a::K_SPREAD, 0.25);
-    put16(&mut w, a::NO_SURFACE, 0xffff);
-    put(&mut w, a::SOUND_VECTOR, SOUND_AT);
+    putf(&mut w, g::K_SPREAD, 0.25);
+    put16(&mut w, g::NO_SURFACE, 0xffff);
+    put(&mut w, g::SOUND_VECTOR, SOUND_AT);
     for i in 0..3u32 {
         putf(&mut w, SOUND_AT + 4 * i, 5.0 + i as f32);
         putf(&mut w, POS + 4 * i, 1.0 + i as f32);

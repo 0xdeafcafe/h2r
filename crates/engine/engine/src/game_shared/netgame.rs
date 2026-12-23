@@ -26,6 +26,7 @@
 //! ([`overfull`]), never written past.
 
 use guest_layout::entry::{Cx, EntryResult, GuestCall, Ret};
+use guest_layout::game_state;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::object::{NETGAME_EQUIPMENT_NONE, netgame_entry};
 use guest_layout::points;
@@ -85,12 +86,8 @@ const ENTRY_BYTE: u32 = guest_layout::Object::NETGAME_EQUIPMENT.offset;
 /// garbage (`mov dword ptr [esp+10h],1Eh`, `0x15adcc`).
 const REBIND_TYPES: u32 = 0x1e;
 
-/// Bytes below the entry `ESP` [`initialize`] keeps for the size its CRC
-/// call reads.
-const LOCALS: u32 = 0x10;
-
 /// Every guest function the bodies call.
-pub const GUEST_CALLS: &[u32] = &[points::GAME_STATE_SIZE_CRC.base, points::OBJECT_DELETE.base];
+pub const GUEST_CALLS: &[u32] = &[points::OBJECT_DELETE.base];
 
 /// The state array, or `None` before the game engine globals exist.
 pub fn state_array(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
@@ -142,7 +139,8 @@ fn walked(m: &dyn GuestMemory, limits: Limits) -> Result<u32, MemFault> {
 
 /// `0x157450`: the game engine globals with the state array after them,
 /// one allocation of `0xc9c + 8 * limits.netgame_equipment` bytes from the
-/// game-state arena, its size fed to the arena's CRC (`0x163ba0`), all of
+/// game-state arena ([`game_state::allocate_record`]: its size fed to the
+/// arena's CRC, `0x163ba0`, in Rust), all of
 /// it zeroed, the side block zeroed, `[0x4e9ae8]` set and the engine index
 /// -1. The arena is game state, so checkpoints and snapshots carry the
 /// array as they carry the globals.
@@ -156,13 +154,8 @@ pub async fn initialize(cx: Cx, limits: Limits) -> EntryResult {
             "netgame equipment: the game-state arena has {used:#x} of {ARENA_SIZE:#x} bytes taken, no room for the game engine globals and {} entries ({size:#x} bytes)",
             limits.netgame_equipment
         );
-        let g = m.u32(ARENA_BASE)?.wrapping_add(used);
-        m.set_u32(ARENA_USED, used + size)?;
-        m.set_u32(slot, size)?;
-        Ok(g)
+        game_state::allocate_record(m, size, slot)
     })?;
-    cx.call(GuestCall::new(points::GAME_STATE_SIZE_CRC.base).eax(slot).edi(4).args([ARENA_CRC]).reserve(LOCALS))
-        .await?;
     cx.write(|m| -> Result<(), MemFault> {
         m.fill(g, size, 0)?;
         m.fill(SIDE_BLOCK, SIDE_BLOCK_DWORDS * 4, 0)?;

@@ -18,6 +18,13 @@ Native only, no switch. The marker port is the label
 `sim.port.marker_transforms`; it installs where no subsystem body owns
 its point.
 
+The transform and world-position paths share `marker_source`. It reads
+the model handle through the live `Obje` view. The transform path reads
+the object's node offsets before following that handle to `Hlmt`.
+
+If the owner or its model is absent, both paths use the original
+object's root. A fault reading the render model propagates to the caller.
+
 Phase 1c of the [simulation rewrite](../sim-rewrite.md). `b8d30` finds a
 model's marker groups by string ID and turns a group's instances into
 marker records for the caller: where a weapon attaches, where a grenade

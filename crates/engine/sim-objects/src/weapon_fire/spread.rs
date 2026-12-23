@@ -18,11 +18,22 @@
 
 use x87::abi::arith_op;
 
-use crate::damage::guest::{GuestMem, ONE};
+use guest_layout::Off;
+
+use crate::damage::guest::{GuestMem, IMAGE_ONE};
+use crate::fields::Fields;
 use crate::projectile_hit::fpu::Fpu;
 
-/// `[45dbbc]`: `0.5`.
-pub const HALF: u32 = 0x0045_dbbc;
+/// The guest globals the pattern reads.
+pub mod global {
+    /// `[45dbbc]`: `0.5`.
+    pub const HALF: u32 = 0x0045_dbbc;
+}
+
+use global::*;
+
+/// A vector in guest memory, three floats.
+const VECTOR: Off<[f32; 3]> = Off::new(0);
 
 /// The step of the pattern for `index` (`edx`; only its low word counts).
 pub fn step<H: GuestMem + ?Sized>(h: &H, index: u32, flags: u8) -> f32 {
@@ -60,15 +71,13 @@ pub fn rotate<H: GuestMem + ?Sized>(h: &mut H, vector: u32, axis: u32, index: u3
     if i32::from(mode as i16) - 1 != 0 {
         return;
     }
-    let one = h.f32_at(ONE);
-    let (ax, ay, az) = (h.f32_at(vector), h.f32_at(vector.wrapping_add(4)), h.f32_at(vector.wrapping_add(8)));
-    let (bx, by, bz) = (h.f32_at(axis), h.f32_at(axis.wrapping_add(4)), h.f32_at(axis.wrapping_add(8)));
+    let one = h.f32_at(IMAGE_ONE);
+    let [ax, ay, az] = h.field(vector, VECTOR);
+    let [bx, by, bz] = h.field(axis, VECTOR);
     let dot = ((ay * by) + (bz * az)) + (ax * bx);
     let d = dot * (one - c);
     let nx = (ax * c + bx * d) - ((ay * bz - az * by) * s);
     let ny = (ay * c + d * by) - ((bx * az - ax * bz) * s);
     let nz = (bz * d + c * az) - ((ax * by - ay * bx) * s);
-    h.put_f32(vector, nx);
-    h.put_f32(vector.wrapping_add(4), ny);
-    h.put_f32(vector.wrapping_add(8), nz);
+    h.set_field(vector, VECTOR, [nx, ny, nz]);
 }

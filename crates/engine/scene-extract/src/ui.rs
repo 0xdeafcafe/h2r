@@ -22,6 +22,8 @@
 //! [`read_widget`] reads one widget's header and, by the draw its vtable
 //! names, what it draws, or why that is not read yet ([`Unread`]).
 
+pub use sim_core::crt_qsort;
+
 use crate::GuestRead;
 use frame_scene::{
     ClipRect, Combiner, Overlay, OverlayBlend, OverlayBlur, OverlayError, OverlayGlyph,
@@ -459,123 +461,6 @@ pub fn compare(a: &SortKey, b: &SortKey) -> i32 {
         -1
     } else {
         0
-    }
-}
-
-/// The C runtime's `qsort` (`0x00321460`: the median-of-three quicksort
-/// with an explicit stack, partitions of at most 8 left to a selection
-/// sort that moves the largest to the end): the same comparisons and
-/// swaps, so the same order where `cmp` ties. Not stable.
-pub fn crt_qsort<T>(v: &mut [T], cmp: &dyn Fn(&T, &T) -> i32) {
-    const CUTOFF: usize = 8;
-    if v.len() < 2 {
-        return;
-    }
-    let mut stack: Vec<(usize, usize)> = Vec::new();
-    let (mut lo, mut hi) = (0usize, v.len() - 1);
-    loop {
-        let size = hi - lo + 1;
-        if size <= CUTOFF {
-            short_sort(v, lo, hi, cmp);
-        } else {
-            let mut mid = lo + size / 2;
-            if cmp(&v[lo], &v[mid]) > 0 {
-                v.swap(lo, mid);
-            }
-            if cmp(&v[lo], &v[hi]) > 0 {
-                v.swap(lo, hi);
-            }
-            if cmp(&v[mid], &v[hi]) > 0 {
-                v.swap(mid, hi);
-            }
-            let mut loguy = lo;
-            // Signed: the guest's pointer can step one entry below `lo`.
-            let mut higuy = hi as isize;
-            loop {
-                if mid > loguy {
-                    loop {
-                        loguy += 1;
-                        if !(loguy < mid && cmp(&v[loguy], &v[mid]) <= 0) {
-                            break;
-                        }
-                    }
-                }
-                if mid <= loguy {
-                    loop {
-                        loguy += 1;
-                        if !(loguy <= hi && cmp(&v[loguy], &v[mid]) <= 0) {
-                            break;
-                        }
-                    }
-                }
-                loop {
-                    higuy -= 1;
-                    if !(higuy > mid as isize && cmp(&v[higuy as usize], &v[mid]) > 0) {
-                        break;
-                    }
-                }
-                if higuy < loguy as isize {
-                    break;
-                }
-                v.swap(loguy, higuy as usize);
-                if mid as isize == higuy {
-                    mid = loguy;
-                }
-            }
-            higuy += 1;
-            if (mid as isize) < higuy {
-                loop {
-                    higuy -= 1;
-                    if !(higuy > mid as isize && cmp(&v[higuy as usize], &v[mid]) == 0) {
-                        break;
-                    }
-                }
-            }
-            if mid as isize >= higuy {
-                loop {
-                    higuy -= 1;
-                    if !(higuy > lo as isize && cmp(&v[higuy as usize], &v[mid]) == 0) {
-                        break;
-                    }
-                }
-            }
-            if higuy - lo as isize >= hi as isize - loguy as isize {
-                if (lo as isize) < higuy {
-                    stack.push((lo, higuy as usize));
-                }
-                if loguy < hi {
-                    lo = loguy;
-                    continue;
-                }
-            } else {
-                if loguy < hi {
-                    stack.push((loguy, hi));
-                }
-                if (lo as isize) < higuy {
-                    hi = higuy as usize;
-                    continue;
-                }
-            }
-        }
-        match stack.pop() {
-            Some((l, h)) => (lo, hi) = (l, h),
-            None => return,
-        }
-    }
-}
-
-/// `qsort`'s selection sort over `lo..=hi`: the last largest (greater by
-/// `cmp` than the largest so far) swapped to the end, the end moved in.
-fn short_sort<T>(v: &mut [T], lo: usize, mut hi: usize, cmp: &dyn Fn(&T, &T) -> i32) {
-    while hi > lo {
-        let mut max = lo;
-        for p in lo + 1..=hi {
-            if cmp(&v[p], &v[max]) > 0 {
-                max = p;
-            }
-        }
-        v.swap(max, hi);
-        hi -= 1;
     }
 }
 
@@ -1096,6 +981,14 @@ mod tests {
         let order = sort_widgets(&many);
         assert_eq!(order.len(), 256);
         assert_eq!((order[0], order[255]), (255, 0));
+    }
+
+    #[test]
+    fn near_equal_widget_depths_keep_the_runtime_comparison_order() {
+        // The middle depth ties both extremes, which do not tie each other.
+        let depths = [0.0, 0.00075, 0.0015, 0.0, 0.0015, 0.00075, 0.0, 0.0015, 0.00075];
+        let widgets = depths.map(|depth| w(6, depth, 0));
+        assert_eq!(sort_widgets(&widgets), [1, 2, 7, 5, 4, 6, 0, 3, 8]);
     }
 
     #[test]

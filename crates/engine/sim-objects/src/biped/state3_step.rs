@@ -16,14 +16,19 @@
 //!
 //! The result is the byte retail keeps in its argument slot (`res` below).
 //! The frame is `0x4c` bytes of locals and three saved registers (`edi` is
-//! pushed on the entry path); `a` below is `ESP` after the three, and a
-//! retail `[esp + x]` there is `a + x` (`a + x - p` with `p` bytes pushed
-//! since).
+//! pushed on the entry path); `a` below is `ESP` after the three
+//! ([`Frame`]), and a retail `[esp + x]` there is `a + x` (`a + x - p` with
+//! `p` bytes pushed since).
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::Bipd;
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::kinds::biped::{BipedPart, LATCH, tail};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
 use crate::x80::f32_from_f80;
 use crate::xmm::Xmm;
 
@@ -33,34 +38,141 @@ const NONE: u32 = u32::MAX;
 /// saved registers and `edi`.
 pub const FRAME_BYTES: u32 = 0x5c;
 
-/// The guest functions and globals.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
+    /// `1ecef0`: the unit's idle gate over the timer block (`eax`).
     pub const UNIT_GATE: u32 = 0x001e_cef0;
+    /// `138fa0`: the game's gate on entering the state.
     pub const STATE_GATE: u32 = 0x0013_8fa0;
+    /// `10f720`: whether the object's animation is ready (asked twice).
     pub const ANIMATION_READY: u32 = 0x0010_f720;
+    /// `b9b90`: settles the body.
     pub const SETTLE: u32 = 0x000b_9b90;
+    /// `1ed430`: the contact's cluster into the stack word and a vector.
     pub const CLUSTER: u32 = 0x001e_d430;
+    /// `183c60`: the physics record of the cluster's object.
     pub const CLUSTER_OBJECT: u32 = 0x0018_3c60;
+    /// `259d0`: a random value in a range, in `st(0)`.
     pub const RANDOM_RANGE: u32 = 0x0002_59d0;
+    /// `1d0bb0`: a physics record's weight, in `xmm0`.
     pub const RECORD_WEIGHT: u32 = 0x001d_0bb0;
+    /// `30bf0`: normalises the vector at `eax`; `xmm0` is its length.
     pub const NORMALISE: u32 = 0x0003_0bf0;
+    /// `1d1010`: an impulse (`edx`) on a physics record (`ecx`).
     pub const IMPULSE: u32 = 0x001d_1010;
+    /// `b67a0`: the physics object's root record index.
     pub const RECORD_INDEX: u32 = 0x000b_67a0;
+    /// `e18d0`: the other states' step.
     pub const FALLBACK: u32 = 0x000e_18d0;
+    /// `b77d0`: wakes the object.
     pub const WAKE: u32 = 0x000b_77d0;
+    /// `1c3770`: asks for the unit's request.
     pub const REQUEST: u32 = 0x001c_3770;
-    pub const DEBUG_BYTES: u32 = 0x0051_07ec;
-    pub const CLOCK: u32 = 0x0051_0c54;
-    pub const RANDOM_STATE: u32 = 0x004e_7408;
-    pub const ROWS: u32 = 0x0051_e9b8;
-    pub const COUNTER: u32 = 0x004e_6948;
-    pub const WAKE_VECTOR: u32 = 0x0046_87a4;
-    pub const UNIT_VECTOR: u32 = 0x0046_8788;
-    pub const OFFSET_VECTOR: u32 = 0x0046_87bc;
-    pub const K_ONE: u32 = 0x0045_dbc0;
-    pub const K_RATE: u32 = 0x0044_ae90;
 }
-use addr::*;
+use callee::*;
+
+/// The globals and image constants.
+pub mod global {
+    /// Debug bytes: `+0` holds state 1 and marks the body, `+1` stops state 0.
+    pub const DEBUG_BYTES: u32 = 0x0051_07ec;
+    /// The game clock's pointer: `+2` ticks a second, `+8` the tick.
+    pub const CLOCK: u32 = 0x0051_0c54;
+    /// The random state's pointer.
+    pub const RANDOM_STATE: u32 = 0x004e_7408;
+    /// The physics records' pointer: rows of `0xa0` bytes at `[+44]`.
+    pub const PHYSICS_RECORDS: u32 = 0x0051_e9b8;
+    /// The game mode's record; `+1130` counts the bodies in state 1.
+    pub const COUNTER: u32 = 0x004e_6948;
+    /// The vector the wake takes (a pointer).
+    pub const WAKE_VECTOR: u32 = 0x0046_87a4;
+    /// The vector the centroid starts from (a pointer).
+    pub const UNIT_VECTOR: u32 = 0x0046_8788;
+    /// The vector a body with no cluster is pushed along (a pointer).
+    pub const OFFSET_VECTOR: u32 = 0x0046_87bc;
+    /// `1.0`.
+    pub const K_ONE: u32 = 0x0045_dbc0;
+    /// Seconds between periodic updates, times the ticks a second.
+    pub const K_RATE: u32 = 0x0044_ae90;
+    /// The data table [`super::callee::CLUSTER_OBJECT`] keys.
+    pub const CLUSTER_TABLE: u32 = 0x004e_3b44;
+    /// The shortest offset from the centroid that pushes.
+    pub const MIN_OFFSET: u32 = 0x0045_dc70;
+    /// The cap on the definition's push scale.
+    pub const PUSH_CAP: u32 = 0x0045_dd1c;
+    /// The push's scale for a record behind the centroid.
+    pub const BEHIND_SCALE: u32 = 0x0045_dc28;
+    /// The push's scale for the cluster's own record, and the no-cluster
+    /// push.
+    pub const CLUSTER_SCALE: u32 = 0x0045_dc0c;
+}
+use global::*;
+
+/// Body `+3fd`: non-zero asks the landing test before the unit gate.
+const LANDING_GATE: Off<u8> = Off::new(0x3fd);
+/// Definition `+1f0`: the biped's flags; bit 11 keeps it out of state 0's entry.
+const BIPED_FLAGS: Off<u32> = Off::new(0x1f0);
+/// A physics record's flags (`+4`; bit 11 has the cluster push), records
+/// (`+70`, `0x60` bytes apiece) and their count (`+74`).
+const PHYSICS_FLAGS: u32 = 0x04;
+const PHYSICS_PARTS: u32 = 0x70;
+const PHYSICS_PART_COUNT: u32 = 0x74;
+/// A physics part: `0x60` bytes, `+40` points at its rigid body, whose
+/// `+3c` points at its state, whose `+70` is the position.
+const PART_STRIDE: u32 = 0x60;
+const PART_RIGID: u32 = 0x40;
+const RIGID_STATE: u32 = 0x3c;
+const STATE_POSITION: u32 = 0x70;
+
+guest_layout::layout! {
+    /// The step's frame at `a` (`ESP` after the three saved registers).
+    pub struct Frame: 0x60 {
+        /// The body's flags bit 9, kept over the animation start.
+        HELD_BIT held_bit @ 0x0f: u8,
+        /// The records' summed weight.
+        WEIGHT weight @ 0x10: f32,
+        /// The record the push loop is at.
+        RECORD_INDEX record_index @ 0x10: u32,
+        /// State 1: the rounded period.
+        PERIOD period @ 0x14: u32,
+        /// The cluster word [`callee::CLUSTER`] answers.
+        CLUSTER cluster @ 0x14: u32,
+        /// The weight loop's record pointer.
+        RECORD_CURSOR record_cursor @ 0x14: u32,
+        /// The definition.
+        DEFINITION definition @ 0x18: u32,
+        /// The push's random spread (`1.5..3.25`).
+        SPREAD spread @ 0x1c: f32,
+        /// Then one over the largest reach.
+        INVERSE_REACH inverse_reach @ 0x1c: f32,
+        /// The record [`callee::CLUSTER_OBJECT`] answers.
+        CLUSTER_OBJECT cluster_object @ 0x20: u32,
+        /// The push's random lift (`0.75..1.5`).
+        LIFT lift @ 0x24: f32,
+        /// The records' weighted centroid.
+        CENTROID centroid @ 0x28: [f32; 3],
+        /// The cluster's vector, then the push direction.
+        DIRECTION direction @ 0x34: [f32; 3],
+        /// The offset from the centroid to the cluster.
+        OFFSET offset @ 0x40: [f32; 3],
+        /// The impulse handed to [`callee::IMPULSE`].
+        IMPULSE impulse @ 0x4c: [f32; 3],
+        /// The object argument's slot; state 1 spills the period's product
+        /// there.
+        ARGUMENT argument @ 0x5c: u32,
+    }
+}
+
+/// Float `k` of the three-float field `f` of the structure at `base`.
+fn component(base: u32, f: Off<[f32; 3]>, k: u32) -> u32 {
+    f.at(base).wrapping_add(4 * k)
+}
+
+/// The address of the position in the state of the rigid body the part
+/// slot at `slot` points to.
+fn position<H: Callout>(h: &H, slot: u32) -> u32 {
+    let rigid = h.read_u32(slot);
+    h.read_u32(rigid.wrapping_add(RIGID_STATE)).wrapping_add(STATE_POSITION)
+}
 
 /// `fistp dword` of `v` under the game's round-to-nearest-even control
 /// word: the integer indefinite for a value out of range.
@@ -76,18 +188,16 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
     // `ebx`, `ebp` and `esi` are pushed; `edi` joins them past the gates.
     let a = t.wrapping_sub(12);
     h.enter(a.wrapping_sub(4));
-    let l = move |o: u32| a.wrapping_add(o);
     let mut x = Xmm::new();
-    let (mut eax, mut ecx, mut edx, mut esi, edi);
-    let mut ebp = object;
+    let mut esi;
     let mut res = 0u8;
 
     let header = h.header(Datum(object));
     let body = h.read_u32(header.wrapping_add(8));
     let idx = object & 0xffff;
-    let state = i32::from(h.read_u8(body.wrapping_add(0x34b)) as i8);
+    let state = i32::from(h.field(kind_part(body), BipedPart::STATE3_FLAG) as i8);
     if state != 0 && state != 1 {
-        if h.read_u8(body.wrapping_add(0xc1)) & 1 != 0 {
+        if h.field(body, LATCH) & 1 != 0 {
             return res;
         }
         h.call("biped state fallback e18d0", GuestCall::new(FALLBACK).eax(object).ebx(body).args([1])).await;
@@ -95,12 +205,12 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
     }
     if state == 1 {
         let debug = h.read_u8(DEBUG_BYTES) != 0;
-        if !debug && h.read_u8(body.wrapping_add(0xc1)) & 1 != 0 {
-            if object != NONE && h.read_u16(body.wrapping_add(0x112)) != 0xffff {
-                h.write_u32(body.wrapping_add(4), h.read_u32(body.wrapping_add(4)) | 0x2000_0000);
+        if !debug && h.field(body, LATCH) & 1 != 0 {
+            if object != NONE && h.field(body, tail::NODE_WORD) != 0xffff {
+                h.set_field(body, ObjectCore::BODY_FLAGS, h.field(body, ObjectCore::BODY_FLAGS) | 0x2000_0000);
             }
             let vector = h.read_u32(WAKE_VECTOR);
-            h.write_u8(body.wrapping_add(0x34b), 2);
+            h.set_field(kind_part(body), BipedPart::STATE3_FLAG, 2);
             h.call("biped state 1 wake b77d0", GuestCall::new(WAKE).eax(vector).esi(object).args([vector])).await;
             h.call("biped state 1 request 1c3770", GuestCall::new(REQUEST).args([object, 0])).await;
             let counter = h.read_u32(COUNTER);
@@ -113,9 +223,9 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
         let scaled = s.mul(rate, h.f32_at(K_RATE));
         // retail spills the product (`[esp + 5c]`) and the rounded period
         // (`[esp + 14]`, frame word `+8`) before the `idiv` reads it.
-        h.put_f32(l(0x5c), scaled);
+        h.put_f32(Frame::ARGUMENT.at(a), scaled);
         let period = fistp(scaled);
-        h.write_u32(l(0x14), period as u32);
+        h.set_field(a, Frame::PERIOD, period as u32);
         let tick = h.read_u32(clock.wrapping_add(8)).wrapping_add(idx) as i32;
         // `idiv`: a zero or overflowing divisor faults on retail's CPU.
         // A zero or overflowing divisor faults on retail; the periodic is skipped.
@@ -132,9 +242,9 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
     }
 
     // State 0.
-    esi = body.wrapping_add(0x3ec);
+    esi = body.wrapping_add(tail::TIMER_BLOCK);
     let mut gate = true;
-    if h.read_u8(body.wrapping_add(0x3fd)) != 0 && h.read_u8(esi.wrapping_add(0x12)) == 0 {
+    if h.field(body, LANDING_GATE) != 0 && h.read_u8(esi.wrapping_add(0x12)) == 0 {
         // No call intervenes. e4050 already rejects +c1 bit 0.
         gate = super::post::landing_at(h, body);
     }
@@ -145,347 +255,340 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
         }
     }
     let def = h.definition(h.read_u32(body));
-    let def2 = h.definition(h.read_u32(def.wrapping_add(0x38)));
+    let def2 = h.definition(h.field(def, Bipd::MODEL).0);
     if h.read_u32(def2.wrapping_add(0x24)) == NONE {
         return res;
     }
-    esi = u32::from(h.read_u16(body.wrapping_add(0x348)));
+    esi = u32::from(h.read_u16(BipedPart::FLAGS.at(kind_part(body))));
     if (esi >> 10) & 1 != 0 {
         return res;
     }
     res = 1;
     if h.read_u8(DEBUG_BYTES.wrapping_add(1)) != 0 {
-        h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) | 1);
+        h.set_field(kind_part(body), BipedPart::MARKS, h.field(kind_part(body), BipedPart::MARKS) | 1);
         return res;
     }
-    if (h.read_u32(def.wrapping_add(0x1f0)) >> 11) & 1 != 0 {
+    if (h.field(def, BIPED_FLAGS) >> 11) & 1 != 0 {
         return res;
     }
-    let held = (h.read_u32(body.wrapping_add(0x134)) >> 27) & 1 != 0 && (esi >> 9) & 1 == 0;
+    let held = (h.field(kind_part(body), UnitPart::FLAGS) >> 27) & 1 != 0 && (esi >> 9) & 1 == 0;
     let gate_arg = u32::from(!held);
     let r = h.call("biped state 0 state gate 138fa0", GuestCall::new(STATE_GATE).ecx(gate_arg).args([gate_arg])).await;
     if r.eax as u8 == 0 {
-        h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) | 2);
+        h.set_field(kind_part(body), BipedPart::MARKS, h.field(kind_part(body), BipedPart::MARKS) | 2);
         return res;
     }
     let first = h.call("biped state 0 animation 10f720", GuestCall::new(ANIMATION_READY).eax(object).ecx(r.ecx).esi(esi).args([1])).await;
     esi = first.eax;
     let second = h.call("biped state 0 animation 10f720", GuestCall::new(ANIMATION_READY).eax(object).ecx(first.ecx).esi(esi).args([0])).await;
-    if (h.read_u32(body.wrapping_add(0x134)) >> 27) & 1 == 0 && (first.eax == 2 || second.eax == 2) {
+    if (h.field(kind_part(body), UnitPart::FLAGS) >> 27) & 1 == 0 && (first.eax == 2 || second.eax == 2) {
         return res;
     }
-    h.write_u8(body.wrapping_add(0x34b), 1);
+    h.set_field(kind_part(body), BipedPart::STATE3_FLAG, 1);
     h.call("biped state 0 settle b9b90", GuestCall::new(SETTLE).edx(0).args([object])).await;
     esi = 0x100;
     if h.read_u8(DEBUG_BYTES) != 0 {
-        h.write_u16(body.wrapping_add(0xc0), h.read_u16(body.wrapping_add(0xc0)) | 0x100);
+        h.write_u16(ObjectCore::PHYSICS_FLAGS.at(body), h.read_u16(ObjectCore::PHYSICS_FLAGS.at(body)) | 0x100);
     }
-    let held_bit = ((u32::from(h.read_u16(body.wrapping_add(0x348))) >> 9) & 1) as u8;
-    h.write_u8(a.wrapping_add(0x0f), held_bit);
+    let held_bit = ((u32::from(h.read_u16(BipedPart::FLAGS.at(kind_part(body)))) >> 9) & 1) as u8;
+    h.set_field(a, Frame::HELD_BIT, held_bit);
     // `e16b0` (`super::state1::animation_start`) below the pushed object.
     let started = super::state1::animation_start(h, a.wrapping_sub(8), object).await;
     if started == 0 {
-        h.write_u8(body.wrapping_add(0x34b), 0);
-        h.write_u16(body.wrapping_add(0x348), h.read_u16(body.wrapping_add(0x348)) | esi as u16);
+        h.set_field(kind_part(body), BipedPart::STATE3_FLAG, 0);
+        h.write_u16(BipedPart::FLAGS.at(kind_part(body)), h.read_u16(BipedPart::FLAGS.at(kind_part(body))) | esi as u16);
         return res;
     }
     let counter = h.read_u32(COUNTER);
     h.write_u32(counter.wrapping_add(0x1130), h.read_u32(counter.wrapping_add(0x1130)).wrapping_add(1));
-    eax = h.read_u32(body.wrapping_add(0xb4));
-    if eax == NONE {
-        h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) & 0xfe);
+    let physics = h.field(body, ObjectCore::PHYSICS);
+    if physics == NONE {
+        h.set_field(kind_part(body), BipedPart::MARKS, h.field(kind_part(body), BipedPart::MARKS) & 0xfe);
         return res;
     }
     // `edi` is pushed: every `[esp + x]` below is `a + x - 4` until the
-    // pushed arguments move it again.
-    ecx = h.read_u32(ROWS);
-    edx = h.read_u32(ecx.wrapping_add(0x44));
-    edi = (eax & 0xffff).wrapping_mul(0xa0).wrapping_add(edx);
+    // pushed arguments move it again. `record` is the physics record
+    // (retail's `edi`), handed to the weight and impulse callees.
+    let rows = h.read_u32(PHYSICS_RECORDS);
+    let rows = h.read_u32(rows.wrapping_add(0x44));
+    let record = (physics & 0xffff).wrapping_mul(0xa0).wrapping_add(rows);
     'entry: {
-        if (h.read_u32(edi.wrapping_add(4)) >> 11) & 1 == 0 {
+        if (h.read_u32(record.wrapping_add(PHYSICS_FLAGS)) >> 11) & 1 == 0 {
             break 'entry;
         }
-        let out = l(0x14);
-        esi = l(0x34);
-        ecx = body.wrapping_add(0x3ec);
-        let r = h.call("biped state 0 cluster 1ed430", GuestCall::new(CLUSTER).ecx(ecx).esi(esi).args([out])).await;
+        let out = Frame::CLUSTER.at(a);
+        let direction = Frame::DIRECTION.at(a);
+        let timer = body.wrapping_add(tail::TIMER_BLOCK);
+        let r = h.call("biped state 0 cluster 1ed430", GuestCall::new(CLUSTER).ecx(timer).esi(direction).args([out])).await;
         if r.eax as u8 == 0 {
             break 'entry;
         }
-        ecx = h.read_u32(l(0x14));
-        let r = h.call("biped state 0 cluster object 183c60", GuestCall::new(CLUSTER_OBJECT).ecx(ebp).args([ecx])).await;
-        ebp = r.eax;
-        h.write_u32(l(0x20), ebp);
-        if ebp == NONE {
+        let cluster = h.field(a, Frame::CLUSTER);
+        let r = h.call("biped state 0 cluster object 183c60", GuestCall::new(CLUSTER_OBJECT).ecx(object).args([cluster])).await;
+        let cluster_object = r.eax;
+        h.set_field(a, Frame::CLUSTER_OBJECT, cluster_object);
+        if cluster_object == NONE {
             break 'entry;
         }
-        edx = h.read_u32(body);
-        eax = h.read_u32(0x004e_3b44);
-        esi = h.read_u32(RANDOM_STATE);
+        // Retail loads the tag and the cluster table here and keeps
+        // neither.
+        let _ = h.read_u32(body);
+        let _ = h.read_u32(CLUSTER_TABLE);
+        let random = h.read_u32(RANDOM_STATE);
         let def = h.definition(h.read_u32(body));
-        ecx = def;
-        h.write_u32(l(0x18), ecx);
-        let r = h.call("biped state 0 random 259d0", GuestCall::new(RANDOM_RANGE).ecx(esi).args([0x3fc0_0000, 0x4050_0000])).await;
-        h.write_u32(l(0x1c), f32_from_f80(r.st0.expect("biped state 0: 259d0 left nothing in st(0)")).to_bits());
-        let r = h.call("biped state 0 random 259d0", GuestCall::new(RANDOM_RANGE).ecx(esi).args([0x3f40_0000, 0x3fc0_0000])).await;
-        h.write_u32(l(0x24), f32_from_f80(r.st0.expect("biped state 0: 259d0 left nothing in st(0)")).to_bits());
-    edx = h.read_u32(0x00468788);  // e1214
-    eax = h.read_u32(edx);  // e121a
-    ecx = h.read_u32(edx.wrapping_add(0x4));  // e121c
-    edx = h.read_u32(edx.wrapping_add(0x8));  // e121f
-    x.r[3] = 0.0;  // e1222
-    h.write_u32(l(0x28), eax);  // e1225
-    x.r[6] = h.f32_at(l(0x28));  // e1229
-    eax = ebp.wrapping_add(ebp.wrapping_mul(2));  // e122f
-    ebp = h.read_u32(edi.wrapping_add(0x74));  // e1233
-    eax <<= 5;  // e1236
-    h.write_u32(l(0x2c), ecx);  // e1239
-    ecx = h.read_u32(edi.wrapping_add(0x70));  // e123d
-    x.r[5] = h.f32_at(l(0x2c));  // e1240
-    h.write_u32(l(0x30), edx);  // e1246
-    edx = h.read_u32(eax.wrapping_add(ecx).wrapping_add(0x40));  // e124a
-    eax = h.read_u32(edx.wrapping_add(0x3c));  // e124e
-    x.r[1] = h.f32_at(eax.wrapping_add(0x70));  // e1251
-    x.r[2] = h.f32_at(eax.wrapping_add(0x74));  // e1256
-    x.r[7] = h.f32_at(eax.wrapping_add(0x78));  // e125b
-    x.r[4] = h.f32_at(l(0x30));  // e1260
-    eax = eax.wrapping_add(0x70);  // e1266
-    esi = 0;  // e1269
-    // TODO test ebp,ebp  // e126b
-    h.put_f32(l(0x10), x.r[3]);  // e126d
-    h.put_f32(l(0x40), x.r[1]);  // e1273
-    h.put_f32(l(0x44), x.r[2]);  // e1279
-    h.put_f32(l(0x48), x.r[7]);  // e127f
-        if (ebp as i32) > 0 {
-            ecx = ecx.wrapping_add(0x40);
-            h.write_u32(l(0x14), ecx);
+        h.set_field(a, Frame::DEFINITION, def);
+        let r = h.call("biped state 0 random 259d0", GuestCall::new(RANDOM_RANGE).ecx(random).args([0x3fc0_0000, 0x4050_0000])).await;
+        h.write_u32(Frame::SPREAD.at(a), f32_from_f80(r.st0.expect("biped state 0: 259d0 left nothing in st(0)")).to_bits());
+        let r = h.call("biped state 0 random 259d0", GuestCall::new(RANDOM_RANGE).ecx(random).args([0x3f40_0000, 0x3fc0_0000])).await;
+        h.write_u32(Frame::LIFT.at(a), f32_from_f80(r.st0.expect("biped state 0: 259d0 left nothing in st(0)")).to_bits());
+
+        // `e1214`: the parts' centroid, weighted by `1d0bb0` and starting
+        // from the unit vector, and the cluster part's position.
+        let unit = h.read_u32(UNIT_VECTOR);
+        let ux = h.read_u32(unit);
+        let uy = h.read_u32(unit.wrapping_add(4));
+        let uz = h.read_u32(unit.wrapping_add(8));
+        x.r[3] = 0.0;
+        h.write_u32(Frame::CENTROID.at(a), ux);
+        x.r[6] = h.f32_at(Frame::CENTROID.at(a));
+        let cluster_part = cluster_object.wrapping_mul(3) << 5;
+        let count = h.read_u32(record.wrapping_add(PHYSICS_PART_COUNT));
+        h.write_u32(component(a, Frame::CENTROID, 1), uy);
+        let parts = h.read_u32(record.wrapping_add(PHYSICS_PARTS));
+        x.r[5] = h.f32_at(component(a, Frame::CENTROID, 1));
+        h.write_u32(component(a, Frame::CENTROID, 2), uz);
+        let at = position(h, cluster_part.wrapping_add(parts).wrapping_add(PART_RIGID));
+        x.r[1] = h.f32_at(at);
+        x.r[2] = h.f32_at(at.wrapping_add(4));
+        x.r[7] = h.f32_at(at.wrapping_add(8));
+        x.r[4] = h.f32_at(component(a, Frame::CENTROID, 2));
+        h.set_field(a, Frame::WEIGHT, x.r[3]);
+        h.put_f32(Frame::OFFSET.at(a), x.r[1]);
+        h.put_f32(component(a, Frame::OFFSET, 1), x.r[2]);
+        h.put_f32(component(a, Frame::OFFSET, 2), x.r[7]);
+        if count as i32 > 0 {
+            h.set_field(a, Frame::RECORD_CURSOR, parts.wrapping_add(PART_RIGID));
+            let mut k = 0u32;
             loop {
-                eax = esi;
-                ecx = edi;
-                let call = x.pass(GuestCall::new(RECORD_WEIGHT).eax(eax).ecx(ecx), &[3, 4, 5, 6]);
+                let call = x.pass(GuestCall::new(RECORD_WEIGHT).eax(k).ecx(record), &[3, 4, 5, 6]);
                 let r = h.call("biped state 0 record weight 1d0bb0", call).await;
                 x.adopt(&r, &[3, 4, 5, 6]);
                 x.r[0] = f32::from_bits(r.xmm0 as u32);
-    edx = h.read_u32(l(0x14));  // e1299
-    eax = h.read_u32(edx);  // e129d
-    eax = h.read_u32(eax.wrapping_add(0x3c));  // e129f
-    x.r[1] = h.f32_at(eax.wrapping_add(0x74));  // e12a2
-    x.r[2] = h.f32_at(eax.wrapping_add(0x78));  // e12a7
-    eax = eax.wrapping_add(0x70);  // e12ac
-    ecx = Xmm::cvtt(x.r[0]);  // e12af
-    x.r[0] = h.f32_at(eax);  // e12b3
-    x.r[3] = (ecx as i32) as f32;  // e12b7
-    x.mul(0, x.r[3]);  // e12bb
-    x.mul(1, x.r[3]);  // e12bf
-    x.mul(2, x.r[3]);  // e12c3
-    x.add(3, h.f32_at(l(0x10)));  // e12c7
-    esi = esi.wrapping_add(1);  // e12cd
-    edx = edx.wrapping_add(0x60);  // e12ce
-    // TODO cmp esi,ebp  // e12d1
-    x.add(0, x.r[6]);  // e12d3
-    x.add(1, x.r[5]);  // e12d7
-    x.add(2, x.r[4]);  // e12db
-    x.r[6] = x.r[0];  // e12df
-    x.r[5] = x.r[1];  // e12e2
-    x.r[4] = x.r[2];  // e12e5
-    h.put_f32(l(0x10), x.r[3]);  // e12e8
-    h.write_u32(l(0x14), edx);  // e12ee
-                if !((esi as i32) < (ebp as i32)) {
+                let cursor = h.field(a, Frame::RECORD_CURSOR);
+                let at = position(h, cursor);
+                x.r[1] = h.f32_at(at.wrapping_add(4));
+                x.r[2] = h.f32_at(at.wrapping_add(8));
+                let weight = Xmm::cvtt(x.r[0]);
+                x.r[0] = h.f32_at(at);
+                x.r[3] = (weight as i32) as f32;
+                x.mul(0, x.r[3]);
+                x.mul(1, x.r[3]);
+                x.mul(2, x.r[3]);
+                x.add(3, h.field(a, Frame::WEIGHT));
+                k = k.wrapping_add(1);
+                x.add(0, x.r[6]);
+                x.add(1, x.r[5]);
+                x.add(2, x.r[4]);
+                x.r[6] = x.r[0];
+                x.r[5] = x.r[1];
+                x.r[4] = x.r[2];
+                h.set_field(a, Frame::WEIGHT, x.r[3]);
+                h.set_field(a, Frame::RECORD_CURSOR, cursor.wrapping_add(PART_STRIDE));
+                if k as i32 >= count as i32 {
                     break;
                 }
             }
-    x.r[7] = h.f32_at(l(0x48));  // e12f4
-    x.r[2] = h.f32_at(l(0x44));  // e12fa
-    x.r[1] = h.f32_at(l(0x40));  // e1300
+            x.r[7] = h.f32_at(component(a, Frame::OFFSET, 2));
+            x.r[2] = h.f32_at(component(a, Frame::OFFSET, 1));
+            x.r[1] = h.f32_at(Frame::OFFSET.at(a));
         }
-        // e1306
-    x.r[0] = h.f32_at(0x0045dbc0);  // e1306
-    x.div(0, x.r[3]);  // e130e
-    x.mul(6, x.r[0]);  // e1312
-    x.mul(5, x.r[0]);  // e1316
-    x.mul(4, x.r[0]);  // e131a
-    x.sub(1, x.r[6]);  // e131e
-    x.sub(2, x.r[5]);  // e1322
-    x.sub(7, x.r[4]);  // e1326
-    eax = l(0x40);  // e132a
-    h.put_f32(l(0x28), x.r[6]);  // e132e
-    h.put_f32(l(0x2c), x.r[5]);  // e1334
-    h.put_f32(l(0x30), x.r[4]);  // e133a
-    h.put_f32(l(0x40), x.r[1]);  // e1340
-    h.put_f32(l(0x44), x.r[2]);  // e1346
-    h.put_f32(l(0x48), x.r[7]);  // e134c
-        let r = h.call("biped state 0 normalise 30bf0", GuestCall::new(NORMALISE).eax(eax)).await;
+
+        // `e1306`: the centroid over the weight; the offset from it to the
+        // cluster part, normalised.
+        x.r[0] = h.f32_at(K_ONE);
+        x.div(0, x.r[3]);
+        x.mul(6, x.r[0]);
+        x.mul(5, x.r[0]);
+        x.mul(4, x.r[0]);
+        x.sub(1, x.r[6]);
+        x.sub(2, x.r[5]);
+        x.sub(7, x.r[4]);
+        h.put_f32(Frame::CENTROID.at(a), x.r[6]);
+        h.put_f32(component(a, Frame::CENTROID, 1), x.r[5]);
+        h.put_f32(component(a, Frame::CENTROID, 2), x.r[4]);
+        h.put_f32(Frame::OFFSET.at(a), x.r[1]);
+        h.put_f32(component(a, Frame::OFFSET, 1), x.r[2]);
+        h.put_f32(component(a, Frame::OFFSET, 2), x.r[7]);
+        let r = h.call("biped state 0 normalise 30bf0", GuestCall::new(NORMALISE).eax(Frame::OFFSET.at(a))).await;
         x.r[0] = f32::from_bits(r.xmm0 as u32);
-        if !x.cmp(x.r[0], h.f32_at(0x0045_dc70)).ja() {
+        if !x.cmp(x.r[0], h.f32_at(MIN_OFFSET)).ja() {
             break 'entry;
         }
-    x.r[2] = h.f32_at(l(0x3c));  // e1364
-    x.r[4] = h.f32_at(l(0x40));  // e136a
-    x.r[1] = h.f32_at(l(0x34));  // e1370
-    x.r[6] = h.f32_at(l(0x48));  // e1376
-    x.r[5] = h.f32_at(l(0x44));  // e137c
-    x.r[0] = x.r[4];  // e1382
-    x.mul(0, x.r[1]);  // e1385
-    x.r[3] = x.r[2];  // e1389
-    x.mul(3, x.r[6]);  // e138c
-    x.add(0, x.r[3]);  // e1390
-    x.r[3] = h.f32_at(l(0x38));  // e1394
-    x.r[7] = x.r[3];  // e139a
-    x.mul(7, x.r[5]);  // e139d
-    x.add(0, x.r[7]);  // e13a1
-    x.mul(4, x.r[0]);  // e13a5
-    x.mul(5, x.r[0]);  // e13a9
-    x.mul(6, x.r[0]);  // e13ad
-    x.sub(1, x.r[4]);  // e13b1
-    x.sub(3, x.r[5]);  // e13b5
-    x.sub(2, x.r[6]);  // e13b9
-    eax = l(0x34);  // e13bd
-    h.put_f32(l(0x34), x.r[1]);  // e13c1
-    h.put_f32(l(0x38), x.r[3]);  // e13c7
-    h.put_f32(l(0x3c), x.r[2]);  // e13cd
-        let r = h.call("biped state 0 normalise 30bf0", GuestCall::new(NORMALISE).eax(eax)).await;
+
+        // `e1364`: the cluster's direction less its part along the
+        // offset, normalised.
+        x.r[2] = h.f32_at(component(a, Frame::DIRECTION, 2));
+        x.r[4] = h.f32_at(Frame::OFFSET.at(a));
+        x.r[1] = h.f32_at(Frame::DIRECTION.at(a));
+        x.r[6] = h.f32_at(component(a, Frame::OFFSET, 2));
+        x.r[5] = h.f32_at(component(a, Frame::OFFSET, 1));
+        x.r[0] = x.r[4];
+        x.mul(0, x.r[1]);
+        x.r[3] = x.r[2];
+        x.mul(3, x.r[6]);
+        x.add(0, x.r[3]);
+        x.r[3] = h.f32_at(component(a, Frame::DIRECTION, 1));
+        x.r[7] = x.r[3];
+        x.mul(7, x.r[5]);
+        x.add(0, x.r[7]);
+        x.mul(4, x.r[0]);
+        x.mul(5, x.r[0]);
+        x.mul(6, x.r[0]);
+        x.sub(1, x.r[4]);
+        x.sub(3, x.r[5]);
+        x.sub(2, x.r[6]);
+        h.put_f32(Frame::DIRECTION.at(a), x.r[1]);
+        h.put_f32(component(a, Frame::DIRECTION, 1), x.r[3]);
+        h.put_f32(component(a, Frame::DIRECTION, 2), x.r[2]);
+        let r = h.call("biped state 0 normalise 30bf0", GuestCall::new(NORMALISE).eax(direction)).await;
         x.r[0] = f32::from_bits(r.xmm0 as u32);
         x.r[4] = 0.0;
         if x.ucmp(x.r[0], x.r[4]).jnp() {
             break 'entry;
         }
-    eax = h.read_u32(l(0x18));  // e13e8
-    x.r[1] = h.f32_at(eax.wrapping_add(0x258));  // e13ec
-    x.r[0] = h.f32_at(0x0045dd1c);  // e13f4
+
+        // `e13e8`: the direction scaled by the definition's push (capped)
+        // and the spread; the parts' farthest reach along the offset.
+        let def = h.field(a, Frame::DEFINITION);
+        x.r[1] = h.field(def, Bipd::HEADSHOT_ACCELERATION_SCALE);
+        x.r[0] = h.f32_at(PUSH_CAP);
         if !x.cmp(x.r[1], x.r[0]).ja() {
             x.r[0] = x.r[1];
         }
-        let count_over_zero = (ebp as i32) > 0;
-    x.mul(0, h.f32_at(l(0x1c)));  // e1406
-    x.r[7] = h.f32_at(l(0x38));  // e140c
-    x.r[1] = h.f32_at(l(0x3c));  // e1412
-    x.r[6] = x.r[0];  // e1418
-    x.mul(6, h.f32_at(l(0x34)));  // e141b
-    x.mul(7, x.r[0]);  // e1421
-    x.mul(1, x.r[0]);  // e1425
-    h.put_f32(l(0x34), x.r[6]);  // e1429
-    h.put_f32(l(0x38), x.r[7]);  // e142f
-    h.put_f32(l(0x3c), x.r[1]);  // e1435
-    x.r[3] = x.r[4];  // e143b
-        if count_over_zero {
-    eax = h.read_u32(edi.wrapping_add(0x70));  // e1440
-    ecx = eax.wrapping_add(0x40);  // e1443
-    edx = ebp;  // e1446
-            edx = ebp;
+        x.mul(0, h.field(a, Frame::SPREAD));
+        x.r[7] = h.f32_at(component(a, Frame::DIRECTION, 1));
+        x.r[1] = h.f32_at(component(a, Frame::DIRECTION, 2));
+        x.r[6] = x.r[0];
+        x.mul(6, h.f32_at(Frame::DIRECTION.at(a)));
+        x.mul(7, x.r[0]);
+        x.mul(1, x.r[0]);
+        h.put_f32(Frame::DIRECTION.at(a), x.r[6]);
+        h.put_f32(component(a, Frame::DIRECTION, 1), x.r[7]);
+        h.put_f32(component(a, Frame::DIRECTION, 2), x.r[1]);
+        x.r[3] = x.r[4];
+        if count as i32 > 0 {
+            let parts = h.read_u32(record.wrapping_add(PHYSICS_PARTS));
+            let mut slot = parts.wrapping_add(PART_RIGID);
+            let mut left = count;
             loop {
-    eax = h.read_u32(ecx);  // e1450
-    eax = h.read_u32(eax.wrapping_add(0x3c));  // e1452
-    x.r[0] = h.f32_at(eax.wrapping_add(0x70));  // e1455
-    x.sub(0, h.f32_at(l(0x28)));  // e145a
-    x.r[2] = h.f32_at(eax.wrapping_add(0x78));  // e1460
-    x.r[1] = h.f32_at(eax.wrapping_add(0x74));  // e1465
-    x.sub(2, h.f32_at(l(0x30)));  // e146a
-    x.mul(0, h.f32_at(l(0x40)));  // e1470
-    x.sub(1, h.f32_at(l(0x2c)));  // e1476
-    x.mul(2, h.f32_at(l(0x48)));  // e147c
-    x.mul(1, h.f32_at(l(0x44)));  // e1482
-    eax = eax.wrapping_add(0x70);  // e1488
-    x.add(0, x.r[2]);  // e148b
-    x.add(0, x.r[1]);  // e148f
+                let at = position(h, slot);
+                x.r[0] = h.f32_at(at);
+                x.sub(0, h.f32_at(Frame::CENTROID.at(a)));
+                x.r[2] = h.f32_at(at.wrapping_add(8));
+                x.r[1] = h.f32_at(at.wrapping_add(4));
+                x.sub(2, h.f32_at(component(a, Frame::CENTROID, 2)));
+                x.mul(0, h.f32_at(Frame::OFFSET.at(a)));
+                x.sub(1, h.f32_at(component(a, Frame::CENTROID, 1)));
+                x.mul(2, h.f32_at(component(a, Frame::OFFSET, 2)));
+                x.mul(1, h.f32_at(component(a, Frame::OFFSET, 1)));
+                x.add(0, x.r[2]);
+                x.add(0, x.r[1]);
                 if !x.cmp(x.r[3], x.r[0]).ja() {
                     x.r[3] = x.r[0];
                 }
-    ecx = ecx.wrapping_add(0x60);  // e149b
-                edx = edx.wrapping_sub(1);
-                if edx == 0 {
+                slot = slot.wrapping_add(PART_STRIDE);
+                left = left.wrapping_sub(1);
+                if left == 0 {
                     break;
                 }
             }
         }
-        ecx = 0;
-        h.write_u32(l(0x10), ecx);
-        if (ebp as i32) <= 0 {
-            h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) & 0xfe);
+        h.set_field(a, Frame::RECORD_INDEX, 0);
+        if count as i32 <= 0 {
+            h.set_field(kind_part(body), BipedPart::MARKS, h.field(kind_part(body), BipedPart::MARKS) & 0xfe);
             return res;
         }
-    x.r[5] = h.f32_at(0x0045dbc0);  // e14af
-    x.div(5, x.r[3]);  // e14b7
-    h.put_f32(l(0x1c), x.r[5]);  // e14bb
-    ebp = 0;  // e14c1
-        let mut first_pass = true;
+
+        // `e14af`: an impulse on each part: the direction scaled by the
+        // part's reach over the farthest (by `BEHIND_SCALE` behind the
+        // centroid, and `CLUSTER_SCALE` more for the cluster's part), lifted.
+        x.r[5] = h.f32_at(K_ONE);
+        x.div(5, x.r[3]);
+        h.set_field(a, Frame::INVERSE_REACH, x.r[5]);
+        let mut offset = 0u32;
+        let mut index = 0u32;
+        let mut first = true;
         loop {
-            if !first_pass {
-    x.r[7] = h.f32_at(l(0x38));  // e14c5
-    x.r[5] = h.f32_at(l(0x1c));  // e14cb
-    x.r[6] = h.f32_at(l(0x34));  // e14d1
-    x.r[4] = 0.0;  // e14d7
-    ecx = h.read_u32(l(0x10));  // e14da
-    // e14de: mov edi, edi
+            if !first {
+                x.r[7] = h.f32_at(component(a, Frame::DIRECTION, 1));
+                x.r[5] = h.field(a, Frame::INVERSE_REACH);
+                x.r[6] = h.f32_at(Frame::DIRECTION.at(a));
+                x.r[4] = 0.0;
+                index = h.field(a, Frame::RECORD_INDEX);
             }
-            first_pass = false;
-    edx = h.read_u32(edi.wrapping_add(0x70));  // e14e0
-    eax = h.read_u32(edx.wrapping_add(ebp).wrapping_add(0x40));  // e14e3
-    eax = h.read_u32(eax.wrapping_add(0x3c));  // e14e7
-    x.r[0] = h.f32_at(eax.wrapping_add(0x70));  // e14ea
-    x.sub(0, h.f32_at(l(0x28)));  // e14ef
-    x.r[2] = h.f32_at(eax.wrapping_add(0x78));  // e14f5
-    x.r[1] = h.f32_at(eax.wrapping_add(0x74));  // e14fa
-    x.sub(1, h.f32_at(l(0x2c)));  // e14ff
-    x.sub(2, h.f32_at(l(0x30)));  // e1505
-    x.mul(0, h.f32_at(l(0x40)));  // e150b
-    x.mul(2, h.f32_at(l(0x48)));  // e1511
-    x.mul(1, h.f32_at(l(0x44)));  // e1517
-    eax = eax.wrapping_add(0x70);  // e151d
-    x.add(0, x.r[2]);  // e1520
-    x.add(0, x.r[1]);  // e1524
-    let f = x.cmp(x.r[4], x.r[0]);  // e1528
-            x.r[1] = if f.ja() { h.f32_at(0x0045_dc28) } else { h.f32_at(0x0045_dbc0) };
-            let same = ecx == h.read_u32(l(0x20));
-    x.mul(1, x.r[5]);  // e1541
-    x.mul(1, x.r[0]);  // e1545
-    x.r[0] = x.r[1];  // e1549
-            if same {
-    x.mul(0, h.f32_at(0x0045dc0c));  // e154e
+            first = false;
+            let parts = h.read_u32(record.wrapping_add(PHYSICS_PARTS));
+            let at = position(h, parts.wrapping_add(offset).wrapping_add(PART_RIGID));
+            x.r[0] = h.f32_at(at);
+            x.sub(0, h.f32_at(Frame::CENTROID.at(a)));
+            x.r[2] = h.f32_at(at.wrapping_add(8));
+            x.r[1] = h.f32_at(at.wrapping_add(4));
+            x.sub(1, h.f32_at(component(a, Frame::CENTROID, 1)));
+            x.sub(2, h.f32_at(component(a, Frame::CENTROID, 2)));
+            x.mul(0, h.f32_at(Frame::OFFSET.at(a)));
+            x.mul(2, h.f32_at(component(a, Frame::OFFSET, 2)));
+            x.mul(1, h.f32_at(component(a, Frame::OFFSET, 1)));
+            x.add(0, x.r[2]);
+            x.add(0, x.r[1]);
+            let behind = x.cmp(x.r[4], x.r[0]).ja();
+            x.r[1] = if behind { h.f32_at(BEHIND_SCALE) } else { h.f32_at(K_ONE) };
+            let cluster_part = index == h.field(a, Frame::CLUSTER_OBJECT);
+            x.mul(1, x.r[5]);
+            x.mul(1, x.r[0]);
+            x.r[0] = x.r[1];
+            if cluster_part {
+                x.mul(0, h.f32_at(CLUSTER_SCALE));
             }
-    x.r[1] = h.f32_at(l(0x3c));  // e1556
-    x.mul(1, x.r[0]);  // e155c
-    x.add(1, h.f32_at(l(0x24)));  // e1560
-    x.mul(6, x.r[0]);  // e1566
-    x.mul(7, x.r[0]);  // e156a
-    edx = l(0x4c);  // e156e
-    esi = edi;  // e1572
-    h.put_f32(l(0x4c), x.r[6]);  // e1574
-    h.put_f32(l(0x50), x.r[7]);  // e157a
-    h.put_f32(l(0x54), x.r[1]);  // e1580
-            h.call("biped state 0 impulse 1d1010", GuestCall::new(IMPULSE).ecx(ecx).edx(edx).esi(esi)).await;
-    eax = h.read_u32(l(0x10));  // e158b
-    ecx = h.read_u32(edi.wrapping_add(0x74));  // e158f
-    eax = eax.wrapping_add(1);  // e1592
-    ebp = ebp.wrapping_add(0x60);  // e1593
-    // e1596: cmp eax,ecx; the count is stored back (`[esp + 14]`) before the `jl`
-    h.write_u32(l(0x10), eax);  // e1598
-            if !((eax as i32) < (ecx as i32)) {
+            x.r[1] = h.f32_at(component(a, Frame::DIRECTION, 2));
+            x.mul(1, x.r[0]);
+            x.add(1, h.field(a, Frame::LIFT));
+            x.mul(6, x.r[0]);
+            x.mul(7, x.r[0]);
+            let impulse = Frame::IMPULSE.at(a);
+            h.put_f32(impulse, x.r[6]);
+            h.put_f32(component(a, Frame::IMPULSE, 1), x.r[7]);
+            h.put_f32(component(a, Frame::IMPULSE, 2), x.r[1]);
+            h.call("biped state 0 impulse 1d1010", GuestCall::new(IMPULSE).ecx(index).edx(impulse).esi(record)).await;
+            let next = h.field(a, Frame::RECORD_INDEX).wrapping_add(1);
+            let count = h.read_u32(record.wrapping_add(PHYSICS_PART_COUNT));
+            offset = offset.wrapping_add(PART_STRIDE);
+            // Retail stores the index back (`[esp + 14]`) before the `jl`.
+            h.set_field(a, Frame::RECORD_INDEX, next);
+            if next as i32 >= count as i32 {
                 break;
             }
         }
-        h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) & 0xfe);
+        h.set_field(kind_part(body), BipedPart::MARKS, h.field(kind_part(body), BipedPart::MARKS) & 0xfe);
         return res;
     }
-    // e15b7
-    if (h.read_u32(edi.wrapping_add(0x74)) as i32) > 0 {
-    eax = h.read_u32(0x004687bc);  // e15be
-    x.r[0] = h.f32_at(0x0045dc0c);  // e15c3
-    x.r[1] = h.f32_at(eax);  // e15cb
-    x.mul(1, x.r[0]);  // e15cf
-    h.put_f32(l(0x4c), x.r[1]);  // e15d3
-    x.r[1] = h.f32_at(eax.wrapping_add(0x4));  // e15d9
-    x.mul(1, x.r[0]);  // e15de
-    h.put_f32(l(0x50), x.r[1]);  // e15e2
-    x.r[1] = h.f32_at(eax.wrapping_add(0x8));  // e15e8
-    x.mul(1, x.r[0]);  // e15ed
-    ecx = edi;  // e15f1
-    h.put_f32(l(0x54), x.r[1]);  // e15f3
-        let r = h.call("biped state 0 record index b67a0", GuestCall::new(RECORD_INDEX).ecx(ecx)).await;
-        ecx = i32::from(r.eax as u16 as i16) as u32;
-        edx = l(0x4c);
-        esi = edi;
-        h.call("biped state 0 impulse 1d1010", GuestCall::new(IMPULSE).ecx(ecx).edx(edx).esi(esi)).await;
+    // `e15b7`: no cluster: one impulse, the offset vector scaled, on the
+    // part `b67a0` names.
+    if (h.read_u32(record.wrapping_add(PHYSICS_PART_COUNT)) as i32) > 0 {
+        let vector = h.read_u32(OFFSET_VECTOR);
+        x.r[0] = h.f32_at(CLUSTER_SCALE);
+        x.r[1] = h.f32_at(vector);
+        x.mul(1, x.r[0]);
+        h.put_f32(Frame::IMPULSE.at(a), x.r[1]);
+        x.r[1] = h.f32_at(vector.wrapping_add(4));
+        x.mul(1, x.r[0]);
+        h.put_f32(component(a, Frame::IMPULSE, 1), x.r[1]);
+        x.r[1] = h.f32_at(vector.wrapping_add(8));
+        x.mul(1, x.r[0]);
+        h.put_f32(component(a, Frame::IMPULSE, 2), x.r[1]);
+        let r = h.call("biped state 0 record index b67a0", GuestCall::new(RECORD_INDEX).ecx(record)).await;
+        let index = i32::from(r.eax as u16 as i16) as u32;
+        h.call("biped state 0 impulse 1d1010", GuestCall::new(IMPULSE).ecx(index).edx(Frame::IMPULSE.at(a)).esi(record)).await;
     }
-    h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) & 0xfe);
+    h.set_field(kind_part(body), BipedPart::MARKS, h.field(kind_part(body), BipedPart::MARKS) & 0xfe);
     res
 }

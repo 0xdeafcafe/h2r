@@ -34,10 +34,6 @@ pub const PARTICLE_ARRAYS: [Array; 4] = [
     Array { global: ptable::LOCATIONS, name: 0x0045_9e70, size: 0x34, retail: ParticleLimits::RETAIL.locations },
 ];
 
-/// `0x124700`, retail's game-state allocator slot: the one guest call.
-pub const ALLOCATE: u32 = 0x0012_4700;
-pub const GUEST_CALLS: &[u32] = &[ALLOCATE];
-
 /// The counts `limits` gives [`EFFECT_ARRAYS`].
 pub fn effect_counts(limits: EffectLimits) -> [u32; 2] {
     [limits.effects, limits.locations]

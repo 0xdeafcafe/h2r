@@ -51,8 +51,16 @@ use std::collections::BTreeMap;
 
 use crate::function_eval::constant::ONE;
 use crate::light_constants::Error;
-use guest_layout::memory::GuestMemory;
 use crate::particle_emission::{self as pe, CALLBACK_INPUTS, Model};
+use guest_layout::TagEntry;
+use guest_layout::datum::layout as datum;
+use guest_layout::memory::GuestMemory;
+use guest_layout::points::SCENARIO;
+use guest_layout::tags::tag_data_raw;
+use sim_tags::generated::layout::{
+    Bsdt, Effe, EffeEvents, EffeEventsParticleSystems as System, EffeEventsParticleSystemsEmitters as Emitter,
+    PRTM as ParticleModel, Prt3, Scnr, ScnrSkies, Sky,
+};
 
 /// The particle model's (`PRTM`) per-particle callback: `0x00224fd0`
 /// draws the particle as a model part. It caches the model's `+0xd8`
@@ -67,7 +75,7 @@ pub const EMITTERS: u32 = 0x0051_ec88;
 /// The particle instances (likewise).
 pub const PARTICLES: u32 = 0x0051_ec84;
 /// The tag instances (16 bytes each: group, ..., `+8` the data).
-pub const TAGS: u32 = 0x004e_3b44;
+pub const TAGS: u32 = guest_layout::tags::TAG_ENTRIES_GLOBAL;
 /// The emitter's inputs (`+0xb4` masked).
 pub const EMITTER_INPUTS: u32 = 0x107f0;
 /// Emitters and particles a walk visits before it stops: the guest would
@@ -175,32 +183,30 @@ impl Refused {
     }
 }
 
-const EFFE: u32 = 0x6566_6665;
-const PRTM: u32 = 0x5052_544d;
-const PRT3: u32 = 0x7072_7433;
+const EFFE: u32 = u32::from_be_bytes(*b"effe");
+const PRTM: u32 = u32::from_be_bytes(*b"PRTM");
+const PRT3: u32 = u32::from_be_bytes(*b"prt3");
 /// Breakable surfaces: their `+0x18` block holds the systems directly.
-const BSDT: u32 = 0x6273_6474;
+const BSDT: u32 = u32::from_be_bytes(*b"bsdt");
 
 /// The particle-model singletons (`0x00137bd0`): group, object, retail
 /// vtable. The object's `+4` and `+8` take the tag and its data
 /// (`[vtable+0x50]`); `[vtable+0x1c]` is its systems block element.
 pub const SINGLETONS: [(u32, u32, u32, u32); 2] = [
     // `0x002243a0`, `0x00224260`: the particle's `+0x88`.
-    (PRT3, 0x0047_9868, 0x0045_35f0, 0x88),
+    (PRT3, 0x0047_9868, 0x0045_35f0, Prt3::PARTICLE_SYSTEMS.offset),
     // `0x00224d40`: the particle model's `+0x7c`.
-    (PRTM, 0x0047_9874, 0x0045_3598, 0x7c),
+    (PRTM, 0x0047_9874, 0x0045_3598, ParticleModel::CHILD_SYSTEMS.offset),
 ];
 /// Parents a child system's definition is followed through at most.
 pub const DEPTH: u32 = 64;
 
+/// The group lookup sign-extends the slot. The separate data lookup uses
+/// an unsigned slot and reloads the table after any parent traversal.
 fn tag_group(x: &Model<'_>, tag: u32) -> Result<u32, Refused> {
     let tags = x.u32(TAGS)?;
-    Ok(x.u32(tags.wrapping_add((tag as u16 as i16 as i32 as u32).wrapping_mul(16)))?)
-}
-
-fn tag_data(x: &Model<'_>, tag: u32) -> Result<u32, Refused> {
-    let tags = x.u32(TAGS)?;
-    Ok(x.u32(tags.wrapping_add((tag & 0xffff).wrapping_mul(16)).wrapping_add(8))?)
+    let slot = (tag as i16 as u32).wrapping_mul(TagEntry::SIZE);
+    Ok(x.u32(TagEntry::GROUP.at(tags.wrapping_add(slot)))?)
 }
 
 /// `0x001751d0` (ECX `system`): the system's definition, as the guest
@@ -211,44 +217,44 @@ fn definition(x: &mut Model<'_>, system: u32, depth: u32) -> Result<u32, Refused
         return Err(Refused::Depth);
     }
     let tag = x.u32(system.wrapping_add(0x10))?;
-    let index = u32::from(x.u16(system.wrapping_add(0xe))?).wrapping_mul(0x38);
-    Ok(match tag_group(x, tag)? {
+    let index = u32::from(x.u16(system.wrapping_add(0xe))?);
+    // The effect, breakable surface, particle and particle model share
+    // the record strides and the fields this walk reads.
+    let systems = match tag_group(x, tag)? {
         EFFE => {
-            let event = x.u32(system.wrapping_add(0x14))?.wrapping_mul(0x38);
-            let events = x.u32(tag_data(x, tag)?.wrapping_add(0x18))?;
-            x.u32(events.wrapping_add(event).wrapping_add(0x34))?.wrapping_add(index)
+            let event = x.u32(system.wrapping_add(0x14))?;
+            let events = x.u32(Effe::EVENTS.at(tag_data_raw(&x.m, tag)?))?;
+            let row = events.wrapping_add(event.wrapping_mul(EffeEvents::SIZE));
+            x.u32(EffeEvents::PARTICLE_SYSTEMS.at(row))?
         }
-        BSDT => x.u32(tag_data(x, tag)?.wrapping_add(0x18))?.wrapping_add(index),
+        BSDT => x.u32(Bsdt::PARTICLE_EFFECTS.at(tag_data_raw(&x.m, tag)?))?,
         PRTM | PRT3 => {
             let parent = x.u32(system.wrapping_add(0x48))?;
             let parent = definition(x, parent, depth + 1)?;
-            let particle = x.u32(parent.wrapping_add(4))?;
+            let particle = x.u32(System::PARTICLE.at(parent))?;
             let group = tag_group(x, particle)?;
             let &(_, object, vtable, block) =
                 SINGLETONS.iter().find(|s| s.0 == group).ok_or(Refused::NoModel(group))?;
             if x.u32(object)? != vtable {
                 return Err(Refused::SingletonVtable(object));
             }
-            let data = tag_data(x, particle)?;
+            let data = tag_data_raw(&x.m, particle)?;
             x.m.set_u32(object + 4, particle)?;
             x.m.set_u32(object + 8, data)?;
-            x.u32(data.wrapping_add(block))?.wrapping_add(index)
+            x.u32(data.wrapping_add(block))?
         }
-        _ => 0,
-    })
+        _ => return Ok(0),
+    };
+    Ok(systems.wrapping_add(index.wrapping_mul(System::SIZE)))
 }
 
-/// The viewer's cluster state: the valid byte and the index.
+/// Whether the viewer is present and the sky index of the current cluster.
 const VIEWER_VALID: u32 = 0x004b_9ee9;
 const VIEWER_INDEX: u32 = 0x004b_9eec;
-/// `[0x4e0350]`: the record whose `+8` count and `+0xc` rows hold each
-/// cluster's tag handle (at `+4` of an 8-byte row).
-const CLUSTER_RECORD: u32 = 0x004e_0350;
 
-/// `0x0003eb70`: the viewer's local-space size scale, the float at `+0x14`
-/// of the viewer's cluster tag, or 1 (`0x0045dbc0`) with no viewer. The
-/// cluster word is signed: a negative one, or one past the record's count,
-/// has no tag handle (-1), whose data is 0 (`[0x14]`).
+/// `0x0003eb70`: the model scale of the viewer's scenario sky, or 1
+/// without a viewer. An invalid signed sky index selects no tag and
+/// retail still reads the scale relative to address zero.
 fn local_size_scale(x: &Model<'_>) -> Result<u32, Refused> {
     let one = x.u32(ONE)?;
     if x.u8(VIEWER_VALID)? == 0 {
@@ -258,18 +264,17 @@ fn local_size_scale(x: &Model<'_>) -> Result<u32, Refused> {
     if index == u32::MAX {
         return Ok(one);
     }
-    let record = x.u32(CLUSTER_RECORD)?;
-    let word = index as u16 as i16;
-    let mut handle = u32::MAX;
-    if word >= 0 {
-        let at = i32::from(word);
-        if at < x.u32(record.wrapping_add(8))? as i32 {
-            let rows = x.u32(record.wrapping_add(0xc))?;
-            handle = x.u32(rows.wrapping_add((at as u32).wrapping_mul(8)).wrapping_add(4))?;
-        }
-    }
-    let data = if handle == u32::MAX { 0 } else { tag_data(x, handle)? };
-    Ok(x.u32(data.wrapping_add(0x14))?)
+    let scenario = Scnr::at(x.u32(SCENARIO.base)?);
+    let slot = i32::from(index as i16);
+    let handle = if slot >= 0 && slot < x.u32(scenario.addr_of(Scnr::SKIES_COUNT))? as i32 {
+        let skies = x.u32(scenario.addr_of(Scnr::SKIES))?;
+        let row = skies.wrapping_add((slot as u32).wrapping_mul(ScnrSkies::SIZE));
+        x.u32(ScnrSkies::SKY.at(row))?
+    } else {
+        u32::MAX
+    };
+    let data = if handle == u32::MAX { 0 } else { tag_data_raw(&x.m, handle)? };
+    Ok(x.u32(Sky::MODEL_SCALE.at(data))?)
 }
 
 /// The emitter properties of one callback: alpha, colour, size.
@@ -282,19 +287,19 @@ struct Properties {
 
 impl Properties {
     /// Those whose `+0xb0` bit is `once` (set: per emitter), of the
-    /// emitter definition `e`, the size times the scale `one`. `bits` is
+    /// emitter definition `e`, multiplying size by `scale`. `bits` is
     /// `e + 0xb0`: the evaluators write nothing, so it is the word the
     /// guest reads before each property.
-    fn evaluate(&mut self, x: &mut Model<'_>, e: u32, bits: u32, state: u32, once: bool, scale: u32) -> Result<(), Refused> {
+    fn evaluate(&mut self, x: &mut Model<'_>, e: Emitter, bits: u32, state: u32, once: bool, scale: u32) -> Result<(), Refused> {
         let per = |bit: u32| (bits & bit != 0) == once;
         if per(1) {
-            self.alpha = x.property(state, e.wrapping_add(0x68))?;
+            self.alpha = x.property(state, e.addr_of(Emitter::PARTICLE_ALPHA_INPUT))?;
         }
         if per(2) {
-            self.rgb = x.colour(state, e.wrapping_add(0x58))?;
+            self.rgb = x.colour(state, e.addr_of(Emitter::PARTICLE_TINT_INPUT))?;
         }
         if per(4) {
-            let v = x.property(state, e.wrapping_add(0x48))?;
+            let v = x.property(state, e.addr_of(Emitter::PARTICLE_SIZE_INPUT))?;
             self.size = x.mul(v, scale)?;
         }
         Ok(())
@@ -380,11 +385,7 @@ impl Frame {
     /// A particle's position (`0x00175910` on): the matrix's columns, then
     /// the origin.
     fn point(&self, x: &mut Model<'_>, p: [u32; 3]) -> Result<[u32; 3], Refused> {
-        let m = &self.m;
-        let [px, py, pz] = p;
-        let tx = sum3(x, [(m[3], py), (m[0], px), (m[6], pz)])?;
-        let ty = sum3(x, [(m[1], px), (m[7], pz), (m[4], py)])?;
-        let tz = sum3(x, [(px, m[2]), (pz, m[8]), (m[5], py)])?;
+        let [tx, ty, tz] = self.vector(x, p)?;
         Ok([x.s.add(self.o[0], tx)?, x.s.add(self.o[1], ty)?, x.s.add(self.o[2], tz)?])
     }
 
@@ -420,19 +421,14 @@ fn outside_block(state: u32, at: u32, len: u32) -> bool {
 struct Once(Option<u32>);
 
 impl Once {
-    /// The value, read by `read` (which also names the two words it read)
-    /// unless kept.
-    fn get(
-        &mut self,
-        x: &Model<'_>,
-        state: u32,
-        read: impl FnOnce(&Model<'_>) -> Result<([u32; 2], u32), Refused>,
-    ) -> Result<u32, Refused> {
+    /// Read a word through a pointer. Either address can alias the block.
+    fn get(&mut self, x: &Model<'_>, state: u32, pointer: u32, offset: u32) -> Result<u32, Refused> {
         if let Some(v) = self.0 {
             return Ok(v);
         }
-        let (through, v) = read(x)?;
-        if through.iter().all(|&at| outside_block(state, at, 4)) {
+        let at = x.u32(pointer)?.wrapping_add(offset);
+        let v = x.u32(at)?;
+        if outside_block(state, pointer, 4) && outside_block(state, at, 4) {
             self.0 = Some(v);
         }
         Ok(v)
@@ -499,7 +495,7 @@ fn block_inputs(x: &Model<'_>, state: u32) -> Result<[u32; 16], Refused> {
 pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Walk, Refused> {
     let mut x = Model::new(m, mxcsr, fcw)?;
     let Call { system, location, callback, draw, state } = call;
-    let def = definition(&mut x, system, 0)?;
+    let def = System::at(definition(&mut x, system, 0)?);
     if system != x.u32(state + 0x48)? {
         let c = x.u32(state + 0x44)?;
         x.m.set_u32(state + 0x48, system)?;
@@ -512,7 +508,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
     }
     let mut emitted = Vec::new();
     let mut emitter = x.u32(location.wrapping_add(4))?;
-    let mut k = 0u32;
+    let mut emitter_offset = 0u32;
     let mut steps = 0usize;
     // Words the loops read again and again, kept from their first read:
     // inside the loops the walk writes only the input block, so a word
@@ -522,31 +518,27 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
     let mut wanted_mask = Once::default();
     while emitter != u32::MAX {
         steps += 1;
-        let base = emitter_base.get(&x, state, |x| {
-            let table = x.u32(EMITTERS)?;
-            Ok(([EMITTERS, table.wrapping_add(0x44)], x.u32(table.wrapping_add(0x44))?))
-        })?;
+        let base = emitter_base.get(&x, state, EMITTERS, datum::DATA)?;
         let instance = base.wrapping_add((emitter & 0xffff).wrapping_mul(0x4c));
         let mut particle = x.u32(instance.wrapping_add(4))?;
-        let e = x.u32(def.wrapping_add(0x34))?.wrapping_add(k);
+        let e = Emitter::at(x.u32(def.addr_of(System::EMITTERS))?.wrapping_add(emitter_offset));
         if particle != u32::MAX {
             let one = x.u32(ONE)?;
             let mut props = Properties { alpha: 0, rgb: [0; 3], size: one };
             // `0x001756c2`: bit 10 of `system + 0xc` asks `0x0003eb70` for
             // the size scale, else it is 1.
             let scale = if (x.u16(system.wrapping_add(0xc))? >> 10) & 1 != 0 { local_size_scale(&x)? } else { one };
-            let mask = x.u32(e.wrapping_add(0xb4))?;
-            let local = x.u16(def.wrapping_add(0xc))? != 0;
+            let mask = x.u32(e.addr_of(Emitter::INPUT_MASK))?;
+            let local = x.u16(def.addr_of(System::COORDINATE_SYSTEM))? != 0;
             let frame = if local { Some(Frame::of(&mut x, instance, location)?) } else { None };
-            // The callback's own input mask: the particle's `+0x98`, the
-            // particle model's `+0xd8`.
             let wanted_at = match callback {
-                pe::ENTRY => 0x98,
-                MODEL_ENTRY => 0xd8,
+                pe::ENTRY => Prt3::INPUT_MASK.offset,
+                // The model callback reads only the second mesh cache word.
+                MODEL_ENTRY => ParticleModel::MESH_CACHE_STATE.offset + 4,
                 _ => return Err(Refused::Callback(callback)),
             };
             x.cache(state, mask & EMITTER_INPUTS)?;
-            let bits_at = e.wrapping_add(0xb0);
+            let bits_at = e.addr_of(Emitter::PROPERTY_EVALUATION_MASK);
             let bits = x.u32(bits_at)?;
             // A word inside the block is read before each evaluation.
             let bits_stable = outside_block(state, bits_at, 4);
@@ -556,10 +548,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 if steps > LIMIT {
                     return Err(Refused::Unbounded);
                 }
-                let records = particle_records.get(&x, state, |x| {
-                    let table = x.u32(PARTICLES)?;
-                    Ok(([PARTICLES, table.wrapping_add(0x44)], x.u32(table.wrapping_add(0x44))?))
-                })?;
+                let records = particle_records.get(&x, state, PARTICLES, datum::DATA)?;
                 let p = records.wrapping_add((particle & 0xffff) << 6);
                 // The record's 0x40 bytes in one read; one inside the
                 // block, or one that faults, is read field by field, in
@@ -581,10 +570,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 let bits = if bits_stable { bits } else { x.u32(bits_at)? };
                 props.evaluate(&mut x, e, bits, state, false, scale)?;
                 // The callback's own caching (its step 1).
-                let wanted = wanted_mask.get(&x, state, |x| {
-                    let definition = x.u32(draw)?;
-                    Ok(([draw, definition.wrapping_add(wanted_at)], x.u32(definition.wrapping_add(wanted_at))?))
-                })? & CALLBACK_INPUTS;
+                let wanted = wanted_mask.get(&x, state, draw, wanted_at)? & CALLBACK_INPUTS;
                 x.cache(state, wanted)?;
                 let inputs = block_inputs(&x, state)?;
                 emitted.push(Emitted {
@@ -605,9 +591,21 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
             return Err(Refused::Unbounded);
         }
         emitter = x.u32(instance.wrapping_add(8))?;
-        k = k.wrapping_add(0xb8);
+        emitter_offset = emitter_offset.wrapping_add(Emitter::SIZE);
     }
     Ok(Walk { emitted, writes: x.m.writes.into_map() })
+}
+
+#[test]
+fn the_group_uses_a_signed_slot_but_the_system_data_uses_an_unsigned_slot() {
+    let mut m = guest_layout::testing::FakeGuest::new();
+    let (table, system, surface, systems) = (0x10000, 0x20000, 0x30000, 0x40000);
+    m.put_u32(ONE, 1.0f32.to_bits()).put_u32(TAGS, table);
+    m.put_u32(system + 0x10, 0xabcd_fffe).put_u16(system + 0xe, 2);
+    m.put_u32(table - 2 * 16, BSDT).put_u32(table + 0xfffe * 16 + 8, surface);
+    m.put_u32(surface + 0x18, systems);
+    let mut x = Model::new(&m, 0x1f80, 0x027f).unwrap();
+    assert_eq!(definition(&mut x, system, 0), Ok(systems + 2 * 0x38));
 }
 
 #[cfg(test)]

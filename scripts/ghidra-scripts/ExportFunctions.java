@@ -1,6 +1,5 @@
-// Writes one line per function: entry, body size, address range, name,
-// and where the name came from (DEFAULT = Ghidra's FUN_xxx, IMPORTED =
-// the XBE loader / XbSymbolDatabase, USER_DEFINED = renamed by hand).
+// Writes the Halo 3 XEX function list with each entry, body size,
+// address range, name source and qualified name.
 // @category h2recomp
 import java.io.PrintWriter;
 

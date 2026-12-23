@@ -82,6 +82,7 @@ const OK: Refusals = Refusals {
     all: None,
     simulation: None,
     clock: None,
+    command: None,
 };
 
 fn set(c: &mut Cheats, name: &str, v: Value) {
@@ -292,7 +293,20 @@ fn the_list_is_what_the_menu_reads() {
             "noclip",
             "hide_hud",
             "ai_off",
-            "hidden"
+            "hidden",
+            "bump_possession",
+            "jetpack",
+            "medusa",
+            "reflexive_damage_effects",
+            "teleport_to_camera",
+            "active_camouflage",
+            "all_weapons",
+            "all_vehicles",
+            "all_powerups",
+            "super_jump",
+            "valhalla",
+            "chevy",
+            "omnipotent"
         ]
     );
     assert_eq!(l["refused"], Value::Null);
@@ -976,4 +990,530 @@ fn snapshots_wait_while_a_cheat_is_on_or_left_to_undo() {
     assert!(snapshot_live(&c).is_some());
     lock(&c).tick(&mut g, &OK).unwrap();
     assert_eq!(snapshot_live(&c), None);
+}
+
+const CLASSIC_SWITCHES: [&str; 8] = [
+    "bump_possession",
+    "jetpack",
+    "medusa",
+    "reflexive_damage_effects",
+    "super_jump",
+    "valhalla",
+    "chevy",
+    "omnipotent",
+];
+const ACTIONS: [(&str, Action); 5] = [
+    ("teleport_to_camera", Action::TeleportToCamera),
+    ("active_camouflage", Action::ActiveCamouflage),
+    ("all_weapons", Action::AllWeapons),
+    ("all_vehicles", Action::AllVehicles),
+    ("all_powerups", Action::AllPowerups),
+];
+
+fn entry<'a>(l: &'a Value, name: &str) -> &'a Value {
+    l["cheats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap()
+}
+
+#[test]
+fn the_classic_switches_are_toggles_and_the_commands_are_actions() {
+    let mut c = Cheats::default();
+    let l = c.list(&OK, true);
+    for n in CLASSIC_SWITCHES {
+        let e = entry(&l, n);
+        assert_eq!(e["kind"], "bool", "{n}");
+        assert_eq!(e["value"], json!(false), "{n}");
+        assert!(e["label"].as_str().unwrap().len() > 3);
+        assert!(!e["about"].as_str().unwrap().is_empty());
+    }
+    for (n, _) in ACTIONS {
+        let e = entry(&l, n);
+        assert_eq!(e["kind"], "action", "{n}");
+        assert_eq!(e["value"], json!(false), "{n}");
+    }
+    for n in CLASSIC_SWITCHES {
+        let r = c.set(&json!({"name": n, "value": true}), &OK, true).unwrap();
+        assert_eq!(entry(&r, n)["value"], json!(true), "{n}");
+        assert!(c.any());
+        assert!(c.busy());
+    }
+    assert_eq!(
+        c.classic,
+        Classic {
+            bump_possession: true,
+            jetpack: true,
+            medusa: true,
+            reflexive_damage_effects: true,
+            super_jump: true,
+            valhalla: true,
+            chevy: true,
+            omnipotent: true,
+        }
+    );
+    for n in CLASSIC_SWITCHES {
+        set(&mut c, n, json!(false));
+    }
+    assert!(!c.any());
+    assert!(!c.classic.any());
+    // A switch takes a boolean only.
+    assert!(c.set(&json!({"name": "jetpack", "value": 1}), &OK, true).is_err());
+}
+
+#[test]
+fn an_action_is_queued_once_and_only_in_a_game() {
+    let mut c = Cheats::default();
+    for (n, a) in ACTIONS {
+        // The main menu: refused, not kept.
+        let e = c.set(&json!({"name": n, "value": true}), &OK, false).unwrap_err();
+        assert_eq!(e.code, code::UNAVAILABLE, "{n}");
+        assert!(c.actions.is_empty());
+        // A game: queued once, however often it is asked.
+        let r = c.set(&json!({"name": n, "value": true}), &OK, true).unwrap();
+        assert_eq!(entry(&r, n)["value"], json!(true), "queued: {n}");
+        set(&mut c, n, json!(true));
+        assert_eq!(c.actions, [a]);
+        c.actions.clear();
+    }
+    // Only `true` runs one; an action is never "on".
+    for bad in [json!(false), json!(1), json!("true"), Value::Null] {
+        let e = c
+            .set(&json!({"name": "all_weapons", "value": bad}), &OK, true)
+            .unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+    }
+    assert!(c.actions.is_empty());
+    assert!(!c.any());
+    // The order asked is the order run.
+    set(&mut c, "all_vehicles", json!(true));
+    set(&mut c, "teleport_to_camera", json!(true));
+    set(&mut c, "all_vehicles", json!(true));
+    assert_eq!(c.actions, [Action::AllVehicles, Action::TeleportToCamera]);
+    assert!(c.busy());
+}
+
+#[test]
+fn the_menu_list_says_why_an_action_cannot_run() {
+    let c = Cheats::default();
+    let l = c.list(&OK, false);
+    for (n, _) in ACTIONS {
+        assert_eq!(entry(&l, n)["pending"], json!(PENDING), "{n}");
+    }
+    // A switch off waits for nothing.
+    assert_eq!(entry(&l, "jetpack")["pending"], Value::Null);
+    // A refused cheat says that, not that it waits.
+    let l = c.list(&co_op(), false);
+    for (n, _) in ACTIONS {
+        assert_eq!(entry(&l, n)["pending"], Value::Null, "{n}");
+        assert_eq!(entry(&l, n)["refused"], json!(policy::CO_OP), "{n}");
+    }
+}
+
+#[test]
+fn a_refused_session_refuses_the_new_cheats_too() {
+    let mut c = Cheats::default();
+    for n in CLASSIC_SWITCHES.into_iter().chain(ACTIONS.map(|(n, _)| n)) {
+        let e = c
+            .set(&json!({"name": n, "value": true}), &co_op(), true)
+            .unwrap_err();
+        assert_eq!(e.code, code::UNAVAILABLE, "{n}");
+    }
+    assert!(!c.busy());
+    // On when the session turns co-op: off, the queue dropped, said.
+    set(&mut c, "medusa", json!(true));
+    set(&mut c, "all_powerups", json!(true));
+    let mut g = game();
+    let said = c.tick(&mut g, &co_op()).unwrap();
+    assert!(!c.classic.medusa);
+    assert!(c.actions.is_empty());
+    assert_eq!(said.len(), 2, "{said:?}");
+}
+
+#[test]
+fn before_the_tick_the_actions_run_once_and_the_switches_are_handed_to_the_scope() {
+    let g = game();
+    let mut c = Cheats::default();
+    let w = c.before_tick(&g, || panic!("nothing asks for the policy")).unwrap();
+    assert!(w.is_empty());
+    set(&mut c, "jetpack", json!(true));
+    set(&mut c, "all_weapons", json!(true));
+    set(&mut c, "active_camouflage", json!(true));
+    let w = c.before_tick(&g, || OK).unwrap();
+    assert_eq!(w.actions, [Action::AllWeapons, Action::ActiveCamouflage]);
+    assert_eq!(w.classic, Classic { jetpack: true, ..Classic::default() });
+    // One-shots are not replayed; the switch is, every tick.
+    let w = c.before_tick(&g, || OK).unwrap();
+    assert!(w.actions.is_empty());
+    assert!(w.classic.jetpack);
+    // Off: nothing is handed over and nothing is left to undo.
+    set(&mut c, "jetpack", json!(false));
+    let w = c.before_tick(&g, || panic!("nothing asks for the policy")).unwrap();
+    assert!(w.is_empty());
+    assert!(!c.busy());
+}
+
+#[test]
+fn before_the_tick_nothing_runs_at_the_menu_or_when_refused() {
+    let mut g = game();
+    let mut c = Cheats::default();
+    set(&mut c, "medusa", json!(true));
+    set(&mut c, "all_vehicles", json!(true));
+    // A refusal: the queue is dropped and the tick gets no switch.
+    let w = c.before_tick(&g, co_op).unwrap();
+    assert!(w.is_empty());
+    assert!(c.actions.is_empty());
+    // The switch stays set (the after-tick hook switches it off), and
+    // runs once the refusal is gone.
+    assert!(c.classic.medusa);
+    let w = c.before_tick(&g, || OK).unwrap();
+    assert!(w.classic.medusa);
+    // The menus: an action does not outlive its map.
+    set(&mut c, "all_weapons", json!(true));
+    g.put_u32(GLOBALS + GLOBALS_MODE, 3);
+    let w = c.before_tick(&g, || panic!("no game, no policy")).unwrap();
+    assert!(w.is_empty());
+    assert!(c.actions.is_empty());
+    g.put_u32(GLOBALS + GLOBALS_MODE, 1);
+    let w = c.before_tick(&g, || OK).unwrap();
+    assert!(w.actions.is_empty(), "the action did not survive the menu");
+    assert!(w.classic.medusa, "the switch waited");
+}
+
+#[test]
+fn a_refusal_hands_the_tick_no_switch() {
+    let g = game();
+    let mut c = Cheats::default();
+    set(&mut c, "valhalla", json!(true));
+    let w = c.before_tick(&g, || OK).unwrap();
+    assert!(w.classic.valhalla);
+    // The session starts refusing: no switch, and the queued action is
+    // dropped; the scope is ephemeral, so there is nothing to undo.
+    set(&mut c, "all_weapons", json!(true));
+    let w = c.before_tick(&g, co_op).unwrap();
+    assert!(w.actions.is_empty());
+    assert!(!w.classic.any());
+    assert!(w.is_empty());
+}
+
+#[test]
+fn the_after_hook_clears_an_action_at_the_menus() {
+    let mut g = game();
+    let mut c = Cheats::default();
+    set(&mut c, "all_powerups", json!(true));
+    g.put_u32(GLOBALS + GLOBALS_MODE, 3);
+    c.tick(&mut g, &OK).unwrap();
+    assert!(c.actions.is_empty());
+    assert!(!c.busy());
+}
+
+#[test]
+fn a_fault_in_an_action_is_logged_as_nothing_done_and_other_errors_go_up() {
+    let fault = MemFault { addr: 0x10, len: 4, write: false };
+    assert!(matches!(settle(Action::AllWeapons, Ok(Outcome::Done)), Ok(Outcome::Done)));
+    assert!(matches!(
+        settle(Action::AllWeapons, Err(EntryError::Fault(fault))),
+        Ok(Outcome::Nothing(_))
+    ));
+    assert!(settle(Action::AllWeapons, Err(EntryError::Stalled)).is_err());
+}
+
+#[test]
+fn what_an_action_did_is_listed_until_it_is_asked_again_or_the_map_changes() {
+    let mut c = Cheats::default();
+    set(&mut c, "all_powerups", json!(true));
+    assert_eq!(entry(&c.list(&OK, true), "all_powerups")["last"], Value::Null);
+    // Taken by the tick, run, and said to have done nothing, for a reason.
+    let w = c.before_tick(&game(), || OK).unwrap();
+    assert_eq!(w.actions, [Action::AllPowerups]);
+    c.note(Action::AllPowerups, Outcome::nothing("this map has no powerups"));
+    let l = c.list(&OK, true);
+    assert_eq!(
+        entry(&l, "all_powerups")["last"],
+        json!({"done": false, "why": "this map has no powerups"})
+    );
+    assert_eq!(entry(&l, "all_powerups")["value"], json!(false), "nothing waits");
+    // Others are not touched.
+    assert_eq!(entry(&l, "all_weapons")["last"], Value::Null);
+    // Asked again: the old answer goes until the new one comes.
+    set(&mut c, "all_powerups", json!(true));
+    assert_eq!(entry(&c.list(&OK, true), "all_powerups")["last"], Value::Null);
+    c.note(Action::AllPowerups, Outcome::Done);
+    assert_eq!(entry(&c.list(&OK, true), "all_powerups")["last"], json!({"done": true}));
+    // Camouflage's two actions share one row: the later of them shows.
+    c.note(Action::ActiveCamouflage, Outcome::Done);
+    c.note(Action::DisableCamouflage, Outcome::nothing("no player to change"));
+    assert_eq!(
+        entry(&c.list(&OK, true), "active_camouflage")["last"]["why"],
+        json!("no player to change")
+    );
+    // The map goes: so does what was done on it.
+    let mut g = game();
+    g.put_u32(GLOBALS + GLOBALS_MODE, 3);
+    c.tick(&mut g, &OK).unwrap();
+    assert!(c.last.is_empty());
+}
+
+#[test]
+fn a_networked_host_keeps_the_switches_and_loses_the_commands() {
+    let host = || policy::refusals(&policy::Session { sim_mode: Some(4), ..policy::Session::default() });
+    let g = game();
+    let mut c = Cheats::default();
+    set(&mut c, "jetpack", json!(true));
+    set(&mut c, "all_vehicles", json!(true));
+    let w = c.before_tick(&g, host).unwrap();
+    assert!(w.actions.is_empty(), "nothing replicates a command to the guests");
+    assert!(c.actions.is_empty());
+    assert!(w.classic.jetpack, "the host's simulation is the game");
+    // The list says why, for each command and for no switch.
+    let l = c.list(&host(), true);
+    for (n, _) in ACTIONS {
+        assert_eq!(entry(&l, n)["refused"], json!(policy::HOST_COMMAND), "{n}");
+    }
+    assert_eq!(entry(&l, "jetpack")["refused"], Value::Null);
+    let e = c
+        .set(&json!({"name": "all_weapons", "value": true}), &host(), true)
+        .unwrap_err();
+    assert_eq!(e.code, code::UNAVAILABLE);
+    assert!(c.set(&json!({"name": "medusa", "value": true}), &host(), true).is_ok());
+}
+
+#[test]
+fn every_module_list_is_in_the_registered_guest_calls() {
+    for list in [powers::GUEST_CALLS, drops::GUEST_CALLS] {
+        for a in list {
+            assert!(GUEST_CALLS.contains(a), "{a:#x}");
+        }
+    }
+    assert!(GUEST_CALLS.contains(&OBJECT_SET_POSITION));
+    assert!(GUEST_CALLS.contains(&guest_layout::points::GAME_TICK.base));
+}
+
+#[test]
+fn camouflage_takes_true_and_false_and_the_latest_runs() {
+    let mut c = Cheats::default();
+    // At the main menu neither is kept.
+    for v in [true, false] {
+        let e = c
+            .set(&json!({"name": "active_camouflage", "value": v}), &OK, false)
+            .unwrap_err();
+        assert_eq!(e.code, code::UNAVAILABLE);
+    }
+    assert!(c.actions.is_empty());
+    // On, then off: only the off runs; then on again: only the on.
+    set(&mut c, "active_camouflage", json!(true));
+    assert_eq!(c.actions, [Action::ActiveCamouflage]);
+    set(&mut c, "active_camouflage", json!(false));
+    assert_eq!(c.actions, [Action::DisableCamouflage]);
+    set(&mut c, "active_camouflage", json!(false));
+    assert_eq!(c.actions, [Action::DisableCamouflage], "asked twice, queued once");
+    set(&mut c, "all_weapons", json!(true));
+    set(&mut c, "active_camouflage", json!(true));
+    assert_eq!(c.actions, [Action::AllWeapons, Action::ActiveCamouflage]);
+    // Only a boolean is taken.
+    for bad in [json!(1), json!("false"), Value::Null] {
+        let e = c
+            .set(&json!({"name": "active_camouflage", "value": bad}), &OK, true)
+            .unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+    }
+}
+
+#[test]
+fn the_camouflage_row_reports_a_waiting_action_and_no_state_of_its_own() {
+    let mut c = Cheats::default();
+    let l = c.list(&OK, true);
+    assert_eq!(entry(&l, "active_camouflage")["kind"], "action");
+    assert_eq!(entry(&l, "active_camouflage")["value"], json!(false));
+    for v in [true, false] {
+        set(&mut c, "active_camouflage", json!(v));
+        assert_eq!(entry(&c.list(&OK, true), "active_camouflage")["value"], json!(true));
+        // Taken by the next tick (an action runs once): nothing is left to
+        // say, though the camouflage itself may be on.
+        let w = c.before_tick(&game(), || OK).unwrap();
+        assert_eq!(w.actions, [if v { Action::ActiveCamouflage } else { Action::DisableCamouflage }]);
+        assert_eq!(entry(&c.list(&OK, true), "active_camouflage")["value"], json!(false));
+    }
+    // An action with no off takes true only.
+    let e = c
+        .set(&json!({"name": "teleport_to_camera", "value": false}), &OK, true)
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn every_cheat_says_its_reach() {
+    let l = Cheats::default().list(&OK, true);
+    for (n, r) in [
+        ("god", "simulation"),
+        ("game_speed", "clock"),
+        ("hide_hud", "local"),
+        ("jetpack", "simulation"),
+        ("all_weapons", "command"),
+        ("teleport_to_camera", "command"),
+    ] {
+        assert_eq!(entry(&l, n)["reach"], r, "{n}");
+    }
+}
+
+#[test]
+fn each_classic_switch_says_what_it_really_does() {
+    let l = Cheats::default().list(&OK, true);
+    let about = |n: &str| entry(&l, n)["about"].as_str().unwrap().to_owned();
+    for (n, words) in [
+        ("bump_possession", &["bumps", "no player holds", "takes it over"][..]),
+        ("jetpack", &["on foot", "LT + RT", "Boxer B + RT", "steer", "crouch to slow", "H2 movement only", "no dual wielding"]),
+        ("medusa", &["actor", "enemy player", "dies"]),
+        ("reflexive_damage_effects", &["no local user holds", "first local user"]),
+        ("super_jump", &["jump", "four times"]),
+        ("valhalla", &["full vitality", "bipeds and vehicles", "0x800"]),
+        ("chevy", &["vehicle damage", "zero", "own scaling"]),
+        ("omnipotent", &["player deals", "kills", "cannot die"]),
+    ] {
+        let a = about(n);
+        for w in words {
+            assert!(a.contains(w), "{n}: {a:?} lacks {w:?}");
+        }
+    }
+    // None is left saying only that it belongs to the classic menu, and no
+    // two say the same.
+    let all: Vec<String> = CLASSIC_SWITCHES.iter().map(|n| about(n)).collect();
+    assert!(all.iter().all(|a| !a.starts_with("classic debug menu switch")));
+    let mut sorted = all.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), all.len());
+}
+
+#[test]
+fn any_agrees_with_every_cheat_that_is_on() {
+    let c = Cheats::default();
+    assert!(!c.any() && !c.busy() && !c.wants_before());
+    // Each switch, the speed and each classic switch alone makes it true,
+    // and agrees with the per-name view the list uses.
+    for i in ALL {
+        let mut c = Cheats::default();
+        match i.kind {
+            Kind::Action(..) => continue,
+            Kind::Speed => c.set(&json!({"name": i.name, "value": 2.0}), &OK, true).unwrap(),
+            Kind::Switch => c.set(&json!({"name": i.name, "value": true}), &OK, true).unwrap(),
+        };
+        assert!(c.any(), "{}", i.name);
+        assert!(c.on(i.name), "{}", i.name);
+        assert!(ALL.iter().filter(|o| c.on(o.name)).count() == 1, "{}", i.name);
+        c.off(i.name);
+        assert!(!c.any(), "{}", i.name);
+    }
+}
+
+#[test]
+fn an_unknown_cheat_never_succeeds_and_game_speed_takes_only_its_speeds() {
+    let mut c = Cheats::default();
+    for name in ["warp", "controller", "", "god ", "Game_Speed"] {
+        let e = c.set(&json!({"name": name, "value": true}), &OK, true).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{name:?}");
+        let e = c.set(&json!({"name": name, "value": 2.0}), &OK, true).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{name:?}");
+    }
+    assert!(!c.any() && c.speed == 1.0);
+    // A speed is no switch, and a switch no speed.
+    assert!(c.set(&json!({"name": "game_speed", "value": true}), &OK, true).is_err());
+    assert!(c.set(&json!({"name": "god", "value": 2.0}), &OK, true).is_err());
+    assert!(c.set(&json!({"name": "game_speed", "value": 3.0}), &OK, true).is_err());
+    assert!(!c.any());
+    assert!(classic_flag(&mut Classic::default(), "game_speed").is_none());
+}
+
+#[test]
+fn the_before_hook_has_something_to_look_at_only_when_something_is_on_or_to_clear() {
+    let mut c = Cheats::default();
+    assert!(!c.wants_before());
+    set(&mut c, "god", json!(true));
+    assert!(!c.wants_before(), "god acts after the tick");
+    set(&mut c, "jetpack", json!(true));
+    assert!(c.wants_before());
+    set(&mut c, "jetpack", json!(false));
+    assert!(!c.wants_before());
+    set(&mut c, "all_weapons", json!(true));
+    assert!(c.wants_before());
+    // The outcome of an action waits to be cleared with its map.
+    let _ = c.before_tick(&game(), || OK).unwrap();
+    c.note(Action::AllWeapons, Outcome::Done);
+    assert!(c.wants_before());
+    let mut g = game();
+    g.put_u32(GLOBALS + GLOBALS_MODE, 3);
+    let _ = c.before_tick(&g, || panic!("no game, no policy")).unwrap();
+    assert!(!c.wants_before());
+}
+
+/// A `hold_and_tick` for one classic switch on, up to its first guest call
+/// (the game tick, as nothing is held and no action is queued).
+fn tick_waiting(reentry: &Arc<AtomicBool>) -> (EntryFuture, Cx) {
+    use guest_layout::entry::Regs;
+    let cx = Cx::new(Mutex::new(FakeGuest::new()), Regs::default());
+    let work = Work {
+        classic: Classic { jetpack: true, ..Classic::default() },
+        ..Work::default()
+    };
+    let fut: EntryFuture = Box::pin(hold_and_tick(
+        cx.clone(),
+        work,
+        0,
+        Arc::clone(reentry),
+        Arc::new(Mutex::new(Cheats::default())),
+    ));
+    (fut, cx)
+}
+
+#[test]
+fn a_tick_dropped_while_it_waits_gives_the_row_and_the_scope_back() {
+    use guest_layout::entry::{Step, poll};
+    let reentry = Arc::new(AtomicBool::new(false));
+    let (mut fut, cx) = tick_waiting(&reentry);
+    match poll(&mut fut, &cx) {
+        Step::Call(c) => assert_eq!(c.target, guest_layout::points::GAME_TICK.base),
+        other => panic!("the tick's call was expected, got {other:?}"),
+    }
+    // The game tick is running: the row stands aside and the ports see the switch.
+    assert!(reentry.load(Ordering::SeqCst));
+    assert!(sim_game::cheats::active().jetpack);
+    drop(fut);
+    assert!(!reentry.load(Ordering::SeqCst), "a dropped tick must not silence every later one");
+    assert_eq!(sim_game::cheats::active(), sim_game::cheats::Cheats::OFF);
+}
+
+#[test]
+fn a_tick_that_finishes_or_fails_gives_the_row_and_the_scope_back() {
+    use guest_layout::entry::{Regs, Step, poll, resume};
+    let reentry = Arc::new(AtomicBool::new(false));
+    let (mut fut, cx) = tick_waiting(&reentry);
+    assert!(matches!(poll(&mut fut, &cx), Step::Call(_)));
+    resume(&cx, Regs::default());
+    assert!(matches!(poll(&mut fut, &cx), Step::Done(Ok(_))));
+    assert!(!reentry.load(Ordering::SeqCst));
+    assert_eq!(sim_game::cheats::active(), sim_game::cheats::Cheats::OFF);
+    // A panic unwinding through the standing-aside guard also lets go.
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _aside = Standing::aside(&reentry);
+        assert!(reentry.load(Ordering::SeqCst));
+        panic!("the tick failed");
+    }));
+    assert!(r.is_err());
+    assert!(!reentry.load(Ordering::SeqCst));
+}
+
+#[test]
+fn every_about_fits_the_classic_help_without_clipping() {
+    // The classic page gives the help 40 columns and three lines; an action's
+    // row also adds what it did last time, so its own text stays on two.
+    let l = Cheats::default().list(&OK, true);
+    for i in ALL {
+        let a = entry(&l, i.name)["about"].as_str().unwrap().to_owned();
+        let lines = debug_menu::layout::wrap_phrases(&a, debug_menu::layout::CLASSIC_COLS);
+        let most = if matches!(i.kind, Kind::Action(..)) { 2 } else { 3 };
+        assert!(lines.len() <= most, "{}: {a:?} wraps to {} lines: {lines:?}", i.name, lines.len());
+        assert!(!a.contains(';'), "{}: {a:?}", i.name);
+    }
 }

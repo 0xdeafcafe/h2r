@@ -94,7 +94,7 @@ impl Memory for Guest {
             return Some(physical);
         }
         self.check(addr, len, Access::Read, 1).ok()?;
-        contiguous(self, addr, len)
+        self.contiguous_physical(addr, len)
     }
 
     // Preserve the constant byte count of the typed loads and stores
@@ -146,36 +146,6 @@ fn collision_word_stores_preserve_unaligned_overlapping_writes() {
         ]
     );
     assert_eq!(g.load::<6>(0x1001).unwrap(), [0x88, 0x77, 0x66, 0x55, 0x22, 0x11]);
-}
-
-/// The physical start of `[addr, addr + len)` when its bytes run on in
-/// physical RAM: one mapping, or virtually adjacent mappings whose physical
-/// pages follow each other (the loader and the kernel map page by page,
-/// usually onto consecutive storage). Permissions are not checked here.
-pub fn contiguous(g: &Guest, addr: u32, len: usize) -> Option<u32> {
-    let maps = g.mappings();
-    let mut i = maps.partition_point(|m| m.virtual_start <= addr).checked_sub(1)?;
-    let first = &maps[i];
-    let offset = addr - first.virtual_start;
-    let start = first.physical_start.checked_add(offset)?;
-    let end = u64::from(addr) + len as u64;
-    let (mut virt_end, mut phys_end) = (
-        u64::from(first.virtual_start) + u64::from(first.len),
-        u64::from(first.physical_start) + u64::from(first.len),
-    );
-    if u64::from(addr) >= virt_end {
-        return None;
-    }
-    while virt_end < end {
-        i += 1;
-        let m = maps.get(i)?;
-        if u64::from(m.virtual_start) != virt_end || u64::from(m.physical_start) != phys_end {
-            return None;
-        }
-        virt_end += u64::from(m.len);
-        phys_end += u64::from(m.len);
-    }
-    Some(start)
 }
 
 const PAGE: u32 = 0x1000;

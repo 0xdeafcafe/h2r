@@ -22,6 +22,8 @@
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
+use guest_layout::tags::entry_layout;
+use sim_tags::generated::layout::{Jmad, JmadAnimations as Clip, JmadInheritance};
 use sim_core::det::comiss;
 
 use crate::light_constants::{Error, X87};
@@ -50,24 +52,58 @@ fn fp<T>(what: &str, r: Result<T, Error>) -> T {
 /// `1dafc0`: the parent graph of slot `slot` of `graph`, 0 for a slot past
 /// the count or one with no parent.
 pub fn parent_graph(m: &dyn GuestMemory, graph: u32, slot: i32) -> Result<u32, MemFault> {
-    if slot >= m.u32(graph.wrapping_add(0x4c))? as i32 {
-        return Ok(0);
-    }
-    let slots = m.u32(graph.wrapping_add(0x50))?;
-    let parent = m.u32(slots.wrapping_add((slot as u32) << 5).wrapping_add(4))?;
-    if parent == u32::MAX {
-        return Ok(0);
-    }
-    let tags = m.u32(TAG_ENTRIES.base)?;
-    m.u32(tags.wrapping_add((parent & 0xffff) << 4).wrapping_add(8))
+    let graph = Jmad::at(graph);
+    let count = m.i32(graph.addr_of(Jmad::INHERITANCE_COUNT))?;
+    inherited_graph(|a| m.u32(a), graph, slot, count)
 }
 
-/// The element `index` of `graph`'s array, 0 for `-1`.
-fn element_at(m: &dyn GuestMemory, graph: u32, index: u16) -> Result<u32, MemFault> {
-    if index as i16 == -1 {
+/// Shared with the register-level preload. It clears EAX after reading the
+/// count, before it dereferences the slot. The comparison is signed.
+pub(crate) fn inherited_graph<E>(
+    read: impl Fn(u32) -> Result<u32, E>,
+    graph: Jmad,
+    slot: i32,
+    count: i32,
+) -> Result<u32, E> {
+    let Some(parent) = inherited_tag(&read, graph, slot, count)? else {
+        return Ok(0);
+    };
+    read(entry_layout::data_field(read(TAG_ENTRIES.base)?, parent))
+}
+
+/// Channel advance keeps its original tag table. Other callers reload
+/// the table after resolving the parent, and only for a valid datum.
+pub(crate) fn inherited_tag<E>(
+    read: impl Fn(u32) -> Result<u32, E>,
+    graph: Jmad,
+    slot: i32,
+    count: i32,
+) -> Result<Option<u32>, E> {
+    if slot >= count {
+        return Ok(None);
+    }
+    let slots = read(graph.addr_of(Jmad::INHERITANCE))?;
+    let row = slots.wrapping_add((slot as u32).wrapping_mul(JmadInheritance::SIZE));
+    let parent = read(JmadInheritance::GRAPH.at(row))?;
+    Ok((parent != u32::MAX).then_some(parent))
+}
+
+/// Both lookup and preload sign-extend the element half before indexing.
+/// Only -1 skips the array read.
+pub(crate) fn element_at<E>(
+    read: impl FnOnce(u32) -> Result<u32, E>,
+    graph: u32,
+    index: u16,
+) -> Result<u32, E> {
+    if index == NONE16 {
         return Ok(0);
     }
-    Ok(m.u32(graph.wrapping_add(0x30))?.wrapping_add((i32::from(index as i16) as u32).wrapping_mul(0x6c)))
+    let elements = read(Jmad::ANIMATIONS.at(graph))?;
+    Ok(elements.wrapping_add((index as i16 as u32).wrapping_mul(Clip::SIZE)))
+}
+
+fn links(m: &dyn GuestMemory, clip: u32) -> Result<(u16, u16), MemFault> {
+    Ok((m.u16(Clip::LINKED_ANIMATION_A.at(clip))?, m.u16(Clip::LINKED_ANIMATION_B.at(clip))?))
 }
 
 /// `1daea0` before the preload: the element of `clip` in `graph`, or in the
@@ -78,7 +114,7 @@ pub fn element_of(m: &dyn GuestMemory, graph: u32, clip: u32) -> Result<u32, Mem
         return Ok(0);
     }
     let owner = if slot == NONE16 { graph } else { parent_graph(m, graph, i32::from(slot as i16))? };
-    element_at(m, owner, element)
+    element_at(|a| m.u32(a), owner, element)
 }
 
 /// `1daea0`: [`element_of`], then the preload for an element found.
@@ -98,14 +134,12 @@ pub async fn alias_clip(cx: &impl Host, below: u32, graph: u32, clip: u32) -> Re
         return Ok(clip);
     }
     let first = resolve_element(cx, below, graph, clip).await?;
-    let (alias, next) = cx.read(|m| -> Result<_, MemFault> {
-        Ok((m.u16(first.wrapping_add(0x30))?, m.u16(first.wrapping_add(0x32))?))
-    })?;
+    let (alias, next) = cx.read(|m| links(m, first))?;
     if alias == NONE16 && next == NONE16 {
         return Ok(clip);
     }
     let second = resolve_element(cx, below, graph, clip).await?;
-    let alias = cx.read(|m| m.u16(second.wrapping_add(0x30)))?;
+    let alias = cx.read(|m| m.u16(Clip::LINKED_ANIMATION_A.at(second)))?;
     if alias == NONE16 {
         return Ok(clip);
     }
@@ -147,9 +181,7 @@ pub async fn choose_variant(
         return Ok(clip);
     }
     let first = resolve_element(cx, below, graph, clip).await?;
-    let (alias, next) = cx.read(|m| -> Result<_, MemFault> {
-        Ok((m.u16(first.wrapping_add(0x30))?, m.u16(first.wrapping_add(0x32))?))
-    })?;
+    let (alias, next) = cx.read(|m| links(m, first))?;
     if alias == NONE16 && next == NONE16 {
         return finish(cx, below, graph, clip, element).await;
     }
@@ -161,17 +193,17 @@ pub async fn choose_variant(
     };
     let mut clip = alias_clip(cx, below, graph, clip).await?;
     let mut element = (clip >> 16) as u16;
-    let mut current = cx.read(|m| element_at(m, owner, element))?;
-    let weight = cx.read(|m| m.u32(current.wrapping_add(0x1c)))?;
+    let mut current = cx.read(|m| element_at(|a| m.u32(a), owner, element))?;
+    let weight = cx.read(|m| m.u32(Clip::ANIMATION_WEIGHT.at(current)))?;
     // `comiss 1.0, weight; jbe`: no draw unless one is above the weight.
     let one = cx.read(|m| m.u32(ONE))?;
     if comiss(one, weight) != Some(std::cmp::Ordering::Greater) {
         return finish(cx, below, graph, clip, element).await;
     }
     let drawn = draw(cx, stream)?;
-    let mut next = cx.read(|m| m.u16(current.wrapping_add(0x32)))?;
+    let mut next = cx.read(|m| m.u16(Clip::LINKED_ANIMATION_B.at(current)))?;
     while next != NONE16 {
-        let weight = cx.read(|m| m.u32(current.wrapping_add(0x1c)))?;
+        let weight = cx.read(|m| m.u32(Clip::ANIMATION_WEIGHT.at(current)))?;
         // `jae`: the weight is not below the draw.
         if matches!(
             comiss(weight, drawn),
@@ -179,10 +211,10 @@ pub async fn choose_variant(
         ) {
             break;
         }
-        element = cx.read(|m| m.u16(current.wrapping_add(0x32)))?;
+        element = cx.read(|m| m.u16(Clip::LINKED_ANIMATION_B.at(current)))?;
         clip = u32::from(element) << 16 | (clip & 0xffff);
-        current = cx.read(|m| element_at(m, owner, element))?;
-        next = cx.read(|m| m.u16(current.wrapping_add(0x32)))?;
+        current = cx.read(|m| element_at(|a| m.u32(a), owner, element))?;
+        next = cx.read(|m| m.u16(Clip::LINKED_ANIMATION_B.at(current)))?;
     }
     finish(cx, below, graph, clip, element).await
 }
@@ -207,9 +239,35 @@ pub async fn remap_clip(cx: &impl Host, below: u32, manager: u32, clip: u32) -> 
     let (handle, flags, tags) = cx.read(|m| -> Result<_, MemFault> {
         Ok((m.u32(manager.wrapping_add(0x68))?, m.u8(manager.wrapping_add(0x6c))?, m.u32(TAG_ENTRIES.base)?))
     })?;
-    let graph = cx.read(|m| m.u32(tags.wrapping_add((handle & 0xffff) << 4).wrapping_add(8)))?;
+    let graph = cx.read(|m| m.u32(entry_layout::data_field(tags, handle)))?;
     if graph == 0 {
         return Ok(clip);
     }
     choose_variant(cx, below, graph, clip, (flags >> 1) & 1 != 0).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_absent_element_skips_the_array_read() {
+        assert_eq!(element_at(Err, 0x1000, NONE16), Ok(0));
+        assert_eq!(element_at(Err, 0x1000, 0xfffe), Err(0x1030));
+        let before = element_at(|_| Ok::<_, u32>(0x1000), 0x2000, 0xfffe);
+        assert_eq!(before, Ok(0x1000 - 2 * 0x6c));
+    }
+
+    #[test]
+    fn inheritance_uses_a_signed_slot_and_an_unsigned_tag_index() {
+        let graph = Jmad::at(0x1000);
+        assert_eq!(inherited_graph(Err, graph, 1, 1), Ok(0));
+        let read = |address| match address {
+            0x1050 => Ok(0x2000),
+            0x1fc4 => Ok(0xe300_fffe),
+            a if a == TAG_ENTRIES.base => Ok(0x3000),
+            other => Err(other),
+        };
+        assert_eq!(inherited_graph(read, graph, -2, 1), Err(0x3000 + 0xfffe * 16 + 8));
+    }
 }

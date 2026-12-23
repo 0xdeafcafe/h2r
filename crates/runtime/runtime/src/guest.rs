@@ -1613,6 +1613,32 @@ impl Guest {
         }
     }
 
+    /// Physical start of a mapped range whose bytes are consecutive in
+    /// RAM, even across adjacent mappings. An empty range still requires
+    /// a mapped start. This only inspects the layout. Callers must check
+    /// permissions, alignment and traps separately before an access.
+    pub fn contiguous_physical(&self, addr: u32, len: usize) -> Option<u32> {
+        let end = u64::from(addr).checked_add(len as u64)?;
+        if end > 1 << 32 {
+            return None;
+        }
+        let mut i = self.mapping_index(u64::from(addr))?;
+        let first = &self.mappings[i];
+        let start = first.physical_start.checked_add(addr - first.virtual_start)?;
+        let mut virt_end = u64::from(first.virtual_start) + u64::from(first.len);
+        let mut phys_end = u64::from(first.physical_start) + u64::from(first.len);
+        while virt_end < end {
+            i += 1;
+            let m = self.mappings.get(i)?;
+            if u64::from(m.virtual_start) != virt_end || u64::from(m.physical_start) != phys_end {
+                return None;
+            }
+            virt_end += u64::from(m.len);
+            phys_end += u64::from(m.len);
+        }
+        Some(start)
+    }
+
     pub(crate) fn mapping_index(&self, addr: u64) -> Option<usize> {
         let hint = &self.mapping_hints[((addr >> 12) & 7) as usize];
         let cached = hint.load(Ordering::Relaxed);

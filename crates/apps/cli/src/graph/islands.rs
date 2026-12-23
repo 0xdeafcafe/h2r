@@ -325,10 +325,10 @@ pub fn islands_with(m: &Model, limit: usize, ledger: Option<&Ledger>) -> Report 
     let mut js = Vec::new();
     for i in &shown {
         let name = &m.funcs[&i.entry].name;
-        let ran = ledger.map(|l| {
-            let members = d.dominated(i.entry).unwrap_or_default();
-            ran::of(l, members.into_iter().filter(|a| m.funcs.get(a).is_some_and(|f| f.side == Side::Lifted && !f.library)))
-        });
+        let members: Vec<_> = d.dominated(i.entry).unwrap_or_default().into_iter()
+            .filter(|a| m.funcs.get(a).is_some_and(|f| f.side == Side::Lifted && !f.library))
+            .collect();
+        let ran = ledger.map(|l| ran::of(l, members.iter().copied()));
         let _ = writeln!(
             text,
             "| {} | {} | `{:#010x}` {} | {} | {} | {} | {} | {} | {} |{}",
@@ -344,7 +344,7 @@ pub fn islands_with(m: &Model, limit: usize, ledger: Option<&Ledger>) -> Report 
             if i.tick { "y" } else { "-" },
             ran.map_or(String::new(), |x| format!(" {} |", x.text()))
         );
-        let mut v = json!({"entry": i.entry, "name": name, "bytes": i.bytes, "functions": i.functions, "callers": i.callers,
+        let mut v = json!({"entry": i.entry, "name": name, "bytes": i.bytes, "functions": i.functions, "members": members, "callers": i.callers,
             "root": i.is_root, "globals": i.globals, "wshared": i.wshared, "calls_rust": i.calls_rust, "tick_reaches": i.tick});
         if let Some(x) = ran {
             v["ran"] = x.json();

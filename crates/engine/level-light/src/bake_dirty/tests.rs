@@ -60,6 +60,20 @@ fn the_recipe_and_the_sky_reach_the_whole_map() {
 }
 
 #[test]
+fn setting_changing_or_clearing_texels_per_metre_reaches_the_whole_map() {
+    let mut baked = inputs();
+    for texels_per_metre in [Some(16.0), Some(24.0), None] {
+        let mut now = baked.clone();
+        now.recipe = recipe_fields(&Recipe { texels_per_metre, ..Recipe::default() });
+        assert_eq!(
+            diff(Some(&baked), &now, &Rooms),
+            vec![Edit { cause: Cause::Recipe("texels per metre".into()), reach: Reach::Map }]
+        );
+        baked = now;
+    }
+}
+
+#[test]
 fn a_moved_light_reaches_its_old_and_new_areas_only() {
     let mut now = inputs();
     now.lights[1].1 = vec![0, 30];

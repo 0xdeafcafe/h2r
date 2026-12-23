@@ -15,36 +15,47 @@
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use sim_tags::generated::layout::{Weap, WeapMagazines};
 
 use super::NONE;
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
+use crate::weapon::part::{MagazineState, WeaponPart, magazine_state};
 
-/// `(eax: object) -> al`, the game-state test of the rounds' source (`106030`).
-pub const SOURCE_TEST: u32 = 0x0010_6030;
-/// `(eax: object)`, marks the object's data changed.
-pub const MARK_CHANGED: u32 = 0x000b_7360;
-
-/// The four weapon slots of a holder.
-const SLOTS: [u32; 4] = [0x218, 0x21c, 0x220, 0x224];
-
-fn word_sext<H: GuestMem + ?Sized>(h: &H, at: u32) -> i32 {
-    i32::from(h.read_u16(at) as i16)
+/// The guest functions the total and the take call.
+pub mod callee {
+    /// `(eax: object) -> al`, the game-state test of the rounds' source (`106030`).
+    pub const SOURCE_TEST: u32 = 0x0010_6030;
+    /// `(eax: object)`, marks the object's data changed.
+    pub const MARK_CHANGED: u32 = 0x000b_7360;
 }
+
+use callee::*;
+
+/// The four weapon slots of a holder, in the unit part's weapon handles.
+const SLOTS: [u32; 4] = [0, 1, 2, 3];
 
 /// The rounds of `index` in the object whose body is `body`, as `1008f0`
 /// reads them: from the definition's records when `source`, else from the
-/// block at `+224` (`+22a`); none for a slot past the definition's count.
+/// magazine's state; none for a slot past the definition's count.
 fn rounds<H: GuestMem + ?Sized>(h: &H, source: bool, body: u32, index: u32) -> Option<i32> {
     if source {
-        let def = h.definition(h.read_u32(body));
-        if (h.read_u32(def.wrapping_add(0x2c0)) as i32) > (index as i32) {
-            let table = h.read_u32(def.wrapping_add(0x2c4));
-            return Some(word_sext(h, table.wrapping_add(index.wrapping_mul(0x5c)).wrapping_add(0xc)));
+        let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+        if h.field(def, Weap::MAGAZINES_COUNT) > (index as i32) {
+            let table = h.field(def, Weap::MAGAZINES);
+            return Some(i32::from(h.field(table.wrapping_add(index.wrapping_mul(WeapMagazines::SIZE)), WeapMagazines::ROUNDS_INVENTORY_MAXIMUM)));
         }
         return None;
     }
-    Some(word_sext(h, body.wrapping_add(index << 4).wrapping_add(0x22a)))
+    Some(i32::from(h.field(magazine_state(body, index), MagazineState::ROUNDS_TOTAL)))
+}
+
+/// The holder's weapon handle in slot `slot`.
+fn held<H: GuestMem + ?Sized>(h: &H, holder_body: u32, slot: u32) -> u32 {
+    h.element(kind_part(holder_body), UnitPart::WEAPONS, slot).0
 }
 
 /// `1008f0`: the total.
@@ -52,19 +63,19 @@ pub async fn total<H: Callout>(h: &mut H, index: u32, object: u32, skip: u8) -> 
     let body = h.body(Datum(object));
     let source = h.call("ammo total source test 106030", GuestCall::new(SOURCE_TEST).eax(object)).await.eax as u8 != 0;
     let mut sum = rounds(h, source, body, index).unwrap_or(0) as u32;
-    let holder = h.read_u32(body.wrapping_add(0x154));
+    let holder = h.field(kind_part(body), WeaponPart::HOLDER);
     if holder == NONE || skip != 0 {
         return sum;
     }
     let hb = h.body(Datum(holder));
-    let tag = h.read_u32(body);
+    let tag = h.field(body, ObjectCore::DEFINITION);
     for slot in SLOTS {
-        let other = h.read_u32(hb.wrapping_add(slot));
+        let other = held(h, hb, slot);
         if other == NONE || other == object {
             continue;
         }
         let ob = h.body(Datum(other));
-        if h.read_u32(ob) != tag {
+        if h.field(ob, ObjectCore::DEFINITION) != tag {
             continue;
         }
         if let Some(n) = rounds(h, source, ob, index) {
@@ -77,7 +88,7 @@ pub async fn total<H: Callout>(h: &mut H, index: u32, object: u32, skip: u8) -> 
 /// `100b80`: take `amount` rounds of slot `index`; `al`.
 pub async fn take<H: Callout>(h: &mut H, index: u32, object: u32, amount: u32) -> bool {
     let body = h.body(Datum(object));
-    let def = h.definition(h.read_u32(body));
+    let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
     let have = total(h, index, object, 0).await;
     h.call("ammo take source test 106030", GuestCall::new(SOURCE_TEST).eax(object)).await;
     if (have as i32) < (amount as i32) {
@@ -85,36 +96,36 @@ pub async fn take<H: Callout>(h: &mut H, index: u32, object: u32, amount: u32) -
     }
     let mut taken = 0i32;
     // The object's own block, when the slot is inside the definition's count.
-    if (index as i32) >= 0 && (index as i32) < (h.read_u32(def.wrapping_add(0x2c0)) as i32) {
-        let block = body.wrapping_add(index << 4).wrapping_add(0x224);
-        let have = word_sext(h, block.wrapping_add(6));
+    if (index as i32) >= 0 && (index as i32) < h.field(def, Weap::MAGAZINES_COUNT) {
+        let block = magazine_state(body, index);
+        let have = i32::from(h.field(block, MagazineState::ROUNDS_TOTAL));
         let n = (amount as i32).min(have);
         taken = n;
-        h.write_u16(block.wrapping_add(6), (have - n) as u16);
+        h.set_field(block, MagazineState::ROUNDS_TOTAL, (have - n) as i16);
         if n > 0 {
             h.call("ammo take mark changed b7360", GuestCall::new(MARK_CHANGED).eax(object)).await;
         }
     }
-    let holder = h.read_u32(body.wrapping_add(0x154));
+    let holder = h.field(kind_part(body), WeaponPart::HOLDER);
     if holder == NONE || taken >= amount as i32 {
         return true;
     }
     let hb = h.body(Datum(holder));
-    let tag = h.read_u32(body);
+    let tag = h.field(body, ObjectCore::DEFINITION);
     for slot in SLOTS {
-        let other = h.read_u32(hb.wrapping_add(slot));
+        let other = held(h, hb, slot);
         if other == NONE || other == object {
             continue;
         }
         let ob = h.body(Datum(other));
-        if h.read_u32(ob) != tag {
+        if h.field(ob, ObjectCore::DEFINITION) != tag {
             continue;
         }
-        let block = ob.wrapping_add(index << 4).wrapping_add(0x224);
-        let have = word_sext(h, block.wrapping_add(6));
+        let block = magazine_state(ob, index);
+        let have = i32::from(h.field(block, MagazineState::ROUNDS_TOTAL));
         let n = ((amount as i32).wrapping_sub(taken)).min(have);
         if n > 0 {
-            h.write_u16(block.wrapping_add(6), (have - n) as u16);
+            h.set_field(block, MagazineState::ROUNDS_TOTAL, (have - n) as i16);
             taken += n;
         }
     }

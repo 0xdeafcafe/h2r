@@ -341,8 +341,9 @@ pub async fn f296600(cx: &mut AiCx<'_>, reference: u32, actor: Handle) -> f32 {
     call(cx, 0x296600, &[(Reg::Eax, reference), (Reg::Ecx, actor.raw())], &[]).await.float
 }
 
-/// `20e190` (`eax` a unit's object; the float in `xmm0`): a measure of the unit the AI tests above zero.
-pub async fn f20e190(cx: &mut AiCx<'_>, unit: u32) -> f32 {
+/// `20e190` (`eax` a unit's object; the float in `xmm0`): the player weighting of the unit's actor, 0 for a unit
+/// with no actor (`dialogue::player_weighting` answers a cached one without the call).
+pub async fn dialogue_player_weighting(cx: &mut AiCx<'_>, unit: u32) -> f32 {
     call(cx, 0x20e190, &[(Reg::Eax, unit)], &[]).await.float
 }
 
@@ -590,12 +591,6 @@ pub async fn f1e51a0_at(cx: &mut AiCx<'_>, actor: Handle, at: u32) -> Option<f32
     let at = at as usize;
     let word = block.get(at..at + 4).unwrap_or_else(|| panic!("sim-ai: 1e51a0: +{at:#x} is past the {}-byte element", block.len()));
     Some(f32::from_le_bytes([word[0], word[1], word[2], word[3]]))
-}
-
-/// `1caa10` (`esi` an object): the object the notice counts for: the parent `baf40` finds, else the
-/// object itself.
-pub async fn f1caa10(cx: &mut AiCx<'_>, object: u32) -> u32 {
-    call(cx, 0x1caa10, &[(Reg::Esi, object)], &[]).await.eax
 }
 
 /// `1e1de0` (`ecx` an actor): whether the actor is not held back from a perception pass (`al`).

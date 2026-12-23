@@ -8,6 +8,10 @@ pub const CAPACITY: i32 = 256;
 crate::record! {
     /// One slot of [`crate::global::ACTORS`].
     pub struct Actor: 0x888 {
+        /// Non-zero while the actor takes part in the AI update: `0x001e46c0`, the
+        /// actor iterator, passes over an actor whose byte is clear when asked for
+        /// the active ones, and the teardown (`0x001e3240`) clears it.
+        active @ 0x9: u8,
         /// The driven unit. `0x001e0dab` installs its reciprocal actor datum.
         unit @ 0x18: Option<DatumHandle>,
         /// `0x000c6810` copies the actor's team onto the unit.
@@ -30,6 +34,9 @@ crate::record! {
         /// Cower requests a low stance at `0x001ae031`. The movement update
         /// puts the resolved crouch request in bit 0 here (`0x001f3e0b`).
         control_flags @ 0x810: u32,
+        /// The active command script. The crouch update at `0xdd7d0`
+        /// consults its rate when the actor has a script.
+        command_script @ 0x858: u32,
     }
 }
 

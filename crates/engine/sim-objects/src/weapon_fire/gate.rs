@@ -14,57 +14,86 @@
 //! tick adds `1 / x` to the block's float `+24` (the block is `0x34` bytes
 //! at `+1a4`, its record `0xec` bytes at `[def + 2d4]`).
 
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::{Weap, WeapBarrels};
 
 use super::NONE;
-use crate::damage::guest::{GuestMem, ONE, SMALL};
+use crate::damage::guest::{GuestMem, IMAGE_EPSILON, IMAGE_ONE};
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
+use crate::weapon::part::{BarrelState, WeaponPart, barrel_state};
 
-/// `[510c54]`: the clock record; its word `+2` is the tick rate.
-pub const CLOCK: u32 = 0x0051_0c54;
+/// The guest globals the gate reads.
+pub mod global {
+    /// `[510c54]`: the clock record; its word `+2` is the tick rate.
+    pub const CLOCK: u32 = 0x0051_0c54;
+}
+
+use global::*;
+
+/// The clock record's tick rate word.
+const TICK_RATE: Off<i16> = Off::new(2);
+
+/// [`WeapBarrels::FLAGS`] bits the gate tests: the barrel waits for its
+/// twin to stop firing (bit 9) or to finish (bit 10).
+const WAITS_TWIN_FIRING: u32 = 1 << 9;
+const WAITS_TWIN_DONE: u32 = 1 << 10;
+/// The barrel states of the twin the gate waits on.
+const FIRING: u8 = 1;
+const RECOVERING: u8 = 2;
+const COOLING: u8 = 3;
+/// [`BarrelState::FLAGS`] bit 6: the barrel is held back.
+const HELD_BACK: u8 = 1 << 6;
+/// [`WeaponPart::FLAGS`] bit 0: the weapon is in a holder's hand.
+const HELD: u32 = 1;
 
 fn sext16(v: u32) -> i32 {
     i32::from(v as u16 as i16)
 }
 
-fn hand<H: GuestMem + ?Sized>(h: &H, body: u32, at: u32) -> u32 {
-    let slot = i32::from(h.read_u8(body.wrapping_add(at)) as i8);
-    if slot == -1 { NONE } else { h.read_u32(body.wrapping_add((slot as u32).wrapping_mul(4)).wrapping_add(0x218)) }
+/// The weapon a unit holds in the hand whose index byte is `hand`.
+fn in_hand<H: GuestMem + ?Sized>(h: &H, unit: u32, hand: Off<i8>) -> u32 {
+    let part = kind_part(unit);
+    let slot = i32::from(h.field(part, hand));
+    if slot == -1 { NONE } else { h.element(part, UnitPart::WEAPONS, slot as u32).0 }
 }
 
 /// `102100`.
 pub fn gate<H: GuestMem + ?Sized>(h: &mut H, barrel: u32, object: u32, first: u32, second: u32) -> u8 {
     let index = sext16(barrel) as u32;
     let body = h.body(Datum(object));
-    let def = h.definition(h.read_u32(body));
-    let rec = h.read_u32(def.wrapping_add(0x2d4)).wrapping_add(index.wrapping_mul(0xec));
-    let at = body.wrapping_add(index.wrapping_mul(0x34));
-    let block = at.wrapping_add(0x1a4);
-    let flags = h.read_u32(rec);
-    let (one, small) = (h.f32_at(ONE), h.f32_at(SMALL));
-    let period = (h.f32_at(rec.wrapping_add(8)) - h.f32_at(rec.wrapping_add(4))) * h.f32_at(at.wrapping_add(0x1b4)) + h.f32_at(rec.wrapping_add(4));
-    let mut x = if period > small { f32::from(h.read_u16(h.read_u32(CLOCK).wrapping_add(2)) as i16) / period } else { 0.0 };
-    let cooling = h.f32_at(def.wrapping_add(0x258));
+    let part = kind_part(body);
+    let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+    let rec = h.field(def, Weap::BARRELS).wrapping_add(index.wrapping_mul(WeapBarrels::SIZE));
+    let block = barrel_state(body, index);
+    let flags = h.field(rec, WeapBarrels::FLAGS);
+    let (one, small) = (h.f32_at(IMAGE_ONE), h.f32_at(IMAGE_EPSILON));
+    let period = (h.element(rec, WeapBarrels::ROUNDS_PER_SECOND, 1) - h.element(rec, WeapBarrels::ROUNDS_PER_SECOND, 0)) * h.field(block, BarrelState::FIRING)
+        + h.element(rec, WeapBarrels::ROUNDS_PER_SECOND, 0);
+    let mut x = if period > small { f32::from(h.field(h.read_u32(CLOCK), TICK_RATE)) / period } else { 0.0 };
+    let cooling = h.field(def, Weap::AGE_RATE_OF_FIRE_PENALTY);
     if cooling > 0.0 {
-        x *= h.f32_at(body.wrapping_add(0x184)) * cooling + one;
+        x *= h.field(part, WeaponPart::AGE) * cooling + one;
     }
     let (mut ok, mut other_busy) = (0u8, 0u8);
-    let bit9 = (flags >> 9) & 1 != 0;
-    let skip = if (bit9 || (flags >> 10) & 1 != 0) && (h.read_u32(def.wrapping_add(0x2d0)) as i32) > 1 {
-        let twin = body.wrapping_add(u32::from(barrel as u16 == 0).wrapping_mul(0x34)).wrapping_add(0x1a4);
-        let state = h.read_u8(twin.wrapping_add(1));
-        if state == 1 && bit9 {
+    let bit9 = flags & WAITS_TWIN_FIRING != 0;
+    let skip = if (bit9 || flags & WAITS_TWIN_DONE != 0) && h.field(def, Weap::BARRELS_COUNT) > 1 {
+        let twin = barrel_state(body, u32::from(barrel as u16 == 0));
+        let state = h.field(twin, BarrelState::STATE);
+        if state == FIRING && bit9 {
             other_busy = state;
         }
-        ((state == 3 || state == 2) && (flags >> 10) & 1 != 0) || other_busy != 0
+        ((state == COOLING || state == RECOVERING) && flags & WAITS_TWIN_DONE != 0) || other_busy != 0
     } else {
         false
     };
-    if !skip && (h.read_u16(at.wrapping_add(0x1aa)) == 0 || f32::from(h.read_u8(block) as i8) + one >= x) {
+    if !skip && (h.field(block, BarrelState::ROUNDS_FIRED) == 0 || f32::from(h.field(block, BarrelState::LATCH) as i8) + one >= x) {
         ok = 1;
     }
-    let count = i32::from(h.read_u16(at.wrapping_add(0x1aa)));
-    let (low, high) = (sext16(u32::from(h.read_u16(rec.wrapping_add(0x1c)))), sext16(u32::from(h.read_u16(rec.wrapping_add(0x1e)))));
-    let (has_low, has_high) = (h.read_u16(rec.wrapping_add(0x1c)) != 0, h.read_u16(rec.wrapping_add(0x1e)) != 0);
+    let count = i32::from(h.field(block, BarrelState::ROUNDS_FIRED));
+    let (low, high) = (i32::from(h.element(rec, WeapBarrels::SHOTS_PER_FIRE, 0)), i32::from(h.element(rec, WeapBarrels::SHOTS_PER_FIRE, 1)));
+    let (has_low, has_high) = (low != 0, high != 0);
     if has_low && count < low {
         h.write_u8(first, 0);
         h.write_u8(second, 0);
@@ -76,18 +105,18 @@ pub fn gate<H: GuestMem + ?Sized>(h: &mut H, barrel: u32, object: u32, first: u3
         h.write_u8(first, 1);
         h.write_u8(second, 0);
     }
-    if h.read_u8(at.wrapping_add(0x1a8)) & 0x40 != 0 {
+    if h.field(block, BarrelState::FLAGS) & HELD_BACK != 0 {
         h.write_u8(second, 1);
         return 0;
     }
     if ok == 0 {
         return 0;
     }
-    if h.read_u8(body.wrapping_add(0x12c)) & 1 != 0 {
-        let holder = h.read_u32(body.wrapping_add(0x154));
+    if h.field(part, WeaponPart::FLAGS) & HELD != 0 {
+        let holder = h.field(part, WeaponPart::HOLDER);
         if holder != NONE {
             let hb = h.body(Datum(holder));
-            let (right, left) = (hand(h, hb, 0x212), hand(h, hb, 0x213));
+            let (right, left) = (in_hand(h, hb, UnitPart::WEAPON_INDEX), in_hand(h, hb, UnitPart::LEFT_WEAPON_INDEX));
             let mut twin = NONE;
             if object == right {
                 twin = left;
@@ -97,17 +126,17 @@ pub fn gate<H: GuestMem + ?Sized>(h: &mut H, barrel: u32, object: u32, first: u3
             }
             if twin != NONE {
                 let tb = h.body(Datum(twin));
-                let same = h.read_u32(tb) == h.read_u32(body);
-                let off = index.wrapping_mul(0x34);
-                if same && h.read_u8(tb.wrapping_add(off).wrapping_add(0x1a5)) == 1 && h.read_u8(tb.wrapping_add(off).wrapping_add(0x1a4)) == 0 {
+                let same = h.field(tb, ObjectCore::DEFINITION) == h.field(body, ObjectCore::DEFINITION);
+                let twin_barrel = barrel_state(tb, index);
+                if same && h.field(twin_barrel, BarrelState::STATE) == FIRING && h.field(twin_barrel, BarrelState::LATCH) == 0 {
                     return 0;
                 }
             }
         }
     }
     if one > x && x > small {
-        let counter = block.wrapping_add(0x24);
-        h.put_f32(counter, one / x + h.f32_at(counter));
+        let owed = h.field(block, BarrelState::ROUNDS_OWED);
+        h.set_field(block, BarrelState::ROUNDS_OWED, one / x + owed);
     }
     ok
 }

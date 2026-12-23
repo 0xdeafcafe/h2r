@@ -55,8 +55,11 @@ use std::future::Future;
 use std::sync::Arc;
 
 use guest_layout::Datum;
+use sim_tags::generated::layout::{HlmtMaterials, HlmtNewDamageInfo as Information, Jpt};
 
 use crate::bridge::{self, Capability, Route};
+use crate::damage::owner_chain::Header;
+use crate::damage::record::flags::{AREA_PASS, STAYS_ON_VICTIM};
 use crate::damage_steps::{self, DamageSteps};
 use crate::movement::{Kind, MovementModel};
 
@@ -91,79 +94,104 @@ impl InstanceLimits {
 /// The game mode byte (`[[0x4e6948] + 0xc]`) in which the report's
 /// bit 0 is cleared and nothing is deleted.
 pub const MODE_SILENT: u8 = 4;
+/// The section flags (`+4`) bit 8 the shield and body steps test.
+const SECTION_FLAG_BIT: u32 = 0x100;
 /// The frame's size.
 pub const FRAME_BYTES: usize = 0x34;
 
-/// The record's fields (the stack's first word), by offset.
+/// The record's fields (the stack's first word), by offset
+/// ([`DamageRecord`]).
 pub mod rec {
-    pub const FLAGS: u32 = 0x04;
-    pub const OWNER: u32 = 0x08;
-    pub const WORD_0C: u32 = 0x0c;
-    pub const WORD_10: u32 = 0x10;
-    pub const F58: u32 = 0x58;
-    pub const BYTE_68: u32 = 0x68;
-    pub const F78: u32 = 0x78;
-    pub const W7C: u32 = 0x7c;
-    pub const W7E: u32 = 0x7e;
-    pub const BYTE_84: u32 = 0x84;
-    pub const VECTOR: u32 = 0x3c;
+    use crate::damage::record::DamageRecord;
+
+    pub const FLAGS: u32 = DamageRecord::FLAGS.offset;
+    pub const OWNER: u32 = DamageRecord::OWNER_PLAYER.offset;
+    pub const WORD_0C: u32 = DamageRecord::OWNER_OBJECT.offset;
+    pub const WORD_10: u32 = DamageRecord::OWNER_TEAM.offset;
+    pub const F58: u32 = DamageRecord::WEIGHT.offset;
+    pub const BYTE_68: u32 = DamageRecord::EMP.offset;
+    pub const F78: u32 = DamageRecord::VITALITY.offset;
+    pub const W7C: u32 = DamageRecord::MATERIAL.offset;
+    pub const W7E: u32 = DamageRecord::MARKER.offset;
+    pub const BYTE_84: u32 = DamageRecord::TEAM_BYTE.offset;
+    pub const VECTOR: u32 = DamageRecord::TO_NEAR.offset;
 }
 
-/// The victim body's fields.
+/// The victim body's fields ([`ObjectCore`] and [`UnitPart`]).
 pub mod body {
-    pub const TAG: u32 = 0x00;
-    pub const PARENT: u32 = 0x14;
-    pub const KIND: u32 = 0xaa;
-    pub const WORD_B4: u32 = 0xb4;
-    pub const W_C2: u32 = 0xc2;
-    pub const W_C4: u32 = 0xc4;
-    pub const W_C8: u32 = 0xc8;
-    pub const SHIELD: u32 = 0xe8;
-    pub const F_EC: u32 = 0xec;
-    pub const F_F0: u32 = 0xf0;
+    use crate::fields::KIND_PART;
+    use crate::object_core::ObjectCore;
+    use crate::unit_part::UnitPart;
+
+    pub const TAG: u32 = ObjectCore::DEFINITION.offset;
+    pub const PARENT: u32 = ObjectCore::PARENT.offset;
+    pub const KIND: u32 = ObjectCore::BODY_KIND.offset;
+    pub const WORD_B4: u32 = ObjectCore::PHYSICS.offset;
+    pub const W_C2: u32 = ObjectCore::DAMAGE_OWNER_TEAM.offset;
+    pub const W_C4: u32 = ObjectCore::DAMAGE_OWNER_PLAYER.offset;
+    pub const W_C8: u32 = ObjectCore::DAMAGE_OWNER_OBJECT.offset;
+    /// The shield's maximum vitality; positive for a body with a shield.
+    pub const SHIELD: u32 = ObjectCore::MAX_SHIELD.offset;
+    /// The body's vitality.
+    pub const F_EC: u32 = ObjectCore::HEALTH.offset;
+    /// The shield's vitality.
+    pub const F_F0: u32 = ObjectCore::SHIELD.offset;
     /// The shield's stun (`+104`) and the body's (`+106`) in ticks.
-    pub const SHIELD_STUN: u32 = 0x104;
-    pub const BODY_STUN: u32 = 0x106;
-    pub const FLAGS: u32 = 0x10a;
+    pub const SHIELD_STUN: u32 = ObjectCore::SHIELD_STUN.offset;
+    pub const BODY_STUN: u32 = ObjectCore::BODY_STUN.offset;
+    pub const FLAGS: u32 = ObjectCore::DAMAGE_FLAGS.offset;
     /// The flag a body that cannot be killed carries (`+10a` bit 14).
     pub const CANNOT_DIE: u16 = 0x4000;
-    pub const TEAM: u32 = 0x138;
-    pub const MARKER_OWNER: u32 = 0x13c;
+    /// A unit's team.
+    pub const TEAM: u32 = KIND_PART + UnitPart::TEAM.offset;
+    /// A unit's player.
+    pub const MARKER_OWNER: u32 = KIND_PART + UnitPart::PLAYER.offset;
 }
 
 /// The definitions' and the information's fields.
 pub mod def {
-    pub const LINK: u32 = 0x38;
-    pub const RECORDS: u32 = 0x5c;
-    pub const RECORD_SIZE: u32 = 20;
-    pub const DAMAGE: u32 = 0x10;
+    use sim_tags::generated::layout::{Hlmt, HlmtMaterials, Obje};
+
+    /// The object definition's model.
+    pub const LINK: u32 = Obje::MODEL.offset;
+    /// The model's materials, `RECORD_SIZE` apiece.
+    pub const RECORDS: u32 = Hlmt::MATERIALS.offset;
+    pub const RECORD_SIZE: u32 = HlmtMaterials::SIZE;
+    /// The damage definition's block.
+    pub const DAMAGE: u32 = crate::damage::record::BLOCK_OFFSET;
 }
 
+/// The information's fields ([`HlmtNewDamageInfo`]).
 pub mod info {
-    pub const SECTIONS: u32 = 0xbc;
-    pub const SECTION_TABLE: u32 = 0xc0;
-    pub const SECTION_SIZE: u32 = 0x38;
-    pub const PART_COUNT: u32 = 0xc4;
-    pub const PART_TABLE: u32 = 0xc8;
-    pub const WORD_CC: u32 = 0xcc;
-    pub const WORD_CE: u32 = 0xce;
+    use sim_tags::generated::layout::{HlmtNewDamageInfo as Information, HlmtNewDamageInfoDamageSections};
+
+    pub const SECTIONS: u32 = Information::DAMAGE_SECTIONS_COUNT.offset;
+    pub const SECTION_TABLE: u32 = Information::DAMAGE_SECTIONS.offset;
+    pub const SECTION_SIZE: u32 = HlmtNewDamageInfoDamageSections::SIZE;
+    pub const PART_COUNT: u32 = Information::NODES_COUNT.offset;
+    pub const PART_TABLE: u32 = Information::NODES.offset;
+    /// The shield's global material.
+    pub const WORD_CC: u32 = Information::SHIELD_GLOBAL_MATERIAL_INDEX.offset;
+    pub const WORD_CE: u32 = Information::INDIRECT_GLOBAL_MATERIAL_INDEX.offset;
 }
 
-/// The frame's fields, by offset.
+/// The frame's fields, by offset ([`InstanceFrame`]).
 pub mod frame {
-    pub const MARKER: u32 = 0x00;
-    pub const INFO: u32 = 0x04;
-    pub const SECTION: u32 = 0x08;
-    pub const PART: u32 = 0x0c;
-    pub const NODE: u32 = 0x10;
-    pub const EXTRA: u32 = 0x14;
-    pub const FIRST: u32 = 0x18;
-    pub const SCALE: u32 = 0x1c;
-    pub const OUT_A: u32 = 0x20;
-    pub const OUT_B: u32 = 0x24;
-    pub const OUT_C: u32 = 0x28;
-    pub const WORDS: u32 = 0x2c;
-    pub const FLAGS: u32 = 0x30;
+    use crate::damage::record::InstanceFrame;
+
+    pub const MARKER: u32 = InstanceFrame::MATERIAL.offset;
+    pub const INFO: u32 = InstanceFrame::INFO.offset;
+    pub const SECTION: u32 = InstanceFrame::SECTION.offset;
+    pub const PART: u32 = InstanceFrame::PART.offset;
+    pub const NODE: u32 = InstanceFrame::NODE.offset;
+    pub const EXTRA: u32 = InstanceFrame::EXTRA.offset;
+    pub const FIRST: u32 = InstanceFrame::FIRST_SCALE.offset;
+    pub const SCALE: u32 = InstanceFrame::SCALE.offset;
+    pub const OUT_A: u32 = InstanceFrame::SHIELD_TAKEN.offset;
+    pub const OUT_B: u32 = InstanceFrame::LEFT_OVER.offset;
+    pub const OUT_C: u32 = InstanceFrame::BODY_TAKEN.offset;
+    pub const WORDS: u32 = InstanceFrame::WORDS.offset;
+    pub const FLAGS: u32 = InstanceFrame::FLAGS.offset;
 }
 
 /// The frame flags.
@@ -251,6 +279,10 @@ pub trait InstanceHost {
     fn strike_steps(&self) -> Arc<DamageSteps> {
         damage_steps::registered()
     }
+    /// The omnipotent cheat is on for the tick this runs in. The default is off: retail.
+    fn omnipotent(&self) -> bool {
+        false
+    }
     /// The match's movement model, which picks a game's shield and body
     /// maths as it picks its movement ([`crate::movement`]).
     fn strike_model(&mut self) -> MovementModel {
@@ -324,6 +356,7 @@ pub async fn instance<H: InstanceHost>(
     let mut step_c = true; // bit 6 clear: the shield damage past the first
     let tag = host.read_u32(record);
     let damage = host.definition(tag).wrapping_add(def::DAMAGE);
+    let jpt = damage.wrapping_sub(def::DAMAGE);
     let (first_scale, d9b60_byte) = host.scale(record, damage, object).await;
     let flags = host.read_u32(record + rec::FLAGS);
     let mut scale = first_scale;
@@ -332,7 +365,7 @@ pub async fn instance<H: InstanceHost>(
     // The chain: the object and its parents, root last.
     let mut chain = [Datum::NONE; InstanceLimits::RETAIL.chain];
     let mut n = 0usize;
-    if flags & 5 != 0 || flags & 0x200 != 0 {
+    if flags & (STAYS_ON_VICTIM | AREA_PASS) != 0 {
         chain[0] = object;
         n = 1;
     } else if !object.is_none() {
@@ -360,7 +393,7 @@ pub async fn instance<H: InstanceHost>(
         let at = i as usize;
         let current = chain[at];
         let header = host.header(current);
-        let slot_offset = (current.raw() & 0xffff).wrapping_mul(12);
+        let slot_offset = (current.raw() & 0xffff).wrapping_mul(Header::SIZE);
         let body_at = host.read_u32(header.wrapping_add(8));
         let link_info = if current.is_none() { 0 } else { host.info(current) };
         let bdef = host.definition(host.read_u32(body_at.wrapping_add(body::TAG)));
@@ -422,7 +455,7 @@ pub async fn instance<H: InstanceHost>(
                 } else {
                     let base = host.read_u32(ldef.wrapping_add(def::RECORDS));
                     let r = base.wrapping_add((i32::from(marker_word as i16) * def::RECORD_SIZE as i32) as u32);
-                    let w = host.read_u16(r.wrapping_add(0x10));
+                    let w = host.read_u16(HlmtMaterials::GLOBAL_MATERIAL_INDEX.at(r));
                     host.write_u16(record + rec::W7C, w);
                     host.write_u32(fr + frame::MARKER, r);
                 }
@@ -440,14 +473,14 @@ pub async fn instance<H: InstanceHost>(
             }
             let marker_record = host.read_u32(fr + frame::MARKER);
             let section = (if marker_record != 0 {
-                host.read_u16(marker_record.wrapping_add(6))
+                host.read_u16(HlmtMaterials::DAMAGE_SECTION.at(marker_record))
             } else {
-                host.read_u16(link_info.wrapping_add(8))
+                host.read_u16(Information::INDIRECT_DAMAGE_SECTION_INDEX.at(link_info))
             }) as i16 as i32;
             if section >= 0 && section < host.read_u32(link_info.wrapping_add(info::SECTIONS)) as i32 {
                 let table = host.read_u32(link_info.wrapping_add(info::SECTION_TABLE));
                 let at = table.wrapping_add((section as u32).wrapping_mul(info::SECTION_SIZE)).wrapping_add(4);
-                if host.read_u32(at) & 0x100 != 0 {
+                if host.read_u32(at) & SECTION_FLAG_BIT != 0 {
                     section_flag = true;
                 }
             }
@@ -491,11 +524,17 @@ pub async fn instance<H: InstanceHost>(
                 }
             }
 
+            // The omnipotent cheat (the original's, tested here before the contact step): damage a
+            // player caused takes the shield and body down whatever its definition says.
+            if host.omnipotent() && host.read_u32(record + rec::OWNER) != u32::MAX {
+                bit2 = true;
+            }
+
             // The first object of an unparented, non-contact record.
             if i == 0
                 && host.read_u32(body_at.wrapping_add(body::PARENT)) == u32::MAX
                 && (host.read_u32(record + rec::FLAGS) >> 8) & 2 == 0
-                && host.read_u16(damage) == 2
+                && host.read_u16(Jpt::SIDE_EFFECT.at(jpt)) == 2
                 && host.contact_test(current, record + rec::VECTOR).await
                 && (host.read_u8(body_at.wrapping_add(body::FLAGS)) >> 7) & 1 == 0
             {
@@ -541,7 +580,7 @@ pub async fn instance<H: InstanceHost>(
             // takes the step's aftermath once the shield and body are settled.
             let route = aftermath_route(host, body_at);
             let mut hits = (false, false);
-            if host.read_u8(record + rec::FLAGS) & 0x20 == 0 && (host.read_u32(damage + 4) >> 8) & 2 == 0 {
+            if host.read_u8(record + rec::FLAGS) & 0x20 == 0 && (host.read_u32(Jpt::DAMAGE_FLAGS.at(jpt)) >> 8) & 2 == 0 {
                 let go = !section_flag || host.read_u8(record + rec::BYTE_68) != 0;
                 if go && f32_at(host, body_at.wrapping_add(body::SHIELD)) > tuning.zero {
                     let shield = if i == 0 { true } else { step_c && host.read_u8(link_info) & 1 != 0 };
@@ -568,7 +607,7 @@ pub async fn instance<H: InstanceHost>(
             }
 
             // The apply and the body damage.
-            if host.read_u8(damage + 4) & 0x40 == 0 {
+            if host.read_u8(Jpt::DAMAGE_FLAGS.at(jpt)) & 0x40 == 0 {
                 let go = i == 0 || (step_a && {
                     let info_at = host.read_u32(fr + frame::INFO);
                     host.read_u8(info_at) & 2 != 0

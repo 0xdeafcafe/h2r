@@ -31,11 +31,76 @@ pub use scene_extract::ui::{BUTTON_GLYPHS, ICON_GLYPHS, Justify, TextLayout, UiG
 use std::cell::RefCell;
 
 use guest_layout::memory::GuestMemory;
+use guest_layout::{Off, global};
+use scene_extract::tags::tag_view;
+use sim_tags::generated::layout::{Matg, MatgInterface, Scnr, Wgtz, Wigl};
 pub use guest_layout::points::ui_render::{LIST_DONE, LIST_READY};
 use frame_scene::Overlay;
 use scene_extract::GuestRead;
 use scene_extract::ui::{self as walk, NoText, UiDraw, UiFrame, UiScreen, Unread};
 use timeline::native::Ui;
+
+/// Read the signed halfword through its aligned guest word.
+fn short(mem: &dyn GuestRead, addr: u32) -> Option<i16> {
+    let w = mem.read_u32(addr & !3)?;
+    Some((w >> ((addr & 2) * 8)) as i16)
+}
+
+/// The first element of a globals block. The guest tests the count for
+/// equality to zero before loading the pointer.
+fn first_global(
+    mem: &dyn GuestRead,
+    matg: u32,
+    count: Off<i32>,
+    elements: Off<u32>,
+) -> Option<Option<u32>> {
+    if mem.read_u32(matg.checked_add(count.offset)?)? == 0 {
+        return Some(None);
+    }
+    let at = mem.read_u32(matg.checked_add(elements.offset)?)?;
+    Some((at != 0).then_some(at))
+}
+
+/// `0x001482e8` selects the scenario's screen collection.
+/// An absent link is ordinary (`Some(None)`). A failed read or overflowing
+/// address propagates to the caller as an outer `None`.
+fn screen_collection(mem: &dyn GuestRead) -> Option<Option<Wgtz>> {
+    let read = |at| mem.read_u32(at);
+    let scenario = read(global::SCENARIO.base)?;
+    if scenario == 0 {
+        return Some(None);
+    }
+    let matg = read(global::GLOBALS_TAG.base)?;
+    if matg == 0 {
+        return Some(None);
+    }
+    let Some(interface) = first_global(mem, matg, Matg::INTERFACE_COUNT, Matg::INTERFACE)? else {
+        return Some(None);
+    };
+    let slot = match short(mem, scenario.checked_add(Scnr::SCENARIO_TYPE.offset)?)? {
+        0 => MatgInterface::CAMPAIGN_UI_GLOBALS,
+        1 => MatgInterface::MULTIPLAYER_UI_GLOBALS,
+        2 => MatgInterface::MAINMENU_UI_GLOBALS,
+        _ => return Some(None),
+    };
+    let datum = read(interface.checked_add(slot.offset)?)?;
+    if datum == u32::MAX {
+        return Some(None);
+    }
+    let ui = tag_view::<Wgtz>(read, datum)?;
+    Some((ui.addr != 0).then_some(ui))
+}
+
+/// `0x00148350` follows the collection's reference to shared UI settings.
+pub(super) fn shared_globals(mem: &dyn GuestRead) -> Option<Option<Wigl>> {
+    let Some(ui) = screen_collection(mem)? else { return Some(None) };
+    let shared = mem.read_u32(ui.addr.checked_add(Wgtz::SHARED_GLOBALS.offset)?)?;
+    if shared == u32::MAX {
+        return Some(None);
+    }
+    let wigl = tag_view::<Wigl>(|at| mem.read_u32(at), shared)?;
+    Some((wigl.addr != 0).then_some(wigl))
+}
 
 /// `0x002353a5`'s frame: the entry count at `[ebp-4]`, the window's near
 /// and far depths at `[ebp-8]` and `[ebp-0xc]`, the entries from

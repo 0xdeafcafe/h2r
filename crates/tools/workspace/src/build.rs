@@ -777,9 +777,10 @@ fn run(
         {
             continue;
         }
+        let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
         for (index, item) in manifest.items.iter().enumerate() {
-            if !target.takes(&item.maps) {
+            if !target.takes(&item.maps) || held.skip(item) {
                 continue;
             }
             let fail = |line: Option<usize>, why: String| BuildError {

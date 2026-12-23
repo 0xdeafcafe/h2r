@@ -1,12 +1,12 @@
-//! The discs round a way (lane 5): `2c0d60` (`RouteCut::build_discs`) and the four marker collectors it
-//! calls, `26f8f0`, `26f930`, `26fbf0` and `26fe20` (docs/engine/sim-ai/ai-boundary.md, "Lanes for B", row 5).
+//! The discs round a way (lane 5): `2c0d60` (`RouteCut::build_discs`), over the hint markers it gathers
+//! ([`super::hints`]: `26f8f0`, `26f930`, `26fbf0` and `26fe20`) (docs/engine/sim-ai/ai-boundary.md, "Lanes for B", row 5).
 //!
 //! ```text
 //! 2c0d60 build_discs: bb050 lists the objects near the start; per object
 //!   1  hidden, the actor's own targets, the object's kind (biped, vehicle, 7, 11): skip, or note its rapport
 //!   2  within reach of the point?  its definition not flagged?
 //!   3  what the movement flags and the object's tag block say: F14 (kind bits), F30 (8), A10 (report)
-//!   4  the markers (26f930, 26fbf0, 26fe20): facing the aim and near the point: F14 |= 0x40, 0x100, 0x80
+//!   4  the vault, mount, hoist markers (26f930, 26fbf0, 26fe20): facing the aim and near the point: F14 |= 0x40, 0x100, 0x80
 //!   5  the actor's gaze at a biped or vehicle: F14 |= 0x200, extra radius 4
 //!   6  the definition's spheres (the tag block at def.def.+0x24): each one, moved by the object's matrix or the
 //!      node's, adds one disc (2c0d00) to the search set, or to the report set when A10
@@ -26,11 +26,11 @@
 use std::cmp::Ordering;
 
 use super::discs::add_disc;
+use super::hints::{self, HintFamily, HintFlags, HintMarker, MarkerSource};
 use super::route::BuildDiscs;
 #[cfg(test)]
 use super::route::DiscSet;
 use crate::fp::{self, St, X87};
-use crate::x::obj::Marker;
 
 /// `[0x4e0300]`: the object array (`+0x44` the headers, 12 bytes each, `+8` the body).
 const OBJECTS: u32 = 0x004e_0300;
@@ -44,8 +44,6 @@ const PROP_REFS: u32 = 0x0050_2418;
 const UNITS: u32 = 0x0051_e9b8;
 /// How many discs a set holds (`cmp cx, 0x40`).
 const DISC_LIMIT: usize = 64;
-/// How many markers a collector asks for (`mov eax, 0x20`).
-const MARKERS: i16 = 0x20;
 /// `[0x45ddac]`, `[0x45dfd8]`: the cosines the actor's aim is tested against.
 const NEAR_AIM: f32 = 0.95;
 const WIDE_AIM: f32 = 0.866_025_4;
@@ -58,9 +56,9 @@ const ALIGNED: f32 = 0.9;
 /// `[0x45dc5c]` and `[0x45debc]`: `0.2` and `-0.2`.
 const FIFTH: f32 = 0.2;
 
-/// What the walk reaches: the guest's memory and the callees outside the AI.
+/// What the walk reaches: the guest's memory and the callees outside the AI, the markers ([`MarkerSource`]) among them.
 #[allow(async_fn_in_trait)]
-pub trait Scene {
+pub trait Scene: MarkerSource {
     /// Reads guest memory.
     fn read(&mut self, at: u32, out: &mut [u8]);
     /// `bb050` (the list bits 1, the type mask, the location's two words, the centre, the radius): the objects.
@@ -75,8 +73,6 @@ pub trait Scene {
     async fn prop_reference(&mut self, object: u32, actor: u32) -> u32;
     /// `1df560`: whether two teams stand apart.
     async fn apart(&mut self, a: i16, b: i16) -> bool;
-    /// `b8d30`: the object's markers of a name, at most `capacity`.
-    async fn markers(&mut self, object: u32, name: u32, capacity: u32) -> Vec<Marker>;
 
     fn r8(&mut self, at: u32) -> u8 {
         let mut b = [0u8; 1];
@@ -171,68 +167,10 @@ pub fn apply_matrix(m: &[u32; 13], point: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-fn mf(m: &Marker, offset: usize) -> f32 {
-    f32::from_bits(m[offset / 4])
-}
-
-/// `26f8f0` (`ecx` a marker): whether its vector at `+0x3c` points up (`[[0x4687b0]]`) with a cosine above 0.95.
-pub fn faces_up(m: &Marker) -> bool {
-    let up = fp::UP;
-    let a = up[2] * mf(m, 0x44);
-    let b = up[1] * mf(m, 0x40);
-    let c = mf(m, 0x3c) * up[0];
-    (a + b) + c > NEAR_AIM
-}
-
-/// What a collector appends: `name`'s markers, at most `room` of them.
-async fn append<S: Scene>(s: &mut S, out: &mut Vec<Marker>, object: u32, name: u32) {
-    let room = (MARKERS - out.len() as i16) as u32;
-    let more = s.markers(object, name, room).await;
-    out.extend(more);
-}
-
-/// `26f930` (`eax` 0x20, stack: an object, the records out, a mask): the markers of `0x0f000526` when the mask's
-/// bit 0 is set, then (when fewer than 0x20) those of `0x11000527` when bit 1 is.
-pub async fn collect_a<S: Scene>(s: &mut S, object: u32, mask: u32) -> Vec<Marker> {
-    let mut out = Vec::new();
-    if mask & 1 != 0 {
-        append(s, &mut out, object, 0x0f00_0526).await;
-    }
-    if (out.len() as i16) < MARKERS && mask & 2 != 0 {
-        append(s, &mut out, object, 0x1100_0527).await;
-    }
-    out
-}
-
-/// `26fbf0`: the markers of `0x0f00052a` (mask bit 5), `0x1100052b` (bit 6) and `0x1000052c` (bit 7), each
-/// while fewer than 0x20 are held. The later two are asked for only after the first was (the room test comes
-/// first).
-pub async fn collect_b<S: Scene>(s: &mut S, object: u32, mask: u32) -> Vec<Marker> {
-    let mut out = Vec::new();
-    if mask & 0x20 != 0 {
-        append(s, &mut out, object, 0x0f00_052a).await;
-    }
-    if (out.len() as i16) < MARKERS {
-        if mask & 0x40 != 0 {
-            append(s, &mut out, object, 0x1100_052b).await;
-        }
-        if (out.len() as i16) < MARKERS && mask as u8 & 0x80 != 0 {
-            append(s, &mut out, object, 0x1000_052c).await;
-        }
-    }
-    out
-}
-
-/// `26fe20`: the markers of `0x1100052f` (mask bit 11) and then `0x10000530` (bit 12).
-pub async fn collect_c<S: Scene>(s: &mut S, object: u32, mask: u32) -> Vec<Marker> {
-    let mut out = Vec::new();
-    if mask & 0x800 != 0 {
-        append(s, &mut out, object, 0x1100_052f).await;
-    }
-    if (out.len() as i16) < MARKERS && mask & 0x1000 != 0 {
-        append(s, &mut out, object, 0x1000_0530).await;
-    }
-    out
+/// `26f930`, `26fbf0` or `26fe20` for the object: its markers of the family that the definition's hint flags
+/// (`mask`) allow, as many as one gathering holds.
+async fn collect<S: Scene>(s: &mut S, object: u32, family: HintFamily, mask: u32) -> Vec<HintMarker> {
+    hints::gather(s, object, family, HintFlags(mask), hints::MARKER_ROOM).await
 }
 
 /// `fcomip` then `jae`: the first is not below the second (an unordered compare is below).
@@ -240,33 +178,19 @@ fn at_least(x: &X87, a: St, b: St) -> bool {
     matches!(x.compare(a, b, false), Some(Ordering::Greater | Ordering::Equal))
 }
 
-/// The marker's normal (`+0x48`) against the aim: `((n_z * a_z + n_y * a_y) + n_x * a_x)` on the x87, and its
+/// The marker's facing (`+0x48`) against the aim: `((f_z * a_z + f_y * a_y) + f_x * a_x)` on the x87, and its
 /// magnitude is at least 0.9.
-fn aligned(m: &Marker, aim: [f32; 3]) -> bool {
+fn aligned(m: &HintMarker, aim: [f32; 3]) -> bool {
     let x = fp::x87();
-    let n = |o: usize| fp::ld(&x, mf(m, o));
-    let dot = x.add(
-        x.add(x.mul(n(0x50), fp::ld(&x, aim[2])), x.mul(n(0x4c), fp::ld(&x, aim[1]))),
-        x.mul(n(0x48), fp::ld(&x, aim[0])),
-    );
-    at_least(&x, x.abs(dot), fp::ld(&x, ALIGNED))
+    let ld = |v: f32| fp::ld(&x, v);
+    let f = m.facing();
+    let dot = x.add(x.add(x.mul(ld(f[2]), ld(aim[2])), x.mul(ld(f[1]), ld(aim[1]))), x.mul(ld(f[0]), ld(aim[0])));
+    at_least(&x, x.abs(dot), ld(ALIGNED))
 }
 
-/// The marker's distance along its own axis from the point: `((m5c * dz + m58 * dy) + m54 * dx)` with `d` the
-/// point less the marker's position (`+0x60`).
-fn along(m: &Marker, point: [f32; 3]) -> f32 {
-    let dz = point[2] - mf(m, 0x68);
-    let dy = point[1] - mf(m, 0x64);
-    let dx = point[0] - mf(m, 0x60);
-    let a = mf(m, 0x5c) * dz;
-    let b = mf(m, 0x58) * dy;
-    let c = mf(m, 0x54) * dx;
-    (a + b) + c
-}
-
-/// The first marker `test` takes and its answer is true.
-fn first(markers: &[Marker], mut test: impl FnMut(&Marker) -> bool) -> bool {
-    markers.iter().any(|m| faces_up(m) && test(m))
+/// Whether one of the markers faces up and `test` takes it.
+fn first(markers: &[HintMarker], mut test: impl FnMut(&HintMarker) -> bool) -> bool {
+    markers.iter().any(|m| m.faces_up() && test(m))
 }
 
 /// Whether `v`, the other actor's facing, lies beyond the cone of `d`: `d . v` (stored as an `f32`) is above
@@ -556,10 +480,10 @@ async fn consider<S: Scene>(s: &mut S, f: &Frame, call: &mut BuildDiscs<'_>, obj
         }
         let mask = u32::from(s.r16(m + 4));
         if f.flags & 8 != 0 && f.near {
-            let markers = collect_a(s, object, mask).await;
+            let markers = collect(s, object, HintFamily::Vault, mask).await;
             let hit = first(&markers, |r| {
-                let d = along(r, f.point);
-                !(d < -FIFTH) && mf(r, 0x6c) + FIFTH > d && aligned(r, f.aim)
+                let d = r.along(f.point);
+                !(d < -FIFTH) && r.length() + FIFTH > d && aligned(r, f.aim)
             });
             if hit {
                 notes |= 0x40;
@@ -567,10 +491,10 @@ async fn consider<S: Scene>(s: &mut S, f: &Frame, call: &mut BuildDiscs<'_>, obj
             }
         }
         if f.flags & 0x10 != 0 && f.wide {
-            let markers = collect_b(s, object, mask).await;
+            let markers = collect(s, object, HintFamily::Mount, mask).await;
             let hit = first(&markers, |r| {
-                let d = along(r, f.point);
-                !(d < 0.1) && mf(r, 0x6c) - 0.1 > d && aligned(r, f.aim)
+                let d = r.along(f.point);
+                !(d < 0.1) && r.length() - 0.1 > d && aligned(r, f.aim)
             });
             if hit {
                 notes |= 0x100;
@@ -578,8 +502,8 @@ async fn consider<S: Scene>(s: &mut S, f: &Frame, call: &mut BuildDiscs<'_>, obj
             }
         }
         if f.flags & 0x20 != 0 && f.wide {
-            let markers = collect_c(s, object, mask).await;
-            if markers.iter().any(faces_up) {
+            let markers = collect(s, object, HintFamily::Hoist, mask).await;
+            if markers.iter().any(HintMarker::faces_up) {
                 notes |= 0x80;
                 to_report = true;
             }
@@ -719,6 +643,7 @@ fn sphere_near<S: Scene>(s: &mut S, f: &Frame, body: u32, out: [f32; 3], radius:
 mod tests {
     use super::*;
     use crate::path::block_on;
+    use crate::x::obj::Marker;
     use crate::path::search::Disc;
     use std::collections::HashMap;
 
@@ -792,6 +717,9 @@ mod tests {
         async fn apart(&mut self, _: i16, _: i16) -> bool {
             self.apart
         }
+    }
+
+    impl MarkerSource for Mock {
         async fn markers(&mut self, object: u32, name: u32, capacity: u32) -> Vec<Marker> {
             self.asked.push((name, capacity));
             let mut found = self.markers.iter().find(|(n, _)| *n == name).map(|(_, m)| m.clone()).unwrap_or_default();
@@ -991,18 +919,18 @@ mod tests {
         let one = [0u32; 28];
         m.markers.push((0x0f00_0526, vec![one; 3]));
         m.markers.push((0x1100_0527, vec![one; 2]));
-        let out = block_on(collect_a(&mut m, OBJECT, 3));
+        let out = block_on(collect(&mut m, OBJECT, HintFamily::Vault, 3));
         assert_eq!(out.len(), 5);
         assert_eq!(m.asked, vec![(0x0f00_0526, 0x20), (0x1100_0527, 0x1d)]);
         m.asked.clear();
-        assert!(block_on(collect_a(&mut m, OBJECT, 0)).is_empty() && m.asked.is_empty());
-        let _ = block_on(collect_b(&mut m, OBJECT, 0xe0));
+        assert!(block_on(collect(&mut m, OBJECT, HintFamily::Vault, 0)).is_empty() && m.asked.is_empty());
+        let _ = block_on(collect(&mut m, OBJECT, HintFamily::Mount, 0xe0));
         assert_eq!(m.asked.iter().map(|a| a.0).collect::<Vec<_>>(), vec![0x0f00_052a, 0x1100_052b, 0x1000_052c]);
         m.asked.clear();
-        let _ = block_on(collect_b(&mut m, OBJECT, 0x80));
+        let _ = block_on(collect(&mut m, OBJECT, HintFamily::Mount, 0x80));
         assert_eq!(m.asked.iter().map(|a| a.0).collect::<Vec<_>>(), vec![0x1000_052c]);
         m.asked.clear();
-        let _ = block_on(collect_c(&mut m, OBJECT, 0x1800));
+        let _ = block_on(collect(&mut m, OBJECT, HintFamily::Hoist, 0x1800));
         assert_eq!(m.asked.iter().map(|a| a.0).collect::<Vec<_>>(), vec![0x1100_052f, 0x1000_0530]);
     }
 
@@ -1010,9 +938,9 @@ mod tests {
     fn faces_up_wants_a_cosine_above_point_nine_five() {
         let mut up = [0u32; 28];
         up[17] = 0.96f32.to_bits();
-        assert!(faces_up(&up));
+        assert!(HintMarker(up).faces_up());
         up[17] = 0.95f32.to_bits();
-        assert!(!faces_up(&up));
+        assert!(!HintMarker(up).faces_up());
     }
 
     #[test]

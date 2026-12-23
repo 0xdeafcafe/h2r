@@ -97,6 +97,16 @@ reaches 0 outside network mode 4 the item deletes itself (`bc190`, an
 effect when definition `+110` is set, `176780`, then `OBJECT_DELETE`
 `b8540` on its own handle). The deletion is a callout in retail order;
 the walk's slot scan reads the freed slot afterwards as retail does.
+
+The item update uses `0xac` bytes of locals. The in-world path saves
+four registers, so the vector and transform output are at offsets
+`+14` and `+28` from entry ESP minus `0xbc`. The update restores EDI
+before the predicted bitmap and follow calls.
+
+When an item rests on an object, the holder lookup returns the value of
+`edx` along with the body pointer. At `10b5f1`, the node byte replaces
+only `dx`. The item pushes the full register for `b8bd0`.
+
 Every object then calls `10b850(object)`, which reads the early mover's
 record ("Who reads it, and when" above).
 
@@ -134,6 +144,11 @@ guest callouts in retail order (`1e5bb0` with 21 arguments, `1e6360`,
 `1e5a60`), over the retail frame the callees fill through pointers. The
 timer at body `+204` is refilled by a round-to-nearest `fistp`.
 
+`CreatureHost::definition` reads the body’s definition datum, the tag
+table and the slot’s metadata pointer in that order. The generated
+`sim_tags::generated::layout::Crea` view holds the guest address. Each
+step reads the fields when it needs them, including after AI calls.
+
 `118b10` (the state flag: body `+144` bit 4, `+12c` bit 5, `+134`, then the
 pending record at body `+13a`, `211680` and `290190` in one, then `b77d0`),
 `119c10` (the contact check: `ba1d0`, the spatial query `bb050`, per hit the
@@ -143,9 +158,21 @@ then the placement or the push along the normal) and the world position
 parent::parent_check}`, `sim_objects::world_position`; the item host runs
 `b9dd0` the same way). `119c10`'s callees are callouts under its own frame
 (`CreatureHost::reserve`), at retail's addresses: `bb050`, `1df560`, `1696d0`,
-`d66d0`, `d7b80`, `11d180`, `b75a0`, `b93b0`, `b7740`, `b9b90`, `b7360`.
-`tests/unit_differential.rs` runs the update and post-update over them with
-those callees stubbed.
+`d66d0`, `d7b80`, `11d180`, `b75a0`, `b93b0`, `b9b90`, `b7360`.
+
+The update and contact check read root velocity through `ba1d0`. The
+contact check sets velocity through `b7740`. Both sides of the comparison
+in `tests/unit_differential.rs` run those functions, with stubs for the
+rigid body read `1d09d0` and the replication notification `b58c0`.
+
+The AI conversion `1e6360` receives the physics flags shifted right four
+bits in `eax`. At the call to `1696d0`, `ebx` holds the zero-based hit
+index and `esi` retains the value passed to the pair test `1df560`.
+
+Both creature calls to `d7b80` pass six stack words. At `119f5a` the
+contact check leaves the third stack argument in `eax`, the target in
+`ecx` and the source object in `esi`. At `11a207` the countdown leaves
+the target in `eax`, the record in `ecx` and the source body in `esi`.
 
 **Projectile `f8de0`.** Asks the waking mover for its displacement
 (`109a00`, `ebx` = the velocity copy, which it rewrites), runs the step
@@ -193,7 +220,9 @@ gravity through `[51e9c4]`; the collision `fc030` and on a hit
 (`1897c0`); the orientation from the velocity (`30bf0`, `11d000`) or
 the spin; the new transform and velocity (`b75a0`, `b7740`, `1c4b00`,
 and `b9b90`, `b7360`, `bba20` when it moved); the attachment's update
-(`17bbd0`). After the loop, by the state word `+130`: detonation
+(`17bbd0`).
+
+After the loop, by the state word `+130`: detonation
 `fc330` or deletion `OBJECT_DELETE` `b8540` (a callout in retail
 order), or in network mode 4 the attachment refresh (`b9d20`, `bef30`,
 `b8b70`).

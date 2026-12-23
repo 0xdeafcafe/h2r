@@ -22,12 +22,15 @@
 //! them (the handle hash's parameters from the instruction bytes that carry
 //! them).
 
-use guest_layout::Datum;
+use guest_layout::{Datum, DatumArray, ObjectHeader};
+use guest_layout::tags::entry_layout;
+use sim_tags::generated::layout::{Obje, ObjeChangeColors, ObjeChangeColorsFunctions, ObjeFunctions};
 use guest_layout::entry::GuestCall;
 
 use super::native::NATIVE;
 use super::{ExportCursor, ExportStop};
 use crate::callout::{Callout, bit};
+use crate::object_core::{ObjectCore, header_offset};
 use crate::sse::Sse;
 use crate::unit_update::fx::Fx;
 
@@ -191,7 +194,7 @@ pub async fn evaluate<H: Callout>(h: &mut H, e: u32, record: u32, object: Datum,
     h.write_u8(fr.active, 0);
     h.write_u32(fr.value, 0);
     let time = h.read_u8(h.read_u32(record.wrapping_add(0x18))) == 3;
-    let input = h.read_u32(record.wrapping_add(4));
+    let input = h.read_u32(ObjeFunctions::IMPORT_NAME.at(record));
     let body = h.body(object);
     if bit(u32::from(h.read_u16(body.wrapping_add(0xc0))), 9) {
         let call = GuestCall::new(addr::OVERRIDE)
@@ -265,7 +268,7 @@ pub async fn evaluate<H: Callout>(h: &mut H, e: u32, record: u32, object: Datum,
     };
 
     // `baa37`: the scale function value, then the threshold.
-    let scale = h.read_u32(record.wrapping_add(0x1c));
+    let scale = h.read_u32(ObjeFunctions::SCALE_BY.at(record));
     let (mut al, value, threshold) = if scale != 0 {
         let call = GuestCall::new(addr::VALUE).args([o, scale, fr.scale]).reserve(0x20);
         let r = h.call("function evaluate ba8c0: the scale value bab40", call).await;
@@ -281,7 +284,7 @@ pub async fn evaluate<H: Callout>(h: &mut H, e: u32, record: u32, object: Datum,
     };
     if threshold {
         // `baa7c`.
-        let t = h.read_u32(record.wrapping_add(0x10));
+        let t = h.read_u32(ObjeFunctions::MINIMUM_VALUE.at(record));
         let mut s = Sse::new();
         if s.above(f(t), f(h.read_u32(addr::ZERO))) {
             al = u8::from(s.above(f(value), f(t)));
@@ -294,7 +297,7 @@ pub async fn evaluate<H: Callout>(h: &mut H, e: u32, record: u32, object: Datum,
         al = 1;
         h.write_u8(fr.active, 1);
     }
-    let gate = h.read_u32(record.wrapping_add(0x0c));
+    let gate = h.read_u32(ObjeFunctions::TURN_OFF_WITH.at(record));
     let value = if gate == 0 {
         value
     } else if al == 0 {
@@ -354,8 +357,8 @@ fn store<H: Callout>(h: &mut H, out: u32, v: u32, al: u8) -> Answer {
 pub async fn change_colors<H: Callout>(h: &mut H, e: u32, object: Datum) -> Answer {
     let o = object.raw();
     let body = h.body(object);
-    let definition = h.definition(h.read_u32(body));
-    if h.read_u8(definition.wrapping_add(0x1c)) & 1 == 0 {
+    let definition = h.definition(h.read_u32(ObjectCore::DEFINITION.at(body)));
+    if h.read_u8(Obje::RUNTIME_OBJECT_FLAGS.at(definition)) & 1 == 0 {
         return Answer { eax: body & !0xff, xmm0: None };
     }
     let bytes = h.read_u16(body.wrapping_add(0x124)) as i16;
@@ -377,16 +380,16 @@ pub async fn change_colors<H: Callout>(h: &mut H, e: u32, object: Datum) -> Answ
     let mut dst = src.wrapping_add(count * 12);
     let mut block_offset = 0u32;
     for _ in 0..count {
-        let block = h.read_u32(definition.wrapping_add(0xb0)).wrapping_add(block_offset);
+        let block = h.read_u32(Obje::CHANGE_COLORS.at(definition)).wrapping_add(block_offset);
         for k in [0, 4, 8] {
             let v = h.read_u32(src.wrapping_add(k));
             h.write_u32(dst.wrapping_add(k), v);
         }
         let mut index = 0u32;
         let mut record_offset = 0u32;
-        while (index as i32) < h.read_u32(block.wrapping_add(8)) as i32 {
-            let record = h.read_u32(block.wrapping_add(0x0c)).wrapping_add(record_offset);
-            let name = h.read_u32(record.wrapping_add(0x24));
+        while (index as i32) < h.read_u32(ObjeChangeColors::FUNCTIONS_COUNT.at(block)) as i32 {
+            let record = h.read_u32(ObjeChangeColors::FUNCTIONS.at(block)).wrapping_add(record_offset);
+            let name = h.read_u32(ObjeChangeColorsFunctions::SCALE_BY.at(record));
             if name != 0 {
                 let call = GuestCall::new(addr::VALUE).args([o, name, permutation_at]).reserve(0x34);
                 let r = h.call("change colours be8e0: a permutation value bab40", call).await;
@@ -395,24 +398,24 @@ pub async fn change_colors<H: Callout>(h: &mut H, e: u32, object: Datum) -> Answ
                 }
                 let weight = h.read_u32(permutation_at);
                 let call = GuestCall::new(addr::INTERPOLATE_RGB)
-                    .eax(h.read_u32(record.wrapping_add(4)))
-                    .ecx(record.wrapping_add(8))
+                    .eax(h.read_u32(ObjeChangeColorsFunctions::SCALE_FLAGS.at(record)))
+                    .ecx(ObjeChangeColorsFunctions::COLOR_LOWER_BOUND.at(record))
                     .ebx(dst)
-                    .esi(record.wrapping_add(0x14))
+                    .esi(ObjeChangeColorsFunctions::COLOR_UPPER_BOUND.at(record))
                     .edi(dst)
                     .xmm(5, u128::from(weight))
                     .reserve(0x34);
                 h.call("change colours be8e0: the colour interpolation 131c20", call).await;
             }
             index = index.wrapping_add(1);
-            record_offset = record_offset.wrapping_add(0x28);
+            record_offset = record_offset.wrapping_add(ObjeChangeColorsFunctions::SIZE);
         }
         let mut index = 0u32;
         let mut record_offset = 0u32;
-        let mut records = h.read_u32(block.wrapping_add(8));
+        let mut records = h.read_u32(ObjeChangeColors::FUNCTIONS_COUNT.at(block));
         while (index as i32) < records as i32 {
-            let record = h.read_u32(block.wrapping_add(0x0c)).wrapping_add(record_offset);
-            let name = h.read_u32(record.wrapping_add(0x20));
+            let record = h.read_u32(ObjeChangeColors::FUNCTIONS.at(block)).wrapping_add(record_offset);
+            let name = h.read_u32(ObjeChangeColorsFunctions::DARKEN_BY.at(record));
             if name != 0 {
                 let call = GuestCall::new(addr::VALUE).args([o, name, scale_at]).reserve(0x34);
                 let r = h.call("change colours be8e0: a scale value bab40", call).await;
@@ -431,9 +434,9 @@ pub async fn change_colors<H: Callout>(h: &mut H, e: u32, object: Datum) -> Answ
                     h.write_u32(at, scaled.to_bits());
                 }
             }
-            records = h.read_u32(block.wrapping_add(8));
+            records = h.read_u32(ObjeChangeColors::FUNCTIONS_COUNT.at(block));
             index = index.wrapping_add(1);
-            record_offset = record_offset.wrapping_add(0x28);
+            record_offset = record_offset.wrapping_add(ObjeChangeColorsFunctions::SIZE);
         }
         // `bea73`: each channel clamped to `[0, 1]`.
         let one = h.read_u32(addr::ONE);
@@ -450,7 +453,7 @@ pub async fn change_colors<H: Callout>(h: &mut H, e: u32, object: Datum) -> Answ
             };
             h.write_u32(at, c);
         }
-        block_offset = block_offset.wrapping_add(0x10);
+        block_offset = block_offset.wrapping_add(ObjeChangeColors::SIZE);
         src = src.wrapping_add(12);
         dst = dst.wrapping_add(12);
     }
@@ -495,12 +498,12 @@ pub trait NativeExports {
 pub async fn value<H: Callout + NativeExports>(h: &mut H, e: u32, object: u32, name: u32, out: u32) -> Answer {
     let result = e.wrapping_sub(1);
     let out_slot = e.wrapping_add(0x0c);
-    let index = (object & 0xffff).wrapping_mul(12);
+    let index = header_offset(object);
     let objects = h.read_u32(addr::OBJECTS);
     h.write_u32(out, 0);
-    let data = h.read_u32(objects.wrapping_add(0x44));
+    let data = h.read_u32(DatumArray::DATA.at(objects));
     h.write_u8(result, 0);
-    let body = h.read_u32(data.wrapping_add(index).wrapping_add(8));
+    let body = h.read_u32(ObjectHeader::BODY.at(data.wrapping_add(index)));
     let mut eax = u32::from(h.read_u16(body.wrapping_add(0xc0))) >> 9;
     if eax & 1 != 0 {
         let call = GuestCall::new(addr::OVERRIDE)
@@ -542,11 +545,11 @@ pub async fn value<H: Callout + NativeExports>(h: &mut H, e: u32, object: u32, n
 
     // `babea`: the definition's exports with this name.
     let objects = h.read_u32(addr::OBJECTS);
-    let body = h.read_u32(h.read_u32(objects.wrapping_add(0x44)).wrapping_add(index).wrapping_add(8));
-    let tag = h.read_u32(body);
+    let body = h.read_u32(ObjectHeader::BODY.at(h.read_u32(DatumArray::DATA.at(objects)).wrapping_add(index)));
+    let tag = h.read_u32(ObjectCore::DEFINITION.at(body));
     let tags = h.read_u32(addr::TAGS);
-    let definition = h.read_u32(((tag & 0xffff) << 4).wrapping_add(tags).wrapping_add(8));
-    let count = h.read_u32(definition.wrapping_add(0x64));
+    let definition = h.read_u32(entry_layout::data_field(tags, tag));
+    let count = h.read_u32(Obje::FUNCTIONS_COUNT.at(definition));
     h.write_u32(out_slot, body);
     let mut xmm0 = None;
     let parent_of = if count as i32 <= 0 {
@@ -589,7 +592,7 @@ pub async fn value<H: Callout + NativeExports>(h: &mut H, e: u32, object: u32, n
             // `bac3c`: the result byte, and `al` 1 for the exit test.
             h.write_u8(result, al);
             eax = (eax & !0xff) | 1;
-            let count = h.read_u32(definition.wrapping_add(0x64));
+            let count = h.read_u32(Obje::FUNCTIONS_COUNT.at(definition));
             cursor.advance();
             if cursor.index as i32 >= count as i32 {
                 break;
@@ -602,8 +605,8 @@ pub async fn value<H: Callout + NativeExports>(h: &mut H, e: u32, object: u32, n
     };
 
     // `bac55`: the parent's value.
-    if (h.read_u32(parent_of.wrapping_add(4)) >> 26) & 1 != 0 {
-        eax = h.read_u32(parent_of.wrapping_add(0x14));
+    if (h.read_u32(ObjectCore::BODY_FLAGS.at(parent_of)) >> 26) & 1 != 0 {
+        eax = h.read_u32(ObjectCore::PARENT.at(parent_of));
         if eax != NONE_HANDLE {
             let name = h.read_u32(e.wrapping_add(8));
             let call = GuestCall::new(addr::VALUE).args([eax, name, out]).reserve(0x14);

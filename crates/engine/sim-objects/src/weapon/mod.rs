@@ -48,26 +48,40 @@ pub mod writers;
 
 pub(crate) const NONE: u32 = u32::MAX;
 
-/// Body offsets the groups read (retail's, field names L).
+/// Body offsets the groups read, from [`WeaponPart`] (and the core's), in
+/// the order the update's own names give them.
 pub mod body {
-    /// The handle of the item the weapon is in (`101fb0`'s owner's `+13c`).
-    pub const HOLDER_OF_OWNER: u32 = 0x13c;
-    /// The handle `d1490` is given when [`FLAGS_12C`] bit 0 is set.
-    pub const CHARGE_HANDLE: u32 = 0x154;
-    pub const FLAGS_12C: u32 = 0x12c;
-    pub const ANIMATION: u32 = 0x12a;
-    pub const FLAGS_16C: u32 = 0x16c;
-    pub const FLAGS_16E: u32 = 0x16e;
-    pub const LOADED: u32 = 0x174;
-    pub const ROUNDS: u32 = 0x17c;
-    pub const HEAT: u32 = 0x180;
-    pub const HEAT_BONUS: u32 = 0x184;
-    pub const HEAT_FROZEN: u32 = 0x188;
-    pub const VALUE: u32 = 0x18c;
-    pub const TARGET: u32 = 0x190;
-    pub const LINK: u32 = 0x194;
-    pub const COUNTDOWN: u32 = 0x19e;
-    pub const EFFECT: u32 = 0x244;
+    use super::part::WeaponPart;
+    use crate::kind_part::in_body;
+    use crate::object_core::ObjectCore;
+
+    /// The animation block's offset into the body, none for `ffff`.
+    pub const ANIMATION: u32 = ObjectCore::ANIMATION_MANAGER.offset;
+    /// The weapon's flags: bit 0 in a holder's hand, bit 1 the effect's
+    /// source ([`EFFECT`]), bit 3 the magazines report.
+    pub const FLAGS: u32 = in_body(WeaponPart::FLAGS).offset;
+    /// The handle `d1490` is given when [`FLAGS`] bit 0 is set: the holder.
+    pub const HOLDER: u32 = in_body(WeaponPart::HOLDER).offset;
+    /// The flags the state group keeps: bit 1 overheated or not ready, bit 3
+    /// cleared by the overheat, bit 4 the value's effect started, bit 5 the
+    /// countdown has run out.
+    pub const STATE_FLAGS: u32 = in_body(WeaponPart::FIRED_FLAGS).offset;
+    /// The shot flags: bit 0 toggles the value's goal, bit 5 not ready, bit 7
+    /// calls `105840`.
+    pub const SHOT_FLAGS: u32 = in_body(WeaponPart::SHOT_FLAGS).offset;
+    /// The ticks the input has been held, cleared when the weapon is not ready.
+    pub const INPUT_COUNT: u32 = in_body(WeaponPart::INPUT_COUNT).offset;
+    /// Ticks counted down each update.
+    pub const BUSY_TICKS: u32 = in_body(WeaponPart::BUSY_TICKS).offset;
+    pub const HEAT: u32 = in_body(WeaponPart::HEAT).offset;
+    pub const AGE: u32 = in_body(WeaponPart::AGE).offset;
+    pub const HEAT_HOLD: u32 = in_body(WeaponPart::HEAT_HOLD).offset;
+    pub const VALUE: u32 = in_body(WeaponPart::VALUE).offset;
+    pub const VALUE_GOAL: u32 = in_body(WeaponPart::VALUE_GOAL).offset;
+    /// The object the weapon's shots aim at, none when it no longer resolves.
+    pub const LINK: u32 = in_body(WeaponPart::TARGET).offset;
+    pub const COUNTDOWN: u32 = in_body(WeaponPart::COUNTDOWN).offset;
+    pub const EFFECT: u32 = in_body(WeaponPart::EFFECT).offset;
 }
 
 /// The frame's size and offsets (`S` the `esp` after the prologue).
@@ -91,6 +105,9 @@ impl Frame {
     pub const HELD: usize = 0x15;
     /// `[S+16]`: not ready.
     pub const NOT_READY: usize = 0x16;
+    /// `[S+1c..+22]`: one byte per input kind (the trigger definition's
+    /// `input`), set from the shot flags' bits by the state group.
+    pub const INPUTS: usize = 0x1c;
 
     pub fn get(&self, at: usize) -> u8 {
         self.0[at]
@@ -148,7 +165,7 @@ impl Raw for ObjectRecord {
 
 /// The smallest body the update reaches before its trigger and barrel
 /// state (which it reads at their own offsets).
-pub const BODY_MIN: usize = 0x248;
+pub const BODY_MIN: usize = ObjectCore::SIZE + part::WeaponPart::SIZE as usize;
 
 /// Image constants and the globals the update reads once.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

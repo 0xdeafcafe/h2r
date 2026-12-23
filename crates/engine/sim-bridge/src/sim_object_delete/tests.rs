@@ -15,7 +15,7 @@
 use super::*;
 use crate::lifted_diff::{Case, Rng, Stub, Writes, check, put};
 use guest_layout::datum::layout::DATA as ARRAY_DATA;
-use sim_objects::object_delete::addr as a;
+use sim_objects::object_delete::callee as a;
 
 const ARRAY: u32 = 0x0064_0000;
 const DATA_PTR: u32 = 0x0064_0100;
@@ -50,8 +50,8 @@ fn world(seed: u32) -> World {
     put(&mut w, points::GAME_GLOBALS.base, GLOBALS_AT);
     let mode = if rng.next() & 1 == 0 { 4 } else { rng.next() as u8 % 4 };
     w.push((GLOBALS_AT + 0x0c, vec![mode]));
-    for (i, target) in a::CALLBACKS.iter().enumerate() {
-        put(&mut w, a::CALLBACK_TABLE + 4 * i as u32, *target);
+    for (i, target) in sim_objects::object_delete::global::CALLBACKS.iter().enumerate() {
+        put(&mut w, sim_objects::object_delete::global::CALLBACK_TABLE + 4 * i as u32, *target);
     }
     // Each object's parent is an earlier one; children listed in slot order.
     let parents: Vec<u32> = (0..=n).map(|i| if i < 2 { NONE } else { 1 + rng.next() % (i - 1) }).collect();
@@ -134,7 +134,7 @@ fn check_delete(seed: u32) -> bool {
 fn check_delete_tree(seed: u32) -> bool {
     let World { w, n, mut rng } = world(seed);
     let mut stubs = delete_stubs(&mut rng);
-    stubs.extend(a::CALLBACKS.iter().map(|&t| Stub::new(t, 1, 4, rng.next())));
+    stubs.extend(sim_objects::object_delete::global::CALLBACKS.iter().map(|&t| Stub::new(t, 1, 4, rng.next())));
     stubs.push(Stub::new(a::KEEP_UNIT, 0, 0, rng.next()));
     stubs.push(Stub::new(a::KEEP_ATTACHED, 0, 0, rng.next()));
     let watch = watch(n);

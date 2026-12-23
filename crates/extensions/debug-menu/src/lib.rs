@@ -1,11 +1,12 @@
 //! Our in-game debug menu (docs/extensions/debug-menu/debug-menu.md). The retail game
-//! has none; this one is ours, drawn by the host over the game.
+//! has none; this one is ours, drawn by the host over the game. Its first
+//! page, Cheats, is the debug build's own Cheats menu.
 //!
 //! * [`model`]: rows, sections and the navigation state machine. Every
 //!   value comes from an agent call and every change is one, so the menu
 //!   and `h2 agent` read and change the same registries.
-//! * [`sources`]: the sections (Player, World, Game, Time, View, Perf,
-//!   Settings, Dev and their sub-pages), each over agent methods, and the
+//! * [`sources`]: the sections (Cheats, Player, World, Game, Time, View,
+//!   Perf, Settings, Dev and their sub-pages), each over agent methods, and the
 //!   status header.
 //! * [`gate`]: the input side: the open chords, gestures, hold-repeat,
 //!   and hiding pads from the game while the menu is open.

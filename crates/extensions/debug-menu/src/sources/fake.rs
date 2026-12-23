@@ -15,6 +15,22 @@ pub struct Game {
     pub god: bool,
     pub speed: f64,
     pub cheats_refused: Option<String>,
+    /// `bump_possession`'s own refusal.
+    pub bump_refused: Option<String>,
+    /// `jetpack`'s value.
+    pub jetpack: bool,
+    /// Every simulation cheat's own refusal (a co-op session's), as the game
+    /// gives it to each by its reach.
+    pub simulation_refused: Option<String>,
+    /// Only the commands' refusal (a networked host's: it keeps the simulation
+    /// cheats, and nothing replicates a command to the guests).
+    pub commands_refused: Option<String>,
+    /// `cheat.list` also lists the classic switches that came last
+    /// (`super_jump`, `valhalla`, `chevy`, `omnipotent`).
+    pub late_switches: bool,
+    /// `edit.tags` also lists a tag for every item of every Drop Objects
+    /// submenu (its real group and name), as a map that has them all would.
+    pub every_drop_tag: bool,
     pub snapshots: Vec<&'static str>,
     pub with_players: bool,
     pub frame_stats: bool,
@@ -45,6 +61,12 @@ impl Default for Game {
             sun_speed: 0.0,
             speed: 1.0,
             cheats_refused: None,
+            bump_refused: None,
+            jetpack: false,
+            simulation_refused: None,
+            commands_refused: None,
+            late_switches: false,
+            every_drop_tag: false,
             snapshots: vec!["quick", "before_the_bridge"],
             with_players: true,
             frame_stats: true,
@@ -114,13 +136,25 @@ impl Game {
             }
             "edit.tags" => {
                 let group = p["group"].as_str().unwrap_or("");
-                let all = [
+                let mut all: Vec<(String, String, String)> = [
                     ("0xe1230045", "weap", "objects\\weapons\\rifle\\battle_rifle\\battle_rifle"),
                     ("0xe1230046", "weap", "objects\\weapons\\pistol\\magnum\\magnum"),
                     ("0xe2000001", "vehi", "objects\\vehicles\\warthog\\warthog"),
                     ("0xe2000002", "vehi", "objects\\vehicles\\scorpion\\scorpion"),
                     ("0xe3000001", "scen", "scenery\\barrel\\barrel"),
-                ];
+                    ("0xe4000001", "eqip", "objects\\weapons\\grenade\\frag_grenade\\frag_grenade"),
+                    ("0xe5000001", "bipd", "objects\\characters\\masterchief\\masterchief"),
+                ]
+                .map(|(t, g, n)| (t.to_owned(), g.to_owned(), n.to_owned()))
+                .into();
+                if self.every_drop_tag {
+                    for it in super::drop::SUBMENUS.iter().flat_map(|s| s.items) {
+                        if !all.iter().any(|t| t.1 == it.group && t.2 == it.name) {
+                            let datum = format!("0xe6{:06x}", all.len());
+                            all.push((datum, it.group.to_owned(), it.name.to_owned()));
+                        }
+                    }
+                }
                 let tags: Vec<Value> = all
                     .iter()
                     .filter(|t| group.is_empty() || t.1 == group)
@@ -142,7 +176,8 @@ impl Game {
                           "tag": {"tag": tag, "group": "vehi", "name": "objects\\vehicles\\warthog\\warthog"},
                           "held": true, "mode": 2}))
             }
-            "cheat.list" => Ok(json!({"refused": self.cheats_refused, "cheats": [
+            "cheat.list" => {
+                let mut v = json!({"refused": self.cheats_refused, "cheats": [
                 {"name": "god", "label": "God mode", "about": "no damage", "refused": null,
                  "kind": "bool", "value": self.god},
                 {"name": "infinite_ammo", "label": "Infinite ammo", "about": "", "refused": null,
@@ -163,7 +198,57 @@ impl Game {
                  "kind": "bool", "value": false},
                 {"name": "hidden", "label": "Hidden from AI", "about": "", "refused": null,
                  "kind": "bool", "value": false},
-            ]})),
+                // The original debug build's: all but all_vehicles and all_powerups,
+                // which this game does not list.
+                {"name": "teleport_to_camera", "label": "Teleport to camera", "about": "", "refused": null,
+                 "kind": "action", "value": false},
+                {"name": "bump_possession", "label": "Bump possession", "about": "",
+                 "refused": self.bump_refused, "kind": "bool", "value": false},
+                {"name": "jetpack", "label": "Jetpack", "about": "", "refused": null,
+                 "kind": "bool", "value": self.jetpack},
+                {"name": "medusa", "label": "Medusa", "about": "", "refused": null,
+                 "kind": "bool", "value": false},
+                {"name": "active_camouflage", "label": "Active camouflage", "about": "", "refused": null,
+                 "kind": "action", "value": false},
+                {"name": "reflexive_damage_effects", "label": "Reflexive damage", "about": "",
+                 "refused": null, "kind": "bool", "value": false},
+                {"name": "all_weapons", "label": "All weapons", "about": "", "refused": null,
+                 "kind": "action", "value": false},
+            ]});
+                let cheats = v["cheats"].as_array_mut().expect("a list");
+                if self.late_switches {
+                    for (name, label) in [
+                        ("super_jump", "Super jump"),
+                        ("valhalla", "Valhalla"),
+                        ("chevy", "Chevy"),
+                        ("omnipotent", "Omnipotent"),
+                    ] {
+                        cheats.push(json!({"name": name, "label": label, "about": "", "refused": null,
+                                           "kind": "bool", "value": false}));
+                    }
+                }
+                // Each cheat says what it reaches, as the game's list does.
+                for c in cheats.iter_mut() {
+                    let reach = match c["name"].as_str() {
+                        Some("game_speed") => "clock",
+                        Some("hide_hud") => "local",
+                        // The one-shots: what makes, gives or moves objects.
+                        Some("teleport_to_camera" | "active_camouflage" | "all_weapons" | "all_vehicles" | "all_powerups") => "command",
+                        _ => "simulation",
+                    };
+                    c["reach"] = json!(reach);
+                    if c["refused"].is_null() {
+                        // A command is refused wherever a simulation cheat is, and
+                        // by a host as well.
+                        c["refused"] = match reach {
+                            "simulation" => json!(self.simulation_refused),
+                            "command" => json!(self.simulation_refused.as_ref().or(self.commands_refused.as_ref())),
+                            _ => Value::Null,
+                        };
+                    }
+                }
+                Ok(v)
+            }
             "cheat.set" => Ok(json!({})),
             "state.list" => Ok(json!({"dir": "/cache/snapshots", "snapshots": self.snapshots.iter().map(|n| json!({
                 "name": n, "bytes": 52_428_800u64, "tick": 4000, "presents": 5000,

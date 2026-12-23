@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::lifted_diff::STACK;
-use sim_objects::weapon_fire::aim_source::{FRAME, PERPENDICULAR, PLAYER_AIM, PLAYERS, TARGETS};
-use sim_objects::weapon_fire::eye::NORMALIZE;
+use sim_objects::weapon_fire::aim_source::{FRAME, callee::{PERPENDICULAR, PLAYER_AIM}, global::{PLAYERS, TARGETS}};
+use sim_objects::weapon_fire::eye::callee::NORMALIZE;
 
 const PLAYER_ARRAY: u32 = 0x0063_0000;
 const PLAYER_DATA: u32 = 0x0063_1000;
@@ -77,9 +77,9 @@ fn aim_source_matches() {
     // words the lifted side reads from the image's RAM.
     let ram = &image.ram;
     let constants: Vec<(u32, u32)> = [
-        sim_objects::weapon_fire::aim_source::THRESHOLD,
-        sim_objects::weapon_fire::aim_source::SCALE_A,
-        sim_objects::weapon_fire::aim_source::SCALE_B,
+        sim_objects::weapon_fire::aim_source::global::THRESHOLD,
+        sim_objects::weapon_fire::aim_source::global::SCALE_A,
+        sim_objects::weapon_fire::aim_source::global::SCALE_B,
         sim_objects::damage::guest::ZERO,
     ]
     .into_iter()

@@ -4,16 +4,18 @@
 //!
 //! | Step | Retail |
 //! |---|---|
-//! | the lights globals: `0xc` bytes from the arena, inline (no rounding) | `0xbffd7` to `0xbffe8` |
-//! | their size fed to the arena's CRC: `0x163ba0` (`eax` a word holding `0xc`, `edi` 4; `0x4e608c`) | `0xc0009` |
+//! | the lights globals: `0xc` bytes from the game-state block, inline (no rounding), their size stored in the frame and fed to the block's checksum `[0x4e608c]` by `0x163ba0` (`eax` the word, `edi` 4): `game_state::allocate_record` | `0xbffd7` to `0xc0009` |
 //! | `[0x5107e8]` the globals, their byte `+8` set | `0xc0012`, `0xc0018` |
-//! | with an array: the cluster table `0x1cabc0(0x4e0310, "light", 0)` | `0xc002b` |
+//! | with an array: the cluster table `0x1cabc0(0x4e0310, "light", 0)`, [`cluster::partition_new`] on the frame the call makes | `0xc002b` |
 //!
-//! `eax` is the last call's: `0x1cabc0`'s with an array, else `0x163ba0`'s.
+//! `eax` is the last call's: `0x1cabc0`'s with an array, else the checksum `0x163ba0` leaves in `[0x4e608c]`. The lights array's bytes come from the allocator through [`PoolHost::alloc`]. The cluster table's callees (`0x11c9c0`, `0x296270`) are guest calls only for another allocator or a format [`game_state`] does not model ([`GUEST_CALLS`]).
 
 use std::future::Future;
 
-use guest_layout::memory::MemFault;
+use guest_layout::entry::GuestCall;
+use guest_layout::game_state::{self, cluster};
+use guest_layout::global::GAME_STATE_CRC;
+use guest_layout::memory::{GuestMemory, MemFault};
 
 use super::LightLimits;
 use crate::pool_setup::{self, Array, Place, PoolHost};
@@ -21,10 +23,6 @@ use crate::pool_setup::{self, Array, Place, PoolHost};
 /// `[0x4e030c]`, `"lights"` (`0x45323c`), `0x110` bytes, 350 in retail.
 pub const LIGHTS: Array = Array { global: 0x004e_030c, name: 0x0045_323c, size: super::STRIDE, retail: LightLimits::RETAIL.lights };
 
-/// The game-state arena: its base, the bytes taken, the CRC register.
-pub const ARENA_BASE: u32 = 0x004e_6080;
-pub const ARENA_USED: u32 = 0x004e_6084;
-pub const ARENA_CRC: u32 = 0x004e_608c;
 /// The lights globals' pointer and their size.
 pub const GLOBALS: u32 = 0x0051_07e8;
 pub const GLOBALS_SIZE: u32 = 0xc;
@@ -34,24 +32,45 @@ pub const GLOBALS_ON: u32 = 8;
 pub const CLUSTERS: u32 = 0x004e_0310;
 pub const CLUSTERS_NAME: u32 = 0x0045_3234;
 
-/// `0x163ba0`, the arena's size checksum.
-pub const SIZE_CRC: u32 = 0x0016_3ba0;
-/// `0x1cabc0`, the cluster table's create.
-pub const CLUSTERS_CREATE: u32 = 0x001c_abc0;
-/// `0x124700`, retail's game-state allocator slot.
-pub const ALLOCATE: u32 = 0x0012_4700;
+/// The bytes between the entry `ESP` and `0x1cabc0`'s own: the saved `ecx` (the
+/// size slot), its three arguments and the return address.
+pub const CLUSTERS_ENTRY_BELOW: u32 = 0x14;
+/// What `0x1cabc0` returns to: the `pop ecx` after the call.
+pub const CLUSTERS_RETURN: u32 = 0x000c_0030;
 
-/// The guest functions the initialiser calls.
-pub const GUEST_CALLS: &[u32] = &[ALLOCATE, SIZE_CRC, CLUSTERS_CREATE];
+/// The guest functions the initialiser may call: the allocator, the size
+/// checksum and the cluster table run in Rust ([`guest_layout::game_state`]),
+/// leaving `0x11c9c0` and `0x296270` for what Rust does not model.
+pub const GUEST_CALLS: &[u32] = &cluster::GUEST_CALLS;
 
-/// The light initialiser's guest calls beyond the allocator.
+/// The light initialiser's frame and the guest calls beyond the allocator.
 pub trait LightSetupHost: PoolHost {
-    /// `0x163ba0`: `size` stored in a word of the caller's frame, `eax`
-    /// that word's address, `edi` 4, [`ARENA_CRC`] on the stack; `eax`.
-    fn size_crc(&mut self, size: u32) -> impl Future<Output = Result<u32, Self::Error>> + Send;
-    /// `0x1cabc0(table, name, 0)`, `ret 0xc`; `eax`.
-    fn clusters(&mut self, table: u32, name: u32) -> impl Future<Output = Result<u32, Self::Error>> + Send;
+    /// The entry `ESP`: the return address is there, the `push ecx` slot the
+    /// globals' size is stored in (`0xc0001`) below it.
+    fn entry_esp(&self) -> u32;
+    /// A guest call the cluster table makes (`what` names it), with `ESP`
+    /// at `esp`; `eax`.
+    fn call(&mut self, what: &'static str, call: GuestCall, esp: u32) -> impl Future<Output = Result<u32, Self::Error>> + Send;
 }
+
+/// The host as [`cluster::ClusterHost`]: its memory and calls, unchanged.
+struct Clusters<'a, H>(&'a mut H);
+
+impl<H: LightSetupHost + Send> cluster::ClusterHost for Clusters<'_, H> {
+    type Error = H::Error;
+
+    fn mem<T>(&mut self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<T, MemFault>) -> Result<T, H::Error> {
+        self.0.mem(f)
+    }
+
+    fn call(&mut self, what: &'static str, call: GuestCall, esp: u32) -> impl Future<Output = Result<u32, H::Error>> + Send {
+        self.0.call(what, call, esp)
+    }
+}
+
+/// The cluster table's arguments: the lights' record and name, the element
+/// 0 and retail's count.
+const TABLE: cluster::Table = cluster::Table { out: CLUSTERS, name: CLUSTERS_NAME, element: 0, count: cluster::LIST_COUNT };
 
 /// The lights' place for `limits`, with `outside` the host memory
 /// [`outside_bytes`] counts (none: retail's count when it is over).
@@ -67,19 +86,18 @@ pub fn outside_bytes(limits: LightLimits) -> u32 {
 /// `0xbffa0 ()`; `ret`. Returns `eax`.
 pub async fn initialize<H: LightSetupHost + Send>(h: &mut H, place: Place) -> Result<u32, H::Error> {
     let array = pool_setup::make(h, &LIGHTS, place).await?;
-    let globals = h.mem(|m| -> Result<u32, MemFault> {
-        let used = m.u32(ARENA_USED)?;
-        let g = used.wrapping_add(m.u32(ARENA_BASE)?);
-        m.set_u32(ARENA_USED, used.wrapping_add(GLOBALS_SIZE))?;
-        Ok(g)
-    })?;
-    let eax = h.size_crc(GLOBALS_SIZE).await?;
+    let entry = h.entry_esp();
+    let slot = entry.wrapping_sub(4);
+    let globals = h.mem(|m| game_state::allocate_record(m, GLOBALS_SIZE, slot))?;
     h.mem(|m| {
         m.set_u32(GLOBALS, globals)?;
         m.set_u8(globals.wrapping_add(GLOBALS_ON), 1)
     })?;
     if array == 0 {
-        return Ok(eax);
+        // `0x163ba0`'s `eax`: the checksum it left in the register.
+        return h.mem(|m| m.u32(GAME_STATE_CRC.base));
     }
-    h.clusters(CLUSTERS, CLUSTERS_NAME).await
+    let frame = cluster::Frame::at(entry.wrapping_sub(CLUSTERS_ENTRY_BELOW));
+    h.mem(|m| frame.enter(m, CLUSTERS_RETURN, &TABLE))?;
+    cluster::partition_new(&mut Clusters(h), frame, TABLE).await
 }

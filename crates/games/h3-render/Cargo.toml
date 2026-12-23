@@ -27,6 +27,7 @@ level-packs.workspace = true
 # The stored Halo 3 shader (`h3_tags::shader`) the looks are read from, and the
 # library that hands over its root.
 h3-tags.workspace = true
+tags-material.workspace = true
 tags.workspace = true
 map.workspace = true
 # The lightmap evaluator and the screen tone WGSL.

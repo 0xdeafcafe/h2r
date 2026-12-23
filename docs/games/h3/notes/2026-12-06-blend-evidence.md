@@ -4,7 +4,7 @@ Evidence for [materials.md](../materials.md), "Blend modes", "Glass", "The halog
 
 ## 2026-12-06
 
-Method: `default.xex` in the Ghidra project `h3` ([ghidra.md](../../../apps/cli/ghidra.md), "Halo 3 executable") through ghidra-cli, its `.text` dumped and the setter and its helpers read word by word. Guardian's materials: read from `guardian.map` on the owner's `halo3.iso` by a Python mirror of `h3-map`'s tag reader and `xenos-ucode`'s disassembler (the lane ran no Rust tests); `disc_guardian_glass_and_the_halogram_are_blended` (h3-convert) checks the classification. Commit: the one that adds this note.
+Method: `default.xex` in the Ghidra project `h3` ([Halo 3 executable](../../../apps/cli/zword.md), "Halo 3 executable") through ghidra-cli, its `.text` dumped and the setter and its helpers read word by word. Guardian's materials: read from `guardian.map` on the owner's `halo3.iso` by a Python mirror of `h3-map`'s tag reader and `xenos-ucode`'s disassembler (the lane ran no Rust tests); `disc_guardian_glass_and_the_halogram_are_blended` (h3-convert) checks the classification. Commit: the one that adds this note.
 
 ### The setter
 

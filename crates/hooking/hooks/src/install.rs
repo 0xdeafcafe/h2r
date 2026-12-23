@@ -273,7 +273,6 @@ impl Plan {
     /// Resolves originals before taking the dispatch write lock.
     pub fn install(&self, rt: &Runtime) -> Result<Installed, InstallError> {
         let mut out = Installed::default();
-        crate::tick::table(rt).set(self.tick_rows.clone());
         // Bodies, and the hooks a missing original leaves out.
         let mut off: Vec<(&'static str, String)> = Vec::new();
         let always_on: BTreeSet<&str> =
@@ -405,6 +404,9 @@ impl Plan {
                     })?;
             }
         }
+        // The rows of a feature that is off go with its hooks, entries and
+        // pages: a row left in would run over memory that was never mapped.
+        crate::tick::table(rt).set(self.tick_rows.iter().filter(|r| !off_ids.contains(r.feature)).cloned().collect());
         // Bodies other hooks share a point with are entered through their
         // chains, not fused past them.
         guard_shared_bodies(chains.iter().map(|(c, _)| c));

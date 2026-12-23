@@ -5956,3 +5956,7252 @@ pub fn decode_any(
     }
     None
 }
+
+/// Each struct above as a view over the tag in guest memory: a typed
+/// offset per field (`layout::Vehi::SUSPENSION_SOUND`), for the kernels that
+/// read a definition where the game left it. A reference is its datum (the
+/// half the game reads); a block is two fields, its count (`X_COUNT`) and
+/// the address of its first element (`X`); an embedded struct's fields
+/// appear at their place in the outer one.
+pub mod layout {
+    use guest_layout::Datum;
+
+    guest_layout::layout! {
+        /// [`super::Bipd`] as guest memory holds it.
+        pub struct Bipd: 0x314 {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            UNIT_FLAGS unit_flags @ 0xbc: u32,
+            /// `+0xc0`
+            DEFAULT_TEAM default_team @ 0xc0: u16,
+            /// `+0xc2`
+            CONSTANT_SOUND_VOLUME constant_sound_volume @ 0xc2: u16,
+            /// `+0xc8`: Names the effect for toggling the unit's built-in light.
+            INTEGRATED_LIGHT_TOGGLE integrated_light_toggle @ 0xc8: Datum,
+            /// `+0xcc`: Sets the field of view of the unit camera in radians.
+            CAMERA_FIELD_OF_VIEW camera_field_of_view @ 0xcc: f32,
+            /// `+0xd0`: Controls the stiffness of the unit's camera movement.
+            CAMERA_SPRING_STIFFNESS camera_spring_stiffness @ 0xd0: f32,
+            /// `+0xd4`: Locates the camera on the unit's model.
+            CAMERA_MARKER_NAME camera_marker_name @ 0xd4: u32,
+            /// `+0xdc`
+            PITCH_AUTO_LEVEL pitch_auto_level @ 0xdc: f32,
+            /// `+0xe0`
+            PITCH_RANGE pitch_range @ 0xe0: [f32; 2],
+            /// `+0xe8`: The element count of [`Self::CAMERA_TRACKS`].
+            CAMERA_TRACKS_COUNT camera_tracks_count @ 0xe8: i32,
+            /// `+0xec`: The address of the first element ([`UnitCameraTracks`], `UnitCameraTracks::SIZE` apart): Lists tracks for the unit camera.
+            CAMERA_TRACKS camera_tracks @ 0xec: u32,
+            /// `+0xf0`
+            ACCELERATION_RANGE acceleration_range @ 0xf0: [f32; 3],
+            /// `+0xfc`: Scales the unit's acceleration for actions.
+            ACTION_ACCELERATION_SCALE action_acceleration_scale @ 0xfc: f32,
+            /// `+0x100`: Scales acceleration when the unit is attached.
+            ATTACHMENT_ACCELERATION_SCALE attachment_acceleration_scale @ 0x100: f32,
+            /// `+0x104`: Sets the threshold for a minor hit reaction.
+            MINOR_HIT_THRESHOLD minor_hit_threshold @ 0x104: f32,
+            /// `+0x108`: Sets the duration of the interruption from a minor hit.
+            MINOR_HIT_INTERRUPT_TIME minor_hit_interrupt_time @ 0x108: f32,
+            /// `+0x10c`
+            HARD_PING_THRESHOLD hard_ping_threshold @ 0x10c: f32,
+            /// `+0x110`
+            HARD_PING_INTERRUPT_TIME hard_ping_interrupt_time @ 0x110: f32,
+            /// `+0x114`
+            HARD_DEATH_THRESHOLD hard_death_threshold @ 0x114: f32,
+            /// `+0x118`
+            FEIGN_DEATH_THRESHOLD feign_death_threshold @ 0x118: f32,
+            /// `+0x11c`
+            FEIGN_DEATH_TIME feign_death_time @ 0x11c: f32,
+            /// `+0x120`
+            DISTANCE_OF_EVADE_ANIMATION distance_of_evade_animation @ 0x120: f32,
+            /// `+0x124`
+            DISTANCE_OF_DIVE_ANIMATION distance_of_dive_animation @ 0x124: f32,
+            /// `+0x128`: Sets the movement threshold for a stunned unit.
+            STUNNED_MOVEMENT_THRESHOLD stunned_movement_threshold @ 0x128: f32,
+            /// `+0x12c`: Sets the chance of the unit feigning death.
+            FEIGN_PROBABILITY feign_probability @ 0x12c: f32,
+            /// `+0x130`: Sets the chance of feigning death again.
+            FEIGN_REPEAT_PROBABILITY feign_repeat_probability @ 0x130: f32,
+            /// `+0x138`: Identifies the character to spawn for the turret.
+            SPAWNED_TURRET_CHARACTER spawned_turret_character @ 0x138: Datum,
+            /// `+0x13c`: Sets the lower and upper limits on the number of actors to spawn.
+            SPAWN_COUNT_BOUNDS spawn_count_bounds @ 0x13c: [i16; 2],
+            /// `+0x140`: Sets the initial speed of a spawned actor.
+            SPAWNED_ACTOR_SPEED spawned_actor_speed @ 0x140: f32,
+            /// `+0x144`
+            AIMING_VELOCITY_MAXIMUM aiming_velocity_maximum @ 0x144: f32,
+            /// `+0x148`
+            AIMING_ACCELERATION_MAXIMUM aiming_acceleration_maximum @ 0x148: f32,
+            /// `+0x14c`
+            CASUAL_AIMING_MODIFIER casual_aiming_modifier @ 0x14c: f32,
+            /// `+0x150`: Limits the angular speed of the unit's gaze.
+            LOOK_SPEED_LIMIT look_speed_limit @ 0x150: f32,
+            /// `+0x154`: Limits how quickly the unit's gaze can change speed.
+            LOOK_ACCELERATION_LIMIT look_acceleration_limit @ 0x154: f32,
+            /// `+0x158`: Names the unit model's right hand node.
+            RIGHT_HAND_NODE right_hand_node @ 0x158: u32,
+            /// `+0x15c`: Names the unit model's left hand node.
+            LEFT_HAND_NODE left_hand_node @ 0x15c: u32,
+            /// `+0x160`: Identifies the preferred node for mounting a gun.
+            PREFERRED_GUN_NODE preferred_gun_node @ 0x160: u32,
+            /// `+0x168`: Names the damage effect for a normal melee strike.
+            MELEE_DAMAGE melee_damage @ 0x168: Datum,
+            /// `+0x170`: Names the damage effect for a boarding melee strike.
+            BOARDING_MELEE_DAMAGE boarding_melee_damage @ 0x170: Datum,
+            /// `+0x178`: Names the response to a boarding melee strike.
+            BOARDING_MELEE_RESPONSE boarding_melee_response @ 0x178: Datum,
+            /// `+0x180`: Names the damage effect for a landing melee strike.
+            LANDING_MELEE_DAMAGE landing_melee_damage @ 0x180: Datum,
+            /// `+0x188`: Names the damage effect for a melee flurry.
+            FLURRY_MELEE_DAMAGE flurry_melee_damage @ 0x188: Datum,
+            /// `+0x190`: Names the damage effect for smashing an obstacle.
+            OBSTACLE_SMASH_DAMAGE obstacle_smash_damage @ 0x190: Datum,
+            /// `+0x194`: Selects the size of the unit's marker on the motion sensor.
+            RADAR_BLIP_SIZE radar_blip_size @ 0x194: u16,
+            /// `+0x198`: The element count of [`Self::POSTURES`].
+            POSTURES_COUNT postures_count @ 0x198: i32,
+            /// `+0x19c`: The address of the first element ([`UnitPostures`], `UnitPostures::SIZE` apart): Lists the postures available to the unit.
+            POSTURES postures @ 0x19c: u32,
+            /// `+0x1a0`: The element count of [`Self::HUD_INTERFACES`].
+            HUD_INTERFACES_COUNT hud_interfaces_count @ 0x1a0: i32,
+            /// `+0x1a4`: The address of the first element ([`UnitHudInterfaces`], `UnitHudInterfaces::SIZE` apart): Lists HUD interface references for this unit.
+            HUD_INTERFACES hud_interfaces @ 0x1a4: u32,
+            /// `+0x1a8`: The element count of [`Self::DIALOGUE_VARIANTS`].
+            DIALOGUE_VARIANTS_COUNT dialogue_variants_count @ 0x1a8: i32,
+            /// `+0x1ac`: The address of the first element ([`UnitDialogueVariants`], `UnitDialogueVariants::SIZE` apart): Lists the unit's dialogue variants.
+            DIALOGUE_VARIANTS dialogue_variants @ 0x1ac: u32,
+            /// `+0x1b0`
+            GRENADE_VELOCITY grenade_velocity @ 0x1b0: f32,
+            /// `+0x1b4`
+            GRENADE_TYPE grenade_type @ 0x1b4: u16,
+            /// `+0x1b6`
+            GRENADE_COUNT grenade_count @ 0x1b6: i16,
+            /// `+0x1b8`: The element count of [`Self::POWERED_SEATS`].
+            POWERED_SEATS_COUNT powered_seats_count @ 0x1b8: i32,
+            /// `+0x1bc`: The address of the first element ([`UnitPoweredSeats`], `UnitPoweredSeats::SIZE` apart): Lists the power transitions available to the driver.
+            POWERED_SEATS powered_seats @ 0x1bc: u32,
+            /// `+0x1c0`: The element count of [`Self::WEAPONS`].
+            WEAPONS_COUNT weapons_count @ 0x1c0: i32,
+            /// `+0x1c4`: The address of the first element ([`UnitWeapons`], `UnitWeapons::SIZE` apart): Lists the weapons carried as part of the unit.
+            WEAPONS weapons @ 0x1c4: u32,
+            /// `+0x1c8`: The element count of [`Self::SEATS`].
+            SEATS_COUNT seats_count @ 0x1c8: i32,
+            /// `+0x1cc`: The address of the first element ([`BipdSeats`], `BipdSeats::SIZE` apart): Describes the seats available to riders.
+            SEATS seats @ 0x1cc: u32,
+            /// `+0x1d0`
+            BOOST_PEAK_POWER boost_peak_power @ 0x1d0: f32,
+            /// `+0x1d4`
+            BOOST_RISE_POWER boost_rise_power @ 0x1d4: f32,
+            /// `+0x1d8`
+            BOOST_PEAK_TIME boost_peak_time @ 0x1d8: f32,
+            /// `+0x1dc`
+            BOOST_FALL_POWER boost_fall_power @ 0x1dc: f32,
+            /// `+0x1e0`
+            BOOST_DEAD_TIME boost_dead_time @ 0x1e0: f32,
+            /// `+0x1e4`
+            LIPSYNC_ATTACK_WEIGHT lipsync_attack_weight @ 0x1e4: f32,
+            /// `+0x1e8`
+            LIPSYNC_DECAY_WEIGHT lipsync_decay_weight @ 0x1e8: f32,
+            /// `+0x1ec`
+            MOVING_TURNING_SPEED moving_turning_speed @ 0x1ec: f32,
+            /// `+0x1f0`
+            BIPD_FLAGS bipd_flags @ 0x1f0: u32,
+            /// `+0x1f4`
+            STATIONARY_TURNING_THRESHOLD stationary_turning_threshold @ 0x1f4: f32,
+            /// `+0x1f8`
+            JUMP_VELOCITY jump_velocity @ 0x1f8: f32,
+            /// `+0x1fc`
+            MAXIMUM_SOFT_LANDING_TIME maximum_soft_landing_time @ 0x1fc: f32,
+            /// `+0x200`
+            MAXIMUM_HARD_LANDING_TIME maximum_hard_landing_time @ 0x200: f32,
+            /// `+0x204`
+            MINIMUM_SOFT_LANDING_VELOCITY minimum_soft_landing_velocity @ 0x204: f32,
+            /// `+0x208`
+            MINIMUM_HARD_LANDING_VELOCITY minimum_hard_landing_velocity @ 0x208: f32,
+            /// `+0x20c`
+            MAXIMUM_HARD_LANDING_VELOCITY maximum_hard_landing_velocity @ 0x20c: f32,
+            /// `+0x210`
+            DEATH_HARD_LANDING_VELOCITY death_hard_landing_velocity @ 0x210: f32,
+            /// `+0x214`
+            STUN_DURATION stun_duration @ 0x214: f32,
+            /// `+0x218`
+            STANDING_CAMERA_HEIGHT standing_camera_height @ 0x218: f32,
+            /// `+0x21c`
+            CROUCHING_CAMERA_HEIGHT crouching_camera_height @ 0x21c: f32,
+            /// `+0x220`
+            CROUCH_TRANSITION_TIME crouch_transition_time @ 0x220: f32,
+            /// `+0x224`
+            CAMERA_INTERPOLATION_START camera_interpolation_start @ 0x224: f32,
+            /// `+0x228`
+            CAMERA_INTERPOLATION_END camera_interpolation_end @ 0x228: f32,
+            /// `+0x22c`
+            CAMERA_FORWARD_MOVEMENT_SCALE camera_forward_movement_scale @ 0x22c: f32,
+            /// `+0x230`
+            CAMERA_SIDE_MOVEMENT_SCALE camera_side_movement_scale @ 0x230: f32,
+            /// `+0x234`
+            CAMERA_VERTICAL_MOVEMENT_SCALE camera_vertical_movement_scale @ 0x234: f32,
+            /// `+0x238`
+            CAMERA_EXCLUSION_DISTANCE camera_exclusion_distance @ 0x238: f32,
+            /// `+0x23c`
+            AUTOAIM_WIDTH autoaim_width @ 0x23c: f32,
+            /// `+0x240`
+            LOCK_ON_FLAGS lock_on_flags @ 0x240: u32,
+            /// `+0x244`
+            LOCK_ON_DISTANCE lock_on_distance @ 0x244: f32,
+            /// `+0x248`
+            PHYSICS_CONTROL_NODE_INDEX physics_control_node_index @ 0x248: i16,
+            /// `+0x24c`
+            COSINE_STATIONARY_TURNING_THRESHOLD cosine_stationary_turning_threshold @ 0x24c: f32,
+            /// `+0x250`
+            CROUCH_TRANSITION_VELOCITY crouch_transition_velocity @ 0x250: f32,
+            /// `+0x254`
+            PELVIS_NODE_INDEX pelvis_node_index @ 0x254: i16,
+            /// `+0x256`
+            HEAD_NODE_INDEX head_node_index @ 0x256: i16,
+            /// `+0x258`
+            HEADSHOT_ACCELERATION_SCALE headshot_acceleration_scale @ 0x258: f32,
+            /// `+0x260`
+            AREA_DAMAGE_EFFECT area_damage_effect @ 0x260: Datum,
+            /// `+0x264`
+            PHYSICS_FLAGS physics_flags @ 0x264: u32,
+            /// `+0x268`
+            HEIGHT_STANDING height_standing @ 0x268: f32,
+            /// `+0x26c`
+            HEIGHT_CROUCHING height_crouching @ 0x26c: f32,
+            /// `+0x270`
+            RADIUS radius @ 0x270: f32,
+            /// `+0x274`
+            MASS mass @ 0x274: f32,
+            /// `+0x278`
+            LIVING_GLOBAL_MATERIAL_NAME living_global_material_name @ 0x278: u32,
+            /// `+0x27c`
+            DEAD_GLOBAL_MATERIAL_NAME dead_global_material_name @ 0x27c: u32,
+            /// `+0x280`
+            LIVING_GLOBAL_MATERIAL_INDEX living_global_material_index @ 0x280: i16,
+            /// `+0x282`
+            DEAD_GLOBAL_MATERIAL_INDEX dead_global_material_index @ 0x282: i16,
+            /// `+0x284`: The element count of [`Self::DEAD_SPHERE_SHAPES`].
+            DEAD_SPHERE_SHAPES_COUNT dead_sphere_shapes_count @ 0x284: i32,
+            /// `+0x288`: The address of the first element ([`BipdDeadSphereShapes`], `BipdDeadSphereShapes::SIZE` apart)
+            DEAD_SPHERE_SHAPES dead_sphere_shapes @ 0x288: u32,
+            /// `+0x28c`: The element count of [`Self::PILL_SHAPES`].
+            PILL_SHAPES_COUNT pill_shapes_count @ 0x28c: i32,
+            /// `+0x290`: The address of the first element ([`BipdPillShapes`], `BipdPillShapes::SIZE` apart)
+            PILL_SHAPES pill_shapes @ 0x290: u32,
+            /// `+0x294`: The element count of [`Self::SPHERE_SHAPES`].
+            SPHERE_SHAPES_COUNT sphere_shapes_count @ 0x294: i32,
+            /// `+0x298`: The address of the first element ([`BipdSphereShapes`], `BipdSphereShapes::SIZE` apart)
+            SPHERE_SHAPES sphere_shapes @ 0x298: u32,
+            /// `+0x29c`
+            MAXIMUM_SLOPE_ANGLE maximum_slope_angle @ 0x29c: f32,
+            /// `+0x2a0`
+            DOWNHILL_FALLOFF_ANGLE downhill_falloff_angle @ 0x2a0: f32,
+            /// `+0x2a4`
+            DOWNHILL_CUTOFF_ANGLE downhill_cutoff_angle @ 0x2a4: f32,
+            /// `+0x2a8`
+            UPHILL_FALLOFF_ANGLE uphill_falloff_angle @ 0x2a8: f32,
+            /// `+0x2ac`
+            UPHILL_CUTOFF_ANGLE uphill_cutoff_angle @ 0x2ac: f32,
+            /// `+0x2b0`
+            DOWNHILL_VELOCITY_SCALE downhill_velocity_scale @ 0x2b0: f32,
+            /// `+0x2b4`
+            UPHILL_VELOCITY_SCALE uphill_velocity_scale @ 0x2b4: f32,
+            /// `+0x2b8`
+            COSINE_MAXIMUM_SLOPE_ANGLE cosine_maximum_slope_angle @ 0x2b8: f32,
+            /// `+0x2bc`
+            NEGATIVE_SINE_DOWNHILL_FALLOFF_ANGLE negative_sine_downhill_falloff_angle @ 0x2bc: f32,
+            /// `+0x2c0`
+            NEGATIVE_SINE_DOWNHILL_CUTOFF_ANGLE negative_sine_downhill_cutoff_angle @ 0x2c0: f32,
+            /// `+0x2c4`
+            SINE_UPHILL_FALLOFF_ANGLE sine_uphill_falloff_angle @ 0x2c4: f32,
+            /// `+0x2c8`
+            SINE_UPHILL_CUTOFF_ANGLE sine_uphill_cutoff_angle @ 0x2c8: f32,
+            /// `+0x2cc`
+            BANK_ANGLE bank_angle @ 0x2cc: f32,
+            /// `+0x2d0`
+            BANK_APPLY_TIME bank_apply_time @ 0x2d0: f32,
+            /// `+0x2d4`
+            BANK_DECAY_TIME bank_decay_time @ 0x2d4: f32,
+            /// `+0x2d8`
+            PITCH_RATIO pitch_ratio @ 0x2d8: f32,
+            /// `+0x2dc`
+            MAXIMUM_VELOCITY maximum_velocity @ 0x2dc: f32,
+            /// `+0x2e0`
+            MAXIMUM_SIDESTEP_VELOCITY maximum_sidestep_velocity @ 0x2e0: f32,
+            /// `+0x2e4`
+            ACCELERATION acceleration @ 0x2e4: f32,
+            /// `+0x2e8`
+            DECELERATION deceleration @ 0x2e8: f32,
+            /// `+0x2ec`
+            ANGULAR_VELOCITY_MAXIMUM angular_velocity_maximum @ 0x2ec: f32,
+            /// `+0x2f0`
+            ANGULAR_ACCELERATION_MAXIMUM angular_acceleration_maximum @ 0x2f0: f32,
+            /// `+0x2f4`
+            CROUCH_VELOCITY_MODIFIER crouch_velocity_modifier @ 0x2f4: f32,
+            /// `+0x2f8`: The element count of [`Self::CONTACT_POINTS`].
+            CONTACT_POINTS_COUNT contact_points_count @ 0x2f8: i32,
+            /// `+0x2fc`: The address of the first element ([`BipdContactPoints`], `BipdContactPoints::SIZE` apart)
+            CONTACT_POINTS contact_points @ 0x2fc: u32,
+            /// `+0x304`
+            REANIMATION_CHARACTER reanimation_character @ 0x304: Datum,
+            /// `+0x30c`
+            DEATH_SPAWN_CHARACTER death_spawn_character @ 0x30c: Datum,
+            /// `+0x310`
+            DEATH_SPAWN_COUNT death_spawn_count @ 0x310: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::BipdContactPoints`] as guest memory holds it.
+        pub struct BipdContactPoints: 0x4 {
+            /// `+0x0`
+            MARKER_NAME marker_name @ 0x0: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::BipdDeadSphereShapes`] as guest memory holds it.
+        pub struct BipdDeadSphereShapes: 0x80 {
+            /// `+0x4`
+            MATERIAL_INDEX material_index @ 0x4: i16,
+            /// `+0x6`
+            FLAGS flags @ 0x6: u16,
+            /// `+0x8`
+            RELATIVE_MASS_SCALE relative_mass_scale @ 0x8: f32,
+            /// `+0xc`
+            FRICTION friction @ 0xc: f32,
+            /// `+0x10`
+            RESTITUTION restitution @ 0x10: f32,
+            /// `+0x14`
+            VOLUME volume @ 0x14: f32,
+            /// `+0x18`
+            MASS mass @ 0x18: f32,
+            /// `+0x1c`
+            MASS_DISTRIBUTION_INDEX mass_distribution_index @ 0x1c: i16,
+            /// `+0x1e`
+            PHANTOM_TYPE_INDEX phantom_type_index @ 0x1e: i8,
+            /// `+0x1f`
+            COLLISION_GROUP collision_group @ 0x1f: i8,
+            /// `+0x24`
+            SIZE_FIELD size_field @ 0x24: i16,
+            /// `+0x26`
+            COUNT count @ 0x26: i16,
+            /// `+0x28`
+            USER_DATA user_data @ 0x28: u32,
+            /// `+0x2c`
+            RADIUS radius @ 0x2c: f32,
+            /// `+0x34`
+            TRANSFORM_SIZE transform_size @ 0x34: i16,
+            /// `+0x36`
+            TRANSFORM_COUNT transform_count @ 0x36: i16,
+            /// `+0x40`
+            ROTATION_I rotation_i @ 0x40: [f32; 3],
+            /// `+0x4c`
+            W_ROTATION_I w_rotation_i @ 0x4c: f32,
+            /// `+0x50`
+            ROTATION_J rotation_j @ 0x50: [f32; 3],
+            /// `+0x5c`
+            W_ROTATION_J w_rotation_j @ 0x5c: f32,
+            /// `+0x60`
+            ROTATION_K rotation_k @ 0x60: [f32; 3],
+            /// `+0x6c`
+            W_ROTATION_K w_rotation_k @ 0x6c: f32,
+            /// `+0x70`
+            TRANSLATION translation @ 0x70: [f32; 3],
+            /// `+0x7c`
+            W_TRANSLATION w_translation @ 0x7c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::BipdPillShapes`] as guest memory holds it.
+        pub struct BipdPillShapes: 0x50 {
+            /// `+0x4`
+            MATERIAL_INDEX material_index @ 0x4: i16,
+            /// `+0x6`
+            FLAGS flags @ 0x6: u16,
+            /// `+0x8`
+            RELATIVE_MASS_SCALE relative_mass_scale @ 0x8: f32,
+            /// `+0xc`
+            FRICTION friction @ 0xc: f32,
+            /// `+0x10`
+            RESTITUTION restitution @ 0x10: f32,
+            /// `+0x14`
+            VOLUME volume @ 0x14: f32,
+            /// `+0x18`
+            MASS mass @ 0x18: f32,
+            /// `+0x1c`
+            MASS_DISTRIBUTION_INDEX mass_distribution_index @ 0x1c: i16,
+            /// `+0x1e`
+            PHANTOM_TYPE_INDEX phantom_type_index @ 0x1e: i8,
+            /// `+0x1f`
+            COLLISION_GROUP collision_group @ 0x1f: i8,
+            /// `+0x24`
+            SIZE_FIELD size_field @ 0x24: i16,
+            /// `+0x26`
+            COUNT count @ 0x26: i16,
+            /// `+0x28`
+            USER_DATA user_data @ 0x28: u32,
+            /// `+0x2c`
+            RADIUS radius @ 0x2c: f32,
+            /// `+0x30`
+            BOTTOM bottom @ 0x30: [f32; 3],
+            /// `+0x3c`
+            W_BOTTOM w_bottom @ 0x3c: f32,
+            /// `+0x40`
+            TOP top @ 0x40: [f32; 3],
+            /// `+0x4c`
+            W_TOP w_top @ 0x4c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::BipdSeats`] as guest memory holds it.
+        pub struct BipdSeats: 0xb4 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`: Identifies the seat to scripts that select a rider position.
+            LABEL label @ 0x4: u32,
+            /// `+0x8`: Names the model marker occupied by the rider.
+            SEAT_MARKER_NAME seat_marker_name @ 0x8: u32,
+            /// `+0xc`: Names the marker used to enter this seat.
+            ENTRY_MARKER_NAME entry_marker_name @ 0xc: u32,
+            /// `+0x1c`: Scales a hit reaction for the occupant of this seat.
+            SEAT_HIT_REACTION_SCALE seat_hit_reaction_scale @ 0x1c: f32,
+            /// `+0x20`
+            TURNOVER_TIME turnover_time @ 0x20: f32,
+            /// `+0x24`
+            ACCELERATION_RANGE acceleration_range @ 0x24: [f32; 3],
+            /// `+0x30`: Scales acceleration for actions performed from this seat.
+            SEAT_ACTION_ACCELERATION_SCALE seat_action_acceleration_scale @ 0x30: f32,
+            /// `+0x34`: Scales acceleration applied to the attached rider.
+            SEAT_ATTACHMENT_ACCELERATION_SCALE seat_attachment_acceleration_scale @ 0x34: f32,
+            /// `+0x38`: Sets the threat rating AI assigns to this seat.
+            AI_THREAT_RATING ai_threat_rating @ 0x38: f32,
+            /// `+0x3c`: Classifies the seat for AI occupants.
+            AI_SEAT_ROLE ai_seat_role @ 0x3c: u16,
+            /// `+0x3e`: Identifies the seat targeted during boarding.
+            BOARDING_TARGET_SEAT boarding_target_seat @ 0x3e: i16,
+            /// `+0x40`: Sets how far the sound listener interpolates toward the seat.
+            LISTENER_BLEND listener_blend @ 0x40: f32,
+            /// `+0x44`
+            YAW_RATE_BOUNDS yaw_rate_bounds @ 0x44: [f32; 2],
+            /// `+0x4c`
+            PITCH_RATE_BOUNDS pitch_rate_bounds @ 0x4c: [f32; 2],
+            /// `+0x54`: Sets the low endpoint of the seat's speed reference.
+            LOW_SPEED_REFERENCE low_speed_reference @ 0x54: f32,
+            /// `+0x58`: Sets the high endpoint of the seat's speed reference.
+            HIGH_SPEED_REFERENCE high_speed_reference @ 0x58: f32,
+            /// `+0x5c`: Shapes the response between the seat's reference speeds.
+            SPEED_RESPONSE_EXPONENT speed_response_exponent @ 0x5c: f32,
+            /// `+0x68`
+            PITCH_AUTO_LEVEL pitch_auto_level @ 0x68: f32,
+            /// `+0x6c`
+            PITCH_RANGE pitch_range @ 0x6c: [f32; 2],
+            /// `+0x88`
+            YAW yaw @ 0x88: [f32; 2],
+            /// `+0x98`
+            ENTRY_RADIUS entry_radius @ 0x98: f32,
+            /// `+0x9c`
+            ENTRY_MARKER_CONE_ANGLE entry_marker_cone_angle @ 0x9c: f32,
+            /// `+0xa0`
+            ENTRY_MARKER_FACING_ANGLE entry_marker_facing_angle @ 0xa0: f32,
+            /// `+0xa4`
+            MAXIMUM_RELATIVE_VELOCITY maximum_relative_velocity @ 0xa4: f32,
+            /// `+0xac`
+            INVISIBLE_SEAT_REGION_INDEX invisible_seat_region_index @ 0xac: i32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::BipdSphereShapes`] as guest memory holds it.
+        pub struct BipdSphereShapes: 0x80 {
+            /// `+0x4`
+            MATERIAL_INDEX material_index @ 0x4: i16,
+            /// `+0x6`
+            FLAGS flags @ 0x6: u16,
+            /// `+0x8`
+            RELATIVE_MASS_SCALE relative_mass_scale @ 0x8: f32,
+            /// `+0xc`
+            FRICTION friction @ 0xc: f32,
+            /// `+0x10`
+            RESTITUTION restitution @ 0x10: f32,
+            /// `+0x14`
+            VOLUME volume @ 0x14: f32,
+            /// `+0x18`
+            MASS mass @ 0x18: f32,
+            /// `+0x1c`
+            MASS_DISTRIBUTION_INDEX mass_distribution_index @ 0x1c: i16,
+            /// `+0x1e`
+            PHANTOM_TYPE_INDEX phantom_type_index @ 0x1e: i8,
+            /// `+0x1f`
+            COLLISION_GROUP collision_group @ 0x1f: i8,
+            /// `+0x24`
+            SIZE_FIELD size_field @ 0x24: i16,
+            /// `+0x26`
+            COUNT count @ 0x26: i16,
+            /// `+0x28`
+            USER_DATA user_data @ 0x28: u32,
+            /// `+0x2c`
+            RADIUS radius @ 0x2c: f32,
+            /// `+0x34`
+            TRANSFORM_SIZE transform_size @ 0x34: i16,
+            /// `+0x36`
+            TRANSFORM_COUNT transform_count @ 0x36: i16,
+            /// `+0x40`
+            ROTATION_I rotation_i @ 0x40: [f32; 3],
+            /// `+0x4c`
+            W_ROTATION_I w_rotation_i @ 0x4c: f32,
+            /// `+0x50`
+            ROTATION_J rotation_j @ 0x50: [f32; 3],
+            /// `+0x5c`
+            W_ROTATION_J w_rotation_j @ 0x5c: f32,
+            /// `+0x60`
+            ROTATION_K rotation_k @ 0x60: [f32; 3],
+            /// `+0x6c`
+            W_ROTATION_K w_rotation_k @ 0x6c: f32,
+            /// `+0x70`
+            TRANSLATION translation @ 0x70: [f32; 3],
+            /// `+0x7c`
+            W_TRANSLATION w_translation @ 0x7c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Bitm` as guest memory holds it.
+        pub struct Bitm: 0x4c {
+            /// `+0x0`: Selects how the bitmap images are arranged.
+            TEXTURE_LAYOUT texture_layout @ 0x0: u16,
+            /// `+0x2`: Selects the encoding requested for the image data.
+            IMPORT_FORMAT import_format @ 0x2: u16,
+            /// `+0x4`: Identifies the intended use of the bitmap.
+            IMAGE_USAGE image_usage @ 0x4: u16,
+            /// `+0x6`: Stores switches for processing the source image.
+            PROCESSING_FLAGS processing_flags @ 0x6: u16,
+            /// `+0x8`: Controls how strongly detail fades across the mip chain.
+            DETAIL_FADE detail_fade @ 0x8: f32,
+            /// `+0xc`: Sets the sharpening strength for the bitmap.
+            SHARPENING sharpening @ 0xc: f32,
+            /// `+0x10`: Sets the height scale for a bump map.
+            BUMP_HEIGHT bump_height @ 0x10: f32,
+            /// `+0x14`: Selects the sheet size used to budget sprite storage.
+            SPRITE_SHEET_BUDGET sprite_sheet_budget @ 0x14: u16,
+            /// `+0x16`: Sets the number of sheets budgeted for sprites.
+            SPRITE_SHEET_COUNT sprite_sheet_count @ 0x16: i16,
+            /// `+0x18`: Gives the source plate width in pixels.
+            SOURCE_PLATE_WIDTH source_plate_width @ 0x18: i16,
+            /// `+0x1a`: Gives the source plate height in pixels.
+            SOURCE_PLATE_HEIGHT source_plate_height @ 0x1a: i16,
+            /// `+0x2c`: Sets the extent of the image blur filter.
+            BLUR_SIZE blur_size @ 0x2c: f32,
+            /// `+0x30`: Adjusts the bitmap alpha during processing.
+            ALPHA_BIAS alpha_bias @ 0x30: f32,
+            /// `+0x34`: Gives the mip count requested for the bitmap.
+            REQUESTED_MIPS requested_mips @ 0x34: i16,
+            /// `+0x36`: Selects the intended use of the sprite textures.
+            SPRITE_USAGE sprite_usage @ 0x36: u16,
+            /// `+0x38`: Sets the gap between packed sprites.
+            SPRITE_SPACING sprite_spacing @ 0x38: i16,
+            /// `+0x3a`: Selects an explicit storage format for the bitmap.
+            FORMAT_OVERRIDE format_override @ 0x3a: u16,
+            /// `+0x3c`: The element count of [`Self::SEQUENCES`].
+            SEQUENCES_COUNT sequences_count @ 0x3c: i32,
+            /// `+0x40`: The address of the first element ([`BitmSequences`], `BitmSequences::SIZE` apart)
+            SEQUENCES sequences @ 0x40: u32,
+            /// `+0x44`: The element count of [`Self::IMAGES`].
+            IMAGES_COUNT images_count @ 0x44: i32,
+            /// `+0x48`: The address of the first element ([`BitmImages`], `BitmImages::SIZE` apart)
+            IMAGES images @ 0x48: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `BitmImages` as guest memory holds it.
+        pub struct BitmImages: 0x74 {
+            /// `+0x0`
+            SIGNATURE signature @ 0x0: u32,
+            /// `+0x4`: Gives the width of the base mip level in pixels.
+            WIDTH width @ 0x4: u16,
+            /// `+0x6`: Gives the height of the base mip level in pixels.
+            HEIGHT height @ 0x6: u16,
+            /// `+0x8`: Counts slices in a volume image.
+            DEPTH depth @ 0x8: u8,
+            /// `+0xa`
+            KIND kind @ 0xa: u16,
+            /// `+0xc`
+            FORMAT format @ 0xc: u16,
+            /// `+0xe`
+            FLAGS flags @ 0xe: u16,
+            /// `+0x10`: Locates the registration point in the image.
+            REGISTRATION_PIXEL registration_pixel @ 0x10: [i16; 2],
+            /// `+0x14`: Counts the mip levels following the base level.
+            MIP_COUNT mip_count @ 0x14: u16,
+            /// `+0x16`: Adjusts the level of detail chosen for this image.
+            LOD_BIAS lod_bias @ 0x16: i8,
+            /// `+0x17`: Selects the cache usage for this image.
+            CACHE_POLICY cache_policy @ 0x17: u8,
+            /// `+0x18`: Gives the offset recorded for the pixel data.
+            PIXEL_OFFSET pixel_offset @ 0x18: i32,
+            /// `+0x1c`
+            LOD_0 lod_0 @ 0x1c: u32,
+            /// `+0x20`
+            LOD_1 lod_1 @ 0x20: u32,
+            /// `+0x24`
+            LOD_2 lod_2 @ 0x24: u32,
+            /// `+0x28`
+            CACHE_HANDLE_0 cache_handle_0 @ 0x28: i32,
+            /// `+0x2c`
+            CACHE_HANDLE_1 cache_handle_1 @ 0x2c: i32,
+            /// `+0x30`
+            CACHE_HANDLE_2 cache_handle_2 @ 0x30: i32,
+            /// `+0x34`
+            LOD_0_SIZE lod_0_size @ 0x34: u32,
+            /// `+0x4c`
+            OWN_TAG own_tag @ 0x4c: Datum,
+            /// `+0x60`: Gives the stored offset for the reduced-detail image.
+            REDUCED_IMAGE_OFFSET reduced_image_offset @ 0x60: i32,
+            /// `+0x64`: Gives the byte count for the reduced-detail image.
+            REDUCED_IMAGE_SIZE reduced_image_size @ 0x64: i32,
+            /// `+0x68`: Identifies the encoding of the reduced-detail image.
+            REDUCED_IMAGE_FORMAT reduced_image_format @ 0x68: u16,
+            /// `+0x6a`: Gives the reduced image width in pixels.
+            REDUCED_IMAGE_WIDTH reduced_image_width @ 0x6a: i16,
+            /// `+0x6c`: Gives the reduced image height in pixels.
+            REDUCED_IMAGE_HEIGHT reduced_image_height @ 0x6c: i16,
+            /// `+0x6e`: Gives the reduced image depth in slices.
+            REDUCED_IMAGE_DEPTH reduced_image_depth @ 0x6e: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `BitmSequences` as guest memory holds it.
+        pub struct BitmSequences: 0x3c {
+            /// `+0x20`: Indexes the first image belonging to the sequence.
+            FIRST_IMAGE first_image @ 0x20: i16,
+            /// `+0x22`: Counts the images belonging to the sequence.
+            IMAGE_COUNT image_count @ 0x22: i16,
+            /// `+0x34`: The element count of [`Self::SPRITES`].
+            SPRITES_COUNT sprites_count @ 0x34: i32,
+            /// `+0x38`: The address of the first element ([`BitmSequencesSprites`], `BitmSequencesSprites::SIZE` apart)
+            SPRITES sprites @ 0x38: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `BitmSequencesSprites` as guest memory holds it.
+        pub struct BitmSequencesSprites: 0x20 {
+            /// `+0x0`: Selects the image used by this sprite.
+            IMAGE_INDEX image_index @ 0x0: i16,
+            /// `+0x8`: Gives the left boundary of this sprite on its sheet.
+            LEFT_EDGE left_edge @ 0x8: f32,
+            /// `+0xc`: Gives the right boundary of this sprite on its sheet.
+            RIGHT_EDGE right_edge @ 0xc: f32,
+            /// `+0x10`: Gives the top boundary of this sprite on its sheet.
+            TOP_EDGE top_edge @ 0x10: f32,
+            /// `+0x14`: Gives the bottom boundary of this sprite on its sheet.
+            BOTTOM_EDGE bottom_edge @ 0x14: f32,
+            /// `+0x18`
+            REGISTRATION_POINT registration_point @ 0x18: [f32; 2],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::BlockResource`] as guest memory holds it.
+        pub struct BlockResource: 0x10 {
+            /// `+0x0`
+            KIND kind @ 0x0: u8,
+            /// `+0x4`
+            FIELD_OFFSET field_offset @ 0x4: u16,
+            /// `+0x6`
+            ELEMENT_SIZE element_size @ 0x6: u16,
+            /// `+0x8`
+            SIZE_FIELD size_field @ 0x8: u32,
+            /// `+0xc`
+            OFFSET offset @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Bsdt` as guest memory holds it.
+        pub struct Bsdt: 0x20 {
+            /// `+0x0`
+            MAXIMUM_VITALITY maximum_vitality @ 0x0: f32,
+            /// `+0x10`
+            SOUND sound @ 0x10: Datum,
+            /// `+0x14`: The element count of [`Self::PARTICLE_EFFECTS`].
+            PARTICLE_EFFECTS_COUNT particle_effects_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`BsdtParticleEffects`], `BsdtParticleEffects::SIZE` apart)
+            PARTICLE_EFFECTS particle_effects @ 0x18: u32,
+            /// `+0x1c`
+            PARTICLE_DENSITY particle_density @ 0x1c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `BsdtParticleEffects` as guest memory holds it.
+        pub struct BsdtParticleEffects: 0x38 {
+            /// `+0x4`
+            PARTICLE particle @ 0x4: Datum,
+            /// `+0x8`
+            LOCATION_INDEX location_index @ 0x8: i32,
+            /// `+0xc`
+            COORDINATE_SYSTEM coordinate_system @ 0xc: u16,
+            /// `+0xe`
+            ENVIRONMENT environment @ 0xe: u16,
+            /// `+0x10`
+            DISPOSITION disposition @ 0x10: u16,
+            /// `+0x12`
+            CAMERA_MODE camera_mode @ 0x12: u16,
+            /// `+0x14`
+            SORT_BIAS sort_bias @ 0x14: i16,
+            /// `+0x16`
+            FLAGS flags @ 0x16: u16,
+            /// `+0x18`
+            LOD_IN_DISTANCE lod_in_distance @ 0x18: f32,
+            /// `+0x1c`
+            LOD_FEATHER_IN_DELTA lod_feather_in_delta @ 0x1c: f32,
+            /// `+0x24`
+            LOD_OUT_DISTANCE lod_out_distance @ 0x24: f32,
+            /// `+0x28`
+            LOD_FEATHER_OUT_DELTA lod_feather_out_delta @ 0x28: f32,
+            /// `+0x30`: The element count of [`Self::EMITTERS`].
+            EMITTERS_COUNT emitters_count @ 0x30: i32,
+            /// `+0x34`: The address of the first element
+            EMITTERS emitters @ 0x34: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Crea` as guest memory holds it.
+        pub struct Crea: 0x180 {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            CREA_FLAGS crea_flags @ 0xbc: u32,
+            /// `+0xc0`
+            DEFAULT_TEAM default_team @ 0xc0: u16,
+            /// `+0xc2`
+            MOTION_SENSOR_BLIP_SIZE motion_sensor_blip_size @ 0xc2: u16,
+            /// `+0xc4`
+            TURNING_VELOCITY_MAXIMUM turning_velocity_maximum @ 0xc4: f32,
+            /// `+0xc8`
+            TURNING_ACCELERATION_MAXIMUM turning_acceleration_maximum @ 0xc8: f32,
+            /// `+0xcc`
+            CASUAL_TURNING_MODIFIER casual_turning_modifier @ 0xcc: f32,
+            /// `+0xd0`
+            AUTOAIM_WIDTH autoaim_width @ 0xd0: f32,
+            /// `+0xd4`
+            PHYSICS_FLAGS physics_flags @ 0xd4: u32,
+            /// `+0xd8`
+            HEIGHT_STANDING height_standing @ 0xd8: f32,
+            /// `+0xdc`
+            HEIGHT_CROUCHING height_crouching @ 0xdc: f32,
+            /// `+0xe0`
+            RADIUS radius @ 0xe0: f32,
+            /// `+0xe4`
+            MASS mass @ 0xe4: f32,
+            /// `+0xe8`
+            LIVING_GLOBAL_MATERIAL_NAME living_global_material_name @ 0xe8: u32,
+            /// `+0xec`
+            DEAD_GLOBAL_MATERIAL_NAME dead_global_material_name @ 0xec: u32,
+            /// `+0xf0`
+            LIVING_GLOBAL_MATERIAL_INDEX living_global_material_index @ 0xf0: i16,
+            /// `+0xf2`
+            DEAD_GLOBAL_MATERIAL_INDEX dead_global_material_index @ 0xf2: i16,
+            /// `+0xf4`: The element count of [`Self::DEAD_SPHERE_SHAPES`].
+            DEAD_SPHERE_SHAPES_COUNT dead_sphere_shapes_count @ 0xf4: i32,
+            /// `+0xf8`: The address of the first element
+            DEAD_SPHERE_SHAPES dead_sphere_shapes @ 0xf8: u32,
+            /// `+0xfc`: The element count of [`Self::PILL_SHAPES`].
+            PILL_SHAPES_COUNT pill_shapes_count @ 0xfc: i32,
+            /// `+0x100`: The address of the first element
+            PILL_SHAPES pill_shapes @ 0x100: u32,
+            /// `+0x104`: The element count of [`Self::SPHERE_SHAPES`].
+            SPHERE_SHAPES_COUNT sphere_shapes_count @ 0x104: i32,
+            /// `+0x108`: The address of the first element
+            SPHERE_SHAPES sphere_shapes @ 0x108: u32,
+            /// `+0x10c`
+            MAXIMUM_SLOPE_ANGLE maximum_slope_angle @ 0x10c: f32,
+            /// `+0x110`
+            DOWNHILL_FALLOFF_ANGLE downhill_falloff_angle @ 0x110: f32,
+            /// `+0x114`
+            DOWNHILL_CUTOFF_ANGLE downhill_cutoff_angle @ 0x114: f32,
+            /// `+0x118`
+            UPHILL_FALLOFF_ANGLE uphill_falloff_angle @ 0x118: f32,
+            /// `+0x11c`
+            UPHILL_CUTOFF_ANGLE uphill_cutoff_angle @ 0x11c: f32,
+            /// `+0x120`
+            DOWNHILL_VELOCITY_SCALE downhill_velocity_scale @ 0x120: f32,
+            /// `+0x124`
+            UPHILL_VELOCITY_SCALE uphill_velocity_scale @ 0x124: f32,
+            /// `+0x128`
+            COSINE_MAXIMUM_SLOPE_ANGLE cosine_maximum_slope_angle @ 0x128: f32,
+            /// `+0x12c`
+            NEGATIVE_SINE_DOWNHILL_FALLOFF_ANGLE negative_sine_downhill_falloff_angle @ 0x12c: f32,
+            /// `+0x130`
+            NEGATIVE_SINE_DOWNHILL_CUTOFF_ANGLE negative_sine_downhill_cutoff_angle @ 0x130: f32,
+            /// `+0x134`
+            SINE_UPHILL_FALLOFF_ANGLE sine_uphill_falloff_angle @ 0x134: f32,
+            /// `+0x138`
+            SINE_UPHILL_CUTOFF_ANGLE sine_uphill_cutoff_angle @ 0x138: f32,
+            /// `+0x13c`
+            BANK_ANGLE bank_angle @ 0x13c: f32,
+            /// `+0x140`
+            BANK_APPLY_TIME bank_apply_time @ 0x140: f32,
+            /// `+0x144`
+            BANK_DECAY_TIME bank_decay_time @ 0x144: f32,
+            /// `+0x148`
+            PITCH_RATIO pitch_ratio @ 0x148: f32,
+            /// `+0x14c`
+            MAXIMUM_VELOCITY maximum_velocity @ 0x14c: f32,
+            /// `+0x150`
+            MAXIMUM_SIDESTEP_VELOCITY maximum_sidestep_velocity @ 0x150: f32,
+            /// `+0x154`
+            ACCELERATION acceleration @ 0x154: f32,
+            /// `+0x158`
+            DECELERATION deceleration @ 0x158: f32,
+            /// `+0x15c`
+            ANGULAR_VELOCITY_MAXIMUM angular_velocity_maximum @ 0x15c: f32,
+            /// `+0x160`
+            ANGULAR_ACCELERATION_MAXIMUM angular_acceleration_maximum @ 0x160: f32,
+            /// `+0x164`
+            CROUCH_VELOCITY_MODIFIER crouch_velocity_modifier @ 0x164: f32,
+            /// `+0x16c`
+            IMPACT_DAMAGE impact_damage @ 0x16c: Datum,
+            /// `+0x174`
+            IMPACT_SHIELD_DAMAGE impact_shield_damage @ 0x174: Datum,
+            /// `+0x178`
+            DESTROY_AFTER_DEATH_TIME destroy_after_death_time @ 0x178: [f32; 2],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Deca` as guest memory holds it.
+        pub struct Deca: 0xac {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u16,
+            /// `+0x2`
+            KIND kind @ 0x2: u16,
+            /// `+0x4`
+            LAYER layer @ 0x4: u16,
+            /// `+0x6`
+            MAX_OVERLAPPING max_overlapping @ 0x6: u16,
+            /// `+0xc`
+            NEXT_DECAL next_decal @ 0xc: Datum,
+            /// `+0x10`
+            RADIUS radius @ 0x10: [f32; 2],
+            /// `+0x18`
+            RADIUS_OVERLAPPING_REJECTION radius_overlapping_rejection @ 0x18: f32,
+            /// `+0x1c`
+            COLOUR_LOWER colour_lower @ 0x1c: [f32; 3],
+            /// `+0x28`
+            COLOUR_UPPER colour_upper @ 0x28: [f32; 3],
+            /// `+0x34`
+            LIFETIME_BOUNDS lifetime_bounds @ 0x34: [f32; 2],
+            /// `+0x3c`
+            DECAY_TIME_BOUNDS decay_time_bounds @ 0x3c: [f32; 2],
+            /// `+0x8c`
+            BITMAP bitmap @ 0x8c: Datum,
+            /// `+0xa4`
+            MAXIMUM_SPRITE_EXTENT maximum_sprite_extent @ 0xa4: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Devi` as guest memory holds it.
+        pub struct Devi: 0x11c {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            DEVICE_FLAGS device_flags @ 0xbc: u32,
+            /// `+0xc0`
+            POWER_RATE power_rate @ 0xc0: f32,
+            /// `+0xc4`
+            POWER_ACCELERATION_RATE power_acceleration_rate @ 0xc4: f32,
+            /// `+0xc8`
+            POSITION_RATE position_rate @ 0xc8: f32,
+            /// `+0xcc`
+            POSITION_ACCELERATION_RATE position_acceleration_rate @ 0xcc: f32,
+            /// `+0xd0`
+            DEPOWERED_POSITION_RATE depowered_position_rate @ 0xd0: f32,
+            /// `+0xd4`
+            DEPOWERED_POSITION_ACCELERATION_RATE depowered_position_acceleration_rate @ 0xd4: f32,
+            /// `+0xd8`
+            LIGHTMAP_FLAGS lightmap_flags @ 0xd8: u16,
+            /// `+0xe0`
+            OPEN open @ 0xe0: Datum,
+            /// `+0xe8`
+            CLOSE close @ 0xe8: Datum,
+            /// `+0xf0`
+            OPENED opened @ 0xf0: Datum,
+            /// `+0xf8`
+            CLOSED closed @ 0xf8: Datum,
+            /// `+0x100`
+            DEPOWERED depowered @ 0x100: Datum,
+            /// `+0x108`
+            REPOWERED repowered @ 0x108: Datum,
+            /// `+0x10c`
+            DELAY_TIME delay_time @ 0x10c: f32,
+            /// `+0x114`
+            DELAY_EFFECT delay_effect @ 0x114: Datum,
+            /// `+0x118`
+            ACTIVATION_RADIUS activation_radius @ 0x118: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Effe` as guest memory holds it.
+        pub struct Effe: 0x30 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`
+            LOOP_START_EVENT loop_start_event @ 0x4: i16,
+            /// `+0x8`
+            DAMAGE_RADIUS damage_radius @ 0x8: f32,
+            /// `+0xc`: The element count of [`Self::LOCATIONS`].
+            LOCATIONS_COUNT locations_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element
+            LOCATIONS locations @ 0x10: u32,
+            /// `+0x14`: The element count of [`Self::EVENTS`].
+            EVENTS_COUNT events_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`EffeEvents`], `EffeEvents::SIZE` apart)
+            EVENTS events @ 0x18: u32,
+            /// `+0x20`
+            LOOPING_SOUND looping_sound @ 0x20: Datum,
+            /// `+0x24`
+            LOCATION_INDEX location_index @ 0x24: i16,
+            /// `+0x28`
+            ALWAYS_PLAY_DISTANCE always_play_distance @ 0x28: f32,
+            /// `+0x2c`
+            NEVER_PLAY_DISTANCE never_play_distance @ 0x2c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `EffeEvents` as guest memory holds it.
+        pub struct EffeEvents: 0x38 {
+            /// `+0x0`
+            ATTACHMENT_POPULATION attachment_population @ 0x0: u32,
+            /// `+0x4`
+            SKIP_FRACTION skip_fraction @ 0x4: f32,
+            /// `+0x8`
+            DELAY_BOUNDS delay_bounds @ 0x8: [f32; 2],
+            /// `+0x10`
+            DURATION_BOUNDS duration_bounds @ 0x10: [f32; 2],
+            /// `+0x18`: The element count of [`Self::PARTS`].
+            PARTS_COUNT parts_count @ 0x18: i32,
+            /// `+0x1c`: The address of the first element
+            PARTS parts @ 0x1c: u32,
+            /// `+0x20`: The element count of [`Self::BEAMS`].
+            BEAMS_COUNT beams_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element
+            BEAMS beams @ 0x24: u32,
+            /// `+0x28`: The element count of [`Self::ACCELERATIONS`].
+            ACCELERATIONS_COUNT accelerations_count @ 0x28: i32,
+            /// `+0x2c`: The address of the first element
+            ACCELERATIONS accelerations @ 0x2c: u32,
+            /// `+0x30`: The element count of [`Self::PARTICLE_SYSTEMS`].
+            PARTICLE_SYSTEMS_COUNT particle_systems_count @ 0x30: i32,
+            /// `+0x34`: The address of the first element ([`EffeEventsParticleSystems`], `EffeEventsParticleSystems::SIZE` apart)
+            PARTICLE_SYSTEMS particle_systems @ 0x34: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `EffeEventsParticleSystems` as guest memory holds it.
+        pub struct EffeEventsParticleSystems: 0x38 {
+            /// `+0x4`
+            PARTICLE particle @ 0x4: Datum,
+            /// `+0x8`
+            LOCATION location @ 0x8: i32,
+            /// `+0xc`
+            COORDINATE_SYSTEM coordinate_system @ 0xc: u16,
+            /// `+0xe`
+            ENVIRONMENT environment @ 0xe: u16,
+            /// `+0x10`
+            DISPOSITION disposition @ 0x10: u16,
+            /// `+0x12`
+            CAMERA_MODE camera_mode @ 0x12: u16,
+            /// `+0x14`
+            SORT_BIAS sort_bias @ 0x14: i16,
+            /// `+0x16`
+            FLAGS flags @ 0x16: u16,
+            /// `+0x18`
+            FADE fade @ 0x18: [f32; 3],
+            /// `+0x24`
+            LOD lod @ 0x24: [f32; 3],
+            /// `+0x30`: The element count of [`Self::EMITTERS`].
+            EMITTERS_COUNT emitters_count @ 0x30: i32,
+            /// `+0x34`: The address of the first element ([`EffeEventsParticleSystemsEmitters`], `EffeEventsParticleSystemsEmitters::SIZE` apart)
+            EMITTERS emitters @ 0x34: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `EffeEventsParticleSystemsEmitters` as guest memory holds it.
+        pub struct EffeEventsParticleSystemsEmitters: 0xb8 {
+            /// `+0x4`
+            MOVEMENT movement @ 0x4: Datum,
+            /// `+0x8`
+            SPAWN_RATE_INPUT spawn_rate_input @ 0x8: i16,
+            /// `+0xa`
+            SPAWN_RATE_RANGE_INPUT spawn_rate_range_input @ 0xa: i16,
+            /// `+0xc`
+            SPAWN_RATE_OUTPUT_MODIFIER spawn_rate_output_modifier @ 0xc: u16,
+            /// `+0xe`
+            SPAWN_RATE_MODIFIER_INPUT spawn_rate_modifier_input @ 0xe: i16,
+            /// `+0x10`: Byte length of [`Self::FUNCTION`].
+            SPAWN_RATE_FUNCTION_SIZE spawn_rate_function_size @ 0x10: u32,
+            /// `+0x14`
+            SPAWN_RATE_FUNCTION spawn_rate_function @ 0x14: u32,
+            /// `+0x18`
+            LIFESPAN_INPUT lifespan_input @ 0x18: i16,
+            /// `+0x1a`
+            LIFESPAN_RANGE_INPUT lifespan_range_input @ 0x1a: i16,
+            /// `+0x1c`
+            LIFESPAN_OUTPUT_MODIFIER lifespan_output_modifier @ 0x1c: u16,
+            /// `+0x1e`
+            LIFESPAN_MODIFIER_INPUT lifespan_modifier_input @ 0x1e: i16,
+            /// `+0x20`: Byte length of [`Self::FUNCTION`].
+            LIFESPAN_FUNCTION_SIZE lifespan_function_size @ 0x20: u32,
+            /// `+0x24`
+            LIFESPAN_FUNCTION lifespan_function @ 0x24: u32,
+            /// `+0x28`
+            INITIAL_SPEED_INPUT initial_speed_input @ 0x28: i16,
+            /// `+0x2a`
+            INITIAL_SPEED_RANGE_INPUT initial_speed_range_input @ 0x2a: i16,
+            /// `+0x2c`
+            INITIAL_SPEED_OUTPUT_MODIFIER initial_speed_output_modifier @ 0x2c: u16,
+            /// `+0x2e`
+            INITIAL_SPEED_MODIFIER_INPUT initial_speed_modifier_input @ 0x2e: i16,
+            /// `+0x30`: Byte length of [`Self::FUNCTION`].
+            INITIAL_SPEED_FUNCTION_SIZE initial_speed_function_size @ 0x30: u32,
+            /// `+0x34`
+            INITIAL_SPEED_FUNCTION initial_speed_function @ 0x34: u32,
+            /// `+0x38`
+            SPIN_RATE_INPUT spin_rate_input @ 0x38: i16,
+            /// `+0x3a`
+            SPIN_RATE_RANGE_INPUT spin_rate_range_input @ 0x3a: i16,
+            /// `+0x3c`
+            SPIN_RATE_OUTPUT_MODIFIER spin_rate_output_modifier @ 0x3c: u16,
+            /// `+0x3e`
+            SPIN_RATE_MODIFIER_INPUT spin_rate_modifier_input @ 0x3e: i16,
+            /// `+0x40`: Byte length of [`Self::FUNCTION`].
+            SPIN_RATE_FUNCTION_SIZE spin_rate_function_size @ 0x40: u32,
+            /// `+0x44`
+            SPIN_RATE_FUNCTION spin_rate_function @ 0x44: u32,
+            /// `+0x48`
+            PARTICLE_SIZE_INPUT particle_size_input @ 0x48: i16,
+            /// `+0x4a`
+            PARTICLE_SIZE_RANGE_INPUT particle_size_range_input @ 0x4a: i16,
+            /// `+0x4c`
+            PARTICLE_SIZE_OUTPUT_MODIFIER particle_size_output_modifier @ 0x4c: u16,
+            /// `+0x4e`
+            PARTICLE_SIZE_MODIFIER_INPUT particle_size_modifier_input @ 0x4e: i16,
+            /// `+0x50`: Byte length of [`Self::FUNCTION`].
+            PARTICLE_SIZE_FUNCTION_SIZE particle_size_function_size @ 0x50: u32,
+            /// `+0x54`
+            PARTICLE_SIZE_FUNCTION particle_size_function @ 0x54: u32,
+            /// `+0x58`
+            PARTICLE_TINT_INPUT particle_tint_input @ 0x58: i16,
+            /// `+0x5a`
+            PARTICLE_TINT_RANGE_INPUT particle_tint_range_input @ 0x5a: i16,
+            /// `+0x5c`
+            PARTICLE_TINT_OUTPUT_MODIFIER particle_tint_output_modifier @ 0x5c: u16,
+            /// `+0x5e`
+            PARTICLE_TINT_MODIFIER_INPUT particle_tint_modifier_input @ 0x5e: i16,
+            /// `+0x60`: Byte length of [`Self::FUNCTION`].
+            PARTICLE_TINT_FUNCTION_SIZE particle_tint_function_size @ 0x60: u32,
+            /// `+0x64`
+            PARTICLE_TINT_FUNCTION particle_tint_function @ 0x64: u32,
+            /// `+0x68`
+            PARTICLE_ALPHA_INPUT particle_alpha_input @ 0x68: i16,
+            /// `+0x6a`
+            PARTICLE_ALPHA_RANGE_INPUT particle_alpha_range_input @ 0x6a: i16,
+            /// `+0x6c`
+            PARTICLE_ALPHA_OUTPUT_MODIFIER particle_alpha_output_modifier @ 0x6c: u16,
+            /// `+0x6e`
+            PARTICLE_ALPHA_MODIFIER_INPUT particle_alpha_modifier_input @ 0x6e: i16,
+            /// `+0x70`: Byte length of [`Self::FUNCTION`].
+            PARTICLE_ALPHA_FUNCTION_SIZE particle_alpha_function_size @ 0x70: u32,
+            /// `+0x74`
+            PARTICLE_ALPHA_FUNCTION particle_alpha_function @ 0x74: u32,
+            /// `+0x78`
+            EMISSION_SHAPE emission_shape @ 0x78: u32,
+            /// `+0x7c`
+            SHAPE_INPUT_INPUT shape_input_input @ 0x7c: i16,
+            /// `+0x7e`
+            SHAPE_INPUT_RANGE_INPUT shape_input_range_input @ 0x7e: i16,
+            /// `+0x80`
+            SHAPE_INPUT_OUTPUT_MODIFIER shape_input_output_modifier @ 0x80: u16,
+            /// `+0x82`
+            SHAPE_INPUT_MODIFIER_INPUT shape_input_modifier_input @ 0x82: i16,
+            /// `+0x84`: Byte length of [`Self::FUNCTION`].
+            SHAPE_INPUT_FUNCTION_SIZE shape_input_function_size @ 0x84: u32,
+            /// `+0x88`
+            SHAPE_INPUT_FUNCTION shape_input_function @ 0x88: u32,
+            /// `+0x8c`
+            VELOCITY_INPUT_INPUT velocity_input_input @ 0x8c: i16,
+            /// `+0x8e`
+            VELOCITY_INPUT_RANGE_INPUT velocity_input_range_input @ 0x8e: i16,
+            /// `+0x90`
+            VELOCITY_INPUT_OUTPUT_MODIFIER velocity_input_output_modifier @ 0x90: u16,
+            /// `+0x92`
+            VELOCITY_INPUT_MODIFIER_INPUT velocity_input_modifier_input @ 0x92: i16,
+            /// `+0x94`: Byte length of [`Self::FUNCTION`].
+            VELOCITY_INPUT_FUNCTION_SIZE velocity_input_function_size @ 0x94: u32,
+            /// `+0x98`
+            VELOCITY_INPUT_FUNCTION velocity_input_function @ 0x98: u32,
+            /// `+0x9c`
+            TRANSLATIONAL_OFFSET translational_offset @ 0x9c: [f32; 3],
+            /// `+0xa8`
+            RELATIVE_DIRECTION relative_direction @ 0xa8: [f32; 2],
+            /// `+0xb0`
+            PROPERTY_EVALUATION_MASK property_evaluation_mask @ 0xb0: u32,
+            /// `+0xb4`
+            INPUT_MASK input_mask @ 0xb4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Eqip`] as guest memory holds it.
+        pub struct Eqip: 0x13c {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            ITEM_FLAGS item_flags @ 0xbc: u32,
+            /// `+0xc0`
+            OLD_MESSAGE_INDEX old_message_index @ 0xc0: i16,
+            /// `+0xc2`
+            SORT_ORDER sort_order @ 0xc2: i16,
+            /// `+0xc4`
+            MULTIPLAYER_ON_GROUND_SCALE multiplayer_on_ground_scale @ 0xc4: f32,
+            /// `+0xc8`
+            CAMPAIGN_ON_GROUND_SCALE campaign_on_ground_scale @ 0xc8: f32,
+            /// `+0xcc`
+            PICKUP_MESSAGE pickup_message @ 0xcc: u32,
+            /// `+0xd0`
+            SWAP_MESSAGE swap_message @ 0xd0: u32,
+            /// `+0xd4`
+            PICKUP_OR_DUAL_WIELD_MESSAGE pickup_or_dual_wield_message @ 0xd4: u32,
+            /// `+0xd8`
+            SWAP_OR_DUAL_WIELD_MESSAGE swap_or_dual_wield_message @ 0xd8: u32,
+            /// `+0xdc`
+            DUAL_WIELD_ONLY_MESSAGE dual_wield_only_message @ 0xdc: u32,
+            /// `+0xe0`
+            PICKED_UP_MESSAGE picked_up_message @ 0xe0: u32,
+            /// `+0xe4`
+            SINGULAR_QUANTITY_MESSAGE singular_quantity_message @ 0xe4: u32,
+            /// `+0xe8`
+            PLURAL_QUANTITY_MESSAGE plural_quantity_message @ 0xe8: u32,
+            /// `+0xec`
+            SWITCH_TO_MESSAGE switch_to_message @ 0xec: u32,
+            /// `+0xf0`
+            SWITCH_TO_FROM_AI_MESSAGE switch_to_from_ai_message @ 0xf0: u32,
+            /// `+0xf8`
+            ITEM_MATERIAL_EFFECTS item_material_effects @ 0xf8: Datum,
+            /// `+0x100`
+            COLLISION_SOUND collision_sound @ 0x100: Datum,
+            /// `+0x104`: The element count of [`Self::PREDICTED_BITMAPS`].
+            PREDICTED_BITMAPS_COUNT predicted_bitmaps_count @ 0x104: i32,
+            /// `+0x108`: The address of the first element ([`ItemPredictedBitmaps`], `ItemPredictedBitmaps::SIZE` apart)
+            PREDICTED_BITMAPS predicted_bitmaps @ 0x108: u32,
+            /// `+0x110`
+            DETONATION_DAMAGE_EFFECT detonation_damage_effect @ 0x110: Datum,
+            /// `+0x114`
+            DETONATION_DELAY detonation_delay @ 0x114: [f32; 2],
+            /// `+0x120`
+            DETONATING_EFFECT detonating_effect @ 0x120: Datum,
+            /// `+0x128`
+            DETONATION_EFFECT detonation_effect @ 0x128: Datum,
+            /// `+0x12c`
+            POWERUP_TYPE powerup_type @ 0x12c: i16,
+            /// `+0x12e`
+            GRENADE_TYPE grenade_type @ 0x12e: i16,
+            /// `+0x130`
+            POWERUP_TIME powerup_time @ 0x130: f32,
+            /// `+0x138`
+            PICKUP_SOUND pickup_sound @ 0x138: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Fpch` as guest memory holds it.
+        pub struct Fpch: 0x50 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u16,
+            /// `+0x4`
+            ROTATION_MULTIPLIER rotation_multiplier @ 0x4: f32,
+            /// `+0x8`
+            STRAFING_MULTIPLIER strafing_multiplier @ 0x8: f32,
+            /// `+0xc`
+            ZOOM_MULTIPLIER zoom_multiplier @ 0xc: f32,
+            /// `+0x10`
+            NOISE_MAP_SCALE noise_map_scale @ 0x10: f32,
+            /// `+0x18`
+            BITMAP bitmap @ 0x18: Datum,
+            /// `+0x1c`
+            NOISE_VERTICAL_SCALE_FORWARD noise_vertical_scale_forward @ 0x1c: f32,
+            /// `+0x20`
+            NOISE_VERTICAL_SCALE_UP noise_vertical_scale_up @ 0x20: f32,
+            /// `+0x24`
+            NOISE_OPACITY_SCALE_UP noise_opacity_scale_up @ 0x24: f32,
+            /// `+0x28`
+            ANIMATION_PERIOD animation_period @ 0x28: f32,
+            /// `+0x2c`
+            WIND_VELOCITY wind_velocity @ 0x2c: [f32; 2],
+            /// `+0x34`
+            WIND_PERIOD wind_period @ 0x34: [f32; 2],
+            /// `+0x3c`
+            WIND_ACCELERATION_WEIGHT wind_acceleration_weight @ 0x3c: f32,
+            /// `+0x40`
+            WIND_PERPENDICULAR_WEIGHT wind_perpendicular_weight @ 0x40: f32,
+            /// `+0x44`
+            WIND_CONSTANT_VELOCITY wind_constant_velocity @ 0x44: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Hlmt`] as guest memory holds it.
+        pub struct Hlmt: 0xfc {
+            /// `+0x4`
+            RENDER_MODEL render_model @ 0x4: Datum,
+            /// `+0xc`
+            COLLISION_MODEL collision_model @ 0xc: Datum,
+            /// `+0x10`
+            ANIMATION_GROUP animation_group @ 0x10: u32,
+            /// `+0x14`
+            ANIMATION animation @ 0x14: Datum,
+            /// `+0x1c`
+            PHYSICS physics @ 0x1c: Datum,
+            /// `+0x24`
+            PHYSICS_MODEL physics_model @ 0x24: Datum,
+            /// `+0x28`
+            DISAPPEAR_DISTANCE disappear_distance @ 0x28: f32,
+            /// `+0x2c`
+            BEGIN_FADE_DISTANCE begin_fade_distance @ 0x2c: f32,
+            /// `+0x34`
+            LOD_DISTANCES lod_distances @ 0x34: [f32; 5],
+            /// `+0x4c`
+            LOD_COUNT lod_count @ 0x4c: u16,
+            /// `+0x50`: The element count of [`Self::VARIANTS`].
+            VARIANTS_COUNT variants_count @ 0x50: i32,
+            /// `+0x54`: The address of the first element ([`HlmtVariants`], `HlmtVariants::SIZE` apart)
+            VARIANTS variants @ 0x54: u32,
+            /// `+0x58`: The element count of [`Self::MATERIALS`].
+            MATERIALS_COUNT materials_count @ 0x58: i32,
+            /// `+0x5c`: The address of the first element ([`HlmtMaterials`], `HlmtMaterials::SIZE` apart)
+            MATERIALS materials @ 0x5c: u32,
+            /// `+0x60`: The element count of [`Self::NEW_DAMAGE_INFO`].
+            NEW_DAMAGE_INFO_COUNT new_damage_info_count @ 0x60: i32,
+            /// `+0x64`: The address of the first element ([`HlmtNewDamageInfo`], `HlmtNewDamageInfo::SIZE` apart)
+            NEW_DAMAGE_INFO new_damage_info @ 0x64: u32,
+            /// `+0x68`: The element count of [`Self::TARGETS`].
+            TARGETS_COUNT targets_count @ 0x68: i32,
+            /// `+0x6c`: The address of the first element ([`HlmtTargets`], `HlmtTargets::SIZE` apart)
+            TARGETS targets @ 0x6c: u32,
+            /// `+0x70`: The element count of [`Self::REGIONS`].
+            REGIONS_COUNT regions_count @ 0x70: i32,
+            /// `+0x74`: The address of the first element ([`HlmtRegions`], `HlmtRegions::SIZE` apart)
+            REGIONS regions @ 0x74: u32,
+            /// `+0x78`: The element count of [`Self::NODES`].
+            NODES_COUNT nodes_count @ 0x78: i32,
+            /// `+0x7c`: The address of the first element ([`HlmtNodes`], `HlmtNodes::SIZE` apart)
+            NODES nodes @ 0x7c: u32,
+            /// `+0x80`
+            H1_DIALOGUE_FLAGS h1_dialogue_flags @ 0x80: u32,
+            /// `+0x84`: The element count of [`Self::MODEL_OBJECT_DATA`].
+            MODEL_OBJECT_DATA_COUNT model_object_data_count @ 0x84: i32,
+            /// `+0x88`: The address of the first element ([`HlmtModelObjectData`], `HlmtModelObjectData::SIZE` apart)
+            MODEL_OBJECT_DATA model_object_data @ 0x88: u32,
+            /// `+0x90`
+            DEFAULT_DIALOGUE default_dialogue @ 0x90: Datum,
+            /// `+0x98`
+            ACTIVE_CAMO_SHADER active_camo_shader @ 0x98: Datum,
+            /// `+0x9c`: The element count of [`Self::H1_DIALOGUE_REGIONS`].
+            H1_DIALOGUE_REGIONS_COUNT h1_dialogue_regions_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`HlmtH1DialogueRegions`], `HlmtH1DialogueRegions::SIZE` apart)
+            H1_DIALOGUE_REGIONS h1_dialogue_regions @ 0xa0: u32,
+            /// `+0xa4`
+            RENDER_ONLY_NODE_FLAGS_1 render_only_node_flags_1 @ 0xa4: u32,
+            /// `+0xa8`
+            RENDER_ONLY_NODE_FLAGS_2 render_only_node_flags_2 @ 0xa8: u32,
+            /// `+0xac`
+            RENDER_ONLY_NODE_FLAGS_3 render_only_node_flags_3 @ 0xac: u32,
+            /// `+0xc4`
+            RENDER_ONLY_SECTION_FLAGS_1 render_only_section_flags_1 @ 0xc4: u32,
+            /// `+0xc8`
+            RENDER_ONLY_SECTION_FLAGS_2 render_only_section_flags_2 @ 0xc8: u32,
+            /// `+0xcc`
+            RENDER_ONLY_SECTION_FLAGS_3 render_only_section_flags_3 @ 0xcc: u32,
+            /// `+0xf4`
+            HOLOGRAM_SHADER hologram_shader @ 0xf4: Datum,
+            /// `+0xf8`
+            HOLOGRAM_CONTROL_FUNCTION hologram_control_function @ 0xf8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtH1DialogueRegions`] as guest memory holds it.
+        pub struct HlmtH1DialogueRegions: 0x8 {
+            /// `+0x0`
+            THRESHOLD threshold @ 0x0: f32,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtMaterials`] as guest memory holds it.
+        pub struct HlmtMaterials: 0x14 {
+            /// `+0x0`
+            MATERIAL_NAME material_name @ 0x0: u32,
+            /// `+0x4`
+            MATERIAL_TYPE material_type @ 0x4: u16,
+            /// `+0x6`
+            DAMAGE_SECTION damage_section @ 0x6: i16,
+            /// `+0x8`
+            COLLISION_GLOBAL_MATERIAL_INDEX collision_global_material_index @ 0x8: i16,
+            /// `+0xa`
+            DAMAGE_GLOBAL_MATERIAL_INDEX damage_global_material_index @ 0xa: i16,
+            /// `+0xc`
+            GLOBAL_MATERIAL_NAME global_material_name @ 0xc: u32,
+            /// `+0x10`
+            GLOBAL_MATERIAL_INDEX global_material_index @ 0x10: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtModelObjectData`] as guest memory holds it.
+        pub struct HlmtModelObjectData: 0x14 {
+            /// `+0x0`
+            KIND kind @ 0x0: u16,
+            /// `+0x4`
+            OFFSET offset @ 0x4: [f32; 3],
+            /// `+0x10`
+            RADIUS radius @ 0x10: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtNewDamageInfo`] as guest memory holds it.
+        pub struct HlmtNewDamageInfo: 0xf8 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`
+            INDIRECT_GLOBAL_MATERIAL_NAME indirect_global_material_name @ 0x4: u32,
+            /// `+0x8`
+            INDIRECT_DAMAGE_SECTION_INDEX indirect_damage_section_index @ 0x8: i16,
+            /// `+0x10`
+            COLLISION_DAMAGE_REPORTING_TYPE collision_damage_reporting_type @ 0x10: u8,
+            /// `+0x11`
+            RESPONSE_DAMAGE_REPORTING_TYPE response_damage_reporting_type @ 0x11: u8,
+            /// `+0x28`
+            MAXIMUM_VITALITY maximum_vitality @ 0x28: f32,
+            /// `+0x2c`
+            MINIMUM_STUN_DAMAGE minimum_stun_damage @ 0x2c: f32,
+            /// `+0x30`
+            STUN_TIME stun_time @ 0x30: f32,
+            /// `+0x34`
+            RECHARGE_TIME recharge_time @ 0x34: f32,
+            /// `+0x38`
+            RECHARGE_FRACTION recharge_fraction @ 0x38: f32,
+            /// `+0x80`
+            SHIELD_DAMAGED_FIRST_PERSON_SHADER shield_damaged_first_person_shader @ 0x80: Datum,
+            /// `+0x88`
+            SHIELD_DAMAGED_SHADER shield_damaged_shader @ 0x88: Datum,
+            /// `+0x8c`
+            MAXIMUM_SHIELD_VITALITY maximum_shield_vitality @ 0x8c: f32,
+            /// `+0x90`
+            SHIELD_GLOBAL_MATERIAL_NAME shield_global_material_name @ 0x90: u32,
+            /// `+0x94`
+            SHIELD_MINIMUM_STUN_DAMAGE shield_minimum_stun_damage @ 0x94: f32,
+            /// `+0x98`
+            SHIELD_STUN_TIME shield_stun_time @ 0x98: f32,
+            /// `+0x9c`
+            SHIELD_RECHARGE_TIME shield_recharge_time @ 0x9c: f32,
+            /// `+0xa0`
+            SHIELD_DAMAGED_THRESHOLD shield_damaged_threshold @ 0xa0: f32,
+            /// `+0xa8`
+            SHIELD_DAMAGED_EFFECT shield_damaged_effect @ 0xa8: Datum,
+            /// `+0xb0`
+            SHIELD_DEPLETED_EFFECT shield_depleted_effect @ 0xb0: Datum,
+            /// `+0xb8`
+            SHIELD_RECHARGING_EFFECT shield_recharging_effect @ 0xb8: Datum,
+            /// `+0xbc`: The element count of [`Self::DAMAGE_SECTIONS`].
+            DAMAGE_SECTIONS_COUNT damage_sections_count @ 0xbc: i32,
+            /// `+0xc0`: The address of the first element ([`HlmtNewDamageInfoDamageSections`], `HlmtNewDamageInfoDamageSections::SIZE` apart)
+            DAMAGE_SECTIONS damage_sections @ 0xc0: u32,
+            /// `+0xc4`: The element count of [`Self::NODES`].
+            NODES_COUNT nodes_count @ 0xc4: i32,
+            /// `+0xc8`: The address of the first element ([`HlmtNewDamageInfoNodes`], `HlmtNewDamageInfoNodes::SIZE` apart)
+            NODES nodes @ 0xc8: u32,
+            /// `+0xcc`
+            SHIELD_GLOBAL_MATERIAL_INDEX shield_global_material_index @ 0xcc: i16,
+            /// `+0xce`
+            INDIRECT_GLOBAL_MATERIAL_INDEX indirect_global_material_index @ 0xce: i16,
+            /// `+0xd0`
+            SHIELD_RECHARGE_VELOCITY shield_recharge_velocity @ 0xd0: f32,
+            /// `+0xd4`
+            HEALTH_RECHARGE_VELOCITY health_recharge_velocity @ 0xd4: f32,
+            /// `+0xd8`: The element count of [`Self::DAMAGE_SEATS`].
+            DAMAGE_SEATS_COUNT damage_seats_count @ 0xd8: i32,
+            /// `+0xdc`: The address of the first element ([`HlmtNewDamageInfoDamageSeats`], `HlmtNewDamageInfoDamageSeats::SIZE` apart)
+            DAMAGE_SEATS damage_seats @ 0xdc: u32,
+            /// `+0xe0`: The element count of [`Self::DAMAGE_CONSTRAINTS`].
+            DAMAGE_CONSTRAINTS_COUNT damage_constraints_count @ 0xe0: i32,
+            /// `+0xe4`: The address of the first element ([`HlmtNewDamageInfoDamageConstraints`], `HlmtNewDamageInfoDamageConstraints::SIZE` apart)
+            DAMAGE_CONSTRAINTS damage_constraints @ 0xe4: u32,
+            /// `+0xec`
+            OVERSHIELD_FIRST_PERSON_SHADER overshield_first_person_shader @ 0xec: Datum,
+            /// `+0xf4`
+            OVERSHIELD_SHADER overshield_shader @ 0xf4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtNewDamageInfoDamageConstraints`] as guest memory holds it.
+        pub struct HlmtNewDamageInfoDamageConstraints: 0x14 {
+            /// `+0x0`
+            PHYSICS_MODEL_CONSTRAINT_NAME physics_model_constraint_name @ 0x0: u32,
+            /// `+0x4`
+            DAMAGE_CONSTRAINT_NAME damage_constraint_name @ 0x4: u32,
+            /// `+0x8`
+            DAMAGE_CONSTRAINT_GROUP_NAME damage_constraint_group_name @ 0x8: u32,
+            /// `+0xc`
+            GROUP_PROBABILITY_SCALE group_probability_scale @ 0xc: f32,
+            /// `+0x10`
+            CONSTRAINT_TYPE constraint_type @ 0x10: u16,
+            /// `+0x12`
+            CONSTRAINT_INDEX constraint_index @ 0x12: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtNewDamageInfoDamageSeats`] as guest memory holds it.
+        pub struct HlmtNewDamageInfoDamageSeats: 0x14 {
+            /// `+0x0`
+            SEAT_LABEL seat_label @ 0x0: u32,
+            /// `+0x4`
+            DIRECT_DAMAGE_SCALE direct_damage_scale @ 0x4: f32,
+            /// `+0x8`
+            DAMAGE_TRANSFER_FALL_OFF_RADIUS damage_transfer_fall_off_radius @ 0x8: f32,
+            /// `+0xc`
+            MAXIMUM_TRANSFER_DAMAGE_SCALE maximum_transfer_damage_scale @ 0xc: f32,
+            /// `+0x10`
+            MINIMUM_TRANSFER_DAMAGE_SCALE minimum_transfer_damage_scale @ 0x10: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtNewDamageInfoDamageSections`] as guest memory holds it.
+        pub struct HlmtNewDamageInfoDamageSections: 0x38 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u32,
+            /// `+0x8`
+            VITALITY_PERCENTAGE vitality_percentage @ 0x8: f32,
+            /// `+0xc`: The element count of [`Self::INSTANT_RESPONSES`].
+            INSTANT_RESPONSES_COUNT instant_responses_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element ([`HlmtNewDamageInfoDamageSectionsInstantResponses`], `HlmtNewDamageInfoDamageSectionsInstantResponses::SIZE` apart)
+            INSTANT_RESPONSES instant_responses @ 0x10: u32,
+            /// `+0x24`
+            STUN_TIME stun_time @ 0x24: f32,
+            /// `+0x28`
+            RECHARGE_TIME recharge_time @ 0x28: f32,
+            /// `+0x2c`
+            RUNTIME_RECHARGE_VELOCITY runtime_recharge_velocity @ 0x2c: f32,
+            /// `+0x30`
+            RESURRECTION_RESTORED_REGION_NAME resurrection_restored_region_name @ 0x30: u32,
+            /// `+0x34`
+            RESURRECTION_REGION_RUNTIME_INDEX resurrection_region_runtime_index @ 0x34: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtNewDamageInfoDamageSectionsInstantResponses`] as guest memory holds it.
+        pub struct HlmtNewDamageInfoDamageSectionsInstantResponses: 0x50 {
+            /// `+0x0`
+            RESPONSE_TYPE response_type @ 0x0: u16,
+            /// `+0x2`
+            CONSTRAINT_DAMAGE_TYPE constraint_damage_type @ 0x2: u16,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u32,
+            /// `+0x8`
+            DAMAGE_THRESHOLD damage_threshold @ 0x8: f32,
+            /// `+0x10`
+            TRANSITION_EFFECT transition_effect @ 0x10: Datum,
+            /// `+0x18`
+            TRANSITION_DAMAGE_EFFECT transition_damage_effect @ 0x18: Datum,
+            /// `+0x1c`
+            REGION region @ 0x1c: u32,
+            /// `+0x20`
+            NEW_STATE new_state @ 0x20: u16,
+            /// `+0x22`
+            RUNTIME_REGION_INDEX runtime_region_index @ 0x22: i16,
+            /// `+0x24`
+            EFFECT_MARKER_NAME effect_marker_name @ 0x24: u32,
+            /// `+0x28`
+            DAMAGE_EFFECT_MARKER_NAME damage_effect_marker_name @ 0x28: u32,
+            /// `+0x2c`
+            RESPONSE_DELAY response_delay @ 0x2c: f32,
+            /// `+0x34`
+            DELAY_EFFECT delay_effect @ 0x34: Datum,
+            /// `+0x38`
+            DELAY_EFFECT_MARKER_NAME delay_effect_marker_name @ 0x38: u32,
+            /// `+0x3c`
+            CONSTRAINT_GROUP_NAME constraint_group_name @ 0x3c: u32,
+            /// `+0x40`
+            EJECTING_SEAT_LABEL ejecting_seat_label @ 0x40: u32,
+            /// `+0x44`
+            SKIP_FRACTION skip_fraction @ 0x44: f32,
+            /// `+0x48`
+            DESTROYED_CHILD_OBJECT_MARKER_NAME destroyed_child_object_marker_name @ 0x48: u32,
+            /// `+0x4c`
+            TOTAL_DAMAGE_THRESHOLD total_damage_threshold @ 0x4c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtNewDamageInfoNodes`] as guest memory holds it.
+        pub struct HlmtNewDamageInfoNodes: 0x10 {
+            /// `+0x0`
+            RUNTIME_DAMAGE_PART runtime_damage_part @ 0x0: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtNodes`] as guest memory holds it.
+        pub struct HlmtNodes: 0x5c {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            PARENT_INDEX parent_index @ 0x4: i16,
+            /// `+0x6`
+            FIRST_CHILD_INDEX first_child_index @ 0x6: i16,
+            /// `+0x8`
+            NEXT_SIBLING_INDEX next_sibling_index @ 0x8: i16,
+            /// `+0xc`
+            TRANSLATION translation @ 0xc: [f32; 3],
+            /// `+0x18`
+            ORIENTATION orientation @ 0x18: [f32; 4],
+            /// `+0x28`
+            DEFAULT_SCALE default_scale @ 0x28: f32,
+            /// `+0x2c`
+            INVERSE_FORWARD inverse_forward @ 0x2c: [f32; 3],
+            /// `+0x38`
+            INVERSE_LEFT inverse_left @ 0x38: [f32; 3],
+            /// `+0x44`
+            INVERSE_UP inverse_up @ 0x44: [f32; 3],
+            /// `+0x50`
+            INVERSE_POSITION inverse_position @ 0x50: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtRegions`] as guest memory holds it.
+        pub struct HlmtRegions: 0x10 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            COLLISION_REGION collision_region @ 0x4: i8,
+            /// `+0x5`
+            PHYSICS_REGION physics_region @ 0x5: i8,
+            /// `+0x8`: The element count of [`Self::PERMUTATIONS`].
+            PERMUTATIONS_COUNT permutations_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element ([`HlmtRegionsPermutations`], `HlmtRegionsPermutations::SIZE` apart)
+            PERMUTATIONS permutations @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtRegionsPermutations`] as guest memory holds it.
+        pub struct HlmtRegionsPermutations: 0x8 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u8,
+            /// `+0x5`
+            COLLISION_PERMUTATION collision_permutation @ 0x5: i8,
+            /// `+0x6`
+            PHYSICS_PERMUTATION physics_permutation @ 0x6: i8,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtTargets`] as guest memory holds it.
+        pub struct HlmtTargets: 0x1c {
+            /// `+0x0`
+            MARKER marker @ 0x0: u32,
+            /// `+0x4`
+            RADIUS radius @ 0x4: f32,
+            /// `+0x8`
+            CONE_ANGLE cone_angle @ 0x8: f32,
+            /// `+0xc`
+            DAMAGE_SECTION_INDEX damage_section_index @ 0xc: i16,
+            /// `+0xe`
+            VARIANT_INDEX variant_index @ 0xe: i16,
+            /// `+0x10`
+            WEIGHT weight @ 0x10: f32,
+            /// `+0x14`
+            FLAGS flags @ 0x14: u32,
+            /// `+0x18`
+            LOCK_ON_DISTANCE lock_on_distance @ 0x18: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtVariants`] as guest memory holds it.
+        pub struct HlmtVariants: 0x38 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            REGION_MAP region_map @ 0x4: [i8; 16],
+            /// `+0x14`: The element count of [`Self::REGIONS`].
+            REGIONS_COUNT regions_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`HlmtVariantsRegions`], `HlmtVariantsRegions::SIZE` apart)
+            REGIONS regions @ 0x18: u32,
+            /// `+0x1c`: The element count of [`Self::OBJECTS`].
+            OBJECTS_COUNT objects_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element ([`HlmtVariantsObjects`], `HlmtVariantsObjects::SIZE` apart)
+            OBJECTS objects @ 0x20: u32,
+            /// `+0x24`
+            H1_VOICE_SELECTOR h1_voice_selector @ 0x24: u32,
+            /// `+0x2c`
+            DIALOGUE_SOUND_EFFECT dialogue_sound_effect @ 0x2c: u32,
+            /// `+0x34`
+            DIALOGUE dialogue @ 0x34: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtVariantsObjects`] as guest memory holds it.
+        pub struct HlmtVariantsObjects: 0x10 {
+            /// `+0x0`
+            PARENT_MARKER parent_marker @ 0x0: u32,
+            /// `+0x4`
+            CHILD_MARKER child_marker @ 0x4: u32,
+            /// `+0xc`
+            OBJECT object @ 0xc: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtVariantsRegions`] as guest memory holds it.
+        pub struct HlmtVariantsRegions: 0x14 {
+            /// `+0x0`
+            REGION region @ 0x0: u32,
+            /// `+0x4`
+            MODEL_REGION model_region @ 0x4: u8,
+            /// `+0x6`
+            PARENT_VARIANT_INDEX parent_variant_index @ 0x6: i16,
+            /// `+0x8`: The element count of [`Self::PERMUTATIONS`].
+            PERMUTATIONS_COUNT permutations_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element ([`HlmtVariantsRegionsPermutations`], `HlmtVariantsRegionsPermutations::SIZE` apart)
+            PERMUTATIONS permutations @ 0xc: u32,
+            /// `+0x10`
+            SORT_ORDER sort_order @ 0x10: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtVariantsRegionsPermutations`] as guest memory holds it.
+        pub struct HlmtVariantsRegionsPermutations: 0x20 {
+            /// `+0x0`
+            PERMUTATION permutation @ 0x0: u32,
+            /// `+0x5`
+            FLAGS flags @ 0x5: u8,
+            /// `+0x8`
+            PROBABILITY probability @ 0x8: f32,
+            /// `+0xc`: The element count of [`Self::STATES`].
+            STATES_COUNT states_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element ([`HlmtVariantsRegionsPermutationsStates`], `HlmtVariantsRegionsPermutationsStates::SIZE` apart)
+            STATES states @ 0x10: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::HlmtVariantsRegionsPermutationsStates`] as guest memory holds it.
+        pub struct HlmtVariantsRegionsPermutationsStates: 0x18 {
+            /// `+0x0`
+            PERMUTATION_NAME permutation_name @ 0x0: u32,
+            /// `+0x5`
+            PROPERTY_FLAGS property_flags @ 0x5: u8,
+            /// `+0x6`
+            STATE state @ 0x6: u16,
+            /// `+0xc`
+            LOOPING_EFFECT looping_effect @ 0xc: Datum,
+            /// `+0x10`
+            LOOPING_EFFECT_MARKER_NAME looping_effect_marker_name @ 0x10: u32,
+            /// `+0x14`
+            INITIAL_PROBABILITY initial_probability @ 0x14: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Item`] as guest memory holds it.
+        pub struct Item: 0x12c {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            ITEM_FLAGS item_flags @ 0xbc: u32,
+            /// `+0xc0`
+            OLD_MESSAGE_INDEX old_message_index @ 0xc0: i16,
+            /// `+0xc2`
+            SORT_ORDER sort_order @ 0xc2: i16,
+            /// `+0xc4`
+            MULTIPLAYER_ON_GROUND_SCALE multiplayer_on_ground_scale @ 0xc4: f32,
+            /// `+0xc8`
+            CAMPAIGN_ON_GROUND_SCALE campaign_on_ground_scale @ 0xc8: f32,
+            /// `+0xcc`
+            PICKUP_MESSAGE pickup_message @ 0xcc: u32,
+            /// `+0xd0`
+            SWAP_MESSAGE swap_message @ 0xd0: u32,
+            /// `+0xd4`
+            PICKUP_OR_DUAL_WIELD_MESSAGE pickup_or_dual_wield_message @ 0xd4: u32,
+            /// `+0xd8`
+            SWAP_OR_DUAL_WIELD_MESSAGE swap_or_dual_wield_message @ 0xd8: u32,
+            /// `+0xdc`
+            DUAL_WIELD_ONLY_MESSAGE dual_wield_only_message @ 0xdc: u32,
+            /// `+0xe0`
+            PICKED_UP_MESSAGE picked_up_message @ 0xe0: u32,
+            /// `+0xe4`
+            SINGULAR_QUANTITY_MESSAGE singular_quantity_message @ 0xe4: u32,
+            /// `+0xe8`
+            PLURAL_QUANTITY_MESSAGE plural_quantity_message @ 0xe8: u32,
+            /// `+0xec`
+            SWITCH_TO_MESSAGE switch_to_message @ 0xec: u32,
+            /// `+0xf0`
+            SWITCH_TO_FROM_AI_MESSAGE switch_to_from_ai_message @ 0xf0: u32,
+            /// `+0xf8`
+            ITEM_MATERIAL_EFFECTS item_material_effects @ 0xf8: Datum,
+            /// `+0x100`
+            COLLISION_SOUND collision_sound @ 0x100: Datum,
+            /// `+0x104`: The element count of [`Self::PREDICTED_BITMAPS`].
+            PREDICTED_BITMAPS_COUNT predicted_bitmaps_count @ 0x104: i32,
+            /// `+0x108`: The address of the first element ([`ItemPredictedBitmaps`], `ItemPredictedBitmaps::SIZE` apart)
+            PREDICTED_BITMAPS predicted_bitmaps @ 0x108: u32,
+            /// `+0x110`
+            DETONATION_DAMAGE_EFFECT detonation_damage_effect @ 0x110: Datum,
+            /// `+0x114`
+            DETONATION_DELAY detonation_delay @ 0x114: [f32; 2],
+            /// `+0x120`
+            DETONATING_EFFECT detonating_effect @ 0x120: Datum,
+            /// `+0x128`
+            DETONATION_EFFECT detonation_effect @ 0x128: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ItemPredictedBitmaps`] as guest memory holds it.
+        pub struct ItemPredictedBitmaps: 0x8 {
+            /// `+0x4`
+            BITMAP bitmap @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Jmad` as guest memory holds it.
+        pub struct Jmad: 0xbc {
+            /// `+0x4`: Identifies the parent animation graph.
+            PARENT_ANIMATION_GRAPH parent_animation_graph @ 0x4: Datum,
+            /// `+0x8`: Stores options for inheriting from the parent graph.
+            INHERITANCE_OPTIONS inheritance_options @ 0x8: u8,
+            /// `+0x9`: Holds internal options for this animation graph.
+            INTERNAL_GRAPH_FLAGS internal_graph_flags @ 0x9: u8,
+            /// `+0xa`: Selects the animation codec pack.
+            CODEC_PACK codec_pack @ 0xa: i16,
+            /// `+0xc`: The element count of [`Self::NODES`].
+            NODES_COUNT nodes_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element ([`JmadNodes`], `JmadNodes::SIZE` apart)
+            NODES nodes @ 0x10: u32,
+            /// `+0x14`: The element count of [`Self::SOUND_REFERENCES`].
+            SOUND_REFERENCES_COUNT sound_references_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`JmadSoundReferences`], `JmadSoundReferences::SIZE` apart)
+            SOUND_REFERENCES sound_references @ 0x18: u32,
+            /// `+0x1c`: The element count of [`Self::EFFECT_REFERENCES`].
+            EFFECT_REFERENCES_COUNT effect_references_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element ([`JmadEffectReferences`], `JmadEffectReferences::SIZE` apart)
+            EFFECT_REFERENCES effect_references @ 0x20: u32,
+            /// `+0x24`: The element count of [`Self::BLEND_SCREENS`].
+            BLEND_SCREENS_COUNT blend_screens_count @ 0x24: i32,
+            /// `+0x28`: The address of the first element
+            BLEND_SCREENS blend_screens @ 0x28: u32,
+            /// `+0x2c`: The element count of [`Self::ANIMATIONS`].
+            ANIMATIONS_COUNT animations_count @ 0x2c: i32,
+            /// `+0x30`: The address of the first element ([`JmadAnimations`], `JmadAnimations::SIZE` apart)
+            ANIMATIONS animations @ 0x30: u32,
+            /// `+0x34`: The element count of [`Self::MODES`].
+            MODES_COUNT modes_count @ 0x34: i32,
+            /// `+0x38`: The address of the first element ([`JmadModes`], `JmadModes::SIZE` apart)
+            MODES modes @ 0x38: u32,
+            /// `+0x3c`: The element count of [`Self::VEHICLE_SUSPENSION`].
+            VEHICLE_SUSPENSION_COUNT vehicle_suspension_count @ 0x3c: i32,
+            /// `+0x40`: The address of the first element: Lists the suspension animations for a vehicle.
+            VEHICLE_SUSPENSION vehicle_suspension @ 0x40: u32,
+            /// `+0x44`: The element count of [`Self::OBJECT_OVERLAYS`].
+            OBJECT_OVERLAYS_COUNT object_overlays_count @ 0x44: i32,
+            /// `+0x48`: The address of the first element
+            OBJECT_OVERLAYS object_overlays @ 0x48: u32,
+            /// `+0x4c`: The element count of [`Self::INHERITANCE`].
+            INHERITANCE_COUNT inheritance_count @ 0x4c: i32,
+            /// `+0x50`: The address of the first element ([`JmadInheritance`], `JmadInheritance::SIZE` apart)
+            INHERITANCE inheritance @ 0x50: u32,
+            /// `+0x54`: The element count of [`Self::WEAPON_LIST`].
+            WEAPON_LIST_COUNT weapon_list_count @ 0x54: i32,
+            /// `+0x58`: The address of the first element
+            WEAPON_LIST weapon_list @ 0x58: u32,
+            /// `+0x5c`: Marks left-arm skeleton nodes zero through thirty-one.
+            LEFT_ARM_MASK_FIRST left_arm_mask_first @ 0x5c: u32,
+            /// `+0x60`: Marks the next thirty-two left-arm skeleton nodes.
+            LEFT_ARM_MASK_SECOND left_arm_mask_second @ 0x60: u32,
+            /// `+0x64`: Marks left-arm nodes 64 through 95.
+            LEFT_ARM_MASK_THIRD left_arm_mask_third @ 0x64: u32,
+            /// `+0x68`: Marks left-arm nodes 96 through 127.
+            LEFT_ARM_MASK_FOURTH left_arm_mask_fourth @ 0x68: u32,
+            /// `+0x6c`: Marks left-arm nodes 128 through 159.
+            LEFT_ARM_MASK_FIFTH left_arm_mask_fifth @ 0x6c: u32,
+            /// `+0x70`: Marks left-arm nodes 160 through 191.
+            LEFT_ARM_MASK_SIXTH left_arm_mask_sixth @ 0x70: u32,
+            /// `+0x74`: Marks left-arm nodes 192 through 223.
+            LEFT_ARM_MASK_SEVENTH left_arm_mask_seventh @ 0x74: u32,
+            /// `+0x78`: Marks left-arm nodes 224 through 255.
+            LEFT_ARM_MASK_EIGHTH left_arm_mask_eighth @ 0x78: u32,
+            /// `+0x7c`: Marks right-arm skeleton nodes zero through thirty-one.
+            RIGHT_ARM_MASK_FIRST right_arm_mask_first @ 0x7c: u32,
+            /// `+0x80`: Marks the next thirty-two right-arm skeleton nodes.
+            RIGHT_ARM_MASK_SECOND right_arm_mask_second @ 0x80: u32,
+            /// `+0x84`: Marks the third set of thirty-two right-arm nodes.
+            RIGHT_ARM_MASK_THIRD right_arm_mask_third @ 0x84: u32,
+            /// `+0x88`
+            RIGHT_ARM_NODES_4 right_arm_nodes_4 @ 0x88: u32,
+            /// `+0x8c`
+            RIGHT_ARM_NODES_5 right_arm_nodes_5 @ 0x8c: u32,
+            /// `+0x90`
+            RIGHT_ARM_NODES_6 right_arm_nodes_6 @ 0x90: u32,
+            /// `+0x94`
+            RIGHT_ARM_NODES_7 right_arm_nodes_7 @ 0x94: u32,
+            /// `+0x98`
+            RIGHT_ARM_NODES_8 right_arm_nodes_8 @ 0x98: u32,
+            /// `+0xac`: The element count of [`Self::DATA_RESOURCES`].
+            DATA_RESOURCES_COUNT data_resources_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`JmadDataResources`], `JmadDataResources::SIZE` apart)
+            DATA_RESOURCES data_resources @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::STATIC_POSES`].
+            STATIC_POSES_COUNT static_poses_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element
+            STATIC_POSES static_poses @ 0xb8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadAnimations` as guest memory holds it.
+        pub struct JmadAnimations: 0x6c {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            NODE_LIST_CHECKSUM node_list_checksum @ 0x4: u32,
+            /// `+0x8`: Stores the checksum associated with animation production.
+            PRODUCTION_CHECKSUM production_checksum @ 0x8: i32,
+            /// `+0xc`: Stores the checksum recorded when importing the animation.
+            IMPORT_CHECKSUM import_checksum @ 0xc: i32,
+            /// `+0x10`
+            ANIMATION_TYPE animation_type @ 0x10: u8,
+            /// `+0x11`
+            FRAME_INFO_TYPE frame_info_type @ 0x11: u8,
+            /// `+0x12`: Selects a blend screen, with minus one indicating no screen.
+            BLEND_SCREEN_INDEX blend_screen_index @ 0x12: i8,
+            /// `+0x13`
+            NODE_COUNT node_count @ 0x13: u8,
+            /// `+0x14`
+            FRAME_COUNT frame_count @ 0x14: i16,
+            /// `+0x16`
+            FLAGS flags @ 0x16: u16,
+            /// `+0x18`: Stores the options for playing this sequence.
+            PLAYBACK_OPTIONS playback_options @ 0x18: u16,
+            /// `+0x1a`: Identifies the compression requested for this clip.
+            REQUESTED_CODEC requested_codec @ 0x1a: u8,
+            /// `+0x1b`: Identifies the compression used for this clip.
+            STORED_CODEC stored_codec @ 0x1b: u8,
+            /// `+0x1c`: Sets the relative weight of this clip.
+            ANIMATION_WEIGHT animation_weight @ 0x1c: f32,
+            /// `+0x24`: Indexes the resource containing this animation.
+            RESOURCE_INDEX resource_index @ 0x24: u32,
+            /// `+0x28`: Locates the clip data within its resource.
+            DATA_OFFSET data_offset @ 0x28: u32,
+            /// `+0x2c`
+            STATIC_POSE static_pose @ 0x2c: i16,
+            /// `+0x2e`: Indexes the frame where the animation loop begins.
+            LOOP_FRAME loop_frame @ 0x2e: i16,
+            /// `+0x30`
+            LINKED_ANIMATION_A linked_animation_a @ 0x30: i16,
+            /// `+0x32`
+            LINKED_ANIMATION_B linked_animation_b @ 0x32: i16,
+            /// `+0x34`
+            INLINE_DATA_SIZE inline_data_size @ 0x34: u32,
+            /// `+0x38`
+            INLINE_DATA_ADDRESS inline_data_address @ 0x38: u32,
+            /// `+0x3c`
+            STATIC_FLAG_SET_SIZE static_flag_set_size @ 0x3c: u8,
+            /// `+0x3d`
+            ANIMATED_FLAG_SET_SIZE animated_flag_set_size @ 0x3d: u8,
+            /// `+0x42`
+            STATIC_STREAM_SIZE static_stream_size @ 0x42: u16,
+            /// `+0x48`
+            ANIMATED_STREAM_SIZE animated_stream_size @ 0x48: u32,
+            /// `+0x4c`: The element count of [`Self::FRAME_EVENTS`].
+            FRAME_EVENTS_COUNT frame_events_count @ 0x4c: i32,
+            /// `+0x50`: The address of the first element ([`JmadAnimationsFrameEvents`], `JmadAnimationsFrameEvents::SIZE` apart)
+            FRAME_EVENTS frame_events @ 0x50: u32,
+            /// `+0x54`: The element count of [`Self::SOUND_EVENTS`].
+            SOUND_EVENTS_COUNT sound_events_count @ 0x54: i32,
+            /// `+0x58`: The address of the first element ([`JmadAnimationsSoundEvents`], `JmadAnimationsSoundEvents::SIZE` apart)
+            SOUND_EVENTS sound_events @ 0x58: u32,
+            /// `+0x5c`: The element count of [`Self::EFFECT_EVENTS`].
+            EFFECT_EVENTS_COUNT effect_events_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`JmadAnimationsEffectEvents`], `JmadAnimationsEffectEvents::SIZE` apart)
+            EFFECT_EVENTS effect_events @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::OBJECT_SPACE_PARENT_NODES`].
+            OBJECT_SPACE_PARENT_NODES_COUNT object_space_parent_nodes_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element
+            OBJECT_SPACE_PARENT_NODES object_space_parent_nodes @ 0x68: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadAnimationsEffectEvents` as guest memory holds it.
+        pub struct JmadAnimationsEffectEvents: 0x4 {
+            /// `+0x0`
+            EFFECT effect @ 0x0: i16,
+            /// `+0x2`
+            FRAME frame @ 0x2: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadAnimationsFrameEvents` as guest memory holds it.
+        pub struct JmadAnimationsFrameEvents: 0x4 {
+            /// `+0x0`
+            EVENT_TYPE event_type @ 0x0: i16,
+            /// `+0x2`
+            FRAME frame @ 0x2: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadAnimationsSoundEvents` as guest memory holds it.
+        pub struct JmadAnimationsSoundEvents: 0x8 {
+            /// `+0x0`
+            SOUND sound @ 0x0: i16,
+            /// `+0x2`
+            FRAME frame @ 0x2: i16,
+            /// `+0x4`: Identifies the attachment marker for the sound.
+            MARKER_NAME marker_name @ 0x4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadDataResources` as guest memory holds it.
+        pub struct JmadDataResources: 0x14 {
+            /// `+0x0`
+            OWNER owner @ 0x0: Datum,
+            /// `+0x8`
+            DATA data @ 0x8: u32,
+            /// `+0xc`
+            RUNTIME_HANDLE runtime_handle @ 0xc: u32,
+            /// `+0x10`
+            LOAD_FLAG load_flag @ 0x10: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadEffectReferences` as guest memory holds it.
+        pub struct JmadEffectReferences: 0xc {
+            /// `+0x4`
+            EFFECT effect @ 0x4: Datum,
+            /// `+0x8`
+            FLAGS flags @ 0x8: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadInheritance` as guest memory holds it.
+        pub struct JmadInheritance: 0x20 {
+            /// `+0x4`
+            GRAPH graph @ 0x4: Datum,
+            /// `+0x8`: The element count of [`Self::NODE_MAP`].
+            NODE_MAP_COUNT node_map_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element
+            NODE_MAP node_map @ 0xc: u32,
+            /// `+0x10`: The element count of [`Self::NODE_MAP_FLAGS`].
+            NODE_MAP_FLAGS_COUNT node_map_flags_count @ 0x10: i32,
+            /// `+0x14`: The address of the first element
+            NODE_MAP_FLAGS node_map_flags @ 0x14: u32,
+            /// `+0x18`: Gives the vertical adjustment to the inherited root.
+            ROOT_HEIGHT_OFFSET root_height_offset @ 0x18: f32,
+            /// `+0x1c`: Stores the options for using this parent graph.
+            INHERITANCE_OPTIONS inheritance_options @ 0x1c: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadModes` as guest memory holds it.
+        pub struct JmadModes: 0x14 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`: The element count of [`Self::CLASSES`].
+            CLASSES_COUNT classes_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`JmadModesClasses`], `JmadModesClasses::SIZE` apart)
+            CLASSES classes @ 0x8: u32,
+            /// `+0xc`: The element count of [`Self::MODE_IK`].
+            MODE_IK_COUNT mode_ik_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element
+            MODE_IK mode_ik @ 0x10: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadModesClasses` as guest memory holds it.
+        pub struct JmadModesClasses: 0x14 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`: The element count of [`Self::TYPES`].
+            TYPES_COUNT types_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`JmadModesClassesTypes`], `JmadModesClassesTypes::SIZE` apart)
+            TYPES types @ 0x8: u32,
+            /// `+0xc`: The element count of [`Self::WEAPON_IK`].
+            WEAPON_IK_COUNT weapon_ik_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element
+            WEAPON_IK weapon_ik @ 0x10: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadModesClassesTypes` as guest memory holds it.
+        pub struct JmadModesClassesTypes: 0x34 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`: The element count of [`Self::ACTIONS`].
+            ACTIONS_COUNT actions_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`JmadModesClassesTypesActions`], `JmadModesClassesTypesActions::SIZE` apart)
+            ACTIONS actions @ 0x8: u32,
+            /// `+0xc`: The element count of [`Self::OVERLAYS`].
+            OVERLAYS_COUNT overlays_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element ([`JmadModesClassesTypesOverlays`], `JmadModesClassesTypesOverlays::SIZE` apart)
+            OVERLAYS overlays @ 0x10: u32,
+            /// `+0x14`: The element count of [`Self::DEATH_AND_DAMAGE`].
+            DEATH_AND_DAMAGE_COUNT death_and_damage_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element: Groups the damage and death clips by direction and region.
+            DEATH_AND_DAMAGE death_and_damage @ 0x18: u32,
+            /// `+0x1c`: The element count of [`Self::TRANSITIONS`].
+            TRANSITIONS_COUNT transitions_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element
+            TRANSITIONS transitions @ 0x20: u32,
+            /// `+0x24`: The element count of [`Self::PRELOADED_RESOURCES_A`].
+            PRELOADED_RESOURCES_A_COUNT preloaded_resources_a_count @ 0x24: i32,
+            /// `+0x28`: The address of the first element ([`JmadModesClassesTypesPreloadedResourcesA`], `JmadModesClassesTypesPreloadedResourcesA::SIZE` apart)
+            PRELOADED_RESOURCES_A preloaded_resources_a @ 0x28: u32,
+            /// `+0x2c`: The element count of [`Self::PRELOADED_RESOURCES_B`].
+            PRELOADED_RESOURCES_B_COUNT preloaded_resources_b_count @ 0x2c: i32,
+            /// `+0x30`: The address of the first element
+            PRELOADED_RESOURCES_B preloaded_resources_b @ 0x30: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadModesClassesTypesActions` as guest memory holds it.
+        pub struct JmadModesClassesTypesActions: 0x8 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            GRAPH_INDEX graph_index @ 0x4: i16,
+            /// `+0x6`
+            ANIMATION_INDEX animation_index @ 0x6: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadModesClassesTypesOverlays` as guest memory holds it.
+        pub struct JmadModesClassesTypesOverlays: 0x8 {
+            /// `+0x0`
+            LABEL label @ 0x0: u32,
+            /// `+0x4`: Selects the graph supplying this overlay.
+            GRAPH_INDEX graph_index @ 0x4: i16,
+            /// `+0x6`: Indexes the overlay clip in the selected graph.
+            ANIMATION_INDEX animation_index @ 0x6: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadModesClassesTypesPreloadedResourcesA` as guest memory holds it.
+        pub struct JmadModesClassesTypesPreloadedResourcesA: 0x4 {
+            /// `+0x0`
+            RESOURCE resource @ 0x0: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadNodes` as guest memory holds it.
+        pub struct JmadNodes: 0x20 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`: Indexes the next sibling bone in the skeleton.
+            NEXT_SIBLING next_sibling @ 0x4: i16,
+            /// `+0x6`: Indexes the first bone parented to this one.
+            FIRST_CHILD first_child @ 0x6: i16,
+            /// `+0x8`
+            PARENT parent @ 0x8: i16,
+            /// `+0xa`
+            MODEL_FLAGS model_flags @ 0xa: u16,
+            /// `+0xc`
+            JOINT_FLAGS joint_flags @ 0xc: u32,
+            /// `+0x10`
+            BASE_VECTOR base_vector @ 0x10: [f32; 3],
+            /// `+0x1c`
+            VECTOR_RANGE vector_range @ 0x1c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `JmadSoundReferences` as guest memory holds it.
+        pub struct JmadSoundReferences: 0xc {
+            /// `+0x4`
+            SOUND sound @ 0x4: Datum,
+            /// `+0x8`
+            FLAGS flags @ 0x8: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Jpt`] as guest memory holds it.
+        pub struct Jpt: 0xc8 {
+            /// `+0x0`
+            RADIUS radius @ 0x0: [f32; 2],
+            /// `+0x8`
+            CUTOFF_SCALE cutoff_scale @ 0x8: f32,
+            /// `+0xc`
+            FLAGS flags @ 0xc: u32,
+            /// `+0x10`
+            SIDE_EFFECT side_effect @ 0x10: u16,
+            /// `+0x12`
+            CATEGORY category @ 0x12: u16,
+            /// `+0x14`
+            DAMAGE_FLAGS damage_flags @ 0x14: u32,
+            /// `+0x18`
+            AREA_OF_EFFECT_CORE_RADIUS area_of_effect_core_radius @ 0x18: f32,
+            /// `+0x1c`
+            DAMAGE_LOWER_BOUND damage_lower_bound @ 0x1c: f32,
+            /// `+0x20`
+            DAMAGE_UPPER_BOUND damage_upper_bound @ 0x20: [f32; 2],
+            /// `+0x28`
+            DAMAGE_INNER_CONE_ANGLE damage_inner_cone_angle @ 0x28: f32,
+            /// `+0x2c`
+            DAMAGE_OUTER_CONE_ANGLE damage_outer_cone_angle @ 0x2c: f32,
+            /// `+0x30`
+            ACTIVE_CAMOUFLAGE_DAMAGE active_camouflage_damage @ 0x30: f32,
+            /// `+0x34`
+            STUN stun @ 0x34: f32,
+            /// `+0x38`
+            MAXIMUM_STUN maximum_stun @ 0x38: f32,
+            /// `+0x3c`
+            STUN_TIME stun_time @ 0x3c: f32,
+            /// `+0x40`
+            INSTANTANEOUS_ACCELERATION instantaneous_acceleration @ 0x40: f32,
+            /// `+0x44`
+            RIDER_DIRECT_DAMAGE_SCALE rider_direct_damage_scale @ 0x44: f32,
+            /// `+0x48`
+            RIDER_MAXIMUM_TRANSFER_DAMAGE_SCALE rider_maximum_transfer_damage_scale @ 0x48: f32,
+            /// `+0x4c`
+            RIDER_MINIMUM_TRANSFER_DAMAGE_SCALE rider_minimum_transfer_damage_scale @ 0x4c: f32,
+            /// `+0x50`
+            GENERAL_DAMAGE general_damage @ 0x50: u32,
+            /// `+0x54`
+            SPECIFIC_DAMAGE specific_damage @ 0x54: u32,
+            /// `+0x58`
+            AI_STUN_RADIUS ai_stun_radius @ 0x58: f32,
+            /// `+0x5c`
+            AI_STUN_BOUNDS ai_stun_bounds @ 0x5c: [f32; 2],
+            /// `+0x64`
+            SHAKE_RADIUS shake_radius @ 0x64: f32,
+            /// `+0x68`
+            EMP_RADIUS emp_radius @ 0x68: f32,
+            /// `+0x6c`: The element count of [`Self::PLAYER_RESPONSES`].
+            PLAYER_RESPONSES_COUNT player_responses_count @ 0x6c: i32,
+            /// `+0x70`: The address of the first element ([`JptPlayerResponses`], `JptPlayerResponses::SIZE` apart)
+            PLAYER_RESPONSES player_responses @ 0x70: u32,
+            /// `+0x74`
+            DURATION duration @ 0x74: f32,
+            /// `+0x78`
+            FADE_FUNCTION fade_function @ 0x78: u16,
+            /// `+0x7c`
+            ROTATION rotation @ 0x7c: f32,
+            /// `+0x80`
+            PUSHBACK pushback @ 0x80: f32,
+            /// `+0x84`
+            JITTER jitter @ 0x84: [f32; 2],
+            /// `+0x8c`
+            SHAKE_DURATION shake_duration @ 0x8c: f32,
+            /// `+0x90`
+            FALLOFF_FUNCTION falloff_function @ 0x90: u16,
+            /// `+0x94`
+            RANDOM_TRANSLATION random_translation @ 0x94: f32,
+            /// `+0x98`
+            RANDOM_ROTATION random_rotation @ 0x98: f32,
+            /// `+0x9c`
+            WOBBLE_FUNCTION wobble_function @ 0x9c: u16,
+            /// `+0xa0`
+            WOBBLE_FUNCTION_PERIOD wobble_function_period @ 0xa0: f32,
+            /// `+0xa4`
+            WOBBLE_WEIGHT wobble_weight @ 0xa4: f32,
+            /// `+0xac`
+            SOUND sound @ 0xac: Datum,
+            /// `+0xb0`
+            FORWARD_VELOCITY forward_velocity @ 0xb0: f32,
+            /// `+0xb4`
+            FORWARD_RADIUS forward_radius @ 0xb4: f32,
+            /// `+0xb8`
+            FORWARD_EXPONENT forward_exponent @ 0xb8: f32,
+            /// `+0xbc`
+            OUTWARD_VELOCITY outward_velocity @ 0xbc: f32,
+            /// `+0xc0`
+            OUTWARD_RADIUS outward_radius @ 0xc0: f32,
+            /// `+0xc4`
+            OUTWARD_EXPONENT outward_exponent @ 0xc4: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::JptPlayerResponses`] as guest memory holds it.
+        pub struct JptPlayerResponses: 0x4c {
+            /// `+0x0`
+            RESPONSE_TYPE response_type @ 0x0: u16,
+            /// `+0x4`
+            TYPE type_ @ 0x4: u16,
+            /// `+0x6`
+            PRIORITY priority @ 0x6: u16,
+            /// `+0x8`
+            DURATION duration @ 0x8: f32,
+            /// `+0xc`
+            FADE_FUNCTION fade_function @ 0xc: u16,
+            /// `+0x10`
+            MAXIMUM_INTENSITY maximum_intensity @ 0x10: f32,
+            /// `+0x14`
+            COLOR color @ 0x14: [f32; 4],
+            /// `+0x24`
+            LOW_FREQUENCY_VIBRATION_DURATION low_frequency_vibration_duration @ 0x24: f32,
+            /// `+0x30`
+            HIGH_FREQUENCY_VIBRATION_DURATION high_frequency_vibration_duration @ 0x30: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Matg` as guest memory holds it.
+        pub struct Matg: 0x284 {
+            /// `+0xac`
+            LANGUAGE language @ 0xac: u32,
+            /// `+0xb0`: The element count of [`Self::HAVOK_CLEANUP_RESOURCES`].
+            HAVOK_CLEANUP_RESOURCES_COUNT havok_cleanup_resources_count @ 0xb0: i32,
+            /// `+0xb4`: The address of the first element
+            HAVOK_CLEANUP_RESOURCES havok_cleanup_resources @ 0xb4: u32,
+            /// `+0xb8`: The element count of [`Self::COLLISION_DAMAGE`].
+            COLLISION_DAMAGE_COUNT collision_damage_count @ 0xb8: i32,
+            /// `+0xbc`: The address of the first element
+            COLLISION_DAMAGE collision_damage @ 0xbc: u32,
+            /// `+0xc0`: The element count of [`Self::SOUND_GLOBALS`].
+            SOUND_GLOBALS_COUNT sound_globals_count @ 0xc0: i32,
+            /// `+0xc4`: The address of the first element
+            SOUND_GLOBALS sound_globals @ 0xc4: u32,
+            /// `+0xc8`: The element count of [`Self::AI_GLOBALS`].
+            AI_GLOBALS_COUNT ai_globals_count @ 0xc8: i32,
+            /// `+0xcc`: The address of the first element
+            AI_GLOBALS ai_globals @ 0xcc: u32,
+            /// `+0xd0`: The element count of [`Self::DAMAGE_TABLE`].
+            DAMAGE_TABLE_COUNT damage_table_count @ 0xd0: i32,
+            /// `+0xd4`: The address of the first element
+            DAMAGE_TABLE damage_table @ 0xd4: u32,
+            /// `+0xe0`: The element count of [`Self::SOUNDS`].
+            SOUNDS_COUNT sounds_count @ 0xe0: i32,
+            /// `+0xe4`: The address of the first element
+            SOUNDS sounds @ 0xe4: u32,
+            /// `+0xe8`: The element count of [`Self::CAMERA`].
+            CAMERA_COUNT camera_count @ 0xe8: i32,
+            /// `+0xec`: The address of the first element
+            CAMERA camera @ 0xec: u32,
+            /// `+0xf0`: The element count of [`Self::PLAYER_CONTROL`].
+            PLAYER_CONTROL_COUNT player_control_count @ 0xf0: i32,
+            /// `+0xf4`: The address of the first element
+            PLAYER_CONTROL player_control @ 0xf4: u32,
+            /// `+0xf8`: The element count of [`Self::DIFFICULTY`].
+            DIFFICULTY_COUNT difficulty_count @ 0xf8: i32,
+            /// `+0xfc`: The address of the first element
+            DIFFICULTY difficulty @ 0xfc: u32,
+            /// `+0x100`: The element count of [`Self::GRENADES`].
+            GRENADES_COUNT grenades_count @ 0x100: i32,
+            /// `+0x104`: The address of the first element
+            GRENADES grenades @ 0x104: u32,
+            /// `+0x108`: The element count of [`Self::RASTERIZER_DATA`].
+            RASTERIZER_DATA_COUNT rasterizer_data_count @ 0x108: i32,
+            /// `+0x10c`: The address of the first element ([`MatgRasterizerData`], `MatgRasterizerData::SIZE` apart)
+            RASTERIZER_DATA rasterizer_data @ 0x10c: u32,
+            /// `+0x110`: The element count of [`Self::INTERFACE`].
+            INTERFACE_COUNT interface_count @ 0x110: i32,
+            /// `+0x114`: The address of the first element ([`MatgInterface`], `MatgInterface::SIZE` apart)
+            INTERFACE interface @ 0x114: u32,
+            /// `+0x128`: The element count of [`Self::MULTIPLAYER_INFORMATION`].
+            MULTIPLAYER_INFORMATION_COUNT multiplayer_information_count @ 0x128: i32,
+            /// `+0x12c`: The address of the first element
+            MULTIPLAYER_INFORMATION multiplayer_information @ 0x12c: u32,
+            /// `+0x130`: The element count of [`Self::PLAYER_INFORMATION`].
+            PLAYER_INFORMATION_COUNT player_information_count @ 0x130: i32,
+            /// `+0x134`: The address of the first element ([`MatgPlayerInformation`], `MatgPlayerInformation::SIZE` apart)
+            PLAYER_INFORMATION player_information @ 0x134: u32,
+            /// `+0x138`: The element count of [`Self::PLAYER_REPRESENTATIONS`].
+            PLAYER_REPRESENTATIONS_COUNT player_representations_count @ 0x138: i32,
+            /// `+0x13c`: The address of the first element ([`MatgPlayerRepresentations`], `MatgPlayerRepresentations::SIZE` apart)
+            PLAYER_REPRESENTATIONS player_representations @ 0x13c: u32,
+            /// `+0x140`: The element count of [`Self::FALLING_DAMAGE`].
+            FALLING_DAMAGE_COUNT falling_damage_count @ 0x140: i32,
+            /// `+0x144`: The address of the first element ([`MatgFallingDamage`], `MatgFallingDamage::SIZE` apart)
+            FALLING_DAMAGE falling_damage @ 0x144: u32,
+            /// `+0x148`: The element count of [`Self::OLD_MATERIALS`].
+            OLD_MATERIALS_COUNT old_materials_count @ 0x148: i32,
+            /// `+0x14c`: The address of the first element
+            OLD_MATERIALS old_materials @ 0x14c: u32,
+            /// `+0x150`: The element count of [`Self::MATERIALS`].
+            MATERIALS_COUNT materials_count @ 0x150: i32,
+            /// `+0x154`: The address of the first element
+            MATERIALS materials @ 0x154: u32,
+            /// `+0x158`: The element count of [`Self::MULTIPLAYER_UI`].
+            MULTIPLAYER_UI_COUNT multiplayer_ui_count @ 0x158: i32,
+            /// `+0x15c`: The address of the first element
+            MULTIPLAYER_UI multiplayer_ui @ 0x15c: u32,
+            /// `+0x160`: The element count of [`Self::PROFILE_COLORS`].
+            PROFILE_COLORS_COUNT profile_colors_count @ 0x160: i32,
+            /// `+0x164`: The address of the first element ([`MatgProfileColors`], `MatgProfileColors::SIZE` apart)
+            PROFILE_COLORS profile_colors @ 0x164: u32,
+            /// `+0x16c`
+            MULTIPLAYER_GLOBALS multiplayer_globals @ 0x16c: Datum,
+            /// `+0x170`: The element count of [`Self::START_LEVELS`].
+            START_LEVELS_COUNT start_levels_count @ 0x170: i32,
+            /// `+0x174`: The address of the first element
+            START_LEVELS start_levels @ 0x174: u32,
+            /// `+0x178`: The element count of [`Self::LEVEL_SELECT`].
+            LEVEL_SELECT_COUNT level_select_count @ 0x178: i32,
+            /// `+0x17c`: The address of the first element
+            LEVEL_SELECT level_select @ 0x17c: u32,
+            /// `+0x184`
+            DEFAULT_GLOBAL_LIGHTING default_global_lighting @ 0x184: Datum,
+            /// `+0x188`
+            ENGLISH_INDEX_POINTER english_index_pointer @ 0x188: u32,
+            /// `+0x18c`
+            ENGLISH_BLOB_POINTER english_blob_pointer @ 0x18c: u32,
+            /// `+0x190`
+            ENGLISH_INDEX_COUNT english_index_count @ 0x190: u32,
+            /// `+0x198`
+            ENGLISH_INDEX_OFFSET english_index_offset @ 0x198: u32,
+            /// `+0x19c`
+            ENGLISH_BLOB_OFFSET english_blob_offset @ 0x19c: u32,
+            /// `+0x1a0`
+            ENGLISH_LOADED english_loaded @ 0x1a0: u8,
+            /// `+0x1a4`
+            JAPANESE_INDEX_POINTER japanese_index_pointer @ 0x1a4: u32,
+            /// `+0x1a8`
+            JAPANESE_BLOB_POINTER japanese_blob_pointer @ 0x1a8: u32,
+            /// `+0x1ac`
+            JAPANESE_INDEX_COUNT japanese_index_count @ 0x1ac: u32,
+            /// `+0x1b4`
+            JAPANESE_INDEX_OFFSET japanese_index_offset @ 0x1b4: u32,
+            /// `+0x1b8`
+            JAPANESE_BLOB_OFFSET japanese_blob_offset @ 0x1b8: u32,
+            /// `+0x1bc`
+            JAPANESE_LOADED japanese_loaded @ 0x1bc: u8,
+            /// `+0x1c0`
+            GERMAN_INDEX_POINTER german_index_pointer @ 0x1c0: u32,
+            /// `+0x1c4`
+            GERMAN_BLOB_POINTER german_blob_pointer @ 0x1c4: u32,
+            /// `+0x1c8`
+            GERMAN_INDEX_COUNT german_index_count @ 0x1c8: u32,
+            /// `+0x1d0`
+            GERMAN_INDEX_OFFSET german_index_offset @ 0x1d0: u32,
+            /// `+0x1d4`
+            GERMAN_BLOB_OFFSET german_blob_offset @ 0x1d4: u32,
+            /// `+0x1d8`
+            GERMAN_LOADED german_loaded @ 0x1d8: u8,
+            /// `+0x1dc`
+            FRENCH_INDEX_POINTER french_index_pointer @ 0x1dc: u32,
+            /// `+0x1e0`
+            FRENCH_BLOB_POINTER french_blob_pointer @ 0x1e0: u32,
+            /// `+0x1e4`
+            FRENCH_INDEX_COUNT french_index_count @ 0x1e4: u32,
+            /// `+0x1ec`
+            FRENCH_INDEX_OFFSET french_index_offset @ 0x1ec: u32,
+            /// `+0x1f0`
+            FRENCH_BLOB_OFFSET french_blob_offset @ 0x1f0: u32,
+            /// `+0x1f4`
+            FRENCH_LOADED french_loaded @ 0x1f4: u8,
+            /// `+0x1f8`
+            SPANISH_INDEX_POINTER spanish_index_pointer @ 0x1f8: u32,
+            /// `+0x1fc`
+            SPANISH_BLOB_POINTER spanish_blob_pointer @ 0x1fc: u32,
+            /// `+0x200`
+            SPANISH_INDEX_COUNT spanish_index_count @ 0x200: u32,
+            /// `+0x208`
+            SPANISH_INDEX_OFFSET spanish_index_offset @ 0x208: u32,
+            /// `+0x20c`
+            SPANISH_BLOB_OFFSET spanish_blob_offset @ 0x20c: u32,
+            /// `+0x210`
+            SPANISH_LOADED spanish_loaded @ 0x210: u8,
+            /// `+0x214`
+            ITALIAN_INDEX_POINTER italian_index_pointer @ 0x214: u32,
+            /// `+0x218`
+            ITALIAN_BLOB_POINTER italian_blob_pointer @ 0x218: u32,
+            /// `+0x21c`
+            ITALIAN_INDEX_COUNT italian_index_count @ 0x21c: u32,
+            /// `+0x224`
+            ITALIAN_INDEX_OFFSET italian_index_offset @ 0x224: u32,
+            /// `+0x228`
+            ITALIAN_BLOB_OFFSET italian_blob_offset @ 0x228: u32,
+            /// `+0x22c`
+            ITALIAN_LOADED italian_loaded @ 0x22c: u8,
+            /// `+0x230`
+            KOREAN_INDEX_POINTER korean_index_pointer @ 0x230: u32,
+            /// `+0x234`
+            KOREAN_BLOB_POINTER korean_blob_pointer @ 0x234: u32,
+            /// `+0x238`
+            KOREAN_INDEX_COUNT korean_index_count @ 0x238: u32,
+            /// `+0x240`
+            KOREAN_INDEX_OFFSET korean_index_offset @ 0x240: u32,
+            /// `+0x244`
+            KOREAN_BLOB_OFFSET korean_blob_offset @ 0x244: u32,
+            /// `+0x248`
+            KOREAN_LOADED korean_loaded @ 0x248: u8,
+            /// `+0x24c`
+            CHINESE_INDEX_POINTER chinese_index_pointer @ 0x24c: u32,
+            /// `+0x250`
+            CHINESE_BLOB_POINTER chinese_blob_pointer @ 0x250: u32,
+            /// `+0x254`
+            CHINESE_INDEX_COUNT chinese_index_count @ 0x254: u32,
+            /// `+0x25c`
+            CHINESE_INDEX_OFFSET chinese_index_offset @ 0x25c: u32,
+            /// `+0x260`
+            CHINESE_BLOB_OFFSET chinese_blob_offset @ 0x260: u32,
+            /// `+0x264`
+            CHINESE_LOADED chinese_loaded @ 0x264: u8,
+            /// `+0x268`
+            LANGUAGE_8_INDEX_POINTER language_8_index_pointer @ 0x268: u32,
+            /// `+0x26c`
+            LANGUAGE_8_BLOB_POINTER language_8_blob_pointer @ 0x26c: u32,
+            /// `+0x270`
+            LANGUAGE_8_INDEX_COUNT language_8_index_count @ 0x270: u32,
+            /// `+0x278`
+            LANGUAGE_8_INDEX_OFFSET language_8_index_offset @ 0x278: u32,
+            /// `+0x27c`
+            LANGUAGE_8_BLOB_OFFSET language_8_blob_offset @ 0x27c: u32,
+            /// `+0x280`
+            LANGUAGE_8_LOADED language_8_loaded @ 0x280: u8,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `MatgFallingDamage` as guest memory holds it.
+        pub struct MatgFallingDamage: 0x68 {
+            /// `+0x8`
+            HARMFUL_FALLING_DISTANCE harmful_falling_distance @ 0x8: [f32; 2],
+            /// `+0x14`
+            FALLING_DAMAGE falling_damage @ 0x14: Datum,
+            /// `+0x20`
+            MAXIMUM_FALLING_DISTANCE maximum_falling_distance @ 0x20: f32,
+            /// `+0x28`
+            DISTANCE_DAMAGE distance_damage @ 0x28: Datum,
+            /// `+0x30`
+            VEHICLE_ENVIRONMENT_COLLISION_DAMAGE_EFFECT vehicle_environment_collision_damage_effect @ 0x30: Datum,
+            /// `+0x38`
+            VEHICLE_KILLED_UNIT_DAMAGE_EFFECT vehicle_killed_unit_damage_effect @ 0x38: Datum,
+            /// `+0x40`
+            VEHICLE_COLLISION_DAMAGE vehicle_collision_damage @ 0x40: Datum,
+            /// `+0x48`
+            FLAMING_DEATH_DAMAGE flaming_death_damage @ 0x48: Datum,
+            /// `+0x5c`
+            MAXIMUM_FALLING_VELOCITY maximum_falling_velocity @ 0x5c: f32,
+            /// `+0x60`
+            HARMFUL_FALLING_VELOCITY harmful_falling_velocity @ 0x60: [f32; 2],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `MatgInterface` as guest memory holds it.
+        pub struct MatgInterface: 0x98 {
+            /// `+0x14`
+            SCREEN_COLOR_TABLE screen_color_table @ 0x14: Datum,
+            /// `+0x1c`
+            HUD_COLOR_TABLE hud_color_table @ 0x1c: Datum,
+            /// `+0x24`
+            EDITOR_COLOR_TABLE editor_color_table @ 0x24: Datum,
+            /// `+0x2c`
+            DIALOG_COLOR_TABLE dialog_color_table @ 0x2c: Datum,
+            /// `+0x34`
+            HUD_GLOBALS hud_globals @ 0x34: Datum,
+            /// `+0x3c`
+            MOTION_SENSOR_SWEEP_BITMAP motion_sensor_sweep_bitmap @ 0x3c: Datum,
+            /// `+0x44`
+            MOTION_SENSOR_SWEEP_BITMAP_MASK motion_sensor_sweep_bitmap_mask @ 0x44: Datum,
+            /// `+0x4c`
+            MULTIPLAYER_HUD_BITMAP multiplayer_hud_bitmap @ 0x4c: Datum,
+            /// `+0x64`
+            MOTION_SENSOR_BLIP_BITMAP motion_sensor_blip_bitmap @ 0x64: Datum,
+            /// `+0x6c`
+            INTERFACE_GOO_MAP_1 interface_goo_map_1 @ 0x6c: Datum,
+            /// `+0x74`
+            INTERFACE_GOO_MAP_2 interface_goo_map_2 @ 0x74: Datum,
+            /// `+0x7c`
+            INTERFACE_GOO_MAP_3 interface_goo_map_3 @ 0x7c: Datum,
+            /// `+0x84`
+            MAINMENU_UI_GLOBALS mainmenu_ui_globals @ 0x84: Datum,
+            /// `+0x8c`
+            CAMPAIGN_UI_GLOBALS campaign_ui_globals @ 0x8c: Datum,
+            /// `+0x94`
+            MULTIPLAYER_UI_GLOBALS multiplayer_ui_globals @ 0x94: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `MatgPlayerInformation` as guest memory holds it.
+        pub struct MatgPlayerInformation: 0x11c {
+            /// `+0x4`
+            PLAYER_BIPED player_biped @ 0x4: Datum,
+            /// `+0x24`
+            WALKING_SPEED walking_speed @ 0x24: f32,
+            /// `+0x2c`
+            RUN_FORWARD run_forward @ 0x2c: f32,
+            /// `+0x30`
+            RUN_BACKWARD run_backward @ 0x30: f32,
+            /// `+0x34`
+            RUN_SIDEWAYS run_sideways @ 0x34: f32,
+            /// `+0x38`
+            RUN_ACCELERATION run_acceleration @ 0x38: f32,
+            /// `+0x3c`
+            SNEAK_FORWARD sneak_forward @ 0x3c: f32,
+            /// `+0x40`
+            SNEAK_BACKWARD sneak_backward @ 0x40: f32,
+            /// `+0x44`
+            SNEAK_SIDEWAYS sneak_sideways @ 0x44: f32,
+            /// `+0x48`
+            SNEAK_ACCELERATION sneak_acceleration @ 0x48: f32,
+            /// `+0x4c`
+            AIRBORNE_ACCELERATION airborne_acceleration @ 0x4c: f32,
+            /// `+0x60`
+            GRENADE_ORIGIN grenade_origin @ 0x60: [f32; 3],
+            /// `+0x78`
+            STUN_MOVEMENT_PENALTY stun_movement_penalty @ 0x78: f32,
+            /// `+0x7c`
+            STUN_TURNING_PENALTY stun_turning_penalty @ 0x7c: f32,
+            /// `+0x80`
+            STUN_JUMPING_PENALTY stun_jumping_penalty @ 0x80: f32,
+            /// `+0x84`
+            MINIMUM_STUN_TIME minimum_stun_time @ 0x84: f32,
+            /// `+0x88`
+            MAXIMUM_STUN_TIME maximum_stun_time @ 0x88: f32,
+            /// `+0x94`
+            FIRST_PERSON_IDLE_TIME first_person_idle_time @ 0x94: [f32; 2],
+            /// `+0x9c`
+            FIRST_PERSON_SKIP_FRACTION first_person_skip_fraction @ 0x9c: f32,
+            /// `+0xb4`
+            COOP_RESPAWN_EFFECT coop_respawn_effect @ 0xb4: Datum,
+            /// `+0xb8`
+            BINOCULARS_ZOOM_COUNT binoculars_zoom_count @ 0xb8: i32,
+            /// `+0xbc`
+            BINOCULARS_ZOOM_RANGE binoculars_zoom_range @ 0xbc: [f32; 2],
+            /// `+0xc8`
+            BINOCULARS_ZOOM_IN_SOUND_REFERENCE binoculars_zoom_in_sound_reference @ 0xc8: Datum,
+            /// `+0xd0`
+            BINOCULARS_ZOOM_OUT_SOUND_REFERENCE binoculars_zoom_out_sound_reference @ 0xd0: Datum,
+            /// `+0xe8`
+            ACTIVE_CAMOUFLAGE_ON active_camouflage_on @ 0xe8: Datum,
+            /// `+0xf0`
+            ACTIVE_CAMOUFLAGE_OFF active_camouflage_off @ 0xf0: Datum,
+            /// `+0xf8`
+            ACTIVE_CAMOUFLAGE_ERROR active_camouflage_error @ 0xf8: Datum,
+            /// `+0x100`
+            ACTIVE_CAMOUFLAGE_READY active_camouflage_ready @ 0x100: Datum,
+            /// `+0x108`
+            FLASHLIGHT_ON flashlight_on @ 0x108: Datum,
+            /// `+0x110`
+            FLASHLIGHT_OFF flashlight_off @ 0x110: Datum,
+            /// `+0x118`
+            ICE_CREAM_SOUND ice_cream_sound @ 0x118: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `MatgPlayerRepresentations` as guest memory holds it.
+        pub struct MatgPlayerRepresentations: 0xbc {
+            /// `+0x4`
+            FIRST_PERSON_HANDS first_person_hands @ 0x4: Datum,
+            /// `+0xc`
+            FIRST_PERSON_BODY first_person_body @ 0xc: Datum,
+            /// `+0xb4`
+            UNIT unit @ 0xb4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `MatgProfileColors` as guest memory holds it.
+        pub struct MatgProfileColors: 0xc {
+            /// `+0x0`
+            COLOR color @ 0x0: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `MatgRasterizerData` as guest memory holds it.
+        pub struct MatgRasterizerData: 0x108 {
+            /// `+0x4`
+            DISTANCE_ATTENUATION distance_attenuation @ 0x4: Datum,
+            /// `+0xc`
+            VECTOR_NORMALIZATION vector_normalization @ 0xc: Datum,
+            /// `+0x14`
+            GRADIENTS gradients @ 0x14: Datum,
+            /// `+0x1c`
+            LOADING_SCREEN loading_screen @ 0x1c: Datum,
+            /// `+0x24`
+            LOADING_SCREEN_SWEEP loading_screen_sweep @ 0x24: Datum,
+            /// `+0x2c`
+            LOADING_SCREEN_SPINNERS loading_screen_spinners @ 0x2c: Datum,
+            /// `+0x34`
+            GLOW glow @ 0x34: Datum,
+            /// `+0x3c`
+            LOADING_SCREEN_LOGOS loading_screen_logos @ 0x3c: Datum,
+            /// `+0x44`
+            LOADING_SCREEN_TICKERS loading_screen_tickers @ 0x44: Datum,
+            /// `+0x58`: The element count of [`Self::GLOBAL_VERTEX_SHADERS`].
+            GLOBAL_VERTEX_SHADERS_COUNT global_vertex_shaders_count @ 0x58: i32,
+            /// `+0x5c`: The address of the first element
+            GLOBAL_VERTEX_SHADERS global_vertex_shaders @ 0x5c: u32,
+            /// `+0x64`
+            DEFAULT_2D default_2d @ 0x64: Datum,
+            /// `+0x6c`
+            DEFAULT_3D default_3d @ 0x6c: Datum,
+            /// `+0x74`
+            DEFAULT_CUBE_MAP default_cube_map @ 0x74: Datum,
+            /// `+0xd0`
+            GLOBAL_SHADER global_shader @ 0xd0: Datum,
+            /// `+0xd4`
+            FLAGS flags @ 0xd4: u16,
+            /// `+0xd8`
+            REFRACTION_AMOUNT refraction_amount @ 0xd8: f32,
+            /// `+0xdc`
+            DISTANCE_FALLOFF distance_falloff @ 0xdc: f32,
+            /// `+0xe0`
+            TINT_COLOR tint_color @ 0xe0: [f32; 3],
+            /// `+0xec`
+            HYPER_STEALTH_REFRACTION hyper_stealth_refraction @ 0xec: f32,
+            /// `+0xf0`
+            HYPER_STEALTH_DISTANCE_FALLOFF hyper_stealth_distance_falloff @ 0xf0: f32,
+            /// `+0xf4`
+            HYPER_STEALTH_TINT_COLOR hyper_stealth_tint_color @ 0xf4: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Mode`] as guest memory holds it.
+        pub struct Mode: 0x84 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u16,
+            /// `+0x8`
+            MODEL_CHECKSUM model_checksum @ 0x8: i32,
+            /// `+0x14`: The element count of [`Self::COMPRESSION`].
+            COMPRESSION_COUNT compression_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`ModeCompression`], `ModeCompression::SIZE` apart)
+            COMPRESSION compression @ 0x18: u32,
+            /// `+0x1c`: The element count of [`Self::REGIONS`].
+            REGIONS_COUNT regions_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element ([`ModeRegions`], `ModeRegions::SIZE` apart)
+            REGIONS regions @ 0x20: u32,
+            /// `+0x24`: The element count of [`Self::SECTIONS`].
+            SECTIONS_COUNT sections_count @ 0x24: i32,
+            /// `+0x28`: The address of the first element ([`ModeSections`], `ModeSections::SIZE` apart)
+            SECTIONS sections @ 0x28: u32,
+            /// `+0x2c`: The element count of [`Self::INVALID_SECTION_PAIR_BITS`].
+            INVALID_SECTION_PAIR_BITS_COUNT invalid_section_pair_bits_count @ 0x2c: i32,
+            /// `+0x30`: The address of the first element ([`ModeInvalidSectionPairBits`], `ModeInvalidSectionPairBits::SIZE` apart)
+            INVALID_SECTION_PAIR_BITS invalid_section_pair_bits @ 0x30: u32,
+            /// `+0x34`: The element count of [`Self::SECTION_GROUPS`].
+            SECTION_GROUPS_COUNT section_groups_count @ 0x34: i32,
+            /// `+0x38`: The address of the first element ([`ModeSectionGroups`], `ModeSectionGroups::SIZE` apart)
+            SECTION_GROUPS section_groups @ 0x38: u32,
+            /// `+0x3c`
+            LOD_SECTION_GROUPS lod_section_groups @ 0x3c: [u8; 6],
+            /// `+0x44`
+            NODE_LIST_CHECKSUM node_list_checksum @ 0x44: u32,
+            /// `+0x48`: The element count of [`Self::NODES`].
+            NODES_COUNT nodes_count @ 0x48: i32,
+            /// `+0x4c`: The address of the first element ([`ModeNodes`], `ModeNodes::SIZE` apart)
+            NODES nodes @ 0x4c: u32,
+            /// `+0x58`: The element count of [`Self::MARKER_GROUPS`].
+            MARKER_GROUPS_COUNT marker_groups_count @ 0x58: i32,
+            /// `+0x5c`: The address of the first element ([`ModeMarkerGroups`], `ModeMarkerGroups::SIZE` apart)
+            MARKER_GROUPS marker_groups @ 0x5c: u32,
+            /// `+0x60`: The element count of [`Self::MATERIALS`].
+            MATERIALS_COUNT materials_count @ 0x60: i32,
+            /// `+0x64`: The address of the first element ([`ModeMaterials`], `ModeMaterials::SIZE` apart)
+            MATERIALS materials @ 0x64: u32,
+            /// `+0x70`
+            DONT_DRAW_OVER_CAMERA_COSINE_ANGLE dont_draw_over_camera_cosine_angle @ 0x70: f32,
+            /// `+0x74`: The element count of [`Self::PRT_INFO`].
+            PRT_INFO_COUNT prt_info_count @ 0x74: i32,
+            /// `+0x78`: The address of the first element ([`ModePrtInfo`], `ModePrtInfo::SIZE` apart)
+            PRT_INFO prt_info @ 0x78: u32,
+            /// `+0x7c`: The element count of [`Self::SECTION_RENDER_LEAVES`].
+            SECTION_RENDER_LEAVES_COUNT section_render_leaves_count @ 0x7c: i32,
+            /// `+0x80`: The address of the first element ([`ModeSectionRenderLeaves`], `ModeSectionRenderLeaves::SIZE` apart)
+            SECTION_RENDER_LEAVES section_render_leaves @ 0x80: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeCompression`] as guest memory holds it.
+        pub struct ModeCompression: 0x38 {
+            /// `+0x0`
+            POSITION_BOUNDS position_bounds @ 0x0: [f32; 6],
+            /// `+0x18`
+            TEXCOORD_BOUNDS texcoord_bounds @ 0x18: [f32; 4],
+            /// `+0x28`
+            TEXCOORD2_BOUNDS texcoord2_bounds @ 0x28: [f32; 4],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeInvalidSectionPairBits`] as guest memory holds it.
+        pub struct ModeInvalidSectionPairBits: 0x4 {
+            /// `+0x0`
+            BITS bits @ 0x0: i32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeMarkerGroups`] as guest memory holds it.
+        pub struct ModeMarkerGroups: 0xc {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`: The element count of [`Self::MARKERS`].
+            MARKERS_COUNT markers_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`ModeMarkerGroupsMarkers`], `ModeMarkerGroupsMarkers::SIZE` apart)
+            MARKERS markers @ 0x8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeMarkerGroupsMarkers`] as guest memory holds it.
+        pub struct ModeMarkerGroupsMarkers: 0x24 {
+            /// `+0x0`
+            REGION region @ 0x0: i8,
+            /// `+0x1`
+            PERMUTATION permutation @ 0x1: i8,
+            /// `+0x2`
+            NODE node @ 0x2: u8,
+            /// `+0x4`
+            TRANSLATION translation @ 0x4: [f32; 3],
+            /// `+0x10`
+            ROTATION rotation @ 0x10: [f32; 4],
+            /// `+0x20`
+            SCALE scale @ 0x20: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeMaterials`] as guest memory holds it.
+        pub struct ModeMaterials: 0x20 {
+            /// `+0x4`
+            OLD_SHADER old_shader @ 0x4: Datum,
+            /// `+0xc`
+            SHADER shader @ 0xc: Datum,
+            /// `+0x10`: The element count of [`Self::PROPERTIES`].
+            PROPERTIES_COUNT properties_count @ 0x10: i32,
+            /// `+0x14`: The address of the first element ([`ModeMaterialsProperties`], `ModeMaterialsProperties::SIZE` apart)
+            PROPERTIES properties @ 0x14: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeMaterialsProperties`] as guest memory holds it.
+        pub struct ModeMaterialsProperties: 0x8 {
+            /// `+0x0`
+            KIND kind @ 0x0: u16,
+            /// `+0x2`
+            INTEGER_VALUE integer_value @ 0x2: i16,
+            /// `+0x4`
+            REAL_VALUE real_value @ 0x4: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeNodes`] as guest memory holds it.
+        pub struct ModeNodes: 0x60 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            PARENT_INDEX parent_index @ 0x4: i16,
+            /// `+0x6`
+            FIRST_CHILD_INDEX first_child_index @ 0x6: i16,
+            /// `+0x8`
+            NEXT_SIBLING_INDEX next_sibling_index @ 0x8: i16,
+            /// `+0xa`
+            IMPORT_NODE_INDEX import_node_index @ 0xa: i16,
+            /// `+0xc`
+            TRANSLATION translation @ 0xc: [f32; 3],
+            /// `+0x18`
+            ORIENTATION orientation @ 0x18: [f32; 4],
+            /// `+0x28`
+            DEFAULT_SCALE default_scale @ 0x28: f32,
+            /// `+0x2c`
+            INVERSE_FORWARD inverse_forward @ 0x2c: [f32; 3],
+            /// `+0x38`
+            INVERSE_LEFT inverse_left @ 0x38: [f32; 3],
+            /// `+0x44`
+            INVERSE_UP inverse_up @ 0x44: [f32; 3],
+            /// `+0x50`
+            INVERSE_POSITION inverse_position @ 0x50: [f32; 3],
+            /// `+0x5c`
+            DISTANCE_FROM_PARENT distance_from_parent @ 0x5c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModePrtInfo`] as guest memory holds it.
+        pub struct ModePrtInfo: 0x58 {
+            /// `+0x0`
+            SH_ORDER sh_order @ 0x0: u16,
+            /// `+0x2`
+            NUMBER_OF_CLUSTERS number_of_clusters @ 0x2: u16,
+            /// `+0x4`
+            PCA_VECTORS_PER_CLUSTER pca_vectors_per_cluster @ 0x4: u16,
+            /// `+0x6`
+            NUMBER_OF_RAYS number_of_rays @ 0x6: u16,
+            /// `+0x8`
+            NUMBER_OF_BOUNCES number_of_bounces @ 0x8: u16,
+            /// `+0xa`
+            MATERIAL_INDEX_FOR_SBSFC_SCATTERING material_index_for_sbsfc_scattering @ 0xa: u16,
+            /// `+0xc`
+            LENGTH_SCALE length_scale @ 0xc: f32,
+            /// `+0x10`
+            NUMBER_OF_LODS_IN_MODEL number_of_lods_in_model @ 0x10: u16,
+            /// `+0x14`: The element count of [`Self::LOD_INFO`].
+            LOD_INFO_COUNT lod_info_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`ModePrtInfoLodInfo`], `ModePrtInfoLodInfo::SIZE` apart)
+            LOD_INFO lod_info @ 0x18: u32,
+            /// `+0x1c`: The element count of [`Self::CLUSTER_BASIS`].
+            CLUSTER_BASIS_COUNT cluster_basis_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element ([`ModePrtInfoClusterBasis`], `ModePrtInfoClusterBasis::SIZE` apart)
+            CLUSTER_BASIS cluster_basis @ 0x20: u32,
+            /// `+0x3c`
+            SECTION_STRUCT_SIZE section_struct_size @ 0x3c: u32,
+            /// `+0x40`
+            RESOURCE_AREA_SIZE resource_area_size @ 0x40: u32,
+            /// `+0x44`: The element count of [`Self::RESOURCES`].
+            RESOURCES_COUNT resources_count @ 0x44: i32,
+            /// `+0x48`: The address of the first element ([`ModePrtInfoResources`], `ModePrtInfoResources::SIZE` apart)
+            RESOURCES resources @ 0x48: u32,
+            /// `+0x4c`
+            OWNER owner @ 0x4c: Datum,
+            /// `+0x50`
+            RUNTIME_BLOCK_OFFSET runtime_block_offset @ 0x50: i16,
+            /// `+0x52`
+            RUNTIME_LOADED runtime_loaded @ 0x52: u8,
+            /// `+0x54`
+            RUNTIME_CACHE_HANDLE runtime_cache_handle @ 0x54: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModePrtInfoClusterBasis`] as guest memory holds it.
+        pub struct ModePrtInfoClusterBasis: 0x4 {
+            /// `+0x0`
+            BASIS_DATA basis_data @ 0x0: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModePrtInfoLodInfo`] as guest memory holds it.
+        pub struct ModePrtInfoLodInfo: 0xc {
+            /// `+0x0`
+            CLUSTER_OFFSET cluster_offset @ 0x0: u32,
+            /// `+0x4`: The element count of [`Self::SECTION_INFO`].
+            SECTION_INFO_COUNT section_info_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`ModePrtInfoLodInfoSectionInfo`], `ModePrtInfoLodInfoSectionInfo::SIZE` apart)
+            SECTION_INFO section_info @ 0x8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModePrtInfoLodInfoSectionInfo`] as guest memory holds it.
+        pub struct ModePrtInfoLodInfoSectionInfo: 0x8 {
+            /// `+0x0`
+            SECTION_INDEX section_index @ 0x0: i32,
+            /// `+0x4`
+            PCA_DATA_OFFSET pca_data_offset @ 0x4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModePrtInfoResources`] as guest memory holds it.
+        pub struct ModePrtInfoResources: 0x10 {
+            /// `+0x0`
+            KIND kind @ 0x0: u8,
+            /// `+0x4`
+            FIELD_OFFSET field_offset @ 0x4: u16,
+            /// `+0x6`
+            ELEMENT_SIZE element_size @ 0x6: u16,
+            /// `+0x8`
+            SIZE_FIELD size_field @ 0x8: u32,
+            /// `+0xc`
+            OFFSET offset @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeRegions`] as guest memory holds it.
+        pub struct ModeRegions: 0x10 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            OLD_NODE_MAP_OFFSET old_node_map_offset @ 0x4: i16,
+            /// `+0x8`: The element count of [`Self::PERMUTATIONS`].
+            PERMUTATIONS_COUNT permutations_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element ([`ModeRegionsPermutations`], `ModeRegionsPermutations::SIZE` apart)
+            PERMUTATIONS permutations @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeRegionsPermutations`] as guest memory holds it.
+        pub struct ModeRegionsPermutations: 0x10 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            LOD0_SECTION lod0_section @ 0x4: i16,
+            /// `+0x6`
+            LOD1_SECTION lod1_section @ 0x6: i16,
+            /// `+0x8`
+            LOD2_SECTION lod2_section @ 0x8: i16,
+            /// `+0xa`
+            LOD3_SECTION lod3_section @ 0xa: i16,
+            /// `+0xc`
+            LOD4_SECTION lod4_section @ 0xc: i16,
+            /// `+0xe`
+            LOD5_SECTION lod5_section @ 0xe: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSectionGroups`] as guest memory holds it.
+        pub struct ModeSectionGroups: 0xc {
+            /// `+0x0`
+            DETAIL_LEVELS detail_levels @ 0x0: u16,
+            /// `+0x4`: The element count of [`Self::COMPOUND_NODES`].
+            COMPOUND_NODES_COUNT compound_nodes_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`ModeSectionGroupsCompoundNodes`], `ModeSectionGroupsCompoundNodes::SIZE` apart)
+            COMPOUND_NODES compound_nodes @ 0x8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSectionGroupsCompoundNodes`] as guest memory holds it.
+        pub struct ModeSectionGroupsCompoundNodes: 0x10 {
+            /// `+0x0`
+            NODE_INDEX_0 node_index_0 @ 0x0: i8,
+            /// `+0x1`
+            NODE_INDEX_1 node_index_1 @ 0x1: i8,
+            /// `+0x2`
+            NODE_INDEX_2 node_index_2 @ 0x2: i8,
+            /// `+0x3`
+            NODE_INDEX_3 node_index_3 @ 0x3: i8,
+            /// `+0x4`
+            NODE_WEIGHT_0 node_weight_0 @ 0x4: f32,
+            /// `+0x8`
+            NODE_WEIGHT_1 node_weight_1 @ 0x8: f32,
+            /// `+0xc`
+            NODE_WEIGHT_2 node_weight_2 @ 0xc: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSectionRenderLeaves`] as guest memory holds it.
+        pub struct ModeSectionRenderLeaves: 0x8 {
+            /// `+0x0`: The element count of [`Self::NODE_RENDER_LEAVES`].
+            NODE_RENDER_LEAVES_COUNT node_render_leaves_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element ([`ModeSectionRenderLeavesNodeRenderLeaves`], `ModeSectionRenderLeavesNodeRenderLeaves::SIZE` apart)
+            NODE_RENDER_LEAVES node_render_leaves @ 0x4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSectionRenderLeavesNodeRenderLeaves`] as guest memory holds it.
+        pub struct ModeSectionRenderLeavesNodeRenderLeaves: 0x10 {
+            /// `+0x0`: The element count of [`Self::COLLISION_LEAVES`].
+            COLLISION_LEAVES_COUNT collision_leaves_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element ([`ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves`], `ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves::SIZE` apart)
+            COLLISION_LEAVES collision_leaves @ 0x4: u32,
+            /// `+0x8`: The element count of [`Self::SURFACE_REFERENCES`].
+            SURFACE_REFERENCES_COUNT surface_references_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element ([`ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences`], `ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences::SIZE` apart)
+            SURFACE_REFERENCES surface_references @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves`] as guest memory holds it.
+        pub struct ModeSectionRenderLeavesNodeRenderLeavesCollisionLeaves: 0x8 {
+            /// `+0x0`
+            CLUSTER cluster @ 0x0: i16,
+            /// `+0x2`
+            SURFACE_REFERENCE_COUNT surface_reference_count @ 0x2: i16,
+            /// `+0x4`
+            FIRST_SURFACE_REFERENCE_INDEX first_surface_reference_index @ 0x4: i32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences`] as guest memory holds it.
+        pub struct ModeSectionRenderLeavesNodeRenderLeavesSurfaceReferences: 0x8 {
+            /// `+0x0`
+            STRIP_INDEX strip_index @ 0x0: i16,
+            /// `+0x2`
+            LIGHTMAP_TRIANGLE_INDEX lightmap_triangle_index @ 0x2: i16,
+            /// `+0x4`
+            BSP_NODE_INDEX bsp_node_index @ 0x4: i32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSections`] as guest memory holds it.
+        pub struct ModeSections: 0x5c {
+            /// `+0x0`
+            GLOBAL_GEOMETRY_CLASSIFICATION global_geometry_classification @ 0x0: u16,
+            /// `+0x4`
+            VERTEX_COUNT vertex_count @ 0x4: u16,
+            /// `+0x6`
+            TRIANGLE_COUNT triangle_count @ 0x6: u16,
+            /// `+0x8`
+            PART_COUNT part_count @ 0x8: u16,
+            /// `+0xa`
+            SHADOW_CASTING_TRIANGLE_COUNT shadow_casting_triangle_count @ 0xa: u16,
+            /// `+0xc`
+            SHADOW_CASTING_PART_COUNT shadow_casting_part_count @ 0xc: u16,
+            /// `+0xe`
+            OPAQUE_POINT_COUNT opaque_point_count @ 0xe: u16,
+            /// `+0x10`
+            OPAQUE_VERTEX_COUNT opaque_vertex_count @ 0x10: u16,
+            /// `+0x12`
+            OPAQUE_PART_COUNT opaque_part_count @ 0x12: u16,
+            /// `+0x14`
+            OPAQUE_MAXIMUM_NODES_VERTEX opaque_maximum_nodes_vertex @ 0x14: u8,
+            /// `+0x15`
+            TRANSPARENT_MAXIMUM_NODES_VERTEX transparent_maximum_nodes_vertex @ 0x15: u8,
+            /// `+0x16`
+            SHADOW_CASTING_RIGID_TRIANGLE_COUNT shadow_casting_rigid_triangle_count @ 0x16: u16,
+            /// `+0x18`
+            GEOMETRY_CLASSIFICATION geometry_classification @ 0x18: u16,
+            /// `+0x1a`
+            COMPRESSION_FLAGS compression_flags @ 0x1a: u16,
+            /// `+0x24`
+            HARDWARE_NODE_COUNT hardware_node_count @ 0x24: u8,
+            /// `+0x25`
+            NODE_MAP_SIZE node_map_size @ 0x25: u8,
+            /// `+0x26`
+            SOFTWARE_PLANE_COUNT software_plane_count @ 0x26: u16,
+            /// `+0x28`
+            TOTAL_SUBPART_COUNT total_subpart_count @ 0x28: u16,
+            /// `+0x2a`
+            SECTION_LIGHTING_FLAGS section_lighting_flags @ 0x2a: u16,
+            /// `+0x2c`
+            RIGID_NODE_INDEX rigid_node_index @ 0x2c: i16,
+            /// `+0x2e`
+            FLAGS flags @ 0x2e: u16,
+            /// `+0x30`
+            RUNTIME_SECTION_COUNT runtime_section_count @ 0x30: u32,
+            /// `+0x34`
+            RUNTIME_SECTION_DATA runtime_section_data @ 0x34: u32,
+            /// `+0x40`
+            SECTION_STRUCT_SIZE section_struct_size @ 0x40: u32,
+            /// `+0x44`
+            RESOURCE_AREA_SIZE resource_area_size @ 0x44: u32,
+            /// `+0x48`: The element count of [`Self::RESOURCES`].
+            RESOURCES_COUNT resources_count @ 0x48: i32,
+            /// `+0x4c`: The address of the first element ([`ModeSectionsResources`], `ModeSectionsResources::SIZE` apart)
+            RESOURCES resources @ 0x4c: u32,
+            /// `+0x50`
+            OWNER owner @ 0x50: Datum,
+            /// `+0x54`
+            RUNTIME_BLOCK_OFFSET runtime_block_offset @ 0x54: i16,
+            /// `+0x56`
+            RUNTIME_LOADED runtime_loaded @ 0x56: u8,
+            /// `+0x58`
+            RUNTIME_CACHE_HANDLE runtime_cache_handle @ 0x58: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ModeSectionsResources`] as guest memory holds it.
+        pub struct ModeSectionsResources: 0x10 {
+            /// `+0x0`
+            KIND kind @ 0x0: u8,
+            /// `+0x4`
+            FIELD_OFFSET field_offset @ 0x4: u16,
+            /// `+0x6`
+            ELEMENT_SIZE element_size @ 0x6: u16,
+            /// `+0x8`
+            SIZE_FIELD size_field @ 0x8: u32,
+            /// `+0xc`
+            OFFSET offset @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Nhdt` as guest memory holds it.
+        pub struct Nhdt: 0x28 {
+            /// `+0x8`: The element count of [`Self::BITMAP_WIDGETS`].
+            BITMAP_WIDGETS_COUNT bitmap_widgets_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element
+            BITMAP_WIDGETS bitmap_widgets @ 0xc: u32,
+            /// `+0x10`: The element count of [`Self::TEXT_WIDGETS`].
+            TEXT_WIDGETS_COUNT text_widgets_count @ 0x10: i32,
+            /// `+0x14`: The address of the first element
+            TEXT_WIDGETS text_widgets @ 0x14: u32,
+            /// `+0x18`
+            LOW_CLIP_CUTOFF low_clip_cutoff @ 0x18: i16,
+            /// `+0x1a`
+            LOW_AMMO_CUTOFF low_ammo_cutoff @ 0x1a: i16,
+            /// `+0x1c`
+            AGE_CUTOFF age_cutoff @ 0x1c: f32,
+            /// `+0x20`: The element count of [`Self::SCREEN_EFFECTS`].
+            SCREEN_EFFECTS_COUNT screen_effects_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element
+            SCREEN_EFFECTS screen_effects @ 0x24: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Obje`] as guest memory holds it.
+        pub struct Obje: 0xbc {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjeAiProperties`] as guest memory holds it.
+        pub struct ObjeAiProperties: 0x10 {
+            /// `+0x0`: Configures how AI treats this object.
+            AI_OBJECT_FLAGS ai_object_flags @ 0x0: u32,
+            /// `+0x4`: Names the object type presented to AI.
+            AI_TYPE_NAME ai_type_name @ 0x4: u32,
+            /// `+0xc`: Classifies the object's size for AI decisions.
+            AI_SIZE_CLASS ai_size_class @ 0xc: u16,
+            /// `+0xe`: Selects the jump speed category used by AI.
+            AI_LEAP_SPEED_CLASS ai_leap_speed_class @ 0xe: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjeAttachments`] as guest memory holds it.
+        pub struct ObjeAttachments: 0x18 {
+            /// `+0x4`
+            TYPE type_ @ 0x4: Datum,
+            /// `+0x8`: Locates the attachment on the model.
+            MARKER marker @ 0x8: u32,
+            /// `+0xc`
+            CHANGE_COLOUR change_colour @ 0xc: i16,
+            /// `+0x10`
+            PRIMARY_SCALE primary_scale @ 0x10: u32,
+            /// `+0x14`
+            SECONDARY_SCALE secondary_scale @ 0x14: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjeChangeColors`] as guest memory holds it.
+        pub struct ObjeChangeColors: 0x10 {
+            /// `+0x0`: The element count of [`Self::INITIAL_PERMUTATIONS`].
+            INITIAL_PERMUTATIONS_COUNT initial_permutations_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element ([`ObjeChangeColorsInitialPermutations`], `ObjeChangeColorsInitialPermutations::SIZE` apart)
+            INITIAL_PERMUTATIONS initial_permutations @ 0x4: u32,
+            /// `+0x8`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element ([`ObjeChangeColorsFunctions`], `ObjeChangeColorsFunctions::SIZE` apart)
+            FUNCTIONS functions @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjeChangeColorsFunctions`] as guest memory holds it.
+        pub struct ObjeChangeColorsFunctions: 0x28 {
+            /// `+0x4`
+            SCALE_FLAGS scale_flags @ 0x4: u32,
+            /// `+0x8`
+            COLOR_LOWER_BOUND color_lower_bound @ 0x8: [f32; 3],
+            /// `+0x14`
+            COLOR_UPPER_BOUND color_upper_bound @ 0x14: [f32; 3],
+            /// `+0x20`
+            DARKEN_BY darken_by @ 0x20: u32,
+            /// `+0x24`
+            SCALE_BY scale_by @ 0x24: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjeChangeColorsInitialPermutations`] as guest memory holds it.
+        pub struct ObjeChangeColorsInitialPermutations: 0x20 {
+            /// `+0x0`
+            WEIGHT weight @ 0x0: f32,
+            /// `+0x4`
+            COLOR_LOWER_BOUND color_lower_bound @ 0x4: [f32; 3],
+            /// `+0x10`
+            COLOR_UPPER_BOUND color_upper_bound @ 0x10: [f32; 3],
+            /// `+0x1c`
+            VARIANT_NAME variant_name @ 0x1c: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjeFunctions`] as guest memory holds it.
+        pub struct ObjeFunctions: 0x20 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`: Names the input imported by this function.
+            IMPORT_NAME import_name @ 0x4: u32,
+            /// `+0x8`: Names the output requested by function lookups.
+            OUTPUT output @ 0x8: u32,
+            /// `+0xc`: Names a function that disables this output.
+            TURN_OFF_WITH turn_off_with @ 0xc: u32,
+            /// `+0x10`
+            MINIMUM_VALUE minimum_value @ 0x10: f32,
+            /// `+0x1c`: Names the function used to scale the result.
+            SCALE_BY scale_by @ 0x1c: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjePredictedResources`] as guest memory holds it.
+        pub struct ObjePredictedResources: 0x8 {
+            /// `+0x0`
+            TYPE type_ @ 0x0: u16,
+            /// `+0x2`
+            RESOURCE_INDEX resource_index @ 0x2: i16,
+            /// `+0x4`
+            TAG tag @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ObjeWidgets`] as guest memory holds it.
+        pub struct ObjeWidgets: 0x8 {
+            /// `+0x4`
+            WIDGET widget @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `PRTM` as guest memory holds it.
+        pub struct PRTM: 0xdc {
+            /// `+0x0`: Switches that control the model particle.
+            PARTICLE_FLAGS particle_flags @ 0x0: u32,
+            /// `+0x4`: Selects how the particle mesh is oriented.
+            ORIENTATION_MODE orientation_mode @ 0x4: u32,
+            /// `+0x1c`: Shader used to draw the model particle.
+            SHADER shader @ 0x1c: Datum,
+            /// `+0x20`
+            SCALE_X_INPUT scale_x_input @ 0x20: i16,
+            /// `+0x22`
+            SCALE_X_RANGE_INPUT scale_x_range_input @ 0x22: i16,
+            /// `+0x24`
+            SCALE_X_OUTPUT_MODIFIER scale_x_output_modifier @ 0x24: u16,
+            /// `+0x26`
+            SCALE_X_MODIFIER_INPUT scale_x_modifier_input @ 0x26: i16,
+            /// `+0x28`: Byte length of [`Self::FUNCTION`].
+            SCALE_X_FUNCTION_SIZE scale_x_function_size @ 0x28: u32,
+            /// `+0x2c`
+            SCALE_X_FUNCTION scale_x_function @ 0x2c: u32,
+            /// `+0x30`
+            SCALE_Y_INPUT scale_y_input @ 0x30: i16,
+            /// `+0x32`
+            SCALE_Y_RANGE_INPUT scale_y_range_input @ 0x32: i16,
+            /// `+0x34`
+            SCALE_Y_OUTPUT_MODIFIER scale_y_output_modifier @ 0x34: u16,
+            /// `+0x36`
+            SCALE_Y_MODIFIER_INPUT scale_y_modifier_input @ 0x36: i16,
+            /// `+0x38`: Byte length of [`Self::FUNCTION`].
+            SCALE_Y_FUNCTION_SIZE scale_y_function_size @ 0x38: u32,
+            /// `+0x3c`
+            SCALE_Y_FUNCTION scale_y_function @ 0x3c: u32,
+            /// `+0x40`
+            SCALE_Z_INPUT scale_z_input @ 0x40: i16,
+            /// `+0x42`
+            SCALE_Z_RANGE_INPUT scale_z_range_input @ 0x42: i16,
+            /// `+0x44`
+            SCALE_Z_OUTPUT_MODIFIER scale_z_output_modifier @ 0x44: u16,
+            /// `+0x46`
+            SCALE_Z_MODIFIER_INPUT scale_z_modifier_input @ 0x46: i16,
+            /// `+0x48`: Byte length of [`Self::FUNCTION`].
+            SCALE_Z_FUNCTION_SIZE scale_z_function_size @ 0x48: u32,
+            /// `+0x4c`
+            SCALE_Z_FUNCTION scale_z_function @ 0x4c: u32,
+            /// `+0x50`
+            ROTATION_INPUT rotation_input @ 0x50: i16,
+            /// `+0x52`
+            ROTATION_RANGE_INPUT rotation_range_input @ 0x52: i16,
+            /// `+0x54`
+            ROTATION_OUTPUT_MODIFIER rotation_output_modifier @ 0x54: u16,
+            /// `+0x56`
+            ROTATION_MODIFIER_INPUT rotation_modifier_input @ 0x56: i16,
+            /// `+0x58`: Byte length of [`Self::FUNCTION`].
+            ROTATION_FUNCTION_SIZE rotation_function_size @ 0x58: u32,
+            /// `+0x5c`
+            ROTATION_FUNCTION rotation_function @ 0x5c: u32,
+            /// `+0x70`: The element count of [`Self::ATTACHMENT_LOCATIONS`].
+            ATTACHMENT_LOCATIONS_COUNT attachment_locations_count @ 0x70: i32,
+            /// `+0x74`: The address of the first element: Named attachment points for child particle systems.
+            ATTACHMENT_LOCATIONS attachment_locations @ 0x74: u32,
+            /// `+0x78`: The element count of [`Self::CHILD_SYSTEMS`].
+            CHILD_SYSTEMS_COUNT child_systems_count @ 0x78: i32,
+            /// `+0x7c`: The address of the first element: Particle systems attached to the model.
+            CHILD_SYSTEMS child_systems @ 0x7c: u32,
+            /// `+0x80`: The element count of [`Self::MESHES`].
+            MESHES_COUNT meshes_count @ 0x80: i32,
+            /// `+0x84`: The address of the first element: Index ranges for the named particle meshes.
+            MESHES meshes @ 0x84: u32,
+            /// `+0x88`: The element count of [`Self::VERTICES`].
+            VERTICES_COUNT vertices_count @ 0x88: i32,
+            /// `+0x8c`: The address of the first element: Vertex attributes for the particle meshes.
+            VERTICES vertices @ 0x8c: u32,
+            /// `+0x90`: The element count of [`Self::INDICES`].
+            INDICES_COUNT indices_count @ 0x90: i32,
+            /// `+0x94`: The address of the first element: Vertex indices shared by the particle meshes.
+            INDICES indices @ 0x94: u32,
+            /// `+0xa0`: Locates the external geometry block in its resource file.
+            BLOCK_RAW block_raw @ 0xa0: u32,
+            /// `+0xa8`: Length in bytes of the section records in the geometry block.
+            SECTION_STRUCT_SIZE section_struct_size @ 0xa8: u32,
+            /// `+0xac`: Length in bytes of the geometry block's resource area.
+            RESOURCE_AREA_SIZE resource_area_size @ 0xac: u32,
+            /// `+0xb0`: The element count of [`Self::RESOURCES`].
+            RESOURCES_COUNT resources_count @ 0xb0: i32,
+            /// `+0xb4`: The address of the first element: Describes the sections of the external geometry data.
+            RESOURCES resources @ 0xb4: u32,
+            /// `+0xb8`: Tag that owns the geometry block.
+            OWNER owner @ 0xb8: Datum,
+            /// `+0xbc`: Relative location of the geometry section for this block.
+            RUNTIME_BLOCK_OFFSET runtime_block_offset @ 0xbc: i16,
+            /// `+0xd4`
+            MESH_CACHE_STATE mesh_cache_state @ 0xd4: [u32; 2],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Proj`] as guest memory holds it.
+        pub struct Proj: 0x1a4 {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            PROJ_FLAGS proj_flags @ 0xbc: u32,
+            /// `+0xc0`
+            DETONATION_TIMER_STARTS detonation_timer_starts @ 0xc0: u16,
+            /// `+0xc2`
+            IMPACT_NOISE impact_noise @ 0xc2: u16,
+            /// `+0xc4`
+            AI_PERCEPTION_RADIUS ai_perception_radius @ 0xc4: f32,
+            /// `+0xc8`
+            COLLISION_RADIUS collision_radius @ 0xc8: f32,
+            /// `+0xcc`
+            ARMING_TIME arming_time @ 0xcc: f32,
+            /// `+0xd0`
+            DANGER_RADIUS danger_radius @ 0xd0: f32,
+            /// `+0xd4`
+            TIMER timer @ 0xd4: [f32; 2],
+            /// `+0xdc`
+            MINIMUM_VELOCITY minimum_velocity @ 0xdc: f32,
+            /// `+0xe0`
+            MAXIMUM_RANGE maximum_range @ 0xe0: f32,
+            /// `+0xe4`
+            DETONATION_NOISE detonation_noise @ 0xe4: u16,
+            /// `+0xe6`
+            SUPER_DETONATION_PROJECTILE_COUNT super_detonation_projectile_count @ 0xe6: i16,
+            /// `+0xec`
+            DETONATION_STARTED detonation_started @ 0xec: Datum,
+            /// `+0xf4`
+            AIRBORNE_DETONATION_EFFECT airborne_detonation_effect @ 0xf4: Datum,
+            /// `+0xfc`
+            GROUND_DETONATION_EFFECT ground_detonation_effect @ 0xfc: Datum,
+            /// `+0x104`
+            DETONATION_DAMAGE detonation_damage @ 0x104: Datum,
+            /// `+0x10c`
+            ATTACHED_DETONATION_DAMAGE attached_detonation_damage @ 0x10c: Datum,
+            /// `+0x114`
+            SUPER_DETONATION super_detonation @ 0x114: Datum,
+            /// `+0x11c`
+            SUPER_DETONATION_DAMAGE super_detonation_damage @ 0x11c: Datum,
+            /// `+0x124`
+            DETONATION_SOUND detonation_sound @ 0x124: Datum,
+            /// `+0x128`
+            DAMAGE_REPORTING_TYPE damage_reporting_type @ 0x128: u8,
+            /// `+0x130`
+            ATTACHED_SUPER_DETONATION_DAMAGE attached_super_detonation_damage @ 0x130: Datum,
+            /// `+0x134`
+            MATERIAL_EFFECT_RADIUS material_effect_radius @ 0x134: f32,
+            /// `+0x13c`
+            FLYBY_SOUND flyby_sound @ 0x13c: Datum,
+            /// `+0x144`
+            IMPACT_EFFECT impact_effect @ 0x144: Datum,
+            /// `+0x14c`
+            IMPACT_DAMAGE impact_damage @ 0x14c: Datum,
+            /// `+0x150`
+            BOARDING_DETONATION_TIME boarding_detonation_time @ 0x150: f32,
+            /// `+0x158`
+            BOARDING_DETONATION_DAMAGE boarding_detonation_damage @ 0x158: Datum,
+            /// `+0x160`
+            BOARDING_ATTACHED_DETONATION_DAMAGE boarding_attached_detonation_damage @ 0x160: Datum,
+            /// `+0x164`
+            AIR_GRAVITY_SCALE air_gravity_scale @ 0x164: f32,
+            /// `+0x168`
+            AIR_DAMAGE_RANGE air_damage_range @ 0x168: [f32; 2],
+            /// `+0x170`
+            WATER_GRAVITY_SCALE water_gravity_scale @ 0x170: f32,
+            /// `+0x174`
+            WATER_DAMAGE_RANGE water_damage_range @ 0x174: [f32; 2],
+            /// `+0x17c`
+            INITIAL_VELOCITY initial_velocity @ 0x17c: f32,
+            /// `+0x180`
+            FINAL_VELOCITY final_velocity @ 0x180: f32,
+            /// `+0x184`
+            GUIDED_ANGULAR_VELOCITY_LOWER guided_angular_velocity_lower @ 0x184: f32,
+            /// `+0x188`
+            GUIDED_ANGULAR_VELOCITY_UPPER guided_angular_velocity_upper @ 0x188: f32,
+            /// `+0x18c`
+            VELOCITY_CHANGE_DISTANCE velocity_change_distance @ 0x18c: [f32; 2],
+            /// `+0x194`
+            INVERSE_VELOCITY_CHANGE_DISTANCE inverse_velocity_change_distance @ 0x194: f32,
+            /// `+0x198`
+            TARGETED_LEADING_FRACTION targeted_leading_fraction @ 0x198: f32,
+            /// `+0x19c`: The element count of [`Self::MATERIAL_RESPONSES`].
+            MATERIAL_RESPONSES_COUNT material_responses_count @ 0x19c: i32,
+            /// `+0x1a0`: The address of the first element ([`ProjMaterialResponses`], `ProjMaterialResponses::SIZE` apart)
+            MATERIAL_RESPONSES material_responses @ 0x1a0: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ProjMaterialResponses`] as guest memory holds it.
+        pub struct ProjMaterialResponses: 0x58 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u16,
+            /// `+0x2`
+            RESPONSE response @ 0x2: u16,
+            /// `+0x8`
+            EFFECT effect @ 0x8: Datum,
+            /// `+0xc`
+            MATERIAL_NAME material_name @ 0xc: u32,
+            /// `+0x10`
+            MATERIAL material @ 0x10: i16,
+            /// `+0x14`
+            POTENTIAL_RESPONSE potential_response @ 0x14: u16,
+            /// `+0x16`
+            POTENTIAL_FLAGS potential_flags @ 0x16: u16,
+            /// `+0x18`
+            CHANCE chance @ 0x18: f32,
+            /// `+0x1c`
+            ANGLE_BOUNDS angle_bounds @ 0x1c: [f32; 2],
+            /// `+0x24`
+            VELOCITY_BOUNDS velocity_bounds @ 0x24: [f32; 2],
+            /// `+0x30`
+            POTENTIAL_EFFECT potential_effect @ 0x30: Datum,
+            /// `+0x34`
+            SCALE_EFFECTS_BY scale_effects_by @ 0x34: u16,
+            /// `+0x38`
+            ANGULAR_NOISE angular_noise @ 0x38: f32,
+            /// `+0x3c`
+            VELOCITY_NOISE velocity_noise @ 0x3c: f32,
+            /// `+0x44`
+            DETONATION_EFFECT detonation_effect @ 0x44: Datum,
+            /// `+0x48`
+            INITIAL_FRICTION initial_friction @ 0x48: f32,
+            /// `+0x4c`
+            MAXIMUM_DISTANCE maximum_distance @ 0x4c: f32,
+            /// `+0x50`
+            PARALLEL_FRICTION parallel_friction @ 0x50: f32,
+            /// `+0x54`
+            PERPENDICULAR_FRICTION perpendicular_friction @ 0x54: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Property` as guest memory holds it.
+        pub struct Property: 0x10 {
+            /// `+0x0`
+            INPUT input @ 0x0: i16,
+            /// `+0x2`
+            RANGE_INPUT range_input @ 0x2: i16,
+            /// `+0x4`
+            OUTPUT_MODIFIER output_modifier @ 0x4: u16,
+            /// `+0x6`
+            MODIFIER_INPUT modifier_input @ 0x6: i16,
+            /// `+0x8`: Byte length of [`Self::FUNCTION`].
+            FUNCTION_SIZE function_size @ 0x8: u32,
+            /// `+0xc`
+            FUNCTION function @ 0xc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Prt3` as guest memory holds it.
+        pub struct Prt3: 0xbc {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u16,
+            /// `+0x2`
+            FLAGS_2 flags_2 @ 0x2: u16,
+            /// `+0x4`
+            VERTEX_SHADER vertex_shader @ 0x4: u16,
+            /// `+0x8`
+            FIRST_SEQUENCE first_sequence @ 0x8: i16,
+            /// `+0xa`
+            SEQUENCE_COUNT sequence_count @ 0xa: i16,
+            /// `+0x10`
+            SHADER_TEMPLATE shader_template @ 0x10: Datum,
+            /// `+0x14`: The element count of [`Self::PARAMETERS`].
+            PARAMETERS_COUNT parameters_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element
+            PARAMETERS parameters @ 0x18: u32,
+            /// `+0x1c`
+            COLOR_INPUT color_input @ 0x1c: i16,
+            /// `+0x1e`
+            COLOR_RANGE_INPUT color_range_input @ 0x1e: i16,
+            /// `+0x20`
+            COLOR_OUTPUT_MODIFIER color_output_modifier @ 0x20: u16,
+            /// `+0x22`
+            COLOR_MODIFIER_INPUT color_modifier_input @ 0x22: i16,
+            /// `+0x24`: Byte length of [`Self::FUNCTION`].
+            COLOR_FUNCTION_SIZE color_function_size @ 0x24: u32,
+            /// `+0x28`
+            COLOR_FUNCTION color_function @ 0x28: u32,
+            /// `+0x2c`
+            ALPHA_INPUT alpha_input @ 0x2c: i16,
+            /// `+0x2e`
+            ALPHA_RANGE_INPUT alpha_range_input @ 0x2e: i16,
+            /// `+0x30`
+            ALPHA_OUTPUT_MODIFIER alpha_output_modifier @ 0x30: u16,
+            /// `+0x32`
+            ALPHA_MODIFIER_INPUT alpha_modifier_input @ 0x32: i16,
+            /// `+0x34`: Byte length of [`Self::FUNCTION`].
+            ALPHA_FUNCTION_SIZE alpha_function_size @ 0x34: u32,
+            /// `+0x38`
+            ALPHA_FUNCTION alpha_function @ 0x38: u32,
+            /// `+0x3c`
+            SIZE_INPUT size_input @ 0x3c: i16,
+            /// `+0x3e`
+            SIZE_RANGE_INPUT size_range_input @ 0x3e: i16,
+            /// `+0x40`
+            SIZE_OUTPUT_MODIFIER size_output_modifier @ 0x40: u16,
+            /// `+0x42`
+            SIZE_MODIFIER_INPUT size_modifier_input @ 0x42: i16,
+            /// `+0x44`: Byte length of [`Self::FUNCTION`].
+            SIZE_FUNCTION_SIZE size_function_size @ 0x44: u32,
+            /// `+0x48`
+            SIZE_FUNCTION size_function @ 0x48: u32,
+            /// `+0x4c`
+            ROTATION_INPUT rotation_input @ 0x4c: i16,
+            /// `+0x4e`
+            ROTATION_RANGE_INPUT rotation_range_input @ 0x4e: i16,
+            /// `+0x50`
+            ROTATION_OUTPUT_MODIFIER rotation_output_modifier @ 0x50: u16,
+            /// `+0x52`
+            ROTATION_MODIFIER_INPUT rotation_modifier_input @ 0x52: i16,
+            /// `+0x54`: Byte length of [`Self::FUNCTION`].
+            ROTATION_FUNCTION_SIZE rotation_function_size @ 0x54: u32,
+            /// `+0x58`
+            ROTATION_FUNCTION rotation_function @ 0x58: u32,
+            /// `+0x5c`
+            FRAME_INPUT frame_input @ 0x5c: i16,
+            /// `+0x5e`
+            FRAME_RANGE_INPUT frame_range_input @ 0x5e: i16,
+            /// `+0x60`
+            FRAME_OUTPUT_MODIFIER frame_output_modifier @ 0x60: u16,
+            /// `+0x62`
+            FRAME_MODIFIER_INPUT frame_modifier_input @ 0x62: i16,
+            /// `+0x64`: Byte length of [`Self::FUNCTION`].
+            FRAME_FUNCTION_SIZE frame_function_size @ 0x64: u32,
+            /// `+0x68`
+            FRAME_FUNCTION frame_function @ 0x68: u32,
+            /// `+0x70`
+            COLLISION_EFFECT collision_effect @ 0x70: Datum,
+            /// `+0x78`
+            DEATH_EFFECT death_effect @ 0x78: Datum,
+            /// `+0x7c`: The element count of [`Self::LOCATIONS`].
+            LOCATIONS_COUNT locations_count @ 0x7c: i32,
+            /// `+0x80`: The address of the first element
+            LOCATIONS locations @ 0x80: u32,
+            /// `+0x84`: The element count of [`Self::PARTICLE_SYSTEMS`].
+            PARTICLE_SYSTEMS_COUNT particle_systems_count @ 0x84: i32,
+            /// `+0x88`: The address of the first element
+            PARTICLE_SYSTEMS particle_systems @ 0x88: u32,
+            /// `+0x8c`: The element count of [`Self::POSTPROCESS`].
+            POSTPROCESS_COUNT postprocess_count @ 0x8c: i32,
+            /// `+0x90`: The address of the first element
+            POSTPROCESS postprocess @ 0x90: u32,
+            /// `+0x98`
+            INPUT_MASK input_mask @ 0x98: u32,
+            /// `+0x9c`
+            QUAD quad @ 0x9c: [f32; 4],
+            /// `+0xac`
+            UV_WINDOW uv_window @ 0xac: [f32; 4],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Sbsp` as guest memory holds it.
+        pub struct Sbsp: 0x23c {
+            /// `+0x8`
+            STRUCTURE_CHECKSUM structure_checksum @ 0x8: u32,
+            /// `+0xc`: The element count of [`Self::COLLISION_MATERIALS`].
+            COLLISION_MATERIALS_COUNT collision_materials_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element
+            COLLISION_MATERIALS collision_materials @ 0x10: u32,
+            /// `+0x14`: The element count of [`Self::COLLISION_BSP`].
+            COLLISION_BSP_COUNT collision_bsp_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`SbspCollisionBsp`], `SbspCollisionBsp::SIZE` apart)
+            COLLISION_BSP collision_bsp @ 0x18: u32,
+            /// `+0x1c`: Lower height limit for vehicles in this structure.
+            VEHICLE_LOWER_Z vehicle_lower_z @ 0x1c: f32,
+            /// `+0x20`: Upper height limit for vehicles in this structure.
+            VEHICLE_UPPER_Z vehicle_upper_z @ 0x20: f32,
+            /// `+0x2c`: The element count of [`Self::STRUCTURE_LEAVES`].
+            STRUCTURE_LEAVES_COUNT structure_leaves_count @ 0x2c: i32,
+            /// `+0x30`: The address of the first element
+            STRUCTURE_LEAVES structure_leaves @ 0x30: u32,
+            /// `+0x34`: Minimum and maximum world coordinates along the X axis.
+            X_BOUNDS x_bounds @ 0x34: [f32; 2],
+            /// `+0x3c`: Minimum and maximum world coordinates along the Y axis.
+            Y_BOUNDS y_bounds @ 0x3c: [f32; 2],
+            /// `+0x44`: Minimum and maximum world coordinates along the Z axis.
+            Z_BOUNDS z_bounds @ 0x44: [f32; 2],
+            /// `+0x4c`: The element count of [`Self::LEAF_TRIANGLES`].
+            LEAF_TRIANGLES_COUNT leaf_triangles_count @ 0x4c: i32,
+            /// `+0x50`: The address of the first element
+            LEAF_TRIANGLES leaf_triangles @ 0x50: u32,
+            /// `+0x54`: Byte length of [`Self::CLUSTER_DATA`].
+            CLUSTER_DATA_SIZE cluster_data_size @ 0x54: u32,
+            /// `+0x58`
+            CLUSTER_DATA cluster_data @ 0x58: u32,
+            /// `+0x5c`: The element count of [`Self::PORTALS`].
+            PORTALS_COUNT portals_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element
+            PORTALS portals @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FOG_PLANES`].
+            FOG_PLANES_COUNT fog_planes_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element
+            FOG_PLANES fog_planes @ 0x68: u32,
+            /// `+0x84`: The element count of [`Self::WEATHER_PALETTE`].
+            WEATHER_PALETTE_COUNT weather_palette_count @ 0x84: i32,
+            /// `+0x88`: The address of the first element
+            WEATHER_PALETTE weather_palette @ 0x88: u32,
+            /// `+0x8c`: The element count of [`Self::WEATHER_POLYHEDRA`].
+            WEATHER_POLYHEDRA_COUNT weather_polyhedra_count @ 0x8c: i32,
+            /// `+0x90`: The address of the first element
+            WEATHER_POLYHEDRA weather_polyhedra @ 0x90: u32,
+            /// `+0x94`: The element count of [`Self::DETAIL_OBJECTS`].
+            DETAIL_OBJECTS_COUNT detail_objects_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element
+            DETAIL_OBJECTS detail_objects @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::CLUSTERS`].
+            CLUSTERS_COUNT clusters_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`SbspClusters`], `SbspClusters::SIZE` apart)
+            CLUSTERS clusters @ 0xa0: u32,
+            /// `+0xa4`: The element count of [`Self::MATERIALS`].
+            MATERIALS_COUNT materials_count @ 0xa4: i32,
+            /// `+0xa8`: The address of the first element
+            MATERIALS materials @ 0xa8: u32,
+            /// `+0xac`: The element count of [`Self::SKY_OWNER_CLUSTER`].
+            SKY_OWNER_CLUSTER_COUNT sky_owner_cluster_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element
+            SKY_OWNER_CLUSTER sky_owner_cluster @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::CONVEYOR_SURFACES`].
+            CONVEYOR_SURFACES_COUNT conveyor_surfaces_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element
+            CONVEYOR_SURFACES conveyor_surfaces @ 0xb8: u32,
+            /// `+0xc4`: The element count of [`Self::PATHFINDING_DATA`].
+            PATHFINDING_DATA_COUNT pathfinding_data_count @ 0xc4: i32,
+            /// `+0xc8`: The address of the first element
+            PATHFINDING_DATA pathfinding_data @ 0xc8: u32,
+            /// `+0xd4`: The element count of [`Self::BACKGROUND_SOUND_PALETTE`].
+            BACKGROUND_SOUND_PALETTE_COUNT background_sound_palette_count @ 0xd4: i32,
+            /// `+0xd8`: The address of the first element
+            BACKGROUND_SOUND_PALETTE background_sound_palette @ 0xd8: u32,
+            /// `+0xdc`: The element count of [`Self::SOUND_ENVIRONMENT_PALETTE`].
+            SOUND_ENVIRONMENT_PALETTE_COUNT sound_environment_palette_count @ 0xdc: i32,
+            /// `+0xe0`: The address of the first element
+            SOUND_ENVIRONMENT_PALETTE sound_environment_palette @ 0xe0: u32,
+            /// `+0xec`: The element count of [`Self::MARKERS`].
+            MARKERS_COUNT markers_count @ 0xec: i32,
+            /// `+0xf0`: The address of the first element
+            MARKERS markers @ 0xf0: u32,
+            /// `+0xf4`: The element count of [`Self::RUNTIME_DECALS`].
+            RUNTIME_DECALS_COUNT runtime_decals_count @ 0xf4: i32,
+            /// `+0xf8`: The address of the first element
+            RUNTIME_DECALS runtime_decals @ 0xf8: u32,
+            /// `+0xfc`: The element count of [`Self::ENVIRONMENT_OBJECT_PALETTE`].
+            ENVIRONMENT_OBJECT_PALETTE_COUNT environment_object_palette_count @ 0xfc: i32,
+            /// `+0x100`: The address of the first element
+            ENVIRONMENT_OBJECT_PALETTE environment_object_palette @ 0x100: u32,
+            /// `+0x104`: The element count of [`Self::ENVIRONMENT_OBJECTS`].
+            ENVIRONMENT_OBJECTS_COUNT environment_objects_count @ 0x104: i32,
+            /// `+0x108`: The address of the first element
+            ENVIRONMENT_OBJECTS environment_objects @ 0x108: u32,
+            /// `+0x138`: The element count of [`Self::INSTANCED_GEOMETRY_DEFINITIONS`].
+            INSTANCED_GEOMETRY_DEFINITIONS_COUNT instanced_geometry_definitions_count @ 0x138: i32,
+            /// `+0x13c`: The address of the first element ([`SbspInstancedGeometryDefinitions`], `SbspInstancedGeometryDefinitions::SIZE` apart)
+            INSTANCED_GEOMETRY_DEFINITIONS instanced_geometry_definitions @ 0x13c: u32,
+            /// `+0x140`: The element count of [`Self::INSTANCED_GEOMETRY_INSTANCES`].
+            INSTANCED_GEOMETRY_INSTANCES_COUNT instanced_geometry_instances_count @ 0x140: i32,
+            /// `+0x144`: The address of the first element ([`SbspInstancedGeometryInstances`], `SbspInstancedGeometryInstances::SIZE` apart)
+            INSTANCED_GEOMETRY_INSTANCES instanced_geometry_instances @ 0x144: u32,
+            /// `+0x148`: The element count of [`Self::AMBIENCE_SOUND_CLUSTERS`].
+            AMBIENCE_SOUND_CLUSTERS_COUNT ambience_sound_clusters_count @ 0x148: i32,
+            /// `+0x14c`: The address of the first element
+            AMBIENCE_SOUND_CLUSTERS ambience_sound_clusters @ 0x14c: u32,
+            /// `+0x150`: The element count of [`Self::REVERB_SOUND_CLUSTERS`].
+            REVERB_SOUND_CLUSTERS_COUNT reverb_sound_clusters_count @ 0x150: i32,
+            /// `+0x154`: The address of the first element
+            REVERB_SOUND_CLUSTERS reverb_sound_clusters @ 0x154: u32,
+            /// `+0x158`: The element count of [`Self::TRANSPARENT_PLANES`].
+            TRANSPARENT_PLANES_COUNT transparent_planes_count @ 0x158: i32,
+            /// `+0x15c`: The address of the first element
+            TRANSPARENT_PLANES transparent_planes @ 0x15c: u32,
+            /// `+0x1c0`: Radius of the spherical boundary for vehicles.
+            VEHICLE_LIMIT_RADIUS vehicle_limit_radius @ 0x1c0: f32,
+            /// `+0x1c4`: World-space center of the spherical vehicle boundary.
+            VEHICLE_LIMIT_CENTER vehicle_limit_center @ 0x1c4: [f32; 3],
+            /// `+0x1d0`: The element count of [`Self::DEBUG_INFO`].
+            DEBUG_INFO_COUNT debug_info_count @ 0x1d0: i32,
+            /// `+0x1d4`: The address of the first element
+            DEBUG_INFO debug_info @ 0x1d4: u32,
+            /// `+0x1e0`: Byte length of [`Self::COLLISION_MOPP_CODE`].
+            COLLISION_MOPP_CODE_SIZE collision_mopp_code_size @ 0x1e0: u32,
+            /// `+0x1e4`
+            COLLISION_MOPP_CODE collision_mopp_code @ 0x1e4: u32,
+            /// `+0x1ec`: Lower corner of the collision acceleration structure's bounds.
+            MOPP_MINIMUM mopp_minimum @ 0x1ec: [f32; 3],
+            /// `+0x1f8`: Upper corner of the collision acceleration structure's bounds.
+            MOPP_MAXIMUM mopp_maximum @ 0x1f8: [f32; 3],
+            /// `+0x204`: Byte length of [`Self::BREAKABLE_SURFACE_MOPP_CODES`].
+            BREAKABLE_SURFACE_MOPP_CODES_SIZE breakable_surface_mopp_codes_size @ 0x204: u32,
+            /// `+0x208`
+            BREAKABLE_SURFACE_MOPP_CODES breakable_surface_mopp_codes @ 0x208: u32,
+            /// `+0x20c`: The element count of [`Self::BREAKABLE_SURFACE_KEY_TABLE`].
+            BREAKABLE_SURFACE_KEY_TABLE_COUNT breakable_surface_key_table_count @ 0x20c: i32,
+            /// `+0x210`: The address of the first element
+            BREAKABLE_SURFACE_KEY_TABLE breakable_surface_key_table @ 0x210: u32,
+            /// `+0x214`: The element count of [`Self::WATER_DEFINITIONS`].
+            WATER_DEFINITIONS_COUNT water_definitions_count @ 0x214: i32,
+            /// `+0x218`: The address of the first element
+            WATER_DEFINITIONS water_definitions @ 0x218: u32,
+            /// `+0x21c`: The element count of [`Self::PORTAL_DEVICE_MAPPING`].
+            PORTAL_DEVICE_MAPPING_COUNT portal_device_mapping_count @ 0x21c: i32,
+            /// `+0x220`: The address of the first element
+            PORTAL_DEVICE_MAPPING portal_device_mapping @ 0x220: u32,
+            /// `+0x224`: The element count of [`Self::AUDIBILITY`].
+            AUDIBILITY_COUNT audibility_count @ 0x224: i32,
+            /// `+0x228`: The address of the first element
+            AUDIBILITY audibility @ 0x228: u32,
+            /// `+0x22c`: The element count of [`Self::OBJECT_FAKE_LIGHTPROBES`].
+            OBJECT_FAKE_LIGHTPROBES_COUNT object_fake_lightprobes_count @ 0x22c: i32,
+            /// `+0x230`: The address of the first element
+            OBJECT_FAKE_LIGHTPROBES object_fake_lightprobes @ 0x230: u32,
+            /// `+0x234`: The element count of [`Self::DECORATORS`].
+            DECORATORS_COUNT decorators_count @ 0x234: i32,
+            /// `+0x238`: The address of the first element
+            DECORATORS decorators @ 0x238: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SbspClusters` as guest memory holds it.
+        pub struct SbspClusters: 0xb0 {
+            /// `+0x0`
+            TOTAL_VERTEX_COUNT total_vertex_count @ 0x0: u16,
+            /// `+0x2`
+            TOTAL_TRIANGLE_COUNT total_triangle_count @ 0x2: u16,
+            /// `+0x4`
+            TOTAL_PART_COUNT total_part_count @ 0x4: u16,
+            /// `+0x6`
+            SHADOW_CASTING_TRIANGLE_COUNT shadow_casting_triangle_count @ 0x6: u16,
+            /// `+0x8`
+            SHADOW_CASTING_PART_COUNT shadow_casting_part_count @ 0x8: u16,
+            /// `+0xa`
+            OPAQUE_POINT_COUNT opaque_point_count @ 0xa: u16,
+            /// `+0xc`
+            OPAQUE_VERTEX_COUNT opaque_vertex_count @ 0xc: u16,
+            /// `+0xe`
+            OPAQUE_PART_COUNT opaque_part_count @ 0xe: u16,
+            /// `+0x10`
+            OPAQUE_MAXIMUM_NODES_VERTEX opaque_maximum_nodes_vertex @ 0x10: u8,
+            /// `+0x11`
+            TRANSPARENT_MAXIMUM_NODES_VERTEX transparent_maximum_nodes_vertex @ 0x11: u8,
+            /// `+0x12`
+            SHADOW_CASTING_RIGID_TRIANGLE_COUNT shadow_casting_rigid_triangle_count @ 0x12: u16,
+            /// `+0x14`
+            GEOMETRY_CLASSIFICATION geometry_classification @ 0x14: u16,
+            /// `+0x16`
+            GEOMETRY_COMPRESSION_FLAGS geometry_compression_flags @ 0x16: u16,
+            /// `+0x18`: The element count of [`Self::COMPRESSION`].
+            COMPRESSION_COUNT compression_count @ 0x18: i32,
+            /// `+0x1c`: The address of the first element
+            COMPRESSION compression @ 0x1c: u32,
+            /// `+0x20`
+            HARDWARE_NODE_COUNT hardware_node_count @ 0x20: u8,
+            /// `+0x21`
+            NODE_MAP_SIZE node_map_size @ 0x21: u8,
+            /// `+0x22`
+            SOFTWARE_PLANE_COUNT software_plane_count @ 0x22: u16,
+            /// `+0x24`
+            TOTAL_SUBPART_COUNT total_subpart_count @ 0x24: u16,
+            /// `+0x26`
+            SECTION_LIGHTING_FLAGS section_lighting_flags @ 0x26: u16,
+            /// `+0x28`
+            BLOCK_RAW block_raw @ 0x28: u32,
+            /// `+0x30`
+            SECTION_STRUCT_SIZE section_struct_size @ 0x30: u32,
+            /// `+0x34`
+            RESOURCE_AREA_SIZE resource_area_size @ 0x34: u32,
+            /// `+0x38`: The element count of [`Self::RESOURCES`].
+            RESOURCES_COUNT resources_count @ 0x38: i32,
+            /// `+0x3c`: The address of the first element
+            RESOURCES resources @ 0x3c: u32,
+            /// `+0x40`
+            OWNER owner @ 0x40: Datum,
+            /// `+0x44`
+            OWNER_TAG_SECTION_OFFSET owner_tag_section_offset @ 0x44: i16,
+            /// `+0x4c`: The element count of [`Self::EMBEDDED_SECTION`].
+            EMBEDDED_SECTION_COUNT embedded_section_count @ 0x4c: i32,
+            /// `+0x50`: The address of the first element
+            EMBEDDED_SECTION embedded_section @ 0x50: u32,
+            /// `+0x54`
+            BOUNDS bounds @ 0x54: [f32; 6],
+            /// `+0x6c`
+            SCENARIO_SKY_INDEX scenario_sky_index @ 0x6c: i8,
+            /// `+0x6d`
+            MEDIA_INDEX media_index @ 0x6d: i8,
+            /// `+0x6e`
+            SCENARIO_VISIBLE_SKY_INDEX scenario_visible_sky_index @ 0x6e: i8,
+            /// `+0x6f`
+            SCENARIO_ATMOSPHERIC_FOG_INDEX scenario_atmospheric_fog_index @ 0x6f: i8,
+            /// `+0x70`
+            PLANAR_FOG_DESIGNATOR planar_fog_designator @ 0x70: i8,
+            /// `+0x71`
+            VISIBLE_FOG_PLANE_INDEX visible_fog_plane_index @ 0x71: i8,
+            /// `+0x72`
+            BACKGROUND_SOUND_INDEX background_sound_index @ 0x72: i16,
+            /// `+0x74`
+            SOUND_ENVIRONMENT_INDEX sound_environment_index @ 0x74: i16,
+            /// `+0x76`
+            WEATHER_INDEX weather_index @ 0x76: i16,
+            /// `+0x78`
+            AMBIENCE_SOUND_CLUSTER_INDEX ambience_sound_cluster_index @ 0x78: i16,
+            /// `+0x7a`
+            REVERB_SOUND_CLUSTER_INDEX reverb_sound_cluster_index @ 0x7a: i16,
+            /// `+0x80`
+            FLAGS flags @ 0x80: u16,
+            /// `+0x84`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0x84: i32,
+            /// `+0x88`: The address of the first element
+            PREDICTED_RESOURCES predicted_resources @ 0x88: u32,
+            /// `+0x8c`: The element count of [`Self::PORTAL_INDICES`].
+            PORTAL_INDICES_COUNT portal_indices_count @ 0x8c: i32,
+            /// `+0x90`: The address of the first element
+            PORTAL_INDICES portal_indices @ 0x90: u32,
+            /// `+0x94`
+            STRUCTURE_CHECKSUM structure_checksum @ 0x94: u32,
+            /// `+0x98`: The element count of [`Self::INSTANCE_INDICES`].
+            INSTANCE_INDICES_COUNT instance_indices_count @ 0x98: i32,
+            /// `+0x9c`: The address of the first element
+            INSTANCE_INDICES instance_indices @ 0x9c: u32,
+            /// `+0xa8`: Byte length of [`Self::INSTANCE_MOPP`].
+            INSTANCE_MOPP_SIZE instance_mopp_size @ 0xa8: u32,
+            /// `+0xac`
+            INSTANCE_MOPP instance_mopp @ 0xac: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SbspCollisionBsp` as guest memory holds it.
+        pub struct SbspCollisionBsp: 0x40 {
+            /// `+0x0`: The element count of [`Self::NODES_3D`].
+            NODES_3D_COUNT nodes_3d_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element
+            NODES_3D nodes_3d @ 0x4: u32,
+            /// `+0x8`: The element count of [`Self::PLANES`].
+            PLANES_COUNT planes_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element
+            PLANES planes @ 0xc: u32,
+            /// `+0x10`: The element count of [`Self::LEAVES`].
+            LEAVES_COUNT leaves_count @ 0x10: i32,
+            /// `+0x14`: The address of the first element
+            LEAVES leaves @ 0x14: u32,
+            /// `+0x18`: The element count of [`Self::REFERENCES_2D`].
+            REFERENCES_2D_COUNT references_2d_count @ 0x18: i32,
+            /// `+0x1c`: The address of the first element
+            REFERENCES_2D references_2d @ 0x1c: u32,
+            /// `+0x20`: The element count of [`Self::NODES_2D`].
+            NODES_2D_COUNT nodes_2d_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element
+            NODES_2D nodes_2d @ 0x24: u32,
+            /// `+0x28`: The element count of [`Self::SURFACES`].
+            SURFACES_COUNT surfaces_count @ 0x28: i32,
+            /// `+0x2c`: The address of the first element ([`SbspCollisionBspSurfaces`], `SbspCollisionBspSurfaces::SIZE` apart)
+            SURFACES surfaces @ 0x2c: u32,
+            /// `+0x30`: The element count of [`Self::EDGES`].
+            EDGES_COUNT edges_count @ 0x30: i32,
+            /// `+0x34`: The address of the first element
+            EDGES edges @ 0x34: u32,
+            /// `+0x38`: The element count of [`Self::VERTICES`].
+            VERTICES_COUNT vertices_count @ 0x38: i32,
+            /// `+0x3c`: The address of the first element
+            VERTICES vertices @ 0x3c: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SbspCollisionBspSurfaces` as guest memory holds it.
+        pub struct SbspCollisionBspSurfaces: 0x8 {
+            /// `+0x0`
+            PLANE_AND_FIRST_EDGE plane_and_first_edge @ 0x0: u32,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u8,
+            /// `+0x5`
+            BREAKABLE_SURFACE_INDEX breakable_surface_index @ 0x5: u8,
+            /// `+0x6`
+            MATERIAL_INDEX material_index @ 0x6: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SbspInstancedGeometryDefinitions` as guest memory holds it.
+        pub struct SbspInstancedGeometryDefinitions: 0xc8 {
+            /// `+0x0`
+            TOTAL_VERTEX_COUNT total_vertex_count @ 0x0: u16,
+            /// `+0x2`
+            TOTAL_TRIANGLE_COUNT total_triangle_count @ 0x2: u16,
+            /// `+0x4`
+            TOTAL_PART_COUNT total_part_count @ 0x4: u16,
+            /// `+0x6`
+            SHADOW_CASTING_TRIANGLE_COUNT shadow_casting_triangle_count @ 0x6: u16,
+            /// `+0x8`
+            SHADOW_CASTING_PART_COUNT shadow_casting_part_count @ 0x8: u16,
+            /// `+0xa`
+            OPAQUE_POINT_COUNT opaque_point_count @ 0xa: u16,
+            /// `+0xc`
+            OPAQUE_VERTEX_COUNT opaque_vertex_count @ 0xc: u16,
+            /// `+0xe`
+            OPAQUE_PART_COUNT opaque_part_count @ 0xe: u16,
+            /// `+0x10`
+            OPAQUE_MAXIMUM_NODES_VERTEX opaque_maximum_nodes_vertex @ 0x10: u8,
+            /// `+0x11`
+            TRANSPARENT_MAXIMUM_NODES_VERTEX transparent_maximum_nodes_vertex @ 0x11: u8,
+            /// `+0x12`
+            SHADOW_CASTING_RIGID_TRIANGLE_COUNT shadow_casting_rigid_triangle_count @ 0x12: u16,
+            /// `+0x14`
+            GEOMETRY_CLASSIFICATION geometry_classification @ 0x14: u16,
+            /// `+0x16`
+            GEOMETRY_COMPRESSION_FLAGS geometry_compression_flags @ 0x16: u16,
+            /// `+0x18`: The element count of [`Self::COMPRESSION`].
+            COMPRESSION_COUNT compression_count @ 0x18: i32,
+            /// `+0x1c`: The address of the first element
+            COMPRESSION compression @ 0x1c: u32,
+            /// `+0x20`
+            HARDWARE_NODE_COUNT hardware_node_count @ 0x20: u8,
+            /// `+0x21`
+            NODE_MAP_SIZE node_map_size @ 0x21: u8,
+            /// `+0x22`
+            SOFTWARE_PLANE_COUNT software_plane_count @ 0x22: u16,
+            /// `+0x24`
+            TOTAL_SUBPART_COUNT total_subpart_count @ 0x24: u16,
+            /// `+0x26`
+            SECTION_LIGHTING_FLAGS section_lighting_flags @ 0x26: u16,
+            /// `+0x28`
+            BLOCK_RAW block_raw @ 0x28: u32,
+            /// `+0x30`
+            SECTION_STRUCT_SIZE section_struct_size @ 0x30: u32,
+            /// `+0x34`
+            RESOURCE_AREA_SIZE resource_area_size @ 0x34: u32,
+            /// `+0x38`: The element count of [`Self::RESOURCES`].
+            RESOURCES_COUNT resources_count @ 0x38: i32,
+            /// `+0x3c`: The address of the first element
+            RESOURCES resources @ 0x3c: u32,
+            /// `+0x40`
+            OWNER owner @ 0x40: Datum,
+            /// `+0x44`
+            OWNER_TAG_SECTION_OFFSET owner_tag_section_offset @ 0x44: i16,
+            /// `+0x4c`: The element count of [`Self::EMBEDDED_SECTION`].
+            EMBEDDED_SECTION_COUNT embedded_section_count @ 0x4c: i32,
+            /// `+0x50`: The address of the first element
+            EMBEDDED_SECTION embedded_section @ 0x50: u32,
+            /// `+0x5c`
+            CHECKSUM checksum @ 0x5c: u32,
+            /// `+0x60`
+            BOUNDING_SPHERE_CENTER bounding_sphere_center @ 0x60: [f32; 3],
+            /// `+0x6c`
+            BOUNDING_SPHERE_RADIUS bounding_sphere_radius @ 0x6c: f32,
+            /// `+0x70`: The element count of [`Self::COLLISION_NODES_3D`].
+            COLLISION_NODES_3D_COUNT collision_nodes_3d_count @ 0x70: i32,
+            /// `+0x74`: The address of the first element
+            COLLISION_NODES_3D collision_nodes_3d @ 0x74: u32,
+            /// `+0x78`: The element count of [`Self::COLLISION_PLANES`].
+            COLLISION_PLANES_COUNT collision_planes_count @ 0x78: i32,
+            /// `+0x7c`: The address of the first element
+            COLLISION_PLANES collision_planes @ 0x7c: u32,
+            /// `+0x80`: The element count of [`Self::COLLISION_LEAVES`].
+            COLLISION_LEAVES_COUNT collision_leaves_count @ 0x80: i32,
+            /// `+0x84`: The address of the first element
+            COLLISION_LEAVES collision_leaves @ 0x84: u32,
+            /// `+0x88`: The element count of [`Self::COLLISION_REFERENCES_2D`].
+            COLLISION_REFERENCES_2D_COUNT collision_references_2d_count @ 0x88: i32,
+            /// `+0x8c`: The address of the first element
+            COLLISION_REFERENCES_2D collision_references_2d @ 0x8c: u32,
+            /// `+0x90`: The element count of [`Self::COLLISION_NODES_2D`].
+            COLLISION_NODES_2D_COUNT collision_nodes_2d_count @ 0x90: i32,
+            /// `+0x94`: The address of the first element
+            COLLISION_NODES_2D collision_nodes_2d @ 0x94: u32,
+            /// `+0x98`: The element count of [`Self::COLLISION_SURFACES`].
+            COLLISION_SURFACES_COUNT collision_surfaces_count @ 0x98: i32,
+            /// `+0x9c`: The address of the first element
+            COLLISION_SURFACES collision_surfaces @ 0x9c: u32,
+            /// `+0xa0`: The element count of [`Self::COLLISION_EDGES`].
+            COLLISION_EDGES_COUNT collision_edges_count @ 0xa0: i32,
+            /// `+0xa4`: The address of the first element
+            COLLISION_EDGES collision_edges @ 0xa4: u32,
+            /// `+0xa8`: The element count of [`Self::COLLISION_VERTICES`].
+            COLLISION_VERTICES_COUNT collision_vertices_count @ 0xa8: i32,
+            /// `+0xac`: The address of the first element
+            COLLISION_VERTICES collision_vertices @ 0xac: u32,
+            /// `+0xb0`: The element count of [`Self::BSP_PHYSICS`].
+            BSP_PHYSICS_COUNT bsp_physics_count @ 0xb0: i32,
+            /// `+0xb4`: The address of the first element ([`SbspInstancedGeometryDefinitionsBspPhysics`], `SbspInstancedGeometryDefinitionsBspPhysics::SIZE` apart)
+            BSP_PHYSICS bsp_physics @ 0xb4: u32,
+            /// `+0xb8`: The element count of [`Self::SURFACE_REFERENCES`].
+            SURFACE_REFERENCES_COUNT surface_references_count @ 0xb8: i32,
+            /// `+0xbc`: The address of the first element
+            SURFACE_REFERENCES surface_references @ 0xbc: u32,
+            /// `+0xc0`: The element count of [`Self::SURFACE_TRIANGLES`].
+            SURFACE_TRIANGLES_COUNT surface_triangles_count @ 0xc0: i32,
+            /// `+0xc4`: The address of the first element
+            SURFACE_TRIANGLES surface_triangles @ 0xc4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SbspInstancedGeometryDefinitionsBspPhysics` as guest memory holds it.
+        pub struct SbspInstancedGeometryDefinitionsBspPhysics: 0x70 {
+            /// `+0xc`
+            RUNTIME_BSP runtime_bsp @ 0xc: u32,
+            /// `+0x30`
+            OWNER owner @ 0x30: Datum,
+            /// `+0x64`: Byte length of [`Self::MOPP_CODE`].
+            MOPP_CODE_SIZE mopp_code_size @ 0x64: u32,
+            /// `+0x68`
+            MOPP_CODE mopp_code @ 0x68: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SbspInstancedGeometryInstances` as guest memory holds it.
+        pub struct SbspInstancedGeometryInstances: 0x58 {
+            /// `+0x0`
+            SCALE scale @ 0x0: f32,
+            /// `+0x4`
+            FORWARD forward @ 0x4: [f32; 3],
+            /// `+0x10`
+            LEFT left @ 0x10: [f32; 3],
+            /// `+0x1c`
+            UP up @ 0x1c: [f32; 3],
+            /// `+0x28`
+            POSITION position @ 0x28: [f32; 3],
+            /// `+0x34`
+            DEFINITION_INDEX definition_index @ 0x34: i16,
+            /// `+0x36`: Options for this placement of instanced geometry.
+            INSTANCE_FLAGS instance_flags @ 0x36: u16,
+            /// `+0x4c`
+            CHECKSUM checksum @ 0x4c: u32,
+            /// `+0x50`
+            NAME name @ 0x50: u32,
+            /// `+0x54`: Selects how this instance participates in pathfinding.
+            PATHFINDING_MODE pathfinding_mode @ 0x54: u16,
+            /// `+0x56`: Selects the lightmapping policy for this instance.
+            LIGHTING_MODE lighting_mode @ 0x56: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Scnr` as guest memory holds it.
+        pub struct Scnr: 0x3e0 {
+            /// `+0x8`: The element count of [`Self::SKIES`].
+            SKIES_COUNT skies_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element ([`ScnrSkies`], `ScnrSkies::SIZE` apart)
+            SKIES skies @ 0xc: u32,
+            /// `+0x10`
+            SCENARIO_TYPE scenario_type @ 0x10: u16,
+            /// `+0x12`
+            FLAGS flags @ 0x12: u16,
+            /// `+0x1c`
+            LOCAL_NORTH local_north @ 0x1c: f32,
+            /// `+0x20`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element
+            PREDICTED_RESOURCES predicted_resources @ 0x24: u32,
+            /// `+0x48`: The element count of [`Self::OBJECT_NAMES`].
+            OBJECT_NAMES_COUNT object_names_count @ 0x48: i32,
+            /// `+0x4c`: The address of the first element
+            OBJECT_NAMES object_names @ 0x4c: u32,
+            /// `+0x50`: The element count of [`Self::SCENERY`].
+            SCENERY_COUNT scenery_count @ 0x50: i32,
+            /// `+0x54`: The address of the first element
+            SCENERY scenery @ 0x54: u32,
+            /// `+0x58`: The element count of [`Self::SCENERY_PALETTE`].
+            SCENERY_PALETTE_COUNT scenery_palette_count @ 0x58: i32,
+            /// `+0x5c`: The address of the first element
+            SCENERY_PALETTE scenery_palette @ 0x5c: u32,
+            /// `+0x60`: The element count of [`Self::BIPEDS`].
+            BIPEDS_COUNT bipeds_count @ 0x60: i32,
+            /// `+0x64`: The address of the first element
+            BIPEDS bipeds @ 0x64: u32,
+            /// `+0x68`: The element count of [`Self::BIPEDS_PALETTE`].
+            BIPEDS_PALETTE_COUNT bipeds_palette_count @ 0x68: i32,
+            /// `+0x6c`: The address of the first element
+            BIPEDS_PALETTE bipeds_palette @ 0x6c: u32,
+            /// `+0x70`: The element count of [`Self::VEHICLES`].
+            VEHICLES_COUNT vehicles_count @ 0x70: i32,
+            /// `+0x74`: The address of the first element
+            VEHICLES vehicles @ 0x74: u32,
+            /// `+0x78`: The element count of [`Self::VEHICLES_PALETTE`].
+            VEHICLES_PALETTE_COUNT vehicles_palette_count @ 0x78: i32,
+            /// `+0x7c`: The address of the first element
+            VEHICLES_PALETTE vehicles_palette @ 0x7c: u32,
+            /// `+0x80`: The element count of [`Self::EQUIPMENT`].
+            EQUIPMENT_COUNT equipment_count @ 0x80: i32,
+            /// `+0x84`: The address of the first element
+            EQUIPMENT equipment @ 0x84: u32,
+            /// `+0x88`: The element count of [`Self::EQUIPMENT_PALETTE`].
+            EQUIPMENT_PALETTE_COUNT equipment_palette_count @ 0x88: i32,
+            /// `+0x8c`: The address of the first element
+            EQUIPMENT_PALETTE equipment_palette @ 0x8c: u32,
+            /// `+0x90`: The element count of [`Self::WEAPONS`].
+            WEAPONS_COUNT weapons_count @ 0x90: i32,
+            /// `+0x94`: The address of the first element
+            WEAPONS weapons @ 0x94: u32,
+            /// `+0x98`: The element count of [`Self::WEAPONS_PALETTE`].
+            WEAPONS_PALETTE_COUNT weapons_palette_count @ 0x98: i32,
+            /// `+0x9c`: The address of the first element
+            WEAPONS_PALETTE weapons_palette @ 0x9c: u32,
+            /// `+0xa0`: The element count of [`Self::DEVICE_GROUPS`].
+            DEVICE_GROUPS_COUNT device_groups_count @ 0xa0: i32,
+            /// `+0xa4`: The address of the first element
+            DEVICE_GROUPS device_groups @ 0xa4: u32,
+            /// `+0xa8`: The element count of [`Self::MACHINES`].
+            MACHINES_COUNT machines_count @ 0xa8: i32,
+            /// `+0xac`: The address of the first element
+            MACHINES machines @ 0xac: u32,
+            /// `+0xb0`: The element count of [`Self::MACHINES_PALETTE`].
+            MACHINES_PALETTE_COUNT machines_palette_count @ 0xb0: i32,
+            /// `+0xb4`: The address of the first element
+            MACHINES_PALETTE machines_palette @ 0xb4: u32,
+            /// `+0xb8`: The element count of [`Self::CONTROLS`].
+            CONTROLS_COUNT controls_count @ 0xb8: i32,
+            /// `+0xbc`: The address of the first element
+            CONTROLS controls @ 0xbc: u32,
+            /// `+0xc0`: The element count of [`Self::CONTROL_PALETTE`].
+            CONTROL_PALETTE_COUNT control_palette_count @ 0xc0: i32,
+            /// `+0xc4`: The address of the first element
+            CONTROL_PALETTE control_palette @ 0xc4: u32,
+            /// `+0xd8`: The element count of [`Self::SOUND_SCENERY`].
+            SOUND_SCENERY_COUNT sound_scenery_count @ 0xd8: i32,
+            /// `+0xdc`: The address of the first element
+            SOUND_SCENERY sound_scenery @ 0xdc: u32,
+            /// `+0xe0`: The element count of [`Self::SOUND_SCENERY_PALETTE`].
+            SOUND_SCENERY_PALETTE_COUNT sound_scenery_palette_count @ 0xe0: i32,
+            /// `+0xe4`: The address of the first element
+            SOUND_SCENERY_PALETTE sound_scenery_palette @ 0xe4: u32,
+            /// `+0xe8`: The element count of [`Self::LIGHT_FIXTURES`].
+            LIGHT_FIXTURES_COUNT light_fixtures_count @ 0xe8: i32,
+            /// `+0xec`: The address of the first element
+            LIGHT_FIXTURES light_fixtures @ 0xec: u32,
+            /// `+0xf0`: The element count of [`Self::LIGHT_FIXTURE_PALETTE`].
+            LIGHT_FIXTURE_PALETTE_COUNT light_fixture_palette_count @ 0xf0: i32,
+            /// `+0xf4`: The address of the first element
+            LIGHT_FIXTURE_PALETTE light_fixture_palette @ 0xf4: u32,
+            /// `+0xf8`: The element count of [`Self::PLAYER_STARTING_PROFILES`].
+            PLAYER_STARTING_PROFILES_COUNT player_starting_profiles_count @ 0xf8: i32,
+            /// `+0xfc`: The address of the first element
+            PLAYER_STARTING_PROFILES player_starting_profiles @ 0xfc: u32,
+            /// `+0x100`: The element count of [`Self::STARTING_LOCATIONS`].
+            STARTING_LOCATIONS_COUNT starting_locations_count @ 0x100: i32,
+            /// `+0x104`: The address of the first element
+            STARTING_LOCATIONS starting_locations @ 0x104: u32,
+            /// `+0x108`: The element count of [`Self::TRIGGER_VOLUMES`].
+            TRIGGER_VOLUMES_COUNT trigger_volumes_count @ 0x108: i32,
+            /// `+0x10c`: The address of the first element
+            TRIGGER_VOLUMES trigger_volumes @ 0x10c: u32,
+            /// `+0x110`: The element count of [`Self::RECORDED_ANIMATIONS`].
+            RECORDED_ANIMATIONS_COUNT recorded_animations_count @ 0x110: i32,
+            /// `+0x114`: The address of the first element
+            RECORDED_ANIMATIONS recorded_animations @ 0x114: u32,
+            /// `+0x118`: The element count of [`Self::NETGAME_FLAGS`].
+            NETGAME_FLAGS_COUNT netgame_flags_count @ 0x118: i32,
+            /// `+0x11c`: The address of the first element
+            NETGAME_FLAGS netgame_flags @ 0x11c: u32,
+            /// `+0x120`: The element count of [`Self::NETGAME_EQUIPMENT`].
+            NETGAME_EQUIPMENT_COUNT netgame_equipment_count @ 0x120: i32,
+            /// `+0x124`: The address of the first element
+            NETGAME_EQUIPMENT netgame_equipment @ 0x124: u32,
+            /// `+0x128`: The element count of [`Self::STARTING_EQUIPMENT`].
+            STARTING_EQUIPMENT_COUNT starting_equipment_count @ 0x128: i32,
+            /// `+0x12c`: The address of the first element
+            STARTING_EQUIPMENT starting_equipment @ 0x12c: u32,
+            /// `+0x130`: The element count of [`Self::BSP_SWITCHES`].
+            BSP_SWITCHES_COUNT bsp_switches_count @ 0x130: i32,
+            /// `+0x134`: The address of the first element
+            BSP_SWITCHES bsp_switches @ 0x134: u32,
+            /// `+0x138`: The element count of [`Self::DECALS`].
+            DECALS_COUNT decals_count @ 0x138: i32,
+            /// `+0x13c`: The address of the first element
+            DECALS decals @ 0x13c: u32,
+            /// `+0x140`: The element count of [`Self::DECAL_PALETTE`].
+            DECAL_PALETTE_COUNT decal_palette_count @ 0x140: i32,
+            /// `+0x144`: The address of the first element
+            DECAL_PALETTE decal_palette @ 0x144: u32,
+            /// `+0x150`: The element count of [`Self::STYLE_PALETTE`].
+            STYLE_PALETTE_COUNT style_palette_count @ 0x150: i32,
+            /// `+0x154`: The address of the first element
+            STYLE_PALETTE style_palette @ 0x154: u32,
+            /// `+0x158`: The element count of [`Self::SQUAD_GROUPS`].
+            SQUAD_GROUPS_COUNT squad_groups_count @ 0x158: i32,
+            /// `+0x15c`: The address of the first element
+            SQUAD_GROUPS squad_groups @ 0x15c: u32,
+            /// `+0x160`: The element count of [`Self::SQUADS`].
+            SQUADS_COUNT squads_count @ 0x160: i32,
+            /// `+0x164`: The address of the first element
+            SQUADS squads @ 0x164: u32,
+            /// `+0x168`: The element count of [`Self::ZONES`].
+            ZONES_COUNT zones_count @ 0x168: i32,
+            /// `+0x16c`: The address of the first element
+            ZONES zones @ 0x16c: u32,
+            /// `+0x170`: The element count of [`Self::MISSION_SCENES`].
+            MISSION_SCENES_COUNT mission_scenes_count @ 0x170: i32,
+            /// `+0x174`: The address of the first element
+            MISSION_SCENES mission_scenes @ 0x174: u32,
+            /// `+0x178`: The element count of [`Self::CHARACTER_PALETTE`].
+            CHARACTER_PALETTE_COUNT character_palette_count @ 0x178: i32,
+            /// `+0x17c`: The address of the first element
+            CHARACTER_PALETTE character_palette @ 0x17c: u32,
+            /// `+0x1b0`: Byte length of [`Self::SCRIPT_STRINGS`].
+            SCRIPT_STRINGS_SIZE script_strings_size @ 0x1b0: u32,
+            /// `+0x1b4`
+            SCRIPT_STRINGS script_strings @ 0x1b4: u32,
+            /// `+0x1b8`: The element count of [`Self::SCRIPTS`].
+            SCRIPTS_COUNT scripts_count @ 0x1b8: i32,
+            /// `+0x1bc`: The address of the first element
+            SCRIPTS scripts @ 0x1bc: u32,
+            /// `+0x1c0`: The element count of [`Self::SCRIPT_GLOBALS`].
+            SCRIPT_GLOBALS_COUNT script_globals_count @ 0x1c0: i32,
+            /// `+0x1c4`: The address of the first element
+            SCRIPT_GLOBALS script_globals @ 0x1c4: u32,
+            /// `+0x1c8`: The element count of [`Self::SCRIPT_TAG_REFERENCES`].
+            SCRIPT_TAG_REFERENCES_COUNT script_tag_references_count @ 0x1c8: i32,
+            /// `+0x1cc`: The address of the first element
+            SCRIPT_TAG_REFERENCES script_tag_references @ 0x1cc: u32,
+            /// `+0x1d8`: The element count of [`Self::SCRIPTING_DATA`].
+            SCRIPTING_DATA_COUNT scripting_data_count @ 0x1d8: i32,
+            /// `+0x1dc`: The address of the first element
+            SCRIPTING_DATA scripting_data @ 0x1dc: u32,
+            /// `+0x1e0`: The element count of [`Self::CUTSCENE_FLAGS`].
+            CUTSCENE_FLAGS_COUNT cutscene_flags_count @ 0x1e0: i32,
+            /// `+0x1e4`: The address of the first element
+            CUTSCENE_FLAGS cutscene_flags @ 0x1e4: u32,
+            /// `+0x1e8`: The element count of [`Self::CUTSCENE_CAMERA_POINTS`].
+            CUTSCENE_CAMERA_POINTS_COUNT cutscene_camera_points_count @ 0x1e8: i32,
+            /// `+0x1ec`: The address of the first element
+            CUTSCENE_CAMERA_POINTS cutscene_camera_points @ 0x1ec: u32,
+            /// `+0x1f0`: The element count of [`Self::CUTSCENE_TITLES`].
+            CUTSCENE_TITLES_COUNT cutscene_titles_count @ 0x1f0: i32,
+            /// `+0x1f4`: The address of the first element
+            CUTSCENE_TITLES cutscene_titles @ 0x1f4: u32,
+            /// `+0x1fc`
+            CUSTOM_OBJECT_NAMES custom_object_names @ 0x1fc: Datum,
+            /// `+0x204`
+            CHAPTER_TITLE_TEXT chapter_title_text @ 0x204: Datum,
+            /// `+0x20c`
+            HUD_MESSAGES hud_messages @ 0x20c: Datum,
+            /// `+0x210`: The element count of [`Self::STRUCTURE_BSPS`].
+            STRUCTURE_BSPS_COUNT structure_bsps_count @ 0x210: i32,
+            /// `+0x214`: The address of the first element
+            STRUCTURE_BSPS structure_bsps @ 0x214: u32,
+            /// `+0x218`: The element count of [`Self::SCENARIO_RESOURCES`].
+            SCENARIO_RESOURCES_COUNT scenario_resources_count @ 0x218: i32,
+            /// `+0x21c`: The address of the first element
+            SCENARIO_RESOURCES scenario_resources @ 0x21c: u32,
+            /// `+0x228`: The element count of [`Self::UNIT_SEATS_MAPPING`].
+            UNIT_SEATS_MAPPING_COUNT unit_seats_mapping_count @ 0x228: i32,
+            /// `+0x22c`: The address of the first element
+            UNIT_SEATS_MAPPING unit_seats_mapping @ 0x22c: u32,
+            /// `+0x230`: The element count of [`Self::KILL_TRIGGERS`].
+            KILL_TRIGGERS_COUNT kill_triggers_count @ 0x230: i32,
+            /// `+0x234`: The address of the first element
+            KILL_TRIGGERS kill_triggers @ 0x234: u32,
+            /// `+0x238`: The element count of [`Self::SCRIPT_SYNTAX_NODES`].
+            SCRIPT_SYNTAX_NODES_COUNT script_syntax_nodes_count @ 0x238: i32,
+            /// `+0x23c`: The address of the first element
+            SCRIPT_SYNTAX_NODES script_syntax_nodes @ 0x23c: u32,
+            /// `+0x240`: The element count of [`Self::ORDERS`].
+            ORDERS_COUNT orders_count @ 0x240: i32,
+            /// `+0x244`: The address of the first element
+            ORDERS orders @ 0x244: u32,
+            /// `+0x248`: The element count of [`Self::AI_TRIGGERS`].
+            AI_TRIGGERS_COUNT ai_triggers_count @ 0x248: i32,
+            /// `+0x24c`: The address of the first element
+            AI_TRIGGERS ai_triggers @ 0x24c: u32,
+            /// `+0x250`: The element count of [`Self::BACKGROUND_SOUND_PALETTE`].
+            BACKGROUND_SOUND_PALETTE_COUNT background_sound_palette_count @ 0x250: i32,
+            /// `+0x254`: The address of the first element
+            BACKGROUND_SOUND_PALETTE background_sound_palette @ 0x254: u32,
+            /// `+0x258`: The element count of [`Self::SOUND_ENVIRONMENT_PALETTE`].
+            SOUND_ENVIRONMENT_PALETTE_COUNT sound_environment_palette_count @ 0x258: i32,
+            /// `+0x25c`: The address of the first element
+            SOUND_ENVIRONMENT_PALETTE sound_environment_palette @ 0x25c: u32,
+            /// `+0x260`: The element count of [`Self::WEATHER_PALETTE`].
+            WEATHER_PALETTE_COUNT weather_palette_count @ 0x260: i32,
+            /// `+0x264`: The address of the first element
+            WEATHER_PALETTE weather_palette @ 0x264: u32,
+            /// `+0x290`: The element count of [`Self::SCENARIO_CLUSTER_DATA`].
+            SCENARIO_CLUSTER_DATA_COUNT scenario_cluster_data_count @ 0x290: i32,
+            /// `+0x294`: The address of the first element
+            SCENARIO_CLUSTER_DATA scenario_cluster_data @ 0x294: u32,
+            /// `+0x298`
+            SALT salt @ 0x298: i32,
+            /// `+0x29c`
+            SALT_2 salt_2 @ 0x29c: i32,
+            /// `+0x2a0`
+            SALT_3 salt_3 @ 0x2a0: i32,
+            /// `+0x2a4`
+            SALT_4 salt_4 @ 0x2a4: i32,
+            /// `+0x2a8`
+            SALT_5 salt_5 @ 0x2a8: i32,
+            /// `+0x2ac`
+            SALT_6 salt_6 @ 0x2ac: i32,
+            /// `+0x2b0`
+            SALT_7 salt_7 @ 0x2b0: i32,
+            /// `+0x2b4`
+            SALT_8 salt_8 @ 0x2b4: i32,
+            /// `+0x2b8`
+            SALT_9 salt_9 @ 0x2b8: i32,
+            /// `+0x2bc`
+            SALT_10 salt_10 @ 0x2bc: i32,
+            /// `+0x2c0`
+            SALT_11 salt_11 @ 0x2c0: i32,
+            /// `+0x2c4`
+            SALT_12 salt_12 @ 0x2c4: i32,
+            /// `+0x2c8`
+            SALT_13 salt_13 @ 0x2c8: i32,
+            /// `+0x2cc`
+            SALT_14 salt_14 @ 0x2cc: i32,
+            /// `+0x2d0`
+            SALT_15 salt_15 @ 0x2d0: i32,
+            /// `+0x2d4`
+            SALT_16 salt_16 @ 0x2d4: i32,
+            /// `+0x2d8`
+            SALT_17 salt_17 @ 0x2d8: i32,
+            /// `+0x2dc`
+            SALT_18 salt_18 @ 0x2dc: i32,
+            /// `+0x2e0`
+            SALT_19 salt_19 @ 0x2e0: i32,
+            /// `+0x2e4`
+            SALT_20 salt_20 @ 0x2e4: i32,
+            /// `+0x2e8`
+            SALT_21 salt_21 @ 0x2e8: i32,
+            /// `+0x2ec`
+            SALT_22 salt_22 @ 0x2ec: i32,
+            /// `+0x2f0`
+            SALT_23 salt_23 @ 0x2f0: i32,
+            /// `+0x2f4`
+            SALT_24 salt_24 @ 0x2f4: i32,
+            /// `+0x2f8`
+            SALT_25 salt_25 @ 0x2f8: i32,
+            /// `+0x2fc`
+            SALT_26 salt_26 @ 0x2fc: i32,
+            /// `+0x300`
+            SALT_27 salt_27 @ 0x300: i32,
+            /// `+0x304`
+            SALT_28 salt_28 @ 0x304: i32,
+            /// `+0x308`
+            SALT_29 salt_29 @ 0x308: i32,
+            /// `+0x30c`
+            SALT_30 salt_30 @ 0x30c: i32,
+            /// `+0x310`
+            SALT_31 salt_31 @ 0x310: i32,
+            /// `+0x314`
+            SALT_32 salt_32 @ 0x314: i32,
+            /// `+0x318`: The element count of [`Self::SPAWN_DATA`].
+            SPAWN_DATA_COUNT spawn_data_count @ 0x318: i32,
+            /// `+0x31c`: The address of the first element
+            SPAWN_DATA spawn_data @ 0x31c: u32,
+            /// `+0x328`: The element count of [`Self::CRATES`].
+            CRATES_COUNT crates_count @ 0x328: i32,
+            /// `+0x32c`: The address of the first element
+            CRATES crates @ 0x32c: u32,
+            /// `+0x330`: The element count of [`Self::CRATES_PALETTE`].
+            CRATES_PALETTE_COUNT crates_palette_count @ 0x330: i32,
+            /// `+0x334`: The address of the first element
+            CRATES_PALETTE crates_palette @ 0x334: u32,
+            /// `+0x33c`
+            GLOBAL_LIGHTING global_lighting @ 0x33c: Datum,
+            /// `+0x340`: The element count of [`Self::ATMOSPHERIC_FOG_PALETTE`].
+            ATMOSPHERIC_FOG_PALETTE_COUNT atmospheric_fog_palette_count @ 0x340: i32,
+            /// `+0x344`: The address of the first element
+            ATMOSPHERIC_FOG_PALETTE atmospheric_fog_palette @ 0x344: u32,
+            /// `+0x348`: The element count of [`Self::PLANAR_FOG_PALETTE`].
+            PLANAR_FOG_PALETTE_COUNT planar_fog_palette_count @ 0x348: i32,
+            /// `+0x34c`: The address of the first element
+            PLANAR_FOG_PALETTE planar_fog_palette @ 0x34c: u32,
+            /// `+0x350`: The element count of [`Self::FLOCKS`].
+            FLOCKS_COUNT flocks_count @ 0x350: i32,
+            /// `+0x354`: The address of the first element
+            FLOCKS flocks @ 0x354: u32,
+            /// `+0x35c`
+            SUBTITLES subtitles @ 0x35c: Datum,
+            /// `+0x370`: The element count of [`Self::CREATURES_PALETTE`].
+            CREATURES_PALETTE_COUNT creatures_palette_count @ 0x370: i32,
+            /// `+0x374`: The address of the first element
+            CREATURES_PALETTE creatures_palette @ 0x374: u32,
+            /// `+0x378`: The element count of [`Self::DECORATORS`].
+            DECORATORS_COUNT decorators_count @ 0x378: i32,
+            /// `+0x37c`: The address of the first element
+            DECORATORS decorators @ 0x37c: u32,
+            /// `+0x380`: The element count of [`Self::BSP_TRANSITION_VOLUMES`].
+            BSP_TRANSITION_VOLUMES_COUNT bsp_transition_volumes_count @ 0x380: i32,
+            /// `+0x384`: The address of the first element
+            BSP_TRANSITION_VOLUMES bsp_transition_volumes @ 0x384: u32,
+            /// `+0x388`: The element count of [`Self::STRUCTURE_BSP_LIGHTING`].
+            STRUCTURE_BSP_LIGHTING_COUNT structure_bsp_lighting_count @ 0x388: i32,
+            /// `+0x38c`: The address of the first element
+            STRUCTURE_BSP_LIGHTING structure_bsp_lighting @ 0x38c: u32,
+            /// `+0x390`: The element count of [`Self::EDITOR_FOLDERS`].
+            EDITOR_FOLDERS_COUNT editor_folders_count @ 0x390: i32,
+            /// `+0x394`: The address of the first element
+            EDITOR_FOLDERS editor_folders @ 0x394: u32,
+            /// `+0x398`: The element count of [`Self::LEVEL_DATA`].
+            LEVEL_DATA_COUNT level_data_count @ 0x398: i32,
+            /// `+0x39c`: The address of the first element
+            LEVEL_DATA level_data @ 0x39c: u32,
+            /// `+0x3a4`
+            TERRITORY_LOCATION_NAMES territory_location_names @ 0x3a4: Datum,
+            /// `+0x3b0`: The element count of [`Self::MISSION_DIALOGUE`].
+            MISSION_DIALOGUE_COUNT mission_dialogue_count @ 0x3b0: i32,
+            /// `+0x3b4`: The address of the first element
+            MISSION_DIALOGUE mission_dialogue @ 0x3b4: u32,
+            /// `+0x3bc`
+            OBJECTIVES objectives @ 0x3bc: Datum,
+            /// `+0x3c0`: The element count of [`Self::INTERPOLATORS`].
+            INTERPOLATORS_COUNT interpolators_count @ 0x3c0: i32,
+            /// `+0x3c4`: The address of the first element
+            INTERPOLATORS interpolators @ 0x3c4: u32,
+            /// `+0x3d0`: The element count of [`Self::SCREEN_EFFECT_REFERENCES`].
+            SCREEN_EFFECT_REFERENCES_COUNT screen_effect_references_count @ 0x3d0: i32,
+            /// `+0x3d4`: The address of the first element
+            SCREEN_EFFECT_REFERENCES screen_effect_references @ 0x3d4: u32,
+            /// `+0x3d8`: The element count of [`Self::SIMULATION_DEFINITION_TABLE`].
+            SIMULATION_DEFINITION_TABLE_COUNT simulation_definition_table_count @ 0x3d8: i32,
+            /// `+0x3dc`: The address of the first element
+            SIMULATION_DEFINITION_TABLE simulation_definition_table @ 0x3dc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `ScnrSkies` as guest memory holds it.
+        pub struct ScnrSkies: 0x8 {
+            /// `+0x4`
+            SKY sky @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Shad`] as guest memory holds it.
+        pub struct Shad: 0x54 {
+            /// `+0x4`: Identifies the template that supplies the draw layout.
+            TEMPLATE template @ 0x4: Datum,
+            /// `+0x8`: Names the physical material associated with this shader.
+            MATERIAL_NAME material_name @ 0x8: u32,
+            /// `+0xc`: The element count of [`Self::PARAMETERS`].
+            PARAMETERS_COUNT parameters_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element ([`ShadParameters`], `ShadParameters::SIZE` apart)
+            PARAMETERS parameters @ 0x10: u32,
+            /// `+0x16`: Stores the options set on this shader instance.
+            SHADER_FLAGS shader_flags @ 0x16: u16,
+            /// `+0x20`: The element count of [`Self::POSTPROCESS`].
+            POSTPROCESS_COUNT postprocess_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element ([`ShadPostprocess`], `ShadPostprocess::SIZE` apart)
+            POSTPROCESS postprocess @ 0x24: u32,
+            /// `+0x2c`: The element count of [`Self::BITMAP_IMAGES`].
+            BITMAP_IMAGES_COUNT bitmap_images_count @ 0x2c: i32,
+            /// `+0x30`: The address of the first element ([`ShadBitmapImages`], `ShadBitmapImages::SIZE` apart)
+            BITMAP_IMAGES bitmap_images @ 0x30: u32,
+            /// `+0x38`
+            LIGHT_RESPONSE light_response @ 0x38: Datum,
+            /// `+0x3c`: Selects the level-of-detail bias for this shader.
+            LOD_BIAS_SELECT lod_bias_select @ 0x3c: u16,
+            /// `+0x3e`
+            INT_INPUT_4 int_input_4 @ 0x3e: u16,
+            /// `+0x40`
+            INT_INPUT_5 int_input_5 @ 0x40: u16,
+            /// `+0x44`
+            SCALAR_INPUT scalar_input @ 0x44: f32,
+            /// `+0x48`
+            VECTOR_INPUT vector_input @ 0x48: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadBitmapImages`] as guest memory holds it.
+        pub struct ShadBitmapImages: 0x8 {
+            /// `+0x0`: Identifies the kind of resource in this prediction entry.
+            RESOURCE_KIND resource_kind @ 0x0: u16,
+            /// `+0x2`
+            IMAGE image @ 0x2: u16,
+            /// `+0x4`
+            BITMAP bitmap @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadParameters`] as guest memory holds it.
+        pub struct ShadParameters: 0x50 {
+            /// `+0x4`
+            BASE_MAP base_map @ 0x4: Datum,
+            /// `+0xc`
+            SELF_ILLUM_MAP self_illum_map @ 0xc: Datum,
+            /// `+0x10`
+            SELF_ILLUM_COLOR self_illum_color @ 0x10: [f32; 3],
+            /// `+0x1c`: Gives the lightmap emission strength.
+            LIGHTMAP_EMISSION lightmap_emission @ 0x1c: f32,
+            /// `+0x20`: Scales the requested lightmap resolution.
+            LIGHTMAP_RESOLUTION_SCALE lightmap_resolution_scale @ 0x20: f32,
+            /// `+0x24`: Holds the half-life setting for the lightmap.
+            LIGHTMAP_HALF_LIFE lightmap_half_life @ 0x24: f32,
+            /// `+0x28`: Scales the diffuse contribution to the lightmap.
+            LIGHTMAP_DIFFUSE_SCALE lightmap_diffuse_scale @ 0x28: f32,
+            /// `+0x30`
+            ALPHA_TEST_MAP alpha_test_map @ 0x30: Datum,
+            /// `+0x38`
+            SPECULAR_MAP specular_map @ 0x38: Datum,
+            /// `+0x3c`
+            SPECULAR_COLOR specular_color @ 0x3c: [f32; 3],
+            /// `+0x48`
+            LIGHTMAP_TRANSPARENT_ALPHA lightmap_transparent_alpha @ 0x48: f32,
+            /// `+0x4c`: Sets the foliage scale used for lightmapping.
+            LIGHTMAP_FOLIAGE_SCALE lightmap_foliage_scale @ 0x4c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocess`] as guest memory holds it.
+        pub struct ShadPostprocess: 0x7c {
+            /// `+0x0`
+            TEMPLATE template @ 0x0: Datum,
+            /// `+0x4`: The element count of [`Self::BITMAPS`].
+            BITMAPS_COUNT bitmaps_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`ShadPostprocessBitmaps`], `ShadPostprocessBitmaps::SIZE` apart)
+            BITMAPS bitmaps @ 0x8: u32,
+            /// `+0xc`: The element count of [`Self::COLORS`].
+            COLORS_COUNT colors_count @ 0xc: i32,
+            /// `+0x10`: The address of the first element ([`ShadPostprocessColors`], `ShadPostprocessColors::SIZE` apart)
+            COLORS colors @ 0x10: u32,
+            /// `+0x14`: The element count of [`Self::VECTORS`].
+            VECTORS_COUNT vectors_count @ 0x14: i32,
+            /// `+0x18`: The address of the first element ([`ShadPostprocessVectors`], `ShadPostprocessVectors::SIZE` apart)
+            VECTORS vectors @ 0x18: u32,
+            /// `+0x1c`: The element count of [`Self::LODS`].
+            LODS_COUNT lods_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element ([`ShadPostprocessLods`], `ShadPostprocessLods::SIZE` apart)
+            LODS lods @ 0x20: u32,
+            /// `+0x24`: The element count of [`Self::LAYERS`].
+            LAYERS_COUNT layers_count @ 0x24: i32,
+            /// `+0x28`: The address of the first element ([`ShadPostprocessLayers`], `ShadPostprocessLayers::SIZE` apart)
+            LAYERS layers @ 0x28: u32,
+            /// `+0x2c`: The element count of [`Self::PASSES`].
+            PASSES_COUNT passes_count @ 0x2c: i32,
+            /// `+0x30`: The address of the first element ([`ShadPostprocessPasses`], `ShadPostprocessPasses::SIZE` apart)
+            PASSES passes @ 0x30: u32,
+            /// `+0x34`: The element count of [`Self::IMPLEMENTATIONS`].
+            IMPLEMENTATIONS_COUNT implementations_count @ 0x34: i32,
+            /// `+0x38`: The address of the first element ([`ShadPostprocessImplementations`], `ShadPostprocessImplementations::SIZE` apart)
+            IMPLEMENTATIONS implementations @ 0x38: u32,
+            /// `+0x3c`: The element count of [`Self::PROPERTIES`].
+            PROPERTIES_COUNT properties_count @ 0x3c: i32,
+            /// `+0x40`: The address of the first element ([`ShadPostprocessProperties`], `ShadPostprocessProperties::SIZE` apart)
+            PROPERTIES properties @ 0x40: u32,
+            /// `+0x44`: The element count of [`Self::PROPERTY_REFS`].
+            PROPERTY_REFS_COUNT property_refs_count @ 0x44: i32,
+            /// `+0x48`: The address of the first element ([`ShadPostprocessPropertyRefs`], `ShadPostprocessPropertyRefs::SIZE` apart)
+            PROPERTY_REFS property_refs @ 0x48: u32,
+            /// `+0x4c`: The element count of [`Self::PROPERTY_RANGES`].
+            PROPERTY_RANGES_COUNT property_ranges_count @ 0x4c: i32,
+            /// `+0x50`: The address of the first element ([`ShadPostprocessPropertyRanges`], `ShadPostprocessPropertyRanges::SIZE` apart)
+            PROPERTY_RANGES property_ranges @ 0x50: u32,
+            /// `+0x54`: The element count of [`Self::ANIMATIONS`].
+            ANIMATIONS_COUNT animations_count @ 0x54: i32,
+            /// `+0x58`: The address of the first element ([`ShadPostprocessAnimations`], `ShadPostprocessAnimations::SIZE` apart)
+            ANIMATIONS animations @ 0x58: u32,
+            /// `+0x5c`: The element count of [`Self::PARAMETER_BITMAPS`].
+            PARAMETER_BITMAPS_COUNT parameter_bitmaps_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ShadPostprocessParameterBitmaps`], `ShadPostprocessParameterBitmaps::SIZE` apart)
+            PARAMETER_BITMAPS parameter_bitmaps @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::PARAMETER_COLORS`].
+            PARAMETER_COLORS_COUNT parameter_colors_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ShadPostprocessParameterColors`], `ShadPostprocessParameterColors::SIZE` apart)
+            PARAMETER_COLORS parameter_colors @ 0x68: u32,
+            /// `+0x6c`: The element count of [`Self::PARAMETER_SCALARS`].
+            PARAMETER_SCALARS_COUNT parameter_scalars_count @ 0x6c: i32,
+            /// `+0x70`: The address of the first element ([`ShadPostprocessParameterScalars`], `ShadPostprocessParameterScalars::SIZE` apart)
+            PARAMETER_SCALARS parameter_scalars @ 0x70: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessAnimations`] as guest memory holds it.
+        pub struct ShadPostprocessAnimations: 0x4 {
+            /// `+0x0`
+            TARGET target @ 0x0: u8,
+            /// `+0x1`
+            PARAM_1 param_1 @ 0x1: u8,
+            /// `+0x2`
+            PARAM_2 param_2 @ 0x2: u8,
+            /// `+0x3`
+            PROPERTY_RANGE property_range @ 0x3: u8,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessBitmaps`] as guest memory holds it.
+        pub struct ShadPostprocessBitmaps: 0xc {
+            /// `+0x0`: Selects the texture bound to this bitmap slot.
+            BITMAP bitmap @ 0x0: Datum,
+            /// `+0x4`
+            IMAGE image @ 0x4: i32,
+            /// `+0x8`: Adds a bias to the draw's mip selection.
+            LOD_OFFSET lod_offset @ 0x8: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessColors`] as guest memory holds it.
+        pub struct ShadPostprocessColors: 0x4 {
+            /// `+0x0`
+            COLOR color @ 0x0: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessImplementations`] as guest memory holds it.
+        pub struct ShadPostprocessImplementations: 0xa {
+            /// `+0x0`
+            BITMAP_ANIMATIONS bitmap_animations @ 0x0: u16,
+            /// `+0x2`
+            RENDER_STATE_ANIMATIONS render_state_animations @ 0x2: u16,
+            /// `+0x4`
+            STAGE_STATE_ANIMATIONS stage_state_animations @ 0x4: u16,
+            /// `+0x6`
+            PIXEL_CONSTANT_ANIMATIONS pixel_constant_animations @ 0x6: u16,
+            /// `+0x8`
+            VERTEX_CONSTANT_ANIMATIONS vertex_constant_animations @ 0x8: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessLayers`] as guest memory holds it.
+        pub struct ShadPostprocessLayers: 0x2 {
+            /// `+0x0`
+            PASSES passes @ 0x0: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessLods`] as guest memory holds it.
+        pub struct ShadPostprocessLods: 0x6 {
+            /// `+0x0`
+            LAYER_MASK layer_mask @ 0x0: u32,
+            /// `+0x4`
+            LAYERS layers @ 0x4: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessParameterBitmaps`] as guest memory holds it.
+        pub struct ShadPostprocessParameterBitmaps: 0x4 {
+            /// `+0x0`
+            BITMAP_INDEX bitmap_index @ 0x0: i16,
+            /// `+0x2`: Indexes the animation parameter for this bitmap property.
+            ANIMATED_PARAMETER_INDEX animated_parameter_index @ 0x2: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessParameterColors`] as guest memory holds it.
+        pub struct ShadPostprocessParameterColors: 0xc {
+            /// `+0x0`
+            COLOR color @ 0x0: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessParameterScalars`] as guest memory holds it.
+        pub struct ShadPostprocessParameterScalars: 0x4 {
+            /// `+0x0`
+            VALUE value @ 0x0: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessPasses`] as guest memory holds it.
+        pub struct ShadPostprocessPasses: 0x2 {
+            /// `+0x0`
+            IMPLEMENTATIONS implementations @ 0x0: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessProperties`] as guest memory holds it.
+        pub struct ShadPostprocessProperties: 0x14 {
+            /// `+0x0`
+            INPUT input @ 0x0: u32,
+            /// `+0x4`
+            INPUT_A input_a @ 0x4: u32,
+            /// `+0x8`
+            INPUT_B input_b @ 0x8: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessPropertyRanges`] as guest memory holds it.
+        pub struct ShadPostprocessPropertyRanges: 0x2 {
+            /// `+0x0`
+            PROPERTY_REFS property_refs @ 0x0: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessPropertyRefs`] as guest memory holds it.
+        pub struct ShadPostprocessPropertyRefs: 0x4 {
+            /// `+0x0`
+            PROPERTY property @ 0x0: i16,
+            /// `+0x2`
+            COMPONENT component @ 0x2: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::ShadPostprocessVectors`] as guest memory holds it.
+        pub struct ShadPostprocessVectors: 0x10 {
+            /// `+0x0`
+            VECTOR vector @ 0x0: [f32; 4],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Sky` as guest memory holds it.
+        pub struct Sky: 0xac {
+            /// `+0x4`
+            MODEL model @ 0x4: Datum,
+            /// `+0xc`
+            UNUSED_REF unused_ref @ 0xc: Datum,
+            /// `+0x10`
+            FLAGS flags @ 0x10: u32,
+            /// `+0x14`
+            MODEL_SCALE model_scale @ 0x14: f32,
+            /// `+0x18`
+            CAMERA_TRANSLATION_SCALE camera_translation_scale @ 0x18: f32,
+            /// `+0x1c`: The element count of [`Self::BITMAP_LAYERS`].
+            BITMAP_LAYERS_COUNT bitmap_layers_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element
+            BITMAP_LAYERS bitmap_layers @ 0x20: u32,
+            /// `+0x24`
+            INDOOR_AMBIENT_COLOR indoor_ambient_color @ 0x24: [f32; 3],
+            /// `+0x34`
+            FALLBACK_COLOR fallback_color @ 0x34: [f32; 3],
+            /// `+0x44`
+            FOG_SPREAD_DISTANCE fog_spread_distance @ 0x44: f32,
+            /// `+0x48`: The element count of [`Self::FOG_A`].
+            FOG_A_COUNT fog_a_count @ 0x48: i32,
+            /// `+0x4c`: The address of the first element
+            FOG_A fog_a @ 0x4c: u32,
+            /// `+0x50`: The element count of [`Self::FOG_B`].
+            FOG_B_COUNT fog_b_count @ 0x50: i32,
+            /// `+0x54`: The address of the first element
+            FOG_B fog_b @ 0x54: u32,
+            /// `+0x58`: The element count of [`Self::SKY_FOG`].
+            SKY_FOG_COUNT sky_fog_count @ 0x58: i32,
+            /// `+0x5c`: The address of the first element
+            SKY_FOG sky_fog @ 0x5c: u32,
+            /// `+0x60`: The element count of [`Self::PATCHY_FOG`].
+            PATCHY_FOG_COUNT patchy_fog_count @ 0x60: i32,
+            /// `+0x64`: The address of the first element
+            PATCHY_FOG patchy_fog @ 0x64: u32,
+            /// `+0x68`
+            AMOUNT amount @ 0x68: f32,
+            /// `+0x6c`
+            THRESHOLD threshold @ 0x6c: f32,
+            /// `+0x70`
+            BRIGHTNESS brightness @ 0x70: f32,
+            /// `+0x74`
+            GAMMA_POWER gamma_power @ 0x74: f32,
+            /// `+0x78`: The element count of [`Self::LIGHTS`].
+            LIGHTS_COUNT lights_count @ 0x78: i32,
+            /// `+0x7c`: The address of the first element
+            LIGHTS lights @ 0x7c: u32,
+            /// `+0x80`
+            ROTATION rotation @ 0x80: f32,
+            /// `+0xa0`
+            CLEAR_COLOR clear_color @ 0xa0: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Spas` as guest memory holds it.
+        pub struct Spas: 0x24 {
+            /// `+0x1c`: The element count of [`Self::POSTPROCESS`].
+            POSTPROCESS_COUNT postprocess_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element ([`SpasPostprocess`], `SpasPostprocess::SIZE` apart)
+            POSTPROCESS postprocess @ 0x20: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SpasPostprocess` as guest memory holds it.
+        pub struct SpasPostprocess: 0x58 {
+            /// `+0x0`: The element count of [`Self::IMPLEMENTATIONS`].
+            IMPLEMENTATIONS_COUNT implementations_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element ([`SpasPostprocessImplementations`], `SpasPostprocessImplementations::SIZE` apart)
+            IMPLEMENTATIONS implementations @ 0x4: u32,
+            /// `+0x8`: The element count of [`Self::TEXTURE_BINDINGS`].
+            TEXTURE_BINDINGS_COUNT texture_bindings_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element
+            TEXTURE_BINDINGS texture_bindings @ 0xc: u32,
+            /// `+0x10`: The element count of [`Self::RENDER_STATES`].
+            RENDER_STATES_COUNT render_states_count @ 0x10: i32,
+            /// `+0x14`: The address of the first element
+            RENDER_STATES render_states @ 0x14: u32,
+            /// `+0x18`: The element count of [`Self::STAGE_STATES`].
+            STAGE_STATES_COUNT stage_states_count @ 0x18: i32,
+            /// `+0x1c`: The address of the first element
+            STAGE_STATES stage_states @ 0x1c: u32,
+            /// `+0x20`: The element count of [`Self::FRAGMENTS`].
+            FRAGMENTS_COUNT fragments_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element
+            FRAGMENTS fragments @ 0x24: u32,
+            /// `+0x28`: The element count of [`Self::VARIANTS`].
+            VARIANTS_COUNT variants_count @ 0x28: i32,
+            /// `+0x2c`: The address of the first element
+            VARIANTS variants @ 0x2c: u32,
+            /// `+0x30`: The element count of [`Self::STAGES`].
+            STAGES_COUNT stages_count @ 0x30: i32,
+            /// `+0x34`: The address of the first element
+            STAGES stages @ 0x34: u32,
+            /// `+0x38`: The element count of [`Self::ENGINE_BINDINGS`].
+            ENGINE_BINDINGS_COUNT engine_bindings_count @ 0x38: i32,
+            /// `+0x3c`: The address of the first element
+            ENGINE_BINDINGS engine_bindings @ 0x3c: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SpasPostprocessImplementations` as guest memory holds it.
+        pub struct SpasPostprocessImplementations: 0x132 {
+            /// `+0x0`
+            TEXTURES textures @ 0x0: u16,
+            /// `+0x2`
+            RENDER_STATES render_states @ 0x2: u16,
+            /// `+0x4`
+            STAGE_STATES stage_states @ 0x4: u16,
+            /// `+0x6`
+            PIXEL_SHADER pixel_shader @ 0x6: [u8; 214],
+            /// `+0xdc`
+            PIXEL_SHADER_MID pixel_shader_mid @ 0xdc: u32,
+            /// `+0xe0`
+            PIXEL_SHADER_TAIL pixel_shader_tail @ 0xe0: [u8; 22],
+            /// `+0xf6`
+            FRAGMENTS fragments @ 0xf6: u16,
+            /// `+0xf8`: Identifies the permutation records for this pixel shader.
+            PERMUTATION_INDICES permutation_indices @ 0xf8: i16,
+            /// `+0xfa`: Identifies its combiner records.
+            COMBINER_INDICES combiner_indices @ 0xfa: i16,
+            /// `+0x100`
+            VERTEX_SHADER vertex_shader @ 0x100: Datum,
+            /// `+0x104`
+            VECTOR_INPUTS vector_inputs @ 0x104: [u32; 2],
+            /// `+0x10c`
+            SCALAR_INPUTS scalar_inputs @ 0x10c: [u32; 2],
+            /// `+0x114`
+            INT_INPUTS int_inputs @ 0x114: u32,
+            /// `+0x118`
+            IMPLEMENTATION_FLAGS implementation_flags @ 0x118: u32,
+            /// `+0x11c`
+            RESTORE_STATES restore_states @ 0x11c: u16,
+            /// `+0x11e`
+            ANIMATED_RENDER_STATES animated_render_states @ 0x11e: u16,
+            /// `+0x120`
+            ANIMATED_STAGE_STATES animated_stage_states @ 0x120: u16,
+            /// `+0x122`
+            EXTERNAL_PIXEL_CONSTANTS external_pixel_constants @ 0x122: u16,
+            /// `+0x124`
+            EXTERNAL_VERTEX_CONSTANTS external_vertex_constants @ 0x124: u16,
+            /// `+0x126`: Selects the constant records for the pixel shader.
+            PIXEL_CONSTANT_INDICES pixel_constant_indices @ 0x126: i16,
+            /// `+0x128`: Selects the constant records for the vertex shader.
+            VERTEX_CONSTANT_INDICES vertex_constant_indices @ 0x128: i16,
+            /// `+0x12a`: Selects the descriptions of the pixel constants.
+            PIXEL_CONSTANT_INFO_INDICES pixel_constant_info_indices @ 0x12a: i16,
+            /// `+0x12c`: Selects the descriptions of the vertex constants.
+            VERTEX_CONSTANT_INFO_INDICES vertex_constant_info_indices @ 0x12c: i16,
+            /// `+0x12e`: Identifies the records describing the render states.
+            RENDER_STATE_INFO_INDICES render_state_info_indices @ 0x12e: i16,
+            /// `+0x130`: Identifies the records describing texture stage state.
+            TEXTURE_STATE_INFO_INDICES texture_state_info_indices @ 0x130: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Stem` as guest memory holds it.
+        pub struct Stem: 0x60 {
+            /// `+0xe`
+            FLAGS flags @ 0xe: u16,
+            /// `+0x44`
+            AUX_1_SHADER aux_1_shader @ 0x44: Datum,
+            /// `+0x48`
+            AUX_1_LAYER aux_1_layer @ 0x48: u16,
+            /// `+0x50`
+            AUX_2_SHADER aux_2_shader @ 0x50: Datum,
+            /// `+0x54`
+            AUX_2_LAYER aux_2_layer @ 0x54: u16,
+            /// `+0x58`: The element count of [`Self::POSTPROCESS`].
+            POSTPROCESS_COUNT postprocess_count @ 0x58: i32,
+            /// `+0x5c`: The address of the first element ([`StemPostprocess`], `StemPostprocess::SIZE` apart)
+            POSTPROCESS postprocess @ 0x5c: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `StemPostprocess` as guest memory holds it.
+        pub struct StemPostprocess: 0x28 {
+            /// `+0x0`: The element count of [`Self::LODS`].
+            LODS_COUNT lods_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element ([`StemPostprocessLods`], `StemPostprocessLods::SIZE` apart)
+            LODS lods @ 0x4: u32,
+            /// `+0x8`: The element count of [`Self::LAYERS`].
+            LAYERS_COUNT layers_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element ([`StemPostprocessLayers`], `StemPostprocessLayers::SIZE` apart)
+            LAYERS layers @ 0xc: u32,
+            /// `+0x10`: The element count of [`Self::PASSES`].
+            PASSES_COUNT passes_count @ 0x10: i32,
+            /// `+0x14`: The address of the first element ([`StemPostprocessPasses`], `StemPostprocessPasses::SIZE` apart)
+            PASSES passes @ 0x14: u32,
+            /// `+0x18`: The element count of [`Self::IMPLEMENTATIONS`].
+            IMPLEMENTATIONS_COUNT implementations_count @ 0x18: i32,
+            /// `+0x1c`: The address of the first element
+            IMPLEMENTATIONS implementations @ 0x1c: u32,
+            /// `+0x20`: The element count of [`Self::BINDINGS`].
+            BINDINGS_COUNT bindings_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element
+            BINDINGS bindings @ 0x24: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `StemPostprocessLayers` as guest memory holds it.
+        pub struct StemPostprocessLayers: 0x2 {
+            /// `+0x0`
+            PASSES passes @ 0x0: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `StemPostprocessLods` as guest memory holds it.
+        pub struct StemPostprocessLods: 0xa {
+            /// `+0x0`
+            LAYERS layers @ 0x0: u16,
+            /// `+0x2`
+            LAYER_MASK layer_mask @ 0x2: u32,
+            /// `+0x6`
+            PROJECTED_HEIGHT_PERCENTAGE projected_height_percentage @ 0x6: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `StemPostprocessPasses` as guest memory holds it.
+        pub struct StemPostprocessPasses: 0xa {
+            /// `+0x4`
+            PASS pass @ 0x4: Datum,
+            /// `+0x8`
+            IMPLEMENTATIONS implementations @ 0x8: u16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Unic` as guest memory holds it.
+        pub struct Unic: 0x34 {
+            /// `+0x10`
+            ENGLISH_START english_start @ 0x10: i16,
+            /// `+0x12`
+            ENGLISH_COUNT english_count @ 0x12: i16,
+            /// `+0x14`
+            JAPANESE_START japanese_start @ 0x14: i16,
+            /// `+0x16`
+            JAPANESE_COUNT japanese_count @ 0x16: i16,
+            /// `+0x18`
+            GERMAN_START german_start @ 0x18: i16,
+            /// `+0x1a`
+            GERMAN_COUNT german_count @ 0x1a: i16,
+            /// `+0x1c`
+            FRENCH_START french_start @ 0x1c: i16,
+            /// `+0x1e`
+            FRENCH_COUNT french_count @ 0x1e: i16,
+            /// `+0x20`
+            SPANISH_START spanish_start @ 0x20: i16,
+            /// `+0x22`
+            SPANISH_COUNT spanish_count @ 0x22: i16,
+            /// `+0x24`
+            ITALIAN_START italian_start @ 0x24: i16,
+            /// `+0x26`
+            ITALIAN_COUNT italian_count @ 0x26: i16,
+            /// `+0x28`
+            KOREAN_START korean_start @ 0x28: i16,
+            /// `+0x2a`
+            KOREAN_COUNT korean_count @ 0x2a: i16,
+            /// `+0x2c`
+            CHINESE_START chinese_start @ 0x2c: i16,
+            /// `+0x2e`
+            CHINESE_COUNT chinese_count @ 0x2e: i16,
+            /// `+0x30`
+            LANGUAGE_8_START language_8_start @ 0x30: i16,
+            /// `+0x32`
+            LANGUAGE_8_COUNT language_8_count @ 0x32: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Unit`] as guest memory holds it.
+        pub struct Unit: 0x1c8 {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            UNIT_FLAGS unit_flags @ 0xbc: u32,
+            /// `+0xc0`
+            DEFAULT_TEAM default_team @ 0xc0: u16,
+            /// `+0xc2`
+            CONSTANT_SOUND_VOLUME constant_sound_volume @ 0xc2: u16,
+            /// `+0xc8`: Names the effect for toggling the unit's built-in light.
+            INTEGRATED_LIGHT_TOGGLE integrated_light_toggle @ 0xc8: Datum,
+            /// `+0xcc`: Sets the field of view of the unit camera in radians.
+            CAMERA_FIELD_OF_VIEW camera_field_of_view @ 0xcc: f32,
+            /// `+0xd0`: Controls the stiffness of the unit's camera movement.
+            CAMERA_SPRING_STIFFNESS camera_spring_stiffness @ 0xd0: f32,
+            /// `+0xd4`: Locates the camera on the unit's model.
+            CAMERA_MARKER_NAME camera_marker_name @ 0xd4: u32,
+            /// `+0xdc`
+            PITCH_AUTO_LEVEL pitch_auto_level @ 0xdc: f32,
+            /// `+0xe0`
+            PITCH_RANGE pitch_range @ 0xe0: [f32; 2],
+            /// `+0xe8`: The element count of [`Self::CAMERA_TRACKS`].
+            CAMERA_TRACKS_COUNT camera_tracks_count @ 0xe8: i32,
+            /// `+0xec`: The address of the first element ([`UnitCameraTracks`], `UnitCameraTracks::SIZE` apart): Lists tracks for the unit camera.
+            CAMERA_TRACKS camera_tracks @ 0xec: u32,
+            /// `+0xf0`
+            ACCELERATION_RANGE acceleration_range @ 0xf0: [f32; 3],
+            /// `+0xfc`: Scales the unit's acceleration for actions.
+            ACTION_ACCELERATION_SCALE action_acceleration_scale @ 0xfc: f32,
+            /// `+0x100`: Scales acceleration when the unit is attached.
+            ATTACHMENT_ACCELERATION_SCALE attachment_acceleration_scale @ 0x100: f32,
+            /// `+0x104`: Sets the threshold for a minor hit reaction.
+            MINOR_HIT_THRESHOLD minor_hit_threshold @ 0x104: f32,
+            /// `+0x108`: Sets the duration of the interruption from a minor hit.
+            MINOR_HIT_INTERRUPT_TIME minor_hit_interrupt_time @ 0x108: f32,
+            /// `+0x10c`
+            HARD_PING_THRESHOLD hard_ping_threshold @ 0x10c: f32,
+            /// `+0x110`
+            HARD_PING_INTERRUPT_TIME hard_ping_interrupt_time @ 0x110: f32,
+            /// `+0x114`
+            HARD_DEATH_THRESHOLD hard_death_threshold @ 0x114: f32,
+            /// `+0x118`
+            FEIGN_DEATH_THRESHOLD feign_death_threshold @ 0x118: f32,
+            /// `+0x11c`
+            FEIGN_DEATH_TIME feign_death_time @ 0x11c: f32,
+            /// `+0x120`
+            DISTANCE_OF_EVADE_ANIMATION distance_of_evade_animation @ 0x120: f32,
+            /// `+0x124`
+            DISTANCE_OF_DIVE_ANIMATION distance_of_dive_animation @ 0x124: f32,
+            /// `+0x128`: Sets the movement threshold for a stunned unit.
+            STUNNED_MOVEMENT_THRESHOLD stunned_movement_threshold @ 0x128: f32,
+            /// `+0x12c`: Sets the chance of the unit feigning death.
+            FEIGN_PROBABILITY feign_probability @ 0x12c: f32,
+            /// `+0x130`: Sets the chance of feigning death again.
+            FEIGN_REPEAT_PROBABILITY feign_repeat_probability @ 0x130: f32,
+            /// `+0x138`: Identifies the character to spawn for the turret.
+            SPAWNED_TURRET_CHARACTER spawned_turret_character @ 0x138: Datum,
+            /// `+0x13c`: Sets the lower and upper limits on the number of actors to spawn.
+            SPAWN_COUNT_BOUNDS spawn_count_bounds @ 0x13c: [i16; 2],
+            /// `+0x140`: Sets the initial speed of a spawned actor.
+            SPAWNED_ACTOR_SPEED spawned_actor_speed @ 0x140: f32,
+            /// `+0x144`
+            AIMING_VELOCITY_MAXIMUM aiming_velocity_maximum @ 0x144: f32,
+            /// `+0x148`
+            AIMING_ACCELERATION_MAXIMUM aiming_acceleration_maximum @ 0x148: f32,
+            /// `+0x14c`
+            CASUAL_AIMING_MODIFIER casual_aiming_modifier @ 0x14c: f32,
+            /// `+0x150`: Limits the angular speed of the unit's gaze.
+            LOOK_SPEED_LIMIT look_speed_limit @ 0x150: f32,
+            /// `+0x154`: Limits how quickly the unit's gaze can change speed.
+            LOOK_ACCELERATION_LIMIT look_acceleration_limit @ 0x154: f32,
+            /// `+0x158`: Names the unit model's right hand node.
+            RIGHT_HAND_NODE right_hand_node @ 0x158: u32,
+            /// `+0x15c`: Names the unit model's left hand node.
+            LEFT_HAND_NODE left_hand_node @ 0x15c: u32,
+            /// `+0x160`: Identifies the preferred node for mounting a gun.
+            PREFERRED_GUN_NODE preferred_gun_node @ 0x160: u32,
+            /// `+0x168`: Names the damage effect for a normal melee strike.
+            MELEE_DAMAGE melee_damage @ 0x168: Datum,
+            /// `+0x170`: Names the damage effect for a boarding melee strike.
+            BOARDING_MELEE_DAMAGE boarding_melee_damage @ 0x170: Datum,
+            /// `+0x178`: Names the response to a boarding melee strike.
+            BOARDING_MELEE_RESPONSE boarding_melee_response @ 0x178: Datum,
+            /// `+0x180`: Names the damage effect for a landing melee strike.
+            LANDING_MELEE_DAMAGE landing_melee_damage @ 0x180: Datum,
+            /// `+0x188`: Names the damage effect for a melee flurry.
+            FLURRY_MELEE_DAMAGE flurry_melee_damage @ 0x188: Datum,
+            /// `+0x190`: Names the damage effect for smashing an obstacle.
+            OBSTACLE_SMASH_DAMAGE obstacle_smash_damage @ 0x190: Datum,
+            /// `+0x194`: Selects the size of the unit's marker on the motion sensor.
+            RADAR_BLIP_SIZE radar_blip_size @ 0x194: u16,
+            /// `+0x198`: The element count of [`Self::POSTURES`].
+            POSTURES_COUNT postures_count @ 0x198: i32,
+            /// `+0x19c`: The address of the first element ([`UnitPostures`], `UnitPostures::SIZE` apart): Lists the postures available to the unit.
+            POSTURES postures @ 0x19c: u32,
+            /// `+0x1a0`: The element count of [`Self::HUD_INTERFACES`].
+            HUD_INTERFACES_COUNT hud_interfaces_count @ 0x1a0: i32,
+            /// `+0x1a4`: The address of the first element ([`UnitHudInterfaces`], `UnitHudInterfaces::SIZE` apart): Lists HUD interface references for this unit.
+            HUD_INTERFACES hud_interfaces @ 0x1a4: u32,
+            /// `+0x1a8`: The element count of [`Self::DIALOGUE_VARIANTS`].
+            DIALOGUE_VARIANTS_COUNT dialogue_variants_count @ 0x1a8: i32,
+            /// `+0x1ac`: The address of the first element ([`UnitDialogueVariants`], `UnitDialogueVariants::SIZE` apart): Lists the unit's dialogue variants.
+            DIALOGUE_VARIANTS dialogue_variants @ 0x1ac: u32,
+            /// `+0x1b0`
+            GRENADE_VELOCITY grenade_velocity @ 0x1b0: f32,
+            /// `+0x1b4`
+            GRENADE_TYPE grenade_type @ 0x1b4: u16,
+            /// `+0x1b6`
+            GRENADE_COUNT grenade_count @ 0x1b6: i16,
+            /// `+0x1b8`: The element count of [`Self::POWERED_SEATS`].
+            POWERED_SEATS_COUNT powered_seats_count @ 0x1b8: i32,
+            /// `+0x1bc`: The address of the first element ([`UnitPoweredSeats`], `UnitPoweredSeats::SIZE` apart): Lists the power transitions available to the driver.
+            POWERED_SEATS powered_seats @ 0x1bc: u32,
+            /// `+0x1c0`: The element count of [`Self::WEAPONS`].
+            WEAPONS_COUNT weapons_count @ 0x1c0: i32,
+            /// `+0x1c4`: The address of the first element ([`UnitWeapons`], `UnitWeapons::SIZE` apart): Lists the weapons carried as part of the unit.
+            WEAPONS weapons @ 0x1c4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::UnitCameraTracks`] as guest memory holds it.
+        pub struct UnitCameraTracks: 0x8 {
+            /// `+0x4`
+            TRACK track @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::UnitDialogueVariants`] as guest memory holds it.
+        pub struct UnitDialogueVariants: 0xc {
+            /// `+0x0`: Selects the dialogue variant associated with this entry.
+            DIALOGUE_VARIANT_INDEX dialogue_variant_index @ 0x0: i16,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::UnitHudInterfaces`] as guest memory holds it.
+        pub struct UnitHudInterfaces: 0x8 {
+            /// `+0x4`
+            HUD_INTERFACE hud_interface @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::UnitPostures`] as guest memory holds it.
+        pub struct UnitPostures: 0x10 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            PILL_OFFSET pill_offset @ 0x4: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::UnitPoweredSeats`] as guest memory holds it.
+        pub struct UnitPoweredSeats: 0x8 {
+            /// `+0x0`: Sets how long driver power takes to rise.
+            DRIVER_POWER_RISE_TIME driver_power_rise_time @ 0x0: f32,
+            /// `+0x4`: Sets how long driver power takes to fall.
+            DRIVER_POWER_FALL_TIME driver_power_fall_time @ 0x4: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::UnitWeapons`] as guest memory holds it.
+        pub struct UnitWeapons: 0x8 {
+            /// `+0x4`
+            WEAPON weapon @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Vehi`] as guest memory holds it.
+        pub struct Vehi: 0x300 {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            UNIT_FLAGS unit_flags @ 0xbc: u32,
+            /// `+0xc0`
+            DEFAULT_TEAM default_team @ 0xc0: u16,
+            /// `+0xc2`
+            CONSTANT_SOUND_VOLUME constant_sound_volume @ 0xc2: u16,
+            /// `+0xc8`: Names the effect for toggling the unit's built-in light.
+            INTEGRATED_LIGHT_TOGGLE integrated_light_toggle @ 0xc8: Datum,
+            /// `+0xcc`: Sets the field of view of the unit camera in radians.
+            CAMERA_FIELD_OF_VIEW camera_field_of_view @ 0xcc: f32,
+            /// `+0xd0`: Controls the stiffness of the unit's camera movement.
+            CAMERA_SPRING_STIFFNESS camera_spring_stiffness @ 0xd0: f32,
+            /// `+0xd4`: Locates the camera on the unit's model.
+            CAMERA_MARKER_NAME camera_marker_name @ 0xd4: u32,
+            /// `+0xdc`
+            PITCH_AUTO_LEVEL pitch_auto_level @ 0xdc: f32,
+            /// `+0xe0`
+            PITCH_RANGE pitch_range @ 0xe0: [f32; 2],
+            /// `+0xe8`: The element count of [`Self::CAMERA_TRACKS`].
+            CAMERA_TRACKS_COUNT camera_tracks_count @ 0xe8: i32,
+            /// `+0xec`: The address of the first element ([`UnitCameraTracks`], `UnitCameraTracks::SIZE` apart): Lists tracks for the unit camera.
+            CAMERA_TRACKS camera_tracks @ 0xec: u32,
+            /// `+0xf0`
+            ACCELERATION_RANGE acceleration_range @ 0xf0: [f32; 3],
+            /// `+0xfc`: Scales the unit's acceleration for actions.
+            ACTION_ACCELERATION_SCALE action_acceleration_scale @ 0xfc: f32,
+            /// `+0x100`: Scales acceleration when the unit is attached.
+            ATTACHMENT_ACCELERATION_SCALE attachment_acceleration_scale @ 0x100: f32,
+            /// `+0x104`: Sets the threshold for a minor hit reaction.
+            MINOR_HIT_THRESHOLD minor_hit_threshold @ 0x104: f32,
+            /// `+0x108`: Sets the duration of the interruption from a minor hit.
+            MINOR_HIT_INTERRUPT_TIME minor_hit_interrupt_time @ 0x108: f32,
+            /// `+0x10c`
+            HARD_PING_THRESHOLD hard_ping_threshold @ 0x10c: f32,
+            /// `+0x110`
+            HARD_PING_INTERRUPT_TIME hard_ping_interrupt_time @ 0x110: f32,
+            /// `+0x114`
+            HARD_DEATH_THRESHOLD hard_death_threshold @ 0x114: f32,
+            /// `+0x118`
+            FEIGN_DEATH_THRESHOLD feign_death_threshold @ 0x118: f32,
+            /// `+0x11c`
+            FEIGN_DEATH_TIME feign_death_time @ 0x11c: f32,
+            /// `+0x120`
+            DISTANCE_OF_EVADE_ANIMATION distance_of_evade_animation @ 0x120: f32,
+            /// `+0x124`
+            DISTANCE_OF_DIVE_ANIMATION distance_of_dive_animation @ 0x124: f32,
+            /// `+0x128`: Sets the movement threshold for a stunned unit.
+            STUNNED_MOVEMENT_THRESHOLD stunned_movement_threshold @ 0x128: f32,
+            /// `+0x12c`: Sets the chance of the unit feigning death.
+            FEIGN_PROBABILITY feign_probability @ 0x12c: f32,
+            /// `+0x130`: Sets the chance of feigning death again.
+            FEIGN_REPEAT_PROBABILITY feign_repeat_probability @ 0x130: f32,
+            /// `+0x138`: Identifies the character to spawn for the turret.
+            SPAWNED_TURRET_CHARACTER spawned_turret_character @ 0x138: Datum,
+            /// `+0x13c`: Sets the lower and upper limits on the number of actors to spawn.
+            SPAWN_COUNT_BOUNDS spawn_count_bounds @ 0x13c: [i16; 2],
+            /// `+0x140`: Sets the initial speed of a spawned actor.
+            SPAWNED_ACTOR_SPEED spawned_actor_speed @ 0x140: f32,
+            /// `+0x144`
+            AIMING_VELOCITY_MAXIMUM aiming_velocity_maximum @ 0x144: f32,
+            /// `+0x148`
+            AIMING_ACCELERATION_MAXIMUM aiming_acceleration_maximum @ 0x148: f32,
+            /// `+0x14c`
+            CASUAL_AIMING_MODIFIER casual_aiming_modifier @ 0x14c: f32,
+            /// `+0x150`: Limits the angular speed of the unit's gaze.
+            LOOK_SPEED_LIMIT look_speed_limit @ 0x150: f32,
+            /// `+0x154`: Limits how quickly the unit's gaze can change speed.
+            LOOK_ACCELERATION_LIMIT look_acceleration_limit @ 0x154: f32,
+            /// `+0x158`: Names the unit model's right hand node.
+            RIGHT_HAND_NODE right_hand_node @ 0x158: u32,
+            /// `+0x15c`: Names the unit model's left hand node.
+            LEFT_HAND_NODE left_hand_node @ 0x15c: u32,
+            /// `+0x160`: Identifies the preferred node for mounting a gun.
+            PREFERRED_GUN_NODE preferred_gun_node @ 0x160: u32,
+            /// `+0x168`: Names the damage effect for a normal melee strike.
+            MELEE_DAMAGE melee_damage @ 0x168: Datum,
+            /// `+0x170`: Names the damage effect for a boarding melee strike.
+            BOARDING_MELEE_DAMAGE boarding_melee_damage @ 0x170: Datum,
+            /// `+0x178`: Names the response to a boarding melee strike.
+            BOARDING_MELEE_RESPONSE boarding_melee_response @ 0x178: Datum,
+            /// `+0x180`: Names the damage effect for a landing melee strike.
+            LANDING_MELEE_DAMAGE landing_melee_damage @ 0x180: Datum,
+            /// `+0x188`: Names the damage effect for a melee flurry.
+            FLURRY_MELEE_DAMAGE flurry_melee_damage @ 0x188: Datum,
+            /// `+0x190`: Names the damage effect for smashing an obstacle.
+            OBSTACLE_SMASH_DAMAGE obstacle_smash_damage @ 0x190: Datum,
+            /// `+0x194`: Selects the size of the unit's marker on the motion sensor.
+            RADAR_BLIP_SIZE radar_blip_size @ 0x194: u16,
+            /// `+0x198`: The element count of [`Self::POSTURES`].
+            POSTURES_COUNT postures_count @ 0x198: i32,
+            /// `+0x19c`: The address of the first element ([`UnitPostures`], `UnitPostures::SIZE` apart): Lists the postures available to the unit.
+            POSTURES postures @ 0x19c: u32,
+            /// `+0x1a0`: The element count of [`Self::HUD_INTERFACES`].
+            HUD_INTERFACES_COUNT hud_interfaces_count @ 0x1a0: i32,
+            /// `+0x1a4`: The address of the first element ([`UnitHudInterfaces`], `UnitHudInterfaces::SIZE` apart): Lists HUD interface references for this unit.
+            HUD_INTERFACES hud_interfaces @ 0x1a4: u32,
+            /// `+0x1a8`: The element count of [`Self::DIALOGUE_VARIANTS`].
+            DIALOGUE_VARIANTS_COUNT dialogue_variants_count @ 0x1a8: i32,
+            /// `+0x1ac`: The address of the first element ([`UnitDialogueVariants`], `UnitDialogueVariants::SIZE` apart): Lists the unit's dialogue variants.
+            DIALOGUE_VARIANTS dialogue_variants @ 0x1ac: u32,
+            /// `+0x1b0`
+            GRENADE_VELOCITY grenade_velocity @ 0x1b0: f32,
+            /// `+0x1b4`
+            GRENADE_TYPE grenade_type @ 0x1b4: u16,
+            /// `+0x1b6`
+            GRENADE_COUNT grenade_count @ 0x1b6: i16,
+            /// `+0x1b8`: The element count of [`Self::POWERED_SEATS`].
+            POWERED_SEATS_COUNT powered_seats_count @ 0x1b8: i32,
+            /// `+0x1bc`: The address of the first element ([`UnitPoweredSeats`], `UnitPoweredSeats::SIZE` apart): Lists the power transitions available to the driver.
+            POWERED_SEATS powered_seats @ 0x1bc: u32,
+            /// `+0x1c0`: The element count of [`Self::WEAPONS`].
+            WEAPONS_COUNT weapons_count @ 0x1c0: i32,
+            /// `+0x1c4`: The address of the first element ([`UnitWeapons`], `UnitWeapons::SIZE` apart): Lists the weapons carried as part of the unit.
+            WEAPONS weapons @ 0x1c4: u32,
+            /// `+0x1c8`: The element count of [`Self::SEATS`].
+            SEATS_COUNT seats_count @ 0x1c8: i32,
+            /// `+0x1cc`: The address of the first element ([`VehiSeats`], `VehiSeats::SIZE` apart): Describes the seats available to riders.
+            SEATS seats @ 0x1cc: u32,
+            /// `+0x1d0`: Sets the power at the top of the boost cycle.
+            BOOST_PEAK boost_peak @ 0x1d0: f32,
+            /// `+0x1d4`: Controls power on the rising side of the boost cycle.
+            BOOST_RISE_POWER boost_rise_power @ 0x1d4: f32,
+            /// `+0x1d8`: Sets the interval that boost spends at peak power.
+            BOOST_PEAK_DURATION boost_peak_duration @ 0x1d8: f32,
+            /// `+0x1dc`: Controls power on the falling side of the boost cycle.
+            BOOST_FALL_POWER boost_fall_power @ 0x1dc: f32,
+            /// `+0x1e0`: Sets the inactive interval in the boost cycle.
+            BOOST_RECOVERY_TIME boost_recovery_time @ 0x1e0: f32,
+            /// `+0x1e4`: Weights the onset of lip movements during speech.
+            LIP_SYNC_ONSET_WEIGHT lip_sync_onset_weight @ 0x1e4: f32,
+            /// `+0x1e8`: Weights the decay of lip movements during speech.
+            LIP_SYNC_RELEASE_WEIGHT lip_sync_release_weight @ 0x1e8: f32,
+            /// `+0x1ec`
+            VEHICLE_FLAGS vehicle_flags @ 0x1ec: u32,
+            /// `+0x1f0`: Selects the vehicle controller used by the engine.
+            VEHICLE_TYPE vehicle_type @ 0x1f0: u16,
+            /// `+0x1f2`
+            CONTROL control @ 0x1f2: u16,
+            /// `+0x1f4`
+            MAXIMUM_FORWARD_SPEED maximum_forward_speed @ 0x1f4: f32,
+            /// `+0x1f8`
+            MAXIMUM_REVERSE_SPEED maximum_reverse_speed @ 0x1f8: f32,
+            /// `+0x1fc`
+            SPEED_ACCELERATION speed_acceleration @ 0x1fc: f32,
+            /// `+0x200`
+            SPEED_DECELERATION speed_deceleration @ 0x200: f32,
+            /// `+0x204`
+            MAXIMUM_LEFT_TURN maximum_left_turn @ 0x204: f32,
+            /// `+0x208`
+            MAXIMUM_RIGHT_TURN maximum_right_turn @ 0x208: f32,
+            /// `+0x20c`
+            WHEEL_CIRCUMFERENCE wheel_circumference @ 0x20c: f32,
+            /// `+0x210`
+            TURN_RATE turn_rate @ 0x210: f32,
+            /// `+0x214`
+            BLUR_SPEED blur_speed @ 0x214: f32,
+            /// `+0x218`
+            SPECIFIC_TYPE specific_type @ 0x218: u16,
+            /// `+0x21a`
+            PLAYER_TRAINING_VEHICLE_TYPE player_training_vehicle_type @ 0x21a: u16,
+            /// `+0x21c`: Identifies the prompt for righting an overturned vehicle.
+            FLIP_MESSAGE flip_message @ 0x21c: u32,
+            /// `+0x220`: Scales the vehicle's turning response.
+            STEERING_SCALE steering_scale @ 0x220: f32,
+            /// `+0x224`: Shapes the effect of speed on the steering penalty.
+            STEERING_PENALTY_EXPONENT steering_penalty_exponent @ 0x224: f32,
+            /// `+0x228`: Sets how strongly speed limits the vehicle's turning.
+            STEERING_PENALTY steering_penalty @ 0x228: f32,
+            /// `+0x22c`
+            MAXIMUM_LEFT_SLIDE maximum_left_slide @ 0x22c: f32,
+            /// `+0x230`
+            MAXIMUM_RIGHT_SLIDE maximum_right_slide @ 0x230: f32,
+            /// `+0x234`
+            SLIDE_ACCELERATION slide_acceleration @ 0x234: f32,
+            /// `+0x238`
+            SLIDE_DECELERATION slide_deceleration @ 0x238: f32,
+            /// `+0x23c`
+            MINIMUM_FLIPPING_ANGULAR_VELOCITY minimum_flipping_angular_velocity @ 0x23c: f32,
+            /// `+0x240`
+            MAXIMUM_FLIPPING_ANGULAR_VELOCITY maximum_flipping_angular_velocity @ 0x240: f32,
+            /// `+0x244`
+            VEHICLE_SIZE vehicle_size @ 0x244: u16,
+            /// `+0x248`: Sets the horizontal orientation of a fixed weapon.
+            FIXED_WEAPON_YAW fixed_weapon_yaw @ 0x248: f32,
+            /// `+0x24c`: Sets the vertical orientation of a fixed weapon.
+            FIXED_WEAPON_PITCH fixed_weapon_pitch @ 0x24c: f32,
+            /// `+0x250`: Sets the angle at the cusp of the damping curve.
+            DAMPING_CUSP_ANGLE damping_cusp_angle @ 0x250: f32,
+            /// `+0x254`: Shapes the damping curve beyond its cusp.
+            DAMPING_EXPONENT damping_exponent @ 0x254: f32,
+            /// `+0x258`: Sets the duration of the vehicle's crouch transition.
+            CROUCH_TRANSITION_TIME crouch_transition_time @ 0x258: f32,
+            /// `+0x260`
+            ENGINE_MOMENT engine_moment @ 0x260: f32,
+            /// `+0x264`
+            ENGINE_MAXIMUM_ANGULAR_VELOCITY engine_maximum_angular_velocity @ 0x264: f32,
+            /// `+0x268`: The element count of [`Self::GEARS`].
+            GEARS_COUNT gears_count @ 0x268: i32,
+            /// `+0x26c`: The address of the first element ([`VehiGears`], `VehiGears::SIZE` apart): Describes torque and shift thresholds for each gear.
+            GEARS gears @ 0x26c: u32,
+            /// `+0x270`: Scales torque while the vehicle is flying.
+            FLIGHT_TORQUE_SCALE flight_torque_scale @ 0x270: f32,
+            /// `+0x274`
+            SEAT_ENTRANCE_ACCELERATION_SCALE seat_entrance_acceleration_scale @ 0x274: f32,
+            /// `+0x278`
+            SEAT_EXIT_ACCELERATION_SCALE seat_exit_acceleration_scale @ 0x278: f32,
+            /// `+0x27c`: Sets the deceleration attributed to air friction.
+            AIR_DRAG_DECELERATION air_drag_deceleration @ 0x27c: f32,
+            /// `+0x280`: Scales the vehicle's thrust.
+            THRUST_MULTIPLIER thrust_multiplier @ 0x280: f32,
+            /// `+0x288`: Names the sound associated with suspension movement.
+            SUSPENSION_SOUND suspension_sound @ 0x288: Datum,
+            /// `+0x290`: Names the sound used for a vehicle crash.
+            CRASH_SOUND crash_sound @ 0x290: Datum,
+            /// `+0x298`
+            VEHICLE_MATERIAL_EFFECTS vehicle_material_effects @ 0x298: Datum,
+            /// `+0x2a0`
+            SPECIAL_EFFECT special_effect @ 0x2a0: Datum,
+            /// `+0x2a8`
+            PLASMA_VENT_EFFECT plasma_vent_effect @ 0x2a8: Datum,
+            /// `+0x2ac`: Holds status flags for the vehicle physics parameters.
+            VEHICLE_PHYSICS_FLAGS vehicle_physics_flags @ 0x2ac: u32,
+            /// `+0x2b0`
+            GROUND_FRICTION ground_friction @ 0x2b0: f32,
+            /// `+0x2b4`
+            GROUND_DEPTH ground_depth @ 0x2b4: f32,
+            /// `+0x2b8`
+            GROUND_DAMP_FACTOR ground_damp_factor @ 0x2b8: f32,
+            /// `+0x2bc`
+            GROUND_MOVING_FRICTION ground_moving_friction @ 0x2bc: f32,
+            /// `+0x2c0`
+            GROUND_MAXIMUM_SLOPE_0 ground_maximum_slope_0 @ 0x2c0: f32,
+            /// `+0x2c4`
+            GROUND_MAXIMUM_SLOPE_1 ground_maximum_slope_1 @ 0x2c4: f32,
+            /// `+0x2d8`
+            ANTI_GRAVITY_BANK_LIFT anti_gravity_bank_lift @ 0x2d8: f32,
+            /// `+0x2dc`
+            STEERING_BANK_REACTION_SCALE steering_bank_reaction_scale @ 0x2dc: f32,
+            /// `+0x2e0`
+            GRAVITY_SCALE gravity_scale @ 0x2e0: f32,
+            /// `+0x2e4`: Sets the radius specified for vehicle physics.
+            VEHICLE_PHYSICS_RADIUS vehicle_physics_radius @ 0x2e4: f32,
+            /// `+0x2e8`: The element count of [`Self::ANTI_GRAVITY_POINTS`].
+            ANTI_GRAVITY_POINTS_COUNT anti_gravity_points_count @ 0x2e8: i32,
+            /// `+0x2ec`: The address of the first element ([`VehiAntiGravityPoints`], `VehiAntiGravityPoints::SIZE` apart): Lists the points where the vehicle generates lift.
+            ANTI_GRAVITY_POINTS anti_gravity_points @ 0x2ec: u32,
+            /// `+0x2f0`: The element count of [`Self::FRICTION_POINTS`].
+            FRICTION_POINTS_COUNT friction_points_count @ 0x2f0: i32,
+            /// `+0x2f4`: The address of the first element ([`VehiFrictionPoints`], `VehiFrictionPoints::SIZE` apart): Lists the ground contact points that generate friction.
+            FRICTION_POINTS friction_points @ 0x2f4: u32,
+            /// `+0x2f8`: The element count of [`Self::PHANTOM_SHAPES`].
+            PHANTOM_SHAPES_COUNT phantom_shapes_count @ 0x2f8: i32,
+            /// `+0x2fc`: The address of the first element ([`VehiPhantomShapes`], `VehiPhantomShapes::SIZE` apart)
+            PHANTOM_SHAPES phantom_shapes @ 0x2fc: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehiAntiGravityPoints`] as guest memory holds it.
+        pub struct VehiAntiGravityPoints: 0x4c {
+            /// `+0x0`
+            MARKER_NAME marker_name @ 0x0: u32,
+            /// `+0x4`: Configures this vehicle lift point.
+            HOVER_POINT_FLAGS hover_point_flags @ 0x4: u32,
+            /// `+0x8`
+            ANTIGRAV_STRENGTH antigrav_strength @ 0x8: f32,
+            /// `+0xc`
+            ANTIGRAV_OFFSET antigrav_offset @ 0xc: f32,
+            /// `+0x10`
+            ANTIGRAV_HEIGHT antigrav_height @ 0x10: f32,
+            /// `+0x14`
+            ANTIGRAV_DAMP_FACTOR antigrav_damp_factor @ 0x14: f32,
+            /// `+0x18`
+            ANTIGRAV_NORMAL_K1 antigrav_normal_k1 @ 0x18: f32,
+            /// `+0x1c`
+            ANTIGRAV_NORMAL_K0 antigrav_normal_k0 @ 0x1c: f32,
+            /// `+0x20`
+            RADIUS radius @ 0x20: f32,
+            /// `+0x32`: Identifies the region whose damage affects this lift point.
+            DAMAGE_REGION_INDEX damage_region_index @ 0x32: i16,
+            /// `+0x34`
+            DAMAGE_SOURCE_REGION_NAME damage_source_region_name @ 0x34: u32,
+            /// `+0x38`: Sets the lift-point error for an intact region.
+            INTACT_LIFT_ERROR intact_lift_error @ 0x38: f32,
+            /// `+0x3c`: Sets the lift-point error for light damage.
+            LIGHT_DAMAGE_LIFT_ERROR light_damage_lift_error @ 0x3c: f32,
+            /// `+0x40`: Sets the lift-point error for moderate damage.
+            MODERATE_DAMAGE_LIFT_ERROR moderate_damage_lift_error @ 0x40: f32,
+            /// `+0x44`: Sets the lift-point error for heavy damage.
+            HEAVY_DAMAGE_LIFT_ERROR heavy_damage_lift_error @ 0x44: f32,
+            /// `+0x48`: Sets the lift-point error for a destroyed region.
+            DESTROYED_LIFT_ERROR destroyed_lift_error @ 0x48: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehiFrictionPoints`] as guest memory holds it.
+        pub struct VehiFrictionPoints: 0x4c {
+            /// `+0x0`
+            MARKER_NAME marker_name @ 0x0: u32,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u32,
+            /// `+0x8`
+            FRACTION_OF_TOTAL_MASS fraction_of_total_mass @ 0x8: f32,
+            /// `+0xc`
+            RADIUS radius @ 0xc: f32,
+            /// `+0x10`: Sets the size of the ground contact when damaged.
+            DAMAGED_CONTACT_RADIUS damaged_contact_radius @ 0x10: f32,
+            /// `+0x14`: Selects the friction model for this contact.
+            CONTACT_FRICTION_TYPE contact_friction_type @ 0x14: u16,
+            /// `+0x18`: Sets the velocity difference used by moving friction.
+            SLIP_VELOCITY_DIFFERENCE slip_velocity_difference @ 0x18: f32,
+            /// `+0x1c`: Sets moving friction while the handbrake is applied.
+            BRAKING_SLIDE_FRICTION braking_slide_friction @ 0x1c: f32,
+            /// `+0x20`: Sets friction during handbraking.
+            HANDBRAKE_FRICTION handbrake_friction @ 0x20: f32,
+            /// `+0x24`: Sets the velocity difference for moving friction during handbraking.
+            BRAKING_SLIP_VELOCITY braking_slip_velocity @ 0x24: f32,
+            /// `+0x3c`
+            COLLISION_GLOBAL_MATERIAL_NAME collision_global_material_name @ 0x3c: u32,
+            /// `+0x40`: Selects the global collision material for this contact.
+            COLLISION_MATERIAL_INDEX collision_material_index @ 0x40: i16,
+            /// `+0x42`: Selects the model state associated with destruction of this contact.
+            DESTROYED_MODEL_STATE destroyed_model_state @ 0x42: u16,
+            /// `+0x44`
+            REGION_NAME region_name @ 0x44: u32,
+            /// `+0x48`
+            REGION_INDEX region_index @ 0x48: i32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehiGears`] as guest memory holds it.
+        pub struct VehiGears: 0x44 {
+            /// `+0x0`
+            DRIVE_AT_REST drive_at_rest @ 0x0: f32,
+            /// `+0x4`
+            DRIVE_AT_PEAK drive_at_peak @ 0x4: f32,
+            /// `+0x8`
+            DRIVE_PEAK_FRACTION drive_peak_fraction @ 0x8: f32,
+            /// `+0xc`
+            DRIVE_EXPONENT drive_exponent @ 0xc: f32,
+            /// `+0x10`
+            DRIVE_AT_LIMIT drive_at_limit @ 0x10: f32,
+            /// `+0x14`
+            DRIVE_AT_DOUBLE_LIMIT drive_at_double_limit @ 0x14: f32,
+            /// `+0x18`
+            COAST_AT_REST coast_at_rest @ 0x18: f32,
+            /// `+0x1c`
+            COAST_AT_PEAK coast_at_peak @ 0x1c: f32,
+            /// `+0x20`
+            COAST_PEAK_FRACTION coast_peak_fraction @ 0x20: f32,
+            /// `+0x24`
+            COAST_EXPONENT coast_exponent @ 0x24: f32,
+            /// `+0x28`
+            COAST_AT_LIMIT coast_at_limit @ 0x28: f32,
+            /// `+0x2c`
+            COAST_AT_DOUBLE_LIMIT coast_at_double_limit @ 0x2c: f32,
+            /// `+0x30`
+            UPSHIFT_SECONDS upshift_seconds @ 0x30: f32,
+            /// `+0x34`
+            UPSHIFT_FRACTION upshift_fraction @ 0x34: f32,
+            /// `+0x38`
+            SPEED_RATIO speed_ratio @ 0x38: f32,
+            /// `+0x3c`
+            DOWNSHIFT_SECONDS downshift_seconds @ 0x3c: f32,
+            /// `+0x40`
+            DOWNSHIFT_FRACTION downshift_fraction @ 0x40: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehiPhantomShapes`] as guest memory holds it.
+        pub struct VehiPhantomShapes: 0x2a0 {
+            /// `+0x4`
+            SIZE_FIELD size_field @ 0x4: i16,
+            /// `+0x6`
+            COUNT count @ 0x6: i16,
+            /// `+0x10`
+            CHILD_SHAPES_SIZE child_shapes_size @ 0x10: i32,
+            /// `+0x14`
+            CHILD_SHAPES_CAPACITY child_shapes_capacity @ 0x14: u32,
+            /// `+0x38`
+            MULTISPHERE_COUNT multisphere_count @ 0x38: u32,
+            /// `+0x3c`
+            FLAGS flags @ 0x3c: u32,
+            /// `+0x48`
+            X0 x0 @ 0x48: f32,
+            /// `+0x4c`
+            X1 x1 @ 0x4c: f32,
+            /// `+0x50`
+            Y0 y0 @ 0x50: f32,
+            /// `+0x54`
+            Y1 y1 @ 0x54: f32,
+            /// `+0x58`
+            Z0 z0 @ 0x58: f32,
+            /// `+0x5c`
+            Z1 z1 @ 0x5c: f32,
+            /// `+0x64`
+            CHILD_SIZE child_size @ 0x64: i16,
+            /// `+0x66`
+            CHILD_COUNT child_count @ 0x66: i16,
+            /// `+0x68`
+            CHILD_USER_DATA child_user_data @ 0x68: u32,
+            /// `+0x6c`
+            NUMBER_OF_SPHERES number_of_spheres @ 0x6c: u32,
+            /// `+0x70`
+            SPHERE_0 sphere_0 @ 0x70: [f32; 3],
+            /// `+0x7c`
+            W_SPHERE_0 w_sphere_0 @ 0x7c: f32,
+            /// `+0x80`
+            SPHERE_1 sphere_1 @ 0x80: [f32; 3],
+            /// `+0x8c`
+            W_SPHERE_1 w_sphere_1 @ 0x8c: f32,
+            /// `+0x90`
+            SPHERE_2 sphere_2 @ 0x90: [f32; 3],
+            /// `+0x9c`
+            W_SPHERE_2 w_sphere_2 @ 0x9c: f32,
+            /// `+0xa0`
+            SPHERE_3 sphere_3 @ 0xa0: [f32; 3],
+            /// `+0xac`
+            W_SPHERE_3 w_sphere_3 @ 0xac: f32,
+            /// `+0xb0`
+            SPHERE_4 sphere_4 @ 0xb0: [f32; 3],
+            /// `+0xbc`
+            W_SPHERE_4 w_sphere_4 @ 0xbc: f32,
+            /// `+0xc0`
+            SPHERE_5 sphere_5 @ 0xc0: [f32; 3],
+            /// `+0xcc`
+            W_SPHERE_5 w_sphere_5 @ 0xcc: f32,
+            /// `+0xd0`
+            SPHERE_6 sphere_6 @ 0xd0: [f32; 3],
+            /// `+0xdc`
+            W_SPHERE_6 w_sphere_6 @ 0xdc: f32,
+            /// `+0xe0`
+            SPHERE_7 sphere_7 @ 0xe0: [f32; 3],
+            /// `+0xec`
+            W_SPHERE_7 w_sphere_7 @ 0xec: f32,
+            /// `+0xfc`
+            MULTISPHERE_1_NUMBER_OF_SPHERES multisphere_1_number_of_spheres @ 0xfc: u32,
+            /// `+0x100`
+            MULTISPHERE_1_SPHERE_0 multisphere_1_sphere_0 @ 0x100: [f32; 3],
+            /// `+0x10c`
+            MULTISPHERE_1_SPHERE_RADIUS_0 multisphere_1_sphere_radius_0 @ 0x10c: f32,
+            /// `+0x110`
+            MULTISPHERE_1_SPHERE_1 multisphere_1_sphere_1 @ 0x110: [f32; 3],
+            /// `+0x11c`
+            MULTISPHERE_1_SPHERE_RADIUS_1 multisphere_1_sphere_radius_1 @ 0x11c: f32,
+            /// `+0x120`
+            MULTISPHERE_1_SPHERE_2 multisphere_1_sphere_2 @ 0x120: [f32; 3],
+            /// `+0x12c`
+            MULTISPHERE_1_SPHERE_RADIUS_2 multisphere_1_sphere_radius_2 @ 0x12c: f32,
+            /// `+0x130`
+            MULTISPHERE_1_SPHERE_3 multisphere_1_sphere_3 @ 0x130: [f32; 3],
+            /// `+0x13c`
+            MULTISPHERE_1_SPHERE_RADIUS_3 multisphere_1_sphere_radius_3 @ 0x13c: f32,
+            /// `+0x140`
+            MULTISPHERE_1_SPHERE_4 multisphere_1_sphere_4 @ 0x140: [f32; 3],
+            /// `+0x14c`
+            MULTISPHERE_1_SPHERE_RADIUS_4 multisphere_1_sphere_radius_4 @ 0x14c: f32,
+            /// `+0x150`
+            MULTISPHERE_1_SPHERE_5 multisphere_1_sphere_5 @ 0x150: [f32; 3],
+            /// `+0x15c`
+            MULTISPHERE_1_SPHERE_RADIUS_5 multisphere_1_sphere_radius_5 @ 0x15c: f32,
+            /// `+0x160`
+            MULTISPHERE_1_SPHERE_6 multisphere_1_sphere_6 @ 0x160: [f32; 3],
+            /// `+0x16c`
+            MULTISPHERE_1_SPHERE_RADIUS_6 multisphere_1_sphere_radius_6 @ 0x16c: f32,
+            /// `+0x170`
+            MULTISPHERE_1_SPHERE_7 multisphere_1_sphere_7 @ 0x170: [f32; 3],
+            /// `+0x17c`
+            MULTISPHERE_1_SPHERE_RADIUS_7 multisphere_1_sphere_radius_7 @ 0x17c: f32,
+            /// `+0x18c`
+            MULTISPHERE_2_NUMBER_OF_SPHERES multisphere_2_number_of_spheres @ 0x18c: u32,
+            /// `+0x190`
+            MULTISPHERE_2_SPHERE_0 multisphere_2_sphere_0 @ 0x190: [f32; 3],
+            /// `+0x19c`
+            MULTISPHERE_2_SPHERE_RADIUS_0 multisphere_2_sphere_radius_0 @ 0x19c: f32,
+            /// `+0x1a0`
+            MULTISPHERE_2_SPHERE_1 multisphere_2_sphere_1 @ 0x1a0: [f32; 3],
+            /// `+0x1ac`
+            MULTISPHERE_2_SPHERE_RADIUS_1 multisphere_2_sphere_radius_1 @ 0x1ac: f32,
+            /// `+0x1b0`
+            MULTISPHERE_2_SPHERE_2 multisphere_2_sphere_2 @ 0x1b0: [f32; 3],
+            /// `+0x1bc`
+            MULTISPHERE_2_SPHERE_RADIUS_2 multisphere_2_sphere_radius_2 @ 0x1bc: f32,
+            /// `+0x1c0`
+            MULTISPHERE_2_SPHERE_3 multisphere_2_sphere_3 @ 0x1c0: [f32; 3],
+            /// `+0x1cc`
+            MULTISPHERE_2_SPHERE_RADIUS_3 multisphere_2_sphere_radius_3 @ 0x1cc: f32,
+            /// `+0x1d0`
+            MULTISPHERE_2_SPHERE_4 multisphere_2_sphere_4 @ 0x1d0: [f32; 3],
+            /// `+0x1dc`
+            MULTISPHERE_2_SPHERE_RADIUS_4 multisphere_2_sphere_radius_4 @ 0x1dc: f32,
+            /// `+0x1e0`
+            MULTISPHERE_2_SPHERE_5 multisphere_2_sphere_5 @ 0x1e0: [f32; 3],
+            /// `+0x1ec`
+            MULTISPHERE_2_SPHERE_RADIUS_5 multisphere_2_sphere_radius_5 @ 0x1ec: f32,
+            /// `+0x1f0`
+            MULTISPHERE_2_SPHERE_6 multisphere_2_sphere_6 @ 0x1f0: [f32; 3],
+            /// `+0x1fc`
+            MULTISPHERE_2_SPHERE_RADIUS_6 multisphere_2_sphere_radius_6 @ 0x1fc: f32,
+            /// `+0x200`
+            MULTISPHERE_2_SPHERE_7 multisphere_2_sphere_7 @ 0x200: [f32; 3],
+            /// `+0x20c`
+            MULTISPHERE_2_SPHERE_RADIUS_7 multisphere_2_sphere_radius_7 @ 0x20c: f32,
+            /// `+0x21c`
+            MULTISPHERE_3_NUMBER_OF_SPHERES multisphere_3_number_of_spheres @ 0x21c: u32,
+            /// `+0x220`
+            MULTISPHERE_3_SPHERE_0 multisphere_3_sphere_0 @ 0x220: [f32; 3],
+            /// `+0x22c`
+            MULTISPHERE_3_SPHERE_RADIUS_0 multisphere_3_sphere_radius_0 @ 0x22c: f32,
+            /// `+0x230`
+            MULTISPHERE_3_SPHERE_1 multisphere_3_sphere_1 @ 0x230: [f32; 3],
+            /// `+0x23c`
+            MULTISPHERE_3_SPHERE_RADIUS_1 multisphere_3_sphere_radius_1 @ 0x23c: f32,
+            /// `+0x240`
+            MULTISPHERE_3_SPHERE_2 multisphere_3_sphere_2 @ 0x240: [f32; 3],
+            /// `+0x24c`
+            MULTISPHERE_3_SPHERE_RADIUS_2 multisphere_3_sphere_radius_2 @ 0x24c: f32,
+            /// `+0x250`
+            MULTISPHERE_3_SPHERE_3 multisphere_3_sphere_3 @ 0x250: [f32; 3],
+            /// `+0x25c`
+            MULTISPHERE_3_SPHERE_RADIUS_3 multisphere_3_sphere_radius_3 @ 0x25c: f32,
+            /// `+0x260`
+            MULTISPHERE_3_SPHERE_4 multisphere_3_sphere_4 @ 0x260: [f32; 3],
+            /// `+0x26c`
+            MULTISPHERE_3_SPHERE_RADIUS_4 multisphere_3_sphere_radius_4 @ 0x26c: f32,
+            /// `+0x270`
+            MULTISPHERE_3_SPHERE_5 multisphere_3_sphere_5 @ 0x270: [f32; 3],
+            /// `+0x27c`
+            MULTISPHERE_3_SPHERE_RADIUS_5 multisphere_3_sphere_radius_5 @ 0x27c: f32,
+            /// `+0x280`
+            MULTISPHERE_3_SPHERE_6 multisphere_3_sphere_6 @ 0x280: [f32; 3],
+            /// `+0x28c`
+            MULTISPHERE_3_SPHERE_RADIUS_6 multisphere_3_sphere_radius_6 @ 0x28c: f32,
+            /// `+0x290`
+            MULTISPHERE_3_SPHERE_7 multisphere_3_sphere_7 @ 0x290: [f32; 3],
+            /// `+0x29c`
+            MULTISPHERE_3_SPHERE_RADIUS_7 multisphere_3_sphere_radius_7 @ 0x29c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehiSeats`] as guest memory holds it.
+        pub struct VehiSeats: 0xb0 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`: Identifies the seat to scripts that select a rider position.
+            LABEL label @ 0x4: u32,
+            /// `+0x8`: Names the model marker occupied by the rider.
+            SEAT_MARKER_NAME seat_marker_name @ 0x8: u32,
+            /// `+0xc`: Names the marker used to enter this seat.
+            ENTRY_MARKER_NAME entry_marker_name @ 0xc: u32,
+            /// `+0x10`: Locates the grenade marker used during boarding.
+            BOARDING_GRENADE_MARKER boarding_grenade_marker @ 0x10: u32,
+            /// `+0x14`: Identifies the boarding prompt for a grenade.
+            BOARDING_GRENADE_STRING boarding_grenade_string @ 0x14: u32,
+            /// `+0x18`: Identifies the boarding prompt for a melee attack.
+            BOARDING_MELEE_STRING boarding_melee_string @ 0x18: u32,
+            /// `+0x1c`: Scales a hit reaction for the occupant of this seat.
+            SEAT_HIT_REACTION_SCALE seat_hit_reaction_scale @ 0x1c: f32,
+            /// `+0x20`
+            TURNOVER_TIME turnover_time @ 0x20: f32,
+            /// `+0x24`
+            ACCELERATION_RANGE acceleration_range @ 0x24: [f32; 3],
+            /// `+0x30`: Scales acceleration for actions performed from this seat.
+            SEAT_ACTION_ACCELERATION_SCALE seat_action_acceleration_scale @ 0x30: f32,
+            /// `+0x34`: Scales acceleration applied to the attached rider.
+            SEAT_ATTACHMENT_ACCELERATION_SCALE seat_attachment_acceleration_scale @ 0x34: f32,
+            /// `+0x38`: Sets the threat rating AI assigns to this seat.
+            AI_THREAT_RATING ai_threat_rating @ 0x38: f32,
+            /// `+0x3c`: Classifies the seat for AI occupants.
+            AI_SEAT_ROLE ai_seat_role @ 0x3c: u16,
+            /// `+0x3e`: Identifies the seat targeted during boarding.
+            BOARDING_TARGET_SEAT boarding_target_seat @ 0x3e: i16,
+            /// `+0x40`: Sets how far the sound listener interpolates toward the seat.
+            LISTENER_BLEND listener_blend @ 0x40: f32,
+            /// `+0x44`
+            YAW_RATE_BOUNDS yaw_rate_bounds @ 0x44: [f32; 2],
+            /// `+0x4c`
+            PITCH_RATE_BOUNDS pitch_rate_bounds @ 0x4c: [f32; 2],
+            /// `+0x54`: Sets the low endpoint of the seat's speed reference.
+            LOW_SPEED_REFERENCE low_speed_reference @ 0x54: f32,
+            /// `+0x58`: Sets the high endpoint of the seat's speed reference.
+            HIGH_SPEED_REFERENCE high_speed_reference @ 0x58: f32,
+            /// `+0x5c`: Shapes the response between the seat's reference speeds.
+            SPEED_RESPONSE_EXPONENT speed_response_exponent @ 0x5c: f32,
+            /// `+0x60`: Names the camera marker used by the rider.
+            CAMERA_MARKER_NAME camera_marker_name @ 0x60: u32,
+            /// `+0x64`: Names the rider's underwater camera marker.
+            CAMERA_SUBMERGED_MARKER_NAME camera_submerged_marker_name @ 0x64: u32,
+            /// `+0x68`
+            PITCH_AUTO_LEVEL pitch_auto_level @ 0x68: f32,
+            /// `+0x6c`
+            PITCH_RANGE pitch_range @ 0x6c: [f32; 2],
+            /// `+0x74`: The element count of [`Self::CAMERA_TRACKS`].
+            CAMERA_TRACKS_COUNT camera_tracks_count @ 0x74: i32,
+            /// `+0x78`: The address of the first element ([`VehiSeatsCameraTracks`], `VehiSeatsCameraTracks::SIZE` apart)
+            CAMERA_TRACKS camera_tracks @ 0x78: u32,
+            /// `+0x7c`: The element count of [`Self::UNIT_HUD_INTERFACE`].
+            UNIT_HUD_INTERFACE_COUNT unit_hud_interface_count @ 0x7c: i32,
+            /// `+0x80`: The address of the first element ([`VehiSeatsUnitHudInterface`], `VehiSeatsUnitHudInterface::SIZE` apart)
+            UNIT_HUD_INTERFACE unit_hud_interface @ 0x80: u32,
+            /// `+0x84`: Identifies the text used to prompt entry into this seat.
+            ENTER_SEAT_STRING enter_seat_string @ 0x84: u32,
+            /// `+0x88`
+            YAW yaw @ 0x88: [f32; 2],
+            /// `+0x94`: Names the character assigned as the built-in gunner.
+            BUILT_IN_GUNNER built_in_gunner @ 0x94: Datum,
+            /// `+0x98`
+            ENTRY_RADIUS entry_radius @ 0x98: f32,
+            /// `+0x9c`
+            ENTRY_MARKER_CONE_ANGLE entry_marker_cone_angle @ 0x9c: f32,
+            /// `+0xa0`
+            ENTRY_MARKER_FACING_ANGLE entry_marker_facing_angle @ 0xa0: f32,
+            /// `+0xa4`
+            MAXIMUM_RELATIVE_VELOCITY maximum_relative_velocity @ 0xa4: f32,
+            /// `+0xa8`
+            INVISIBLE_SEAT_REGION invisible_seat_region @ 0xa8: u32,
+            /// `+0xac`
+            INVISIBLE_SEAT_REGION_INDEX invisible_seat_region_index @ 0xac: i32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehiSeatsCameraTracks`] as guest memory holds it.
+        pub struct VehiSeatsCameraTracks: 0x8 {
+            /// `+0x4`
+            TRACK track @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehiSeatsUnitHudInterface`] as guest memory holds it.
+        pub struct VehiSeatsUnitHudInterface: 0x8 {
+            /// `+0x4`
+            HUD_INTERFACE hud_interface @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::VehicleMultisphere`] as guest memory holds it.
+        pub struct VehicleMultisphere: 0x90 {
+            /// `+0xc`
+            NUMBER_OF_SPHERES number_of_spheres @ 0xc: u32,
+            /// `+0x10`
+            SPHERE_0 sphere_0 @ 0x10: [f32; 3],
+            /// `+0x1c`
+            SPHERE_RADIUS_0 sphere_radius_0 @ 0x1c: f32,
+            /// `+0x20`
+            SPHERE_1 sphere_1 @ 0x20: [f32; 3],
+            /// `+0x2c`
+            SPHERE_RADIUS_1 sphere_radius_1 @ 0x2c: f32,
+            /// `+0x30`
+            SPHERE_2 sphere_2 @ 0x30: [f32; 3],
+            /// `+0x3c`
+            SPHERE_RADIUS_2 sphere_radius_2 @ 0x3c: f32,
+            /// `+0x40`
+            SPHERE_3 sphere_3 @ 0x40: [f32; 3],
+            /// `+0x4c`
+            SPHERE_RADIUS_3 sphere_radius_3 @ 0x4c: f32,
+            /// `+0x50`
+            SPHERE_4 sphere_4 @ 0x50: [f32; 3],
+            /// `+0x5c`
+            SPHERE_RADIUS_4 sphere_radius_4 @ 0x5c: f32,
+            /// `+0x60`
+            SPHERE_5 sphere_5 @ 0x60: [f32; 3],
+            /// `+0x6c`
+            SPHERE_RADIUS_5 sphere_radius_5 @ 0x6c: f32,
+            /// `+0x70`
+            SPHERE_6 sphere_6 @ 0x70: [f32; 3],
+            /// `+0x7c`
+            SPHERE_RADIUS_6 sphere_radius_6 @ 0x7c: f32,
+            /// `+0x80`
+            SPHERE_7 sphere_7 @ 0x80: [f32; 3],
+            /// `+0x8c`
+            SPHERE_RADIUS_7 sphere_radius_7 @ 0x8c: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Vrtx` as guest memory holds it.
+        pub struct Vrtx: 0xc {
+            /// `+0x4`: The element count of [`Self::PROGRAMS`].
+            PROGRAMS_COUNT programs_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element ([`VrtxPrograms`], `VrtxPrograms::SIZE` apart)
+            PROGRAMS programs @ 0x8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `VrtxPrograms` as guest memory holds it.
+        pub struct VrtxPrograms: 0x1c {
+            /// `+0x4`: The element count of [`Self::INPUT_STREAMS`].
+            INPUT_STREAMS_COUNT input_streams_count @ 0x4: i32,
+            /// `+0x8`: The address of the first element
+            INPUT_STREAMS input_streams @ 0x8: u32,
+            /// `+0xc`: Byte length of [`Self::COMPILED_SHADER`].
+            COMPILED_SHADER_SIZE compiled_shader_size @ 0xc: u32,
+            /// `+0x10`: NV2A vertex instructions with their program header.
+            COMPILED_SHADER compiled_shader @ 0x10: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::Weap`] as guest memory holds it.
+        pub struct Weap: 0x31c {
+            /// `+0x0`: Selects the object class dispatched by the engine.
+            OBJECT_TYPE object_type @ 0x0: u16,
+            /// `+0x2`
+            FLAGS flags @ 0x2: u16,
+            /// `+0x4`: Sets the bounding sphere radius before object scale is applied.
+            BOUNDING_RADIUS bounding_radius @ 0x4: f32,
+            /// `+0x8`: Locates the centre of the bounding sphere relative to the root node.
+            BOUNDING_OFFSET bounding_offset @ 0x8: [f32; 3],
+            /// `+0x14`
+            ACCELERATION_SCALE acceleration_scale @ 0x14: f32,
+            /// `+0x18`: Determines whether the object casts a shadow in the baked lighting.
+            BAKED_SHADOW_MODE baked_shadow_mode @ 0x18: u16,
+            /// `+0x1a`: Selects the size category for the object's sweetener effects.
+            EFFECT_SIZE_CLASS effect_size_class @ 0x1a: u8,
+            /// `+0x1c`: Holds the object's runtime flag bits.
+            RUNTIME_OBJECT_FLAGS runtime_object_flags @ 0x1c: u32,
+            /// `+0x20`: Sets the radius of the object's dynamic lighting volume.
+            LIGHT_VOLUME_RADIUS light_volume_radius @ 0x20: f32,
+            /// `+0x24`
+            DYNAMIC_LIGHT_SPHERE_OFFSET dynamic_light_sphere_offset @ 0x24: [f32; 3],
+            /// `+0x30`: Selects the model variant when the caller supplies none.
+            DEFAULT_VARIANT default_variant @ 0x30: u32,
+            /// `+0x38`: Names the model definition resolved during object creation.
+            MODEL model @ 0x38: Datum,
+            /// `+0x40`
+            CRATE_OBJECT crate_object @ 0x40: Datum,
+            /// `+0x48`
+            MODIFIER_SHADER modifier_shader @ 0x48: Datum,
+            /// `+0x50`: Names the effect started when this object is created.
+            CREATION_EFFECT creation_effect @ 0x50: Datum,
+            /// `+0x58`
+            MATERIAL_EFFECTS material_effects @ 0x58: Datum,
+            /// `+0x5c`: The element count of [`Self::AI_PROPERTIES`].
+            AI_PROPERTIES_COUNT ai_properties_count @ 0x5c: i32,
+            /// `+0x60`: The address of the first element ([`ObjeAiProperties`], `ObjeAiProperties::SIZE` apart): Supplies per-object properties for AI.
+            AI_PROPERTIES ai_properties @ 0x60: u32,
+            /// `+0x64`: The element count of [`Self::FUNCTIONS`].
+            FUNCTIONS_COUNT functions_count @ 0x64: i32,
+            /// `+0x68`: The address of the first element ([`ObjeFunctions`], `ObjeFunctions::SIZE` apart): Describes the object's named input and output functions.
+            FUNCTIONS functions @ 0x68: u32,
+            /// `+0x6c`
+            APPLY_COLLISION_DAMAGE_SCALE apply_collision_damage_scale @ 0x6c: f32,
+            /// `+0x70`
+            GAME_ACCELERATION game_acceleration @ 0x70: [f32; 2],
+            /// `+0x78`
+            GAME_SCALE game_scale @ 0x78: [f32; 2],
+            /// `+0x80`
+            ABSOLUTE_ACCELERATION absolute_acceleration @ 0x80: [f32; 2],
+            /// `+0x88`
+            ABSOLUTE_SCALE absolute_scale @ 0x88: [f32; 2],
+            /// `+0x90`: Selects the object's entry in the HUD text table.
+            HUD_MESSAGE_INDEX hud_message_index @ 0x90: i16,
+            /// `+0x94`: The element count of [`Self::ATTACHMENTS`].
+            ATTACHMENTS_COUNT attachments_count @ 0x94: i32,
+            /// `+0x98`: The address of the first element ([`ObjeAttachments`], `ObjeAttachments::SIZE` apart): Lists the effects and lights attached to the object.
+            ATTACHMENTS attachments @ 0x98: u32,
+            /// `+0x9c`: The element count of [`Self::WIDGETS`].
+            WIDGETS_COUNT widgets_count @ 0x9c: i32,
+            /// `+0xa0`: The address of the first element ([`ObjeWidgets`], `ObjeWidgets::SIZE` apart): Lists the object's referenced widgets.
+            WIDGETS widgets @ 0xa0: u32,
+            /// `+0xa4`
+            H1_MOVEMENT_MARK h1_movement_mark @ 0xa4: u32,
+            /// `+0xa8`
+            H1_MOVEMENT h1_movement @ 0xa8: Datum,
+            /// `+0xac`: The element count of [`Self::CHANGE_COLORS`].
+            CHANGE_COLORS_COUNT change_colors_count @ 0xac: i32,
+            /// `+0xb0`: The address of the first element ([`ObjeChangeColors`], `ObjeChangeColors::SIZE` apart): Holds the initial colours and the functions that modify them.
+            CHANGE_COLORS change_colors @ 0xb0: u32,
+            /// `+0xb4`: The element count of [`Self::PREDICTED_RESOURCES`].
+            PREDICTED_RESOURCES_COUNT predicted_resources_count @ 0xb4: i32,
+            /// `+0xb8`: The address of the first element ([`ObjePredictedResources`], `ObjePredictedResources::SIZE` apart): Lists resources the engine can load with this object.
+            PREDICTED_RESOURCES predicted_resources @ 0xb8: u32,
+            /// `+0xbc`
+            ITEM_FLAGS item_flags @ 0xbc: u32,
+            /// `+0xc0`
+            OLD_MESSAGE_INDEX old_message_index @ 0xc0: i16,
+            /// `+0xc2`
+            SORT_ORDER sort_order @ 0xc2: i16,
+            /// `+0xc4`
+            MULTIPLAYER_ON_GROUND_SCALE multiplayer_on_ground_scale @ 0xc4: f32,
+            /// `+0xc8`
+            CAMPAIGN_ON_GROUND_SCALE campaign_on_ground_scale @ 0xc8: f32,
+            /// `+0xcc`
+            PICKUP_MESSAGE pickup_message @ 0xcc: u32,
+            /// `+0xd0`
+            SWAP_MESSAGE swap_message @ 0xd0: u32,
+            /// `+0xd4`
+            PICKUP_OR_DUAL_WIELD_MESSAGE pickup_or_dual_wield_message @ 0xd4: u32,
+            /// `+0xd8`
+            SWAP_OR_DUAL_WIELD_MESSAGE swap_or_dual_wield_message @ 0xd8: u32,
+            /// `+0xdc`
+            DUAL_WIELD_ONLY_MESSAGE dual_wield_only_message @ 0xdc: u32,
+            /// `+0xe0`
+            PICKED_UP_MESSAGE picked_up_message @ 0xe0: u32,
+            /// `+0xe4`
+            SINGULAR_QUANTITY_MESSAGE singular_quantity_message @ 0xe4: u32,
+            /// `+0xe8`
+            PLURAL_QUANTITY_MESSAGE plural_quantity_message @ 0xe8: u32,
+            /// `+0xec`
+            SWITCH_TO_MESSAGE switch_to_message @ 0xec: u32,
+            /// `+0xf0`
+            SWITCH_TO_FROM_AI_MESSAGE switch_to_from_ai_message @ 0xf0: u32,
+            /// `+0xf8`
+            ITEM_MATERIAL_EFFECTS item_material_effects @ 0xf8: Datum,
+            /// `+0x100`
+            COLLISION_SOUND collision_sound @ 0x100: Datum,
+            /// `+0x104`: The element count of [`Self::PREDICTED_BITMAPS`].
+            PREDICTED_BITMAPS_COUNT predicted_bitmaps_count @ 0x104: i32,
+            /// `+0x108`: The address of the first element ([`ItemPredictedBitmaps`], `ItemPredictedBitmaps::SIZE` apart)
+            PREDICTED_BITMAPS predicted_bitmaps @ 0x108: u32,
+            /// `+0x110`
+            DETONATION_DAMAGE_EFFECT detonation_damage_effect @ 0x110: Datum,
+            /// `+0x114`
+            DETONATION_DELAY detonation_delay @ 0x114: [f32; 2],
+            /// `+0x120`
+            DETONATING_EFFECT detonating_effect @ 0x120: Datum,
+            /// `+0x128`
+            DETONATION_EFFECT detonation_effect @ 0x128: Datum,
+            /// `+0x12c`
+            WEAPON_FLAGS weapon_flags @ 0x12c: u32,
+            /// `+0x134`
+            SECONDARY_TRIGGER_MODE secondary_trigger_mode @ 0x134: u16,
+            /// `+0x136`
+            MAXIMUM_ALTERNATE_SHOTS_LOADED maximum_alternate_shots_loaded @ 0x136: i16,
+            /// `+0x138`
+            TURN_ON_TIME turn_on_time @ 0x138: f32,
+            /// `+0x13c`
+            READY_TIME ready_time @ 0x13c: f32,
+            /// `+0x144`
+            READY_EFFECT ready_effect @ 0x144: Datum,
+            /// `+0x14c`
+            READY_DAMAGE_EFFECT ready_damage_effect @ 0x14c: Datum,
+            /// `+0x150`
+            HEAT_RECOVERY_THRESHOLD heat_recovery_threshold @ 0x150: f32,
+            /// `+0x154`
+            OVERHEATED_THRESHOLD overheated_threshold @ 0x154: f32,
+            /// `+0x158`
+            HEAT_DETONATION_THRESHOLD heat_detonation_threshold @ 0x158: f32,
+            /// `+0x15c`
+            HEAT_DETONATION_FRACTION heat_detonation_fraction @ 0x15c: f32,
+            /// `+0x160`
+            HEAT_LOSS_PER_SECOND heat_loss_per_second @ 0x160: f32,
+            /// `+0x164`
+            HEAT_ILLUMINATION heat_illumination @ 0x164: f32,
+            /// `+0x168`
+            OVERHEATED_HEAT_LOSS_PER_SECOND overheated_heat_loss_per_second @ 0x168: f32,
+            /// `+0x170`
+            OVERHEATED_EFFECT overheated_effect @ 0x170: Datum,
+            /// `+0x178`
+            OVERHEATED_DAMAGE_EFFECT overheated_damage_effect @ 0x178: Datum,
+            /// `+0x180`
+            WEAP_DETONATION_EFFECT weap_detonation_effect @ 0x180: Datum,
+            /// `+0x188`
+            WEAP_DETONATION_DAMAGE_EFFECT weap_detonation_damage_effect @ 0x188: Datum,
+            /// `+0x190`
+            PLAYER_MELEE_DAMAGE player_melee_damage @ 0x190: Datum,
+            /// `+0x198`
+            PLAYER_MELEE_RESPONSE player_melee_response @ 0x198: Datum,
+            /// `+0x19c`
+            MAGNETISM_ANGLE magnetism_angle @ 0x19c: f32,
+            /// `+0x1a0`
+            MAGNETISM_RANGE magnetism_range @ 0x1a0: f32,
+            /// `+0x1a4`
+            THROTTLE_MAGNITUDE throttle_magnitude @ 0x1a4: f32,
+            /// `+0x1a8`
+            THROTTLE_MINIMUM_DISTANCE throttle_minimum_distance @ 0x1a8: f32,
+            /// `+0x1ac`
+            THROTTLE_MAXIMUM_ADJUSTMENT_ANGLE throttle_maximum_adjustment_angle @ 0x1ac: f32,
+            /// `+0x1b0`
+            DAMAGE_PYRAMID_ANGLES damage_pyramid_angles @ 0x1b0: [f32; 2],
+            /// `+0x1b8`
+            DAMAGE_PYRAMID_DEPTH damage_pyramid_depth @ 0x1b8: f32,
+            /// `+0x1c0`
+            N1ST_HIT_MELEE_DAMAGE n1st_hit_melee_damage @ 0x1c0: Datum,
+            /// `+0x1c8`
+            N1ST_HIT_MELEE_RESPONSE n1st_hit_melee_response @ 0x1c8: Datum,
+            /// `+0x1d0`
+            N2ND_HIT_MELEE_DAMAGE n2nd_hit_melee_damage @ 0x1d0: Datum,
+            /// `+0x1d8`
+            N2ND_HIT_MELEE_RESPONSE n2nd_hit_melee_response @ 0x1d8: Datum,
+            /// `+0x1e0`
+            N3RD_HIT_MELEE_DAMAGE n3rd_hit_melee_damage @ 0x1e0: Datum,
+            /// `+0x1e8`
+            N3RD_HIT_MELEE_RESPONSE n3rd_hit_melee_response @ 0x1e8: Datum,
+            /// `+0x1f0`
+            LUNGE_MELEE_DAMAGE lunge_melee_damage @ 0x1f0: Datum,
+            /// `+0x1f8`
+            LUNGE_MELEE_RESPONSE lunge_melee_response @ 0x1f8: Datum,
+            /// `+0x1fc`
+            MELEE_DAMAGE_REPORTING_TYPE melee_damage_reporting_type @ 0x1fc: u8,
+            /// `+0x1fe`
+            MAGNIFICATION_LEVELS magnification_levels @ 0x1fe: i16,
+            /// `+0x200`
+            MAGNIFICATION_RANGE magnification_range @ 0x200: [f32; 2],
+            /// `+0x208`
+            AUTOAIM_ANGLE autoaim_angle @ 0x208: f32,
+            /// `+0x20c`
+            AUTOAIM_RANGE autoaim_range @ 0x20c: f32,
+            /// `+0x210`
+            AIM_MAGNETISM_ANGLE aim_magnetism_angle @ 0x210: f32,
+            /// `+0x214`
+            AIM_MAGNETISM_RANGE aim_magnetism_range @ 0x214: f32,
+            /// `+0x218`
+            DEVIATION_ANGLE deviation_angle @ 0x218: f32,
+            /// `+0x22c`
+            MOVEMENT_PENALIZED movement_penalized @ 0x22c: u16,
+            /// `+0x230`
+            FORWARD_MOVEMENT_PENALTY forward_movement_penalty @ 0x230: f32,
+            /// `+0x234`
+            SIDEWAYS_MOVEMENT_PENALTY sideways_movement_penalty @ 0x234: f32,
+            /// `+0x238`
+            AI_SCARINESS ai_scariness @ 0x238: f32,
+            /// `+0x23c`
+            WEAPON_POWER_ON_TIME weapon_power_on_time @ 0x23c: f32,
+            /// `+0x240`
+            WEAPON_POWER_OFF_TIME weapon_power_off_time @ 0x240: f32,
+            /// `+0x248`
+            LIGHT_POWER_ON_EFFECT light_power_on_effect @ 0x248: Datum,
+            /// `+0x250`
+            LIGHT_POWER_OFF_EFFECT light_power_off_effect @ 0x250: Datum,
+            /// `+0x254`
+            AGE_HEAT_RECOVERY_PENALTY age_heat_recovery_penalty @ 0x254: f32,
+            /// `+0x258`
+            AGE_RATE_OF_FIRE_PENALTY age_rate_of_fire_penalty @ 0x258: f32,
+            /// `+0x25c`
+            AGE_MISFIRE_START age_misfire_start @ 0x25c: f32,
+            /// `+0x260`
+            AGE_MISFIRE_CHANCE age_misfire_chance @ 0x260: f32,
+            /// `+0x268`
+            PICKUP_SOUND pickup_sound @ 0x268: Datum,
+            /// `+0x270`
+            ZOOM_IN_SOUND zoom_in_sound @ 0x270: Datum,
+            /// `+0x278`
+            ZOOM_OUT_SOUND zoom_out_sound @ 0x278: Datum,
+            /// `+0x27c`
+            ACTIVE_CAMO_DING active_camo_ding @ 0x27c: f32,
+            /// `+0x280`
+            ACTIVE_CAMO_REGROWTH_RATE active_camo_regrowth_rate @ 0x280: f32,
+            /// `+0x288`: Names the animation class a holder uses for this weapon, such as rifle or pistol.
+            WEAPON_CLASS weapon_class @ 0x288: u32,
+            /// `+0x28c`: Names this weapon's own animations inside its class in the holder's animation graph, such as sr for the sniper rifle.
+            WEAPON_NAME weapon_name @ 0x28c: u32,
+            /// `+0x290`
+            MULTIPLAYER_WEAPON_TYPE multiplayer_weapon_type @ 0x290: u16,
+            /// `+0x292`
+            WEAPON_TYPE weapon_type @ 0x292: u16,
+            /// `+0x294`
+            TRACKING_TYPE tracking_type @ 0x294: u16,
+            /// `+0x2a8`: The element count of [`Self::FIRST_PERSON`].
+            FIRST_PERSON_COUNT first_person_count @ 0x2a8: i32,
+            /// `+0x2ac`: The address of the first element ([`WeapFirstPerson`], `WeapFirstPerson::SIZE` apart)
+            FIRST_PERSON first_person @ 0x2ac: u32,
+            /// `+0x2b4`
+            HUD hud @ 0x2b4: Datum,
+            /// `+0x2b8`: The element count of [`Self::PREDICTED_RESOURCES`].
+            WEAP_PREDICTED_RESOURCES_COUNT weap_predicted_resources_count @ 0x2b8: i32,
+            /// `+0x2bc`: The address of the first element ([`WeapPredictedResources`], `WeapPredictedResources::SIZE` apart)
+            WEAP_PREDICTED_RESOURCES weap_predicted_resources @ 0x2bc: u32,
+            /// `+0x2c0`: The element count of [`Self::MAGAZINES`].
+            MAGAZINES_COUNT magazines_count @ 0x2c0: i32,
+            /// `+0x2c4`: The address of the first element ([`WeapMagazines`], `WeapMagazines::SIZE` apart)
+            MAGAZINES magazines @ 0x2c4: u32,
+            /// `+0x2c8`: The element count of [`Self::TRIGGERS`].
+            TRIGGERS_COUNT triggers_count @ 0x2c8: i32,
+            /// `+0x2cc`: The address of the first element ([`WeapTriggers`], `WeapTriggers::SIZE` apart)
+            TRIGGERS triggers @ 0x2cc: u32,
+            /// `+0x2d0`: The element count of [`Self::BARRELS`].
+            BARRELS_COUNT barrels_count @ 0x2d0: i32,
+            /// `+0x2d4`: The address of the first element ([`WeapBarrels`], `WeapBarrels::SIZE` apart)
+            BARRELS barrels @ 0x2d4: u32,
+            /// `+0x2d8`
+            WEAPON_POWER_ON_VELOCITY weapon_power_on_velocity @ 0x2d8: f32,
+            /// `+0x2dc`
+            WEAPON_POWER_OFF_VELOCITY weapon_power_off_velocity @ 0x2dc: f32,
+            /// `+0x2e0`
+            MAXIMUM_MOVEMENT_ACCELERATION maximum_movement_acceleration @ 0x2e0: f32,
+            /// `+0x2e4`
+            MAXIMUM_MOVEMENT_VELOCITY maximum_movement_velocity @ 0x2e4: f32,
+            /// `+0x2e8`
+            MAXIMUM_TURNING_ACCELERATION maximum_turning_acceleration @ 0x2e8: f32,
+            /// `+0x2ec`
+            MAXIMUM_TURNING_VELOCITY maximum_turning_velocity @ 0x2ec: f32,
+            /// `+0x2f4`
+            DEPLOYED_VEHICLE deployed_vehicle @ 0x2f4: Datum,
+            /// `+0x2fc`
+            AGE_EFFECT age_effect @ 0x2fc: Datum,
+            /// `+0x304`
+            AGED_WEAPON aged_weapon @ 0x304: Datum,
+            /// `+0x308`
+            FIRST_PERSON_WEAPON_OFFSET first_person_weapon_offset @ 0x308: [f32; 3],
+            /// `+0x314`
+            FIRST_PERSON_SCOPE_SIZE first_person_scope_size @ 0x314: [f32; 2],
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapBarrels`] as guest memory holds it.
+        pub struct WeapBarrels: 0xec {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`
+            ROUNDS_PER_SECOND rounds_per_second @ 0x4: [f32; 2],
+            /// `+0xc`
+            ACCELERATION_TIME acceleration_time @ 0xc: f32,
+            /// `+0x10`
+            DECELERATION_TIME deceleration_time @ 0x10: f32,
+            /// `+0x14`
+            BARREL_SPIN_SCALE barrel_spin_scale @ 0x14: f32,
+            /// `+0x18`
+            BLURRED_RATE_OF_FIRE blurred_rate_of_fire @ 0x18: f32,
+            /// `+0x1c`
+            SHOTS_PER_FIRE shots_per_fire @ 0x1c: [i16; 2],
+            /// `+0x20`
+            FIRE_RECOVERY_TIME fire_recovery_time @ 0x20: f32,
+            /// `+0x24`
+            SOFT_RECOVERY_FRACTION soft_recovery_fraction @ 0x24: f32,
+            /// `+0x28`
+            MAGAZINE_INDEX magazine_index @ 0x28: i16,
+            /// `+0x2a`
+            ROUNDS_PER_SHOT rounds_per_shot @ 0x2a: i16,
+            /// `+0x2c`
+            MINIMUM_ROUNDS_LOADED minimum_rounds_loaded @ 0x2c: i16,
+            /// `+0x2e`
+            ROUNDS_BETWEEN_TRACERS rounds_between_tracers @ 0x2e: i16,
+            /// `+0x30`
+            OPTIONAL_BARREL_MARKER_NAME optional_barrel_marker_name @ 0x30: u32,
+            /// `+0x34`
+            PREDICTION_TYPE prediction_type @ 0x34: i16,
+            /// `+0x36`
+            FIRING_NOISE firing_noise @ 0x36: i16,
+            /// `+0x38`
+            ERROR_ACCELERATION_TIME error_acceleration_time @ 0x38: f32,
+            /// `+0x3c`
+            ERROR_DECELERATION_TIME error_deceleration_time @ 0x3c: f32,
+            /// `+0x40`
+            DAMAGE_ERROR damage_error @ 0x40: [f32; 2],
+            /// `+0x48`
+            DUAL_ERROR_ACCELERATION_TIME dual_error_acceleration_time @ 0x48: f32,
+            /// `+0x4c`
+            DUAL_ERROR_DECELERATION_TIME dual_error_deceleration_time @ 0x4c: f32,
+            /// `+0x58`
+            MINIMUM_ERROR minimum_error @ 0x58: f32,
+            /// `+0x5c`
+            ERROR_ANGLE error_angle @ 0x5c: [f32; 2],
+            /// `+0x64`
+            DUAL_WIELD_DAMAGE_SCALE dual_wield_damage_scale @ 0x64: f32,
+            /// `+0x68`
+            DISTRIBUTION_FUNCTION distribution_function @ 0x68: u16,
+            /// `+0x6a`
+            PROJECTILES_PER_SHOT projectiles_per_shot @ 0x6a: i16,
+            /// `+0x6c`
+            DISTRIBUTION_ANGLE distribution_angle @ 0x6c: f32,
+            /// `+0x70`
+            DUAL_MINIMUM_ERROR dual_minimum_error @ 0x70: f32,
+            /// `+0x74`
+            DUAL_ERROR_ANGLE_MIN dual_error_angle_min @ 0x74: f32,
+            /// `+0x78`
+            DUAL_ERROR_ANGLE_MAX dual_error_angle_max @ 0x78: f32,
+            /// `+0x7c`
+            FIRST_PERSON_OFFSET first_person_offset @ 0x7c: [f32; 3],
+            /// `+0x88`
+            DAMAGE_EFFECT_REPORTING_TYPE damage_effect_reporting_type @ 0x88: u8,
+            /// `+0x90`
+            PROJECTILE projectile @ 0x90: Datum,
+            /// `+0x98`
+            DAMAGE_EFFECT damage_effect @ 0x98: Datum,
+            /// `+0x9c`
+            EJECTION_PORT_RECOVERY_TIME ejection_port_recovery_time @ 0x9c: f32,
+            /// `+0xa0`
+            ILLUMINATION_RECOVERY_TIME illumination_recovery_time @ 0xa0: f32,
+            /// `+0xa4`
+            HEAT_GENERATED_PER_ROUND heat_generated_per_round @ 0xa4: f32,
+            /// `+0xa8`
+            AGE_GENERATED_PER_ROUND age_generated_per_round @ 0xa8: f32,
+            /// `+0xac`
+            OVERLOAD_TIME overload_time @ 0xac: f32,
+            /// `+0xb0`
+            ANGLE_CHANGE_PER_SHOT angle_change_per_shot @ 0xb0: [f32; 2],
+            /// `+0xb8`
+            ANGLE_CHANGE_ACCELERATION_TIME angle_change_acceleration_time @ 0xb8: f32,
+            /// `+0xbc`
+            ANGLE_CHANGE_DECELERATION_TIME angle_change_deceleration_time @ 0xbc: f32,
+            /// `+0xc0`
+            ANGLE_CHANGE_FUNCTION angle_change_function @ 0xc0: u16,
+            /// `+0xc4`
+            ANGLE_CHANGE_ACCELERATION_RATE angle_change_acceleration_rate @ 0xc4: f32,
+            /// `+0xc8`
+            ANGLE_CHANGE_DECELERATION_RATE angle_change_deceleration_rate @ 0xc8: f32,
+            /// `+0xcc`
+            ILLUMINATION_RECOVERY_RATE illumination_recovery_rate @ 0xcc: f32,
+            /// `+0xd0`
+            EJECTION_PORT_RECOVERY_RATE ejection_port_recovery_rate @ 0xd0: f32,
+            /// `+0xd4`
+            RATE_OF_FIRE_ACCELERATION_RATE rate_of_fire_acceleration_rate @ 0xd4: f32,
+            /// `+0xd8`
+            RATE_OF_FIRE_DECELERATION_RATE rate_of_fire_deceleration_rate @ 0xd8: f32,
+            /// `+0xdc`
+            ERROR_ACCELERATION_RATE error_acceleration_rate @ 0xdc: f32,
+            /// `+0xe0`
+            ERROR_DECELERATION_RATE error_deceleration_rate @ 0xe0: f32,
+            /// `+0xe4`: The element count of [`Self::FIRING_EFFECTS`].
+            FIRING_EFFECTS_COUNT firing_effects_count @ 0xe4: i32,
+            /// `+0xe8`: The address of the first element ([`WeapBarrelsFiringEffects`], `WeapBarrelsFiringEffects::SIZE` apart)
+            FIRING_EFFECTS firing_effects @ 0xe8: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapBarrelsFiringEffects`] as guest memory holds it.
+        pub struct WeapBarrelsFiringEffects: 0x34 {
+            /// `+0x0`
+            SHOT_COUNT_LOWER_BOUND shot_count_lower_bound @ 0x0: i16,
+            /// `+0x2`
+            SHOT_COUNT_UPPER_BOUND shot_count_upper_bound @ 0x2: i16,
+            /// `+0x8`
+            FIRING_EFFECT firing_effect @ 0x8: Datum,
+            /// `+0x10`
+            MISFIRE_EFFECT misfire_effect @ 0x10: Datum,
+            /// `+0x18`
+            EMPTY_EFFECT empty_effect @ 0x18: Datum,
+            /// `+0x20`
+            FIRING_DAMAGE firing_damage @ 0x20: Datum,
+            /// `+0x28`
+            MISFIRE_DAMAGE misfire_damage @ 0x28: Datum,
+            /// `+0x30`
+            EMPTY_DAMAGE empty_damage @ 0x30: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapFirstPerson`] as guest memory holds it.
+        pub struct WeapFirstPerson: 0x10 {
+            /// `+0x4`
+            MODEL model @ 0x4: Datum,
+            /// `+0xc`
+            ANIMATIONS animations @ 0xc: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapH3Barrels`] as guest memory holds it.
+        pub struct WeapH3Barrels: 0x14 {
+            /// `+0x0`
+            H3_BARREL_FLAGS h3_barrel_flags @ 0x0: u32,
+            /// `+0x4`
+            MINIMUM_ERROR_LOOK_PITCH_RATE minimum_error_look_pitch_rate @ 0x4: f32,
+            /// `+0x8`
+            FULL_ERROR_LOOK_PITCH_RATE full_error_look_pitch_rate @ 0x8: f32,
+            /// `+0xc`
+            LOOK_PITCH_ERROR_POWER look_pitch_error_power @ 0xc: f32,
+            /// `+0x10`
+            H3_DAMAGE_EFFECT_REPORTING_TYPE h3_damage_effect_reporting_type @ 0x10: u8,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapH3Triggers`] as guest memory holds it.
+        pub struct WeapH3Triggers: 0x2c {
+            /// `+0x0`
+            BEHAVIOR_H3 behavior_h3 @ 0x0: u16,
+            /// `+0x8`
+            CHARGING_CONTINUOUS_DAMAGE_RESPONSE charging_continuous_damage_response @ 0x8: Datum,
+            /// `+0xc`
+            CHARGED_DRAIN_RATE charged_drain_rate @ 0xc: f32,
+            /// `+0x14`
+            DISCHARGE_EFFECT discharge_effect @ 0x14: Datum,
+            /// `+0x1c`
+            DISCHARGE_DAMAGE_EFFECT discharge_damage_effect @ 0x1c: Datum,
+            /// `+0x20`
+            LOCK_ON_HOLD_TIME lock_on_hold_time @ 0x20: f32,
+            /// `+0x24`
+            LOCK_ON_ACQUIRE_TIME lock_on_acquire_time @ 0x24: f32,
+            /// `+0x28`
+            LOCK_ON_GRACE_TIME lock_on_grace_time @ 0x28: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapMagazines`] as guest memory holds it.
+        pub struct WeapMagazines: 0x5c {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`
+            ROUNDS_RECHARGED rounds_recharged @ 0x4: i16,
+            /// `+0x6`
+            ROUNDS_TOTAL_INITIAL rounds_total_initial @ 0x6: i16,
+            /// `+0x8`
+            ROUNDS_TOTAL_MAXIMUM rounds_total_maximum @ 0x8: i16,
+            /// `+0xa`
+            ROUNDS_LOADED_MAXIMUM rounds_loaded_maximum @ 0xa: i16,
+            /// `+0xc`
+            ROUNDS_INVENTORY_MAXIMUM rounds_inventory_maximum @ 0xc: i16,
+            /// `+0x10`
+            RELOAD_TIME reload_time @ 0x10: f32,
+            /// `+0x14`
+            ROUNDS_RELOADED rounds_reloaded @ 0x14: i16,
+            /// `+0x18`
+            CHAMBER_TIME chamber_time @ 0x18: f32,
+            /// `+0x38`
+            RELOADING_EFFECT reloading_effect @ 0x38: Datum,
+            /// `+0x48`
+            CHAMBERING_EFFECT chambering_effect @ 0x48: Datum,
+            /// `+0x54`: The element count of [`Self::MAGAZINE_EQUIPMENT`].
+            MAGAZINE_EQUIPMENT_COUNT magazine_equipment_count @ 0x54: i32,
+            /// `+0x58`: The address of the first element ([`WeapMagazinesMagazineEquipment`], `WeapMagazinesMagazineEquipment::SIZE` apart)
+            MAGAZINE_EQUIPMENT magazine_equipment @ 0x58: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapMagazinesMagazineEquipment`] as guest memory holds it.
+        pub struct WeapMagazinesMagazineEquipment: 0xc {
+            /// `+0x0`
+            ROUNDS rounds @ 0x0: i16,
+            /// `+0x8`
+            EQUIPMENT equipment @ 0x8: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapPredictedResources`] as guest memory holds it.
+        pub struct WeapPredictedResources: 0x8 {
+            /// `+0x0`
+            TYPE type_ @ 0x0: u16,
+            /// `+0x2`
+            RESOURCE_INDEX resource_index @ 0x2: i16,
+            /// `+0x4`
+            TAG_INDEX tag_index @ 0x4: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// [`super::WeapTriggers`] as guest memory holds it.
+        pub struct WeapTriggers: 0x40 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`
+            INPUT input @ 0x4: u16,
+            /// `+0x6`
+            BEHAVIOR behavior @ 0x6: u16,
+            /// `+0x8`
+            PRIMARY_BARREL_INDEX primary_barrel_index @ 0x8: i16,
+            /// `+0xa`
+            SECONDARY_BARREL_INDEX secondary_barrel_index @ 0xa: i16,
+            /// `+0xc`
+            PREDICTION prediction @ 0xc: u16,
+            /// `+0x10`
+            AUTOFIRE_TIME autofire_time @ 0x10: f32,
+            /// `+0x14`
+            AUTOFIRE_THROW autofire_throw @ 0x14: f32,
+            /// `+0x18`
+            SECONDARY_ACTION secondary_action @ 0x18: u16,
+            /// `+0x1a`
+            PRIMARY_ACTION primary_action @ 0x1a: u16,
+            /// `+0x1c`
+            CHARGING_TIME charging_time @ 0x1c: f32,
+            /// `+0x20`
+            CHARGED_TIME charged_time @ 0x20: f32,
+            /// `+0x24`
+            OVERCHARGED_ACTION overcharged_action @ 0x24: u16,
+            /// `+0x28`
+            CHARGED_ILLUMINATION charged_illumination @ 0x28: f32,
+            /// `+0x2c`
+            SPEW_TIME spew_time @ 0x2c: f32,
+            /// `+0x34`
+            CHARGING_EFFECT charging_effect @ 0x34: Datum,
+            /// `+0x3c`
+            CHARGING_DAMAGE_EFFECT charging_damage_effect @ 0x3c: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Wgtz` as guest memory holds it.
+        pub struct Wgtz: 0x20 {
+            /// `+0x4`
+            SHARED_GLOBALS shared_globals @ 0x4: Datum,
+            /// `+0x8`: The element count of [`Self::SCREENS`].
+            SCREENS_COUNT screens_count @ 0x8: i32,
+            /// `+0xc`: The address of the first element
+            SCREENS screens @ 0xc: u32,
+            /// `+0x14`
+            VARIANT_SETTINGS variant_settings @ 0x14: Datum,
+            /// `+0x1c`
+            STRINGS strings @ 0x1c: Datum,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Wigl` as guest memory holds it.
+        pub struct Wigl: 0x1c4 {
+            /// `+0x44`: Scales the opacity of the screen beneath an overlay.
+            COVERED_SCREEN_OPACITY covered_screen_opacity @ 0x44: f32,
+            /// `+0x48`: Interval between updates to text that appears incrementally.
+            TEXT_REVEAL_INTERVAL text_reveal_interval @ 0x48: i16,
+            /// `+0x4a`: Character setting for a text block that appears incrementally.
+            TEXT_REVEAL_CHARACTER text_reveal_character @ 0x4a: i16,
+            /// `+0x4c`
+            TEXT_PARAMETER text_parameter @ 0x4c: f32,
+            /// `+0x50`
+            METER_COLOR meter_color @ 0x50: [f32; 4],
+            /// `+0x60`: Distance to the near clipping plane for UI rendering.
+            CAMERA_NEAR_DISTANCE camera_near_distance @ 0x60: f32,
+            /// `+0x64`: Distance to the UI projection plane.
+            CAMERA_PROJECTION_DISTANCE camera_projection_distance @ 0x64: f32,
+            /// `+0x68`: Distance to the far clipping plane for UI rendering.
+            CAMERA_FAR_DISTANCE camera_far_distance @ 0x68: f32,
+            /// `+0x6c`: Tint applied to the interface under an overlay.
+            OVERLAY_TINT overlay_tint @ 0x6c: [f32; 4],
+            /// `+0x88`: The element count of [`Self::ERROR_CATEGORIES`].
+            ERROR_CATEGORIES_COUNT error_categories_count @ 0x88: i32,
+            /// `+0x8c`: The address of the first element: Supplies dialog defaults and messages for each category of error.
+            ERROR_CATEGORIES error_categories @ 0x8c: u32,
+            /// `+0x94`
+            SOUND_0 sound_0 @ 0x94: Datum,
+            /// `+0x9c`
+            SOUND_1 sound_1 @ 0x9c: Datum,
+            /// `+0xa4`
+            SOUND_2 sound_2 @ 0xa4: Datum,
+            /// `+0xac`
+            SOUND_3 sound_3 @ 0xac: Datum,
+            /// `+0xb4`
+            SOUND_4 sound_4 @ 0xb4: Datum,
+            /// `+0xbc`
+            SOUND_5 sound_5 @ 0xbc: Datum,
+            /// `+0xc4`
+            SOUND_6 sound_6 @ 0xc4: Datum,
+            /// `+0xcc`
+            SOUND_7 sound_7 @ 0xcc: Datum,
+            /// `+0xd4`
+            SOUND_8 sound_8 @ 0xd4: Datum,
+            /// `+0xdc`
+            SOUND_9 sound_9 @ 0xdc: Datum,
+            /// `+0xe4`
+            SOUND_10 sound_10 @ 0xe4: Datum,
+            /// `+0xec`
+            SOUND_11 sound_11 @ 0xec: Datum,
+            /// `+0xf4`
+            SOUND_12 sound_12 @ 0xf4: Datum,
+            /// `+0xfc`
+            SOUND_13 sound_13 @ 0xfc: Datum,
+            /// `+0x104`
+            SOUND_14 sound_14 @ 0x104: Datum,
+            /// `+0x10c`
+            SOUND_15 sound_15 @ 0x10c: Datum,
+            /// `+0x114`
+            BITMAP bitmap @ 0x114: Datum,
+            /// `+0x11c`
+            STRINGS strings @ 0x11c: Datum,
+            /// `+0x120`: The element count of [`Self::ANIMATIONS`].
+            ANIMATIONS_COUNT animations_count @ 0x120: i32,
+            /// `+0x124`: The address of the first element
+            ANIMATIONS animations @ 0x124: u32,
+            /// `+0x130`: The element count of [`Self::BACKGROUND_ANIMATIONS`].
+            BACKGROUND_ANIMATIONS_COUNT background_animations_count @ 0x130: i32,
+            /// `+0x134`: The address of the first element: Animation tracks for UI backgrounds that persist between screens.
+            BACKGROUND_ANIMATIONS background_animations @ 0x134: u32,
+            /// `+0x138`: The element count of [`Self::SKINS`].
+            SKINS_COUNT skins_count @ 0x138: i32,
+            /// `+0x13c`: The address of the first element
+            SKINS skins @ 0x13c: u32,
+            /// `+0x144`: Supplies text for button legends.
+            BUTTON_LEGEND_STRINGS button_legend_strings @ 0x144: Datum,
+            /// `+0x14c`: Supplies names for game types.
+            GAME_TYPE_STRINGS game_type_strings @ 0x14c: Datum,
+            /// `+0x158`: The element count of [`Self::SKILL_INTERVALS`].
+            SKILL_INTERVALS_COUNT skill_intervals_count @ 0x158: i32,
+            /// `+0x15c`: The address of the first element: Groups player skills into ranges for display.
+            SKILL_INTERVALS skill_intervals @ 0x15c: u32,
+            /// `+0x160`
+            HEADER_FONTS header_fonts @ 0x160: [i16; 4],
+            /// `+0x168`
+            HEADER_COLOR header_color @ 0x168: [f32; 4],
+            /// `+0x178`
+            HEADER_RECT_0 header_rect_0 @ 0x178: [i16; 4],
+            /// `+0x180`
+            SECONDARY_RECT_0 secondary_rect_0 @ 0x180: [i16; 4],
+            /// `+0x188`
+            HEADER_RECT_1 header_rect_1 @ 0x188: [i16; 4],
+            /// `+0x190`
+            SECONDARY_RECT_1 secondary_rect_1 @ 0x190: [i16; 4],
+            /// `+0x198`
+            HEADER_RECT_2 header_rect_2 @ 0x198: [i16; 4],
+            /// `+0x1a0`
+            SECONDARY_RECT_2 secondary_rect_2 @ 0x1a0: [i16; 4],
+            /// `+0x1a8`
+            HEADER_RECT_3 header_rect_3 @ 0x1a8: [i16; 4],
+            /// `+0x1b0`
+            SECONDARY_RECT_3 secondary_rect_3 @ 0x1b0: [i16; 4],
+            /// `+0x1bc`
+            LOOPING_SOUND looping_sound @ 0x1bc: Datum,
+            /// `+0x1c0`: Duration of the menu music fade.
+            MUSIC_FADE_TIME music_fade_time @ 0x1c0: i32,
+        }
+    }
+
+}

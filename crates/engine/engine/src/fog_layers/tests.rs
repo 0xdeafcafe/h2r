@@ -112,6 +112,30 @@ fn the_first_update_of_a_still_camera_lays_the_layers_out() {
 }
 
 #[test]
+fn the_next_frame_follows_a_new_patch_bitmap_and_its_live_image_count() {
+    let mut m = world();
+    let mut fog = FogLayers::default();
+    update(&mut m, &mut fog).unwrap();
+    assert_eq!(fog.layers.each_ref().map(|l| l.image), [0, 6, 3, 5]);
+
+    let bitmap = 0xafff_8001;
+    let data = 0x0050_5000;
+    m.set_u32(TAG + 0x18, bitmap).unwrap();
+    // Relocate the table, with a bitmap slot whose sign bit is set.
+    let entries = 0x0040_0000;
+    m.set_u32(global::TAG_TABLE, entries).unwrap();
+    m.set_u32(entries + 0x12 * 16 + 8, TAG).unwrap();
+    m.set_u32(entries + 0x8001 * 16 + 8, data).unwrap();
+    m.set_i32(data + 0x44, 2).unwrap();
+    m.set_f32(TAG + 0x28, 0.0).unwrap();
+    update(&mut m, &mut fog).unwrap();
+    assert_eq!(crate::fog_fans::layers_bitmap(&m, &fog).unwrap(), (bitmap, [0, 1, 0, 1]));
+    m.set_i32(data + 0x44, 3).unwrap();
+    update(&mut m, &mut fog).unwrap();
+    assert_eq!(fog.layers.each_ref().map(|l| l.image), [0, 1, 2, 0]);
+}
+
+#[test]
 fn the_same_inputs_give_the_same_layers() {
     let (mut a, mut b) = (world(), world());
     let (mut fa, mut fb) = (FogLayers::default(), FogLayers::default());
@@ -194,13 +218,13 @@ fn the_wind_steps_along_its_heading_without_drawing() {
     m.set_f32(TAG + 0x30, 1.0).unwrap();
     m.set_f32(TAG + 0x3c, 1.0).unwrap();
     let mut slot = Slot { target: [0.0, 1.0], strength: 1.0, goal: 1.0, hold: 10.0, ..Slot::default() };
-    let step = wind(&mut m, &mut slot, TAG, 2.0).unwrap();
+    let step = wind(&mut m, &mut slot, Fpch::at(TAG), 2.0).unwrap();
     assert_eq!(step, [0.0, 2.0, 0.0]);
     assert_eq!((slot.heading, slot.time), ([0.0, 1.0], 2.0));
     assert_eq!(m.u32(SEED + 4).unwrap(), 0);
     // Wind off (magnitude 0): the heading and strength stay.
     m.set_f32(TAG + 0x30, 0.0).unwrap();
-    assert_eq!(wind(&mut m, &mut slot, TAG, 3.0).unwrap(), [0.0, 1.0, 0.0]);
+    assert_eq!(wind(&mut m, &mut slot, Fpch::at(TAG), 3.0).unwrap(), [0.0, 1.0, 0.0]);
 }
 
 /// A hold that has run out rolls a new heading and a new hold: four draws
@@ -212,7 +236,7 @@ fn the_wind_rolls_a_new_heading_when_its_hold_runs_out() {
         m.set_f32(TAG + o, v).unwrap();
     }
     let mut slot = Slot { heading: [1.0, 0.0], target: [1.0, 0.0], hold: 1.0, ..Slot::default() };
-    wind(&mut m, &mut slot, TAG, 2.0).unwrap();
+    wind(&mut m, &mut slot, Fpch::at(TAG), 2.0).unwrap();
     let mut seed = 0u32;
     let mut next = || {
         seed = seed.wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);

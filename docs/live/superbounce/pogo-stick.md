@@ -58,8 +58,9 @@ such as the checkout's `content/pogo`; a project build's `pogo` kit
 | `weap` | the `tag` item `tags/pogo_<look>.weap.yaml`: the definition's defaults with the model, an empty HUD, the weapon class and type, and the first-person block `borrow`ed from the map's own weapon of that class (`workspace`'s `tagitem`; `kit::weapon` is the same record in code) |
 
 The three looks share one physics model and one empty weapon HUD
-(`kit::install_shared_at`, added by the first `model` item), so a map gains
-17 tags.
+(`kit::install_shared_at`, added by the first `model` item). They also
+share one `pgcm` chase camera (`tags/camera.pgcm.yaml`). Together the
+three looks and shared items add 18 tags to a map.
 
 The shared HUD identifies the stick in the local view record.
 The game draws the map’s standard energy HUD for that slot.
@@ -259,8 +260,8 @@ so they are the same on every machine.
 
 With a local stick and clearance behind the rider, the game uses a
 chase camera (`pogo_camera.rs`): the player's own first-person camera,
-read from the view the game built, moved back along the aim by `BOOM`
-(1.85 units) and up by `RISE` (0.13). The renderer gets a private copy of the
+read from the view the game built, moved back along the aim by `boom`
+and up by `rise`. The renderer gets a private copy of the
 view (`spectator_view::draw_chase_view`). It keeps the player and HUD,
 including the bounce readout and medals.
 
@@ -270,12 +271,25 @@ and attached stick visible in the world and hides the first-person arms.
 The director stays in first person, so aiming, bots and netcode are unchanged. Putting the stick away restores the first-person
 view on the next frame.
 
-The followed rider also frames and knocks the camera
-(`pogo_camera::Feel`, given by `pogo_ride::on_tick`, eased each frame by
-`Kick`). For a trick the boom grows by up to `PULL` (0.45) of itself: all
-of it for a flip, a spin or the Superman, `SMALL_PULL` of it for the rest.
-A landing knocks the camera down by up to `DIP` and it comes back at
-`DIP_RECOVER`; the knock only takes from the height over the eye.
+Tune the map’s `pgcm` in Studio or set individual fields under `fields`
+in `content/pogo/tags/camera.pgcm.yaml`. The package puts the tag at
+`objects\weapons\multiplayer\pogo\camera` unless one already exists.
+A map without a valid camera starts with the defaults in `defs/pgcm.txt`.
+
+The camera reads one set of settings per frame and applies it to the
+last rider sample from `pogo_ride::on_tick`. A valid edit or undo takes
+effect even when the simulation is paused.
+
+| Field | Default | Effect |
+|---|---|---|
+| `boom` | 1.85 | Resting distance behind the eye in world units |
+| `rise` | 0.13 | Height above the boom in world units |
+| `ease_out` | 1.6 | Boom fractions recovered per second after a wall |
+| `pull` | 0.45 | Extra fraction of boom length for flips, spins and Superman |
+| `small_pull` | 0.4 | Multiplier on that pull for other tricks |
+| `reach_rate` | 1.2 | Boom fractions per second entering or leaving a trick |
+| `dip` | 0.09 | Maximum landing drop in world units, limited by height over the eye |
+| `dip_recover` | 0.3 | World units recovered per second after landing |
 
 The camera turns a full 360° around the rider over each trick, returning
 behind them for landing. Trick progress sets the angle in both gameplay
@@ -302,7 +316,7 @@ as soon as the grid is built, while it still ranks bounce spots.
 corners and edges, and the path from the last view during interpolation.
 The probes extend past both ends to catch contact at the lens.
 
-The boom retracts immediately and eases out at `EASE_OUT` per second.
+The boom retracts immediately and eases out at `ease_out` per second.
 If there is too little room, or the scan has no collision yet, the game
 keeps its player view. The chase camera also yields in split screen and
 under another host camera (Forge’s monitor, Theater, the agent’s spawn

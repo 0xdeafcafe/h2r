@@ -8,9 +8,11 @@
 use super::*;
 use crate::lifted_diff::STACK;
 use sim_objects::damage::guest::{MODE_RECORD, ONE};
-use sim_objects::weapon_fire::addr;
-use sim_objects::weapon_fire::detach::{DRAW_SCALE, RNG};
-use sim_objects::weapon_fire::overheat::{EFFECT_FLAG, EFFECT_SEND, EFFECT_START};
+use sim_objects::weapon_fire::callee;
+use sim_objects::weapon_fire::detach::global::{DRAW_SCALE, RNG};
+use sim_objects::weapon_fire::overheat::callee::{EFFECT_FLAG, EFFECT_SEND, EFFECT_START};
+use sim_objects::weapon_fire::step::callee::*;
+use sim_objects::weapon_fire::step::global::*;
 use sim_objects::weapon_fire::step::*;
 
 const REC: u32 = 0x0063_0000;
@@ -154,7 +156,7 @@ fn step_matches() {
         let barrel = r.pick(&[0u32, 1, 0x7_0001, 0x7_0000]);
         let lookup = if r.next() % 4 == 0 { LOOKUP_NONE } else { LOOKUP_BOTH };
         let stubs = [
-            Stub::new(addr::MARK_CHANGED, 0, 0, 0),
+            Stub::new(callee::MARK_CHANGED, 0, 0, 0),
             Stub::new(MODE_GATE, 0, 0, r.pick(&[0u32, 1])),
             Stub { xmm0: fl(r.pick(&[0.0f32, 1.0])), ..Stub::new(IMPORT_FRACTION, 0, 0, 0) },
             Stub::new(SLOT_INSTALL, 2, 8, 0),
@@ -168,11 +170,11 @@ fn step_matches() {
             Stub::new(HOLDER_CUE, 1, 4, 0),
             Stub::new(HOLDER_UNIT, 0, 0, r.pick(&[NONE, GRAND])),
             Stub::new(UNIT_EFFECT, 1, 4, 0),
-            Stub { script: lookup, ..Stub::new(addr::GET_TYPED, 1, 4, 0) },
+            Stub { script: lookup, ..Stub::new(callee::GET_TYPED, 1, 4, 0) },
             Stub { xmm0: fl(r.pick(&[0.0f32, 0.5, 1.0])), ..Stub::new(FADE_CURVE, 0, 0, 0) },
             Stub::new(PLAYER_LOOK, 2, 8, 0),
             Stub::new(TRIGGER_NOTICE, 1, 4, 0),
-            Stub::new(COOL, 0, 0, 0),
+            Stub::new(DESTROY, 0, 0, 0),
             Stub::new(BARREL_EFFECT, 0, 0, r.pick(&[0x55u32, NONE])),
             Stub::new(HOLDER_EFFECT, 0, 0, r.pick(&[0x66u32, NONE])),
             Stub::new(MARKERS, 3, 12, r.pick(&[0u32, 1, 2, 3, 0xffff_ffff])),

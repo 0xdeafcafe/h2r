@@ -13,8 +13,10 @@
 //! `look_result` moves toward them by at most the two clamps.
 
 use super::{BipedHost, NONE, core, part, set_part, unit};
+use crate::anim_channels::Channel;
+use crate::post_pose::node_tree::NodeMatrix;
+use crate::unit_slots::Pose;
 use crate::{BipedPart, ObjectCore, ObjectRecord, UnitPart};
-use guest_layout::Off;
 
 /// The `imm32`s of `push imm32` at `de1dc` and `de1f6` (marker names).
 pub const MARKER_A: u32 = 0x000d_e1dd;
@@ -46,27 +48,15 @@ fn clamp(d: f32, lo: f32, hi: f32) -> f32 {
     }
 }
 
-/// `10f820 (object: eax) -> al`: whether the look is held. The body's word
-/// `+33e` (signed) is the offset of a record from the body; the record
-/// holds two entries, at `+9c` and at `+bc`, each a link (dword), an index
-/// (word, at `+6`), flags (byte, `+12`) and a state (byte, `+11`). An entry
-/// is free when its link is not none, its index is not `0xffff`, bit 0 of
-/// its flags is set and none of bits 0 and 3 of its state is. The look is
-/// held when the first entry is free or, failing that, the second is. The
-/// answer is `al`.
+/// `10f820 (object: eax) -> al`: the base or second pose channel is playing.
 pub fn look_blocked(rec: &ObjectRecord) -> bool {
-    let base = i64::from(rec.field(Off::<i16>::new(0x33e)));
-    let at = |off: i64| {
-        u32::try_from(base + off)
-            .unwrap_or_else(|_| panic!("biped look gate 10f820: the record at body{:+#x} is outside the body", base + off))
-    };
-    let free = |entry: i64| {
-        rec.field(Off::<u32>::new(at(entry))) != NONE
-            && rec.field(Off::<u16>::new(at(entry + 6))) != 0xffff
-            && rec.field(Off::<u8>::new(at(entry + 0x12))) & 1 != 0
-            && rec.field(Off::<u8>::new(at(entry + 0x11))) & 9 == 0
-    };
-    free(0x9c) || free(0xbc)
+    let base = i64::from(rec.unit_field(UnitPart::CHANNELS_OFFSET));
+    [Pose::BASE, Pose::SECOND].into_iter().any(|entry| {
+        let at = base + i64::from(entry.offset);
+        let offset = usize::try_from(at)
+            .unwrap_or_else(|_| panic!("biped look gate 10f820: the record at body{at:+#x} is outside the body"));
+        Channel(offset).plays(rec)
+    })
 }
 
 /// `de080`'s length of an `(x, y)`: `fsqrt` of the x87 sum of squares (53-bit
@@ -135,11 +125,12 @@ pub async fn look_update<H: BipedHost>(host: &mut H, object: u32) {
     }
     let root = {
         let r = host.rec(object);
+        let translation = nodes + i64::from(NodeMatrix::TRANSLATION.offset);
         let at = |i: i64| {
-            usize::try_from(nodes + 0x28 + 4 * i)
+            usize::try_from(translation + 4 * i)
                 .ok()
                 .filter(|at| at + 4 <= r.body.len())
-                .unwrap_or_else(|| panic!("biped look: the node matrices read body{:+#x}, outside the body", nodes + 0x28 + 4 * i))
+                .unwrap_or_else(|| panic!("biped look: the node matrices read body{:+#x}, outside the body", translation + 4 * i))
         };
         [0, 1, 2].map(|i| f32::from_bits(r.body_u32(at(i))))
     };

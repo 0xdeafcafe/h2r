@@ -417,9 +417,9 @@ window idles. Headless captures snap every ease
 
 ### Preview slots
 
-A preview that loads (the tag hover card's picture and waveform, the Tags
-gallery's thumbnails) is laid out at its final size from the first frame,
-so its card never changes shape (`theme::preview_slot`).
+The tag hover card reserves the final size of its picture or waveform
+from the first frame, so the card keeps its shape while the preview loads
+(`theme::preview_slot`).
 
 | Part | Look |
 |---|---|

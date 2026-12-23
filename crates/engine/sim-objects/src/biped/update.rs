@@ -47,6 +47,7 @@ use crate::kinds::biped::{LATCH, tail};
 use crate::{BipedPart, ObjectCore, UnitPart, unit_part};
 use crate::movement::{Claim, Data, Kind, MovementModel, Route, route};
 use guest_layout::points;
+use sim_tags::generated::layout::{Bipd, Vehi, VehiSeats};
 
 /// `dd360`'s locals.
 const FRAME: u32 = 0x16c;
@@ -60,6 +61,20 @@ const K_45E02C: u32 = 0x0045_e02c;
 /// the throttle.
 const VECTOR_A8: u32 = 0x0046_87a8;
 const VECTOR_A4: u32 = 0x0046_87a4;
+guest_layout::layout! {
+    /// The frame's locals, by their offsets from `S`.
+    pub struct Frame: 0x80 {
+        /// The record: the two instruction words and zero.
+        RECORD record @ 0x18: [u32; 3],
+        /// The movement output block.
+        OUT out @ 0x2c: u32,
+        /// The first of two words set to none before the facing update.
+        NONE_A none_a @ 0x7c: u16,
+        /// The second.
+        NONE_B none_b @ 0x7e: u16,
+    }
+}
+
 /// The `imm32`s of `mov dword [esp+1c], imm` at `dd3df` and `mov dword
 /// [esp+20], imm` at `dd3e7`.
 const RECORD_A: u32 = 0x000d_d3e3;
@@ -114,7 +129,7 @@ fn words(host: &impl BipedHost, from: u32) -> [u32; 3] {
 
 /// `dd360 (object: stack 0) -> al`; `ret 4`.
 pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
-    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    let definition = super::object_definition::<Bipd>(host, object);
     // One dispatch by the match's movement model and the data the
     // definition carries (docs/games/h1/physics.md, "Which objects").
     let datum = core(host, object, ObjectCore::DEFINITION).raw();
@@ -167,7 +182,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     // Retail's locals, by their offsets from `S`.
     let base = host.frame(FRAME);
     let local = |k: u32| at(base, k - LOCALS);
-    let (record, out) = (local(0x18), local(0x2c));
+    let (record, out) = (local(Frame::RECORD.offset), local(Frame::OUT.offset));
     let word = host.read32(RECORD_A);
     host.write32(record, word);
     let word = host.read32(RECORD_B);
@@ -191,9 +206,10 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
                 let mut ticks = biped_leaves::seconds_to_ticks(rate, f(host, K_45DD24));
                 let seat = unit(host, object, UnitPart::SEAT);
                 if seat != -1 {
-                    let seats = host.read32(at(host.tag_data(core(host, parent, ObjectCore::DEFINITION).raw()), 0x1cc));
-                    let entry = at(seats, (i32::from(seat) as u32).wrapping_mul(0xb0));
-                    let seconds = f(host, at(entry, 0x20));
+                    let vehicle = super::object_definition::<Vehi>(host, parent);
+                    let seats = host.read32(vehicle.addr_of(Vehi::SEATS));
+                    let entry = VehiSeats::at(at(seats, (i32::from(seat) as u32).wrapping_mul(VehiSeats::SIZE)));
+                    let seconds = f(host, entry.addr_of(VehiSeats::TURNOVER_TIME));
                     if !below_or_equal(seconds, f(host, K_45DBD8)) {
                         ticks = biped_leaves::seconds_to_ticks(rate, seconds);
                     }
@@ -215,7 +231,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     if unparented {
         let flag = (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0;
         let keep = !flag
-            && (part(host, object, BipedPart::STATE) == 2 || (host.read32(at(definition, 0x264)) >> 3) & 1 != 0);
+            && (part(host, object, BipedPart::STATE) == 2 || (host.read32(definition.addr_of(Bipd::PHYSICS_FLAGS)) >> 3) & 1 != 0);
         if !keep {
             let mut facing = unit(host, object, UnitPart::DESIRED_FACING);
             facing[2] = 0.0;
@@ -251,8 +267,8 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             set_part(host, object, BipedPart::FALL_TICKS, 0);
         }
 
-        host.write16(local(0x7c), 0xffff);
-        host.write16(local(0x7e), 0xffff);
+        host.write16(local(Frame::NONE_A.offset), 0xffff);
+        host.write16(local(Frame::NONE_B.offset), 0xffff);
         // A step that turns the biped itself (Halo 1's orientation and
         // facing) takes the place of Halo 2's facing update too.
         let owns_facing = registered.is_some_and(|m| steps.for_model(m).is_some_and(|s| s.owns_facing(Kind::Biped)));

@@ -10,7 +10,7 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, Regs};
 use guest_layout::points;
-use sim_objects::biped::movement_callees::addr as a;
+use sim_objects::biped::movement_callees::{callee as a, global as ag};
 
 use super::callees;
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, check_masked, fill, put, putf};
@@ -83,21 +83,21 @@ fn gate_case(seed: u32) -> bool {
     fill(&mut w, locals, 0x10, &mut rng);
     fill(&mut w, CROUCH, 0x21c * 3, &mut rng);
     put(&mut w, BODY + 0x13c, rng.pick(&[NONE, 2, 2, 2, 0x0001_0002]));
-    put(&mut w, a::CROUCH_TABLE, TABLE_AT);
+    put(&mut w, ag::PLAYERS, TABLE_AT);
     put(&mut w, TABLE_AT + 0x44, CROUCH);
     let record = CROUCH + 2 * 0x21c;
     put16(&mut w, record + 0x17c, rng.pick(&[0, 5, 10, 20, 0xfff0]) as u16);
     put16(&mut w, record + 0x17e, rng.pick(&[0, 1, 2, 7]) as u16);
-    put(&mut w, a::GAME_GLOBALS, GLOBALS_AT);
+    put(&mut w, ag::GAME_GLOBALS, GLOBALS_AT);
     put(&mut w, GLOBALS_AT + 0xf4, ELEMENT);
     putf(&mut w, ELEMENT + 0x20, f32::from_bits(rng.pick(&[0.1f32.to_bits(), 0.05f32.to_bits(), 0])));
     putf(&mut w, ELEMENT + 0x24, f32::from_bits(rng.pick(&[0.2f32.to_bits(), (1.0f32 / 30.0).to_bits(), 0, 0.5f32.to_bits()])));
     putf(&mut w, ELEMENT + 0x28, f32::from_bits(rng.pick(&[1.0f32.to_bits(), 0.5f32.to_bits(), 3.0f32.to_bits()])));
     putf(&mut w, ELEMENT + 0x2c, rng.float());
-    put(&mut w, a::CLOCK, CLOCK_AT);
+    put(&mut w, ag::CLOCK, CLOCK_AT);
     put16(&mut w, CLOCK_AT + 2, rng.pick(&[30, 30, 60, 0xfff0]) as u16);
-    putf(&mut w, a::K_ONE, 1.0);
-    putf(&mut w, a::K_ZERO, 0.0);
+    putf(&mut w, ag::K_ONE, 1.0);
+    putf(&mut w, ag::K_ZERO, 0.0);
     let curve = rng.pick(&[0, 1.0f32.to_bits(), 0.25f32.to_bits(), 0x8000_0000, 0x7fc0_0000]);
     let stubs = [Stub { xmm0: curve, ..Stub::new(a::CURVE, 0, 0, rng.next()) }];
     let case = Case {
@@ -134,8 +134,8 @@ fn vectors_case(seed: u32) -> bool {
     fill(&mut w, LOOK, 12, &mut rng);
     fill(&mut w, ZERO_AT, 12, &mut rng);
     put16(&mut w, BODY + 0x12a, rng.pick(&[0x200, 0xff00]) as u16);
-    put(&mut w, a::ZERO_VECTOR, ZERO_AT);
-    putf(&mut w, a::K_ONE, 1.0);
+    put(&mut w, ag::ZERO_VECTOR, ZERO_AT);
+    putf(&mut w, ag::K_ONE, 1.0);
     let stubs = [Stub::new(a::WORLD_MATRIX, 1, 4, rng.next()), Stub::new(a::BLOCK_FRAME, 2, 8, rng.pick(&[0, 1, 1, 0x100, 0x101]))];
     let case = Case {
         point: points::BIPED_MOVEMENT_VECTORS.base,
@@ -171,9 +171,9 @@ fn walk_case(seed: u32) -> bool {
     fill(&mut w, row, 160, &mut rng);
     put8(&mut w, row + 0x18, rng.pick(&[0, 1, 2, 0x80]) as u8);
     put(&mut w, row + 0x74, rng.pick(&[3, 3, 1, 0]));
-    put(&mut w, a::CLOCK, CLOCK_AT);
+    put(&mut w, ag::CLOCK, CLOCK_AT);
     putf(&mut w, CLOCK_AT + 4, rng.float());
-    putf(&mut w, a::K_WALK, rng.float());
+    putf(&mut w, ag::K_WALK, rng.float());
     let stubs = [
         Stub { effect: Some((slot, rng.next())), ..Stub::new(a::WALK, 6, 0x18, rng.pick(&[0, 1, 1, 0x100])) },
         Stub::new(a::REQUEST, 2, 8, rng.next()),

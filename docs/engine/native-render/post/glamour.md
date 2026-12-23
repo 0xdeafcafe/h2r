@@ -34,7 +34,7 @@ copies the scene once to keep its input separate from its render target.
 | Grade | contrast 0 and saturation 1.0: the colours stay retail's; `glamour::grade` is the shoulder, contrast and saturation on the CPU, tested to leave a grey ramp under the shoulder unchanged | `Look::GLAMOUR`, `glamour::tests::the_grade_is_retails_below_the_shoulder` |
 | Sharpen | the pixel's luma less its four neighbours' mean, clamped to 0.12 and times `Look::SHARPEN` (0.35), added to every channel, so chroma is untouched. Its own Graphics row (Sharpen, `graphics.sharpen`) | `fs_composite`, `Params::lens` (`w`) |
 
-The sun's direction is the world's own, the sky tag's through the live override (`sun_live`), noted by `GpuWorld::note_sun` (`glamour::note_world_sun`) when the world stage records its frame under every Lighting value (`GpuWorld::sun_frame` under Dynamic) and cleared at the start of each walk; `sun_uv` projects it through the view's clip rows (`c[0]`, `c[1]`, `c[3]`, as `SunBlock::new` reads them), so each eye places it from its own camera. With no sun bake there is no glare, only bloom, shoulder and grade; the Lighting row does not matter.
+The sun's direction is the world's own, the sky tag's through the live override (`sun_live`), noted by `GpuWorld::note_sun` (`world_sun::note_world_sun`, which `glamour` re-exports) when the world stage records its frame under every Lighting value (`GpuWorld::sun_frame` under Dynamic) and cleared at the start of each walk; `sun_uv` projects it through the view's clip rows (`c[0]`, `c[1]`, `c[3]`, as `SunBlock::new` reads them), so each eye places it from its own camera. With no sun bake there is no glare, only bloom, shoulder and grade; the Lighting row does not matter.
 
 ## Depth and contact
 

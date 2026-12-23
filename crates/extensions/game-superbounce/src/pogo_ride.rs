@@ -184,14 +184,7 @@ pub fn on_tick(
         .collect();
     let (ridden, cues) = step(&mut lock(&RIDERS), &reads, awards);
     // The chase camera's framing and knock, from the player it follows.
-    crate::pogo_camera::feel(
-        ridden
-            .iter()
-            .find(|r| r.local)
-            .map_or(crate::pogo_camera::Feel::STILL, |r| {
-                crate::pogo_camera::Feel::of(&r.sample)
-            }),
-    );
+    crate::pogo_camera::follow(ridden.iter().find(|r| r.local).map(|r| r.sample));
     // Publish the actual battery, independent of any previewed trick.
     for user in 0..crate::hud_kit::USERS {
         let rider = reads

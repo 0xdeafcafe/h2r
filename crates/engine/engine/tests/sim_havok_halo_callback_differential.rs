@@ -49,7 +49,6 @@ const PROPS_B: u32 = 0x007c_5700;
 const COMP_HEADER: u32 = 0x007c_6000;
 const COMP_DATA: u32 = 0x007c_6100;
 const CONTACTS: u32 = 0x007c_7000;
-const MAP: u32 = 0x007c_8000;
 
 struct Flat<'a>(&'a FlatMemory);
 

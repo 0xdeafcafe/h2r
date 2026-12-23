@@ -73,15 +73,15 @@ pub fn items(mem: &dyn GuestRead, list: u32, layer: u32) -> Option<Vec<Item>> {
         let build = mem.read_u32(at)?;
         let draw = mem.read_u32(at + 4)?;
         let (geometry, marked) = if (build, draw) == (GEOMETRY_BUILD, GEOMETRY_DRAW) {
-            let record = (argument >> 8) as u16;
-            if (record as i16) < 0 {
-                return None;
-            }
-            let addr = skip::RENDER_RECORDS + u32::from(record) * skip::RENDER_RECORD_SIZE;
-            let marked = mem.read_u32(addr)? & (1 << 10) != 0;
-            let datum = mem.read_u32(addr + 4)?;
+            let geometry = skip::GeometryItem::decode(argument)?;
+            let record = geometry.record;
+            let addr = geometry.record_address();
+            let flags = mem.read_u32(addr)?;
+            let marked = flags & (1 << 10) != 0;
+            let datum = mem.read_u32(addr + crate::object_nodes::RECORD_MODEL)?;
             let owner = if datum == u32::MAX {
-                Geometry::Bsp(skip::structure_part(mem, at)?.0)
+                let key = mem.read_u32(addr + crate::object_nodes::RECORD_KEY)?;
+                Geometry::Bsp(skip::GeometryItem::structure_owner(flags, key))
             } else {
                 Geometry::Model { datum, record }
             };

@@ -71,7 +71,9 @@ mod campaign_evolved_cmd;
 #[cfg(feature = "desktop")]
 mod campaign_evolved_import_cmd;
 #[cfg(feature = "desktop")]
-mod ghidra;
+mod zword;
+#[cfg(feature = "desktop")]
+mod entry_names;
 #[cfg(feature = "desktop")]
 mod graph;
 #[cfg(feature = "desktop")]
@@ -300,8 +302,8 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     if cmd == "campaign-evolved" {
         return campaign_evolved_cmd::run(args.collect());
     }
-    if cmd == "ghidra" {
-        return ghidra::run(args.collect());
+    if cmd == "zword" {
+        return zword::run(args.collect());
     }
     if cmd == "graph" {
         return graph::run(args.collect());
@@ -397,6 +399,7 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     let mut positional = Vec::new();
     let mut functions_out = None;
     let mut against = None;
+    let mut names = None;
     let mut explain = Vec::new();
     let mut prune_report = false;
     let mut replaced = None;
@@ -430,6 +433,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
                 ))
             }
             "--why" => why.push(args.next().context("--why needs an address")?),
+            "--names" if cmd == "analyze" => {
+                names = Some(PathBuf::from(args.next().context("--names needs a path")?))
+            }
             "--against" => {
                 against = Some(PathBuf::from(
                     args.next().context("--against needs a path")?,
@@ -510,9 +516,12 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         ("extract-xbe", [out]) => extract_xbe(&disc, out, force),
         ("extract-xbe", []) => extract_xbe(&disc, &repo_root().join("disc/default.xbe"), force),
         ("analyze", []) if prune_report => {
+            if names.is_some() {
+                bail!("--prune-report describes the actual lift and cannot use --names");
+            }
             run_prune_report(&disc, replaced.as_deref(), libraries.then_some(declared.as_deref()), &why)
         }
-        ("analyze", []) => run_analyze(&disc, functions_out, against, &explain, force),
+        ("analyze", []) => run_analyze(&disc, functions_out, against, names.as_deref(), &explain, force),
         ("fpstats", []) => run_fpstats(&disc, &roots),
         ("symbols", []) => run_symbols(&disc, list, !no_xcheck, db_dir),
         ("lift", []) => run_lift(&disc, &lift_opts),
@@ -877,12 +886,14 @@ fn run_analyze(
     path: &Path,
     functions_out: Option<PathBuf>,
     against: Option<PathBuf>,
+    names: Option<&Path>,
     explain: &[String],
     force: bool,
 ) -> Result<()> {
     let data = load_xbe(path)?;
     let x = xbe::Xbe::parse(&data)?;
-    let a = analyze::analyze(&x)?;
+    let entries = entry_names::Entries::read(&x, names)?;
+    let a = entries.analyze(&x)?;
     if !explain.is_empty() {
         // Per byte: ? unknown, I instruction start, i instruction body, d data.
         for e in explain {
@@ -912,6 +923,9 @@ fn run_analyze(
                 println!("{line}  {}", owners.join(" "));
             }
             if let Some(f) = a.functions.get(&va) {
+                if let Some(name) = entries.names.get(&va).filter(|n| !n.is_empty()) {
+                    println!("  name: {name}");
+                }
                 println!(
                     "  function start, found by {:?}, returns: {}",
                     f.source, f.returns
@@ -926,12 +940,17 @@ fn run_analyze(
     }
     print!("{a}");
     if let Some(out) = functions_out {
+        if names.is_some() {
+            safe_out::guard_target(&out, names)?;
+        }
         let mut s = String::new();
         for f in a.functions.values() {
-            s.push_str(&format!(
-                "{:#010x} {:<10} {:?}\n",
-                f.start, f.section, f.source
-            ));
+            s.push_str(&format!("{:#010x} {:<10} {:?}", f.start, f.section, f.source));
+            if let Some(name) = entries.names.get(&f.start).filter(|n| !n.is_empty()) {
+                s.push(' ');
+                s.push_str(name);
+            }
+            s.push('\n');
         }
         write_guarded(&out, path, force, s.as_bytes())?;
         println!("wrote {} functions to {}", a.functions.len(), out.display());
@@ -939,11 +958,12 @@ fn run_analyze(
     if let Some(tsv) = against {
         let text =
             fs::read_to_string(&tsv).with_context(|| format!("reading {}", tsv.display()))?;
-        let theirs = analyze::compare::parse_ghidra_tsv(&text);
+        let theirs = analyze::compare::parse_zword_tsv(&text)?;
         println!(
-            "\ncompared with {} ({} functions)",
+            "\ncompared with {} ({} functions, {} user-defined)",
             tsv.display(),
-            theirs.len()
+            theirs.iter().filter(|f| f.is_start()).count(),
+            theirs.iter().filter(|f| f.confidence == "user").count()
         );
         print!("{}", analyze::compare::compare(&a, &theirs));
     }

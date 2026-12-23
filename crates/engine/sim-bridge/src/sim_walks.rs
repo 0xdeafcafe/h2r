@@ -10,8 +10,6 @@ use guest_layout::points;
 use hooks::Builder;
 
 pub use engine::tick_phases::object_walks::type_update_entry;
-#[cfg(test)]
-use engine::tick_phases::object_walks::{finalize_entry, post_entry, pre_entry};
 
 /// The label of the entry.
 pub const LABEL: &str = "object walks: typed";

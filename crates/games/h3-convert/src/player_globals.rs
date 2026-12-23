@@ -79,7 +79,8 @@ pub struct GrenadeSheet {
     pub keys: arsenal::GrenadeKeys,
 }
 
-fn matg() -> &'static tags::defs::StructDef {
+/// The converted globals layout shared by the sheet writer and movement reader.
+pub fn matg() -> &'static tags::defs::StructDef {
     Defs::builtin().group(FourCC(*b"matg")).expect("a Halo 2 definition")
 }
 

@@ -48,8 +48,10 @@ guest_layout::record! {
         desired_facing @ 0x024: [f32; 3],
         desired_aim @ 0x030: [f32; 3],
         aim @ 0x03c: [f32; 3],
+        aim_velocity @ 0x048: [f32; 3],
         desired_look @ 0x054: [f32; 3],
         look @ 0x060: [f32; 3],
+        look_velocity @ 0x06c: [f32; 3],
         /// The gaze vector supplied by the unit-control packet.
         control_gaze @ 0x078: [f32; 3],
         /// Forward, left and up throttle.
@@ -77,6 +79,8 @@ guest_layout::record! {
         delay_ticks @ 0x0c8: u8,
         /// Counts down; running out sets states 0x13 and 9 (`c58f0`).
         timer_a @ 0x0c9: u8,
+        /// Movement's pitch fraction, exposed as `horizontal_aiming_change` by `c6b90`.
+        horizontal_aiming_change @ 0x0cc: u8,
         /// Count down to 0 (`c58f0`).
         timer_b @ 0x0ce: u8,
         timer_c @ 0x0cf: u8,
@@ -106,19 +110,22 @@ guest_layout::record! {
         control_stamp @ 0x118: u32,
         /// The driver's seat's occupant, none when empty.
         driver @ 0x11c: Datum,
-        /// The gunner's seat's occupant, none when empty.
+        /// The link tested by `gunner_seat_occupied` at `c6d76`.
+        /// The weapon owner lookup also follows this link.
         gunner @ 0x120: Datum,
-        /// The idle pose, -1 none, and the one wanted.
-        idle_pose @ 0x114: i8,
-        idle_pose_want @ 0x115: i8,
+        /// Current and requested zoom levels, -1 for no zoom.
+        zoom_level @ 0x114: i8,
+        zoom_level_want @ 0x115: i8,
+        /// Movement's yaw fraction, exposed as `aiming_change` by `c6b90`.
+        aiming_change @ 0x117: u8,
         /// How far each powered seat's power has risen, 0 to 1.
         seat_power @ 0x130: [f32; 2],
         /// The flashlight level, 0 off to 1 on.
         light_level @ 0x138: f32,
         /// Seconds the flashlight stays on (counts down).
         light_timer @ 0x13c: f32,
-        /// Zeroed when the idle pose ends (`c58f0`).
-        idle_phase @ 0x140: f32,
+        /// Zeroed on zoom out (`c58f0`).
+        zoom_phase @ 0x140: f32,
         /// Where the control frame put the unit at the last refresh
         /// (`ce0c0`), and its velocity then: the refresh differences them.
         control_position @ 0x144: [f32; 3],

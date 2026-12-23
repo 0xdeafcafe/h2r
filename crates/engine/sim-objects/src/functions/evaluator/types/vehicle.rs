@@ -66,7 +66,7 @@ impl<M: Memory> Eval<'_, M> {
         };
         let c = n.vehicle_k;
         let one = self.k().one;
-        let def = self.def_of(body)?;
+        let def = self.definition(body)?;
         let f = |off: u32| body.wrapping_add(off);
         let answer = match case {
             // `f6da6`: one while body `+148` bit 12 is set; else the unit's

@@ -362,6 +362,7 @@ def root_exports():
             "content/pogo/sounds/compress.wav",
             "content/pogo/sounds/settle.wav",
             "content/pogo/sounds/spring.wav",
+            "content/pogo/tags/camera.pgcm.yaml",
             "content/pogo/tags/pogo_covenant.weap.yaml",
             "content/pogo/tags/pogo_forerunner.weap.yaml",
             "content/pogo/tags/pogo_unsc.weap.yaml",

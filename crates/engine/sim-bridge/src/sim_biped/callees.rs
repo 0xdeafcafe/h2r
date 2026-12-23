@@ -95,37 +95,37 @@ pub const REPLACED: [&points::Point; 12] = [
 
 /// The guest functions the kernels call, declared so the lift keeps them.
 pub(crate) const CALLS: &[u32] = &[
-    seat::addr::WORLD_POSITION,
-    seat::addr::SWEEP,
-    seat::addr::NORMALIZE,
-    seat::addr::LENGTH,
-    seat::addr::SEAT_EVENT,
-    seat::addr::ROOT_VELOCITY,
-    seat::addr::CROUCH_HEIGHT,
-    seat::addr::SUPPORT_VELOCITY,
-    seat::addr::PLAYER_DROP,
-    seat::addr::DAMAGE_INIT,
-    seat::addr::DAMAGE_OWNER,
-    seat::addr::DAMAGE_SEND,
-    seat::addr::KEEP,
-    seat::addr::DELETE,
-    turn::addr::NORMALIZE,
-    queries::addr::FADE,
-    state1::addr::POSITION,
-    state1::addr::F_B8840,
-    state1::addr::REQUEST,
-    place::addr::SELECT,
-    place::addr::TRY,
-    place::addr::APPLY,
-    state1::addr::UNIT_RESET,
-    state1::addr::RECORD_WEIGHT,
-    state1::addr::FADE,
-    state1::addr::CHANNEL_WEIGHT,
-    mc::addr::CURVE,
-    mc::addr::WORLD_MATRIX,
-    mc::addr::BLOCK_FRAME,
-    mc::addr::WALK,
-    mc::addr::BLOCK_HAS,
+    seat::callee::WORLD_POSITION,
+    seat::callee::SWEEP,
+    seat::callee::NORMALIZE,
+    seat::callee::LENGTH,
+    seat::callee::SEAT_EVENT,
+    seat::callee::ROOT_VELOCITY,
+    seat::callee::CROUCH_HEIGHT,
+    seat::callee::SUPPORT_VELOCITY,
+    seat::callee::PLAYER_DROP,
+    seat::callee::DAMAGE_INIT,
+    seat::callee::DAMAGE_OWNER,
+    seat::callee::DAMAGE_SEND,
+    seat::callee::KEEP,
+    seat::callee::DELETE,
+    turn::callee::NORMALIZE,
+    queries::callee::FADE,
+    state1::callee::POSITION,
+    state1::callee::UNIT_RELEASE,
+    state1::callee::REQUEST,
+    place::callee::SELECT,
+    place::callee::TRY,
+    place::callee::APPLY,
+    state1::callee::UNIT_RESET,
+    state1::callee::RECORD_WEIGHT,
+    state1::callee::FADE,
+    state1::callee::CHANNEL_WEIGHT,
+    mc::callee::CURVE,
+    mc::callee::WORLD_MATRIX,
+    mc::callee::BLOCK_FRAME,
+    mc::callee::WALK,
+    mc::callee::BLOCK_HAS,
 ];
 
 /// `e3380 (object: stack 0)`; `ret 4`.
@@ -137,11 +137,11 @@ pub async fn seat_update(cx: Cx) -> EntryResult {
     Ok(Ret::new(0, 4))
 }
 
-/// `e3700 (object: eax)`.
+/// `e3700 (object: eax)`, under the tick's jetpack cheat (`sim_game::cheats`).
 pub async fn seat_exit(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let mut rt = Rt::new(&cx, e.esp);
-    seat::seat_exit(&mut rt, e.esp, e.eax).await;
+    seat::seat_exit(&mut rt, e.esp, e.eax, sim_game::cheats::active().jetpack).await;
     Ok(Ret::new(0, 0))
 }
 

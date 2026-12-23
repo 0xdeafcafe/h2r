@@ -9,6 +9,14 @@ const TAG: u32 = 0x0009_0005;
 const GROUP: u32 = 0x0044_0002;
 const POWER_GROUP: u32 = 0x0033_0001;
 
+#[test]
+fn the_power_trigger_reads_the_datum_half_of_the_selected_reference() {
+    assert_eq!(power_trigger_field(DEF, 1.0), DEF + 0x108);
+    for value in [0.0, -0.0, -1.0, f32::NAN] {
+        assert_eq!(power_trigger_field(DEF, value), DEF + 0x100);
+    }
+}
+
 /// A control in object slot 3 (salt 0x0102): its body, its `ctrl` tag at
 /// slot 5, the type and trigger words, call value 0.7 and the three
 /// trigger tags' datums.

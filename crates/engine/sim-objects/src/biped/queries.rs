@@ -22,32 +22,41 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::kinds::biped::{BipedPart, tail};
+use crate::object_core::ObjectCore;
+use crate::scenery::{AnimationBlock, block_tail};
 use crate::sse::Sse;
 use crate::unit_update::anim_leaves::block_done;
 
 const NONE: u32 = u32::MAX;
 
-/// The guest functions and constants.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
     /// `1ec640 (record: eax) -> xmm0`.
     pub const FADE: u32 = 0x001e_c640;
+}
+
+/// The guest globals and image constants.
+pub mod global {
     /// The root scale's factor.
     pub const K_SCALE: u32 = 0x0045_ded8;
 }
-use addr::*;
+use callee::*;
+use global::*;
 
 /// `113e40 (object: eax) -> eax`.
 pub async fn post_state<H: Callout>(h: &mut H, object: u32) -> bool {
     let body = h.body(Datum(object));
-    let block = body.wrapping_add(h.read_u16(body.wrapping_add(0x12a)) as i16 as u32);
+    let block = body.wrapping_add(h.field(body, ObjectCore::ANIMATION_MANAGER) as u32);
     if block == 0 {
         return false;
     }
-    let name = h.read_u32(block.wrapping_add(0x68));
+    let name = h.field(block, AnimationBlock::STATE);
     if name == NONE
-        || h.read_u32(block) == NONE
-        || h.read_u16(block.wrapping_add(6)) == 0xffff
-        || h.read_u8(block.wrapping_add(0x6c)) & 1 != 0
+        || h.field(block, AnimationBlock::TAG) == NONE
+        || h.field(block, AnimationBlock::INDEX) == 0xffff
+        || h.field(block, block_tail::FLAGS) & 1 != 0
     {
         return false;
     }
@@ -59,9 +68,10 @@ pub async fn post_state<H: Callout>(h: &mut H, object: u32) -> bool {
 /// `e1670 (object: eax) -> xmm0`.
 pub async fn root_scale<H: Callout>(h: &mut H, object: u32) -> f32 {
     let body = h.body(Datum(object));
-    if h.read_u8(body.wrapping_add(0x34b)) != 1 || h.read_u8(body.wrapping_add(0x3dc)) != 3 {
+    let part = kind_part(body);
+    if h.field(part, BipedPart::STATE3_FLAG) != 1 || h.field(part, BipedPart::STATE) != 3 {
         return 0.0;
     }
-    let fade = h.call("biped root scale fade 1ec640", GuestCall::new(FADE).eax(body.wrapping_add(0x3ec))).await.xmm0 as u32;
+    let fade = h.call("biped root scale fade 1ec640", GuestCall::new(FADE).eax(body.wrapping_add(tail::TIMER_BLOCK))).await.xmm0 as u32;
     Sse::new().mul(f32::from_bits(fade), h.f32_at(K_SCALE))
 }

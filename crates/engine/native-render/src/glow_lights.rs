@@ -9,11 +9,15 @@
 //! ([`note_lighting`], so the frame step makes none under Retail) and the
 //! light numbers (`light_toggles`) a glow light drew under ([`mark`]), which
 //! `render.pick` names with source `glow`.
+//!
+//! The Lighting values are the GPU build's (`gpu` feature): without it no
+//! walk notes one, so every `*_active` and [`budget`] answer as Retail's.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+#[cfg(feature = "gpu")]
 use crate::lighting::Lighting;
 
 /// `glow.lights`: 1 on (the default), 0 off.
@@ -51,12 +55,14 @@ pub const MAX_BUDGET: u32 = 32;
 
 /// Whether frames drawn under `lighting` draw glow lights: Dynamic. Retail, and the relight review values,
 /// stay retail: no light the game did not make.
+#[cfg(feature = "gpu")]
 pub fn emits(lighting: Lighting) -> bool {
     matches!(lighting, Lighting::Dynamic)
 }
 
 /// Whether a stage drawn under `lighting` is skipped: a glow light's
 /// (`Stage::glow_light`) in a frame that does not emit glow.
+#[cfg(feature = "gpu")]
 pub fn skips(glow_light: bool, lighting: Lighting) -> bool {
     glow_light && !emits(lighting)
 }
@@ -65,6 +71,7 @@ pub fn skips(glow_light: bool, lighting: Lighting) -> bool {
 /// that frames emitting glow replace with their own
 /// (`Stage::campaign_evolved_replaced`, the flashlight's retail program;
 /// docs/engine/native-render/lighting/flashlight-spot.md).
+#[cfg(feature = "gpu")]
 pub fn skips_replaced(replaced: bool, lighting: Lighting) -> bool {
     replaced && emits(lighting)
 }
@@ -184,6 +191,7 @@ pub fn budget() -> usize {
 }
 
 /// The frame graph's walk notes the Lighting it draws under.
+#[cfg(feature = "gpu")]
 pub fn note_lighting(lighting: Lighting) {
     LAST_EMITS.store(emits(lighting), Ordering::Relaxed);
 }
@@ -206,7 +214,7 @@ pub fn is_glow(n: u32) -> bool {
     NUMBERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&n))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
 

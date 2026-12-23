@@ -19,8 +19,6 @@
 pub mod frame_wait;
 pub mod layer;
 pub mod world_lightmap;
-pub mod world_registers;
-pub mod opaque_texture;
 pub mod opaque_material;
 pub mod opaque_animation;
 pub mod structure_parameters;

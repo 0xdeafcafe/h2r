@@ -44,7 +44,7 @@ fn held_by_matches() {
 
 #[test]
 fn owner_matches() {
-    let lookup = |answer: u32| [Stub::new(addr::GET_TYPED, 1, 4, answer)];
+    let lookup = |answer: u32| [Stub::new(callee::GET_TYPED, 1, 4, answer)];
     for parent in [NONE, PARENT] {
         for answer in [0, body(2)] {
             for flags in [0u32, 1 << 26, !0] {
@@ -89,8 +89,8 @@ fn in_hands_matches() {
                         put8(&mut w, body(2) + 0x212, a);
                         put8(&mut w, body(2) + 0x213, b);
                         let stubs = [
-                            Stub::new(addr::UNIT_CAN_ACT, 0, 0, acts),
-                            Stub { script, ..Stub::new(addr::UNIT_SLOT_WEAPON, 0, 0, 0) },
+                            Stub::new(callee::UNIT_CAN_ACT, 0, 0, acts),
+                            Stub { script, ..Stub::new(callee::UNIT_SLOT_WEAPON, 0, 0, 0) },
                         ];
                         let name = format!("101690 {parent:#x} {unit_type} {acts:#x} {a:#x} {b:#x}");
                         if !run(&name, points::WEAPON_IN_HANDS.base, &w, regs(JUNK), &[WEAPON], &stubs, 0xff, &in_hands_fn) {
@@ -129,7 +129,7 @@ fn entry_shape_matches() {
 
 #[test]
 fn seat_test_matches() {
-    let lookup = |answer: u32| [Stub::new(addr::GET_TYPED, 1, 4, answer)];
+    let lookup = |answer: u32| [Stub::new(callee::GET_TYPED, 1, 4, answer)];
     for handle in [NONE, PARENT] {
         for answer in [0, body(2)] {
             for (health, shield) in [(1.0f32, 1.0f32), (0.0, 1.0), (1.0, -1.0)] {
@@ -176,7 +176,7 @@ fn charge_fn(cx: Cx) -> EntryFuture {
 
 #[test]
 fn charge_matches() {
-    use sim_objects::weapon_fire::leaves::{CHARGE_SCALE, CLOCK};
+    use sim_objects::weapon_fire::leaves::global::{CHARGE_SCALE, CLOCK};
     let f = |v: f32| v.to_bits().to_le_bytes().to_vec();
     for unit in [NONE, PARENT] {
         for weapon in [NONE, WEAPON, GRAND] {

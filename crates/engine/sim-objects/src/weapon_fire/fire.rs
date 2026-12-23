@@ -12,14 +12,27 @@
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use sim_tags::generated::layout::{Weap, WeapBarrels, WeapTriggers};
 
 use super::NONE;
 use super::fp::{floor, ftol};
 use super::slot::fistp;
-use super::states::{START_EFFECT, TRIGGER_NOTICE};
-use super::triggers::{RATE_RECORD, barrel_clear};
+use super::states::callee::{START_EFFECT, TRIGGER_NOTICE};
+use super::triggers::barrel_clear;
+use super::triggers::global::RATE_RECORD;
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE};
+use crate::damage::guest::{GuestMem, IMAGE_ONE};
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::weapon::part::{BarrelState, TriggerState, WeaponPart, barrel_state, trigger_state};
+
+/// [`WeaponPart::FLAGS`] bit 0: the weapon is in a holder's hand.
+const HELD: u32 = 1;
+/// The trigger state a fire sets.
+const TRIGGER_FIRED: u8 = 1;
+/// The barrel states [`recover`] and [`drain`] set.
+const BARREL_RECOVERING: u8 = 2;
+const BARREL_DRAINING: u8 = 3;
 
 fn sext16(v: u32) -> i32 {
     i32::from(v as u16 as i16)
@@ -34,17 +47,17 @@ fn rate<H: GuestMem + ?Sized>(h: &H) -> i32 {
 pub async fn fire<H: Callout>(h: &mut H, weapon: u32, trigger: u32) -> u32 {
     let trigger = sext16(trigger);
     let b = h.body(Datum(weapon));
-    let def = h.definition(h.read_u32(b));
-    let record = h.read_u32(def.wrapping_add(0x2cc)).wrapping_add((trigger as u32) << 6);
-    let holder = if h.read_u8(b.wrapping_add(0x12c)) & 1 != 0 { h.read_u32(b.wrapping_add(0x154)) } else { NONE };
-    let effect = h.read_u32(record.wrapping_add(0x34));
+    let part = kind_part(b);
+    let def = h.definition(h.field(b, ObjectCore::DEFINITION).0);
+    let record = h.field(def, Weap::TRIGGERS).wrapping_add((trigger as u32) << 6);
+    let holder = if h.field(part, WeaponPart::FLAGS) & HELD != 0 { h.field(part, WeaponPart::HOLDER) } else { NONE };
+    let effect = h.field(record, WeapTriggers::CHARGING_EFFECT).0;
     let started = h.call("trigger fire effect 1039a0", GuestCall::new(START_EFFECT).eax(effect).ecx(weapon).args([NONE, 0, 0])).await.eax;
-    let at = b.wrapping_add((trigger as u32).wrapping_mul(12));
-    h.write_u32(at.wrapping_add(0x214), started);
-    let delay = fistp(rate(&*h) as f32 * h.f32_at(record.wrapping_add(0x1c)));
-    let body = h.body(Datum(weapon)).wrapping_add((trigger as u32).wrapping_mul(12));
-    h.write_u8(body.wrapping_add(0x20c), 1);
-    h.write_u16(body.wrapping_add(0x20e), delay as u16);
+    h.set_field(trigger_state(b, trigger as u32), TriggerState::EFFECT, started);
+    let delay = fistp(rate(&*h) as f32 * h.field(record, WeapTriggers::CHARGING_TIME));
+    let state = trigger_state(h.body(Datum(weapon)), trigger as u32);
+    h.set_field(state, TriggerState::STATE, TRIGGER_FIRED);
+    h.set_field(state, TriggerState::DELAY, delay as u16);
     if holder == NONE {
         return holder;
     }
@@ -55,42 +68,42 @@ pub async fn fire<H: Callout>(h: &mut H, weapon: u32, trigger: u32) -> u32 {
 pub fn recover<H: GuestMem + ?Sized>(h: &mut H, weapon: u32, barrel: u32) {
     let barrel = sext16(barrel) as u32;
     let body = h.body(Datum(weapon));
-    let def = h.definition(h.read_u32(body));
-    let one = h.f32_at(ONE);
-    let record = h.read_u32(def.wrapping_add(0x2d4)).wrapping_add(barrel.wrapping_mul(0xec));
-    let block = body.wrapping_add(barrel.wrapping_mul(0x34)).wrapping_add(0x1a4);
-    let kept = one - h.f32_at(record.wrapping_add(0x24));
-    let whole = rate(&*h) as f32 * h.f32_at(record.wrapping_add(0x20));
+    let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+    let one = h.f32_at(IMAGE_ONE);
+    let record = h.field(def, Weap::BARRELS).wrapping_add(barrel.wrapping_mul(WeapBarrels::SIZE));
+    let block = barrel_state(body, barrel);
+    let kept = one - h.field(record, WeapBarrels::SOFT_RECOVERY_FRACTION);
+    let whole = rate(&*h) as f32 * h.field(record, WeapBarrels::FIRE_RECOVERY_TIME);
     let scaled = kept * whole;
     let mut count = ftol(floor(f64::from(scaled)));
     let fraction = (f64::from(whole) - floor(f64::from(whole))) as f32;
-    let sum = h.f32_at(block.wrapping_add(0x28)) + fraction;
-    h.put_f32(block.wrapping_add(0x28), sum);
+    let sum = h.field(block, BarrelState::RECOVERY_FRACTION) + fraction;
+    h.set_field(block, BarrelState::RECOVERY_FRACTION, sum);
     // `comiss; jb`: below one, or unordered, skips the carry.
     if !(sum < one) {
         let carry = floor(f64::from(sum));
-        let rest = (f64::from(h.f32_at(block.wrapping_add(0x28))) - carry) as f32;
-        h.put_f32(block.wrapping_add(0x28), rest);
+        let rest = (f64::from(h.field(block, BarrelState::RECOVERY_FRACTION)) - carry) as f32;
+        h.set_field(block, BarrelState::RECOVERY_FRACTION, rest);
         count = count.wrapping_add(ftol(carry));
     }
-    h.write_u16(block.wrapping_add(2), count as u16);
-    h.write_u8(block.wrapping_add(1), 2);
+    h.set_field(block, BarrelState::COOLDOWN, count as i16);
+    h.set_field(block, BarrelState::STATE, BARREL_RECOVERING);
 }
 
 /// `103f60`.
 pub fn drain<H: GuestMem + ?Sized>(h: &mut H, weapon: u32, barrel: u32) {
     let index = sext16(barrel) as u32;
     let body = h.body(Datum(weapon));
-    let def = h.definition(h.read_u32(body));
-    let block = body.wrapping_add(index.wrapping_mul(0x34)).wrapping_add(0x1a4);
-    let record = h.read_u32(def.wrapping_add(0x2d4)).wrapping_add(index.wrapping_mul(0xec));
-    let whole = f64::from(rate(&*h)) * f64::from(h.f32_at(record.wrapping_add(0x20)));
+    let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+    let block = barrel_state(body, index);
+    let record = h.field(def, Weap::BARRELS).wrapping_add(index.wrapping_mul(WeapBarrels::SIZE));
+    let whole = f64::from(rate(&*h)) * f64::from(h.field(record, WeapBarrels::FIRE_RECOVERY_TIME));
     let all = ftol(floor(whole));
-    let kept = f64::from(h.f32_at(ONE)) - f64::from(h.f32_at(record.wrapping_add(0x24)));
-    let scaled = kept * f64::from(rate(&*h)) * f64::from(h.f32_at(record.wrapping_add(0x20)));
+    let kept = f64::from(h.f32_at(IMAGE_ONE)) - f64::from(h.field(record, WeapBarrels::SOFT_RECOVERY_FRACTION));
+    let scaled = kept * f64::from(rate(&*h)) * f64::from(h.field(record, WeapBarrels::FIRE_RECOVERY_TIME));
     let left = all.wrapping_sub(ftol(floor(scaled)));
-    h.write_u8(block.wrapping_add(1), 3);
-    h.write_u16(block.wrapping_add(2), left as u16);
+    h.set_field(block, BarrelState::STATE, BARREL_DRAINING);
+    h.set_field(block, BarrelState::COOLDOWN, left as i16);
     if left == 0 {
         barrel_clear(h, weapon, barrel);
     }

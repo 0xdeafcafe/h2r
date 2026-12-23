@@ -23,36 +23,9 @@ use super::{UnitHost, rec, rec_mut};
 use crate::kinds::unit::clamp_runs;
 use crate::{ObjectCore, ObjectRecord, UnitPart};
 
-/// Body offsets of the movement's own words: the velocities the clamp and
-/// the turns leave, the aim fractions' bytes, and the byte that scales the
-/// rates.
-pub(super) const AIM_VELOCITY: usize = 0x174;
-pub(super) const LOOK_VELOCITY: usize = 0x198;
-const SCALE_BYTE: usize = 0x1bc;
-const YAW_BYTE: usize = 0x243;
-const PITCH_BYTE: usize = 0x1f8;
 /// The definition flags bit that stops the movement, and the damage flags'.
 const DEF_STOPS: u32 = 1 << 10;
 const DAMAGED: u16 = 1 << 2;
-
-/// Sets the three floats at body offset `at`; outside the body is a named
-/// panic.
-pub(super) fn set_vec(r: &mut ObjectRecord, at: usize, v: [f32; 3]) {
-    let len = r.body.len();
-    let slot = r
-        .body
-        .get_mut(at..at + 12)
-        .unwrap_or_else(|| panic!("unit_update::movement: body{at:+#x} is outside the {len:#x}-byte body"));
-    for (i, f) in v.iter().enumerate() {
-        slot[4 * i..4 * i + 4].copy_from_slice(&f.to_le_bytes());
-    }
-}
-
-fn set_byte(r: &mut ObjectRecord, at: usize, v: u8) {
-    *r.body
-        .get_mut(at)
-        .unwrap_or_else(|| panic!("unit_update::movement: body{at:+#x} is outside the body")) = v;
-}
 
 /// A fraction clamped to 0..1 as retail does: a NaN stays.
 fn clamp01(f: f32) -> f32 {
@@ -95,18 +68,17 @@ fn component_moved(before: f32, now: f32, small: f32) -> bool {
 fn aim<H: UnitHost>(h: &mut H, unit: Datum, look: bool, frame: [f32; 13], tick: f32, yaw: f32, pitch: f32) {
     let u = unit.raw();
     let (desired, current, velocity, first) = if look {
-        (UnitPart::DESIRED_LOOK, UnitPart::LOOK, LOOK_VELOCITY, 0x14)
+        (UnitPart::DESIRED_LOOK, UnitPart::LOOK, UnitPart::LOOK_VELOCITY, 0x14)
     } else {
-        (UnitPart::DESIRED_AIM, UnitPart::AIM, AIM_VELOCITY, 4)
+        (UnitPart::DESIRED_AIM, UnitPart::AIM, UnitPart::AIM_VELOCITY, 4)
     };
     let (input, constants) = {
         let r = rec(h.table(), "aim", u);
         let at = limits_at(r, "aim") + first;
-        let at_v = |o: usize| body_f32(r, "aim", velocity as i64 + o as i64);
         let input = AimIn {
             desired: r.unit_field(desired),
             current: r.unit_field(current),
-            velocity: [at_v(0), at_v(4), at_v(8)],
+            velocity: r.unit_field(velocity),
             frame,
             limits: [0, 4, 8, 12].map(|k| body_f32(r, "aim", at + k)),
             tick,
@@ -119,7 +91,7 @@ fn aim<H: UnitHost>(h: &mut H, unit: Datum, look: bool, frame: [f32; 13], tick: 
     let out = aim_update(&constants, &input);
     let r = rec_mut(h.table_mut(), "aim", u);
     r.set_unit_field(current, out.aim);
-    set_vec(r, velocity, out.velocity);
+    r.set_unit_field(velocity, out.velocity);
 }
 
 /// The unit's movement. Answers whether the unit moved enough to be woken
@@ -135,9 +107,7 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     }
     let (aim0, look0, one, limits) = {
         let r = rec(h.table(), "movement", u);
-        let one = r.body.get(SCALE_BYTE).copied().unwrap_or_else(|| {
-            panic!("unit_update::movement: a body of {:#x} bytes has no rate byte", r.body.len())
-        }) == 1;
+        let one = r.unit_field(UnitPart::CONTROL_ANIMATION) == 1;
         (r.unit_field(UnitPart::AIM), r.unit_field(UnitPart::LOOK), one, limits_at(r, "movement"))
     };
     let rates = h.aim_rates(def);
@@ -165,7 +135,7 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
             }
         }
         let zero = h.vector_a4();
-        set_vec(rec_mut(h.table_mut(), "movement", u), AIM_VELOCITY, zero);
+        rec_mut(h.table_mut(), "movement", u).set_unit_field(UnitPart::AIM_VELOCITY, zero);
     }
     // The aim's fractions of its rate (`c6347`): none when the definition's
     // first rate is zero.
@@ -193,8 +163,8 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     let pitch_byte = x.ftol() as u8;
     {
         let r = rec_mut(h.table_mut(), "movement", u);
-        set_byte(r, YAW_BYTE, yaw_byte);
-        set_byte(r, PITCH_BYTE, pitch_byte);
+        r.set_unit_field(UnitPart::AIMING_CHANGE, yaw_byte);
+        r.set_unit_field(UnitPart::HORIZONTAL_AIMING_CHANGE, pitch_byte);
     }
 
     // The look.
@@ -216,7 +186,7 @@ pub async fn movement<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
         if clamped {
             r.set_unit_field(UnitPart::LOOK, dir);
         }
-        set_vec(r, LOOK_VELOCITY, zero);
+        r.set_unit_field(UnitPart::LOOK_VELOCITY, zero);
     }
 
     // The six moved tests, each on the x87.

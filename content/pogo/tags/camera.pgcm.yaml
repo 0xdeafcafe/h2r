@@ -1,0 +1,3 @@
+# All three looks share the chase camera. Unspecified fields take the
+# pgcm definition's defaults. Override individual fields here or in Studio.
+fields: {}

@@ -62,7 +62,7 @@ pub const PORTS: &[Port] = &[
     (0x1e3a00, "actor_helpers::f1e3a00"),
     (0x1e3b00, "actor_helpers::f1e3b00"),
     (0x1e4220, "actor_helpers::f1e4220"),
-    (0x1e4260, "actor_helpers::f1e4260"),
+    (0x1e4260, "actor_helpers::control_jump"),
     (0x1e4290, "actor_helpers::f1e4290"),
     (0x1e4310, "actor_helpers::f1e4310"),
     (0x1e4570, "actor_helpers::f1e4570"),
@@ -815,45 +815,60 @@ pub async fn f1e3b00_local(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4], local:
 // Flag setters
 // ---------------------------------------------------------------------------------------------
 
-/// `1e4220` (`eax` an actor, `cl` a flag): the flag byte `+0x6d0`, and bit 27 of the control flags `+0x810` follows it.
+/// The unit control flags an actor asks its unit for: the word `+0x810`, which the unit-control packet carries at
+/// its `+0x10` (`UnitControl::flags`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlFlag {
+    /// Bit 1: jump.
+    Jump,
+    /// Bit 11: boost.
+    Boost,
+    /// Bit 27: lower the weapon.
+    LowerWeapon,
+}
+
+impl ControlFlag {
+    /// The flag's bit in the word.
+    pub const fn bit(self) -> u32 {
+        match self {
+            Self::Jump => 1 << 1,
+            Self::Boost => 1 << 11,
+            Self::LowerWeapon => 1 << 27,
+        }
+    }
+}
+
+/// Sets or clears one of the actor's unit control flags.
+fn set_control(cx: &mut AiCx, actor: Handle, flag: ControlFlag, on: bool) {
+    let a = cx.actor_mut(actor);
+    let flags = a.o810();
+    a.set_o810(if on { flags | flag.bit() } else { flags & !flag.bit() });
+}
+
+/// `1e4220` (`actor_unit_control_lower_weapon`; `eax` an actor, `cl` a flag): the flag byte `+0x6d0`, and the
+/// lower-weapon control flag follows it.
 pub fn f1e4220(cx: &mut AiCx, actor: Handle, flag: u8) {
-    let a = cx.actor_mut(actor);
-    a.set_o6d0(flag);
-    let flags = a.o810();
-    a.set_o810(if flag != 0 {
-        flags | 0x0800_0000
-    } else {
-        flags & 0xf7ff_ffff
-    });
+    cx.actor_mut(actor).set_o6d0(flag);
+    set_control(cx, actor, ControlFlag::LowerWeapon, flag != 0);
 }
 
-/// `1e4260` (`eax` an actor): bit 1 of the control flags `+0x810` is set.
-pub fn f1e4260(cx: &mut AiCx, actor: Handle) {
-    let a = cx.actor_mut(actor);
-    let flags = a.o810();
-    a.set_o810(flags | 2);
+/// `1e4260` (`actor_unit_control_jump`): sets the jump control flag, which asks the actor's unit to jump.
+pub fn control_jump(cx: &mut AiCx, actor: Handle) {
+    set_control(cx, actor, ControlFlag::Jump, true);
 }
 
-/// `1e4290` (`eax` an actor, stack 0 a flag): bit 11 of the control flags `+0x810` follows the flag, but a set flag
-/// only sets it when the actor's byte `+0x229` is set, it has no target object (`+0x26c`), or the target's body
-/// byte `+0x34c` is zero.
+/// `1e4290` (`actor_unit_control_boost`; `eax` an actor, stack 0 a flag): the boost control flag follows the flag,
+/// but a set flag only sets it when the actor's byte `+0x229` is set, it has no target object (`+0x26c`), or the
+/// target's body byte `+0x34c` is zero.
 pub fn f1e4290(cx: &mut AiCx, actor: Handle, flag: u8) {
     let (o229, target) = {
         let a = cx.actor(actor);
         (a.o229(), a.o26c())
     };
-    if flag == 0 {
-        let a = cx.actor_mut(actor);
-        let flags = a.o810();
-        a.set_o810(flags & 0xffff_f7ff);
+    if flag != 0 && o229 == 0 && target != NONE && l2::body_u8(cx, target, 0x34c) != 0 {
         return;
     }
-    if o229 == 0 && target != NONE && l2::body_u8(cx, target, 0x34c) != 0 {
-        return;
-    }
-    let a = cx.actor_mut(actor);
-    let flags = a.o810();
-    a.set_o810(flags | 0x800);
+    set_control(cx, actor, ControlFlag::Boost, flag != 0);
 }
 
 /// `1e4310` (`eax` an actor): the unit command `0x16` (`e6900` with no operands) is run for the actor's unit;
@@ -1420,8 +1435,22 @@ mod tests {
         f1e4220(&mut cx!(w), a, 0);
         let r = w.ai.actors.get(a).expect("live");
         assert_eq!((r.o6d0(), r.o810()), (0, 0x10));
-        f1e4260(&mut cx!(w), a);
+        control_jump(&mut cx!(w), a);
         assert_eq!(w.ai.actors.get(a).expect("live").o810(), 0x12);
+    }
+
+    #[test]
+    fn a_jump_only_sets_its_own_flag_and_stays_set() {
+        let mut w = World::new();
+        let a = w.actor();
+        w.set_actor(a, |a| a.set_o810(ControlFlag::Boost.bit() | ControlFlag::LowerWeapon.bit()));
+        control_jump(&mut cx!(w), a);
+        control_jump(&mut cx!(w), a);
+        assert_eq!(w.ai.actors.get(a).expect("live").o810(), 0x0800_0802);
+        assert_eq!(
+            (ControlFlag::Jump.bit(), ControlFlag::Boost.bit(), ControlFlag::LowerWeapon.bit()),
+            (0x2, 0x800, 0x0800_0000)
+        );
     }
 
     #[test]

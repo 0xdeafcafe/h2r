@@ -5,11 +5,11 @@
 //! operand order (`projectile_hit::fpu`).
 
 use super::state::animation_block;
-use super::{BipedHost, NONE, core, set_core};
-use crate::ObjectCore;
+use super::{BipedHost, NONE, core, object_definition, set_core};
 use crate::anim_channels::block;
 use crate::projectile_hit::fpu::Fpu;
 use guest_layout::{Off, points};
+use sim_tags::generated::layout::Bipd;
 use x87::abi::arith_op;
 
 /// `[4e7408]`: the address of the generator's word.
@@ -122,12 +122,12 @@ async fn jitter<H: BipedHost>(host: &mut H, object: u32) {
 /// runs. Last the request record's second word is [`NAME_KEEP`] while the
 /// animation block's name (`+7c`) is one of [`KEEP_NAMES`], else [`NAME_FALL`].
 pub async fn airborne_move<H: BipedHost>(host: &mut H, object: u32, record: u32) {
-    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    let definition = object_definition::<Bipd>(host, object);
     let at = animation_block(host, object);
     if host.read8(host.read32(points::GAME_GLOBALS.base).wrapping_add(0xc)) != MODE_4 {
         host.seat_exit(object).await;
     }
-    if (host.read32(definition.wrapping_add(0x1f0)) >> 3) & 1 != 0 {
+    if (host.read32(definition.addr_of(Bipd::BIPD_FLAGS)) >> 3) & 1 != 0 {
         if JITTER_NAMES.contains(&channel_name(host, object)) {
             jitter(host, object).await;
         }
@@ -143,6 +143,7 @@ mod tests {
     use super::super::fake::{Fake, block_on};
     use super::*;
     use super::super::set_core;
+    use crate::ObjectCore;
 
     fn world() -> (Fake, u32) {
         let mut f = Fake::default();

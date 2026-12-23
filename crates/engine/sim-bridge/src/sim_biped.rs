@@ -41,6 +41,7 @@
 //! | `badc0` | `eax` contact, stack: -1 | `eax` |
 //! | `1c9c00` | `eax` contact | |
 //! | `1fb6f0` | stack: object | `al` |
+//! | `14cad0` | `ebx` the new unit, stack: player (bump possession only) | |
 //! | `baf80` | `ecx` object | `eax` the root |
 //! | `1ec500` | `edi`, `esi` object | `al` |
 //! | `d6660` | `edx` `&packet`, stack: effect | the packet |
@@ -94,7 +95,7 @@ use sim_objects::biped::{queries, seat, turn};
 use sim_objects::biped::state3_step;
 use sim_objects::biped::local_pose::{self, Frame, FrameHost, RootArgs};
 use sim_objects::biped::{self, BipedHost};
-use sim_objects::{ObjectCore, ObjectTable};
+use sim_objects::{BipedPart, ObjectCore, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
 use crate::object_writes::UpdateObjects;
@@ -113,6 +114,8 @@ mod impact_tests;
 mod state3_step_tests;
 #[cfg(test)]
 mod local_pose_tests;
+#[cfg(test)]
+mod bump_tests;
 
 /// The label of the entries.
 pub const LABEL: &str = "biped: typed";
@@ -151,6 +154,9 @@ const ACTOR_JUMP: u32 = 0x001f_5560;
 const CONTACT_ACCEPTS: u32 = 0x000b_adc0;
 const CONTACT_NOTICE: u32 = 0x001c_9c00;
 const CONTACT_TARGET: u32 = 0x001f_b6f0;
+/// `player_set_unit_index`: stdcall `(player)`, `ebx` the new unit, `ret 4` (the bump possession
+/// cheat, [`BipedHost::contact_bumped`]).
+const PLAYER_SET_UNIT_INDEX: u32 = 0x0014_cad0;
 const AI_HOOK: u32 = 0x001e_c500;
 const DAMAGE_APPLY: u32 = 0x000d_66d0;
 const DAMAGE_SEND: u32 = 0x000d_7b80;
@@ -191,19 +197,8 @@ const GRAVITY: u32 = 0x0051_e9c4;
 /// A player record's movement multiplier (`+0x19c`): Halo 2's per-player
 /// speed, which the game variant's speed option scales.
 const PLAYER_SPEED: u32 = 0x19c;
-/// The player information's `run_forward`, `airborne_acceleration`,
-/// `stun_movement_penalty` and `stun_jumping_penalty` in the converted
-/// `matg`'s extension area (`tag-defs-data/defs/matg.txt`).
-const MATG_RUN_FORWARD: u32 = 0x28c;
 /// The game globals' difficulty short.
 const GAME_DIFFICULTY: u32 = 0x132;
-const MATG_AIRBORNE_ACCELERATION: u32 = 0x2ac;
-const MATG_STUN_MOVEMENT_PENALTY: u32 = 0x2b0;
-const MATG_STUN_JUMPING_PENALTY: u32 = 0x2b8;
-/// The converted `matg`'s movement table block (`h3_biped_movement`,
-/// `tag-defs-data/defs/matg.txt`): a count and the elements' address, one
-/// element of [`sim_objects::steps::MovementTable::NAMES`]' sixteen floats.
-pub(crate) const MATG_MOVEMENT: u32 = 0x2fc;
 /// Halo 2's `player_control` block of the `matg` (`+0xf0`: a count and the
 /// elements' address) and its `full_speed_multiplier` (`+0x2c` of an
 /// element).
@@ -619,6 +614,38 @@ impl BipedHost for BipedCalls {
     async fn contact_target(&mut self, object: u32) -> bool {
         self.go("biped contact target 1fb6f0", GuestCall::new(CONTACT_TARGET).args([object])).await.eax as u8 != 0
     }
+    /// Bump possession (`sim_game::cheats`), as the original's debug build did at `e2fa0`'s bump:
+    /// a contact that is a unit (`1 << type & 3`: a biped or a vehicle) no player holds goes to
+    /// the bumping biped's player (`14cad0`), and a biped so taken has its own counter set back
+    /// as the bumper's is, so it does not bump at once. A bumper no player holds (an actor whose
+    /// `1fb6f0` let it count) has no player to give the contact to.
+    async fn contact_bumped(&mut self, object: u32, contact: u32, counter: u8) {
+        if !sim_game::cheats::active().bump_possession {
+            return;
+        }
+        let player = self.rec(object).unit_field(UnitPart::PLAYER).raw();
+        if player == NONE {
+            return;
+        }
+        let Some(kind) = self.table.by_raw(contact).map(|r| r.kind) else { return };
+        let is_unit = 1u32.checked_shl(u32::from(kind)).is_some_and(|b| b & 3 != 0);
+        if !is_unit || self.rec(contact).unit_field(UnitPart::PLAYER).raw() != NONE {
+            return;
+        }
+        let g = GuestCall::new(PLAYER_SET_UNIT_INDEX).ebx(contact).args([player]);
+        self.go("biped bump possession 14cad0", g).await;
+        if kind == guest_layout::view::objects::BIPED && self.table.by_raw(contact).is_some() {
+            self.rec_mut(contact).set_part_field(BipedPart::CONTACT_COUNTER, counter);
+        }
+    }
+    /// The jetpack and super jump of the tick this update runs in
+    /// (`sim_game::cheats`): off outside a cheating tick.
+    fn jetpack(&self) -> bool {
+        sim_game::cheats::active().jetpack
+    }
+    fn super_jump(&self) -> bool {
+        sim_game::cheats::active().super_jump
+    }
 
     fn frame(&mut self, bytes: u32) -> u32 {
         self.held += bytes.next_multiple_of(16);
@@ -716,8 +743,9 @@ impl BipedHost for BipedCalls {
     }
     async fn seat_exit(&mut self, object: u32) {
         // `e3700`, as `e3380` above.
+        let jetpack = self.jetpack();
         let (mut rt, entry) = self.kernel_rt();
-        seat::seat_exit(&mut rt, entry, object).await;
+        seat::seat_exit(&mut rt, entry, object, jetpack).await;
         self.reload();
     }
     async fn normalize(&mut self, vector: u32) -> u32 {
@@ -810,18 +838,7 @@ impl BipedHost for BipedCalls {
         &self,
         claims: &dyn Fn(sim_tags::formats::TagFormat) -> bool,
     ) -> Option<sim_objects::steps::MovementTable> {
-        // The globals tag of the game the model's step claims carries the
-        // table in its extension area; a map with none, or with a table of
-        // no element, has none.
-        if !claims(sim_tags::formats::TagFormat::Halo3) {
-            return None;
-        }
-        let matg = crate::tag_store::h3_globals(&self.cx)?;
-        let (count, block) = (self.read32(matg + MATG_MOVEMENT), self.read32(matg + MATG_MOVEMENT + 4));
-        if count == 0 || block == 0 {
-            return None;
-        }
-        Some(sim_objects::steps::MovementTable::from_floats(std::array::from_fn(|i| f32::from_bits(self.read32(block + 4 * i as u32)))))
+        sim_objects::movement::table(claims)
     }
 
     fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
@@ -939,26 +956,21 @@ impl BipedHost for BipedCalls {
     }
 
     fn step_player_info(&self) -> Option<sim_objects::player_traits::PlayerInfo> {
-        // The Halo 3 `matg` the converter writes carries the player
-        // information in its extension area; a map with none has none.
-        // Only the Halo 3 model reads them: another game's registered step
-        // (Halo 1's) has no use for them, and no gap to name.
-        if sim_objects::movement::model() != sim_objects::movement::MovementModel::Halo3 {
-            return None;
-        }
-        let Some(matg) = crate::tag_store::h3_globals(&self.cx) else {
+        let model = sim_objects::movement::model();
+        let layout = sim_objects::steps::registered().for_model(model)?.globals()?;
+        let Some(matg) = self.cx.read(|m| crate::tag_store::globals(&sim_objects::defs::GuestTags(m), layout.format)) else {
             logging::gap!(
                 (),
-                "a registered movement step runs on neutral numbers: the map has no Halo 3 `matg` with player information (docs/games/h3/bipeds.md, \"The engine host\")"
+                "a registered movement step runs on neutral numbers: the map has no {model} `matg` with player information"
             );
             return None;
         };
         let f = |off: u32| f32::from_bits(self.read32(matg + off));
         let info = sim_objects::player_traits::PlayerInfo {
-            run_forward: f(MATG_RUN_FORWARD),
-            airborne_acceleration: f(MATG_AIRBORNE_ACCELERATION),
-            stun_movement_penalty: f(MATG_STUN_MOVEMENT_PENALTY),
-            stun_jumping_penalty: f(MATG_STUN_JUMPING_PENALTY),
+            run_forward: f(layout.run_forward),
+            airborne_acceleration: f(layout.airborne_acceleration),
+            stun_movement_penalty: f(layout.stun_movement_penalty),
+            stun_jumping_penalty: f(layout.stun_jumping_penalty),
             // Halo 2's `player_control` block (count at `+0xf0`, elements
             // at the word after); its first element's multiplier, retail 1.
             full_speed_multiplier: {
@@ -1151,15 +1163,15 @@ pub(crate) const CALLS: &[u32] = &[
     ROOT_FRAME,
     INVERT_FRAME,
     COMPOSE_FRAME,
-    impact::addr::MARKER,
-    impact::addr::WORLD_POSITION,
-    impact::addr::ROOT,
-    impact::addr::LEAF,
-    impact::addr::SWEEP,
-    impact::addr::EFFECT_HANDLES,
-    impact::addr::CHAIN_POINT,
-    impact::addr::SOUND_SCALE,
-    impact::addr::SOUND,
+    impact::callee::MARKER,
+    impact::callee::WORLD_POSITION,
+    impact::callee::ROOT,
+    impact::callee::LEAF,
+    impact::callee::SWEEP,
+    impact::callee::EFFECT_HANDLES,
+    impact::callee::CHAIN_POINT,
+    impact::callee::SOUND_SCALE,
+    impact::callee::SOUND,
     points::OBJECT_ROOT_VELOCITY.base,
     points::SIM_MARKER_TRANSFORMS.base,
     points::UNIT_CLAMP_DIRECTION.base,
@@ -1168,6 +1180,7 @@ pub(crate) const CALLS: &[u32] = &[
     CONTACT_ACCEPTS,
     CONTACT_NOTICE,
     CONTACT_TARGET,
+    PLAYER_SET_UNIT_INDEX,
     points::OBJECT_ROOT.base,
     AI_HOOK,
     points::DAMAGE_DATA_INIT.base,
@@ -1193,52 +1206,52 @@ pub(crate) const CALLS: &[u32] = &[
     PHYSICS_PREPARE,
     BODY_VELOCITY,
     NORMALIZE,
-    sim_objects::biped::facing_update::addr::F_2B400,
-    sim_objects::biped::facing_update::addr::F_BF5D0,
-    sim_objects::biped::facing_update::addr::F_CBD50,
-    sim_objects::biped::facing_update::addr::F_E5D50,
-    sim_objects::biped::facing_update::addr::F_E63B0,
-    sim_objects::biped::facing_update::addr::F_1012C0,
-    sim_objects::biped::facing_update::addr::F_11D090,
-    sim_objects::biped::facing_update::addr::F_11DBB0,
-    sim_objects::biped::facing_update::addr::F_1417B0,
-    sim_objects::biped::facing_update::addr::F_142360,
-    sim_objects::biped::facing_update::addr::F_1FAF80,
-    sim_objects::biped::movement_input::addr::IMPORT_FRACTION,
-    sim_objects::biped::movement_input::addr::IN_SIGHT,
-    sim_objects::biped::movement_input::addr::SEAT_AIM,
-    sim_objects::biped::movement_input::addr::SEAT_CLEARANCE,
-    sim_objects::biped::movement_input::addr::COMPONENT,
-    sim_objects::biped::movement_block::addr::ROOT_MOTION,
-    sim_objects::biped::movement_input::addr::DIFFICULTY_SCALE,
+    sim_objects::biped::facing_update::callee::NORMALIZE_FLAT,
+    sim_objects::biped::facing_update::callee::NODE_TURN_GATE,
+    sim_objects::biped::facing_update::callee::SLOT_WEAPON,
+    sim_objects::biped::facing_update::callee::SIGHT_FRAME,
+    sim_objects::biped::facing_update::callee::SEAT_AIM_TEST,
+    sim_objects::biped::facing_update::callee::WEAPON_AIM_BYTE,
+    sim_objects::biped::facing_update::callee::REFERENCE,
+    sim_objects::biped::facing_update::callee::NODE_APPLY,
+    sim_objects::biped::facing_update::callee::TURN_MATRIX,
+    sim_objects::biped::facing_update::callee::MATRIX_ORIENTATION,
+    sim_objects::biped::facing_update::callee::STATE2_FACING,
+    sim_objects::biped::movement_input::callee::IMPORT_FRACTION,
+    sim_objects::biped::movement_input::callee::IN_SIGHT,
+    sim_objects::biped::movement_input::callee::SEAT_AIM,
+    sim_objects::biped::movement_input::callee::SEAT_CLEARANCE,
+    sim_objects::biped::movement_input::callee::COMPONENT,
+    sim_objects::biped::movement_block::callee::ROOT_MOTION,
+    sim_objects::biped::movement_input::callee::DIFFICULTY_SCALE,
     MOVE_VECTORS,
-    sim_objects::biped::movement_step::addr::PHYSICS,
-    sim_objects::biped::movement_step::addr::BLOCK_VECTOR,
-    sim_objects::biped::movement_step::addr::ANIMATION_FIND,
-    sim_objects::biped::movement_step::addr::ANIMATION_START,
-    sim_objects::biped::movement_step::addr::AIM_CROSS,
-    sim_objects::biped::movement_step::addr::AIM_BASIS,
-    sim_objects::biped::movement_step::addr::AIM_APPLY,
-    sim_objects::biped::movement_step::addr::PART_APPLY,
-    sim_objects::biped::movement_step::addr::STATE4_FINISH,
-    sim_objects::biped::movement_step::addr::STATE_TIMER,
-    sim_objects::biped::movement_step::addr::CROUCH_RATE,
-    sim_objects::biped::movement_step::addr::POSE_CHECK,
-    sim_objects::biped::movement_step::addr::ROOT_UPDATE,
-    sim_objects::biped::movement_step::addr::ROOT_SETTLE,
-    state3_step::addr::UNIT_GATE,
-    state3_step::addr::STATE_GATE,
-    state3_step::addr::ANIMATION_READY,
-    state3_step::addr::SETTLE,
-    state3_step::addr::CLUSTER,
-    state3_step::addr::CLUSTER_OBJECT,
-    state3_step::addr::RANDOM_RANGE,
-    state3_step::addr::RECORD_WEIGHT,
-    state3_step::addr::IMPULSE,
-    state3_step::addr::RECORD_INDEX,
-    state3_step::addr::FALLBACK,
-    state3_step::addr::WAKE,
-    state3_step::addr::REQUEST,
+    sim_objects::biped::movement_step::callee::PHYSICS,
+    sim_objects::biped::movement_step::callee::BLOCK_VECTOR,
+    sim_objects::biped::movement_step::callee::ANIMATION_FIND,
+    sim_objects::biped::movement_step::callee::ANIMATION_START,
+    sim_objects::biped::movement_step::callee::AIM_CROSS,
+    sim_objects::biped::movement_step::callee::AIM_BASIS,
+    sim_objects::biped::movement_step::callee::AIM_APPLY,
+    sim_objects::biped::movement_step::callee::PART_APPLY,
+    sim_objects::biped::movement_step::callee::STATE4_FINISH,
+    sim_objects::biped::movement_step::callee::STATE_TIMER,
+    sim_objects::biped::movement_step::callee::CROUCH_RATE,
+    sim_objects::biped::movement_step::callee::POSE_CHECK,
+    sim_objects::biped::movement_step::callee::ROOT_UPDATE,
+    sim_objects::biped::movement_step::callee::ROOT_SETTLE,
+    state3_step::callee::UNIT_GATE,
+    state3_step::callee::STATE_GATE,
+    state3_step::callee::ANIMATION_READY,
+    state3_step::callee::SETTLE,
+    state3_step::callee::CLUSTER,
+    state3_step::callee::CLUSTER_OBJECT,
+    state3_step::callee::RANDOM_RANGE,
+    state3_step::callee::RECORD_WEIGHT,
+    state3_step::callee::IMPULSE,
+    state3_step::callee::RECORD_INDEX,
+    state3_step::callee::FALLBACK,
+    state3_step::callee::WAKE,
+    state3_step::callee::REQUEST,
     ANIMATION_READY,
     ENTITY_EVENT,
     points::UNIT_ANIMATION_STATE.base,

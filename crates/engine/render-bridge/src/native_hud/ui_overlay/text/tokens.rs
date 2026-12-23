@@ -40,15 +40,19 @@
 //! (`0x0022d7ce`), `network_quality` (`0x0022d85f`), `storage_blocks`
 //! (`0x0022dc68`), the target player's title and level (`0x0022e001`,
 //! `0x0022e06c`) and `live_ui_driver_clan_level` (`0x0022e0df`).
+use guest_layout::locale::{EMPTY_STRING, LocaleTable, entry_layout, layout};
 use guest_layout::memory::GuestMemory;
 use scene_extract::GuestRead;
+use scene_extract::tags::tag_view;
 use scene_extract::ui::Unread;
+use sim_tags::generated::layout::{Unic, Wigl};
 use tags::ui_levels::{
     CAMPAIGN_DESC, CAMPAIGN_LEVEL_SIZE, CAMPAIGN_NAME, DESC_UNITS, LEVEL_DATA_CAMPAIGN,
     LEVEL_DATA_MP, MATG_LEVELS, MP_LEVEL_SIZE, MP_NAME, NAME_UNITS,
 };
 
-use super::super::Gap;
+use crate::native_hud::{LANGUAGE, RANGE_BYTES};
+use super::super::{Gap, shared_globals};
 use super::{UI_CLOCK, half, word};
 
 /// The UI's user (`[0x004b9ed8]`), its player through `0x0014de70`: the
@@ -199,18 +203,7 @@ const DRIVER_CLAN_SET: u32 = 0x0046_eeb6;
 /// The static buffer the game type lookup writes (`0x0055c6e4`), read
 /// back whether or not the lookup wrote it.
 const GAMETYPE_BUFFER: u32 = 0x0055_c6e4;
-/// The tag instance table, the globals tag (`0x004e034c`) and its owner
-/// of the screens (`0x004e0350`), the language (`0x0047ff38`).
-const TAGS: u32 = 0x004e_3b44;
-const GLOBALS: u32 = 0x004e_034c;
-const SCREENS: u32 = 0x004e_0350;
-const LANGUAGE: u32 = 0x0047_ff38;
-/// A locale record in the globals: `+0x188`, `0x1c` bytes per language;
-/// its index `+0`, blob `+4`, count `+8`, loaded byte `+0x18`.
-const LOCALES: u32 = 0x188;
-const LOCALE_BYTES: u32 = 0x1c;
-/// What a string the table lacks reads as (`0x0043e5e1`).
-const EMPTY_STRING: u32 = 0x0043_e5e1;
+const GLOBALS: u32 = guest_layout::global::GLOBALS_TAG.base;
 /// A handler writes at most this many units (`0x0008cc20`).
 const MAX_UNITS: usize = 0xff;
 
@@ -752,40 +745,6 @@ fn session(mem: &dyn GuestRead) -> Result<Option<u32>, Unread> {
     Ok((word(mem, session, SESSION_MODE)? != 0).then_some(session))
 }
 
-/// A tag's data by its datum (`[0x004e3b44] + (datum & 0xffff) * 0x10 + 8`);
-/// 0 for no datum.
-fn tag_data(mem: &dyn GuestRead, datum: u32) -> Result<u32, Unread> {
-    if datum == u32::MAX {
-        return Ok(0);
-    }
-    word(mem, word(mem, TAGS, 0)?, (datum & 0xffff) * 0x10 + 8)
-}
-
-/// `0x001482e8` and `0x00148350`: the globals' UI tag for the screens'
-/// mode (`+0x8c`, `+0x94`, `+0x84`), then the tag its datum at `+4` names;
-/// 0 when any is absent.
-fn ui_globals(mem: &dyn GuestRead) -> Result<u32, Unread> {
-    let (screens, globals) = (word(mem, SCREENS, 0)?, word(mem, GLOBALS, 0)?);
-    if screens == 0 || globals == 0 || word(mem, globals, 0x110)? == 0 {
-        return Ok(0);
-    }
-    let block = word(mem, globals, 0x114)?;
-    if block == 0 {
-        return Ok(0);
-    }
-    let field = match half(mem, screens, 0x10)? as i16 {
-        0 => 0x8c,
-        1 => 0x94,
-        2 => 0x84,
-        _ => return Ok(0),
-    };
-    let tag = tag_data(mem, word(mem, block, field)?)?;
-    if tag == 0 {
-        return Ok(0);
-    }
-    tag_data(mem, word(mem, tag, 4)?)
-}
-
 /// `0x001a0180` with `0x001a0350`: the string `id` of the `unic` `datum`
 /// in the chosen language, as UTF-16 up to `0xff` units. `None` when the
 /// lookup writes nothing (no datum, the language's table not loaded).
@@ -798,22 +757,25 @@ fn locale_string(mem: &dyn GuestRead, datum: u32, id: u32) -> Result<Option<Vec<
         // The guest picks one here (`0x0011ca80`).
         return Err(Unread::Unreadable);
     }
-    let data = tag_data(mem, datum)?;
-    let start = i32::from(half(mem, data, 0x10u32.wrapping_add(language.wrapping_mul(4)))? as i16);
-    let count = i32::from(half(mem, data, 0x12u32.wrapping_add(language.wrapping_mul(4)))? as i16);
-    let table = word(mem, GLOBALS, 0)?.wrapping_add(LOCALES).wrapping_add(language.wrapping_mul(LOCALE_BYTES));
-    if byte(mem, table.wrapping_add(0x18))? == 0 {
+    let data = tag_view::<Unic>(|at| mem.read_u32(at), datum).ok_or(Unread::Unreadable)?;
+    let range = language.wrapping_mul(RANGE_BYTES);
+    let start = i32::from(half(mem, data.addr, Unic::ENGLISH_START.offset.wrapping_add(range))? as i16);
+    let count = i32::from(half(mem, data.addr, Unic::ENGLISH_COUNT.offset.wrapping_add(range))? as i16);
+    let table = LocaleTable::in_globals(word(mem, GLOBALS, 0)?, language);
+    if byte(mem, table.addr.wrapping_add(layout::LOADED))? == 0 {
         return Ok(None);
     }
-    let (index, blob, total) = (word(mem, table, 0)?, word(mem, table, 4)?, word(mem, table, 8)? as i32);
+    let index = word(mem, table.addr, layout::INDEX)?;
+    let blob = word(mem, table.addr, layout::BLOB)?;
+    let total = word(mem, table.addr, layout::COUNT)? as i32;
     let mut at = EMPTY_STRING;
     let mut i = start;
     let end = start.wrapping_add(count);
     while i < end {
         if i >= 0 && i <= total.wrapping_sub(1) {
-            let entry = index.wrapping_add((i as u32).wrapping_mul(8));
-            if word(mem, entry, 0)? == id {
-                at = blob.wrapping_add(word(mem, entry, 4)?);
+            let entry = index.wrapping_add((i as u32).wrapping_mul(entry_layout::STRIDE));
+            if word(mem, entry, entry_layout::STRING_ID)? == id {
+                at = blob.wrapping_add(word(mem, entry, entry_layout::OFFSET)?);
                 break;
             }
         }
@@ -837,11 +799,10 @@ fn ui_string(mem: &dyn GuestRead, id: u32) -> Result<Vec<u16>, Unread> {
     if id == u32::MAX {
         return Ok(Vec::new());
     }
-    let ui = ui_globals(mem)?;
-    if ui == 0 {
+    let Some(ui) = shared_globals(mem).ok_or(Unread::Unreadable)? else {
         return Ok(Vec::new());
-    }
-    let datum = word(mem, ui, 0x11c)?;
+    };
+    let datum = word(mem, ui.addr, Wigl::STRINGS.offset)?;
     Ok(locale_string(mem, datum, id)?.unwrap_or_default())
 }
 
@@ -1059,10 +1020,9 @@ fn gametype(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
         }
         Ok(out)
     };
-    let ui = ui_globals(mem)?;
-    if ui == 0 {
+    let Some(ui) = shared_globals(mem).ok_or(Unread::Unreadable)? else {
         return Ok(stale()?);
-    }
+    };
     let variant = session_variant(mem)?.unwrap_or(DEFAULT_VARIANT);
     let id = match word(mem, variant, VARIANT_TYPE)? {
         0 => 0x0800_010b,
@@ -1075,7 +1035,7 @@ fn gametype(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
         9 => 0x0700_010e,
         _ => return Ok(stale()?),
     };
-    match locale_string(mem, word(mem, ui, 0x14c)?, id)? {
+    match locale_string(mem, word(mem, ui.addr, Wigl::GAME_TYPE_STRINGS.offset)?, id)? {
         Some(text) => Ok(text),
         None => Ok(stale()?),
     }
@@ -1210,6 +1170,10 @@ fn animated(clock: u32, unit: u16) -> u16 {
 
 #[cfg(test)]
 mod tests {
+    const SCREENS: u32 = 0x004e_0350;
+    const TAGS: u32 = 0x004e_3b44;
+    const LOCALES: u32 = 0x188;
+
     use super::*;
     use std::collections::BTreeMap;
 
@@ -1430,6 +1394,52 @@ mod tests {
             at += (bytes.len() as u32).next_multiple_of(4);
         }
         m
+    }
+
+    #[test]
+    fn ui_strings_use_the_selected_language_range_and_table() {
+        let mut m = locale(&[41, 42], &["first", "second"]);
+        m.0.insert(LANGUAGE, 1);
+        m.0.insert(0x2_3000 + 0x14, 0x0001_0001); // start 1, count 1
+        let english = 0x1_0000 + 0x188;
+        for off in [0, 4, 8, 0x18] {
+            let value = m.0.remove(&(english + off)).unwrap();
+            m.0.insert(english + 0x1c + off, value);
+        }
+        m.0.insert(EMPTY_STRING & !3, 0);
+        assert!(ui_string(&m, 41).unwrap().is_empty());
+        assert_eq!(ui_string(&m, 42).unwrap(), "second".encode_utf16().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn ui_globals_uses_the_scenario_halfword_and_the_low_tag_slot() {
+        let mut m = locale(&[42], &["ready"]);
+        m.0.remove(&(0x1_1000 + 0x8c));
+        for (kind, field) in [(0, 0x8c), (1, 0x94), (2, 0x84)] {
+            m.0.insert(0x5000 + 0x10, 0xabcd_0000 | kind);
+            m.0.insert(0x1_1000 + field, 0x1234_0002);
+            assert_eq!(ui_string(&m, 42), Ok("ready".encode_utf16().collect()), "kind {kind}");
+            m.0.remove(&(0x1_1000 + field));
+        }
+        m.0.insert(0x5000 + 0x10, 3);
+        assert_eq!(ui_string(&m, 42), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn ui_globals_distinguishes_absent_and_unreadable_interfaces() {
+        let mut m = locale(&[], &[]);
+        m.0.remove(&(0x1_1000 + 0x8c));
+        assert_eq!(ui_string(&m, 42), Err(Unread::Unreadable));
+        m.0.insert(0x1_1000 + 0x8c, u32::MAX);
+        assert_eq!(ui_string(&m, 42), Ok(Vec::new()));
+
+        // The scenario field would wrap to a readable absent datum.
+        m.0.insert(0x1_0000 + 0x114, 0xffff_ff80);
+        m.0.insert(0x0c, u32::MAX);
+        assert_eq!(ui_string(&m, 42), Err(Unread::Unreadable));
+        m.0.insert(0x1_0000 + 0x110, 0);
+        m.0.remove(&(0x1_0000 + 0x114));
+        assert_eq!(ui_string(&m, 42), Ok(Vec::new()));
     }
 
     fn in_game(m: &mut Mem, flags: u32) {

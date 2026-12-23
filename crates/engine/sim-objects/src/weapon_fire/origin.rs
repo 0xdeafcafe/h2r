@@ -19,22 +19,50 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
+use super::barrel::words;
 use super::eye;
 use super::NONE;
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
 
 /// `sub esp, 0x24` and four pushes.
 pub const FRAME: u32 = 0x34;
-/// `(eax: object) -> eax`, the object's carrier (`OBJECT_CARRIER`).
-pub const CARRIER: u32 = 0x000b_af40;
-/// `(esi: start, edi: end, edx: ignore, ecx: ignore; stack: out) -> al`, the segment clip.
-pub const SEGMENT_CLIP: u32 = 0x0016_a7c0;
-/// `(eax: object, ecx: linear; stack: angular)`, the object root's velocity.
-pub const ROOT_VELOCITY: u32 = 0x000b_a1d0;
-/// `[4687b0]`: the pointer to the world up vector; `[4687ac]`: the pointer to the vector used for a degenerate cross product.
-pub const UP: u32 = 0x0046_87b0;
-pub const FALLBACK: u32 = 0x0046_87ac;
+
+/// The guest functions the shot origin calls.
+pub mod callee {
+    /// `(eax: object) -> eax`, the object's carrier (`OBJECT_CARRIER`).
+    pub const CARRIER: u32 = 0x000b_af40;
+    /// `(esi: start, edi: end, edx: ignore, ecx: ignore; stack: out) -> al`, the segment clip.
+    pub const SEGMENT_CLIP: u32 = 0x0016_a7c0;
+    /// `(eax: object, ecx: linear; stack: angular)`, the object root's velocity.
+    pub const ROOT_VELOCITY: u32 = 0x000b_a1d0;
+}
+
+/// The guest globals the shot origin reads.
+pub mod global {
+    /// `[4687b0]`: the pointer to the world up vector.
+    pub const UP: u32 = 0x0046_87b0;
+    /// `[4687ac]`: the pointer to the vector used for a degenerate cross product.
+    pub const FALLBACK: u32 = 0x0046_87ac;
+}
+
+use callee::*;
+use global::*;
+
+guest_layout::layout! {
+    /// The shot origin's frame (`esp` once its registers are pushed).
+    pub struct Frame: 0x34 {
+        /// The spread's first axis, perpendicular to the direction.
+        AXIS axis @ 0x10: [f32; 3],
+        /// The spread's second axis, then the segment clip's answer.
+        ACROSS across @ 0x1c: [f32; 3],
+        /// The unit's eye.
+        EYE eye @ 0x28: [f32; 3],
+    }
+}
 
 /// The stack arguments.
 #[derive(Clone, Copy, Debug)]
@@ -61,21 +89,20 @@ fn put3<H: GuestMem + ?Sized>(h: &mut H, at: u32, v: [f32; 3]) {
 pub async fn shot_origin<H: Callout>(h: &mut H, entry_esp: u32, direction: u32, position: u32, a: Args) {
     let s = entry_esp.wrapping_sub(FRAME);
     h.enter(s);
-    let at = |n: u32| s.wrapping_add(n);
     let body = h.body(Datum(a.object));
     if a.project != 0 || a.clip != 0 {
         // The call pushes its return address: the eye's frame lies below `s`.
-        eye::eye(h, s.wrapping_sub(4), at(0x28), a.object).await;
+        eye::eye(h, s.wrapping_sub(4), Frame::EYE.at(s), a.object).await;
     }
     if a.aim != 0 {
         for i in 0..3 {
-            let v = h.read_u32(body.wrapping_add(0x168 + 4 * i));
+            let v = h.element(kind_part(body), words(UnitPart::AIM), i);
             h.write_u32(direction.wrapping_add(4 * i), v);
         }
     }
     let d = vec3(h, direction);
     if a.project != 0 {
-        let e = vec3(h, at(0x28));
+        let e = h.field(s, Frame::EYE);
         let p = vec3(h, position);
         let dx = p[0] - e[0];
         let dz = p[2] - e[2];
@@ -92,14 +119,14 @@ pub async fn shot_origin<H: Callout>(h: &mut H, entry_esp: u32, direction: u32, 
         // branches. It stays there through the call at 0xc855c.
         let c = GuestCall::new(SEGMENT_CLIP)
             .ebx(a.spread)
-            .esi(at(0x28))
+            .esi(Frame::EYE.at(s))
             .edi(position)
             .edx(carrier)
             .ecx(NONE)
-            .args([at(0x1c)]);
+            .args([Frame::ACROSS.at(s)]);
         if h.call("shot origin clip 16a7c0", c).await.eax as u8 != 0 {
             for i in 0..3 {
-                let v = h.read_u32(at(0x1c + 4 * i));
+                let v = h.element(s, words(Frame::ACROSS), i);
                 h.write_u32(position.wrapping_add(4 * i), v);
             }
         }
@@ -109,7 +136,7 @@ pub async fn shot_origin<H: Callout>(h: &mut H, entry_esp: u32, direction: u32, 
     let mut o = a.object;
     while o != NONE {
         root = o;
-        o = h.read_u32(h.body(Datum(o)).wrapping_add(0x14));
+        o = h.field(h.body(Datum(o)), ObjectCore::PARENT).0;
     }
     let c = GuestCall::new(ROOT_VELOCITY).eax(root).ecx(a.velocity).args([0]);
     h.call("shot origin root velocity ba1d0", c).await;
@@ -117,25 +144,24 @@ pub async fn shot_origin<H: Callout>(h: &mut H, entry_esp: u32, direction: u32, 
 
 /// The spread: two axes about the direction `d` and the position's offsets.
 async fn spread<H: Callout>(h: &mut H, s: u32, position: u32, scales: u32, d: [f32; 3]) {
-    let at = |n: u32| s.wrapping_add(n);
     let up = h.read_u32(UP);
     let v = vec3(h, up);
     let n = [d[2] * v[1] - v[2] * d[1], v[2] * d[0] - d[2] * v[0], d[1] * v[0] - d[0] * v[1]];
-    put3(h, at(0x10), n);
-    let length = f32::from_bits(h.call("shot origin normalise 30bf0", GuestCall::new(eye::NORMALIZE).eax(at(0x10))).await.xmm0 as u32);
+    h.set_field(s, Frame::AXIS, n);
+    let length = f32::from_bits(h.call("shot origin normalise 30bf0", GuestCall::new(eye::callee::NORMALIZE).eax(Frame::AXIS.at(s))).await.xmm0 as u32);
     // `ucomiss` against zero: only an ordered zero length takes the fallback.
     if length == 0.0 {
         let fallback = h.read_u32(FALLBACK);
         for i in 0..3 {
             let w = h.read_u32(fallback.wrapping_add(4 * i));
-            h.write_u32(at(0x10 + 4 * i), w);
+            h.set_element(s, words(Frame::AXIS), i, w);
         }
     }
-    let n = vec3(h, at(0x10));
+    let n = h.field(s, Frame::AXIS);
     let m = [d[1] * n[2] - d[2] * n[1], d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]];
-    put3(h, at(0x1c), m);
-    h.call("shot origin normalise 30bf0", GuestCall::new(eye::NORMALIZE).eax(at(0x1c))).await;
-    let m = vec3(h, at(0x1c));
+    h.set_field(s, Frame::ACROSS, m);
+    h.call("shot origin normalise 30bf0", GuestCall::new(eye::callee::NORMALIZE).eax(Frame::ACROSS.at(s))).await;
+    let m = h.field(s, Frame::ACROSS);
     let p = vec3(h, position);
     let k = vec3(h, scales);
     let mut out = [0.0f32; 3];

@@ -1,67 +1,7 @@
-//! The two distance words at shader context +0x28 and +0x2c.
-//! Read the scale factors from the live image. The first word uses SSE
-//! rounding; the second passes through x87 extended precision.
+//! Polygon stipple and per-record fade for native object draws.
 
 use crate::light_constants::{Error, Sse, X87};
 use guest_layout::memory::GuestMemory;
-
-const DRAW_DISTANCE_SCALE: u32 = 0x0046_70e4;
-const BYTE_SCALE: u32 = 0x0045_dc10;
-const THRESHOLD: u32 = 0x0045_dbd8;
-const RECIPROCAL_NUMERATOR: u32 = 0x0045_dbc0;
-const DEFAULT_DISTANCE: u32 = 0x0045_de10;
-const LOG_SCALE: u32 = 0x0044_a04c;
-
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-pub struct ProjectedDistance {
-    fade: u8,
-    part_scale: u32,
-    draw_scale: u32,
-    byte_scale: u32,
-    threshold: u32,
-    numerator: u32,
-    default: u32,
-    log_scale: u32,
-    fcw: u16,
-    mxcsr: u32,
-}
-
-impl ProjectedDistance {
-    /// Includes every input to the calculation so two draws can share the
-    /// expensive extended-precision logarithm only for bit-equal operands.
-    pub fn read(m: &dyn GuestMemory, part: u32, fade: u8, fcw: u16, mxcsr: u32)
-        -> Result<Self, Error> {
-        Ok(Self { fade, part_scale: m.u32(part.wrapping_add(0x2c))?,
-            draw_scale: m.u32(DRAW_DISTANCE_SCALE)?, byte_scale: m.u32(BYTE_SCALE)?,
-            threshold: m.u32(THRESHOLD)?, numerator: m.u32(RECIPROCAL_NUMERATOR)?,
-            default: m.u32(DEFAULT_DISTANCE)?, log_scale: m.u32(LOG_SCALE)?, fcw, mxcsr })
-    }
-
-    pub fn words(self) -> Result<[u32; 2], Error> {
-        let mut sse = Sse { mxcsr: self.mxcsr };
-        let weight = sse.int(i32::from(self.fade))?;
-        let weight = sse.mul(weight, self.part_scale)?;
-        let weight = sse.mul(weight, self.draw_scale)?;
-        let weight = sse.mul(weight, self.byte_scale)?;
-        let value = if sse.above(weight, self.threshold)? {
-            sse.div(self.numerator, weight)?
-        } else {
-            self.default
-        };
-        let mut x = X87::new(self.fcw);
-        x.fld(value)?;
-        X87::ok(x87::abi::ld_const(&mut x.0, x87::Const::Ln2 as u32))?;
-        x.fxch(1)?;
-        x.unary(x87::abi::unary_op::YL2X)?;
-        x.fmul_m(self.log_scale)?;
-        Ok([value, x.fst_m32()?])
-    }
-}
-
-/// Signed bitmap frame converted by the instance texture rebinding loop.
-pub fn bitmap_frame(frame: i32, mxcsr: u32) -> Result<u32, Error> {
-    Sse { mxcsr }.int(frame)
-}
 
 /// A record's polygon stipple change around the emitter (0x4d640,
 /// 0x4d720). `enter` selects the per-record fade. Leaving restores one.
@@ -154,7 +94,7 @@ pub const CACHED_FADE: u32 = 0x004b_8494;
 
 /// The render records (`0x004ba138`, `0x20` bytes each): a record's fade
 /// byte is at `+0x1a`.
-pub const RENDER_RECORDS: u32 = 0x004b_a138;
+pub const RENDER_RECORDS: u32 = guest_layout::global::RENDER_RECORDS.base;
 pub const RENDER_RECORD_SIZE: u32 = 0x20;
 pub const RECORD_FADE: u32 = 0x1a;
 

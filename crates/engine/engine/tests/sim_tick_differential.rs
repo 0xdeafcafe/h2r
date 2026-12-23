@@ -168,10 +168,7 @@ fn driver_calls() -> (Vec<Seen>, u32, FakeGuest) {
     let f = move |cx: entry::Cx| -> EntryFuture { Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &sim_tick::Rows::TESTS)) };
     let regs = Regs { esp: STACK, ..Default::default() };
     let record = STACK - sim_tick::RECORD_SIZE;
-    let callee = |c: &entry::GuestCall, _: &mut dyn GuestMemory| {
-        Regs::default()
-    };
-    let run = entry::testing::run(&f, g, regs, callee);
+    let run = entry::testing::run(&f, g, regs, |_, _| Regs::default());
     assert_eq!(run.result, Ok(entry::Ret::new(0, 0)));
     let norm = |v: u32| if v == record { RECORD } else { v };
     let seen = run
@@ -683,15 +680,6 @@ mod players {
         (seed >> (target.wrapping_mul(2654435761) >> 27)) & 1
     }
 
-    /// The graph lookup and selector leaves write through their pointers.
-    fn clip_write(target: u32, answer: u32, arg: impl Fn(usize) -> u32) -> Option<(u32, u32)> {
-        match target {
-            0x1dbc80 => Some((arg(1), if answer != 0 { 0x0001_ffff } else { u32::MAX })),
-            0x1cb3b0 => Some((answer, arg(0))),
-            _ => None,
-        }
-    }
-
     struct Rng(u32);
     impl Rng {
         fn next(&mut self) -> u32 {
@@ -705,7 +693,6 @@ mod players {
         }
     }
 
-    const OBJECTS_AT: u32 = 0x0062_0000;
     fn handle(k: u32) -> u32 {
         (0x8000 + k) << 16 | k
     }
@@ -743,13 +730,7 @@ mod players {
             f,
             g,
             Regs { esp: STACK, ecx, ..Default::default() },
-            |c, memory| {
-                let eax = if c.target == 0x1cb3b0 { c.esi.unwrap() } else { answer(seed, c.target) };
-                if let Some((address, clip)) = clip_write(c.target, eax, |n| c.args[n]) {
-                    memory.set_u32(address, clip).unwrap();
-                }
-                Regs { eax, ..Default::default() }
-            },
+            |c, _| Regs { eax: answer(seed, c.target), ..Default::default() },
         );
         assert!(run.result.is_ok(), "{why}: {:?}", run.result);
         let ours: Vec<Vec<u32>> = run
@@ -799,10 +780,7 @@ mod players {
                         _ => cpu.gpr[7],
                     };
                     lifted_calls.push(shape(l, &reg, &w));
-                    let eax = if target == 0x1cb3b0 { cpu.gpr[6] } else { answer(seed, target) };
-                    if let Some((address, clip)) = clip_write(target, eax, w) {
-                        put(mem, address, &clip.to_le_bytes());
-                    }
+                    let eax = answer(seed, target);
                     cpu.eip = mem.read_u32(sp).unwrap();
                     cpu.gpr[4] = sp + 4 + l.3;
                     cpu.gpr[0] = eax;
@@ -897,45 +875,74 @@ mod players {
         }
     }
 
-    /// The first-person slot refresh `0x167e86`: what it calls. The unit
-    /// test `cd660` inside the seat id, the graph, node and transform
-    /// lookups and the manager's initialiser, bind and track lookup are Rust
-    /// on our side and run lifted on the other; what the manager still calls
-    /// is listed by address.
-    pub const SLOT: [Leaf; 16] = [
-        Leaf(0x1cd070, "ac", 5, 20),
-        // What the slot events (`166992`, `16e5e0`, `1776e0`, Rust in `players_phases::events`) call.
-        Leaf(0x126360, "b", 0, 0),
-        Leaf(0x178360, "ac", 4, 16),
-        Leaf(0x16ba40, "ad", 0, 0),
-        Leaf(0x12cc10, "acd", 0, 0),
-        Leaf(0x16ea60, "a", 1, 4),
-        Leaf(0x16e950, "a", 1, 4),
-        Leaf(0x12dcb0, "s", 0, 0),
-        Leaf(0x16e770, "ac", 0, 0),
-        Leaf(0x16e890, "d", 0, 0),
-        Leaf(0x16e8f0, "d", 0, 0),
-        Leaf(0x16e7b0, "d", 1, 4),
-        Leaf(0x16e820, "a", 1, 4),
-        Leaf(0x1dbc80, "a", 8, 32),
-        Leaf(0x1cb3b0, "is", 1, 4),
-        Leaf(0x1daea0, "d", 1, 4),
-    ];
+    /// Give graph 0x55 a wildcard mode, class and weapon type with sorted
+    /// overlay names for the bind and three tracks. The alternate graph
+    /// remains empty so the same sweep covers a miss.
+    fn seed_refresh_tracks(mem: &mut FlatMemory) {
+        let w = |m: &mut FlatMemory, at: u32, v: u32| put(m, at, &v.to_le_bytes());
+        let graph = mem.read_u32(0x0074_0000 + 16 * 0x55 + 8).unwrap();
+        let (mode, class, weapon, tracks, animations) = (0x7b0000, 0x7b0020, 0x7b0040, 0x7b0080, 0x7b0100);
+        for (block, row) in [(graph + 0x34, mode), (mode + 4, class), (class + 4, weapon)] {
+            w(mem, block, 1);
+            w(mem, block + 4, row);
+            w(mem, row, 0x0300_00d9);
+        }
+        let names = [0x0800_0061, 0x0a00_0069, 0x0e00_00de, 0x1200_0068];
+        w(mem, weapon + 0xc, names.len() as u32);
+        w(mem, weapon + 0x10, tracks);
+        w(mem, graph + 0x2c, names.len() as u32);
+        w(mem, graph + 0x30, animations);
+        for (i, name) in names.into_iter().enumerate() {
+            let i = i as u32;
+            w(mem, tracks + 8 * i, name);
+            w(mem, tracks + 8 * i + 4, i << 16 | 0xffff);
+            w(mem, animations + 0x6c * i + 0x14, 30);
+            w(mem, animations + 0x6c * i + 0x30, u32::MAX);
+        }
+    }
 
+    /// Exercise a complete bind as well as the random worlds where a
+    /// missing unit, weapon or representation can end the lookup early.
+    fn equip_refresh_weapon(mem: &mut FlatMemory, user: u32, slot: u32) {
+        let block = FP_BLOCK + user * 0x20cc;
+        let unit = 0x0073_0000;
+        let weapon = unit + 2 * 0x400;
+        let definition = 0x0075_2000;
+        let model = 0x0076_0200;
+        put(mem, unit + 0x212 + slot, &[0]);
+        for (at, word) in [
+            (block + 4, handle(0)), (block + 8, 0),
+            (0x0071_0138, 1), (0x0071_1004, 2),
+            (unit + 0x218, handle(2)), (weapon, 2),
+            (definition + 0x2a8, 1), (model + 4, 2), (model + 0xc, 0x55),
+            // Both the hands and weapon model map to one named graph node.
+            (definition + 0x48, 1), (0x007a_0800, mem.read_u32(0x0077_0000).unwrap()),
+        ] {
+            put(mem, at, &word.to_le_bytes());
+        }
+    }
+
+    /// Refresh (0x167e86) and finish call the same graph and transition
+    /// leaves. Both sides execute the clip resolvers and manager install.
     #[test]
     fn first_person_slot_refresh_matches_lifted() {
         let Some(ram) = image_ram() else { return };
         let mut r = Rng(0x2468_ace1);
         let (mut calls, mut deep) = (0, 0);
-        for case in 0..1500 {
+        const RANDOM_CASES: usize = 1500;
+        for case in 0..RANDOM_CASES + 128 {
             let mut mem = ram.clone();
             first_person_world(&mut mem, &mut r);
+            seed_refresh_tracks(&mut mem);
             let (user, slot) = (r.next() % 4, r.next() % 2);
+            if case >= RANDOM_CASES {
+                equip_refresh_weapon(&mut mem, user, slot);
+            }
             let seed = r.next();
             let why = format!("case {case}: user {user} slot {slot} seed {seed:#x}");
             let n = compare_args(
                 fp::REFRESH,
-                &SLOT,
+                &FINISH,
                 seed,
                 &[user, slot],
                 0,
@@ -1214,8 +1221,6 @@ mod players {
     /// [`compare_args`] for the finish: its leaves also answer in `xmm0` and
     /// `st(0)`, and the lifted body runs under the tick's x87 control word.
     fn compare_finish(seed: u32, user: u32, slot: Option<u32>, mem: &mut FlatMemory, why: &str) -> (usize, Vec<u32>) {
-        // FINISH includes the refresh calls. Stubbing the clip resolvers
-        // from SLOT here would skip their actual preload on the lifted side.
         let leaves: Vec<&Leaf> = FINISH.iter().chain(POSE.iter()).collect();
         let get = |t: u32| leaves.iter().copied().find(|l| l.0 == t);
         // Distinct nonzero results expose a missing timer or previous

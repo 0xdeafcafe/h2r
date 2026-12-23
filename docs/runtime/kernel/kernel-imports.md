@@ -12,14 +12,14 @@ ordinal. No game bytes, keys or executable contents are reproduced.
 `./target/release/h2 info` reports the thunk table at `0x00411520`.
 Ordinals were read from its 152 nonzero 32-bit entries with the import bit
 masked off; the next entry is zero. Names were matched by slot address to
-`scripts/ghidra --json symbol list --limit 0 --filter "source=IMPORTED"`
+the imported-symbol list of the reference Ghidra project
 and checked against the public [Cxbx ordinal table][ordinals]. In this
 Ghidra project, `EXTERNAL:00000001` through `EXTERNAL:00000098` are synthetic
 external IDs, **not kernel ordinals**: external ID 1 names
 `MmPersistContiguousMemory`, ordinal 178. The slot addresses, rather than
 external IDs, tie the sources together.
 
-For every slot, `scripts/ghidra --json x-ref to <slot> --limit 0` supplied
+For every slot, the reference project supplied the incoming
 references. Each function reference instruction was decoded with
 `./target/release/h2 disasm disc/default.xbe <from-address> 1`.
 The function table gives **C/J/R**: direct thunk `call` sites / thunk tail

@@ -3,10 +3,9 @@
 //! the inner view clocks through `hooks::render_rows`.
 //! See docs/live/sim-bench/notes/gameplay-budget.md for the guest measurements.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
-use guest_layout::points::{self, Point};
+use guest_layout::points;
 use timeline::phase::{self, Phase};
 
 use hooks::{BuildError, Builder, Feature, Manifest};
@@ -24,55 +23,12 @@ pub enum Stage {
     Views = 2,
     /// `render_game_view`: one view's setup and UI composition.
     GameView = 3,
-    /// `render_scene_passes`: the pass sequence, except dynamic lights.
-    ScenePasses = 4,
-    /// `render_light_passes`: one dynamic light.
-    LightPasses = 5,
-    /// `0x00044550`, a layer draw, except what follows.
-    LayerDraw = 6,
-    /// Its setup call `0x00016b10`.
-    LayerSetup = 7,
-    /// `0x0003bc30`'s own code and the entry handlers it calls, except
-    /// what follows.
-    LayerEntries = 8,
-    /// `0x0003bab0`: building (and ordering) the layer's entries.
-    LayerBuild = 9,
-    /// Geometry submission `0x00041040`, wherever it is called.
-    Geometry = 10,
-    /// A shader parameter's evaluation `0x0001b230`, inside the render
-    /// front-end only, except what follows.
-    Parameter = 11,
-    /// A tag function's evaluation `0x0013b390`, inside the render front-end.
-    Function = 12,
-    /// The CRT `fmod` `0x00373b6a`, inside the render front-end.
-    Fmod = 13,
-    /// A texture binding's source `0x00019530`, inside the render front-end.
-    TextureSource = 14,
-    /// An animated bitmap's frame `0x000143c0`, inside the render front-end.
-    BitmapFrame = 15,
 }
 
-pub const STAGES: usize = 16;
+pub const STAGES: usize = Stage::ALL.len();
 
 impl Stage {
-    pub const ALL: [Stage; STAGES] = [
-        Stage::Frame,
-        Stage::GameViews,
-        Stage::Views,
-        Stage::GameView,
-        Stage::ScenePasses,
-        Stage::LightPasses,
-        Stage::LayerDraw,
-        Stage::LayerSetup,
-        Stage::LayerEntries,
-        Stage::LayerBuild,
-        Stage::Geometry,
-        Stage::Parameter,
-        Stage::Function,
-        Stage::Fmod,
-        Stage::TextureSource,
-        Stage::BitmapFrame,
-    ];
+    pub const ALL: [Stage; 4] = [Stage::Frame, Stage::GameViews, Stage::Views, Stage::GameView];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -80,52 +36,6 @@ impl Stage {
             Stage::GameViews => "game_views",
             Stage::Views => "views",
             Stage::GameView => "game_view",
-            Stage::ScenePasses => "scene_passes",
-            Stage::LightPasses => "light_passes",
-            Stage::LayerDraw => "layer_draw",
-            Stage::LayerSetup => "layer_setup",
-            Stage::LayerEntries => "layer_entries",
-            Stage::LayerBuild => "layer_build",
-            Stage::Geometry => "geometry",
-            Stage::Parameter => "parameter",
-            Stage::Function => "function",
-            Stage::Fmod => "fmod",
-            Stage::TextureSource => "texture_source",
-            Stage::BitmapFrame => "bitmap_frame",
-        }
-    }
-
-    /// Helpers the rest of the game calls too: timed only when they run
-    /// inside the render front-end (another stage is open).
-    pub fn nested_only(self) -> bool {
-        matches!(
-            self,
-            Stage::Parameter
-                | Stage::Function
-                | Stage::Fmod
-                | Stage::TextureSource
-                | Stage::BitmapFrame
-        )
-    }
-
-    pub fn point(self) -> &'static Point {
-        match self {
-            Stage::Frame => &points::RENDER_FRAME,
-            Stage::GameViews => &points::RENDER_GAME_VIEWS,
-            Stage::Views => &points::RENDER_VIEWS,
-            Stage::GameView => &points::RENDER_GAME_VIEW,
-            Stage::ScenePasses => &points::RENDER_SCENE_PASSES,
-            Stage::LightPasses => &points::RENDER_LIGHT_PASSES,
-            Stage::LayerDraw => &points::LAYER_DRAW,
-            Stage::LayerSetup => &points::LAYER_SETUP,
-            Stage::LayerEntries => &points::LAYER_ENTRIES,
-            Stage::LayerBuild => &points::LAYER_BUILD,
-            Stage::Geometry => &points::GEOMETRY_SUBMIT,
-            Stage::Parameter => &points::SHADER_PARAMETER,
-            Stage::Function => &points::FUNCTION_EVALUATE,
-            Stage::Fmod => &points::CRT_FMOD,
-            Stage::TextureSource => &points::TEXTURE_SOURCE,
-            Stage::BitmapFrame => &points::BITMAP_FRAME,
         }
     }
 }
@@ -156,7 +66,7 @@ impl Now {
     }
 }
 
-/// Exclusive time of one stage or call site.
+/// Exclusive time of one stage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Time {
     pub guest: u64,
@@ -183,71 +93,7 @@ impl Time {
     }
 }
 
-/// One call site in `render_scene_passes`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Site {
-    pub target: u32,
-    pub time: Time,
-    pub calls: u64,
-}
-
-/// `render_scene_passes`' extent: return addresses in here are its calls.
-pub const SCENE_PASSES_END: u32 = 0x0002_c336;
-
-/// The functions `render_scene_passes` calls (all direct calls, read with
-/// `h2 disasm`; docs/engine/engine/render-loop.md).
-pub const SCENE_CALLEES: [u32; 37] = [
-    0x0001_3450,
-    0x0001_3630,
-    0x0001_3870,
-    0x0001_4b60,
-    0x0001_4bc0,
-    0x0001_5370,
-    0x0001_5680,
-    0x0001_e370,
-    0x0002_0770,
-    0x0002_5d50,
-    0x0002_5dc0,
-    0x0002_89e0,
-    0x0002_afa0,
-    0x0002_c340,
-    0x0002_c370,
-    0x0002_dd30,
-    0x0003_35e0,
-    0x0003_1c80,
-    0x0003_6b50,
-    0x0003_ba90,
-    0x0003_c3c0,
-    0x0003_ede0,
-    0x0003_fdf0,
-    0x0004_04b0,
-    0x0004_0870,
-    0x0004_0e90,
-    0x0004_2b20,
-    0x0004_4370,
-    0x0004_4550,
-    0x0004_45d0,
-    0x000c_3e90,
-    0x000c_bd50,
-    0x0014_ddc0,
-    0x0014_de70,
-    0x0015_5760,
-    0x0015_95d0,
-    0x0015_9610,
-];
-
-/// Whether `ret` (a callee's return address) is a call in
-/// `render_scene_passes`.
-pub fn in_scene_passes(ret: u32) -> bool {
-    ret > points::RENDER_SCENE_PASSES.base && ret <= SCENE_PASSES_END
-}
-
-/// The stage whose call sites `ret` is one of, if any.
-pub fn site_stage(ret: u32) -> Option<Stage> {
-    in_scene_passes(ret).then_some(Stage::ScenePasses)
-}
-
-/// Time and calls per stage, and per scene-pass call site.
+/// Exclusive time and calls per observed stage.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Totals {
     /// Outermost frames left (`render_frame_and_present` returned).
@@ -255,45 +101,16 @@ pub struct Totals {
     /// Exclusive time per [`Stage`].
     pub time: [Time; STAGES],
     pub calls: [u64; STAGES],
-    /// By return address.
-    pub sites: BTreeMap<u32, Site>,
-    /// Calls to a scene callee from anywhere else.
-    pub foreign: u64,
-    /// Layer draws (`0x00044550`) by layer, inclusive.
-    pub layers: BTreeMap<u32, Layer>,
-}
-
-/// One layer's draws in a frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Layer {
-    /// Everything inside its `0x00044550` calls.
-    pub time: Time,
-    /// `0x00044550` calls.
-    pub draws: u64,
-    /// Entries `0x0003bab0` built for it.
-    pub entries: u64,
 }
 
 impl Totals {
     /// All stages: the render front-end's guest time.
     pub fn render_ns(&self) -> u64 {
-        self.time.iter().map(|t| t.guest).sum::<u64>()
-            + self.sites.values().map(|s| s.time.guest).sum::<u64>()
+        self.time.iter().map(|t| t.guest).sum()
     }
     /// D3D entries called from the render front-end.
     pub fn d3d_ns(&self) -> u64 {
-        self.time.iter().map(|t| t.d3d).sum::<u64>()
-            + self.sites.values().map(|s| s.time.d3d).sum::<u64>()
-    }
-    /// A stage with its call sites folded in (`scene_passes` as a whole).
-    pub fn stage_with_sites(&self, st: Stage) -> Time {
-        let mut t = self.time[st as usize];
-        for (ret, s) in &self.sites {
-            if site_stage(*ret) == Some(st) {
-                t.add(s.time);
-            }
-        }
-        t
+        self.time.iter().map(|t| t.d3d).sum()
     }
 
     fn add(&mut self, o: &Totals) {
@@ -304,44 +121,9 @@ impl Totals {
         for (a, b) in self.calls.iter_mut().zip(o.calls) {
             *a += b;
         }
-        for (k, v) in &o.sites {
-            let s = self.sites.entry(*k).or_default();
-            s.target = v.target;
-            s.time.add(v.time);
-            s.calls += v.calls;
-        }
-        self.foreign += o.foreign;
-        for (k, v) in &o.layers {
-            let l = self.layers.entry(*k).or_default();
-            l.time.add(v.time);
-            l.draws += v.draws;
-            l.entries += v.entries;
-        }
     }
 
-    /// Layers by time, one per line:
-    /// `layer 1: 6.25 ms (guest 3.34 d3d 2.90) 1.0 draws 812.0 entries`.
-    pub fn layer_lines(&self) -> Vec<String> {
-        let n = self.frames.max(1) as f64;
-        let ms = |ns: u64| ns as f64 / 1e6 / n;
-        let mut v: Vec<(&u32, &Layer)> = self.layers.iter().collect();
-        v.sort_by(|a, b| b.1.time.total().cmp(&a.1.time.total()).then(a.0.cmp(b.0)));
-        v.into_iter()
-            .map(|(k, l)| {
-                format!(
-                    "layer {}: {:.2} ms (guest {:.2} d3d {:.2}) {:.1} draws {:.1} entries",
-                    *k as i32,
-                    ms(l.time.total()),
-                    ms(l.time.guest),
-                    ms(l.time.d3d),
-                    l.draws as f64 / n,
-                    l.entries as f64 / n
-                )
-            })
-            .collect()
-    }
-
-    /// The log line: ms and calls per frame, scene passes with their calls.
+    /// The log line in milliseconds and calls per frame.
     pub fn line(&self) -> String {
         let n = self.frames.max(1) as f64;
         let ms = |ns: u64| ns as f64 / 1e6 / n;
@@ -356,7 +138,7 @@ impl Totals {
             s += &format!(
                 "{plus} {} {:.2}",
                 st.label(),
-                ms(self.stage_with_sites(*st).total())
+                ms(self.time[*st as usize].total())
             );
         }
         s += "; calls/frame";
@@ -365,73 +147,19 @@ impl Totals {
         }
         s += "; d3d calls/frame";
         for st in Stage::ALL {
-            let c = self.stage_with_sites(st).d3d_calls;
+            let c = self.time[st as usize].d3d_calls;
             if c != 0 {
                 s += &format!(" {} {:.1}", st.label(), c as f64 / n);
             }
         }
-        s += &format!("; foreign {:.0}", self.foreign as f64 / n);
         s
     }
-
-    /// The `top` scene-pass call sites by ms/frame, one per line:
-    /// `site 0x0002c06a -> 0x0002c370 3.21 ms (guest 2.90 d3d 0.31) 1.0 calls 12.0 d3d calls`.
-    pub fn top_sites(&self, top: usize) -> Vec<String> {
-        self.sites_of(Stage::ScenePasses, top)
-    }
-
-    fn sites_of(&self, stage: Stage, top: usize) -> Vec<String> {
-        let n = self.frames.max(1) as f64;
-        let ms = |ns: u64| ns as f64 / 1e6 / n;
-        let mut v: Vec<(&u32, &Site)> = self
-            .sites
-            .iter()
-            .filter(|(ret, _)| site_stage(**ret) == Some(stage))
-            .collect();
-        v.sort_by(|a, b| b.1.time.total().cmp(&a.1.time.total()).then(a.0.cmp(b.0)));
-        let own = self.time[stage as usize];
-        let mut out: Vec<String> = v
-            .into_iter()
-            .take(top)
-            .map(|(site, s)| {
-                format!(
-                    "site {:#010x} -> {:#010x} {:.2} ms (guest {:.2} d3d {:.2}) {:.1} calls {:.1} d3d calls",
-                    site - 5,
-                    s.target,
-                    ms(s.time.total()),
-                    ms(s.time.guest),
-                    ms(s.time.d3d),
-                    s.calls as f64 / n,
-                    s.time.d3d_calls as f64 / n
-                )
-            })
-            .collect();
-        out.push(format!(
-            "{} own code {:.2} ms (guest {:.2} d3d {:.2}) {:.1} d3d calls",
-            stage.label(),
-            ms(own.total()),
-            ms(own.guest),
-            ms(own.d3d),
-            own.d3d_calls as f64 / n
-        ));
-        out
-    }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Entry {
-    stage: Stage,
-    /// The scene-pass call being timed, by return address.
-    site: Option<u32>,
-}
-
-/// Exclusive time per stage and call site from clocks that only move while
-/// the render front-end runs. Pure: the tests drive the clock.
+/// Only the innermost open stage accrues time.
 #[derive(Debug, Default)]
 pub struct StageClock {
-    stack: Vec<Entry>,
-    /// Open layer draws: the layer and the clocks at entry.
-    layers: Vec<(u32, Now)>,
+    stack: Vec<Stage>,
     mark: Now,
     /// Since the last [`take`](Self::take).
     acc: Totals,
@@ -439,82 +167,30 @@ pub struct StageClock {
 
 impl StageClock {
     fn charge_top(&mut self, now: Now) {
-        let d = Time::since(now, self.mark);
-        if let Some(top) = self.stack.last() {
-            match top.site {
-                Some(site) => self.acc.sites.entry(site).or_default().time.add(d),
-                None => self.acc.time[top.stage as usize].add(d),
-            }
+        if let Some(&stage) = self.stack.last() {
+            self.acc.time[stage as usize].add(Time::since(now, self.mark));
         }
         self.mark = now;
     }
 
     pub fn enter(&mut self, stage: Stage, now: Now) {
-        if stage.nested_only() && self.stack.is_empty() {
-            return;
-        }
         self.charge_top(now);
-        self.stack.push(Entry { stage, site: None });
+        self.stack.push(stage);
         self.acc.calls[stage as usize] += 1;
     }
 
-    /// A scene callee was entered, returning to `ret`. Counted as a call
-    /// site when `ret` is in the scene passes and that stage is running.
-    pub fn call(&mut self, target: u32, ret: u32, now: Now) {
-        let top = self.stack.last().map(|e| e.stage);
-        if top.is_none() || site_stage(ret) != top {
-            if !self.stack.is_empty() {
-                self.acc.foreign += 1;
-            }
-            return;
-        }
-        self.charge_top(now);
-        if let Some(e) = self.stack.last_mut() {
-            e.site = Some(ret);
-        }
-        let s = self.acc.sites.entry(ret).or_default();
-        s.target = target;
-        s.calls += 1;
-    }
-
-    /// Leaves `stage`. A stage left without being entered is ignored; one
-    /// whose inner stages never returned (a guest fault unwound them) takes
-    /// them off the stack too. Returns true when the stack is now empty.
+    /// A guest fault may unwind nested stages without their exit callbacks.
+    /// Ignore an unmatched exit. Return true when the stack is empty.
     pub fn leave(&mut self, stage: Stage, now: Now) -> bool {
-        if !self.stack.iter().any(|e| e.stage == stage) {
+        let Some(index) = self.stack.iter().rposition(|&open| open == stage) else {
             return self.stack.is_empty();
-        }
+        };
         self.charge_top(now);
-        while let Some(e) = self.stack.pop() {
-            if e.stage == stage {
-                break;
-            }
-        }
+        self.stack.truncate(index);
         if stage == Stage::Frame || self.stack.is_empty() {
             self.acc.frames += 1;
-            self.layers.clear();
         }
         self.stack.is_empty()
-    }
-
-    /// A layer draw of `layer` began (after its stage was entered).
-    pub fn layer_enter(&mut self, layer: u32, now: Now) {
-        self.layers.push((layer, now));
-    }
-
-    /// The innermost layer draw ended.
-    pub fn layer_leave(&mut self, now: Now) {
-        if let Some((layer, at)) = self.layers.pop() {
-            let l = self.acc.layers.entry(layer).or_default();
-            l.time.add(Time::since(now, at));
-            l.draws += 1;
-        }
-    }
-
-    /// The innermost layer draw built `n` entries.
-    pub fn entries(&mut self, n: u32) {
-        let layer = self.layers.last().map_or(u32::MAX, |l| l.0);
-        self.acc.layers.entry(layer).or_default().entries += n as u64;
     }
 
     pub fn depth(&self) -> usize {
@@ -551,21 +227,6 @@ impl Default for RenderTiming {
     fn default() -> Self {
         Self::new()
     }
-}
-
-
-
-/// How many call sites the log lists.
-pub const TOP_SITES: usize = 15;
-
-/// [`TOP_SITES`], or `H2_RENDER_TIMING_SITES=<n>` (every one of the scene
-/// passes' 98 with 98: a site out of the top, such as
-/// `render_screen_effects`' `-> 0x00013870`).
-fn top_sites_listed() -> usize {
-    static N: OnceLock<usize> = OnceLock::new();
-    *N.get_or_init(|| {
-        std::env::var("H2_RENDER_TIMING_SITES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(TOP_SITES)
-    })
 }
 
 impl RenderTiming {
@@ -654,7 +315,10 @@ impl Feature for RenderTiming {
                 }
             }).optional();
         }
-        for stage in [Stage::Frame, Stage::GameViews] {
+        for (stage, point) in [
+            (Stage::Frame, &points::RENDER_FRAME),
+            (Stage::GameViews, &points::RENDER_GAME_VIEWS),
+        ] {
             let (clock, state) = (Arc::clone(&self.clock), Arc::clone(&self.state));
             // The frame's clock reads sit outside the scope, where the scope
             // clocks stand still, so the stages add up to the phases.
@@ -695,11 +359,11 @@ impl Feature for RenderTiming {
                     None => {}
                 }
             };
-            let h = b.raw().observe_before(stage.point(), stage.label(), enter);
+            let h = b.raw().observe_before(point, stage.label(), enter);
             if stage != Stage::Frame {
                 h.optional();
             }
-            let h = b.raw().observe_after(stage.point(), stage.label(), leave);
+            let h = b.raw().observe_after(point, stage.label(), leave);
             if stage != Stage::Frame {
                 h.optional();
             }
@@ -727,30 +391,14 @@ fn log(s: &mut State, every: Option<u64>) {
     s.last_log_ns = now;
     let w = std::mem::take(&mut s.window);
     logging::debug!(target: "render_timing", "{}", w.line());
-    for l in w.top_sites(top_sites_listed()) {
-        logging::debug!(target: "render_timing", "  {l}");
-    }
-    for l in w.layer_lines() {
-        logging::debug!(target: "render_timing", "  {l}");
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn tm(guest: u64, d3d: u64) -> Time {
-        Time {
-            guest,
-            d3d,
-            d3d_calls: 0,
-        }
-    }
     fn g(t: u64) -> Now {
         Now::new(t, 0)
-    }
-    fn guest(t: &Totals) -> Vec<u64> {
-        t.time.iter().map(|t| t.guest).collect()
     }
 
     #[test]
@@ -762,102 +410,17 @@ mod tests {
         for v in 0..2u64 {
             let t = 110 + v * 100;
             c.enter(Stage::GameView, g(t)); // views 7, then 10
-            c.enter(Stage::ScenePasses, g(t + 5)); // game_view 5
-            for l in 0..3u64 {
-                c.enter(Stage::LightPasses, g(t + 10 + l * 20)); // scene 5, then 10, 10
-                assert!(!c.leave(Stage::LightPasses, g(t + 20 + l * 20))); // light 10
-            }
-            c.leave(Stage::ScenePasses, g(t + 70)); // scene + 10
-            c.leave(Stage::GameView, g(t + 90)); // game_view + 20
+            assert!(!c.leave(Stage::GameView, g(t + 90)));
         }
         c.leave(Stage::Views, g(300)); // views + 0 (after 210 + 90)
         c.leave(Stage::GameViews, g(301)); // game_views + 1
         assert!(c.leave(Stage::Frame, g(310))); // frame + 9
         let t = c.take();
         assert_eq!(t.frames, 1);
-        assert_eq!(guest(&t)[..6], [10, 3, 17, 50, 70, 60]);
+        assert_eq!(t.time.map(|t| t.guest), [10, 3, 17, 180]);
         assert_eq!(t.render_ns(), 210, "the stages are the whole render time");
-        assert_eq!(t.calls[..6], [1, 1, 1, 2, 2, 6]);
+        assert_eq!(t.calls, [1, 1, 1, 2]);
         assert_eq!(c.take(), Totals::default());
-    }
-
-    #[test]
-    fn scene_pass_calls_split_the_scene_passes_by_site() {
-        let base = points::RENDER_SCENE_PASSES.base;
-        let (a, b) = (base + 0x3f, base + 0x36e); // two return addresses
-        let mut c = StageClock::default();
-        c.enter(Stage::Frame, Now::new(0, 0));
-        c.enter(Stage::ScenePasses, Now::new(1, 0)); // frame 1
-        c.call(0x0004_4370, a, Now::new(3, 0)); // scene own 2
-        // Inside site a: a call to a scene callee from elsewhere.
-        c.call(0x0001_5370, 0x0001_0000, Now::new(4, 1));
-        c.call(0x0003_1c80, b, Now::new(10, 4)); // site a: guest 7 d3d 4
-        c.enter(Stage::LightPasses, Now::new(12, 4)); // site b: guest 2
-        c.leave(Stage::LightPasses, Now::new(20, 9)); // light: guest 8 d3d 5
-        c.leave(Stage::ScenePasses, Now::new(21, 9)); // site b: guest 1
-        assert!(c.leave(Stage::Frame, Now::new(22, 9))); // frame 1
-        let t = c.take();
-        assert_eq!(
-            t.sites[&a],
-            Site {
-                target: 0x0004_4370,
-                time: tm(7, 4),
-                calls: 1
-            }
-        );
-        assert_eq!(
-            t.sites[&b],
-            Site {
-                target: 0x0003_1c80,
-                time: tm(3, 0),
-                calls: 1
-            }
-        );
-        assert_eq!(t.time[Stage::ScenePasses as usize], tm(2, 0));
-        assert_eq!(t.time[Stage::LightPasses as usize], tm(8, 5));
-        assert_eq!(t.foreign, 1);
-        assert_eq!(
-            t.render_ns(),
-            22,
-            "stages and sites are the whole guest time"
-        );
-        assert_eq!(t.d3d_ns(), 9);
-        assert_eq!(t.stage_with_sites(Stage::ScenePasses), tm(12, 4));
-        let top = t.top_sites(15);
-        assert_eq!(top.len(), 3);
-        assert!(
-            top[0].starts_with(&format!("site {:#010x} -> 0x00044370 0.00 ms", a - 5)),
-            "{top:?}"
-        );
-        assert!(top[2].starts_with("scene_passes own code"), "{top:?}");
-    }
-
-    #[test]
-    fn helpers_are_timed_only_inside_the_render_front_end() {
-        let mut c = StageClock::default();
-        // The simulation's fmod: no frame open, nothing counted.
-        c.enter(Stage::Fmod, g(0));
-        assert_eq!(c.depth(), 0);
-        assert!(c.leave(Stage::Fmod, g(5)));
-        c.enter(Stage::Frame, g(10));
-        c.enter(Stage::LayerEntries, g(11)); // frame 1
-        c.enter(Stage::Parameter, g(12)); // entries 1
-        c.enter(Stage::Fmod, g(13)); // parameter 1
-        c.leave(Stage::Fmod, g(17)); // fmod 4
-        c.enter(Stage::Function, g(18)); // parameter 1
-        c.leave(Stage::Function, g(20)); // function 2
-        c.leave(Stage::Parameter, g(21)); // parameter 1
-        c.leave(Stage::LayerEntries, g(22)); // entries 1
-        assert!(c.leave(Stage::Frame, g(23))); // frame 1
-        let t = c.take();
-        assert_eq!(t.frames, 1);
-        let time = |s: Stage| t.time[s as usize].guest;
-        assert_eq!(time(Stage::Fmod), 4);
-        assert_eq!(time(Stage::Function), 2);
-        assert_eq!(time(Stage::Parameter), 3);
-        assert_eq!(time(Stage::LayerEntries), 2);
-        assert_eq!(t.calls[Stage::Fmod as usize], 1);
-        assert_eq!(t.render_ns(), 13);
     }
 
     #[test]
@@ -884,7 +447,7 @@ mod tests {
         assert!(!c.leave(Stage::Views, g(10)));
         assert_eq!(c.depth(), 1);
         // An exit with no entry (collection started inside it) is ignored.
-        assert!(!c.leave(Stage::ScenePasses, g(11)));
+        assert!(!c.leave(Stage::GameView, g(11)));
         assert!(c.leave(Stage::Frame, g(12)));
         let t = c.take();
         assert_eq!(t.time[Stage::GameView as usize].guest, 8);
@@ -893,82 +456,25 @@ mod tests {
     }
 
     #[test]
-    fn layers_are_timed_inclusively_with_their_entries() {
-        let base = points::RENDER_SCENE_PASSES.base;
+    fn the_line_reports_only_the_observed_stages() {
         let mut c = StageClock::default();
-        c.enter(Stage::Frame, Now::new(0, 0));
-        c.enter(Stage::ScenePasses, Now::new(0, 0));
-        c.call(0x0004_4550, base + 0x205, Now::new(1, 0));
-        c.enter(Stage::LayerDraw, Now::new(2, 0)); // site 1
-        c.layer_enter(1, Now::new(2, 0));
-        c.enter(Stage::LayerSetup, Now::new(3, 0)); // layer_draw 1
-        c.leave(Stage::LayerSetup, Now::new(4, 1)); // setup 1 + 1
-        c.enter(Stage::LayerEntries, Now::new(5, 1)); // layer_draw 1
-        c.enter(Stage::LayerBuild, Now::new(6, 1)); // entries 1
-        c.entries(40);
-        c.leave(Stage::LayerBuild, Now::new(9, 1)); // build 3
-        c.enter(Stage::Parameter, Now::new(10, 1)); // entries 1
-        c.leave(Stage::Parameter, Now::new(11, 3)); // parameter 1 + 2
-        c.enter(Stage::Geometry, Now::new(12, 3)); // entries 1
-        c.leave(Stage::Geometry, Now::new(14, 8)); // geometry 2 + 5
-        c.leave(Stage::LayerEntries, Now::new(15, 8)); // entries 1
-        c.layer_leave(Now::new(16, 8));
-        c.leave(Stage::LayerDraw, Now::new(16, 8)); // layer_draw 1
-        c.leave(Stage::ScenePasses, Now::new(16, 8));
-        assert!(c.leave(Stage::Frame, Now::new(16, 8)));
-        let t = c.take();
-        let l = t.layers[&1];
-        assert_eq!(l.time, tm(14, 8));
-        assert_eq!((l.draws, l.entries), (1, 40));
-        let time = |s: Stage| t.time[s as usize];
-        assert_eq!(time(Stage::LayerDraw), tm(3, 0));
-        assert_eq!(time(Stage::LayerSetup), tm(1, 1));
-        assert_eq!(time(Stage::LayerEntries), tm(4, 0));
-        assert_eq!(time(Stage::LayerBuild), tm(3, 0));
-        assert_eq!(time(Stage::Parameter), tm(1, 2));
-        assert_eq!(time(Stage::Geometry), tm(2, 5));
-        assert_eq!(t.sites[&(base + 0x205)].time, tm(1, 0));
-        assert_eq!(t.render_ns(), 16);
+        c.enter(Stage::Frame, g(0));
+        c.enter(Stage::GameViews, g(1_000_000));
+        c.enter(Stage::Views, g(3_000_000));
+        c.enter(Stage::GameView, g(6_000_000));
+        let end = Now::with_calls(10_000_000, 500_000, 7);
+        c.leave(Stage::GameView, end);
+        c.leave(Stage::Views, end);
+        c.leave(Stage::GameViews, end);
+        c.leave(Stage::Frame, end);
+        let frame = c.take();
+        let mut window = Totals::default();
+        window.add(&frame);
+        window.add(&frame);
+        assert_eq!(window.d3d_ns(), 1_000_000);
         assert_eq!(
-            t.layer_lines(),
-            ["layer 1: 0.00 ms (guest 0.00 d3d 0.00) 1.0 draws 40.0 entries"]
-        );
-    }
-
-    #[test]
-    fn the_line_names_every_stage() {
-        let ms = |guest: u64, d3d: u64| tm(guest * 500_000, d3d * 500_000);
-        let t = Totals {
-            frames: 2,
-            time: [
-                ms(2, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(4, 0),
-                ms(56, 4),
-                Time {
-                    d3d_calls: 600,
-                    ..ms(12, 2)
-                },
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-                ms(0, 0),
-            ],
-            calls: [2, 2, 2, 2, 2, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-            sites: BTreeMap::new(),
-            foreign: 300,
-            layers: BTreeMap::new(),
-        };
-        assert_eq!(
-            t.line(),
-            "2 frames; ms/frame render 18.50 d3d 1.50 = frame 0.50 + game_views 0.00 + views 0.00 + game_view 1.00 + scene_passes 15.00 + light_passes 3.50 + layer_draw 0.00 + layer_setup 0.00 + layer_entries 0.00 + layer_build 0.00 + geometry 0.00 + parameter 0.00 + function 0.00 + fmod 0.00 + texture_source 0.00 + bitmap_frame 0.00; calls/frame game_views 1.0 views 1.0 game_view 1.0 scene_passes 1.0 light_passes 12.0 layer_draw 0.0 layer_setup 0.0 layer_entries 0.0 layer_build 0.0 geometry 0.0 parameter 0.0 function 0.0 fmod 0.0 texture_source 0.0 bitmap_frame 0.0; d3d calls/frame light_passes 300.0; foreign 150"
+            window.line(),
+            "2 frames; ms/frame render 10.00 d3d 0.50 = frame 1.00 + game_views 2.00 + views 3.00 + game_view 4.50; calls/frame game_views 1.0 views 1.0 game_view 1.0; d3d calls/frame game_view 7.0"
         );
     }
 }

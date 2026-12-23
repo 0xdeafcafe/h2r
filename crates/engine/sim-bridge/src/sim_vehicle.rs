@@ -3,7 +3,7 @@
 //! callouts"; slice K4 of docs/engine/sim-world/sim-world-design.md), with the pose
 //! channels `f0760` and `f06e0` ([`pose`]) and the vehicle physics types
 //! `f1cd0` and `f1f80` with the contact solver `2056e0`
-//! (`sim_objects::vehicle_physics::{f1cd0, f1f80, solve}`, which the
+//! (`sim_objects::vehicle_physics::{human_tank, human_jeep, solve}`, which the
 //! update's kernels also call directly). The solver calls the contact
 //! forces kernel `vehicle_physics::forces` directly, so its callees
 //! (`crate::sim_vehicle_forces::GUEST_CALLS`) are this row's too.
@@ -276,50 +276,50 @@ pub const GUEST_CALLS: &[u32] = &[
     B1C4B00,
     NODE_MATRIX,
     MOVER_APPLY,
-    vehicle_contact_sound::addr::ITERATOR,
-    vehicle_contact_sound::addr::SHAPE,
-    vehicle_contact_sound::addr::PROBE,
-    vehicle_contact_sound::addr::QUANTISE,
-    vehicle_contact_sound::addr::SOUND,
+    vehicle_contact_sound::callee::NEXT_CONTACT,
+    vehicle_contact_sound::callee::SHAPE_TEST,
+    vehicle_contact_sound::callee::GROUND_PROBE,
+    vehicle_contact_sound::callee::QUANTISE,
+    vehicle_contact_sound::callee::PLAY_SOUND,
     ROOT_VELOCITY,
-    vehicle_gather::addr::ROW_PREPARE,
-    vehicle_gather::addr::ROW_VALUE,
-    vehicle_gather::addr::NORMALIZE,
-    vehicle_gather::addr::ROW_FINISH,
-    vehicle_gather::addr::ROW_PLACE,
-    vehicle_physics::f1cd0::addr::ENGINE_LOAD,
-    vehicle_physics::f1cd0::addr::ENGINE,
-    vehicle_physics::f1cd0::addr::GEAR_POWER,
-    vehicle_physics::f1cd0::addr::FRACTION,
-    vehicle_physics::f1cd0::addr::CONTACTS,
-    vehicle_physics::f1cd0::addr::AFTER,
-    vehicle_physics::f1cd0::addr::FMOD,
-    vehicle_physics::f1f80::addr::BEFORE,
-    vehicle_physics::f1f80::addr::MATRIX,
-    vehicle_physics::f1f80::addr::COMPOSE,
-    vehicle_physics::f2360::addr::UNIT_SCALE,
-    vehicle_physics::f2360::addr::INVERT,
-    vehicle_physics::f2360::addr::MULTIPLY,
-    vehicle_physics::f2360::addr::TRACE,
-    vehicle_physics::f2360::addr::ORIENT,
-    vehicle_physics::f4800::addr::TRICK_START,
-    vehicle_physics::f4800::addr::A9120,
-    vehicle_physics::f4800::addr::TRICK_STEP,
-    vehicle_physics::f4800::addr::DIFFERENCE,
-    vehicle_physics::f4800::addr::TIMER_TEST,
-    vehicle_physics::f4800::addr::FRACTION,
-    vehicle_physics::f4800::addr::PRODUCT,
-    vehicle_physics::solve::addr::PRODUCT,
-    vehicle_physics::solve::addr::TRANSPOSE,
-    vehicle_physics::solve::addr::IMPULSE,
-    vehicle_effects::addr::MARKERS,
-    vehicle_effects::addr::SWEEP,
-    vehicle_effects::addr::CONE,
-    vehicle_effects::addr::FACE,
-    vehicle_effects::addr::CHAIN_POINT,
-    vehicle_effects::addr::SPAWN,
-    impact::addr::EFFECT_HANDLES,
-    impact::addr::LEAF,
+    vehicle_gather::callee::ROW_PREPARE,
+    vehicle_gather::callee::ROW_VALUE,
+    vehicle_gather::callee::NORMALIZE,
+    vehicle_gather::callee::ROW_FINISH,
+    vehicle_gather::callee::ROW_PLACE,
+    vehicle_physics::human_tank::callee::ENGINE_LOAD,
+    vehicle_physics::human_tank::callee::ENGINE_GEARS,
+    vehicle_physics::human_tank::callee::GEAR_POWER,
+    vehicle_physics::human_tank::callee::SOLVER_FRACTION,
+    vehicle_physics::human_tank::callee::CONTACT_SUMMARY,
+    vehicle_physics::human_tank::callee::AFTER_STEP,
+    vehicle_physics::human_tank::callee::FMOD,
+    vehicle_physics::human_jeep::callee::PRE_STEP,
+    vehicle_physics::human_jeep::callee::QUATERNION_TO_MATRIX,
+    vehicle_physics::human_jeep::callee::MATRIX_MULTIPLY,
+    vehicle_physics::human_plane::callee::IMPORT_FRACTION,
+    vehicle_physics::human_plane::callee::MATRIX_INVERT,
+    vehicle_physics::human_plane::callee::MATRIX_MULTIPLY,
+    vehicle_physics::human_plane::callee::MATRIX_TO_QUATERNION,
+    vehicle_physics::human_plane::callee::QUATERNION_TO_AXIS_ANGLE,
+    vehicle_physics::alien_fighter::callee::TRICK_START,
+    vehicle_physics::alien_fighter::callee::TRICK_STARTED,
+    vehicle_physics::alien_fighter::callee::TRICK_STEP,
+    vehicle_physics::alien_fighter::callee::ACCELERATION_TOWARD,
+    vehicle_physics::alien_fighter::callee::TRICK_TEST,
+    vehicle_physics::alien_fighter::callee::TRICK_FRACTION,
+    vehicle_physics::alien_fighter::callee::MATRIX_PRODUCT,
+    vehicle_physics::solve::callee::MATRIX_PRODUCT,
+    vehicle_physics::solve::callee::MATRIX_TRANSPOSE,
+    vehicle_physics::solve::callee::APPLY_IMPULSE,
+    vehicle_effects::callee::FIND_MARKERS,
+    vehicle_effects::callee::SWEEP,
+    vehicle_effects::callee::CONE,
+    vehicle_effects::callee::NORMALISE,
+    vehicle_effects::callee::CHAIN_POINT,
+    vehicle_effects::callee::SPAWN,
+    impact::callee::EFFECT_HANDLES,
+    impact::callee::LEAF,
     OBJECT_LOOP,
     EFFECT_UPDATE,
     EFFECT_DESTROY,
@@ -362,7 +362,7 @@ pub(crate) fn effect_chain(
     normal: [f32; 3],
 ) -> ([[u32; 3]; 3], GuestCall) {
     let words = [position, forward, normal].map(|v| v.map(f32::to_bits));
-    let call = GuestCall::new(vehicle_effects::addr::CHAIN_POINT).eax(chain).ecx(vectors).edx(vectors + 12).args([vectors + 24]);
+    let call = GuestCall::new(vehicle_effects::callee::CHAIN_POINT).eax(chain).ecx(vectors).edx(vectors + 12).args([vectors + 24]);
     (words, call)
 }
 
@@ -498,11 +498,11 @@ impl VehicleCalls {
     /// over the object's location `+28`, the point raised by `[47f05c]`):
     /// `None` when it finds none. `scratch` holds the point and the word.
     async fn surface_material(&mut self, body: &mut ObjectRecord, location: u32, position: [f32; 3], scratch: u32) -> Option<u32> {
-        let lift = self.f32_at(impact::addr::K_LIFT);
+        let lift = self.f32_at(impact::global::K_LIFT);
         let raised = [position[0], position[1], position[2] + lift];
         self.put(scratch, &raised.map(f32::to_bits));
         self.put(scratch + 0x10, &[u32::from(u16::MAX)]);
-        let call = GuestCall::new(impact::addr::LEAF).ecx(location).edi(scratch).args([scratch + 0x10]);
+        let call = GuestCall::new(impact::callee::LEAF).ecx(location).edi(scratch).args([scratch + 0x10]);
         let hit = self.on(body, "step material leaf 11c120", call).await.eax & 0xff != 0;
         let word = self.u32_at(scratch + 0x10) & 0xffff;
         (hit && word != u32::from(u16::MAX)).then_some(word)
@@ -563,7 +563,7 @@ impl VehicleCalls {
         let outs = at + CONTACT_OUTS;
         self.put(at + CONTACT_POSITION, &position.map(f32::to_bits));
         self.put(outs, &[NONE; 4]);
-        let call = GuestCall::new(impact::addr::EFFECT_HANDLES).ebx(foot).args([
+        let call = GuestCall::new(impact::callee::EFFECT_HANDLES).ebx(foot).args([
             0,
             at + CONTACT_POSITION,
             own,
@@ -633,7 +633,7 @@ impl VehicleCalls {
             d[0x15] = 0xff80_8080;
             d[0x16] = 0xff80_8080;
             self.put(descriptor, &d);
-            let call = GuestCall::new(vehicle_effects::addr::SPAWN).args([descriptor]);
+            let call = GuestCall::new(vehicle_effects::callee::SPAWN).args([descriptor]);
             c.effects[slot] = self.off("step contact effect 175fa0", call).await.eax;
         }
     }
@@ -1020,24 +1020,24 @@ impl VehicleHost for VehicleCalls {
             0xf007f => {
                 let entry = push(&*self, &[buffer]);
                 let mut rt = Rt::new(&self.cx, entry);
-                vehicle_physics::f1cd0::f1cd0(&mut rt, entry, object, buffer).await;
+                vehicle_physics::human_tank::human_tank(&mut rt, entry, object, buffer).await;
             }
             0xf0090 => {
                 let entry = push(&*self, &[object, buffer]);
                 let mut rt = Rt::new(&self.cx, entry);
-                vehicle_physics::f1f80::f1f80(&mut rt, entry, object, buffer).await;
+                vehicle_physics::human_jeep::human_jeep(&mut rt, entry, object, buffer).await;
             }
             0xf00a0 => {
                 let mut rt = Rt::new(&self.cx, base);
-                vehicle_physics::f2360::f2360(&mut rt, base, object, buffer).await;
+                vehicle_physics::human_plane::human_plane(&mut rt, base, object, buffer).await;
             }
             0xf00b0 => {
                 let mut rt = Rt::new(&self.cx, base);
-                vehicle_physics::f3010::f3010(&mut rt, base, object, buffer, cell.to_bits()).await;
+                vehicle_physics::alien_scout::alien_scout(&mut rt, base, object, buffer, cell.to_bits()).await;
             }
             0xf00c5 => {
                 let mut rt = Rt::new(&self.cx, base);
-                vehicle_physics::f4800::f4800(&mut rt, base, object, buffer).await;
+                vehicle_physics::alien_fighter::alien_fighter(&mut rt, base, object, buffer).await;
             }
             0xf00d5 => {
                 let entry = base.wrapping_sub(0x18);
@@ -1137,7 +1137,7 @@ impl VehicleHost for VehicleCalls {
             forward: body.field(ObjectCore::FORWARD),
             up: body.field(ObjectCore::UP),
         };
-        // Body `+348` bit 4: boosting (`f2360` scales its speeds by it).
+        // Body `+348` bit 4: boosting (the human plane `f2360` scales its speeds by it).
         let boosting = body.part_field(sim_objects::vehicle::VehiclePart::STATE) >> 4 & 1 != 0;
         // The pilot's lift input (`body +1b8`, the third axis `ef070` reads)
         // and the root's height, for a behaviour that holds a rise target.
@@ -1199,9 +1199,9 @@ impl VehicleHost for VehicleCalls {
         if tag == NONE {
             return;
         }
-        let call = GuestCall::new(vehicle_contact_sound::addr::SOUND)
-            .eax(self.u32_at(vehicle_contact_sound::addr::SOUND_EAX))
-            .ecx(self.u32_at(vehicle_contact_sound::addr::SOUND_ECX))
+        let call = GuestCall::new(vehicle_contact_sound::callee::PLAY_SOUND)
+            .eax(self.u32_at(vehicle_contact_sound::global::SOUND_EAX))
+            .ecx(self.u32_at(vehicle_contact_sound::global::SOUND_ECX))
             .ebx(tag)
             .edx(object)
             .args([object, NONE, scale.to_bits()]);
@@ -1373,7 +1373,7 @@ impl VehicleHost for VehicleCalls {
         d[0x15] = 0xff80_8080;
         d[0x16] = 0xff80_8080;
         self.put(descriptor, &d);
-        let call = GuestCall::new(vehicle_effects::addr::SPAWN).args([descriptor]);
+        let call = GuestCall::new(vehicle_effects::callee::SPAWN).args([descriptor]);
         self.on(body, "step effect 175fa0", call).await;
     }
 
@@ -1651,23 +1651,23 @@ pub async fn reset_entry(cx: Cx) -> EntryResult {
 }
 
 /// `f1cd0 (object: ebx; contacts: stack 0)`; `ret 4`: the kernel
-/// `vehicle_physics::f1cd0` over guest memory, its guest callees below its
+/// `vehicle_physics::human_tank` over guest memory, its guest callees below its
 /// frame.
 pub async fn tread_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let buffer = cx.arg(0)?;
     let mut rt = Rt::new(&cx, e.esp);
-    let eax = vehicle_physics::f1cd0::f1cd0(&mut rt, e.esp, e.ebx, buffer).await;
+    let eax = vehicle_physics::human_tank::human_tank(&mut rt, e.esp, e.ebx, buffer).await;
     Ok(Ret::new(eax, 4))
 }
 
 /// `f1f80 (object: stack 0, contacts: stack 1)`; `ret 8`: the kernel
-/// `vehicle_physics::f1f80`.
+/// `vehicle_physics::human_jeep`.
 pub async fn wheel_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let (object, buffer) = (cx.arg(0)?, cx.arg(1)?);
     let mut rt = Rt::new(&cx, e.esp);
-    let eax = vehicle_physics::f1f80::f1f80(&mut rt, e.esp, object, buffer).await;
+    let eax = vehicle_physics::human_jeep::human_jeep(&mut rt, e.esp, object, buffer).await;
     Ok(Ret::new(eax, 8))
 }
 

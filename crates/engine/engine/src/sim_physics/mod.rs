@@ -213,9 +213,9 @@ fn call_arg(c: &mut CpuAbi, g: &mut impl crate::sim_native::Memory, arg: u32, ta
 // A mapping can be an alias of another range of guest virtual addresses.
 // A bulk copy or a deferred store needs disjoint *physical* spans. A range
 // across page mappings qualifies when its physical pages run on
-// (`sim_native::plan::contiguous`); others take ordered accesses.
+// (`Guest::contiguous_physical`); others take ordered accesses.
 pub(crate) fn physical_span(g: &Guest, addr: u32, len: u32) -> Option<std::ops::Range<u32>> {
-    let start = crate::sim_native::plan::contiguous(g, addr, len as usize)?;
+    let start = g.contiguous_physical(addr, len as usize)?;
     Some(start..start.checked_add(len)?)
 }
 

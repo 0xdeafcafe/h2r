@@ -1407,7 +1407,7 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
     if parent != NONE {
         let parent_kind = l2::body_u8(cx, parent, 0xaa);
         if unit && parent_kind == 1 {
-            let container = x::ai::f1caa10(cx, parent).await;
+            let container = crate::top_tail::ai_get_root_vehicle(cx, parent);
             wr32(b, 0x3c, container);
             let seated = l2::body_u32(cx, parent, 0x24c) == object || kind == 0xf;
             wr8(b, 0x65, u8::from(seated));
@@ -1811,6 +1811,10 @@ pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
         a.set_o68c(reference);
         a.set_o684(0);
     }
+    if cx.game.inputs.cheats.medusa && medusa_strikes(cx, actor, reference) {
+        // Boxed: 1e2a00 reaches 1e1a00, whose behaviour and clump calls may come back here.
+        Box::pin(crate::actor_helpers::f1e2a00(cx, actor, false, 1)).await;
+    }
     if l2::prop_ref(cx.ai, reference).o18() != 1 || !flag {
         return;
     }
@@ -1826,6 +1830,24 @@ pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
     let v = [seen[0] - at[0], seen[1] - at[1], seen[2] - at[2]];
     f25ace0_in(cx, 3, reference, actor, Some(Direction::Local([v[0], v[1]]))).await;
 }
+
+/// The actor type the medusa cheat spares.
+const MEDUSA_SPARED_TYPE: i16 = 0xf;
+
+/// The medusa cheat's test, where the original's `25ae40` made it with the cheat on: the reference's
+/// prop is a hostile (`+0x23`) player's unit (`+0x25`, set by `1c9a00` for a unit with a player), its
+/// observation is not yet watched (`+0x5e`), and the actor is not of the type the cheat spares. Such an actor is killed (`1e2a00` unmarked and
+/// kept) and the function goes on as retail's does.
+fn medusa_strikes(cx: &AiCx, actor: Handle, reference: u32) -> bool {
+    let prop = l2::prop(cx.ai, l2::prop_ref(cx.ai, reference).prop());
+    prop.o25() != 0
+        && prop.o23() != 0
+        && rd8(f25d670(cx, reference).bytes(cx.ai), 0x5e) == 0
+        && cx.actor(actor).o4() != MEDUSA_SPARED_TYPE
+}
+
+#[cfg(test)]
+mod medusa_tests;
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `dx` a level): a reference below state 1 is first
 /// noticed (`25c230`) and the result is its track, none when it has none; any other is given a track

@@ -387,23 +387,17 @@ variants by group. The slim host build
 (`--profile host`) does not extract. The design is
 [asset-store.md](../../tools/workspace/asset-store.md), "Extraction on compile".
 
-## Ghidra
+## Zword
 
-Ghidra is a second opinion and a browser. The pipeline never depends on it
-at build time.
+[Zword](zword.md) provides a second function index and decompilation for
+the retail XBE. The game build works without it.
 
 ```sh
-scripts/setup-ghidra.sh     # Ghidra 12.1.4 + XboxDev XBE loader + ghidra-cli, into .tools/
-scripts/ghidra-export.sh    # import + analyse once, write disc/ghidra-functions.tsv
-cargo h2 analyze --against disc/ghidra-functions.tsv
-scripts/ghidra decompile <address>
+scripts/setup-zword.sh
+h2 zword build
+h2 analyze --against disc/zword/functions.tsv
+scripts/zword decompile 0x12000
 ```
-
-Ghidra is pinned to 12.1.4 because the XBE loader only loads on the
-version it was built for.
-
-`h2 ghidra build` imports the XBE and applies what the repository knows
-about it ([ghidra.md](ghidra.md)).
 
 ## CI
 

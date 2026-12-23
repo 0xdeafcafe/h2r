@@ -826,6 +826,64 @@ where
 }
 
 #[test]
+fn animation_marker_reads_only_the_first_matching_frame() {
+    // The header and event list both cross the guest address boundary.
+    let clip = layout::JmadAnimations::at(0xffff_ffb0);
+    let check = |flag, count, events: &[(u32, u16)], expected| {
+        let header = [(0xffff_fffc, count), (0, 0xffff_fffc)];
+        let mut header = header.into_iter();
+        let mut events = events.iter().copied();
+        let result = read_animation_marker(clip, flag, |at| {
+            let (addr, value) = events.next().unwrap();
+            assert_eq!(at, addr);
+            value
+        }, |at| {
+            let (addr, value) = header.next().unwrap();
+            assert_eq!(at, addr);
+            value
+        });
+        assert_eq!(result, expected);
+        assert!(header.next().is_none() && events.next().is_none());
+    };
+    check(true, 3, &[(0xffff_fffc, 1), (0, 0), (2, 0xfffe)], -2);
+    check(false, 2, &[(0xffff_fffc, 1), (0xffff_fffe, 17)], 17);
+    check(false, 1, &[(0xffff_fffc, 0)], -1);
+    check(true, 0, &[], -1);
+    check(true, u32::MAX, &[], -1);
+}
+
+/// A full image would hide extra loads of the other sound or an unused
+/// count. Supply only the reads the original makes, in instruction order.
+#[test]
+fn zoom_sound_reads_only_the_selected_fields() {
+    fn check(armed: bool, out: bool, reads: &[(u32, u32)], sound: u32, levels: i32) {
+        let next = std::cell::Cell::new(0);
+        let read = |addr| {
+            let i = next.get();
+            let (expected, value) = reads[i];
+            assert_eq!(addr, expected, "read {i}");
+            next.set(i + 1);
+            value
+        };
+        let weapon = armed.then(|| layout::Weap::at(0x1000));
+        let result = read_zoom_sound(weapon, out, |at| read(at) as u16, read);
+        assert_eq!(result, ZoomSound { sound: Datum(sound), levels });
+        assert_eq!(next.get(), reads.len());
+    }
+
+    // The second count supplies the scale. Zoom out needs only the gate.
+    check(true, false, &[(0x11fe, 2), (0x1270, 7), (0x11fe, 4)], 7, 4);
+    check(true, true, &[(0x11fe, 1), (0x1278, 8)], 8, 0);
+    // Signed nonpositive weapon counts fall through to the binoculars.
+    let globals = (points::GLOBALS_TAG.base, 0x2000);
+    let player = (0x2134, 0x3000);
+    for count in [0, 0xffff] {
+        check(true, false, &[(0x11fe, count), globals, player, (0x30c8, 9), (0x30b8, 3)], 9, 3);
+    }
+    check(false, true, &[globals, player, (0x30d0, u32::MAX)], u32::MAX, 0);
+}
+
+#[test]
 fn the_typed_state_update_matches_c58f0() {
     // `c85c0` (the idle test) is typed inside the update and lifted in the
     // original: it runs inline there, its callouts the same.

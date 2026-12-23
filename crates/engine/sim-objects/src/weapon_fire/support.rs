@@ -19,14 +19,52 @@
 //! centre at `-34`, `-30`, `-2c`; the velocity at `-1c`, `-18`, `-14`; the
 //! angular vector at `0`, `+4`, `-4` (a, b, c below).
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::Obje;
 
-use super::{NONE, addr};
+use super::{NONE, callee};
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
 
-/// The mover table's pointer.
-pub const MOVERS: u32 = 0x0051_07f0;
+/// The guest globals the support velocity reads.
+pub mod global {
+    /// The mover table's pointer.
+    pub const MOVERS: u32 = 0x0051_07f0;
+}
+
+use global::*;
+
+/// The mover count in the table.
+const COUNT: Off<i32> = Off::new(0x1d80);
+/// The support ids of the movers, a dword each.
+const IDS: Off<[u32; 32]> = Off::new(0x1d00);
+/// The movers' first record; a record is [`Mover::SIZE`] bytes.
+const RECORDS: u32 = 0;
+
+guest_layout::layout! {
+    /// A mover record in the table.
+    pub struct Mover: 0xe8 {
+        /// The centre the object's position is taken relative to.
+        CENTRE centre @ 0x0c: [f32; 3],
+        /// The velocity the support adds.
+        VELOCITY velocity @ 0x24: [f32; 3],
+        /// The angular vector `[c, a, b]`.
+        ANGULAR angular @ 0x3c: [f32; 3],
+        /// Whether the record is active.
+        ACTIVE active @ 0xe5: u8,
+    }
+}
+
+/// A vector in guest memory.
+const VECTOR: Off<[f32; 3]> = Off::new(0);
+/// [`ObjectCore::PHYSICS_FLAGS`] bits that give the root a support record.
+const SUPPORTED_A: u8 = 1 << 1;
+const SUPPORTED_B: u8 = 1 << 2;
+/// [`Obje::FLAGS`] bit 7 of the id's definition, which the flag byte asks
+/// for.
+const ID_FLAG: u16 = 1 << 7;
 
 /// `109e00`. `frame` is the entry's `esp`: the position's out vector is the
 /// 12 bytes at `frame - 0xc`, and the guest call goes below the frame's
@@ -37,7 +75,7 @@ pub async fn support_velocity<H: Callout>(h: &mut H, frame: u32, object: u32, ou
         let mut o = object;
         loop {
             root = o;
-            let parent = h.read_u32(h.body(Datum(o)).wrapping_add(0x14));
+            let parent = h.field(h.body(Datum(o)), ObjectCore::PARENT).0;
             if parent == NONE {
                 break;
             }
@@ -45,13 +83,13 @@ pub async fn support_velocity<H: Callout>(h: &mut H, frame: u32, object: u32, ou
         }
     }
     let rb = h.body(Datum(root));
-    let flags = h.read_u16(rb.wrapping_add(0xc0)) as u8;
-    if flags & 2 == 0 && (flags >> 2) & 1 == 0 {
+    let flags = h.field(rb, ObjectCore::PHYSICS_FLAGS);
+    if flags & SUPPORTED_A == 0 && flags & SUPPORTED_B == 0 {
         return false;
     }
-    let key = h.read_u32(rb.wrapping_add(0xb8));
+    let key = h.field(rb, ObjectCore::WOKEN_BY).0;
     let table = h.read_u32(MOVERS);
-    let mut count = h.read_u32(table.wrapping_add(0x1d80)) as i32;
+    let mut count = h.field(table, COUNT);
     if count <= 0 {
         return false;
     }
@@ -59,22 +97,21 @@ pub async fn support_velocity<H: Callout>(h: &mut H, frame: u32, object: u32, ou
     let mut found = false;
     let mut i = 0u32;
     while (i as i32) < count {
-        let skip = h.read_u32(table.wrapping_add(0x1d00).wrapping_add(4 * i)) != key || {
+        let skip = h.element(table, IDS, i) != key || {
             // The flag byte asks for the id's definition flag.
             flag != 0 && {
-                let d = h.definition(h.read_u32(h.body(Datum(key))));
-                h.read_u8(d.wrapping_add(2)) >> 7 == 0
+                let d = h.definition(h.field(h.body(Datum(key)), ObjectCore::DEFINITION).0);
+                h.field(d, Obje::FLAGS) & ID_FLAG == 0
             }
         };
-        let record = table.wrapping_add(0x40).wrapping_add(i.wrapping_mul(0xe8));
-        if !skip && h.read_u8(record.wrapping_add(0xa5)) != 0 {
-            h.call("support velocity world position b9dd0", GuestCall::new(addr::WORLD_POSITION).eax(object).esi(position)).await;
-            let at = |d: i32| record.wrapping_add(d as u32);
-            let (x, y, z) = (h.f32_at(position), h.f32_at(position.wrapping_add(4)), h.f32_at(position.wrapping_add(8)));
-            let dy = y - h.f32_at(at(-0x30));
-            let dx = x - h.f32_at(at(-0x34));
-            let dz = z - h.f32_at(at(-0x2c));
-            let (a, b, c) = (h.f32_at(at(0)), h.f32_at(at(4)), h.f32_at(at(-4)));
+        let record = table.wrapping_add(RECORDS).wrapping_add(i.wrapping_mul(Mover::SIZE));
+        if !skip && h.field(record, Mover::ACTIVE) != 0 {
+            h.call("support velocity world position b9dd0", GuestCall::new(callee::WORLD_POSITION).eax(object).esi(position)).await;
+            let [x, y, z] = h.field(position, VECTOR);
+            let dy = y - h.element(record, Mover::CENTRE, 1);
+            let dx = x - h.element(record, Mover::CENTRE, 0);
+            let dz = z - h.element(record, Mover::CENTRE, 2);
+            let (a, b, c) = (h.element(record, Mover::ANGULAR, 1), h.element(record, Mover::ANGULAR, 2), h.element(record, Mover::ANGULAR, 0));
             let t4 = a * dx;
             let x0 = dx * b;
             let y2 = dy * c;
@@ -84,18 +121,18 @@ pub async fn support_velocity<H: Callout>(h: &mut H, frame: u32, object: u32, ou
             let x0 = x0 - z4;
             let t4 = a * dz;
             let t4 = t4 - y1;
-            h.put_f32(out.wrapping_add(4), x0);
-            h.put_f32(out.wrapping_add(8), y2);
-            h.put_f32(out, t4);
-            let vx = h.f32_at(at(-0x1c)) + t4;
-            h.put_f32(out, vx);
-            let vy = h.f32_at(at(-0x18)) + x0;
-            h.put_f32(out.wrapping_add(4), vy);
-            let vz = h.f32_at(at(-0x14)) + y2;
-            h.put_f32(out.wrapping_add(8), vz);
+            h.set_element(out, VECTOR, 1, x0);
+            h.set_element(out, VECTOR, 2, y2);
+            h.set_element(out, VECTOR, 0, t4);
+            let vx = h.element(record, Mover::VELOCITY, 0) + t4;
+            h.set_element(out, VECTOR, 0, vx);
+            let vy = h.element(record, Mover::VELOCITY, 1) + x0;
+            h.set_element(out, VECTOR, 1, vy);
+            let vz = h.element(record, Mover::VELOCITY, 2) + y2;
+            h.set_element(out, VECTOR, 2, vz);
             found = true;
         }
-        count = h.read_u32(table.wrapping_add(0x1d80)) as i32;
+        count = h.field(table, COUNT);
         i += 1;
     }
     found

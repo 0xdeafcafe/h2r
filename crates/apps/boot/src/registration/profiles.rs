@@ -92,8 +92,8 @@ const VOICE_TRANSFORMS: emit::pruned::GapAudit = emit::pruned::GapAudit {
 };
 
 /// One hook (or tick or render row) of the boot plans, with where the
-/// feature's code declared it: what `h2 ghidra export` writes as a guest
-/// address's Rust owner (docs/apps/cli/ghidra.md).
+/// feature's code declared it: what `h2 zword export` writes as a guest
+/// address's Rust owner (docs/apps/cli/zword.md).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HookRow {
     pub addr: u32,

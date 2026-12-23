@@ -625,7 +625,8 @@ pub fn split_crate(m: &str) -> &'static str {
         "core"
     } else if m.starts_with("h1_") {
         "h1"
-    } else if matches!(m, "superbounce_font" | "bounce_model" | "superbounce_options" | "pogo_loadout") {
+    } else if matches!(m, "superbounce_font" | "bounce_model" | "superbounce_options" | "pogo_loadout" | "pogo_camera_tag") {
+        // Map activation and live tag writes belong to core, including camera settings.
         "core"
     } else if m.starts_with("superbounce_") || m.starts_with("pogo") {
         "superbounce"

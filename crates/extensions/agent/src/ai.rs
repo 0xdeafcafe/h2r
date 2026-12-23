@@ -187,6 +187,7 @@ fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault>
         };
         let mut row = json!({
             "datum": format!("{:08x}", handle.raw()),
+            "active": a.active(m)? != 0,
             "unit": unit.map(|unit| ObjectId { kind: Kind::Actor, key: unit.raw() }.to_string()),
             "character": character.map(|character| format!("{:08x}", character.raw())),
             "team": a.team(m)?,
@@ -376,6 +377,39 @@ mod tests {
         assert!(turn.get("point").is_none());
         m.put_u32(actor.addr + 0x858, id.raw() ^ 0x10000);
         assert!(active_command(&m, actor).unwrap().is_null());
+    }
+
+    #[test]
+    fn each_actor_reports_the_active_byte_the_iterators_gate_on() {
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<Actor>(&mut m, 0x10000, 4);
+        let (_, a) = fake::push(&mut m, &pool);
+        let (_, b) = fake::push(&mut m, &pool);
+        let (_, c) = fake::push(&mut m, &pool);
+        m.put_u32(ACTORS.base, pool.array.addr)
+            .put_u32(ACTIVE_BSP, 0)
+            .put_u32(PROP_REFS, 0)
+            .put_u8(a.addr + 9, 1)
+            .put_u8(b.addr + 9, 0)
+            .put_u8(c.addr + 9, 2);
+        // An invalid behaviour depth (4) keeps the snapshot off the behaviour
+        // name table, which this guest does not map.
+        for actor in [a, b, c] {
+            m.put_u16(actor.addr + 0x190, 4);
+        }
+        let active = |m: &FakeGuest| -> Vec<Value> {
+            snapshot(m, false).unwrap().iter().map(|row| row["active"].clone()).collect()
+        };
+        // Any non-zero byte is active, as the iterator tests it.
+        assert_eq!(active(&m), [json!(true), json!(false), json!(true)]);
+        // The bytes either side of it are other flags (`updating` is +6,
+        // `o8` +8, `oa` +0xa): they do not change the answer.
+        m.put_u8(b.addr + 8, 1).put_u8(b.addr + 0xa, 1).put_u8(b.addr + 6, 1);
+        m.put_u8(a.addr + 8, 0).put_u8(a.addr + 0xa, 0);
+        assert_eq!(active(&m), [json!(true), json!(false), json!(true)]);
+        // The teardown clears it, and the row follows without a new actor.
+        m.put_u8(a.addr + 9, 0);
+        assert_eq!(active(&m), [json!(false), json!(false), json!(true)]);
     }
 
     #[test]

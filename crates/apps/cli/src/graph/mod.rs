@@ -74,6 +74,7 @@ static HELP: Help = Help {
             &[
                 ("--no-symbols", "skip naming library functions"),
                 ("--symbols-db <DIR>", "the library symbol database (default: the repo's)"),
+                ("--names <FILE>", "supply image-bound starts and labels (as for h2 zword build)"),
                 ("--no-locations", "skip the per-function call sites"),
             ],
         ),
@@ -102,6 +103,7 @@ struct Args {
     min_sessions: Option<u64>,
     image: Option<PathBuf>,
     symbols_db: Option<PathBuf>,
+    names: Option<PathBuf>,
     depth: Option<u32>,
     limit: Option<usize>,
     span: Option<u32>,
@@ -132,6 +134,7 @@ fn parse(args: Vec<String>) -> Result<Args> {
             "--min-sessions" => a.min_sessions = Some(num(it.next(), "--min-sessions")?),
             "--image" => a.image = Some(it.next().context("--image needs an xbe or iso")?.into()),
             "--symbols-db" => a.symbols_db = Some(it.next().context("--symbols-db needs a directory")?.into()),
+            "--names" => a.names = Some(it.next().context("--names needs a file")?.into()),
             "--depth" => a.depth = Some(num(it.next(), "--depth")?),
             "--limit" => a.limit = Some(num(it.next(), "--limit")?),
             "--span" => a.span = Some(num(it.next(), "--span")?),
@@ -166,6 +169,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let a = parse(it.collect())?;
     if cmd == "build" {
         return run_build(&a);
+    }
+    if a.names.is_some() {
+        bail!("--names is a graph build option");
     }
     let db = a.db.clone().unwrap_or_else(build::default_db);
     let mut m = Model::load(&db)?;
@@ -278,27 +284,32 @@ fn run_build(a: &Args) -> Result<()> {
     let path = PathBuf::from(a.pos.first().context("build needs an xbe or iso")?);
     let db = a.db.clone().unwrap_or_else(build::default_db);
     build::check_db_path(&db)?;
+    if let Some(names) = a.names.as_deref() {
+        cli_common::safe_out::guard_target(&db, Some(names))?;
+    }
     let repo = repo_root();
 
     let data = load_xbe(&path)?;
     let x = xbe::Xbe::parse(&data)?;
-    let analysis = analyze::analyze(&x)?;
+    let entries = crate::entry_names::Entries::read(&x, a.names.as_deref())?;
+    let analysis = entries.analyze(&x)?;
 
     // The knowledge export is the overlay's source: points, labels, plan
     // owners, library names, and the prune state of every function.
-    let mut k = crate::ghidra::export::collect_static(&repo);
+    let mut k = crate::zword::export::collect_static(&repo);
     let facts = boot::registration::plan_facts();
-    crate::ghidra::export::add_plan(&mut k, &facts, &boot::registration::host_answers());
-    crate::ghidra::export::add_image(&mut k, &x, &analysis, &facts.replaced);
+    crate::zword::export::add_plan(&mut k, &facts, &boot::registration::host_answers());
+    crate::zword::export::add_image(&mut k, &x, &analysis, &facts.replaced);
     if !a.no_symbols {
         let sdb = a.symbols_db.clone().unwrap_or_else(|| symbols::default_db_dir(&repo));
         match symbols::identify(&x, &sdb) {
-            Ok(r) => crate::ghidra::export::add_libraries(&mut k, &r),
+            Ok(r) => crate::zword::export::add_libraries(&mut k, &r),
             Err(e) => eprintln!("warning: library names skipped: {e} (scripts/setup-xbsymboldb.sh)"),
         }
     }
-    let consts = crate::ghidra::scan::scan_consts_in(&repo, "crates/engine/sim-bridge/src");
-    let overlay = build::overlay(&x, &k, &facts.replaced, &facts.feature_calls, &facts.tick_edges, &consts);
+    let consts = crate::zword::scan::scan_consts_in(&repo, "crates/engine/sim-bridge/src");
+    let mut overlay = build::overlay(&x, &k, &facts.replaced, &facts.feature_calls, &facts.tick_edges, &consts);
+    overlay.names.extend(entries.names.into_iter().filter(|(_, name)| !name.is_empty()));
     let mut m = build::from_analysis(&x, &analysis, &overlay);
     m.meta.insert("image".into(), path.display().to_string());
     if !a.no_locations {

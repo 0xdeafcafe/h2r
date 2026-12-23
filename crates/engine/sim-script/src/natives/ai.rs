@@ -3,7 +3,7 @@
 //! checked against its evaluator's disassembly (`h2 disasm`). The `cs_`
 //! family is another area's.
 use super::object::{Access, Width};
-use super::{Body, Host, HostResult, NONE, Spec, VOID, handle};
+use super::{Body, Host, HostResult, NONE, Spec, VOID, answer, handle};
 use hs::vm::Cell;
 
 /// What `0x00273f30` totals over the squads an AI reference names.
@@ -51,6 +51,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_5d70, "ai_vehicle_get", vehicle_get),
     Spec::new(0x002a_5db0, "ai_vehicle_get_from_starting_location", vehicle_from_start),
     Spec::new(0x002a_5cb0, "object_get_ai", object_get_ai),
+    Spec::new(0x002a_58a0, "ai_scripting_is_attacking", is_attacking),
 ];
 
 /// The actor word of an object body (`+0x12c`).
@@ -133,3 +134,9 @@ fn vehicle_from_start(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     Ok(Cell(h.ai_vehicle_from_start(handle(args, 0))?))
 }
 
+
+/// `0x002a58a0` (`ai_scripting_is_attacking`): retail answers false for any
+/// reference (`mov byte ptr [esp+4], 0`) without reading the AI.
+fn is_attacking(_: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    Ok(answer(false))
+}

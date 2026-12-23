@@ -93,7 +93,7 @@ On a wide map the seed is the `WideHit` J kept at the placement's address in the
 | Entry | Kind | Rust |
 |---|---|---|
 | `0x17ee20` `add_chain` | async | per link: `setup`, `frame_build_own`, gather, emit; AL 1 when a link's gather left a polygon |
-| `0x17d220` init | async | the record array (`sim_objects::pool_setup::make`: `0x100cc` bytes from `[[0x510c2c]]`, `0x16b5f0` at `0x400` records, the contiguous flag), the group block (`0x3c2c` arena bytes, fed to `0x163ba0`), then `0x43890` (`init.rs`) |
+| `0x17d220` init | async | the record array (`sim_objects::pool_setup::make`: `0x100cc` bytes from `[[0x510c2c]]`, `0x16b5f0` at `0x400` records, the contiguous flag), the group block (`0x3c2c` arena bytes and their size checksum, `guest_layout::game_state::allocate_record`, the size word kept in the scratch slot below the entry's `ESP`; the record array calls the guest allocator only when `[[0x510c2c]]`'s slot 0 is not the game-state one), then `0x43890` (`init.rs`) |
 | `0x17d690` update | async | `Decals::update`; the stamp step and the releases write the pool inside the step |
 | `0x17d520` flush | async | `Decals::flush` |
 | `0x17d710` cluster release | async | `Decals::release_permanent` |
@@ -139,7 +139,7 @@ The brief lists 19 globals the island touches that code outside it writes. The i
 | `0x510c80`, `0x510c84`, `0x510c88` | the hit position `DECAL_CREATE` left at its site 1 or 2, copied into each history entry | reads | guest; `DECAL_CREATE` is the only writer (`h2 graph touches`) | guest |
 | `0x46dd4c` | `DECAL_CREATE`'s site number, 0 to 3, copied into each history entry | reads | guest; `DECAL_CREATE` is the only writer | guest |
 | `0x485aa0` | the present counter's low word: each history entry's stamp, and the key that picks the entry to overwrite (the least stamp, `0x17f16c..0x17f1a4`) | reads | guest; written on the logical frame clock by `engine::render_loop::tick_writes` in every mode | guest |
-| `0x4e3b44` | tag table | reads | `sim-tags` views | static |
+| `0x4e3b44` | tag table | reads | `guest_layout::tags::tag_data_raw` reads the metadata pointer. `sim_tags::generated::layout` supplies the `Deca`, `Bitm`, sequence, sprite and image fields. | static |
 | `0x4e0344` | structure lightmap data | reads | `engine::sim_lightmap`'s store | static |
 | `0x4e6488` | texture cache frame stamp, compared with the image's `+0x70` | reads | guest; the cache stays lifted; render-paced, risk 4 | guest |
 | `0x407488`, `0x408648` | device words | read only by `DECAL_VERTEX_SPACE` | not read: `decal_pool` drops the device step | none |
@@ -230,7 +230,7 @@ crates/engine/sim-bridge/src/sim_decal_build/   the entry and hooks, the arena, 
 
 | Trait | Methods |
 |---|---|
-| `DecalWorld` (`&self`) | `tag_data(reference)`, `read_u8`, `read_u16`, `read_u32` (tag blocks); `bsp_surface`, `bsp_edge`, `bsp_vertex`, `plane`, `sphere_reaches`; `game_time`, `caller_words` |
+| `DecalWorld` (`&self`) | `decal_tag`, `bitmap`, `image_resident`, `surface`, `edge`, `vertex`, `plane`, `edge_count`, `flood_clusters`, `time`, `caller_words` |
 | `DecalShade` (`&self`) | `shade(placement)` |
 | `DecalSink` (`&mut self`) | `seed`, `set_seed`; `allocate`, `free`, `vertex_space`; `datum_new`, `datum_delete`, `record_read`, `record_write`, `record_set`, `link_bucket`; `history`, `set_history`, `count`, `set_count`, `set_owner`; `flood_clusters`, `texture_resident`, `colour_interpolate` |
 
@@ -398,12 +398,34 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 | 5 | The stamp is the present counter's absolute low word. Loading frames add to the counter outside gameplay, so two peers can enter the first tick with different words, and the history sits in the arena | `h2 sim diff` of two runs of one scenario with different load times; if the digests differ, the counter's start is `tick_writes`' to fix, not the builder's |
 | 6 | The unset byte `0x14ac60` reads can have been left by an island frame the port does not write (`record_new`, an earlier vertex's shade) | the arm needs a triangle with an out-of-range vertex index; it logs a gap. If a trace reaches it, the bridge writes that one byte as retail's frame would |
 
+## Decal allocation comparisons
+
+The `sim_decal_build` differentials compare a single link on a two-surface
+BSP, eviction from a full pool, and the lifecycle entries over seeded
+stores. The full-pool case evicts slot 0. Deletion lowers the scan cursor
+to that slot (`0x16baa4`), so the new block reuses it (`0x16b843`).
+
+The vertex-space stub stamps the selected block (`0x43a01`). The test
+checks the block’s slot and start unit against the stub and compares the
+entire watched range of six allocation records, including unused slots.
+
+## Cluster placement comparisons
+
+Placement `0x17d350` skips the cluster read for a solid leaf. For any
+other leaf it reads the guest word at `table + leaf * 8` before the next
+walk (`0x17d3c6`). The structure’s published leaf count does not bound
+this read. An unmapped word faults and `0xffff` leaves the decal unplaced.
+
+`the_cluster_placement_is_the_lifted_one` compares random stores and
+BSPs, including cluster words and unplaced sentinels beyond the published
+count. `the_unplace_is_the_lifted_one` compares unplace `0x17d440` over
+random stores and cluster tables.
+
 ## Not verified
 
-- Everything above is read from disassembly; no function has run under a differential.
-- `sim_decal_build` has not been booted, and its differentials have not run. They reach one link over a two-surface BSP with no matrix, an eviction from a full pool (`an_allocation_from_a_full_pool_evicts_as_the_lifted_island`), and the tick update, flush and map end over seeded stores (`the_lifecycle_entries_are_the_lifted_ones`). A unit test reaches the release of an allocation when emit's gather refuses the arena. Not reached: a chain, a flood that declines, the residency calls, the shade's lightmap path, and an eviction the locked test refuses.
-- `emit`, `pack_vertex_word`, the colour leaves, `surface_shade`, `lightmap_sample` and the store draw source have unit tests only; none has run against the lifted body.
-- The wide tests compare the wide run with the guest-BSP run only on synthetic BSPs (the two-square floor, the past-caps wall, random BSPs and portal graphs), not on a wide twin of a disc map, and no decal has landed on a wide twin in a game. The placement `0x17d350` and the unplace `0x17d440` have differentials against their lifted bodies (`the_cluster_placement_is_the_lifted_one`, `the_unplace_is_the_lifted_one`, on random stores, BSPs and cluster tables); they have not run. Past the leaf table's count retail reads the bytes after the table as a cluster word, the port leaves the record unclustered with a gap: the differential holds `0xffff` there, so it compares only inside the bound.
+- The single-link differential does not cover a chain, a flood that declines, the residency calls, the shade’s lightmap path or an eviction the locked test refuses. A unit test covers release when emit’s gather refuses the arena.
+- `surface_shade` and the store draw source have unit tests only.
+- The wide tests compare the wide run with the guest-BSP run on synthetic BSPs (the two-square floor, the past-caps wall, random BSPs and portal graphs). They do not cover a wide twin of a disc map in a game.
 - That `0x17d5e0` is driven by cluster activation: it is an address-taken callback (world-teardown.md row 37) whose body compares two cluster bit vectors; its driver was not read.
 - The meaning of stack 4 beyond its two uses, and `emit`'s use of it.
 - That the `0x5938`, `0x21dc`, `0x4040` and `0x1014` frames fit the reserve on every guest thread that reaches `DECAL_CREATE`; retail's stack held them.

@@ -127,7 +127,7 @@ Weapon fit (`0xcd7b0`), may-take (`0xcd6a0`), attachment (`0xcea70`) and the nei
 
 Placement collection (`0xbf380`) uses BL as a local pass flag, initialized on every active-mode path. Entry EBX is preserved, including across stack-argument pass callbacks. Its exception excludes EBX; the adjacent placement compaction and creation calls retain their genuine EDI and EAX inputs.
 
-Light cluster setup (`0x1cabc0`) also saves EBX, ESI and EDI, then writes each before its first call. Its three inputs are stack arguments. The regression checks this call and keeps EDI required for the CRC helper (`0x163ba0`), whose byte count the cluster setup supplies itself.
+The cluster table maker's lifted body (`0x1cabc0`) also saves EBX, ESI and EDI, then writes each before its first call; its three inputs are stack arguments. Rust makes the table (`guest_layout::game_state::cluster`) and calls the string formatter `0x11c9c0` (ESI, EDI) and the name maker `0x296270` (EAX, EBX) itself only for an allocator that is not the game-state one or an unmodelled format. The regression checks the body's allow-list entry, the formatter's own ESI and EDI, and the name maker's EAX and EBX as required.
 
 The device overlay held check (`0x1cb4c0`) reserves an output word with `push ecx`; the lookup (`0x1dd0b0`) fills that entire word on every return before it is read. ECX is scratch space here. Tests keep the animation block in ESI required and retain the finder, channel start and transition inputs.
 
@@ -140,6 +140,8 @@ Machine wake (`0x115b10`) and its pose helper (`0x20a9a0`) preserve entry EBX, u
 The aim cone flood (`0x14a6d0`) saves EDI but uses only DI after loading it from its local cluster queue. It makes no calls and preserves the unused high word. The exception excludes EDI while retaining the starting cluster in EDX and the real register arguments of adjacent cluster queries.
 
 The UI sound call (`0x236299`) saves EBX, ESI and EDI and writes each before any operational read: ESI takes the sound index, EDI is loaded from the widget globals tag, and EBX is zeroed where a sound's permutations are searched. Until then the saved values reach only callees that leave them alone, so the exception lists all three and a `GuestCall` to it passes the index in EAX alone.
+
+The AI's callout hosts (`engine::ai_update::row`, `sim_bridge::sim_ai_host`) give every register a value, 0 where a `sim_ai::x` wrapper names none, so the check sees all six set. `sim_ai::dialogue::tests` compares the registers each wrapper of the island sets with the table, and `live_in::tests` keeps the exceptions and the real inputs.
 
 ## Rules and limits
 

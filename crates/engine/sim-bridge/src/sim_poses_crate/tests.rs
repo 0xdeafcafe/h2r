@@ -1,9 +1,18 @@
 //! The six typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides (`f0760`,
-//! `1c6f60`, `badc0`, `1d24a0`, and `112070`'s seventeen); `142a60` runs
+//! `1c6f60`, `badc0`, `1d24a0`, and `112070`'s ten, with the preload
+//! `1dd9d0` where the cache bytes `[510c20]` and `[510c21]` are both
+//! set); `142a60` runs
 //! in the interpreter on the lifted side and as
-//! `sim_anim::skeleton::compose` on the typed one. Each case compares the
+//! `sim_anim::skeleton::compose` on the typed one, as do `112070`'s
+//! `1d9370`, `1d9240`, `1c62f0`, `11df30`, `10ee20`, `1daf30` and `111590`
+//! (and `1daea0` inside it; in Rust in `sim_objects::unit_slots`:
+//! `interpolation`, the channel reset, `angles`, `block_done` and
+//! `tracks`). Where the cache bytes are not both set the lifted preload
+//! runs in the interpreter and returns at once, as retail's does, and the
+//! typed side has no stub for it, so a call it made there would fail. Each
+//! case compares the
 //! callee log (target, the registers the typed call
 //! sets, the stack words), `eax` where a caller reads it, the bytes
 //! popped, the watched memory (the entry's argument slots and the frame
@@ -13,7 +22,7 @@
 //! `ESP` at the callee.
 
 use super::*;
-use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, put};
+use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, check_masked, put};
 use guest_layout::entry::{EntryFn, testing};
 use guest_layout::testing::FakeGuest;
 use sim_objects::damage::guest::{ONE, SMALL, ZERO};
@@ -365,8 +374,10 @@ fn the_typed_unit_after_root_matches_112dc0() {
 const UNIT_A: u32 = STACK - UNIT_POSE_FRAME;
 /// The action animation record `c8fc0` answers (`+1c` its weight).
 const RECORD: u32 = 0x0060_d100;
-/// The track `1daf30` answers (four floats, four half-words).
-const TRACK: u32 = 0x0060_d200;
+/// The animation graphs' data: for tag `t`, its parent records, blend
+/// screens and animations at `GRAPHS + t * GRAPH_SPAN`.
+const GRAPHS: u32 = 0x0061_0000;
+const GRAPH_SPAN: u32 = 0x800;
 /// The two default aim angles `[4687c4]` points at.
 const ANGLES: u32 = 0x0060_d300;
 /// The animation block's offset in the body (`+12a`).
@@ -383,12 +394,52 @@ fn weight(r: &mut Rng) -> u32 {
     r.pick(&[bits(0.0), bits(0.5), bits(0.50001), bits(1.0), bits(2.0), bits(-1.0), bits(0.99), other])
 }
 
+/// A track key: the animation index and the parent graph's index.
+fn key(clip: u32, parent: u32) -> u32 {
+    clip << 16 | parent
+}
+
+/// The animation graphs the unit's tracks and channels name (tags 0 and 3,
+/// the two a seeded definition resolves to): each with two parent graphs
+/// (a parent index past them names no graph, which reads the null graph
+/// and which the typed side cannot read without the low page, so no key
+/// holds one), four blend screens with their extents, and four animations
+/// with a screen byte and a track mask.
+fn graphs(w: &mut Writes, r: &mut Rng) {
+    for tag in [0, 3] {
+        let at = GRAPHS + tag * GRAPH_SPAN;
+        let g = def(tag);
+        put(w, g + 0x28, at + 0x200);
+        put(w, g + 0x30, at + 0x300);
+        put(w, g + 0x4c, 2);
+        put(w, g + 0x50, at);
+        for parent in 0..2 {
+            put(w, at + 0x20 * parent + 4, r.pick(&[0xe100_0000, 0xe100_0003]));
+        }
+        for screen in 0..4 {
+            let s = at + 0x200 + 0x1c * screen + 4;
+            for k in [0, 4, 0xc, 0x10] {
+                put(w, s + k, r.float().to_bits());
+            }
+            for k in [8, 0xa, 0x14, 0x16] {
+                put16(w, s + k, r.pick(&[0, 1, 0xffff, 0x7fff]) as u16);
+            }
+        }
+        for clip in 0..4 {
+            let a = at + 0x300 + 0x6c * clip;
+            w.push((a + 0x12, vec![r.pick(&[0xff, 0, 1, 2, 3]) as u8]));
+            put16(w, a + 0x18, r.pick(&[0, 0x10, 0x20, 0x30, 0xffff]) as u16);
+        }
+    }
+}
+
 /// The unit's world for `112070`: the constants it reads, the body, its
 /// animation block (`+12a`), its unit part `U` (`+33e`), the definitions
 /// (unit tag 1, model tag 2, graph tag 3; a none datum resolves to tag
 /// 0's), the frame below the entry, and every field the paths read, each
 /// picked so the cases split at every branch. Answers the stubs.
 fn unit_pose_world(r: &mut Rng) -> (Writes, Vec<Stub>) {
+    use sim_objects::unit_slots::interpolation::global as interpolation;
     let mut w = world();
     for index in 0..4 {
         w.push((def(index), vec![0; DEF as usize]));
@@ -398,14 +449,22 @@ fn unit_pose_world(r: &mut Rng) -> (Writes, Vec<Stub>) {
         (ONE, bits(1.0)),
         (ZERO, bits(0.0)),
         (SMALL, bits(1e-4)),
-        (unit_slots::addr::HALF, bits(0.5)),
-        (unit_slots::addr::FULL, bits(0.99)),
-        (unit_slots::addr::RATE_ON, bits(0.25)),
-        (unit_slots::addr::RATE_OFF, bits(-0.125)),
-        (unit_slots::addr::DEFAULT_ANGLES, ANGLES),
+        (unit_slots::global::HALF, bits(0.5)),
+        (unit_slots::global::FULL, bits(0.99)),
+        (unit_slots::global::RATE_ON, bits(0.25)),
+        (unit_slots::global::RATE_OFF, bits(-0.125)),
+        (unit_slots::global::DEFAULT_ANGLES, ANGLES),
+        (interpolation::EASE_SQUARE, bits(3.0)),
+        (interpolation::EASE_CUBE, bits(2.0)),
+        (interpolation::HEAVY_CUBE, bits(10.0)),
+        (interpolation::HEAVY_FOURTH, bits(15.0)),
+        (interpolation::HEAVY_FIFTH, bits(6.0)),
+        (points::GAME_TIME.base, TIME),
     ] {
         put(&mut w, at, v);
     }
+    // The game time's ticks a second (`1d9240`).
+    put16(&mut w, TIME + 2, r.pick(&[30, 30, 60, 1]) as u16);
     put(&mut w, ANGLES, r.float().to_bits());
     put(&mut w, ANGLES + 4, r.float().to_bits());
     // The frame (the saved registers below it too), zeroed.
@@ -424,7 +483,7 @@ fn unit_pose_world(r: &mut Rng) -> (Writes, Vec<Stub>) {
     put16(&mut w, b + 0x33e, PART as u16);
     let block = b + BLOCK;
     put(&mut w, block + 0x68, r.pick(&[NONE, 0xe100_0003, 0xe100_0003, 0xe100_0003]));
-    put(&mut w, block + 0x7c, r.pick(&[0, unit_slots::addr::NO_AIM, unit_slots::addr::WAIT_A, unit_slots::addr::WAIT_B, 0]));
+    put(&mut w, block + 0x7c, r.pick(&[0, unit_slots::global::NO_AIM, unit_slots::global::WAIT_A, unit_slots::global::WAIT_B, 0]));
     put(&mut w, def(1) + 0x38, 0xe100_0002);
     put(&mut w, def(1) + 0xbc, r.pick(&[0, 0, 0x400, 0x800, 0xc00]));
     put(&mut w, def(2) + 4, 0xe100_0003);
@@ -437,52 +496,63 @@ fn unit_pose_world(r: &mut Rng) -> (Writes, Vec<Stub>) {
     // The part: its flags, each channel's handle and word, the states.
     w.push((u, vec![r.next() as u8]));
     put16(&mut w, u + 0x36, r.pick(&[0xffff, 0]) as u16);
+    // Each channel's graph, parent index and animation index (`111590`
+    // reads the base channel's, with the block's).
     for at in [0x9c, 0xbc, 0xdc] {
-        put(&mut w, u + at, r.pick(&[NONE, 0x1234_0006, 0x1234_0006]));
-        put16(&mut w, u + at + 6, r.pick(&[0xffff, 3, 3]) as u16);
+        put(&mut w, u + at, r.pick(&[NONE, 0xe100_0003, 0xe100_0000]));
+        put16(&mut w, u + at + 4, r.pick(&[0xffff, 0, 1]) as u16);
+        put16(&mut w, u + at + 6, r.pick(&[0xffff, 0, 1, 2, 3]) as u16);
     }
     for at in [0x104, 0x108, 0x10c, 0x110] {
         put(&mut w, u + at, 0x1234_0008 + at);
         put16(&mut w, u + at + 2, r.pick(&[0xffff, 2, 2]) as u16);
     }
-    for at in [0xfc, 0x100, 0x114, 0x118, 0x11c, 0x120] {
+    // The aim and look tracks' keys: an animation index and a parent index.
+    for at in [0xfc, 0x100, 0x114] {
+        put(&mut w, u + at, r.pick(&[NONE, key(1, 0xffff), key(2, 0), key(3, 1), key(0, 0xffff), key(2, 0xffff)]));
+    }
+    for at in [0x118, 0x11c, 0x120] {
         put(&mut w, u + at, r.pick(&[NONE, 0x0007_0009, 0x0007_0009]));
     }
-    for at in [0x81, 0x8d, 0x91] {
-        w.push((u + at, vec![r.pick(&[0, 1, 1]) as u8]));
+    // The seat, second blend, look and aim states (`1d9370`, `1d9240`):
+    // elapsed, duration (0 idle), curve, flags.
+    for at in [0x80, 0x88, 0x8c, 0x90] {
+        let duration = r.pick(&[0, 1, 4, 4, 29, 0xfe]) as u8;
+        let elapsed = r.pick(&[0, 1, 2, 4, 5, 0xff]) as u8;
+        let curve = r.pick(&[0, 1, 2, 3, 4, 5]) as u8;
+        let flags = r.pick(&[0, 1, 1, 3]) as u8;
+        w.push((u + at, vec![elapsed, duration, curve, flags]));
     }
+    // The two channels `10ee20` reads in the block (named, then playing and
+    // not stopped or ended), and its flag `+6c`.
+    for at in [block, block + 0x40] {
+        put(&mut w, at, r.pick(&[NONE, 0xe100_0003, 0xe100_0000]));
+        put16(&mut w, at + 4, r.pick(&[0xffff, 0, 1]) as u16);
+        put16(&mut w, at + 6, r.pick(&[0xffff, 0, 1, 2, 3]) as u16);
+        w.push((at + 0x11, vec![r.pick(&[0, 0, 1, 8]) as u8, r.pick(&[0, 1, 1]) as u8]));
+    }
+    w.push((block + 0x6c, vec![r.pick(&[0, 0, 1]) as u8]));
 
     put(&mut w, RECORD + 0x1c, weight(r));
-    for k in [0, 4, 0xc, 0x10] {
-        put(&mut w, TRACK + k, r.float().to_bits());
-    }
-    for k in [8, 0xa, 0x14, 0x16] {
-        put16(&mut w, TRACK + k, r.pick(&[0, 1, 0xffff, 0x7fff]) as u16);
-    }
+    graphs(&mut w, r);
+    // The animation cache's two bytes (`1dd9d0` returns at once unless both
+    // are set): both, one, the other, neither.
+    let gates = r.pick(&[0x11, 0x11, 0x11, 0x01, 0x10, 0x00]);
+    w.push((0x0051_0c20, vec![(gates >> 4) as u8, (gates & 1) as u8]));
 
     let yes = |r: &mut Rng| r.pick(&[0, 1, 0x100]);
-    let tracks: &'static [crate::lifted_diff::Answer] = Box::leak(
-        (0..3)
-            .map(|_| crate::lifted_diff::Answer { eax: r.pick(&[0, TRACK, TRACK]), effect: None })
-            .collect::<Vec<_>>()
-            .into_boxed_slice(),
-    );
     let mut basis = Stub::new(unit_slots::WORLD_BASIS, 0, 0, r.next());
     basis.effect = Some((UNIT_A + 0x74, weight(r)));
     basis.second = Some((UNIT_A + 0x8c, weight(r)));
     let mut scale = Stub::new(unit_slots::BLOCK_SCALE, 0, 0, r.next());
     scale.effect = Some((UNIT_A + 0x1c, r.pick(&[NONE, 0x0004_0001])));
-    let mut weight_stub = Stub::new(unit_slots::STATE_WEIGHT, 0, 0, r.next());
-    weight_stub.xmm0 = weight(r);
     // The channel `1cb490` sets, live or not (`A+48`, the word at `A+4e`).
     let mut set = Stub::new(unit_slots::CHANNEL_SET, 2, 8, yes(r));
     set.effect = Some((UNIT_A + 0x48, r.pick(&[NONE, 0x1234_000a, 0x1234_000a])));
     set.second = Some((UNIT_A + 0x4c, r.pick(&[NONE, 0x0003_0000, 0x0003_0000])));
-    let mut track = Stub::new(unit_slots::GRAPH_TRACK, 1, 4, 0);
-    track.script = tracks;
     let other = r.next();
     let record = r.pick(&[0, RECORD, RECORD]);
-    let stubs = vec![
+    let mut stubs = vec![
         Stub::new(CHANNEL_EVALUATE, 4, 16, r.next()),
         Stub::new(unit_slots::ACTION_ANIMATION, 0, 0, record),
         Stub::new(unit_slots::ACTION_WEIGHTED, 0, 0, yes(r)),
@@ -491,17 +561,40 @@ fn unit_pose_world(r: &mut Rng) -> (Writes, Vec<Stub>) {
         set,
         Stub::new(unit_slots::CHANNEL_OVERLAY, 4, 16, other),
         basis,
-        track,
-        Stub::new(unit_slots::UNIT_TRACK_GATE, 1, 4, yes(r)),
-        Stub::new(unit_slots::BLOCK_DONE, 0, 0, yes(r)),
-        weight_stub,
-        Stub::new(unit_slots::CHANNEL_INIT, 0, 0, r.next()),
         Stub::new(unit_slots::CHANNEL_AIM, 6, 0x18, r.next()),
-        Stub::new(unit_slots::STATE_STEP, 1, 4, r.next()),
-        Stub::new(unit_slots::VECTOR_ANGLES, 0, 0, r.next()),
         Stub::new(unit_slots::CHANNEL_SET_FLAGS, 6, 0x18, yes(r)),
     ];
+    // The preload exists on both sides only where both cache bytes are set.
+    if gates == 0x11 {
+        let mut preload = Stub::new(unit_slots::tracks::PRELOAD, 1, 4, r.next());
+        preload.check_live_in = true;
+        stubs.push(preload);
+    }
     (w, stubs)
+}
+
+#[test]
+fn an_empty_final_aim_channel_still_overwrites_the_shared_frame_slot() {
+    use guest_layout::memory::GuestMemory;
+    use sim_objects::scenery::{AnimationBlock, block_tail};
+    use sim_tags::generated::layout::Unit;
+    use unit_slots::{Frame, Pose};
+
+    let (mut w, stubs) = unit_pose_world(&mut Rng::new(51));
+    let block = body(1) + BLOCK;
+    let part = body(1) + PART;
+    put(&mut w, AnimationBlock::STATE.at(block), 0xe100_0003);
+    put(&mut w, block_tail::OVERLAY_NAME.at(block), 0);
+    // Visit all three aim slots, then stop before the look track reuses the slot.
+    put(&mut w, Unit::UNIT_FLAGS.at(def(1)), 1 << 10);
+    w.push((Pose::FLAGS.at(part), vec![1 << 1]));
+    let last = 0xffff_0007;
+    for (i, handle) in [NONE, NONE, last].into_iter().enumerate() {
+        put(&mut w, Pose::AIM_CHANNELS.at(part) + 4 * i as u32, handle);
+    }
+    let run = run_unit_pose(&w, &stubs, &[handle(1), 1, 2, 3]);
+    run.result.unwrap();
+    assert_eq!(run.guest.u32(Frame::AIM_HANDLE.at(UNIT_A)).unwrap(), last);
 }
 
 #[test]
@@ -537,7 +630,10 @@ fn the_typed_unit_pose_matches_112070() {
 
 /// Each of `112070`'s and `112dc0`'s guest calls starts at retail's `ESP`:
 /// the entry's less the frame, the callee's arguments and the return
-/// address.
+/// address. The preload `1dd9d0` is made from inside `1daf30` and `1daea0`,
+/// under their pushes (`A - 0x20`, `A - 0x2c`), and each call after it is
+/// back at the frame (`the_preload_starts_at_retails_esp_under_each_leaf`
+/// holds each depth to its leaf).
 #[test]
 fn each_unit_slot_call_starts_at_retails_esp() {
     let mut r = Rng::new(0x5eed_2070);
@@ -547,6 +643,12 @@ fn each_unit_slot_call_starts_at_retails_esp() {
         run.result.as_ref().unwrap_or_else(|e| panic!("112070: {e}"));
         for c in &run.calls {
             let args = stubs.iter().find(|s| s.target == c.target).expect("a stub").args as u32;
+            if c.target == unit_slots::tracks::PRELOAD {
+                // Under `1daf30` (`A - 0x20`) or under `111590` (`A - 0x2c`).
+                let at = [STACK - UNIT_POSE_FRAME - 0x20, STACK - UNIT_POSE_FRAME - 0x2c];
+                assert!(at.contains(&c.esp(STACK)), "112070's preload: the callee's ESP {:#x}", c.esp(STACK));
+                continue;
+            }
             assert_eq!(c.esp(STACK), STACK - UNIT_POSE_FRAME - 4 * args - 4, "112070 {:#x}: the callee's ESP", c.target);
         }
     }
@@ -597,4 +699,134 @@ fn run_unit_pose(w: &Writes, stubs: &[Stub], stack: &[u32]) -> testing::Run {
         }
         Regs { eax, xmm0: u128::from(s.xmm0), ..Default::default() }
     })
+}
+
+/// `1daf30 (eax graph; key) -> eax`; `ret 4`: the kernel's leaf alone. Its
+/// frame base `A` is the caller's `ESP` before it pushes the argument: the
+/// entry's plus the argument and the return address.
+async fn graph_track_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let key = cx.arg(0)?;
+    let a = e.esp.wrapping_add(8);
+    let mut host = Host::new(&cx, a);
+    let eax = unit_slots::tracks::graph_track(&mut host, a, e.eax, key).await;
+    Ok(Ret::new(eax, 4))
+}
+
+fn graph_track_fn(cx: Cx) -> EntryFuture {
+    Box::pin(graph_track_entry(cx))
+}
+
+/// `111590 (eax unit; which) -> al`; `ret 4`.
+async fn track_gate_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let which = cx.arg(0)?;
+    let a = e.esp.wrapping_add(8);
+    let mut host = Host::new(&cx, a);
+    let al = unit_slots::tracks::track_gate(&mut host, a, e.eax, which).await;
+    Ok(Ret::new(u32::from(al), 4))
+}
+
+fn track_gate_fn(cx: Cx) -> EntryFuture {
+    Box::pin(track_gate_entry(cx))
+}
+
+/// The two leaves against their lifted bodies directly (`1daf30` with `1dd9d0`
+/// and `111590` with `1daea0` and `1dd9d0` run by the interpreter, the
+/// preload a stub only where both cache bytes are set), over the unit pose's
+/// worlds: every key the pose seeds and some it does not, both graphs, and
+/// each combination of the cache bytes. The preload's registers (`edx`, the
+/// whole key on the stack) are compared at every call.
+#[test]
+fn the_typed_track_lookups_match_1daf30_and_111590() {
+    let mut r = Rng::new(0x001d_af30);
+    let mut preloaded = 0;
+    for case_no in 0..3000 {
+        let (w, stubs) = unit_pose_world(&mut r);
+        preloaded += usize::from(stubs.iter().any(|s| s.target == unit_slots::tracks::PRELOAD));
+        let graph = def(r.pick(&[0, 3]));
+        let k = r.pick(&[
+            NONE,
+            key(0, 0xffff),
+            key(1, 0xffff),
+            key(2, 0),
+            key(3, 1),
+            key(3, 0xffff),
+            key(0xffff, 0),
+            key(1, 1),
+            key(2, 0xffff),
+        ]);
+        let case = Case {
+            point: points::ANIM_GRAPH_TRACK.base,
+            writes: &w,
+            regs: Regs { eax: graph, ..regs() },
+            stack: &[k],
+            stubs: &stubs,
+            watch: &[(STACK + 4, 4)],
+        };
+        if !check_masked(&format!("1daf30 case {case_no}"), &case, &graph_track_fn, u32::MAX) {
+            return;
+        }
+        // `111590`: only `al` is read, the rest of `eax` is a leftover.
+        let which = r.pick(&[0, 4, 5, 6, 31, 36, 37]);
+        let case = Case {
+            point: points::UNIT_TRACK_GATE.base,
+            writes: &w,
+            regs: Regs { eax: handle(1), ..regs() },
+            stack: &[which],
+            stubs: &stubs,
+            watch: &[(STACK + 4, 4)],
+        };
+        if !check_masked(&format!("111590 case {case_no}"), &case, &track_gate_fn, 0xff) {
+            return;
+        }
+    }
+    assert!((1000..2000).contains(&preloaded), "the preload's stub is there in a share of the worlds ({preloaded} of 3000)");
+}
+
+/// The leaf on the typed side alone, every call answered with nothing.
+fn run_leaf(entry: &EntryFn, w: &Writes, regs: Regs, stack: &[u32]) -> testing::Run {
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x3000, 0x3800);
+    for (at, bytes) in w {
+        g.put(*at, bytes);
+    }
+    for (i, a) in stack.iter().enumerate() {
+        g.put_u32(STACK + 4 + 4 * i as u32, *a);
+    }
+    testing::run(entry, g, Regs { esp: STACK, ..regs }, |_, _| Regs::default())
+}
+
+/// The preload starts at retail's `ESP` under each leaf (read from the
+/// disassembly): under `1daf30` four saved registers, its return and its
+/// argument below the caller's `ESP` `A`, then the preload's argument and
+/// return, so its entry `ESP` is `A - 0x20`; under `111590` three saved
+/// registers, the key, `1daea0`'s return and two saved registers more, so
+/// `A - 0x2c`. The leaf's entry (here `STACK`) is `A - 8`: `STACK - 24` and
+/// `STACK - 36`.
+#[test]
+fn the_preload_starts_at_retails_esp_under_each_leaf() {
+    let mut r = Rng::new(0x1dd9_d0);
+    let (mut track, mut gate) = (0, 0);
+    for _ in 0..300 {
+        let (w, stubs) = unit_pose_world(&mut r);
+        if !stubs.iter().any(|s| s.target == unit_slots::tracks::PRELOAD) {
+            continue;
+        }
+        let run = run_leaf(&graph_track_fn, &w, Regs { eax: def(3), ..regs() }, &[key(2, 0xffff)]);
+        run.result.as_ref().unwrap_or_else(|e| panic!("1daf30: {e}"));
+        for c in &run.calls {
+            assert_eq!(c.target, unit_slots::tracks::PRELOAD);
+            assert_eq!(c.esp(STACK), STACK - 24, "1daf30's preload: the callee's ESP");
+            track += 1;
+        }
+        let run = run_leaf(&track_gate_fn, &w, Regs { eax: handle(1), ..regs() }, &[4]);
+        run.result.as_ref().unwrap_or_else(|e| panic!("111590: {e}"));
+        for c in &run.calls {
+            assert_eq!(c.target, unit_slots::tracks::PRELOAD);
+            assert_eq!(c.esp(STACK), STACK - 36, "111590's preload: the callee's ESP");
+            gate += 1;
+        }
+    }
+    assert!(track > 50 && gate > 20, "both leaves preload ({track}, {gate})");
 }

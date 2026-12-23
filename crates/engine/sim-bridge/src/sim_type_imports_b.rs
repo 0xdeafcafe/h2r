@@ -42,10 +42,10 @@ pub const REPLACED: [&points::Point; 4] = [
 
 /// The guest functions the kernels call.
 pub const GUEST_CALLS: &[u32] = &[
-    weapon::call::TRIGGER_VALUE,
-    weapon::call::FLAG_10CF50,
-    weapon::call::MP_GATE,
-    weapon::call::MP_VALUE,
+    weapon::callee::TRIGGER_VALUE,
+    weapon::callee::HELD_TEST,
+    weapon::callee::MP_GATE,
+    weapon::callee::MP_VALUE,
     machine::COMPONENT_IMPORT,
 ];
 

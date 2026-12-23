@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//crates/engine/sim-core:sim-core",
         "//crates/formats/tags:tags",
+        "//crates/hooking/guest-layout:guest-layout",
     ],
 )
 
@@ -58,6 +59,7 @@ workspace_test(
         "//crates/engine/sim-core:sim-core",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
+        "//crates/hooking/guest-layout:guest-layout",
     ],
 )
 
@@ -75,6 +77,7 @@ workspace_test(
         "//crates/engine/sim-core:sim-core",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
+        "//crates/hooking/guest-layout:guest-layout",
         ":sim-tags",
     ],
 )

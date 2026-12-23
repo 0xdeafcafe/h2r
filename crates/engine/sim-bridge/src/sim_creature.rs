@@ -34,16 +34,16 @@
 //! | `118f90` | `edx` block | the block |
 //! | `1d09d0` (`ba1d0`'s) | `eax` index, `edx` component record, `ecx` `&frame` | the frame |
 //! | `1e5bb0` | `eax` block, `ecx` state, `edx` component, `edi` `&out`, `xmm0`, stack: 21 words | the out block |
-//! | `1e6360` | `edi` `&out`, `xmm0`, stack: object, 0 | the out block |
+//! | `1e6360` | `eax` physics flags >> 4, `edi` `&out`, `xmm0`, stack: object, 0 | the out block |
 //! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | |
 //! | `1e6120` | `eax` `&out`, `edx` state, `xmm0` 0, stack: 0, 0, flag, 0 | |
 //! | `1e55d0` | `eax` `&block`, stack: state, `&out` | the block |
 //! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, word | |
-//! | `b050` | stack: 1, 3, body `+28`, `+30`, radius, `&hits`, 16 | `ax` the count |
+//! | `bb050` | stack: 1, 3, body `+28`, `+30`, radius, `&hits`, 16 | `ax` the count |
 //! | `1df560` | `cx`, `si` words | `al` |
-//! | `1696d0` | `eax` `0x1800038`, `edi` `&out`, stack: object, start, direction, -1, -1 | `al`, the out block |
+//! | `1696d0` | `eax` `0x1800038`, `ebx` hit index, `esi` as at `1df560`, `edi` `&out`, stack: object, start, direction, -1, -1 | `al`, the out block |
 //! | `d66d0` | stack: object, `&record + 8` | |
-//! | `d7b80` | stack: `&record`, child, three words, a pointer | |
+//! | `d7b80` | `eax`, `ecx`, `esi` as the caller leaves them, stack: `&record`, child, three words, a pointer | |
 //! | `11d180` | `eax`, `esi` `&vector`, `ebx` body `+7c`, `edi` `&out`, stack: direction | |
 //! | `b75a0` | `eax` position, `ecx` forward, `edx` up, stack: object, pointer, 0 | |
 //! | `b93b0` | stack: best, object, word | |
@@ -248,8 +248,8 @@ impl CreatureHost for CreatureCalls {
         let g = GuestCall::new(AI_UPDATE).eax(block).ecx(state).edx(component).edi(out).xmm0(u128::from(threshold)).args(args);
         self.go("creature ai update 1e5bb0", g).await;
     }
-    async fn ai_convert(&mut self, object: u32, out: u32, scale: u32) {
-        let g = GuestCall::new(AI_CONVERT).edi(out).xmm0(u128::from(scale)).args([object, 0]);
+    async fn ai_convert(&mut self, object: u32, out: u32, scale: u32, shifted_flags: u32) {
+        let g = GuestCall::new(AI_CONVERT).eax(shifted_flags).edi(out).xmm0(u128::from(scale)).args([object, 0]);
         self.go("creature ai convert 1e6360", g).await;
     }
     async fn ai_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32) {
@@ -302,13 +302,13 @@ impl CreatureHost for CreatureCalls {
     async fn spatial_visit(&mut self, location: u32, center: u32, radius: u32, out: u32) -> u16 {
         let g = GuestCall::new(points::OBJECT_SPATIAL_VISIT.base)
             .args([QUERY_LISTS, QUERY_TYPES, location, center, radius, out, QUERY_CAPACITY]);
-        self.go("creature spatial visit b050", g).await.eax as u16
+        self.go("creature spatial visit bb050", g).await.eax as u16
     }
     async fn pair_test(&mut self, ecx: u32, esi: u32) -> u8 {
         self.go("creature pair test 1df560", GuestCall::new(PAIR_TEST).ecx(ecx).esi(esi)).await.eax as u8
     }
-    async fn ray(&mut self, object: u32, from: u32, direction: u32, out: u32) -> u8 {
-        let g = GuestCall::new(RAY).eax(RAY_FLAGS).edi(out).args([object, from, direction, NONE, NONE]);
+    async fn ray(&mut self, object: u32, from: u32, direction: u32, out: u32, index: u32, esi: u32) -> u8 {
+        let g = GuestCall::new(RAY).eax(RAY_FLAGS).ebx(index).esi(esi).edi(out).args([object, from, direction, NONE, NONE]);
         self.go("creature ray 1696d0", g).await.eax as u8
     }
     async fn damage_record(&mut self, at: u32, link: u32) {
@@ -324,8 +324,9 @@ impl CreatureHost for CreatureCalls {
     async fn damage_fill(&mut self, object: u32, vector: u32) {
         self.go("creature damage fill d66d0", GuestCall::new(DAMAGE_FILL).args([object, vector])).await;
     }
-    async fn child_apply(&mut self, args: [u32; 6]) {
-        self.go("creature child apply d7b80", GuestCall::new(CHILD_APPLY).args(args)).await;
+    async fn child_apply(&mut self, eax: u32, ecx: u32, esi: u32, args: [u32; 6]) {
+        let g = GuestCall::new(CHILD_APPLY).eax(eax).ecx(ecx).esi(esi).args(args);
+        self.go("creature child apply d7b80", g).await;
     }
     async fn orient(&mut self, vector: u32, body_7c: u32, out: u32, direction: u32) {
         let g = GuestCall::new(ORIENT).eax(vector).esi(vector).ebx(body_7c).edi(out).args([direction]);

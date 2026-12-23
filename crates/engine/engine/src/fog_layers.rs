@@ -31,6 +31,8 @@
 //! while a world frame renders, so the simulation's seed is not touched.
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::entry_layout;
+use sim_tags::generated::layout::{Bitm, Fpch};
 use std::sync::Mutex;
 
 /// The guest words [`update`] reads.
@@ -39,7 +41,7 @@ pub mod global {
     pub const DATUM: u32 = 0x0048_57b8;
     /// The tag table: entry `datum & 0xffff` (16 bytes) holds the data
     /// address at `+8`.
-    pub const TAG_TABLE: u32 = 0x004e_3b44;
+    pub use guest_layout::tags::TAG_ENTRIES_GLOBAL as TAG_TABLE;
     /// The game clock, a double.
     pub const TIME: u32 = 0x0048_58a0;
     /// The view context (`0x00485600`): its `i16` index and, at `+7`, the
@@ -146,10 +148,6 @@ pub fn update_frame(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
     update(mem, guard.get_or_insert_with(Default::default))
 }
 
-fn tag_data(mem: &dyn GuestMemory, table: u32, datum: u32) -> Result<u32, MemFault> {
-    mem.u32(table.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
-}
-
 fn words(mem: &dyn GuestMemory, at: u32) -> Result<[u32; 13], MemFault> {
     let mut w = [0; 13];
     for (i, w) in w.iter_mut().enumerate() {
@@ -226,15 +224,25 @@ fn clamp01(v: f32) -> f32 {
     }
 }
 
+/// Bounds are separate reads. The roll time is stored after reading the
+/// velocity bounds and before drawing the new goal.
+fn wind_bounds(mem: &dyn GuestMemory, base: u32) -> Result<[f64; 2], MemFault> {
+    Ok([f64::from(mem.f32(base)?), f64::from(mem.f32(base.wrapping_add(4))?)])
+}
+
+fn wind_draw(mem: &mut dyn GuestMemory, [low, high]: [f64; 2]) -> Result<f32, MemFault> {
+    Ok(((f64::from(draw(mem)?) * f64::from(INV_RANGE)) * (high - low) + low) as f32)
+}
+
 /// The wind (`0x00028580`): advances the slot's heading, eases its
 /// strength and, when the hold runs out, rolls a new heading and hold
 /// (four draws). Returns the step's offset (z 0).
-fn wind(mem: &mut dyn GuestMemory, slot: &mut Slot, tag: u32, time: f32) -> Result<[f32; 3], MemFault> {
-    let f = |o: u32| mem.f32(tag + o);
+fn wind(mem: &mut dyn GuestMemory, slot: &mut Slot, patch: Fpch, time: f32) -> Result<[f32; 3], MemFault> {
+    let velocity = patch.addr_of(Fpch::WIND_VELOCITY);
     let dt = time - slot.time;
     slot.time = time;
-    if f(0x30)? > 0.0 {
-        let ease = f(0x3c)?;
+    if mem.f32(velocity.wrapping_add(4))? > 0.0 {
+        let ease = patch.wind_acceleration_weight(&*mem)?;
         slot.heading = [slot.heading[0] * (1.0 - ease), slot.heading[1] * (1.0 - ease)];
         slot.heading = [slot.target[0] * ease + slot.heading[0], slot.target[1] * ease + slot.heading[1]];
         if normalise(&mut slot.heading) == 0.0 {
@@ -242,9 +250,9 @@ fn wind(mem: &mut dyn GuestMemory, slot: &mut Slot, tag: u32, time: f32) -> Resu
         }
         let waited = time - slot.rolled;
         slot.strength = (1.0 - ease) * slot.strength + ease * slot.goal;
-        if !(waited < slot.hold) && !waited.is_nan() && !slot.hold.is_nan() {
+        if waited >= slot.hold {
             let base = f64::from(draw(mem)?) * f64::from(INV_RANGE);
-            let power = base.powf(1.0 - f64::from(mem.f32(tag + 0x40)?)) as f32;
+            let power = base.powf(1.0 - f64::from(patch.wind_perpendicular_weight(&*mem)?)) as f32;
             let sign = if step(mem)? & 0x8000_0000 != 0 { -1.0 } else { 1.0 };
             let turn = sign * power;
             let [x, y] = slot.heading;
@@ -252,11 +260,11 @@ fn wind(mem: &mut dyn GuestMemory, slot: &mut Slot, tag: u32, time: f32) -> Resu
             if normalise(&mut slot.target) == 0.0 {
                 slot.target = [1.0, 0.0];
             }
-            let (low, high) = (f64::from(mem.f32(tag + 0x2c)?), f64::from(mem.f32(tag + 0x30)?));
+            let speed = wind_bounds(mem, velocity)?;
             slot.rolled = time;
-            slot.goal = ((f64::from(draw(mem)?) * f64::from(INV_RANGE)) * (high - low) + low) as f32;
-            let (low, high) = (f64::from(mem.f32(tag + 0x34)?), f64::from(mem.f32(tag + 0x38)?));
-            slot.hold = ((f64::from(draw(mem)?) * f64::from(INV_RANGE)) * (high - low) + low) as f32;
+            slot.goal = wind_draw(mem, speed)?;
+            let period = wind_bounds(mem, patch.addr_of(Fpch::WIND_PERIOD))?;
+            slot.hold = wind_draw(mem, period)?;
         }
     }
     Ok([slot.heading[0] * slot.strength * dt, slot.heading[1] * slot.strength * dt, 0.0])
@@ -270,8 +278,7 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
         return Ok(());
     }
     let table = mem.u32(global::TAG_TABLE)?;
-    let tag = tag_data(mem, table, datum)?;
-    let tf = |mem: &dyn GuestMemory, o: u32| mem.f32(tag + o);
+    let patch = Fpch::at(mem.u32(entry_layout::data_field(table, datum))?);
     let time = {
         let mut b = [0; 8];
         mem.read(global::TIME, &mut b)?;
@@ -281,8 +288,9 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
     // the wind uses the new one: the original reads `0x004b9a00` first.
     let old = st.index as usize;
     assert!(old < SLOTS, "fog layers: context slot {old}");
-    let patch = tag_data(mem, table, mem.u32(tag + 0x18)?)?;
-    let count = mem.i32(patch + 0x44)?;
+    let bitmap = mem.u32(patch.addr_of(Fpch::BITMAP))?;
+    let bitmap = Bitm::at(mem.u32(entry_layout::data_field(table, bitmap))?);
+    let count = bitmap.images_count(&*mem)?;
     st.index = i32::from(mem.u16(global::CONTEXT)? as i16) as u32;
     if mem.u8(global::CONTEXT + 7)? != 0 {
         st.index = 4;
@@ -292,9 +300,9 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
     st.target_scale = 0.5;
     let c = ((f64::from(mem.f32(global::CONTEXT_FRACTION)?) * f64::from(PI)).cos() + 1.0) * 0.5;
     let c = c as f32;
-    st.aspect = tf(&*mem, 0x20)? * (1.0 - c) + tf(&*mem, 0x1c)? * c;
-    st.third = tf(&*mem, 0x24)? * (1.0 - c) + c;
-    st.branch = mem.u8(tag)? & 1 != 0;
+    st.aspect = patch.noise_vertical_scale_up(&*mem)? * (1.0 - c) + patch.noise_vertical_scale_forward(&*mem)? * c;
+    st.third = patch.noise_opacity_scale_up(&*mem)? * (1.0 - c) + c;
+    st.branch = mem.u8(patch.addr_of(Fpch::FLAGS))? & 1 != 0;
 
     let pointer = mem.u32(global::CAMERA_POINTER)?;
     let mut current = words(mem, pointer)?;
@@ -311,10 +319,11 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
         st.slots[old] = slot;
     }
 
-    let moved = wind(mem, &mut st.slots[st.index as usize], tag, time)?;
+    let moved = wind(mem, &mut st.slots[st.index as usize], patch, time)?;
     // The basis' point is the tag's, moved by the wind.
+    let constant = patch.addr_of(Fpch::WIND_CONSTANT_VELOCITY);
     for (i, m) in moved.into_iter().enumerate() {
-        current[10 + i] = (tf(&*mem, 0x44 + 4 * i as u32)? + m).to_bits();
+        current[10 + i] = (mem.f32(constant.wrapping_add(4 * i as u32))? + m).to_bits();
     }
     let inverse = crate::light_frusta::inverse_words(&st.slots[old].camera, 1.0);
     let delta = compose(&context, &compose(&current, &inverse));
@@ -332,17 +341,17 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
     let ratio = (bottom - top) / (right - left);
     let far_floor = if EPSILON > far { EPSILON } else { far };
     let d = |i: usize| f32::from_bits(delta[i]);
-    let k = ((f64::from(tf(&*mem, 0x10)?) * 0.5)
+    let k = ((f64::from(patch.noise_map_scale(&*mem)?) * 0.5)
         / ((f64::from(mem.f32(global::CONTEXT_FOV)?) * 0.5).tan() * f64::from(far_floor) * f64::from(ratio))) as f32;
     let heading_x = (f64::from(d(4)) + f64::from(d(7))) * 0.0 + f64::from(d(1));
     let heading_y = (f64::from(d(5)) + f64::from(d(8))) * 0.0 + f64::from(d(2));
-    let rotation = f64::from(st.slots[old].angle) + heading_y.atan2(heading_x) * f64::from(tf(&*mem, 0x4)?);
+    let rotation = f64::from(st.slots[old].angle) + heading_y.atan2(heading_x) * f64::from(patch.rotation_multiplier(&*mem)?);
     let (cos, sin) = (rotation.cos() as f32, rotation.sin() as f32);
     st.slots[old].angle = rotation as f32;
     let q = if EPSILON > quarter { EPSILON } else { quarter };
 
     // The vertical scroll and which layer it has reached.
-    let phase = st.slots[old].phase - tf(&*mem, 0xc)? / q * d(12);
+    let phase = st.slots[old].phase - patch.zoom_multiplier(&*mem)? / q * d(12);
     let floor = f64::from(phase).floor() as f32;
     st.slots[old].phase = (f64::from(phase) - f64::from(floor)) as f32;
     let slot = &mut st.slots[old];
@@ -360,12 +369,12 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
     }
 
     // Which image each layer shows and how far into it.
-    let period = tf(&*mem, 0x28)?;
+    let period = patch.animation_period(&*mem)?;
+    assert!(count != 0, "fog layers: the fog patch bitmap has no images");
     for (n, layer) in st.layers.iter_mut().enumerate() {
         if period > 0.0 {
             let x = f64::from(count) * f64::from(GAIN[n]) + f64::from(slot.time) / f64::from(period);
             let cell = truncate(x.floor());
-            assert!(count != 0, "fog layers: the fog patch bitmap has no images");
             layer.image = cell.wrapping_rem(count);
             let frac = f64::from(x as f32) - x.floor();
             layer.fraction = if 0.0 > frac {
@@ -379,7 +388,6 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
                 layer.image = 0;
             }
         } else {
-            assert!(count != 0, "fog layers: the fog patch bitmap has no images");
             layer.image = (n as i32).wrapping_rem(count);
             layer.fraction = 0.0;
         }
@@ -393,13 +401,13 @@ pub fn update(mem: &mut dyn GuestMemory, st: &mut FogLayers) -> Result<(), MemFa
         let a = if e < 0.0 { 0.0 - e } else { e };
         let cube = f64::from(a).powf(3.0);
         let w = ((1.0 - cube).powf(2.0) * f64::from(st.third)) as f32;
-        let h = tf(&*mem, 0x10)? / far_floor * z;
+        let h = patch.noise_map_scale(&*mem)? / far_floor * z;
         let d0 = d(0);
         let (x3, x4, x5) = if d0 == 1.0 { (0.0, 0.0, 0.0 - z) } else { (d0 * 0.0, d0 * 0.0, d0 * (0.0 - z)) };
         let p = ((d(7) * x5 + d(4) * x4) + d(1) * x3) + d(10);
         let q2 = ((d(8) * x5 + d(5) * x4) + d(2) * x3) + d(11);
         let [offset_a, offset_b] = slot.offsets[n];
-        let scale = tf(&*mem, 0x8)?;
+        let scale = patch.strafing_multiplier(&*mem)?;
         let na = offset_a - (((q2 * sin * st.aspect + p * cos) * scale * k) * 0.5);
         let nb = offset_b - (((q2 * cos * st.aspect - p * sin) * scale * k) * 0.5);
         slot.offsets[n] = [na, nb];

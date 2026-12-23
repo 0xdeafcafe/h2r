@@ -48,22 +48,22 @@ pub(super) const ACTOR_FACING: u32 = 0x001e_3370;
 pub const GUEST_CALLS: &[u32] = &[
     ACTOR_FACING,
     contact::LOOKUP,
-    damage_response::addr::POSITION,
-    damage_response::addr::NOTICE_BUILD,
-    damage_response::addr::LOCATION,
-    damage_response::addr::AREA,
-    damage_response::addr::EFFECT,
-    damage_response::addr::PLAYER_HIT,
-    damage_response::addr::HOLDER_NOTICE,
-    damage_response::addr::C98A0,
-    damage_response::addr::OWNER_HIT,
-    damage_response::addr::CA700,
-    damage_response::addr::HIT_SOUND,
-    damage_response::addr::TRIGGER_NOTICE,
-    damage_response::addr::AI_NOTICE,
-    damage_response::addr::INJURY,
-    damage_response::addr::AI_DAMAGE,
-    damage_response::addr::CAA60,
+    damage_response::callee::POSITION,
+    damage_response::callee::NOTICE_BUILD,
+    damage_response::callee::LOCATION,
+    damage_response::callee::AREA,
+    damage_response::callee::EFFECT,
+    damage_response::callee::PLAYER_HIT,
+    damage_response::callee::HOLDER_NOTICE,
+    damage_response::callee::C98A0,
+    damage_response::callee::OWNER_HIT,
+    damage_response::callee::CA700,
+    damage_response::callee::HIT_SOUND,
+    damage_response::callee::TRIGGER_NOTICE,
+    damage_response::callee::AI_NOTICE,
+    damage_response::callee::INJURY,
+    damage_response::callee::AI_DAMAGE,
+    damage_response::callee::CAA60,
 ];
 
 /// The objects array's data pointer (`+44`) and a tag entry's definition.
@@ -127,6 +127,10 @@ impl Callout for Rt {
     async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
         let reserve = self.cx.entry().esp.wrapping_sub(self.low);
         call(&self.cx, what, c.reserve(reserve)).await
+    }
+
+    fn damage_cheats(&self) -> sim_objects::callout::DamageCheats {
+        crate::sim_damage_appliers::callees::live_damage_cheats()
     }
 }
 

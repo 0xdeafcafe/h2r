@@ -4,7 +4,7 @@
 //! by `sub edi, imm32` then `sub edi, imm8` (zero after the first is the
 //! first name, after the second the second).
 
-use super::{Out, Step, W, id, name, step};
+use super::{Out, Step, W, at_body, at_def, id, name, step};
 use crate::callout::Callout;
 
 /// Which name of a `sub edi` chain matched.
@@ -50,13 +50,13 @@ impl W {
             return self.f6e56(h).await;
         }
         if n == k {
-            return self.scaled(h, 0x204).await;
+            return self.scaled(h, at_def::LEFT_TURN).await;
         }
         let k = id(h, name::F6D88);
         if n > k {
             // `f6e01`.
             if n == id(h, name::F6E01) {
-                return Ok(Out::Clamp(self.b(h, 0x374)));
+                return Ok(Out::Clamp(self.b(h, at_body::INPUT_374)));
             }
             if n == id(h, name::F6E09) {
                 return Ok(self.f6e15(h).await);
@@ -64,7 +64,7 @@ impl W {
             return Ok(Out::Unknown);
         }
         if n == k {
-            return Ok(Out::Clamp(self.b(h, 0x370)));
+            return Ok(Out::Clamp(self.b(h, at_body::INPUT_370)));
         }
         if n == id(h, name::F6D92) {
             return Ok(self.f6dca(h).await);
@@ -82,16 +82,16 @@ impl W {
         if n > k {
             // `f6eea`.
             if n == id(h, name::F6EEA) {
-                return self.magnitude_over(h, 0x230, 0x358).await;
+                return self.magnitude_over(h, at_def::RIGHT_SLIDE, at_body::INPUT_358).await;
             }
             return Ok(Out::Unknown);
         }
         if n == k {
-            return Ok(self.field_ratio(h, 0x378, 0x264).await);
+            return Ok(self.field_ratio(h, at_body::INPUT_378, at_def::ENGINE_MAXIMUM_ANGULAR_VELOCITY).await);
         }
         match self.chain(h, name::CHAINS[0]) {
-            Chain::First => self.scaled(h, 0x208).await,
-            Chain::Second => self.magnitude_over(h, 0x22c, 0x358).await,
+            Chain::First => self.scaled(h, at_def::RIGHT_TURN).await,
+            Chain::Second => self.magnitude_over(h, at_def::LEFT_SLIDE, at_body::INPUT_358).await,
             Chain::Neither => Ok(Out::Unknown),
         }
     }
@@ -115,7 +115,7 @@ impl W {
             return Ok(Out::Unknown);
         }
         if n == k {
-            return self.speed_over_wider(h, 0x1f4, 0x1f8).await;
+            return self.speed_over_wider(h, at_def::FORWARD_SPEED, at_def::REVERSE_SPEED).await;
         }
         if n == id(h, name::F6F7B) {
             return self.f709b(h).await;
@@ -133,12 +133,12 @@ impl W {
         if n > k {
             // `f731e`.
             if n == id(h, name::F731E) {
-                return self.wider_over(h, 0x1f4, 0x1f8, 0x354).await;
+                return self.wider_over(h, at_def::FORWARD_SPEED, at_def::REVERSE_SPEED, at_body::SPEED).await;
             }
             return Ok(Out::Unknown);
         }
         if n == k {
-            return Ok(Out::Clamp(self.b(h, 0x3fc)));
+            return Ok(Out::Clamp(self.b(h, at_body::CONTACT_MEAN)));
         }
         match self.chain(h, name::CHAINS[1]) {
             Chain::First => self.f72af(h).await,
@@ -174,19 +174,19 @@ impl W {
         }
         if n == k {
             // `f74f8`: zero while body `+34f` is zero.
-            if h.read_u8(self.body.wrapping_add(0x34f)) == 0 {
+            if h.read_u8(self.body.wrapping_add(at_body::IMPORT_ACTIVE)) == 0 {
                 return Ok(Out::Value(0.0));
             }
-            return self.speed_over_wider(h, 0x1f4, 0x1f8).await;
+            return self.speed_over_wider(h, at_def::FORWARD_SPEED, at_def::REVERSE_SPEED).await;
         }
         match self.chain(h, name::CHAINS[2]) {
-            Chain::First => self.wider_over(h, 0x22c, 0x230, 0x358).await,
+            Chain::First => self.wider_over(h, at_def::LEFT_SLIDE, at_def::RIGHT_SLIDE, at_body::INPUT_358).await,
             Chain::Second => {
                 // `f742f`: zero unless body `+4` has a bit of `0c`.
-                if h.read_u8(self.body.wrapping_add(4)) & 0x0c == 0 {
+                if h.read_u8(self.body.wrapping_add(at_body::BODY_FLAGS)) & 0x0c == 0 {
                     return Ok(Out::Value(0.0));
                 }
-                self.speed_over_wider(h, 0x1f4, 0x1f8).await
+                self.speed_over_wider(h, at_def::FORWARD_SPEED, at_def::REVERSE_SPEED).await
             }
             Chain::Neither => Ok(Out::Unknown),
         }
@@ -199,7 +199,7 @@ impl W {
         if n > k {
             // `f7732`.
             if n == id(h, name::F7732) {
-                return Ok(self.field_ratio(h, 0x36c, 0x20c).await);
+                return Ok(self.field_ratio(h, at_body::TREADS[1], at_def::WHEEL_CIRCUMFERENCE).await);
             }
             return Ok(Out::Unknown);
         }
@@ -208,7 +208,7 @@ impl W {
         }
         match self.chain(h, name::CHAINS[3]) {
             Chain::First => self.f7655(h).await,
-            Chain::Second => Ok(self.field_ratio(h, 0x368, 0x20c).await),
+            Chain::Second => Ok(self.field_ratio(h, at_body::TREADS[0], at_def::WHEEL_CIRCUMFERENCE).await),
             Chain::Neither => Ok(Out::Unknown),
         }
     }
@@ -228,7 +228,7 @@ impl W {
                 return Ok(Out::Unknown);
             }
             if n == k {
-                return Ok(self.field_ratio(h, 0x360, 0x20c).await);
+                return Ok(self.field_ratio(h, at_body::FRONT_WHEEL_TRAVEL, at_def::WHEEL_CIRCUMFERENCE).await);
             }
             return match self.chain(h, name::CHAINS[4]) {
                 Chain::First | Chain::Second => self.f7835(h).await,
@@ -236,13 +236,13 @@ impl W {
             };
         }
         if n == k {
-            return Ok(self.field_ratio(h, 0x360, 0x20c).await);
+            return Ok(self.field_ratio(h, at_body::FRONT_WHEEL_TRAVEL, at_def::WHEEL_CIRCUMFERENCE).await);
         }
         let k = id(h, name::F7779);
         if n > k {
             // `f77f6`.
             if n == id(h, name::F77F6) {
-                return Ok(self.field_ratio(h, 0x360, 0x20c).await);
+                return Ok(self.field_ratio(h, at_body::FRONT_WHEEL_TRAVEL, at_def::WHEEL_CIRCUMFERENCE).await);
             }
             return Ok(Out::Unknown);
         }
@@ -253,7 +253,7 @@ impl W {
             return self.f77ae(h).await;
         }
         if n == id(h, name::F778F) {
-            return Ok(self.field_ratio(h, 0x360, 0x20c).await);
+            return Ok(self.field_ratio(h, at_body::FRONT_WHEEL_TRAVEL, at_def::WHEEL_CIRCUMFERENCE).await);
         }
         Ok(Out::Unknown)
     }

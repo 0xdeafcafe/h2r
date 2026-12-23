@@ -24,6 +24,9 @@
 //! This file is the CPU mirror of that arithmetic (the tests), and the
 //! constants `sky_draw.wgsl` shares ([`wgsl`]).
 
+// The atmosphere model, the GPU blend states and the tint the atmosphere
+// notes are the `gpu` feature's; the rest of the arithmetic is pure.
+#[cfg(feature = "gpu")]
 use crate::atmosphere::model;
 
 /// The dome's share by the sun's brightness over the authored one at the
@@ -256,6 +259,7 @@ pub const RING_KM: f32 = 5_000.0;
 /// (the cloud layers' rule, `atmosphere::sun_at_height`), and the dip is
 /// `acos(R_air / (R_air + h))`: 1.8 degrees at 1 degree up the arch,
 /// 5.3 at 3, 8.8 at 5, 10.1 from 6 degrees.
+#[cfg(feature = "gpu")]
 pub fn ring_dip_degrees(z: f32) -> f32 {
     let h = (2.0 * RING_KM * z * z).min(model::TOP - model::BOTTOM);
     (model::BOTTOM / (model::BOTTOM + h)).acos().to_degrees()
@@ -266,6 +270,7 @@ pub fn ring_dip_degrees(z: f32) -> f32 {
 /// twilight curve at the sun's elevation as the ring point sees it
 /// (`sun_deg + ring_dip_degrees(z)`). The band's base loses the sun first
 /// and the arch above it later, as the sun sinks. The shader's `ring_dome`.
+#[cfg(feature = "gpu")]
 pub fn ring_dome(w: f32, sun_deg: f32, z: f32) -> f32 {
     w.max(twilight_dome(sun_deg + ring_dip_degrees(z)))
 }
@@ -388,6 +393,7 @@ pub fn pixel(paint: [f32; 3], body: ([f32; 3], f32), k: [f32; 3], air: [f32; 3])
 
 /// The transmittance from the eye along elevation sine `z` to the top of
 /// the air (`sky_draw.wgsl`'s `trans_view`), from the CPU tables.
+#[cfg(feature = "gpu")]
 pub fn t_view(tables: &model::Tables, z: f32) -> [f32; 3] {
     tables.trans(model::EYE_ALTITUDE, z)
 }
@@ -439,6 +445,7 @@ pub fn night_body(dst: f32, alpha: f32, body: f32) -> f32 {
 /// blend leaves of the background: `OneMinusSrcAlpha` as it blends, `Zero` for
 /// a replace, `One` for the additive and multiply parts (which leave the
 /// background whole). A part that does not write alpha is left as it was.
+#[cfg(feature = "gpu")]
 pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites) -> Option<wgpu::BlendState> {
     use wgpu::BlendFactor as F;
     if !writes.contains(wgpu::ColorWrites::ALPHA) {
@@ -460,6 +467,7 @@ pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites)
 /// writes both, so a 50% cloud over a body halves it with or without alpha
 /// writes. The write mask gains the alpha channel for it; a draw that writes
 /// no colour is left as it was.
+#[cfg(feature = "gpu")]
 pub fn survive_state(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites) -> (Option<wgpu::BlendState>, wgpu::ColorWrites) {
     if !writes.intersects(wgpu::ColorWrites::COLOR) {
         return (blend, writes);
@@ -492,11 +500,13 @@ pub fn night_planned() -> Option<bool> {
 /// take off a body laid before it. The shader's luminance-and-hue transform
 /// of the mixed colour is a blend of its luminance and its channels, so no
 /// channel it gives is under the darkest of these.
+#[cfg(feature = "gpu")]
 pub fn tint_floor(t: &crate::atmosphere::SkyTint) -> f32 {
     let rows = std::iter::once(t.zenith).chain(t.toward).chain(t.away).chain(std::iter::once(t.glow));
     rows.flatten().fold(f32::INFINITY, f32_min)
 }
 
+#[cfg(feature = "gpu")]
 fn f32_min(a: f32, b: f32) -> f32 {
     a.min(b)
 }
@@ -512,6 +522,7 @@ pub const TINT_WHOLE: f32 = 0.995;
 /// body (0.9) under a tint of 0.08 stored divided by it clamps to 1 and comes
 /// back 0.08; laid after, it stands. Under a tint of [`TINT_WHOLE`] or more
 /// the divide is exact, and the sky is the retail sky's own order.
+#[cfg(feature = "gpu")]
 pub fn bodies_after_tint(t: &crate::atmosphere::SkyTint) -> bool {
     t.dome < 1.0 || tint_floor(t) < TINT_WHOLE
 }
@@ -520,6 +531,7 @@ pub fn bodies_after_tint(t: &crate::atmosphere::SkyTint) -> bool {
 /// the 3D sky with bodies and a tint that takes anything off them
 /// ([`bodies_after_tint`], the condition `SkyDraw::encode_sky` takes for its
 /// after-the-tint path: a cut sky, the last stage laying the bodies).
+#[cfg(feature = "gpu")]
 pub fn night_sky_now() -> bool {
     crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && plan_tint().is_some_and(|t| bodies_after_tint(&t))
 }
@@ -533,10 +545,12 @@ pub fn night_sky_now() -> bool {
 /// again: a plan that read the notes alone in that window took the divided
 /// path at dusk, the bodies clipped red towards the sun and blue away from it,
 /// and flickered between the two paths frame to frame.
+#[cfg(feature = "gpu")]
 pub fn plan_tint() -> Option<crate::atmosphere::SkyTint> {
     plan_tint_of(crate::atmosphere::noted_tint(), crate::sun_live::noted_tag(), crate::sun_live::light)
 }
 
+#[cfg(feature = "gpu")]
 fn plan_tint_of(
     noted: Option<crate::atmosphere::SkyTint>, tag: Option<[f32; 3]>, light: impl FnOnce([f32; 3]) -> crate::day_cycle::Light,
 ) -> Option<crate::atmosphere::SkyTint> {
@@ -597,6 +611,7 @@ pub fn seen() -> Seen {
 /// `render.environment`'s `compose` object: the values in force now (read
 /// on the calling thread), the LUTs' builders and what the draws saw.
 /// `null` outside the live light, where no tint is noted.
+#[cfg(feature = "gpu")]
 pub fn report() -> serde_json::Value {
     use serde_json::json;
     let seen = seen();
@@ -640,6 +655,7 @@ pub fn report() -> serde_json::Value {
 }
 
 /// The constants `sky_draw.wgsl` shares, as WGSL.
+#[cfg(feature = "gpu")]
 pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
@@ -666,7 +682,7 @@ pub fn wgsl() -> String {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
     use crate::atmosphere::Look;

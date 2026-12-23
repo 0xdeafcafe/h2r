@@ -31,7 +31,6 @@ The readers keep the disc's `1f` coordinates and remap them:
 |---|---|
 | The arm | `xps_lm_packed` in `shaders::psh` reads the page's chart remap at `LIGHTMAP_REMAP_BINDING` (27, an `R32Uint` texture: a header, an entry `[kx, ky, ox, oy]` a chart with the identity first, then each retail texel's entry, empty texels taking a chart within 2 texels; `packed::remap_texels`, uploaded by `bundle_world::upload_remap`). Every bundle layer, the live ambient and the live normals are read at `uv * k + o`; the retail page, the bump and every other stage at `uv` |
 | The object query and Dynamic's CPU light | `Bundle::page_uv` (`level_light::relight::ObjectLight`) |
-| A converted level's pages | `light_bake::level::world_pages` reads each texel of the level's own layout through `Bundle::page_uv` |
 | Retail look, Retail pages | unchanged: no group without a bundle page binds anything but the identity (`bundle_world::identity_remap`) |
 
 A partial bake carries a page from the bundle before it only where its

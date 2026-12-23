@@ -47,7 +47,7 @@ impl Lcg {
 fn constants(w: &mut Writes, rate: u16) {
     put(w, ONE, fl(1.0));
     put(w, SMALL, 0x38d1_b717);
-    put(w, inputs::CLOCK, CLOCK_REC);
+    put(w, inputs::global::CLOCK, CLOCK_REC);
     put16(w, CLOCK_REC + 2, rate);
 }
 
@@ -57,7 +57,7 @@ fn inputs_match() {
     for case_no in 0..8000 {
         let mut w = world([0; 3]);
         constants(&mut w, r.pick(&[30u16, 1, 0xffff]));
-        put(&mut w, inputs::GAP_SCALE, fl(r.pick(&[0.5f32, 30.0, 1.0e12, -3.0])));
+        put(&mut w, inputs::global::GAP_SCALE, fl(r.pick(&[0.5f32, 30.0, 1.0e12, -3.0])));
         put(&mut w, def(1) + 0x2cc, TRIGGERS);
         let trigger = r.pick(&[0u32, 1, 2]);
         for t in 0..3u32 {
@@ -138,7 +138,7 @@ fn gate_matches() {
             return;
         }
     }
-    let _ = (STACK, gate::CLOCK);
+    let _ = (STACK, gate::global::CLOCK);
 }
 
 #[test]
@@ -171,14 +171,14 @@ fn magazine_tick_matches() {
         put(&mut w, body(3) + 0x218, r.pick(&[WEAPON, PARENT, NONE]));
         put(&mut w, body(3) + 0x21c, r.pick(&[WEAPON, PARENT, NONE]));
         let stubs = [
-            Stub::new(magazine::MARK, 0, 0, 0),
-            Stub::new(magazine::FILL, 1, 4, 0),
-            Stub::new(magazine::TOTAL, 2, 8, r.pick(&[0u32, 5, 0xffff_fffe])),
-            Stub::new(magazine::INSTALL, 2, 8, 0),
-            Stub::new(magazine::START, 3, 12, r.pick(&[0u32, 1])),
-            Stub::new(magazine::UNIT_ACTION, 1, 4, r.pick(&[0u32, 1, 0x100])),
-            Stub::new(magazine::FEEDBACK, 1, 4, 0),
-            Stub::new(magazine::BEGIN, 1, 4, 0),
+            Stub::new(magazine::callee::MARK, 0, 0, 0),
+            Stub::new(magazine::callee::FILL, 1, 4, 0),
+            Stub::new(magazine::callee::TOTAL, 2, 8, r.pick(&[0u32, 5, 0xffff_fffe])),
+            Stub::new(magazine::callee::INSTALL, 2, 8, 0),
+            Stub::new(magazine::callee::START, 3, 12, r.pick(&[0u32, 1])),
+            Stub::new(magazine::callee::UNIT_ACTION, 1, 4, r.pick(&[0u32, 1, 0x100])),
+            Stub::new(magazine::callee::FEEDBACK, 1, 4, 0),
+            Stub::new(magazine::callee::BEGIN, 1, 4, 0),
         ];
         let case = Case {
             point: points::WEAPON_MAGAZINE_TICK.base,

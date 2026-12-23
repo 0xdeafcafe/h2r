@@ -119,6 +119,12 @@ impl GuestMem for Host {
     fn enter(&mut self, lowest: u32) {
         self.low = self.low.min(lowest);
     }
+    /// The calls that follow are made at exactly `esp`, deeper than the
+    /// frame (the preload under `1daf30`'s or `111590`'s pushes) or back
+    /// at it.
+    fn place(&mut self, esp: u32) {
+        self.low = esp;
+    }
 }
 
 impl Callout for Host {

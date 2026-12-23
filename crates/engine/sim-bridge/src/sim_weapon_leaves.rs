@@ -233,7 +233,7 @@ pub async fn trigger_is_two(cx: Cx) -> EntryResult {
     let object = cx.entry().eax;
     let index = cx.arg(0)?;
     let state = read(&cx, "1029d0", |m| {
-        let at = leaves::trigger_state_at(body(m, object)?, index);
+        let at = leaves::magazine_slot_at(body(m, object)?, index);
         m.u16(at)
     });
     Ok(Ret::new(leaves::trigger_is_two(state), 4))

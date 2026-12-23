@@ -50,7 +50,9 @@ a rate becomes a step; no row holds a literal 30.
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
 body in the driver. Twenty-two phases are Rust; the other 7 are guest calls,
-and `tick-ledger.toml` counts them. The small phases are systems over typed World stores ([sim-world.md](../sim-world/sim-world.md), "The phase stores"):
+and `tick-ledger.toml` counts them.
+
+The small phases are systems over typed World stores ([sim-world.md](../sim-world/sim-world.md), "The phase stores"):
 the state and the system live in the owning crate, and the module under
 `engine/src/tick_phases/` (`tick_phases::owns`, `tick_phases::run`) is the
 import from retail's layout, the scatter back and the seams. A callee owned
@@ -100,8 +102,9 @@ memory. Their retail layout is `engine::game_seam`: `import` (a tick's first
 seam and after a row that writes the game or players store) and `scatter`
 (before every seam row, and before a callout whose callee declares the game
 store, for the records a row marked `Dirty`; a leave sends what a callout left); a fault in either ends the tick. The AI's notice is
-row 19's callee (`engine::game_seam::rows`); the end fade is Rust. Rows 24 and 25 are not
-rows of the table: `engine::frame_services::step` runs them inside
+row 19's callee (`engine::game_seam::rows`); the end fade is Rust.
+
+`engine::frame_services::step` runs rows 24 and 25 inside
 `sim_tick::run_table`, before row 26 `first_person` and only in a tick whose run
 flag is set, as `game_tick` calls them (the frame's services, docs/engine/sim-world/sim-world-design.md,
 "Outside the World"). The other rows of this table still import their record at
@@ -111,7 +114,9 @@ The envelope's open reads `TICK_ENTRY` (the objects, the players and the game
 records) from the guest in whole (`world::import_tick_entry`), and the close, run as
 its own row (`sim_tick::ENVELOPE_CLOSE_ROW`, entry `RECORD_AFTER`), reads it again
 (`world::import_tick_close`) for what the guest wrote since. The objects' read is
-watched either way. The players and the game records are read again only when the
+watched either way.
+
+The players and the game records are read again only when the
 guest wrote some of the pages they were read from: the open notes the spans its
 imports read (`envelope_watch::Reads`) and arms a write watch over them after its
 last import, and the close drains it (`envelope_watch::vouches`), keeping the world's
@@ -164,9 +169,15 @@ views (`impl.sim.present`, on; `Present::LocalOnly`). Rows 26 to 29 are `World` 
 
 So the sim's draws, and the hash, are the same with 0 and 4 views
 (`hash_equal_with_0_and_4_views`, `sim-bridge/src/present.rs`). The stream
-starts as the sim's seeds, lives for the process and is not saved. A phase
-whose seed words do not read runs on the sim's seeds, counted by
-`sim_tick::unisolated`.
+starts as the sim's seeds, lives for the process and is not saved. If the
+initial seed words are unavailable, the phase runs on the sim's seeds and
+increments `sim_tick::unisolated`.
+
+A failed swap stops the tick before the phase runs and attempts to undo
+any write that succeeded. After the phase, `PresentSeeds` attempts both
+restores even on a row error. A failed row keeps its original error and
+logs any additional restore fault. The stream advances only after the row,
+seed readback and both restores succeed.
 
 The remaining hooks on `GAME_TICK` run as before (the events row above is the
 one that moved into the table): the driver takes the original's place

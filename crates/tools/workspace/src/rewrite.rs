@@ -773,9 +773,8 @@ pub(crate) fn applied_to<R: std::io::Read + std::io::Seek>(
             && adds.iter().all(|k| {
                 map.tags().iter().any(|t| {
                     t.group == k.group
-                        && t.name
-                            .as_deref()
-                            .is_some_and(|n| n.eq_ignore_ascii_case(&k.path))
+                        && (crate::pogo_kit::held_by_group(p, k.group)
+                            || t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&k.path)))
                 })
             });
         if holds {

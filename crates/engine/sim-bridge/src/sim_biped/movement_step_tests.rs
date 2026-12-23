@@ -14,8 +14,8 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::entry::Regs;
 use guest_layout::points;
-use sim_objects::biped::movement_callees::addr as mc;
-use sim_objects::biped::movement_step::{self, FRAME_BYTES, addr as a};
+use sim_objects::biped::movement_callees::callee as mc;
+use sim_objects::biped::movement_step::{self, FRAME_BYTES, callee as a};
 
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
 use crate::sim_damage_appliers::callees::Rt;

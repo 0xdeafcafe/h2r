@@ -37,6 +37,9 @@ use guest_layout::entry::GuestCall;
 use super::addr::*;
 use super::{NONE, sx16};
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::kinds::biped::tail;
+use crate::scenery::{AnimationBlock, block_tail};
 use crate::damage::guest::GuestMem;
 
 /// Bytes of the frame below the entry's `ESP`: the four saved registers.
@@ -78,9 +81,9 @@ pub async fn animate<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
     }
     // `or ecx, -1` before the block test; the base pose leaves its own.
     let mut ecx = Some(NONE);
-    let tag = h.read_u32(block);
-    if h.read_u32(block.wrapping_add(0x68)) != NONE && tag != NONE && h.read_u16(block.wrapping_add(6)) != 0xffff {
-        let clip = h.read_u32(block.wrapping_add(4));
+    let tag = h.field(block, AnimationBlock::TAG);
+    if h.field(block, AnimationBlock::STATE) != NONE && tag != NONE && h.field(block, AnimationBlock::INDEX) != 0xffff {
+        let clip = u32::from(h.field(block, AnimationBlock::KEY_LOW)) | u32::from(h.field(block, AnimationBlock::INDEX)) << 16;
         let graph = h.definition(tag);
         h.call(
             "animate: graph element 1daea0",
@@ -108,16 +111,16 @@ pub async fn animate<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
     // `eax` and `edx` are as `bd970` left them.
     let c = GuestCall::new(TYPE_POSE).ecx(out).ebx(object).esi(count).edi(mask).args([mask, count, out]);
     let eax = h.call("animate: type pose 109050", c).await.eax;
-    let on = h.read_u8(block.wrapping_add(0x65));
+    let on = h.field(block, block_tail::POSE_ON);
     let eax = (eax & !0xff) | u32::from(on);
-    if on == 0 || h.read_u8(block.wrapping_add(0x67)) & 2 != 0 {
+    if on == 0 || h.field(block, block_tail::POSE_FLAGS) & 2 != 0 {
         return eax;
     }
     let body = h.body(Datum(object));
-    let node = sx16(h.read_u16(body.wrapping_add(0x10e))).wrapping_add(body);
+    let node = sx16(h.field(body, tail::ORIENTATION_OFFSET) as u16).wrapping_add(body);
     let out = arg(&*h, 2);
     let c = GuestCall::new(BLEND)
-        .eax(block.wrapping_add(0x64))
+        .eax(block.wrapping_add(block_tail::BLEND_AT))
         .ecx(out)
         .edx(node)
         .ebx(sx16(count as u16))

@@ -4,14 +4,14 @@
 
 use guest_layout::entry::GuestCall;
 
-use super::{Out, Step, W, addr, call, name};
+use super::{Out, Step, W, addr, at_body, at_def, call, name};
 use crate::callout::Callout;
 
 impl W {
     /// `f6da6`: one while body `+148` bit 12 is set (unclamped); else the
     /// unit's fraction `d1210`, clamped (`f6dc5`).
     pub(super) async fn f6da6<H: Callout>(&mut self, h: &mut H) -> Out {
-        if h.read_u32(self.body.wrapping_add(0x148)) & 0x1000 != 0 {
+        if h.read_u32(self.body.wrapping_add(at_body::MODE)) & 0x1000 != 0 {
             return Out::Value(h.f32_at(addr::ONE));
         }
         let c = GuestCall::new(call::FRACTION).eax(self.object);
@@ -27,8 +27,8 @@ impl W {
         let level = self.frame();
         let r = self.call(h, "vehicle import f6d10: the hold f5d70", level, c).await;
         let set = r.eax as u8 != 0
-            || h.read_u8(self.body.wrapping_add(0x148)) & 2 != 0
-            || (h.read_u8(self.body.wrapping_add(0x348)) >> 5) & 1 != 0;
+            || h.read_u8(self.body.wrapping_add(at_body::MODE)) & 2 != 0
+            || (h.read_u8(self.body.wrapping_add(at_body::STATE)) >> 5) & 1 != 0;
         Out::Value(if set { h.f32_at(addr::ONE) } else { 0.0 })
     }
 
@@ -55,15 +55,15 @@ impl W {
     /// through `E+4`, clamped. No call.
     pub(super) fn f7380<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let at = self.slot4();
-        if self.s.above(self.b(h, 0x354), 0.0) {
+        if self.s.above(self.b(h, at_body::SPEED), 0.0) {
             h.write_u32(at, 0);
         } else {
             // `f7395`.
-            let m = h.read_u32(self.body.wrapping_add(0x354));
+            let m = h.read_u32(self.body.wrapping_add(at_body::SPEED));
             h.write_u32(at, m);
         }
         // `f73a3`.
-        self.x.fld(self.d(h, 0x1f8))?;
+        self.x.fld(self.d(h, at_def::REVERSE_SPEED))?;
         self.x.fabs()?;
         self.x.fld_st(0)?;
         self.x.fabs()?;
@@ -89,13 +89,13 @@ impl W {
     /// mean of `|body +358| / max(|definition +22c|, |definition +230|)`
     /// and `body +378 / definition +264` (`f7004`, `f701a`), clamped.
     pub(super) async fn f6f93<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
-        let cl = h.read_u8(self.body.wrapping_add(0x38b));
+        let cl = h.read_u8(self.body.wrapping_add(at_body::GEAR));
         if cl == 0xfe || cl == 0xff {
             return Ok(Out::Value(0.0));
         }
-        let wide = self.wider(h, 0x22c, 0x230)?;
+        let wide = self.wider(h, at_def::LEFT_SLIDE, at_def::RIGHT_SLIDE)?;
         // `f6fe8`.
-        self.x.fld(self.b(h, 0x358))?;
+        self.x.fld(self.b(h, at_body::INPUT_358))?;
         h.put_f32(self.slot4(), wide);
         let y = h.read_u32(self.slot4());
         self.x.fabs()?;
@@ -104,8 +104,8 @@ impl W {
         let first = self.ratio(h, level, x.to_bits(), y).await;
         // `f7004`: `movaps xmm1, xmm0`, then the second ratio.
         self.xmm1 = Some(first);
-        let x = h.read_u32(self.body.wrapping_add(0x378));
-        let y = h.read_u32(self.def.wrapping_add(0x264));
+        let x = h.read_u32(self.body.wrapping_add(at_body::INPUT_378));
+        let y = h.read_u32(self.def.wrapping_add(at_def::ENGINE_MAXIMUM_ANGULAR_VELOCITY));
         let second = self.ratio(h, level, x, y).await;
         // `f701a`.
         let sum = self.s.add(first, second);
@@ -118,31 +118,31 @@ impl W {
     /// `f7156` blend by body `+34c`, the vector and the float picked by
     /// `f8070`'s answers. Then the gate `f71c0`.
     pub(super) async fn f709b<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
-        let w = h.read_u16(self.def.wrapping_add(0x1f0));
+        let w = h.read_u16(self.def.wrapping_add(at_def::VEHICLE_TYPE));
         let level = self.frame();
         if w == 1 || w == 0 {
             // `f71aa`, then `f71bd`.
-            let x = h.read_u32(self.body.wrapping_add(0x378));
-            let y = h.read_u32(self.def.wrapping_add(0x264));
+            let x = h.read_u32(self.body.wrapping_add(at_body::INPUT_378));
+            let y = h.read_u32(self.def.wrapping_add(at_def::ENGINE_MAXIMUM_ANGULAR_VELOCITY));
             let v = self.ratio(h, level, x, y).await;
             return Ok(self.gate(h, v));
         }
         // `f70c6`: the vector at body `+3f0` when bit 7 is set, else `+88`.
-        let vector = if self.flag(h).await { 0x3f0 } else { 0x88 };
+        let vector = if self.flag(h).await { at_body::FLAGGED_VECTOR } else { at_body::VELOCITY[0] };
         let vector = self.body.wrapping_add(vector);
         // `f70e1`: body `+3dc` when it is set now, else `+354`, over `E+8`.
-        let at = if self.flag(h).await { 0x3dc } else { 0x354 };
+        let at = if self.flag(h).await { at_body::FLAGGED_SPEED } else { at_body::SPEED };
         let f = h.read_u32(self.body.wrapping_add(at));
         let object = h.read_u32(self.slot4());
         h.write_u32(self.slot8(), f);
         let limit2 = self.limit_of(h, level, object, 2).await;
         // `f710a`: `|body +70 . vector|`.
-        self.x.fld(self.b(h, 0x78))?;
+        self.x.fld(self.b(h, at_body::FORWARD[2]))?;
         self.x.fmul(h.f32_at(vector.wrapping_add(8)))?;
-        self.x.fld(self.b(h, 0x74))?;
+        self.x.fld(self.b(h, at_body::FORWARD[1]))?;
         self.x.fmul(h.f32_at(vector.wrapping_add(4)))?;
         self.x.faddp()?;
-        self.x.fld(self.b(h, 0x70))?;
+        self.x.fld(self.b(h, at_body::FORWARD[0]))?;
         self.x.fmul(h.f32_at(vector))?;
         self.x.faddp()?;
         self.x.fabs()?;
@@ -171,7 +171,7 @@ impl W {
     /// `f7156`: the weight `w = clamp((body +34c * k + 1) * half, 0, 1)`
     /// mixes the two ratios: `(1 - w) * first + w * second`.
     fn blend<H: Callout>(&mut self, h: &H, first: f32, second: f32) -> f32 {
-        let count = f32::from(h.read_u8(self.body.wrapping_add(0x34c)));
+        let count = f32::from(h.read_u8(self.body.wrapping_add(at_body::BLEND_COUNT)));
         let one = h.f32_at(addr::ONE);
         let mut w = self.s.mul(count, h.f32_at(addr::BLEND_SCALE));
         w = self.s.add(w, one);
@@ -193,7 +193,7 @@ impl W {
     /// is not above zero (`comiss xmm2, [esi+25c]; jb`; unordered is
     /// below); otherwise `bl` set and the value clamped (`f71db`).
     fn gate<H: Callout>(&mut self, h: &H, v: f32) -> Out {
-        if self.name == h.read_u32(name::F71C0) && self.s.at_least(0.0, self.b(h, 0x25c)) {
+        if self.name == h.read_u32(name::F71C0) && self.s.at_least(0.0, self.b(h, at_body::PULL)) {
             return Out::Value(0.0);
         }
         Out::Active(v)
@@ -203,11 +203,11 @@ impl W {
     /// `E+4`, over `f78e0`'s limit 0 (`f720a`), clamped.
     pub(super) async fn f71e2<H: Callout>(&mut self, h: &mut H) -> Out {
         let at = self.slot4();
-        if self.s.above(0.0, self.b(h, 0x354)) {
+        if self.s.above(0.0, self.b(h, at_body::SPEED)) {
             h.write_u32(at, 0);
         } else {
             // `f71f3`.
-            let m = h.read_u32(self.body.wrapping_add(0x354));
+            let m = h.read_u32(self.body.wrapping_add(at_body::SPEED));
             h.write_u32(at, m);
         }
         // `f7201`.
@@ -227,8 +227,8 @@ impl W {
         let c = GuestCall::new(call::ACROSS)
             .eax(self.esp.wrapping_sub(0xc))
             .esi(out)
-            .edx(self.body.wrapping_add(0x88))
-            .ecx(self.body.wrapping_add(0x70));
+            .edx(self.body.wrapping_add(at_body::VELOCITY[0]))
+            .ecx(self.body.wrapping_add(at_body::FORWARD[0]));
         let level = self.frame();
         self.call(h, "vehicle import f6d10: the part across 11d580", level, c).await;
         // `11d580` leaves its own `xmm1`.
@@ -250,11 +250,11 @@ impl W {
         let limit0 = self.limit(h, l1, 0).await;
         // `f77bc`: the limit pushed for the ratio after the length.
         let l2 = self.push(h, l1, limit0.to_bits());
-        let len = self.length(h, l2, self.body.wrapping_add(0x88)).await?;
+        let len = self.length(h, l2, self.body.wrapping_add(at_body::VELOCITY[0])).await?;
         // `f77cd`.
         let r = self.ratio(h, l1, len.to_bits(), limit0.to_bits()).await;
         // `f77d6`.
-        let v = self.s.mul(r, self.b(h, 0x374));
+        let v = self.s.mul(r, self.b(h, at_body::INPUT_374));
         let v = self.s.sub(v, h.f32_at(addr::OFFSET));
         Ok(Out::Clamp(self.ratio(h, level, v.to_bits(), limit).await))
     }

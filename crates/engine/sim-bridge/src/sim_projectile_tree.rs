@@ -70,50 +70,50 @@ const WORLD_POINTER: u32 = 0x004e_033c;
 
 /// The guest callees of the entries here.
 pub(crate) const CALLS: &[u32] = &[
-    detonate::addr::RANDOM,
-    detonate::addr::WORLD_POSITION,
-    detonate::addr::WORLD_BASIS,
-    detonate::addr::DETACH,
-    detonate::addr::PLACE,
-    detonate::addr::RELATIVE,
-    detonate::addr::MARKER_TRIPLE,
-    detonate::addr::SOUND_SCALE,
-    detonate::addr::SOUND_START,
-    detonate::addr::ATTACHMENT,
-    detonate::addr::ATTACHMENT_UPDATE,
-    detonate::addr::DAMAGE_INIT,
-    detonate::addr::DAMAGE_INSTANCE,
-    detonate::addr::DAMAGE_AREA,
-    detonate::addr::SWEEP,
-    detonate::addr::NOTICE,
-    detonate::addr::ROOT_POSITION,
-    detonate::addr::END,
-    detonate::addr::END_EFFECT,
-    detonate::addr::LOCATION,
-    detonate::addr::SOUND_SLOTS,
-    detonate::addr::CHAIN_POINT,
-    detonate::addr::SPAWN,
-    detonate::addr::SOUND_PLAY,
-    strike::addr::SURFACE_ROW,
-    strike::addr::SURFACE_OF,
-    strike::addr::ANGLE,
-    strike::addr::EFFECT_SET,
-    strike::addr::FLIP,
-    strike::addr::CLOSE,
-    strike::addr::SURFACE_DAMAGE,
-    strike::addr::FACE,
-    strike::addr::NOTICE,
-    strike::addr::NORMALIZE,
-    strike::addr::CONE,
-    strike::addr::REPLICA,
-    strike::addr::RAISE_STATE,
-    strike::addr::DAMAGE_INIT,
-    strike::addr::DAMAGE_INSTANCE,
-    strike::addr::MARKER_TRIPLE,
-    strike::addr::SOUND_SCALE,
-    strike::addr::SPAWN,
-    strike::addr::SOUND_PLAY,
-    strike::addr::CHAIN_POINT,
+    detonate::callee::RANDOM,
+    detonate::callee::WORLD_POSITION,
+    detonate::callee::WORLD_BASIS,
+    detonate::callee::DETACH,
+    detonate::callee::PLACE,
+    detonate::callee::CLEAR_PATH,
+    detonate::callee::COPY_DAMAGE_OWNER,
+    detonate::callee::SOUND_SCALE,
+    detonate::callee::PLAY_SOUND_AT,
+    detonate::callee::ATTACHED_EFFECT,
+    detonate::callee::UPDATE_EFFECT,
+    detonate::callee::NEW_DAMAGE_PACKET,
+    detonate::callee::DAMAGE_OBJECT,
+    detonate::callee::DAMAGE_AREA,
+    detonate::callee::GROUND_SWEEP,
+    detonate::callee::NOTICE,
+    detonate::callee::ROOT_LOCATION,
+    detonate::callee::END_OBJECT,
+    detonate::callee::AI_NOISE,
+    detonate::callee::LOCATION,
+    detonate::callee::MATERIAL_SLOTS,
+    detonate::callee::CHAIN_POINT,
+    detonate::callee::SPAWN,
+    detonate::callee::SOUND_PLAY,
+    strike::callee::MATERIAL_RESPONSE,
+    strike::callee::MATERIAL_KNOWN,
+    strike::callee::ANGLE,
+    strike::callee::EFFECT_SET,
+    strike::callee::FLIP,
+    strike::callee::CLOSE,
+    strike::callee::SURFACE_DAMAGE,
+    strike::callee::FACE,
+    strike::callee::NOTICE,
+    strike::callee::NORMALIZE,
+    strike::callee::CONE,
+    strike::callee::REPLICA,
+    strike::callee::RAISE_STATE,
+    strike::callee::NEW_DAMAGE_PACKET,
+    strike::callee::DAMAGE_OBJECT,
+    strike::callee::COPY_DAMAGE_OWNER,
+    strike::callee::SOUND_SCALE,
+    strike::callee::SPAWN,
+    strike::callee::SOUND_PLAY,
+    strike::callee::CHAIN_POINT,
     ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG, SWEEP, NORMALIZE, MARKERS, RANDOM, ALLOCATE, CONE, LOCATE, RELOCATE, OBJECT_VECTOR, SEAT_POINT, NOISE];
 
 impl sync::ReplicaHost for Rt {
@@ -243,6 +243,10 @@ impl Callout for Rt {
     fn offhand_aim(&self, _player: u32, unit: u32, weapon: u32) -> Option<[f32; 3]> {
         crate::sim_weapon_fire::offhand_aim_for(unit, weapon)
     }
+
+    fn damage_cheats(&self) -> sim_objects::callout::DamageCheats {
+        crate::sim_damage_appliers::callees::live_damage_cheats()
+    }
 }
 
 /// `b9b90 (dl: keep; stack: object)`; `ret 4`. `eax` is whatever the last
@@ -322,7 +326,7 @@ pub async fn spawn_sounds(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let (position, forward, vector, marker, extra) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?, cx.arg(4)?);
     let mut rt = Rt::new(&cx, e.esp);
-    detonate::sounds(&mut rt, e.esp, e.eax, position, forward, vector, marker, extra).await;
+    detonate::material_effects(&mut rt, e.esp, e.eax, position, forward, vector, marker, extra).await;
     Ok(Ret::new(e.eax, 20))
 }
 

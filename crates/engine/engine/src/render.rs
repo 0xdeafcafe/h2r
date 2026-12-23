@@ -312,7 +312,7 @@ pub mod layer {
 
     /// Guest global holding the layer being drawn, set by the layer begin
     /// (`0x000443f4`) and cleared by the layer end (`0x0004464e`).
-    pub const CURRENT_LAYER: u32 = 0x0046_7130;
+    pub const CURRENT_LAYER: u32 = guest_layout::global::RENDER_LAYER.base;
     /// Guest address of the per-layer descriptor table, [`DESCRIPTOR_SIZE`]
     /// bytes per layer, indexed by layer number (`0x00044379`).
     pub const DESCRIPTOR_TABLE: u32 = 0x0043_fa1c;

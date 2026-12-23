@@ -46,8 +46,7 @@ use crate::object_program_gpu::{attributes, input_fetch, texaccum_scale, with_st
 use crate::object_streams::{Element, SLOT, StreamData, StreamElement, declaration, gather, registers};
 use crate::program::{MODEL_ROWS, ViewInputs, bias_signed, described_pipeline, frame_pixel, frame_vertex, sampler_descriptor, uniform_entry};
 
-/// The shader layer the ocean draws.
-pub const OCEAN_LAYER: usize = 3;
+pub use tags::shader::OCEAN_LAYER;
 /// The engine textures of the reflection (target `0x15`) and the
 /// refraction, the scene copy `0x0003bea0` makes (target `0x16`).
 pub const REFLECTION_TEXTURE: u8 = 19;

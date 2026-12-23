@@ -39,6 +39,13 @@
 //!     OR-ed into the result.
 
 use super::*;
+use crate::scenery::AnimationBlock;
+
+/// The frame count of an animation graph's answer (`+14`, signed 16 bits).
+const FRAME_COUNT: u32 = 0x14;
+/// The states `105fa0` is given: the overheat begins, the overheat ends.
+const OVERHEAT_BEGIN: u32 = 0x0e;
+const OVERHEAT_END: u32 = 0x0f;
 
 /// What the state group leaves for the groups after it.
 pub(super) struct Run {
@@ -58,7 +65,7 @@ pub(super) async fn run<H: WeaponHost>(
 ) -> Run {
     use self::body::*;
     let first = host.first(body, object).await;
-    let handle = if body.b8(FLAGS_12C) & 1 != 0 { body.b32(CHARGE_HANDLE) } else { NONE };
+    let handle = if body.b8(FLAGS) & 1 != 0 { body.b32(HOLDER) } else { NONE };
     let charge = host.charge(body, handle, object).await;
     frame.set(Frame::NOT_READY, 0);
     let mut holder = NONE;
@@ -84,11 +91,11 @@ pub(super) async fn run<H: WeaponHost>(
     animation(host, body, frame, object).await;
 
     // `fe167`: the countdown.
-    if body.b8(FLAGS_16C) >> 5 & 1 == 0 {
+    if body.b8(STATE_FLAGS) >> 5 & 1 == 0 {
         let left = body.b16(COUNTDOWN).wrapping_sub(1);
         body.put16(COUNTDOWN, left);
         if (left as i16) <= 0 {
-            body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 0x20);
+            body.put8(STATE_FLAGS, body.b8(STATE_FLAGS) | 0x20);
         }
         frame.set(Frame::RESULT, 1);
     }
@@ -96,7 +103,7 @@ pub(super) async fn run<H: WeaponHost>(
     if def.flags_12c >> 10 & 1 != 0 && body.field(ObjectCore::PARENT).raw() == NONE && in_world {
         host.detached(body, object).await;
     }
-    if body.b8(FLAGS_16E) >> 7 & 1 != 0 {
+    if body.b8(SHOT_FLAGS) >> 7 & 1 != 0 {
         host.flagged(body, object).await;
     }
 
@@ -105,23 +112,23 @@ pub(super) async fn run<H: WeaponHost>(
     effect(host, body, object, def).await;
 
     // `fe517`.
-    body.putf(HEAT_FROZEN, 0.0);
-    let rounds = body.b16(ROUNDS);
+    body.putf(HEAT_HOLD, 0.0);
+    let rounds = body.b16(BUSY_TICKS);
     if (rounds as i16) > 0 {
-        body.put16(ROUNDS, rounds.wrapping_sub(1));
+        body.put16(BUSY_TICKS, rounds.wrapping_sub(1));
         frame.set(Frame::RESULT, 1);
     }
     // `fe53e`: the body `+16e` bits into the frame bytes.
-    let flags = body.b16(FLAGS_16E);
-    frame.set(0x20, (flags >> 3) as u8 & 1);
-    frame.set(0x21, (flags >> 4) as u8 & 1);
-    frame.set(0x1e, (flags >> 8) as u8 & 1);
-    frame.set(0x1c, (flags >> 1) as u8 & 1);
-    frame.set(0x1d, (flags >> 2) as u8 & 1);
-    frame.set(0x22, 0);
-    let busy = body.b8(FLAGS_16E) >> 5 & 1 != 0;
-    if busy || (body.b16(ROUNDS) as i16) > 0 || body.b8(FLAGS_16C) >> 1 & 1 != 0 {
-        body.put8(LOADED, 0);
+    let flags = body.b16(SHOT_FLAGS);
+    frame.set(Frame::INPUTS + 4, (flags >> 3) as u8 & 1);
+    frame.set(Frame::INPUTS + 5, (flags >> 4) as u8 & 1);
+    frame.set(Frame::INPUTS + 2, (flags >> 8) as u8 & 1);
+    frame.set(Frame::INPUTS, (flags >> 1) as u8 & 1);
+    frame.set(Frame::INPUTS + 1, (flags >> 2) as u8 & 1);
+    frame.set(Frame::INPUTS + 6, 0);
+    let busy = body.b8(SHOT_FLAGS) >> 5 & 1 != 0;
+    if busy || (body.b16(BUSY_TICKS) as i16) > 0 || body.b8(STATE_FLAGS) >> 1 & 1 != 0 {
+        body.put8(INPUT_COUNT, 0);
         frame.set(Frame::NOT_READY, 1);
         frame.set(Frame::RESULT, 1);
     }
@@ -149,23 +156,23 @@ async fn animation<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, frame: 
     }
     let at = i32::from(body.b16(ANIMATION) as i16) as u32;
     let mut graph = 0;
-    if body.b16(at.wrapping_add(6)) != 0xffff {
-        let (datum, arg) = (body.b32(at), body.b32(at.wrapping_add(4)));
+    if body.b16(at.wrapping_add(AnimationBlock::INDEX.offset)) != 0xffff {
+        let (datum, arg) = (body.b32(at.wrapping_add(AnimationBlock::TAG.offset)), body.b32(at.wrapping_add(AnimationBlock::KEY_LOW.offset)));
         graph = host.graph(body, datum, arg).await;
     }
     host.animate(body, object, at).await;
-    if body.b8(at.wrapping_add(0x14)) & 1 != 0 {
+    if body.b8(at.wrapping_add(AnimationBlock::PLAYING.offset)) & 1 != 0 {
         host.playing(body, object).await;
-    } else if body.b8(at.wrapping_add(0x11)) & 2 != 0 || (graph != 0 && host.read16(graph.wrapping_add(0x14)) == 1) {
+    } else if body.b8(at.wrapping_add(AnimationBlock::PHASE.offset)) & 2 != 0 || (graph != 0 && host.read16(graph.wrapping_add(FRAME_COUNT)) == 1) {
         host.stopped(body, object).await;
     }
     // `fe142`: the block still plays.
-    if body.b32(at) != NONE
-        && body.b16(at.wrapping_add(6)) != 0xffff
-        && body.b8(at.wrapping_add(0x12)) & 1 != 0
-        && body.b8(at.wrapping_add(0x11)) & 9 == 0
+    if body.b32(at.wrapping_add(AnimationBlock::TAG.offset)) != NONE
+        && body.b16(at.wrapping_add(AnimationBlock::INDEX.offset)) != 0xffff
+        && body.b8(at.wrapping_add(AnimationBlock::ACTIVE.offset)) & 1 != 0
+        && body.b8(at.wrapping_add(AnimationBlock::PHASE.offset)) & 9 == 0
         && graph != 0
-        && (host.read16(graph.wrapping_add(0x14)) as i16) > 1
+        && (host.read16(graph.wrapping_add(FRAME_COUNT)) as i16) > 1
     {
         frame.set(Frame::RESULT, 1);
     }
@@ -181,27 +188,27 @@ async fn value<H: WeaponHost>(
     k: &Constants,
 ) {
     use self::body::*;
-    if body.b8(FLAGS_16E) & 1 != 0 {
+    if body.b8(SHOT_FLAGS) & 1 != 0 {
         // The target toggles between 0 and 1.
-        let target = body.bf(TARGET);
-        body.put8(FLAGS_16C, body.b8(FLAGS_16C) & 0xef);
-        body.putf(TARGET, if target == 0.0 { 1.0 } else { 0.0 });
+        let target = body.bf(VALUE_GOAL);
+        body.put8(STATE_FLAGS, body.b8(STATE_FLAGS) & 0xef);
+        body.putf(VALUE_GOAL, if target == 0.0 { 1.0 } else { 0.0 });
     }
-    let (current, target) = (body.bf(VALUE), body.bf(TARGET));
+    let (current, target) = (body.bf(VALUE), body.bf(VALUE_GOAL));
     // Equal (and neither a NaN): nothing moves.
     if current == target {
         return;
     }
     let rising = target > current;
-    if body.b8(FLAGS_16C) >> 4 & 1 == 0 {
+    if body.b8(STATE_FLAGS) >> 4 & 1 == 0 {
         let start = if rising { def.value_up_start } else { def.value_down_start };
         if start != NONE {
             // `fe252..fe26f`: `eax` still holds the start at the call.
             host.value_started(body, start, object).await;
         }
-        body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 0x10);
+        body.put8(STATE_FLAGS, body.b8(STATE_FLAGS) | 0x10);
     }
-    let (current, target) = (body.bf(VALUE), body.bf(TARGET));
+    let (current, target) = (body.bf(VALUE), body.bf(VALUE_GOAL));
     let moved = if rising {
         let x = def.value_rise * k.tick + current;
         if x > target { target } else { x }
@@ -226,7 +233,7 @@ async fn heat<H: WeaponHost>(
     if below_or_equal(body.bf(HEAT), 0.0) {
         return;
     }
-    let overheated = |b: &ObjectRecord| b.b8(FLAGS_16C) >> 1 & 1 != 0;
+    let overheated = |b: &ObjectRecord| b.b8(STATE_FLAGS) >> 1 & 1 != 0;
     // A registered step's latch (docs/games/h3/weapons.md, "The heat
     // latch"): at the limit, a game's rule may defer the overheat and the
     // cooling.
@@ -235,26 +242,26 @@ async fn heat<H: WeaponHost>(
         let rule = super::registered::heat(host, body, object, def);
         latched = rule.latched;
         if !latched && !overheated(body) {
-            body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 2);
+            body.put8(STATE_FLAGS, body.b8(STATE_FLAGS) | 2);
             let handle = host.overheat_owner(body, object).await;
             if handle != NONE {
                 host.overheat_notify(body, handle).await;
             }
-            if (def.kind == 3 || rule.clears_hold) && body.b8(FLAGS_16C) >> 3 & 1 != 0 {
-                body.put8(FLAGS_16C, body.b8(FLAGS_16C) & 0xf7);
+            if (def.kind == 3 || rule.clears_hold) && body.b8(STATE_FLAGS) >> 3 & 1 != 0 {
+                body.put8(STATE_FLAGS, body.b8(STATE_FLAGS) & 0xf7);
             } else {
-                host.overheat_state(body, object, 0x0e).await;
+                host.overheat_state(body, object, OVERHEAT_BEGIN).await;
             }
         }
     }
     // `fe36a`: cooling, while the heat is not frozen.
-    if body.bf(HEAT_FROZEN) == 0.0 && !latched {
+    if body.bf(HEAT_HOLD) == 0.0 && !latched {
         let hot = overheated(body);
-        let bits = body.b8(FLAGS_16C);
+        let bits = body.b8(STATE_FLAGS);
         let rate = if hot && def.cool_overheated > 0.0 { def.cool_overheated } else { def.cool };
         let mut cool = k.tick * rate;
         if def.cool_scale > 0.0 {
-            cool *= 1.0 - body.bf(HEAT_BONUS) * def.cool_scale;
+            cool *= 1.0 - body.bf(AGE) * def.cool_scale;
         }
         let heat = body.bf(HEAT) - cool;
         body.putf(HEAT, if 0.0 > heat { 0.0 } else { heat });
@@ -263,14 +270,14 @@ async fn heat<H: WeaponHost>(
             let ticks = if (ticks as u16 as i16) <= 1 { 1 } else { ticks };
             let ratio = (body.bf(HEAT) - def.heat_floor) / cool;
             if !below(f32::from(ticks as u16 as i16), ratio) {
-                body.put8(FLAGS_16C, body.b8(FLAGS_16C) | 4);
-                host.overheat_state(body, object, 0x0f).await;
+                body.put8(STATE_FLAGS, body.b8(STATE_FLAGS) | 4);
+                host.overheat_state(body, object, OVERHEAT_END).await;
             }
         }
     }
     // `fe475`.
     if overheated(body) && def.heat_floor > body.bf(HEAT) {
-        body.put8(FLAGS_16C, body.b8(FLAGS_16C) & 0xf9);
+        body.put8(STATE_FLAGS, body.b8(STATE_FLAGS) & 0xf9);
     }
     frame.set(Frame::RESULT, 1);
 }
@@ -282,8 +289,8 @@ async fn effect<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object: u3
     if def.effect == NONE {
         return;
     }
-    let owner_bit = body.b8(FLAGS_12C) >> 1 & 1 != 0;
-    let on = body.b8(FLAGS_16C) >> 1 & 1 != 0;
+    let owner_bit = body.b8(FLAGS) >> 1 & 1 != 0;
+    let on = body.b8(STATE_FLAGS) >> 1 & 1 != 0;
     let want = on && !owner_bit;
     let have = body.b32(EFFECT) != NONE;
     if want == have {

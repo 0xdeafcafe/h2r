@@ -22,6 +22,14 @@ guest_layout::record! {
         key_low @ 0x04: u16,
         /// The animation index, `0xffff` for none (the key's high half).
         index @ 0x06: u16,
+        /// Byte: bit 1 the block has ended; bits 0 and 3 clear keep a weapon's
+        /// block counted as still playing.
+        phase @ 0x11: u8,
+        /// Byte: bit 0 the block is active (a weapon's update counts it as
+        /// still playing).
+        active @ 0x12: u8,
+        /// Byte: bit 0 the block is playing.
+        playing @ 0x14: u8,
         /// The state word, all ones for none.
         state @ 0x68: u32,
     }
@@ -32,6 +40,24 @@ impl AnimationBlock {
     pub fn key(&self) -> u32 {
         u32::from(self.key_low()) | u32::from(self.index()) << 16
     }
+}
+
+/// Fields of an animation block past its record's end.
+pub mod block_tail {
+    use guest_layout::Off;
+
+    /// Block `+64`: the blend's output (its address only).
+    pub const BLEND_AT: u32 = 0x64;
+    /// Block `+65`: non-zero once the pose is on.
+    pub const POSE_ON: Off<u8> = Off::new(0x65);
+    /// Block `+67`: bit 1 skips the blend.
+    pub const POSE_FLAGS: Off<u8> = Off::new(0x67);
+    /// Block `+6c`: bit 0 stops the post-state query, bit 4 is the object's own rate's.
+    pub const FLAGS: Off<u8> = Off::new(0x6c);
+    /// Block `+70`: the earlier state name.
+    pub const STATE_NAME: Off<u32> = Off::new(0x70);
+    /// Block `+7c`: the overlay name.
+    pub const OVERLAY_NAME: Off<u32> = Off::new(0x7c);
 }
 
 const NONE: u32 = u32::MAX;

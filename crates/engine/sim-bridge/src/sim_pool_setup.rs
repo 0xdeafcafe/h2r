@@ -5,11 +5,11 @@
 //! (`sim_objects::lights::setup::initialize`). Each array is made at the
 //! count [`LIMITS`] gives it; the entries never run the lifted bodies.
 //!
-//! | Callee | Registers in | Out |
+//! | Callee | Here | Out |
 //! |---|---|---|
-//! | `[[0x510c2c]]` (`0x124700`) the game-state allocator | `ecx` the allocator; stack: bytes | `eax` the block |
-//! | `0x163ba0` the arena's size CRC (lights) | `eax` a word holding `0xc`, `edi` 4; stack: `0x4e608c` | `eax` |
-//! | `0x1cabc0` the cluster table (lights) | stack: `0x4e0310`, `0x453234`, 0 | `eax` |
+//! | `[[0x510c2c]]`, the allocator's slot 0 | `0x124700`, the game-state allocator: `guest_layout::game_state::allocate`; any other slot: a guest call, `ecx` the allocator, the bytes on the stack | `eax` the block |
+//! | `0x163ba0` the block's size checksum (lights) | `guest_layout::game_state::allocate_record`, the globals' size word stored in the frame (`[esp-4]`) as retail stores it | `eax` the checksum |
+//! | `0x1cabc0` the cluster table (lights) | `guest_layout::game_state::cluster::partition_new` on the frame its call makes (`0x14` below the entry `ESP`); its `0x11c9c0` and `0x296270` are guest calls only for another allocator or an unmodelled format | `eax` the last array |
 //!
 //! The arena gives every array retail's bytes, whatever its count, so the
 //! game-state block keeps retail's layout and size checksum. An array over
@@ -21,6 +21,7 @@
 //! leaves).
 
 use guest_layout::entry::{Cx, EntryError, EntryFuture, EntryResult, GuestCall, Ret};
+use guest_layout::game_state;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hooks::Builder;
@@ -54,8 +55,8 @@ impl Limits {
     pub const RETAIL: Self = Self { effects: EffectLimits::RETAIL, lights: LightLimits::RETAIL, particles: ParticleLimits::RETAIL };
 }
 
-/// Bytes below the entry's `ESP` the light entry keeps for the size word
-/// `0x163ba0` reads (retail's `push ecx` slot, `[esp-4]`).
+/// Bytes below the entry's `ESP` the allocator's guest call keeps clear: the
+/// light entry's size word (retail's `push ecx` slot, `[esp-4]`) is there.
 const LOCALS: u32 = 0x10;
 
 /// Where every array goes for `limits`: the outside block, when some
@@ -88,24 +89,28 @@ impl PoolHost for Host {
         Ok(self.cx.write(f)?)
     }
 
+    /// The allocator's slot 0 is read first: the game-state allocator
+    /// `0x124700` runs as [`game_state::allocate`]; any other is called
+    /// through the slot, as retail calls it.
     async fn alloc(&mut self, allocator: u32, bytes: u32) -> Result<u32, EntryError> {
         let target = self.cx.read(|m| m.u32(allocator).and_then(|vtable| m.u32(vtable)))?;
+        if target == game_state::ALLOCATE_ENTRY {
+            return Ok(self.cx.write(|m| game_state::allocate(m, bytes))?);
+        }
         let c = GuestCall::new(target).ecx(allocator).args([bytes]).reserve(LOCALS);
-        Ok(self.cx.call_as("pool setup: the game-state allocator", c).await?.eax)
+        Ok(self.cx.call_as("pool setup: the allocator's slot 0", c).await?.eax)
     }
 }
 
 impl LightSetupHost for Host {
-    async fn size_crc(&mut self, size: u32) -> Result<u32, EntryError> {
-        let slot = self.cx.entry().esp.wrapping_sub(4);
-        self.cx.write(|m| m.set_u32(slot, size))?;
-        let c = GuestCall::new(lights::SIZE_CRC).eax(slot).edi(4).args([lights::ARENA_CRC]).reserve(LOCALS);
-        Ok(self.cx.call_as("pool setup: arena size crc 163ba0", c).await?.eax)
+    fn entry_esp(&self) -> u32 {
+        self.cx.entry().esp
     }
 
-    async fn clusters(&mut self, table: u32, name: u32) -> Result<u32, EntryError> {
-        let c = GuestCall::new(lights::CLUSTERS_CREATE).args([table, name, 0]).reserve(LOCALS);
-        Ok(self.cx.call_as("pool setup: light clusters 1cabc0", c).await?.eax)
+    /// The call is made with `ESP` at `esp`, as `0x1cabc0`'s own frame makes it.
+    async fn call(&mut self, what: &'static str, call: GuestCall, esp: u32) -> Result<u32, EntryError> {
+        let c = call.reserve(self.cx.entry().esp.wrapping_sub(esp));
+        Ok(self.cx.call_as(what, c).await?.eax)
     }
 }
 
@@ -146,7 +151,7 @@ pub async fn lights_entry(cx: Cx, place: Place) -> EntryResult {
 /// The registry row: no table body is replaced; the entries' guest calls
 /// are declared before they install.
 pub const TYPED: crate::typed_entries::TypedEntries =
-    crate::typed_entries::TypedEntries { entries: &[], calls: &[fx::GUEST_CALLS, lights::GUEST_CALLS], install };
+    crate::typed_entries::TypedEntries { entries: &[], calls: &[lights::GUEST_CALLS], install };
 
 pub(crate) fn install(b: &mut Builder) {
     let (fx_places, light) = places(LIMITS, |n| {

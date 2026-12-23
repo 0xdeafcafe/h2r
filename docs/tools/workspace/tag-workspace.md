@@ -509,7 +509,7 @@ pass. A name the build lacks is an error listing the ones it has.
 | Kit | Type | What it does |
 |---|---|---|
 | `stage` | `StageKit` (`stage/project_kit.rs`) | makes and lays out the whole map (`content_kit::stage::map::build`); a project's first kit |
-| `pogo` | `PogoKit` (`pogo_kit.rs`) | applies the `pogo` package (`content/pogo/package.toml`, its `models/*.yaml` and `tags/*.weap.yaml`) to the map through `workspace::build_map`, the build the game's rewrite runs; takes a laid-out map, so it may follow the stage; leaves a map holding the three weapons alone, with a note |
+| `pogo` | `PogoKit` (`pogo_kit.rs`) | applies the `pogo` package (`content/pogo/package.toml`, its `models/*.yaml` and `tags/*.yaml`) to the map through `workspace::build_map`, the build the game's rewrite runs; takes a laid-out map, so it may follow the stage; preserves an existing `pgcm` camera at any path and adds only the camera when all three weapons are present without one |
 
 So a project with `kits = ["stage", "pogo"]` builds the stage with the
 Pogo in it. `PogoKit` reads the package's files from

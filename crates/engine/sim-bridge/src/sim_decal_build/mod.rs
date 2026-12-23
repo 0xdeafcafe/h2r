@@ -77,8 +77,6 @@ pub(crate) const OWNERS: u32 = 0x004c_8798;
 pub(crate) const GEOMETRY: u32 = 0x0050_9448;
 /// The vertex pool's stream header; `+4` the physical base.
 pub(crate) const STREAM: u32 = 0x0050_9444;
-/// The tag table's pointer.
-pub(crate) const TAGS: u32 = 0x004e_3b44;
 /// The game time record's pointer.
 pub(crate) const TIME: u32 = 0x0051_0c54;
 /// `DECAL_CREATE`'s hit position, its site and the present counter.

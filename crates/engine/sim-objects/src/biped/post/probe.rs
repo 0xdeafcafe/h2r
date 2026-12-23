@@ -24,10 +24,13 @@
 
 use super::{BipedHost, K_45DBBC, K_45DBD8, NONE, f, ground_flag, rate};
 use crate::anim_channels::block;
-use crate::biped::{core, part, set_part, unit};
-use crate::{BipedPart, ObjectCore, UnitPart};
+use crate::biped::{core, object_definition, part, set_part, unit};
 use crate::biped_leaves::seconds_to_ticks;
+use crate::projectile_hit::CollisionRecord;
+use crate::{BipedPart, ObjectCore, UnitPart};
+use guest_layout::game::GameTime;
 use guest_layout::points;
+use sim_tags::generated::layout::{Bipd, Matg, MatgFallingDamage};
 
 const K_45DD30: u32 = 0x0045_dd30;
 const K_45DBFC: u32 = 0x0045_dbfc;
@@ -47,16 +50,19 @@ const PROBE_SECONDS: u32 = 0x000e_3159;
 const PROBE_FLAGS_A: u32 = 0x000e_3237;
 const PROBE_FLAGS_B: u32 = 0x000e_323e;
 
-fn at(base: u32, offset: u32) -> u32 {
-    base.wrapping_add(offset)
+/// The first falling damage record. The probe keeps this address across
+/// the collision query and only reads the velocity if the actor went away.
+pub(super) fn falling_damage(host: &impl BipedHost) -> MatgFallingDamage {
+    let globals = Matg::at(host.read32(points::GLOBALS_TAG.base));
+    MatgFallingDamage::at(host.read32(globals.addr_of(Matg::FALLING_DAMAGE)))
 }
 
 /// `e30c0 (object: ebx)`.
 pub async fn ground_probe<H: BipedHost>(host: &mut H, object: u32) {
     let count = stuck_count(host, object).await;
     set_part(host, object, BipedPart::STUCK_COUNT, count as u8);
-    let time = host.read32(points::GAME_TIME.base);
-    let ticks_per_second = i32::from(host.read16(at(time, 2)) as i16);
+    let time = GameTime::at(host.read32(points::GAME_TIME.base));
+    let ticks_per_second = i32::from(host.read16(time.addr_of(GameTime::TICK_RATE)) as i16);
     if i32::from(part(host, object, BipedPart::STUCK_COUNT)) < ticks_per_second {
         return;
     }
@@ -65,11 +71,11 @@ pub async fn ground_probe<H: BipedHost>(host: &mut H, object: u32) {
         true
     } else {
         let due = ticks_per_second as f32 * f(host, K_45DBBC) + last as i32 as f32;
-        let now = host.read32(at(time, 8)) as i32 as f32;
+        let now = host.read32(time.addr_of(GameTime::TICK)) as i32 as f32;
         now > due
     };
     if stamp {
-        let now = host.read32(at(time, 8));
+        let now = host.read32(time.addr_of(GameTime::TICK));
         set_part(host, object, BipedPart::STUCK_STAMP, now);
         host.stuck_report(object).await;
     }
@@ -83,8 +89,8 @@ async fn stuck_count<H: BipedHost>(host: &mut H, object: u32) -> u32 {
     {
         return 0;
     }
-    let d = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
-    if (host.read32(at(d, 0x1f0)) >> 2) & 1 != 0 {
+    let definition = object_definition::<Bipd>(host, object);
+    if (host.read32(definition.addr_of(Bipd::BIPD_FLAGS)) >> 2) & 1 != 0 {
         return 0;
     }
     if unit(host, object, UnitPart::ACTOR).raw() == NONE {
@@ -99,36 +105,40 @@ async fn stuck_count<H: BipedHost>(host: &mut H, object: u32) -> u32 {
     if i32::from(part(host, object, BipedPart::AIRBORNE_TICKS)) <= wait {
         return 0;
     }
-    let matg = host.read32(host.read32(points::GLOBALS_TAG.base).wrapping_add(0x144));
+    let damage = falling_damage(host);
 
     let position = host.frame(16);
     let delta = host.frame(16);
-    let hit_record = host.frame(0x80);
+    let hit = CollisionRecord::at(host.frame(0x80));
     let hit_position = host.frame(16);
     let velocity = host.frame(16);
     host.world_position(object, position).await;
     let down = host.read32(DOWN);
     let (above, reach) = (f(host, K_45DD30), f(host, K_45DBFC));
     for i in 0..3u32 {
-        let d = f(host, at(down, 4 * i));
-        let p = f(host, at(position, 4 * i));
-        host.write32(at(position, 4 * i), (p - d * above).to_bits());
-        host.write32(at(delta, 4 * i), (d * reach).to_bits());
+        let d = f(host, down.wrapping_add(4 * i));
+        let p = f(host, position.wrapping_add(4 * i));
+        host.write32(position.wrapping_add(4 * i), (p - d * above).to_bits());
+        host.write32(delta.wrapping_add(4 * i), (d * reach).to_bits());
     }
-    host.write16(at(hit_record, 0x24), 0xffff);
+    host.write16(hit.addr_of(CollisionRecord::MATERIAL), 0xffff);
     let flags = host.read32(if ground_flag(host, object) { PROBE_FLAGS_A } else { PROBE_FLAGS_B });
-    if host.collision_query(flags, position, delta, hit_record).await {
-        let hit_z = f(host, at(hit_record, 0x10));
+    if host.collision_query(flags, position, delta, hit.addr).await {
+        let hit_z = f(host, hit.addr_of(CollisionRecord::POSITION).wrapping_add(8));
         host.world_position(object, hit_position).await;
         host.velocity_at(object, velocity).await;
-        let vz = f(host, at(velocity, 8));
+        let vz = f(host, velocity.wrapping_add(8));
         if vz > f(host, K_45DBD8) {
             return 0;
         }
         let actor = unit(host, object, UnitPart::ACTOR).raw();
-        let speed = if actor == NONE { f(host, at(matg, 0x64)) } else { f32::from_bits(host.actor_speed(actor).await) };
+        let speed = if actor == NONE {
+            f(host, damage.addr_of(MatgFallingDamage::HARMFUL_FALLING_VELOCITY).wrapping_add(4))
+        } else {
+            f32::from_bits(host.actor_speed(actor).await)
+        };
         let gravity = f(host, host.read32(GRAVITY));
-        let fall = (f(host, at(hit_position, 8)) - hit_z) * gravity * f(host, K_45DC0C);
+        let fall = (f(host, hit_position.wrapping_add(8)) - hit_z) * gravity * f(host, K_45DC0C);
         let fast = speed * f(host, K_43FF08);
         if fast * fast > fall + vz * vz {
             return 0;

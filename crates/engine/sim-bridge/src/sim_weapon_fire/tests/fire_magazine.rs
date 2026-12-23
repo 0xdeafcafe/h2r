@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::lifted_diff::{Rng, STACK};
-use sim_objects::weapon_fire::{addr, magazine, ready};
+use sim_objects::weapon_fire::{callee, global, magazine, ready};
 
 const EVENT: u32 = 0x0062_d000;
 const VEC_A: u32 = 0x0062_d100;
@@ -55,7 +55,7 @@ fn magazine_notice_matches() {
         // The object's own salt or another (the hands compare all 32 bits).
         let object = r.pick(&[WEAPON, WEAPON, 0x5678_0001]);
         let slot = r.pick(&[0, 1, 0, 1, 2, 0xffff, 0x0001_0000, 0x0001_0001, 0xabcd_0000]);
-        let stubs = [Stub::new(magazine::UNIT_ACTION, 1, 4, r.next())];
+        let stubs = [Stub::new(magazine::callee::UNIT_ACTION, 1, 4, r.next())];
         let case = Case {
             point: points::WEAPON_MAGAZINE_NOTICE.base,
             writes: &w,
@@ -79,7 +79,7 @@ fn magazine_finish_matches() {
         let at = body(1).wrapping_add((i32::from(magazine as u16 as i16) as u32) << 4).wrapping_add(0x224);
         put16(&mut w, at, r.pick(&[0, 1, 2, 3, 3, 4, 4, 5, 0xffff, 0x103]) as u16);
         let flag = r.pick(&[0, 0, 1, 0x100, 0xff, 0xdead_be00]);
-        let stubs = [Stub::new(magazine::FEEDBACK, 1, 4, r.next()), Stub::new(magazine::INSTALL, 2, 8, r.next())];
+        let stubs = [Stub::new(magazine::callee::FEEDBACK, 1, 4, r.next()), Stub::new(magazine::callee::INSTALL, 2, 8, r.next())];
         let case = Case {
             point: points::WEAPON_MAGAZINE_FINISH.base,
             writes: &w,
@@ -132,8 +132,8 @@ fn ready_sound_matches() {
         put16(&mut w, EVENT + 2, r.next() as u16);
         put(&mut w, EVENT + 4, r.pick(&[0x1234_5678, 0x1234_5678, 0, NONE]));
         put(&mut w, EVENT + 0x10, r.pick(&[NONE, ready::NO_MARKER, 0x0400_0095, 0, 0x0600_008b]));
-        put(&mut w, addr::SOUND_ARG_A, VEC_A);
-        put(&mut w, addr::SOUND_ARG_B, VEC_B);
+        put(&mut w, global::SOUND_ARG_A, VEC_A);
+        put(&mut w, global::SOUND_ARG_B, VEC_B);
         for i in 0..3u32 {
             put(&mut w, VEC_A + 4 * i, r.next());
             put(&mut w, VEC_B + 4 * i, r.next());
@@ -141,9 +141,9 @@ fn ready_sound_matches() {
         let marker = Stub {
             effect: Some((s, r.next())),
             second: Some((s + 8, r.next())),
-            ..Stub::new(ready::SOUND_MARKER, 3, 12, r.pick(&[0, 1, 2, 0xffff, 0x0001_0000, 0x8000, 0x7fff]))
+            ..Stub::new(ready::callee::SOUND_MARKER, 3, 12, r.pick(&[0, 1, 2, 0xffff, 0x0001_0000, 0x8000, 0x7fff]))
         };
-        let stubs = [marker, Stub::new(addr::SOUND_START, 3, 12, r.next())];
+        let stubs = [marker, Stub::new(callee::SOUND_START, 3, 12, r.next())];
         let frame = r.next();
         let case = Case {
             point: points::WEAPON_READY_SOUND.base,

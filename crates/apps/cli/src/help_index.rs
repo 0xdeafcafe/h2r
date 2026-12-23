@@ -126,7 +126,7 @@ pub(crate) static INDEX: Index = Index {
                 ("disasm ADDR [COUNT]", "decode instructions at an address"),
                 ("graph", "the image's call and global-data graph"),
                 ("port plumb", "rewrite a draft port's plumbing"),
-                ("ghidra export|build", "export the image's knowledge for Ghidra"),
+                ("zword export|build", "index the image and apply names in Zword"),
             ],
         },
         Group {
@@ -281,14 +281,15 @@ pub(crate) static DISASM: Help = Help {
 pub(crate) static ANALYZE: Help = Help {
     name: "h2 analyze",
     usage: &[
-        "h2 analyze [DISC] [--functions FILE] [--against FILE] [--explain ADDR]...",
+        "h2 analyze [DISC] [--names FILE] [--functions FILE] [--against FILE] [--explain ADDR]...",
         "h2 analyze [DISC] --prune-report [--replaced FILE] [--libraries [--declared FILE]] [--why ADDR]...",
     ],
     summary: "Discover functions and report coverage, or what leaving replaced entries out of the lift would drop.",
     commands: &[],
     options: &[
         ("--functions <FILE>", "write the discovered functions to FILE"),
-        ("--against <FILE>", "compare with a Ghidra functions TSV"),
+        ("--against <FILE>", "compare with a Zword functions TSV"),
+        ("--names <FILE>", "supply image-bound starts and labels (as for h2 zword build)"),
         ("--explain <ADDR>", "show how each byte near ADDR was claimed (repeatable)"),
         ("--force", "replace an existing --functions file"),
         ("--prune-report", "print a TSV of what dropping the replaced entries would drop; drops nothing"),
@@ -433,7 +434,7 @@ mod tests {
             "mem", "host", "live", "coop", "coop-probe", "bots", "server-map", "lockstep", "parity", "import",
             "import-mappack", "maps", "tags", "tag", "ui", "bitmap", "sound", "font", "anim", "lighting", "movies",
             "extract", "extract-xbe", "info", "ls", "lift", "emit", "analyze", "fpstats", "symbols", "disasm",
-            "graph", "port", "ghidra", "pogo", "flood-pod", "firefight", "forge", "package", "testmap", "rules",
+            "graph", "port", "zword", "pogo", "flood-pod", "firefight", "forge", "package", "testmap", "rules",
             "variants", "collision", "object", "strings", "effect", "lights", "shader", "hs", "extract-shaders",
             "superbounce", "siege", "hud", "sandbox", "games", "map", "cache", "h1", "render-census", "profile", "bench", "complete",
         ] {

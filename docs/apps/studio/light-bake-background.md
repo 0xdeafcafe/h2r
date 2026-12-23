@@ -84,7 +84,7 @@ hook to forget:
 
 | Edit | Reach | Smallest bake today |
 |---|---|---|
-| the recipe (sun disc, sky gain, fill, shade, density, calibration) | the map | each BSP, from its caches (no retrace) |
+| the recipe (sun disc, sky gain, shade density, density, texels per metre) | the map | each BSP, from its caches (no retrace) |
 | a sky and its sun | the map | each BSP, from its caches |
 | a `ligh` definition, or a light fixture placed, moved or removed | the areas it reaches, old place and new | those areas' pages when the page seam resolves them, else the BSPs |
 | a BSP's structure | that BSP | the whole BSP and its retrace |

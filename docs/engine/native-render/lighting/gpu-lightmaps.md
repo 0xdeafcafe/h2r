@@ -261,8 +261,9 @@ In [lightmap-baking.md](lightmap-baking.md#tiers-and-times).
 | Part | Is |
 |---|---|
 | The item | `kind = "lightmap"`, `source = "lightmaps/<name>.lightmap.yaml"`, `maps = ["<map>"]` or a class word (`content::package::Kind::Lightmap`, client scope, checked by `workspace::lightmap`). It changes no map, as the `vr-grip` item does not |
-| The recipe | `level_packs::lightmap_recipe::RecipeDoc`: `format`, `density` (1, 2 or 4: Final's; Draft, Preview and Standard bake at 1x), `sun_radius_deg`, `sky_gain`, `fill`, `calibrate: retail \| none`, `tier` (what the CLI bakes with no `--tier`: `draft`, `preview` (progressive: Preview, then Standard), `standard` or `final`), `texels_per_metre` (above 0: Final's target for the repacked charts; unset fills the pages, "Repacked charts"), each field known by name. A map's recipe is every item whose `maps` take it laid over the defaults in load order (`lightmap_recipe::resolve`): `content/lighting` (in a game, under the checkout `h2 play` was built from, `game_core::native_map::checkout`), then the folders under `<data>/packages/` in `set.toml`'s order less its `off` (`lightmap_recipe::stack`); a later item changes only the fields it names. The bake reads `density`, `texels_per_metre`, `sun_radius_deg`, and `sky_gain` (on the sky, "Units"); `fill` and `calibrate` are in the hash and not read by the bake. Text, ours, exportable |
-| The built-in package | `content/lighting`: one item for `all` maps with the default recipe (`lightmaps/default.lightmap.yaml`: 2x, a 2-degree disc (the real sun is 0.27; wider softens far shadows of low-poly geometry), gains 1, `retail`, Final), on by default. An item per map where the look is tuned comes with slice 8 |
+| The recipe | `level_packs::lightmap_recipe::RecipeDoc` accepts `format`, `density` (1, 2 or 4 for Final), `shade_density` (1, 2, 4 or 8), `sun_radius_deg`, `sky_gain`, `texels_per_metre` (a positive target for repacked charts, unset to fill pages) and `tier` (the CLI default for `--tier`). An unknown key rejects the item and the error names its file. |
+| Load order | `lightmap_recipe::stack` starts with `content/lighting` in the checkout, then reads enabled folders under `<data>/packages/` in `set.toml` order. For each matching item, `lightmap_recipe::resolve` replaces only the fields it names. |
+| The built-in package | `content/lighting/lightmaps/default.lightmap.yaml` selects Final at 2x, shade density 1, a 2-degree sun disc and sky gain 1. The wider disc softens distant shadows. |
 | The state hash | `level_packs::lightmap_recipe::state_hash`: the recipe resolved over the stack, less its tier; the light state of the map as loaded, patches applied (`tags::bake_lights::read`: each of the scenario's skies with its diffuse colour and each light's yaw, pitch and parameter block, each light fixture placement, and each `ligh` it places with its shape, colour, intensity and function fields, every tag by its path and no pointer); map and structure checksums; `BAKE_VERSION`. The skies and fixtures are the scenario's, so a light of another BSP makes this one stale too. The glow inputs of the materials are not in it. A tier is how well a state was baked: Standard and Final of one state share the hash and the file, and a lower tier never replaces a higher one (`Tier::rank`) |
 | The cache | `<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm` beside `transport.h2gi` and the receivers cache. Packages carry the recipe alone |
 | Who bakes | the owner, for a custom map only ("Who bakes"). **The game never bakes in process** |
@@ -323,7 +324,7 @@ The player's launch (`h2 play` outside direct native Incursion, which calls `age
 | Part | How |
 |---|---|
 | Converted levels | a game registers a `level_light::auto_rebake::ImportSource` at startup (`h3_convert::rebuild::register`, called by `h2 play` outside direct native Incursion); the engine names no game. The source says which converted levels are installed (`maps`) and whether each one's import is current (`state`) |
-| An import | the child `h2 import <game> --map <stem> --lightmaps-only --data --disc` at nice 10 (`game_render::auto_rebake::import_one`), one at a time, the loaded level first: it writes only the level's lightmap bundles and opens no tag store |
+| An import | the child `h2 import <game> --map <stem> --lightmaps-only --data <root>` at nice 10 (`game_render::auto_rebake::import_one`), one at a time, the loaded level first: it writes only the level's lightmap bundles and opens no tag store |
 | Phase | each frame's start (`At::FrameStart`): a load running (`render_bridge::load_progress`), else the active game's mode (`level_boot::active_mode`), and in a level the cinematic globals' `+5` |
 | Pause | `lighting.rebuild {pause: true}` or the setting turned off stop the import under way (it is queued first again); `{pause: false}` or the setting on carry on |
 | Failure | an import that fails is counted as ended, listed in `failed`, and tried again at the next launch |
@@ -339,8 +340,8 @@ indicator reports when imports wait for the menus (`auto_rebake::Corner`).
 `bsp_percent`, `import`), `percent`, `seconds_left`, `queued` and
 `failed`; and `enabled`, `phase` and `why` (the card's reason).
 
-Code: `crates/engine/level-light/src/auto_rebake.rs` (`order`, `Listed`,
-`display_name`, `opted_in`, `plan`, `keeps`, `share_for`, `slots_for`, `Run`, `card`,
+Code: `crates/engine/level-light/src/auto_rebake.rs` (`converted`, `Listed`,
+`display_name`, `opted_in`, `imports_needed`, `share_for`, `slots_for`, `Run`, `card`,
 `Corner`), `crates/extensions/game-render/src/auto_rebake.rs` (the levels list, the scan, the thread
 and `drive`, the draw, `LightingRebuild`), `crates/extensions/agent-proto/src/rebake.rs` (`offer_rebuild`), `crates/extensions/game-core/src/setting_defs.rs`
 (`BACKGROUND_REBUILD`). Tests: `level_light::auto_rebake::tests`,

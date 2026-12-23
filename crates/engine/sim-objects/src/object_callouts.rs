@@ -26,15 +26,19 @@
 //! play). [`collect`] counts its modes, its gate's no answers and its
 //! passes in [`collect_counts`], from the last map load.
 
-use guest_layout::Datum;
+use guest_layout::{Datum, DatumArray};
 use guest_layout::entry::GuestCall;
 use guest_layout::points;
 
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
 use crate::limits::ObjectLimits;
+use crate::mark_walks::{Reference, object_body};
 use crate::marks::{self, Marks};
+use crate::object_core::ObjectCore;
 use crate::sse::Sse;
+use crate::weapon::part::WeaponPart;
 
 const NONE: u32 = u32::MAX;
 
@@ -147,6 +151,133 @@ fn sx16(v: u32) -> u32 {
     i16_of(v) as i32 as u32
 }
 
+guest_layout::layout! {
+    /// The record `a9820` fills in [`replicated_transform`]'s frame.
+    pub struct ReplicatedRecord: 0x28 {
+        /// Bit 0 the position is replicated, bit 1 the motion.
+        FLAGS flags @ 0x00: u8,
+        /// The same word, read after the report: nonzero ends the kernel
+        /// with it.
+        FIRST first @ 0x00: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The object iterator [`deferred_fire`] sets up at `E-10`.
+    pub struct ObjectIterator: 0x10 {
+        /// The object types it walks, as a bit mask: 4.
+        TYPES types @ 0x00: u32,
+        /// Set to 2 before the first step; the stepper reads it.
+        START start @ 0x04: u8,
+        /// Set to 0 before the first step.
+        SKIP skip @ 0x06: u16,
+        /// The object it is at, none before the first step.
+        HANDLE handle @ 0x08: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// [`deferred_fire`]'s frame (`S`, `E - 14`).
+    pub struct DeferredFrame: 0x14 {
+        /// The body the iterator last answered.
+        BODY body @ 0x00: u32,
+        /// The iterator (`E-10`).
+        ITERATOR iterator @ 0x04: [u32; 4],
+        /// The stack guard word retail fills below `E`.
+        GUARD guard @ 0x10: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A type's descriptor, in [`DESCRIPTORS`].
+    pub struct TypeDescriptor: 0x88 {
+        /// The type's `new` slot: a guest function `(object, a, b)`, none
+        /// for no work.
+        NEW new @ 0x2c: u32,
+        /// The type's ancestry: descriptors, from the base type down, a
+        /// zero ending the list.
+        ANCESTRY ancestry @ 0x84: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The collector's phase state ([`PHASE_STATE`]).
+    pub struct PhaseState: 0x0c {
+        /// A collection was asked.
+        ASKED asked @ 0x01: u8,
+        /// The asked collection is a full one.
+        FULL full @ 0x02: u8,
+        /// A count the collector's modes and gate compare to a floor.
+        WORD word @ 0x04: i16,
+        /// The first root object, linked through its [`ObjectCore::NEXT_ROOT`].
+        ROOTS roots @ 0x08: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The object memory heap ([`HEAP_STATE`]).
+    pub struct HeapState: 0x3c {
+        /// Subtracted from the top's first word to count what is handed out.
+        USED_FROM used_from @ 0x28: u32,
+        /// The heap's size in bytes.
+        CAPACITY capacity @ 0x2c: u32,
+        /// The top block, none (0) when nothing is handed out.
+        TOP top @ 0x38: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The game globals' byte the collector reads.
+    pub struct GameGlobals: 0x10 {
+        /// The role this machine plays: 4 on a client.
+        ROLE role @ 0x0c: u8,
+    }
+}
+
+/// [`GameGlobals::ROLE`] on a client.
+pub(crate) const CLIENT: u8 = 4;
+
+guest_layout::layout! {
+    /// [`collect`]'s frame (`S`); its scratch follows the buffer.
+    pub struct CollectFrame: 0x214 {
+        /// The pass's done byte: set to repeat the pass.
+        PASS_DONE pass_done @ 0x12: u8,
+        /// The gate's done byte: set to let the gated passes run.
+        DONE done @ 0x13: u8,
+        /// The buffer a pass's `main` fills (`0x200` bytes).
+        BUFFER buffer @ 0x14: u32,
+    }
+}
+
+/// Where the scratch sits in [`CollectFrame`], past the buffer.
+const COLLECT_SCRATCH: u32 = 0x214;
+/// The buffer's size, handed to a pass's `main`.
+const COLLECT_BUFFER: u32 = 0x200;
+
+guest_layout::layout! {
+    /// One pass of the collector's table ([`COLLECT_TABLE`]).
+    pub struct CollectPass: 0x10 {
+        /// The modes the pass runs in, one bit each.
+        TYPES types @ 0x00: u32,
+        /// The pass runs only once the gate's done byte is set.
+        GATED gated @ 0x04: u8,
+        /// Run once before the pass's `main`; none for none.
+        PRE pre @ 0x08: u32,
+        /// Run until it clears the pass's done byte; zero ends the table.
+        MAIN main @ 0x0c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// [`collect_gather`]'s scratch: the roots with no parent.
+    pub struct Gathered: 0x04 {
+        /// How many handles follow.
+        COUNT count @ 0x00: u32,
+        /// The first handle; the rest follow it, four bytes each.
+        HANDLES handles @ 0x04: u32,
+    }
+}
+
 /// `a9570 (object: eax)`; `ret`. `E-28` is a 40-byte record. Nothing unless
 /// body `+d8` bit 0 is set (`eax` is the header index times 3 then). An
 /// attached object (`+14` not none) goes to `a9640`. Otherwise the record
@@ -155,15 +286,15 @@ fn sx16(v: u32) -> u32 {
 /// record word, or neither bit, clears `+d8` bit 0. `ebx` is the entry's.
 pub async fn replicated_transform<H: Callout>(h: &mut H, entry: u32, ebx: u32, object: u32) -> u32 {
     let body = h.body(Datum(object));
-    if h.read_u8(body.wrapping_add(0xd8)) & 1 == 0 {
+    if h.field(body, ObjectCore::REPLICATION) & 1 == 0 {
         return (object & 0xffff) * 3;
     }
-    if h.read_u32(body.wrapping_add(0x14)) != NONE {
+    if h.field(body, ObjectCore::PARENT).0 != NONE {
         let c = GuestCall::new(REPLICATED_ATTACHED).edi(object).reserve(REPLICATED_FRAME);
         return h.call("replicated transform attached a9640", c).await.eax;
     }
-    let record = entry.wrapping_sub(0x28);
-    for k in 0..10 {
+    let record = entry.wrapping_sub(ReplicatedRecord::SIZE);
+    for k in 0..ReplicatedRecord::SIZE / 4 {
         h.write_u32(record.wrapping_add(4 * k), 0);
     }
     let read = GuestCall::new(REPLICATED_READ)
@@ -174,13 +305,13 @@ pub async fn replicated_transform<H: Callout>(h: &mut H, entry: u32, ebx: u32, o
         .reserve(REPLICATED_RECORD_FRAME);
     let mut eax = h.call("replicated transform read a9820", read).await.eax;
     let mut ran = false;
-    if h.read_u8(record) & 1 != 0 {
+    if h.field(record, ReplicatedRecord::FLAGS) & 1 != 0 {
         let c = GuestCall::new(REPLICATED_POSITION).eax(object).edx(record).reserve(REPLICATED_RECORD_FRAME);
         h.call("replicated transform position a9a70", c).await;
         ran = true;
     }
     let mut report = ran;
-    if h.read_u8(record) & 2 != 0 {
+    if h.field(record, ReplicatedRecord::FLAGS) & 2 != 0 {
         let c = GuestCall::new(REPLICATED_MOTION).eax(object).edx(record).args([record]).reserve(REPLICATED_RECORD_FRAME);
         h.call("replicated transform motion a9b40", c).await;
         report = true;
@@ -193,13 +324,13 @@ pub async fn replicated_transform<H: Callout>(h: &mut H, entry: u32, ebx: u32, o
             .args([record])
             .reserve(REPLICATED_RECORD_FRAME);
         h.call("replicated transform report a99f0", c).await;
-        eax = h.read_u32(record);
+        eax = h.field(record, ReplicatedRecord::FIRST);
         if eax != 0 {
             return eax;
         }
     }
-    let flags = h.read_u8(body.wrapping_add(0xd8));
-    h.write_u8(body.wrapping_add(0xd8), flags & 0xfe);
+    let flags = h.field(body, ObjectCore::REPLICATION);
+    h.set_field(body, ObjectCore::REPLICATION, flags & 0xfe);
     eax
 }
 
@@ -210,16 +341,16 @@ pub async fn replicated_transform<H: Callout>(h: &mut H, entry: u32, ebx: u32, o
 /// `ebp` is `b` at each call (a register no guest call sets).
 pub async fn type_new<H: Callout>(h: &mut H, object: u32, a: u32, b: u32) -> u32 {
     let body = h.body(Datum(object));
-    let kind = h.read_u8(body.wrapping_add(0xaa)) as i8 as i32 as u32;
+    let kind = h.field(body, ObjectCore::BODY_KIND) as i8 as i32 as u32;
     let descriptor = h.read_u32(kind.wrapping_mul(4).wrapping_add(DESCRIPTORS));
     let mut eax = low(body, 1);
-    let mut at = descriptor.wrapping_add(0x84);
+    let mut at = descriptor.wrapping_add(TypeDescriptor::ANCESTRY.offset);
     if h.read_u32(at) == 0 {
         return eax;
     }
     let mut index: u32 = 0;
     loop {
-        let slot = h.read_u32(h.read_u32(at).wrapping_add(0x2c));
+        let slot = h.field(h.read_u32(at), TypeDescriptor::NEW);
         if slot != 0 {
             if eax & 0xff != 0 {
                 let c = GuestCall::new(slot)
@@ -238,7 +369,7 @@ pub async fn type_new<H: Callout>(h: &mut H, object: u32, a: u32, b: u32) -> u32
             }
         }
         index = index.wrapping_add(1);
-        at = descriptor.wrapping_add(sx16(index).wrapping_mul(4)).wrapping_add(0x84);
+        at = descriptor.wrapping_add(sx16(index).wrapping_mul(4)).wrapping_add(TypeDescriptor::ANCESTRY.offset);
         if h.read_u32(at) == 0 {
             return eax;
         }
@@ -251,21 +382,22 @@ pub async fn type_new<H: Callout>(h: &mut H, object: u32, a: u32, b: u32) -> u32
 /// `E-14`, and a weapon whose body `+16c` bit 0 is set goes to
 /// `fd980(handle)`. `eax` is 0 at the end.
 pub async fn deferred_fire<H: Callout>(h: &mut H, entry: u32) -> u32 {
-    let iterator = entry.wrapping_sub(0x10);
-    h.write_u32(entry.wrapping_sub(4), 0x8686_8686);
-    h.write_u32(iterator, 4);
-    h.write_u8(iterator.wrapping_add(4), 2);
-    h.write_u16(iterator.wrapping_add(6), 0);
-    h.write_u32(iterator.wrapping_add(8), NONE);
+    let frame = entry.wrapping_sub(DeferredFrame::SIZE);
+    let iterator = DeferredFrame::ITERATOR.at(frame);
+    h.set_field(frame, DeferredFrame::GUARD, 0x8686_8686);
+    h.set_field(iterator, ObjectIterator::TYPES, 4);
+    h.set_field(iterator, ObjectIterator::START, 2);
+    h.set_field(iterator, ObjectIterator::SKIP, 0);
+    h.set_field(iterator, ObjectIterator::HANDLE, NONE);
     let mut next = GuestCall::new(ITERATOR_NEXT).eax(iterator).args([iterator]).reserve(DEFERRED_FRAME);
     loop {
         let body = h.call("deferred fire next baeb0", next).await.eax;
-        h.write_u32(entry.wrapping_sub(DEFERRED_FRAME), body);
+        h.set_field(frame, DeferredFrame::BODY, body);
         if body == 0 {
             return 0;
         }
-        if h.read_u8(body.wrapping_add(0x16c)) & 1 != 0 {
-            let handle = h.read_u32(iterator.wrapping_add(8));
+        if h.field(kind_part(body), WeaponPart::FIRED_FLAGS) & 1 != 0 {
+            let handle = h.field(iterator, ObjectIterator::HANDLE);
             let c = GuestCall::new(DEFERRED_FIRE_ONE).eax(body).ecx(handle).args([handle]).reserve(DEFERRED_FRAME);
             h.call("deferred fire fd980", c).await;
         }
@@ -298,8 +430,8 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
     let s = entry.wrapping_sub(frame);
     let state = h.read_u32(PHASE_STATE);
     let mode;
-    if h.read_u8(state.wrapping_add(1)) != 0 {
-        let full = h.read_u8(state.wrapping_add(2));
+    if h.field(state, PhaseState::ASKED) != 0 {
+        let full = h.field(state, PhaseState::FULL);
         mode = u32::from(full == 0);
         collect_counts::note(if mode == 1 { &collect_counts::MODE_1 } else { &collect_counts::MODE_0 });
     } else if heap_free(h) as i32 <= limits.collect_heap_free as i32 {
@@ -307,11 +439,11 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
         collect_counts::note(&collect_counts::MODE_3_HEAP);
     } else {
         let objects = h.read_u32(points::OBJECTS.base);
-        let active = h.read_u32(objects.wrapping_add(0x3c));
+        let active = h.field(objects, DatumArray::ACTIVE_COUNT) as u32;
         if limits.slots.wrapping_sub(active) as i32 <= limits.collect_slots_free as i32 {
             mode = 3;
             collect_counts::note(&collect_counts::MODE_3_SLOTS);
-        } else if (h.read_u16(state.wrapping_add(4)) as i16) < COLLECT_WORD_FLOOR {
+        } else if h.field(state, PhaseState::WORD) < COLLECT_WORD_FLOOR {
             collect_counts::note(&collect_counts::IDLE);
             clear_asked(h, state);
             return objects;
@@ -320,14 +452,15 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
             collect_counts::note(&collect_counts::MODE_2);
         }
     }
-    let done = s.wrapping_add(0x13);
-    let pass_done = s.wrapping_add(0x12);
-    let scratch = s.wrapping_add(0x214);
+    let done = CollectFrame::DONE.at(s);
+    let pass_done = CollectFrame::PASS_DONE.at(s);
+    let buffer = CollectFrame::BUFFER.at(s);
+    let scratch = s.wrapping_add(COLLECT_SCRATCH);
     h.write_u8(done, 0);
     let mut pre_ran = false;
-    let mut pass = COLLECT_TABLE;
+    let mut row = COLLECT_TABLE.wrapping_sub(CollectPass::PRE.offset);
     loop {
-        if h.read_u32(pass.wrapping_add(4)) == 0 {
+        if h.field(row, CollectPass::MAIN) == 0 {
             let state = h.read_u32(PHASE_STATE);
             clear_asked(h, state);
             return 0;
@@ -335,18 +468,17 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
         // `call bf1c0` at `0xbf444`, with `edi` the pass.
         let gate = s.wrapping_sub(4);
         h.write_u32(gate, COLLECT_GATE_RETURN);
-        if collect_gate(h, limits, gate, mode, done, pass) & 0xff == 0 {
+        if collect_gate(h, limits, gate, mode, done, CollectPass::PRE.at(row)) & 0xff == 0 {
             collect_counts::note(&collect_counts::GATE_NO);
             let state = h.read_u32(PHASE_STATE);
             clear_asked(h, state);
             return state;
         }
         let bit = 1u32 << (mode & 31);
-        let runs = h.read_u32(pass.wrapping_sub(8)) & bit != 0
-            && (h.read_u8(pass.wrapping_sub(4)) == 0 || h.read_u8(done) != 0);
+        let runs = h.field(row, CollectPass::TYPES) & bit != 0 && (h.field(row, CollectPass::GATED) == 0 || h.read_u8(done) != 0);
         if runs {
             if !pre_ran {
-                let pre = h.read_u32(pass);
+                let pre = h.field(row, CollectPass::PRE);
                 if pre != 0 {
                     let c = GuestCall::new(pre)
                         .eax(pre)
@@ -354,7 +486,7 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
                         .edx(bit)
                         .ebx(low(ebx, 0))
                         .esi(done)
-                        .edi(pass)
+                        .edi(CollectPass::PRE.at(row))
                         .args([mode, scratch, limits.collect_scratch])
                         .reserve(frame);
                     h.call("collect pass pre", c).await;
@@ -363,22 +495,22 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
             }
             h.write_u8(pass_done, 0);
             collect_counts::note(&collect_counts::PASSES);
-            let main = h.read_u32(pass.wrapping_add(4));
+            let main = h.field(row, CollectPass::MAIN);
             let c = GuestCall::new(main)
                 .eax(pass_done)
                 .ecx(scratch)
-                .edx(s.wrapping_add(0x14))
+                .edx(buffer)
                 .ebx(low(ebx, 1))
                 .esi(done)
-                .edi(pass)
-                .args([mode, scratch, limits.collect_scratch, pass_done, s.wrapping_add(0x14), 0x200])
+                .edi(CollectPass::PRE.at(row))
+                .args([mode, scratch, limits.collect_scratch, pass_done, buffer, COLLECT_BUFFER])
                 .reserve(frame);
             h.call("collect pass main", c).await;
             if h.read_u8(pass_done) != 0 {
                 continue;
             }
         }
-        pass = pass.wrapping_add(0x10);
+        row = row.wrapping_add(CollectPass::SIZE);
         pre_ran = false;
     }
 }
@@ -457,13 +589,13 @@ pub mod collect_counts {
 /// `+38` is 0).
 fn heap_free<H: GuestMem>(h: &H) -> u32 {
     let heap = h.read_u32(HEAP_STATE);
-    let top = h.read_u32(heap.wrapping_add(0x38));
+    let top = h.field(heap, HeapState::TOP);
     let used = if top != 0 {
-        h.read_u32(top).wrapping_sub(h.read_u32(heap.wrapping_add(0x28))).wrapping_add(top)
+        h.read_u32(top).wrapping_sub(h.field(heap, HeapState::USED_FROM)).wrapping_add(top)
     } else {
         0
     };
-    h.read_u32(heap.wrapping_add(0x2c)).wrapping_sub(used)
+    h.field(heap, HeapState::CAPACITY).wrapping_sub(used)
 }
 
 /// `bf1c0 (mode: eax, done: esi) -> al`; `ret`: whether the collector
@@ -488,15 +620,15 @@ pub fn collect_gate<H: GuestMem>(h: &mut H, limits: &ObjectLimits, entry: u32, m
     }
     if mode == 2 {
         let state = h.read_u32(PHASE_STATE);
-        let more = (h.read_u16(state.wrapping_add(4)) as i16) > GATE_WORD_FLOOR;
+        let more = h.field(state, PhaseState::WORD) > GATE_WORD_FLOOR;
         h.write_u8(done, 0);
         return low(state, more.into());
     }
     let free = heap_free(h) as i32;
     h.write_u32(entry.wrapping_sub(4), edi);
     let objects = h.read_u32(points::OBJECTS.base);
-    let high = h.read_u32(objects.wrapping_add(0x38));
-    let slots = h.read_u32(objects.wrapping_add(0x20)).wrapping_sub(high) as i32;
+    let high = h.field(objects, DatumArray::HIGH_WATER) as u32;
+    let slots = (h.field(objects, DatumArray::MAXIMUM_COUNT) as u32).wrapping_sub(high) as i32;
     let more = free < limits.pass_heap_free as i32 || slots < limits.pass_slots_free as i32;
     let gated = free < limits.gated_heap_free as i32 || slots < limits.gated_slots_free as i32;
     h.write_u8(done, gated.into());
@@ -518,8 +650,8 @@ pub fn collect_gate<H: GuestMem>(h: &mut H, limits: &ObjectLimits, entry: u32, m
 /// else the last body read.
 pub fn collect_gather<H: GuestMem>(h: &mut H, limits: &ObjectLimits, scratch: u32) -> u32 {
     let state = h.read_u32(PHASE_STATE);
-    h.write_u32(scratch, 0);
-    let mut next = h.read_u32(state.wrapping_add(8));
+    h.set_field(scratch, Gathered::COUNT, 0);
+    let mut next = h.field(state, PhaseState::ROOTS);
     if next == NONE {
         return state;
     }
@@ -527,20 +659,20 @@ pub fn collect_gather<H: GuestMem>(h: &mut H, limits: &ObjectLimits, scratch: u3
     let objects = h.read_u32(points::OBJECTS.base);
     let mut eax = state;
     loop {
-        let count = h.read_u32(scratch);
+        let count = h.field(scratch, Gathered::COUNT);
         if count >= limits.slots {
             return eax;
         }
-        let data = h.read_u32(objects.wrapping_add(0x44));
-        let body = h.read_u32(data.wrapping_add((next & 0xffff).wrapping_mul(12)).wrapping_add(8));
+        let data = h.field(objects, DatumArray::DATA);
+        let body = object_body(h, data, next);
         eax = body;
-        let client_owned = h.read_u8(globals.wrapping_add(0xc)) == 4 && h.read_u32(body.wrapping_add(0xd4)) != NONE;
-        if !client_owned && h.read_u32(body.wrapping_add(0x14)) == NONE {
-            h.write_u32(scratch.wrapping_add(4).wrapping_add(count.wrapping_mul(4)), next);
-            let n = h.read_u32(scratch);
-            h.write_u32(scratch, n.wrapping_add(1));
+        let client_owned = h.field(globals, GameGlobals::ROLE) == CLIENT && h.field(body, ObjectCore::ENTITY) != NONE;
+        if !client_owned && h.field(body, ObjectCore::PARENT).0 == NONE {
+            h.write_u32(Gathered::HANDLES.at(scratch).wrapping_add(count.wrapping_mul(4)), next);
+            let n = h.field(scratch, Gathered::COUNT);
+            h.set_field(scratch, Gathered::COUNT, n.wrapping_add(1));
         }
-        next = h.read_u32(body.wrapping_add(0x1c));
+        next = h.field(body, ObjectCore::NEXT_ROOT).0;
         if next == NONE {
             return eax;
         }
@@ -548,8 +680,8 @@ pub fn collect_gather<H: GuestMem>(h: &mut H, limits: &ObjectLimits, scratch: u3
 }
 
 fn clear_asked<H: GuestMem>(h: &mut H, state: u32) {
-    h.write_u8(state.wrapping_add(1), 0);
-    h.write_u8(state.wrapping_add(2), 0);
+    h.set_field(state, PhaseState::ASKED, 0);
+    h.set_field(state, PhaseState::FULL, 0);
 }
 
 /// One reference list's walk in [`spatial_visit`].
@@ -572,6 +704,81 @@ struct Query {
     capacity: i16,
 }
 
+guest_layout::layout! {
+    /// [`spatial_visit`]'s stack arguments, above the return address at `E`.
+    pub struct VisitArgs: 0x20 {
+        /// Bit 0 the collideable list, bit 1 the other; zero becomes none.
+        LISTS lists @ 0x04: u32,
+        /// The object types to visit, one bit each; zero becomes none.
+        TYPES types @ 0x08: u32,
+        /// The location record: its word at `+4` is the cluster.
+        LOCATION location @ 0x0c: u32,
+        /// The centre of the query sphere.
+        CENTRE centre @ 0x10: u32,
+        /// The radius of the query sphere.
+        RADIUS radius @ 0x14: u32,
+        /// The objects found, one handle each.
+        OUT out @ 0x18: u32,
+        /// How many objects `out` takes.
+        CAPACITY capacity @ 0x1c: u16,
+    }
+}
+
+guest_layout::layout! {
+    /// A location record.
+    pub struct Location: 0x08 {
+        /// The structure cluster, none `ffff`.
+        CLUSTER cluster @ 0x04: u16,
+    }
+}
+
+guest_layout::layout! {
+    /// [`spatial_visit`]'s frame (`S`, `E - 430`), up to the cluster list.
+    pub struct VisitFrame: 0x30 {
+        /// How many objects have been found.
+        COUNT count @ 0x10: u32,
+        /// How many clusters there are to visit.
+        CLUSTERS clusters @ 0x14: u32,
+        /// The bounds of the reference the lists answer: a pointer into
+        /// the reference array's element.
+        BOUNDS bounds @ 0x18: u32,
+        /// The other list's next reference.
+        OTHER_NEXT other_next @ 0x1c: u32,
+        /// The collideable list's next reference.
+        COLLIDEABLE_NEXT collideable_next @ 0x20: u32,
+        /// The index of the cluster being visited.
+        INDEX index @ 0x24: u32,
+        /// The lists argument's bit 0.
+        COLLIDEABLE collideable @ 0x28: u32,
+        /// The cluster being visited.
+        CLUSTER cluster @ 0x2c: u32,
+    }
+}
+
+/// Where the cluster list sits in [`VisitFrame`]: `i16`s, up to `200`.
+const VISIT_CLUSTERS: u32 = 0x30;
+/// Where a reference's bounds sit in its element of the reference array.
+const REFERENCE_BOUNDS: u32 = 0x0c;
+
+guest_layout::layout! {
+    /// A point in guest memory.
+    pub struct Point: 0x0c {
+        XYZ xyz @ 0x00: [f32; 3],
+    }
+}
+
+guest_layout::layout! {
+    /// An object's bounds in a cluster reference: its type and its sphere.
+    pub struct Bounds: 0x14 {
+        /// The object's type.
+        KIND kind @ 0x00: u8,
+        /// The sphere's centre.
+        CENTRE centre @ 0x04: [f32; 3],
+        /// The sphere's radius.
+        RADIUS radius @ 0x10: f32,
+    }
+}
+
 /// `bb050 (lists, types, location, centre, radius, out, capacity) -> ax`;
 /// `ret 1c`. A zero `lists` or `types` argument becomes none, in its slot.
 /// The location's cluster (`+4`), when not none, gives the clusters to
@@ -588,23 +795,22 @@ struct Query {
 /// skipped as marked, with a gap.
 pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> u32 {
     let s = entry.wrapping_sub(VISIT_FRAME);
-    let arg = move |k: u32| entry.wrapping_add(4 + 4 * k);
-    let mut types = h.read_u32(arg(1));
-    h.write_u32(s.wrapping_add(0x10), 0);
+    let mut types = h.field(entry, VisitArgs::TYPES);
+    h.set_field(s, VisitFrame::COUNT, 0);
     if types == 0 {
         types = NONE;
-        h.write_u32(arg(1), NONE);
+        h.set_field(entry, VisitArgs::TYPES, NONE);
     }
-    let mut lists = h.read_u32(arg(0));
+    let mut lists = h.field(entry, VisitArgs::LISTS);
     if lists == 0 {
         lists = NONE;
-        h.write_u32(arg(0), NONE);
+        h.set_field(entry, VisitArgs::LISTS, NONE);
     }
-    let location = h.read_u32(arg(2));
-    let cluster = h.read_u16(location.wrapping_add(4));
-    let centre = h.read_u32(arg(3));
-    h.write_u32(s.wrapping_add(0x14), 0);
-    let radius = h.read_u32(arg(4));
+    let location = h.field(entry, VisitArgs::LOCATION);
+    let cluster = h.field(location, Location::CLUSTER);
+    let centre = h.field(entry, VisitArgs::CENTRE);
+    h.set_field(s, VisitFrame::CLUSTERS, 0);
+    let radius = h.field(entry, VisitArgs::RADIUS);
     let mut clusters = 0;
     if cluster != 0xffff {
         let zero = h.read_u32(ZERO);
@@ -612,7 +818,7 @@ pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> 
             let epoch = h.read_u32(FLOOD_EPOCH).wrapping_add(1);
             h.write_u32(FLOOD_EPOCH, epoch);
             let eax = (location & !0xffff) | u32::from(cluster);
-            let array = s.wrapping_add(0x30);
+            let array = s.wrapping_add(VISIT_CLUSTERS);
             h.write_u8(FLOOD_ACTIVE, 1);
             let c = GuestCall::new(CLUSTER_FLOOD)
                 .eax(eax)
@@ -627,14 +833,14 @@ pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> 
             clusters = if i16_of(n) > 0x200 { 0x200 } else { n };
         } else {
             clusters = 1;
-            h.write_u16(s.wrapping_add(0x30), cluster);
+            h.write_u16(s.wrapping_add(VISIT_CLUSTERS), cluster);
         }
-        h.write_u32(s.wrapping_add(0x14), clusters);
+        h.set_field(s, VisitFrame::CLUSTERS, clusters);
     }
     let generation = h.read_u32(VISIT_GENERATION).wrapping_add(1);
     h.write_u32(VISIT_GENERATION, generation);
     h.write_u8(VISIT_ACTIVE, 1);
-    h.write_u32(s.wrapping_add(0x24), 0);
+    h.set_field(s, VisitFrame::INDEX, 0);
     let mut count: u32 = 0;
     let mut eax: u32 = 0;
     if i16_of(clusters) > 0 {
@@ -643,18 +849,18 @@ pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> 
             types,
             centre,
             radius,
-            out: h.read_u32(arg(5)),
-            capacity: h.read_u16(arg(6)) as i16,
+            out: h.field(entry, VisitArgs::OUT),
+            capacity: h.field(entry, VisitArgs::CAPACITY) as i16,
         };
-        h.write_u32(s.wrapping_add(0x28), lists & 1);
+        h.set_field(s, VisitFrame::COLLIDEABLE, lists & 1);
         let mut index: u32 = 0;
         loop {
-            let cluster = u32::from(h.read_u16(s.wrapping_add(0x30).wrapping_add(sx16(index).wrapping_mul(2))));
-            h.write_u32(s.wrapping_add(0x2c), cluster);
-            let bounds = s.wrapping_add(0x18);
+            let cluster = u32::from(h.read_u16(s.wrapping_add(VISIT_CLUSTERS).wrapping_add(sx16(index).wrapping_mul(2))));
+            h.set_field(s, VisitFrame::CLUSTER, cluster);
+            let bounds = VisitFrame::BOUNDS.at(s);
             if lists & 1 != 0 {
                 h.write_u32(bounds, 0);
-                let next = s.wrapping_add(0x20);
+                let next = VisitFrame::COLLIDEABLE_NEXT.at(s);
                 let c = GuestCall::new(CLUSTER_FIRST_COLLIDEABLE)
                     .eax(sx16(index))
                     .ecx(bounds)
@@ -675,7 +881,7 @@ pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> 
             }
             if lists & 2 != 0 {
                 h.write_u32(bounds, 0);
-                let next = s.wrapping_add(0x1c);
+                let next = VisitFrame::OTHER_NEXT.at(s);
                 let c = GuestCall::new(CLUSTER_FIRST_OTHER)
                     .eax(sx16(cluster))
                     .edx(bounds)
@@ -694,7 +900,7 @@ pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> 
                 }
             }
             index = index.wrapping_add(1);
-            h.write_u32(s.wrapping_add(0x24), index);
+            h.set_field(s, VisitFrame::INDEX, index);
             if i16_of(index) >= i16_of(clusters) {
                 eax = index;
                 break;
@@ -708,12 +914,12 @@ pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> 
 /// One list from its first reference (`handle`, bounds at `[S+18]`, the
 /// next reference in `list.next`). `Some(eax)` when `out` is full.
 fn walk<H: Callout>(h: &mut H, s: u32, q: &Query, list: &List, handle: u32, count: &mut u32) -> Option<u32> {
-    let mut bounds = h.read_u32(s.wrapping_add(0x18));
+    let mut bounds = h.field(s, VisitFrame::BOUNDS);
     let mut next = h.read_u32(list.next);
     let mut array = h.read_u32(list.array);
     let mut handle = handle;
     loop {
-        let kind = h.read_u8(bounds);
+        let kind = h.field(bounds, Bounds::KIND);
         if q.types & (1u32 << (kind & 31)) != 0 {
             let generation = h.read_u32(q.marks.generation);
             if let Some(mark) = marks::at_or_gap(&q.marks, handle, "spatial visit bb050")
@@ -727,7 +933,7 @@ fn walk<H: Callout>(h: &mut H, s: u32, q: &Query, list: &List, handle: u32, coun
                     let out = q.out.wrapping_add(sx16(*count).wrapping_mul(4));
                     h.write_u32(out, handle);
                     *count = count.wrapping_add(1);
-                    h.write_u32(s.wrapping_add(0x10), *count);
+                    h.set_field(s, VisitFrame::COUNT, *count);
                     array = h.read_u32(list.array);
                 }
             }
@@ -735,12 +941,12 @@ fn walk<H: Callout>(h: &mut H, s: u32, q: &Query, list: &List, handle: u32, coun
         if next == NONE {
             return None;
         }
-        let size = h.read_u32(array.wrapping_add(0x24));
-        let data = h.read_u32(array.wrapping_add(0x44));
+        let size = h.field(array, DatumArray::ELEMENT_SIZE) as u32;
+        let data = h.field(array, DatumArray::DATA);
         let record = (next & 0xffff).wrapping_mul(size).wrapping_add(data);
-        next = h.read_u32(record.wrapping_add(8));
-        bounds = record.wrapping_add(0xc);
-        handle = h.read_u32(record.wrapping_add(4));
+        next = h.field(record, Reference::NEXT);
+        bounds = record.wrapping_add(REFERENCE_BOUNDS);
+        handle = h.field(record, Reference::OBJECT);
         h.write_u32(list.next, next);
         if handle == NONE {
             return None;
@@ -753,20 +959,20 @@ fn walk<H: Callout>(h: &mut H, s: u32, q: &Query, list: &List, handle: u32, coun
 /// distance, ordered (`comiss; jb`). The collideable list subtracts z,
 /// y, x and sums `zz + yy + xx`; the other z, x, y and `zz + xx + yy`.
 fn reaches<H: Callout>(h: &H, bounds: u32, q: &Query, collideable: bool) -> bool {
-    let f = |at: u32| f32::from_bits(h.read_u32(at));
-    let (b, c) = (bounds, q.centre);
+    let [bx, by, bz] = h.field(bounds, Bounds::CENTRE);
+    let [cx, cy, cz] = h.field(q.centre, Point::XYZ);
     let mut s = Sse::new();
-    let z = s.sub(f(b.wrapping_add(0xc)), f(c.wrapping_add(8)));
+    let z = s.sub(bz, cz);
     let (first, second) = if collideable {
-        let y = s.sub(f(b.wrapping_add(8)), f(c.wrapping_add(4)));
-        let x = s.sub(f(b.wrapping_add(4)), f(c));
+        let y = s.sub(by, cy);
+        let x = s.sub(bx, cx);
         (y, x)
     } else {
-        let x = s.sub(f(b.wrapping_add(4)), f(c));
-        let y = s.sub(f(b.wrapping_add(8)), f(c.wrapping_add(4)));
+        let x = s.sub(bx, cx);
+        let y = s.sub(by, cy);
         (x, y)
     };
-    let r = f(b.wrapping_add(0x10));
+    let r = h.field(bounds, Bounds::RADIUS);
     let zz = s.mul(z, z);
     let aa = s.mul(first, first);
     let bb = s.mul(second, second);

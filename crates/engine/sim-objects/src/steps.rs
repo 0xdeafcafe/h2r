@@ -657,6 +657,20 @@ impl StepHost for NoHost {
     }
 }
 
+/// A registered game's movement fields in its converted globals (`matg`).
+/// Only a tag of this format has these offsets. The row offsets follow
+/// [`MovementTable::NAMES`] order, independent of the order on disk.
+#[derive(Debug)]
+pub struct MovementGlobals {
+    pub format: TagFormat,
+    pub table: u32,
+    pub row_offsets: [usize; MovementTable::NAMES.len()],
+    pub run_forward: u32,
+    pub airborne_acceleration: u32,
+    pub stun_movement_penalty: u32,
+    pub stun_jumping_penalty: u32,
+}
+
 /// A game's movement for the objects whose definitions it claims.
 pub trait MovementStep: Send + Sync {
     /// The sandbox key this step runs under ([`MovementModel::word`]).
@@ -666,6 +680,10 @@ pub trait MovementStep: Send + Sync {
     fn serves(&self, kind: Kind) -> bool;
     /// Whether a biped definition in `format` carries this game's data.
     fn claims(&self, format: TagFormat) -> bool;
+    /// Where this game's match-wide numbers live, if it supplies any.
+    fn globals(&self) -> Option<&'static MovementGlobals> {
+        None
+    }
     /// Whether the vehicle definition `definition` (its full datum)
     /// carries this game's data, read through `host`'s tags: the
     /// definition's own record, whatever its format. The default carries

@@ -53,7 +53,7 @@ The light passes `0x00031170` draw, per light, layer 10 (shadow casters, `0x0003
 
 ## First person and world layers 1, 5, 7, 8, 20
 
-At each of the scene's layer draws 1, 5, 7, 8 and 20 (`0x0002bcd0`; layer 20 returns to `0x0002c010`, after layer 8, on the scene's list into the view's target after stencil mode 0; `world_layers::layer_site`) and at each of the first-person draw `0x0003fdf0`'s layers, the frame step reads the current list's items into a layer pass of the view (`scene_extract::extract::layer`, `frame_scene::LayerPass`, `LayerItem`; `View::layers`).
+At each of the scene's layer draws 1, 5, 7, 8 and 20 (`0x0002bcd0`; layer 20 returns to `0x0002c010`, after layer 8, on the scene's list into the view's target after stencil mode 0) and at each of the first-person draw `0x0003fdf0`'s layers, the frame step reads the current list's items into a layer pass of the view (`scene_extract::extract::layer`, `frame_scene::LayerPass`, `LayerItem`; `View::layers`).
 
 | Item field | Holds |
 |---|---|

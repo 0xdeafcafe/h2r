@@ -5,6 +5,8 @@
 //! the entry; this stays a test oracle.
 use super::*;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
+use guest_layout::View;
+use sim_tags::generated::layout::{Hlmt, Obje};
 use crate::function_eval::constant::ONE;
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 use x87::abi as fp;
@@ -257,9 +259,10 @@ pub fn base_import(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         Source::Random => random(c, g)?,
         Source::ModelVariant => {
             let tags = g.u32(TAG_ENTRIES.base)?;
-            c.edx = tag_data(g, tags, g.u32(c.esi)?)?;
-            let model = tag_data(g, tags, g.u32(at(c.edx, 0x38))?)?;
-            let count = g.u32(at(model, 0x50))? as i32;
+            let definition = tag_view::<Obje>(g, tags, g.u32(c.esi)?)?;
+            c.edx = definition.addr();
+            let model = tag_view::<Hlmt>(g, tags, g.u32(definition.addr_of(Obje::MODEL))?)?;
+            let count = g.u32(model.addr_of(Hlmt::VARIANTS_COUNT))? as i32;
             if count <= 0 {
                 clamp = false;
                 0

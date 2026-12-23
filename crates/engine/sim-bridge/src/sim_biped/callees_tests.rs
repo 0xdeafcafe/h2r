@@ -14,7 +14,7 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, Regs};
 use guest_layout::points;
-use sim_objects::biped::{queries::addr as q, seat::addr as s, turn::addr as t};
+use sim_objects::biped::{queries::{callee as q, global as qg}, seat::{callee as s, global as sg}, turn::{callee as tc, global as t}};
 use sim_objects::x80::f80_from_f64;
 
 use super::callees;
@@ -108,7 +108,7 @@ fn seat_update_case(seed: u32) -> bool {
     let block_at = BODY.wrapping_add(block as i16 as u32);
     put(&mut w, block_at + 0x7c, rng.pick(&[0x0e00_00c3, 1, 1, 1, 1]));
     // The clock: 30 ticks a second.
-    put(&mut w, s::TIME, CLOCK_AT);
+    put(&mut w, sg::TIME, CLOCK_AT);
     put16(&mut w, CLOCK_AT + 2, rng.pick(&[30, 30, 30, 0xfff0]) as u16);
     let tick = 10_000 + rng.next() % 64;
     put(&mut w, CLOCK_AT + 8, tick);
@@ -119,27 +119,27 @@ fn seat_update_case(seed: u32) -> bool {
     put(&mut w, BODY + 0x35c, rng.pick(&[NONE, NONE, 3]));
     put(&mut w, BODY + 0x354, rng.pick(&[0, 1, 2, NONE]));
     put(&mut w, BODY + 0x360, rng.pick(&[NONE, NONE, 4]));
-    put(&mut w, s::STRUCTURE, STRUCT_AT);
+    put(&mut w, sg::STRUCTURE, STRUCT_AT);
     put(&mut w, STRUCT_AT + 0x2c, SURFACES);
     for i in 0..3 {
         put8(&mut w, SURFACES + 8 * i + 4, rng.pick(&[0, 1, 3, 2]) as u8);
     }
     // The vectors and constants.
-    put(&mut w, s::DOWN_VECTOR, VEC_A);
-    put(&mut w, s::GRAVITY, GRAVITY_AT);
+    put(&mut w, sg::DOWN_VECTOR, VEC_A);
+    put(&mut w, sg::GRAVITY, GRAVITY_AT);
     for i in 0..3 {
         putf(&mut w, VEC_A + 4 * i, rng.float());
     }
     putf(&mut w, GRAVITY_AT, 4.171_259_4);
     for (at, v) in [
-        (s::K_HALF, 0.5f32),
-        (s::K_LIFT, 0.25),
-        (s::K_REACH, 1.5),
-        (s::K_SCALE, 0.1),
-        (s::K_ZERO, 0.0),
-        (s::K_CLEAR, rng.float()),
-        (s::K_SPEED, rng.float()),
-        (s::K_LENGTH, 1.0),
+        (sg::K_HALF, 0.5f32),
+        (sg::K_LIFT, 0.25),
+        (sg::K_REACH, 1.5),
+        (sg::K_SCALE, 0.1),
+        (sg::K_ZERO, 0.0),
+        (sg::K_CLEAR, rng.float()),
+        (sg::K_SPEED, rng.float()),
+        (sg::K_LENGTH, 1.0),
     ] {
         putf(&mut w, at, v);
     }
@@ -183,14 +183,14 @@ fn seat_exit_case(seed: u32) -> bool {
     fill(&mut w, DEF2, 0x200, &mut rng);
     fill(&mut w, l(0x10), 0x9c, &mut rng);
     objects(&mut w);
-    put(&mut w, s::GLOBALS, MATG);
+    put(&mut w, sg::GLOBALS, MATG);
     put(&mut w, MATG + 0x144, ELEMENT);
     putf(&mut w, ELEMENT + 0x5c, f32::from_bits(rng.pick(&[5.0f32.to_bits(), 1.0f32.to_bits(), 30.0f32.to_bits()])));
     put(&mut w, ELEMENT + 0x28, 0xeeee_0005);
     put(&mut w, BODY + 0x134, rng.pick(&[0, 0, 0, 0x200, 0xffff_fdff]));
     put(&mut w, DEF + 0x1f0, rng.pick(&[0, 0, 0, 4]));
     put8(&mut w, BODY + 0x10a, rng.pick(&[0, 0, 0, 0x80, 4, 0x7b]) as u8);
-    put(&mut w, s::MODE_RECORD, MODE_AT);
+    put(&mut w, sg::MODE_RECORD, MODE_AT);
     put(&mut w, MODE_AT + 8, rng.pick(&[0, 1, 1, 2]));
     put16(&mut w, BODY + 0x348, rng.pick(&[0, 0x800, 0x800, 0xf7ff]) as u16);
     put(&mut w, BODY + 0x14, rng.pick(&[NONE, PARENT, PARENT]));
@@ -257,7 +257,7 @@ fn turn_case(seed: u32) -> bool {
         putf(&mut w, at, v);
     }
     let normal = rng.pick(&[0, 1.0f32.to_bits(), 1.0f32.to_bits(), 0.5f32.to_bits(), 0x8000_0000, 0x7fc0_0000]);
-    let stubs = [Stub { xmm0: normal, ..Stub::new(t::NORMALIZE, 0, 0, 0) }];
+    let stubs = [Stub { xmm0: normal, ..Stub::new(tc::NORMALIZE, 0, 0, 0) }];
     let case = Case {
         point: points::BIPED_STATE3_TURN.base,
         writes: &w,
@@ -329,7 +329,7 @@ fn root_scale_case(seed: u32) -> bool {
     objects(&mut w);
     put8(&mut w, BODY + 0x34b, rng.pick(&[1, 1, 0, 2]) as u8);
     put8(&mut w, BODY + 0x3dc, rng.pick(&[3, 3, 1, 0]) as u8);
-    putf(&mut w, q::K_SCALE, rng.float());
+    putf(&mut w, qg::K_SCALE, rng.float());
     let fade = rng.pick(&[0, 1.0f32.to_bits(), 0.25f32.to_bits(), 0x7fc0_0000]);
     let stubs = [Stub { xmm0: fade, ..Stub::new(q::FADE, 0, 0, rng.next()) }];
     let case = Case {

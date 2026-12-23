@@ -2,7 +2,8 @@
 //! one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test passes
 //! without running). `e4050` runs in the lifted body; so do `e16b0`, `e1a80`
 //! and `e0e00`, which run as kernels on the typed side (their frames lie
-//! below the one compared). Other callees are stubs. What a callee
+//! below the one compared), and `e1b60`, which the animation start runs
+//! in Rust on the typed side. Other callees are stubs. What a callee
 //! would leave in the frame is written into it first, on both sides. The body, the
 //! cluster rows and the frame are compared. Each seed fills the body, the
 //! definitions and the frame with pseudo-random words, sets the words the
@@ -12,8 +13,9 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
-use sim_objects::biped::state1::addr as s1;
-use sim_objects::biped::state3_step::{self, addr as a};
+use sim_objects::biped::place;
+use sim_objects::biped::state1::{START_FRAME_BYTES, callee as s1, global as s1g};
+use sim_objects::biped::state3_step::{self, callee as a, global as g};
 use sim_objects::x80::f80_from_f64;
 
 use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
@@ -95,7 +97,7 @@ fn check(seed: u32, state: u8) -> bool {
     put(&mut w, BODY + 0x134, rng.pick(&[0, 0x0800_0000, 0x0800_0000, 0x1234_0000]));
     put(&mut w, BODY + 0xb4, rng.pick(&[NONE, HANDLE, HANDLE, HANDLE]));
     // The row the handle names, its records and their nodes.
-    put(&mut w, a::ROWS, TABLE_AT);
+    put(&mut w, g::PHYSICS_RECORDS, TABLE_AT);
     put(&mut w, TABLE_AT + 0x44, ROWS);
     let row = ROWS + HANDLE * 0xa0;
     put(&mut w, row + 4, rng.pick(&[0x800, 0x800, 0x800, 0]));
@@ -116,34 +118,42 @@ fn check(seed: u32, state: u8) -> bool {
         put(&mut w, PTRS + 0x10 * i + 0x3c, NODES + 0x80 * i);
     }
     // The globals.
-    put(&mut w, a::COUNTER, COUNTER_AT);
+    put(&mut w, g::COUNTER, COUNTER_AT);
     put(&mut w, COUNTER_AT + 0x1130, 5);
-    put(&mut w, a::RANDOM_STATE, 0x0064_2f00);
+    put(&mut w, g::RANDOM_STATE, 0x0064_2f00);
     put(&mut w, 0x0046_8788, VEC_A);
-    put(&mut w, a::OFFSET_VECTOR, VEC_B);
-    put(&mut w, a::WAKE_VECTOR, 0x1111_2222);
-    put(&mut w, a::CLOCK, CLOCK_AT);
+    put(&mut w, g::OFFSET_VECTOR, VEC_B);
+    put(&mut w, g::WAKE_VECTOR, 0x1111_2222);
+    put(&mut w, g::CLOCK, CLOCK_AT);
     w.push((CLOCK_AT + 2, 30u16.to_le_bytes().to_vec()));
     put(&mut w, CLOCK_AT + 8, rng.next() & 0xffff);
     for i in 0..3u32 {
         putf(&mut w, VEC_A + 4 * i, rng.float());
         putf(&mut w, VEC_B + 4 * i, rng.float());
     }
-    w.push((a::DEBUG_BYTES, vec![rng.pick(&[0, 0, 0, 1]) as u8, rng.pick(&[0, 0, 0, 0, 1]) as u8]));
+    w.push((g::DEBUG_BYTES, vec![rng.pick(&[0, 0, 0, 1]) as u8, rng.pick(&[0, 0, 0, 0, 1]) as u8]));
     for (at, v) in [
-        (a::K_ONE, 1.0f32),
-        (a::K_RATE, 1.0),
+        (g::K_ONE, 1.0f32),
+        (g::K_RATE, 1.0),
         (0x0045_dc70, 1.0e-3),
         (0x0045_dd1c, 2.0),
         (0x0045_dc28, -1.0),
         (0x0045_dc0c, 0.5),
         (0x0045_df20, 0.1),
-        (s1::K_LIFT, 0.25),
-        (s1::K_W2, 0.75),
-        (s1::K_W3, 0.125),
+        (s1g::K_LIFT, 0.25),
+        (s1g::K_W2, 0.75),
+        (s1g::K_W3, 0.125),
     ] {
         putf(&mut w, at, v);
     }
+
+    // `e1b60`'s frame, its entry below the animation start's (`A - 8`)
+    // frame after two pushes: the record `181bd0` would fill, its count
+    // and record byte.
+    let f = t - 12 - 8 - START_FRAME_BYTES - 0x10 - place::FRAME;
+    fill(&mut w, f + 4, 0x10, &mut rng);
+    put(&mut w, f + place::slot::RECORD, rng.pick(&[0, 1, 7, 7, 0x8000_0000]));
+    w.push((f + place::slot::RECORD + 4, vec![rng.pick(&[0, 1, 2, 2, 0x80]) as u8]));
 
     let pass = |rng: &mut Rng| u32::from(rng.next() % 8 != 0);
     let (unit, gate, start, cluster) = (pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng));
@@ -155,9 +165,11 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(a::STATE_GATE, 1, 4, gate),
         Stub { script: animation, ..Stub::new(a::ANIMATION_READY, 1, 4, 0) },
         Stub { edx_low: true, ..Stub::new(a::SETTLE, 1, 4, 0) },
-        Stub::new(s1::F_B8840, 0, 0, 0),
+        Stub::new(s1::UNIT_RELEASE, 0, 0, 0),
         Stub::new(s1::POSITION, 0, 0, 0),
-        Stub::new(s1::PLACE, 2, 8, start),
+        Stub::new(place::callee::SELECT, 1, 4, rng.next()),
+        Stub::new(place::callee::TRY, 7, 0x1c, rng.pick(&[0, 1, 0x100, 0xffff_ff01])),
+        Stub::new(place::callee::APPLY, 7, 0x1c, start),
         Stub::new(s1::UNIT_RESET, 0, 0, 0),
         Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]), ..Stub::new(s1::FADE, 0, 0, 0) },
         Stub::new(s1::CHANNEL_WEIGHT, 1, 4, 0),

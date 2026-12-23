@@ -892,8 +892,8 @@ list against the open map before writing a take. A blocker prevents the
 write. The picker for an existing reference lists tags available in the
 current map.
 
-The Scenario tags list, the tag tree and its search results, the tags gallery
-and reference fields share one card (`ui/tag_preview.rs` `Card`). A row calls
+The Scenario tags list, the tag tree and its search results, and
+reference fields share one card (`ui/tag_preview.rs` `Card`). A row calls
 `preview::offer` (or `offer_keyboard` for a list's own cursor) and the command
 bar's draw, which runs after the windows each frame, shows it beside the row. It
 takes no focus or clicks.

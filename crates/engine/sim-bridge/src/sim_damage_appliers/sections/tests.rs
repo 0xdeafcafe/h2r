@@ -153,7 +153,7 @@ fn put_state(w: &mut W, r: &mut Rng, at: u32) {
 /// and the caller's record.
 fn base(w: &mut W, r: &mut Rng) {
     w.f32(ONE, 1.0).f32(SMALL, 1.0e-4).f32(section::SPAN_FLOOR, 1.0e-4).f32(section::LEVEL_SCALE, 255.0);
-    w.u32(RANGE_SCALE, 0x3780_0080).f32(area_object::CLOSE, 0.25).f32(area_object::MINUS_ONE, -1.0);
+    w.u32(RANGE_SCALE, 0x3780_0080).f32(area_object::global::CLOSE, 0.25).f32(area_object::global::MINUS_ONE, -1.0);
     w.u32(points::OBJECTS.base, ARRAY).u32(ARRAY + DATA, DATA_PTR).u32(points::TAG_ENTRIES.base, TAGS);
     for tag in [1u32, 5, 6, 7] {
         w.u32(TAGS + (tag << 4) + 8, def(tag));
@@ -475,7 +475,7 @@ fn area_world(w: &mut W, r: &mut Rng) {
     // The element table: element 1 with `count` records, the first
     // flagged or not, its centre at `[[[+70] + 40] + 3c] + 70`.
     let el = EL_DATA + 0xa0;
-    w.u32(area_object::ELEMENTS, EL_TABLE).u32(EL_TABLE + 0x44, EL_DATA).zero(EL_DATA, 0x140);
+    w.u32(area_object::global::ELEMENTS, EL_TABLE).u32(EL_TABLE + 0x44, EL_DATA).zero(EL_DATA, 0x140);
     w.u32(el + 0x70, EL_ARRAY).u32(el + 0x74, r.pick(&[0, 1, 2]));
     w.zero(EL_ARRAY, 0x100).u32(EL_ARRAY + 0x40, EL_R).u32(EL_ARRAY + 0xa0, EL_R + 0x100);
     w.zero(EL_R, 0x200).u8(EL_R + 0x40, r.pick(&[0, 1]) as u8).u32(EL_R + 0x3c, EL_C);
@@ -510,15 +510,15 @@ fn the_typed_area_object_matches_the_lifted_one() {
             Stub { xmm0: r.pick(&[0, 0x3f00_0000, 0x4000_0000]), ..Stub::new(area_test::DIFFICULTY, 1, 4, 0x9700) },
             Stub { ecx_out: Some(0x1697c0), ..Stub::new(area_test::CAST, 6, 0x18, r.pick(&[0, 1, 0x100])) },
             Stub::new(area_test::ROOT, 0, 0, r.pick(&[MAX, handle(4)])),
-            Stub { check_live_in: true, effect: Some((STACK - 0x3c, r.pick(&[0x3fa0_0000, 0x3f80_0000]))), ..Stub::new(area_object::NEAREST, 1, 4, 0xaff0) },
-            Stub { ecx_out: Some(0x30bf0), xmm0: r.pick(&[0, 0x3f80_0000, 0x4000_0000]), ..Stub::new(area_object::NORMALIZE, 0, 0, 0x0bf0) },
-            Stub { ecx_out: Some(0x322bd8), st0: Some(guest_layout::entry::f80_from_f32(angle)), ..Stub::new(area_object::ARC_COSINE, 0, 0, 0x2bd8) },
+            Stub { check_live_in: true, effect: Some((STACK - 0x3c, r.pick(&[0x3fa0_0000, 0x3f80_0000]))), ..Stub::new(area_object::callee::NEAREST, 1, 4, 0xaff0) },
+            Stub { ecx_out: Some(0x30bf0), xmm0: r.pick(&[0, 0x3f80_0000, 0x4000_0000]), ..Stub::new(area_object::callee::NORMALIZE, 0, 0, 0x0bf0) },
+            Stub { ecx_out: Some(0x322bd8), st0: Some(guest_layout::entry::f80_from_f32(angle)), ..Stub::new(area_object::callee::ARC_COSINE, 0, 0, 0x2bd8) },
             // badc0..bae18 only touches integer registers. d7947 still
             // tests the distance weight in XMM0 after the d78ec lookup.
-            Stub { preserve_xmm0: true, ecx_out: Some(0xbadc0), ..Stub::new(area_object::LOOKUP, 1, 4, r.pick(&[0, body(1)])) },
-            Stub::new(area_object::PLAYER_OF, 0, 0, r.pick(&[MAX, 0xe001_0001])),
-            Stub::new(area_object::PLAYER_DAMAGE, 7, 0x1c, 0x3d10),
-            Stub { check_live_in: true, ..Stub::new(area_object::INSTANCE, 6, 0x18, 0x7b80) },
+            Stub { preserve_xmm0: true, ecx_out: Some(0xbadc0), ..Stub::new(area_object::callee::LOOKUP, 1, 4, r.pick(&[0, body(1)])) },
+            Stub::new(area_object::callee::PLAYER_OF, 0, 0, r.pick(&[MAX, 0xe001_0001])),
+            Stub::new(area_object::callee::PLAYER_DAMAGE, 7, 0x1c, 0x3d10),
+            Stub { check_live_in: true, ..Stub::new(area_object::callee::INSTANCE, 6, 0x18, 0x7b80) },
         ];
         let walk = r.pick(&[0, 1, 0x100]);
         let stack = [RECORD, handle(1), walk];

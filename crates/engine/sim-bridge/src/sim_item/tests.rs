@@ -140,54 +140,54 @@ fn follow_case(rng: &mut Rng, f: u32) -> (Writes, Vec<Stub>) {
     fill(&mut w, f - 0x100, 0xe0, rng);
     w.push((f - 0x20, vec![0; 0x30]));
     fill(&mut w, f + 0x10, follow::FRAME - 0x10, rng);
-    let record = f + follow::slot::RECORD;
+    let record = f + follow::Frame::RECORD.offset;
     put(&mut w, record, rng.pick(&[0, 1, 1, 2, 3, 3, 4, 4]));
     match rng.next() % 3 {
         0 => {
-            putf(&mut w, f + follow::slot::NORMAL, 0.0);
-            putf(&mut w, f + follow::slot::NORMAL + 4, 0.0);
-            putf(&mut w, f + follow::slot::NORMAL + 8, 1.0);
+            putf(&mut w, f + follow::Frame::NORMAL.offset, 0.0);
+            putf(&mut w, f + follow::Frame::NORMAL.offset + 4, 0.0);
+            putf(&mut w, f + follow::Frame::NORMAL.offset + 8, 1.0);
         }
         1 => {
-            putf(&mut w, f + follow::slot::NORMAL, 0.6);
-            putf(&mut w, f + follow::slot::NORMAL + 4, 0.0);
-            putf(&mut w, f + follow::slot::NORMAL + 8, 0.8);
+            putf(&mut w, f + follow::Frame::NORMAL.offset, 0.6);
+            putf(&mut w, f + follow::Frame::NORMAL.offset + 4, 0.0);
+            putf(&mut w, f + follow::Frame::NORMAL.offset + 8, 0.8);
         }
         _ => {}
     }
-    put(&mut w, f + follow::slot::OBJECT, rng.pick(&[OTHER, OBJECT]));
-    put(&mut w, f + follow::slot::SURFACE, rng.next() % 4);
-    byte(&mut w, f + follow::slot::HIT_FLAGS, rng.pick(&[0, 0x20, 0x21]) as u8);
+    put(&mut w, f + follow::Frame::OBJECT.offset, rng.pick(&[OTHER, OBJECT]));
+    put(&mut w, f + follow::Frame::SURFACE.offset, rng.next() % 4);
+    byte(&mut w, f + follow::Frame::HIT_FLAGS.offset, rng.pick(&[0, 0x20, 0x21]) as u8);
     if rng.next() % 2 == 0 {
         // A slow approach, so the hit slides or rests.
-        fill(&mut w, f + follow::slot::OLD_VELOCITY, 12, rng);
-        putf(&mut w, f + follow::slot::OLD_VELOCITY + 8, -0.25);
+        fill(&mut w, f + follow::Frame::OLD_VELOCITY.offset, 12, rng);
+        putf(&mut w, f + follow::Frame::OLD_VELOCITY.offset + 8, -0.25);
     }
 
-    let marker = Stub { ecx_low: true, ..Stub::new(follow::addr::MARKER, 3, 12, rng.pick(&[0, 1, 0x1_0000])) };
+    let marker = Stub { ecx_low: true, ..Stub::new(follow::callee::MARKER, 3, 12, rng.pick(&[0, 1, 0x1_0000])) };
     let length = rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]);
     let stubs = vec![
-        Stub::new(follow::addr::SETTLE, 1, 4, rng.next()),
+        Stub::new(follow::callee::SETTLE, 1, 4, rng.next()),
         // `109a00` stores the velocity through `ebx`, which it never sets.
-        Stub { reads: &[(Pointee::Ebx, 12)], ..Stub::new(follow::addr::MOVE, 3, 12, rng.pick(&[0, 1, 0x100])) },
-        Stub::new(follow::addr::QUERY, 6, 0x18, rng.pick(&[0, 1, 1, 1, 0x100])),
-        Stub { xmm0: rng.pick(&WEIGHTS), ..Stub::new(contact::addr::WEIGH, 0, 0, rng.next()) },
-        Stub::new(contact::addr::EFFECT, 8, 0x20, rng.next()),
-        Stub::new(contact::addr::MATERIAL, 0, 0, rng.next()),
-        Stub::new(contact::addr::SOUND, 1, 4, rng.next()),
-        Stub::new(attached::addr::MATRIX, 0, 0, rng.next()),
-        Stub::new(follow::addr::SET_ANGULAR, 1, 4, 0),
-        Stub::new(follow::addr::NODE_MATRICES, 1, 4, MATRICES),
-        Stub::new(follow::addr::TO_LOCAL, 0, 0, 0),
-        Stub::new(follow::addr::SURFACE_DIRECTION, 0, 0, rng.pick(&[0, 1, 0x100])),
-        Stub { xmm0: length, ..Stub::new(follow::addr::NORMALIZE, 0, 0, rng.next()) },
-        Stub::new(follow::addr::POINT_CLEAR, 4, 16, rng.pick(&[0, 1])),
-        Stub::new(follow::addr::PLACE, 3, 12, 0),
-        Stub::new(follow::addr::SET_VELOCITY, 1, 4, 0),
-        Stub::new(follow::addr::PHYSICS, 2, 8, 0),
-        Stub::new(follow::addr::WAKE, 2, 8, rng.next()),
+        Stub { reads: &[(Pointee::Ebx, 12)], ..Stub::new(follow::callee::MOVE, 3, 12, rng.pick(&[0, 1, 0x100])) },
+        Stub::new(follow::callee::QUERY, 6, 0x18, rng.pick(&[0, 1, 1, 1, 0x100])),
+        Stub { xmm0: rng.pick(&WEIGHTS), ..Stub::new(contact::callee::WEIGH_VELOCITY, 0, 0, rng.next()) },
+        Stub::new(contact::callee::PLAY_EFFECT, 8, 0x20, rng.next()),
+        Stub::new(contact::callee::SURFACE_MATERIAL, 0, 0, rng.next()),
+        Stub::new(contact::callee::START_SOUND, 1, 4, rng.next()),
+        Stub::new(attached::callee::MAKE_MATRIX, 0, 0, rng.next()),
+        Stub::new(follow::callee::SET_ANGULAR, 1, 4, 0),
+        Stub::new(follow::callee::NODE_MATRICES, 1, 4, MATRICES),
+        Stub::new(follow::callee::TO_LOCAL, 0, 0, 0),
+        Stub::new(follow::callee::SURFACE_DIRECTION, 0, 0, rng.pick(&[0, 1, 0x100])),
+        Stub { xmm0: length, ..Stub::new(follow::callee::NORMALIZE, 0, 0, rng.next()) },
+        Stub::new(follow::callee::POINT_CLEAR, 4, 16, rng.pick(&[0, 1])),
+        Stub::new(follow::callee::PLACE, 3, 12, 0),
+        Stub::new(follow::callee::SET_VELOCITY, 1, 4, 0),
+        Stub::new(follow::callee::PHYSICS, 2, 8, 0),
+        Stub::new(follow::callee::WAKE, 2, 8, rng.next()),
         marker,
-        Stub::new(follow::addr::MARKER_PLACE, 2, 8, 0),
+        Stub::new(follow::callee::MARKER_PLACE, 2, 8, 0),
     ];
     (w, stubs)
 }
@@ -262,7 +262,7 @@ fn the_attached_move_matches_the_lifted_body() {
         byte(&mut w, BODY + 0x12c, rng.pick(&[0, 0, 0x10, 1]) as u8);
         // The marker block as `b8d30` leaves it, and the frame.
         fill(&mut w, f, attached::FRAME, &mut rng);
-        let up = STACK - attached::FRAME + attached::slot::MARKER_UP;
+        let up = STACK - attached::FRAME + attached::Frame::MARKER_UP.offset;
         match rng.next() % 4 {
             // The axis opposite the marker's up: the square branch.
             0 => {
@@ -285,10 +285,10 @@ fn the_attached_move_matches_the_lifted_body() {
         let point = rng.pick(&[POINT, POINT, 0]);
         let out = rng.pick(&[OUT, OUT, 0]);
         let stubs = [
-            Stub { ecx_low: true, ..Stub::new(attached::addr::MARKER, 3, 12, rng.pick(&[0, 1, 1, 0x1_0000])) },
-            Stub { xmm0: 1.0f32.to_bits(), ..Stub::new(attached::addr::NORMALIZE, 0, 0, rng.next()) },
-            Stub::new(attached::addr::MATRIX, 0, 0, rng.next()),
-            Stub::new(attached::addr::MARKER_PLACE, 2, 8, rng.next()),
+            Stub { ecx_low: true, ..Stub::new(attached::callee::FIND_MARKER, 3, 12, rng.pick(&[0, 1, 1, 0x1_0000])) },
+            Stub { xmm0: 1.0f32.to_bits(), ..Stub::new(attached::callee::NORMALIZE, 0, 0, rng.next()) },
+            Stub::new(attached::callee::MAKE_MATRIX, 0, 0, rng.next()),
+            Stub::new(attached::callee::MARKER_PLACE, 2, 8, rng.next()),
         ];
         let case = Case {
             point: points::ITEM_ATTACHED_MOVE.base,
@@ -334,10 +334,10 @@ fn the_contact_matches_the_lifted_body() {
         half(&mut w, RECORD + 0x24, rng.next() as u16);
         fill(&mut w, f, contact::FRAME, &mut rng);
         let stubs = [
-            Stub { xmm0: rng.pick(&WEIGHTS), ..Stub::new(contact::addr::WEIGH, 0, 0, rng.next()) },
-            Stub::new(contact::addr::EFFECT, 8, 0x20, rng.next()),
-            Stub::new(contact::addr::MATERIAL, 0, 0, rng.next()),
-            Stub::new(contact::addr::SOUND, 1, 4, rng.next()),
+            Stub { xmm0: rng.pick(&WEIGHTS), ..Stub::new(contact::callee::WEIGH_VELOCITY, 0, 0, rng.next()) },
+            Stub::new(contact::callee::PLAY_EFFECT, 8, 0x20, rng.next()),
+            Stub::new(contact::callee::SURFACE_MATERIAL, 0, 0, rng.next()),
+            Stub::new(contact::callee::START_SOUND, 1, 4, rng.next()),
         ];
         let case = Case {
             point: points::ITEM_CONTACT.base,
@@ -396,8 +396,8 @@ fn the_update_matches_the_lifted_body() {
         put(&mut w, DEFINITION + 0x104, rng.pick(&[0, 1, NONE]));
         put(&mut w, DEFINITION + 0x110, rng.pick(&[NONE, 7]));
         put(&mut w, DEFINITION + 0x128, rng.pick(&[NONE, 9]));
-        // `10b4d0`'s frame.
-        fill(&mut w, STACK - FRAME, FRAME, &mut rng);
+        // Include the return slot below the frame in the seeded stack.
+        fill(&mut w, STACK - CALL_ESP, CALL_ESP, &mut rng);
         stubs.extend([
             Stub { eax_low: true, ..Stub::new(GROUND_TEST, 0, 0, rng.pick(&[0, 1, 0x100])) },
             Stub::new(points::OBJECT_GET_TYPED.base, 1, 4, rng.pick(&[0, OTHER])),

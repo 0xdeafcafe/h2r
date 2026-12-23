@@ -1,9 +1,9 @@
 //! Halo 3's side of the engine's render seams (docs/dev/multi-game.md):
 //! its material families, drawn natively (docs/games/h3/materials.md).
 //!
-//! `tags_material::ShaderLibrary::drawn` names a stored Halo 3 shader
-//! (group `rmsh`, `h3_tags::shader`); [`world::H3World`] binds the level's
-//! to the world pass (as a `native_render::family::ShaderFamily`) and draws
+//! [`world::H3Look::read`] decodes a stored Halo 3 shader (group `rmsh`)
+//! from [`tags_material::ShaderLibrary`]. [`world::H3World`] binds the level's
+//! shaders to the world pass as a `native_render::family::ShaderFamily` and draws
 //! each through its family's WGSL, lit by the BSP's Halo 3 lightmap bundle.
 //! [`objects::H3Objects`] draws an object model's parts through the same
 //! family, lit by the object's light probe ([`probe`]). Both add the view's

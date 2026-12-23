@@ -7,6 +7,7 @@
 
 use super::block::{Cut, Sweep, SweepOut, Trace, TraceOut};
 use super::gm::{actor_at, r16, r32, rf, rv3};
+use super::hints::MarkerSource;
 use super::obstacles::{self, Scene};
 use super::discs;
 use super::net::{Gate, Net, NetHint, NetLink, NetSector};
@@ -93,9 +94,12 @@ impl Scene for Region<'_, '_> {
     async fn apart(&mut self, a: i16, b: i16) -> bool {
         x::game::f1df560(self.cx, a, b).await
     }
+}
 
+/// The hint markers `2c0d60` gathers come from `b8d30` on the guest.
+impl MarkerSource for Region<'_, '_> {
     async fn markers(&mut self, object: u32, name: u32, capacity: u32) -> Vec<Marker> {
-        xo::fb8d30_list(self.cx, object, name, capacity).await
+        self.cx.markers(object, name, capacity).await
     }
 }
 

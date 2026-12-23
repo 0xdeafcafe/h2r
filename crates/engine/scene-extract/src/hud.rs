@@ -5,12 +5,15 @@
 //! walk loads (Code, `h2 disasm`, cited at each).
 
 use guest_layout::memory::GuestMemory;
+use guest_layout::{Field, Off, View};
+use crate::tags::tag_view;
+use sim_tags::generated::layout::{Bitm, BitmImages, BitmSequences, BitmSequencesSprites, Matg, MatgProfileColors, Nhdt, Weap};
 pub use hud_kit_core::damage_glow;
 pub use hud_kit_core::walk;
 use hud_kit_core::walk::{Art, Bitmap, Definition, Emblem, Image, Kind, Screen, Sequence, Session, SpriteRecord};
 
 /// The tag instance table (`0x10` bytes each, the tag's data at `+8`).
-pub const TAGS: u32 = 0x004e_3b44;
+pub use guest_layout::tags::TAG_ENTRIES_GLOBAL as TAGS;
 /// The render window and the HUD frame: top, left, bottom, right shorts.
 pub const WINDOW: u32 = 0x004b_9dd0;
 pub const FRAME: u32 = 0x004b_9dd8;
@@ -32,24 +35,17 @@ const USERS: u32 = 0x004e_8c20;
 const PLAYERS: u32 = 0x004e_8c24;
 const PLAYER_SIZE: u32 = 0x21c;
 const APPEARANCE: u32 = 0x84;
-/// The globals tag (`matg`: the profile colours' count `+0x160` and
-/// address `+0x164`, 12 bytes each) and the scenario `0x001a06a0` checks.
-const GLOBALS_TAG: u32 = 0x004e_034c;
-const SCENARIO: u32 = 0x004e_0350;
-const PROFILE_COLOURS: u32 = 0x160;
+const GLOBALS_TAG: u32 = guest_layout::global::GLOBALS_TAG.base;
+const SCENARIO: u32 = guest_layout::global::SCENARIO.base;
 /// Pointers to the shield meter's colour and the list type's.
 const SHIELD_COLOUR: u32 = 0x0046_8710;
 const LIST_COLOUR: u32 = 0x0046_8718;
-/// The texture cache's frame stamp (`0x0003bcb0`).
-const CACHE_STAMP: u32 = 0x004e_6488;
 /// More widgets than any definition has: a count past it is not read.
 const MAX_WIDGETS: u32 = 512;
 
-/// The data of tag `datum`.
-pub fn tag_data(mem: &dyn GuestMemory, datum: u32) -> Option<u32> {
-    let tags = mem.u32(TAGS).ok()?;
-    let at = tags.checked_add((datum & 0xffff).checked_mul(0x10)?)?.checked_add(8)?;
-    mem.u32(at).ok().filter(|&data| data != 0)
+/// HUD widget and weapon reads require a non-null root.
+fn non_null_tag<V: View>(mem: &dyn GuestMemory, datum: u32) -> Option<V> {
+    tag_view::<V>(|at| mem.u32(at).ok(), datum).filter(|view| view.addr() != 0)
 }
 
 /// The player record of local user `user` (`0x0014de70`); `Ok(None)` with
@@ -126,10 +122,11 @@ fn profile_colour(mem: &dyn GuestMemory, index: i8) -> Option<[u32; 3]> {
     let three = |at: u32| -> Option<[u32; 3]> { Some([mem.u32(at).ok()?, mem.u32(at.checked_add(4)?).ok()?, mem.u32(at.checked_add(8)?).ok()?]) };
     if mem.u32(SCENARIO).ok()? != 0 && index >= 0 {
         let matg = mem.u32(GLOBALS_TAG).ok()?;
-        let block = matg.checked_add(PROFILE_COLOURS)?;
+        let block = matg.checked_add(Matg::PROFILE_COLORS_COUNT.offset)?;
         if i32::from(index) < mem.i32(block).ok()? {
-            let base = mem.u32(block.checked_add(4)?).ok()?;
-            return three(base.checked_add(12 * index as u32)?);
+            let base = mem.u32(matg.checked_add(Matg::PROFILE_COLORS.offset)?).ok()?;
+            let entry = base.checked_add(MatgProfileColors::SIZE * index as u32)?;
+            return three(entry.checked_add(MatgProfileColors::COLOR.offset)?);
         }
     }
     three(mem.u32(SHIELD_COLOUR).ok()?)
@@ -230,9 +227,6 @@ pub fn aim(mem: &dyn GuestMemory) -> Option<Option<f32>> {
 /// The raster rectangle (`0x00485648`): top, left, bottom, right shorts,
 /// the view's window in its target's pixels.
 pub const RASTER: u32 = 0x0048_5648;
-/// The weapon definition's two zoom fractions the player chain reads
-/// (`+0x314`, `+0x318`).
-const WEAPON_SCREEN_ZOOM: u32 = 0x314;
 
 /// The player chain's weapon screen copy (`0x0002c1d0`..`0x0002c2a6`,
 /// then `0x0002afa0`): the window of the view it reads into target `0x10`.
@@ -266,6 +260,12 @@ fn first_person_camera(mem: &dyn GuestMemory, user: u32) -> Option<bool> {
     Some(mem.u32(director + 0xc).ok()? == FIRST_PERSON && mem.f32(director + 4).ok()? == 0.0)
 }
 
+/// Preserve the two individual float reads in the guest's order.
+fn scope_size(mem: &dyn GuestMemory, weapon: Weap) -> Option<[f32; 2]> {
+    let at = weapon.addr.checked_add(Weap::FIRST_PERSON_SCOPE_SIZE.offset)?;
+    Some([mem.f32(at).ok()?, mem.f32(at.checked_add(4)?).ok()?])
+}
+
 /// The weapon screen copy the player chain draws for the view's user
 /// (`0x0002c1d0`): with a user on its first-person camera, its player's
 /// unit's held weapon (`+0x212` into the handles at `+0x218`,
@@ -290,8 +290,8 @@ pub fn weapon_screen(mem: &dyn GuestMemory) -> Option<Option<WeaponScreen>> {
     if definition.is_none() {
         return Some(None);
     }
-    let data = tag_data(mem, definition.raw())?;
-    let zoom = [mem.f32(data + WEAPON_SCREEN_ZOOM).ok()?, mem.f32(data + WEAPON_SCREEN_ZOOM + 4).ok()?];
+    let weapon = non_null_tag::<Weap>(mem, definition.raw())?;
+    let zoom = scope_size(mem, weapon)?;
     if zoom.contains(&0.0) {
         return Some(None);
     }
@@ -339,70 +339,66 @@ pub fn text_tint(mem: &dyn GuestMemory) -> Option<u32> {
 
 /// A bitmap tag's data as the sprite pick reads it (`0x0022ae21`).
 pub struct GuestBitmap<'a> {
-    pub mem: &'a dyn GuestMemory,
-    pub data: u32,
+    mem: &'a dyn GuestMemory,
+    root: Bitm,
 }
 
-impl GuestBitmap<'_> {
-    fn sequence_at(&self, index: i32) -> Option<u32> {
-        let first = self.mem.u32(self.data.checked_add(0x40)?).ok()?;
-        first.checked_add(u32::try_from(index).ok()?.checked_mul(0x3c)?)
+impl<'a> GuestBitmap<'a> {
+    /// Resolve the tag once. The walk reads only the fields it needs.
+    pub fn from_tag(mem: &'a dyn GuestMemory, datum: u32) -> Option<Self> {
+        Some(Self { mem, root: non_null_tag(mem, datum)? })
     }
 
-    fn image_at(&self, index: i32) -> Option<u32> {
-        let first = self.mem.u32(self.data.checked_add(0x48)?).ok()?;
-        first.checked_add(u32::try_from(index).ok()?.checked_mul(0x74)?)
+    /// The HUD rejects overflowing addresses. A layout read on its own
+    /// would wrap the field's address back into low memory.
+    fn read<T: Field>(&self, view: impl View, field: Off<T>) -> Option<T> {
+        view.addr().checked_add(field.offset)?;
+        field.read(self.mem, view.addr()).ok()
     }
 
-    /// `0x0003bcb0`'s first answer: the image's texture was used this
-    /// frame (`+0x70` past the cache's stamp) and is there (`+0x50`).
-    /// False is not "missing": the guest then asks the cache, which this
-    /// does not.
-    pub fn resident(&self, image: i32) -> bool {
-        let read = || {
-            let at = self.image_at(image)?;
-            let used = self.mem.i32(at.checked_add(0x70)?).ok()?;
-            let stamp = self.mem.i32(CACHE_STAMP).ok()?;
-            Some(used > stamp && self.mem.u32(at.checked_add(0x50)?).ok()? != 0)
-        };
-        read().unwrap_or(false)
+    fn element<V: View>(&self, view: impl View, block: Off<u32>, index: i32) -> Option<V> {
+        let first = self.read(view, block)?;
+        let offset = u32::try_from(index).ok()?.checked_mul(V::SIZE)?;
+        Some(V::at(first.checked_add(offset)?))
     }
 }
 
 impl Bitmap for GuestBitmap<'_> {
     fn sequences(&self) -> Option<i32> {
-        self.mem.i32(self.data.checked_add(0x3c)?).ok()
+        self.read(self.root, Bitm::SEQUENCES_COUNT)
     }
 
     fn images(&self) -> Option<i32> {
-        self.mem.i32(self.data.checked_add(0x44)?).ok()
+        self.read(self.root, Bitm::IMAGES_COUNT)
     }
 
     fn sequence(&self, index: i32) -> Option<Sequence> {
-        let at = self.sequence_at(index)?;
+        let seq = self.element::<BitmSequences>(self.root, Bitm::SEQUENCES, index)?;
         Some(Sequence {
-            first_image: self.mem.u16(at.checked_add(0x20)?).ok()? as i16,
-            image_count: self.mem.u16(at.checked_add(0x22)?).ok()? as i16,
-            sprite_count: self.mem.i32(at.checked_add(0x34)?).ok()?,
+            first_image: self.read(seq, BitmSequences::FIRST_IMAGE)?,
+            image_count: self.read(seq, BitmSequences::IMAGE_COUNT)?,
+            sprite_count: self.read(seq, BitmSequences::SPRITES_COUNT)?,
         })
     }
 
     fn sprite(&self, sequence: i32, index: i32) -> Option<SpriteRecord> {
-        let first = self.mem.u32(self.sequence_at(sequence)?.checked_add(0x38)?).ok()?;
-        let at = first.checked_add(u32::try_from(index).ok()?.checked_mul(0x20)?)?;
-        let mut bounds = [0.0; 4];
-        for (i, b) in bounds.iter_mut().enumerate() {
-            *b = self.mem.f32(at.checked_add(8 + 4 * i as u32)?).ok()?;
-        }
-        Some(SpriteRecord { image: self.mem.u16(at).ok()? as i16, bounds })
+        let seq = self.element::<BitmSequences>(self.root, Bitm::SEQUENCES, sequence)?;
+        let sprite = self.element::<BitmSequencesSprites>(seq, BitmSequences::SPRITES, index)?;
+        let bounds = [
+            self.read(sprite, BitmSequencesSprites::LEFT_EDGE)?,
+            self.read(sprite, BitmSequencesSprites::RIGHT_EDGE)?,
+            self.read(sprite, BitmSequencesSprites::TOP_EDGE)?,
+            self.read(sprite, BitmSequencesSprites::BOTTOM_EDGE)?,
+        ];
+        Some(SpriteRecord { image: self.read(sprite, BitmSequencesSprites::IMAGE_INDEX)?, bounds })
     }
 
     fn image(&self, index: i32) -> Option<Image> {
-        let at = self.image_at(index)?;
+        let image = self.element::<BitmImages>(self.root, Bitm::IMAGES, index)?;
         Some(Image {
-            width: self.mem.u16(at.checked_add(4)?).ok()? as i16,
-            height: self.mem.u16(at.checked_add(6)?).ok()? as i16,
-            texels: self.mem.u16(at.checked_add(0x0e)?).ok()? & 0x10 != 0,
+            width: self.read(image, BitmImages::WIDTH)? as i16,
+            height: self.read(image, BitmImages::HEIGHT)? as i16,
+            texels: self.read(image, BitmImages::FLAGS)? & 0x10 != 0,
         })
     }
 }
@@ -461,17 +457,21 @@ impl Blocks {
 
 /// The blocks of the definition tag `datum`.
 pub fn blocks(mem: &dyn GuestMemory, datum: u32) -> Option<Blocks> {
-    let root = tag_data(mem, datum)?;
-    let block = |at: u32, kind: Kind| -> Option<(u32, Vec<u8>)> {
-        let count = mem.i32(root.checked_add(at)?).ok()?;
+    let root = non_null_tag::<Nhdt>(mem, datum)?;
+    let block = |count: Off<i32>, first: Off<u32>, kind: Kind| -> Option<(u32, Vec<u8>)> {
+        let count = mem.i32(root.addr.checked_add(count.offset)?).ok()?;
         if count <= 0 {
             return Some((0, Vec::new()));
         }
         let count = u32::try_from(count).ok().filter(|&c| c <= MAX_WIDGETS)?;
-        let first = mem.u32(root.checked_add(at + 4)?).ok()?;
+        let first = mem.u32(root.addr.checked_add(first.offset)?).ok()?;
         Some((first, mem.bytes(first, count as usize * kind.size()).ok()?))
     };
-    Some(Blocks { screens: block(0x20, Kind::Screen)?, bitmaps: block(0x08, Kind::Bitmap)?, texts: block(0x10, Kind::Text)? })
+    Some(Blocks {
+        screens: block(Nhdt::SCREEN_EFFECTS_COUNT, Nhdt::SCREEN_EFFECTS, Kind::Screen)?,
+        bitmaps: block(Nhdt::BITMAP_WIDGETS_COUNT, Nhdt::BITMAP_WIDGETS, Kind::Bitmap)?,
+        texts: block(Nhdt::TEXT_WIDGETS_COUNT, Nhdt::TEXT_WIDGETS, Kind::Text)?,
+    })
 }
 
 #[cfg(test)]
@@ -504,6 +504,20 @@ mod tests {
         // A free slot (salt 0) is no player.
         m.put_u8(0x6000 + 0x224, 1).put_u16(player, 0);
         assert_eq!(player_by_datum(&m, 0x0000_0001), Some(None));
+    }
+
+    #[test]
+    fn scope_reads_both_live_words_from_the_unsigned_weapon_slot() {
+        let mut m = FakeGuest::new();
+        // Put the second fraction on the first unmapped page.
+        m.put_u32(TAGS, 0x1000).put_u32(0x1000 + 0x8001 * 16 + 8, 0x3000 - 0x318);
+        let weapon = non_null_tag::<Weap>(&m, 0x1234_8001).unwrap();
+        m.put_f32(0x2ffc, 1.5);
+        assert_eq!(scope_size(&m, weapon), None);
+        m.put_f32(0x3000, 2.0);
+        assert_eq!(scope_size(&m, weapon), Some([1.5, 2.0]));
+        m.put_u32(TAGS, u32::MAX - 7).put_u32(0, 0x2000);
+        assert!(non_null_tag::<Weap>(&m, 0).is_none());
     }
 
     #[test]
@@ -608,19 +622,36 @@ mod tests {
         }
         let image = images + 2 * 0x74;
         m.put_u16(image + 4, 64).put_u16(image + 6, 32).put_u16(image + 0x0e, 0x10);
-        let b = GuestBitmap { mem: &m, data };
+        m.put_u32(TAGS, 0x1000).put_u32(0x1000 + 0x8001 * 16 + 8, data);
+        let b = GuestBitmap::from_tag(&m, 0x1234_8001).unwrap();
+        assert_eq!((b.sequences(), b.images()), (Some(2), Some(3)));
         assert_eq!(b.sequence(1), Some(Sequence { first_image: 1, image_count: 2, sprite_count: 1 }));
         let s = walk::sprite(&b, 1, false).unwrap().unwrap();
         assert_eq!((s.image, s.width, s.height, s.bounds), (2, 64, 32, [0.25, 0.5, 0.0, 1.0]));
         assert_eq!(b.image(2), Some(Image { width: 64, height: 32, texels: true }));
-        // Resident only when used after the cache's stamp, with a texture.
-        m.put_u32(CACHE_STAMP, 10);
-        let b = GuestBitmap { mem: &m, data };
-        assert!(!b.resident(2));
-        m.put_u32(image + 0x70, 11).put_u32(image + 0x50, 0x9000);
-        assert!(GuestBitmap { mem: &m, data }.resident(2));
-        m.put_u32(image + 0x70, 10);
-        assert!(!GuestBitmap { mem: &m, data }.resident(2));
+        assert!(b.sequence(-1).is_none());
+        assert!(b.sprite(1, i32::MAX).is_none());
+        assert!(b.image(i32::MAX).is_none());
+    }
+
+    #[test]
+    fn bitmap_lookup_rejects_missing_roots_and_wrapped_addresses() {
+        let mut m = FakeGuest::new();
+        assert!(GuestBitmap::from_tag(&m, 1).is_none());
+        m.put_u32(TAGS, 0x1000).put_u32(0x1018, 0);
+        assert_eq!(tag_view::<Bitm>(|at| m.u32(at).ok(), 1), Some(Bitm::at(0)));
+        assert!(GuestBitmap::from_tag(&m, 1).is_none());
+
+        // The wrapped addresses would read successfully on the low page.
+        m.put_u32(0, 0x2000).put_u32(TAGS, 0xffff_ffe8);
+        assert!(GuestBitmap::from_tag(&m, 1).is_none());
+        m.put_u32(TAGS, 0x1000).put_u32(0x1018, 0xffff_ffbc);
+        assert_eq!(GuestBitmap::from_tag(&m, 1).unwrap().images(), None);
+
+        m.put_u32(0x1018, 0x2000).put_u32(0x2048, 0xffff_fffc);
+        let b = GuestBitmap::from_tag(&m, 1).unwrap();
+        assert_eq!(b.image(0), None, "the width field would wrap");
+        assert_eq!(b.image(1), None, "the image stride would wrap");
     }
 
     /// A first-person view looking down -z with an identity view matrix

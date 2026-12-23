@@ -281,6 +281,22 @@ function. When a group's typed port lands its `f<addr>` rebinds and the
 ledger line goes. `x` is deleted by a mechanical pass that rewrites each
 call site to the bound path, so the final code names no address.
 
+### Object position (`b9dd0`)
+
+`b9dd0` is the call 24 AI sites share (`x::obj::fb9dd0`). The AI reads it from its own object table, with no
+guest call, through one helper, `x::obj::object_origin` (`sim-ai/src/x/obj/origin.rs`).
+
+| Object | Answer |
+|---|---|
+| No parent (body `+0x14` none) | its position, body `+0x64` |
+| A parent | the position through the parent's node matrix (body `+0x116` nodes offset, `+0x18` the child's node, `0x34` bytes a node), scaled first unless the matrix scale is the image's `1.0`: `sim_objects::transforms::{scaled, rows}`, the arithmetic of `transforms::world_position_of` |
+| A slot the table does not hold live, or a body or matrix that ends short | the guest call `b9dd0` |
+
+A slot is found as the original finds it: `handle & 0xffff`, the salt not compared. The cases in
+`sim-ai/tests/differential/obj_origin.rs` run the lifted original against `fb9dd0` and check which cases the typed
+read answers and which fall to the guest; every other case that reads a position runs the typed read too. The
+mock tests of the callers seed positions in the bodies and assert that no `b9dd0` call is made.
+
 ### Units, bipeds, vehicles, weapons
 
 | | |
@@ -461,10 +477,18 @@ Ported as typed internals with no hook of their own: the tangent geometry (`2c0c
 `plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `block::Limits` and `RouteLimits`
 values, which the head takes from the store's `sim_ai::Limits` ("Fixed counts"), and
 the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690`) are the `Cut` and `RouteCut`
-traits the region's entry binds to `x::` wrappers. The discs round a way (`2c0d60` `RouteCut::build_discs`, with the
-marker collectors `26f930` `26fbf0` `26fe20` and the tests `26f8f0`, `b9ce0`, `b8bd0` and `142570` it uses) are
-`path/obstacles.rs`, a walk over a `Scene` that `Region` implements: guest reads where the data lies, and `x::obj`
-for `bb050`, `ba160`, `b9dd0` and `b8d30`; `2c1fb0` is `discs::refine`.
+traits the region's entry binds to `x::` wrappers.
+
+The discs round a way (`2c0d60` `RouteCut::build_discs`, with the
+tests `b9ce0`, `b8bd0` and `142570` it uses) are `path/obstacles.rs`, a walk over a `Scene` that `Region`
+implements: guest reads where the data lies, and `x::obj` for `bb050`, `ba160` and `b9dd0`; `2c1fb0` is
+`discs::refine`.
+
+The ground movement hints the walk reads (the vault, mount and hoist markers, `26f2d0` to
+`270130`) are `path/hints.rs`: `hints::gather` over a `MarkerSource` (`b8d30`; `Scene` requires one),
+`HintMarker::faces_up` and `HintMarker::closest_point`, the height bands (`hoist_range_valid`,
+`vault_range_valid`) and the pickers `find_vault_marker`, `find_mount_marker` and `find_hoist_marker`. Their
+`PORTS` rows stay in `path::build`'s list.
 
 The smoothing is `path/smooth.rs`: `smooth` (`2c2060`: the route's
 segments to at most four waypoints, by sweeps from the far end of each run of -1 segments and, when a link of the
@@ -482,7 +506,9 @@ reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the
 through `path::state` ([path-state.md](path-state.md)). Its `replaces_guest` entry is `270930` (`AI_PATH_REQUEST`,
 `path::search::ENTRIES`, installed by `sim_bridge::sim_ai_entries`): play runs the Rust head, smoothing and route
 search, and the other three leave the lift with it. The sector-graph search that fills the state and its readers
-(`2715a0`, `271630`, `270750`, `270640`, `272700`, `271fd0`, `271ef0`) are entries too. Its differential cases (`tests/differential/path/search.rs`, `objects.rs`) run the lifted
+(`2715a0`, `271630`, `270750`, `270640`, `272700`, `271fd0`, `271ef0`) are entries too.
+
+Its differential cases (`tests/differential/path/search.rs`, `objects.rs`) run the lifted
 body and the port over seeded path states, pathfinding elements and objects at `Limits::RETAIL`. The head
 takes its counts from `cx.ai.limits` (the game's store is built at `Limits::GAME`, "Fixed counts"). Named gaps,
 logged once: the request's cache (`state+0x50`), a path record naming a negative leg (`270d90`), and a
@@ -493,7 +519,7 @@ logged once: the request's cache (`state+0x50`), a path record naming a negative
 | | |
 |---|---|
 | Systems | `20fb30` (with `20d570`, `20f960`, `20fda0`, `20fe20`); per actor `1f3190`, `1f38c0`, `1fc7e0` |
-| Named points | `AI_FIRE_BURST` `1fe620`, `AI_FIRE_PAUSE` `1fed70`, `AI_DIALOGUE_ENQUEUE` `20d0c0` |
+| Named points | `AI_FIRE_BURST` `1fe620`, `AI_FIRE_PAUSE` `1fed70`, `AI_DIALOGUE_ENQUEUE` `20d0c0`, `AI_DIALOGUE_EVALUATE_PATTERN` `20c440` (hooked, `dialogue::evaluate_pattern`) |
 | Entries | units `1ff360` `20b140` `20b3c0` `20b5c0` `20ba00` `20d220` `20d570` `20fd50` `20fec0`; bipeds `1f5560` `1f55e0`; physics `1fc4b0` `1fc620`; weapon `1fddd0`; lifecycle `20b660` |
 | Folds | `engine/src/ai_update/dialogue_queues.rs`; row 5 `20b660`, in this window, is built (`tick_phases/sound_history.rs`) and not ported again |
 
@@ -707,7 +733,9 @@ entries' answers, the home's mirror, the delete and the swap) and the
 `notices` and `top` differentials (one and two, `1c8150` and `1c8180`
 among them).
 
-The perception slice is `Limits::perception_per_tick` actors a tick from the rotating cursor (`actors::actor_update`). Under `RETAIL` the five and the cursor bytes are retail's. Under `GAME` every live actor is selected each tick, so a target seen or moved is refreshed the same tick; the cursor ends at none (`-1`), a value retail itself writes, so a lifted `1e2f50` that reads it afterwards starts from the first actor. The AI runs on the host only (`AiCx::is_client`); every session builds the store with `Ai::default`, so the rate is the build's, not a per-session setting. Tests: `actors::perception_rate_tests`.
+The perception slice is `Limits::perception_per_tick` actors a tick from the rotating cursor (`actors::actor_update`). Under `RETAIL` the five and the cursor bytes are retail's. Under `GAME` every live actor is selected each tick, so a target seen or moved is refreshed the same tick; the cursor ends at none (`-1`), a value retail itself writes, so a lifted `1e2f50` that reads it afterwards starts from the first actor.
+
+The AI runs on the host only (`AiCx::is_client`); every session builds the store with `Ai::default`, so the rate is the build's, not a per-session setting. Tests: `actors::perception_rate_tests`.
 
 Not counts (checked): the `0xff` and `-1` bytes among the actor touchers,
 `0x14` stack adjustments, `1b404a` (`rep stosd` of `0x14` words, a clump-sized

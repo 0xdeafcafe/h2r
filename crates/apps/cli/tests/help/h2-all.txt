@@ -19,8 +19,8 @@ STUDIO AND AGENTS
   studio [CALL]                open Studio and prepare the game, or send a call
                                to a running editor
   rules                        write, check and run game type scripts
-  variants                     make .h2variant files from records, saves or
-                               scripts
+  variants                     import variants as game type presets; export a
+                               preset
   forge build|check|looks      build, check or list Forge maps
   package prepare|check|build  convert, check and apply content packages
   testmap MAP SCRIPT           write a test map from a JSON edit script
@@ -77,6 +77,8 @@ MORE CONTENT TOOLS
   siege layout MAP             scaffold a Siege layout
   hud preview|sheet            draw HUD kits over the retail HUD
   sandbox explain              the role ladder's facet fills for a sandbox
+  games list|explain           the games this build hosts and their capability
+                               answers
   map testbuild                builder load-test maps
   h1 info|tags|bitmap          read Halo 1 maps
   render-census MAP|all        the content the native renderer refuses
@@ -90,7 +92,7 @@ BUILD INTERNALS
   disasm ADDR [COUNT]          decode instructions at an address
   graph                        the image's call and global-data graph
   port plumb                   rewrite a draft port's plumbing
-  ghidra export|build          export the image's knowledge for Ghidra
+  zword export|build           index the image and apply names in Zword
 
 DEBUG
   sim run|batch|compare        bot matches without rendering, faster than real

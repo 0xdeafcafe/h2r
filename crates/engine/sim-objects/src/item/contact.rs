@@ -22,54 +22,100 @@
 //! assumes.
 
 use guest_layout::entry::GuestCall;
+use guest_layout::{DatumArray, ObjectHeader, TagEntry, points};
+use sim_tags::generated::layout::{Item, Obje};
 
 use super::follow::{above, mul};
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
 
 /// The frame below the entry's `ESP`.
 pub const FRAME: u32 = 0x48;
 
-/// The frame's slots.
-pub mod slot {
-    /// The strength.
-    pub const STRENGTH: u32 = 0x0c;
-    /// The definition.
-    pub const DEFINITION: u32 = 0x10;
-    /// The definition's effect `+58`.
-    pub const EFFECT: u32 = 0x14;
-    /// The velocity's copy.
-    pub const VELOCITY: u32 = 0x18;
-    /// The sound record: the next position, the material, the zero vector
-    /// and the body's `+28` and `+2c`.
-    pub const SOUND: u32 = 0x24;
+guest_layout::layout! {
+    /// The frame's slots, from `E - 48`.
+    struct Frame: 0x48 {
+        /// The strength.
+        STRENGTH strength @ 0x0c: f32,
+        /// The definition.
+        DEFINITION definition @ 0x10: u32,
+        /// The definition's material effect.
+        EFFECT effect @ 0x14: u32,
+        /// The velocity's copy.
+        VELOCITY velocity @ 0x18: u32,
+        /// The sound record: the next position (`+0`), the material (`+c`),
+        /// the zero vector (`+10`) and the body's location (`+1c`, `+20`).
+        SOUND sound @ 0x24: u32,
+    }
 }
-use slot::*;
+
+guest_layout::layout! {
+    /// The sound record `1895f0` is handed, in the frame.
+    struct SoundRecord: 0x24 {
+        /// The next position.
+        POSITION position @ 0x00: u32,
+        /// The material `188dd0` answers for the normal.
+        MATERIAL material @ 0x0c: u32,
+        /// The zero vector.
+        ZERO zero @ 0x10: u32,
+        /// The body's location words.
+        LOCATION location @ 0x1c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The collision record the follow hands in (`esi`).
+    struct Hit: 0x44 {
+        /// The record's kind; 4 is a hit on an object.
+        KIND kind @ 0x00: u32,
+        /// The point of contact.
+        POINT point @ 0x08: [f32; 3],
+        /// The record's words handed to the effect (`+1c`).
+        EFFECT_ARGUMENT effect_argument @ 0x1c: u32,
+        /// The surface of the hit.
+        SURFACE surface @ 0x24: u16,
+        /// The surface normal.
+        NORMAL normal @ 0x28: [f32; 3],
+        /// The object hit.
+        OBJECT object @ 0x40: u32,
+    }
+}
 
 /// The guest functions the kernel calls.
-pub mod addr {
+pub mod callee {
     /// `eax` `&velocity`, `ecx` the vector `[4687bc]`: `xmm0`.
-    pub const WEIGH: u32 = 0x0012_01a0;
+    pub const WEIGH_VELOCITY: u32 = 0x0012_01a0;
     /// `eax` `&point`, `ecx` `&normal`, `edx` the effect; `(effect,
     /// object, byte + 10, byte, surface, &velocity, &record[1c],
     /// strength)`; `ret 0x20`.
-    pub const EFFECT: u32 = 0x0018_8180;
+    pub const PLAY_EFFECT: u32 = 0x0018_8180;
     /// `eax` `&normal`: `eax` the material.
-    pub const MATERIAL: u32 = 0x0018_8dd0;
+    pub const SURFACE_MATERIAL: u32 = 0x0018_8dd0;
     /// `edx` `&record`, `xmm0` the strength; `(sound)`; `ret 4`
     /// (`SOUND_START_AT_POINT`).
-    pub const SOUND: u32 = 0x0018_95f0;
+    pub const START_SOUND: u32 = 0x0018_95f0;
 }
 
+/// The image's words, by address.
+pub mod global {
+    /// The tag entries' table.
+    pub const TAG_ENTRIES: u32 = guest_layout::points::TAG_ENTRIES.base;
+    /// The vector `1201a0` weighs the velocity against (`[4687bc]`).
+    pub const WEIGH_VECTOR: u32 = 0x0046_87bc;
+    /// The zero vector (`[4687a4]`).
+    pub const ZERO_VECTOR: u32 = 0x0046_87a4;
+}
+
+pub use callee::*;
+pub use global::*;
+
 /// Every guest function the kernel calls.
-pub const GUEST_CALLS: &[u32] = &[addr::WEIGH, addr::EFFECT, addr::MATERIAL, addr::SOUND];
+pub const GUEST_CALLS: &[u32] = &[callee::WEIGH_VELOCITY, callee::PLAY_EFFECT, callee::SURFACE_MATERIAL, callee::START_SOUND];
 
 const NONE: u32 = u32::MAX;
-const OBJECTS: u32 = 0x004e_0300;
-const TAG_ENTRIES: u32 = 0x004e_3b44;
-/// The vector `1201a0` weighs the velocity against (`[4687bc]`).
-const WEIGH_VECTOR: u32 = 0x0046_87bc;
-/// The zero vector (`[4687a4]`).
-const ZERO_VECTOR: u32 = 0x0046_87a4;
+/// The hit record's kind for a hit on an object.
+const HIT_OBJECT: u32 = 4;
 /// `[45dc64]`, `1/3`, and `[45dbc0]`, `1.0`.
 const THIRD: u32 = 0x3eaa_aaab;
 const ONE: u32 = 0x3f80_0000;
@@ -80,97 +126,101 @@ const ONE: u32 = 0x3f80_0000;
 pub async fn contact<H: Callout>(h: &mut H, esp: u32, velocity: u32, record: u32, object: u32, next: u32) -> u32 {
     let f = esp.wrapping_sub(FRAME);
     h.enter(f);
-    let tags = h.read_u32(TAG_ENTRIES);
-    let headers = h.read_u32(h.read_u32(OBJECTS).wrapping_add(0x44));
+    let tags = h.read_u32(global::TAG_ENTRIES);
+    let headers = h.field(h.read_u32(points::OBJECTS.base), DatumArray::DATA);
+    // An object's body and its definition's tag data.
     let definition_of = |h: &H, handle: u32| {
-        let body = h.read_u32(headers.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8));
-        (body, h.read_u32(((h.read_u32(body) & 0xffff) << 4).wrapping_add(tags).wrapping_add(8)))
+        let body = h.field(headers.wrapping_add((handle & 0xffff).wrapping_mul(ObjectHeader::SIZE)), ObjectHeader::BODY);
+        let tag = h.field(body, ObjectCore::DEFINITION).raw() & 0xffff;
+        (body, h.field(tags.wrapping_add(tag << 4), TagEntry::ADDRESS))
     };
     let (body, definition) = definition_of(&*h, object);
     let v = [0, 4, 8].map(|o| h.read_u32(velocity.wrapping_add(o)));
-    h.write_u32(f + VELOCITY, v[0]);
-    h.write_u32(f + DEFINITION, definition);
-    let vector = h.read_u32(WEIGH_VECTOR);
-    h.write_u32(f + VELOCITY + 8, v[2]);
-    h.write_u32(f + VELOCITY + 4, v[1]);
-    let call =
-        GuestCall::new(addr::WEIGH).eax(f + VELOCITY).ecx(vector).edx(v[1]).ebx(body).esi(record).edi(headers);
+    let copy = Frame::VELOCITY.at(f);
+    h.write_u32(copy, v[0]);
+    h.set_field(f, Frame::DEFINITION, definition);
+    let vector = h.read_u32(global::WEIGH_VECTOR);
+    h.write_u32(copy.wrapping_add(8), v[2]);
+    h.write_u32(copy.wrapping_add(4), v[1]);
+    let call = GuestCall::new(callee::WEIGH_VELOCITY).eax(copy).ecx(vector).edx(v[1]).ebx(body).esi(record).edi(headers);
     let weight = f32::from_bits(h.call("item contact 1201a0", call).await.xmm0 as u32);
 
     // `10c8d9`: a third, clamped to `0..1`.
     let one = f32::from_bits(ONE);
     let mut strength = mul(weight, f32::from_bits(THIRD));
-    h.put_f32(f + STRENGTH, strength);
+    h.put_f32(Frame::STRENGTH.at(f), strength);
     if above(0.0, strength) {
         strength = 0.0;
-        h.put_f32(f + STRENGTH, strength);
+        h.put_f32(Frame::STRENGTH.at(f), strength);
     } else if above(strength, one) {
         strength = one;
-        h.put_f32(f + STRENGTH, strength);
+        h.put_f32(Frame::STRENGTH.at(f), strength);
     }
 
-    let effect = h.read_u32(definition.wrapping_add(0x58));
-    h.write_u32(f + EFFECT, effect);
+    let effect = h.field(definition, Obje::MATERIAL_EFFECTS).raw();
+    h.set_field(f, Frame::EFFECT, effect);
     let mut eax = effect;
     let mut edi = headers;
     if effect != NONE {
-        let mine = h.read_u8(definition.wrapping_add(0x1a));
-        let byte = if h.read_u32(record) == 4 {
-            let (_, other) = definition_of(&*h, h.read_u32(record.wrapping_add(0x40)));
-            let theirs = h.read_u8(other.wrapping_add(0x1a));
+        let mine = h.field(definition, Obje::EFFECT_SIZE_CLASS);
+        let byte = if h.field(record, Hit::KIND) == HIT_OBJECT {
+            let (_, other) = definition_of(&*h, h.field(record, Hit::OBJECT));
+            let theirs = h.field(other, Obje::EFFECT_SIZE_CLASS);
             if mine > theirs { theirs } else { mine }
         } else {
             mine
         };
         let byte = u32::from(byte);
-        let bits = h.read_u32(f + STRENGTH);
-        edi = u32::from(h.read_u16(record.wrapping_add(0x24)));
-        let effect = h.read_u32(f + EFFECT);
-        let call = GuestCall::new(addr::EFFECT)
-            .eax(record.wrapping_add(8))
-            .ecx(record.wrapping_add(0x28))
+        let bits = h.read_u32(Frame::STRENGTH.at(f));
+        edi = u32::from(h.field(record, Hit::SURFACE));
+        let effect = h.field(f, Frame::EFFECT);
+        let call = GuestCall::new(callee::PLAY_EFFECT)
+            .eax(Hit::POINT.at(record))
+            .ecx(Hit::NORMAL.at(record))
             .edx(effect)
             .ebx(body)
             .esi(record)
             .edi(edi)
-            .args([effect, object, byte + 10, byte, edi, f + VELOCITY, record.wrapping_add(0x1c), bits]);
+            .args([effect, object, byte + 10, byte, edi, copy, Hit::EFFECT_ARGUMENT.at(record), bits]);
         eax = h.call("item contact 188180", call).await.eax;
-        strength = h.f32_at(f + STRENGTH);
+        strength = h.f32_at(Frame::STRENGTH.at(f));
     }
 
     // `10c986`.
-    if h.read_u32(definition.wrapping_add(0x100)) != NONE {
+    if h.field(definition, Item::COLLISION_SOUND).raw() != NONE {
         let n = [0, 4, 8].map(|o| h.read_u32(next.wrapping_add(o)));
-        h.write_u32(f + SOUND, n[0]);
-        h.write_u32(f + SOUND + 8, n[2]);
-        h.write_u32(f + SOUND + 4, n[1]);
-        let call = GuestCall::new(addr::MATERIAL)
-            .eax(record.wrapping_add(0x28))
+        let sound = Frame::SOUND.at(f);
+        h.write_u32(SoundRecord::POSITION.at(sound), n[0]);
+        h.write_u32(SoundRecord::POSITION.at(sound).wrapping_add(8), n[2]);
+        h.write_u32(SoundRecord::POSITION.at(sound).wrapping_add(4), n[1]);
+        let call = GuestCall::new(callee::SURFACE_MATERIAL)
+            .eax(Hit::NORMAL.at(record))
             .ecx(n[1])
             .edx(definition)
             .ebx(body)
             .esi(record)
             .edi(edi);
         let material = h.call("item contact 188dd0", call).await.eax;
-        let zero = h.read_u32(ZERO_VECTOR);
-        let sound = h.read_u32(definition.wrapping_add(0x100));
-        h.write_u32(f + SOUND + 0xc, material);
+        let zero = h.read_u32(global::ZERO_VECTOR);
+        let tag = h.field(definition, Item::COLLISION_SOUND).raw();
+        h.write_u32(SoundRecord::MATERIAL.at(sound), material);
         let z = [0, 4, 8].map(|o| h.read_u32(zero.wrapping_add(o)));
-        h.write_u32(f + SOUND + 0x10, z[0]);
-        h.write_u32(f + SOUND + 0x14, z[1]);
-        let (b28, b2c) = (h.read_u32(body.wrapping_add(0x28)), h.read_u32(body.wrapping_add(0x2c)));
-        h.write_u32(f + SOUND + 0x18, z[2]);
-        h.write_u32(f + SOUND + 0x1c, b28);
-        h.write_u32(f + SOUND + 0x20, b2c);
-        let call = GuestCall::new(addr::SOUND)
+        h.write_u32(SoundRecord::ZERO.at(sound), z[0]);
+        h.write_u32(SoundRecord::ZERO.at(sound).wrapping_add(4), z[1]);
+        let location = ObjectCore::LOCATION.at(body);
+        let (b28, b2c) = (h.read_u32(location), h.read_u32(location.wrapping_add(4)));
+        h.write_u32(SoundRecord::ZERO.at(sound).wrapping_add(8), z[2]);
+        h.write_u32(SoundRecord::LOCATION.at(sound), b28);
+        h.write_u32(SoundRecord::LOCATION.at(sound).wrapping_add(4), b2c);
+        let call = GuestCall::new(callee::START_SOUND)
             .eax(b28)
             .ecx(b2c)
-            .edx(f + SOUND)
+            .edx(sound)
             .ebx(body)
             .esi(record)
             .edi(edi)
             .xmm0(u128::from(strength.to_bits()))
-            .args([sound]);
+            .args([tag]);
         eax = h.call("item contact 1895f0", call).await.eax;
     }
     eax

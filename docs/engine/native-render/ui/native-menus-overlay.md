@@ -29,7 +29,7 @@ flowchart TD
 3. The screen's `+0x58` slot runs, then the window: the near depth `[0x0054d5ac] - [0x0054d5b0]` at `[ebp-8]`, the far `[0x0054d5b4] - [0x0054d5b0]` at `[ebp-0xc]`.
 4. Each entry whose depth is inside the window has its draw (`+0x10`) called at `0x00235445` with the user argument, then the screen's `+0x5c` slot.
 
-`scene_extract::ui` ports the collection (`collect`), the comparator (`compare`), the sort (`crt_qsort`, `sort_widgets`) and the window (`in_window`). The hooks read the guest's own sorted list, so their order is the guest's whatever the port does.
+`scene_extract::ui` ports the collection (`collect`), the comparator (`compare`) and the window (`in_window`). Its `sort_widgets` passes that comparator to `sim_core::crt_qsort`, the same routine AI uses for clump and target selection. The hooks read the guest's own sorted list.
 
 ### Reading and placing a list
 
@@ -109,6 +109,16 @@ Each text and class refusal is a `ui_overlay::Gap`: the draw and the first check
 | `art_image`, `art_scale` | an out-of-range or empty image, an alpha outside 0 to 1, or a non-finite or non-positive projection |
 | `keyboard_art`, `keyboard_span` | the keyboard draw's art: a globals block of count 0 (the guest reads through null) or a sequence with no images; a typed span outside 0 to 1024 characters |
 | `draw_class`, `draw_runtime_class`, `draw_custom` | a draw no reader knows; a vtable outside the image's UI tables; a host-drawn picture (`Host::ui_custom_widget`) |
+
+`ui_overlay::screen_collection` reads the `matg` interface reference for
+the current scenario type. A null scenario returns before the globals
+pointer is read (`0x001482f2`). A screen search needs only this collection
+(`wgtz`).
+
+`ui_overlay::shared_globals` follows the collection's `wigl` reference for
+list skins, keyboard art, meters, the reveal cursor, localized tokens and
+the menu music fade. Missing references let each caller use its own
+default. An unreadable word or an address overflow reports a read failure.
 
 The lookups that find nothing draw nothing, as the guest's do: no screen collection (`0x001482e8`), no UI globals (`0x00148350`), no skin, a none datum, a screen id no `wgit` has. A screen lookup that misses writes the id to `0x0047ff54` (`0x001480ff`); a left-out button or list draw writes it too (`ui_overlay::left_out`).
 

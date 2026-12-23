@@ -116,6 +116,12 @@ impl Rt {
     }
 }
 
+/// The classic cheats the running tick has on, for the damage kernels that carry a branch for them.
+pub(crate) fn live_damage_cheats() -> sim_objects::callout::DamageCheats {
+    let on = sim_game::cheats::active();
+    sim_objects::callout::DamageCheats { chevy: on.chevy, valhalla: on.valhalla, reflexive: on.reflexive_damage_effects }
+}
+
 impl GuestMem for Rt {
     fn read_u8(&self, at: u32) -> u8 {
         fault("read", at, self.cx.read(|m| m.u8(at)))
@@ -162,6 +168,10 @@ impl GuestMem for Rt {
 }
 
 impl ScaleHost for Rt {
+    fn chevy(&self) -> bool {
+        sim_game::cheats::active().chevy
+    }
+
     async fn lookup(&mut self, handle: u32, mask: u32) -> u32 {
         self.go("damage scale lookup badc0", GuestCall::new(LOOKUP).eax(handle).args([mask])).await.eax
     }

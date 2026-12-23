@@ -219,7 +219,7 @@ impl Host for Glue {
 
         let entry = {
             let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
-            let stencil_off = mem.u32(native_render::skip::STENCIL_OFF_FLAGS).ok().map(|flags| flags & 0x00ff_ff00 != 0);
+            let stencil_off = mem.u32(native_render::skip::STENCIL_OFF_FLAGS).ok().map(native_render::skip::fog_bytes_set);
             let stencil_mode_1 = crate::native_objects_glue::in_stencil_mode_1_with(mem, device_state::stencil(mem));
             let mut states = EntryStates::read(|state| {
                 table.canonical_to_guest(state.index()).and_then(|slot| device_state::render_state(mem, slot))

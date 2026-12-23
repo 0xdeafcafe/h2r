@@ -15,7 +15,7 @@
 //!
 //! | Edit | Cause | Reach | Smallest bake today |
 //! |---|---|---|---|
-//! | the recipe (sun disc, sky gain, fill, shade, density, calibration) | [`Cause::Recipe`] | the map | each BSP, from its caches (no retrace) |
+//! | the recipe (density, shade density, sun size, sky gain, texels per metre) | [`Cause::Recipe`] | the map | each BSP, reusing caches that still match |
 //! | a sky and its sun (`sky[i]`) | [`Cause::Sky`] | the map | each BSP, from its caches |
 //! | a `ligh` definition | [`Cause::Light`] | the map, or the areas its fixtures reach | those areas' pages when the page seam resolves them, else the BSPs |
 //! | a light fixture placed, moved, changed or removed | [`Cause::Light`] | the areas it reaches (old and new place) | the same |
@@ -43,15 +43,14 @@ pub struct Inputs {
     pub materials: BTreeMap<String, u64>,
 }
 
-/// The recipe's fields by name, as text: what a [`diff`] names.
+/// The recipe fields in the bake state hash. Tier only selects quality.
 pub fn recipe_fields(r: &Recipe) -> Vec<(String, String)> {
     vec![
         ("density".into(), r.density.to_string()),
         ("shade density".into(), r.shade_density.to_string()),
         ("sun size".into(), r.sun_radius_deg.to_string()),
         ("sky gain".into(), r.sky_gain.to_string()),
-        ("fill".into(), r.fill.to_string()),
-        ("calibration".into(), r.calibrate.name().to_owned()),
+        ("texels per metre".into(), r.texels_per_metre.map_or_else(|| "auto".into(), |v| v.to_string())),
     ]
 }
 

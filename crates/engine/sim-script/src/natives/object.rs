@@ -6,7 +6,7 @@
 //! (`0x000badc0`); an *unchecked* one takes the handle's index alone, as
 //! the evaluators that skip `0x000badc0` do. The host trait names which
 //! each method is.
-use super::{Body, Host, HostResult, NONE, Spec, VOID, handle};
+use super::{Body, Host, HostResult, NONE, Spec, VOID, answer, handle};
 use hs::vm::Cell;
 
 /// What a vitality read found.
@@ -147,6 +147,8 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_21e0, "object_flag_200000", flag_200000),
     Spec::new(0x002a_2230, "object_flag_1000000", flag_1000000),
     Spec::new(0x002a_2610, "object_set_shield_stun", set_shield_stun),
+    Spec::new(0x002a_1b00, "object_scripting_set_shield_effect", set_shield_effect),
+    Spec::new(0x002a_1e80, "object_model_target_destroyed", model_target_destroyed),
     Spec::new(0x002a_4780, "device_get_float_134", device_float_134),
     Spec::new(0x002a_1920, "object_byte19_flag_2", byte19_flag_2),
     Spec::new(0x002a_19a0, "object_byte19_flag_1", byte19_flag_1),
@@ -396,6 +398,65 @@ fn object_set_shield(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
         h.set_shield(object, (maximum * fraction).to_bits())?;
     }
     Ok(VOID)
+}
+
+/// The shield effect fields of an object body (`0x0010ad90`): the flags byte
+/// and its active bit, the start and per-tick step reals, and the tick count
+/// byte (`0xff` when no effect is set).
+const SHIELD_EFFECT_FLAGS: u32 = 0x10b;
+const SHIELD_EFFECT_ACTIVE: u32 = 0x08;
+const SHIELD_EFFECT_START: u32 = 0xf4;
+const SHIELD_EFFECT_STEP: u32 = 0xfc;
+const SHIELD_EFFECT_TICKS: u32 = 0x108;
+/// The most ticks an effect keeps (`cmp eax, 7Fh`).
+const SHIELD_EFFECT_LIMIT: i32 = 0x7f;
+
+/// `0x002a1b00` (`object_scripting_set_shield_effect`, callee `0x0010ad90`):
+/// the object, the effect's amount and its seconds. A none object is
+/// skipped. An amount and seconds that both compare equal to 0 clear the
+/// effect (the active bit, both reals, and the ticks byte back to `0xff`).
+/// Any other pair turns the seconds into ticks (the tick rate times the
+/// real, `fistp`, capped at 0x7f; only the low byte is kept) and sets the
+/// active bit. With no ticks the start is the amount and the step 0;
+/// otherwise the step is the distance from the stored start to the amount
+/// over the ticks as a signed byte, and the start stays.
+fn set_shield_effect(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object == NONE {
+        return Ok(VOID);
+    }
+    let unchecked = Access::Unchecked;
+    let (amount, seconds) = (args[1].real(), args[2].real());
+    if amount == 0.0 && seconds == 0.0 {
+        set_bits(h, object, unchecked, SHIELD_EFFECT_FLAGS, SHIELD_EFFECT_ACTIVE, false, Width::Byte)?;
+        h.body_write(object, unchecked, SHIELD_EFFECT_START, Width::Long, 0)?;
+        h.body_write(object, unchecked, SHIELD_EFFECT_STEP, Width::Long, 0)?;
+        h.body_write(object, unchecked, SHIELD_EFFECT_TICKS, Width::Byte, 0xff)?;
+        return Ok(VOID);
+    }
+    let rate = h.ticks_per_second()?;
+    let ticks = fistp(f32::from(rate) * seconds).min(SHIELD_EFFECT_LIMIT) as u8;
+    h.body_write(object, unchecked, SHIELD_EFFECT_TICKS, Width::Byte, u32::from(ticks))?;
+    if ticks == 0 {
+        h.body_write(object, unchecked, SHIELD_EFFECT_START, Width::Long, amount.to_bits())?;
+        h.body_write(object, unchecked, SHIELD_EFFECT_STEP, Width::Long, 0)?;
+    } else {
+        let start = h.body_read(object, unchecked, SHIELD_EFFECT_START, Width::Long)?.unwrap_or(0);
+        let step = (amount - f32::from_bits(start)) / f32::from(ticks as i8);
+        h.body_write(object, unchecked, SHIELD_EFFECT_STEP, Width::Long, step.to_bits())?;
+    }
+    set_bits(h, object, unchecked, SHIELD_EFFECT_FLAGS, SHIELD_EFFECT_ACTIVE, true, Width::Byte)?;
+    Ok(VOID)
+}
+
+/// `0x002a1e80` (`object_model_target_destroyed`): the count of the model
+/// targets named `name` that are gone, from the leaf `0x000d88f0`
+/// (`generated::GeneratedHost::leaf_000d88f0`, the same count
+/// `object_model_targets_destroyed` answers), is true when its short is above
+/// 0 (`test ax, ax; setg`): a count past 0x7fff wraps negative and is false.
+fn model_target_destroyed(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let destroyed = h.leaf_000d88f0(handle(args, 0), args[1].0)? as u16 as i16;
+    Ok(answer(destroyed > 0))
 }
 
 /// `0x002a2660` (`object_set_shield_stun_infinite`): the stun short 0x7fff.

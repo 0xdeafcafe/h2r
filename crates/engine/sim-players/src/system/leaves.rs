@@ -161,7 +161,7 @@ pub fn neutral_unit(st: &mut Stores<'_>, handle: u32) {
     if unit.unit_field(UnitPart::WEAPON_REQUEST) == [-1, -1] {
         unit.set_unit_field(UnitPart::HELD_LAST, [-1, -1]);
     }
-    unit.set_unit_field(UnitPart::IDLE_POSE_WANT, -1);
+    unit.set_unit_field(UnitPart::ZOOM_LEVEL_WANT, -1);
     unit.set_unit_field(UnitPart::CONTROL_FLAGS, 0);
     unit.set_unit_field(UnitPart::CONTROL_HEADER, 0x0600_0086);
     unit.set_unit_field(UnitPart::CONTROL_GAZE, [0.0; 3]);

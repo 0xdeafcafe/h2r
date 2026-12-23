@@ -18,19 +18,44 @@
 
 use x87::abi::{self as fp, ARITH_POP, X87Abi, arith_op, src_kind, unary_op};
 
+use guest_layout::{DatumArray, ObjectHeader, points};
+
+use super::{ANGULAR_VELOCITY, HELD_BY_PHYSICS, ItemPart};
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
 use crate::projectile_hit::fpu::CONTROL_WORD;
 use crate::sse::Sse;
 
 /// The frame below the entry's `ESP`.
 pub const FRAME: u32 = 0x10;
 
-const OBJECTS: u32 = 0x004e_0300;
+/// The game time's record (`[510c54]`; the step at `+4`).
 const GAME_TIME: u32 = 0x0051_0c54;
 /// `[45dbdc]`, `1e-4`.
 const SMALL: u32 = 0x38d1_b717;
 /// `[45dc70]`, `0.001`: the slowest spin that turns.
 const TURNING: u32 = 0x3a83_126f;
+
+guest_layout::layout! {
+    /// The frame of the spin, at `E-10`: the angular velocity's length and
+    /// its direction (the words written one at a time, as retail does).
+    struct Frame: 0x10 {
+        /// The angular velocity's length.
+        LENGTH length @ 0x0: u32,
+        /// The direction's components, the velocity first.
+        DIRECTION_X direction_x @ 0x4: u32,
+        DIRECTION_Y direction_y @ 0x8: u32,
+        DIRECTION_Z direction_z @ 0xc: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The game time's record.
+    struct GameTime: 0x8 {
+        /// The step, in seconds.
+        STEP step @ 0x4: u32,
+    }
+}
 
 /// The x87 stack of the length and the angle. A refusal is a named gap.
 struct X87(X87Abi);
@@ -88,67 +113,68 @@ impl X87 {
 /// body.
 pub fn spin<H: GuestMem + ?Sized>(h: &mut H, esp: u32, object: u32) -> u32 {
     let l = esp.wrapping_sub(FRAME);
-    let headers = h.read_u32(h.read_u32(OBJECTS).wrapping_add(0x44));
-    let body = h.read_u32(headers.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8));
-    let angular = body.wrapping_add(0x94);
+    let headers = h.field(h.read_u32(points::OBJECTS.base), DatumArray::DATA);
+    let body = h.field(headers.wrapping_add((object & 0xffff).wrapping_mul(ObjectHeader::SIZE)), ObjectHeader::BODY);
+    let part = kind_part(body);
+    let angular = ANGULAR_VELOCITY.at(body);
     let x = h.read_u32(angular);
-    h.write_u32(l + 4, x);
-    let y = h.read_u32(angular + 4);
-    let z = h.read_u32(angular + 8);
-    h.write_u32(l + 0xc, z);
+    h.set_field(l, Frame::DIRECTION_X, x);
+    let y = h.read_u32(angular.wrapping_add(4));
+    let z = h.read_u32(angular.wrapping_add(8));
+    h.set_field(l, Frame::DIRECTION_Z, z);
     let mut f = X87::new();
-    f.ld(h.read_u32(l + 0xc));
-    f.mul(h.read_u32(l + 0xc));
-    h.write_u32(l + 8, y);
-    f.ld(h.read_u32(l + 8));
-    f.mul(h.read_u32(l + 8));
+    f.ld(h.field(l, Frame::DIRECTION_Z));
+    f.mul(h.field(l, Frame::DIRECTION_Z));
+    h.set_field(l, Frame::DIRECTION_Y, y);
+    f.ld(h.field(l, Frame::DIRECTION_Y));
+    f.mul(h.field(l, Frame::DIRECTION_Y));
     f.faddp();
-    f.ld(h.read_u32(l + 4));
-    f.mul(h.read_u32(l + 4));
+    f.ld(h.field(l, Frame::DIRECTION_X));
+    f.mul(h.field(l, Frame::DIRECTION_X));
     f.faddp();
     f.unary("fsqrt", unary_op::SQRT);
     let length = f.store(false);
-    h.write_u32(l, length);
+    h.set_field(l, Frame::LENGTH, length);
     f.unary("fabs", unary_op::ABS);
     f.ld(SMALL);
     let short = f.above_pop();
     f.drop_top();
     let one = 1.0f32;
     if !short {
-        let length = h.f32_at(l);
+        let length = h.f32_at(Frame::LENGTH.at(l));
         let turning = Sse::new().above(length, f32::from_bits(TURNING));
         let inverse = Sse::new().div(one, length);
-        let v = Sse::new().mul(inverse, h.f32_at(l + 4));
-        h.put_f32(l + 4, v);
-        let v = Sse::new().mul(h.f32_at(l + 8), inverse);
-        h.put_f32(l + 8, v);
-        let v = Sse::new().mul(h.f32_at(l + 0xc), inverse);
-        h.put_f32(l + 0xc, v);
-        if turning && h.read_u8(body.wrapping_add(0xc1)) & 1 == 0 {
+        let v = Sse::new().mul(inverse, h.f32_at(Frame::DIRECTION_X.at(l)));
+        h.put_f32(Frame::DIRECTION_X.at(l), v);
+        let v = Sse::new().mul(h.f32_at(Frame::DIRECTION_Y.at(l)), inverse);
+        h.put_f32(Frame::DIRECTION_Y.at(l), v);
+        let v = Sse::new().mul(h.f32_at(Frame::DIRECTION_Z.at(l)), inverse);
+        h.put_f32(Frame::DIRECTION_Z.at(l), v);
+        if turning && h.field(body, HELD_BY_PHYSICS) & 1 == 0 {
             let time = h.read_u32(GAME_TIME);
-            f.ld(h.read_u32(l));
-            f.mul(h.read_u32(time.wrapping_add(4)));
-            let flags = h.read_u8(body.wrapping_add(0x12c)) | 0x10;
-            h.write_u8(body.wrapping_add(0x12c), flags);
-            let a = h.read_u32(l + 4);
+            f.ld(h.field(l, Frame::LENGTH));
+            f.mul(h.field(time, GameTime::STEP));
+            let flags = h.field(part, ItemPart::FLAG_BYTE) | ItemPart::TURNING;
+            h.set_field(part, ItemPart::FLAG_BYTE, flags);
+            let a = h.field(l, Frame::DIRECTION_X);
             f.dup();
-            h.write_u32(body.wrapping_add(0x158), a);
+            h.write_u32(ItemPart::AXIS.at(part), a);
             f.unary("fsin", unary_op::SIN);
-            let a = h.read_u32(l + 8);
-            h.write_u32(body.wrapping_add(0x15c), a);
-            let a = h.read_u32(l + 0xc);
-            h.write_u32(body.wrapping_add(0x160), a);
+            let a = h.field(l, Frame::DIRECTION_Y);
+            h.write_u32(ItemPart::AXIS.at(part).wrapping_add(4), a);
+            let a = h.field(l, Frame::DIRECTION_Z);
+            h.write_u32(ItemPart::AXIS.at(part).wrapping_add(8), a);
             let sin = f.store(true);
-            h.write_u32(body.wrapping_add(0x164), sin);
+            h.write_u32(ItemPart::TURN_SIN.at(part), sin);
             f.unary("fcos", unary_op::COS);
             let cos = f.store(true);
-            h.write_u32(body.wrapping_add(0x168), cos);
+            h.write_u32(ItemPart::TURN_COS.at(part), cos);
             return body;
         }
     }
-    let flags = h.read_u8(body.wrapping_add(0x12c)) & !0x10;
-    h.write_u8(body.wrapping_add(0x12c), flags);
-    h.put_f32(body.wrapping_add(0x164), 0.0);
-    h.put_f32(body.wrapping_add(0x168), one);
+    let flags = h.field(part, ItemPart::FLAG_BYTE) & !ItemPart::TURNING;
+    h.set_field(part, ItemPart::FLAG_BYTE, flags);
+    h.put_f32(ItemPart::TURN_SIN.at(part), 0.0);
+    h.put_f32(ItemPart::TURN_COS.at(part), one);
     body
 }

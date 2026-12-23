@@ -16,9 +16,9 @@
 //! | `bb430` (`OBJECT_CLUSTER_OBJECTS`) | stack: lists, count, clusters, capacity, out; `ret 14` | `ax` | `mark_walks::cluster_objects` | none |
 //! | `bec70` (`OBJECT_MARK`) | `eax` object; `ret` | `al` | `mark_walks::mark_object` | none |
 //! | `13c5a0` (`OBJECT_MARKER_CHILDREN`) | `esi` object, `eax` name, stack: a, b; `ret 8` | `eax` | `mark_walks::marker_children` | `b8d30`, `b9a90`, `b8ee0` |
-//! | `1a54a0` (`AIM_TARGET_CANDIDATES`) | stack: params, cluster, point, direction, a, candidates, b; `ret 1c` | `eax` | `mark_walks::aim_candidates` | `14a6d0`, `1a56c0` |
+//! | `1a54a0` (`AIM_TARGET_CANDIDATES`) | stack: params, cluster, point, direction, a, candidates, b; `ret 1c` | `eax` | `mark_walks::aim_candidates`, with `1a56c0` (each object's candidates, nested for its children) in Rust | `14a6d0`, `1a5910`, `1a5c00` |
 //! | `14b6a0` (`PLAYERS_BSP_SWITCH`) | `ret` | `eax` | `mark_walks::players_bsp_switch` | `b9dd0`, `b75a0`, `168f40`, `df5f0`, `6b380`, `1c7e70`, `14e0f0`, `152340` |
-//! | `b67c0` (`OBJECTS_INITIALIZE`) | `ret` | `eax` | `object_storage::initialize` at `LIMITS`; a raised pool's marks installed (`marks::install`), else `marks::reset` | `d4830`, `1088e0`, `bffa0`, `16b570`, `123dd0`, `163ba0`, `11c9c0`, `296270` |
+//! | `b67c0` (`OBJECTS_INITIALIZE`) | `ret` | `eax` | `storage::initialize` (the ABI) over `object_storage::initialize` (the plan) at `LIMITS`; a raised pool's marks installed (`marks::install`), else `marks::reset` | `1088e0`, `bffa0`, and `d4830`'s table rows that are not `115d10`, `116a10`, `c3a40`; `16b570`, `11c9c0`, `296270` only for an allocator that is not the game-state one or a format `guest_layout::game_state` does not model |
 //!
 //! `collect` runs `collect_gate` as Rust and calls each pass's `pre`, the
 //! second pass's `bf240`, as a guest call; the three read
@@ -36,10 +36,11 @@ use sim_objects::limits::LIMITS;
 use sim_objects::mark_walks::{self, MarkerRegs};
 use sim_objects::marks;
 use sim_objects::object_callouts;
-use sim_objects::object_storage;
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
+
+mod storage;
 
 #[cfg(test)]
 mod tests;
@@ -69,7 +70,7 @@ pub const GUEST_CALLS: &[u32] = &object_callouts::GUEST_CALLS;
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: TypedEntries =
-    TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS, &mark_walks::GUEST_CALLS, &object_storage::GUEST_CALLS], install };
+    TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS, &mark_walks::GUEST_CALLS, &storage::GUEST_CALLS], install };
 
 /// The objects array's and a tag entry's data pointer.
 const DATA: u32 = 0x44;
@@ -230,7 +231,7 @@ pub async fn players_bsp_switch_entry(cx: Cx) -> EntryResult {
 pub async fn objects_initialize_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let mut host = Host::new(&cx);
-    let made = object_storage::initialize(&mut host, &LIMITS, e.esp, e.ecx).await;
+    let made = storage::initialize(&mut host, &LIMITS, e.esp, e.ecx).await;
     match made.marks {
         Some(m) => {
             if let Err(why) = marks::install(m) {

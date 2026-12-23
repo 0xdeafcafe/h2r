@@ -141,7 +141,7 @@ fn sphere_root_matches_the_guest() {
             let mut rng = Rng(0x5eed_0a30_0000_1001 ^ (n + 1));
             let mut m = m0.clone();
             let (centre, start, direction) = (VERTS, VERTS + 0x20, VERTS + 0x40);
-            let mut v = |rng: &mut Rng, r: u32| [value(rng, r), value(rng, r), value(rng, r)];
+            let v = |rng: &mut Rng, r: u32| [value(rng, r), value(rng, r), value(rng, r)];
             put3(&mut m, centre, v(&mut rng, 2));
             // Start near, on and far from the sphere; direction toward it
             // or away.

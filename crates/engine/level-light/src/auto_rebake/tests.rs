@@ -1,13 +1,5 @@
 use super::*;
 
-fn level(name: &str, kind: Kind) -> Level {
-    Level { name: name.into(), kind }
-}
-
-fn scanned(map: &str, bsp: u16, bundle: Bundle) -> Scanned {
-    Scanned { map: map.into(), bsp, bundle }
-}
-
 fn item(map: &str, bsp: u16) -> Item {
     Item::bake(map, bsp)
 }
@@ -15,10 +7,6 @@ fn item(map: &str, bsp: u16) -> Item {
 /// The first BSP baking now.
 fn cur(run: &Run) -> Item {
     run.current.first().expect("a bake runs").item.clone()
-}
-
-fn import(map: &str) -> Import {
-    Import { map: map.into(), label: "Invented lighting".into() }
 }
 
 /// An invented game's converted levels: `maps` with their import state.
@@ -40,11 +28,8 @@ impl ImportSource for Invented {
     fn state(&self, _: &Path, map: &str) -> ImportState {
         self.maps.iter().find(|(m, _)| *m == map).map_or(ImportState::Missing, |(_, s)| *s)
     }
-    fn import_args(&self, map: &str, _: &Path, data: &Path) -> Vec<OsString> {
+    fn import_args(&self, map: &str, data: &Path) -> Vec<OsString> {
         vec!["import".into(), "invented".into(), "--map".into(), map.into(), "--lightmaps-only".into(), "--data".into(), data.into()]
-    }
-    fn import_hash(&self, _: &Path, _: u16, _: u32) -> Option<content_hash::Sha256> {
-        None
     }
 }
 
@@ -55,69 +40,22 @@ fn invented() -> Vec<Arc<dyn ImportSource>> {
     })]
 }
 
-fn disc() -> Vec<Level> {
-    // As a directory lists them: in no order.
-    vec![
-        level("zanzibar", Kind::Multiplayer),
-        level("03a_oldmombasa", Kind::Campaign),
-        level("shared", Kind::Multiplayer),
-        level("ascension", Kind::Multiplayer),
-        level("single_player_shared", Kind::Campaign),
-        level("01a_tutorial", Kind::Campaign),
-        level("my_map", Kind::Multiplayer),
-        level("cyclotron", Kind::Multiplayer),
-        level("08a_deltacliffs", Kind::Campaign),
-        level("07b_forerunnership", Kind::Campaign),
-    ]
+fn listed(map: &str, name: &str) -> Listed {
+    Listed { map: map.into(), name: name.into() }
 }
 
-fn listed(map: &str, name: &str, kind: Kind) -> Listed {
-    Listed { map: map.into(), name: name.into(), kind }
-}
-
-/// An invented levels list, in its own order (not by name): a map it names
-/// that the disc lacks is never planned.
 fn list() -> Vec<Listed> {
     vec![
-        listed("cyclotron", "Ivory Tower", Kind::Multiplayer),
-        listed("ascension", "Ascension", Kind::Multiplayer),
-        listed("zanzibar", "Zanzibar", Kind::Multiplayer),
-        listed("lockout", "Lockout", Kind::Multiplayer),
-        listed("01a_tutorial", "The Armory", Kind::Campaign),
-        listed("03a_oldmombasa", "Outskirts", Kind::Campaign),
-        listed("08a_deltacliffs", "Uprising", Kind::Campaign),
-        listed("07b_forerunnership", "High Charity", Kind::Campaign),
-        listed("08b_deltacontrol", "The Great Journey", Kind::Campaign),
+        listed("cyclotron", "Ivory Tower"),
+        listed("ascension", "Ascension"),
+        listed("zanzibar", "Zanzibar"),
+        listed("lockout", "Lockout"),
+        listed("01a_tutorial", "The Armory"),
+        listed("03a_oldmombasa", "Outskirts"),
+        listed("08a_deltacliffs", "Uprising"),
+        listed("07b_forerunnership", "High Charity"),
+        listed("08b_deltacontrol", "The Great Journey"),
     ]
-}
-
-/// The loaded map first, then multiplayer, then the campaign, each in the
-/// levels list's order; a map the list does not name after all of them by
-/// stem, and returned to be logged; the shared maps are never taken.
-#[test]
-fn the_order_is_the_loaded_map_then_multiplayer_then_campaign() {
-    let mut d = disc();
-    d.push(level("b_custom", Kind::Campaign));
-    let (maps, unlisted) = order(&d, &list(), None);
-    assert_eq!(
-        maps,
-        [
-            "cyclotron", "ascension", "zanzibar", "01a_tutorial", "03a_oldmombasa", "08a_deltacliffs", "07b_forerunnership", "b_custom",
-            "my_map"
-        ]
-    );
-    assert_eq!(unlisted, ["b_custom", "my_map"]);
-    let (playing, _) = order(&d, &list(), Some("03A_OldMombasa"));
-    assert_eq!(playing[..2], ["03a_oldmombasa", "cyclotron"]);
-    assert_eq!(playing.len(), maps.len());
-    assert_eq!(order(&d, &list(), Some("mainmenu")), order(&d, &list(), None), "the menu's map is not a level");
-    let mut twice = disc();
-    twice.push(level("ASCENSION", Kind::Multiplayer));
-    assert_eq!(order(&twice, &list(), None).0.iter().filter(|m| m.eq_ignore_ascii_case("ascension")).count(), 1);
-    // No list read: every map is unlisted, by stem.
-    let (bare, unlisted) = order(&disc(), &[], None);
-    assert_eq!(bare, unlisted);
-    assert_eq!(bare[0], "01a_tutorial");
 }
 
 /// Only the player's `h2 play` rebuilds on its own; the variable turns it
@@ -131,46 +69,6 @@ fn only_the_players_launch_rebuilds_unless_asked() {
     assert!(opted_in(true, true, Some(" ON ")));
     assert!(!opted_in(true, false, Some("off")));
     assert!(!opted_in(false, false, Some("")));
-}
-
-/// Only the missing BSPs are planned, in the maps' order and then by BSP;
-/// every bundle current plans nothing; a map the scan did not read (no
-/// lightmap BSP) plans nothing.
-#[test]
-fn the_plan_takes_the_missing_bsps_and_nothing_when_all_are_current() {
-    let maps: Vec<String> = ["03a_oldmombasa", "ascension", "zanzibar", "my_map"].map(String::from).into();
-    let scan = [
-        scanned("ascension", 0, Bundle::Current),
-        scanned("zanzibar", 0, Bundle::Missing),
-        scanned("03a_oldmombasa", 1, Bundle::Missing),
-        scanned("03a_oldmombasa", 0, Bundle::Missing),
-        scanned("03a_oldmombasa", 2, Bundle::Current),
-    ];
-    assert_eq!(plan(true, &maps, &scan, &[]), [item("03a_oldmombasa", 0), item("03a_oldmombasa", 1), item("zanzibar", 0)]);
-    let fresh = [scanned("ascension", 0, Bundle::Current), scanned("zanzibar", 0, Bundle::Current)];
-    assert!(plan(true, &maps, &fresh, &[]).is_empty(), "nothing stale: nothing runs");
-    assert!(plan(true, &maps, &[], &[]).is_empty());
-}
-
-/// The setting off plans nothing, whatever is missing.
-#[test]
-fn the_setting_off_plans_nothing() {
-    let maps = vec!["zanzibar".to_owned()];
-    assert!(plan(false, &maps, &[scanned("zanzibar", 0, Bundle::Missing)], &[import("zanzibar")]).is_empty());
-}
-
-/// A bundle stands for the recipe's bake when its tier is the bake's or
-/// higher; a progressive bake's Preview (a
-/// run stopped part way) or no bundle at all bakes again.
-#[test]
-fn a_bundle_a_stopped_bake_left_is_baked_again() {
-    assert!(keeps(Some("standard"), Tier::Standard));
-    assert!(keeps(Some("final"), Tier::Standard), "a higher tier stands");
-    assert!(keeps(Some("standard"), Tier::Preview), "Preview keeps the Standard that replaces it");
-    assert!(!keeps(Some("preview"), Tier::Preview), "the progressive bake stopped after its preview");
-    assert!(!keeps(None, Tier::Standard), "none, or none that reads");
-    assert!(!keeps(Some("standard"), Tier::Final));
-    assert!(!keeps(Some("import"), Tier::Draft), "another game's import is not our bake");
 }
 
 /// Menus take most of the GPU in small pieces and loads all of it; a
@@ -253,24 +151,13 @@ fn progress_adds_up_across_the_bsps() {
     assert_eq!(run.json()["state"], "done");
 }
 
-/// A run stopped part way resumes at the next launch from the scan, and
-/// within a run a stopped BSP is queued first; loading a map brings its
-/// BSPs to the front.
+/// A loaded map takes priority among imports. Pausing holds that queue.
 #[test]
-fn a_killed_run_resumes_and_a_loaded_map_goes_first() {
-    // The first launch baked ascension 0, then was killed during ascension 1,
-    // which left only its progressive preview.
-    let maps: Vec<String> = ["ascension", "zanzibar"].map(String::from).into();
-    let held = |tier: Option<&str>| if keeps(tier, Tier::Preview) { Bundle::Current } else { Bundle::Missing };
-    let scan = [
-        scanned("ascension", 0, held(Some("standard"))),
-        scanned("ascension", 1, held(Some("preview"))),
-        scanned("zanzibar", 0, held(None)),
-    ];
-    let mut run = Run::new(plan(true, &maps, &scan, &[]));
-    assert_eq!(run.queue, [item("ascension", 1), item("zanzibar", 0)]);
-    run.prefer("ZANZIBAR");
-    assert_eq!(run.queue, [item("zanzibar", 0), item("ascension", 1)]);
+fn the_loaded_import_goes_first_and_waits_while_paused() {
+    let conv = converted(&invented(), Path::new("data"));
+    let mut run = Run::new(imports_needed(&conv));
+    run.prefer("ZETA");
+    assert_eq!(run.queue, [Item::import("zeta", "Invented lighting"), Item::import("mid", "Invented lighting")]);
     run.paused = true;
     assert_eq!(run.next(Phase::Menu, 0.0), None, "paused: nothing starts");
     assert_eq!(run.json()["state"], "paused");
@@ -346,46 +233,24 @@ fn the_corner_line_comes_and_goes() {
     assert_eq!(m.tick(0.0, Phase::Menu, 100, 2, true).map(|l| l.text), Some("Lighting updated".into()));
 }
 
-/// A converted level whose import is missing or outdated is imported before
-/// its BSPs bake; a current one plans only its own missing bakes, and a
-/// map with nothing stale plans nothing.
+/// The launch thread has only the import sources. The menu's disc list
+/// need not contain any of their levels.
 #[test]
-fn a_stale_import_is_planned_before_its_bakes_and_a_current_one_is_not() {
-    let sources = invented();
+fn missing_imports_reach_the_run_without_a_disc_scan() {
+    let mut sources = invented();
+    sources.push(Arc::new(Invented { name: "duplicate", maps: vec![("MID", ImportState::Missing)] }));
     let conv = converted(&sources, Path::new("data"));
-    let maps = with_converted(vec!["zanzibar".to_owned()], &conv);
-    let scan = [
-        scanned("zanzibar", 0, Bundle::Missing),
-        scanned("alpha", 0, Bundle::Missing),
-        scanned("zeta", 0, Bundle::Missing),
-        scanned("zeta", 1, Bundle::Missing),
-    ];
-    let planned = plan(true, &maps, &scan, &imports_needed(&conv));
-    assert_eq!(
-        planned,
-        [
-            item("zanzibar", 0),
-            item("alpha", 0),
-            Item::import("mid", "Invented lighting"),
-            Item::import("zeta", "Invented lighting"),
-            item("zeta", 0),
-            item("zeta", 1),
-        ],
-        "alpha's import is current: only its bake; mid and zeta import first, then bake"
-    );
+    let mut run = Run::new(imports_needed(&conv));
+    assert_eq!(run.total, 2);
+    for map in ["mid", "zeta"] {
+        let (item, _) = run.next(Phase::Menu, 0.0).unwrap();
+        assert_eq!(item, Item::import(map, "Invented lighting"));
+        assert!(run.next(Phase::Menu, 0.0).is_none());
+        run.ended(&item, Outcome::Baked, 1.0);
+    }
+    assert!(run.finished());
     let current = [Converted { state: ImportState::Current, ..conv[0].clone() }];
     assert!(imports_needed(&current).is_empty());
-    assert!(plan(true, &["alpha".to_owned()], &[scanned("alpha", 0, Bundle::Current)], &imports_needed(&current)).is_empty());
-}
-
-/// Converted levels come after the disc's maps, by name, though the levels
-/// list does not name them, and a disc map of the same name is not doubled.
-#[test]
-fn converted_levels_follow_the_disc_maps_by_name() {
-    let conv = converted(&invented(), Path::new("data"));
-    assert_eq!(conv.iter().map(|c| c.map.as_str()).collect::<Vec<_>>(), ["alpha", "mid", "zeta"]);
-    let maps = with_converted(["zanzibar", "MID"].map(String::from).into(), &conv);
-    assert_eq!(maps, ["zanzibar", "MID", "alpha", "zeta"]);
 }
 
 /// The registry keeps each source once, by name, and hands them back.
@@ -398,7 +263,7 @@ fn the_import_registry_takes_a_source_once() {
     assert_eq!(all.len(), before + 1);
     let mine = all.iter().find(|s| s.name() == "invented-registry").unwrap();
     assert_eq!(mine.maps(Path::new("data")), ["beta"]);
-    let args = mine.import_args("beta", Path::new("disc"), Path::new("data"));
+    let args = mine.import_args("beta", Path::new("data"));
     assert!(args.iter().any(|a| a == "--lightmaps-only"));
 }
 
@@ -407,7 +272,7 @@ fn the_import_registry_takes_a_source_once() {
 #[test]
 fn the_card_says_importing_and_the_import_adds_its_bakes() {
     let mut run = Run::new(vec![item("zanzibar", 0), Item::import("guardian", "Halo 3 lighting")]);
-    run.names = vec![listed("guardian", "Guardian", Kind::Multiplayer)];
+    run.names = vec![listed("guardian", "Guardian")];
     run.next(Phase::Menu, 0.0);
     run.ended(&cur(&run), Outcome::Baked, 1.0);
     let (it, _) = run.next(Phase::Menu, 1.0).unwrap();

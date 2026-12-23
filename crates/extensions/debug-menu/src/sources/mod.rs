@@ -2,7 +2,8 @@
 //! "Sections"). A section lists its page with read calls and turns the
 //! answers into rows; each row that changes something carries the write
 //! call. The first page is organised by what a tester does, not by agent
-//! namespace: Player, World, Game, Time, View, Perf, Settings, Dev.
+//! namespace: Cheats (the original debug menu's, [`cheat_menu`]), Player, World,
+//! Game, Time, View, Perf, Settings, Dev.
 //!
 //! A page that is only reached from another (a weapon picker, the Video
 //! settings) is a sub-page: its id has a `/` (`player/give`) and a
@@ -18,8 +19,10 @@ use serde_json::Value;
 use crate::model::{Answer, Row, Section, text};
 
 mod appearance;
+mod cheat_menu;
 mod cheats;
 mod dev;
+mod drop;
 mod game;
 mod header;
 mod perf;
@@ -127,6 +130,7 @@ pub const RENDER_SETTINGS: &str = "graphics.";
 /// Every section: the first page's, in order, then the sub-pages.
 pub fn all() -> Vec<Section> {
     let mut out = vec![
+        cheat_menu::section(),
         player::section(),
         world::section(),
         game::section(),
@@ -136,6 +140,7 @@ pub fn all() -> Vec<Section> {
         settings::section(),
         dev::section(),
     ];
+    out.extend(drop::pages());
     out.extend(player::pages());
     out.extend(world::pages());
     out.extend(game::pages());
@@ -501,7 +506,7 @@ mod tests {
         let top: Vec<&str> = ids.iter().map(String::as_str).filter(|i| is_page(i)).collect();
         assert_eq!(
             top,
-            ["player", "world", "game", "time", "view", "perf", "settings", "dev"]
+            ["cheats", "player", "world", "game", "time", "view", "perf", "settings", "dev"]
         );
         let mut sorted = ids.clone();
         sorted.sort();

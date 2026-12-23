@@ -57,7 +57,7 @@ profile.folded, profile.txt and profile.json too.
                     generated module's entry table names guest functions
   --map MAP         an lld-link /map for the image of the same stem
                     (h2uwp.map for h2uwp.exe); repeat
-  --names TSV       guest function names (disc/ghidra-functions.tsv)
+  --names TSV       guest function names (disc/zword/functions.tsv)
   --out DIR         output directory (default: beside the dump, <stem>/)
   --top N           rows per table (default 40)
   --cpu             leave out samples where the thread was not running

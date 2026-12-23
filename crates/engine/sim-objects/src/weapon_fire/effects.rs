@@ -18,8 +18,13 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 use guest_layout::points;
 
-use super::{NONE, addr, body};
+use super::{NONE, callee, global};
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::weapon::part::WeaponPart;
+
+/// [`WeaponPart::FLAGS`] bit 0: the weapon is in a holder's hand.
+const HELD: u32 = 1;
 
 /// The tag group `effe`.
 pub const EFFECT_GROUP: u32 = 0x6566_6665;
@@ -43,25 +48,26 @@ pub async fn start_effect<H: Callout>(h: &mut H, effect: u32, weapon: u32, a: St
     if effect == NONE {
         return NONE;
     }
-    let holder = h.call("weapon effect holder 101ec0", GuestCall::new(addr::HOLDER).eax(weapon)).await.eax;
+    let holder = h.call("weapon effect holder 101ec0", GuestCall::new(callee::HOLDER).eax(weapon)).await.eax;
     let b = h.body(Datum(weapon));
-    let attached = if h.read_u8(b.wrapping_add(body::FLAGS)) & 1 != 0 { h.read_u32(b.wrapping_add(body::HOLDER)) } else { NONE };
+    let part = kind_part(b);
+    let attached = if h.field(part, WeaponPart::FLAGS) & HELD != 0 { h.field(part, WeaponPart::HOLDER) } else { NONE };
     let entries = h.read_u32(points::TAG_ENTRIES.base);
     // `movsx eax, bx; shl eax, 4`.
     let group = h.read_u32(entries.wrapping_add(((effect as u16 as i16 as i32) << 4) as u32));
     match group {
         EFFECT_GROUP => {
-            let found = h.call("weapon effect probe 17b160", GuestCall::new(addr::EFFECT_PROBE).edi(a.instance).args([effect])).await.eax;
+            let found = h.call("weapon effect probe 17b160", GuestCall::new(callee::EFFECT_PROBE).edi(a.instance).args([effect])).await.eax;
             if found & 0xff != 0 {
                 return a.instance;
             }
-            let call = GuestCall::new(addr::EFFECT_SPAWN).edx(holder).ebx(0).xmm0(u128::from(a.scale)).args([effect, a.extra, 0, 0]);
+            let call = GuestCall::new(callee::EFFECT_SPAWN).edx(holder).ebx(0).xmm0(u128::from(a.scale)).args([effect, a.extra, 0, 0]);
             h.call("weapon effect spawn 176780", call).await.eax
         }
         SOUND_GROUP => {
-            let eax = h.read_u32(addr::SOUND_ARG_A);
-            let ecx = h.read_u32(addr::SOUND_ARG_B);
-            let call = GuestCall::new(addr::SOUND_START).eax(eax).ecx(ecx).ebx(effect).args([attached, NONE, a.scale]);
+            let eax = h.read_u32(global::SOUND_ARG_A);
+            let ecx = h.read_u32(global::SOUND_ARG_B);
+            let call = GuestCall::new(callee::SOUND_START).eax(eax).ecx(ecx).ebx(effect).args([attached, NONE, a.scale]);
             h.call("weapon effect sound 189060", call).await;
             NONE
         }
@@ -75,9 +81,9 @@ pub async fn holder_effect<H: Callout>(h: &mut H, weapon: u32, effect: u32) -> u
     if effect == NONE {
         return NONE;
     }
-    let holder = h.call("weapon holder effect holder 101ec0", GuestCall::new(addr::HOLDER).eax(weapon)).await.eax;
+    let holder = h.call("weapon holder effect holder 101ec0", GuestCall::new(callee::HOLDER).eax(weapon)).await.eax;
     if holder == NONE {
         return NONE;
     }
-    h.call("weapon holder effect spawn 1766b0", GuestCall::new(addr::HOLDER_SPAWN).edx(holder).args([effect, 0, 0, 0])).await.eax
+    h.call("weapon holder effect spawn 1766b0", GuestCall::new(callee::HOLDER_SPAWN).edx(holder).args([effect, 0, 0, 0])).await.eax
 }

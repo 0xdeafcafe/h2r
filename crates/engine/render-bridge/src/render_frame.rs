@@ -173,14 +173,11 @@ pub struct RenderFrame {
     addrs: Addrs,
     present: publish::Addrs,
     stats: Arc<Stats>,
-    /// The host's blit placer; `None` asks [`publish::installed_blit`]
-    /// each present.
-    blit: Option<publish::PlaceBlit>,
 }
 
 impl Default for RenderFrame {
     fn default() -> Self {
-        RenderFrame { addrs: Addrs::HALO2, present: publish::Addrs::HALO2, stats: Arc::default(), blit: None }
+        RenderFrame { addrs: Addrs::HALO2, present: publish::Addrs::HALO2, stats: Arc::default() }
     }
 }
 
@@ -189,15 +186,8 @@ impl RenderFrame {
         Arc::clone(&self.stats)
     }
 
-    /// Places the present's blit with `place` rather than the installed
-    /// host's.
-    pub fn with_blit(mut self, place: publish::PlaceBlit) -> Self {
-        self.blit = Some(place);
-        self
-    }
-
     fn present(&self, g: &mut dyn GuestMemory) -> Result<publish::Presented, MemFault> {
-        publish::present(&self.present, self.blit.or_else(publish::installed_blit), g)
+        publish::present(&self.present, publish::installed_blit(), g)
     }
 }
 

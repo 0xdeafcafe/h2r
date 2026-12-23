@@ -1,83 +1,112 @@
-//! `1053e2..10554e`: the shot's damage record (docs/engine/
+//! `1053e2..10554e`: the shot's damage record (docs/engine/sim-bridge/
 //! lifted-to-rust-map.md, "Weapon fire"). Outside the campaign mode 4, and
-//! when the barrel record's `+98` names a damage tag, a record of `0x22`
-//! dwords at `+1d4` is built from the shot (the tag, the origin and
-//! direction, the unit, the record's byte `+88`), and `ba300`, `d66d0` and
-//! `d6c80` apply it.
-//!
-//! | Slot | Holds |
-//! |---|---|
-//! | `+1d4` | the damage tag |
-//! | `+1d8` | flags, `8` |
-//! | `+1dc`, `+1e0`, `+1e4`, `+1e8`, `+1f0`, `+1f4` | none (`-1`, words `0xffff`) |
-//! | `+1ec` | the unit |
-//! | `+1f6` | the word `[4686c4]` |
-//! | `+1f8`, `+204` | the point's x; `+1fc`, `+208` its y; `+200`, `+20c` its z |
-//! | `+228`, `+22c`, `+230` | one |
-//! | `+240`, `+244`, `+248` | the direction |
-//! | `+250` | the word `[47d8e0]`; `+252` none; `+258` the record's `+88` and `3f` |
+//! when the barrel record names a damage effect, a [`DamageRecord`] of
+//! `0x22` dwords at [`super::DAMAGE`] in the frame is built from the shot
+//! (the effect, the point and direction, the unit, the record's reporting
+//! type), and `ba300`, `d66d0` and `d6c80` apply it.
 
 use guest_layout::entry::GuestCall;
+use sim_tags::generated::layout::WeapBarrels;
 
-use super::call;
+use super::{DAMAGE, Frame, call, words};
 use crate::callout::Callout;
-use crate::damage::guest::ONE;
+use crate::damage::guest::IMAGE_ONE;
+use crate::fields::Fields;
 use crate::weapon_fire::NONE;
+
+guest_layout::layout! {
+    /// The damage record `d66d0` and `d6c80` take, in the frame.
+    pub struct DamageRecord: 0x88 {
+        /// The damage effect tag.
+        EFFECT effect @ 0x00: u32,
+        /// Flag bits; the shot sets bit 3.
+        FLAGS flags @ 0x04: u32,
+        /// The block `d66d0` fills from the unit: two handles and a word,
+        /// none here.
+        SOURCE source @ 0x08: [u32; 2],
+        SOURCE_WORD source_word @ 0x10: u16,
+        /// A handle, none here.
+        CAUSE cause @ 0x14: u32,
+        /// The unit that fired.
+        UNIT unit @ 0x18: u32,
+        /// The location `ba300` initialises: a handle and a word, none
+        /// here, and the word at [`call::DAMAGE_WORD`].
+        LOCATION location @ 0x1c: u32,
+        LOCATION_INDEX location_index @ 0x20: u16,
+        LOCATION_WORD location_word @ 0x22: u16,
+        /// The shot's point, twice.
+        ORIGIN origin @ 0x24: [f32; 3],
+        POINT point @ 0x30: [f32; 3],
+        /// One in each lane.
+        SCALE scale @ 0x54: [f32; 3],
+        /// The shot's direction.
+        DIRECTION direction @ 0x6c: [f32; 3],
+        /// The word at [`call::NO_SURFACE`], and none.
+        SURFACE surface @ 0x7c: u16,
+        SURFACE_INDEX surface_index @ 0x7e: u16,
+        /// The barrel record's damage reporting type, six bits.
+        REPORTING reporting @ 0x84: u8,
+    }
+}
 
 /// The damage record, after the projectiles of one marker.
 pub async fn run<H: Callout>(h: &mut H, s: u32, weapon: u32) {
-    let at = |n: u32| s.wrapping_add(n);
     if h.mode() == 4 {
         return;
     }
-    let rec = h.read_u32(at(0x1c));
-    let tag = h.read_u32(rec.wrapping_add(0x98));
-    if tag == NONE {
+    let rec = h.field(s, Frame::RECORD);
+    let effect = h.field(rec, WeapBarrels::DAMAGE_EFFECT);
+    if effect.is_none() {
         return;
     }
-    let one = h.f32_at(ONE);
-    // `rep stosd`: `0x22` dwords from `+1d4`.
-    for k in 0..0x22 {
-        h.write_u32(at(0x1d4 + 4 * k), 0);
+    let d = s.wrapping_add(DAMAGE);
+    let one = h.f32_at(IMAGE_ONE);
+    // `rep stosd`: `0x22` dwords.
+    for k in 0..DamageRecord::SIZE / 4 {
+        h.write_u32(d.wrapping_add(4 * k), 0);
     }
     let surface = h.read_u16(call::NO_SURFACE);
-    let (px, py, pz) = (h.read_u32(at(0x48)), h.read_u32(at(0x4c)), h.read_u32(at(0x50)));
-    let (dx, dy, dz) = (h.read_u32(at(0x28)), h.read_u32(at(0x2c)), h.read_u32(at(0x30)));
-    h.write_u16(at(0x250), surface);
-    h.write_u32(at(0x200), pz);
-    h.write_u32(at(0x20c), pz);
-    h.write_u32(at(0x1fc), py);
-    h.write_u32(at(0x208), py);
-    h.write_u32(at(0x1d4), tag);
+    let [px, py, pz] = h.field(s, words(Frame::POINT));
+    let [dx, dy, dz] = h.field(s, words(Frame::DIRECTION));
+    let (origin, point, direction) = (words(DamageRecord::ORIGIN), words(DamageRecord::POINT), words(DamageRecord::DIRECTION));
+    h.set_field(d, DamageRecord::SURFACE, surface);
+    h.set_element(d, origin, 2, pz);
+    h.set_element(d, point, 2, pz);
+    h.set_element(d, origin, 1, py);
+    h.set_element(d, point, 1, py);
+    h.set_field(d, DamageRecord::EFFECT, effect.0);
     let word = h.read_u16(call::DAMAGE_WORD);
-    h.write_u32(at(0x240), dx);
-    h.write_u32(at(0x244), dy);
-    h.write_u16(at(0x1f6), word);
-    let byte = h.read_u8(rec.wrapping_add(0x88)) & 0x3f;
-    let flags = h.read_u32(at(0x1d8)) | 8;
-    h.write_u32(at(0x1d8), flags);
-    let unit = h.read_u32(at(0x3c));
-    h.write_u32(at(0x1f8), px);
-    h.write_u32(at(0x204), px);
-    h.write_u8(at(0x258), byte);
-    h.write_u32(at(0x1e0), NONE);
-    h.write_u32(at(0x1dc), NONE);
-    h.write_u16(at(0x1e4), 0xffff);
-    h.write_u32(at(0x1e8), NONE);
-    h.write_u32(at(0x1f0), NONE);
-    h.write_u16(at(0x1f4), 0xffff);
-    h.put_f32(at(0x22c), one);
-    h.put_f32(at(0x230), one);
-    h.write_u16(at(0x252), 0xffff);
-    h.put_f32(at(0x228), one);
-    h.write_u32(at(0x248), dz);
-    h.write_u32(at(0x1ec), unit);
-    let c = GuestCall::new(call::LOCATION_INIT).eax(at(0x1f0)).ecx(weapon).edx(dz).esi(NONE).edi(unit);
+    h.set_element(d, direction, 0, dx);
+    h.set_element(d, direction, 1, dy);
+    h.set_field(d, DamageRecord::LOCATION_WORD, word);
+    let reporting = h.field(rec, WeapBarrels::DAMAGE_EFFECT_REPORTING_TYPE) & 0x3f;
+    let flags = h.field(d, DamageRecord::FLAGS) | 8;
+    h.set_field(d, DamageRecord::FLAGS, flags);
+    let unit = h.field(s, Frame::UNIT);
+    h.set_element(d, origin, 0, px);
+    h.set_element(d, point, 0, px);
+    h.set_field(d, DamageRecord::REPORTING, reporting);
+    h.set_element(d, DamageRecord::SOURCE, 1, NONE);
+    h.set_element(d, DamageRecord::SOURCE, 0, NONE);
+    h.set_field(d, DamageRecord::SOURCE_WORD, 0xffff);
+    h.set_field(d, DamageRecord::CAUSE, NONE);
+    h.set_field(d, DamageRecord::LOCATION, NONE);
+    h.set_field(d, DamageRecord::LOCATION_INDEX, 0xffff);
+    let scale = DamageRecord::SCALE.at(d);
+    h.put_f32(scale.wrapping_add(4), one);
+    h.put_f32(scale.wrapping_add(8), one);
+    h.set_field(d, DamageRecord::SURFACE_INDEX, 0xffff);
+    h.put_f32(scale, one);
+    h.set_element(d, direction, 2, dz);
+    h.set_field(d, DamageRecord::UNIT, unit);
+    let location = DamageRecord::LOCATION.at(d);
+    let c = GuestCall::new(call::LOCATION_INIT).eax(location).ecx(weapon).edx(dz).esi(NONE).edi(unit);
     h.call("barrel fire location ba300", c).await;
     if unit != NONE {
-        let c = GuestCall::new(call::DAMAGE_PREPARE).edi(unit).esi(NONE).args([unit, at(0x1dc)]);
+        let source = DamageRecord::SOURCE.at(d);
+        let c = GuestCall::new(call::DAMAGE_PREPARE).edi(unit).esi(NONE).args([unit, source]);
         h.call("barrel fire damage prepare d66d0", c).await;
     }
-    let c = GuestCall::new(call::DAMAGE_APPLY).edi(unit).esi(NONE).args([at(0x1d4), unit]);
+    let c = GuestCall::new(call::DAMAGE_APPLY).edi(unit).esi(NONE).args([d, unit]);
     h.call("barrel fire damage apply d6c80", c).await;
 }

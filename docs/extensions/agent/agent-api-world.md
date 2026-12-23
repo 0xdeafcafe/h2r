@@ -468,9 +468,15 @@ the two bytes of the AI globals (`[0x4f55d0]`, `+0` and `+1`) that
 `ai_update` (`0x1c83c0`) needs set before it runs any actor, or null
 before the globals exist. Each allocated actor has its
 salted AI `datum`, its `unit` ID (for `world.object`), character tag
-datum, team, scenario squad index, current behaviour ID, its retail name
-when available (`behavior_name`), and combat status. A missing unit,
-squad or behaviour is JSON null. The actor datum and unit ID have separate
+datum, `active`, team, scenario squad index, current behaviour ID, its retail name
+when available (`behavior_name`), and combat status.
+
+`active` is a boolean:
+the actor's byte at `+9` is non-zero, the byte the AI's actor iterator
+(`0x1e46c0`) tests when it is asked for the active actors, and the one the
+teardown clears. An actor that is allocated but not active takes no part in
+the update, so a count of `active` rows is the AI load that tick. A missing
+unit, squad or behaviour is JSON null. The actor datum and unit ID have separate
 lifetimes: compare the same unit across ticks to measure movement, weapon
 and vehicle changes.
 

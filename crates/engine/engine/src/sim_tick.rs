@@ -1129,30 +1129,55 @@ impl PresentSeeds {
         *self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Before a presentation phase: the sim's seeds out, the stream's in.
-    /// Returns the sim's, or `None` (counted) when the seed words do not read.
-    fn swap_in(&self, m: &mut dyn guest_layout::memory::GuestMemory) -> Option<(u32, [u32; 2])> {
-        let read = |m: &dyn guest_layout::memory::GuestMemory| -> Option<(u32, [u32; 2])> {
-            let base = m.u32(guest_layout::points::RANDOM_SEEDS.base).ok().filter(|&b| b != 0)?;
-            Some((base, [m.u32(base).ok()?, m.u32(base.wrapping_add(4)).ok()?]))
-        };
-        let Some((base, sim)) = read(m) else {
-            UNISOLATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return None;
-        };
-        let present = self.get().unwrap_or(sim);
-        m.set_u32(base, present[0]).ok()?;
-        m.set_u32(base.wrapping_add(4), present[1]).ok()?;
-        Some((base, sim))
+    fn read_pair(m: &dyn GuestMemory, base: u32) -> Result<[u32; 2], MemFault> {
+        Ok([m.u32(base)?, m.u32(base.wrapping_add(4))?])
     }
 
-    /// After it: the stream's seeds kept, the sim's put back.
-    fn swap_out(&self, m: &mut dyn guest_layout::memory::GuestMemory, (base, sim): (u32, [u32; 2])) {
-        if let (Ok(a), Ok(b)) = (m.u32(base), m.u32(base.wrapping_add(4))) {
-            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some([a, b]);
+    /// Only missing seed words allow an unisolated phase. A write fault
+    /// stops the tick before the row can draw from a mixed pair.
+    fn swap_in(&self, m: &mut dyn GuestMemory) -> Result<Option<(u32, [u32; 2])>, MemFault> {
+        let saved = m.u32(guest_layout::points::RANDOM_SEEDS.base).ok()
+            .filter(|&base| base != 0)
+            .and_then(|base| Self::read_pair(m, base).ok().map(|sim| (base, sim)));
+        let Some((base, sim)) = saved else {
+            UNISOLATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok(None);
+        };
+        let present = self.get().unwrap_or(sim);
+        m.set_u32(base, present[0])?;
+        if let Err(fault) = m.set_u32(base.wrapping_add(4), present[1]) {
+            if let Err(rollback) = m.set_u32(base, sim[0]) {
+                eprintln!("tick: rolling back the first simulation seed also failed: {rollback:?}");
+            }
+            return Err(fault);
         }
-        let _ = m.set_u32(base, sim[0]);
-        let _ = m.set_u32(base.wrapping_add(4), sim[1]);
+        Ok(saved)
+    }
+
+    /// Always try both restores. Publish the presentation draws only when
+    /// the row, the readback and the restoration all succeeded.
+    fn swap_out(&self, m: &mut dyn GuestMemory, (base, sim): (u32, [u32; 2]), completed: bool) -> Result<(), MemFault> {
+        let next = completed.then(|| Self::read_pair(m, base));
+        let first = m.set_u32(base, sim[0]);
+        let second = m.set_u32(base.wrapping_add(4), sim[1]);
+        first.and(second)?;
+        if let Some(pair) = next {
+            let pair = pair?;
+            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(pair);
+        }
+        Ok(())
+    }
+
+    async fn run(&self, cx: &Cx, row: impl Future<Output = Result<(), EntryError>>) -> Result<(), EntryError> {
+        let Some(saved) = cx.write(|m| self.swap_in(m))? else {
+            return row.await;
+        };
+        let done = row.await;
+        let restored = cx.write(|m| self.swap_out(m, saved, done.is_ok()));
+        if let (Err(_), Err(fault)) = (&done, &restored) {
+            eprintln!("tick: restoring simulation seeds after a failed presentation row also failed: {fault:?}");
+        }
+        done.and(restored.map_err(EntryError::Fault))
     }
 }
 
@@ -1399,29 +1424,24 @@ pub async fn run_table(
             // `H2_SIM_NEST=1`: the row's guest calls and Rust entries by
             // target, inclusive and exclusive (`timeline::nest`).
             let _nest = timeline::nest::row(phase.name);
-            // A presentation phase draws from the presentation's seeds, in
-            // Rust or in the guest.
-            let isolate = present == Present::LocalOnly && is_presentation(i);
-            let sim = if isolate { cx.write(|m| PRESENT_SEEDS.swap_in(m)) } else { None };
-            // A row that touches guest memory is a seam: the world's dirty
-            // slots go to the arena before it, and what it wrote comes back
-            // after. A `World` row has none; it runs below over the World.
-            if let Run::World(world_row) = phase.run {
-                row_failed(i, phase, run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(tick_number(), rows.rate_hz)).await)?;
-            } else {
-                row_failed(i, phase, cx.write(|m| rows.seam.before(phase, m)))?;
+            // The whole row runs inside the seed swap, including its seams.
+            let row = async {
+                if let Run::World(world_row) = phase.run {
+                    return run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(tick_number(), rows.rate_hz)).await;
+                }
+                cx.write(|m| rows.seam.before(phase, m))?;
                 let guest = !bodies.runs(phase)
                     || match phase.entry {
                         crate::ai_update::ENTRY => {
-                            row_failed(i, phase, crate::ai_update::run(&cx, GUEST_RESERVE).await)?;
+                            crate::ai_update::run(&cx, GUEST_RESERVE).await?;
                             false
                         }
                         crate::hs_update::ENTRY => {
-                            row_failed(i, phase, crate::hs_update::run(&cx, GUEST_RESERVE).await)?;
+                            crate::hs_update::run(&cx, GUEST_RESERVE).await?;
                             false
                         }
                         entry if crate::tick_phases::owns(entry) => {
-                            row_failed(i, phase, crate::tick_phases::run(&cx, GUEST_RESERVE, record, entry).await)?;
+                            crate::tick_phases::run(&cx, GUEST_RESERVE, record, entry).await?;
                             false
                         }
                         _ => true,
@@ -1433,13 +1453,17 @@ pub async fn run_table(
                         Form::StackRecordEcx => c.args([record]).ecx(record),
                         Form::EbxRecord => c.ebx(record),
                     };
-                    row_failed(i, phase, cx.call(c).await)?;
+                    cx.call(c).await?;
                 }
-                row_failed(i, phase, cx.write(|m| rows.seam.after(phase, m)))?;
-            }
-            if let Some(sim) = sim {
-                cx.write(|m| PRESENT_SEEDS.swap_out(m, sim));
-            }
+                cx.write(|m| rows.seam.after(phase, m))?;
+                Ok(())
+            };
+            let done = if present == Present::LocalOnly && is_presentation(i) {
+                PRESENT_SEEDS.run(&cx, row).await
+            } else {
+                row.await
+            };
+            row_failed(i, phase, done)?;
             let now = Instant::now();
             phase_ns[i] = ns_between(mark, now);
             mark = now;
@@ -1501,6 +1525,88 @@ mod tests {
     use super::*;
 
     mod havok;
+
+    mod presentation_seeds {
+        use super::*;
+        use guest_layout::entry::{self, EntryFuture};
+        use guest_layout::testing::FakeGuest;
+
+        const BASE: u32 = 0x10000;
+        const SIM: [u32; 2] = [7, 11];
+        const PRESENT: [u32; 2] = [13, 17];
+
+        fn guest() -> FakeGuest {
+            let mut m = FakeGuest::new();
+            m.put_u32(guest_layout::points::RANDOM_SEEDS.base, BASE)
+                .put_u32(BASE, SIM[0])
+                .put_u32(BASE + 4, SIM[1]);
+            m
+        }
+
+        #[test]
+        fn a_failed_row_restores_both_sim_seeds_and_discards_partial_draws() {
+            let f = |cx: Cx| -> EntryFuture {
+                Box::pin(async move {
+                    let stream = PresentSeeds(Mutex::new(Some(PRESENT)));
+                    let row = async {
+                        cx.call(GuestCall::new(1)).await?;
+                        Err(EntryError::Stalled)
+                    };
+                    let done = stream.run(&cx, row).await;
+                    assert_eq!(stream.get(), Some(PRESENT));
+                    done?;
+                    Ok(Ret::new(0, 0))
+                })
+            };
+            let run = entry::testing::run(&f, guest(), Regs::default(), |_, m| {
+                assert_eq!(PresentSeeds::read_pair(m, BASE), Ok(PRESENT));
+                m.set_u32(BASE, 23).unwrap();
+                m.set_u32(BASE + 4, 29).unwrap();
+                Regs::default()
+            });
+            assert_eq!(run.result.unwrap_err(), EntryError::Stalled);
+            assert_eq!(PresentSeeds::read_pair(&run.guest, BASE), Ok(SIM));
+        }
+
+        struct RejectWrite(FakeGuest, u32);
+
+        impl GuestMemory for RejectWrite {
+            fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+                self.0.read(addr, buf)
+            }
+
+            fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
+                if addr == self.1 {
+                    return Err(MemFault { addr, len: data.len() as u32, write: true });
+                }
+                self.0.write(addr, data)
+            }
+        }
+
+        #[test]
+        fn a_failed_swap_in_reports_the_write_and_rolls_back_the_first_word() {
+            let stream = PresentSeeds(Mutex::new(Some(PRESENT)));
+            for addr in [BASE, BASE + 4] {
+                let mut m = RejectWrite(guest(), addr);
+                assert_eq!(stream.swap_in(&mut m), Err(MemFault { addr, len: 4, write: true }));
+                assert_eq!(PresentSeeds::read_pair(&m, BASE), Ok(SIM));
+            }
+        }
+
+        #[test]
+        fn restoration_attempts_both_words_and_reports_the_fault() {
+            let stream = PresentSeeds::new();
+            for addr in [BASE, BASE + 4] {
+                let mut m = RejectWrite(guest(), addr);
+                m.0.put_u32(BASE, 23).put_u32(BASE + 4, 29);
+                let result = stream.swap_out(&mut m, (BASE, SIM), true);
+                assert_eq!(result, Err(MemFault { addr, len: 4, write: true }));
+                let other = usize::from(addr == BASE);
+                assert_eq!(m.u32(BASE + 4 * other as u32), Ok(SIM[other]));
+                assert_eq!(stream.get(), None);
+            }
+        }
+    }
 
     /// A slow callout is described by what it was given: an AI callee's
     /// actor, a Havok agent and both bodies with their objects.
@@ -2032,12 +2138,9 @@ mod tests {
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 5, "the envelope's object callouts (seam ledger)");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        // The `[callout_rows]` rng line of `sim-bridge/seam-ledger.toml`, whose
-        // count is this table's plus `ENVELOPE_TABLE`'s (the envelope declares
-        // no RNG callee): the table as it stands, with the object rows' nine
-        // (row 12's callees, `tick_phases::object_walks::rows`).
+        // The bridge's seam_ratchet_does_not_grow checks production totals
+        // against seam-ledger.toml across the schedule and envelope together.
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Rng), 0, "the envelope declares no RNG callee");
-        assert_eq!(callout_rows(SYSTEMS, S::Rng), 360, "RNG callout declarations in seam-ledger.toml");
     }
 
     /// The anim, scripts, ext and input stores have no seam: no `Port` or

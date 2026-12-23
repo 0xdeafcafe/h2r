@@ -29,9 +29,14 @@
 
 use std::future::Future;
 
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::Jpt;
 
-use super::guest::{GuestMem, MODE_RECORD, ONE, ZERO, unit_kind};
+use super::guest::{GAME_MODE_RECORD, GuestMem, IMAGE_ONE, IMAGE_ZERO, unit_kind};
+use super::record::{BLOCK_OFFSET, DamageRecord};
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
 
 /// The shared random stream's pointer.
 pub const RANDOM: u32 = 0x004e_7408;
@@ -43,6 +48,27 @@ pub const WORLD: u32 = 0x004e_9ae8;
 pub const RELATION_TABLE: u32 = 0x0055_e4d0;
 /// The set whose bits turn the difficulty off, and its offset.
 pub const DIFFICULTY_SET: u32 = 0x004f_55ec;
+
+/// One step of the random stream: `seed * 0x19660d + 0x3c6ef35f`.
+const STREAM_MULTIPLIER: u32 = 0x0019_660d;
+const STREAM_INCREMENT: u32 = 0x3c6e_f35f;
+/// The `badc0` type mask of a biped or a vehicle.
+const UNITS: u32 = 3;
+/// The game type in which the friendly-fire and difficulty rules apply.
+const RULED_GAME_TYPE: u32 = 1;
+/// The game-mode record's game type word.
+const GAME_TYPE: Off<u32> = Off::new(8);
+/// The world's word that picks the relation table's entry.
+const WORLD_RELATION: Off<u32> = Off::new(0xc14);
+/// Where the difficulty set's bits start in the set.
+const DIFFICULTY_BITS: u32 = 0xc4;
+/// How many team words the difficulty set holds bits for.
+const DIFFICULTY_TEAMS: i32 = 16;
+/// The owner's team that is damaged by an owner on no team.
+const NEUTRAL_TEAM: i16 = 1;
+/// The victim's unit flags bit 31: it is protected from owners on teams
+/// other than [`NEUTRAL_TEAM`].
+const PROTECTED: u32 = 1 << 31;
 
 /// The calls the scale makes.
 pub trait ScaleHost: GuestMem {
@@ -57,6 +83,10 @@ pub trait ScaleHost: GuestMem {
     fn relation(&mut self, chain: u32, owner: u32) -> impl Future<Output = f32> + Send;
     /// `1e9700(0)`: `xmm0`.
     fn difficulty(&mut self) -> impl Future<Output = f32> + Send;
+    /// The chevy cheat is on for the tick this runs in. The default is off: retail.
+    fn chevy(&self) -> bool {
+        false
+    }
 }
 
 /// What the scale answers: `xmm0`, and whether it set the caller's byte.
@@ -66,47 +96,61 @@ pub struct Scale {
     pub flag: bool,
 }
 
+/// The object type of a vehicle.
+const VEHICLE: u8 = 1;
+
 /// `d9b60 (eax: record, ecx: block, ebx: victim; stack: byte) -> xmm0`.
 /// `amount` is the guest address of the 4-byte local `1c8440` reads and
-/// writes.
+/// writes. With the chevy cheat on, the scale against a vehicle is 0 whatever the steps made of it
+/// (the original tests it after the last of them); the byte is as they left it.
 pub async fn scale<H: ScaleHost>(h: &mut H, amount: u32, record: u32, block: u32, victim: Datum) -> Scale {
-    let a = h.f32_at(block.wrapping_add(0x10));
-    let b = h.f32_at(block.wrapping_add(0x14));
+    let mut s = scale_steps(h, amount, record, block, victim).await;
+    if h.chevy() && h.field(h.body(victim), ObjectCore::BODY_KIND) == VEHICLE {
+        s.value = 0.0;
+    }
+    s
+}
+
+/// [`scale`]'s steps, which every path of the function ends.
+async fn scale_steps<H: ScaleHost>(h: &mut H, amount: u32, record: u32, block: u32, victim: Datum) -> Scale {
+    let jpt = block.wrapping_sub(BLOCK_OFFSET);
+    let [a, b] = h.field(jpt, Jpt::DAMAGE_UPPER_BOUND);
     let mut value = a;
     if !(a == b) {
         let seed_at = h.read_u32(RANDOM);
-        let seed = h.read_u32(seed_at).wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
+        let seed = h.read_u32(seed_at).wrapping_mul(STREAM_MULTIPLIER).wrapping_add(STREAM_INCREMENT);
         h.write_u32(seed_at, seed);
         let draw = f64::from(seed >> 16);
         let k = f64::from(h.f32_at(RANGE_SCALE));
         value = ((draw * k) * (f64::from(b) - f64::from(a)) + f64::from(a)) as f32;
     }
-    let share = h.f32_at(record.wrapping_add(0x54));
-    let one = h.f32_at(ONE);
-    let mixed = (one - share) * h.f32_at(block.wrapping_add(0x0c)) + value * share;
-    let mut result = mixed * h.f32_at(record.wrapping_add(0x5c));
+    let share = h.field(record, DamageRecord::SHARE);
+    let one = h.f32_at(IMAGE_ONE);
+    let mixed = (one - share) * h.field(jpt, Jpt::DAMAGE_LOWER_BOUND) + value * share;
+    let mut result = mixed * h.field(record, DamageRecord::MULTIPLIER);
     h.put_f32(amount, result);
 
-    let owner = h.read_u32(record.wrapping_add(0x0c));
+    let owner = h.field(record, DamageRecord::OWNER_OBJECT).0;
     if owner != u32::MAX {
-        let found = h.lookup(owner, 3).await;
+        let found = h.lookup(owner, UNITS).await;
         if found != 0 {
             let mut who = found;
-            let parent = h.read_u32(found.wrapping_add(0x24c));
-            if parent != u32::MAX {
-                who = h.body(Datum(parent));
+            // The unit that mans the owner's gun takes the AI's modifier.
+            let gunner = h.field(kind_part(found), UnitPart::GUNNER);
+            if gunner.0 != u32::MAX {
+                who = h.body(gunner);
             }
-            let actor = h.read_u32(who.wrapping_add(0x12c));
+            let actor = h.field(kind_part(who), UnitPart::ACTOR).0;
             if actor != u32::MAX {
                 h.ai_modifier(actor, amount, record).await;
                 result = h.f32_at(amount);
             }
-            let game_type = h.read_u32(h.read_u32(MODE_RECORD).wrapping_add(8));
-            if game_type == 1 {
+            let game_type = h.field(h.read_u32(GAME_MODE_RECORD), GAME_TYPE);
+            if game_type == RULED_GAME_TYPE {
                 let victim_body = h.body(victim);
-                if unit_kind(h.read_u8(victim_body.wrapping_add(0xaa)))
-                    && (h.read_u32(victim_body.wrapping_add(0x134)) >> 31) & 1 != 0
-                    && h.read_u16(who.wrapping_add(0x138)) != 1
+                if unit_kind(h.field(victim_body, ObjectCore::BODY_KIND))
+                    && (h.field(kind_part(victim_body), UnitPart::FLAGS) & PROTECTED) != 0
+                    && h.field(kind_part(who), UnitPart::TEAM) != NEUTRAL_TEAM
                 {
                     h.put_f32(amount, 0.0);
                     result = 0.0;
@@ -116,24 +160,24 @@ pub async fn scale<H: ScaleHost>(h: &mut H, amount: u32, record: u32, block: u32
     }
 
     let world = h.read_u32(WORLD);
-    let index = h.read_u32(world.wrapping_add(0xc14));
+    let index = h.field(world, WORLD_RELATION);
     if h.read_u32(index.wrapping_mul(4).wrapping_add(RELATION_TABLE)) != 0 {
         let chain = h.owner_chain(victim).await;
-        let relation = h.relation(chain, h.read_u32(record.wrapping_add(8))).await;
+        let relation = h.relation(chain, h.field(record, DamageRecord::OWNER_PLAYER).0).await;
         let scaled = relation * h.f32_at(amount);
-        if relation == h.f32_at(ZERO) {
-            h.write_u8(record.wrapping_add(0x68), 0);
+        if relation == h.f32_at(IMAGE_ZERO) {
+            h.set_field(record, DamageRecord::EMP, 0);
         }
         return Scale { value: scaled, flag: false };
     }
 
-    let word = h.read_u16(record.wrapping_add(0x10));
-    if word == 0xffff || h.read_u32(h.read_u32(MODE_RECORD).wrapping_add(8)) != 1 {
+    let team = h.field(record, DamageRecord::OWNER_TEAM);
+    if team == -1 || h.field(h.read_u32(GAME_MODE_RECORD), GAME_TYPE) != RULED_GAME_TYPE {
         return Scale { value: result, flag: false };
     }
-    let slot = i32::from(word as i16);
-    if (0..16).contains(&slot) {
-        let set = h.read_u32(DIFFICULTY_SET).wrapping_add(0xc4);
+    let slot = i32::from(team);
+    if (0..DIFFICULTY_TEAMS).contains(&slot) {
+        let set = h.read_u32(DIFFICULTY_SET).wrapping_add(DIFFICULTY_BITS);
         let bit = (slot << 4) + 1;
         let w = h.read_u32(set.wrapping_add(((bit >> 5) as u32).wrapping_mul(4)));
         if w & (1u32 << (bit & 31)) != 0 {

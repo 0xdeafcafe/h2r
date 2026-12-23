@@ -164,7 +164,7 @@ pub async fn state<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
                 rec_mut(h.table_mut(), "state", u).set_unit_field(UnitPart::GRENADE_INDEX, pick as u8 as i8);
             }
         }
-        pose(h, unit).await;
+        update_zoom(h, unit).await;
     }
 
     if def_flags & DEF_STOPS == 0 {
@@ -206,7 +206,7 @@ pub async fn state<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
             if ready {
                 f |= 0x20;
             }
-            if r.unit_field(UnitPart::IDLE_POSE) != -1 {
+            if r.unit_field(UnitPart::ZOOM_LEVEL) != -1 {
                 f |= 0x40;
             }
             let value = r.unit_field(UnitPart::WEAPON_VALUE)[if first { 0 } else { 1 }];
@@ -217,26 +217,24 @@ pub async fn state<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     did
 }
 
-/// The idle pose: the unit's pose follows the idle test; a change names
-/// the held weapon's (or the globals') line for it.
-async fn pose<H: UnitHost>(h: &mut H, unit: Datum) {
+/// A zoom change plays the weapon or binocular sound (`0xc5b46..0xc5c26`).
+async fn update_zoom<H: UnitHost>(h: &mut H, unit: Datum) {
     let u = unit.raw();
-    let want = if idle(h, unit).await { rec(h.table(), "state", u).unit_field(UnitPart::IDLE_POSE_WANT) } else { -1 };
+    let want = if idle(h, unit).await { rec(h.table(), "state", u).unit_field(UnitPart::ZOOM_LEVEL_WANT) } else { -1 };
     let r = rec_mut(h.table_mut(), "state", u);
-    if r.unit_field(UnitPart::IDLE_POSE) == want {
+    if r.unit_field(UnitPart::ZOOM_LEVEL) == want {
         return;
     }
-    r.set_unit_field(UnitPart::IDLE_POSE, want);
+    r.set_unit_field(UnitPart::ZOOM_LEVEL, want);
     if want == -1 {
-        r.set_unit_field(UnitPart::IDLE_PHASE, 0.0);
+        r.set_unit_field(UnitPart::ZOOM_PHASE, 0.0);
     }
     let slot = r.unit_field(UnitPart::WEAPON_INDEX);
     let weapon = if slot == -1 { Datum::NONE } else { weapon_in(r, "state", unit, slot) };
     let weapon_def = (!weapon.is_none()).then(|| rec(h.table(), "state", weapon.raw()).field(ObjectCore::DEFINITION));
-    let lines = weapon_def.map(|d| h.weapon_idle_lines(d)).filter(|l| l.count > 0).unwrap_or_else(|| h.globals_idle_lines());
-    let (name, count) = if want == -1 { (lines.end, 0) } else { (lines.begin, lines.count) };
-    let fraction = if count > 1 { f32::from(want) / (count - 1) as f32 } else { 1.0 };
-    if name != u32::MAX {
-        h.idle_pose_start(unit, name, fraction).await;
+    let zoom = h.zoom_sound(weapon_def, want == -1);
+    if !zoom.sound.is_none() {
+        let fraction = if zoom.levels > 1 { f32::from(want) / (zoom.levels - 1) as f32 } else { 1.0 };
+        h.play_zoom_sound(unit, zoom.sound, fraction).await;
     }
 }

@@ -800,6 +800,10 @@ points! { ALL;
     AI_SENSE_FIRING_SET_TAKE @ 0x0026_dbd0: [fn(actor: ecx, set: edx) ret 0]; "docs/engine/sim-ai/ai-boundary.md";
     /// The actor's firing position becomes a word and the set it held is let go.
     AI_SENSE_FIRING_POSITION_SET @ 0x0026_def0: [fn(actor: eax, word: edi) ret 0]; "docs/engine/sim-ai/ai-boundary.md";
+    /// Evaluates one AI dialogue pattern against an event: the pattern's keys, cause and subject
+    /// types, AI type names and spatial relation, then its speaker type's search; a match with a
+    /// speaker appends a 20-byte candidate and counts it.
+    AI_DIALOGUE_EVALUATE_PATTERN @ 0x0020_c440: [fn(pattern: edi, vocalizations: stack 0, subject: stack 1, cause: stack 2, parent: stack 3, ai: stack 4, hostility: stack 5, subject_actor_type: stack 6, cause_actor_type: stack 7, damage_type: stack 8, candidates: stack 9, count: stack 10) ret 44]; "docs/engine/sim-ai/ai-boundary.md";
     /// `game_tick`: the per-tick phases, then the tick count. Called once per
     /// simulated tick by `game_update_ticks`.
     GAME_TICK @ 0x0013_7fe0: [fn() ret 0]; "docs/retail/engine-map/README.md";
@@ -3962,10 +3966,8 @@ points! { ALL;
     OBJECT_UNPARENT @ 0x000b_9a90: [fn(object: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// A child attaches to a parent (`eax` and `a` as `13c5a0` passes them).
     OBJECT_ATTACH @ 0x000b_8ee0: [fn(marker: eax, parent: stack 0, a: stack 1, child: stack 2) ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
-    /// The aim assist's candidate walk: the objects in the clusters a cone from `cluster` reaches and the players' root parents, each passed to `AIM_TARGET_CANDIDATE`; the candidate count.
+    /// The aim assist's candidate walk: the objects in the clusters a cone from `cluster` reaches and the players' root parents, each walked with its children and siblings (Rust; `1a5910` and `1a5c00` stay guest calls); the candidate count.
     AIM_TARGET_CANDIDATES @ 0x001a_54a0: [fn(params: stack 0, cluster: stack 1, point: stack 2, direction: stack 3, a: stack 4, candidates: stack 5, b: stack 6) -> eax ret 28]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
-    /// One object of the candidate walk: the candidate count after it.
-    AIM_TARGET_CANDIDATE @ 0x001a_56c0: [fn(params: stack 0, object: stack 1, point: stack 2, direction: stack 3, range: stack 4, width: stack 5, scale: stack 6, a: stack 7, candidates: stack 8, count: stack 9, b: stack 10) -> eax ret 44]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The players' pass after a structure switch: each player's root object moves by the switch record's shift, the other players are placed by the switching one, every player's `+2a` word becomes none.
     PLAYERS_BSP_SWITCH @ 0x0014_b6a0: [fn() -> eax ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The next player of an iterator (`+4` the array, `+8` the handle, `+c` the index); `al` 0 at the end.

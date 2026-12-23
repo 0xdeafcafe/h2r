@@ -210,4 +210,4 @@ Labels as in [materials.md](../../games/h3/materials.md): **D** read from the di
 
 ## Related
 
-[native-particles.md](objects/native-particles.md), [effects-parts.md](../sim-effects/effects-parts.md), [sim-effects.md](../sim-effects/sim-effects.md), [native-decals.md](objects/native-decals.md), [native-lights.md](lighting/native-lights.md), [weapons.md](../../games/h3/weapons.md), [import.md](../../games/h3/import.md), [ghidra.md](../../apps/cli/ghidra.md) ("Halo 3 executable"), [evidence note](notes/2026-12-06-h3-particles-evidence.md).
+[native-particles.md](objects/native-particles.md), [effects-parts.md](../sim-effects/effects-parts.md), [sim-effects.md](../sim-effects/sim-effects.md), [native-decals.md](objects/native-decals.md), [native-lights.md](lighting/native-lights.md), [weapons.md](../../games/h3/weapons.md), [import.md](../../games/h3/import.md), [Halo 3 executable](../../apps/cli/zword.md) ("Halo 3 executable"), [evidence note](notes/2026-12-06-h3-particles-evidence.md).

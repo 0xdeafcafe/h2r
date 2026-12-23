@@ -1,27 +1,39 @@
 //! The object pool's storage, sized from [`ObjectLimits`]: `b67c0`
 //! (`objects_initialize`) and the objects' half of `1cabc0` (the cluster
-//! tables) as one kernel over a [`Callout`] host
+//! tables) as a plan and a driver over [`Operations`]
 //! (docs/engine/sim-objects/object-update.md, "Object storage").
 //!
-//! At [`ObjectLimits::RETAIL`] the kernel makes retail's calls with
-//! retail's registers and arguments, and its inline bumps of the
-//! game-state block write what retail's do, so the block's image is
-//! retail's. A raised pool differs in four numbers (the array's count, the
-//! heap's bytes and the two cluster reference arrays' counts) and takes its
-//! visit marks from the block after everything else ([`Storage::marks`]).
-//! It is refused, a gap logged once, and the pool stays at retail's size,
-//! when the block's free bytes cannot hold it ([`arena_bytes`]) or its
-//! marks would not install ([`marks::check`]).
+//! The plan is what retail does and in what order: the subsystem arrays
+//! `d4830` and its three table callbacks make ([`STATE_ARRAYS`]), the two
+//! initialisers with no Rust form ([`Initialiser`]), the pool's arena
+//! ([`arena_bytes`], one size function for the room check and every take),
+//! its stores and its clears. The host ([`Operations`]) owns the ABI around
+//! it: the stack words and registers retail passes, the guest calls kept for
+//! an allocator or a name format the module does not model, and the order
+//! those fallbacks are made in. [`native`] is the part every host shares,
+//! what retail's callees write over the game-state block
+//! ([`guest_layout::game_state`]: the allocator, the pool, the size checksum
+//! with its first-use table), and the cluster tables are [`cluster::partition_new`] over a [`cluster::Table`]: the block's image is
+//! retail's.
 //!
-//! | Step | Retail | Guest call |
+//! A raised pool differs in four numbers (the array's count, the heap's
+//! bytes and the two cluster reference arrays' counts) and takes its visit
+//! marks from the block after everything else ([`Storage::marks`]). It is
+//! refused, a gap logged once, and the pool stays at retail's size, when the
+//! block's free bytes cannot hold it ([`arena_bytes`]) or its marks would not
+//! install ([`marks::check`]).
+//!
+//! | Step | Retail | Plan |
 //! |---|---|---|
-//! | the object state, the types, the lights | `call d4830`, `1088e0`, `bffa0` | each |
-//! | the objects array | `data_new(name 45322c, 0xc, 0)`, `eax` `0x800` at `0xb67e1`, `edi` `[510c2c]` | `16b570` |
-//! | the body heap | `game_state_pool_new(name 453224)`, `eax` `0x100000` at `0xb67f5` | `123dd0` |
-//! | the phase state | `0x84` bytes bumped inline, cleared, at `[4de2f4]`; `[4de2f0]` byte 0 | `163ba0` (the size) |
+//! | the object state | `call d4830`: `0x354` bytes from `[510c2c]`'s slot 0, `16b5f0` (name `45324c`, `0x40` of `0xc`), flag 4, `[4e0320]` | [`OBJECT_STATE`] through [`Operations::array`] |
+//! | the subsystems' arrays | `d4830`'s loop over the three rows at `4674a0`, stride `0x38`: `call [row]` when set (`115d10`, `116a10`, `c3a40`: the same allocate, `16b5f0` and store at another size) | [`STATE_ARRAYS`] through [`Operations::array`]; [`Operations::callback`] for any other word |
+//! | the types, the lights | `call 1088e0`, `call bffa0` | [`Operations::initialise`] |
+//! | the objects array | `data_new(name 45322c, 0xc, 0)`, `eax` `0x800` at `0xb67e1`, `edi` `[510c2c]` | [`Operations::array`] |
+//! | the body heap | `game_state_pool_new(name 453224)`, `eax` `0x100000` at `0xb67f5` | [`Operations::heap`] |
+//! | the phase state | `0x84` bytes bumped inline, cleared, at `[4de2f4]`; `[4de2f0]` byte 0 | [`Operations::take`] |
 //! | the marks' words | `0x802` dwords from `0x4de2f8` cleared | none |
-//! | the handle table | `0xa00` bytes bumped inline, at `[4de2d0]` | `163ba0` |
-//! | the cluster tables | `1cabc0(4de2e0, 453210, 14)`, `1cabc0(4de2d4, 4531f8, 14)`: `0x800` bytes of heads, then two data arrays of `0x800` | `163ba0`, `11c9c0`, `296270`, `11c9c0`, `296270` each |
+//! | the handle table | `0xa00` bytes bumped inline, at `[4de2d0]` | [`Operations::take`] |
+//! | the cluster tables | `1cabc0(4de2e0, 453210, 14)`, `1cabc0(4de2d4, 4531f8, 14)`: `0x800` bytes of heads, then two data arrays | [`cluster_tables`] through [`Operations::cluster`] (`guest_layout::game_state::cluster`) |
 //!
 //! `1cabc0`'s `mov ebx, 0x800` (`0x1cabdb`) sizes both its heads block and
 //! its reference arrays. The heads are one word per structure cluster
@@ -29,59 +41,146 @@
 //! function, has `0x200` heads that `0xc0040` sets to none), so the block
 //! stays `0x800` bytes; the two arrays take the pool's slot count.
 
-use guest_layout::entry::GuestCall;
+use std::future::Future;
+
+use guest_layout::game_state::{self, cluster};
+use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::{global, points};
 
-use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 use crate::limits::ObjectLimits;
 use crate::marks::{self, Marks};
 
-/// `b67c0`'s frame below `E`: `ecx`, `esi`, `edi`. The word at `E-4` is
-/// the size the inline bumps feed the CRC.
-pub const FRAME: u32 = 0xc;
-/// `1cabc0`'s entry `ESP` is `E - CLUSTERS_ENTRY` (its three arguments
-/// and return address below `b67c0`'s frame); its calls are made at
-/// `E - CLUSTERS_FRAME` (`sub esp, 104`, `ebx`, `ebp`, `esi`, `edi`).
-pub const CLUSTERS_ENTRY: u32 = 0x1c;
-pub const CLUSTERS_FRAME: u32 = 0x130;
-
-/// The guest callees.
-pub const OBJECT_STATE_NEW: u32 = points::OBJECT_STATE_NEW.base;
-pub const OBJECT_TYPES_INITIALIZE: u32 = points::OBJECT_TYPES_INITIALIZE.base;
-pub const LIGHTS_INITIALIZE: u32 = points::LIGHTS_INITIALIZE.base;
-pub const DATA_NEW: u32 = points::DATA_NEW.base;
-pub const POOL_NEW: u32 = points::GAME_STATE_POOL_NEW.base;
-pub const SIZE_CRC: u32 = points::GAME_STATE_SIZE_CRC.base;
-pub const STRING_FORMAT: u32 = points::STRING_FORMAT.base;
-pub const DATA_NEW_NAMED: u32 = points::DATA_NEW_NAMED.base;
-/// Every fixed guest function [`initialize`] calls.
-pub const GUEST_CALLS: [u32; 8] =
-    [OBJECT_STATE_NEW, OBJECT_TYPES_INITIALIZE, LIGHTS_INITIALIZE, DATA_NEW, POOL_NEW, SIZE_CRC, STRING_FORMAT, DATA_NEW_NAMED];
+#[cfg(test)]
+mod tests;
 
 /// The game-state block's size (`0x123b30` carves `0x3fe000` bytes).
 pub const GAME_STATE_SIZE: u32 = 0x003f_e000;
 
-/// The names and formats retail passes (`.rdata`).
+/// The initialisers that have no Rust form: each a guest function with its
+/// own callees.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Initialiser {
+    /// `1088e0`: the object types' list and their `+0x10` callbacks.
+    Types,
+    /// `bffa0`: the lights.
+    Lights,
+}
+
+impl Initialiser {
+    /// The guest function.
+    pub const fn entry(self) -> u32 {
+        match self {
+            Initialiser::Types => points::OBJECT_TYPES_INITIALIZE.base,
+            Initialiser::Lights => points::LIGHTS_INITIALIZE.base,
+        }
+    }
+
+    /// What a host names the call.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Initialiser::Types => "objects initialize 1088e0",
+            Initialiser::Lights => "objects initialize bffa0",
+        }
+    }
+}
+
+/// A datum array's identity: what `data_new` (`16b570`) is given. Its flags
+/// are 0 (no alignment).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Array {
+    /// The `.rdata` name.
+    pub name: u32,
+    pub count: u32,
+    pub element: u32,
+}
+
+impl Array {
+    /// The bytes the game-state allocator (`0x124700`) takes for it.
+    pub fn bytes(&self) -> u32 {
+        game_state::data_new_bytes(self.count as i32, self.element as i32, 0)
+    }
+}
+
+/// A subsystem's array made at initialisation: retail's `<subsystem>_new`
+/// allocates it, runs `16b5f0`, sets flag 4 and stores it at `global`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateArray {
+    /// The function, as the table at [`STATE_TABLE`] names it.
+    pub entry: u32,
+    pub array: Array,
+    /// Where the array's pointer is kept, null when the allocator answered none.
+    pub global: u32,
+}
+
+/// The object state (`d4830`'s own array).
+pub const OBJECT_STATE: StateArray = StateArray {
+    entry: points::OBJECT_STATE_NEW.base,
+    array: Array { name: 0x0045_324c, count: 0x40, element: 0xc },
+    global: 0x004e_0320,
+};
+
+/// The three subsystems the table at [`STATE_TABLE`] names, each what
+/// `d4830`'s loop calls: `115d10`, `116a10` and `c3a40`. Their sizes are
+/// `allocation_size(count, element, 0)`: `0x2120`, `0x9310` and `0x4454`.
+pub const STATE_ARRAYS: [StateArray; 3] = [
+    StateArray { entry: 0x0011_5d10, array: Array { name: 0x0045_32f0, count: 0xc, element: 0x2bc }, global: 0x004e_0334 },
+    StateArray { entry: 0x0011_6a10, array: Array { name: 0x0045_32f8, count: 8, element: 0x1258 }, global: 0x004e_0338 },
+    StateArray { entry: 0x000c_3a40, array: Array { name: 0x0045_3244, count: 0x40, element: 0x110 }, global: 0x004e_031c },
+];
+
+/// `d4830`'s table: [`STATE_ROWS`] rows of [`STATE_STRIDE`] bytes whose first
+/// word is the function to call.
+pub const STATE_TABLE: u32 = 0x0046_74a0;
+pub const STATE_ROWS: u32 = 3;
+pub const STATE_STRIDE: u32 = 0x38;
+
+/// A table row's function that has no Rust form, for [`Operations::callback`]:
+/// retail's `call eax` with `esi` the row and `edi` the rows left (this one's
+/// included).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Callback {
+    pub target: u32,
+    pub row: u32,
+    pub remaining: u32,
+}
+
+/// What the plan asks of the host: the guest and its stack, which the plan
+/// does not model. Every memory access is through the host's words, which
+/// fault by panicking as the guest's would.
+pub trait Operations {
+    fn word(&self, at: u32) -> u32;
+    fn set_word(&mut self, at: u32, v: u32);
+    fn set_byte(&mut self, at: u32, v: u8);
+
+    /// The guest `1088e0` or `bffa0`.
+    fn initialise(&mut self, which: Initialiser) -> impl Future<Output = ()> + Send;
+    /// A table row's function the plan has no form for.
+    fn callback(&mut self, row: Callback) -> impl Future<Output = ()> + Send;
+    /// The datum array: [`native::array`] over the game-state allocator, the
+    /// guest's `data_new` for another. Its address, 0 when the allocator
+    /// answered none.
+    fn array(&mut self, array: Array) -> impl Future<Output = u32> + Send;
+    /// The body heap's pool, `bytes` large ([`native::heap`]).
+    fn heap(&mut self, bytes: u32) -> u32;
+    /// `bytes` taken inline ([`native::record`]), their size left in the
+    /// entry's `push ecx` slot (`E-4`); where they start.
+    fn take(&mut self, bytes: u32) -> u32;
+    /// `1cabc0`, the `which`th call of `b67c0`'s two:
+    /// [`cluster::partition_new`] on the frame that call makes.
+    fn cluster(&mut self, which: usize, table: cluster::Table) -> impl Future<Output = u32> + Send;
+}
+
+/// The names retail passes (`.rdata`).
 const ARRAY_NAME: u32 = 0x0045_322c;
 const HEAP_NAME: u32 = 0x0045_3224;
 const COLLIDEABLE_NAME: u32 = 0x0045_3210;
-const OTHER_NAME: u32 = 0x0045_31f8;
-/// `"cluster %s"` and `"%s cluster"`.
-const CLUSTER_FORMAT: u32 = 0x0045_592c;
-const REFERENCE_FORMAT: u32 = 0x0045_5920;
-/// The array's element, the cluster table's element argument.
+pub const OTHER_NAME: u32 = 0x0045_31f8;
+/// The array's element.
 const HEADER_BYTES: u32 = 0xc;
-const CLUSTER_ELEMENT: u32 = 0x14;
-/// Fixed-size pieces: the phase state, the handle table and the cluster
-/// heads.
+/// Fixed-size pieces: the phase state and the handle table.
 const PHASE_BYTES: u32 = 0x84;
 const HANDLE_TABLE_BYTES: u32 = 0xa00;
-const CLUSTER_HEADS_BYTES: u32 = 0x800;
-/// `11c9c0`'s capacity, `edi`.
-const FORMAT_CAPACITY: u32 = 0x100;
-/// The return addresses `b67c0`'s two `1cabc0` calls leave.
-const CLUSTERS_RETURNS: [u32; 2] = [0x000b_68a5, 0x000b_68b6];
 
 /// Why a raised pool stays at retail's size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,54 +216,61 @@ pub struct Storage {
     pub marks: Option<Marks>,
 }
 
-fn align4(v: u32) -> u32 {
-    v.wrapping_add(3) & !3
+/// The objects array at `limits`.
+pub fn objects_array(limits: &ObjectLimits) -> Array {
+    Array { name: ARRAY_NAME, count: limits.slots, element: HEADER_BYTES }
 }
 
-/// The bytes `data_new` (`16b570`) asks the game-state allocator for:
-/// the elements, the bitmap, `1 << flags` and its `0x4b`-byte header,
-/// which the allocator (`0x124700`) rounds to a word.
-pub fn data_new_bytes(count: u32, element: u32, flags: u32) -> u32 {
-    let bitmap = 4 * ((count + 0x1f) >> 5);
-    align4(count * element + bitmap + (1 << flags) + 0x4b)
+/// The pool's heap, as `game_state_pool_new` takes it: `bytes + 0x53`
+/// rounded down to a word.
+pub fn heap_bytes(limits: &ObjectLimits) -> u32 {
+    limits.heap_bytes.wrapping_add(0x53) & !3
 }
 
-/// The bytes `296270` asks `data_new` for: its element is the argument
-/// plus `0xc`, with flags 5 when that is `0x20`.
-fn named_array_bytes(count: u32, element: u32) -> u32 {
-    let element = element + 0xc;
-    data_new_bytes(count, element, if element == 0x20 { 5 } else { 0 })
+/// The two cluster tables `b67c0` has `1cabc0` make at `limits`, in
+/// retail's order: the collideable list's and the other's. Both lists of
+/// each take the pool's slot count.
+pub fn cluster_tables(limits: &ObjectLimits) -> [cluster::Table; 2] {
+    let table = |out: u32, name: u32| cluster::Table { out, name, element: cluster::CLUSTER_ELEMENT, count: limits.slots };
+    [table(global::OBJECT_CLUSTERS_COLLIDEABLE.base, COLLIDEABLE_NAME), table(global::OBJECT_CLUSTERS_OTHER.base, OTHER_NAME)]
 }
 
-/// The game-state bytes the pool takes at `limits`, from the objects
-/// array on: the array, the heap (`game_state_pool_new` rounds `bytes +
-/// 0x53` down to a word), the phase state, the handle table, two cluster
+/// One cluster table's bytes: its heads and its two lists.
+fn table_bytes(table: &cluster::Table) -> u32 {
+    cluster::HEADS_BYTES + cluster::List::BOTH.iter().map(|list| game_state::named_array_bytes(table.count as i32, list.element(table) as i32)).sum::<u32>()
+}
+
+/// What a raised pool takes beyond retail's slots: the visit marks.
+fn marks_bytes(limits: &ObjectLimits) -> u32 {
+    if limits.slots > ObjectLimits::RETAIL.slots { 4 * limits.slots } else { 0 }
+}
+
+/// The game-state bytes the pool takes at `limits`, from the objects array
+/// on: the array, the heap, the phase state, the handle table, two cluster
 /// tables, and, past retail's slots, the marks.
 pub fn arena_bytes(limits: &ObjectLimits) -> u32 {
-    let clusters = CLUSTER_HEADS_BYTES + named_array_bytes(limits.slots, CLUSTER_ELEMENT) + named_array_bytes(limits.slots, 0);
-    let marks = if limits.slots > ObjectLimits::RETAIL.slots { 4 * limits.slots } else { 0 };
-    data_new_bytes(limits.slots, HEADER_BYTES, 0)
-        + ((limits.heap_bytes + 0x53) & !3)
+    objects_array(limits).bytes()
+        + heap_bytes(limits)
         + PHASE_BYTES
         + HANDLE_TABLE_BYTES
-        + 2 * clusters
-        + marks
+        + cluster_tables(limits).iter().map(table_bytes).sum::<u32>()
+        + marks_bytes(limits)
 }
 
 /// The marks a raised pool would take, at the block's cursor once the
 /// rest of the pool is laid out.
-fn raised_marks<H: GuestMem>(h: &H, limits: &ObjectLimits) -> Marks {
-    let used = h.read_u32(global::GAME_STATE_USED.base);
-    let base = h.read_u32(global::GAME_STATE_BASE.base);
-    let at = base.wrapping_add(used).wrapping_add(arena_bytes(limits) - 4 * limits.slots);
+fn raised_marks<H: Operations>(h: &H, limits: &ObjectLimits) -> Marks {
+    let used = h.word(global::GAME_STATE_USED.base);
+    let base = h.word(global::GAME_STATE_BASE.base);
+    let at = base.wrapping_add(used).wrapping_add(arena_bytes(limits) - marks_bytes(limits));
     Marks::sized(at, limits)
 }
 
 /// Whether the game-state block holds a pool at `limits`, read before the
-/// array is made (after `bffa0`'s own takes).
-pub fn check_room<H: GuestMem>(h: &H, limits: &ObjectLimits) -> Result<(), Refusal> {
-    let used = h.read_u32(global::GAME_STATE_USED.base);
-    let top = h.read_u32(global::GAME_STATE_TOP.base);
+/// array is made (after the initialisers' own takes).
+pub fn check_room<H: Operations>(h: &H, limits: &ObjectLimits) -> Result<(), Refusal> {
+    let used = h.word(global::GAME_STATE_USED.base);
+    let top = h.word(global::GAME_STATE_TOP.base);
     let free = i64::from(GAME_STATE_SIZE) - i64::from(used) - i64::from(top);
     let needed = arena_bytes(limits);
     if i64::from(needed) > free {
@@ -173,18 +279,35 @@ pub fn check_room<H: GuestMem>(h: &H, limits: &ObjectLimits) -> Result<(), Refus
     marks::check(&raised_marks(h, limits)).map_err(Refusal::Marks)
 }
 
-/// `b67c0 ()`; `ret`, with the pool at `asked`. `ecx` is the entry's
-/// (retail's `push ecx` slot at `E-4` holds it until the first size).
-pub async fn initialize<H: Callout>(h: &mut H, asked: &ObjectLimits, entry: u32, ecx: u32) -> Storage {
-    let at = |k: u32| entry.wrapping_sub(k);
-    h.write_u32(at(4), ecx);
-    for (target, what) in [
-        (OBJECT_STATE_NEW, "objects initialize d4830"),
-        (OBJECT_TYPES_INITIALIZE, "objects initialize 1088e0"),
-        (LIGHTS_INITIALIZE, "objects initialize bffa0"),
-    ] {
-        h.call(what, GuestCall::new(target).reserve(FRAME)).await;
+/// `d4830 ()`: the object state, then each row of the table, `call [row]`
+/// when set. A row that is one of [`STATE_ARRAYS`] is made as retail's own
+/// function makes it; any other is the host's.
+async fn states<H: Operations>(h: &mut H) {
+    make(h, &OBJECT_STATE).await;
+    for row in 0..STATE_ROWS {
+        let at = STATE_TABLE + STATE_STRIDE * row;
+        let target = h.word(at);
+        if target == 0 {
+            continue;
+        }
+        match STATE_ARRAYS.iter().find(|s| s.entry == target) {
+            Some(state) => make(h, state).await,
+            None => h.callback(Callback { target, row: at, remaining: STATE_ROWS - row }).await,
+        }
     }
+}
+
+/// A subsystem's array, kept where retail keeps it even when none was made.
+async fn make<H: Operations>(h: &mut H, state: &StateArray) {
+    let array = h.array(state.array).await;
+    h.set_word(state.global, array);
+}
+
+/// `b67c0 ()`; `ret`, with the pool at `asked`.
+pub async fn initialize<H: Operations>(h: &mut H, asked: &ObjectLimits) -> Storage {
+    states(h).await;
+    h.initialise(Initialiser::Types).await;
+    h.initialise(Initialiser::Lights).await;
     let mut limits = *asked;
     if limits != ObjectLimits::RETAIL
         && let Err(why) = check_room(h, &limits)
@@ -192,217 +315,102 @@ pub async fn initialize<H: Callout>(h: &mut H, asked: &ObjectLimits, entry: u32,
         logging::gap!((), "objects initialize b67c0: {why}; the pool stays at 2,048 slots and a 1 MiB heap");
         limits = ObjectLimits::RETAIL;
     }
-    let allocator = h.read_u32(global::GAME_STATE_ALLOCATOR.base);
-    let c = GuestCall::new(DATA_NEW).eax(limits.slots).edi(allocator).args([ARRAY_NAME, HEADER_BYTES, 0]).reserve(FRAME);
-    let array = h.call("objects initialize 16b570", c).await.eax;
-    h.write_u32(global::OBJECTS.base, array);
-    let c = GuestCall::new(POOL_NEW).eax(limits.heap_bytes).args([HEAP_NAME]).reserve(FRAME);
-    let heap = h.call("objects initialize 123dd0", c).await.eax;
-    h.write_u32(global::OBJECT_HEAP.base, heap);
-    let phase = bump(h, PHASE_BYTES);
-    h.write_u8(global::OBJECT_PHASE_BYTE.base, 0);
-    size_crc(h, at(4), PHASE_BYTES, FRAME).await;
-    for k in 0..PHASE_BYTES / 4 {
-        h.write_u32(phase.wrapping_add(4 * k), 0);
-    }
+    let array = h.array(objects_array(&limits)).await;
+    h.set_word(global::OBJECTS.base, array);
+    let heap = h.heap(limits.heap_bytes);
+    h.set_word(global::OBJECT_HEAP.base, heap);
+    let phase = h.take(PHASE_BYTES);
+    h.set_byte(global::OBJECT_PHASE_BYTE.base, 0);
+    clear(h, phase, PHASE_BYTES / 4);
     // `rep stosd` of `0x802` dwords: the in-use byte's word, the
     // generation and retail's 2,048 marks.
-    let words = Marks::RETAIL.active;
-    for k in 0..0x802 {
-        h.write_u32(words.wrapping_add(4 * k), 0);
+    clear(h, Marks::RETAIL.active, 0x802);
+    h.set_word(global::OBJECT_PHASE_STATE.base, phase);
+    let handles = h.take(HANDLE_TABLE_BYTES);
+    h.set_word(global::OBJECT_HANDLE_TABLE.base, handles);
+    let mut eax = 0;
+    for (which, table) in cluster_tables(&limits).into_iter().enumerate() {
+        eax = h.cluster(which, table).await;
     }
-    h.write_u32(global::OBJECT_PHASE_STATE.base, phase);
-    let handles = bump(h, HANDLE_TABLE_BYTES);
-    size_crc(h, at(4), HANDLE_TABLE_BYTES, FRAME).await;
-    h.write_u32(global::OBJECT_HANDLE_TABLE.base, handles);
-    cluster_table(h, entry, 0, global::OBJECT_CLUSTERS_COLLIDEABLE.base, COLLIDEABLE_NAME, limits.slots).await;
-    let eax = cluster_table(h, entry, 1, global::OBJECT_CLUSTERS_OTHER.base, OTHER_NAME, limits.slots).await;
-    let raised = if limits.slots > ObjectLimits::RETAIL.slots {
-        let bytes = 4 * limits.slots;
-        let base = bump(h, bytes);
-        size_crc(h, at(4), bytes, FRAME).await;
-        for k in 0..limits.slots {
-            h.write_u32(base.wrapping_add(4 * k), 0);
-        }
-        Some(Marks::sized(base, &limits))
-    } else {
-        None
-    };
+    let raised = (marks_bytes(&limits) != 0).then(|| {
+        let base = h.take(marks_bytes(&limits));
+        clear(h, base, limits.slots);
+        Marks::sized(base, &limits)
+    });
     Storage { eax, limits, marks: raised }
 }
 
-/// An inline bump of the game-state block: the block's address at the
-/// cursor, the cursor moved on by `bytes`.
-fn bump<H: GuestMem>(h: &mut H, bytes: u32) -> u32 {
-    let base = h.read_u32(global::GAME_STATE_BASE.base);
-    let used = h.read_u32(global::GAME_STATE_USED.base);
-    h.write_u32(global::GAME_STATE_USED.base, used.wrapping_add(bytes));
-    base.wrapping_add(used)
-}
-
-/// `163ba0 (eax: the word at `word`, edi 4; [4e608c])` over `bytes`, the
-/// call `frame` bytes below `E`.
-async fn size_crc<H: Callout>(h: &mut H, word: u32, bytes: u32, frame: u32) {
-    h.write_u32(word, bytes);
-    let c = GuestCall::new(SIZE_CRC).eax(word).edi(4).args([global::GAME_STATE_CRC.base]).reserve(frame);
-    h.call("objects initialize 163ba0", c).await;
-}
-
-/// `1cabc0 (out, name, element 14)`; `ret c`, the `which`th call (0 the
-/// collideable list), with `count` references each way: the heads block
-/// at `[out]`, `"cluster <name>"` (`0x20`-byte elements) at `[out+4]`,
-/// `"<name> cluster"` (`0xc`) at `[out+8]`. `eax` the last `296270`'s.
-async fn cluster_table<H: Callout>(h: &mut H, entry: u32, which: usize, out: u32, name: u32, count: u32) -> u32 {
-    let e1 = entry.wrapping_sub(CLUSTERS_ENTRY);
-    h.write_u32(e1, CLUSTERS_RETURNS[which]);
-    for (k, v) in [out, name, CLUSTER_ELEMENT].into_iter().enumerate() {
-        h.write_u32(e1.wrapping_add(4 + 4 * k as u32), v);
+fn clear<H: Operations>(h: &mut H, at: u32, dwords: u32) {
+    for k in 0..dwords {
+        h.set_word(at.wrapping_add(4 * k), 0);
     }
-    let heads = bump(h, CLUSTER_HEADS_BYTES);
-    size_crc(h, e1.wrapping_sub(0x104), CLUSTER_HEADS_BYTES, CLUSTERS_FRAME).await;
-    h.write_u32(out, heads);
-    let buffer = e1.wrapping_sub(0x100);
-    let mut eax = 0;
-    for (slot, format, element) in [(4, CLUSTER_FORMAT, CLUSTER_ELEMENT), (8, REFERENCE_FORMAT, 0)] {
-        // `11c9c0`'s third word is `296270`'s argument, pushed first.
-        let c = GuestCall::new(STRING_FORMAT).esi(buffer).edi(FORMAT_CAPACITY).args([format, name, element]).reserve(CLUSTERS_FRAME);
-        let named = h.call("objects initialize 11c9c0", c).await.eax;
-        let c = GuestCall::new(DATA_NEW_NAMED).eax(named).ebx(count).args([element]).reserve(CLUSTERS_FRAME);
-        eax = h.call("objects initialize 296270", c).await.eax;
-        h.write_u32(out.wrapping_add(slot), eax);
-    }
-    eax
 }
 
-#[cfg(test)]
-mod tests {
+/// What retail's callees write over the game-state block, over a host's
+/// memory: [`guest_layout::game_state`] with the host's faults. The ones that
+/// answer `None` met an allocator or a format the module does not model and
+/// wrote nothing: the host calls the guest function instead.
+pub mod native {
     use super::*;
-    use crate::damage::guest::fake::Mem;
-    use crate::lights::block_on;
-    use guest_layout::entry::Regs;
 
-    const ENTRY: u32 = 0x0007_0800;
-    const BLOCK: u32 = 0x0100_0000;
-
-    /// The allocator calls bump the block as retail's do; every other call
-    /// answers a fixed word.
-    struct Host {
-        mem: Mem,
-        calls: Vec<GuestCall>,
+    /// `16b570 (count: eax, allocator: edi; name, element, 0)`, or `None`
+    /// when `allocator`'s slot 0 is not the game-state allocator.
+    pub fn array<H: GuestMem>(h: &mut H, array: Array, allocator: u32) -> Option<u32> {
+        run(h, |m| game_state::data_new(m, array.count as i32, allocator, array.name, array.element as i32, 0))
     }
 
-    crate::damage::guest::fake::delegate_guest_mem!(Host, mem);
+    /// `game_state_pool_new (eax: bytes, name 453224)`.
+    pub fn heap<H: GuestMem>(h: &mut H, bytes: u32) -> u32 {
+        run(h, |m| game_state::pool_new(m, bytes, HEAP_NAME))
+    }
 
-    impl Callout for Host {
-        async fn call(&mut self, _: &'static str, c: GuestCall) -> Regs {
-            let eax = match c.target {
-                DATA_NEW => {
-                    let flags = c.args[2];
-                    bump(self, data_new_bytes(c.eax.unwrap(), c.args[1], flags))
-                }
-                POOL_NEW => bump(self, (c.eax.unwrap() + 0x53) & !3),
-                DATA_NEW_NAMED => {
-                    let element = c.args[0] + 0xc;
-                    bump(self, data_new_bytes(c.ebx.unwrap(), element, if element == 0x20 { 5 } else { 0 }))
-                }
-                STRING_FORMAT => c.esi.unwrap(),
-                t => 0x5151_0000 | (t & 0xffff),
-            };
-            self.calls.push(c);
-            Regs { eax, ..Regs::default() }
+    /// An inline take (`163ba0`'s caller in `b67c0`):
+    /// [`game_state::allocate_record`], the size left at `slot`, the caller's
+    /// stack word, as retail leaves it.
+    pub fn record<H: GuestMem>(h: &mut H, bytes: u32, slot: u32) -> u32 {
+        run(h, |m| game_state::allocate_record(m, bytes, slot))
+    }
+
+    /// Runs a [`guest_layout::game_state`] function over the host. The host
+    /// panics on a bad access, so a fault here is the guest's own and stops
+    /// the same way.
+    fn run<H: GuestMem, T>(h: &mut H, f: impl FnOnce(&mut dyn GuestMemory) -> Result<T, MemFault>) -> T {
+        f(&mut GuestBytes(h)).unwrap_or_else(|fault| panic!("objects initialize b67c0: {fault:?}"))
+    }
+}
+
+/// Guest memory as the fallible byte view [`guest_layout::game_state`] and
+/// the datum arrays take, over a host whose accesses are word-sized and
+/// fault by panicking. Runs of 4, 2 and 1 bytes go through the host's own
+/// word accessors.
+pub struct GuestBytes<'a, H: GuestMem>(pub &'a mut H);
+
+impl<H: GuestMem> GuestMemory for GuestBytes<'_, H> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+        let mut at = addr;
+        let mut chunks = buf.chunks_exact_mut(4);
+        for chunk in &mut chunks {
+            chunk.copy_from_slice(&self.0.read_u32(at).to_le_bytes());
+            at = at.wrapping_add(4);
         }
+        for byte in chunks.into_remainder() {
+            *byte = self.0.read_u8(at);
+            at = at.wrapping_add(1);
+        }
+        Ok(())
     }
 
-    fn host(used: u32, top: u32) -> Host {
-        let mut mem = Mem::new();
-        mem.write_u32(global::GAME_STATE_BASE.base, BLOCK);
-        mem.write_u32(global::GAME_STATE_USED.base, used);
-        mem.write_u32(global::GAME_STATE_TOP.base, top);
-        mem.write_u32(global::GAME_STATE_ALLOCATOR.base, 0x0051_0000);
-        Host { mem, calls: Vec::new() }
-    }
-
-    fn counts(h: &Host) -> (u32, u32, Vec<u32>) {
-        let array = h.calls.iter().find(|c| c.target == DATA_NEW).unwrap().eax.unwrap();
-        let heap = h.calls.iter().find(|c| c.target == POOL_NEW).unwrap().eax.unwrap();
-        let refs = h.calls.iter().filter(|c| c.target == DATA_NEW_NAMED).map(|c| c.ebx.unwrap()).collect();
-        (array, heap, refs)
-    }
-
-    #[test]
-    fn retail_makes_retails_sizes_and_no_marks() {
-        let mut h = host(0x2_0000, 0x1_4000);
-        let s = block_on(initialize(&mut h, &ObjectLimits::RETAIL, ENTRY, 0));
-        assert_eq!(s.marks, None);
-        assert_eq!(s.limits, ObjectLimits::RETAIL);
-        assert_eq!(counts(&h), (0x800, 0x10_0000, vec![0x800; 4]));
-        assert_eq!(h.mem.read_u32(global::GAME_STATE_USED.base), 0x2_0000 + arena_bytes(&ObjectLimits::RETAIL));
-        let targets: Vec<u32> = h.calls.iter().map(|c| c.target).collect();
-        assert_eq!(
-            targets,
-            [
-                OBJECT_STATE_NEW,
-                OBJECT_TYPES_INITIALIZE,
-                LIGHTS_INITIALIZE,
-                DATA_NEW,
-                POOL_NEW,
-                SIZE_CRC,
-                SIZE_CRC,
-                SIZE_CRC,
-                STRING_FORMAT,
-                DATA_NEW_NAMED,
-                STRING_FORMAT,
-                DATA_NEW_NAMED,
-                SIZE_CRC,
-                STRING_FORMAT,
-                DATA_NEW_NAMED,
-                STRING_FORMAT,
-                DATA_NEW_NAMED,
-            ]
-        );
-        assert!(h.calls.iter().all(|c| [FRAME, CLUSTERS_FRAME].contains(&c.reserve)));
-    }
-
-    #[test]
-    fn at_4096_slots_the_pool_doubles_and_takes_its_marks_from_the_block() {
-        let limits = ObjectLimits::scaled(0x1000, 0x20_0000);
-        let used = 0x2_0000;
-        let mut h = host(used, 0x1_4000);
-        let s = block_on(initialize(&mut h, &limits, ENTRY, 0));
-        assert_eq!(s.limits, limits);
-        assert_eq!(counts(&h), (0x1000, 0x20_0000, vec![0x1000; 4]), "header max, heap bytes, reference arrays");
-        let m = s.marks.expect("a raised pool's marks");
-        let end = used + arena_bytes(&limits);
-        assert_eq!(m.base, BLOCK + end - 4 * 0x1000, "the marks are the block's last take");
-        assert_eq!((m.slots, m.active, m.generation), (0x1000, Marks::RETAIL.active, Marks::RETAIL.generation));
-        assert_eq!(marks::check(&m), Ok(()));
-        assert_eq!(h.mem.read_u32(global::GAME_STATE_USED.base), end);
-        assert_eq!(h.mem.read_u32(m.base + 4 * 0xfff), 0, "cleared");
-        // The heads stay one word per cluster.
-        let heads = h.mem.read_u32(global::OBJECT_CLUSTERS_COLLIDEABLE.base);
-        let refs = h.mem.read_u32(global::OBJECT_CLUSTERS_COLLIDEABLE.base + 4);
-        assert_eq!(refs - heads, CLUSTER_HEADS_BYTES);
-    }
-
-    #[test]
-    fn a_block_without_room_keeps_retails_pool() {
-        let limits = ObjectLimits::scaled(0x1000, 0x20_0000);
-        // Room for retail's pool, not for the raised one.
-        let used = GAME_STATE_SIZE - 0x1_4000 - arena_bytes(&ObjectLimits::RETAIL) - 0x100;
-        let mut h = host(used, 0x1_4000);
-        assert!(matches!(check_room(&h, &limits), Err(Refusal::NoRoom { .. })));
-        // The fallback is a gap, carried on from.
-        let s = logging::gap::carry_on(|| block_on(initialize(&mut h, &limits, ENTRY, 0)));
-        assert_eq!((s.limits, s.marks), (ObjectLimits::RETAIL, None));
-        assert_eq!(counts(&h), (0x800, 0x10_0000, vec![0x800; 4]));
-    }
-
-    #[test]
-    fn a_pool_past_the_handle_index_is_refused() {
-        let h = host(0x2_0000, 0x1_4000);
-        let limits = ObjectLimits::scaled(0x8000, 0x10_0000);
-        assert!(matches!(check_room(&h, &limits), Err(Refusal::NoRoom { .. })), "0x8000 slots and 1 MiB do not fit");
-        let small = ObjectLimits::scaled(0x8000, 0x1000);
-        assert!(matches!(check_room(&h, &small), Err(Refusal::Marks(marks::Refusal::TooManySlots(0x8000)))));
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
+        let mut at = addr;
+        let mut chunks = data.chunks_exact(4);
+        for chunk in &mut chunks {
+            self.0.write_u32(at, u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+            at = at.wrapping_add(4);
+        }
+        for byte in chunks.remainder() {
+            self.0.write_u8(at, *byte);
+            at = at.wrapping_add(1);
+        }
+        Ok(())
     }
 }

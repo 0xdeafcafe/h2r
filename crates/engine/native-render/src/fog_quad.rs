@@ -175,26 +175,27 @@ impl FogOtherDraw {
 /// (nothing bound, the stage keeps the last texture), `ramp_image`,
 /// `ramp_unread`.
 pub fn ramp_bitmap(word: &dyn Fn(u32) -> Option<u32>) -> Result<u32, &'static str> {
-    use crate::decal_material::{RASTERIZER, image_at, tag_data};
+    use crate::effect_material::RASTERIZER;
+    use scene_extract::tags::{Bitm, MatgRasterizerData, bitmap_element, tag_view};
     const UNREAD: &str = "ramp_unread";
-    let rasterizer = word(RASTERIZER).ok_or(UNREAD)?;
-    let default = || word(rasterizer.wrapping_add(0x64)).ok_or(UNREAD);
-    let mut bitmap = word(rasterizer.wrapping_add(0x14)).ok_or(UNREAD)?;
+    let rasterizer = MatgRasterizerData::at(word(RASTERIZER).ok_or(UNREAD)?);
+    let default = || word(rasterizer.addr_of(MatgRasterizerData::DEFAULT_2D)).ok_or(UNREAD);
+    let mut bitmap = word(rasterizer.addr_of(MatgRasterizerData::GRADIENTS)).ok_or(UNREAD)?;
     if bitmap == u32::MAX {
         bitmap = default()?;
         if bitmap == u32::MAX {
             return Err("ramp_unbound");
         }
     }
-    let mut tag = tag_data(word, bitmap).ok_or(UNREAD)?;
-    if tag != 0 && word(tag.wrapping_add(0x44)).ok_or(UNREAD)? as i32 <= 0 {
+    let mut tag = tag_view::<Bitm>(word, bitmap).ok_or(UNREAD)?;
+    if tag.addr != 0 && word(tag.addr_of(Bitm::IMAGES_COUNT)).ok_or(UNREAD)? as i32 <= 0 {
         bitmap = default()?;
-        tag = tag_data(word, bitmap).ok_or(UNREAD)?;
+        tag = tag_view::<Bitm>(word, bitmap).ok_or(UNREAD)?;
     }
-    if tag == 0 || word(tag.wrapping_add(0x44)).ok_or(UNREAD)? as i32 <= 0 {
+    if tag.addr == 0 || word(tag.addr_of(Bitm::IMAGES_COUNT)).ok_or(UNREAD)? as i32 <= 0 {
         return Err("ramp_unbound");
     }
-    if image_at(word, bitmap, 0).ok_or(UNREAD)? == 0 {
+    if bitmap_element(word, bitmap, 0).ok_or(UNREAD)? == 0 {
         return Err("ramp_image");
     }
     Ok(bitmap)
@@ -538,7 +539,7 @@ mod tests {
 
     #[test]
     fn the_ramp_is_image_0_of_the_rasterizers_bitmap_or_its_default() {
-        use crate::decal_material::{RASTERIZER, TAG_TABLE};
+        use crate::effect_material::{RASTERIZER, TAG_TABLE};
         use std::collections::HashMap;
         let (raster, table, tag, images) = (0x1000, 0x2000, 0x3000, 0x4000);
         let mut m: HashMap<u32, u32> = HashMap::new();

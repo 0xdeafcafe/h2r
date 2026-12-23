@@ -20,7 +20,7 @@ more: **Guess**, a cost with no measurement of anyone's behind it.
 ```mermaid
 flowchart LR
   T[BVH or GPU trace] --> C[(transport cache: links, surfels, receivers, probes)]
-  C --> S[solve and fill]
+  C --> S[solve with authored lights]
   S --> B[.h2lm bundle]
 ```
 
@@ -139,7 +139,7 @@ takes its surfel; a ray that leaves the level is sky.
 | **Sky senders** | 32 directions that rays leaving the level are binned to | fixed |
 | **Light footprints** | Per placed light, the surfels it reaches and how much of it each sees | small |
 | **Gates** | Up to 15 doors per BSP whose closed pose blocks links (written as 0) | 4 bits a link |
-| **Baseline** | The converged solve with the static sources, and the fill ("Calibration and the fill") | one value per surfel, receiver and probe |
+| **Baseline** | The converged solve with the authored static sources | one value per surfel, receiver and probe |
 
 Tracing is about 170 M rays for a BSP at the caps. On the CPU BVH it
 took 69.5 s for 01a_tutorial BSP 0 on the lab Mac (job 0030); on the
@@ -160,9 +160,8 @@ does not do yet:
 | Sky senders | 32 per sky at unit radiance; each sky has one colour | the sky model's map |
 | Sun at points | a shadow ray per surfel and receiver | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
-| Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none, flagging the texels whose taps disagree (`gi_inputs.rs`, `halve`) |
-| Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
-| Baseline | per receiver the solved light less the sun's direct term, plus the fill; surfels and probes the same | |
+| Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | above the cap, retry on the stored level 1 grid. Where it is absent, halve each base dimension and round up (`gi_inputs.rs`, `grid`) |
+| Baseline | solve each source group at unit strength and accumulate it at the authored colour for receivers, surfels and probes | |
 | Gates, footprints | gates are written as 0; a footprint per baked placed light, sphere or frustum (`solver::lamp::baked`, shapes in "Light sources") | doors (G7) |
 
 ### The solve, once per scene
@@ -199,18 +198,18 @@ is traced again.
 | Sky | The sky's model averaged per sender direction; `sky +34`'s fallback colour where there is no model | The 32 sky senders | The retail bake shot sky photons from sky quads in the level (**P**, c20 materials), absent from the render geometry (**S**), so a ray that leaves is taken as sky |
 | Glowing materials | The `shad +0x0c` block's self-illumination map and colour, on 239 of 2,288 tags (**V**, `crates/formats/tag-defs-data/defs/shad.txt`) | Emission per surfel: colour times the map's mean over the surfel | The tools' per-material power, half-life and diffuse scale (**P**, c20) are not known to be on the disc |
 | Placed lights | `ligh` and the scenario's placements (**V**, [effects.md](../../../formats/tags/effects.md)) | Onto surfels through the traced footprint ("Placed light shapes") | Whether retail's bake counted them (**S**) |
-| Bake-only emitters | The tools' "lightmap only" material (**P**, c20) | Not sources. Their light is the fill | Gone from the disc |
+| Bake-only emitters | The tools' "lightmap only" material (**P**, c20) | No source in the authored solve | Gone from the disc |
 
 ### Calibration and the fill
 
-The solve is linear in each source's strength, so each source group (each sky
-light, sky, glowing material and light definition) can be solved at unit
-strength and scaled. A bake takes the baseline's light in page units
-times the recipe's `sky_gain` (`cache::Baseline::page_light`), and adds the fill (static light of
-emitters the sources do not cover, low-passed, emitted by the surfels so it
-bounces) times the recipe's `fill` (`Baseline::page_fill`), per receiver, on the
-pages' `ambient` (`page_fill.rs`). Units are in [gpu-lightmaps.md](gpu-lightmaps.md),
-"Units".
+The GPU bake and the transport report use the level's authored lights.
+The bake reads the charts once for both the mesh and the transport receivers.
+`assets::bitmap::base_image_layout` checks the lightmap resource and returns
+the mip grids without reading the pixels. The separate `h2 lighting split`
+command uses the stored colours and alpha for its fit and report.
+
+`level_bake::solve_level` applies the recipe's `sky_gain` to the sky once.
+The bake converts the baseline to [page units](gpu-lightmaps.md#units).
 
 ### Albedo and normals
 
@@ -254,7 +253,7 @@ pages' `ambient` (`page_fill.rs`). Units are in [gpu-lightmaps.md](gpu-lightmaps
 | | Slice | Testable result |
 |---|---|---|
 | G0 | **Measure.** A census in `h2 lighting --all`: per BSP the triangles, lit vertices, lightmap texels and their size in world units, surface area, clusters, glowing materials and their area, light placements. `gilab` is not built | Tests of the census on invented maps |
-| G1 | **Transport and the CPU solve**, offline | Invented rooms: form factors of a box against the closed form; a red wall tints the floor; a sealed room with no source is black; a thin wall passes nothing; the fill closes a hidden emitter |
+| G1 | **Transport and the CPU solve**, offline | Invented rooms: form factors of a box against the closed form; a red wall tints the floor; a sealed room with no source is black; a thin wall passes nothing |
 
 A run of the solve against a retail lightmap is recorded in
 [the checkpoint note](../notes/2026-12-05-gi-checkpoint-03a.md).

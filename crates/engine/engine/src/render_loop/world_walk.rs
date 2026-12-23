@@ -16,6 +16,7 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points::PIXEL_SCALE;
 use crate::render::light_gather::LIGHT_VIS;
 use crate::render_loop::occlusion::guest::{MAIN_VIS, VIS_KIND};
+use super::world_lightmap::{Lightmap, LightmapGroup};
 use x87::{F80, Mode};
 
 pub const CLUSTERS_RETURN: u32 = 0x0003_f3be;
@@ -24,7 +25,7 @@ const CURRENT_VIS: u32 = 0x004c_0b80;
 const ACTIVE_BSP: u32 = 0x004e_0348;
 pub const LIGHTMAP: u32 = 0x004e_0344;
 const RESOURCE_CACHE: u32 = 0x004e_649c;
-const RECORDS: u32 = 0x004b_a138;
+const RECORDS: u32 = guest_layout::global::RENDER_RECORDS.base;
 const COUNT: u32 = 0x004c_0b78;
 const MAIN_COUNT: u32 = 0x004c_0b7c;
 const PIXEL_SIZES: u32 = 0x004c_0b84;
@@ -136,21 +137,21 @@ impl Plan {
         placement: Option<(u32, u32)>,
     ) -> Option<u32> {
         let lm = m.u32(LIGHTMAP).ok()?;
-        if lm == 0 || m.i32(lm.checked_add(0x80)?).ok()? <= 0 {
+        if lm == 0 || m.i32(lm.checked_add(Lightmap::GROUP_COUNT.offset)?).ok()? <= 0 {
             return Some(3);
         }
-        let group = ptr(m, lm.checked_add(0x84)?)?;
-        if m.u32(group.checked_add(0x1c)?).ok()? == u32::MAX
-            || m.u32(group.checked_add(4)?).ok()? != m.u32(bsp.checked_add(8)?).ok()?
+        let group = ptr(m, lm.checked_add(Lightmap::GROUPS.offset)?)?;
+        if m.u32(group.checked_add(LightmapGroup::BITMAP.offset)?).ok()? == u32::MAX
+            || m.u32(group.checked_add(LightmapGroup::STRUCTURE_CHECKSUM.offset)?).ok()? != m.u32(bsp.checked_add(8)?).ok()?
         {
             return Some(3);
         }
         let Some((id, at)) = placement else {
             return Some(0);
         };
-        let infos = ptr(m, group.checked_add(0x54)?)?;
+        let infos = ptr(m, group.checked_add(LightmapGroup::INSTANCE_BUCKET_REFS.offset)?)?;
         let section = u32::from(m.u16(infos.checked_add(id * 12 + 2)?).ok()?);
-        let sections = ptr(m, group.checked_add(0x44)?)?;
+        let sections = ptr(m, group.checked_add(LightmapGroup::BUCKETS.offset)?)?;
         self.touch(m, sections.checked_add(section * 0x38 + 0xc)?)?;
         Some(u32::from(m.u16(at.checked_add(0x56)?).ok()? != 0))
     }
@@ -220,17 +221,6 @@ pub fn placement_display_alpha(m: &dyn GuestMemory, at: u32, factor: f32, cw: u1
     fade_alpha(m, fade, Mode::from_cw(cw))
 }
 
-/// The extra display draw can use the resident rigid material directly
-/// only at full opacity. The ordinary record walk supplies partial fade.
-pub fn fully_visible_placement(m: &dyn GuestMemory, bsp: u32, id: u16) -> Option<bool> {
-    let id = u32::from(id);
-    if id >= m.u32(bsp.checked_add(0x140)?).ok()? || id >= 0x7ff { return None; }
-    let at = ptr(m, bsp.checked_add(0x144)?)?.checked_add(id * 0x58)?;
-    let (_, fade) = placement_fade(m, at, projection_depth(m)?, m.f32(MIN_DEPTH).ok()?,
-        m.f32(PIXEL_SCALE).ok()?, m.f32(TWO).ok()?)?;
-    Some(f64::from(fade) * f64::from(m.f32(FADE_RANGE).ok()?) == f64::from(u8::MAX))
-}
-
 // The x87 sphere-radius block rounds each operation at the guest's precision.
 fn cluster_sphere(m: &dyn GuestMemory, section: u32, mode: Mode) -> Option<([f32; 3], f32)> {
     let half = m.f32(HALF).ok()?;
@@ -253,14 +243,6 @@ fn projected_cluster_size(m: &dyn GuestMemory, section: u32, mode: Mode, depth: 
     let (p, r) = cluster_sphere(m, section, mode)?;
     let z = ((depth[2] * p[2] + depth[0] * p[0]) + depth[1] * p[1]) + depth[3];
     Some((scale / z.abs().max(near)) * r * double)
-}
-
-/// The pixel byte the main BSP record would carry at this lens.
-pub fn cluster_pixel_size(m: &dyn GuestMemory, section: u32, cw: u16) -> Option<u8> {
-    if cw & 0xc3f != 0x3f { return None; }
-    let size = projected_cluster_size(m, section, Mode::from_cw(cw), projection_depth(m)?,
-        m.f32(MIN_DEPTH).ok()?, m.f32(PIXEL_SCALE).ok()?, m.f32(TWO).ok()?)?;
-    quantize_size(size, m.f32(QUARTER).ok()?)
 }
 
 fn quantize_size(size: f32, quantize: f32) -> Option<u8> {

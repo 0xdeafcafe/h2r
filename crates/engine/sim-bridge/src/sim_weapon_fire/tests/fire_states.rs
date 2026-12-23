@@ -5,7 +5,8 @@
 
 use super::*;
 use sim_objects::damage::guest::{ONE, ZERO};
-use sim_objects::weapon_fire::states::{SET_STATE, START_EFFECT, TRIGGER_NOTICE, WORD_RECORD};
+use sim_objects::weapon_fire::states::callee::{SET_STATE, START_EFFECT, TRIGGER_NOTICE};
+use sim_objects::weapon_fire::states::global::WORD_RECORD;
 
 const TRIGGERS: u32 = 0x0062_7000;
 const BLOCK: u32 = 0x0062_7400;

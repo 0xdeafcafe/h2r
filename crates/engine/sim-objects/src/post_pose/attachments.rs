@@ -30,6 +30,9 @@ use guest_layout::entry::GuestCall;
 use super::addr::*;
 use super::{NONE, sx16};
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
+use guest_layout::ObjectHeader;
 
 /// Bytes of the frame below the entry's `ESP`: four saved registers.
 pub const FRAME_BYTES: u32 = 0x10;
@@ -44,24 +47,24 @@ pub async fn attachments<H: Callout>(h: &mut H, entry: u32, entry_ebx: u32) {
         let object = h.read_u32(arg(0));
         let keep = h.read_u8(arg(4));
         let header = h.header(Datum(object));
-        let body = h.read_u32(header.wrapping_add(8));
+        let body = h.field(header, ObjectHeader::BODY);
         if keep == 0 {
             let removing = h.call("attachments: removing b9ce0", GuestCall::new(REMOVING).ecx(object)).await.eax as u8;
             if removing != 0 {
                 return;
             }
-        } else if h.read_u8(header.wrapping_add(2)) & 0x10 != 0 || h.read_u8(body.wrapping_add(4)) & 1 != 0 {
+        } else if h.field(header, ObjectHeader::FLAGS) & guest_layout::object::header::DELETE != 0 || h.field(body, ObjectCore::BODY_FLAGS) as u8 & 1 != 0 {
             return;
         }
-        if (h.read_u32(body.wrapping_add(4)) >> 4) & 1 != 0 {
+        if (h.field(body, ObjectCore::BODY_FLAGS) >> 4) & 1 != 0 {
             lights(h, arg(1), arg(2), body).await;
         }
-        let flags = h.read_u32(body.wrapping_add(4));
+        let flags = h.field(body, ObjectCore::BODY_FLAGS);
         if (flags >> 6) & 1 != 0 {
             let (on, lists) = (h.read_u32(arg(1)), h.read_u32(arg(2)));
             h.call("attachments: object lights c1720", GuestCall::new(OBJECT_LIGHTS).args([object, on, lists])).await;
         }
-        let child = h.read_u32(body.wrapping_add(0x10));
+        let child = h.field(body, ObjectCore::FIRST_CHILD).0;
         if child != NONE {
             let (on, lists) = (h.read_u32(arg(1)), h.read_u32(arg(2)));
             let kept = ((flags >> 6) & !0xff) | 1;
@@ -74,7 +77,7 @@ pub async fn attachments<H: Callout>(h: &mut H, entry: u32, entry_ebx: u32) {
         if h.read_u8(arg(3)) == 0 {
             return;
         }
-        let next = h.read_u32(body.wrapping_add(0xc));
+        let next = h.field(body, ObjectCore::NEXT_SIBLING).0;
         if next == NONE {
             return;
         }
@@ -84,7 +87,7 @@ pub async fn attachments<H: Callout>(h: &mut H, entry: u32, entry_ebx: u32) {
 
 /// `bef8f`..`befee`: the attachment records' lights.
 async fn lights<H: Callout>(h: &mut H, on_at: u32, lists_at: u32, body: u32) {
-    let count = (sx16(h.read_u16(body.wrapping_add(0x11c))) >> 3) as i32;
+    let count = (sx16(h.field(body, ObjectCore::ATTACHMENTS_SIZE) as u16) >> 3) as i32;
     if count <= 0 {
         return;
     }
@@ -92,7 +95,7 @@ async fn lights<H: Callout>(h: &mut H, on_at: u32, lists_at: u32, body: u32) {
         logging::gap!((), "attachments bef30: a negative attachment count at body {body:#x}");
         return;
     }
-    let records = sx16(h.read_u16(body.wrapping_add(0x11e))).wrapping_add(body);
+    let records = sx16(h.field(body, ObjectCore::ATTACHMENTS_OFFSET) as u16).wrapping_add(body);
     for k in 0..count as u32 {
         let record = records.wrapping_add(8 * k);
         if h.read_u8(record) != 0 || h.read_u32(record.wrapping_add(4)) == NONE {

@@ -89,10 +89,6 @@ fn word(mem: &FlatMemory, a: u32) -> u32 {
     u32::from_le_bytes(mem.bytes[a as usize..a as usize + 4].try_into().unwrap())
 }
 
-fn bytes(mem: &FlatMemory, a: u32, n: u32) -> Vec<u8> {
-    mem.bytes[a as usize..(a + n) as usize].to_vec()
-}
-
 /// The typed side's view of the same bytes.
 struct Image_<'a>(&'a FlatMemory);
 

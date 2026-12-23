@@ -11,7 +11,9 @@ use guest_layout::entry::GuestCall;
 
 use super::fistp;
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
 use crate::sse::Sse;
+use crate::unit_part::UnitPart;
 
 const NONE: u32 = u32::MAX;
 
@@ -23,7 +25,15 @@ pub const CAMO_FRAME: u32 = 0x10;
 pub const STATE_FRAME: u32 = 0x14;
 
 /// The image's words and the guest callee, by address.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
+    /// `189210 (eax 4000095, edi &{-1, sound, gain, 0})`: plays the sound
+    /// on the object in `esi`.
+    pub const SOUND: u32 = 0x0018_9210;
+}
+
+/// The guest globals and image constants.
+pub mod global {
     /// The game globals (`[4e6948]`): `+8` the game mode, `+132` the
     /// campaign difficulty.
     pub const GAME_GLOBALS: u32 = 0x004e_6948;
@@ -47,20 +57,34 @@ pub mod addr {
     pub const K_RATE_ON: u32 = 0x0045_dc1c;
     pub const K_TICKS_OFF: u32 = 0x0045_dc00;
     pub const K_RATE_OFF: u32 = 0x0045_dc68;
-    /// `189210 (eax 4000095, edi &{-1, sound, gain, 0})`: plays the sound
-    /// on the object in `esi`.
-    pub const SOUND: u32 = 0x0018_9210;
 }
 
-/// The body offsets: the camouflage's rate, mode and ticks, and the flags.
-const RATE: u32 = 0x2b8;
-const MODE: u32 = 0x2bc;
-const TICKS: u32 = 0x2be;
-const FLAGS: u32 = 0x134;
+guest_layout::layout! {
+    /// The game globals the camouflage reads.
+    pub struct Globals: 0x138 {
+        /// The game mode: 1 is the campaign.
+        MODE mode @ 0x08: u32,
+        /// The campaign difficulty, 0 to 3.
+        DIFFICULTY difficulty @ 0x132: i16,
+        /// The table of sounds, eight bytes a state, from `+e8`.
+        SOUNDS sounds @ 0x134: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A row of the players table.
+    pub struct PlayerRow: 0x21c {
+        /// The flag byte; 1 lets the unit camouflage.
+        CAMO_FLAG camo_flag @ 0x88: u8,
+    }
+}
+
+/// A sound state's offset in its row of the globals' sounds.
+const SOUND_ROW: u32 = 0xe8;
 
 /// `cvtsi2ss` of the tick rate (the word at `[[510c54]+2]`, sign-extended).
 fn tick_rate<H: Callout>(h: &H) -> f32 {
-    let at = h.read_u32(addr::TICK_RATE).wrapping_add(2);
+    let at = h.read_u32(global::TICK_RATE).wrapping_add(2);
     f32::from(h.read_u16(at) as i16)
 }
 
@@ -69,15 +93,15 @@ fn tick_rate<H: Callout>(h: &H) -> f32 {
 /// campaign, mode 1, difficulty 2 `[45dc2c]` and 3 `[45dbbc]`), rounded to
 /// nearest by `fistp`.
 pub fn camo_ticks<H: Callout>(h: &H, s: &mut Sse) -> u16 {
-    let globals = h.read_u32(addr::GAME_GLOBALS);
-    let mut scale = h.f32_at(addr::K_ONE);
-    let level = if h.read_u32(globals.wrapping_add(8)) == 1 { h.read_u16(globals.wrapping_add(0x132)) as i16 } else { 1 };
+    let globals = h.read_u32(global::GAME_GLOBALS);
+    let mut scale = h.f32_at(global::K_ONE);
+    let level = if h.field(globals, Globals::MODE) == 1 { h.field(globals, Globals::DIFFICULTY) } else { 1 };
     match level {
-        2 => scale = h.f32_at(addr::K_HARD),
-        3 => scale = h.f32_at(addr::K_LEGEND),
+        2 => scale = h.f32_at(global::K_HARD),
+        3 => scale = h.f32_at(global::K_LEGEND),
         _ => {}
     }
-    let scale = s.mul(scale, h.f32_at(addr::K_TICKS));
+    let scale = s.mul(scale, h.f32_at(global::K_TICKS));
     let ticks = s.mul(tick_rate(h), scale);
     fistp(ticks) as u16
 }
@@ -88,21 +112,21 @@ pub fn camo_ticks<H: Callout>(h: &H, s: &mut Sse) -> u16 {
 /// `189210` plays it with gain `[45dbc0]`. Answers `eax`: none, or
 /// `189210`'s.
 pub async fn state_sound<H: Callout>(h: &mut H, e: u32, state: u16, ebx: u32, esi: u32) -> u32 {
-    let globals = h.read_u32(addr::GLOBALS);
-    let table = h.read_u32(globals.wrapping_add(0x134));
-    let at = table.wrapping_add((i32::from(state as i16) as u32).wrapping_mul(8)).wrapping_add(0xe8);
+    let globals = h.read_u32(global::GLOBALS);
+    let table = h.field(globals, Globals::SOUNDS);
+    let at = table.wrapping_add((i32::from(state as i16) as u32).wrapping_mul(8)).wrapping_add(SOUND_ROW);
     let sound = h.read_u32(at);
     if sound == NONE {
         return NONE;
     }
-    let gain = h.read_u32(addr::K_ONE);
+    let gain = h.read_u32(global::K_ONE);
     let frame = e.wrapping_sub(0x10);
     h.write_u32(frame, NONE);
     h.write_u32(frame.wrapping_add(4), sound);
     h.write_u32(frame.wrapping_add(8), gain);
     h.write_u32(frame.wrapping_add(0xc), 0);
     h.enter(e.wrapping_sub(STATE_FRAME));
-    let g = GuestCall::new(addr::SOUND)
+    let g = GuestCall::new(callee::SOUND)
         .eax(0x0400_0095)
         .ecx(globals)
         .edx(table)
@@ -129,43 +153,44 @@ pub async fn camo_set<H: Callout>(h: &mut H, e: u32, unit: u32, on: u32, ecx: u3
     let mut s = Sse::new();
     h.write_u32(e.wrapping_sub(4), ecx);
     let body = h.body(Datum(unit));
-    let link = h.read_u32(body.wrapping_add(0x13c));
+    let part = kind_part(body);
+    let link = h.field(part, UnitPart::PLAYER).0;
     if link == NONE {
         return (unit & 0xffff).wrapping_mul(3);
     }
-    let players = h.read_u32(h.read_u32(addr::PLAYERS).wrapping_add(0x44));
-    let flag = h.read_u8(players.wrapping_add((link & 0xffff).wrapping_mul(0x21c)).wrapping_add(0x88));
+    let players = h.read_u32(h.read_u32(global::PLAYERS).wrapping_add(0x44));
+    let flag = h.field(players.wrapping_add((link & 0xffff).wrapping_mul(PlayerRow::SIZE)), PlayerRow::CAMO_FLAG);
     let ebx = (ebx & !0xff) | u32::from(flag);
-    if flag != 1 && (h.read_u32(h.read_u32(addr::GAME_GLOBALS).wrapping_add(8)) != 1 || h.read_u8(addr::ENVY) == 0) {
+    if flag != 1 && (h.field(h.read_u32(global::GAME_GLOBALS), Globals::MODE) != 1 || h.read_u8(global::ENVY) == 0) {
         return 1;
     }
     let state = if on as u8 != 0 {
-        if h.read_u16(body.wrapping_add(0x1fc)) != 0xffff || h.read_u8(body.wrapping_add(MODE)) != 0 {
+        if h.field(part, UnitPart::SEAT) != -1 || h.field(part, UnitPart::CAMO_MODE) != 0 {
             2
         } else {
-            h.write_u8(body.wrapping_add(MODE), 1);
+            h.set_field(part, UnitPart::CAMO_MODE, 1);
             let ticks = camo_ticks(h, &mut s);
-            h.write_u16(body.wrapping_add(TICKS), ticks);
-            let flags = h.read_u32(body.wrapping_add(FLAGS));
-            h.write_u32(body.wrapping_add(FLAGS), flags | 8);
-            let rate = s.mul(tick_rate(h), h.f32_at(addr::K_RATE_ON));
-            h.write_u32(body.wrapping_add(RATE), rate.to_bits());
+            h.set_field(part, UnitPart::CAMO_TICKS, ticks as i16);
+            let flags = h.field(part, UnitPart::FLAGS);
+            h.set_field(part, UnitPart::FLAGS, flags | 8);
+            let rate = s.mul(tick_rate(h), h.f32_at(global::K_RATE_ON));
+            h.set_field(part, UnitPart::CAMO_RATE, rate);
             0
         }
     } else {
-        if h.read_u8(body.wrapping_add(MODE)) != 1 {
+        if h.field(part, UnitPart::CAMO_MODE) != 1 {
             return 1;
         }
-        h.write_u8(body.wrapping_add(MODE), 2);
-        let ticks = s.mul(tick_rate(h), h.f32_at(addr::K_TICKS_OFF));
+        h.set_field(part, UnitPart::CAMO_MODE, 2);
+        let ticks = s.mul(tick_rate(h), h.f32_at(global::K_TICKS_OFF));
         h.write_u32(e.wrapping_add(4), ticks.to_bits());
         let whole = fistp(ticks) as u32;
         h.write_u32(e.wrapping_sub(4), whole);
-        h.write_u16(body.wrapping_add(TICKS), whole as u16);
-        let flags = h.read_u32(body.wrapping_add(FLAGS));
-        h.write_u32(body.wrapping_add(FLAGS), flags & !8);
-        let rate = s.mul(tick_rate(h), h.f32_at(addr::K_RATE_OFF));
-        h.write_u32(body.wrapping_add(RATE), rate.to_bits());
+        h.set_field(part, UnitPart::CAMO_TICKS, whole as u16 as i16);
+        let flags = h.field(part, UnitPart::FLAGS);
+        h.set_field(part, UnitPart::FLAGS, flags & !8);
+        let rate = s.mul(tick_rate(h), h.f32_at(global::K_RATE_OFF));
+        h.set_field(part, UnitPart::CAMO_RATE, rate);
         1
     };
     let inner = e.wrapping_sub(CAMO_FRAME).wrapping_sub(4);

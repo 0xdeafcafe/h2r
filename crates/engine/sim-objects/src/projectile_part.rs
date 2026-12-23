@@ -28,12 +28,24 @@ guest_layout::record! {
         flags @ 0x00: u32,
         /// Body `+0x130`: 0 flying, 1 ending (the age timer runs), 2 stopped.
         state @ 0x04: i16,
-        /// Body `+0x140`: set to none when a hit starts.
+        /// Body `+0x132`: the material the projectile last hit, `0xffff`
+        /// none; the detonation starts its material effects from it.
+        material @ 0x06: u16,
+        /// Body `+0x134`: the normal of the surface last hit (the hit
+        /// writes it); the detonation hands its address to the material
+        /// effects and the notice.
+        impact_normal @ 0x08: [f32; 3],
+        /// Body `+0x140`: set to none when a hit starts; a hit that slows
+        /// on an object keeps the object hit here (`projectile_hit`).
         hit_marker @ 0x14: u32,
         /// Body `+0x144`: the homing target's handle, none for no homing.
         target @ 0x18: Datum,
         /// Body `+0x14c`: the attachment handle slot (`fd410` answers it).
         attachment @ 0x20: u32,
+        /// Body `+0x150`: the unit a hit stunned (its handle).
+        stun_object @ 0x24: u32,
+        /// Body `+0x154`: the node of the stunned unit the hit struck.
+        stun_node @ 0x28: u16,
         /// Body `+0x158`: the arming accumulator.
         arming @ 0x2c: f32,
         /// Body `+0x15c`.
@@ -54,12 +66,18 @@ guest_layout::record! {
         /// Body `+0x180` and `+0x184`: the spin's sine and cosine.
         spin_sin @ 0x54: f32,
         spin_cos @ 0x58: f32,
+        /// Body `+0x188`: the damage scale; the hit fades it by distance
+        /// and zeroes it, the detonation copies it into each damage packet.
+        damage_scale @ 0x5c: f32,
         /// Body `+0x18c`: the homing turn rate, a second.
         turn_rate @ 0x60: f32,
         /// Body `+0x190`: the acceleration last tick.
         accel_last @ 0x64: f32,
         /// Body `+0x194`: the acceleration summed over the flight.
         accel_total @ 0x68: f32,
+        /// Body `+0x1a8`: copied into each damage packet the detonation
+        /// sends (`+0x7e`).
+        packet_kind @ 0x7c: u16,
         /// Body `+0x1aa`: a step counter (wraps).
         steps @ 0x7e: u16,
     }
@@ -156,6 +174,6 @@ mod tests {
 
     #[test]
     fn the_untyped_remainder_is_what_no_field_names() {
-        assert_eq!(ProjectilePart::UNTYPED, 0x84 - 80);
+        assert_eq!(ProjectilePart::UNTYPED, 0x84 - 106);
     }
 }

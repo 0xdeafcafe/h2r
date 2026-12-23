@@ -149,12 +149,10 @@ pub const fn trigger_is_two(state: u16) -> u32 {
     (state == 2) as u32
 }
 
-/// The address of the trigger state of `index` (`movsx` of the stack
-/// word), `body + (index << 4) + 0x224`, in `1029d0`, `100880` and the
-/// functions of its kind.
-pub const fn trigger_state_at(body: u32, index: u32) -> u32 {
-    let index = index as u16 as i16 as i32;
-    body.wrapping_add((index << 4) as u32).wrapping_add(0x224)
+/// The address of the magazine state of `index` (`movsx` of the stack
+/// word), in `1029d0`, `100880` and the functions of its kind.
+pub const fn magazine_slot_at(body: u32, index: u32) -> u32 {
+    super::part::magazine_state(body, index as u16 as i16 as i32 as u32)
 }
 
 /// `100f00 (weapon: eax) -> al`: 0 when the heat (`+184`) has reached the

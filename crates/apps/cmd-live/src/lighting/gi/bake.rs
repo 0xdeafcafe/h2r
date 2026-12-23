@@ -81,7 +81,8 @@ pub(super) fn run(
     palette: Option<&[u32; 256]>,
 ) -> Result<()> {
     let bsp = StructureRender::read(map, bsp_tag)?;
-    let level = disc::load(map, files, bsp_index, &bsp, ltmp, palette)?;
+    let charts = crate::lighting::solver::gi_inputs::load(map, files, &bsp, ltmp)?;
+    let level = disc::load(map, files, bsp_index, &bsp, charts, palette)?;
     let disc::Level { tris, materials, geometry, sources, sun_colours, sky_colours, receivers, lookup, warnings, pages, water } = level;
     let mut world = World::new(tris, materials, &geometry);
     world.water = water;

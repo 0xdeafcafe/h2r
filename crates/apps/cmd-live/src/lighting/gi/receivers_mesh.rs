@@ -217,8 +217,18 @@ pub(in crate::lighting) fn load(
     bsp: &StructureRender,
     ltmp: TagId,
 ) -> Result<ReceiversInput> {
-    let input = gi_inputs::gi_mesh_input(map, files, bsp, ltmp)
+    let charts = gi_inputs::load(map, files, bsp, ltmp)
         .with_context(|| format!("BSP {bsp_index} lightmap pages"))?;
+    from_charts(map, bsp_index, bsp, &charts)
+}
+
+pub(super) fn from_charts(
+    map: &mut Cache,
+    bsp_index: usize,
+    bsp: &StructureRender,
+    charts: &gi_inputs::Charts,
+) -> Result<ReceiversInput> {
+    let input = gi_inputs::gi_mesh_input(charts);
     let mut warnings = input.warnings;
     let mut tris = Vec::new();
     let mut pages = Vec::new();
@@ -231,7 +241,7 @@ pub(in crate::lighting) fn load(
         let mut taken = 0;
         let mut area = 0.0;
         let mut uvs: Vec<[f32; 2]> = Vec::new();
-        for t in &page.triangles {
+        for t in page.triangles {
             match mesh_tri(t, index as u32) {
                 Some((m, flat)) => {
                     winding += usize::from(flat);

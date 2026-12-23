@@ -4,6 +4,8 @@
 
 use super::*;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
+use guest_layout::View;
+use sim_tags::generated::layout::{Hlmt, Jmad, Mode, Obje};
 
 pub const GUEST_CALLS: &[u32] = &[
     EVALUATE,
@@ -38,13 +40,14 @@ fn initialize(c: &mut CpuAbi, g: &mut impl Memory) -> std::result::Result<(), Gu
     c.ebp = at(c.edi, g.u16(at(c.edi, 0x33e))? as i16 as u32);
     g.set_u32(at(sp, 0x6c), slot)?;
     let tags = g.u32(TAG_ENTRIES.base)?;
-    let definition = tag_data(g, tags, definition)?;
-    g.set_u32(at(sp, 0x24), definition)?;
-    let model = g.u32(at(definition, 0x38))?;
-    let graph = tag_data(g, tags, graph)?;
-    g.set_u32(at(sp, 0x68), graph)?;
-    let model = tag_data(g, tags, model)?;
-    c.edx = tag_data(g, tags, g.u32(at(model, 4))?)?;
+    let definition = tag_view::<Obje>(g, tags, definition)?;
+    g.set_u32(at(sp, 0x24), definition.addr())?;
+    let model = g.u32(definition.addr_of(Obje::MODEL))?;
+    let graph = tag_view::<Jmad>(g, tags, graph)?;
+    g.set_u32(at(sp, 0x68), graph.addr())?;
+    let model = tag_view::<Hlmt>(g, tags, model)?;
+    let render = g.u32(model.addr_of(Hlmt::RENDER_MODEL))?;
+    c.edx = tag_view::<Mode>(g, tags, render)?.addr();
     c.ebx = u32::MAX;
     c.eax = at(c.ebp, 0x9c);
     c.ecx = g.u32(c.eax)?;

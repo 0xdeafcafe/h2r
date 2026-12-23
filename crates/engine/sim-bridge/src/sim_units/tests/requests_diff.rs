@@ -16,8 +16,8 @@ use guest_layout::points;
 use guest_layout::testing::FakeGuest;
 use ir::interp::FlatMemory;
 use lifted::image::Image;
-use sim_objects::unit_update::anim_notice::addr as na;
-use sim_objects::unit_update::anim_request::addr;
+use sim_objects::unit_update::anim_notice::{callee as na, global as nag};
+use sim_objects::unit_update::anim_request::{callee as ar, global as arg};
 
 use super::super::anim_leaves;
 
@@ -97,23 +97,23 @@ fn world(r: &mut Rng) -> Option<Writes> {
     putf(&mut w, DEF + 0x108, f32::from_bits(r.pick(&[0.0f32.to_bits(), 1.0f32.to_bits(), 3.0f32.to_bits()])));
     putf(&mut w, DEF + 0x110, f32::from_bits(r.pick(&[0.0f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()])));
     w.push((OUT, vec![0x5a]));
-    for at in [addr::SLOT_NAME, addr::SLOT_CHANNEL, addr::SLOT_INDEX] {
+    for at in [arg::SLOT_NAME, arg::SLOT_CHANNEL, arg::SLOT_INDEX] {
         for k in 0..8 {
             put(&mut w, at + 4 * k, image_word(at + 4 * k)?);
         }
     }
     for i in 0..64 {
-        put(&mut w, addr::REQUEST_NAMES + 4 * i, image_word(addr::REQUEST_NAMES + 4 * i)?);
+        put(&mut w, arg::REQUEST_NAMES + 4 * i, image_word(arg::REQUEST_NAMES + 4 * i)?);
     }
-    put(&mut w, addr::RATE_SCALE, image_word(addr::RATE_SCALE)?);
+    put(&mut w, arg::RATE_SCALE, image_word(arg::RATE_SCALE)?);
     // The notice's image words: its name table, speeds and split byte.
     for i in 0..8 {
-        put(&mut w, na::NAME_TABLE + 4 * i, image_word(na::NAME_TABLE + 4 * i)?);
+        put(&mut w, nag::NAME_TABLE + 4 * i, image_word(nag::NAME_TABLE + 4 * i)?);
     }
-    for at in [na::K_BASE, na::K_SLOW, na::K_ZERO] {
+    for at in [nag::K_BASE, nag::K_SLOW, nag::K_ZERO] {
         put(&mut w, at, image_word(at)?);
     }
-    w.push((na::SPLIT_FLAG, vec![r.pick(&[0, 0, 1]) as u8]));
+    w.push((nag::SPLIT_FLAG, vec![r.pick(&[0, 0, 1]) as u8]));
     Some(w)
 }
 
@@ -139,16 +139,16 @@ fn the_typed_slot_request_matches_10ff40() {
         // `e70b0` keeps `eax`, the word's address, which `110048` reads
         // through.
         let _ = r.pick(&[0, 1, 1, 0x100]);
-        let mut e70b0 = Stub::new(addr::UNIT_E70B0, 0, 0, word_at);
+        let mut e70b0 = Stub::new(ar::UNIT_E70B0, 0, 0, word_at);
         e70b0.effect = Some((word_at, r.pick(&[0, 0, 1])));
         let stubs = [
             stub(0x000c_7070, 0, 0, &mut r),
-            stub(addr::UNIT_C8FC0, 0, 0, &mut r),
+            stub(ar::UNIT_C8FC0, 0, 0, &mut r),
             e70b0,
-            stub(addr::LANDING_TEST, 0, 0, &mut r),
-            stub(addr::CHANNEL_COPY, 0, 0, &mut r),
-            stub(addr::CHANNEL_START, 6, 0x18, &mut r),
-            stub(addr::BLOCK_START, 3, 0xc, &mut r),
+            stub(ar::LANDING_TEST, 0, 0, &mut r),
+            stub(ar::CHANNEL_COPY, 0, 0, &mut r),
+            stub(ar::CHANNEL_START, 6, 0x18, &mut r),
+            stub(ar::BLOCK_START, 3, 0xc, &mut r),
             stub(na::START, 5, 0x14, &mut r),
             stub(na::RESET, 0, 0, &mut r),
             stub(na::BUSY, 0, 0, &mut r),
@@ -191,13 +191,13 @@ fn the_typed_channel_restart_matches_114330() {
         }
         // `1dbc80` writes the kept word (`E-4`): found (`ffff` not its high
         // word) or not, or leaves the entry's `ecx` there.
-        let mut find = Stub::new(addr::GRAPH_FIND, 8, 0x20, r.next());
+        let mut find = Stub::new(ar::GRAPH_FIND, 8, 0x20, r.next());
         find.effect = match r.next() % 3 {
             0 => Some((STACK - 4, 0x0003_0012)),
             1 => Some((STACK - 4, 0xffff_0012)),
             _ => None,
         };
-        let stubs = [find, Stub::new(addr::CHANNEL_RESTART, 6, 0x18, r.pick(&[0, 1, 0x100]))];
+        let stubs = [find, Stub::new(ar::CHANNEL_RESTART, 6, 0x18, r.pick(&[0, 1, 0x100]))];
         let regs = Regs { eax: UNIT, ecx: r.pick(&[0x1234_5678, 0xffff_0000]), ebx: r.next(), ..Default::default() };
         let case = Case {
             point: 0x0011_4330,
@@ -216,7 +216,7 @@ fn the_typed_channel_restart_matches_114330() {
 mod add_weapon {
     use super::*;
     use crate::sim_units::requests;
-    use sim_objects::unit_update::weapon_add::addr as wa;
+    use sim_objects::unit_update::weapon_add::callee as wa;
 
     const WEAPON: u32 = 0xe200_0002;
     const HELD: u32 = 0xe200_0003;
@@ -329,8 +329,8 @@ mod notice {
             let Some(mut writes) = world(&mut r) else { return };
             // The table's names, to map `a4` onto the block name.
             let k = r.next() % 4;
-            let Some(table_name) = image_word(na::NAME_TABLE + 8 * k) else { return };
-            let Some(table_block) = image_word(na::NAME_TABLE + 8 * k + 4) else { return };
+            let Some(table_name) = image_word(nag::NAME_TABLE + 8 * k) else { return };
+            let Some(table_block) = image_word(nag::NAME_TABLE + 8 * k + 4) else { return };
             let block_name = r.pick(&[NONE, table_block, 0x0900_0015, 0x0400_000c, 0x66, 0x77]);
             put(&mut writes, BODY + A_OFF + 0x7c, block_name);
             let before = r.pick(&[NONE, PROBE, 0x11, 0x22]);
@@ -376,7 +376,7 @@ mod notice {
 mod camo {
     use super::*;
     use crate::sim_units::requests;
-    use sim_objects::unit_update::camo_switch::addr as ca;
+    use sim_objects::unit_update::camo_switch::{callee as ca, global as cag};
 
     const PLAYERS_ARRAY: u32 = 0x0060_5000;
     const PLAYERS_DATA: u32 = 0x0060_5100;
@@ -397,14 +397,14 @@ mod camo {
     /// image, and the zeroed frames below the entry. `None` without the
     /// image.
     fn sounds(w: &mut Writes, r: &mut Rng) -> Option<()> {
-        put(w, ca::GLOBALS, GLOBALS);
+        put(w, cag::GLOBALS, GLOBALS);
         w.push((GLOBALS, vec![0; 0x200]));
         put(w, GLOBALS + 0x134, SOUNDS);
         w.push((SOUNDS, vec![0; 0x140]));
         for state in 0..8 {
             put(w, SOUNDS + 8 * state + 0xe8, r.pick(&[NONE, 0x1234_0042]));
         }
-        for at in [ca::K_ONE, ca::K_HARD, ca::K_LEGEND, ca::K_TICKS, ca::K_RATE_ON, ca::K_TICKS_OFF, ca::K_RATE_OFF] {
+        for at in [cag::K_ONE, cag::K_HARD, cag::K_LEGEND, cag::K_TICKS, cag::K_RATE_ON, cag::K_TICKS_OFF, cag::K_RATE_OFF] {
             put(w, at, image_word(at)?);
         }
         w.push((STACK - 0x40, vec![0; 0x40]));
@@ -426,15 +426,15 @@ mod camo {
         body[0x2be..0x2c0].copy_from_slice(&0x5555u16.to_le_bytes());
         body[0x134..0x138].copy_from_slice(&r.pick(&[0, 8, 0xffff_ffff]).to_le_bytes());
         w.push((BODY, body));
-        put(&mut w, ca::PLAYERS, PLAYERS_ARRAY);
+        put(&mut w, cag::PLAYERS, PLAYERS_ARRAY);
         put(&mut w, PLAYERS_ARRAY + 0x44, PLAYERS_DATA);
         w.push((PLAYERS_DATA + 2 * 0x21c + 0x88, vec![r.pick(&[0, 1, 1, 2]) as u8]));
-        put(&mut w, ca::GAME_GLOBALS, GAME);
+        put(&mut w, cag::GAME_GLOBALS, GAME);
         w.push((GAME, vec![0; 0x140]));
         put(&mut w, GAME + 8, r.pick(&[1, 1, 2]));
         w.push((GAME + 0x132, (r.pick(&[0, 1, 2, 3]) as u16).to_le_bytes().to_vec()));
-        w.push((ca::ENVY, vec![r.pick(&[0, 1]) as u8]));
-        put(&mut w, ca::TICK_RATE, RATE);
+        w.push((cag::ENVY, vec![r.pick(&[0, 1]) as u8]));
+        put(&mut w, cag::TICK_RATE, RATE);
         w.push((RATE + 2, (r.pick(&[30, 60, 0xfff0, 0x7fff]) as u16).to_le_bytes().to_vec()));
         sounds(&mut w, r)?;
         Some(w)
@@ -496,8 +496,8 @@ mod biped {
     use super::*;
     use crate::lifted_diff::fill;
     use crate::sim_units::biped_leaves;
-    use sim_objects::biped::clearance::addr as cl;
-    use sim_objects::biped::fallback::addr as fb;
+    use sim_objects::biped::clearance::{callee as cl, global as clg};
+    use sim_objects::biped::fallback::{callee as fb, global as fbg};
 
     const GAME: u32 = 0x0060_6000;
     const OUT3: u32 = 0x0060_3100;
@@ -517,7 +517,7 @@ mod biped {
             putf(w, DEF + off, r.float());
         }
         putf(w, BODY + 0x2c4, r.float());
-        put(w, cl::HALF, image_word(cl::HALF)?);
+        put(w, clg::HALF, image_word(clg::HALF)?);
         Some(())
     }
 
@@ -563,9 +563,9 @@ mod biped {
             writes.push((BODY + 0x112, (r.pick(&[0xffff, 3]) as u16).to_le_bytes().to_vec()));
             writes.push((BODY + 0x349, vec![r.pick(&[0, 0xff]) as u8]));
             writes.push((BODY + 0x34b, vec![r.pick(&[0, 1, 2]) as u8]));
-            put(&mut writes, fb::GAME_GLOBALS, GAME);
+            put(&mut writes, fbg::GAME_GLOBALS, GAME);
             put(&mut writes, GAME + 0x1130, r.next());
-            for at in [fb::HALF, fb::FLOOR, fb::SMALL, fb::ZERO, fb::B75A0_EDX] {
+            for at in [fbg::HALF, fbg::FLOOR, fbg::SMALL, fbg::ZERO, fbg::BLOCK_VECTOR_ARG] {
                 put(&mut writes, at, image_word(at).expect("the image holds the word"));
             }
             // The frame: the clearance's out words and the velocity
@@ -579,10 +579,10 @@ mod biped {
                 put(&mut writes, s + 0x14, 0);
             }
             let a = |t, n, p, r: &mut Rng| Stub::new(t, n, p, r.pick(&[0, 1, 0x100]));
-            let mut b9b90 = a(fb::B9B90, 1, 4, &mut r);
+            let mut b9b90 = a(fb::UNLATCH, 1, 4, &mut r);
             b9b90.edx_low = true;
             // `1c3770` may set the state byte again.
-            let mut c3770 = a(fb::C3770, 2, 8, &mut r);
+            let mut c3770 = a(fb::REQUEST, 2, 8, &mut r);
             c3770.effect = Some((BODY + 0x348, r.pick(&[0, 0x0100_0000])));
             let stubs = [
                 a(fb::UNWAKE, 1, 4, &mut r),
@@ -594,9 +594,9 @@ mod biped {
                 b9b90,
                 c3770,
                 a(cl::POSITION, 0, 0, &mut r),
-                a(fb::C5460, 7, 0x1c, &mut r),
+                a(fb::PUSH, 7, 0x1c, &mut r),
                 a(fb::VELOCITY, 1, 4, &mut r),
-                a(fb::B75A0, 3, 0xc, &mut r),
+                a(fb::BLOCK_VECTOR, 3, 0xc, &mut r),
             ];
             let push = r.pick(&[0, 1, 0x100]);
             let case = Case {
@@ -620,7 +620,7 @@ mod state_steps {
     use super::*;
     use crate::lifted_diff::fill;
     use crate::sim_units::biped_leaves;
-    use sim_objects::biped::state_steps::addr as st;
+    use sim_objects::biped::state_steps::callee as st;
 
     fn e_finish(cx: Cx) -> EntryFuture {
         Box::pin(biped_leaves::state4_finish_entry(cx))
@@ -692,54 +692,119 @@ mod seat_aim {
     use crate::lifted_diff::fill;
     use crate::sim_units::biped_leaves;
     use guest_layout::entry::f80_from_f32;
-    use sim_objects::biped::seat_aim::addr as sa;
+    use sim_objects::biped::seat_aim::{CURVE_SUB, axes, callee as sa, curve, global as sag};
 
     const POINT: u32 = 0x0060_3200;
     const FROM: u32 = 0x0060_3300;
+    const ARG: u32 = 0x0060_3340;
+    /// The CRT's per-thread data pointer (`326079` reads it when the
+    /// current thread has no TLS block), and a block for it.
+    const CRT_THREAD_DATA: u32 = 0x0056_3b60;
+    const THREAD_BLOCK: u32 = 0x0060_3400;
 
     fn e_aim(cx: Cx) -> EntryFuture {
         Box::pin(biped_leaves::seat_aim_entry(cx))
     }
 
+    /// `from` and `arg` for `a74c0`: random, a right-angled unit pair
+    /// (`from` below, level or above the arc cosine's range), a parallel
+    /// pair, or one holding a NaN.
+    fn vectors(w: &mut Writes, r: &mut Rng) {
+        const PAIRS: [([f32; 3], [f32; 3]); 6] = [
+            ([0.0, 0.6, -0.8], [1.0, 0.0, 0.0]),
+            ([0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+            ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ([0.0, 0.8, 0.6], [1.0, 0.0, 0.0]),
+            ([0.0, 0.6, -0.8], [0.0, 0.6, -0.8]),
+            ([0.0, f32::NAN, -0.5], [1.0, 0.0, 0.0]),
+        ];
+        match r.next() % 8 {
+            0..=5 => {
+                let (from, arg) = PAIRS[r.next() as usize % PAIRS.len()];
+                for i in 0..3 {
+                    putf(w, FROM + 4 * i as u32, from[i]);
+                    putf(w, ARG + 4 * i as u32, arg[i]);
+                }
+            }
+            _ => {
+                fill(w, FROM, 12, r);
+                fill(w, ARG, 12, r);
+            }
+        }
+    }
+
+    /// `df380` with its Rust callees `a74c0` and `17ca10` against the lifted
+    /// originals (with `a0190`, `a0200` and the CRT's `fmod`), which run on
+    /// the lifted side; the arc cosine and the basis are stubs.
     #[test]
     fn the_typed_seat_aim_matches_df380() {
+        for seed in 1..=600u32 {
+            check_seed(seed, false);
+        }
+    }
+
+    /// The arc cosine answering a NaN: the weight is a NaN, which `17ca10`
+    /// clamps through, `fmod` quiets on its error path, `fistp` turns into
+    /// index 0, and the pull skips.
+    #[test]
+    fn the_typed_seat_aim_carries_a_nan_weight_like_df380() {
+        for seed in 1..=60u32 {
+            check_seed(seed, true);
+        }
+    }
+
+    fn check_seed(seed: u32, nan: bool) {
         if Image::get().is_none() {
             return;
         }
         let s = STACK - 0x38;
-        for seed in 1..=600u32 {
-            let mut r = Rng::new(seed);
-            let Some(mut writes) = super::world(&mut r) else { return };
-            for off in [0x224, 0x228, 0x22c, 0x230, 0x234, 0x238] {
-                putf(&mut writes, DEF + off, r.float());
-            }
-            writes.push((BODY + 0x116, (r.pick(&[0x40, 0x80]) as u16).to_le_bytes().to_vec()));
-            fill(&mut writes, BODY + 0x68, 0x10, &mut r);
-            fill(&mut writes, BODY + 0xa8, 0x10, &mut r);
-            writes.push((BODY + 0x3c8, vec![r.pick(&[0, 1]) as u8]));
-            fill(&mut writes, BODY + 0x3cc, 12, &mut r);
-            fill(&mut writes, POINT, 12, &mut r);
-            fill(&mut writes, FROM, 12, &mut r);
-            fill(&mut writes, s, 0x38, &mut r);
-            for at in [sa::K_HIGH, sa::K_ACOS, sa::K_ONE, sa::K_ZERO] {
-                put(&mut writes, at, image_word(at).expect("the image holds the word"));
-            }
-            let mut acos = Stub::new(sa::ACOS, 0, 0, r.next());
-            acos.st_pops = 1;
-            acos.st0 = Some(f80_from_f32(r.float()));
-            let mut curve = Stub::new(sa::CURVE, 0, 0, r.next());
-            curve.xmm0 = r.pick(&[0, 0.25f32.to_bits(), 1.0f32.to_bits(), (-1.0f32).to_bits()]);
-            let stubs = [Stub::new(sa::A74C0, 0, 0, r.next()), acos, curve, Stub::new(sa::BASIS, 0, 0, r.next())];
-            let case = Case {
-                point: 0x000d_f380,
-                writes: &writes,
-                regs: Regs { eax: UNIT, ..Default::default() },
-                stack: &[POINT, FROM, r.next()],
-                stubs: &stubs,
-                watch: &[(POINT, 12), (s + 0x10, 0x28)],
-            };
-            check_balanced(&format!("df380 seed {seed}"), &case, &e_aim, u32::MAX);
+        let table = curve::global::SHAPES + (CURVE_SUB << 10);
+        let mut r = Rng::new(seed);
+        let Some(mut writes) = super::world(&mut r) else { return };
+        for off in [0x224, 0x228, 0x22c, 0x230, 0x234, 0x238] {
+            putf(&mut writes, DEF + off, r.float());
         }
+        writes.push((BODY + 0x116, (r.pick(&[0x40, 0x80]) as u16).to_le_bytes().to_vec()));
+        fill(&mut writes, BODY + 0x68, 0x10, &mut r);
+        fill(&mut writes, BODY + 0xa8, 0x10, &mut r);
+        writes.push((BODY + 0x3c8, vec![r.pick(&[0, 1]) as u8]));
+        fill(&mut writes, BODY + 0x3cc, 12, &mut r);
+        fill(&mut writes, POINT, 12, &mut r);
+        vectors(&mut writes, &mut r);
+        if nan {
+            // The span positive and `from` in the arc cosine's range.
+            putf(&mut writes, DEF + 0x224, 0.25);
+            putf(&mut writes, DEF + 0x228, 1.5);
+            putf(&mut writes, FROM + 8, -0.5);
+            // `fmod` of the NaN takes the CRT's error path (`3733cc`,
+            // `_87except` `3293f0`), which sets `errno` through `3248a2`
+            // in the thread's CRT block. A running thread has that block;
+            // without it `326079` allocates one (`328283`), and the heap
+            // lock is a kernel call. The block's `errno` is the CRT's own
+            // state, which the typed curve does not write and the case
+            // does not compare.
+            put(&mut writes, CRT_THREAD_DATA, THREAD_BLOCK);
+            writes.push((THREAD_BLOCK, vec![0; 0x88]));
+        }
+        fill(&mut writes, s, 0x38, &mut r);
+        let words = [sag::K_HIGH, sag::K_ACOS, sag::K_ONE, sag::K_ZERO, axes::global::TOLERANCE, curve::global::SCALE, curve::global::BIAS, curve::global::BYTE];
+        for at in words.into_iter().chain((0..0x100).map(|i| table + 4 * i)) {
+            put(&mut writes, at, image_word(at).expect("the image holds the word"));
+        }
+        let mut acos = Stub::new(sa::ACOS, 0, 0, r.next());
+        acos.st_pops = 1;
+        acos.st0 = Some(f80_from_f32(if nan { f32::NAN } else { r.float() }));
+        let stubs = [acos, Stub::new(sa::BASIS, 0, 0, r.next())];
+        let case = Case {
+            point: 0x000d_f380,
+            writes: &writes,
+            regs: Regs { eax: UNIT, ..Default::default() },
+            stack: &[POINT, FROM, ARG],
+            stubs: &stubs,
+            watch: &[(POINT, 12), (s + 0x10, 0x28)],
+        };
+        let name = format!("df380 seed {seed}{}", if nan { " nan" } else { "" });
+        check_balanced(&name, &case, &e_aim, u32::MAX);
     }
 }
 
@@ -749,7 +814,7 @@ mod item {
     use super::*;
     use crate::lifted_diff::fill;
     use crate::sim_units::biped_leaves;
-    use sim_objects::item::upright::addr as up;
+    use sim_objects::item::upright as up;
 
     const VECS: u32 = 0x0060_3400;
 
@@ -775,10 +840,10 @@ mod item {
                     put(&mut writes, BODY + off, 0);
                 }
             }
-            put(&mut writes, up::UP, VECS);
-            put(&mut writes, up::FORWARD, VECS + 0x10);
+            put(&mut writes, up::UP_VECTOR, VECS);
+            put(&mut writes, up::FALLBACK_FORWARD, VECS + 0x10);
             fill(&mut writes, VECS, 0x20, &mut r);
-            for at in [up::K_ONE, up::SMALL, up::ZERO] {
+            for at in [up::ONE, up::SMALL, up::ZERO] {
                 put(&mut writes, at, image_word(at).expect("the image holds the word"));
             }
             let stubs = [Stub::new(up::SET_FRAME, 3, 0xc, r.next())];
@@ -801,7 +866,7 @@ mod item_flags {
     use super::*;
     use crate::lifted_diff::Answer;
     use crate::sim_units::biped_leaves;
-    use sim_objects::item::flags::addr as fl;
+    use sim_objects::item::flags as fl;
 
     fn e_drop(cx: Cx) -> EntryFuture {
         Box::pin(biped_leaves::drop_reset_entry(cx))
@@ -835,7 +900,7 @@ mod item_flags {
             let mut r = Rng::new(seed);
             let Some(mut writes) = super::world(&mut r) else { return };
             dress(&mut writes, &mut r);
-            let mut b9b90 = Stub::new(fl::B9B90, 1, 4, r.next());
+            let mut b9b90 = Stub::new(fl::WAKE_OBJECT, 1, 4, r.next());
             b9b90.edx_low = true;
             let regs = Regs { eax: r.next(), ecx: UNIT, ebx: r.next(), ..Default::default() };
             let case = Case { point: 0x0010_c850, writes: &writes, regs, stack: &[], stubs: &[b9b90], watch: &[(BODY, BODY_SIZE)] };
@@ -843,7 +908,7 @@ mod item_flags {
             let case = Case { point: 0x0010_cf50, writes: &writes, regs, stack: &[], stubs: &[], watch: &[] };
             check_balanced(&format!("10cf50 seed {seed}"), &case, &e_held, u32::MAX);
             let regs = Regs { eax: UNIT, ecx: r.next(), ebx: r.next(), esi: r.next(), edi: r.next(), ..Default::default() };
-            let stubs = [Stub::new(fl::NOTICE, 0, 0, r.next())];
+            let stubs = [Stub::new(fl::ITEM_NOTICE, 0, 0, r.next())];
             let case = Case { point: 0x0010_ccc0, writes: &writes, regs, stack: &[], stubs: &stubs, watch: &[(BODY, BODY_SIZE)] };
             check_balanced(&format!("10ccc0 seed {seed}"), &case, &e_refresh, u32::MAX);
         }
@@ -872,7 +937,7 @@ mod item_flags {
             writes.push((OTHER + 0x12e, (r.pick(&[0, 2]) as u16).to_le_bytes().to_vec()));
             writes.push((STACK - 0x20, vec![0; 0x20]));
             put(&mut writes, OUT, 0x5a5a_5a5a);
-            let mut next = Stub::new(fl::NEXT, 1, 4, 0);
+            let mut next = Stub::new(fl::NEXT_OBJECT, 1, 4, 0);
             next.script = SCRIPTS[r.next() as usize % 3];
             let case = Case {
                 point: 0x0010_ca00,
@@ -893,7 +958,7 @@ mod item_push {
     use super::*;
     use crate::lifted_diff::fill;
     use crate::sim_units::biped_leaves;
-    use sim_objects::item::push::addr as pu;
+    use sim_objects::item::push as pu;
 
     fn e_push(cx: Cx) -> EntryFuture {
         Box::pin(biped_leaves::push_entry(cx))
@@ -910,12 +975,12 @@ mod item_push {
             fill(&mut writes, BODY + 0x70, 0x18, &mut r);
             writes.push((STACK - 0x20, vec![0; 0x20]));
             put(&mut writes, pu::SMALL, image_word(pu::SMALL).expect("the image holds the word"));
-            let mut b9b90 = Stub::new(pu::B9B90, 1, 4, r.next());
+            let mut b9b90 = Stub::new(pu::WAKE_OBJECT, 1, 4, r.next());
             b9b90.edx_low = true;
             // `1c4b00` writes the velocity back (one word changed at times).
-            let mut back = Stub::new(pu::C4B00, 2, 8, r.next());
+            let mut back = Stub::new(pu::PHYSICS_UPDATE, 2, 8, r.next());
             back.effect = Some((STACK - 0xc + 4 * (r.next() % 3), r.pick(&[0, 0, 0x4000_0000])));
-            let stubs = [Stub::new(pu::SET_VELOCITY, 1, 4, r.next()), back, b9b90, Stub::new(pu::WAKE, 0, 0, r.next()), Stub::new(pu::WAKE_POST, 0, 0, r.next())];
+            let stubs = [Stub::new(pu::SET_VELOCITY, 1, 4, r.next()), back, b9b90, Stub::new(pu::WAKE_MARKS, 0, 0, r.next()), Stub::new(pu::WAKE_FOR_POST, 0, 0, r.next())];
             let item = r.pick(&[UNIT, UNIT, NONE]);
             // `xmm6`, the forward's scale; `xmm3..xmm7` otherwise 0.
             let mut xmm_hi = [0u128; 5];
@@ -942,7 +1007,7 @@ mod item_push {
 mod recent {
     use super::*;
     use crate::sim_units::biped_leaves;
-    use sim_objects::damage::recent::addr as rc;
+    use sim_objects::damage::recent::global as rc;
 
     const RATES: u32 = 0x0060_3500;
     const COUNT: u32 = 0x0060_3600;
@@ -972,7 +1037,7 @@ mod recent {
             put(&mut w, rc::TICK_RATE, TICKS);
             w.push((TICKS, vec![0; 2]));
             w.push((TICKS + 2, (r.pick(&[30, 60, 1]) as u16).to_le_bytes().to_vec()));
-            for at in [rc::K_RATE, rc::K_ONE, rc::K_FLOOR] {
+            for at in [rc::DEFAULT_RATE, rc::ONE, rc::FLOOR] {
                 put(&mut w, at, image_word(at).expect("the image holds the word"));
             }
             w.push((STACK - 8, vec![0; 8]));
@@ -995,8 +1060,8 @@ mod recent {
 mod set_unit {
     use super::*;
     use crate::sim_units::biped_leaves;
-    use sim_objects::item::flags::addr as fl;
-    use sim_objects::item::set_unit::addr as su;
+    use sim_objects::item::flags as fl;
+    use sim_objects::item::set_unit as su;
 
     const GAME: u32 = 0x0060_6000;
     const TICKS: u32 = 0x0060_6200;
@@ -1027,7 +1092,7 @@ mod set_unit {
             w.push((TICKS, vec![0; 12]));
             w.push((TICKS + 2, (r.pick(&[30, 60]) as u16).to_le_bytes().to_vec()));
             put(&mut w, TICKS + 8, r.next());
-            put(&mut w, su::K_DROP, image_word(su::K_DROP).expect("the image holds the word"));
+            put(&mut w, su::DROP_SECONDS, image_word(su::DROP_SECONDS).expect("the image holds the word"));
             put(&mut w, su::MP_GLOBALS, MP);
             put(&mut w, MP + 0xc14, 3);
             put(&mut w, su::MP_TABLE + 12, r.pick(&[0, 1]));
@@ -1035,18 +1100,18 @@ mod set_unit {
             let a = |t, n, p, r: &mut Rng| Stub::new(t, n, p, r.pick(&[0, 1, 0x100]));
             let stubs = [
                 a(su::UNWAKE, 1, 4, &mut r),
-                a(su::B9D20, 0, 0, &mut r),
-                a(su::BEF30, 5, 0x14, &mut r),
-                a(su::B8B70, 0, 0, &mut r),
-                a(su::BB950, 2, 8, &mut r),
-                a(su::D_10DAD0, 0, 0, &mut r),
-                a(su::A7A60, 0, 0, &mut r),
+                a(su::STOP_MOVING, 0, 0, &mut r),
+                a(su::DETACH, 5, 0x14, &mut r),
+                a(su::STOPPED, 0, 0, &mut r),
+                a(su::CLEAR_TIMER, 2, 8, &mut r),
+                a(su::ITEM_SETTLE, 0, 0, &mut r),
+                a(su::TAKEN, 0, 0, &mut r),
                 a(su::TAKEN_NOTICE, 2, 8, &mut r),
                 a(su::WEAPON_UNIT, 0, 0, &mut r),
-                a(su::C_100F00, 0, 0, &mut r),
-                a(su::A7870, 1, 4, &mut r),
+                a(su::MAY_KEEP, 0, 0, &mut r),
+                a(su::DROPPED, 1, 4, &mut r),
                 a(su::DROPPED_NOTICE, 1, 4, &mut r),
-                a(fl::NOTICE, 0, 0, &mut r),
+                a(fl::ITEM_NOTICE, 0, 0, &mut r),
             ];
             let unit = r.pick(&[NONE, SEATED]);
             let case = Case {

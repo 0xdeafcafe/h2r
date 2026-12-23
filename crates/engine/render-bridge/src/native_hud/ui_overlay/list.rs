@@ -1,5 +1,7 @@
 //! Scroll arrows and button art. Row children already have their laid-out
 //! rectangles, bindings and animated highlight in the guest's sorted walk.
+use guest_layout::TagEntry;
+use sim_tags::generated::layout::{Bitm, BitmImages, Wgtz, Wigl};
 use frame_scene::{Combiner, OverlayTexture, Sampler};
 use scene_extract::{
     GuestRead,
@@ -63,38 +65,9 @@ impl Reader<'_> {
         if datum == u32::MAX {
             return Ok(None);
         }
-        Ok(Some(self.word(self.word(0x004e_3b44, 0)?, (datum & 0xffff) * 16 + 8)?))
-    }
-
-    /// `0x001482e8`: the scenario type's screen collection (`wgtz`), or
-    /// `None` (0) for no scenario, no globals, no interface tags, a type
-    /// past 2 or no collection.
-    fn collection(&self) -> Read<Option<u32>> {
-        let scenario = self.word(0x004e_0350, 0)?;
-        let globals = self.word(0x004e_034c, 0)?;
-        if scenario == 0 || globals == 0 || self.word(globals, 0x110)? == 0 {
-            return Ok(None);
-        }
-        let interface = self.word(globals, 0x114)?;
-        if interface == 0 {
-            return Ok(None);
-        }
-        let off = match self.short(scenario, 0x10)? {
-            0 => 0x8c,
-            1 => 0x94,
-            2 => 0x84,
-            _ => return Ok(None),
-        };
-        self.tag(self.word(interface, off)?)
-    }
-
-    /// `0x00148350`: the collection's shared UI globals (`wigl`, its
-    /// `+4`), or `None`.
-    fn ui_globals(&self) -> Read<Option<u32>> {
-        match self.collection()? {
-            Some(c) => self.tag(self.word(c, 4)?),
-            None => Ok(None),
-        }
+        let entries = self.word(bitmaps::at::TAG_INSTANCES, 0)?;
+        let slot = (datum & 0xffff) * TagEntry::SIZE;
+        Ok(Some(self.word(entries, slot + TagEntry::ADDRESS.offset)?))
     }
 
     /// `0x0022f871`: the screen widget's `wgit` by its id (`+0x70`),
@@ -105,9 +78,11 @@ impl Reader<'_> {
     /// Controls vtables) keeps its id at `+0x70` and is looked up the same.
     fn screen_of(&self, root: u32) -> Read<Result<u32, u32>> {
         let id = self.word(root, 0x70)?;
-        let Some(group) = self.collection()? else { return Ok(Err(id)) };
-        let count = self.word(group, 8)? as i32;
-        let base = self.word(group, 12)?;
+        let Some(group) = super::screen_collection(self.0).ok_or(Unread::Unreadable)? else {
+            return Ok(Err(id));
+        };
+        let count = self.word(group.addr, Wgtz::SCREENS_COUNT.offset)? as i32;
+        let base = self.word(group.addr, Wgtz::SCREENS.offset)?;
         for i in 0..count.max(0) as u32 {
             let datum = self.word(base, i.wrapping_mul(8).wrapping_add(4))?;
             if let Some(screen) = self.tag(datum)?
@@ -330,15 +305,15 @@ impl Reader<'_> {
             (bottom? - top?) as f32 * half,
         ];
         let bitm = self.tag(tag)?.ok_or(Gap::new(Unread::Bitmap, "art_image"))?;
-        if u32::from(image) >= self.word(bitm, 0x44)? {
+        if u32::from(image) >= self.word(bitm, Bitm::IMAGES_COUNT.offset)? {
             return Err(Gap::new(Unread::Bitmap, "art_image"));
         }
         let record = self
-            .word(bitm, 0x48)?
-            .checked_add(u32::from(image) * 0x74)
+            .word(bitm, Bitm::IMAGES.offset)?
+            .checked_add(u32::from(image) * BitmImages::SIZE)
             .ok_or(Unread::Unreadable)?;
-        let width = self.short(record, 4)?;
-        let height = self.short(record, 6)?;
+        let width = self.short(record, BitmImages::WIDTH.offset)?;
+        let height = self.short(record, BitmImages::HEIGHT.offset)?;
         if width <= 0 || height <= 0 || !(0.0..=1.0).contains(&alpha) {
             return Err(Gap::new(Unread::Bitmap, "art_image"));
         }
@@ -427,11 +402,13 @@ pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32) -> Read<Ve
         }
     }
     // `0x0014837a`: the skin from the UI globals' skins (`+0x138`).
-    let Some(globals) = r.ui_globals()? else { return Ok(Vec::new()) };
-    if skin_index < 0 || i32::from(skin_index) >= r.word(globals, 0x138)? as i32 {
+    let Some(globals) = super::shared_globals(r.0).ok_or(Unread::Unreadable)? else {
+        return Ok(Vec::new());
+    };
+    if skin_index < 0 || i32::from(skin_index) >= r.word(globals.addr, Wigl::SKINS_COUNT.offset)? as i32 {
         return Ok(Vec::new());
     }
-    let skin_tag = r.word(r.word(globals, 0x13c)?, skin_index as u32 * 8 + 4)?;
+    let skin_tag = r.word(r.word(globals.addr, Wigl::SKINS.offset)?, skin_index as u32 * 8 + 4)?;
     let Some(skin) = r.tag(skin_tag)? else { return Ok(Vec::new()) };
     let tag = r.word(skin, 8)?;
     if tag == u32::MAX {
@@ -484,7 +461,7 @@ pub(super) fn button_art(
     }
     let tag = r.word(def, 0x28)?;
     let Some(bitm) = r.tag(tag)? else { return Ok(None) };
-    let image = r.button_image(widget, r.word(bitm, 0x44)?)?;
+    let image = r.button_image(widget, r.word(bitm, Bitm::IMAGES_COUNT.offset)?)?;
     let x =
         f32::from(r.short(widget, 0x22)?) + r.float(widget, 0x58)? + f32::from(r.short(def, 0x2c)?);
     let y =
@@ -650,6 +627,15 @@ mod tests {
         assert_eq!(missed_screen(&m, button, true), Some(0xa7));
         m.w(MISSED_SCREEN, 0xa7);
         assert_eq!(missed_screen(&m, button, true), None, "already noted");
+
+        // A screen lookup ends at the collection. Its wigl is unreadable.
+        m.w(0x7100 + 8, 1);
+        m.w(0x7800 + 4, 6);
+        m.w(tags + 6 * 16 + 8, 0x7900);
+        m.w(0x7900 + 4, 0xa7);
+        assert_eq!(Reader(&m).screen_of(screen), Ok(Ok(0x7900)));
+        m.w(tags + 5 * 16 + 8, 0);
+        assert_eq!(Reader(&m).screen_of(screen), Ok(Err(0xa7)));
     }
 
     const ART_WIDGET: u32 = 0x1000;

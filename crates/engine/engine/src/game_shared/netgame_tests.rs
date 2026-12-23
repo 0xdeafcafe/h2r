@@ -1,5 +1,6 @@
 use super::*;
 use guest_layout::entry::{Regs, testing};
+use guest_layout::game_state;
 use guest_layout::testing::FakeGuest;
 
 /// The game engine globals, the engine globals, the scenario and the
@@ -64,8 +65,8 @@ fn initialize_takes_the_globals_and_the_state_in_one_allocation() {
     const ARENA: u32 = 0x0080_0000;
     let mut g = game(0, Limits::ENGINE, 0);
     let size = GLOBALS_SIZE + state_bytes(Limits::ENGINE);
-    g.map(ARENA, 0x4000).map(SIDE_BLOCK, 0x100);
-    g.put_u32(ARENA_BASE, ARENA).put_u32(ARENA_USED, 0x100).put_u32(GAME, 0);
+    g.map(ARENA, 0x4000).map(SIDE_BLOCK, 0x100).map(game_state::CRC_TABLE_READY & !0xfff, 0x1000);
+    g.put_u32(ARENA_BASE, ARENA).put_u32(ARENA_USED, 0x100).put_u32(GAME, 0).put_u32(ARENA_CRC, 0x1234_5678);
     // Garbage where the globals, the state and the side block go.
     for i in 0..size / 4 {
         g.put_u32(ARENA + 0x100 + 4 * i, 0xdead_beef);
@@ -73,18 +74,22 @@ fn initialize_takes_the_globals_and_the_state_in_one_allocation() {
     g.put_u32(SIDE_BLOCK + 0x98, 7);
     let regs = Regs { esp: STACK, ..Regs::default() };
     let f = |cx| -> guest_layout::entry::EntryFuture { Box::pin(initialize(cx, Limits::ENGINE)) };
-    let run = testing::run(&f, g, regs, |call, m| {
-        // The CRC reads the size word the body left below its entry.
-        assert_eq!(m.u32(call.eax.unwrap()).unwrap(), size);
-        Regs::default()
-    });
+    let run = testing::run(&f, g, regs, |call, _| panic!("initialize makes no guest call, made {:#x}", call.target));
     run.result.unwrap();
     let g = run.guest;
-    assert_eq!(run.calls.len(), 1);
-    let crc = &run.calls[0];
-    assert_eq!(crc.target, points::GAME_STATE_SIZE_CRC.base);
-    assert_eq!((crc.eax, crc.edi), (Some(STACK - 4), Some(4)));
-    assert_eq!(crc.args, [ARENA_CRC]);
+    assert!(run.calls.is_empty(), "the size checksum is Rust's");
+    // The size word is left where the checksum read it, the register has folded its four bytes
+    // and the table was built for it.
+    assert_eq!(g.u32(STACK - 4).unwrap(), size);
+    let mut crc = 0x1234_5678_u32;
+    for byte in size.to_le_bytes() {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+        }
+    }
+    assert_eq!(g.u32(ARENA_CRC).unwrap(), crc);
+    assert_eq!((g.u8(game_state::CRC_TABLE_READY).unwrap(), g.u32(game_state::CRC_TABLE + 4).unwrap()), (1, 0x7707_3096));
     let globals = ARENA + 0x100;
     assert_eq!(g.u32(GAME).unwrap(), globals);
     assert_eq!(g.u32(ARENA_USED).unwrap(), 0x100 + size);

@@ -24,6 +24,7 @@ use native_render::object_program_gpu::{
     lit_listed, lit_model, lit_overrides, lit_subparts, override_sections, uniform,
 };
 use h1_render::objects::H1Objects;
+use h3_render::world::H3Look;
 use native_render::object_state::EntryStates;
 use native_render::object_streams::{self, StreamData, StreamFormats};
 use scene_extract::layout::object_walk::{Entry, Part as WalkPart};
@@ -1178,7 +1179,7 @@ fn plan_walk(
     }
     let read = crate::native_world_glue::ReadMemory(mem);
     let flags = mem.u32(native_render::skip::STENCIL_OFF_FLAGS).map_err(|_| ObjectWalk::Inputs)?;
-    let stencil_during_draw = flags & 0x00ff_ff00 == 0;
+    let stencil_during_draw = !native_render::skip::fog_bytes_set(flags);
     let in_mode_1 = || in_stencil_mode_1_with(mem, device_state::stencil(mem));
     if !stencil_during_draw {
         // The handler temporarily applies stencil mode 0 and leaves
@@ -2486,7 +2487,7 @@ struct ModelCutouts {
     /// until `resolved` reads it.
     solid: Vec<Option<Arc<Cutout>>>,
     /// The stored Halo 3 shaders by material index.
-    h3: Vec<(usize, h3_tags::shader::Halo3Shader)>,
+    h3: Vec<(usize, H3Look)>,
     /// `solid` with the Halo 3 materials' alpha tests filled in from the
     /// pack of the first level installed when a caster pass asks.
     resolved: std::sync::OnceLock<Vec<Option<Arc<Cutout>>>>,
@@ -2505,8 +2506,8 @@ impl ModelCutouts {
         let Some(pack) = h3_render::objects::level().and_then(|l| l.pack.clone()) else { return &self.solid };
         self.resolved.get_or_init(|| {
             let mut out = self.solid.clone();
-            for (index, shader) in &self.h3 {
-                match h3_render::objects::alpha_cutout(shader, &pack) {
+            for (index, look) in &self.h3 {
+                match h3_render::objects::alpha_cutout(&look.shader, &pack) {
                     Ok(cutout) => out[*index] = cutout.map(Arc::new),
                     Err(why) => logging::gap!(
                         (),
@@ -2533,9 +2534,9 @@ fn caster_cutouts(o: &mut Opened, geo: &RenderModelGeometry) -> ModelCutouts {
         .iter()
         .enumerate()
         .map(|(index, m)| {
-            if let Some(look) = h3_look(&o.lib, m.shader.id) {
+            if let Some(look) = H3Look::read(&o.lib, m.shader.id) {
                 match look {
-                    Ok(look) => h3.push((index, look.shader)),
+                    Ok(look) => h3.push((index, look)),
                     Err(why) => logging::gap!((), "object shadows: {why}; it casts a solid shadow"),
                 }
                 return None;
@@ -2764,7 +2765,7 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
     }
     // A converted Halo 3 level's objects are Halo 3 shaders, drawn by
     // their family; Halo 2's Forge projection is not theirs to borrow.
-    let halo3 = o.map.tags().iter().any(|t| t.group == h3_tags::shader::GROUP);
+    let halo3 = o.map.tags().iter().any(|t| H3Look::is_group(t.group));
     if !halo3 && o.map.header().cache_type == map::CacheType::Multiplayer && o.formats.is_some()
         && !found.iter().flat_map(|materials| materials.values()).any(|m| m.material.layers.iter()
             .any(|l| l.layer == usize::from(native_render::object_program_gpu::HOLOGRAM_LAYER)))
@@ -3301,7 +3302,7 @@ fn load_model_tinted(
         // A stored Halo 3 shader by its group alone (docs/games/h3/materials.md,
         // "Object materials"): drawn by its family's object pass, never
         // read as a `shad`.
-        if let Some(look) = h3_look(&o.lib, m.shader.id) {
+        if let Some(look) = H3Look::read(&o.lib, m.shader.id) {
             match look {
                 Ok(look) => {
                     h3_looks.insert(index as u16, look);
@@ -3454,34 +3455,13 @@ fn load_model_tinted(
     Ok((cpu, cover, geo))
 }
 
-/// Whether `shader` is a stored Halo 3 shader, by its group alone
-/// (`h3_tags::shader::GROUP`).
-pub(crate) fn is_h3_shader(lib: &tags_material::ShaderLibrary, shader: TagId) -> bool {
-    lib.group_of(shader) == Some(h3_tags::shader::GROUP)
-}
-
-/// A stored Halo 3 shader's root; `None` for a tag of another group or one
-/// the metadata does not cover.
-pub(crate) fn h3_root(lib: &tags_material::ShaderLibrary, tag: TagId) -> Option<h3_tags::shader::Halo3Shader> {
-    h3_tags::shader::Halo3Shader::parse(lib.stored_bytes(tag, h3_tags::shader::GROUP, h3_tags::shader::ROOT)?)
-}
-
-/// The look of `shader` when it is a stored Halo 3 shader: an error when its
-/// root does not read; `None` for a shader of another kind.
-pub(crate) fn h3_look(lib: &tags_material::ShaderLibrary, shader: TagId) -> Option<Result<h3_render::world::H3Look, String>> {
-    if !is_h3_shader(lib, shader) {
-        return None;
-    }
-    let tag = shader;
-    Some(h3_root(lib, tag).map(|shader| h3_render::world::H3Look { tag, shader }).ok_or_else(|| format!("halo 3 shader {:#x}: its root does not read", tag.0)))
-}
-
 /// Whether `shader` is a native family's tag: a Halo 1 group's
 /// (`tags_material::Drawn::Halo1`) or a stored Halo 3 shader
-/// ([`is_h3_shader`]). Its parts are the family's, and the item walk never
+/// ([`H3Look::is_group`]). Its parts are the family's, and the item walk never
 /// reads the shader.
 pub(crate) fn is_family(lib: &tags_material::ShaderLibrary, shader: TagId) -> bool {
-    matches!(lib.drawn(shader), Ok(tags_material::Drawn::Halo1 { .. })) || is_h3_shader(lib, shader)
+    matches!(lib.drawn(shader), Ok(tags_material::Drawn::Halo1 { .. }))
+        || lib.group_of(shader).is_some_and(H3Look::is_group)
 }
 
 /// The parts of `geo` whose material has a Halo 1 look (`looks`, by
@@ -3504,7 +3484,7 @@ fn h1_parts(
 pub(crate) fn h3_parts(
     formats: Option<&native_render::object_streams::StreamFormats>,
     geo: &RenderModelGeometry,
-    looks: &HashMap<u16, h3_render::world::H3Look>,
+    looks: &HashMap<u16, H3Look>,
 ) -> Vec<h3_render::objects::PartInput> {
     family_parts(formats, geo, looks, "halo 3", h3_render::objects::vertices, |section, part, look, vertices, indices| {
         h3_render::objects::PartInput { section, part, look, vertices, indices, solar_layer: h3_render::sky_sun::Layer::Static }

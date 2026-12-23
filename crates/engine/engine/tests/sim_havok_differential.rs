@@ -6002,7 +6002,6 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 20] = [
 struct ShellScript {
     /// The iterator's hits: array selector, body index, entity slot.
     hits: std::collections::VecDeque<(u8, u32, u32)>,
-    kept: std::collections::VecDeque<bool>,
     /// What a merge or a broadphase update adds to the overflow pool's first entry.
     bumps: std::collections::VecDeque<u32>,
     /// How many proxies a broadphase query finds, and how many islands a pair update collects.
@@ -6037,10 +6036,9 @@ enum ShellReply {
 impl ShellScript {
     fn new(r: &mut Rng) -> Self {
         let hits = (0..r.below(5)).map(|_| (r.below(2) as u8, r.below(3), r.below(4))).collect();
-        let kept = (0..32).map(|_| r.below(2) == 1).collect();
-        // Sixteen draws once answered the deactivators, which run for real now; they stay so
-        // each seed's later draws are what they were.
-        for _ in 0..16 {
+        // Keep the seed sequence for the remaining answers after the
+        // 32 keep decisions and 16 deactivator decisions.
+        for _ in 0..(32 + 16) {
             let _ = r.below(2);
         }
         let bumps = (0..32).map(|_| if r.below(3) == 0 { 1 + r.below(5) } else { 0 }).collect();
@@ -6048,7 +6046,7 @@ impl ShellScript {
         let collects = (0..16).map(|_| r.below(4)).collect();
         let evicts = (0..16).map(|_| r.below(3) as u8).collect();
         let drops = (0..8).map(|_| r.below(2) == 1).collect();
-        ShellScript { hits, kept, bumps, queries, collects, evicts, drops }
+        ShellScript { hits, bumps, queries, collects, evicts, drops }
     }
 
     /// The answer for `callee`, whose first stack argument or `ecx` is `it`.
@@ -6661,11 +6659,24 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
     }
 }
 
+/// Compare live RAM in bulk. Only locate a byte individually on failure.
+/// The lifted and native frames may use different scratch below the return.
+fn assert_live_ram(lifted: &[u8], model: &[u8], why: &str) {
+    assert_eq!(lifted.len(), model.len(), "{why}: RAM size");
+    let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+    for range in [0..dead.start, dead.end..lifted.len()] {
+        if lifted[range.clone()] != model[range.clone()] {
+            let at = range.into_iter().find(|&i| lifted[i] != model[i]).unwrap();
+            panic!("{why}: first different byte at {at:#x}: lifted {:#x}, model {:#x}", lifted[at], model[at]);
+        }
+    }
+}
+
 fn sh_word(bytes: &[u8], at: u32) -> u32 {
     u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap())
 }
 
-fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, eax: u32, args: [u32; 3], bytes: &[u8], mxcsr: u32) -> ShellCall {
+fn sh_call(callee: ShellCallee, target: u32, ecx: u32, eax: u32, args: [u32; 3], mxcsr: u32) -> ShellCall {
     let (mut call, [a0, a1, a2]) = (ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr }, args);
     match callee {
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
@@ -6708,8 +6719,8 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
-        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
-        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
+        let ecx = cpu.gpr[1];
+        log.push(sh_call(callee, target, ecx, cpu.gpr[0], args, cpu.mxcsr));
         let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
@@ -6730,8 +6741,8 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
                 }
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
-                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
-                log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, mx));
+                let ecx = want.ecx.unwrap_or(0);
+                log.push(sh_call(want.callee, want.target, ecx, want.eax.unwrap_or(0), args, mx));
                 let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }
@@ -6784,7 +6795,7 @@ fn havok_shell_matches_lifted() {
     let (mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0);
     let (mut evicted, mut torn, mut remade) = (0, 0, 0);
     SH_REPORTS.with(|n| n.set(0));
-    for seed in 0..512u64 {
+    for seed in 0..640u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
         sh_world(&mut r, &mut mem);
@@ -6801,18 +6812,14 @@ fn havok_shell_matches_lifted() {
         let timers = |bytes: &[u8]| (0..3).map(|b| sh_word(bytes, SH_BODIES + 0x100 * b + 0x34)).collect::<Vec<_>>();
         let timers_before = timers(&mem.bytes);
 
-        let (model_log, model_mxcsr, mut model_bytes) = sh_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (model_log, model_mxcsr, model_bytes) = sh_model(mem.bytes.clone(), script.clone(), mxcsr);
         let (lifted_log, lifted_mxcsr) = sh_lifted(&mut code, &mut mem, script, mxcsr);
         sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
         stepped += usize::from(lifted_log.iter().any(|c| c.target == 0x0032_12c5));
         moved += usize::from(mem.bytes[motions] != motions_before[..]);
         tested += usize::from(timers(&mem.bytes) != timers_before);
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
 
         walked += lifted_log.iter().filter(|c| c.target == 0x001c_4a20).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
@@ -6844,7 +6851,7 @@ fn havok_shell_matches_lifted() {
     // an object leaves its island at its first removal, so the entries that count are the distinct
     // objects among the first `n`: 0, 1, 1.75, 2.73 and 0, 1.1 on average. Two thirds of the objects
     // start in an island. A world is present in 15 of 16 seeds:
-    // 512 * 15/16 * 1.1 * 2/3 * 1/2 * 3/4 = 132 expected, with a spread near 12; the bound is half of that.
+    // 640 * 15/16 * 1.1 * 2/3 * 1/2 * 3/4 = 165 expected.
     assert!(
         walked > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && removed > 64 && grown > 8 && heard > 32 && flagged > 8,
         "{flagged} flagged by a changed overflow use, {walked} syncs, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners, {removed} removals, {grown} array growths, {heard} deactivation listeners"
@@ -6990,8 +6997,8 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
         let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
-        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
-        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
+        let ecx = cpu.gpr[1];
+        log.push(sh_call(callee, target, ecx, cpu.gpr[0], args, cpu.mxcsr));
         let reply = script.shell.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
@@ -7036,7 +7043,7 @@ fn br_handle(port: &mut guest_layout::FlatMemory, script: &mut BracketScript, lo
             let callee = br_pressure(call.callee).unwrap();
             let args = [call.args.first().copied().unwrap_or(0), call.args.get(1).copied().unwrap_or(0), call.args.get(2).copied().unwrap_or(0)];
             let ecx = call.ecx.unwrap_or(0);
-            log.push(sh_call(callee, call.target, ecx, 0, call.eax.unwrap_or(0), args, &port.bytes, *mx));
+            log.push(sh_call(callee, call.target, ecx, call.eax.unwrap_or(0), args, *mx));
             let reply = script.shell.reply(callee, ecx, args);
             sh_apply(&mut port.bytes, reply)
         }
@@ -7052,8 +7059,8 @@ fn br_handle(port: &mut guest_layout::FlatMemory, script: &mut BracketScript, lo
             }
             let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
             let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
-            let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
-            log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, *mx));
+            let ecx = want.ecx.unwrap_or(0);
+            log.push(sh_call(want.callee, want.target, ecx, want.eax.unwrap_or(0), args, *mx));
             let reply = script.shell.reply(want.callee, ecx, args);
             sh_apply(&mut port.bytes, reply)
         }
@@ -7093,15 +7100,11 @@ fn havok_bracket_matches_lifted() {
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
-        let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr, seed);
+        let (model_log, model_mxcsr, model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr, seed);
         let (lifted_log, lifted_mxcsr) = br_lifted(&mut code, &mut mem, script, mxcsr);
         sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
 
         released += lifted_log.iter().filter(|c| c.target == 0x001c_f9f0).count();
         overflowed += lifted_log.iter().filter(|c| c.target == 0x0027_8f00).count();
@@ -7271,8 +7274,8 @@ fn td_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Tear
         let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
-        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
-        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
+        let ecx = cpu.gpr[1];
+        log.push(sh_call(callee, target, ecx, cpu.gpr[0], args, cpu.mxcsr));
         let reply = script.bracket.shell.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
@@ -7301,7 +7304,7 @@ fn td_model(bytes: Vec<u8>, mut script: TeardownScript, mxcsr: u32) -> (Vec<Shel
                     }
                     TdCallee::Destroy => {
                         let ecx = call.ecx.unwrap_or(0);
-                        log.push(sh_call(ShellCallee::Destroy, call.target, ecx, 0, 0, [a(0), 0, 0], &port.bytes, mx));
+                        log.push(sh_call(ShellCallee::Destroy, call.target, ecx, 0, [a(0), 0, 0], mx));
                         let reply = script.bracket.shell.reply(ShellCallee::Destroy, ecx, [a(0), 0, 0]);
                         eax = sh_apply(&mut port.bytes, reply);
                     }
@@ -7341,15 +7344,11 @@ fn havok_teardown_matches_lifted() {
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
-        let (model_log, model_mxcsr, mut model_bytes) = td_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (model_log, model_mxcsr, model_bytes) = td_model(mem.bytes.clone(), script.clone(), mxcsr);
         let (lifted_log, lifted_mxcsr) = td_lifted(&mut code, &mut mem, script, mxcsr);
         sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
 
         left += lifted_log.iter().filter(|c| c.target == 0x0030_f800).count();
         detached += lifted_log.iter().filter(|c| c.target == 0x0030_c3e0).count();
@@ -7470,8 +7469,8 @@ fn rb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
-        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
-        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
+        let ecx = cpu.gpr[1];
+        log.push(sh_call(callee, target, ecx, cpu.gpr[0], args, cpu.mxcsr));
         let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
@@ -7488,8 +7487,8 @@ fn rb_model(bytes: Vec<u8>, mut script: ShellScript) -> (Vec<ShellCall>, Vec<u8>
             ShellNext::Call(want) => {
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
-                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
-                log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, 0));
+                let ecx = want.ecx.unwrap_or(0);
+                log.push(sh_call(want.callee, want.target, ecx, want.eax.unwrap_or(0), args, 0));
                 let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }
@@ -7517,14 +7516,10 @@ fn havok_rebuild_matches_lifted() {
         let why = format!("seed {seed}");
         let before = sh_word(&mem.bytes, RB_WORLD + 0xc);
 
-        let (model_log, mut model_bytes) = rb_model(mem.bytes.clone(), script.clone());
+        let (model_log, model_bytes) = rb_model(mem.bytes.clone(), script.clone());
         let lifted_log = rb_lifted(&mut code, &mut mem, script);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
 
         let after = sh_word(&mem.bytes, RB_WORLD + 0xc);
         deactivated += before.saturating_sub(after) as usize;
@@ -7544,7 +7539,6 @@ const SP_BASE: u32 = 0x007a_0000;
 const SP_WORLD: u32 = SP_BASE;
 const SP_ISLAND_ARRAY: u32 = SP_BASE + 0x100;
 const SP_LIFO: u32 = SP_BASE + 0x200;
-const SP_HEAP_WORD: u32 = SP_BASE + 0x10;
 /// The island's table (slot 0 the destructor, 2 the join, 3 the leave), the
 /// body's (slot 5), the constraint's (slot 6), the pair's (slot 10) and the
 /// LIFO object's (slots 0, 1, 4, 5, 9, 10).
@@ -7565,8 +7559,6 @@ const SP_DUMMY_ISLAND: u32 = SP_BASE + 0x7000;
 const SP_DUMMY_ENTITY: u32 = SP_BASE + 0x7100;
 const SP_LIFO_HEAP: u32 = SP_BASE + 0x10000;
 const SP_HEAP: u32 = SP_BASE + 0x20000;
-/// Where the model runs a callee that is not stubbed: inside the dead stack, clear of its block.
-const SP_NESTED: u32 = STACK - 0x200;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SpKind {
@@ -7590,99 +7582,48 @@ const SP_STUBS: [(u32, SpKind, u32, u32); 7] = [
     (SH_DESTRUCTOR, SpKind::Destroy, 1, 4),
 ];
 
-/// The callees that run lifted on both sides (logged at their entry): none. The array constructors
-/// and destructors `0x30d870`, `0x30d900`, the regrowths `0x2d9160`, `0x2d91d0`, the pair collector
-/// `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` are the model's own, and run lifted
-/// on the other side with only the LIFO's virtuals logged: entry, stack arguments.
-const SP_REAL: [(u32, u32); 0] = [];
-
 /// The stub's entry for a kind.
 fn sp_stub(kind: SpKind) -> u32 {
     SP_STUBS.iter().find(|s| s.1 == kind).unwrap().0
 }
 
-/// What the stubs answer, drawn once per case.
-#[derive(Clone)]
-#[allow(dead_code)]
-struct SpScript {
-    picks: std::collections::VecDeque<u32>,
-    counts: Vec<u32>,
-}
-
-struct Sp<'a> {
-    code: &'a mut lifted::Original,
+struct Sp {
     mem: FlatMemory,
-    script: SpScript,
+    heap: u32,
     log: Vec<ShellCall>,
 }
 
-impl Sp<'_> {
+impl Sp {
     fn word(&self, at: u32) -> u32 {
         sh_word(&self.mem.bytes, at)
     }
 
-    fn put(&mut self, at: u32, v: u32) {
-        word(&mut self.mem, at, v);
-    }
-
     fn bump(&mut self, bytes: u32) -> u32 {
-        let at = self.word(SP_HEAP_WORD);
-        self.put(SP_HEAP_WORD, at + ((bytes + 15) & !15));
+        let at = self.heap;
+        self.heap += (bytes + 15) & !15;
         at
     }
 
-    fn note(&mut self, target: u32, ecx: u32, args: [u32; 3]) {
+    /// Log the call and answer it with the same stub on both sides.
+    fn stub(&mut self, target: u32, kind: SpKind, ecx: u32, args: [u32; 3]) -> u32 {
         self.log.push(ShellCall { target, ecx: sh_norm(ecx), edi: 0, esi: 0, edx: 0, eax: 0, a0: sh_norm(args[0]), a1: sh_norm(args[1]), a2: sh_norm(args[2]), mxcsr: 0 });
-    }
-
-    /// A stub's effect; the value is `eax`.
-    fn stub(&mut self, kind: SpKind, _ecx: u32, args: [u32; 3]) -> u32 {
         match kind {
             SpKind::Take | SpKind::Alloc | SpKind::Block => self.bump(args[0]),
             _ => 0xdead_beef,
         }
     }
-
-    /// Run `cpu` until it returns to `EXIT`, answering the stubs and logging the lifted entries.
-    /// `first` skips the stop check on the first instruction (the cpu starts at a logged entry).
-    fn run(&mut self, cpu: &mut Cpu, mut first: bool) {
-        loop {
-            let skip = std::cell::Cell::new(first);
-            let stop = |c: &Cpu| c.eip == EXIT || SP_STUBS.iter().any(|s| s.0 == c.eip) || SP_REAL.iter().any(|s| s.0 == c.eip);
-            lifted::code::run_until(self.code, cpu, &mut self.mem, 5_000_000, |c| !skip.replace(false) && stop(c)).unwrap_or_else(|e| panic!("the lifted split: {e}"));
-            first = false;
-            if cpu.eip == EXIT {
-                return;
-            }
-            let sp = cpu.gpr[4];
-            let arg = |s: &Sp<'_>, i: u32, count: u32| if i < count { s.word(sp + 4 + 4 * i) } else { 0 };
-            if let Some(&(target, kind, count, pop)) = SP_STUBS.iter().find(|s| s.0 == cpu.eip) {
-                let args = [arg(self, 0, count), arg(self, 1, count), arg(self, 2, count)];
-                self.note(target, cpu.gpr[1], args);
-                cpu.gpr[0] = self.stub(kind, cpu.gpr[1], args);
-                cpu.eip = self.word(sp);
-                cpu.gpr[4] = sp + 4 + pop;
-            } else {
-                let &(target, count) = SP_REAL.iter().find(|s| s.0 == cpu.eip).unwrap();
-                let args = [arg(self, 0, count), arg(self, 1, count), arg(self, 2, count)];
-                self.note(target, cpu.gpr[1], args);
-                first = true;
-            }
-        }
-    }
 }
 
 /// Seeded islands with entities, constraints, pairs and records, the tables and the LIFO object
-/// the callees read; the entity counts of the islands.
-fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
+/// the callees read.
+fn sp_world(r: &mut Rng, mem: &mut FlatMemory) {
     let islands = 1 + r.below(3);
     word(mem, shell::WORLD, SP_WORLD);
     word(mem, SP_WORLD + 8, SP_ISLAND_ARRAY);
     word(mem, SP_WORLD + 0xc, islands);
     word(mem, SP_WORLD + 0x10, islands + 2 * r.below(2));
     // The tables the islands, bodies, constraints, pairs and the LIFO object call through.
-    let stub = |kind: SpKind| SP_STUBS.iter().find(|s| s.1 == kind).unwrap().0;
-    word(mem, SP_TABLE, stub(SpKind::Destroy));
+    word(mem, SP_TABLE, sp_stub(SpKind::Destroy));
     // The islands' join and leave are the model's own and run lifted on the other side.
     word(mem, SP_TABLE + 8, 0x0031_5f60);
     word(mem, SP_TABLE + 0xc, 0x0031_5fb0);
@@ -7692,18 +7633,18 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
     let classes = [0x0031_bd90u32, 0x0031_41f0, 0x0031_3c90, 0x0031_49b0, 0x0031_3520, 0x0031_4dd0, 0x0031_2b30];
     word(mem, SP_PAIR_TABLE + 0x28, classes[r.below(7) as usize]);
     for (slot, kind) in [(0, SpKind::Alloc), (4, SpKind::Free), (0x10, SpKind::Take), (0x14, SpKind::StorageGrow), (0x24, SpKind::Block), (0x28, SpKind::Release)] {
-        word(mem, SP_LIFO_TABLE + slot, stub(kind));
+        word(mem, SP_LIFO_TABLE + slot, sp_stub(kind));
     }
     word(mem, 0x0048_0118, SP_LIFO);
     word(mem, SP_LIFO, SP_LIFO_TABLE);
     word(mem, SP_LIFO + 8, SP_LIFO_HEAP);
     word(mem, SP_LIFO + 0xc, [0x8000u32, 0x40][r.below(2) as usize]);
     word(mem, SP_LIFO + 0x14, [0u32, 0x1234][r.below(2) as usize]);
-    word(mem, SP_HEAP_WORD, SP_HEAP);
-    // An island the array does not hold, whose index is -1: an entity of it is unplaced.
+    // A pair can have two unplaced endpoints. Its second island still
+    // receives the pair and must answer the join virtual.
+    word(mem, SP_DUMMY_ISLAND, SP_TABLE);
     word(mem, SP_DUMMY_ISLAND + 0x24, u32::MAX);
     word(mem, SP_DUMMY_ENTITY + 0x44, SP_DUMMY_ISLAND);
-    let mut counts = Vec::new();
     for i in 0..islands {
         let island = SP_ISLANDS + 0x100 * i;
         word(mem, SP_ISLAND_ARRAY + 4 * i, island);
@@ -7719,7 +7660,6 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
         word(mem, island + 0x3c, array);
         word(mem, island + 0x40, count);
         word(mem, island + 0x44, count | [0, 0x8000_0000][r.below(2) as usize]);
-        counts.push(count);
         for e in 0..count {
             let entity = SP_ENTITIES + 0x80 * (6 * i + e);
             let body = SP_BODIES + 0x20 * (6 * i + e);
@@ -7767,23 +7707,33 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
             }
         }
     }
-    counts
 }
 
 /// The lifted split, every callee below the stubbed set run for real.
-fn sp_lifted(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (Vec<ShellCall>, Vec<u8>) {
-    let mut sp = Sp { code, mem, script, log: Vec::new() };
+fn sp_lifted(code: &mut lifted::Original, mem: FlatMemory) -> (Vec<ShellCall>, Vec<u8>) {
+    let mut sp = Sp { mem, heap: SP_HEAP, log: Vec::new() };
     word(&mut sp.mem, STACK, EXIT);
     let mut cpu = Cpu { gpr: [0, SP_WORLD, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: 0x0030_e720, mxcsr: 0, ..Cpu::default() };
     cpu.x87.control = 0x027f;
-    sp.run(&mut cpu, false);
-    (sp.log, sp.mem.bytes)
+    loop {
+        let stop = |c: &Cpu| c.eip == EXIT || SP_STUBS.iter().any(|s| s.0 == c.eip);
+        lifted::code::run_until(code, &mut cpu, &mut sp.mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted split: {e}"));
+        if cpu.eip == EXIT {
+            return (sp.log, sp.mem.bytes);
+        }
+        let &(target, kind, count, pop) = SP_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
+        let stack = cpu.gpr[4];
+        let arg = |i: u32| if i < count { sp.word(stack + 4 + 4 * i) } else { 0 };
+        let args = [arg(0), arg(1), arg(2)];
+        cpu.gpr[0] = sp.stub(target, kind, cpu.gpr[1], args);
+        cpu.eip = sp.word(stack);
+        cpu.gpr[4] = stack + 4 + pop;
+    }
 }
 
-/// The model's split: its stubbed calls answered like the lifted side's, its lifted callees run
-/// from their entry on the same memory.
-fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (Vec<ShellCall>, Vec<u8>) {
-    let mut sp = Sp { code, mem, script, log: Vec::new() };
+/// The model implements the split and makes only the stubbed calls.
+fn sp_model(mem: FlatMemory) -> (Vec<ShellCall>, Vec<u8>) {
+    let mut sp = Sp { mem, heap: SP_HEAP, log: Vec::new() };
     let (mut split, mut eax) = (Split::new(SH_BLOCK, SP_WORLD), 0);
     loop {
         // The model works on the harness's RAM, lent for the step.
@@ -7797,21 +7747,9 @@ fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (
         let arg = |i: usize| want.args.get(i).copied().unwrap_or(0);
         let args = [arg(0), arg(1), arg(2)];
         let ecx = want.ecx.unwrap_or(0);
-        if let Some(&(target, kind, _, _)) = SP_STUBS.iter().find(|s| s.0 == want.target) {
-            sp.note(target, ecx, args);
-            eax = sp.stub(kind, ecx, args);
-        } else {
-            let &(target, _) = SP_REAL.iter().find(|s| s.0 == want.target).unwrap_or_else(|| panic!("the model called {:#x}", want.target));
-            sp.note(target, ecx, args);
-            word(&mut sp.mem, SP_NESTED, EXIT);
-            for (i, a) in want.args.iter().enumerate() {
-                word(&mut sp.mem, SP_NESTED + 4 + 4 * i as u32, *a);
-            }
-            let mut cpu = Cpu { gpr: [0, ecx, 0, 0x1111, SP_NESTED, 0x2222, 0x3333, 0x4444], eip: target, mxcsr: 0, ..Cpu::default() };
-            cpu.x87.control = 0x027f;
-            sp.run(&mut cpu, true);
-            eax = cpu.gpr[0];
-        }
+        let &(target, kind, _, _) = SP_STUBS.iter().find(|s| s.0 == want.target)
+            .unwrap_or_else(|| panic!("the model called {:#x}", want.target));
+        eax = sp.stub(target, kind, ecx, args);
     }
 }
 
@@ -7831,21 +7769,13 @@ fn havok_split_matches_lifted() {
     for seed in 0..256u64 {
         let mut r = Rng(0x0030_e720_0000 + seed);
         let mut mem = base.clone();
-        let counts = sp_world(&mut r, &mut mem);
-        let script = SpScript {
-            picks: (0..512).map(|_| r.u32() >> 4).collect(),
-            counts,
-        };
+        sp_world(&mut r, &mut mem);
         let why = format!("seed {seed}");
 
-        let (model_log, mut model_bytes) = sp_model(&mut code, mem.clone(), script.clone());
-        let (lifted_log, mut lifted_bytes) = sp_lifted(&mut code, mem, script);
+        let (model_log, model_bytes) = sp_model(mem.clone());
+        let (lifted_log, lifted_bytes) = sp_lifted(&mut code, mem);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        lifted_bytes[dead].fill(0);
-        let at = lifted_bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&lifted_bytes, &model_bytes, &why);
 
         created += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::Take) && c.a1 == 0x2d).count();
         grouped += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::Alloc)).count();
@@ -8206,14 +8136,10 @@ fn havok_level_body_matches_lifted() {
         let script = LbScript::new(&mut r);
         let why = format!("seed {seed}");
 
-        let (model_log, mut model_bytes) = lb_model(mem.bytes.clone(), script.clone());
+        let (model_log, model_bytes) = lb_model(mem.bytes.clone(), script.clone());
         let lifted_log = lb_lifted(&mut code, &mut mem, script);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
 
         let count = |callee: LbCallee| lifted_log.iter().filter(|c| c.callee == callee as u8).count();
         accepted += count(LbCallee::Accept);
@@ -8314,8 +8240,9 @@ fn wb_log(callee: WbCallee, target: u32, ecx: u32, mut args: Vec<u32>, bytes: &[
     wb_norm(callee, &mut args);
     let ecx = if wb_this(callee) { ecx } else { 0 };
     let snap = match callee {
-        // The world's config, `0xa8` bytes.
-        WbCallee::WorldCtor => bytes[args[0] as usize..args[0] as usize + 0xa8].to_vec(),
+        // The config occupies the remainder of the local frame. The saved
+        // EBP at STACK - 4 and the return address belong to the caller.
+        WbCallee::WorldCtor => bytes[args[0] as usize..(STACK - 4) as usize].to_vec(),
         // The box's eight floats, `locals + 0x30` of the shape info at `locals + 0x10`.
         WbCallee::ShapeNew => bytes[args[0] as usize + 0x20..args[0] as usize + 0x40].to_vec(),
         _ => Vec::new(),
@@ -8491,14 +8418,10 @@ fn havok_world_build_matches_lifted() {
         let script = WbScript { seed: 0x0027_84c0 + seed, bump: WB_HEAP };
         let why = format!("seed {seed}");
 
-        let (model_log, mut model_bytes) = wb_model(mem.bytes.clone(), script.clone());
+        let (model_log, model_bytes) = wb_model(mem.bytes.clone(), script.clone());
         let lifted_log = wb_lifted(&mut code, &mut mem, script, &stubs);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
         for call in &lifted_log {
             *seen.entry(format!("{:?}", call.callee)).or_default() += 1;
         }
@@ -8741,14 +8664,10 @@ fn havok_world_rebuild_matches_lifted() {
         let active = mem.bytes[0x0047_f05b as usize];
         let borrowed = sh_word(&mem.bytes, sim_havok::layout::BORROWED_POOL);
 
-        let (model_log, mut model_bytes) = rw_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (model_log, model_bytes) = rw_model(mem.bytes.clone(), script.clone(), mxcsr);
         let lifted_log = rw_lifted(&mut code, &mut mem, script, mxcsr);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
 
         shrunk += lifted_log.iter().filter(|c| c.target == 0x001c_51c0).count();
         objects += lifted_log.iter().filter(|c| c.target == 0x001c_35f0).count();
@@ -8955,15 +8874,11 @@ fn havok_evict_matches_lifted() {
         let args: EvArgs = (r.below(4), r.below(2) == 1, r.below(2) == 1, r.below(2) == 1, third);
         let why = format!("seed {seed}, round {} last {} step {} recent {} third {:#x}", args.0, args.1, args.2, args.3, args.4);
 
-        let (model_log, model_went, mut model_bytes) = ev_model(mem.bytes.clone(), EvScript(Rng(0x0001_c404 + seed)), args);
+        let (model_log, model_went, model_bytes) = ev_model(mem.bytes.clone(), EvScript(Rng(0x0001_c404 + seed)), args);
         let (lifted_log, lifted_went) = ev_lifted(&mut code, &mut mem, EvScript(Rng(0x0001_c404 + seed)), args);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
         assert_eq!(model_went, lifted_went, "{why}: al");
-        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
-        model_bytes[dead.clone()].fill(0);
-        mem.bytes[dead].fill(0);
-        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
-        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        assert_live_ram(&mem.bytes, &model_bytes, &why);
         for call in &lifted_log {
             *seen.entry(call.target).or_default() += 1;
         }

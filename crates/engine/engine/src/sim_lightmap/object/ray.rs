@@ -4,6 +4,7 @@
 //! `0x0016e1b0`, the triangle test `0x0011e800` and its axis pick
 //! `0x00120850`.
 use super::model_hit::model_hit;
+use crate::sim_lightmap::hit as field;
 use super::{Collide, NONE, Run, push_args, ret, trace};
 use crate::sim_native::Memory;
 use runtime::GuestFault;
@@ -82,10 +83,10 @@ pub fn ray<M: Memory, J: Collide<M>>(
             let definition = r.tag(r.u32(body)?)?;
             let passes = r.u8(body.wrapping_add(0xaa))? == 6 && r.u16(definition.wrapping_add(0xc0))? != 2;
             if !passes {
-                if r.model_lighting(other, hit.wrapping_add(0xc), hit.wrapping_add(0x10))? {
+                if r.model_lighting(other, hit.wrapping_add(field::RENDER_MODEL), hit.wrapping_add(field::COLLISION_MODEL))? {
                     // `0x0014b0f2`: the model's hit, its AL the result;
                     // unresolved, the restart test at `0x0014b097`.
-                    let render = r.u32(hit.wrapping_add(0xc))?;
+                    let render = r.u32(hit.wrapping_add(field::RENDER_MODEL))?;
                     let at = entry.wrapping_sub(0x80);
                     push_args(r, at, ret::MODEL_HIT, &[record, render, hit])?;
                     let resolved = model_hit(r, at, record, render, hit)?;
@@ -184,7 +185,7 @@ pub(super) fn structure_hit_on<M: Memory, J: Collide<M>>(
     match arm {
         WideArm::Retail => {}
         WideArm::Unresolved => {
-            r.set_u32(hit.wrapping_add(0x18), 0)?;
+            r.set_u32(hit.wrapping_add(field::SURFACE), 0)?;
             return Ok(false);
         }
         WideArm::Hit { hit: wide, owner, lit } => return wide_hit(r, f, record, hit, kind, instance, &wide, owner, &lit),
@@ -198,7 +199,7 @@ pub(super) fn structure_hit_on<M: Memory, J: Collide<M>>(
         // section that is not resident does. Not retail, where a
         // structure hit always names a run.
         1 if run == NONE => {
-            r.set_u32(hit.wrapping_add(0x18), 0)?;
+            r.set_u32(hit.wrapping_add(field::SURFACE), 0)?;
             return Ok(false);
         }
         1 => {
@@ -232,7 +233,7 @@ pub(super) fn structure_hit_on<M: Memory, J: Collide<M>>(
     }
     let runs = r.u32(at(0x18))?;
     let section = r.u32(at(0x14))?;
-    r.set_u32(hit.wrapping_add(0x18), 0)?;
+    r.set_u32(hit.wrapping_add(field::SURFACE), 0)?;
     let (cluster, count) = if runs == 0 {
         (-1, 0)
     } else {
@@ -285,25 +286,25 @@ pub(super) fn structure_hit_on<M: Memory, J: Collide<M>>(
                 let q = r.vec3(at(0x38))?;
                 let v = [r.vec3(at(0x44))?, r.vec3(at(0x50))?, r.vec3(at(0x5c))?];
                 if let Some((towards_v1, towards_v2)) = inside(r, q, v)? {
-                    r.set_u32(hit.wrapping_add(0x30), towards_v1)?;
-                    r.set_u32(hit.wrapping_add(0x34), towards_v2)?;
+                    r.set_u32(hit.wrapping_add(field::TOWARDS_V1), towards_v1)?;
+                    r.set_u32(hit.wrapping_add(field::TOWARDS_V2), towards_v2)?;
                     let offset = r.u32(at(0x2c))?;
-                    r.set_u32(hit.wrapping_add(0x24), offset)?;
+                    r.set_u32(hit.wrapping_add(field::FIRST_INDEX), offset)?;
                     let word = u32::from(r.u16(entry8.wrapping_add(2))?);
-                    r.set_u32(hit.wrapping_add(0x28), word)?;
+                    r.set_u32(hit.wrapping_add(field::TRIANGLE), word)?;
                     trace::query(|q| {
                         if let Some(s) = q.structure.as_mut() {
                             s.triangle = Some(word);
                         }
                     });
                     let part = r.u32(at(0x34))?;
-                    r.set_u32(hit.wrapping_add(0x20), part)?;
+                    r.set_u32(hit.wrapping_add(field::PART), part)?;
                     let zero = r.u32(at(0x30))?;
-                    r.set_u32(hit.wrapping_add(0x18), zero)?;
+                    r.set_u32(hit.wrapping_add(field::SURFACE), zero)?;
                     let head = r.i16(runs)?;
-                    r.set_u32(hit, head)?;
+                    r.set_u32(hit.wrapping_add(field::CLUSTER), head)?;
                     let instance = r.u32(record.wrapping_add(0x3c))?;
-                    r.set_u32(hit.wrapping_add(4), instance)?;
+                    r.set_u32(hit.wrapping_add(field::INSTANCE), instance)?;
                     r.set_u8(at(0x13), 1)?;
                     return Ok(true);
                 }
@@ -408,7 +409,7 @@ fn wide_hit<M: Memory, J: Collide<M>>(
     let bsp = r.u32(super::BSP)?;
     let plane = wide.plane;
     r.set_u32(at(0x24), plane.get())?;
-    r.set_u32(hit.wrapping_add(0x18), 0)?;
+    r.set_u32(hit.wrapping_add(field::SURFACE), 0)?;
     let Some((run, entries)) = lit.run(owner, wide.leaf) else {
         return Ok(logging::gap!(
             false,
@@ -467,23 +468,23 @@ fn wide_hit<M: Memory, J: Collide<M>>(
         let q = r.vec3(at(0x38))?;
         let v = [r.vec3(at(0x44))?, r.vec3(at(0x50))?, r.vec3(at(0x5c))?];
         if let Some((towards_v1, towards_v2)) = inside(r, q, v)? {
-            r.set_u32(hit.wrapping_add(0x30), towards_v1)?;
-            r.set_u32(hit.wrapping_add(0x34), towards_v2)?;
+            r.set_u32(hit.wrapping_add(field::TOWARDS_V1), towards_v1)?;
+            r.set_u32(hit.wrapping_add(field::TOWARDS_V2), towards_v2)?;
             let offset = r.u32(at(0x2c))?;
-            r.set_u32(hit.wrapping_add(0x24), offset)?;
-            r.set_u32(hit.wrapping_add(0x28), e.triangle)?;
+            r.set_u32(hit.wrapping_add(field::FIRST_INDEX), offset)?;
+            r.set_u32(hit.wrapping_add(field::TRIANGLE), e.triangle)?;
             trace::query(|q| {
                 if let Some(s) = q.structure.as_mut() {
                     s.triangle = Some(e.triangle);
                 }
             });
             let part = r.u32(at(0x34))?;
-            r.set_u32(hit.wrapping_add(0x20), part)?;
+            r.set_u32(hit.wrapping_add(field::PART), part)?;
             let zero = r.u32(at(0x30))?;
-            r.set_u32(hit.wrapping_add(0x18), zero)?;
-            r.set_u32(hit, run.cluster.get())?;
+            r.set_u32(hit.wrapping_add(field::SURFACE), zero)?;
+            r.set_u32(hit.wrapping_add(field::CLUSTER), run.cluster.get())?;
             let instance = r.u32(record.wrapping_add(0x3c))?;
-            r.set_u32(hit.wrapping_add(4), instance)?;
+            r.set_u32(hit.wrapping_add(field::INSTANCE), instance)?;
             r.set_u8(at(0x13), 1)?;
             return Ok(true);
         }

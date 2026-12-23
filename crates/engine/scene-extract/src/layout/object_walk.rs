@@ -423,7 +423,7 @@ fn entries_at(mem: &dyn GuestRead, list: u32, base: u32, count: u32) -> Option<(
         // An unknown owner could be another part of a recognized object.
         // Refuse the walk before classifying any object as complete.
         let packed = word(mem, item, 0xc)?;
-        let record = (packed >> 8) as u16;
+        let record = crate::layout::skip::GeometryItem::decode(packed)?.record;
         if u32::from(record) >= record_count {
             return None;
         }

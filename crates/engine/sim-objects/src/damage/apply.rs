@@ -48,19 +48,32 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::{
+    Hlmt, HlmtNewDamageInfoDamageSections as Section, HlmtNewDamageInfo as Information, HlmtTargets, Jpt, Obje,
+};
 
-use super::guest::{MODE_SILENT, ONE, SMALL, ZERO};
+use super::guest::{MODE_SILENT, IMAGE_ONE, IMAGE_EPSILON, IMAGE_ZERO};
 #[cfg(test)]
 use super::guest::GuestMem;
+use super::instance::{flag, frame as instance_frame};
+use super::record::{BLOCK_OFFSET, DamageRecord, MATERIALS, MaterialRow, MaterialTable};
 use super::report_build::{self, REPORT_BYTES, ReportHost};
 use super::scale::{self, ScaleHost};
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
 
 /// The retail frame, from `f` to the return address.
 pub const FRAME_BYTES: u32 = 0x15c;
 /// Where the call's own frame lies below `f` for a child (four argument
 /// words and the return address, then the callee's frame).
 pub const CHILD_FRAME_DELTA: u32 = 0x170;
+/// How far below `f` the frame's callees enter: the four argument words,
+/// the return address and the callee's saved registers.
+const CALL_DEPTH: u32 = 0x20;
+/// Where `daaa0` enters below `f`: its six argument words and the return
+/// address.
+const SECTION_EFFECT_DEPTH: u32 = 0x1c;
 /// The frame's pieces, from `f`.
 pub mod local {
     pub const AMOUNT: u32 = 0x00;
@@ -74,8 +87,10 @@ const MARKER_DIRECTION: u32 = 0x3c;
 const MARKER_POSITION: u32 = 0x60;
 /// The size of a child's frame.
 const CHILD_FRAME_BYTES: u32 = 0x34;
-/// The effect table.
-const EFFECT_TABLE: u32 = 0x004e_034c;
+/// The body flags bit 26 a child needs for the damage to pass to it.
+const TAKES_PARENT_DAMAGE: u32 = 1 << 26;
+/// The damage flags bit 7 a child must not have.
+const DAMAGE_PASSES_BLOCKED: u16 = 1 << 7;
 
 /// The calls the pass makes beside `d9b60` and `d9490`.
 pub trait ApplyHost: ScaleHost + ReportHost {
@@ -121,30 +136,31 @@ pub trait ApplyHost: ScaleHost + ReportHost {
 /// The section flag a head carries: `headshotable` (bit 7 of the section's
 /// flags byte at `+4`, `tag-defs-data/defs/hlmt.txt`).
 const SECTION_HEADSHOTABLE: u8 = 0x80;
-/// A damage section's size in the information (`0x38` bytes, its size at `+8`).
-const SECTION_BYTES: u32 = 0x38;
+/// The section's flags as the byte its headshotable bit is in.
+const SECTION_FLAG_BYTE: Off<u8> = Off::new(4);
 
 /// Whether the information's section `word` is a head.
 fn headshotable<H: ApplyHost + ?Sized>(h: &H, info: u32, word: u32) -> bool {
-    let at = h.read_u32(info.wrapping_add(0xc0)).wrapping_add(word.wrapping_mul(SECTION_BYTES));
-    h.read_u8(at.wrapping_add(4)) & SECTION_HEADSHOTABLE != 0
+    let at = h.field(info, Information::DAMAGE_SECTIONS).wrapping_add(word.wrapping_mul(Section::SIZE));
+    h.field(at, SECTION_FLAG_BYTE) & SECTION_HEADSHOTABLE != 0
 }
 
 /// The section a blocked headshot lands on: the first section a link names
 /// that is not a head, else the first section of the information with a
 /// size that is not a head. `None` when every section is a head.
 fn body_section<H: ApplyHost + ?Sized>(h: &H, info: u32, def2: u32, links: &[Link]) -> Option<u32> {
-    let count = h.read_u32(info.wrapping_add(0xbc)) as i32;
+    let count = h.field(info, Information::DAMAGE_SECTIONS_COUNT);
     for l in links {
-        let entry = h.read_u32(def2.wrapping_add(0x6c)).wrapping_add(u32::from(l.entry).wrapping_mul(0x1c));
-        let word = i32::from(h.read_u16(entry.wrapping_add(0x0c)) as i16);
+        let entry = h.field(def2, Hlmt::TARGETS).wrapping_add(u32::from(l.entry).wrapping_mul(HlmtTargets::SIZE));
+        let word = i32::from(h.field(entry, HlmtTargets::DAMAGE_SECTION_INDEX));
         if word >= 0 && word < count && !headshotable(h, info, word as u32) {
             return Some(word as u32);
         }
     }
-    let base = h.read_u32(info.wrapping_add(0xc0));
+    let base = h.field(info, Information::DAMAGE_SECTIONS);
     (0..count.max(0) as u32).find(|&w| {
-        !headshotable(h, info, w) && h.f32_at(base.wrapping_add(w.wrapping_mul(SECTION_BYTES)).wrapping_add(8)) > 0.0
+        !headshotable(h, info, w)
+            && h.field(base.wrapping_add(w.wrapping_mul(Section::SIZE)), Section::VITALITY_PERCENTAGE) > 0.0
     })
 }
 
@@ -165,16 +181,16 @@ pub fn apply<'a, H: ApplyHost + Send>(
     frame: u32,
 ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
-        h.enter(f.wrapping_sub(0x20));
+        h.enter(f.wrapping_sub(CALL_DEPTH));
         let body = h.body(object);
         let info = h.info(object);
-        let damage_def = h.definition(h.read_u32(record));
-        let def = h.definition(h.read_u32(body));
+        let damage_def = h.definition(h.field(record, DamageRecord::DEFINITION));
+        let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
         if info != 0 {
-            let link = h.read_u32(def.wrapping_add(0x38));
-            if link != u32::MAX {
-                let def2 = h.definition(link);
-                if (h.read_u32(def2.wrapping_add(0x68)) as i32) > 0 {
+            let link = h.field(def, Obje::MODEL);
+            if link.0 != u32::MAX {
+                let def2 = h.definition(link.0);
+                if h.field(def2, Hlmt::TARGETS_COUNT) > 0 {
                     sections(h, f, record, object, info, damage_def, def2, frame).await;
                 }
             }
@@ -195,35 +211,35 @@ async fn sections<H: ApplyHost + Send>(
     def2: u32,
     frame: u32,
 ) {
-    let (zero, one) = (h.f32_at(ZERO), h.f32_at(ONE));
+    let (zero, one) = (h.f32_at(IMAGE_ZERO), h.f32_at(IMAGE_ONE));
     let buffer = f.wrapping_add(local::MARKER);
     let vector = f.wrapping_add(local::VECTOR);
-    let (range0, range4) = (h.f32_at(damage_def), h.f32_at(damage_def.wrapping_add(4)));
+    let [range0, range4] = h.field(damage_def, Jpt::RADIUS);
+    let point = DamageRecord::POINT.at(record);
     let mut links: Vec<Link> = Vec::new();
     let mut index = 0u32;
     let mut offset = 0u32;
     loop {
-        let e = h.read_u32(def2.wrapping_add(0x6c)).wrapping_add(offset);
-        let word = i32::from(h.read_u16(e.wrapping_add(0x0c)) as i16);
+        let e = h.field(def2, Hlmt::TARGETS).wrapping_add(offset);
+        let word = i32::from(h.field(e, HlmtTargets::DAMAGE_SECTION_INDEX));
         let mut section = None;
-        if word >= 0 && word < h.read_u32(info.wrapping_add(0xbc)) as i32 {
-            let s = (word as u32).wrapping_mul(0x38).wrapping_add(h.read_u32(info.wrapping_add(0xc0)));
+        if word >= 0 && word < h.field(info, Information::DAMAGE_SECTIONS_COUNT) {
+            let s = (word as u32).wrapping_mul(Section::SIZE).wrapping_add(h.field(info, Information::DAMAGE_SECTIONS));
             if s != 0 {
                 section = Some(s);
             }
         }
-        let skipped = section.is_some_and(|s| !(h.f32_at(s.wrapping_add(8)) > zero));
+        let skipped = section.is_some_and(|s| !(h.field(s, Section::VITALITY_PERCENTAGE) > zero));
         if !skipped {
-            let marker = h.read_u32(e);
+            let marker = h.field(e, HlmtTargets::MARKER);
             if h.marker(object, marker, buffer).await {
                 let at = |o: u32| buffer.wrapping_add(o);
-                let offsets = [0x30u32, 0x34, 0x38];
-                for (k, o) in offsets.into_iter().enumerate() {
-                    let d = h.f32_at(record.wrapping_add(o)) - h.f32_at(at(MARKER_POSITION + 4 * k as u32));
-                    h.put_f32(vector.wrapping_add(4 * k as u32), d);
+                for k in 0..3u32 {
+                    let d = h.f32_at(point.wrapping_add(4 * k)) - h.f32_at(at(MARKER_POSITION + 4 * k));
+                    h.put_f32(vector.wrapping_add(4 * k), d);
                 }
                 let length = h.normalize(vector).await;
-                let past = length - h.f32_at(e.wrapping_add(4));
+                let past = length - h.field(e, HlmtTargets::RADIUS);
                 let dist = if past > 0.0 { past } else { 0.0 };
                 if range4 >= dist {
                     // The closures borrow the host, so they end before the await.
@@ -233,7 +249,7 @@ async fn sections<H: ApplyHost + Send>(
                         d(2) * v(2) + d(1) * v(1) + d(0) * v(0)
                     };
                     let angle = h.arc_cosine(dot).await;
-                    if f64::from(h.f32_at(e.wrapping_add(8))) > angle {
+                    if f64::from(h.field(e, HlmtTargets::CONE_ANGLE)) > angle {
                         let range = range4 - range0;
                         let weight = if range > 0.0 {
                             let w = one - (dist - range0) / range;
@@ -253,8 +269,8 @@ async fn sections<H: ApplyHost + Send>(
             }
         }
         index += 1;
-        offset = offset.wrapping_add(0x1c);
-        if (index as i32) >= h.read_u32(def2.wrapping_add(0x68)) as i32 {
+        offset = offset.wrapping_add(HlmtTargets::SIZE);
+        if (index as i32) >= h.field(def2, Hlmt::TARGETS_COUNT) {
             break;
         }
     }
@@ -262,22 +278,24 @@ async fn sections<H: ApplyHost + Send>(
         return;
     }
 
-    let block = damage_def.wrapping_add(0x10);
+    let block = damage_def.wrapping_add(BLOCK_OFFSET);
     let result = scale::scale(h, f.wrapping_add(local::AMOUNT), record, block, object).await;
     let mut amount = result.value;
     // The word `d5d20` is handed is the frame's slot `+18`: `d9b60`'s byte
     // in its low byte, the end of the entry offsets above it.
     let flag_word = (offset & 0xffff_ff00) | u32::from(result.flag);
 
-    let w7c = h.read_u16(record.wrapping_add(0x7c));
-    if w7c != 0xffff && (w7c as i16) >= 0 {
-        let table = h.read_u32(EFFECT_TABLE);
-        let count = h.read_u32(table.wrapping_add(0x150)) as i32;
-        if i32::from(w7c as i16) < count {
-            let row = (i32::from(w7c as i16) as u32).wrapping_mul(0xb4).wrapping_add(h.read_u32(table.wrapping_add(0x154)));
+    let material = h.field(record, DamageRecord::MATERIAL);
+    if material != 0xffff && (material as i16) >= 0 {
+        let table = h.read_u32(MATERIALS);
+        let count = h.field(table, MaterialTable::COUNT);
+        if i32::from(material as i16) < count {
+            let row = (i32::from(material as i16) as u32)
+                .wrapping_mul(MaterialRow::SIZE)
+                .wrapping_add(h.field(table, MaterialTable::ROWS));
             if row != 0 {
-                let (a, b) = (h.read_u32(row.wrapping_add(0x10)), h.read_u32(row.wrapping_add(0x14)));
-                let (c, d) = (h.read_u32(block.wrapping_add(0x40)), h.read_u32(block.wrapping_add(0x44)));
+                let (a, b) = (h.field(row, MaterialRow::FIRST), h.field(row, MaterialRow::SECOND));
+                let (c, d) = (h.field(damage_def, Jpt::GENERAL_DAMAGE), h.field(damage_def, Jpt::SPECIFIC_DAMAGE));
                 let r = h.effect_scale(c, d, a, b).await;
                 amount *= r;
             }
@@ -293,13 +311,13 @@ async fn sections<H: ApplyHost + Send>(
     for l in &links {
         sum += l.weight;
     }
-    let small = h.f32_at(SMALL);
+    let small = h.f32_at(IMAGE_EPSILON);
     let blocked = h.blocks_headshots(object);
     for l in &links {
-        let entry = h.read_u32(def2.wrapping_add(0x6c)).wrapping_add(u32::from(l.entry).wrapping_mul(0x1c));
+        let entry = h.field(def2, Hlmt::TARGETS).wrapping_add(u32::from(l.entry).wrapping_mul(HlmtTargets::SIZE));
         let mut share = if sum > small { l.weight / sum * factor } else { 0.0 };
-        let word = i32::from(h.read_u16(entry.wrapping_add(0x0c)) as i16);
-        if word < 0 || word >= h.read_u32(info.wrapping_add(0xbc)) as i32 {
+        let word = i32::from(h.field(entry, HlmtTargets::DAMAGE_SECTION_INDEX));
+        if word < 0 || word >= h.field(info, Information::DAMAGE_SECTIONS_COUNT) {
             continue;
         }
         let mut word = word as u32;
@@ -319,38 +337,51 @@ async fn sections<H: ApplyHost + Send>(
                 }
             }
         }
-        let size_at = h.read_u32(info.wrapping_add(0xc0)).wrapping_add(word.wrapping_mul(SECTION_BYTES)).wrapping_add(8);
-        share /= h.f32_at(size_at);
-        h.section_effect(f.wrapping_sub(0x1c), info, object, record.wrapping_add(8), word, share, frame).await;
+        let size_at = h.field(info, Information::DAMAGE_SECTIONS).wrapping_add(word.wrapping_mul(Section::SIZE));
+        share /= h.field(size_at, Section::VITALITY_PERCENTAGE);
+        h.section_effect(
+            f.wrapping_sub(SECTION_EFFECT_DEPTH),
+            info,
+            object,
+            DamageRecord::OWNER_PLAYER.at(record),
+            word,
+            share,
+            frame,
+        )
+        .await;
     }
 }
 
 /// The children: the pass in a fresh frame, the report, the deletion.
 async fn children<H: ApplyHost + Send>(h: &mut H, f: u32, record: u32, scale_word: u32, body: u32) {
-    let mut child = h.read_u32(body.wrapping_add(0x10));
+    let mut child = h.field(body, ObjectCore::FIRST_CHILD).0;
     let child_frame = f.wrapping_add(local::CHILD_FRAME);
     let report = f.wrapping_add(local::REPORT);
     debug_assert!(local::REPORT + REPORT_BYTES as u32 <= local::MARKER);
     while child != u32::MAX {
         let c = Datum(child);
         let cb = h.body(c);
-        if (h.read_u32(cb.wrapping_add(4)) >> 26) & 1 != 0 && (h.read_u8(cb.wrapping_add(0x10a)) >> 7) & 1 == 0 {
+        if h.field(cb, ObjectCore::BODY_FLAGS) & TAKES_PARENT_DAMAGE != 0
+            && h.field(cb, ObjectCore::DAMAGE_FLAGS) & DAMAGE_PASSES_BLOCKED == 0
+        {
             for k in 0..CHILD_FRAME_BYTES / 4 {
                 h.write_u32(child_frame.wrapping_add(k * 4), 0);
             }
             apply(h, f.wrapping_sub(CHILD_FRAME_DELTA), record, scale_word, c, child_frame).await;
-            h.enter(f.wrapping_sub(0x20));
+            h.enter(f.wrapping_sub(CALL_DEPTH));
             report_build::build_report(h, report, child_frame, record, c).await;
             if h.mode() == MODE_SILENT {
                 let flags = h.read_u32(report.wrapping_add(4));
                 h.write_u32(report.wrapping_add(4), flags & !1);
             }
             h.apply_report(report, c).await;
-            if h.read_u8(child_frame.wrapping_add(0x30)) & 4 != 0 && h.mode() != MODE_SILENT {
+            if h.read_u8(child_frame.wrapping_add(instance_frame::FLAGS)) & flag::DELETE as u8 != 0
+                && h.mode() != MODE_SILENT
+            {
                 h.delete(c).await;
             }
         }
-        child = h.read_u32(cb.wrapping_add(0x0c));
+        child = h.field(cb, ObjectCore::NEXT_SIBLING).0;
     }
 }
 

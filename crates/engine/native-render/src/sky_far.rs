@@ -124,6 +124,7 @@ pub struct SkySun {
 /// The sun the sky's tint resolves with now (`sky_draw::live_tint`): the
 /// one the dome, the bodies and the air are lit by. `None` when the sky
 /// notes no sun (no live sky this frame).
+#[cfg(feature = "gpu")]
 pub fn sky_sun() -> Option<SkySun> {
     let tint = crate::sky_draw::live_tint()?;
     Some(SkySun { to_sun: tint.to_sun, light: tint.light, dome: tint.zenith })

@@ -48,11 +48,35 @@
 //!   on and cleared when off on the units we set it on, never on a unit the
 //!   game (a script) had flagged itself.
 //!
+//! The classic debug menu's own cheats (docs/extensions/debug-menu/cheats.md, "How a cheat
+//! acts") are of two kinds, both inside the before-tick row's body ([`hold_and_tick`]) with
+//! no lock held:
+//!
+//! * the switches `bump_possession`, `jetpack`, `medusa`,
+//!   `reflexive_damage_effects`, `super_jump`, `valhalla`, `chevy`
+//!   and `omnipotent`, the fields of `sim_game::cheats::Cheats`
+//!   (here [`Classic`]). While any is on, the game tick's guest call runs
+//!   inside a `sim_game::cheats::TickScope` carrying them, and the native
+//!   ports that carry a cheat's branch read `sim_game::cheats::active`.
+//!   The scope lasts the tick and nothing else: a refusal, the main menu
+//!   and a map change enter none, so every port runs as retail and no
+//!   cheat state is left behind to undo;
+//! * [`powers`]: the one-shot actions `teleport_to_camera` and
+//!   `active_camouflage`;
+//! * [`drops`]: the one-shot actions `all_weapons`, `all_vehicles` and
+//!   `all_powerups`.
+//!
+//! An action is an [`Action`] queued by `cheat.set {name, value: true}` and
+//! run once at the next tick of a running game: never replayed, never kept
+//! over a map change or a refusal. A fault in one of these modules' guest
+//! work is logged and the game tick still runs.
+//!
 //! The host methods: `cheat.list` (each cheat, its value, why it is
 //! refused if it is, and why it waits if no game is running) and
 //! `cheat.set {name, value}`. A cheat set at the main menu is kept and
 //! takes hold when a campaign or multiplayer game starts; until then the
-//! list says it is `pending`.
+//! list says it is `pending`. An action is refused at the main menu
+//! instead (it is not kept).
 //!
 //! Who may cheat, and where ([`policy`]): anyone off Xbox Live; on Live,
 //! only the gamertags on [`policy::LIVE_ALLOWED`]. Whoever you are, a
@@ -89,8 +113,10 @@
 //!   (docs/formats/firefight/firefight.md, `firefight::guest::switch_ai_on`); `world.ai`
 //!   reads it as `globals.on` (`agent::ai`).
 
+mod drops;
 pub mod flight;
 pub mod policy;
+mod powers;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -137,8 +163,85 @@ pub const AI_DISREGARD: u32 = 0x80;
 /// up (or 0), stdcall `(object, 0, 0)`, `ret 0xc`.
 pub const OBJECT_SET_POSITION: u32 = 0x000b_75a0;
 
-/// What the noclip row calls: the game's move, then the tick itself.
-pub const GUEST_CALLS: &[u32] = &[OBJECT_SET_POSITION, guest_layout::points::GAME_TICK.base];
+/// What the noclip row calls itself: the game's move, then the tick.
+const OWN_CALLS: &[u32] = &[OBJECT_SET_POSITION, guest_layout::points::GAME_TICK.base];
+
+/// The parts of [`GUEST_CALLS`]: the row's own, then each module's.
+const CALL_PARTS: [&[u32]; 3] = [OWN_CALLS, powers::GUEST_CALLS, drops::GUEST_CALLS];
+
+/// How many addresses the parts hold in all.
+const CALL_COUNT: usize = {
+    let (mut n, mut i) = (0, 0);
+    while i < CALL_PARTS.len() {
+        n += CALL_PARTS[i].len();
+        i += 1;
+    }
+    n
+};
+
+/// The parts one after the other (an address two parts call is listed
+/// twice; declaring it twice is one declaration).
+const CALLS: [u32; CALL_COUNT] = {
+    let mut all = [0; CALL_COUNT];
+    let (mut n, mut i) = (0, 0);
+    while i < CALL_PARTS.len() {
+        let mut j = 0;
+        while j < CALL_PARTS[i].len() {
+            all[n] = CALL_PARTS[i][j];
+            n += 1;
+            j += 1;
+        }
+        i += 1;
+    }
+    all
+};
+
+/// Every guest function the cheats call: the noclip row's move and the
+/// tick, and what [`powers`] and [`drops`] call.
+pub const GUEST_CALLS: &[u32] = &CALLS;
+
+/// A one-shot of the classic debug menu, run once at the next tick of a
+/// running game by [`powers`] or [`drops`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Action {
+    TeleportToCamera,
+    ActiveCamouflage,
+    /// Takes the camouflage `ActiveCamouflage` gave off again (the debug
+    /// build's command takes a boolean).
+    DisableCamouflage,
+    AllWeapons,
+    AllVehicles,
+    AllPowerups,
+}
+
+/// What an action did, as its module reports it: it did what it is for, or
+/// it could do nothing and says why (no powerups on this map, no room, no
+/// local player). `cheat.list` gives the last one as `last`, so a command
+/// that spawned nothing is never shown as a success.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Outcome {
+    Done,
+    Nothing(String),
+}
+
+impl Outcome {
+    /// Nothing was done, for `why`.
+    pub(super) fn nothing(why: impl Into<String>) -> Self {
+        Outcome::Nothing(why.into())
+    }
+}
+
+impl Action {
+    /// Runs the action: the guest work of the module that owns it.
+    async fn run(self, cx: &Cx, scratch: u32) -> Result<Outcome, EntryError> {
+        match self {
+            Action::TeleportToCamera | Action::ActiveCamouflage | Action::DisableCamouflage => {
+                powers::execute(cx, self, scratch).await
+            }
+            Action::AllWeapons | Action::AllVehicles | Action::AllPowerups => drops::execute(cx, self, scratch).await,
+        }
+    }
+}
 
 /// The game modes cheats act in (the game globals' mode): campaign and
 /// multiplayer, not the main menu.
@@ -217,6 +320,13 @@ pub struct Cheats {
     pub hide_hud: bool,
     pub ai_off: bool,
     pub hidden: bool,
+    /// The classic switches: the cheats the game tick runs with.
+    classic: Classic,
+    /// Actions waiting for the next tick of a running game, each once.
+    actions: Vec<Action>,
+    /// What each action last did, the newest of each (`cheat.list`'s `last`);
+    /// cleared when the action is asked again and with the map.
+    last: Vec<(Action, Outcome)>,
     /// Units whose damage flag we set (datums).
     flagged: HashSet<u32>,
     /// Units whose AI-disregard flag we set (datums).
@@ -245,6 +355,9 @@ impl Default for Cheats {
             hide_hud: false,
             ai_off: false,
             hidden: false,
+            classic: Classic::default(),
+            actions: Vec::new(),
+            last: Vec::new(),
             flagged: HashSet::new(),
             disregarded: HashSet::new(),
             sped: false,
@@ -256,77 +369,259 @@ impl Default for Cheats {
     }
 }
 
+/// How `cheat.list` shows a cheat and `cheat.set` takes it.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// On or off.
+    Switch,
+    /// One of [`SPEEDS`].
+    Speed,
+    /// Done once when set to true; when set to false, the second action if
+    /// there is one (a command that takes a boolean), else refused.
+    Action(Action, Option<Action>),
+}
+
 /// One cheat as `cheat.list` lists it.
 struct Info {
     name: &'static str,
     label: &'static str,
     about: &'static str,
     reach: Reach,
+    kind: Kind,
 }
 
-const GOD: Info = Info {
-    name: "god",
-    label: "God mode",
-    about: "the local players take no damage",
-    reach: Reach::Simulation,
-};
-const AMMO: Info = Info {
-    name: "infinite_ammo",
-    label: "Infinite ammo",
-    about: "reserve ammo, battery and grenades kept full; still reloads",
-    reach: Reach::Simulation,
-};
-const BOTTOMLESS: Info = Info {
-    name: "bottomless_clip",
-    label: "Bottomless clip",
-    about: "the loaded magazine kept full: no reloads (not plasma heat)",
-    reach: Reach::Simulation,
-};
+const fn switch(name: &'static str, label: &'static str, about: &'static str, reach: Reach) -> Info {
+    Info { name, label, about, reach, kind: Kind::Switch }
+}
+
+const fn action(
+    name: &'static str,
+    label: &'static str,
+    about: &'static str,
+    what: Action,
+    off: Option<Action>,
+) -> Info {
+    Info { name, label, about, reach: Reach::Command, kind: Kind::Action(what, off) }
+}
+
+const GOD: Info = switch("god", "God mode", "the local players take no damage", Reach::Simulation);
+const AMMO: Info = switch(
+    "infinite_ammo",
+    "Infinite ammo",
+    "reserve ammo, battery and grenades kept full. Reloads still happen.",
+    Reach::Simulation,
+);
+const BOTTOMLESS: Info = switch(
+    "bottomless_clip",
+    "Bottomless clip",
+    "the loaded magazine stays full, so no reloads. Plasma heat still builds.",
+    Reach::Simulation,
+);
 const SPEED: Info = Info {
     name: "game_speed",
     label: "Game speed",
-    about: "game time against real time; back to 1 on a new map",
+    about: "game time against real time. Back to 1 on a new map.",
     reach: Reach::Clock,
+    kind: Kind::Speed,
 };
-const FLY: Info = Info {
-    name: "fly",
-    label: "Fly",
-    about: "crouch to take off; stick flies where you look, jump up, crouch down; land with crouch",
-    reach: Reach::Simulation,
-};
-const NOCLIP: Info = Info {
-    name: "noclip",
-    label: "Noclip",
-    about: "fly through walls: stick where you look, jump up, crouch down; off drops you here",
-    reach: Reach::Simulation,
-};
-const HUD: Info = Info {
-    name: "hide_hud",
-    label: "Hide HUD",
-    about: "the HUD hidden, as a script's HUD switch hides it",
-    reach: Reach::Local,
-};
-const AI_OFF: Info = Info {
-    name: "ai_off",
-    label: "AI off",
-    about: "the actors stand still, as the script's ai switch stops them",
-    reach: Reach::Simulation,
-};
-const HIDDEN: Info = Info {
-    name: "hidden",
-    label: "Hidden from AI",
-    about: "the AI ignores you, as a script's ai_disregard does; the actors still fight each other",
-    reach: Reach::Simulation,
-};
+const FLY: Info = switch(
+    "fly",
+    "Fly",
+    "crouch to take off. Stick flies where you look, jump rises, crouch sinks. Land with crouch.",
+    Reach::Simulation,
+);
+const NOCLIP: Info = switch(
+    "noclip",
+    "Noclip",
+    "fly through walls. Stick flies where you look, jump rises, crouch sinks. Off drops you here.",
+    Reach::Simulation,
+);
+const HUD: Info = switch("hide_hud", "Hide HUD", "the HUD hidden, as a script's HUD switch hides it", Reach::Local);
+const AI_OFF: Info = switch(
+    "ai_off",
+    "AI off",
+    "the actors stand still, as the script's ai switch stops them",
+    Reach::Simulation,
+);
+const HIDDEN: Info = switch(
+    "hidden",
+    "Hidden from AI",
+    "the AI ignores you, as a script's ai_disregard does. The actors still fight each other.",
+    Reach::Simulation,
+);
+const BUMP_POSSESSION: Info = switch(
+    "bump_possession",
+    "Bump possession",
+    "a player's biped that bumps a biped or vehicle no player holds takes it over",
+    Reach::Simulation,
+);
+const JETPACK: Info = switch(
+    "jetpack",
+    "Jetpack",
+    "on foot hold LT + RT (Boxer B + RT). Aim to steer, crouch to slow. H2 movement only, no dual wielding.",
+    Reach::Simulation,
+);
+const MEDUSA: Info = switch(
+    "medusa",
+    "Medusa",
+    "an actor that acknowledges an enemy player dies",
+    Reach::Simulation,
+);
+const REFLEXIVE_DAMAGE: Info = switch(
+    "reflexive_damage_effects",
+    "Reflexive damage effects",
+    "a hit on a unit no local user holds plays its damage effect for the first local user",
+    Reach::Simulation,
+);
+const SUPER_JUMP: Info =
+    switch("super_jump", "Super jump", "a player's jump launches four times as fast", Reach::Simulation);
+const VALHALLA: Info = switch(
+    "valhalla",
+    "Valhalla",
+    "bipeds and vehicles hit get full vitality back, except by damage with flag bit 0x800",
+    Reach::Simulation,
+);
+const CHEVY: Info = switch(
+    "chevy",
+    "Chevy",
+    "vehicle damage is scaled to zero after the definition's own scaling",
+    Reach::Simulation,
+);
+const OMNIPOTENT: Info = switch(
+    "omnipotent",
+    "Omnipotent",
+    "damage a player deals kills its target outright, unless the target cannot die",
+    Reach::Simulation,
+);
+const TELEPORT_TO_CAMERA: Info = action(
+    "teleport_to_camera",
+    "Teleport to camera",
+    "moves the first local user's unit, or its vehicle, to that user's camera",
+    Action::TeleportToCamera,
+    None,
+);
+const ACTIVE_CAMOUFLAGE: Info = action(
+    "active_camouflage",
+    "Active camouflage",
+    "puts the first local user's unit in active camouflage, or takes it off",
+    Action::ActiveCamouflage,
+    Some(Action::DisableCamouflage),
+);
+const ALL_WEAPONS: Info = action(
+    "all_weapons",
+    "All weapons",
+    "drops every weapon the game lists, in a ring around the first player",
+    Action::AllWeapons,
+    None,
+);
+const ALL_VEHICLES: Info = action(
+    "all_vehicles",
+    "All vehicles",
+    "drops every vehicle the game lists, in a ring around the first player",
+    Action::AllVehicles,
+    None,
+);
+const ALL_POWERUPS: Info = action(
+    "all_powerups",
+    "All powerups",
+    "drops every powerup the game lists around the first player",
+    Action::AllPowerups,
+    None,
+);
 
-const ALL: [&Info; 9] = [&GOD, &AMMO, &BOTTOMLESS, &SPEED, &FLY, &NOCLIP, &HUD, &AI_OFF, &HIDDEN];
+/// The cheats in the order `cheat.list` gives them: ours, then the classic
+/// switches, the classic actions, and the classic switches that came last.
+const ALL: [&Info; 22] = [
+    &GOD,
+    &AMMO,
+    &BOTTOMLESS,
+    &SPEED,
+    &FLY,
+    &NOCLIP,
+    &HUD,
+    &AI_OFF,
+    &HIDDEN,
+    &BUMP_POSSESSION,
+    &JETPACK,
+    &MEDUSA,
+    &REFLEXIVE_DAMAGE,
+    &TELEPORT_TO_CAMERA,
+    &ACTIVE_CAMOUFLAGE,
+    &ALL_WEAPONS,
+    &ALL_VEHICLES,
+    &ALL_POWERUPS,
+    &SUPER_JUMP,
+    &VALHALLA,
+    &CHEVY,
+    &OMNIPOTENT,
+];
+
+/// The classic switches, as the ports that carry a cheat's branch read them.
+pub(super) type Classic = sim_game::cheats::Cheats;
+
+/// The [`Classic`] field the classic switch `name` sets: the one typed lookup
+/// the classic switches share (`on`, `off` and `cheat.set`), none for any
+/// other name.
+fn classic_flag<'a>(c: &'a mut Classic, name: &str) -> Option<&'a mut bool> {
+    Some(match name {
+        "bump_possession" => &mut c.bump_possession,
+        "jetpack" => &mut c.jetpack,
+        "medusa" => &mut c.medusa,
+        "reflexive_damage_effects" => &mut c.reflexive_damage_effects,
+        "super_jump" => &mut c.super_jump,
+        "valhalla" => &mut c.valhalla,
+        "chevy" => &mut c.chevy,
+        "omnipotent" => &mut c.omnipotent,
+        _ => return None,
+    })
+}
+
+/// What the before-tick row does ([`Cheats::before_tick`]): the guest work
+/// it takes the game tick's place for.
+#[derive(Debug, Default)]
+pub(super) struct Work {
+    /// Units noclip moves, and where.
+    pub holds: Vec<Hold>,
+    /// Actions to run once, in the order they were asked.
+    pub actions: Vec<Action>,
+    /// The classic switches the game tick runs with, none when off or
+    /// refused.
+    pub classic: Classic,
+}
+
+impl Work {
+    pub(super) fn is_empty(&self) -> bool {
+        self.holds.is_empty() && self.actions.is_empty() && !self.classic.any()
+    }
+}
 
 impl Cheats {
+    /// Whether any cheat is on: each switch, the speed and the classic switches
+    /// read directly, with no name lookup (the tick asks every tick).
     pub fn any(&self) -> bool {
-        ALL.iter().any(|i| self.on(i.name))
+        self.god
+            || self.ammo
+            || self.bottomless
+            || self.speed != 1.0
+            || self.fly
+            || self.noclip
+            || self.hide_hud
+            || self.ai_off
+            || self.hidden
+            || self.classic.any()
     }
 
-    /// Whether cheat `name` is on.
+    /// Whether the before-tick row has anything to look at: something queued
+    /// or on in the classic set, an outcome to clear with the map, or a unit
+    /// noclip holds. Nothing else is asked of the guest's memory or of Live.
+    fn wants_before(&self) -> bool {
+        !self.actions.is_empty()
+            || self.classic.any()
+            || !self.last.is_empty()
+            || self.pilots.values().any(|p| p.at.is_some() || p.put.is_some())
+    }
+
+    /// Whether cheat `name` is on. An action is never on: it is queued.
     fn on(&self, name: &str) -> bool {
         match name {
             "god" => self.god,
@@ -338,7 +633,10 @@ impl Cheats {
             "hide_hud" => self.hide_hud,
             "ai_off" => self.ai_off,
             "hidden" => self.hidden,
-            _ => false,
+            _ => {
+                let mut c = self.classic;
+                classic_flag(&mut c, name).is_some_and(|f| *f)
+            }
         }
     }
 
@@ -354,8 +652,50 @@ impl Cheats {
             "hide_hud" => self.hide_hud = false,
             "ai_off" => self.ai_off = false,
             "hidden" => self.hidden = false,
-            _ => {}
+            _ => {
+                if let Some(f) = classic_flag(&mut self.classic, name) {
+                    *f = false;
+                }
+            }
         }
+    }
+
+    /// Queues `action` for the next tick: once, however often it is asked,
+    /// and the latest of an action and its opposite (camouflage on, then off)
+    /// is the one that runs.
+    fn queue(&mut self, action: Action) {
+        let opposite = match action {
+            Action::ActiveCamouflage => Some(Action::DisableCamouflage),
+            Action::DisableCamouflage => Some(Action::ActiveCamouflage),
+            _ => None,
+        };
+        if let Some(o) = opposite {
+            self.actions.retain(|a| *a != o);
+        }
+        self.last.retain(|(a, _)| *a != action && Some(*a) != opposite);
+        if !self.queued(action) {
+            self.actions.push(action);
+        }
+    }
+
+    /// Records what `action` did, replacing what it did before.
+    fn note(&mut self, action: Action, outcome: Outcome) {
+        self.last.retain(|(a, _)| *a != action);
+        self.last.push((action, outcome));
+    }
+
+    /// What the last of `on` or `off` did, if it has run since it was asked.
+    fn last_of(&self, on: Action, off: Option<Action>) -> Option<&Outcome> {
+        self.last
+            .iter()
+            .rev()
+            .find(|(a, _)| *a == on || Some(*a) == off)
+            .map(|(_, o)| o)
+    }
+
+    /// Whether `action` waits for the next tick.
+    fn queued(&self, action: Action) -> bool {
+        self.actions.contains(&action)
     }
 
     /// Whether a tick has anything to do: something on or left to undo.
@@ -367,34 +707,56 @@ impl Cheats {
             || self.hud.game.is_some()
             || self.ai.game.is_some()
             || self.pilots.values().any(|p| !p.idle())
+            || !self.actions.is_empty()
     }
 
     /// `cheat.list`'s answer. `playing`: a campaign or multiplayer game
-    /// runs ([`playing`]); else every cheat that is on is `pending`.
+    /// runs ([`playing`]); else every cheat that is on is `pending`, and an
+    /// action says it cannot run.
     pub fn list(&self, refused: &Refusals, playing: bool) -> Value {
         let pending = (!playing).then_some(PENDING);
         let cheats: Vec<Value> = ALL
             .iter()
             .map(|i| {
+                let waits = |held: bool| pending.filter(|_| held && refused.of(i.reach).is_none());
                 let mut v = json!({
                     "name": i.name, "label": i.label, "about": i.about,
-                    "refused": refused.of(i.reach),
-                    "pending": pending.filter(|_| self.on(i.name) && refused.of(i.reach).is_none()),
+                    "refused": refused.of(i.reach), "reach": i.reach.name(),
                 });
-                if i.name == SPEED.name {
-                    // As decimals (0.1, not 0.10000000149); cheat.set takes
-                    // either.
-                    let shown = |s: f32| (f64::from(s) * 1000.0).round() / 1000.0;
-                    let choices: Vec<Value> = SPEEDS
-                        .iter()
-                        .map(|s| json!({"value": shown(*s), "label": format!("{s}x")}))
-                        .collect();
-                    v["kind"] = json!("choice");
-                    v["value"] = json!(shown(self.speed));
-                    v["choices"] = json!(choices);
-                } else {
-                    v["kind"] = json!("bool");
-                    v["value"] = json!(self.on(i.name));
+                match i.kind {
+                    Kind::Speed => {
+                        // As decimals (0.1, not 0.10000000149); cheat.set takes
+                        // either.
+                        let shown = |s: f32| (f64::from(s) * 1000.0).round() / 1000.0;
+                        let choices: Vec<Value> = SPEEDS
+                            .iter()
+                            .map(|s| json!({"value": shown(*s), "label": format!("{s}x")}))
+                            .collect();
+                        v["pending"] = json!(waits(self.on(i.name)));
+                        v["kind"] = json!("choice");
+                        v["value"] = json!(shown(self.speed));
+                        v["choices"] = json!(choices);
+                    }
+                    Kind::Switch => {
+                        v["pending"] = json!(waits(self.on(i.name)));
+                        v["kind"] = json!("bool");
+                        v["value"] = json!(self.on(i.name));
+                    }
+                    Kind::Action(a, off) => {
+                        // Never kept at the menu: `pending` says why it cannot run.
+                        v["pending"] = json!(waits(true));
+                        v["kind"] = json!("action");
+                        // True while an action of it waits for the next tick; the
+                        // command keeps no state of its own to report.
+                        v["value"] = json!(self.queued(a) || off.is_some_and(|o| self.queued(o)));
+                        // What it last did, once it has run: `{done: true}`, or
+                        // `{done: false, why}` when it could do nothing.
+                        v["last"] = match self.last_of(a, off) {
+                            None => Value::Null,
+                            Some(Outcome::Done) => json!({"done": true}),
+                            Some(Outcome::Nothing(why)) => json!({"done": false, "why": why}),
+                        };
+                    }
                 }
                 v
             })
@@ -403,7 +765,9 @@ impl Cheats {
     }
 
     /// `cheat.set {name, value}`; the effect follows at the next tick of a
-    /// running game (the answer's `pending` says when none runs).
+    /// running game (the answer's `pending` says when none runs). An
+    /// action takes `true` only, and not at the main menu: it is queued
+    /// once, run once at the next tick, and never kept.
     pub fn set(&mut self, p: &Value, refused: &Refusals, playing: bool) -> Result<Value, RpcError> {
         let invalid = |m: String| RpcError::new(code::INVALID_PARAMS, m);
         let name = p["name"]
@@ -423,24 +787,48 @@ impl Cheats {
             v.as_bool()
                 .ok_or_else(|| invalid(format!("{name}: true or false, not {v}")))
         };
-        match name {
-            "god" => self.god = flag(v)?,
-            "infinite_ammo" => self.ammo = flag(v)?,
-            "bottomless_clip" => self.bottomless = flag(v)?,
-            "fly" => self.fly = flag(v)?,
-            "noclip" => self.noclip = flag(v)?,
-            "hide_hud" => self.hide_hud = flag(v)?,
-            "ai_off" => self.ai_off = flag(v)?,
-            "hidden" => self.hidden = flag(v)?,
-            _ => {
+        match info.kind {
+            Kind::Action(on, off) => {
+                let run = match (flag(v)?, off) {
+                    (true, _) => on,
+                    (false, Some(off)) => off,
+                    (false, None) => {
+                        return Err(invalid(format!("{name}: an action, set it to true to run it once")));
+                    }
+                };
+                if !playing {
+                    return Err(RpcError::new(code::UNAVAILABLE, format!("{name}: {PENDING}")));
+                }
+                self.queue(run);
+            }
+            Kind::Speed => {
                 let s = v
                     .as_f64()
-                    .ok_or_else(|| invalid(format!("game_speed: a number, not {v}")))?
+                    .ok_or_else(|| invalid(format!("{name}: a number, not {v}")))?
                     as f32;
                 if !SPEEDS.contains(&s) {
-                    return Err(invalid(format!("game_speed: one of {SPEEDS:?}")));
+                    return Err(invalid(format!("{name}: one of {SPEEDS:?}")));
                 }
                 self.speed = s;
+            }
+            Kind::Switch => {
+                let on = flag(v)?;
+                match name {
+                    "god" => self.god = on,
+                    "infinite_ammo" => self.ammo = on,
+                    "bottomless_clip" => self.bottomless = on,
+                    "fly" => self.fly = on,
+                    "noclip" => self.noclip = on,
+                    "hide_hud" => self.hide_hud = on,
+                    "ai_off" => self.ai_off = on,
+                    "hidden" => self.hidden = on,
+                    // The classic switches; a name that is none of them is a
+                    // table error, never a success.
+                    _ => match classic_flag(&mut self.classic, name) {
+                        Some(f) => *f = on,
+                        None => return Err(invalid(format!("no switch {name:?}"))),
+                    },
+                }
             }
         }
         Ok(self.list(refused, playing))
@@ -455,13 +843,23 @@ impl Cheats {
         refused: &Refusals,
     ) -> Result<Vec<String>, MemFault> {
         let mut said = Vec::new();
-        for i in ALL {
-            if self.on(i.name)
-                && let Some(why) = refused.of(i.reach)
-            {
-                self.off(i.name);
-                said.push(format!("cheats: {} switched off: {why}", i.name));
+        // Only a cheat that is on can be refused into off: nothing to look up when
+        // none is.
+        if self.any() {
+            for i in ALL {
+                if self.on(i.name)
+                    && let Some(why) = refused.of(i.reach)
+                {
+                    self.off(i.name);
+                    said.push(format!("cheats: {} switched off: {why}", i.name));
+                }
             }
+        }
+        if !self.actions.is_empty()
+            && let Some(why) = refused.of(Reach::Command)
+        {
+            self.actions.clear();
+            said.push(format!("cheats: queued actions dropped: {why}"));
         }
         if !self.busy() {
             return Ok(said);
@@ -477,6 +875,9 @@ impl Cheats {
             self.pilots.clear();
             self.hud = Held::default();
             self.ai = Held::default();
+            // An action does not outlive its map, nor what it last did.
+            self.actions.clear();
+            self.last.clear();
             return Ok(said);
         }
         self.time(m, globals)?;
@@ -648,6 +1049,41 @@ impl Cheats {
         }
         Ok(out)
     }
+
+    /// Before a tick: everything the cheats do in the guest ahead of it.
+    /// The noclip holds ([`Cheats::holds`]); the queued actions, taken so
+    /// each runs once; and the classic switches the tick runs with.
+    /// `refused` is asked only when there is queued or classic work: a
+    /// session that refuses the commands drops the actions, one that refuses
+    /// the simulation cheats gives the tick no switch.
+    /// Nothing is done when no game runs.
+    pub(super) fn before_tick(
+        &mut self,
+        m: &dyn GuestMemory,
+        refused: impl FnOnce() -> Refusals,
+    ) -> Result<Work, MemFault> {
+        if !playing(m) {
+            self.actions.clear();
+            self.last.clear();
+            return Ok(Work::default());
+        }
+        let mut work = Work { holds: self.holds(m)?, ..Work::default() };
+        if self.actions.is_empty() && !self.classic.any() {
+            return Ok(work);
+        }
+        // The commands and the switches have their own refusals: a networked
+        // host keeps the switches, not the commands (nothing replicates them).
+        let refused = refused();
+        if refused.of(Reach::Command).is_some() {
+            self.actions.clear();
+        } else {
+            work.actions = std::mem::take(&mut self.actions);
+        }
+        if refused.of(Reach::Simulation).is_none() {
+            work.classic = self.classic;
+        }
+        Ok(work)
+    }
 }
 
 /// A unit noclip moves before the tick, and where.
@@ -657,17 +1093,19 @@ pub struct Hold {
     pub at: [f32; 3],
 }
 
-/// The noclip row's body: each held unit moved with the game's own move
-/// (`object_set_position` with the position alone, as the Forge body's
-/// flight calls it), then the tick itself, its chain run again with this
-/// row standing aside.
+/// The before-tick row's body: each held unit moved with the game's own
+/// move (`object_set_position` with the position alone, as the Forge
+/// body's flight calls it), then each queued action, then the tick itself
+/// (inside the classic switches' scope), its chain run again with this row
+/// standing aside. The modules share `scratch`, one after the other.
 async fn hold_and_tick(
     cx: Cx,
-    holds: Vec<Hold>,
+    work: Work,
     scratch: u32,
     reentry: Arc<AtomicBool>,
+    cheats: Arc<Mutex<Cheats>>,
 ) -> Result<Ret, EntryError> {
-    for h in holds {
+    for h in work.holds {
         cx.write(|m| {
             for (i, c) in h.at.iter().enumerate() {
                 m.set_f32(scratch + 4 * i as u32, *c)?;
@@ -683,13 +1121,53 @@ async fn hold_and_tick(
         )
         .await?;
     }
-    reentry.store(true, Ordering::SeqCst);
-    let r = cx
-        .call(GuestCall::new(guest_layout::points::GAME_TICK.base))
-        .await;
-    reentry.store(false, Ordering::SeqCst);
-    r?;
+    for a in work.actions {
+        // No lock is held while the action runs; its outcome is recorded after.
+        let outcome = settle(a, a.run(&cx, scratch).await)?;
+        lock(&cheats).note(a, outcome);
+    }
+    // Both guards below live only across the tick's guest call, and are
+    // dropped on success, error, cancellation and unwinding alike; the scope
+    // goes first, then the flag. A refusal and the menus give `before_tick`
+    // no switch, so no scope is entered. The ports that carry a cheat's
+    // branch read the scope.
+    let _standing_aside = Standing::aside(&reentry);
+    let _scope = work.classic.any().then(|| sim_game::cheats::TickScope::enter(work.classic));
+    cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base))
+        .await?;
     Ok(Ret::new(0, 0))
+}
+
+/// The before-tick row standing aside while its own tick runs: set on
+/// creation and cleared when dropped, so a tick future that is cancelled or
+/// unwinds cannot leave the row skipping every later tick.
+struct Standing<'a>(&'a AtomicBool);
+
+impl<'a> Standing<'a> {
+    fn aside(flag: &'a AtomicBool) -> Self {
+        flag.store(true, Ordering::SeqCst);
+        Standing(flag)
+    }
+}
+
+impl Drop for Standing<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// A memory fault in an action's guest work is logged and the tick goes on:
+/// a cheat never stops the game. It is also what the action did: nothing,
+/// for that reason. Any other error (a stall, an isolated call) is the
+/// game's and goes up.
+fn settle(a: Action, r: Result<Outcome, EntryError>) -> Result<Outcome, EntryError> {
+    match r {
+        Err(EntryError::Fault(e)) => {
+            logging::info!(target: "cheats", "{a:?}: {e:?}");
+            Ok(Outcome::nothing("the game's memory could not be used"))
+        }
+        r => r,
+    }
 }
 
 /// A byte at `[pointer] + field` held at 0 while `on`: the value the game
@@ -816,37 +1294,44 @@ impl hooks::Feature for CheatsFeature {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(
             FEATURE,
-            "Our cheats: god mode, ammo, game speed, fly, noclip, HUD, AI, hidden (debug menu)",
+            "Our cheats: god mode, ammo, game speed, fly, noclip, HUD, AI, hidden, the classic debug menu's switches and commands",
         )
-        .doc("docs/extensions/debug-menu/debug-menu.md")
+        .doc("docs/extensions/debug-menu/cheats.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
-        let scratch = b.guest_alloc(0x10, runtime::guest::Permissions::RW)?;
+        let scratch = b.guest_alloc(0x400, runtime::guest::Permissions::RW)?;
         let reentry = Arc::new(AtomicBool::new(false));
         let c = Arc::clone(&self.0);
+        let policy = Arc::clone(&self.1);
         b.tick()
-            .before("noclip: the game's move", move |call| {
+            .before("cheats: noclip, actions and classic switches", move |call| {
                 if reentry.load(Ordering::SeqCst) {
                     return Ok(hooks::TickFlow::Continue);
                 }
-                let holds = {
+                let work = {
                     let mut c = lock(&c);
+                    // Idle: nothing queued, on, held or to clear. The guest's
+                    // memory is not taken and Live is not asked.
+                    if !c.wants_before() {
+                        return Ok(hooks::TickFlow::Continue);
+                    }
                     let mem = call.ctx.memory();
-                    match c.holds(&*mem) {
-                        Ok(h) => h,
+                    match c.before_tick(&*mem, || policy.refusals(&*mem, true)) {
+                        Ok(w) => w,
                         Err(e) => {
-                            logging::info!(target: "cheats", "noclip: {e:?}");
-                            Vec::new()
+                            logging::info!(target: "cheats", "before the tick: {e:?}");
+                            Work::default()
                         }
                     }
                 };
-                if holds.is_empty() {
+                if work.is_empty() {
                     return Ok(hooks::TickFlow::Continue);
                 }
                 let reentry = Arc::clone(&reentry);
+                let cheats = Arc::clone(&c);
                 call.answer_async(move |cx| -> EntryFuture {
-                    Box::pin(hold_and_tick(cx, holds, scratch, reentry))
+                    Box::pin(hold_and_tick(cx, work, scratch, reentry, cheats))
                 })
             })
             // Inside every other `before` that answers the tick: a teleport

@@ -830,6 +830,8 @@ pub fn begin_map(map: u64) {
     }
     // The last map's pictures, strips and albedos leave every device too,
     // outside the publication: a frame holding its device's lock asks for it.
+    // Without the `gpu` feature there is no device to leave.
+    #[cfg(feature = "gpu")]
     crate::sky_draw::release_paint_everywhere();
 }
 

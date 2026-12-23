@@ -8,15 +8,13 @@
 //! Stage 1, the static world: the structure BSP's opaque geometry is read
 //! from the map's tags once ([`load`], [`world`]), uploaded once
 //! ([`gpu`]), and drawn each frame from the game's render camera
-//! ([`camera`]) with frustum-culled indirect draws ([`cull`]), while the
-//! game skips its own layer-3 entries for it ([`skip`]). Nothing here
-//! writes guest memory except [`skip`]'s mask bits, which it restores.
+//! ([`camera`]) with frustum-culled indirect draws ([`cull`]). The frame
+//! step reads the geometry records ([`skip`]) without changing layer masks.
 //!
 //! Stage 2, objects and skinning: render models read once per tag
 //! ([`model_load`], [`model`]), uploaded once ([`model_gpu`]), and drawn
 //! per view from the game's own node matrices ([`objects`],
-//! [`instances`]), skinned on the GPU, while the game skips their layer-3
-//! entries ([`objects::clear_objects`]).
+//! [`instances`]), skinned on the GPU.
 //!
 //! Stage 3, transparents: sorted geometry entries ([`transparent`])
 //! use native vertex bindings at their original indexed draws.
@@ -64,6 +62,7 @@ pub mod weather_quad;
 pub mod cinematic_gpu;
 #[cfg(feature = "gpu")]
 pub mod cloud_cover;
+#[cfg(feature = "gpu")]
 pub mod clouds;
 #[cfg(feature = "gpu")]
 pub mod glamour;
@@ -114,7 +113,6 @@ pub mod gels;
 pub mod headlights;
 #[cfg(feature = "gpu")]
 pub mod glow;
-#[cfg(feature = "gpu")]
 pub mod glow_lights;
 #[cfg(feature = "gpu")]
 pub mod material_look;
@@ -205,6 +203,7 @@ pub mod particle_mirror;
 pub mod particle_models;
 #[cfg(feature = "gpu")]
 pub mod particle_set;
+#[cfg(feature = "gpu")]
 pub mod sprite_stack;
 // The transparent surfaces' depth the soft particles read.
 #[cfg(feature = "gpu")]
@@ -260,18 +259,23 @@ pub mod showcase;
 pub mod sorted_entries;
 #[cfg(feature = "gpu")]
 pub mod showcase_gpu;
+// The decodes the object load shares and their counters (once_table.rs).
+pub mod once_table;
 #[cfg(feature = "gpu")]
 pub mod stage_images;
 pub mod sun_casters;
 pub mod surface_fog;
 pub mod sky_bodies;
 pub mod sky_far;
+#[cfg(feature = "gpu")]
 pub mod sky_far_layer;
 pub mod sky_paint;
 pub mod sky_compose;
 pub mod sky_phase;
 pub mod sky_ring;
 pub mod sun_live;
+// The sun of the world being drawn, as the frame noted it (world_sun.rs).
+pub mod world_sun;
 pub mod sun_cycle;
 pub mod sun_tap;
 pub mod sun_tiles;
@@ -286,8 +290,8 @@ pub mod bundle_world;
 pub mod cluster_light;
 #[cfg(feature = "gpu")]
 pub mod sky_draw;
-pub mod sky_shape;
 #[cfg(feature = "gpu")]
+pub mod sky_shape;
 pub mod flare_debug;
 #[cfg(feature = "gpu")]
 pub mod atmosphere;

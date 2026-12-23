@@ -39,6 +39,7 @@
 //! has every other store, in order: the output, the instance stream's
 //! offset (`0x000d3605`, into the section) and the DXT read's
 //! out-of-image flag (`0x001361de`, a byte, given as its word).
+use super::hit::Hit;
 use super::view::View;
 use crate::colour_pass::{fistp, pack_colour};
 use crate::light_constants::{Error, X87};
@@ -69,10 +70,13 @@ pub const DEFAULT_NORMAL: u32 = 0x0046_87b0;
 pub const DEFAULT_ALBEDO: u32 = 0x0046_8734;
 pub const DEFAULT_LIGHT: u32 = 0x0046_872c;
 /// Where the port stops when the PRT table has entries: `0x00024490`'s
-/// hit leads to `0x000241c0`, not ported.
+/// hit leads to `0x000241c0` and the PRT blend `0x000d2483`..`0x000d286f`
+/// (`0x00024590`, `0x00030bf0`), not ported. No caller here reaches it:
+/// every sample runs over a [`View`], whose table is empty (the tick's
+/// sample, and the render's light pass, which runs before the setup
+/// builds the view's PRT entries).
 pub const PRT: u32 = 0x0002_4490;
 
-const NONE: u32 = u32::MAX;
 const ONE: u32 = 0x3f80_0000;
 const HALF: u32 = 0x3f00_0000;
 /// `[0x0045dbcc]`, the default vector's z on an unlit mesh.
@@ -85,6 +89,24 @@ const INV_255: u32 = 0x3b80_8081;
 const UNLIT: u32 = 0xff40_4040;
 /// The object path's base colour when its map cannot be read (`0x000d2a32`).
 const NO_BASE: u32 = 0xffc0_c0d0;
+/// The output's fields: the normal (three f32), then the base colour
+/// and the light, each packed `0x00RRGGBB`.
+const OUT_NORMAL: u32 = 0;
+const OUT_ALBEDO: u32 = 0xc;
+const OUT_LIGHT: u32 = 0x10;
+
+/// A cluster's or instance's lightmap render info: `+0` the page (i16)
+/// and `+2` the palette (i8), each -1 for none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LightmapInfo {
+    page: i32,
+    palette: i32,
+}
+
+impl LightmapInfo {
+    /// No page: an instance lit by its own vertex colours.
+    const NONE: Self = Self { page: -1, palette: -1 };
+}
 
 /// EAX and every store outside the call tree's stack, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,12 +115,37 @@ pub struct Sampled {
     pub writes: Vec<(u32, [u8; 4])>,
 }
 
+/// How the texture cache holds an image's texture, once `0x000d15e0` has
+/// given one: the two paths of `0x000d3032`..`0x000d3064`, each over the
+/// pixels at the token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Residency {
+    /// In the cache's loaded set (`0x000d1680` non-null): EDI 0. The
+    /// simulation's answer: our renderer's cache holds every texture the
+    /// store has pixels for.
+    Loaded(u32),
+    /// Not in the loaded set (`0x000d1680` null): `0x000d1630`, then the
+    /// fallback lock `0x0001d2f0` over the pixels: EDI 3.
+    Locked(u32),
+}
+
+impl Residency {
+    /// The token of the pixels either path reads.
+    pub fn token(self) -> u32 {
+        match self {
+            Self::Loaded(t) | Self::Locked(t) => t,
+        }
+    }
+}
+
 /// What the sample reads. [`View`] is the one the simulation uses; the
 /// tests stand a flat fixture in for it.
 pub trait Source {
     fn read(&self, addr: u32, dst: &mut [u8]) -> Result<(), GuestFault>;
     fn section(&self, info: u32) -> Result<Option<u32>, GuestFault>;
-    fn pixels(&self, image: u32) -> Result<Option<u32>, GuestFault>;
+    /// The cache's texture of the image record at `image`, `None` when it
+    /// gives none (`0x000d15e0` null).
+    fn pixels(&self, image: u32) -> Result<Option<Residency>, GuestFault>;
     fn prt_entries(&self) -> u32;
 }
 
@@ -109,8 +156,8 @@ impl<M: Memory> Source for View<'_, M> {
     fn section(&self, info: u32) -> Result<Option<u32>, GuestFault> {
         View::section(self, info)
     }
-    fn pixels(&self, image: u32) -> Result<Option<u32>, GuestFault> {
-        View::pixels(self, image)
+    fn pixels(&self, image: u32) -> Result<Option<Residency>, GuestFault> {
+        Ok(View::pixels(self, image)?.map(Residency::Loaded))
     }
     fn prt_entries(&self) -> u32 {
         View::prt_entries(self)
@@ -269,68 +316,108 @@ impl<S: Source> Run<'_, S> {
         self.u32(at(self.u32(TAGS)?, ((datum & 0xffff) << 4) + 8))
     }
 
+    /// The hit at `at`, as the sample reads it. Its stores never land in
+    /// the hit (the output, a section's stream record, the DXT flag), so
+    /// its words are the same read up front as where the guest reads them.
+    fn hit(&self, at: u32) -> Result<Hit, GuestFault> {
+        Hit::read(at, |a| self.u32(a))
+    }
+
+    /// The lightmap render info of the hit's geometry: the instance's
+    /// (`[group+0x4c]`) or the cluster's (`[group+0x2c]`), 4 bytes each
+    /// (`0x000d1ece`..`0x000d1f2a`, `0x000d1707`..`0x000d173a`).
+    fn lightmap_info(&self, group: u32, hit: &Hit) -> Result<LightmapInfo, GuestFault> {
+        let entry = match hit.instance {
+            Some(instance) => at(self.u32(at(group, 0x4c))?, instance.wrapping_mul(4)),
+            None => at(self.u32(at(group, 0x2c))?, hit.cluster.wrapping_mul(4)),
+        };
+        let palette = self.u8(at(entry, 2))? as i8 as i32;
+        let page = self.i16(entry)?;
+        Ok(LightmapInfo { page, palette })
+    }
+
+    /// The section's part `index`: `[section+4] + index * 0x48`.
+    fn mesh(&self, section: u32, index: u32) -> Result<u32, GuestFault> {
+        Ok(at(self.u32(at(section, 4))?, index.wrapping_mul(0x48)))
+    }
+
+    /// The shader entry `mesh` names (`i16 [mesh+4]`) in `shaders`, 0x20
+    /// bytes each.
+    fn material(&self, shaders: u32, mesh: u32) -> Result<u32, GuestFault> {
+        Ok(at(shaders, (self.i16(at(mesh, 4))? as u32) << 5))
+    }
+
+    /// The normal into the output's `+0`, `+4`, `+8`, in that order.
+    fn store_normal(&mut self, out: u32, normal: [u32; 3]) {
+        for (i, w) in normal.into_iter().enumerate() {
+            self.store(at(out, OUT_NORMAL + 4 * i as u32), w);
+        }
+    }
+
     /// `flags` reaches only the texture cache's requests (`0x000d2fcd`,
     /// `0x000d30fe`), which the store answers without them.
     fn body(&mut self, [hit, out, _flags, defaults]: [u32; 4]) -> Result<u32, GuestFault> {
-        if self.u32(at(hit, 8))? == NONE {
-            self.structure(hit, out, defaults as u8 != 0)
+        let hit = self.hit(hit)?;
+        if hit.on_structure() {
+            self.structure(&hit, out, defaults as u8 != 0)
         } else {
-            self.object(hit, out)
+            self.object(&hit, out)
         }
     }
 
     /// `0x000d1e35`..`0x000d21a6`: a hit on the structure (a cluster, or
     /// an instance of the BSP's geometry).
-    fn structure(&mut self, hit: u32, out: u32, defaults: bool) -> Result<u32, GuestFault> {
+    fn structure(&mut self, hit: &Hit, out: u32, defaults: bool) -> Result<u32, GuestFault> {
         // 0x000d1e44: no block, or one not resident: 2, nothing stored.
         let Some(section) = geometry::block(self, hit)? else {
             return Ok(2);
         };
-        let mesh = at(self.u32(at(section, 4))?, self.u32(at(hit, 0x20))?.wrapping_mul(0x48));
+        let mesh = self.mesh(section, hit.part)?;
         // 0x000d1e68: 0x0013d9f0 is true for mesh types 4 and 5.
         if matches!(self.u16(mesh)?, 4 | 5) {
             if defaults {
-                self.store(out, 0);
-                self.store(at(out, 4), 0);
-                self.store(at(out, 0xc), UNLIT);
-                self.store(at(out, 0x10), UNLIT);
-                self.store(at(out, 8), MINUS_ONE);
+                // The guest's order: x, y, both colours, then z.
+                self.store(at(out, OUT_NORMAL), 0);
+                self.store(at(out, OUT_NORMAL + 4), 0);
+                self.store(at(out, OUT_ALBEDO), UNLIT);
+                self.store(at(out, OUT_LIGHT), UNLIT);
+                self.store(at(out, OUT_NORMAL + 8), MINUS_ONE);
             }
             return Ok(0);
         }
         let group = self.u32(at(self.u32(LIGHTMAP)?, 0x84))?;
-        let instance = self.u32(at(hit, 4))?;
         let bsp = self.u32(BSP)?;
         // 0x000d1ece..0x000d1f2a: the page and palette from the cluster's
         // or the instance's render info; an instance whose definition has
         // `+0x56` set is lit by its own vertex colours instead.
-        let mut lit_by_vertex = false;
-        let (mut page, mut palette) = (-1, -1);
-        let info = if instance != NONE {
-            let instances = self.u32(at(bsp, 0x144))?;
-            if self.u16(at(at(instances, instance.wrapping_mul(0x58)), 0x56))? != 0 {
-                lit_by_vertex = true;
-                None
-            } else {
-                Some(at(self.u32(at(group, 0x4c))?, instance.wrapping_mul(4)))
+        let lit_by_vertex = match hit.instance {
+            Some(instance) => {
+                let instances = self.u32(at(bsp, 0x144))?;
+                (self.u16(at(at(instances, instance.wrapping_mul(0x58)), 0x56))? != 0).then_some(instance)
             }
-        } else {
-            Some(at(self.u32(at(group, 0x2c))?, self.u32(hit)?.wrapping_mul(4)))
+            None => None,
         };
-        if let Some(e) = info {
-            palette = self.u8(at(e, 2))? as i8 as i32;
-            page = self.i16(e)?;
-        }
+        let LightmapInfo { page, palette } = match lit_by_vertex {
+            Some(_) => LightmapInfo::NONE,
+            None => self.lightmap_info(group, hit)?,
+        };
         // 0x000d1f2f: the mesh's shader's base map.
-        let materials = self.u32(at(bsp, 0xa8))?;
-        let material = at(materials, (self.i16(at(mesh, 4))? as u32) << 5);
+        let material = self.material(self.u32(at(bsp, 0xa8))?, mesh)?;
         let base = texture::shader_bitmap(self, material)?;
         let mut normal = self.vec3(self.u32(DEFAULT_NORMAL)?)?;
         let mut albedo = self.vec3(self.u32(DEFAULT_ALBEDO)?)?;
         let mut light = self.vec3(self.u32(DEFAULT_LIGHT)?)?;
-        let tri = self.u32(at(hit, 0x28))?;
-        let (u, v) = (self.f32(at(hit, 0x30))?, self.f32(at(hit, 0x34))?);
-        let result = if !lit_by_vertex {
+        let Hit { triangle: tri, u, v, .. } = *hit;
+        let result = if let Some(instance) = lit_by_vertex {
+            // 0x000d1ff3.
+            let stream = geometry::instance_stream(self, group, instance)?;
+            if stream != 0 {
+                geometry::instance_colour(self, stream, tri, section, u, v, &mut light)?;
+                0
+            } else {
+                1
+            }
+        } else {
             // 0x000d1fc1: the lightmap UV stays (0, 0) when the section
             // has no fourth stream.
             let (lu, lv) = geometry::lightmap_uv(self, section, tri, u, v)?.unwrap_or((0.0, 0.0));
@@ -354,15 +441,6 @@ impl<S: Source> Run<'_, S> {
                 })
             });
             result
-        } else {
-            // 0x000d1ff3.
-            let stream = geometry::instance_stream(self, group, instance)?;
-            if stream != 0 {
-                geometry::instance_colour(self, stream, tri, section, u, v, &mut light)?;
-                0
-            } else {
-                1
-            }
         };
         // 0x000d2043, 0x000d2065: the base map at the texcoord, grey when
         // it cannot be read.
@@ -377,22 +455,19 @@ impl<S: Source> Run<'_, S> {
         let albedo = clamp01(albedo);
         let light = clamp01(light);
         let a = pack3(albedo)?;
-        self.store(at(out, 0xc), a);
+        self.store(at(out, OUT_ALBEDO), a);
         let l = pack3(light)?;
-        self.store(at(out, 0x10), l);
-        self.store(out, normal[0]);
-        self.store(at(out, 4), normal[1]);
-        self.store(at(out, 8), normal[2]);
+        self.store(at(out, OUT_LIGHT), l);
+        self.store_normal(out, normal);
         Ok(result)
     }
 
     /// `0x000d21a9`..`0x000d2a28`: a hit on an object's model section.
-    fn object(&mut self, hit: u32, out: u32) -> Result<u32, GuestFault> {
-        let part = self.u32(at(hit, 0x14))?;
-        if part == NONE {
+    fn object(&mut self, hit: &Hit, out: u32) -> Result<u32, GuestFault> {
+        let Some(part) = hit.section else {
             return Ok(2);
-        }
-        let tag = self.tag(self.u32(at(hit, 0xc))?)?;
+        };
+        let tag = self.tag(hit.render_model)?;
         // 0x000d21d3: the guest reads the model section's runtime pointer
         // `+0x34` as the tag holds it, with no residency call: the render
         // made the section resident when it drew the object. Here the
@@ -412,8 +487,7 @@ impl<S: Source> Run<'_, S> {
             }
             result = 1;
         }
-        let tri = self.u32(at(hit, 0x28))?;
-        let (u, v) = (self.f32(at(hit, 0x30))?, self.f32(at(hit, 0x34))?);
+        let Hit { triangle: tri, u, v, .. } = *hit;
         // 0x000d2454, 0x000d246e.
         let lit = match geometry::vertex_colour(self, section, tri, u, v)? {
             Some(c) => geometry::normal(self, section, tri, u, v)?.map(|n| (c, n)),
@@ -421,32 +495,26 @@ impl<S: Source> Run<'_, S> {
         };
         if let Some((colour, normal)) = lit {
             let c = pack3(clamp01(colour))?;
-            self.store(at(out, 0x10), c);
-            self.store(out, normal[0]);
-            self.store(at(out, 4), normal[1]);
-            self.store(at(out, 8), normal[2]);
+            self.store(at(out, OUT_LIGHT), c);
+            self.store_normal(out, normal);
         } else {
             // 0x000d2909.
-            self.store(at(out, 0x10), 0);
-            self.store(at(out, 0xc), 0);
+            self.store(at(out, OUT_LIGHT), 0);
+            self.store(at(out, OUT_ALBEDO), 0);
             let n = self.vec3(self.u32(DEFAULT_NORMAL)?)?;
-            self.store(out, n[0]);
-            self.store(at(out, 4), n[1]);
-            self.store(at(out, 8), n[2]);
+            self.store_normal(out, n);
         }
         // 0x000d2947..0x000d297f.
         let (s, t) = geometry::texcoord(self, section, tri, u, v)?;
-        let meshes = self.u32(at(section, 4))?;
-        let mesh = self.u32(at(hit, 0x20))?;
-        let shaders = self.u32(at(tag, 0x64))?;
-        let material = at(shaders, (self.i16(at(at(meshes, mesh.wrapping_mul(0x48)), 4))? as u32) << 5);
+        let mesh = self.mesh(section, hit.part)?;
+        let material = self.material(self.u32(at(tag, 0x64))?, mesh)?;
         let base = texture::shader_bitmap(self, material)?;
         let mut colour = [0; 3];
         if texture::sample(self, base, s, t, &mut colour)? {
             let c = pack3(clamp01(colour))?;
-            self.store(at(out, 0xc), c);
+            self.store(at(out, OUT_ALBEDO), c);
         } else {
-            self.store(at(out, 0xc), NO_BASE);
+            self.store(at(out, OUT_ALBEDO), NO_BASE);
         }
         Ok(result)
     }
@@ -476,26 +544,18 @@ pub fn lightmap_sample(src: &impl Source, hit: u32) -> Result<Option<[u32; 3]>, 
 
 impl<S: Source> Run<'_, S> {
     fn lightmap_under(&mut self, hit: u32) -> Result<Option<[u32; 3]>, GuestFault> {
-        if self.u32(at(hit, 8))? != NONE {
+        let hit = self.hit(hit)?;
+        if !hit.on_structure() {
             return Ok(None);
         }
-        let Some(section) = geometry::block(self, hit)? else {
+        let Some(section) = geometry::block(self, &hit)? else {
             return Ok(None);
         };
         // 0x000d1707..0x000d173a.
         let group = self.u32(at(self.u32(LIGHTMAP)?, 0x84))?;
-        let instance = self.u32(at(hit, 4))?;
-        let entry = if instance != NONE {
-            at(self.u32(at(group, 0x4c))?, instance.wrapping_mul(4))
-        } else {
-            at(self.u32(at(group, 0x2c))?, self.u32(hit)?.wrapping_mul(4))
-        };
-        let palette = self.u8(at(entry, 2))? as i8 as i32;
-        let page = self.i16(entry)?;
+        let LightmapInfo { page, palette } = self.lightmap_info(group, &hit)?;
         let mut light = self.vec3(self.u32(DECAL_DEFAULT_LIGHT)?)?;
-        let tri = self.u32(at(hit, 0x28))?;
-        let (u, v) = (self.f32(at(hit, 0x30))?, self.f32(at(hit, 0x34))?);
-        let (lu, lv) = geometry::lightmap_uv(self, section, tri, u, v)?.unwrap_or((0.0, 0.0));
+        let (lu, lv) = geometry::lightmap_uv(self, section, hit.triangle, hit.u, hit.v)?.unwrap_or((0.0, 0.0));
         // 0x000d178c: any result but 0 is AL 0 with nothing stored.
         if texture::lightmap(self, page, palette, lu, lv, &mut light)? != 0 {
             return Ok(None);

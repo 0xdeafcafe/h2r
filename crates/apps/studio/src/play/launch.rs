@@ -317,21 +317,21 @@ pub(super) fn prepare_map(
 /// Add just the baked kit over the edited play copy. The scenario writer
 /// appends flag areas outside the cache, so keep them outside the rebuild.
 fn install_pogo(file: &Path, name: &str) -> Result<(), String> {
-    use content_kit::served::placed_in;
     use scenario_edit::marker_view::game_markers::record::tail_len;
     use std::io::Cursor;
+    use workspace::pogo_kit::installed;
 
     let copy = std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
     let tail = tail_len(&mut Cursor::new(&copy), copy.len() as u64) as usize;
     let (base, areas) = copy.split_at(copy.len() - tail);
-    if placed_in(Cursor::new(base)).is_some() {
+    if installed(base) {
         return Ok(());
     }
     let scope = workspace::scope_of_bytes(base).ok_or("cannot read the play copy's header")?;
     let package = workspace::pogo_kit::PogoKit::BAKED.package()?;
     let (mut built, _) = workspace::build_map(base, &[package], &workspace::Target { name, scope })?;
-    if placed_in(Cursor::new(&built)).is_none() {
-        return Err("the play copy does not contain all three Pogo looks".into());
+    if !installed(&built) {
+        return Err("the play copy does not contain all three Pogo looks and their camera".into());
     }
     built.extend_from_slice(areas);
     content::store::write_atomic(file, &built).map_err(|e| format!("writing {}: {e}", file.display()))
@@ -949,7 +949,7 @@ mod tests {
         for text in [&start, &sim] {
             assert_eq!(prepare(Some(text.as_str())), "court");
             assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "court");
-            assert!(content_kit::served::placed_in(std::fs::File::open(&file).unwrap()).is_some());
+            assert!(workspace::pogo_kit::installed(&std::fs::read(&file).unwrap()));
             let mut copy = Session::new();
             copy.open(MapSource::file(&file)).unwrap();
             let scenario = copy.scenario().unwrap();

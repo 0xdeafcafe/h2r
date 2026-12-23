@@ -13,7 +13,7 @@
 //! guest call to retail's `ESP` at the callee.
 
 use super::*;
-use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Writes, check_balanced, put, putf};
+use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Writes, check_balanced, check_image, put, putf};
 use guest_layout::entry::{EntryFn, testing};
 use guest_layout::testing::FakeGuest;
 use sim_objects::object_callouts::{
@@ -147,7 +147,9 @@ fn retail_esp(target: u32) -> u32 {
         mark_walks::DETACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 4,
         mark_walks::ATTACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 0xc - 4,
         mark_walks::CONE_FLOOD => AIM_S - 0x10 - 0x1c - 4,
-        mark_walks::AIM_CANDIDATE => AIM_S - 0x10 - 0x2c - 4,
+        // `1a56c0` runs nested; these are the outermost's (depth 0), and each depth is `AIM_NEST` lower.
+        mark_walks::SHOULD_AIM_AT => AIM_CALL_ESP - AIM_SHOULD_FRAME,
+        mark_walks::COMPUTE_TARGETS => AIM_CALL_ESP - AIM_COMPUTE_FRAME,
         mark_walks::WORLD_POSITION | mark_walks::PLAYER_NEXT | mark_walks::SWITCH_PLAYER | mark_walks::SWITCH_AFTER => SWITCH_T - 4,
         mark_walks::SET_POSITION => SWITCH_T - 0xc - 4,
         mark_walks::POINT_TEST | mark_walks::SWITCH_MOVE => SWITCH_T - 0x10 - 4,
@@ -190,7 +192,14 @@ fn typed(name: &str, case: &Case<'_>, entry: &EntryFn) -> (Ret, Vec<GuestCall>) 
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     for c in &run.calls {
-        assert_eq!(c.esp(STACK), retail_esp(c.target), "{name}: the ESP of {:#x}", c.target);
+        let (got, want) = (c.esp(STACK), retail_esp(c.target));
+        match c.target {
+            // The candidate walk calls itself for an object's child: each depth's frame is `AIM_NEST` lower.
+            mark_walks::SHOULD_AIM_AT | mark_walks::COMPUTE_TARGETS => {
+                assert!(got <= want && (want - got) % AIM_NEST == 0, "{name}: the ESP of {:#x}: {got:#x} is not {want:#x} less whole frames", c.target)
+            }
+            _ => assert_eq!(got, want, "{name}: the ESP of {:#x}", c.target),
+        }
     }
     (ret, run.calls)
 }
@@ -816,17 +825,103 @@ const AIM_PARAMS: u32 = 0x0060_d000;
 const PLAYERS_AT: u32 = 0x0060_d100;
 const PLAYER_ROWS: u32 = 0x0060_d200;
 const PLAYER_BITS: u32 = 0x0060_d400;
+/// The point and the direction the walk's cone is cast from, three floats each.
+const AIM_POINT: u32 = 0x0060_d600;
+const AIM_DIRECTION: u32 = 0x0060_d640;
 const PLAYER_ROW: u32 = 0x30;
 /// `1a54a0`'s `S`: the clusters at `+10`, the objects at `+410`.
 const AIM_S: u32 = STACK - mark_walks::AIM_CANDIDATES_FRAME;
+/// The `ESP` of `1a56c0` as `1a54a0` calls it: its eleven arguments and the return address below the
+/// call frame. A nested call (for an object's child) is entered `AIM_NEST` lower: the saved registers,
+/// the eleven arguments and the return address.
+const AIM_CALL_ESP: u32 = AIM_S - 0x10 - 0x2c - 4;
+const AIM_NEST: u32 = 0x14 + 0x2c + 4;
+/// Below `1a56c0`'s entry `ESP`: the five saved registers, then the arguments of the call and its
+/// return address. `1a5910` takes four, `1a5c00` seven (pushed at `1a582f` to `1a5839`).
+const AIM_SHOULD_FRAME: u32 = 0x14 + 4 * 4 + 4;
+const AIM_COMPUTE_FRAME: u32 = 0x14 + 7 * 4 + 4;
 
+/// The floats a case picks an object's position, its radius and camouflage amount and the cone's point and
+/// direction from.
+const AIM_POSITIONS: [u32; 6] = [0, 0x3f00_0000, 0x3f80_0000, 0xbf80_0000, 0x4000_0000, 0x4120_0000];
+const AIM_RADII: [u32; 7] = [0x3f80_0000, 0x4000_0000, 0x4120_0000, 0x4120_0000, 0x3f00_0000, 0, 0xbf80_0000];
+const AIM_CAMOUFLAGES: [u32; 6] = [0, 0x3f00_0000, 0x3f80_0000, 0x4000_0000, 0x7fc0_0000, 0xbf80_0000];
+const AIM_DIRECTIONS: [[u32; 3]; 6] = [
+    [0x3f80_0000, 0, 0],
+    [0, 0x3f80_0000, 0],
+    [0, 0, 0x3f80_0000],
+    [0x3f19_999a, 0, 0x3f4c_cccd],
+    [0, 0, 0],
+    [0x3f80_0000, 0x3f80_0000, 0x3f80_0000],
+];
+
+/// The cases the aim test adds to its random ones, each built so that `1a56c0` recurses.
+const AIM_NESTED_CASES: usize = 60;
+
+/// A world `1a56c0` nests in, over what [`the_typed_aim_candidates_matches_1a54a0`] wrote. The one
+/// listed object is the first player's unit (slot 0, no parent: the flood lists none). Every
+/// object has a header and body no flag rejects, a type that may be aimed at, a camouflage amount (`+2b0`) under one
+/// where it is read, and sits on the cone's point with a radius, so the cone lets it through
+/// whatever the angle, range and direction; the first `depth` objects each have the next as their
+/// first child (so the walk nests `depth` deep), and some have a later sibling. What varies is the
+/// type, the camouflage amount, the radius, the flag bits that do not matter, the chain and the siblings.
+fn nested_aim_world(w: &mut Writes, r: &mut Rng, generation: u32) {
+    let depth = 1 + r.next() % 4;
+    for slot in 0..8 {
+        // Not marked this walk, so the player's root is listed: `bb430` (the cluster listing) moves the
+        // generation on by one before the players' roots are marked, so the seed's own generation is
+        // not the one that is current then. No parents, so every object is a root.
+        put(w, VISIT_MARKS + 4 * slot, generation);
+        put(w, body(slot) + 0x14, NONE);
+        let header = DATA_AT + slot * 12;
+        put8(w, header + 2, r.next() as u8 & !0x10);
+        put8(w, header + 3, r.pick(&[0, 1, 7]) as u8);
+        put(w, body(slot) + 4, r.next() & !1);
+        put(w, body(slot) + 0x2b0, r.pick(&[0, 0x3f00_0000, 0xbf80_0000]));
+        for k in 0..3 {
+            put(w, body(slot) + 0x30 + 4 * k, 0);
+        }
+        put(w, body(slot) + 0x3c, r.pick(&[0x3f80_0000, 0x4000_0000, 0x4120_0000]));
+        let child = if slot < depth { handle(slot + 1) } else { NONE };
+        let sibling = if slot > 0 && slot < 7 && r.next() % 3 == 0 { handle(slot + 1 + r.next() % (7 - slot)) } else { NONE };
+        put(w, body(slot) + 0x10, child);
+        put(w, body(slot) + 0xc, sibling);
+    }
+    // Positive angles and ranges, so the cone is open; the cone's point at the objects, whatever
+    // direction it looks.
+    for k in 0..8 {
+        put(w, AIM_PARAMS + 4 * k, r.pick(&[0x3f80_0000, 0x4000_0000, 0x3e80_0000, 0x3fc9_0fdb]));
+    }
+    for k in 0..3 {
+        put(w, AIM_POINT + 4 * k, 0);
+    }
+    let direction = AIM_DIRECTIONS[r.next() as usize % AIM_DIRECTIONS.len()];
+    for (k, v) in direction.into_iter().enumerate() {
+        put(w, AIM_DIRECTION + 4 * k as u32, v);
+    }
+    // One player, its row the first, its unit the first object.
+    put(w, PLAYERS_AT + 0x38, 1);
+    put(w, PLAYER_BITS, 1);
+    put(w, PLAYER_ROWS + 0x2c, handle(0));
+}
+
+/// `1a54a0` with `1a56c0` running lifted on one side and ported on the other: the walk's callees are
+/// `14a6d0`, `1a5910` and `1a5c00`, stubs on both. The objects have every header type (the three that
+/// can be aimed at and the rest), the header and body flags that reject, a camouflage amount (`+2b0`) under one, at it,
+/// over it or not a number, a position and radius that put them inside the cone or outside it, and
+/// first children and next siblings, so the walk nests and steps. The answers of `1a5910` (any `al`)
+/// and `1a5c00` (counts up to and over the capacity) vary, and so do the words `a`, `candidates` and
+/// `b` the callees are passed.
 #[test]
 fn the_typed_aim_candidates_matches_1a54a0() {
     let mut r = Rng::new(0x001a_54a0);
-    // Closed (range or angle not above zero), nothing listed, a walk to
-    // the end, a walk the count ends.
-    let mut reached = [0usize; 4];
-    for case_no in 0..1500 {
+    // Nothing the cone or the flags let through, objects `1a5910` turns down, a walk to the end, a
+    // nested walk, a walk the capacity ends.
+    let mut reached = [0usize; 5];
+    // The random cases first, as they were; then the ones that nest on purpose (the random world
+    // rarely lines a child up behind an object the cone, the flags and `1a5910` all let through).
+    for case_no in 0..1500 + AIM_NESTED_CASES {
+        let deliberate = case_no >= 1500;
         let mut w = world();
         let generation = r.next();
         put(&mut w, VISIT_ACTIVE, r.next());
@@ -837,6 +932,25 @@ fn the_typed_aim_candidates_matches_1a54a0() {
             // A parent below the slot, so every chain ends.
             let parent = if slot > 0 && r.next() % 3 == 0 { handle(r.next() % slot) } else { NONE };
             put(&mut w, body(slot) + 0x14, parent);
+            // The candidate walk's reads: the header's flags (bit 4 rejects) and type (a unit, a
+            // vehicle or the one at 7 may be aimed at), the body's flags (bit 0 rejects) and camouflage amount (`+2b0`),
+            // its position and radius, and the links to its first child (+10) and next sibling (+c),
+            // always to a later slot.
+            let header = DATA_AT + slot * 12;
+            let rejected = if r.next() % 6 == 0 { 0x10 } else { 0 };
+            put8(&mut w, header + 2, (r.next() as u8 & !0x10) | rejected);
+            put8(&mut w, header + 3, r.pick(&[0, 1, 7, 0, 1, 7, 2, 3, 4, 5, 6]) as u8);
+            let flags = r.next() & !1;
+            put(&mut w, body(slot) + 4, if r.next() % 6 == 0 { flags | 1 } else { flags });
+            put(&mut w, body(slot) + 0x2b0, r.pick(&AIM_CAMOUFLAGES));
+            for k in 0..3 {
+                put(&mut w, body(slot) + 0x30 + 4 * k, r.pick(&AIM_POSITIONS));
+            }
+            put(&mut w, body(slot) + 0x3c, r.pick(&AIM_RADII));
+            let later = |r: &mut Rng| if slot < 7 && r.next() % 3 == 0 { handle(slot + 1 + r.next() % (7 - slot)) } else { NONE };
+            let (child, sibling) = (later(&mut r), later(&mut r));
+            put(&mut w, body(slot) + 0x10, child);
+            put(&mut w, body(slot) + 0xc, sibling);
         }
         let floats = [0, 0x8000_0000, 0x3f80_0000, 0x4000_0000, 0xbf80_0000, 0x7fc0_0000, 0x3e80_0000, 0x4120_0000, 0x3fc9_0fdb];
         // Now and then every float zero, negative or NaN: closed.
@@ -846,6 +960,13 @@ fn the_typed_aim_candidates_matches_1a54a0() {
                 r.pick(&[0, 0x8000_0000, 0xbf80_0000, 0x7fc0_0000])
             } else if r.next() % 3 == 0 { r.pick(&floats) } else { r.pick(&[0x3f80_0000, 0x3e80_0000, 0x4120_0000, 0x3fc9_0fdb]) };
             put(&mut w, AIM_PARAMS + 4 * k, v);
+        }
+        for k in 0..3 {
+            put(&mut w, AIM_POINT + 4 * k, r.pick(&AIM_POSITIONS));
+        }
+        let direction = AIM_DIRECTIONS[r.next() as usize % AIM_DIRECTIONS.len()];
+        for (k, v) in direction.into_iter().enumerate() {
+            put(&mut w, AIM_DIRECTION + 4 * k as u32, v);
         }
         cluster_list(&mut w, &mut r, mark_walks::HEADS_COLLIDEABLE, HEADS_A, mark_walks::LIST_COLLIDEABLE, ARRAY_A);
         cluster_list(&mut w, &mut r, mark_walks::HEADS_OTHER, HEADS_B, mark_walks::LIST_OTHER, ARRAY_B);
@@ -859,17 +980,34 @@ fn the_typed_aim_candidates_matches_1a54a0() {
         for row in 0..4 {
             put(&mut w, PLAYER_ROWS + row * PLAYER_ROW + 0x2c, if r.next() % 4 == 0 { NONE } else { handle(r.next() % 8) });
         }
+        if deliberate {
+            nested_aim_world(&mut w, &mut r, generation);
+        }
         w.push((AIM_S, vec![0; 0x20]));
         junk(&mut w, AIM_S + 0x410, 0x40, &mut r);
         junk(&mut w, STACK - 8, 8, &mut r);
         let pair = |r: &mut Rng| r.pick(&[0, 1, 2, 3]) | (r.pick(&[0, 1, 2, 3]) << 16);
-        let flooded = r.pick(&[0, 1, 2, 3, 4, 0x8000, 0x0001_0002]);
-        let answers = leak((0..8).map(|_| Answer { eax: r.pick(&[0, 1, 5, 0x3f, 0x40, 0x41, NONE]), effect: None }).collect());
+        // A deliberate case lists no cluster: its one object is the player's unit.
+        let flooded = if deliberate { 0 } else { r.pick(&[0, 1, 2, 3, 4, 0x8000, 0x0001_0002]) };
+        // `1a5910` answers in `al`, the rest of `eax` whatever it was; `1a5c00` the count so far, past
+        // the capacity (0x40) now and then, or below zero (which `jge` does not stop at). A deliberate
+        // case's answers let every object through and keep the walk going, so the children are asked.
+        let should = if deliberate {
+            leak((0..64).map(|_| Answer { eax: r.pick(&[1, 0x1ff, 0xffff_ff01, 0x101, 0x80]), effect: None }).collect())
+        } else {
+            leak((0..16).map(|_| Answer { eax: r.pick(&[0, 1, 0x100, 0x1ff, 0xffff_ff00, 0x80]), effect: None }).collect())
+        };
+        let computed = if deliberate {
+            leak((0..64).map(|_| Answer { eax: r.pick(&[0, 1, 5, 0x3f]), effect: None }).collect())
+        } else {
+            leak((0..16).map(|_| Answer { eax: r.pick(&[0, 1, 5, 0x3f, 0x40, 0x41, NONE]), effect: None }).collect())
+        };
         let stubs = [
             Stub { effect: Some((AIM_S + 0x10, pair(&mut r))), second: Some((AIM_S + 0x14, pair(&mut r))), ..Stub::new(mark_walks::CONE_FLOOD, 7, 28, flooded) },
-            Stub { script: answers, ..Stub::new(mark_walks::AIM_CANDIDATE, 11, 44, 0) },
+            Stub { script: should, ..Stub::new(mark_walks::SHOULD_AIM_AT, 4, 0x10, 0) },
+            Stub { script: computed, ..Stub::new(mark_walks::COMPUTE_TARGETS, 7, 0x1c, 0) },
         ];
-        let stack = [AIM_PARAMS, r.pick(&[3, 0xffff, 0x0001_0005]), r.next(), r.next(), r.next(), r.next(), r.next()];
+        let stack = [AIM_PARAMS, r.pick(&[3, 0xffff, 0x0001_0005]), AIM_POINT, AIM_DIRECTION, r.next(), r.next(), r.next()];
         let case = Case {
             point: points::AIM_TARGET_CANDIDATES.base,
             writes: &w,
@@ -888,15 +1026,26 @@ fn the_typed_aim_candidates_matches_1a54a0() {
         let name = format!("1a54a0 case {case_no}");
         let (ret, calls) = typed(&name, &case, &aim_candidates_fn);
         check_balanced(&name, &case, &aim_candidates_fn, u32::MAX);
-        let walked = calls.iter().filter(|c| c.target == mark_walks::AIM_CANDIDATE).count();
-        reached[match (calls.is_empty(), walked) {
-            (true, _) => 0,
-            (false, 0) => 1,
-            _ if ret.eax as i32 >= 0x40 => 3,
-            _ => 2,
-        }] += 1;
+        let made = |target| calls.iter().filter(|c| c.target == target).count();
+        let (should_at, computed_at) = (made(mark_walks::SHOULD_AIM_AT), made(mark_walks::COMPUTE_TARGETS));
+        let nested = calls.iter().any(|c| c.target == mark_walks::SHOULD_AIM_AT && c.esp(STACK) < retail_esp(c.target));
+        if made(mark_walks::CONE_FLOOD) > 0 && should_at == 0 {
+            reached[0] += 1;
+        }
+        if should_at > 0 && computed_at == 0 {
+            reached[1] += 1;
+        }
+        if computed_at > 0 && (0..0x40).contains(&(ret.eax as i32)) {
+            reached[2] += 1;
+        }
+        if nested {
+            reached[3] += 1;
+        }
+        if ret.eax as i32 >= 0x40 {
+            reached[4] += 1;
+        }
     }
-    assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
+    assert!(reached.iter().all(|&n| n > 30), "the cases reach every path ({reached:?})");
 }
 
 fn aim_candidates_fn(cx: Cx) -> EntryFuture {
@@ -960,7 +1109,8 @@ fn the_typed_players_bsp_switch_matches_14b6a0() {
         for k in 0..3 * 0x44 / 4 {
             putf(&mut w, OTHER_POINTS + 4 * k, r.float());
         }
-        put(&mut w, 0x0046_86c4, r.next());
+        let bsp = r.next();
+        put(&mut w, 0x0046_86c4, bsp);
         putf(&mut w, 0x0045_dbc0, 1.0);
         put(&mut w, guest_layout::global::PLAYERS.base, PLAYERS_AT);
         put(&mut w, PLAYERS_AT + 0x24, SWITCH_ROW);
@@ -1008,6 +1158,15 @@ fn the_typed_players_bsp_switch_matches_14b6a0() {
         let case = Case { point: points::PLAYERS_BSP_SWITCH.base, writes: &w, regs: regs(), stack: &[], stubs: &stubs, watch: &watch };
         let name = format!("14b6a0 case {case_no}");
         let calls = both(&name, &case, &players_bsp_switch_fn);
+        // `14ba3a` reaches `14e0f0` holding the player in `esi`, the structure word in `edi` and the players word in
+        // `ebx`, its low byte the facing flag (`xor bl, bl`, `mov bl, 1`).
+        for c in calls.iter().filter(|c| c.target == mark_walks::SWITCH_MOVE) {
+            assert_eq!(c.esi, Some(c.args[0]), "{name}: 14e0f0's esi is the player");
+            assert_eq!(c.edi, Some(bsp), "{name}: 14e0f0's edi is the structure word");
+            let ebx = c.ebx.unwrap_or_else(|| panic!("{name}: 14e0f0's ebx is set"));
+            assert_eq!(ebx & !0xff, PLAYERS_AT & !0xff, "{name}: 14e0f0's ebx is the players word");
+            assert_eq!(ebx & 0xff, u32::from(c.args[3] != 0), "{name}: 14e0f0's bl is whether it faces");
+        }
         let moved = calls.iter().any(|c| c.target == mark_walks::SET_POSITION);
         let placed = calls.iter().any(|c| c.target == mark_walks::UNIT_PLACEMENT);
         reached[if switch == 0xffff {
@@ -1028,43 +1187,75 @@ fn objects_initialize_fn(cx: Cx) -> EntryFuture {
     Box::pin(objects_initialize_entry(cx))
 }
 
-/// `b67c0`'s game-state block, the array and heap its stubs answer.
-const STATE_BLOCK: u32 = 0x0064_0000;
+/// `b67c0`'s game-state block. The whole pool lies in it: the array, the heap, the phase state,
+/// the handle table and the two cluster tables are laid out by the typed entry and by the lifted
+/// body alike, so the block lies above the image's sections and clear of the stack.
+const STATE_BLOCK: u32 = 0x0100_0000;
 const STATE_USED: u32 = 0x100;
-const STATE_SPAN: u32 = 0x2400;
+/// The game-state allocator's object: `[0x510c2c]` points at it, its first word is the vtable
+/// `0x124750` builds (`0x124700` in slot 0).
+const STATE_ALLOCATOR: u32 = STATE_BLOCK - 0x100;
+const STATE_ALLOCATOR_VTABLE: u32 = 0x0045_3498;
 
-/// `b67c0` at retail's limits against the lifted body, which runs its
-/// two `1cabc0` calls in the interpreter: the block's image (the phase
-/// state cleared, the cursor), the globals it sets, the marks' words
-/// cleared, the size words and `1cabc0`'s argument slots. `163ba0` is
-/// called at two frames, so the case holds the calls' values, not their
-/// `ESP` (the unit tests in `sim_objects::object_storage` hold the
-/// reserves).
+/// `b67c0` at retail's limits against the lifted body, which runs the real `d4830` and the three
+/// callbacks of its table (`115d10`, `116a10`, `c3a40`), `16b570`, `16b5f0`, `123dd0`, `163ba0`,
+/// `11c9c0`, `296270`, `1cabc0` and the allocator `124700` in the interpreter: only `1088e0` and
+/// `bffa0` are stubbed. The block's image (the four subsystem arrays, the array, the pool header,
+/// the phase state, the datum arrays' headers and bitmaps, the cursor), the checksum register and
+/// its table (built, or junk the lifted body reads), the globals it sets (the arrays' four
+/// included), the marks' words, the size words and the names' buffers must match, and so must
+/// `1cabc0`'s argument slots.
+///
+/// The two buffers are `sub esp, 0x100` locals (`1cabc0`'s at `E - 0x11c`, `296270`'s at
+/// `E - 0x238`). Retail's `11c9c0` writes the string, its NUL and the buffer's last byte
+/// (`mov [esi+edi-1], 0`, `0x11c9d7`), nothing else, so those are the bytes compared: the rest is
+/// dead stack, holding what earlier calls (the arrays' and the pool's `data_new`, `strncpy` and
+/// `vsnprintf` frames) left there, which the typed side has no frames to leave. The string
+/// lengths are read from the image's names and formats, not stated.
 #[test]
 fn the_typed_objects_initialize_matches_b67c0() {
-    use sim_objects::object_storage as storage;
+    use guest_layout::game_state::{self, cluster};
+    use sim_objects::limits::ObjectLimits;
+    use sim_objects::object_storage::{self as storage, Initialiser};
+    let states: u32 = std::iter::once(&storage::OBJECT_STATE).chain(&storage::STATE_ARRAYS).map(|s| s.array.bytes()).sum();
+    let arena = states + storage::arena_bytes(&ObjectLimits::RETAIL);
+    let span = STATE_USED + 4 * 16 + arena + 0x100;
+    use ir::interp::Memory as _;
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut ram = image.ram.clone();
+    let mut c_len = |at: u32| -> u32 {
+        (0..).find(|&k| {
+            let mut b = [0u8];
+            ram.read(at + k, &mut b).expect("the image's names");
+            b[0] == 0
+        })
+        .unwrap()
+    };
+    // `"<name> cluster"` in `1cabc0`'s buffer, then `"<that> reference"` in `296270`'s.
+    let cluster_len = c_len(storage::OTHER_NAME) + c_len(cluster::REFERENCE_FORMAT) - 2;
+    let reference = cluster_len + c_len(game_state::REFERENCE_FORMAT) - 2;
+    let frame = cluster::Frame::at(STACK - super::storage::CLUSTERS_ENTRY);
+    let (cluster_buffer, named_buffer) = (frame.name_buffer(), frame.named_scratch());
     let mut r = Rng::new(0x000b_67c0);
     for case_no in 0..40 {
         let mut w = Writes::new();
+        w.push((STATE_BLOCK, vec![0; span as usize]));
         put(&mut w, guest_layout::global::GAME_STATE_BASE.base, STATE_BLOCK);
         put(&mut w, guest_layout::global::GAME_STATE_USED.base, STATE_USED + 4 * (r.next() % 16));
         put(&mut w, guest_layout::global::GAME_STATE_TOP.base, 0x1_4000);
-        put(&mut w, guest_layout::global::GAME_STATE_ALLOCATOR.base, r.next());
-        junk(&mut w, STATE_BLOCK, STATE_SPAN, &mut r);
+        put(&mut w, guest_layout::global::GAME_STATE_CRC.base, r.next());
+        put(&mut w, guest_layout::global::GAME_STATE_ALLOCATOR.base, STATE_ALLOCATOR);
+        put(&mut w, STATE_ALLOCATOR, STATE_ALLOCATOR_VTABLE);
+        junk(&mut w, STATE_BLOCK, 0x400, &mut r);
         junk(&mut w, 0x004d_e2d0, 0x30, &mut r);
         junk(&mut w, 0x004d_e300, 0x2000, &mut r);
-        junk(&mut w, STACK - 0x140, 0x140, &mut r);
-        let named = leak((0..4).map(|_| Answer { eax: r.next(), effect: None }).collect());
-        let stubs = [
-            Stub::new(storage::OBJECT_STATE_NEW, 0, 0, r.next()),
-            Stub::new(storage::OBJECT_TYPES_INITIALIZE, 0, 0, r.next()),
-            Stub::new(storage::LIGHTS_INITIALIZE, 0, 0, r.next()),
-            Stub::new(storage::DATA_NEW, 3, 12, r.next()),
-            Stub::new(storage::POOL_NEW, 1, 4, r.next()),
-            Stub::new(storage::SIZE_CRC, 1, 4, r.next()),
-            Stub::new(storage::STRING_FORMAT, 3, 0, r.next()),
-            Stub { script: named, ..Stub::new(storage::DATA_NEW_NAMED, 1, 4, 0) },
-        ];
+        junk(&mut w, STACK - 0x240, 0x240, &mut r);
+        // Every other case finds the checksum table built already, and reads whatever it holds.
+        if case_no % 2 == 1 {
+            w.push((game_state::CRC_TABLE_READY, vec![1]));
+            junk(&mut w, game_state::CRC_TABLE, 0x400, &mut r);
+        }
+        let stubs = [Stub::new(Initialiser::Types.entry(), 0, 0, r.next()), Stub::new(Initialiser::Lights.entry(), 0, 0, r.next())];
         let case = Case {
             point: points::OBJECTS_INITIALIZE.base,
             writes: &w,
@@ -1072,16 +1263,30 @@ fn the_typed_objects_initialize_matches_b67c0() {
             stack: &[],
             stubs: &stubs,
             watch: &[
-                (STATE_BLOCK, STATE_SPAN),
+                (STATE_BLOCK, span),
                 (guest_layout::global::GAME_STATE_USED.base, 4),
+                (guest_layout::global::GAME_STATE_CRC.base, 4),
+                (game_state::CRC_TABLE_READY, 1),
+                (game_state::CRC_TABLE, 0x400),
                 (points::OBJECTS.base, 4),
+                (guest_layout::global::OBJECT_HEAP.base, 4),
                 (0x004d_e2d0, 0x30),
                 (0x004d_e300, 0x2000),
                 (STACK - 4, 4),
-                (STACK - storage::CLUSTERS_ENTRY, 0x10),
-                (STACK - storage::CLUSTERS_ENTRY - 0x104, 4),
+                (frame.entry, 0x10),
+                (frame.heads_size(), 4),
+                // The four subsystem arrays' pointers.
+                (storage::OBJECT_STATE.global, 4),
+                (storage::STATE_ARRAYS[0].global, 4),
+                (storage::STATE_ARRAYS[1].global, 4),
+                (storage::STATE_ARRAYS[2].global, 4),
+                // The strings through their NULs, and each buffer's last byte.
+                (cluster_buffer, cluster_len + 1),
+                (cluster_buffer + 0xff, 1),
+                (named_buffer, reference + 1),
+                (named_buffer + 0xff, 1),
             ],
         };
-        check_balanced(&format!("b67c0 case {case_no}"), &case, &objects_initialize_fn, u32::MAX);
+        check_image(&format!("b67c0 case {case_no}"), &case, &objects_initialize_fn, u32::MAX);
     }
 }

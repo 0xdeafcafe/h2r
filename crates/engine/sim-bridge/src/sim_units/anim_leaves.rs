@@ -30,7 +30,7 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
-use sim_objects::unit_update::anim_leaves::{self, addr};
+use sim_objects::unit_update::anim_leaves::{self, callee};
 use sim_objects::unit_update::{anim_notice, anim_request, anim_state};
 
 use super::kernels::Rt;
@@ -57,22 +57,22 @@ pub const REPLACED: [&points::Point; 13] = [
 
 /// The guest functions the kernels call.
 pub const GUEST_CALLS: &[u32] = &[
-    addr::TIMER_STEP,
-    addr::OVERLAY_LINK,
-    addr::REQUEST,
-    anim_request::addr::UNIT_C8FC0,
-    anim_request::addr::UNIT_E70B0,
-    anim_request::addr::LANDING_TEST,
-    anim_request::addr::CHANNEL_COPY,
-    anim_request::addr::CHANNEL_START,
-    anim_request::addr::BLOCK_START,
-    anim_notice::addr::START,
-    anim_notice::addr::RESET,
-    anim_notice::addr::BUSY,
-    anim_notice::addr::RATE,
-    anim_notice::addr::UPDATE,
-    anim_request::addr::GRAPH_FIND,
-    anim_request::addr::CHANNEL_RESTART,
+    callee::TIMER_STEP,
+    callee::OVERLAY_LINK,
+    callee::REQUEST,
+    anim_request::callee::UNIT_C8FC0,
+    anim_request::callee::UNIT_E70B0,
+    anim_request::callee::LANDING_TEST,
+    anim_request::callee::CHANNEL_COPY,
+    anim_request::callee::CHANNEL_START,
+    anim_request::callee::BLOCK_START,
+    anim_notice::callee::START,
+    anim_notice::callee::RESET,
+    anim_notice::callee::BUSY,
+    anim_notice::callee::RATE,
+    anim_notice::callee::UPDATE,
+    anim_request::callee::GRAPH_FIND,
+    anim_request::callee::CHANNEL_RESTART,
 ];
 
 /// `10dc70 (unit: eax) -> al`.

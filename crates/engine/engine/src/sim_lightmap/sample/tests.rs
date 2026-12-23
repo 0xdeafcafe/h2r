@@ -8,6 +8,12 @@ struct Flat {
     bytes: HashMap<u32, u8>,
     sections: HashMap<u32, u32>,
     pixels: HashMap<u32, u32>,
+    /// Whether the cache holds `pixels`' textures outside its loaded set,
+    /// so the sample locks them ([`Residency::Locked`]); else in it, as the
+    /// simulation's view answers.
+    locked: bool,
+    /// `[0x005093e8]`: the PRT table's entries.
+    prt_entries: u32,
 }
 
 impl Flat {
@@ -43,11 +49,12 @@ impl Source for Flat {
     fn section(&self, info: u32) -> Result<Option<u32>, GuestFault> {
         Ok(self.sections.get(&info).copied())
     }
-    fn pixels(&self, image: u32) -> Result<Option<u32>, GuestFault> {
-        Ok(self.pixels.get(&image).copied())
+    fn pixels(&self, image: u32) -> Result<Option<Residency>, GuestFault> {
+        let held: fn(u32) -> Residency = if self.locked { Residency::Locked } else { Residency::Loaded };
+        Ok(self.pixels.get(&image).copied().map(held))
     }
     fn prt_entries(&self) -> u32 {
-        0
+        self.prt_entries
     }
 }
 
@@ -223,6 +230,27 @@ fn a_surface_hit_reads_the_page_through_its_palette() {
             (OUT + 8, N10),
         ]
     );
+}
+
+#[test]
+fn a_page_outside_the_loaded_set_is_locked_and_returns_3_with_the_same_colour() {
+    let loaded = run(&world(), args(0)).unwrap();
+    let mut m = world();
+    m.locked = true;
+    let locked = run(&m, args(0)).unwrap();
+    // `0x000d305f`: the fallback lock reads the same pixels; only EDI differs.
+    assert_eq!(locked.eax, 3);
+    assert_eq!(locked.writes, loaded.writes);
+}
+
+#[test]
+fn the_decal_sample_takes_no_light_from_a_locked_page() {
+    let mut m = world();
+    m.w(DECAL_DEFAULT_LIGHT, VECTORS);
+    assert_eq!(lightmap_sample(&m, HIT).unwrap(), Some(unpack(LIGHT).unwrap()));
+    // `0x000d178c`: any result but 0 is no light.
+    m.locked = true;
+    assert_eq!(lightmap_sample(&m, HIT).unwrap(), None);
 }
 
 /// A bundle light answering only at the fixture's page and coordinates, so
@@ -407,4 +435,109 @@ fn a_retail_level_reads_a_locked_page_row_by_row() {
     let s = run(&converted_page(false), args(0)).unwrap();
     assert_eq!(s.eax, 0);
     assert_eq!(words(&s.writes)[1], (OUT + 0x10, 0x0084_8200));
+}
+
+const MODEL_TAG: u32 = 0x0068_0000;
+const MODEL_SECTIONS: u32 = 0x0068_1000;
+/// The hit object's datum and its render model's.
+const OBJECT: u32 = 0xe000_0004;
+const RENDER_MODEL: u32 = 3;
+
+/// [`world`]'s section as part 0 of an object's render model whose PRT
+/// block count is `prt` (`+0x74`), and the hit on it: no vertex colour
+/// stream (the last record looked at, the normals, read as colour words)
+/// and the mesh's shader with no map.
+fn object_world(prt: u32) -> Flat {
+    use crate::sim_lightmap::hit;
+    let mut m = world();
+    m.w(HIT + hit::OBJECT, OBJECT);
+    m.w(HIT + hit::RENDER_MODEL, RENDER_MODEL);
+    m.w(HIT + hit::SECTION, 0);
+    m.tag(RENDER_MODEL, MODEL_TAG);
+    m.w(MODEL_TAG + 0x28, MODEL_SECTIONS);
+    m.w(MODEL_TAG + 0x64, MATERIALS);
+    m.w(MODEL_TAG + 0x74, prt);
+    m.sections.clear();
+    m.sections.insert(MODEL_SECTIONS + 0x38, SECTION);
+    m
+}
+
+#[test]
+fn an_object_hit_with_no_section_returns_2_and_stores_nothing() {
+    let mut m = object_world(0);
+    m.w(HIT + crate::sim_lightmap::hit::SECTION, u32::MAX);
+    let s = run(&m, args(1)).unwrap();
+    assert_eq!(s.eax, 2);
+    assert!(s.writes.is_empty());
+}
+
+#[test]
+fn an_object_hit_stores_its_colour_and_normal_then_the_base_map() {
+    let s = run(&object_world(0), args(0)).unwrap();
+    // No PRT block: the result stays 2.
+    assert_eq!(s.eax, 2);
+    assert_eq!(
+        words(&s.writes),
+        [(OUT + 0x10, 0), (OUT, N11), (OUT + 4, N11), (OUT + 8, N10), (OUT + 0xc, NO_BASE)]
+    );
+}
+
+#[test]
+fn a_prt_model_with_an_empty_table_takes_the_not_found_path() {
+    let without = run(&object_world(0), args(0)).unwrap();
+    let with = run(&object_world(1), args(0)).unwrap();
+    assert_eq!(with.eax, 1);
+    assert_eq!(with.writes, without.writes);
+}
+
+#[test]
+fn a_prt_model_with_table_entries_stops_at_the_lookup() {
+    let mut m = object_world(1);
+    m.prt_entries = 1;
+    assert_eq!(run(&m, args(0)), Err(unported(PRT)));
+    // A model without a PRT block never looks.
+    m.w(MODEL_TAG + 0x74, 0);
+    assert_eq!(run(&m, args(0)).unwrap().eax, 2);
+}
+
+/// [`world`] with the decal sample's default light.
+fn decal_world() -> Flat {
+    let mut m = world();
+    m.w(DECAL_DEFAULT_LIGHT, VECTORS);
+    m
+}
+
+#[test]
+fn the_decal_sample_reads_the_page_under_a_structure_hit() {
+    let light = lightmap_sample(&decal_world(), HIT).unwrap();
+    assert_eq!(light, Some(unpack(LIGHT).unwrap()));
+    // The same texel the sampler's structure path packs.
+    let s = run(&world(), args(0)).unwrap();
+    assert_eq!(words(&s.writes)[1], (OUT + 0x10, pack3(light.unwrap()).unwrap()));
+}
+
+#[test]
+fn the_decal_sample_reads_an_instances_page_through_the_instance_entry() {
+    let mut m = decal_world();
+    m.w(HIT + 4, 0);
+    m.h(INSTANCES + 0x34, 0);
+    // Set +0x56, which the sampler reads and the decal sample does not.
+    m.h(INSTANCES + 0x56, 1);
+    m.sections.clear();
+    m.sections.insert(DEFINITIONS + 0x28, SECTION);
+    m.w(GROUP + 0x4c, RENDER_INFO);
+    assert_eq!(lightmap_sample(&m, HIT).unwrap(), Some(unpack(LIGHT).unwrap()));
+}
+
+#[test]
+fn the_decal_sample_gives_none_for_an_object_a_missing_block_or_page() {
+    let mut object = decal_world();
+    object.w(HIT + 8, OBJECT);
+    assert_eq!(lightmap_sample(&object, HIT).unwrap(), None);
+    let mut block = decal_world();
+    block.sections.clear();
+    assert_eq!(lightmap_sample(&block, HIT).unwrap(), None);
+    let mut page = decal_world();
+    page.pixels.clear();
+    assert_eq!(lightmap_sample(&page, HIT).unwrap(), None);
 }

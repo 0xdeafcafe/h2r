@@ -102,9 +102,9 @@ fn the_mover_call_points_ebx_at_the_frames_velocity() {
     let mut s = Scripted::new();
     run(&mut s);
     let f = ENTRY - FRAME;
-    let call = s.calls.iter().find(|c| c.target == addr::MOVE).expect("109a00 is called");
-    assert_eq!(call.ebx, Some(f + OLD_VELOCITY));
+    let call = s.calls.iter().find(|c| c.target == callee::MOVE).expect("109a00 is called");
+    assert_eq!(call.ebx, Some(Frame::OLD_VELOCITY.at(f)));
     assert_eq!(call.esi, Some(OBJECT));
     assert_eq!(call.edi, Some(BODY + 0x88));
-    assert_eq!(call.args, vec![OBJECT, f + PUSH, 1]);
+    assert_eq!(call.args, vec![OBJECT, Frame::PUSH.at(f), 1]);
 }

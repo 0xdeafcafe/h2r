@@ -18,11 +18,15 @@
 //! every state sets record `+14` to 1.
 
 use super::{BipedHost, K_45DD74, NONE, f, landing_test, tick_seconds};
-use crate::biped::{core, part, unit};
+use crate::biped::state1::UnitRow;
+use crate::biped::{core, object_definition, part, unit};
+use crate::kind_part::in_body;
 use crate::kinds::biped::{LATCH, tail};
-use crate::{BipedPart, ObjectCore, UnitPart, unit_part};
+use crate::post_pose::node_tree::NodeMatrix;
+use crate::{BipedPart, ObjectCore, UnitPart};
 use guest_layout::datum::layout::DATA;
 use guest_layout::points;
+use sim_tags::generated::layout::Bipd;
 
 /// The jump table `jmp [ecx*4 + dd2e4]` reads, by the state less 1.
 pub const STATE_TABLE: u32 = 0x000d_d2e4;
@@ -33,28 +37,41 @@ const STATE_THREE: u32 = 0x000d_d25d;
 const STATE_FLAG: u32 = 0x000d_d26b;
 const STATE_BODY: u32 = 0x000d_d279;
 
-fn at(base: u32, offset: u32) -> u32 {
-    base.wrapping_add(offset)
+guest_layout::layout! {
+    /// State-specific fields of the input prepared by `1e68a0` for `1e5a60`.
+    pub(super) struct PhysicsInput: 0x60 {
+        PREPARED prepared @ 0x14: u8,
+        STATE1_WORD state1_word @ 0x44: u32,
+        STATE3_FLAG state3_flag @ 0x48: u8,
+        BODY_VELOCITY body_velocity @ 0x4c: [u32; 3],
+    }
+}
+
+/// The same physics component table that `e1a80` reads in state 3.
+pub(super) fn component_row(host: &impl BipedHost, handle: u32) -> UnitRow {
+    let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
+    UnitRow::at(data.wrapping_add((handle & 0xffff).wrapping_mul(UnitRow::SIZE)))
 }
 
 /// `dd0d0 (object: stack 0, record: stack 1, flag: stack 2)`.
 pub async fn physics_input<H: BipedHost>(host: &mut H, object: u32, record: u32, flag: u32) {
-    let d = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    let definition = object_definition::<Bipd>(host, object);
     // The word the channels offset names: bits 2 and 4 of it.
     let word = usize::try_from(unit(host, object, UnitPart::CHANNELS_OFFSET))
         .ok()
         .filter(|at| at + 2 <= host.rec(object).body.len())
         .unwrap_or_else(|| panic!("biped physics input: the channels word is outside the body"));
-    let matrix = host.frame(guest_layout::object::NODE_MATRIX_SIZE);
+    let matrix = NodeMatrix::at(host.frame(NodeMatrix::SIZE));
     let vector = host.frame(16);
-    host.world_matrix(object, matrix).await;
-    let direction: [u32; 3] = if (host.read32(at(d, 0xbc)) >> 11) & 1 != 0 {
-        std::array::from_fn(|i| host.read32(at(matrix, 4 + 4 * i as u32)))
+    host.world_matrix(object, matrix.addr).await;
+    let direction: [u32; 3] = if (host.read32(definition.addr_of(Bipd::UNIT_FLAGS)) >> 11) & 1 != 0 {
+        let forward = matrix.addr_of(NodeMatrix::ROTATION);
+        std::array::from_fn(|i| host.read32(forward.wrapping_add(4 * i as u32)))
     } else {
         unit(host, object, UnitPart::AIM).map(f32::to_bits)
     };
     for (i, v) in direction.into_iter().enumerate() {
-        host.write32(at(vector, 4 * i as u32), v);
+        host.write32(vector.wrapping_add(4 * i as u32), v);
     }
     let held = f32::from(part(host, object, BipedPart::JUMP_TICKS) as i8) * tick_seconds(host);
     let short = f(host, K_45DD74) > held;
@@ -69,44 +86,46 @@ pub async fn physics_input<H: BipedHost>(host: &mut H, object: u32, record: u32,
     let component = core(host, object, ObjectCore::PHYSICS);
     let body = host.body_addr(object);
     let args = [
-        at(d, 0x264),
+        definition.addr_of(Bipd::PHYSICS_FLAGS),
         component,
         early,
         landing,
         u32::from(both),
         u32::from(short),
         flag,
-        at(matrix, 0x28),
+        matrix.addr_of(NodeMatrix::TRANSLATION),
         vector,
-        at(body, unit_part::BODY_OFFSET as u32 + UnitPart::THROTTLE.offset),
+        in_body(UnitPart::THROTTLE).at(body),
     ];
-    host.physics_prepare(record, at(body, BipedPart::STATE.offset + ObjectCore::SIZE as u32), supported, args).await;
+    host.physics_prepare(record, in_body(BipedPart::STATE).at(body), supported, args).await;
+    let input = PhysicsInput::at(record);
+    let prepared = input.addr_of(PhysicsInput::PREPARED);
     let state = part(host, object, BipedPart::STATE);
     let target = host.read32(STATE_TABLE.wrapping_add(u32::from(state).wrapping_sub(1).wrapping_mul(4)));
     match target {
         STATE_ONE => {
-            host.write8(at(record, 0x14), 1);
+            host.write8(prepared, 1);
             let v = core(host, object, tail::STATE1_WORD);
-            host.write32(at(record, 0x44), v);
+            host.write32(input.addr_of(PhysicsInput::STATE1_WORD), v);
         }
         STATE_THREE => {
             let set = part(host, object, BipedPart::STATE3_FLAG) != 0;
-            host.write8(at(record, 0x48), u8::from(set));
-            host.write8(at(record, 0x14), 1);
+            host.write8(input.addr_of(PhysicsInput::STATE3_FLAG), u8::from(set));
+            host.write8(prepared, 1);
         }
-        STATE_FLAG => host.write8(at(record, 0x14), 1),
+        STATE_FLAG => host.write8(prepared, 1),
         STATE_BODY => {
-            let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
-            let slot = at(data, (component & 0xffff).wrapping_mul(0xa0));
-            let index = host.read8(at(slot, 0x18));
-            let count = host.read32(at(slot, 0x74)) as i32;
+            let slot = component_row(host, component);
+            let index = host.read8(slot.addr_of(UnitRow::RECORD_INDEX));
+            let count = host.read32(slot.addr_of(UnitRow::RECORD_COUNT)) as i32;
             let index = if (index as i8) >= 0 && i32::from(index as i8) < count { u32::from(index) } else { NONE };
-            host.body_velocity(index, slot, vector).await;
+            host.body_velocity(index, slot.addr, vector).await;
+            let velocity = input.addr_of(PhysicsInput::BODY_VELOCITY);
             for i in 0..3 {
-                let v = host.read32(at(vector, 4 * i));
-                host.write32(at(record, 0x4c + 4 * i), v);
+                let v = host.read32(vector.wrapping_add(4 * i));
+                host.write32(velocity.wrapping_add(4 * i), v);
             }
-            host.write8(at(record, 0x14), 1);
+            host.write8(prepared, 1);
         }
         other => panic!("biped physics input: state {state} jumps to {other:#x}"),
     }

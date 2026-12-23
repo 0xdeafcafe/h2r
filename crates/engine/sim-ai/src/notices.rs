@@ -592,8 +592,8 @@ pub async fn f1c9c80(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
             if !crate::x::game::f1df560(cx, carrier_team, object_team).await {
                 if let Some(i) = f1c8180(cx, link) {
                     let tick = cx.tick.tick;
-                    let word = cx.obj(object).field(foreign::OBJECT_14);
-                    let value = crate::x::obj::fbaf40(cx, word).await;
+                    let parent: u32 = cx.obj(object).field(foreign::OBJECT_14);
+                    let value = crate::l2::object_get_root_object(cx, parent);
                     let mut s = cx.ai.player_slot(i);
                     s.set_noticed_at(tick);
                     s.set_noticed_value(value);

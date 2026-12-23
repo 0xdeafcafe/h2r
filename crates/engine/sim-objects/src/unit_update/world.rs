@@ -9,9 +9,8 @@
 use guest_layout::Datum;
 
 use super::AimConstants;
-use super::clamp::{body_f32, left_of};
+use super::clamp::left_of;
 use super::fx::{Fx, normalise};
-use super::movement::{AIM_VELOCITY, LOOK_VELOCITY, set_vec};
 use super::{UnitHost, rec, rec_mut};
 use crate::{ObjectCore, UnitPart};
 
@@ -140,20 +139,19 @@ pub fn project(v: V3, axis: V3, small: f32) -> V3 {
 pub fn turn<H: UnitHost>(h: &mut H, unit: Datum, look: bool, tick: f32, yaw: f32, pitch: f32) {
     let u = unit.raw();
     let (desired_at, current_at, velocity_at) = if look {
-        (UnitPart::DESIRED_LOOK, UnitPart::LOOK, LOOK_VELOCITY)
+        (UnitPart::DESIRED_LOOK, UnitPart::LOOK, UnitPart::LOOK_VELOCITY)
     } else {
-        (UnitPart::DESIRED_AIM, UnitPart::AIM, AIM_VELOCITY)
+        (UnitPart::DESIRED_AIM, UnitPart::AIM, UnitPart::AIM_VELOCITY)
     };
     let (d, c, v) = {
         let r = rec(h.table(), "turn", u);
-        let at = |o: i64| body_f32(r, "turn", velocity_at as i64 + o);
-        (r.unit_field(desired_at), r.unit_field(current_at), [at(0), at(4), at(8)])
+        (r.unit_field(desired_at), r.unit_field(current_at), r.unit_field(velocity_at))
     };
     let zero = h.vector_a4();
     // `comiss 0, rate; jb`: a rate above zero, or unordered, runs the turn.
     if pitch <= 0.0 && yaw <= 0.0 {
         let r = rec_mut(h.table_mut(), "turn", u);
-        set_vec(r, velocity_at, zero);
+        r.set_unit_field(velocity_at, zero);
         r.set_unit_field(current_at, d);
         return;
     }
@@ -196,7 +194,7 @@ pub fn turn<H: UnitHost>(h: &mut H, unit: Datum, look: bool, tick: f32, yaw: f32
         if rate > step {
             // Too far for this step: the desired direction, at rest.
             let r = rec_mut(h.table_mut(), "turn", u);
-            set_vec(r, velocity_at, zero);
+            r.set_unit_field(velocity_at, zero);
             r.set_unit_field(current_at, d);
             return;
         }
@@ -218,7 +216,7 @@ pub fn turn<H: UnitHost>(h: &mut H, unit: Datum, look: bool, tick: f32, yaw: f32
         x.fstp_st(0);
         out
     };
-    set_vec(rec_mut(h.table_mut(), "turn", u), velocity_at, velocity);
+    rec_mut(h.table_mut(), "turn", u).set_unit_field(velocity_at, velocity);
 
     // The direction rotates about the velocity's direction by its length
     // times the tick, unless that is exactly the threshold.

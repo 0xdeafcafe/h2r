@@ -115,6 +115,13 @@ pub trait BeforeSeams {
         unit: u32,
         entry: &mut Entry,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    /// The classic jetpack cheat in force for this tick (`sim_game::cheats`):
+    /// a unit path's entry copy takes the cheat's controls
+    /// ([`crate::jetpack::entry_flags`]) before anything reads it.
+    /// Off by default, so retail.
+    fn jetpack(&self) -> bool {
+        false
+    }
     /// `2259f0`: the player may take another spectate mark.
     fn may_mark(
         &mut self,
@@ -267,6 +274,14 @@ pub async fn run<S: BeforeSeams>(
                 continue;
             }
             let mut local = entry;
+            // The jetpack cheat's controls on the held flags, ahead of every
+            // reader of the copy (`crate::jetpack`). The debug build made
+            // them in its controller read, which runs before the tick,
+            // outside the cheats' scope.
+            if seams.jetpack() {
+                let flags = crate::jetpack::entry_flags(&*st.objects, unit, local.u32_at(0));
+                local.set_u32(0, flags);
+            }
             if g7 != 0 && st.player(h).is_some_and(|p| p.u16_at(0x28) != 0xffff) {
                 local.neutral();
             }

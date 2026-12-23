@@ -20,8 +20,10 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
-use super::state1::unit_row;
+use super::state1::{UnitRow, unit_row};
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
 
 /// The frame below the entry's `ESP`.
 pub const FRAME: u32 = 0x114;
@@ -37,8 +39,8 @@ pub mod slot {
 }
 use slot::*;
 
-/// The guest functions the kernel calls.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
     /// `eax`, `edi` object; `(&record)`; `ret 4`.
     pub const SELECT: u32 = 0x0018_1bd0;
     /// `(object, &position, weight, record, -1, -1, 0) -> al`; `ret 0x1c`.
@@ -49,7 +51,7 @@ pub mod addr {
 }
 
 /// Every guest function the kernel calls.
-pub const GUEST_CALLS: &[u32] = &[addr::SELECT, addr::TRY, addr::APPLY];
+pub const GUEST_CALLS: &[u32] = &[callee::SELECT, callee::TRY, callee::APPLY];
 
 const NONE: u32 = u32::MAX;
 
@@ -59,10 +61,10 @@ const NONE: u32 = u32::MAX;
 pub async fn place<H: Callout>(h: &mut H, esp: u32, object: u32, ebx: u32, esi: u32, position: u32, weight: u32) -> u32 {
     let f = esp.wrapping_sub(FRAME);
     h.enter(f);
-    let call = GuestCall::new(addr::SELECT).eax(object).ebx(ebx).esi(esi).edi(object).args([f + RECORD]);
+    let call = GuestCall::new(callee::SELECT).eax(object).ebx(ebx).esi(esi).edi(object).args([f + RECORD]);
     h.call("biped place 181bd0", call).await;
-    let index = h.read_u32(h.body(Datum(object)).wrapping_add(0xb4));
-    let count = h.read_u32(unit_row(h, index).wrapping_add(0x74)) as i32;
+    let index = h.field(h.body(Datum(object)), ObjectCore::PHYSICS);
+    let count = h.field(unit_row(h, index), UnitRow::RECORD_COUNT) as i32;
     h.write_u32(f + MASK, 0);
     if !(1..=32).contains(&count) || h.read_u32(f + RECORD) as i32 <= 0 {
         return 0;
@@ -75,7 +77,7 @@ pub async fn place<H: Callout>(h: &mut H, esp: u32, object: u32, ebx: u32, esi: 
 
     // `push esi; push ebx`: the last two calls go below them.
     h.enter(f.wrapping_sub(8));
-    let call = GuestCall::new(addr::TRY)
+    let call = GuestCall::new(callee::TRY)
         .eax(0)
         .ecx((count - 1) as u32)
         .edx((index & 0xffff).wrapping_mul(160))
@@ -89,7 +91,7 @@ pub async fn place<H: Callout>(h: &mut H, esp: u32, object: u32, ebx: u32, esi: 
     let word = f + MASK + ((record >> 5) << 2);
     h.write_u32(word, h.read_u32(word) | 1 << (record & 31));
     let answer = h.read_u32(f + ANSWER);
-    let call = GuestCall::new(addr::APPLY)
+    let call = GuestCall::new(callee::APPLY)
         .eax(answer)
         .ecx(f + MASK)
         .edx(f + RECORD)

@@ -10,7 +10,9 @@
 use guest_layout::entry::Cx;
 use guest_layout::{Datum, GuestMemory};
 use sim_objects::defs::GuestTags;
-use sim_tags::TagBytes as _;
+use sim_objects::steps::{MovementGlobals, MovementTable};
+use sim_tags::formats::TagFormat;
+use sim_tags::TagBytes;
 use sim_tags::{Record, TagStore};
 use std::sync::Arc;
 #[cfg(not(test))]
@@ -89,60 +91,53 @@ impl sim_tags::TagBytes for CxTags {
     }
 }
 
-/// The data address of the loaded map's Halo 3 `matg` (the converted sheet
-/// the step reads its player information from), `None` when the map has
-/// none. The tag index is searched once per epoch (a map load drops it).
-pub fn h3_globals(cx: &Cx) -> Option<u32> {
-    use sim_tags::formats::TagFormat;
-    let find = || {
-        cx.read(|m| {
-            let tags = GuestTags(m);
-            let n = tags.tag_count().min(u32::from(u16::MAX) + 1);
-            (0..n).find_map(|i| {
-                let loc = tags.locate(i as u16).ok().flatten()?;
-                (loc.group == *b"matg" && tags.format_at(loc.address) == TagFormat::Halo3).then_some(loc.address)
-            })
-        })
-    };
-    #[cfg(not(test))]
-    {
-        static HELD: Mutex<Option<(u64, Option<u32>)>> = Mutex::new(None);
-        let epoch = sim_core::epoch::SIM.get();
-        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        match *held {
-            Some((e, at)) if e == epoch => at,
-            _ => {
-                let at = find();
-                *held = Some((epoch, at));
-                at
-            }
-        }
-    }
-    #[cfg(test)]
-    find()
+/// The first globals sheet in the requested format. A built map may have
+/// its original globals and a separate sheet for the match's model.
+fn find_globals(tags: &dyn TagBytes, format: TagFormat) -> Option<u32> {
+    let n = tags.tag_count().min(u32::from(u16::MAX) + 1);
+    (0..n).find_map(|i| {
+        let loc = tags.locate(i as u16).ok().flatten()?;
+        (loc.group == *b"matg" && tags.format_at(loc.address) == format).then_some(loc.address)
+    })
 }
 
-/// The jump velocity and gravity scale of the loaded map's Halo 3 movement
-/// table (`matg` `h3_biped_movement`, the first and last of its sixteen
-/// floats), `None` when the map has no Halo 3 `matg` or its table is
-/// empty. Read once at a map's load, after [`install_formats`]: the match's
-/// movement as the nav links are made for it
-/// (`bots::movement::MovementProfile::of_model`).
-pub fn h3_movement(m: &dyn GuestMemory) -> Option<(f32, f32)> {
-    use sim_tags::formats::TagFormat;
-    let tags = GuestTags(m);
-    let n = tags.tag_count().min(u32::from(u16::MAX) + 1);
-    let matg = (0..n).find_map(|i| {
-        let loc = tags.locate(i as u16).ok().flatten()?;
-        (loc.group == *b"matg" && tags.format_at(loc.address) == TagFormat::Halo3).then_some(loc.address)
-    })?;
-    let at = matg + crate::sim_biped::MATG_MOVEMENT;
-    let (count, block) = (m.u32(at).ok()?, m.u32(at + 4).ok()?);
-    if count == 0 || block == 0 {
-        return None;
+#[cfg(not(test))]
+static GLOBALS: Mutex<Option<(u64, TagFormat, Option<u32>)>> = Mutex::new(None);
+
+/// Cache the address, including a missing sheet, until the next epoch.
+pub(crate) fn globals(tags: &dyn TagBytes, format: TagFormat) -> Option<u32> {
+    #[cfg(not(test))]
+    {
+        let epoch = sim_core::epoch::SIM.get();
+        let mut held = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((e, f, at)) = *held
+            && (e, f) == (epoch, format)
+        {
+            return at;
+        }
+        let at = find_globals(tags, format);
+        *held = Some((epoch, format, at));
+        at
     }
-    let float = |i: u32| m.u32(block + 4 * i).ok().map(f32::from_bits);
-    Some((float(0)?, float(15)?))
+    #[cfg(test)]
+    find_globals(tags, format)
+}
+
+/// Capture the first movement row at map load. Navigation is built for
+/// these same numbers, so neither consumer re-reads the block on edits.
+fn movement_table(tags: &dyn TagBytes, layout: &MovementGlobals) -> Result<Option<MovementTable>, sim_tags::Fault> {
+    let Some(matg) = globals(tags, layout.format) else { return Ok(None) };
+    let mut header = [0; 8];
+    let at = matg.checked_add(layout.table).ok_or(sim_tags::Fault::Read { at: matg, len: layout.table })?;
+    tags.read(at, &mut header)?;
+    let count = sim_tags::read::u32_at(&header, 0);
+    let block = sim_tags::read::u32_at(&header, 4);
+    if count == 0 || block == 0 {
+        return Ok(None);
+    }
+    let mut row = [0; MovementTable::NAMES.len() * 4];
+    tags.read(block, &mut row)?;
+    Ok(Some(MovementTable::from_floats(layout.row_offsets.map(|offset| sim_tags::read::f32_at(&row, offset)))))
 }
 
 /// Decode the simulation's groups now, for the start of a map: what an
@@ -159,6 +154,10 @@ pub fn load_all(m: &dyn GuestMemory) -> usize {
 /// a reader asks a tag's format of until the next map starts.
 pub fn install_formats(table: sim_tags::formats::FormatTable) {
     sim_tags::formats::install(table);
+    #[cfg(not(test))]
+    {
+        *GLOBALS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 /// Starts the match's movement model from the loaded map's sandbox word
@@ -167,10 +166,23 @@ pub fn install_formats(table: sim_tags::formats::FormatTable) {
 /// own game (each vehicle then runs the game of its format): rules may
 /// override it before the first tick (`sim_objects::movement`,
 /// docs/games/h1/physics.md, "Which objects").
-pub fn start_movement(word: &str, own_game: bool) {
-    sim_objects::movement::start(movement_model(word), own_game);
+/// Call after [`install_formats`]. Returns the same table used by the
+/// simulation so navigation can derive its profile from the named fields.
+pub fn start_movement(m: &dyn GuestMemory, word: &str, own_game: bool) -> Option<MovementTable> {
+    let model = movement_model(word);
+    let layout = sim_objects::steps::registered().for_model(model).and_then(|step| step.globals());
+    let table = layout.and_then(|layout| {
+        movement_table(&GuestTags(m), layout)
+            .unwrap_or_else(|e| {
+                logging::error!(target: "tags", "{model} movement table did not decode: {e:?}");
+                None
+            })
+            .map(|row| (layout.format, row))
+    });
+    sim_objects::movement::start(model, own_game, table);
     // A new map: the game stores a registered step holds start empty.
     sim_objects::steps::reset_stores();
+    table.map(|(_, row)| row)
 }
 
 /// The model a sandbox word names; empty or unknown is Halo 2's, the
@@ -209,6 +221,73 @@ mod tests {
     use sim_objects::movement::{MovementModel, vehicle_game};
     use sim_objects::vehicle_behaviour::{Motion, Tick, VehicleBehaviour, VehicleBehaviours};
     use sim_tags::formats::TagFormat;
+
+    #[test]
+    fn movement_table_uses_the_matching_globals_and_takes_one_snapshot() {
+        use sim_objects::steps::{MovementGlobals, MovementTable};
+        use sim_tags::{Fault, TagBytes, TagLoc};
+
+        struct Sheets {
+            count: u32,
+            block: u32,
+            row: [f32; 16],
+        }
+        impl TagBytes for Sheets {
+            fn tag_count(&self) -> u32 {
+                3
+            }
+            fn locate(&self, index: u16) -> Result<Option<TagLoc>, Fault> {
+                let group = if index == 1 { *b"bipd" } else { *b"matg" };
+                Ok(Some(TagLoc { datum: index.into(), group, address: (1 + u32::from(index)) * 0x100 }))
+            }
+            fn format_at(&self, at: u32) -> TagFormat {
+                if at == 0x100 { TagFormat::default() } else { TagFormat::ALL[1] }
+            }
+            fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), Fault> {
+                match (at, buf.len()) {
+                    (0x320, 8) => {
+                        buf[..4].copy_from_slice(&self.count.to_le_bytes());
+                        buf[4..].copy_from_slice(&self.block.to_le_bytes());
+                    }
+                    (0x400, 64) => {
+                        for (dst, f) in buf.chunks_exact_mut(4).zip(self.row) {
+                            dst.copy_from_slice(&f.to_le_bytes());
+                        }
+                    }
+                    _ => return Err(Fault::Read { at, len: buf.len() as u32 }),
+                }
+                Ok(())
+            }
+        }
+        let mut layout = MovementGlobals {
+            format: TagFormat::ALL[1],
+            table: 0x20,
+            row_offsets: std::array::from_fn(|i| 4 * i),
+            run_forward: 0,
+            airborne_acceleration: 0,
+            stun_movement_penalty: 0,
+            stun_jumping_penalty: 0,
+        };
+        let mut sheets = Sheets { count: 1, block: 0x400, row: std::array::from_fn(|i| (i + 1) as f32) };
+        layout.row_offsets.swap(0, 15);
+        let read = |s: &Sheets| super::movement_table(s, &layout);
+        let row = read(&sheets).unwrap().unwrap();
+        let mut expected = sheets.row;
+        expected.swap(0, 15);
+        assert_eq!(row, MovementTable::from_floats(expected));
+        assert_eq!((row.jump_velocity, row.gravity_scale), (16.0, 1.0));
+        assert_eq!(super::movement_table(&sheets, &MovementGlobals { format: TagFormat::ALL[2], ..layout }), Ok(None));
+        sheets.row[15] = 9.0;
+        assert_eq!(row.jump_velocity, 16.0);
+        assert_eq!(read(&sheets).unwrap().unwrap().jump_velocity, 9.0);
+        sheets.count = 0;
+        assert_eq!(read(&sheets), Ok(None));
+        sheets.count = 1;
+        sheets.block = 0;
+        assert_eq!(read(&sheets), Ok(None));
+        sheets.block = 0x500;
+        assert_eq!(read(&sheets), Err(Fault::Read { at: 0x500, len: 64 }));
+    }
 
     /// A Halo 3 behaviour, as `h3-sim` registers: it claims Halo 3's format.
     struct Halo3;

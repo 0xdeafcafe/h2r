@@ -4,7 +4,7 @@ Status: Partly built. The default import selects all 11 multiplayer maps and nin
 Code: `crates/games/h3-map` (reader, typed tags), `crates/games/h3-convert` (BSP, lighting, scenario, objects, materials), `crates/games/h3-assets` (bitmaps, sounds), `crates/formats/xma` (XMA2 decoder), `crates/games/h3-import/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `crates/apps/cmd-h1/src/h3_import_package.rs` (the `halo3` converter of `h2 package prepare`).
 Switch: `H2_HALO3=0` and `--no-halo3` ([switches.md](../../runtime/switches.md)). The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
-A Halo 3 (Xbox 360) map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level: Halo 3's materials ported natively, Halo 3's SH lighting through Halo 2's renderer, Halo 2 fog, a Halo 1 or Halo 2 sandbox. The Halo 3 executable is not recompiled or decompiled; it is the spec for the native ports, read in Ghidra ([ghidra.md](../../apps/cli/ghidra.md), "Halo 3 executable").
+A Halo 3 (Xbox 360) map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level: Halo 3's materials ported natively, Halo 3's SH lighting through Halo 2's renderer, Halo 2 fog, a Halo 1 or Halo 2 sandbox. The Halo 3 executable is not recompiled or decompiled; it is the spec for the native ports, read in Ghidra ([Halo 3 executable](../../apps/cli/zword.md#halo-3-executable), "Halo 3 executable").
 
 This page is the hub: the pipeline, the slices and what is left. Each fact has one owner page; this page links to it. Evidence and measurements sit in `notes/2026-12-05-<page>-evidence.md` beside each design page ([notes](notes/)).
 
@@ -74,7 +74,7 @@ flowchart LR
 
 | # | Slice | Status | Owner page | Proof |
 |---|---|---|---|---|
-| 0 | `default.xex` in Ghidra (XEXLoaderWV), functions exported | built | [ghidra.md](../../apps/cli/ghidra.md) | Function count; render entry points named |
+| 0 | `default.xex` in Ghidra (XEXLoaderWV), functions exported | built | [Halo 3 executable](../../apps/cli/zword.md#halo-3-executable) | Function count; render entry points named |
 | 1 | `h3-map`: partition, header, sections, tag index, names, zone/play pages, shared maps | built | [map-format.md](map-format.md) | Every Guardian page inflates to its recorded size |
 | 2 | Typed tag definitions (30 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
 | 3 | Bitmaps: untile, convert to `bitm` | partial: arrays left out (read by the lightmap bundle and the water pack), volumes refused | [bitmaps.md](bitmaps.md) | Studio render of Guardian's bitmaps |

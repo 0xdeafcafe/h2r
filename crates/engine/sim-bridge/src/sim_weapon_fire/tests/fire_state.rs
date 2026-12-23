@@ -4,7 +4,7 @@
 
 use super::*;
 use sim_objects::damage::guest::ONE;
-use sim_objects::weapon_fire::spread::HALF;
+use sim_objects::weapon_fire::spread::global::HALF;
 
 const VECTOR: u32 = 0x0060_d000;
 const AXIS: u32 = 0x0060_d100;
@@ -38,11 +38,11 @@ fn set_state_matches() {
                             put8(&mut w, body(1) + 0x12c, flags);
                             put(&mut w, body(1) + 0x154, holder);
                             let stubs = [
-                                Stub::new(addr::MARK_CHANGED, 0, 0, 0),
-                                Stub::new(addr::HELD_BY, 0, 0, held),
-                                Stub::new(addr::UNIT_CAN_ACT, 0, 0, acts),
-                                Stub { script, ..Stub::new(addr::ANIMATION_START, 5, 20, 0) },
-                                Stub::new(addr::HOLDER_NOTICE, 3, 12, 0),
+                                Stub::new(callee::MARK_CHANGED, 0, 0, 0),
+                                Stub::new(callee::HELD_BY, 0, 0, held),
+                                Stub::new(callee::UNIT_CAN_ACT, 0, 0, acts),
+                                Stub { script, ..Stub::new(callee::ANIMATION_START, 5, 20, 0) },
+                                Stub::new(callee::HOLDER_NOTICE, 3, 12, 0),
                             ];
                             let case = Case {
                                 point: points::WEAPON_SET_STATE.base,

@@ -15,7 +15,7 @@ use super::*;
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, put, putf};
 use guest_layout::entry::{EntryFn, Regs};
 use lifted::image::Image;
-use sim_objects::base_import::{addr as base_addr, names as base_names};
+use sim_objects::base_import::{callee as base_addr, names as base_names};
 use sim_objects::unit_import::{addr as unit_addr, names as unit_names};
 
 const ARRAY: u32 = 0x0060_0000;
@@ -146,13 +146,13 @@ fn base_world(r: &mut Rng) -> Option<Writes> {
     let mut w = world(b, def)?;
     put(&mut w, TAGS + (MODEL_TAG & 0xffff) * 16 + 8, MODEL);
     put(&mut w, MODEL + 0x50, r.pick(&[0, NONE, 1, 3, 4, 200, 0x8000_0000]));
-    put(&mut w, base_import::at::WORLD, WORLD_AT);
+    put(&mut w, base_import::global::WORLD, WORLD_AT);
     for k in 0..4 {
         putf(&mut w, WORLD_AT + 0x70 + 4 * k, float(r));
     }
-    put(&mut w, base_import::at::GAME, GAME_AT);
+    put(&mut w, base_import::global::GAME, GAME_AT);
     put(&mut w, GAME_AT + 8, r.pick(&[1, 2, 2, 3]));
-    put(&mut w, base_import::at::FACING_BASE, FACING_AT);
+    put(&mut w, base_import::global::FACING_BASE, FACING_AT);
     put(&mut w, FACING_AT + 0x1c, r.next());
     for k in 1..4 {
         putf(&mut w, MARKER_AT + 4 * k, float(r));
@@ -201,8 +201,21 @@ fn the_typed_base_import_matches_bcc20() {
 fn unit_names_all() -> Vec<u32> {
     use unit_names::*;
     let mut v = vec![
-        FRACTION, BODY_2C4, ANIMATION, FLAGS, ANIMATION_LEFT, BYTE_243, BODY_208, BODY_1B8, BODY_2B0, BODY_25C, BODY_260, HELD, LINKED,
-        BODY_264, BYTE_1F8,
+        BOOST,
+        CROUCH,
+        UNIT_OPEN,
+        CAN_BLINK,
+        UNIT_CLOSED,
+        AIMING_CHANGE,
+        MOUTH_APERTURE,
+        VERTICAL_THRUST,
+        ACTIVE_CAMOUFLAGE,
+        DRIVER_SEAT_POWER,
+        GUNNER_SEAT_POWER,
+        DRIVER_SEAT_OCCUPIED,
+        GUNNER_SEAT_OCCUPIED,
+        INTEGRATED_LIGHT_POWER,
+        HORIZONTAL_AIMING_CHANGE,
     ];
     v.extend(WEAPON.iter().map(|(n, _)| *n));
     // Unknown: in each arm's range, the `c6cd0` arm's own, zero, negative.

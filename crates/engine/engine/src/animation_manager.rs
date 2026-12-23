@@ -3,6 +3,8 @@
 use guest_layout::entry::EntryError;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
+use guest_layout::tags::entry_layout;
+use sim_tags::generated::layout::{Jmad, JmadAnimations as Clip, JmadAnimationsFrameEvents as FrameEvent, JmadNodes};
 
 use crate::players_phases::{Host, blend};
 mod advance;
@@ -44,21 +46,19 @@ impl Channel {
 
     /// Resolve a channel to its clip element, if an index is present.
     pub async fn element(self, cx: &impl Host, below: u32) -> Result<Option<u32>, EntryError> {
-        let Some((offset, graph, clip)) = cx.read(|memory| -> Result<_, MemFault> {
+        let Some((graph, clip)) = cx.read(|memory| -> Result<_, MemFault> {
             if memory.u16(self.at(6))? == u16::MAX {
                 return Ok(None);
             }
             let handle = memory.u32(self.0)?;
             let table = memory.u32(TAG_ENTRIES.base)?;
             let clip = ClipRef(memory.u32(self.at(4))?);
-            let offset = (handle & 0xffff) << 4;
-            let graph = memory.u32(table.wrapping_add(offset).wrapping_add(8))?;
-            Ok(Some((offset, graph, clip)))
+            let graph = memory.u32(entry_layout::data_field(table, handle))?;
+            Ok(Some((graph, clip)))
         })?
         else {
             return Ok(None);
         };
-        let _ = offset;
         let element = crate::graph_clips::resolve_element(cx, below, graph, clip.0).await?;
         Ok(Some(element))
     }
@@ -70,7 +70,7 @@ impl Channel {
         };
         let (frames, scale) = cx.read(|memory| -> Result<_, MemFault> {
             Ok((
-                memory.u16(element.wrapping_add(0x14))? as i16,
+                memory.u16(Clip::FRAME_COUNT.at(element))? as i16,
                 memory.u32(SECONDS_PER_FRAME)?,
             ))
         })?;
@@ -92,7 +92,7 @@ impl Channel {
             let negative = simd::comiss(&mut mxcsr, 0, requested).expect("masked SSE") == 0;
             let small = memory.u32(SMALL)?;
             let end = |memory: &dyn GuestMemory, mxcsr: &mut u32| -> Result<u32, MemFault> {
-                let frames = memory.u16(element.wrapping_add(0x14))? as i16;
+                let frames = memory.u16(Clip::FRAME_COUNT.at(element))? as i16;
                 let frames = sim_core::det::from_int(i32::from(frames));
                 Ok(simd::subss(mxcsr, frames.into(), small).expect("masked SSE") as u32)
             };
@@ -115,7 +115,7 @@ impl Channel {
                     let dt = memory.u32(time.wrapping_add(4))?;
                     let speed = memory.u32(self.at(0x18))?;
                     let delta = simd::mulss(&mut mxcsr, dt.into(), speed).expect("masked SSE");
-                    let clip_frames = memory.u16(element.wrapping_add(0x14))? as i16;
+                    let clip_frames = memory.u16(Clip::FRAME_COUNT.at(element))? as i16;
                     let fps = memory.u32(FRAME_RATE)?;
                     let scaled = simd::mulss(&mut mxcsr, delta, fps).expect("masked SSE");
                     let next = simd::addss(&mut mxcsr, scaled, frame).expect("masked SSE") as u32;
@@ -147,20 +147,20 @@ impl Channel {
         let speed = memory.u32(self.at(0x18))?;
         let current = memory.u32(self.at(0x1c))?;
         let limit = if simd::comiss(&mut mxcsr, speed, 0).expect("masked SSE") == 0 {
-            let count = memory.u16(element.wrapping_add(0x14))? as i16;
+            let count = memory.u16(Clip::FRAME_COUNT.at(element))? as i16;
             let frames = sim_core::det::from_int(i32::from(count));
             simd::addss(&mut mxcsr, frames.into(), memory.u32(ONE)?).expect("masked SSE") as u32
         } else {
             0
         };
         let window = EventWindow::new(current, limit, &mut mxcsr);
-        let count = memory.u32(element.wrapping_add(0x4c))? as i32;
+        let count = memory.i32(Clip::FRAME_EVENTS_COUNT.at(element))?;
         for i in 0..count {
-            let table = memory.u32(element.wrapping_add(0x50))?;
-            let event = table.wrapping_add((i as u32).wrapping_mul(4));
-            let frame = memory.u16(event.wrapping_add(2))? as i16;
+            let table = memory.u32(Clip::FRAME_EVENTS.at(element))?;
+            let event = table.wrapping_add((i as u32).wrapping_mul(FrameEvent::SIZE));
+            let frame = memory.u16(FrameEvent::FRAME.at(event))? as i16;
             if window.contains(frame, &mut mxcsr) {
-                let event_bit = 1u32 << (memory.u8(event)? & 31);
+                let event_bit = 1u32 << (memory.u8(FrameEvent::EVENT_TYPE.at(event))? & 31);
                 let mask = self.at(0x16);
                 memory.set_u16(mask, memory.u16(mask)? | event_bit as u16)?;
             }
@@ -474,7 +474,7 @@ impl Manager {
         if retire {
             let resolved = third.element(cx, below).await?;
             let save_pose = match resolved {
-                Some(element) => cx.read(|memory| memory.u8(element.wrapping_add(0x18)))? & 2 == 0,
+                Some(element) => cx.read(|memory| memory.u8(Clip::PLAYBACK_OPTIONS.at(element)))? & 2 == 0,
                 None => true,
             };
             if save_pose {
@@ -503,7 +503,7 @@ impl Manager {
         }
         let primary_element = primary.element(cx, below).await?.unwrap_or(0);
         let primary_count =
-            cx.read(|memory| memory.u16(primary_element.wrapping_add(0x14)))? as i16;
+            cx.read(|memory| memory.u16(Clip::FRAME_COUNT.at(primary_element)))? as i16;
         let mut mxcsr = 0x1f80;
         let fraction = if primary_count > 0 {
             let frame = read(primary.at(0x1c))?;
@@ -523,7 +523,7 @@ impl Manager {
             0
         };
         let secondary_element = secondary.element(cx, below).await?.unwrap_or(0);
-        let frames = cx.read(|memory| memory.u16(secondary_element.wrapping_add(0x14)))? as i16;
+        let frames = cx.read(|memory| memory.u16(Clip::FRAME_COUNT.at(secondary_element)))? as i16;
         let frames = sim_core::det::from_int(i32::from(frames));
         let target = simd::mulss(&mut mxcsr, frames.into(), fraction).expect("masked SSE");
         secondary
@@ -732,7 +732,7 @@ impl Manager {
     pub(crate) fn node_index(self, memory: &dyn GuestMemory, name: u32) -> Result<Option<u32>, MemFault> {
         let read = |addr| memory.u32(addr);
         let graph = self.graph(read)?;
-        let count = graph.graph.wrapping_add(12);
+        let count = Jmad::NODES_COUNT.at(graph.graph);
         let found = graph.find_node(name, read, || MemFault { addr: count, len: 4, write: false })?;
         Ok(found.index)
     }
@@ -741,12 +741,11 @@ impl Manager {
 impl GraphBinding {
     fn read<E>(handle: u32, read: impl Fn(u32) -> Result<u32, E>) -> Result<Self, E> {
         let table = read(TAG_ENTRIES.base)?;
-        let offset = (handle & 0xffff) << 4;
-        let graph = read(table.wrapping_add(offset).wrapping_add(8))?;
+        let graph = read(entry_layout::data_field(table, handle))?;
         Ok(GraphBinding {
             table,
             #[cfg(feature = "runtime-glue")]
-            offset,
+            offset: (handle & 0xffff) * entry_layout::STRIDE,
             graph,
         })
     }
@@ -768,11 +767,11 @@ impl GraphBinding {
         read: impl Fn(u32) -> Result<u32, E>,
         invalid_count: impl FnOnce() -> E,
     ) -> Result<NodeLookup, E> {
-        let count = read(self.graph.wrapping_add(12))?;
-        let mut cursor = if count as i32 > 0 { read(self.graph.wrapping_add(16))? } else { self.graph };
+        let count = read(Jmad::NODES_COUNT.at(self.graph))?;
+        let mut cursor = if count as i32 > 0 { read(Jmad::NODES.at(self.graph))? } else { self.graph };
         if count as i32 > 0 {
             for index in 0..count {
-                if read(cursor)? == name {
+                if read(JmadNodes::NAME.at(cursor))? == name {
                     return Ok(NodeLookup {
                         index: Some(index),
                         #[cfg(feature = "runtime-glue")]
@@ -781,7 +780,7 @@ impl GraphBinding {
                         count,
                     });
                 }
-                cursor = cursor.wrapping_add(32);
+                cursor = cursor.wrapping_add(JmadNodes::SIZE);
                 if index == 0xffff {
                     return Err(invalid_count());
                 }

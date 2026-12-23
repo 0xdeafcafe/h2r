@@ -26,12 +26,13 @@
 //! [`Sse`]; [`super::spheres`] and [`super::relink`] are the same
 //! arithmetic as a pure kernel for a speculated pass.
 
-use guest_layout::datum::layout::DATA;
-use guest_layout::{Off, points};
+use guest_layout::{ObjectType, Off, View};
+use sim_tags::generated::layout::Obje;
 
+use crate::Def;
 use crate::object_core::ObjectCore;
 use crate::sse::Sse;
-use crate::transforms::{self, NONE, TransformHost, addr::COMPONENTS};
+use crate::transforms::{self, NONE, TransformHost};
 
 /// `1d44f0 (record, &centre, &radius) -> al`, `ret 0c`.
 pub const COMPONENT_SPHERE: u32 = 0x001d_44f0;
@@ -42,7 +43,7 @@ pub const ZERO: u32 = 0x0045_dbd8;
 /// `[45e02c]`: the squared distance a registered centre may move.
 pub const MOVED: u32 = 0x0045_e02c;
 /// `1 << type` of a crate (`bloc`, type 11).
-const CRATE_BIT: u32 = 0x800;
+const CRATE_BIT: u32 = 1 << ObjectType::Crate as u8;
 
 const fn words(f: Off<[f32; 3]>) -> Off<[u32; 3]> {
     Off::new(f.offset)
@@ -66,9 +67,7 @@ fn f(w: u32) -> f32 {
 /// `bdef0`: true when the spheres were registered anew (or the object is
 /// not in the partition), false when the partition's sphere still holds.
 pub async fn update<H: TransformHost>(h: &mut H, object: u32) -> bool {
-    let tag = h.field(object, ObjectCore::DEFINITION).raw();
-    let tags = h.read32(points::TAG_ENTRIES.base);
-    let def = h.read32(tags.wrapping_add((tag & 0xffff) << 4).wrapping_add(8));
+    let def = Def::live(h, h.field(object, ObjectCore::DEFINITION));
     let in_partition = (h.field(object, ObjectCore::BODY_FLAGS) >> 8) & 1 != 0;
 
     let mut from_component = false;
@@ -77,40 +76,39 @@ pub async fn update<H: TransformHost>(h: &mut H, object: u32) -> bool {
         && (1u32.wrapping_shl(u32::from(h.field(object, ObjectCore::BODY_KIND)) & 31)) & CRATE_BIT != 0
         && (h.field(object, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0
     {
-        let data = h.read32(h.read32(COMPONENTS).wrapping_add(DATA));
-        let record = data.wrapping_add((component & 0xffff).wrapping_mul(0xa0));
+        let record = h.component_addr(component);
         let body = h.body_addr(object);
         from_component = h.component_sphere(record, body.wrapping_add(CENTRE.offset), body.wrapping_add(RADIUS.offset)).await;
     }
 
     if !from_component {
         let m = h.node_matrix(object, 0);
-        let offset = h.vector(def.wrapping_add(8));
+        let offset = h.read_field(def.addr(), Obje::BOUNDING_OFFSET).map(f32::to_bits);
         let mut s = Sse::new();
         let v = transforms::scaled(&mut s, &m, offset, h.read32(transforms::addr::ONE));
         let centre = transforms::rows(&mut s, &m, v, true);
         h.set_field(object, CENTRE, centre);
-        let radius = s.mul(f(h.field(object, SCALE)), f(h.read32(def.wrapping_add(4))));
+        let radius = s.mul(f(h.field(object, SCALE)), h.read_field(def.addr(), Obje::BOUNDING_RADIUS));
         h.set_field(object, RADIUS, radius.to_bits());
     }
 
     let mut s = Sse::new();
-    let dynamic = h.read32(def.wrapping_add(0x20));
+    let dynamic = h.read_field(def.addr(), Obje::LIGHT_VOLUME_RADIUS);
     let centre = h.field(object, CENTRE);
-    if s.at_most(f(dynamic), f(h.read32(ZERO))) {
+    if s.at_most(dynamic, f(h.read32(ZERO))) {
         // A copy of the first sphere.
         h.set_field(object, SECOND_CENTRE, centre);
         let radius = h.field(object, RADIUS);
         h.set_field(object, SECOND_RADIUS, radius);
     } else {
-        let d = h.vector(def.wrapping_add(0x24));
-        let second: [u32; 3] = std::array::from_fn(|i| s.add(f(centre[i]), f(d[i])).to_bits());
+        let d = h.read_field(def.addr(), Obje::DYNAMIC_LIGHT_SPHERE_OFFSET);
+        let second: [u32; 3] = std::array::from_fn(|i| s.add(f(centre[i]), d[i]).to_bits());
         h.set_field(object, SECOND_CENTRE, second);
-        let radius = s.mul(f(h.field(object, SCALE)), f(h.read32(def.wrapping_add(0x20))));
+        let radius = s.mul(f(h.field(object, SCALE)), dynamic);
         h.set_field(object, SECOND_RADIUS, radius.to_bits());
     }
 
-    let (centre, radius) = if (h.read16(def.wrapping_add(2)) >> 12) & 1 != 0 {
+    let (centre, radius) = if h.read_field(def.addr(), Obje::FLAGS) & 0x1000 != 0 {
         (h.field(object, SECOND_CENTRE), h.field(object, SECOND_RADIUS))
     } else {
         (h.field(object, CENTRE), h.field(object, RADIUS))

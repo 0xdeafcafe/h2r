@@ -14,7 +14,8 @@
 
 mod cache;
 
-use super::ui_overlay::bitmaps::shared_globals;
+use super::ui_overlay::shared_globals;
+use sim_tags::generated::layout::Wigl;
 use guest_layout::global::UI_MUSIC_STATE;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
@@ -54,7 +55,7 @@ pub(super) fn paced(span: i32, fast: bool) -> i32 {
 
 /// The shared UI tag (`wigl`) as 0x148350 returns it, through the
 /// overlay's lookup. Retain read faults.
-fn wigl(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+fn wigl(m: &dyn GuestMemory) -> Result<Option<Wigl>, MemFault> {
     struct Read<'a>(&'a dyn GuestMemory, Cell<Option<MemFault>>);
     impl scene_extract::GuestRead for Read<'_> {
         fn read_u32(&self, at: u32) -> Option<u32> {
@@ -62,21 +63,20 @@ fn wigl(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
         }
     }
     let reader = Read(m, Cell::new(None));
-    let tag = shared_globals(&reader).ok_or_else(|| {
+    shared_globals(&reader).ok_or_else(|| {
         reader.1.get().unwrap_or(MemFault {
             addr: u32::MAX,
             len: 4,
             write: false,
         })
-    })?;
-    Ok(tag.filter(|&wigl| wigl != 0))
+    })
 }
 
 /// 0x235ca9 reads the music fade duration from the current scenario's wigl.
 fn duration(m: &dyn GuestMemory) -> Result<i32, MemFault> {
     match wigl(m)? {
         None => Ok(0),
-        Some(wigl) => m.i32(wigl.wrapping_add(0x1c0)),
+        Some(wigl) => m.i32(wigl.addr_of(Wigl::MUSIC_FADE_TIME)),
     }
 }
 
@@ -88,9 +88,9 @@ pub(super) fn hastened_stop(m: &dyn GuestMemory, fast: bool) -> Result<Option<(u
     let Some(wigl) = wigl(m)? else {
         return Ok(None);
     };
-    let scenario = m.i32(wigl.wrapping_add(0x1c0))?;
+    let scenario = m.i32(wigl.addr_of(Wigl::MUSIC_FADE_TIME))?;
     let span = paced(scenario, fast);
-    let tag = m.u32(wigl.wrapping_add(0x1bc))?;
+    let tag = m.u32(wigl.addr_of(Wigl::LOOPING_SOUND))?;
     Ok((span != scenario && tag != u32::MAX).then_some((tag, span as u32)))
 }
 

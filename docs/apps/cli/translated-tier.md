@@ -71,7 +71,7 @@ A first cluster is chosen by these rules, in order.
 | a hand port exists for one of its functions | the brief's "Existing Rust" |
 
 **S**: the biped movement cluster around `BIPED_UPDATE` fits; its facing
-update has a hand transcription (`crates/engine/sim-objects/src/biped/facing_update.rs`).
+update has a hand port (`crates/engine/sim-objects/src/biped/facing_update.rs`).
 
 ## Names
 
@@ -163,6 +163,7 @@ inside the cluster's own module and `module_leaf::name` for a member of
 another `tier = "rust"` cluster. Registration rows read
 `reg.implement_async(&points::NAME, "NAME", |cx| Box::pin(leaf::name(cx)));`,
 one per member that lifted code (a caller whose side is `lifted`) enters.
+
 Only the call expression changes; what the draft does with its answer is
 the agent's. The callee's port signature comes from its `Sig`. A member with no point
 gets none and its calls stay guest calls until it has one (the report names

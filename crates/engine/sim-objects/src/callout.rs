@@ -9,11 +9,28 @@ use guest_layout::entry::{GuestCall, Regs};
 
 use crate::damage::guest::GuestMem;
 
+/// The classic cheats the damage steps carry a branch for
+/// (docs/extensions/debug-menu/debug-menu.md). A host that answers none is retail.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DamageCheats {
+    /// Damage to a vehicle is nothing.
+    pub chevy: bool,
+    /// A biped or a vehicle that took damage is back at full vitality.
+    pub valhalla: bool,
+    /// A hit on a unit no local user owns plays the hit effect for the first local user.
+    pub reflexive: bool,
+}
+
 /// Guest memory and a way to call the guest.
 pub trait Callout: GuestMem {
     /// Calls the guest function `c.target` with the registers and stack
     /// arguments of `c`; the registers it answers in.
     fn call(&mut self, what: &'static str, c: GuestCall) -> impl Future<Output = Regs> + Send;
+
+    /// The classic cheats in force for the tick this runs in. The default is none: retail.
+    fn damage_cheats(&self) -> DamageCheats {
+        DamageCheats::default()
+    }
 
     /// A port-provided aim direction for this weapon, when it belongs to a
     /// locally controlled offhand. The default keeps retail aim unchanged.

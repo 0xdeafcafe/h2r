@@ -303,7 +303,8 @@ pub fn remote(args: Vec<String>) -> Result<i32> {
     }
     let profile = syms.resolve(&d);
     let names = match &names {
-        Some(p) => guest_names(&std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?),
+        Some(p) => guest_names(&std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?)
+            .with_context(|| format!("parsing {}", p.display()))?,
         None => Default::default(),
     };
     let mut summary = profile.summary(&render);

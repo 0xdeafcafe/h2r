@@ -1670,6 +1670,22 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
         keep.dropped.len(),
         a.functions.len(),
     );
+    // The standalone report has no Rust call or continuation sites.
+    // Count the first reason for each body in the actual image's keep walk.
+    let mut why = std::collections::BTreeMap::new();
+    for reason in keep.why.values() {
+        use analyze::prune::Why;
+        let kind = match reason {
+            Why::Found(_) => "discovered root",
+            Why::Stored { .. } => "stored pointer",
+            Why::Extra { .. } => "explicit root",
+            Why::From { .. } => "control transfer",
+            Why::Held { .. } => "address in code",
+        };
+        *why.entry(kind).or_insert(0usize) += 1;
+    }
+    assert_eq!(why.values().sum::<usize>(), keep.kept.len());
+    eprintln!("retained bodies: {why:?}");
     eprint!("{}", analyze::prune::report_libraries(&cut.audit));
     assert!(replaced.entries.len() >= MIN_REPLACED, "{} replaced", replaced.entries.len());
     assert!(bytes >= MIN_DROPPED_BYTES, "{bytes} bytes left out");
@@ -1769,6 +1785,12 @@ fn the_replacing_features_are_replaced_in_every_profile() {
         .flat_map(|p| p.chains.keys().copied().chain(p.replaced_at.keys().copied()))
         .collect();
     let replaced = super::replaced_entries(&entries);
+    for ((name, _), plan) in super::profiles::profile_cases().iter().zip(&plans) {
+        let local = plan.replaced(&entries);
+        let specific: Vec<_> = local.iter().filter(|(addr, _)| !replaced.contains_key(*addr))
+            .map(|(_, p)| p.name).collect();
+        eprintln!("{name}: {} replacements, {} shared, outside the intersection: {specific:?}", local.len(), replaced.len());
+    }
     assert!(replaced.len() >= MIN_REPLACED, "{} replaced: {:?}", replaced.len(), replaced.values().map(|p| p.name).collect::<Vec<_>>());
     // The tick driver's Rust phases have no hook at their entries.
     // (`engine::sim_tick::SYSTEMS`' Rust rows: ai, scheduler, effects,

@@ -40,6 +40,15 @@ fn first_object() -> u32 {
     seed::object(&mut Fixture::new(), 0, 0).raw()
 }
 
+/// A biped (the first object) whose parent is an object of kind `KIND` with no parent, the biped
+/// attached to it (flags bit 26) when `ATTACHED`.
+fn parented<const KIND: u8, const ATTACHED: bool>(f: &mut Fixture) {
+    let o = seed::object(f, 0, 0);
+    let parent = seed::object(f, KIND, 0);
+    seed::set_u32(f, o, 0x4, if ATTACHED { 1 << 26 } else { 0 });
+    seed::set_u32(f, o, 0x14, parent.raw());
+}
+
 fn one_entry(f: &mut Fixture, kind: i16, count: i16, x: f32, tick: i32) {
     on(f);
     let mut ring = f.ai.globals.noise_ring();
@@ -79,6 +88,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1ca690, "another kind makes another entry", seed: |f| { biped(f); one_entry(f, 4, 1, 0.0, 0) }, args: noise(3, 2, 0.0), compare: [Globals]),
         sim_ai::case!(0x1ca9f0, "AI off", seed: |_| {}, args: Args::none().with_stack(0, 1).with_stack(1, 2), compare: [Actors]),
         sim_ai::case!(0x1caa10, "an object with no parent is itself", seed: |f| { seed::object(f, 0, 0); }, args: Args::none().with_reg(Reg::Esi, first_object()), compare: [Ret]),
+        sim_ai::case!(0x1caa10, "a biped attached to a vehicle rides the vehicle", seed: parented::<1, true>, args: Args::none().with_reg(Reg::Esi, first_object()), compare: [Ret]),
+        sim_ai::case!(0x1caa10, "a biped attached to a biped is itself", seed: parented::<0, true>, args: Args::none().with_reg(Reg::Esi, first_object()), compare: [Ret]),
+        sim_ai::case!(0x1caa10, "a biped not attached to its vehicle is itself", seed: parented::<1, false>, args: Args::none().with_reg(Reg::Esi, first_object()), compare: [Ret]),
         sim_ai::case!(0x1caa40, "an object of another type, its own position", seed: |f| { let o = seed::object(f, 6, 0); seed::set_u32(f, o, 0xb4, NONE); }, args: Args::none().with_reg(Reg::Eax, first_object()).with_mem(Slot::Reg(Reg::Esi), &[0, 0, 0]), compare: [Mem]),
         sim_ai::case!(0x1caae0, "the first buffer", seed: |_| {}, args: Args::none(), compare: [Ret]),
         sim_ai::case!(0x1cab80, "a buffer nothing holds", seed: |_| {}, args: Args::none().with_reg(Reg::Edx, 0), compare: []),

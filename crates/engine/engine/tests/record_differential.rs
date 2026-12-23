@@ -258,7 +258,7 @@ fn tree(seed: &mut Seed) -> (Vec<u8>, Vec<u8>) {
     let mut nodes = Vec::new();
     for i in 0..NODE_COUNT {
         let plane = (seed.next() % PLANE_COUNT) as u16;
-        let mut child = |seed: &mut Seed| -> u32 {
+        let child = |seed: &mut Seed| -> u32 {
             match seed.next() % 5 {
                 0 => 0x00ff_ffff,
                 1 | 2 if i + 1 < NODE_COUNT => i + 1 + seed.next() % (NODE_COUNT - i - 1),

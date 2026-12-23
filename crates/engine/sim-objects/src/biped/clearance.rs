@@ -7,16 +7,26 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
+use sim_tags::generated::layout::Bipd;
+
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
 use crate::sse::Sse;
 
 /// `df5f0`'s frame (four pushes).
 pub const FRAME: u32 = 0x10;
 
 /// The image's words and the guest callee, by address.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
     /// `b9dd0 (eax object, esi out)`: the object's world position.
     pub const POSITION: u32 = 0x000b_9dd0;
+}
+
+/// The guest globals and image constants.
+pub mod global {
     /// The half (the radius's share of the height).
     pub const HALF: u32 = 0x0045_dc0c;
 }
@@ -33,13 +43,13 @@ pub mod addr {
 pub async fn clearance<H: Callout>(h: &mut H, e: Option<u32>, object: u32, out: u32, height: u32, radius: u32) -> u32 {
     let mut s = Sse::new();
     let body = h.body(Datum(object));
-    let tag = h.read_u32(body);
+    let tag = h.field(body, ObjectCore::DEFINITION).0;
     let tags = h.read_u32(guest_layout::points::TAG_ENTRIES.base);
     let def = h.definition(tag);
     if let Some(e) = e {
         h.place(e.wrapping_sub(FRAME));
     }
-    let g = GuestCall::new(addr::POSITION)
+    let g = GuestCall::new(callee::POSITION)
         .eax(object)
         .ecx((tag & 0xffff) << 4)
         .edx(tags)
@@ -47,8 +57,8 @@ pub async fn clearance<H: Callout>(h: &mut H, e: Option<u32>, object: u32, out: 
         .esi(out)
         .edi(def);
     h.call("biped clearance position b9dd0", g).await;
-    let flags = h.read_u32(def.wrapping_add(0x264));
-    let r = h.f32_at(def.wrapping_add(0x270));
+    let flags = h.field(def, Bipd::PHYSICS_FLAGS);
+    let r = h.field(def, Bipd::RADIUS);
     if flags & 1 == 0 {
         let z = s.add(r, h.f32_at(out.wrapping_add(8)));
         h.write_u32(out.wrapping_add(8), z.to_bits());
@@ -58,11 +68,11 @@ pub async fn clearance<H: Callout>(h: &mut H, e: Option<u32>, object: u32, out: 
         h.write_u32(radius, r.to_bits());
         return flags >> 1;
     }
-    let low = h.f32_at(def.wrapping_add(0x268));
-    let span = s.sub(h.f32_at(def.wrapping_add(0x26c)), low);
-    let span = s.mul(span, h.f32_at(body.wrapping_add(0x2c4)));
+    let low = h.field(def, Bipd::HEIGHT_STANDING);
+    let span = s.sub(h.field(def, Bipd::HEIGHT_CROUCHING), low);
+    let span = s.mul(span, h.field(kind_part(body), UnitPart::CROUCH));
     let stand = s.add(span, low);
-    let half = s.mul(r, h.f32_at(addr::HALF));
+    let half = s.mul(r, h.f32_at(global::HALF));
     let x = s.sub(stand, half);
     h.write_u32(height, x.to_bits());
     h.write_u32(radius, r.to_bits());

@@ -25,7 +25,7 @@ use sky_clouds::SkyClouds;
 use sky_light::world::SkyWorld;
 
 // The types, what is in force and the two pure functions live in `level-light`.
-pub use level_light::sky_tag_store::{Clouds, Entry, Found, InForce, in_force, install};
+pub use level_light::sky_tag_store::{Clouds, Entry, Found, InForce, Selected, in_force, install};
 #[cfg(feature = "gpu")]
 pub use level_light::sky_tag_store::world_of;
 use level_light::sky_tag_store::{put_world, with_in_force};
@@ -34,55 +34,8 @@ use level_light::sky_tag_store::{put_world, with_in_force};
 pub const CLDS: u32 = u32::from_be_bytes(sky_clouds::tag::GROUP);
 pub const WRLD: u32 = u32::from_be_bytes(sky_light::world::tag::GROUP);
 
-/// The tag index header's slot count, and the entry table's entry size
-/// (`hot_tags::index`).
-const HEADER_COUNT: u32 = 0x18;
-const ENTRY_SIZE: u32 = 16;
-/// The most slots an index holds.
-const MAX_SLOTS: u32 = 0x1_0000;
-
-/// Reads guest bytes at an address; false for memory that does not read.
-pub type Read<'a> = &'a dyn Fn(u32, &mut [u8]) -> bool;
-
-fn word(read: Read<'_>, at: u32) -> Option<u32> {
-    let mut b = [0u8; 4];
-    read(at, &mut b).then(|| u32::from_le_bytes(b))
-}
-
-/// The first tag of each group in the guest's index (`index`: the
-/// address of the index header, `entries`: of its entry table), or why
-/// there is no index.
-pub fn entries_of(read: Read<'_>, index: u32, entries: u32) -> Result<(Option<Entry>, Option<Entry>, Vec<String>), String> {
-    if index == 0 || entries == 0 {
-        return Err("no tag index: no map is loaded".into());
-    }
-    let count = word(read, index + HEADER_COUNT).ok_or("the tag index header does not read")?;
-    if count > MAX_SLOTS {
-        return Err(format!("the tag index has {count} slots: not an index"));
-    }
-    let (mut clouds, mut world, mut problems) = (None, None, Vec::new());
-    for slot in 0..count {
-        let mut b = [0u8; 16];
-        if !read(entries + slot * ENTRY_SIZE, &mut b) {
-            return Err(format!("tag entry {slot} does not read"));
-        }
-        let w = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("four bytes"));
-        let (group, datum, address, size) = (w(0), w(4), w(8), w(12));
-        if datum == u32::MAX || address == 0 || (group != CLDS && group != WRLD) {
-            continue;
-        }
-        let entry = Entry { datum, address, size };
-        let (held, name) = if group == CLDS { (&mut clouds, "clds") } else { (&mut world, "wrld") };
-        match held {
-            None => *held = Some(entry),
-            Some(first) => problems.push(format!(
-                "a second {name} tag {datum:#010x}: the first, {:#010x}, is the map's",
-                first.datum
-            )),
-        }
-    }
-    Ok((clouds, world, problems))
-}
+pub use crate::map_tags::Read;
+use crate::map_tags::{select, word};
 
 /// The `clds` tag at `tag`: its layer, checked, and its painted layers'
 /// shader datums.
@@ -128,23 +81,19 @@ pub fn read_world(read: Read<'_>, tag: Entry) -> Result<SkyWorld, String> {
 /// Both tags of the loaded map, read from the guest's index
 /// (`TAG_INDEX`, `TAG_ENTRIES`).
 pub fn find(read: Read<'_>) -> Result<Found, String> {
-    let index = word(read, guest_layout::points::TAG_INDEX.base).ok_or("the tag index pointer does not read")?;
-    let entries = word(read, guest_layout::points::TAG_ENTRIES.base).ok_or("the tag entry pointer does not read")?;
-    let (clouds, world, mut problems) = entries_of(read, index, entries)?;
+    let ([clouds, world], mut problems) = select(read, [CLDS, WRLD])?;
+    let selected = Selected { clouds: clouds.map(|t| t.datum), world: world.map(|t| t.datum) };
     let clouds = clouds.and_then(|t| read_clouds(read, t).map_err(|e| problems.push(e)).ok());
     let world = world.and_then(|t| read_world(read, t).map(|w| (t, w)).map_err(|e| problems.push(e)).ok());
-    Ok(Found { clouds, world, problems })
+    Ok(Found { selected, clouds, world, problems })
 }
 
 /// A live edit wrote tag `datum` of `group` (at `address`, `size` bytes):
-/// a `clds` or `wrld` tag is read again and put in force. The map's tag of
-/// the group is the one written (a map has one); a value the layer or the
-/// world cannot run on keeps the last good one and is reported. Other
-/// groups do nothing.
+/// only the selected tag can replace the last valid value.
 pub fn written(read: Read<'_>, group: u32, datum: u32, address: u32, size: u32) {
     let tag = Entry { datum, address, size };
     with_in_force(|state| match group {
-        CLDS => match read_clouds(read, tag) {
+        CLDS if state.selected.clouds == Some(datum) => match read_clouds(read, tag) {
             Ok(c) => {
                 sky_clouds::set(Some(c.layer));
                 sky_clouds::set_painted(c.painted.clone());
@@ -157,10 +106,11 @@ pub fn written(read: Read<'_>, group: u32, datum: u32, address: u32, size: u32) 
                 state.problems.push(e);
             }
         },
-        WRLD => match read_world(read, tag) {
+        WRLD if state.selected.world == Some(datum) => match read_world(read, tag) {
             Ok(w) => {
                 put_world(Some(w));
                 state.world = Some((datum, w));
+                state.level_world = None;
                 state.live_edits += 1;
             }
             Err(e) => {
@@ -203,6 +153,8 @@ mod tests {
         let mut m = BTreeMap::new();
         let mut header = vec![0u8; 0x20];
         header[0x18..0x1c].copy_from_slice(&(tags.len() as u32).to_le_bytes());
+        m.insert(guest_layout::tags::TAG_INDEX_GLOBAL, INDEX.to_le_bytes().to_vec());
+        m.insert(guest_layout::tags::TAG_ENTRIES_GLOBAL, ENTRIES.to_le_bytes().to_vec());
         m.insert(INDEX, header);
         let mut table = Vec::new();
         for (group, datum, address, root) in tags {
@@ -217,10 +169,7 @@ mod tests {
 
     fn found(m: &Mem) -> Found {
         let read = |a: u32, b: &mut [u8]| m.read(a, b);
-        let (c, w, mut problems) = entries_of(&read, INDEX, ENTRIES).unwrap();
-        let clouds = c.and_then(|t| read_clouds(&read, t).map_err(|e| problems.push(e)).ok());
-        let world = w.and_then(|t| read_world(&read, t).map(|x| (t, x)).map_err(|e| problems.push(e)).ok());
-        Found { clouds, world, problems }
+        find(&read).unwrap()
     }
 
     /// A map with no `clds` tag has no layer from a tag (no clouds, unless
@@ -280,7 +229,8 @@ mod tests {
         let after = SkyClouds { coverage: 0.6, ..SkyClouds::default() };
         let m = map(&[(CLDS, 0xe100_0002, 0x5000, sky_clouds::tag::write_root(&after))]);
         let read = |a: u32, b: &mut [u8]| m.read(a, b);
-        sky_clouds::set(Some(before));
+        let initial = map(&[(CLDS, 0xe100_0002, 0x5000, sky_clouds::tag::write_root(&before))]);
+        install("fixture", &found(&initial), None, None);
         written(&read, u32::from_be_bytes(*b"shad"), 0xe100_0002, 0x5000, sky_clouds::tag::SIZE as u32);
         assert_eq!(sky_clouds::loaded(), Some(before), "another group");
         written(&read, CLDS, 0xe100_0002, 0x5000, sky_clouds::tag::SIZE as u32);
@@ -292,6 +242,25 @@ mod tests {
         written(&read, CLDS, 0xe100_0002, 0x5000, sky_clouds::tag::SIZE as u32);
         assert_eq!(sky_clouds::loaded(), Some(after), "a thickness below 0 keeps the last layer");
         assert!(in_force().problems.iter().any(|p| p.contains("thickness")));
-        sky_clouds::set(None);
+        // A new map selects the first entry even if its data needs repair.
+        let mut bad = sky_clouds::tag::write_root(&before);
+        bad[..4].copy_from_slice(&3.0f32.to_le_bytes());
+        let next = map(&[
+            (CLDS, 11, 0x5000, bad),
+            (CLDS, 12, 0x6000, sky_clouds::tag::write_root(&after)),
+        ]);
+        install("next", &found(&next), None, None);
+        let next_read = |a, b: &mut [u8]| next.read(a, b);
+        written(&next_read, CLDS, 12, 0x6000, sky_clouds::tag::SIZE as u32);
+        assert_eq!(in_force().clouds, None);
+        assert_eq!(in_force().live_edits, 0);
+        written(&read, CLDS, 11, 0x5000, sky_clouds::tag::SIZE as u32);
+        assert_eq!(in_force().clouds, None, "still invalid");
+        written(&|a, b| initial.read(a, b), CLDS, 11, 0x5000, sky_clouds::tag::SIZE as u32);
+        assert_eq!(sky_clouds::loaded(), Some(before));
+        written(&next_read, CLDS, 12, 0x6000, sky_clouds::tag::SIZE as u32);
+        assert_eq!(sky_clouds::loaded(), Some(before));
+        assert_eq!(in_force().live_edits, 1);
+        install("empty", &Found::default(), None, None);
     }
 }

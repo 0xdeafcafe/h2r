@@ -295,6 +295,30 @@ fn the_bounds_follow_the_root_matrix_and_relink_only_when_moved() {
 }
 
 #[test]
+fn bounds_follow_live_edits_and_relocated_definitions_by_slot() {
+    use crate::bounds::update::update;
+    use guest_layout::tags::entry_layout;
+    use sim_tags::generated::layout::Obje;
+
+    let mut h = bounds_world(0.0, 0, false);
+    assert!(block_on(update(&mut h, OBJECT)));
+    assert_eq!(h.field(OBJECT, ObjectCore::PARTITION_RADIUS), 1.5);
+
+    h.write32(Obje::LIGHT_VOLUME_RADIUS.at(DEF), 3.0f32.to_bits());
+    h.write_bytes(Obje::FLAGS.at(DEF), &0x1000u16.to_le_bytes());
+    assert!(block_on(update(&mut h, OBJECT)));
+    assert_eq!(h.field(OBJECT, ObjectCore::PARTITION_RADIUS), 6.0);
+
+    // Retail uses only the low word even when the salt changes.
+    let moved = DEF + Obje::SIZE;
+    h.write32(entry_layout::data_field(TAGS, 5), moved);
+    h.set_field(OBJECT, ObjectCore::DEFINITION, Datum(0x1234_0005));
+    h.write32(Obje::BOUNDING_RADIUS.at(moved), 2.0f32.to_bits());
+    assert!(block_on(update(&mut h, OBJECT)));
+    assert_eq!(h.field(OBJECT, ObjectCore::PARTITION_RADIUS), 4.0);
+}
+
+#[test]
 fn a_crate_takes_its_sphere_from_the_component_when_it_answers() {
     use crate::bounds::update::update;
     let mut h = bounds_world(0.0, 0, false);

@@ -7,7 +7,7 @@
 //!    `f32` stored); at or below `[45dbdc]` nothing more happens.
 //! 2. Otherwise the radius is body `+3c` plus `[45dc68]`, the direction
 //!    (`+48`) the velocity over the speed times the radius, and the
-//!    spatial query `b050` (lists 1, types 3, location body `+28`, center
+//!    spatial query `bb050` (lists 1, types 3, location body `+28`, center
 //!    body `+30`) fills up to 16 handles at `+ec`.
 //! 3. Each handle whose body bit 2 of `+10a` is clear, whose pair test
 //!    `1df560` (`si` its body's word `+138`, `cx` this body's `+12e`)
@@ -34,7 +34,7 @@
 
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use super::{CreatureHost, NONE, TIMER_SCALE, at, fistp};
+use super::{Crea, CreatureHost, NONE, TIMER_SCALE, at, fistp};
 use guest_layout::points;
 
 /// Bytes the frame takes under the call's `esp`, with the argument and the
@@ -108,7 +108,8 @@ async fn check<H: CreatureHost>(h: &mut H, object: u32) {
 
     let mut i = 0u32;
     while (i as i32) < h.read32(s(0x54)) as i32 {
-        let hit = h.read32(s(0xec) + 4 * i);
+        let index = i;
+        let hit = h.read32(s(0xec) + 4 * index);
         i += 1;
         let hit_body = h.body(hit);
         if (h.read8(at(hit_body, 0x10a)) >> 2) & 1 != 0 {
@@ -124,7 +125,7 @@ async fn check<H: CreatureHost>(h: &mut H, object: u32) {
             continue;
         }
         h.write16(s(0x7c), 0xffff);
-        if h.ray(hit, at(body, 0x30), s(0x48), s(0x58)).await == 0 {
+        if h.ray(hit, at(body, 0x30), s(0x48), s(0x58), index, esi).await == 0 {
             continue;
         }
         if h.read32(s(0x58)) != 4 {
@@ -154,13 +155,13 @@ async fn check<H: CreatureHost>(h: &mut H, object: u32) {
     if best == NONE {
         return;
     }
-    let definition = h.tag_data(h.read32(body));
+    let definition = h.definition(body);
     let best_body = h.body(best);
-    let mut link = h.read32(at(definition, 0x16c));
+    let mut link = h.read32(definition.addr_of(Crea::IMPACT_DAMAGE));
     let mut ends = false;
     if float(h, at(best_body, 0xf0)) > 0.0 {
-        let alt = h.read32(at(definition, 0x174));
-        ends = (h.read32(at(definition, 0xbc)) >> 4) & 1 != 0;
+        let alt = h.read32(definition.addr_of(Crea::IMPACT_SHIELD_DAMAGE));
+        ends = (h.read32(definition.addr_of(Crea::CREA_FLAGS)) >> 4) & 1 != 0;
         if alt != NONE {
             link = alt;
         }
@@ -179,14 +180,16 @@ async fn check<H: CreatureHost>(h: &mut H, object: u32) {
             h.write32(s(to), v);
         }
         let args = [s(0x58), h.read32(s(0x14)), h.read32(s(0x1c)), h.read32(s(0x30)), h.read32(s(0x20)), s(0x24)];
-        h.child_apply(args).await;
+        // `119f5a` leaves the third and second stack arguments in eax
+        // and ecx. The source object is still in esi from `119ed8`.
+        h.child_apply(args[2], args[1], object, args).await;
     }
 
     if ends {
         h.timer_end(object).await;
         return;
     }
-    if (h.read32(at(definition, 0xbc)) >> 5) & 1 != 0 {
+    if (h.read32(definition.addr_of(Crea::CREA_FLAGS)) >> 5) & 1 != 0 {
         // Along the negated normal.
         for (to, from) in [(8, 0x24), (0xc, 0x28), (0x10, 0x2c)] {
             let v = 0.0f32 - float(h, s(from));

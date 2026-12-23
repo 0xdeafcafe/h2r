@@ -1,17 +1,13 @@
-//! Live GI's receivers and their retail targets, read with the split's own
-//! page and vertex readers (`input::load`): a receiver for each covered
-//! texel of each bound page's level 0 and for each vertex lit per vertex.
+//! The offline baker reads the chart geometry once for the transport
+//! receivers and the GPU mesh. Only the split uses the stored pixel values.
 use super::input;
 use anyhow::Result;
 use assets::ResourceFiles;
+use gfx::texture::LevelLayout;
+use light_bake::transport::At;
 use map::{Map, TagId};
 use std::io::{Read, Seek};
 use tags::structure::StructureRender;
-
-pub(in crate::lighting) enum Place {
-    Texel { page: u32, x: u16, y: u16 },
-    Vertex { run: u32, index: u32 },
-}
 
 pub(in crate::lighting) struct GiReceiver {
     pub position: [f32; 3],
@@ -21,27 +17,13 @@ pub(in crate::lighting) struct GiReceiver {
     /// per vertex).
     pub geometric: [f32; 3],
     pub chart: u32,
-    pub place: Place,
-    /// The retail value in stored units.
-    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
-    pub retail: [f32; 3],
-    /// A halved texel whose 2 by 2 taps spread by more than half their mean
-    /// luminance (`halve`): its retail value is not one light, so the fit
-    /// and the error leave it out.
-    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
-    pub noisy: bool,
+    pub at: At,
 }
 
 pub(in crate::lighting) struct GiReceivers {
     pub receivers: Vec<GiReceiver>,
     /// How many pages the receivers sit on.
     pub pages: usize,
-    /// The page level the texel receivers were taken at: 0, or 1 for a BSP
-    /// over the receiver cap (each level the one above halved, rounded up).
-    /// A receiver's texel is in that level's grid.
-    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
-    pub level: u32,
-    pub runs: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -49,49 +31,59 @@ pub(in crate::lighting) struct GiReceivers {
 /// only an edge touches takes the first of 4 by 4 sub-samples inside.
 const SIDE: usize = 4;
 
-pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
+pub(in crate::lighting) struct Charts(input::Inputs<LevelLayout>);
+
+pub(in crate::lighting) fn load<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     bsp: &StructureRender,
     ltmp: TagId,
-) -> Result<GiReceivers> {
-    let inputs = input::load(map, files, bsp, ltmp, &vec![true; bsp.clusters.len()], &[])?;
-    // A BSP over the receiver cap takes its pages' level 1, a quarter of
-    // the texels (docs/engine/native-render/lighting/live-gi.md, "The bake's choices").
-    for level in [0u32, 1] {
+) -> Result<Charts> {
+    let selected = vec![true; bsp.clusters.len()];
+    input::load(map, files, bsp, ltmp, &selected, &[], input::grids).map(Charts)
+}
+
+/// Use the stored level's exact grid. If the base is the only mip, cover
+/// an odd last row or column when retrying at half resolution.
+fn grid(mips: &[LevelLayout], level: u32) -> Option<(usize, usize)> {
+    if let Some(m) = mips.iter().find(|m| m.level == level) {
+        return Some((m.width as usize, m.height as usize));
+    }
+    let base = mips.iter().find(|m| m.level == 0)?;
+    Some((
+        base.width.div_ceil(2) as usize,
+        base.height.div_ceil(2) as usize,
+    ))
+}
+
+pub(in crate::lighting) fn gi_receivers(charts: Charts) -> GiReceivers {
+    rasterize(&charts.0, light_bake::transport::MAX_RECEIVERS)
+}
+
+fn rasterize(inputs: &input::Inputs<LevelLayout>, cap: usize) -> GiReceivers {
+    let edge_samples: [[f32; 2]; SIDE * SIDE] = std::array::from_fn(|i| {
+        [
+            ((i % SIDE) as f32 + 0.5) / SIDE as f32,
+            ((i / SIDE) as f32 + 0.5) / SIDE as f32,
+        ]
+    });
+    'resolution: for level in [0, 1] {
         let mut out = GiReceivers {
             receivers: Vec::new(),
             pages: 0,
-            level,
-            runs: Vec::new(),
             warnings: inputs.warnings.clone(),
         };
         // Texels whose interpolated normal faces away from the winding normal.
         let mut flipped = 0usize;
         for page in inputs.pages.iter().filter(|p| p.group == 0) {
-            // A page with no mip at `level` takes its base halved
-            // `level` times, each texel the mean of the 2 by 2 under it.
-            let halved;
-            let (mip, noisy) = match page.mips.iter().find(|m| m.level == level) {
-                Some(m) => (m, None),
-                None => {
-                    let Some(base) = page.mips.iter().find(|m| m.level == 0) else {
-                        continue;
-                    };
-                    halved = (0..level).fold(None::<(input::Mip, Vec<bool>)>, |m, _| {
-                        Some(halve(m.as_ref().map_or(base, |(m, _)| m)))
-                    });
-                    match &halved {
-                        Some((m, noisy)) => (m, Some(noisy)),
-                        None => (base, None),
-                    }
-                }
+            let Some((w, h)) = grid(&page.mips, level) else {
+                continue;
             };
             let index = out.pages as u32;
             out.pages += 1;
-            let (w, h) = (mip.width as usize, mip.height as usize);
             let mut taken = vec![false; w * h];
-            for pass in 0..2 {
+            // Centre coverage wins over edge coverage across all triangles.
+            for samples in [&[[0.5, 0.5]][..], &edge_samples[..]] {
                 for tri in &page.triangles {
                     let [p, q, r] = tri.position;
                     let (pq, pr) = (sub(q, p), sub(r, p));
@@ -129,19 +121,6 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                             if taken[y * w + x] {
                                 continue;
                             }
-                            // Pass 0: the texel centre; pass 1: any sub-sample.
-                            let samples: Vec<[f32; 2]> = if pass == 0 {
-                                vec![[0.5, 0.5]]
-                            } else {
-                                (0..SIDE * SIDE)
-                                    .map(|i| {
-                                        [
-                                            ((i % SIDE) as f32 + 0.5) / SIDE as f32,
-                                            ((i / SIDE) as f32 + 0.5) / SIDE as f32,
-                                        ]
-                                    })
-                                    .collect()
-                            };
                             for s in samples {
                                 let d = [x as f32 + s[0] - uv[0][0], y as f32 + s[1] - uv[0][1]];
                                 let b = (d[0] * ac[1] - d[1] * ac[0]) / det;
@@ -149,8 +128,11 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                                 if b < 0.0 || c < 0.0 || b + c > 1.0 {
                                     continue;
                                 }
+                                // The retry discards the entire base grid.
+                                if level == 0 && out.receivers.len() == cap {
+                                    continue 'resolution;
+                                }
                                 taken[y * w + x] = true;
-                                let rgb = mip.retail[y * w + x];
                                 let normal = match tri.normal {
                                     Some(vn) => match interpolate(vn, geometric, b, c) {
                                         Some(n) => n,
@@ -166,13 +148,11 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                                     normal,
                                     geometric,
                                     chart: tri.chart,
-                                    place: Place::Texel {
+                                    at: At::Texel {
                                         page: index,
                                         x: x as u16,
                                         y: y as u16,
                                     },
-                                    retail: rgb.map(f32::from),
-                                    noisy: noisy.is_some_and(|n| n[y * w + x]),
                                 });
                                 break;
                             }
@@ -183,7 +163,6 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
         }
         let mut next_chart = out.receivers.iter().map(|r| r.chart + 1).max().unwrap_or(0);
         for (run, vertices) in inputs.vertices.iter().enumerate() {
-            out.runs.push(vertices.label.clone());
             for (index, v) in vertices.vertices.iter().enumerate() {
                 // A zero normal marks a vertex outside the receiver set.
                 if v.normal == [0.0; 3] {
@@ -193,15 +172,12 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                     position: v.position,
                     normal: v.normal,
                     geometric: v.normal,
-                    // Vertices take charts of their own, in runs of 16, so the
-                    // hold-out spreads over them.
+                    // Preserve chart numbering in groups of 16 vertices.
                     chart: next_chart + index as u32 / 16,
-                    place: Place::Vertex {
+                    at: At::Vertex {
                         run: run as u32,
                         index: index as u32,
                     },
-                    retail: v.retail.map(f32::from),
-                    noisy: false,
                 });
             }
             next_chart += vertices.vertices.len() as u32 / 16 + 1;
@@ -211,14 +187,13 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                 "{flipped} receivers' interpolated vertex normal faces away from the winding normal; they take the winding normal"
             ));
         }
-        if out.receivers.len() <= light_bake::transport::MAX_RECEIVERS || level == 1 {
+        if out.receivers.len() <= cap || level == 1 {
             if level == 1 {
                 out.warnings.push(format!(
-                    "over the {} receiver cap at page level 0: receivers from level 1",
-                    light_bake::transport::MAX_RECEIVERS
+                    "over the {cap} receiver cap at page level 0: receivers from level 1"
                 ));
             }
-            return Ok(out);
+            return out;
         }
     }
     unreachable!("level 1 always returns")
@@ -238,42 +213,6 @@ fn interpolate(vn: [[f32; 3]; 3], geometric: [f32; 3], b: f32, c: f32) -> Option
     (dot(n, geometric) > 0.0).then_some(n)
 }
 
-/// A texel whose 2 by 2 taps spread (brightest less dimmest luminance) by
-/// more than this share of their mean is flagged.
-const NOISY_SPREAD: f32 = 0.5;
-
-/// `mip` at half its size, each texel the mean of the 2 by 2 under it
-/// (an odd last row or column is its own pair), and per texel whether its
-/// taps spread by more than [`NOISY_SPREAD`] of their mean luminance.
-fn halve(mip: &input::Mip) -> (input::Mip, Vec<bool>) {
-    let (w, h) = (mip.width as usize, mip.height as usize);
-    let (hw, hh) = (w.div_ceil(2).max(1), h.div_ceil(2).max(1));
-    let mut retail = Vec::with_capacity(hw * hh);
-    let mut alpha = Vec::with_capacity(hw * hh);
-    let mut noisy = Vec::with_capacity(hw * hh);
-    for y in 0..hh {
-        for x in 0..hw {
-            let taps = [(0, 0), (1, 0), (0, 1), (1, 1)]
-                .map(|(dx, dy)| ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1)))
-                .map(|(tx, ty)| ty * w + tx);
-            retail.push(std::array::from_fn(|c| {
-                (taps.iter().map(|&i| u32::from(mip.retail[i][c])).sum::<u32>() / 4) as u8
-            }));
-            alpha.push((taps.iter().map(|&i| u32::from(mip.alpha[i])).sum::<u32>() / 4) as u8);
-            let lum = taps.map(|i| {
-                let [r, g, b] = mip.retail[i].map(f32::from);
-                0.2126 * r + 0.7152 * g + 0.0722 * b
-            });
-            let mean = lum.iter().sum::<f32>() / 4.0;
-            let spread = lum.iter().copied().fold(f32::MIN, f32::max)
-                - lum.iter().copied().fold(f32::MAX, f32::min);
-            noisy.push(mean > 0.0 && spread > NOISY_SPREAD * mean);
-        }
-    }
-    let half = input::Mip { level: mip.level + 1, width: hw as u32, height: hh as u32, retail, alpha };
-    (half, noisy)
-}
-
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -288,30 +227,22 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// One triangle of a page, as the receivers' mesh reads it: world
-/// positions, `1f` lightmap coordinates in `[0, 1]` and the chart.
-pub(in crate::lighting) struct GiMeshTri {
-    pub position: [[f32; 3]; 3],
-    pub uv: [[f32; 2]; 3],
-    pub chart: u32,
-    /// The structure's unit vertex normals; `None` where the part has none.
-    pub normal: Option<[[f32; 3]; 3]>,
-}
+pub(in crate::lighting) use super::solve::Triangle as GiMeshTri;
 
 /// A lightmap page the structure draw binds, with the triangles on it.
 /// `image` and `palette` are the retail render info's indices (the
 /// page's `LightmapKey`); `palette` is `None` for a colour page (palette
 /// `-1`, the converted Halo 1 pages).
-pub(in crate::lighting) struct GiMeshPage {
+pub(in crate::lighting) struct GiMeshPage<'a> {
     pub image: u32,
     pub palette: Option<u32>,
     pub width: u32,
     pub height: u32,
-    pub triangles: Vec<GiMeshTri>,
+    pub triangles: &'a [GiMeshTri],
 }
 
-pub(in crate::lighting) struct GiMeshInput {
-    pub pages: Vec<GiMeshPage>,
+pub(in crate::lighting) struct GiMeshInput<'a> {
+    pub pages: Vec<GiMeshPage<'a>>,
     /// Each run of vertices lit per vertex: its label and the vertices
     /// that are receivers. They stay per vertex.
     pub per_vertex: Vec<(String, usize)>,
@@ -321,13 +252,8 @@ pub(in crate::lighting) struct GiMeshInput {
 /// The BSP's lightmapped triangles by page (the pages `gi_receivers`
 /// numbers, so a page index means the same in both) and the runs of
 /// geometry lit per vertex.
-pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
-    map: &mut Map<R>,
-    files: &mut ResourceFiles,
-    bsp: &StructureRender,
-    ltmp: TagId,
-) -> Result<GiMeshInput> {
-    let inputs = input::load(map, files, bsp, ltmp, &vec![true; bsp.clusters.len()], &[])?;
+pub(in crate::lighting) fn gi_mesh_input(charts: &Charts) -> GiMeshInput<'_> {
+    let inputs = &charts.0;
     let pages = inputs
         .pages
         .iter()
@@ -339,16 +265,7 @@ pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
                 palette: page.palette.map(|p| p as u32),
                 width: mip.width,
                 height: mip.height,
-                triangles: page
-                    .triangles
-                    .iter()
-                    .map(|t| GiMeshTri {
-                        position: t.position,
-                        uv: t.uv,
-                        chart: t.chart,
-                        normal: t.normal,
-                    })
-                    .collect(),
+                triangles: &page.triangles,
             })
         })
         .collect();
@@ -360,11 +277,11 @@ pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
             (run.label.clone(), n)
         })
         .collect();
-    Ok(GiMeshInput {
+    GiMeshInput {
         pages,
         per_vertex,
-        warnings: inputs.warnings,
-    })
+        warnings: inputs.warnings.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -391,54 +308,107 @@ mod tests {
         assert_eq!(interpolate([up, [0.0, 0.0, -1.0], up], up, 0.5, 0.0), None);
     }
 
-    #[test]
-    fn a_halved_page_is_the_mean_of_each_two_by_two() {
-        // 3 by 2: the odd last column pairs with itself.
-        let mip = input::Mip {
-            level: 0,
-            width: 3,
-            height: 2,
-            retail: vec![[0, 0, 0], [4, 8, 12], [100, 0, 0], [8, 0, 4], [0, 4, 0], [200, 0, 0]],
-            alpha: vec![0, 4, 255, 8, 0, 255],
-        };
-        let (half, _) = halve(&mip);
-        assert_eq!((half.level, half.width, half.height), (1, 2, 1));
-        assert_eq!(half.retail, vec![[3, 3, 4], [150, 0, 0]]);
-        assert_eq!(half.alpha, vec![3, 255]);
+    fn mip(level: u32, width: u32, height: u32) -> LevelLayout {
+        LevelLayout {
+            level,
+            width,
+            height,
+            depth: 1,
+            offset: 0,
+            size: 0,
+        }
     }
 
     #[test]
-    fn a_halved_texel_whose_taps_disagree_is_flagged() {
-        // 4 by 2: the left 2 by 2 holds one bright tap among dim ones (the
-        // spread 80 against a mean of 30), the right is even.
-        let grey = |v: u8| [v, v, v];
-        let mip = input::Mip {
-            level: 0,
-            width: 4,
-            height: 2,
-            retail: vec![
-                grey(10),
-                grey(10),
-                grey(50),
-                grey(52),
-                grey(90),
-                grey(10),
-                grey(48),
-                grey(50),
-            ],
-            alpha: vec![255; 8],
+    fn stored_grids_win_and_a_missing_half_grid_rounds_up() {
+        let levels = [mip(0, 5, 3), mip(1, 2, 1)];
+        assert_eq!(grid(&levels, 0), Some((5, 3)));
+        assert_eq!(grid(&levels, 1), Some((2, 1)));
+        assert_eq!(grid(&levels[..1], 1), Some((3, 2)));
+        assert_eq!(grid(&[mip(0, 1, 1)], 1), Some((1, 1)));
+        assert_eq!(grid(&[], 0), None);
+    }
+
+    #[test]
+    fn retry_keeps_the_vertex_run_and_rasterizes_the_half_grid() {
+        use super::super::solve::{Triangle, Vertex};
+        let up = [0., 0., 1.];
+        let tri = Triangle {
+            position: [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            uv: [[0., 0.], [1., 0.], [0., 1.]],
+            chart: 7,
+            normal: None,
         };
-        let (half, noisy) = halve(&mip);
-        assert_eq!((half.width, half.height), (2, 1));
-        assert_eq!(noisy, vec![true, false]);
-        // A black block has no mean to spread over: not flagged.
-        let black = input::Mip {
-            retail: vec![[0; 3]; 4],
-            alpha: vec![255; 4],
-            width: 2,
-            height: 2,
-            ..mip
+        let mut inputs = input::Inputs {
+            pages: vec![input::Page {
+                group: 0,
+                image: 0,
+                palette: None,
+                triangles: vec![tri],
+                mips: vec![mip(0, 3, 1)],
+            }],
+            vertices: vec![input::VertexRun {
+                label: "fixture".into(),
+                vertices: vec![
+                    Vertex {
+                        position: [0.; 3],
+                        normal: [0.; 3],
+                        retail: [0; 3],
+                    },
+                    Vertex {
+                        position: [1.; 3],
+                        normal: up,
+                        retail: [255; 3],
+                    },
+                ],
+                edges: vec![],
+            }],
+            warnings: vec!["input".into()],
         };
-        assert_eq!(halve(&black).1, vec![false]);
+        let check = |result: &GiReceivers, positions: &[[f32; 3]]| {
+            assert_eq!(result.pages, 1);
+            let (vertex, texels) = result.receivers.split_last().unwrap();
+            assert_eq!(texels.len(), positions.len());
+            for (x, (r, &p)) in texels.iter().zip(positions).enumerate() {
+                assert_eq!(
+                    r.at,
+                    At::Texel {
+                        page: 0,
+                        x: x as u16,
+                        y: 0
+                    }
+                );
+                assert_eq!((r.position, r.normal, r.geometric, r.chart), (p, up, up, 7));
+            }
+            assert_eq!(vertex.at, At::Vertex { run: 0, index: 1 });
+            assert_eq!(
+                (
+                    vertex.position,
+                    vertex.normal,
+                    vertex.geometric,
+                    vertex.chart
+                ),
+                ([1.; 3], up, up, 8)
+            );
+        };
+        let full = rasterize(&inputs, 4);
+        check(
+            &full,
+            &[[0.5 / 3., 0.5, 0.], [0.5, 0.5, 0.], [2.125 / 3., 0.125, 0.]],
+        );
+        assert_eq!(full.warnings, ["input"]);
+        let half = rasterize(&inputs, 3);
+        check(&half, &[[0.25, 0.5, 0.], [0.5625, 0.125, 0.]]);
+        assert_eq!(
+            half.warnings,
+            [
+                "input",
+                "over the 3 receiver cap at page level 0: receivers from level 1"
+            ]
+        );
+        // A stored mip uses floor division. Force the retry during the texel pass.
+        inputs.pages[0].mips.push(mip(1, 1, 1));
+        let stored = rasterize(&inputs, 2);
+        check(&stored, &[[0.5, 0.5, 0.]]);
     }
 }

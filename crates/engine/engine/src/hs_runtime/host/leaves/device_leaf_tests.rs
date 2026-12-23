@@ -6,6 +6,7 @@
 use super::*;
 use crate::hs_runtime::device_steps;
 use guest_layout::entry::{self, Cx, EntryFuture, Regs, Ret};
+use guest_layout::tags::TAG_ENTRIES_GLOBAL;
 use guest_layout::testing::FakeGuest;
 
 const GROUPS: u32 = 0x004e_0328;
@@ -46,7 +47,7 @@ fn world() -> FakeGuest {
     let mut g = FakeGuest::new();
     g.map(OBJECTS, 4)
         .map(GROUPS, 4)
-        .map(TAG_INDEX, 4)
+        .map(TAG_ENTRIES_GLOBAL, 4)
         .map(ARRAY, 0x100)
         .map(DATA, 0x100)
         .map(BODIES, 0x1000)
@@ -57,7 +58,7 @@ fn world() -> FakeGuest {
         .map(STACK - 0x8000, 0x10000);
     g.put_u32(OBJECTS, ARRAY).put_u32(ARRAY + 0x38, 3).put_u32(ARRAY + 0x24, 12).put_u32(ARRAY + 0x44, DATA);
     g.put_u32(GROUPS, GROUP_ARRAY).put_u32(GROUP_ARRAY + 0x44, GROUP_DATA);
-    g.put_u32(TAG_INDEX, TAGS).put_u32(TAGS + 8, DEFINITION);
+    g.put_u32(TAG_ENTRIES_GLOBAL, TAGS).put_u32(TAGS + 8, DEFINITION);
     for (i, ty) in [7u8, 8, 6].into_iter().enumerate() {
         let i = i as u32;
         let slot = DATA + 12 * i;
@@ -141,6 +142,15 @@ fn set_position_marks_the_device_and_answers_the_group_sets_answer() {
     let mut g = world();
     assert_eq!(leaf_00107140(&mut g, bits(0.5), CONTROL).unwrap(), 0);
     assert!(marked(&g, 1) && !marked(&g, 0));
+}
+
+#[test]
+fn the_trigger_group_uses_a_signed_slot_and_skips_none() {
+    use sim_objects::device::TriggerKind;
+    let mut m = FakeGuest::new();
+    assert_eq!(device_trigger_kind(&m, NONE), Ok(None));
+    m.put_u32(TAG_ENTRIES_GLOBAL, TAGS).put_u32(TAGS - 32, 0x6566_6665);
+    assert_eq!(device_trigger_kind(&m, 0xe000_fffe), Ok(Some(TriggerKind::Effect)));
 }
 
 #[test]

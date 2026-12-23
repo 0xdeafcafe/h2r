@@ -16,11 +16,24 @@
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::Off;
 
-use super::anim_leaves::{addr, anim_block, channels};
+use super::anim_leaves::{anim_block, callee, channels};
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::scenery::block_tail;
+use crate::unit_part::UnitPart;
 
 const NONE: u32 = u32::MAX;
+
+/// Animation block `+14`: bit 4 is the held flag.
+const BLOCK_HELD: Off<u8> = Off::new(0x14);
+/// Channels block `+a4`: the channel name.
+const CHANNEL_NAME: Off<u32> = Off::new(0xa4);
+/// Channels block `+b0`: bit 4 is the held flag.
+const CHANNEL_HELD_FLAGS: Off<u8> = Off::new(0xb0);
+/// A held weapon's body `+17c`: a signed word; above 0 clears the seat flag.
+const WEAPON_WORD: Off<i16> = Off::new(0x17c);
 
 /// `1103a0`'s frame (`sub esp, 0ch` and four pushes): its call to `c7070`
 /// is made this far below the entry `ESP`.
@@ -98,14 +111,14 @@ enum Seat {
     Object { word: u32, body: u32 },
 }
 
-/// A seat word of the body: the signed byte at `body+at` picks the word
-/// `body+218+4*i`.
-fn seat_object<H: Callout>(h: &H, body: u32, at: u32) -> Seat {
-    let i = h.read_u8(body.wrapping_add(at)) as i8;
+/// A held weapon of the body: the signed index byte `slot` picks one of the
+/// unit's weapons.
+fn seat_object<H: Callout>(h: &H, body: u32, slot: Off<i8>) -> Seat {
+    let i = h.field(kind_part(body), slot);
     if i == -1 {
         return Seat::NoByte;
     }
-    let word = h.read_u32(body.wrapping_add(0x218).wrapping_add((i32::from(i) as u32).wrapping_mul(4)));
+    let word = h.element(kind_part(body), UnitPart::WEAPONS, i32::from(i) as u32).0;
     if word == NONE {
         return Seat::NoWord;
     }
@@ -114,7 +127,7 @@ fn seat_object<H: Callout>(h: &H, body: u32, at: u32) -> Seat {
 
 /// The signed word `+17c` of a body is above 0.
 fn positive<H: Callout>(h: &H, body: u32) -> bool {
-    h.read_u16(body.wrapping_add(0x17c)) as i16 > 0
+    h.field(body, WEAPON_WORD) > 0
 }
 
 /// `1103a0`. With the word `+13c` not none, the seat flag is set when the
@@ -137,13 +150,13 @@ pub async fn name_allowed<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
     let body = h.body(unit);
     let c = channels(h, body);
     let a = anim_block(h, body);
-    let seat_word = h.read_u32(body.wrapping_add(0x13c));
+    let seat_word = h.field(kind_part(body), UnitPart::PLAYER).0;
     let (mut held, mut seat) = (false, false);
     // `eax` as retail leaves it at its call to `c7070` (which keeps its
     // upper bytes): the last word the seat reads loaded.
     let mut eax = seat_word;
     if seat_word != NONE {
-        eax = match seat_object(h, body, 0x212) {
+        eax = match seat_object(h, body, UnitPart::WEAPON_INDEX) {
             Seat::NoByte => body,
             Seat::NoWord => NONE,
             Seat::Object { word: _, body: o } => {
@@ -151,7 +164,7 @@ pub async fn name_allowed<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
                 o
             }
         };
-        eax = match seat_object(h, body, 0x213) {
+        eax = match seat_object(h, body, UnitPart::LEFT_WEAPON_INDEX) {
             Seat::NoByte => (eax & 0xffff_0000) | 0xffff,
             Seat::NoWord => NONE,
             Seat::Object { word, body: o } => {
@@ -161,7 +174,7 @@ pub async fn name_allowed<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
                 word & 0xffff
             }
         };
-        held = h.read_u8(a.wrapping_add(0x14)) & 0x10 != 0;
+        held = h.field(a, BLOCK_HELD) & 0x10 != 0;
     }
     if let Some(e) = entry {
         h.place(e.wrapping_sub(FRAME));
@@ -171,13 +184,13 @@ pub async fn name_allowed<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
         h.write_u8(e.wrapping_sub(9), 0);
         h.write_u8(e.wrapping_sub(0xa), u8::from(seat));
     }
-    let linked = h.call("unit overlay link c7070", GuestCall::new(addr::OVERLAY_LINK).eax(eax).ecx(unit.raw())).await;
+    let linked = h.call("unit overlay link c7070", GuestCall::new(callee::OVERLAY_LINK).eax(eax).ecx(unit.raw())).await;
     // `dl`: the flags are 0 or 1, the byte argument is passed whole.
     let either = |yes: bool| if yes { 1 } else { u8::from(held) };
     let first = if linked.eax as u8 != 0 {
         u8::from(held)
     } else {
-        match overlay_rule(h.read_u32(a.wrapping_add(0x7c))) {
+        match overlay_rule(h.field(a, block_tail::OVERLAY_NAME)) {
             Overlay::Yes => 1,
             Overlay::Held => u8::from(held),
             Overlay::Held8c => either(name == 0x0600_008c),
@@ -190,10 +203,10 @@ pub async fn name_allowed<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
         }
     };
     // The channel test at `110542`.
-    let channel = h.read_u32(c.wrapping_add(0xa4));
+    let channel = h.field(c, CHANNEL_NAME);
     let last = LAST_NAMES.contains(&name);
     let answer = if CHANNEL_HELD.contains(&channel) {
-        u8::from(last || (seat_word != NONE && h.read_u8(c.wrapping_add(0xb0)) & 0x10 != 0))
+        u8::from(last || (seat_word != NONE && h.field(c, CHANNEL_HELD_FLAGS) & 0x10 != 0))
     } else if CHANNEL_SEAT.contains(&channel) {
         u8::from(last || seat)
     } else {

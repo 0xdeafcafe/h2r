@@ -807,6 +807,7 @@ fn a_project_with_the_stage_then_the_pogo_holds_the_pogo() {
     for weap in pogo_weapons() {
         assert!(kits[1].added.contains(&weap), "{weap}: {:?}", kits[1].added);
     }
+    assert!(kits[1].added.iter().any(|key| key == r"pgcm:objects\weapons\multiplayer\pogo\camera"));
 
     // A kit that needs a tag set still may not follow the stage.
     local_project(&d, "p", "kits = [\"stage\", \"adds\"]\n");
@@ -852,6 +853,7 @@ fn the_built_in_and_the_folders_pogo_install_the_same_tags() {
         baked.receipt.kits[1].fingerprint
     );
     assert_eq!(dir.bytes, baked.bytes);
+    assert!(crate::pogo_kit::installed(&dir.bytes));
 
     let missing = crate::pogo_kit::PogoKit {
         files: Files::Dir(d.root.join("no-such-folder")),

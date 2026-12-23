@@ -4,10 +4,13 @@ Status: Partly built. The store, the generator, the guest source, the invalidati
 Code: `crates/engine/sim-tags/src/lib.rs` (`TagBytes`, `TagStore`), `crates/engine/sim-tags/src/formats.rs` (the loaded map's format table), `crates/formats/tags/src/rustgen.rs` (the generator). Tests: `crates/engine/sim-tags/src/tests.rs`, `crates/engine/sim-tags/tests/raw_tag_sites.rs`.
 Switch: none.
 
-The simulation reads tag definitions as Rust structs held by tag index, not as offsets into guest memory. The structs are generated from the definition files ([tag-definitions.md](../../formats/tags/tag-definitions.md)), so a field's name and offset live in one place. The store is derived state: dropping it never changes a result.
+The [tag definitions](../../formats/tags/tag-definitions.md) supply field
+names and offsets for both decoded records and live guest views. The
+store caches records by tag index. Dropping it leaves results unchanged.
+Kernels that need guest addresses or depend on read order use live views.
 
 ```text
-defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (structs + decode)
+defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (records + views)
                                               │
  guest memory ──GuestTags : TagBytes──┐       ▼
  .map file   ──(later) : TagBytes─────┴──> TagStore ──get::<T>(tag)──> Arc<T>
@@ -18,17 +21,57 @@ defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (structs
 
 ## How it works
 
+`sim_tags::generated::layout` gives kernels typed offsets inside the
+retail record. A reference gives its datum and a block gives its count
+and first-element address. `rustgen::GUEST_VIEWS` adds views of tag groups
+and shared layers such as `devi` without decoders or store dispatch.
+`GUEST_BLOCKS` selects which of their block elements get views of their own.
+
+A named `data` field in a live-only
+view exposes the byte length and the address of the payload. For example,
+`VrtxPrograms::COMPILED_SHADER_SIZE` and `COMPILED_SHADER` come from
+one field in `vrtx.txt`. A `raw` field exposes a 32-bit resource word
+in a live view. The streaming request uses the address of
+`SbspClusters::BLOCK_RAW`.
+
+The two binocular sound references in `matg` stay reserved in the
+editor. The executable reads their datum words at `0xc5bd9` and
+`0xc5bd1` even though the cache leaves them null. The generator checks
+the eight-byte storage of each `GUEST_RESERVED_REFERENCES` entry before
+exposing its datum to the live view.
+
+`GUEST_RESERVED_WORDS` exposes
+the compiled `spas` implementation flags at `0x3c4c8` and the runtime
+BSP pointer in `sbsp` instance physics. It also exposes the two `effe`
+emitter masks and the `PRTM` mesh cache state. These fields stay
+read-only in the editor.
+
+The generator flattens embedded records at their byte offsets. When a
+record embeds the same type several times, each instance keeps its field
+name as a prefix, as in `MULTISPHERE_2_NUMBER_OF_SPHERES`. A group field
+that shares a name with an inherited field takes the group prefix,
+as in `Proj::PROJ_FLAGS` alongside `Proj::FLAGS`.
+
+If two definitions share an offset, the first one supplies the accessor.
+A name that still identifies two distinct offsets stops generation.
+
 | Part | Where | Does |
 |---|---|---|
 | Definitions | `crates/formats/tag-defs-data/defs/*.txt` | Name every field of a group; mark fields the game writes `runtime=1` |
 | Generator | `tags::rustgen::generate`, run by `cargo xtask tags-gen` through `crates/formats/tags/examples/tags_gen.rs` | Writes `sim-tags/src/generated.rs` |
 | Structs | `sim_tags::generated` | One struct per group root, shared layer (`Obje`, `Item`, `Unit`), block element and embedded struct, each with `Decode` |
+| Guest views | `sim_tags::generated::layout` | One `guest_layout::layout!` per struct, the fields inside the retail tag only: a reference is its datum, a block its `X_COUNT` and first-element address `X`, an embedded struct's fields at their place. Kernels that read a definition where the game left it name its fields through these ([kernel-style.md](../sim-objects/kernel-style.md)) |
 | Source | `sim_tags::TagBytes` | `tag_count`, `locate(index)` (datum, group, address), `read(at, buf)` |
 | Guest source | `sim_objects::defs::GuestTags` | Reads the tag index at `[0x4e3b44]` and its header at `[0x547f00]` |
 | Store | `sim_tags::TagStore` | Decodes by tag index, one record per type asked for, checks the datum's salt |
 | Process store | `sim_bridge::tag_store` | One `TagStore` behind a `Mutex`, keyed to `sim_core::epoch::SIM` |
 
-**Generated types.** A field becomes the type its definition says; blocks become `Vec<T>`, references `TagRef<G>` (`G` the one group in `groups=`, else `AnyGroup`), string IDs `StringId`, flags and enums the integer of their width. Only fields with a role name are generated: `unknown`, `pad`, `raw`, `rawsize`, `bsp` and `data` fields and names ending in `_<offset>` ([tag-definitions.md](../../formats/tags/tag-definitions.md), "Rules") are left out. The mapping table is in the module doc of `rustgen.rs`.
+**Generated types.** Blocks become `Vec<T>`, references `TagRef<G>` and
+string IDs `StringId`. A reference with one group uses that group as
+`G`, otherwise it uses `AnyGroup`. Flags and enums retain their integer
+width.
+
+The decoded records omit `unknown`, `pad`, `raw`, `rawsize`, `bsp` and `data` fields and names ending in `_<offset>` ([tag-definitions.md](../../formats/tags/tag-definitions.md), "Rules"). The mapping table is in the module doc of `rustgen.rs`.
 
 **Records.** A group root (`Weap`) is a record of its group. A shared layer (`Obje`, `Item`, `Unit`) is a record that takes a tag of any group, because every tag of `bipd`, `vehi`, `weap`, `eqip` and `proj` starts with one. A layer's reader asks `TagStore::get::<Unit>(tag)`; it does not need the group's whole record.
 
@@ -51,13 +94,15 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
 
 | Call | Used by | Notes |
 |---|---|---|
-| `TagStore::get::<T>(src, epoch, tag)` | `sim_bridge::tag_store::record`, `DefTable::get` | Lazy; `None` for a tag that does not resolve, a stale salt, a slot past the count, no data or the wrong group |
+| `TagStore::get::<T>(src, epoch, tag)` | `sim_bridge::tag_store::record` | Lazy; `None` for a tag that does not resolve, a stale salt, a slot past the count, no data or the wrong group |
 | `TagStore::load_all(src, epoch, groups)` | `sim_bridge::tag_store::load_all` | Eager, for `generated::SIM_GROUPS`; one bad tag is the error. `tags::rustgen::LAZY_GROUPS` (`hlmt`, `jpt!`: the Halo 3 damage extensions and, for `hlmt`, the level-of-detail distances; `mode`, `shad`: a model's materials and shader parameters) have records for `get` and are not in the list |
 | `TagStore::written(src, epoch, tag)` | `game::hot_glue::tag_written` through `sim_bridge::tag_store::written` | After `edit.set`, `edit.batch` and a revert |
+| `scene_extract::tags::tag_view::<T>(read, datum)` | HUD, fog and effect materials | Uses the unsigned low slot, rejects address overflow and leaves null handling to the caller |
+| `scene_extract::tags::bitmap_element(read, datum, index)` | Fog ramp | Mirrors `0x00137550`, including the signed index and wrapping image address |
 | `scene_extract::tags::record::<T>(mem, datum)` | `layout::nearby_casters` (`obje` shadow policy, `obje` model, `hlmt` level-of-detail distances) | Reads through the store `GuestRead::with_tag_store` gives (the frame step's is `sim_bridge::tag_store::with_shared`); a memory that gives none decodes afresh per call |
 | `sim_bridge::tag_store::record_in::<Mode>` and `::<Shad>` | `render_bridge::native_lights::glow::read_model` | A model's materials and each shader's first parameter, for the glow lights |
 | `formats::install(table)`, `formats::of(datum)` | `game_core::loaded_map` (install), `read::extended`, `sim_bridge::sim_vehicle` | The loaded map's format table; a tag it does not hold is Halo 2's |
-| `DefTable::get`, `DefTable::written` | tests; no runtime reader yet | `DefTable` is the store's first user: a `Def` is read from `Obje` |
+| `sim_objects::Def::live` | `bounds::update` | Reads the unsigned slot's `layout::Obje` view directly, preserving the guest lookup and conditional field reads |
 
 ## Rules and limits
 
@@ -66,8 +111,8 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
 - **Names with evidence.** A field the simulation reads is named in the `.txt` with the disassembly address that reads it, as **E** evidence. The first set is in `unit.txt` and `obje.txt` (`0x000c49b0`, `0x000c5eb0`, `0x000c48f0`, `0x000c6990`, `0x000d1080`, `0x000c60c0`, `0x000bdef0`).
 - **Stops by name.** A tag that is not the group a reader needs, or a seat past the block, stops with the tag and the type (`UnitCalls::record`, `vehicle_seat`); retail reads whatever lies there.
 - **Generated file.** `generated_file_is_current` fails when `generated.rs` differs from `tags::rustgen`'s output. Run `cargo xtask tags-gen` after changing a definition; `cargo xtask tags-gen --check` only says whether it is stale.
-- **Ratchet.** `raw_tag_reads_do_not_grow` counts the lines per crate under `crates/engine` that call `tag_data(`. A separate `tests.rs` declared by a `#[cfg(test)]` module is excluded. `crates/engine/sim-tags/raw-tag-sites.toml` holds each crate's ceiling; a count above it fails, a crate with none left must lose its line.
-- **Layer boundaries.** `sim-tags` depends on `sim-core` and `tags` (for `TagFormat` and `FormatTable`), nothing guest-side. The bridge crates implement `TagBytes`.
+- **Ratchet.** `raw_tag_reads_do_not_grow` reports the file and line of any `tag_data(` call under `crates/engine/*/src`, excluding `sim-tags` and `tests.rs` modules gated on `#[cfg(test)]`. This checks the old helper only. Live views still use guest addresses and `entry_layout::data_field`.
+- **Layer boundaries.** `sim-tags` uses `sim-core` for epochs, `tags` for `TagFormat` and `FormatTable`, and `guest-layout` for typed field offsets. The bridge crates implement `TagBytes`.
 
 ## Migration
 
@@ -75,17 +120,39 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
 |---|---|
 | `obje`, `item`, `unit` layers, `vehi` seats and powered seats, `weap` flags | Generated |
 | `bipd`, `eqip`, `proj` roots | In `SIM_GROUPS`; first read sites open |
-| `DefTable` reads through the store | Built |
+| Object bounds | Live `Obje` fields |
 | `guest_layout::ObjectDefinition` deleted | Built |
 | `sim_units.rs`: seat flags, seat control, weapon and unit flags, powered seats, control gains, aim rates | On the store |
-| `sim_units.rs`: ramp floats (`bipd` and `vehi` both, so they need the group), idle lines, animation graph | Open |
+| `sim_units.rs`: boost ramp | Live fields shared by `Bipd` and `Vehi`, with compile-time checks that all four offsets agree |
+| `sim_units.rs`: zoom | `read_zoom_sound` reads the requested sound from `Weap` or the globals' `MatgPlayerInformation` |
+| `sim_units.rs` animation markers | `Jmad` supplies the graph address. `JmadAnimations` supplies the event list. The first matching `JmadAnimationsFrameEvents` row gives the signed frame. |
 | `sim_glass.rs`: the damage packet's `jpt!` (bounds, damage names, radius, falloff) | On the store |
-| `sim_glass.rs`: the pane effect `bsdt` (health, sound, effect entries) | Open: no `bsdt` record; the shatter hands each effect entry to `0x173fd0` by address |
-| `sim_decal_build`: the decal and bitmap tags (`entry.rs`, `world.rs`) | Open |
-| `sim-objects` host reads (`biped/update.rs`, `unit_update/anim.rs`, `biped/post/update.rs`) | Open: they go through host traits with test fakes |
+| `sim_glass.rs` | `Bsdt` and `BsdtParticleEffects` keep the entry address that shatter passes to `0x173fd0` |
+| `sim_decal_build` | `Deca` and `Bitm` views read the root and sprite fields one guest word at a time |
+| `sim_objects::creature` | The host resolves the body's definition as a live `Crea` view |
+| `render_bridge::pass_setup` | `0x0001c2e0` takes the function pointer from the live `VrtxPrograms` element. Program -1 selects the built-in table. |
+| `native_render::effect_material` | The material reader validates the group, datum, program index and byte count. It reads input streams from the same validated element. |
+| `render_bridge::water_end::ocean` | Live `Shad`, `Prt3`, `PRTM`, `Stem` and `Spas` views select the pass. `Bitm` supplies the image array as the cache stamps it. |
+| `scene_extract::hud` | `Weap` gives the two scope fractions and `Nhdt` gives the widget blocks. `GuestBitmap::from_tag` resolves the live `Bitm` for the sprite walk. Emblems read `MatgProfileColors`. |
+| `render_bridge::native_hud::ui_overlay` | `Scnr` selects the `MatgInterface` reference. `Wgtz` and `Wigl` supply the shared UI settings, `Unic` the language ranges and `MatgRasterizerData` the meter bitmap. |
+| `sim-objects` biped jump, airborne movement, state 3, ground probe and physics input | Live `Bipd` fields. Jump uses `MatgPlayerInformation::STUN_TURNING_PENALTY` at `0xe47fe` |
+| `biped/post/update.rs` object contacts | The contact key uses the collision bytes of the `Hlmt` region and permutation selected by the packed hit |
+| `biped/update.rs`, `unit_update/anim.rs` | `Unit`, `Bipd`, `VehiSeats` and `JmadAnimations` keep fields live across animation and seat calls. |
+| `biped/local_pose.rs` | `Obje` selects the model. `HlmtNodes` supplies the parent of each selected node. |
+| Biped ground probes and item contacts | `MatgFallingDamage` supplies the damage and velocity. `Sbsp` views resolve the instance physics, surface flags and material. |
+| `sim_item.rs` | `item::Definition::read` reads the flags, predicted bitmap count and detonation references from the shared `Item` layer. |
+| `engine::sim_native` marker, unit layers and object functions | `Obje` selects the model and exposes the function list. `Hlmt` supplies the render model and variant count. Each lookup keeps the table loaded by its caller. |
+| `engine::graph_clips` and `sim_native::graph` | `JmadInheritance` and `JmadAnimations` supply the signed parent and clip lookups. The preload reads the low byte of `JmadDataResources::LOAD_FLAG` on each request. |
+| `engine::tick_poses` | `Hlmt` supplies the render-only mask. The pose walk reads live `ModeNodes` parent indices. The overlay collects all three clip words before publishing any for that unit. |
+| HaloScript host leaves | `Obje` and `Hlmt` resolve the model for damage, target and track queries. `Mode` supplies live marker groups and permutations. AI and occupancy queries share the `VehiSeats` walk, and scenery uses `graph_clips::element_of`. |
+| `engine::render::light_gather::first_person_items` | `ModeSections` and `ModeMaterials` locate resident parts and their shaders. The sorted list reads the low byte of `Shad::SHADER_FLAGS` for the selected shader. |
+| `engine::fog_layers` and `fog_fans` | `Fpch` supplies the wind, projection and bitmap. `Bitm` supplies the live image count. |
+| `engine::particle_walk` | The walk follows `Effe`, `Bsdt`, `Prt3` and `PRTM` records. `ScnrSkies` selects the sky for `Sky::MODEL_SCALE`. |
+| `engine::players_phases` | First-person slots, poses and predictions read `MatgPlayerRepresentations`, `Weap`, `ModeNodes`, `BitmImages`, `SbspClusters` and `Effe`. `events::tag_event` reloads the list after each request. Bitmap requests leave the accumulated result unchanged (`0x16e67b`). |
+| `engine::animation_manager` | `Jmad` views supply graph nodes, modes, preloads and clip events. The dispatcher rereads each event array pointer inside the loop because callbacks can replace it. |
 | `.map` file `TagBytes` | Open |
 
-Each open read names its field in the `.txt` first, with its address, then moves to the store and lowers its line in `raw-tag-sites.toml`.
+Name each field in the `.txt` with the address of the read. Use the store for decoded records and a live view for fields that must follow guest writes.
 
 ## Evidence
 
@@ -98,7 +165,6 @@ Each open read names its field in the `.txt` first, with its address, then moves
 
 ## Not verified
 
-- The stand-in `generated.rs` holds only the groups and fields the first sites use. `cargo xtask tags-gen` replaces it with the full output; names, offsets and types do not change.
 - Decoding every `bipd`, `vehi`, `weap`, `eqip` and `proj` tag of a retail map without a fault, and the time `load_all` takes on one. Needs a game run or a disc test.
 - A biped as a seat holder: `vehicle_seat` stops by name for one, where retail reads the biped's block at the same offset.
 - `hot_glue::tag_written` passes the guest to `sim_bridge::tag_store::written` as `&dyn GuestMemory`; compiles only with the `runtime-glue` feature that `game` enables.
@@ -106,7 +172,7 @@ Each open read names its field in the `.txt` first, with its address, then moves
 ## Related
 
 - [tag-definitions.md](../../formats/tags/tag-definitions.md): the definition files and their evidence.
-- [sim-rewrite-objects.md](../sim-objects/sim-rewrite-objects.md): `DefTable`, section 4.
+- [sim-rewrite-objects.md](../sim-objects/sim-rewrite-objects.md): object definitions, section 4.
 - [realtime-edits.md](../../apps/studio/realtime-edits.md): the tag-write notice.
 - [guest-layout.md](../../hooking/guest-layout/guest-layout.md): `layout!`, for runtime structures.
 - [sim-world.md](../sim-world/sim-world.md), "Typed records": the `untyped-bytes.toml` ratchet this one follows.

@@ -18,6 +18,9 @@ use guest_layout::entry::GuestCall;
 use super::NONE;
 use super::addr::*;
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::object_core::ObjectCore;
+use sim_tags::generated::layout::{Hlmt, Obje};
 
 /// Bytes of the frame below the entry's `ESP`: the count local and `ebx`.
 pub const FRAME_BYTES: u32 = 8;
@@ -28,13 +31,13 @@ pub async fn nodes_notify<H: Callout>(h: &mut H, entry: u32, object: u32, entry_
     h.write_u32(count_at, entry_ecx);
     h.enter(entry.wrapping_sub(FRAME_BYTES));
     let body = h.body(Datum(object));
-    let definition = h.definition(h.read_u32(body));
-    let model = h.read_u32(definition.wrapping_add(0x38));
+    let definition = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+    let model = h.field(definition, Obje::MODEL).0;
     if model == NONE {
         return;
     }
     let model = h.definition(model);
-    if h.read_u32(model.wrapping_add(4)) == NONE || h.read_u32(model.wrapping_add(0x14)) == NONE {
+    if h.field(model, Hlmt::RENDER_MODEL).is_none() || h.field(model, Hlmt::ANIMATION).is_none() {
         return;
     }
     let matrices = h

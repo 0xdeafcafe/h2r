@@ -2,17 +2,18 @@
 //! after-root `112dc0` (`unit` slot `+70`), as typed kernels over a
 //! [`Callout`] and a [`SlotHost`] (docs/engine/sim-bridge/lifted-to-rust-map.md,
 //! "Unit pose and after-root slots"), transcribed from the disassembly.
-//! Each keeps its callees as guest calls, made where retail makes them: `E`
-//! is the entry `ESP`, `A` is `E` less the frame ([`UNIT_POSE_FRAME`],
-//! [`UNIT_AFTER_ROOT_FRAME`]), and a retail `[esp + x]` at the frame's
-//! depth is `A + x`. Every local retail keeps in its frame is written
-//! there and read back where retail reads it, so a callee that takes a
-//! pointer into the frame sees retail's bytes.
+//! The animation operations it repeats each update run in Rust (the table's
+//! last column); its other callees stay guest calls, made where retail
+//! makes them: `E` is the entry `ESP`, `A` is `E` less the frame
+//! ([`UNIT_POSE_FRAME`], [`UNIT_AFTER_ROOT_FRAME`]), and a retail
+//! `[esp + x]` at the frame's depth is `A + x`. Every local retail keeps
+//! in its frame is written there and read back where retail reads it, so a
+//! callee that takes a pointer into the frame sees retail's bytes.
 //!
-//! | Kernel | Retail | Guest calls |
-//! |---|---|---|
-//! | [`unit_pose`] | `(unit, s0, s1, s2)`; `ret 10` | `1c6f60`, `c8fc0`, `10f890`, `1c6470`, `1cc150`, `1cb490`, `1c7200`, `b9fc0`, `1daf30`, `111590`, `10ee20`, `1d9370`, `1c62f0`, `1c7100`, `1d9240`, `11df30`, `1cb410` |
-//! | [`unit_after_root`] | `(unit, matrix)`; `ret 8` | `badc0(eax parent; -1)`, then `142a60` as Rust ([`SlotHost::compose`]) |
+//! | Kernel | Retail | Guest calls | In Rust |
+//! |---|---|---|---|
+//! | [`unit_pose`] | `(unit, s0, s1, s2)`; `ret 10` | `1c6f60`, `c8fc0`, `10f890`, `1c6470`, `1cc150`, `1cb490`, `1c7200`, `b9fc0`, `1dd9d0`, `1c7100`, `1cb410` | `get_ratio` `1d9370` and `set_status` `1d9240` ([`interpolation`]), the channel reset `1c62f0`, `euler_angles2d_from_vector3d` `11df30` ([`angles`]), `10ee20` ([`block_done`]), the track lookups `1daf30`, `111590` and `1daea0` ([`tracks`]; the preload `1dd9d0` it makes only while `[510c20]` and `[510c21]` are set) |
+//! | [`unit_after_root`] | `(unit, matrix)`; `ret 8` | `badc0(eax parent; -1)` | `142a60` ([`SlotHost::compose`]) |
 //!
 //! `112070` in order: the unit part `U` (body `+ [body+33e]`); the scratch
 //! channel at `A+48` (`20` bytes); the base, second and action channels
@@ -24,8 +25,8 @@
 //! then, unless the block's `+7c` is `e0000c2`, with `U+0` bit 1 the three
 //! aim channels (`U+118`, weights body `+288`, `1c7200`). Unless the
 //! definition's `+bc` bit 10: the basis (`b9fc0`) and the side axis, the two
-//! aim tracks (`1daf30` of `U+fc` and `U+100`) and their yaw and pitch (x87
-//! `fpatan`, the pitch over `fsqrt`), the track's extents into `U+4..U+10`,
+//! aim tracks (`1daf30` of `U+fc` and `U+100`, in Rust) and their yaw and pitch
+//! ([`angles::aim_angles`], x87), the track's extents into `U+4..U+10`,
 //! the aim blend (`1d9370`, `1c62f0`, `1cb490`, `1c7100`) and its state
 //! step (`1d9240`); the look track (`U+114`, `11df30`, extents into
 //! `U+14..U+20`, `1c7100`) and its step. Last the seat overlays (`U+10c`,
@@ -33,18 +34,253 @@
 
 use guest_layout::entry::GuestCall;
 use guest_layout::points;
-use x87::abi::{self as fp, ARITH_POP, X87Abi, arith_op, src_kind, unary_op};
+use x87::abi::{self as fp, X87Abi, arith_op, src_kind, unary_op};
+
+use guest_layout::ObjectHeader;
+use sim_tags::generated::layout::{Hlmt, Obje, Unit};
 
 use crate::callout::Callout;
 use crate::damage::guest::{ONE, SMALL, ZERO};
+use crate::fields::{Fields, kind_part};
+use crate::object_core::{ObjectCore, header_address, header_data, header_offset, slot_body};
 use crate::poses_crate::{CHANNEL_EVALUATE, LOOKUP, SlotHost};
+use crate::scenery::{AnimationBlock, block_tail};
 use crate::sse::Sse;
+use crate::unit_part::UnitPart;
+use crate::unit_update::anim_leaves::block_done;
+
+pub mod angles;
+pub mod interpolation;
+pub mod tracks;
+
+use angles::{aim_angles, euler_angles2d_from_vector3d};
+use interpolation::{ratio_at, set_status_at};
+use tracks::{PRELOAD, graph_track, track_gate};
 
 const NONE: u32 = u32::MAX;
-/// The objects' data pointer (`+44`).
-const DATA: u32 = 0x44;
 /// binary32 1.0, as the `push 3F800000h` immediates.
 const ONE_BITS: u32 = 0x3f80_0000;
+
+guest_layout::layout! {
+    /// `112070`'s frame at `A`. A slot retail reuses has a field for each of its uses.
+    pub struct Frame: 0xe4 {
+        /// The aim track's gate answer.
+        GATE gate @ 0x12: u8,
+        /// Whether the yaw and pitch are within the small angle.
+        SETTLED settled @ 0x13: u8,
+        /// The aim channel's weight, clamped.
+        AIM_WEIGHT aim_weight @ 0x14: f32,
+        /// The second aim track's handle.
+        TRACK_B track_b @ 0x14: u32,
+        /// The second aim channel's weight.
+        BLEND_SECOND blend_second @ 0x14: f32,
+        /// The word of the second aim track's handle that tells it has one.
+        TRACK_B_INDEX track_b_index @ 0x16: u16,
+        /// The animation block.
+        BLOCK block @ 0x18: u32,
+        /// The scale animation's handle.
+        SCALE_HANDLE scale_handle @ 0x1c: u32,
+        /// The scale animation's index.
+        SCALE_INDEX scale_index @ 0x1e: u16,
+        /// The aim channels left.
+        AIM_COUNT aim_count @ 0x1c: u32,
+        /// The first blend state's weight.
+        BLEND_A blend_a @ 0x1c: u32,
+        /// The same weight as a float.
+        BLEND_A_WEIGHT blend_a_weight @ 0x1c: f32,
+        /// The render model's graph definition.
+        MODEL_GRAPH model_graph @ 0x20: u32,
+        /// The aim channel's handle.
+        AIM_HANDLE aim_handle @ 0x20: u32,
+        /// The look track's handle.
+        LOOK_HANDLE look_handle @ 0x20: u32,
+        /// The look state's weight.
+        LOOK_WEIGHT look_weight @ 0x20: u32,
+        /// The second blend state's weight.
+        BLEND_B blend_b @ 0x20: u32,
+        /// The same weight as a float.
+        BLEND_B_WEIGHT blend_b_weight @ 0x20: f32,
+        /// The unit's definition.
+        DEFINITION definition @ 0x24: u32,
+        /// The first aim track's handle.
+        TRACK_A track_a @ 0x24: u32,
+        /// The aim state's step rate.
+        AIM_RATE aim_rate @ 0x24: u32,
+        /// The first aim channel's weight.
+        BLEND_FIRST blend_first @ 0x24: f32,
+        /// The same weight as bits.
+        BLEND_FIRST_BITS blend_first_bits @ 0x24: u32,
+        /// The body.
+        BODY body @ 0x2c: u32,
+        /// The look track's yaw, less the aim's.
+        LOOK_YAW look_yaw @ 0x2c: f32,
+        /// The look state's step rate.
+        LOOK_RATE look_rate @ 0x2c: u32,
+        /// The look track's pitch, less the aim's.
+        LOOK_PITCH look_pitch @ 0x30: f32,
+        /// The aim's yaw.
+        YAW yaw @ 0x34: u32,
+        /// The aim's pitch.
+        PITCH pitch @ 0x38: u32,
+        /// The direction's dot with the forward.
+        DOT_FORWARD dot_forward @ 0x3c: f32,
+        /// The direction's dot with the side.
+        DOT_SIDE dot_side @ 0x40: f32,
+        /// The direction's dot with the up.
+        DOT_UP dot_up @ 0x44: f32,
+        /// The scratch channel.
+        CHANNEL channel @ 0x48: [u32; 8],
+        /// The graph's definition.
+        GRAPH_DEFINITION graph_definition @ 0x68: u32,
+        /// The unit's slot, scaled by 12.
+        SCALED scaled @ 0x6c: u32,
+        /// The basis' forward.
+        FORWARD forward @ 0x74: [f32; 3],
+        /// The side axis.
+        SIDE side @ 0x80: [f32; 3],
+        /// The basis' up.
+        UP up @ 0x8c: [f32; 3],
+        /// The first aim blend channel.
+        BLEND_CHANNEL_A blend_channel_a @ 0xa4: [u32; 8],
+        /// The second aim blend channel.
+        BLEND_CHANNEL_B blend_channel_b @ 0xc4: [u32; 8],
+    }
+}
+
+guest_layout::layout! {
+    /// The scratch channel's fields.
+    pub struct Channel: 0x20 {
+        /// The graph tag, none first.
+        TAG tag @ 0x00: u32,
+        CLIP_LOW clip_low @ 0x04: u16,
+        /// The animation index, `ffff` for none.
+        INDEX index @ 0x06: u16,
+        NONE_A none_a @ 0x08: u32,
+        NONE_B none_b @ 0x0c: u8,
+        NONE_C none_c @ 0x0d: u8,
+        NONE_WORD none_word @ 0x0e: u16,
+        ZERO_A zero_a @ 0x10: u8,
+        ZERO_B zero_b @ 0x11: u8,
+        ZERO_WORD zero_word @ 0x12: u16,
+        WORD_A word_a @ 0x14: u16,
+        WORD_B word_b @ 0x16: u16,
+        /// The weight, 1.0.
+        WEIGHT weight @ 0x18: u32,
+        ZERO zero @ 0x1c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The unit's animation channels, at body + `UnitPart::CHANNELS_OFFSET`.
+    pub struct Pose: 0x124 {
+        /// Bit 1 aim channels, bit 5 aim set, bit 6 look set.
+        FLAGS flags @ 0x00: u8,
+        /// Bit zero permits the animation update to continue at `111883`.
+        UPDATE_FLAGS update_flags @ 0x01: u8,
+        /// Replaces the requested state name when set (`111650`).
+        STATE_OVERRIDE state_override @ 0x2c: u32,
+        /// The scale channel's word.
+        BLINK_WORD blink_word @ 0x36: u16,
+        /// The seat state.
+        SEAT_STATE seat_state @ 0x80: u32,
+        /// Whether the seat state is live.
+        SEAT_LIVE seat_live @ 0x81: u8,
+        /// The second blend state.
+        BLEND_STATE_B blend_state_b @ 0x88: u32,
+        /// The look state.
+        LOOK_STATE look_state @ 0x8c: u32,
+        /// Whether the look state is live.
+        LOOK_LIVE look_live @ 0x8d: u8,
+        /// The aim state.
+        AIM_STATE aim_state @ 0x90: u32,
+        /// Whether the aim state is live.
+        AIM_LIVE aim_live @ 0x91: u8,
+        /// The base channel.
+        BASE base @ 0x9c: u32,
+        /// The second channel.
+        SECOND second @ 0xbc: u32,
+        /// The action channel.
+        ACTION action @ 0xdc: u32,
+        /// The action's animation index.
+        ACTION_INDEX action_index @ 0xe2: u16,
+        /// The first aim track.
+        TRACK_A track_a @ 0xfc: u32,
+        /// The second aim track.
+        TRACK_B track_b @ 0x100: u32,
+        /// The first overlay's handle.
+        OVERLAY_A overlay_a @ 0x104: u32,
+        /// The first overlay's index.
+        OVERLAY_A_INDEX overlay_a_index @ 0x106: u16,
+        /// The second overlay's handle.
+        OVERLAY_B overlay_b @ 0x108: u32,
+        /// The second overlay's index.
+        OVERLAY_B_INDEX overlay_b_index @ 0x10a: u16,
+        /// The first seat overlay's handle.
+        SEAT_A seat_a @ 0x10c: u32,
+        /// The first seat overlay's index.
+        SEAT_A_INDEX seat_a_index @ 0x10e: u16,
+        /// The second seat overlay's handle.
+        SEAT_B seat_b @ 0x110: u32,
+        /// The second seat overlay's index.
+        SEAT_B_INDEX seat_b_index @ 0x112: u16,
+        /// The look track.
+        LOOK_TRACK look_track @ 0x114: u32,
+        /// The three aim channels.
+        AIM_CHANNELS aim_channels @ 0x118: [u32; 3],
+        /// The parent's handle.
+        PARENT parent @ 0x28: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A channel's head: its graph and animation index.
+    pub struct ChannelHead: 8 {
+        /// The graph tag.
+        TAG tag @ 0x00: u32,
+        /// The animation index.
+        INDEX index @ 0x06: u16,
+    }
+}
+
+guest_layout::layout! {
+    /// An aim track's extents, in half-words and floats.
+    pub struct Track: 0x18 {
+        LEFT left @ 0x00: f32,
+        RIGHT right @ 0x04: f32,
+        LEFT_STEPS left_steps @ 0x08: u16,
+        RIGHT_STEPS right_steps @ 0x0a: u16,
+        TOP top @ 0x0c: f32,
+        BOTTOM bottom @ 0x10: f32,
+        TOP_STEPS top_steps @ 0x14: u16,
+        BOTTOM_STEPS bottom_steps @ 0x16: u16,
+    }
+}
+
+guest_layout::layout! {
+    /// The extents a track writes into the pose.
+    pub struct Extents: 0x14 {
+        LEFT left @ 0x04: f32,
+        RIGHT right @ 0x08: f32,
+        TOP top @ 0x0c: f32,
+        BOTTOM bottom @ 0x10: f32,
+    }
+}
+
+guest_layout::layout! {
+    /// The animation state's and the swept record's fields.
+    pub struct Action: 0x20 {
+        /// The action's weight.
+        WEIGHT weight @ 0x1c: f32,
+    }
+}
+
+guest_layout::layout! {
+    /// The global default angles.
+    pub struct Angles: 8 {
+        YAW yaw @ 0: u32,
+        PITCH pitch @ 4: u32,
+    }
+}
 
 /// `112070`'s frame below `E`: `sub esp, d4`, then `ebx`, `ebp`, `esi`,
 /// `edi` saved.
@@ -67,27 +303,20 @@ pub const CHANNEL_SET: u32 = points::ANIMATION_CHANNEL_SET.base;
 pub const CHANNEL_OVERLAY: u32 = points::ANIMATION_CHANNEL_OVERLAY.base;
 /// `b9fc0 (eax object, esi forward, edi up)`.
 pub const WORLD_BASIS: u32 = points::OBJECT_WORLD_BASIS.base;
-/// `1daf30 (eax graph; handle) -> eax`; `ret 4`: the aim track, or 0.
+/// `1daf30 (eax graph; handle) -> eax`; `ret 4`: the aim track, or 0. The
+/// kernel runs it in Rust ([`tracks::graph_track`]); the point is what the
+/// differential runs the lifted original of.
 pub const GRAPH_TRACK: u32 = points::ANIM_GRAPH_TRACK.base;
-/// `111590 (eax unit; which) -> al`; `ret 4`.
+/// `111590 (eax unit; which) -> al`; `ret 4`. The kernel runs it in Rust
+/// ([`tracks::track_gate`]).
 pub const UNIT_TRACK_GATE: u32 = points::UNIT_TRACK_GATE.base;
-/// `10ee20 (ecx block) -> al`.
-pub const BLOCK_DONE: u32 = points::ANIM_BLOCK_DONE.base;
-/// `1d9370 (eax state) -> xmm0`: a blend state's weight.
-pub const STATE_WEIGHT: u32 = points::ANIMATION_STATE_WEIGHT.base;
-/// `1c62f0 (ecx channel)`: a channel record cleared.
-pub const CHANNEL_INIT: u32 = points::ANIMATION_CHANNEL_INIT.base;
 /// `1c7100 (esi channel; yaw, pitch, weight, s0, s1, s2)`; `ret 18`.
 pub const CHANNEL_AIM: u32 = points::ANIMATION_CHANNEL_AIM.base;
-/// `1d9240 (ecx state; rate)`; `ret 4`.
-pub const STATE_STEP: u32 = points::ANIMATION_STATE_STEP.base;
-/// `11df30 (eax out, ecx vector)`: the vector's yaw and pitch.
-pub const VECTOR_ANGLES: u32 = points::VECTOR_ANGLES.base;
 /// `1cb410 (eax block, ebx flags; channel, handle, -1, -1, -1, -1) -> al`; `ret 18`.
 pub const CHANNEL_SET_FLAGS: u32 = points::ANIMATION_CHANNEL_SET_FLAGS.base;
 
 /// Every guest function the two kernels call.
-pub const GUEST_CALLS: [u32; 18] = [
+pub const GUEST_CALLS: [u32; 12] = [
     CHANNEL_EVALUATE,
     ACTION_ANIMATION,
     ACTION_WEIGHTED,
@@ -96,20 +325,14 @@ pub const GUEST_CALLS: [u32; 18] = [
     CHANNEL_SET,
     CHANNEL_OVERLAY,
     WORLD_BASIS,
-    GRAPH_TRACK,
-    UNIT_TRACK_GATE,
-    BLOCK_DONE,
-    STATE_WEIGHT,
-    CHANNEL_INIT,
+    PRELOAD,
     CHANNEL_AIM,
-    STATE_STEP,
-    VECTOR_ANGLES,
     CHANNEL_SET_FLAGS,
     LOOKUP,
 ];
 
 /// `.rdata` constants `112070` reads.
-pub mod addr {
+pub mod global {
     /// `0.5`: the aim weight's scale and offset.
     pub const HALF: u32 = 0x0045_dbbc;
     /// The blend weight below which the aim's second channel is skipped.
@@ -126,7 +349,7 @@ pub mod addr {
     pub const WAIT_A: u32 = 0x0700_005c;
     pub const WAIT_B: u32 = 0x0700_005d;
 }
-use addr::*;
+use global::*;
 
 /// The game thread's x87 control word (53-bit precision, round to
 /// nearest, every exception masked).
@@ -161,29 +384,9 @@ impl X87 {
         self.ok("arithmetic", c);
     }
 
-    /// `faddp st(1), st`.
-    fn faddp(&mut self) {
-        let c = fp::arith(&mut self.0, arith_op::ADD | ARITH_POP, 1, src_kind::ST, 0);
-        self.ok("faddp", c);
-    }
-
     fn unary(&mut self, what: &str, op: u32) {
         let c = fp::unary(&mut self.0, op);
         self.ok(what, c);
-    }
-
-    /// `fxch st(1)`.
-    fn xch(&mut self) {
-        let c = fp::xch(&mut self.0, 1);
-        self.ok("fxch", c);
-    }
-
-    /// `fstp dword`: the `f32` stored.
-    fn store(&mut self) -> u32 {
-        let (code, st) = fp::st_f32(&self.0, 0);
-        self.ok("fstp", code);
-        fp::store_commit(&mut self.0, st.status, true);
-        st.value
     }
 
     /// `fld [small]; fcomip st, st(1); fstp st(0)`: whether `small` is
@@ -205,6 +408,16 @@ impl X87 {
     }
 }
 
+
+guest_layout::layout! {
+    /// A vector.
+    pub struct Vector: 0xc {
+        X x @ 0x0: f32,
+        Y y @ 0x4: f32,
+        Z z @ 0x8: f32,
+    }
+}
+
 /// `cvtsi2ss` of a signed half-word.
 fn half_word(v: u16) -> f32 {
     f32::from(v as i16)
@@ -214,80 +427,89 @@ fn half_word(v: u16) -> f32 {
 /// (i16)[p+a]`, `[p+c] * (i16)[p+14]` negated, `[p+10] * (i16)[p+16]`)
 /// into `out..out+10`.
 fn extents<H: Callout>(h: &mut H, x: &mut Sse, p: u32, out: u32) {
-    let at = |o: u32| p.wrapping_add(o);
-    let a = x.mul(half_word(h.read_u16(at(8))), h.f32_at(p));
+    let a = x.mul(half_word(h.field(p, Track::LEFT_STEPS)), h.field(p, Track::LEFT));
     let a = x.sub(0.0, a);
-    h.put_f32(out.wrapping_add(4), a);
-    let b = x.mul(half_word(h.read_u16(at(0xa))), h.f32_at(at(4)));
-    h.put_f32(out.wrapping_add(8), b);
-    let c = x.mul(half_word(h.read_u16(at(0x14))), h.f32_at(at(0xc)));
+    h.set_field(out, Extents::LEFT, a);
+    let b = x.mul(half_word(h.field(p, Track::RIGHT_STEPS)), h.field(p, Track::RIGHT));
+    h.set_field(out, Extents::RIGHT, b);
+    let c = x.mul(half_word(h.field(p, Track::TOP_STEPS)), h.field(p, Track::TOP));
     let c = x.sub(0.0, c);
-    h.put_f32(out.wrapping_add(0xc), c);
-    let d = x.mul(half_word(h.read_u16(at(0x16))), h.f32_at(at(0x10)));
-    h.put_f32(out.wrapping_add(0x10), d);
+    h.set_field(out, Extents::TOP, c);
+    let d = x.mul(half_word(h.field(p, Track::BOTTOM_STEPS)), h.field(p, Track::BOTTOM));
+    h.set_field(out, Extents::BOTTOM, d);
 }
 
-/// The dot products of the vector at `v` (`x`, `y`, `z`) with the forward
-/// (`A+74`), the side (`A+80`) and the up (`A+8c`), in retail's order:
+/// The dot products of the vector at `v` (`x`, `y`, `z`) with the forward,
+/// the side and the up of the frame at `a`, in retail's order:
 /// `(f.z v.z + f.y v.y) + v.x f.x` and the same for the other two.
 fn dots<H: Callout>(h: &H, x: &mut Sse, a: u32, v: u32) -> [f32; 3] {
-    let l = |o: u32| a.wrapping_add(o);
-    let (vx, vy, vz) = (h.f32_at(v), h.f32_at(v.wrapping_add(4)), h.f32_at(v.wrapping_add(8)));
+    let (vx, vy, vz) = (h.field(v, Vector::X), h.field(v, Vector::Y), h.field(v, Vector::Z));
     let mut out = [0.0; 3];
-    for (k, base) in [0x74u32, 0x80, 0x8c].into_iter().enumerate() {
-        let z = x.mul(h.f32_at(l(base + 8)), vz);
-        let y = x.mul(h.f32_at(l(base + 4)), vy);
+    for (k, base) in [Frame::FORWARD, Frame::SIDE, Frame::UP].into_iter().enumerate() {
+        let z = x.mul(h.element(a, base, 2), vz);
+        let y = x.mul(h.element(a, base, 1), vy);
         let s = x.add(z, y);
-        let xx = x.mul(vx, h.f32_at(l(base)));
+        let xx = x.mul(vx, h.element(a, base, 0));
         out[k] = x.add(s, xx);
     }
     out
+}
+
+/// The unit part's channels, from the body: `body + [body+33e]`.
+fn channels_of<H: Callout>(h: &H, body: u32) -> u32 {
+    (h.field(kind_part(body), UnitPart::CHANNELS_OFFSET) as i32 as u32).wrapping_add(body)
+}
+
+/// `1c62f0 (ecx channel)`: the channel record cleared, no graph or
+/// animation (`-1` and `ffff`s), its flags and words 0, its weight `one`
+/// (`[45dbc0]`). `112070`'s prologue clears the scratch channel inline, with
+/// the same stores.
+fn reset_channel<H: Callout>(h: &mut H, channel: u32) {
+    let one = h.read_u32(ONE);
+    h.set_field(channel, Channel::TAG, NONE);
+    h.set_field(channel, Channel::CLIP_LOW, 0xffff);
+    h.set_field(channel, Channel::INDEX, 0xffff);
+    h.set_field(channel, Channel::NONE_A, NONE);
+    h.set_field(channel, Channel::NONE_B, 0xff);
+    h.set_field(channel, Channel::NONE_C, 0xff);
+    h.set_field(channel, Channel::NONE_WORD, 0xffff);
+    h.set_field(channel, Channel::ZERO_A, 0);
+    h.set_field(channel, Channel::ZERO_B, 0);
+    h.set_field(channel, Channel::ZERO_WORD, 0);
+    h.set_field(channel, Channel::WORD_A, 0);
+    h.set_field(channel, Channel::WORD_B, 0);
+    h.set_field(channel, Channel::WEIGHT, one);
+    h.set_field(channel, Channel::ZERO, 0);
 }
 
 /// `112070 (unit, s0, s1, s2)`; `ret 10`, entered at `entry` (`E`).
 pub async fn unit_pose<H: Callout>(h: &mut H, entry: u32, unit: u32, s: [u32; 3]) {
     let a = entry.wrapping_sub(UNIT_POSE_FRAME);
     h.enter(a);
-    let l = move |o: u32| a.wrapping_add(o);
     let [s0, s1, s2] = s;
     let mut x = Sse::new();
 
     // The prologue: the body, the animation block, the unit part `U`, the
-    // definitions, and the scratch channel at `A+48`.
-    let scaled = (unit & 0xffff).wrapping_mul(12);
-    let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
-    let body = h.read_u32(data.wrapping_add(scaled).wrapping_add(8));
-    let tag = h.read_u32(body);
-    let block = (h.read_u16(body.wrapping_add(0x12a)) as i16 as i32 as u32).wrapping_add(body);
-    let graph = h.read_u32(block.wrapping_add(0x68));
-    let u = (h.read_u16(body.wrapping_add(0x33e)) as i16 as i32 as u32).wrapping_add(body);
-    h.write_u32(l(0x6c), scaled);
+    // definitions, and the scratch channel.
+    let scaled = header_offset(unit);
+    let body = slot_body(h, scaled);
+    let tag = h.field(body, ObjectCore::DEFINITION).0;
+    let block = (h.field(body, ObjectCore::ANIMATION_MANAGER) as i32 as u32).wrapping_add(body);
+    let graph = h.field(block, AnimationBlock::STATE);
+    let u = channels_of(h, body);
+    h.set_field(a, Frame::SCALED, scaled);
     let def = h.definition(tag);
-    h.write_u32(l(0x24), def);
-    let model = h.read_u32(def.wrapping_add(0x38));
+    h.set_field(a, Frame::DEFINITION, def);
+    let model = h.field(def, Obje::MODEL).0;
     let graph_def = h.definition(graph);
-    h.write_u32(l(0x68), graph_def);
-    let model_graph = h.read_u32(h.definition(model).wrapping_add(4));
+    h.set_field(a, Frame::GRAPH_DEFINITION, graph_def);
+    let model_graph = h.field(h.definition(model), Hlmt::RENDER_MODEL).0;
     let model_graph_def = h.definition(model_graph);
-    let channel = l(0x48);
-    h.write_u8(l(0x58), 0);
-    h.write_u8(l(0x59), 0);
-    h.write_u16(l(0x5a), 0);
-    h.write_u16(l(0x5c), 0);
-    h.write_u16(l(0x5e), 0);
-    h.write_u32(l(0x64), 0);
-    let one = h.read_u32(ONE);
-    h.write_u32(l(0x2c), body);
-    h.write_u32(l(0x18), block);
-    h.write_u32(l(0x20), model_graph_def);
-    h.write_u32(l(0x48), NONE);
-    h.write_u16(l(0x4c), 0xffff);
-    h.write_u16(l(0x4e), 0xffff);
-    h.write_u32(l(0x60), one);
-    h.write_u32(l(0x50), NONE);
-    h.write_u16(l(0x56), 0xffff);
-    h.write_u8(l(0x54), 0xff);
-    h.write_u8(l(0x55), 0xff);
+    let channel = a.wrapping_add(Frame::CHANNEL.offset);
+    reset_channel(h, channel);
+    h.set_field(a, Frame::BODY, body);
+    h.set_field(a, Frame::BLOCK, block);
+    h.set_field(a, Frame::MODEL_GRAPH, model_graph_def);
 
     let (mut esi, mut edi) = (block, body);
     let evaluate = |at: u32, weight: u32, esi: u32, edi: u32| {
@@ -295,21 +517,21 @@ pub async fn unit_pose<H: Callout>(h: &mut H, entry: u32, unit: u32, s: [u32; 3]
     };
 
     // The base and second channels.
-    for (at, regs) in [(u.wrapping_add(0x9c), (s0, s1)), (u.wrapping_add(0xbc), (s1, s0))] {
-        if h.read_u32(at) != NONE && h.read_u16(at.wrapping_add(6)) != 0xffff {
+    for (at, regs) in [(u.wrapping_add(Pose::BASE.offset), (s0, s1)), (u.wrapping_add(Pose::SECOND.offset), (s1, s0))] {
+        if h.field(at, ChannelHead::TAG) != NONE && h.field(at, ChannelHead::INDEX) != 0xffff {
             let c = evaluate(at, ONE_BITS, esi, edi).eax(at).ecx(regs.0).edx(regs.1);
             h.call("unit pose channel 1c6f60", c).await;
         }
     }
     // The action channel, weighted by its record when `10f890` answers.
-    if h.read_u32(u.wrapping_add(0xdc)) != NONE && h.read_u16(u.wrapping_add(0xe2)) != 0xffff {
+    if h.field(u, Pose::ACTION) != NONE && h.field(u, Pose::ACTION_INDEX) != 0xffff {
         let c = GuestCall::new(ACTION_ANIMATION).ecx(unit).ebx(NONE).esi(esi).edi(edi);
         let record = h.call("unit pose action animation c8fc0", c).await.eax;
         let c = GuestCall::new(ACTION_WEIGHTED).eax(unit).ebx(record).esi(esi).edi(edi);
         let weighted = h.call("unit pose action weighted 10f890", c).await.eax as u8 != 0;
-        let at = u.wrapping_add(0xdc);
-        let c = if weighted && record != 0 && x.above(h.f32_at(record.wrapping_add(0x1c)), h.f32_at(ZERO)) {
-            let w = h.read_u32(record.wrapping_add(0x1c));
+        let at = u.wrapping_add(Pose::ACTION.offset);
+        let c = if weighted && record != 0 && x.above(h.field(record, Action::WEIGHT), h.f32_at(ZERO)) {
+            let w = h.field(record, Action::WEIGHT).to_bits();
             evaluate(at, w, esi, edi).eax(w).ecx(s1).edx(s0)
         } else {
             evaluate(at, ONE_BITS, esi, edi).eax(s0).ecx(s2).edx(s1)
@@ -317,15 +539,17 @@ pub async fn unit_pose<H: Callout>(h: &mut H, entry: u32, unit: u32, s: [u32; 3]
         h.call("unit pose action channel 1c6f60", c).await;
     }
     // The two overlays, bound into the scratch channel.
-    for (word, handle, mask) in [(0x106u32, 0x104u32, 0x400u32), (0x10a, 0x108, 0x800)] {
-        if h.read_u16(u.wrapping_add(word)) == 0xffff {
+    for (word, handle, mask) in
+        [(Pose::OVERLAY_A_INDEX, Pose::OVERLAY_A, 0x400u32), (Pose::OVERLAY_B_INDEX, Pose::OVERLAY_B, 0x800)]
+    {
+        if h.field(u, word) == 0xffff {
             continue;
         }
-        let graph = h.read_u32(block.wrapping_add(0x68));
+        let graph = h.field(block, AnimationBlock::STATE);
         if graph == NONE {
             continue;
         }
-        let handle = h.read_u32(u.wrapping_add(handle));
+        let handle = h.field(u, handle);
         let c = GuestCall::new(CHANNEL_BIND)
             .eax(channel)
             .ecx(graph)
@@ -339,80 +563,82 @@ pub async fn unit_pose<H: Callout>(h: &mut H, entry: u32, unit: u32, s: [u32; 3]
             h.call("unit pose overlay 1c6f60", c).await;
         }
     }
-    let flags = h.read_u8(u);
-    h.write_u8(u, flags & 0x9f);
+    let flags = h.field(u, Pose::FLAGS);
+    h.set_field(u, Pose::FLAGS, flags & 0x9f);
 
-    let def = h.read_u32(l(0x24));
+    let def = h.field(a, Frame::DEFINITION);
     'aim: {
-        if (h.read_u32(def.wrapping_add(0xbc)) >> 11) & 1 != 0 || h.read_u32(h.read_u32(l(0x18)).wrapping_add(0x68)) == NONE {
+        let block = h.field(a, Frame::BLOCK);
+        if (h.field(def, Unit::UNIT_FLAGS) >> 11) & 1 != 0 || h.field(block, AnimationBlock::STATE) == NONE {
             break 'aim;
         }
-        // The scale channel, weighted by body `+208`.
-        if x.above(h.f32_at(edi.wrapping_add(0x208)), h.f32_at(ZERO)) {
-            let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
-            let b = h.read_u32(data.wrapping_add(h.read_u32(l(0x6c))).wrapping_add(8));
-            let off = h.read_u16(b.wrapping_add(0x33e)) as i16 as i32 as u32;
-            if h.read_u16(off.wrapping_add(b).wrapping_add(0x36)) == 0xffff {
-                esi = l(0x1c);
+        // The scale channel, weighted by the unit's dialogue decay.
+        if x.above(h.field(kind_part(edi), UnitPart::DIALOGUE_DECAY), h.f32_at(ZERO)) {
+            let b = slot_body(h, h.field(a, Frame::SCALED));
+            let off = h.field(kind_part(b), UnitPart::CHANNELS_OFFSET) as i32 as u32;
+            if h.field(off.wrapping_add(b), Pose::BLINK_WORD) == 0xffff {
+                esi = a.wrapping_add(Frame::SCALE_HANDLE.offset);
                 // `ecx` is the offset still: `1cc150` pushes it as its out word's slot.
-                let c = GuestCall::new(BLOCK_SCALE).eax(h.read_u32(l(0x18))).ebx(NONE).esi(esi).edi(edi).ecx(off);
+                let c = GuestCall::new(BLOCK_SCALE).eax(h.field(a, Frame::BLOCK)).ebx(NONE).esi(esi).edi(edi).ecx(off);
                 h.call("unit pose scale 1cc150", c).await;
-                if h.read_u16(l(0x1e)) != 0xffff {
-                    let handle = h.read_u32(l(0x1c));
+                if h.field(a, Frame::SCALE_INDEX) != 0xffff {
+                    let handle = h.field(a, Frame::SCALE_HANDLE);
                     let c = GuestCall::new(CHANNEL_SET)
-                        .eax(h.read_u32(l(0x18)))
+                        .eax(h.field(a, Frame::BLOCK))
                         .edx(handle)
                         .ebx(0)
                         .esi(esi)
                         .edi(edi)
                         .args([channel, handle]);
                     if h.call("unit pose scale channel 1cb490", c).await.eax as u8 != 0 {
-                        let w = h.read_u32(edi.wrapping_add(0x208));
+                        let w = h.field(kind_part(edi), UnitPart::DIALOGUE_DECAY).to_bits();
                         let c = evaluate(channel, w, esi, edi).eax(s0).ecx(w).edx(s1);
                         h.call("unit pose scale 1c6f60", c).await;
                     }
                 }
             }
         }
-        if h.read_u32(h.read_u32(l(0x18)).wrapping_add(0x7c)) == NO_AIM {
+        if h.field(h.field(a, Frame::BLOCK), block_tail::OVERLAY_NAME) == NO_AIM {
             break 'aim;
         }
         // The three aim channels, each weighted `[288 + 4i] * 0.5 + 0.5`
         // clamped to `[0, 1]`, skipped within `[45dbdc]` of the half.
-        if (h.read_u8(u) >> 1) & 1 != 0 {
-            esi = body.wrapping_add(0x288);
-            edi = u.wrapping_add(0x118);
-            h.write_u32(l(0x1c), 3);
+        if (h.field(u, Pose::FLAGS) >> 1) & 1 != 0 {
+            esi = kind_part(body).wrapping_add(UnitPart::CONTROL_BLEND.offset);
+            edi = u.wrapping_add(Pose::AIM_CHANNELS.offset);
+            h.set_field(a, Frame::AIM_COUNT, 3);
             loop {
                 let handle = h.read_u32(edi);
+                // 0x1123fa stores even an empty channel before branching.
+                // This slot still holds MODEL_GRAPH on the first iteration.
+                h.set_field(a, Frame::AIM_HANDLE, handle);
                 if (handle >> 16) as u16 != 0xffff {
-                    h.write_u32(l(0x20), handle);
                     let half = h.f32_at(HALF);
                     let w = x.mul(h.f32_at(esi), half);
                     let w = x.add(w, half);
-                    h.put_f32(l(0x14), w);
+                    h.set_field(a, Frame::AIM_WEIGHT, w);
                     if x.above(0.0, w) {
-                        h.put_f32(l(0x14), 0.0);
+                        h.set_field(a, Frame::AIM_WEIGHT, 0.0);
                     } else {
                         let one = h.f32_at(ONE);
                         if x.above(w, one) {
-                            h.put_f32(l(0x14), one);
+                            h.set_field(a, Frame::AIM_WEIGHT, one);
                         }
                     }
                     let mut f = X87::new();
-                    f.ld(h.read_u32(l(0x14)));
+                    f.ld(h.field(a, Frame::AIM_WEIGHT).to_bits());
                     f.op(arith_op::SUB, h.read_u32(HALF));
                     f.unary("fabs", unary_op::ABS);
                     if !f.small_above(h.read_u32(SMALL)) {
                         let c = GuestCall::new(CHANNEL_SET)
-                            .eax(h.read_u32(l(0x18)))
+                            .eax(h.field(a, Frame::BLOCK))
                             .ecx(channel)
                             .ebx(0)
                             .esi(esi)
                             .edi(edi)
                             .args([channel, handle]);
                         if h.call("unit pose aim channel 1cb490", c).await.eax as u8 != 0 {
-                            let w = h.read_u32(l(0x14));
+                            let w = h.field(a, Frame::AIM_WEIGHT).to_bits();
                             let c = GuestCall::new(CHANNEL_OVERLAY)
                                 .eax(s1)
                                 .ecx(w)
@@ -425,25 +651,25 @@ pub async fn unit_pose<H: Callout>(h: &mut H, entry: u32, unit: u32, s: [u32; 3]
                         }
                     }
                 }
-                let n = h.read_u32(l(0x1c)).wrapping_sub(1);
+                let n = h.field(a, Frame::AIM_COUNT).wrapping_sub(1);
                 edi = edi.wrapping_add(4);
                 esi = esi.wrapping_add(4);
-                h.write_u32(l(0x1c), n);
+                h.set_field(a, Frame::AIM_COUNT, n);
                 if n == 0 {
                     break;
                 }
             }
         }
-        if (h.read_u32(h.read_u32(l(0x24)).wrapping_add(0xbc)) >> 10) & 1 != 0 {
+        if (h.field(h.field(a, Frame::DEFINITION), Unit::UNIT_FLAGS) >> 10) & 1 != 0 {
             break 'aim;
         }
         // The basis, the side axis and the two aim tracks.
         let angles = h.read_u32(DEFAULT_ANGLES);
-        let (yaw0, pitch0) = (h.read_u32(angles), h.read_u32(angles.wrapping_add(4)));
-        esi = l(0x74);
-        edi = l(0x8c);
-        h.write_u32(l(0x34), yaw0);
-        h.write_u32(l(0x38), pitch0);
+        let (yaw0, pitch0) = (h.field(angles, Angles::YAW), h.field(angles, Angles::PITCH));
+        esi = a.wrapping_add(Frame::FORWARD.offset);
+        edi = a.wrapping_add(Frame::UP.offset);
+        h.set_field(a, Frame::YAW, yaw0);
+        h.set_field(a, Frame::PITCH, pitch0);
         let c = GuestCall::new(WORLD_BASIS).eax(unit).ebx(NONE).esi(esi).edi(edi);
         h.call("unit pose basis b9fc0", c).await;
         let mut ebx = NONE;
@@ -467,31 +693,31 @@ async fn aim_and_look<H: Callout>(
     edi: &mut u32,
     ebx: &mut u32,
 ) {
-    let l = move |o: u32| a.wrapping_add(o);
     let [s0, s1, s2] = s;
-    let channel = l(0x48);
+    let channel = a.wrapping_add(Frame::CHANNEL.offset);
     let small = h.f32_at(SMALL);
 
     // The side axis `up x forward`.
-    let (fx, fy, fz) = (h.f32_at(l(0x74)), h.f32_at(l(0x78)), h.f32_at(l(0x7c)));
-    let (ux, uy, uz) = (h.f32_at(l(0x8c)), h.f32_at(l(0x90)), h.f32_at(l(0x94)));
-    let fc = h.read_u32(u.wrapping_add(0xfc));
-    let track_b = h.read_u32(u.wrapping_add(0x100));
+    let (fx, fy, fz) =
+        (h.element(a, Frame::FORWARD, 0), h.element(a, Frame::FORWARD, 1), h.element(a, Frame::FORWARD, 2));
+    let (ux, uy, uz) = (h.element(a, Frame::UP, 0), h.element(a, Frame::UP, 1), h.element(a, Frame::UP, 2));
+    let fc = h.field(u, Pose::TRACK_A);
+    let track_b = h.field(u, Pose::TRACK_B);
     let t5 = x.mul(uz, fy);
     let t3 = x.mul(fz, uy);
     let sx = x.sub(t3, t5);
-    h.write_u32(l(0x24), fc);
+    h.set_field(a, Frame::TRACK_A, fc);
     let t4 = x.mul(uz, fx);
     let t6 = x.mul(fz, ux);
     let t0 = x.mul(fy, ux);
     let t1 = x.mul(uy, fx);
     let sy = x.sub(t4, t6);
     let sz = x.sub(t0, t1);
-    h.put_f32(l(0x80), sx);
-    h.put_f32(l(0x84), sy);
-    h.put_f32(l(0x88), sz);
-    h.write_u8(l(0x12), 0);
-    h.write_u32(l(0x14), track_b);
+    h.set_element(a, Frame::SIDE, 0, sx);
+    h.set_element(a, Frame::SIDE, 1, sy);
+    h.set_element(a, Frame::SIDE, 2, sz);
+    h.set_field(a, Frame::GATE, 0);
+    h.set_field(a, Frame::TRACK_B, track_b);
 
     // Whether a track was found: else straight to the state step (`1129c5`).
     let tracked = 'tracks: {
@@ -501,43 +727,27 @@ async fn aim_and_look<H: Callout>(
         *esi = 0;
         *edi = 0;
         if (fc >> 16) as u16 != 0xffff {
-            let handle = h.read_u32(l(0x24));
-            let c = GuestCall::new(GRAPH_TRACK).eax(h.read_u32(l(0x68))).edx(handle).ebx(NONE).esi(0).edi(0).args([handle]);
-            *esi = h.call("unit pose aim track 1daf30", c).await.eax;
+            // `1daf30`, in Rust.
+            let (graph, handle) = (h.field(a, Frame::GRAPH_DEFINITION), h.field(a, Frame::TRACK_A));
+            *esi = graph_track(h, a, graph, handle).await;
         }
-        if h.read_u16(l(0x16)) != 0xffff {
-            let handle = h.read_u32(l(0x14));
-            let c = GuestCall::new(GRAPH_TRACK).eax(h.read_u32(l(0x68))).ebx(NONE).esi(*esi).edi(0).args([handle]);
-            *edi = h.call("unit pose aim track 1daf30", c).await.eax;
+        if h.field(a, Frame::TRACK_B_INDEX) != 0xffff {
+            let (graph, handle) = (h.field(a, Frame::GRAPH_DEFINITION), h.field(a, Frame::TRACK_B));
+            *edi = graph_track(h, a, graph, handle).await;
         }
         if *esi == 0 && *edi == 0 {
             break 'tracks false;
         }
-        // The aim direction (body `+168`) against the basis: yaw and pitch.
-        let [d_f, d_s, d_u] = dots(h, x, a, body.wrapping_add(0x168));
-        h.put_f32(l(0x3c), d_f);
-        h.put_f32(l(0x40), d_s);
-        let mut f = X87::new();
-        f.ld(h.read_u32(l(0x40)));
-        f.ld(h.read_u32(l(0x3c)));
-        f.unary("fpatan", unary_op::PATAN);
-        h.put_f32(l(0x44), d_u);
-        let flags = h.read_u8(u);
-        h.write_u8(u, flags | 0x20);
-        let yaw = f.store();
-        h.write_u32(l(0x34), yaw);
-        f.ld(h.read_u32(l(0x44)));
-        f.ld(h.read_u32(l(0x3c)));
-        f.op(arith_op::MUL, h.read_u32(l(0x3c)));
-        f.ld(h.read_u32(l(0x40)));
-        f.op(arith_op::MUL, h.read_u32(l(0x40)));
-        f.faddp();
-        f.unary("fsqrt", unary_op::SQRT);
-        f.xch();
-        f.xch();
-        f.unary("fpatan", unary_op::PATAN);
-        let pitch = f.store();
-        h.write_u32(l(0x38), pitch);
+        // The aim direction against the basis: yaw and pitch.
+        let [d_f, d_s, d_u] = dots(h, x, a, kind_part(body).wrapping_add(UnitPart::AIM.offset));
+        h.set_field(a, Frame::DOT_FORWARD, d_f);
+        h.set_field(a, Frame::DOT_SIDE, d_s);
+        h.set_field(a, Frame::DOT_UP, d_u);
+        let flags = h.field(u, Pose::FLAGS);
+        h.set_field(u, Pose::FLAGS, flags | 0x20);
+        let [yaw, pitch] = aim_angles([d_f, d_s, d_u]);
+        h.set_field(a, Frame::YAW, yaw.to_bits());
+        h.set_field(a, Frame::PITCH, pitch.to_bits());
         if *esi != 0 {
             extents(h, x, *esi, u);
         } else if *edi != 0 {
@@ -550,64 +760,63 @@ async fn aim_and_look<H: Callout>(
     let rate = if !tracked {
         h.read_u32(RATE_OFF)
     } else {
-        let c = GuestCall::new(UNIT_TRACK_GATE).eax(unit).ebx(*ebx).esi(*esi).edi(*edi).args([4]);
-        let gate = h.call("unit pose track gate 111590", c).await.eax as u8;
-        h.write_u8(l(0x12), gate);
-        let block = h.read_u32(l(0x18));
-        let word = h.read_u32(block.wrapping_add(0x7c));
+        // `111590`, in Rust.
+        let gate = track_gate(h, a, unit, 4).await;
+        h.set_field(a, Frame::GATE, gate);
+        let block = h.field(a, Frame::BLOCK);
+        let word = h.field(block, block_tail::OVERLAY_NAME);
         if word == WAIT_A || word == WAIT_B {
-            let c = GuestCall::new(BLOCK_DONE).ecx(block).ebx(*ebx).esi(*esi).edi(*edi);
-            let done = h.call("unit pose block done 10ee20", c).await.eax as u8;
-            if done == 0 {
-                h.write_u8(l(0x12), done);
+            // `10ee20`, in Rust.
+            if !block_done(&*h, block) {
+                h.set_field(a, Frame::GATE, 0);
             }
         }
         let mut f = X87::new();
-        if f.small_above_abs(h.read_u32(l(0x38)), h.read_u32(SMALL)) {
-            h.write_u8(l(0x13), 1);
-            if !f.small_above_abs(h.read_u32(l(0x34)), h.read_u32(SMALL)) {
-                h.write_u8(l(0x13), 0);
+        if f.small_above_abs(h.field(a, Frame::PITCH), h.read_u32(SMALL)) {
+            h.set_field(a, Frame::SETTLED, 1);
+            if !f.small_above_abs(h.field(a, Frame::YAW), h.read_u32(SMALL)) {
+                h.set_field(a, Frame::SETTLED, 0);
             }
         } else {
-            h.write_u8(l(0x13), 0);
+            h.set_field(a, Frame::SETTLED, 0);
         }
         aim_blend(h, x, a, u, s, esi, edi, ebx, small).await;
-        if h.read_u8(l(0x12)) != 0 { h.read_u32(RATE_ON) } else { h.read_u32(RATE_OFF) }
+        if h.field(a, Frame::GATE) != 0 { h.read_u32(RATE_ON) } else { h.read_u32(RATE_OFF) }
     };
     // `1129cd`: the aim state's step.
-    let bl = h.read_u8(l(0x12));
+    let bl = h.field(a, Frame::GATE);
     *ebx = (*ebx & !0xff) | u32::from(bl);
-    h.write_u32(l(0x24), rate);
-    let c = GuestCall::new(STATE_STEP).eax(rate).ecx(u.wrapping_add(0x90)).ebx(*ebx).esi(*esi).edi(*edi).args([rate]);
-    h.call("unit pose aim step 1d9240", c).await;
+    h.set_field(a, Frame::AIM_RATE, rate);
+    // `1d9240`, in Rust.
+    set_status_at(h, u.wrapping_add(Pose::AIM_STATE.offset), f32::from_bits(rate), bl != 0);
 
     // `1129e7`: the look track.
-    *esi = h.read_u32(l(0x2c));
+    *esi = h.field(a, Frame::BODY);
     let b = *esi;
-    h.write_u8(l(0x12), 0);
+    h.set_field(a, Frame::GATE, 0);
     let look = 'look: {
-        if h.read_u8(b.wrapping_add(0x212)) == 0xff && h.read_u32(b.wrapping_add(0x13c)) == NONE {
+        if h.field(kind_part(b), UnitPart::WEAPON_INDEX) == -1 && h.field(kind_part(b), UnitPart::PLAYER).0 == NONE {
             break 'look None;
         }
-        *edi = h.read_u32(u.wrapping_add(0x114));
-        h.write_u32(l(0x20), *edi);
+        *edi = h.field(u, Pose::LOOK_TRACK);
+        h.set_field(a, Frame::LOOK_HANDLE, *edi);
         if (*edi >> 16) as u16 == 0xffff {
             break 'look None;
         }
         *ebx = 0;
         let c = GuestCall::new(CHANNEL_SET)
-            .eax(h.read_u32(l(0x18)))
+            .eax(h.field(a, Frame::BLOCK))
             .ecx(channel)
             .ebx(0)
             .esi(*esi)
             .edi(*edi)
             .args([channel, *edi]);
         h.call("unit pose look channel 1cb490", c).await;
-        if h.read_u32(l(0x48)) == NONE || h.read_u16(l(0x4e)) == 0xffff {
+        if h.field(channel, Channel::TAG) == NONE || h.field(channel, Channel::INDEX) == 0xffff {
             break 'look None;
         }
-        let c = GuestCall::new(GRAPH_TRACK).eax(h.read_u32(l(0x68))).ebx(0).esi(*esi).edi(*edi).args([*edi]);
-        let track = h.call("unit pose look track 1daf30", c).await.eax;
+        let graph = h.field(a, Frame::GRAPH_DEFINITION);
+        let track = graph_track(h, a, graph, *edi).await;
         if track == 0 {
             break 'look None;
         }
@@ -616,36 +825,39 @@ async fn aim_and_look<H: Callout>(
     let rate = match look {
         None => h.read_u32(RATE_OFF),
         Some(track) => {
-            let [d_f, d_s, d_u] = dots(h, x, a, b.wrapping_add(0x18c));
-            h.put_f32(l(0x3c), d_f);
-            h.put_f32(l(0x40), d_s);
-            h.put_f32(l(0x44), d_u);
-            // `11df30` keeps `edx` (the track), which retail reads after it.
-            let c = GuestCall::new(VECTOR_ANGLES).eax(l(0x2c)).ecx(l(0x3c)).edx(track).ebx(0).esi(*esi).edi(*edi);
-            h.call("unit pose look angles 11df30", c).await;
-            let flags = h.read_u8(u);
-            h.write_u8(u, flags | 0x40);
-            let dyaw = x.sub(h.f32_at(l(0x2c)), h.f32_at(l(0x34)));
-            h.put_f32(l(0x2c), dyaw);
-            let dpitch = x.sub(h.f32_at(l(0x30)), h.f32_at(l(0x38)));
-            h.put_f32(l(0x30), dpitch);
+            let [d_f, d_s, d_u] = dots(h, x, a, kind_part(b).wrapping_add(UnitPart::LOOK.offset));
+            h.set_field(a, Frame::DOT_FORWARD, d_f);
+            h.set_field(a, Frame::DOT_SIDE, d_s);
+            h.set_field(a, Frame::DOT_UP, d_u);
+            // `11df30 (eax A+2c, ecx A+3c)`, in Rust.
+            let [yaw, pitch] = euler_angles2d_from_vector3d([d_f, d_s, d_u]);
+            h.set_field(a, Frame::LOOK_YAW, yaw);
+            h.set_field(a, Frame::LOOK_PITCH, pitch);
+            let flags = h.field(u, Pose::FLAGS);
+            h.set_field(u, Pose::FLAGS, flags | 0x40);
+            let dyaw = x.sub(h.field(a, Frame::LOOK_YAW), f32::from_bits(h.field(a, Frame::YAW)));
+            h.set_field(a, Frame::LOOK_YAW, dyaw);
+            let dpitch = x.sub(h.field(a, Frame::LOOK_PITCH), f32::from_bits(h.field(a, Frame::PITCH)));
+            h.set_field(a, Frame::LOOK_PITCH, dpitch);
             extents(h, x, track, u.wrapping_add(0x10));
-            let c = GuestCall::new(UNIT_TRACK_GATE).eax(unit).ebx(0).esi(*esi).edi(*edi).args([5]);
-            let bl = h.call("unit pose look gate 111590", c).await.eax as u8;
+            let bl = track_gate(h, a, unit, 5).await;
             *ebx = u32::from(bl);
-            h.write_u8(l(0x12), bl);
-            if h.read_u8(u.wrapping_add(0x8d)) != 0 {
-                let c = GuestCall::new(STATE_WEIGHT).eax(u.wrapping_add(0x8c)).ebx(*ebx).esi(*esi).edi(*edi);
-                let w = h.call("unit pose look weight 1d9370", c).await.xmm0 as u32;
-                h.write_u32(l(0x20), w);
-                let w = f32::from_bits(w);
+            h.set_field(a, Frame::GATE, bl);
+            if h.field(u, Pose::LOOK_LIVE) != 0 {
+                // `1d9370`, in Rust.
+                let w = ratio_at(&*h, u.wrapping_add(Pose::LOOK_STATE.offset));
+                h.set_field(a, Frame::LOOK_WEIGHT, w.to_bits());
                 if x.above(w, small) {
                     let mut f = X87::new();
                     let settled = !x.above(h.f32_at(FULL), w)
-                        && f.small_above_abs(h.read_u32(l(0x2c)), h.read_u32(SMALL))
-                        && f.small_above_abs(h.read_u32(l(0x30)), h.read_u32(SMALL));
+                        && f.small_above_abs(h.field(a, Frame::LOOK_YAW).to_bits(), h.read_u32(SMALL))
+                        && f.small_above_abs(h.field(a, Frame::LOOK_PITCH).to_bits(), h.read_u32(SMALL));
                     if !settled {
-                        let (w, dp, dy) = (h.read_u32(l(0x20)), h.read_u32(l(0x30)), h.read_u32(l(0x2c)));
+                        let (w, dp, dy) = (
+                            h.field(a, Frame::LOOK_WEIGHT),
+                            h.field(a, Frame::LOOK_PITCH).to_bits(),
+                            h.field(a, Frame::LOOK_YAW).to_bits(),
+                        );
                         let c = GuestCall::new(CHANNEL_AIM)
                             .eax(dp)
                             .ecx(dy)
@@ -663,18 +875,18 @@ async fn aim_and_look<H: Callout>(
         }
     };
     // `112c3f`: the look state's step.
-    let bl = h.read_u8(l(0x12));
+    let bl = h.field(a, Frame::GATE);
     *ebx = (*ebx & !0xff) | u32::from(bl);
-    h.write_u32(l(0x2c), rate);
-    let c = GuestCall::new(STATE_STEP).ecx(u.wrapping_add(0x8c)).edx(rate).ebx(*ebx).esi(*esi).edi(*edi).args([rate]);
-    h.call("unit pose look step 1d9240", c).await;
+    h.set_field(a, Frame::LOOK_RATE, rate);
+    // `1d9240`, in Rust.
+    set_status_at(h, u.wrapping_add(Pose::LOOK_STATE.offset), f32::from_bits(rate), bl != 0);
     *ebx = NONE;
 }
 
 /// `112070`'s aim blend (`1127cb` to `1129b5`): with the blend state
-/// (`U+90`) live, the two aim channels at `A+a4` and `A+c4` set from the
-/// tracks and evaluated by `1c7100` at the yaw and pitch, weighted by the
-/// states' weights.
+/// (`U+90`) live, the two aim channels in the frame set from the tracks and
+/// evaluated by `1c7100` at the yaw and pitch, weighted by the states'
+/// weights.
 #[allow(clippy::too_many_arguments)]
 async fn aim_blend<H: Callout>(
     h: &mut H,
@@ -687,54 +899,54 @@ async fn aim_blend<H: Callout>(
     ebx: &mut u32,
     small: f32,
 ) {
-    let l = move |o: u32| a.wrapping_add(o);
     let [s0, s1, s2] = s;
-    if h.read_u8(u.wrapping_add(0x91)) == 0 {
+    let channel_a = a.wrapping_add(Frame::BLEND_CHANNEL_A.offset);
+    let channel_b = a.wrapping_add(Frame::BLEND_CHANNEL_B.offset);
+    if h.field(u, Pose::AIM_LIVE) == 0 {
         return;
     }
-    let c = GuestCall::new(STATE_WEIGHT).eax(u.wrapping_add(0x90)).ebx(*ebx).esi(*esi).edi(*edi);
-    let wa = h.call("unit pose blend weight 1d9370", c).await.xmm0 as u32;
-    h.write_u32(l(0x1c), wa);
-    let c = GuestCall::new(STATE_WEIGHT).eax(u.wrapping_add(0x88)).ebx(*ebx).esi(*esi).edi(*edi);
-    let wb = h.call("unit pose blend weight 1d9370", c).await.xmm0 as u32;
-    h.write_u32(l(0x20), wb);
-    for at in [0xa4, 0xc4] {
-        let c = GuestCall::new(CHANNEL_INIT).ecx(l(at)).ebx(*ebx).esi(*esi).edi(*edi);
-        h.call("unit pose blend channel init 1c62f0", c).await;
-    }
+    // `1d9370` twice and `1c62f0` twice, in Rust.
+    let wa = ratio_at(&*h, u.wrapping_add(Pose::AIM_STATE.offset));
+    h.set_field(a, Frame::BLEND_A_WEIGHT, wa);
+    let wb = ratio_at(&*h, u.wrapping_add(Pose::BLEND_STATE_B.offset));
+    h.set_field(a, Frame::BLEND_B_WEIGHT, wb);
+    reset_channel(h, channel_a);
+    reset_channel(h, channel_b);
     *ebx = 0;
-    let fc = h.read_u32(l(0x24));
-    let c = GuestCall::new(CHANNEL_SET).eax(h.read_u32(l(0x18))).ecx(l(0xa4)).ebx(0).esi(*esi).edi(*edi).args([l(0xa4), fc]);
+    let fc = h.field(a, Frame::TRACK_A);
+    let block = h.field(a, Frame::BLOCK);
+    let c = GuestCall::new(CHANNEL_SET).eax(block).ecx(channel_a).ebx(0).esi(*esi).edi(*edi).args([channel_a, fc]);
     h.call("unit pose blend channel 1cb490", c).await;
-    let b = h.read_u32(l(0x14));
-    let c = GuestCall::new(CHANNEL_SET).eax(h.read_u32(l(0x18))).edx(b).ebx(0).esi(*esi).edi(*edi).args([l(0xc4), b]);
+    let b = h.field(a, Frame::TRACK_B);
+    let block = h.field(a, Frame::BLOCK);
+    let c = GuestCall::new(CHANNEL_SET).eax(block).edx(b).ebx(0).esi(*esi).edi(*edi).args([channel_b, b]);
     h.call("unit pose blend channel 1cb490", c).await;
-    let wa = h.f32_at(l(0x1c));
+    let wa = h.field(a, Frame::BLEND_A_WEIGHT);
     if !x.above(wa, small) {
         return;
     }
-    let skip_unsettled = |h: &H| h.read_u8(l(0x13)) != 0;
+    let skip_unsettled = |h: &H| h.field(a, Frame::SETTLED) != 0;
     match (*esi != 0, *edi != 0) {
         (true, true) => {
             let one = h.f32_at(ONE);
-            let wb = h.f32_at(l(0x20));
-            let (yaw, pitch) = (h.read_u32(l(0x34)), h.read_u32(l(0x38)));
+            let wb = h.field(a, Frame::BLEND_B_WEIGHT);
+            let (yaw, pitch) = (h.field(a, Frame::YAW), h.field(a, Frame::PITCH));
             *edi = yaw;
             *ebx = pitch;
             let w0 = x.sub(one, wb);
             let w0 = x.mul(w0, wa);
             let w0_small = x.above(small, w0);
             let w1 = x.mul(wb, wa);
-            h.put_f32(l(0x24), w0);
-            h.put_f32(l(0x14), w1);
+            h.set_field(a, Frame::BLEND_FIRST, w0);
+            h.set_field(a, Frame::BLEND_SECOND, w1);
             // Whether the first channel runs, then whether the second does.
             let second = if w0_small {
-                h.put_f32(l(0x14), one);
+                h.set_field(a, Frame::BLEND_SECOND, one);
                 true
             } else {
                 let first = if x.above(small, w1) {
-                    h.put_f32(l(0x24), one);
-                    h.put_f32(l(0x14), 0.0);
+                    h.set_field(a, Frame::BLEND_FIRST, one);
+                    h.set_field(a, Frame::BLEND_SECOND, 0.0);
                     !skip_unsettled(h)
                 } else if !x.above(w0, small) {
                     false
@@ -742,8 +954,8 @@ async fn aim_blend<H: Callout>(
                     x.above(h.f32_at(FULL), w0) || !skip_unsettled(h)
                 };
                 if first {
-                    let w = h.read_u32(l(0x24));
-                    *esi = l(0xa4);
+                    let w = h.field(a, Frame::BLEND_FIRST_BITS);
+                    *esi = channel_a;
                     let c = GuestCall::new(CHANNEL_AIM)
                         .eax(s0)
                         .ecx(w)
@@ -754,11 +966,11 @@ async fn aim_blend<H: Callout>(
                         .args([yaw, pitch, w, s0, s1, s2]);
                     h.call("unit pose aim blend 1c7100", c).await;
                 }
-                x.above(h.f32_at(l(0x14)), small)
+                x.above(h.field(a, Frame::BLEND_SECOND), small)
             };
             if second {
-                let w = h.read_u32(l(0x14));
-                *esi = l(0xc4);
+                let w = h.field(a, Frame::BLEND_SECOND).to_bits();
+                *esi = channel_b;
                 let c = GuestCall::new(CHANNEL_AIM)
                     .eax(s1)
                     .ecx(s0)
@@ -772,24 +984,23 @@ async fn aim_blend<H: Callout>(
         }
         (true, false) => {
             if x.above(h.f32_at(FULL), wa) || !skip_unsettled(h) {
-                aim_one(h, a, l(0xa4), s, *ebx, *edi).await;
-                *esi = l(0xa4);
+                aim_one(h, a, channel_a, s, *ebx, *edi).await;
+                *esi = channel_a;
             }
         }
         (false, true) => {
-            aim_one(h, a, l(0xc4), s, *ebx, *edi).await;
-            *esi = l(0xc4);
+            aim_one(h, a, channel_b, s, *ebx, *edi).await;
+            *esi = channel_b;
         }
         (false, false) => {}
     }
 }
 
 /// One aim channel at `at` evaluated by `1c7100` at the yaw and pitch,
-/// weighted by the blend state's weight (`A+1c`).
+/// weighted by the first blend state's weight.
 async fn aim_one<H: Callout>(h: &mut H, a: u32, at: u32, s: [u32; 3], ebx: u32, edi: u32) {
-    let l = move |o: u32| a.wrapping_add(o);
     let [s0, s1, s2] = s;
-    let (w, pitch, yaw) = (h.read_u32(l(0x1c)), h.read_u32(l(0x38)), h.read_u32(l(0x34)));
+    let (w, pitch, yaw) = (h.field(a, Frame::BLEND_A), h.field(a, Frame::PITCH), h.field(a, Frame::YAW));
     let c = GuestCall::new(CHANNEL_AIM)
         .eax(w)
         .ecx(pitch)
@@ -801,36 +1012,34 @@ async fn aim_one<H: Callout>(h: &mut H, a: u32, at: u32, s: [u32; 3], ebx: u32, 
     h.call("unit pose aim 1c7100", c).await;
 }
 
-/// `112070`'s last part (`112c5e`): the seat overlays. A unit whose body
-/// `+212` is none, or whose `+213` is none, sets the seat channel `U+10c`
-/// through `1cb410` (flag `400` when the seat state `U+80` is live and
-/// below `[45dbdc]`); any other binds `U+10c` and `U+110` through
-/// `1c6470`. Each evaluated by `1c6f60` into the scratch channel.
+/// `112070`'s last part (`112c5e`): the seat overlays. A unit with no
+/// weapon, or no left weapon, sets the seat channel `U+10c` through
+/// `1cb410` (flag `400` when the seat state `U+80` is live and below
+/// `[45dbdc]`); any other binds `U+10c` and `U+110` through `1c6470`. Each
+/// evaluated by `1c6f60` into the scratch channel.
 async fn seat_overlays<H: Callout>(h: &mut H, a: u32, u: u32, s: [u32; 3], esi: u32, edi: u32) {
-    let l = move |o: u32| a.wrapping_add(o);
     let [s0, s1, s2] = s;
-    let channel = l(0x48);
-    let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
-    let body = h.read_u32(data.wrapping_add(h.read_u32(l(0x6c))).wrapping_add(8));
-    let block = h.read_u32(l(0x18));
-    if h.read_u8(body.wrapping_add(0x212)) == 0xff || h.read_u8(body.wrapping_add(0x213)) == 0xff {
-        if h.read_u16(u.wrapping_add(0x10e)) == 0xffff {
+    let channel = a.wrapping_add(Frame::CHANNEL.offset);
+    let body = slot_body(h, h.field(a, Frame::SCALED));
+    let block = h.field(a, Frame::BLOCK);
+    if h.field(kind_part(body), UnitPart::WEAPON_INDEX) == -1 || h.field(kind_part(body), UnitPart::LEFT_WEAPON_INDEX) == -1 {
+        if h.field(u, Pose::SEAT_A_INDEX) == 0xffff {
             return;
         }
         let mut esi = 0;
-        if h.read_u8(u.wrapping_add(0x81)) != 0 {
-            let c = GuestCall::new(STATE_WEIGHT).eax(u.wrapping_add(0x80)).ebx(NONE).esi(0).edi(edi);
-            let w = f32::from_bits(h.call("unit pose seat weight 1d9370", c).await.xmm0 as u32);
+        if h.field(u, Pose::SEAT_LIVE) != 0 {
+            // `1d9370`, in Rust.
+            let w = ratio_at(&*h, u.wrapping_add(Pose::SEAT_STATE.offset));
             if Sse::new().above(h.f32_at(SMALL), w) {
                 esi = 0x400;
             }
         }
-        if h.read_u32(h.read_u32(l(0x18)).wrapping_add(0x68)) == NONE {
+        if h.field(h.field(a, Frame::BLOCK), AnimationBlock::STATE) == NONE {
             return;
         }
-        let handle = h.read_u32(u.wrapping_add(0x10c));
+        let handle = h.field(u, Pose::SEAT_A);
         let c = GuestCall::new(CHANNEL_SET_FLAGS)
-            .eax(h.read_u32(l(0x18)))
+            .eax(h.field(a, Frame::BLOCK))
             .ecx(channel)
             .ebx(esi)
             .esi(esi)
@@ -849,15 +1058,18 @@ async fn seat_overlays<H: Callout>(h: &mut H, a: u32, u: u32, s: [u32; 3], esi: 
         }
         return;
     }
-    for (word, handle, mask, regs) in [(0x10eu32, 0x10cu32, 0x400u32, (s2, s1, s0)), (0x112, 0x110, 0x800, (s0, s2, s1))] {
-        if h.read_u16(u.wrapping_add(word)) == 0xffff {
+    for (word, handle, mask, regs) in [
+        (Pose::SEAT_A_INDEX, Pose::SEAT_A, 0x400u32, (s2, s1, s0)),
+        (Pose::SEAT_B_INDEX, Pose::SEAT_B, 0x800, (s0, s2, s1)),
+    ] {
+        if h.field(u, word) == 0xffff {
             continue;
         }
-        let graph = h.read_u32(block.wrapping_add(0x68));
+        let graph = h.field(block, AnimationBlock::STATE);
         if graph == NONE {
             continue;
         }
-        let handle = h.read_u32(u.wrapping_add(handle));
+        let handle = h.field(u, handle);
         let c = GuestCall::new(CHANNEL_BIND)
             .eax(channel)
             .ecx(graph)
@@ -887,10 +1099,10 @@ async fn seat_overlays<H: Callout>(h: &mut H, a: u32, u: u32, s: [u32; 3], esi: 
 /// parent's body from its slot, through the objects' data it loaded on
 /// entry, not from `badc0`.
 pub async fn unit_after_root<H: SlotHost>(h: &mut H, unit: u32, matrix: u32) {
-    let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
-    let body = h.read_u32(data.wrapping_add((unit & 0xffff).wrapping_mul(12)).wrapping_add(8));
-    let part = h.read_u16(body.wrapping_add(0x33e)) as i16 as i32 as u32;
-    let parent = h.read_u32(part.wrapping_add(body).wrapping_add(0x28));
+    let data = header_data(h);
+    let body = h.field(header_address(data, unit), ObjectHeader::BODY);
+    let part = h.field(kind_part(body), UnitPart::CHANNELS_OFFSET) as i32 as u32;
+    let parent = h.field(part.wrapping_add(body), Pose::PARENT);
     if parent == NONE {
         return;
     }
@@ -898,8 +1110,7 @@ pub async fn unit_after_root<H: SlotHost>(h: &mut H, unit: u32, matrix: u32) {
     if found == 0 {
         return;
     }
-    let parent_body = h.read_u32(data.wrapping_add((parent & 0xffff).wrapping_mul(12)).wrapping_add(8));
-    let node = h.read_u16(parent_body.wrapping_add(0x116)) as i16 as i32 as u32;
+    let parent_body = h.field(header_address(data, parent), ObjectHeader::BODY);
+    let node = h.field(parent_body, ObjectCore::NODES_OFFSET) as i32 as u32;
     h.compose(node.wrapping_add(parent_body), matrix);
 }
-

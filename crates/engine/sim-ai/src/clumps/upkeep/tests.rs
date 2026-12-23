@@ -198,7 +198,7 @@ fn the_weight_of_an_actor_falls_with_distance() {
 }
 
 #[test]
-fn the_candidate_order_is_the_larger_score_then_the_one_with_a_prop_last() {
+fn the_candidate_order_is_the_larger_score_then_the_one_with_a_prop_first() {
     let a = [0, 0, 5, NONE];
     let b = [0, 0, 3, NONE];
     assert_eq!((f269da0(&a, &b), f269da0(&b, &a)), (-1, 1));
@@ -217,6 +217,12 @@ fn the_runtime_sort_orders_candidates_by_score() {
     crt_qsort(&mut v, &|a, b| f269da0(a, b));
     let scores: Vec<i16> = v.iter().map(|e| e[2] as i16).collect();
     assert!(scores.windows(2).all(|p| p[0] >= p[1]), "{scores:?}");
+    // The comparator returns +1 even for two identical scores without props.
+    // The clump budget can cut a group of tied candidates in two.
+    assert_eq!(
+        v.iter().map(|e| e[1]).collect::<Vec<_>>(),
+        [14, 25, 3, 28, 17, 6, 20, 9, 23, 1, 12, 26, 4, 15, 29, 18, 7, 21, 10, 13, 24, 2, 16, 27, 5, 19, 8, 0, 11, 22]
+    );
 }
 
 #[test]

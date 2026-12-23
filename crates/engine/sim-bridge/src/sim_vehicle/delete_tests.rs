@@ -9,7 +9,7 @@ use super::physics_tests::{regs, world};
 use super::*;
 use crate::lifted_diff::{Case, Stub, check_masked};
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
-use sim_objects::object_delete::addr as a;
+use sim_objects::object_delete::callee as a;
 
 const DATA_PTR: u32 = 0x0064_0100;
 const BODY: u32 = 0x0064_1000;

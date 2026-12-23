@@ -140,22 +140,22 @@ fn weapon_names(image: &Image) -> Vec<u32> {
     use weapon::name::*;
     let step = |at: u32| (image_u32(image, at) & 0xff) as u8 as i8 as i32 as u32;
     let mut v: Vec<u32> = ALL.iter().map(|&at| image_u32(image, at)).collect();
-    let a = image_u32(image, FFAFE);
-    v.push(a.wrapping_add(step(STEP_FFB0A)));
-    let b = image_u32(image, FFB37);
-    let b2 = b.wrapping_add(step(STEP_FFB3F));
-    v.push(b2);
-    v.push(b2.wrapping_add(image_u32(image, FFB43)));
+    let primary = image_u32(image, PRIMARY_RATE_OF_FIRE);
+    v.push(primary.wrapping_add(step(PRIMARY_TRIGGER_DOWN_STEP)));
+    let secondary = image_u32(image, SECONDARY_RATE_OF_FIRE);
+    let trigger = secondary.wrapping_add(step(SECONDARY_TRIGGER_DOWN_STEP));
+    v.push(trigger);
+    v.push(trigger.wrapping_add(image_u32(image, PRIMARY_AMMUNITION_ONES_STEP)));
     v
 }
 
 fn weapon_world(image: &Image, rng: &mut Rng) -> Writes {
-    use weapon::{addr, name};
+    use weapon::{global as addr, name};
     let mut w = world(rng);
     for at in name::ALL {
         copy(&mut w, image, at);
     }
-    for at in [name::STEP_FFB0A, name::STEP_FFB3F] {
+    for at in [name::PRIMARY_TRIGGER_DOWN_STEP, name::SECONDARY_TRIGGER_DOWN_STEP] {
         let i = (at - image.ram.base) as usize;
         w.push((at, vec![image.ram.bytes[i]]));
     }
@@ -194,7 +194,7 @@ fn weapon_world(image: &Image, rng: &mut Rng) -> Writes {
         let r = MAGAZINES + 0x5c * m;
         w.push((r + 0x0a, (rng.pick(&[0, 30, 0xfff0]) as u16).to_le_bytes().to_vec()));
     }
-    put(&mut w, addr::GLOBAL_4DE2F4, GLOBAL_BLOCK);
+    put(&mut w, addr::MAXIMUM_OFF, GLOBAL_BLOCK);
     w.push((GLOBAL_BLOCK + 0x82, vec![rng.pick(&[0, 0, 1]) as u8]));
     put(&mut w, addr::GAME_GLOBALS, GAME_BLOCK);
     put(&mut w, GAME_BLOCK + 8, rng.pick(&[1, 2, 2]));
@@ -214,10 +214,10 @@ fn the_typed_weapon_import_matches_ff5f0() {
         let name = pick_name(&mut rng, &names);
         let mp = [0.0f32, -0.0, 0.5, 1.0, 2.0, f32::NAN][(rng.next() % 6) as usize];
         let stubs = [
-            Stub { xmm0: f(rng.float()), ..Stub::new(weapon::call::TRIGGER_VALUE, 1, 4, rng.next()) },
-            Stub::new(weapon::call::FLAG_10CF50, 0, 0, rng.pick(&[0, 1, 0x100, 0xffff_ff01])),
-            Stub::new(weapon::call::MP_GATE, 0, 0, rng.pick(&[0, 1, 0x200])),
-            Stub { xmm0: f(mp), ..Stub::new(weapon::call::MP_VALUE, 1, 4, rng.next()) },
+            Stub { xmm0: f(rng.float()), ..Stub::new(weapon::callee::TRIGGER_VALUE, 1, 4, rng.next()) },
+            Stub::new(weapon::callee::HELD_TEST, 0, 0, rng.pick(&[0, 1, 0x100, 0xffff_ff01])),
+            Stub::new(weapon::callee::MP_GATE, 0, 0, rng.pick(&[0, 1, 0x200])),
+            Stub { xmm0: f(mp), ..Stub::new(weapon::callee::MP_VALUE, 1, 4, rng.next()) },
         ];
         let what = format!("ff5f0 seed {seed} name {name:#x}");
         if !run(&what, points::WEAPON_FUNCTION_IMPORT.base, &writes, name, &stubs, weapon::FRAME_BYTES, &weapon_fn) {

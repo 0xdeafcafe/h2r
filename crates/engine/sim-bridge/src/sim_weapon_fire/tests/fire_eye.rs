@@ -5,10 +5,9 @@
 use super::*;
 use crate::lifted_diff::STACK;
 use sim_objects::damage::guest::{ONE, ZERO};
-use sim_objects::weapon_fire::eye::{
-    BACK_OFF, CHILD_POSITION, CROSS, CROUCH_FORCED, DEFAULT_MARKER, EYE_SHIFT, FRAME, HIT_SCALE, MARKER, NORMALIZE, PULL,
-    QUERY,
-};
+use sim_objects::weapon_fire::eye::callee::{CHILD_POSITION, CROSS, CROUCH_FORCED, EYE_SHIFT, MARKER, NORMALIZE, QUERY};
+use sim_objects::weapon_fire::eye::global::{BACK_OFF, HIT_SCALE, PULL};
+use sim_objects::weapon_fire::eye::{DEFAULT_MARKER, FRAME};
 
 const OUT: u32 = 0x0062_2000;
 const TABLE: u32 = 0x0062_3000;
@@ -140,7 +139,7 @@ fn biped_matches() {
                     putf(&mut w, BACK_OFF, 0.0625);
                     putf(&mut w, S + 0x48, 0.25);
                     let stubs = [
-                        Stub { effect: Some((OUT + 8, 0x4010_0000)), ..Stub::new(addr::WORLD_POSITION, 0, 0, 0) },
+                        Stub { effect: Some((OUT + 8, 0x4010_0000)), ..Stub::new(callee::WORLD_POSITION, 0, 0, 0) },
                         Stub::new(CROUCH_FORCED, 0, 0, forced),
                         Stub { effect: Some((S + 0x28, 0x3f00_0000)), ..Stub::new(CROSS, 0, 0, 0) },
                         Stub { effect: Some((S + 0x10, (0.7f32 + delta).to_bits())), ..Stub::new(EYE_SHIFT, 3, 12, 0) },

@@ -40,10 +40,15 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 use sim_core::det::Fp;
+use sim_tags::generated::layout::Obje;
 
 use super::addr::*;
-use super::{NONE, sx16};
+use super::NONE;
+use super::node_matrices::{Model, Skeleton};
 use crate::callout::Callout;
+use crate::fields::Fields;
+use crate::kinds::biped::tail;
+use crate::object_core::ObjectCore;
 
 /// The bytes `sub esp` reserves below the aligned `ebp`.
 const LOCALS: u32 = 0x184;
@@ -65,7 +70,6 @@ pub struct In {
 /// `1d3920`, entered at `entry` (the return address). `eax` at its return.
 pub async fn component_nodes<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
     let s = frame(entry);
-    let l = move |o: u32| s.wrapping_add(o);
     let aligned = s.wrapping_add(12);
     h.write_u32(entry.wrapping_sub(4), r.saved[0]);
     for (i, &v) in r.saved[1..].iter().enumerate() {
@@ -75,64 +79,64 @@ pub async fn component_nodes<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
     let record = h.read_u32(entry.wrapping_add(4));
     let mask = h.read_u32(entry.wrapping_add(8));
     let scale = h.read_u32(entry.wrapping_add(0xc));
-    let flags = h.read_u32(record.wrapping_add(4)) >> 9;
+    let flags = h.field(record, Component::FLAGS) >> 9;
     if flags & 1 != 0 {
         return flags;
     }
-    let bodies = h.read_u32(record.wrapping_add(0x74));
+    let bodies = h.field(record, Component::RIGID_COUNT);
     if bodies as i32 <= 0 {
         return bodies;
     }
-    let body = h.body(Datum(h.read_u32(record.wrapping_add(8))));
+    let body = h.body(h.field(record, Component::OBJECT));
     let definition = h.definition(h.read_u32(body));
-    let model = h.definition(h.read_u32(definition.wrapping_add(0x38)));
-    let tree = h.definition(h.read_u32(model.wrapping_add(0x24)));
-    let skeleton = h.definition(h.read_u32(model.wrapping_add(4)));
+    let model = h.definition(h.field(definition, Obje::MODEL).0);
+    let tree = h.definition(h.field(model, Model::TREE));
+    let skeleton = h.definition(h.field(model, Model::SKELETON));
     for k in 0..8 {
-        h.write_u32(l(LOCAL_MASK + 4 * k), 0);
+        h.write_u32(Frame::LOCAL_MASK.at(s).wrapping_add(4 * k), 0);
     }
     let (mut count, mut orientations) = (0, 0);
-    if h.read_u16(body.wrapping_add(0x112)) != 0xffff {
-        count = sx16(h.read_u16(body.wrapping_add(0x110))) >> 5;
-        orientations = sx16(h.read_u16(body.wrapping_add(0x112))).wrapping_add(body);
+    if h.field(body, tail::NODE_WORD) != 0xffff {
+        count = sx16(h.field(body, tail::ORIENTATION_BYTES)) >> 5;
+        orientations = sx16(h.field(body, tail::NODE_WORD)).wrapping_add(body);
     }
-    if h.read_u32(record.wrapping_add(0x74)) as i32 <= 0 {
+    if h.field(record, Component::RIGID_COUNT) as i32 <= 0 {
         return orientations;
     }
     let mut posed = false;
     let (mut j, mut off) = (0u32, 0u32);
     loop {
-        let rigid = h.read_u32(record.wrapping_add(0x70)).wrapping_add(off);
-        let first = sx8(h.read_u8(h.read_u32(rigid.wrapping_add(0x48))));
-        let root = first.wrapping_mul(0x90).wrapping_add(h.read_u32(tree.wrapping_add(0x3c)));
-        if h.read_u32(rigid.wrapping_add(0x4c)) as i32 > 0 {
+        let rigid = h.field(record, Component::RIGIDS).wrapping_add(off);
+        let first = sx8(h.read_u8(h.field(rigid, Rigid::NODE_LIST)));
+        let root = first.wrapping_mul(TreeNode::SIZE).wrapping_add(h.field(tree, NodeTree::NODES));
+        if h.field(rigid, Rigid::NODE_COUNT) as i32 > 0 {
             let mut i = 0u32;
             loop {
-                let rigids = h.read_u32(record.wrapping_add(0x70));
+                let rigids = h.field(record, Component::RIGIDS);
                 let rigid = rigids.wrapping_add(off);
-                let nodes = h.read_u32(tree.wrapping_add(0x3c));
-                let at = sx8(h.read_u8(h.read_u32(rigid.wrapping_add(0x48)).wrapping_add(i)));
-                let node = at.wrapping_mul(0x90).wrapping_add(nodes);
+                let nodes = h.field(tree, NodeTree::NODES);
+                let at = sx8(h.read_u8(h.field(rigid, Rigid::NODE_LIST).wrapping_add(i)));
+                let node = at.wrapping_mul(TreeNode::SIZE).wrapping_add(nodes);
                 if let Some(parent) = pose_node(h, Node { record, mask, scale, tree, rigids, rigid, nodes, node, root, j, i, s, mxcsr: r.mxcsr }).await {
-                    set_bit(h, mask, sx16(h.read_u16(node)));
+                    set_bit(h, mask, sx16(h.field(node, TreeNode::NODE)));
                     posed = true;
-                    set_bit(h, l(LOCAL_MASK), sx16(h.read_u16(node)));
+                    set_bit(h, Frame::LOCAL_MASK.at(s), sx16(h.field(node, TreeNode::NODE)));
                     let mut p = parent;
                     while p != NONE {
-                        set_bit(h, l(LOCAL_MASK), p);
-                        p = sx16(h.read_u16(h.read_u32(tree.wrapping_add(0xcc)).wrapping_add(p.wrapping_mul(12)).wrapping_add(6)));
+                        set_bit(h, Frame::LOCAL_MASK.at(s), p);
+                        p = sx16(h.field(h.field(tree, NodeTree::LINKS).wrapping_add(p.wrapping_mul(Link::SIZE)), Link::PARENT) as u16);
                     }
                 }
                 i = i.wrapping_add(1);
-                let n = h.read_u32(h.read_u32(record.wrapping_add(0x70)).wrapping_add(off).wrapping_add(0x4c));
+                let n = h.field(h.field(record, Component::RIGIDS).wrapping_add(off), Rigid::NODE_COUNT);
                 if i as i32 >= n as i32 {
                     break;
                 }
             }
         }
         j = j.wrapping_add(1);
-        off = off.wrapping_add(0x60);
-        if j as i32 >= h.read_u32(record.wrapping_add(0x74)) as i32 {
+        off = off.wrapping_add(Rigid::SIZE);
+        if j as i32 >= h.field(record, Component::RIGID_COUNT) as i32 {
             break;
         }
     }
@@ -140,24 +144,102 @@ pub async fn component_nodes<H: Callout>(h: &mut H, entry: u32, r: In) -> u32 {
     if !posed {
         return eax;
     }
-    if h.read_u32(skeleton.wrapping_add(0x48)) as i32 <= 0 {
+    if h.field(skeleton, Skeleton::NODE_COUNT) as i32 <= 0 {
         return skeleton;
     }
     let c = GuestCall::new(NODE_TREE)
-        .eax(l(LOCAL_MASK))
+        .eax(Frame::LOCAL_MASK.at(s))
         .ecx(record)
         .edx(orientations)
         .ebx(record)
         .edi(tree)
-        .args([0, mask, l(LOCAL_MASK), orientations, count]);
+        .args([0, mask, Frame::LOCAL_MASK.at(s), orientations, count]);
     h.call("component nodes: node tree 1d3d20", c).await.eax
 }
 
-/// The local mask's offset in the frame.
-pub const LOCAL_MASK: u32 = 0x3c;
-/// The local matrix's offset in the frame, and the `+34` call's buffer.
-pub const LOCAL_MATRIX: u32 = 0x5c;
-const BUFFER: u32 = 0x90;
+guest_layout::layout! {
+    /// `1d3920`'s frame at `S`.
+    pub struct Frame: 0xc0 {
+        /// The posed nodes and their ancestors, one bit per node.
+        LOCAL_MASK local_mask @ 0x3c: [u32; 8],
+        /// The rigid body's local matrix: the scale 1.0, then four rows of three.
+        LOCAL_MATRIX local_matrix @ 0x5c: u32,
+        /// The buffer the shape's `+34` call fills.
+        BUFFER buffer @ 0x90: [u32; 12],
+    }
+}
+
+guest_layout::layout! {
+    /// A physics component record.
+    pub struct Component: 0x78 {
+        /// Flags; bit 9 stops the nodes.
+        FLAGS flags @ 0x04: u32,
+        /// The object the component moves.
+        OBJECT object @ 0x08: Datum,
+        /// The rigid bodies ([`Rigid`]).
+        RIGIDS rigids @ 0x70: u32,
+        /// How many rigid bodies there are.
+        RIGID_COUNT rigid_count @ 0x74: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A rigid body of a component.
+    pub struct Rigid: 0x60 {
+        /// The shape holder ([`ShapeHolder`]).
+        SHAPES shapes @ 0x40: u32,
+        /// The bytes naming its nodes of the tree.
+        NODE_LIST node_list @ 0x48: u32,
+        /// How many nodes it has.
+        NODE_COUNT node_count @ 0x4c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A rigid body's shape holder.
+    pub struct ShapeHolder: 0x40 {
+        /// The transforms object whose `+34` call answers a node's matrix.
+        TRANSFORMS transforms @ 0x0c: u32,
+        /// The shape, which has virtual calls.
+        SHAPE shape @ 0x3c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// The model's node tree.
+    pub struct NodeTree: 0xd0 {
+        /// The node records ([`TreeNode`]).
+        NODES nodes @ 0x3c: u32,
+        /// The links ([`Link`]), a parent index each.
+        LINKS links @ 0xcc: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A node record of the tree.
+    pub struct TreeNode: 0x90 {
+        /// The node, `ffff` when unnamed.
+        NODE node @ 0x00: u16,
+    }
+}
+
+guest_layout::layout! {
+    /// A link of the tree.
+    pub struct Link: 12 {
+        /// The parent node's index, signed; none is -1.
+        /// The next sibling, signed; none is -1.
+        NEXT next @ 0x08: i16,
+        /// The first child, signed; none is -1.
+        CHILD child @ 0x0a: i16,
+        PARENT parent @ 0x06: i16,
+    }
+}
+/// A shape's virtual call that answers its type (6 is skipped).
+const SHAPE_TYPE_SLOT: u32 = 0x18;
+/// A transforms object's virtual call that answers a node's transform.
+const TRANSFORM_SLOT: u32 = 0x34;
+/// A node matrix's `+30` float, which gains the scale.
+const MATRIX_Z: u32 = 0x30;
 /// `[45dbc0]`: 1.0.
 const ONE: u32 = 0x0045_dbc0;
 
@@ -184,13 +266,12 @@ struct Node {
 /// `1d3a73`..`1d3c22` for one node: `None` when it is skipped, else its
 /// parent index (none -1) once its matrix is written.
 async fn pose_node<H: Callout>(h: &mut H, n: Node) -> Option<u32> {
-    let l = move |o: u32| n.s.wrapping_add(o);
-    if h.read_u16(n.node) == 0xffff {
+    if h.field(n.node, TreeNode::NODE) == 0xffff {
         return None;
     }
-    let shape = h.read_u32(h.read_u32(n.rigid.wrapping_add(0x40)).wrapping_add(0x3c));
+    let shape = h.field(h.field(n.rigid, Rigid::SHAPES), ShapeHolder::SHAPE);
     let table = h.read_u32(shape);
-    let target = h.read_u32(table.wrapping_add(0x18));
+    let target = h.read_u32(table.wrapping_add(SHAPE_TYPE_SLOT));
     let c = GuestCall::new(target).eax(n.rigids).ecx(shape).edx(table).ebx(n.node).esi(n.nodes).edi(n.tree);
     if h.call("component nodes: shape type +18", c).await.eax == 6 {
         return None;
@@ -201,50 +282,50 @@ async fn pose_node<H: Callout>(h: &mut H, n: Node) -> Option<u32> {
         return None;
     }
     // Under the rigid body's first node, only that node itself.
-    let root = sx16(h.read_u16(n.root));
-    let links = h.read_u32(n.tree.wrapping_add(0xcc));
+    let root = sx16(h.field(n.root, TreeNode::NODE));
+    let links = h.field(n.tree, NodeTree::LINKS);
     let mut c = index;
     loop {
         if c == root {
-            if h.read_u16(n.node) != root as u16 {
+            if h.field(n.node, TreeNode::NODE) != root as u16 {
                 return None;
             }
             break;
         }
-        c = sx16(h.read_u16(links.wrapping_add(c.wrapping_mul(12)).wrapping_add(6)));
+        c = sx16(h.field(links.wrapping_add(c.wrapping_mul(Link::SIZE)), Link::PARENT) as u16);
         if c == NONE {
             break;
         }
     }
-    let parent = sx16(h.read_u16(h.read_u32(n.tree.wrapping_add(0xcc)).wrapping_add(index.wrapping_mul(12)).wrapping_add(6)));
-    let body = h.body(Datum(h.read_u32(n.record.wrapping_add(8))));
-    let matrices = sx16(h.read_u16(body.wrapping_add(0x116))).wrapping_add(body);
+    let parent = sx16(h.field(h.field(n.tree, NodeTree::LINKS).wrapping_add(index.wrapping_mul(Link::SIZE)), Link::PARENT) as u16);
+    let body = h.body(h.field(n.record, Component::OBJECT));
+    let matrices = (i32::from(h.field(body, ObjectCore::NODES_OFFSET)) as u32).wrapping_add(body);
     let out = index.wrapping_mul(0x34).wrapping_add(matrices);
     let c = GuestCall::new(RIGID_NODE_MATRIX).eax(n.j).ecx(n.record).edx(matrices).ebx(n.node).esi(out).edi(parent);
     h.call("component nodes: rigid body matrix 1d08e0", c).await;
     let mut fp = Fp::modeled(n.mxcsr);
-    let z = fp.add(h.read_u32(out.wrapping_add(0x30)), n.scale);
+    let z = fp.add(h.read_u32(out.wrapping_add(MATRIX_Z)), n.scale);
     if !fp.exact() {
         logging::gap!((), "component nodes 1d3920: MXCSR {:#x} unmasks the scale's addss; the guest would trap", n.mxcsr);
     }
-    h.write_u32(out.wrapping_add(0x30), z);
-    if h.read_u16(n.node) != h.read_u16(n.root) {
-        let rigid = h.read_u32(n.record.wrapping_add(0x70)).wrapping_add(n.j.wrapping_mul(0x60));
-        let this = h.read_u32(h.read_u32(rigid.wrapping_add(0x40)).wrapping_add(0xc));
+    h.write_u32(out.wrapping_add(MATRIX_Z), z);
+    if h.field(n.node, TreeNode::NODE) != h.field(n.root, TreeNode::NODE) {
+        let rigid = h.field(n.record, Component::RIGIDS).wrapping_add(n.j.wrapping_mul(Rigid::SIZE));
+        let this = h.field(h.field(rigid, Rigid::SHAPES), ShapeHolder::TRANSFORMS);
         let table = h.read_u32(this);
-        let target = h.read_u32(table.wrapping_add(0x34));
+        let target = h.read_u32(table.wrapping_add(TRANSFORM_SLOT));
         let c = GuestCall::new(target).eax(table).ecx(this).edx(n.i).ebx(n.node).esi(out).edi(parent);
-        let at = h.call("component nodes: rigid body transform +34", c.args([n.i, l(BUFFER)])).await.eax;
+        let at = h.call("component nodes: rigid body transform +34", c.args([n.i, Frame::BUFFER.at(n.s)])).await.eax;
         let src = at.wrapping_add(0x10);
-        h.write_u32(l(LOCAL_MATRIX), h.read_u32(ONE));
+        h.set_field(n.s, Frame::LOCAL_MATRIX, h.read_u32(ONE));
         for row in 0..4 {
             for k in 0..3 {
                 let v = h.read_u32(src.wrapping_add(0x10 * row + 4 * k));
-                h.write_u32(l(LOCAL_MATRIX + 4 + 12 * row + 4 * k), v);
+                h.write_u32(Frame::LOCAL_MATRIX.at(n.s).wrapping_add(4 + 12 * row + 4 * k), v);
             }
         }
         let lane = |h: &H, o: u32| u128::from(h.read_u32(src.wrapping_add(o)));
-        let mut c = GuestCall::new(COMPOSE).eax(src).ecx(out).edx(l(LOCAL_MATRIX)).ebx(n.node).esi(out).edi(parent);
+        let mut c = GuestCall::new(COMPOSE).eax(src).ecx(out).edx(Frame::LOCAL_MATRIX.at(n.s)).ebx(n.node).esi(out).edi(parent);
         c.xmm0 = Some(lane(&*h, 0x38));
         c.xmm1 = Some(lane(&*h, 0x34));
         c.xmm2 = Some(lane(&*h, 0x30));
@@ -262,6 +343,11 @@ fn set_bit<H: Callout>(h: &mut H, mask: u32, index: u32) {
     let at = word_at(mask, index);
     let v = h.read_u32(at) | 1 << (index & 31);
     h.write_u32(at, v);
+}
+
+/// A signed half word, sign-extended as `movsx` does.
+fn sx16(v: u16) -> u32 {
+    v as i16 as i32 as u32
 }
 
 /// A signed byte, sign-extended as `movsx` does.

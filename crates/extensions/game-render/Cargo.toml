@@ -89,7 +89,6 @@ tags-material.workspace = true
 hs.workspace = true
 sim-state.workspace = true
 map.workspace = true
-h3-tags.workspace = true
 anyhow.workspace = true
 # The HUD kit's model, templates and record compiler (hud_kit,
 # superbounce_hud; docs/tools/hud-kit/hud-kit.md).

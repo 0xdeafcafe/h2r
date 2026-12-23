@@ -40,6 +40,7 @@ fn atoms() -> Vec<(u32, Vec<u32>, u32, Option<u32>, Option<u32>, Option<u32>)> {
         (0x002a_6e90, vec![P], 0x01, Some(P), None, Some(0)),
         (0x002a_6f20, vec![P, r], 0x01, Some(P), None, Some(r)),
         (0x002a_6fb0, vec![P, Q], 0x02, Some(P), Some(Q), Some(0)),
+        (0x002a_7040, vec![P, Q, r], 0x02, Some(P), Some(Q), Some(r)),
         (0x002a_70d0, vec![P, Q], 0x03, Some(P), Some(Q), None),
         (0x002a_7160, vec![P], 0x13, Some(P), None, None),
         (0x002a_7fc0, vec![0xe000_0009], 0x06, Some(0xe000_0009), None, None),
@@ -269,7 +270,7 @@ fn a_face_sets_its_flags_after_the_call_when_on() {
 
 /// Every evaluator the lane ported, and whether the disassembly parks the
 /// thread after the answer: the table check.
-const TABLE: [(u32, bool); 37] = [
+const TABLE: [(u32, bool); 39] = [
     (0x002a_6920, true),
     (0x002a_6b30, true),
     (0x002a_6bc0, true),
@@ -280,6 +281,7 @@ const TABLE: [(u32, bool); 37] = [
     (0x002a_6e90, true),
     (0x002a_6f20, true),
     (0x002a_6fb0, true),
+    (0x002a_7040, true),
     (0x002a_70d0, true),
     (0x002a_7160, true),
     (0x002a_71e0, true),
@@ -299,6 +301,7 @@ const TABLE: [(u32, bool); 37] = [
     (0x002a_7cf0, true),
     (0x002a_7d70, true),
     (0x002a_7df0, false),
+    (0x002a_7f60, true),
     (0x002a_7fc0, true),
     (0x002a_8040, true),
     (0x002a_8130, true),

@@ -6,6 +6,20 @@ use crate::walk::*;
 
 const FULL: Screen = Screen { window: [0, 0, 480, 640], frame: [36, 48, 444, 592], quarter: false };
 
+#[test]
+fn the_bitmap_datum_matches_both_widget_definitions() {
+    let hud = tags::defs::Defs::builtin().group(crate::templates::NHDT).unwrap();
+    for (name, size) in [("bitmap_widgets", BITMAP_SIZE), ("screen_effects", SCREEN_SIZE)] {
+        let widget = hud.child(name).unwrap();
+        assert_eq!(widget.size as usize, size);
+        let datum = widget.field("bitmap").unwrap().offset as usize + 4;
+        let mut bytes = vec![0; size];
+        put_u32(&mut bytes, datum, 0x1234_8001);
+        assert_eq!(bitmap_tag(&bytes), Ok(0x1234_8001));
+        assert_eq!(bitmap_tag(&bytes[..datum + 3]), Err(Refusal::Read));
+    }
+}
+
 fn session() -> Session {
     Session { user_state: false, engine: 1, clock: (30, 0.5), player_value: 0.75, user_value: 0.125, zoom: 8.0 }
 }

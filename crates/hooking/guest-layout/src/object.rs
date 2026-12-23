@@ -64,6 +64,8 @@ crate::layout! {
         PARENT_NODE parent_node @ 0x18: i8,
         /// The byte after the first flag byte: bit 3 (`c58f0`).
         GATE_FLAGS gate_flags @ 0x19: u8,
+        /// The next root in the collector's list of root objects, or none.
+        NEXT_ROOT next_root @ 0x1c: Datum,
         /// The scenario placement index (`i16`, -1 for objects the scenario
         /// did not place). Confirmed: `object_new` copies it from the
         /// placement data's `+0x10` (`0x000b7c87`).
@@ -92,9 +94,20 @@ crate::layout! {
         /// Translational velocity in world units a second, not a tick
         /// (confirmed on the projectile update, `0x000f8ee2` on).
         VELOCITY velocity @ 0x88: [f32; 3],
+        /// Angular velocity: the axis the state 3 turn (`e3910`) turns the
+        /// forward and up about, its length the rate.
+        ANGULAR_VELOCITY angular_velocity @ 0x94: [f32; 3],
         /// The object's scale; the bounds update multiplies the
         /// definition's radius by it.
         SCALE scale @ 0xa0: f32,
+        /// Set to none when the object is deleted; what reads it is not named.
+        SLOT_A4 slot_a4 @ 0xa4: u32,
+        /// Set to none when the object is deleted.
+        SLOT_A8 slot_a8 @ 0xa8: u16,
+        /// Set to none when the object is deleted.
+        SLOT_AB slot_ab @ 0xab: u8,
+        /// The model variant the object shows, signed.
+        MODEL_VARIANT model_variant @ 0xb1: i8,
         /// likely: the type again, as a byte (the header's
         /// [`ObjectHeader::KIND`] is the one the walks read).
         BODY_KIND body_kind @ 0xaa: u8,
@@ -116,12 +129,18 @@ crate::layout! {
         /// The early mover whose sphere woke this object (`0x00109580`
         /// stores it).
         WOKEN_BY woken_by @ 0xb8: Datum,
+        /// The game tick the crate update last ran.
+        UPDATED_TICK updated_tick @ 0xbc: u32,
         /// Physics flags ([`physics_flags`]): the wake latch and its
         /// one-tick copy, the early-mover list, the component.
         PHYSICS_FLAGS physics_flags @ 0xc0: u8,
+        /// The byte after `physics_flags`: bit 0 the physics state changed since it was last replicated (cleared when the component is released; the crate update stores its tick while it is clear), bit 4 the crate steps its physics component.
+        PHYSICS_FLAGS_2 physics_flags_2 @ 0xc1: u8,
         /// Full replication entity index, or all ones until attachment
         /// (`0x000b7e78` initialises it, `0x0009dea0` attaches a unit).
         ENTITY entity @ 0xd4: u32,
+        /// Bit 0: the object's replicated transform is yet to be read.
+        REPLICATION replication @ 0xd8: u8,
         /// Team credited for damage caused by this object.
         DAMAGE_OWNER_TEAM damage_owner_team @ 0xc2: i16,
         /// Player credited for damage caused by this object.
@@ -132,12 +151,29 @@ crate::layout! {
         /// low; all ones for none): the draw's lighting lives in that cache
         /// record (`0x0003ddd0`).
         RENDER_STATE render_state @ 0xcc: u32,
+        /// The body's maximum vitality: the damage scales by it, and a
+        /// unit's team rate multiplies it.
+        MAX_HEALTH max_health @ 0xe4: f32,
+        /// The shield's maximum vitality; zero for a body with no shield.
+        MAX_SHIELD max_shield @ 0xe8: f32,
         /// Body vitality, 1.0 full. `object_get_health` (`0x002a1a20`)
         /// returns it, 0 instead while [`DEPLETED`] is set.
         HEALTH health @ 0xec: f32,
         /// Shield vitality, 1.0 full; an overshield charges past 1.
         /// `object_get_shield` (`0x002a1a90`).
         SHIELD shield @ 0xf0: f32,
+        /// Likely: body damage taken lately, the `recent_body_damage` function.
+        RECENT_BODY_DAMAGE recent_body_damage @ 0xf4: f32,
+        /// Likely: shield damage taken lately, the `recent_shield_damage` function.
+        RECENT_SHIELD_DAMAGE recent_shield_damage @ 0xf8: f32,
+        /// A float; its sum with `damage_b` above zero starts the unit's injury notice (`ca0b0`).
+        DAMAGE_A damage_a @ 0xfc: f32,
+        /// The float summed with `damage_a`.
+        DAMAGE_B damage_b @ 0x100: f32,
+        /// Ticks the shield stays stunned after a hit.
+        SHIELD_STUN shield_stun @ 0x104: u16,
+        /// Ticks the body stays stunned after a hit.
+        BODY_STUN body_stun @ 0x106: u16,
         /// Damage flags: [`DEPLETED`], [`OVERSHIELD`].
         DAMAGE_FLAGS damage_flags @ 0x10a: u16,
         /// The node matrices' total size in bytes (`0x34` each).
@@ -149,9 +185,15 @@ crate::layout! {
         /// Its first byte per region selects the live permutation, as the
         /// marker lookup reads at 0x1d8faf (h1_hud_text/weapon/origin.rs).
         REGIONS_OFFSET regions_offset @ 0x11a: i16,
+        /// The attachment table's size in bytes (`8` each), signed.
+        ATTACHMENTS_SIZE attachments_size @ 0x11c: i16,
         /// The attachments block's offset from the body (`0x000bef30`
         /// refreshes it).
         ATTACHMENTS_OFFSET attachments_offset @ 0x11e: i16,
+        /// The damage sections' records' size in bytes (8 a section).
+        DAMAGE_SECTIONS_SIZE damage_sections_size @ 0x120: u16,
+        /// The damage sections' records' offset from the body (signed).
+        DAMAGE_SECTIONS_OFFSET damage_sections_offset @ 0x122: i16,
         /// Where the animation manager is: an offset from the body, -1 none.
         /// Confirmed: `object_new` (`0x000b7b40`) builds it there.
         ANIMATION_MANAGER animation_manager @ 0x12a: i16,

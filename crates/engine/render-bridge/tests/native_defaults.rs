@@ -16,12 +16,6 @@ struct Stage {
 fn stages() -> Vec<Stage> {
     vec![
         Stage {
-            name: "world layers",
-            on: render_bridge::native_world_layers::on,
-            label: "native_world_layers_end",
-            feature: &render_bridge::native_world_layers::NativeWorldLayers,
-        },
-        Stage {
             name: "objects",
             on: render_bridge::native_objects::on,
             label: "native_objects_preload",

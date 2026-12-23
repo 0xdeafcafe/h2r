@@ -603,7 +603,7 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     // family's object pass; a model of them alone has no object programs.
     let mut h3_looks = HashMap::new();
     for (index, m) in geometry.materials.iter().enumerate() {
-        match crate::native_objects_glue::h3_look(&opened.lib, m.shader.id) {
+        match h3_render::world::H3Look::read(&opened.lib, m.shader.id) {
             Some(Ok(look)) => {
                 h3_looks.insert(index as u16, look);
             }

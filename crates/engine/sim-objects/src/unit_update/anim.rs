@@ -15,12 +15,26 @@
 //! function it calls (`c_` and the address); the register each reads is in
 //! the live host's table (`sim_bridge::sim_unit_anim`).
 
-use guest_layout::Datum;
+use guest_layout::{Datum, View};
 
 use super::{UnitHost, rec, rec_mut};
 use crate::anim_channels::{Channel, LIMITS_CHANNELS, NONE, block};
+use crate::biped::state_steps::StateBlock;
+use crate::kinds::biped::tail;
+use crate::unit_slots::Pose;
 use crate::unit_part::UnitPart;
+use sim_tags::generated::layout::{Bipd, JmadAnimations, Unit, Vehi, VehiSeats};
 use crate::{ObjectCore, ObjectRecord};
+
+guest_layout::layout! {
+    /// The caller's request prefix read by `111650`.
+    struct Request: 0xa {
+        STATE state @ 0: u32,
+        OVERLAY overlay @ 4: u32,
+        OVERLAY_BYTE overlay_byte @ 8: u8,
+        DEFAULT_STATE_BYTE default_state_byte @ 9: u8,
+    }
+}
 
 /// What the state update reads of the seat a unit sits in, as the host's
 /// chain of callees answers it: the seat frame's position (`b8bd0`'s
@@ -40,8 +54,8 @@ pub trait AnimHost: UnitHost {
     fn read32(&self, addr: u32) -> u32;
     fn read16(&self, addr: u32) -> u16;
     fn read8(&self, addr: u32) -> u8;
-    /// A tag's data (`[tags + (def & ffff) * 16 + 8]`).
-    fn tag_data(&self, def: Datum) -> u32;
+    /// Resolve the definition once. Fields remain live across callouts.
+    fn tag_view<V: View>(&self, def: Datum) -> V;
     /// The weapon refresh's tick counter (`[0x55e70c]`), incremented: the
     /// new value.
     fn tick_counter(&mut self) -> u32;
@@ -71,8 +85,9 @@ pub trait AnimHost: UnitHost {
     async fn c_e5840(&mut self, unit: Datum, vector: [u32; 3], restart: bool);
     /// `e4300(eax unit)`.
     async fn c_e4300(&mut self, unit: Datum);
-    /// `11b710(eax unit, stack: name)`.
-    async fn c_11b710(&mut self, unit: Datum, name: u32);
+    /// `11b710(eax unit, ecx source, stack: name)`. The mount path pushes
+    /// the name from ECX. The channel path leaves its shifted flags there.
+    async fn c_11b710(&mut self, unit: Datum, name: u32, source: u32);
     /// `10f5f0(eax unit) -> eax`.
     async fn c_10f5f0(&mut self, unit: Datum) -> u32;
     /// `a7670(eax unit) -> al`.
@@ -133,7 +148,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         let rc = r(h, unit);
         let ab = place("animation block", rc.field(ObjectCore::ANIMATION_MANAGER));
         let lim = place("channels block", rc.unit_field(UnitPart::CHANNELS_OFFSET));
-        (rc.body_addr, h.tag_data(rc.field(ObjectCore::DEFINITION)), ab, lim)
+        (rc.body_addr, h.tag_view::<Unit>(rc.field(ObjectCore::DEFINITION)), ab, lim)
     };
     let ab_addr = base.wrapping_add(ab as u32);
     let ch_addr = |c: Channel| base.wrapping_add(c.0 as u32);
@@ -147,14 +162,15 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
     let mut flags = 0u32;
     let mut result = h.c_113910(unit).await;
 
-    let w = h.read32(request);
+    let request = Request::at(request);
+    let w = h.read32(request.addr_of(Request::STATE));
     if w != NONE && w != 0 {
         a = w;
     }
-    let w = h.read32(request + 4);
+    let w = h.read32(request.addr_of(Request::OVERLAY));
     if w != NONE && w != 0 {
         b = w;
-        bb = h.read8(request + 8);
+        bb = h.read8(request.addr_of(Request::OVERLAY_BYTE));
     }
 
     // With no parent: the names the unit falls back to.
@@ -167,17 +183,17 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         } else {
             let rc = r(h, unit);
             let word = place("record", rc.unit_field(UnitPart::RECORD_OFFSET));
-            if rc.body_u16(word + 0x36) != 0 {
+            if rc.body_u16(word + StateBlock::HALF_36.offset as usize) != 0 {
                 b = imm(h, 0x111761 + 4);
             } else {
                 if a == imm(h, 0x11176b + 4) {
-                    let byte = h.read8(request + 9);
+                    let byte = h.read8(request.addr_of(Request::DEFAULT_STATE_BYTE));
                     a = h.c_10eef0(unit, byte).await;
                 }
                 if r(h, unit).unit_field(UnitPart::DELAY_TICKS) != 0 {
                     a = imm(h, 0x11179b + 4);
                 }
-                let n = r(h, unit).body_u32(lim + 0x2c);
+                let n = r(h, unit).body_u32(lim + Pose::STATE_OVERRIDE.offset as usize);
                 if n != NONE {
                     a = n;
                 }
@@ -196,9 +212,9 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             // The callback's object: the unit (`111650`'s first argument,
             // `[esp+98h]` at `1117ea`), not the request record.
             unit.raw(),
-            (i32::from(rc.body_u16(0x110) as i16) as u32) >> 5,
-            base.wrapping_add(i32::from(rc.body_u16(0x10e) as i16) as u32),
-            base.wrapping_add(i32::from(rc.body_u16(0x112) as i16) as u32),
+            (i32::from(rc.field(tail::ORIENTATION_BYTES) as i16) as u32) >> 5,
+            base.wrapping_add(i32::from(rc.field(tail::ORIENTATION_OFFSET) as i16) as u32),
+            base.wrapping_add(i32::from(rc.field(tail::NODE_WORD) as i16) as u32),
         ];
         h.c_1cb710(ab_addr, args).await;
 
@@ -213,8 +229,8 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         if rc.body_u8(ab + block::FLAGS) & 1 != 0 || first.live_byte(rc) & 1 == 0 || first.flags_a(rc) & 9 != 0 {
             break 'run;
         }
-        let definition = h.c_1c6440(ab_addr).await;
-        if (h.read16(definition.wrapping_add(0x14)) as i16) <= 1 {
+        let clip = JmadAnimations::at(h.c_1c6440(ab_addr).await);
+        if (h.read16(clip.addr_of(JmadAnimations::FRAME_COUNT)) as i16) <= 1 {
             break 'run;
         }
         result = true;
@@ -228,7 +244,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             // flag byte: no body write on this break.
             break 'run;
         }
-        if f & 0x4000 != 0 && rc.body_u8(lim + 1) & 1 == 0 {
+        if f & 0x4000 != 0 && rc.body_u8(lim + Pose::UPDATE_FLAGS.offset as usize) & 1 == 0 {
             let rc = rw(h, unit);
             let v = rc.body_u16(ab + block::FLAGS) | 1;
             rc.set_body_u16(ab + block::FLAGS, v);
@@ -277,8 +293,8 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                 let rc = r(h, unit);
                 if rc.field(ObjectCore::BODY_KIND) == 0 && !h.c_bfc90(unit).await {
                     let rc = r(h, unit);
-                    let seat = h.tag_data(rc.field(ObjectCore::DEFINITION));
-                    let seat = i32::from(h.read16(seat.wrapping_add(0x254)) as i16);
+                    let biped = h.tag_view::<Bipd>(rc.field(ObjectCore::DEFINITION));
+                    let seat = i32::from(h.read16(biped.addr_of(Bipd::PELVIS_NODE_INDEX)) as i16);
                     if seat != -1 {
                         let vector = match h.seat_frame(unit, ab_addr, seat).await {
                             Some(f) => {
@@ -299,7 +315,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                 let rc = rw(h, unit);
                 for c in [2, 0, 1] {
                     let ch = Channel(ab + block::CHANNELS[c]);
-                    if ch.name(rc) != NONE && ch.word6(rc) != 0xffff && rc.body_u8(ch.0 + 0x12) & 1 != 0 {
+                    if ch.named(rc) && ch.live_byte(rc) & 1 != 0 {
                         let v = ch.flags_a(rc) | 1;
                         ch.set_flags_a(rc, v);
                     }
@@ -316,9 +332,9 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             Case::Mount => {
                 if s == k(h, 0x111b2e + 2) {
                     let mut kill = false;
-                    if (h.read32(def.wrapping_add(0xbc)) >> 1) & 1 != 0 {
+                    if (h.read32(def.addr_of(Unit::UNIT_FLAGS)) >> 1) & 1 != 0 {
                         let word = h.c_10f5f0(unit).await;
-                        kill = word != imm(h, 0x111b85 + 1) || r(h, unit).body_u8(0xc1) & 1 != 0;
+                        kill = word != imm(h, 0x111b85 + 1) || r(h, unit).field(ObjectCore::PHYSICS_FLAGS_2) & 1 != 0;
                     }
                     if h.c_a7670(unit).await || !kill {
                         let rc = rw(h, unit);
@@ -332,7 +348,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                 } else if s == k(h, 0x111b36 + 2) {
                     changed = false;
                 } else if s == k(h, 0x111b3e + 2) {
-                    h.c_11b710(unit, a).await;
+                    h.c_11b710(unit, a, a).await;
                     given = true;
                 }
             }
@@ -353,9 +369,12 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                 let pr = rec(h.table(), WHO, parent.raw());
                 (pr.field(ObjectCore::DEFINITION), i32::from(r(h, unit).unit_field(UnitPart::SEAT)))
             };
-            let seats = h.read32(h.tag_data(pdef).wrapping_add(0x1cc));
-            let at = seats.wrapping_add((seat as u32).wrapping_mul(0xb0));
-            if (h.read32(at) >> 11) & 1 != 0 && h.read16(at.wrapping_add(0x3e)) != 0xffff {
+            let vehicle = h.tag_view::<Vehi>(pdef);
+            let seats = h.read32(vehicle.addr_of(Vehi::SEATS));
+            let row = VehiSeats::at(seats.wrapping_add((seat as u32).wrapping_mul(VehiSeats::SIZE)));
+            if (h.read32(row.addr_of(VehiSeats::FLAGS)) >> 11) & 1 != 0
+                && h.read16(row.addr_of(VehiSeats::BOARDING_TARGET_SEAT)) != 0xffff
+            {
                 flags = 4;
                 a = imm(h, 0x111c55 + 4);
                 b = imm(h, 0x111c5d + 4);
@@ -459,7 +478,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                     if !(i == 1 && f & 0x4000 != 0 && f & 2 != 0) {
                         if i == 1 && (f >> 14) & 1 != 0 {
                             let n = rc.body_u32(ab + block::NAME_A);
-                            h.c_11b710(unit, n).await;
+                            h.c_11b710(unit, n, u32::from(f >> 14)).await;
                         }
                         h.c_e6b00(unit, definition, None).await;
                         if ch.definition(r(h, unit)) == definition && !h.c_110fc0(unit).await {

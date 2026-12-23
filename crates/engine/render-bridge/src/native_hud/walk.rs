@@ -262,10 +262,10 @@ fn lay_out_screen(mem: &dyn GuestMemory, player: u32, widget: u32, inputs: &[f32
     let w = mem.bytes(widget, walk::SCREEN_SIZE).map_err(|_| "read")?;
     let screen = hud::screen(mem).ok_or("read")?;
     let aim = anchor_aim(mem).ok_or("read")?;
-    let tag = u32::from_le_bytes([w[0x24], w[0x25], w[0x26], w[0x27]]);
+    let tag = walk::bitmap_tag(&w).map_err(Refusal::cause)?;
     let bitmap = match tag {
         u32::MAX => None,
-        tag => Some(GuestBitmap { mem, data: hud::tag_data(mem, tag).ok_or("read")? }),
+        tag => Some(GuestBitmap::from_tag(mem, tag).ok_or("read")?),
     };
     let user_state = hud::user_state(mem, player).ok_or("read")?;
     walk::screen_widget(&w, inputs, &screen, aim, bitmap.as_ref().map(|b| b as &dyn walk::Bitmap), user_state).map_err(Refusal::cause)
@@ -385,7 +385,7 @@ fn lay_out(
     at: &At,
 ) -> Result<Option<(WalkWidget, Vec<(u32, u32)>)>, &'static str> {
     let w = mem.bytes(widget, walk::BITMAP_SIZE).map_err(|_| "read")?;
-    let tag = u32::from_le_bytes([w[0x24], w[0x25], w[0x26], w[0x27]]);
+    let tag = walk::bitmap_tag(&w).map_err(Refusal::cause)?;
     if tag == u32::MAX {
         return Ok(None);
     }
@@ -399,7 +399,7 @@ fn lay_out(
         None => None,
     };
     let art = walk::Art { sprite: seam::sprite(mem, at), emblem, ..hud::art(mem, player).ok_or("read")? };
-    let bitmap = GuestBitmap { mem, data: hud::tag_data(mem, tag).ok_or("read")? };
+    let bitmap = GuestBitmap::from_tag(mem, tag).ok_or("read")?;
     // A feature's scale is on the basis before the widget's own effects.
     let scale = seam::scale(mem, at);
     let effects = |block: (u32, u32), inputs: &[f32; 4], basis: &mut walk::Basis| {

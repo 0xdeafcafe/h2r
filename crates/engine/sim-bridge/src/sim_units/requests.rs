@@ -30,21 +30,21 @@ pub const REPLACED: [&points::Point; 3] = [&points::UNIT_ADD_WEAPON, &points::UN
 
 /// The guest functions the kernels call.
 pub const GUEST_CALLS: &[u32] = &[
-    weapon_add::addr::MAY_TAKE,
-    weapon_add::addr::DROP_HELD,
-    weapon_add::addr::SLOT_WEAPON,
-    weapon_add::addr::REQUEST,
-    weapon_add::addr::FITS,
-    weapon_add::addr::SWAP,
-    weapon_add::addr::ACTION,
-    weapon_add::addr::SECOND_WEAPON,
-    weapon_add::addr::FREE_SLOT,
-    weapon_add::addr::DETACH,
-    weapon_add::addr::ATTACH,
-    weapon_add::addr::READY_SLOT,
-    weapon_add::addr::ACTOR_NOTICE,
-    weapon_add::addr::PICKUP_NOTICE,
-    camo_switch::addr::SOUND,
+    weapon_add::callee::MAY_TAKE,
+    weapon_add::callee::DROP_HELD,
+    weapon_add::callee::SLOT_WEAPON,
+    weapon_add::callee::REQUEST,
+    weapon_add::callee::FITS,
+    weapon_add::callee::SWAP,
+    weapon_add::callee::ACTION,
+    weapon_add::callee::SECOND_WEAPON,
+    weapon_add::callee::FREE_SLOT,
+    weapon_add::callee::DETACH,
+    weapon_add::callee::ATTACH,
+    weapon_add::callee::READY_SLOT,
+    weapon_add::callee::ACTOR_NOTICE,
+    weapon_add::callee::PICKUP_NOTICE,
+    camo_switch::callee::SOUND,
 ];
 
 /// `cd0c0 (unit, weapon, mode: stack) -> al`; `ret 0xc`. Callers read `al`.

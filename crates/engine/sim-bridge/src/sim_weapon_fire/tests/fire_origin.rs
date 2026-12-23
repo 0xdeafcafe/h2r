@@ -5,8 +5,8 @@
 
 use super::*;
 use crate::lifted_diff::STACK;
-use sim_objects::weapon_fire::eye::{CHILD_POSITION, NORMALIZE};
-use sim_objects::weapon_fire::origin::{CARRIER, FALLBACK, FRAME, ROOT_VELOCITY, SEGMENT_CLIP, UP};
+use sim_objects::weapon_fire::eye::callee::{CHILD_POSITION, NORMALIZE};
+use sim_objects::weapon_fire::origin::{FRAME, callee::{CARRIER, ROOT_VELOCITY, SEGMENT_CLIP}, global::{FALLBACK, UP}};
 
 const DIRECTION: u32 = 0x0062_4000;
 const POSITION: u32 = 0x0062_4100;

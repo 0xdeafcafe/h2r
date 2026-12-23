@@ -12,6 +12,8 @@ pub mod epoch;
 pub mod fpu;
 pub mod lanes;
 pub mod math;
+mod sort;
 pub mod water;
 
 pub use epoch::Epoch;
+pub use sort::crt_qsort;

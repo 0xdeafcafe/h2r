@@ -222,7 +222,7 @@ flowchart LR
 | Inputs | `0x0013ad48` | `walk::inputs` |
 | Order | `0x0013a532`: screen effects, bitmaps, texts, each in the definition's | `walk::shown` |
 | Anchor | `0x001396c7`, the aim point `0x00139799` | `walk::anchor_point`, `scene_extract::hud::aim` |
-| Sprite | `0x0022ae21` | `walk::sprite` over `hud::GuestBitmap` |
+| Sprite | `0x0022ae21` | `walk::bitmap_tag` reads the reference shared by bitmap and screen-effect widgets. `hud::GuestBitmap::from_tag` resolves it once for `walk::sprite`. |
 | Effects | `0x0022bcaf` | `engine::hud_effects::apply`, on the SSE and x87 models |
 | Bitmap widget | `0x0022aff1`: mirrors, the meter, list and colour types, its globals at `0x004e6978`..`0x004e69b0` | `walk::bitmap_widget` |
 | Emblem types 1 and 2 | `0x0022b5af`, `0x0022b599`: the record's player (`+0x188`, `+0x1d4`) to `0x001392c5`, then the record's colour (`+0x18c`, `+0x1d8`) to `0x004e6990` alone. `0x001392c5` sets the UI's player (`[0x00510c4c] + 0x1b4`); for a player, `0x001392f8` packs its four profile colours (`0x0007f790` with no team: `0x001a06a0` on appearance bytes 0..3) into the lighting's slots `0x00502234`, sets the count byte `0x00502244` to 4 and copies the appearance (`+0x84`) to `+0x1c0` | `walk::emblem_player`, `hud::emblem`, `walk::bitmap_widget` |

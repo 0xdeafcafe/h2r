@@ -769,6 +769,8 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 /// * `sbsp`: the bots' data is marked stale;
 /// * `sbsp`, `ltmp`, `bitm`: the lightmap store (`engine::sim_lightmap`)
 ///   loads again at its next sample;
+/// * `pgcm`: refresh the Pogo chase camera from its selected tag,
+///   keeping the last good settings if this edit is invalid.
 /// * `clds`, `wrld`: the map's cloud layer and world are read again and put
 ///   in force (`crate::sky_tag_store::written`, docs/engine/native-render/post/
 ///   clouds.md, "The cloud tag").
@@ -796,6 +798,11 @@ fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
             engine::sim_lightmap::invalidate();
         }
         LTMP | BITM => engine::sim_lightmap::invalidate(),
+        crate::pogo_camera_tag::GROUP => {
+            let read = |at: u32, out: &mut [u8]| g.read_bytes(at, out, 1).is_ok();
+            let tag = crate::map_tags::Entry { datum: n.tag, address: n.address, size: n.size };
+            crate::pogo_camera_tag::written(&read, tag);
+        }
         crate::sky_tag_store::CLDS | crate::sky_tag_store::WRLD => {
             let read = |at: u32, out: &mut [u8]| g.read_bytes(at, out, 1).is_ok();
             crate::sky_tag_store::written(&read, group, n.tag, n.address, n.size);

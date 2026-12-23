@@ -25,8 +25,17 @@ use std::future::Future;
 use std::pin::Pin;
 
 use guest_layout::Datum;
+use sim_tags::generated::layout::{
+    Hlmt, HlmtNewDamageInfoDamageSeats as SeatRow, Jpt, Obje, Vehi, VehiSeats, HlmtNewDamageInfo as Information,
+};
 
 use super::guest::GuestMem;
+use super::owner_chain::{RECORDS, global::OBJECTS};
+use super::record::flags::AREA_PASS;
+use super::record::{ChildIterator, DamageRecord};
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
 
 /// The retail frame from `f` to the return address, and where a callee's
 /// frame lies below the caller's.
@@ -38,9 +47,16 @@ pub mod local {
     pub const COPY: u32 = 0x34;
 }
 /// The record's size, in dwords.
-const RECORD_DWORDS: u32 = 0x22;
-/// The object table's pointer.
-const OBJECTS: u32 = 0x004e_0300;
+const RECORD_DWORDS: u32 = DamageRecord::SIZE / 4;
+/// How far below `f` the callee's frame lies: the four argument words and
+/// the saved registers.
+const CALL_DEPTH: u32 = 0x20;
+/// [`Jpt::DAMAGE_FLAGS`] bit 0: a child that is the record's owner is skipped.
+const SKIPS_OWNER: u32 = 1;
+/// [`Jpt::DAMAGE_FLAGS`] bit 3: a child must pass the team test.
+const TEAM_TESTED: u32 = 1 << 3;
+/// The type mask of a vehicle.
+const VEHICLES: u32 = 2;
 
 /// The calls the notice makes.
 pub trait NoticeHost: GuestMem {
@@ -62,86 +78,87 @@ pub fn notice<'a, H: NoticeHost + Send>(
     object: Datum,
 ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
-        h.enter(f.wrapping_sub(0x20));
-        let rec_def = h.definition(h.read_u32(record));
+        h.enter(f.wrapping_sub(CALL_DEPTH));
+        let rec_def = h.definition(h.field(record, DamageRecord::DEFINITION));
         let body = h.body(object);
         let info = h.info(object);
-        let obj_def = h.definition(h.read_u32(body));
+        let obj_def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
         let copy = f.wrapping_add(local::COPY);
         let iterator = f.wrapping_add(local::ITERATOR);
         for k in 0..RECORD_DWORDS {
             let v = h.read_u32(record.wrapping_add(k * 4));
             h.write_u32(copy.wrapping_add(k * 4), v);
         }
-        h.write_u32(iterator, object.raw());
-        h.write_u32(iterator.wrapping_add(4), u32::MAX);
-        h.write_u16(iterator.wrapping_add(8), 0xffff);
-        let first = h.read_u32(body.wrapping_add(0x10));
-        h.write_u32(iterator.wrapping_add(0x0c), first);
-        let flags = h.read_u32(copy.wrapping_add(4));
-        h.write_u32(copy.wrapping_add(4), flags | 0x200);
+        h.set_field(iterator, ChildIterator::OBJECT, object.raw());
+        h.set_field(iterator, ChildIterator::CHILD, u32::MAX);
+        h.set_field(iterator, ChildIterator::WORD, 0xffff);
+        let first = h.field(body, ObjectCore::FIRST_CHILD).0;
+        h.set_field(iterator, ChildIterator::NEXT, first);
+        let flags = h.field(copy, DamageRecord::FLAGS);
+        h.set_field(copy, DamageRecord::FLAGS, flags | AREA_PASS);
 
         while h.next_child(iterator).await {
-            let c = Datum(h.read_u32(iterator.wrapping_add(4)));
+            let c = Datum(h.field(iterator, ChildIterator::CHILD));
             let cb = h.body(c);
-            let section = h.read_u16(cb.wrapping_add(0x1fc));
-            let dx = h.f32_at(cb.wrapping_add(0x30)) - h.f32_at(record.wrapping_add(0x30));
-            let dy = h.f32_at(cb.wrapping_add(0x34)) - h.f32_at(record.wrapping_add(0x34));
-            let dz = h.f32_at(cb.wrapping_add(0x38)) - h.f32_at(record.wrapping_add(0x38));
+            let section = h.field(kind_part(cb), UnitPart::SEAT);
+            let (centre, point) = (ObjectCore::BOUND_CENTER.at(cb), DamageRecord::POINT.at(record));
+            let dx = h.f32_at(centre) - h.f32_at(point);
+            let dy = h.f32_at(centre.wrapping_add(4)) - h.f32_at(point.wrapping_add(4));
+            let dz = h.f32_at(centre.wrapping_add(8)) - h.f32_at(point.wrapping_add(8));
             let squared = dz * dz + dy * dy + dx * dx;
-            if section == 0xffff || c.raw() == h.read_u32(record.wrapping_add(0x18)) {
+            if section == -1 || c.raw() == h.field(record, DamageRecord::SKIPPED_OBJECT).0 {
                 continue;
             }
-            let rule = h.read_u32(rec_def.wrapping_add(0x14));
-            if rule & 1 != 0 && c.raw() == h.read_u32(record.wrapping_add(0x0c)) {
+            let rule = h.field(rec_def, Jpt::DAMAGE_FLAGS);
+            if rule & SKIPS_OWNER != 0 && c.raw() == h.field(record, DamageRecord::OWNER_OBJECT).0 {
                 continue;
             }
-            if rule & 8 != 0 {
-                let table = h.read_u32(h.read_u32(OBJECTS).wrapping_add(0x44));
-                let cx = (table & 0xffff_0000) | u32::from(h.read_u16(cb.wrapping_add(0x138)));
-                let si = (iterator & 0xffff_0000) | u32::from(h.read_u16(record.wrapping_add(0x10)));
+            if rule & TEAM_TESTED != 0 {
+                let table = h.field(h.read_u32(OBJECTS), RECORDS);
+                let cx = (table & 0xffff_0000) | u32::from(h.field(kind_part(cb), UnitPart::TEAM) as u16);
+                let si = (iterator & 0xffff_0000) | u32::from(h.field(record, DamageRecord::OWNER_TEAM) as u16);
                 if !h.team_test(cx, si).await {
                     continue;
                 }
             }
-            let index = i32::from(section as i16) as u32;
-            let table = h.read_u32(obj_def.wrapping_add(0x1cc));
-            let key = h.read_u32(index.wrapping_mul(0xb0).wrapping_add(table).wrapping_add(4));
-            let count = h.read_u32(info.wrapping_add(0xd8)) as i32;
+            let index = i32::from(section) as u32;
+            let table = h.field(obj_def, Vehi::SEATS);
+            let key = h.field(index.wrapping_mul(VehiSeats::SIZE).wrapping_add(table), VehiSeats::LABEL);
+            let count = h.field(info, Information::DAMAGE_SEATS_COUNT);
             if count <= 0 {
                 continue;
             }
-            let rows = h.read_u32(info.wrapping_add(0xdc));
+            let rows = h.field(info, Information::DAMAGE_SEATS);
             let Some(row) = (0..count as u32)
-                .map(|j| rows.wrapping_add(j.wrapping_mul(0x14)))
-                .find(|&r| h.read_u32(r) == key)
+                .map(|j| rows.wrapping_add(j.wrapping_mul(SeatRow::SIZE)))
+                .find(|&r| h.field(r, SeatRow::SEAT_LABEL) == key)
             else {
                 continue;
             };
-            let reach = h.f32_at(row.wrapping_add(8));
+            let reach = h.field(row, SeatRow::DAMAGE_TRANSFER_FALL_OFF_RADIUS);
             let amount = if reach * reach > squared {
-                h.f32_at(row.wrapping_add(0x0c)) * h.f32_at(rec_def.wrapping_add(0x48))
+                h.field(row, SeatRow::MAXIMUM_TRANSFER_DAMAGE_SCALE) * h.field(rec_def, Jpt::RIDER_MAXIMUM_TRANSFER_DAMAGE_SCALE)
             } else {
-                h.f32_at(row.wrapping_add(0x10)) * h.f32_at(rec_def.wrapping_add(0x4c))
+                h.field(row, SeatRow::MINIMUM_TRANSFER_DAMAGE_SCALE) * h.field(rec_def, Jpt::RIDER_MINIMUM_TRANSFER_DAMAGE_SCALE)
             };
-            let scaled = h.f32_at(record.wrapping_add(0x5c)) * amount;
-            h.put_f32(copy.wrapping_add(0x5c), scaled);
+            let scaled = h.field(record, DamageRecord::MULTIPLIER) * amount;
+            h.set_field(copy, DamageRecord::MULTIPLIER, scaled);
             h.apply(copy, c).await;
         }
 
-        let mut c = h.read_u32(body.wrapping_add(0x10));
+        let mut c = h.field(body, ObjectCore::FIRST_CHILD).0;
         while c != u32::MAX {
             let cb = h.body(Datum(c));
-            if (1u32 << (h.read_u8(cb.wrapping_add(0xaa)) & 31)) & 2 != 0 {
-                let link = h.read_u32(h.definition(h.read_u32(cb)).wrapping_add(0x38));
+            if (1u32 << (h.field(cb, ObjectCore::BODY_KIND) & 31)) & VEHICLES != 0 {
+                let link = h.field(h.definition(h.field(cb, ObjectCore::DEFINITION).0), Obje::MODEL).0;
                 if link != u32::MAX {
                     let d2 = h.definition(link);
-                    if (h.read_u32(d2.wrapping_add(0x60)) as i32) > 0 && h.read_u32(d2.wrapping_add(0x64)) != 0 {
+                    if h.field(d2, Hlmt::NEW_DAMAGE_INFO_COUNT) > 0 && h.field(d2, Hlmt::NEW_DAMAGE_INFO) != 0 {
                         notice(h, f.wrapping_sub(CHILD_FRAME_DELTA), copy, Datum(c)).await;
                     }
                 }
             }
-            c = h.read_u32(cb.wrapping_add(0x0c));
+            c = h.field(cb, ObjectCore::NEXT_SIBLING).0;
         }
     })
 }

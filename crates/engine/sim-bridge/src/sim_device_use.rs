@@ -48,8 +48,7 @@ const MARKER_GET: u32 = 0x000b_8d30;
 const VIEW: u32 = 0x000c_afc0;
 const AIM: u32 = 0x0011_e5e0;
 const CANDIDATE: u32 = 0x0015_1320;
-/// The tag table's base, and the player datum array's.
-const TAG_TABLE: u32 = 0x004e_3b44;
+/// The player datum array's base.
 const PLAYER_ARRAY: u32 = 0x004e_8c24;
 
 /// The frame: the view point (12 bytes), the marker's block (`0x4c` bytes,
@@ -153,10 +152,7 @@ impl UseHost for UseCalls {
     }
 
     fn definition(&self, datum: u32) -> u32 {
-        self.read("definition", datum, |m| {
-            let entries = m.u32(TAG_TABLE)?;
-            m.u32(entries.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
-        })
+        self.read("definition", datum, |m| guest_layout::tags::tag_data_raw(m, datum))
     }
 
     fn group_array(&self) -> u32 {

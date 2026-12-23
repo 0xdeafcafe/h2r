@@ -244,4 +244,12 @@ dump=$(ls "$work"/xbox-*.h2prof)
 eq "$(cat "$dump")" "h2prof 1" "the dump is kept"
 grep -q "^symbolize $dump --image $work/syms/h2game.dll --image $work/syms/h2uwp.exe --map $work/syms/h2uwp.map" "$work/out" ||
   { cat "$work/out"; fail "profile symbolises with build/symbols"; }
+
+# Exercise the optional guest name index without depending on the checkout's disc.
+tool="$work/repo/ship/platform/xbox"
+mkdir -p "$tool" "$work/repo/disc/zword"
+cp "$here/xbox.sh" "$here/portal.sh" "$tool/"
+: >"$work/repo/disc/zword/functions.tsv"
+names=$(H2_XBOX_SYMBOLIZE_CMD="$work/bin/fakesym" H2_XBOX_SYMBOLS="$work/empty" sh "$tool/xbox.sh" symbolize "$dump")
+eq "$names" "symbolize $dump --names $(cd "$work/repo" && pwd)/disc/zword/functions.tsv" "symbolize passes the Zword index"
 echo "portal_test: ok"

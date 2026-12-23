@@ -257,7 +257,7 @@ fn get_cases(h: &mut Harness<'_>) {
 fn start_cases(h: &mut Harness<'_>) {
     // Not accepting, and the queue too deep: straight out.
     for (seed, accepting, depth) in [(0, 0u8, 0u32), (1, 1, 0x1a)] {
-        h.case(0x1239d0, seed, |c, m| {
+        h.case(0x1239d0, seed, |_, m| {
             word(m, 0x4e3b4c, R);
             m.bytes[(R + 0x29) as usize] = accepting;
             word(m, 0x4e28f0, depth);
@@ -268,7 +268,7 @@ fn start_cases(h: &mut Harness<'_>) {
     // the rest at their own priority. The count stops a pass at eight.
     let mut indices = [0u32, 1, 2, 5, u32::MAX, 1, 2, u32::MAX].into_iter();
     let mut placed = 0;
-    h.case(0x1239d0, 2, |c, m| {
+    h.case(0x1239d0, 2, |_, m| {
         word(m, 0x4e3b4c, R);
         m.bytes[(R + 0x29) as usize] = 1;
         word(m, 0x4e28f0, 0);
@@ -313,7 +313,7 @@ fn start_cases(h: &mut Harness<'_>) {
 
     // A count of eight stops each pass before it starts one.
     let mut full = [5u32, 5].into_iter();
-    h.case(0x1239d0, 3, |c, m| {
+    h.case(0x1239d0, 3, |_, m| {
         word(m, 0x4e3b4c, R);
         m.bytes[(R + 0x29) as usize] = 1;
         word(m, 0x4e28f0, 0);
@@ -338,7 +338,7 @@ fn start_cases(h: &mut Harness<'_>) {
     // the request for the next frame.
     for (seed, live, priority) in [(4u32, 0u8, 1), (5, 1, 3), (6, 1, 1)] {
         let mut indices = [1u32, u32::MAX, 1, u32::MAX].into_iter();
-        h.case(0x1239d0, seed, |c, m| {
+        h.case(0x1239d0, seed, |_, m| {
             word(m, 0x4e3b4c, R);
             m.bytes[(R + 0x29) as usize] = 1;
             word(m, 0x4e28f0, 0);

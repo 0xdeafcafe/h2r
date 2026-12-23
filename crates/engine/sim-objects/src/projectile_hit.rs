@@ -15,9 +15,9 @@
 //!
 //! | Region | Does |
 //! |---|---|
-//! | [`aim`] | the velocity's direction (the up vector when it has no length) and the strength, faded by the distance when the definition's `+bc` bit 4 says so |
+//! | [`aim`] | the velocity's direction (the up vector when it has no length) and the strength, faded by the distance when the definition's flags bit 4 say so |
 //! | [`damage`] | in the two campaign modes the stun mark on the object hit; the damage packet (`d6660`, `bc190`, `30bf0`, `d7b80`, `188690`), or in mode 4 the surface of the hit object's own definition |
-//! | [`impact`] | the surface (`fd4c0`), how square the hit is (a dot and an angle, each with a random spread), whether the surface row accepts it, and the row's choice of response, a word that the first jump table `0xfbd04` turns into an effect id for `fd7d0` |
+//! | [`impact`] | the material response row (`fd4c0`), how square the hit is (a dot and an angle, each with a random spread), whether the surface row accepts it, and the row's choice of response, a word that the first jump table `0xfbd04` turns into an effect id for `fd7d0` |
 //! | [`damage::second`] | a second packet on a surface hit that asks for one (`184060`) |
 //! | [`response`] | the response by that word and the record's kind: the position out, the velocity reflected, scaled or replaced, the cone and speed spread (`146320`, `30bf0`), the speed clamps and the object's flags, the intensity |
 //! | [`effects`] | the effect descriptor, the effect spawns (`175fa0`), the sounds (`188dd0`, `189fe0`), the notice (`a85c0`) and the end by the second jump table `0xfbd20` (`fd560`) |
@@ -30,10 +30,14 @@
 //! `xmm4` one, `xmm3` zero): the callees keep them, so the kernel uses the
 //! constants.
 
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
 
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+
+pub use crate::projectile_detonate::{DamagePacket, EffectSpawn, SoundPlacement, SoundPlay};
 
 pub mod aim;
 pub mod damage;
@@ -48,175 +52,174 @@ pub(crate) const NONE: u32 = u32::MAX;
 /// four saved registers.
 pub const FRAME_BYTES: u32 = 0x228;
 
-/// The guest functions and tables.
-pub mod addr {
-    pub const SURFACE_ROW: u32 = 0x000f_d4c0;
-    pub const SURFACE_OF: u32 = 0x0018_8690;
+/// The guest functions the hit calls.
+pub mod callee {
+    /// The definition's material response row for a material; `eax`.
+    pub const MATERIAL_RESPONSE: u32 = 0x000f_d4c0;
+    /// Whether a material has a response; `eax`.
+    pub const MATERIAL_KNOWN: u32 = 0x0018_8690;
+    /// The angle between a normal (`ecx`) and a direction (`edx`); `xmm0`.
     pub const ANGLE: u32 = 0x0011_ce20;
+    /// Fills the effect and sound arrays for an effect id and a material.
     pub const EFFECT_SET: u32 = 0x000f_d7d0;
+    /// Runs the device response of the object in `eax`.
     pub const FLIP: u32 = 0x000f_bfd0;
+    /// Closes the hit: the object hit, its node, the point and the
+    /// record's location.
     pub const CLOSE: u32 = 0x000f_d560;
+    /// Applies a damage packet to a surface.
     pub const SURFACE_DAMAGE: u32 = 0x0018_4060;
+    /// Makes `eax`'s vector unit, or copies `ecx`'s when it is too short.
     pub const FACE: u32 = 0x0012_01a0;
+    /// Tells the game of the hit's effects.
     pub const NOTICE: u32 = 0x000a_85c0;
+    /// Makes `eax`'s vector unit; its length in `xmm0`.
     pub const NORMALIZE: u32 = 0x0003_0bf0;
+    /// Turns a vector by a random angle in a cone.
     pub const CONE: u32 = 0x0014_6320;
+    /// The replica settle.
     pub const REPLICA: u32 = 0x000b_9b90;
+    /// Raises the projectile's state.
     pub const RAISE_STATE: u32 = 0x000f_aa30;
-    pub const DAMAGE_INIT: u32 = 0x000d_6660;
-    pub const DAMAGE_INSTANCE: u32 = 0x000d_7b80;
-    pub const MARKER_TRIPLE: u32 = 0x000b_c190;
+    /// Starts a damage packet at `edx` for a damage effect.
+    pub const NEW_DAMAGE_PACKET: u32 = 0x000d_6660;
+    /// Applies a damage packet to one object.
+    pub const DAMAGE_OBJECT: u32 = 0x000d_7b80;
+    /// Copies the object's damage owner (player, object, team) to `ecx`.
+    pub const COPY_DAMAGE_OWNER: u32 = 0x000b_c190;
+    /// The sound scale of a direction (`eax`).
     pub const SOUND_SCALE: u32 = 0x0018_8dd0;
+    /// Spawns an effect from an [`super::EffectSpawn`] descriptor.
     pub const SPAWN: u32 = 0x0017_5fa0;
+    /// Plays a sound from a [`super::SoundPlay`] at `eax`.
     pub const SOUND_PLAY: u32 = 0x0018_9fe0;
+    /// Fills a chain point record at `eax` from a position and a direction.
     pub const CHAIN_POINT: u32 = 0x0017_63a0;
+}
 
+/// The guest globals and image constants the hit reads.
+pub mod global {
     /// The pointer to the image's random generator.
     pub const RANDOM_STATE: u32 = 0x004e_7408;
     /// The pointer to the up vector.
     pub const UP_VECTOR: u32 = 0x0046_87b0;
-    /// The pointer to the down vector, `1201a0`'s fallback in `ecx`.
+    /// The pointer to the down vector, [`super::callee::FACE`]'s fallback.
     pub const DOWN_VECTOR: u32 = 0x0046_87bc;
     /// The pointer to the sound vector, which a velocity is also set to.
     pub const SOUND_VECTOR: u32 = 0x0046_87a4;
     /// The word that marks "no surface".
     pub const NO_SURFACE: u32 = 0x0047_d8e0;
-    /// The first jump table (`0xfb105`): seven code addresses by the row's
-    /// response word.
-    pub const JUMP_A: u32 = 0x000f_bd04;
-    /// The second jump table (`0xfbc2f`).
-    pub const JUMP_B: u32 = 0x000f_bd20;
 
-    /// The image's `f32` constants.
+    /// A random draw (a 16-bit integer) to `0..1`.
     pub const RANDOM_SCALE: u32 = 0x0045_dc50;
+    /// `2^32`: added to a draw that loads negative.
     pub const NEGATIVE_FIX: u32 = 0x0045_dbb8;
+    /// Taken from the angle.
     pub const ANGLE_BIAS: u32 = 0x0041_23ec;
+    /// How far a device hit pushes the point out along the normal.
     pub const PUSH_OUT: u32 = 0x0045_dc70;
+    /// The speed squared under which the projectile is at rest.
     pub const SPEED_LIMIT: u32 = 0x0045_df88;
+    /// The normal's z over which a surface faces up.
     pub const LIFT_LIMIT: u32 = 0x0044_ae90;
+    /// The angle to the intensity.
     pub const INTENSITY_SCALE: u32 = 0x0045_e26c;
+    /// The dot over which the hit's effects spawn.
     pub const DOT_LIMIT: u32 = 0x0045_dc20;
 }
 
-/// The first jump table's targets, from the image's table at `0xfbd04`: the
-/// response word `0..=6` of the surface row.
-pub const TABLE_A: [u32; 7] = [0x000f_b118, 0x000f_b129, 0x000f_b130, 0x000f_b137, 0x000f_b13e, 0x000f_b145, 0x000f_b145];
-/// The second jump table's targets, from the image's table at `0xfbd20`.
-pub const TABLE_B: [u32; 7] = [0x000f_bc6c, 0x000f_bc36, 0x000f_bcf6, 0x000f_bc9e, 0x000f_bcf6, 0x000f_bcf6, 0x000f_bc36];
+/// The projectile definition's flags (`+0xbc`): bit 4 the strength fades
+/// by distance, bit 5 a unit hit is stunned. The generated layout leaves
+/// this field out (`Obje`'s `FLAGS` takes the name).
+pub(crate) const PROJECTILE_FLAGS: Off<u32> = Off::new(0xbc);
 
-/// The object's body's fields.
-pub mod body {
-    pub const FLAGS_WORD: u32 = 0x04;
-    pub const POSITION: u32 = 0x64;
-    pub const LINK_B8: u32 = 0xb8;
-    pub const MARKER_X: u32 = 0xc4;
-    pub const MARKER_Y: u32 = 0xc8;
-    pub const MARKER_W: u32 = 0xc2;
-    pub const LINK_D4: u32 = 0xd4;
-    pub const POWER: u32 = 0xf0;
-    pub const FLAGS_BYTE: u32 = 0x10a;
-    pub const FLAGS: u32 = 0x12c;
-    pub const STATE: u32 = 0x130;
-    pub const SURFACE: u32 = 0x132;
-    pub const NORMAL: u32 = 0x134;
-    pub const HIT_OBJECT: u32 = 0x140;
-    pub const STUN: u32 = 0x150;
-    pub const STUN_NODE: u32 = 0x154;
-    pub const FALLOFF: u32 = 0x168;
-    pub const FALLOFF_RANGE: u32 = 0x170;
-    pub const STRENGTH: u32 = 0x188;
-    pub const TYPE_WORD: u32 = 0x1a8;
+guest_layout::layout! {
+    /// The collision record (`fc030`'s).
+    pub struct CollisionRecord: 0x5c {
+        /// 4 an object, 1 and 3 a surface, 2 a device.
+        KIND kind @ 0x00: u32,
+        POSITION position @ 0x08: [f32; 3],
+        /// The point's location record.
+        LOCATION location @ 0x1c: [u32; 2],
+        MATERIAL material @ 0x24: u16,
+        NORMAL normal @ 0x28: [f32; 3],
+        /// Handed to [`callee::SURFACE_DAMAGE`] in `eax`.
+        SURFACE surface @ 0x3c: u32,
+        /// The object hit, none for none.
+        OBJECT object @ 0x40: u32,
+        /// Handed to [`callee::DAMAGE_OBJECT`] after the node.
+        PART part @ 0x44: u16,
+        /// The node of the object hit.
+        NODE node @ 0x46: u16,
+        /// Handed to [`callee::SURFACE_DAMAGE`] last.
+        SURFACE_INDEX surface_index @ 0x50: u32,
+        /// Bit 3: a surface hit raises a second packet.
+        FLAGS flags @ 0x58: u8,
+        /// Handed to [`callee::SURFACE_DAMAGE`] first.
+        SURFACE_BYTE surface_byte @ 0x59: u8,
+        /// Handed to [`callee::DAMAGE_OBJECT`] last but one.
+        MARKER marker @ 0x5a: u16,
+    }
 }
 
-/// The definition's fields.
-pub mod def {
-    pub const FLAGS: u32 = 0xbc;
-    pub const RAISE: u32 = 0xd8;
-    pub const SPEED_MIN: u32 = 0xdc;
-    pub const NOTICE_EFFECT: u32 = 0xec;
-    pub const PACKET_BYTE: u32 = 0x128;
-    pub const SURFACE_EFFECT: u32 = 0x144;
-    pub const IMPACT_EFFECT: u32 = 0x14c;
-    /// The definition a definition links to (`+38`): its block (`+60` count,
-    /// `+64` data) has a word at `+cc`.
-    pub const LINK: u32 = 0x38;
-    pub const LINK_COUNT: u32 = 0x60;
-    pub const LINK_DATA: u32 = 0x64;
-    pub const LINK_WORD: u32 = 0xcc;
+guest_layout::layout! {
+    /// `faa60`'s frame (`ESP` after the four saved registers).
+    pub struct Frame: 0x240 {
+        /// The velocity's length.
+        SPEED speed @ 0x10: f32,
+        /// The response word, after the impact.
+        RESPONSE response @ 0x10: u32,
+        /// The material response row.
+        ROW row @ 0x14: u32,
+        /// Whether the response word is 3.
+        WORD_IS_3 word_is_3 @ 0x1a: u8,
+        /// Whether the response word is 0.
+        WORD_IS_0 word_is_0 @ 0x1b: u8,
+        INTENSITY intensity @ 0x1c: f32,
+        /// The angle between the normal and the direction.
+        ANGLE angle @ 0x20: f32,
+        /// Whether the projectile is at rest after the hit.
+        AT_REST at_rest @ 0x20: u8,
+        DEFINITION definition @ 0x24: u32,
+        STRENGTH strength @ 0x28: f32,
+        /// The object's index times twelve (its header's offset).
+        HEADER_OFFSET header_offset @ 0x2c: u32,
+        /// Whether the object is not a mode-4 replica.
+        NOT_REPLICA not_replica @ 0x33: u8,
+        LIFT lift @ 0x34: f32,
+        /// The velocity's direction.
+        DIRECTION direction @ 0x38: [f32; 3],
+        MATERIAL material @ 0x44: u16,
+        /// A random draw's integer.
+        SCRATCH scratch @ 0x48: u32,
+        /// The direction copied, then the reflected velocity.
+        COPY copy @ 0x4c: [f32; 3],
+        /// How square the hit is.
+        DOT dot @ 0x58: f32,
+        BODY body @ 0x5c: u32,
+        /// The material's sounds, none for an empty slot.
+        SOUNDS sounds @ 0xe8: [u32; 3],
+        /// The material's effects, none for an empty slot.
+        EFFECTS effects @ 0xf4: [u32; 3],
+        /// A second draw's integer.
+        SCRATCH_2 scratch_2 @ 0x124: u32,
+    }
 }
 
-/// The collision record's fields (`fc030`'s).
-pub mod rec {
-    pub const KIND: u32 = 0x00;
-    pub const POSITION: u32 = 0x08;
-    pub const WORD_1C: u32 = 0x1c;
-    pub const WORD_20: u32 = 0x20;
-    pub const MATERIAL: u32 = 0x24;
-    pub const NORMAL: u32 = 0x28;
-    pub const NORMAL_Z: u32 = 0x30;
-    pub const WORD_3C: u32 = 0x3c;
-    pub const HANDLE: u32 = 0x40;
-    pub const WORD_44: u32 = 0x44;
-    pub const NODE: u32 = 0x46;
-    pub const WORD_50: u32 = 0x50;
-    pub const FLAGS: u32 = 0x58;
-    pub const BYTE_59: u32 = 0x59;
-    pub const WORD_5A: u32 = 0x5a;
-}
-
-/// The surface row's fields (`fd4c0` answers one, `0xb4` bytes apart).
-pub mod row {
-    pub const FIRST: u32 = 0x02;
-    pub const SECOND: u32 = 0x14;
-    pub const FLAGS: u32 = 0x16;
-    pub const CHANCE: u32 = 0x18;
-    pub const ANGLE_LOW: u32 = 0x1c;
-    pub const ANGLE_HIGH: u32 = 0x20;
-    pub const SPEED_LOW: u32 = 0x24;
-    pub const SPEED_HIGH: u32 = 0x28;
-    pub const INTENSITY: u32 = 0x34;
-    pub const CONE: u32 = 0x38;
-    pub const SPREAD: u32 = 0x3c;
-    pub const DAMP: u32 = 0x48;
-    pub const TANGENT: u32 = 0x50;
-    pub const NORMAL_KEEP: u32 = 0x54;
-}
-
-/// The frame's slots, `s + x`.
-pub mod slot {
-    /// The velocity's length, then the response word.
-    pub const SELECTOR: u32 = 0x10;
-    pub const ROW: u32 = 0x14;
-    pub const INTENSITY: u32 = 0x1c;
-    /// The angle, then its flag byte (`+20`) and the response flags (`+1a`,
-    /// `+1b`, `+33`).
-    pub const ANGLE: u32 = 0x20;
-    pub const DEFINITION: u32 = 0x24;
-    pub const STRENGTH: u32 = 0x28;
-    pub const BODY_OFFSET: u32 = 0x2c;
-    pub const LIFT: u32 = 0x34;
-    pub const DIRECTION: u32 = 0x38;
-    pub const SURFACE: u32 = 0x44;
-    pub const SCRATCH: u32 = 0x48;
-    pub const COPY: u32 = 0x4c;
-    pub const DOT: u32 = 0x58;
-    pub const BODY: u32 = 0x5c;
-    /// The packet, then the spawn descriptor (`+60`).
-    pub const PACKET: u32 = 0x60;
-    pub const EFFECTS_A: u32 = 0xe8;
-    pub const EFFECTS_B: u32 = 0xf4;
-    pub const OBJECT: u32 = 0x22c;
-    pub const RECORD: u32 = 0x230;
-    pub const POSITION: u32 = 0x234;
-    pub const VELOCITY_ARG: u32 = 0x238;
-    pub const COUNT: u32 = 0x23c;
-}
+/// Where the [`DamagePacket`], then the [`EffectSpawn`], sit in [`Frame`].
+pub const PACKET_AT: u32 = 0x60;
+/// Where the sound's [`SoundPlacement`] is gathered in [`Frame`].
+pub const SOUND_AT: u32 = 0x100;
+/// Where the [`SoundPlay`] sits in [`Frame`].
+pub const SOUND_PLAY_AT: u32 = 0x128;
+/// Where the chain point record sits in [`Frame`].
+pub const CHAIN_POINT_AT: u32 = 0x180;
 
 /// One call of `faa60`: its arguments and the pointers it reads often.
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
-    /// The frame's base, `ESP - FRAME_BYTES`.
-    pub s: u32,
+    /// The frame's base ([`Frame`]), `ESP - FRAME_BYTES`.
+    pub frame: u32,
     /// The object's handle.
     pub object: u32,
     /// The collision record (`ebp`).
@@ -236,14 +239,14 @@ pub struct Hit {
 }
 
 impl Hit {
-    /// The frame's address `s + x`.
-    pub fn l(&self, x: u32) -> u32 {
-        self.s.wrapping_add(x)
+    /// The projectile part of the object's body.
+    pub fn projectile(&self) -> u32 {
+        kind_part(self.me)
     }
 
-    /// The record's field at `x`.
-    pub fn r(&self, x: u32) -> u32 {
-        self.record.wrapping_add(x)
+    /// An address in the frame.
+    pub fn at(&self, offset: u32) -> u32 {
+        self.frame.wrapping_add(offset)
     }
 }
 
@@ -273,12 +276,12 @@ pub(crate) fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
 /// argument, count)`; `ret 14`. `entry` is the entry's `ESP`.
 #[allow(clippy::too_many_arguments)]
 pub async fn hit<H: Callout>(h: &mut H, entry: u32, velocity: u32, object: u32, record: u32, position: u32, vel_arg: u32, count: u32) {
-    let s = entry.wrapping_sub(FRAME_BYTES);
-    h.enter(s);
+    let frame = entry.wrapping_sub(FRAME_BYTES);
+    h.enter(frame);
     let me = h.body(Datum(object));
-    let tag = h.read_u32(me);
+    let tag = h.field(me, ObjectCore::DEFINITION).0;
     let def = h.definition(tag);
-    let c = Hit { s, object, record, velocity, position, vel_arg, count, me, def };
+    let c = Hit { frame, object, record, velocity, position, vel_arg, count, me, def };
 
     aim::aim(h, &c);
     damage::damage(h, &c).await;

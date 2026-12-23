@@ -97,7 +97,7 @@ page as well.
 
 Every native kernel that compares or indexes physical
 ranges takes them through `sim_native::spans::Spans` (one lookup per
-page) or `sim_native::plan::contiguous` (adjacent mappings whose storage
+page) or `runtime::Guest::contiguous_physical` (adjacent mappings whose storage
 runs on). A plan with an access trap installed declines.
 
 ## Graph lookup

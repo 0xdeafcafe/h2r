@@ -92,6 +92,7 @@ pub static FILES: &[(&str, &str)] = &[
     // Our own groups: no retail tag has them
     // (docs/engine/native-render/post/clouds.md, "The cloud tag").
     ("clds.txt", include_str!("../defs/clds.txt")),
+    ("pgcm.txt", include_str!("../defs/pgcm.txt")),
     ("wrld.txt", include_str!("../defs/wrld.txt")),
     ("wgeo.txt", include_str!("../defs/wgeo.txt")),
 ];

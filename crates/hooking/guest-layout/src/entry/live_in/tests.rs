@@ -188,14 +188,22 @@ fn placement_collection_has_no_ebx_argument_but_compaction_requires_edi() {
 }
 
 #[test]
-fn light_cluster_setup_preserves_saves_and_sets_its_crc_helper_inputs() {
+fn cluster_table_body_preserves_saves_and_its_fallback_callees_keep_their_inputs() {
     let call = GuestCall::new(0x001c_abc0).args([0x4e0310, 0x453234, 0]);
     assert_eq!(not_needed(call.target), EBX | ESI | EDI);
     assert_eq!(missing(call.target, set_by(&call)), LiveIn::default());
     assert!(run_one(call).result.is_ok());
-    // The CRC helper consumes EDI for the byte count; the caller sets it
-    // to four itself. This exception must not remove that requirement.
-    assert_eq!(missing(0x0016_3ba0, 0).own & EDI, EDI);
+    // The helpers `game_state::cluster::partition_new` calls for a format
+    // or an allocator it does not model: the formatter `11c9c0` (buffer in
+    // ESI, capacity in EDI) and the name maker `296270`: its name in EAX
+    // and its count in EBX are what its own code reads, and what the call
+    // sets.
+    let format = GuestCall::new(0x0011_c9c0).esi(0x7f00).edi(0x100).args([0x45592c, 0x453234, 0x14]);
+    assert_eq!(live_in(format.target).map(|l| l.own), Some(ESI | EDI));
+    assert_eq!(missing(format.target, set_by(&format)).own, 0);
+    let named = GuestCall::new(0x0029_6270).eax(0x4e0310).ebx(0x800).args([0x14]);
+    assert_eq!(missing(named.target, set_by(&named)).own, 0);
+    assert_eq!(live_in(named.target).map(|l| l.deep & (EAX | EBX)), Some(EAX | EBX));
 }
 
 #[test]
@@ -301,4 +309,14 @@ fn set_by_names_the_registers_a_call_sets() {
     let c = GuestCall::new(1).eax(0).edi(0).xmm0(5);
     assert_eq!(set_by(&c), EAX | EDI);
     assert_eq!(names(EAX | EDI), "eax edi");
+}
+
+#[test]
+fn dialogue_player_weighting_keeps_its_register_input() {
+    // The six speaker searches are Rust (`sim_ai::dialogue`); the player
+    // weighting `20e190` is still a guest call and reads eax on entry.
+    let target = 0x0020_e190;
+    assert_eq!(not_needed(target), 0);
+    assert_eq!(missing(target, 0).deep, EAX);
+    assert_eq!(missing(target, EAX), LiveIn::default());
 }

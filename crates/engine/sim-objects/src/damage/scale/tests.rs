@@ -19,6 +19,7 @@ struct S {
     chain: u32,
     relation: f32,
     difficulty: f32,
+    chevy: bool,
     calls: Vec<&'static str>,
 }
 
@@ -46,6 +47,9 @@ impl ScaleHost for S {
         self.calls.push("difficulty");
         self.difficulty
     }
+    fn chevy(&self) -> bool {
+        self.chevy
+    }
 }
 
 /// A record with no owner, a fixed block (`+10` equals `+14`: 2.0; `+0c`:
@@ -67,7 +71,7 @@ fn world() -> (S, Datum) {
     m.write_u32(WORLD, WORLD_AT);
     m.write_u32(DIFFICULTY_SET, SET - 0xc4);
     m.set_mode(0, 0);
-    (S { m, found: 0, modifier: 1.0, chain: 0, relation: 1.0, difficulty: 0.5, calls: vec![] }, victim)
+    (S { m, found: 0, modifier: 1.0, chain: 0, relation: 1.0, difficulty: 0.5, chevy: false, calls: vec![] }, victim)
 }
 
 fn run(s: &mut S, victim: Datum) -> Scale {
@@ -156,4 +160,33 @@ fn the_difficulty_applies_for_a_record_word_unless_its_bit_is_set() {
     s.m.set_mode(0, 2);
     assert_eq!(run(&mut s, v), Scale { value: 5.0, flag: false });
     let _ = MODES;
+}
+
+/// A vehicle is object type 1 and a biped 0 ([`world`]'s victim is a biped).
+#[test]
+fn the_chevy_cheat_makes_the_scale_against_a_vehicle_nothing_and_leaves_the_byte() {
+    let (mut s, _) = world();
+    let car = s.m.object(2, 1, 6);
+    s.chevy = true;
+    assert_eq!(run(&mut s, car), Scale { value: 0.0, flag: false });
+    // The byte the steps cleared stays cleared; the cheat does not touch it.
+    let (mut s, _) = world();
+    let car = s.m.object(2, 1, 6);
+    s.chevy = true;
+    s.m.write_u32(WORLD_AT + 0xc14, 2);
+    s.m.write_u32(RELATION_TABLE + 8, 1);
+    s.m.write_u8(RECORD + 0x68, 7);
+    s.relation = 0.0;
+    assert_eq!(run(&mut s, car), Scale { value: 0.0, flag: false });
+    assert_eq!(s.m.read_u8(RECORD + 0x68), 0);
+}
+
+#[test]
+fn the_chevy_cheat_spares_what_is_not_a_vehicle_and_off_is_retail() {
+    let (mut s, biped) = world();
+    s.chevy = true;
+    assert_eq!(run(&mut s, biped).value, 5.0);
+    let (mut s, _) = world();
+    let car = s.m.object(2, 1, 6);
+    assert_eq!(run(&mut s, car).value, 5.0);
 }

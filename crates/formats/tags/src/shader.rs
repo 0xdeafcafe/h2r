@@ -33,6 +33,10 @@ pub const BITM: FourCC = FourCC(*b"bitm");
 pub const PRT3: FourCC = FourCC(*b"prt3");
 pub const PRTM: FourCC = FourCC(*b"PRTM");
 
+/// Layer selected by the ocean's first LOD at `0x0003c49f` (three
+/// two-byte layer entries past the start of the packed range).
+pub const OCEAN_LAYER: usize = 3;
+
 /// Root sizes, fixed by the smallest in-tag child pointer on every disc tag
 /// and by the engine's highest root read.
 pub const SHAD_ROOT: usize = 0x54;

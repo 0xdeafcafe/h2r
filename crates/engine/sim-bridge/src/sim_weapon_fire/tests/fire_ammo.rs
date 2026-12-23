@@ -4,7 +4,7 @@
 //! are compared after the take.
 
 use super::*;
-use sim_objects::weapon_fire::ammo::{MARK_CHANGED, SOURCE_TEST};
+use sim_objects::weapon_fire::ammo::callee::{MARK_CHANGED, SOURCE_TEST};
 
 const TABLE: u32 = 0x0062_6000;
 

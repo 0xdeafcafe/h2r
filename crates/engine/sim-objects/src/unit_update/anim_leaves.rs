@@ -23,19 +23,118 @@
 //! own `ESP` (`10dc70`'s loop counter and float spill, the saved
 //! registers) are not written: no caller reads them.
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
 use x87::abi::{self, X87Abi, arith_op, src_kind, unary_op};
 
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::scenery::{AnimationBlock, block_tail};
 use crate::sse::Sse;
+use crate::unit_part::UnitPart;
 use crate::xmm::Xmm;
 
 const NONE: u32 = u32::MAX;
 
+/// The definition's `+1e8`: the rate the scale bytes decay by (the biped's
+/// lipsync decay weight, `Bipd::LIPSYNC_DECAY_WEIGHT`).
+const DEFINITION_SCALE_RATE: Off<f32> = Off::new(0x1e8);
+
+guest_layout::layout! {
+    /// The unit's channels block (body plus [`UnitPart::CHANNELS_OFFSET`]).
+    pub struct Channels: 0xfc {
+        /// Flags: bit 1 the blend is busy (`1cc0a0`), bit 7 the action channel has started.
+        FLAGS flags @ 0x00: u8,
+        /// The blink countdown, `ff` while the fade is not 0.
+        BLINK blink @ 0x02: u8,
+        /// A countdown stepped by the default name; reset to 4 below 0.
+        COUNTDOWN countdown @ 0x03: u8,
+        /// A word that is `ffff` without a blink.
+        BLINK_WORD blink_word @ 0x36: u16,
+        /// The fade's target, none without one.
+        TARGET target @ 0x38: u32,
+        /// The fade.
+        FADE fade @ 0x40: f32,
+        /// The twelve scale bytes, signed.
+        SCALES scales @ 0x50: [u8; 12],
+        /// The weights' rate, above 0 while they blend.
+        RATE rate @ 0x60: f32,
+        /// How long the weights have blended.
+        AGE age @ 0x64: f32,
+        /// The weight the live byte moves toward.
+        BLEND_TO blend_to @ 0x68: f32,
+        /// The weight byte that moves, signed.
+        LIVE live @ 0x6c: i16,
+        /// The thirteen weight bytes.
+        WEIGHTS weights @ 0x6e: [u8; 13],
+        /// The five animation timers, a word each ([`callee::TIMER_STEP`]).
+        TIMERS timers @ 0x80: [u32; 5],
+        /// The channel name.
+        NAME name @ 0xa4: u32,
+        /// The action channel ([`AnimationChannel`]).
+        ACTION action @ 0xdc: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// An animation channel of a block.
+    pub struct AnimationChannel: 0x20 {
+        /// The graph tag, none when unnamed.
+        TAG tag @ 0x00: u32,
+        /// The animation index, `ffff` when unnamed.
+        INDEX index @ 0x06: u16,
+        /// Bit 0 stopped, bit 3 ended.
+        STATE state @ 0x11: u8,
+        /// Bit 0 playing.
+        PLAYING playing @ 0x12: u8,
+        /// The playing animation's rate.
+        RATE rate @ 0x1c: f32,
+    }
+}
+
+/// The second channel of an animation block ([`AnimationChannel`]).
+const SECOND_CHANNEL: u32 = 0x40;
+
+guest_layout::layout! {
+    /// A bit vector: its base, descriptor and count byte.
+    pub struct BitVector: 0x9 {
+        /// The base the words are offset from.
+        BASE base @ 0x00: u32,
+        /// The descriptor ([`VectorDescriptor`]).
+        DESCRIPTOR descriptor @ 0x04: u32,
+        /// The bit count.
+        COUNT count @ 0x08: u8,
+    }
+}
+
+guest_layout::layout! {
+    /// A bit vector's descriptor.
+    pub struct VectorDescriptor: 0x10 {
+        /// A signed byte added to the words' offset.
+        SHIFT shift @ 0x00: i8,
+        /// A signed half word added to the words' offset.
+        HALF half @ 0x06: i16,
+        /// A word added to the words' offset.
+        WORD word @ 0x0c: u32,
+    }
+}
+
 /// The image's constants, by the address each is read from.
-pub mod addr {
+/// The guest functions.
+pub mod callee {
+    /// `1d9320 (ecx timer) -> al`: one animation timer stepped.
+    pub const TIMER_STEP: u32 = 0x001d_9320;
+    /// `c7070 (ecx unit) -> al`: the overlay name is one of the image's five.
+    pub const OVERLAY_LINK: u32 = 0x000c_7070;
+    /// `1ce180 (ecx, edx, edi block; name, 1, 0)`, `ret 0xc`: the block's
+    /// resource request.
+    pub const REQUEST: u32 = 0x001c_e180;
+}
+
+/// The guest globals and image constants.
+pub mod global {
     /// `1.0`.
     pub const ONE: u32 = 0x0045_dbc0;
     /// `1e-4`.
@@ -53,13 +152,6 @@ pub mod addr {
     /// The game's random stream: the pointer to its record; the seed is
     /// its `+4`.
     pub const RANDOM: u32 = 0x004e_7408;
-    /// `1d9320 (ecx timer) -> al`: one animation timer stepped.
-    pub const TIMER_STEP: u32 = 0x001d_9320;
-    /// `c7070 (ecx unit) -> al`: the overlay name is one of the image's five.
-    pub const OVERLAY_LINK: u32 = 0x000c_7070;
-    /// `1ce180 (ecx, edx, edi block; name, 1, 0)`, `ret 0xc`: the block's
-    /// resource request.
-    pub const REQUEST: u32 = 0x001c_e180;
 }
 
 /// The bytes `113910` and `111010` push before their guest call (`ebx`,
@@ -69,18 +161,14 @@ pub const OVERLAY_FRAME: u32 = 8;
 /// `10eef0`'s pushes (`ecx` as its kept word, `ebx`, `ebp`, `esi`, `edi`).
 pub const NAME_FRAME: u32 = 0x14;
 
-fn sx16<H: GuestMem + ?Sized>(h: &H, at: u32) -> u32 {
-    i32::from(h.read_u16(at) as i16) as u32
-}
-
 /// The channels block: body plus the word at `+33e`.
 pub(crate) fn channels<H: GuestMem + ?Sized>(h: &H, body: u32) -> u32 {
-    body.wrapping_add(sx16(h, body.wrapping_add(0x33e)))
+    body.wrapping_add(i32::from(h.field(kind_part(body), UnitPart::CHANNELS_OFFSET)) as u32)
 }
 
 /// The animation block: body plus the word at `+12a`.
 pub(crate) fn anim_block<H: GuestMem + ?Sized>(h: &H, body: u32) -> u32 {
-    body.wrapping_add(sx16(h, body.wrapping_add(0x12a)))
+    body.wrapping_add(i32::from(h.field(body, ObjectCore::ANIMATION_MANAGER)) as u32)
 }
 
 /// `10dc70`. With a target (`C+38` not none) the fade `C+40` moves toward
@@ -97,28 +185,28 @@ pub fn scales_step<H: GuestMem + ?Sized>(h: &mut H, unit: Datum) -> bool {
     let body = h.body(unit);
     let def = h.definition(h.read_u32(body));
     let c = channels(h, body);
-    let fade_at = c.wrapping_add(0x40);
-    if h.read_u32(c.wrapping_add(0x38)) != NONE {
+    let fade_at = Channels::FADE.at(c);
+    if h.field(c, Channels::TARGET) != NONE {
         let v = h.f32_at(fade_at);
-        let x = if s.above(h.f32_at(addr::SMALL), v) {
-            let x = s.add(v, h.f32_at(addr::FADE_DOWN));
+        let x = if s.above(h.f32_at(global::SMALL), v) {
+            let x = s.add(v, h.f32_at(global::FADE_DOWN));
             if s.above(x, 0.0) { x } else { 0.0 }
         } else {
-            let x = s.add(v, h.f32_at(addr::FADE_UP));
-            let one = h.f32_at(addr::ONE);
+            let x = s.add(v, h.f32_at(global::FADE_UP));
+            let one = h.f32_at(global::ONE);
             if s.above(x, one) { one } else { x }
         };
         h.put_f32(fade_at, x);
         return true;
     }
-    let x = s.sub(h.f32_at(fade_at), h.f32_at(addr::FADE_DECAY));
+    let x = s.sub(h.f32_at(fade_at), h.f32_at(global::FADE_DECAY));
     let x = if s.above(x, 0.0) { x } else { 0.0 };
-    let (k_byte, k_rate, k_last) = (h.f32_at(addr::SCALE_BYTE), h.f32_at(addr::SCALE_RATE), h.f32_at(addr::SCALE_LAST));
+    let (k_byte, k_rate, k_last) = (h.f32_at(global::SCALE_BYTE), h.f32_at(global::SCALE_RATE), h.f32_at(global::SCALE_LAST));
     h.put_f32(fade_at, x);
     let mut any = false;
     for i in 0..12u32 {
-        let at = c.wrapping_add(0x50 + i);
-        let rate = h.f32_at(def.wrapping_add(0x1e8));
+        let at = c.wrapping_add(Channels::SCALES.offset + i);
+        let rate = h.field(def, DEFINITION_SCALE_RATE);
         let rate = if s.above(rate, 0.0) { rate } else { k_rate };
         let b = f32::from(h.read_u8(at) as i8);
         let v = s.mul(b, k_byte);
@@ -131,10 +219,10 @@ pub fn scales_step<H: GuestMem + ?Sized>(h: &mut H, unit: Datum) -> bool {
     // Retail reads the body again through the table for the word `+36`,
     // and keeps the first channels block for the rest.
     let again = h.body(unit);
-    if h.read_u16(channels(h, again).wrapping_add(0x36)) == 0xffff {
+    if h.field(channels(h, again), Channels::BLINK_WORD) == 0xffff {
         return any;
     }
-    let blink = c.wrapping_add(2);
+    let blink = Channels::BLINK.at(c);
     if s.differs(h.f32_at(fade_at), 0.0) {
         h.write_u8(blink, 0xff);
         return any;
@@ -144,7 +232,7 @@ pub fn scales_step<H: GuestMem + ?Sized>(h: &mut H, unit: Datum) -> bool {
         h.write_u8(blink, k - 1);
         return any;
     }
-    let record = h.read_u32(addr::RANDOM).wrapping_add(4);
+    let record = h.read_u32(global::RANDOM).wrapping_add(4);
     let seed = h.read_u32(record).wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
     h.write_u32(record, seed);
     let draw = ((seed >> 16).wrapping_mul(0xe1) >> 16) as u8;
@@ -162,11 +250,11 @@ pub fn weights_blend<H: GuestMem + ?Sized>(h: &mut H, unit: Datum) -> bool {
     let mut s = Sse::new();
     let body = h.body(unit);
     let c = channels(h, body);
-    let (rate_at, age_at) = (c.wrapping_add(0x60), c.wrapping_add(0x64));
+    let (rate_at, age_at) = (Channels::RATE.at(c), Channels::AGE.at(c));
     if !s.above(h.f32_at(rate_at), 0.0) {
         return false;
     }
-    let one = h.f32_at(addr::ONE);
+    let one = h.f32_at(global::ONE);
     let age = s.add(h.f32_at(age_at), one);
     let t = s.mul(h.f32_at(rate_at), age);
     h.put_f32(age_at, age);
@@ -177,14 +265,14 @@ pub fn weights_blend<H: GuestMem + ?Sized>(h: &mut H, unit: Datum) -> bool {
     } else {
         t
     };
-    let (k_byte, k_last) = (h.f32_at(addr::WEIGHT_BYTE), h.f32_at(addr::SCALE_LAST));
+    let (k_byte, k_last) = (h.f32_at(global::WEIGHT_BYTE), h.f32_at(global::SCALE_LAST));
     let rest = s.sub(one, t);
     for i in 0..13u32 {
-        let at = c.wrapping_add(0x6e + i);
+        let at = c.wrapping_add(Channels::WEIGHTS.offset + i);
         let v = s.mul(f32::from(h.read_u8(at)), k_byte);
-        let live = i32::from(h.read_u16(c.wrapping_add(0x6c)) as i16);
+        let live = i32::from(h.field(c, Channels::LIVE));
         let r = if i as i32 == live {
-            let d = s.sub(h.f32_at(c.wrapping_add(0x68)), v);
+            let d = s.sub(h.field(c, Channels::BLEND_TO), v);
             let d = s.mul(d, t);
             s.add(d, v)
         } else {
@@ -194,7 +282,7 @@ pub fn weights_blend<H: GuestMem + ?Sized>(h: &mut H, unit: Datum) -> bool {
         let n = Xmm::cvtt(r);
         h.write_u8(at, if n <= 0xff { n as u8 } else { 0xff });
     }
-    if near_one(t, one, h.f32_at(addr::SMALL)) {
+    if near_one(t, one, h.f32_at(global::SMALL)) {
         h.put_f32(rate_at, 0.0);
         h.put_f32(age_at, 0.0);
     }
@@ -233,24 +321,24 @@ fn near_one(t: f32, one: f32, small: f32) -> bool {
 /// ~3)` past the base, plus the descriptor's word `+6`, its `+c` and its
 /// signed byte `+0`. `vector` is `{base, descriptor, count byte}`.
 fn vector_words<H: GuestMem + ?Sized>(h: &H, vector: u32) -> u32 {
-    let count = u32::from(h.read_u8(vector.wrapping_add(8)));
-    let d = h.read_u32(vector.wrapping_add(4));
+    let count = u32::from(h.field(vector, BitVector::COUNT));
+    let d = h.field(vector, BitVector::DESCRIPTOR);
     (((count.wrapping_add(0x1f) as i32) >> 3) as u32 & !3)
-        .wrapping_add(sx16(h, d.wrapping_add(6)))
-        .wrapping_add(h.read_u32(d.wrapping_add(0xc)))
-        .wrapping_add(i32::from(h.read_u8(d) as i8) as u32)
+        .wrapping_add(i32::from(h.field(d, VectorDescriptor::HALF)) as u32)
+        .wrapping_add(h.field(d, VectorDescriptor::WORD))
+        .wrapping_add(i32::from(h.field(d, VectorDescriptor::SHIFT)) as u32)
 }
 
 /// `10ee70`: the vector's base plus `vector_words`.
 pub fn vector_tail<H: GuestMem + ?Sized>(h: &H, vector: u32) -> u32 {
-    vector_words(h, vector).wrapping_add(h.read_u32(vector))
+    vector_words(h, vector).wrapping_add(h.field(vector, BitVector::BASE))
 }
 
 /// `10eea0`: bit `bit & 31` of the word `bit >> 5` (the low word of `ecx`,
 /// signed) at the vector's base plus `vector_words`.
 pub fn vector_bit<H: GuestMem + ?Sized>(h: &H, bit: u32, vector: u32) -> bool {
     let n = i32::from(bit as u16 as i16);
-    let at = vector_words(h, vector).wrapping_add(((n >> 5) as u32).wrapping_mul(4)).wrapping_add(h.read_u32(vector));
+    let at = vector_words(h, vector).wrapping_add(((n >> 5) as u32).wrapping_mul(4)).wrapping_add(h.field(vector, BitVector::BASE));
     h.read_u32(at) & (1 << (n & 31)) != 0
 }
 
@@ -260,7 +348,7 @@ const CHANNEL_NAMES: [u32; 4] = [0x0900_0008, 0x0900_0009, 0x0a00_0066, 0x0f00_0
 /// `110fc0`: the channels block's name `C+a4` is one of four.
 pub fn channel_name_test<H: GuestMem + ?Sized>(h: &H, unit: Datum) -> bool {
     let c = channels(h, h.body(unit));
-    CHANNEL_NAMES.contains(&h.read_u32(c.wrapping_add(0xa4)))
+    CHANNEL_NAMES.contains(&h.field(c, Channels::NAME))
 }
 
 /// The overlay names after which `111010` answers 0: the case labels of
@@ -284,12 +372,12 @@ pub async fn overlay_allows<H: Callout>(h: &mut H, unit: Datum) -> u32 {
     let body = h.body(unit);
     // `eax` is the slot times 3, as retail leaves it; `c7070` keeps its
     // upper bytes in its answer.
-    let g = GuestCall::new(addr::OVERLAY_LINK).eax((unit.raw() & 0xffff) * 3).ecx(unit.raw());
+    let g = GuestCall::new(callee::OVERLAY_LINK).eax((unit.raw() & 0xffff) * 3).ecx(unit.raw());
     let linked = h.call("unit overlay link c7070", g).await;
     if linked.eax as u8 != 0 {
         return linked.eax & !0xff;
     }
-    let name = h.read_u32(anim_block(h, body).wrapping_add(0x7c));
+    let name = h.field(anim_block(h, body), block_tail::OVERLAY_NAME);
     // At 111bf4 the parented unit calls c7070 with this entire result.
     // Most paths compare the name. Three branches subtract two switch
     // keys in sequence before the common return replaces AL only.
@@ -309,7 +397,7 @@ pub async fn timers_tick<H: Callout>(h: &mut H, unit: Datum) -> u8 {
     let c = channels(h, h.body(unit));
     let mut any = 0u8;
     for k in 0..5u32 {
-        let g = GuestCall::new(addr::TIMER_STEP).ecx(c.wrapping_add(0x80 + 4 * k));
+        let g = GuestCall::new(callee::TIMER_STEP).ecx(Channels::TIMERS.at(c).wrapping_add(4 * k));
         any |= h.call("unit animation timer 1d9320", g).await.eax as u8;
     }
     any
@@ -319,7 +407,7 @@ pub async fn timers_tick<H: Callout>(h: &mut H, unit: Datum) -> u8 {
 /// the channel plays (bit 0 of `+12`) and has neither stopped nor ended
 /// (`+11` bits 0 and 3).
 fn channel_idle<H: GuestMem + ?Sized>(h: &H, channel: u32) -> bool {
-    !(h.read_u8(channel.wrapping_add(0x12)) & 1 != 0 && h.read_u8(channel.wrapping_add(0x11)) & 9 == 0)
+    !(h.field(channel, AnimationChannel::PLAYING) & 1 != 0 && h.field(channel, AnimationChannel::STATE) & 9 == 0)
 }
 
 /// `10ee20`: 1 when bit 0 of the block's `+6c` is set; otherwise the
@@ -327,12 +415,12 @@ fn channel_idle<H: GuestMem + ?Sized>(h: &H, channel: u32) -> bool {
 /// none), answers `channel_idle`; else the first `+0`, when named, does;
 /// with neither the answer is 0.
 pub fn block_done<H: GuestMem + ?Sized>(h: &H, block: u32) -> bool {
-    if h.read_u8(block.wrapping_add(0x6c)) & 1 != 0 {
+    if h.field(block, block_tail::FLAGS) & 1 != 0 {
         return true;
     }
-    let named = |at: u32| h.read_u32(at) != NONE && h.read_u16(at.wrapping_add(6)) != 0xffff;
-    if named(block.wrapping_add(0x40)) {
-        return channel_idle(h, block.wrapping_add(0x40));
+    let named = |at: u32| h.field(at, AnimationChannel::TAG) != NONE && h.field(at, AnimationChannel::INDEX) != 0xffff;
+    if named(block.wrapping_add(SECOND_CHANNEL)) {
+        return channel_idle(h, block.wrapping_add(SECOND_CHANNEL));
     }
     named(block) && channel_idle(h, block)
 }
@@ -356,7 +444,7 @@ const STATE_AT_ONCE: u32 = 0x0500_00cb;
 /// both.
 pub async fn default_name<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum, byte: u8, arg: u8) -> u32 {
     let body = h.body(unit);
-    let state = h.read_u32(body.wrapping_add(0x14c));
+    let state = h.field(kind_part(body), UnitPart::CONTROL_HEADER);
     let step = u32::from(byte != 0);
     let name = match state {
         0x0600_0086 => 0x0600_0086 + step,
@@ -369,7 +457,7 @@ pub async fn default_name<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
         return name;
     }
     let a = anim_block(h, body);
-    if h.read_u32(a.wrapping_add(0x68)) == NONE || h.read_u32(a) == NONE || h.read_u16(a.wrapping_add(6)) == 0xffff {
+    if h.field(a, AnimationBlock::STATE) == NONE || h.field(a, AnimationBlock::TAG) == NONE || h.field(a, AnimationBlock::INDEX) == 0xffff {
         // `10f673`: both words none.
         if let Some(e) = entry {
             h.write_u32(e.wrapping_add(4), NONE);
@@ -377,7 +465,7 @@ pub async fn default_name<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
         }
         return name;
     }
-    let (current, overlay) = (h.read_u32(a.wrapping_add(0x70)), h.read_u32(a.wrapping_add(0x7c)));
+    let (current, overlay) = (h.field(a, block_tail::STATE_NAME), h.field(a, block_tail::OVERLAY_NAME));
     if let Some(e) = entry {
         h.write_u32(e.wrapping_add(4), current);
         h.write_u32(e.wrapping_sub(4), overlay);
@@ -385,7 +473,7 @@ pub async fn default_name<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
     if current == name {
         return name;
     }
-    let countdown = channels(h, body).wrapping_add(3);
+    let countdown = Channels::COUNTDOWN.at(channels(h, body));
     let k = h.read_u8(countdown).wrapping_sub(1);
     h.write_u8(countdown, k);
     if (k as i8) < 0 {
@@ -394,7 +482,7 @@ pub async fn default_name<H: Callout>(h: &mut H, entry: Option<u32>, unit: Datum
     }
     // `ebx` and `esi` as retail holds them (the body, the block's state):
     // `1ce180` saves both.
-    let g = GuestCall::new(addr::REQUEST).ecx(DEFAULT_NAME).edx(DEFAULT_NAME).ebx(body).esi(current).edi(a).args([name, 1, 0]);
+    let g = GuestCall::new(callee::REQUEST).ecx(DEFAULT_NAME).edx(DEFAULT_NAME).ebx(body).esi(current).edi(a).args([name, 1, 0]);
     h.call("unit default name 1ce180", g).await;
     current
 }

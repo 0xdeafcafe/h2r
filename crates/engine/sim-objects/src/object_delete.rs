@@ -43,10 +43,14 @@
 //! kernels keep no state.
 
 use guest_layout::entry::GuestCall;
-use guest_layout::{Datum, points};
+use guest_layout::{Datum, ObjectHeader, points};
+
 
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
+use crate::fields::Fields;
+use crate::object_callouts::{CLIENT, GameGlobals};
+use crate::object_core::ObjectCore;
 
 /// The three registers the delete saves: its frame below the entry's
 /// `ESP`.
@@ -57,7 +61,7 @@ pub const TREE_FRAME_BYTES: u32 = 12;
 pub const FREE_FRAME_BYTES: u32 = 16;
 
 /// The guest functions.
-pub mod addr {
+pub mod callee {
     use guest_layout::points;
 
     pub const DELETE: u32 = points::OBJECT_DELETE.base;
@@ -85,11 +89,6 @@ pub mod addr {
     /// `edx` the handle.
     pub const TAIL: u32 = 0x0010_ace0;
 
-    /// The table of the eight delete callbacks, `(object)`, `ret 4`.
-    pub const CALLBACK_TABLE: u32 = 0x0046_8664;
-    /// What the table holds in the base image, in its order.
-    pub const CALLBACKS: [u32; 8] =
-        [0x000b_b880, 0x000c_1670, 0x001c_9f30, 0x0015_2cf0, 0x0016_651c, 0x0015_e7a0, 0x0020_95e0, 0x0017_b3c0];
     /// `eax` the kept child: a biped or vehicle in network mode 4.
     pub const KEEP_UNIT: u32 = points::OBJECT_DELETE_KEEP_UNIT.base;
     /// `ebx` the kept child: any other attached one in network mode 4.
@@ -116,9 +115,20 @@ pub mod addr {
     /// `(handle)` on the stack.
     pub const BODY_FREE: u32 = points::OBJECT_BODY_FREE.base;
 }
-use addr::*;
+/// The guest globals.
+pub mod global {
+    /// The table of the eight delete callbacks, `(object)`, `ret 4`.
+    pub const CALLBACK_TABLE: u32 = 0x0046_8664;
+    /// What the table holds in the base image, in its order.
+    pub const CALLBACKS: [u32; 8] =
+        [0x000b_b880, 0x000c_1670, 0x001c_9f30, 0x0015_2cf0, 0x0016_651c, 0x0015_e7a0, 0x0020_95e0, 0x0017_b3c0];
+}
+use callee::*;
+use global::*;
 
 const NONE: u32 = 0xffff_ffff;
+/// The header flag bit the delete sets.
+const HEADER_DELETE: u8 = 0x10;
 
 /// Every guest function the delete calls.
 pub const GUEST_CALLS: &[u32] = &[EXEMPT, REPORTED, REPORT, MARK, TYPE6, BODY, LINK, UNLINK, WAKE, CELLS, TAIL];
@@ -143,7 +153,7 @@ pub const FREE_GUEST_CALLS: &[u32] =
     &[DETACH, DEACTIVATE, WORLD_OUT, SUBSYSTEMS, EFFECTS, PRESSURE, PHYSICS, OVERFLOW, TYPE_FREE, BODY_FREE];
 
 fn body<H: GuestMem>(h: &H, object: u32) -> u32 {
-    h.read_u32(h.header(Datum(object)).wrapping_add(8))
+    h.field(h.header(Datum(object)), ObjectHeader::BODY)
 }
 
 /// `0xb8540`; `entry` is the callee's `ESP` at its first instruction. The
@@ -160,7 +170,7 @@ pub async fn delete<H: Callout>(h: &mut H, entry: u32, object: u32) -> u32 {
 pub async fn delete_with_ebx<H: Callout>(h: &mut H, entry: u32, object: u32, ebx: Option<u32>) -> u32 {
     h.enter(entry.wrapping_sub(FRAME_BYTES));
     let header = h.header(Datum(object));
-    let body = h.read_u32(header.wrapping_add(8));
+    let body = h.field(header, ObjectHeader::BODY);
 
     let exempt = h.call("delete exempt b9ce0", GuestCall::new(EXEMPT).ecx(object)).await;
     let mut report = exempt.eax & 0xff == 0;
@@ -175,19 +185,19 @@ pub async fn delete_with_ebx<H: Callout>(h: &mut H, entry: u32, object: u32, ebx
         }
         h.call("delete report bef30", call).await;
     }
-    let flags = h.read_u8(header.wrapping_add(2));
-    h.write_u8(header.wrapping_add(2), flags | 0x10);
+    let flags = h.field(header, ObjectHeader::FLAGS);
+    h.set_field(header, ObjectHeader::FLAGS, flags | HEADER_DELETE);
     h.call("delete mark b8b70", GuestCall::new(MARK).esi(object)).await;
     // `shl eax, cl` with `cl` the type: `test al, 40h` is type 6.
-    let kind = h.read_u8(header.wrapping_add(3));
+    let kind = h.field(header, ObjectHeader::KIND);
     if (1u32 << (kind & 31)) & 0x40 != 0 {
         h.call("delete type 6 10a250", GuestCall::new(TYPE6).args([object])).await;
     }
     h.call("delete body bf090", GuestCall::new(BODY).edi(object)).await;
-    h.write_u8(body.wrapping_add(0xab), 0xff);
-    h.write_u16(body.wrapping_add(0xa8), 0xffff);
-    h.write_u32(body.wrapping_add(0xa4), NONE);
-    let link = h.read_u8(body.wrapping_add(0xaf));
+    h.set_field(body, ObjectCore::SLOT_AB, 0xff);
+    h.set_field(body, ObjectCore::SLOT_A8, 0xffff);
+    h.set_field(body, ObjectCore::SLOT_A4, NONE);
+    let link = h.field(body, ObjectCore::NETGAME_EQUIPMENT);
     if link != 0xff {
         // Retail's `movsx` (`0x000b85cd`); the release reads the low byte
         // back as the entry, so entries past 127 come back whole
@@ -229,17 +239,17 @@ pub async fn delete_tree<H: Callout>(h: &mut H, entry: u32, object: u32) -> u32 
             h.enter(frame);
             h.call("delete tree callback 468664", GuestCall::new(target).args([object])).await;
         }
-        let mut level = Level { frame, object, next: h.read_u32(parent.wrapping_add(0x10)) };
+        let mut level = Level { frame, object, next: h.field(parent, ObjectCore::FIRST_CHILD).0 };
         loop {
             while level.next != NONE {
                 let child = level.next;
                 let cbody = body(&*h, child);
                 let globals = h.read_u32(points::GAME_GLOBALS.base);
-                let mode = h.read_u8(globals.wrapping_add(0x0c));
-                level.next = h.read_u32(cbody.wrapping_add(0x0c));
-                if mode == 4 && h.read_u32(cbody.wrapping_add(0xd4)) != NONE {
-                    if h.read_u32(cbody.wrapping_add(0x14)) != NONE {
-                        let kind = h.read_u8(cbody.wrapping_add(0xaa));
+                let mode = h.field(globals, GameGlobals::ROLE);
+                level.next = h.field(cbody, ObjectCore::NEXT_SIBLING).0;
+                if mode == CLIENT && h.field(cbody, ObjectCore::ENTITY) != NONE {
+                    if h.field(cbody, ObjectCore::PARENT).0 != NONE {
+                        let kind = h.field(cbody, ObjectCore::BODY_KIND);
                         h.enter(level.frame);
                         if (1u32 << (kind & 31)) & 3 != 0 {
                             h.call("delete tree keep unit cc590", GuestCall::new(KEEP_UNIT).eax(child)).await;
@@ -274,21 +284,21 @@ pub async fn free_tree<H: Callout>(h: &mut H, entry: u32, object: u32, top: bool
         let own = body(&*h, object);
         h.enter(frame);
         if top {
-            if h.read_u32(own.wrapping_add(0x14)) != NONE {
+            if h.field(own, ObjectCore::PARENT).0 != NONE {
                 h.call("free tree detach b9890", GuestCall::new(DETACH).eax(object)).await;
             }
             h.call("free tree deactivate b7300", GuestCall::new(DEACTIVATE).edx(object)).await;
-            if (h.read_u32(own.wrapping_add(4)) >> 8) & 1 != 0 {
+            if (h.field(own, ObjectCore::BODY_FLAGS) >> 8) & 1 != 0 {
                 h.call("free tree world out b87b0", GuestCall::new(WORLD_OUT).args([object])).await;
             }
         }
         h.call("free tree subsystems d4a60", GuestCall::new(SUBSYSTEMS).eax(object)).await;
         h.call("free tree effects bee60", GuestCall::new(EFFECTS).ebx(object)).await;
-        let mut level = Level { frame, object, next: h.read_u32(own.wrapping_add(0x10)) };
+        let mut level = Level { frame, object, next: h.field(own, ObjectCore::FIRST_CHILD).0 };
         loop {
             if level.next != NONE {
                 let child = level.next;
-                level.next = h.read_u32(body(&*h, child).wrapping_add(0x0c));
+                level.next = h.field(body(&*h, child), ObjectCore::NEXT_SIBLING).0;
                 // `push 0; push ecx; call b8460`.
                 entry = level.frame.wrapping_sub(12);
                 object = child;
@@ -308,7 +318,7 @@ pub async fn free_tree<H: Callout>(h: &mut H, entry: u32, object: u32, top: bool
 /// `b84ed` to the `ret`: the body re-read through the header, its `+c0`
 /// bit 6 kept across `1c37f0` (`bl`).
 async fn free_tail<H: Callout>(h: &mut H, frame: u32, object: u32) -> u32 {
-    let held = (h.read_u8(body(&*h, object).wrapping_add(0xc0)) >> 6) & 1 != 0;
+    let held = (h.field(body(&*h, object), ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0;
     // `ebx` is the handle (`0xb84b5`) with the bit in `bl`; `146bf0` saves it
     // and writes `bl` before it reads it, and the live-in table lists it.
     let bl = (object & !0xff) | 1;

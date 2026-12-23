@@ -429,8 +429,8 @@ rows reads what the frame drew, not what the loader took
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
            "tier": "final", "path": "…/lightmaps/yard-bsp0/<hash>.h2lm", "bytes": 52428800,
-           "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
-                      "calibrate": "retail", "tier": "final", "texels_per_metre": null},
+           "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0,
+                      "tier": "final", "texels_per_metre": null},
            "installed": true, "refused": null}],
   "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sky": 0, "relight": 0}}
 ```

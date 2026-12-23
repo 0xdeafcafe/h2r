@@ -29,7 +29,7 @@ use crate::sim_ai_host::GuestHost;
 const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 52] = [
+const POINTS: [&Point; 53] = [
     &points::AI_UPDATE_BEHAVIORS,
     &points::AI_BEHAVIOUR_MARK_STACK,
     &points::AI_BEHAVIOUR_FIND,
@@ -82,6 +82,7 @@ const POINTS: [&Point; 52] = [
     &points::AI_PLAYER_SEAT_NOTICE,
     &points::AI_PLAYER_SLOT_INDEX,
     &points::AI_PLAYER_SLOT_OF,
+    &points::AI_DIALOGUE_EVALUATE_PATTERN,
 ];
 
 /// The points of the written senses' entries (lane 3), by address.
@@ -170,12 +171,17 @@ fn crossings_seam() -> &'static engine::store_stats::Seam {
 fn read_game(m: &dyn guest_layout::memory::GuestMemory, reads: GameReads) -> (Rng, Tick, sim_game::GameState) {
     match reads {
         GameReads::Full => {}
-        GameReads::None => return (Rng::new(0), Tick::new(0, 0), sim_game::GameState::default()),
+        GameReads::None => {
+            let mut game = sim_game::GameState::default();
+            game.inputs.cheats = sim_game::cheats::active();
+            return (Rng::new(0), Tick::new(0, 0), game);
+        }
         GameReads::Mode => {
             let globals = m.u32(engine::game_seam::engine::ENGINE).unwrap_or(0);
             let mode = m.u32(globals.wrapping_add(8)).unwrap_or(0);
             let mut game = sim_game::GameState::default();
             game.inputs.engine = Some(sim_game::engine::Env { mode, ..Default::default() });
+            game.inputs.cheats = sim_game::cheats::active();
             return (Rng::new(0), Tick::new(0, 0), game);
         }
     }
@@ -442,6 +448,20 @@ mod tests {
         let m = Reads { inner: &guest, at: Default::default() };
         read_game(&m, GameReads::Full);
         assert!(m.at.borrow().contains(&0x3fcf_1bbd), "{:x?}", m.at.borrow());
+    }
+
+    #[test]
+    fn every_crossing_carries_the_ticks_cheats_and_none_outside_one() {
+        use sim_game::cheats::{Cheats, TickScope};
+        let guest = loading_guest();
+        let on = Cheats { medusa: true, bump_possession: true, ..Cheats::OFF };
+        for reads in [GameReads::None, GameReads::Mode, GameReads::Full] {
+            assert_eq!(read_game(&guest, reads).2.inputs.cheats, Cheats::OFF, "{reads:?} outside a tick");
+            let scope = TickScope::enter(on);
+            assert_eq!(read_game(&guest, reads).2.inputs.cheats, on, "{reads:?} in a cheating tick");
+            drop(scope);
+            assert_eq!(read_game(&guest, reads).2.inputs.cheats, Cheats::OFF, "{reads:?} after it");
+        }
     }
 
     #[test]

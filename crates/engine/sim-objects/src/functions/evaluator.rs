@@ -36,14 +36,20 @@
 //! frame's result byte, as retail pops it), and the low lane of `xmm0`
 //! where retail leaves the value there.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use guest_layout::tags::entry_layout;
+use guest_layout::{DatumArray, ObjectHeader};
+use sim_core::det::{self, Fp};
+use sim_tags::generated::layout::{Hlmt, Obje, ObjeFunctions};
+
 use super::curve::{self, Image};
 use super::native::{self, Native, Natives};
+use crate::object_core::{ObjectCore, header_address};
 
 pub mod levels;
 pub mod types;
-use sim_core::det::{self, Fp};
-use std::collections::HashMap;
-use std::sync::Arc;
 
 /// Guest memory the evaluator reads: `None` for a read that faults.
 pub trait Memory {
@@ -337,15 +343,14 @@ pub struct Export {
 
 impl Export {
     fn read(m: &impl Memory, record: u32, natives: &Natives) -> Option<Export> {
-        let w = |off: u32| m.u32(record.wrapping_add(off));
-        let flags = w(0)?;
+        let flags = m.u32(ObjeFunctions::FLAGS.at(record))?;
         Some(Export {
             flags,
-            input: w(4)?,
-            name: w(8)?,
-            gate: w(0xc)?,
-            threshold: w(0x10)?,
-            scale: w(0x1c)?,
+            input: m.u32(ObjeFunctions::IMPORT_NAME.at(record))?,
+            name: m.u32(ObjeFunctions::OUTPUT.at(record))?,
+            gate: m.u32(ObjeFunctions::TURN_OFF_WITH.at(record))?,
+            threshold: m.u32(ObjeFunctions::MINIMUM_VALUE.at(record))?,
+            scale: m.u32(ObjeFunctions::SCALE_BY.at(record))?,
             function: Export::function(m, record),
             native: if flags & native::NATIVE != 0 && !natives.is_empty() {
                 Export::native(m, record, natives)
@@ -620,8 +625,8 @@ impl Library {
 
     /// The exports of the definition at `def`, decoded once.
     fn exports(&mut self, m: &impl Memory, def: u32) -> R<Arc<[Export]>> {
-        let count = m.u32(def.wrapping_add(0x64)).ok_or(Decline::Fault)?;
-        let table = m.u32(def.wrapping_add(0x68)).ok_or(Decline::Fault)?;
+        let count = m.u32(Obje::FUNCTIONS_COUNT.at(def)).ok_or(Decline::Fault)?;
+        let table = m.u32(Obje::FUNCTIONS.at(def)).ok_or(Decline::Fault)?;
         if let Some(d) = self.definitions.get(&def) {
             if d.count == count && d.table == table {
                 return d.exports.clone().ok_or(Decline::Fault);
@@ -648,7 +653,7 @@ fn decode(m: &impl Memory, count: u32, table: u32, natives: &Natives) -> Option<
         return None;
     }
     (0..count)
-        .map(|i| Export::read(m, table.wrapping_add(i * 0x20), natives))
+        .map(|i| Export::read(m, table.wrapping_add(i * ObjeFunctions::SIZE), natives))
         .collect::<Option<Vec<_>>>()
         .map(Arc::from)
 }
@@ -874,10 +879,21 @@ impl<M: Memory> Eval<'_, M> {
     /// The body of `handle` (no salt check, as retail).
     fn body(&self, handle: u32) -> R<u32> {
         let pool = self.w(self.k().globals.objects)?;
-        let data = self.w(pool.wrapping_add(0x44))?;
-        self.w(data
-            .wrapping_add((handle & 0xffff).wrapping_mul(12))
-            .wrapping_add(8))
+        let data = self.w(DatumArray::DATA.at(pool))?;
+        self.w(ObjectHeader::BODY.at(header_address(data, handle)))
+    }
+
+    /// The import handlers read the table before the object's definition tag.
+    fn definition(&self, body: u32) -> R<u32> {
+        let tags = self.w(self.k().globals.tags)?;
+        self.w(entry_layout::data_field(tags, self.w(ObjectCore::DEFINITION.at(body))?))
+    }
+
+    /// Ordered equality, including the evaluator's operand checks.
+    fn is_equal(&mut self, a: u32, b: u32) -> bool {
+        self.fp.check_compared(a);
+        self.fp.check_compared(b);
+        det::compare(a, b) == std::cmp::Ordering::Equal
     }
 
     fn overridden(&self, body: u32) -> R<bool> {
@@ -963,9 +979,9 @@ impl<M: Memory> Eval<'_, M> {
                 xmm0: self.import_in_xmm0.then_some(value),
             });
         }
-        let tag = self.w(body)? & 0xffff;
+        let tag = self.w(ObjectCore::DEFINITION.at(body))?;
         let tags = self.w(k.globals.tags)?;
-        let def = self.w(tags.wrapping_add(tag << 4).wrapping_add(8))?;
+        let def = self.w(entry_layout::data_field(tags, tag))?;
         let exports = self.lib.exports(self.m, def)?;
         let mut found = None;
         for export in exports.iter().filter(|e| e.name == name) {
@@ -983,8 +999,8 @@ impl<M: Memory> Eval<'_, M> {
         if let Some(answer) = found {
             return Ok(answer);
         }
-        if (self.w(body.wrapping_add(4))? >> 26) & 1 != 0 {
-            let parent = self.w(body.wrapping_add(0x14))?;
+        if (self.w(ObjectCore::BODY_FLAGS.at(body))? >> 26) & 1 != 0 {
+            let parent = self.w(ObjectCore::PARENT.at(body))?;
             if parent != NONE {
                 let inner = self.value(parent, name)?;
                 return Ok(Answer { active: 0, ..inner });
@@ -1189,16 +1205,13 @@ impl<M: Memory> Eval<'_, M> {
     fn variant(&mut self, body: u32) -> R<u32> {
         let g = self.k().globals;
         let tags = self.w(g.tags)?;
-        let entry = |tag: u32| (tag & 0xffff) << 4;
-        let def = self.w(tags.wrapping_add(entry(self.w(body)?)).wrapping_add(8))?;
-        let model = self.w(tags
-            .wrapping_add(entry(self.w(def.wrapping_add(0x38))?))
-            .wrapping_add(8))?;
-        let count = self.w(model.wrapping_add(0x50))? as i32;
+        let def = self.w(entry_layout::data_field(tags, self.w(ObjectCore::DEFINITION.at(body))?))?;
+        let model = self.w(entry_layout::data_field(tags, self.w(Obje::MODEL.at(def))?))?;
+        let count = self.w(Hlmt::VARIANTS_COUNT.at(model))? as i32;
         if count <= 0 {
             return Ok(0);
         }
-        let v = (i32::from(self.b(body.wrapping_add(0xb1))? as i8) + 1).clamp(0, count);
+        let v = (i32::from(self.b(ObjectCore::MODEL_VARIANT.at(body))? as i8) + 1).clamp(0, count);
         let v = self.fp.div(det::from_int(v), det::from_int(count));
         Ok(self.clamp(v))
     }

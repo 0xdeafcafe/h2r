@@ -39,8 +39,8 @@ impl AnimHost for Host {
     fn read8(&self, addr: u32) -> u8 {
         self.read32(addr) as u8
     }
-    fn tag_data(&self, def: Datum) -> u32 {
-        0x9000 + (def.raw() & 0xffff) * 0x100
+    fn tag_view<V: guest_layout::View>(&self, def: Datum) -> V {
+        V::at(0x9000 + (def.raw() & 0xffff) * 0x100)
     }
     fn tick_counter(&mut self) -> u32 {
         self.anim.counter = self.anim.counter.wrapping_add(1);
@@ -88,7 +88,7 @@ impl AnimHost for Host {
     async fn c_e4300(&mut self, _: Datum) {
         self.log.push("e4300".into());
     }
-    async fn c_11b710(&mut self, _: Datum, name: u32) {
+    async fn c_11b710(&mut self, _: Datum, name: u32, _: u32) {
         self.log.push(format!("11b710({name:x})"));
     }
     async fn c_10f5f0(&mut self, _: Datum) -> u32 {

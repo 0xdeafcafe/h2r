@@ -41,38 +41,67 @@
 //! ([`BipedHost::frame`]); the output block overlays the root velocity's, as
 //! retail's does.
 
-use super::input::physics_input;
+use super::input::{PhysicsInput, component_row, physics_input};
 use super::{
     BipedHost, K_45DBC0, NONE, contact_update, crouch_height, crouch_step, f, jump_update, landing_update, probe,
 };
-use crate::biped::{core, part, set_part, set_unit, step_host, unit};
+use crate::biped::state1::UnitRow;
+use crate::biped::{core, object_definition, part, set_part, set_unit, step_host, tag_view, unit};
 use crate::kinds::biped::{LATCH, tail};
+use crate::object_callouts::{CLIENT, GameGlobals};
 use crate::{BipedPart, ObjectCore, UnitPart};
-use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 use sim_collision::{layout, live_faces, live_floor};
+use sim_tags::generated::layout::{
+    Hlmt, HlmtRegions, HlmtRegionsPermutations, MatgFallingDamage, Obje, Sbsp, SbspCollisionBsp,
+    SbspInstancedGeometryDefinitions as GeometryDefinition, SbspInstancedGeometryDefinitionsBspPhysics as BspPhysics,
+    SbspInstancedGeometryInstances as GeometryInstance,
+};
 
 /// `.rdata`: a squared speed.
 const K_45DBDC: u32 = 0x0045_dbdc;
-/// Holds the structure (BSP) whose `+144`, `+13c` the surface contact
-/// reads.
-const STRUCTURE: u32 = 0x004e_0348;
 /// Holds the object-per-index table a kind-4 contact reads.
 const CONTACT_OBJECTS: u32 = 0x0051_e9cc;
 /// Holds the word `1201a0` takes in `ecx`: the vector it copies over one
 /// too short to normalise.
 const CONTACT_BASIS: u32 = 0x0046_87b0;
-/// Network mode 4 (`[game globals + c]`), where no damage packet is sent.
-const MODE_4: u8 = 4;
 
-fn at(base: u32, offset: u32) -> u32 {
-    base.wrapping_add(offset)
+guest_layout::layout! {
+    /// The output of `1e5a60`, over the earlier velocity scratch.
+    struct PhysicsOutput: 0x10 {
+        FLAGS flags @ 0x04: u8,
+        CONTACT_INDEX contact_index @ 0x08: u32,
+        OBJECT object @ 0x0c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A component contact as read by `dd990`. Both vectors are copied as words.
+    struct Contact: 0x48 {
+        KEY key @ 0x04: u32,
+        OBJECT_SURFACE object_surface @ 0x0c: u32,
+        OBJECT object @ 0x18: u32,
+        POINT point @ 0x1c: [u32; 3],
+        NORMAL normal @ 0x28: [u32; 3],
+        FLAGS flags @ 0x44: u8,
+    }
+}
+
+impl Contact {
+    fn row(base: u32, index: u32) -> Self {
+        Self::at(base.wrapping_add(index.wrapping_mul(Self::SIZE)))
+    }
+
+    fn words(self, host: &impl BipedHost, field: guest_layout::Off<[u32; 3]>) -> [u32; 3] {
+        let start = self.addr_of(field);
+        [0, 1, 2].map(|i| host.read32(start.wrapping_add(4 * i)))
+    }
 }
 
 /// The guest address of a field of `object`'s biped part, for the callees
 /// that fill it.
 fn part_addr<T>(host: &impl BipedHost, object: u32, field: guest_layout::Off<T>) -> u32 {
-    host.body_addr(object).wrapping_add(crate::kind_part::in_body(field).offset)
+    crate::kind_part::in_body(field).at(host.body_addr(object))
 }
 
 /// The object's velocity (`+88`) set to what a registered step left it.
@@ -137,10 +166,9 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
             }
         }
     }
-    let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
-    let component = at(data, (handle & 0xffff).wrapping_mul(0xa0));
-    let out = host.frame(16);
-    let record = host.frame(0x60);
+    let component = component_row(host, handle);
+    let out = host.frame(PhysicsOutput::SIZE);
+    let record = host.frame(PhysicsInput::SIZE);
 
     let root = host.root(object).await;
     let step = crouch_step(host, object).await;
@@ -148,21 +176,21 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     if core(host, root, LATCH) & 1 == 0 && host.ai_hook(object).await {
         let v = part(host, object, BipedPart::MARKS) | 0x80;
         set_part(host, object, BipedPart::MARKS, v);
-        let globals = host.read32(points::GAME_GLOBALS.base);
-        if host.read8(at(globals, 0xc)) != MODE_4 {
-            let matg = host.read32(host.read32(points::GLOBALS_TAG.base).wrapping_add(0x144));
-            let effect = host.read32(at(matg, 0x28));
+        let globals = GameGlobals::at(host.read32(points::GAME_GLOBALS.base));
+        if host.read8(globals.addr_of(GameGlobals::ROLE)) != CLIENT {
+            let damage = probe::falling_damage(host);
+            let effect = host.read32(damage.addr_of(MatgFallingDamage::DISTANCE_DAMAGE));
             host.damage_packet(object, effect).await;
         }
     }
 
     if let Some(height) = if stepped { None } else { crouch_height(host, object).await } {
         host.velocity_at(object, out).await;
-        let z = f(host, at(out, 8)) - height;
-        host.write32(at(out, 8), z.to_bits());
+        let z = f(host, out.wrapping_add(8)) - height;
+        host.write32(out.wrapping_add(8), z.to_bits());
         host.set_velocity(object, out).await;
         host.clamp_velocity(object, out).await;
-        let (x, y, z) = (f(host, out), f(host, at(out, 4)), f(host, at(out, 8)));
+        let (x, y, z) = (f(host, out), f(host, out.wrapping_add(4)), f(host, out.wrapping_add(8)));
         if x * x + z * z + y * y > f(host, K_45DBDC) {
             host.settle(object).await;
             host.wake(object).await;
@@ -187,7 +215,7 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     clear_marks(host, object, 0xf7);
 
     let jumped = !stepped && jump_update(host, object).await;
-    let alive = host.component_update(component, object).await;
+    let alive = host.component_update(component.addr, object).await;
     if !alive && !jumped && (core(host, object, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0 {
         exit(host, object);
         return;
@@ -231,26 +259,27 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     let state = part_addr(host, object, BipedPart::STATE);
     host.physics_step(record, out, state).await;
 
-    let index = host.read32(at(out, 8));
+    let out = PhysicsOutput::at(out);
+    let index = host.read32(out.addr_of(PhysicsOutput::CONTACT_INDEX));
     if core(host, object, LATCH) & 1 == 0 && index != NONE {
-        let count = host.read32(at(component, 0x8c)) as i32;
+        let count = host.read32(component.addr_of(UnitRow::CONTACT_COUNT)) as i32;
         if (index as i32) >= 0 && (index as i32) <= count {
             contact_switch(host, object, component, index).await;
         }
     }
 
-    if part(host, object, BipedPart::STATE) == 1 && host.read8(at(out, 4)) & 2 != 0 {
+    if part(host, object, BipedPart::STATE) == 1 && host.read8(out.addr_of(PhysicsOutput::FLAGS)) & 2 != 0 {
         let mut speed = core(host, object, tail::SPEED);
-        if host.landing_gate(component, speed.to_bits()).await {
-            speed += f(host, at(component, 0x14));
+        if host.landing_gate(component.addr, speed.to_bits()).await {
+            speed += f(host, component.addr_of(UnitRow::LANDING_SPEED_ADJUSTMENT));
         }
         landing_update(host, object, speed);
     }
 
     if index != NONE {
-        let record = at(host.read32(at(component, 0x88)), index.wrapping_mul(0x48));
-        let words = |host: &H, from: u32| [0, 1, 2].map(|i| host.read32(at(record, from + 4 * i)));
-        let (vector, normal) = (words(host, 0x1c), words(host, 0x28));
+        let record = Contact::row(host.read32(component.addr_of(UnitRow::CONTACTS)), index);
+        let vector = record.words(host, Contact::POINT);
+        let normal = record.words(host, Contact::NORMAL);
         set_part(host, object, BipedPart::CONTACT_VECTOR, vector);
         set_part(host, object, BipedPart::CONTACT_NORMAL, normal);
         // `dded0`: `eax` is the second vector (`lea eax, [ebp+374h]`); the
@@ -264,10 +293,10 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
         set_part(host, object, BipedPart::WORLD_POSITION, first);
     }
 
-    let contact = host.read32(at(out, 12));
+    let contact = host.read32(out.addr_of(PhysicsOutput::OBJECT));
     contact_update(host, object, contact).await;
     let flags = part(host, object, BipedPart::FLAGS);
-    if host.read8(at(out, 4)) & 1 == 0 {
+    if host.read8(out.addr_of(PhysicsOutput::FLAGS)) & 1 == 0 {
         set_part(host, object, BipedPart::FLAGS, flags & 0xfe);
     } else {
         set_part(host, object, BipedPart::FLAGS, flags | 1);
@@ -278,13 +307,13 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
 /// The step tested its own pill. Its contact index cannot address the
 /// component's independent manifold. Match the supporting plane at the
 /// feet and leave the step's normal intact for the next movement tick.
-fn stepped_support<H: BipedHost>(host: &H, object: u32, component: u32) -> Option<(u32, [u32; 3])> {
+fn stepped_support<H: BipedHost>(host: &H, object: u32, component: UnitRow) -> Option<(u32, [u32; 3])> {
     let ground = part(host, object, BipedPart::CONTACT_NORMAL).map(f32::from_bits);
     if part(host, object, BipedPart::FLAGS) & step_host::UNIT_AIRBORNE != 0 || ground[2] <= 0.0 {
         return None;
     }
-    let base = host.read32(at(component, 0x88));
-    let count = host.read32(at(component, 0x8c)) as i32;
+    let base = host.read32(component.addr_of(UnitRow::CONTACTS));
+    let count = host.read32(component.addr_of(UnitRow::CONTACT_COUNT)) as i32;
     // The guest buffer is also bounded to 32 contacts by live telemetry.
     if base == 0 || base == NONE || !(1..=32).contains(&count) {
         return None;
@@ -294,14 +323,13 @@ fn stepped_support<H: BipedHost>(host: &H, object: u32, component: u32) -> Optio
     let mut best = 0.99;
     let mut found = None;
     for index in 0..count as u32 {
-        let record = at(base, index * 0x48);
-        if host.read8(at(record, 0x44)) & 2 != 0 {
+        let record = Contact::row(base, index);
+        if host.read8(record.addr_of(Contact::FLAGS)) & 2 != 0 {
             continue;
         }
-        let words = |offset: u32| [0, 1, 2].map(|i| host.read32(at(record, offset + 4 * i)));
-        let n = words(0x28).map(f32::from_bits);
+        let n = record.words(host, Contact::NORMAL).map(f32::from_bits);
         let alignment = ground[0] * n[0] + ground[1] * n[1] + ground[2] * n[2];
-        let point = words(0x1c);
+        let point = record.words(host, Contact::POINT);
         let [x, y, z] = point.map(f32::from_bits);
         let distance2 = (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2);
         if n[2] > 0.0 && alignment > best && distance2 <= PUT_BACK_LIMIT * PUT_BACK_LIMIT {
@@ -329,9 +357,9 @@ fn contact_words(host: &mut impl BipedHost, object: u32, structure: u32, thing: 
 /// structure surface; a live terrain key can name a verified BSP surface.
 /// Any other kind, and none, take the record's own
 /// object `+18` when it is in the world (body `+4` bit 22).
-async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: u32, index: u32) {
-    let record = at(host.read32(at(component, 0x88)), index.wrapping_mul(0x48));
-    let word = host.read32(at(record, 4));
+async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: UnitRow, index: u32) {
+    let record = Contact::row(host.read32(component.addr_of(UnitRow::CONTACTS)), index);
+    let word = host.read32(record.addr_of(Contact::KEY));
     if word != NONE {
         let (a, bb) = ((word >> 16) & 0x1fff, word & 0xffff);
         match word >> 29 {
@@ -345,14 +373,16 @@ async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: u32,
                 }
             }
             5 => {
-                let structure = host.read32(STRUCTURE);
-                let records = host.read32(at(structure, 0x144));
-                let clusters = host.read32(at(structure, 0x13c));
-                let cluster = (host.read16(at(at(records, bb.wrapping_mul(0x58)), 0x34)) as i16 as i32 as u32).wrapping_mul(0xc8);
-                let t = host.read32(at(at(clusters, cluster), 0xb4));
-                let t = host.read32(at(t, 0xc));
-                let table = host.read32(at(t, 0x2c));
-                let flagged = host.read8(at(at(table, a.wrapping_mul(8)), 4)) & 1 != 0;
+                let structure = Sbsp::at(host.read32(layout::ACTIVE_STRUCTURE));
+                let instances = host.read32(structure.addr_of(Sbsp::INSTANCED_GEOMETRY_INSTANCES));
+                let definitions = host.read32(structure.addr_of(Sbsp::INSTANCED_GEOMETRY_DEFINITIONS));
+                let instance = GeometryInstance::at(instances.wrapping_add(bb.wrapping_mul(GeometryInstance::SIZE)));
+                let index = host.read16(instance.addr_of(GeometryInstance::DEFINITION_INDEX)) as i16;
+                let offset = (i32::from(index) as u32).wrapping_mul(GeometryDefinition::SIZE);
+                let definition = GeometryDefinition::at(definitions.wrapping_add(offset));
+                let physics = BspPhysics::at(host.read32(definition.addr_of(GeometryDefinition::BSP_PHYSICS)));
+                let bsp = host.read32(physics.addr_of(BspPhysics::RUNTIME_BSP));
+                let flagged = super::surface_flag(host, bsp, a);
                 set_part(host, object, BipedPart::GROUND_STRUCTURE, bb);
                 if !flagged {
                     set_part(host, object, BipedPart::GROUND_SURFACE, a);
@@ -374,23 +404,22 @@ async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: u32,
     own_object(host, object, record);
 }
 
-fn terrain_support(host: &impl BipedHost, record: u32, key: u32) -> Option<u32> {
-    if host.read32(at(record, 0x18)) != NONE || host.read8(at(record, 0x44)) & 2 != 0 {
+fn terrain_support(host: &impl BipedHost, record: Contact, key: u32) -> Option<u32> {
+    if host.read32(record.addr_of(Contact::OBJECT)) != NONE || host.read8(record.addr_of(Contact::FLAGS)) & 2 != 0 {
         return None;
     }
     let bsp = host.read32(super::SURFACES);
-    let vector = |offset: u32| [0u32, 1, 2].map(|i| f(host, at(record, offset + 4 * i)));
     let surface = live_floor::terrain_contact(
         host.read16(layout::BSP_INDEX) as i16,
-        host.read32(STRUCTURE),
+        host.read32(layout::ACTIVE_STRUCTURE),
         bsp,
         key,
-        vector(0x1c),
-        vector(0x28),
+        record.words(host, Contact::POINT).map(f32::from_bits),
+        record.words(host, Contact::NORMAL).map(f32::from_bits),
     )?;
     // The following ground-sector lookup uses the active BSP's surface
     // array. Only that lookup owns the sector cache at body +0x358.
-    (u32::from(surface) < host.read32(at(bsp, 0x28))).then_some(u32::from(surface))
+    (u32::from(surface) < host.read32(SbspCollisionBsp::SURFACES_COUNT.at(bsp))).then_some(u32::from(surface))
 }
 
 /// Whether the object `contact` is in the world (body flags bit 22).
@@ -399,7 +428,7 @@ fn in_world(host: &impl BipedHost, contact: u32) -> bool {
 }
 
 /// Kind 4: whether the contact took the object's part surface.
-async fn object_surface<H: BipedHost>(host: &mut H, object: u32, record: u32, a: u32, bb: u32) -> bool {
+async fn object_surface<H: BipedHost>(host: &mut H, object: u32, record: Contact, a: u32, bb: u32) -> bool {
     let thing = host.read32(host.read32(CONTACT_OBJECTS).wrapping_add(bb.wrapping_mul(4)));
     if thing == NONE {
         return false;
@@ -407,20 +436,21 @@ async fn object_surface<H: BipedHost>(host: &mut H, object: u32, record: u32, a:
     if !in_world(host, thing) {
         return false;
     }
-    let definition = host.tag_data(core(host, thing, ObjectCore::DEFINITION).raw());
-    let model = host.tag_data(host.read32(at(definition, 0x38)));
-    let parts = host.read32(at(model, 0x74));
-    let part_record = at(parts, (a & 0x1f) << 4);
-    let surfaces = host.read32(at(part_record, 0xc));
-    let high = u32::from(host.read8(at(part_record, 4)));
-    let low = u32::from(host.read8(at(at(surfaces, ((a >> 5) & 0xff).wrapping_mul(8)), 5)));
+    let definition = object_definition::<Obje>(host, thing);
+    let model = tag_view::<Hlmt>(host, host.read32(definition.addr_of(Obje::MODEL)));
+    let regions = host.read32(model.addr_of(Hlmt::REGIONS));
+    let region = HlmtRegions::at(regions.wrapping_add((a & 0x1f).wrapping_mul(HlmtRegions::SIZE)));
+    let permutations = host.read32(region.addr_of(HlmtRegions::PERMUTATIONS));
+    let high = u32::from(host.read8(region.addr_of(HlmtRegions::COLLISION_REGION)));
+    let offset = ((a >> 5) & 0xff).wrapping_mul(HlmtRegionsPermutations::SIZE);
+    let permutation = HlmtRegionsPermutations::at(permutations.wrapping_add(offset));
+    let low = u32::from(host.read8(permutation.addr_of(HlmtRegionsPermutations::COLLISION_PERMUTATION)));
     let key = ((high << 8) | low) << 16;
     let Some(shape) = host.contact_shape(thing, key).await else {
         return false;
     };
-    let surface = host.read32(at(record, 0xc));
-    let table = host.read32(at(shape, 0x2c));
-    if host.read8(at(at(table, surface.wrapping_mul(8)), 4)) & 1 != 0 {
+    let surface = host.read32(record.addr_of(Contact::OBJECT_SURFACE));
+    if super::surface_flag(host, shape, surface) {
         return false;
     }
     contact_words(host, object, NONE, thing, key, surface, NONE);
@@ -428,8 +458,8 @@ async fn object_surface<H: BipedHost>(host: &mut H, object: u32, record: u32, a:
 }
 
 /// The record's own object, when it is in the world.
-fn own_object(host: &mut impl BipedHost, object: u32, record: u32) {
-    let thing = host.read32(at(record, 0x18));
+fn own_object(host: &mut impl BipedHost, object: u32, record: Contact) {
+    let thing = host.read32(record.addr_of(Contact::OBJECT));
     if thing == NONE {
         return;
     }
@@ -445,6 +475,7 @@ mod tests {
     use super::super::input::STATE_TABLE;
     use super::*;
     use crate::biped::set_core;
+    use guest_layout::datum::layout::DATA;
 
     #[test]
     fn terrain_contact_publishes_only_the_active_surface_until_the_next_update() {
@@ -472,7 +503,7 @@ mod tests {
         f.put(component + 0x88, 0x3000);
         f.put(component + 0x8c, 1);
         f.put(layout::BSP_INDEX, 2);
-        f.put(STRUCTURE, 0x4000);
+        f.put(layout::ACTIVE_STRUCTURE, 0x4000);
         f.put(super::super::SURFACES, 0x5000);
         f.put(0x5000 + 0x28, 220);
         let position = [603.96967f32, -382.08493, 2.51];
@@ -701,7 +732,7 @@ mod tests {
         let o = f.biped();
         f.put(0x2000 + 0x88, 0x3000);
         f.put(0x3000 + 4, (1 << 29) | 9);
-        block_on(contact_switch(&mut f, o, 0x2000, 0));
+        block_on(contact_switch(&mut f, o, UnitRow::at(0x2000), 0));
         assert_eq!(part(&f, o, BipedPart::GROUND_SURFACE), 9);
         assert_eq!(part(&f, o, BipedPart::GROUND_STRUCTURE), NONE);
         assert_eq!(part(&f, o, BipedPart::GROUND_OBJECT), NONE);

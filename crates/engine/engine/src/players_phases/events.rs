@@ -26,8 +26,8 @@
 //!
 //! The list is `{count, records}`, eight bytes a record `{i16 type, i16
 //! index, u32 tag}`. The jump table `0x16e748` has nine cases; a type above
-//! 8 (unsigned) calls nothing. The answer is every call's `al` anded
-//! together; a case that does not call counts as true.
+//! 8 (unsigned) calls nothing. Only types 1 through 8 copy the callee's
+//! `al` to `bl` at `16e719`. Bitmap requests and skipped cases keep `bl` set.
 //!
 //! | Type | `mode` skips | Call (what it is given) |
 //! |---|---|---|
@@ -53,11 +53,13 @@
 
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::{TAG_ENTRIES_GLOBAL, entry_layout, tag_data_raw};
 use sim_players::seats::first_person::PoseBlend;
+use sim_tags::generated::layout::{Bitm, BitmImages, Effe, Sbsp, SbspClusters, Weap, WeapPredictedResources};
 
-use super::slot::slot_at;
+use super::slot::{self, slot_at};
 use crate::animation_manager::{Manager, Transition};
-use super::{Host, blend, finish, leaves, object_of};
+use super::{Host, blend, finish};
 
 const NONE: u32 = u32::MAX;
 
@@ -179,10 +181,9 @@ pub async fn channel_event(cx: &impl Host, below: u32, event: u32, user: u32, sl
         return Ok(());
     }
     let kind = cx.read(|m| m.u32(s.wrapping_add(0x84)))?;
-    let tag = cx.read(|m| m.u32(object_of(m, state)?))?;
-    let def = cx.read(|m| leaves::tag_data(m, tag))?;
-    let seat = super::slot::seat_id(cx, user)?;
-    let flags = if event == 0x0600_0006 { cx.read(|m| m.u32(def.wrapping_add(0x12c)))? } else { 0 };
+    let (_, weapon) = cx.read(|m| slot::weapon_definition(m, state))?;
+    let seat = slot::seat_id(cx, user)?;
+    let flags = if event == 0x0600_0006 { cx.read(|m| m.u32(weapon.addr_of(Weap::WEAPON_FLAGS)))? } else { 0 };
     if stands_down(event, kind, flags) {
         return Ok(());
     }
@@ -221,78 +222,76 @@ pub async fn channel_event(cx: &impl Host, below: u32, event: u32, user: u32, sl
     Ok(())
 }
 
-/// `0x16e5e0(list; edi mode)`: the answer is `al`.
+/// Read only the operands used by the selected request. A skipped record
+/// may sit at a page boundary with only the type word mapped.
+fn prediction_call(
+    m: &dyn GuestMemory,
+    rec: WeapPredictedResources,
+    mode: u32,
+    below: u32,
+) -> Result<Option<GuestCall>, MemFault> {
+    let kind = m.u16(rec.addr_of(WeapPredictedResources::TYPE))?;
+    let index = || m.u16(rec.addr_of(WeapPredictedResources::RESOURCE_INDEX)).map(|i| i as i16 as u32);
+    let tag = || m.u32(rec.addr_of(WeapPredictedResources::TAG_INDEX));
+    let call = |target| GuestCall::new(target).reserve(below).edi(mode);
+    let word = mode as u16;
+    Ok(Some(match kind {
+        0 | 7 | 8 if word == 1 => return Ok(None),
+        4 if word == 3 => return Ok(None),
+        0 if word == 2 => panic!("bitmap preload 0x3bcb0 belongs to the observer row"),
+        0 | 3 => {
+            let datum = tag()?;
+            let index = index()?;
+            let table = m.u32(TAG_ENTRIES_GLOBAL)?;
+            let data = m.u32(entry_layout::data_field(table, datum))?;
+            if kind == 0 {
+                let images = m.u32(Bitm::IMAGES.at(data))?;
+                let at = images.wrapping_add(index.wrapping_mul(BitmImages::SIZE));
+                call(PREDICT_BITMAP).eax(at).ecx(table).edx(data)
+            } else {
+                let clusters = m.u32(Sbsp::CLUSTERS.at(data))?;
+                let cluster = clusters.wrapping_add(index.wrapping_mul(SbspClusters::SIZE));
+                call(PREDICT_BLOCK).esi(SbspClusters::BLOCK_RAW.at(cluster)).ecx(data).edx(table)
+            }
+        }
+        1 => {
+            let tag = tag()?;
+            call(PREDICT_MODEL).eax(tag).args([tag])
+        }
+        2 => call(PREDICT_TAG).eax(tag()?).args([mode]),
+        4 => call(PREDICT_INSTANCE).ecx(index()?).eax(tag()?),
+        5 => call(PREDICT_GEOMETRY_A).edx(index()?),
+        6 => call(PREDICT_GEOMETRY_B).edx(index()?),
+        7 | 8 => {
+            let index = index()?;
+            if kind == 7 {
+                call(PREDICT_LIGHTMAP_A).edx(index).args([index])
+            } else {
+                call(PREDICT_LIGHTMAP_B).eax(index).args([index])
+            }
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// `0x16e5e0(list; edi mode)`: each call can change both list words.
 pub async fn tag_event(cx: &impl Host, below: u32, list: u32, mode: u32) -> Result<bool, EntryError> {
     let below = below.wrapping_add(TAG_FRAME);
-    let word = mode & 0xffff;
-    let r32 = |a: u32| cx.read(|m| m.u32(a));
     let mut ok = true;
     let mut i = 0u32;
-    if (r32(list)? as i32) <= 0 {
-        return Ok(true);
-    }
-    loop {
-        let rec = r32(list.wrapping_add(4))?.wrapping_add(i.wrapping_mul(8));
-        let kind = cx.read(|m| m.u16(rec))? as i16 as i32 as u32;
-        let index = cx.read(|m| m.u16(rec.wrapping_add(2)))? as i16 as i32 as u32;
-        let tag = r32(rec.wrapping_add(4))?;
-        let call = |target: u32| GuestCall::new(target).reserve(below).edi(mode);
-        let table = r32(super::slot::TAGS)?;
-        // `Some(al)` for a case that calls, `None` for one that does not.
-        let al = if kind > 8 {
-            None
-        } else {
-            match kind {
-                0 => {
-                    if word == 1 {
-                        None
-                    } else if word == 2 {
-                        panic!("the tag event's mode 2 (the bitmap preload 0x3bcb0) is the observer's, not the first-person row's")
-                    } else {
-                        let def = cx.read(|m| leaves::tag_data(m, tag))?;
-                        let at = index.wrapping_mul(0x74).wrapping_add(r32(def.wrapping_add(0x48))?);
-                        Some(cx.call(call(PREDICT_BITMAP).eax(at).ecx(table).edx(def)).await?.eax)
-                    }
-                }
-                1 => Some(cx.call(call(PREDICT_MODEL).eax(tag).args([tag])).await?.eax),
-                2 => Some(cx.call(call(PREDICT_TAG).eax(tag).args([mode])).await?.eax),
-                3 => {
-                    let def = cx.read(|m| leaves::tag_data(m, tag))?;
-                    let at = index.wrapping_mul(0xb0).wrapping_add(r32(def.wrapping_add(0xa0))?).wrapping_add(0x28);
-                    Some(cx.call(call(PREDICT_BLOCK).esi(at).ecx(def).edx(table)).await?.eax)
-                }
-                4 => {
-                    if word == 3 {
-                        None
-                    } else {
-                        Some(cx.call(call(PREDICT_INSTANCE).eax(tag).ecx(index)).await?.eax)
-                    }
-                }
-                5 => Some(cx.call(call(PREDICT_GEOMETRY_A).edx(index)).await?.eax),
-                6 => Some(cx.call(call(PREDICT_GEOMETRY_B).edx(index)).await?.eax),
-                7 => {
-                    if word == 1 {
-                        None
-                    } else {
-                        Some(cx.call(call(PREDICT_LIGHTMAP_A).edx(index).args([index])).await?.eax)
-                    }
-                }
-                _ => {
-                    if word == 1 {
-                        None
-                    } else {
-                        Some(cx.call(call(PREDICT_LIGHTMAP_B).eax(index).args([index])).await?.eax)
-                    }
-                }
-            }
-        };
-        // `bl` is 1 unless the case called; `al` is its answer.
-        let bl = al.is_none_or(|a| a & 0xff != 0);
-        ok = ok && bl;
-        i = i.wrapping_add(1);
-        if (i as i32) >= r32(list)? as i32 {
-            break;
+    while (i as i32) < cx.read(|m| m.i32(list))? {
+        let request = cx.read(|m| {
+            let records = m.u32(list.wrapping_add(4))?;
+            let rec = WeapPredictedResources::at(records.wrapping_add(i.wrapping_mul(WeapPredictedResources::SIZE)));
+            prediction_call(m, rec, mode, below)
+        })?;
+        if let Some(call) = request {
+            // 16e67b jumps past mov bl,al. A bitmap request cannot fail the list.
+            let bitmap = call.target == PREDICT_BITMAP;
+            let answer = cx.call(call).await?;
+            ok &= bitmap || answer.eax as u8 != 0;
         }
+        i += 1;
     }
     Ok(ok)
 }
@@ -340,8 +339,8 @@ pub async fn state_event(cx: &impl Host, below: u32, user: u32, id: u32, on: u8)
             }
         } else if r32(e.wrapping_add(0x58))? == user && r32(e.wrapping_add(0x48))? == id {
             let entry_tag = r32(e.wrapping_add(4))?;
-            let def = cx.read(|m| leaves::tag_data(m, entry_tag))?;
-            let chains = r32(def.wrapping_add(0xc))? as i32;
+            let effect = Effe::at(cx.read(|m| tag_data_raw(m, entry_tag))?);
+            let chains = r32(effect.addr_of(Effe::LOCATIONS_COUNT))? as i32;
             let mut j = 0u32;
             while (j as i32) < chains {
                 let mut at = e.wrapping_add(0x7c).wrapping_add(j.wrapping_mul(4));
@@ -369,7 +368,7 @@ pub async fn state_event(cx: &impl Host, below: u32, user: u32, id: u32, on: u8)
                 }
                 j += 1;
                 // The guest re-reads the tag's chain count each time.
-                if (j as i32) >= r32(def.wrapping_add(0xc))? as i32 {
+                if (j as i32) >= r32(effect.addr_of(Effe::LOCATIONS_COUNT))? as i32 {
                     break;
                 }
             }
@@ -383,6 +382,56 @@ pub async fn state_event(cx: &impl Host, below: u32, user: u32, id: u32, on: u8)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bitmap_results_are_ignored_and_the_next_request_uses_the_live_list() {
+        use guest_layout::entry::{self, Regs, Ret};
+        use guest_layout::testing::FakeGuest;
+
+        let mut m = FakeGuest::new();
+        m.map(0x7000, 0x1000);
+        m.put_u32(0x1000, 2).put_u32(0x1004, 0x2000);
+        m.put_u16(0x2000, 0).put_u16(0x2002, 1).put_u32(0x2004, 3);
+        m.put_u32(TAG_ENTRIES_GLOBAL, 0x3000).put_u32(0x3038, 0x4000).put_u32(0x4048, 0x5000);
+        m.put_u16(0x6008, 1).put_u32(0x600c, 7);
+        for model_ok in [0, 1] {
+            let run = entry::testing::run(
+                &|cx| Box::pin(async move {
+                    let ok = tag_event(&cx, 0x40, 0x1000, 0).await?;
+                    Ok(Ret::new(u32::from(ok), 0))
+                }),
+                m.clone(),
+                Regs { esp: 0x8000, ..Default::default() },
+                |call, mem| {
+                    let eax = match call.target {
+                        PREDICT_BITMAP => {
+                            assert_eq!(call.eax, Some(0x5074));
+                            mem.set_u32(0x1004, 0x6000).unwrap();
+                            0
+                        }
+                        PREDICT_MODEL => {
+                            assert_eq!(call.args, [7]);
+                            model_ok
+                        }
+                        other => panic!("unexpected prediction {other:#x}"),
+                    };
+                    Regs { eax, ..Default::default() }
+                },
+            );
+            assert_eq!(run.calls.len(), 2);
+            assert_eq!(run.result.unwrap().eax, model_ok);
+        }
+    }
+
+    #[test]
+    fn skipped_predictions_only_read_the_type_word() {
+        let mut m = guest_layout::testing::FakeGuest::new();
+        let rec = WeapPredictedResources::at(0x1ffe);
+        for (kind, mode) in [(0, 1), (7, 1), (8, 0x10001), (4, 3), (9, 0), (u16::MAX, 0)] {
+            m.put_u16(rec.addr, kind);
+            assert!(prediction_call(&m, rec, mode, 0).unwrap().is_none());
+        }
+    }
 
     #[test]
     fn an_event_stands_down_against_its_own_kind() {

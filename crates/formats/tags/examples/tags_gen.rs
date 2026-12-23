@@ -11,6 +11,7 @@ fn main() {
         tags::rustgen::SIM_GROUPS,
         tags::rustgen::LAZY_GROUPS,
         tags::rustgen::SIM_LAYERS,
+        tags::rustgen::GUEST_VIEWS,
     );
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {

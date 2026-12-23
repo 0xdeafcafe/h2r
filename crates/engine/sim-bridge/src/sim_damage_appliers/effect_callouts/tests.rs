@@ -246,24 +246,24 @@ fn the_typed_body_damage_matches_the_lifted_one() {
         w.zero(DAMAGE_DEF, 0x50).u16(DAMAGE_DEF + 2, r.pick(&[0, 1]) as u16).u8(DAMAGE_DEF + 4, r.pick(&[0, 2, 0x20, 0x22]) as u8);
         w.u32(DAMAGE_DEF + 0x40, r.next()).u32(DAMAGE_DEF + 0x44, r.next());
         w.zero(RECORD, 0x90).u8(RECORD + 4, r.pick(&[0, 1]) as u8).u16(RECORD + 0x7c, r.pick(&[0xffff, 0, 1, 4]) as u16).u8(RECORD + 0x84, r.next() as u8);
-        w.u32(body::GLOBALS, GLOBALS_AT).u32(GLOBALS_AT + 0x150, r.pick(&[0, 3])).u32(GLOBALS_AT + 0x154, ROWS);
+        w.u32(body::global::GLOBALS, GLOBALS_AT).u32(GLOBALS_AT + 0x150, r.pick(&[0, 3])).u32(GLOBALS_AT + 0x154, ROWS);
         for i in 0..3u32 {
             w.u32(ROWS + 0xb4 * i + 0x10, r.next()).u32(ROWS + 0xb4 * i + 0x14, r.next());
         }
-        w.u32(body::ACTORS, ACTORS_AT).u32(ACTORS_AT + 0x44, ACTOR_DATA).u32(ACTOR_DATA + 3 * 0x888 + 0x54, r.next());
-        w.f32(ACTOR_DEF + 0x40, r.float()).f32(body::EFFECT_FLOOR, 0.5);
+        w.u32(body::global::ACTORS, ACTORS_AT).u32(ACTORS_AT + 0x44, ACTOR_DATA).u32(ACTOR_DATA + 3 * 0x888 + 0x54, r.next());
+        w.f32(ACTOR_DEF + 0x40, r.float()).f32(body::global::EFFECT_FLOOR, 0.5);
         // What the stack holds at `e-8`, the high bytes `d5d20` is handed.
         w.u32(STACK - 8, r.pick(&[0, 0xabcd_ef00]));
         let float = |r: &mut Rng| r.float().to_bits();
         let stubs = [
-            Stub { xmm0: float(&mut r), ..Stub::new(body::NORM, 1, 4, 0x5d20) },
-            Stub { xmm0: float(&mut r), ..Stub::new(body::EFFECT_SCALE, 2, 8, 0x5bc0) },
-            Stub::new(body::ATTACH, 2, 8, 0x58c0),
-            Stub { xmm0: r.pick(&FLOATS), ..Stub::new(body::TEAM_RATE, 0, 0, 0x9720) },
-            Stub::new(body::OBJECT_TEST, 3, 0x0c, r.pick(&[0, 1, 0x100])),
-            Stub::new(body::DEPLETE, 4, 0x10, 0x6800),
-            Stub::new(body::ACTOR_DEFINITION, 0, 0, r.pick(&[0, ACTOR_DEF])),
-            Stub::new(body::RECHARGE_EFFECT, 4, 0x10, 0x6780),
+            Stub { xmm0: float(&mut r), ..Stub::new(body::callee::NORM, 1, 4, 0x5d20) },
+            Stub { xmm0: float(&mut r), ..Stub::new(body::callee::EFFECT_SCALE, 2, 8, 0x5bc0) },
+            Stub::new(body::callee::ATTACH, 2, 8, 0x58c0),
+            Stub { xmm0: r.pick(&FLOATS), ..Stub::new(body::callee::TEAM_RATE, 0, 0, 0x9720) },
+            Stub::new(body::callee::OBJECT_TEST, 3, 0x0c, r.pick(&[0, 1, 0x100])),
+            Stub::new(body::callee::DEPLETE, 4, 0x10, 0x6800),
+            Stub::new(body::callee::ACTOR_DEFINITION, 0, 0, r.pick(&[0, ACTOR_DEF])),
+            Stub::new(body::callee::RECHARGE_EFFECT, 4, 0x10, 0x6780),
         ];
         let regs = Regs { edi: FRAME, ..regs() };
         // The frame, the body's vitality, ticks and flags, its section
@@ -303,7 +303,7 @@ fn the_typed_shield_damage_matches_the_lifted_one() {
         for i in 0..2u32 {
             w.u32(ROWS + 0xb4 * i + 0x10, r.next()).u32(ROWS + 0xb4 * i + 0x14, r.next());
         }
-        w.u32(body::ACTORS, ACTORS_AT).u32(ACTORS_AT + 0x44, ACTOR_DATA).u32(ACTOR_DATA + 3 * 0x888 + 0x54, r.next());
+        w.u32(body::global::ACTORS, ACTORS_AT).u32(ACTORS_AT + 0x44, ACTOR_DATA).u32(ACTOR_DATA + 3 * 0x888 + 0x54, r.next());
         w.f32(ACTOR_DEF + 0x48, r.float());
         w.u32(STACK - 8, r.pick(&[0, 0xabcd_ef00]));
         let float = |r: &mut Rng| r.float().to_bits();

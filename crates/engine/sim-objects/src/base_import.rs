@@ -25,18 +25,30 @@
 
 use std::cmp::Ordering;
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::{Hlmt, Obje};
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
 use crate::sse::Sse;
+use crate::unit_part::UnitPart;
 use crate::unit_update::fx::{Fx, jbe};
+
+guest_layout::layout! {
+    /// The world globals: four floats the import names expose.
+    pub struct WorldValues: 0x80 {
+        /// The four values, one per name from [`names::WORLD_70`].
+        VALUES values @ 0x70: [f32; 4],
+    }
+}
 
 /// The entry `ESP` to retail's `ESP` after its three pushes.
 pub const FRAME_BYTES: u32 = 0x0c;
 
 /// The guest functions it calls.
-pub mod addr {
+pub mod callee {
     /// `OBJECT_NODE_MATRIX`: `eax` object; `(node)`; `ret 4`; `eax` the
     /// node's matrix record.
     pub const MARKER: u32 = 0x000b_8bd0;
@@ -54,7 +66,7 @@ pub mod addr {
     /// `eax` name, `ecx` object; `(value out)`; `ret 4`; `al`.
     pub const COMPONENT: u32 = 0x000b_c970;
 }
-use addr::*;
+use callee::*;
 
 /// Every guest function it calls.
 pub const GUEST_CALLS: &[u32] = &[MARKER, ANGLE, BCA70, BCBB0, BCAD0, BCB10, BCB60, C18E0, SHIELD_QUERY, COMPONENT];
@@ -95,7 +107,7 @@ pub mod names {
 }
 
 /// The globals and image constants it reads.
-pub mod at {
+pub mod global {
     /// `[45dbc0]`, one.
     pub const ONE: u32 = 0x0045_dbc0;
     /// The world globals pointer; `+70`..`+7c` four floats.
@@ -118,6 +130,9 @@ pub mod at {
 pub fn random_hash(object: u32) -> u32 {
     object.wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f) >> 16
 }
+
+/// The game record's word `+8` the shield name tests against [`SHIELD_MODE`].
+const GAME_MODE_WORD: Off<u32> = Off::new(8);
 
 /// The game mode in which the shield name asks `1588b0` first.
 const SHIELD_MODE: u32 = 2;
@@ -144,15 +159,14 @@ pub async fn base_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, 
     h.write_u8(e.wrapping_add(4), 1);
     // `bl`: `bc970` answered.
     let mut component = false;
-    let f = |h: &H, off: u32| h.f32_at(body.wrapping_add(off));
 
     let out = match name {
-        names::ONE | names::ONE_B | names::ONE_C => Out::Plain(h.f32_at(at::ONE)),
+        names::ONE | names::ONE_B | names::ONE_C => Out::Plain(h.f32_at(global::ONE)),
         names::ZERO => Out::Plain(zero),
         names::FLAG => {
             // `mov al, [esi+10a]; shr al, 2; test al, 1; je` the one.
-            if (h.read_u8(body.wrapping_add(0x10a)) >> 2) & 1 == 0 {
-                Out::Plain(h.f32_at(at::ONE))
+            if (h.field(body, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 == 0 {
+                Out::Plain(h.f32_at(global::ONE))
             } else {
                 Out::Plain(zero)
             }
@@ -165,12 +179,12 @@ pub async fn base_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, 
         names::BCB10 => Out::Clamp(xmm0(h.call("base import bcb10", GuestCall::new(BCB10)).await.xmm0)),
         names::BCB60 => Out::Clamp(xmm0(h.call("base import bcb60", GuestCall::new(BCB60)).await.xmm0)),
         names::C18E0 => Out::Clamp(xmm0(h.call("base import c18e0", GuestCall::new(C18E0)).await.xmm0)),
-        names::BODY_EC => Out::Clamp(f(h, 0xec)),
-        names::BODY_F0 => Out::Clamp(f(h, 0xf0)),
-        names::BODY_F4 => Out::Clamp(f(h, 0xf4)),
-        names::BODY_F8 => Out::Clamp(f(h, 0xf8)),
+        names::BODY_EC => Out::Clamp(h.field(body, ObjectCore::HEALTH)),
+        names::BODY_F0 => Out::Clamp(h.field(body, ObjectCore::SHIELD)),
+        names::BODY_F4 => Out::Clamp(h.field(body, ObjectCore::RECENT_BODY_DAMAGE)),
+        names::BODY_F8 => Out::Clamp(h.field(body, ObjectCore::RECENT_SHIELD_DAMAGE)),
         names::F0_LESS_ONE => {
-            let v = x.sub(f(h, 0xf0), h.f32_at(at::ONE));
+            let v = x.sub(h.field(body, ObjectCore::SHIELD), h.f32_at(global::ONE));
             Out::Clamp(v)
         }
         names::RANDOM => {
@@ -180,16 +194,15 @@ pub async fn base_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, 
             // [45dbb8]` (2^32) is never taken.
             let mut fx = Fx::new();
             fx.fild(hash as i32);
-            fx.fmul(h.f32_at(at::RANDOM_SCALE));
+            fx.fmul(h.f32_at(global::RANDOM_SCALE));
             let v = fx.fstp_f32();
             h.write_u32(e.wrapping_sub(4), v.to_bits());
             Out::Clamp(v)
         }
         names::SHIELD => shield(h, &mut x, body).await,
         names::WORLD_70 | names::WORLD_74 | names::WORLD_78 | names::WORLD_7C => {
-            let off = 0x70 + 4 * (name - names::WORLD_70);
-            let world = h.read_u32(at::WORLD);
-            Out::Clamp(h.f32_at(world.wrapping_add(off)))
+            let world = h.read_u32(global::WORLD);
+            Out::Clamp(h.element(world, WorldValues::VALUES, name - names::WORLD_70))
         }
         n if n == names::COMPONENT || names::COMPONENT_B.contains(&n) || n == names::COMPONENT_C || names::COMPONENT_D.contains(&n) => {
             // `bcfa2`: `lea edx, [esp+8]` is the value slot `E-4`.
@@ -204,7 +217,7 @@ pub async fn base_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, 
     };
 
     let v = match out {
-        Out::Clamp(v) => clamp(&mut x, v, zero, h.f32_at(at::ONE)),
+        Out::Clamp(v) => clamp(&mut x, v, zero, h.f32_at(global::ONE)),
         Out::Plain(v) => v,
         Out::Missing => {
             h.write_u8(e.wrapping_add(4), 0);
@@ -254,14 +267,14 @@ async fn facing<H: Callout>(h: &mut H, x: &mut Sse, e: u32, object: u32) -> Out 
         let mut fx = Fx::new();
         fx.fld(h.f32_at(m.wrapping_add(0x0c)));
         fx.fabs();
-        fx.fld(h.f32_at(at::FACING_LIMIT));
+        fx.fld(h.f32_at(global::FACING_LIMIT));
         let flags = fx.fcomip(1);
         fx.fstp_st(0);
         if jbe(flags) {
-            return Out::Plain(h.f32_at(at::ONE));
+            return Out::Plain(h.f32_at(global::ONE));
         }
         fx.fld(h.f32_at(m.wrapping_add(4)));
-        let reference = h.read_u32(h.read_u32(at::FACING_BASE).wrapping_add(0x1c));
+        let reference = h.read_u32(h.read_u32(global::FACING_BASE).wrapping_add(0x1c));
         fx.fld(h.f32_at(m.wrapping_add(8)));
         fx.fpatan();
         let angle = fx.fstp_f32();
@@ -271,8 +284,8 @@ async fn facing<H: Callout>(h: &mut H, x: &mut Sse, e: u32, object: u32) -> Out 
     let r = h
         .call("base import bff60", GuestCall::new(ANGLE).xmm0(u128::from(angle.to_bits())).args([reference]))
         .await;
-    let v = x.mul(xmm0(r.xmm0), h.f32_at(at::FACING_SCALE));
-    Out::Clamp(x.add(v, h.f32_at(at::FACING_OFFSET)))
+    let v = x.mul(xmm0(r.xmm0), h.f32_at(global::FACING_SCALE));
+    Out::Clamp(x.add(v, h.f32_at(global::FACING_OFFSET)))
 }
 
 /// `bcd42`: `(variant + 1) / count`, the variant the body's signed byte
@@ -280,14 +293,14 @@ async fn facing<H: Callout>(h: &mut H, x: &mut Sse, e: u32, object: u32) -> Out 
 /// object's definition names). A count not above zero skips the clamp
 /// with zero.
 fn variant<H: Callout>(h: &H, x: &mut Sse, body: u32) -> Out {
-    let def = h.definition(h.read_u32(body));
-    let model = h.definition(h.read_u32(def.wrapping_add(0x38)));
-    let count = h.read_u32(model.wrapping_add(0x50)) as i32;
+    let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+    let model = h.definition(h.field(def, Obje::MODEL).0);
+    let count = h.field(model, Hlmt::VARIANTS_COUNT);
     if count <= 0 {
         return Out::Plain(0.0);
     }
     // `movsx ecx, byte; inc ecx; jns`, then `cmp ecx, eax; jle`.
-    let mut i = i32::from(h.read_u8(body.wrapping_add(0xb1)) as i8) + 1;
+    let mut i = i32::from(h.field(body, ObjectCore::MODEL_VARIANT)) + 1;
     if i < 0 {
         i = 0;
     } else if i > count {
@@ -302,11 +315,11 @@ fn variant<H: Callout>(h: &H, x: &mut Sse, body: u32) -> Out {
 /// else zero.
 async fn shield<H: Callout>(h: &mut H, x: &mut Sse, body: u32) -> Out {
     let zero = 0.0f32;
-    let game = h.read_u32(at::GAME);
-    if h.read_u32(game.wrapping_add(8)) == SHIELD_MODE {
-        let kind = h.read_u8(body.wrapping_add(0xaa));
+    let game = h.read_u32(global::GAME);
+    if h.field(game, GAME_MODE_WORD) == SHIELD_MODE {
+        let kind = h.field(body, ObjectCore::BODY_KIND);
         if (1u32 << (kind & 31)) & 3 != 0 {
-            let player = h.read_u32(body.wrapping_add(0x13c));
+            let player = h.field(kind_part(body), UnitPart::PLAYER).0;
             if player != NONE {
                 let r = h
                     .call("base import 1588b0", GuestCall::new(SHIELD_QUERY).ecx(player).args([2]))
@@ -317,8 +330,8 @@ async fn shield<H: Callout>(h: &mut H, x: &mut Sse, body: u32) -> Out {
             }
         }
     }
-    if x.ucmp(h.f32_at(body.wrapping_add(0xf0)), zero) == Some(Ordering::Equal) {
-        Out::Plain(h.f32_at(at::ONE))
+    if x.ucmp(h.field(body, ObjectCore::SHIELD), zero) == Some(Ordering::Equal) {
+        Out::Plain(h.f32_at(global::ONE))
     } else {
         Out::Plain(zero)
     }

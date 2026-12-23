@@ -258,29 +258,46 @@ seven-entry table at `f069c` (read from the image by the host),
 `f1cd0` (`VEHICLE_TREAD_UPDATE`, `ebx` the object), `f1f80`
 (`VEHICLE_WHEEL_UPDATE`), nothing, `f2360`, `f3010` (with the cell),
 `f4800` or `2056e0` (`VEHICLE_CONTACT_SOLVE`); above 6 none. A table
-word that is none of these is a named panic. `f2360` is a typed kernel
-(`sim_objects::vehicle_physics::f2360`, nine blocks over named values on
-`sim_objects::sse::Sse` and `Fpu`, the frame in guest memory for the
-callees; `Xmm` only across the root velocity call; the slide `2053c0` as `vehicle_leaves::slide`, the
+word that is none of these is a named panic. The modules are named for
+the vehicle types: `human_tank` (0, `f1cd0`), `human_jeep` (1, `f1f80`),
+`human_plane` (3, `f2360`), `alien_scout` (4, `f3010`) and `alien_fighter`
+(5, `f4800`).
+
+`f2360` is a typed kernel
+(`sim_objects::vehicle_physics::human_plane`, named values on
+`sim_objects::sse::Sse` and `Fpu` in the style of
+[kernel-style.md](kernel-style.md): its frame a `layout!` with the two
+orientations as `Matrix`, body, tag and contact buffer fields named;
+`Xmm` only across the root velocity call; the slide `2053c0` as `vehicle_leaves::slide`, the
 orientation leaves `141590`, `142a60`, `141f60` and `11d790` as callouts,
 the solver called as its kernel; checked by `sim_vehicle::physics_tests`).
-`f3010` is a typed kernel too (`sim_objects::vehicle_physics::f3010`, the
-integer flags in `sim_objects::x86::Fl`; the normaliser `2b400` and the clamp
+`f3010` is a typed kernel too (`sim_objects::vehicle_physics::alien_scout`:
+retail's `xmm0..xmm7` as `Xmm` over structured control flow, each branch
+the comparison retail makes, its frame a `layout!` and body, tag and contact
+buffer fields named; the normaliser `2b400` and the clamp
 `a75d0` are `vehicle_physics::leaves`; the root velocity `ba1d0`, `d1210`,
 `30bf0` stay callouts and the solver is called as its kernel; checked by
 `sim_vehicle::type_tests`).
-`f4800` is a typed kernel too (`sim_objects::vehicle_physics::f4800`, over its
+
+`f4800` is a typed kernel too (`sim_objects::vehicle_physics::alien_fighter`, over its
 guest callees; `sim_vehicle::type_tests`). Its first sixteen blocks (the attach
 counter and timer, the heading and tilt, the unit scale, the root velocity, the
 drive vector, the attach ratio and the two `f1380` differences, the zero-reach
 push, the cell flips, the attach ramp, the speed blend; `0xf4800` to `0xf51ad`) are
 named values on `sim_objects::sse::Sse` and `Fpu` like `f2360`, with `Xmm` only
 across the calls that leave `xmm3..xmm7` live. From `0xf51ad` (the lean forces
-and the contact solver's push) the body is still one arm per basic block over the
-registers.
+and the contact solver's push) it keeps retail's `xmm0..xmm7` (`Xmm`, which the
+matrix callees see) over structured control flow, each branch the comparison
+retail makes; its frame is a `layout!` and body, tag and contact buffer fields
+are named.
+
+The fighter passes the object in `eax` to the trick start at `f4360`.
+That call and the notification at `a9120` keep the header table in
+`ebx` and the slot's byte offset in `edi`. The notification also keeps
+the object in `esi` and takes the object and timer on the stack.
 
 `f1cd0`, `f1f80` and `2056e0` are typed kernels too
-(`sim_objects::vehicle_physics::{f1cd0, f1f80, solve}`, named values on `Sse`
+(`sim_objects::vehicle_physics::{human_tank, human_jeep, solve}`, named values on `Sse`
 and `Fpu` in retail's operand order, each frame at retail's address because
 the callees take pointers into it) and typed entries marked `replaces_guest`
 (`sim_bridge::sim_vehicle`: `tread_entry`, `wheel_entry`, `solve_entry`). The
@@ -328,8 +345,11 @@ current marker row at the position (`+0x60`) for type 3 and the end of
 the direction (`+0x44`) for type 4.
 
 `vehicle_contact_sound::contact_sound` (`f6670`) walks the contacts with the
-`1dceb0` iterator and starts the slip and impact sounds. Each runs over the
-retail frame in guest memory, with the guest callees as callouts.
+`1dceb0` iterator, samples the ground under each contact point, keeps each
+point's smoothed level in `VehiclePart::ANALOG` and plays the definition's
+suspension sound by the largest slip. Each runs over the retail frame in
+guest memory, with the guest callees as callouts; the contact sound names
+its frame, fields and callees ([kernel-style.md](kernel-style.md)).
 
 ### Vehicle contact gather
 
@@ -414,7 +434,9 @@ Type 3 already flies at the speeds the converter derives from the
 Hornet's thrust and drag and lifts on its slide rates, so drag on top
 would count twice. The hover adds only the thrust the rise target wants
 beyond gravity: nothing at rest on the target, a push while the lift
-input (`body +1b8`) is held and a brake when it is released. Magic turning
+input (`body +1b8`) is held and a brake when it is released.
+
+Magic turning
 and the bank run from the driver's aim (the Hornet's yaw is type 3's own, `ef070`, at the tag's turn rate): the host flattens the
 body's `desired_aim` (`UnitPart`) onto the plane across its up and gives the
 signed angle from its forward as `Tick::aim` (`vehicle_behaviour::aim_error`,
@@ -524,7 +546,9 @@ the player record's flag `+88` and without the Envy skull, the toggle
 down by the tick, and bit 29 clears when the unit has a parent, is
 dying (`+10a` bit 2), or the timer ran out while the game runs
 (`[[5107e8]]`). The level `+264` then moves toward 1 or 0 by one tick
-over a tick-rate-scaled time. With the flag or Envy (the campaign only): the camouflage
+over a tick-rate-scaled time.
+
+With the flag or Envy (the campaign only): the camouflage
 toggle through `c5740(unit, 1)` and `+134` bit 15, and the timer `+2be`
 ending in `c5890(3)` (`+2bc` 2, then cleared) or `c5740(unit, 0)`
 (`+2bc` 1). The Halo 1 flashlight and scope hook this point
@@ -543,6 +567,10 @@ signed `cmp` ladder on B before chooses the seat vector (`bfc90`,
 `1c7380`, `10eea0`, `10ee70`, `13e420`, `ba160`, `1c73a0`, `142570`,
 `b8bd0`, then `e5840`), the three channel marks (`or byte [ebp+11|31|51],
 1`), `e4300`, `11b710`, or the kill test (`10f5f0`, `a7670`, `d6bc0`).
+
+The two calls to `11b710` pass the unit in `eax` and the name on the
+stack. At `111b52`, `ecx` holds the name. At `111ef8`, it holds the
+channel flag word shifted right by 14. The differential checks both.
 
 The low byte of `111010` decides whether to restart. With a parent,
 `111bf4` passes the full result in `eax` to `c7070` before testing seat flags.
@@ -695,7 +723,9 @@ The input builds its out block in Rust (`biped::movement_block`): the prepare
 `1e5bb0` and the finishers `1e6120`, `1e6360`, `1e67a0`, `1e67f0` and
 `1e6850`. The one guest callee under them is the animation's root motion
 `1cd6c0`, asked by the prepare when the animation part plays and, under the
-debug byte `46fcc4`, by `1e6360`. When its yaw rate is at least `[45dbdc]`
+debug byte `46fcc4`, by `1e6360`.
+
+When its yaw rate is at least `[45dbdc]`
 the prepare turns the velocity `+f4` about the up vector `+100` by the rate
 times the tick, on the x87 model's `fsin` and `fcos`; a turn across the
 body's `+150` takes `+150` itself and sets flag `20` at `+14`. The kernels

@@ -236,9 +236,9 @@ const CASTER_MASK: u32 = 0x004c_1a80;
 /// `0x000311b9`), read from the image.
 const CONSTANTS_WORD: u32 = 0x0003_11ba;
 /// The layer words: the layer, its second word and its list.
-const LAYER_WORD: u32 = 0x0046_7130;
+const LAYER_WORD: u32 = guest_layout::global::RENDER_LAYER.base;
 const LAYER_WORD_B: u32 = 0x0046_7134;
-const LAYER_LIST: u32 = 0x0046_7138;
+const LAYER_LIST: u32 = guest_layout::global::RENDER_LIST.base;
 /// The current and the view's render target.
 const CURRENT_TARGET: u32 = 0x0048_58b4;
 const VIEW_TARGET: u32 = 0x0048_58b8;

@@ -62,8 +62,14 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
 use super::addr::*;
-use super::{NONE, sx16};
+use sim_tags::generated::layout::Obje;
+
+use super::NONE;
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::kinds::biped::{BipedPart, tail};
+use crate::object_core::ObjectCore;
+use crate::scenery::AnimationBlock;
 
 /// Bytes of the frame below the entry's `ESP`.
 pub const FRAME_BYTES: u32 = 0xf8;
@@ -71,6 +77,88 @@ pub const FRAME_BYTES: u32 = 0xf8;
 /// return address: a node count past that would clear the caller's stack.
 const MASK_AT: u32 = 0x70;
 const MASK_ROOM: u32 = FRAME_BYTES - MASK_AT;
+
+guest_layout::layout! {
+    /// `bd090`'s frame at `S`.
+    pub struct Frame: 0xf8 {
+        /// The parent is mirrored (its body `+04` bit 10).
+        MIRRORED mirrored @ 0x11: u8,
+        /// The object has its own orientation block.
+        OWN_ORIENTATIONS own_orientations @ 0x12: u8,
+        /// The animation placed the root (its graph entry `+16` bit 1).
+        PLACED placed @ 0x13: u8,
+        /// The root scale, until the skeleton's definition takes the slot.
+        SCALE scale @ 0x14: u32,
+        /// The skeleton's definition.
+        SKELETON skeleton @ 0x14: u32,
+        /// The orientation block (32-byte records).
+        ORIENTATIONS orientations @ 0x18: u32,
+        /// The node matrices (`0x34` bytes each).
+        MATRICES matrices @ 0x1c: u32,
+        /// The object's definition.
+        DEFINITION definition @ 0x20: u32,
+        /// The node count.
+        COUNT count @ 0x24: u32,
+        /// The parent's node matrix, or 0.
+        PARENT_MATRIX parent_matrix @ 0x28: u32,
+        /// The motion's out vector.
+        MOTION motion @ 0x2c: [u32; 3],
+        /// The root's up, position and forward.
+        UP up @ 0x38: [u32; 3],
+        POSITION position @ 0x44: [u32; 3],
+        FORWARD forward @ 0x50: [u32; 3],
+        /// The body.
+        BODY body @ 0x5c: u32,
+        /// The model's definition.
+        MODEL model @ 0x60: u32,
+        /// The motion's up out.
+        MOTION_UP motion_up @ 0x64: [u32; 3],
+        /// The keep mask, one bit per node.
+        MASK mask @ 0x70: [u32; 8],
+        /// The root's local pose matrix.
+        LOCAL local @ 0x90: [u32; 13],
+        /// The root transform.
+        ROOT root @ 0xc4: [u32; 13],
+    }
+}
+
+guest_layout::layout! {
+    /// The model definition.
+    pub struct Model: 0xac {
+        /// The skeleton tag, none without one.
+        SKELETON skeleton @ 0x04: u32,
+        /// The node tree ([`super::component_nodes::NodeTree`]).
+        TREE tree @ 0x24: u32,
+        /// The static node mask (eight words).
+        STATIC_MASK static_mask @ 0xa4: [u32; 2],
+    }
+}
+
+guest_layout::layout! {
+    /// A skeleton definition.
+    pub struct Skeleton: 0x50 {
+        /// How many nodes there are.
+        NODE_COUNT node_count @ 0x48: u32,
+        /// The first node ([`SkeletonNode`]).
+        NODES nodes @ 0x4c: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// A skeleton node.
+    pub struct SkeletonNode: 0x60 {
+        /// The parent node's index, signed.
+        PARENT parent @ 0x04: i16,
+    }
+}
+
+guest_layout::layout! {
+    /// An animation channel's graph entry.
+    pub struct GraphEntry: 0x17 {
+        /// Bit 1: the animation placed the root.
+        FLAGS flags @ 0x16: u8,
+    }
+}
 
 /// The skeleton walk of step 7 as one call, where the host carries it.
 pub trait Walk: Callout {
@@ -96,21 +184,21 @@ pub trait Walk: Callout {
 /// `bd090`.
 pub async fn node_matrices<H: Callout + Walk>(h: &mut H, entry: u32, object: u32) {
     let s = entry.wrapping_sub(FRAME_BYTES);
-    let l = move |o: u32| s.wrapping_add(o);
-    h.enter(s);
+        h.enter(s);
     let body = h.body(Datum(object));
     let definition = h.definition(h.read_u32(body));
     // `imul 4ec4ec4f` of the sign-extended word, high half `>> 4`.
-    let bytes = sx16(h.read_u16(body.wrapping_add(0x114)));
+    let bytes = i32::from(h.field(body, ObjectCore::NODES_SIZE) as i16) as u32;
     let count = ((u64::from(bytes) * 0x4ec4_ec4f) >> 32) as u32 >> 4;
-    let matrices = sx16(h.read_u16(body.wrapping_add(0x116))).wrapping_add(body);
-    h.write_u32(l(0x1c), matrices);
-    let flags = h.read_u32(body.wrapping_add(4)) & 0xbfff_ffff;
-    h.write_u32(body.wrapping_add(4), flags);
-    h.write_u32(l(0x20), definition);
-    h.write_u32(l(0x24), count);
-    h.write_u8(l(0x12), 1);
-    if biped(h, definition) && h.read_u8(body.wrapping_add(0x34b)) == 2 {
+    let matrices = i32::from(h.field(body, ObjectCore::NODES_OFFSET)) as u32;
+    let matrices = matrices.wrapping_add(body);
+    h.set_field(s, Frame::MATRICES, matrices);
+    let flags = h.field(body, ObjectCore::BODY_FLAGS) & 0xbfff_ffff;
+    h.set_field(body, ObjectCore::BODY_FLAGS, flags);
+    h.set_field(s, Frame::DEFINITION, definition);
+    h.set_field(s, Frame::COUNT, count);
+    h.set_field(s, Frame::OWN_ORIENTATIONS, 1);
+    if biped(h, definition) && h.field(kind_part(body), BipedPart::STATE3_FLAG) == 2 {
         return;
     }
 
@@ -125,10 +213,10 @@ pub async fn node_matrices<H: Callout + Walk>(h: &mut H, entry: u32, object: u32
         dwords
     };
     for k in 0..dwords {
-        h.write_u32(l(MASK_AT + 4 * k), 0);
+        h.write_u32(Frame::MASK.at(s).wrapping_add(4 * k), 0);
     }
-    let component = h.read_u32(body.wrapping_add(0xb4));
-    if component != NONE && (h.read_u8(body.wrapping_add(0xc0)) >> 6) & 1 != 0 {
+    let component = h.field(body, ObjectCore::PHYSICS);
+    if component != NONE && (h.field(body, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0 {
         let records = h.read_u32(h.read_u32(COMPONENTS).wrapping_add(0x44));
         let record = ((component & 0xffff).wrapping_mul(5) << 5).wrapping_add(records);
         let scale = if biped(h, definition) {
@@ -136,90 +224,90 @@ pub async fn node_matrices<H: Callout + Walk>(h: &mut H, entry: u32, object: u32
         } else {
             0
         };
-        h.write_u32(l(0x14), scale);
+        h.set_field(s, Frame::SCALE, scale);
         h.call(
             "node matrices: component nodes 1d3920",
-            GuestCall::new(COMPONENT_NODES).args([record, l(MASK_AT), scale]),
+            GuestCall::new(COMPONENT_NODES).args([record, Frame::MASK.at(s), scale]),
         )
         .await;
     }
 
     // `bd1b2`.
-    h.write_u32(l(0x5c), body);
-    let block = h.read_u16(body.wrapping_add(0x112));
+    h.set_field(s, Frame::BODY, body);
+    let block = h.field(body, tail::NODE_WORD);
     if block == 0xffff {
-        h.write_u32(l(0x18), SHARED_ORIENTATIONS);
-        h.write_u8(l(0x12), 0);
+        h.set_field(s, Frame::ORIENTATIONS, SHARED_ORIENTATIONS);
+        h.set_field(s, Frame::OWN_ORIENTATIONS, 0);
     } else {
-        h.write_u32(l(0x18), sx16(block).wrapping_add(body));
+        h.set_field(s, Frame::ORIENTATIONS, (i32::from(block as i16) as u32).wrapping_add(body));
     }
-    let model = h.read_u32(definition.wrapping_add(0x38));
+    let model = h.field(definition, Obje::MODEL).0;
     let skeleton = if model == NONE {
         None
     } else {
         let model = h.definition(model);
-        h.write_u32(l(0x60), model);
-        let tag = h.read_u32(model.wrapping_add(4));
+        h.set_field(s, Frame::MODEL, model);
+        let tag = h.field(model, Model::SKELETON);
         (tag != NONE).then_some(tag)
     };
     let Some(tag) = skeleton else {
         return root_from_body(h, s, body).await;
     };
-    let parent = h.read_u32(body.wrapping_add(0x14));
+    let parent = h.field(body, ObjectCore::PARENT).0;
     let skeleton = h.definition(tag);
-    h.write_u32(l(0x14), skeleton);
-    h.write_u32(l(0x28), 0);
-    h.write_u8(l(0x11), 0);
-    h.write_u8(l(0x13), 0);
+    h.set_field(s, Frame::SKELETON, skeleton);
+    h.set_field(s, Frame::PARENT_MATRIX, 0);
+    h.set_field(s, Frame::MIRRORED, 0);
+    h.set_field(s, Frame::PLACED, 0);
     if parent != NONE {
         // `push ecx`: the node as a word over the objects array pointer's
         // high half.
-        let node = u32::from(h.read_u8(body.wrapping_add(0x18)) as i8 as i16 as u16);
+        let node = u32::from(h.field(body, ObjectCore::PARENT_NODE) as i16 as u16);
         let word = (h.read_u32(guest_layout::points::OBJECTS.base) & 0xffff_0000) | node;
         let at = h.call("node matrices: parent node b8bd0", GuestCall::new(PARENT_NODE).eax(parent).args([word])).await.eax;
-        h.write_u32(l(0x28), at);
-        let mirrored = (h.read_u32(h.body(Datum(parent)).wrapping_add(4)) >> 10) as u8 & 1;
-        h.write_u8(l(0x11), mirrored);
+        h.set_field(s, Frame::PARENT_MATRIX, at);
+        let mirrored = (h.field(h.body(Datum(parent)), ObjectCore::BODY_FLAGS) >> 10) as u8 & 1;
+        h.set_field(s, Frame::MIRRORED, mirrored);
     }
-    if (h.read_u32(body.wrapping_add(4)) >> 29) & 1 == 0
-        && !(biped(h, definition) && h.read_u8(body.wrapping_add(0x34b)) != 0)
+    if (h.field(body, ObjectCore::BODY_FLAGS) >> 29) & 1 == 0
+        && !(biped(h, definition) && h.field(kind_part(body), BipedPart::STATE3_FLAG) != 0)
     {
         animate(h, s, object, body, skeleton).await;
     }
 
     // `bd391`.
-    let skeleton = h.read_u32(l(0x14));
-    if h.read_u32(skeleton.wrapping_add(0x48)) == 0 {
+    let skeleton = h.field(s, Frame::SKELETON);
+    if h.field(skeleton, Skeleton::NODE_COUNT) == 0 {
         let from = h.read_u32(DEFAULT_ORIENTATION);
-        let to = h.read_u32(l(0x18));
+        let to = h.field(s, Frame::ORIENTATIONS);
         h.copy(from, to, 8);
     }
-    if h.read_u8(l(MASK_AT)) & 1 == 0 {
-        if h.read_u8(l(0x13)) != 0 {
-            let (out, record) = (h.read_u32(l(0x1c)), h.read_u32(l(0x18)));
+    if h.read_u8(Frame::MASK.at(s)) & 1 == 0 {
+        if h.field(s, Frame::PLACED) != 0 {
+            let (out, record) = (h.field(s, Frame::MATRICES), h.field(s, Frame::ORIENTATIONS));
             h.call("node matrices: root pose 1421f0", GuestCall::new(POSE_MATRIX).args([out, record])).await;
         } else {
             root_from_frame(h, s, object, body).await;
         }
-        let matrices = h.read_u32(l(0x1c));
+        let matrices = h.field(s, Frame::MATRICES);
         h.call("node matrices: after root 1090d0", GuestCall::new(AFTER_ROOT).ebx(object).args([matrices])).await;
     }
 
     // `bd50c`: the skeleton walk.
-    let nodes = h.read_u32(skeleton.wrapping_add(0x48)) as i32;
+    let nodes = h.field(skeleton, Skeleton::NODE_COUNT) as i32;
     if nodes <= 1 || h.walk(s) {
         return;
     }
-    let matrices = h.read_u32(l(0x1c));
-    let records = h.read_u32(l(0x18));
+    let matrices = h.field(s, Frame::MATRICES);
+    let records = h.field(s, Frame::ORIENTATIONS);
     let mut i: u32 = 1;
     loop {
-        let node = h.read_u32(h.read_u32(l(0x14)).wrapping_add(0x4c)).wrapping_add(0x60 * i);
-        let word = h.read_u32(l(MASK_AT).wrapping_add(((i as i32 >> 5) as u32).wrapping_mul(4)));
+        let node = h.field(h.field(s, Frame::SKELETON), Skeleton::NODES).wrapping_add(SkeletonNode::SIZE * i);
+        let word = h.read_u32(Frame::MASK.at(s).wrapping_add(((i as i32 >> 5) as u32).wrapping_mul(4)));
         if word & (1 << (i & 31)) == 0 {
             let (matrix, record) = (matrices.wrapping_add(0x34 * i), records.wrapping_add(0x20 * i));
             h.call("node matrices: node pose 1421f0", GuestCall::new(POSE_MATRIX).args([matrix, record])).await;
-            let parent = sx16(h.read_u16(node.wrapping_add(4))).wrapping_mul(0x34).wrapping_add(h.read_u32(l(0x1c)));
+            let parent = (i32::from(h.field(node, SkeletonNode::PARENT)) as u32).wrapping_mul(0x34).wrapping_add(h.field(s, Frame::MATRICES));
             h.call(
                 "node matrices: node compose 142a60",
                 GuestCall::new(COMPOSE).ecx(parent).edx(matrix).args([matrix]),
@@ -227,7 +315,7 @@ pub async fn node_matrices<H: Callout + Walk>(h: &mut H, entry: u32, object: u32
             .await;
         }
         i = i.wrapping_add(1);
-        if i as i32 >= h.read_u32(h.read_u32(l(0x14)).wrapping_add(0x48)) as i32 {
+        if i as i32 >= h.field(h.field(s, Frame::SKELETON), Skeleton::NODE_COUNT) as i32 {
             return;
         }
     }
@@ -241,8 +329,7 @@ fn biped<H: Callout>(h: &H, definition: u32) -> bool {
 
 /// `bd26d`..`bd38d`: the orientations and the animation.
 async fn animate<H: Walk>(h: &mut H, s: u32, object: u32, body: u32, skeleton: u32) {
-    let l = move |o: u32| s.wrapping_add(o);
-    let orientations = h.read_u32(l(0x18));
+        let orientations = h.field(s, Frame::ORIENTATIONS);
     h.call(
         "node matrices: seed orientations 16d940",
         GuestCall::new(SEED_ORIENTATIONS).args([skeleton, orientations]),
@@ -254,8 +341,8 @@ async fn animate<H: Walk>(h: &mut H, s: u32, object: u32, body: u32, skeleton: u
     if h.call("node matrices: attached bfc90", GuestCall::new(ATTACHED).ecx(object)).await.eax as u8 != 0 {
         return;
     }
-    let block = sx16(h.read_u16(body.wrapping_add(0x12a))).wrapping_add(body);
-    if h.read_u32(block.wrapping_add(0x68)) == NONE {
+    let block = (i32::from(h.field(body, ObjectCore::ANIMATION_MANAGER)) as u32).wrapping_add(body);
+    if h.field(block, AnimationBlock::STATE) == NONE {
         return;
     }
     if h.read_u8(MASK_INIT) & 1 == 0 {
@@ -263,18 +350,18 @@ async fn animate<H: Walk>(h: &mut H, s: u32, object: u32, body: u32, skeleton: u
         h.write_u32(MASK_INIT, v);
     }
     let mut mask = 0;
-    if h.read_u8(l(0x12)) != 0 {
-        let source = h.read_u32(l(0x60)).wrapping_add(0xa4);
+    if h.field(s, Frame::OWN_ORIENTATIONS) != 0 {
+        let source = Model::STATIC_MASK.at(h.field(s, Frame::MODEL));
         let empty = h.call("node matrices: mask empty bff10", GuestCall::new(MASK_EMPTY).ecx(source)).await.eax as u8;
         if empty == 0 {
             h.copy(source, MASK, 8);
             h.call("node matrices: mask invert bfe80", GuestCall::new(MASK_INVERT).eax(MASK)).await;
-            let count = h.read_u32(l(0x24));
+            let count = h.field(s, Frame::COUNT);
             h.call("node matrices: mask trim bfed0", GuestCall::new(MASK_TRIM).eax(count).esi(MASK)).await;
             mask = MASK;
         }
     }
-    let (count, skeleton, orientations) = (h.read_u32(l(0x24)), h.read_u32(l(0x14)), h.read_u32(l(0x18)));
+    let (count, skeleton, orientations) = (h.field(s, Frame::COUNT), h.field(s, Frame::SKELETON), h.field(s, Frame::ORIENTATIONS));
     h.call(
         "node matrices: animate bdb60",
         GuestCall::new(ANIMATE).eax(count).ecx(mask).edx(object).args([skeleton, block, orientations]),
@@ -286,63 +373,62 @@ async fn animate<H: Walk>(h: &mut H, s: u32, object: u32, body: u32, skeleton: u
         GuestCall::new(SET_FLAG).eax(body.wrapping_add(4)).ecx(0x1e).edx(u32::from(mask != 0)),
     )
     .await;
-    if h.read_u32(block.wrapping_add(0x68)) == NONE {
+    if h.field(block, AnimationBlock::STATE) == NONE {
         return;
     }
     if h.call("node matrices: animation valid b6780", GuestCall::new(ANIMATION_VALID).eax(block)).await.eax as u8 == 0 {
         return;
     }
     let graph = h.call("node matrices: animation graph 1c6440", GuestCall::new(ANIMATION_GRAPH).ecx(block)).await.eax;
-    let placed = (h.read_u8(graph.wrapping_add(0x16)) >> 1) & 1;
-    h.write_u8(l(0x13), placed);
+    let placed = (h.field(graph, GraphEntry::FLAGS) >> 1) & 1;
+    h.set_field(s, Frame::PLACED, placed);
 }
 
 /// `bd3d0`..`bd4fb`: the root transform from the body's position and
 /// basis (the motion's where it answers), the root's local pose and the
 /// composition.
 async fn root_from_frame<H: Walk>(h: &mut H, s: u32, object: u32, body: u32) {
-    let l = move |o: u32| s.wrapping_add(o);
-    copy3(h, body.wrapping_add(0x64), l(0x44));
-    copy3(h, body.wrapping_add(0x70), l(0x50));
-    copy3(h, body.wrapping_add(0x7c), l(0x38));
-    if h.read_u32(body.wrapping_add(0xd4)) != NONE && h.read_u8(body.wrapping_add(0xd8)) & 1 != 0 {
+        copy3(h, ObjectCore::POSITION.at(body), Frame::POSITION.at(s));
+    copy3(h, ObjectCore::FORWARD.at(body), Frame::FORWARD.at(s));
+    copy3(h, ObjectCore::UP.at(body), Frame::UP.at(s));
+    if h.field(body, ObjectCore::ENTITY) != NONE && h.field(body, ObjectCore::REPLICATION) & 1 != 0 {
         let position = h
-            .call("node matrices: motion position a98b0", GuestCall::new(MOTION_POSITION).ecx(object).esi(l(0x2c)))
+            .call("node matrices: motion position a98b0", GuestCall::new(MOTION_POSITION).ecx(object).esi(Frame::MOTION.at(s)))
             .await
             .eax as u8;
         if position != 0 {
-            copy3(h, l(0x2c), l(0x44));
+            copy3(h, Frame::MOTION.at(s), Frame::POSITION.at(s));
         }
         let basis = h
             .call(
                 "node matrices: motion basis a9940",
-                GuestCall::new(MOTION_BASIS).ecx(object).esi(l(0x64)).edi(l(0x2c)),
+                GuestCall::new(MOTION_BASIS).ecx(object).esi(Frame::MOTION_UP.at(s)).edi(Frame::MOTION.at(s)),
             )
             .await
             .eax as u8;
         if basis != 0 {
-            copy3(h, l(0x2c), l(0x50));
-            copy3(h, l(0x64), l(0x38));
+            copy3(h, Frame::MOTION.at(s), Frame::FORWARD.at(s));
+            copy3(h, Frame::MOTION_UP.at(s), Frame::UP.at(s));
         }
     }
-    let flags = (h.read_u32(body.wrapping_add(4)) >> 10) & 0xffff_ff01;
-    let mirrored = u32::from(h.read_u8(l(0x11)));
-    let (scale, parent) = (h.read_u32(body.wrapping_add(0xa0)), h.read_u32(l(0x28)));
+    let flags = (h.field(body, ObjectCore::BODY_FLAGS) >> 10) & 0xffff_ff01;
+    let mirrored = u32::from(h.field(s, Frame::MIRRORED));
+    let (scale, parent) = (h.field(body, ObjectCore::SCALE).to_bits(), h.field(s, Frame::PARENT_MATRIX));
     h.call(
         "node matrices: root transform bdc40",
         GuestCall::new(ROOT_TRANSFORM)
-            .eax(l(0x38))
-            .ecx(l(0x50))
+            .eax(Frame::UP.at(s))
+            .ecx(Frame::FORWARD.at(s))
             .ebx((body & !0xff) | mirrored)
-            .args([l(0x44), scale, flags, parent, l(0xc4)]),
+            .args([Frame::POSITION.at(s), scale, flags, parent, Frame::ROOT.at(s)]),
     )
     .await;
-    let orientations = h.read_u32(l(0x18));
-    h.call("node matrices: root local pose 1421f0", GuestCall::new(POSE_MATRIX).args([l(0x90), orientations])).await;
-    let matrices = h.read_u32(l(0x1c));
+    let orientations = h.field(s, Frame::ORIENTATIONS);
+    h.call("node matrices: root local pose 1421f0", GuestCall::new(POSE_MATRIX).args([Frame::LOCAL.at(s), orientations])).await;
+    let matrices = h.field(s, Frame::MATRICES);
     h.call(
         "node matrices: root compose 142a60",
-        GuestCall::new(COMPOSE).ecx(l(0xc4)).edx(l(0x90)).args([matrices]),
+        GuestCall::new(COMPOSE).ecx(Frame::ROOT.at(s)).edx(Frame::LOCAL.at(s)).args([matrices]),
     )
     .await;
 }
@@ -350,30 +436,30 @@ async fn root_from_frame<H: Walk>(h: &mut H, s: u32, object: u32, body: u32) {
 /// `bd593`: no model or no skeleton: the root transform from the body
 /// straight into the matrices, under the parent's node matrix.
 async fn root_from_body<H: Walk>(h: &mut H, s: u32, body: u32) {
-    let parent = h.read_u32(body.wrapping_add(0x14));
+    let parent = h.field(body, ObjectCore::PARENT).0;
     // `edx`: the body with `dl` 0, or the parent's flags `>> 10` with `dl`
     // its mirror bit.
     let (at, edx) = if parent == NONE {
         (0, body & !0xff)
     } else {
         let pbody = h.body(Datum(parent));
-        let node = h.read_u8(body.wrapping_add(0x18)) as i8 as i32 as u32;
+        let node = h.field(body, ObjectCore::PARENT_NODE) as i32 as u32;
         let base = node.wrapping_mul(0x34).wrapping_add(pbody);
-        let at = sx16(h.read_u16(pbody.wrapping_add(0x116))).wrapping_add(base);
-        let e = h.read_u32(pbody.wrapping_add(4)) >> 10;
+        let at = (i32::from(h.field(pbody, ObjectCore::NODES_OFFSET)) as u32).wrapping_add(base);
+        let e = h.field(pbody, ObjectCore::BODY_FLAGS) >> 10;
         (at, (e & !0xff) | (e & 1))
     };
-    let out = h.read_u32(s.wrapping_add(0x1c));
-    let scale = h.read_u32(body.wrapping_add(0xa0));
-    let flags = (h.read_u32(body.wrapping_add(4)) >> 10) & 0xffff_ff01;
-    let ebx = (body.wrapping_add(0x64) & !0xff) | (edx & 0xff);
+    let out = h.field(s, Frame::MATRICES);
+    let scale = h.field(body, ObjectCore::SCALE).to_bits();
+    let flags = (h.field(body, ObjectCore::BODY_FLAGS) >> 10) & 0xffff_ff01;
+    let ebx = (ObjectCore::POSITION.at(body) & !0xff) | (edx & 0xff);
     h.call(
         "node matrices: root transform bdc40",
         GuestCall::new(ROOT_TRANSFORM)
-            .eax(body.wrapping_add(0x7c))
-            .ecx(body.wrapping_add(0x70))
+            .eax(ObjectCore::UP.at(body))
+            .ecx(ObjectCore::FORWARD.at(body))
             .ebx(ebx)
-            .args([body.wrapping_add(0x64), scale, flags, at, out]),
+            .args([ObjectCore::POSITION.at(body), scale, flags, at, out]),
     )
     .await;
 }

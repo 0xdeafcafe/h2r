@@ -201,8 +201,19 @@ fn blocks(m: &mut Shim<'_>) {
 /// slots and the rest held by other objects at distinct start ticks (the
 /// clock reads 123).
 fn function_variables(m: &mut Shim<'_>, handles: [u32; 3]) {
+    for (i, (handle, name, start, target, tick, length)) in variable_slots(handles).into_iter().enumerate() {
+        let at = FUNCTION_BLOCK + i as u32 * 0x14;
+        for (offset, word) in [(0, name), (4, start), (8, target), (0xc, tick), (0x10, length)] {
+            m.set_u32(at + offset, word).unwrap();
+        }
+        m.set_u32(FUNCTION_BLOCK + 0x280 + i as u32 * 4, handle).unwrap();
+    }
+}
+
+/// The 32 slots [`function_variables`] seeds, as (handle, name, start,
+/// target, start tick, length in ticks).
+fn variable_slots(handles: [u32; 3]) -> Vec<(u32, u32, u32, u32, u32, u32)> {
     let real = |a: f32| a.to_bits();
-    // handle, name, start, target, start tick, length in ticks
     let mut slots = vec![
         (handles[0], 30, real(1.0), real(3.0), 100, 60),
         (handles[1], 2, real(0.0), real(2.0), 0, 10),
@@ -214,13 +225,7 @@ fn function_variables(m: &mut Shim<'_>, handles: [u32; 3]) {
     for i in 6..32u32 {
         slots.push((0xdead_0000 + i, 0x99, real(i as f32), real(-1.0), 100 + (i * 7) % 90, 40));
     }
-    for (i, (handle, name, start, target, tick, length)) in slots.into_iter().enumerate() {
-        let at = FUNCTION_BLOCK + i as u32 * 0x14;
-        for (offset, word) in [(0, name), (4, start), (8, target), (0xc, tick), (0x10, length)] {
-            m.set_u32(at + offset, word).unwrap();
-        }
-        m.set_u32(FUNCTION_BLOCK + 0x280 + i as u32 * 4, handle).unwrap();
-    }
+    slots
 }
 
 /// The controller and bink movie blocks: the controls block's four player
@@ -1084,6 +1089,134 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
         }
     }
 
+    // The shield effect (`0x10ad90`): the amount and seconds over both zero
+    // branches, the cap, a negative and an out-of-range tick count, NaNs,
+    // and a stored start the step is measured from. The flags byte `+0x10b`
+    // starts clear, or with every other bit set so only the active bit shows.
+    let nan = f32::NAN;
+    let effect_pairs = [
+        (0.0f32, 0.0f32),
+        (-0.0, 0.0),
+        (0.0, -0.0),
+        (0.5, 2.0),
+        (0.5, 10.0),
+        (1.0, 0.0),
+        (0.0, 1.0),
+        (3.0, -1.0),
+        (nan, 0.0),
+        (0.5, nan),
+        (0.7, 1e10),
+        (0.7, 127.0 / 30.0),
+        (0.7, 4.3),
+    ];
+    for object in [w.objects[0], w.objects[1], u32::MAX, w.objects[0] ^ 0x0001_0000] {
+        for (amount, seconds) in effect_pairs {
+            for (start, flags) in [(0.0f32, 0u8), (0.25, 0xf7)] {
+                let pokes = vec![word(BODIES + 0xf4, start.to_bits()), (BODIES + 0x10b, vec![flags])];
+                add(0x002a_1b00, &[object, amount.to_bits(), seconds.to_bits()], pokes, game);
+            }
+        }
+    }
+    // Eye tracking: both bones present, either or both `0xff`, the flags
+    // word otherwise clear or full. The evaluator has no none test.
+    for unit in [w.objects[0], w.objects[0] ^ 0x0001_0000, w.objects[2]] {
+        let base = if unit & 0xffff == w.objects[2] & 0xffff { 2 * BODY_SIZE } else { 0 };
+        for bones in [[0u8, 0], [0xff, 0], [0, 0xff], [0xff, 0xff], [3, 4]] {
+            for flags in [0u32, 0xffff_ffff] {
+                for on in [0u32, 1, 0x100, 0x1ff] {
+                    let pokes = vec![
+                        (BODIES + base + 0x1f6, bones.to_vec()),
+                        word(BODIES + base + 0x134, flags),
+                    ];
+                    add(0x002a_3ca0, &[unit, on], pokes, game);
+                }
+            }
+        }
+    }
+    // The biped kill count of a vehicle: a seeded count, the default and none.
+    for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000] {
+        let pokes = vec![
+            word(BODIES + 0x3ac, 9),
+            word(BODIES + 2 * BODY_SIZE + 0x3ac, 0xffff_fff0),
+        ];
+        add(0x002a_a4c0, &[object], pokes, game);
+    }
+    // `ai_scripting_is_attacking` answers false for any reference.
+    for ai in w.ai {
+        add(0x002a_58a0, &[ai], none(), game);
+    }
+
+    // The function variable clears (`0x0010aca0`, `0x0010ace0`) over the
+    // populated table: the lifted original frees the slots in the guest, the
+    // typed side through the host's table, and the table bytes are
+    // compared after. Every case puts the whole table back first (the
+    // handles and names a clear leaves alone), so one clear does not change
+    // the next. The clear of a variable has a second slot of the first
+    // object's name 30 (slot 5, free in the seed), so freeing every match
+    // shows, and tries the foreign owner of slot 6, names that match nowhere,
+    // zero and none. The clear of all goes over bodies that own variables
+    // (bit 1 of `+0xc1`, with the other bits set or clear) and bodies that
+    // do not.
+    let table = |second: bool| {
+        let mut pokes = Vec::new();
+        for (i, slot) in variable_slots(w.objects).into_iter().enumerate() {
+            pokes.push(word(FUNCTION_BLOCK + i as u32 * 0x14, slot.1));
+            pokes.push(word(FUNCTION_BLOCK + 0x280 + i as u32 * 4, slot.0));
+        }
+        if second {
+            pokes.extend([word(FUNCTION_BLOCK + 5 * 0x14, 30), word(FUNCTION_BLOCK + 0x280 + 5 * 4, w.objects[0])]);
+        }
+        pokes
+    };
+    let owners = [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000, 0xdead_0006];
+    for object in owners {
+        for name in [30u32, 2, 1, 0x99, 0x55, 0x56, 0, u32::MAX, 7] {
+            add(0x002a_1770, &[object, name], table(true), game);
+        }
+    }
+    add(0x002a_1770, &[u32::MAX, 0], table(false), game);
+    for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000] {
+        for flags in [0x02u8, 0x00, 0xfd, 0xff] {
+            let mut pokes = table(false);
+            if object != u32::MAX {
+                pokes.push((BODIES + (object & 0xffff) * BODY_SIZE + 0xc1, vec![flags]));
+            }
+            add(0x002a_17c0, &[object], pokes, game);
+        }
+    }
+    add(0x002a_17c0, &[u32::MAX], table(false), game);
+
+    // The model targets (`0x000d88f0`), with the model given three targets
+    // (markers 0x1234, 0x1234, 0x77) and no render model, so each target a
+    // name picks is gone. The root always counts; its first child counts
+    // only with bit 26 of its flags, which the linked cases set. The child
+    // link is put back by the last case, whose pokes the world keeps.
+    let targets = WORLD + 0xfa40;
+    let model = [
+        word(MODEL + 0x4, u32::MAX),
+        word(MODEL + 0x68, 3),
+        word(MODEL + 0x6c, targets),
+        word(targets, 0x1234),
+        word(targets + 0x1c, 0x1234),
+        word(targets + 0x38, 0x77),
+    ];
+    for linked in [true, false] {
+        let (child, flags) = if linked { (w.objects[1], 1 << 26) } else { (u32::MAX, 0) };
+        for evaluate in [0x002a_1ee0, 0x002a_1e80] {
+            for name in [0x1234u32, 0x77, 0x99, 0, u32::MAX] {
+                for object in [w.objects[0], w.objects[1], u32::MAX, w.objects[0] ^ 0x0001_0000] {
+                    let mut pokes = model.to_vec();
+                    pokes.extend([word(BODIES + 0x10, child), word(BODIES + BODY_SIZE + 4, flags)]);
+                    // A failed lookup still reads the first child of body zero.
+                    if !w.objects.contains(&object) {
+                        pokes.push(word(0x10, u32::MAX));
+                    }
+                    add(evaluate, &[object, name], pokes, game);
+                }
+            }
+        }
+    }
+
     // The cinematic entry and exit: the projectile sweep skipped (state 4)
     // and run over a world with no projectile, the camera settings present
     // and absent.
@@ -1113,6 +1246,19 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
             add(0x002a_85e0, &[status], pokes(), game);
         }
         add(0x002a_7240, &[], pokes(), game);
+        // cs_crouch2 and cs_set_style store fields of the current record;
+        // cs_go_by2 stores its atom (the park is the VM's, as for cs_die).
+        for on in [0u32, 1, 0x100] {
+            for seconds in [2.0f32, 0.0, -1.0, 1.0e-4, 1.0e-3, f32::NAN, 0.5, f32::INFINITY] {
+                add(0x002a_7ee0, &[on, seconds.to_bits()], pokes(), game);
+            }
+        }
+        for style in [0x1234_5678u32, u32::MAX, 0] {
+            add(0x002a_8830, &[style], pokes(), game);
+        }
+        for real in [0.0f32, 2.5, f32::NAN] {
+            add(0x002a_7040, &[0x0007_0003, 0x0008_0004, real.to_bits()], pokes(), game);
+        }
         // cs_die writes its kind and short in the current command record.
         // The VM's separate thread park is checked in tests::cs_commands.
         for variant in [0xbeef_ffff, 2] {

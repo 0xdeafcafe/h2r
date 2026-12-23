@@ -38,6 +38,7 @@
 //! A case the bodies do not cover panics, named `rasterizer: <cause>`.
 
 use guest_layout::entry::{Cx, EntryError, EntryFuture, EntryResult, GuestCall, Regs, Ret};
+use guest_layout::game_state;
 use guest_layout::memory::{GuestMemory, MemFault};
 use hooks::points::{self, Point};
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
@@ -63,7 +64,6 @@ pub const GUEST_CALLS: &[u32] = &[
     points::GEOMETRY_CACHE_CREATE.base,
     points::TEXTURE_CACHE_CREATE.base,
     points::RASTERIZER_BIT_CLEAR.base,
-    points::GAME_STATE_SIZE_CRC.base,
     points::RASTERIZER_STATE_CREATE.base,
     points::PALETTE_ALLOCATE.base,
     points::TEXTURE_ALLOCATE.base,
@@ -456,6 +456,9 @@ async fn plain(cx: &Cx, p: &Point) -> Result<Regs, EntryError> {
 /// writes.
 const LOCALS: u32 = 0x10;
 
+/// The rasterizer's record, taken from the bottom of the game state.
+const RASTERIZER_RECORD_BYTES: u32 = 0x34;
+
 /// `0x1d3f0`: a palette of `kind` from `source` (none: left as made),
 /// its header to `out`.
 async fn palette(cx: &Cx, kind: u32, source: u32, out: u32) -> Result<bool, EntryError> {
@@ -540,17 +543,14 @@ async fn initialize(cx: Cx, block: u32) -> EntryResult {
     for i in 0..0x1ff {
         call(&cx, GuestCall::new(points::RASTERIZER_BIT_CLEAR.base).eax(i)).await?;
     }
-    // `0x12864..0x12895`: `0x34` bytes of game state, the size's checksum.
+    // `0x12864..0x12895`: `0x34` bytes of game state, the size's checksum
+    // (`game_state::allocate_record`: the cursor moves, the size word goes
+    // to the body's frame, then the checksum folds that word).
     let size = cx.entry().esp.wrapping_sub(4);
-    let record = cx.write(|m| -> Result<u32, MemFault> {
-        let used = m.u32(0x004e_6084)?;
-        let record = used.wrapping_add(m.u32(0x004e_6080)?);
-        m.set_u32(0x004e_6084, used + 0x34)?;
-        m.set_u32(size, 0x34)?;
-        Ok(record)
+    cx.write(|m| -> Result<(), MemFault> {
+        let record = game_state::allocate_record(m, RASTERIZER_RECORD_BYTES, size)?;
+        m.set_u32(0x0050_934c, record)
     })?;
-    call(&cx, GuestCall::new(points::GAME_STATE_SIZE_CRC.base).eax(size).edi(4).args([0x004e_608c]).reserve(LOCALS)).await?;
-    cx.write(|m| m.set_u32(0x0050_934c, record))?;
     plain(&cx, &points::RASTERIZER_STATE_CREATE).await?;
     if ok {
         cx.write(|m| m.set_u8(0x0048_5a88, 1))?;

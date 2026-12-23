@@ -40,6 +40,61 @@ use guest_layout::entry::{GuestCall, Regs};
 
 use crate::callout::Callout;
 use crate::sse::Sse;
+use crate::fields::KIND_PART;
+use crate::object_core::ObjectCore;
+use crate::vehicle::VehiclePart;
+use sim_tags::generated::layout::Vehi;
+
+/// The offsets in the body the kernel reads: the object's vectors and the
+/// vehicle part's fields.
+pub(super) mod at_body {
+    use super::{KIND_PART, ObjectCore, VehiclePart};
+
+    const fn part(offset: u32) -> u32 {
+        KIND_PART + offset
+    }
+    const fn triple(at: u32) -> [u32; 3] {
+        [at, at + 4, at + 8]
+    }
+
+    pub const BODY_FLAGS: u32 = ObjectCore::BODY_FLAGS.offset;
+    pub const FORWARD: [u32; 3] = triple(ObjectCore::FORWARD.offset);
+    pub const UP: [u32; 3] = triple(ObjectCore::UP.offset);
+    pub const VELOCITY: [u32; 3] = triple(ObjectCore::VELOCITY.offset);
+    pub const MODE: u32 = part(VehiclePart::MODE.offset);
+    pub const PULL: u32 = part(VehiclePart::PULL.offset);
+    pub const STATE: u32 = part(VehiclePart::STATE.offset);
+    pub const BLEND_COUNT: u32 = part(VehiclePart::BLEND_COUNT.offset);
+    pub const IMPORT_ACTIVE: u32 = part(VehiclePart::IMPORT_ACTIVE.offset);
+    pub const SPEED: u32 = part(VehiclePart::SPEED.offset);
+    pub const INPUT_358: u32 = part(VehiclePart::INPUT_358.offset);
+    pub const STEER: u32 = part(VehiclePart::STEER.offset);
+    pub const FRONT_WHEEL_TRAVEL: u32 = part(VehiclePart::FRONT_WHEEL_TRAVEL.offset);
+    /// The left and right treads' travel.
+    pub const TREADS: [u32; 2] = [part(VehiclePart::TREADS.offset), part(VehiclePart::TREADS.offset) + 4];
+    pub const INPUT_370: u32 = part(VehiclePart::INPUT_370.offset);
+    pub const INPUT_374: u32 = part(VehiclePart::INPUT_374.offset);
+    pub const INPUT_378: u32 = part(VehiclePart::INPUT_378.offset);
+    pub const GEAR: u32 = part(VehiclePart::GEAR.offset);
+    pub const FLAGGED_SPEED: u32 = part(VehiclePart::FLAGGED_SPEED.offset);
+    pub const FLAGGED_VECTOR: u32 = part(VehiclePart::FLAGGED_VECTOR.offset);
+    pub const CONTACT_MEAN: u32 = part(VehiclePart::CONTACT_MEAN.offset);
+}
+
+/// The offsets in the vehicle definition the kernel reads.
+pub(super) mod at_def {
+    use super::Vehi;
+
+    pub const VEHICLE_TYPE: u32 = Vehi::VEHICLE_TYPE.offset;
+    pub const FORWARD_SPEED: u32 = Vehi::MAXIMUM_FORWARD_SPEED.offset;
+    pub const REVERSE_SPEED: u32 = Vehi::MAXIMUM_REVERSE_SPEED.offset;
+    pub const LEFT_TURN: u32 = Vehi::MAXIMUM_LEFT_TURN.offset;
+    pub const RIGHT_TURN: u32 = Vehi::MAXIMUM_RIGHT_TURN.offset;
+    pub const WHEEL_CIRCUMFERENCE: u32 = Vehi::WHEEL_CIRCUMFERENCE.offset;
+    pub const LEFT_SLIDE: u32 = Vehi::MAXIMUM_LEFT_SLIDE.offset;
+    pub const RIGHT_SLIDE: u32 = Vehi::MAXIMUM_RIGHT_SLIDE.offset;
+    pub const ENGINE_MAXIMUM_ANGULAR_VELOCITY: u32 = Vehi::ENGINE_MAXIMUM_ANGULAR_VELOCITY.offset;
+}
 
 pub use fpu::{CONTROL_WORD, Refused, Step};
 use fpu::X;
@@ -75,7 +130,7 @@ pub const GUEST_CALLS: &[u32] =
 /// The image's globals and constants the kernel reads.
 pub mod addr {
     /// The tag entries global; `10`-byte entries, the definition at `+8`.
-    pub const TAGS: u32 = 0x004e_3b44;
+    pub const TAGS: u32 = guest_layout::points::TAG_ENTRIES.base;
     /// One (f32).
     pub const ONE: u32 = 0x0045_dbc0;
     /// `[45dbbc]`: the mean's factor (f32).
@@ -200,7 +255,8 @@ pub async fn vehicle_import<H: Callout>(h: &mut H, esp: u32, saved: Saved) -> u3
     let body = h.body(Datum(object));
     let tags = h.read_u32(addr::TAGS);
     let name = h.read_u32(esp.wrapping_add(8));
-    let def = h.read_u32(tags.wrapping_add((h.read_u32(body) & 0xffff) << 4).wrapping_add(8));
+    let tag = h.read_u32(ObjectCore::DEFINITION.at(body));
+    let def = h.read_u32(guest_layout::tags::entry_layout::data_field(tags, tag));
     h.write_u32(esp.wrapping_sub(0x1c), saved.ebx);
     h.write_u32(esp.wrapping_sub(0x20), saved.ebp);
     h.write_u32(esp.wrapping_sub(0x24), saved.esi);
@@ -315,7 +371,7 @@ impl W {
 
     /// `f8070 (7, body +348)`: bit 7 of the body's flag word.
     async fn flag<H: Callout>(&mut self, h: &mut H) -> bool {
-        let c = GuestCall::new(call::FLAG).ecx(7).args([self.body.wrapping_add(0x348)]);
+        let c = GuestCall::new(call::FLAG).ecx(7).args([self.body.wrapping_add(at_body::STATE)]);
         let level = self.frame();
         self.call(h, "vehicle import f6d10: the flag f8070", level, c).await.eax as u8 != 0
     }

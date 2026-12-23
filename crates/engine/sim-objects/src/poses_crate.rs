@@ -14,17 +14,18 @@
 //! | [`scenery_after_root`] | `(object, matrix)`; `ret 8` | `badc0(eax parent; -1)`, then `142a60` as Rust ([`SlotHost::compose`]) |
 //! | [`crate_update`] | `(object) -> al`; `ret 4` | `1d24a0(component, 1.0)` |
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
-use guest_layout::points;
+use guest_layout::{Datum, DatumArray, points};
+use sim_tags::generated::layout::{Hlmt, Obje};
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::kinds::parts::SceneryPart;
+use crate::object_core::ObjectCore;
 
 const NONE: u32 = u32::MAX;
 /// binary32 1.0: the weight `107000` and the value `11bce0` push.
 const ONE: u32 = 0x3f80_0000;
-/// The objects' and the physics components' data pointer (`+44`).
-const DATA: u32 = 0x44;
 
 /// `f0760 (object, callback, frame)`; `ret c`: the vehicle pose's channels.
 pub const VEHICLE_POSE_CHANNELS: u32 = points::VEHICLE_POSE_CHANNELS.base;
@@ -50,8 +51,27 @@ pub const SCENERY_FRAME: u32 = 8;
 /// `11bce0`'s at its call: `esi` saved.
 pub const CRATE_FRAME: u32 = 4;
 
-/// The two channels `107000` evaluates, at these body offsets: a handle,
-/// then the word at `+6`.
+guest_layout::layout! {
+    /// The words of `{s1, s2, s0}` that `f0760` reads through its frame
+    /// pointer.
+    pub struct VehiclePoseFrame: 0x0c {
+        S1 s1 @ 0x00: u32,
+        S2 s2 @ 0x04: u32,
+        S0 s0 @ 0x08: u32,
+    }
+}
+
+guest_layout::layout! {
+    /// An animation channel of a device body.
+    pub struct Channel: 0x08 {
+        /// The channel's handle, none for no channel.
+        HANDLE handle @ 0x00: u32,
+        /// The channel's word, none (`ffff`) for no channel.
+        WORD word @ 0x06: u16,
+    }
+}
+
+/// The two channels `107000` evaluates, at these body offsets.
 const DEVICE_CHANNELS: [u32; 2] = [0x18c, 0x1ac];
 
 /// Guest memory, guest calls and the node matrix composition.
@@ -66,9 +86,9 @@ pub trait SlotHost: Callout {
 /// `E-c` and calls `f0760(object, f06e0, E-c)`.
 pub async fn vehicle_pose<H: Callout>(h: &mut H, entry: u32, object: u32, s: [u32; 3]) {
     let frame = entry.wrapping_sub(VEHICLE_FRAME);
-    h.write_u32(frame, s[1]);
-    h.write_u32(frame.wrapping_add(4), s[2]);
-    h.write_u32(frame.wrapping_add(8), s[0]);
+    h.set_field(frame, VehiclePoseFrame::S1, s[1]);
+    h.set_field(frame, VehiclePoseFrame::S2, s[2]);
+    h.set_field(frame, VehiclePoseFrame::S0, s[0]);
     h.call(
         "vehicle pose channels f0760",
         GuestCall::new(VEHICLE_POSE_CHANNELS).args([object, VEHICLE_POSE_CALLBACK, frame]),
@@ -87,24 +107,24 @@ pub async fn vehicle_pose<H: Callout>(h: &mut H, entry: u32, object: u32, s: [u3
 /// first evaluate left in `ecx`; the body; `s2`.
 pub async fn device_pose<H: Callout>(h: &mut H, entry: u32, object: u32, s: [u32; 3]) {
     let body = h.body(Datum(object));
-    let def = h.definition(h.read_u32(body));
-    let model = h.read_u32(def.wrapping_add(0x38));
+    let def = h.definition(h.field(body, ObjectCore::DEFINITION).0);
+    let model = h.field(def, Obje::MODEL).0;
     if model == NONE {
         return;
     }
-    let graph = h.read_u32(h.definition(model).wrapping_add(4));
-    if graph == NONE {
+    let render_model = h.field(h.definition(model), Hlmt::RENDER_MODEL).0;
+    if render_model == NONE {
         return;
     }
-    let graph_def = h.definition(graph);
+    let graph_def = h.definition(render_model);
     h.write_u32(entry.wrapping_add(4), graph_def);
-    if h.read_u16(body.wrapping_add(0x12a)) == 0xffff {
+    if h.field(body, ObjectCore::ANIMATION_MANAGER) == -1 {
         return;
     }
     let mut ecx = graph_def;
     for off in DEVICE_CHANNELS {
         let channel = body.wrapping_add(off);
-        if h.read_u32(channel) == NONE || h.read_u16(channel.wrapping_add(6)) == 0xffff {
+        if h.field(channel, Channel::HANDLE) == NONE || h.field(channel, Channel::WORD) == 0xffff {
             continue;
         }
         let call = GuestCall::new(CHANNEL_EVALUATE).ebx(channel).ecx(ecx).esi(body).edi(s[2]).args([ONE, s[0], s[1], s[2]]);
@@ -117,7 +137,7 @@ pub async fn device_pose<H: Callout>(h: &mut H, entry: u32, object: u32, s: [u32
 /// matrix after its root node matrix (the parent's body `+ [body+116]`).
 pub async fn scenery_after_root<H: SlotHost>(h: &mut H, object: u32, matrix: u32) {
     let body = h.body(Datum(object));
-    let parent = h.read_u32(body.wrapping_add(0x138));
+    let parent = h.field(kind_part(body), SceneryPart::PARENT);
     if parent == NONE {
         return;
     }
@@ -127,7 +147,7 @@ pub async fn scenery_after_root<H: SlotHost>(h: &mut H, object: u32, matrix: u32
     }
     // Retail reads the parent's body from its slot, not from `badc0`.
     let parent_body = h.body(Datum(parent));
-    let node = h.read_u16(parent_body.wrapping_add(0x116)) as i16 as i32 as u32;
+    let node = h.field(parent_body, ObjectCore::NODES_OFFSET) as i32 as u32;
     h.compose(parent_body.wrapping_add(node), matrix);
 }
 
@@ -141,19 +161,19 @@ pub async fn scenery_after_root<H: SlotHost>(h: &mut H, object: u32, matrix: u32
 pub async fn crate_update<H: Callout>(h: &mut H, object: u32) -> u8 {
     let body = h.body(Datum(object));
     let mut al = 0;
-    if (h.read_u16(body.wrapping_add(0xc0)) >> 12) & 1 != 0 {
-        let component = h.read_u32(body.wrapping_add(0xb4));
+    if (h.field(body, ObjectCore::PHYSICS_FLAGS_2) >> 4) & 1 != 0 {
+        let component = h.field(body, ObjectCore::PHYSICS);
         if component != NONE {
-            let data = h.read_u32(h.read_u32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
+            let data = h.field(h.read_u32(points::PHYSICS_COMPONENTS.base), DatumArray::DATA);
             let record = data.wrapping_add((component & 0xffff) * 0xa0);
             let call = GuestCall::new(COMPONENT_UPDATE).ecx(data).edx(record).args([record, ONE]);
             h.call("crate component update 1d24a0", call).await;
             al = 1;
         }
     }
-    if h.read_u8(body.wrapping_add(0xc1)) & 1 == 0 {
+    if h.field(body, ObjectCore::PHYSICS_FLAGS_2) & 1 == 0 {
         let ticks = h.read_u32(h.read_u32(points::GAME_TIME.base).wrapping_add(8));
-        h.write_u32(body.wrapping_add(0xbc), ticks);
+        h.set_field(body, ObjectCore::UPDATED_TICK, ticks);
         al = 1;
     }
     al

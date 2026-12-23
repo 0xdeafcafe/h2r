@@ -16,7 +16,13 @@
 //! | `struct` | the embedded struct's type |
 //! | `word` | `u32` |
 //!
-//! Left out: `unknown`, `pad`, `raw`, `rawsize`, `bsp` and `data` fields, a
+//! Each struct also gets a `layout::` view over the tag in guest memory
+//! ([`Gen::layout`]): a typed offset per field inside the retail tag.
+//!
+//! Live-only views expose a `data` header as its byte count and guest
+//! address. The store skips these payloads.
+//!
+//! Left out: `unknown`, `pad`, `raw`, `rawsize`, `bsp` fields, a
 //! field whose name only records its type (`ref_f4`, `block_5c`:
 //! [`FieldDef::typed_only`]), and a field marked `runtime=1`, which the game
 //! writes while it plays.
@@ -41,15 +47,88 @@ pub const LAZY_GROUPS: &[&str] = &["hlmt", "jpt!", "mode", "shad"];
 /// record of its own that any tag of a group built on it can be read as.
 pub const SIM_LAYERS: &[&str] = &["item", "obje", "unit"];
 
+/// Live tag views used by kernels that only read individual fields.
+/// Groups and shared layers here have no decoder or store dispatch.
+pub const GUEST_VIEWS: &[&str] = &[
+    "bitm", "bsdt", "crea", "deca", "devi", "effe", "fpch", "jmad", "matg", "nhdt", "PRTM", "prt3",
+    "sbsp", "scnr", "sky ", "spas", "stem", "unic", "vrtx", "wgtz", "wigl",
+];
+
+/// Only these blocks of the live views need their own element accessors.
+const GUEST_BLOCKS: &[&str] = &[
+    "BitmImages",
+    "BitmSequences",
+    "BitmSequencesSprites",
+    "BsdtParticleEffects",
+    "EffeEvents",
+    "EffeEventsParticleSystems",
+    "EffeEventsParticleSystemsEmitters",
+    "JmadAnimations",
+    "JmadAnimationsEffectEvents",
+    "JmadAnimationsFrameEvents",
+    "JmadAnimationsSoundEvents",
+    "JmadDataResources",
+    "JmadEffectReferences",
+    "JmadInheritance",
+    "JmadModes",
+    "JmadModesClasses",
+    "JmadModesClassesTypes",
+    "JmadModesClassesTypesActions",
+    "JmadModesClassesTypesOverlays",
+    "JmadModesClassesTypesPreloadedResourcesA",
+    "JmadNodes",
+    "JmadSoundReferences",
+    "MatgFallingDamage",
+    "MatgInterface",
+    "MatgPlayerInformation",
+    "MatgPlayerRepresentations",
+    "MatgProfileColors",
+    "MatgRasterizerData",
+    "SbspClusters",
+    "SbspCollisionBsp",
+    "SbspCollisionBspSurfaces",
+    "SbspInstancedGeometryDefinitions",
+    "SbspInstancedGeometryDefinitionsBspPhysics",
+    "SbspInstancedGeometryInstances",
+    "ScnrSkies",
+    "SpasPostprocess",
+    "SpasPostprocessImplementations",
+    "StemPostprocess",
+    "StemPostprocessLods",
+    "StemPostprocessLayers",
+    "StemPostprocessPasses",
+    "VrtxPrograms",
+];
+
+/// Compiled fields that live kernels read but editors must preserve.
+const GUEST_RESERVED_WORDS: &[(&str, &str)] = &[
+    ("EffeEventsParticleSystemsEmitters", "property_evaluation_mask"),
+    ("EffeEventsParticleSystemsEmitters", "input_mask"),
+    ("PRTM", "mesh_cache_state"),
+    ("SbspInstancedGeometryDefinitionsBspPhysics", "runtime_bsp"),
+    ("SpasPostprocessImplementations", "implementation_flags"),
+];
+
+/// Raw reference slots read by the Xbox code despite having no cache
+/// fixup. Only the live views expose their datum, leaving editor storage
+/// reserved and the store's decoders unchanged.
+const GUEST_RESERVED_REFERENCES: &[(&str, &str)] = &[
+    ("MatgPlayerInformation", "binoculars_zoom_in_sound_reference"),
+    ("MatgPlayerInformation", "binoculars_zoom_out_sound_reference"),
+];
+
 /// The generated module's text: structs for `groups`, `layers` and
 /// everything they embed, the group markers, and the dispatch the store
 /// decodes through. `lazy` groups are decoded on request and left out of
 /// the `SIM_GROUPS` list `load_all` takes.
-pub fn generate(defs: &Defs, groups: &[&str], lazy: &[&str], layers: &[&str]) -> String {
+pub fn generate(defs: &Defs, groups: &[&str], lazy: &[&str], layers: &[&str], views: &[&str]) -> String {
     let mut g = Gen {
         types: BTreeMap::new(),
         markers: BTreeSet::new(),
         layers: layers.iter().map(|l| camel(l)).collect(),
+        views_only: false,
+        layouts: BTreeMap::new(),
+        layout_text: BTreeMap::new(),
     };
     let mut roots = Vec::new();
     for text in groups.iter().chain(lazy) {
@@ -117,6 +196,24 @@ pub fn generate(defs: &Defs, groups: &[&str], lazy: &[&str], layers: &[&str]) ->
         );
     }
     out.push_str("    None\n}\n");
+    // Generate the extra guest layouts after the store's types. Shared
+    // layers already emitted above keep their own views.
+    g.views_only = true;
+    for text in views {
+        if let Some(fc) = parse_fourcc(text)
+            && let Some(def) = defs.group(fc)
+        {
+            g.emit(&camel(text), def, Root::Group(fc));
+        } else {
+            let def = defs.structs.get(*text).unwrap_or_else(|| panic!("no group or layer for view {text}"));
+            g.emit(&camel(text), def, Root::Layer);
+        }
+    }
+    out.push_str(LAYOUT_HEAD);
+    for text in g.layout_text.values() {
+        out.push_str(text);
+    }
+    out.push_str("}\n");
     out
 }
 
@@ -137,6 +234,12 @@ struct Gen {
     markers: BTreeSet<FourCC>,
     /// The Rust names of the layers.
     layers: BTreeSet<String>,
+    /// Each type's guest-memory fields, for `layout::` and the structs that
+    /// embed it.
+    layouts: BTreeMap<String, Vec<LField>>,
+    views_only: bool,
+    /// Each type's `layout!` text.
+    layout_text: BTreeMap<String, String>,
 }
 
 /// What one kept field is: its identifier, type and decode expression.
@@ -145,6 +248,21 @@ struct Kept {
     ty: String,
     expr: String,
     offset: u32,
+    doc: Option<String>,
+    /// The guest-memory fields it gives the type's `layout`: one for a
+    /// scalar or a reference, two for a block or data header, the fields of a
+    /// struct.
+    lay: Vec<LField>,
+}
+
+/// One field of a generated `layout::` view: where it sits in the tag in
+/// guest memory and the guest type it holds.
+#[derive(Clone)]
+struct LField {
+    ident: String,
+    offset: u32,
+    ty: String,
+    size: u32,
     doc: Option<String>,
 }
 
@@ -163,10 +281,27 @@ impl Gen {
         // Reserve the name so a recursive path does not loop.
         self.types.insert(name.to_owned(), String::new());
         let mut kept = Vec::new();
+        let mut embeddings = BTreeMap::new();
         for f in &s.fields {
             if let Some(k) = self.field(name, f) {
+                if matches!(f.kind, Kind::Struct(_)) {
+                    *embeddings.entry(k.ty.clone()).or_insert(0) += 1;
+                }
                 kept.push(k);
             }
+        }
+        // Each instance of a repeated struct owns its own names, even
+        // when only some of its fields collide with the outer record.
+        for k in &mut kept {
+            if embeddings.get(&k.ty).is_some_and(|&n| n > 1) {
+                for l in &mut k.lay {
+                    l.ident = format!("{}_{}", k.ident, l.ident);
+                }
+            }
+        }
+        self.layout(name, s, root, &kept);
+        if self.views_only {
+            return;
         }
         let mut t = String::new();
         let _ = writeln!(t, "#[derive(Clone, Debug, PartialEq)]\npub struct {name} {{");
@@ -238,7 +373,10 @@ impl Gen {
         let off = f.offset;
         let o = off as usize;
         let skip_typed = !matches!(f.kind, Kind::Struct(_)) && f.typed_only();
-        if f.runtime || f.reserved || skip_typed {
+        let key = (owner, f.name.as_str());
+        let reserved_reference = self.views_only && f.reserved && GUEST_RESERVED_REFERENCES.contains(&key);
+        let reserved_word = self.views_only && f.reserved && GUEST_RESERVED_WORDS.contains(&key);
+        if f.runtime || (f.reserved && !reserved_reference && !reserved_word) || skip_typed {
             return None;
         }
         let ident = ident(&f.name);
@@ -291,7 +429,9 @@ impl Gen {
             Kind::Word | Kind::NodeData => ("u32".to_owned(), format!("u32_at(&b, {o:#x})")),
             Kind::Block(e) => {
                 let elem = format!("{owner}{}", camel(&f.name));
-                self.emit(&elem, e, Root::No);
+                if !self.views_only || GUEST_BLOCKS.contains(&elem.as_str()) {
+                    self.emit(&elem, e, Root::No);
+                }
                 (
                     format!("Vec<{elem}>"),
                     format!("block::<{elem}>(r, &b, {o:#x})?"),
@@ -302,6 +442,8 @@ impl Gen {
                 self.emit(&name, s, Root::No);
                 (name.clone(), format!("{name}::decode(r, at + {o:#x})?"))
             }
+            // No store type or decoder. The live view only reads the header.
+            Kind::Data { .. } | Kind::Raw if self.views_only => (String::new(), String::new()),
             Kind::Unknown { .. }
             | Kind::Pad { .. }
             | Kind::Raw
@@ -309,13 +451,164 @@ impl Gen {
             | Kind::Bsp
             | Kind::Data { .. } => return None,
         };
+        let doc = f.doc.clone();
+        let one = |ty: &str, offset: u32, size: u32| LField {
+            ident: ident.clone(),
+            offset,
+            ty: ty.to_owned(),
+            size,
+            doc: doc.clone(),
+        };
+        let lay = match &f.kind {
+            _ if reserved_reference => {
+                assert!(
+                    matches!(f.kind, Kind::Int { bytes: 1, signed: false, count: 8 }),
+                    "{owner}.{ident} must be an eight-byte cache reference",
+                );
+                vec![one("Datum", off + 4, 4)]
+            }
+            Kind::Int { bytes, signed, count } => {
+                let t = format!("{}{}", if *signed { 'i' } else { 'u' }, bytes * 8);
+                let t = if *count == 1 { t } else { format!("[{t}; {count}]") };
+                vec![one(&t, off, u32::from(*bytes) * count)]
+            }
+            Kind::Float { count } => {
+                let t = if *count == 1 { "f32".to_owned() } else { format!("[f32; {count}]") };
+                vec![one(&t, off, 4 * count)]
+            }
+            Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => {
+                let b = u32::from(*bytes).clamp(1, 4).next_power_of_two();
+                vec![one(&format!("u{}", b * 8), off, b)]
+            }
+            Kind::StringId | Kind::Word | Kind::NodeData | Kind::Raw => vec![one("u32", off, 4)],
+            // The datum half of a reference, the part the game reads.
+            Kind::TagRef { .. } => vec![one("Datum", off + 4, 4)],
+            Kind::Datum { .. } => vec![one("Datum", off, 4)],
+            Kind::Data { .. } => vec![
+                LField {
+                    ident: format!("{ident}_size"),
+                    doc: Some(format!("Byte length of [`Self::{}`].", upper(&ident))),
+                    ..one("u32", off, 4)
+                },
+                one("u32", off + 4, 4),
+            ],
+            Kind::Block(_) => {
+                let elem = ty.trim_start_matches("Vec<").trim_end_matches('>');
+                let stride = if self.types.contains_key(elem) {
+                    format!(" ([`{elem}`], `{elem}::SIZE` apart)")
+                } else {
+                    String::new()
+                };
+                vec![
+                    LField {
+                        ident: format!("{ident}_count"),
+                        offset: off,
+                        ty: "i32".to_owned(),
+                        size: 4,
+                        doc: Some(format!("The element count of [`Self::{}`].", upper(&ident))),
+                    },
+                    LField {
+                        ident: ident.clone(),
+                        offset: off + 4,
+                        ty: "u32".to_owned(),
+                        size: 4,
+                        doc: Some(format!(
+                            "The address of the first element{stride}{}",
+                            doc.as_deref().map(|d| format!(": {}", one_line(d))).unwrap_or_default()
+                        )),
+                    },
+                ]
+            }
+            // An embedded struct's fields, from where it sits.
+            Kind::Struct(_) => self
+                .layouts
+                .get(&ty)
+                .map(|inner| {
+                    inner
+                        .iter()
+                        .map(|l| LField {
+                            offset: l.offset + off,
+                            ..l.clone()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         Some(Kept {
             ident,
             ty,
             expr,
             offset: off,
-            doc: f.doc.clone(),
+            doc,
+            lay,
         })
+    }
+
+    /// Record `name`'s guest-memory fields and write its `layout!`: every
+    /// kept field that lies inside the tag as retail holds it (a group's
+    /// root stops at `retail=`; the engine extension past it is not in a
+    /// retail tag). The first field at an offset wins and a later one at
+    /// the same offset is left out; a name already taken is prefixed with
+    /// the struct's.
+    fn layout(&mut self, name: &str, s: &StructDef, root: Root, kept: &[Kept]) {
+        let end = match root {
+            Root::Group(_) => s.retail.unwrap_or(s.size),
+            _ => s.size,
+        };
+        let mut fields: Vec<LField> = Vec::new();
+        let mut names = BTreeSet::new();
+        for l in kept.iter().flat_map(|k| k.lay.iter()) {
+            if l.offset + l.size > end {
+                continue;
+            }
+            let mut l = l.clone();
+            if RESERVED.contains(&l.ident.trim_end_matches('_')) {
+                l.ident = format!("{}_field", l.ident.trim_end_matches('_'));
+            }
+            if fields.iter().any(|f| f.offset == l.offset) {
+                continue;
+            }
+            // A name an embedded layer already took (`Proj`'s `flags`
+            // after `Obje`'s) gets the struct's name: `proj_flags`.
+            if !names.insert(upper(&l.ident)) {
+                l.ident = format!("{}_{}", name.to_ascii_lowercase(), l.ident);
+                assert!(
+                    names.insert(upper(&l.ident)),
+                    "duplicate guest field {name}::{} at {:#x}",
+                    l.ident, l.offset
+                );
+            }
+            fields.push(l);
+        }
+        fields.sort_by_key(|f| f.offset);
+        let mut t = String::new();
+        let source = if self.views_only { format!("`{name}`") } else { format!("[`super::{name}`]") };
+        let _ = writeln!(
+            t,
+            "    guest_layout::layout! {{\n        /// {source} as guest memory holds it.\n        pub struct {name}: {end:#x} {{"
+        );
+        for f in &fields {
+            match &f.doc {
+                Some(d) => {
+                    let _ = writeln!(t, "            /// `+{:#x}`: {}", f.offset, one_line(d));
+                }
+                None => {
+                    let _ = writeln!(t, "            /// `+{:#x}`", f.offset);
+                }
+            }
+            let _ = writeln!(
+                t,
+                "            {} {} @ {:#x}: {},",
+                upper(&f.ident),
+                f.ident,
+                f.offset,
+                f.ty
+            );
+        }
+        t.push_str("        }\n    }\n\n");
+        self.layout_text.insert(name.to_owned(), t);
+        self.layouts.insert(name.to_owned(), fields);
     }
 
     /// The marker type of a reference's one group, else `AnyGroup`.
@@ -340,6 +633,26 @@ fn array(ty: &str, rd: &str, at: usize, width: usize, count: u32) -> (String, St
             format!("std::array::from_fn(|k| {rd}(&b, {at:#x} + {width} * k))"),
         )
     }
+}
+
+/// The `layout` module's opening: one `guest_layout::layout!` view per
+/// generated struct, so a reader of a tag in guest memory names a field
+/// instead of an offset (`layout::Vehi::SUSPENSION_SOUND`).
+const LAYOUT_HEAD: &str = "\n/// Each struct above as a view over the tag in guest memory: a typed\n\
+/// offset per field (`layout::Vehi::SUSPENSION_SOUND`), for the kernels that\n\
+/// read a definition where the game left it. A reference is its datum (the\n\
+/// half the game reads); a block is two fields, its count (`X_COUNT`) and\n\
+/// the address of its first element (`X`); an embedded struct's fields\n\
+/// appear at their place in the outer one.\n\
+pub mod layout {\n    use guest_layout::Datum;\n\n";
+
+/// Field names `layout!` takes for its own items; such a field gets
+/// `_field` added.
+const RESERVED: &[&str] = &["at", "get", "set", "addr", "addr_of", "size", "fields"];
+
+/// `suspension_sound` to `SUSPENSION_SOUND`.
+fn upper(ident: &str) -> String {
+    ident.trim_start_matches("r#").trim_end_matches('_').to_ascii_uppercase()
 }
 
 const KEYWORDS: &[&str] = &[
@@ -430,16 +743,37 @@ mod tests {
 
     #[test]
     fn the_sim_groups_generate() {
-        let text = generate(Defs::builtin(), SIM_GROUPS, LAZY_GROUPS, SIM_LAYERS);
+        let text = generate(Defs::builtin(), SIM_GROUPS, LAZY_GROUPS, SIM_LAYERS, GUEST_VIEWS);
         assert!(text.contains("pub struct Weap {"));
         assert!(text.contains("pub struct VehiSeats {"));
         assert!(text.contains("impl Record for Obje {"));
         assert!(text.contains("pub const SIM_GROUPS"));
+        assert!(!text.contains("impl Record for Devi {"));
+        for view in GUEST_VIEWS {
+            let name = camel(view);
+            assert!(text.contains(&format!("pub struct {name}: ")), "no guest view for {name}");
+            assert!(!text.contains(&format!("impl Decode for {name} {{")), "{name} must stay live");
+        }
         assert_eq!(
             text,
-            generate(Defs::builtin(), SIM_GROUPS, LAZY_GROUPS, SIM_LAYERS),
+            generate(Defs::builtin(), SIM_GROUPS, LAZY_GROUPS, SIM_LAYERS, GUEST_VIEWS),
             "deterministic"
         );
+    }
+
+    #[test]
+    fn only_live_views_expose_data_headers() {
+        let mut defs = Defs::default();
+        defs.parse_into(
+            "t.txt",
+            "group test 0xc\n  0x0 u32 flags\n  0x4 data payload align 4\n",
+        )
+        .unwrap();
+        let live = generate(&defs, &[], &[], &[], &["test"]);
+        assert!(live.contains("PAYLOAD_SIZE payload_size @ 0x4: u32"));
+        assert!(live.contains("PAYLOAD payload @ 0x8: u32"));
+        let stored = generate(&defs, &["test"], &[], &[], &[]);
+        assert!(!stored.contains("payload"));
     }
 
     #[test]
@@ -450,7 +784,7 @@ mod tests {
             "group test 0x8\n  0x0 f32 kept\n  0x4 f32 written runtime=1\n",
         )
         .unwrap();
-        let text = generate(&defs, &["test"], &[], &[]);
+        let text = generate(&defs, &["test"], &[], &[], &[]);
         assert!(text.contains("pub kept: f32"));
         assert!(!text.contains("pub written"));
     }

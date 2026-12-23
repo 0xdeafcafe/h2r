@@ -2901,6 +2901,24 @@ fn note_editor_scene_install(link: &agent::editor::EditorLink, installed: &hooks
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_registered_movement_layout_matches_the_converted_globals_sheet() {
+        use sim_objects::movement::MovementModel;
+        use sim_objects::steps::MovementSteps;
+        use tags::repo::TagFormat;
+
+        let mut steps = MovementSteps::default();
+        h3_sim::seam::register_in(&mut steps);
+        let step = steps.for_model(MovementModel::Halo3).unwrap();
+        let layout = step.globals().unwrap();
+        assert_eq!(layout.format, TagFormat::Halo3);
+        assert!(step.claims(layout.format));
+        assert_eq!(layout.table, 0x2fc);
+        assert_eq!(layout.row_offsets, std::array::from_fn(|i| i * 4));
+        assert_eq!((layout.run_forward, layout.airborne_acceleration), (0x28c, 0x2ac));
+        assert_eq!((layout.stun_movement_penalty, layout.stun_jumping_penalty), (0x2b0, 0x2b8));
+    }
+
     #[cfg(feature = "gpu")]
     #[test]
     fn an_install_refused_frame_scene_is_reported_by_editor_marks() {

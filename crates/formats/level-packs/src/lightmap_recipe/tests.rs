@@ -39,13 +39,14 @@ fn the_built_in_item_gives_every_map_the_default_recipe() {
         assert_eq!(r.from, vec!["lighting:lightmaps/default.lightmap.yaml".to_owned()]);
     }
     let d = Recipe::default();
-    assert_eq!((d.density, d.tier, d.calibrate), (2, Tier::Final, Calibrate::Retail));
+    assert_eq!((d.density, d.shade_density, d.tier), (2, 1, Tier::Final));
+    assert_eq!((d.sun_radius_deg, d.sky_gain, d.texels_per_metre), (2.0, 1.0, None));
 }
 
 #[test]
 fn an_item_scoped_to_one_map_reaches_only_it() {
     let root = scratch("scoped");
-    let all = package(&root, "a-all", "\"all\"", "density: 2\n");
+    let all = package(&root, "a-all", "\"all\"", "density: 2\nshade_density: 4\n");
     let one = package(&root, "b-one", "[\"ascension\"]", "density: 4\nsky_gain: 1.5\n");
     let stack = vec![all, one];
     let asc = resolve(&stack, "maps/ascension.map");
@@ -55,7 +56,7 @@ fn an_item_scoped_to_one_map_reaches_only_it() {
     assert_eq!((lockout.recipe.density, lockout.recipe.sky_gain), (2, 1.0));
     assert_eq!(lockout.from, vec!["a-all:lightmaps/a-all.lightmap.yaml".to_owned()]);
     // A later item changes only the fields it names.
-    assert_eq!(asc.recipe.calibrate, Calibrate::Retail);
+    assert_eq!(asc.recipe.shade_density, 4);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -71,17 +72,33 @@ fn a_bad_recipe_is_skipped_by_name() {
 }
 
 #[test]
+fn removed_fields_reject_the_whole_item_and_identify_its_source() {
+    let root = scratch("removed");
+    for (field, value) in [("fill", "1.0"), ("calibrate", "retail")] {
+        let text = format!("density: 4\n{field}: {value}\n");
+        let bad = package(&root, field, "\"all\"", &text);
+        let r = resolve(&[bad], "lockout");
+        assert_eq!(r.recipe, Recipe::default());
+        assert!(r.from.is_empty());
+        assert_eq!(r.problems.len(), 1);
+        let error = &r.problems[0];
+        assert!(error.contains(&format!("{field}:lightmaps/{field}.lightmap.yaml")), "{error}");
+        assert!(error.contains(&format!("unknown field `{field}`")), "{error}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_recipe_knows_every_field_by_name() {
-    let doc = RecipeDoc::parse("format: 1\ndensity: 4\nsun_radius_deg: 0.5\ncalibrate: none\ntier: standard\n").unwrap();
+    let doc = RecipeDoc::parse("format: 1\ndensity: 4\nsun_radius_deg: 0.5\nsky_gain: 0.0\ntier: standard\n").unwrap();
     let r = doc.over(Recipe::default());
-    assert_eq!((r.density, r.sun_radius_deg, r.calibrate, r.tier), (4, 0.5, Calibrate::None, Tier::Standard));
+    assert_eq!((r.density, r.sun_radius_deg, r.sky_gain, r.tier), (4, 0.5, 0.0, Tier::Standard));
     assert_eq!(RecipeDoc::parse("").unwrap(), RecipeDoc::default());
     assert!(RecipeDoc::parse("densty: 2\n").is_err());
     assert!(RecipeDoc::parse("format: 2\n").unwrap_err().contains("format"));
     assert!(RecipeDoc::parse("sky_gain: -1\n").unwrap_err().contains("sky_gain"));
     assert!(RecipeDoc::parse("sun_radius_deg: 0\n").unwrap_err().contains("sun_radius_deg"));
     assert!(RecipeDoc::parse("tier: best\n").is_err());
-    assert_eq!(Recipe::default().shade_density, 1);
     assert_eq!(RecipeDoc::parse("shade_density: 8\n").unwrap().over(Recipe::default()).shade_density, 8);
     assert!(RecipeDoc::parse("shade_density: 3\n").unwrap_err().contains("shade_density"));
 }
@@ -131,7 +148,7 @@ fn a_patched_sky_changes_the_hash_and_the_tier_does_not() {
     assert_ne!(base, hash(&Recipe { density: 4, ..r }, &lights(0.5), 9));
     assert_ne!(base, hash(&Recipe { shade_density: 2, ..r }, &lights(0.5), 9));
     assert_ne!(base, hash(&Recipe { sky_gain: 2.0, ..r }, &lights(0.5), 9));
-    assert_ne!(base, hash(&Recipe { calibrate: Calibrate::None, ..r }, &lights(0.5), 9));
+    assert_ne!(base, hash(&Recipe { sun_radius_deg: 0.5, ..r }, &lights(0.5), 9));
     assert_eq!(base, hash(&Recipe { tier: Tier::Standard, ..r }, &lights(0.5), 9), "a tier is not a state");
     let other_version = state_hash(&StateInputs {
         recipe: &r,
@@ -190,16 +207,4 @@ fn a_manifest_refuses_a_bundle_or_a_transport_cache() {
             "{file}"
         );
     }
-}
-
-/// A bake fitted to a level's own lighting is stale when either its own
-/// state or the bundle it was fitted to changes.
-#[test]
-fn a_fitted_state_follows_both_its_state_and_what_it_was_fitted_to() {
-    let (a, b) = (Sha256::of(b"state a"), Sha256::of(b"state b"));
-    let (i, j) = (Sha256::of(b"import i"), Sha256::of(b"import j"));
-    assert_eq!(fitted_state(a, i), fitted_state(a, i));
-    assert_ne!(fitted_state(a, i), fitted_state(b, i));
-    assert_ne!(fitted_state(a, i), fitted_state(a, j));
-    assert_ne!(fitted_state(a, i), a, "never the unfitted state");
 }

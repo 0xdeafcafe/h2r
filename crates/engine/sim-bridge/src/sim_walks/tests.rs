@@ -5,7 +5,9 @@
 
 use super::*;
 use crate::lifted_diff::{Case, Stub, check};
-use guest_layout::entry::{Cx, Regs};
+use guest_layout::entry::{Cx, GuestCall, Regs, Ret};
+use guest_layout::memory::GuestMemory;
+use sim_objects::object_walks::{self, PreVisit, WalkHost, WalkRead};
 use guest_layout::object::header;
 
 const ARRAY: u32 = 0x0060_0000;
@@ -69,27 +71,102 @@ fn pool(live: &[(u32, u8)], skip: &[u32], high: u32, list: &[u32]) -> Vec<(u32, 
     writes
 }
 
+// Only the differential drives the original per-object guest calls.
+// The installed tick rows dispatch the Rust kernels directly.
+const PRE_OBJECT: u32 = 0x000b_c470;
+const EARLY_MOVER: u32 = 0x0010_9580;
+const POST_OBJECT: u32 = 0x000b_c820;
+const POST_VISIT: u32 = 0x0010_9660;
+const DEFERRED_FIRE: u32 = 0x000f_d910;
+const DELETE_TREE: u32 = 0x000b_83b0;
+const DELETE_FINISH: u32 = 0x000b_8460;
+const COLLECT: u32 = 0x000b_f380;
+
+struct WalkCalls(Cx);
+
+impl WalkCalls {
+    async fn call(&self, name: &'static str, call: GuestCall) -> Regs {
+        self.0.call_as(name, call).await.unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+}
+
+impl WalkRead for WalkCalls {
+    fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T {
+        self.0.read(visit)
+    }
+}
+
+impl WalkHost for WalkCalls {
+    fn set_u8(&mut self, at: u32, v: u8) {
+        self.0.write(|m| m.write(at, &[v])).unwrap();
+    }
+
+    async fn pre_object(&mut self, handle: u32, visit: PreVisit) {
+        let call = GuestCall::new(PRE_OBJECT).args([handle]);
+        let call = match visit {
+            // b6f69, b7031 and b723b respectively.
+            PreVisit::Mover { list, header } => call.ebx(list).esi(handle).edi(header),
+            PreVisit::Live { objects, slot } => call.ebx(1 << (slot & 31)).esi(objects).edi(slot),
+            PreVisit::New { slot, header } => call.ebx(slot).esi(header).edi(handle),
+        };
+        self.call("object pre update bc470", call).await;
+    }
+
+    async fn early_mover(&mut self, handle: u32, list: u32) {
+        self.call("early mover wake 109580", GuestCall::new(EARLY_MOVER).ebx(list).args([handle])).await;
+    }
+
+    async fn post_object(&mut self, handle: u32) {
+        self.call("object post update bc820", GuestCall::new(POST_OBJECT).args([handle])).await;
+    }
+
+    async fn post_visit(&mut self, handle: u32, index: u32) {
+        self.call("post list visit 109660", GuestCall::new(POST_VISIT).eax(handle).ecx(index)).await;
+    }
+
+    async fn deferred_fire(&mut self) -> u32 {
+        self.call("deferred fire fd910", GuestCall::new(DEFERRED_FIRE)).await.eax
+    }
+
+    async fn delete_tree(&mut self, handle: u32) {
+        self.call("delete tree b83b0", GuestCall::new(DELETE_TREE).args([handle, 1])).await;
+    }
+
+    async fn delete_finish(&mut self, handle: u32) {
+        self.call("delete finish b8460", GuestCall::new(DELETE_FINISH).args([handle, 1])).await;
+    }
+
+    async fn collect(&mut self) -> u32 {
+        // b71e9 restores the phase caller's EBX before the tail jump.
+        let ebx = self.0.entry().ebx;
+        self.call("collector bf380", GuestCall::new(COLLECT).ebx(ebx)).await.eax
+    }
+
+    // Events are host-side. The lifted comparison observes guest calls and memory.
+    fn deleted(&mut self, _: u32, _: u32) {}
+}
+
 fn stubs() -> Vec<Stub> {
     vec![
-        Stub::new(0x000b_c470, 1, 4, 0x11),
-        Stub::new(0x0010_9580, 1, 4, 0x12),
-        Stub::new(0x000b_c820, 1, 4, 0x13),
-        Stub::new(0x0010_9660, 0, 0, 0x14),
-        Stub::new(0x000f_d910, 0, 0, 7),
-        Stub::new(0x000b_83b0, 2, 8, 0x15),
-        Stub::new(0x000b_8460, 2, 8, 0x16),
-        Stub::new(0x000b_f380, 0, 0, 9),
+        Stub::new(PRE_OBJECT, 1, 4, 0x11),
+        Stub::new(EARLY_MOVER, 1, 4, 0x12),
+        Stub::new(POST_OBJECT, 1, 4, 0x13),
+        Stub::new(POST_VISIT, 0, 0, 0x14),
+        Stub::new(DEFERRED_FIRE, 0, 0, 7),
+        Stub::new(DELETE_TREE, 2, 8, 0x15),
+        Stub::new(DELETE_FINISH, 2, 8, 0x16),
+        Stub::new(COLLECT, 0, 0, 9),
     ]
 }
 
 fn pre(cx: Cx) -> EntryFuture {
-    Box::pin(pre_entry(cx))
+    Box::pin(async move { Ok(Ret::new(object_walks::pre_physics(&mut WalkCalls(cx)).await, 0)) })
 }
 fn post(cx: Cx) -> EntryFuture {
-    Box::pin(post_entry(cx))
+    Box::pin(async move { Ok(Ret::new(object_walks::post_physics(&mut WalkCalls(cx)).await, 0)) })
 }
 fn finalize(cx: Cx) -> EntryFuture {
-    Box::pin(finalize_entry(cx))
+    Box::pin(async move { Ok(Ret::new(object_walks::finalize(&mut WalkCalls(cx)).await, 0)) })
 }
 fn type_update(cx: Cx) -> EntryFuture {
     Box::pin(type_update_entry(cx))

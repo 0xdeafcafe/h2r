@@ -11,9 +11,10 @@ use crate::{
 };
 use runtime::{
     Guest, GuestFault,
-    guest::{Access, MapError, PAGE_SIZE, Permissions, RAM_SIZE, ReservationId},
+    guest::{Access, MapError, Mapping, PAGE_SIZE, Permissions, RAM_SIZE, ReservationId},
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 /// Guest virtual range reserved for HLE-owned memory (first user: the Bink
 /// movie arena). No kernel allocator places anything here, and fixed
@@ -48,6 +49,11 @@ pub struct Region {
     pub allocation_protect: u32,
     pages: BTreeMap<u32, u32>,
 }
+impl Region {
+    fn span(&self) -> Span {
+        Span::new(self.base, self.size)
+    }
+}
 #[derive(Debug, Clone)]
 pub struct PoolBlock {
     pub size: u32,
@@ -72,12 +78,12 @@ pub struct Memory {
     guards: BTreeSet<u32>,
 }
 
-/// Clear page-aligned guest RAM using fixed host scratch, whatever its size.
 /// Marks a failure the preflights make unreachable. Debug builds assert; a
 /// release build reports the caller's error instead of panicking.
 fn unreachable_failure(what: &str) {
     debug_assert!(false, "unreachable after preflight: {what}");
 }
+/// Clear page-aligned guest RAM using fixed host scratch, whatever its size.
 fn zero(memory: &mut Guest, base: u32, size: u32) -> Result<(), GuestFault> {
     let page = [0u8; PAGE_SIZE as usize];
     let mut offset = 0;
@@ -90,6 +96,54 @@ fn zero(memory: &mut Guest, base: u32, size: u32) -> Result<(), GuestFault> {
         offset += count;
     }
     Ok(())
+}
+
+/// A half-open guest address range `[start, end)` in 64-bit arithmetic, so
+/// a range that ends at 2^32 neither wraps nor needs a special case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Span {
+    start: u64,
+    end: u64,
+}
+impl Span {
+    fn new(start: u32, len: u32) -> Self {
+        Self {
+            start: start as u64,
+            end: start as u64 + len as u64,
+        }
+    }
+    fn of(mapping: &Mapping) -> Self {
+        Self::new(mapping.virtual_start, mapping.len)
+    }
+    fn contains(self, address: u32) -> bool {
+        self.start <= address as u64 && (address as u64) < self.end
+    }
+    /// `inner` lies wholly inside this range.
+    fn covers(self, inner: Span) -> bool {
+        self.start <= inner.start && inner.end <= self.end
+    }
+    fn overlaps(self, other: Span) -> bool {
+        self.start < other.end && other.start < self.end
+    }
+}
+/// The address of every page in `[first, end)`: `first` page-aligned, `end`
+/// at most 2^32.
+fn pages_in(first: u32, end: u64) -> impl Iterator<Item = u32> {
+    (first as u64..end)
+        .step_by(PAGE_SIZE as usize)
+        .map(|page| page as u32)
+}
+/// Maximal runs of consecutive pages in ascending `pages`, each as the span
+/// they cover: one check per run in place of one per page.
+fn page_runs(pages: &[u32]) -> Vec<Span> {
+    let mut runs: Vec<Span> = Vec::new();
+    for &page in pages {
+        match runs.last_mut() {
+            Some(run) if run.end == page as u64 => run.end += PAGE_SIZE as u64,
+            _ => runs.push(Span::new(page, PAGE_SIZE)),
+        }
+    }
+    runs
 }
 pub(crate) fn round_up(v: u32, alignment: u32) -> Option<u32> {
     if !alignment.is_power_of_two() {
@@ -111,48 +165,75 @@ pub(crate) fn permissions(protect: u32) -> Option<Permissions> {
         _ => None,
     }
 }
+/// Commit `pages` (ascending, page-aligned, none mapped), each over its
+/// `physical` page, zeroed, at protection `perms`. All or nothing: a page
+/// that cannot be readied (unreachable after the caller's preflight) undoes
+/// every page mapped so far and reports false.
+fn commit_pages(memory: &mut Guest, pages: &[u32], physical: &[u32], perms: Permissions) -> bool {
+    for (i, (&page, &frame)) in pages.iter().zip(physical).enumerate() {
+        let mapped = memory.map(page, PAGE_SIZE, frame, Permissions::RW).is_ok();
+        let ready = mapped
+            && zero(memory, page, PAGE_SIZE).is_ok()
+            && memory.protect(page, perms).is_ok();
+        if !ready {
+            unreachable_failure("committing a preflighted page");
+            if mapped {
+                let _ = memory.unmap(page, PAGE_SIZE);
+            }
+            for &done in &pages[..i] {
+                let _ = memory.unmap(done, PAGE_SIZE);
+            }
+            return false;
+        }
+    }
+    true
+}
 /// Whether [va, va + len) touches a page Runtime guards as lifted guest code
 /// (`Guest::guard_code`; the loader guards executable XBE sections).
 fn lifted_code(memory: &Guest, va: u32, len: u32) -> bool {
-    let (start, end) = (va as u64, va as u64 + len as u64);
+    let wanted = Span::new(va, len);
     memory
         .code_ranges()
         .iter()
-        .any(|r| start < r.end && r.start < end)
+        .any(|r| wanted.overlaps(Span { start: r.start, end: r.end }))
 }
-/// Whether `Guest::map` would accept `[va, va + len)`: no existing mapping
-/// and no physical reservation alias window overlaps it.
-fn mappable(memory: &Guest, va: u32, len: u32) -> bool {
-    !memory
-        .mappings()
-        .iter()
-        .any(|m| overlaps(va, len, m.virtual_start, m.len))
+/// Whether `Guest::map` would accept `wanted`: no existing mapping and no
+/// physical reservation alias window overlaps it.
+fn mappable(memory: &Guest, wanted: Span) -> bool {
+    !memory.mappings().iter().any(|m| wanted.overlaps(Span::of(m)))
         && !memory
             .physical_reservations()
             .iter()
-            .flat_map(|r| r.aliases.iter().map(move |&a| (a, r.len)))
-            .any(|(a, n)| overlaps(va, len, a, n))
+            .flat_map(|r| r.aliases.iter().map(move |&a| Span::new(a, r.len)))
+            .any(|window| wanted.overlaps(window))
+}
+/// The mapping holding `address`, if any.
+fn mapping_at(memory: &Guest, address: u32) -> Option<&Mapping> {
+    memory
+        .mappings()
+        .iter()
+        .find(|m| Span::of(m).contains(address))
 }
 /// Why `Guest::unmap(page, PAGE_SIZE)` would refuse, as a stop reason, or
 /// None if it would succeed: it refuses HLE claims, holes and lifted code.
 fn unmap_refusal(memory: &Guest, page: u32) -> Option<&'static str> {
+    let wanted = Span::new(page, PAGE_SIZE);
     if memory
         .virtual_claims()
         .iter()
-        .any(|c| overlaps(page, PAGE_SIZE, c.virtual_start, c.len))
+        .any(|c| wanted.overlaps(Span::new(c.virtual_start, c.len)))
     {
         return Some("freeing virtual memory inside an HLE-owned claim");
     }
-    if !memory.mappings().iter().any(|m| {
-        page >= m.virtual_start
-            && page as u64 + PAGE_SIZE as u64 <= m.virtual_start as u64 + m.len as u64
-    }) {
+    if !memory.mappings().iter().any(|m| Span::of(m).covers(wanted)) {
         return Some("freeing committed virtual memory that is no longer mapped");
     }
     lifted_code(memory, page, PAGE_SIZE).then_some("freeing virtual memory that holds lifted code")
 }
 /// `sizeof(MM_STATISTICS)`: nine ULONGs.
 pub const MM_STATISTICS_SIZE: u32 = 0x24;
+/// `sizeof(MEMORY_BASIC_INFORMATION)`: seven ULONGs.
+const MEMORY_BASIC_INFORMATION_SIZE: usize = 0x1c;
 
 /// Physical pages no mapping or reservation uses. `find_free_physical`
 /// jumps over each occupied run, so this costs one probe per free page.
@@ -170,15 +251,11 @@ fn free_physical_pages(memory: &Guest) -> u32 {
     n
 }
 
-fn overlaps(a: u32, n: u32, b: u32, m: u32) -> bool {
-    (a as u64) < b as u64 + m as u64 && (b as u64) < a as u64 + n as u64
-}
-
 impl Memory {
     // Follow-up: range indexing; allocation/commit can scan O(pages × mappings).
-    /// Every occupied `[start, end)` overlapping `[base, base + size)`: the
-    /// HLE range, stack guards, kernel regions, Runtime mappings and the
-    /// alias windows of physical reservations (which only `map_reserved` can
+    /// Every occupied range overlapping `[base, base + size)`: the HLE
+    /// range, stack guards, kernel regions, Runtime mappings and the alias
+    /// windows of physical reservations (which only `map_reserved` can
     /// fill). `own` exempts that reservation's windows, for placements made
     /// inside them.
     fn occupants(
@@ -187,28 +264,46 @@ impl Memory {
         base: u32,
         size: u32,
         own: Option<ReservationId>,
-    ) -> Vec<(u64, u64)> {
-        let span = |start: u32, len: u32| (start as u64, start as u64 + len as u64);
+    ) -> Vec<Span> {
+        let wanted = Span::new(base, size);
         let windows = memory
             .physical_reservations()
             .iter()
             .filter(|r| Some(r.id) != own)
-            .flat_map(|r| r.aliases.iter().map(move |&a| span(a, r.len)));
-        std::iter::once(span(
+            .flat_map(|r| r.aliases.iter().map(move |&a| Span::new(a, r.len)));
+        std::iter::once(Span::new(
             HLE_RESERVED_START,
             HLE_RESERVED_END - HLE_RESERVED_START,
         ))
-        .chain(self.guards.iter().map(|&g| span(g, PAGE_SIZE)))
-        .chain(self.regions.values().map(|r| span(r.base, r.size)))
-        .chain(
-            memory
-                .mappings()
-                .iter()
-                .map(|m| span(m.virtual_start, m.len)),
-        )
+        .chain(self.guards.iter().map(|&g| Span::new(g, PAGE_SIZE)))
+        .chain(self.regions.values().map(Region::span))
+        .chain(memory.mappings().iter().map(Span::of))
         .chain(windows)
-        .filter(|&(start, end)| (base as u64) < end && start < base as u64 + size as u64)
+        .filter(|occupied| occupied.overlaps(wanted))
         .collect()
+    }
+    /// The reservation containing `address`.
+    fn region_at(&self, address: u32) -> Option<&Region> {
+        // Regions never overlap, so only the last one starting at or below
+        // `address` can hold it.
+        self.regions
+            .range(..=address)
+            .next_back()
+            .map(|(_, region)| region)
+            .filter(|region| region.span().contains(address))
+    }
+    /// The contiguous allocation containing `address`, as its base, size and
+    /// protection.
+    fn contiguous_at(&self, address: u32) -> Option<(u32, u32, u32)> {
+        let (&base, &(size, protect)) = self.contiguous.range(..=address).next_back()?;
+        Span::new(base, size)
+            .contains(address)
+            .then_some((base, size, protect))
+    }
+    /// Whether `page` is a committed page of a reservation.
+    fn committed(&self, page: u32) -> bool {
+        self.region_at(page)
+            .is_some_and(|region| region.pages.contains_key(&page))
     }
     fn vacant(&self, memory: &Guest, base: u32, size: u32) -> bool {
         self.occupants(memory, base, size, None).is_empty()
@@ -229,7 +324,7 @@ impl Memory {
         &self,
         memory: &Guest,
         size: u32,
-        range: std::ops::Range<u32>,
+        range: Range<u32>,
         align: u32,
         own: Option<ReservationId>,
     ) -> Option<u32> {
@@ -238,7 +333,7 @@ impl Memory {
             let occupied_end = self
                 .occupants(memory, base, size, own)
                 .into_iter()
-                .map(|(_, end)| end)
+                .map(|occupied| occupied.end)
                 .max();
             let Some(occupied_end) = occupied_end else {
                 return Some(base);
@@ -267,7 +362,7 @@ impl Memory {
             let lowest = self
                 .occupants(memory, base, size, None)
                 .into_iter()
-                .map(|(start, _)| start)
+                .map(|occupied| occupied.start)
                 .min();
             let Some(lowest) = lowest else {
                 return Some(base);
@@ -494,6 +589,9 @@ impl Memory {
             block.live = true;
             return base;
         }
+        let Some(capacity) = round_up(size, PAGE_SIZE) else {
+            return 0;
+        };
         let Ok(base) = self.internal(memory, size) else {
             return 0;
         };
@@ -501,7 +599,7 @@ impl Memory {
             base,
             PoolBlock {
                 size,
-                capacity: round_up(size, PAGE_SIZE).unwrap(),
+                capacity,
                 tag,
                 live: true,
             },
@@ -589,22 +687,26 @@ impl Memory {
             }
             base
         } else {
-            let Some(r) = self.regions.values().find(|r| {
-                base >= r.base && base as u64 + size as u64 <= r.base as u64 + r.size as u64
-            }) else {
+            let wanted = Span::new(base, size);
+            let Some(r) = self
+                .region_at(base)
+                .filter(|region| region.span().covers(wanted))
+            else {
                 return Ok(Action::status(status::CONFLICTING_ADDRESSES));
             };
             r.base
         };
-        let pages: Vec<_> = (base..base + size)
-            .step_by(PAGE_SIZE as usize)
-            .filter(|page| reserve || !self.regions[&region_base].pages.contains_key(page))
+        // A new reservation commits every page; a commit inside an existing
+        // one skips the pages already committed.
+        let pages: Vec<u32> = pages_in(base, base as u64 + size as u64)
+            .filter(|&page| reserve || !self.committed(page))
             .collect();
         let commit = flags & MEM_COMMIT != 0;
         let physical = if commit {
             // Guest::map refuses existing mappings and reservation alias
             // windows; checking both here keeps the commit all-or-nothing.
-            if pages.iter().any(|&page| !mappable(memory, page, PAGE_SIZE)) {
+            // One check per run of adjacent pages, not per page.
+            if page_runs(&pages).into_iter().any(|run| !mappable(memory, run)) {
                 return Ok(Action::status(status::CONFLICTING_ADDRESSES));
             }
             let Some(p) = Self::physical_pages(memory, &pages) else {
@@ -626,28 +728,11 @@ impl Memory {
             );
         }
         if commit {
-            for (i, &page) in pages.iter().enumerate() {
-                let mapped = memory
-                    .map(page, PAGE_SIZE, physical[i], Permissions::RW)
-                    .is_ok();
-                let ready = mapped
-                    && zero(memory, page, PAGE_SIZE).is_ok()
-                    && memory.protect(page, perms).is_ok();
-                if !ready {
-                    // Unreachable after the preflight; undo rather than
-                    // leave a partial commit.
-                    unreachable_failure("committing a preflighted page");
-                    if mapped {
-                        let _ = memory.unmap(page, PAGE_SIZE);
-                    }
-                    for &done in &pages[..i] {
-                        let _ = memory.unmap(done, PAGE_SIZE);
-                    }
-                    if reserve {
-                        self.regions.remove(&base);
-                    }
-                    return Ok(Action::status(status::CONFLICTING_ADDRESSES));
+            if !commit_pages(memory, &pages, &physical, perms) {
+                if reserve {
+                    self.regions.remove(&base);
                 }
+                return Ok(Action::status(status::CONFLICTING_ADDRESSES));
             }
             let r = self.regions.get_mut(&region_base).unwrap();
             r.pages.extend(pages.iter().map(|&page| (page, protect)));
@@ -657,26 +742,24 @@ impl Memory {
         Ok(Action::status(status::SUCCESS))
     }
     fn query(&self, memory: &mut Guest, base: u32, out: u32) -> Result<Action, GuestFault> {
-        memory.check(out, 28, Access::Write, 1)?;
+        memory.check(out, MEMORY_BASIC_INFORMATION_SIZE, Access::Write, 1)?;
         if base >= 0x8000_0000 {
             return Ok(Action::status(status::INVALID_PARAMETER));
         }
         let page = base & !(PAGE_SIZE - 1);
-        let words = if let Some(r) = self
-            .regions
-            .values()
-            .find(|r| page >= r.base && page < r.base + r.size)
-        {
+        let info = if let Some(r) = self.region_at(page) {
             let protect = r.pages.get(&page).copied();
-            let mut end = page + PAGE_SIZE;
-            while end < r.base + r.size && r.pages.get(&end).copied() == protect {
-                end += PAGE_SIZE;
+            // The run of pages after this one that share its protection (or
+            // lack of it), up to the end of the reservation.
+            let mut end = page as u64 + PAGE_SIZE as u64;
+            while end < r.span().end && r.pages.get(&(end as u32)).copied() == protect {
+                end += PAGE_SIZE as u64;
             }
             [
                 page,
                 r.base,
                 r.allocation_protect,
-                end - page,
+                (end - page as u64) as u32,
                 if protect.is_some() {
                     MEM_COMMIT
                 } else {
@@ -685,9 +768,7 @@ impl Memory {
                 protect.unwrap_or(0),
                 MEM_PRIVATE,
             ]
-        } else if memory.mappings().iter().any(|m| {
-            base >= m.virtual_start && (base as u64) < m.virtual_start as u64 + m.len as u64
-        }) {
+        } else if mapping_at(memory, base).is_some() {
             return Ok(Action::Stop(
                 "query of a mapping without allocation-type provenance",
             ));
@@ -702,7 +783,9 @@ impl Memory {
                 .unwrap_or(0x8000_0000);
             [page, 0, 0, end - page, MEM_FREE, 0, 0]
         };
-        for (i, word) in words.into_iter().enumerate() {
+        // Written a dword at a time, as the guest's stores would be: the
+        // range was checked writable above.
+        for (i, word) in info.into_iter().enumerate() {
             memory.set_u32(out + i as u32 * 4, word)?;
         }
         Ok(Action::status(status::SUCCESS))
@@ -727,17 +810,9 @@ impl Memory {
         else {
             return Ok(Action::Stop("protection range overflows the address space"));
         };
-        let pages: Vec<u32> = (first as u64..end)
-            .step_by(PAGE_SIZE as usize)
-            .map(|p| p as u32)
-            .collect();
-        let contiguous = |page: u32| {
-            self.contiguous
-                .iter()
-                .any(|(&va, &(len, _))| page >= va && (page as u64) < va as u64 + len as u64)
-        };
-        let committed = |page: u32| self.regions.values().any(|r| r.pages.contains_key(&page));
-        if !pages.iter().all(|&p| contiguous(p) || committed(p)) {
+        if !pages_in(first, end)
+            .all(|page| self.contiguous_at(page).is_some() || self.committed(page))
+        {
             return Ok(Action::Stop(
                 "protection change outside contiguous or committed memory",
             ));
@@ -757,12 +832,16 @@ impl Memory {
             }
             Err(_) => return Ok(Action::Stop("protection range rejected by Runtime")),
         }
-        for page in pages {
-            if let Some(r) = self
+        for page in pages_in(first, end) {
+            // A committed page sits inside its reservation: the last one
+            // starting at or below it.
+            let owner = self
                 .regions
-                .values_mut()
-                .find(|r| r.pages.contains_key(&page))
-            {
+                .range_mut(..=page)
+                .next_back()
+                .map(|(_, region)| region)
+                .filter(|region| region.pages.contains_key(&page));
+            if let Some(r) = owner {
                 r.pages.insert(page, protect);
             } else {
                 self.contiguous_pages.insert(page, protect);
@@ -778,14 +857,10 @@ impl Memory {
         let (base_ptr, size_ptr, kind) = (a.get(0), a.get(1), a.get(2));
         let base = memory.u32(base_ptr)?;
         let size = memory.u32(size_ptr)?;
-        let Some(r) = self
-            .regions
-            .values()
-            .find(|r| base >= r.base && (base as u64) < r.base as u64 + r.size as u64)
-        else {
+        let Some(r) = self.region_at(base) else {
             return Ok(Action::status(status::MEMORY_NOT_ALLOCATED));
         };
-        let region_end = r.base as u64 + r.size as u64;
+        let region_end = r.span().end;
         if kind == MEM_RELEASE && base != r.base {
             return Ok(Action::Stop(
                 "release at an interior address is not implemented",
@@ -861,23 +936,30 @@ impl Memory {
             .values()
             .map(|r| r.pages.len() as u64 * PAGE_SIZE as u64)
             .sum();
-        let pool: u32 = self.pool.values().map(|b| b.capacity / PAGE_SIZE).sum();
-        let stacks: u32 = self
+        let pool: u64 = self
+            .pool
+            .values()
+            .map(|b| (b.capacity / PAGE_SIZE) as u64)
+            .sum();
+        let stacks: u64 = self
             .kernel_stacks
             .values()
-            .map(|s| s.size.div_ceil(PAGE_SIZE))
+            .map(|s| s.size.div_ceil(PAGE_SIZE) as u64)
             .sum();
+        let clamp = |n: u64| n.min(u32::MAX as u64) as u32;
         let fields = [
             MM_STATISTICS_SIZE,
             total,
             available,
-            committed.min(u32::MAX as u64) as u32,
-            reserved.min(u32::MAX as u64) as u32,
+            clamp(committed),
+            clamp(reserved),
             0,
-            pool,
-            stacks,
+            clamp(pool),
+            clamp(stacks),
             0,
         ];
+        // A dword at a time, so a range that is only partly writable faults
+        // at the dword the guest's own stores would.
         for (i, v) in fields.iter().enumerate() {
             memory.set_u32(out + 4 * i as u32, *v)?;
         }
@@ -1014,15 +1096,20 @@ impl Memory {
                     Err(_) => return Ok(Action::Stop("contiguous unmap rejected by Runtime")),
                 }
                 self.contiguous.remove(&base);
-                let pages = base..base + (size - 1);
-                self.contiguous_pages.retain(|p, _| !pages.contains(p));
+                // Protections recorded for the freed pages go with it.
+                let freed: Vec<u32> = self
+                    .contiguous_pages
+                    .range(base..=base + (size - 1))
+                    .map(|(&page, _)| page)
+                    .collect();
+                for page in freed {
+                    self.contiguous_pages.remove(&page);
+                }
                 Action::Complete(Value::Void)
             }
             ord::MM_GET_PHYSICAL_ADDRESS => {
                 let va = a.get(0);
-                match memory.mappings().iter().find(|m| {
-                    va >= m.virtual_start && (va as u64) < m.virtual_start as u64 + m.len as u64
-                }) {
+                match mapping_at(memory, va) {
                     // Offset first: virtual_start + len may equal 2^32.
                     Some(m) => Action::value(m.physical_start + (va - m.virtual_start)),
                     None => Action::Stop("physical translation of unmapped address"),
@@ -1031,23 +1118,12 @@ impl Memory {
             ord::MM_MAP_IO_SPACE => Action::Stop("MmMapIoSpace requires a device model"),
             ord::MM_QUERY_ADDRESS_PROTECT => {
                 let address = a.get(0);
+                let page = address & !(PAGE_SIZE - 1);
                 let value = self
-                    .regions
-                    .values()
-                    .find_map(|r| r.pages.get(&(address & !(PAGE_SIZE - 1))).copied())
-                    .or_else(|| {
-                        self.contiguous_pages
-                            .get(&(address & !(PAGE_SIZE - 1)))
-                            .copied()
-                    })
-                    .or_else(|| {
-                        self.contiguous
-                            .iter()
-                            .find(|(base, (size, _))| {
-                                address >= **base && (address as u64) < **base as u64 + *size as u64
-                            })
-                            .map(|(_, (_, p))| *p)
-                    });
+                    .region_at(page)
+                    .and_then(|r| r.pages.get(&page).copied())
+                    .or_else(|| self.contiguous_pages.get(&page).copied())
+                    .or_else(|| self.contiguous_at(address).map(|(_, _, protect)| protect));
                 match value {
                     Some(p) => Action::value(p),
                     None => Action::Stop("unknown allocation protection"),
@@ -1056,18 +1132,9 @@ impl Memory {
             ord::MM_QUERY_ALLOCATION_SIZE => {
                 let address = a.get(0);
                 let size = self
-                    .regions
-                    .values()
-                    .find(|r| address >= r.base && address < r.base + r.size)
+                    .region_at(address)
                     .map(|r| r.size)
-                    .or_else(|| {
-                        self.contiguous
-                            .iter()
-                            .find(|(base, (size, _))| {
-                                address >= **base && (address as u64) < **base as u64 + *size as u64
-                            })
-                            .map(|(_, (n, _))| *n)
-                    });
+                    .or_else(|| self.contiguous_at(address).map(|(_, size, _)| size));
                 match size {
                     Some(n) => Action::value(n),
                     None => Action::Stop("unknown allocation size"),
@@ -1124,25 +1191,25 @@ impl crate::Core {
         else {
             return Ok(Action::Stop("persistent range overflows the address space"));
         };
-        let inside = self.memory.contiguous.iter().any(|(&va, &(len, _))| {
-            first >= va && end as u64 + PAGE_SIZE as u64 <= va as u64 + len as u64
-        });
+        let pages = Span {
+            start: first as u64,
+            end: end as u64 + PAGE_SIZE as u64,
+        };
+        let inside = self
+            .memory
+            .contiguous_at(first)
+            .is_some_and(|(va, len, _)| Span::new(va, len).covers(pages));
         if !inside {
             return Ok(Action::Stop(
                 "persisting memory outside a contiguous allocation",
             ));
         }
-        let mut page = first;
-        loop {
+        for page in pages_in(first, pages.end) {
             if persist {
                 self.persistent.insert(page);
             } else {
                 self.persistent.remove(&page);
             }
-            if page == end {
-                break;
-            }
-            page += PAGE_SIZE;
         }
         Ok(Action::Complete(Value::Void))
     }

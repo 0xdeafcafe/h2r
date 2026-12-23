@@ -20,7 +20,7 @@
 //! read it: the full register for the typed entries, though `118700` reads
 //! only `al` (or `edx`).
 
-use super::{CreatureHost, MOVING, NONE, at, float, update_byte};
+use super::{Crea, CreatureHost, MOVING, NONE, at, float, update_byte};
 
 /// The "no state" string id.
 pub const NO_STATE: u32 = 0x0700_0101;
@@ -233,11 +233,11 @@ pub async fn query_after<H: CreatureHost>(h: &mut H, object: u32, block: u32) ->
 pub async fn countdown_end<H: CreatureHost>(h: &mut H, entry: u32, object: u32) {
     let record = entry.wrapping_sub(COUNTDOWN_FRAME);
     let body = h.body(object);
-    let definition = h.tag_data(h.read32(body));
+    let definition = h.definition(body);
     let parent = h.body(h.read32(at(body, 0x14)));
-    let mut link = h.read32(at(definition, 0x16c));
+    let mut link = h.read32(definition.addr_of(Crea::IMPACT_DAMAGE));
     if float(h, at(parent, 0xf0)) > float(h, MOVING) {
-        let alt = h.read32(at(definition, 0x174));
+        let alt = h.read32(definition.addr_of(Crea::IMPACT_SHIELD_DAMAGE));
         if alt != NONE {
             link = alt;
         }
@@ -256,6 +256,7 @@ pub async fn countdown_end<H: CreatureHost>(h: &mut H, entry: u32, object: u32) 
         h.write32(at(record, 0x24 + 4 * i), v);
     }
     let child = h.read32(at(body, 0x14));
-    h.child_apply([record, child, NONE, NONE, NONE, 0]).await;
+    // `11a207` holds the target in eax, the record in ecx and the body in esi.
+    h.child_apply(child, record, body, [record, child, NONE, NONE, NONE, 0]).await;
     h.reserve(0);
 }

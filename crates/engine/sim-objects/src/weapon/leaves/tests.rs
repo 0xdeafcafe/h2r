@@ -74,9 +74,9 @@ fn idle_wants_all_three_empty() {
 
 #[test]
 fn the_trigger_state_address_sign_extends_the_index() {
-    assert_eq!(trigger_state_at(0x1000, 2), 0x1000 + 0x20 + 0x224);
-    assert_eq!(trigger_state_at(0x1000, 0xffff), 0x1000 - 0x10 + 0x224);
-    assert_eq!(trigger_state_at(0x1000, 0x1_0001), 0x1000 + 0x10 + 0x224);
+    assert_eq!(magazine_slot_at(0x1000, 2), 0x1000 + 0x20 + 0x224);
+    assert_eq!(magazine_slot_at(0x1000, 0xffff), 0x1000 - 0x10 + 0x224);
+    assert_eq!(magazine_slot_at(0x1000, 0x1_0001), 0x1000 + 0x10 + 0x224);
     assert_eq!(trigger_is_two(2), 1);
     assert_eq!(trigger_is_two(3), 0);
 }

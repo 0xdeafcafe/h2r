@@ -26,7 +26,7 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null
 
 const QUEUE_SHAPE: &str = r#"{"state":"idle|running|done|cancelled","active":"boolean","tier":"string","memory":"string","skip_up_to_date":"boolean","percent":"integer 0-100","counts":"{queued,running,done,kept,failed,cancelled}","estimate_seconds":"number","summary":"string|null","items":"[{map,bsp:integer|null,all,state:queued|running|done|kept|failed|cancelled,percent,job:integer|null,bsps_done,bsps_kept,bsps_expected,seconds,error:string|null}]"}"#;
 
-const RECIPE_SHAPE: &str = r#"{"map":"string","file":"string","package":"string","shared":"boolean","from":"[string]","values":"{sun_radius_deg,shade_density,sky_gain,fill}","recipe":"object (every field resolved)","rebake_needed":"boolean","written?":"boolean"}"#;
+const RECIPE_SHAPE: &str = r#"{"map":"string","file":"string","package":"string","shared":"boolean","from":"[string]","values":"{sun_radius_deg,shade_density,sky_gain}","recipe":"object (every field resolved)","rebake_needed":"boolean","written?":"boolean"}"#;
 
 const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|baking|failed|waiting_for_stop|asking|held|no_level|not_custom","refused":"string|null (why the open map is not baked: not a custom map)","playing":"boolean (ick's game is booting or playing)","ask":"boolean (the World's Lighting out of date chip is up)","words":"string|null (the Environment foot line)","mode":"background|on_save","enabled":"boolean","map":"string|null","areas_left":"integer","dirty":"{bsps:[integer], areas:[{bsp,areas:[integer]}], causes:[string]}","queue":"[{kind:bsp|pages, bsp, areas?, pages?}]","running":"{piece, percent, ms}|null","estimate_seconds":"number","baked_pieces":"integer","error":"string|null","scan_error":"string|null","page_seam":"boolean","debounce_ms":"integer","large_seconds":"number"}"#;
 
@@ -103,17 +103,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_RECIPE,
-        "The map's lightmap recipe as the bake resolves it (content/lighting, then the packages under the data root), the editable fields (`values`: sun_radius_deg, shade_density, sky_gain, fill), the file a save writes (the last lightmap item that takes the map; `shared` when its item takes other maps too) and whether a rebake is needed since the last save. `map` defaults as lighting.bake's",
+        "The map's lightmap recipe as the bake resolves it (content/lighting, then the packages under the data root), the editable fields (`values`: sun_radius_deg, shade_density, sky_gain), the file a save writes (the last lightmap item that takes the map; `shared` when its item takes other maps too) and whether a rebake is needed since the last save. `map` defaults as lighting.bake's",
         r#"{"map?":"string"}"#,
         RECIPE_SHAPE,
         r#"{"map":"ascension"}"#,
     ),
     def(
         m::LIGHTING_RECIPE_SET,
-        "Write recipe fields into the file lighting.recipe names: only the changed fields' lines change, comments stay, a field the file lacks is added. The values are checked as the bake checks them (shade_density 1, 2, 4 or 8; sun_radius_deg above 0 and at most 10; sky_gain and fill not below 0). A write marks the map's bundles stale: `rebake_needed` until a bake started after it succeeds. REFUSED for a map that is not custom (its recipe feeds no bake). INVALID_PARAMS for an unknown field; REFUSED for a value out of range",
-        r#"{"map?":"string","values":"{sun_radius_deg?, shade_density?, sky_gain?, fill?}"}"#,
+        "Write recipe fields into the file lighting.recipe names: only the changed fields' lines change, comments stay, a field the file lacks is added. The values are checked as the bake checks them (shade_density 1, 2, 4 or 8; sun_radius_deg above 0 and at most 10; sky_gain at least 0). A write marks the map's bundles stale: `rebake_needed` until a bake started after it succeeds. REFUSED for a map that is not custom (its recipe feeds no bake). INVALID_PARAMS for an unknown field; REFUSED for a value out of range",
+        r#"{"map?":"string","values":"{sun_radius_deg?, shade_density?, sky_gain?}"}"#,
         RECIPE_SHAPE,
-        r#"{"map":"ascension","values":{"sky_gain":1.2,"fill":0.9}}"#,
+        r#"{"map":"ascension","values":{"sky_gain":1.2}}"#,
     ),
 ];
 

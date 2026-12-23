@@ -16,7 +16,7 @@ guest-layout = { path = "../../hooking/guest-layout" }
 sim-core.workspace = true
 # Named gaps (`logging::gap!`): an unported case logs once and carries on.
 logging.workspace = true
-# The typed tag store `DefTable` reads definitions through
+# Live tag layouts and the shared store for checked definitions
 # (docs/engine/sim-tags/tag-store.md).
 sim-tags.workspace = true
 # The slot pool, section kinds and save format the object table is held in.

@@ -6,24 +6,24 @@
 # `UNTYPED` is above its line, and when a record is missing from either side.
 
 [records]
-# 0x12c - 184 named (40 fields)
-ObjectCore = 116
-# 0x21c - 368 named (71 fields)
-UnitPart = 172
-# 0x84 - 80 named (19 fields)
-ProjectilePart = 52
-# 0x11c - 17 named (7 fields)
-WeaponPart = 267
+# 0x12c - 248 named (60 fields)
+ObjectCore = 52
+# 0x21c - 398 named (78 fields)
+UnitPart = 142
+# 0x84 - 106 named (25 fields)
+ProjectilePart = 26
+# 0x11c - 59 named
+WeaponPart = 206
 # 0x110 - 2 (salt) - 21 named
 LightRecord = 249
 # 0x190 - 2 (salt) - 80 named
 Effect = 318
-# 0x2fc - 122 named (body +12c..+428)
-VehiclePart = 642
-# 0x2b1 - 95 named (body +12c..+3dd)
-BipedPart = 594
+# 0x2fc - 129 named (body +12c..+428)
+VehiclePart = 621
+# 0x2b1 - 110 named (body +12c..+3dd)
+BipedPart = 579
 # 0x6c - 12 named (4 fields)
-AnimationBlock = 96
+AnimationBlock = 93
 # 0x20 - 30 named (8 fields)
 DeviceBody = 2
 # 0x5c - 49 named (13 fields)
@@ -60,6 +60,8 @@ SectionDefinition = 44
 Player = 442
 # 0x130 - 18 named
 PlayerGlobals = 286
+# 0x44 - 63 named (18 fields; body +12c..+170)
+ItemPart = 5
 # 0x58 - 0 named (body +12c..+184)
 EquipmentPart = 88
 # 0x44 - 0 named (body +12c..+170)

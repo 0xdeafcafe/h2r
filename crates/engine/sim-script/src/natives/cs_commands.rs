@@ -66,6 +66,8 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_6e90, "cs_go_to", go_to),
     Spec::new(0x002a_6f20, "cs_go_to", go_to_real),
     Spec::new(0x002a_6fb0, "cs_go_by", go_by),
+    Spec::new(0x002a_7040, "cs_go_by", go_by_real),
+    Spec::new(0x002a_7f60, "cs_command_park", command_park),
     Spec::new(0x002a_70d0, "cs_go_to_and_face", go_to_and_face),
     Spec::new(0x002a_7160, "cs_start_to", start_to),
     Spec::new(0x002a_71e0, "cs_go_to_nearest", go_to_nearest),
@@ -162,6 +164,18 @@ atom_body!(
 atom_body!(
     /// `0x2a6fb0` (`cs_go_by`, two points): kind 2, a zero real.
     go_by, 0x02, 2, Some(None));
+atom_body!(
+    /// `0x2a7040` (`cs_go_by`, two points, real): kind 2, the real is cell 2.
+    go_by_real, 0x02, 2, Some(Some(2)));
+
+/// `0x2a7f60` (builtins 420 and 424): evaluates its arguments, answers void
+/// and parks the thread with nothing stored in the record, whether or not a
+/// script is current.
+fn command_park(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    h.park_thread()?;
+    Ok(VOID)
+}
+
 atom_body!(
     /// `0x2a70d0` (`cs_go_to_and_face`, two points): kind 3, no real stored.
     go_to_and_face, 0x03, 2, None);

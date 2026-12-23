@@ -35,11 +35,11 @@
 //! bitmap tag (`scene_extract::hud`) and applies the writes a draw lists.
 
 use crate::Mode;
+use crate::records::{bitmap as bf, text as tf};
+pub use crate::records::{BITMAP_SIZE, TEXT_SIZE};
 
 /// Widget sizes in a definition's blocks.
 pub const SCREEN_SIZE: usize = 0x50;
-pub const BITMAP_SIZE: usize = 0x64;
-pub const TEXT_SIZE: usize = 0x54;
 /// The bytes of the HUD state record the walk reads.
 pub const RECORD_SIZE: usize = 0x280;
 
@@ -107,6 +107,15 @@ fn i16_at(b: &[u8], o: usize) -> i16 {
 fn u32_at(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
+
+/// The bitmap datum in either a bitmap widget or a screen effect.
+/// Both the live reader and the layout pass use the same widget bytes.
+pub fn bitmap_tag(widget: &[u8]) -> Result<u32, Refusal> {
+    let at = bf::BITMAP + 4;
+    let bytes = widget.get(at..).and_then(|b| b.first_chunk()).ok_or(Refusal::Read)?;
+    Ok(u32::from_le_bytes(*bytes))
+}
+
 fn f32_at(b: &[u8], o: usize) -> f32 {
     f32::from_bits(u32_at(b, o))
 }
@@ -853,14 +862,14 @@ pub fn bitmap_widget(
     }
     let anchor = u16_at(w, 0x1c);
     let mode = mode(anchor, screen).index();
-    let (tag, shader) = (u32_at(w, 0x24), u32_at(w, 0x2c));
+    let (tag, shader) = (bitmap_tag(w)?, u32_at(w, bf::SHADER + 4));
     if tag == u32::MAX || shader == u32::MAX {
         return Ok(None);
     }
-    let sequence = i32::from(w[0x30 + mode] as i8);
+    let sequence = i32::from(w[bf::SEQUENCES + mode] as i8);
     let sprite = match art.sprite {
         Some(given) => given,
-        None => match digit_sprite(bitmap, sequence, u16_at(w, 0x60), inputs[0])? {
+        None => match digit_sprite(bitmap, sequence, u16_at(w, bf::SPECIAL), inputs[0])? {
             Some(Some(digit)) => digit,
             Some(None) => return Ok(None),
             None => match sprite(bitmap, sequence, art.user_state)? {
@@ -1123,7 +1132,7 @@ pub fn screen_widget(
     if effect == u32::MAX {
         return Ok(None);
     }
-    let tag = u32_at(w, 0x24);
+    let tag = bitmap_tag(w)?;
     let image = match bitmap {
         Some(bitmap) if tag != u32::MAX => pick(bitmap, i32::from(w[0x40 + mode] as i8), user_state)?.map_or(-1, |(image, _)| image),
         _ => -1,
@@ -1181,7 +1190,7 @@ pub fn text_widget(
     if w.len() < TEXT_SIZE {
         return Err(Refusal::Read);
     }
-    let (shader, string) = (u32_at(w, 0x24), u32_at(w, 0x28));
+    let (shader, string) = (u32_at(w, tf::SHADER + 4), u32_at(w, tf::STRING));
     if string == 0 || shader == u32::MAX {
         return Ok(None);
     }

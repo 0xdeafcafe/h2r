@@ -3,9 +3,13 @@
 //! function, hand-written once: the generator emits the evaluator, its host
 //! method and its cases for every leaf named here, and lists the leaves it
 //! finds with no port by callee.
+pub(super) use super::super::ai::body as object_body;
 use super::super::ai::{self, NONE};
+use super::function_variables::Table;
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::tags::tag_data_raw;
 use sim_core::det::{self, Fp, X87};
+use sim_tags::generated::layout::{Hlmt, Obje, Vehi, VehiSeats};
 
 /// The scene block pointer (`[0x004de2f4]`), the degrees-to-radians
 /// constant, and the default light falloff real (`[0x0044ae88]`).
@@ -13,11 +17,9 @@ const SCENE: u32 = 0x004d_e2f4;
 const RADIANS: u32 = 0x0045_dc54;
 const LIGHT_FALLOFF: u32 = 0x0044_ae88;
 /// The object array pointer (`[0x004e0300]`, its data at `+0x44`, twelve
-/// bytes a slot, the body pointer at `+8`), the function variable table
-/// pointer (`[0x005107f4]`), the game time block pointer (`[0x00510c54]`,
+/// bytes a slot, the body pointer at `+8`), the game time block pointer (`[0x00510c54]`,
 /// the tick rate word at `+2` and the tick at `+8`) and one thirtieth.
 pub(super) const OBJECTS: u32 = 0x004e_0300;
-const FUNCTION_VARIABLES: u32 = 0x0051_07f4;
 const GAME_TIME: u32 = 0x0051_0c54;
 const THIRTIETH: u32 = 0x0045_dc6c;
 /// The controls block pointer (`[0x004e8c20]`), the players array pointer
@@ -97,13 +99,13 @@ pub fn try_set_object_function(
     {
         return Ok(false);
     }
-    let table = m.u32(FUNCTION_VARIABLES)?;
-    if matches!(table, 0 | u32::MAX) {
+    let table = Table::open(m)?;
+    if !table.is_installed() {
         return Ok(false);
     }
-    for row in 0..32 {
-        let owner = m.u32(table.wrapping_add(0x280 + row * 4))?;
-        if owner == u32::MAX || (owner == object.raw() && m.u32(table.wrapping_add(row * 0x14))? == name) {
+    for row in Table::SLOTS {
+        let owner = m.u32(table.owner_at(row))?;
+        if owner == Table::FREE || (owner == object.raw() && m.u32(table.slot(row).name_at())? == name) {
             leaf_0010ab80(m, object.raw(), name, value.to_bits(), 0)?;
             return Ok(true);
         }
@@ -113,10 +115,8 @@ pub fn try_set_object_function(
 
 /// `0x0010ab80(object, name, value, seconds)` (`seconds` in xmm4): start an
 /// object function variable easing to `value` over `seconds * 1/30`
-/// seconds. The table at `[0x005107f4]` holds 32 slots of `0x14` bytes
-/// (name, start, target, start tick, length in ticks) and, at `+0x280`, the
-/// object handle of each (`-1` free). The slot is the one already easing
-/// this object's name (its current value, `0x0010aac0`, becomes the start),
+/// seconds. The slot (of the table `function_variables` lays out) is the one
+/// already easing this object's name (its current value, `0x0010aac0`, becomes the start),
 /// else the first free one, else the one with the least start tick (none
 /// when every tick is `i32::MAX`: the slot before the table). The object's
 /// byte `+0xc1` gains bit 1.
@@ -126,24 +126,22 @@ pub fn leaf_0010ab80(m: &mut dyn GuestMemory, object: u32, name: u32, value: u32
     if object == u32::MAX || name == 0 || name == u32::MAX {
         return Ok(());
     }
-    let table = m.u32(FUNCTION_VARIABLES)?;
-    let slot = |i: u32| table.wrapping_add(i.wrapping_mul(0x14));
-    let handle_of = |i: u32| table.wrapping_add(0x280).wrapping_add(i.wrapping_mul(4));
+    let table = Table::open(m)?;
     let clock = m.u32(GAME_TIME)?;
     let now = m.u32(clock.wrapping_add(8))?;
     let mut found = None;
-    for i in 0..32 {
-        if m.u32(handle_of(i))? == object && m.u32(slot(i))? == name {
+    for i in Table::SLOTS {
+        if m.u32(table.owner_at(i))? == object && m.u32(table.slot(i).name_at())? == name {
             found = Some(i);
             break;
         }
     }
     let (current, index) = match found {
         Some(i) => {
-            let at = slot(i);
-            let (start, end) = (m.u32(at.wrapping_add(4))?, m.u32(at.wrapping_add(8))?);
-            let elapsed = now.wrapping_sub(m.u32(at.wrapping_add(0xc))?) as i32;
-            let length = m.u32(at.wrapping_add(0x10))? as i32;
+            let at = table.slot(i);
+            let (start, end) = (m.u32(at.start_at())?, m.u32(at.target_at())?);
+            let elapsed = now.wrapping_sub(m.u32(at.tick_at())?) as i32;
+            let length = m.u32(at.length_at())? as i32;
             let current = if elapsed >= length || length == 0 {
                 end
             } else {
@@ -156,12 +154,12 @@ pub fn leaf_0010ab80(m: &mut dyn GuestMemory, object: u32, name: u32, value: u32
         }
         None => {
             let (mut free, mut oldest, mut least) = (None, u32::MAX, i32::MAX);
-            for i in 0..32 {
-                if m.u32(handle_of(i))? == u32::MAX {
+            for i in Table::SLOTS {
+                if m.u32(table.owner_at(i))? == Table::FREE {
                     free = Some(i);
                     break;
                 }
-                let tick = m.u32(slot(i).wrapping_add(0xc))? as i32;
+                let tick = m.u32(table.slot(i).tick_at())? as i32;
                 if tick < least {
                     (least, oldest) = (tick, i);
                 }
@@ -171,18 +169,18 @@ pub fn leaf_0010ab80(m: &mut dyn GuestMemory, object: u32, name: u32, value: u32
     };
     let pool = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
     let body = m.u32(pool.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
-    m.set_u32(handle_of(index), object)?;
-    let at = slot(index);
-    m.set_u32(at, name)?;
-    m.set_u32(at.wrapping_add(4), current)?;
-    m.set_u32(at.wrapping_add(8), value)?;
+    m.set_u32(table.owner_at(index), object)?;
+    let at = table.slot(index);
+    m.set_u32(at.name_at(), name)?;
+    m.set_u32(at.start_at(), current)?;
+    m.set_u32(at.target_at(), value)?;
     let clock = m.u32(GAME_TIME)?;
-    m.set_u32(at.wrapping_add(0xc), m.u32(clock.wrapping_add(8))?)?;
+    m.set_u32(at.tick_at(), m.u32(clock.wrapping_add(8))?)?;
     let seconds = if det::comiss(0, seconds) == Some(std::cmp::Ordering::Greater) { 0 } else { seconds };
     let rate = i32::from(m.u16(clock.wrapping_add(2))? as i16);
     let ticks = fp.mul(det::from_int(rate), seconds);
     let x = X87::new(CONTROL);
-    m.set_u32(at.wrapping_add(0x10), x.fist32(x.load32(ticks)) as u32)?;
+    m.set_u32(at.length_at(), x.fist32(x.load32(ticks)) as u32)?;
     let flags = m.u8(body.wrapping_add(0xc1))?;
     m.set_u8(body.wrapping_add(0xc1), flags | 2)
 }
@@ -258,20 +256,9 @@ const ONE: u32 = 0x0045_dbc0;
 const SCRIPTED_CAMERA: u32 = 0x0051_0c6c;
 const SCENARIO: u32 = 0x004e_0350;
 
-/// The tag index table pointer (`[0x004e3b44]`, sixteen bytes an entry, the
-/// tag data pointer at `+8`) and the five seat values `0x000c7070` tests
-/// (`0x00467430` to `0x00467444`).
-const TAG_INDEX: u32 = 0x004e_3b44;
+/// The five seat values `0x000c7070` tests (`0x00467430` to `0x00467444`).
 const SEAT_VALUES: u32 = 0x0046_7430;
 const SEAT_VALUES_END: u32 = 0x0046_7444;
-
-/// The body pointer of the object slot of `handle` (`[0x004e0300]`: the data
-/// at `+0x44`, twelve bytes a slot, the body at `+8`), as `0x0010f5f0`,
-/// `0x000c7070` and the parent read of `0x00155810` take it.
-pub(super) fn object_body(m: &mut dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
-    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
-    m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))
-}
 
 /// `0x000badc0(handle, mask)`: the body of the object of `handle` when the
 /// slot is live (the array's count at `+0x38`, the slot size at `+0x24`, the
@@ -359,11 +346,10 @@ fn classify_seat(m: &mut dyn GuestMemory, unit: u32) -> Result<(u16, u16), MemFa
         return Ok((0, 2));
     }
     let tag = u32::from(m.u16(parent_body)?);
-    let tags = m.u32(TAG_INDEX)?;
-    let data = m.u32(tags.wrapping_add(tag << 4).wrapping_add(8))?;
+    let data = tag_data_raw(m, tag)?;
     let seat = m.u16(body.wrapping_add(0x1fc))? as i16 as i32;
-    let seats = m.u32(data.wrapping_add(0x1cc))?;
-    let flags = m.u32(seats.wrapping_add(seat.wrapping_mul(0xb0) as u32))?;
+    let seats = m.u32(Vehi::SEATS.at(data))?;
+    let flags = m.u32(seat_at(seats, seat as u32).addr_of(VehiSeats::FLAGS))?;
     let local = ((flags >> 4) & 1) as u16;
     if (flags >> 6) & 1 == 0 {
         return Ok((local, 2));
@@ -526,11 +512,9 @@ fn axes(fp: &mut Fp, yaw: u32, pitch: u32, roll: u32) -> ([u32; 3], [u32; 3]) {
 // `0x00272e20`) over the datum arrays in guest memory; `sim-ai`'s store has
 // no typed view the host can reach yet.
 
-/// The tag table pointer (`[0x004e3b44]`, sixteen bytes a tag, the data
-/// pointer at `+8`), the command script array pointer (`[0x00502408]`,
+/// The command script array pointer (`[0x00502408]`,
 /// `0xd4` bytes a record), the command script actor and its marker
 /// (`[0x0050240c]`, `[0x00502410]`) and the pinned health limit real.
-const TAGS: u32 = 0x004e_3b44;
 const COMMAND_SCRIPTS: u32 = 0x0050_2408;
 const SCRIPT_ACTOR: u32 = 0x0050_240c;
 const SCRIPT_ACTIVE: u32 = 0x0050_2410;
@@ -542,9 +526,14 @@ const GROUP_COUNT: u32 = 0x158;
 /// body offsets to a block whose `+0x7c` holds the animation's id.
 const CUSTOM_ANIMATION: u32 = 0x0e00_00c2;
 
-/// The data pointer of the tag a handle names.
-pub fn tag_data(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
-    m.u32(m.u32(TAGS)?.wrapping_add((handle & 0xffff) << 4).wrapping_add(8))
+/// Resolve the body's live object definition and its optional model.
+fn object_model(m: &dyn GuestMemory, body: u32) -> Result<Option<Hlmt>, MemFault> {
+    let definition = tag_data_raw(m, m.u32(body)?)?;
+    let model = m.u32(Obje::MODEL.at(definition))?;
+    if model == NONE {
+        return Ok(None);
+    }
+    Ok(Some(Hlmt::at(tag_data_raw(m, model)?)))
 }
 
 /// Whether an object body is pinned (`0x002732e0`'s test): its health is
@@ -552,14 +541,13 @@ pub fn tag_data(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
 /// the first byte of its model's list at `+0x64` has its sign bit set
 /// (`+0x60` of the model's tag counts them).
 fn pinned(m: &dyn GuestMemory, body: u32) -> Result<bool, MemFault> {
-    let model = m.u32(tag_data(m, m.u32(body)?)?.wrapping_add(0x38))?;
-    let mut list = 0;
-    if model != NONE {
-        let tag = tag_data(m, model)?;
-        if m.i32(tag.wrapping_add(0x60))? > 0 {
-            list = m.u32(tag.wrapping_add(0x64))?;
-        }
-    }
+    let list = if let Some(model) = object_model(m, body)?
+        && m.i32(model.addr_of(Hlmt::NEW_DAMAGE_INFO_COUNT))? > 0
+    {
+        m.u32(model.addr_of(Hlmt::NEW_DAMAGE_INFO))?
+    } else {
+        0
+    };
     let flagged = (m.u16(body.wrapping_add(0x10a))? >> 14) & 1 != 0;
     if !flagged && (list == 0 || (m.u8(list)? as i8) >= 0) {
         return Ok(false);
@@ -665,51 +653,78 @@ pub fn leaf_00275d70(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
     Ok(u32::from(sum))
 }
 
-/// One entry of `0x000c8a40`'s list: the object, the marker's index in it
-/// and the marker's record.
+/// The body type mask for bipeds and vehicles.
+const UNITS: u32 = 0x3;
+
+/// The script walk advances by the common seat body size for both kinds.
+/// The biped tag schema also preserves four trailing bytes on its lone
+/// Hunter seat (docs/formats/tags/tag-definitions.md, "Shared layers").
+fn seat_at(base: u32, index: u32) -> VehiSeats {
+    VehiSeats::at(base.wrapping_add(index.wrapping_mul(VehiSeats::SIZE)))
+}
+
 struct Seat {
     object: u32,
     index: u16,
-    marker: u32,
+    definition: VehiSeats,
 }
 
-/// `0x000c8a40(object, list, count, max)`: the seat markers of a vehicle
-/// or unit (type 0 or 1, bit 2 of byte `+0x10a` clear: the tag's
-/// `0xb0`-byte markers at `[+0x1cc]`, count `[+0x1c8]`), then those of its
-/// children (`+0x10` first, `+0xc` next, type 0 or 1 with bit 26 of `+4`),
-/// until `max` are listed. The count is a signed word.
-fn seats(m: &dyn GuestMemory, handle: u32, out: &mut Vec<Seat>, max: i16) -> Result<(), MemFault> {
-    let full = |out: &Vec<Seat>| out.len() as i16 >= max;
-    if full(out) {
+impl Seat {
+    fn label(&self, m: &dyn GuestMemory) -> Result<u32, MemFault> {
+        m.u32(self.definition.addr_of(VehiSeats::LABEL))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SeatQuery {
+    Reservation,
+    Enter,
+    Occupancy,
+}
+
+/// `0x000c8a40` lists the object's seats, then those of its attached children.
+/// AI calls cap sibling walks and skip a full list before loading the slot.
+/// The occupancy leaves read the slot first and follow siblings to the sentinel.
+fn collect_seats(m: &dyn GuestMemory, handle: u32, out: &mut Vec<Seat>, query: SeatQuery) -> Result<(), MemFault> {
+    let limit = match query {
+        SeatQuery::Enter => ENTER_SEATS,
+        SeatQuery::Reservation | SeatQuery::Occupancy => 0x40,
+    };
+    let ai_query = query != SeatQuery::Occupancy;
+    if ai_query && out.len() >= limit {
         return Ok(());
     }
-    let row = ai::row(m, OBJECTS, handle, ai::OBJECT)?;
-    let body = m.u32(row.wrapping_add(8))?;
-    if (1u32 << (m.u8(row.wrapping_add(3))? & 31)) & 3 != 0 && (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 == 0 {
-        let tag = tag_data(m, m.u32(body)?)?;
+    let slot = ai::row(m, OBJECTS, handle, ai::OBJECT)?;
+    let body = m.u32(slot.wrapping_add(8))?;
+    if out.len() >= limit {
+        return Ok(());
+    }
+    if (1u32 << (m.u8(slot.wrapping_add(3))? & 31)) & UNITS != 0 && m.u8(body.wrapping_add(0x10a))? & 4 == 0 {
+        let tag = Vehi::at(tag_data_raw(m, m.u32(body)?)?);
         let mut index = 0u32;
-        while (index as i32) < m.i32(tag.wrapping_add(0x1c8))? {
-            if full(out) {
+        while (index as i32) < m.i32(tag.addr_of(Vehi::SEATS_COUNT))? {
+            if out.len() >= limit {
                 return Ok(());
             }
-            let marker = m.u32(tag.wrapping_add(0x1cc))?.wrapping_add(index.wrapping_mul(0xb0));
-            out.push(Seat { object: handle, index: index as u16, marker });
+            let definition = seat_at(m.u32(tag.addr_of(Vehi::SEATS))?, index);
+            out.push(Seat { object: handle, index: index as u16, definition });
             index += 1;
         }
     }
-    if full(out) {
+    if out.len() >= limit {
         return Ok(());
     }
     let mut child = m.u32(body.wrapping_add(0x10))?;
-    for _ in 0..ai::LIMIT {
-        if child == NONE {
-            break;
-        }
-        let at = ai::body(m, child)?;
-        if (1u32 << (m.u8(at.wrapping_add(0xaa))? & 31)) & 3 != 0 && (m.u32(at.wrapping_add(4))? >> 26) & 1 != 0 {
-            seats(m, child, out, max)?;
+    let mut siblings = 0;
+    while child != NONE && (!ai_query || siblings < ai::LIMIT) {
+        let at = object_body(m, child)?;
+        if (1u32 << (m.u8(at.wrapping_add(0xaa))? & 31)) & UNITS != 0 && m.u32(at.wrapping_add(4))? & (1 << 26) != 0 {
+            collect_seats(m, child, out, query)?;
         }
         child = m.u32(at.wrapping_add(0xc))?;
+        if ai_query {
+            siblings += 1;
+        }
     }
     Ok(())
 }
@@ -723,9 +738,9 @@ pub fn leaf_00275eb0(m: &mut dyn GuestMemory, seat: u32, reserve: u8, vehicle: u
         return Ok(0);
     }
     let mut list = Vec::new();
-    seats(m, vehicle, &mut list, 0x40)?;
+    collect_seats(m, vehicle, &mut list, SeatQuery::Reservation)?;
     for entry in &list {
-        if m.u32(entry.marker.wrapping_add(4))? != seat {
+        if entry.label(m)? != seat {
             continue;
         }
         let row = ai::row(m, OBJECTS, entry.object, ai::OBJECT)?;
@@ -749,7 +764,7 @@ pub fn leaf_00275fc0(m: &mut dyn GuestMemory, reserve: u8, vehicle: u32) -> Resu
         return Ok(0);
     }
     let mut list = Vec::new();
-    seats(m, vehicle, &mut list, 0x40)?;
+    collect_seats(m, vehicle, &mut list, SeatQuery::Reservation)?;
     let mut last = NONE;
     for entry in &list {
         if entry.object == last {
@@ -776,7 +791,7 @@ const FAR_DISTANCE: u32 = 0x0044_aed4;
 /// The behaviour layer kind `0x001a80e0` pushes for entering a vehicle.
 const ENTER_LAYER: u16 = 0x4c;
 /// Seats `0x00274470` lists at most.
-const ENTER_SEATS: i16 = 0x140;
+const ENTER_SEATS: usize = 0x140;
 
 /// `0x001a6fe0(actor, kind)`: the index of the first behaviour layer of
 /// the actor (words `+0x90 + 0x40 * i`, up to the top one at word
@@ -799,11 +814,11 @@ fn behaviour_layer(m: &dyn GuestMemory, actor: u32, kind: u16) -> Result<u16, Me
 /// vehicle's tag (`0xb0` bytes each at `+0x1cc`, count `+0x1c8`) whose flag
 /// word has bit 2 set, as `0xffff0000 | index`; all ones when none.
 fn first_driver_seat(m: &dyn GuestMemory, vehicle: u32) -> Result<u32, MemFault> {
-    let tag = tag_data(m, m.u32(ai::body(m, vehicle)?)?)?;
-    let count = m.i32(tag.wrapping_add(0x1c8))?;
-    let markers = m.u32(tag.wrapping_add(0x1cc))?;
+    let tag = Vehi::at(tag_data_raw(m, m.u32(ai::body(m, vehicle)?)?)?);
+    let count = m.i32(tag.addr_of(Vehi::SEATS_COUNT))?;
+    let seats = m.u32(tag.addr_of(Vehi::SEATS))?;
     for index in 0..count {
-        if (m.u32(markers.wrapping_add((index as u32).wrapping_mul(0xb0)))? >> 2) & 1 != 0 {
+        if (m.u32(seat_at(seats, index as u32).addr_of(VehiSeats::FLAGS))? >> 2) & 1 != 0 {
             return Ok(0xffff_0000 | u32::from(index as u16));
         }
     }
@@ -922,19 +937,17 @@ pub fn leaf_00274470(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
     'squads: for squad in squads {
         let mut vehicle = m.u32(ai::row(m, ai::SQUADS, squad, ai::SQUAD)?.wrapping_add(0x70))?;
         while vehicle != NONE {
-            if seat_list.len() as i16 >= ENTER_SEATS {
+            if seat_list.len() >= ENTER_SEATS {
                 break 'squads;
             }
-            let mut found = Vec::new();
-            seats(m, vehicle, &mut found, ENTER_SEATS - seat_list.len() as i16)?;
-            seat_list.append(&mut found);
+            collect_seats(m, vehicle, &mut seat_list, SeatQuery::Enter)?;
             vehicle = m.u32(ai::body(m, vehicle)?.wrapping_add(0x3a4))?;
         }
-        if seat_list.len() as i16 >= ENTER_SEATS {
+        if seat_list.len() >= ENTER_SEATS {
             break;
         }
     }
-    let mut used = [0u32; 10];
+    let mut used = [0u32; ENTER_SEATS.div_ceil(u32::BITS as usize)];
     for (i, entry) in seat_list.iter().enumerate() {
         if seat_taken(m, entry.object, u32::from(entry.index))? {
             used[i >> 5] |= 1 << (i & 31);
@@ -977,7 +990,7 @@ pub fn leaf_00274470(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
             if used[i >> 5] & (1 << (i & 31)) != 0 {
                 continue;
             }
-            let score = seat_score(m, m.u32(entry.marker)?, taken, free)?;
+            let score = seat_score(m, m.u32(entry.definition.addr_of(VehiSeats::FLAGS))?, taken, free)?;
             if fp.comiss(score, best_score) == Some(std::cmp::Ordering::Greater) {
                 best_score = score;
                 best = Some(i);
@@ -1104,16 +1117,22 @@ pub use object_leaves::*;
 
 /// The object, device, vehicle and unit leaves of the generated builtins
 /// (`list_count_not_dead` to `device_set_overlay_track`). A submodule of its
-/// own: its constants are private to it; the request dispatch, the tag
-/// lookup and the effect flag its callees in
+/// own. The request dispatch and effect flag its callees in
 /// [`super::unit_actions`] share are `pub`. A callee not ported is a
 /// `logging::gap!` that names it, with the answer the leaf gives without it.
 pub mod object_leaves {
-    use super::{CONTROL, MXCSR, OBJECTS, SCENARIO, TAG_INDEX, THIRTIETH, object_body, typed_body};
     #[cfg(feature = "runtime-glue")]
     use super::super::eye;
+    use super::{
+        CONTROL, MXCSR, OBJECTS, SCENARIO, SeatQuery, THIRTIETH, UNITS, collect_seats, object_body, object_model, typed_body,
+    };
+    use guest_layout::TagEntry;
     use guest_layout::memory::{GuestMemory, MemFault};
+    use guest_layout::tags::{TAG_ENTRIES_GLOBAL, tag_data_raw};
     use sim_core::det::{self, Fp, X87};
+    use sim_tags::generated::layout::{
+        Hlmt, HlmtTargets, JmadAnimations, Mode, ModeMarkerGroups as MarkerGroup, ModeMarkerGroupsMarkers as Marker, Obje,
+    };
 
     /// The object lists pool pointer (`[0x004f55d8]`, 12-byte lists whose
     /// first node handle is at `+8`), the list nodes pool pointer
@@ -1127,8 +1146,6 @@ pub mod object_leaves {
     const ANIMATION_SCALE: u32 = 0x0045_dcfc;
     /// The device object types: the mask `0x380`.
     const DEVICES: u32 = 0x380;
-    /// The units and vehicles: the mask `0x3` (biped, vehicle).
-    const UNITS: u32 = 0x3;
 
     /// The live slot of an object handle (the array's count at `+0x38`, the
     /// stride at `+0x24`, the salt word at `+0` equal to the handle's high
@@ -1148,13 +1165,6 @@ pub mod object_leaves {
             return Ok(0);
         }
         Ok(slot)
-    }
-
-    /// The tag data of a tag handle (`[0x004e3b44]`, 16 bytes an entry, the
-    /// address at `+8`).
-    pub fn tag_data(m: &mut dyn GuestMemory, tag: u32) -> Result<u32, MemFault> {
-        let entries = m.u32(TAG_INDEX)?;
-        m.u32(entries.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
     }
 
     /// `0x001dee80`: the value of the node `cursor` names, the cursor
@@ -1280,27 +1290,7 @@ pub mod object_leaves {
     /// for no clip. The resource preload it makes of a found element
     /// (`0x001dd9d0`) is not ported: a streaming request only.
     fn graph_element(m: &mut dyn GuestMemory, definition: u32, key: u32) -> Result<u32, MemFault> {
-        let clip = (key >> 16) as u16;
-        if clip == 0xffff {
-            return Ok(0);
-        }
-        let parent = key as u16;
-        let graph = if parent == 0xffff {
-            definition
-        } else {
-            let index = i32::from(parent as i16);
-            let mut graph = 0;
-            if index < m.u32(definition.wrapping_add(0x4c))? as i32 {
-                let records = m.u32(definition.wrapping_add(0x50))?;
-                let tag = m.u32(records.wrapping_add((index as u32) << 5).wrapping_add(4))?;
-                if tag != u32::MAX {
-                    graph = tag_data(m, tag)?;
-                }
-            }
-            graph
-        };
-        let clips = m.u32(graph.wrapping_add(0x30))?;
-        let element = clips.wrapping_add((i32::from(clip as i16) as u32).wrapping_mul(0x6c));
+        let element = crate::graph_clips::element_of(m, definition, key)?;
         if element != 0 {
             logging::gap!((), "animation graph {definition:#x}: the resource preload 0x1dd9d0 of key {key:#x} is not ported: no lifted fallback; the clip is not requested");
         }
@@ -1334,13 +1324,13 @@ pub mod object_leaves {
             return Ok(0);
         }
         let tag = m.u32(block)?;
-        let definition = tag_data(m, tag)?;
+        let definition = tag_data_raw(m, tag)?;
         let key = m.u32(block.wrapping_add(4))?;
         let element = graph_element(m, definition, key)?;
         let mut fp = Fp::guest(MXCSR);
         let thirtieth = m.u32(THIRTIETH)?;
         let start = fp.mul(m.u32(block.wrapping_add(0x1c))?, thirtieth);
-        let frames = i32::from(m.u16(element.wrapping_add(0x14))? as i16);
+        let frames = i32::from(m.u16(JmadAnimations::FRAME_COUNT.at(element))? as i16);
         let end = fp.mul(det::from_int(frames), thirtieth);
         let span = fp.sub(end, start);
         let scaled = fp.mul(span, m.u32(ANIMATION_SCALE)?);
@@ -1367,8 +1357,8 @@ pub mod object_leaves {
             let parent = m.u32(body.wrapping_add(0x14))?;
             if parent != u32::MAX {
                 let tag = m.u32(body)?;
-                let definition = tag_data(m, tag)?;
-                if (m.u8(definition.wrapping_add(2))? >> 4) & 1 != 0 {
+                let definition = tag_data_raw(m, tag)?;
+                if m.u8(Obje::FLAGS.at(definition))? & 0x10 != 0 {
                     object = parent;
                     continue;
                 }
@@ -1395,48 +1385,40 @@ pub mod object_leaves {
     /// found. The block it fills (the marker's frame) is not read here.
     fn marker_found(m: &mut dyn GuestMemory, object: u32, marker: u32) -> Result<bool, MemFault> {
         let target = marker_object(m, object)?;
-        if target != u32::MAX {
-            let body = object_body(m, target)?;
-            let tag = m.u32(body)?;
-            let definition = tag_data(m, tag)?;
-            let model = m.u32(definition.wrapping_add(0x38))?;
-            if model != u32::MAX {
-                let model_data = tag_data(m, model)?;
-                let render = m.u32(model_data.wrapping_add(4))?;
-                if render != u32::MAX && marker != 0 {
-                    let groups = tag_data(m, render)?;
-                    let count = m.u32(groups.wrapping_add(0x58))? as i32;
-                    let records = m.u32(groups.wrapping_add(0x5c))?;
-                    let mut group = None;
-                    for i in 0..count.max(0) as u32 {
-                        if m.u32(records.wrapping_add(i.wrapping_mul(12)))? == marker {
-                            group = Some(i);
-                            break;
-                        }
-                    }
-                    if let Some(i) = group {
-                        let record = records.wrapping_add(i.wrapping_mul(12));
-                        let markers = m.u32(record.wrapping_add(4))? as i32;
-                        let array = m.u32(record.wrapping_add(8))?;
-                        let table = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x11a))? as i16) as u32);
-                        for j in 0..markers.max(0) as u32 {
-                            let at = array.wrapping_add(j.wrapping_mul(0x24));
-                            let region = m.u8(at)?;
-                            if region == 0xff || m.u8(table.wrapping_add(i32::from(region as i8) as u32))? == m.u8(at.wrapping_add(1))? {
-                                return Ok(true);
-                            }
-                        }
-                    }
+        if target == u32::MAX {
+            return Ok(marker == 0);
+        }
+        let body = object_body(m, target)?;
+        let Some(model) = object_model(m, body)? else {
+            return Ok(marker == 0);
+        };
+        let render = m.u32(model.addr_of(Hlmt::RENDER_MODEL))?;
+        if render == u32::MAX || marker == 0 {
+            return Ok(marker == 0);
+        }
+
+        let mode = Mode::at(tag_data_raw(m, render)?);
+        let count = m.i32(mode.addr_of(Mode::MARKER_GROUPS_COUNT))?;
+        let records = m.u32(mode.addr_of(Mode::MARKER_GROUPS))?;
+        for i in 0..count.max(0) as u32 {
+            let group = MarkerGroup::at(records.wrapping_add(i.wrapping_mul(MarkerGroup::SIZE)));
+            if m.u32(group.addr_of(MarkerGroup::NAME))? != marker {
+                continue;
+            }
+            let markers = m.i32(group.addr_of(MarkerGroup::MARKERS_COUNT))?;
+            let array = m.u32(group.addr_of(MarkerGroup::MARKERS))?;
+            let table = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x11a))? as i16) as u32);
+            for j in 0..markers.max(0) as u32 {
+                let at = Marker::at(array.wrapping_add(j.wrapping_mul(Marker::SIZE)));
+                let region = m.u8(at.addr_of(Marker::REGION))? as i8;
+                if region == -1 || m.u8(table.wrapping_add(region as u32))? == m.u8(at.addr_of(Marker::PERMUTATION))? {
+                    return Ok(true);
                 }
             }
+            // Only the first group with this name participates.
+            break;
         }
-        Ok(marker == 0)
-    }
-
-    /// `0x000b8d30(object, marker, 1)`'s answer for one model target:
-    /// whether the marker lookup finds the marker on the object.
-    fn target_present(m: &mut dyn GuestMemory, object: u32, marker: u32) -> Result<bool, MemFault> {
-        marker_found(m, object, marker)
+        Ok(false)
     }
 
     /// `0x000d88f0(object, name)` (`object_model_targets_destroyed`): how
@@ -1445,7 +1427,7 @@ pub mod object_leaves {
     /// are gone, over the object and its first child's siblings, as a short.
     /// The object always counts; a child only when bit 26 of its body dword
     /// `+4` is set. A target counts when the marker lookup finds none
-    /// ([`target_present`]).
+    /// ([`marker_found`]).
     pub fn leaf_000d88f0(m: &mut dyn GuestMemory, object: u32, name: u32) -> Result<u32, MemFault> {
         let mut count = 0u16;
         if object == u32::MAX {
@@ -1457,24 +1439,19 @@ pub mod object_leaves {
             let mut body = 0;
             if slot != 0 {
                 body = m.u32(slot.wrapping_add(8))?;
-                if body != 0 && (at == object || (m.u32(body.wrapping_add(4))? >> 26) & 1 != 0) {
-                    let tag = m.u32(body)?;
-                    let definition = tag_data(m, tag)?;
-                    let model = m.u32(definition.wrapping_add(0x38))?;
-                    if model != u32::MAX {
-                        let model = tag_data(m, model)?;
-                        let targets = m.u32(model.wrapping_add(0x68))? as i32;
-                        for i in 0..targets.max(0) as u32 {
-                            let target = m.u32(model.wrapping_add(0x6c))?.wrapping_add(i.wrapping_mul(0x1c));
-                            if m.u32(target)? == name && !target_present(m, at, name)? {
-                                count = count.wrapping_add(1);
-                            }
+                if body != 0
+                    && (at == object || (m.u32(body.wrapping_add(4))? >> 26) & 1 != 0)
+                    && let Some(model) = object_model(m, body)?
+                {
+                    let targets = m.i32(model.addr_of(Hlmt::TARGETS_COUNT))?;
+                    for i in 0..targets.max(0) as u32 {
+                        let base = m.u32(model.addr_of(Hlmt::TARGETS))?;
+                        let target = base.wrapping_add(i.wrapping_mul(HlmtTargets::SIZE));
+                        if m.u32(HlmtTargets::MARKER.at(target))? == name && !marker_found(m, at, name)? {
+                            count = count.wrapping_add(1);
                         }
                     }
                 }
-            }
-            if at == u32::MAX {
-                break;
             }
             at = m.u32(body.wrapping_add(if at == object { 0x10 } else { 0xc }))?;
             if at == u32::MAX {
@@ -1559,43 +1536,6 @@ pub mod object_leaves {
         Ok(0)
     }
 
-    /// `0x000c8a40`: the seats of a unit or vehicle and of the children that
-    /// carry the seat bit (body dword `+4` bit 26), as (object handle, seat
-    /// index, seat definition) triples, `limit` at most.
-    fn collect_seats(m: &mut dyn GuestMemory, handle: u32, seats: &mut Vec<(u32, u16, u32)>, limit: usize) -> Result<(), MemFault> {
-        let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
-        let slot = data.wrapping_add((handle & 0xffff).wrapping_mul(12));
-        let body = m.u32(slot.wrapping_add(8))?;
-        if seats.len() >= limit {
-            return Ok(());
-        }
-        if (1u32 << (m.u8(slot.wrapping_add(3))? & 31)) & UNITS != 0 && (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 == 0 {
-            let tag = m.u32(body)?;
-            let definition = tag_data(m, tag)?;
-            let mut i = 0u32;
-            while (i as i32) < m.u32(definition.wrapping_add(0x1c8))? as i32 {
-                if seats.len() >= limit {
-                    return Ok(());
-                }
-                let seat = m.u32(definition.wrapping_add(0x1cc))?.wrapping_add(i.wrapping_mul(0xb0));
-                seats.push((handle, i as u16, seat));
-                i += 1;
-            }
-        }
-        if seats.len() >= limit {
-            return Ok(());
-        }
-        let mut child = m.u32(body.wrapping_add(0x10))?;
-        while child != u32::MAX {
-            let child_body = object_body(m, child)?;
-            if (1u32 << (m.u8(child_body.wrapping_add(0xaa))? & 31)) & UNITS != 0 && (m.u32(child_body.wrapping_add(4))? >> 26) & 1 != 0 {
-                collect_seats(m, child, seats, limit)?;
-            }
-            child = m.u32(child_body.wrapping_add(0xc))?;
-        }
-        Ok(())
-    }
-
     /// `0x0011ac30(name, list, vehicle)` (`vehicle_test_seat_list`): whether
     /// any seat of the vehicle (named `name` at its definition's `+4`, or any
     /// for `-1`) is occupied by a unit of the list. A unit sits in a seat when
@@ -1606,15 +1546,15 @@ pub mod object_leaves {
             return Ok(0);
         }
         let mut seats = Vec::new();
-        collect_seats(m, vehicle, &mut seats, 0x40)?;
+        collect_seats(m, vehicle, &mut seats, SeatQuery::Occupancy)?;
         let mut seated = false;
-        for (owner, index, seat) in seats {
-            if name != u32::MAX && name != m.u32(seat.wrapping_add(4))? {
+        for seat in seats {
+            if name != u32::MAX && name != seat.label(m)? {
                 continue;
             }
             let mut cursor = 0u16;
             while let Some((unit, body)) = next_object(m, UNITS, 0, &mut cursor)? {
-                if m.u32(body.wrapping_add(0x14))? == owner && m.u16(body.wrapping_add(0x1fc))? == index {
+                if m.u32(body.wrapping_add(0x14))? == seat.object && m.u16(body.wrapping_add(0x1fc))? == seat.index {
                     if list_contains(m, list, unit)? {
                         seated = true;
                     }
@@ -1641,12 +1581,12 @@ pub mod object_leaves {
             return Ok(0);
         }
         let mut seats = Vec::new();
-        collect_seats(m, vehicle, &mut seats, 0x40)?;
-        for (owner, index, seat) in seats {
-            if name != u32::MAX && name != m.u32(seat.wrapping_add(4))? {
+        collect_seats(m, vehicle, &mut seats, SeatQuery::Occupancy)?;
+        for seat in seats {
+            if name != u32::MAX && name != seat.label(m)? {
                 continue;
             }
-            if m.u32(body.wrapping_add(0x14))? == owner && m.u16(body.wrapping_add(0x1fc))? == index {
+            if m.u32(body.wrapping_add(0x14))? == seat.object && m.u16(body.wrapping_add(0x1fc))? == seat.index {
                 return Ok(1);
             }
         }
@@ -1738,8 +1678,10 @@ pub mod object_leaves {
         if field == u32::MAX {
             return Ok(None);
         }
-        let entries = m.u32(TAG_INDEX)?;
-        let group = m.u32(entries.wrapping_add((i32::from(field as u16 as i16) << 4) as u32))?;
+        let entries = m.u32(TAG_ENTRIES_GLOBAL)?;
+        // This call sign-extends the slot before indexing, unlike tag_data_raw.
+        let offset = (field as i16 as u32).wrapping_mul(TagEntry::SIZE);
+        let group = m.u32(TagEntry::GROUP.at(entries.wrapping_add(offset)))?;
         Ok(Some(sim_objects::device::trigger_kind(group)))
     }
 
@@ -1818,9 +1760,9 @@ pub mod object_leaves {
         let mut cursor = 0u16;
         while let Some((device, body)) = next_object(m, DEVICES, 0, &mut cursor)? {
             let tag = m.u32(body)?;
-            let definition = tag_data(m, tag)?;
+            let definition = tag_data_raw(m, tag)?;
             if m.u32(body.wrapping_add(0x130))? == group {
-                let field = m.u32(definition.wrapping_add(if value > 0.0 { 0x108 } else { 0x100 }))?;
+                let field = m.u32(sim_objects::device_use::power_trigger_field(definition, value))?;
                 steps.push(DeviceStep::Trigger { device, field });
                 steps.push(DeviceStep::Mark(device));
             }
@@ -2194,14 +2136,10 @@ pub mod object_leaves {
         if body == 0 {
             return Ok(0);
         }
-        let tag = m.u32(body)?;
-        let definition = tag_data(m, tag)?;
-        let model = m.u32(definition.wrapping_add(0x38))?;
-        if model == u32::MAX {
+        let Some(model) = object_model(m, body)? else {
             return Ok(0);
-        }
-        let model = tag_data(m, model)?;
-        if m.u32(model.wrapping_add(4))? == u32::MAX || m.u16(body.wrapping_add(0x12a))? == 0xffff {
+        };
+        if m.u32(model.addr_of(Hlmt::RENDER_MODEL))? == u32::MAX || m.u16(body.wrapping_add(0x12a))? == 0xffff {
             return Ok(0);
         }
         logging::gap!(Ok(0), "device_set_position_track: the pose and animation steps 0x1420f0/0x1cbf50/0x1cbde0 (device {device:#x}, track {name:#x}, value {value:#x}) are not ported: no lifted fallback; the track is not set")
@@ -2311,6 +2249,7 @@ mod cinematic_light_tests {
 
 #[cfg(test)]
 mod variable_tests {
+    use super::super::function_variables::FUNCTION_VARIABLES;
     use super::*;
     use guest_layout::{DatumHandle, testing::FakeGuest, view::{fake, objects}};
 
@@ -2342,6 +2281,85 @@ mod variable_tests {
         assert!(try_set_object_function(&mut m, id, 77, 0.25).unwrap());
         assert_eq!(m.u32(table + 8).unwrap(), 0.25f32.to_bits());
         assert_eq!(m.u32(table + 0x10).unwrap(), 0);
+    }
+}
+
+#[cfg(test)]
+mod vehicle_tests {
+    use super::*;
+    use guest_layout::{tags::TAG_ENTRIES_GLOBAL, testing::FakeGuest, view::{fake, objects}};
+
+    const ROOT: u32 = 0x20000;
+    const CHILD: u32 = 0x21000;
+    const RIDER: u32 = 0x22000;
+    const DEFINITION: u32 = 0x30000;
+    const NAME: u32 = 0x0400_0095;
+
+    fn world() -> (FakeGuest, [u32; 3]) {
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<objects::Header>(&mut m, 0x10000, 3);
+        m.put_u32(OBJECTS, pool.array.addr).put_u32(TAG_ENTRIES_GLOBAL, 0x40000);
+        let ids = [ROOT, CHILD, RIDER].map(|body| {
+            let (id, slot) = fake::push(&mut m, &pool);
+            let kind = if body == RIDER { objects::BIPED } else { objects::VEHICLE };
+            slot.set_kind(&mut m, kind).unwrap();
+            slot.set_body(&mut m, body).unwrap();
+            m.put_u8(body + 0xaa, kind).put_u32(body + 0xc, NONE).put_u32(body + 0x10, NONE).put_u32(body + 0x14, NONE);
+            id.raw()
+        });
+        m.put_u32(ROOT, 0xe000_0000).put_u32(0x40008, DEFINITION);
+        (m, ids)
+    }
+
+    #[test]
+    fn reservation_and_occupancy_use_the_childs_local_seat_index() {
+        let (mut m, [vehicle, child, rider]) = world();
+        m.put_u32(ROOT + 0x10, child).put_u32(CHILD + 4, 1 << 26);
+        m.put_u32(CHILD, 0xe001_0001).put_u32(0x40018, 0x31000);
+        m.put_u32(0x31000 + 0x1c8, 2).put_u32(0x31000 + 0x1cc, 0x50000).put_u32(0x50000 + 0xb0 + 4, NAME);
+        m.put_u32(RIDER + 0x14, child).put_u16(RIDER + 0x1fc, 1);
+        m.put_u32(CHILD + 0x3b0, 1);
+
+        // One parent seat makes the child's second seat third in the scan.
+        m.map(0x60000, 64 * 0xb0).put_u32(DEFINITION + 0x1c8, 1).put_u32(DEFINITION + 0x1cc, 0x60000);
+        assert_eq!(leaf_00275eb0(&mut m, NAME, 1, vehicle), Ok(1));
+        assert_eq!(m.u32(CHILD + 0x3b0), Ok(3));
+        assert_eq!(m.u32(ROOT + 0x3b0), Ok(0));
+        assert_eq!(leaf_0011ab60(&mut m, NAME, rider, vehicle), Ok(1));
+        assert_eq!(leaf_0011ab60(&mut m, NAME, rider, vehicle ^ 0x10000), Ok(0));
+
+        // The second child seat falls just beyond the 64-seat list.
+        m.put_u32(DEFINITION + 0x1c8, 63);
+        assert_eq!(leaf_00275eb0(&mut m, NAME, 0, vehicle), Ok(0));
+        assert_eq!(m.u32(CHILD + 0x3b0), Ok(3));
+        assert_eq!(leaf_0011ab60(&mut m, NAME, rider, vehicle), Ok(0));
+    }
+
+    #[test]
+    fn only_ai_skips_the_object_lookup_when_the_seat_list_is_full() {
+        let m = FakeGuest::new();
+        let mut seats = (0..64).map(|index| Seat { object: 0, index, definition: VehiSeats::at(0) }).collect();
+        assert_eq!(collect_seats(&m, 0, &mut seats, SeatQuery::Reservation), Ok(()));
+        assert!(collect_seats(&m, 0, &mut seats, SeatQuery::Occupancy).is_err());
+    }
+
+    #[test]
+    fn destroyed_targets_follow_the_live_marker_permutation() {
+        let (mut m, [vehicle, _, _]) = world();
+        let (model, render, targets, groups, markers) = (0x31000, 0x32000, 0x33000, 0x34000, 0x35000);
+        m.put_u32(DEFINITION + 0x38, 0xe001_0001).put_u32(0x40018, model);
+        m.put_u32(model + 4, 0xe002_0002).put_u32(0x40028, render);
+        m.put_u32(model + 0x68, 2).put_u32(model + 0x6c, targets).put_u32(targets + 0x1c, NAME);
+        m.put_u32(render + 0x58, 2).put_u32(render + 0x5c, groups);
+        m.put_u32(groups + 12, NAME).put_u32(groups + 16, 1).put_u32(groups + 20, markers);
+        m.put_u8(markers, 2).put_u8(markers + 1, 7).put_u16(ROOT + 0x11a, 0x600);
+        assert_eq!(leaf_000d88f0(&mut m, vehicle, NAME), Ok(1));
+        m.put_u8(ROOT + 0x602, 7);
+        assert_eq!(leaf_000d88f0(&mut m, vehicle, NAME), Ok(0));
+
+        // An empty earlier group shadows the matching permutation.
+        m.put_u32(groups, NAME);
+        assert_eq!(leaf_000d88f0(&mut m, vehicle, NAME), Ok(1));
     }
 }
 

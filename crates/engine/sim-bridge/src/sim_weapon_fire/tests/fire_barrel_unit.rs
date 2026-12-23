@@ -10,10 +10,10 @@
 use super::fire_barrel::{fire_stubs, fire_world};
 use super::*;
 use crate::lifted_diff::STACK;
-use sim_objects::weapon_fire::aim_source::{self as aim_kernel, PLAYER_AIM, PLAYERS, THRESHOLD};
+use sim_objects::weapon_fire::aim_source::{self as aim_kernel, callee::PLAYER_AIM, global::{PLAYERS, THRESHOLD}};
 use sim_objects::weapon_fire::barrel::FRAME;
-use sim_objects::weapon_fire::eye::{CHILD_POSITION, NORMALIZE};
-use sim_objects::weapon_fire::origin::{self, CARRIER, ROOT_VELOCITY, SEGMENT_CLIP};
+use sim_objects::weapon_fire::eye::callee::{CHILD_POSITION, NORMALIZE};
+use sim_objects::weapon_fire::origin::{self, callee::{CARRIER, ROOT_VELOCITY, SEGMENT_CLIP}};
 
 const PLAYER_ARRAY: u32 = 0x0063_0000;
 const PLAYER_DATA: u32 = 0x0063_1000;

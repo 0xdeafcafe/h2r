@@ -919,3 +919,30 @@ fn a_stack_argument_is_read_from_guest_memory_under_its_lock() {
     let hold = std::time::Duration::from_millis(100);
     assert_eq!(arg_while_memory_held("effect", hold), (Some(0xbeef), true));
 }
+
+/// A feature turned off at install takes its tick rows with it, as it takes its hooks, entries and
+/// pages: a row left in the table would run over memory that was never mapped (the HUD kit's
+/// navpoint region on a host whose HUD points have no generated original).
+#[test]
+fn an_off_feature_leaves_no_tick_row_and_an_on_feature_keeps_its_row() {
+    let install = |id: &'static str, needs_missing_original: bool| {
+        let rt = runtime();
+        let mut r = Registry::new(Switches::defaults());
+        r.add(&from_fn(id, move |b| {
+            if needs_missing_original {
+                b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
+            }
+            b.game().on_start("s", |_| {});
+            b.tick().observe_after("row", |_| {});
+            Ok(())
+        }))
+        .unwrap();
+        // The tick resolves, so the row is placed; the squads point resolves to an address with no
+        // generated original, which turns its feature off at install, not at build.
+        let addrs = Remap::new(&[(&points::GAME_ACTIVATE, LEAF), (&points::GAME_TICK, LEAF), (&points::AI_SQUADS_ALLOCATE, 0x40_4100)]);
+        let installed = r.build(&addrs).unwrap().install(&rt).unwrap();
+        (hooks::tick::table(&rt).any_at(hooks::tick::At::End), installed.off_reason(id).is_some())
+    };
+    assert_eq!(install("off-with-row", true), (false, true), "off: no row");
+    assert_eq!(install("on-with-row", false), (true, false), "on: its row");
+}

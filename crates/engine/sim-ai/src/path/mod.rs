@@ -6,6 +6,7 @@ pub mod build2;
 pub mod discs;
 pub mod gm;
 pub mod head;
+pub mod hints;
 pub mod net;
 pub mod obstacles;
 pub mod refs;
@@ -14,6 +15,8 @@ pub mod route;
 pub mod search;
 pub mod smooth;
 pub mod state;
+#[cfg(test)]
+pub(crate) mod test_guest;
 
 /// Drives a future that never suspends: a test's mock answers every call at once.
 #[cfg(test)]

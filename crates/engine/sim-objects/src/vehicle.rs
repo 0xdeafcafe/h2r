@@ -79,6 +79,9 @@ guest_layout::record! {
         /// Body `+148`. Bit 0 steers [`Self::FLAGS`] bit 23; byte `+149`
         /// bit 5 raises the component's rate.
         mode @ (0x148 - 0x12c): u32,
+        /// Body `+352`: the damage states' bits for a vehicle (the states'
+        /// flags 10 to 15 or into it).
+        damage_state_bits @ (0x352 - 0x12c): u16,
         /// Body `+248`: a handle `cc380` follows, none when this body
         /// is the one it tests.
         carrier @ (0x248 - 0x12c): u32,
@@ -93,6 +96,12 @@ guest_layout::record! {
         state @ (0x348 - 0x12c): u8,
         /// Body `+349`: bit 0 lets the early mover run.
         mover @ (0x349 - 0x12c): u8,
+        /// Body `+34c`: a count `f7156` of the function import scales by
+        /// `BLEND_SCALE` into the weight that mixes two ratios.
+        blend_count @ (0x34c - 0x12c): u8,
+        /// Body `+34f`: the function import `f74f8` answers zero while it is
+        /// zero.
+        import_active @ (0x34f - 0x12c): u8,
         /// Body `+350`: the trick mode (`f42f0`; type 5's roll and loop): 0 none, 1 and 2 hold for
         /// the short limit, 3 for the long one.
         trick_mode @ (0x350 - 0x12c): u8,
@@ -107,9 +116,17 @@ guest_layout::record! {
         input_370 @ (0x370 - 0x12c): f32,
         input_374 @ (0x374 - 0x12c): f32,
         input_378 @ (0x378 - 0x12c): f32,
+        /// Body `+384`: a count the jeep update (`f1f80`) multiplies by the
+        /// step; the wheels coast while that is under half a second (or
+        /// [`Self::MODE`] bit 1 is set).
+        engine_ticks @ (0x384 - 0x12c): u8,
         /// Body `+38b`: the gear (`f1950` shifts it; `fe` and `ff` none), a
         /// byte [`decay_inputs`] sets to all ones.
-        hold @ (0x38b - 0x12c): u8,
+        gear @ (0x38b - 0x12c): u8,
+        /// Body `+38e`: one bit per friction contact, clear for a contact
+        /// that pressed without sliding (the contact solver `2056e0` sets
+        /// it).
+        contact_mask @ (0x38e - 0x12c): u16,
         /// Body `+35c`: the pose channel weights of `f0760`.
         steer @ (0x35c - 0x12c): f32,
         /// Body `+360` and `+364`: the front and back wheels' travel
@@ -117,20 +134,32 @@ guest_layout::record! {
         /// update `f1f80` moves them, the back one not while `+348` bit 5
         /// holds it); `f0760`'s `ground_speed` and `ground_speed_rear`
         /// and the tyre exports of `f6d10` divide them by `+20c`.
-        thrust @ (0x360 - 0x12c): f32,
-        brake @ (0x364 - 0x12c): f32,
+        front_wheel_travel @ (0x360 - 0x12c): f32,
+        back_wheel_travel @ (0x364 - 0x12c): f32,
         /// Body `+368` and `+36c`: the left and right treads' travel, which
         /// the tank update `f1cd0` moves and `f6d10`'s tread exports divide
         /// by `+20c`.
         treads @ (0x368 - 0x12c): [f32; 2],
-        /// Body `+398`: a byte over 255.
-        analog @ (0x398 - 0x12c): u8,
+        /// Body `+390`: per contact point, the level the contact sound last
+        /// sampled, a byte over 255 (`0xff` is one); the contact iterator's
+        /// index picks the byte (`vehicle_contact_sound`).
+        sampled_levels @ (0x390 - 0x12c): [u8; 8],
+        /// Body `+398`: per contact point, the contact sound's smoothed
+        /// level, a byte over 255; the pose channels weigh their list
+        /// entries by it (`vehicle_pose`).
+        analog @ (0x398 - 0x12c): [u8; 8],
         /// Body `+3bc`, `+3c4`, `+3c8`, `+3cc`: four handles the update
         /// clears each tick.
         link_a @ (0x3bc - 0x12c): u32,
         link_b @ (0x3c4 - 0x12c): u32,
         link_c @ (0x3c8 - 0x12c): u32,
         link_d @ (0x3cc - 0x12c): u32,
+        /// Body `+3dc`: the float `f70e1` of the function import reads in
+        /// place of [`Self::SPEED`] while the flag `f8070` (state bit 7) is set.
+        flagged_speed @ (0x3dc - 0x12c): f32,
+        /// Body `+3f0`: the vector `f70c6` of the function import takes in
+        /// place of the body's velocity while that flag is set.
+        flagged_vector @ (0x3f0 - 0x12c): [f32; 3],
         /// Body `+3fc`: the mean of the contact records' floats.
         contact_mean @ (0x3fc - 0x12c): f32,
         /// Body `+400`: the animation the pose channels were found for.
@@ -784,12 +813,12 @@ struct PoseWords {
 /// | `steering` | [`VehiclePart::STEER`] `+35c` | the turn over `+204`, `+208` |
 /// | `speed` | [`VehiclePart::SPEED`] `+354` | the speed over `+1f4`, `+1f8` (and `f0760`'s `throttle`) |
 /// | `slide` | [`VehiclePart::INPUT_358`] `+358` | the slide over `+22c`, `+230` |
-/// | `wheels` | [`VehiclePart::THRUST`] `+360`, [`VehiclePart::BRAKE`] `+364` | the tyres' travel over `+20c` (`f0760`'s `ground_speed`, `ground_speed_rear`) |
+/// | `wheels` | [`VehiclePart::FRONT_WHEEL_TRAVEL`] `+360`, [`VehiclePart::BACK_WHEEL_TRAVEL`] `+364` | the tyres' travel over `+20c` (`f0760`'s `ground_speed`, `ground_speed_rear`) |
 /// | `treads` | [`VehiclePart::TREADS`] `+368`, `+36c` | the treads' travel over `+20c` |
 /// | `hover` | [`VehiclePart::INPUT_370`] `+370` | as is (the hover type `f4800` moves it toward its share of grounded points) |
 /// | `flight` | [`VehiclePart::INPUT_374`] `+374` | as is, and times the speed (the flier's thrust) |
 /// | `engine` | [`VehiclePart::INPUT_378`] `+378`, times the definition's `+264` | the engine's angular velocity over `+264` (`f1950` integrates it) |
-/// | `gear` | [`VehiclePart::HOLD`] `+38b` | `fe` and `ff` (none) silence the engine's mean |
+/// | `gear` | [`VehiclePart::GEAR`] `+38b` | `fe` and `ff` (none) silence the engine's mean |
 ///
 /// and the suspension levels at body `+398` its list entries read, one
 /// byte per suspension entry (`ff` is full). A level past the eighth has
@@ -798,13 +827,13 @@ fn pose(body: &mut ObjectRecord, def: &Definition, w: PoseWords, suspension: &[u
     body.set_part_field(VehiclePart::STEER, w.steering);
     body.set_part_field(VehiclePart::SPEED, w.speed);
     body.set_part_field(VehiclePart::INPUT_358, w.slide);
-    body.set_part_field(VehiclePart::THRUST, w.wheels[0]);
-    body.set_part_field(VehiclePart::BRAKE, w.wheels[1]);
+    body.set_part_field(VehiclePart::FRONT_WHEEL_TRAVEL, w.wheels[0]);
+    body.set_part_field(VehiclePart::BACK_WHEEL_TRAVEL, w.wheels[1]);
     body.set_part_field(VehiclePart::TREADS, w.treads);
     body.set_part_field(VehiclePart::INPUT_370, w.hover);
     body.set_part_field(VehiclePart::INPUT_374, w.flight);
     body.set_part_field(VehiclePart::INPUT_378, w.engine * def.engine_top);
-    body.set_part_field(VehiclePart::HOLD, w.gear);
+    body.set_part_field(VehiclePart::GEAR, w.gear);
     let n = suspension.len().min(SUSPENSION_LEVELS);
     let (end, len) = (SUSPENSION + n, body.body.len());
     let Some(levels) = body.body.get_mut(SUSPENSION..end) else {
@@ -860,7 +889,7 @@ pub fn reset_contacts<M: MemMut + ?Sized>(m: &mut M, buffer: u32) -> Result<(), 
 /// is scaled. Scalar SSE: the product is `f32`.
 pub fn decay_inputs(body: &mut ObjectRecord, step: f32, rate: f32, floor: f32) {
     let scale = step * rate;
-    body.set_part_field(VehiclePart::HOLD, 0xff);
+    body.set_part_field(VehiclePart::GEAR, 0xff);
     let state = body.part_field(VehiclePart::STATE);
     body.set_part_field(VehiclePart::STATE, state & 0xdf);
     for field in [

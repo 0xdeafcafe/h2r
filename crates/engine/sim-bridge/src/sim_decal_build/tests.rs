@@ -9,6 +9,7 @@
 
 use guest_layout::entry::{self, Cx, EntryFuture, GuestCall, Regs};
 use guest_layout::memory::GuestMemory;
+use guest_layout::tags::{TAG_ENTRIES_GLOBAL, entry_layout};
 use guest_layout::testing::FakeGuest;
 use lifted::Code;
 use runtime::CpuAbi;
@@ -19,7 +20,7 @@ use sim_effects::decals::{DecalLimits, Decals, NONE, RECORD_SIZE};
 use super::entry::{Env, add_chain};
 use super::world::{FloodCall, Services, ShadeCall};
 use super::*;
-use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Typed, Writes, put};
+use crate::lifted_diff::{Case, Rng, STACK, Stub, Typed, Writes, put};
 
 /// The guest functions emit calls that the entry answers in Rust: the
 /// pool's vertex space and the shade.
@@ -258,7 +259,7 @@ impl Seeded {
 fn world_writes(w: &mut Writes, s: &Seeded) {
     bsp_writes(w);
     arena_writes(w);
-    put(w, TAGS, TAG_TABLE);
+    put(w, TAG_ENTRIES_GLOBAL, TAG_TABLE);
     let mut table = vec![0u32; 12];
     table[4 + 2] = DECA;
     table[8 + 2] = BITM;
@@ -338,6 +339,57 @@ fn fake(w: &Writes) -> FakeGuest {
 /// A guest call's answer: none of these calls makes one.
 fn answer(_: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
     Regs::default()
+}
+
+#[test]
+fn decal_and_bitmap_lookups_preserve_absent_tags_and_word_faults() {
+    let mut g = FakeGuest::new();
+    let fault = |addr| Some(MemFault { addr, len: 4, write: false });
+    assert!(matches!(world::read_decal_tag(&g, NONE), Ok(None)));
+    assert!(matches!(world::read_bitmap(&g, NONE), Ok(None)));
+    assert_eq!(world::read_decal_tag(&g, DECA_DATUM).err(), fault(TAG_ENTRIES_GLOBAL));
+
+    g.put_u32(TAG_ENTRIES_GLOBAL, TAG_TABLE);
+    let decal = entry_layout::data_field(TAG_TABLE, DECA_DATUM);
+    let bitmap = entry_layout::data_field(TAG_TABLE, BITM_DATUM);
+    assert_eq!(world::read_bitmap(&g, BITM_DATUM).err(), fault(bitmap));
+    g.put_u32(decal, 0).put_u32(bitmap, 0);
+    assert!(matches!(world::read_decal_tag(&g, DECA_DATUM), Ok(None)));
+    assert!(matches!(world::read_bitmap(&g, BITM_DATUM), Ok(None)));
+
+    // Only the second radius word is off the page. A single array read
+    // would fault at +0x10 with length 8 instead of +0x14 with length 4.
+    let end = DECA + 0x1000;
+    g.map(DECA, 0x1000).put_u32(decal, end - 0x14);
+    assert_eq!(world::read_decal_tag(&g, DECA_DATUM).err(), fault(end));
+}
+
+#[test]
+fn bitmap_sprites_read_the_registration_words_before_the_images() {
+    let mut g = FakeGuest::new();
+    let end = SEQS + 0x1000;
+    let sprite = end - 0x1c;
+    let images = end + 0x1000;
+    g.put_u32(TAG_ENTRIES_GLOBAL, TAG_TABLE)
+        .put_u32(entry_layout::data_field(TAG_TABLE, BITM_DATUM), BITM)
+        .put_u32(BITM + 0x3c, 1)
+        .put_u32(BITM + 0x40, SEQS)
+        .put_u32(BITM + 0x44, 1)
+        .put_u32(BITM + 0x48, images)
+        .put_u32(SEQS + 0x34, 1)
+        .put_u32(SEQS + 0x38, sprite)
+        .put_u16(sprite, u16::MAX)
+        .put_u32(sprite + 0x18, f(0.25));
+    let fault = |addr, len| Some(MemFault { addr, len, write: false });
+    assert_eq!(world::read_bitmap(&g, BITM_DATUM).err(), fault(end, 4));
+    g.put_u32(end, f(0.75));
+    assert_eq!(world::read_bitmap(&g, BITM_DATUM).err(), fault(images + 4, 2));
+    g.put_u32(images + 4, 64 | 32 << 16);
+    let bitmap = world::read_bitmap(&g, BITM_DATUM).unwrap().unwrap();
+    let sprite = &bitmap.sequences[0].sprites[0];
+    assert_eq!(sprite.image, -1);
+    assert_eq!(sprite.registration, [f(0.25), f(0.75)]);
+    assert_eq!((bitmap.images[0].width, bitmap.images[0].height), (64, 32));
 }
 
 #[test]
@@ -755,8 +807,8 @@ fn the_entry_is_the_lifted_island() {
 
 /// The island over a full pool: four old roots own every unit, so the
 /// allocation evicts the first block (its root's chain deleted by
-/// `0x43820`) and takes its units, in the slot the block array's scan
-/// reaches first (4).
+/// `0x43820`) and takes its units. Deleting slot 0 lowers the scan cursor
+/// from 4 to 0 (`0x16baa4`), so `0x16b843` reuses slot 0 with salt 1.
 #[test]
 fn an_allocation_from_a_full_pool_evicts_as_the_lifted_island() {
     for seed in 0..16 {
@@ -767,7 +819,7 @@ fn an_allocation_from_a_full_pool_evicts_as_the_lifted_island() {
             .map(|k| Root { units: 0x140, stale: true, pieces: (k % 2) as u8, ..Root::plain(k as u32) })
             .collect();
         store_writes(&mut w, &roots, POOL_STAMP);
-        if !island(&format!("add_chain full pool seed {seed} ({s:?})"), &s, &w, 0x0001_0004, 0) {
+        if !island(&format!("add_chain full pool seed {seed} ({s:?})"), &s, &w, 0x0001_0000, 0) {
             return;
         }
     }
@@ -777,8 +829,13 @@ fn an_allocation_from_a_full_pool_evicts_as_the_lifted_island() {
 /// pool makes, if any, is `allocation` at unit `start`. False without the
 /// image.
 fn island(name: &str, s: &Seeded, w: &Writes, allocation: u32, start: u32) -> bool {
+    use guest_layout::datum::layout::NEXT_SALT;
+    use sim_effects::page_pool::block;
+
+    // 0x439dc..0x43a01 stamps the block indexed by the low half of EAX.
+    let rec = ALLOCS + (allocation & 0xffff) * block::SIZE;
     let space = Stub {
-        effect: Some((ALLOCS + (allocation & 0xffff) * 24 + 0x14, POOL_STAMP)),
+        effect: Some((rec + block::STAMP, POOL_STAMP)),
         ported_esi: Some(FRAME),
         ..Stub::new(VERTEX_SPACE, 0, 0, POOL + (start << SHIFT))
     };
@@ -800,6 +857,13 @@ fn island(name: &str, s: &Seeded, w: &Writes, allocation: u32, start: u32) -> bo
     ];
     let case = Case { point: ADD_CHAIN.base, writes: w, regs: regs(), stack: &stack_args(s), stubs: &stubs, watch: &watch };
     let compare = |ram: &ir::interp::FlatMemory, g: &FakeGuest| {
+        // Check the stub's placement against the actual block when setup
+        // and the pool accepted the request. Both sides compare all six slots.
+        let salt = (allocation >> 16) as u16;
+        if g.u16(GEO_ARRAY + NEXT_SALT).unwrap() != salt {
+            assert_eq!(g.u16(rec).unwrap(), salt, "{name}: vertex-space slot");
+            assert_eq!(g.u32(rec + block::START).unwrap(), start, "{name}: vertex-space unit");
+        }
         let at = (POOL - ram.base) as usize;
         let lifted = &ram.bytes[at..at + 0x14000];
         let typed = g.bytes(POOL_ALIAS, 0x14000).unwrap();
@@ -1067,39 +1131,81 @@ fn the_seeded_worlds_vary() {
     assert!(cases.iter().any(|s| s.radius[1] + s.position[0] > 1.0), "a decal across the shared edge");
 }
 
-// Init `0x17d220` against the lifted one: the allocator, `0x163ba0` and
-// `0x43890` stubs, `0x16b5f0` lifted on one side and
-// `DatumArray::initialize_contiguous` on the other.
+// Init `0x17d220` against the lifted one, which runs `0x124700` and
+// `0x163ba0` for real where the typed entry takes the game-state arena in
+// Rust (`guest_layout::game_state::allocate`): the arena words, the CRC
+// register and its table are compared at the end. `0x43890` is a stub, and
+// so is another allocator's function, which the typed entry still calls.
+// `0x16b5f0` is lifted on one side and `DatumArray::initialize_contiguous`
+// on the other.
 
 const INIT_ALLOCATOR: u32 = 0x006a_0000;
 const INIT_VTABLE: u32 = 0x006a_0010;
+/// The record array another allocator answers, and the idle block the
+/// null case watches.
 const INIT_ARRAY: u32 = 0x006b_0000;
 const INIT_ARENA: u32 = 0x006d_0000;
 const INIT_USED: u32 = 0x124;
+const INIT_CRC: u32 = 0x5a5a_1234;
+/// A slot-0 function that is not the game-state allocator's.
+const INIT_OTHER_ALLOCATOR: u32 = 0x0012_4a00;
 const JUNK: u32 = 0xdead_beef;
+
+/// Whose function the allocator's vtable names, and what the arena holds.
+#[derive(Clone, Copy)]
+enum InitArena {
+    /// The game-state allocator over the arena at `INIT_ARENA + INIT_USED`.
+    Game,
+    /// The same with an arena at address 0, so the first block is null.
+    GameNull,
+    /// Another allocator, which answers `INIT_ARRAY`; the groups still come
+    /// from the game-state arena.
+    Other,
+}
 
 fn init_entry(cx: Cx) -> EntryFuture {
     Box::pin(super::init::initialize(cx))
 }
 
-fn init_case(name: &str, array: u32) {
-    use super::init::{ALLOCATE, ARENA_BASE, ARENA_USED, POOL_MAKE, RECORDS, SIZE_CRC};
+fn init_case(name: &str, arena: InitArena) {
+    use guest_layout::game_state::{ALLOCATE_ENTRY, CRC_TABLE, CRC_TABLE_READY};
+    use guest_layout::global::{GAME_STATE_BASE, GAME_STATE_CRC, GAME_STATE_USED};
+
+    use super::init::{POOL_MAKE, RECORDS};
+    let (base, used) = if matches!(arena, InitArena::GameNull) { (0, 0) } else { (INIT_ARENA, INIT_USED) };
+    let array = match arena {
+        InitArena::Game => INIT_ARENA + INIT_USED,
+        InitArena::GameNull | InitArena::Other => INIT_ARRAY,
+    };
+    let slot_zero = if matches!(arena, InitArena::Other) { INIT_OTHER_ALLOCATOR } else { ALLOCATE_ENTRY };
     let mut w = Writes::new();
     put(&mut w, sim_objects::pool_setup::ALLOCATOR, INIT_ALLOCATOR);
     put(&mut w, INIT_ALLOCATOR, INIT_VTABLE);
-    put(&mut w, INIT_VTABLE, ALLOCATE);
+    put(&mut w, INIT_VTABLE, slot_zero);
     w.push((RECORDS.name, b"decals\0\0".to_vec()));
-    w.push((INIT_ARRAY, (0..RECORDS.arena_bytes()).map(|i| i.wrapping_mul(7).wrapping_add(3) as u8).collect()));
+    w.push((array, (0..RECORDS.arena_bytes()).map(|i| i.wrapping_mul(7).wrapping_add(3) as u8).collect()));
     put(&mut w, DECALS, JUNK);
     put(&mut w, GROUPS, JUNK);
-    put(&mut w, ARENA_BASE, INIT_ARENA);
-    put(&mut w, ARENA_USED, INIT_USED);
-    let stubs = [
-        Stub { script: if array == 0 { &[Answer { eax: 0, effect: None }] } else { &[Answer { eax: INIT_ARRAY, effect: None }] }, ..Stub::new(ALLOCATE, 1, 4, 0) },
-        Stub::new(SIZE_CRC, 1, 4, 0x5150),
-        Stub::new(POOL_MAKE, 0, 0, 0x4389),
+    put(&mut w, GAME_STATE_BASE.base, base);
+    put(&mut w, GAME_STATE_USED.base, used);
+    put(&mut w, GAME_STATE_CRC.base, INIT_CRC);
+    // The checksum's table, not yet built: both sides build it.
+    w.push((CRC_TABLE_READY, vec![0]));
+    w.push((CRC_TABLE, vec![0; 0x400]));
+    let other = Stub::new(INIT_OTHER_ALLOCATOR, 1, 4, INIT_ARRAY);
+    let pool = Stub::new(POOL_MAKE, 0, 0, 0x4389);
+    let stubs: Vec<Stub> = if matches!(arena, InitArena::Other) { vec![other, pool] } else { vec![pool] };
+    let watch = [
+        (array, RECORDS.arena_bytes()),
+        (DECALS, 4),
+        (GROUPS, 4),
+        (GAME_STATE_USED.base, 4),
+        (GAME_STATE_CRC.base, 4),
+        // The size word the group block's checksum is fed from.
+        (STACK - 4, 4),
+        (CRC_TABLE_READY, 1),
+        (CRC_TABLE, 0x400),
     ];
-    let watch = [(INIT_ARRAY, RECORDS.arena_bytes()), (DECALS, 4), (GROUPS, 4), (ARENA_USED, 4), (STACK - 4, 4)];
     let regs = Regs { eax: JUNK, ecx: JUNK, edx: JUNK, ebx: JUNK, esi: JUNK, edi: JUNK, ebp: JUNK, ..Regs::default() };
     let case = Case { point: points::DECALS_INITIALIZE.base, writes: &w, regs, stack: &[], stubs: &stubs, watch: &watch };
     crate::lifted_diff::check(name, &case, &init_entry);
@@ -1107,13 +1213,27 @@ fn init_case(name: &str, array: u32) {
 
 #[test]
 fn init_makes_what_the_lifted_one_makes() {
-    init_case("17d220", INIT_ARRAY);
+    init_case("17d220", InitArena::Game);
 }
 
 /// No array: `[0x4ea950]` 0, and the group block and the pool still made.
 #[test]
 fn init_with_no_array_is_the_lifted_one() {
-    init_case("17d220 null allocation", 0);
+    init_case("17d220 null allocation", InitArena::GameNull);
+}
+
+/// An allocator whose slot 0 is not the game-state one is called, with the
+/// registers retail passes; the group block still comes from the arena.
+#[test]
+fn init_calls_an_allocator_that_is_not_the_game_states() {
+    init_case("17d220 other allocator", InitArena::Other);
+}
+
+/// Init calls the vertex pool's maker by name; the arena's allocator and
+/// checksum are Rust's.
+#[test]
+fn init_declares_only_the_vertex_pool() {
+    assert_eq!(super::init::GUEST_CALLS, [super::init::POOL_MAKE]);
 }
 
 /// Init's record array is retail's: `0x100cc` bytes, as `0x17d22b` pushes.
@@ -1571,6 +1691,32 @@ fn consts_writes(w: &mut Writes) {
     w.push((layout::PROJECTION, CONSTS.projection.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()));
 }
 
+#[test]
+fn placement_skips_solid_leaves_and_reads_the_cluster_before_the_next_walk() {
+    use sim_collision::layout::{STRUCTURE_LEAF_COUNT, STRUCTURE_LEAVES};
+
+    let mut g = FakeGuest::new();
+    g.put_u16(BSP_INDEX, 0).put_u32(STRUCTURE_BSP, DIFF_BSP);
+    let list = [([0; 3], 0), ([1; 3], 1)];
+    // A solid leaf never needs the structure, even when it is absent.
+    assert!(super::entry::place_clusters(&mut g, &list, &mut |_, _, _| Ok(NONE)).unwrap().is_empty());
+
+    let table = DIFF_STRUCT + 0x1000; // A separate, unmapped page.
+    g.put_u32(STRUCTURE, DIFF_STRUCT)
+        .put_u32(DIFF_STRUCT + STRUCTURE_LEAF_COUNT, 5)
+        .put_u32(DIFF_STRUCT + STRUCTURE_LEAVES, table);
+    let word = table + 8 * 8;
+    let err = super::entry::place_clusters(&mut g, &list, &mut |_, _, at| {
+        assert_eq!(at, 0, "the first cluster read faults before the second walk");
+        Ok(8)
+    });
+    assert_eq!(err, Err(MemFault { addr: word, len: 2, write: false }));
+    g.put_u16(word, 3).put_u16(word + 8, 0xffff);
+    let placed = super::entry::place_clusters(&mut g, &list, &mut |_, _, at| Ok(8 + at)).unwrap();
+    assert_eq!(placed[&[0; 3]], ClusterId::new(3));
+    assert_eq!(placed[&[1; 3]], ClusterId::NONE);
+}
+
 /// `0x17d350` against the lifted one, with the lifted `0x14a280` walking
 /// the same random BSP the typed side walks with entry A's Rust
 /// (`leaf_at` over the fake guest), and the lifted link `0x17ce00`: random
@@ -1578,12 +1724,9 @@ fn consts_writes(w: &mut Writes) {
 /// leaf table of clusters below `0x200` or none. The arena, owners and
 /// pool must match byte for byte.
 ///
-/// A seed in five gives the structure fewer leaves than the BSP has. Past
-/// the count retail reads the bytes after the table as a cluster word
-/// (`0x17d3c6`, no bound) and the port leaves the record unclustered with a
-/// gap. The case writes `0xffff` there, the word retail skips a record
-/// for (`0x17d3ca`), so both sides leave those records unclustered and the
-/// comparison covers only what lies inside the bound. A seed in seven has
+/// A seed in five gives the structure fewer leaves than the BSP has.
+/// Beyond the published count, place both real clusters and the unplaced
+/// sentinel to check the indexed read at `0x17d3c6`. A seed in seven has
 /// no structure loaded (`[0x4686c4]` `0xffff`).
 #[test]
 fn the_cluster_placement_is_the_lifted_one() {
@@ -1615,7 +1758,7 @@ fn the_cluster_placement_is_the_lifted_one() {
         let mut table = vec![0u8; 8 * leaves as usize];
         for leaf in 0..leaves {
             let cluster: u16 = if leaf >= count {
-                0xffff
+                if leaf % 2 == 0 { 3 } else { 0xffff }
             } else {
                 [0xffff, 0, 3, 0x1ff, (r.next() % 0x200) as u16][r.next() as usize % 5]
             };

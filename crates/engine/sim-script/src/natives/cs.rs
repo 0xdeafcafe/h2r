@@ -27,6 +27,12 @@ const ENABLE_MOVING: u32 = 0x81;
 const ENABLE_DIALOGUE: u32 = 0x82;
 const SUPPRESS_DIALOGUE_GLOBAL: u32 = 0x83;
 const FORCE_COMBAT_STATUS: u32 = 0x84;
+/// The crouch rate real (`cs_crouch2`), the style handle and its set byte.
+const CROUCH_RATE: u32 = 0x60;
+const STYLE_SET: u32 = 0x86;
+const STYLE: u32 = 0x88;
+/// The shortest crouch time `cs_crouch2` turns into a rate (`[0x0045dbdc]`).
+const CROUCH_SECONDS_FLOOR: f32 = f32::from_bits(0x38d1_b717);
 /// The combat statuses `cs_force_combat_status` takes: `0..5`.
 const COMBAT_STATUSES: i16 = 5;
 
@@ -71,6 +77,8 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_87d0, "cs_suppress_dialogue_global", suppress_dialogue_global),
     Spec::new(0x002a_88a0, "cs_force_combat_status", force_combat_status),
     Spec::new(0x002a_8910, "cs_enable_pathfinding_failsafe", pathfinding_failsafe),
+    Spec::new(0x002a_7ee0, "cs_crouch2", crouch_over),
+    Spec::new(0x002a_8830, "cs_set_style", set_style),
 ];
 
 /// A body that stores its first argument's byte in one field.
@@ -152,6 +160,27 @@ fn force_combat_status(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     let status = args[0].0 as u16 as i16;
     if (0..COMBAT_STATUSES).contains(&status) {
         h.command_script_store(FORCE_COMBAT_STATUS, &(status as u16).to_le_bytes())?;
+    }
+    Ok(VOID)
+}
+
+/// `0x2a7ee0` (`cs_crouch2`, boolean, real): the crouch byte as `cs_crouch`
+/// stores it, then, for a real above `[0x0045dbdc]` (1e-4; `comiss`, `jbe`: a
+/// NaN is not above), the crouch rate `+0x60` as one over the real (the
+/// seconds the crouch takes).
+fn crouch_over(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let seconds = args[1].real();
+    if h.command_script_store(CROUCH, &[args[0].0 as u8])? && seconds > CROUCH_SECONDS_FLOOR {
+        h.command_script_store(CROUCH_RATE, &(1.0 / seconds).to_bits().to_le_bytes())?;
+    }
+    Ok(VOID)
+}
+
+/// `0x2a8830` (`cs_set_style`, style): the style handle `+0x88`, then its
+/// set byte `+0x86`.
+fn set_style(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    if h.command_script_store(STYLE, &args[0].0.to_le_bytes())? {
+        h.command_script_store(STYLE_SET, &[1])?;
     }
     Ok(VOID)
 }

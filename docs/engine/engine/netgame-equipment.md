@@ -71,8 +71,8 @@ Behaviour beside retail's:
 | `NETGAME_ITEM_RELEASE` | `0x15b220` | `fn(object: eax, index: stack 0) ret 4` | `netgame::release_entry` |
 
 All five are `replaces_guest`, so the lift prunes their bodies. Their guest
-calls: the arena CRC `0x163ba0` (`GAME_STATE_SIZE_CRC`) and the object
-delete `0xb8540` (`OBJECT_DELETE`). Rust readers of the array go through
+call: the object delete `0xb8540` (`OBJECT_DELETE`). The arena's size
+CRC `0x163ba0` is Rust (`guest_layout::game_state::allocate_record`, [game-state.md](../../hooking/guest-layout/game-state.md)). Rust readers of the array go through
 `netgame::state_array`: Forge's spare clips and place at start
 (`agent::forge::spare_clips::state`), the bots' pickup and clock reads
 (`bots::guest::intel`).

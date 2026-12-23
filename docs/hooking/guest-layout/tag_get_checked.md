@@ -52,9 +52,17 @@ stack arguments. Result in EAX: the entry's metadata address (`entry+8`) or
 `0x9f971`, `0xa002a`, `0xa17ea`, `0xa1a92`, `0xa1e15`, `0xa5be4`) with
 expected groups `jpt!`, `weap`, `item`, `proj`, `obje`. All test EAX for zero
 immediately. Several push/pop EBX around the call, consistent with EBX as an
-input that is otherwise callee-saved. Most of the engine bypasses this
+input that is otherwise callee-saved.
+
+Most of the engine bypasses this
 function and inlines `(datum & 0xffff) * 16 + *0x4e3b44` then `+8` with no
-checks (`docs/retail/engine-map/README.md`), so overriding this does not change those.
+checks (`docs/retail/engine-map/README.md`). Device definitions and grenade
+lookups use `guest_layout::tags::tag_data_raw` for these two reads. A zero
+table pointer still leads to a read, and a fault identifies the read that
+failed.
+
+Equipment checks the pointer first and returns zero for a missing
+table. Device triggers read the group using a sign-extended slot.
 
 ## `tag_group_find` (0x122d00)
 

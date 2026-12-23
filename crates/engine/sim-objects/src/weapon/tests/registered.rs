@@ -201,7 +201,7 @@ fn a_latched_heat_neither_overheats_nor_cools() {
     let (mut host, mut body, step) = hot(HeatRule { latched: true, clears_hold: false });
     run(&mut host, &mut body);
     assert_eq!(body.bf(HEAT), 2.0);
-    assert_eq!(body.b8(FLAGS_16C) & 2, 0);
+    assert_eq!(body.b8(STATE_FLAGS) & 2, 0);
     assert!(!host.calls.iter().any(|c| c.starts_with("overheat")), "{:?}", host.calls);
     assert_eq!(step.barrels.lock().unwrap().len(), 1, "asked once, at the limit");
 }
@@ -224,7 +224,7 @@ fn the_heat_rule_reads_the_barrels_from_the_body() {
 fn an_unlatched_heat_runs_halo_2_s_overheat_and_cools() {
     let (mut host, mut body, _) = hot(HeatRule::default());
     run(&mut host, &mut body);
-    assert_eq!(body.b8(FLAGS_16C) & 2, 2);
+    assert_eq!(body.b8(STATE_FLAGS) & 2, 2);
     assert_eq!(body.bf(HEAT), 1.5, "2 - 0.5 x 1, as without a step");
     assert!(host.calls.contains(&"overheat 0xe".to_string()));
 }
@@ -232,9 +232,9 @@ fn an_unlatched_heat_runs_halo_2_s_overheat_and_cools() {
 #[test]
 fn a_rule_that_clears_the_hold_bit_skips_the_overheat_state_call() {
     let (mut host, mut body, _) = hot(HeatRule { latched: false, clears_hold: true });
-    body.put8(FLAGS_16C, 0x28);
+    body.put8(STATE_FLAGS, 0x28);
     run(&mut host, &mut body);
-    assert_eq!(body.b8(FLAGS_16C) & 0x0a, 0x02, "overheated, hold cleared");
+    assert_eq!(body.b8(STATE_FLAGS) & 0x0a, 0x02, "overheated, hold cleared");
     assert!(!host.calls.contains(&"overheat 0xe".to_string()), "{:?}", host.calls);
 }
 

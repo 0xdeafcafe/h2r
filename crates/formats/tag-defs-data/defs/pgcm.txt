@@ -1,0 +1,10 @@
+# Chase camera for every Pogo style on this map. Presentation only.
+group pgcm 0x20 align 4 title="Pogo chase camera" applies=frame
+  0x00 f32 boom label="Boom length" unit=world_units default=1.85 min=0.25 max=5 doc="Distance behind the rider at rest, before collision tests." -- D
+  0x04 f32 rise unit=world_units default=0.13 min=0 max=1 doc="Height above the end of the boom." -- D
+  0x08 f32 ease_out label="Wall recovery" default=1.6 min=0.01 max=20 doc="Boom fractions regained per second after an obstruction." -- D
+  0x0c f32 pull label="Trick pull" unit=fraction default=0.45 min=0 max=1 doc="Extra boom length during a full trick, as a fraction of resting length." -- D
+  0x10 f32 small_pull label="Small trick multiplier" unit=fraction default=0.4 min=0 max=1 doc="Fraction of trick pull for smaller moves." -- D
+  0x14 f32 reach_rate default=1.2 min=0.01 max=20 doc="Boom fractions per second when entering or leaving a trick." -- D
+  0x18 f32 dip label="Landing dip" unit=world_units default=0.09 min=0 max=1 doc="Drop on the hardest landing, limited to the height above the eye." -- D
+  0x1c f32 dip_recover label="Dip recovery" unit=world_units_per_second default=0.3 min=0.01 max=10 doc="Speed at which the camera rises after landing." -- D

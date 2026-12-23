@@ -66,7 +66,9 @@ pub fn account(scene: &FrameScene) -> [u64; 3] {
     let mut totals = [0u64; 3];
     for event in &scene.part_events {
         // A decal or a light part is a place the engine made an effect at:
-        // the water's ripples read it (`water::ripple::note_contact`).
+        // the water's ripples read it (`water::ripple::note_contact`), which
+        // only the `gpu` feature draws.
+        #[cfg(feature = "gpu")]
         if matches!(event.kind, PartKind::Decal | PartKind::Light) {
             crate::water::ripple::note_contact(crate::water::ripple::Contact { position: event.position, scale: event.scale });
         }

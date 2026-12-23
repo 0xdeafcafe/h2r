@@ -23,7 +23,7 @@ pub const PORTS: &[Port] = &[
     (0x1ca290, "top_tail::f1ca290"),
     (0x1ca690, "top_tail::f1ca690"),
     (0x1ca9f0, "top_tail::f1ca9f0"),
-    (0x1caa10, "top_tail::f1caa10"),
+    (0x1caa10, "top_tail::ai_get_root_vehicle"),
     (0x1caa40, "top_tail::f1caa40"),
     (0x1caae0, "top_tail::f1caae0"),
     (0x1cab80, "top_tail::f1cab80"),
@@ -275,11 +275,11 @@ pub async fn f1ca9f0(cx: &mut AiCx<'_>, first: u32, second: u32) {
     x::ai::f200240(cx, first, second).await;
 }
 
-/// `1caa10` (`esi` an object): the object the notice counts for: the one `baf40` finds when it is a vehicle
-/// (type 1), else the object itself.
-pub async fn f1caa10(cx: &mut AiCx<'_>, object: u32) -> u32 {
-    let found = x::obj::fbaf40(cx, object).await;
-    if cx.obj(found).kind == 1 { found } else { object }
+/// `1caa10` (`esi` an object): the vehicle the object rides as a whole: its root ([`crate::l2::object_get_root_object`])
+/// when that is a vehicle (type 1), else the object itself.
+pub fn ai_get_root_vehicle(cx: &AiCx, object: u32) -> u32 {
+    let root = crate::l2::object_get_root_object(cx, object);
+    if cx.obj(root).kind == 1 { root } else { object }
 }
 
 /// `1caa40` (`eax` an object, `esi` a pointer to three floats, written): where the object is noticed: for a type 0,

@@ -9,15 +9,48 @@
 //! object up the chain is such a unit.
 
 use guest_layout::entry::GuestCall;
+use guest_layout::Off;
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::unit_part::UnitPart;
 
-/// The object table's pointer.
-pub const OBJECTS: u32 = 0x004e_0300;
-pub const LOOKUP: u32 = 0x000b_adc0;
+/// The guest function the kernel calls.
+pub mod callee {
+    /// `(eax: object; stack: type mask) -> eax`, the typed object lookup.
+    pub const LOOKUP: u32 = 0x000b_adc0;
+}
+
+/// The guest globals the kernel reads.
+pub mod global {
+    /// The object table's pointer.
+    pub const OBJECTS: u32 = 0x004e_0300;
+}
+
+use callee::*;
+use global::*;
 
 /// The guest function the kernel calls, for the lift's keep list.
 pub const CALLS: &[u32] = &[LOOKUP];
+
+/// The object table's header: the record size, the slots it holds, and the
+/// records.
+pub(super) const RECORD_SIZE: Off<u32> = Off::new(0x24);
+const SLOT_COUNT: Off<i32> = Off::new(0x38);
+pub(super) const RECORDS: Off<u32> = Off::new(0x44);
+
+guest_layout::layout! {
+    /// An object's table record.
+    pub struct Header: 12 {
+        /// The salt, zero for a free slot.
+        SALT salt @ 0x00: i16,
+        /// The object's type.
+        KIND kind @ 0x03: u8,
+        /// The object's body.
+        BODY body @ 0x08: u32,
+    }
+}
 
 /// The frame below the entry `ESP`: three pushes.
 pub const FRAME: u32 = 0x0c;
@@ -32,20 +65,20 @@ pub async fn owner_chain<H: Callout + Send>(h: &mut H, e: u32, object: u32) -> u
     let mut o = object;
     loop {
         let slot = o & 0xffff;
-        if (slot as i32) < h.read_u32(table.wrapping_add(0x38)) as i32 {
-            let header = h.read_u32(table.wrapping_add(0x24)).wrapping_mul(slot).wrapping_add(h.read_u32(table.wrapping_add(0x44)));
-            let salt = h.read_u16(header) as i16;
+        if (slot as i32) < h.field(table, SLOT_COUNT) {
+            let header = h.field(table, RECORD_SIZE).wrapping_mul(slot).wrapping_add(h.field(table, RECORDS));
+            let salt = h.field(header, Header::SALT);
             if salt != 0
                 && i32::from(salt) == (o as i32) >> 16
-                && (1u32 << (h.read_u8(header.wrapping_add(3)) & 31)) & 3 != 0
-                && h.read_u32(header.wrapping_add(8)) != 0
+                && (1u32 << (h.field(header, Header::KIND) & 31)) & 3 != 0
+                && h.field(header, Header::BODY) != 0
             {
                 let found = h.call("damage owner chain lookup badc0", GuestCall::new(LOOKUP).eax(o).args([3])).await.eax;
-                return if found != 0 { h.read_u32(found.wrapping_add(0x13c)) } else { u32::MAX };
+                return if found != 0 { h.field(kind_part(found), UnitPart::PLAYER).0 } else { u32::MAX };
             }
         }
-        let header = h.read_u32(table.wrapping_add(0x44)).wrapping_add(slot.wrapping_mul(12));
-        o = h.read_u32(h.read_u32(header.wrapping_add(8)).wrapping_add(0x14));
+        let header = h.field(table, RECORDS).wrapping_add(slot.wrapping_mul(Header::SIZE));
+        o = h.field(h.field(header, Header::BODY), ObjectCore::PARENT).0;
         if o == u32::MAX {
             return u32::MAX;
         }

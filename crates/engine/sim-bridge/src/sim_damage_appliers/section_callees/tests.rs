@@ -351,7 +351,7 @@ fn the_typed_owner_chain_matches_the_lifted_one() {
             w.u16(header, r.pick(&[0xe200, 0xe200, 0, 0x1200]) as u16).u8(header + 3, r.pick(&[0, 1, 2, 2]) as u8);
         }
         w.u32(body(1) + 0x14, r.pick(&[MAX, handle(2)])).u32(body(2) + 0x14, r.pick(&[MAX, handle(3)]));
-        let stubs = [Stub::new(owner_chain::LOOKUP, 1, 4, r.pick(&[0, FOUND, FOUND]))];
+        let stubs = [Stub::new(owner_chain::callee::LOOKUP, 1, 4, r.pick(&[0, FOUND, FOUND]))];
         let object = r.pick(&[handle(1), handle(1), MAX]);
         let regs = Regs { eax: object, ..regs() };
         let name = format!("d7ae0 seed {seed}");

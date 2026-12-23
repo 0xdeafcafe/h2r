@@ -16,11 +16,15 @@
 //! `d1210`), then `esi` on the weapon path (`E-8`, where it calls `ff5f0`);
 //! `d1410`, entered at `E-8`, pushes `esi` and calls `1c6e30` at `E-0xc`.
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
 
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::scenery::{AnimationBlock, block_tail};
 use crate::sse::Sse;
+use crate::unit_part::UnitPart;
 
 /// The guest functions they call.
 pub mod addr {
@@ -39,23 +43,23 @@ pub const GUEST_CALLS: &[u32] = &[FRACTION, WEAPON_IMPORT, RATIO];
 pub const ANIMATION_GUEST_CALLS: &[u32] = &[RATIO];
 
 /// The names `c6b90` compares against (its `cmp ecx` and `sub eax`
-/// immediates).
+/// immediates). Names follow the map string table at each ID’s low word.
 pub mod names {
-    pub const FRACTION: u32 = 0x0500_0581;
-    pub const BODY_2C4: u32 = 0x0600_0087;
-    pub const ANIMATION: u32 = 0x0900_06aa;
-    pub const FLAGS: u32 = 0x0900_05a1;
-    pub const ANIMATION_LEFT: u32 = 0x0b00_06ab;
-    pub const BYTE_243: u32 = 0x0d00_059d;
-    pub const BODY_208: u32 = 0x0e00_059f;
-    pub const BODY_1B8: u32 = 0x0f00_06bf;
-    pub const BODY_2B0: u32 = 0x1100_0088;
-    pub const BODY_25C: u32 = 0x1100_059b;
-    pub const BODY_260: u32 = 0x1100_059c;
-    pub const HELD: u32 = 0x1400_05a2;
-    pub const LINKED: u32 = 0x1400_05a3;
-    pub const BODY_264: u32 = 0x1600_05a0;
-    pub const BYTE_1F8: u32 = 0x1800_059e;
+    pub const BOOST: u32 = 0x0500_0581;
+    pub const CROUCH: u32 = 0x0600_0087;
+    pub const UNIT_OPEN: u32 = 0x0900_06aa;
+    pub const CAN_BLINK: u32 = 0x0900_05a1;
+    pub const UNIT_CLOSED: u32 = 0x0b00_06ab;
+    pub const AIMING_CHANGE: u32 = 0x0d00_059d;
+    pub const MOUTH_APERTURE: u32 = 0x0e00_059f;
+    pub const VERTICAL_THRUST: u32 = 0x0f00_06bf;
+    pub const ACTIVE_CAMOUFLAGE: u32 = 0x1100_0088;
+    pub const DRIVER_SEAT_POWER: u32 = 0x1100_059b;
+    pub const GUNNER_SEAT_POWER: u32 = 0x1100_059c;
+    pub const DRIVER_SEAT_OCCUPIED: u32 = 0x1400_05a2;
+    pub const GUNNER_SEAT_OCCUPIED: u32 = 0x1400_05a3;
+    pub const INTEGRATED_LIGHT_POWER: u32 = 0x1600_05a0;
+    pub const HORIZONTAL_AIMING_CHANGE: u32 = 0x1800_059e;
     /// The two names the held weapon answers, each with the name it asks
     /// the weapon for.
     pub const WEAPON: [(u32, u32); 2] = [(0x0b00_05a9, 0x0b00_05a9), (0x1300_05a8, 0x0c00_0569)];
@@ -95,14 +99,14 @@ pub async fn unit_animation<H: Callout>(h: &mut H, e: u32, unit: u32) -> f32 {
         return one;
     }
     let body = h.body(Datum(unit));
-    let record = body.wrapping_add(h.read_u16(body.wrapping_add(0x12a)) as i16 as i32 as u32);
-    let kind = h.read_u32(record.wrapping_add(0x7c));
+    let record = body.wrapping_add(i32::from(h.field(body, ObjectCore::ANIMATION_MANAGER)) as u32);
+    let kind = h.field(record, block_tail::OVERLAY_NAME);
     let complement = match kind {
         names::KIND_RATIO => false,
         names::KIND_COMPLEMENT => true,
         _ => return one,
     };
-    let empty = h.read_u32(record) == NONE || h.read_u16(record.wrapping_add(6)) == 0xffff;
+    let empty = h.field(record, AnimationBlock::TAG) == NONE || h.field(record, AnimationBlock::INDEX) == 0xffff;
     let v = if empty {
         0.0
     } else {
@@ -118,47 +122,48 @@ pub async fn unit_animation<H: Callout>(h: &mut H, e: u32, unit: u32) -> f32 {
 pub async fn unit_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, value: u32, active: u32) -> u32 {
     let mut x = Sse::new();
     let body = h.body(Datum(object));
-    let f = |h: &H, off: u32| h.f32_at(body.wrapping_add(off));
-    let byte = |h: &H, off: u32| f32::from(h.read_u8(body.wrapping_add(off)));
+    let part = kind_part(body);
+    let f = |h: &H, field: Off<f32>| h.field(part, field);
+    let byte = |h: &H, field: Off<u8>| f32::from(h.field(part, field));
 
     let out = match name {
-        names::BODY_1B8 => Out::Clamp(f(h, 0x1b8)),
-        names::BODY_2C4 => Out::Clamp(f(h, 0x2c4)),
-        names::BODY_208 => Out::Clamp(f(h, 0x208)),
-        names::BODY_2B0 => Out::Clamp(f(h, 0x2b0)),
-        names::BODY_25C => Out::Clamp(f(h, 0x25c)),
-        names::BODY_260 => Out::Clamp(f(h, 0x260)),
-        names::BODY_264 => Out::Clamp(f(h, 0x264)),
-        names::BYTE_243 => Out::Clamp(x.mul(byte(h, 0x243), h.f32_at(at::BYTE_SCALE))),
-        names::BYTE_1F8 => Out::Clamp(x.mul(byte(h, 0x1f8), h.f32_at(at::BYTE_SCALE))),
-        names::FRACTION => {
+        names::VERTICAL_THRUST => Out::Clamp(h.element(part, UnitPart::THROTTLE, 2)),
+        names::CROUCH => Out::Clamp(f(h, UnitPart::CROUCH)),
+        names::MOUTH_APERTURE => Out::Clamp(f(h, UnitPart::DIALOGUE_DECAY)),
+        names::ACTIVE_CAMOUFLAGE => Out::Clamp(f(h, UnitPart::CAMO_LEVEL)),
+        names::DRIVER_SEAT_POWER => Out::Clamp(h.element(part, UnitPart::SEAT_POWER, 0)),
+        names::GUNNER_SEAT_POWER => Out::Clamp(h.element(part, UnitPart::SEAT_POWER, 1)),
+        names::INTEGRATED_LIGHT_POWER => Out::Clamp(f(h, UnitPart::LIGHT_LEVEL)),
+        names::AIMING_CHANGE => Out::Clamp(x.mul(byte(h, UnitPart::AIMING_CHANGE), h.f32_at(at::BYTE_SCALE))),
+        names::HORIZONTAL_AIMING_CHANGE => Out::Clamp(x.mul(byte(h, UnitPart::HORIZONTAL_AIMING_CHANGE), h.f32_at(at::BYTE_SCALE))),
+        names::BOOST => {
             h.enter(e.wrapping_sub(4));
             let r = h.call("unit import d1210", GuestCall::new(FRACTION).eax(object)).await;
             Out::Clamp(f32::from_bits(r.xmm0 as u32))
         }
-        names::ANIMATION => Out::Clamp(unit_animation(h, e.wrapping_sub(8), object).await),
-        names::ANIMATION_LEFT => {
+        names::UNIT_OPEN => Out::Clamp(unit_animation(h, e.wrapping_sub(8), object).await),
+        names::UNIT_CLOSED => {
             let v = unit_animation(h, e.wrapping_sub(8), object).await;
             Out::Clamp(x.sub(h.f32_at(at::ONE), v))
         }
-        names::FLAGS => {
+        names::CAN_BLINK => {
             // `test bl, al` of `[+10a] >> 2`, then of `[+134] >> 18`.
-            let hidden = (h.read_u8(body.wrapping_add(0x10a)) >> 2) & 1 != 0;
-            if hidden || (h.read_u32(body.wrapping_add(0x134)) >> 18) & 1 != 0 {
+            let hidden = (h.field(body, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0;
+            if hidden || (h.field(part, UnitPart::FLAGS) >> 18) & 1 != 0 {
                 Out::Store(0.0)
             } else {
                 Out::Store(h.f32_at(at::ONE))
             }
         }
-        names::HELD => {
-            if h.read_u32(body.wrapping_add(0x248)) != NONE || (h.read_u32(body.wrapping_add(0x134)) >> 1) & 1 != 0 {
+        names::DRIVER_SEAT_OCCUPIED => {
+            if h.field(part, UnitPart::DRIVER).0 != NONE || (h.field(part, UnitPart::FLAGS) >> 1) & 1 != 0 {
                 Out::Store(h.f32_at(at::ONE))
             } else {
                 Out::Store(0.0)
             }
         }
-        names::LINKED => {
-            if h.read_u32(body.wrapping_add(0x24c)) == NONE {
+        names::GUNNER_SEAT_OCCUPIED => {
+            if h.field(part, UnitPart::GUNNER).0 == NONE {
                 Out::Store(0.0)
             } else {
                 Out::Store(h.f32_at(at::ONE))
@@ -191,17 +196,17 @@ pub async fn unit_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, 
 /// `c6cd0` arm tested.
 async fn weapon<H: Callout>(h: &mut H, e: u32, object: u32, body: u32, name: u32, value: u32, active: u32) -> u32 {
     let n = name as i32;
-    let tested = n > names::BODY_1B8 as i32 && n < names::HELD as i32;
-    let eax = (if tested { name.wrapping_sub(names::BODY_260) } else { object }) & !0xff;
+    let tested = n > names::VERTICAL_THRUST as i32 && n < names::DRIVER_SEAT_OCCUPIED as i32;
+    let eax = (if tested { name.wrapping_sub(names::GUNNER_SEAT_POWER) } else { object }) & !0xff;
     let Some(&(_, ask)) = names::WEAPON.iter().find(|(n, _)| *n == name) else {
         return eax;
     };
     // `movsx cx, byte [edx+212]; cmp cx, -1`.
-    let index = h.read_u8(body.wrapping_add(0x212)) as i8;
+    let index = h.field(kind_part(body), UnitPart::WEAPON_INDEX);
     if index == -1 {
         return eax;
     }
-    let weapon = h.read_u32(body.wrapping_add(0x218).wrapping_add((i32::from(index) as u32).wrapping_mul(4)));
+    let weapon = h.element(kind_part(body), UnitPart::WEAPONS, i32::from(index) as u32).0;
     if weapon == NONE {
         return eax;
     }

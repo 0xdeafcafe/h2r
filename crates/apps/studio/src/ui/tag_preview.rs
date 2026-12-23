@@ -438,26 +438,6 @@ fn piece_of(
     }
 }
 
-/// A model tag drawn on `device` at `size` and read back, as the Tags
-/// gallery's thumbnail (the same framing and background as the preview).
-/// It runs on a worker thread: it touches no ImGui or texture registry.
-pub(in crate::ui) fn model_thumbnail(
-    map: &mut tag_browse::AnyMap,
-    files: &mut ::assets::ResourceFiles,
-    group: map::FourCC,
-    id: TagId,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    size: [u32; 2],
-) -> Result<Picture, String> {
-    let piece = piece_of(map, files, group, id)?;
-    let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
-    let camera = preview::framing_fill(bounds, 0.8, 0.45, size, 0.7);
-    let texture = preview::render(device, queue, &[(&piece, Matrix::IDENTITY)], &camera, size, preview::WELL_BACKGROUND);
-    let rgba = crate::headless::read_texture(device, queue, &texture).map_err(|e| format!("{e:#}"))?;
-    Ok(Picture { width: texture.width(), height: texture.height(), rgba })
-}
-
 type SoundKey = (Option<std::path::PathBuf>, Option<String>, TagId, u64);
 
 fn sound_key(app: &App, id: TagId) -> SoundKey {

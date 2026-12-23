@@ -35,12 +35,16 @@
 //! word, and the capacity is the one constant [`MARKERS`]; the per-shot
 //! count is a word, not a table size.
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::{Datum, Off};
+use sim_tags::generated::layout::{Proj, Weap, WeapBarrels};
 
-use super::{NONE, addr, eye, leaves, shots};
+use super::{NONE, callee, eye, leaves, shots};
 use crate::callout::Callout;
-use crate::damage::guest::ONE;
+use crate::damage::guest::IMAGE_ONE;
+use crate::fields::{Fields, kind_part};
+use crate::unit_part::UnitPart;
+use crate::weapon::part::{BarrelState, WeaponPart, barrel_state};
 
 pub mod aim;
 pub mod error;
@@ -52,11 +56,197 @@ pub mod spawn;
 pub const FRAME: u32 = 0x1e98 + 0x10;
 /// The marker buffer's capacity, the third argument of `b8d30`.
 pub const MARKERS: u32 = 0x40;
-/// A marker record's size, and the offsets of its fields the shot reads: the
-/// point `+60`, the direction `+3c`, a vector `+54`.
-pub const RECORD: u32 = 0x70;
+/// A marker record's size ([`MarkerRecord`]).
+pub const RECORD: u32 = MarkerRecord::SIZE;
 /// Where the marker buffer starts in the frame.
 pub const BUFFER: u32 = 0x2a8;
+
+guest_layout::layout! {
+    /// The barrel fire's frame (`esp` once its four registers are pushed).
+    /// A slot retail reuses for something else later has a name per use.
+    pub struct Frame: 0x1ea8 {
+        /// Set when the shot's notice (`a7d50`) is sent after the loop.
+        NOTIFY notify @ 0x11: u8,
+        /// Whether the weapon is in its holder's hands (`101690`).
+        IN_HANDS in_hands @ 0x12: u8,
+        /// The same byte in the spawn: the projectile is a tracer.
+        TRACER tracer @ 0x12: u8,
+        /// Whether each projectile is enrolled (`a7870`).
+        ENROLL enroll @ 0x13: u8,
+        /// The root's actor (the aim), then the projectile's index within
+        /// the marker (the spawn).
+        ACTOR actor @ 0x14: u32,
+        PROJECTILE projectile @ 0x14: u32,
+        /// The error's cosine scratch.
+        COSINE cosine @ 0x14: f32,
+        /// The weapon's owner (`101fb0`).
+        OWNER owner @ 0x18: u32,
+        /// The unit's slot times twelve (the aim), its header's offset.
+        UNIT_SLOT_BYTES unit_slot_bytes @ 0x18: u32,
+        /// A float scratch: a cross-product term (the error), the
+        /// direction's `|y|` then the axis' length (the spawn).
+        SCRATCH_FLOAT scratch_float @ 0x18: f32,
+        /// The count the node table answers (`b8c00`).
+        NODE_COUNT node_count @ 0x18: u32,
+        /// The barrel's definition record ([`WeapBarrels`]).
+        RECORD record @ 0x1c: u32,
+        /// The marker's byte offset in the buffer (the aim and the error),
+        /// then the projectiles of the marker (the spawn).
+        MARKER_OFFSET marker_offset @ 0x20: u32,
+        PROJECTILES projectiles @ 0x20: u32,
+        /// The second angle's sine (the error).
+        TURN_SINE turn_sine @ 0x20: f32,
+        /// Whether the mode makes the projectile objects.
+        MAKES_OBJECTS makes_objects @ 0x25: u8,
+        /// Whether the root unit has a player.
+        HAS_PLAYER has_player @ 0x26: u8,
+        /// Whether the support velocity answered (`109e00`).
+        SUPPORTED supported @ 0x27: u8,
+        /// The projectile's direction.
+        DIRECTION direction @ 0x28: [f32; 3],
+        /// The barrel's state in the weapon's body.
+        BARREL_STATE barrel_state @ 0x34: u32,
+        /// The marker's index (sign-extended); the error angle's sine; the
+        /// direction's `|x|`; the node table (the spawn).
+        MARKER_INDEX marker_index @ 0x38: u32,
+        ERROR_SINE error_sine @ 0x38: f32,
+        ABS_X abs_x @ 0x38: f32,
+        NODES nodes @ 0x38: u32,
+        /// The weapon's holder unit, none when it is not in a hand.
+        UNIT unit @ 0x3c: u32,
+        /// The aim's target object and node (`-1`, `0xffff` for none).
+        TARGET target @ 0x40: u32,
+        TARGET_NODE target_node @ 0x44: u16,
+        /// The projectile's point.
+        POINT point @ 0x48: [f32; 3],
+        /// The aim angle, which `1fddd0` writes; zero otherwise.
+        AIM_ANGLE aim_angle @ 0x54: f32,
+        /// The charge: the weapon's, or one in the hands for a definition
+        /// with flag bit 27.
+        CHARGE charge @ 0x58: f32,
+        /// A random draw `fild` loads (the error); the direction's `|z|`;
+        /// then the projectile object (the spawn).
+        DRAW draw @ 0x5c: u32,
+        ABS_Z abs_z @ 0x5c: f32,
+        PROJECTILE_OBJECT projectile_object @ 0x5c: u32,
+        /// The weapon's body.
+        WEAPON_BODY weapon_body @ 0x60: u32,
+        /// The aim, which `1fddd0` writes; zero otherwise.
+        AIM aim @ 0x64: f32,
+        /// The markers the lookup answered (at least one), a word.
+        MARKER_COUNT marker_count @ 0x68: u32,
+        /// The marker record's vector, then that vector turned (the error).
+        TURNED turned @ 0x6c: [f32; 3],
+        /// The mean of the markers' points.
+        MEAN mean @ 0x78: [f32; 3],
+        /// Whether the shot is aimed (no player record that says not, and
+        /// the unit has no owner).
+        AIMED aimed @ 0x84: u8,
+        /// The marker loop's index.
+        MARKER_LOOP marker_loop @ 0x88: u32,
+        /// The unit's velocity along the direction, not below zero.
+        SPEED speed @ 0x8c: f32,
+        /// The shot's generator state, seeded with the weapon's handle.
+        SEED seed @ 0x90: u32,
+        /// The object and node the shot's notice names.
+        NOTICE_OBJECT notice_object @ 0x94: u32,
+        /// The shot record (`15cca0`); its low word goes to each projectile.
+        SHOT_RECORD shot_record @ 0x98: u32,
+        NOTICE_NODE notice_node @ 0x9c: u32,
+        /// The projectile tag the barrel fires.
+        PROJECTILE_TAG projectile_tag @ 0xa0: u32,
+        /// The marker the seed picked for the aiming error.
+        PICK pick @ 0xa4: u32,
+        /// The block `b7930` reads the owner from: the owner's player, the
+        /// owner, and the owner's team word.
+        OWNER_PLAYER owner_player @ 0xa8: u32,
+        PLACEMENT_OWNER placement_owner @ 0xac: u32,
+        OWNER_TEAM owner_team @ 0xb0: u16,
+        /// The unit's velocity, from [`call::VELOCITY_START`] until `c8290`
+        /// writes it.
+        VELOCITY velocity @ 0xb4: [f32; 3],
+        /// Whether the weapon is the unit's current one (the player's aim).
+        CURRENT_WEAPON current_weapon @ 0xc0: u8,
+        /// The unit's definition flag bit 3, the origin's projection.
+        PROJECT project @ 0xc4: u8,
+        /// Cross-product terms of the error.
+        CROSS_X cross_x @ 0xc8: f32,
+        /// The weapon's definition.
+        DEFINITION definition @ 0xcc: u32,
+        CROSS_A cross_a @ 0xd0: f32,
+        CROSS_B cross_b @ 0xd4: f32,
+        /// The barrel index (sign-extended).
+        BARREL barrel @ 0xd8: u32,
+        /// The owner each projectile is placed for.
+        SPAWN_OWNER spawn_owner @ 0xdc: u32,
+        /// The first projectile's direction, kept for the rest (record bit 7).
+        FIRST_DIRECTION first_direction @ 0xe0: [f32; 3],
+        /// The support velocity (`109e00`).
+        SUPPORT_VELOCITY support_velocity @ 0xec: [f32; 3],
+        /// The point the shot's notice names (`142570`), zero until then.
+        NOTICE_POINT notice_point @ 0xf8: [f32; 3],
+        /// The segment clip's answer (`16a7c0`).
+        CLIP_POINT clip_point @ 0x1c8: [f32; 3],
+        /// The projectile object's world position (`b9dd0`).
+        NODE_POSITION node_position @ 0x25c: [f32; 3],
+        /// The unit's eye (`eye::eye`).
+        EYE eye @ 0x268: [f32; 3],
+        /// The node's matrix (`141590`).
+        NODE_MATRIX node_matrix @ 0x274: [f32; 13],
+    }
+}
+
+/// Where [`Placement`] sits in [`Frame`].
+pub const PLACEMENT: u32 = 0x104;
+/// Where [`hit::DamageRecord`] sits in [`Frame`].
+pub const DAMAGE: u32 = 0x1d4;
+
+guest_layout::layout! {
+    /// The object placement `b7930` fills and `b7b40` creates the
+    /// projectile from.
+    pub struct Placement: 0x4c {
+        /// Flag bits; bit 2 when the root unit has a player.
+        FLAGS flags @ 0x18: u32,
+        /// The projectile's position.
+        POSITION position @ 0x1c: [f32; 3],
+        /// Its forward direction, which the cone and the pattern turn.
+        FORWARD forward @ 0x28: [f32; 3],
+        /// An axis perpendicular to [`Placement::FORWARD`].
+        UP up @ 0x34: [f32; 3],
+        /// Its velocity.
+        VELOCITY velocity @ 0x40: [f32; 3],
+    }
+}
+
+guest_layout::layout! {
+    /// A marker record the lookup `b8d30` writes in the buffer.
+    pub struct MarkerRecord: 0x70 {
+        /// The marker's node.
+        NODE node @ 0x00: u16,
+        /// The marker's direction.
+        DIRECTION direction @ 0x3c: [f32; 3],
+        /// A vector across the direction, which the error turns.
+        ACROSS across @ 0x54: [f32; 3],
+        /// The marker's point.
+        POINT point @ 0x60: [f32; 3],
+    }
+}
+
+/// The address of marker record `offset` bytes into the buffer in the
+/// frame `s`.
+pub fn marker(s: u32, offset: u32) -> u32 {
+    s.wrapping_add(BUFFER).wrapping_add(offset)
+}
+
+/// A float vector's field as its words, for a copy without arithmetic.
+pub const fn words(f: Off<[f32; 3]>) -> Off<[u32; 3]> {
+    Off::new(f.offset)
+}
+
+/// The address of word `k` of a float array field at `base`.
+pub fn word_at<const N: usize>(base: u32, f: Off<[f32; N]>, k: u32) -> u32 {
+    f.at(base).wrapping_add(4 * k)
+}
 
 /// The guest functions the kernel calls, besides the weapon-fire kernels.
 pub mod call {
@@ -84,7 +274,7 @@ pub mod call {
     pub const SHOT_NOTICE: u32 = 0x000a_7d50;
     /// `(eax, ecx: vector; edi: random; stack: lo, hi)`, a direction turned into a cone; `ret 8`.
     pub const CONE: u32 = 0x0014_6320;
-    /// `(eax: direction, ebx: origin; stack: player, aim, hand) -> al`, the seat's shot aim (`SEAT_SHOT_AIM`); `ret 0c`.
+    /// `(eax: direction, ebx: origin; stack: player, aim, hand) -> al`, the player's shot aim (`SEAT_SHOT_AIM`); `ret 0c`.
     pub const SEAT_SHOT_AIM: u32 = 0x001a_4c00;
     /// The pointer to the image's random generator.
     pub const RANDOM_STATE: u32 = 0x004e_7408;
@@ -92,8 +282,8 @@ pub mod call {
     pub const MEAN_START: u32 = 0x0046_8788;
     /// `[4687a4]`: the pointer to the vector a projectile's velocity starts as.
     pub const VELOCITY_START: u32 = 0x0046_87a4;
-    /// The players' array's pointer.
-    pub const PLAYERS: u32 = 0x004f_55f0;
+    /// The actors' array's pointer: rows of `0x888` bytes at `[+44]`.
+    pub const ACTORS: u32 = 0x004f_55f0;
     /// The object array's pointer.
     pub const OBJECTS: u32 = 0x004e_0300;
     /// The tag table's pointer.
@@ -107,9 +297,6 @@ pub mod call {
     pub const RANDOM_SCALE: u32 = 0x0045_dc50;
     pub const TURN_SCALE: u32 = 0x0043_f17c;
     pub const NEGATIVE_FIX: u32 = 0x0045_dbb8;
-    /// `[45dbd8]` zero and `[45dbdc]` the smallest length that counts.
-    pub const ZERO: u32 = 0x0045_dbd8;
-    pub const SMALL: u32 = 0x0045_dbdc;
 }
 
 /// The multiplier and increment of the image's linear generator, as
@@ -146,171 +333,195 @@ pub fn sext16(v: u32) -> u32 {
     i32::from(v as u16 as i16) as u32
 }
 
+/// Barrel record flag bits ([`WeapBarrels::FLAGS`]) the kernel tests.
+pub mod record_flag {
+    /// The spread is the same for every projectile (the cone is skipped
+    /// when the weapon's shot flags have bit 6).
+    pub const FIXED_SPREAD: u32 = 1 << 5;
+    /// No aim: the unit's origin and aim are skipped.
+    pub const NO_AIM: u32 = 1 << 6;
+    /// The first projectile's direction is kept for the rest.
+    pub const SAME_DIRECTION: u32 = 1 << 7;
+    /// Projectiles leave from the markers' mean point.
+    pub const MEAN_POINT: u32 = 1 << 8;
+    /// Every marker fires, and the point is clipped from the eye.
+    pub const ALL_MARKERS: u32 = 1 << 3;
+    /// One marker fires, the barrel state's pick.
+    pub const ONE_MARKER: u32 = 1 << 12;
+    /// The shot tracks a target: a player's shot takes the weapon's
+    /// target, an actor's drops a target that is no longer valid.
+    pub const TRACKS_TARGET: u32 = 1 << 13;
+    /// A player's shot takes its shot assist target.
+    pub const ASSIST_TARGET: u32 = 1 << 0;
+}
+
+/// The weapon definition's flag bit 27 ([`Weap::WEAPON_FLAGS`]): the charge
+/// is one in the hands and zero otherwise.
+const CHARGE_IN_HANDS: u32 = 1 << 27;
+/// [`BarrelState::FLAGS`] bit 5: the aiming error goes to the one marker the
+/// shot's seed picks.
+const ERROR_TO_PICK: u8 = 0x20;
+
 /// `104150`. `entry_esp` is the entry's `esp` (the return address's slot);
 /// `weapon` and `barrel` are its stack arguments (`barrel` read as a word).
 pub async fn barrel_fire<H: Callout>(h: &mut H, entry_esp: u32, weapon: u32, barrel_arg: u32) {
     let s = entry_esp.wrapping_sub(FRAME);
     h.enter(s);
-    let at = |n: u32| s.wrapping_add(n);
     let mut r = R::default();
 
     // `104150..1042bf`.
     let barrel = sext16(barrel_arg);
     let wb = h.body(Datum(weapon));
-    let blk = wb.wrapping_add(0x1a4).wrapping_add(barrel.wrapping_mul(0x34));
+    let state = barrel_state(wb, barrel);
     let def = h.definition(h.read_u32(wb));
-    let rec = h.read_u32(def.wrapping_add(0x2d4)).wrapping_add(barrel.wrapping_mul(0xec));
-    h.write_u32(at(0x34), blk);
-    h.write_u32(at(0x60), wb);
-    h.write_u32(at(0xd8), barrel);
-    h.write_u32(at(0xcc), def);
-    h.write_u32(at(0x1c), rec);
-    h.write_u32(at(0x3c), NONE);
-    if h.read_u8(wb.wrapping_add(0x12c)) & 1 != 0 {
-        let unit = h.read_u32(wb.wrapping_add(0x154));
-        h.write_u32(at(0x3c), unit);
+    let rec = h.field(def, Weap::BARRELS).wrapping_add(barrel.wrapping_mul(WeapBarrels::SIZE));
+    h.set_field(s, Frame::BARREL_STATE, state);
+    h.set_field(s, Frame::WEAPON_BODY, wb);
+    h.set_field(s, Frame::BARREL, barrel);
+    h.set_field(s, Frame::DEFINITION, def);
+    h.set_field(s, Frame::RECORD, rec);
+    h.set_field(s, Frame::UNIT, NONE);
+    let weapon_part = kind_part(wb);
+    if h.field(weapon_part, WeaponPart::FLAGS) as u8 & 1 != 0 {
+        let unit = h.field(weapon_part, WeaponPart::HOLDER);
+        h.set_field(s, Frame::UNIT, unit);
     }
     let owner = leaves::owner(h, Datum(weapon)).await;
-    h.write_u32(at(0x18), owner);
-    // `push esi` is in flight until `101690` returns: the next five stores
-    // are `esp + 0x90`, `+0xa4`, `+0x25`, `+0x13`, `+0x11` and `+0x98`.
-    h.write_u32(at(0x90), weapon);
-    h.write_u32(at(0xa4), NONE);
-    h.write_u8(at(0x25), 1);
-    h.write_u8(at(0x13), 0);
-    h.write_u8(at(0x11), 0);
-    h.write_u32(at(0x98), NONE);
+    h.set_field(s, Frame::OWNER, owner);
+    // `push esi` is in flight until `101690` returns: retail's offsets for
+    // the next six stores are four above these.
+    h.set_field(s, Frame::SEED, weapon);
+    h.set_field(s, Frame::PICK, NONE);
+    h.set_field(s, Frame::MAKES_OBJECTS, 1);
+    h.set_field(s, Frame::ENROLL, 0);
+    h.set_field(s, Frame::NOTIFY, 0);
+    h.set_field(s, Frame::SHOT_RECORD, NONE);
     let in_hands = leaves::in_hands(h, Datum(weapon)).await;
-    h.write_u8(at(0x12), u8::from(in_hands));
-    let unit = h.read_u32(at(0x3c));
+    h.set_field(s, Frame::IN_HANDS, u8::from(in_hands));
+    let unit = h.field(s, Frame::UNIT);
     let charge = leaves::charge(h, unit, weapon);
-    h.put_f32(at(0x58), charge);
-    h.write_u32(at(0xfc), 0);
-    h.write_u32(at(0x94), NONE);
-    h.write_u32(at(0x9c), NONE);
-    h.put_f32(at(0xf8), 0.0);
-    h.write_u32(at(0x100), 0);
-    // The definition's flag `+12c` bit 27: the charge is one in the hands, else zero.
-    if (h.read_u32(def.wrapping_add(0x12c)) >> 27) & 1 != 0 {
-        let v = if in_hands { h.f32_at(ONE) } else { 0.0 };
-        h.put_f32(at(0x58), v);
+    h.set_field(s, Frame::CHARGE, charge);
+    h.write_u32(word_at(s, Frame::NOTICE_POINT, 1), 0);
+    h.set_field(s, Frame::NOTICE_OBJECT, NONE);
+    h.set_field(s, Frame::NOTICE_NODE, NONE);
+    h.put_f32(word_at(s, Frame::NOTICE_POINT, 0), 0.0);
+    h.write_u32(word_at(s, Frame::NOTICE_POINT, 2), 0);
+    if h.field(def, Weap::WEAPON_FLAGS) & CHARGE_IN_HANDS != 0 {
+        let v = if in_hands { h.f32_at(IMAGE_ONE) } else { 0.0 };
+        h.set_field(s, Frame::CHARGE, v);
     }
-    // The campaign modes 4 and 5, by the record's word `+34`.
+    // The campaign modes 4 and 5, by the record's prediction type.
     let mode = i32::from(h.mode() as i8);
     if (4..=5).contains(&mode) {
-        let count = i32::from(h.read_u16(rec.wrapping_add(0x34)) as i16);
-        if count != 1 {
-            h.write_u8(at(0x11), 1);
-            if count != 2 {
-                h.write_u8(at(0x13), 1);
-                h.write_u8(at(0x25), u8::from(mode != 4));
+        let prediction = i32::from(h.field(rec, WeapBarrels::PREDICTION_TYPE));
+        if prediction != 1 {
+            h.set_field(s, Frame::NOTIFY, 1);
+            if prediction != 2 {
+                h.set_field(s, Frame::ENROLL, 1);
+                h.set_field(s, Frame::MAKES_OBJECTS, u8::from(mode != 4));
             }
         }
     }
 
     // `1042bf..104457`.
-    let name = h.call("barrel fire effect 101b10", GuestCall::new(call::BARREL_EFFECT).ecx(barrel).edx(weapon)).await.eax;
-    let holder = h.call("barrel fire holder 101ec0", GuestCall::new(addr::HOLDER).eax(weapon)).await.eax;
-    let lookup = GuestCall::new(eye::MARKER).eax(holder).ecx(0).ebx(at(BUFFER)).args([holder, name, MARKERS]);
-    let mut ebp = h.call("barrel fire markers b8d30", lookup).await.eax;
-    h.write_u32(at(0x68), ebp);
-    if ebp as u16 == 0 {
-        ebp = 1;
-        h.write_u32(at(0x68), ebp);
+    let effect = GuestCall::new(call::BARREL_EFFECT).ecx(barrel).edx(weapon);
+    let name = h.call("barrel fire effect 101b10", effect).await.eax;
+    let holder = h.call("barrel fire holder 101ec0", GuestCall::new(callee::HOLDER).eax(weapon)).await.eax;
+    let buffer = s.wrapping_add(BUFFER);
+    let lookup = GuestCall::new(eye::callee::MARKER).eax(holder).ecx(0).ebx(buffer).args([holder, name, MARKERS]);
+    let mut markers = h.call("barrel fire markers b8d30", lookup).await.eax;
+    h.set_field(s, Frame::MARKER_COUNT, markers);
+    if markers as u16 == 0 {
+        markers = 1;
+        h.set_field(s, Frame::MARKER_COUNT, markers);
     }
-    let flags = h.read_u32(rec);
-    if (flags >> 3) & 1 == 0 {
-        ebp = 1;
-        h.write_u32(at(0x68), ebp);
+    let flags = h.field(rec, WeapBarrels::FLAGS);
+    if flags & record_flag::ALL_MARKERS == 0 {
+        markers = 1;
+        h.set_field(s, Frame::MARKER_COUNT, markers);
     }
-    let count = i32::from(ebp as u16 as i16);
-    if (flags >> 8) & 1 != 0 {
+    let count = i32::from(markers as u16 as i16);
+    if flags & record_flag::MEAN_POINT != 0 {
         mean_position(h, s, count);
     }
-    if h.read_u8(blk.wrapping_add(4)) & 0x20 != 0 {
+    if h.field(state, BarrelState::FLAGS) & ERROR_TO_PICK != 0 {
         let seed = lcg(weapon);
-        h.write_u32(at(0x90), seed);
+        h.set_field(s, Frame::SEED, seed);
         // `cdq; idiv ecx`: the draw is sixteen bits, the count is a word.
         let pick = ((seed >> 16) as i32).wrapping_rem(count);
-        h.write_u32(at(0xa4), pick as u32);
+        h.set_field(s, Frame::PICK, pick as u32);
     }
-    let effect = h.read_u32(rec.wrapping_add(0x90));
-    let owner = h.read_u32(at(0x18));
-    if effect != NONE && owner != NONE {
-        let object = h.read_u32(h.body(Datum(owner)).wrapping_add(0x13c));
-        if object != NONE {
-            let d = h.definition(effect);
-            let x = u32::from(h.read_u8(at(0x13)));
-            let y = u32::from(h.read_u8(d.wrapping_add(0x128)));
+    let projectile = h.field(rec, WeapBarrels::PROJECTILE);
+    let owner = h.field(s, Frame::OWNER);
+    if !projectile.is_none() && owner != NONE {
+        let player = h.field(kind_part(h.body(Datum(owner))), UnitPart::PLAYER);
+        if !player.is_none() {
+            let d = h.definition(projectile.0);
+            let x = u32::from(h.field(s, Frame::ENROLL));
+            let y = u32::from(h.field(d, Proj::DAMAGE_REPORTING_TYPE));
             // `xor dl, al; and dl, 3f; xor al, dl; and eax, ffffff3f`.
             let byte = (x ^ ((y ^ x) & 0x3f)) & 0x3f;
-            let record = shots::shot_record(h, object, byte as u8).await;
-            h.write_u32(at(0x98), record);
+            let record = shots::shot_record(h, player.0, byte as u8).await;
+            h.set_field(s, Frame::SHOT_RECORD, record);
         }
     }
 
     // `104457`: the projectile loop, `jle` on the count word.
-    h.write_u32(at(0x88), 0);
+    h.set_field(s, Frame::MARKER_LOOP, 0);
     if count > 0 {
         loop {
-            let i = h.read_u32(at(0x88));
-            one_projectile(h, s, &mut r, weapon, barrel_arg, i).await;
-            let i = h.read_u32(at(0x88)).wrapping_add(1);
-            h.write_u32(at(0x88), i);
+            let i = h.field(s, Frame::MARKER_LOOP);
+            one_marker(h, s, &mut r, weapon, barrel_arg, i).await;
+            let i = h.field(s, Frame::MARKER_LOOP).wrapping_add(1);
+            h.set_field(s, Frame::MARKER_LOOP, i);
             // `cmp cx, dx; jl`: the low words, signed.
-            if (i as u16 as i16) >= (h.read_u32(at(0x68)) as u16 as i16) {
+            if (i as u16 as i16) >= (h.field(s, Frame::MARKER_COUNT) as u16 as i16) {
                 break;
             }
         }
     }
 
-    // `10556a`: the shot's notice, when the flag byte `+11` is set.
-    if h.read_u8(at(0x11)) != 0 {
+    // `10556a`: the shot's notice.
+    if h.field(s, Frame::NOTIFY) != 0 {
         // After the four pops: `esp = frame + 0x10`, then four pushes.
-        let node = sext16(h.read_u32(at(0x9c)));
-        let object = h.read_u32(at(0x94));
-        let barrel = h.read_u32(at(0xd8));
-        let c = GuestCall::new(call::SHOT_NOTICE).eax(weapon).args([barrel, object, node, at(0xf8)]);
+        let node = sext16(h.field(s, Frame::NOTICE_NODE));
+        let object = h.field(s, Frame::NOTICE_OBJECT);
+        let barrel = h.field(s, Frame::BARREL);
+        let point = Frame::NOTICE_POINT.at(s);
+        let c = GuestCall::new(call::SHOT_NOTICE).eax(weapon).args([barrel, object, node, point]);
         h.call("barrel fire notice a7d50", c).await;
     }
 }
 
 /// `1043bd..`: the mean of the markers' points, from the vector at
-/// `[468788]`, into `+78`, `+7c` and `+80`.
+/// [`call::MEAN_START`], into [`Frame::MEAN`].
 fn mean_position<H: Callout>(h: &mut H, s: u32, count: i32) {
-    let at = |n: u32| s.wrapping_add(n);
     let start = h.read_u32(call::MEAN_START);
-    let (mut x, mut y, mut z) = (h.read_u32(start), h.read_u32(start.wrapping_add(4)), h.read_u32(start.wrapping_add(8)));
-    h.write_u32(at(0x78), x);
-    h.write_u32(at(0x7c), y);
-    h.write_u32(at(0x80), z);
+    let [x, y, z] = h.field::<[u32; 3]>(start, Off::new(0));
+    h.set_field(s, words(Frame::MEAN), [x, y, z]);
     let (mut sx, mut sy, mut sz) = (f32::from_bits(x), f32::from_bits(y), f32::from_bits(z));
     if count > 0 {
         for i in 0..(count as u16 as u32) {
-            let p = at(0x308).wrapping_add(i.wrapping_mul(RECORD));
-            sx += h.f32_at(p);
-            sy += h.f32_at(p.wrapping_add(4));
-            sz += h.f32_at(p.wrapping_add(8));
+            let [px, py, pz] = h.field(marker(s, i.wrapping_mul(RECORD)), MarkerRecord::POINT);
+            sx += px;
+            sy += py;
+            sz += pz;
         }
     }
-    let inv = h.f32_at(ONE) / (count as f32);
-    x = (sx * inv).to_bits();
-    y = (sy * inv).to_bits();
-    z = (sz * inv).to_bits();
-    h.write_u32(at(0x78), x);
-    h.write_u32(at(0x7c), y);
-    h.write_u32(at(0x80), z);
+    let inv = h.f32_at(IMAGE_ONE) / (count as f32);
+    h.set_field(s, Frame::MEAN, [sx * inv, sy * inv, sz * inv]);
 }
 
-/// One projectile of the loop body, `104480..10554e`.
-async fn one_projectile<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_arg: u32, i: u32) -> bool {
-    let at = |n: u32| s.wrapping_add(n);
+/// One marker of the loop body, `104480..10554e`.
+async fn one_marker<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_arg: u32, i: u32) -> bool {
     if !aim::locate(h, s, r, weapon, barrel_arg, i).await {
         return false;
     }
-    let blk = h.read_u32(at(0x34));
-    // `10494d`: the aiming error, for the one projectile the seed picked.
-    if h.read_u8(blk.wrapping_add(4)) & 0x20 != 0 && h.read_u32(at(0x38)) == h.read_u32(at(0xa4)) {
+    let state = h.field(s, Frame::BARREL_STATE);
+    // `10494d`: the aiming error, for the one marker the seed picked.
+    if h.field(state, BarrelState::FLAGS) & ERROR_TO_PICK != 0
+        && h.field(s, Frame::MARKER_INDEX) == h.field(s, Frame::PICK)
+    {
         error::run(h, s, r);
     }
     spawn::run(h, s, r, weapon, barrel_arg).await;

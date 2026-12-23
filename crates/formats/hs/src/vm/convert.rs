@@ -80,23 +80,23 @@ pub fn classify(source: HsType, dest: HsType) -> Cast {
             Cast::Identity
         };
     }
+    use Cast::Pure;
     use PureCast::*;
-    let pure = |p| Cast::Pure(p);
-    match (dest.0, source.0) {
-        (4, 5..=61) => pure(Zero),
-        (5, 6) | (5, 8) => pure(BooleanFromDwordIsZero),
-        (5, 7) => pure(BooleanFromShortIsZero),
-        (5, 9) => pure(BooleanFromStringIsEmpty),
-        (6, 7) => pure(RealFromShort),
-        (6, 8) => pure(RealFromLong),
-        (6, 44..=49) => pure(RealFromEnumPlusOne),
-        (7, 6) => pure(ShortFromReal),
-        (7, 8) => pure(ShortFromLong),
-        (8, 6) => pure(LongFromReal),
-        (8, 7) => pure(LongFromShort),
-        (31, 50..=55) => Cast::ObjectListFromObject,
-        (31, 56..=61) => Cast::ObjectListFromName,
-        (31, 19) => Cast::ObjectListFromAi,
+    match (dest, source) {
+        (HsType::VOID, _) if (HsType::BOOLEAN.0..HsType::COUNT).contains(&source.0) => Pure(Zero),
+        (HsType::BOOLEAN, HsType::REAL | HsType::LONG) => Pure(BooleanFromDwordIsZero),
+        (HsType::BOOLEAN, HsType::SHORT) => Pure(BooleanFromShortIsZero),
+        (HsType::BOOLEAN, HsType::STRING) => Pure(BooleanFromStringIsEmpty),
+        (HsType::REAL, HsType::SHORT) => Pure(RealFromShort),
+        (HsType::REAL, HsType::LONG) => Pure(RealFromLong),
+        (HsType::REAL, _) if source.is_enum() => Pure(RealFromEnumPlusOne),
+        (HsType::SHORT, HsType::REAL) => Pure(ShortFromReal),
+        (HsType::SHORT, HsType::LONG) => Pure(ShortFromLong),
+        (HsType::LONG, HsType::REAL) => Pure(LongFromReal),
+        (HsType::LONG, HsType::SHORT) => Pure(LongFromShort),
+        (HsType::OBJECT_LIST, _) if source.is_object() => Cast::ObjectListFromObject,
+        (HsType::OBJECT_LIST, _) if source.is_object_name() => Cast::ObjectListFromName,
+        (HsType::OBJECT_LIST, HsType::AI) => Cast::ObjectListFromAi,
         _ => Cast::Invalid,
     }
 }

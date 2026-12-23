@@ -9,16 +9,34 @@
 use x87::abi::arith_op;
 
 use crate::damage::guest::{GuestMem, ONE, SMALL};
+use crate::fields::Fields;
 use crate::projectile_hit::fpu::Fpu;
 use crate::xmm::Xmm;
+
+guest_layout::layout! {
+    /// The pair of floats [`normalise2`] scales.
+    pub struct Pair: 8 {
+        X x @ 0x0: f32,
+        Y y @ 0x4: f32,
+    }
+}
+
+guest_layout::layout! {
+    /// The vector [`clamp_length`] shortens.
+    pub struct Vector: 12 {
+        X x @ 0x0: f32,
+        Y y @ 0x4: f32,
+        Z z @ 0x8: f32,
+    }
+}
 
 /// `2b400 (eax: &[f32; 2])`: scales the pair to unit length unless its
 /// length is `1e-4` or less. `xmm0..xmm2` are clobbered only on the
 /// scaling path.
 pub fn normalise2<H: GuestMem + ?Sized>(h: &mut H, x: &mut Xmm, at: u32) {
     let mut f = Fpu::new();
-    f.ld(h.read_u32(at.wrapping_add(4)));
-    f.ld(h.read_u32(at));
+    f.ld(h.field(at, Pair::Y).to_bits());
+    f.ld(h.field(at, Pair::X).to_bits());
     f.ld_st(0);
     f.op_st(arith_op::MUL, 0, 1);
     f.ld_st(2);
@@ -37,21 +55,21 @@ pub fn normalise2<H: GuestMem + ?Sized>(h: &mut H, x: &mut Xmm, at: u32) {
     }
     x.r[1] = h.f32_at(ONE);
     x.r[0] = length;
-    x.r[2] = h.f32_at(at);
+    x.r[2] = h.field(at, Pair::X);
     x.div(1, x.r[0]);
     x.mul(2, x.r[1]);
-    x.mul(1, h.f32_at(at.wrapping_add(4)));
-    h.put_f32(at, x.r[2]);
-    h.put_f32(at.wrapping_add(4), x.r[1]);
+    x.mul(1, h.field(at, Pair::Y));
+    h.set_field(at, Pair::X, x.r[2]);
+    h.set_field(at, Pair::Y, x.r[1]);
 }
 
 /// `a75d0 (eax: &[f32; 3], limit: stack 0)`: scales the vector down to
 /// `limit` when its squared length is above `limit * limit`, answering
 /// yes when it did. `xmm0..xmm3` are clobbered.
 pub fn clamp_length<H: GuestMem + ?Sized>(h: &mut H, x: &mut Xmm, at: u32, limit: f32) -> bool {
-    x.r[2] = h.f32_at(at.wrapping_add(4));
-    x.r[1] = h.f32_at(at.wrapping_add(8));
-    x.r[0] = h.f32_at(at);
+    x.r[2] = h.field(at, Vector::Y);
+    x.r[1] = h.field(at, Vector::Z);
+    x.r[0] = h.field(at, Vector::X);
     x.r[3] = x.r[2];
     x.mul(3, x.r[2]);
     x.mul(0, x.r[0]);
@@ -72,12 +90,12 @@ pub fn clamp_length<H: GuestMem + ?Sized>(h: &mut H, x: &mut Xmm, at: u32, limit
     f.sqrt();
     f.op_mem(arith_op::DIVR, limit.to_bits());
     f.ld_st(0);
-    f.op_mem(arith_op::MUL, h.read_u32(at));
-    h.write_u32(at, f.store(true));
+    f.op_mem(arith_op::MUL, h.field(at, Vector::X).to_bits());
+    h.set_field(at, Vector::X, f32::from_bits(f.store(true)));
     f.ld_st(0);
-    f.op_mem(arith_op::MUL, h.read_u32(at.wrapping_add(4)));
-    h.write_u32(at.wrapping_add(4), f.store(true));
-    f.op_mem(arith_op::MUL, h.read_u32(at.wrapping_add(8)));
-    h.write_u32(at.wrapping_add(8), f.store(true));
+    f.op_mem(arith_op::MUL, h.field(at, Vector::Y).to_bits());
+    h.set_field(at, Vector::Y, f32::from_bits(f.store(true)));
+    f.op_mem(arith_op::MUL, h.field(at, Vector::Z).to_bits());
+    h.set_field(at, Vector::Z, f32::from_bits(f.store(true)));
     true
 }

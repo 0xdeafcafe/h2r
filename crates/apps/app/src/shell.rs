@@ -817,6 +817,8 @@ impl Shell {
             in_menu.push(debug_menu::Line {
                 text: n.text.clone(),
                 tone: menu_overlay::notice_tone(n.kind),
+                row: None,
+                look: None,
             });
         }
         if let Some(editor) = &self.config.editor_link
@@ -828,6 +830,8 @@ impl Shell {
                 in_menu.push(debug_menu::Line {
                     text: plate.lines().collect::<Vec<_>>().join("\n"),
                     tone: menu_overlay::notice_tone(plate.tone),
+                    row: None,
+                    look: None,
                 });
             } else if let Some(at) = renderer.draw(
                 &g.ctx.device,

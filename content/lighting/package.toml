@@ -2,7 +2,7 @@
 format = 1
 id = "lighting"
 name = "Lighting"
-description = "The recipe our own lightmap bake runs on every map's BSPs, drawn when the Graphics row Lightmaps is Rebaked."
+description = "The offline lightmap recipe for custom maps."
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
@@ -13,7 +13,7 @@ notes = "The default recipe (docs/engine/native-render/lighting/gpu-lightmaps.md
 # Each file is a recipe (level_packs::lightmap_recipe::RecipeDoc). The bundles a
 # recipe bakes stay on the machine that baked them.
 
-# Every map: 2x at Final, fitted to retail with the fill.
+# Custom maps use authored lights and 2x density at Final.
 [[item]]
 kind = "lightmap"
 source = "lightmaps/default.lightmap.yaml"

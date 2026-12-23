@@ -5,11 +5,12 @@
 
 use super::notice::{self, PROBE};
 use super::state::animation_block;
-use super::{BipedHost, NONE, core, part, post, set_core};
+use super::{BipedHost, NONE, core, object_definition, part, post, set_core};
 use crate::anim_channels::block;
 use crate::kinds::biped::{LATCH, tail};
 use crate::{BipedPart, ObjectCore};
 use guest_layout::Off;
+use sim_tags::generated::layout::Bipd;
 
 /// The animation the state 3 plays (`d000042`).
 pub const NAME_PLAY: u32 = 0x0d00_0042;
@@ -49,7 +50,7 @@ const STATE3_TIMER: Off<u32> = Off::new(0x3a0);
 /// byte `+9`.
 pub async fn state3_move<H: BipedHost>(host: &mut H, object: u32, record: u32, out: u32) -> bool {
     let at = animation_block(host, object);
-    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    let definition = object_definition::<Bipd>(host, object);
     let wake_bit = 1u32 << 29;
     let flags = |host: &H| core(host, object, ObjectCore::BODY_FLAGS);
 
@@ -117,7 +118,7 @@ pub async fn state3_move<H: BipedHost>(host: &mut H, object: u32, record: u32, o
     }
 
     if (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 == 0
-        && (host.read32(definition.wrapping_add(0x1f0)) >> 10) & 1 != 0
+        && (host.read32(definition.addr_of(Bipd::BIPD_FLAGS)) >> 10) & 1 != 0
         && part(host, object, BipedPart::TIMER_COUNTER) != 0
     {
         host.write32(record, NOTICE_NAME);

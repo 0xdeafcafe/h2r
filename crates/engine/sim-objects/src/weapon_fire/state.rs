@@ -20,8 +20,16 @@
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
-use super::{NONE, addr, body};
+use super::{NONE, callee};
 use crate::callout::Callout;
+use crate::fields::{Fields, kind_part};
+use crate::object_core::ObjectCore;
+use crate::weapon::part::WeaponPart;
+
+/// [`WeaponPart::FLAGS`] bit 0: the weapon is in a holder's hand.
+const HELD: u32 = 1;
+/// [`ObjectCore::ANIMATION_MANAGER`] when the weapon has no animation.
+const NO_ANIMATION: i16 = -1;
 
 /// The jump table at `105a50`: the animation selector of each state.
 pub const SELECTORS: [u32; 11] = [
@@ -47,10 +55,10 @@ const SOUND_BASE: u32 = 0x0700_0101;
 
 /// `1058b0`: whether the call got past the gate.
 pub async fn set_state<H: Callout>(h: &mut H, weapon: u32, state: u32, force: u8) -> bool {
-    h.call("weapon set state mark b7360", GuestCall::new(addr::MARK_CHANGED).eax(weapon)).await;
+    h.call("weapon set state mark b7360", GuestCall::new(callee::MARK_CHANGED).eax(weapon)).await;
     let b = h.body(Datum(weapon));
     if force == 0 {
-        let current = h.read_u32(b.wrapping_add(body::STATE)) as i32;
+        let current = h.field(kind_part(b), WeaponPart::STATE);
         if current != 0 {
             if !(0..=2).contains(&current) {
                 return false;
@@ -60,36 +68,36 @@ pub async fn set_state<H: Callout>(h: &mut H, weapon: u32, state: u32, force: u8
             }
         }
     }
-    if h.read_u16(b.wrapping_add(body::ANIMATION)) != 0xffff {
-        let animation = b.wrapping_add(h.read_u16(b.wrapping_add(body::ANIMATION)) as i16 as i32 as u32);
+    if h.field(b, ObjectCore::ANIMATION_MANAGER) != NO_ANIMATION {
+        let animation = b.wrapping_add(i32::from(h.field(b, ObjectCore::ANIMATION_MANAGER)) as u32);
         let selector = *SELECTORS
             .get(state as usize)
             .unwrap_or_else(|| panic!("weapon set state 1058b0: state {state:#x} is outside the jump table at 105a50"));
         let fourth = if selector == READY_SELECTOR { 0x96 } else { 0x82 };
-        let held = h.call("weapon set state held 101f20", GuestCall::new(addr::HELD_BY).eax(weapon)).await.eax;
+        let held = h.call("weapon set state held 101f20", GuestCall::new(callee::HELD_BY).eax(weapon)).await.eax;
         let mut sound = SOUND_PLAIN;
         if held != NONE {
-            let acts = h.call("weapon set state can act cd660", GuestCall::new(addr::UNIT_CAN_ACT).eax(held)).await.eax;
+            let acts = h.call("weapon set state can act cd660", GuestCall::new(callee::UNIT_CAN_ACT).eax(held)).await.eax;
             if acts & 0xff != 0 {
                 sound = SOUND_HELD;
             }
         }
-        let start = |sound: u32| GuestCall::new(addr::ANIMATION_START).eax(selector).ecx(animation).args([SOUND_BASE, sound, SOUND_PLAIN, fourth, 0x3f]);
+        let start = |sound: u32| GuestCall::new(callee::ANIMATION_START).eax(selector).ecx(animation).args([SOUND_BASE, sound, SOUND_PLAIN, fourth, 0x3f]);
         let started = h.call("weapon set state animation 1cd070", start(sound)).await.eax & 0xff != 0;
         if started {
-            h.write_u32(b.wrapping_add(body::STATE), state);
+            h.set_field(kind_part(b), WeaponPart::STATE, state as i32);
         } else if sound == SOUND_HELD {
             let again = h.call("weapon set state animation again 1cd070", start(SOUND_PLAIN)).await.eax & 0xff != 0;
             if again {
-                h.write_u32(b.wrapping_add(body::STATE), state);
+                h.set_field(kind_part(b), WeaponPart::STATE, state as i32);
             }
         }
     }
     let b = h.body(Datum(weapon));
-    if h.read_u8(b.wrapping_add(body::FLAGS)) & 1 != 0 {
-        let holder = h.read_u32(b.wrapping_add(body::HOLDER));
+    if h.field(kind_part(b), WeaponPart::FLAGS) & HELD != 0 {
+        let holder = h.field(kind_part(b), WeaponPart::HOLDER);
         if holder != NONE {
-            h.call("weapon set state notice c9d00", GuestCall::new(addr::HOLDER_NOTICE).args([holder, weapon, state])).await;
+            h.call("weapon set state notice c9d00", GuestCall::new(callee::HOLDER_NOTICE).args([holder, weapon, state])).await;
         }
     }
     true

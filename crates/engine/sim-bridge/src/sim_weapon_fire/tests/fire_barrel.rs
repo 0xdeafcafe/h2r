@@ -10,8 +10,8 @@ use super::*;
 use crate::lifted_diff::STACK;
 use sim_objects::damage::guest::{MODE_RECORD, ONE, SMALL, ZERO};
 use sim_objects::weapon_fire::barrel::{BUFFER, FRAME, call};
-use sim_objects::weapon_fire::eye::MARKER;
-use sim_objects::weapon_fire::spread::HALF;
+use sim_objects::weapon_fire::eye::callee::MARKER;
+use sim_objects::weapon_fire::spread::global::HALF;
 
 const MODES: u32 = 0x0062_5000;
 const BARRELS: u32 = 0x0062_5100;
@@ -100,7 +100,7 @@ pub(super) fn fire_world(error: bool, record_flags: u32, charged: bool) -> Write
 pub(super) fn fire_stubs() -> [Stub; 6] {
     [
             Stub::new(call::BARREL_EFFECT, 0, 0, 0x1234),
-            Stub::new(addr::HOLDER, 0, 0, WEAPON),
+            Stub::new(callee::HOLDER, 0, 0, WEAPON),
             Stub::new(MARKER, 3, 12, 1),
             Stub::new(call::PLACEMENT_INIT, 3, 12, 0),
             Stub::new(call::CONE, 2, 8, 0),

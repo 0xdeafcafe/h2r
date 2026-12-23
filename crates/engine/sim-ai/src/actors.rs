@@ -918,8 +918,7 @@ async fn behave(cx: &mut AiCx<'_>, actor: Handle) {
         NONE
     };
     if candidate != NONE {
-        let carrier = x::obj::fbaf40(cx, candidate).await;
-        let vehicle = if cx.obj(carrier).kind == 1 { carrier } else { candidate };
+        let vehicle = crate::top_tail::ai_get_root_vehicle(cx, candidate);
         put32(cx, actor, 0x26c, vehicle);
         if cx.obj(vehicle).field(foreign::VEHICLE_CARRIER) == unit {
             let definition = cx.obj(vehicle).field(foreign::OBJECT_DEFINITION);

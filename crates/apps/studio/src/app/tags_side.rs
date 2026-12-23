@@ -1,17 +1,8 @@
-//! What fills the Tags home beside the library tree (docs/apps/studio/editor-tags.md,
-//! "The side"). One of three views, by what the tree has selected:
-//!
-//! | The tree has | The side shows |
-//! |---|---|
-//! | nothing selected | a prompt to select a folder or a tag |
-//! | a folder (a click on it) | a **gallery** of that folder's tags |
-//! | a tag | the tag's own preview and fields, unchanged |
-//!
-//! This module is the state and the rules, with no window in it: the view
-//! choice ([`TagsSide`]), the levels last opened ([`RecentLevels`], kept
-//! under the data root) and the gallery's thumbnails ([`ThumbCache`], drawn
-//! by a worker thread and kept in memory and under the cache dir). The
-//! drawing is `ui/tags_side.rs`; `tags.side` (`api/tags_side.rs`) reads it.
+//! Tag sidebar selection and Home’s recent levels (docs/apps/studio/editor-tags.md,
+//! "The side"). The library tree in `ui/library.rs` expands or folds folders.
+//! `tags.side` (`api/tags_side.rs`) reports the selection ([`TagsSide`]),
+//! the folder’s tags and cached picture states ([`ThumbCache`]), and the
+//! levels last opened ([`RecentLevels`]).
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

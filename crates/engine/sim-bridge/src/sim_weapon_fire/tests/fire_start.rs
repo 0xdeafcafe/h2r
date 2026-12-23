@@ -8,10 +8,10 @@
 use super::*;
 use crate::lifted_diff::STACK;
 use sim_objects::damage::guest::{ONE, ZERO};
-use sim_objects::weapon_fire::addr;
-use sim_objects::weapon_fire::detach::{CLOCK as DETACH_CLOCK, DRAW_SCALE, RNG};
-use sim_objects::weapon_fire::ready::*;
-use sim_objects::weapon_fire::start::*;
+use sim_objects::weapon_fire::callee;
+use sim_objects::weapon_fire::detach::global::{CLOCK as DETACH_CLOCK, DRAW_SCALE, RNG};
+use sim_objects::weapon_fire::ready::{callee::*, global::*};
+use sim_objects::weapon_fire::start::callee::*;
 
 const CELL: u32 = 0x0062_b000;
 const CLOCK_REC: u32 = 0x0062_b100;
@@ -50,22 +50,22 @@ fn ready_matches() {
                             put16(&mut w, body(1) + 0x256, word);
                             put(&mut w, body(1) + 0x254, 0x1357);
                             put(&mut w, body(1) + 0x258, fl(1.5));
-                            put(&mut w, READY_SCALE_IN, fl(2.0));
-                            put(&mut w, READY_SCALE_OUT, fl(0.25));
-                            let find = Stub { effect: Some((a + 0x68, action)), ..Stub::new(READY_FIND_GRAPH, 1, 4, found) };
+                            put(&mut w, SCALE_IN, fl(2.0));
+                            put(&mut w, SCALE_OUT, fl(0.25));
+                            let find = Stub { effect: Some((a + 0x68, action)), ..Stub::new(FIND_GRAPH, 1, 4, found) };
                             let run = Stub {
                                 effect: Some((b + 0x10, u32::from(flags) << 8)),
                                 second: Some((b + 0x1c, fl(6.0))),
-                                ..Stub::new(READY_RUN, 2, 8, 0)
+                                ..Stub::new(RUN, 2, 8, 0)
                             };
                             let stubs = [
-                                Stub::new(READY_INIT_A, 0, 0, a),
+                                Stub::new(INIT_A, 0, 0, a),
                                 find,
-                                Stub::new(READY_INIT_B, 0, 0, 0),
-                                Stub::new(READY_FIND_ACTION, 5, 20, action_ok),
-                                Stub::new(READY_SET_RATE, 1, 4, 0),
+                                Stub::new(INIT_B, 0, 0, 0),
+                                Stub::new(FIND_ACTION, 5, 20, action_ok),
+                                Stub::new(SET_RATE, 1, 4, 0),
                                 run,
-                                Stub::new(READY_RELEASE_A, 0, 0, 0),
+                                Stub::new(RELEASE_A, 0, 0, 0),
                             ];
                             let case = Case {
                                 point: points::WEAPON_READY.base,
@@ -106,7 +106,7 @@ fn detached_matches() {
                     put(&mut w, body(1) + 0xc4, 0x1111_1111);
                     put(&mut w, body(1) + 0xc8, 0x2222_2222);
                     put16(&mut w, body(1) + 0xc2, 0x3333);
-                    let stubs = [Stub::new(addr::EFFECT_SPAWN, 4, 16, 0x99)];
+                    let stubs = [Stub::new(callee::EFFECT_SPAWN, 4, 16, 0x99)];
                     let case = Case {
                         point: points::WEAPON_DETACHED.base,
                         writes: &w,
@@ -177,12 +177,12 @@ fn start_matches() {
         put8(&mut w, body(2) + 0x10a, r.pick(&[0u8, 4]));
         let deferred = r.pick(&[0u32, 1, 0x100]);
         let stubs = [
-            Stub::new(START_MODE_GATE, 0, 0, r.pick(&[0u32, 1])),
-            Stub { xmm0: fl(r.pick(&[0.0f32, 1.0])), ..Stub::new(START_IMPORT_FRACTION, 0, 0, 0) },
-            Stub::new(addr::WORLD_POSITION, 0, 0, VECTOR),
-            Stub::new(START_LOCATION_TEST, 1, 4, r.pick(&[0u32, 1])),
-            Stub::new(START_FEEDBACK, 1, 4, 0),
-            Stub::new(START_SLOT, 2, 8, 0),
+            Stub::new(MODE_GATE, 0, 0, r.pick(&[0u32, 1])),
+            Stub { xmm0: fl(r.pick(&[0.0f32, 1.0])), ..Stub::new(IMPORT_FRACTION, 0, 0, 0) },
+            Stub::new(callee::WORLD_POSITION, 0, 0, VECTOR),
+            Stub::new(LOCATION_TEST, 1, 4, r.pick(&[0u32, 1])),
+            Stub::new(FEEDBACK, 1, 4, 0),
+            Stub::new(SLOT, 2, 8, 0),
         ];
         let case = Case {
             point: points::WEAPON_START.base,

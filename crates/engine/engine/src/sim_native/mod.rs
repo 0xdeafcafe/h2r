@@ -10,6 +10,7 @@ pub mod graph;
 mod lanes;
 pub mod marker;
 pub mod mopp_query;
+#[cfg(feature = "differential")]
 pub mod object;
 pub mod object_base;
 pub(crate) mod plan;
@@ -153,8 +154,10 @@ fn low(reg: u32, value: u8) -> u32 {
 fn object_slot(handle: u32) -> u32 {
     (handle & 0xffff) * 12
 }
-fn tag_data(g: &impl Memory, table: u32, handle: u32) -> std::result::Result<u32, GuestFault> {
-    g.u32(at(table, (handle & 0xffff) * 16 + 8))
+/// Use the table the caller loaded. The original slot lookup ignores the
+/// salt and reads only the pointer, even for an all-ones handle.
+fn tag_view<V: guest_layout::View>(g: &impl Memory, table: u32, handle: u32) -> std::result::Result<V, GuestFault> {
+    g.u32(guest_layout::tags::entry_layout::data_field(table, handle)).map(V::at)
 }
 
 fn test_byte(c: &mut CpuAbi, v: u8) {

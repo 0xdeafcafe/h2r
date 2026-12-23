@@ -4,6 +4,8 @@
 //! the typed kernels of the import dispatcher, the export evaluator and
 //! change colours ([`values`]).
 
+use sim_tags::generated::layout::{Obje, ObjeFunctions};
+
 pub mod curve;
 pub mod evaluator;
 pub mod native;
@@ -20,7 +22,7 @@ pub struct ExportCursor {
 impl ExportCursor {
     pub fn advance(&mut self) {
         self.index = self.index.wrapping_add(1);
-        self.offset = self.offset.wrapping_add(0x20);
+        self.offset = self.offset.wrapping_add(ObjeFunctions::SIZE);
     }
 
     /// Search from a record already admitted by the caller's count check.
@@ -33,16 +35,16 @@ impl ExportCursor {
         name_slot: u32,
         mut read: impl FnMut(u32) -> Result<u32, E>,
     ) -> Result<ExportStop, E> {
-        let base = read(definition.wrapping_add(0x68))?;
+        let base = read(Obje::FUNCTIONS.at(definition))?;
         let mut record = base.wrapping_add(self.offset);
-        let mut name = read(record.wrapping_add(8))?;
+        let mut name = read(ObjeFunctions::OUTPUT.at(record))?;
         let wanted = read(name_slot)?;
         if name == wanted {
             return Ok(ExportStop::Evaluate { record, name });
         }
         // At entry the caller spills its body pointer after its initial
         // count check. Read the count here, after that store and the name.
-        let count = read(definition.wrapping_add(0x64))? as i32;
+        let count = read(Obje::FUNCTIONS_COUNT.at(definition))? as i32;
         loop {
             self.advance();
             if self.index as i32 >= count {
@@ -52,7 +54,7 @@ impl ExportCursor {
                 });
             }
             record = base.wrapping_add(self.offset);
-            name = read(record.wrapping_add(8))?;
+            name = read(ObjeFunctions::OUTPUT.at(record))?;
             if name == wanted {
                 return Ok(ExportStop::Evaluate { record, name });
             }

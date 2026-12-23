@@ -16,10 +16,10 @@
 //! | `0x000d31c0` | [`normal`] | `0x30`, an 11-11-10 packed normal |
 //! | `0x000d33a0` | [`vertex_colour`] | `0x2e` an A8R8G8B8 word, or `0x2f` three bytes |
 //! | `0x000d35a0`, `0x000d3630` | [`instance_stream`], [`instance_colour`] | the instance's vertex buffer, stream record 1 |
+use crate::sim_lightmap::hit::Hit;
 use super::{BSP, Run, Source, at, blend, f, unpack};
 use runtime::GuestFault;
 
-const NONE: u32 = u32::MAX;
 /// `[0x0045dc0c]`, `[0x0045dbc0]`, `[0x0045dc50]` (1/65535): a packed
 /// coordinate `s` is `(s * 2 + 1) / 65535`.
 const TWO: f32 = 2.0;
@@ -45,20 +45,19 @@ fn packed(s: i32) -> f32 {
 /// [`Source::section`]. An instance hit names its definition's block
 /// (`[bsp+0x13c] + def * 0xc8 + 0x28`), a cluster hit its cluster's
 /// (`[bsp+0xa0] + cluster * 0xb0 + 0x28`); an object hit none.
-pub(super) fn block<S: Source>(r: &Run<S>, hit: u32) -> Result<Option<u32>, GuestFault> {
+pub(super) fn block<S: Source>(r: &Run<S>, hit: &Hit) -> Result<Option<u32>, GuestFault> {
     let bsp = r.u32(BSP)?;
-    let instance = r.u32(at(hit, 4))?;
-    if instance != NONE {
+    if let Some(instance) = hit.instance {
         let instances = r.u32(at(bsp, 0x144))?;
         let def = r.i16(at(at(instances, instance.wrapping_mul(0x58)), 0x34))? as u32;
         let info = at(at(r.u32(at(bsp, 0x13c))?, def.wrapping_mul(0xc8)), 0x28);
         return r.src.section(info);
     }
     // 0x000d1dc2.
-    if r.u32(at(hit, 8))? != NONE {
+    if !hit.on_structure() {
         return Ok(None);
     }
-    let info = at(at(r.u32(at(bsp, 0xa0))?, r.u32(hit)?.wrapping_mul(0xb0)), 0x28);
+    let info = at(at(r.u32(at(bsp, 0xa0))?, hit.cluster.wrapping_mul(0xb0)), 0x28);
     // 0x0016e290 asks again with flags 0 when [0x004e6494] is set; the
     // store's answer is the same either way.
     r.src.section(info)

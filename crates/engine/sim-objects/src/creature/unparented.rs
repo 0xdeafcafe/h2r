@@ -27,7 +27,7 @@
 
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use super::{CreatureHost, NONE, at, float};
+use super::{Crea, CreatureHost, NONE, at, float};
 
 /// Bytes the frame lies under the entry `esp`.
 pub const FRAME: u32 = 0x7c;
@@ -71,16 +71,17 @@ pub async fn unparented<H: CreatureHost>(h: &mut H, entry: u32, object: u32) -> 
 async fn run<H: CreatureHost>(h: &mut H, p: u32, object: u32) -> u32 {
     let s = |k: u32| at(p, k);
     let body = h.body(object);
-    let definition = h.tag_data(h.read32(body));
-    if (h.read32(at(definition, 0xd4)) >> 4) & 1 != 0 {
-        let args = [at(definition, 0x13c), at(body, 0x148), AI_FRAME_SCALE, at(body, 0x178)];
+    let definition = h.definition(body);
+    if (h.read32(definition.addr_of(Crea::PHYSICS_FLAGS)) >> 4) & 1 != 0 {
+        let args = [definition.addr_of(Crea::BANK_ANGLE), at(body, 0x148), AI_FRAME_SCALE, at(body, 0x178)];
         return h.ai_frame(object, at(body, 0x154), args).await;
     }
 
     // The rates.
-    let (mut a, mut b) = (float(h, at(definition, 0xc4)), float(h, at(definition, 0xc8)));
+    let mut a = float(h, definition.addr_of(Crea::TURNING_VELOCITY_MAXIMUM));
+    let mut b = float(h, definition.addr_of(Crea::TURNING_ACCELERATION_MAXIMUM));
     if h.read8(at(body, 0x146)) == 1 {
-        let scale = float(h, at(definition, 0xcc));
+        let scale = float(h, definition.addr_of(Crea::CASUAL_TURNING_MODIFIER));
         #[expect(clippy::assign_op_pattern, reason = "Retail multiplies scale first; preserve floating-point operand and NaN payload order.")]
         {
             a = scale * a;

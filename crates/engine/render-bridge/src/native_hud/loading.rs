@@ -17,6 +17,7 @@ use frame_scene::{
     Sampler,
 };
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_tags::generated::layout::{Bitm, BitmImages};
 pub use crate::loading_share::{CLOCK, DURATION, Inputs, PROGRESS, START, clock, inputs, progress, share};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use timeline::native::Ui;
@@ -30,7 +31,7 @@ pub const SCREEN: u32 = 0x0048_5a80;
 /// A pointer to the colour block; the tint is its floats at `+4`.
 pub const TINT: u32 = 0x0046_86cc;
 /// The bitmap datum table: 16-byte entries, the tag data at `+8`.
-pub const BITMAPS: u32 = 0x004e_3b44;
+pub use guest_layout::tags::TAG_ENTRIES_GLOBAL as BITMAPS;
 /// The six words `0x00028950` zeroes at the end.
 pub const STATE_WORDS: [u32; 6] =
     [0x0046_70cc, 0x0046_70d0, 0x0046_70d4, 0x0046_70d8, 0x0046_70dc, 0x0046_70e0];
@@ -567,18 +568,21 @@ fn art(mem: &dyn GuestMemory, handle: u32) -> Result<Option<Art>, MemFault> {
     if table == 0 {
         return Ok(None);
     }
-    let entry = table.wrapping_add((handle & 0xffff) << 4);
-    let data = mem.u32(entry.wrapping_add(8))?;
+    let data = mem.u32(guest_layout::tags::entry_layout::data_field(table, handle))?;
     if data == 0 {
         return Ok(None);
     }
-    let count = mem.i32(data + 0x44)?;
-    let base = mem.u32(data + 0x48)?;
+    let bitmap = Bitm::at(data);
+    let count = mem.i32(bitmap.addr_of(Bitm::IMAGES_COUNT))?;
+    let base = mem.u32(bitmap.addr_of(Bitm::IMAGES))?;
     let mut images = Vec::new();
     if base != 0 {
         for n in 0..count.clamp(0, 16) as u32 {
-            let at = base + n * 0x74;
-            images.push([f32::from(mem.u16(at + 4)? as i16), f32::from(mem.u16(at + 6)? as i16)]);
+            let image = BitmImages::at(base.wrapping_add(n * BitmImages::SIZE));
+            images.push([
+                f32::from(mem.u16(image.addr_of(BitmImages::WIDTH))? as i16),
+                f32::from(mem.u16(image.addr_of(BitmImages::HEIGHT))? as i16),
+            ]);
         }
     }
     Ok((!images.is_empty()).then_some(Art { tag: handle, images }))

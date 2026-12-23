@@ -23,6 +23,12 @@
 //!    its 4 is the distributed server and its 5 the client (the setup's jump
 //!    table at `0x68da8`; 2 and 3 are the synchronous pair in both).
 //!
+//!    [`Reach::Command`] cheats (a one-shot that makes, gives or moves
+//!    objects on this machine) are refused wherever [`Reach::Simulation`]
+//!    ones are, and also on a networked game's host (world mode 4): nothing
+//!    here replicates what they do to the guests, so the guests' simulations
+//!    would not follow the host's.
+//!
 //!    [`Reach::Local`] cheats (what this machine draws) are refused only
 //!    by 1, 2 and lockstep.
 
@@ -36,8 +42,23 @@ pub enum Reach {
     Simulation,
     /// Game time itself.
     Clock,
+    /// A one-shot that makes, gives or moves objects on this machine, which
+    /// nothing here replicates to a networked game's guests.
+    Command,
     /// Only what this machine draws.
     Local,
+}
+
+impl Reach {
+    /// The reach as `cheat.list` names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Reach::Simulation => "simulation",
+            Reach::Clock => "clock",
+            Reach::Command => "command",
+            Reach::Local => "local",
+        }
+    }
 }
 
 /// Live as the cheats see it.
@@ -72,6 +93,7 @@ pub struct Refusals {
     pub all: Option<String>,
     pub simulation: Option<String>,
     pub clock: Option<String>,
+    pub command: Option<String>,
 }
 
 impl Refusals {
@@ -81,7 +103,8 @@ impl Refusals {
         Refusals {
             all: Some(why.clone()),
             simulation: Some(why.clone()),
-            clock: Some(why),
+            clock: Some(why.clone()),
+            command: Some(why),
         }
     }
 
@@ -91,12 +114,16 @@ impl Refusals {
             Reach::Local => self.all.as_deref(),
             Reach::Simulation => self.simulation.as_deref(),
             Reach::Clock => self.clock.as_deref(),
+            Reach::Command => self.command.as_deref(),
         }
     }
 
     /// None refused.
     pub fn none(&self) -> bool {
-        self.all.is_none() && self.simulation.is_none() && self.clock.is_none()
+        self.all.is_none()
+            && self.simulation.is_none()
+            && self.clock.is_none()
+            && self.command.is_none()
     }
 }
 
@@ -104,6 +131,8 @@ pub const LOCKSTEP: &str =
     "a lockstep run (H2_LOCKSTEP or input record/replay) compares deterministic runs";
 pub const CO_OP: &str =
     "a co-op session: only this machine would cheat, and the players would desync";
+pub const HOST_COMMAND: &str =
+    "a networked game: nothing here replicates this command to the guests";
 pub const GUEST: &str = "a guest in a networked game: the host's simulation decides";
 pub const HOST_CLOCK: &str =
     "a networked game: the guests' clocks would not follow the host's speed";
@@ -126,16 +155,19 @@ pub fn refusals(s: &Session) -> Refusals {
             all: None,
             simulation: Some(CO_OP.into()),
             clock: Some(CO_OP.into()),
+            command: Some(CO_OP.into()),
         },
         Some(5) => Refusals {
             all: None,
             simulation: Some(GUEST.into()),
             clock: Some(GUEST.into()),
+            command: Some(GUEST.into()),
         },
         Some(4) => Refusals {
             all: None,
             simulation: None,
             clock: Some(HOST_CLOCK.into()),
+            command: Some(HOST_COMMAND.into()),
         },
         _ => Refusals::default(),
     }
@@ -250,6 +282,20 @@ mod tests {
     }
 
     #[test]
+    fn a_command_is_refused_wherever_a_simulation_cheat_is() {
+        for mode in [None, Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)] {
+            let r = refusals(&Session { sim_mode: mode, ..Session::default() });
+            if r.of(Reach::Simulation).is_some() {
+                assert!(r.of(Reach::Command).is_some(), "{mode:?}");
+            }
+        }
+        assert!(refusals(&live(&["Chief"])).of(Reach::Command).is_some());
+        let off = refusals(&Session { sim_mode: Some(1), ..Session::default() });
+        assert_eq!(off.of(Reach::Command), None);
+        assert!(Refusals::every("x").of(Reach::Command).is_some());
+    }
+
+    #[test]
     fn a_networked_host_keeps_the_simulation_cheats_not_the_clock() {
         for l in [Live::Off, Live::SignedIn(vec!["afr".into()])] {
             let r = refusals(&Session {
@@ -260,6 +306,8 @@ mod tests {
             assert_eq!(r.of(Reach::Simulation), None);
             assert_eq!(r.of(Reach::Local), None);
             assert_eq!(r.of(Reach::Clock), Some(HOST_CLOCK));
+            // A command's effect is not replicated to the guests.
+            assert_eq!(r.of(Reach::Command), Some(HOST_COMMAND));
         }
         // Not afr on Live: refused as a host too.
         let mut s = live(&["Chief"]);

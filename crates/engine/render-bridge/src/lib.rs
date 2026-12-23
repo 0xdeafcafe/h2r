@@ -96,8 +96,6 @@ pub mod water_end;
 pub mod water_stats;
 #[cfg(feature = "native-render")]
 pub mod native_world;
-#[cfg(feature = "native-render")]
-pub mod native_world_layers;
 pub mod open_shader;
 pub mod cut;
 pub mod decal_pool;

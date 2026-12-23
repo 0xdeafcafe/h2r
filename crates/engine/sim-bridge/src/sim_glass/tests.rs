@@ -169,13 +169,15 @@ fn writes(s: &Scene, structure_header: u32) -> Writes {
     put(&mut w, TAG_INDEX_AT + 0x18, 6);
     putf(&mut w, PANE_DATA, 5.0);
     words(&mut w, PANE_DATA + 0x10, &[s.sound, 4, ENTRIES]);
-    let entry = |w: &mut Writes, i: u32, tag: u32, spacing: f32, count: u32| {
+    putf(&mut w, PANE_DATA + 0x1c, s.spacing);
+    // Keep the particle LOD widths distinct from the pane's spacing.
+    let entry = |w: &mut Writes, i: u32, tag: u32, fade: f32, count: u32| {
         put(w, ENTRIES + 0x38 * i + 4, tag);
-        putf(w, ENTRIES + 0x38 * i + 0x1c, spacing);
+        putf(w, ENTRIES + 0x38 * i + 0x1c, fade);
         put(w, ENTRIES + 0x38 * i + 0x30, count);
     };
     entry(&mut w, 0, NONE, 1.0, 1);
-    entry(&mut w, 1, PRT3_TAG, s.spacing, 1);
+    entry(&mut w, 1, PRT3_TAG, 0.75, 1);
     entry(&mut w, 2, OTHER_TAG, 1.0, 1);
     entry(&mut w, 3, PRTM_TAG, 1e-6, 2);
     words(&mut w, DAMAGE_DATA + 0x1c, &[f(2.0), f(0.5), f(1.5)]);
@@ -216,13 +218,17 @@ fn stubs() -> Vec<Stub> {
     vec![
     Stub { xmm0: 0x4040_0000, ..Stub::new(MATERIAL, 1, 4, DEFINITION) },
     Stub { xmm0: 0x4040_0000, ..Stub::new(DAMAGE_SCALE, 2, 8, 0) },
-    Stub::new(MESSAGE, 3, 12, 0),
-    Stub::new(NOTIFY, 0, 0, 0),
+    Stub { ecx_out: Some(0x1357_9bdf), ..Stub::new(MESSAGE, 3, 12, 0) },
+    Stub { check_live_in: true, ..Stub::new(NOTIFY, 0, 0, 0) },
     Stub::new(KEY_ROW, 0, 0, 0),
     Stub::new(VIRTUAL, 1, 4, 0),
     Stub::new(SYSTEM_NEW, 4, 16, 0xe007_0007),
     Stub::new(SYSTEM_PLACE, 1, 4, 0),
-    Stub { reads: &[(Pointee::Arg(1), 12), (Pointee::Arg(2), 12)], ..Stub::new(PARTICLE, 3, 12, 0) },
+    Stub {
+        check_live_in: true,
+        reads: &[(Pointee::Arg(1), 12), (Pointee::Arg(2), 12)],
+        ..Stub::new(PARTICLE, 3, 12, 0)
+    },
     // `pow` answers 0.37 whatever it takes.
     Stub { st_pops: 2, st0: Some(f80_from_f32(0.37)), ..Stub::new(POW, 0, 0, 0) },
     Stub::new(SOUND_PICK, 0, 0, 0x55),
@@ -258,6 +264,7 @@ fn a_forced_break_shatters_the_pane_as_retail_does() {
     case_of("structure, forced", &SCENE);
     case_of("structure, seed on the second triangle", &Scene { seed: 1, ..SCENE });
     case_of("structure, no falloff power, no sound", &Scene { exponent: 0.0, sound: NONE, ..SCENE });
+    case_of("structure, fallback spacing", &Scene { spacing: 1e-6, ..SCENE });
     case_of("structure, fine cells", &Scene { spacing: 0.3, ..SCENE });
     case_of("instance 1, placed", &Scene { instance: 1, ..SCENE });
 }
@@ -346,7 +353,7 @@ fn run_with(
             _ => Vec::new(),
         };
         seen.push((c.target, c.args.clone(), block));
-        Regs { eax: stub.eax, xmm0: u128::from(stub.xmm0), st0: stub.st0, ..Regs::default() }
+        Regs { eax: stub.eax, ecx: stub.ecx_out.unwrap_or_default(), xmm0: u128::from(stub.xmm0), st0: stub.st0, ..Regs::default() }
     });
     run.result.expect("the break returns");
     (seen, run.guest)

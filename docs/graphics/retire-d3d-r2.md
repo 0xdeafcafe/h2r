@@ -197,7 +197,8 @@ Not made, each a panic `unimplemented!("<kind>_material: <cause>")`
 | `state_unread` | both | the state arrays were not read at the draw's setup |
 | `kind`, `blend_mode`, `view_matrix` | contrail | a block type other than 1, a blend mode past the tables, option bit 5 |
 | `texture_unbound` | both | a bitmap with no images (an image not resident yet resolves, [`effect_material::resolve`]: the renderer decodes the bound image from the map) |
-| `vertex_builtin`, `vertex_not_vrtx`, `vertex_program_index` | both | a program not in a `vrtx` tag |
+| `vertex_builtin`, `vertex_not_vrtx`, `vertex_program_index` | both | a built-in shader, a wrong group or stale datum, or a program outside the signed `vrtx` block count |
+| `vertex_program_unread`, `vertex_program_size` | both | an unreadable or overflowing address, or a byte count outside 1 to 65,536 or inconsistent with the program header |
 | `no_setup` | both | no setup read for the draw |
 
 Not carried: the stipple pattern (`0x003f8cc0`) and the polygon offsets

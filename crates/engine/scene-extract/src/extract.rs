@@ -20,8 +20,7 @@ use crate::layout::object_nodes::{RECORD_KEY, texaccum_bound};
 use crate::layout::object_walk::Entry;
 use crate::layout::objects::{RECORD_MODEL, RecordOwner, item_key, read_object, record_owner, record_rows};
 use crate::layout::skip::{
-    CURRENT_LIST, ITEM_SIZE, MAX_ITEMS, RENDER_RECORD_SIZE, RENDER_RECORDS, STENCIL_OFF_FLAGS, is_structure_item,
-    structure_part,
+    CURRENT_LIST, GeometryItem, ITEM_SIZE, MAX_ITEMS, RENDER_RECORD_SIZE, RENDER_RECORDS, STENCIL_OFF_FLAGS, fog_bytes_set,
 };
 
 /// The view's camera: the render camera record, as the world and object
@@ -125,8 +124,7 @@ pub fn layer_clusters(mem: &dyn GuestRead, layer: u32) -> Option<Vec<u16>> {
         if mem.read_u32(item.checked_add(0x10)?)? & bit == 0 {
             continue;
         }
-        if is_structure_item(mem, item) == Some(true)
-            && let Some((Owner::Cluster(c), _)) = structure_part(mem, item)
+        if let Some((Owner::Cluster(c), _)) = GeometryItem::structure(mem, item).and_then(|g| g.structure_part(mem))
             && let Ok(c) = u16::try_from(c)
             && !out.contains(&c)
         {
@@ -153,14 +151,14 @@ pub fn layer_levels(mem: &dyn GuestRead, layer: u32) -> Option<Vec<frame_scene::
         if mem.read_u32(item.checked_add(0x10)?)? & bit == 0 {
             continue;
         }
-        if is_structure_item(mem, item) != Some(true) {
+        let Some(geometry) = GeometryItem::structure(mem, item) else {
             continue;
-        }
+        };
         let level = mem.read_u32(item.checked_add(0x14)?)?.to_le_bytes()[1];
         if level == 0 {
             continue;
         }
-        if let Some((owner, part)) = structure_part(mem, item) {
+        if let Some((owner, part)) = geometry.structure_part(mem) {
             out.push(frame_scene::StructureLevel { owner, part, level });
         }
     }
@@ -203,7 +201,7 @@ pub fn layer(mem: &dyn GuestRead, layer: u8, lighting: bool, builder: &mut Scene
     }
     builder.push_layer(LayerPass {
         layer,
-        stencil_off: mem.read_u32(STENCIL_OFF_FLAGS).is_some_and(|f| f & 0x00ff_ff00 != 0),
+        stencil_off: mem.read_u32(STENCIL_OFF_FLAGS).is_some_and(fog_bytes_set),
         texaccum: texaccum_bound(mem),
         items: 0..0,
         remainder: 0,

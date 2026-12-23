@@ -417,18 +417,22 @@ mod tests {
         for (i, v) in [0.0f32, 640.0, 0.0, 480.0].into_iter().enumerate() {
             f(&mut m, RECT + 4 * i as u32, v);
         }
-        m.set_u32(lg::TAG_TABLE, 0x0050_3000).unwrap();
-        m.set_u32(0x0050_3000 + (0x12 << 4) + 8, 0x0050_4000).unwrap();
-        m.set_u32(0x0050_4000 + lg::BITMAP_DATUM, 0xabcd_0001).unwrap();
+        use guest_layout::tags::{TAG_ENTRIES_GLOBAL, entry_layout};
+        use sim_tags::generated::layout::{Bitm, Fpch};
+        const ENTRIES: u32 = 0x0050_3000;
+        let patch = Fpch::at(0x0050_4000);
+        m.set_u32(TAG_ENTRIES_GLOBAL, ENTRIES).unwrap();
+        m.set_u32(entry_layout::data_field(ENTRIES, 0xe1a3_0012), patch.addr).unwrap();
+        m.set_u32(patch.addr_of(Fpch::BITMAP), 0xabcd_0001).unwrap();
         m.set_u32(RASTERIZER, 0x0050_5000).unwrap();
         m.set_u32(0x0050_5000 + RASTERIZER_BITMAP, 0xdcba_0002).unwrap();
         m.set_u32(0x0050_5000 + 0x64, u32::MAX).unwrap();
         // The bitmaps' images: the patch's (datum 1) sixteen, the
         // rasterizer's (datum 2) one.
         for (datum, data, records, count) in [(1u32, 0x0050_6000u32, PATCH_IMAGES, 16u32), (2, 0x0050_8000, RASTER_IMAGE, 1)] {
-            m.set_u32(0x0050_3000 + (datum << 4) + 8, data).unwrap();
-            m.set_u32(data + 0x44, count).unwrap();
-            m.set_u32(data + 0x48, records).unwrap();
+            m.set_u32(entry_layout::data_field(ENTRIES, datum), data).unwrap();
+            m.set_u32(Bitm::IMAGES_COUNT.at(data), count).unwrap();
+            m.set_u32(Bitm::IMAGES.at(data), records).unwrap();
         }
         edit_fog(|f| *f = Default::default());
         edit_fog(|f| f.branch = true);

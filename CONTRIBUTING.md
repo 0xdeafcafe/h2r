@@ -13,7 +13,7 @@ Tests that need the disc are marked `#[ignore]`. Downloaded tool data lives in
 `.tools/`, which is git-ignored too.
 
 Except for the presentation media listed below, do not commit game data or anything derived from it. That includes disc
-images, extracted files, XBE or map files, Ghidra projects and exports, and
+images, extracted files, XBE or map files, Zword stores and exports, Ghidra projects, and
 any output produced from them, even small snippets. If you are unsure whether
 something is derived from the disc, leave it out.
 

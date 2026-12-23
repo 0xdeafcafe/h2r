@@ -210,6 +210,26 @@ fn a_build_that_leaves_render_only_nodes_evaluates_them_and_ends_clean() {
 }
 
 #[test]
+fn the_node_calls_observe_model_edits_made_by_previous_calls() {
+    let nodes = NODES + 0x200;
+    let node = nodes + 2 * 0x60;
+    let mut g = render_only_pool();
+    g.put_u32(MODEL + 0xa4, 1 << 1);
+    let r = phase_as(g, Some(false), |c, m| {
+        if c.target == ANIMATE {
+            m.set_u32(MODEL + 0xa4, 1 << 2).unwrap();
+            m.set_u32(RENDER_MODEL + 0x4c, nodes).unwrap();
+        } else if c.target == points::OBJECT_POSE_MATRIX.base {
+            m.set_u16(node + 4, 1).unwrap();
+        }
+        Regs::default()
+    });
+    assert_eq!(r.calls.len(), 4);
+    assert_eq!(r.calls[2].esi, Some(node));
+    assert_eq!(r.calls[3].ecx, Some(body_at(0) + 0xe0 + 0x34));
+}
+
+#[test]
 fn a_biped_holding_its_pose_is_not_evaluated() {
     let mut g = render_only_pool();
     g.put_u8(body_at(0) + 0x34b, 1);
@@ -268,6 +288,17 @@ fn an_unset_overlay_clip_is_not_requested() {
     // Only the channel clip has an index.
     let g = unit(&[(0x30, 0xffff_0000), (0x34, 0xffff_0000), (0x5c, 0x0237_0000)]);
     assert_eq!(overlay_preloads(&g), vec![(GRAPH_DEFINITION, 0x0237_0000)]);
+}
+
+#[test]
+fn a_fault_on_the_last_clip_discards_the_whole_units_preloads() {
+    let mut g = unit(&[]);
+    // The first two clips fit in the body's page. The last lies in the next page.
+    let body = body_at(0);
+    g.put_u16(body + 0x33e, 0xfc0);
+    g.put_u32(body + 0xff0, 0x0154_ffff).put_u32(body + 0xff4, 0x02aa_0001);
+    assert!(g.u32(body + 0x101c).is_err());
+    assert!(overlay_preloads(&g).is_empty());
 }
 
 #[test]

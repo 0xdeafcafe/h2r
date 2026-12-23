@@ -1,7 +1,7 @@
 # Native world: the other layers and the BSP scene walk
 
 Status: Built. Part of [native-world.md](native-world.md) (stage 1b).
-Code: `crates/engine/native-render/src/{world_layers,world_layers_gpu,world_ranges,layer_items}.rs`, `crates/engine/render-bridge/src/{native_layers,cut}.rs`, `crates/engine/scene-extract/src/layout/world_layers.rs`. Counters: `render.stats` and `render.scene` ([agent-api.md](../../../extensions/agent/agent-api.md)).
+Code: `crates/engine/native-render/src/{layer_pass,layer_items}.rs`, `crates/engine/render-bridge/src/{native_layers,cut}.rs`, `crates/engine/scene-extract/src/layout/{world_layers,world_ranges}.rs`.
 
 The world's other layers draw natively, and the guest's BSP scene walk runs in Rust. Layers 1, 3, 5, 7, 8 and 20 and layer 2 draw from the scene's plan, and the guest builds no entry for them.
 
@@ -11,50 +11,16 @@ The world's other layers draw natively, and the guest's BSP scene walk runs in R
 | 7 | 3, after the object shadows (`ShadowsAndLayer7`) | `native_layers` |
 | 2 | 6 (`Layer2`), with its stencil bracket and non-standard handlers | `native_layers` |
 
-## What the scene cannot draw keeps its guest draw
+## Layer ownership
 
-The world layers are cut per layer (`render_bridge::cut::LAYER_CUTS`), because the layer draw `0x00044550` serves every layer and no whole-function hook applies. Each draws from the scene in the slot the traced order gives it (`native_render::layer_items::world_slot`).
-
-The observer before the layer draw clears the layer's bit on each item the native pass draws (`layer_pass::clear_layer_items`, with its order rule). An item the pass does not draw keeps its bit and its guest draw, and is counted by layer, kind and cause. No item is dropped: a refused wall, crate or Elite still draws.
-
-| Counter | Counts |
-|---|---|
-| `scene_kept_<site><layer>_<kind>_<cause>` | an item left to its guest draw. `site` is empty for the scene, `alt` for the alternate view. `kind` is `world`, `object` or `unreadable`. Layers 6 and 16 count the same way (`native_fog::count_late_kept`) |
-| `layer_plan_<layer>_refused_*` | the plan's per-layer causes, summed |
-
-Read after the host's clear (`layer_items::held_items`, `native_layers::count_kept`). The cause is the one the host names for the item's slot (`native_layers::Left`), else the one it names for the whole layer, else:
-
-| Cause | Meaning |
-|---|---|
-| `record` | the item's render record does not read |
-| `remainder` | extraction left the item out of the layer's scene |
-| `list` | the list does not read (one count) |
-| `unread` | the layer's view does not extract (no camera) |
-| `caller` | a layer 2, 6, 16 or 17 draw from a caller no stage takes (`native_layers::CALLER_CAUSE`) |
-| `unnamed` | the host stopped without a cause: a gap to name |
-
-Host causes by stage:
-
-| Stage | Causes |
-|---|---|
-| Layer 3 (`native_world_glue::Glue::ask`) | `world_pending`, `device`, `viewport`, `w_buffer`, `palettes`, `stencil`, `stencil_plan`, `target`, `gpu_busy`, `gpu_pending`, `selection`, `texaccum`, `animation`, `warming`, `masks`, `reservation`, `view`, `part` (outside the drawn set) |
-| Layers 6 and 16 (`native_{water,fog}_glue::Glue::ask`) | per slot, the walk's `build`, `handler`, `record`, `object`, `subparts`, `material`, `order` (`fog::LateRefusals::kept`); per view, `unloaded`, `no_parts`, `device`, `stencil_view`, `palette_view`, `target_view`, `fog_words_view`, `planar_inputs_view`, `gate`, `list`, `pipeline`, `scene`, `reservation`; from the hook, `gate`, `object` (a list with object items only), `host` |
-| Sky strips (`native_residual_glue`, `IndexedPass::for_sky`) | extraction's `site`, `geometry`, `material`, `transform`; `view`, `range`; the plan's material, `unloaded`, `shader`, `layer`, `pass`, `animation`; `topology`, `index_range`, `stencil`, `program`, `texture`, `transform`, `decompression`, `constants`, `candidate`; `device` (the strip never reached the admission) |
-| Layers 1, 2, 5, 7, 8, 17, 20 (`native_layers_glue::Glue`, `frame_layer`) | the plan's refusals by name, the object causes (`object_*`), `world_pending`, `program`, `palettes`, `state`, `warming`, `stencil`, `device`, `viewport`, `set`, `order`, `masks`, `reservation`, `world_changed` |
-
-Object items plan without the world: a BSP still loading leaves only the structure items to the guest (`world_pending`). Layer 3's objects stay the sorted walk's (`native_objects`), and the bits go back at the next layer draw.
-
-| Not counted here | Why |
-|---|---|
-| The first person's layers, the sorted handlers' 18, 19 and 21 | they keep their own refusals (`layer_plan_*`) |
-
-A layer becomes scene-only, with a named drop in place of the guest draw, when its `scene_kept_*` rows are zero over the census corpus ([framescene.md](../../frame-scene/frame-scene.md), section 8.2).
-
-`h2 agent render.scene` lists the rows under `counters`.
+`one_frame` schedules the scene's layer passes. `layer_items::world_slot`
+assigns the slot. `layer_pass::plan` records draws and names refused items
+by slot. The frame consumes the plan without editing guest item masks or
+installing an observer around indexed draws.
 
 ## Native opaque layers
 
-The main scene draws ordinary BSP clusters and placements in sorted order in layers 1, 3, 5, 7 and 8. Layer 3's are claimed before the layer draw ("Sorted handler" below). Native objects and entries left with the guest can still use the native world layers' indexed admission. Both paths preserve the original subpart ranges, topology, live colour and depth attachments and per-record stencil state.
+The main scene draws BSP clusters and placements in the layer slots listed above. The view's inputs select the attachments, stencil state and sampled textures.
 
 | Layer | Rule |
 |---|---|
@@ -66,8 +32,6 @@ The sorted BSP path prepares the vertex program for each classification and the 
 
 Render-target samples resolve against their current contents in submission order. The menu's unlightmapped implementation uses its own declaration and program. A part can draw without a lighting vector when its selected implementation has its required inputs.
 
-The ordered indexed cache in `world_layers_gpu.rs` holds up to 4,096 resident section windows and charges their CPU geometry and GPU buffers against a 128 MiB budget. A periodic frame sweep releases inactive windows, and a BSP change clears the section cache. A draw that exceeds the residency budget uses the transient upload path.
-
 ## Native BSP scene walk
 
 The walk goes off with the rest of the native renderer.
@@ -77,7 +41,6 @@ The walk goes off with the rest of the native renderer.
 | `WORLD_CLUSTER_RECORDS` and `WORLD_PLACEMENT_RECORDS`, from the main camera gather, and a light's in the light frame body ([native-light-gather.md](../lighting/native-light-gather.md), L3) | Walk the current visibility lists in their original order. In a light's kind only the record cursor advances; the main view's count is left. Read projection depth, pixel scale, cluster bounds and placement spheres. Compute the screen-size byte, placement fade and fog flags. | Publish the same record indices, lightmap implementation, placement matrix pointer, subpart bitmap allocations and resident resource stamps. A cold resource can enqueue I/O. A mixed walk falls back before publication and retries each resident row at `WORLD_VISIBILITY_FLAGS`. The guest handles each cold row in place. The following object gather sees both record counters. |
 | `WORLD_PART_MATERIAL`, first part at the main scene loop in `0x44ac0` | Examine every visible part in one BSP record. Compute its material visibility, subpart visibility, shader LOD and layer mask. An eligible record appends its items in guest order, bypassing the remaining material queries, `GEOMETRY_SUBMIT`, its LOD queries and item appends. | The ordinary shader, argument, callbacks, selector, LOD, mask and aggregate list mask remain available to every later layer. The per-part centre and clipping plane live in caller scratch, and only the transparent producer exports them. A visible transparent producer, shader override or unknown material keeps the complete section on the guest path. |
 | `LAYER_BUILD` and `WORLD_GEOMETRY_BUILD` | Emit the standard BSP sort slots for opaque, water and fog entries. An unsupported callback runs with the original caller frame and can mutate the list. | Rejected slots retain their writes, including undefined words inherited by later candidates. The original sort still orders ties and layer-5 entries. Objects and custom handlers keep their place. |
-| `LAYER_ENTRIES`, after layer setup | When the world, water or fog renderer has committed its reservation and every active item has its layer bit clear, return the empty dispatch result immediately. | The GPU reservation already covers the claimed ranges. One remaining bit keeps the dispatcher. Layer setup and end still establish the shared device state. No handler, shader, stencil switch or indexed draw would run in the empty dispatcher. |
 | `RENDER_STATES` and `WORLD_PART_EMIT`, inside an opaque BSP draw | Use the render-state port through the first necessary guest call. Elide repeated simple states when the shadow matches and the push header is unique. Use the one-range emitter when visible subparts tile the part's indices. | Changed states and shared push headers still reach the device. The emitter flushes textures and emits the same indices and topology. A masked strip needs exactly one subpart. The placement constants, shader cache, lightmap binding and stencil tail still execute. |
 
 ### Sorted handler
@@ -96,15 +59,10 @@ The A/B method for this walk is in [notes/native-ab.md](../../../graphics/notes/
 | `native_world_sections_prepared` | sections appended in Rust |
 | `native_world_builds_skipped` | guest build callbacks replaced in Rust |
 | `native_world_entry_passes_skipped` | whole entry dispatches bypassed |
-| `native_world_state_calls_skipped` | redundant Simple state calls |
-| `native_world_opaque_prereserved_draws` | BSP parts pre-reserved |
-| `native_world_opaque_guest_indexed_draws` | ordinary world ranges that reach the indexed call after guest handler setup, including ranges later accepted by the native GPU backend |
-| `native_world_opaque_gpu_draws` | prepared packets recorded on the required GPU copies |
-| `native_world_opaque_backend_draws` | prepared packets the ordinary backend drew after a recording refusal |
 
-The `_sections` columns of the indexed counters count each cluster or placement once per view and BSP on each path, and a section with parts on both paths counts in both. The indexed counters require the world layer hooks. Prepared opaque submissions and their device preflight are timed in the D3D phase.
-
-`native_world_opaque_materials` in `H2_FRAME_STATS_CSV` breaks down each frame by full shader datum: the reason and handler count for indexed emission and for whole-handler refusal, `refused_sections` per shader and reason when the render record identifies a valid cluster or placement, and the backend refusal reason. The frame-stats exit report sums the same breakdown from `H2_FRAME_STATS_FROM`. Deferred packets report the recording outcome on the worker. Compare the draw counters with the skipped handlers to tell CPU preparation savings from changes in GPU recording.
+`scene_extract::layout::world_ranges::emissions` reads the index spans for
+object and light extraction. It merges adjacent visible list spans and
+keeps strip restarts separate.
 
 ## Target 1's headers
 

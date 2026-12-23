@@ -58,7 +58,7 @@ use crate::GuestRead;
 use crate::layout::object_nodes::TAG_INSTANCES;
 use crate::layout::objects::{RecordOwner, record_owner, record_rows};
 use crate::layout::skip::{
-    GEOMETRY_BUILD, GEOMETRY_DRAW, ITEM_SIZE, RENDER_RECORD_SIZE, RENDER_RECORDS,
+    GEOMETRY_BUILD, GEOMETRY_DRAW, ITEM_SIZE, GeometryItem,
 };
 
 /// The structure BSP's pointer.
@@ -270,11 +270,9 @@ fn entry_at(mem: &dyn GuestRead, item: u32, sorted: Sorted) -> R<(LightEntry, Ve
     let argument = word(mem, at(item, 0xc)?)?;
     let selector = byte(mem, at(item, 0x14)?)?;
     let variant = byte(mem, at(item, 0x15)?)?;
-    let record = ((argument as i32) >> 8) as u16;
-    if (record as i16) < 0 {
-        return Err(Cause::Owner);
-    }
-    let rec = index(RENDER_RECORDS, u32::from(record), RENDER_RECORD_SIZE)?;
+    let geometry = GeometryItem::decode(argument).ok_or(Cause::Owner)?;
+    let record = geometry.record;
+    let rec = geometry.record_address();
     let flags = word(mem, rec)?;
     let model = word(mem, at(rec, 4)?)?;
     let key = word(mem, at(rec, 0xc)?)?;
@@ -329,7 +327,7 @@ fn entry_at(mem: &dyn GuestRead, item: u32, sorted: Sorted) -> R<(LightEntry, Ve
             LightPose::Rows(0..0),
         )
     };
-    let part = index(ptr(mem, data, 4)?, argument & 0xff, 0x48)?;
+    let part = index(ptr(mem, data, 4)?, u32::from(geometry.part), 0x48)?;
     let part_flags = half(mem, at(part, 2)?)?;
     let first_index = u32::from(half(mem, at(part, 6)?)?);
     let index_count = u32::from(half(mem, at(part, 8)?)?);
@@ -372,7 +370,7 @@ fn entry_at(mem: &dyn GuestRead, item: u32, sorted: Sorted) -> R<(LightEntry, Ve
         model,
         stream: LightStream {
             section: stream_section,
-            part: argument as u8,
+            part: geometry.part,
             vertex_class: sorted.vertex_class,
             first_index,
             index_count,
@@ -567,6 +565,7 @@ pub fn push(
 
 #[cfg(test)]
 mod tests {
+    use crate::layout::skip::{RENDER_RECORD_SIZE, RENDER_RECORDS};
     use frame_scene::{LightStep, LightTarget, SceneId, SceneLight, Stamp, ViewKey, ViewKind};
 
     use super::*;

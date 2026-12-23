@@ -295,7 +295,7 @@ crates/engine/sim-core/                  (phase 1a creates it; this phase adds)
 crates/engine/sim-objects/      no `runtime` dependency
   src/lib.rs
   src/view.rs                     Objects, ObjRef: the pool, live-slot scan, handles, child links
-  src/defs.rs                     DefTable (static, per map)
+  src/defs.rs                     Object definitions and the guest tag index
   src/synth.rs                    synthetic pools and tags for tests (feature `synth`)
   src/walk.rs                     early-mover list
   src/wake.rs                     b7360, baf80, bba20, bc7b0 (leaf kernels)
@@ -348,46 +348,24 @@ pub struct ObjRef { pub handle: Datum, pub header: ObjectHeader, pub body: Objec
 - The live-slot scan reads one bitmap word at a time and never reads a word
   before the previous one was exhausted, as the existing port does.
 
-### `DefTable` (static)
+### Object definitions
 
-One entry per object definition tag, built the first time an object of that
-definition is touched, from the tag bytes resident in guest memory (the same
-rule as `ClipStore`: decode what the guest would read, so it cannot
-disagree).
+The bounds update resolves the object's definition with `Def::live` in
+`sim-objects/src/defs.rs`. Like `bdef0`, it takes the unsigned low word
+of the tag datum, reads the entry's data pointer once and keeps that view
+across the component call. The generated `layout::Obje` fields supply the
+bounding radius and offset, light volume radius, dynamic sphere offset
+and partition selection flag.
 
-What `sim_objects::defs::Def` holds today is the bounds (`tag`, `flags`,
-`bounding_radius`, `bounding_offset`, `dynamic_scale`, `dynamic_offset`,
-read through the typed tag store, `sim_tags::generated::Obje`: [tag-store.md](../sim-tags/tag-store.md)). The rest of this shape
-arrives with the slices whose kernels read it:
+A component that supplies its own sphere
+skips the root sphere reads. A nonpositive or unordered light volume
+radius skips the dynamic offset read.
 
-```rust
-pub struct Def {                    // ~96 bytes plus slices
-    pub kind: u8,
-    pub ancestry: [u8; 3],          // descriptor ids, obje first
-    pub update_mask: u8, post_mask: u8, import_mask: u8, pose: u8, // which ancestry levels have the slot
-    pub flags: u16,                 // definition +02
-    pub sphere_radius: f32,         // +04
-    pub sphere_centre: [f32; 3],    // +08
-    pub dyn_radius: f32,            // +20
-    pub dyn_offset: [f32; 3],       // +24
-    pub functions: Box<[Function]>, // +64/+68, stride 20
-    pub colors: Box<[ChangeColor]>,
-    pub attachments: Box<[Attachment]>, // +94, stride 18
-    pub nodes: u16, pub node_parents: Box<[i16]>, // from the model
-}
-pub struct DefTable { store: sim_tags::TagStore }  // docs/engine/sim-tags/tag-store.md
-```
-
-Keyed by tag datum index (an entry also keeps the full datum, so a reused
-index with a new salt decodes again), valid for one epoch. Map overrides
-and mods (`crates/extensions/game-core/src/map_override.rs`) replace map files through
-the VFS, so their tags are in memory before any object exists, and lazy
-building sees them. The one writer of tag data after load is a hot tag
-edit (`edit.set`, `edit.revert`, `crates/extensions/hot-tags`), which
-retail sees at its next read; the slice that gives `DefTable` its first
-runtime reader calls `DefTable::written` on every such edit ([tag-store.md](../sim-tags/tag-store.md), "Invalidation"). The descriptor
-slots in the type table are image constants and are read from guest
-memory once per process.
+The live view sees map overrides and hot edits on the next update. It
+needs no separate definition cache. Readers that require a checked
+datum use the [shared tag store](../sim-tags/tag-store.md) with
+`GuestTags`. Its decoded `Obje` header can supply the same fields to the
+pure `bounds::spheres` calculation through `Def::from_header`.
 
 ### Transient SoA sets (`phase.rs`)
 
@@ -424,9 +402,8 @@ The plan's +32 MiB per match holds.
 
 ### Derived state
 
-Only two things: the `DefTable` lookup (static in content, derived in
-lifetime) and a walk's `Spec` results. Both are dropped on an epoch bump.
-Neither is ever needed for correctness.
+The shared tag store and a walk's `Spec` results are derived state. Both
+are dropped on an epoch bump. Live bounds keep no derived state.
 
 ## 5. The guest boundary
 
@@ -967,7 +944,7 @@ set:
 
 | State | Dropped when | Why it is safe |
 |---|---|---|
-| `DefTable` | epoch bump: map load, revert `123f60`, full restore `124380`, snapshot load, tick regression, hot tag edit | rebuilt from tag bytes; a revert does not change tags, so the bump is conservative |
+| Shared tag store | epoch bump: map load, revert `123f60`, full restore `124380`, snapshot load, tick regression, hot tag edit | rebuilt from tag bytes; a revert does not change tags, so the bump is conservative |
 | `Spec` results | walk exit; any epoch bump; key mismatch | `take` validates inputs anyway |
 | `ObjRef`, `Objects` | end of the segment | never stored |
 | Event buffer | first walk of a new tick; epoch bump | not persistent state |
@@ -1008,7 +985,7 @@ The plan's ladder, with these specifics.
    campaign level through the agent API. Every `state_hashes_v1` row equal;
    `h2 sim diff` prints nothing (its per-component breakdown names the pool
    on a miss).
-6. **Cache-cold arm:** `DefTable` cleared every tick and `Spec` never
+6. **Cache-cold arm:** shared tag store cleared every tick and `Spec` never
    prepared; identical hashes.
 7. **Worker arm:** 1, 2 and 8 workers; identical hashes.
 8. **Cross-architecture:** the Waterworks case and the campaign case on
@@ -1028,7 +1005,7 @@ as oracles while a test uses them).
 |---|---|---|---|---|---:|
 | 0 | Research and scaffolding | Contract page with the open items of section 13 resolved by static reading; register live-in/live-out scan for every entry and callout in slices 1 to 5 (linear scan from each call site and each callee entry until every register is written); crate skeletons; `BODIES` and `drive` with no bodies; installer; the two harness additions | `sim-core` exists | dispatcher unit tests; harness runs with zero bodies | 0 |
 | 1 | Walks | `b6f10`, `b7060`, `b7150`, `bc470`, `bc820` adopted from the ports into `BODIES`; dispatchers `108c60`, `108cd0`, `109050`, `1090d0`; leaves `b7360`, `baf80`, `bba20`, `bc7b0`; `109580`; `ObjectDeleted` events. Retires `native_objects_pre_physics`, `native_objects_post_physics`, `native_object_pre_update`, `native_object_post_update` | 0 | fused transcripts for the three roots; run parity | 894 (`bc470` 148, `bc820` 126, `bc7b0` 98, `bba20` 79, `b6f10` 77, `b7150` 70, `108c60` 67, `b7060` 60, `baf80` 44, `109050` 42, `b7360` 36, `1090d0` 28, `108cd0` 19) |
-| 2 | Views and `sim-state` | `layout`, `view`, `DefTable`, `sim-state` objects API, unit tests on fake memory. Can run beside slice 1 | 0 | unit tests; an agent API method `sim.objects` listing typed objects (documented in agent-api.md, per AGENTS.md) | 0 |
+| 2 | Views and `sim-state` | `layout`, `view`, `defs`, `sim-state` objects API, unit tests on fake memory. Can run beside slice 1 | 0 | unit tests; an agent API method `sim.objects` listing typed objects (documented in agent-api.md, per AGENTS.md) | 0 |
 | 3 | Functions and colours | `bab40`, `ba8c0`, `108d90`, `bcc20`, `be8e0`; import handlers `c6b90` (with `d1210`, `d1410`), `ff5f0`, `f6d10`, `de3b0`, `fbe70`, `106d70`, `11bd60`. Retires `native_object_import`, `native_object_value`, `native_base_object_import`, `native_object_change_colors` | 1 | segment tests; evaluator becomes a leaf when all seven imports are in | 1,713 (`108d90` 317, `bab40` 282, `bcc20` 253, `f6d10` 224, `ff5f0` 204, `ba8c0` 163, `c6b90` 138, `13bb90` 74, `be8e0` 28, `d1210` 18, `de3b0` 12) |
 | 4 | Post-update shell | `bdef0` arithmetic, `bef30`, `be1d0`, `bc5e0`, transform setters `b7430`, `b7740`, `b9dd0`, `b9fc0`, `ba1d0`; `bd090` orchestration adopted and joined to `sim-anim` | 1, phase 1b | segment tests; parity | 1,038, plus the orchestration share of `bd090` (490 shared with phase 1b) (`ba1d0` 167, `bdef0` 156, `b9dd0` 132, `bef30` 98, `b7430` 75, `b9fc0` 73, `bc5e0` 69, `b8600` 51, `b9d20` 48, `109140` 44, `b9ce0` 43, `b91d0` 28, `b7740` 26, `b87b0` 18, `b8c00` 10) |
 | 5 | Lights | `c1400`, `c0c80`, `c0b00`, list operations `c2d00`, `c3220`, `c3260`. Retires `native_light_record` and `static-light` (the unconditional body subsumes the bypass) | 3 | segment tests; parity on the light profile | 671 |

@@ -14,8 +14,8 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
 use guest_layout::points;
-use sim_objects::biped::movement_callees::addr as mc;
-use sim_objects::biped::movement_input::{self, FRAME_BYTES, addr as a};
+use sim_objects::biped::movement_callees::{callee as mc, global as mcg};
+use sim_objects::biped::movement_input::{self, FRAME_BYTES, callee as a};
 
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
 use crate::sim_damage_appliers::callees::Rt;
@@ -159,7 +159,7 @@ fn check(seed: u32, state: u8) -> bool {
     // The crouch gate `dfa60`: the crouch record, the globals' element.
     fill(&mut w, CROUCH, 0x21c * 2, &mut rng);
     put(&mut w, BODY + 0x13c, rng.pick(&[u32::MAX, 1, 1]));
-    put(&mut w, mc::CROUCH_TABLE, CROUCH_TABLE);
+    put(&mut w, mcg::PLAYERS, CROUCH_TABLE);
     put(&mut w, CROUCH_TABLE + 0x44, CROUCH);
     put(&mut w, CELLS + 0x20 + 0xf4, CELLS + 0x180);
     let stubs = [

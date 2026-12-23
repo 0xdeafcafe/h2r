@@ -29,11 +29,11 @@
 //!   (`pogo.state`'s `fallback_frames`), so a degenerate first-person
 //!   view never reaches the screen.
 //! - **Framing and impact** ([`Feel`], from the followed rider). The
-//!   camera drops back by up to [`PULL`] of the boom for a trick, more for
+//!   camera drops back by the map's configured pull for a trick, more for
 //!   one that turns the whole rider. Each trick makes one full orbit
 //!   around the rider, testing the rotated boom against the level each
-//!   frame. A landing knocks it down toward the eye's height, recovering at
-//!   [`DIP_RECOVER`] ([`Kick`]).
+//!   frame. A landing knocks it down toward the eye's height, recovering at the
+//!   configured rate ([`Kick`]).
 //! - **No first-person draw.** While the chase camera draws, the
 //!   first-person arms and weapon (`points::FIRST_PERSON_RENDER`) are not
 //!   drawn over it, as the Blind skull leaves them out.
@@ -54,13 +54,9 @@ use superbounce::Vec3;
 use self::collision::{Clearance, limit, placed, segment};
 use crate::pogo::{Sample, TICK_RATE, Trick};
 use crate::pogo_pose::trick_weight;
+use crate::pogo_camera_tag::{self, CameraSettings};
 use crate::spectator_view::{CHASE_DRAWN as DRAWN, Pose, draw_chase_view, retail_view};
 
-/// The boom's length behind the eye, along the aim (world units; 1 is
-/// 3.048 m).
-pub const BOOM: f32 = 1.85;
-/// How far the camera is lifted above the boom's end.
-pub const RISE: f32 = 0.13;
 /// The eye above a standing biped's origin, for the tick's test.
 pub const EYE: f32 = 0.62;
 /// Below this share the lens would sit inside the rider. Yield to the
@@ -68,25 +64,10 @@ pub const EYE: f32 = 0.62;
 pub const NEAREST: f32 = 0.06;
 /// Halvings of the boom when a probe hits.
 pub const SEARCH: u32 = 7;
-/// The boom's share a second it grows back by once the wall is gone.
-pub const EASE_OUT: f32 = 1.6;
-/// The most the boom drops back for a trick, as a share of itself.
-pub const PULL: f32 = 0.45;
-/// The longest the boom gets.
-pub const MAX_REACH: f32 = 1.0 + PULL;
-/// The share of [`PULL`] a trick that turns no one over or round takes.
-pub const SMALL_PULL: f32 = 0.4;
-/// The boom's share a second the camera drops back and returns at.
-pub const REACH_RATE: f32 = 1.2;
-/// How far the hardest landing knocks the camera down, world units.
-pub const DIP: f32 = 0.09;
-/// World units a second the camera comes back up.
-pub const DIP_RECOVER: f32 = 0.3;
-
 /// What the followed rider asks of the camera, as of a tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Feel {
-    /// The boom's length, 1 to [`MAX_REACH`].
+    /// The boom's length, 1 to the map's maximum reach.
     pub reach: f32,
     /// How far down the camera is knocked.
     pub dip: f32,
@@ -101,11 +82,11 @@ impl Feel {
         orbit: 0.0,
     };
 
-    pub fn of(s: &Sample) -> Feel {
+    fn of(camera: CameraSettings, s: &Sample) -> Feel {
         let mounted = s.mounted.clamp(0.0, 1.0);
         let (pull, orbit) = s.trick.map_or((0.0, 0.0), |(t, p)| {
             let big = t.flips() != 0.0 || t.spins() != 0.0 || t == Trick::Superman;
-            let pull = trick_weight(p) * if big { PULL } else { PULL * SMALL_PULL };
+            let pull = trick_weight(p) * if big { camera.pull } else { camera.pull * camera.small_pull };
             // Flight and pogo.test both supply progress with eased ends.
             // Counter-rotate a spin so the rider doesn't turn with the lens.
             // Mount weight and aim pitch must never scale a complete turn.
@@ -120,13 +101,12 @@ impl Feel {
         Feel {
             reach: 1.0 + pull * mounted,
             orbit,
-            dip: s.squash.clamp(0.0, 1.0) * DIP * mounted,
+            dip: s.squash.clamp(0.0, 1.0) * camera.dip * mounted,
         }
     }
 }
 
-/// [`Feel`] eased between frames: the reach both ways at [`REACH_RATE`],
-/// the dip down at once and back at [`DIP_RECOVER`].
+/// Ease reach in both directions. Dip at once, then recover.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Kick {
     pub now: Feel,
@@ -138,16 +118,17 @@ impl Kick {
     }
 
     /// One frame, `dt` seconds after the last, toward `goal`.
-    pub fn step(&mut self, goal: Feel, dt: f32) -> Feel {
+    fn step(&mut self, camera: CameraSettings, goal: Feel, dt: f32) -> Feel {
         let dt = if dt.is_finite() {
             dt.clamp(0.0, 0.25)
         } else {
             0.0
         };
         if goal.reach.is_finite() {
-            let goal = goal.reach.clamp(1.0, MAX_REACH);
-            let step = REACH_RATE * dt;
+            let goal = goal.reach.clamp(1.0, camera.max_reach());
+            let step = camera.reach_rate * dt;
             self.now.reach += (goal - self.now.reach).clamp(-step, step);
+            self.now.reach = self.now.reach.min(camera.max_reach());
         }
         // The renderer blends camera bases between samples. Filtering
         // this scalar would lag the pose and rewind from ±TAU to zero.
@@ -155,8 +136,8 @@ impl Kick {
             self.now.orbit = goal.orbit;
         }
         if goal.dip.is_finite() {
-            let goal = goal.dip.clamp(0.0, DIP);
-            self.now.dip = goal.max(self.now.dip - DIP_RECOVER * dt);
+            let goal = goal.dip.clamp(0.0, camera.dip);
+            self.now.dip = goal.max(self.now.dip - camera.dip_recover * dt).min(camera.dip);
         }
         self.now
     }
@@ -168,12 +149,11 @@ impl Default for Kick {
     }
 }
 
-/// The camera's offset from the eye for an aim: back along it by
-/// [`BOOM`], and up by [`RISE`].
-pub fn offset(yaw: f32, pitch: f32) -> Vec3 {
+/// The camera's offset from the eye, back along the aim and lifted.
+fn offset(camera: CameraSettings, yaw: f32, pitch: f32) -> Vec3 {
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
-    [-cy * cp * BOOM, -sy * cp * BOOM, -sp * BOOM + RISE]
+    [-cy * cp * camera.boom, -sy * cp * camera.boom, -sp * camera.boom + camera.rise]
 }
 
 /// Tick estimate for a body eye. A blocked boom can retract all the way.
@@ -215,22 +195,23 @@ fn orbit_view(mut eye: Pose, angle: f32, room_for: impl Fn(Pose) -> f32) -> (Pos
 
 /// The eye's pose moved back by `share` of its boom. The camera looks
 /// the way the eye does.
-pub fn chase(eye: Pose, share: f32) -> Pose {
+#[cfg(test)]
+fn chase(eye: Pose, share: f32) -> Pose {
     let share = if share.is_finite() {
         share.min(1.0)
     } else {
         0.0
     };
-    back(eye, share, 0.0)
+    back(CameraSettings::default(), eye, share, 0.0)
 }
 
-/// The eye's pose moved back by `booms` of the boom (up to [`MAX_REACH`])
+/// The eye's pose moved back by `booms` of the boom
 /// and knocked down by `dip`, which takes from the camera's height over
 /// the eye and never more. Collision tests use this dipped position.
-pub fn back(eye: Pose, booms: f32, dip: f32) -> Pose {
-    let o = offset(eye.yaw, eye.pitch);
+fn back(camera: CameraSettings, eye: Pose, booms: f32, dip: f32) -> Pose {
+    let o = offset(camera, eye.yaw, eye.pitch);
     let booms = if booms.is_finite() {
-        booms.clamp(0.0, MAX_REACH)
+        booms.clamp(0.0, camera.max_reach())
     } else {
         0.0
     };
@@ -249,9 +230,9 @@ pub fn back(eye: Pose, booms: f32, dip: f32) -> Pose {
 /// Aim at the middle of the rider, including the boom's rise and the
 /// landing dip. This also centres the stick when a wall cuts the radius.
 /// Fade the correction at the eye as the chase camera first pulls out.
-fn frame_rider(mut view: Pose, eye: Pose, booms: f32) -> Pose {
+fn frame_rider(camera: CameraSettings, mut view: Pose, eye: Pose, booms: f32) -> Pose {
     const BELOW: f32 = 0.24;
-    let horizontal = BOOM * booms * eye.pitch.cos();
+    let horizontal = camera.boom * booms * eye.pitch.cos();
     let pitch = (eye.position[2] - BELOW - view.position[2]).atan2(horizontal);
     view.pitch += (pitch - view.pitch) * (booms * 2.0).clamp(0.0, 1.0);
     let limit = crate::spectator_view::PITCH_LIMIT;
@@ -260,7 +241,7 @@ fn frame_rider(mut view: Pose, eye: Pose, booms: f32) -> Pose {
 }
 
 /// The boom's share, eased between frames: toward a wall at once, away
-/// from it at [`EASE_OUT`] a second.
+/// from it at the tag's recovery rate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boom {
     share: f32,
@@ -277,7 +258,7 @@ impl Boom {
     }
 
     /// One frame, `dt` seconds after the last, toward `goal`.
-    pub fn step(&mut self, goal: f32, dt: f32) -> f32 {
+    fn step(&mut self, camera: CameraSettings, goal: f32, dt: f32) -> f32 {
         let goal = if goal.is_finite() {
             goal.clamp(0.0, 1.0)
         } else {
@@ -291,7 +272,7 @@ impl Boom {
         self.share = if goal < self.share {
             goal
         } else {
-            (self.share + EASE_OUT * dt).min(goal)
+            (self.share + camera.ease_out * dt).min(goal)
         };
         self.share
     }
@@ -319,13 +300,14 @@ impl Motion {
 
     fn frame(
         &mut self,
+        camera: CameraSettings,
         space: &Clearance<'_>,
         eye: Pose,
         feel: Feel,
         dt: f32,
     ) -> (Option<Pose>, f32) {
         let dip = if feel.orbit == 0.0 { feel.dip } else { 0.0 };
-        let pose = |pivot, n| frame_rider(back(pivot, n, dip), pivot, n);
+        let pose = |pivot, n| frame_rider(camera, back(camera, pivot, n, dip), pivot, n);
         let room_for = |pivot| limit(feel.reach, |n| space.fits(pose(pivot, n)));
         // A lift is a trick framing choice only. Chase always follows
         // the player's current pitch, even tight against a wall.
@@ -334,7 +316,7 @@ impl Motion {
         } else {
             orbit_view(eye, feel.orbit, room_for)
         };
-        let wanted = (self.boom.step(room / feel.reach, dt) * feel.reach).min(room);
+        let wanted = (self.boom.step(camera, room / feel.reach, dt) * feel.reach).min(room);
         // A shorter boom changes the dip and framing pitch. Test that
         // exact pose, and shorten along the chosen heading if the path
         // from the previous frame would cut a corner.
@@ -374,11 +356,11 @@ static BODY: Mutex<Option<Pose>> = Mutex::new(None);
 static FALLBACK: AtomicU64 = AtomicU64::new(0);
 /// What the followed rider asks, as of the last tick, and the frames' ease
 /// toward it.
-static FEEL: Mutex<(Feel, Kick)> = Mutex::new((Feel::STILL, Kick::new()));
+static FEEL: Mutex<(Option<Sample>, Kick)> = Mutex::new((None, Kick::new()));
 
-/// The followed rider's [`Feel`], from [`crate::pogo_ride::on_tick`].
-pub fn feel(goal: Feel) {
-    lock(&FEEL).0 = goal;
+/// Keep the sample so a live edit takes effect even between ticks.
+pub(super) fn follow(sample: Option<Sample>) {
+    lock(&FEEL).0 = sample;
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -426,7 +408,7 @@ pub fn reset() {
     DRAWN.store(false, Ordering::Relaxed);
     ROOM.store(1.0f32.to_bits(), Ordering::Relaxed);
     *lock(&MOTION) = Motion::new();
-    *lock(&FEEL) = (Feel::STILL, Kick::new());
+    *lock(&FEEL) = (None, Kick::new());
     *lock(&BODY) = None;
     FALLBACK.store(0, Ordering::Relaxed);
 }
@@ -451,7 +433,7 @@ pub fn on_tick(
             DRAWN.store(false, Ordering::Relaxed);
             ROOM.store(1.0f32.to_bits(), Ordering::Relaxed);
             *lock(&MOTION) = Motion::new();
-            *lock(&FEEL) = (Feel::STILL, Kick::new());
+            *lock(&FEEL) = (None, Kick::new());
             *lock(&BODY) = None;
         }
         return;
@@ -461,7 +443,7 @@ pub fn on_tick(
     // A tick estimate is useful headless. Never apply a stale body ray
     // to a different origin or a new aim in the frame hook.
     if !DRAWN.load(Ordering::Relaxed) {
-        let room = body.map_or(1.0, |e| pull_in(e.position, offset(e.yaw, e.pitch), clear));
+        let room = body.map_or(1.0, |e| pull_in(e.position, offset(pogo_camera_tag::current(), e.yaw, e.pitch), clear));
         ROOM.store(room.to_bits(), Ordering::Relaxed);
     }
     let mut motion = lock(&MOTION);
@@ -522,12 +504,13 @@ fn resolve_with(
     let eye = source.pose();
     let space = Clearance { lens: collision::camera(guest, views[0], eye), clear };
     let dt = std::mem::take(&mut lock(&MOTION).ticks) as f32 / TICK_RATE;
+    let camera = pogo_camera_tag::current();
     let feel = {
         let mut feel = lock(&FEEL);
-        let goal = feel.0;
-        feel.1.step(goal, dt)
+        let goal = feel.0.as_ref().map_or(Feel::STILL, |s| Feel::of(camera, s));
+        feel.1.step(camera, goal, dt)
     };
-    let (view, room) = lock(&MOTION).frame(&space, eye, feel, dt);
+    let (view, room) = lock(&MOTION).frame(camera, &space, eye, feel, dt);
     ROOM.store(room.to_bits(), Ordering::Relaxed);
     match source {
         Eye::View(_) => view,
@@ -603,6 +586,10 @@ mod tests {
     use superbounce::Poly;
     use superbounce::view::{Geometry, LineOfSight};
 
+    fn defaults() -> CameraSettings {
+        CameraSettings::default()
+    }
+
     fn length(v: Vec3) -> f32 {
         (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
     }
@@ -624,20 +611,20 @@ mod tests {
     #[test]
     fn the_camera_sits_behind_and_above_along_the_aim() {
         // Looking along +X, level: behind is -X, above is +Z.
-        let o = offset(0.0, 0.0);
-        assert!((o[0] + BOOM).abs() < 1e-6 && o[1].abs() < 1e-6);
-        assert!((o[2] - RISE).abs() < 1e-6);
+        let o = offset(defaults(), 0.0, 0.0);
+        assert!((o[0] + defaults().boom).abs() < 1e-6 && o[1].abs() < 1e-6);
+        assert!((o[2] - defaults().rise).abs() < 1e-6);
         // Looking along +Y.
-        let o = offset(std::f32::consts::FRAC_PI_2, 0.0);
-        assert!(o[0].abs() < 1e-6 && (o[1] + BOOM).abs() < 1e-6);
+        let o = offset(defaults(), std::f32::consts::FRAC_PI_2, 0.0);
+        assert!(o[0].abs() < 1e-6 && (o[1] + defaults().boom).abs() < 1e-6);
         // Looking down, the camera rises over the player; looking up it
         // drops behind.
-        assert!(offset(0.0, -1.0)[2] > offset(0.0, 0.0)[2]);
-        assert!(offset(0.0, 1.0)[2] < 0.0);
+        assert!(offset(defaults(), 0.0, -1.0)[2] > offset(defaults(), 0.0, 0.0)[2]);
+        assert!(offset(defaults(), 0.0, 1.0)[2] < 0.0);
         // The boom's own length, whatever the aim.
         for (yaw, pitch) in [(0.3, 0.2), (2.0, -1.2), (-1.0, 1.5)] {
-            let o = offset(yaw, pitch);
-            assert!((length([o[0], o[1], o[2] - RISE]) - BOOM).abs() < 1e-5);
+            let o = offset(defaults(), yaw, pitch);
+            assert!((length([o[0], o[1], o[2] - defaults().rise]) - defaults().boom).abs() < 1e-5);
         }
     }
 
@@ -650,7 +637,7 @@ mod tests {
         };
         let full = chase(eye, 1.0);
         assert_eq!((full.yaw, full.pitch), (eye.yaw, eye.pitch));
-        let o = offset(eye.yaw, eye.pitch);
+        let o = offset(defaults(), eye.yaw, eye.pitch);
         for i in 0..3 {
             assert!((full.position[i] - eye.position[i] - o[i]).abs() < 1e-6);
         }
@@ -675,11 +662,11 @@ mod tests {
     #[test]
     fn a_shortened_boom_frames_the_pegs_without_moving_through_the_wall() {
         let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
-        assert_eq!(frame_rider(eye, eye, 0.0), eye);
+        assert_eq!(frame_rider(defaults(), eye, eye, 0.0), eye);
         // The wall beside the Ascension return shortens the boom to 53%.
-        for booms in [0.53, 0.8, 1.0, MAX_REACH] {
-            let pose = back(eye, booms, 0.0);
-            let view = frame_rider(pose, eye, booms);
+        for booms in [0.53, 0.8, 1.0, defaults().max_reach()] {
+            let pose = back(defaults(), eye, booms, 0.0);
+            let view = frame_rider(defaults(), pose, eye, booms);
             assert_eq!(view.position, pose.position);
             assert_eq!(view.yaw, eye.yaw);
             let bottom = view.position[2]
@@ -690,7 +677,7 @@ mod tests {
 
     #[test]
     fn open_ground_gives_the_whole_boom() {
-        assert_eq!(pull_in([0.0; 3], offset(0.0, 0.0), &|_, _| true), 1.0);
+        assert_eq!(pull_in([0.0; 3], offset(defaults(), 0.0, 0.0), &|_, _| true), 1.0);
     }
 
     #[test]
@@ -699,7 +686,7 @@ mod tests {
         // the boom runs back along -X.
         let wall = -0.5f32;
         let clear = |_: Vec3, to: Vec3| to[0] > wall;
-        let o = offset(0.0, 0.0);
+        let o = offset(defaults(), 0.0, 0.0);
         let share = pull_in([0.0; 3], o, &clear);
         let x = o[0] * share;
         assert!(x > wall, "the camera is on the player's side: {x}");
@@ -708,7 +695,7 @@ mod tests {
 
     #[test]
     fn a_wall_at_the_players_back_can_take_the_entire_boom() {
-        assert_eq!(pull_in([0.0; 3], offset(0.0, 0.0), &|_, _| false), 0.0);
+        assert_eq!(pull_in([0.0; 3], offset(defaults(), 0.0, 0.0), &|_, _| false), 0.0);
         // Not a number in: no extension and no test made.
         let asked = std::cell::Cell::new(false);
         let clear = |_: Vec3, _: Vec3| {
@@ -733,20 +720,38 @@ mod tests {
     }
 
     #[test]
+    fn the_maps_camera_drives_both_framing_and_collision() {
+        let camera = CameraSettings { boom: 2.1, rise: 0.2, ease_out: 0.5, ..defaults() };
+        let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
+        let open = Clearance { lens: test_lens(eye), clear: &|_, _| true };
+        let frame = |camera| extended().frame(camera, &open, eye, Feel::STILL, 0.0).0.unwrap();
+        assert_eq!(frame(camera).position, [-2.1, 0.0, EYE + 0.2]);
+        assert_eq!(frame(defaults()).position, [-1.85, 0.0, EYE + 0.13]);
+        let level = wall(-2.0, [-2.0, 2.0], [-1.0, 2.0]);
+        let blocked = Clearance { lens: test_lens(eye), clear: &|a, b| level.clear(a, b) };
+        let mut motion = extended();
+        let (view, room) = motion.frame(camera, &blocked, eye, Feel::STILL, 0.0);
+        assert!(room < 1.0 && view.unwrap().position[0] > -2.0);
+        let share = motion.boom.share();
+        motion.frame(camera, &open, eye, Feel::STILL, 0.1);
+        assert_eq!(motion.boom.share(), (share + 0.05).min(1.0));
+    }
+
+    #[test]
     fn real_sight_excludes_both_ends_but_camera_checks_both() {
         let from = [0.0; 3];
-        let to = [-BOOM, 0.0, 0.0];
-        for x in [-0.02, -BOOM + 0.02, -BOOM] {
+        let to = [-defaults().boom, 0.0, 0.0];
+        for x in [-0.02, -defaults().boom + 0.02, -defaults().boom] {
             let level = wall(x, [-2.0, 2.0], [-2.0, 2.0]);
             assert!(level.clear(from, to));
             let share = pull_in(from, to, &|a, b| level.clear(a, b));
-            assert!(-BOOM * share > x, "wall at {x} gave {share}");
+            assert!(-defaults().boom * share > x, "wall at {x} gave {share}");
         }
         let level = wall(-0.01, [-1.0, 1.0], [-1.0, 1.0]);
         let eye = body_eye(from, [1.0, 0.0, 0.0]).unwrap();
         let space = Clearance { lens: test_lens(eye), clear: &|a, b| level.clear(a, b) };
         let mut motion = extended();
-        assert_eq!(motion.frame(&space, eye, Feel::STILL, 0.0).0, None);
+        assert_eq!(motion.frame(defaults(), &space, eye, Feel::STILL, 0.0).0, None);
         assert_eq!(motion.boom.share(), 0.0);
         assert!(motion.last.is_none());
     }
@@ -754,14 +759,14 @@ mod tests {
     #[test]
     fn ceiling_catches_the_near_plane_even_when_the_centre_ray_fits() {
         let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
-        let z = EYE + RISE + 0.01;
+        let z = EYE + defaults().rise + 0.01;
         let level = Geometry::new(&[Poly {
             verts: vec![[-3.0, -2.0, z], [-3.0, 2.0, z], [1.0, 2.0, z], [1.0, -2.0, z]],
             normal: [0.0, 0.0, -1.0],
         }]);
         let space = Clearance { lens: test_lens(eye), clear: &|a, b| level.clear(a, b) };
         assert!(level.clear(eye.position, chase(eye, 1.0).position));
-        let (pose, room) = extended().frame(&space, eye, Feel::STILL, 0.0);
+        let (pose, room) = extended().frame(defaults(), &space, eye, Feel::STILL, 0.0);
         let pose = pose.unwrap();
         assert!(room > 0.5 && room < 1.0, "{room}");
         assert_eq!(pose.yaw, eye.yaw);
@@ -774,48 +779,48 @@ mod tests {
     fn a_side_lip_catches_the_wide_lens_and_a_low_ledge_catches_the_dip() {
         let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
         // Only the right-hand edge of the wide lens meets this lip.
-        let lip = wall(-BOOM + 0.03, [-0.15, -0.055], [0.0, 1.0]);
+        let lip = wall(-defaults().boom + 0.03, [-0.15, -0.055], [0.0, 1.0]);
         let mut space = Clearance { lens: test_lens(eye), clear: &|a, b| lip.clear(a, b) };
-        let pose = frame_rider(back(eye, 1.0, 0.0), eye, 1.0);
+        let pose = frame_rider(defaults(), back(defaults(), eye, 1.0, 0.0), eye, 1.0);
         assert!(space.fits(pose));
         space.lens.viewport = [0, 0, 900, 3600];
         assert!(!space.fits(pose));
-        assert!(extended().frame(&space, eye, Feel::STILL, 0.0).1 < 1.0);
+        assert!(extended().frame(defaults(), &space, eye, Feel::STILL, 0.0).1 < 1.0);
 
         let ledge = wall(-1.0, [-1.0, 1.0], [0.0, EYE + 0.04]);
         let space = Clearance { lens: test_lens(eye), clear: &|a, b| ledge.clear(a, b) };
         assert!(ledge.clear(eye.position, chase(eye, 1.0).position));
-        let landed = Feel { dip: DIP, ..Feel::STILL };
-        let (view, _) = extended().frame(&space, eye, landed, 0.0);
+        let landed = Feel { dip: defaults().dip, ..Feel::STILL };
+        let (view, _) = extended().frame(defaults(), &space, eye, landed, 0.0);
         assert!(view.unwrap().position[0] > -1.0);
         // A fully extended boom would clear this ledge. The shorter one
         // the player actually sees during recovery must be tested too.
         let eye = Pose { pitch: -0.1, ..eye };
         let ledge = wall(-0.7, [-1.0, 1.0], [0.0, EYE + 0.059]);
         let space = Clearance { lens: test_lens(eye), clear: &|a, b| ledge.clear(a, b) };
-        assert!(space.fits(frame_rider(back(eye, 1.0, DIP), eye, 1.0)));
+        assert!(space.fits(frame_rider(defaults(), back(defaults(), eye, 1.0, defaults().dip), eye, 1.0)));
         let mut recovering = Motion { boom: Boom { share: 0.5 }, ..Motion::new() };
-        let (view, _) = recovering.frame(&space, eye, landed, 0.0);
+        let (view, _) = recovering.frame(defaults(), &space, eye, landed, 0.0);
         assert!(view.unwrap().position[0] > -0.7);
     }
 
     #[test]
     fn orbit_retracts_for_the_display_chord_then_recovers_without_steering_the_player() {
         let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
-        let pillar = wall(-BOOM * 0.5, [-1.05, -0.8], [0.0, 2.0]);
+        let pillar = wall(-defaults().boom * 0.5, [-1.05, -0.8], [0.0, 2.0]);
         let space = Clearance { lens: test_lens(eye), clear: &|a, b| pillar.clear(a, b) };
         let mut motion = extended();
-        let first = motion.frame(&space, eye, Feel::STILL, 0.0).0.unwrap();
+        let first = motion.frame(defaults(), &space, eye, Feel::STILL, 0.0).0.unwrap();
         let side = Feel { orbit: TAU * 0.25, ..Feel::STILL };
-        let full = extended().frame(&space, eye, side, 0.0).0.unwrap();
+        let full = extended().frame(defaults(), &space, eye, side, 0.0).0.unwrap();
         assert!(!pillar.clear(first.position, full.position));
-        let drawn = motion.frame(&space, eye, side, 1.0 / TICK_RATE).0.unwrap();
+        let drawn = motion.frame(defaults(), &space, eye, side, 1.0 / TICK_RATE).0.unwrap();
         assert!(pillar.clear(first.position, drawn.position));
         assert_eq!(drawn.yaw, side.orbit);
         assert!(drawn.position[1] > full.position[1] && drawn.position[1] < -0.5);
         let share = motion.boom.share();
-        assert_eq!(motion.frame(&space, eye, side, 0.0).0, Some(drawn));
-        motion.frame(&space, eye, side, 1.0 / TICK_RATE);
+        assert_eq!(motion.frame(defaults(), &space, eye, side, 0.0).0, Some(drawn));
+        motion.frame(defaults(), &space, eye, side, 1.0 / TICK_RATE);
         assert!(motion.boom.share() > share && motion.boom.share() < 1.0);
         assert_eq!(eye.yaw, 0.0);
     }
@@ -833,7 +838,7 @@ mod tests {
         }]);
         let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
         let mut space = Clearance { lens: test_lens(eye), clear: &|a, b| fin.clear(a, b) };
-        let first = frame_rider(chase(eye, 1.0), eye, 1.0);
+        let first = frame_rider(defaults(), chase(eye, 1.0), eye, 1.0);
         assert!(space.fits(first));
         let last = placed(space.lens, first);
         let mut next = first;
@@ -850,25 +855,25 @@ mod tests {
     fn the_boom_comes_in_at_once_and_eases_back_out() {
         let mut b = Boom::new();
         assert_eq!(b.share(), 0.0);
-        // Out of first person, at EASE_OUT a second.
-        let a = b.step(1.0, 0.1);
-        assert!((a - EASE_OUT * 0.1).abs() < 1e-6);
+        // Out of first person, at defaults().ease_out a second.
+        let a = b.step(defaults(), 1.0, 0.1);
+        assert!((a - defaults().ease_out * 0.1).abs() < 1e-6);
         for _ in 0..100 {
-            b.step(1.0, 1.0 / 60.0);
+            b.step(defaults(), 1.0, 1.0 / 60.0);
         }
         assert_eq!(b.share(), 1.0);
         // A wall: in on the frame.
-        assert_eq!(b.step(0.3, 1.0 / 60.0), 0.3);
+        assert_eq!(b.step(defaults(), 0.3, 1.0 / 60.0), 0.3);
         // Gone: out slowly, never past the goal.
-        let next = b.step(1.0, 1.0 / 60.0);
+        let next = b.step(defaults(), 1.0, 1.0 / 60.0);
         assert!(next > 0.3 && next < 0.4);
         // A long frame is a quarter of a second at most.
         let mut b = Boom::new();
-        assert!((b.step(1.0, 60.0) - EASE_OUT * 0.25).abs() < 1e-6);
+        assert!((b.step(defaults(), 1.0, 60.0) - defaults().ease_out * 0.25).abs() < 1e-6);
         // Not numbers: where it was.
         let was = b.share();
-        assert_eq!(b.step(f32::NAN, 0.1), was);
-        assert_eq!(b.step(1.0, f32::NAN), was);
+        assert_eq!(b.step(defaults(), f32::NAN, 0.1), was);
+        assert_eq!(b.step(defaults(), 1.0, f32::NAN), was);
     }
 
     #[test]
@@ -885,41 +890,41 @@ mod tests {
             trick: None,
         };
         // A stretch knocks nothing.
-        assert_eq!(Feel::of(&s), Feel::STILL);
+        assert_eq!(Feel::of(defaults(), &s), Feel::STILL);
         s.squash = 1.0;
-        assert_eq!(Feel::of(&s).dip, DIP);
+        assert_eq!(Feel::of(defaults(), &s).dip, defaults().dip);
         s.trick = Some((Trick::Backflip, 0.5));
-        assert_eq!(Feel::of(&s).reach, MAX_REACH);
+        assert_eq!(Feel::of(defaults(), &s).reach, defaults().max_reach());
         s.trick = Some((Trick::NoHander, 0.5));
-        let small = Feel::of(&s).reach;
-        assert!(1.0 < small && small < MAX_REACH);
+        let small = Feel::of(defaults(), &s).reach;
+        assert!(1.0 < small && small < defaults().max_reach());
         s.mounted = 0.0;
-        assert_eq!(Feel::of(&s), Feel::STILL);
+        assert_eq!(Feel::of(defaults(), &s), Feel::STILL);
 
         let mut k = Kick::new();
         let goal = Feel {
-            reach: MAX_REACH,
-            dip: DIP,
+            reach: defaults().max_reach(),
+            dip: defaults().dip,
             ..Feel::STILL
         };
-        let a = k.step(goal, 0.1);
-        assert_eq!(a.dip, DIP);
-        assert!((a.reach - 1.0 - REACH_RATE * 0.1).abs() < 1e-6);
+        let a = k.step(defaults(), goal, 0.1);
+        assert_eq!(a.dip, defaults().dip);
+        assert!((a.reach - 1.0 - defaults().reach_rate * 0.1).abs() < 1e-6);
         for _ in 0..60 {
-            k.step(goal, 1.0 / 60.0);
+            k.step(defaults(), goal, 1.0 / 60.0);
         }
-        assert!((k.now.reach - MAX_REACH).abs() < 1e-6);
+        assert!((k.now.reach - defaults().max_reach()).abs() < 1e-6);
         // Back up and in at their own rates.
-        let b = k.step(Feel::STILL, 0.1);
-        assert!((b.dip - (DIP - DIP_RECOVER * 0.1)).abs() < 1e-6);
-        assert!((b.reach - (MAX_REACH - REACH_RATE * 0.1)).abs() < 1e-6);
+        let b = k.step(defaults(), Feel::STILL, 0.1);
+        assert!((b.dip - (defaults().dip - defaults().dip_recover * 0.1)).abs() < 1e-6);
+        assert!((b.reach - (defaults().max_reach() - defaults().reach_rate * 0.1)).abs() < 1e-6);
         // Not numbers: where it was.
         let bad = Feel {
             reach: f32::NAN,
             dip: f32::NAN,
             orbit: f32::NAN,
         };
-        assert_eq!(k.step(bad, 0.1), b);
+        assert_eq!(k.step(defaults(), bad, 0.1), b);
     }
 
     /// Measure the signed travel of the rendered boom. Summing short
@@ -934,14 +939,14 @@ mod tests {
         let mut previous = eye.yaw;
         let mut total = 0.0;
         for sample in samples {
-            let goal = Feel::of(&sample);
+            let goal = Feel::of(defaults(), &sample);
             let mut slow = kick;
-            let feel = kick.step(goal, 1.0 / TICK_RATE);
-            assert_eq!(kick.step(goal, 0.0), feel, "paused draw");
-            assert_eq!(slow.step(goal, 0.25).orbit, feel.orbit, "slow capture");
-            let (turned, room) = orbit_view(eye, feel.orbit, |_| MAX_REACH);
+            let feel = kick.step(defaults(), goal, 1.0 / TICK_RATE);
+            assert_eq!(kick.step(defaults(), goal, 0.0), feel, "paused draw");
+            assert_eq!(slow.step(defaults(), goal, 0.25).orbit, feel.orbit, "slow capture");
+            let (turned, room) = orbit_view(eye, feel.orbit, |_| defaults().max_reach());
             let booms = feel.reach.min(room);
-            let view = frame_rider(back(turned, booms, 0.0), turned, booms);
+            let view = frame_rider(defaults(), back(defaults(), turned, booms, 0.0), turned, booms);
             let heading = (-view.position[1]).atan2(-view.position[0]);
             let delta = heading - previous;
             let step = side * delta.sin().atan2(delta.cos());
@@ -1026,17 +1031,17 @@ mod tests {
             normal: [0.0, 1.0, 0.0],
         }]);
         let wall = |a, b| side.clear(a, b);
-        assert_eq!(pull_in(eye.position, offset(0.0, 0.0), &wall), 1.0);
+        assert_eq!(pull_in(eye.position, offset(defaults(), 0.0, 0.0), &wall), 1.0);
         let orbit = |clear: &dyn Fn(Vec3, Vec3) -> bool| {
             let space = Clearance { lens: test_lens(eye), clear };
             orbit_view(eye, angle, |pivot| {
-                limit(MAX_REACH, |n| space.fits(frame_rider(back(pivot, n, 0.0), pivot, n)))
+                limit(defaults().max_reach(), |n| space.fits(frame_rider(defaults(), back(defaults(), pivot, n, 0.0), pivot, n)))
             })
         };
         let (turned, room) = orbit(&wall);
         assert!(room > 0.0 && room < 1.0);
         assert!(turned.pitch < 0.0, "lift beside the wall");
-        let view = frame_rider(back(turned, room, 0.0), turned, room);
+        let view = frame_rider(defaults(), back(defaults(), turned, room, 0.0), turned, room);
         for z in [-0.06, 0.1, 0.83] {
             let pitch = (z - view.position[2]).atan2(-view.position[1]);
             assert!((pitch - view.pitch).abs() < 25.0_f32.to_radians());
@@ -1049,14 +1054,14 @@ mod tests {
         let ceiling = |from, to| wall(from, to) && lid.clear(from, to);
         let (low, short) = orbit(&ceiling);
         assert_eq!(low.pitch, 0.0);
-        assert!(short < room && ceiling(eye.position, back(low, short, 0.0).position));
+        assert!(short < room && ceiling(eye.position, back(defaults(), low, short, 0.0).position));
         assert!((-0.5..-0.3).contains(&view.position[1]));
         let (sy, cy) = view.yaw.sin_cos();
         assert!((view.position[0] * sy - view.position[1] * cy).abs() < 1e-6);
         assert_eq!(eye.yaw, 0.0);
         assert_eq!(orbit_view(eye, angle, |_| 0.0).1, 0.0);
         let up = Pose { pitch: crate::spectator_view::PITCH_LIMIT, ..eye };
-        let (turned, _) = orbit_view(up, angle, |_| MAX_REACH);
+        let (turned, _) = orbit_view(up, angle, |_| defaults().max_reach());
         assert_eq!(turned.yaw, angle);
         assert!(turned.pitch.abs() < 0.02);
     }
@@ -1068,14 +1073,14 @@ mod tests {
             yaw: 0.0,
             pitch: 0.0,
         };
-        let z = |dip| back(eye, 1.0, dip).position[2];
-        assert!((z(0.0) - z(DIP) - DIP).abs() < 1e-6);
+        let z = |dip| back(defaults(), eye, 1.0, dip).position[2];
+        assert!((z(0.0) - z(defaults().dip) - defaults().dip).abs() < 1e-6);
         assert_eq!(z(100.0), 1.0);
         // Looking up, the camera is under the eye already: left there.
         let up = Pose { pitch: 1.0, ..eye };
-        assert_eq!(back(up, 1.0, DIP), back(up, 1.0, 0.0));
+        assert_eq!(back(defaults(), up, 1.0, defaults().dip), back(defaults(), up, 1.0, 0.0));
         // Past the longest boom: the longest.
-        assert_eq!(back(eye, 9.0, 0.0), back(eye, MAX_REACH, 0.0));
+        assert_eq!(back(defaults(), eye, 9.0, 0.0), back(defaults(), eye, defaults().max_reach(), 0.0));
     }
 
     /// A player's view at `at`, looking along +X from (1, 2, 3).
