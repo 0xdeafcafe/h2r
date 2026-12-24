@@ -152,7 +152,7 @@ impl CampaignHost for GuestHost<'_> {
         self.at(|m| leaves::custom_animation_playing(m, unit))
     }
     fn unit_in_vehicle_seat(&mut self, name: u32, unit: u32, vehicle: u32) -> HostResult<bool> {
-        self.at(|m| Ok(leaves::leaf_0011ab60(m, name, unit, vehicle)? != 0))
+        self.at(|m| Ok(leaves::leaf_unit_scripting_vehicle_test_seat(m, name, unit, vehicle)? != 0))
     }
 }
 

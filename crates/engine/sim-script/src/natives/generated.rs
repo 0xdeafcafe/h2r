@@ -6,81 +6,81 @@ use hs::vm::Cell;
 /// The leaves of the generated builtins: one method each, over guest memory in the engine.
 pub trait GeneratedHost {
     /// The guest leaf `0x001defb0` of `list_count_not_dead` (`0x002a10d0`).
-    fn leaf_001defb0(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_object_list_count_not_dead(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x0010ab80` of `object_set_function_variable` (`0x002a1720`).
-    fn leaf_0010ab80(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()>;
+    fn leaf_object_scripting_set_function_variable(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()>;
     /// The guest leaf `0x000d88f0` of `object_model_targets_destroyed` (`0x002a1ee0`).
-    fn leaf_000d88f0(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
+    fn leaf_object_model_targets_destroyed(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x000bbfc0` of `cinematic_lighting_set_primary_light` (`0x002a2280`).
-    fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
+    fn leaf_cinematic_lighting_set_primary_light(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
     /// The guest leaf `0x000bc070` of `cinematic_lighting_set_secondary_light` (`0x002a22d0`).
-    fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
+    fn leaf_cinematic_lighting_set_secondary_light(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
     /// The guest leaf `0x0029f850` of `objects_can_see_object` (`0x002a2760`).
-    fn leaf_0029f850(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
+    fn leaf_hs_objects_can_see_object(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
     /// The guest leaf `0x0029f970` of `objects_can_see_flag` (`0x002a27c0`).
-    fn leaf_0029f970(&mut self, a0: u16, a1: u32, a2: u32) -> HostResult<u32>;
+    fn leaf_hs_objects_can_see_flag(&mut self, a0: u16, a1: u32, a2: u32) -> HostResult<u32>;
     /// The guest leaf `0x0010a460` of `scenery_get_animation_time` (`0x002a31b0`).
-    fn leaf_0010a460(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_scenery_animation_get_ticks_remaining_for_scripting(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x0011a960` of `unit_is_emitting` (`0x002a3400`).
-    fn leaf_0011a960(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_unit_scripting_is_emitting(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x0011b520` of `custom_animation` (`0x002a3520`).
-    fn leaf_0011b520(&mut self, a0: u32, a1: u8, a2: u32, a3: u32, a4: u32, a5: u32) -> HostResult<u32>;
+    fn leaf_unit_start_user_animation_private(&mut self, a0: u32, a1: u8, a2: u32, a3: u32, a4: u32, a5: u32) -> HostResult<u32>;
     /// The guest leaf `0x0011ac30` of `vehicle_test_seat_list` (`0x002a3d50`).
-    fn leaf_0011ac30(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
+    fn leaf_unit_scripting_vehicle_test_seat_list(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
     /// The guest leaf `0x00107190` of `device_set_power` (`0x002a4730`).
-    fn leaf_00107190(&mut self, a0: u32, a1: u32) -> HostResult<()>;
+    fn leaf_device_set_power(&mut self, a0: u32, a1: u32) -> HostResult<()>;
     /// The guest leaf `0x00107140` of `device_set_position` (`0x002a47f0`).
-    fn leaf_00107140(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
+    fn leaf_device_set_desired_position(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x00107370` of `device_set_position_immediate` (`0x002a48c0`).
-    fn leaf_00107370(&mut self, a0: u32, a1: u32) -> HostResult<()>;
+    fn leaf_device_set_actual_position(&mut self, a0: u32, a1: u32) -> HostResult<()>;
     /// The guest leaf `0x001071e0` of `device_group_set` (`0x002a4970`).
-    fn leaf_001071e0(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
+    fn leaf_device_group_set_desired_value(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x00107430` of `device_group_set_immediate` (`0x002a49d0`).
-    fn leaf_00107430(&mut self, a0: u32, a1: u32) -> HostResult<()>;
+    fn leaf_device_group_set_actual_value(&mut self, a0: u32, a1: u32) -> HostResult<()>;
     /// The guest leaf `0x00107590` of `device_operates_automatically_set` (`0x002a4aa0`).
-    fn leaf_00107590(&mut self, a0: u8, a1: u32) -> HostResult<()>;
+    fn leaf_device_operates_automatically_set(&mut self, a0: u8, a1: u32) -> HostResult<()>;
     /// The guest leaf `0x001075e0` of `device_closes_automatically_set` (`0x002a4af0`).
-    fn leaf_001075e0(&mut self, a0: u8, a1: u32) -> HostResult<()>;
+    fn leaf_device_closes_automatically_set(&mut self, a0: u8, a1: u32) -> HostResult<()>;
     /// The guest leaf `0x00107630` of `device_group_change_only_once_more_set` (`0x002a4b40`).
-    fn leaf_00107630(&mut self, a0: u8, a1: u32) -> HostResult<()>;
+    fn leaf_device_group_change_only_once_more_set(&mut self, a0: u8, a1: u32) -> HostResult<()>;
     /// The guest leaf `0x00107ed0` of `device_set_position_track` (`0x002a4b90`).
-    fn leaf_00107ed0(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
+    fn leaf_device_set_position_track(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
     /// The guest leaf `0x00108530` of `device_set_overlay_track` (`0x002a4bf0`).
-    fn leaf_00108530(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
+    fn leaf_device_set_overlay_track(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x00108600` of `device_animate_position` (`0x002a4c50`).
-    fn leaf_00108600(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u8, a5: u32) -> HostResult<()>;
+    fn leaf_device_animate_position(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u8, a5: u32) -> HostResult<()>;
     /// The guest leaf `0x00108670` of `device_animate_overlay` (`0x002a4cb0`).
-    fn leaf_00108670(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
+    fn leaf_device_animate_overlay(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
     /// The guest leaf `0x002732e0` of `ai_vitality_pinned` (`0x002a5120`).
-    fn leaf_002732e0(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_ai_scripting_vitality_pinned(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x00274090` of `ai_fighting_count` (`0x002a58f0`).
-    fn leaf_00274090(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_ai_fighting_count(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x00273f30` of `ai_swarm_count` (`0x002a5a70`).
-    fn leaf_00273f30(&mut self, a3: u32) -> HostResult<u32>;
+    fn leaf_ai_scripting_count_internal(&mut self, a3: u32) -> HostResult<u32>;
     /// The guest leaf `0x00275d70` of `ai_spawn_count` (`0x002a5c60`).
-    fn leaf_00275d70(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_ai_spawn_count(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x00275eb0` of `ai_vehicle_reserve_seat` (`0x002a5e00`).
-    fn leaf_00275eb0(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32>;
+    fn leaf_ai_vehicle_reserve_seat(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32>;
     /// The guest leaf `0x00275fc0` of `ai_vehicle_reserve` (`0x002a5e60`).
-    fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32>;
+    fn leaf_ai_vehicle_reserve(&mut self, a0: u8, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x00274470` of `ai_enter_squad_vehicles` (`0x002a6000`).
-    fn leaf_00274470(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_ai_enter_squad_vehicles(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x00276050` of `ai_combat_status` (`0x002a61b0`).
-    fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32>;
+    fn leaf_ai_scripting_combat_status(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x002766f0` of `cs_command_script_running` (`0x002a6810`).
-    fn leaf_002766f0(&mut self, a0: u16, a1: u32) -> HostResult<u32>;
+    fn leaf_cs_command_script_running(&mut self, a0: u16, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x00276770` of `cs_command_script_queued` (`0x002a6870`).
-    fn leaf_00276770(&mut self, a0: u32, a1: u16) -> HostResult<u32>;
+    fn leaf_cs_command_script_queued(&mut self, a0: u32, a1: u16) -> HostResult<u32>;
     /// The guest leaf `0x00277380` of `cs_stop_custom_animation` (`0x002a7cd0`).
-    fn leaf_00277380(&mut self) -> HostResult<()>;
+    fn leaf_cs_stop_custom_animation(&mut self) -> HostResult<()>;
     /// The guest leaf `0x00155a30` of `camera_control` (`0x002a8970`).
-    fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()>;
+    fn leaf_director_script_camera(&mut self, a0: u8) -> HostResult<()>;
     /// The guest leaf `0x0016c2f0` of `camera_set` (`0x002a89b0`).
-    fn leaf_0016c2f0(&mut self, a0: u16, a2: u16) -> HostResult<()>;
+    fn leaf_scripted_camera_set(&mut self, a0: u16, a2: u16) -> HostResult<()>;
     /// The guest leaf `0x00187ec0` of `controller_get_look_invert` (`0x002ab740`).
-    fn leaf_00187ec0(&mut self) -> HostResult<u32>;
+    fn leaf_player0_controller_get_look_invert(&mut self) -> HostResult<u32>;
     /// The guest leaf `0x001564e0` of `bink_time` (`0x002ab910`).
-    fn leaf_001564e0(&mut self) -> HostResult<u32>;
+    fn leaf_bink_playback_time_left_hs_ticks(&mut self) -> HostResult<u32>;
 }
 
 pub const SPECS: &[Spec] = &[
@@ -127,365 +127,365 @@ pub const SPECS: &[Spec] = &[
 
 /// `0x002a10d0` (`list_count_not_dead`): the unpacked cells to the leaf `0x001defb0`.
 fn list_count_not_dead(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_001defb0(args[0].0)?))
+    Ok(Cell(h.leaf_object_list_count_not_dead(args[0].0)?))
 }
 
 /// `0x002a1720` (`object_set_function_variable`): the unpacked cells to the leaf `0x0010ab80`.
 fn object_set_function_variable(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_0010ab80(args[0].0, args[1].0, args[2].0, args[3].0)?;
+    h.leaf_object_scripting_set_function_variable(args[0].0, args[1].0, args[2].0, args[3].0)?;
     Ok(VOID)
 }
 
 /// `0x002a1ee0` (`object_model_targets_destroyed`): the unpacked cells to the leaf `0x000d88f0`.
 fn object_model_targets_destroyed(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_000d88f0(args[0].0, args[1].0)?))
+    Ok(Cell(h.leaf_object_model_targets_destroyed(args[0].0, args[1].0)?))
 }
 
 /// `0x002a2280` (`cinematic_lighting_set_primary_light`): the unpacked cells to the leaf `0x000bbfc0`.
 fn cinematic_lighting_set_primary_light(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_000bbfc0(args[0].0, args[1].0, args[2].0, args[3].0, args[4].0)?;
+    h.leaf_cinematic_lighting_set_primary_light(args[0].0, args[1].0, args[2].0, args[3].0, args[4].0)?;
     Ok(VOID)
 }
 
 /// `0x002a22d0` (`cinematic_lighting_set_secondary_light`): the unpacked cells to the leaf `0x000bc070`.
 fn cinematic_lighting_set_secondary_light(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_000bc070(args[0].0, args[1].0, args[2].0, args[3].0, args[4].0)?;
+    h.leaf_cinematic_lighting_set_secondary_light(args[0].0, args[1].0, args[2].0, args[3].0, args[4].0)?;
     Ok(VOID)
 }
 
 /// `0x002a2760` (`objects_can_see_object`): the unpacked cells to the leaf `0x0029f850`.
 fn objects_can_see_object(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0029f850(args[1].0, args[2].0, args[0].0)?))
+    Ok(Cell(h.leaf_hs_objects_can_see_object(args[1].0, args[2].0, args[0].0)?))
 }
 
 /// `0x002a27c0` (`objects_can_see_flag`): the unpacked cells to the leaf `0x0029f970`.
 fn objects_can_see_flag(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0029f970(args[1].0 as u16, args[2].0, args[0].0)?))
+    Ok(Cell(h.leaf_hs_objects_can_see_flag(args[1].0 as u16, args[2].0, args[0].0)?))
 }
 
 /// `0x002a31b0` (`scenery_get_animation_time`): the unpacked cells to the leaf `0x0010a460`.
 fn scenery_get_animation_time(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0010a460(args[0].0)?))
+    Ok(Cell(h.leaf_scenery_animation_get_ticks_remaining_for_scripting(args[0].0)?))
 }
 
 /// `0x002a3400` (`unit_is_emitting`): the unpacked cells to the leaf `0x0011a960`.
 fn unit_is_emitting(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0011a960(args[0].0)?))
+    Ok(Cell(h.leaf_unit_scripting_is_emitting(args[0].0)?))
 }
 
 /// `0x002a3520` (`custom_animation`): the unpacked cells to the leaf `0x0011b520`.
 fn custom_animation(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0011b520(args[2].0, args[3].0 as u8, 0xffffffff, 0x0, args[0].0, args[1].0)?))
+    Ok(Cell(h.leaf_unit_start_user_animation_private(args[2].0, args[3].0 as u8, 0xffffffff, 0x0, args[0].0, args[1].0)?))
 }
 
 /// `0x002a3590` (`custom_animation_loop`): the unpacked cells to the leaf `0x0011b520`.
 fn custom_animation_loop(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0011b520(args[2].0, args[3].0 as u8, 0xffffffff, 0x1, args[0].0, args[1].0)?))
+    Ok(Cell(h.leaf_unit_start_user_animation_private(args[2].0, args[3].0 as u8, 0xffffffff, 0x1, args[0].0, args[1].0)?))
 }
 
 /// `0x002a3d50` (`vehicle_test_seat_list`): the unpacked cells to the leaf `0x0011ac30`.
 fn vehicle_test_seat_list(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0011ac30(args[1].0, args[2].0, args[0].0)?))
+    Ok(Cell(h.leaf_unit_scripting_vehicle_test_seat_list(args[1].0, args[2].0, args[0].0)?))
 }
 
 /// `0x002a4730` (`device_set_power`): the unpacked cells to the leaf `0x00107190`.
 fn device_set_power(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00107190(args[1].0, args[0].0)?;
+    h.leaf_device_set_power(args[1].0, args[0].0)?;
     Ok(VOID)
 }
 
 /// `0x002a47f0` (`device_set_position`): the unpacked cells to the leaf `0x00107140`.
 fn device_set_position(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00107140(args[1].0, args[0].0)?))
+    Ok(Cell(h.leaf_device_set_desired_position(args[1].0, args[0].0)?))
 }
 
 /// `0x002a48c0` (`device_set_position_immediate`): the unpacked cells to the leaf `0x00107370`.
 fn device_set_position_immediate(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00107370(args[0].0, args[1].0)?;
+    h.leaf_device_set_actual_position(args[0].0, args[1].0)?;
     Ok(VOID)
 }
 
 /// `0x002a4970` (`device_group_set`): the unpacked cells to the leaf `0x001071e0`.
 fn device_group_set(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_001071e0(args[1].0, args[2].0)?))
+    Ok(Cell(h.leaf_device_group_set_desired_value(args[1].0, args[2].0)?))
 }
 
 /// `0x002a49d0` (`device_group_set_immediate`): the unpacked cells to the leaf `0x00107430`.
 fn device_group_set_immediate(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00107430(args[0].0, args[1].0)?;
+    h.leaf_device_group_set_actual_value(args[0].0, args[1].0)?;
     Ok(VOID)
 }
 
 /// `0x002a4aa0` (`device_operates_automatically_set`): the unpacked cells to the leaf `0x00107590`.
 fn device_operates_automatically_set(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00107590(args[1].0 as u8, args[0].0)?;
+    h.leaf_device_operates_automatically_set(args[1].0 as u8, args[0].0)?;
     Ok(VOID)
 }
 
 /// `0x002a4af0` (`device_closes_automatically_set`): the unpacked cells to the leaf `0x001075e0`.
 fn device_closes_automatically_set(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_001075e0(args[1].0 as u8, args[0].0)?;
+    h.leaf_device_closes_automatically_set(args[1].0 as u8, args[0].0)?;
     Ok(VOID)
 }
 
 /// `0x002a4b40` (`device_group_change_only_once_more_set`): the unpacked cells to the leaf `0x00107630`.
 fn device_group_change_only_once_more_set(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00107630(args[1].0 as u8, args[0].0)?;
+    h.leaf_device_group_change_only_once_more_set(args[1].0 as u8, args[0].0)?;
     Ok(VOID)
 }
 
 /// `0x002a4b90` (`device_set_position_track`): the unpacked cells to the leaf `0x00107ed0`.
 fn device_set_position_track(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00107ed0(args[0].0, args[1].0, args[2].0)?))
+    Ok(Cell(h.leaf_device_set_position_track(args[0].0, args[1].0, args[2].0)?))
 }
 
 /// `0x002a4bf0` (`device_set_overlay_track`): the unpacked cells to the leaf `0x00108530`.
 fn device_set_overlay_track(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00108530(args[1].0, args[0].0)?))
+    Ok(Cell(h.leaf_device_set_overlay_track(args[1].0, args[0].0)?))
 }
 
 /// `0x002a4c50` (`device_animate_position`): the unpacked cells to the leaf `0x00108600`.
 fn device_animate_position(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00108600(args[1].0, args[2].0, args[3].0, args[4].0, args[5].0 as u8, args[0].0)?;
+    h.leaf_device_animate_position(args[1].0, args[2].0, args[3].0, args[4].0, args[5].0 as u8, args[0].0)?;
     Ok(VOID)
 }
 
 /// `0x002a4cb0` (`device_animate_overlay`): the unpacked cells to the leaf `0x00108670`.
 fn device_animate_overlay(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00108670(args[1].0, args[2].0, args[3].0, args[4].0, args[0].0)?;
+    h.leaf_device_animate_overlay(args[1].0, args[2].0, args[3].0, args[4].0, args[0].0)?;
     Ok(VOID)
 }
 
 /// `0x002a5120` (`ai_vitality_pinned`): the unpacked cells to the leaf `0x002732e0`.
 fn ai_vitality_pinned(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_002732e0(args[0].0)?))
+    Ok(Cell(h.leaf_ai_scripting_vitality_pinned(args[0].0)?))
 }
 
 /// `0x002a58f0` (`ai_fighting_count`): the unpacked cells to the leaf `0x00274090`.
 fn ai_fighting_count(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00274090(args[0].0)?))
+    Ok(Cell(h.leaf_ai_fighting_count(args[0].0)?))
 }
 
 /// `0x002a5a70` (`ai_swarm_count`): the unpacked cells to the leaf `0x00273f30`.
 fn ai_swarm_count(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00273f30(args[0].0)?))
+    Ok(Cell(h.leaf_ai_scripting_count_internal(args[0].0)?))
 }
 
 /// `0x002a5c60` (`ai_spawn_count`): the unpacked cells to the leaf `0x00275d70`.
 fn ai_spawn_count(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00275d70(args[0].0)?))
+    Ok(Cell(h.leaf_ai_spawn_count(args[0].0)?))
 }
 
 /// `0x002a5e00` (`ai_vehicle_reserve_seat`): the unpacked cells to the leaf `0x00275eb0`.
 fn ai_vehicle_reserve_seat(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00275eb0(args[1].0, args[2].0 as u8, args[0].0)?))
+    Ok(Cell(h.leaf_ai_vehicle_reserve_seat(args[1].0, args[2].0 as u8, args[0].0)?))
 }
 
 /// `0x002a5e60` (`ai_vehicle_reserve`): the unpacked cells to the leaf `0x00275fc0`.
 fn ai_vehicle_reserve(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00275fc0(args[1].0 as u8, args[0].0)?))
+    Ok(Cell(h.leaf_ai_vehicle_reserve(args[1].0 as u8, args[0].0)?))
 }
 
 /// `0x002a6000` (`ai_enter_squad_vehicles`): the unpacked cells to the leaf `0x00274470`.
 fn ai_enter_squad_vehicles(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00274470(args[0].0)?))
+    Ok(Cell(h.leaf_ai_enter_squad_vehicles(args[0].0)?))
 }
 
 /// `0x002a61b0` (`ai_combat_status`): the unpacked cells to the leaf `0x00276050`.
 fn ai_combat_status(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00276050(args[0].0)?))
+    Ok(Cell(h.leaf_ai_scripting_combat_status(args[0].0)?))
 }
 
 /// `0x002a6810` (`cs_command_script_running`): the unpacked cells to the leaf `0x002766f0`.
 fn cs_command_script_running(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_002766f0(args[1].0 as u16, args[0].0)?))
+    Ok(Cell(h.leaf_cs_command_script_running(args[1].0 as u16, args[0].0)?))
 }
 
 /// `0x002a6870` (`cs_command_script_queued`): the unpacked cells to the leaf `0x00276770`.
 fn cs_command_script_queued(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00276770(args[0].0, args[1].0 as u16)?))
+    Ok(Cell(h.leaf_cs_command_script_queued(args[0].0, args[1].0 as u16)?))
 }
 
 /// `0x002a7cd0` (`cs_stop_custom_animation`): the unpacked cells to the leaf `0x00277380`.
 fn cs_stop_custom_animation(h: &mut dyn Host, _args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00277380()?;
+    h.leaf_cs_stop_custom_animation()?;
     Ok(VOID)
 }
 
 /// `0x002a8970` (`camera_control`): the unpacked cells to the leaf `0x00155a30`.
 fn camera_control(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_00155a30(args[0].0 as u8)?;
+    h.leaf_director_script_camera(args[0].0 as u8)?;
     Ok(VOID)
 }
 
 /// `0x002a89b0` (`camera_set`): the unpacked cells to the leaf `0x0016c2f0`.
 fn camera_set(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    h.leaf_0016c2f0(args[1].0 as u16, args[0].0 as u16)?;
+    h.leaf_scripted_camera_set(args[1].0 as u16, args[0].0 as u16)?;
     Ok(VOID)
 }
 
 /// `0x002ab740` (`controller_get_look_invert`): the unpacked cells to the leaf `0x00187ec0`.
 fn controller_get_look_invert(h: &mut dyn Host, _args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_00187ec0()?))
+    Ok(Cell(h.leaf_player0_controller_get_look_invert()?))
 }
 
 /// `0x002ab910` (`bink_time`): the unpacked cells to the leaf `0x001564e0`.
 fn bink_time(h: &mut dyn Host, _args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_001564e0()?))
+    Ok(Cell(h.leaf_bink_playback_time_left_hs_ticks()?))
 }
 
 #[cfg(test)]
 impl GeneratedHost for super::tests::Mock {
-    fn leaf_001defb0(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_object_list_count_not_dead(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_001defb0 is run by the differential")
+        unreachable!("the host's leaf_object_list_count_not_dead is run by the differential")
     }
-    fn leaf_0010ab80(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()> {
+    fn leaf_object_scripting_set_function_variable(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3,);
-        unreachable!("the host's leaf_0010ab80 is run by the differential")
+        unreachable!("the host's leaf_object_scripting_set_function_variable is run by the differential")
     }
-    fn leaf_000d88f0(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+    fn leaf_object_model_targets_destroyed(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_000d88f0 is run by the differential")
+        unreachable!("the host's leaf_object_model_targets_destroyed is run by the differential")
     }
-    fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
+    fn leaf_cinematic_lighting_set_primary_light(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4,);
-        unreachable!("the host's leaf_000bbfc0 is run by the differential")
+        unreachable!("the host's leaf_cinematic_lighting_set_primary_light is run by the differential")
     }
-    fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
+    fn leaf_cinematic_lighting_set_secondary_light(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4,);
-        unreachable!("the host's leaf_000bc070 is run by the differential")
+        unreachable!("the host's leaf_cinematic_lighting_set_secondary_light is run by the differential")
     }
-    fn leaf_0029f850(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
+    fn leaf_hs_objects_can_see_object(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
         let _ = (a0, a1, a2,);
-        unreachable!("the host's leaf_0029f850 is run by the differential")
+        unreachable!("the host's leaf_hs_objects_can_see_object is run by the differential")
     }
-    fn leaf_0029f970(&mut self, a0: u16, a1: u32, a2: u32) -> HostResult<u32> {
+    fn leaf_hs_objects_can_see_flag(&mut self, a0: u16, a1: u32, a2: u32) -> HostResult<u32> {
         let _ = (a0, a1, a2,);
-        unreachable!("the host's leaf_0029f970 is run by the differential")
+        unreachable!("the host's leaf_hs_objects_can_see_flag is run by the differential")
     }
-    fn leaf_0010a460(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_scenery_animation_get_ticks_remaining_for_scripting(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_0010a460 is run by the differential")
+        unreachable!("the host's leaf_scenery_animation_get_ticks_remaining_for_scripting is run by the differential")
     }
-    fn leaf_0011a960(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_unit_scripting_is_emitting(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_0011a960 is run by the differential")
+        unreachable!("the host's leaf_unit_scripting_is_emitting is run by the differential")
     }
-    fn leaf_0011b520(&mut self, a0: u32, a1: u8, a2: u32, a3: u32, a4: u32, a5: u32) -> HostResult<u32> {
+    fn leaf_unit_start_user_animation_private(&mut self, a0: u32, a1: u8, a2: u32, a3: u32, a4: u32, a5: u32) -> HostResult<u32> {
         let _ = (a0, a1, a2, a3, a4, a5,);
-        unreachable!("the host's leaf_0011b520 is run by the differential")
+        unreachable!("the host's leaf_unit_start_user_animation_private is run by the differential")
     }
-    fn leaf_0011ac30(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
+    fn leaf_unit_scripting_vehicle_test_seat_list(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
         let _ = (a0, a1, a2,);
-        unreachable!("the host's leaf_0011ac30 is run by the differential")
+        unreachable!("the host's leaf_unit_scripting_vehicle_test_seat_list is run by the differential")
     }
-    fn leaf_00107190(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+    fn leaf_device_set_power(&mut self, a0: u32, a1: u32) -> HostResult<()> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00107190 is run by the differential")
+        unreachable!("the host's leaf_device_set_power is run by the differential")
     }
-    fn leaf_00107140(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+    fn leaf_device_set_desired_position(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00107140 is run by the differential")
+        unreachable!("the host's leaf_device_set_desired_position is run by the differential")
     }
-    fn leaf_00107370(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+    fn leaf_device_set_actual_position(&mut self, a0: u32, a1: u32) -> HostResult<()> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00107370 is run by the differential")
+        unreachable!("the host's leaf_device_set_actual_position is run by the differential")
     }
-    fn leaf_001071e0(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+    fn leaf_device_group_set_desired_value(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_001071e0 is run by the differential")
+        unreachable!("the host's leaf_device_group_set_desired_value is run by the differential")
     }
-    fn leaf_00107430(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+    fn leaf_device_group_set_actual_value(&mut self, a0: u32, a1: u32) -> HostResult<()> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00107430 is run by the differential")
+        unreachable!("the host's leaf_device_group_set_actual_value is run by the differential")
     }
-    fn leaf_00107590(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+    fn leaf_device_operates_automatically_set(&mut self, a0: u8, a1: u32) -> HostResult<()> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00107590 is run by the differential")
+        unreachable!("the host's leaf_device_operates_automatically_set is run by the differential")
     }
-    fn leaf_001075e0(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+    fn leaf_device_closes_automatically_set(&mut self, a0: u8, a1: u32) -> HostResult<()> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_001075e0 is run by the differential")
+        unreachable!("the host's leaf_device_closes_automatically_set is run by the differential")
     }
-    fn leaf_00107630(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+    fn leaf_device_group_change_only_once_more_set(&mut self, a0: u8, a1: u32) -> HostResult<()> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00107630 is run by the differential")
+        unreachable!("the host's leaf_device_group_change_only_once_more_set is run by the differential")
     }
-    fn leaf_00107ed0(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
+    fn leaf_device_set_position_track(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
         let _ = (a0, a1, a2,);
-        unreachable!("the host's leaf_00107ed0 is run by the differential")
+        unreachable!("the host's leaf_device_set_position_track is run by the differential")
     }
-    fn leaf_00108530(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+    fn leaf_device_set_overlay_track(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00108530 is run by the differential")
+        unreachable!("the host's leaf_device_set_overlay_track is run by the differential")
     }
-    fn leaf_00108600(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u8, a5: u32) -> HostResult<()> {
+    fn leaf_device_animate_position(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u8, a5: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4, a5,);
-        unreachable!("the host's leaf_00108600 is run by the differential")
+        unreachable!("the host's leaf_device_animate_position is run by the differential")
     }
-    fn leaf_00108670(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
+    fn leaf_device_animate_overlay(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4,);
-        unreachable!("the host's leaf_00108670 is run by the differential")
+        unreachable!("the host's leaf_device_animate_overlay is run by the differential")
     }
-    fn leaf_002732e0(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_ai_scripting_vitality_pinned(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_002732e0 is run by the differential")
+        unreachable!("the host's leaf_ai_scripting_vitality_pinned is run by the differential")
     }
-    fn leaf_00274090(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_ai_fighting_count(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_00274090 is run by the differential")
+        unreachable!("the host's leaf_ai_fighting_count is run by the differential")
     }
-    fn leaf_00273f30(&mut self, a3: u32) -> HostResult<u32> {
+    fn leaf_ai_scripting_count_internal(&mut self, a3: u32) -> HostResult<u32> {
         let _ = (a3,);
-        unreachable!("the host's leaf_00273f30 is run by the differential")
+        unreachable!("the host's leaf_ai_scripting_count_internal is run by the differential")
     }
-    fn leaf_00275d70(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_ai_spawn_count(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_00275d70 is run by the differential")
+        unreachable!("the host's leaf_ai_spawn_count is run by the differential")
     }
-    fn leaf_00275eb0(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32> {
+    fn leaf_ai_vehicle_reserve_seat(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32> {
         let _ = (a0, a1, a2,);
-        unreachable!("the host's leaf_00275eb0 is run by the differential")
+        unreachable!("the host's leaf_ai_vehicle_reserve_seat is run by the differential")
     }
-    fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32> {
+    fn leaf_ai_vehicle_reserve(&mut self, a0: u8, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00275fc0 is run by the differential")
+        unreachable!("the host's leaf_ai_vehicle_reserve is run by the differential")
     }
-    fn leaf_00274470(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_ai_enter_squad_vehicles(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_00274470 is run by the differential")
+        unreachable!("the host's leaf_ai_enter_squad_vehicles is run by the differential")
     }
-    fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32> {
+    fn leaf_ai_scripting_combat_status(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
-        unreachable!("the host's leaf_00276050 is run by the differential")
+        unreachable!("the host's leaf_ai_scripting_combat_status is run by the differential")
     }
-    fn leaf_002766f0(&mut self, a0: u16, a1: u32) -> HostResult<u32> {
+    fn leaf_cs_command_script_running(&mut self, a0: u16, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_002766f0 is run by the differential")
+        unreachable!("the host's leaf_cs_command_script_running is run by the differential")
     }
-    fn leaf_00276770(&mut self, a0: u32, a1: u16) -> HostResult<u32> {
+    fn leaf_cs_command_script_queued(&mut self, a0: u32, a1: u16) -> HostResult<u32> {
         let _ = (a0, a1,);
-        unreachable!("the host's leaf_00276770 is run by the differential")
+        unreachable!("the host's leaf_cs_command_script_queued is run by the differential")
     }
-    fn leaf_00277380(&mut self) -> HostResult<()> {
+    fn leaf_cs_stop_custom_animation(&mut self) -> HostResult<()> {
         
-        unreachable!("the host's leaf_00277380 is run by the differential")
+        unreachable!("the host's leaf_cs_stop_custom_animation is run by the differential")
     }
-    fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()> {
+    fn leaf_director_script_camera(&mut self, a0: u8) -> HostResult<()> {
         let _ = (a0,);
-        unreachable!("the host's leaf_00155a30 is run by the differential")
+        unreachable!("the host's leaf_director_script_camera is run by the differential")
     }
-    fn leaf_0016c2f0(&mut self, a0: u16, a2: u16) -> HostResult<()> {
+    fn leaf_scripted_camera_set(&mut self, a0: u16, a2: u16) -> HostResult<()> {
         let _ = (a0, a2,);
-        unreachable!("the host's leaf_0016c2f0 is run by the differential")
+        unreachable!("the host's leaf_scripted_camera_set is run by the differential")
     }
-    fn leaf_00187ec0(&mut self) -> HostResult<u32> {
+    fn leaf_player0_controller_get_look_invert(&mut self) -> HostResult<u32> {
         
-        unreachable!("the host's leaf_00187ec0 is run by the differential")
+        unreachable!("the host's leaf_player0_controller_get_look_invert is run by the differential")
     }
-    fn leaf_001564e0(&mut self) -> HostResult<u32> {
+    fn leaf_bink_playback_time_left_hs_ticks(&mut self) -> HostResult<u32> {
         
-        unreachable!("the host's leaf_001564e0 is run by the differential")
+        unreachable!("the host's leaf_bink_playback_time_left_hs_ticks is run by the differential")
     }
 }

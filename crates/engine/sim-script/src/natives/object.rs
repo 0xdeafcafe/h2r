@@ -451,11 +451,11 @@ fn set_shield_effect(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 
 /// `0x002a1e80` (`object_model_target_destroyed`): the count of the model
 /// targets named `name` that are gone, from the leaf `0x000d88f0`
-/// (`generated::GeneratedHost::leaf_000d88f0`, the same count
+/// (`generated::GeneratedHost::leaf_object_model_targets_destroyed`, the same count
 /// `object_model_targets_destroyed` answers), is true when its short is above
 /// 0 (`test ax, ax; setg`): a count past 0x7fff wraps negative and is false.
 fn model_target_destroyed(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    let destroyed = h.leaf_000d88f0(handle(args, 0), args[1].0)? as u16 as i16;
+    let destroyed = h.leaf_object_model_targets_destroyed(handle(args, 0), args[1].0)? as u16 as i16;
     Ok(answer(destroyed > 0))
 }
 

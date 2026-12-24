@@ -524,16 +524,28 @@ branch. `sim_script::natives` has its own unit tests over an in-memory host
 
 ### The generator
 
-`cargo xtask gen hs-gen` reads each gap evaluator's disassembly (name, parameters
-and return from `FUNCTION_TABLE`) and sorts it by shape: unpack + one call to
-a guest leaf, unpack + stores, or other (a branch, SSE compare, several
-calls). For a leaf that has a port (`fn leaf_<address>` in
-`engine/src/hs_runtime/host/leaves.rs`) it writes the `Spec` and body
+`cargo xtask gen hs-gen` reads each gap evaluator's disassembly, the parameter
+and return types from `FUNCTION_TABLE`, and the builtin names from the maps.
+It distinguishes a single leaf call after unpacking from stores, branches,
+SSE comparisons and multiple calls.
+
+The call target selects a port in `engine/src/hs_runtime/host/leaves.rs`.
+For example, the doc block immediately above `pub fn leaf_device_set_power`
+starts with `` /// HS leaf `0x00107190(value, device)` ``. The key is the
+eight-digit lowercase retail address. The generator rejects missing or malformed declarations,
+duplicate addresses and duplicate Rust names.
+
+Evaluators that call the same
+address share a host method. For example, `custom_animation` and
+`custom_animation_loop` pass different loop flags to
+`leaf_unit_start_user_animation_private` (`0x0011b520`).
+
+For each ported evaluator, `--emit` writes the `Spec` and body
 (`sim_script::natives::generated`), the `GeneratedHost` impl over guest memory
 (`hs_runtime/host/generated.rs`) and the argument sets of the differential
 (`hs_differential/builtins/generated_cases.rs`: none, valid and stale
 handles, extreme reals, both booleans). A generated body that does not match
-its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt` (new).
+its lifted evaluator in `hs_builtin` can be excluded with `--drop 0xADDR`.
 `cargo xtask gen hs-gen --emit --eval 0xADDR=name` adds evaluators the census does
 not reach. It needs `h2` on `PATH`, `$H2_XBE` (the disc's `default.xbe`) and the
 gap list from `cargo xtask gen crash-census` (`crates/tools/xtask/src/generators/`).

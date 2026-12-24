@@ -4,118 +4,118 @@ use super::GuestHost;
 use sim_script::natives::{HostResult, generated::GeneratedHost};
 
 impl GeneratedHost for GuestHost<'_> {
-    fn leaf_001defb0(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_001defb0(m, a0))
+    fn leaf_object_list_count_not_dead(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_object_list_count_not_dead(m, a0))
     }
-    fn leaf_0010ab80(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_0010ab80(m, a0, a1, a2, a3))
+    fn leaf_object_scripting_set_function_variable(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_object_scripting_set_function_variable(m, a0, a1, a2, a3))
     }
-    fn leaf_000d88f0(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_000d88f0(m, a0, a1))
+    fn leaf_object_model_targets_destroyed(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_object_model_targets_destroyed(m, a0, a1))
     }
-    fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_000bbfc0(m, a0, a1, a2, a3, a4))
+    fn leaf_cinematic_lighting_set_primary_light(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_cinematic_lighting_set_primary_light(m, a0, a1, a2, a3, a4))
     }
-    fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_000bc070(m, a0, a1, a2, a3, a4))
+    fn leaf_cinematic_lighting_set_secondary_light(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_cinematic_lighting_set_secondary_light(m, a0, a1, a2, a3, a4))
     }
-    fn leaf_0029f850(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0029f850(m, a0, a1, a2))
+    fn leaf_hs_objects_can_see_object(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_hs_objects_can_see_object(m, a0, a1, a2))
     }
-    fn leaf_0029f970(&mut self, a0: u16, a1: u32, a2: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0029f970(m, a0, a1, a2))
+    fn leaf_hs_objects_can_see_flag(&mut self, a0: u16, a1: u32, a2: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_hs_objects_can_see_flag(m, a0, a1, a2))
     }
-    fn leaf_0010a460(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0010a460(m, a0))
+    fn leaf_scenery_animation_get_ticks_remaining_for_scripting(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_scenery_animation_get_ticks_remaining_for_scripting(m, a0))
     }
-    fn leaf_0011a960(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0011a960(m, a0))
+    fn leaf_unit_scripting_is_emitting(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_unit_scripting_is_emitting(m, a0))
     }
-    fn leaf_0011b520(&mut self, a0: u32, a1: u8, a2: u32, a3: u32, a4: u32, a5: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0011b520(m, a0, a1, a2, a3, a4, a5))
+    fn leaf_unit_start_user_animation_private(&mut self, a0: u32, a1: u8, a2: u32, a3: u32, a4: u32, a5: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_unit_start_user_animation_private(m, a0, a1, a2, a3, a4, a5))
     }
-    fn leaf_0011ac30(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0011ac30(m, a0, a1, a2))
+    fn leaf_unit_scripting_vehicle_test_seat_list(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_unit_scripting_vehicle_test_seat_list(m, a0, a1, a2))
     }
-    fn leaf_00107190(&mut self, a0: u32, a1: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00107190(m, a0, a1))
+    fn leaf_device_set_power(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_set_power(m, a0, a1))
     }
-    fn leaf_00107140(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00107140(m, a0, a1))
+    fn leaf_device_set_desired_position(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_device_set_desired_position(m, a0, a1))
     }
-    fn leaf_00107370(&mut self, a0: u32, a1: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00107370(m, a0, a1))
+    fn leaf_device_set_actual_position(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_set_actual_position(m, a0, a1))
     }
-    fn leaf_001071e0(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_001071e0(m, a0, a1))
+    fn leaf_device_group_set_desired_value(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_device_group_set_desired_value(m, a0, a1))
     }
-    fn leaf_00107430(&mut self, a0: u32, a1: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00107430(m, a0, a1))
+    fn leaf_device_group_set_actual_value(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_group_set_actual_value(m, a0, a1))
     }
-    fn leaf_00107590(&mut self, a0: u8, a1: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00107590(m, a0, a1))
+    fn leaf_device_operates_automatically_set(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_operates_automatically_set(m, a0, a1))
     }
-    fn leaf_001075e0(&mut self, a0: u8, a1: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_001075e0(m, a0, a1))
+    fn leaf_device_closes_automatically_set(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_closes_automatically_set(m, a0, a1))
     }
-    fn leaf_00107630(&mut self, a0: u8, a1: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00107630(m, a0, a1))
+    fn leaf_device_group_change_only_once_more_set(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_group_change_only_once_more_set(m, a0, a1))
     }
-    fn leaf_00107ed0(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00107ed0(m, a0, a1, a2))
+    fn leaf_device_set_position_track(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_device_set_position_track(m, a0, a1, a2))
     }
-    fn leaf_00108530(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00108530(m, a0, a1))
+    fn leaf_device_set_overlay_track(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_device_set_overlay_track(m, a0, a1))
     }
-    fn leaf_00108600(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u8, a5: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00108600(m, a0, a1, a2, a3, a4, a5))
+    fn leaf_device_animate_position(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u8, a5: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_animate_position(m, a0, a1, a2, a3, a4, a5))
     }
-    fn leaf_00108670(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00108670(m, a0, a1, a2, a3, a4))
+    fn leaf_device_animate_overlay(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_device_animate_overlay(m, a0, a1, a2, a3, a4))
     }
-    fn leaf_002732e0(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_002732e0(m, a0))
+    fn leaf_ai_scripting_vitality_pinned(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_scripting_vitality_pinned(m, a0))
     }
-    fn leaf_00274090(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00274090(m, a0))
+    fn leaf_ai_fighting_count(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_fighting_count(m, a0))
     }
-    fn leaf_00273f30(&mut self, a3: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00273f30(m, a3))
+    fn leaf_ai_scripting_count_internal(&mut self, a3: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_scripting_count_internal(m, a3))
     }
-    fn leaf_00275d70(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00275d70(m, a0))
+    fn leaf_ai_spawn_count(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_spawn_count(m, a0))
     }
-    fn leaf_00275eb0(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00275eb0(m, a0, a1, a2))
+    fn leaf_ai_vehicle_reserve_seat(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_vehicle_reserve_seat(m, a0, a1, a2))
     }
-    fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00275fc0(m, a0, a1))
+    fn leaf_ai_vehicle_reserve(&mut self, a0: u8, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_vehicle_reserve(m, a0, a1))
     }
-    fn leaf_00274470(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00274470(m, a0))
+    fn leaf_ai_enter_squad_vehicles(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_enter_squad_vehicles(m, a0))
     }
-    fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00276050(m, a0))
+    fn leaf_ai_scripting_combat_status(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_ai_scripting_combat_status(m, a0))
     }
-    fn leaf_002766f0(&mut self, a0: u16, a1: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_002766f0(m, a0, a1))
+    fn leaf_cs_command_script_running(&mut self, a0: u16, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_cs_command_script_running(m, a0, a1))
     }
-    fn leaf_00276770(&mut self, a0: u32, a1: u16) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00276770(m, a0, a1))
+    fn leaf_cs_command_script_queued(&mut self, a0: u32, a1: u16) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_cs_command_script_queued(m, a0, a1))
     }
-    fn leaf_00277380(&mut self) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00277380(m))
+    fn leaf_cs_stop_custom_animation(&mut self) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_cs_stop_custom_animation(m))
     }
-    fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_00155a30(m, a0))
+    fn leaf_director_script_camera(&mut self, a0: u8) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_director_script_camera(m, a0))
     }
-    fn leaf_0016c2f0(&mut self, a0: u16, a2: u16) -> HostResult<()> {
-        self.at(|m| super::leaves::leaf_0016c2f0(m, a0, a2))
+    fn leaf_scripted_camera_set(&mut self, a0: u16, a2: u16) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_scripted_camera_set(m, a0, a2))
     }
-    fn leaf_00187ec0(&mut self) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_00187ec0(m))
+    fn leaf_player0_controller_get_look_invert(&mut self) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_player0_controller_get_look_invert(m))
     }
-    fn leaf_001564e0(&mut self) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_001564e0(m))
+    fn leaf_bink_playback_time_left_hs_ticks(&mut self) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_bink_playback_time_left_hs_ticks(m))
     }
 }

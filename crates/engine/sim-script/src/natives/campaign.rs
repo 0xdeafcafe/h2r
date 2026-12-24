@@ -87,7 +87,7 @@ fn custom_animation_list(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// the unit's animation record); the plain builtins pass -1 there.
 fn start_relative(h: &mut dyn Host, args: &[Cell], looped: u32) -> HostResult<Cell> {
     // The cells: unit, graph, name, boolean, relative object.
-    Ok(Cell(h.leaf_0011b520(args[2].0, args[3].0 as u8, args[4].0, looped, args[0].0, args[1].0)?))
+    Ok(Cell(h.leaf_unit_start_user_animation_private(args[2].0, args[3].0 as u8, args[4].0, looped, args[0].0, args[1].0)?))
 }
 
 /// `0x002a3600` (`custom_animation_relative`): `0x0011b520` with the loop

@@ -13,7 +13,7 @@
 //! loads them from the unpacked cells, calls one leaf and answers (`0x209ae0`).
 //! The shapes:
 //!
-//!   rust-leaf   the leaf has a hand-written port (`fn leaf_<addr>` in
+//!   rust-leaf   the leaf has a hand-written port (an `HS leaf` declaration in
 //!               engine/src/hs_runtime/host/leaves.rs): emitted and run.
 //!   guest-call  the leaf has no port: emitted as a guest call (`SoundCall`) in
 //!               sim-script natives/guest_calls.rs, when every input is a cell
@@ -41,10 +41,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use regex::Regex;
 
 use self::analyse::{Analysis, Call, Shape, V, analyse, disasm, guest_check, num};
-use super::crash_census::scan::{Sc, find, hexv, is_hex_lc, is_hex_us, is_word, text};
+use super::crash_census::scan::{Sc, find, is_hex_lc, is_hex_us, is_word, text};
 use super::crash_census::{self, Xbe};
 
 const FUNCTION_TABLE: u32 = 0x4744E0;
@@ -154,24 +155,46 @@ fn snake(s: &str) -> String {
     s.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' }).collect()
 }
 
-/// The leaves with a hand-written port: `fn leaf_<8 hex>` in leaves.rs.
-fn ported_leaves(path: &Path) -> HashSet<i64> {
-    let Ok(b) = fs::read(path) else { return HashSet::new() };
-    let mut out = HashSet::new();
-    let mut i = 0;
-    while let Some(k) = find(&b, i, b"fn leaf_") {
-        // Eight hex digits, then a word boundary: a longer run of word characters is no match.
-        let digits = &b[k + 8..(k + 8 + 8).min(b.len())];
-        if digits.len() == 8 && digits.iter().all(|&c| is_hex_lc(c)) && !b.get(k + 16).is_some_and(|&c| is_word(c)) {
-            if let Some(v) = hexv(&text(digits)) {
-                out.insert(v as i64);
+/// The retail call target identifies the port, even when several evaluators
+/// share it. Bind its documented signature to the following Rust declaration.
+fn ported_leaves(source: &str) -> Result<BTreeMap<i64, &str>> {
+    let signature = Regex::new(r"^/// HS leaf `0x([0-9a-f]{8})\([^`]*\)`")?;
+    let declaration = Regex::new(r"^pub\s+fn\s+(leaf_[a-z][a-z0-9]*(?:_[a-z0-9]+)*)\s*\(")?;
+    let mut ports = BTreeMap::new();
+    let mut names = HashSet::new();
+    let mut pending = None;
+    for (i, line) in source.lines().enumerate() {
+        let line = line.trim();
+        let at = i + 1;
+        if line.starts_with("/// HS leaf") {
+            let caps = signature.captures(line).ok_or_else(|| anyhow!("line {at}: malformed HS leaf signature"))?;
+            let addr = i64::from_str_radix(&caps[1], 16)?;
+            if addr == 0 || pending.is_some() {
+                bail!("line {at}: null or repeated HS leaf annotation");
             }
-            i = k + 16;
-        } else {
-            i = k + 1;
+            pending = Some(addr);
+        } else if line.starts_with("///") {
+            continue;
+        } else if let Some(addr) = pending.take() {
+            let caps = declaration.captures(line).ok_or_else(|| anyhow!("line {at}: expected pub fn leaf_<name> for {addr:#010x}"))?;
+            let name = caps.get(1).unwrap().as_str();
+            if let Some(previous) = ports.insert(addr, name) {
+                bail!("line {at}: duplicate HS leaf address {addr:#010x} ({previous} and {name})");
+            }
+            if !names.insert(name) {
+                bail!("line {at}: duplicate HS leaf name {name}");
+            }
+        } else if line.starts_with("pub fn leaf_") || declaration.is_match(line) {
+            bail!("line {at}: missing HS leaf signature for {line}");
         }
     }
-    out
+    if let Some(addr) = pending {
+        bail!("missing declaration for HS leaf {addr:#010x}");
+    }
+    if ports.is_empty() {
+        bail!("no HS leaf ports found");
+    }
+    Ok(ports)
 }
 
 /// `Spec::new(0x..., "name"` with the spacing the generated files use: (evaluator, name).
@@ -378,6 +401,8 @@ pub fn run(args: &[String]) -> Result<bool> {
     }
 
     let p = paths();
+    let source = fs::read_to_string(&p.leaves).with_context(|| format!("reading {}", p.leaves.display()))?;
+    let ported = ported_leaves(&source).with_context(|| format!("invalid ports in {}", p.leaves.display()))?;
     let Some(xbe_file) = xbe_path(&p.repo) else { bail!("set $H2_XBE to the disc's default.xbe") };
     let xbe = Xbe::open(&xbe_file)?;
     let cat = catalog(&xbe)?;
@@ -444,7 +469,6 @@ pub fn run(args: &[String]) -> Result<bool> {
         }
     }
 
-    let ported = ported_leaves(&p.leaves);
     let mut rows: Vec<Row> = Vec::new();
     for (&ev, w) in &wanted {
         let Some(idx) = by_ev.get(&ev) else { continue };
@@ -472,7 +496,7 @@ pub fn run(args: &[String]) -> Result<bool> {
             Shape::Leaf => {
                 let call = &r.a.calls[0];
                 let leaf = call.to;
-                if ported.contains(&leaf) && !dropped.contains(&r.ev) {
+                if ported.contains_key(&leaf) && !dropped.contains(&r.ev) {
                     emit.push(r);
                     println!("emit        {label}  leaf {leaf:#x}");
                 } else if hand_ported.contains(&r.ev) {
@@ -515,7 +539,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     }
     println!("\nreach: {} evaluators, {} emitted, {} guest calls, {} to hand-port", rows.len(), emit.len(), guest.len(), hand.len());
     if emit_files {
-        write(&p, &emit)?;
+        write(&p, &emit, &ported)?;
         write_guest(&p, &guest, &xbe)?;
     }
     Ok(true)
@@ -746,23 +770,31 @@ fn args_of(call: &Call, shared: bool) -> Result<Vec<(Option<&'static str>, Strin
     Ok(out)
 }
 
-fn write(p: &Paths, emit: &[&Row]) -> Result<()> {
+fn write(p: &Paths, emit: &[&Row], ported: &BTreeMap<i64, &str>) -> Result<()> {
+    let (natives, host, cases) = render(emit, ported)?;
     for f in [&p.natives, &p.host, &p.cases] {
         if let Some(d) = f.parent() {
             fs::create_dir_all(d)?;
         }
     }
+    fs::write(&p.natives, natives)?;
+    fs::write(&p.host, host)?;
+    fs::write(&p.cases, cases)?;
+    Ok(())
+}
+
+fn render(emit: &[&Row], ported: &BTreeMap<i64, &str>) -> Result<(String, String, String)> {
     let (mut methods, mut specs, mut bodies, mut host_impls, mut mocks, mut case_blocks) =
         (String::new(), String::new(), String::new(), String::new(), String::new(), String::new());
     let mut uses: HashMap<i64, usize> = HashMap::new();
     for a in emit {
         *uses.entry(a.a.calls[0].to).or_default() += 1;
     }
-    let mut declared: HashSet<String> = HashSet::new();
+    let mut declared = HashSet::new();
     for a in emit {
         let call = &a.a.calls[0];
         let leaf = call.to;
-        let fn_name = format!("leaf_{leaf:08x}");
+        let fn_name = ported.get(&leaf).ok_or_else(|| anyhow!("no port for HS leaf {leaf:#010x}"))?;
         let name = a.name()?;
         let ins = args_of(call, uses[&leaf] > 1)?;
         let params = ins
@@ -774,7 +806,7 @@ fn write(p: &Paths, emit: &[&Row]) -> Result<()> {
         let callargs = ins.iter().filter(|(t, _)| t.is_some()).map(|(_, e)| e.clone()).collect::<Vec<_>>().join(", ");
         let returns = a.ret != "void";
         let sig_ret = if returns { "HostResult<u32>" } else { "HostResult<()>" };
-        let first = declared.insert(fn_name.clone());
+        let first = declared.insert(leaf);
         let comma = if params.is_empty() { "" } else { ", " };
         let ev = a.ev;
         if first {
@@ -789,8 +821,9 @@ fn write(p: &Paths, emit: &[&Row]) -> Result<()> {
         } else {
             format!("    Ok(Cell(h.{fn_name}({callargs})?))\n")
         };
+        let cells = if leaf_signature(call).iter().any(|v| matches!(v, V::Arg { .. })) { "args" } else { "_args" };
         bodies.push_str(&format!(
-            "/// `{ev:#010x}` (`{name}`): the unpacked cells to the leaf `{leaf:#010x}`.\nfn {sn}(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {{\n{tail}}}\n\n"
+            "/// `{ev:#010x}` (`{name}`): the unpacked cells to the leaf `{leaf:#010x}`.\nfn {sn}(h: &mut dyn Host, {cells}: &[Cell]) -> HostResult<Cell> {{\n{tail}}}\n\n"
         ));
         let pnames: Vec<String> =
             ins.iter().enumerate().filter(|(_, (t, _))| t.is_some()).map(|(i, _)| format!("a{i}")).collect();
@@ -818,20 +851,91 @@ fn write(p: &Paths, emit: &[&Row]) -> Result<()> {
     nat.push_str(&format!("pub const SPECS: &[Spec] = &[\n{specs}];\n\n"));
     nat.push_str(&bodies);
     nat.push_str(&format!("#[cfg(test)]\nimpl GeneratedHost for super::tests::Mock {{\n{mocks}}}\n"));
-    fs::write(&p.natives, nat)?;
-    fs::write(
-        &p.host,
-        format!(
-            "{}use super::GuestHost;\nuse sim_script::natives::{{HostResult, generated::GeneratedHost}};\n\nimpl GeneratedHost for GuestHost<'_> {{\n{host_impls}}}\n",
-            header("engine host")
-        ),
-    )?;
-    fs::write(
-        &p.cases,
-        format!(
-            "{}use super::{{Case, World}};\n\n/// The generated evaluators over their argument sets.\npub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {{\n    let _ = w;\n    let mut add = |evaluate: u32, arguments: &[u32]| {{\n        cases.push(Case {{ evaluate, arguments: arguments.to_vec(), game, pokes: Vec::new() }})\n    }};\n{case_blocks}}}\n",
-            header("differential cases")
-        ),
-    )?;
-    Ok(())
+    let host = format!(
+        "{}use super::GuestHost;\nuse sim_script::natives::{{HostResult, generated::GeneratedHost}};\n\nimpl GeneratedHost for GuestHost<'_> {{\n{host_impls}}}\n",
+        header("engine host")
+    );
+    let cases = format!(
+        "{}use super::{{Case, World}};\n\n/// The generated evaluators over their argument sets.\npub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {{\n    let _ = w;\n    let mut add = |evaluate: u32, arguments: &[u32]| {{\n        cases.push(Case {{ evaluate, arguments: arguments.to_vec(), game, pokes: Vec::new() }})\n    }};\n{case_blocks}}}\n",
+        header("differential cases")
+    );
+    Ok((nat, host, cases))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const POWER: &str = "/// HS leaf `0x00107190(value, device)`\npub fn leaf_device_set_power() {}\n";
+
+    #[test]
+    fn ports_are_keyed_by_target_independent_of_source_order() {
+        let camera = "    /// HS leaf `0x00155a30(on)`\n    /// A second line.\n    pub fn leaf_director_script_camera(\n) {}\n";
+        let a = format!("{camera}{POWER}");
+        let b = format!("{POWER}{camera}");
+        let ports = ported_leaves(&a).unwrap();
+        assert_eq!(ports, ported_leaves(&b).unwrap());
+        assert_eq!(ports[&0x00107190], "leaf_device_set_power");
+        assert_eq!(ports[&0x00155a30], "leaf_director_script_camera");
+    }
+
+    #[test]
+    fn bad_metadata_cannot_silently_turn_a_port_into_a_guest_call() {
+        for invalid in [
+            "/// HS leaf `0x1234()`\npub fn leaf_short() {}",
+            "/// HS leaf `0x001071900()`\npub fn leaf_long() {}",
+            "/// HS leaf `0x001071xz()`\npub fn leaf_bad() {}",
+            "/// HS leaf `0x00000000()`\npub fn leaf_null() {}",
+            "/// HS leaf `0x00107140()`\npub fn leaf_123() {}",
+            "/// HS leaf `0x00107140()`\nfn helper() {}",
+            "/// HS leaf `0x00107140()`",
+            "pub fn leaf_missing() {}",
+        ] {
+            assert!(ported_leaves(&format!("{POWER}{invalid}")).is_err(), "{invalid}");
+        }
+        assert!(ported_leaves("").is_err());
+    }
+
+    #[test]
+    fn both_the_address_and_the_exported_name_must_be_unique() {
+        for duplicate in [
+            POWER.replace("set_power", "other"),
+            POWER.replace("00107190", "00107140"),
+            format!("/// HS leaf `0x00107140()`\n{POWER}"),
+        ] {
+            assert!(ported_leaves(&format!("{POWER}{duplicate}")).is_err(), "{duplicate}");
+        }
+    }
+
+    #[test]
+    fn shared_leaf_keeps_both_evaluator_keys_and_their_distinct_constants() {
+        let ports = ported_leaves("/// HS leaf `0x0011b520(looped)`\npub fn leaf_start_animation() {}").unwrap();
+        // Keep only the input that differs between the two evaluators.
+        let row = |ev, name: &str, looped| Row {
+            ev,
+            names: vec![name.to_owned()],
+            ret: "boolean".into(),
+            ps: vec![],
+            a: Analysis {
+                shape: Shape::Leaf,
+                calls: vec![Call { to: 0x0011b520, stack: vec![V::Const(looped)], regs: vec![], site: 0 }],
+                why: String::new(),
+                stores: 0,
+                answer: Some(V::Res(None)),
+                start: ev,
+            },
+        };
+        let single = row(0x002a3520, "custom_animation", 0);
+        let looped = row(0x002a3590, "custom_animation_loop", 1);
+        let (natives, host, cases) = render(&[&single, &looped], &ports).unwrap();
+        assert_eq!(natives.matches("_args: &[Cell]").count(), 2);
+        assert_eq!(host.matches("fn leaf_start_animation(").count(), 1);
+        assert!(host.contains("super::leaves::leaf_start_animation(m, a0)"));
+        for (addr, arg) in [("0x002a3520", "0x0"), ("0x002a3590", "0x1")] {
+            assert!(natives.contains(&format!("Spec::new({addr},")));
+            assert!(natives.contains(&format!("h.leaf_start_animation({arg})")));
+            assert!(cases.contains(&format!("add({addr},")));
+        }
+        assert!(render(&[&single], &BTreeMap::new()).is_err());
+    }
 }

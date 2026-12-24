@@ -176,9 +176,12 @@ tests.
 
 ## Slice 2: the script leaves
 
-The eight builtins' leaves are `leaf_<address>` in `hs_runtime/host/leaves.rs`,
-called by the generated builtin bodies (`sim_script::natives::generated`);
-their guest calls are gone. `0x107520` (notify) and `0x107ab0` (the move
+The generated builtin bodies (`sim_script::natives::generated`) call named
+ports in `hs_runtime/host/leaves.rs`. Each port's `HS leaf` signature records
+the retail address. For example, `device_set_position` calls
+`leaf_device_set_desired_position` (`0x107140`), while the immediate setter
+calls `leaf_device_set_actual_position` (`0x107370`).
+`0x107520` (notify) and `0x107ab0` (the move
 block of `device_animate_position` and `_overlay`) are Rust beside them.
 Each leaf stores what the retail code stores, in its order and with its
 float order (single-precision SSE, the two threshold tests of `0x107ab0` on
@@ -302,7 +305,7 @@ it, as for a control with no group.
 **The group set.** `device_use::group_set` is the one Rust body of
 `0x1071e0`: the control use, the network apply and the machine update
 (`sim_machine`, through `UseCalls::below`, its frame under the machine's)
-call it directly. The script leaf `leaf_001071e0` in
+call it directly. The script leaf `leaf_device_group_set_desired_value` in
 `hs_runtime/host/leaves.rs` walks the group in steps for the script host.
 Both use `device_use::power_trigger_field` to select the repowered datum
 for a positive value and the depowered datum otherwise.

@@ -2,10 +2,10 @@
 //! layout is written: [`Table::SLOTS`] slots of `0x14` bytes ([`Slot`]: the
 //! variable's name, its start and target reals, the tick it started on and
 //! its length in ticks), then, from `+0x280`, the handle of the object that
-//! owns each slot, [`Table::FREE`] when the slot is free. `leaves`'
-//! `leaf_0010ab80` (start a variable) and `try_set_object_function` read and
-//! fill it through the same [`Table`], and the two clears below free slots
-//! in it (the leaves `0x0010aca0` and `0x0010ace0`).
+//! owns each slot, [`Table::FREE`] when the slot is free.
+//! `leaf_object_scripting_set_function_variable` and `try_set_object_function`
+//! read and fill it through the same [`Table`]. The two clears below free
+//! slots in it (the leaves `0x0010aca0` and `0x0010ace0`).
 use super::GuestHost;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_script::natives::{HostResult, function_variables::FunctionVariableHost};

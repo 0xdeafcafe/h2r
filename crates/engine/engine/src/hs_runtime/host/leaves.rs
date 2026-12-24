@@ -1,8 +1,7 @@
 //! The guest leaves the generated builtins call (`cargo xtask gen hs-gen`,
-//! docs/formats/hs/hs_vm.md, "The generator"). One `leaf_<address>` per retail
-//! function, hand-written once: the generator emits the evaluator, its host
-//! method and its cases for every leaf named here, and lists the leaves it
-//! finds with no port by callee.
+//! docs/formats/hs/hs_vm.md, "The generator"). Each `HS leaf` signature
+//! gives the retail call target of the `pub fn leaf_<name>` below it.
+//! Evaluators calling the same address share one generated host method.
 pub(super) use super::super::ai::body as object_body;
 use super::super::ai::{self, NONE};
 use super::function_variables::Table;
@@ -58,10 +57,10 @@ fn direction(m: &dyn GuestMemory, yaw: u32, pitch: u32) -> Result<[u32; 3], MemF
     Ok([first, second, third].map(negate_from_zero))
 }
 
-/// `0x000bbfc0(yaw, pitch, r, g, b)`: the primary light of the scene block.
+/// HS leaf `0x000bbfc0(yaw, pitch, r, g, b)`: the primary light of the scene block.
 /// The direction at `+0x48`, the colour at `+0x3c`, the direction copied to
 /// `+0x28`, the falloff at `+0x34` and `+0x38`, and the dirty word `+0x6c`.
-pub fn leaf_000bbfc0(m: &mut dyn GuestMemory, yaw: u32, pitch: u32, r: u32, g: u32, b: u32) -> Result<(), MemFault> {
+pub fn leaf_cinematic_lighting_set_primary_light(m: &mut dyn GuestMemory, yaw: u32, pitch: u32, r: u32, g: u32, b: u32) -> Result<(), MemFault> {
     let scene = m.u32(SCENE)?;
     let at = |offset: u32| scene.wrapping_add(offset);
     let [x, y, z] = direction(m, yaw, pitch)?;
@@ -75,9 +74,9 @@ pub fn leaf_000bbfc0(m: &mut dyn GuestMemory, yaw: u32, pitch: u32, r: u32, g: u
     m.set_u16(at(0x6c), 0xffff)
 }
 
-/// `0x000bc070(yaw, pitch, r, g, b)`: the secondary light: the direction at
+/// HS leaf `0x000bc070(yaw, pitch, r, g, b)`: the secondary light: the direction at
 /// `+0x60` and the colour at `+0x54`.
-pub fn leaf_000bc070(m: &mut dyn GuestMemory, yaw: u32, pitch: u32, r: u32, g: u32, b: u32) -> Result<(), MemFault> {
+pub fn leaf_cinematic_lighting_set_secondary_light(m: &mut dyn GuestMemory, yaw: u32, pitch: u32, r: u32, g: u32, b: u32) -> Result<(), MemFault> {
     let scene = m.u32(SCENE)?;
     let [x, y, z] = direction(m, yaw, pitch)?;
     for (offset, bits) in [(0x60, x), (0x64, y), (0x68, z), (0x54, r), (0x58, g), (0x5c, b)] {
@@ -106,21 +105,21 @@ pub fn try_set_object_function(
     for row in Table::SLOTS {
         let owner = m.u32(table.owner_at(row))?;
         if owner == Table::FREE || (owner == object.raw() && m.u32(table.slot(row).name_at())? == name) {
-            leaf_0010ab80(m, object.raw(), name, value.to_bits(), 0)?;
+            leaf_object_scripting_set_function_variable(m, object.raw(), name, value.to_bits(), 0)?;
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-/// `0x0010ab80(object, name, value, seconds)` (`seconds` in xmm4): start an
+/// HS leaf `0x0010ab80(object, name, value, seconds)` (`seconds` in xmm4): start an
 /// object function variable easing to `value` over `seconds * 1/30`
 /// seconds. The slot (of the table `function_variables` lays out) is the one
 /// already easing this object's name (its current value, `0x0010aac0`, becomes the start),
 /// else the first free one, else the one with the least start tick (none
 /// when every tick is `i32::MAX`: the slot before the table). The object's
 /// byte `+0xc1` gains bit 1.
-pub fn leaf_0010ab80(m: &mut dyn GuestMemory, object: u32, name: u32, value: u32, seconds: u32) -> Result<(), MemFault> {
+pub fn leaf_object_scripting_set_function_variable(m: &mut dyn GuestMemory, object: u32, name: u32, value: u32, seconds: u32) -> Result<(), MemFault> {
     let mut fp = Fp::guest(MXCSR);
     let seconds = fp.mul(seconds, m.u32(THIRTIETH)?);
     if object == u32::MAX || name == 0 || name == u32::MAX {
@@ -185,12 +184,12 @@ pub fn leaf_0010ab80(m: &mut dyn GuestMemory, object: u32, name: u32, value: u32
     m.set_u8(body.wrapping_add(0xc1), flags | 2)
 }
 
-/// `0x00187ec0()`: whether the look invert byte (`+0x1a` of the 28-byte
+/// HS leaf `0x00187ec0()`: whether the look invert byte (`+0x1a` of the 28-byte
 /// profile record, table `0x0051ea18`) is set for the first controller
 /// slot in use: slot `i` of `[0x004e8c20] + 0xc` (four, `-1` free) names a
 /// player of the players array (`[0x004e8c24]`, `0x21c` bytes each), whose
 /// word `+0x24` indexes the profile table. No slot or no profile answers 0.
-pub fn leaf_00187ec0(m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
+pub fn leaf_player0_controller_get_look_invert(m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
     let controls = m.u32(CONTROLS)?;
     let mut player = None;
     for i in 0..4 {
@@ -209,14 +208,14 @@ pub fn leaf_00187ec0(m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
     Ok(u32::from(m.u8(PROFILES.wrapping_add(profile.wrapping_mul(0x1c)).wrapping_add(0x1a))?))
 }
 
-/// `0x001564e0()`: the bink movie's elapsed time in whole units, `0` with no
+/// HS leaf `0x001564e0()`: the Bink movie's remaining time in HS ticks, `0` with no
 /// movie (`[0x004e9194]`). With the block's words `+8` (frames, `n`),
 /// `+0xc`, `+0x14` (`d`) and `+0x18` (`k`) the integer part is
 /// `((k * n * 1000 / d) * (n - [+0xc])) / max(n, 1)` in 32-bit unsigned
 /// arithmetic, then scaled by the two reals at `0x0045dc70` and
 /// `0x0045dcfc` and rounded by `fistp`; a result of 0 or less answers 0. A
 /// `d` of 0 is the guest's divide fault.
-pub fn leaf_001564e0(m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
+pub fn leaf_bink_playback_time_left_hs_ticks(m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
     let bink = m.u32(BINK)?;
     if bink == 0 {
         return Ok(0);
@@ -363,7 +362,7 @@ fn classify_seat(m: &mut dyn GuestMemory, unit: u32) -> Result<(u16, u16), MemFa
     Ok((local, 2))
 }
 
-/// `0x00155a30(on)`: `camera_control`. The director flag byte takes `on`.
+/// HS leaf `0x00155a30(on)`: `camera_control`. The director flag byte takes `on`.
 /// With `on` each of the four directors installs the scripted camera
 /// callback (`0x0016c840`, blend 1, flag 0). Without it each installs the
 /// callback of the player's unit seat: `0x00155810` (`classify_seat`, over
@@ -375,7 +374,7 @@ fn classify_seat(m: &mut dyn GuestMemory, unit: u32) -> Result<(u16, u16), MemFa
 /// (`0x0023c110`, the dwords `+0x10` and `+0x14` zeroed); the out word lands
 /// at `+0x58`. Either way the scripted camera state's on byte takes `on` and
 /// its changed byte 1.
-pub fn leaf_00155a30(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
+pub fn leaf_director_script_camera(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
     let flag = m.u32(DIRECTOR_FLAG)?;
     m.set_u8(flag, on)?;
     let one = m.u32(ONE)?;
@@ -423,7 +422,7 @@ pub fn leaf_00155a30(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
     Ok(())
 }
 
-/// `0x0016c2f0(ticks, -1)` with the point in `dx` (`ticks` the first stack
+/// HS leaf `0x0016c2f0(ticks, -1)` with the point in `dx` (`ticks` the first stack
 /// argument, `-1` the second and constant): `camera_set`. A point word below 0 or at
 /// or past the scenario's cutscene camera point count does nothing. Else the
 /// scripted camera state (`[0x00510c6c]`) takes the changed word 1 at `+2`
@@ -435,7 +434,7 @@ pub fn leaf_00155a30(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
 /// `+0x3c`. The immediate director (`0x001554b0(0)`) and observer
 /// (`0x0016f280(1e-4)`) updates are queued (`sim_seats::camera::frame::queue_immediate`):
 /// the frame's own director and observer entries run them first.
-pub fn leaf_0016c2f0(m: &mut dyn GuestMemory, ticks: u16, point: u16) -> Result<(), MemFault> {
+pub fn leaf_scripted_camera_set(m: &mut dyn GuestMemory, ticks: u16, point: u16) -> Result<(), MemFault> {
     let index = point as i16;
     if index < 0 {
         return Ok(());
@@ -556,10 +555,10 @@ fn pinned(m: &dyn GuestMemory, body: u32) -> Result<bool, MemFault> {
     Ok(f32::from_bits(m.u32(PINNED_LIMIT)?) >= f32::from_bits(m.u32(body.wrapping_add(0xec))?))
 }
 
-/// `0x002732e0(ai)`: whether every actor the reference names is pinned (true
+/// HS leaf `0x002732e0(ai)`: whether every actor the reference names is pinned (true
 /// with none). An actor with a unit tests the unit's body; one without
 /// tests each object of its link's chain, stopping at the first that is not.
-pub fn leaf_002732e0(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_scripting_vitality_pinned(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
     let mut walk = ai::Walk::new(m, ai)?;
     while let Some(actor) = walk.step(m)? {
         let unit = m.u32(actor.wrapping_add(ai::ACTOR_UNIT))?;
@@ -588,9 +587,9 @@ pub fn leaf_002732e0(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
     Ok(1)
 }
 
-/// `0x00273f30(ai, 1, 0, 0)` (`ai_swarm_count`): the sum of the squads'
+/// HS leaf `0x00273f30(ai, 1, 0, 0)` (`ai_swarm_count`): the sum of the squads'
 /// totals, as a word. The walk is `ai::counts`'s.
-pub fn leaf_00273f30(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_scripting_count_internal(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
     Ok(u32::from(ai::counts(m, ai, 1)?.sum as u16))
 }
 
@@ -609,10 +608,10 @@ fn actor_ready(m: &dyn GuestMemory, handle: u32) -> Result<bool, MemFault> {
     Ok(behaviour_layer(m, handle, 0x38)? == 0xffff)
 }
 
-/// `0x00274090(ai)` (`ai_fighting_count`): a squad's word at `+0x16` (the
+/// HS leaf `0x00274090(ai)` (`ai_fighting_count`): a squad's word at `+0x16` (the
 /// index under the scenario's encounter count), a group's word at `+0x2c`
 /// (under its group count), or for an actor or member 1 when it is ready.
-pub fn leaf_00274090(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_fighting_count(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
     let index = ai & 0xffff;
     let encounters = m.u32(ai::ENCOUNTERS)?;
     Ok(match ai >> 30 {
@@ -630,9 +629,9 @@ pub fn leaf_00274090(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
     })
 }
 
-/// `0x00275d70(ai)` (`ai_spawn_count`): the sum of the squads' words at
+/// HS leaf `0x00275d70(ai)` (`ai_spawn_count`): the sum of the squads' words at
 /// `+0x24`: one squad, a group's subtree, or none for an actor reference.
-pub fn leaf_00275d70(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_spawn_count(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
     let spawned = |m: &dyn GuestMemory, squad: u32| -> Result<u16, MemFault> {
         m.u16(ai::row(m, ai::SQUADS, squad, ai::SQUAD)?.wrapping_add(0x24))
     };
@@ -729,11 +728,11 @@ fn collect_seats(m: &dyn GuestMemory, handle: u32, out: &mut Vec<Seat>, query: S
     Ok(())
 }
 
-/// `0x00275eb0(seat, reserve, vehicle)` (`ai_vehicle_reserve_seat`): set
+/// HS leaf `0x00275eb0(seat, reserve, vehicle)` (`ai_vehicle_reserve_seat`): set
 /// (or clear) the reservation bit of the named seat in the word at
 /// `+0x3b0` of the unit that owns the first marker of that name: 1 when
 /// one was found, else 0.
-pub fn leaf_00275eb0(m: &mut dyn GuestMemory, seat: u32, reserve: u8, vehicle: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_vehicle_reserve_seat(m: &mut dyn GuestMemory, seat: u32, reserve: u8, vehicle: u32) -> Result<u32, MemFault> {
     if vehicle == NONE {
         return Ok(0);
     }
@@ -756,10 +755,10 @@ pub fn leaf_00275eb0(m: &mut dyn GuestMemory, seat: u32, reserve: u8, vehicle: u
     Ok(0)
 }
 
-/// `0x00275fc0(reserve, vehicle)` (`ai_vehicle_reserve`): set the seat word
+/// HS leaf `0x00275fc0(reserve, vehicle)` (`ai_vehicle_reserve`): set the seat word
 /// at `+0x3b0` of every unit on the vehicle's markers to all ones (or none),
 /// once per run of the same unit; 1 unless the vehicle is none.
-pub fn leaf_00275fc0(m: &mut dyn GuestMemory, reserve: u8, vehicle: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_vehicle_reserve(m: &mut dyn GuestMemory, reserve: u8, vehicle: u32) -> Result<u32, MemFault> {
     if vehicle == NONE {
         return Ok(0);
     }
@@ -910,7 +909,7 @@ fn push_enter_vehicle(actor: u32, vehicle: u32, seat: u16) -> bool {
     )
 }
 
-/// `0x00274470(ai)` (`ai_enter_squad_vehicles`): list the seats of the
+/// HS leaf `0x00274470(ai)` (`ai_enter_squad_vehicles`): list the seats of the
 /// vehicles of the squad (or the squads of the group's subtree: the chain
 /// from the squad's `+0x70` through each body's `+0x3a4`, `0x000c8a40`),
 /// at most `0x140`; mark the taken seats; count the actors of the reference
@@ -918,7 +917,7 @@ fn push_enter_vehicle(actor: u32, vehicle: u32, seat: u16) -> bool {
 /// the highest score (the first of equals), send the nearest actor with no
 /// layer 0x4c and no word `+0x26c` to it, and mark the seat whether or not
 /// one went. The answer is how many actors were sent, as a word.
-pub fn leaf_00274470(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_enter_squad_vehicles(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
     let mut seat_list: Vec<Seat> = Vec::new();
     let mut squads = Vec::new();
     match ai >> 30 {
@@ -1032,9 +1031,9 @@ pub fn leaf_00274470(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
     Ok(u32::from(sent))
 }
 
-/// `0x00276050(ai)` (`ai_combat_status`): the greatest of the actors' words
+/// HS leaf `0x00276050(ai)` (`ai_combat_status`): the greatest of the actors' words
 /// at `+0x86`, 0 at least.
-pub fn leaf_00276050(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+pub fn leaf_ai_scripting_combat_status(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
     let mut best = 0i16;
     let mut walk = ai::Walk::new(m, ai)?;
     while let Some(actor) = walk.step(m)? {
@@ -1043,10 +1042,10 @@ pub fn leaf_00276050(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
     Ok(u32::from(best as u16))
 }
 
-/// `0x002766f0(script, ai)` (`cs_command_script_running`): whether an actor
+/// HS leaf `0x002766f0(script, ai)` (`cs_command_script_running`): whether an actor
 /// of the reference runs the command script (its record's `+0x34`, the
 /// actor's handle at `+0x85c`).
-pub fn leaf_002766f0(m: &mut dyn GuestMemory, script: u16, ai: u32) -> Result<u32, MemFault> {
+pub fn leaf_cs_command_script_running(m: &mut dyn GuestMemory, script: u16, ai: u32) -> Result<u32, MemFault> {
     let script = script as i16 as i32 as u32;
     let mut walk = ai::Walk::new(m, ai)?;
     while let Some(actor) = walk.step(m)? {
@@ -1058,10 +1057,10 @@ pub fn leaf_002766f0(m: &mut dyn GuestMemory, script: u16, ai: u32) -> Result<u3
     Ok(0)
 }
 
-/// `0x00276770(ai, script)` (`cs_command_script_queued`): whether the
+/// HS leaf `0x00276770(ai, script)` (`cs_command_script_queued`): whether the
 /// script is on an actor's queue, a chain from `+0x858` through each
 /// record's `+0x3c`.
-pub fn leaf_00276770(m: &mut dyn GuestMemory, ai: u32, script: u16) -> Result<u32, MemFault> {
+pub fn leaf_cs_command_script_queued(m: &mut dyn GuestMemory, ai: u32, script: u16) -> Result<u32, MemFault> {
     let script = script as i16 as i32 as u32;
     let mut walk = ai::Walk::new(m, ai)?;
     while let Some(actor) = walk.step(m)? {
@@ -1095,12 +1094,12 @@ pub(super) fn custom_animation_playing(m: &dyn GuestMemory, unit: u32) -> Result
     Ok(m.u32(block.wrapping_add(0x7c))? == CUSTOM_ANIMATION)
 }
 
-/// `0x00277380()` (`cs_stop_custom_animation`): with a command script
+/// HS leaf `0x00277380()` (`cs_stop_custom_animation`): with a command script
 /// running, stop the custom animation of its actor's unit (`0x0011b710`,
 /// name `0x7000101`). The stop makes guest calls, so it runs between
 /// segments ([`super::super::animation`]): the leaf asks for it and stops
 /// the body.
-pub fn leaf_00277380(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+pub fn leaf_cs_stop_custom_animation(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     if m.u32(SCRIPT_ACTIVE)? == NONE {
         return Ok(());
     }
@@ -1254,10 +1253,10 @@ pub mod object_leaves {
         }
     }
 
-    /// `0x001defb0(list)` (`list_count_not_dead`): how many objects of the
+    /// HS leaf `0x001defb0(list)` (`list_count_not_dead`): how many objects of the
     /// list lack bit 2 of the body byte `+0x10a`, as a short. A node's value
     /// is its object handle, read without a salt check; `-1` ends the walk.
-    pub fn leaf_001defb0(m: &mut dyn GuestMemory, list: u32) -> Result<u32, MemFault> {
+    pub fn leaf_object_list_count_not_dead(m: &mut dyn GuestMemory, list: u32) -> Result<u32, MemFault> {
         let mut count = 0u16;
         let (mut value, mut cursor) = first_node(m, list)?;
         while value != u32::MAX {
@@ -1270,10 +1269,10 @@ pub mod object_leaves {
         Ok(u32::from(count))
     }
 
-    /// `0x0011a960(unit)` (`unit_is_emitting`): bit 18 of the dword at `+8` of
+    /// HS leaf `0x0011a960(unit)` (`unit_is_emitting`): bit 18 of the dword at `+8` of
     /// the unit's block (body `+ movsx [body + 0x346]`), 0 for no unit or a
     /// body with bit 2 of `+0x10a` set.
-    pub fn leaf_0011a960(m: &mut dyn GuestMemory, unit: u32) -> Result<u32, MemFault> {
+    pub fn leaf_unit_scripting_is_emitting(m: &mut dyn GuestMemory, unit: u32) -> Result<u32, MemFault> {
         if unit == u32::MAX {
             return Ok(0);
         }
@@ -1297,7 +1296,7 @@ pub mod object_leaves {
         Ok(element)
     }
 
-    /// `0x0010a460(scenery)` (`scenery_get_animation_time`): the scenery's
+    /// HS leaf `0x0010a460(scenery)` (`scenery_get_animation_time`): the scenery's
     /// animation time in ticks, as a short. A handle of -1, an object that is
     /// not a scenery (type byte 6), a body without an animation block (word
     /// `+0x12a`, -1) or a block with a `-1` at `+0x68` or `+0`, or `-1` word at
@@ -1306,7 +1305,7 @@ pub mod object_leaves {
     /// `+0x14`); the answer is
     /// `round((frames / 30 - block[+0x1c] / 30) * [0x0045dcfc]) - 2`, 0 at or
     /// below zero.
-    pub fn leaf_0010a460(m: &mut dyn GuestMemory, scenery: u32) -> Result<u32, MemFault> {
+    pub fn leaf_scenery_animation_get_ticks_remaining_for_scripting(m: &mut dyn GuestMemory, scenery: u32) -> Result<u32, MemFault> {
         if scenery == u32::MAX {
             return Ok(0);
         }
@@ -1421,14 +1420,14 @@ pub mod object_leaves {
         Ok(false)
     }
 
-    /// `0x000d88f0(object, name)` (`object_model_targets_destroyed`): how
+    /// HS leaf `0x000d88f0(object, name)` (`object_model_targets_destroyed`): how
     /// many of the model targets named `name` (the model's marker group
     /// records, `0x1c` bytes from the model data's `+0x6c`, count at `+0x68`)
     /// are gone, over the object and its first child's siblings, as a short.
     /// The object always counts; a child only when bit 26 of its body dword
     /// `+4` is set. A target counts when the marker lookup finds none
     /// ([`marker_found`]).
-    pub fn leaf_000d88f0(m: &mut dyn GuestMemory, object: u32, name: u32) -> Result<u32, MemFault> {
+    pub fn leaf_object_model_targets_destroyed(m: &mut dyn GuestMemory, object: u32, name: u32) -> Result<u32, MemFault> {
         let mut count = 0u16;
         if object == u32::MAX {
             return Ok(0);
@@ -1504,10 +1503,10 @@ pub mod object_leaves {
         Ok(logging::gap!(false, "objects_can_see: the eye marker lookup 0xb8d30 (observer {observer:#x}, flag {flag:#x}, angle {angle:#x}) needs the runtime-glue feature; nothing is seen"))
     }
 
-    /// `0x0029f850(object, angle, list)` (`objects_can_see_object`): whether
+    /// HS leaf `0x0029f850(object, angle, list)` (`objects_can_see_object`): whether
     /// any unit of the list (a biped or vehicle with a body) sees the object
     /// within `angle` degrees ([`eye_sees`]).
-    pub fn leaf_0029f850(m: &mut dyn GuestMemory, object: u32, angle: u32, list: u32) -> Result<u32, MemFault> {
+    pub fn leaf_hs_objects_can_see_object(m: &mut dyn GuestMemory, object: u32, angle: u32, list: u32) -> Result<u32, MemFault> {
         let (mut value, mut cursor) = first_node(m, list)?;
         while value != u32::MAX {
             if typed_body(m, value, UNITS)? != 0 && object != u32::MAX && eye_sees(m, value, object, angle)? {
@@ -1518,11 +1517,11 @@ pub mod object_leaves {
         Ok(0)
     }
 
-    /// `0x0029f970(flag, angle, list)` (`objects_can_see_flag`): the same for
+    /// HS leaf `0x0029f970(flag, angle, list)` (`objects_can_see_flag`): the same for
     /// a cutscene flag (a word, a point of the scenario's array at `+0x1e4`,
     /// `0x38` bytes each, its count at `+0x1e0`; a negative or out-of-range
     /// flag is never seen).
-    pub fn leaf_0029f970(m: &mut dyn GuestMemory, flag: u16, angle: u32, list: u32) -> Result<u32, MemFault> {
+    pub fn leaf_hs_objects_can_see_flag(m: &mut dyn GuestMemory, flag: u16, angle: u32, list: u32) -> Result<u32, MemFault> {
         let (mut value, mut cursor) = first_node(m, list)?;
         while value != u32::MAX {
             if typed_body(m, value, UNITS)? != 0 && (flag as i16) >= 0 {
@@ -1536,12 +1535,12 @@ pub mod object_leaves {
         Ok(0)
     }
 
-    /// `0x0011ac30(name, list, vehicle)` (`vehicle_test_seat_list`): whether
+    /// HS leaf `0x0011ac30(name, list, vehicle)` (`vehicle_test_seat_list`): whether
     /// any seat of the vehicle (named `name` at its definition's `+4`, or any
     /// for `-1`) is occupied by a unit of the list. A unit sits in a seat when
     /// its body's parent (`+0x14`) is the seat's object and its seat word
     /// (`+0x1fc`) the seat index.
-    pub fn leaf_0011ac30(m: &mut dyn GuestMemory, name: u32, list: u32, vehicle: u32) -> Result<u32, MemFault> {
+    pub fn leaf_unit_scripting_vehicle_test_seat_list(m: &mut dyn GuestMemory, name: u32, list: u32, vehicle: u32) -> Result<u32, MemFault> {
         if vehicle == u32::MAX {
             return Ok(0);
         }
@@ -1565,14 +1564,14 @@ pub mod object_leaves {
         Ok(u32::from(seated))
     }
 
-    /// `0x0011ab60(unit: eax, vehicle: ecx, name: stack)` (`vehicle_test_seat`):
+    /// HS leaf `0x0011ab60(unit: eax, vehicle: ecx, name: stack)` (`vehicle_test_seat`):
     /// whether the unit sits in a seat of the vehicle (named `name` at its
     /// definition's `+4`, or any for `-1`): its body's parent (`+0x14`) is the
     /// seat's object and its seat word (`+0x1fc`) the seat index. Either
     /// handle none answers 0; the unit's body is read with no check (as the
     /// leaf does) before the vehicle's is checked against the unit mask `0x3`
     /// (`0x000badc0`), and a vehicle that fails answers 0.
-    pub fn leaf_0011ab60(m: &mut dyn GuestMemory, name: u32, unit: u32, vehicle: u32) -> Result<u32, MemFault> {
+    pub fn leaf_unit_scripting_vehicle_test_seat(m: &mut dyn GuestMemory, name: u32, unit: u32, vehicle: u32) -> Result<u32, MemFault> {
         if vehicle == u32::MAX || unit == u32::MAX {
             return Ok(0);
         }
@@ -1610,14 +1609,14 @@ pub mod object_leaves {
         Ok(u32::MAX)
     }
 
-    /// `0x0011b520(name, boolean, -1, loop, unit, graph)`: start a custom
+    /// HS leaf `0x0011b520(name, boolean, -1, loop, unit, graph)`: start a custom
     /// animation on a unit. No unit or graph answers 0. The start
     /// (`0x001101e0` and the writes after it) makes guest calls, so it runs
     /// between segments ([`super::super::super::animation`]): the leaf asks
     /// for it and stops the body, and the driver resumes the pass with the
     /// start's answer. `custom_animation` and `custom_animation_loop` share
     /// it and differ in the constant `looped`.
-    pub fn leaf_0011b520(_m: &mut dyn GuestMemory, name: u32, boolean: u8, all: u32, looped: u32, unit: u32, graph: u32) -> Result<u32, MemFault> {
+    pub fn leaf_unit_start_user_animation_private(_m: &mut dyn GuestMemory, name: u32, boolean: u8, all: u32, looped: u32, unit: u32, graph: u32) -> Result<u32, MemFault> {
         if unit == u32::MAX || graph == u32::MAX {
             return Ok(0);
         }
@@ -1774,17 +1773,17 @@ pub mod object_leaves {
         Ok((1, steps))
     }
 
-    /// `0x001071e0(group, value)` (`device_group_set`): [`group_set_steps`]
+    /// HS leaf `0x001071e0(group, value)` (`device_group_set`): [`group_set_steps`]
     /// and its steps. Answers its answer.
-    pub fn leaf_001071e0(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<u32, MemFault> {
+    pub fn leaf_device_group_set_desired_value(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<u32, MemFault> {
         let (answer, steps) = group_set_steps(m, group, value)?;
         run_device_steps(m, steps, answer)
     }
 
-    /// `0x00107140(value, device)` (`device_set_position`): `device_group_set`
+    /// HS leaf `0x00107140(value, device)` (`device_set_position`): `device_group_set`
     /// over the device's position group (body `+0x13c`, `-1` none), then the
     /// device is marked (`0x000b7360`). Answers the group set's answer.
-    pub fn leaf_00107140(m: &mut dyn GuestMemory, value: u32, device: u32) -> Result<u32, MemFault> {
+    pub fn leaf_device_set_desired_position(m: &mut dyn GuestMemory, value: u32, device: u32) -> Result<u32, MemFault> {
         if device == u32::MAX {
             return Ok(0);
         }
@@ -1814,11 +1813,11 @@ pub mod object_leaves {
         Ok(())
     }
 
-    /// `0x00107190(value, device)` (`device_set_power`): the device is told
+    /// HS leaf `0x00107190(value, device)` (`device_set_power`): the device is told
     /// (`0x00107520`), takes `value` at `+0x134`, is marked, and its group
     /// (`+0x130`) is set to `value` (`0x001071e0`, its answer unused). No
     /// device does nothing.
-    pub fn leaf_00107190(m: &mut dyn GuestMemory, value: u32, device: u32) -> Result<(), MemFault> {
+    pub fn leaf_device_set_power(m: &mut dyn GuestMemory, value: u32, device: u32) -> Result<(), MemFault> {
         if device == u32::MAX {
             return Ok(());
         }
@@ -1831,13 +1830,13 @@ pub mod object_leaves {
         run_device_steps(m, steps, answer).map(|_| ())
     }
 
-    /// `0x00107430(group, value)` (`device_group_set_immediate`): the group
+    /// HS leaf `0x00107430(group, value)` (`device_group_set_immediate`): the group
     /// takes `value` clamped to 0..1 (a NaN unchanged) at once, and each
     /// device (mask `0x380`) of the group is told (`0x00107520`), takes the
     /// value at once (`+0x134` for the group at `+0x130`, `+0x140` for the one
     /// at `+0x13c`, the word after each zeroed: no rate) and is marked. No
     /// group does nothing.
-    pub fn leaf_00107430(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<(), MemFault> {
+    pub fn leaf_device_group_set_actual_value(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<(), MemFault> {
         if group == u32::MAX {
             return Ok(());
         }
@@ -1863,18 +1862,18 @@ pub mod object_leaves {
         Ok(())
     }
 
-    /// `0x00107370(device, value)` (`device_set_position_immediate`): the
+    /// HS leaf `0x00107370(device, value)` (`device_set_position_immediate`): the
     /// device's position group (`+0x13c`) takes `value` at once
-    /// ([`leaf_00107430`]; none does nothing), the device takes flag `0x80`
+    /// ([`leaf_device_group_set_actual_value`]; none does nothing), the device takes flag `0x80`
     /// (`+0x12c`) and is marked. No device does nothing.
-    pub fn leaf_00107370(m: &mut dyn GuestMemory, device: u32, value: u32) -> Result<(), MemFault> {
+    pub fn leaf_device_set_actual_position(m: &mut dyn GuestMemory, device: u32, value: u32) -> Result<(), MemFault> {
         if device == u32::MAX {
             return Ok(());
         }
         let body = object_body(m, device)?;
         let group = m.u32(body.wrapping_add(0x13c))?;
         if group != u32::MAX {
-            leaf_00107430(m, group, value)?;
+            leaf_device_group_set_actual_value(m, group, value)?;
         }
         m.set_u32(body.wrapping_add(0x12c), m.u32(body.wrapping_add(0x12c))? | 0x80)?;
         mark_chain(m, device)
@@ -1893,24 +1892,24 @@ pub mod object_leaves {
         mark_chain(m, device)
     }
 
-    /// `0x00107590(flag, device)` (`device_operates_automatically_set`): a
+    /// HS leaf `0x00107590(flag, device)` (`device_operates_automatically_set`): a
     /// machine (mask `0x80`) has bit 0 of its word `+0x1cc` cleared for a true
     /// flag and set for a false one, and is marked.
-    pub fn leaf_00107590(m: &mut dyn GuestMemory, flag: u8, device: u32) -> Result<(), MemFault> {
+    pub fn leaf_device_operates_automatically_set(m: &mut dyn GuestMemory, flag: u8, device: u32) -> Result<(), MemFault> {
         machine_word_bit(m, device, 1, flag == 0)
     }
 
-    /// `0x001075e0(flag, device)` (`device_closes_automatically_set`): as
-    /// [`leaf_00107590`] over bit 1.
-    pub fn leaf_001075e0(m: &mut dyn GuestMemory, flag: u8, device: u32) -> Result<(), MemFault> {
+    /// HS leaf `0x001075e0(flag, device)` (`device_closes_automatically_set`): as
+    /// [`leaf_device_operates_automatically_set`] over bit 1.
+    pub fn leaf_device_closes_automatically_set(m: &mut dyn GuestMemory, flag: u8, device: u32) -> Result<(), MemFault> {
         machine_word_bit(m, device, 2, flag == 0)
     }
 
-    /// `0x00107630(flag, group)` (`device_group_change_only_once_more_set`):
+    /// HS leaf `0x00107630(flag, group)` (`device_group_change_only_once_more_set`):
     /// the group's flag byte (`+2`) takes bit 0 by `flag` and loses bit 1;
     /// each device (mask `0x380`) of the group, by either of its group words,
     /// is marked. No group does nothing.
-    pub fn leaf_00107630(m: &mut dyn GuestMemory, flag: u8, group: u32) -> Result<(), MemFault> {
+    pub fn leaf_device_group_change_only_once_more_set(m: &mut dyn GuestMemory, flag: u8, group: u32) -> Result<(), MemFault> {
         if group == u32::MAX {
             return Ok(());
         }
@@ -2044,13 +2043,13 @@ pub mod object_leaves {
         Ok(())
     }
 
-    /// `0x00108600(position, seconds, ease in, ease out, from_rate, device)`
+    /// HS leaf `0x00108600(position, seconds, ease in, ease out, from_rate, device)`
     /// (`device_animate_position`): a device (mask `0x380`) whose flag bit 3
     /// (`+0x12c`) is set has bit 5 cleared and its position block (`+0x14c`)
     /// set up ([`animate_block`], final rate 0; the rate now is the block's
     /// own `+0x150` when `from_rate`, else 0), and is marked. Any other
     /// object, or none, does nothing.
-    pub fn leaf_00108600(
+    pub fn leaf_device_animate_position(
         m: &mut dyn GuestMemory,
         position: u32,
         seconds: u32,
@@ -2085,10 +2084,10 @@ pub mod object_leaves {
         mark_chain(m, device)
     }
 
-    /// `0x00108670(position, seconds, ease in, ease out, device)`
-    /// (`device_animate_overlay`): as [`leaf_00108600`] over flag bit 4,
+    /// HS leaf `0x00108670(position, seconds, ease in, ease out, device)`
+    /// (`device_animate_overlay`): as [`leaf_device_animate_position`] over flag bit 4,
     /// clearing bit 6, the block at `+0x16c` and a rate now of 0.
-    pub fn leaf_00108670(
+    pub fn leaf_device_animate_overlay(
         m: &mut dyn GuestMemory,
         position: u32,
         seconds: u32,
@@ -2121,14 +2120,14 @@ pub mod object_leaves {
         mark_chain(m, device)
     }
 
-    /// `0x00107ed0(device, name, value)` (`device_set_position_track`): play
+    /// HS leaf `0x00107ed0(device, name, value)` (`device_set_position_track`): play
     /// the named track of the device's animation graph at a position. No
     /// device, a body that is not a device (mask `0x380`), a definition
     /// without a model and animation graph or a body without an animation
     /// block (`0x000bf5a0`) answers 0. The pose and animation steps
     /// (`0x001420f0`, `0x001cbf50`, `0x001cbde0`, `0x000b8bd0`, `0x00142a60`
     /// and the writes after them) are not ported, so the track is not set.
-    pub fn leaf_00107ed0(m: &mut dyn GuestMemory, device: u32, name: u32, value: u32) -> Result<u32, MemFault> {
+    pub fn leaf_device_set_position_track(m: &mut dyn GuestMemory, device: u32, name: u32, value: u32) -> Result<u32, MemFault> {
         if device == u32::MAX {
             return Ok(0);
         }
@@ -2151,12 +2150,12 @@ pub mod object_leaves {
         logging::gap!(false, "device_set_overlay_track: the overlay selection 0x1087c0 (device {device:#x}, name {name:#x}) is not ported: no lifted fallback; no overlay is set")
     }
 
-    /// `0x00108530(name, device)` (`device_set_overlay_track`): a device (mask
+    /// HS leaf `0x00108530(name, device)` (`device_set_overlay_track`): a device (mask
     /// `0x380`) with an animation block (word `+0x12a` not -1) has its seven
     /// animation reals (`+0x16c`..`+0x184`) zeroed and the named overlay
     /// selected, else the default (`0x05000081`); the device is marked and
     /// bit 4 of its dword `+0x12c` follows the answer.
-    pub fn leaf_00108530(m: &mut dyn GuestMemory, name: u32, device: u32) -> Result<u32, MemFault> {
+    pub fn leaf_device_set_overlay_track(m: &mut dyn GuestMemory, name: u32, device: u32) -> Result<u32, MemFault> {
         if device == u32::MAX {
             return Ok(0);
         }
@@ -2220,7 +2219,7 @@ mod cinematic_light_tests {
     fn the_primary_light_is_the_negated_direction_of_its_two_angles_and_the_colour() {
         let mut m = world();
         let bits = |x: f32| x.to_bits();
-        leaf_000bbfc0(&mut m, bits(30.0), bits(60.0), bits(0.25), bits(0.5), bits(1.5)).unwrap();
+        leaf_cinematic_lighting_set_primary_light(&mut m, bits(30.0), bits(60.0), bits(0.25), bits(0.5), bits(1.5)).unwrap();
         let (c60, s60, c30, s30) = ((60f32).to_radians().cos(), (60f32).to_radians().sin(), (30f32).to_radians().cos(), 0.5f32);
         let want = [-(c60 * c30), -(s60 * c30), -s30];
         near(vector(&m, 0x48), want);
@@ -2238,7 +2237,7 @@ mod cinematic_light_tests {
     fn the_secondary_light_stores_its_direction_and_colour_alone() {
         let mut m = world();
         let bits = |x: f32| x.to_bits();
-        leaf_000bc070(&mut m, bits(0.0), bits(0.0), bits(2.0), bits(3.0), bits(4.0)).unwrap();
+        leaf_cinematic_lighting_set_secondary_light(&mut m, bits(0.0), bits(0.0), bits(2.0), bits(3.0), bits(4.0)).unwrap();
         near(vector(&m, 0x60), [-1.0, -0.0, -0.0]);
         assert_eq!(vector(&m, 0x54), [2.0, 3.0, 4.0]);
         assert_eq!(vector(&m, 0x48), [0.0; 3]);
@@ -2322,17 +2321,17 @@ mod vehicle_tests {
 
         // One parent seat makes the child's second seat third in the scan.
         m.map(0x60000, 64 * 0xb0).put_u32(DEFINITION + 0x1c8, 1).put_u32(DEFINITION + 0x1cc, 0x60000);
-        assert_eq!(leaf_00275eb0(&mut m, NAME, 1, vehicle), Ok(1));
+        assert_eq!(leaf_ai_vehicle_reserve_seat(&mut m, NAME, 1, vehicle), Ok(1));
         assert_eq!(m.u32(CHILD + 0x3b0), Ok(3));
         assert_eq!(m.u32(ROOT + 0x3b0), Ok(0));
-        assert_eq!(leaf_0011ab60(&mut m, NAME, rider, vehicle), Ok(1));
-        assert_eq!(leaf_0011ab60(&mut m, NAME, rider, vehicle ^ 0x10000), Ok(0));
+        assert_eq!(leaf_unit_scripting_vehicle_test_seat(&mut m, NAME, rider, vehicle), Ok(1));
+        assert_eq!(leaf_unit_scripting_vehicle_test_seat(&mut m, NAME, rider, vehicle ^ 0x10000), Ok(0));
 
         // The second child seat falls just beyond the 64-seat list.
         m.put_u32(DEFINITION + 0x1c8, 63);
-        assert_eq!(leaf_00275eb0(&mut m, NAME, 0, vehicle), Ok(0));
+        assert_eq!(leaf_ai_vehicle_reserve_seat(&mut m, NAME, 0, vehicle), Ok(0));
         assert_eq!(m.u32(CHILD + 0x3b0), Ok(3));
-        assert_eq!(leaf_0011ab60(&mut m, NAME, rider, vehicle), Ok(0));
+        assert_eq!(leaf_unit_scripting_vehicle_test_seat(&mut m, NAME, rider, vehicle), Ok(0));
     }
 
     #[test]
@@ -2353,13 +2352,13 @@ mod vehicle_tests {
         m.put_u32(render + 0x58, 2).put_u32(render + 0x5c, groups);
         m.put_u32(groups + 12, NAME).put_u32(groups + 16, 1).put_u32(groups + 20, markers);
         m.put_u8(markers, 2).put_u8(markers + 1, 7).put_u16(ROOT + 0x11a, 0x600);
-        assert_eq!(leaf_000d88f0(&mut m, vehicle, NAME), Ok(1));
+        assert_eq!(leaf_object_model_targets_destroyed(&mut m, vehicle, NAME), Ok(1));
         m.put_u8(ROOT + 0x602, 7);
-        assert_eq!(leaf_000d88f0(&mut m, vehicle, NAME), Ok(0));
+        assert_eq!(leaf_object_model_targets_destroyed(&mut m, vehicle, NAME), Ok(0));
 
         // An empty earlier group shadows the matching permutation.
         m.put_u32(groups, NAME);
-        assert_eq!(leaf_000d88f0(&mut m, vehicle, NAME), Ok(1));
+        assert_eq!(leaf_object_model_targets_destroyed(&mut m, vehicle, NAME), Ok(1));
     }
 }
 
