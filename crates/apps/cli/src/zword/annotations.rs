@@ -149,7 +149,7 @@ mod tests {
             pop: 4,
             hot: true,
             class: "required",
-            doc: "docs/check.md".into(),
+            doc: "docs/README.md".into(),
         });
         k.functions.push(Function {
             start: addr,
@@ -179,7 +179,7 @@ mod tests {
             kind: "Function".into(),
         });
         k.docs.push(DocRow {
-            path: "docs/test.md".into(),
+            path: "docs/README.md".into(),
             line: 8,
             heading: "Look, \"here\"\nagain".into(),
             addrs: vec![addr],
@@ -192,7 +192,7 @@ mod tests {
         assert!(named.contains("XDK 42 Test TestLibraryCheck"));
         assert!(named.contains("crates/test.rs:19"));
         assert!(named.contains("dropped 0x00013000"));
-        assert!(named.ends_with("docs/test.md:8 Look, \"\"here\"\" again\",function\n"));
+        assert!(named.ends_with("docs/README.md:8 Look, \"\"here\"\" again\",function\n"));
         assert!(annotations(&k, &BTreeMap::new()).contains("0x00012000,\"CHECK\","));
     }
 
