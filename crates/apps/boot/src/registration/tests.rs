@@ -1691,6 +1691,65 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
     assert!(bytes >= MIN_DROPPED_BYTES, "{bytes} bytes left out");
 }
 
+/// Install the same byte-checked callbacks and hook chains as boot. Only
+/// the unrelated image handlers are stand-ins. They must never execute.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn boot_hooks_wrap_the_native_callbacks_in_every_profile() {
+    let bytes = std::fs::read(lifted::image::xbe_path().expect("set H2_XBE")).unwrap();
+    let xbe = xbe::Xbe::parse(&bytes).unwrap();
+    let roots: Vec<_> = super::lift_replaced().entries.into_values().collect();
+    // MapSelect installs only after a map catalogue has been prepared.
+    // Exercise its destructor observer without publishing a process-wide
+    // catalogue or altering any of the three default plans.
+    struct FreeObserver;
+    impl hooks::Feature for FreeObserver {
+        fn manifest(&self) -> hooks::Manifest {
+            hooks::Manifest::new("test-map-free", "Map list lifetime")
+        }
+
+        fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+            b.raw().observe_before(&guest_layout::points::MAP_SCREEN_FREE, "observe free", |_| {});
+            Ok(())
+        }
+    }
+    let mut maps = hooks::Registry::new(hooks::Switches::parse("").unwrap());
+    maps.add(&FreeObserver).unwrap();
+    let mut wrapped = std::collections::BTreeSet::new();
+    let plans = super::profiles::profile_cases().into_iter().map(|(name, case)| (name, plan(&case).unwrap()));
+    for (profile, plan) in plans.chain([("map list", maps.build(&hooks::Base).unwrap())]) {
+        let mut d = runtime::Dispatch::default();
+        crate::install_table_callbacks(&mut d, &xbe, &roots).unwrap();
+        let callbacks: Vec<_> = plan.chains.keys().copied().filter(|&pc| d.override_name(pc).is_some()).collect();
+        crate::expose_hooked_callbacks(&mut d, &roots, &plan).unwrap();
+        for chain in plan.chains.values() {
+            if callbacks.contains(&chain.addr) {
+                assert!(!d.has_generated(chain.addr));
+                assert_eq!(d.override_name(chain.addr), None, "{profile} at {:#x}", chain.addr);
+                continue;
+            }
+            d.register_generated_rust(chain.addr, |_, _, _| unreachable!()).unwrap();
+            for hook in chain.hooks() {
+                for &site in hook.continuation_sites().1 {
+                    if !d.has_resume(site) {
+                        d.register_resume(site, chain.addr, site).unwrap();
+                    }
+                }
+            }
+        }
+        let runtime = runtime::Runtime::new(runtime::Guest::new(), d);
+        let installed = plan.install(&runtime).unwrap_or_else(|e| panic!("{profile}: {e}"));
+        for pc in callbacks {
+            assert!(runtime.resolve_original(pc).is_some(), "{profile} lost the body at {pc:#x}");
+            assert!(installed.placed.contains(&pc), "{profile} lost the hook at {pc:#x}");
+            wrapped.insert(pc);
+        }
+    }
+    for point in [&guest_layout::points::AI_ORDER_CONTAINS, &guest_layout::points::MAP_SCREEN_FREE] {
+        assert!(wrapped.contains(&point.base), "no profile exercised {}", point.name);
+    }
+}
+
 /// Compare the exact input to both emitters with each table family removed
 /// from the boot plan in turn, including its outgoing jumps.
 #[test]
@@ -1803,6 +1862,44 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::behavior_math::FEATURE, 34, 4368),
         (crate::sound_spatial_methods::FEATURE, 5, 1713),
         (crate::ai_clump_math::FEATURE, 17, 1601),
+        (crate::actor_motion_methods::FEATURE, 12, 2008),
+        (crate::ai_position_methods::FEATURE, 12, 1447),
+        (crate::ai_script_methods::FEATURE, 13, 1968),
+        (crate::simulation_unit_methods::FEATURE, 45, 5176),
+        (crate::ai_swarm_methods::FEATURE, 15, 3377),
+        (crate::havok_base_methods::FEATURE, 45, 2619),
+        (crate::actor_dispatch_methods::FEATURE, 22, 3220),
+        (crate::menu_selection_methods::FEATURE, 50, 3011),
+        (crate::effect_runtime_methods::FEATURE, 19, 3816),
+        (crate::lobby_screen_methods::FEATURE, 78, 7823),
+        (crate::simulation_actions::FEATURE, 37, 5212),
+        (crate::havok_entity_methods::FEATURE, 19, 3191),
+        (crate::action_dispatch_methods::FEATURE, 46, 6636),
+        (crate::character_methods::FEATURE, 4, 418),
+        (crate::team_picker_methods::FEATURE, 51, 4707),
+        (crate::first_person_methods::FEATURE, 20, 4034),
+        (crate::list_display_methods::FEATURE, 21, 1973),
+        (crate::usb_tree_methods::FEATURE, 5, 234),
+        (crate::voice_state_methods::FEATURE, 57, 4451),
+        (crate::behavior_transitions::FEATURE, 32, 7072),
+        (crate::havok_motion_methods::FEATURE, 59, 9272),
+        (crate::damage_math::FEATURE, 28, 4976),
+        (crate::keyboard_methods::FEATURE, 37, 5385),
+        (crate::biped_motion_methods::FEATURE, 2, 941),
+        (crate::projectile_methods::FEATURE, 14, 3652),
+        (crate::postgame_methods::FEATURE, 13, 5103),
+        (crate::ai_orders_methods::FEATURE, 22, 6992),
+        (crate::voice_chat_methods::FEATURE, 78, 7026),
+        (crate::havok_agent_methods::FEATURE, 50, 11302),
+        (crate::unit_script_methods::FEATURE, 9, 3077),
+        (crate::settings_screen_methods::FEATURE, 68, 5009),
+        (crate::render_submission_methods::FEATURE, 31, 3982),
+        (crate::custom_menu_methods::FEATURE, 3, 267),
+        (crate::actor_combat_methods::FEATURE, 18, 6035),
+        (crate::simulation_world_methods::FEATURE, 21, 2650),
+        (crate::voice_participant_methods::FEATURE, 47, 6524),
+        (crate::voice_observer_methods::FEATURE, 8, 3706),
+        (crate::render_pipeline_methods::FEATURE, 13, 3735),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {
@@ -2033,7 +2130,21 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         let before = plan.keep_graph(&xbe, &graph).keep;
         let (old, new) = (lifted(&before), lifted(&after));
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
-        let expected = addresses.into_iter().collect::<BTreeSet<_>>();
+        let mut expected = addresses.into_iter().collect::<BTreeSet<_>>();
+        let mut expected_bytes = expected_bytes;
+        if feature == crate::keyboard_methods::FEATURE {
+            // The final lookup and epilogue are part of next_key's byte
+            // fingerprint. Discovery gives this private tail its own row.
+            let tail = 0x237f0e;
+            let callers = graph.functions.iter()
+                .filter_map(|(&entry, node)| node.targets.contains(&tail).then_some(entry))
+                .collect::<Vec<_>>();
+            assert_eq!(callers, [0x237e06]);
+            assert!(!graph.stored.contains(&tail));
+            assert_eq!(graph.functions[&tail].bytes, 28);
+            assert!(expected.insert(tail));
+            expected_bytes += 28;
+        }
         let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
         if removed != expected || !new.is_subset(&old) || bytes != expected_bytes {
             let missing = expected.difference(&removed).collect::<Vec<_>>();

@@ -370,7 +370,12 @@ before binding a method. The keep walk retains each destination unless another n
 includes callbacks passed by address, such as screen loaders and the destructors that the UI hands to the array
 helper.
 
-A match in a symbol table alone never removes code.
+A match in a symbol table alone never removes code. When the boot plan hooks a checked callback, `expose_hooked_callbacks`
+hands its body to the hook chain as the original. The runtime keeps the callback's native continuations separate
+from the image's resume table, so a return enters the body without running the entry hooks twice.
+
+Unit simulation and impact callbacks share `simulation_abi.rs`. A waiting x87 instruction reports a pending
+exception before reading its operand. An unmodelled conversion preserves the destination word.
 
 | Family | Native action | Implementation under `crates/apps/boot/src/` |
 |---|---|---|
@@ -386,8 +391,18 @@ A match in a symbol table alone never removes code.
 | Presentation and rules | Look up animation records, update effects and run interface and game engine methods. | `animation_definitions.rs`, `effect_queries.rs`, `interface_methods.rs`, `game_engine_queries.rs`, `gameplay_state.rs` |
 | Scalar results and field access | Preserve register widths, flags, memory access order and stack cleanup. | `scalar_returns.rs`, `simple_methods.rs`, `field_setters.rs` |
 
+The list also includes the menu, keyboard and lobby controllers, voice participants, simulation actions and
+AI orders. A keyboard install that selects the completion buttons also needs the shift handler. Both paths
+return to `0x238bdb`, which the shift handler owns. The keyboard cursor routine covers its private lookup
+tail at `0x237f0e` in the same fingerprint.
+
+USB device tree callbacks have their own selector and address list in `ai_swarm_methods::usb_tree`.
+The microphone and headphone completions in `voice_chat_methods` forward the packet to the corresponding
+`voice_participant_methods` entry. Both addresses on each route have native owners.
+
 The bridge owns callbacks that operate directly on SIMD or x87 state. They include the unit and vehicle
-motion calculations, effect and AI calculations, Havok box contacts and geometry helpers. The boot adapters pass a byte reader
+motion calculations, projectile and damage calculations, effect and AI calculations, Havok contact, motion
+and collision agent methods, and geometry helpers. The boot adapters pass a byte reader
 and selected entry addresses into these installers. The bridge never constructs a lift plan.
 
 The boot adapters share the stack and fingerprint helpers in `callback_abi.rs`. A stack fault leaves ESP at the last

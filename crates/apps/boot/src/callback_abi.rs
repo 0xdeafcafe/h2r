@@ -5,6 +5,28 @@ pub(crate) use engine::sim_native::{pop, push};
 use runtime::events::GuestException;
 use runtime::{CpuAbi, ExecCtx, TransferAbi};
 
+/// Signed multiply defines CF and OF. The generated CPU clears the other
+/// status bits and marks them undefined in both forms of IMUL.
+pub(crate) fn imul_wide(c: &mut CpuAbi, a: u32, b: u32) -> i64 {
+    let product = i64::from(a as i32) * i64::from(b as i32);
+    let cut = i64::from(product as i32) != product;
+    c.eflags = (c.eflags & !0x8d5) | if cut { 0x801 } else { 0 };
+    c.eflags_defined = (c.eflags_defined & !0x8d5) | 0x801;
+    product
+}
+
+pub(crate) fn imul(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
+    imul_wide(c, a, b) as u32
+}
+
+/// LEAVE reads the saved frame pointer before changing either register.
+pub(crate) fn leave(cpu: &mut CpuAbi, mem: &runtime::Guest) -> Result<(), runtime::GuestFault> {
+    let saved = mem.u32(cpu.ebp)?;
+    cpu.esp = cpu.ebp.wrapping_add(4);
+    cpu.ebp = saved;
+    Ok(())
+}
+
 /// An unmasked SSE exception leaves EIP at the failing instruction.
 /// Publish the event after the callback releases the guest memory guard.
 pub(crate) fn finish_simd(cpu: &CpuAbi, ctx: &mut ExecCtx, transfer: TransferAbi) -> TransferAbi {
@@ -59,11 +81,49 @@ pub(crate) fn assert_memory(mem: &runtime::Guest, base: u32, expected: &[u8], ca
     }
 }
 
+/// Capture disjoint image and scratch regions at a call boundary.
+#[cfg(test)]
+pub(crate) fn snapshot(regions: &[(u32, usize)], ram: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(regions.iter().map(|&(_, len)| len).sum());
+    for &(base, len) in regions {
+        bytes.extend_from_slice(&ram[base as usize..][..len]);
+    }
+    bytes
+}
+
+#[cfg(test)]
+pub(crate) fn check_snapshot(regions: &[(u32, usize)], m: &runtime::Guest, mut bytes: &[u8], label: &str) {
+    for &(base, len) in regions {
+        let (region, rest) = bytes.split_at(len);
+        assert_memory(m, base, region, label);
+        bytes = rest;
+    }
+    assert!(bytes.is_empty());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use runtime::guest::Permissions;
     use runtime::{CpuAbi, Guest};
+
+    #[test]
+    fn imul_overwrites_undefined_flags_and_preserves_direction() {
+        for (lhs, rhs, value, flags) in [
+            (3, 5, 15, 0),
+            (u32::MAX, 1, u32::MAX, 0),
+            (0x8000_0000, u32::MAX, 0x8000_0000, 0x801),
+        ] {
+            let mut cpu = CpuAbi {
+                eflags: 0xcd7,
+                eflags_defined: 0x4d4,
+                ..CpuAbi::default()
+            };
+            assert_eq!(imul(&mut cpu, lhs, rhs), value);
+            assert_eq!(cpu.eflags, 0x402 | flags);
+            assert_eq!(cpu.eflags_defined, 0xc01);
+        }
+    }
 
     #[test]
     #[should_panic(expected = "partial page at 0x2001")]
@@ -90,5 +150,11 @@ mod tests {
         cpu.esp = 0x610000;
         assert!(push(&mut cpu, &mut mem, 1).is_err());
         assert_eq!(cpu.esp, 0x610000);
+        cpu.ebp = 0x611000;
+        assert!(leave(&mut cpu, &mem).is_err());
+        assert_eq!((cpu.esp, cpu.ebp), (0x610000, 0x611000));
+        cpu.ebp = 0x610ffc;
+        leave(&mut cpu, &mem).unwrap();
+        assert_eq!((cpu.esp, cpu.ebp), (0x611000, 0xfeed_beef));
     }
 }

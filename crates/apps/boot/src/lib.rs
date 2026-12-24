@@ -33,6 +33,7 @@ pub mod store_status;
 // The boot plan and the installer must agree on every native entry
 // and every guest destination reached through it.
 mod callback_abi;
+mod simulation_abi;
 
 struct CallbackFamily {
     name: &'static str,
@@ -157,6 +158,44 @@ callback_families!(
     behavior_math => sim_bridge::behavior_math,
     sound_spatial_methods => sim_bridge::sim_sound::spatial_methods,
     ai_clump_math => sim_bridge::ai_clump_math,
+    actor_motion_methods,
+    ai_position_methods,
+    ai_script_methods,
+    simulation_unit_methods,
+    ai_swarm_methods,
+    havok_base_methods,
+    actor_dispatch_methods,
+    menu_selection_methods,
+    effect_runtime_methods,
+    lobby_screen_methods,
+    simulation_actions,
+    havok_entity_methods,
+    action_dispatch_methods,
+    character_methods,
+    team_picker_methods,
+    first_person_methods,
+    list_display_methods,
+    usb_tree_methods => crate::ai_swarm_methods::usb_tree,
+    voice_state_methods,
+    behavior_transitions,
+    havok_motion_methods => sim_bridge::havok_motion_methods,
+    damage_math => sim_bridge::damage_math,
+    keyboard_methods,
+    biped_motion_methods => sim_bridge::biped_motion_methods,
+    projectile_methods => sim_bridge::projectile_methods,
+    postgame_methods,
+    ai_orders_methods,
+    voice_chat_methods,
+    havok_agent_methods => sim_bridge::havok_agent_methods,
+    unit_script_methods,
+    settings_screen_methods,
+    render_submission_methods,
+    custom_menu_methods,
+    actor_combat_methods,
+    simulation_world_methods,
+    voice_participant_methods,
+    voice_observer_methods,
+    render_pipeline_methods,
 );
 
 mod constant_getters;
@@ -180,6 +219,42 @@ fn install_table_callbacks(
         (family.install)(dispatch, image, roots)?;
     }
     exception_callbacks::install(dispatch, image, roots)
+}
+
+// A feature may observe or wrap a callback even when the image omits
+// its body. Only hand over entries installed from the checked root list.
+// Imports, shadows and unrelated overrides still collide in Plan::install.
+fn expose_hooked_callbacks(
+    dispatch: &mut runtime::Dispatch,
+    roots: &[emit::pruned::Root],
+    plan: &hooks::Plan,
+) -> anyhow::Result<()> {
+    for root in roots {
+        if !plan.chains.contains_key(&root.entry) {
+            continue;
+        }
+        let name = match root.feature.as_str() {
+            static_initializers::FEATURE => static_initializers::NAME,
+            static_lifetime::FEATURE => static_lifetime::NAME,
+            constant_getters::FEATURE => constant_getters::NAME,
+            deleting::FEATURE => deleting::NAME,
+            table_outputs::FEATURE => table_outputs::NAME,
+            exception_callbacks::FEATURE => exception_callbacks::NAME,
+            exception_callbacks::cleanups::FEATURE => exception_callbacks::cleanups::NAME,
+            feature => {
+                let Some(family) = CALLBACK_FAMILIES.iter().find(|f| f.feature == feature) else {
+                    continue;
+                };
+                anyhow::ensure!(family.entries.contains(&root.entry), "unknown {feature} callback {:#x}", root.entry);
+                family.name
+            }
+        };
+        anyhow::ensure!(
+            dispatch.expose_native_original(root.entry, name),
+            "missing context-only body for {} at {:#x}", root.feature, root.entry
+        );
+    }
+    Ok(())
 }
 
 // `sandbox.apply`: the running level built for the sandbox in force, then
@@ -2302,7 +2377,10 @@ fn run_configured(
     // A pruned module's cut roots must still be replaced: refused here,
     // before any guest code runs (docs/recompiler/emit/lift-pruning.md).
     registration::check_pruned(&module.pruned, &plan)?;
-    loaded.runtime.edit_dispatch(|dispatch| install_table_callbacks(dispatch, &x, &module.pruned))?;
+    loaded.runtime.edit_dispatch(|dispatch| {
+        install_table_callbacks(dispatch, &x, &module.pruned)?;
+        expose_hooked_callbacks(dispatch, &module.pruned, &plan)
+    })?;
     // Likewise the library entries the host answers need their layer.
     registration::check_host_answers(
         &module.pruned,

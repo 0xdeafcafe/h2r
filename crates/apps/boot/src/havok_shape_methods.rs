@@ -6,7 +6,7 @@
 //! takes the address it starts or resumes at.
 //! See docs/recompiler/emit/lift-pruning.md.
 
-use crate::callback_abi::{fnv64, pop, push};
+use crate::callback_abi::{fnv64, imul, imul_wide, pop, push};
 use anyhow::{Result, ensure};
 use emit::pruned::Root;
 use engine::sim_native::{add_flags, logic_flags, sub_flags};
@@ -279,7 +279,6 @@ fn dec(cpu: &mut CpuAbi, a: u32) -> u32 {
 
 /// The flags of a shift by 1 to 31: AF is undefined, and OF unless by one.
 fn shifted(cpu: &mut CpuAbi, value: u32, carry: bool, overflow: bool, count: u32) -> u32 {
-    let old = cpu.eflags & 0x800;
     logic_flags(cpu, value);
     cpu.eflags = (cpu.eflags & !0x801) | u32::from(carry);
     cpu.eflags_defined |= 1;
@@ -287,7 +286,6 @@ fn shifted(cpu: &mut CpuAbi, value: u32, carry: bool, overflow: bool, count: u32
         cpu.eflags |= u32::from(overflow) << 11;
         cpu.eflags_defined |= 0x800;
     } else {
-        cpu.eflags |= old;
         cpu.eflags_defined &= !0x800;
     }
     value
@@ -310,18 +308,6 @@ fn shr(cpu: &mut CpuAbi, a: u32, count: u32) -> u32 {
 fn sar(cpu: &mut CpuAbi, a: u32, count: u32) -> u32 {
     let carry = (a >> (count - 1)) & 1 != 0;
     shifted(cpu, ((a as i32) >> count) as u32, carry, false, count)
-}
-
-/// CF and OF report an overflow; SF, ZF, AF and PF are undefined.
-fn multiplied(cpu: &mut CpuAbi, overflow: bool) {
-    cpu.eflags = (cpu.eflags & !0x801) | if overflow { 0x801 } else { 0 };
-    cpu.eflags_defined = (cpu.eflags_defined | 0x801) & !0xd4;
-}
-
-fn imul(cpu: &mut CpuAbi, a: u32, b: u32) -> u32 {
-    let wide = i64::from(a as i32) * i64::from(b as i32);
-    multiplied(cpu, i64::from(wide as i32) != wide);
-    wide as u32
 }
 
 // SSE and x87.
@@ -2328,10 +2314,9 @@ fn region_permutation(_: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
     cpu.edx = sx16(mem, cpu.eax.wrapping_add(0x118))?;
     cpu.ecx = add(cpu, cpu.ecx, cpu.eax);
     cpu.eax = 0x6666_6667;
-    let wide = i64::from(cpu.eax as i32) * i64::from(cpu.edx as i32);
+    let wide = imul_wide(cpu, cpu.eax, cpu.edx);
     cpu.eax = wide as u32;
     cpu.edx = (wide >> 32) as u32;
-    multiplied(cpu, i64::from(wide as i32) != wide);
     cpu.edx = sar(cpu, cpu.edx, 2);
     cpu.eax = cpu.edx;
     cpu.eax = shr(cpu, cpu.eax, 0x1f);

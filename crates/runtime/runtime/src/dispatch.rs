@@ -56,6 +56,10 @@ pub struct Dispatch {
     plan_data: Option<Arc<dyn std::any::Any + Send + Sync>>,
     generated: HashMap<u32, Handler>,
     overrides: HashMap<u32, Override>,
+    // Byte-checked Rust bodies exposed to the hook plan in place of
+    // omitted image entries. Their continuations belong to these bodies
+    // even after a hook chain has occupied the entry.
+    native_originals: HashMap<u32, Override>,
     resumes: HashMap<u32, Resume>,
     /// Resume PCs a raw implementation owns, to the override that owns
     /// them ([`Dispatch::implement_resumes`]). Kept apart from `resumes` so
@@ -349,6 +353,22 @@ impl Dispatch {
             .map(|o| o.enabled = enabled)
             .is_some()
     }
+    /// Give an installed callback the original slot, so a hook chain can
+    /// wrap it. Only the installer that knows its name may hand it over.
+    /// A chain can move to another executor, so it may capture only a
+    /// context-only body. Leave image handlers and other overrides alone.
+    pub fn expose_native_original(&mut self, addr: u32, name: &str) -> bool {
+        if self.has_generated(addr)
+            || self.native_originals.contains_key(&addr)
+            || !self.overrides.get(&addr).is_some_and(|o| o.enabled && o.context_only && o.name == name)
+        {
+            return false;
+        }
+        let body = self.overrides.remove(&addr).expect("checked above");
+        self.native_originals.insert(addr, body);
+        true
+    }
+
     /// The enabled override at `addr` as a handler another override can
     /// call, so a second hook on a function can run the first instead of
     /// displacing it (`None` when there is none). Invoke it with `addr` as
@@ -367,7 +387,7 @@ impl Dispatch {
             .get(&addr)
             .filter(|o| o.enabled)
             .map(|o| o.handler.clone())
-            .or_else(|| self.resolve_original(addr))
+            .or_else(|| self.hook_original(addr))
     }
     /// Install what the runner does when a
     /// generated handler hands it a STOP: it calls `f` with the CPU as the
@@ -440,8 +460,7 @@ impl Dispatch {
         keep: impl Fn(u32, &str) -> bool,
         refuse: impl Fn(u32, &str) -> Handler,
     ) -> Dispatch {
-        let overrides = self
-            .overrides
+        let copy = |entries: &HashMap<u32, Override>| entries
             .iter()
             .map(|(&addr, o)| {
                 let o = if (context_only && o.context_only) || keep(addr, &o.name) {
@@ -467,7 +486,8 @@ impl Dispatch {
         Dispatch {
             plan_data: self.plan_data.clone(),
             generated: self.generated.clone(),
-            overrides,
+            overrides: copy(&self.overrides),
+            native_originals: copy(&self.native_originals),
             resumes: self.resumes.clone(),
             native_resumes: self.native_resumes.clone(),
             stop_recovery: self.stop_recovery.clone(),
@@ -586,18 +606,21 @@ impl Dispatch {
     pub(crate) fn resolve_original(&self, addr: u32) -> Option<Handler> {
         self.generated.get(&addr).cloned()
     }
+    pub(crate) fn hook_original(&self, addr: u32) -> Option<Handler> {
+        self.resolve_original(addr).or_else(|| self.native_originals.get(&addr).map(|o| o.handler.clone()))
+    }
     /// The canonical generated handler and its image selector.
     pub(crate) fn original_resume(&self, pc: u32) -> Option<(Handler,u32)> {
         let r = self.resumes.get(&pc)?;
         Some((self.resolve_original(r.owner)?, r.selector))
     }
     pub(crate) fn resolve_resume(&self, pc: u32) -> Option<(Handler, u32, u32)> {
-        if let Some(&owner) = self.native_resumes.get(&pc)
-            && let Some(o) = self.overrides.get(&owner).filter(|o| o.enabled)
-            && let Some((sites, body)) = &o.resume_body
-            && sites.contains(&pc)
-        {
-            return Some((body.clone(), pc, owner));
+        if let Some(&owner) = self.native_resumes.get(&pc) {
+            for o in [self.overrides.get(&owner), self.native_originals.get(&owner)].into_iter().flatten() {
+                if o.enabled && let Some((sites, body)) = &o.resume_body && sites.contains(&pc) {
+                    return Some((body.clone(), pc, owner));
+                }
+            }
         }
         let entry = self.resumes.get(&pc)?;
         Some((entry.handler.clone(), entry.selector, entry.owner))
@@ -626,6 +649,38 @@ mod resume_owner_tests {
         assert!(!d.has_resume(SITE));
         d.set_enabled(OWNER, false);
         assert!(d.resume_claimed(SITE));
+    }
+
+    #[test]
+    fn native_original_keeps_its_resume_under_a_hook() {
+        let mut d = Dispatch::default();
+        d.register_override(OWNER, "body", stop);
+        d.implement_resumes(OWNER, &[SITE], stop);
+        assert!(!d.expose_native_original(OWNER, "body"));
+        assert!(d.mark_context_only(OWNER));
+        assert!(!d.expose_native_original(OWNER, "other"));
+        d.set_enabled(OWNER, false);
+        assert!(!d.expose_native_original(OWNER, "body"));
+        d.set_enabled(OWNER, true);
+        assert!(d.expose_native_original(OWNER, "body"));
+        assert!(!d.has_generated(OWNER));
+        assert!(d.override_name(OWNER).is_none());
+        assert!(d.resolve(OWNER).is_some());
+        assert!(d.register_override(OWNER, "hook", stop).is_none());
+        assert!(d.hook_original(OWNER).is_some());
+        assert!(!d.expose_native_original(OWNER, "hook"));
+        assert!(!d.has_resume(SITE));
+        assert!(d.resume_claimed(SITE));
+        let (_, selector, owner) = d.resolve_resume(SITE).unwrap();
+        assert_eq!((selector, owner), (SITE, OWNER));
+        let copy = d.fork(false, |_, _| true, |_, _| unreachable!());
+        assert!(copy.hook_original(OWNER).is_some());
+        assert!(copy.resolve_resume(SITE).is_some());
+
+        let mut image = dispatch(true);
+        assert!(image.mark_context_only(OWNER));
+        assert!(!image.expose_native_original(OWNER, "body"));
+        assert_eq!(image.override_name(OWNER), Some("body"));
     }
 
     fn dispatch(resume_first: bool) -> Dispatch {

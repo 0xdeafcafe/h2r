@@ -588,7 +588,7 @@ impl Runtime {
         self.dispatch
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .resolve_original(pc)
+            .hook_original(pc)
             .map(OriginalHandler)
     }
 }
