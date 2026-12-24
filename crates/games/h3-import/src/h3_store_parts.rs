@@ -18,7 +18,8 @@
 //! (one short line: `<store>/halo3/converter` and the `halo3` package's
 //! stamp, [`converter_version`]). A text with a part missing reads it as
 //! the `h3` number, or as the current output version for `bitmaps` and
-//! `sounds`: a store recorded as `h3.262` reads as every part at 262.
+//! `sounds`: a store recorded as `h3.262` reads as every part at 262, and
+//! redoes the parts whose number is above 262 now.
 //!
 //! `<store>/halo3/parts` keeps, per map, the version text its output was
 //! made under (a line `stem<TAB>version`), written as the map's receipt is
@@ -54,7 +55,10 @@ pub const STRUCTURE: u32 = 263;
 /// Damage effects carry their response's directional flash (the HUD's
 /// damage glow); a damage response's classes come before the effect's own
 /// player responses.
-pub const LEVEL: u32 = 263;
+/// Each multiplayer biped requests its `default` variant with every region's
+/// `base` permutation, and a local Gravity Hammer collection is kept only
+/// while its Halo 3 melee effects are complete.
+pub const LEVEL: u32 = 264;
 
 /// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
 /// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A

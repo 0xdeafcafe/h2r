@@ -9,16 +9,50 @@ fn with(name: &str, v: u32) -> String {
         .join(" ")
 }
 
+/// The version text of a store from before the parts, written out: every
+/// part at the single converter's `number`, but `bitmaps` and `sounds`,
+/// which such a text reads as their current versions.
+fn original(number: u32) -> String {
+    parts()
+        .iter()
+        .map(|&(n, cur, _)| format!("{n}.{}", if matches!(n, "bitmaps" | "sounds") { cur } else { number }))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[test]
 fn a_store_from_before_the_parts_reads_as_every_part_at_its_number() {
     let now = converter_version();
     let legacy = format!("h3.{CONVERTER}");
-    // Every part starts at the single converter's last number.
-    assert!(changed(&legacy, &now).is_empty(), "{:?}", changed(&legacy, &now));
-    assert_eq!(redo(Some(&legacy), &now), Redo::Nothing);
+    // The short text and the one written out read the same.
+    assert_eq!(read(&legacy), read(&original(CONVERTER)));
+    assert_eq!(read(&legacy).unwrap().get("level"), Some(&CONVERTER));
+    // The parts it differs from now are exactly those raised past the
+    // converter's number since: no part it never had is reported.
+    let raised: Vec<&str> = parts()
+        .iter()
+        .filter(|&&(n, cur, _)| !matches!(n, "bitmaps" | "sounds") && cur != CONVERTER)
+        .map(|p| p.0)
+        .collect();
+    assert_eq!(changed(&legacy, &now), raised);
+    assert_eq!(redo(Some(&legacy), &now), redo(Some(&original(CONVERTER)), &now));
+    // A store whose parts are all current changes nothing.
+    assert!(changed(&now, &now).is_empty());
+    assert_eq!(redo(Some(&now), &now), Redo::Nothing);
     assert!(whole_change("h3.1", &now));
     assert_eq!(read("h1.22.4.51"), None);
     assert!(read(&now).is_some());
+}
+
+#[test]
+fn a_store_from_before_the_level_bump_is_redone_whole_and_its_cast_exported_again() {
+    let now = converter_version();
+    // Made at the numbers before the level's last raise: only `level` is old.
+    let before = with("level", LEVEL - 1);
+    assert_eq!(changed(&before, &now), vec!["level"]);
+    assert_eq!(redo(Some(&before), &now), Redo::Whole);
+    assert!(whole_change(&before, &now));
+    assert!(!cast_current(&before, &now));
 }
 
 #[test]

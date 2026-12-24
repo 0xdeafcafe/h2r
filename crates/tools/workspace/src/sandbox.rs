@@ -757,7 +757,11 @@ impl Sandbox {
                     let key = key(file, &row, "weap", path)?;
                     under(&row, &key)?;
                     roles.insert(role.clone(), Row::Tag(Pick {
-                        key, precision: None, hud_role: doc.aliases.get(role).cloned(),
+                        key, precision: None,
+                        // A local port keeps the alias as its HUD role, so the HUD
+                        // looks up the source item's panel, e.g. a plasma pistol
+                        // panel even under a Halo 2 HUD.
+                        hud_role: doc.aliases.get(role).cloned(),
                         no_zoom_hud: false, donor_icon: false, variant: None, also: Vec::new(),
                     }));
                 }

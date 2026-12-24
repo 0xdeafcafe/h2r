@@ -269,6 +269,7 @@ fn disc_spartan_converts_with_its_collision_and_physics() {
     let mut set =
         h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
     let s = convert_spartan(&mut set, "halo3\\", &halo2).unwrap();
+    check_multiplayer_armour(&check_character_chain(&s, SPARTAN_GRAPH), &[0, 0, -1, 0, 0, 0, 0, 0]);
     let groups: Vec<[u8; 4]> = s.object.tags.iter().map(|t| t.key.group.0).collect();
     for g in [b"mode", b"hlmt", b"coll", b"phmo", b"jmad"] {
         assert!(groups.contains(g), "{}: {groups:?}", FourCC(*g));
@@ -317,6 +318,25 @@ fn disc_sierra_player_uses_the_campaign_body_and_hands() {
     assert!(s.biped.hud.is_some());
 }
 
+fn check_multiplayer_armour(model: &defs::Record, expected: &[i64]) {
+    assert_eq!(model.at("variants[0].name"), Some(&Val::text("default")));
+    let Some(Val::Block(regions)) = model.at("variants[0].regions") else { panic!("missing variant regions") };
+    assert_eq!(regions.len(), expected.len());
+    for (index, (region, &pick)) in regions.iter().zip(expected).enumerate() {
+        assert_eq!(region.get("model_region"), Some(&Val::Int(index as i64)));
+        let Some(Val::Block(choices)) = region.get("permutations") else { panic!("missing picks") };
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].get("runtime_model_permutation_index"), Some(&Val::Int(pick)));
+        assert_eq!(choices[0].get("permutation"), Some(&Val::text(if pick == -1 { "" } else { "base" })));
+        assert_eq!(choices[0].get("probability"), Some(&Val::Float(1.0)));
+        if pick == -1 {
+            assert_eq!(region.get("region"), Some(&Val::text("chest")));
+            let Some(Val::Block(perms)) = model.at(&format!("regions[{index}].permutations")) else { panic!() };
+            assert!(perms.len() > 1, "retain custom chest choices");
+        }
+    }
+}
+
 /// The multiplayer Elite converts on Guardian by the same chain as the
 /// Spartan, from its own tags: its biped, hands and body models, collision,
 /// physics and graphs; its weapons' first-person graphs are the Arbiter's
@@ -332,7 +352,8 @@ fn disc_elite_converts_from_its_own_tags() {
     let mut set =
         h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
     let s = convert_player(&mut set, "halo3\\", &halo2, &ELITE).unwrap();
-    check_character_chain(&s, r"objects\characters\dervish\dervish");
+    let model = check_character_chain(&s, r"objects\characters\dervish\dervish");
+    check_multiplayer_armour(&model, &[0, -1, 0, 0, 0, 2, 4, 0, 1]);
     let groups: Vec<[u8; 4]> = s.object.tags.iter().map(|t| t.key.group.0).collect();
     for g in [b"mode", b"hlmt", b"coll", b"phmo", b"jmad"] {
         assert!(groups.contains(g), "{}: {groups:?}", FourCC(*g));

@@ -468,11 +468,11 @@ A change that touches two parts raises both. A HUD change that alters which HUDs
 
 | File | Holds |
 |---|---|
-| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.263 level.263 bitmaps.1 sounds.1 hud.262 strings.262 cast.262`. The `halo3` package's stamp keys on the same text |
+| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.263 level.264 bitmaps.1 sounds.1 hud.262 strings.262 cast.262`. The `halo3` package's stamp keys on the same text |
 | `<store>/halo3/parts` | per map, the version text its output was made under: `<stem><TAB><text>`, written as the map's receipt is |
 | `<store>/halo3/jobs` | per multiplayer map, what its packs read beyond the map set: `<stem><TAB><BSP count><TAB><render method>…`, written as the map's receipt is ([Packs alone](#packs-alone)) |
 
-A part missing from a text reads as the `h3` number (`bitmaps` and `sounds` as their current versions), so a store recorded as `h3.262` reads as every part at 262 and converts nothing. A recorded map with no line takes the store's text from before the run, written at once.
+A part missing from a text reads as the `h3` number (`bitmaps` and `sounds` as their current versions), so a store recorded as `h3.262` reads as every part at 262 and redoes the parts whose number is above 262 now (`structure` and `level`). A recorded map with no line takes the store's text from before the run, written at once.
 
 | A map's line against this run's text | The map |
 |---|---|
@@ -640,7 +640,9 @@ A converter that composes a level differently, or a level with fewer BSPs, leave
 
 The same import removes the map's Halo 3 import lightmap bundles (`<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`, a manifest with the import tier) written before the run, such as one of a BSP the level no longer has. Our own bakes share those folders and stay.
 
-After every run, `h3_store_bsp_dirs::sweep_unlisted` removes the `materials/` folders and the import bundles of each map with no level entry (`<data>/tags/halo3/levels/<map>.toml`). A map this run tried and left unlisted goes at once. Any other goes when nothing was written there in the last hour (`SWEEP_GRACE`), so a map another process is converting stays. A store that lists no Halo 3 level removes nothing. An import reads none of these folders of an earlier run: a skipped map is known by the store's recorded hash, and a resumed or batched run (`convert_batches`) converts the maps it is given from the disc.
+After every run, `h3_store_bsp_dirs::sweep_unlisted` removes the `materials/` folders and the import bundles of each map with no level entry (`<data>/tags/halo3/levels/<map>.toml`). A map this run tried and left unlisted goes at once. Any other goes when nothing was written there in the last hour (`SWEEP_GRACE`), so a map another process is converting stays. A store that lists no Halo 3 level removes nothing.
+
+An import reads none of these folders of an earlier run: a skipped map is known by the store's recorded hash, and a resumed or batched run (`convert_batches`) converts the maps it is given from the disc.
 
 ## Not verified
 

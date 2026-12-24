@@ -191,7 +191,8 @@ Every weapon below converts with Halo 3's tuning, model, projectiles, damage, ef
 | Assault rifle | `assault_rifle` | `weapon.rifle.automatic` | |
 | SMG | `smg` | `weapon.smg` (its own weapon, dual-wieldable: Halo 3's dual wield flags are kept; Halo 2 and Halo 1 alias it to their automatic rifle) | |
 | Battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper, shotgun, rocket launcher, brute shot | their own | their own | |
-| Mauler, gravity hammer, Spartan laser | `excavator`, `gravity_hammer`, `spartan_laser` | their own roles (`weapon.mauler`, `.gravity.hammer`, `.spartan.laser`) under `halo3`; `halo2.sandbox.yaml` and `halo1.sandbox.yaml` alias them to the shotgun, energy sword and rocket launcher, so a level placing one under those sandboxes places that stand-in (`h3_store_level_tests::the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox`) | |
+| Mauler, Spartan laser | `excavator`, `spartan_laser` | Halo 2 and Halo 1 alias `weapon.mauler` and `weapon.spartan.laser` to the shotgun and rocket launcher; every sandbox has a row for each of these and the Spiker and Gravity Hammer (`h3_store_level_tests::the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox`). | |
+| Gravity Hammer | `gravity_hammer` | [Dedicated multiplayer collection](scenario.md#items-the-sandbox-rows) for complete exports. Halo 2 uses the energy sword. Halo 1 prefers the Halo 3 Gravity Hammer with an energy sword fallback. | Incomplete exports place the shared energy-sword collection. |
 | Spiker | `spike_rifle` | [Dedicated multiplayer collection](scenario.md#items-the-sandbox-rows) for complete exports. Halo 2 uses the plasma rifle. Halo 1 prefers the Halo 3 Spiker with a Needler fallback. | Incomplete exports place the shared plasma-rifle collection. |
 | Energy sword | `energy_blade` | `weapon.energy.sword` | |
 | Flamethrower | `flamethrower` | `weapon.flamethrower` | |

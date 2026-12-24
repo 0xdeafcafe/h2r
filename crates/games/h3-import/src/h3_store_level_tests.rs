@@ -411,11 +411,11 @@ fn a_spiker_collection_preserves_only_the_spiker_role() {
     repo.put(&collection(&fallback, &[&shared])).unwrap();
     repo.put(&own).unwrap();
     let collections = Collections::read(&mut repo).unwrap();
-    let local = (original.clone(), own.key.clone());
-    assert_eq!(multiplayer_item(&rows, &collections, Some(&local), &spiker).unwrap(), own.key);
-    assert_eq!(multiplayer_item(&rows, &collections, Some(&local), &plasma).unwrap(), fallback);
+    let local = BTreeMap::from([(original.clone(), own.key.clone())]);
+    assert_eq!(multiplayer_item(&rows, &collections, &local, &spiker).unwrap(), own.key);
+    assert_eq!(multiplayer_item(&rows, &collections, &local, &plasma).unwrap(), fallback);
     // A collection from another map is insufficient without a complete local export.
-    assert_eq!(multiplayer_item(&rows, &collections, None, &spiker).unwrap(), fallback);
+    assert_eq!(multiplayer_item(&rows, &collections, &BTreeMap::new(), &spiker).unwrap(), fallback);
     assert_eq!(campaign_item(&BTreeMap::from([(original.clone(), Vec::new())]), &spiker).unwrap(), original);
     let src = scenario::Source {
         placements: vec![scenario::Placement {
@@ -425,14 +425,39 @@ fn a_spiker_collection_preserves_only_the_spiker_role() {
         }],
         ..scenario::Source::default()
     };
-    let (lines, _) = placement_rows(&rows, &src, Some(&original));
+    let (lines, _) = placement_rows(&rows, &src, &local);
     assert!(lines[0].contains(r"halo1\weapons\needler\needler"));
     let (lines, _) = item_rows(&rows, &src);
     assert!(lines[0].contains(r"halo1\weapons\plasma rifle\plasma rifle"));
 }
 
 #[test]
-fn a_spiker_requires_a_complete_local_variant_and_both_first_person_slots() {
+fn a_local_hammer_keeps_its_role_without_turning_swords_into_hammers() {
+    let rows = Rows::read(&content()).unwrap();
+    let hammer = weap(r"objects\weapons\melee\gravity_hammer\gravity_hammer");
+    let sword = weap(r"objects\weapons\melee\energy_blade\energy_blade");
+    let original = hammer.key(Game::Halo3.prefix());
+    let shared = rows.halo2(&hammer).unwrap();
+    assert_eq!(shared, rows.halo2(&sword).unwrap());
+    assert!(matches!(WeaponPort::for_role(rows.role_of(&hammer).unwrap()), Some(WeaponPort::Hammer)));
+    assert!(WeaponPort::for_role(rows.role_of(&sword).unwrap()).is_none());
+    let fallback = key(b"itmc", r"multiplayer\single_weapons\energy_blade");
+    let own = arsenal::weapon_collection(Game::Halo3.prefix(), &original).unwrap().to_store().unwrap().tag;
+    assert_eq!(own.key, key(b"itmc", r"halo3\multiplayer\single_weapons\gravity_hammer"));
+    assert_eq!(Collections::only_entry(&own), Some((original.clone(), String::new())));
+    let dir = tempfile::tempdir().unwrap();
+    let mut repo = TagRepo::create(dir.path()).unwrap();
+    repo.put(&collection(&fallback, &[&shared])).unwrap();
+    repo.put(&own).unwrap();
+    let collections = Collections::read(&mut repo).unwrap();
+    let local = BTreeMap::from([(original, own.key.clone())]);
+    assert_eq!(multiplayer_item(&rows, &collections, &local, &hammer).unwrap(), own.key);
+    assert_eq!(multiplayer_item(&rows, &collections, &local, &sword).unwrap(), fallback);
+    assert_eq!(multiplayer_item(&rows, &collections, &BTreeMap::new(), &hammer).unwrap(), fallback);
+}
+
+#[test]
+fn weapon_ports_require_complete_local_effects_and_both_first_person_slots() {
     use tags::defs::{self, Defs, Target, Val};
     use tags::repo::{Origin, RawRes, store::Stored};
 
@@ -440,7 +465,7 @@ fn a_spiker_requires_a_complete_local_variant_and_both_first_person_slots() {
     let mut repo = TagRepo::create(dir.path()).unwrap();
     let item = key(b"weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle");
     let blank = BTreeMap::new();
-    assert!(check_spiker(&mut repo, &blank, &item).is_err());
+    assert!(check_weapon_port(&mut repo, &blank, &item, WeaponPort::Spiker).is_err());
     let def = Defs::builtin().group(item.group).unwrap();
     let mut r = defs::default_record(def);
     for (field, n) in [("first_person", 2), ("barrels", 1)] {
@@ -461,27 +486,54 @@ fn a_spiker_requires_a_complete_local_variant_and_both_first_person_slots() {
     }
     let root = defs::encode(def, item.clone(), &r, Region::Metadata).unwrap();
     repo.put(&root).unwrap();
-    assert!(check_spiker(&mut repo, &blank, &item).unwrap_err().contains("requires missing"));
+    assert!(check_weapon_port(&mut repo, &blank, &item, WeaponPort::Spiker).unwrap_err().contains("requires missing"));
     for child in root.references() {
         let tree = Tree { nodes: vec![node(4, 1, vec![])], ..Tree::default() };
         repo.put(&LooseTag { key: child, body: Body::Tree(tree) }).unwrap();
     }
-    check_spiker(&mut repo, &blank, &item).unwrap();
+    check_weapon_port(&mut repo, &blank, &item, WeaponPort::Spiker).unwrap();
+
+    // The Hammer has no projectile. Both its smash and lunge effects
+    // must survive the local conversion, even if another variant is sound.
+    let hammer = key(b"weap", r"halo3\objects\weapons\melee\gravity_hammer\gravity_hammer");
+    let damage = key(b"jpt!", r"halo3\test\smash");
+    let tree = Tree { nodes: vec![node(4, 1, vec![])], ..Tree::default() };
+    repo.put(&LooseTag { key: damage.clone(), body: Body::Tree(tree) }).unwrap();
+    let mut melee = r.clone();
+    melee.set("barrels", Val::Block(Vec::new())).unwrap();
+    for path in ["n1st_hit_melee_damage", "n2nd_hit_melee_damage", "n3rd_hit_melee_damage", "lunge_melee_damage"] {
+        melee.set(path, Val::Ref { group: damage.group.as_u32(), target: Target::Key(damage.clone()) }).unwrap();
+    }
+    let encode_hammer = |row: &tags::defs::Record| {
+        defs::encode_as(def, hammer.clone(), row, Region::Metadata, tags::repo::TagFormat::Halo3).unwrap()
+    };
+    repo.put(&encode_hammer(&melee)).unwrap();
+    check_weapon_port(&mut repo, &blank, &hammer, WeaponPort::Hammer).unwrap();
+    let legacy = defs::encode(def, hammer.clone(), &melee, Region::Metadata).unwrap();
+    let Stored::Variant(id) = repo.put(&legacy).unwrap() else { panic!("distinct legacy hammer") };
+    let variants = BTreeMap::from([(hammer.clone(), id)]);
+    assert!(check_weapon_port(&mut repo, &variants, &hammer, WeaponPort::Hammer).unwrap_err().contains("Halo 3 melee"));
+    let field = "lunge_melee_damage";
+    melee.set(field, Val::Ref { group: u32::MAX, target: Target::Null }).unwrap();
+    let partial = encode_hammer(&melee);
+    let Stored::Variant(id) = repo.put(&partial).unwrap() else { panic!("distinct hammer variant") };
+    let variants = BTreeMap::from([(hammer.clone(), id)]);
+    assert!(check_weapon_port(&mut repo, &variants, &hammer, WeaponPort::Hammer).unwrap_err().contains(field));
 
     let field = "first_person[1].animations";
     r.set(field, Val::Ref { group: u32::MAX, target: Target::Null }).unwrap();
     let partial = defs::encode(def, item.clone(), &r, Region::Metadata).unwrap();
     let Stored::Variant(id) = repo.put(&partial).unwrap() else { panic!("distinct local variant") };
     let variants = BTreeMap::from([(item.clone(), id)]);
-    assert!(check_spiker(&mut repo, &variants, &item).unwrap_err().contains(field));
+    assert!(check_weapon_port(&mut repo, &variants, &item, WeaponPort::Spiker).unwrap_err().contains(field));
     let child = key(b"mode", r"halo3\test\asset");
     let mut missing = repo.read(&child).unwrap().unwrap();
     let Body::Tree(t) = &mut missing.body else { panic!("model tree") };
     t.raws.push(RawRes { origin: Origin::Local, len: 4, hash: [1; 32] });
     let Stored::Variant(id) = repo.put(&missing).unwrap() else { panic!("distinct model variant") };
     let variants = BTreeMap::from([(child, id)]);
-    assert!(check_spiker(&mut repo, &variants, &item).unwrap_err().contains("missing resource"));
-    check_spiker(&mut repo, &blank, &item).unwrap();
+    assert!(check_weapon_port(&mut repo, &variants, &item, WeaponPort::Spiker).unwrap_err().contains("missing resource"));
+    check_weapon_port(&mut repo, &blank, &item, WeaponPort::Spiker).unwrap();
 }
 
 #[test]

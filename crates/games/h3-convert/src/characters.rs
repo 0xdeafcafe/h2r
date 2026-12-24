@@ -30,6 +30,7 @@ use crate::{Result, animation, invalid, model};
 pub(crate) mod actor_colours;
 pub use actor_colours::ActorColours;
 pub mod actor_variants;
+mod player_variants;
 
 /// The Spartan's third-person render model.
 pub const SPARTAN_MODEL: &str = "objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief";
@@ -1020,7 +1021,7 @@ pub fn convert_character<R: Read + Seek>(
     let model_markers: Vec<String> = m.markers.iter().map(|g| g.name.clone()).collect();
     let mut damage_losses = Vec::new();
     let variants = match character {
-        Character::Player(_) => Vec::new(),
+        Character::Player(p) => player_variants::convert(p, &h1)?,
         Character::Actor { .. } | Character::Sandbox(_) => {
             match actor_variants::convert(&mut set.main, hlmt, &h1) {
                 Ok((variants, issues)) => {
