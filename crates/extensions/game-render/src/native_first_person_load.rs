@@ -206,6 +206,7 @@ pub fn spawn_worker(
                 return background::Flow::Stop;
             };
             let Some(models) = models.upgrade() else { return background::Flow::Stop };
+            models.set_phase("opening");
             let _timer = timeline::setup::Stage::Objects.worker();
             let _scope = mem_watch::scope("native.first_person.load");
             if models.retire.get().is_none() {
