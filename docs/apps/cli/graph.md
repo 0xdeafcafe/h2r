@@ -53,7 +53,7 @@ If the sibling already exists, the build fails and leaves both files alone.
 ## Desktop lift discovery
 
 ```sh
-h2 graph discover disc/default.xbe reports/lift --symbol-tables local/symbols --verify 2 --target 8000
+h2 graph discover disc/default.xbe reports/lift --symbol-tables local/symbols --verify 2 --target 0
 ```
 
 This command reads an XBE or ISO directly. It runs the desktop build's
@@ -119,6 +119,32 @@ The joint replay counts shared callees once. Every replay assumes complete
 native replacements without additional guest calls. It predicts the effect
 of those replacements. Check the symbol, calling convention, stored
 targets and actual port against retail before changing a plan.
+
+### Assigning the remaining functions
+
+From the repository root, join a discovery run to an optional 0xidise
+export of the same image. Both input directories and the output path
+below are relative to the Go module.
+
+```sh
+go -C scripts/port-plan run . -discover ../../reports/lift -oxidise ../../local/export -out ../../reports/ports
+```
+
+`methods.tsv` assigns each emitted address once, using the original
+symbol module. Unknown modules stay separate by section and address
+range. `modules.tsv` sorts the groups by the number of entries without
+known outgoing edges, then by guest bytes. `dependencies.tsv` names both
+ends of every cross-module dependency.
+
+The export supplies file locations, translation failures and unresolved
+shared state. The join uses addresses only. Check the image digest in
+`image.txt` and verify the actual instruction bytes before using any match.
+With no export, every row has status `absent`.
+
+For each group, review indirect calls, aliases and resume sites. Test
+registers, stack, memory and call order against the original. Rerun
+discovery on the resulting boot plan to measure what actually left the
+image.
 
 ## What is recorded
 
