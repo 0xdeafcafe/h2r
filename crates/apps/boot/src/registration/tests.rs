@@ -1692,11 +1692,11 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
 }
 
 /// Compare the exact input to both emitters with each table family removed
-/// from the boot plan in turn. All other roots, calls and resumes stay put.
+/// from the boot plan in turn, including its outgoing jumps.
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
 fn only_the_table_callbacks_leave_the_shared_image() {
-    use crate::{constant_getters as getters, static_initializers as statics};
+    use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics};
     use std::collections::BTreeSet;
 
     // Include the extra instruction entries the desktop and headless
@@ -1711,14 +1711,18 @@ fn only_the_table_callbacks_leave_the_shared_image() {
     let mut dispatch = runtime::Dispatch::default();
     crate::install_table_callbacks(&mut dispatch, &xbe, &[]).unwrap();
     let roots: Vec<_> = plan.entries.values().cloned().collect();
-    let entries = || statics::entries().chain(getters::ENTRIES.iter().copied());
+    let entries = || statics::entries().chain(getters::ENTRIES.iter().copied()).chain(eh::entries());
     assert!(entries().all(|addr| dispatch.override_name(addr).is_none()));
     crate::install_table_callbacks(&mut dispatch, &xbe, &roots).unwrap();
     let lifted = |keep: &analyze::prune::Keep| {
         emit::lifted_entries(&analysis, Some(keep)).into_iter().collect::<BTreeSet<_>>()
     };
     let mut after = plan.keep(&xbe, &analysis);
+    for target in eh::targets() {
+        assert!(after.kept.contains(&target) || plan.entries.contains_key(&target), "lost handler {target:#x}");
+    }
     for (feature, name, addresses, expected_bytes) in [
+        (eh::FEATURE, eh::NAME, eh::entries().collect(), 5739),
         (getters::FEATURE, getters::NAME, getters::ENTRIES.to_vec(), 213 * 6),
         (statics::FEATURE, statics::NAME, statics::entries().collect(), 78 * 11 + 197 * 17),
     ] {
@@ -1726,6 +1730,9 @@ fn only_the_table_callbacks_leave_the_shared_image() {
             assert_eq!(dispatch.override_name(entry), Some(name));
             assert!(dispatch.is_context_only(entry));
             assert_eq!(plan.entries.remove(&entry).unwrap().feature, feature);
+        }
+        if feature == eh::FEATURE {
+            plan.calls = super::profiles::profile_calls(&super::profiles::profile_plans());
         }
         let before = plan.keep(&xbe, &analysis);
         let (old, new) = (lifted(&before), lifted(&after));

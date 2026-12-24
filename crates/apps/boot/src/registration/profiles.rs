@@ -53,25 +53,17 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
             (entry, root)
         })
         .collect();
-    // Guest functions Rust calls, and every hook's resume sites: a site
-    // keeps the function it lies in, so a body whose caller is replaced but
-    // that Rust continues inside (a seat's segments) stays lifted.
-    let resumes = plans.iter().flat_map(|p| p.chains.values()).flat_map(|c| c.hooks()).flat_map(|h| {
-        let (resume, generated) = h.continuation_sites();
-        resume.iter().chain(generated).copied().collect::<Vec<_>>()
-    });
-    let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes)
-        .chain([dsound::xwma::INPUT_CALLBACK, XHV_DPC]).collect();
     // The stream container and the original XHV engine still run. Unlike
     // whole-library answers, audio overrides replace each entry even when
     // its library stays. Boot checks that the audio layer is installed.
     let (audio, declared): (BTreeMap<_, _>, _) =
         host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
     entries.extend(audio);
-    use crate::{constant_getters as getters, static_initializers as statics};
+    use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics};
     let copies = statics::entries().map(|addr| (addr, statics::NAME, statics::FEATURE));
     let constants = getters::ENTRIES.iter().map(|&addr| (addr, getters::NAME, getters::FEATURE));
-    for (entry, point, feature) in copies.chain(constants) {
+    let callbacks = eh::entries().map(|addr| (addr, eh::NAME, eh::FEATURE));
+    for (entry, point, feature) in copies.chain(constants).chain(callbacks) {
         let root = emit::pruned::Root {
             entry,
             point: point.into(),
@@ -79,7 +71,20 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
         };
         assert!(entries.insert(entry, root).is_none(), "duplicate table callback {entry:#x}");
     }
+    let mut calls = profile_calls(plans);
+    // A tail jump may also land on an existing native replacement.
+    calls.extend(eh::targets().filter(|target| !entries.contains_key(target)));
     emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(VOICE_TRANSFORMS) }
+}
+
+pub(super) fn profile_calls(plans: &[hooks::Plan]) -> BTreeSet<u32> {
+    // A resume keeps the function it lies in, even when its caller is replaced.
+    let resumes = plans.iter().flat_map(|p| p.chains.values()).flat_map(|c| c.hooks()).flat_map(|h| {
+        let (resume, generated) = h.continuation_sites();
+        resume.iter().chain(generated).copied().collect::<Vec<_>>()
+    });
+    plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes)
+        .chain([dsound::xwma::INPUT_CALLBACK, XHV_DPC]).collect()
 }
 
 // voice::hle::register resolves this original before installing its wrapper.
