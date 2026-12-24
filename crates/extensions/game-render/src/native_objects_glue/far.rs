@@ -284,17 +284,21 @@ mod tests {
         assert_eq!((defaults.colour[0], time), (1.0f32.to_bits(), 12.5));
     }
 
-    /// Carrier of Delta Halo: the installed 05a_deltaapproach holds the
+    /// Carrier of Delta Halo: the disc's 05a_deltaapproach holds the
     /// object; loaded with the map's loader, its pipelines built by the
     /// load, a frame's plan with the inputs' defaults and time records a
     /// draw packet for it (the stage holds draws, no part is left out and
     /// nothing is warming).
     #[test]
-    #[ignore = "needs the installed 05a_deltaapproach map and a GPU"]
+    #[ignore = "needs H2_DISC, H2_XBE and a GPU"]
     fn the_carrier_reaches_a_recorded_draw_packet() {
         let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let disc = std::env::var_os("H2_DISC").expect("H2_DISC");
+        let mut vfs = vfs::Vfs::new();
+        vfs.mount(vfs::CDROM_DEVICE, vfs::open_disc(disc).unwrap()).unwrap();
         let map = "05a_deltaapproach";
-        let (native, files) = native_map::open(map).expect("05a_deltaapproach is installed");
+        let (native, files) = native_map::open_from_vfs(&std::sync::Mutex::new(vfs), map)
+            .expect("05a_deltaapproach on disc");
         let path = r"scenarios\objects\covenant\military\capital_ship\capital_ship";
         let definition = native
             .tags()
@@ -302,8 +306,18 @@ mod tests {
             .find(|t| tags::object::is_object_group(t.group) && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(path)))
             .map(|t| t.id)
             .expect("05a holds the capital ship");
-        let objects =
-            host::HostObjects::load(native, files, StagePalettes::default(), None, &[definition], &ctx.device, &ctx.queue).expect("the ship loads");
+        use native_render::object_streams::{STREAM_FORMATS, STREAM_FORMAT_SIZE, STREAM_TYPES};
+        let image = std::fs::read(std::env::var_os("H2_XBE").expect("H2_XBE")).unwrap();
+        let xbe = xbe::Xbe::parse(&image).unwrap();
+        let table = xbe.bytes_at(STREAM_FORMATS, STREAM_TYPES * STREAM_FORMAT_SIZE).unwrap();
+        let formats = StreamFormats::from_bytes(table);
+        // Scene reset binds the XBE palette on stages 0..2. Stage 3 belongs to the lightmap.
+        let palette = tags::lighting::scene_palette(|va, len| xbe.bytes_at(va, len).ok())
+            .expect("the rasterizer's default scene palette");
+        let palettes = [Some(palette.to_vec()), Some(palette.to_vec()), Some(palette.to_vec()), None];
+        let objects = host::HostObjects::load(
+            native, files, palettes, Some(formats), &[definition], &ctx.device, &ctx.queue,
+        ).expect("the ship loads");
         assert_eq!(objects.loaded(), 1, "{:?}", objects.gaps());
         use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
         let target = (ctx.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);

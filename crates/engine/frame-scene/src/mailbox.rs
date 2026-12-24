@@ -43,8 +43,9 @@ struct Queue<T> {
 }
 
 impl<T> Queue<T> {
+    /// Every scene before the newest is kept; the newest may be too.
     fn kept(&self) -> usize {
-        self.scenes.iter().filter(|(_, kept)| *kept).count()
+        self.scenes.len() - usize::from(matches!(self.scenes.back(), Some((_, false))))
     }
 }
 
@@ -123,6 +124,8 @@ impl<T> Publisher<T> {
         if queue.disconnected {
             return Err(scene);
         }
+        // Receivers wait only on an empty queue.
+        let was_empty = queue.scenes.is_empty();
         let replaced = match queue.scenes.back() {
             Some((_, false)) => queue.scenes.pop_back(),
             _ => None,
@@ -135,7 +138,9 @@ impl<T> Publisher<T> {
         queue.scenes.push_back((scene, kept));
         queue.published += 1;
         drop(queue);
-        self.0.changed.notify_all();
+        if was_empty {
+            self.0.changed.notify_all();
+        }
         // A replaced scene can own the last reference to large resources.
         // Release those references outside the queue lock.
         drop(replaced);
@@ -158,10 +163,14 @@ impl<T> Receiver<T> {
     /// Wait for a scene. Returns `None` after the producer drops and all
     /// queued scenes have been taken.
     pub fn take(&self) -> Option<T> {
+        self.take_locked(self.0.lock())
+    }
+
+    fn take_locked(&self, queue: MutexGuard<'_, Queue<T>>) -> Option<T> {
         let queue = self
             .0
             .changed
-            .wait_while(self.0.lock(), |q| !q.disconnected && q.scenes.is_empty())
+            .wait_while(queue, |q| !q.disconnected && q.scenes.is_empty())
             .unwrap_or_else(|e| e.into_inner());
         self.take_front(queue)
     }
@@ -193,11 +202,12 @@ impl<T> Receiver<T> {
     }
 
     fn take_front(&self, mut queue: MutexGuard<'_, Queue<T>>) -> Option<T> {
-        let (scene, kept) = queue.scenes.pop_front()?;
+        // Publishers wait only for a full queue, whose front is kept.
+        let was_full = queue.kept() >= KEPT_CAPACITY;
+        let (scene, _) = queue.scenes.pop_front()?;
         queue.taken += 1;
         drop(queue);
-        // A publisher may be waiting for room for a kept scene.
-        if kept {
+        if was_full {
             self.0.changed.notify_all();
         }
         Some(scene)
@@ -222,7 +232,7 @@ impl<T> Drop for Receiver<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
+    use std::sync::{Weak, mpsc};
     use std::thread;
     use std::time::Duration;
 
@@ -311,7 +321,7 @@ mod tests {
             "a full queue of kept scenes holds the publisher"
         );
         assert_eq!(rx.try_take(), Some(0));
-        let stats = published.recv_timeout(Duration::from_secs(5)).expect("room made");
+        let stats = published.recv_timeout(KEPT_WAIT / 2).expect("room made");
         assert_eq!((stats.waiting, stats.dropped), (KEPT_CAPACITY, 0));
         publisher.join().unwrap();
         let taken: Vec<u32> = std::iter::from_fn(|| rx.try_take()).collect();
@@ -355,6 +365,47 @@ mod tests {
         drop(tx);
         assert_eq!(done.recv_timeout(Duration::from_secs(5)).unwrap(), None);
         reader.join().unwrap();
+    }
+
+    #[test]
+    fn a_publish_wakes_a_reader_waiting_on_an_empty_queue() {
+        let (tx, rx) = channel(none);
+        let (started, ready) = mpsc::channel();
+        let (completed, done) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            // Publish can only acquire this lock once the wait releases it.
+            let queue = rx.0.lock();
+            started.send(()).unwrap();
+            completed.send(rx.take_locked(queue)).unwrap();
+        });
+        ready.recv().unwrap();
+        tx.publish(1).unwrap();
+        assert_eq!(done.recv_timeout(Duration::from_secs(5)).expect("the reader woke"), Some(1));
+        reader.join().unwrap();
+    }
+
+    /// A scene that reports, as it is destroyed, whether the queue lock
+    /// was free.
+    struct Probe(Weak<Shared<Probe>>, mpsc::Sender<bool>);
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            if let Some(shared) = self.0.upgrade() {
+                self.1.send(shared.queue.try_lock().is_ok()).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn replaced_and_unread_scenes_are_destroyed_outside_the_queue_lock() {
+        let (tx, rx) = channel::<Probe>(|_| false);
+        let (dropped, drops) = mpsc::channel();
+        let probe = || Probe(Arc::downgrade(&tx.0), dropped.clone());
+        assert!(tx.publish(probe()).is_ok());
+        assert!(tx.publish(probe()).is_ok());
+        assert_eq!(drops.try_recv(), Ok(true), "replaced");
+        drop(rx);
+        assert_eq!(drops.try_recv(), Ok(true), "unread");
     }
 
     #[test]

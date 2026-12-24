@@ -351,6 +351,8 @@ fn a_refusal_is_named_unpublished_and_counted_and_three_turn_overlap_off() {
             name: "XapiThing".into()
         }
     );
+    let exec = r.scene.executor().unwrap();
+    assert!(exec.context().live_continuations().is_empty());
     assert_eq!(
         r.refused(2, MODE_KERNEL),
         Outcome::Refused {

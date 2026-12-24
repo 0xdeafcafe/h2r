@@ -313,6 +313,10 @@ The refusal policy (`Policy`):
 | `new_session` | overlap on, count 0 |
 | a fault, cancel or panic | `scene_failed`, an error line, not published |
 
+The scene thread abandons a failed frame and drops its parked continuations
+before handing the executor back. Other callers can keep the continuations
+after a refusal and continue with `SecondExecutor::resume`.
+
 Counters (`SceneThread::counters`): `scene_launched`, `scene_published`,
 `scene_refused`, `scene_failed`, `scene_busy_skips`, `scene_fork_ns`,
 `scene_ns`, `scene_refused:<name>`, `serial_reasons:<reason>`. Nothing

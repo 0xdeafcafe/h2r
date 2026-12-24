@@ -20,7 +20,7 @@ pub use view::{publish as publish_records, view_record};
 pub(super) use view::{active_group, rect_camera};
 #[cfg(test)]
 pub(super) use view::published_lightmap;
-use view::SceneView;
+pub(super) use view::SceneView;
 pub(crate) use viewmodels::{append as append_viewmodels, own_body_wanted, refuse_own_body, refuse_own_body_model};
 pub use viewmodels::{FirstPersonNative, take_first_person_natives};
 pub use explain::{NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records};
@@ -36,7 +36,7 @@ use super::objects::{List, MAIN_VIS, VIEW_KIND, VIS_FLAGS};
 #[cfg(test)]
 use super::objects::LIGHT_VIS;
 #[cfg(test)]
-use sections::LOD_FRACTION_MAX;
+use view::LOD_FRACTION_MAX;
 use super::*;
 
 const CAMERA: u32 = 0x004b_9da0;
@@ -103,11 +103,10 @@ struct Scene<'a, 'v, 'c> {
 
 impl<'v> Scene<'_, 'v, '_> {
     /// The record writer's published state on the frame path: the view's
-    /// camera and lightmap group; `None` where the setup reads the guest's.
+    /// camera and constants, and the objects' lighting records and group.
     fn frame_path(&self) -> Option<records::FramePath<'v>> {
-        let camera = self.view.rect()?;
-        let lightmap = &self.published?.lightmap;
-        Some(records::FramePath { camera, lightmap })
+        let SceneView::Record(view) = self.view else { return None };
+        Some(records::FramePath { view, records: self.published? })
     }
 }
 
@@ -194,16 +193,15 @@ fn lod_bytes(
     let distances = at(tag(m, table, model)?, 0x28)?;
     let range = (4i32 - i32::from(m.u16(at(distances, 0x24)?)?)).clamp(0, 4);
     let range_end = if range == 0 {
-        m.f32(DEFAULT_MODEL_DISTANCE)?
+        view.default_distance(m)?
     } else {
         m.f32(at(distances, 0xc + range as u32 * 4)?)?
     };
     let near = m.f32(distances)?;
     let near_start = m.f32(at(distances, 4)?)?;
-    let span = radius * m.f32(FADE_SPAN_SCALE)?;
-    let min = m.f32(FADE_MIN)?;
-    let one = m.f32(ONE)?;
-    let scale = m.f32(BYTE_SCALE)?;
+    let [span_scale, min, scale] = view.fade(m)?;
+    let span = radius * span_scale;
+    let one = view.one(m)?;
     let inputs = [range_end, near, near_start, span, min, one, scale];
     if !inputs.into_iter().all(f32::is_finite) {
         return Err(Refusal::Unsupported(UnsupportedRefusal::LodInputs {
@@ -234,7 +232,7 @@ pub(super) fn section_flags(m: &dyn GuestMemory, view: SceneView<'_>, vis: u32, 
         let sky = view.sky(m)?;
         if sky != NONE
             && flags & 0x400 == 0
-            && view.sky_fade_fraction(m)? == m.f32(DISTANCE_EPSILON)?
+            && view.sky_fade_fraction(m)? == view.epsilon(m)?
             && m.u8(tag(m, tags, sky)?)? & 2 == 0
         {
             section |= 0x100;
@@ -283,9 +281,9 @@ fn projected(m: &dyn GuestMemory, view: SceneView<'_>, body: u32) -> Result<([f3
     let projection = view.projection(m)?;
     let [x, y, z, w] = projection.depth_row;
     let depth = (((z * pz + y * py) + x * px) + w).abs();
-    let min_depth = m.f32(MIN_DEPTH)?;
+    let [min_depth, size_factor] = view.projection_scales(m)?;
     let depth = if depth > min_depth { depth } else { min_depth };
-    let pixel_size = (((projection.pixel_scale / depth) * radius) * m.f32(SIZE_FACTOR)?)
+    let pixel_size = (((projection.pixel_scale / depth) * radius) * size_factor)
         * projection.object_size_scale;
     let [cx, cy, cz] = eye_origin(projection.camera, native_render::immersive::gather_origin());
     let (dx, dy, dz) = (
@@ -613,17 +611,15 @@ type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);
 /// object or one without a selected model contributes no records.
 /// The root and its attachments' records for one_frame. Sections remap
 /// their nodes from `mounted`, the native renderer's models, and their
-/// parts are `parts`' sections of the same models. The view's globals,
-/// each object's lighting record and its geometry answer are `records`,
-/// what the sim published after the view's lighting step
-/// ([`publish_records`]); none is read from the guest, and an object the
-/// walk reaches that is not in `records` is refused
-/// (`LightingRefusal::Unpublished`).
+/// parts are `parts`' sections of the same models. Both the main view
+/// (`records.view`) and the mirror's copy with its first-person owner
+/// cleared borrow the same objects from [`publish_records`]. An object
+/// absent from `records` is refused (`LightingRefusal::Unpublished`).
 pub fn frame_models(
-    m: &dyn GuestMemory, records: &frame_scene::ObjectRecords, handle: u32, lod: LodDetail,
-    mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
+    m: &dyn GuestMemory, records: &frame_scene::ObjectRecords, view: &frame_scene::ViewRecord,
+    handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
 ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
-    let view = SceneView::Record(&records.view);
+    let view = SceneView::Record(view);
     model_records(m, view, handle, lod, Some(mounted), Some(parts), Some(records)).map_err(|why| match why {
         // The frame step reads matrices and never builds them
         // (docs/engine/sim-bridge/sim-render-split.md, "2. Node matrices"): a pose
@@ -1425,7 +1421,7 @@ mod setup_tests {
         m: &FakeGuest, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
     ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
         let records = view::publish(m, &[handle]).expect("the fixture's records read");
-        frame_models(m, &records, handle, lod, mounted, parts)
+        frame_models(m, &records, &records.view, handle, lod, mounted, parts)
     }
 
     /// Every model mounted with two empty section remaps.
@@ -1482,9 +1478,26 @@ mod setup_tests {
         let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
         m.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE);
         assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
-        let frames = frame_models(&m, &records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models(&m, &records, &records.view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
+    }
+
+    #[test]
+    fn frame_models_shares_the_owners_records_with_the_mirror() {
+        let (mut m, _) = fixture();
+        m.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE);
+        let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        let extract = |view: &frame_scene::ViewRecord| {
+            frame_models(&m, &records, view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts)
+        };
+        assert!(extract(&records.view).is_err());
+        let mirror = frame_scene::ViewRecord { first_person_owner: NONE, ..records.view };
+        let reflected = extract(&mirror).unwrap();
+        let handles: Vec<_> = reflected.iter().map(|(frame, _, _)| frame.handle).collect();
+        assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
+        assert_eq!(records.view.first_person_owner, ROOT_HANDLE);
+        assert!(extract(&records.view).is_err());
     }
 
     /// The player's unit seated in a vehicle (the vehicle's child) is the
@@ -1824,7 +1837,7 @@ mod setup_tests {
     /// gives them for `records`.
     fn lit_sections(m: &FakeGuest, records: &frame_scene::ObjectRecords) -> Vec<(u32, [u32; frame_scene::LIGHTING_WORDS], Vec<u16>)> {
         lod_carry::forget();
-        frame_models(m, records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts)
+        frame_models(m, records, &records.view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts)
             .unwrap()
             .into_iter()
             .map(|(frame, _, sections)| {
@@ -1889,7 +1902,7 @@ mod setup_tests {
     fn an_unpublished_object_is_a_named_refusal() {
         let (m, _) = fixture();
         let records = frame_scene::ObjectRecords::new(view::view_record(&m).unwrap(), Vec::new());
-        let Err(err) = frame_models(&m, &records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else {
+        let Err(err) = frame_models(&m, &records, &records.view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else {
             panic!("an unpublished object draws nothing")
         };
         assert!(err.to_string().contains("unpublished"), "{err}");
@@ -1898,8 +1911,32 @@ mod setup_tests {
     /// The root's model with a resident extra geometry resource (model
     /// `+0x74`, `+0x78` `+0x34`), and the address of its resident byte.
     fn extra_resource(m: &mut FakeGuest) -> u32 {
+        use engine::render::prt::{ENTRIES, ENTRY_SIZE};
         const EXTRA: u32 = 0x17f00;
-        m.put_u32(MODEL + 0x74, 1).put_u32(MODEL + 0x78, EXTRA).put_u8(EXTRA + 0x34 + 0x1e, 1).put_u16(EXTRA + 0x34 + 0x20, 0);
+        const LEVEL: u32 = 0x1c000;
+        const PAIRS: u32 = 0x1c020;
+        const BASIS: u32 = 0x1c100;
+        // One order-3 cluster, RGB means only. Both sections share the
+        // level. The fixture has no lightmap so the build projects a
+        // white directional light onto the model's constant basis.
+        m.put_u32(MODEL + 0x74, 1).put_u32(MODEL + 0x78, EXTRA)
+            .put_u16(EXTRA, 3).put_u16(EXTRA + 2, 1).put_u16(EXTRA + 4, 0)
+            .put_u32(EXTRA + 0x14, 1).put_u32(EXTRA + 0x18, LEVEL)
+            .put_u32(EXTRA + 0x1c, 27).put_u32(EXTRA + 0x20, BASIS)
+            .put_u32(LEVEL, 0).put_u32(LEVEL + 4, 2).put_u32(LEVEL + 8, PAIRS)
+            .put_u32(PAIRS, 0).put_u32(PAIRS + 4, 0)
+            .put_u32(PAIRS + 8, 1).put_u32(PAIRS + 12, 5)
+            .put_u8(EXTRA + 0x34 + 0x1e, 1).put_u16(EXTRA + 0x34 + 0x20, 0)
+            .map(ENTRIES, 2 * ENTRY_SIZE)
+            .put_f32(0x0045_dbcc, -1.0).put_f32(0x0045_dbbc, 0.5)
+            .put_f32(0x0045_e070, 1.0).put_f32(0x0045_dca0, 1.0);
+        for channel in 0..3 {
+            m.put_f32(BASIS + channel * 9 * 4, 1.0);
+        }
+        for (addr, value) in [(0x0045_dee8, std::f64::consts::PI), (0x0045_dee0, 3.0),
+                              (0x0045_dec0, 15.0), (0x0045_dec8, 5.0)] {
+            m.put(addr, &value.to_le_bytes());
+        }
         EXTRA + 0x34 + 0x1e
     }
 
@@ -1917,12 +1954,41 @@ mod setup_tests {
         assert_eq!(capped.get(ROOT_HANDLE).unwrap().extra_resident, Some(true));
         m.put_u8(resident, 0);
         let section = |records: &frame_scene::ObjectRecords| {
-            lit_sections(&m, records).into_iter().find(|(h, _, _)| *h == ROOT_HANDLE).unwrap().2
+            // Guest-resident section geometry selects the published
+            // residency branch. Mounted PRT streams are always resident.
+            lod_carry::forget();
+            let models = model_records(&m, SceneView::Record(&records.view), ROOT_HANDLE,
+                LodDetail::Retail, None, Some(&test_parts), Some(records)).unwrap();
+            let (_, _, sections) = models.iter().find(|(f, _, _)| f.handle == ROOT_HANDLE).unwrap();
+            sections.iter().map(|s| s.section).collect::<Vec<_>>()
         };
         assert_eq!(section(&capped), [0], "tier 4: the published answer");
         let uncapped = view::publish(&m, &[ROOT_HANDLE]).unwrap();
         assert_eq!(uncapped.get(ROOT_HANDLE).unwrap().extra_resident, Some(false));
         assert_eq!(section(&uncapped), [1], "tier 5");
+        lod_carry::forget();
+        let mounted = frame_models(&m, &uncapped, &uncapped.view, ROOT_HANDLE,
+            LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let (_, _, sections) = mounted.iter().find(|(f, _, _)| f.handle == ROOT_HANDLE).unwrap();
+        assert_eq!(sections[0].section, 0, "mounted PRT still caps the tier");
+        assert!(matches!(&sections[0].prt, Ok(scene_extract::layout::prt::EntryRead::Entry(_))));
+    }
+
+    #[test]
+    fn frame_models_keeps_the_published_projection_fade_and_tier_constants() {
+        let (mut m, _) = fixture();
+        far_unflagged(&mut m);
+        let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        let before = lit_sections(&m, &records);
+        assert!(before.iter().any(|(handle, _, _)| *handle == ROOT_HANDLE));
+        for addr in [SIZE_FACTOR, FADE_SPAN_SCALE, BYTE_SCALE, LOD_FRACTION_MAX, records::PIXEL_QUANTIZE] {
+            let old = m.f32(addr).unwrap();
+            m.put_f32(addr, f32::NAN);
+            assert_eq!(lit_sections(&m, &records), before, "changed {addr:#x} after publish");
+            let next = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+            assert!(frame_models(&m, &next, &next.view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
+            m.put_f32(addr, old);
+        }
     }
 
     /// The tier limit (`0x004ba01c`) is the view record's: a limit changed
@@ -2192,34 +2258,39 @@ mod setup_tests {
     }
 
     /// The frame path's walk draws the pose the sim published (a speaking
-    /// copy or the look adjust's), staged where retail draws the copy, and
-    /// makes none itself: the arena's animation state is not read. A
+    /// copy or the look adjust's) straight from the record. A
     /// refused one is a named refusal; none published is the sim's pose.
     #[test]
     fn the_frame_paths_pose_is_the_published_drawn_copy() {
         let (mut m, _) = fixture();
         m.put_u32(MODEL + 0x48, 2).put_u16(ROOT + 0x114, 2 * 0x34).put_u16(ROOT + 0x116, 0x200);
-        m.put_u16(ROOT + 0x112, u16::MAX).map(overlay::MATRICES, 0x100);
-        let objects = Pool::read(&m, OBJECT_POOL, 12).unwrap();
-        let slot = objects.slot(&m, ROOT_HANDLE).unwrap();
+        m.put_u16(ROOT + 0x112, u16::MAX);
         let records = |pose: Option<frame_scene::DrawnPose>| {
             frame_scene::ObjectRecords::new(frame_scene::ViewRecord::default(), Vec::new())
                 .with_poses(pose.map(|p| (ROOT_HANDLE, p)).into_iter().collect())
         };
-        let pose_of = |records: &frame_scene::ObjectRecords| {
-            let mut staged = Staged::new(&m);
-            let at_ = palette::object_pose(
-                &mut staged, TAG_TABLE, objects, ROOT_HANDLE, MODEL, ROOT, slot, DEFINITION, HLMT, &[], Some(records),
-            )?;
-            Ok::<_, Refusal>((at_, staged.bytes(overlay::MATRICES, 2 * 0x34).unwrap()))
-        };
+        fn pose_of<'a>(m: &FakeGuest, records: &'a frame_scene::ObjectRecords) -> Result<palette::Pose<'a>> {
+            let objects = Pool::read(m, OBJECT_POOL, 12)?;
+            let mut staged = Staged::new(m);
+            let pose = palette::object_pose(
+                &mut staged, TAG_TABLE, objects, ROOT_HANDLE, MODEL, ROOT, DEFINITION, HLMT, &[], Some(records),
+            );
+            assert!(staged.finish().writes.is_empty());
+            pose
+        }
+        assert_eq!(pose_of(&m, &records(None)), Ok(palette::Pose::Address(ROOT + 0x200)));
         let copy = vec![7u8; 2 * 0x34];
-        let drawn = records(Some(frame_scene::DrawnPose::Matrices(copy.clone())));
-        assert_eq!(pose_of(&drawn), Ok((overlay::MATRICES, copy)));
-        assert_eq!(pose_of(&records(None)).map(|p| p.0), Ok(ROOT + 0x200));
+        let address = copy.as_ptr();
+        let drawn = records(Some(frame_scene::DrawnPose::Matrices(copy)));
+        // The next tick invalidated the source block. Only an object
+        // still drawing the sim's pose depends on it.
+        m.put_u16(ROOT + 0x116, u16::MAX);
+        let palette::Pose::Published(bytes) = pose_of(&m, &drawn).unwrap() else { panic!("no drawn copy") };
+        assert_eq!(bytes.as_ptr(), address);
+        assert!(matches!(pose_of(&m, &records(None)), Err(Refusal::Palette(PaletteRefusal::PoseBlock { .. }))));
         let refused = records(Some(frame_scene::DrawnPose::Refused("clip".to_owned())));
         assert_eq!(
-            pose_of(&refused),
+            pose_of(&m, &refused),
             Err(Refusal::Palette(PaletteRefusal::PublishedPose { object: ROOT_HANDLE }))
         );
     }
@@ -2386,7 +2457,7 @@ mod setup_tests {
         // The frame path draws no first person, whatever was published.
         let records = view::publish(&mem, &[ROOT_HANDLE]).unwrap();
         assert_eq!(records.view.first_person_owner, ROOT_HANDLE);
-        assert!(frame_models(&mem, &records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
+        assert!(frame_models(&mem, &records, &records.view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
         let part = ModelPart {
             kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(), native: false,
         };

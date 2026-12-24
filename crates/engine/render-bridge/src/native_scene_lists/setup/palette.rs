@@ -98,6 +98,10 @@ pub(in crate::native_scene_lists) fn blend_group(
 pub(super) fn matrix(m: &dyn GuestMemory, address: u32, node: u32, rest: bool) -> Result<NodeMatrix> {
     let mut bytes = [0u8; NODE_MATRIX_SIZE];
     m.read(address, &mut bytes)?;
+    decode_matrix(&bytes, node, rest)
+}
+
+fn decode_matrix(bytes: &[u8; NODE_MATRIX_SIZE], node: u32, rest: bool) -> Result<NodeMatrix> {
     let values =
         std::array::from_fn(|i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap()));
     let matrix = NodeMatrix::from_words(&values);
@@ -130,7 +134,7 @@ pub(super) fn compose(pose: NodeMatrix, rest: NodeMatrix) -> [f32; 12] {
     })
 }
 
-fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) -> Result<Matrix> {
+fn blend(m: &Staged<'_>, view: SceneView<'_>, matrix_rows: &[Matrix], blend: u32, entry: u32) -> Result<Matrix> {
     let mut result = [0.0; 12];
     let mut sum = 0.0;
     for i in 0..4 {
@@ -148,7 +152,7 @@ fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) ->
                     rows: matrix_rows.len() as u32,
                 }))?;
         let scale = if i == 3 {
-            m.f32(ONE)? - sum
+            view.one(m)? - sum
         } else {
             m.f32(at(entry, 4 + i * 4)?)?
         };
@@ -167,24 +171,44 @@ fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) ->
     Ok(result)
 }
 
+/// A published pose is already a private, validated copy. Borrow it
+/// directly instead of staging it at the guest overlay's scratch address.
+#[derive(Debug, PartialEq)]
+pub(super) enum Pose<'a> {
+    Address(u32),
+    Published(&'a [u8]),
+}
+
+impl Pose<'_> {
+    fn node(&self, m: &Staged<'_>, index: u32) -> Result<NodeMatrix> {
+        let offset = index as usize * NODE_MATRIX_SIZE;
+        match self {
+            Self::Address(base) => matrix(m, at(*base, offset as u32)?, index, false),
+            Self::Published(bytes) => {
+                let bytes = bytes.get(offset..offset + NODE_MATRIX_SIZE).ok_or(Refusal::Memory)?;
+                decode_matrix(bytes.try_into().unwrap(), index, false)
+            }
+        }
+    }
+}
+
 /// The pose the setup draws for `handle`: the sim's node matrices (body
 /// `+i16 [+0x116]`), or the drawn copy a speaking unit or the look adjust
 /// makes (`0x000bd7ca`..`0x000bd934`). `published`: the frame path takes
-/// the drawn copy the sim published ([`published_pose`]) and makes none
+/// the drawn copy the sim published ([`drawn_pose`]) and makes none
 /// itself; the dirty-pose check stays the walk's.
-pub(super) fn object_pose(
+pub(super) fn object_pose<'a>(
     m: &mut Staged<'_>,
     tags: u32,
     objects: Pool,
     handle: u32,
     model: u32,
     body: u32,
-    slot: u32,
     definition: u32,
     hlmt: u32,
     sections: &[u8],
-    published: Option<&frame_scene::ObjectRecords>,
-) -> Result<u32> {
+    published: Option<&'a frame_scene::ObjectRecords>,
+) -> Result<Pose<'a>> {
     if m.u16(at(body, 0x112)?)? != u16::MAX && m.u8(at(body, 0xb3)?)? == 0 {
         // The animation helper can clear the dirty bit and evaluate a pose.
         // Otherwise it returns the node pointer it was passed. A biped
@@ -204,16 +228,13 @@ pub(super) fn object_pose(
         }
     }
     let Some(published) = published else {
-        let (speaks, adjusts) = drawn_copy(m, body, slot, definition)?;
-        return pose_of(m, tags, objects, handle, model, body, hlmt, speaks, adjusts);
+        let (speaks, adjusts) = drawn_copy(m, body, objects.slot(m, handle)?, definition)?;
+        return pose_of(m, tags, objects, handle, model, body, hlmt, speaks, adjusts).map(Pose::Address);
     };
-    let pose = sim_pose(m, model, body)?.0;
     match published.pose(handle) {
-        None => Ok(pose),
-        Some(frame_scene::DrawnPose::Matrices(bytes)) => {
-            m.write(overlay::MATRICES, bytes)?;
-            Ok(overlay::MATRICES)
-        }
+        None => Ok(Pose::Address(sim_pose(m, model, body)?.0)),
+        // `pose_of` checked the source block at publication.
+        Some(frame_scene::DrawnPose::Matrices(bytes)) => Ok(Pose::Published(bytes)),
         Some(frame_scene::DrawnPose::Refused(why)) => {
             if logging::once::first(format_args!("drawn pose refused\0{handle:#x}")) {
                 logging::warn!(target: "object_setup", "{handle:#010x}: its drawn pose did not build at publish: {why}");
@@ -314,7 +335,7 @@ pub(super) fn state_block(m: &dyn GuestMemory, body: u32, field: u16) -> Result<
 // still turn two individual matrices. Its predicate is 0x00113260.
 pub(super) const UNIT_NODE_ADJUSTMENTS_ENABLED: u32 = 0x0046_86a4;
 
-fn adjusts_unit_nodes(m: &dyn GuestMemory, body: u32, definition: u32) -> Result<bool> {
+fn adjusts_unit_nodes(m: &Staged<'_>, body: u32, definition: u32) -> Result<bool> {
     if m.u32(at(definition, 0xbc)?)? & (1 << 11) != 0
         || m.u16(at(body, 0x1f6)?)? == u16::MAX
         || (m.u16(at(body, 0x148)?)? & 0x8000 == 0 && m.u8(at(body, 0x137)?)? & 1 == 0)
@@ -333,7 +354,7 @@ fn adjusts_unit_nodes(m: &dyn GuestMemory, body: u32, definition: u32) -> Result
 /// 6 or faded in (`+0x40` at least `[0x45dbdc]`), or a clip at `+0x5c`
 /// with one of the 13 channels at `+0x6e` live. Retail then draws a copy
 /// of the pose with both blended over it ([`overlay::apply`]).
-fn speaking(m: &dyn GuestMemory, body: u32) -> Result<bool> {
+fn speaking(m: &Staged<'_>, body: u32) -> Result<bool> {
     let state = state_block(m, body, 0x33e)?;
     let sequence = m.u16(at(state, 0x36)?)?;
     let phase = m.u8(at(state, 2)?)?;
@@ -349,10 +370,11 @@ fn speaking(m: &dyn GuestMemory, body: u32) -> Result<bool> {
 
 pub(super) fn fill(
     m: &mut Staged<'_>,
+    view: SceneView<'_>,
     model: u32,
     lod: u8,
     sections: &[u8],
-    pose: u32,
+    pose: Pose<'_>,
     offset: u32,
     reserved: u32,
     node_maps: Option<&[Vec<u8>]>,
@@ -371,19 +393,20 @@ pub(super) fn fill(
     }
     let mut rows = Vec::with_capacity((nodes + blends) as usize);
     for i in 0..nodes {
-        let pose_node = matrix(m, at(pose, i * NODE_MATRIX_SIZE as u32)?, i, false)?;
+        let pose_node = pose.node(m, i)?;
         let rest_node = matrix(m, at(rest, i * 0x60 + 0x28)?, i, true)?;
         rows.push(compose(pose_node, rest_node));
     }
     for i in 0..blends {
-        rows.push(blend(m, &rows, i, at(blends_addr, i * 16)?)?);
+        rows.push(blend(m, view, &rows, i, at(blends_addr, i * 16)?)?);
     }
 
-    let single = single(m, model)?;
-    let mut final_rows = if single {
-        rows[..1].to_vec()
+    // A single-row model still remaps from the full palette. Other
+    // models remap from the growing output, including earlier remaps.
+    let (mut final_rows, source_rows) = if single(m, model)? {
+        (rows[..1].to_vec(), Some(rows))
     } else {
-        rows.clone()
+        (rows, None)
     };
     let addr = at(NODE_BLOCKS, offset)?;
     m.set_u16(addr, final_rows.len() as u16)?;
@@ -438,7 +461,7 @@ pub(super) fn fill(
             m.set_u16(pair, final_rows.len() as u16)?;
             m.set_u16(at(pair, 2)?, remap.len() as u16)?;
             for &node in remap {
-                let source = if single { &rows } else { &final_rows };
+                let source = source_rows.as_ref().unwrap_or(&final_rows);
                 let row = *source.get(usize::from(node)).ok_or(Refusal::Palette(
                     PaletteRefusal::RemapRow {
                         section: index,
@@ -487,6 +510,46 @@ pub(super) fn fill(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn published_nodes_decode_the_same_rows_without_reading_the_overlay() {
+        let mut m = FakeGuest::new();
+        let mut bytes = vec![0; NODE_MATRIX_SIZE * 2];
+        for (i, word) in bytes.chunks_exact_mut(4).enumerate() {
+            word.copy_from_slice(&(i as f32 * 0.125).to_le_bytes());
+        }
+        m.put(0x1000, &bytes);
+        let staged = Staged::new(&m);
+        let source = Pose::Address(0x1000);
+        for i in 0..2 {
+            assert_eq!(Pose::Published(&bytes).node(&staged, i), source.node(&staged, i));
+        }
+        assert_eq!(Pose::Published(&bytes).node(&staged, 2), Err(Refusal::Memory));
+        bytes[NODE_MATRIX_SIZE..NODE_MATRIX_SIZE + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(
+            Pose::Published(&bytes).node(&staged, 1),
+            Err(Refusal::Palette(PaletteRefusal::Matrix { node: 1, rest: false }))
+        );
+    }
+
+    #[test]
+    fn the_fourth_weight_uses_the_published_unit_only_when_present() {
+        let mut m = FakeGuest::new();
+        m.put(0x1000, &[0, 0, 0, 1])
+            .put_f32(0x1004, 0.25).put_f32(0x1008, 0.125).put_f32(0x100c, 0.125)
+            .put_f32(ONE, 2.0);
+        let rows = [[0.0; 12], [1.0; 12]];
+        let mut view = frame_scene::ViewRecord::default();
+        let staged = Staged::new(&m);
+        assert_eq!(blend(&staged, SceneView::Guest, &rows, 0, 0x1000), Ok([1.5; 12]));
+        assert_eq!(blend(&staged, SceneView::Record(&view), &rows, 0, 0x1000), Err(Refusal::Memory));
+        view.constants.one = Some(1.0);
+        assert_eq!(blend(&staged, SceneView::Record(&view), &rows, 0, 0x1000), Ok([0.5; 12]));
+        m.put_u8(0x1003, u8::MAX);
+        view.constants.one = None;
+        assert_eq!(blend(&Staged::new(&m), SceneView::Record(&view), &rows, 0, 0x1000), Ok([0.0; 12]));
+    }
 
     #[test]
     fn palette_composes_the_inverse_bind_in_register_row_order() {

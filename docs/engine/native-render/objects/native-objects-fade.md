@@ -6,9 +6,9 @@ Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/swit
 
 | Input | Where | Part flag | Declines as | Native draw takes the part when |
 |---|---|---|---|---|
-| Fade byte | record `+0x1a` | `PartFlags::FADE` | `object_fade`, `object_stipple` | the engine's cached fade and the device's pattern are the rest values, and the byte's pattern computes under the game's x87 control word |
-| Shader flag bit 0 | shader `+0x16` | `PartFlags::SHADER_FLAG` | `object_shader_flag`, `object_shader_flag_target` | before the frame's target copy, a flag bit 20 program only without a structure parameter block and ahead of every kept item; no structure lightmap index in layer 3 |
-| Structure parameter block | structure `+0x214` | `PartFlags::STRUCTURE_PARAMETERS` | `object_shader_flag` | the device and the engine already hold every word of the upload |
+| Fade byte | record `+0x1a` | `PartFlags::FADE` | `walk_state` | the engine's cached fade and the device's pattern are the rest values, and the byte's pattern computes under the game's x87 control word |
+| Shader flag bit 0 | shader `+0x16` | `PartFlags::SHADER_FLAG` | `object_shader_flag`, `walk_unsupported` | the first person: no flag bit 20 program before the frame's target copy; layer 3: no flag bit 20 program and no structure lightmap index |
+| Structure parameter block | structure `+0x214` | `PartFlags::STRUCTURE_PARAMETERS` | `object_shader_flag`, `walk_state` | the device and the engine already hold every word of the upload |
 | Item argument | item `+0xc`, `+0x14`, `+0x15` | none | none for the projected size | always (see below) |
 
 The geometry draw `0x0004d0b0` takes three things from an object item beyond its material and its record's `+0` bits (**Code**, `h2 disasm`). Extraction reads them for layer 3's walk (`object_walk::read_part`), the world layers' items and the first person's (`object_walk::layer_part`).
@@ -19,9 +19,15 @@ Record `+0x1a`. Below `0xff` the prologue `0x0004d640` scales it by `0x0045dbb4`
 
 The pattern masks the draw only while the device's stipple is on. The target mode call `0x00015680` turns it on (mode 1) before layers 1 and 3 outside view kinds 4 to 7, and off (mode 0) before layers 5, 8 and 20 (`0x0002be17`..`0x0002bfef`).
 
-No device object holds the pattern: `SetStipple` is never answered, and the pattern a draw holds is the table's entry for the fade the engine caches (`native_objects_glue::device_state::stipple_pattern`, `opaque_material::fade_stipple_table`), since the prologue sets and caches the two together. The native draw takes a faded part only where the engine caches a fade of exactly one (`native_objects_glue::stipple_at_rest`, `opaque_material::rest_stipple_table`). From there every faded record's epilogue puts the cache and the pattern back, so skipping the draws leaves what drawing them would.
+No device object holds the pattern: `SetStipple` is never answered, and the pattern a draw holds is the table's entry for the fade the engine caches (`native_objects_glue::device_state::stipple_pattern`, `opaque_material::fade_stipple_table`), since the prologue sets and caches the two together. A walk that skips the guest's handler (layer draws in `native_objects_glue`, the first person) takes a faded part only where the engine caches a fade of exactly one (`native_objects_glue::stipple_at_rest`, `opaque_material::rest_stipple_table`). From there every faded record's epilogue puts the cache and the pattern back, so skipping the draws leaves what drawing them would.
 
-Under the stipple the draws hold (`native_objects_glue::device_stipple`) every object draw masks as the guest's would (`record_stipple`):
+The frame step records each section's fade byte and lightmap placement together.
+`native_objects_glue/frame.rs` reads each distinct faded byte's pattern once
+per view and publishes the rows by object and section. The render thread
+uses those rows in `native_objects_glue/plan.rs` for layers 1 and 3, even
+if the simulation has advanced since publication.
+
+The device and prologue supply the following patterns.
 
 | Record | Rows |
 |---|---|
@@ -39,7 +45,7 @@ With its program's flag bit 20 (the pass implementation's `+0x118`, `0x0004d561`
 
 - Layer 3's walk reads the entry's program and refuses bit 20 itself.
 - A world layer's or the first person's entry is built under the layer draw. Extraction gives the part `PartFlags::TARGET_UNCOPIED` while the frame's copy is not made.
-- The host knows the programs of the passes it plans (`ResolvedImplementation::copies_target`, the implementation's bit 20) (`object_program_gpu::makes_target_copy`). An item whose programs lack it makes no call, so skipping its draw skips nothing else. A world layer's item with the bit draws when it comes ahead of every kept item of its layer (it is never order-free, `native_layers_glue::object_skip`): its call then finds the cache as the body's `0x00016b10` cleared it and leaves the frame's copy flag `0x00509430`, which the layer's commit sets (`native_layers_glue::TARGET_COPIED`). With a structure parameter block it also leaves the copy `0x000352e0(0x16, 1)`: the pass downsamples the bound colour into the refraction target's own colour, a written slot of its plan, before the item's first draw (`native_layers_glue::STRUCTURE_COPY_TARGET`, `LitObjects::structure_copy`, `snapshot_gpu::Snapshots::into_target`). The copy's own device writes (four stages' states at `0x00404de8`, the combiner words at `0x00484f68`) are not made, so a later guest draw finds them as the draws before the item left them. The first person keeps such items.
+- The host knows the programs of the passes it plans (`ResolvedImplementation::copies_target`, the implementation's bit 20) (`object_program_gpu::makes_target_copy`). An item whose programs lack it makes no call, so skipping its draw skips nothing else. The first person leaves such items to the guest. The world layers' object stages make no structure target copy: every producer leaves `LayerViewPass::copy_at` unset (`native_layers_glue`).
 - A flagged layer-3 record with a structure lightmap index is refused, since the native draw would bind it and the guest's leaves the stage as the device holds it.
 - Extraction reads no PRT stream for a flagged layer-5 item.
 
@@ -74,9 +80,8 @@ The argument (`+0xc`) and the `+0x14` and `+0x15` bytes. The sorted dispatch pas
 
 | Name | Cause |
 |---|---|
-| `object_fade` | the stipple's switch does not read, a display override stands in for its pattern, or the fade's pattern does not compute |
-| `object_stipple` | the cached fade or the pattern is not what the epilogue leaves |
-| `object_shader_flag` | the structure's parameter block's upload does not compute, or the device and the engine do not hold it, or in layer 3 a structure lightmap index |
-| `object_shader_flag_target` | the target copy is not made yet, a pass's program has flag bit 20 and the structure has a parameter block (or, in the first person, any such item) |
+| `walk_state` (`ObjectWalk::State`) | skipping the handler would leave other state: the cached fade or pattern is not what the epilogue leaves, or the device and engine do not hold the structure upload |
+| `object_shader_flag` (`LayerObjectRefusal::ShaderFlag`) | the structure's parameter block's upload does not compute, or in layer 3 a structure lightmap index |
+| first person log reason | the fade or upload conditions above, the stipple pattern is not given exactly, or a flagged item before the target copy has a program with flag bit 20 |
 
-In layer 3's walk these are `walk_unsupported` (extraction) or `State` (the stipple). In the first person's layer 3 they are its log reasons.
+In layer 3's walk a program with flag bit 20 is refused at extraction (`walk_unsupported`).

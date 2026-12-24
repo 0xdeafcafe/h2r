@@ -4057,6 +4057,7 @@ dependencies = [
  "vfs",
  "vr-tuning",
  "wgpu",
+ "xbe",
  "xiso",
 ]
 

@@ -1,9 +1,9 @@
 //! Object instances from the view's visibility gather, each part in the
 //! layers its item names (docs/engine/native-render/objects/native-objects.md, "The layers a
-//! part draws in"): layer 3 in the opaque pass, layers 1, 8, 20 and 7 as
-//! object stages of the native layers (`native_layers_glue`), and the
-//! sorted list's layer 15 queued for slot 9, where it draws in one order
-//! with the structure's.
+//! part draws in"): layer 3 in the opaque pass, layers 1, 5, 8, 20, 7, 2
+//! and 17 as object stages of the native layers (`native_layers_glue`), and
+//! the sorted list's layers 15, 18, 19 and 21 queued for slot 9, where they
+//! draw in one order with the structure's.
 use super::*;
 use frame_scene::{
     InstanceInput, ItemKey, LayerItem, LayerOwner, LayerPass, Lighting, ObjectPlanInputs, SceneBuilder, SectionFade,
@@ -288,7 +288,7 @@ impl Glue {
         let mut seen = HashSet::new();
         for &handle in &drawn {
             let records =
-                match render_bridge::native_scene_lists::frame_models(mem, records, handle, lod, mounted, &section_parts) {
+                match render_bridge::native_scene_lists::frame_models(mem, records, globals, handle, lod, mounted, &section_parts) {
                     Ok(records) => records,
                     // No tick has built this pose yet (the first frames of a
                     // level, before a tick's end): a named gap, drawn when a
@@ -324,10 +324,9 @@ impl Glue {
                     .filter(|(object, model, _)| seen.insert((object.handle, *model))),
             );
         }
-        // The owner's third-person body, as any other biped is extracted:
-        // the records of a copy of the view's whose first-person owner is
-        // none, so the walk takes the unit's own render model, not the
-        // first person's models. Its opaque parts alone join the scene; the
+        // Clear the owner in a copy of the view globals so the mirror
+        // walks the unit's own render model with the same object records.
+        // Its opaque parts alone join the scene. The
         // plan keeps their draws out of the view (`plan::split_by`).
         // The walk also takes the unit's attachments, a held weapon's world
         // model among them: they are the body's, so `own_handles` names each
@@ -336,9 +335,8 @@ impl Glue {
         // models in its own view).
         let mut own_handles: HashSet<u32> = HashSet::new();
         if let Some(body) = reflected {
-            let mut third = records.clone();
-            third.view.first_person_owner = u32::MAX;
-            match render_bridge::native_scene_lists::frame_models(mem, &third, body, lod, mounted, &section_parts) {
+            let third = frame_scene::ViewRecord { first_person_owner: u32::MAX, ..*globals };
+            match render_bridge::native_scene_lists::frame_models(mem, records, &third, body, lod, mounted, &section_parts) {
                 Ok(own) => {
                     own_handles.extend(own.iter().map(|(object, _, _)| object.handle));
                     extracted.retain(|(object, _, _)| !own_handles.contains(&object.handle));
@@ -347,23 +345,18 @@ impl Glue {
                 Err(why) => log_gap(body, "(own body for the mirrors)", &why),
             }
         }
-        // Each record's fade byte, by object and section: below 0xff its
-        // draws take the stipple's pattern for it ([`fade_rows`]).
-        let fades: HashMap<(u32, u16), u8> = extracted
+        // The last record for each object and section supplies both the
+        // stipple byte and the structure stream placement.
+        let sections_by_owner: HashMap<_, _> = extracted
             .iter()
             .flat_map(|(object, _, sections)| {
-                sections.iter().map(move |s| ((object.handle, s.section), s.fade))
+                sections.iter().map(move |s| ((object.handle, s.section), SectionState {
+                    fade: s.fade,
+                    placement: s.placement,
+                }))
             })
             .collect();
-        // Each record's lightmap placement, by object and section: a
-        // placed record of implementation 1 draws with the streams its
-        // placement gives (`scene_extract::layout::structure_lit`).
-        let placements: HashMap<(u32, u16), u16> = extracted
-            .iter()
-            .flat_map(|(object, _, sections)| {
-                sections.iter().map(move |s| ((object.handle, s.section), s.placement))
-            })
-            .collect();
+        let read = crate::native_world_glue::ReadMemory(mem);
         // An object whose records all belong to its attachments still says so.
         for &handle in &drawn {
             if !noted.borrow().contains(&handle) && !extracted.iter().any(|(object, _, _)| object.handle == handle) {
@@ -487,7 +480,7 @@ impl Glue {
                                 } else {
                                     None
                                 };
-                                let (refusal, prt) = match layer5(mem, layer, model, part.shader, section, cover, &mut prt_objects, handle) {
+                                let (refusal, prt) = match layer5(&read, layer, model, part.shader, section, cover, &mut prt_objects, handle) {
                                     Layer5::Draw(prt) => (None, prt),
                                     Layer5::Refused(why) => (Some(why), None),
                                     Layer5::NoEntry => {
@@ -636,7 +629,9 @@ impl Glue {
             // Hardware `c[20]` through the parts: the bank's register 2,
             // then what each drawn pass that declares it leaves.
             row20: layer_entry.c18.row20(),
-            fades: layer3_fades(mem, &fades),
+            fades: fade_rows(&sections_by_owner, |byte| {
+                engine::render_loop::opaque_material::faded_rows(mem, byte, &[u32::MAX; 32], 0x1f80)
+            }),
             ..ObjectPlanInputs::default()
         };
         {
@@ -646,12 +641,11 @@ impl Glue {
                 return;
             };
             let first = first_instance as usize..end_instance as usize;
-            take_structure_lit(&mut plan, mem, &models, lit, scene, &scene.instances[first], &placements);
+            take_structure_lit(&mut plan, &read, &models, lit, scene, &scene.instances[first], &sections_by_owner);
         }
-        // Layer 5's PRT draws gather their stream through the declaration
-        // the stream setup builds for its type (`LitObjects::fill_prt`).
-        if plan.stream_formats.is_none() && candidates.iter().any(|c| c.prt.is_some()) {
-            plan.stream_formats = StreamFormats::read(&crate::native_world_glue::ReadMemory(mem)).map(|f| f.bytes());
+        // Structure lighting and layer 5's PRT share one format table.
+        if !plan.structure_lit.is_empty() || candidates.iter().any(|c| c.prt.is_some()) {
+            plan.stream_formats = StreamFormats::read(&read).map(|f| f.bytes());
         }
         let view_index = view.key.view;
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view_index));
@@ -704,8 +698,7 @@ impl Glue {
         }
         // Every layer is planned where the render thread takes the scene
         // (`native_render::Frame::plan`), from the scene's instances, parts,
-        // layer passes and items and the inputs above, with the frame's sim
-        // tables kept alive beside it.
+        // layer passes and items and the inputs above.
         let plan = builder.push_object_plan(plan).expect("one_frame: objects outside a view");
         native_render::stage::frame_builder().push(native_render::stage::FrameOp::Plan(Box::new(super::plan::ObjectsPlan {
             models: Arc::clone(&models),
@@ -716,7 +709,6 @@ impl Glue {
             own_body: own_handles.iter().copied().collect(),
             layers: super::plan::LayerPlans { passes, entry: layer_entry, sorted_of, sorted },
             h1: h1_opaque,
-            world: sim_bridge::frame_world::installed(),
         })));
     }
 }
@@ -851,45 +843,35 @@ impl H1Draws {
     }
 }
 
-/// The rows a faded record's draw masks with in `layer`
-/// (docs/engine/native-render/objects/native-objects-fade.md): the prologue's pattern for the
-/// record's fade byte (`opaque_material::faded_rows`, from the rest
-/// pattern, every row set) while the stipple is on, which the target mode
-/// call turns on before layers 1 and 3 and off before the later ones
-/// (`0x00015680`). `None` for a solid record, a layer without the stipple
-/// or a fade whose pattern masks nothing. The pattern is computed under the
-/// game's x87 control word (`opaque_material::GAME_FCW`, set at
-/// `0x00012038`), so it is retail's; arithmetic that does not run is a gap
-/// logged once.
-fn fade_rows(
-    mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>, owner: InstanceKey, section: u16, layer: u8,
-) -> Option<[u32; 32]> {
-    use engine::render_loop::opaque_material::faded_rows;
-    if !matches!(layer, 1 | 3) {
-        return None;
-    }
-    let fade = *fades.get(&(owner.0, section))?;
-    if fade == u8::MAX {
-        return None;
-    }
-    // The guest's MXCSR: nearest, every exception masked.
-    let Some(rows) = faded_rows(mem, fade, &[u32::MAX; 32], 0x1f80) else {
-        render_bridge::gap::once("one_frame: a fade's stipple pattern does not compute");
-        return None;
-    };
-    (rows != [u32::MAX; 32]).then_some(rows)
+struct SectionState {
+    fade: u8,
+    placement: u16,
 }
 
-/// Layer 3's stipple rows for each faded record that masks anything
-/// ([`fade_rows`]), by value for the render thread's plan.
-fn layer3_fades(mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>) -> Vec<SectionFade> {
-    let mut out: Vec<SectionFade> = fades
-        .keys()
-        .filter_map(|&(instance, section)| {
-            let rows = fade_rows(mem, fades, InstanceKey(instance), section, 3)?;
-            Some(SectionFade { instance, section, rows })
-        })
-        .collect();
+/// Layers 1 and 3 share the stipple table. Evaluate each distinct fade
+/// byte once per view, including its 32 row reads. Solid records need
+/// no lookup. The render plan takes only masks with visible work.
+fn fade_rows(
+    records: &HashMap<(u32, u16), SectionState>,
+    mut pattern: impl FnMut(u8) -> Option<[u32; 32]>,
+) -> Vec<SectionFade> {
+    let mut masks = HashMap::new();
+    let mut out = Vec::new();
+    for (&(instance, section), state) in records {
+        if state.fade == u8::MAX {
+            continue;
+        }
+        let rows = masks.entry(state.fade).or_insert_with(|| {
+            let Some(rows) = pattern(state.fade) else {
+                render_bridge::gap::once("one_frame: a fade's stipple pattern does not compute");
+                return None;
+            };
+            (rows != [u32::MAX; 32]).then_some(rows)
+        });
+        if let Some(rows) = *rows {
+            out.push(SectionFade { instance, section, rows });
+        }
+    }
     out.sort_by_key(|f| (f.instance, f.section));
     out
 }
@@ -909,7 +891,7 @@ fn layer3_fades(mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>) -> Vec<S
 /// [`DisplaySection::prt`]: render_bridge::native_scene_lists::DisplaySection::prt
 #[allow(clippy::too_many_arguments)]
 fn layer5(
-    mem: &dyn GuestMemory, layer: u8, model: u32, shader: u32, section: &render_bridge::native_scene_lists::DisplaySection,
+    read: &dyn scene_extract::GuestRead, layer: u8, model: u32, shader: u32, section: &render_bridge::native_scene_lists::DisplaySection,
     cover: &ModelCoverage, objects: &mut Vec<u32>, handle: u32,
 ) -> Layer5 {
     use frame_scene::LayerObjectRefusal::Layer5Stream;
@@ -917,8 +899,7 @@ fn layer5(
     if layer != native_render::object_program_gpu::PRT_LAYER {
         return Layer5::Draw(None);
     }
-    let read = crate::native_world_glue::ReadMemory(mem);
-    match scene_extract::layout::prt::adds_stream(&read, model, shader) {
+    match scene_extract::layout::prt::adds_stream(read, model, shader) {
         Ok(true) => {}
         Ok(false) => return Layer5::Draw(None),
         Err(why) => return Layer5::Refused(why),
@@ -966,15 +947,14 @@ enum Layer5 {
 
 /// The structure streams layer 3's structure-lit parts gather
 /// (`super::structure_lit_streams`), taken by value for the render
-/// thread's plan: each placed section's streams, the stream format table,
+/// thread's plan: each placed section's streams,
 /// and each stream's bytes for the vertices of the buffer the part's draw
 /// takes ([`LitObjects::structure_lit_vertices`]).
 fn take_structure_lit(
-    plan: &mut ObjectPlanInputs, mem: &dyn GuestMemory, models: &Models, lit: &LitObjects, scene: &frame_scene::FrameScene,
-    instances: &[frame_scene::Instance], placements: &HashMap<(u32, u16), u16>,
+    plan: &mut ObjectPlanInputs, read: &crate::native_world_glue::ReadMemory<'_>, models: &Models, lit: &LitObjects,
+    scene: &frame_scene::FrameScene, instances: &[frame_scene::Instance], records: &HashMap<(u32, u16), SectionState>,
 ) {
     use scene_extract::layout::structure_lit::{adds_streams, streams};
-    let read = crate::native_world_glue::ReadMemory(mem);
     let stream = |s: scene_extract::layout::structure_lit::Stream| StructureStream { kind: s.kind, stride: s.stride, data: s.data };
     for instance in instances {
         let model = Some(models.drawn_model(instance.model, plan.tint))
@@ -982,22 +962,19 @@ fn take_structure_lit(
             .unwrap_or(instance.model);
         for part in scene.parts_of(instance) {
             let (handle, section) = (instance.key.0, part.key.section);
-            let Some(&placement) = placements.get(&(handle, section)) else { continue };
+            let Some(&SectionState { placement, .. }) = records.get(&(handle, section)) else { continue };
             if !adds_streams(part.key.implementation, placement) {
                 continue;
             }
             let at = match plan.structure_lit.iter().position(|s| s.instance == handle && s.section == section) {
                 Some(at) => at,
                 None => {
-                    let streams = streams(&read, placement, section)
+                    let streams = streams(read, placement, section)
                         .map(|s| StructureStreams { colour: s.colour.map(stream), lighting: s.lighting.map(stream) });
                     plan.structure_lit.push(StructureLitSection { instance: handle, section, placement, streams });
                     plan.structure_lit.len() - 1
                 }
             };
-            if plan.stream_formats.is_none() {
-                plan.stream_formats = StreamFormats::read(&read).map(|f| f.bytes());
-            }
             let Some(streams) = plan.structure_lit[at].streams.as_ref().ok().copied() else { continue };
             let Some(count) = lit.structure_lit_vertices(model, &part.key, part.level) else { continue };
             for s in [streams.colour, streams.lighting].into_iter().flatten() {
@@ -1006,7 +983,7 @@ fn take_structure_lit(
                 if plan.bytes(s.data, len).is_some() {
                     continue;
                 }
-                if let Ok(bytes) = mem.bytes(s.data, len) {
+                if let Ok(bytes) = read.0.bytes(s.data, len) {
                     plan.stream_bytes.push(StreamBytes { data: s.data, bytes });
                 }
             }
@@ -1106,17 +1083,46 @@ mod tests {
         for row in 0..32u32 {
             m.put_u32(0x0048_7288 + 0x80 + 4 * row, 0x0101_0000 | row);
         }
-        let fades = HashMap::from([((7, 2), 4u8), ((7, 3), u8::MAX)]);
+        let state = |fade| SectionState { fade, placement: 0 };
+        let records = HashMap::from([((7, 2), state(4)), ((7, 3), state(u8::MAX)), ((5, 1), state(4))]);
+        let mut reads = Vec::new();
+        let fades = fade_rows(&records, |byte| {
+            reads.push(byte);
+            engine::render_loop::opaque_material::faded_rows(&m, byte, &[u32::MAX; 32], 0x1f80)
+        });
+        assert_eq!(reads, [4]);
+        assert_eq!(fades.len(), 2);
+        assert_eq!(fades[0].instance, 5);
+        // Advancing the source before planning cannot change the mask.
+        m.put_u32(0x0048_7288 + 0x80, 0);
+        let inputs = ObjectPlanInputs { fades, ..Default::default() };
         let owner = InstanceKey(7);
         for layer in [1, 3] {
-            let rows = fade_rows(&m, &fades, owner, 2, layer).expect("masks");
+            let rows = super::super::plan::stipple(&inputs, owner, 2, layer).expect("masks");
             assert_eq!((rows[0], rows[31]), (0x0101_0000, 0x0101_001f));
+            assert_eq!(inputs.fade(5, 1), Some(rows));
         }
         for layer in [5, 7, 8, 15, 17, 20] {
-            assert_eq!(fade_rows(&m, &fades, owner, 2, layer), None, "layer {layer}");
+            assert_eq!(super::super::plan::stipple(&inputs, owner, 2, layer), None, "layer {layer}");
         }
-        assert_eq!(fade_rows(&m, &fades, owner, 3, 3), None, "a solid record");
-        assert_eq!(fade_rows(&m, &fades, owner, 9, 3), None, "a section without a record");
+        assert_eq!(inputs.fade(7, 3), None, "a solid record");
+        assert_eq!(inputs.fade(7, 9), None, "a section without a record");
+    }
+
+    /// A fade with no visible work, or one whose pattern does not compute,
+    /// adds no mask and is still looked up once for the records sharing it.
+    #[test]
+    fn a_fade_without_a_mask_is_looked_up_once() {
+        let state = |fade| SectionState { fade, placement: 0 };
+        let records = HashMap::from([((1, 0), state(4)), ((1, 1), state(4)), ((2, 0), state(9)), ((2, 1), state(9))]);
+        let mut reads = Vec::new();
+        let fades = fade_rows(&records, |byte| {
+            reads.push(byte);
+            (byte == 4).then_some([u32::MAX; 32])
+        });
+        reads.sort_unstable();
+        assert_eq!(reads, [4, 9]);
+        assert!(fades.is_empty());
     }
 
     /// Coagulation's 0x13c08 part (layers 3, 10, 11, 12, 13 and 16) draws

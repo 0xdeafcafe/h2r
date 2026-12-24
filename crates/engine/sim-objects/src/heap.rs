@@ -58,10 +58,18 @@ pub struct Moved {
     pub body: u32,
 }
 
-#[derive(Debug, Default)]
-struct Dirty {
-    header: bool,
-    blocks: BTreeSet<u32>,
+/// What the guest has yet to be told.
+#[derive(Debug)]
+enum Dirty {
+    /// The header and every block the pool holds, whatever it does next.
+    All,
+    Changed { header: bool, blocks: BTreeSet<u32> },
+}
+
+impl Default for Dirty {
+    fn default() -> Self {
+        Dirty::Changed { header: false, blocks: BTreeSet::new() }
+    }
 }
 
 /// The pool's header and its blocks.
@@ -353,18 +361,17 @@ impl BlockPool {
 
     /// A block's header and its two neighbours' links changed.
     fn touch(&self, at: u32) {
-        let mut d = self.lock();
-        for a in [at, self.above(at), self.below(at)] {
-            if a != 0 {
-                d.blocks.insert(a);
-            }
+        if let Dirty::Changed { blocks, .. } = &mut *self.lock() {
+            blocks.extend([at, self.above(at), self.below(at)].into_iter().filter(|&a| a != 0));
         }
     }
 
     /// Whether anything changed since the last [`Self::clear_dirty`].
     pub fn is_dirty(&self) -> bool {
-        let d = self.lock();
-        d.header || !d.blocks.is_empty()
+        match &*self.lock() {
+            Dirty::All => true,
+            Dirty::Changed { header, blocks } => *header || !blocks.is_empty(),
+        }
     }
 
     /// The pool and the guest agree: after a scatter, or an import.
@@ -375,9 +382,7 @@ impl BlockPool {
     /// Everything counts as changed, for a pool whose guest copy is not
     /// known to agree (a restore).
     pub fn mark_all_dirty(&self) {
-        let mut d = self.lock();
-        d.header = true;
-        d.blocks = self.blocks.keys().copied().collect();
+        *self.lock() = Dirty::All;
     }
 
     /// The block header's four words, in one store when the memory allows
@@ -429,13 +434,17 @@ impl BlockPool {
         if self.addr == 0 {
             return Ok(());
         }
-        let d = self.lock();
-        if d.header {
-            self.write_header(m)?;
-        }
-        for at in &d.blocks {
-            if let Some(b) = self.blocks.get(at) {
-                self.write_block(m, *at, b)?;
+        match &*self.lock() {
+            Dirty::All => return self.scatter(m),
+            Dirty::Changed { header, blocks } => {
+                if *header {
+                    self.write_header(m)?;
+                }
+                for at in blocks {
+                    if let Some(b) = self.blocks.get(at) {
+                        self.write_block(m, *at, b)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -543,7 +552,9 @@ impl BlockPool {
         let kept = if self.fixed { 0 } else { owner };
         self.blocks.insert(at, Block { size: block_size, owner: kept });
         self.free = self.free.wrapping_sub(block_size);
-        self.lock().header = true;
+        if let Dirty::Changed { header, .. } = &mut *self.lock() {
+            *header = true;
+        }
         self.touch(at);
         Some(at.wrapping_add(BLOCK_HEADER))
     }
@@ -556,13 +567,10 @@ impl BlockPool {
         let (above, below) = (self.above(at), self.below(at));
         let Some(b) = self.blocks.remove(&at) else { return Err(body) };
         self.free = self.free.wrapping_add(b.size);
-        let mut d = self.lock();
-        d.header = true;
-        d.blocks.remove(&at);
-        for a in [above, below] {
-            if a != 0 {
-                d.blocks.insert(a);
-            }
+        if let Dirty::Changed { header, blocks } = &mut *self.lock() {
+            *header = true;
+            blocks.remove(&at);
+            blocks.extend([above, below].into_iter().filter(|&a| a != 0));
         }
         Ok(())
     }

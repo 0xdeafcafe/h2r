@@ -34,7 +34,7 @@
 //! caller leaves the call to the guest.
 
 use super::guest::NONE;
-use super::items::{ALPHA_SCALE, List, Lod, PART, part_visible, subparts_visible, record_at, selected};
+use super::items::{ALPHA_SCALE, List, Lod, PART, Subparts, part_visible, record_at, selected};
 use super::{Refusal, Result, Writes};
 use crate::light_constants::constant::ONE;
 use guest_layout::memory::GuestMemory;
@@ -282,11 +282,11 @@ impl Part {
         matches!(self, Self::Mounted(p) if p.native)
     }
 
-    fn visible(self, m: &dyn GuestMemory, mask: u32) -> Result<bool> {
-        Ok(match self {
-            Self::Resident(at) => part_visible(m, at, mask)?,
-            Self::Mounted(p) => subparts_visible(m, p.first_subpart, p.subpart_count, mask)?,
-        })
+    fn subparts(self) -> Subparts {
+        match self {
+            Self::Resident(at) => Subparts::Resident(at),
+            Self::Mounted(p) => Subparts::Mounted { first: p.first_subpart, count: p.subpart_count },
+        }
     }
 }
 
@@ -744,7 +744,7 @@ fn record_loop(
                 continue;
             };
             // 0x000460d0: the main view's walk only.
-            if matches!(walk, Walk::Main) && m.u32(record)? & 0x40 != 0 && !part.visible(m, m.u32(record + 0x14)?)? {
+            if matches!(walk, Walk::Main) && m.u32(record)? & 0x40 != 0 && !part_visible(m, part.subparts(), m.u32(record + 0x14)?)? {
                 out.skipped.push(Skipped { record: index, part: Some(j), why: "no subpart of the part is visible under the record's mask".to_owned() });
                 continue;
             }
@@ -961,6 +961,23 @@ pub const fn layers(call: u32) -> &'static [(u8, Option<u32>)] {
 mod tests {
     use super::*;
     use super::super::guest::TAGS;
+
+    #[test]
+    fn mounted_and_resident_subparts_use_the_same_signed_mask_range() {
+        let mut m = world_record(2, 1, 0xff, 0x8008);
+        const MASK: u32 = 0x0220_0004;
+        const PART_AT: u32 = 0x0230_0000;
+        m.put_u32(MASK - 4, 1 << 31).put_u32(MASK, 1 << 29).put_u32(MASK + 4, 1 << 1);
+        for (first, count, visible) in [
+            (-1i16, 1i16, true), (0, 29, false), (0, 30, true), (30, 3, false),
+            (30, 4, true), (33, 0, false), (33, -1, false), (34, 30, false),
+        ] {
+            m.put_u16(PART_AT + 0xa, first as u16).put_u16(PART_AT + 0xc, count as u16);
+            for range in [Subparts::Resident(PART_AT), Subparts::Mounted { first, count }] {
+                assert_eq!(part_visible(&m, range, MASK).unwrap(), visible, "{first}, {count}");
+            }
+        }
+    }
 
     #[test]
     fn the_mode_filters_are_the_guests() {

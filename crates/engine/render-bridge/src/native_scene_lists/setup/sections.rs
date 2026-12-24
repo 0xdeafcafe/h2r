@@ -14,11 +14,6 @@ const SKY_OVERRIDE: u32 = 0x004b_9ee9;
 const SKY_CLUSTER: u32 = 0x004b_9eec;
 const VIEW_PLAYER: u32 = 0x004b_9ed8;
 const PLAYER_WINDOWS: u32 = 0x004e_d284;
-pub(in crate::native_scene_lists) const LOD_FRACTION_MAX: u32 = 0x0045_dc78;
-const LOD_KEEP_COARSER: u32 = 0x0044_ae88;
-const LOD_KEEP_FINER: u32 = 0x0045_dc5c;
-const LOCAL_LOD_SCALE: u32 = 0x0044_ae90;
-const OBJECT_LOD_SCALE: u32 = 0x0045_e384;
 pub(in crate::native_scene_lists) const HIGHEST_LOD: u8 = 5;
 const ABSENT: u8 = u8::MAX;
 const REGION_LIMIT: usize = tags::model::NATIVE_OBJECT_REGION_LIMIT;
@@ -211,13 +206,15 @@ pub(super) fn prepare_with_own_body(
         } else {
             (datum, handle, None, 0)
         };
-        let model = if first_person {
-            tag(m, scene.tags, model_datum)?
+        // Only a first-person row can change the owner. Every ordinary
+        // section uses the body and tag already validated above.
+        let (model, owner_body, definition) = if first_person {
+            let model = tag(m, scene.tags, model_datum)?;
+            let owner_body = scene.objects.body(m, owner)?;
+            (model, owner_body, tag(m, scene.tags, m.u32(owner_body)?)?)
         } else {
-            root_model
+            (root_model, body, definition)
         };
-        let owner_body = scene.objects.body(m, owner)?;
-        let definition = tag(m, scene.tags, m.u32(owner_body)?)?;
         // The VR own body's row (`viewmodels::own_body`, the owner's own
         // render model) draws the regions the object's permutations name,
         // as its third-person object does. Retail's rows (arms, weapons,
@@ -408,9 +405,8 @@ fn prepare_model(
             if nodes > 64 {
                 return Err(Refusal::Palette(PaletteRefusal::FirstPersonNodes { nodes }));
             }
-            pose
+            palette::Pose::Address(pose)
         } else {
-            let object_slot = scene.objects.slot(m, owner)?;
             palette::object_pose(
                 m,
                 scene.tags,
@@ -418,14 +414,13 @@ fn prepare_model(
                 owner,
                 model,
                 owner_body,
-                object_slot,
                 definition,
                 hlmt,
                 &selected.sections,
                 scene.published,
             )?
         };
-        palette::fill(m, model, chosen, &selected.sections, pose, offset, count, node_maps)?;
+        palette::fill(m, scene.view, model, chosen, &selected.sections, pose, offset, count, node_maps)?;
         // `0x0004b99b`..`0x0004b9ff`: with the PRT block resident the
         // object's PRT entry is built over the palette just filled; a pool
         // without room for its coefficients drops the model from the view
@@ -496,10 +491,10 @@ fn effects(
     let kind = m.u8(at(body, 0xaa)?)?;
     let alpha = if flags & 1 != 0 {
         prepared.effect_flags |= 6;
-        Some(m.f32(0x0045_e0dc)?)
+        Some(scene.view.camo_alpha(m)?)
     } else if kind <= 1 {
         let alpha = m.f32(at(body, 0x2b0)?)?;
-        if alpha > m.f32(DISTANCE_EPSILON)? {
+        if alpha > scene.view.epsilon(m)? {
             prepared.effect_flags |= 2;
             Some(alpha)
         } else {
@@ -515,7 +510,7 @@ fn effects(
             (flags & 4) << 1 | (flags & 2) << 3
         };
         prepared.overlay = Some(Overlay {
-            attachment: m.u32(at(ptr(m, 0x0048_5a80)?, 0xd0)?)?,
+            attachment: scene.view.camo_shader(m)?,
             alpha,
         });
     }
@@ -528,7 +523,7 @@ fn effects(
                 (0x88, 0xf4)
             };
             let strength = m.f32(at(body, 0xf0)?)?;
-            let one = m.f32(ONE)?;
+            let one = scene.view.one(m)?;
             let variants = [
                 (m.f32(at(body, 0xf4)?)? > 0.0, primary, strength),
                 (strength > one, secondary, one - strength),
@@ -551,15 +546,15 @@ fn effects(
             // `+0xc0` bit 9, `0x0010aac0`), then the built-in names
             // (0 and `one` give 1.0, `zero` false: `0x000bac8e`), then the
             // export evaluator `0x000ba8c0`. The Rust evaluator
-            // (`functions::value`) answers all three from the guest's
+            // (`functions::Read::value`) answers all three from the guest's
             // object tables; a false answer is a value of 0. Only a name
             // or state it declines is a named gap. The frame path takes
             // the answer the sim published for the object.
             let function = m.u32(at(hlmt, 0xf8)?)?;
             let flags = m.u16(at(body, 0xc0)?)?;
-            let value = overlay_value(function, flags, m.f32(ONE)?, |name| match scene.published {
+            let value = overlay_value(function, flags, scene.view.one(m)?, |name| match scene.published {
                 Some(published) => super::functions::published_value(published, handle, name),
-                None => super::functions::value(m, handle, name),
+                None => super::functions::Read(m).value(handle, name),
             })
             .map_err(|_| {
                 Refusal::ObjectModel(ObjectModelRefusal::FunctionOverlay {
@@ -568,7 +563,7 @@ fn effects(
                     flags,
                 })
             })?;
-            if value > m.f32(DISTANCE_EPSILON)? {
+            if value > scene.view.epsilon(m)? {
                 let alpha = value;
                 prepared.function_overlay = Some(Overlay { attachment, alpha });
             }
@@ -621,16 +616,16 @@ fn choose_lod(
     capped: bool,
 ) -> Result<u8> {
     if lod == LodDetail::Highest {
-        return finest_allowed(m, view);
+        return finest_allowed(view.lod_limit(m)?);
     }
     if m.u32(at(body, 4)?)? & (1 << 19) != 0 {
         return Ok(HIGHEST_LOD);
     }
     if view.force_full_lod(m)? != 0 {
-        distance *= m.f32(LOCAL_LOD_SCALE)?;
+        distance *= view.local_scale(m)?;
     }
     if m.u8(at(body, 0x10a)?)? & 4 != 0 {
-        distance *= m.f32(OBJECT_LOD_SCALE)?;
+        distance *= view.object_scale(m)?;
     }
     if let LodDetail::Scaled(scale) = lod
         && distance.is_finite()
@@ -647,19 +642,11 @@ fn choose_lod(
         && thresholds[5] == 0.0
         && thresholds[..5].windows(2).all(|pair| pair[0] >= pair[1]))
     {
-        for (threshold, addr) in thresholds.iter_mut().zip([
-            0x0045_dc00,
-            0x0045_dc18,
-            0x0045_dbfc,
-            0x0045_dc10,
-            0x0045_dc0c,
-        ]) {
-            *threshold = m.f32(addr)?;
-        }
+        thresholds[..5].copy_from_slice(&view.default_cuts(m)?);
         thresholds[5] = 0.0;
         upper = 0.0;
     }
-    let max_fraction = m.f32(LOD_FRACTION_MAX)?;
+    let max_fraction = view.fraction_max(m)?;
     let limit = view.lod_limit(m)?;
     if !(0..=5).contains(&limit)
         || max_fraction < 0.0
@@ -680,13 +667,8 @@ fn choose_lod(
             bits: fraction.to_bits(),
         }));
     }
-    let lod = hysteresis(
-        lod,
-        fraction,
-        old,
-        m.f32(LOD_KEEP_COARSER)?,
-        m.f32(LOD_KEEP_FINER)?,
-    );
+    let [coarser, finer] = view.hysteresis(m)?;
+    let lod = hysteresis(lod, fraction, old, coarser, finer);
     // `0x0004be5f`: an object with a resident extra resource is capped at 4.
     Ok(lod.min(if capped { 4 } else { limit as u8 }))
 }
@@ -806,8 +788,7 @@ fn pick(
 /// `lod_limit` on the frame path). Tier 5 is the cutscene tier; retail's
 /// `0x0004bcc0` caps every pick at the limit, so Highest never goes past
 /// it.
-fn finest_allowed(m: &dyn GuestMemory, view: SceneView<'_>) -> Result<u8> {
-    let limit = view.lod_limit(m)?;
+fn finest_allowed(limit: i32) -> Result<u8> {
     if !(0..=i32::from(HIGHEST_LOD)).contains(&limit) {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::LodInputs {
             limit,
@@ -829,7 +810,8 @@ pub(in crate::native_scene_lists) fn finest_lod(
 ) -> Result<u8> {
     let (regions, current) = permutations(m, model, body, first_person)?;
     let section_count = m.u32(at(model, 0x24)?)?;
-    for lod in (0..=finest_allowed(m, view)?).rev() {
+    let limit = finest_allowed(view.lod_limit(m)?)?;
+    for lod in (0..=limit).rev() {
         let mut complete = true;
         for (i, &permutation) in current.iter().enumerate() {
             let region = at(regions, i as u32 * 16)?;

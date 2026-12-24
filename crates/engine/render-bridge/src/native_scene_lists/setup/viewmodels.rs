@@ -568,7 +568,7 @@ fn extract(
                     body_instance_posed = Some(own.nodes.len() == object.nodes.len());
                 }
                 if let Some(own) = own.filter(|own| own.nodes.len() == object.nodes.len()) {
-                    object.nodes = own.nodes.clone();
+                    object.nodes.copy_from_slice(&own.nodes);
                     object.sphere.0 = own.moved.point(object.sphere.0);
                 }
                 if let Some(placement) = placement_of(kind) {
@@ -587,7 +587,7 @@ fn extract(
                         let grown = object.nodes.iter().zip(posed)
                             .map(|(a, b)| (0..3).map(|i| (a.position[i] - b.position[i]).powi(2)).sum::<f32>().sqrt())
                             .fold(0.0, f32::max);
-                        object.nodes = posed.clone();
+                        object.nodes.copy_from_slice(posed);
                         object.sphere.1 += grown;
                     } else if kind == Kind::Arms && let Some(delta) = &left_arm_delta {
                         move_left_arm(&mut object.nodes, sides, delta);

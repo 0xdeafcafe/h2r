@@ -111,6 +111,8 @@ movie-player = ["game-core/movie-player", "bink-hle/playback"]
 rules = ["game-core/rules", "dep:rules"]
 
 [dev-dependencies]
+# The far-model disc test reads the retail stream table.
+xbe.workspace = true
 # The tag layouts the render agent test reads (tests/render_agent.rs).
 tag-defs-data.workspace = true
 # Core's shared test helpers for the render modules' tests.

@@ -6,10 +6,10 @@
 //! these from `frame_scene::ObjectRecords` and never runs the function
 //! evaluator or reads the arena's animation state.
 
-use engine::sim_objects::functions::library::function_answer;
 use frame_scene::{DrawnPose, FunctionAnswer, ObjectFunctions};
+use frame_scene::object_state::CamoShader;
 
-use super::functions::{ENV, Read, names};
+use super::functions::{Read, names};
 use super::staged::Staged;
 use super::*;
 
@@ -20,9 +20,6 @@ const SHADER_GROUP: u32 = u32::from_be_bytes(*b"shad");
 const MATERIALS: u32 = 0x60;
 const MATERIAL_STRIDE: u32 = 0x20;
 const MATERIAL_SHADER: u32 = 0xc;
-/// The camouflage shader `sections::effects` takes: `[0x00485a80] + 0xd0`.
-const CAMO_GLOBALS: u32 = 0x0048_5a80;
-const CAMO_SHADER: u32 = 0xd0;
 /// The hlmt's variant overlay row (`+0x60` count, `+0x64` the row) and the
 /// shaders `sections::effects` takes from it, first person's and not; the
 /// function overlay's shader (`+0xf4`) and its name (`+0xf8`).
@@ -38,17 +35,16 @@ const FUNCTION_OVERLAY_NAME: u32 = 0xf8;
 /// material's or the record's override, which is one of the overlays'
 /// (`first_person_items`: the record's attachment). Blocks that do not
 /// read give none.
-pub(super) fn object_shaders(m: &dyn GuestMemory, tags: u32, body: u32) -> Vec<u32> {
+fn object_shaders(m: &dyn GuestMemory, tags: u32, body: u32, camo: CamoShader) -> Vec<u32> {
     let mut out = Vec::new();
     let mut push = |shader: u32| {
         if shader != NONE && !out.contains(&shader) {
             out.push(shader);
         }
     };
-    let _ = (|| -> Result<()> {
-        push(m.u32(at(ptr(m, CAMO_GLOBALS)?, CAMO_SHADER)?)?);
-        Ok(())
-    })();
+    if let CamoShader::Datum(shader) = camo {
+        push(shader);
+    }
     let _ = (|| -> Result<()> {
         let hlmt = m.u32(at(tag(m, tags, m.u32(body)?)?, 0x38)?)?;
         if hlmt == NONE {
@@ -85,9 +81,9 @@ pub(super) fn object_shaders(m: &dyn GuestMemory, tags: u32, body: u32) -> Vec<u
 /// among [`object_shaders`], and for the function overlay's name (hlmt
 /// `+0xf8`, when it has an overlay shader). Evaluated on the game thread
 /// with the arena as the walk's evaluator would read it.
-pub(super) fn functions(m: &dyn GuestMemory, tags: u32, handle: u32, body: u32) -> ObjectFunctions {
+pub(super) fn functions(m: &dyn GuestMemory, tags: u32, handle: u32, body: u32, camo: CamoShader) -> ObjectFunctions {
     let mut wanted = Vec::new();
-    for shader in object_shaders(m, tags, body) {
+    for shader in object_shaders(m, tags, body, camo) {
         let group = tag_group(m, tags, shader);
         if group == Some(SHADER_GROUP) {
             names(m, tags, shader, &mut wanted);
@@ -113,7 +109,7 @@ pub(super) fn functions(m: &dyn GuestMemory, tags: u32, handle: u32, body: u32) 
     let answers = std::iter::once(0)
         .chain(wanted)
         .map(|name| {
-            let answer = match function_answer(&mem, ENV, handle, name) {
+            let answer = match mem.value(handle, name) {
                 Ok(value) => FunctionAnswer::Value(value),
                 Err(why) => FunctionAnswer::Declined(why),
             };
@@ -194,7 +190,6 @@ mod tests {
         m.put_u32(0x13000 + MATERIALS, 2).put_u32(0x13000 + MATERIALS + 4, 0x13800);
         m.put_u32(0x13800 + MATERIAL_SHADER, datum(4))
             .put_u32(0x13800 + MATERIAL_STRIDE + MATERIAL_SHADER, datum(7));
-        m.put_u32(CAMO_GLOBALS, 0x14000).put_u32(0x14000 + CAMO_SHADER, datum(4));
         put_shader(&mut m, 4, b"shad", 0x15000, 7, 9);
         put_shader(&mut m, 5, b"shad", 0x16000, 21, 0);
         put_tag(&mut m, 6, b"shad", 0x17000);
@@ -206,12 +201,14 @@ mod tests {
 
     #[test]
     fn an_objects_shaders_are_its_materials_and_overlays_each_once() {
-        let shaders = object_shaders(&object(), TABLE, BODY);
+        let camo = CamoShader::Datum(datum(4));
+        let shaders = object_shaders(&object(), TABLE, BODY, camo);
         assert_eq!(shaders, [datum(4), datum(5), datum(6), datum(7)]);
         // No hlmt: the camouflage shader only.
         let mut bare = object();
         bare.put_u32(0x11000 + 0x38, NONE);
-        assert_eq!(object_shaders(&bare, TABLE, BODY), [datum(4)]);
+        assert_eq!(object_shaders(&bare, TABLE, BODY, camo), [datum(4)]);
+        assert!(object_shaders(&bare, TABLE, BODY, CamoShader::InvalidPointer).is_empty());
     }
 
     /// The sim publishes an answer for name 0, each function input of each
@@ -220,7 +217,7 @@ mod tests {
     /// published as declined.
     #[test]
     fn publish_answers_each_name_the_objects_shaders_read() {
-        let published = functions(&object(), TABLE, HANDLE, BODY);
+        let published = functions(&object(), TABLE, HANDLE, BODY, CamoShader::Datum(datum(4)));
         for name in [0, 7, 9, 21, 0x55] {
             assert!(published.get(name).is_some(), "name {name:#x}");
         }

@@ -425,6 +425,11 @@ fn run(job: Job) -> Done {
             (Err(format!("panicked: {why}")), None)
         }
     };
+    if result.is_err() {
+        // The frame is abandoned: drop what its parked continuations hold
+        // (the installed frame world) on this thread.
+        exec.context().clear_continuations();
+    }
     Done {
         exec,
         frame,

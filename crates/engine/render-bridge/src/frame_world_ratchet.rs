@@ -90,16 +90,16 @@ const EXTRACTION: &[(&str, usize)] = &[
     ("engine/render-bridge/src/native_scene_lists/setup/lighting.rs", 2),
     ("engine/render-bridge/src/native_scene_lists/setup/lod_carry.rs", 2),
     ("engine/render-bridge/src/native_scene_lists/setup/overlay.rs", 7),
-    ("engine/render-bridge/src/native_scene_lists/setup/palette.rs", 9),
+    ("engine/render-bridge/src/native_scene_lists/setup/palette.rs", 7),
     ("engine/render-bridge/src/native_scene_lists/setup/residency.rs", 3),
     ("engine/render-bridge/src/native_scene_lists/setup/sections.rs", 9),
     ("engine/render-bridge/src/native_scene_lists/setup/staged.rs", 4),
-    ("engine/render-bridge/src/native_scene_lists/records.rs", 8),
+    ("engine/render-bridge/src/native_scene_lists/records.rs", 7),
     ("engine/render-bridge/src/native_scene_lists/objects.rs", 17),
     ("engine/render-bridge/src/native_scene_lists/object_lod.rs", 1),
     ("engine/engine/src/render/light_gather/items.rs", 16),
     ("engine/engine/src/render/light_gather/first_person_items.rs", 23),
-    ("extensions/game-render/src/native_objects_glue/frame.rs", 6),
+    ("extensions/game-render/src/native_objects_glue/frame.rs", 5),
 ];
 
 /// What a planner may not name: guest memory, the readers over it, and
@@ -115,6 +115,9 @@ const GUEST_NAMES: &[&str] = &[
     "with_objects",
     "with_players",
     "sim_bridge::world",
+    "sim_bridge::frame_world",
+    "frame_world::",
+    "FrameWorld",
 ];
 
 /// The lines of `text` naming one of `names`, outside comments.
@@ -272,4 +275,6 @@ fn the_object_extractions_guest_reads_only_fall() {
 fn the_planner_scan_finds_a_guest_read_and_skips_a_comment() {
     let text = "// GuestMemory is not read here\nfn f(m: &dyn GuestMemory) {}\nlet r = ReadMemory(m);";
     assert_eq!(naming(text, GUEST_NAMES), vec![(2, "GuestMemory".to_owned()), (3, "ReadMemory".to_owned())]);
+    let world = "use sim_bridge::frame_world;\nlet world = frame_world::installed();\nworld: Arc<FrameWorld>,";
+    assert_eq!(naming(world, GUEST_NAMES).len(), 3);
 }

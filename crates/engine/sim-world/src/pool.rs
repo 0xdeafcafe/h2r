@@ -201,8 +201,20 @@ impl<T> Pool<T> {
     /// Every slot below the high water counts as changed, for a pool whose
     /// guest copy is not known to agree (a restore).
     pub fn mark_all_dirty(&self) {
-        for i in 0..self.slots.len() {
-            self.mark(i);
+        let high = self.slots.len();
+        if high == 0 {
+            return;
+        }
+        // A frame copy can span thousands of slots. Mark the prefix under
+        // one lock, retaining any pending frees above the new high water.
+        let mut bits = self.dirty.lock().unwrap();
+        let words = high.div_ceil(64);
+        if bits.len() < words {
+            bits.resize(words, 0);
+        }
+        bits[..high / 64].fill(u64::MAX);
+        if high % 64 != 0 {
+            bits[high / 64] |= (1u64 << (high % 64)) - 1;
         }
     }
 
@@ -260,9 +272,7 @@ impl<T> Pool<T> {
     /// was below the high water is marked dirty, as a `free` of each would.
     pub fn reset(&mut self, name: u16) {
         self.touched();
-        for i in 0..self.slots.len() {
-            self.mark(i);
-        }
+        self.mark_all_dirty();
         self.slots.clear();
         self.free_scan_start = 0;
         self.active = 0;
@@ -738,6 +748,36 @@ mod tests {
         assert!(Pool::in_place(8, 0x8001, 0, vec![0x8000, 0], src.clone()).is_err());
         assert!(Pool::in_place(8, 0x8001, 2, vec![0x8000, 0, 0x8001], src.clone()).is_err());
         assert!(Pool::in_place(2, 0x8001, 0, vec![0x8000; 3], src).is_err());
+    }
+
+    #[test]
+    fn marking_all_dirty_covers_the_prefix_and_keeps_pending_frees_above_it() {
+        for high in [0u16, 1, 63, 64, 65, 127, 128, 129, 2048] {
+            // Two pending frees with gaps: one close to the high water, one
+            // two words or more past it.
+            let (near, far) = (high + 2, high + 130);
+            let mut pool = Pool::new(u32::from(far) + 1, 1);
+            for i in 0..=far {
+                pool.alloc(V(u32::from(i))).unwrap();
+            }
+            for i in (high..far).filter(|&i| i != near) {
+                pool.free(pool.handle_at(i).unwrap()).unwrap();
+            }
+            pool.clear_dirty();
+            pool.free(pool.handle_at(near).unwrap()).unwrap();
+            pool.free(pool.handle_at(far).unwrap()).unwrap();
+            assert_eq!(pool.high_water(), u32::from(high));
+            assert_eq!(pool.dirty_slots(), [near, far]);
+
+            assert_eq!(pool.frame_copy().dirty_slots(), (0..high).collect::<Vec<_>>());
+            assert_eq!(pool.dirty_slots(), [near, far]);
+
+            let marked: Vec<u16> = (0..high).chain([near, far]).collect();
+            pool.mark_all_dirty();
+            assert_eq!(pool.dirty_slots(), marked);
+            pool.reset(1);
+            assert_eq!(pool.dirty_slots(), marked);
+        }
     }
 
     #[test]

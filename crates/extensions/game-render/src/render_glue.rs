@@ -54,9 +54,10 @@ pub fn install_headless(rt: &runtime::Runtime) -> anyhow::Result<Installed> {
 /// A renderer on `ctx` at `output`'s size, drawing on the frame owner's
 /// thread at `fps` and presenting on `presenter`. Each scene the frame step
 /// seals becomes a `native_render::Frame` and goes to the owner through the
-/// mailbox, which never makes the frame step wait: the newest frame
-/// replaces one the owner has not taken, unless a capture reads that one
-/// back. `loading_screen`: the host draws the loading screen while a load
+/// mailbox: the newest frame replaces one the owner has not taken, unless
+/// a capture reads that one back. The frame step waits only to hand over
+/// such a frame to a full queue (`mailbox::KEPT_WAIT` at most).
+/// `loading_screen`: the host draws the loading screen while a load
 /// keeps the guest from sealing frames (off for runs that capture presents
 /// in order: headless, present-limited, film export, `--unpaced`).
 #[cfg(feature = "gpu")]

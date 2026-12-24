@@ -77,6 +77,47 @@ pub struct CamoState {
     pub strengths: [f32; 2],
 }
 
+/// The object walk's image constants. Each optional group is read together
+/// by the same branch. An unreadable group refuses only a walk using it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct ObjectConstants {
+    /// Minimum depth and pixel size multiplier.
+    pub projection: Option<[f32; 2]>,
+    /// Fade span scale, minimum and byte scale.
+    pub fade: Option<[f32; 3]>,
+    pub default_distance: Option<f32>,
+    pub one: Option<f32>,
+    pub epsilon: Option<f32>,
+    pub camo_alpha: Option<f32>,
+    /// Distance multipliers for full detail and the object's scale flag.
+    pub local_scale: Option<f32>,
+    pub object_scale: Option<f32>,
+    /// Cuts for a model without usable thresholds, farthest first.
+    pub default_cuts: Option<[f32; 5]>,
+    pub fraction_max: Option<f32>,
+    /// Keep-coarser and keep-finer fractions.
+    pub hysteresis: Option<[f32; 2]>,
+    /// Record writer scales for pixel size and attachment alpha.
+    pub pixel_quantize: Option<f32>,
+    pub shade_quantize: Option<f32>,
+    /// Group rectangle lower bound. The upper bound shares `default_distance`.
+    pub rect_min: Option<f32>,
+    /// Half, depth multiplier and near plane, only for projected bounds.
+    pub rect_projection: Option<[f32; 3]>,
+    /// Tangent threshold, only for a sphere reaching past the near plane.
+    pub rect_tiny: Option<f32>,
+}
+
+/// A camouflage shader lookup can fail before any object asks for it.
+/// Preserve the reason for the overlay and omit it from the shader list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum CamoShader {
+    Datum(u32),
+    InvalidPointer,
+    #[default]
+    Unreadable,
+}
+
 /// One view's globals as object extraction reads them, taken after the
 /// view's lighting step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -91,6 +132,10 @@ pub struct ViewRecord {
     /// The render's tier limit (`0x004ba01c`): the finest tier the LOD
     /// chooser picks.
     pub lod_limit: i32,
+    /// Projection, visibility, model tier and overlay constants.
+    pub constants: ObjectConstants,
+    /// The overlay shader shared by the function evaluator and the walk.
+    pub camo_shader: CamoShader,
     /// The record writer's camera.
     pub rect: RectCamera,
     /// The item build's view.

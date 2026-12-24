@@ -124,3 +124,41 @@ pub fn connect(
     sim_bridge::sim_sound::entries::set_host(playback);
     Ok(Connection)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{self, Sender};
+    use std::time::Duration;
+    use tags::sound::SoundHeader;
+
+    /// One ADPCM block per sound, reporting each read.
+    struct Reads(Sender<ClipKey>);
+
+    impl sound_clips::Library for Reads {
+        fn header(&self, _: map::TagId) -> Result<SoundHeader, ClipError> {
+            let mut b = [0u8; 20];
+            (b[3], b[5], b[10]) = (1, 1, 1); // 44.1 kHz mono Xbox ADPCM
+            SoundHeader::decode(&b).map_err(|e| ClipError::Failed(e.to_string()))
+        }
+        fn chunk_count(&self, _: &ClipKey) -> Result<usize, ClipError> {
+            Ok(1)
+        }
+        fn read_chunk(&self, key: &ClipKey, _: usize) -> Result<Vec<u8>, ClipError> {
+            let _ = self.0.send(*key);
+            Ok(vec![0; 36])
+        }
+    }
+
+    #[test]
+    fn a_prefetch_reaches_the_submitted_maps_clips_before_any_start() {
+        let (log, reads) = mpsc::channel();
+        let source = ClipSource::new(Reads(log), None, ClipSource::DEFAULT_BUDGET);
+        let mut clips = MapClips::new(None);
+        clips.map = MapName::Submitted(Some("Radio".into()));
+        clips.open = Some(("radio".into(), source));
+        let key = ClipKey { tag: map::TagId(1), range: 0, permutation: 0 };
+        Clips::prefetch(&mut clips, key);
+        assert_eq!(reads.recv_timeout(Duration::from_secs(5)), Ok(key));
+    }
+}

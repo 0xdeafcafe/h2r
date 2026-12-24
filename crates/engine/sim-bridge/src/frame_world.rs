@@ -4,18 +4,17 @@
 //! The frame reads the object pool and the players, which the sim owns in
 //! Rust (guest memory's copies are not kept). A frame that reads the sim's
 //! tables while the tick changes them cannot run beside the tick, so the
-//! frame reads a [`FrameWorld`]: tables filled once, at the `RENDER_FRAME`
-//! entry ([`FrameWorld::fill`]), that nothing else writes. The frame's
+//! frame reads a [`FrameWorld`] copied once at the `RENDER_FRAME` entry.
+//! The extraction step owns the copy until it seals the scene. The frame's
 //! readers (`render_bridge::sim_view`) reach it through [`with_tables`],
 //! [`with_objects`] and [`with_players`] and never name `sim_bridge::world`
 //! (`render_bridge::frame_world_ratchet`).
 //!
-//! The fill is the serial frame's import: the arena is read into the sim's
-//! tables as the last tick left them and the frame's poses are built, which
-//! is what the frame did before it had a `FrameWorld`; the copy is taken
-//! after. A reader outside a frame step (a menu frame, a test) finds no
-//! installed `FrameWorld` and reads the sim's tables under their locks, as
-//! every reader did; [`live_reads`] counts those.
+//! [`FrameWorld::import`] updates the tables and builds dirty poses before
+//! [`FrameWorld::copy_timed`] takes the snapshot. Render plans own the
+//! extracted data and release their dependency on the tables at publication.
+//! A reader outside a frame step (a menu frame or a test) reads the sim's
+//! tables under their locks. [`live_reads`] counts those reads.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -45,6 +44,7 @@ pub fn live_reads() -> u64 {
 
 /// What [`FrameWorld::install`] returns: the frame's world stays the thread's
 /// until this drops.
+#[must_use = "dropping the guard restores the previous frame world"]
 pub struct Installed {
     prior: Option<Arc<FrameWorld>>,
 }
@@ -101,15 +101,6 @@ pub fn put_live_for_test(objects: ObjectTable, players: PlayersState) {
 
 fn current() -> Option<Arc<FrameWorld>> {
     CURRENT.with(|c| c.borrow().clone())
-}
-
-/// The world installed on this thread, if any: a frame step hands it to
-/// the render thread with the sealed scene, so what the render thread
-/// plans reads the same tables the frame step read
-/// (docs/engine/frame-scene/frame-scene.md, "6.1 Object planning on the
-/// render thread").
-pub fn installed() -> Option<Arc<FrameWorld>> {
-    current()
 }
 
 fn live_read() {
@@ -195,14 +186,28 @@ mod tests {
         let reads = live_reads();
         assert_eq!(with_objects(|t| t.len()), before);
         assert_eq!(live_reads(), reads, "an installed world is not a live read");
-        assert!(installed().is_some_and(|w| Arc::ptr_eq(&w, &world)), "the installed world is handed on");
         drop(guard);
-        assert!(installed().is_none());
         with_objects(|_| ());
         assert_eq!(
             live_reads(),
             reads + 1,
             "no world installed reads the sim's table"
         );
+    }
+
+    #[test]
+    fn a_nested_install_restores_the_outer_world_and_releases_its_own() {
+        let outer = Arc::new(FrameWorld::copy_of_live());
+        let inner = Arc::new(FrameWorld::copy_of_live());
+        let outer_guard = outer.install();
+        let inner_guard = inner.install();
+        assert!(current().is_some_and(|w| Arc::ptr_eq(&w, &inner)));
+        assert_eq!(Arc::strong_count(&inner), 2);
+        drop(inner_guard);
+        assert!(current().is_some_and(|w| Arc::ptr_eq(&w, &outer)), "the outer world is back");
+        assert_eq!(Arc::strong_count(&inner), 1, "the inner snapshot is released");
+        drop(outer_guard);
+        assert!(current().is_none());
+        assert_eq!(Arc::strong_count(&outer), 1);
     }
 }

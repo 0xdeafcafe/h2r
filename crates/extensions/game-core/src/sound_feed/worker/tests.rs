@@ -85,3 +85,24 @@ fn each_frame_selects_the_map_then_applies_only_its_own_updates() {
     player.counters();
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), [100, 7, 1, 100, 2]);
 }
+
+#[test]
+fn only_one_frame_waits_behind_a_busy_player() {
+    let (mut player, log, gate) = probe();
+    player.submit(Scene { tick: 5, ..Scene::default() });
+    assert_eq!(log.recv_timeout(Duration::from_secs(5)).unwrap(), 5);
+    player.submit(Scene { tick: 6, ..Scene::default() });
+    thread::scope(|s| {
+        let (done, sent) = mpsc::channel();
+        let player = &mut player;
+        s.spawn(move || {
+            player.submit(Scene { tick: 7, ..Scene::default() });
+            done.send(()).unwrap();
+        });
+        assert!(sent.recv_timeout(Duration::from_millis(100)).is_err(), "the queue is full");
+        gate.send(()).unwrap();
+        sent.recv_timeout(Duration::from_secs(5)).expect("room made");
+    });
+    player.counters();
+    assert_eq!(log.try_iter().collect::<Vec<_>>(), [6, 7]);
+}

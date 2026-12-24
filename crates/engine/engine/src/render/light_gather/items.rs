@@ -354,19 +354,31 @@ fn material_visible(m: &dyn GuestMemory, bit: u8, placement: u32) -> Result<bool
     Ok(m.u32(base.wrapping_add((bit >> 5) * 4))? & (1 << (bit & 31)) != 0)
 }
 
-/// `0x000460d0` for a record with flag bit 6: any of the part's subparts
-/// set in the record's mask.
-pub(super) fn part_visible(m: &dyn GuestMemory, part: u32, mask: u32) -> Result<bool, MemFault> {
-    subparts_visible(m, m.u16(part.wrapping_add(0xa))? as i16, m.u16(part.wrapping_add(0xc))? as i16, mask)
+/// A mounted part carries its signed subpart range. Only a resident part
+/// needs the two words of the guest's geometry.
+pub(super) enum Subparts {
+    Resident(u32),
+    Mounted { first: i16, count: i16 },
 }
 
-pub(super) fn subparts_visible(m: &dyn GuestMemory, first: i16, count: i16, mask: u32) -> Result<bool, MemFault> {
+/// `0x000460d0` for a record with flag bit 6: any of the part's subparts
+/// set in the record's mask.
+pub(super) fn part_visible(m: &dyn GuestMemory, part: Subparts, mask: u32) -> Result<bool, MemFault> {
+    let (first, count) = match part {
+        Subparts::Resident(at) => (m.u16(at.wrapping_add(0xa))? as i16, m.u16(at.wrapping_add(0xc))? as i16),
+        Subparts::Mounted { first, count } => (first, count),
+    };
     let (first, count) = (i32::from(first), i32::from(count));
-    for d in first..first + count {
-        let word = m.u32(mask.wrapping_add(((d >> 5) as u32).wrapping_mul(4)))?;
-        if word & (1 << (d & 31)) != 0 {
+    let end = first + count;
+    let mut at = first;
+    while at < end {
+        let word = m.u32(mask.wrapping_add(((at >> 5) as u32).wrapping_mul(4)))?;
+        let last = (at | 31).min(end - 1);
+        let bits = (u32::MAX << (at & 31)) & (u32::MAX >> (31 - (last & 31)));
+        if word & bits != 0 {
             return Ok(true);
         }
+        at = last + 1;
     }
     Ok(false)
 }
@@ -500,7 +512,7 @@ pub fn record_items_with(
         }
         planes(m)?;
         // 0x000460d0.
-        if flags & 0x40 != 0 && !part_visible(m, part, mask)? {
+        if flags & 0x40 != 0 && !part_visible(m, Subparts::Resident(part), mask)? {
             continue;
         }
         let shader = m.u32(material.wrapping_add(0xc))?;

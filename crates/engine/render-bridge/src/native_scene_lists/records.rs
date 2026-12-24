@@ -2,6 +2,7 @@
 //! loop. Resources and node palettes have already been chosen there.
 
 use super::objects::VIEW_KIND;
+use super::setup::SceneView;
 use super::*;
 use native_render::skip::{RENDER_RECORD_SIZE, RENDER_RECORDS};
 
@@ -19,10 +20,10 @@ pub(super) const GROUP_ROW: u32 = 0x24;
 pub(super) const GROUPS: u32 = 32;
 pub(super) const FULL_RECT: u32 = 0x0050_9410;
 pub(super) const EMPTY_RECT: u32 = 0x0050_9411;
-const RECT_MIN: u32 = 0x0044_09d4;
-const RECT_MAX: u32 = 0x0044_aed4;
+pub(super) const RECT_MIN: u32 = 0x0044_09d4;
+pub(super) const RECT_TINY: u32 = 0x0045_dbdc;
 pub(super) const PIXEL_QUANTIZE: u32 = 0x0045_dc20;
-const SHADE_QUANTIZE: u32 = 0x0045_dd5c;
+pub(super) const SHADE_QUANTIZE: u32 = 0x0045_dd5c;
 const RECORD_LIMIT: u32 = 0x352;
 
 pub(super) fn build(m: &dyn GuestMemory, cpu: &CpuAbi, scale: f32) -> (SceneList, Result<Output>) {
@@ -76,9 +77,9 @@ pub(super) struct ObjectRecord {
 
 /// What the frame path's record writer takes in place of the guest's
 /// state (docs/engine/frame-scene/frame-scene.md, "6.1 Object planning on
-/// the render thread"): the view's published camera (`ViewRecord::rect`),
-/// which its records project with, and the view's published lightmap
-/// group (`ObjectRecords::lightmap`), which its light class reads.
+/// the render thread"): the view's camera and constants for projection
+/// and quantization, and the published objects and lightmap group for
+/// lighting. A mirror has its own view and shares the main view's objects.
 ///
 /// Its rows are its own. Retail's rows (`0x004ba138`, past the raw end of
 /// `.data`, so zero at boot) are written only by the writer `0x0002cbf0`,
@@ -91,8 +92,8 @@ pub(super) struct ObjectRecord {
 /// staged to `MAIN_VIS`), whose kind is 0.
 #[derive(Clone, Copy)]
 pub(super) struct FramePath<'a> {
-    pub camera: &'a frame_scene::RectCamera,
-    pub lightmap: &'a frame_scene::StructureLightmap,
+    pub view: &'a frame_scene::ViewRecord,
+    pub records: &'a frame_scene::ObjectRecords,
 }
 
 impl ObjectRecord {
@@ -152,8 +153,7 @@ fn plan_append(
     mounted: bool,
     frame: Option<FramePath<'_>>,
 ) -> Result<Output> {
-    let camera = frame.map(|f| f.camera);
-    let lightmap = frame.map(|f| f.lightmap);
+    let view = frame.map_or(SceneView::Guest, |f| SceneView::Record(f.view));
     let count = m.i32(COUNT)?;
     let count = u32::try_from(count).map_err(|_| Refusal::Layout)?;
     let mut out = Output::default();
@@ -182,15 +182,17 @@ fn plan_append(
     }
     let lighting = args(0x10)?;
     let placement = selector & 0x7ff;
-    let light_class = light_class(m, &mut out, model, placement, lighting, mounted, lightmap)?;
-    let vis = ptr(m, CURRENT_VIS)?;
+    let light_class = light_class(m, &mut out, model, placement, lighting, mounted, frame.map(|f| f.records))?;
     // The writer tests the kind against 0 only (`0x0002cf64`): the main
     // count advances for the main view, and a light's or a menu model
     // view's records are the cursor's alone. The frame path writes the
     // main view's records.
-    let kind = match frame {
-        Some(_) => 0,
-        None => m.u32(at(vis, VIEW_KIND)?)?,
+    let (vis, kind) = match frame {
+        Some(_) => (objects::MAIN_VIS, 0),
+        None => {
+            let vis = ptr(m, CURRENT_VIS)?;
+            (vis, m.u32(at(vis, VIEW_KIND)?)?)
+        }
     };
 
     let address = at(RENDER_RECORDS, count * RENDER_RECORD_SIZE)?;
@@ -207,7 +209,7 @@ fn plan_append(
         | (u32::from(m.u16(at(section, 0x18)?)?) << 29);
     let attachment = args(0x20)?;
     if group != 0x1f {
-        group_data(m, &mut out, &args, group, attachment, sphere, camera)?;
+        group_data(m, &mut out, &args, group, attachment, sphere, view)?;
     }
     let attachment_index = if attachment != NONE {
         let end = m.u32(ATTACHMENT_COUNT)?;
@@ -225,14 +227,14 @@ fn plan_append(
         u8::MAX
     };
     out.byte(at(ATTACHMENTS, count)?, attachment_index);
-    let unit = m.f32(PIXEL_QUANTIZE)?;
+    let unit = view.constant(|c| c.pixel_quantize, || m.f32(PIXEL_QUANTIZE))?;
     let size = object_lod::record_pixels(f32::from_bits(args(0x24)?), scale, unit) * unit;
     out.byte(at(PIXEL_SIZES, count)?, quantize(size, f32::floor)?);
     if lighting != 0 && attachment != NONE {
         let mirror = args(0x38)? as u8 != 0;
         let at_byte = if mirror { 0x76 } else { 0x77 };
-        let value =
-            f32::from_bits(args(if mirror { 0x3c } else { 0x40 })?) * m.f32(SHADE_QUANTIZE)?;
+        let value = f32::from_bits(args(if mirror { 0x3c } else { 0x40 })?)
+            * view.constant(|c| c.shade_quantize, || m.f32(SHADE_QUANTIZE))?;
         out.byte(at(lighting, at_byte)?, quantize(value, f32::trunc)?);
     }
 
@@ -321,8 +323,8 @@ pub(super) const BLOCK_SIZE: u32 = 0x38;
 /// nonblocking lookup returns 0 and the record is class 3 (`0x0002d000`),
 /// as for a block that is simply not loaded.
 ///
-/// `published`: the frame path reads the group and the placement's row
-/// from the view's published lightmap ([`lightmap`]), not the arena.
+/// `published`: the frame path reads the placement and the lighting
+/// owner's default-light flag from the same publication.
 fn light_class(
     m: &dyn GuestMemory,
     out: &mut Output,
@@ -330,11 +332,11 @@ fn light_class(
     placement: u32,
     lighting: u32,
     mounted: bool,
-    published: Option<&frame_scene::StructureLightmap>,
+    published: Option<&frame_scene::ObjectRecords>,
 ) -> Result<u32> {
     let identity = || -> Result<u32> { Ok(m.u32(at(tag(m, ptr(m, TAGS)?, model)?, 8)?)?) };
     let placed = match published {
-        Some(lightmap) => published_class(lightmap, identity, placement)?,
+        Some(records) => published_class(&records.lightmap, identity, placement)?,
         // The placed arm where the guest keeps the group.
         None => match setup::active_group(m)? {
             None => None,
@@ -369,6 +371,12 @@ fn light_class(
     let owner = if lighting == 0 { NONE } else { m.u32(lighting)? };
     let level_lit = published.is_some() && owner != NONE && engine::render::level_light::claimed().is_some();
     unplaced_class(owner, level_lit, |owner| {
+        if let Some(records) = published {
+            // `setup::view::object_record` tests body +7 bit 0 first.
+            let record = records.get(owner)
+                .ok_or(Refusal::Lighting(LightingRefusal::Unpublished { object: owner }))?;
+            return Ok(record.class == frame_scene::LightClass::Scene);
+        }
         let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, owner)?;
         Ok(m.u8(at(body, 7)?)? & 1 != 0)
     })
@@ -415,7 +423,7 @@ fn group_data(
     group: u32,
     attachment: u32,
     sphere: Option<([f32; 3], f32)>,
-    camera: Option<&frame_scene::RectCamera>,
+    view: SceneView<'_>,
 ) -> Result<()> {
     let address = at(GROUP_DATA, group * 0x24)?;
     out.word(GROUP_COUNT, m.u32(GROUP_COUNT)?.max(group + 1));
@@ -428,8 +436,9 @@ fn group_data(
         Some(sphere) => sphere,
         None => (m.vec3(args(0x4c)?)?, f32::from_bits(args(0x50)?)),
     };
-    let min = m.f32(RECT_MIN)?;
-    let max = m.f32(RECT_MAX)?;
+    let min = view.constant(|c| c.rect_min, || m.f32(RECT_MIN))?;
+    let max = view.default_distance(m)?;
+    let camera = view.rect();
     let full = || -> Result<u8> { Ok(camera.map_or_else(|| m.u8(FULL_RECT), |c| Ok(c.full_rect))?) };
     let empty = || -> Result<u8> { Ok(camera.map_or_else(|| m.u8(EMPTY_RECT), |c| Ok(c.empty_rect))?) };
     let limits = if args(0x30)? as u8 != 0 || full()? != 0 {
@@ -441,7 +450,11 @@ fn group_data(
             Some(camera) => *camera,
             None => setup::rect_camera(m)?,
         };
-        projected_rect(m, &camera, centre, radius, min, max)?
+        let one = view.one(m)?;
+        let projection = view.rect_projection(m)?;
+        projected_rect(&camera, centre, radius, min, max, one, projection, || {
+            view.constant(|c| c.rect_tiny, || m.f32(RECT_TINY))
+        })?
     };
     for (axis, coordinate) in centre.into_iter().enumerate() {
         out.word(at(address, 4 + axis as u32 * 4)?, coordinate.to_bits());
@@ -456,16 +469,16 @@ fn group_data(
 // The guest's sphere rectangle uses tangent points in the X/depth and
 // Y/depth planes. Its pixel bounds are not clipped to the viewport.
 fn projected_rect(
-    m: &dyn GuestMemory,
     view: &frame_scene::RectCamera,
     centre: [f32; 3],
     radius: f32,
     min: f32,
     max: f32,
+    one: f32,
+    [half, depth_scale, near]: [f32; 3],
+    tiny: impl FnOnce() -> Result<f32>,
 ) -> Result<[f32; 4]> {
     let camera = view.position;
-    let one = m.f32(0x0045_dbc0)?;
-    let half = m.f32(0x0045_dbbc)?;
     let scale = view.scale;
     let [x, y, z] = std::array::from_fn(|i| {
         let d = centre[i] - camera[i];
@@ -477,8 +490,7 @@ fn projected_rect(
         let az = view.rows[6 + row];
         (az * z + ay * y) + ax * x
     };
-    let depth = project(2) * m.f32(0x0045_dbcc)?;
-    let near = m.f32(0x0045_dc7c)?;
+    let depth = project(2) * depth_scale;
     if radius < 0.0 || ![radius, depth, near].into_iter().all(f32::is_finite) {
         return Err(Refusal::Unsupported(UnsupportedRefusal::Rect {
             values: [radius.to_bits(), depth.to_bits(), near.to_bits()],
@@ -487,7 +499,7 @@ fn projected_rect(
     if depth + radius <= near {
         return Ok([max, min, max, min]);
     }
-    let tiny = m.f32(0x0045_dbdc)?;
+    let tiny = tiny()?;
     let bound =
         |row: usize, projection_scale: f32, projection_bias: f32, edges: [i16; 2]| -> Result<[f32; 2]> {
             let coordinate = project(row);
@@ -698,12 +710,18 @@ mod tests {
         assert!(group.is_empty());
     }
 
+    fn published_group(group: frame_scene::StructureLightmap) -> frame_scene::ObjectRecords {
+        let mut view = frame_scene::ViewRecord::default();
+        view.constants.pixel_quantize = Some(1.0);
+        frame_scene::ObjectRecords::new(view, Vec::new()).with_lightmap(group)
+    }
+
     /// The frame path's light class reads the group and the row from the
     /// published lightmap: the same classes as the guest's group, with
     /// no lightmap, structure or resource cache in the arena.
     #[test]
     fn the_frame_paths_light_class_reads_the_published_rows_not_the_arena() {
-        let published = setup::published_lightmap(&placed(), &[3]).unwrap();
+        let published = published_group(setup::published_lightmap(&placed(), &[3]).unwrap());
         // The placed model's tag, with no lightmap, structure or resource
         // cache where the guest keeps them.
         let mut mem = placed();
@@ -712,24 +730,24 @@ mod tests {
         assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&published)), Ok(1));
         assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 0x7ff, 0, true, Some(&published)), Ok(2));
         assert!(out.writes.is_empty(), "the frame path stamps no guest cache");
-        let other = frame_scene::StructureLightmap::new(
+        let other = published_group(frame_scene::StructureLightmap::new(
             true,
             vec![frame_scene::Placement { index: 3, identity: Some(0x1234), resident: Some(true) }],
-        );
+        ));
         assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&other)), Ok(3));
-        let unloaded = frame_scene::StructureLightmap::new(
+        let unloaded = published_group(frame_scene::StructureLightmap::new(
             true,
             vec![frame_scene::Placement { index: 3, identity: Some(0xabcd), resident: Some(false) }],
-        );
+        ));
         assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&unloaded)), Ok(3));
         // An inactive group: the unplaced arm, without lighting class 3.
-        let inactive = frame_scene::StructureLightmap::default();
+        let inactive = published_group(frame_scene::StructureLightmap::default());
         assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&inactive)), Ok(3));
     }
 
     #[test]
     fn a_placement_the_sim_did_not_publish_is_a_named_refusal() {
-        let published = setup::published_lightmap(&placed(), &[3]).unwrap();
+        let published = published_group(setup::published_lightmap(&placed(), &[3]).unwrap());
         let mut out = Output::default();
         assert_eq!(
             light_class(&placed(), &mut out, PLACED_MODEL, 5, 0, true, Some(&published)),
@@ -739,8 +757,30 @@ mod tests {
 
     const WRITER_MODEL: u32 = 0x0031_0031;
 
-    /// A model of one section and the writer's counts at 0; the current
-    /// view names an unmapped struct, and the guest left a row at index 0
+    #[test]
+    fn unplaced_lighting_uses_the_published_owner_without_an_object_pool() {
+        const OWNER: u32 = 0x1234_0002;
+        const LIGHT: u32 = 0x12000;
+        let mut mem = FakeGuest::new();
+        mem.put_u32(LIGHT, OWNER);
+        let classify = |handle, class| {
+            let records = frame_scene::ObjectRecords::new(Default::default(), vec![frame_scene::ObjectRecord {
+                handle, class, parent: NONE, cache: None, extra_resident: None,
+                light: None, pass: None, functions: Default::default(),
+            }]);
+            light_class(&mem, &mut Output::default(), WRITER_MODEL, 0x7ff, LIGHT, true, Some(&records))
+        };
+        assert_eq!(classify(OWNER, frame_scene::LightClass::Scene), Ok(2));
+        assert_eq!(classify(OWNER, frame_scene::LightClass::Own), Ok(3));
+        assert_eq!(classify(OWNER, frame_scene::LightClass::Structure(1)), Ok(3));
+        assert_eq!(
+            classify(OWNER + 0x10000, frame_scene::LightClass::Scene),
+            Err(Refusal::Lighting(LightingRefusal::Unpublished { object: OWNER }))
+        );
+    }
+
+    /// A model of one section and the writer's counts at 0. No current
+    /// view or pixel scale is mapped. The guest left a row at index 0
     /// with `+0x14` and the high nibble of `+0x1b` set.
     fn writer() -> FakeGuest {
         const TABLE: u32 = 0x10000;
@@ -756,8 +796,6 @@ mod tests {
             .put_u32(COUNT, 0)
             .put_u32(MAIN_COUNT, 0)
             .put_u32(ATTACHMENT_COUNT, 0)
-            .put_u32(CURRENT_VIS, 0x0f00_0000)
-            .put_f32(PIXEL_QUANTIZE, 1.0)
             .put_u32(RENDER_RECORDS + 0x14, 0xdead_beef)
             .put_u8(RENDER_RECORDS + 0x1b, 0xa0);
         mem
@@ -772,6 +810,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn attachment_bounds_and_alpha_use_only_the_requested_view_constants() {
+        const LIGHT: u32 = 0x12000;
+        let mut m = writer();
+        m.put_u32(GROUP_COUNT, 0).put_u32(LIGHT, NONE);
+        let records = published_group(Default::default());
+        let mut view = records.view;
+        view.constants.rect_min = Some(-100.0);
+        view.constants.default_distance = Some(100.0);
+        view.constants.shade_quantize = Some(255.0);
+        let mut row = record(0x209);
+        row.attachment = 1;
+        row.group = 0;
+        row.lighting = LIGHT;
+        row.effect_alpha = 0.5;
+        let plan = |view: &frame_scene::ViewRecord| {
+            row.plan(&m, 1.0, true, Some(FramePath { view, records: &records }))
+        };
+        let left = |out: &Output| {
+            let word = out.writes.iter().find(|w| w.addr == GROUP_DATA + 0x10).unwrap();
+            f32::from_le_bytes(word.bytes.slice().try_into().unwrap())
+        };
+        view.rect.full_rect = 1;
+        let out = plan(&view).unwrap();
+        assert_eq!(left(&out), -100.0);
+        assert_eq!(out.writes.iter().find(|w| w.addr == LIGHT + 0x77).unwrap().bytes.slice(), [127]);
+        view.rect.full_rect = 0;
+        assert!(matches!(plan(&view), Err(Refusal::Memory)));
+        view.constants.one = Some(1.0);
+        view.constants.rect_projection = Some([0.5, -1.0, 2.0]);
+        assert_eq!(left(&plan(&view).unwrap()), 100.0, "behind the near plane");
+        view.constants.rect_projection = Some([0.5, -1.0, 0.1]);
+        assert!(matches!(plan(&view), Err(Refusal::Memory)), "a tangent needs the threshold");
+        view.constants.rect_tiny = Some(0.0001);
+        assert_eq!(left(&plan(&view).unwrap()), -100.0);
+        view.constants.shade_quantize = None;
+        assert!(matches!(plan(&view), Err(Refusal::Memory)));
+    }
+
     /// The frame path writes its row from zero, as retail's rows hold
     /// (`0x004ba138` lies past `.data`'s raw end; the writer keeps `+0x1b`'s
     /// high nibble and leaves `+0x14` without flag `0x40`, and nothing else
@@ -779,9 +856,8 @@ mod tests {
     /// read. The view is the main view, so the main count advances.
     #[test]
     fn the_frame_paths_record_starts_from_a_zeroed_row_of_the_main_view() {
-        let camera = frame_scene::RectCamera::default();
-        let lightmap = frame_scene::StructureLightmap::default();
-        let frame = FramePath { camera: &camera, lightmap: &lightmap };
+        let records = published_group(Default::default());
+        let frame = FramePath { view: &records.view, records: &records };
         let out = record(0x209).plan(&writer(), 1.0, true, Some(frame)).unwrap_or_else(|_| panic!("the record plans"));
         let row = out
             .writes
@@ -802,9 +878,8 @@ mod tests {
     /// named refusal, never a read of the view's mask pool.
     #[test]
     fn a_frame_path_record_asking_for_a_subpart_mask_is_a_named_refusal() {
-        let camera = frame_scene::RectCamera::default();
-        let lightmap = frame_scene::StructureLightmap::default();
-        let frame = FramePath { camera: &camera, lightmap: &lightmap };
+        let records = published_group(Default::default());
+        let frame = FramePath { view: &records.view, records: &records };
         let planned = record(0x249).plan(&writer(), 1.0, true, Some(frame));
         assert!(matches!(planned, Err(Refusal::Unsupported(UnsupportedRefusal::SubpartMask { flags })) if flags & 0x40 != 0));
     }

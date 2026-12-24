@@ -386,6 +386,69 @@ mod tests {
     }
 
     #[test]
+    fn the_level_stops_at_the_last_and_the_vertex_divides_toward_zero() {
+        let mut m = scene();
+        // Two levels, so step 3 takes level 1 rather than level 2.
+        m.w(PRT + PRT_LEVEL_COUNT, 2);
+        m.w(LEVELS + LEVEL_SIZE + 4, 1);
+        m.w(LEVELS + LEVEL_SIZE + 8, PAIRS + 0x100);
+        m.w(PAIRS + 0x100, 9);
+        m.w(PAIRS + 0x104, -9i32 as u32);
+        let Ok(EntryRead::Entry(got)) = read_entry(&m, RECORD) else {
+            panic!("an entry")
+        };
+        assert_eq!(got.vertex, -1);
+    }
+
+    #[test]
+    fn the_coefficients_stop_at_the_constant_files_end() {
+        let mut m = scene();
+        let first = 0x100 + POOL_BASE + 4 * 0x40;
+        for n in 0..4 * 122 {
+            m.f(first + 4 * n, 0.0);
+        }
+        // (19·3 + 4)·4·2 / 4 = 122, the registers from c[70] to c[191].
+        m.w(PRT, 4 << 16);
+        m.w(PRT + 4, 19);
+        let Ok(EntryRead::Entry(got)) = read_entry(&m, RECORD) else {
+            panic!("an entry")
+        };
+        assert_eq!(got.constants.len(), 2 + 122);
+        // (26·3 + 4)·3·2 / 4 = 123.
+        m.w(PRT, 3 << 16);
+        m.w(PRT + 4, 26);
+        assert_eq!(read_entry(&m, RECORD), Err(LayerObjectRefusal::Layer5Stream));
+    }
+
+    #[test]
+    fn a_count_out_of_range_is_not_walked() {
+        let mut m = scene();
+        for count in [0, u32::MAX] {
+            m.w(ENTRY_COUNT, count);
+            assert_eq!(read_entry(&m, RECORD), Ok(EntryRead::NoEntry), "{count:#x}");
+        }
+        m.w(ENTRY_COUNT, MAX_ENTRIES + 1);
+        assert_eq!(read_entry(&m, RECORD), Err(LayerObjectRefusal::Unread));
+        let mut m = scene();
+        m.w(LEVELS + 2 * LEVEL_SIZE + 4, MAX_PAIRS + 1);
+        assert_eq!(read_entry(&m, RECORD), Err(LayerObjectRefusal::Unread));
+    }
+
+    #[test]
+    fn shader_flags_read_across_a_word_boundary() {
+        const SHADER: u32 = 0xe000_0009;
+        let mut m = scene();
+        // `+0x16` of data at 0xa001 is the last byte of one word and the
+        // first of the next.
+        m.w(TABLE + 16 * 9 + 8, 0xa001);
+        m.w(0xa014, 0);
+        m.w(0xa018, 0);
+        assert_eq!(adds_stream(&m, MODE, SHADER), Ok(true));
+        m.w(0xa014, 1 << 24);
+        assert_eq!(adds_stream(&m, MODE, SHADER), Ok(false));
+    }
+
+    #[test]
     fn a_model_without_a_prt_block_adds_nothing() {
         let mut m = scene();
         m.w(MODEL + MODEL_PRT_COUNT, 0);

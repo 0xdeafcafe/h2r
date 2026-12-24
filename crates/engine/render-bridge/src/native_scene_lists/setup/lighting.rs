@@ -93,21 +93,14 @@ pub(super) fn refresh(
     }
     // The frame path: the class, the light and the pass's answer the sim
     // published with the object.
-    let published = match m.records() {
-        Some(records) => Some(
-            *records
-                .published()
-                .get(handle)
-                .ok_or(Refusal::Lighting(LightingRefusal::Unpublished { object: handle }))?,
-        ),
-        None => None,
-    };
-    if let Some(record) = published {
-        let source = match record.class {
+    let source = if let Some(records) = m.records() {
+        let record = records.published().get(handle)
+            .ok_or(Refusal::Lighting(LightingRefusal::Unpublished { object: handle }))?;
+        match record.class {
             LightClass::Scene | LightClass::Structure(_) => {
-                return match record.light {
-                    Some(SourceLight::Light(light)) => Ok(m.write(at(entry, 0x54)?, &light)?),
-                    Some(SourceLight::OutOfRange { index, count }) => {
+                return match record.light.as_ref() {
+                    Some(SourceLight::Light(light)) => Ok(m.write(at(entry, 0x54)?, light)?),
+                    Some(&SourceLight::OutOfRange { index, count }) => {
                         Err(Refusal::Lighting(LightingRefusal::BspLight { object: handle, index, count }))
                     }
                     None => Err(Refusal::Memory),
@@ -117,12 +110,8 @@ pub(super) fn refresh(
                 return own_sample(m, handle, body, entry, frame, pixels, record.pass.unwrap_or(LightPass::NotRun));
             }
             LightClass::Child { root } => child_sample(m, handle, entry, root)?,
-        };
-        let light = m.bytes(source, 0x54)?;
-        m.write(at(entry, 0x54)?, &light)?;
-        return Ok(());
-    }
-    let source = if m.u8(at(body, 7)?)? & 1 != 0 {
+        }
+    } else if m.u8(at(body, 7)?)? & 1 != 0 {
         at(ptr(m, DEFAULT_LIGHTING)?, 0x1c)?
     } else {
         let bsp_light = m.u16(at(body, 0xd0)?)?;
@@ -143,10 +132,14 @@ pub(super) fn refresh(
                 let pass = super::light_pass::published(frame, handle);
                 return own_sample(m, handle, body, entry, frame, pixels, pass);
             }
+            // Only the guest needs to validate the root in the pool.
+            // The walk's cache is keyed by the full published handle.
+            Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, root)?;
             child_sample(m, handle, entry, root)?
         }
     };
-    let light = m.bytes(source, 0x54)?;
+    let mut light = [0; frame_scene::LIGHT_BYTES];
+    m.read(source, &mut light)?;
     m.write(at(entry, 0x54)?, &light)?;
     Ok(())
 }
@@ -192,7 +185,6 @@ fn own_sample(
 /// An attachment: its root's sample into its record (`+0x30`, `+0x1c`);
 /// the address of the root's light it copies.
 fn child_sample(m: &mut Staged<'_>, handle: u32, entry: u32, root: u32) -> Result<u32> {
-    Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, root)?;
     let root_entry = cache(m, root)?;
     let owner = m.u32(at(entry, 4)?)?;
     if owner != handle {
@@ -201,7 +193,8 @@ fn child_sample(m: &mut Staged<'_>, handle: u32, entry: u32, root: u32) -> Resul
             owner,
         }));
     }
-    let sample = m.bytes(at(root_entry, 0x1c)?, 0x14)?;
+    let mut sample = [0; 0x14];
+    m.read(at(root_entry, 0x1c)?, &mut sample)?;
     m.write(at(entry, 0x30)?, &sample)?;
     m.write(at(entry, 0x1c)?, &sample)?;
     at(root_entry, 0x54)
@@ -449,6 +442,28 @@ mod tests {
         let mut m = FakeGuest::new();
         m.map(ENTRY, 0x100).map(BODY, 0x200);
         m
+    }
+
+    #[test]
+    fn an_attachment_inherits_the_walks_root_without_a_pool_lookup() {
+        use super::super::cache_store::{RECORD, Records};
+        const ROOT: u32 = 0x0002_0001;
+        let mut m = record_only();
+        m.put_u32(ENTRY + 4, HANDLE);
+        let records = published(LightClass::Child { root: ROOT }, None, None);
+        let mut staged = Staged::new(&m).holding(Records::new(&records));
+        let mut root = Box::new([0; RECORD as usize]);
+        root[0x1c..0x30].fill(0x5a);
+        root[0x54..0xa8].fill(0xbc);
+        staged.records_mut().unwrap().insert(ROOT, root).unwrap();
+        refresh(&mut staged, HANDLE, BODY, false, ENTRY, 5, 1.0).unwrap();
+        assert_eq!(staged.bytes(ENTRY + 0x1c, 0x28).unwrap(), [0x5a; 0x28]);
+        assert_eq!(staged.bytes(ENTRY + 0x54, 0x54).unwrap(), [0xbc; 0x54]);
+        let other = ROOT + 0x10000;
+        assert_eq!(
+            child_sample(&mut staged, HANDLE, ENTRY, other),
+            Err(Refusal::Lighting(LightingRefusal::Unpublished { object: other }))
+        );
     }
 
     #[test]

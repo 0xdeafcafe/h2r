@@ -15,8 +15,8 @@
 //! stipple, and the pipelines' check. The sorted list's draws go to the
 //! view's layer 15 (`native_layers_glue::SortedCell`), planned after this
 //! in the same frame. Nothing here names guest memory or the sim's tables
-//! (`render_bridge::frame_world_ratchet`); the frame's `FrameWorld` rides
-//! along so the tables the frame step read live as long as the plan.
+//! (`render_bridge::frame_world_ratchet`): the frame step reads the tables
+//! and the plan owns only what it was handed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -53,8 +53,6 @@ pub(super) struct ObjectsPlan {
     pub layers: LayerPlans,
     /// The Halo 1 opaque parts' ops, drawn after layer 3's.
     pub h1: Vec<FrameOp>,
-    /// The frame step's copy of the sim's tables, kept for the plan.
-    pub world: Option<Arc<sim_bridge::frame_world::FrameWorld>>,
 }
 
 /// The object layers besides 3 a view's plan makes draws of.
@@ -93,7 +91,7 @@ impl Plan for ObjectsPlan {
     }
 
     fn plan(self: Box<Self>, scene: &FrameScene) -> Vec<FrameOp> {
-        let ObjectsPlan { models, formation, plan, view, token, own_body, layers, h1, world } = *self;
+        let ObjectsPlan { models, formation, plan, view, token, own_body, layers, h1 } = *self;
         let LayerPlans { passes, mut entry, sorted_of, sorted } = layers;
         let frame = scene.id.frame;
         let Some((scene_view, instances, inputs)) = scene.object_plan(plan) else {
@@ -182,7 +180,7 @@ impl Plan for ObjectsPlan {
         // A pipeline compiling holds its own object, not the view: the
         // other objects draw. The frame is noted held while any waits, so an
         // agent's capture is not taken of it.
-        let ops = match opaque {
+        match opaque {
             Opaque::Draws(draws, states) => {
                 let (mut draws, _, waits) = issue(draws, &states, &held, view);
                 if let Some(f) = formation {
@@ -216,9 +214,15 @@ impl Plan for ObjectsPlan {
                 render_bridge::frame_wait::planned(frame, "objects", false);
                 Vec::new()
             }
-        };
-        drop(world);
-        ops
+        }
+    }
+}
+
+/// The target mode enables stippling only for layers 1 and 3.
+pub(super) fn stipple(inputs: &ObjectPlanInputs, key: InstanceKey, section: u16, layer: u8) -> Option<[u32; 32]> {
+    match layer {
+        1 | 3 => inputs.fade(key.0, section),
+        _ => None,
     }
 }
 
@@ -312,7 +316,7 @@ pub(super) fn opaque_from(
                     continue;
                 }
             };
-            draw.stipple = inputs.fade(instance.key.0, part.key.section);
+            draw.stipple = stipple(inputs, instance.key, part.key.section, 3);
             *c18 = lit.c18_after(model, *c18, std::slice::from_ref(&draw));
             draws.push((model, draw));
         }
@@ -466,7 +470,7 @@ pub(super) fn layered(
                 continue;
             }
             if let LayerOwner::Object(key) = item.owner {
-                let rows = if layer == 1 { inputs.fade(key.0, item.key.section) } else { None };
+                let rows = stipple(inputs, key, item.key.section, layer);
                 made.iter_mut().for_each(|draw| draw.stipple = rows);
             }
             entry.c18 = lit.c18_after(item.model, entry.c18, &made);
@@ -582,7 +586,6 @@ mod tests {
             own_body: Vec::new(),
             layers: LayerPlans { passes: Vec::new(), entry: entry(), sorted_of: Vec::new(), sorted: None },
             h1: vec![bind(), bind()],
-            world: None,
         })
     }
 

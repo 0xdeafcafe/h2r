@@ -134,6 +134,32 @@ fn the_scatter_writes_the_pool_the_guest_would_hold() {
     assert_eq!(word(&ram, R), 0x30);
 }
 
+/// A pool marked dirty whole scatters the blocks it holds by then, those
+/// placed since included and those freed since left alone.
+#[test]
+fn marking_all_dirty_scatters_the_blocks_as_they_stand() {
+    let mut ram = guest(false, false, false);
+    let mut store = imported(&ram);
+    store.alloc(OWNERS, 0x30).unwrap();
+    let middle = store.alloc(OWNERS + 4, 0x30).unwrap();
+    store.alloc(OWNERS + 8, 0x30).unwrap();
+    store.mark_all_dirty();
+    store.alloc(OWNERS + 12, 0x20).unwrap();
+    store.free_body(middle).unwrap();
+    assert!(store.is_dirty());
+    let freed = middle - BLOCK_HEADER;
+    put(&mut ram, freed, 0xdead);
+    store.scatter_dirty(&mut ram).unwrap();
+    assert_eq!(imported(&ram), store);
+    assert_eq!(word(&ram, freed), 0xdead);
+    store.clear_dirty();
+    assert!(!store.is_dirty());
+    // Clean again: nothing is written over what the guest changed.
+    put(&mut ram, R, 0xbeef);
+    store.scatter_dirty(&mut ram).unwrap();
+    assert_eq!(word(&ram, R), 0xbeef);
+}
+
 #[test]
 fn the_pool_reads_as_the_guest_holds_it() {
     let mut ram = guest(false, false, false);

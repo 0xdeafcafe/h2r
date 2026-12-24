@@ -204,12 +204,12 @@ fn driven(old: &FunctionValues, wanted: &[u32], parameter: f32) -> FunctionValue
     values
 }
 
-/// `bab40`'s value of `name` for `object` (0 when it answers false), the
-/// scripted override included: the export function of a model's
-/// `function` attachment (`0x0004c043`). `Err` names why the evaluator
-/// declines.
-pub(super) fn value(m: &dyn GuestMemory, object: u32, name: u32) -> std::result::Result<f32, &'static str> {
-    function_answer(&Read(m), ENV, object, name)
+impl Read<'_> {
+    /// `bab40`'s value of `name` for `object` (0 when it answers false),
+    /// including the scripted override. `Err` names why it declined.
+    pub(super) fn value(&self, object: u32, name: u32) -> std::result::Result<f32, &'static str> {
+        function_answer(self, ENV, object, name)
+    }
 }
 
 /// `names`' values for `object`, and the zero name every provider read of
@@ -218,7 +218,7 @@ pub(super) fn evaluate(m: &dyn GuestMemory, object: u32, names: &[u32]) -> Funct
     let mem = Read(m);
     let mut values = FunctionValues::default();
     for &name in std::iter::once(&0).chain(names) {
-        match function_answer(&mem, ENV, object, name) {
+        match mem.value(object, name) {
             Ok(value) => {
                 values.insert(name, value);
             }
