@@ -31,6 +31,7 @@ pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
 mod constant_getters;
+mod deleting;
 mod exception_callbacks;
 mod static_initializers;
 mod static_lifetime;
@@ -44,6 +45,7 @@ fn install_table_callbacks(
     static_initializers::install(dispatch, image, roots)?;
     static_lifetime::install(dispatch, image, roots)?;
     constant_getters::install(dispatch, image, roots)?;
+    deleting::install(dispatch, image, roots)?;
     table_outputs::install(dispatch, image, roots)?;
     exception_callbacks::install(dispatch, image, roots)
 }

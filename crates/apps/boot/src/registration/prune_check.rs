@@ -536,6 +536,22 @@ impl Ctx {
     }
 }
 
+pub(super) const SOUND_OWNER_SLOTS: [(u32, u32); 13] = [
+    (0x44a110, 0x21bf00),
+    (0x44a114, 0x21ac30),
+    (0x44a11c, 0x21acc0),
+    (0x44a120, 0x21adb0),
+    (0x44a130, 0x21bfb0),
+    (0x44a148, 0x21c140),
+    (0x44a1c0, 0x21d9f0),
+    (0x44a1c4, 0x21da30),
+    (0x44a1c8, 0x21da50),
+    (0x44a1cc, 0x21da70),
+    (0x44a1d0, 0x21da90),
+    (0x44a1d4, 0x21db30),
+    (0x44a1e0, 0x21d970),
+];
+
 #[test]
 fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
     let Some(c) = ctx() else { return };
@@ -568,19 +584,76 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
     ] {
         assert!(c.keep.kept.contains(&entry), "missing guest audio code {entry:#x}");
     }
+    // Each slot belongs to an owner constructed by a replaced loop or
+    // effect start. The adjacent generic callback at 0x44a128 is shared.
+    let slots = SOUND_OWNER_SLOTS;
+    let owner_table = |p| (0x44a110..0x44a150).contains(&p) || (0x44a1c0..0x44a200).contains(&p);
+    assert!(c.keep.kept.contains(&0xa5750), "shared callback");
+    for (slot, entry) in slots {
+        assert_eq!(c.graph.stored_at.get(&slot), Some(&entry));
+        assert_eq!(c.replaced.entries[&entry].feature, "sim-sound-table");
+        assert!(c.keep.dropped.contains_key(&entry), "live slot {slot:#x}");
+        assert!(!c.replaced.calls.contains(&entry));
+        assert!(!c.graph.stored_at.iter().any(|(&at, &v)| v == entry && slot != at));
+    }
+    for (&addr, node) in &c.graph.functions {
+        if node.data_addrs.iter().any(|&p| owner_table(p)) {
+            assert!(!c.keep.kept.contains(&addr), "live owner table reader {addr:#x}");
+        }
+        if c.keep.kept.contains(&addr) {
+            for target in node.targets.iter().chain(&node.refs) {
+                let owner = c.graph.interior.get(target).unwrap_or(target);
+                assert!(!slots.iter().any(|(_, e)| e == owner), "live owner call {addr:#x} -> {target:#x}");
+            }
+        }
+    }
+    assert!(!c.graph.data_pointers.iter().any(|&(_, p)| owner_table(p)));
     let audit = c.replaced.gap_audit.as_ref().unwrap();
     assert_eq!(emit::fnv64(c.x.data()), audit.image);
     // Include unaligned words and executable sections, beyond the graph's
     // stored-pointer scan. Relative transfers are checked by the CFG below.
+    let audited: BTreeSet<_> = audit.entries.iter().copied().collect();
+    assert_eq!(audited.len(), audit.entries.len());
     for word in c.x.data().windows(4) {
         let value = u32::from_le_bytes(word.try_into().unwrap());
-        assert!(!audit.entries.contains(&value), "image holds {value:#x}");
+        assert!(!audited.contains(&value), "image holds {value:#x}");
     }
     for &entry in audit.entries {
         assert_eq!(c.graph.functions[&entry].source, analyze::Source::GapScan);
         assert!(c.keep.dropped[&entry].by.is_empty(), "unexpected cut root {entry:#x}");
         assert!(!c.graph.stored.contains(&entry));
         assert!(!c.graph.functions.values().any(|n| n.refs.contains(&entry) || n.targets.contains(&entry)));
+    }
+    // Check the instruction before every padding run. A hot-patchable
+    // function can also start with MOV EDI,EDI, so the bytes alone do
+    // not distinguish these from valid entries.
+    for &entry in &audit.entries[8..] {
+        let bytes = c.x.bytes_at(entry - 12, 24).unwrap();
+        let (before, at) = bytes.split_at(12);
+        let fill = match at {
+            [0x8b, 0xff, ..] => 2, // mov edi,edi
+            [0x8b, 0xf6, 0x8d, 0xbc, 0x27, 0, 0, 0, 0, ..] => 9,
+            [0x8b, 0xf6, ..] => 2, // mov esi,esi
+            [0xeb, 3, 0x8d, 0x49, 0, ..] => 5,
+            [5, 0, 0, 0, 0, 0x90, 0x90, 0x90, ..] => 8,
+            [5, 0, 0, 0, 0, ..] => 5,
+            _ => panic!("unexpected alignment bytes at {entry:#x}"),
+        };
+        let prefix = [0x8d, 0xa4, 0x24, 0, 0, 0, 0]; // lea esp,[esp]
+        let jump = before.strip_suffix(&prefix).unwrap_or(before);
+        let skip = before.len() - jump.len() + fill;
+        match jump {
+            [.., 0xc3] => {
+                let next = entry + fill as u32;
+                assert!(c.keep.kept.contains(&next), "lost aligned entry {next:#x}");
+            }
+            [.., 0xeb, n] => assert!((*n as i8 as i32) >= skip as i32, "short jump at {entry:#x}"),
+            [.., 0xe9, a, b, d, e] => {
+                let n = i32::from_le_bytes([*a, *b, *d, *e]);
+                assert!(n >= skip as i32, "near jump at {entry:#x}");
+            }
+            _ => panic!("no branch over {entry:#x}"),
+        }
     }
     // Both drivers' indexed calls still have their short-transform tables.
     for slot in (0x0046_5298..0x0046_52d8).step_by(4) {

@@ -656,7 +656,7 @@ impl<'r> Builder<'r> {
     /// (docs/recompiler/emit/lift-pruning.md, "Reachability"); a point missing from
     /// the image turns the feature off, as a hook's does.
     pub fn calls_guest(&mut self, point: &'static Point) {
-        if !self.calls.iter().any(|(p, _)| p.name == point.name) {
+        if !self.calls.iter().any(|(p, _)| p.base == point.base && p.name == point.name) {
             self.calls.push((point, false));
         }
     }
@@ -688,7 +688,8 @@ impl<'r> Builder<'r> {
     /// fallback, no comparison against it.
     pub fn replaces_guest_at(&mut self, addr: u32, name: &'static str) {
         let point = self.made_point(addr, || name);
-        if !self.calls.iter().any(|(p, _)| p.name == point.name) {
+        // Script overloads share a display name but have distinct evaluators.
+        if !self.calls.iter().any(|(p, _)| p.base == point.base && p.name == point.name) {
             self.calls.push((point, true));
         }
     }

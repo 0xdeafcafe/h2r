@@ -1698,6 +1698,7 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
 fn only_the_table_callbacks_leave_the_shared_image() {
     use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics};
     use crate::static_lifetime as crt;
+    use crate::deleting;
     use crate::table_outputs as outputs;
     use eh::cleanups;
     use std::collections::BTreeSet;
@@ -1721,6 +1722,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (cleanups::FEATURE, cleanups::NAME, cleanups::entries().collect(), cleanups::targets().collect(), 1461),
         (crt::FEATURE, crt::NAME, crt::entries().collect(), crt::targets().collect(), 3254),
         (outputs::FEATURE, outputs::NAME, outputs::ENTRIES.to_vec(), vec![], 2697),
+        (deleting::FEATURE, deleting::NAME, deleting::entries().collect(), deleting::targets().collect(), 4833),
     ];
     for (_, _, addresses, _, _) in &families {
         assert!(addresses.iter().all(|&addr| dispatch.override_name(addr).is_none()));
@@ -1730,6 +1732,72 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         emit::lifted_entries(&analysis, Some(keep)).into_iter().collect::<BTreeSet<_>>()
     };
     let mut after = plan.keep(&xbe, &analysis);
+    // Re-enable only the callback tables. Their four private helpers
+    // become reachable again, while shared sound and voice code stays.
+    {
+        let mut baseline = plan.clone();
+        let callbacks = super::prune_check::SOUND_OWNER_SLOTS.map(|(_, entry)| entry);
+        for addr in callbacks {
+            assert_eq!(baseline.entries.remove(&addr).unwrap().feature, "sim-sound-table");
+        }
+        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let new = lifted(&after);
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        let helpers = [0x21db80, 0x124fc0, 0x125010, 0x219910];
+        assert!(new.is_subset(&old));
+        assert_eq!(removed, callbacks.into_iter().chain(helpers).collect());
+        eprintln!("Sound owners: {} -> {} lifted functions", old.len(), new.len());
+    }
+    // Restore only the alignment discoveries. The first eight entries
+    // are the independent voice transform audit.
+    {
+        let mut baseline = plan.clone();
+        let audit = baseline.gap_audit.as_mut().unwrap();
+        let (voice, alignment) = audit.entries.split_at(8);
+        audit.entries = voice;
+        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let new = lifted(&after);
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert!(new.is_subset(&old));
+        // The extra roots at 36dee, 69bce and 20741e keep private
+        // weather, simulation and vehicle callees alive. The fog code's
+        // OR EAX,209140h at 3aa0a also looks like a reference inside
+        // HS_NEW_MAP. Its entry is implemented by the script VM.
+        let children = [
+            0x12fa0, 0x1cbe0, 0x2b480, 0x36a40, 0x37260, 0x37a60, 0x38336,
+            0x38349, 0x38390, 0x38450, 0x391f0, 0x396f7, 0x396f9, 0x39780,
+            0x3a5c0, 0x4b3d0, 0x824d0, 0x131fc0, 0x207ab0, 0x2090a0, 0x2097c0,
+        ];
+        assert_eq!(plan.entries[&0x2090a0].feature, "hs-runtime");
+        assert_eq!(xbe.bytes_at(0x3aa0a, 5).unwrap(), &[0x0d, 0x40, 0x91, 0x20, 0]);
+        assert_eq!(removed, alignment.iter().copied().chain(children).collect());
+        assert_eq!(alignment.len(), 107);
+        let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
+        assert_eq!(bytes, 37_067 + 17_159);
+        eprintln!("Alignment: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
+    }
+    for (addr, name) in engine::hs_runtime::rust_evaluators() {
+        if let Some(root) = plan.entries.get(&addr) {
+            assert_ne!(root.feature, "?", "missing owner for {name} at {addr:#x}");
+        }
+    }
+    // Each evaluator runs in the Rust VM. The overloaded commands and
+    // the camera resource query must disappear without losing their callees.
+    {
+        let mut baseline = plan.clone();
+        let evaluators = [
+            0x2a1dd0, 0x2a6bc0, 0x2a6ce0, 0x2a6e00, 0x2a6f20, 0x2a7040, 0x2a7750, 0x2a8b40,
+        ];
+        for addr in evaluators {
+            assert_eq!(baseline.entries.remove(&addr).unwrap().feature, "hs-runtime");
+        }
+        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let new = lifted(&after);
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert!(new.is_subset(&old));
+        assert_eq!(removed, evaluators.into_iter().collect());
+        eprintln!("HS evaluators: {} -> {} lifted functions", old.len(), new.len());
+    }
     // Compare emitted bodies. The private vtables cross from DSOUND to
     // two adjustors in .text. Voice, USB and the WMA reader stay callable.
     {
@@ -1881,6 +1949,11 @@ fn the_replacing_features_are_replaced_in_every_profile() {
         eprintln!("{name}: {} replacements, {} shared, outside the intersection: {specific:?}", local.len(), replaced.len());
     }
     assert!(replaced.len() >= MIN_REPLACED, "{} replaced: {:?}", replaced.len(), replaced.values().map(|p| p.name).collect::<Vec<_>>());
+    // The runtime selects by address. Commands such as cs_fly_to have
+    // separate evaluators for different argument lists.
+    for (entry, name) in engine::hs_runtime::rust_evaluators() {
+        assert!(replaced.contains_key(&entry), "{name} at {entry:#x}");
+    }
     // The tick driver's Rust phases have no hook at their entries.
     // (`engine::sim_tick::SYSTEMS`' Rust rows: ai, scheduler, effects,
     // post_game, first_person, countdown_requests.)

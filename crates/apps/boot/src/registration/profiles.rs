@@ -41,7 +41,7 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
         plans
             .iter()
             .find_map(|p| {
-                let hooked = p.chains.get(&addr)?.implement.as_ref().map(|h| h.feature);
+                let hooked = p.chains.get(&addr).and_then(|chain| chain.implement.as_ref()).map(|h| h.feature);
                 hooked.or_else(|| p.replaced_at.get(&addr).map(|&(_, f)| f))
             })
             .unwrap_or("?")
@@ -59,14 +59,15 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     let (audio, declared): (BTreeMap<_, _>, _) =
         host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
     entries.extend(audio);
-    use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics, static_lifetime as crt, table_outputs as outputs};
+    use crate::{constant_getters as getters, deleting, exception_callbacks as eh, static_initializers as statics, static_lifetime as crt, table_outputs as outputs};
     let copies = statics::entries().chain(statics::DIRECT_SOUND).map(|addr| (addr, statics::NAME, statics::FEATURE));
     let constants = getters::ENTRIES.iter().map(|&addr| (addr, getters::NAME, getters::FEATURE));
     let callbacks = eh::entries().map(|addr| (addr, eh::NAME, eh::FEATURE));
     let cleanups = eh::cleanups::entries().map(|addr| (addr, eh::cleanups::NAME, eh::cleanups::FEATURE));
     let lifetime = crt::entries().map(|addr| (addr, crt::NAME, crt::FEATURE));
     let tables = outputs::ENTRIES.iter().map(|&addr| (addr, outputs::NAME, outputs::FEATURE));
-    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups).chain(lifetime).chain(tables) {
+    let destructors = deleting::entries().map(|addr| (addr, deleting::NAME, deleting::FEATURE));
+    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups).chain(lifetime).chain(tables).chain(destructors) {
         let root = emit::pruned::Root {
             entry,
             point: point.into(),
@@ -76,9 +77,9 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     }
     let mut calls = profile_calls(plans);
     // A cleanup can also reach an existing native replacement.
-    let handlers = eh::targets().chain(eh::cleanups::targets()).chain(crt::targets());
+    let handlers = eh::targets().chain(eh::cleanups::targets()).chain(crt::targets()).chain(deleting::targets());
     calls.extend(handlers.filter(|target| !entries.contains_key(target)));
-    emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(VOICE_TRANSFORMS) }
+    emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(RETAIL_GAPS) }
 }
 
 pub(super) fn profile_calls(plans: &[hooks::Plan]) -> BTreeSet<u32> {
@@ -101,13 +102,37 @@ const XHV_DPC: u32 = 0x0033_2f4c;
 // Neither those tables nor any other image pointer names these four
 // unused variants or their four nested gap discoveries. See the audio
 // keep-set test in prune_check.rs and lift-pruning.md, "Cold ranges".
-const VOICE_TRANSFORMS: emit::pruned::GapAudit = emit::pruned::GapAudit {
+const RETAIL_GAPS: emit::pruned::GapAudit = emit::pruned::GapAudit {
     image: 0x9c29_1757_4228_0993,
     entries: &[
         0x0036_29e0,
         0x0036_3450, 0x0036_3fde, 0x0036_403e,
         0x0036_4070,
         0x0036_4ae0, 0x0036_566e, 0x0036_56ce,
+        // Alignment inside a function. The short jump skips the entire
+        // 9 or 12 byte fill, including the suffix found by the gap scan.
+        0x0003_6dee, 0x0004_2b6e, 0x0005_894e, 0x0006_9bce, 0x0007_826e, 0x0007_b1ae,
+        0x0008_166e, 0x0008_170e, 0x0008_429e, 0x0009_a7fe, 0x0009_e2ce, 0x000b_ed0e,
+        0x000d_6d9e, 0x000d_89ce, 0x000f_611b, 0x000f_ba2b, 0x0011_3a6e, 0x0014_121e,
+        0x0014_ef8e, 0x0015_859e, 0x0015_8ece, 0x0015_ed1b, 0x0016_23ae, 0x0017_026b,
+        0x0017_b98e, 0x0017_bc8e, 0x0018_4c5e, 0x0018_576e, 0x0018_57be, 0x0019_8b7e,
+        0x001b_483e, 0x001c_612e, 0x001d_3f7e, 0x001e_53fe, 0x001e_f56e, 0x001f_294e,
+        0x001f_39fb, 0x0020_0bae, 0x0020_741e, 0x0020_f7ce, 0x0021_2c9e, 0x0022_2ece,
+        0x0022_7e0b, 0x0022_cb3e, 0x0023_b59e, 0x0024_2f2e, 0x0024_58ae, 0x0024_5ace,
+        0x0026_ff0e, 0x0027_084e, 0x0027_683e, 0x0027_6a6e, 0x0029_3e3e, 0x002b_df3e,
+        0x002c_1fee, 0x002c_ed9e, 0x002d_7e2e, 0x002d_89ee, 0x002e_42ee, 0x002e_59ce,
+        0x002f_a64e, 0x0030_a82b, 0x0031_875e, 0x0031_87fe, 0x0034_9f0e, 0x0034_a47e,
+        0x0034_af2e, 0x003f_6a6e, 0x003f_911e, 0x003f_ec4e,
+        // SIMD loop padding after unconditional branches. The jump skips
+        // MOV EDI,EDI or ADD EAX,0. Neither is a callable entry.
+        0x0035_bbeb, 0x0035_be5b, 0x0035_bf0e, 0x0035_bf9b, 0x0035_c056, 0x0035_c0eb,
+        0x0035_c1c3, 0x0035_c21b, 0x0035_c2fb, 0x0035_c32b, 0x0035_c426, 0x0035_c77b,
+        0x0035_c826, 0x0035_c8b3, 0x0035_c96e, 0x0035_ca03, 0x0035_cade, 0x0035_caeb,
+        0x0035_cb43, 0x0035_cc2b, 0x0035_cc5b, 0x0035_cd56, 0x0036_11de, 0x0036_28fe,
+        0x0036_585e, 0x0036_5c7b, 0x0036_b2be, 0x0036_b6fe, 0x0036_bddb, 0x0036_c19b,
+        // Fill after RET, before a separate retained function entry.
+        0x0035_53df, 0x0035_c53b, 0x0035_cec2, 0x0035_d032, 0x0035_e992, 0x0036_5c1b,
+        0x0036_6dfb,
     ],
 };
 

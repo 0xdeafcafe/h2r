@@ -1591,6 +1591,27 @@ impl Feature for SoundTable {
             b.raw().implement_async(entry.point, "sound table", move |cx| Box::pin(run(cx, Arc::clone(&table), entry)))
                 .replaces_guest();
         }
+        // Only the guest loop and start managers construct records with
+        // these callback tables. Their Rust replacements carry an Owner
+        // instead. No guest code dispatches through the slots. Boot checks
+        // all four tables and their readers against the image.
+        for (addr, name) in [
+            (0x21bf00, "track_loop_track_sound"),
+            (0x21ac30, "looping_sound_in_channel"),
+            (0x21acc0, "looping_sound_update_output_properties"),
+            (0x21adb0, "looping_sound_stop"),
+            (0x21bfb0, "track_loop_detail_impulse_sound"),
+            (0x21c140, "are_detail_sounds_equivalent"),
+            (0x21d9f0, "sound_effect_track_origin_sound"),
+            (0x21da30, "sound_effect_notify_origin_in_channel"),
+            (0x21da50, "sound_effect_notify_origin_sound"),
+            (0x21da70, "sound_effect_update_origin_sound_output_properties"),
+            (0x21da90, "sound_effect_on_origin_sound_stop"),
+            (0x21db30, "sound_effect_on_origin_sound_scripted_stop"),
+            (0x21d970, "sound_effect_track_component_sound"),
+        ] {
+            b.replaces_guest_at(addr, name);
+        }
         for &(_, calls) in GUEST_CALL_LISTS {
             b.calls_guest_slice(calls);
         }

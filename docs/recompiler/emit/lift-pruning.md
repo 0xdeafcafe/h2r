@@ -18,8 +18,7 @@ flowchart LR
     c --> boot[boot: check table against live plan,<br/>register the named stop]
 ```
 
-A guest function that Rust replaces outright is not lifted, and neither is
-any function that only replaced functions reach. Each render or sim piece
+The lift omits functions that Rust replaces and functions reachable only through those replacements. Each render or sim piece
 that finishes then removes its guest subtree from both tiers' builds. The
 one rule: **a dropped function can never run quietly**. Either the build
 proves nothing kept reaches it, or the run stops and names it.
@@ -98,7 +97,7 @@ refusing and comparing arms. Marked so far:
 | `SIM_ANIMATION_STREAM`, `SIM_MARKER_TRANSFORMS`, `SIM_MARKER_GROUP` (`1d8f00`), `SIM_MARKER_FILL` (`1d90b0`), `ANIM_GRAPH_MATRICES` (`install_anim_points`) | `sim-native` (`sim_native.rs`) | the kernels answer every call and finish by return; a declined plan is `unimplemented!` naming the entry |
 | `FUNCTION_EVALUATE` (`0x13b390`), `RENDER_STATE_RECORD` (`0x3ddd0`) | `sim-native` (`sim_objects.rs`, `install_curve_arm`), `sim-lightmap-store` (`sim_lightmap.rs`) | Rust answers every call and neither entry has a resume site |
 | the retail engines' own rule bodies: Slayer's four overridden slots (`SLAYER_KILL` and `+0x14`, `+0x18`, `+0x24`), and the per-player, per-tick, kill, kill-value, state and enemy-test slots of CTF and Assault, Oddball, King of the Hill, Juggernaut and Territories (`RETAIL_RULE_BODIES`, 21 entries) | `rules` (`crates/extensions/game-rules/src/rules/engine_object.rs`) | every multiplayer record starts on the script index, whose engine object holds none of them, and one that cannot play is blocked by name there (`rules::record::move_onto_script_index`); declared with `replaces_guest_at`, and row 6 stops by name on any other engine index (`engine::game_seam::rows`). The engine's update `0x15c150` is kept: the row's one callee runs its shared steps, which are not rules. Each engine's `+0x00` code, `+0x9c` entity type and `+0x8c` trait query stay: the replication and `rules::roles` reach them. `-rules` refuses to boot a pruned image |
-| `HS_NEW_MAP`, `HS_EVALUATE_CONSOLE`, `HS_EVALUATE_IMMEDIATE`, `HS_COMMAND_THREAD_NEW`, `HS_COMMAND_THREAD_RUN` | `hs-runtime` (`crates/extensions/game/src/hs_runtime.rs`) | the Rust VM owns the five entries; the console path re-enters `HS_NEW_MAP` through its hook, never its body |
+| `HS_NEW_MAP`, `HS_EVALUATE_CONSOLE`, `HS_EVALUATE_IMMEDIATE`, `HS_COMMAND_THREAD_NEW`, `HS_COMMAND_THREAD_RUN` | `hs-runtime` (`crates/extensions/game/src/hs_runtime.rs`) | The Rust VM owns the five entries and registers each native evaluator by address, including overloads that share a name. The console re-enters `HS_NEW_MAP` through its hook. |
 | the 22 engine leaves (`guest_layout::abi::OVERRIDES`: datum arrays, tag lookup, locale lookup) | `engine-leaves` (`crates/hooking/hooks/src/leaves.rs`) | each adapter runs `runtime_glue::invoke` and returns; a per-leaf switch turned off refuses to boot a pruned image |
 | the rest of the collision group's 66 cross-group entries, `BSP_SWITCH` and the MOPP walks `0x2ff8b0`, `0x3009e0` | `sim-native` (`sim_native.rs`, `install_collision` and the lane installers `collision_ports.rs`, `collision_locations.rs`, `collision_lists.rs`, `collision_geometry.rs`, `collision_ray_walk.rs`, `collision_light_lists.rs`, `display_layout_ports.rs`, `install_thunks`) | every entry is a register-exact Rust port in `sim_collision::{bsp, mopp, queries, clusters}`; guest callouts (the listener callbacks, the grow, the ray's vtable callbacks) run as call transfers resumed at their retail sites and are declared with `calls_guest` or `calls_guest_at`; no arm runs its own guest body. `engine/tests/sim_collision_differential.rs` checks each against the lifted body |
  A feature that refuses to build
@@ -281,10 +280,10 @@ Kept edges still reach in. The default `emit::pruned::COLD` is empty because
 the CRT initialiser table alone reaches D3D's `0x3f76e0` from `0x2d1d0b`.
 Dropped code without an owning point has root 0 in the pruned table.
 
-Boot's [voice transform audit](../../platform/voice/live-voice-host.md#31-keep-the-engine-emulate-the-communicator)
-supplies `emit::pruned::GapAudit`. Only exact `GapScan` discoveries without a stored pointer
-lose their discovery root on the matching image. Calls, branches, held addresses and
-explicit roots still count. Both module stamps include the fingerprint and entry list.
+Boot's `RETAIL_GAPS` covers [voice transforms](../../platform/voice/live-voice-host.md#31-keep-the-engine-emulate-the-communicator)
+and alignment bytes skipped by jumps or between a return and a retained entry.
+Only exact `GapScan` discoveries without stored pointers lose root status on the matching image.
+Calls, branches, held addresses and explicit roots still count. Both stamps include the fingerprint and entries.
 
 ### Library cuts
 
@@ -397,6 +396,7 @@ Boot checks each omitted callback before installing it. The CRT walks `0x461190.
 | CRT word copies (`host:statics`) | Copy a live word via EAX or XMM0, clearing the upper lanes on scalar loads | `static_initializers.rs` |
 | DirectSound CRT stores (`host:statics`) | Store each immediate pointer without changing EAX, XMM0 or flags | `static_initializers.rs` |
 | CRT startup and shutdown (`host:lifetime`) | Run any constructor, register the original exit callback and resume on the guest stack. Exit callbacks return, store a word or jump to a destructor. | `static_lifetime.rs` |
+| Scalar deleting destructors (`host:deleting`) | Call the destructor and check bit zero of the flag on return. Release through operator delete or the current pool when requested, then return the object. | `deleting.rs` |
 | Stored outputs (`host:table_outputs`) | Read fields and globals, return fixed results or write the minimum bit count and variant settings in guest order | `table_outputs.rs` |
 | Stored getter without direct callers (`host:constant`) | Return the image constant in EAX | `constant_getters.rs` |
 | C++ exception table (`host:exception`) | Set EAX to the frame descriptor or ECX to the cleanup object. Jump to the handler with the original stack and the flags from any pointer addition. | `exception_callbacks.rs` |

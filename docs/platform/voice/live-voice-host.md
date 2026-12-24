@@ -48,7 +48,7 @@ four tables at `0x465298..0x4652d8`. None selects the alternate routines
 at `0x3629e0`, `0x363450`, `0x364070` and `0x364ae0`.
 
 No pointer in the retail image names those entries or their four nested
-gap discoveries. Boot's `VOICE_TRANSFORMS` in
+gap discoveries. Boot's `RETAIL_GAPS` in
 `crates/apps/boot/src/registration/profiles.rs` pins them to the FNV-1a
 fingerprint of the entire file. The retail test
 `the_audio_cut_keeps_the_container_and_voice_callbacks` checks the direct

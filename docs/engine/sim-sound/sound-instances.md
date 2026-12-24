@@ -337,7 +337,9 @@ The walk's `OwnerPoll` for a sound start (`0x127f10`): its sound's `own` is aliv
 
 The guest keeps calling sound code until its callers are Rust. Each entry below has a Rust body over `Sounds` (`sim_sound::entries::ENTRIES`, one `Body` a row); nothing behind them is reached. A body whose guest state is not in the table yet refuses every call by name: it returns its empty answer (no handle, false, nothing) and counts `sound.refused_entry.<address>`.
 
-The direct callers come from the lifted call graph; a pool reader is also reached through a pointer in the image. The xbe's pointers to pool readers are `0x1264c0` (the save and revert list, `0x46e350`), `0x18c8c0` and `0x18c910` (the dialogue owner tables), `0x21d970`, `0x21d9f0`, `0x21da90` and `0x21db30` (the start tables `0x44a1c0` to `0x44a1e0`) and `0x21ac30`, `0x21adb0` (the loop tables `0x44a114`, `0x44a120`). Only `0x1264c0` is called by guest code; the owner and start table slots are read by `Sounds`, and the loop slots only by the loop update the table replaces.
+The save and revert list at `0x46e350` calls `0x1264c0` from guest code. The dialogue tables identify owners by their finish slots (`0x18c8c0`, `0x18c910`).
+
+The loop and start managers construct Rust owners for tracks, details, origins and components. Their guest record builders are the only readers of the four callback tables at `0x44a110`, `0x44a130`, `0x44a1c0` and `0x44a1e0`. `SoundTable::build` marks the private callbacks as replaced. Boot checks the readers, stored pointers and direct callers against the image and keeps the shared callback at `0xa5750`.
 
 | Entry | Direct callers | Body |
 |---|---|---|

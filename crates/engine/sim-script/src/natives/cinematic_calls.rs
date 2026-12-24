@@ -12,19 +12,19 @@
 //! | `0x2a8a00` | `camera_set_relative` | `0x16c2f0(a1 short, a2; dx a0 short)` |
 //! | `0x2a8a50` | `camera_set_animation` | `0x16bf70(-1, -1; eax a0, ebx a1)` |
 //! | `0x2a8aa0` | `camera_set_animation_relative` | `0x16bf70(a2, a3 short; eax a0, ebx a1)` |
-//! | `0x2a8af0` | `camera_set_animation_with_speed` | `0x16c110(a1, a2, a3 short, a4; eax a0)` |
-//! | `0x2a8b40` | `camera_set_first_person_...` | `0x16c0b0(; ax a0 short)` |
-//! | `0x2a8c70` | `camera_set_pitch_yaw` | `0x16c4f0(; dx a0 short, di a1 short)` |
-//! | `0x2a8cc0` | `camera_set_...` (7 args) | `0x16c5f0(a1s, a3s, a4, a5s, a6; ax a2s, dx a0s)` |
+//! | `0x2a8af0` | `camera_predict_resources_at_frame` | `0x16c110(a1, a2, a3 short, a4; eax a0)` |
+//! | `0x2a8b40` | `camera_predict_resources_at_point` | `0x16c0b0(; ax a0 short)` |
+//! | `0x2a8c70` | `camera_set_pan` | `0x16c4f0(; dx a0 short, di a1 short)` |
+//! | `0x2a8cc0` | `camera_pan` (7 args) | `0x16c5f0(a1s, a3s, a4, a5s, a6; ax a2s, dx a0s)` |
 //! | `0x2a9640` | `fade_in` | `0x154220(a1, a2; xmm0 a0, ax a3 short)` |
 //! | `0x2a9870` | `cinematic_set_title` | `0x13c1e0(a0 short, 0)` |
 //! | `0x2a98c0` | `cinematic_set_title_delayed` | `0x13c1e0(a0 short, a1)` |
 //! | `0x2a9960` | `cinematic_subtitle` | `0x13cb50(a1; eax a0)` |
-//! | `0x2a99b0` | the cinematic stop call | `0x1388e0()` |
-//! | `0x2a99d0` | the byte call | `0x138960(; al a0)` |
+//! | `0x2a99b0` | `game_won` | `0x1388e0()` |
+//! | `0x2a99d0` | `game_lost` | `0x138960(; al a0)` |
 //! | `0x2ab210` | `cinematic_screen_effect_set_depth_of_field` | `0x1fc30(a1..a6; xmm0 a0)` |
-//! | `0x2ab4e0` | the bitmap call | `0x204b0(; edx a0)` |
-//! | `0x2ab620` | the long and two reals call | `0x204f0(a2; esi a0, xmm5 a1)` |
+//! | `0x2ab4e0` | `rasterizer_set_cinematic_environment_map_bitmap` | `0x204b0(; edx a0)` |
+//! | `0x2ab620` | `rasterizer_set_cinematic_layer` | `0x204f0(a2; esi a0, xmm5 a1)` |
 //!
 //! `0x2ab130` and `0x2ab6c0`, the stubs unimplemented slots share, have no
 //! body here: the Halo 1 campaign hooks both (`HS_UNUSED_EVALUATOR`,
@@ -41,37 +41,37 @@ use hs::vm::Cell;
 pub const GUEST_CALLS: &[u32] = &[
     0x0016_c2f0, // camera_set_relative
     0x0016_bf70, // camera_set_animation, _relative
-    0x0016_c110, // camera_set_animation_with_speed
-    0x0016_c0b0, // camera_set_first_person
-    0x0016_c4f0, // camera_set_pitch_yaw
-    0x0016_c5f0, // camera_set_seven
+    0x0016_c110, // camera_predict_resources_at_frame
+    0x0016_c0b0, // camera_predict_resources_at_point
+    0x0016_c4f0, // camera_set_pan
+    0x0016_c5f0, // camera_pan
     0x0015_4220, // fade_in
     0x0013_c1e0, // cinematic_set_title, _delayed
     0x0013_cb50, // cinematic_subtitle
-    0x0013_88e0, // the cinematic stop call
-    0x0013_8960, // the byte call
+    0x0013_88e0, // game_won
+    0x0013_8960, // game_lost
     0x0001_fc30, // depth of field
-    0x0002_04b0, // the bitmap call
-    0x0002_04f0, // the long and two reals call
+    0x0002_04b0, // rasterizer_set_cinematic_environment_map_bitmap
+    0x0002_04f0, // rasterizer_set_cinematic_layer
 ];
 
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_8a00, "camera_set_relative", set_relative as Body),
     Spec::new(0x002a_8a50, "camera_set_animation", set_animation),
     Spec::new(0x002a_8aa0, "camera_set_animation_relative", set_animation_relative),
-    Spec::new(0x002a_8af0, "camera_set_animation_with_speed", animation_speed),
-    Spec::new(0x002a_8b40, "camera_set_first_person", first_person),
-    Spec::new(0x002a_8c70, "camera_set_pitch_yaw", pitch_yaw),
-    Spec::new(0x002a_8cc0, "camera_set_seven", camera_seven),
+    Spec::new(0x002a_8af0, "camera_predict_resources_at_frame", predict_resources_at_frame),
+    Spec::new(0x002a_8b40, "camera_predict_resources_at_point", predict_resources_at_point),
+    Spec::new(0x002a_8c70, "camera_set_pan", set_pan),
+    Spec::new(0x002a_8cc0, "camera_pan", pan),
     Spec::new(0x002a_9640, "fade_in", fade_in),
     Spec::new(0x002a_9870, "cinematic_set_title", set_title),
     Spec::new(0x002a_98c0, "cinematic_set_title_delayed", set_title_delayed),
     Spec::new(0x002a_9960, "cinematic_subtitle", subtitle),
-    Spec::new(0x002a_99b0, "cinematic_call_1388e0", call_1388e0),
-    Spec::new(0x002a_99d0, "cinematic_call_138960", call_138960),
+    Spec::new(0x002a_99b0, "game_won", game_won),
+    Spec::new(0x002a_99d0, "game_lost", game_lost),
     Spec::new(0x002a_b210, "cinematic_screen_effect_set_depth_of_field", depth_of_field),
-    Spec::new(0x002a_b4e0, "cinematic_call_204b0", call_204b0),
-    Spec::new(0x002a_b620, "cinematic_call_204f0", call_204f0),
+    Spec::new(0x002a_b4e0, "rasterizer_set_cinematic_environment_map_bitmap", set_cinematic_environment_map_bitmap),
+    Spec::new(0x002a_b620, "rasterizer_set_cinematic_layer", set_cinematic_layer),
 ];
 
 /// A short read zero-extended.
@@ -110,7 +110,7 @@ fn set_animation_relative(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 }
 
 /// `0x2a8af0`.
-fn animation_speed(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+fn predict_resources_at_frame(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x0016_c110);
     (c.eax, c.stack) = (a[0].0, vec![a[1].0, a[2].0, short(a[3]), a[4].0]);
     run(h, c)
@@ -118,14 +118,14 @@ fn animation_speed(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 
 /// `0x2a8b40`: `ax` is the short; the rest of `eax` is the argument
 /// pointer, which the callee does not read.
-fn first_person(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+fn predict_resources_at_point(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x0016_c0b0);
     c.eax = short(a[0]);
     run(h, c)
 }
 
 /// `0x2a8c70`.
-fn pitch_yaw(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+fn set_pan(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x0016_c4f0);
     (c.edx, c.edi) = (short(a[0]), short(a[1]));
     run(h, c)
@@ -133,7 +133,7 @@ fn pitch_yaw(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 
 /// `0x2a8cc0`: `eax` takes the third argument's short (`mov ax,[ecx+8]` over a
 /// zeroed `eax`), `edx` the first's.
-fn camera_seven(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+fn pan(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x0016_c5f0);
     (c.eax, c.edx) = (short(a[2]), short(a[0]));
     c.stack = vec![short(a[1]), short(a[3]), a[4].0, short(a[5]), a[6].0];
@@ -172,12 +172,12 @@ fn subtitle(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 }
 
 /// `0x2a99b0`: no arguments are read.
-fn call_1388e0(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+fn game_won(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
     run(h, void(0x0013_88e0))
 }
 
 /// `0x2a99d0`: `mov al,[eax]`.
-fn call_138960(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+fn game_lost(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x0013_8960);
     c.eax = a[0].0 & 0xff;
     run(h, c)
@@ -192,14 +192,14 @@ fn depth_of_field(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 }
 
 /// `0x2ab4e0`.
-fn call_204b0(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+fn set_cinematic_environment_map_bitmap(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x0002_04b0);
     c.edx = a[0].0;
     run(h, c)
 }
 
 /// `0x2ab620`: `esi` the long, `xmm5` the first real, the stack word the second.
-fn call_204f0(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+fn set_cinematic_layer(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = void(0x0002_04f0);
     (c.esi, c.xmm, c.stack) = (a[0].0, vec![(5, a[1].0)], vec![a[2].0]);
     run(h, c)

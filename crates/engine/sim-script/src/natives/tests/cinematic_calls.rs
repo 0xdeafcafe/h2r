@@ -36,12 +36,14 @@ fn camera_set_animation_relative_pushes_the_unit_and_the_flag_short() {
 }
 
 #[test]
-fn the_five_argument_animation_call_pushes_four_words() {
+fn predicting_resources_at_a_frame_pushes_four_words() {
     assert_eq!(one(0x002a_8af0, &[5, 6, 8, J, 9]), (0x16c110, 5, 0, 0, 0, 0, vec![], vec![6, 8, 7, 9]));
 }
 
 #[test]
 fn the_point_and_angle_calls_take_their_registers() {
+    assert_eq!(super::super::lookup(0x002a_8b40).unwrap().name, "camera_predict_resources_at_point");
+    assert_eq!(super::super::lookup(0x002a_8b80).unwrap().name, "camera_set_first_person");
     assert_eq!(one(0x002a_8b40, &[J]), (0x16c0b0, 7, 0, 0, 0, 0, vec![], vec![]));
     assert_eq!(one(0x002a_8c70, &[J, 0x1_0003]), (0x16c4f0, 0, 0, 7, 0, 3, vec![], vec![]));
 }
@@ -69,7 +71,7 @@ fn the_titles_and_the_subtitle() {
 }
 
 #[test]
-fn the_argumentless_and_byte_calls() {
+fn game_won_takes_no_arguments_and_game_lost_takes_a_byte() {
     assert_eq!(one(0x002a_99b0, &[]), (0x1388e0, 0, 0, 0, 0, 0, vec![], vec![]));
     assert_eq!(one(0x002a_99d0, &[0x1ff]), (0x138960, 0xff, 0, 0, 0, 0, vec![], vec![]));
 }

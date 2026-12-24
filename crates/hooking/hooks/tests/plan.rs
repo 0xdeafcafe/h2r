@@ -743,6 +743,21 @@ mod replaced {
     }
 
     #[test]
+    fn guest_declarations_keep_overloads_and_fold_repeated_addresses() {
+        let mut r = Registry::new(Switches::defaults());
+        r.add(&from_fn("overloads", |b| {
+            for addr in [0x1100, 0x1200, 0x1100] {
+                b.calls_guest_at(addr, "read");
+                b.replaces_guest_at(addr + 0x1000, "write");
+            }
+            Ok(())
+        })).unwrap();
+        let plan = r.build(&Base).unwrap();
+        assert_eq!(plan.calls_by_feature, [("overloads", 0x1100), ("overloads", 0x1200)]);
+        assert_eq!(plan.replaced_at.keys().copied().collect::<Vec<_>>(), [0x2100, 0x2200]);
+    }
+
+    #[test]
     fn called_guest_functions_are_in_the_plan_and_a_missing_one_turns_the_feature_off() {
         let feature = from_fn("caller", |b| {
             b.calls_guest(&points::ITEM_TEXT);
