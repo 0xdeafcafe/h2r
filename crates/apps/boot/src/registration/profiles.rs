@@ -68,6 +68,14 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     let (audio, declared): (BTreeMap<_, _>, _) =
         host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
     entries.extend(audio);
+    for entry in crate::static_initializers::entries() {
+        let root = emit::pruned::Root {
+            entry,
+            point: crate::static_initializers::NAME.into(),
+            feature: crate::static_initializers::FEATURE.into(),
+        };
+        assert!(entries.insert(entry, root).is_none(), "duplicate static initializer {entry:#x}");
+    }
     emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(VOICE_TRANSFORMS) }
 }
 

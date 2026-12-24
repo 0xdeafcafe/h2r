@@ -30,6 +30,7 @@ mod menu_work;
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
+mod static_initializers;
 // `sandbox.apply`: the running level built for the sandbox in force, then
 // reloaded (sandbox_apply.rs).
 mod sandbox_apply;
@@ -2144,6 +2145,9 @@ fn run_configured(
     // A pruned module's cut roots must still be replaced: refused here,
     // before any guest code runs (docs/recompiler/emit/lift-pruning.md).
     registration::check_pruned(&module.pruned, &plan)?;
+    loaded.runtime.edit_dispatch(|dispatch| {
+        static_initializers::install(dispatch, &x, &module.pruned)
+    })?;
     // Likewise the library entries the host answers need their layer.
     registration::check_host_answers(
         &module.pruned,

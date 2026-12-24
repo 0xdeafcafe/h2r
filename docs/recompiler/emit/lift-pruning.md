@@ -390,6 +390,11 @@ or `held`, the address, the caller or `-`). The `--replaced` list is the
 plan's (`H2_REPLACED_OUT`). This report omits the plan's guest-call roots
 and image-specific gap audit. The boot tests check the actual keep set.
 
+### Static initializers
+
+Boot binds `host:statics` copies from the CRT table (`0x4612b8..=0x461804`) after checking each omitted body in `crates/apps/boot/src/static_initializers.rs`.
+Each call copies a live guest word through EAX or XMM0, clearing the upper lanes of XMM0 for scalar loads. Full images run the originals.
+
 ### Boot safety
 
 ```mermaid
