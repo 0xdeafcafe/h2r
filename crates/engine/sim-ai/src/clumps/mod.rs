@@ -94,3 +94,6 @@ pub async fn clumps_update(cx: &mut AiCx<'_>) {
     }
     cx.ai.globals.set_o18(i32::from(oldest) as u32);
 }
+
+#[cfg(test)]
+mod tests;

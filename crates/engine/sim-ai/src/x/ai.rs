@@ -201,10 +201,8 @@ pub async fn prop_ref_get_by_object_index(cx: &mut AiCx<'_>, object: u32, actor:
 
 /// `26ace0` (`eax` an object, stack 0 an actor, stack 1 a mode): makes the actor's clump's prop
 /// reference to the object (the prop found in the clump, or made) and returns its handle, none (all
-/// ones) when there is none to make.
-pub async fn clump_create_new_prop_ref(cx: &mut AiCx<'_>, object: u32, actor: Handle, mode: u32) -> u32 {
-    call(cx, 0x26ace0, &[(Reg::Eax, object)], &[actor.raw(), mode]).await.eax
-}
+/// ones) when there is none to make (`clumps::membership`).
+pub use crate::clumps::membership::clump_create_new_prop_ref;
 
 /// `264210` (`esi` a prop reference, `edi` an actor): the reference's track is refreshed.
 pub use crate::targeting::refresh::force_prop_position_refresh;
@@ -359,9 +357,9 @@ pub async fn clump_remove_actor(cx: &mut AiCx<'_>, clump: impl Word, actor: Hand
     crate::clumps::upkeep::clump_remove_actor(cx, clump.word(), actor).await;
 }
 
-/// `26ae30` (stack 0 an object).
+/// `26ae30` (stack 0 an object): the object is gone from every clump (`clumps::membership`).
 pub async fn clump_handle_deleted_object(cx: &mut AiCx<'_>, object: Handle) {
-    call(cx, 0x26ae30, &[], &[object.raw()]).await;
+    crate::clumps::membership::clump_handle_deleted_object(cx, object.raw()).await;
 }
 
 /// `26b230` (`ecx` a clump, `edi` an object): the clump's prop of the object, none (all ones)
@@ -718,15 +716,11 @@ pub use crate::clumps::upkeep::clumps_update_state;
 /// `269870` (`eax` a clump): the clump's first aging pass.
 pub use crate::clumps::upkeep::clump_update_perception;
 
-/// `26a210` (`eax` a clump): the clump's second aging pass.
-pub async fn clump_refresh_props(cx: &mut AiCx<'_>, clump: u32) {
-    call(cx, 0x26a210, &[(Reg::Eax, clump)], &[]).await;
-}
+/// `26a210` (`eax` a clump): the clump's second aging pass (`clumps::membership`).
+pub use crate::clumps::membership::clump_refresh_props;
 
-/// `26b290` (stack 0 a clump): the clump's third aging pass.
-pub async fn clump_update_behavior_state(cx: &mut AiCx<'_>, clump: u32) {
-    call(cx, 0x26b290, &[], &[clump]).await;
-}
+/// `26b290` (stack 0 a clump): the clump's third aging pass (`clumps::membership`).
+pub use crate::clumps::membership::clump_update_behavior_state;
 
 /// `1e18f0` (`ecx` and `edx` two words, stack 0 and 1 two words, `ret 8`): the unit-side notice `1ca260` forwards.
 pub async fn actor_handle_weapon_trade(cx: &mut AiCx<'_>, ecx: u32, edx: u32, stack: [u32; 2]) {

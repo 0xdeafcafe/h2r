@@ -354,6 +354,8 @@ Stage 3, closing the boundary:
 
   The object position (`b9dd0`) is read from the AI's object table by `x::obj::object_origin`, shared by every AI caller, the spatial matchers and the nearby search among them; it calls the guest only for a body or a node matrix the table does not hold (see [ai-port-plan.md](ai-port-plan.md), "Object position").
 
+  The clump membership ports run in Rust wherever the AI reaches them: `268510` takes the aging passes `26a210` and `26b290`, perception takes `26ace0` and the notices take `26ae30`. The `x::ai` wrappers of the four are the ports themselves, the AI row declares no callee for them, and `clumps::tests` runs `clumps_update` over a clump on a host that fails at a guest call of any of the four. `269870`, the pass before them, still calls the guest for the object iterator.
+
   The guest calls that remain:
 
   | Call | Made by |
