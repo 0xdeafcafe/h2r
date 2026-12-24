@@ -19,7 +19,7 @@ async fn entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let object = cx.arg(0)?;
     let mut rt = Rt::new(&cx, e.esp);
-    sim_objects::object_delete::delete(&mut rt, e.esp, object).await;
+    sim_objects::object_delete::delete(&mut rt, e.esp, object, e.ebx).await;
     Ok(Ret::new(0, 4))
 }
 
@@ -38,7 +38,7 @@ fn check(seed: u32) -> bool {
     let stubs = [
         Stub::new(a::EXEMPT, 0, 0, yes(0)),
         Stub::new(a::REPORTED, 0, 0, yes(1)),
-        Stub::new(a::REPORT, 5, 20, 0),
+        Stub { check_live_in: true, ..Stub::new(a::REPORT, 5, 20, 0) },
         Stub::new(a::MARK, 0, 0, 0),
         Stub::new(a::TYPE6, 1, 4, 0),
         Stub::new(a::BODY, 0, 0, 0),

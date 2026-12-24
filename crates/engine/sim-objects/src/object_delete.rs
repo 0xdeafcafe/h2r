@@ -71,7 +71,7 @@ pub mod callee {
     pub const EXEMPT: u32 = 0x000b_9ce0;
     /// `eax` the handle; `al` yes when the object is reported.
     pub const REPORTED: u32 = 0x000b_9d20;
-    /// `(handle, 1, 0, 0, 0)` on the stack.
+    /// `(handle, 1, 0, 0, 0)` on the stack, with the delete caller's `ebx`.
     pub const REPORT: u32 = 0x000b_ef30;
     pub const MARK: u32 = 0x000b_8b70;
     /// `(handle)` on the stack, for type 6.
@@ -156,18 +156,10 @@ fn body<H: GuestMem>(h: &H, object: u32) -> u32 {
     h.field(h.header(Datum(object)), ObjectHeader::BODY)
 }
 
-/// `0xb8540`; `entry` is the callee's `ESP` at its first instruction. The
-/// `eax` `10ace0` leaves, as retail's. `bef30` gets no `ebx`: see
-/// [`delete_with_ebx`].
-pub async fn delete<H: Callout>(h: &mut H, entry: u32, object: u32) -> u32 {
-    delete_with_ebx(h, entry, object, None).await
-}
-
-/// [`delete`] with the `ebx` its caller holds, which the delete leaves
-/// alone: `bef30` saves it and writes `bl` before it reads it, and the
-/// live-in table lists it, so the report gets the caller's `ebx`, as
-/// retail's does.
-pub async fn delete_with_ebx<H: Callout>(h: &mut H, entry: u32, object: u32, ebx: Option<u32>) -> u32 {
+/// `entry` and `ebx` are the register values on entry to `0xb8540` (`esp` and
+/// `ebx`). The report at `0xb8580` receives `ebx` unchanged. The result is
+/// the `eax` left by `10ace0`.
+pub async fn delete<H: Callout>(h: &mut H, entry: u32, object: u32, ebx: u32) -> u32 {
     h.enter(entry.wrapping_sub(FRAME_BYTES));
     let header = h.header(Datum(object));
     let body = h.field(header, ObjectHeader::BODY);
@@ -179,10 +171,7 @@ pub async fn delete_with_ebx<H: Callout>(h: &mut H, entry: u32, object: u32, ebx
         report = reported.eax & 0xff != 0;
     }
     if report {
-        let mut call = GuestCall::new(REPORT).args([object, 1, 0, 0, 0]);
-        if let Some(ebx) = ebx {
-            call = call.ebx(ebx);
-        }
+        let call = GuestCall::new(REPORT).ebx(ebx).args([object, 1, 0, 0, 0]);
         h.call("delete report bef30", call).await;
     }
     let flags = h.field(header, ObjectHeader::FLAGS);
@@ -230,7 +219,7 @@ pub async fn delete_tree<H: Callout>(h: &mut H, entry: u32, object: u32) -> u32 
         // `ebx`: the body, read before the delete.
         let parent = body(&*h, object);
         // `push edi; call b8540`.
-        delete_with_ebx(h, frame.wrapping_sub(8), object, Some(parent)).await;
+        delete(h, frame.wrapping_sub(8), object, parent).await;
         for i in 0..8 {
             let target = h.read_u32(CALLBACK_TABLE + 4 * i);
             if !CALLBACKS.contains(&target) {

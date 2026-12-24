@@ -367,7 +367,8 @@ address. A hit runs the body over guest memory inside the segment: no parked
 pass, no mirror, no guest call. A body that needs the object delete
 (`0xb8540`), which makes guest calls, stops at it (`Outcome::Delete`): the
 adapter parks the pass, `hs_runtime::finish` runs `sim_objects::object_delete`
-over the segment's `Cx`, then runs the body again until it ends. Such a body
+over the segment's `Cx`, forwarding the driver's entry `ebx` to the attachment
+report (`0xbef30`), then runs the body again until it ends. Such a body
 is a loop whose passes repeat idempotently up to the delete
 (`cinematic_start`'s sweep).
 

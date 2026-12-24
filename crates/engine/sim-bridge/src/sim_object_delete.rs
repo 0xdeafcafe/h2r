@@ -105,7 +105,7 @@ pub async fn delete_entry(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
     let mut rt = Rt::new(&cx);
     // The delete leaves `ebx` alone, so its report sees the caller's.
-    let eax = object_delete::delete_with_ebx(&mut rt, e.esp, object, Some(e.ebx)).await;
+    let eax = object_delete::delete(&mut rt, e.esp, object, e.ebx).await;
     Ok(Ret::new(eax, 4))
 }
 

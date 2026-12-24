@@ -82,7 +82,51 @@ impl Callout for Rt {
 /// `0xb8540(object)`, with `reserve` bytes of the driver's own stack kept
 /// below the entry.
 pub async fn object(cx: &Cx, reserve: u32, object: u32) {
-    let entry = cx.entry().esp.wrapping_sub(reserve);
+    let e = cx.entry();
+    let entry = e.esp.wrapping_sub(reserve);
     let mut rt = Rt { cx: cx.clone(), low: entry };
-    delete(&mut rt, entry, object).await;
+    delete(&mut rt, entry, object, e.ebx).await;
+}
+
+#[test]
+fn delete_report_preserves_the_script_drivers_ebx() {
+    use guest_layout::entry::{EntryFuture, Ret, testing};
+    use guest_layout::testing::FakeGuest;
+    use sim_objects::object_delete::{FRAME_BYTES, callee};
+
+    const STACK: u32 = 0x0030_0000;
+    const RESERVE: u32 = 0x40;
+    const ARRAY: u32 = 0x0060_0000;
+    const HEADER: u32 = 0x0060_0100;
+    const BODY: u32 = 0x0061_0000;
+    const OBJECT: u32 = 0xe200_0000;
+    let driver = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            object(&cx, RESERVE, OBJECT).await;
+            Ok(Ret::new(0, 0))
+        })
+    };
+    for ebx in [0, 0xa5bc_1234] {
+        let mut guest = FakeGuest::new();
+        guest.map(STACK - 0x100, 0x100)
+            .put_u32(points::OBJECTS.base, ARRAY)
+            .put_u32(ARRAY + DATA, HEADER)
+            .put_u16(HEADER, (OBJECT >> 16) as u16)
+            .put_u32(HEADER + 8, BODY)
+            .put_u8(BODY + 0xaf, 0xff);
+        let regs = Regs { esp: STACK, ebx, ..Default::default() };
+        let run = testing::run(&driver, guest, regs, |call, _| {
+            Regs { eax: u32::from(call.target == callee::REPORTED), ..Default::default() }
+        });
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        let targets: Vec<_> = run.calls.iter().map(|call| call.target).collect();
+        assert_eq!(targets, [
+            callee::EXEMPT, callee::REPORTED, callee::REPORT, callee::MARK, callee::BODY,
+            callee::UNLINK, callee::WAKE, callee::CELLS, callee::TAIL,
+        ]);
+        let report = &run.calls[2];
+        assert_eq!(report.ebx, Some(ebx));
+        assert_eq!(report.args, [OBJECT, 1, 0, 0, 0]);
+        assert_eq!(report.reserve, RESERVE + FRAME_BYTES);
+    }
 }
