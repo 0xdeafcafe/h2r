@@ -104,7 +104,7 @@ pub fn function_at(mem: &dyn GuestMemory, mxcsr: u32, control: u16, reference: u
 /// `0x00134fe0(index, t)`: function `index` at `t` plus its state's
 /// `+0x1c`; with a parent (`+0x16`, itself without one), the product of
 /// the parent's value and its own raw value, through its output range.
-fn value_at(mem: &dyn GuestMemory, sse: &mut Sse, control: u16, index: i32, t: u32) -> Result<u32, Error> {
+pub(crate) fn value_at(mem: &dyn GuestMemory, sse: &mut Sse, control: u16, index: i32, t: u32) -> Result<u32, Error> {
     let base = mem.u32(FUNCTION_STATE)?;
     let state = (index as u32).wrapping_shl(5).wrapping_add(base).wrapping_add(4);
     if state == 0 {

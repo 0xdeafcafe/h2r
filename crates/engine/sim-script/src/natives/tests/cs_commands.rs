@@ -90,6 +90,33 @@ fn the_word_atoms_store_a_short() {
 }
 
 #[test]
+fn vocalize_and_formation_park_even_when_their_stores_are_skipped() {
+    for active in [true, false] {
+        let mut m = Mock { cs_current: active, ..Mock::default() };
+        call(&mut m, 0x002a_7a00, &[0x1234_abcd]);
+        assert_eq!(stored(&m, 4), active.then_some(0xb));
+        assert_eq!(stored(&m, 6), active.then_some(0xabcd));
+        assert_eq!(m.parks, 1);
+        for index in [0, 0x1234_0005, 6, 0xffff, 0x8000] {
+            let mut m = Mock { cs_current: active, ..Mock::default() };
+            call(&mut m, 0x002a_80c0, &[index, 0xc000_0001, P, Q]);
+            if active && (index as u16) < 6 {
+                assert_eq!(m.cs[&4], 0x12u16.to_le_bytes());
+                assert_eq!(m.cs[&6], (index as u16).to_le_bytes());
+                assert_eq!(stored(&m, 8), Some(0xc000_0001));
+                assert_eq!(stored(&m, 0x28), Some(P));
+                assert_eq!(stored(&m, 0x2c), Some(Q));
+                assert_eq!(m.cs[&0x5c], [1]);
+            } else {
+                assert!(m.cs.is_empty());
+            }
+            assert_eq!(m.parks, 1);
+            assert!(m.sound_calls.is_empty());
+        }
+    }
+}
+
+#[test]
 fn cs_die_queues_the_short_and_parks_even_without_a_current_script() {
     for arg in [0xabcd_0002, 0xffff_ffff] {
         let mut m = current();
@@ -270,7 +297,7 @@ fn a_face_sets_its_flags_after_the_call_when_on() {
 
 /// Every evaluator the lane ported, and whether the disassembly parks the
 /// thread after the answer: the table check.
-const TABLE: [(u32, bool); 39] = [
+const TABLE: [(u32, bool); 41] = [
     (0x002a_6920, true),
     (0x002a_6b30, true),
     (0x002a_6bc0, true),
@@ -297,6 +324,7 @@ const TABLE: [(u32, bool); 39] = [
     (0x002a_7850, true),
     (0x002a_78e0, true),
     (0x002a_7970, true),
+    (0x002a_7a00, true),
     (0x002a_7c60, true),
     (0x002a_7cf0, true),
     (0x002a_7d70, true),
@@ -304,6 +332,7 @@ const TABLE: [(u32, bool); 39] = [
     (0x002a_7f60, true),
     (0x002a_7fc0, true),
     (0x002a_8040, true),
+    (0x002a_80c0, true),
     (0x002a_8130, true),
     (0x002a_81b0, true),
     (0x002a_8220, true),

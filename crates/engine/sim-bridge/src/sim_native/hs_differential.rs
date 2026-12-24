@@ -137,6 +137,8 @@ struct Oracle {
     /// A fault is a pool the empty world lacks, not a harness error (the
     /// disc test).
     faults_allowed: bool,
+    /// The x87 control word each guest call starts on.
+    x87_control: u16,
 }
 
 impl Oracle {
@@ -231,6 +233,7 @@ impl Oracle {
             faulted: None,
             gap: None,
             faults_allowed: false,
+            x87_control: Cpu::default().x87.control,
         }
     }
 
@@ -249,6 +252,7 @@ impl Oracle {
             eip: entry,
             ..Cpu::default()
         };
+        cpu.x87.control = self.x87_control;
         cpu.gpr[0] = eax;
         cpu.gpr[1] = ecx;
         cpu.gpr[4] = STACK;

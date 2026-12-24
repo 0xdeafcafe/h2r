@@ -15,7 +15,6 @@
 | Work on the code | [Crates](dev/crate-structure.md) · [Performance](tools/perf/README.md) · [Reviews](#reviews) · [Writing docs](meta/docs-style.md) |
 
 Each guide gives its implementation status. Dated notes record tests and measurements for specific builds.
-
 ## Lifter: analysis, lifting and CPU semantics (`lifter/`)
 - [LIFTER.md](recompiler/README.md) (**start here**): the lifter: x86 to IR to C11, the runtime contract, the validation plan. Where it and the code differ, the code wins
 - [FLOAT.md](recompiler/float.md): what floating point the game uses (measured with `h2 fpstats`) and the correctness-first plan
@@ -36,7 +35,6 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [BUILD-CACHE.md](recompiler/emit/build-cache.md): generated-source and object caches, locking, iteration builds, `H2_EMIT_TARGET`; read before changing the build
 - [lift-pruning.md](recompiler/emit/lift-pruning.md): design for leaving out guest functions that Rust replaces outright and all that only they reach: the replaced list, reachability, the named stop; [measurements](recompiler/emit/notes/lift-pruning.md) cover the retail boot plans and library audit
 - Notes: [2026-11-29-perf-drive.md](recompiler/emit/notes/2026-11-29-perf-drive.md) (the ranked plan for faster, smaller builds), [2026-12-01-build-output.md](recompiler/emit/notes/2026-12-01-build-output.md) (what a clang build writes and keeps, by size), [2026-12-06-c-size.md](recompiler/emit/notes/2026-12-06-c-size.md) (what the generated C is made of, and shared lazy-flag formulas), [2026-12-07-cold-oz.md](recompiler/emit/notes/2026-12-07-cold-oz.md) (image code size by -O level and memory model; cold tier at -Oz), [2026-11-29-wasm-retail-boot.md](recompiler/wasmgen/notes/2026-11-29-wasm-retail-boot.md) (the retail XBE lifted to wasm and booted on the browser runtime), [build-perf.md](recompiler/emit/notes/build-perf.md) (build-time measurements behind the caches), [fp-census.md](recompiler/notes/fp-census.md) (floating-point census of the retail image), [not-adopted.md](recompiler/notes/not-adopted.md) (lifter experiments that lost), [precedents.md](recompiler/notes/precedents.md) (public lifter projects read), [x87-native.md](recompiler/emit/notes/x87-native.md) (guarded native x87 measurements), [x87-transcendentals.md](recompiler/x87/notes/x87-transcendentals.md) (guarded transcendental measurements)
-
 ## Runtime: booting and running the game (`runtime/`)
 
 - [BOOT.md](runtime/boot.md) (**start here**): `h2 build` and `h2 run`, the boot runner's flags and environment, stopgaps, current state
@@ -285,6 +283,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [effects.md](formats/tags/effects.md): the effects family (`effe`, `prt3`, `pmov` and more; `h2 effect`)
 - [fonts.md](formats/font/fonts.md): packed bitmap fonts and the text rasteriser (`crates/formats/font`, `h2 font`)
 - [haloscript.md](formats/hs/haloscript.md): HaloScript syntax, builtins and decoding (`crates/formats/hs`, `h2 hs`)
+- [HaloScript builtins](formats/hs/hs-builtins.md) maps evaluators to their implementations and tests.
 - [lighting.md](formats/tags/lighting.md): level lighting, lightmaps and atmosphere
 - [localization.md](formats/tags/localization.md): string IDs and localised text
 - [mopp.md](formats/mopp/mopp.md): Havok MOPP code in structure BSPs: the engine's opcodes, a query model, and the writer (`crates/formats/mopp`)
@@ -358,6 +357,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [world-teardown.md](engine/engine/world-teardown.md): design for the world's teardown and rebuild as Rust: the 68-row lifecycle table and its four drivers, physics' teardown, rebuild and pressure eviction step by step, what each store needs, and the lanes (the drivers are built)
 - [sim-world-design.md](engine/sim-world/sim-world-design.md): the end state of the simulation (typed stores per subsystem, the system schedule and its store sets, the seams to guest memory) and the migration order, slice by slice (design)
 - [lifted-to-rust-map.md](engine/sim-bridge/lifted-to-rust-map.md): what the build still lifts, by subsystem with counts and sizes, the Rust crate each part ends in, what is deleted without a port, and the order (design)
+- [Object callouts](engine/sim-bridge/object-callouts.md) covers simulation callbacks, arguments and guest callees.
 - [overlay.md](engine/overlay.md): what we run on top of the retail executable, per group: Rust, hooked, lifted, pruned and host-answered code, the seams between them and the gaps (built)
 - [translated-tier.md](apps/cli/translated-tier.md): hybrid porting: `h2 graph cut` scopes a cluster, `h2 graph brief` prints its port brief, a rewrite tool plumbs cut calls, guest calls and fields, agents write the logic, tick parity proves it before the prune (partly built)
 - [decal-builder-port.md](engine/sim-effects/decal-builder-port.md): the plan to port the decal builder island under `0x17ee20` to Rust: its 18 functions, state ownership, the cut, the proof and the lane split (design)

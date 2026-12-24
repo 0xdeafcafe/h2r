@@ -12,6 +12,8 @@
 //! H2_XBE=disc/default.xbe scripts/agent-build cargo xtask test -p sim-bridge -E 'test(sim_native::hs_differential::builtins)'
 //! ```
 mod device_cases;
+mod command_cases;
+mod evaluator_cases;
 mod generated_cases;
 
 use super::*;
@@ -128,7 +130,7 @@ const BLOCK_POINTERS: [(u32, u32); 26] = [
 /// The image globals the ported bodies write directly: the save request
 /// words, the revert and saving bytes, the texture camera block, its
 /// enable byte and the revert tick.
-const IMAGE_RANGES: [(u32, u32); 11] = [
+const IMAGE_RANGES: [(u32, u32); 14] = [
     (0x004e_8c44, 0x004e_8c44 + 4 * 0x140), // directors
     (0x0054_7f78, 0x0054_7f7a), // requested BSP
     (0x004e_8c28, 0x004e_8c34),
@@ -140,6 +142,9 @@ const IMAGE_RANGES: [(u32, u32); 11] = [
     (0x004b_9970, 0x004b_99a0),
     (0x0050_93fc, 0x0050_93fd),
     (0x004e_6090, 0x004e_6094),
+    (0x004b_72b0, 0x004b_72b2), // dynamic reflection state
+    (0x004e_61ba, 0x004e_61bb), // input feedback suppressed
+    (0x0051_07ee, 0x0051_07ef), // ghost effects
 ];
 
 /// Point each block's global at it and seed the blocks.
@@ -574,14 +579,30 @@ shard_tests!(
 /// calls in the distributed sweep. The six shards still include these cases.
 #[test]
 fn hud_timer_matches_the_lifted_evaluators() {
-    compare_evaluators(None);
+    compare_evaluators(Run::HudTimer);
+}
+
+/// The interpolators and engine global writes ([`evaluator_cases`]), in a
+/// world of their own and on the x87 control word the game runs on. The
+/// shards leave them out, so their dealing stays what the others need.
+#[test]
+fn evaluator_methods_match_the_lifted_evaluators() {
+    compare_evaluators(Run::EvaluatorMethods);
 }
 
 fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
-    compare_evaluators(Some(shard));
+    compare_evaluators(Run::Shard(shard));
 }
 
-fn compare_evaluators(shard: Option<usize>) {
+/// The part of the cases a test runs.
+#[derive(Clone, Copy, Debug)]
+enum Run {
+    Shard(usize),
+    HudTimer,
+    EvaluatorMethods,
+}
+
+fn compare_evaluators(run: Run) {
     let Some(image) = Image::get() else { return };
     let catalog = Catalog::from_xbe(image.xbe).unwrap();
     // A static script per ported builtin, whose root is a call of it: the
@@ -689,6 +710,14 @@ fn compare_evaluators(shard: Option<usize>) {
         }
     }
     device_cases::cases(&w, game, &mut cases);
+    let shared = cases.len();
+    evaluator_cases::cases(&w, game, &mut cases);
+    command_cases::cases(&w, game, &mut cases);
+    let own: std::collections::BTreeSet<u32> = cases[shared..].iter().map(|c| c.evaluate).collect();
+    if let Run::EvaluatorMethods = run {
+        lifted.x87_control = evaluator_cases::X87_CONTROL;
+        rust.x87_control = evaluator_cases::X87_CONTROL;
+    }
 
     let mut ran = BTreeMap::<u32, u32>::new();
     for c in &cases {
@@ -697,21 +726,27 @@ fn compare_evaluators(shard: Option<usize>) {
     // Each evaluator's cases go to one shard (the evaluators dealt, heaviest
     // first, to the lightest shard), so a shard lifts only the guest code
     // its own evaluators reach.
-    let mine: std::collections::BTreeSet<u32> = if let Some(shard) = shard {
-        let mut by_weight: Vec<(u32, u32)> = ran.iter().map(|(&evaluate, &n)| (n, evaluate)).collect();
-        by_weight.sort_by(|a, b| b.cmp(a));
-        let mut load = [0u32; SHARDS];
-        let mut dealt = std::collections::BTreeSet::new();
-        for (n, evaluate) in by_weight {
-            let lightest = (0..SHARDS).min_by_key(|&i| load[i]).unwrap();
-            load[lightest] += n;
-            if lightest == shard {
-                dealt.insert(evaluate);
+    let mine: std::collections::BTreeSet<u32> = match run {
+        Run::Shard(shard) => {
+            let mut by_weight: Vec<(u32, u32)> = ran
+                .iter()
+                .filter(|(evaluate, _)| !own.contains(evaluate))
+                .map(|(&evaluate, &n)| (n, evaluate))
+                .collect();
+            by_weight.sort_by(|a, b| b.cmp(a));
+            let mut load = [0u32; SHARDS];
+            let mut dealt = std::collections::BTreeSet::new();
+            for (n, evaluate) in by_weight {
+                let lightest = (0..SHARDS).min_by_key(|&i| load[i]).unwrap();
+                load[lightest] += n;
+                if lightest == shard {
+                    dealt.insert(evaluate);
+                }
             }
+            dealt
         }
-        dealt
-    } else {
-        sim_script::natives::hud_timer::SPECS.iter().map(|s| s.evaluate).collect()
+        Run::HudTimer => sim_script::natives::hud_timer::SPECS.iter().map(|s| s.evaluate).collect(),
+        Run::EvaluatorMethods => own.clone(),
     };
     for c in cases.iter().filter(|c| mine.contains(&c.evaluate)) {
         let (index, node) = calls[&c.evaluate];
@@ -805,7 +840,7 @@ fn compare_evaluators(shard: Option<usize>) {
         }
     }
     for (evaluate, name) in rust_evaluators() {
-        println!("{name}: {} cases (shard {shard:?} of {SHARDS} ran its share)", ran.get(&evaluate).copied().unwrap_or(0));
+        println!("{name}: {} cases ({run:?}, {SHARDS} shards)", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
                 || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)

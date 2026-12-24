@@ -2104,6 +2104,36 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         assert_eq!(bytes, 21_393);
         eprintln!("DirectSound: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
     }
+    // Replay the script evaluators before the callback families. Five
+    // callbacks (shadow, vitality, weapon raise/lower and crouch prompt)
+    // depend on these callers to appear in their own baseline images.
+    {
+        let evaluators = [
+            0x2a1660, 0x2a16b0, 0x2a2010, 0x2a2ad0, 0x2a3bd0, 0x2a4440, 0x2a4490, 0x2a60f0,
+            0x2a68d0, 0x2a7a00, 0x2a80c0, 0x2a95f0, 0x2aa430, 0x2aa6a0, 0x2aa8b0, 0x2ab140,
+            0x2ab2f0, 0x2ab450, 0x2ab520, 0x2ab540, 0x2ab600, 0x2ab670, 0x2ab880, 0x2aba10,
+            0x2aba60, 0x2abac0, 0x2abb00, 0x2abb50, 0x2abbc0, 0x2abc10, 0x2abca0, 0x2abd30,
+            0x2abd80, 0x2abdd0, 0x2abe20, 0x2abe70, 0x2abf00, 0x2abf60, 0x2abfc0, 0x2ac020,
+            0x2ac040, 0x2ac060, 0x2ac1f0, 0x2ac450, 0x2ac660, 0x2ac6b0, 0x2ac7a0, 0x2ac7f0,
+            0x2ac840, 0x2ac890, 0x2ac8e0, 0x2ac930, 0x2ac980,
+        ];
+        let private_callees = [
+            0x135180, 0x135210, 0x135290, 0x1352e0, 0x135330, 0x1353a0, 0x135450, 0x1354c0,
+            0x135530, 0x1355b0, 0x135680, 0x135750, 0x135790, 0x135820, 0x146860, 0x2767f0,
+            0x277620,
+        ];
+        for addr in evaluators {
+            assert_eq!(plan.entries.remove(&addr).unwrap().feature, "hs-runtime");
+        }
+        let before = plan.keep_graph(&xbe, &graph).keep;
+        let (old, new) = (lifted(&before), lifted(&after));
+        assert!(new.is_subset(&old));
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert_eq!(removed, evaluators.into_iter().chain(private_callees).collect());
+        let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
+        assert_eq!(bytes, 6_242);
+        after = before;
+    }
     let calls = super::profiles::profile_calls(&super::profiles::profile_plans());
     // Each replay is independent of its assertions. Report every difference
     // together so a bad target cannot hide problems in the other families.

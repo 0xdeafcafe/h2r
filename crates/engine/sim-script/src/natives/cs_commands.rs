@@ -16,7 +16,7 @@
 //!
 //! | Shape | Evaluators | Body |
 //! |---|---|---|
-//! | atom | `0x2a6b30`..`0x2a70d0`, `0x2a7160`, `0x2a7850`, `0x2a78e0`, `0x2a7970`, `0x2a7d70`, `0x2a7fc0`, `0x2a8040`, `0x2a8130` | the record's kind word `+4`, then its cells (`+0x28`, `+0x2c`, a real at `+8`, `+0xc`, a word at `+6`), then the park |
+//! | atom | `0x2a6b30`..`0x2a70d0`, `0x2a7160`, `0x2a7850`, `0x2a78e0`, `0x2a7970`, `0x2a7a00`, `0x2a7d70`, `0x2a7fc0`, `0x2a8040`, `0x2a80c0`, `0x2a8130` | the record's kind word `+4`, then its cells (`+0x28`, `+0x2c`, a real at `+8`, `+0xc`, a word at `+6`), then the park |
 //! | guest call | `0x2a6920`, `0x2a71e0`, `0x2a7620`, `0x2a7690`, `0x2a7c60`, `0x2a7cf0`, `0x2a7df0`, `0x2a81b0`, `0x2a8220`, `0x2a8290`, `0x2a8300`, `0x2a8370`, the faces `0x2a74a0`, `0x2a7520`, `0x2a75a0` | the AI's command-script entry as a [`SoundCall`] (the driver runs it between segments), then the park |
 //! | field | `0x2a72a0`, `0x2a7350`, `0x2a76f0`, `0x2a77d0` | bytes, words and reals stored in the record |
 //!
@@ -83,12 +83,14 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_7850, "cs_grenade", grenade),
     Spec::new(0x002a_78e0, "cs_jump", jump),
     Spec::new(0x002a_7970, "cs_jump_to_point", jump_to_point),
+    Spec::new(0x002a_7a00, "cs_vocalize", vocalize),
     Spec::new(0x002a_7c60, "cs_custom_animation", custom_animation),
     Spec::new(0x002a_7cf0, "cs_play_line", play_line),
     Spec::new(0x002a_7d70, "cs_die", die),
     Spec::new(0x002a_7df0, "cs_teleport", teleport),
     Spec::new(0x002a_7fc0, "cs_go_to_vehicle", go_to_vehicle),
     Spec::new(0x002a_8040, "cs_set_behavior", set_behavior),
+    Spec::new(0x002a_80c0, "cs_formation", formation),
     Spec::new(0x002a_8130, "cs_deploy_turret", deploy_turret),
     Spec::new(0x002a_81b0, "cs_approach", approach),
     Spec::new(0x002a_8220, "cs_start_approach", start_approach),
@@ -200,7 +202,28 @@ fn grenade(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     Ok(VOID)
 }
 
-/// Both evaluators copy the argument's low word (`mov cx,[eax]`) to `+6`.
+/// `0x2a80c0` calls `0x277620`. An invalid formation or missing current
+/// script skips the record writes. The caller still waits in both cases.
+fn formation(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let index = a[0].0 as u16;
+    if current(h)? && index < 6 {
+        h.command_script_store(WORD, &index.to_le_bytes())?;
+        h.command_script_store(REAL, &a[1].0.to_le_bytes())?;
+        h.command_script_store(KIND, &0x12u16.to_le_bytes())?;
+        h.command_script_store(HANDLE, &a[2].0.to_le_bytes())?;
+        h.command_script_store(HANDLE_2, &a[3].0.to_le_bytes())?;
+        h.command_script_store(0x5c, &[1])?;
+    }
+    h.park_thread()?;
+    Ok(VOID)
+}
+
+/// `0x2a7a00`: vocalization index in the command's short field.
+fn vocalize(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    word_atom(h, a, 0x0b)
+}
+
+/// The evaluators copy the argument's low word (`mov cx,[eax]`) to `+6`.
 fn word_atom(h: &mut dyn Host, a: &[Cell], kind: u16) -> HostResult<Cell> {
     if h.command_script_store(KIND, &kind.to_le_bytes())? {
         h.command_script_store(WORD, &(a[0].0 as u16).to_le_bytes())?;

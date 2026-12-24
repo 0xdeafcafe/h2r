@@ -14,12 +14,16 @@
 //! zero-extended value; the lifted evaluators leave the bytes above the
 //! width as whatever their stack slot held, which nothing reads.
 //!
-//! Every body is a `sim_script::natives` function, run over
-//! [`super::host::GuestHost`] by [`run`]. The guest-pool walks the host
+//! A body is a `sim_script::natives` function, run over
+//! [`super::host::GuestHost`] by [`run`], or one in `evaluator_methods`, which
+//! follows its evaluator over guest memory. The guest-pool walks the host
 //! traits need that no store has a typed API for yet (trigger volumes and
 //! object positions here, the AI walks in [`super::ai`]) live beside the
 //! host. Each body is checked against its lifted evaluator in
 //! `sim_bridge::sim_native::hs_differential::builtins`.
+mod evaluator_methods;
+mod unit_commands;
+
 use super::host::{GuestHost, unchecked_body};
 use super::{EngineCall, OBJECT_NAME_LIMIT, OBJECT_NAMES};
 use crate::fog_layers;
@@ -28,10 +32,14 @@ use guest_layout::points;
 use hs::vm::{Cell, HsType, StringRef};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Every evaluator with a Rust body, with its first builtin's name: the
-/// ported ones (`sim_script::natives`).
+/// Every evaluator with a Rust body, with its first builtin's name:
+/// `sim_script::natives`, then `evaluator_methods` and
+/// `unit_commands`.
 pub fn evaluators() -> impl Iterator<Item = (u32, &'static str)> {
-    sim_script::natives::specs().map(|s| (s.evaluate, s.name))
+    sim_script::natives::specs()
+        .map(|s| (s.evaluate, s.name))
+        .chain(evaluator_methods::evaluators())
+        .chain(unit_commands::evaluators())
 }
 
 /// What a Rust body came to.
@@ -99,6 +107,16 @@ pub fn after_delete(m: &mut dyn GuestMemory, call: &EngineCall<'_>, object: u32)
 }
 
 fn run_from(m: &mut dyn GuestMemory, call: &EngineCall<'_>, cursor: u16) -> Option<Outcome> {
+    if let Some(outcome) = evaluator_methods::run(m, call) {
+        // These never park; drop what a faulted call left, as below.
+        take_park(call.thread);
+        return Some(outcome);
+    }
+    if let Some(outcome) = unit_commands::run(m, call) {
+        // These never park; drop what a faulted call left, as below.
+        take_park(call.thread);
+        return Some(outcome);
+    }
     let spec = sim_script::natives::lookup(call.evaluate)?;
     let arguments = match guest_strings(m, call) {
         Ok(arguments) => arguments,
