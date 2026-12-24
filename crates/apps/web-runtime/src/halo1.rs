@@ -1,5 +1,7 @@
 //! Halo 1 in the browser (docs/apps/web-runtime/web-content.md, "Halo 1"):
-//! the visitor's own Halo 1 disc ([`crate::extra`], kind 1) converted into
+//! the visitor's own Halo 1 disc ([`crate::extra`], kind 1) and loose Halo 1
+//! PC and Custom Edition map folders ([`crate::sources`], the import's
+//! Custom Edition folders) converted into
 //! the data root's tag store by the converter `h2 import halo1` runs
 //! (`h1_import::import::import_discs`), so the game lists and loads the
 //! levels as it does natively. Nothing from the disc is served or baked.
@@ -19,7 +21,7 @@
 use crate::extra::{ExtraDiscs, Kind};
 use h1_import::disc::DiscRef;
 use h1_import::import::{Request, Summary, halo2_extracted, import_discs};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a conversion did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -76,19 +78,22 @@ pub fn disc(extras: &ExtraDiscs) -> Option<DiscRef> {
     })
 }
 
-/// Convert the Halo 1 disc of `extras` into the store under `data`, `say`
-/// carrying the import's console lines. `halo2` is Halo 2's disc, for the
-/// campaign's script tables. `Ok(None)` when the page gave no Halo 1 disc.
+/// Convert the Halo 1 disc of `extras` and the Custom Edition folders `ce`
+/// (the loose map folders, [`crate::sources`]) into the store under `data`,
+/// `say` carrying the import's console lines. `halo2` is Halo 2's disc, for
+/// the campaign's script tables. `Ok(None)` when the page gave neither.
 pub fn convert(
     extras: &ExtraDiscs,
+    ce: &[PathBuf],
     halo2: &DiscRef,
     data: &Path,
     only: &[String],
     say: &mut dyn FnMut(String),
 ) -> Result<Option<Converted>, String> {
-    let Some(halo1) = disc(extras) else {
+    let halo1 = disc(extras);
+    if halo1.is_none() && ce.is_empty() {
         return Ok(None);
-    };
+    }
     // Halo 2's shared tags first: the Halo 1 levels name its templates by key.
     let extracted = crate::halo2_tags::extract_shared(halo2, data, say)?;
     say(extracted.line());
@@ -99,7 +104,7 @@ pub fn convert(
     // The disc and Halo 2's are `DiscRef`s: the request's paths are unread.
     let request = Request {
         iso: None,
-        ce: &[],
+        ce,
         data,
         h2_disc: Path::new(""),
         force: false,
@@ -108,7 +113,7 @@ pub fn convert(
         dry_run: false,
         verify_memo: false,
     };
-    let sum = import_discs(&request, Some(halo1), halo2, say)
+    let sum = import_discs(&request, halo1, halo2, say)
         .map_err(|e| format!("Halo 1: not converted: {e:#}"))?;
     Ok(Some(Converted {
         halo2_kept: extracted == crate::halo2_tags::Outcome::Kept,
@@ -170,8 +175,10 @@ pub fn at_boot(
     let selected = |game: &str| level.and_then(|s| s.split_once('/'))
         .filter(|(prefix, _)| prefix.eq_ignore_ascii_case(game))
         .map(|(_, map)| map.to_owned());
+    // The loose map folders, over whichever data root is installed.
+    let ce = crate::sources::mount();
     let outcomes = [
-        convert(extras, &halo2, data, selected("halo1").as_slice(), &mut |l| log(&l))
+        convert(extras, &ce, &halo2, data, selected("halo1").as_slice(), &mut |l| log(&l))
             .map(|done| done.map(|c| c.line())),
         #[cfg(feature = "services")]
         crate::halo3::convert(extras, &halo2, data, selected("halo3").as_deref(), &mut |l| log(&l)),
@@ -223,7 +230,7 @@ mod tests {
     #[test]
     fn no_halo_1_disc_converts_nothing_and_says_nothing() {
         let mut said = Vec::new();
-        let r = convert(&ExtraDiscs::none(), &halo2(), Path::new("/data"), &[], &mut |l| said.push(l));
+        let r = convert(&ExtraDiscs::none(), &[], &halo2(), Path::new("/data"), &[], &mut |l| said.push(l));
         assert_eq!(r, Ok(None));
         assert!(said.is_empty());
     }
@@ -231,7 +238,14 @@ mod tests {
     #[test]
     fn a_halo_2_disc_that_is_not_one_is_a_named_error() {
         let extras = ExtraDiscs::none().with(Kind::Halo1, BytesDisc(vec![0; 16]));
-        let e = convert(&extras, &halo2(), Path::new("/no-such-data-root"), &[], &mut |_| {}).unwrap_err();
+        let e = convert(&extras, &[], &halo2(), Path::new("/no-such-data-root"), &[], &mut |_| {}).unwrap_err();
+        assert!(e.starts_with("Halo 2 tags: not extracted: "), "{e}");
+    }
+
+    #[test]
+    fn loose_map_folders_convert_without_a_halo_1_disc() {
+        let ce = [PathBuf::from("/sources/h1pc"), PathBuf::from("/sources/h1pcce")];
+        let e = convert(&ExtraDiscs::none(), &ce, &halo2(), Path::new("/no-such-data-root"), &[], &mut |_| {}).unwrap_err();
         assert!(e.starts_with("Halo 2 tags: not extracted: "), "{e}");
     }
 

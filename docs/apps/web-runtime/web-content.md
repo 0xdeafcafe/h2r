@@ -1,7 +1,8 @@
+| Halo 1 map folders | `/sources/h1pc`, `/sources/h1pcce`: the distinct folders of the given files, as `Request::ce`; each map read whole through `hostfs` |
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/levels.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/levels.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/sources.rs`, `crates/formats/hostfs/src/tests.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
 The browser game keeps its data root in origin private storage. It reads the
@@ -71,6 +72,23 @@ map pack 2, Halo 1 3, Halo 3 4: `extraHandle`), answered by the same
 `extra::ExtraDiscs`, reachable as `WebMachine::extras`, and
 `ExtraDiscs::backend` opens one as an XDVDFS `vfs::DiscBackend`.
 
+The page also takes loose map folders: Halo 1 PC's and Custom Edition's
+(the visitor's `h1pc/`, `h1pcce/`). The worker holds each file under its
+own read handle (16 on) and, before `h2rt_data_open` and `h2rt_init`,
+calls `h2rt_source_file(handle, kind, path_ptr, path_len)` per file, with
+its path from the picked folder (`h1pc/dangercanyon.map`). The runtime
+holds a `storage::SharedDisc` per file (`src/sources.rs`) and, at boot,
+lays them read-only at `/sources/<path>` over the installed data root
+(`hostfs::Overlay`, [hostfs.md](../../formats/hostfs/hostfs.md), "The
+overlay"); writes there are refused.
+
+| `kind` | Folder | Read by |
+|---|---|---|
+| 0 | Halo 1 PC or Custom Edition maps | the Halo 1 import: each folder is a Custom Edition folder (`Request::ce`, as `h2 import halo1 --ce DIR`) |
+
+Another `kind`, or a path that is not a file inside a folder, returns 1
+with the reason in the result buffer.
+
 ## The Map Pack
 
 `map_pack::install` (`src/map_pack.rs`, called by `WebMachine::init` after
@@ -96,6 +114,7 @@ without the maps, with the reason on the console.
 ## Halo 1
 
 `halo1::convert` (`src/halo1.rs`) converts the visitor's Halo 1 disc
+and loose Halo 1 map folders ("Other discs")
 into the tag store of the data root (`content::store::default_data_root`,
 `/data` here; its `tags` folder) with the converter `h2 import halo1`
 runs: `h1_import::import::import_discs`, the one implementation, which

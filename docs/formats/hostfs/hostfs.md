@@ -1,7 +1,7 @@
 # hostfs: the data root's file system
 
 Status: The browser import and level build use `hostfs`. Some package and converter paths still use the native file system.
-Code: `crates/formats/hostfs/src/lib.rs` (the facade), `src/fs.rs` (`Fs`, `FileOps`), `src/mem.rs` (`MemFs`), `src/pack.rs` (`PackFs`), `src/api.rs` (the `std::fs`-shaped functions).
+Code: `crates/formats/hostfs/src/lib.rs` (the facade), `src/fs.rs` (`Fs`, `FileOps`), `src/mem.rs` (`MemFs`), `src/pack.rs` (`PackFs`), `src/api.rs` (the `std::fs`-shaped functions), `src/overlay.rs` (`Overlay`).
 Tests: `crates/formats/hostfs/src/tests.rs`, `crates/tools/workspace/src/level_sandbox_tests.rs` (`level_sandbox_reopens_a_qualified_level_through_the_vfs`).
 Switch: none.
 
@@ -87,6 +87,22 @@ asynchronous, which wasm cannot wait for. `PackFs` (`src/pack.rs`) is the
   empty tree with the reason (`Opened::Damaged`), said to the visitor.
 - A file is limited by memory: its whole contents are resident while open.
   The tag store's files are kilobytes to a few megabytes.
+
+## The overlay
+
+`Overlay` (`src/overlay.rs`) lays read-only files over another `Fs`:
+web-runtime's loose map folders at `/sources` over the data root
+(`src/sources.rs`). `hostfs::installed` gives the installed `Fs` to wrap.
+
+| Path | Read | Write, create, remove, rename |
+|---|---|---|
+| a given file | its `ReadOnly` (`size`, `read_at`), a cursor per open | `PermissionDenied` |
+| a folder above one (not the root) | the given entries and the base's | `PermissionDenied`, and for all under it |
+| anything else | the base | the base |
+
+A file where the overlay has a folder, or the reverse, is refused by
+`Overlay::add`. `hostfs::read` sizes its buffer by the file's length, so
+a file read whole is one large read of its source.
 
 ## Limits
 

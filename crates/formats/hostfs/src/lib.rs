@@ -11,11 +11,13 @@
 mod api;
 mod fs;
 mod mem;
+mod overlay;
 mod pack;
 
-pub use api::{install, scoped};
+pub use api::{install, installed, scoped};
 pub use fs::{FileOps, Fs, OpenFlags, Stat};
 pub use mem::MemFs;
+pub use overlay::{Overlay, ReadOnly};
 pub use pack::{AUTO_SYNC, Backing, Opened, PackFs, Synced};
 
 /// The `std::fs`-shaped functions over a [`Fs`], on every target: host

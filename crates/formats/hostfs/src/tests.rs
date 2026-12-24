@@ -192,3 +192,77 @@ fn the_host_facade_is_std_fs() {
         assert!(!dir.fs_exists());
     }
 }
+
+fn overlay() -> crate::Overlay {
+    let base = Arc::new(MemFs::new());
+    scoped(base.clone(), || {
+        fs::create_dir_all("/data/tags").unwrap();
+        fs::write("/data/tags/a", b"a").unwrap();
+    });
+    let mut o = crate::Overlay::new(base);
+    o.add(Path::new("/src/pc/one.map"), Arc::new(b"one".to_vec()))
+        .unwrap();
+    o.add(Path::new("src/pc/two.map"), Arc::new(b"second".to_vec()))
+        .unwrap();
+    o
+}
+
+#[test]
+fn overlay_files_list_read_and_seek_beside_the_base() {
+    scoped(Arc::new(overlay()), || {
+        let names = |d: &str| -> Vec<String> {
+            fs::read_dir(d)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect()
+        };
+        assert_eq!(names("/"), ["data", "src"]);
+        assert_eq!(names("/src/pc"), ["one.map", "two.map"]);
+        assert!(fs::is_dir(Path::new("/src")) && fs::is_file(Path::new("/src/pc/one.map")));
+        assert_eq!(fs::read("/src/pc/two.map").unwrap(), b"second");
+        assert_eq!(fs::metadata("/src/pc/two.map").unwrap().len(), 6);
+        let mut f = fs::File::open("/src/pc/two.map").unwrap();
+        f.seek(SeekFrom::End(-4)).unwrap();
+        let mut rest = String::new();
+        f.try_clone().unwrap().read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "cond");
+        assert_eq!(fs::read("/data/tags/a").unwrap(), b"a");
+        assert_eq!(
+            fs::read("/src/pc/three.map").unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+    });
+}
+
+#[test]
+fn overlay_refuses_writes_at_and_under_its_paths_only() {
+    scoped(Arc::new(overlay()), || {
+        let denied = |r: std::io::Result<()>| {
+            assert_eq!(r.unwrap_err().kind(), ErrorKind::PermissionDenied)
+        };
+        denied(fs::write("/src/pc/one.map", b"x"));
+        denied(fs::write("/src/pc/new.map", b"x"));
+        denied(fs::write("/src/new", b"x"));
+        denied(fs::create_dir("/src/pc/d"));
+        denied(fs::remove_file("/src/pc/one.map"));
+        denied(fs::remove_dir_all("/src"));
+        denied(fs::rename("/data/tags/a", "/src/a"));
+        let mut f = fs::File::open("/src/pc/one.map").unwrap();
+        assert!(f.write_all(b"x").is_err() && f.set_len(0).is_err());
+        fs::write("/data/tags/b", b"b").unwrap();
+        fs::write("/other", b"o").unwrap();
+        assert_eq!(fs::read("/data/tags/b").unwrap(), b"b");
+    });
+}
+
+#[test]
+fn overlay_refuses_a_file_where_it_has_a_folder() {
+    let mut o = overlay();
+    assert!(o.add(Path::new("/src/pc"), Arc::new(Vec::new())).is_err());
+    assert!(o.add(Path::new("/src/pc/one.map/x"), Arc::new(Vec::new())).is_err());
+    assert!(o.add(Path::new("/"), Arc::new(Vec::new())).is_err());
+    // The same path again replaces the file.
+    o.add(Path::new("/src/pc/one.map"), Arc::new(b"1".to_vec()))
+        .unwrap();
+    scoped(Arc::new(o), || assert_eq!(fs::read("/src/pc/one.map").unwrap(), b"1"));
+}

@@ -53,6 +53,8 @@ pub mod halo3;
 pub mod halo2_tags;
 #[cfg(feature = "services")]
 pub mod levels;
+#[cfg(feature = "halo1")]
+pub mod sources;
 #[cfg(feature = "machine")]
 pub mod lifted;
 #[cfg(feature = "machine")]

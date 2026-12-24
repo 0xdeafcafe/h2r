@@ -128,6 +128,33 @@ pub extern "C" fn h2rt_extra_disc(kind: u32) -> u32 {
     }
 }
 
+/// The page's file `handle` (16 on; `host::read_at`, `file_size`) is the file
+/// at `path` ('/'-separated, from the picked folder: `h1pc/dangercanyon.map`)
+/// of a loose folder of `kind`: 0 a Halo 1 PC or Custom Edition map folder,
+/// the only kind. Once per file, before `h2rt_data_open` and `h2rt_init`,
+/// whose Halo 1 import reads the folders at `/sources/<folder>`
+/// (`crate::sources`). Returns 0, or 1 with the reason in the result buffer
+/// for an unknown kind or a path that is not a file inside a folder.
+///
+/// # Safety
+/// `path_ptr..path_ptr+path_len` is readable.
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_source_file(handle: u32, kind: u32, path_ptr: *const u8, path_len: u32) -> u32 {
+    let Some(kind) = crate::sources::Kind::from_code(kind) else {
+        return fail(format!("loose folder file: kind {kind} is not one the runtime knows"));
+    };
+    // SAFETY: the caller's contract.
+    let path = match std::str::from_utf8(unsafe { bytes(path_ptr, path_len) }) {
+        Ok(p) => p,
+        Err(_) => return fail("loose folder file: the path is not UTF-8".into()),
+    };
+    match crate::sources::give_page(handle, kind, path) {
+        Ok(()) => 0,
+        Err(e) => fail(format!("loose folder file: {e}")),
+    }
+}
+
 /// The kept data root: the worker has opened the pack (`which` 0) and its
 /// index (1) as sync access handles (`host::pack_*`); the module installs the
 /// file system over them as `hostfs`'s. Before `h2rt_init`, which converts the Halo 1 disc and lists its levels. Returns 0

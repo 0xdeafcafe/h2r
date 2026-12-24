@@ -33,6 +33,12 @@ pub fn install(fs: Arc<dyn Fs>) {
     *global().lock().unwrap_or_else(|e| e.into_inner()) = fs;
 }
 
+/// The installed file system ([`install`]), to wrap in another (an
+/// [`crate::Overlay`]) and install that.
+pub fn installed() -> Arc<dyn Fs> {
+    Arc::clone(&global().lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Run `f` with `fs` as this thread's file system (tests).
 pub fn scoped<R>(fs: Arc<dyn Fs>, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<Arc<dyn Fs>>);
@@ -271,8 +277,20 @@ pub fn symlink_metadata<P: AsRef<Path>>(path: P) -> io::Result<Metadata> {
 }
 
 pub fn read<P: AsRef<Path>>(path: P) -> io::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    File::open(path)?.read_to_end(&mut out)?;
+    let mut f = File::open(path)?;
+    // Sized up front, as `std::fs::read`: a file read whole is then few
+    // large reads of its source (a page file is a call into the page each).
+    let len = usize::try_from(f.metadata()?.len()).unwrap_or(0);
+    let mut out = vec![0u8; len];
+    let mut at = 0;
+    while at < len {
+        match f.read(&mut out[at..])? {
+            0 => break,
+            n => at += n,
+        }
+    }
+    out.truncate(at);
+    f.read_to_end(&mut out)?;
     Ok(out)
 }
 
