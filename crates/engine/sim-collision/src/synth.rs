@@ -615,10 +615,21 @@ impl References {
 /// opcode now and then. Made up here; for `mopp` tests and entry F's
 /// differential test.
 pub fn random_mopp(rng: &mut Rng, depth: u32) -> Vec<u8> {
-    mopp_subtree(rng, depth, 0)
+    mopp_subtree(rng, depth, 0, false)
 }
 
-fn mopp_subtree(rng: &mut Rng, depth: u32, bits: u32) -> Vec<u8> {
+/// [`random_mopp`] with its one undefined terminal replaced. Opcode `08` is not an opcode of
+/// the original (`0x2ff8b0` sends it, like every opcode its table leaves out, to the error
+/// report, which calls through an object the oracle does not have: `function at 0x0`), so the
+/// terminal draw that gives `08` gives `30` (key 0) here. The `rng` stream and the program's
+/// length and layout are those of [`random_mopp`], and the `08` bytes a jump skips stay. For
+/// differentials against the original; that the decoded and modelled queries refuse an
+/// undefined opcode is tested by hand (`mopp::tests::traps_bail_only_where_the_original_faults`).
+pub fn random_mopp_defined(rng: &mut Rng, depth: u32) -> Vec<u8> {
+    mopp_subtree(rng, depth, 0, true)
+}
+
+fn mopp_subtree(rng: &mut Rng, depth: u32, bits: u32, defined: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let mut bits = bits;
     // Prefixes that fold away.
@@ -645,7 +656,7 @@ fn mopp_subtree(rng: &mut Rng, depth: u32, bits: u32) -> Vec<u8> {
     if depth == 0 || rng.chance(5) {
         match rng.below(10) {
             0 => out.push(0x00),
-            1 => out.push(0x08),
+            1 => out.push(if defined { 0x30 } else { 0x08 }),
             2 => out.extend([0x50, rng.below(256) as u8]),
             3 => out.extend([0x51, rng.below(256) as u8, rng.below(256) as u8]),
             _ => out.push(0x30 + rng.below(32) as u8),
@@ -666,11 +677,11 @@ fn mopp_subtree(rng: &mut Rng, depth: u32, bits: u32) -> Vec<u8> {
                 out.extend(&lo.to_be_bytes()[1..]);
                 out.extend(&hi.to_be_bytes()[1..]);
             }
-            out.extend(mopp_subtree(rng, depth - 1, bits));
+            out.extend(mopp_subtree(rng, depth - 1, bits, defined));
         }
         kind => {
-            let low = mopp_subtree(rng, depth - 1, bits);
-            let high = mopp_subtree(rng, depth - 1, bits);
+            let low = mopp_subtree(rng, depth - 1, bits, defined);
+            let high = mopp_subtree(rng, depth - 1, bits, defined);
             match kind {
                 2 if low.len() < 256 => {
                     out.extend([0x10 + rng.below(3) as u8, b(rng), b(rng), low.len() as u8]);

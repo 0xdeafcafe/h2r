@@ -8,7 +8,7 @@
 //! and versions its bytes; a program the interpreter would trap or
 //! assert on is `unimplemented!` by name.
 use crate::bsp::Read;
-use crate::glue::{Memory, inc_flags, pop, push, ret, sub_flags};
+use crate::glue::{Memory, add_flags, inc_flags, pop, push, ret, sub_flags};
 use sim_collision::mopp::HEADER_BYTES;
 use crate::preflight::CollisionMemory;
 use sim_collision::{Bail, CollisionWorld, Entry};
@@ -93,7 +93,9 @@ impl Frame<'_> {
         g.u32(a)
     }
 
-    /// `rep movsd`: the 14-word state copy homing ESI to the frame block.
+    /// `rep movsd`: the 14-word state copy homing ESI to the frame block. A copy
+    /// leaves ECX zero and EDI past the block (`mov ecx, 0Eh; rep movsd`); when
+    /// ESI is already home the registers are untouched.
     fn rehome(&mut self, g: &mut impl Memory) -> Result<(), GuestFault> {
         let block = self.c.esp.wrapping_add(0x10);
         if self.c.esi != block {
@@ -101,6 +103,8 @@ impl Frame<'_> {
                 let w = self.u32(g, self.c.esi + 4 * k)?;
                 g.set_u32(block + 4 * k, w)?;
             }
+            self.c.ecx = 0;
+            self.c.edi = block.wrapping_add(0x38);
             self.c.esi = block;
         }
         Ok(())
@@ -220,6 +224,7 @@ impl Frame<'_> {
                 let b4 = self.byte(g, self.c.ebx + 4)?;
                 self.c.ecx = ((((b1 << 8) | b2) << 8) | b3) << 8 | b4;
                 self.c.eax = b4;
+                self.c.edx = b3;
                 self.terminal(g)
             }
             0x1c => {
@@ -249,6 +254,8 @@ impl Frame<'_> {
     fn property(&mut self, g: &mut impl Memory, at: u32) -> Result<Next, GuestFault> {
         g.set_u32(at, self.c.eax)?;
         self.c.eax = self.u32(g, self.c.esp.wrapping_add(0x44))?;
+        // `lea ecx, [esp+10h]` before the `cmp esi, ecx`; a copy then zeroes it.
+        self.c.ecx = self.c.esp.wrapping_add(0x10);
         self.rehome(g)?;
         g.set_u32(self.c.esp.wrapping_add(0x44), self.c.eax)?;
         Ok(Next::BackEdge)
@@ -527,6 +534,7 @@ impl Frame<'_> {
         let min = self.be(g, self.c.ebx + 1, 3)?;
         let high_corner = self.u32(g, self.c.ebp + 0x10 + 4 * a)?;
         self.c.eax = min;
+        self.c.edx = self.byte(g, self.c.ebx + 3)?;
         sub_flags(self.c, high_corner, min, 32);
         if (high_corner as i32) < (min as i32) {
             return self.end_frame(g);
@@ -534,6 +542,7 @@ impl Frame<'_> {
         let max = self.be(g, self.c.ebx + 4, 3)?;
         let low_corner = self.u32(g, self.c.ebp + 0x20 + 4 * a)?;
         self.c.eax = max;
+        self.c.edx = self.byte(g, self.c.ebx + 6)?;
         sub_flags(self.c, low_corner, max, 32);
         if (low_corner as i32) > (max as i32) {
             return self.end_frame(g);
@@ -578,7 +587,11 @@ impl Frame<'_> {
         self.c.esi = pop(self.c, g)?;
         self.c.ebp = pop(self.c, g)?;
         self.c.ebx = pop(self.c, g)?;
-        self.c.esp += 0x38;
+        // `add esp, 38h` (`0x2ffe0b`, and `0x2ffe99` on the append path) is the last
+        // flag writer before the `ret`.
+        let esp = self.c.esp;
+        add_flags(self.c, esp, 0x38);
+        self.c.esp = esp.wrapping_add(0x38);
         ret(g, self.c, 8).map(Next::Call)
     }
 }
@@ -711,6 +724,10 @@ mod tests {
         };
         run(&mut c, &mut g, &world, guest_layout::points::SIM_MOPP_BOX.base).unwrap();
         assert_eq!(c.esp, ENTRY_SP + 12, "ret 8 past the return address");
+        // The frame's `add esp, 38h` on `ENTRY_SP - 0x38` (`0x107fc8 + 0x38`): result `0x108000`,
+        // so PF and AF, with CF, ZF, SF and OF clear; all six status flags are defined.
+        assert_eq!(c.eflags & 0x8d5, 0x14, "status flags after `add esp, 38h`");
+        assert_eq!(c.eflags_defined & 0x8d5, 0x8d5, "every status flag is defined");
         let size = g.u32(ARRAY + 4).unwrap();
         (0..size).map(|k| g.u32(DATA + 4 * k).unwrap()).collect()
     }

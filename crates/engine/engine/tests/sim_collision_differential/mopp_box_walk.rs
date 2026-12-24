@@ -1,5 +1,5 @@
 //! `SIM_MOPP_BOX` `0x2ff8b0` against the lifted guest: random programs
-//! (`sim_collision::synth::random_mopp`), every branch visited or missed,
+//! (`sim_collision::synth::random_mopp_defined`), every branch visited or missed,
 //! duplicate keys in emission order, and the array grow as a guest call.
 //! The port runs from the entry and each resume site; the low-side calls
 //! and the grow run as guest code between its segments.
@@ -20,11 +20,17 @@ const SELF: Entry = Entry {
 
 /// Run the port from the entry, invoking it again at every resume site
 /// with the low-side calls and the grow running as guest code between.
-fn run_walk<'r>(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'r>, case: &str) -> (Cpu, Ram<'r>) {
+fn run_walk<'r>(
+    oracle: &mut Oracle<'_>,
+    world: &CollisionWorld,
+    c: &CpuAbi,
+    m: &Ram<'r>,
+    case: &str,
+) -> (Cpu, Ram<'r>) {
     let mut abi = *c;
     let mut mem = m.clone();
     let mut pc = points::SIM_MOPP_BOX.base;
-    let mut transfer = sim_collision_bridge::mopp::walk_box::run(&mut abi, &mut mem, &sim_collision::WORLD, pc)
+    let mut transfer = sim_collision_bridge::mopp::walk_box::run(&mut abi, &mut mem, world, pc)
         .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
     let mut got = ir_cpu(&abi);
     for _ in 0..4_000_000 {
@@ -37,7 +43,7 @@ fn run_walk<'r>(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'r>, case: &str) ->
             || sim_collision_bridge::mopp::walk_box::SITES.contains(&pc)
         {
             let mut abi = lifted::cpu::from_interp(&got);
-            transfer = sim_collision_bridge::mopp::walk_box::run(&mut abi, &mut mem, &sim_collision::WORLD, pc)
+            transfer = sim_collision_bridge::mopp::walk_box::run(&mut abi, &mut mem, world, pc)
                 .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
             got = lifted::cpu::to_interp(&abi);
             continue;
@@ -84,9 +90,13 @@ fn fixture(m: &mut Ram<'_>, bytecode: &[u8], lo: [u32; 3], hi: [u32; 3], capacit
 }
 
 fn compare_walk(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) {
+    // A world of its own per fixture: the shared one keys its decoded tree on the code
+    // address, header and revision (always 0 here), and every fixture reuses `CODE`.
+    static EPOCH: Epoch = Epoch::new();
+    let world = CollisionWorld::new(&EPOCH);
     let (mut gc, mut gm) = (ir_cpu(c), m.clone());
     oracle.run(&mut gc, &mut gm, SELF.point.base);
-    let (got, nm) = run_walk(oracle, c, m, case);
+    let (got, nm) = run_walk(oracle, &world, c, m, case);
     assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
@@ -112,7 +122,8 @@ fn mopp_box_walk_matches_the_guest() {
         let mut answered = 0;
         for n in 0..CASES {
             let mut rng = Rng(0x6a09_e667_f3bc_c908 ^ u64::from(n).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-            let bytecode = synth::random_mopp(&mut rng, 1 + n % 7);
+            // No undefined terminal: the original's dispatch sends opcode 08 to its error report.
+            let bytecode = synth::random_mopp_defined(&mut rng, 1 + n % 7);
             let mut m = fresh(image);
             let lo = [full(&mut rng), full(&mut rng), full(&mut rng)];
             let hi = [
@@ -123,7 +134,7 @@ fn mopp_box_walk_matches_the_guest() {
             fixture(&mut m, &bytecode, lo, hi, 0x40);
             let mut c = entry_cpu(&mut rng, points::SIM_MOPP_BOX.base);
             c.ecx = VM;
-            compare_walk(oracle, &c, &m, &format!("case {n}"));
+            compare_walk(oracle, &c, &m, &format!("case {n} (bytecode {bytecode:02x?}, lo {lo:x?}, hi {hi:x?})"));
             answered += 1;
         }
         assert_eq!(answered, CASES);

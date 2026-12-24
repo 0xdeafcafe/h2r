@@ -285,6 +285,26 @@ fn traps_bail_only_where_the_original_faults() {
 }
 
 #[test]
+fn the_defined_generator_replaces_only_the_undefined_terminal() {
+    let mut replaced = 0;
+    for n in 0..200u64 {
+        let seed = 0x9e37_79b9_7f4a_7c15 ^ n.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1;
+        let depth = 1 + (n % 7) as u32;
+        let (mut a, mut b) = (Rng(seed), Rng(seed));
+        let (any, defined) = (synth::random_mopp(&mut a, depth), synth::random_mopp_defined(&mut b, depth));
+        assert_eq!(a.0, b.0, "program {n}: the streams differ");
+        assert_eq!(any.len(), defined.len(), "program {n}");
+        for (i, (x, y)) in any.iter().zip(&defined).enumerate() {
+            if x != y {
+                assert_eq!((*x, *y), (0x08, 0x30), "program {n} byte {i}");
+                replaced += 1;
+            }
+        }
+    }
+    assert!(replaced > 0, "no program drew the undefined terminal");
+}
+
+#[test]
 fn a_program_past_the_decode_bound_is_guest_only() {
     // Each level's two sides both reach the next level: 2^14 paths from 85
     // bytes.
