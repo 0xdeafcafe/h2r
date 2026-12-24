@@ -20,6 +20,37 @@
 //! | `14b6a0` (`PLAYERS_BSP_SWITCH`) | `ret` | `eax` | `mark_walks::players_bsp_switch` | `b9dd0`, `b75a0`, `168f40`, `df5f0`, `6b380`, `1c7e70`, `14e0f0`, `152340` |
 //! | `b67c0` (`OBJECTS_INITIALIZE`) | `ret` | `eax` | `storage::initialize` (the ABI) over `object_storage::initialize` (the plan) at `LIMITS`; a raised pool's marks installed (`marks::install`), else `marks::reset` | `1088e0`, `bffa0`, and `d4830`'s table rows that are not `115d10`, `116a10`, `c3a40`; `16b570`, `11c9c0`, `296270` only for an allocator that is not the game-state one or a format `guest_layout::game_state` does not model |
 //!
+//! The retail names of the entries and of the guest functions they call
+//! (`6b380` has none):
+//!
+//! | Address | Retail name | Address | Retail name |
+//! |---|---|---|---|
+//! | `a9570` | `simulation_update_object_interpolation` | `a9640` | `simulation_disable_object_interpolation` |
+//! | `a9820` | `simulation_object_get_interpolation_data` | `a9a70` | `simulation_update_object_interpolated_position` |
+//! | `a9b40` | `simulation_update_object_interpolated_orientation` | `a99f0` | `simulation_object_set_interpolation_data` |
+//! | `108a90` | `object_type_new` | `fd910` | `weapons_fire_barrels` |
+//! | `fd980` | `weapon_fire_barrels` | `baeb0` | `object_iterator_next` |
+//! | `bf380` | `objects_garbage_collection` | `bf1c0` | `objects_garbage_should_collect` |
+//! | `bf240` | `objects_garbage_find` | `bb050` | `objects_in_sphere` |
+//! | `14a5b0` | `structure_clusters_in_sphere_recursive` | `b8940` | `cluster_get_first_collideable_object_and_payload` |
+//! | `b8a10` | `cluster_get_first_noncollideable_object_and_payload` | `bb430` | `objects_in_clusters_by_indices` |
+//! | `bec70` | `object_mark` | `13c5a0` | `cinematic_move_attached_objects` |
+//! | `b8d30` | `internal_object_get_markers_by_string_id` | `b9a90` | `object_detach` |
+//! | `b8ee0` | `object_attach_to_marker` | `1a54a0` | `find_aim_assist_targets` |
+//! | `1a56c0` | `find_aim_assist_targets_recursive` | `14a6d0` | `structure_clusters_in_cone` |
+//! | `1a5910` | `aim_assist_object_should_be_aimed_at` | `1a5c00` | `aim_assist_compute_targets_from_object` |
+//! | `14b6a0` | `player_positions_initialize_for_new_structure_bsp` | `b9dd0` | `object_get_origin` |
+//! | `b75a0` | `object_set_position_direct` | `168f40` | `collision_test_point` |
+//! | `df5f0` | `biped_get_physics_pill_from_definition` | `6b380` | |
+//! | `1c7e70` | `ai_handle_player_bsp_teleport` | `14e0f0` | `player_teleport_on_bsp_switch` |
+//! | `152340` | `players_death_status_update` | `b67c0` | `objects_initialize` |
+//! | `1088e0` | `object_types_initialize` | `bffa0` | `lights_initialize` |
+//! | `d4830` | `widgets_initialize` | `115d10` | `antennas_initialize` |
+//! | `116a10` | `cloth_initialize` | `c3a40` | `liquid_initialize` |
+//! | `16b570` | `data_new` | `11c9c0` | `csnzprintf` |
+//! | `296270` | `reference_list_new` | `163ba0` | `crc_checksum_buffer` |
+//! | `1cabc0` | `cluster_partition_new` | `d5b60` | `object_get_damage_info` |
+//!
 //! `collect` runs `collect_gate` as Rust and calls each pass's `pre`, the
 //! second pass's `bf240`, as a guest call; the three read
 //! `sim_objects::limits::LIMITS`.
@@ -48,23 +79,6 @@ mod tests;
 /// The label of the entries.
 pub const LABEL: &str = "walk callouts: typed";
 
-/// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 13] = [
-    &points::OBJECT_REPLICATED_TRANSFORM,
-    &points::OBJECT_TYPE_NEW,
-    &points::WEAPONS_DEFERRED_FIRE,
-    &points::OBJECTS_COLLECT,
-    &points::OBJECTS_COLLECT_GATE,
-    &points::OBJECTS_COLLECT_GATHER,
-    &points::OBJECT_SPATIAL_VISIT,
-    &points::OBJECT_CLUSTER_OBJECTS,
-    &points::OBJECT_MARK,
-    &points::OBJECT_MARKER_CHILDREN,
-    &points::AIM_TARGET_CANDIDATES,
-    &points::PLAYERS_BSP_SWITCH,
-    &points::OBJECTS_INITIALIZE,
-];
-
 /// The fixed guest functions the kernels call.
 pub const GUEST_CALLS: &[u32] = &object_callouts::GUEST_CALLS;
 
@@ -85,26 +99,41 @@ impl Host {
     fn new(cx: &Cx) -> Self {
         Host { cx: cx.clone() }
     }
+
+    /// The entry's registers and the host over its context.
+    fn with_regs(cx: &Cx) -> (Regs, Self) {
+        (cx.entry(), Self::new(cx))
+    }
+}
+
+/// A read the guest memory refused.
+fn read_failed(at: u32, e: impl std::fmt::Debug) -> ! {
+    panic!("walk callouts: read {at:#x}: {e:?}")
+}
+
+/// A write the guest memory refused.
+fn write_failed(at: u32, e: impl std::fmt::Debug) -> ! {
+    panic!("walk callouts: write {at:#x}: {e:?}")
 }
 
 impl GuestMem for Host {
     fn read_u8(&self, at: u32) -> u8 {
-        self.cx.read(|m| m.u8(at)).unwrap_or_else(|e| panic!("walk callouts: read {at:#x}: {e:?}"))
+        self.cx.read(|m| m.u8(at)).unwrap_or_else(|e| read_failed(at, e))
     }
     fn read_u16(&self, at: u32) -> u16 {
-        self.cx.read(|m| m.u16(at)).unwrap_or_else(|e| panic!("walk callouts: read {at:#x}: {e:?}"))
+        self.cx.read(|m| m.u16(at)).unwrap_or_else(|e| read_failed(at, e))
     }
     fn read_u32(&self, at: u32) -> u32 {
-        self.cx.read(|m| m.u32(at)).unwrap_or_else(|e| panic!("walk callouts: read {at:#x}: {e:?}"))
+        self.cx.read(|m| m.u32(at)).unwrap_or_else(|e| read_failed(at, e))
     }
     fn write_u8(&mut self, at: u32, v: u8) {
-        self.cx.write(|m| m.write(at, &[v])).unwrap_or_else(|e| panic!("walk callouts: write {at:#x}: {e:?}"));
+        self.cx.write(|m| m.write(at, &[v])).unwrap_or_else(|e| write_failed(at, e));
     }
     fn write_u16(&mut self, at: u32, v: u16) {
-        self.cx.write(|m| m.write(at, &v.to_le_bytes())).unwrap_or_else(|e| panic!("walk callouts: write {at:#x}: {e:?}"));
+        self.cx.write(|m| m.write(at, &v.to_le_bytes())).unwrap_or_else(|e| write_failed(at, e));
     }
     fn write_u32(&mut self, at: u32, v: u32) {
-        self.cx.write(|m| m.write(at, &v.to_le_bytes())).unwrap_or_else(|e| panic!("walk callouts: write {at:#x}: {e:?}"));
+        self.cx.write(|m| m.write(at, &v.to_le_bytes())).unwrap_or_else(|e| write_failed(at, e));
     }
     fn header(&self, h: Datum) -> u32 {
         let data = self.read_u32(self.read_u32(points::OBJECTS.base).wrapping_add(DATA));
@@ -127,41 +156,36 @@ impl Callout for Host {
 
 /// `a9570 (object: eax)`; `ret`.
 pub async fn replicated_transform_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = object_callouts::replicated_transform(&mut host, e.esp, e.ebx, e.eax).await;
     Ok(Ret::new(eax, 0))
 }
 
 /// `108a90 (object: ebx, a, b) -> al`; `ret 8`.
 pub async fn type_new_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
     let (a, b) = (cx.arg(0)?, cx.arg(1)?);
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = object_callouts::type_new(&mut host, e.ebx, a, b).await;
     Ok(Ret::new(eax, 8))
 }
 
 /// `fd910`; `ret`.
 pub async fn deferred_fire_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = object_callouts::deferred_fire(&mut host, e.esp).await;
     Ok(Ret::new(eax, 0))
 }
 
 /// `bf380`; `ret`.
 pub async fn collect_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = object_callouts::collect(&mut host, &LIMITS, e.esp, e.ebx, e.ecx).await;
     Ok(Ret::new(eax, 0))
 }
 
 /// `bf1c0 (mode: eax, done: esi) -> al`; `ret`. No guest call.
 pub async fn collect_gate_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = object_callouts::collect_gate(&mut host, &LIMITS, e.esp, e.eax, e.esi, e.edi);
     Ok(Ret::new(eax, 0))
 }
@@ -177,8 +201,7 @@ pub async fn collect_gather_entry(cx: Cx) -> EntryResult {
 /// `bb050 (lists, types, location, centre, radius, out, capacity) -> ax`;
 /// `ret 1c`.
 pub async fn spatial_visit_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = object_callouts::spatial_visit(&mut host, &marks::current(), e.esp).await;
     Ok(Ret::new(eax, 28))
 }
@@ -186,24 +209,21 @@ pub async fn spatial_visit_entry(cx: Cx) -> EntryResult {
 /// `bb430 (lists, count, clusters, capacity, out) -> ax`; `ret 14`. No
 /// guest call.
 pub async fn cluster_objects_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = mark_walks::cluster_objects(&mut host, &marks::current(), e.esp);
     Ok(Ret::new(eax, 20))
 }
 
 /// `bec70 (object: eax) -> al`; `ret`. No guest call.
 pub async fn mark_object_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = mark_walks::mark_object(&mut host, &marks::current(), e.eax);
     Ok(Ret::new(eax, 0))
 }
 
 /// `13c5a0 (object: esi, name: eax, a, b) -> eax`; `ret 8`.
 pub async fn marker_children_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let regs = MarkerRegs { object: e.esi, name: e.eax, ecx: e.ecx };
     let eax = mark_walks::marker_children(&mut host, &marks::current(), e.esp, regs).await;
     Ok(Ret::new(eax, 8))
@@ -212,16 +232,14 @@ pub async fn marker_children_entry(cx: Cx) -> EntryResult {
 /// `1a54a0 (params, cluster, point, direction, a, candidates, b) -> eax`;
 /// `ret 1c`.
 pub async fn aim_candidates_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = mark_walks::aim_candidates(&mut host, &marks::current(), e.esp, e.ecx).await;
     Ok(Ret::new(eax, 28))
 }
 
 /// `14b6a0`; `ret`.
 pub async fn players_bsp_switch_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let eax = mark_walks::players_bsp_switch(&mut host, &marks::current(), e.esp).await;
     Ok(Ret::new(eax, 0))
 }
@@ -229,8 +247,7 @@ pub async fn players_bsp_switch_entry(cx: Cx) -> EntryResult {
 /// `b67c0`; `ret`: the pool at [`LIMITS`]. A raised pool's marks are
 /// installed; retail's pool uses retail's array.
 pub async fn objects_initialize_entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let mut host = Host::new(&cx);
+    let (e, mut host) = Host::with_regs(&cx);
     let made = storage::initialize(&mut host, &LIMITS, e.esp, e.ecx).await;
     match made.marks {
         Some(m) => {
@@ -243,29 +260,36 @@ pub async fn objects_initialize_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(made.eax, 0))
 }
 
-/// The thirteen run no guest body.
-fn install(b: &mut Builder) {
-    b.raw()
-        .implement_async(&points::OBJECT_REPLICATED_TRANSFORM, LABEL, |cx| -> EntryFuture { Box::pin(replicated_transform_entry(cx)) })
-        .replaces_guest();
-    b.raw().implement_async(&points::OBJECT_TYPE_NEW, LABEL, |cx| -> EntryFuture { Box::pin(type_new_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::WEAPONS_DEFERRED_FIRE, LABEL, |cx| -> EntryFuture { Box::pin(deferred_fire_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECTS_COLLECT, LABEL, |cx| -> EntryFuture { Box::pin(collect_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECTS_COLLECT_GATE, LABEL, |cx| -> EntryFuture { Box::pin(collect_gate_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECTS_COLLECT_GATHER, LABEL, |cx| -> EntryFuture { Box::pin(collect_gather_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECT_SPATIAL_VISIT, LABEL, |cx| -> EntryFuture { Box::pin(spatial_visit_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECT_CLUSTER_OBJECTS, LABEL, |cx| -> EntryFuture { Box::pin(cluster_objects_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECT_MARK, LABEL, |cx| -> EntryFuture { Box::pin(mark_object_entry(cx)) }).replaces_guest();
-    b.raw()
-        .implement_async(&points::OBJECT_MARKER_CHILDREN, LABEL, |cx| -> EntryFuture { Box::pin(marker_children_entry(cx)) })
-        .replaces_guest();
-    b.raw()
-        .implement_async(&points::AIM_TARGET_CANDIDATES, LABEL, |cx| -> EntryFuture { Box::pin(aim_candidates_entry(cx)) })
-        .replaces_guest();
-    b.raw()
-        .implement_async(&points::PLAYERS_BSP_SWITCH, LABEL, |cx| -> EntryFuture { Box::pin(players_bsp_switch_entry(cx)) })
-        .replaces_guest();
-    b.raw()
-        .implement_async(&points::OBJECTS_INITIALIZE, LABEL, |cx| -> EntryFuture { Box::pin(objects_initialize_entry(cx)) })
-        .replaces_guest();
+/// The point of each walk callout and the entry that runs it: [`REPLACED`]
+/// and [`install`] both come from this one list, in this order. The
+/// thirteen run no guest body.
+macro_rules! walk_entries {
+    ($($point:ident => $entry:ident),+ $(,)?) => {
+        /// The points whose lifted bodies these replace.
+        pub const REPLACED: [&points::Point; 13] = [$(&points::$point),+];
+
+        fn install(b: &mut Builder) {
+            $(
+                b.raw()
+                    .implement_async(&points::$point, LABEL, |cx| -> EntryFuture { Box::pin($entry(cx)) })
+                    .replaces_guest();
+            )+
+        }
+    };
+}
+
+walk_entries! {
+    OBJECT_REPLICATED_TRANSFORM => replicated_transform_entry,
+    OBJECT_TYPE_NEW => type_new_entry,
+    WEAPONS_DEFERRED_FIRE => deferred_fire_entry,
+    OBJECTS_COLLECT => collect_entry,
+    OBJECTS_COLLECT_GATE => collect_gate_entry,
+    OBJECTS_COLLECT_GATHER => collect_gather_entry,
+    OBJECT_SPATIAL_VISIT => spatial_visit_entry,
+    OBJECT_CLUSTER_OBJECTS => cluster_objects_entry,
+    OBJECT_MARK => mark_object_entry,
+    OBJECT_MARKER_CHILDREN => marker_children_entry,
+    AIM_TARGET_CANDIDATES => aim_candidates_entry,
+    PLAYERS_BSP_SWITCH => players_bsp_switch_entry,
+    OBJECTS_INITIALIZE => objects_initialize_entry,
 }

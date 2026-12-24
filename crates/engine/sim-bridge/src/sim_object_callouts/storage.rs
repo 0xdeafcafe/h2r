@@ -6,11 +6,11 @@
 //!
 //! | Plan operation | Retail's call | ESP at the callee |
 //! |---|---|---|
-//! | `initialise` | `1088e0`, `bffa0` | `E - 0x10`: `b67c0`'s `push ecx`, `esi`, `edi` and the return address |
-//! | `callback` | `call eax` in `d4830`'s loop, `eax` the target, `esi` the row, `edi` the rows left | `E - 0x1c`: `d4830`'s return address, `esi`, `edi` below that |
-//! | `array`, another allocator | `16b570`, `eax` the count, `edi` the allocator, stack: name, element, 0 | `E - 0x1c`: `b67c0`'s frame, as the objects array's call makes it; the state arrays' `d4830` frame is `0xc` deeper, which only dead stack sees |
-//! | `take` | `163ba0` inline: the size in the `push ecx` slot, `E-4` | none |
-//! | `cluster` | `1cabc0(out, name, element)` at `E - 0x1c`; its calls `0x114` below that ([`cluster::Frame`]) | [`cluster::partition_new`] |
+//! | `initialise` | `1088e0` (`object_types_initialize`), `bffa0` (`lights_initialize`) | `E - 0x10`: `b67c0`'s `push ecx`, `esi`, `edi` and the return address |
+//! | `callback` | `call eax` in the loop of `d4830` (`widgets_initialize`), `eax` the target, `esi` the row, `edi` the rows left | `E - 0x1c`: `d4830`'s return address, `esi`, `edi` below that |
+//! | `array`, another allocator | `16b570` (`data_new`), `eax` the count, `edi` the allocator, stack: name, element, 0 | `E - 0x1c`: `b67c0`'s frame, as the objects array's call makes it; the state arrays' `d4830` frame is `0xc` deeper, which only dead stack sees |
+//! | `take` | `163ba0` (`crc_checksum_buffer`) inline: the size in the `push ecx` slot, `E-4` | none |
+//! | `cluster` | `1cabc0` (`cluster_partition_new`)`(out, name, element)` at `E - 0x1c`; its calls `0x114` below that ([`cluster::Frame`]) | [`cluster::partition_new`] |
 
 use std::future::Future;
 
@@ -18,6 +18,7 @@ use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::game_state::cluster;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::{global, points};
+use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
 use sim_objects::limits::ObjectLimits;
 use sim_objects::object_storage::{self, Array, Callback, Initialiser, Operations, Storage, native};
@@ -36,14 +37,16 @@ const STATE_FRAME: u32 = FRAME + 4 + 8;
 pub(super) const CLUSTERS_ENTRY: u32 = 0x1c;
 /// The return addresses `b67c0`'s two `1cabc0` calls leave.
 const CLUSTERS_RETURNS: [u32; 2] = [0x000b_68a5, 0x000b_68b6];
+/// What a failed `1cabc0` is named.
+const CLUSTERS_LABEL: &str = "objects initialize 1cabc0";
 
 const DATA_NEW: u32 = points::DATA_NEW.base;
 
 /// Every fixed guest function the entry may call: the two initialisers,
-/// `16b570` for another allocator, and the cluster table's `11c9c0` and
-/// `296270` for another allocator or an unmodelled format. The callbacks of
-/// `d4830`'s table that the plan has no form for are called by the address
-/// the table holds.
+/// `16b570` for another allocator, and the cluster table's `11c9c0`
+/// (`csnzprintf`) and `296270` (`reference_list_new`) for another
+/// allocator or an unmodelled format. The callbacks of `d4830`'s table that
+/// the plan has no form for are called by the address the table holds.
 pub const GUEST_CALLS: [u32; 5] = [
     Initialiser::Types.entry(),
     Initialiser::Lights.entry(),
@@ -80,12 +83,12 @@ impl Operations for Abi<'_> {
     }
 
     async fn initialise(&mut self, which: Initialiser) {
-        self.call(which.label(), GuestCall::new(which.entry()).reserve(FRAME)).await;
+        self.host.call(which.label(), GuestCall::new(which.entry()).reserve(FRAME)).await;
     }
 
     async fn callback(&mut self, row: Callback) {
         let c = GuestCall::new(row.target).eax(row.target).esi(row.row).edi(row.remaining).reserve(STATE_FRAME);
-        self.call("objects initialize d4830 callback", c).await;
+        self.host.call("objects initialize d4830 callback", c).await;
     }
 
     /// The game-state allocator's `data_new` is the plan's own; another
@@ -96,7 +99,7 @@ impl Operations for Abi<'_> {
             Some(made) => made,
             None => {
                 let c = GuestCall::new(DATA_NEW).eax(array.count).edi(allocator).args([array.name, array.element, 0]).reserve(FRAME);
-                self.call("objects initialize 16b570", c).await
+                self.host.call("objects initialize 16b570", c).await.eax
             }
         }
     }
@@ -112,17 +115,10 @@ impl Operations for Abi<'_> {
     async fn cluster(&mut self, which: usize, table: cluster::Table) -> u32 {
         let frame = cluster::Frame::at(self.entry.wrapping_sub(CLUSTERS_ENTRY));
         let entered = self.host.cx.write(|m| frame.enter(m, CLUSTERS_RETURNS[which], &table));
-        entered.unwrap_or_else(|e| failed("objects initialize 1cabc0", e.into()));
+        entered.unwrap_or_else(|e| failed(CLUSTERS_LABEL, e.into()));
         cluster::partition_new(&mut Clusters { host: self.host, entry: self.entry }, frame, table)
             .await
-            .unwrap_or_else(|e| failed("objects initialize 1cabc0", e))
-    }
-}
-
-impl Abi<'_> {
-    /// One guest call; its `eax`.
-    async fn call(&mut self, what: &'static str, c: GuestCall) -> u32 {
-        self.host.cx.call_as(what, c).await.unwrap_or_else(|e| failed(what, e)).eax
+            .unwrap_or_else(|e| failed(CLUSTERS_LABEL, e))
     }
 }
 

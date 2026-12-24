@@ -1,13 +1,13 @@
-//! `1a56c0`, the aim assist's per-object candidate walk, as an explicit
-//! work stack (docs/engine/sim-bridge/lifted-to-rust-map.md, "Marks readers").
+//! `1a56c0` (`find_aim_assist_targets_recursive`), the aim assist's per-object candidate walk, as
+//! an explicit work stack (docs/engine/sim-bridge/lifted-to-rust-map.md, "Marks readers").
 //!
 //! Retail calls itself for an object's first child and loops over its
 //! siblings. Each level here is a [`Level`]; a descent pushes the parent
 //! on a `Vec` that stays empty (and unallocated) while no object has a
 //! child the walk descends into. The guest keeps two callees:
-//! [`SHOULD_AIM_AT`] (is this object a target at all) and
-//! [`COMPUTE_TARGETS`] (what it adds to the candidate list); every test
-//! between them is Rust.
+//! [`SHOULD_AIM_AT`] (`aim_assist_object_should_be_aimed_at`: is this object a target at all)
+//! and [`COMPUTE_TARGETS`] (`aim_assist_compute_targets_from_object`: what it adds to the
+//! candidate list); every test between them is Rust.
 //!
 //! Per object, in retail's order: the header must hold a biped, vehicle or
 //! machine (`1 << kind & 0x83`, the shift count taken mod 32 as `shl` does),
@@ -57,9 +57,10 @@
 
 use guest_layout::entry::GuestCall;
 use guest_layout::object::{ObjectType, header};
-use guest_layout::{DatumArray, ObjectHeader, points};
+use guest_layout::ObjectHeader;
 
 use super::NONE;
+use super::visit::objects_data;
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 use crate::fields::{Fields, kind_part};
@@ -67,18 +68,19 @@ use crate::object_core::{ObjectCore, header_address};
 use crate::sse::Sse;
 use crate::unit_part::UnitPart;
 
-/// `1a5910 (object, a, candidates, out) -> al`; `ret 10`: whether `object`
-/// is a target at all. It writes `out` (zero, or its answer) and answers
-/// the same in `al`. Its register inputs are `eax`, `ecx` and `esi` (the live-in
-/// table: it writes only `al`, `cl` and `si`).
+/// `1a5910` (`aim_assist_object_should_be_aimed_at`) `(object, a, candidates, out) -> al`;
+/// `ret 10`: whether `object` is a target at all. It writes `out` (zero, or its answer) and
+/// answers the same in `al`. Its register inputs are `eax`, `ecx` and `esi` (the live-in table:
+/// it writes only `al`, `cl` and `si`).
 pub const SHOULD_AIM_AT: u32 = 0x001a_5910;
-/// `1a5c00 (params, object, flags, point, direction, count, b) -> eax`;
-/// `ret 1c`: the candidates `object` adds, the new count. `flags` is the
+/// `1a5c00` (`aim_assist_compute_targets_from_object`) `(params, object, flags, point, direction,
+/// count, b) -> eax`; `ret 1c`: the candidates `object` adds, the new count. `flags` is the
 /// dword whose low byte [`SHOULD_AIM_AT`] wrote. No register is an input.
 pub const COMPUTE_TARGETS: u32 = 0x001a_5c00;
 
-/// The candidate count that ends the walk (`cmp edi, 40`).
-const FULL: i32 = 0x40;
+/// The candidate count that ends the walk: this walk's `cmp edi, 40`, and `1a54a0`'s over its
+/// objects (`0x1a5694`).
+pub(super) const FULL: i32 = 0x40;
 /// A unit this camouflaged or more is no target: retail loads `1.0` from
 /// `0x45dbc0` (the image holds the bytes `00 00 80 3f`).
 const ONE: f32 = 1.0;
@@ -87,11 +89,12 @@ const TWO: f32 = 2.0;
 
 /// The arguments of `1a56c0`.
 const ARGS: u32 = 11;
+/// What a call pushes below its caller's frame: the arguments and the return address.
+const ARGS_FRAME: u32 = 4 * ARGS + 4;
 /// `push ecx`, `ebx`, `ebp`, `esi`, `edi`: what a level holds below `E`.
 const SAVED: u32 = 0x14;
-/// A nested level's `E` is this far below its parent's: the saved words,
-/// the arguments and the return address.
-const NEXT_FRAME: u32 = SAVED + 4 * ARGS + 4;
+/// A nested level's `E` is this far below its parent's: the saved words and the call's frame.
+const NEXT_FRAME: u32 = SAVED + ARGS_FRAME;
 
 /// The kinds the walk considers, `test dl, 83h`: biped, vehicle, machine.
 const CONSIDERED: u32 = bit(ObjectType::Biped) | bit(ObjectType::Vehicle) | bit(ObjectType::Machine);
@@ -150,7 +153,7 @@ impl Stack {
     /// `E` of the level `depth` deep: the outermost is entered with its
     /// eleven arguments and return address pushed below the call frame.
     fn frame(self, depth: u32) -> u32 {
-        self.entry.wrapping_sub(self.call_frame).wrapping_sub(4 * ARGS + 4).wrapping_sub(NEXT_FRAME.wrapping_mul(depth))
+        self.entry.wrapping_sub(self.call_frame).wrapping_sub(ARGS_FRAME).wrapping_sub(NEXT_FRAME.wrapping_mul(depth))
     }
 
     /// The reserve of a call made by the level `depth` deep, so that it is
@@ -235,8 +238,7 @@ pub(super) async fn candidates<H: Callout>(h: &mut H, cone: &Cone, stack: Stack,
 
 /// The object `at` stands on (`1a56d3` to `1a587a`).
 async fn visit<H: Callout>(h: &mut H, cone: &Cone, stack: Stack, sse: &mut Sse, at: &mut Level) -> Visit {
-    let objects = h.read_u32(points::OBJECTS.base);
-    let slot = header_address(h.field(objects, DatumArray::DATA), at.handle);
+    let slot = header_address(objects_data(h), at.handle);
     at.body = h.field(slot, ObjectHeader::BODY);
     if !in_reach(h, sse, cone, slot, at.body) {
         return Visit::Sibling;
@@ -283,6 +285,7 @@ fn in_reach<H: GuestMem>(h: &H, sse: &mut Sse, cone: &Cone, slot: u32, body: u32
     if kind & UNITS != 0 && !sse.above(ONE, h.field(kind_part(body), UnitPart::CAMO_LEVEL)) {
         return false;
     }
+    let f = f32::from_bits;
     let radius = h.field(body, ObjectCore::BOUND_RADIUS);
     let [cx, cy, cz] = h.field(body, ObjectCore::BOUND_CENTER);
     let [px, py, pz] = h.field(cone.point, Vector::COMPONENTS);
@@ -296,15 +299,15 @@ fn in_reach<H: GuestMem>(h: &H, sse: &mut Sse, cone: &Cone, slot: u32, body: u32
     if sse.below(along, behind) {
         return false;
     }
-    let far = sse.add(radius, f32::from_bits(cone.range));
+    let far = sse.add(radius, f(cone.range));
     if sse.below(far, along) {
         return false;
     }
     // `((r * width) * 2 + t) * t + r * r`.
-    let wide = sse.mul(radius, f32::from_bits(cone.width));
+    let wide = sse.mul(radius, f(cone.width));
     let widened = sse.mul(wide, TWO);
     let (shifted, rr) = (sse.add(widened, along), sse.mul(radius, radius));
-    let (line, scale) = (sse.mul(shifted, along), f32::from_bits(cone.scale));
+    let (line, scale) = (sse.mul(shifted, along), f(cone.scale));
     let reach = sse.add(line, rr);
     // `|e|^2 * scale * scale`.
     let (xx, yy, zz) = (sse.mul(ex, ex), sse.mul(ey, ey), sse.mul(ez, ez));

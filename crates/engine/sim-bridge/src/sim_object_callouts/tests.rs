@@ -2,7 +2,7 @@
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
-//! the stack probe `320560` and, under `bf380`, its gate `bf1c0` (Rust on
+//! the stack probe `320560` (`chkstk`) and, under `bf380`, its gate `bf1c0` (Rust on
 //! the typed side) run in the interpreter on the lifted side.
 //! Each case compares the callee log (target, the registers the typed call
 //! sets, the stack words), `eax`, the bytes popped and the watched memory
@@ -90,44 +90,58 @@ fn leak(answers: Vec<Answer>) -> &'static [Answer] {
     Box::leak(answers.into_boxed_slice())
 }
 
-fn replicated_fn(cx: Cx) -> EntryFuture {
-    Box::pin(replicated_transform_entry(cx))
+/// Each `EntryFn` the harness runs: the entry as a boxed future.
+macro_rules! entry_fns {
+    ($($name:ident => $entry:ident),* $(,)?) => {
+        $(
+            fn $name(cx: Cx) -> EntryFuture {
+                Box::pin($entry(cx))
+            }
+        )*
+    };
 }
 
-fn type_new_fn(cx: Cx) -> EntryFuture {
-    Box::pin(type_new_entry(cx))
+entry_fns! {
+    replicated_fn => replicated_transform_entry,
+    type_new_fn => type_new_entry,
+    deferred_fn => deferred_fire_entry,
+    collect_fn => collect_entry,
+    gate_fn => collect_gate_entry,
+    gather_fn => collect_gather_entry,
+    visit_fn => spatial_visit_entry,
+    cluster_objects_fn => cluster_objects_entry,
+    mark_object_fn => mark_object_entry,
+    marker_children_fn => marker_children_entry,
+    aim_candidates_fn => aim_candidates_entry,
+    players_bsp_switch_fn => players_bsp_switch_entry,
+    objects_initialize_fn => objects_initialize_entry,
 }
 
-fn deferred_fn(cx: Cx) -> EntryFuture {
-    Box::pin(deferred_fire_entry(cx))
+/// The visit's generation, which the cases that read marks start from: the
+/// active word (random), then the generation it is on (returned).
+fn visit_generation(w: &mut Writes, r: &mut Rng) -> u32 {
+    let generation = r.next();
+    put(w, VISIT_ACTIVE, r.next());
+    put(w, VISIT_ACTIVE + 4, generation);
+    generation
 }
 
-fn collect_fn(cx: Cx) -> EntryFuture {
-    Box::pin(collect_entry(cx))
+/// The eight slots' marks: one in `one_in` is `generation + 1`, the rest random.
+fn visit_marks(w: &mut Writes, r: &mut Rng, generation: u32, one_in: u32) {
+    for slot in 0..8 {
+        let marked = if r.next() % one_in == 0 { generation.wrapping_add(1) } else { r.next() };
+        put(w, VISIT_MARKS + 4 * slot, marked);
+    }
 }
 
-fn gate_fn(cx: Cx) -> EntryFuture {
-    Box::pin(collect_gate_entry(cx))
+/// A stub's script of `n` answers, each `eax` one of `from` and no effect.
+fn eax_script(r: &mut Rng, n: usize, from: &[u32]) -> &'static [Answer] {
+    leak((0..n).map(|_| Answer { eax: r.pick(from), effect: None }).collect())
 }
 
-fn gather_fn(cx: Cx) -> EntryFuture {
-    Box::pin(collect_gather_entry(cx))
-}
-
-fn visit_fn(cx: Cx) -> EntryFuture {
-    Box::pin(spatial_visit_entry(cx))
-}
-
-fn cluster_objects_fn(cx: Cx) -> EntryFuture {
-    Box::pin(cluster_objects_entry(cx))
-}
-
-fn mark_object_fn(cx: Cx) -> EntryFuture {
-    Box::pin(mark_object_entry(cx))
-}
-
-fn marker_children_fn(cx: Cx) -> EntryFuture {
-    Box::pin(marker_children_entry(cx))
+/// Every counter of `reached` is over `over`.
+fn assert_reached(reached: &[usize], over: usize, what: &str) {
+    assert!(reached.iter().all(|&n| n > over), "{what} ({reached:?})");
 }
 
 /// Each callee's `ESP` at its first instruction, as retail's pushes give
@@ -204,13 +218,20 @@ fn typed(name: &str, case: &Case<'_>, entry: &EntryFn) -> (Ret, Vec<GuestCall>) 
     (ret, run.calls)
 }
 
-/// Both sides of one case; the typed calls.
-fn both(name: &str, case: &Case<'_>, entry: &EntryFn) -> Vec<GuestCall> {
-    let (_, calls) = typed(name, case, entry);
+/// Both sides of one case; the typed result and calls.
+fn both_ret(name: &str, case: &Case<'_>, entry: &EntryFn) -> (Ret, Vec<GuestCall>) {
+    let out = typed(name, case, entry);
     check_balanced(name, case, entry, u32::MAX);
-    calls
+    out
 }
 
+/// Both sides of one case; the typed calls.
+fn both(name: &str, case: &Case<'_>, entry: &EntryFn) -> Vec<GuestCall> {
+    both_ret(name, case, entry).1
+}
+
+/// `a9570` (`simulation_update_object_interpolation`): its five callees are
+/// stubs held to retail's `ESP`, and the record below `E` is compared.
 #[test]
 fn the_typed_replicated_transform_matches_a9570() {
     let mut r = Rng::new(0x000a_9570);
@@ -252,7 +273,7 @@ fn the_typed_replicated_transform_matches_a9570() {
         };
         reached[path] += 1;
     }
-    assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
+    assert_reached(&reached, 50, "the cases reach every path");
 }
 
 /// The object's descriptor (its type byte `t`, from 0 to 3, picks the
@@ -276,6 +297,7 @@ fn type_new_world(r: &mut Rng) -> (Writes, usize) {
     (w, set)
 }
 
+/// `108a90` (`object_type_new`): each ancestor's slot `+2c` is a stub.
 #[test]
 fn the_typed_type_new_matches_108a90() {
     let mut r = Rng::new(0x0010_8a90);
@@ -302,9 +324,11 @@ fn the_typed_type_new_matches_108a90() {
         let calls = both(&format!("108a90 case {case_no}"), &case, &type_new_fn);
         calls_seen[calls.len().min(3)] += 1;
     }
-    assert!(calls_seen.iter().all(|&n| n > 50), "the cases make none to three slot calls ({calls_seen:?})");
+    assert_reached(&calls_seen, 50, "the cases make none to three slot calls");
 }
 
+/// `fd910` (`weapons_fire_barrels`) over `baeb0` (`object_iterator_next`) and
+/// `fd980` (`weapon_fire_barrels`).
 #[test]
 fn the_typed_deferred_fire_matches_fd910() {
     let mut r = Rng::new(0x000f_d910);
@@ -387,7 +411,8 @@ fn collect_world(r: &mut Rng) -> (Writes, Vec<Stub>, Option<u32>) {
     (w, stubs, mode)
 }
 
-/// `bf380` at [`LIMITS`] (retail's): its gate `bf1c0` is Rust on the
+/// `bf380` (`objects_garbage_collection`) at [`LIMITS`] (retail's): its gate
+/// `bf1c0` (`objects_garbage_should_collect`) is Rust on the
 /// typed side and the lifted body on the other, so the case compares the
 /// gate's answers, its done byte and the two words it leaves below `S`
 /// (the return address `bf449`, and `edi` in mode 3).
@@ -411,8 +436,7 @@ fn the_typed_collect_matches_bf380() {
             watch: &[(STATE, 8), (COLLECT_S - 8, 8), (COLLECT_S + 0x10, 8), (STACK - 8, 8)],
         };
         let name = format!("bf380 case {case_no}");
-        let (ret, calls) = typed(&name, &case, &collect_fn);
-        check_balanced(&name, &case, &collect_fn, u32::MAX);
+        let (ret, calls) = both_ret(&name, &case, &collect_fn);
         mains += calls.iter().filter(|c| MAINS.contains(&c.target)).count();
         reached[match (asked, ret.eax) {
             (Some(_), _) => 0,
@@ -421,12 +445,12 @@ fn the_typed_collect_matches_bf380() {
             (None, _) => 1,
         }] += 1;
     }
-    assert!(reached[..3].iter().all(|&n| n > 50), "the cases reach every mode ({reached:?})");
+    assert_reached(&reached[..3], 50, "the cases reach every mode");
     assert!(reached[3] > 5, "the gate says no ({reached:?})");
     assert!(mains > 150, "the cases run passes ({mains})");
 }
 
-/// `bf1c0` alone: each mode, the counts on each side of its four
+/// `bf1c0` (`objects_garbage_should_collect`) alone: each mode, the counts on each side of its four
 /// thresholds, the done byte and the `edi` mode 3 pushes.
 #[test]
 fn the_typed_collect_gate_matches_bf1c0() {
@@ -452,9 +476,8 @@ fn the_typed_collect_gate_matches_bf1c0() {
             watch: &[(done, 4), (STACK - 8, 8), (STATE, 8)],
         };
         let name = format!("bf1c0 case {case_no}");
-        let (ret, calls) = typed(&name, &case, &gate_fn);
+        let (ret, calls) = both_ret(&name, &case, &gate_fn);
         assert!(calls.is_empty(), "{name}: the gate calls nothing");
-        check_balanced(&name, &case, &gate_fn, u32::MAX);
         let yes = ret.eax & 0xff != 0;
         reached[match mode as i32 {
             m if m <= 1 => 0,
@@ -462,7 +485,7 @@ fn the_typed_collect_gate_matches_bf1c0() {
             _ => 2 + usize::from(yes),
         }] += 1;
     }
-    assert!(reached.iter().all(|&n| n > 10), "the cases reach every mode and answer ({reached:?})");
+    assert_reached(&reached, 10, "the cases reach every mode and answer");
 }
 
 const GLOBALS: u32 = 0x0060_d000;
@@ -471,7 +494,7 @@ const LONG_DATA: u32 = 0x0062_0000;
 const LONG_BODIES: u32 = 0x0063_0000;
 const LONG_SCRATCH: u32 = 0x0061_0000;
 
-/// `bf240` over the world's eight slots: a root list of up to eight in
+/// `bf240` (`objects_garbage_find`) over the world's eight slots: a root list of up to eight in
 /// any order, each with or without a parent (`+14`) and a `+d4`, on a
 /// client or not (the game globals' byte `+c`).
 #[test]
@@ -512,10 +535,9 @@ fn the_typed_collect_gather_matches_bf240() {
             watch: &[(SCRATCH, 0x28), (STATE, 0x10), (STACK + 4, 12)],
         };
         let name = format!("bf240 case {case_no}");
-        let (ret, calls) = typed(&name, &case, &gather_fn);
+        let (ret, calls) = both_ret(&name, &case, &gather_fn);
         assert!(calls.is_empty(), "{name}: the gather calls nothing");
         assert_eq!(ret.pop, 12, "{name}: ret c");
-        check_balanced(&name, &case, &gather_fn, u32::MAX);
         reached[match (len, gathered) {
             (0, _) => 0,
             (_, 0) => 1,
@@ -523,10 +545,10 @@ fn the_typed_collect_gather_matches_bf240() {
             _ => 3,
         }] += 1;
     }
-    assert!(reached.iter().all(|&n| n > 30), "the cases reach every path ({reached:?})");
+    assert_reached(&reached, 30, "the cases reach every path");
 }
 
-/// `bf240` over a list longer than retail's `800`: both stop at `800`
+/// `bf240` (`objects_garbage_find`) over a list longer than retail's `800`: both stop at `800`
 /// handles, with `eax` the last body read.
 #[test]
 fn the_typed_collect_gather_stops_at_retails_800() {
@@ -557,9 +579,8 @@ fn the_typed_collect_gather_stops_at_retails_800() {
             watch: &[(LONG_SCRATCH, 0x2010)],
         };
         let name = format!("bf240 long case {case_no}");
-        let (ret, _) = typed(&name, &case, &gather_fn);
+        let (ret, _) = both_ret(&name, &case, &gather_fn);
         assert_eq!(ret.eax, LONG_BODIES + (roots.min(0x800) - 1) * 0x100, "{name}: the last body read");
-        check_balanced(&name, &case, &gather_fn, u32::MAX);
     }
 }
 
@@ -588,6 +609,10 @@ fn visit_list(w: &mut Writes, r: &mut Rng, array: u32, slot0: u32, target: u32, 
     Stub { effect: Some((VISIT_S + 0x18, rec + 0xc)), second: Some((next_slot, next)), ..Stub::new(target, 2, 8, eax) }
 }
 
+/// `bb050` (`objects_in_sphere`): its cluster flood `14a5b0`
+/// (`structure_clusters_in_sphere_recursive`) and the first-object reads
+/// `b8940` (`cluster_get_first_collideable_object_and_payload`) and `b8a10`
+/// (`cluster_get_first_noncollideable_object_and_payload`) are stubs.
 #[test]
 fn the_typed_spatial_visit_matches_bb050() {
     let mut r = Rng::new(0x000b_b050);
@@ -597,15 +622,10 @@ fn the_typed_spatial_visit_matches_bb050() {
     for case_no in 0..1500 {
         let mut w = Writes::new();
         putf(&mut w, ZERO, 0.0);
-        let generation = r.next();
-        put(&mut w, VISIT_ACTIVE, r.next());
-        put(&mut w, VISIT_ACTIVE + 4, generation);
+        let generation = visit_generation(&mut w, &mut r);
         put(&mut w, FLOOD_EPOCH - 4, r.next());
         put(&mut w, FLOOD_EPOCH, r.next());
-        for slot in 0..8 {
-            let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
-            put(&mut w, VISIT_MARKS + 4 * slot, marked);
-        }
+        visit_marks(&mut w, &mut r, generation, 5);
         let cluster = r.pick(&[0xffff, 3, 3, 7]);
         put16(&mut w, LOCATION + 4, cluster as u16);
         for k in 0..3 {
@@ -642,8 +662,7 @@ fn the_typed_spatial_visit_matches_bb050() {
             watch: &[(OUT, 0x40), (VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8), (FLOOD_EPOCH - 4, 8), (STACK + 4, 28), (VISIT_S + 0x10, 0x20)],
         };
         let name = format!("bb050 case {case_no}");
-        let (ret, _) = typed(&name, &case, &visit_fn);
-        check_balanced(&name, &case, &visit_fn, u32::MAX);
+        let (ret, _) = both_ret(&name, &case, &visit_fn);
         reached[match cluster {
             0xffff => 0,
             _ if radius > 0.0 => 2,
@@ -651,7 +670,7 @@ fn the_typed_spatial_visit_matches_bb050() {
         }] += 1;
         found += usize::from(ret.eax & 0xffff != 0);
     }
-    assert!(reached.iter().all(|&n| n > 100), "the cases reach every cluster path ({reached:?})");
+    assert_reached(&reached, 100, "the cases reach every cluster path");
     // 113 of the 1,500 find one (seed 0xbb050).
     assert!(found > 100, "the cases find objects ({found})");
 }
@@ -686,6 +705,7 @@ fn cluster_list(w: &mut Writes, r: &mut Rng, heads_at: u32, table: u32, array_at
     }
 }
 
+/// `bb430` (`objects_in_clusters_by_indices`); it calls no guest function.
 #[test]
 fn the_typed_cluster_objects_matches_bb430() {
     let mut r = Rng::new(0x000b_b430);
@@ -693,13 +713,8 @@ fn the_typed_cluster_objects_matches_bb430() {
     let mut reached = [0usize; 3];
     for case_no in 0..1500 {
         let mut w = Writes::new();
-        let generation = r.next();
-        put(&mut w, VISIT_ACTIVE, r.next());
-        put(&mut w, VISIT_ACTIVE + 4, generation);
-        for slot in 0..8 {
-            let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
-            put(&mut w, VISIT_MARKS + 4 * slot, marked);
-        }
+        let generation = visit_generation(&mut w, &mut r);
+        visit_marks(&mut w, &mut r, generation, 5);
         cluster_list(&mut w, &mut r, mark_walks::HEADS_COLLIDEABLE, HEADS_A, mark_walks::LIST_COLLIDEABLE, ARRAY_A);
         cluster_list(&mut w, &mut r, mark_walks::HEADS_OTHER, HEADS_B, mark_walks::LIST_OTHER, ARRAY_B);
         for i in 0..8 {
@@ -719,8 +734,7 @@ fn the_typed_cluster_objects_matches_bb430() {
             watch: &[(OUT, 0x40), (VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8), (STACK + 4, 20), (CLUSTER_S + 0x10, 12)],
         };
         let name = format!("bb430 case {case_no}");
-        let (ret, _) = typed(&name, &case, &cluster_objects_fn);
-        check_balanced(&name, &case, &cluster_objects_fn, u32::MAX);
+        let (ret, _) = both_ret(&name, &case, &cluster_objects_fn);
         let n = ret.eax & 0xffff;
         reached[if count as i16 <= 0 {
             0
@@ -730,18 +744,17 @@ fn the_typed_cluster_objects_matches_bb430() {
             1
         }] += 1;
     }
-    assert!(reached.iter().all(|&n| n > 100), "the cases reach every path ({reached:?})");
+    assert_reached(&reached, 100, "the cases reach every path");
 }
 
+/// `bec70` (`object_mark`); it calls no guest function.
 #[test]
 fn the_typed_mark_object_matches_bec70() {
     let mut r = Rng::new(0x000b_ec70);
     let mut fresh = 0;
     for case_no in 0..800 {
         let mut w = Writes::new();
-        let generation = r.next();
-        put(&mut w, VISIT_ACTIVE, r.next());
-        put(&mut w, VISIT_ACTIVE + 4, generation);
+        let generation = visit_generation(&mut w, &mut r);
         for slot in 0..8 {
             let marked = if r.next() % 2 == 0 { generation } else { r.next() };
             put(&mut w, VISIT_MARKS + 4 * slot, marked);
@@ -756,13 +769,15 @@ fn the_typed_mark_object_matches_bec70() {
             watch: &[(VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8)],
         };
         let name = format!("bec70 case {case_no}");
-        let (ret, _) = typed(&name, &case, &mark_object_fn);
-        check_balanced(&name, &case, &mark_object_fn, u32::MAX);
+        let (ret, _) = both_ret(&name, &case, &mark_object_fn);
         fresh += usize::from(ret.eax & 0xff == 1);
     }
     assert!((200..600).contains(&fresh), "the cases mark and find marked ({fresh})");
 }
 
+/// `13c5a0` (`cinematic_move_attached_objects`) over `b8d30`
+/// (`internal_object_get_markers_by_string_id`), `b9a90` (`object_detach`)
+/// and `b8ee0` (`object_attach_to_marker`).
 #[test]
 fn the_typed_marker_children_matches_13c5a0() {
     let mut r = Rng::new(0x0013_c5a0);
@@ -770,13 +785,8 @@ fn the_typed_marker_children_matches_13c5a0() {
     let mut reached = [0usize; 4];
     for case_no in 0..1500 {
         let mut w = world();
-        let generation = r.next();
-        put(&mut w, VISIT_ACTIVE, r.next());
-        put(&mut w, VISIT_ACTIVE + 4, generation);
-        for slot in 0..8 {
-            let marked = if r.next() % 6 == 0 { generation.wrapping_add(1) } else { r.next() };
-            put(&mut w, VISIT_MARKS + 4 * slot, marked);
-        }
+        let generation = visit_generation(&mut w, &mut r);
+        visit_marks(&mut w, &mut r, generation, 6);
         // Slot 1's children: distinct slots from 2 to 7, in a chain.
         let mut kids: Vec<u32> = (2..8).filter(|_| r.next() % 2 == 0).collect();
         if r.next() % 2 == 0 {
@@ -817,10 +827,10 @@ fn the_typed_marker_children_matches_13c5a0() {
             _ => 3,
         }] += 1;
     }
-    assert!(reached.iter().all(|&n| n > 100), "the cases reach every path ({reached:?})");
+    assert_reached(&reached, 100, "the cases reach every path");
 }
 
-/// `1a54a0`'s params, players array and its rows and bitmap.
+/// `1a54a0` (`find_aim_assist_targets`)'s params, players array and its rows and bitmap.
 const AIM_PARAMS: u32 = 0x0060_d000;
 const PLAYERS_AT: u32 = 0x0060_d100;
 const PLAYER_ROWS: u32 = 0x0060_d200;
@@ -831,13 +841,14 @@ const AIM_DIRECTION: u32 = 0x0060_d640;
 const PLAYER_ROW: u32 = 0x30;
 /// `1a54a0`'s `S`: the clusters at `+10`, the objects at `+410`.
 const AIM_S: u32 = STACK - mark_walks::AIM_CANDIDATES_FRAME;
-/// The `ESP` of `1a56c0` as `1a54a0` calls it: its eleven arguments and the return address below the
+/// The `ESP` of `1a56c0` (`find_aim_assist_targets_recursive`) as `1a54a0` calls it: its eleven arguments and the return address below the
 /// call frame. A nested call (for an object's child) is entered `AIM_NEST` lower: the saved registers,
 /// the eleven arguments and the return address.
 const AIM_CALL_ESP: u32 = AIM_S - 0x10 - 0x2c - 4;
 const AIM_NEST: u32 = 0x14 + 0x2c + 4;
 /// Below `1a56c0`'s entry `ESP`: the five saved registers, then the arguments of the call and its
-/// return address. `1a5910` takes four, `1a5c00` seven (pushed at `1a582f` to `1a5839`).
+/// return address. `1a5910` (`aim_assist_object_should_be_aimed_at`) takes four, `1a5c00`
+/// (`aim_assist_compute_targets_from_object`) seven (pushed at `1a582f` to `1a5839`).
 const AIM_SHOULD_FRAME: u32 = 0x14 + 4 * 4 + 4;
 const AIM_COMPUTE_FRAME: u32 = 0x14 + 7 * 4 + 4;
 
@@ -923,9 +934,7 @@ fn the_typed_aim_candidates_matches_1a54a0() {
     for case_no in 0..1500 + AIM_NESTED_CASES {
         let deliberate = case_no >= 1500;
         let mut w = world();
-        let generation = r.next();
-        put(&mut w, VISIT_ACTIVE, r.next());
-        put(&mut w, VISIT_ACTIVE + 4, generation);
+        let generation = visit_generation(&mut w, &mut r);
         for slot in 0..8 {
             let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
             put(&mut w, VISIT_MARKS + 4 * slot, marked);
@@ -993,14 +1002,14 @@ fn the_typed_aim_candidates_matches_1a54a0() {
         // the capacity (0x40) now and then, or below zero (which `jge` does not stop at). A deliberate
         // case's answers let every object through and keep the walk going, so the children are asked.
         let should = if deliberate {
-            leak((0..64).map(|_| Answer { eax: r.pick(&[1, 0x1ff, 0xffff_ff01, 0x101, 0x80]), effect: None }).collect())
+            eax_script(&mut r, 64, &[1, 0x1ff, 0xffff_ff01, 0x101, 0x80])
         } else {
-            leak((0..16).map(|_| Answer { eax: r.pick(&[0, 1, 0x100, 0x1ff, 0xffff_ff00, 0x80]), effect: None }).collect())
+            eax_script(&mut r, 16, &[0, 1, 0x100, 0x1ff, 0xffff_ff00, 0x80])
         };
         let computed = if deliberate {
-            leak((0..64).map(|_| Answer { eax: r.pick(&[0, 1, 5, 0x3f]), effect: None }).collect())
+            eax_script(&mut r, 64, &[0, 1, 5, 0x3f])
         } else {
-            leak((0..16).map(|_| Answer { eax: r.pick(&[0, 1, 5, 0x3f, 0x40, 0x41, NONE]), effect: None }).collect())
+            eax_script(&mut r, 16, &[0, 1, 5, 0x3f, 0x40, 0x41, NONE])
         };
         let stubs = [
             Stub { effect: Some((AIM_S + 0x10, pair(&mut r))), second: Some((AIM_S + 0x14, pair(&mut r))), ..Stub::new(mark_walks::CONE_FLOOD, 7, 28, flooded) },
@@ -1024,8 +1033,7 @@ fn the_typed_aim_candidates_matches_1a54a0() {
             ],
         };
         let name = format!("1a54a0 case {case_no}");
-        let (ret, calls) = typed(&name, &case, &aim_candidates_fn);
-        check_balanced(&name, &case, &aim_candidates_fn, u32::MAX);
+        let (ret, calls) = both_ret(&name, &case, &aim_candidates_fn);
         let made = |target| calls.iter().filter(|c| c.target == target).count();
         let (should_at, computed_at) = (made(mark_walks::SHOULD_AIM_AT), made(mark_walks::COMPUTE_TARGETS));
         let nested = calls.iter().any(|c| c.target == mark_walks::SHOULD_AIM_AT && c.esp(STACK) < retail_esp(c.target));
@@ -1045,15 +1053,7 @@ fn the_typed_aim_candidates_matches_1a54a0() {
             reached[4] += 1;
         }
     }
-    assert!(reached.iter().all(|&n| n > 30), "the cases reach every path ({reached:?})");
-}
-
-fn aim_candidates_fn(cx: Cx) -> EntryFuture {
-    Box::pin(aim_candidates_entry(cx))
-}
-
-fn players_bsp_switch_fn(cx: Cx) -> EntryFuture {
-    Box::pin(players_bsp_switch_entry(cx))
+    assert_reached(&reached, 30, "the cases reach every path");
 }
 
 /// `14b6a0`'s player globals, scenario, its switch records, points and
@@ -1069,6 +1069,8 @@ const SWITCH_ROW: u32 = 0x21c;
 /// `14b6a0`'s `T`.
 const SWITCH_T: u32 = STACK - mark_walks::BSP_SWITCH_FRAME;
 
+/// `14b6a0` (`player_positions_initialize_for_new_structure_bsp`); each
+/// callee is a stub held to retail's `ESP` from `T`.
 #[test]
 fn the_typed_players_bsp_switch_matches_14b6a0() {
     let mut r = Rng::new(0x0014_b6a0);
@@ -1077,9 +1079,7 @@ fn the_typed_players_bsp_switch_matches_14b6a0() {
     let mut reached = [0usize; 4];
     for case_no in 0..1500 {
         let mut w = world();
-        let generation = r.next();
-        put(&mut w, VISIT_ACTIVE, r.next());
-        put(&mut w, VISIT_ACTIVE + 4, generation);
+        let generation = visit_generation(&mut w, &mut r);
         for slot in 0..8 {
             let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
             put(&mut w, VISIT_MARKS + 4 * slot, marked);
@@ -1158,7 +1158,7 @@ fn the_typed_players_bsp_switch_matches_14b6a0() {
         let case = Case { point: points::PLAYERS_BSP_SWITCH.base, writes: &w, regs: regs(), stack: &[], stubs: &stubs, watch: &watch };
         let name = format!("14b6a0 case {case_no}");
         let calls = both(&name, &case, &players_bsp_switch_fn);
-        // `14ba3a` reaches `14e0f0` holding the player in `esi`, the structure word in `edi` and the players word in
+        // `14ba3a` reaches `14e0f0` (`player_teleport_on_bsp_switch`) holding the player in `esi`, the structure word in `edi` and the players word in
         // `ebx`, its low byte the facing flag (`xor bl, bl`, `mov bl, 1`).
         for c in calls.iter().filter(|c| c.target == mark_walks::SWITCH_MOVE) {
             assert_eq!(c.esi, Some(c.args[0]), "{name}: 14e0f0's esi is the player");
@@ -1180,11 +1180,7 @@ fn the_typed_players_bsp_switch_matches_14b6a0() {
         }] += 1;
         assert_eq!(calls.last().map(|c| c.target), Some(mark_walks::SWITCH_AFTER), "{name}: 152340 ends the pass");
     }
-    assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
-}
-
-fn objects_initialize_fn(cx: Cx) -> EntryFuture {
-    Box::pin(objects_initialize_entry(cx))
+    assert_reached(&reached, 50, "the cases reach every path");
 }
 
 /// `b67c0`'s game-state block. The whole pool lies in it: the array, the heap, the phase state,
@@ -1197,10 +1193,13 @@ const STATE_USED: u32 = 0x100;
 const STATE_ALLOCATOR: u32 = STATE_BLOCK - 0x100;
 const STATE_ALLOCATOR_VTABLE: u32 = 0x0045_3498;
 
-/// `b67c0` at retail's limits against the lifted body, which runs the real `d4830` and the three
-/// callbacks of its table (`115d10`, `116a10`, `c3a40`), `16b570`, `16b5f0`, `123dd0`, `163ba0`,
-/// `11c9c0`, `296270`, `1cabc0` and the allocator `124700` in the interpreter: only `1088e0` and
-/// `bffa0` are stubbed. The block's image (the four subsystem arrays, the array, the pool header,
+/// `b67c0` (`objects_initialize`) at retail's limits against the lifted body, which runs the real
+/// `d4830` (`widgets_initialize`) and the three callbacks of its table (`115d10`
+/// (`antennas_initialize`), `116a10` (`cloth_initialize`), `c3a40` (`liquid_initialize`)),
+/// `16b570` (`data_new`), `16b5f0` (`data_initialize`), `123dd0` (`game_state_memory_pool_new`),
+/// `163ba0` (`crc_checksum_buffer`), `11c9c0` (`csnzprintf`), `296270` (`reference_list_new`),
+/// `1cabc0` (`cluster_partition_new`) and the allocator `124700` in the interpreter: only `1088e0`
+/// (`object_types_initialize`) and `bffa0` (`lights_initialize`) are stubbed. The block's image (the four subsystem arrays, the array, the pool header,
 /// the phase state, the datum arrays' headers and bitmaps, the cursor), the checksum register and
 /// its table (built, or junk the lifted body reads), the globals it sets (the arrays' four
 /// included), the marks' words, the size words and the names' buffers must match, and so must
