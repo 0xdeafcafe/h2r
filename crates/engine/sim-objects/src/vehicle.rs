@@ -304,8 +304,8 @@ pub trait VehicleHost {
     fn reattach(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `ef4f0(object, &cell)`: the cell is written.
     fn attach(&mut self, body: &mut ObjectRecord, object: u32, cell: &mut f32) -> impl Future<Output = ()> + Send;
-    fn ef870(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
-    fn efb60(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
+    fn vehicle_update_flipping(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
+    fn vehicle_should_override_deactivation(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
     /// `205510`: the early mover's displacement into `vector`.
     fn mover(
         &mut self,
@@ -325,8 +325,8 @@ pub trait VehicleHost {
         vector: &[f32; 3],
         matrix: &[u32; 13],
     ) -> impl Future<Output = ()> + Send;
-    fn f6670(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) -> impl Future<Output = ()> + Send;
-    fn ba3d0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    fn update_suspension(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) -> impl Future<Output = ()> + Send;
+    fn object_reset_interpolation(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `ba1d0(object, &vector, 0)`: the root's velocity change.
     fn root_velocity(
         &mut self,
@@ -346,8 +346,8 @@ pub trait VehicleHost {
         kind: u16,
         cell: f32,
     ) -> impl Future<Output = ()> + Send;
-    fn f6010(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
-    fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    fn create_vehicle_specific_effects(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    fn compute_airborne_ticks(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// A game's vehicle behaviours after the type's physics
     /// ([`crate::vehicle_behaviour`]): `game`'s
     /// ([`crate::movement::vehicle_game`]), for a definition whose format
@@ -364,7 +364,7 @@ pub trait VehicleHost {
     }
     /// `cc380(object) -> al`: [`carrier_word_set`] over the body and the
     /// carrier's word `+12c`. The live host calls the kernel; no guest call.
-    fn cc380(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
+    fn unit_driven_by_ai(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
     /// `372d48`: `base` to the power `exponent`, rounded to `f32`.
     fn pow(&mut self, base: f64, exponent: f32) -> impl Future<Output = f32> + Send;
     /// `b77d0(object, &vector)`.
@@ -373,7 +373,12 @@ pub trait VehicleHost {
     fn child_record(&mut self, body: &mut ObjectRecord, link: u32) -> impl Future<Output = ()> + Send;
     /// `d7b80(&record, child, -1, -1, -1, 0)`.
     fn child_apply(&mut self, body: &mut ObjectRecord, child: Datum) -> impl Future<Output = ()> + Send;
-    fn ba7f0(&mut self, body: &mut ObjectRecord, object: u32, mask: u32) -> impl Future<Output = ()> + Send;
+    fn object_set_model_state_property_per_region(
+        &mut self,
+        body: &mut ObjectRecord,
+        object: u32,
+        mask: u32,
+    ) -> impl Future<Output = ()> + Send;
     fn post_state(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
     fn wake_for_post(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn unit_actions(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
@@ -385,7 +390,7 @@ pub trait VehicleHost {
     ) -> impl Future<Output = bool> + Send;
     /// `b9ef0(object, body + 3d0)`: its `eax`, the out block. The live host runs
     /// [`crate::object_position::root_position`] and calls `b9dd0` for a root with no node.
-    fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
+    fn object_get_center_of_mass(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
 
     /// The movement steps games registered ([`crate::steps`]); the
     /// process's registry unless a host holds its own.
@@ -1029,8 +1034,8 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
             break 'main;
         }
         host.attach(body, object, &mut cell).await;
-        changed |= host.ef870(body, object).await;
-        let ground = body.field(LATCH) & 1 == 0 || host.efb60(body, object).await;
+        changed |= host.vehicle_update_flipping(body, object).await;
+        let ground = body.field(LATCH) & 1 == 0 || host.vehicle_should_override_deactivation(body, object).await;
         if ground {
             ground_path(host, body, object, &def, game, &k, cell, &mut changed).await;
         } else if body.part_field(VehiclePart::MOVER) & 1 != 0 {
@@ -1041,8 +1046,8 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
                 if host.mover(body, record, def.address.wrapping_add(0x2ac), &mut vector).await {
                     let matrix = host.node_matrix(body, object).await;
                     host.mover_apply(body, record, &vector, &matrix).await;
-                    host.f6670(body, object, 0).await;
-                    host.ba3d0(body, object).await;
+                    host.update_suspension(body, object, 0).await;
+                    host.object_reset_interpolation(body, object).await;
                 }
             }
         }
@@ -1076,7 +1081,7 @@ async fn tail<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32
     for link in [VehiclePart::LINK_A, VehiclePart::LINK_B, VehiclePart::LINK_C, VehiclePart::LINK_D] {
         body.set_part_field(link, NONE);
     }
-    let eax = host.b9ef0(body, object).await;
+    let eax = host.object_get_center_of_mass(body, object).await;
     (eax & !0xff) | u32::from(actions | animation | changed)
 }
 
@@ -1103,9 +1108,9 @@ async fn ground_path<H: VehicleHost>(
     if body.part_field(VehiclePart::STATE) >> 2 & 1 == 0 && (0..=6).contains(&def.kind) {
         host.physics(body, object, def.kind as u16, cell).await;
     }
-    host.f6010(body, object).await;
-    host.f6670(body, object, 1).await;
-    host.f6bd0(body, object).await;
+    host.create_vehicle_specific_effects(body, object).await;
+    host.update_suspension(body, object, 1).await;
+    host.compute_airborne_ticks(body, object).await;
     host.game_behaviour(body, object, def, game).await;
 
     let mut sum = 0.0f32;
@@ -1126,7 +1131,7 @@ async fn ground_path<H: VehicleHost>(
     if !(body.part_field(VehiclePart::PULL) > 0.0) {
         return;
     }
-    if host.cc380(body, object).await || body.field(ObjectCore::DAMAGE_FLAGS) >> 2 & 1 != 0 {
+    if host.unit_driven_by_ai(body, object).await || body.field(ObjectCore::DAMAGE_FLAGS) >> 2 & 1 != 0 {
         return;
     }
     let structure = host.structure();
@@ -1261,7 +1266,7 @@ async fn set_state<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object
             }
         }
     }
-    host.ba7f0(body, object, mask).await;
+    host.object_set_model_state_property_per_region(body, object, mask).await;
     let mut state = body.part_field(VehiclePart::STATE);
     if state >> 5 & 1 != 0 {
         if fast {

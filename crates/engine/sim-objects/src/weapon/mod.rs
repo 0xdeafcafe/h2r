@@ -322,7 +322,7 @@ pub trait WeaponHost {
     /// `103c40(eax: object, trigger)`.
     fn owner_set(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
     /// `103b70(eax: object, trigger)`.
-    fn c103b70(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_trigger_begin_safe_tracking(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
     /// `106280(eax: object, &frame[word], &frame[byte])`: its `al`; the
     /// callee fills the frame's word and byte.
     fn owner_test(
@@ -338,17 +338,17 @@ pub trait WeaponHost {
     /// `1027b0(eax: trigger, ecx: object, &frame[18], &frame[19], &frame[1a])`.
     fn inputs(&mut self, body: &mut ObjectRecord, frame: &mut Frame, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
     /// `102d60(eax: object, ecx: trigger)`.
-    fn c102d60(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_trigger_fully_charged(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
     /// `102e10(eax: object, edx: trigger)`.
-    fn c102e10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_trigger_release_charge(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
     /// `102f10(eax: object, edx: trigger)`.
-    fn c102f10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_trigger_overcharged(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
 
     /// `1023d0(eax: barrel; object)`: its `al`. The barrel indexes the
     /// definition's `ec`-byte records at `+2d4` (`imul eax, 0ec` at `1023d7`).
-    fn c1023d0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = u8> + Send;
+    fn weapon_barrel_check_for_reload(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = u8> + Send;
     /// `102100(eax: barrel; object, &frame[14], &frame[17])`: its `al`.
-    fn c102100(
+    fn weapon_barrel_can_fire_this_tick(
         &mut self,
         body: &mut ObjectRecord,
         frame: &mut Frame,
@@ -356,13 +356,13 @@ pub trait WeaponHost {
         barrel: u32,
     ) -> impl Future<Output = bool> + Send;
     /// `102fb0(object, barrel)`.
-    fn c102fb0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_barrel_fire(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
     /// `103f60(object, barrel)`.
-    fn c103f60(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_barrel_finish_recover(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
     /// `103dd0(eax: object, barrel)`.
-    fn c103dd0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_barrel_idle(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
     /// `103e60(eax: object, barrel)`.
-    fn c103e60(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    fn weapon_barrel_recover(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
     /// `ba7f0(owner, args[0], args[1], args[2])`: the overheat effect.
     fn overheat_effect(
         &mut self,

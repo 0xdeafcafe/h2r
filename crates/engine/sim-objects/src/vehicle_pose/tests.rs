@@ -130,6 +130,14 @@ fn a_new_animation_finds_the_channels_and_a_known_one_does_not() {
 }
 
 #[test]
+fn a_stationary_vehicle_with_no_forward_limit_passes_the_sse_indefinite_weight() {
+    let k = Fake::default().pose_constants();
+    let body = vehicle();
+    let facts = Facts::default();
+    assert_eq!(named_weight(1, &body, &facts, &k, [0.0; 3]), 0xffc0_0000);
+}
+
+#[test]
 fn the_named_channels_weigh_in_retails_order() {
     let mut host = Fake { graph: 0x6200, velocity: [1.0, 2.0, -3.0], ..Default::default() };
     let mut body = vehicle();

@@ -37,8 +37,11 @@ const DATA: u32 = 0x0060_5000;
 const BITS: u32 = 0x0060_6000;
 const RECORDS: u32 = 0x0061_0000;
 const COMPONENTS: u32 = 0x0063_0000;
-const BODY: u32 = 0x200;
+// Keep the full vehicle, including the pose channels, inside one aligned slot.
+const BODY: u32 = (::sim_objects::vehicle::BODY_END as u32).next_multiple_of(16);
 const SLOTS: u32 = 100;
+// The relocation stub also uses eight spare slots.
+const _: () = assert!(RECORDS + BODY * (SLOTS + 8) <= COMPONENTS);
 
 /// Globals the walks and the per-object updates read.
 const PHASE_STATE: u32 = 0x004d_e2f4;
@@ -110,6 +113,7 @@ fn pool(g: &mut Guest, case: u32) {
         // DEFER over the slots; types cycle through the table.
         byte(g, h + 2, [0x03, 0x07, 0x0b, 0x13, 0x23, 0x01, 0x83, 0x47][(slot + case) as usize % 8]);
         byte(g, h + 3, ((slot + case) % 13) as u8);
+        g.set_u16(h + 6, BODY as u16).unwrap();
         word(g, h + 8, body);
         // No links unless a case adds them; no component; no animation.
         for off in [0x0c, 0x10, 0x14] {
@@ -2581,8 +2585,9 @@ const SLICE_10_CALLEES: &[(u32, u32)] = &[
     (0xb9ef0, 0),
 ];
 
-/// Slice 10's callouts whose `al` the body branches on.
-const SLICE_10_ANSWERS_AL: &[u32] = &[0xef870, 0xefb60, 0x205510, 0x205be0, 0xcc380, 0x113e40];
+/// Boolean results in AL. The vehicle also ORs the action and animation
+/// answers into its return byte, so both stubs must return a boolean.
+const SLICE_10_ANSWERS_AL: &[u32] = &[0xef870, 0xefb60, 0x205510, 0x205be0, 0xcc380, 0x113e40, 0xe6830, 0x111650];
 
 /// The matg the vehicle update reads (`[4e034c]`, its record at `+144`),
 /// and the definition's marker array (`+2f4`, `4c` bytes each).
@@ -2936,10 +2941,10 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
         self.call(Some(body), 0xef4f0, [None; 6], &[object, TYPED_FRAME + 0x14]);
         *cell = self.f32(TYPED_FRAME + 0x14);
     }
-    async fn ef870(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+    async fn vehicle_update_flipping(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
         self.al(body, 0xef870, [Some(object), None, None, None, None, None], &[])
     }
-    async fn efb60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+    async fn vehicle_should_override_deactivation(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
         self.al(body, 0xefb60, [Some(object), None, None, None, None, None], &[])
     }
     async fn mover(
@@ -2976,10 +2981,10 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
             &[],
         );
     }
-    async fn f6670(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, flag: u32) {
+    async fn update_suspension(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, flag: u32) {
         self.call(Some(body), 0xf6670, [None; 6], &[object, flag]);
     }
-    async fn ba3d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+    async fn object_reset_interpolation(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
         self.call(Some(body), 0xba3d0, [Some(object), None, None, None, None, None], &[]);
     }
     async fn root_velocity(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, vector: &mut [f32; 3]) {
@@ -3009,13 +3014,13 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
         };
         self.call(Some(body), target, regs, &args);
     }
-    async fn f6010(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+    async fn create_vehicle_specific_effects(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
         self.call(Some(body), 0xf6010, [None, Some(object), None, None, None, None], &[]);
     }
-    async fn f6bd0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+    async fn compute_airborne_ticks(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
         self.call(Some(body), 0xf6bd0, [Some(object), None, None, None, None, None], &[TYPED_FRAME + 0x104]);
     }
-    async fn cc380(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+    async fn unit_driven_by_ai(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
         self.al(body, 0xcc380, [Some(object), None, None, None, None, None], &[])
     }
     async fn pow(&mut self, _: f64, exponent: f32) -> f32 {
@@ -3039,7 +3044,7 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
         let record = self.record;
         self.call(Some(body), 0xd7b80, [None; 6], &[record, child.raw(), u32::MAX, u32::MAX, u32::MAX, 0]);
     }
-    async fn ba7f0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, mask: u32) {
+    async fn object_set_model_state_property_per_region(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, mask: u32) {
         self.call(Some(body), 0xba7f0, [None; 6], &[object, u32::MAX, 0, mask]);
     }
     async fn post_state(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
@@ -3057,7 +3062,7 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
         }
         self.al(body, 0x111650, [None; 6], &[object, TYPED_FRAME + 0x20])
     }
-    async fn b9ef0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+    async fn object_get_center_of_mass(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
         let at = self.body_addr + 0x3d0;
         self.call(Some(body), 0xb9ef0, [Some(object), Some(at), None, None, None, None], &[]).0
     }
@@ -3343,7 +3348,7 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
     async fn owner_set(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
         self.call(Some(body), 0x103c40, [Some(object), None, None, None, None, None], &[trigger]);
     }
-    async fn c103b70(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+    async fn weapon_trigger_begin_safe_tracking(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
         self.call(Some(body), 0x103b70, [Some(object), None, None, None, None, None], &[trigger]);
     }
     async fn owner_test(
@@ -3384,19 +3389,19 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
         self.call(Some(body), 0x1027b0, [Some(trigger), Some(object), None, None, None, None], &args);
         self.get_frame(frame);
     }
-    async fn c102d60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+    async fn weapon_trigger_fully_charged(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
         self.call(Some(body), 0x102d60, [Some(object), Some(trigger), None, None, None, None], &[]);
     }
-    async fn c102e10(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+    async fn weapon_trigger_release_charge(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
         self.call(Some(body), 0x102e10, [Some(object), None, Some(trigger), None, None, None], &[]);
     }
-    async fn c102f10(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+    async fn weapon_trigger_overcharged(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
         self.call(Some(body), 0x102f10, [Some(object), None, Some(trigger), None, None, None], &[]);
     }
-    async fn c1023d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) -> u8 {
+    async fn weapon_barrel_check_for_reload(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) -> u8 {
         self.call(Some(body), 0x1023d0, [Some(barrel), None, None, None, None, None], &[object]).0 as u8
     }
-    async fn c102100(
+    async fn weapon_barrel_can_fire_this_tick(
         &mut self,
         body: &mut ::sim_objects::ObjectRecord,
         frame: &mut ::sim_objects::weapon::Frame,
@@ -3409,16 +3414,16 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
         self.get_frame(frame);
         ok
     }
-    async fn c102fb0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+    async fn weapon_barrel_fire(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
         self.call(Some(body), 0x102fb0, [None; 6], &[object, barrel]);
     }
-    async fn c103f60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+    async fn weapon_barrel_finish_recover(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
         self.call(Some(body), 0x103f60, [None; 6], &[object, barrel]);
     }
-    async fn c103dd0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+    async fn weapon_barrel_idle(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
         self.call(Some(body), 0x103dd0, [Some(object), None, None, None, None, None], &[barrel]);
     }
-    async fn c103e60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+    async fn weapon_barrel_recover(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
         self.call(Some(body), 0x103e60, [Some(object), None, None, None, None, None], &[barrel]);
     }
     async fn overheat_effect(&mut self, body: &mut ::sim_objects::ObjectRecord, owner: u32, args: [u32; 3]) {

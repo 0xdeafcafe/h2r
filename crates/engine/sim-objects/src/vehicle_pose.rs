@@ -49,6 +49,7 @@ use guest_layout::Datum;
 use std::future::Future;
 
 use crate::object_core::ObjectCore;
+use crate::sse::Sse;
 use crate::table::ObjectRecord;
 use crate::vehicle::{BODY_END, VehiclePart};
 
@@ -202,11 +203,25 @@ fn named_weight(i: usize, body: &ObjectRecord, facts: &Facts, k: &Constants, v: 
             // definition's `+1f4`, `(x / d + 1) * h`.
             let f = body.field(ObjectCore::FORWARD);
             let u = body.field(ObjectCore::UP);
-            let across = u[1] * f[2] - u[2] * f[1];
-            let along = (f[0] * u[2] - u[0] * f[2]) * v[1];
-            let lift = u[0] * f[1] - f[0] * u[1];
-            let sum = v[0] * across + along + v[2] * lift;
-            ((sum / facts.forward + k.one) * k.half).to_bits()
+            // The callback sees the exact SSE bits, including the indefinite
+            // NaN when a stationary vehicle has a zero forward limit.
+            let mut s = Sse::new();
+            let mut difference = |a, b, c, d| {
+                let left = s.mul(a, b);
+                let right = s.mul(c, d);
+                s.sub(left, right)
+            };
+            let across = difference(u[1], f[2], u[2], f[1]);
+            let along = difference(f[0], u[2], u[0], f[2]);
+            let lift = difference(u[0], f[1], f[0], u[1]);
+            let x = s.mul(v[0], across);
+            let y = s.mul(along, v[1]);
+            let z = s.mul(v[2], lift);
+            let xy = s.add(x, y);
+            let sum = s.add(xy, z);
+            let ratio = s.div(sum, facts.forward);
+            let shifted = s.add(ratio, k.one);
+            s.mul(shifted, k.half).to_bits()
         }
         2 => ratio(body.part_field(VehiclePart::SPEED), facts.forward, facts.reverse, k).to_bits(),
         3 => {

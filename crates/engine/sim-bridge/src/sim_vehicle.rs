@@ -110,8 +110,8 @@ const K_ATTACH_LIMIT: u32 = 0x0046_78d4;
 const G_VECTOR_A: u32 = 0x0046_87a8;
 const G_VECTOR_B: u32 = 0x0046_87ac;
 const G_VECTOR_C: u32 = 0x0046_87b8;
-const B7740: u32 = 0x000b_7740;
-const B1C4B00: u32 = 0x001c_4b00;
+const OBJECT_SET_VELOCITIES_INTERNAL: u32 = 0x000b_7740;
+const HAVOK_OBJECT_SET_VELOCITIES: u32 = 0x001c_4b00;
 const K_LIMIT_SCALE: u32 = 0x0045_dc0c;
 const K_HEIGHT: u32 = 0x0045_dc84;
 const K_RATIO: u32 = 0x0045_df10;
@@ -124,11 +124,11 @@ const MOVER_APPLY: u32 = 0x001c_fb90;
 const ROOT_VELOCITY: u32 = points::OBJECT_ROOT_VELOCITY.base;
 const POW: u32 = 0x0037_2d48;
 const CHILD_APPLY: u32 = 0x000d_7b80;
-const BA7F0: u32 = 0x000b_a7f0;
+const OBJECT_SET_MODEL_STATE_PROPERTY_PER_REGION: u32 = 0x000b_a7f0;
 const POST_STATE: u32 = 0x0011_3e40;
 const UNIT_ANIMATION: u32 = 0x0011_1650;
 /// `b9dd0` (`eax` the object, `esi` the out words): the position `b9ef0` answers when the root has no model node.
-const B9DD0: u32 = 0x000b_9dd0;
+const OBJECT_GET_ORIGIN: u32 = 0x000b_9dd0;
 
 /// A registered step's events and markers (`VehicleHost::step_*`): the
 /// vehicle definition's suspension sound (`+288`, the one `f6670` reads),
@@ -272,8 +272,8 @@ pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_RATE,
     COMPONENT_COMMIT,
     REATTACH,
-    B7740,
-    B1C4B00,
+    OBJECT_SET_VELOCITIES_INTERNAL,
+    HAVOK_OBJECT_SET_VELOCITIES,
     NODE_MATRIX,
     MOVER_APPLY,
     vehicle_contact_sound::callee::NEXT_CONTACT,
@@ -325,12 +325,12 @@ pub const GUEST_CALLS: &[u32] = &[
     EFFECT_DESTROY,
     POW,
     CHILD_APPLY,
-    BA7F0,
+    OBJECT_SET_MODEL_STATE_PROPERTY_PER_REGION,
     POST_STATE,
     points::OBJECT_WAKE_FOR_POST.base,
     points::UNIT_ACTIONS_UPDATE.base,
     UNIT_ANIMATION,
-    B9DD0,
+    OBJECT_GET_ORIGIN,
 ];
 
 /// The live host: the object's body read and written through the entry's
@@ -902,7 +902,7 @@ impl VehicleHost for VehicleCalls {
         *cell = self.f32_at(self.s(CELL));
     }
 
-    async fn ef870(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
+    async fn vehicle_update_flipping(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
         // `ef870`: the kernel over the working copy, its callees `ba1d0`
         // and `b77d0`'s (`ImpulseHost`) the guest calls.
         let t = self.u32_at(points::GAME_TIME.base);
@@ -924,7 +924,7 @@ impl VehicleHost for VehicleCalls {
         vehicle_leaves::impulse_tick(self, body, object, &inputs, first).await
     }
 
-    async fn efb60(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
+    async fn vehicle_should_override_deactivation(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
         // `efb60`: the kernel over the working copy; no guest call.
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
         vehicle_leaves::inputs_live(body, self.u32_at(d + 0x1ec))
@@ -956,7 +956,7 @@ impl VehicleHost for VehicleCalls {
         self.on(body, "mover apply 1cfb90", GuestCall::new(MOVER_APPLY).eax(self.s(VECTOR)).ecx(self.s(MATRIX)).esi(record)).await;
     }
 
-    async fn f6670(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) {
+    async fn update_suspension(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) {
         // `f6670`: the kernel over guest memory
         // (`sim_objects::vehicle_contact_sound`), the body flushed before
         // and read again after; its guest callees go below the scratch.
@@ -967,7 +967,7 @@ impl VehicleHost for VehicleCalls {
         self.reload(body);
     }
 
-    async fn ba3d0(&mut self, body: &mut ObjectRecord, object: u32) {
+    async fn object_reset_interpolation(&mut self, body: &mut ObjectRecord, object: u32) {
         // `ba3d0`: three marks cleared, then the wake `b7360` (the guest
         // call is a tail call there).
         vehicle_leaves::clear_marks(self, body, object).await;
@@ -1049,7 +1049,7 @@ impl VehicleHost for VehicleCalls {
         self.reload(body);
     }
 
-    async fn f6010(&mut self, body: &mut ObjectRecord, object: u32) {
+    async fn create_vehicle_specific_effects(&mut self, body: &mut ObjectRecord, object: u32) {
         // `f6010`: the definition's type picks the callee, which takes the
         // object on the stack alone (type 3 `f6060`, type 4 `f62f0`, any
         // other nothing). Both are kernels over guest memory
@@ -1072,7 +1072,7 @@ impl VehicleHost for VehicleCalls {
         self.reload(body);
     }
 
-    async fn f6bd0(&mut self, body: &mut ObjectRecord, _object: u32) {
+    async fn compute_airborne_ticks(&mut self, body: &mut ObjectRecord, _object: u32) {
         // `f6bd0`: the kernel over the working copy and the contact buffer;
         // no guest call.
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
@@ -1083,7 +1083,7 @@ impl VehicleHost for VehicleCalls {
         vehicle_leaves::contact_counters(body, kind, counts, k, &contacts);
     }
 
-    async fn cc380(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
+    async fn unit_driven_by_ai(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
         vehicle::carrier_word_set(body, |carrier| {
             let target = self.u32_at(self.header(carrier.raw()) + 8);
             self.u32_at(target + 0x12c)
@@ -1424,8 +1424,8 @@ impl VehicleHost for VehicleCalls {
             .await;
     }
 
-    async fn ba7f0(&mut self, body: &mut ObjectRecord, object: u32, mask: u32) {
-        self.on(body, "vehicle ba7f0", GuestCall::new(BA7F0).args([object, NONE, 0, mask])).await;
+    async fn object_set_model_state_property_per_region(&mut self, body: &mut ObjectRecord, object: u32, mask: u32) {
+        self.on(body, "vehicle ba7f0", GuestCall::new(OBJECT_SET_MODEL_STATE_PROPERTY_PER_REGION).args([object, NONE, 0, mask])).await;
     }
 
     async fn post_state(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
@@ -1451,7 +1451,7 @@ impl VehicleHost for VehicleCalls {
             != 0
     }
 
-    async fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
+    async fn object_get_center_of_mass(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
         // `b9ef0` is `root_position` over the guest's memory; a root with no
         // node falls to `b9dd0`. Either way `eax` is the out block.
         let at = self.body_addr + 0x3d0;
@@ -1464,7 +1464,7 @@ impl VehicleHost for VehicleCalls {
                 self.reload(body);
             }
             None => {
-                self.on(body, "vehicle position b9dd0", GuestCall::new(B9DD0).eax(object).esi(at)).await;
+                self.on(body, "vehicle position b9dd0", GuestCall::new(OBJECT_GET_ORIGIN).eax(object).esi(at)).await;
             }
         }
         at
@@ -1494,13 +1494,13 @@ impl AttachHost for VehicleCalls {
         self.put(self.s(CELL), &[v.to_bits()]);
     }
 
-    async fn f42f0(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
+    async fn vehicle_is_running_trick(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
         // `f42f0`: the kernel over the working copy; no guest call.
         let t = self.u32_at(points::GAME_TIME.base);
         vehicle_leaves::trick_running(body, self.f32_at(t + 4), self.f32_at(K_TRICK_SHORT), self.f32_at(K_TRICK_LONG))
     }
 
-    async fn eec90(&mut self, body: &mut ObjectRecord, _object: u32) {
+    async fn vehicle_update_control_classic(&mut self, body: &mut ObjectRecord, _object: u32) {
         // `eec90`: the kernel over the working copy; the CRT's `pow` is its
         // one guest call. The follow value goes to the cell.
         let t = self.u32_at(points::GAME_TIME.base);
@@ -1533,7 +1533,7 @@ impl AttachHost for VehicleCalls {
         self.put(self.s(CELL), &[value.to_bits()]);
     }
 
-    async fn ef070(&mut self, body: &mut ObjectRecord, _object: u32) {
+    async fn vehicle_update_control_tank(&mut self, body: &mut ObjectRecord, _object: u32) {
         // `ef070`: the kernel over the working copy; no guest call.
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
         let t = self.u32_at(points::GAME_TIME.base);
@@ -1585,15 +1585,15 @@ impl ImpulseHost for VehicleCalls {
         }
     }
 
-    async fn b7740(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) {
-        self.on(body, "impulse b7740", GuestCall::new(B7740).eax(object).ecx(first).edi(second).args([0])).await;
+    async fn object_set_velocities_internal(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) {
+        self.on(body, "impulse b7740", GuestCall::new(OBJECT_SET_VELOCITIES_INTERNAL).eax(object).ecx(first).edi(second).args([0])).await;
     }
 
-    async fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) {
-        self.on(body, "impulse 1c4b00", GuestCall::new(B1C4B00).eax(object).ebx(first).args([second, 1])).await;
+    async fn havok_object_set_velocities(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) {
+        self.on(body, "impulse 1c4b00", GuestCall::new(HAVOK_OBJECT_SET_VELOCITIES).eax(object).ebx(first).args([second, 1])).await;
     }
 
-    async fn b9b90(&mut self, body: &mut ObjectRecord, object: u32) {
+    async fn object_set_at_rest(&mut self, body: &mut ObjectRecord, object: u32) {
         self.on(body, "impulse b9b90", GuestCall::new(REATTACH).edx(0).args([object])).await;
     }
 

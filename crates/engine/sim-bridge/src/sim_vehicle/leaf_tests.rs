@@ -58,7 +58,7 @@ async fn carrier_entry(cx: Cx) -> EntryResult {
     let object = cx.entry().eax;
     let (addr, mut body) = VehicleCalls::record(&cx, object);
     let mut host = VehicleCalls::new(cx, addr, &body);
-    let set = host.cc380(&mut body, object).await;
+    let set = host.unit_driven_by_ai(&mut body, object).await;
     Ok(Ret::new(u32::from(set), 0))
 }
 
@@ -195,7 +195,7 @@ async fn dispatch_entry(cx: Cx) -> EntryResult {
     let (addr, mut body) = VehicleCalls::record(&cx, object);
     let mut host = VehicleCalls::new(cx, addr, &body);
     let kind = host.u16_at(host.definition_address(body.field(ObjectCore::DEFINITION).raw()) + 0x1f0) as i16;
-    host.f6010(&mut body, object).await;
+    host.create_vehicle_specific_effects(&mut body, object).await;
     host.flush(&body);
     let eax = if kind == 3 || kind == 4 { 0 } else { i32::from(kind).wrapping_sub(4) as u32 };
     Ok(Ret::new(eax, 0))

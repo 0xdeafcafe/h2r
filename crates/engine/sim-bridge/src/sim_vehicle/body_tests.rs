@@ -87,7 +87,7 @@ fn inputs_entry(cx: Cx) -> EntryFuture {
         let object = cx.entry().eax;
         let (addr, mut body) = VehicleCalls::record(&cx, object);
         let mut host = VehicleCalls::new(cx, addr, &body);
-        let live = host.efb60(&mut body, object).await;
+        let live = host.vehicle_should_override_deactivation(&mut body, object).await;
         Ok(Ret::new(u32::from(live), 0))
     })
 }
@@ -127,7 +127,7 @@ fn counters_entry(cx: Cx) -> EntryFuture {
         let (addr, mut body) = VehicleCalls::record(&cx, object);
         let mut host = VehicleCalls::new(cx, addr, &body);
         host.scratch.base = contacts - CONTACTS;
-        host.f6bd0(&mut body, object).await;
+        host.compute_airborne_ticks(&mut body, object).await;
         host.flush(&body);
         Ok(Ret::new(0, 4))
     })
@@ -240,7 +240,7 @@ fn tick_entry(cx: Cx) -> EntryFuture {
         let (addr, mut body) = VehicleCalls::record(&cx, object);
         let mut host = VehicleCalls::new(cx, addr, &body);
         host.scratch.base = STACK - 0x44;
-        let live = host.ef870(&mut body, object).await;
+        let live = host.vehicle_update_flipping(&mut body, object).await;
         host.flush(&body);
         Ok(Ret::new(u32::from(live), 0))
     })
@@ -304,7 +304,7 @@ fn marks_entry(cx: Cx) -> EntryFuture {
         let object = cx.entry().eax;
         let (addr, mut body) = VehicleCalls::record(&cx, object);
         let mut host = VehicleCalls::new(cx, addr, &body);
-        host.ba3d0(&mut body, object).await;
+        host.object_reset_interpolation(&mut body, object).await;
         host.flush(&body);
         Ok(Ret::new(0, 0))
     })
@@ -484,7 +484,7 @@ fn steer_entry(cx: Cx) -> EntryFuture {
         let object = cx.entry().eax;
         let (addr, mut body) = VehicleCalls::record(&cx, object);
         let mut host = VehicleCalls::new(cx, addr, &body);
-        host.ef070(&mut body, object).await;
+        host.vehicle_update_control_tank(&mut body, object).await;
         host.flush(&body);
         Ok(Ret::new(0, 0))
     })

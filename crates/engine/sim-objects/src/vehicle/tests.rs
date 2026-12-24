@@ -189,7 +189,7 @@ struct Fake {
     gather: bool,
     post: bool,
     vector: [f32; 3],
-    b9ef0: u32,
+    center_of_mass_eax: u32,
     actions: bool,
     animation: bool,
     child: Option<Child>,
@@ -273,11 +273,11 @@ impl VehicleHost for Fake {
         *cell = 0.75;
         self.log("attach");
     }
-    async fn ef870(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+    async fn vehicle_update_flipping(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
         self.log("ef870");
         false
     }
-    async fn efb60(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+    async fn vehicle_should_override_deactivation(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
         self.log("efb60");
         false
     }
@@ -292,10 +292,10 @@ impl VehicleHost for Fake {
     async fn mover_apply(&mut self, _: &mut ObjectRecord, _: u32, _: &[f32; 3], m: &[u32; 13]) {
         self.log(format!("mover_apply {}", m[0]));
     }
-    async fn f6670(&mut self, _: &mut ObjectRecord, _: u32, flag: u32) {
+    async fn update_suspension(&mut self, _: &mut ObjectRecord, _: u32, flag: u32) {
         self.log(format!("f6670 {flag}"));
     }
-    async fn ba3d0(&mut self, _: &mut ObjectRecord, _: u32) {
+    async fn object_reset_interpolation(&mut self, _: &mut ObjectRecord, _: u32) {
         self.log("ba3d0");
     }
     async fn root_velocity(&mut self, _: &mut ObjectRecord, _: u32, v: &mut [f32; 3]) {
@@ -309,13 +309,13 @@ impl VehicleHost for Fake {
     async fn physics(&mut self, _: &mut ObjectRecord, _: u32, kind: u16, cell: f32) {
         self.log(format!("physics {kind} {cell}"));
     }
-    async fn f6010(&mut self, _: &mut ObjectRecord, _: u32) {
+    async fn create_vehicle_specific_effects(&mut self, _: &mut ObjectRecord, _: u32) {
         self.log("f6010");
     }
-    async fn f6bd0(&mut self, _: &mut ObjectRecord, _: u32) {
+    async fn compute_airborne_ticks(&mut self, _: &mut ObjectRecord, _: u32) {
         self.log("f6bd0");
     }
-    async fn cc380(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+    async fn unit_driven_by_ai(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
         self.log("cc380");
         false
     }
@@ -332,7 +332,7 @@ impl VehicleHost for Fake {
     async fn child_apply(&mut self, _: &mut ObjectRecord, child: Datum) {
         self.log(format!("child_apply {:#x}", child.raw()));
     }
-    async fn ba7f0(&mut self, body: &mut ObjectRecord, _: u32, mask: u32) {
+    async fn object_set_model_state_property_per_region(&mut self, body: &mut ObjectRecord, _: u32, mask: u32) {
         self.log(format!("ba7f0 {mask:#x}"));
         // The callee may change the body: the update reads the state after.
         let s = body.part_field(VehiclePart::STATE);
@@ -353,9 +353,9 @@ impl VehicleHost for Fake {
         self.log(format!("unit_animation {w:?}"));
         self.animation
     }
-    async fn b9ef0(&mut self, _: &mut ObjectRecord, _: u32) -> u32 {
+    async fn object_get_center_of_mass(&mut self, _: &mut ObjectRecord, _: u32) -> u32 {
         self.log("b9ef0");
-        self.b9ef0
+        self.center_of_mass_eax
     }
     fn movement_model(&mut self) -> crate::movement::MovementModel {
         self.model
@@ -722,7 +722,7 @@ fn a_parented_vehicle_is_reattached_and_nothing_else_moves() {
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
     body.set_field(ObjectCore::PARENT, Datum(0x8002_0003));
     body.set_field(LATCH, 1);
-    let mut host = Fake { definition: definition(2, 0), b9ef0: 0x1234_5600, ..Default::default() };
+    let mut host = Fake { definition: definition(2, 0), center_of_mass_eax: 0x1234_5600, ..Default::default() };
     let eax = run(&mut host, &mut body);
     assert_eq!(
         host.calls,
@@ -1105,7 +1105,7 @@ fn a_registered_steps_animation_runs_the_updates_tail_last() {
     // Not its own root and an idle manager: no wake.
     body.set_field(ObjectCore::PHYSICS, 1);
     body.set_field(LATCH, 1);
-    let mut host = Fake { definition: definition(2, 0), post: true, b9ef0: 0x1234_5600, ..Default::default() };
+    let mut host = Fake { definition: definition(2, 0), post: true, center_of_mass_eax: 0x1234_5600, ..Default::default() };
     let eax = emit(&mut host, &mut body, vec![StepEvent::Animate, StepEvent::Blur { on: true }], false);
     assert_eq!(
         host.calls,

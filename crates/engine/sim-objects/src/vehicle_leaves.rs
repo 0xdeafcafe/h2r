@@ -163,11 +163,23 @@ pub trait ImpulseHost {
     /// Writes the vectors the callees read through their pointers.
     fn place(&mut self, first: Option<&VecRef>, second: Option<&VecRef>);
     /// `b7740(object, first: ecx, second: edi, 0)`; each is a pointer or null (`b77d0` hands its `eax` on in `edi`).
-    fn b7740(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) -> impl Future<Output = ()> + Send;
+    fn object_set_velocities_internal(
+        &mut self,
+        body: &mut ObjectRecord,
+        object: u32,
+        first: u32,
+        second: u32,
+    ) -> impl Future<Output = ()> + Send;
     /// `1c4b00(object: eax, first: ebx; second, 1)`; each vector is the pointer or null (`b77d0` keeps its stack argument in `ebx`).
-    fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) -> impl Future<Output = ()> + Send;
+    fn havok_object_set_velocities(
+        &mut self,
+        body: &mut ObjectRecord,
+        object: u32,
+        first: u32,
+        second: u32,
+    ) -> impl Future<Output = ()> + Send;
     /// `b9b90(object)` with `dl` 0.
-    fn b9b90(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    fn object_set_at_rest(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `b7360(object)`.
     fn wake(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `bba20(object)`.
@@ -196,11 +208,11 @@ pub async fn impulse<H: ImpulseHost>(
     threshold: f32,
 ) {
     host.place(first.as_ref(), second.as_ref());
-    host.b7740(body, object, first.map_or(0, |v| v.addr), second.map_or(0, |v| v.addr)).await;
-    host.b1c4b00(body, object, first.map_or(0, |v| v.addr), second.map_or(0, |v| v.addr)).await;
+    host.object_set_velocities_internal(body, object, first.map_or(0, |v| v.addr), second.map_or(0, |v| v.addr)).await;
+    host.havok_object_set_velocities(body, object, first.map_or(0, |v| v.addr), second.map_or(0, |v| v.addr)).await;
     let wake = first.as_ref().is_some_and(|v| heavy(v, threshold)) || second.as_ref().is_some_and(|v| heavy(v, threshold));
     if wake {
-        host.b9b90(body, object).await;
+        host.object_set_at_rest(body, object).await;
         host.wake(body, object).await;
         host.wake_for_post(body, object).await;
     }
@@ -378,11 +390,11 @@ pub trait AttachHost {
     /// Stores the float the caller's cell holds.
     fn cell(&mut self, v: f32);
     /// `f42f0(object) -> al`.
-    fn f42f0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
+    fn vehicle_is_running_trick(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
     /// `eec90(object, &cell)`.
-    fn eec90(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    fn vehicle_update_control_classic(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `ef070(object)`.
-    fn ef070(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    fn vehicle_update_control_tank(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `2053c0(direction, step)` with `ecx` the body's `+3dc` and `edx` the
     /// definition's `+1f4`: [`slide`] over them; the live host calls no guest function.
     fn slide(&mut self, body: &mut ObjectRecord, direction: f32, step: f32) -> impl Future<Output = ()> + Send;
@@ -453,7 +465,7 @@ pub fn slide(lean: f32, rates: SlideRates, one: f32, direction: f32, step: f32) 
 /// state the lean `+3e0` slides `+3dc` (`2053c0`) and the animation
 /// block's first vector moves into `+3e4`, its change into `+3f0`.
 pub async fn attach<H: AttachHost>(host: &mut H, body: &mut ObjectRecord, object: u32, i: &AttachInputs) {
-    let found = host.f42f0(body, object).await;
+    let found = host.vehicle_is_running_trick(body, object).await;
     let held = found || flag(body.field(F148), 11);
     if i.kind == 5 {
         // `ef545`..`ef595`: a value within `0..=k` is set to `k`.
@@ -527,8 +539,8 @@ pub async fn attach<H: AttachHost>(host: &mut H, body: &mut ObjectRecord, object
         }
     }
     match i.style {
-        0 => host.eec90(body, object).await,
-        2 => host.ef070(body, object).await,
+        0 => host.vehicle_update_control_classic(body, object).await,
+        2 => host.vehicle_update_control_tank(body, object).await,
         _ => {}
     }
     if !flag(u32::from(body.field(STATE)), 7) {

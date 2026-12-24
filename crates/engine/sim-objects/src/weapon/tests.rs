@@ -143,7 +143,7 @@ impl WeaponHost for Fake {
     async fn owner_set(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
         self.calls.push(format!("owner set {t}"));
     }
-    async fn c103b70(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+    async fn weapon_trigger_begin_safe_tracking(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
         self.calls.push(format!("103b70 {t}"));
     }
     async fn owner_test(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, word: usize, byte: usize) -> bool {
@@ -162,35 +162,35 @@ impl WeaponHost for Fake {
         self.calls.push("inputs".into());
         f.set(triggers::OUT_FIRST, 1);
     }
-    async fn c102d60(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+    async fn weapon_trigger_fully_charged(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
         self.calls.push(format!("102d60 {t}"));
     }
-    async fn c102e10(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+    async fn weapon_trigger_release_charge(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
         self.calls.push(format!("102e10 {t}"));
     }
-    async fn c102f10(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+    async fn weapon_trigger_overcharged(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
         self.calls.push(format!("102f10 {t}"));
     }
-    async fn c1023d0(&mut self, _: &mut ObjectRecord, _: u32, barrel: u32) -> u8 {
+    async fn weapon_barrel_check_for_reload(&mut self, _: &mut ObjectRecord, _: u32, barrel: u32) -> u8 {
         self.calls.push(format!("1023d0 {barrel}"));
         u8::from(self.start_ok)
     }
-    async fn c102100(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, b: u32) -> bool {
+    async fn weapon_barrel_can_fire_this_tick(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, b: u32) -> bool {
         self.calls.push(format!("102100 {b}"));
         f.set(0x14, 0);
         f.set(0x17, 0);
         self.can_fire
     }
-    async fn c102fb0(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+    async fn weapon_barrel_fire(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
         self.calls.push(format!("102fb0 {b}"));
     }
-    async fn c103f60(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+    async fn weapon_barrel_finish_recover(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
         self.calls.push(format!("103f60 {b}"));
     }
-    async fn c103dd0(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+    async fn weapon_barrel_idle(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
         self.calls.push(format!("103dd0 {b}"));
     }
-    async fn c103e60(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+    async fn weapon_barrel_recover(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
         self.calls.push(format!("103e60 {b}"));
     }
     async fn overheat_effect(&mut self, _: &mut ObjectRecord, owner: u32, args: [u32; 3]) {
@@ -545,7 +545,7 @@ fn a_barrel_that_fires_a_shot_heats_spins_and_raises_its_value() {
 }
 
 #[test]
-fn an_unstarted_idle_barrel_asks_1023d0_with_its_own_index() {
+fn an_unstarted_idle_barrel_checks_for_reload_with_its_own_index() {
     // Two barrels, neither started: each idle one calls `1023d0` with its
     // index in `eax` (`ff14c`), which the callee scales by `ec`.
     let mut host = Fake { def: Definition { barrel_count: 2, barrels: vec![Default::default(); 2], ..def() }, ..Default::default() };

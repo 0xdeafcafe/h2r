@@ -11,9 +11,9 @@
 //! and `+4` name A and B (unless `-1` or `0`), its bytes `+8` and `+9` go
 //! with them.
 //!
-//! The callees are the host's async methods, each named for the retail
-//! function it calls (`c_` and the address); the register each reads is in
-//! the live host's table (`sim_bridge::sim_unit_anim`).
+//! Each async host method documents its retail address. The live host's
+//! table (`sim_bridge::sim_units::anim`) lists the registers each reads.
+//! The manager and channel accessors share the code at `1c6440`.
 
 use guest_layout::{Datum, View};
 
@@ -63,67 +63,67 @@ pub trait AnimHost: UnitHost {
     fn zero_vector(&self) -> [u32; 3];
 
     /// `113910(unit) -> al`.
-    async fn c_113910(&mut self, unit: Datum) -> bool;
+    async fn unit_animation_update_interpolators(&mut self, unit: Datum) -> bool;
     /// `10eef0(eax unit, dl byte, stack 0) -> eax`: the unit's default name.
-    async fn c_10eef0(&mut self, unit: Datum, byte: u8) -> u32;
+    async fn unit_animation_get_desired_seat(&mut self, unit: Datum, byte: u8) -> u32;
     /// `1cb710(esi block, stack: callback `bf600`, unit, shifted, near, far)`.
-    async fn c_1cb710(&mut self, block: u32, args: [u32; 5]);
+    async fn animation_manager_update_state_animation(&mut self, block: u32, args: [u32; 5]);
     /// `e6a20(eax subject, esi unit, stack: count, argument)`.
-    async fn c_e6a20(&mut self, unit: Datum, subject: u32, count: u32, argument: u32);
+    async fn unit_action_animation_event(&mut self, unit: Datum, subject: u32, count: u32, argument: u32);
     /// `1c6440(ecx block) -> eax`: the pointer to the block's playing
     /// definition record.
     async fn c_1c6440(&mut self, block: u32) -> u32;
     /// `e6b00(ebx unit, stack: key, &A, &B)`: both answers start at
     /// `default`; `None` when the caller wants neither.
-    async fn c_e6b00(&mut self, unit: Datum, key: u32, default: Option<u32>) -> (u32, u32);
+    async fn unit_action_animation_finished(&mut self, unit: Datum, key: u32, default: Option<u32>) -> (u32, u32);
     /// `bfc90(ecx unit) -> al`.
-    async fn c_bfc90(&mut self, unit: Datum) -> bool;
+    async fn object_prevent_animation_cache_access(&mut self, unit: Datum) -> bool;
     /// The chain `1c7380`, `10eea0`, `10ee70`, `13e420`, `ba160`, `1c73a0`,
     /// `142570`, `b8bd0` for seat `seat`; `None` when `10eea0` answers 0.
     async fn seat_frame(&mut self, unit: Datum, block: u32, seat: i32) -> Option<SeatFrame>;
     /// `e5840(esi unit, ecx &vector, stack: restart)`.
-    async fn c_e5840(&mut self, unit: Datum, vector: [u32; 3], restart: bool);
+    async fn biped_sentinel_physics_translate_origin(&mut self, unit: Datum, vector: [u32; 3], restart: bool);
     /// `e4300(eax unit)`.
-    async fn c_e4300(&mut self, unit: Datum);
+    async fn biped_stop_landing(&mut self, unit: Datum);
     /// `11b710(eax unit, ecx source, stack: name)`. The mount path pushes
     /// the name from ECX. The channel path leaves its shifted flags there.
-    async fn c_11b710(&mut self, unit: Datum, name: u32, source: u32);
+    async fn unit_stop_custom_animation(&mut self, unit: Datum, name: u32, source: u32);
     /// `10f5f0(eax unit) -> eax`.
-    async fn c_10f5f0(&mut self, unit: Datum) -> u32;
+    async fn unit_animation_get_state(&mut self, unit: Datum) -> u32;
     /// `a7670(eax unit) -> al`.
-    async fn c_a7670(&mut self, unit: Datum) -> bool;
+    async fn simulation_query_object_is_predicted(&mut self, unit: Datum) -> bool;
     /// `d6bc0(stack unit)`.
-    async fn c_d6bc0(&mut self, unit: Datum);
+    async fn object_destroy(&mut self, unit: Datum);
     /// `111010(ecx unit) -> eax`, with the answer in AL.
-    async fn c_111010(&mut self, unit: Datum) -> u32;
+    async fn unit_animation_state_loops(&mut self, unit: Datum) -> u32;
     /// `c7070(ecx unit, eax result of 111010) -> al`.
-    async fn c_c7070(&mut self, unit: Datum, eax: u32) -> bool;
+    async fn unit_is_in_entering_state(&mut self, unit: Datum, eax: u32) -> bool;
     /// `1103a0(stack: unit, B, byte) -> al`.
-    async fn c_1103a0(&mut self, unit: Datum, b: u32, byte: u8) -> bool;
+    async fn unit_animation_state_interruptable(&mut self, unit: Datum, b: u32, byte: u8) -> bool;
     /// `10f430(eax flags, stack: unit, A, k, k, B, 0, 0) -> al`.
-    async fn c_10f430(&mut self, unit: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool;
+    async fn unit_animation_set_seat_weapons_and_state(&mut self, unit: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool;
     /// `1ccba0(eax block)`.
-    async fn c_1ccba0(&mut self, block: u32);
+    async fn animation_manager_reset_state_channels(&mut self, block: u32);
     /// `10ee20(ecx block) -> al`.
-    async fn c_10ee20(&mut self, block: u32) -> bool;
+    async fn state_channel_paused(&mut self, block: u32) -> bool;
     /// `1060a0(eax weapon, ecx unit)`.
-    async fn c_1060a0(&mut self, unit: Datum, weapon: Datum);
+    async fn weapon_precache_animations(&mut self, unit: Datum, weapon: Datum);
     /// `1ce180(ecx, edx, edi block, stack: name, 1, 1)`.
-    async fn c_1ce180(&mut self, block: u32, words: [u32; 3]);
+    async fn animation_manager_precache_goal(&mut self, block: u32, words: [u32; 3]);
     /// `1c68c0(eax channel, stack: block, k, unit)`.
-    async fn c_1c68c0(&mut self, unit: Datum, channel: u32, block: u32, k: u32);
+    async fn animation_channel_update(&mut self, unit: Datum, channel: u32, block: u32, k: u32);
     /// `1c63f0(eax channel)`.
-    async fn c_1c63f0(&mut self, channel: u32);
+    async fn animation_channel_reset(&mut self, channel: u32);
     /// `114330(eax unit)`.
-    async fn c_114330(&mut self, unit: Datum);
+    async fn unit_animation_locate_constant_overlay(&mut self, unit: Datum);
     /// `110fc0(eax unit) -> al`.
-    async fn c_110fc0(&mut self, unit: Datum) -> bool;
+    async fn unit_animation_action_loops(&mut self, unit: Datum) -> bool;
     /// `ba350(esi unit, stack: k)`.
-    async fn c_ba350(&mut self, unit: Datum, k: u32);
+    async fn object_start_interpolation(&mut self, unit: Datum, k: u32);
     /// `10dc70(eax unit) -> al`.
-    async fn c_10dc70(&mut self, unit: Datum) -> bool;
+    async fn unit_update_lipsync_state(&mut self, unit: Datum) -> bool;
     /// `10eaf0(eax unit) -> al`.
-    async fn c_10eaf0(&mut self, unit: Datum) -> bool;
+    async fn unit_update_emotional_state(&mut self, unit: Datum) -> bool;
 }
 
 const WHO: &str = "unit_update::animation_state";
@@ -160,7 +160,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
     let mut given = false;
     let mut bb = 0u8;
     let mut flags = 0u32;
-    let mut result = h.c_113910(unit).await;
+    let mut result = h.unit_animation_update_interpolators(unit).await;
 
     let request = Request::at(request);
     let w = h.read32(request.addr_of(Request::STATE));
@@ -188,7 +188,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             } else {
                 if a == imm(h, 0x11176b + 4) {
                     let byte = h.read8(request.addr_of(Request::DEFAULT_STATE_BYTE));
-                    a = h.c_10eef0(unit, byte).await;
+                    a = h.unit_animation_get_desired_seat(unit, byte).await;
                 }
                 if r(h, unit).unit_field(UnitPart::DELAY_TICKS) != 0 {
                     a = imm(h, 0x11179b + 4);
@@ -216,14 +216,14 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             base.wrapping_add(i32::from(rc.field(tail::ORIENTATION_OFFSET) as i16) as u32),
             base.wrapping_add(i32::from(rc.field(tail::NODE_WORD) as i16) as u32),
         ];
-        h.c_1cb710(ab_addr, args).await;
+        h.animation_manager_update_state_animation(ab_addr, args).await;
 
         let rc = r(h, unit);
         let a_before = rc.body_u32(ab + block::NAME_A);
         let b_before = rc.body_u32(ab + block::NAME_B);
         let (count, argument) = first.notice(rc);
         if count != 0 {
-            h.c_e6a20(unit, b_before, u32::from(count), u32::from(argument)).await;
+            h.unit_action_animation_event(unit, b_before, u32::from(count), u32::from(argument)).await;
         }
         let rc = r(h, unit);
         if rc.body_u8(ab + block::FLAGS) & 1 != 0 || first.live_byte(rc) & 1 == 0 || first.flags_a(rc) & 9 != 0 {
@@ -253,7 +253,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
 
         // The names the state asks for.
         let default = imm(h, 0x1118bd + 1);
-        let (na, nb) = h.c_e6b00(unit, b_before, Some(default)).await;
+        let (na, nb) = h.unit_action_animation_finished(unit, b_before, Some(default)).await;
         if na != imm(h, 0x1118d5 + 1) || nb != imm(h, 0x1118e0 + 2) {
             a = na;
             b = nb;
@@ -291,7 +291,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         match case {
             Case::Seat => {
                 let rc = r(h, unit);
-                if rc.field(ObjectCore::BODY_KIND) == 0 && !h.c_bfc90(unit).await {
+                if rc.field(ObjectCore::BODY_KIND) == 0 && !h.object_prevent_animation_cache_access(unit).await {
                     let rc = r(h, unit);
                     let biped = h.tag_view::<Bipd>(rc.field(ObjectCore::DEFINITION));
                     let seat = i32::from(h.read16(biped.addr_of(Bipd::PELVIS_NODE_INDEX)) as i16);
@@ -305,7 +305,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                         };
                         let a_before_now = a_before;
                         let restart = if b == b_before { a != a_before_now } else { true };
-                        h.c_e5840(unit, vector, restart).await;
+                        h.biped_sentinel_physics_translate_origin(unit, vector, restart).await;
                         changed = b != b_before;
                     }
                 }
@@ -333,22 +333,22 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                 if s == k(h, 0x111b2e + 2) {
                     let mut kill = false;
                     if (h.read32(def.addr_of(Unit::UNIT_FLAGS)) >> 1) & 1 != 0 {
-                        let word = h.c_10f5f0(unit).await;
+                        let word = h.unit_animation_get_state(unit).await;
                         kill = word != imm(h, 0x111b85 + 1) || r(h, unit).field(ObjectCore::PHYSICS_FLAGS_2) & 1 != 0;
                     }
-                    if h.c_a7670(unit).await || !kill {
+                    if h.simulation_query_object_is_predicted(unit).await || !kill {
                         let rc = rw(h, unit);
                         let v = rc.body_u8(lim) | 4;
                         rc.set_body_u8(lim, v);
                         let v = rc.body_u8(ab + block::FLAGS) | 1;
                         rc.set_body_u8(ab + block::FLAGS, v);
                     } else {
-                        h.c_d6bc0(unit).await;
+                        h.object_destroy(unit).await;
                     }
                 } else if s == k(h, 0x111b36 + 2) {
                     changed = false;
                 } else if s == k(h, 0x111b3e + 2) {
-                    h.c_11b710(unit, a, a).await;
+                    h.unit_stop_custom_animation(unit, a, a).await;
                     given = true;
                 }
             }
@@ -356,7 +356,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         }
 
         // The common close.
-        let overlay = h.c_111010(unit).await;
+        let overlay = h.unit_animation_state_loops(unit).await;
         if overlay as u8 == 0 {
             changed = true;
             if b == imm(h, 0x111bcf + 4) {
@@ -364,7 +364,7 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             }
         }
         let parent = r(h, unit).field(ObjectCore::PARENT);
-        if !parent.is_none() && h.c_c7070(unit, overlay).await {
+        if !parent.is_none() && h.unit_is_in_entering_state(unit, overlay).await {
             let (pdef, seat) = {
                 let pr = rec(h.table(), WHO, parent.raw());
                 (pr.field(ObjectCore::DEFINITION), i32::from(r(h, unit).unit_field(UnitPart::SEAT)))
@@ -400,24 +400,24 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         restart = true;
     }
     let go = if mismatch {
-        given || h.c_1103a0(unit, b, bb).await || restart
+        given || h.unit_animation_state_interruptable(unit, b, bb).await || restart
     } else {
         restart
     };
     if go {
         let ks = [imm(h, 0x111cff + 1), imm(h, 0x111cfa + 1)];
-        if !h.c_10f430(unit, flags | 0x401, a, b, ks).await {
+        if !h.unit_animation_set_seat_weapons_and_state(unit, flags | 0x401, a, b, ks).await {
             let want = if b == imm(h, 0x111d14 + 2) {
                 r(h, unit).body_u32(ab + block::NAME_B) == imm(h, 0x111d1c + 3)
             } else {
                 b == imm(h, 0x111d27 + 2)
             };
             if want && r(h, unit).body_u8(ab + block::HELD) & 1 == 0 {
-                h.c_1ccba0(ab_addr).await;
+                h.animation_manager_reset_state_channels(ab_addr).await;
             }
         }
         let rc = r(h, unit);
-        if rc.body_u32(ab + block::TICKS) != NONE && first.named(rc) && !h.c_10ee20(ab_addr).await {
+        if rc.body_u32(ab + block::TICKS) != NONE && first.named(rc) && !h.state_channel_paused(ab_addr).await {
             result = true;
         }
     } else {
@@ -427,12 +427,12 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             let rc = r(h, unit);
             if !(rc.body_u32(ab + block::TICKS) == NONE || rc.body_u8(ab + block::FLAGS) & 1 != 0) {
                 let words = [rc.body_u32(ab + block::NAME_A), rc.body_u32(ab + block::WORD_74), rc.body_u32(ab + block::WORD_78)];
-                h.c_1ce180(ab_addr, words).await;
+                h.animation_manager_precache_goal(ab_addr, words).await;
             }
             for i in 0..4 {
                 let w = r(h, unit).unit_field(UnitPart::WEAPONS)[i];
                 if !w.is_none() {
-                    h.c_1060a0(unit, w).await;
+                    h.weapon_precache_animations(unit, w).await;
                 }
             }
         }
@@ -454,23 +454,23 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
             let rc = r(h, unit);
             if !(rc.body_u32(ab + block::TICKS) == NONE || rc.body_u8(ab + block::FLAGS) & 1 != 0) {
                 let k = imm(h, [0x111e0f, 0x111e97, 0x111fa3][i] + 1);
-                h.c_1c68c0(unit, ch_addr(ch), ab_addr, k).await;
+                h.animation_channel_update(unit, ch_addr(ch), ab_addr, k).await;
             }
             if i == 0 {
                 let rc = r(h, unit);
                 if ch.flags_a(rc) & 0xa != 0 && rc.body_u8(lim) >> 7 != 0 {
-                    h.c_1c63f0(ch_addr(ch)).await;
+                    h.animation_channel_reset(ch_addr(ch)).await;
                     let rc = rw(h, unit);
                     let v = rc.body_u8(lim) & 0x7f;
                     rc.set_body_u8(lim, v);
-                    h.c_114330(unit).await;
+                    h.unit_animation_locate_constant_overlay(unit).await;
                 }
             } else {
                 let rc = r(h, unit);
                 let definition = ch.definition(rc);
                 let (count, argument) = ch.notice(rc);
                 if count != 0 {
-                    h.c_e6a20(unit, definition, u32::from(count), u32::from(argument)).await;
+                    h.unit_action_animation_event(unit, definition, u32::from(count), u32::from(argument)).await;
                 }
                 let rc = r(h, unit);
                 if ch.flags_a(rc) & 0xe != 0 {
@@ -478,14 +478,14 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
                     if !(i == 1 && f & 0x4000 != 0 && f & 2 != 0) {
                         if i == 1 && (f >> 14) & 1 != 0 {
                             let n = rc.body_u32(ab + block::NAME_A);
-                            h.c_11b710(unit, n, u32::from(f >> 14)).await;
+                            h.unit_stop_custom_animation(unit, n, u32::from(f >> 14)).await;
                         }
-                        h.c_e6b00(unit, definition, None).await;
-                        if ch.definition(r(h, unit)) == definition && !h.c_110fc0(unit).await {
-                            h.c_1c63f0(ch_addr(ch)).await;
+                        h.unit_action_animation_finished(unit, definition, None).await;
+                        if ch.definition(r(h, unit)) == definition && !h.unit_animation_action_loops(unit).await {
+                            h.animation_channel_reset(ch_addr(ch)).await;
                             if r(h, unit).field(ObjectCore::BODY_KIND) != 1 {
                                 let k = imm(h, [0, 0x111f38, 0x11200e][i] + 1);
-                                h.c_ba350(unit, k).await;
+                                h.object_start_interpolation(unit, k).await;
                             }
                         }
                     }
@@ -497,8 +497,8 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         }
     }
 
-    let held = h.c_10dc70(unit).await;
-    let more = h.c_10eaf0(unit).await;
+    let held = h.unit_update_lipsync_state(unit).await;
+    let more = h.unit_update_emotional_state(unit).await;
     result | held | more
 }
 
@@ -508,6 +508,6 @@ async fn mark_hold<H: AnimHost>(h: &mut H, unit: Datum) -> bool {
     if r(h, unit).field(ObjectCore::BODY_KIND) != 0 {
         return false;
     }
-    h.c_e4300(unit).await;
+    h.biped_stop_landing(unit).await;
     true
 }

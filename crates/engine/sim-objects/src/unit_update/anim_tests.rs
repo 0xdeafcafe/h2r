@@ -49,29 +49,29 @@ impl AnimHost for Host {
     fn zero_vector(&self) -> [u32; 3] {
         [0; 3]
     }
-    async fn c_113910(&mut self, _: Datum) -> bool {
+    async fn unit_animation_update_interpolators(&mut self, _: Datum) -> bool {
         self.log.push("113910".into());
         self.anim.gate
     }
-    async fn c_10eef0(&mut self, _: Datum, byte: u8) -> u32 {
+    async fn unit_animation_get_desired_seat(&mut self, _: Datum, byte: u8) -> u32 {
         self.log.push(format!("10eef0({byte:x})"));
         0x77
     }
-    async fn c_1cb710(&mut self, block: u32, args: [u32; 5]) {
+    async fn animation_manager_update_state_animation(&mut self, block: u32, args: [u32; 5]) {
         self.log.push(format!("1cb710({block:x},{args:x?})"));
     }
-    async fn c_e6a20(&mut self, _: Datum, subject: u32, count: u32, argument: u32) {
+    async fn unit_action_animation_event(&mut self, _: Datum, subject: u32, count: u32, argument: u32) {
         self.log.push(format!("e6a20({subject:x},{count},{argument})"));
     }
     async fn c_1c6440(&mut self, block: u32) -> u32 {
         self.log.push(format!("1c6440({block:x})"));
         0x8000
     }
-    async fn c_e6b00(&mut self, _: Datum, key: u32, default: Option<u32>) -> (u32, u32) {
+    async fn unit_action_animation_finished(&mut self, _: Datum, key: u32, default: Option<u32>) -> (u32, u32) {
         self.log.push(format!("e6b00({key:x},{default:x?})"));
         self.anim.names
     }
-    async fn c_bfc90(&mut self, _: Datum) -> bool {
+    async fn object_prevent_animation_cache_access(&mut self, _: Datum) -> bool {
         self.log.push("bfc90".into());
         self.anim.mount_yes
     }
@@ -82,77 +82,77 @@ impl AnimHost for Host {
             local: [1.0f32.to_bits(), 1.0f32.to_bits(), 1.0f32.to_bits()],
         })
     }
-    async fn c_e5840(&mut self, _: Datum, vector: [u32; 3], restart: bool) {
+    async fn biped_sentinel_physics_translate_origin(&mut self, _: Datum, vector: [u32; 3], restart: bool) {
         self.log.push(format!("e5840({:?},{restart})", vector.map(f32::from_bits)));
     }
-    async fn c_e4300(&mut self, _: Datum) {
+    async fn biped_stop_landing(&mut self, _: Datum) {
         self.log.push("e4300".into());
     }
-    async fn c_11b710(&mut self, _: Datum, name: u32, _: u32) {
+    async fn unit_stop_custom_animation(&mut self, _: Datum, name: u32, _: u32) {
         self.log.push(format!("11b710({name:x})"));
     }
-    async fn c_10f5f0(&mut self, _: Datum) -> u32 {
+    async fn unit_animation_get_state(&mut self, _: Datum) -> u32 {
         self.log.push("10f5f0".into());
         0
     }
-    async fn c_a7670(&mut self, _: Datum) -> bool {
+    async fn simulation_query_object_is_predicted(&mut self, _: Datum) -> bool {
         self.log.push("a7670".into());
         false
     }
-    async fn c_d6bc0(&mut self, _: Datum) {
+    async fn object_destroy(&mut self, _: Datum) {
         self.log.push("d6bc0".into());
     }
-    async fn c_111010(&mut self, _: Datum) -> u32 {
+    async fn unit_animation_state_loops(&mut self, _: Datum) -> u32 {
         self.log.push("111010".into());
         0xaaff_0000 | u32::from(!self.anim.state_yes)
     }
-    async fn c_c7070(&mut self, _: Datum, eax: u32) -> bool {
+    async fn unit_is_in_entering_state(&mut self, _: Datum, eax: u32) -> bool {
         assert_eq!(eax, 0xaaff_0000 | u32::from(!self.anim.state_yes));
         self.log.push("c7070".into());
         false
     }
-    async fn c_1103a0(&mut self, _: Datum, b: u32, byte: u8) -> bool {
+    async fn unit_animation_state_interruptable(&mut self, _: Datum, b: u32, byte: u8) -> bool {
         self.log.push(format!("1103a0({b:x},{byte})"));
         self.anim.flag_yes
     }
-    async fn c_10f430(&mut self, _: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool {
+    async fn unit_animation_set_seat_weapons_and_state(&mut self, _: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool {
         self.log.push(format!("10f430({flags:x},{a:x},{b:x},{ks:x?})"));
         false
     }
-    async fn c_1ccba0(&mut self, block: u32) {
+    async fn animation_manager_reset_state_channels(&mut self, block: u32) {
         self.log.push(format!("1ccba0({block:x})"));
     }
-    async fn c_10ee20(&mut self, block: u32) -> bool {
+    async fn state_channel_paused(&mut self, block: u32) -> bool {
         self.log.push(format!("10ee20({block:x})"));
         true
     }
-    async fn c_1060a0(&mut self, _: Datum, weapon: Datum) {
+    async fn weapon_precache_animations(&mut self, _: Datum, weapon: Datum) {
         self.log.push(format!("1060a0({:x})", weapon.raw()));
     }
-    async fn c_1ce180(&mut self, block: u32, words: [u32; 3]) {
+    async fn animation_manager_precache_goal(&mut self, block: u32, words: [u32; 3]) {
         self.log.push(format!("1ce180({block:x},{words:x?})"));
     }
-    async fn c_1c68c0(&mut self, _: Datum, channel: u32, block: u32, k: u32) {
+    async fn animation_channel_update(&mut self, _: Datum, channel: u32, block: u32, k: u32) {
         self.log.push(format!("1c68c0({channel:x},{block:x},{k:x})"));
     }
-    async fn c_1c63f0(&mut self, channel: u32) {
+    async fn animation_channel_reset(&mut self, channel: u32) {
         self.log.push(format!("1c63f0({channel:x})"));
     }
-    async fn c_114330(&mut self, _: Datum) {
+    async fn unit_animation_locate_constant_overlay(&mut self, _: Datum) {
         self.log.push("114330".into());
     }
-    async fn c_110fc0(&mut self, _: Datum) -> bool {
+    async fn unit_animation_action_loops(&mut self, _: Datum) -> bool {
         self.log.push("110fc0".into());
         false
     }
-    async fn c_ba350(&mut self, _: Datum, k: u32) {
+    async fn object_start_interpolation(&mut self, _: Datum, k: u32) {
         self.log.push(format!("ba350({k:x})"));
     }
-    async fn c_10dc70(&mut self, _: Datum) -> bool {
+    async fn unit_update_lipsync_state(&mut self, _: Datum) -> bool {
         self.log.push("10dc70".into());
         false
     }
-    async fn c_10eaf0(&mut self, _: Datum) -> bool {
+    async fn unit_update_emotional_state(&mut self, _: Datum) -> bool {
         self.log.push("10eaf0".into());
         false
     }

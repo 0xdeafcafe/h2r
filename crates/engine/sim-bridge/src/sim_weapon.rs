@@ -71,19 +71,19 @@ const FIRE: u32 = 0x0010_3ce0;
 const OWNER_FIRE: u32 = 0x0010_3b10;
 const OWNER_SPARE: u32 = 0x0010_3bd0;
 const OWNER_SET: u32 = 0x0010_3c40;
-const C103B70: u32 = 0x0010_3b70;
+const WEAPON_TRIGGER_BEGIN_SAFE_TRACKING: u32 = 0x0010_3b70;
 const OWNER_TEST: u32 = 0x0010_6280;
 const OWNER_LINK: u32 = 0x0010_61c0;
 const INPUTS: u32 = 0x0010_27b0;
-const C102D60: u32 = 0x0010_2d60;
-const C102E10: u32 = 0x0010_2e10;
-const C102F10: u32 = 0x0010_2f10;
-const C1023D0: u32 = 0x0010_23d0;
-const C102100: u32 = 0x0010_2100;
-const C102FB0: u32 = 0x0010_2fb0;
-const C103F60: u32 = 0x0010_3f60;
-const C103DD0: u32 = 0x0010_3dd0;
-const C103E60: u32 = 0x0010_3e60;
+const WEAPON_TRIGGER_FULLY_CHARGED: u32 = 0x0010_2d60;
+const WEAPON_TRIGGER_RELEASE_CHARGE: u32 = 0x0010_2e10;
+const WEAPON_TRIGGER_OVERCHARGED: u32 = 0x0010_2f10;
+const WEAPON_BARREL_CHECK_FOR_RELOAD: u32 = 0x0010_23d0;
+const WEAPON_BARREL_CAN_FIRE_THIS_TICK: u32 = 0x0010_2100;
+const WEAPON_BARREL_FIRE: u32 = 0x0010_2fb0;
+const WEAPON_BARREL_FINISH_RECOVER: u32 = 0x0010_3f60;
+const WEAPON_BARREL_IDLE: u32 = 0x0010_3dd0;
+const WEAPON_BARREL_RECOVER: u32 = 0x0010_3e60;
 const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 /// The effect spawn from a descriptor, and the chain point it reads
 /// (`sim_objects::projectile_detonate`'s `SPAWN` and `CHAIN_POINT`): the
@@ -97,7 +97,12 @@ const DAMAGE_INIT: u32 = 0x000d_6660;
 const DAMAGE_AREA: u32 = 0x000d_6c80;
 
 /// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
-/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10`, `C103DD0`, `OWNER_SET` and `C1023D0`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`, `C103F60`, `C103E60`, `READY`, `DETACHED`, `START`, `ENTRY`, `INPUTS`, `C102100`, `C102FB0` and `OVERHEAT_EFFECT` are typed entries
+/// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`,
+/// `OWNER_FIRE`, `OWNER_SPARE`, `WEAPON_TRIGGER_BEGIN_SAFE_TRACKING`, `WEAPON_TRIGGER_FULLY_CHARGED`,
+/// `WEAPON_TRIGGER_RELEASE_CHARGE`, `WEAPON_TRIGGER_OVERCHARGED`, `WEAPON_BARREL_IDLE`, `OWNER_SET` and
+/// `WEAPON_BARREL_CHECK_FOR_RELOAD`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`,
+/// `WEAPON_BARREL_FINISH_RECOVER`, `WEAPON_BARREL_RECOVER`, `READY`, `DETACHED`, `START`, `ENTRY`, `INPUTS`,
+/// `WEAPON_BARREL_CAN_FIRE_THIS_TICK`, `WEAPON_BARREL_FIRE` and `OVERHEAT_EFFECT` are typed entries
 /// (`sim_weapon_fire`), and `EFFECT_STOP` and `EFFECT_END` those of `sim_effect_bodies`, reached through their hooks.
 pub const GUEST_CALLS: &[u32] = &[
     GRAPH,
@@ -409,8 +414,8 @@ impl WeaponHost for WeaponCalls {
         self.0.on(body, "weapon owner set 103c40", GuestCall::new(OWNER_SET).eax(object).args([trigger])).await;
     }
 
-    async fn c103b70(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
-        self.0.on(body, "weapon 103b70", GuestCall::new(C103B70).eax(object).args([trigger])).await;
+    async fn weapon_trigger_begin_safe_tracking(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
+        self.0.on(body, "weapon 103b70", GuestCall::new(WEAPON_TRIGGER_BEGIN_SAFE_TRACKING).eax(object).args([trigger])).await;
     }
 
     async fn owner_test(
@@ -435,41 +440,41 @@ impl WeaponHost for WeaponCalls {
         self.framed(body, frame, "weapon inputs 1027b0", call).await;
     }
 
-    async fn c102d60(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
-        self.0.on(body, "weapon 102d60", GuestCall::new(C102D60).eax(object).ecx(trigger)).await;
+    async fn weapon_trigger_fully_charged(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
+        self.0.on(body, "weapon 102d60", GuestCall::new(WEAPON_TRIGGER_FULLY_CHARGED).eax(object).ecx(trigger)).await;
     }
 
-    async fn c102e10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
-        self.0.on(body, "weapon 102e10", GuestCall::new(C102E10).eax(object).edx(trigger)).await;
+    async fn weapon_trigger_release_charge(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
+        self.0.on(body, "weapon 102e10", GuestCall::new(WEAPON_TRIGGER_RELEASE_CHARGE).eax(object).edx(trigger)).await;
     }
 
-    async fn c102f10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
-        self.0.on(body, "weapon 102f10", GuestCall::new(C102F10).eax(object).edx(trigger)).await;
+    async fn weapon_trigger_overcharged(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) {
+        self.0.on(body, "weapon 102f10", GuestCall::new(WEAPON_TRIGGER_OVERCHARGED).eax(object).edx(trigger)).await;
     }
 
-    async fn c1023d0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> u8 {
-        self.0.on(body, "weapon 1023d0", GuestCall::new(C1023D0).eax(barrel).args([object])).await.eax as u8
+    async fn weapon_barrel_check_for_reload(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> u8 {
+        self.0.on(body, "weapon 1023d0", GuestCall::new(WEAPON_BARREL_CHECK_FOR_RELOAD).eax(barrel).args([object])).await.eax as u8
     }
 
-    async fn c102100(&mut self, body: &mut ObjectRecord, frame: &mut Frame, object: u32, barrel: u32) -> bool {
-        let call = GuestCall::new(C102100).eax(barrel).args([object, self.s(0x14), self.s(0x17)]);
+    async fn weapon_barrel_can_fire_this_tick(&mut self, body: &mut ObjectRecord, frame: &mut Frame, object: u32, barrel: u32) -> bool {
+        let call = GuestCall::new(WEAPON_BARREL_CAN_FIRE_THIS_TICK).eax(barrel).args([object, self.s(0x14), self.s(0x17)]);
         self.framed(body, frame, "weapon 102100", call).await.eax as u8 != 0
     }
 
-    async fn c102fb0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
-        self.0.on(body, "weapon 102fb0", GuestCall::new(C102FB0).args([object, barrel])).await;
+    async fn weapon_barrel_fire(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
+        self.0.on(body, "weapon 102fb0", GuestCall::new(WEAPON_BARREL_FIRE).args([object, barrel])).await;
     }
 
-    async fn c103f60(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
-        self.0.on(body, "weapon 103f60", GuestCall::new(C103F60).args([object, barrel])).await;
+    async fn weapon_barrel_finish_recover(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
+        self.0.on(body, "weapon 103f60", GuestCall::new(WEAPON_BARREL_FINISH_RECOVER).args([object, barrel])).await;
     }
 
-    async fn c103dd0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
-        self.0.on(body, "weapon 103dd0", GuestCall::new(C103DD0).eax(object).args([barrel])).await;
+    async fn weapon_barrel_idle(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
+        self.0.on(body, "weapon 103dd0", GuestCall::new(WEAPON_BARREL_IDLE).eax(object).args([barrel])).await;
     }
 
-    async fn c103e60(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
-        self.0.on(body, "weapon 103e60", GuestCall::new(C103E60).eax(object).args([barrel])).await;
+    async fn weapon_barrel_recover(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) {
+        self.0.on(body, "weapon 103e60", GuestCall::new(WEAPON_BARREL_RECOVER).eax(object).args([barrel])).await;
     }
 
     async fn overheat_effect(&mut self, body: &mut ObjectRecord, owner: u32, args: [u32; 3]) {

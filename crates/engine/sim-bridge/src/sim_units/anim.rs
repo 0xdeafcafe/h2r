@@ -49,7 +49,7 @@ use crate::callouts::Scratch;
 
 /// The weapon refresh's tick counter, and the pointer to the zero vector.
 const COUNTER: u32 = 0x0055_e70c;
-const VECTOR_A4: u32 = 0x0046_87a4;
+const ZERO_VECTOR_PTR: u32 = 0x0046_87a4;
 /// `111650`'s frame (`sub esp, 80h` and four saved registers): the stack
 /// retail keeps above the arguments of its calls to `1cb710`, `1c68c0`
 /// and `1c6440`. The typed manager calls take it as their `below`, so
@@ -89,23 +89,23 @@ impl AnimHost for UnitCalls {
         n
     }
     fn zero_vector(&self) -> [u32; 3] {
-        let p = self.u32_at(VECTOR_A4);
+        let p = self.u32_at(ZERO_VECTOR_PTR);
         [self.u32_at(p), self.u32_at(p.wrapping_add(4)), self.u32_at(p.wrapping_add(8))]
     }
 
-    async fn c_113910(&mut self, unit: Datum) -> bool {
+    async fn unit_animation_update_interpolators(&mut self, unit: Datum) -> bool {
         let (mut rt, _) = self.leaf(0, anim_leaves::TIMERS_FRAME);
         let any = anim_leaves::timers_tick(&mut rt, unit).await;
         self.reload();
         any != 0
     }
-    async fn c_10eef0(&mut self, unit: Datum, byte: u8) -> u32 {
+    async fn unit_animation_get_desired_seat(&mut self, unit: Datum, byte: u8) -> u32 {
         let (mut rt, entry) = self.leaf(4, anim_leaves::NAME_FRAME);
         let name = anim_leaves::default_name(&mut rt, Some(entry), unit, byte, 0).await;
         self.reload();
         name
     }
-    async fn c_1cb710(&mut self, block: u32, args: [u32; 5]) {
+    async fn animation_manager_update_state_animation(&mut self, block: u32, args: [u32; 5]) {
         self.publish();
         Manager(block)
             .update(&self.cx, FRAME, Update::from(args))
@@ -113,7 +113,7 @@ impl AnimHost for UnitCalls {
             .unwrap_or_else(|e| panic!("units: animation manager {block:#x} does not update: {e:?}"));
         self.reload();
     }
-    async fn c_e6a20(&mut self, unit: Datum, subject: u32, count: u32, argument: u32) {
+    async fn unit_action_animation_event(&mut self, unit: Datum, subject: u32, count: u32, argument: u32) {
         let g = GuestCall::new(0x000e_6a20).eax(subject).esi(unit.raw()).args([count, argument]);
         self.callout("animation notice e6a20", g).await;
     }
@@ -126,7 +126,7 @@ impl AnimHost for UnitCalls {
         self.reload();
         element.unwrap_or(0)
     }
-    async fn c_e6b00(&mut self, unit: Datum, key: u32, default: Option<u32>) -> (u32, u32) {
+    async fn unit_action_animation_finished(&mut self, unit: Datum, key: u32, default: Option<u32>) -> (u32, u32) {
         let s = Scratch::new(&self.cx, 16);
         let (pa, pb) = match default {
             Some(d) => {
@@ -141,7 +141,7 @@ impl AnimHost for UnitCalls {
         self.callout("animation names e6b00", g).await;
         if default.is_some() { (self.u32_at(s.at(0)), self.u32_at(s.at(4))) } else { (0, 0) }
     }
-    async fn c_bfc90(&mut self, unit: Datum) -> bool {
+    async fn object_prevent_animation_cache_access(&mut self, unit: Datum) -> bool {
         self.callout("animation test bfc90", GuestCall::new(0x000b_fc90).ecx(unit.raw())).await.eax as u8 != 0
     }
     async fn seat_frame(&mut self, unit: Datum, block: u32, seat: i32) -> Option<SeatFrame> {
@@ -175,7 +175,7 @@ impl AnimHost for UnitCalls {
         let words = |at: u32| [self.u32_at(at), self.u32_at(at.wrapping_add(4)), self.u32_at(at.wrapping_add(8))];
         Some(SeatFrame { position: words(p.wrapping_add(0x28)), local: words(local) })
     }
-    async fn c_e5840(&mut self, unit: Datum, vector: [u32; 3], restart: bool) {
+    async fn biped_sentinel_physics_translate_origin(&mut self, unit: Datum, vector: [u32; 3], restart: bool) {
         let s = Scratch::new(&self.cx, 16);
         let bytes: Vec<u8> = vector.iter().flat_map(|w| w.to_le_bytes()).collect();
         self.cx
@@ -184,60 +184,60 @@ impl AnimHost for UnitCalls {
         let g = s.below(GuestCall::new(0x000e_5840).esi(unit.raw()).ecx(s.at(0)).args([u32::from(restart)]));
         self.callout("animation vector e5840", g).await;
     }
-    async fn c_e4300(&mut self, unit: Datum) {
+    async fn biped_stop_landing(&mut self, unit: Datum) {
         self.callout("animation e4300", GuestCall::new(0x000e_4300).eax(unit.raw())).await;
     }
-    async fn c_11b710(&mut self, unit: Datum, name: u32, source: u32) {
+    async fn unit_stop_custom_animation(&mut self, unit: Datum, name: u32, source: u32) {
         let call = GuestCall::new(0x0011_b710).eax(unit.raw()).ecx(source).args([name]);
         self.callout("animation name 11b710", call).await;
     }
-    async fn c_10f5f0(&mut self, unit: Datum) -> u32 {
+    async fn unit_animation_get_state(&mut self, unit: Datum) -> u32 {
         self.callout("animation 10f5f0", GuestCall::new(0x0010_f5f0).eax(unit.raw())).await.eax
     }
-    async fn c_a7670(&mut self, unit: Datum) -> bool {
+    async fn simulation_query_object_is_predicted(&mut self, unit: Datum) -> bool {
         self.callout("animation a7670", GuestCall::new(0x000a_7670).eax(unit.raw())).await.eax as u8 != 0
     }
-    async fn c_d6bc0(&mut self, unit: Datum) {
+    async fn object_destroy(&mut self, unit: Datum) {
         self.callout("animation d6bc0", GuestCall::new(0x000d_6bc0).args([unit.raw()])).await;
     }
-    async fn c_111010(&mut self, unit: Datum) -> u32 {
+    async fn unit_animation_state_loops(&mut self, unit: Datum) -> u32 {
         let (mut rt, _) = self.leaf(0, anim_leaves::OVERLAY_FRAME);
         let allows = anim_leaves::overlay_allows(&mut rt, unit).await;
         self.reload();
         allows
     }
-    async fn c_c7070(&mut self, unit: Datum, eax: u32) -> bool {
+    async fn unit_is_in_entering_state(&mut self, unit: Datum, eax: u32) -> bool {
         self.callout("animation c7070", GuestCall::new(0x000c_7070).eax(eax).ecx(unit.raw())).await.eax as u8 != 0
     }
-    async fn c_1103a0(&mut self, unit: Datum, b: u32, byte: u8) -> bool {
+    async fn unit_animation_state_interruptable(&mut self, unit: Datum, b: u32, byte: u8) -> bool {
         let (mut rt, entry) = self.leaf(12, anim_state::FRAME);
         let eax = anim_state::name_allowed(&mut rt, Some(entry), unit, b, byte).await;
         self.reload();
         eax as u8 != 0
     }
-    async fn c_10f430(&mut self, unit: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool {
+    async fn unit_animation_set_seat_weapons_and_state(&mut self, unit: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool {
         let (mut rt, entry) = self.leaf(28, anim_notice::FRAME);
         let eax = anim_notice::notice(&mut rt, Some(entry), flags, unit.raw(), [a, ks[0], ks[1], b, 0, 0]).await;
         self.reload();
         eax as u8 != 0
     }
-    async fn c_1ccba0(&mut self, block: u32) {
+    async fn animation_manager_reset_state_channels(&mut self, block: u32) {
         self.callout("animation 1ccba0", GuestCall::new(0x001c_cba0).eax(block)).await;
     }
-    async fn c_10ee20(&mut self, block: u32) -> bool {
+    async fn state_channel_paused(&mut self, block: u32) -> bool {
         let (rt, _) = self.leaf(0, 0);
         let done = anim_leaves::block_done(&rt, block);
         self.reload();
         done
     }
-    async fn c_1060a0(&mut self, unit: Datum, weapon: Datum) {
+    async fn weapon_precache_animations(&mut self, unit: Datum, weapon: Datum) {
         self.callout("animation weapon 1060a0", GuestCall::new(0x0010_60a0).eax(weapon.raw()).ecx(unit.raw())).await;
     }
-    async fn c_1ce180(&mut self, block: u32, words: [u32; 3]) {
+    async fn animation_manager_precache_goal(&mut self, block: u32, words: [u32; 3]) {
         let g = GuestCall::new(0x001c_e180).ecx(words[1]).edx(words[2]).edi(block).args([words[0], 1, 1]);
         self.callout("animation 1ce180", g).await;
     }
-    async fn c_1c68c0(&mut self, unit: Datum, channel: u32, block: u32, k: u32) {
+    async fn animation_channel_update(&mut self, unit: Datum, channel: u32, block: u32, k: u32) {
         self.publish();
         Channel(channel)
             .tick(&self.cx, FRAME, block, k, unit.raw())
@@ -245,7 +245,7 @@ impl AnimHost for UnitCalls {
             .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not tick: {e:?}"));
         self.reload();
     }
-    async fn c_1c63f0(&mut self, channel: u32) {
+    async fn animation_channel_reset(&mut self, channel: u32) {
         // The channel lies in the unit's body, which the table holds: the
         // table goes out first and comes back after, as for a callout.
         // Written past the table, the reset would be lost to the next
@@ -256,25 +256,25 @@ impl AnimHost for UnitCalls {
             .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not reset: {e:?}"));
         self.reload();
     }
-    async fn c_114330(&mut self, unit: Datum) {
+    async fn unit_animation_locate_constant_overlay(&mut self, unit: Datum) {
         self.callout("animation 114330", GuestCall::new(0x0011_4330).eax(unit.raw())).await;
     }
-    async fn c_110fc0(&mut self, unit: Datum) -> bool {
+    async fn unit_animation_action_loops(&mut self, unit: Datum) -> bool {
         let (rt, _) = self.leaf(0, 0);
         let named = anim_leaves::channel_name_test(&rt, unit);
         self.reload();
         named
     }
-    async fn c_ba350(&mut self, unit: Datum, k: u32) {
+    async fn object_start_interpolation(&mut self, unit: Datum, k: u32) {
         self.callout("animation ba350", GuestCall::new(0x000b_a350).esi(unit.raw()).args([k])).await;
     }
-    async fn c_10dc70(&mut self, unit: Datum) -> bool {
+    async fn unit_update_lipsync_state(&mut self, unit: Datum) -> bool {
         let (mut rt, _) = self.leaf(0, 0);
         let held = anim_leaves::scales_step(&mut rt, unit);
         self.reload();
         held
     }
-    async fn c_10eaf0(&mut self, unit: Datum) -> bool {
+    async fn unit_update_emotional_state(&mut self, unit: Datum) -> bool {
         let (mut rt, _) = self.leaf(0, 0);
         let more = anim_leaves::weights_blend(&mut rt, unit);
         self.reload();

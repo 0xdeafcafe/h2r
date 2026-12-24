@@ -420,7 +420,7 @@ impl<H: WeaponHost> Tr<'_, H> {
     /// tick; its `fresh_press` owes a fresh press on the release.
     async fn state_one(&mut self) {
         if self.countdown_zero() {
-            return self.host.c102d60(self.body, self.object, self.i).await;
+            return self.host.weapon_trigger_fully_charged(self.body, self.object, self.i).await;
         }
         if self.down() || self.held() {
             if self.t.first != 0xffff && self.charge_rule().spew_while_charging {
@@ -453,12 +453,12 @@ impl<H: WeaponHost> Tr<'_, H> {
             return;
         }
         if !(self.down() || self.not_ready()) {
-            self.host.c102e10(self.body, self.object, self.i).await;
+            self.host.weapon_trigger_release_charge(self.body, self.object, self.i).await;
         }
         if !self.countdown_zero() {
             return;
         }
-        self.host.c102f10(self.body, self.object, self.i).await;
+        self.host.weapon_trigger_overcharged(self.body, self.object, self.i).await;
     }
 
     /// States 3 and 7 (`fed94`); `seven` for 7.
@@ -491,7 +491,7 @@ impl<H: WeaponHost> Tr<'_, H> {
         }
         let ok = self.host.owner_test(self.body, self.frame, self.object, WORD_OWNER, OUT_BYTE).await;
         if !ok {
-            return self.host.c103b70(self.body, self.object, self.i).await;
+            return self.host.weapon_trigger_begin_safe_tracking(self.body, self.object, self.i).await;
         }
         let owner = self.frame.word(WORD_OWNER);
         if self.body.b32(body::LINK) == owner {
@@ -518,7 +518,7 @@ impl<H: WeaponHost> Tr<'_, H> {
             if !self.countdown_zero() || self.holder == NONE {
                 return;
             }
-            return self.host.c103b70(self.body, self.object, self.i).await;
+            return self.host.weapon_trigger_begin_safe_tracking(self.body, self.object, self.i).await;
         }
         self.begin(self.t.second).await;
         self.reset();

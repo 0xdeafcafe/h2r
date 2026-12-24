@@ -150,10 +150,10 @@ async fn one<H: WeaponHost>(
         firing(host, body, frame, object, i, st).await;
     } else if state == 2 {
         if body.b16(st + 2) == 0 {
-            host.c103f60(body, object, i).await;
+            host.weapon_barrel_finish_recover(body, object, i).await;
         }
     } else if state == 3 && body.b16(st + 2) == 0 {
-        host.c103dd0(body, object, i).await;
+        host.weapon_barrel_idle(body, object, i).await;
     }
     // `ff224`.
     if body.b8(st + 1) != 0 || (body.b16(st + 2) as i16) > 0 {
@@ -181,7 +181,7 @@ async fn idle<H: WeaponHost>(
     }
     if body.b8(st + BarrelState::FLAGS.offset) & 1 == 0 {
         // `ff14c`: `eax` still holds the loop's barrel index.
-        if host.c1023d0(body, object, i).await != 0 {
+        if host.weapon_barrel_check_for_reload(body, object, i).await != 0 {
             frame.set(Frame::RESULT, 1);
         }
         return;
@@ -221,21 +221,21 @@ async fn firing<H: WeaponHost>(
     frame.set(FRAME_OUT_DOWN, 0);
     frame.set(FRAME_OUT_STOP, 0);
     if not_ready {
-        return host.c103e60(body, object, i).await;
+        return host.weapon_barrel_recover(body, object, i).await;
     }
-    let fire = host.c102100(body, frame, object, i).await;
+    let fire = host.weapon_barrel_can_fire_this_tick(body, frame, object, i).await;
     let released = frame.get(FRAME_OUT_DOWN) != 0 && body.b8(st + BarrelState::FLAGS.offset) & 1 == 0;
     if fire {
         if released {
-            return host.c103e60(body, object, i).await;
+            return host.weapon_barrel_recover(body, object, i).await;
         }
         body.put8(st + BarrelState::FLAGS.offset, body.b8(st + BarrelState::FLAGS.offset) & 0xfe);
         // `ff1b8`: `mov byte [esp+1d], 1` after two pushes is `[S+15]`.
         frame.set(FRAME_FIRED, 1);
-        return host.c102fb0(body, object, i).await;
+        return host.weapon_barrel_fire(body, object, i).await;
     }
     if frame.get(FRAME_OUT_STOP) != 0 || released {
-        return host.c103e60(body, object, i).await;
+        return host.weapon_barrel_recover(body, object, i).await;
     }
     // `ff1ee`: one more shot, up to `7f`.
     let shots = i32::from(body.b8(st) as i8) + 1;

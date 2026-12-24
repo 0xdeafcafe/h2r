@@ -159,7 +159,7 @@ fn a_parented_vehicle_makes_the_callouts_with_their_registers() {
                 assert_eq!(m.u32(c.args[1] + 8).unwrap(), 0);
                 Regs::default()
             }
-            B9DD0 => {
+            OBJECT_GET_ORIGIN => {
                 assert_eq!((c.eax, c.esi), (Some(OBJECT), Some(BODY + 0x3d0)));
                 // The four links were written before the call.
                 for at in [0x3bc, 0x3c4, 0x3c8, 0x3cc] {
@@ -171,7 +171,7 @@ fn a_parented_vehicle_makes_the_callouts_with_their_registers() {
         }
     });
     assert_eq!(seen[0], REATTACH);
-    assert_eq!(seen.last(), Some(&B9DD0));
+    assert_eq!(seen.last(), Some(&OBJECT_GET_ORIGIN));
     // `b9ef0` answers its out block, `+3d0` of the body.
     assert_eq!(run.result, Ok(Ret::new(0x0072_0301, 4)));
 }
@@ -195,7 +195,7 @@ fn the_body_is_flushed_before_a_callout_and_reloaded_after() {
             Regs::default()
         }
         POST_STATE => Regs::default(),
-        UNIT_ANIMATION | B9DD0 => Regs::default(),
+        UNIT_ANIMATION | OBJECT_GET_ORIGIN => Regs::default(),
         t if t == points::UNIT_ACTIONS_UPDATE.base => Regs::default(),
         t => panic!("an unexpected callout {t:#x}"),
     });
