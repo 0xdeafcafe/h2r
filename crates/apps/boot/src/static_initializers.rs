@@ -11,6 +11,10 @@ use xbe::Xbe;
 pub(crate) const FEATURE: &str = "host:statics";
 pub(crate) const NAME: &str = "CRT static word copy";
 
+// The second initializer walk at 0x2d1cee skips null and -1 slots.
+#[cfg(test)]
+pub(crate) const CRT_SLOTS: std::ops::Range<u32> = 0x461190..0x461810;
+
 // Runs of individual CRT entries (first, count, spacing). Some adjacent
 // MOVSS functions have no alignment padding. Gaps contain other operations
 // such as arithmetic, calls and immediate stores and keep their own bodies.

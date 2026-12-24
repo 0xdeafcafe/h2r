@@ -59,12 +59,13 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     let (audio, declared): (BTreeMap<_, _>, _) =
         host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
     entries.extend(audio);
-    use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics};
+    use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics, static_lifetime as crt};
     let copies = statics::entries().map(|addr| (addr, statics::NAME, statics::FEATURE));
     let constants = getters::ENTRIES.iter().map(|&addr| (addr, getters::NAME, getters::FEATURE));
     let callbacks = eh::entries().map(|addr| (addr, eh::NAME, eh::FEATURE));
     let cleanups = eh::cleanups::entries().map(|addr| (addr, eh::cleanups::NAME, eh::cleanups::FEATURE));
-    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups) {
+    let lifetime = crt::entries().map(|addr| (addr, crt::NAME, crt::FEATURE));
+    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups).chain(lifetime) {
         let root = emit::pruned::Root {
             entry,
             point: point.into(),
@@ -74,7 +75,7 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     }
     let mut calls = profile_calls(plans);
     // A cleanup can also reach an existing native replacement.
-    let handlers = eh::targets().chain(eh::cleanups::targets());
+    let handlers = eh::targets().chain(eh::cleanups::targets()).chain(crt::targets());
     calls.extend(handlers.filter(|target| !entries.contains_key(target)));
     emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(VOICE_TRANSFORMS) }
 }

@@ -381,16 +381,16 @@ flowchart TD
 `h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]` adds a `library` row per library
 (name, `cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per entry that keeps one
 (library, entry, kind `stored`, `extra`, `edge` or `held`, address, caller or `-`).
-The boot test `the_declared_list_is_written_for_the_prune_report` writes `H2_DECLARED_OUT` for `--declared`.
-Use `H2_REPLACED_OUT` for `--replaced`. The boot tests also include guest-call roots and the image-specific gap audit.
+The boot test `the_declared_list_is_written_for_the_prune_report` writes `H2_DECLARED_OUT` for `--declared`. Use `H2_REPLACED_OUT` for `--replaced`. The boot tests include guest-call roots and the image-specific gap audit.
 
 ### Static initializers
 
-Boot checks each omitted callback before installing it. Full images run the originals.
+Boot checks each omitted callback before installing it. The CRT walks `0x461190..0x461810` at `0x2d1cee`. Full images run the originals.
 
 | Table callback | Native action | Code under `crates/apps/boot/src/` |
 |---|---|---|
-| CRT `0x4612b8..=0x461804` (`host:statics`) | Copy a live word via EAX or XMM0, clearing the upper lanes on scalar loads | `static_initializers.rs` |
+| CRT word copies (`host:statics`) | Copy a live word via EAX or XMM0, clearing the upper lanes on scalar loads | `static_initializers.rs` |
+| CRT startup and shutdown (`host:lifetime`) | Run any constructor, register the original exit callback and resume on the guest stack. Exit callbacks return, store a word or jump to a destructor. | `static_lifetime.rs` |
 | Stored getter without direct callers (`host:constant`) | Return the image constant in EAX | `constant_getters.rs` |
 | C++ exception table (`host:exception`) | Set EAX to the frame descriptor or ECX to the cleanup object. Jump to the handler with the original stack and the flags from any pointer addition. | `exception_callbacks.rs` |
 | C++ cleanup call (`host:cleanup`) | Push the frame arguments, call the destructor and resume at the original return address to pop ECX or adjust ESP and flags. | `exception_callbacks/cleanups.rs` |

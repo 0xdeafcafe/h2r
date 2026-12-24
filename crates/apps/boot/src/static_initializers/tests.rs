@@ -40,7 +40,7 @@ fn static_copies_leave_the_retail_registers_and_memory() {
     let mut remaining: BTreeSet<_> = entries().collect();
     let mut counts = [0; 2];
     // Walk the actual callback table in order, not the layout of .text.
-    for slot in (0x4612b8..=0x461804).step_by(4) {
+    for slot in CRT_SLOTS.step_by(4) {
         let entry = image.xbe.read_u32(slot).unwrap();
         if !remaining.remove(&entry) {
             continue;

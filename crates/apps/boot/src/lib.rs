@@ -33,6 +33,7 @@ pub mod store_status;
 mod constant_getters;
 mod exception_callbacks;
 mod static_initializers;
+mod static_lifetime;
 
 fn install_table_callbacks(
     dispatch: &mut runtime::Dispatch,
@@ -40,6 +41,7 @@ fn install_table_callbacks(
     roots: &[emit::pruned::Root],
 ) -> anyhow::Result<()> {
     static_initializers::install(dispatch, image, roots)?;
+    static_lifetime::install(dispatch, image, roots)?;
     constant_getters::install(dispatch, image, roots)?;
     exception_callbacks::install(dispatch, image, roots)
 }
