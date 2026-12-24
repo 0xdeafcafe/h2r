@@ -66,6 +66,7 @@ What keeps its guest body:
 | the guest scene chain: `RENDER_GAME_VIEW` `0x2b790`, the alternate view `0x2c790`, `0x2ba10`, `0x2b990`, `0x2b720`, `0x13680`, `RENDER_SCENE_PASSES` `0x2bcd0`, the scene exit `0x13630`, the outside view body `0x2c8a0` | `render-front-end` (`render_bridge::front_end::SCENE_CHAIN`) | every direct caller is in the chain, in `render_views` `0x2b5d0` (answered as a gap) or in the outside view `0x2232a0` (Rust), and no word in the image holds an address; declared with `replaces_guest_at`, so the five base target selections, the clear, the scene exit and the alternate view's sites go with them |
 | the sound table entries | `sim_sound/entries.rs` | every arm answers in Rust; the guest cache and driver calls and the listener helpers are declared |
 | the lifecycle drivers `GAME_NEW_MAP` (`0x137ca0`), `GAME_DISPOSE_MAP` (`0x137d00`), `STRUCTURE_BSP_ACTIVATE` (`0x137d40`) and `STRUCTURE_BSP_DEACTIVATE` (`0x137da0`) | `sim-bridge::lifecycle` (`crates/engine/sim-bridge/src/lifecycle.rs`) | the Rust walk answers each whole entry. `engine::lifecycle::guest_call_slice()` declares the guest slots, `_controlfp` and the options copy. The native object slots declare their nested guest calls. The lifecycle differential checks callbacks and globals in retail order |
+| [Lifecycle row 27](../../engine/engine/world-teardown.md#the-table) (`0xb69d0`, `0xb6ab0`, `0xb6bb0`, `0xb6c50`) | `sim-bridge::lifecycle::install` declares each with `replaces_guest_at` | The Rust drivers invoke `Slot::Native` directly. Boot checks the unique pointer words, column readers, guest callouts and exact graph difference including the two private widget helpers. The light initializer `0xc0040` has its own `render_submission_methods` registration. |
 | `UNIT_UPDATE`, `UNIT_MOVEMENT` (`0xc6b30`, `0xc60c0`) | `sim-native`, the typed unit entries (`crates/engine/sim-bridge/src/sim_units.rs`) | typed systems over callouts; no arm runs a body. The guest functions they call out to are declared with `calls_guest_slice` |
 | `GAME_TICK` and the tick's Rust phases | `tick-driver` (`sim-bridge/src/tick.rs`) | the driver runs the whole tick. The `SYSTEMS` rows owned by Rust (ai, script scheduler, effects, post_game, first_person, hud, countdown_requests, and the `engine::tick_phases` rows) have no hook at their entries, so the driver declares them with `replaces_guest_at`; the guest phases and the functions the Rust bodies call are declared with `calls_guest_at` |
 | `CONTROLS_ROW_TEXT` (`0x2c8548`) | `controls-text` (`crates/extensions/game-core/src/controls_text.rs`) | the port reads the body's immediates and jump table as data and calls only `ITEM_TEXT` and `TEXT_SET` (declared with `calls_guest`); no arm runs the body |
@@ -207,6 +208,20 @@ passes a size to the allocator at `0x11ca20` (slot 0 of vtable `0x453308`).
 Three stores write four-word GPU vertex attribute headers. Instruction `0x1609d` writes `0x101a60` for attribute 6,
 and `0x4ea7b` and `0x22560a` write `0x101ad0` for attribute 13. Both words coincide with instructions inside
 `0x101a10`. Other uses of either value still count as references.
+
+At `0x402086` the guest stores `0x28c3ff` at `[ebx+0x7f4]` for GPU register `+0x400880` at `0x4020d4`.
+Only this operand is a number. The same value can name a channel call inside evaluator `0x28c090`.
+
+Insert `0x7fe90` of the player configuration cache spans values that code uses as plain numbers: flag bit 19
+(`0x80000`), the `_controlfp` exception mask (`0x8001f`), NV2A push buffer headers (`0x80200` to `0x80320`) and
+words of GPU and device state (`0x80004`, `0x80008`). `NOT_CODE_REFS` lists each such instruction with its value, so
+the body can leave the image. At `0x3f5bd3` a two-word GPU packet header `0x8038c` coincides with the return
+of the same cache’s retrieval helper `0x80330`. The ignored registration test
+`numbers_inside_the_configuration_insert_do_not_keep_it` replays the graph with and without those pairs.
+
+The same test covers five operands inside render pass and session callbacks. These are a retry limit, a
+buffer size, the physical arena boundary, a rounding threshold and combiner bits. The two uses of
+`0x18000` have independent instruction addresses. Either alone would retain `0x17b60`.
 
 The XBE entry is never cut, even if listed as replaced, so its words still root. The pruned table's ranges cover every
 byte of a dropped body, so an indirect jump into one stops by name (see "Boot safety").
@@ -390,24 +405,16 @@ exception before reading its operand. An unmodelled conversion preserves the des
 | AI and simulation | Walk the squad, actor, behaviour, biped, object and Havok component records. | `squad_queries.rs`, `actor_methods.rs`, `behavior_methods.rs`, `biped_queries.rs`, `object_methods.rs`, `havok_component.rs` |
 | Presentation and rules | Look up animation records, update effects and run interface and game engine methods. | `animation_definitions.rs`, `effect_queries.rs`, `interface_methods.rs`, `game_engine_queries.rs`, `gameplay_state.rs` |
 | Scalar results and field access | Preserve register widths, flags, memory access order and stack cleanup. | `scalar_returns.rs`, `simple_methods.rs`, `field_setters.rs` |
+| Menu, profile and lobby | Preserve the handler addresses passed into the UI, including the save slot completion at `0x2acde0`. | `profile_menu_methods.rs`, `save_slot_methods.rs`, `lobby_screen_methods.rs` |
+| Simulation actions | Read event descriptions, update the stack and deliver floating-point exceptions at the original instruction. | `simulation_abi.rs`, `simulation_unit_methods.rs`, `simulation_weapon_methods.rs` |
+| Render passes | Retain particle methods reached through both object tables. | `render_pass_methods.rs` |
 
-The list also includes the menu, keyboard and lobby controllers, voice participants, simulation actions and
-AI orders. A keyboard install that selects the completion buttons also needs the shift handler. Both paths
-return to `0x238bdb`, which the shift handler owns. The keyboard cursor routine covers its private lookup
-tail at `0x237f0e` in the same fingerprint.
+The shift handler owns the completion buttons' return at `0x238bdb`. The cursor fingerprint includes `0x237f0e`.
+`ai_swarm_methods::usb_tree` owns the USB callbacks. Voice completions call `voice_participant_methods`.
 
-USB device tree callbacks have their own selector and address list in `ai_swarm_methods::usb_tree`.
-The microphone and headphone completions in `voice_chat_methods` forward the packet to the corresponding
-`voice_participant_methods` entry. Both addresses on each route have native owners.
-
-The bridge owns callbacks that operate directly on SIMD or x87 state. They include the unit and vehicle
-motion calculations, projectile and damage calculations, effect and AI calculations, Havok contact, motion
-and collision agent methods, and geometry helpers. The boot adapters pass a byte reader
-and selected entry addresses into these installers. The bridge never constructs a lift plan.
-
-The boot adapters share the stack and fingerprint helpers in `callback_abi.rs`. A stack fault leaves ESP at the last
-completed access. `Dispatch::resume_claimed` checks both image selectors and native continuations for collisions
-before binding a return site.
+Boot owns the lift plan and passes selected addresses and a byte reader to the bridge, which handles SIMD and x87.
+Adapters use `callback_abi.rs` to check fingerprints and preserve the last completed stack access on a fault.
+`Dispatch::resume_claimed` checks image selectors and native continuations before binding a return site.
 
 The image test `only_the_table_callbacks_leave_the_shared_image` restores each family in reverse order. It compares
 the exact set of lifted entries and their guest byte counts. The member call through `0x2df3e0` and `0x2decc0`

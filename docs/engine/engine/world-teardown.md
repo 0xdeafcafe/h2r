@@ -1,6 +1,6 @@
 # World teardown and rebuild in Rust
 
-Status: Partly built. The four lifecycle drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the pool reset, `Lifecycle`, the map epoch and `drop_derived` are built (lane L2). `havok_teardown::Teardown` and `Rebuild` are the physics teardown's and rebuild's stage machines, not yet called by the pressure loop (lane T4); `sim_havok::mem` holds the memory system's init and quit (T6). The pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
+Status: Partly built. The four lifecycle drivers walk `engine::lifecycle::TABLE`. Row 27 runs in Rust and the other populated slots use the guest dispatcher. The pool reset, `Lifecycle`, map epoch and `drop_derived` are built (L2). `havok_teardown::Teardown` and `Rebuild` are the physics teardown's and rebuild's stage machines. The pressure loop still makes three guest calls. `sim_havok::mem` holds the memory system's init and quit (T6).
 Code: `crates/engine/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/engine/engine/src/havok_teardown.rs` (`Teardown` and `Rebuild` built), `crates/engine/engine/src/lifecycle.rs` (new). Tests: `crates/engine/engine/tests/sim_havok_differential.rs`, `crates/engine/engine/tests/lifecycle_differential.rs` (new).
 Switch: none.
 
@@ -57,9 +57,20 @@ flowchart TD
 
 A null slot is skipped in columns 2 to 5; column 0 calls every row. The
 shared no-op is `0x175f40`; `TABLE` holds it as `Slot::None`, so the Rust
-drivers make no call for it (it is a bare `ret`). The entries are installed
-without `replaces_guest`: the lifted drivers stay, so the table's callbacks
-stay reachable until the lanes below port them.
+drivers make no call for it (it is a bare `ret`). The four drivers replace
+their guest bodies in every boot profile. `sim-bridge/src/lifecycle.rs`
+declares the 89 guest slots in these columns, the options copy and
+`_controlfp` through `engine::lifecycle::guest_call_slice()`.
+
+The four `Slot::Native` entries in row 27 run through `engine::lifecycle_objects`
+on the driver's `Cx`. Their sole pointer words are `0x4411ac` through
+`0x4411b8`. The lift omits the four original callbacks and their private
+widget helpers (`0xd4890`, `0xd48d0`).
+
+The nested calls listed in
+`sim_objects::table::lifecycle::GUEST_CALLS` and the callbacks read from
+the widget table and the object system list still use the dispatcher.
+Columns 0, 1 and 6 through 8 have separate drivers.
 
 ### The table
 
@@ -266,10 +277,15 @@ size or mask is written as a number in a driver.
 
 ## Interfaces
 
-`engine::lifecycle` (new) is the only caller of a slot.
+`engine::lifecycle` walks columns 2 through 5 in retail order.
 
 ```rust
-pub enum Slot { None, Guest(u32), Rust(fn(&mut Access<'_>) -> RowFuture) }
+pub enum Slot {
+    None,
+    Guest(u32),
+    Rust(for<'a> fn(&'a mut Access<'_>) -> RowFuture<'a>),
+    Native { entry: u32, run: fn(Cx) -> NativeFuture },
+}
 pub struct Row { pub name: &'static str, pub new_map: Slot, pub dispose_map: Slot, pub activate_bsp: Slot, pub deactivate_bsp: Slot }
 pub const TABLE: &[Row];
 ```
@@ -346,9 +362,9 @@ them; T and L run in parallel.
 | **T7** world builder | `0x1c2d40`, `0x1c3a40`, `0x2784c0` | `engine/src/havok_world_build.rs` (new) | frame differential; the constructors `0x3111d0`, `0x3101c0`, `0x30c170`, `0x3123a0`, `0x312530`, `0x310900` and the registration `0x2df990` are callouts |
 | **T8** level body | `0x1c2910`, `0x1c3b70`, `0x1c3b20`, `0x1edc10`, `0x1e95d0`, `0x1e9650` | `engine/src/havok_level_body.rs`, the test file | `havok_level_body_matches_lifted`; callouts: `0x1eed40`, `0x2df760`, `0x311340`, `0x311ba0`, `0x1cf2b0`, `0xd5910`, `0x3203e0`, `0x279740`, the allocator's virtuals and the profiler's hooks |
 | **T9** live check | | `crates/extensions/agent/src/sim/calls.rs` (`Call::RebuildPhysics`), `docs/extensions/agent/agent-api.md` | `havok.rebuild` answers `{digest_before, digest_after}`; the coordinator compares a build before T2 with one after T8 |
-| **L1** drivers | `0x137ca0`, `0x137d00`, `0x137d40`, `0x137da0` | `engine/src/lifecycle.rs` (new, every row `Slot::Guest`), `engine/tests/lifecycle_differential.rs` (new), `sim-bridge` install | `lifecycle_drivers_match_lifted`: the callout order and the globals' bytes for all four |
+| **L1** drivers | `0x137ca0`, `0x137d00`, `0x137d40`, `0x137da0` | `engine/src/lifecycle.rs`, `engine/tests/lifecycle_differential.rs`, `sim-bridge` install | `lifecycle_drivers_match_lifted` checks callout order and globals for all four |
 | **L2** stores' base | | `sim-world/src/pool.rs` (`reset`, `set_valid`), `sim-world/src/lib.rs` (`Lifecycle`, `map_epoch`), `engine/src/lifecycle.rs` (`drop_derived`), `engine/src/ai_update/row.rs` | `pool_reset_matches_delete_all`; `forget_tags` has one caller |
-| **L3** objects | `0xb69d0`, `0xb6ab0`, `0xb6bb0`, `0xb6c50` | `sim-objects/src/table/lifecycle.rs` (new), `sim-bridge/tests` | slot differential for the four; callouts `0xc0110`, `0x1c38a0`, `0xb87b0`, `0x1089d0`, `0xbf510`, `0xb8600`, `0x108960`, `0xbfcc0`, `0xc00a0`, `0xbc300` |
+| **L3** objects | `0xb69d0`, `0xb6ab0`, `0xb6bb0`, `0xb6c50` | `sim-objects/src/table/lifecycle.rs`, `sim-bridge/src/lifecycle_objects_tests.rs` | slot differential for the four and their nested calls, retail graph audit in `boot/src/registration/prune_check.rs` |
 | **L4** AI, map | `0x1c79e0`, `0x1c7b20`, `0x1fb330`, `0x1fb350` | `sim-ai/src/lifecycle.rs` (new), `sim-ai/tests/differential` | `sim_ai::case!` rows; callouts `0x28d9d0`, `0x292e00` |
 | **L5** AI, BSP | `0x1c7bb0`, `0x1c7f60` | `sim-ai/src/lifecycle.rs` | `sim_ai::case!` rows; callouts `0x204390`, `0x1e1500`, `0x203ed0`, `0x1e22d0`, `0x203cc0`, `0x1e13f0`, `0x203fb0`, `0x203d70`, `0x295e60`, `0x210280`, `0x292f10`, `0x292f60` |
 | **L6** effects | `0x175c10`, `0x175c70`, `0x175d70` | `sim-effects/src/lifecycle.rs` (new) | slot differential; `0x175d70`'s callees `0x1774f0`, `0x175180`, `0x1789f0` are Rust already where `sim_effects` has them |

@@ -269,6 +269,12 @@ macro_rules! walk_entries {
         pub const REPLACED: [&points::Point; 13] = [$(&points::$point),+];
 
         fn install(b: &mut Builder) {
+            // OBJECTS_INITIALIZE makes these arrays itself. Other words
+            // still go through Operations::callback at the guest frame.
+            let [antenna, cloth, liquid] = sim_objects::object_storage::STATE_ARRAYS;
+            b.replaces_guest_at(antenna.entry, "antennas_initialize");
+            b.replaces_guest_at(cloth.entry, "cloth_initialize");
+            b.replaces_guest_at(liquid.entry, "liquid_initialize");
             $(
                 b.raw()
                     .implement_async(&points::$point, LABEL, |cx| -> EntryFuture { Box::pin($entry(cx)) })

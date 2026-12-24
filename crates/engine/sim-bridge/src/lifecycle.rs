@@ -18,9 +18,17 @@ pub const LIFECYCLE: &str = "sim.native.lifecycle";
 
 /// Declares the drivers' own guest calls and installs the four entries.
 pub fn install(b: &mut Builder) {
+    use ::sim_objects::table::lifecycle::{self as objects, addr};
+
     b.calls_guest_slice(engine::lifecycle::guest_call_slice());
-    // The objects row's four native slots call these themselves.
-    b.calls_guest_slice(::sim_objects::table::lifecycle::GUEST_CALLS);
+    // Row 27, columns 2..=5. Walk runs these four bodies directly over
+    // its Cx. The retail image test checks the readers and sole stored
+    // reference of each entry. Nested callouts still use the dispatcher.
+    b.calls_guest_slice(objects::GUEST_CALLS);
+    b.replaces_guest_at(addr::NEW_MAP, "objects_initialize_for_new_map");
+    b.replaces_guest_at(addr::DISPOSE_MAP, "objects_dispose_from_old_map");
+    b.replaces_guest_at(addr::ACTIVATE_BSP, "objects_initialize_for_new_structure_bsp");
+    b.replaces_guest_at(addr::DEACTIVATE_BSP, "objects_dispose_from_old_structure_bsp");
     b.raw().implement_async(&points::GAME_NEW_MAP, LIFECYCLE, engine::lifecycle::new_map).replaces_guest();
     b.raw().implement_async(&points::GAME_DISPOSE_MAP, LIFECYCLE, engine::lifecycle::dispose_map).replaces_guest();
     b.raw().implement_async(&points::STRUCTURE_BSP_ACTIVATE, LIFECYCLE, engine::lifecycle::activate_bsp).replaces_guest();
@@ -77,7 +85,15 @@ mod tests {
             engine::lifecycle::guest_call_slice().iter().copied().collect::<BTreeSet<_>>()
         );
 
-        // Every table target and the objects row's nested calls must remain
+        let row = &engine::lifecycle::TABLE[27];
+        let objects = [row.new_map, row.dispose_map, row.activate_bsp, row.deactivate_bsp].map(|slot| {
+            let engine::lifecycle::Slot::Native { entry, .. } = slot else { panic!("expected native objects slot") };
+            assert!(!plan.calls_guest.contains_key(&entry));
+            entry
+        });
+        assert_eq!(plan.replaced_at.keys().copied().collect::<BTreeSet<_>>(), BTreeSet::from(objects));
+
+        // Every guest slot and the objects row's nested calls must remain
         // lift roots in this lifecycle-only plan.
         for target in table_calls
             .into_iter()

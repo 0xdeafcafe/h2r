@@ -231,12 +231,90 @@ fn operands(insn: &Instruction) -> Vec<(u32, bool)> {
 /// | `0x001cec3a` `push 0x1409b` | `68 9b 40 01 00` | `0x1cec30`: the size argument of the allocator's virtual `allocate` (`call [eax]`, slot 0 of the vtable at `0x453308` is `0x11ca20`, which pushes the argument as the allocation size) |
 /// | `0x0001609d` `mov [eax], 0x101a60` | `c7 00 60 1a 10 00` | vertex attribute 6, four words |
 /// | `0x0004ea7b`, `0x0022560a` `mov [eax], 0x101ad0` | `c7 00 d0 1a 10 00` | vertex attribute 13, four words |
+/// | `0x00402086` `mov [ebx+0x7f4], 0x28c3ff` | `c7 83 f4 07 00 00 ff c3 28 00` | `0x40203c` copies this word to GPU register `+0x400880` at `0x4020d4` |
+/// | `0x00053593`, `0x00053f51`, `0x00182267`, `0x00182936`, `0x00183974`, `0x001c5320`, `0x001d4902`, `0x001d512f` `push 0x8001f` | `68 1f 00 08 00` | the exception mask argument of `_controlfp` (`call 0x3212d6`) |
+/// | `0x0032119b`, `0x003212bf` `or eax`; `0x00321226` `test ebx` | | the CRT's abstract denormal bit in the control and status words |
+/// | `0x0001956e`, `0x0008267c`, `0x00082833`, `0x000ed8f0`, `0x0011a61b`, `0x00168a54`, `0x0016b502`, `0x00187bd3`, `0x001d6728`, `0x00220ce5`, `0x00220ceb`, `0x0033b9f4`, `0x0033db61`, `0x00409ddd` | | bit 19 of a flags word |
+/// | `0x00327fb0` `test eax` | `a9 00 00 08 00` | the quiet bit of a double's high half |
+/// | `0x0001d9c1`, `0x0001d9ee`, `0x00086329`, `0x00086484`, `0x00086496`, `0x003f524e` | | a 512 KiB offset or size |
+/// | `0x003f5311`, `0x003f5bd3`, `0x003f88d2`, `0x003f8937`, `0x003fa59f`, `0x003ffa45`, `0x004000f8`, `0x0040015c`, `0x004001c5` | | NV2A push buffer headers: two words to one method |
+/// | `0x003f78af`, `0x003f78b5`, `0x003f7933`, `0x003f7939`, `0x003f83bf`, `0x003f851e`, `0x003fb5aa` | | one internal reference in a D3D resource's common word |
+/// | `0x003f7747` `mov [0x480064], 0x80004` | | the vertex format bits of the device capabilities |
+/// | `0x00402bed`, `0x00402c5e` `mov esi` | | words of the graphics context image |
+/// | `0x004092b7` `or eax` | `0d 00 00 08 00` | a USB endpoint descriptor's packet size, 8 |
+/// | `0x0001dbff` `cmp eax` | `3d a0 86 01 00` | render target teardown stops after 100,000 retries |
+/// | `0x0001e11b` `push` | `68 00 c0 01 00` | transparent geometry buffer size at allocation `0x3312cc` |
+/// | `0x0012b411` `mov ecx` | `b9 00 10 06 00` | lower physical arena boundary, passed to `0x2d156a` |
+/// | `0x0032993a` `cmp eax` | `3d 00 80 01 00` | rounding comparison after masking the low 17 bits |
+/// | `0x00403565` `or eax` | `0d 00 80 01 00` | combiner control bits |
+/// | `0x000bbf67` `or ecx` | `81 c9 00 00 08 00` | set object flag bit 19 |
+/// | `0x001d246f` `test eax` | `a9 00 00 08 00` | check bit 19 before checking bit 20 |
 pub const NOT_CODE_REFS: &[(u32, u32)] = &[
     (0x001f_8ef5, 0x0001_40d4),
     (0x001c_ec3a, 0x0001_409b),
     (0x0001_609d, 0x0010_1a60),
     (0x0004_ea7b, 0x0010_1ad0),
     (0x0022_560a, 0x0010_1ad0),
+    (0x0040_2086, 0x0028_c3ff),
+    (0x0001_956e, 0x0008_0000),
+    (0x0001_d9c1, 0x0008_0000),
+    (0x0001_d9ee, 0x0008_0000),
+    (0x0005_3593, 0x0008_001f),
+    (0x0005_3f51, 0x0008_001f),
+    (0x0008_267c, 0x0008_0000),
+    (0x0008_2833, 0x0008_0000),
+    (0x0008_6329, 0x0008_0000),
+    (0x0008_6484, 0x0008_0000),
+    (0x0008_6496, 0x0008_0000),
+    (0x000e_d8f0, 0x0008_0000),
+    (0x0011_a61b, 0x0008_0000),
+    (0x0016_8a54, 0x0008_0000),
+    (0x0016_b502, 0x0008_0000),
+    (0x0018_2267, 0x0008_001f),
+    (0x0018_2936, 0x0008_001f),
+    (0x0018_3974, 0x0008_001f),
+    (0x0018_7bd3, 0x0008_0000),
+    (0x001c_5320, 0x0008_001f),
+    (0x001d_4902, 0x0008_001f),
+    (0x001d_512f, 0x0008_001f),
+    (0x001d_6728, 0x0008_0000),
+    (0x0022_0ce5, 0x0008_0000),
+    (0x0022_0ceb, 0x0008_0000),
+    (0x0032_119b, 0x0008_0000),
+    (0x0032_1226, 0x0008_0000),
+    (0x0032_12bf, 0x0008_0000),
+    (0x0032_7fb0, 0x0008_0000),
+    (0x0033_b9f4, 0x0008_0000),
+    (0x0033_db61, 0x0008_0000),
+    (0x003f_524e, 0x0008_0000),
+    (0x003f_5311, 0x0008_0320),
+    (0x003f_5bd3, 0x0008_038c),
+    (0x003f_7747, 0x0008_0004),
+    (0x003f_78af, 0x0008_0000),
+    (0x003f_78b5, 0x0008_0000),
+    (0x003f_7933, 0x0008_0000),
+    (0x003f_7939, 0x0008_0000),
+    (0x003f_83bf, 0x0008_0000),
+    (0x003f_851e, 0x0008_0000),
+    (0x003f_88d2, 0x0008_0200),
+    (0x003f_8937, 0x0008_0200),
+    (0x003f_a59f, 0x0008_0288),
+    (0x003f_b5aa, 0x0008_0000),
+    (0x003f_fa45, 0x0008_0318),
+    (0x0040_00f8, 0x0008_02a0),
+    (0x0040_015c, 0x0008_0288),
+    (0x0040_01c5, 0x0008_0288),
+    (0x0040_2bed, 0x0008_0000),
+    (0x0040_2c5e, 0x0008_0008),
+    (0x0040_92b7, 0x0008_0000),
+    (0x0040_9ddd, 0x0008_0000),
+    (0x000b_bf67, 0x0008_0000),
+    (0x001d_246f, 0x0008_0000),
+    (0x0001_dbff, 0x0001_86a0),
+    (0x0001_e11b, 0x0001_c000),
+    (0x0012_b411, 0x0006_1000),
+    (0x0032_993a, 0x0001_8000),
+    (0x0040_3565, 0x0001_8000),
 ];
 
 impl Graph {

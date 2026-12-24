@@ -473,6 +473,20 @@ fn entry_cleanup(g: &Guest, entry: u32, end: Option<u32>) -> Option<u32> {
 
 /// The stream, marker and graph walk points of the animation group.
 fn install_anim_points(b: &mut Builder) {
+    // The stream reads these slots as operation IDs. The other reader,
+    // manager::upper::view, calls only fixed translations (+4), including
+    // 0x2c4da0. Leave that column callable.
+    for point in [
+        &points::ANIM_STATIC_ROTATION,
+        &points::ANIM_FRAME_ROTATION,
+        &points::ANIM_BLEND_ROTATION,
+        &points::ANIM_ROTATION_CODEC,
+        &points::ANIM_KEYED_TRANSLATION,
+    ] {
+        b.replaces_guest_at(point.base, point.name);
+    }
+    b.replaces_guest_at(0x002c_4d60, "uncompressed_frame_rotation");
+    b.replaces_guest_at(0x002c_4de0, "uncompressed_frame_scale");
     let point = &points::SIM_ANIMATION_STREAM;
     b.raw()
         .implement(point, ANIM, move |cpu, ctx, addr| {

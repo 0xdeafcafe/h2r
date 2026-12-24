@@ -1900,6 +1900,47 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::voice_participant_methods::FEATURE, 47, 6524),
         (crate::voice_observer_methods::FEATURE, 8, 3706),
         (crate::render_pipeline_methods::FEATURE, 13, 3735),
+        (crate::save_slot_methods::FEATURE, 42, 3953),
+        (crate::player_control_methods::FEATURE, 32, 3213),
+        (crate::widget_control_methods::FEATURE, 60, 4684),
+        (crate::havok_constraint_methods::FEATURE, 35, 5609),
+        (crate::player_configuration_methods::FEATURE, 29, 5280),
+        (crate::controller_dialog_methods::FEATURE, 42, 4792),
+        (crate::unit_inventory_methods::FEATURE, 21, 4234),
+        (crate::recorded_animation_methods::FEATURE, 42, 2921),
+        (crate::voice_stream_methods::FEATURE, 42, 2570),
+        (crate::render_pass_methods::FEATURE, 14, 11220),
+        (crate::offline_session_methods::FEATURE, 39, 3673),
+        (crate::unit_action_motion::FEATURE, 22, 8625),
+        (crate::game_engine_state_methods::FEATURE, 27, 4247),
+        (crate::object_state_methods::FEATURE, 29, 3068),
+        (crate::simulation_weapon_methods::FEATURE, 34, 6411),
+        (crate::player_lifecycle_methods::FEATURE, 16, 3961),
+        (crate::game_sound_methods::FEATURE, 33, 4224),
+        (crate::havok_shape_agents::FEATURE, 87, 11586),
+        (crate::actor_state_methods::FEATURE, 35, 4987),
+        (crate::squad_state_methods::FEATURE, 25, 3866),
+        (crate::behavior_state_methods::FEATURE, 11, 2833),
+        (crate::ai_command_methods::FEATURE, 20, 2264),
+        (crate::vehicle_state_methods::FEATURE, 18, 5061),
+        (crate::sound_state_methods::FEATURE, 28, 3966),
+        (crate::ai_script_state_methods::FEATURE, 24, 3394),
+        (crate::profile_menu_methods::FEATURE, 75, 7294),
+        (crate::unit_state_methods::FEATURE, 18, 3817),
+        (crate::game_engine_rules_methods::FEATURE, 27, 5382),
+        (crate::actor_steering_methods::FEATURE, 10, 4845),
+        (crate::havok_phantom_methods::FEATURE, 56, 6634),
+        (crate::object_lifecycle_methods::FEATURE, 13, 4691),
+        (crate::world_state_methods::FEATURE, 20, 6259),
+        (crate::player_state_methods::FEATURE, 12, 4546),
+        (crate::impact_state_methods::FEATURE, 17, 3707),
+        (crate::sound_update_methods::FEATURE, 12, 5540),
+        (crate::sweep_state_methods::FEATURE, 22, 5030),
+        (crate::text_display_methods::FEATURE, 51, 5377),
+        (crate::havok_component_state_methods::FEATURE, 14, 4577),
+        (crate::match_state_methods::FEATURE, 47, 8406),
+        (crate::particle_state_methods::FEATURE, 40, 7748),
+        (crate::ai_spatial_methods::FEATURE, 53, 28387),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {
@@ -1949,6 +1990,33 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         let new = lifted(&after);
         assert!(new.is_subset(&old));
         assert_eq!(old.difference(&new).copied().collect::<Vec<_>>(), [0x101a10]);
+    }
+
+    // HalGrControlLoad writes a GPU register value equal to an interior
+    // address in the last animation evaluator. Replay that one edge.
+    {
+        let (writer, target, evaluator) = (0x40203c, 0x28c3ff, 0x28c090);
+        assert_eq!(xbe.bytes_at(0x402086, 10).unwrap(), &[0xc7, 0x83, 0xf4, 7, 0, 0, 0xff, 0xc3, 0x28, 0]);
+        assert_eq!(xbe.bytes_at(0x4020d4, 12).unwrap(), &[0x8b, 0x83, 0xf4, 7, 0, 0, 0x89, 0x86, 0x80, 8, 0x40, 0]);
+        assert_eq!(analysis.claim(target), Some(('I', Some(evaluator))));
+        assert!(!graph.jump_targets.contains(&target));
+        assert!(after.kept.contains(&writer));
+        assert!(!graph.functions[&writer].targets.contains(&target));
+        // The instruction's owner enters the interior map when the
+        // immediate is classified as a held reference.
+        let prior = graph.interior.insert(target, evaluator);
+        assert!(graph.functions.get_mut(&writer).unwrap().refs.insert(target));
+        let old = lifted(&plan.keep_graph(&xbe, &graph).keep);
+        assert!(graph.functions.get_mut(&writer).unwrap().refs.remove(&target));
+        if prior.is_none() {
+            graph.interior.remove(&target);
+        } else {
+            assert_eq!(prior, Some(evaluator));
+        }
+        let new = lifted(&after);
+        assert!(new.is_subset(&old));
+        assert_eq!(old.difference(&new).copied().collect::<Vec<_>>(), [evaluator]);
+        assert_eq!(after.dropped[&evaluator].bytes, 989);
     }
 
     // Both UI flows pass a pointer just past a POP ESI. Retaining the
@@ -2104,6 +2172,23 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         assert_eq!(bytes, 21_393);
         eprintln!("DirectSound: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
     }
+    // Check the installed image first. Restoring even one evaluator can
+    // make an otherwise missing guest caller or handler reachable again.
+    let callable = |keep: &analyze::prune::Keep, plan: &emit::pruned::Replaced, target: u32| {
+        // A stored callback can enter at a registered jump target. An
+        // arbitrary instruction inside a retained function is insufficient.
+        keep.kept.contains(&target) || plan.entries.contains_key(&target)
+            || (graph.jump_targets.contains(&target)
+                && graph.interior.get(&target).is_some_and(|owner| keep.kept.contains(owner)))
+    };
+    let mut differences = Vec::new();
+    for (feature, _, _, targets, _) in &families {
+        for &target in targets {
+            if !callable(&after, &plan, target) {
+                differences.push(format!("{feature} lost handler {target:#x} in the installed image"));
+            }
+        }
+    }
     // Replay the script evaluators before the callback families. Five
     // callbacks (shadow, vitality, weapon raise/lower and crouch prompt)
     // depend on these callers to appear in their own baseline images.
@@ -2134,18 +2219,31 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         assert_eq!(bytes, 6_242);
         after = before;
     }
+    // Restore row 27 before replaying the registered families. Its map
+    // initializer calls 0xc0040, which belongs to render_submission_methods.
+    // The two widget helpers are private to the object callbacks.
+    {
+        use sim_objects::table::lifecycle::addr;
+        let callbacks = [addr::NEW_MAP, addr::DISPOSE_MAP, addr::ACTIVATE_BSP, addr::DEACTIVATE_BSP];
+        for pc in callbacks {
+            assert_eq!(plan.entries.remove(&pc).unwrap().feature, "native-simulation-physics");
+            assert!(dispatch.override_name(pc).is_none());
+        }
+        let before = plan.keep_graph(&xbe, &graph).keep;
+        let (old, new) = (lifted(&before), lifted(&after));
+        assert!(new.is_subset(&old));
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert_eq!(removed, callbacks.into_iter().chain([0xd4890, 0xd48d0]).collect());
+        assert_eq!(removed.iter().map(|pc| after.dropped[pc].bytes).sum::<u32>(), 961);
+        after = before;
+    }
     let calls = super::profiles::profile_calls(&super::profiles::profile_plans());
     // Each replay is independent of its assertions. Report every difference
     // together so a bad target cannot hide problems in the other families.
-    let mut differences = Vec::new();
     while let Some((feature, name, addresses, targets, expected_bytes)) = families.pop() {
         for target in targets {
-            // Stored callbacks may enter a retained function at a registered
-            // jump target. An arbitrary instruction with a known owner is insufficient.
-            let retained_label = graph.jump_targets.contains(&target)
-                && graph.interior.get(&target).is_some_and(|owner| after.kept.contains(owner));
-            if !(after.kept.contains(&target) || plan.entries.contains_key(&target) || retained_label) {
-                differences.push(format!("{feature} lost handler {target:#x}"));
+            if !callable(&after, &plan, target) {
+                differences.push(format!("{feature} lost handler {target:#x} during replay"));
             }
         }
         for &entry in &addresses {
@@ -2778,4 +2876,140 @@ fn the_rig_plans_from_the_games_recorded_inputs() {
         on_features(registry(&case)),
         "the window profile is a superset of what this game planned"
     );
+}
+
+/// Replay the individual false holds, including cases with two different
+/// sources for a single interior label. Other keeps must be identical.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn numbers_inside_the_configuration_insert_do_not_keep_it() {
+    const INSERT: u32 = 0x0007_fe90;
+    const RETRIEVE: u32 = 0x0008_0330;
+    let entries = [0x17b60, 0x18560, 0x1bf50, 0x60fa0, INSERT, RETRIEVE];
+    let owner = |value| match value {
+        0x18000 => Some(0x17b60),
+        0x186a0 => Some(0x18560),
+        0x1c000 => Some(0x1bf50),
+        0x61000 => Some(0x60fa0),
+        0x7fe91..=0x8032f => Some(INSERT),
+        0x80331..=0x8038e => Some(RETRIEVE),
+        _ => None,
+    };
+    // (holding function, value)
+    let holds: std::collections::BTreeSet<(u32, u32)> = [
+        (0x0001_db90, 0x0001_86a0),
+        (0x0001_e110, 0x0001_c000),
+        (0x0012_b400, 0x0006_1000),
+        (0x0032_9798, 0x0001_8000),
+        (0x0040_3400, 0x0001_8000),
+        (0x0001_9530, 0x0008_0000),
+        (0x0001_d770, 0x0008_0000),
+        (0x0005_3580, 0x0008_001f),
+        (0x0005_3f50, 0x0008_001f),
+        (0x0008_25e0, 0x0008_0000),
+        (0x0008_2740, 0x0008_0000),
+        (0x0008_62e0, 0x0008_0000),
+        (0x0008_63ab, 0x0008_0000),
+        (0x0008_6467, 0x0008_0000),
+        (0x000b_bf40, 0x0008_0000),
+        (0x000e_d800, 0x0008_0000),
+        (0x0011_a570, 0x0008_0000),
+        (0x0016_8a10, 0x0008_0000),
+        (0x0016_b500, 0x0008_0000),
+        (0x0018_21d0, 0x0008_001f),
+        (0x0018_2800, 0x0008_001f),
+        (0x0018_3910, 0x0008_001f),
+        (0x0018_7b30, 0x0008_0000),
+        (0x001c_5210, 0x0008_001f),
+        (0x001d_2460, 0x0008_0000),
+        (0x001d_48f0, 0x0008_001f),
+        (0x001d_5120, 0x0008_001f),
+        (0x001d_6630, 0x0008_0000),
+        (0x0022_0b90, 0x0008_0000),
+        (0x0032_116c, 0x0008_0000),
+        (0x0032_11fe, 0x0008_0000),
+        (0x0032_128c, 0x0008_0000),
+        (0x0032_7fb0, 0x0008_0000),
+        (0x0033_b9cd, 0x0008_0000),
+        (0x0033_d985, 0x0008_0000),
+        (0x003f_5240, 0x0008_0000),
+        (0x003f_52f0, 0x0008_0320),
+        (0x003f_5ba0, 0x0008_038c),
+        (0x003f_76e0, 0x0008_0004),
+        (0x003f_7870, 0x0008_0000),
+        (0x003f_8320, 0x0008_0000),
+        (0x003f_84d0, 0x0008_0000),
+        (0x003f_8760, 0x0008_0200),
+        (0x003f_a3d0, 0x0008_0288),
+        (0x003f_b5a0, 0x0008_0000),
+        (0x003f_f920, 0x0008_0318),
+        (0x0040_0000, 0x0008_0288),
+        (0x0040_0000, 0x0008_02a0),
+        (0x0040_2898, 0x0008_0000),
+        (0x0040_2898, 0x0008_0008),
+        (0x0040_91cc, 0x0008_0000),
+        (0x0040_9dda, 0x0008_0000),
+    ]
+    .into();
+
+    crate::register_image_entries();
+    let bytes = std::fs::read(lifted::image::xbe_path().expect("set H2_XBE")).unwrap();
+    let xbe = xbe::Xbe::parse(&bytes).unwrap();
+    let (analysis, _) = recomp::analyze_cached(&xbe, None).unwrap();
+    let mut plan = super::lift_replaced();
+    plan.entries.retain(|entry, _| analysis.functions.contains_key(entry));
+    plan.declared.retain(|entry, _| analysis.functions.contains_key(entry));
+    for entry in entries {
+        assert!(plan.entries.contains_key(&entry), "{entry:#x} is not registered");
+    }
+
+    let mut numbers = analyze::prune::NOT_CODE_REFS.to_vec();
+    let all = numbers.len();
+    numbers.retain(|&(_, value)| owner(value).is_none());
+    assert_eq!(all - numbers.len(), 59);
+    let held = |graph: &analyze::prune::Graph| {
+        graph
+            .functions
+            .iter()
+            .flat_map(|(&holder, node)| {
+                node.refs.iter().filter_map(move |&value| {
+                    (owner(value)? != holder).then_some((holder, value))
+                })
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let baseline = analyze::prune::Graph::build_with(&xbe, &analysis, &numbers, true);
+    let graph = analyze::prune::Graph::build(&xbe, &analysis);
+    // Discovery also records these operands in functions absent from both
+    // images. Leave their references intact. If a holder becomes live, it
+    // needs a separate instruction audit before it can count as a number.
+    let cold = std::collections::BTreeSet::from([
+        (0x0da110, 0x80000), (0x1c2b10, 0x8001f), (0x1c3d30, 0x8001f),
+        (0x3a174c, 0x80000), (0x3ca529, 0x186a0), (0x3cd1b4, 0x80000),
+        (0x3cdbe1, 0x80000), (0x3d1db3, 0x80000), (0x3d3725, 0x80000),
+        (0x3d5991, 0x80000), (0x3e0af0, 0x18000), (0x3e1a10, 0x80000),
+        (0x3f7440, 0x80000), (0x3f7b30, 0x80000),
+    ]);
+    assert!(holds.is_disjoint(&cold));
+    assert_eq!(held(&baseline), holds.union(&cold).copied().collect());
+    assert_eq!(held(&graph), cold);
+    for &(_, value) in &holds {
+        assert_eq!(baseline.interior.get(&value), owner(value).as_ref(), "{value:#x}");
+    }
+
+    let old = plan.keep_graph(&xbe, &baseline).keep;
+    let new = plan.keep_graph(&xbe, &graph).keep;
+    for (holder, _) in cold {
+        assert!(!old.kept.contains(&holder) && !new.kept.contains(&holder), "live holder {holder:#x}");
+    }
+    assert!(new.kept.is_subset(&old.kept));
+    assert_eq!(old.kept.difference(&new.kept).copied().collect::<Vec<_>>(), entries);
+    let lifted = |keep: &analyze::prune::Keep| {
+        emit::lifted_entries(&analysis, Some(keep))
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let (old, new) = (lifted(&old), lifted(&new));
+    assert!(new.is_subset(&old));
+    assert_eq!(old.difference(&new).copied().collect::<Vec<_>>(), entries);
 }

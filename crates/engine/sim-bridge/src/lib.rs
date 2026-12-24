@@ -26,6 +26,8 @@ pub mod ai_reads;
 pub mod sim_frame;
 pub mod sim_native;
 pub mod animation_codecs;
+pub mod havok_shape_agents;
+pub mod unit_action_motion;
 pub mod biped_motion_methods;
 pub mod damage_math;
 pub mod havok_agent_methods;

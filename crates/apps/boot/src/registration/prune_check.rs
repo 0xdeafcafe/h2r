@@ -744,6 +744,83 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
 }
 
 #[test]
+fn the_stream_and_widget_initializers_own_only_private_callbacks() {
+    use engine::sim_anim::{CODECS, rotation_op, scale_op, translation_op};
+    use sim_objects::object_storage::{STATE_ARRAYS, STATE_STRIDE, STATE_TABLE};
+
+    let Some(c) = ctx() else { return };
+    let mut slots = BTreeMap::new();
+    for (row, array) in STATE_ARRAYS.iter().enumerate() {
+        slots.insert(STATE_TABLE + row as u32 * STATE_STRIDE, array.entry);
+    }
+
+    // The stream consumes two triples per codec. The manager independently
+    // calls +4. Even an alias of a retired entry in that column is unsafe.
+    let mut translations = BTreeSet::new();
+    for row in 1..=8 {
+        let base = CODECS + 40 * row;
+        translations.insert(c.x.read_u32(base + 4).unwrap());
+        for offset in [0, 8, 12, 16, 20] {
+            let slot = base + offset;
+            let entry = c.x.read_u32(slot).unwrap();
+            let owned = match offset {
+                0 | 12 => rotation_op(entry).is_some(),
+                8 | 20 => scale_op(entry).is_some(),
+                _ => translation_op(entry).is_some(),
+            };
+            assert!(owned, "unrecognized channel at {slot:#x}");
+            if matches!(entry, 0x28c470 | 0x28c530 | 0x28c790 | 0x28c960 | 0x28cb70 | 0x2c4d60 | 0x2c4de0) {
+                slots.insert(slot, entry);
+            }
+        }
+    }
+    assert_eq!(translations, BTreeSet::from([0x28c4e0, 0x2c4da0, 0x28c750, 0x28cf40, 0x28d6f0]));
+    let entries: BTreeSet<_> = slots.values().copied().collect();
+    assert_eq!((slots.len(), entries.len()), (16, 10));
+    for entry in translations {
+        assert!(!entries.contains(&entry));
+        assert!(c.keep.kept.contains(&entry) || c.replaced.entries.contains_key(&entry));
+    }
+    for &entry in &entries {
+        assert_eq!(c.replaced.entries[&entry].feature, "sim-native");
+        assert!(!c.replaced.calls.contains(&entry));
+    }
+    assert_eq!(entries.iter().map(|pc| c.keep.dropped[pc].bytes).sum::<u32>(), 1208);
+    let stored: BTreeMap<_, _> = c.graph.stored_at.iter()
+        .filter_map(|(&p, &v)| entries.contains(&v).then_some((p, v)))
+        .collect();
+    assert_eq!(stored, slots);
+
+    // The stream alone copied the addresses from the table to the
+    // transient channel pointers. One evaluator can still be retained by
+    // a D3D register value equal to an interior address (not a transfer).
+    let dispatch = |&p: &u32| {
+        slots.contains_key(&p) || (CODECS - 16..CODECS + 8 * 40 + 24).contains(&p)
+    };
+    assert!(!c.graph.data_words.values().any(dispatch));
+    for &pc in &c.keep.kept {
+        let node = &c.graph.functions[&pc];
+        assert!(!node.data_addrs.iter().any(dispatch), "live table reader {pc:#x}");
+        if node.data_addrs.iter().any(|p| (0x504484..=0x50448c).contains(p)) {
+            assert_eq!(pc, 0x28c090, "unexpected channel pointer reader");
+        }
+        for target in node.targets.iter().chain(&node.refs) {
+            let owner = c.graph.interior.get(target).unwrap_or(target);
+            assert!(!entries.contains(owner), "live callback {pc:#x} -> {target:#x}");
+            if *owner == 0x28c090 {
+                assert_eq!((pc, *target), (0x40203c, 0x28c3ff));
+                assert!(!node.targets.contains(target));
+                // mov dword ptr [ebx+0x7f4], 0x28c3ff
+                assert_eq!(c.x.bytes_at(0x402086, 10).unwrap(), [0xc7, 0x83, 0xf4, 7, 0, 0, 0xff, 0xc3, 0x28, 0]);
+            }
+        }
+    }
+    for target in scanned_targets() {
+        assert!(!c.owner(target.addr).is_some_and(|owner| entries.contains(&owner)), "Rust call {target:?}");
+    }
+}
+
+#[test]
 fn the_lifecycle_driver_bodies_are_dropped_from_the_shared_image() {
     let Some(c) = ctx() else { return };
     use guest_layout::points;
@@ -759,6 +836,64 @@ fn the_lifecycle_driver_bodies_are_dropped_from_the_shared_image() {
             point.name,
             point.base,
             analyze::prune::why(&c.graph, &c.keep, point.base),
+        );
+    }
+}
+
+#[test]
+fn the_native_lifecycle_callbacks_have_no_other_dispatch_route() {
+    use engine::lifecycle::{self, Column, ROW_BYTES, Slot, TABLE, TABLE_BASE};
+
+    let Some(c) = ctx() else { return };
+    let mut entries = BTreeSet::new();
+    let end = TABLE_BASE + TABLE.len() as u32 * ROW_BYTES;
+    for (column, driver) in [
+        (Column::NewMap, lifecycle::NEW_MAP),
+        (Column::DisposeMap, lifecycle::DISPOSE_MAP),
+        (Column::ActivateBsp, lifecycle::ACTIVATE_BSP),
+        (Column::DeactivateBsp, lifecycle::DEACTIVATE_BSP),
+    ] {
+        let Slot::Native { entry, .. } = TABLE[27].slot(column) else { panic!("objects {column:?}") };
+        let start = TABLE_BASE + 4 * column.word();
+        let slot = start + 27 * ROW_BYTES;
+        assert_eq!(c.x.read_u32(slot).unwrap(), entry);
+        assert!(entries.insert(entry));
+        assert!(c.keep.dropped.contains_key(&driver));
+        assert!(c.keep.dropped.contains_key(&entry));
+        assert_eq!(c.replaced.entries[&entry].feature, c.replaced.entries[&driver].feature);
+        assert!(!c.replaced.calls.contains(&entry));
+        let words: Vec<_> = c.graph.stored_at.iter().filter_map(|(&p, &v)| (v == entry).then_some(p)).collect();
+        assert_eq!(words, [slot], "shared object callback {entry:#x}");
+
+        // Both directions use the same stride. Check the first and last
+        // anchors and every slot between them, including the null words.
+        let in_column = |&p: &u32| (start..end).contains(&p) && (p - start) % ROW_BYTES == 0;
+        let readers: Vec<_> = c.graph.functions.iter()
+            .filter_map(|(&pc, node)| node.data_addrs.iter().any(in_column).then_some(pc))
+            .collect();
+        assert_eq!(readers, [driver], "unexpected reader of {column:?}");
+        assert!(!c.graph.data_words.values().any(in_column));
+    }
+
+    // An entry declared replaced without a hook cannot answer a direct
+    // caller. Check both the CFG and the source scan before accepting it.
+    for &pc in &c.keep.kept {
+        let node = &c.graph.functions[&pc];
+        for target in node.targets.iter().chain(&node.refs) {
+            let owner = c.graph.interior.get(target).unwrap_or(target);
+            assert!(!entries.contains(owner), "live call {pc:#x} -> {target:#x}");
+        }
+    }
+    for target in scanned_targets() {
+        assert!(!c.owner(target.addr).is_some_and(|owner| entries.contains(&owner)), "Rust call {target:?}");
+    }
+    for &call in lifecycle::guest_call_slice().iter().chain(sim_objects::table::lifecycle::GUEST_CALLS) {
+        assert!(c.replaced.calls.contains(&call), "undeclared guest call {call:#x}");
+        let retained_label = c.graph.jump_targets.contains(&call)
+            && c.graph.interior.get(&call).is_some_and(|owner| c.keep.kept.contains(owner));
+        assert!(
+            c.keep.kept.contains(&call) || c.replaced.entries.contains_key(&call) || retained_label,
+            "lost call {call:#x}"
         );
     }
 }

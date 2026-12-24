@@ -9,9 +9,9 @@ rules, lanes, epoch) and the adapter
 
 Status: Built, the only path. The stream hook (`SIM_ANIMATION_STREAM`
 `0x2798a0`) and the three wrappers (`279d80`, `279e40`, `27a060`, manager
-rows) replace their guest bodies outright, so the evaluators, the codecs
-and the codec table dispatch under them are reachable from nothing in the
-lift and are left out. Run ladder results (A/B, cache-cold arm,
+rows) replace their guest bodies outright. The stream interprets the codec
+table and runs the evaluators in Rust. The manager also calls the fixed
+translation column independently. Run ladder results (A/B, cache-cold arm,
 cross-arch, timing) are not in yet.
 
 ## Boundary
@@ -224,6 +224,16 @@ native body reproduces such a call only when it reaches no live node
 (nothing written); otherwise it declines.
 
 ## Codec functions
+
+`sim_bridge::sim_native::install_anim_points` marks seven functions as
+replaced by the stream. Its rotation slots name `28c470`, `28c960`,
+`28c790`, `28c530` and `2c4d60`, its raw scale slots name `2c4de0`, and
+its interpolated translation slots use `28cb70` for narrow keys. These
+addresses select operations in `engine::sim_anim` without a guest call.
+
+`manager::upper::view` (`1c73a0`) calls through `0x47fb28 + 40 * codec`
+for a fixed translation. All five targets (`28c4e0`, `2c4da0`, `28c750`,
+`28cf40`, `28d6f0`) retain a dispatch route.
 
 When the image omits a channel callback, boot checks its instructions
 before binding the native method. `boot::animation_readers` copies stored
