@@ -129,6 +129,47 @@ mod tests {
     }
 
     #[test]
+    fn directory_addresses_and_names_match_names_tsv() {
+        let dir = tempfile::tempdir().unwrap();
+        // A merged entry has labels and a blank short name. A label with no
+        // function row is still an address that names.tsv must list, blank.
+        let functions = |name: &str| format!("{F}1\tm\t{name}\t1\n2\tm\t\t2\n");
+        let labels = format!(
+            "{L}1\t.text\tpublic\tfunction\ta\tm.obj\n2\t.text\tpublic\tfunction\tb\tm.obj\n\
+             2\t.text\tstatic\tfunction\tc\tm.obj\n3\t.text\tstatic\tfunction\td\tm.obj\n"
+        );
+        fs::write(dir.path().join("labels.tsv"), labels).unwrap();
+        let names = |rows: &[(u32, &str)]| rows.iter().map(|&(a, n)| (a, n.to_owned())).collect();
+        let check = |name: &str, names: &BTreeMap<u32, String>| {
+            fs::write(dir.path().join("functions.tsv"), functions(name)).unwrap();
+            read(dir.path(), names)
+        };
+        let exact: BTreeMap<u32, String> = names(&[(1, "init"), (2, ""), (3, "")]);
+
+        let symbols = check("init", &exact).unwrap();
+        assert!(symbols[&2].name.is_empty());
+        assert!(symbols[&3].name.is_empty());
+
+        for rows in [
+            &[(1, "init"), (2, "")][..],                 // address missing
+            &[(1, "init"), (2, ""), (3, ""), (4, "")],   // extra address
+            &[(1, "init"), (2, ""), (4, "")],            // same count, moved
+            &[(1, "other"), (2, ""), (3, "")],           // another name
+            &[(1, ""), (2, ""), (3, "")],                // name lost
+            &[(1, "init"), (2, "merged"), (3, "")],      // blank name filled
+        ] {
+            let error = check("init", &names(rows)).err().expect("mismatch");
+            assert!(error.to_string().contains("disagree with names.tsv"), "{rows:?}: {error:#}");
+        }
+        // names.tsv refuses padding and control characters, so a malformed
+        // name here must fail the comparison rather than be cleaned up.
+        for name in [" init", "init ", "in\u{1}it", ""] {
+            let error = check(name, &exact).err().expect("malformed name");
+            assert!(error.to_string().contains("disagree with names.tsv"), "{name:?}: {error:#}");
+        }
+    }
+
+    #[test]
     fn aliases_stay_with_their_address_and_data_does_not_name_code() {
         let f = format!("{F}1\tm\tsame\t2\n2\tn\tsame\t0");
         let l = format!(

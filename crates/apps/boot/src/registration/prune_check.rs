@@ -588,7 +588,13 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
     // effect start. The adjacent generic callback at 0x44a128 is shared.
     let slots = SOUND_OWNER_SLOTS;
     let owner_table = |p| (0x44a110..0x44a150).contains(&p) || (0x44a1c0..0x44a200).contains(&p);
-    assert!(c.keep.kept.contains(&0xa5750), "shared callback");
+    // The slot also belongs to non-sound users. Its shared implementation
+    // returns true and pops two words, independently of the sound table.
+    let shared = 0xa5750;
+    assert_eq!(c.graph.stored_at.get(&0x44a128), Some(&shared));
+    assert!(c.graph.stored_at.iter().any(|(&at, &entry)| entry == shared && !owner_table(at)));
+    assert_eq!(c.replaced.entries[&shared].feature, crate::scalar_returns::FEATURE);
+    assert!(c.keep.dropped.contains_key(&shared));
     for (slot, entry) in slots {
         assert_eq!(c.graph.stored_at.get(&slot), Some(&entry));
         assert_eq!(c.replaced.entries[&entry].feature, "sim-sound-table");
@@ -624,10 +630,45 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
         assert!(!c.graph.stored.contains(&entry));
         assert!(!c.graph.functions.values().any(|n| n.refs.contains(&entry) || n.targets.contains(&entry)));
     }
+    // The alternate audio kernels have no fall-through from the previous
+    // routine. Peel only the alignment instructions at those boundaries.
+    let (_, variants, alignment) = super::profiles::gap_groups(audit.entries);
+    for &target in c.replaced.calls.iter().chain(c.graph.stored_at.values()) {
+        if let Some(owner) = c.owner(target) {
+            assert!(!variants.contains(&owner), "callback or resume at {target:#x}");
+        }
+    }
+    for &caller in &c.keep.kept {
+        let node = &c.graph.functions[&caller];
+        for target in node.targets.iter().chain(&node.refs) {
+            let owner = c.graph.interior.get(target).unwrap_or(target);
+            assert!(!variants.contains(owner), "live reference {caller:#x} -> {target:#x}");
+        }
+    }
+    for &entry in variants {
+        let mut tail = c.x.bytes_at(entry - 20, 20).unwrap();
+        loop {
+            let padding = match tail {
+                [.., 0x8d, 0xa4, 0x24, 0, 0, 0, 0] => 7,
+                [.., 0x8d, 0x9b, 0, 0, 0, 0] => 6,
+                [.., 0x8d, 0x64, 0x24, 0] | [.., 0x8d, 0x74, 0x26, 0] => 4,
+                [.., 0x8d, 0x49 | 0x76, 0] => 3,
+                [.., 0x90 | 0xcc] => 1,
+                [.., 0xc3] | [.., 0xc2, 12, 0] => break,
+                [.., 0xeb, n] if (*n as i8) < 0 => break,
+                [.., 0xe9, _, _, _, 0xff] => break,
+                [.., 0xe9, _, _, _, 0xff, 0, 0, 0, 0, 0, 0, 0, 0] => break,
+                _ => panic!("missing audio boundary before {entry:#x}"),
+            };
+            tail = &tail[..tail.len() - padding];
+        }
+    }
+    assert_eq!(c.x.read_u32(0x453f4c).unwrap(), 0x366465);
+    assert!(c.keep.kept.contains(&0x366465), "shared dot product tail");
     // Check the instruction before every padding run. A hot-patchable
     // function can also start with MOV EDI,EDI, so the bytes alone do
     // not distinguish these from valid entries.
-    for &entry in &audit.entries[8..] {
+    for &entry in alignment {
         let bytes = c.x.bytes_at(entry - 12, 24).unwrap();
         let (before, at) = bytes.split_at(12);
         let fill = match at {
@@ -655,12 +696,25 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
             _ => panic!("no branch over {entry:#x}"),
         }
     }
-    // Both drivers' indexed calls still have their short-transform tables.
-    for slot in (0x0046_5298..0x0046_52d8).step_by(4) {
+    // Nine FFT targets skip alignment instructions. An instruction address
+    // alone does not give the dispatcher a way into the lifted function.
+    let mut interior = BTreeSet::new();
+    for slot in (0x0046_5218..0x0046_52d8).step_by(4) {
         let target = c.x.read_u32(slot).unwrap();
-        let owner = c.owner(target).unwrap();
-        assert!(c.keep.kept.contains(&owner), "table {slot:#x} -> {target:#x}");
+        if c.keep.kept.contains(&target) {
+            continue;
+        }
+        assert!(c.graph.jump_targets.contains(&target), "no entry for table {slot:#x} -> {target:#x}");
+        let owner = c.graph.interior[&target];
+        assert!(c.keep.kept.contains(&owner), "table {slot:#x} -> {target:#x} lost {owner:#x}");
+        interior.insert(target);
     }
+    assert_eq!(
+        interior,
+        BTreeSet::from([
+            0x352d48, 0x352e08, 0x353c28, 0x353d38, 0x353fc8, 0x3540b8, 0x354c28, 0x354e28, 0x354f28,
+        ])
+    );
 }
 
 #[test]

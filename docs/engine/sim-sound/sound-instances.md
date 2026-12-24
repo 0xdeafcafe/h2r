@@ -339,7 +339,9 @@ The guest keeps calling sound code until its callers are Rust. Each entry below 
 
 The save and revert list at `0x46e350` calls `0x1264c0` from guest code. The dialogue tables identify owners by their finish slots (`0x18c8c0`, `0x18c910`).
 
-The loop and start managers construct Rust owners for tracks, details, origins and components. Their guest record builders are the only readers of the four callback tables at `0x44a110`, `0x44a130`, `0x44a1c0` and `0x44a1e0`. `SoundTable::build` marks the private callbacks as replaced. Boot checks the readers, stored pointers and direct callers against the image and keeps the shared callback at `0xa5750`.
+The loop and start managers construct Rust owners for tracks, details, origins and components. Their guest record builders are the only readers of the four callback tables at `0x44a110`, `0x44a130`, `0x44a1c0` and `0x44a1e0`. `SoundTable::build` marks the private callbacks as replaced. Boot checks the readers, stored pointers and direct callers against the image.
+
+Slot `0x44a128` shares `0xa5750` with other subsystems. The scalar return handler serves all its callers, setting AL to one and popping eight argument bytes.
 
 | Entry | Direct callers | Body |
 |---|---|---|
@@ -387,7 +389,7 @@ Each call that reaches a loop marks it touched (`Sounds::loop_touch`: retail sta
 
 A vehicle or object that goes takes its loop and its sound with it, and a music loop that goes (the main menu's, once the map has started) does not play its long segment out beside the next loop's. The same holds for a loop `0x1257b0` deletes with its map. The callback's other test, the owner's companion row (`+0x54`, byte `+3` negative), is not kept with the companions. Object sounds (`0x18aa0a`, `0x18ab4b`) and the start layer's loops (`0x21d932`: ambience, music, a tag start's `Mode::Update` each walk) reach their loops every tick.
 
-Tag readers with no state (`0x218c60` length, `0x218e50` mouth sample, `0x221810` class) stay guest code: they read tags only.
+The sound bridge's `scalars` module reads the length (`0x218c60`) and class (`0x221810`) directly from tags. Boot binds these methods and the other scalar entries only when the image omits their original bodies. The mouth sample reader (`0x218e50`) stays in guest code.
 
 **Design.** After `0x1253d0`'s Rust body, `[SOUND_INSTANCES]` is 0. A guest function that still reads the pool faults at once with its address, which is the named error for an entry this table missed.
 

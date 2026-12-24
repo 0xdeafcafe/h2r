@@ -25,6 +25,7 @@ pub mod player_reads;
 pub mod ai_reads;
 pub mod sim_frame;
 pub mod sim_native;
+pub mod animation_codecs;
 pub mod sim_effects;
 pub mod sim_effects_parts;
 pub mod sim_effect_bodies;

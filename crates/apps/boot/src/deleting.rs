@@ -397,7 +397,7 @@ pub(crate) fn install(dispatch: &mut Dispatch, x: &Xbe<'_>, roots: &[Root]) -> R
         let site = &SITES[index];
         ensure!(
             dispatch.override_name(entry).is_none()
-                && !site.resumes.iter().any(|&pc| dispatch.has_resume(pc)),
+                && !site.resumes.iter().any(|&pc| dispatch.resume_claimed(pc)),
             "duplicate destructor or resume at {entry:#x}"
         );
         let body = site

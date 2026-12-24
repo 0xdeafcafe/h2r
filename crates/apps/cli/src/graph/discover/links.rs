@@ -39,6 +39,11 @@ impl Links {
         let mut incoming: BTreeMap<_, _> = keep.kept.iter().map(|&a| (a, Incoming::default())).collect();
         let mut edges = BTreeSet::new();
         for (&slot, &at) in &g.stored_at {
+            // The keep walk excludes numeric data in the audited DSP image.
+            // Retaining the function for a real caller does not make the word a slot.
+            if g.dolby_only.contains(&at) {
+                continue;
+            }
             if let Some(to) = owner(at).filter(|to| keep.kept.contains(to)) {
                 let row = incoming.get_mut(&to).unwrap();
                 row.slots.insert(slot);

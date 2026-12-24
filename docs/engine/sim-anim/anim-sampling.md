@@ -225,6 +225,13 @@ native body reproduces such a call only when it reaches no live node
 
 ## Codec functions
 
+When the image omits a channel callback, boot checks its instructions
+before binding the native method. `boot::animation_readers` copies stored
+values. `sim_bridge::animation_codecs` searches key times and interpolates
+channels. Both read the sampler's current stream, track, frame and output
+from guest globals. The bridge tests compare these callbacks to the
+original bodies at returns and memory faults, including MMX and SSE state.
+
 Offsets are from the stream start. Header: `+0xc` translation base,
 `+0x10` scale base, `+0x14/+0x18/+0x1c` per-track strides (frame codecs)
 or key-time bases (keyed codecs), `+0x20/+0x24/+0x28` key-value bases,

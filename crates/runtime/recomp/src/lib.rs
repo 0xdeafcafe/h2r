@@ -336,6 +336,14 @@ pub fn image_codegen(x: &xbe::Xbe, a: &analyze::Analysis) -> Result<emit::Codege
     Ok(codegen)
 }
 
+/// Raw discovery shared by the differential oracles. The cache uses the
+/// same image and analyser fingerprints as emission. Keep the unmodified
+/// instruction boundaries here, before any render entries are exposed.
+pub fn discover_original(x: &xbe::Xbe) -> Result<analyze::Analysis> {
+    let path = analysis_cache(x.data());
+    discover_cached(x, path.as_deref()).map(|(analysis, _)| analysis)
+}
+
 fn discover_cached(x: &xbe::Xbe, cache: Option<&Path>) -> Result<(analyze::Analysis, bool)> {
     if let Some(cache) = cache
         && let Ok(bytes) = std::fs::read(cache)

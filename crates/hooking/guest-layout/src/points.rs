@@ -150,11 +150,16 @@ pub const SHELL_ROOT_REQUEST: Point =
 pub const UNIT_MELEE_TARGET: Point =
     Point::new("UNIT_MELEE_TARGET", 0x000c_f954, Sig::Site, "docs/games/h3/weapon-sim.md");
 
-/// Every hooked interior site the lift exposes as an instruction entry, in
+/// File error callbacks passed by the interface and the storage menu.
+/// Both start at PUSH ESI just past another path's POP ESI. Entering
+/// at the enclosing gap discovery would consume the caller's return.
+pub const FILE_ERROR_CALLBACKS: [u32; 2] = [0x0023_6973, 0x0023_6989];
+
+/// Every interior site the lift exposes as an instruction entry, in
 /// order: the render sites, the scene effects, the script index's, the
 /// skulls' and the AI's gates, the cache wait, the shell's root request,
 /// the melee hit test's target point and the readers of a wide hit's
-/// surface ([`hit_sites`]).
+/// surface ([`hit_sites`]), then the file error callbacks.
 /// What `boot::register_image_entries` hands the image builder
 /// (`recomp::register_retail_entries`) and the browser's lifter passes as
 /// `wasmgen::LiftOptions::expose`.
@@ -168,6 +173,7 @@ pub fn image_entries() -> impl Iterator<Item = u32> {
         .chain(lobby_sites::instruction_entries())
         .chain([SHELL_ROOT_REQUEST.base, UNIT_MELEE_TARGET.base])
         .chain(hit_sites::instruction_entries())
+        .chain(FILE_ERROR_CALLBACKS)
 }
 
 /// Beginning and end of the index build within the sorted dispatcher.
@@ -900,6 +906,10 @@ points! { ALL;
     /// (`engine::havok_rebuild`); the deactivation `0x0030cc60` it called
     /// is the shell's, so the lifted function is pruned.
     HAVOK_ISLAND_REBUILD @ 0x001c_50c0: [fn() ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// Halo's registration of every Havok agent group on the collision
+    /// dispatcher, once at world build (`engine::sim_physics::havok_registration`,
+    /// an async entry). The functions it stores stay lifted.
+    HAVOK_AGENT_REGISTRATION @ 0x001c_3a40: [fn(table: esi) ret 0]; "docs/engine/engine/world-teardown.md";
     /// The BV-tree agent's reversed process call (`vt[+0x10]` of
     /// `0x412adc` and `0x412b28`): the direct call `0x2ea410` with A and B
     /// swapped, then the appended normals sign-flipped. An async entry

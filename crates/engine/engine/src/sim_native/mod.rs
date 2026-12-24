@@ -32,7 +32,8 @@ pub use pose::{compose, pose_matrix, rotation_codec};
 pub type Result = std::result::Result<TransferAbi, GuestFault>;
 
 // Use the same memory trait, environment test and flags as the collision adapters.
-pub use sim_collision_bridge::glue::{Memory, add_flags, logic_flags, sub_flags, supported};
+pub use sim_collision_bridge::glue::{Memory, add_flags, inc_flags, logic_flags, pop, push, sub_flags, supported};
+use sim_collision_bridge::glue::{call, ret};
 
 type Vec4 = [u32; 4];
 
@@ -120,32 +121,6 @@ fn szp(v: u32) -> u32 {
 
 fn at(base: u32, offset: u32) -> u32 {
     base.wrapping_add(offset)
-}
-
-fn push(c: &mut CpuAbi, g: &mut impl Memory, value: u32) -> std::result::Result<(), GuestFault> {
-    let addr = c.esp.wrapping_sub(4);
-    g.set_u32(addr, value)?;
-    c.esp = addr;
-    Ok(())
-}
-
-fn pop(c: &mut CpuAbi, g: &impl Memory) -> std::result::Result<u32, GuestFault> {
-    let value = g.u32(c.esp)?;
-    c.esp = at(c.esp, 4);
-    Ok(value)
-}
-
-fn ret(g: &impl Memory, c: &mut CpuAbi, cleanup: u32) -> Result {
-    Ok(TransferAbi::ret({
-        let target = pop(c, g)?;
-        c.esp = at(c.esp, cleanup);
-        target
-    }))
-}
-
-fn call(c: &mut CpuAbi, g: &mut impl Memory, target: u32, resume: u32) -> Result {
-    push(c, g, resume)?;
-    Ok(TransferAbi::call(target, resume))
 }
 
 fn low(reg: u32, value: u8) -> u32 {

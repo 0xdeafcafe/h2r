@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 use xbe::Xbe;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Hits {
     pub words: usize,
     pub branches: usize,
@@ -12,8 +12,8 @@ pub struct Hits {
 
 /// Count unaligned words anywhere in the file and relative transfers in
 /// executable sections. An entry can start in padding before the actual
-/// dispatch target. Check interior instruction starts too, excluding jumps
-/// within the same body. Fall-through and computed targets still need review.
+/// dispatch target. For interior instruction starts only count transfers
+/// from outside the body. Fall-through and computed targets still need review.
 pub fn scan(
     x: &Xbe<'_>,
     analysis: &crate::Analysis,
@@ -21,19 +21,16 @@ pub fn scan(
 ) -> xbe::Result<BTreeMap<u32, Hits>> {
     let gaps: HashSet<_> = entries.into_iter().collect();
     let mut hits = BTreeMap::<u32, Hits>::new();
-    let owner = |pc| match analysis.claim(pc) {
-        Some(('I', Some(entry))) => Some(entry),
-        _ => None,
-    };
+    let claim = |pc| analysis.claim(pc);
     for w in x.data().windows(4) {
         let target = u32::from_le_bytes(w.try_into().unwrap());
-        if let Some(entry) = referenced(&gaps, target, None, owner) {
+        if let Some(entry) = referenced(&gaps, target, None, claim) {
             hits.entry(entry).or_default().words += 1;
         }
     }
     for section in x.sections.iter().filter(|s| s.flags.executable()) {
         branches(x.section_bytes(section)?, section.va, |from, target| {
-            if let Some(entry) = referenced(&gaps, target, Some(from), owner) {
+            if let Some(entry) = referenced(&gaps, target, Some(from), claim) {
                 hits.entry(entry).or_default().branches += 1;
             }
         });
@@ -45,13 +42,20 @@ fn referenced(
     gaps: &HashSet<u32>,
     target: u32,
     from: Option<u32>,
-    owner: impl Fn(u32) -> Option<u32>,
+    claim: impl Fn(u32) -> Option<(char, Option<u32>)>,
 ) -> Option<u32> {
     if gaps.contains(&target) {
         return Some(target);
     }
-    let entry = owner(target)?;
-    (gaps.contains(&entry) && from.and_then(owner) != Some(entry)).then_some(entry)
+    let ('I', Some(entry)) = claim(target)? else { return None };
+    // Scanning every byte also sees apparent short branches in operands.
+    // Bytes in this same body cannot be evidence of an outside caller.
+    if let Some((_, Some(source))) = from.and_then(claim)
+        && source == entry
+    {
+        return None;
+    }
+    gaps.contains(&entry).then_some(entry)
 }
 
 // Deliberately include unaligned instructions and embedded data. A hit
@@ -92,13 +96,15 @@ fn branches_include_negative_offsets_and_conditionals() {
 fn a_table_or_external_branch_can_enter_after_padding() {
     let gaps = HashSet::from([100]);
     let owner = |pc| match pc {
-        100 | 102 | 104 => Some(100),
-        200 => Some(200),
+        100 | 102 | 104 => Some(('I', Some(100))),
+        103 => Some(('i', Some(100))),
+        200 => Some(('I', Some(200))),
         _ => None,
     };
     assert_eq!(referenced(&gaps, 102, None, owner), Some(100));
     assert_eq!(referenced(&gaps, 102, Some(200), owner), Some(100));
     assert_eq!(referenced(&gaps, 102, Some(104), owner), None);
+    assert_eq!(referenced(&gaps, 102, Some(103), owner), None);
     assert_eq!(referenced(&gaps, 103, None, owner), None);
     assert_eq!(referenced(&gaps, 100, None, owner), Some(100));
 }

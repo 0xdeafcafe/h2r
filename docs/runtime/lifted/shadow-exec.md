@@ -7,8 +7,18 @@ A differential test runs a Rust port and the original guest code from the
 same fixture. The original runs on the IR interpreter. Tests compare
 transfers, registers and relevant memory at callouts and returns.
 
-A test
-can lift the original directly from the XBE even when the game's build
+For a fixture with a contiguous scratch area above the XBE, use
+`Image::fixture_ram(start..end)`. It checks the scratch boundary against
+the image extent and copies RAM through `end`. Map the same range in
+the native guest so both paths fault at the same boundary.
+
+Boot’s callback tests load the verified image through `callback_abi::image`.
+They share raw instruction discovery across test processes using the
+[boot cache](../boot.md). Each test still runs its own original instructions
+against its own copy of memory. Render-specific entry points from the
+emission plan stay out of the oracle.
+
+A test can lift the original directly from the XBE even when the game's build
 prunes it. See [lift pruning](../../recompiler/emit/lift-pruning.md#differential-tests).
 
 | Module | What it provides |

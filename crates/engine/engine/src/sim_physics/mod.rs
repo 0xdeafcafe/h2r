@@ -16,6 +16,7 @@ pub mod contact_point;
 pub mod convex_agent;
 pub mod convex_query;
 pub mod deactivation;
+pub mod havok_registration;
 pub mod island_integrate;
 pub mod structure_polygon;
 mod solver_rows;
@@ -256,6 +257,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::world", world::GUEST_CALLS),
     ("engine::sim_physics::weld_leaves", weld_leaves::GUEST_CALLS),
     ("engine::sim_physics::weld", weld::GUEST_CALLS),
+    ("engine::sim_physics::havok_registration", havok_registration::GUEST_CALLS),
 ];
 
 /// Physics segments whose guest calls the object installer in sim-native

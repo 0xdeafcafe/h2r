@@ -18,12 +18,12 @@ flowchart LR
     c --> boot[boot: check table against live plan,<br/>register the named stop]
 ```
 
-The lift omits functions that Rust replaces and functions reachable only through those replacements. Each render or sim piece
-that finishes then removes its guest subtree from both tiers' builds. The
-one rule: **a dropped function can never run quietly**. Either the build
-proves nothing kept reaches it, or the run stops and names it.
+The lift omits functions that Rust replaces and functions reachable only through those replacements. Each render or
+sim piece that finishes then removes its guest subtree from both tiers' builds. The one rule: **a dropped function can
+never run quietly**. Either the build proves nothing kept reaches it, or the run stops and names it.
 
-[Device packages](../../apps/cli/building.md#device-packaging) select the complete image through `recomp::prune::register_full_image`.
+[Device packages](../../apps/cli/building.md#device-packaging) select the complete image through
+`recomp::prune::register_full_image`.
 
 ## How it works
 
@@ -37,9 +37,8 @@ proves nothing kept reaches it, or the run stops and names it.
 
 ### The replaced list
 
-A chain replaces its entry when all of these hold. `Plan::replaced()`
-(`crates/hooking/hooks/src/plan.rs`) is the only source; no hand-kept list
-exists.
+A chain replaces its entry when all of these hold. `Plan::replaced()` (`crates/hooking/hooks/src/plan.rs`) is the only
+source; no hand-kept list exists.
 
 | Condition | Why |
 |---|---|
@@ -58,8 +57,7 @@ What keeps its guest body:
 | `after`, `observe_before`, `observe_after` alone | they wrap the body |
 | `implement` without `replaces_guest()` | unmarked is kept; the default is safe |
 
-`replaces_guest()` is added to a hook in the same commit that deletes its
-refusing and comparing arms. Marked so far:
+`replaces_guest()` is added to a hook in the same commit that deletes its refusing and comparing arms. Marked so far:
 
 | Point | Feature | Why it qualifies |
 |---|---|---|
@@ -100,20 +98,18 @@ refusing and comparing arms. Marked so far:
 | `HS_NEW_MAP`, `HS_EVALUATE_CONSOLE`, `HS_EVALUATE_IMMEDIATE`, `HS_COMMAND_THREAD_NEW`, `HS_COMMAND_THREAD_RUN` | `hs-runtime` (`crates/extensions/game/src/hs_runtime.rs`) | The Rust VM owns the five entries and registers each native evaluator by address, including overloads that share a name. The console re-enters `HS_NEW_MAP` through its hook. |
 | the 22 engine leaves (`guest_layout::abi::OVERRIDES`: datum arrays, tag lookup, locale lookup) | `engine-leaves` (`crates/hooking/hooks/src/leaves.rs`) | each adapter runs `runtime_glue::invoke` and returns; a per-leaf switch turned off refuses to boot a pruned image |
 | the rest of the collision group's 66 cross-group entries, `BSP_SWITCH` and the MOPP walks `0x2ff8b0`, `0x3009e0` | `sim-native` (`sim_native.rs`, `install_collision` and the lane installers `collision_ports.rs`, `collision_locations.rs`, `collision_lists.rs`, `collision_geometry.rs`, `collision_ray_walk.rs`, `collision_light_lists.rs`, `display_layout_ports.rs`, `install_thunks`) | every entry is a register-exact Rust port in `sim_collision::{bsp, mopp, queries, clusters}`; guest callouts (the listener callbacks, the grow, the ray's vtable callbacks) run as call transfers resumed at their retail sites and are declared with `calls_guest` or `calls_guest_at`; no arm runs its own guest body. `engine/tests/sim_collision_differential.rs` checks each against the lifted body |
- A feature that refuses to build
-(`BuildError`) contributes nothing, so its entries stay lifted.
 
-A function replaced with no hook at its entry is declared with
-`Builder::replaces_guest_at(addr, name)` (`Plan::replaced_at`); `Plan::replaced`
-counts it like a marked implement, and a call into it stops by name like
-any other left-out entry.
+A feature that refuses to build (`BuildError`) contributes nothing, so its entries stay lifted.
 
-Keep each Rust module's finite guest targets in its `GUEST_CALLS` list
-beside the address constants.
+A function replaced with no hook at its entry is declared with `Builder::replaces_guest_at(addr, name)`
+(`Plan::replaced_at`); `Plan::replaced` counts it like a marked implement, and a call into it stops by name like any
+other left-out entry.
 
-A hook on a pruned entry never runs, and the plan turns its feature off at
-install (`<point> has no generated original`). The cure is a seam in the Rust
-port that owns the behaviour, not a kept body to hang the hook on:
+Keep each Rust module's finite guest targets in its `GUEST_CALLS` list beside the address constants.
+
+A hook on a pruned entry never runs, and the plan turns its feature off at install
+(`<point> has no generated original`). The cure is a seam in the Rust port that owns the behaviour, not a kept body to
+hang the hook on:
 
 | Pruned entry | Where the behaviour is now | Seam |
 |---|---|---|
@@ -123,29 +119,25 @@ port that owns the behaviour, not a kept body to hang the hook on:
 | `UNIT_DIALOGUE_UPDATE`, `UNIT_LIGHT_UPDATE` | the typed unit update (`sim_units`) | `sim_units::keep_guest_body`: a feature that hooks one keeps its guest body, and the update runs it through the chain |
 | `HUD_GLYPH_PIXELS` | `game_render::hud_overlay::fill_with_map` | `hud_overlay::map_glyphs::Source` supplies inline HUD pictures to the native layout and atlas. The guest upload hook is optional |
 
-A hook that is not essential to its feature is marked
-`HookRef::optional()`: install drops it with a note and the feature stays on.
+A hook that is not essential to its feature is marked `HookRef::optional()`: install drops it with a note and the
+feature stays on.
 
-The list covers more than direct calls: a call a
-Rust body hands a driver to make later (a HaloScript builtin's `SoundCall`,
-`sim_script::natives::GUEST_CALLS`), a callback it pushes for a guest loop,
-and a code address it stores in guest memory for the guest to call (the
-decal pool's callbacks, `render_bridge::front_end::GUEST_CALLS`). When the
-replaced entry was their only holder, an undeclared one is dropped and the
-call lands in pruned code (`pruned code hit ... interpreting the original`).
+The list covers more than direct calls: a call a Rust body hands a driver to make later (a HaloScript builtin's
+`SoundCall`, `sim_script::natives::GUEST_CALLS`), a callback it pushes for a guest loop, and a code address it stores
+in guest memory for the guest to call (the decal pool's callbacks, `render_bridge::front_end::GUEST_CALLS`). When the
+replaced entry was their only holder, an undeclared one is dropped and the call lands in pruned code
+(`pruned code hit ... interpreting the original`).
 
-Features declare these calls with `Builder::calls_guest_slice` and the Rust tick driver uses `declare_guest`. The registration test
-`every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories
-against the plans without a disc.
+Features declare these calls with `Builder::calls_guest_slice` and the Rust tick driver uses `declare_guest`. The
+registration test `every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories against the plans without
+a disc.
 
 ### The census
 
-`registration::tests::census_of_rust_entries` (ignored; needs `$H2_XBE`, writes
-`$H2_CENSUS_OUT`) lists every function entry an `implement` hook or a
-`replaces_guest_at` declaration names in the window, Theater playback and
-headless host plans. Each row gives the state in each profile, the class,
-whether the lift drops it and, for a kept entry, the `analyze::prune::why`
-path to its holder.
+`registration::tests::census_of_rust_entries` (ignored; needs `$H2_XBE`, writes `$H2_CENSUS_OUT`) lists every function
+entry an `implement` hook or a `replaces_guest_at` declaration names in the window, Theater playback and headless host
+plans. Each row gives the state in each profile, the class, whether the lift drops it and, for a kept entry, the
+`analyze::prune::why` path to its holder.
 
 | Class | Meaning | Fix |
 |---|---|---|
@@ -156,16 +148,14 @@ path to its holder.
 | `profile` | replaced in some profiles only | make the other profile's hook marked, or install the same Rust there |
 | `interior` | the point is not an analysis function entry | none: a mid-function point cannot replace a body |
 
-A fallback arm in an unmarked hook shows as `unmarked`; the source says which
-arm. Dispatcher-level `register_generated_rust` registrations are outside the
-plan and are not in the census.
+A fallback arm in an unmarked hook shows as `unmarked`; the source says which arm. Dispatcher-level
+`register_generated_rust` registrations are outside the plan and are not in the census.
 
 ### Reachability
 
-Nodes are owners. A replaced function has two nodes: its entry (cut) and
-its body. An edge to the entry address stops there. An edge to one of its
-interior entries (`dispatch::entries`) reaches the body and keeps the whole
-owner, since interior entries register against the canonical owner.
+Nodes are owners. A replaced function has two nodes: its entry (cut) and its body. An edge to the entry address stops
+there. An edge to one of its interior entries (`dispatch::entries`) reaches the body and keeps the whole owner, since
+interior entries register against the canonical owner.
 
 | Root | Source | Kept even if only dropped code refers to it |
 |---|---|---|
@@ -183,18 +173,14 @@ owner, since interior entries register against the canonical owner.
 | tail transfer to another entry: jump, branch, fall-through | the same CFG; `ir::Dest::tail` in the lift |
 | switch case landing on another entry | `Analysis::jump_tables` |
 
-A stored word is a root only when it equals a function entry
-(`Graph::stored`). A word that lands inside a function is not: it is a case
-label, the handler of a try block, or a number that happens to equal an
-instruction start (a table of random numbers in `.rdata` and the Dolby
-tables hold hundreds of them), and none of those enters the function from
-outside. The slots of a switch's jump table (`Analysis::jump_tables`) are
-not stored words either: the function that reads them has an edge for each
-case.
+A stored word is a root only when it equals a function entry (`Graph::stored`). A word that lands inside a function is
+not: it is a case label, the handler of a try block, or a number that happens to equal an instruction start (a table
+of random numbers in `.rdata` and the Dolby tables hold hundreds of them), and none of those enters the function from
+outside. The slots of a switch's jump table (`Analysis::jump_tables`) are not stored words either: the function that
+reads them has an edge for each case.
 
-A function's held references (`Node::refs`, `Why::Held`) are the immediates
-and displacements of its instructions that land on a function entry or an
-instruction start (`dispatch::references`, filtered by `Graph::build`):
+A function's held references (`Node::refs`, `Why::Held`) are the immediates and displacements of its instructions that
+land on a function entry or an instruction start (`dispatch::references`, filtered by `Graph::build`):
 
 | Operand | Read as a held address |
 |---|---|
@@ -204,67 +190,49 @@ instruction start (`dispatch::references`, filtered by `Graph::build`):
 | `[base+disp32]`, `lea r,[base+disp32]`: a base register, no index (ModRM mod 01 or 10), in the game's own `.text` (`OWN_CODE_SECTION`) | **no**: a structure offset (`analyze::prune::BASE_DISP_RULE`) |
 | the same form in any other code section (D3D, DSOUND, XPP and the rest, by the XBE section header) | yes: library code, where the offset may be a real pointer (D3D `0x3ff240` reads `[ecx+0x401a88]` and `[ecx+0x40186c]`, which would be fields of a 4 MB object; `0x401690` stays kept) |
 
-A code address reaches code as an immediate, an absolute word or an indexed
-table; the table's words are roots of their own (`Graph::stored`), and the
-data views (`Node::data_refs`, `data_addrs`) still read every operand. The
-rule's counter is `Graph::base_disp_dropped` (function to the values read as
-numbers). Retail: eleven actor-record instructions (`0x272020`, `0x2c41b0`,
-`0x260670`, `0x1f8a70`, `0x1cec30`) held offsets that equal instruction
-starts inside the present `0x13f10`, which kept the present and, through it,
-the blit `0x13d80`. The ignored registration test
-`the_base_displacement_rule_drops_only_the_named_functions` cuts the default
-profile's replaced list with the rule off and on and fails on any function
-that leaves other than the present, the blit, `0x1dd20`, `0x2e540` (each held only by a field store in the game's code) and what only they reach, and when `0x401690`, `0x401230`, `0x4011e0` or `0x3f9f00` leaves.
+A code address reaches code as an immediate, an absolute word or an indexed table; the table's words are roots of
+their own (`Graph::stored`), and the data views (`Node::data_refs`, `data_addrs`) still read every operand. The rule's
+counter is `Graph::base_disp_dropped` (function to the values read as numbers). Retail: eleven actor-record
+instructions (`0x272020`, `0x2c41b0`, `0x260670`, `0x1f8a70`, `0x1cec30`) held offsets that equal instruction starts
+inside the present `0x13f10`, which kept the present and, through it, the blit `0x13d80`. The ignored registration
+test `the_base_displacement_rule_drops_only_the_named_functions` cuts the default profile's replaced list with the
+rule off and on and fails on any function that leaves other than the present, the blit, `0x1dd20`, `0x2e540` (each
+held only by a field store in the game's code) and what only they reach, and when `0x401690`, `0x401230`, `0x4011e0`
+or `0x3f9f00` leaves.
 
-An immediate that equals a code address by coincidence is listed in
-`NOT_CODE_REFS` by instruction address and value (`Graph::build_with` takes
-the list): `add eax, 0x140d4` at `0x1f8ef5` (a field's address after a null
-test) and `push 0x1409b` at `0x1cec3a`, the size argument of the allocator's
-`allocate` (`[0x468758]`'s vtable `0x453308`, slot 0 `0x11ca20`, which pushes
-the argument as the size). Add an entry only after reading the instruction
-and what its operand is; `the_present_and_its_blit_have_no_other_holders`
-lists every function that still holds the present or its blit.
+An immediate that equals a code address by coincidence is listed in `NOT_CODE_REFS` by instruction address and value
+(`Graph::build_with` takes the list): `add eax, 0x140d4` at `0x1f8ef5` (a field's address after a null test) and
+`push 0x1409b` at `0x1cec3a`, the size argument of the allocator's `allocate` (`[0x468758]`'s vtable `0x453308`, slot
+0 `0x11ca20`, which pushes the argument as the size). Add an entry only after reading the instruction and what its
+operand is; `the_present_and_its_blit_have_no_other_holders` lists every function that still holds the present or its
+blit.
 
-A direct call or branch to an interior entry still reaches the body
-and keeps the whole owner. The XBE entry is never cut, so its words still
-root. What this drops stays safe through the pruned table: its ranges cover
-every byte of a dropped body, so an indirect jump to any address inside one
-stops by name (see "Boot safety").
+The XBE entry is never cut, even if listed as replaced, so its words still root. The pruned table's ranges cover every
+byte of a dropped body, so an indirect jump into one stops by name (see "Boot safety").
 
-An unresolved indirect call or jump adds no edge. It can reach only an
-address something stored, and every stored code address is a root or held
-by a function that is.
-That is why a function is droppable only when it was found by `Source::Call`
-or `Source::TailCall` and its address is taken nowhere.
+An unresolved indirect call or jump adds no edge. It can reach only an address something stored, and every stored code
+address is a root or held by a function that is. That is why a function is droppable only when it was found by
+`Source::Call` or `Source::TailCall` and its address is taken nowhere.
 
-`prune::Graph::build` (`crates/recompiler/analyze/src/prune.rs`) reads each
-CFG once: the exiting edges and direct calls of every function, and every
-code address that data holds. Stored means an aligned word in a data
-section that lands on an entry or an instruction start (always a root); an
-imm32 or displacement in a decoded instruction that does the same is the
-function's `refs`, followed only while the function is kept. Together they
-cover `Source::CodeRef`, `labels`, `pointer_seeds` and the `dispatch`
-tables, and also a `Call` function whose address is taken too, which
-discovery records only as a call. `prune::keep_in`
-walks the graph, so tests hand it an invented one. The XBE entry is never
-cut, even if listed as replaced.
+`prune::Graph::build` (`crates/recompiler/analyze/src/prune.rs`) reads each CFG once: the exiting edges and direct
+calls of every function, its held references, and the words data stores. Together these cover `Source::CodeRef`,
+`labels`, `pointer_seeds` and the `dispatch` tables, and also a `Call` function whose address is taken too, which
+discovery records only as a call. `prune::keep_in` walks the graph, so tests hand it an invented one.
 
-The walk runs on the analyzer's CFG, before lifting, so a dropped function
-costs no lift, optimisation or emission time. It is deterministic: sorted
-inputs, no hash-map order.
+The walk runs on the analyzer's CFG, before lifting, so a dropped function costs no lift, optimisation or emission
+time. It is deterministic: sorted inputs, no hash-map order.
 
-The walk is breadth-first and records how it first reached each kept
-function (`prune::Why`): a root (`Found` with the discovery source,
-`Stored` with the stored address, `Extra` for a plan root) or an edge
-(`From` with the caller and the address the edge lands on). `Keep::path`
-follows those back to a root, a shortest chain, so "why is X kept" has an
+The walk is breadth-first and records how it first reached each kept function (`prune::Why`): a root (`Found` with the
+discovery source, `Stored` with the stored address, `Extra` for a plan root) or an edge (`From` with the caller and
+the address the edge lands on). `Keep::path` follows those back to a root, a shortest chain, so "why is X kept" has an
 answer before a range such as the D3D code is cut:
 
 ```
 h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 ```
 
-`H2_REPLACED_OUT=<file> cargo xtask test --disc -p boot -E 'test(the_replaced_list_is_written_for_the_prune_report)'` writes the plan's replaced list in the form `--replaced` reads.
+`H2_REPLACED_OUT=<file> cargo xtask test --disc -p boot -E 'test(the_replaced_list_is_written_for_the_prune_report)'`
+writes the plan's replaced list in the form `--replaced` reads.
 
 | Row | Fields |
 |---|---|
@@ -275,15 +243,19 @@ h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 
 ### Cold ranges
 
-`prune::keep_cold` ignores stored pointers and discovery roots inside cold ranges.
-Kept edges still reach in. The default `emit::pruned::COLD` is empty because
-the CRT initialiser table alone reaches D3D's `0x3f76e0` from `0x2d1d0b`.
-Dropped code without an owning point has root 0 in the pruned table.
+`prune::keep_cold` ignores stored pointers and discovery roots inside cold ranges. Kept edges still reach in. The
+default `emit::pruned::COLD` is empty because the CRT initialiser table alone reaches D3D's `0x3f76e0` from
+`0x2d1d0b`. Dropped code without an owning point has root 0 in the pruned table.
 
-Boot's `RETAIL_GAPS` covers [voice transforms](../../platform/voice/live-voice-host.md#31-keep-the-engine-emulate-the-communicator)
-and alignment bytes skipped by jumps or between a return and a retained entry.
-Only exact `GapScan` discoveries without stored pointers lose root status on the matching image.
-Calls, branches, held addresses and explicit roots still count. Both stamps include the fingerprint and entries.
+Boot's `RETAIL_GAPS` covers
+[voice transforms and audio kernels](../../platform/voice/live-voice-host.md#31-keep-the-engine-emulate-the-communicator)
+and alignment bytes skipped by jumps or between a return and a retained entry. Only exact `GapScan` discoveries
+without stored pointers lose root status on the matching image. Calls, branches, held addresses and explicit roots
+still count. Both stamps include the fingerprint and entries.
+
+The interface and storage menu pass file error callbacks at `0x236973` and `0x236989`.
+Each starts with `push esi` one byte after a `pop esi` on a different path.
+`guest_layout::points::image_entries` exposes both exact starts so the emitter can dispatch to them.
 
 ### Library cuts
 
@@ -309,87 +281,75 @@ flowchart TD
     hot --> cut
 ```
 
-- A cut library is a cold range whose own vtables are no roots either. An
-  entry into it is answered when it is a replaced entry (a Rust hook stands
-  in) or is named in the `declared` set. Calls to answered entries stop at
-  the cut as they do for any replaced function.
-- Boot puts individual [DirectSound](../../platform/dsound/dsound.md), [WMA](../../platform/wma/wma.md#runtime-boundary) and XHV FFT overrides into `Replaced::entries` from
-  `dsound::overrides::ENTRIES`, `dsound::register::XMO_ENTRIES`, `dsound::xwma::ENTRIES` and `engine::voice_transform::KERNELS`.
-  The `host:dsound` roots require all three even on clock-only hosts. The Rust `DirectSoundDoWork`
-  still runs the guest stream callbacks. Boot refuses `--no-dsound` on an
-  image that omits these entries.
+- A cut library is a cold range whose own vtables are no roots either. An entry into it is answered when it is a
+  replaced entry (a Rust hook stands in) or is named in the `declared` set. Calls to answered entries stop at the cut
+  as they do for any replaced function.
+- Boot puts individual [DirectSound](../../platform/dsound/dsound.md),
+  [WMA](../../platform/wma/wma.md#runtime-boundary) and XHV FFT overrides into `Replaced::entries` from
+  `dsound::overrides::ENTRIES`, `dsound::register::XMO_ENTRIES`, `dsound::xwma::ENTRIES` and
+  `engine::voice_transform::KERNELS`. The `host:dsound` roots require all three even on clock-only hosts. The Rust
+  `DirectSoundDoWork` still runs the guest stream callbacks. Boot refuses `--no-dsound` on an image that omits these
+  entries.
 - The `declared` set is `Replaced::declared`, which boot fills from the remaining host answers
-  (`boot::registration::host_answers`): the Bink API and its DirectSound
-  callback (`bink_hle::addr`, answered in skip mode and playback mode alike),
-  the D3D entries (`render_bridge::guest_entries::ENTRIES`), XAPI's input
-  overrides and XPP static initialisers (`xapi::register`), the Live
-  entries (`live_hle::entries::ENTRIES`) and the two library answers
-  (`live_hle::LIBRARY_ANSWERS`: XOnline's static constructor `0x3c9b3a`, and
-  its fatal-error report `0x3b0272`, a named stop), all installed by
-  `live_hle::register_entries` in every boot, with the `.XTLID`, `XON_RD`
-  and coincident data words of XOnline and XNet
-  (`crates/apps/boot/src/registration/declared.rs`), and the words of
-  data that equal a library address and are no pointer (`LIBRARY_DATA_WORDS`,
-  each with where it lies). An entry outside every library is ignored. Each
-  root's feature is `host:` and its layer; the pruned table lists the ones
-  the lift cut, and boot refuses a switch that leaves a layer out
-  (`--no-bink`, `--no-d3d`, `--no-xapi`) while one of its entries is cut.
-  A declared entry that is reached anyway stops with `Event::Pruned`.
-- A data section only one library owns (`Library::data`: `BINKDATA`) holds its
-  own pointers whatever gaps its tables have: a stored word in it that lands
-  in the library is no root while no code outside the library names an
-  address in the section and no data outside it points in
-  (`Node::data_addrs`, `Graph::data_pointers`).
-- A vtable can point across sections of the same library. The walk checks
-  both DirectSound vtable slots, the ECX adjustments and both jump targets
-  before including the two thunks. An outside holder keeps the library.
-- A stored word found only in a metadata section (`prune::METADATA_SECTIONS`:
-  `DOLBY`, `DSPImage`, `$$XTIMAGE`, `$$XSIMAGE`, `.XTLID`) that lands in a cut
-  library is no root (`Graph::blob_only`): those sections hold tables of
-  numbers, images and the XDK's library-ID table. If a method also appears
-  in a private vtable, an unreferenced copy in metadata (`Graph::blob_words`)
-  leaves the vtable private.
-- An operand of a kept function (`Node::refs`) that equals an address inside
-  a cut library's function, where no function starts, is a number, not an
-  entry: an entry from outside is a function start. (`push 0x3be000`, a
-  buffer size, equals an instruction in XOnline; the same holds for an
-  XNet word in D3D and WMADEC.) An operand equal to a function start still
-  counts.
-- A declared entry is answered only while its own library is cut; in a
-  library that stays it is lifted like any other function. A cut of XOnline
-  or XNet is valid only where every boot installs the Live overrides. With
-  Live on, `live_hle::register` does. With Live off, or a film played from
-  its start, `boot` calls `live_glue::install_offline`, which installs the
-  same overrides over a disabled `Hle` (`live_hle::register_entries`): no
-  account, no service and no socket, so `XOnlineGetUsers` lists no user,
-  logon is refused, and `XNetGetEthernetLinkStatus` reads the cable as out,
-  as a console with no network answers. Nothing in XOnline or XNet runs in
-  any boot.
-- The `XON_RD` section holds XOnline's own message and handler tables. Its
-  words cannot be the section's own (`Library::data`) because 51 `.data`
-  words point into it; those lie in `0x4653c0..0x466d50`, which only XOnline
+  (`boot::registration::host_answers`): the Bink API and its DirectSound callback (`bink_hle::addr`, answered in skip
+  mode and playback mode alike), the D3D entries (`render_bridge::guest_entries::ENTRIES`), XAPI's input overrides and
+  XPP static initialisers (`xapi::register`), the Live entries (`live_hle::entries::ENTRIES`) and the two library
+  answers (`live_hle::LIBRARY_ANSWERS`: XOnline's static constructor `0x3c9b3a`, and its fatal-error report
+  `0x3b0272`, a named stop), all installed by `live_hle::register_entries` in every boot, with the `.XTLID`, `XON_RD`
+  and coincident data words of XOnline and XNet (`crates/apps/boot/src/registration/declared.rs`), and the words of
+  data that equal a library address and are no pointer (`LIBRARY_DATA_WORDS`, each with where it lies). An entry
+  outside every library is ignored. Each root's feature is `host:` and its layer; the pruned table lists the ones the
+  lift cut, and boot refuses a switch that leaves a layer out (`--no-bink`, `--no-d3d`, `--no-xapi`) while one of its
+  entries is cut. A declared entry that is reached anyway stops with `Event::Pruned`.
+- A data section only one library owns (`Library::data`: `BINKDATA`) holds its own pointers whatever gaps its tables
+  have: a stored word in it that lands in the library is no root while no code outside the library names an address in
+  the section and no data outside it points in (`Node::data_addrs`, `Graph::data_pointers`).
+- A vtable can point across sections of the same library. The walk checks both DirectSound vtable slots, the ECX
+  adjustments and both jump targets before including the two thunks. An outside holder keeps the library.
+- A stored word found only in a metadata section (`prune::METADATA_SECTIONS`: `DOLBY`, `DSPImage`, `$$XTIMAGE`,
+  `$$XSIMAGE`, `.XTLID`) that lands in a cut library is no root (`Graph::blob_only`): those sections hold tables of
+  numbers, images and the XDK's library-ID table. If a method also appears in a private vtable, an unreferenced copy
+  in metadata (`Graph::blob_words`) leaves the vtable private.
+- On the audited retail image, a numeric value stored only in `DOLBY` also loses its stored root outside the library
+  cuts. The whole image must match `AUDITED_DOLBY_IMAGE`. Code that holds the value or refers to a word containing it,
+  or a pointer to that word from outside `DOLBY`, rules out this exception. The DSP constants at `0x565938` and
+  `0x565950` both equal the location of another DSP word at `0x5679c8`. Neither is a host table reference. Other table
+  analyses still count both. Direct calls, table dispatch and explicit roots still retain their targets.
+- An operand of a kept function (`Node::refs`) that equals an address inside a cut library's function, where no
+  function starts, is a number, not an entry: an entry from outside is a function start. (`push 0x3be000`, a buffer
+  size, equals an instruction in XOnline; the same holds for an XNet word in D3D and WMADEC.) An operand equal to a
+  function start still counts.
+- A declared entry is answered only while its own library is cut; in a library that stays it is lifted like any other
+  function. A cut of XOnline or XNet is valid only where every boot installs the Live overrides. With Live on,
+  `live_hle::register` does. With Live off, or a film played from its start, `boot` calls
+  `live_glue::install_offline`, which installs the same overrides over a disabled `Hle`
+  (`live_hle::register_entries`): no account, no service and no socket, so `XOnlineGetUsers` lists no user, logon is
+  refused, and `XNetGetEthernetLinkStatus` reads the cable as out, as a console with no network answers. Nothing in
+  XOnline or XNet runs in any boot.
+- The `XON_RD` section holds XOnline's own message and handler tables. Its words cannot be the section's own
+  (`Library::data`) because 51 `.data` words point into it; those lie in `0x4653c0..0x466d50`, which only XOnline
   names. The 21 code pointers in it are declared (`XON_RD_WORDS`) instead.
-- A library's own vtable is a table of code pointers in a data section
-  whose every word that lands in the library is named, by instruction
-  displacements or immediates (`Node::data_refs`), only by functions of
-  that library, and that no data word points at. Such a table is reached
-  when a kept function of the library names it, never as a root. Every
-  other stored word that lands in a library is an entry from outside: a
-  root, in the audit as a `stored` entry (the CRT initialiser table that
-  calls `0x3f76e0` is one).
+- A library's own vtable is a table of code pointers in a data section whose every word that lands in the library is
+  named, by instruction displacements or immediates (`Node::data_refs`), only by functions of that library, and that
+  no data word points at. Such a table is reached when a kept function of the library names it, never as a root. Every
+  other stored word that lands in a library is an entry from outside: a root, in the audit as a `stored` entry (the
+  CRT initialiser table that calls `0x3f76e0` is one).
 - An unreferenced table stays a root because undiscovered code may hold it.
-- A library with an unanswered entry counts its own roots again. Individual replacements still cut their bodies and newly unreachable callees. Calls from other kept libraries count as entries.
-- Both tiers and boot use `Replaced::keep`. A dropped library leaves
-  `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts all of it.
+- A library with an unanswered entry counts its own roots again. Individual replacements still cut their bodies and
+  newly unreachable callees. Calls from other kept libraries count as entries.
+- Both tiers and boot use `Replaced::keep`. A dropped library leaves `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts
+  all of it.
 
-`h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]` adds a `library` row per library
-(name, `cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per entry that keeps one
-(library, entry, kind `stored`, `extra`, `edge` or `held`, address, caller or `-`).
-The boot test `the_declared_list_is_written_for_the_prune_report` writes `H2_DECLARED_OUT` for `--declared`. Use `H2_REPLACED_OUT` for `--replaced`. The boot tests include guest-call roots and the image-specific gap audit.
+`h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]` adds a `library` row per library (name,
+`cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per entry that keeps one (library, entry, kind
+`stored`, `extra`, `edge` or `held`, address, caller or `-`). The boot test
+`the_declared_list_is_written_for_the_prune_report` writes `H2_DECLARED_OUT` for `--declared`. Use `H2_REPLACED_OUT`
+for `--replaced`. The boot tests include guest-call roots and the image-specific gap audit.
 
 ### Static initializers
 
-Boot checks each omitted callback before installing it. The CRT walks `0x461190..0x461810` at `0x2d1cee`. Full images run the originals.
+Boot checks each omitted callback before installing it. The CRT walks `0x461190..0x461810` at `0x2d1cee`. Full images
+run the originals.
 
 | Table callback | Native action | Code under `crates/apps/boot/src/` |
 |---|---|---|
@@ -401,6 +361,37 @@ Boot checks each omitted callback before installing it. The CRT walks `0x461190.
 | Stored getter without direct callers (`host:constant`) | Return the image constant in EAX | `constant_getters.rs` |
 | C++ exception table (`host:exception`) | Set EAX to the frame descriptor or ECX to the cleanup object. Jump to the handler with the original stack and the flags from any pointer addition. | `exception_callbacks.rs` |
 | C++ cleanup call (`host:cleanup`) | Push the frame arguments, call the destructor and resume at the original return address to pop ECX or adjust ESP and flags. | `exception_callbacks/cleanups.rs` |
+
+### Native methods and forwarding calls
+
+The boot plan and installer share `CALLBACK_FAMILIES` in `crates/apps/boot/src/lib.rs`. Boot checks the entry bytes
+before binding a method. The keep walk retains each destination unless another native family or hook owns it. This
+includes callbacks passed by address, such as screen loaders and the destructors that the UI hands to the array
+helper.
+
+A match in a symbol table alone never removes code.
+
+| Family | Native action | Implementation under `crates/apps/boot/src/` |
+|---|---|---|
+| Tail jumps and C++ adjustors | Jump through dispatch with the caller's stack. A subtraction adjusts ECX and sets the arithmetic flags. | `direct_tails.rs`, `adjustor_thunks.rs` |
+| Havok class callbacks | Construct objects, fill initial settings or call a member with the original argument and return site. Keep the exception frame around constructor calls. | `cinfo_create.rs`, `cinfo_methods.rs`, `cinfo_thunks.rs` |
+| Screen and list constructors | Call the shared constructors and write the screen's fields in guest order. | `ui_constructors.rs`, `ui_lists.rs` |
+| Player widget, controllers and screens | Read player fields, handle controller state and preserve calls into the screen manager. | `player_widget.rs`, `ui_controller.rs`, `screen_queries.rs` |
+| Session and player data | Read membership and player state, update records and copy save data in the direction selected by DF. | `session_members.rs`, `session_interface.rs`, `player_queries.rs`, `result_records.rs`, `save_queries.rs` |
+| AI, objects and physics | Read and update guest records, including the original scratch registers at calls and returns. | `behavior_queries.rs`, `clump_queries.rs`, `object_queries.rs`, `unit_queries.rs`, `havok_queries.rs` |
+| Game sound | Select scalar and manager methods by omitted entry. Keep the manager's calls and return addresses. | `lib.rs` binds `sim_bridge::sim_sound::{scalars, methods}` |
+| Animation | Copy or interpolate a channel from the sampler's current track and frame, and update the unit's animation state. | `animation_readers.rs`, `unit_animation_methods.rs`, `lib.rs` binds `sim_bridge::animation_codecs` |
+| AI and simulation | Walk the squad, actor, behaviour, biped, object and Havok component records. | `squad_queries.rs`, `actor_methods.rs`, `behavior_methods.rs`, `biped_queries.rs`, `object_methods.rs`, `havok_component.rs` |
+| Presentation and rules | Look up animation records, update effects and run interface and game engine methods. | `animation_definitions.rs`, `effect_queries.rs`, `interface_methods.rs`, `game_engine_queries.rs`, `gameplay_state.rs` |
+| Scalar results and field access | Preserve register widths, flags, memory access order and stack cleanup. | `scalar_returns.rs`, `simple_methods.rs`, `field_setters.rs` |
+
+The boot adapters share the stack and fingerprint helpers in `callback_abi.rs`. A stack fault leaves ESP at the last
+completed access. `Dispatch::resume_claimed` checks both image selectors and native continuations for collisions
+before binding a return site.
+
+The image test `only_the_table_callbacks_leave_the_shared_image` restores each family in reverse order. It compares
+the exact set of lifted entries and their guest byte counts. The member call through `0x2df3e0` and `0x2decc0`
+exercises both a native forwarder and a native tail jump before control reaches `0x2fc4e0`.
 
 ### Boot safety
 
@@ -425,26 +416,20 @@ flowchart TD
 | a hook marked `replaces_guest()` that transfers to its body anyway | the same stop, naming the point |
 | a switch or profile that turns the replacing feature off | boot refuses before the first guest instruction (`boot::registration::check_pruned`) |
 
-Ranges are the dropped functions' CFG blocks less every byte a kept
-owner's instructions cover, so a tail shared with kept code stays
-runnable. Each is owned by the lowest replaced entry whose cut body
-reaches it. **Code**: `crates/recompiler/emit/src/pruned.rs`,
-`crates/runtime/runtime/src/pruned.rs`.
+Ranges are the dropped functions' CFG blocks less every byte a kept owner's instructions cover, so a tail shared with
+kept code stays runnable. Each is owned by the lowest replaced entry whose cut body reaches it. **Code**:
+`crates/recompiler/emit/src/pruned.rs`, `crates/runtime/runtime/src/pruned.rs`.
 
-A hit is a path Rust does not cover yet, so each gap line is the next
-port. Interpreting is slow, so a gap on a hot path shows in the frame
-time. The stop's message names the dropped address, the replaced point
-it hangs from, and the caller: a call's return address, else the EIP the
-transfer left.
+A hit is a path Rust does not cover yet, so each gap line is the next port. Interpreting is slow, so a gap on a hot
+path shows in the frame time. The stop's message names the dropped address, the replaced point it hangs from, and the
+caller: a call's return address, else the EIP the transfer left.
 
 ### Static checks
 
-The stop above finds a pruning crash at run time. The checks in
-`crates/apps/boot/src/registration/prune_check.rs` find the same crashes
-before a boot. They run in the normal suite over the plan of every boot
-profile (`profile_cases`: window, Theater playback, host) and, for the
-image checks, the retail keep set (`$H2_XBE`, else `disc/default.xbe`;
-skipped without one, as the lifted differentials are).
+The stop above finds a pruning crash at run time. The checks in `crates/apps/boot/src/registration/prune_check.rs`
+find the same crashes before a boot. They run in the normal suite over the plan of every boot profile
+(`profile_cases`: window, Theater playback, host) and, for the image checks, the retail keep set (`$H2_XBE`, else
+`disc/default.xbe`; skipped without one, as the lifted differentials are).
 
 | Test | Fails when | Fix |
 |---|---|---|
@@ -454,37 +439,28 @@ skipped without one, as the lifted differentials are).
 
 The addresses come from two places:
 
-- the plans: every `calls_guest` point and every hook's `resumes` and
-  `generated_resumes` site;
-- a scan of the non-test source under `crates/` (comment lines and
-  `#[cfg(test)]` modules skipped). It reads `GuestCall::new(X)`,
-  a HaloScript body's `SoundCall::new(X, then)`,
-  `TransferAbi::resume(X)` and `jump(X)`, the callee `X` of
-  `g.call(c, X, ret)` (its return site is a Rust segment boundary,
-  finished by `port_callout::finish`, so it is no resume) and the elements
-  of `..CALLS: &[u32]` lists. The `light_gather` bodies that run only under
-  the differential tests (`DIFFERENTIAL_ONLY`) are not scanned. `X` is a hex literal or an
-  `UPPER_CASE` path: `NAME.base` reads the points tables, any other name the
-  `const NAME: u32` of the same file, else the one value every file gives it.
-  A variable, a field or a name with two values is not static; the test
-  prints how many sites that leaves, and each finding names `file:line`.
+- the plans: every `calls_guest` point and every hook's `resumes` and `generated_resumes` site;
+- a scan of the non-test source under `crates/` (comment lines and `#[cfg(test)]` modules skipped). It reads
+  `GuestCall::new(X)`, a HaloScript body's `SoundCall::new(X, then)`, `TransferAbi::resume(X)` and `jump(X)`, the
+  callee `X` of `g.call(c, X, ret)` (its return site is a Rust segment boundary, finished by `port_callout::finish`,
+  so it is no resume) and the elements of `..CALLS: &[u32]` lists. The `light_gather` bodies that run only under the
+  differential tests (`DIFFERENTIAL_ONLY`) are not scanned. `X` is a hex literal or an `UPPER_CASE` path: `NAME.base`
+  reads the points tables, any other name the `const NAME: u32` of the same file, else the one value every file gives
+  it. A variable, a field or a name with two values is not static; the test prints how many sites that leaves, and
+  each finding names `file:line`.
 
-A target is a finding when its owner function is in `Keep::dropped`, unless
-it is a replaced entry in the plan (Rust answers it). The scanner's own
-tests (`registration::prune_check::scanner`) need no image.
+A target is a finding when its owner function is in `Keep::dropped`, unless it is a replaced entry in the plan (Rust
+answers it). The scanner's own tests (`registration::prune_check::scanner`) need no image.
 
 ### Differential tests
 
-The differential tests in `crates/engine/engine/tests/` (for example
-`particle_walk_differential.rs`) open the XBE named by `H2_XBE`, check its
-hash, lift the original function with `lift::Lifter` and run it on
-`ir::interp` in a `FlatMemory` of their own. They load no image and read no
-entry table. They call `Lifter::lift(entry)` directly, which takes no keep
-set, so a pruned function still lifts on demand. **Code**:
-`crates/engine/engine/tests/common/`, `lift::Lifter::lift`.
+The differential tests in `crates/engine/engine/tests/` (for example `particle_walk_differential.rs`) open the XBE
+named by `H2_XBE`, check its hash, lift the original function with `lift::Lifter` and run it on `ir::interp` in a
+`FlatMemory` of their own. They load no image and read no entry table. They call `Lifter::lift(entry)` directly, which
+takes no keep set, so a pruned function still lifts on demand. **Code**: `crates/engine/engine/tests/common/`,
+`lift::Lifter::lift`.
 
-`plan_image` is the only caller that filters. `h2 lift`, `h2 disasm` and
-`h2 analyze` show the whole image.
+`plan_image` is the only caller that filters. `h2 lift`, `h2 disasm` and `h2 analyze` show the whole image.
 
 ## Interfaces
 
@@ -518,24 +494,21 @@ set, so a pruned function still lifts on demand. **Code**:
 | clang and fast module stamps (`recomp::build_stamp`, `tier::fast_stamp`) | a changed replacement candidate or guest-call root invalidates a pruned module. Changing the effective `H2_LIFT_PRUNE` value also invalidates the module | `recomp::prune::stamp_digest` hashes the effective switch and, when enabled, the declared addresses before XBE analysis or the keep walk |
 | slim module (`emit::write_slim_module`) | dropped wins over cold: no cold route for a dropped entry | filter before the native/cold split |
 
-The fast tier lowers the same filtered owners ([cranelift-tier.md](../clif/cranelift-tier.md),
-"What the fast tier is"), so both tiers register the same addresses and the
-same pruned table.
+The fast tier lowers the same filtered owners ([cranelift-tier.md](../clif/cranelift-tier.md), "What the fast tier
+is"), so both tiers register the same addresses and the same pruned table.
 
 ## Rules and limits
 
-- A dropped function never runs quietly. Every path is a refused boot or
-  an `Event::Pruned` stop.
-- The prune set is a function of the XBE and the `h2` executable alone. A
-  user's switch file never changes what is lifted.
+- A dropped function never runs quietly. Every path is a refused boot or an `Event::Pruned` stop.
+- The prune set is a function of the XBE and the `h2` executable alone. A user's switch file never changes what is
+  lifted.
 - Unmarked means kept. Any doubt in a table above resolves to keeping.
-- Data-pointer roots are never cut, even for a table only dropped code
-  reads. That needs proof no other code reaches the table, which the
-  analyzer does not have.
-- `H2_LIFT_PRUNE=0` is the diagnostic arm: a whole image for bisecting a
-  `Event::Pruned` or running with a replacing feature switched off.
-- A snapshot taken on a whole image can hold a return address inside a
-  function a pruned image drops. Restoring it stops by name.
+- Data-pointer roots are never cut, even for a table only dropped code reads. That needs proof no other code reaches
+  the table, which the analyzer does not have.
+- `H2_LIFT_PRUNE=0` is the diagnostic arm: a whole image for bisecting a `Event::Pruned` or running with a replacing
+  feature switched off.
+- A snapshot taken on a whole image can hold a return address inside a function a pruned image drops. Restoring it
+  stops by name.
 
 ### Slices
 
@@ -565,31 +538,25 @@ Results go in `notes/lift-pruning.md`, dated, with the commit.
 
 ## Evidence
 
-`emit::lifted_entries` counts the emitted bodies. The boot test
-`only_the_table_callbacks_leave_the_shared_image` compares the entry sets
-with each family restored, including DirectSound. Tests compare each callback to the original XBE in `ir::interp`.
+`emit::lifted_entries` counts the emitted bodies. The boot test `only_the_table_callbacks_leave_the_shared_image`
+compares the entry sets with each family restored, including DirectSound. Tests compare each callback to the original
+XBE in `ir::interp`.
 
 ## Measured
 
-[The retail measurement](notes/lift-pruning.md) records the replacement
-count, retained bodies by reason and guest bytes left out. It separates
-the boot plan from the standalone report.
+[The retail measurement](notes/lift-pruning.md) records the replacement count, retained bodies by reason and guest
+bytes left out. It separates the boot plan from the standalone report.
 
-`the_retail_image_leaves_out_most_of_what_rust_replaces` checks the
-replacement and byte floors on the retail XBE.
-Each kept body counts once, by the first reason the walk reached it.
-An explicit root can be a guest call from Rust or a continuation site.
-A control transfer can be a direct call, tail transfer, branch or switch.
+`the_retail_image_leaves_out_most_of_what_rust_replaces` checks the replacement and byte floors on the retail XBE.
+Each kept body counts once, by the first reason the walk reached it. An explicit root can be a guest call from Rust or
+a continuation site. A control transfer can be a direct call, tail transfer, branch or switch.
 
-The no-disc test `the_replacing_features_are_replaced_in_every_profile`
-checks shared replacements and lists the ones specific to a subset of
-the window, playback and host plans. A fallback that runs the guest body
-keeps it in the lift.
+The no-disc test `the_replacing_features_are_replaced_in_every_profile` checks shared replacements and lists the ones
+specific to a subset of the window, playback and host plans. A fallback that runs the guest body keeps it in the lift.
 
 ## Not verified
 
-- Whether a hooked hot callee is reached through dispatch or a static
-  direct call in each tier.
+- Whether a hooked hot callee is reached through dispatch or a static direct call in each tier.
 
 ## Related
 

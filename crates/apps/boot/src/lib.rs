@@ -30,6 +30,98 @@ mod menu_work;
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
+// The boot plan and the installer must agree on every native entry
+// and every guest destination reached through it.
+mod callback_abi;
+
+struct CallbackFamily {
+    name: &'static str,
+    feature: &'static str,
+    entries: Box<[u32]>,
+    targets: Box<[u32]>,
+    install: fn(&mut runtime::Dispatch, &xbe::Xbe<'_>, &[emit::pruned::Root]) -> anyhow::Result<()>,
+}
+
+// Bridge implementations receive only the selected addresses and a byte
+// reader. Keep image ownership and the emit plan in the composition root.
+macro_rules! callback_module {
+    ($module:ident) => { mod $module; };
+    ($module:ident, $path:path) => {
+        mod $module {
+            use $path as bridge;
+            pub(super) use bridge::{FEATURE, NAME, entries, targets};
+
+            pub(super) fn install(
+                dispatch: &mut runtime::Dispatch,
+                image: &xbe::Xbe<'_>,
+                roots: &[emit::pruned::Root],
+            ) -> anyhow::Result<()> {
+                let selected = roots.iter().filter(|r| r.feature == FEATURE).map(|r| r.entry);
+                bridge::install(dispatch, |at, len| image.bytes_at(at, len).ok(), selected)
+                    .map_err(anyhow::Error::msg)
+            }
+        }
+    };
+}
+
+macro_rules! callback_families {
+    ($($module:ident $(=> $path:path)?),+ $(,)?) => {
+        $(callback_module!($module $(, $path)?);)+
+        static CALLBACK_FAMILIES: std::sync::LazyLock<Box<[CallbackFamily]>> =
+            std::sync::LazyLock::new(|| Box::new([$(
+                CallbackFamily {
+                    name: $module::NAME,
+                    feature: $module::FEATURE,
+                    entries: $module::entries().collect(),
+                    targets: $module::targets().collect(),
+                    install: $module::install,
+                },
+            )+]));
+    };
+}
+
+callback_families!(
+    adjustor_thunks,
+    cinfo_create,
+    cinfo_thunks,
+    direct_tails,
+    field_setters,
+    scalar_returns,
+    simple_methods,
+    ui_constructors,
+    player_widget,
+    cinfo_methods,
+    ui_lists,
+    behavior_queries,
+    havok_queries,
+    player_queries,
+    result_records,
+    session_members,
+    ui_controller,
+    unit_queries,
+    save_queries,
+    clump_queries,
+    object_queries,
+    screen_queries,
+    session_interface,
+    game_engine_queries,
+    sound_scalars => sim_bridge::sim_sound::scalars,
+    biped_queries,
+    animation_definitions,
+    effect_queries,
+    animation_readers,
+    behavior_methods,
+    object_methods,
+    interface_methods,
+    sound_methods => sim_bridge::sim_sound::methods,
+    squad_queries,
+    actor_methods,
+    havok_component,
+    gameplay_state,
+    animation_codecs => sim_bridge::animation_codecs,
+    unit_animation_methods,
+);
+
 mod constant_getters;
 mod deleting;
 mod exception_callbacks;
@@ -47,6 +139,9 @@ fn install_table_callbacks(
     constant_getters::install(dispatch, image, roots)?;
     deleting::install(dispatch, image, roots)?;
     table_outputs::install(dispatch, image, roots)?;
+    for family in CALLBACK_FAMILIES.iter() {
+        (family.install)(dispatch, image, roots)?;
+    }
     exception_callbacks::install(dispatch, image, roots)
 }
 

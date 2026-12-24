@@ -59,26 +59,41 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     let (audio, declared): (BTreeMap<_, _>, _) =
         host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
     entries.extend(audio);
-    use crate::{constant_getters as getters, deleting, exception_callbacks as eh, static_initializers as statics, static_lifetime as crt, table_outputs as outputs};
-    let copies = statics::entries().chain(statics::DIRECT_SOUND).map(|addr| (addr, statics::NAME, statics::FEATURE));
-    let constants = getters::ENTRIES.iter().map(|&addr| (addr, getters::NAME, getters::FEATURE));
-    let callbacks = eh::entries().map(|addr| (addr, eh::NAME, eh::FEATURE));
-    let cleanups = eh::cleanups::entries().map(|addr| (addr, eh::cleanups::NAME, eh::cleanups::FEATURE));
-    let lifetime = crt::entries().map(|addr| (addr, crt::NAME, crt::FEATURE));
-    let tables = outputs::ENTRIES.iter().map(|&addr| (addr, outputs::NAME, outputs::FEATURE));
-    let destructors = deleting::entries().map(|addr| (addr, deleting::NAME, deleting::FEATURE));
-    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups).chain(lifetime).chain(tables).chain(destructors) {
-        let root = emit::pruned::Root {
-            entry,
-            point: point.into(),
-            feature: feature.into(),
-        };
+    use crate::{constant_getters as getters, deleting, exception_callbacks as eh, static_initializers as statics};
+    use crate::{static_lifetime as crt, table_outputs as outputs};
+
+    let mut add = |entry, point: &str, feature: &str| {
+        let root = emit::pruned::Root { entry, point: point.into(), feature: feature.into() };
         assert!(entries.insert(entry, root).is_none(), "duplicate table callback {entry:#x}");
+    };
+    statics::entries().chain(statics::DIRECT_SOUND).for_each(|a| add(a, statics::NAME, statics::FEATURE));
+    getters::ENTRIES.iter().copied().for_each(|a| add(a, getters::NAME, getters::FEATURE));
+    eh::entries().for_each(|a| add(a, eh::NAME, eh::FEATURE));
+    eh::cleanups::entries().for_each(|a| add(a, eh::cleanups::NAME, eh::cleanups::FEATURE));
+    crt::entries().for_each(|a| add(a, crt::NAME, crt::FEATURE));
+    outputs::ENTRIES.iter().copied().for_each(|a| add(a, outputs::NAME, outputs::FEATURE));
+    deleting::entries().for_each(|a| add(a, deleting::NAME, deleting::FEATURE));
+    for family in crate::CALLBACK_FAMILIES.iter() {
+        for &entry in &family.entries {
+            add(entry, family.name, family.feature);
+        }
     }
+
     let mut calls = profile_calls(plans);
-    // A cleanup can also reach an existing native replacement.
-    let handlers = eh::targets().chain(eh::cleanups::targets()).chain(crt::targets()).chain(deleting::targets());
-    calls.extend(handlers.filter(|target| !entries.contains_key(target)));
+    // A native callback may itself be the target of another family.
+    // Resolve these edges only after every entry has been registered.
+    let mut retain = |target| {
+        if !entries.contains_key(&target) {
+            calls.insert(target);
+        }
+    };
+    eh::targets().for_each(&mut retain);
+    eh::cleanups::targets().for_each(&mut retain);
+    crt::targets().for_each(&mut retain);
+    deleting::targets().for_each(&mut retain);
+    for family in crate::CALLBACK_FAMILIES.iter() {
+        family.targets.iter().copied().for_each(&mut retain);
+    }
     emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(RETAIL_GAPS) }
 }
 
@@ -109,6 +124,14 @@ const RETAIL_GAPS: emit::pruned::GapAudit = emit::pruned::GapAudit {
         0x0036_3450, 0x0036_3fde, 0x0036_403e,
         0x0036_4070,
         0x0036_4ae0, 0x0036_566e, 0x0036_56ce,
+        // Alternate copy, fill, bit reversal, arithmetic and transform
+        // kernels with no outside entry. Keep the padded FFTs referenced
+        // by the short-transform tables and the shared tail at 366465.
+        0x0035_c290, 0x0035_c4eb, 0x0035_c8f1, 0x0035_ca5e, 0x0035_cbc0, 0x0035_cccb,
+        0x0035_eb50, 0x0035_edd0, 0x0035_f0d0, 0x0035_f170, 0x0035_f240, 0x0035_f320,
+        0x0035_f480, 0x0035_f6d0, 0x0035_f990, 0x0036_5790, 0x0036_6230, 0x0036_667e,
+        0x0036_6c12, 0x0036_6c83, 0x0036_6d3e, 0x0036_6eb4, 0x0036_6f4d, 0x0036_6f9d,
+        0x0036_ae9b, 0x0036_ba60, 0x0036_bcb0, 0x0036_bfa0, 0x0036_c360,
         // Alignment inside a function. The short jump skips the entire
         // 9 or 12 byte fill, including the suffix found by the gap scan.
         0x0003_6dee, 0x0004_2b6e, 0x0005_894e, 0x0006_9bce, 0x0007_826e, 0x0007_b1ae,
@@ -135,6 +158,16 @@ const RETAIL_GAPS: emit::pruned::GapAudit = emit::pruned::GapAudit {
         0x0036_6dfb,
     ],
 };
+
+/// The three retail audits in declaration order. The image tests restore
+/// each group separately to check the exact bodies it excludes.
+#[cfg(test)]
+pub(super) fn gap_groups(entries: &[u32]) -> (&[u32], &[u32], &[u32]) {
+    let (transforms, rest) = entries.split_at(8);
+    let (variants, alignment) = rest.split_at(29);
+    assert_eq!(alignment.len(), 107);
+    (transforms, variants, alignment)
+}
 
 /// One hook (or tick or render row) of the boot plans, with where the
 /// feature's code declared it: what `h2 zword export` writes as a guest

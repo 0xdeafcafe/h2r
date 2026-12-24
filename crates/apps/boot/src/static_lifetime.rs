@@ -253,7 +253,7 @@ pub(crate) fn install(dispatch: &mut Dispatch, x: &Xbe<'_>, roots: &[Root]) -> R
         if let Ok(i) = START.binary_search_by_key(&entry, |s| s.0) {
             let (_, exit, sites) = START[i];
             ensure!(
-                sites.iter().all(|&pc| !dispatch.has_resume(pc)),
+                sites.iter().all(|&pc| !dispatch.resume_claimed(pc)),
                 "duplicate CRT return at {entry:#x}"
             );
             let last = *sites.last().unwrap();

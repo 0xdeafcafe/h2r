@@ -231,11 +231,29 @@ pub fn logic_flags(c: &mut CpuAbi, v: u32) {
 pub fn inc_flags(c: &mut CpuAbi, a: u32) {
     let r = a.wrapping_add(1);
     let overflow = u32::from(a == 0x7fff_ffff);
-    flags(
-        c,
-        szp(r) | ((a ^ r) & 0x10) | (overflow << 11),
-        STATUS & !1,
-    );
+    let written = STATUS & !1;
+    c.eflags = (c.eflags & !written) | szp(r) | ((a ^ r) & 0x10) | (overflow << 11);
+    c.eflags_defined |= written;
+}
+
+#[test]
+fn inc_preserves_the_value_and_validity_of_carry() {
+    for carry in [0, 1] {
+        for defined in [0, 1] {
+            for a in [0, 0x0f, 0x7fff_ffff, u32::MAX] {
+                let mut c = CpuAbi {
+                    eflags: 0x400 | carry,
+                    eflags_defined: 0x400 | defined,
+                    ..CpuAbi::default()
+                };
+                let mut expected = CpuAbi::default();
+                add_flags(&mut expected, a, 1);
+                inc_flags(&mut c, a);
+                assert_eq!(c.eflags, 0x400 | carry | (expected.eflags & (STATUS & !1)));
+                assert_eq!(c.eflags_defined, 0x400 | defined | (STATUS & !1));
+            }
+        }
+    }
 }
 
 /// The flags `add a, b` leaves.

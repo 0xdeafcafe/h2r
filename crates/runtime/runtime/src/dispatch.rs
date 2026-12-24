@@ -568,6 +568,13 @@ impl Dispatch {
     pub fn has_generated(&self, addr: u32) -> bool {
         self.generated.contains_key(&addr)
     }
+    /// A callback installer must not occupy a continuation already claimed by
+    /// either the image or another native callback, even when disabled.
+    pub fn resume_claimed(&self, pc: u32) -> bool {
+        self.has_resume(pc) || self.native_resumes.contains_key(&pc)
+    }
+
+    /// Whether the image exports a generated continuation at this address.
     pub fn has_resume(&self, pc: u32) -> bool {
         self.resumes.contains_key(&pc)
     }
@@ -607,6 +614,18 @@ mod resume_owner_tests {
 
     fn stop(_: &mut CpuAbi, _: &mut ExecCtx, _: u32) -> Result<TransferAbi, GuestFault> {
         Ok(TransferAbi::stop(0))
+    }
+
+    #[test]
+    fn a_native_claim_is_independent_of_generated_resume_availability() {
+        let mut d = Dispatch::default();
+        d.register_override(OWNER, "body", stop);
+        assert!(!d.resume_claimed(SITE));
+        d.implement_resumes(OWNER, &[SITE], stop);
+        assert!(d.resume_claimed(SITE));
+        assert!(!d.has_resume(SITE));
+        d.set_enabled(OWNER, false);
+        assert!(d.resume_claimed(SITE));
     }
 
     fn dispatch(resume_first: bool) -> Dispatch {

@@ -39,6 +39,13 @@ impl Image {
     /// `H2_XBE` naming no readable file, or an image with another hash,
     /// panics: the caller asked for something that is not there.
     pub fn get() -> Option<&'static Image> {
+        Self::get_with(|xbe| analyze::analyze(xbe).unwrap())
+    }
+
+    /// Like `get`, with a caller-provided cache for raw discovery. The
+    /// image is verified before discovery and shared within this process.
+    /// The loader must return the unmodified result of `analyze::analyze`.
+    pub fn get_with(discover: impl FnOnce(&xbe::Xbe<'_>) -> analyze::Analysis) -> Option<&'static Image> {
         static IMAGE: OnceLock<Option<Image>> = OnceLock::new();
         IMAGE
             .get_or_init(|| {
@@ -60,7 +67,7 @@ impl Image {
                 );
                 let xbe: &'static xbe::Xbe<'static> =
                     Box::leak(Box::new(xbe::Xbe::parse(bytes).unwrap()));
-                let analysis = Box::leak(Box::new(analyze::analyze(xbe).unwrap()));
+                let analysis = Box::leak(Box::new(discover(xbe)));
                 let ram = lift::harness::load_image(xbe).unwrap();
                 Some(Image {
                     bytes,
@@ -75,6 +82,20 @@ impl Image {
     /// [`get`](Self::get), for tests that cannot run without it.
     pub fn require() -> &'static Image {
         Self::get().expect("set H2_XBE to the private base image for this oracle")
+    }
+
+    /// A copy of the loaded image with a bounded scratch region for a
+    /// differential test. The harness allocates a full console's RAM. Only
+    /// the XBE headers and mapped sections must precede the test's data.
+    pub fn fixture_ram(&self, scratch: std::ops::Range<u32>) -> FlatMemory {
+        assert_eq!(self.ram.base, 0);
+        let end = self.xbe.base.checked_add(self.xbe.size_of_image).expect("image extent");
+        assert!(end <= scratch.start, "scratch overlaps image ending at {end:#x}");
+        assert!(scratch.start < scratch.end, "empty scratch region");
+        FlatMemory {
+            base: 0,
+            bytes: self.ram.bytes[..scratch.end as usize].to_vec(),
+        }
     }
 
     /// A fresh lifted original over this image (its own instruction cache).

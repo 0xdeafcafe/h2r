@@ -93,6 +93,10 @@ pub struct Graph {
     /// Locations of metadata words that also resemble code pointers. A
     /// value can appear both here and in a library's private vtable.
     pub blob_words: BTreeSet<u32>,
+    /// Stored addresses whose only words are coincidences in the audited
+    /// image's DOLBY section ([`Graph::dolby_only_roots`]): their stored
+    /// word is no root. Empty for every other image.
+    pub dolby_only: BTreeSet<u32>,
     /// The counter of the base-displacement rule ([`BASE_DISP_RULE`]): by
     /// function, the displacements it did not read as held code addresses,
     /// where each lands on a function entry or an instruction start and no
@@ -106,6 +110,16 @@ pub struct Graph {
 /// (which only the debugger reads). A word there that equals a code address
 /// is a coincidence of the data or a build record, not a vtable.
 pub const METADATA_SECTIONS: &[&str] = &["DOLBY", "DSPImage", "$$XTIMAGE", "$$XSIMAGE", ".XTLID"];
+
+/// FNV-1a of the one XBE whose DOLBY words have been audited (the retail
+/// image of boot's gap audit).
+const AUDITED_DOLBY_IMAGE: u64 = 0x9c29_1757_4228_0993;
+
+fn audited_dolby_image(image: &[u8]) -> bool {
+    let mut hash = Fnv::default();
+    hash.bytes(image);
+    hash.0 == AUDITED_DOLBY_IMAGE
+}
 
 /// Why a function is left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +233,24 @@ fn operands(insn: &Instruction) -> Vec<(u32, bool)> {
 pub const NOT_CODE_REFS: &[(u32, u32)] = &[(0x001f_8ef5, 0x0001_40d4), (0x001c_ec3a, 0x0001_409b)];
 
 impl Graph {
+    /// The [`Self::blob_only`] values whose every stored word lies in
+    /// `[start, end)` and is named by no code or data outside the DSP blob.
+    /// A value some function's code holds is left alone.
+    fn dolby_only_roots(&self, start: u32, end: u32, external: &BTreeSet<u32>) -> BTreeSet<u32> {
+        let mut locations: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (&at, &value) in &self.stored_at {
+            if self.blob_only.contains(&value) {
+                locations.entry(value).or_default().push(at);
+            }
+        }
+        let named: BTreeSet<u32> = self.functions.values().flat_map(|n| n.data_refs.iter().copied()).collect();
+        locations.retain(|value, at| {
+            at.iter().all(|a| (start..end).contains(a) && !named.contains(a) && !external.contains(a))
+                && !self.functions.values().any(|n| n.refs.contains(value))
+        });
+        locations.into_keys().collect()
+    }
+
     /// The graph of every function `analysis` found in `xbe`, less
     /// [`NOT_CODE_REFS`] and the displacements of [`BASE_DISP_RULE`].
     pub fn build(xbe: &Xbe, analysis: &Analysis) -> Self {
@@ -302,7 +334,9 @@ impl Graph {
         // the function from outside. (Retail: a table of random numbers in
         // `.rdata` and the Dolby tables land inside 140 render functions.)
         let lands = |g: &mut Graph, v: u32| {
-            if g.functions.contains_key(&v) || g.interior.contains_key(&v) {
+            // The held-address pass temporarily takes g.functions out of the
+            // graph. An exact entry is still an entry during that pass.
+            if analysis.functions.contains_key(&v) || g.interior.contains_key(&v) {
                 true
             } else if let Some(('I', Some(owner))) = analysis.claim(v) {
                 g.interior.insert(v, owner);
@@ -329,12 +363,19 @@ impl Graph {
                 }
             }
         }
+        // A DSP word can numerically address another word in the same blob.
+        // Keep all such references for ordinary table analysis. Only the
+        // image-gated DSP audit distinguishes pointers from other sections.
+        let mut external = BTreeSet::new();
         for s in xbe.sections.iter().filter(|s| !is_code_section(s)) {
             if let Ok(bytes) = xbe.section_bytes(s) {
                 for w in bytes.as_chunks::<4>().0 {
                     let v = u32::from_le_bytes(*w);
                     if g.stored_at.contains_key(&v) {
                         g.data_pointed.insert(v);
+                        if s.name != "DOLBY" {
+                            external.insert(v);
+                        }
                     }
                 }
             }
@@ -395,6 +436,12 @@ impl Graph {
         }
         g.base_disp_dropped = dropped;
         g.functions = functions;
+        // Reads every function's data and held addresses, so it runs last.
+        if audited_dolby_image(xbe.data())
+            && let Some(s) = xbe.sections.iter().find(|s| s.name == "DOLBY")
+        {
+            g.dolby_only = g.dolby_only_roots(s.va, s.va.wrapping_add(s.raw_size), &external);
+        }
         g
     }
 }
@@ -545,7 +592,7 @@ fn walk(
                 .stored
                 .iter()
                 .filter(|&&at| {
-                    !in_cold(at) && !coincidental(at) && !own_values.contains(&at) && !(in_cut(at).is_some() && graph.blob_only.contains(&at))
+                    !in_cold(at) && !graph.dolby_only.contains(&at) && !coincidental(at) && !own_values.contains(&at) && !(in_cut(at).is_some() && graph.blob_only.contains(&at))
                 })
                 .map(|&at| (at, Why::Stored { at })))
         .chain(extra_roots.iter().map(|&at| (at, Why::Extra { at })));
@@ -863,7 +910,11 @@ impl Default for Fnv {
 
 impl Fnv {
     fn word(&mut self, w: u32) {
-        for b in w.to_le_bytes() {
+        self.bytes(&w.to_le_bytes());
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        for &b in bytes {
             self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
         }
     }
@@ -1140,6 +1191,61 @@ mod tests {
         // The same word inside a body that is not replaced still roots it.
         let k = keep_in(&g, &set(&[]), &set(&[]));
         assert!(k.kept.contains(&0x2000));
+    }
+
+    #[test]
+    fn only_an_unnamed_dolby_word_stops_being_a_root() {
+        let mut g = graph();
+        // A call-found function that nothing but stored words reaches.
+        g.functions.insert(0x4000, node(Source::Call, &[0x4100]));
+        g.functions.insert(0x4100, node(Source::Call, &[]));
+        g.stored.insert(0x4000);
+        g.stored_at.insert(0xd000, 0x4000);
+        g.blob_only.insert(0x4000);
+        let dolby = |g: &Graph| g.dolby_only_roots(0xd000, 0xe000, &g.data_pointed);
+        let kept = |mut g: Graph, extra: &[u32]| {
+            g.dolby_only = dolby(&g);
+            keep_in(&g, &set(&[]), &set(extra)).kept
+        };
+
+        assert_eq!(dolby(&g), set(&[0x4000]));
+        assert!(!kept(g.clone(), &[]).contains(&0x4000));
+        assert!(!kept(g.clone(), &[]).contains(&0x4100));
+        // A graph of another image has no set, so the word still roots.
+        assert!(keep_in(&g, &set(&[]), &set(&[])).kept.contains(&0x4100));
+        assert!(kept(g.clone(), &[0x4000]).contains(&0x4100));
+
+        // Real edges keep it: a call, a held address, a named or pointed
+        // word, and a second word anywhere else.
+        let mut called = g.clone();
+        called.functions.get_mut(&0x3000).unwrap().targets.insert(0x4000);
+        assert!(kept(called, &[]).contains(&0x4100));
+        let mut held = g.clone();
+        held.functions.get_mut(&0x3000).unwrap().refs.insert(0x4000);
+        assert!(dolby(&held).is_empty());
+        assert!(kept(held, &[]).contains(&0x4100));
+        let mut named = g.clone();
+        named.functions.get_mut(&0x3000).unwrap().data_refs.insert(0xd000);
+        assert!(dolby(&named).is_empty());
+        let mut pointed = g.clone();
+        pointed.data_pointed.insert(0xd000);
+        assert!(dolby(&pointed).is_empty());
+        // The only pointing word belongs to the DSP table itself.
+        assert_eq!(pointed.dolby_only_roots(0xd000, 0xe000, &BTreeSet::new()), set(&[0x4000]));
+        let mut other_blob = g.clone();
+        other_blob.stored_at.insert(0xf000, 0x4000);
+        assert!(dolby(&other_blob).is_empty());
+        let mut mixed = g.clone();
+        mixed.stored_at.insert(0xa000, 0x4000);
+        mixed.blob_only.clear();
+        assert!(dolby(&mixed).is_empty());
+        assert!(kept(mixed, &[]).contains(&0x4100));
+    }
+
+    #[test]
+    fn the_dolby_audit_applies_to_no_other_image() {
+        assert!(!audited_dolby_image(b""));
+        assert!(!audited_dolby_image(b"XBEH"));
     }
 
     #[test]

@@ -284,6 +284,11 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "ebx, esi, edi: push ebx at 0x13d381, push esi at 0x13d392 and push edi at 0x13d3e3 save them; xor ebx,ebx at 0x13d3b1, mov esi,eax at 0x13d395 and mov edi,[ebp+3Ch] at 0x13d3e4 write them before any read; every path to the unresolved call eax at 0x13d4c7 and to the callees 0x13d320, 0x13d830 and 0x16b840 runs through those writes; pop at 0x13d42e-0x13d431 and 0x13d809-0x13d80c. Its three arguments are on the stack (ret 0Ch). The walk lists them as maybe through the call eax",
     ),
     n(
+        0x00146e30,
+        EBX | ESI | EDI,
+        "esi: push at 0x146e38 saves it before xor esi,esi. The existing-pool exit only restores it. Construction saves edi and ebx at 0x146e44 and 0x146e4a, then overwrites them at 0x146e5a and 0x146e62 before use. After pop ebx at 0x146f69 only 0x1c4590 sees it and saves it before mov ebx,[eax+0Ch] at 0x1c45a8",
+    ),
+    n(
         0x00148044,
         EBX,
         "ebx: push ebx at 0x148044 saves it. xor bl,bl at 0x148045 then only bl is read (test bl,bl 0x148086, mov al,bl 0x148092); pop ebx at 0x148094. The upper 24 bits do pass on into 0x236299 (0x14808d), which saves ebx at 0x23629f, sets it with xor ebx,ebx at 0x236339 on one path, and on the 0x2362e6→0x23639d path reaches 0x1896c0 (sound play; no dump) as (entry & ~0xff)",

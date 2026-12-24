@@ -47,8 +47,17 @@ The codec drivers at `0x355708` and `0x3559f8` call `0x35fba0`,
 four tables at `0x465298..0x4652d8`. None selects the alternate routines
 at `0x3629e0`, `0x363450`, `0x364070` and `0x364ae0`.
 
-No pointer in the retail image names those entries or their four nested
-gap discoveries. Boot's `RETAIL_GAPS` in
+The same audit covers unselected copy, fill and zeroing
+routines, bit reversals, dot products, extrema, a complex multiply and an
+inverse FFT step. Each follows a return or a backward jump, with optional
+alignment padding. The shared dot product
+tail at `0x366465` stays callable through `0x453f4c`.
+
+Some short transforms have alignment instructions before a live entry.
+The audit keeps their bodies and checks the dispatch tables at
+`0x465218..0x4652d8` against the emitted code.
+
+No pointer in the retail image names the excluded entries. Boot's `RETAIL_GAPS` in
 `crates/apps/boot/src/registration/profiles.rs` pins them to the FNV-1a
 fingerprint of the entire file. The retail test
 `the_audio_cut_keeps_the_container_and_voice_callbacks` checks the direct

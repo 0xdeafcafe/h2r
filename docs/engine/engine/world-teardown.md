@@ -197,6 +197,16 @@ frees the info's storage through `vt[+0x14]`. Its boxes' floats are
 The differential is `havok_world_build_matches_lifted`
 (`engine/tests/sim_havok_differential.rs`).
 
+In a boot, `0x1c3a40` is an async entry,
+`engine::sim_physics::havok_registration` (`HAVOK_AGENT_REGISTRATION`,
+installed by `sim_bridge::sim_physics`). It takes the agent table in `esi`
+and runs the registrars and the dispatcher's register, table fill, alternate
+and mask functions in Rust, with the array growth `0x2d91d0` its one guest
+call. The agent functions it stores are called from guest code, so
+`stored_addresses` declares each one to stay lifted. Its differential is
+`the_registrations_match_retail_byte_for_byte`
+(`engine/src/sim_physics/havok_registration/tests.rs`).
+
 ### One eviction `0x1c4040`
 
 Thiscall, `ecx` the round, `al` the last tier, stack `(step, recent, -1)`,

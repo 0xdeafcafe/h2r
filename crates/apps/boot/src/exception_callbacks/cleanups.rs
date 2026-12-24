@@ -264,7 +264,7 @@ pub(crate) fn install(dispatch: &mut Dispatch, x: &Xbe<'_>, roots: &[Root]) -> R
             .map_err(|_| anyhow::anyhow!("unknown cleanup at {entry:#x}"))?;
         let site = &SITES[i];
         ensure!(
-            dispatch.override_name(entry).is_none() && !dispatch.has_resume(site.resume[0]),
+            dispatch.override_name(entry).is_none() && !dispatch.resume_claimed(site.resume[0]),
             "duplicate cleanup or return at {entry:#x}"
         );
         let bytes = x.bytes_at(entry, (site.resume[0] - entry + 4) as usize)?;

@@ -54,6 +54,7 @@ impl Feature for NativePhysics {
         install_contact_filters(b);
         install_bracket(b);
         install_level_agents(b);
+        install_agent_registration(b);
         crate::lifecycle::install(b);
         Ok(())
     }
@@ -255,6 +256,18 @@ fn install_bracket(b: &mut Builder) {
     // `0x30cc60` it called is the shell's, so the lifted function is pruned.
     b.raw()
         .implement_async(&points::HAVOK_ISLAND_REBUILD, PHYSICS, engine::havok_rebuild::entry)
+        .replaces_guest();
+}
+
+/// The Havok agent registrations (`engine::sim_physics::havok_registration`),
+/// whole. The agent functions they store into the dispatcher are called from
+/// guest code, so each is declared to stay lifted.
+fn install_agent_registration(b: &mut Builder) {
+    use engine::sim_physics::havok_registration as registration;
+    let stored: Vec<u32> = registration::stored_addresses().into_iter().collect();
+    b.calls_guest_slice(&stored);
+    b.raw()
+        .implement_async(&points::HAVOK_AGENT_REGISTRATION, PHYSICS, registration::entry)
         .replaces_guest();
 }
 

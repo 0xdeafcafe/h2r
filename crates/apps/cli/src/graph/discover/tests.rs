@@ -50,6 +50,19 @@ fn the_module_has_two_interfaces_and_a_shared_helper() {
 }
 
 #[test]
+fn a_dsp_word_does_not_make_an_ordinary_callee_a_callback() {
+    let mut g = graph();
+    g.stored.insert(50);
+    g.stored_at.insert(0x830, 50);
+    g.dolby_only.insert(50);
+    let keep = keep_in(&g, &Entries::new(), &Entries::new());
+    let links = Links::build(&g, &keep, &Entries::new());
+    assert!(links.incoming[&50].slots.is_empty());
+    assert!(links.doms.dominated(20).unwrap().contains(&50));
+    assert!(!links.edges.contains(&(0x830, "stored", 50, 50)));
+}
+
+#[test]
 fn no_island_claims_a_shared_callback_or_resume() {
     let mut g = graph();
     g.stored.insert(50);

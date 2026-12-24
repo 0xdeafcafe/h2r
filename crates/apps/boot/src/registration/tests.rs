@@ -1724,6 +1724,55 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (outputs::FEATURE, outputs::NAME, outputs::ENTRIES.to_vec(), vec![], 2697),
         (deleting::FEATURE, deleting::NAME, deleting::entries().collect(), deleting::targets().collect(), 4833),
     ];
+    // Check the independently measured number of entries and code bytes
+    // for each family before replaying the graph one family at a time.
+    let expected = [
+        (crate::adjustor_thunks::FEATURE, 13, 104),
+        (crate::cinfo_create::FEATURE, 29, 2219),
+        (crate::cinfo_thunks::FEATURE, 41, 615),
+        (crate::direct_tails::FEATURE, 31, 155),
+        (crate::field_setters::FEATURE, 33, 552),
+        (crate::scalar_returns::FEATURE, 39, 186),
+        (crate::simple_methods::FEATURE, 30, 177),
+        (crate::ui_constructors::FEATURE, 33, 1783),
+        (crate::player_widget::FEATURE, 8, 137),
+        (crate::cinfo_methods::FEATURE, 21, 1592),
+        (crate::ui_lists::FEATURE, 18, 2675),
+        (crate::behavior_queries::FEATURE, 33, 1291),
+        (crate::havok_queries::FEATURE, 10, 1588),
+        (crate::player_queries::FEATURE, 15, 2265),
+        (crate::result_records::FEATURE, 25, 2084),
+        (crate::session_members::FEATURE, 26, 1685),
+        (crate::ui_controller::FEATURE, 28, 1312),
+        (crate::unit_queries::FEATURE, 36, 3059),
+        (crate::save_queries::FEATURE, 19, 1242),
+        (crate::clump_queries::FEATURE, 16, 1469),
+        (crate::object_queries::FEATURE, 10, 1277),
+        (crate::screen_queries::FEATURE, 35, 3289),
+        (crate::session_interface::FEATURE, 20, 1358),
+        (crate::game_engine_queries::FEATURE, 32, 4197),
+        (crate::sound_scalars::FEATURE, 14, 931),
+        (crate::biped_queries::FEATURE, 25, 2221),
+        (crate::animation_definitions::FEATURE, 16, 1578),
+        (crate::effect_queries::FEATURE, 63, 2526),
+        (crate::animation_readers::FEATURE, 4, 195),
+        (crate::behavior_methods::FEATURE, 53, 4365),
+        (crate::object_methods::FEATURE, 21, 2698),
+        (crate::interface_methods::FEATURE, 48, 5391),
+        (crate::sound_methods::FEATURE, 17, 2116),
+        (crate::squad_queries::FEATURE, 18, 2310),
+        (crate::actor_methods::FEATURE, 1, 365),
+        (crate::havok_component::FEATURE, 30, 2957),
+        (crate::gameplay_state::FEATURE, 29, 5366),
+        (crate::animation_codecs::FEATURE, 14, 3972),
+        (crate::unit_animation_methods::FEATURE, 34, 4547),
+    ];
+    assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
+    for (feature, count, bytes) in expected {
+        let family = crate::CALLBACK_FAMILIES.iter().find(|f| f.feature == feature).unwrap();
+        assert_eq!(family.entries.len(), count, "{feature}");
+        families.push((feature, family.name, family.entries.to_vec(), family.targets.to_vec(), bytes));
+    }
     for (_, _, addresses, _, _) in &families {
         assert!(addresses.iter().all(|&addr| dispatch.override_name(addr).is_none()));
     }
@@ -1731,31 +1780,88 @@ fn only_the_table_callbacks_leave_the_shared_image() {
     let lifted = |keep: &analyze::prune::Keep| {
         emit::lifted_entries(&analysis, Some(keep)).into_iter().collect::<BTreeSet<_>>()
     };
-    let mut after = plan.keep(&xbe, &analysis);
-    // Re-enable only the callback tables. Their four private helpers
-    // become reachable again, while shared sound and voice code stays.
+    // Each replay changes only the replacement plan. Decode instructions and
+    // stored pointers once, then rerun the reachability walk for each plan.
+    let mut graph = analyze::prune::Graph::build(&xbe, &analysis);
+    let mut after = plan.keep_graph(&xbe, &graph).keep;
+    // Both UI flows pass a pointer just past a POP ESI. Retaining the
+    // preceding instruction alone would leave no callable entry at PUSH ESI.
+    for (target, pushes) in guest_layout::points::FILE_ERROR_CALLBACKS.into_iter()
+        .zip([[0x148cb9, 0x2ba933], [0x148aae, 0x2baa4a]])
+    {
+        for pc in pushes {
+            let code = xbe.bytes_at(pc, 5).unwrap();
+            assert_eq!(code[0], 0x68);
+            assert_eq!(&code[1..], &target.to_le_bytes());
+        }
+        assert_eq!(xbe.bytes_at(target - 1, 2).unwrap(), &[0x5e, 0x56]);
+        assert!(after.kept.contains(&target), "lost UI callback {target:#x}");
+    }
+    // A native method can pass a code pointer without calling it directly.
+    // In particular, keep the UI loaders and array destructors handed to
+    // guest code. All original held entries need a callable owner.
+    for family in crate::CALLBACK_FAMILIES.iter() {
+        for &entry in &family.entries {
+            for target in &graph.functions[&entry].refs {
+                if graph.functions.contains_key(target) {
+                    assert!(
+                        after.kept.contains(target) || plan.entries.contains_key(target),
+                        "{}: {entry:#x} lost held entry {target:#x}", family.feature,
+                    );
+                }
+            }
+        }
+    }
+    // Replay the old stored-word policy. The two DSP constants must explain
+    // the entire difference, including any private callees they retain.
+    {
+        let words = std::mem::take(&mut graph.dolby_only);
+        let all_words = plan.keep_graph(&xbe, &graph).keep;
+        graph.dolby_only = words;
+        let mut baseline = plan.clone();
+        let roots = [0x21c400, 0x220e00];
+        for root in roots {
+            assert!(graph.dolby_only.contains(&root));
+            assert!(after.dropped.contains_key(&root), "unexpected DSP root {root:#x}");
+        }
+        baseline.calls.extend(roots);
+        let restored = baseline.keep_graph(&xbe, &graph).keep;
+        assert_eq!(all_words.kept, restored.kept);
+        let old = lifted(&restored);
+        let new = lifted(&after);
+        assert!(new.is_subset(&old));
+        let bytes: u32 = old.difference(&new).map(|a| after.dropped[a].bytes).sum();
+        assert_eq!(old.len() - new.len(), 46);
+        assert_eq!(bytes, 13_897);
+        eprintln!("DSP data: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
+    }
+    // The owner callbacks also reach the gain helpers through the sound
+    // definition's scale bounds. Shared sound and voice code stays.
     {
         let mut baseline = plan.clone();
         let callbacks = super::prune_check::SOUND_OWNER_SLOTS.map(|(_, entry)| entry);
         for addr in callbacks {
             assert_eq!(baseline.entries.remove(&addr).unwrap().feature, "sim-sound-table");
         }
-        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let old = lifted(&baseline.keep_graph(&xbe, &graph).keep);
         let new = lifted(&after);
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
-        let helpers = [0x21db80, 0x124fc0, 0x125010, 0x219910];
+        let helpers = [
+            0x21db80, 0x124fc0, 0x125010, 0x219910, 0x1251e0, 0x127010, 0x2195f0,
+            0x218d70, 0x218de0,
+        ];
         assert!(new.is_subset(&old));
         assert_eq!(removed, callbacks.into_iter().chain(helpers).collect());
         eprintln!("Sound owners: {} -> {} lifted functions", old.len(), new.len());
     }
-    // Restore only the alignment discoveries. The first eight entries
-    // are the independent voice transform audit.
+    // Restore the alignment discoveries separately from the audio variants.
     {
         let mut baseline = plan.clone();
         let audit = baseline.gap_audit.as_mut().unwrap();
-        let (voice, alignment) = audit.entries.split_at(8);
+        let (original, variants, alignment) = super::profiles::gap_groups(audit.entries);
+        let voice = &audit.entries[..original.len() + variants.len()];
         audit.entries = voice;
-        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let old = lifted(&baseline.keep_graph(&xbe, &graph).keep);
         let new = lifted(&after);
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
         assert!(new.is_subset(&old));
@@ -1771,10 +1877,19 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         assert_eq!(plan.entries[&0x2090a0].feature, "hs-runtime");
         assert_eq!(xbe.bytes_at(0x3aa0a, 5).unwrap(), &[0x0d, 0x40, 0x91, 0x20, 0]);
         assert_eq!(removed, alignment.iter().copied().chain(children).collect());
-        assert_eq!(alignment.len(), 107);
         let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
         assert_eq!(bytes, 37_067 + 17_159);
         eprintln!("Alignment: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
+        let hits = analyze::prune::gaps::scan(&xbe, &analysis, variants.iter().copied()).unwrap();
+        assert!(hits.is_empty(), "references to audio kernels or their interiors: {hits:x?}");
+        baseline.gap_audit.as_mut().unwrap().entries = original;
+        let all = lifted(&baseline.keep_graph(&xbe, &graph).keep);
+        assert!(old.is_subset(&all));
+        let extra: BTreeSet<_> = all.difference(&old).copied().collect();
+        assert_eq!(extra, variants.iter().copied().collect());
+        let bytes: u32 = extra.iter().map(|entry| after.dropped[entry].bytes).sum();
+        assert_eq!(bytes, 7_014);
+        eprintln!("Audio kernels: {} -> {} lifted functions, {bytes} guest bytes removed", all.len(), old.len());
     }
     for (addr, name) in engine::hs_runtime::rust_evaluators() {
         if let Some(root) = plan.entries.get(&addr) {
@@ -1791,7 +1906,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         for addr in evaluators {
             assert_eq!(baseline.entries.remove(&addr).unwrap().feature, "hs-runtime");
         }
-        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let old = lifted(&baseline.keep_graph(&xbe, &graph).keep);
         let new = lifted(&after);
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
         assert!(new.is_subset(&old));
@@ -1809,7 +1924,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         for packet in dsound::register::XMO_ENTRIES {
             assert_eq!(baseline.entries.remove(&packet.va).unwrap().feature, "host:dsound");
         }
-        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let old = lifted(&baseline.keep_graph(&xbe, &graph).keep);
         let new = lifted(&after);
         let expected: BTreeSet<_> = old.iter().copied().filter(|&va| {
             matches!(va, 0x3321c5 | 0x3321cd) || xbe.section_containing(va).is_some_and(|s| s.name == "DSOUND")
@@ -1825,7 +1940,14 @@ fn only_the_table_callbacks_leave_the_shared_image() {
     let calls = super::profiles::profile_calls(&super::profiles::profile_plans());
     while let Some((feature, name, addresses, targets, expected_bytes)) = families.pop() {
         for target in targets {
-            assert!(after.kept.contains(&target) || plan.entries.contains_key(&target), "lost handler {target:#x}");
+            // Stored callbacks may enter a retained function at a registered
+            // jump target. An arbitrary instruction with a known owner is insufficient.
+            let retained_label = graph.jump_targets.contains(&target)
+                && graph.interior.get(&target).is_some_and(|owner| after.kept.contains(owner));
+            assert!(
+                after.kept.contains(&target) || plan.entries.contains_key(&target) || retained_label,
+                "{feature} lost handler {target:#x}"
+            );
         }
         for &entry in &addresses {
             assert_eq!(dispatch.override_name(entry), Some(name));
@@ -1836,13 +1958,13 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         for (_, _, _, targets, _) in &families {
             plan.calls.extend(targets.iter().copied().filter(|target| !plan.entries.contains_key(target)));
         }
-        let before = plan.keep(&xbe, &analysis);
+        let before = plan.keep_graph(&xbe, &graph).keep;
         let (old, new) = (lifted(&before), lifted(&after));
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
         assert_eq!(removed, addresses.into_iter().collect(), "{feature}");
         assert!(new.is_subset(&old));
         let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
-        assert_eq!(bytes, expected_bytes);
+        assert_eq!(bytes, expected_bytes, "{feature}");
         eprintln!("{feature}: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
         after = before;
     }

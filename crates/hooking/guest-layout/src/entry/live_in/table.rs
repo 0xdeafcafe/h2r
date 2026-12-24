@@ -587,7 +587,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00146320, EAX | ECX | EDI, EAX | ECX | EDI, EAX | ECX | EDI), // sim-native
     (0x001469f0, 0, 0, ECX), // native-simulation-physics, sim-effects-parts, sim-native
     (0x00146bf0, EBX, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
-    (0x00146e30, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0014784e, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x00147920, 0, 0, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x001479c3, EBX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // forge-screens, lab-takeover, live-join-link, pause-change-map, theater-link, theater-pause-driver, variant-quick-row, vr-headset
@@ -1533,11 +1532,134 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x002d8910, 0, 0, ESI), // sim-tick
     (0x002d8ab0, ECX, ECX, ECX | EBX), // sim-tick
     (0x002d91d0, 0, 0, EBX | ESI | EDI), // native-simulation-physics, sim-native
+    (0x002dae40, 0, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002e64a0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e6560, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e6620, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e66e0, 0, 0, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002e6780, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e67e0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e6a20, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e6c60, 0, 0, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002e6e30, 0, 0, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002e71f0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e7510, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e7710, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002e7850, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002e78b0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e7ab0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e7ca0, 0, 0, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002e80a0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e83c0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e86e0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e8880, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e88e0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e8940, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002e8e00, 0, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002e8fc0, 0, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002e9620, 0, 0, EDX), // native-simulation-physics
     (0x002e96a0, ECX, ECX, ECX), // native-simulation-physics
+    (0x002ea640, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ea940, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ead90, EBX, ECX | EBX, ECX | EBX | ESI), // native-simulation-physics
+    (0x002eb1d0, 0, EBX, EBX | ESI), // native-simulation-physics
+    (0x002eb290, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002eb2f0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002eb4e0, 0, 0, EDX), // native-simulation-physics
+    (0x002eb5b0, 0, EBX, EBX | ESI), // native-simulation-physics
+    (0x002eb610, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002eb670, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002eb7d0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ebaf0, 0, 0, ESI), // native-simulation-physics
+    (0x002ebe40, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ec020, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ec200, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ec310, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ec370, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ec580, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ec9c0, 0, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ecb80, 0, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ecd80, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ece90, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ecfa0, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ed0b0, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ed110, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ed170, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ed2a0, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ed5d0, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ed8b0, 0, 0, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ee010, 0, 0, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ee1d0, 0, 0, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ee390, 0, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
+    (0x002ee500, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ee8b0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ef2f0, 0, EBX, EBX | ESI | EDI), // native-simulation-physics
+    (0x002ef5d0, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ef7f0, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002ef970, 0, 0, EDX), // native-simulation-physics
+    (0x002efb10, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002efd50, 0, 0, ESI | EDI), // native-simulation-physics
+    (0x002f00a0, 0, 0, EDX), // native-simulation-physics
+    (0x002f00d0, 0, 0, EDX), // native-simulation-physics
+    (0x002f0700, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f09b0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f0b80, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f0c40, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f0ca0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f0e70, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002f0ef0, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002f13e0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f1690, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f1830, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f18f0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f1950, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f1b20, 0, 0, EDX), // native-simulation-physics
+    (0x002f1b50, 0, 0, EDX), // native-simulation-physics
+    (0x002f2130, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f23c0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f2580, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f2640, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f26a0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f28b0, 0, 0, EDX), // native-simulation-physics
+    (0x002f3d00, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f40e0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f42f0, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002f43b0, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002f5960, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f6db0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f77f0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f78b0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f7910, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f7b20, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002f7bb0, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002f8110, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f84a0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f8680, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f8740, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f87a0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f8c20, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f8e90, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f8ef0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f93e0, 0, 0, ECX | EDX | EBX), // native-simulation-physics
+    (0x002f9660, 0, 0, ECX | EDX | EBX | ESI), // native-simulation-physics
+    (0x002f9790, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f98d0, 0, EBX, EBX | ESI), // native-simulation-physics
+    (0x002f9950, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f99d0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002f9bb0, 0, 0, ECX | EDX | ESI), // native-simulation-physics
     (0x002f9c10, ECX, ECX, ECX | EBX | ESI), // native-simulation-physics
     (0x002f9ca0, ECX, ECX, ECX | ESI | EDI), // native-simulation-physics
     (0x002f9e80, ECX, ECX, ECX | EBX | EDI), // native-simulation-physics
+    (0x002fa070, 0, 0, ECX | EDX | ESI), // native-simulation-physics
     (0x002fa2f0, ECX, ECX, ECX), // native-simulation-physics
+    (0x002fab70, 0, EBX, EBX | ESI), // native-simulation-physics
+    (0x002fabf0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002fac70, 0, EBX, EBX | ESI), // native-simulation-physics
+    (0x002facf0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
+    (0x002fad70, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x002fb0f0, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002fb970, 0, 0, ECX | EDX | ESI), // native-simulation-physics
+    (0x002fe830, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x00302c70, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x00302eb0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
     (0x0030ca30, ECX, ECX, ECX | EBX | ESI | EDI), // native-simulation-physics

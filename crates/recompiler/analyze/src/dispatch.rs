@@ -232,6 +232,9 @@ fn retail_tables(xbe: &Xbe) -> Option<Vec<Table>> {
         ("compression-callbacks", 0x44f978, 10, 12),
         ("ui-base-vtable", 0x4576d0, 3, 4),
         ("ui-vtable-004590b8", 0x4590b8, 28, 4),
+        // The four indexed FFT calls at 0x465298..0x4652d8 have separate
+        // anchors. Keep their neighbouring transform pointers distinct.
+        ("voice-transform-pointers", 0x465218, 32, 4),
     ] {
         let slots: Vec<_> = (0..count)
             .map(|i| {
@@ -442,6 +445,9 @@ mod tests {
         for i in 0..28 {
             word(0x4590b8 + i * 4, 0x11000);
         }
+        for i in 0..48 {
+            word(0x465218 + i * 4, 0x11000);
+        }
         for i in 0..911 {
             word(0x4744e0 + i * 4, 0x478000);
         }
@@ -459,6 +465,10 @@ mod tests {
         let xbe = Xbe::parse(&data).unwrap();
         let ts = tables(&xbe).unwrap();
         let hs = ts.iter().find(|t| t.name == "haloscript-evaluate").unwrap();
+        let transforms = ts.iter().find(|t| t.name == "voice-transform-pointers").unwrap();
+        assert_eq!(transforms.slots.len(), 32);
+        assert_eq!(transforms.slots[0], (0x465218, 0x11000));
+        assert_eq!(transforms.slots[31], (0x465294, 0x11000));
         assert_eq!(hs.slots.len(), 911);
         assert_eq!(hs.slots[0], (0x478004, 0x11000));
         assert_eq!(
@@ -540,6 +550,7 @@ mod tests {
     fn malformed_known_layout_is_not_used_as_seed_evidence() {
         for (va, value) in [
             (0x44f6bc, 912),
+            (0x465294, 0x12345678),
             (0x478004, 0x12345678),
             (0x478000, 62),
             (0x47800c, 65),
