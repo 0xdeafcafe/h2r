@@ -485,6 +485,9 @@ impl ObjectHost for GuestHost<'_> {
         self.deleting = Some(object);
         Err(Fault { at: 0, write: false })
     }
+    fn append_object(&mut self, list: u32, object: u32) -> HostResult<()> {
+        self.at(|m| GuestEngine::append(m, list, object))
+    }
     fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>> {
         self.at(|m| {
             let body = reach(m, object, access)?;

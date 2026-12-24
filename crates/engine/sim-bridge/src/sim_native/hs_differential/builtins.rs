@@ -15,6 +15,8 @@ mod device_cases;
 mod command_cases;
 mod evaluator_cases;
 mod generated_cases;
+mod list_cases;
+mod prediction_cases;
 
 use super::*;
 use engine::hs_guest;
@@ -713,6 +715,8 @@ fn compare_evaluators(run: Run) {
     let shared = cases.len();
     evaluator_cases::cases(&w, game, &mut cases);
     command_cases::cases(&w, game, &mut cases);
+    list_cases::cases(&w, game, &mut cases);
+    prediction_cases::cases(&w, game, &mut cases);
     let own: std::collections::BTreeSet<u32> = cases[shared..].iter().map(|c| c.evaluate).collect();
     if let Run::EvaluatorMethods = run {
         lifted.x87_control = evaluator_cases::X87_CONTROL;
@@ -778,7 +782,13 @@ fn compare_evaluators(run: Run) {
             let mut m = Shim::new(&mut lifted.ram);
             hs_guest::provision(&mut m, &pending, 0, 0, &[]).unwrap()
         };
-        lifted.call_with(guest.target, &guest.args);
+        let prediction = prediction_cases::is_prediction(c.evaluate);
+        let expected_call = if prediction {
+            prediction_cases::capture(&mut lifted, guest.target, &guest.args)
+        } else {
+            lifted.call_with(guest.target, &guest.args);
+            None
+        };
         let Answer::AtNodeType(want) = hs_guest::answer(&Shim::new(&mut lifted.ram), &pending).unwrap() else {
             panic!("{what}: the lifted evaluator left a frame");
         };
@@ -797,6 +807,15 @@ fn compare_evaluators(run: Run) {
         let mut outcome = run_rust_builtin(&mut Shim::new(&mut rust.ram), &call);
         let got = loop {
             match outcome.expect("a body") {
+                actual if prediction => {
+                    let request = match actual {
+                        Outcome::Sound(request) => Some(request),
+                        Outcome::Done(Ok(Cell::ZERO)) => None,
+                        _ => panic!("{what}: unexpected prediction outcome"),
+                    };
+                    assert_eq!(request, expected_call, "{what}: prediction call");
+                    break Cell::ZERO;
+                }
                 // Compare the allegiance body and its register arguments
                 // by running only the requested leaf on the Rust side.
                 Outcome::Sound(request) if c.evaluate == 0x002a_54f0 => {
@@ -867,10 +886,11 @@ const SOUND_CALLS: [u32; 18] = [
 /// scenery start), which this harness's world cannot answer;
 /// `sim_script::natives::tests::calls` checks each call's registers and stack
 /// against the disassembly.
-const CALL_ONLY: [u32; 19] = [
+const CALL_ONLY: [u32; 25] = [
     0x002a_12f0, 0x002a_26c0, 0x002a_2400, 0x002a_c4b0, 0x002a_c500, 0x002a_8c20, 0x002a_3c30, 0x002a_3070,
     0x002a_1170, 0x002a_1340, 0x002a_1390, 0x002a_13e0, 0x002a_1430, 0x002a_1480, 0x002a_14d0, 0x002a_1520,
     0x002a_1570, 0x002a_1590, 0x002a_3110,
+    0x002a_23c0, 0x002a_2470, 0x002a_28c0, 0x002a_2910, 0x002a_2970, 0x002a_c550,
 ];
 
 /// The `sim_script::natives::hand_calls` bodies: each branches on its cells,

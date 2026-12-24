@@ -60,6 +60,8 @@ pub trait ObjectHost {
     /// `objects`, each put at the head in turn. A full list pool is swept
     /// once; none when it stays full.
     fn new_list(&mut self, objects: &[u32]) -> HostResult<u32>;
+    /// Put one object at the head of an allocated list (`0x001dedb0`).
+    fn append_object(&mut self, list: u32, object: u32) -> HostResult<()>;
     /// `0x000b9dd0`: the object's world position (the float bits), from
     /// its unchecked body.
     fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]>;
@@ -129,6 +131,8 @@ const FURTHEST: u32 = 0x7f7f_ffff;
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_1010, "list_get", list_get as Body),
     Spec::new(0x002a_1060, "list_count", list_count),
+    Spec::new(0x002a_29b0, "game_engine_get_game_object_list", game_engine_objects),
+    Spec::new(0x002a_b980, "object_list_children_by_definition", children_by_definition),
     Spec::new(0x002a_1a20, "object_get_health", get_health),
     Spec::new(0x002a_1a90, "object_get_shield", get_shield),
     Spec::new(0x002a_4850, "device_get_position", device_get_position),
@@ -466,4 +470,68 @@ fn set_shield_stun_infinite(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell>
         h.set_shield_stun(object, 0x7fff)?;
     }
     Ok(VOID)
+}
+
+/// The game engine pointer, and the table of engine modes by the mode word
+/// `+0xc14`; a null entry has no objects.
+const GAME_ENGINE: u32 = 0x004e_9ae8;
+const ENGINE_MODES: u32 = 0x0055_e4d0;
+/// The most objects a list walk takes: the object pool's index space.
+const WALK_LIMIT: u32 = 0x1_0000;
+
+/// `0x2a29b0` (`0x0015e730`): a new list of the game engine's objects (count
+/// `+0xc18`, a handle every `0x10` bytes from `+0xc1c`).
+fn game_engine_objects(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    let list = h.new_list(&[])?;
+    if list == NONE {
+        return Ok(Cell(NONE));
+    }
+    let engine = h.sound_word(GAME_ENGINE)?;
+    let mode = h.sound_word(engine.wrapping_add(0xc14))?;
+    if h.sound_word(ENGINE_MODES.wrapping_add(mode.wrapping_mul(4)))? != 0 {
+        let mut i = 0i32;
+        let mut at = engine.wrapping_add(0xc1c);
+        while i < h.sound_word(engine.wrapping_add(0xc18))? as i32 {
+            let object = h.sound_word(at)?;
+            h.append_object(list, object)?;
+            at = at.wrapping_add(0x10);
+            i += 1;
+        }
+    }
+    Ok(Cell(list))
+}
+
+/// The long at `at` of the body the handle's index names.
+fn linked(h: &mut dyn Host, object: u32, at: u32) -> HostResult<u32> {
+    let word = h.body_read(object, Access::Unchecked, at, Width::Long)?;
+    Ok(word.unwrap_or(NONE))
+}
+
+/// `0x2ab980` (`0x000bf950`, `0x000bf8f0`): a new list of the object's
+/// descendants with the definition, all of them for a none definition. An
+/// object comes before its next siblings (`+0xc`) and everything under them,
+/// then its own children (`+0x10`).
+fn children_by_definition(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let (parent, definition) = (a[0].0, a[1].0);
+    if parent == NONE {
+        return Ok(Cell(NONE));
+    }
+    let list = h.new_list(&[])?;
+    if list == NONE {
+        return Ok(Cell(NONE));
+    }
+    let mut pending = vec![linked(h, parent, 0x10)?];
+    for _ in 0..WALK_LIMIT {
+        let Some(object) = pending.pop() else { break };
+        if object == NONE {
+            continue;
+        }
+        if linked(h, object, 0)? == definition || definition == NONE {
+            h.append_object(list, object)?;
+        }
+        let sibling = linked(h, object, 0xc)?;
+        let child = linked(h, object, 0x10)?;
+        pending.extend([child, sibling].into_iter().filter(|&next| next != NONE));
+    }
+    Ok(Cell(list))
 }

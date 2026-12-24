@@ -2189,6 +2189,33 @@ fn only_the_table_callbacks_leave_the_shared_image() {
             }
         }
     }
+    // The cache commands pass control to three native callbacks and
+    // two retained leaves. The list builders need no guest calls.
+    {
+        let evaluators = [0x2a23c0, 0x2a2470, 0x2a28c0, 0x2a2910, 0x2a2970, 0x2a29b0, 0x2ab980, 0x2ac550];
+        let new = lifted(&after);
+        for entry in evaluators {
+            assert_eq!(plan.entries.remove(&entry).unwrap().feature, "hs-runtime");
+        }
+        for entry in [0x2a03d0, 0x2a0470, 0x2a04f0] {
+            assert_eq!(plan.entries[&entry].feature, crate::script_runtime_methods::FEATURE);
+            assert!(!new.contains(&entry));
+        }
+        for entry in [0x16e5a0, 0x16e5e0] {
+            assert!(plan.calls.contains(&entry) && new.contains(&entry), "lost prediction call {entry:#x}");
+        }
+        // The lightmap evaluator alone used to keep this leaf reachable.
+        assert!(plan.calls.remove(&0x16e5a0));
+        let before = plan.keep_graph(&xbe, &graph).keep;
+        let old = lifted(&before);
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert!(new.is_subset(&old));
+        assert_eq!(removed, evaluators.into_iter().collect());
+        assert_eq!(removed.iter().map(|pc| after.dropped[pc].bytes).sum::<u32>(), 532);
+        // Keep both list evaluators restored for the family replays. They
+        // supply the callers of 0x15e730 and the 0xbf950 / 0xbf8f0 walk.
+        after = before;
+    }
     // The thread executor alone calls the private script-call helper.
     // The only stored native addresses must be descriptor evaluate slots.
     {

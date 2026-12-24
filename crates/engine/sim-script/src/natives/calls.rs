@@ -39,6 +39,12 @@
 //! | `0x2a3070` | `scenery_animation_start_relative` | `0x10a660(a0, a2, 0, a3, 1, 0; eax a1)` |
 //! | `0x2a3110` | `scenery_animation_start_at_frame` | `0x10a660(a0, a2, u16(a3), -1, 1, 0; eax a1)` |
 //! | `0x2a54f0` | `ai_allegiance` | `0x2742f0(; ax a1 short, cx a0 short)` |
+//! | `0x2a23c0` | `objects_predict_low` | `0x2a03d0(1; ecx a0)` |
+//! | `0x2a2470` | `object_type_predict_low` | `0x16e5e0(tag data + 0xb4; edi 1)` unless the tag is none |
+//! | `0x2a28c0` | `position_predict` | `0x2a0470(a1, a2; xmm0 a0)` |
+//! | `0x2a2910` | `shader_predict` | `0x16e5e0(tag data + 0x2c; edi 0)` unless the tag is none |
+//! | `0x2a2970` | `bitmap_predict` | `0x2a04f0(; eax a0)` |
+//! | `0x2ac550` | `predict_lightmap_bucket` | `0x16e5a0(; cx a0, eax a1)` |
 //!
 //! `ai_allegiance_remove` (`0x2a5540`) and `ai_allegiance_broken`
 //! (`0x2a5b70`) are not here: the Halo 1 campaign rebinds them, so they stay
@@ -55,9 +61,10 @@ use hs::vm::Cell;
 
 /// The tag instance table pointer: `+8` of a 16-byte entry is the tag's data.
 pub(crate) const TAG_ENTRIES: u32 = 0x004e_3b44;
-/// The tag data's offset of the block `object_type_predict` hands the
-/// resource interpreter `0x16e5e0`.
+/// The offsets in an object definition and a shader of the block the
+/// predictions hand the resource interpreter `0x16e5e0`.
 const PREDICTED_BLOCK: u32 = 0xb4;
+const SHADER_PREDICTED_BLOCK: u32 = 0x2c;
 
 /// Every guest function the bodies hand the host to run, and every callback
 /// they push for the guest loop to call: the lift keeps these
@@ -83,6 +90,10 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0016_c740, // camera field of view
     0x0010_e9a0, // unit emotional state
     0x0010_a660, // scenery animation start relative or at a frame
+    0x002a_03d0, // object list predict
+    0x002a_0470, // position predict
+    0x002a_04f0, // bitmap predict
+    0x0016_e5a0, // predict lightmap bucket
 ];
 
 pub const SPECS: &[Spec] = &[
@@ -106,6 +117,12 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_3070, "scenery_animation_start_relative", scenery_start_relative),
     Spec::new(0x002a_3110, "scenery_animation_start_at_frame", scenery_start_at_frame),
     Spec::new(0x002a_54f0, "ai_allegiance", ai_allegiance),
+    Spec::new(0x002a_23c0, "objects_predict_low", objects_predict_low),
+    Spec::new(0x002a_2470, "object_type_predict_low", type_predict_low),
+    Spec::new(0x002a_28c0, "position_predict", position_predict),
+    Spec::new(0x002a_2910, "shader_predict", shader_predict),
+    Spec::new(0x002a_2970, "bitmap_predict", bitmap_predict),
+    Spec::new(0x002a_c550, "predict_lightmap_bucket", predict_lightmap_bucket),
 ];
 
 fn run(h: &mut dyn Host, call: SoundCall) -> HostResult<Cell> {
@@ -214,17 +231,60 @@ fn set_permutation(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     run(h, c)
 }
 
-/// `0x2a2400`: the tag's data is `[[0x4e3b44] + (tag & 0xffff) * 16 + 8]`.
-fn type_predict(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let tag = a[0].0;
+/// The tag predictions: the tag's data is `[[0x4e3b44] + (tag & 0xffff) * 16 + 8]`,
+/// `block` the offset handed over and `priority` `edi`.
+fn tag_predict(h: &mut dyn Host, tag: u32, block: u32, priority: u32) -> HostResult<Cell> {
     if tag == NONE {
         return Ok(VOID);
     }
     let entries = h.sound_word(TAG_ENTRIES)?;
     let data = h.sound_word(entries.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))?;
     let mut c = SoundCall::new(0x0016_e5e0, SoundThen::Void);
-    c.edi = 2;
-    c.stack = vec![data.wrapping_add(PREDICTED_BLOCK)];
+    c.edi = priority;
+    c.stack = vec![data.wrapping_add(block)];
+    run(h, c)
+}
+
+/// `0x2a2400`.
+fn type_predict(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    tag_predict(h, a[0].0, PREDICTED_BLOCK, 2)
+}
+
+/// `0x2a2470`.
+fn type_predict_low(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    tag_predict(h, a[0].0, PREDICTED_BLOCK, 1)
+}
+
+/// `0x2a2910`.
+fn shader_predict(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    tag_predict(h, a[0].0, SHADER_PREDICTED_BLOCK, 0)
+}
+
+/// `0x2a23c0`: `objects_predict` with the stack word 1.
+fn objects_predict_low(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x002a_03d0, SoundThen::Void);
+    (c.ecx, c.stack) = (Some(a[0].0), vec![1]);
+    run(h, c)
+}
+
+/// `0x2a28c0`: the first real in `xmm0`, the other two cells pushed.
+fn position_predict(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x002a_0470, SoundThen::Void);
+    (c.xmm, c.stack) = (vec![(0, a[0].0)], vec![a[1].0, a[2].0]);
+    run(h, c)
+}
+
+/// `0x2a2970`: the callee tests for a none tag.
+fn bitmap_predict(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x002a_04f0, SoundThen::Void);
+    c.eax = a[0].0;
+    run(h, c)
+}
+
+/// `0x2ac550`: `cx` is the BSP's short, `eax` the bucket.
+fn predict_lightmap_bucket(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0016_e5a0, SoundThen::Void);
+    (c.ecx, c.eax) = (Some(a[0].0 & 0xffff), a[1].0);
     run(h, c)
 }
 

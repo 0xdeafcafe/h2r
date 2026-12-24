@@ -145,6 +145,27 @@ terms. They cover `0x2a1660` `object_set_shadowless`, `0x2a16b0`
 `0x2a60f0` `ai_vehicle_overturned`. Their cases
 (`hs_differential/builtins/command_cases.rs`) run in the same test.
 
+The six cache predictions in `natives::calls` are
+`0x2a23c0` `objects_predict_low`, `0x2a2470` `object_type_predict_low`,
+`0x2a28c0` `position_predict`, `0x2a2910` `shader_predict`, `0x2a2970`
+`bitmap_predict` and `0x2ac550` `predict_lightmap_bucket`. Each makes at most one
+streaming request.
+
+The differential in `hs_differential/builtins/prediction_cases.rs` captures the target, register
+arguments and stack words at the call in the lifted evaluator. It checks the
+Rust request against that trace and returns from the leaf without running the
+streaming system. The object-definition and shader predictions skip the call
+for a missing tag.
+
+In `natives::object`, `game_engine_get_game_object_list` (`0x2a29b0`) and
+`object_list_children_by_definition` (`0x2ab980`) allocate a list before
+reading the first object and prepend each matching handle. The differential in
+`hs_differential/builtins/list_cases.rs` compares the resulting lists.
+
+No script on the retail disc calls these eight evaluators. The names above
+describe their behaviour. The map-derived `Catalog` has no names for them,
+so scripts cannot refer to them by these names.
+
 Every other body is in `sim_script::natives::{object, unit, ai, camera, campaign,
 cinematic, sound, game, player, volume}`, one function per evaluator in a
 `SPECS` table, reaching the world through the area's host trait (`GameHost`,

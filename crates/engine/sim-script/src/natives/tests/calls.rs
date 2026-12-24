@@ -140,3 +140,33 @@ fn ai_allegiance_passes_both_teams_as_low_words() {
     assert_eq!(calls(&m), [(0x2742f0, 2, Some(1), 0, vec![])]);
     assert_eq!(m.sound_calls[0].then, sound::SoundThen::Void);
 }
+
+#[test]
+fn the_low_and_shader_predictions_pick_their_block_and_priority() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_2470, &[NONE]);
+    call(&mut m, 0x002a_2910, &[NONE]);
+    assert!(m.sound_calls.is_empty());
+    call(&mut m, 0x002a_2470, &[5]);
+    call(&mut m, 0x002a_2910, &[5]);
+    assert_eq!(calls(&m), [(0x16e5e0, 0, None, 1, vec![0x7000 + 0xb4]), (0x16e5e0, 0, None, 0, vec![0x7000 + 0x2c])]);
+}
+
+#[test]
+fn the_other_predictions_take_their_registers() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_23c0, &[9]);
+    call(&mut m, 0x002a_28c0, &[1, 2, 3]);
+    call(&mut m, 0x002a_2970, &[NONE]);
+    call(&mut m, 0x002a_c550, &[0x5_0002, 8]);
+    assert_eq!(
+        calls(&m),
+        [
+            (0x2a03d0, 0, Some(9), 0, vec![1]),
+            (0x2a0470, 0, None, 0, vec![2, 3]),
+            (0x2a04f0, NONE, None, 0, vec![]),
+            (0x16e5a0, 8, Some(2), 0, vec![]),
+        ]
+    );
+    assert_eq!(m.sound_calls[1].xmm, [(0, 1)]);
+}

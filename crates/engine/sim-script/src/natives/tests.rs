@@ -239,6 +239,10 @@ impl object::ObjectHost for Mock {
         self.lists.insert(handle, objects.iter().rev().copied().collect());
         Ok(handle)
     }
+    fn append_object(&mut self, list: u32, object: u32) -> HostResult<()> {
+        self.lists.get_mut(&list).unwrap().insert(0, object);
+        Ok(())
+    }
     fn body_read(
         &mut self,
         object: u32,
