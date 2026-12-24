@@ -382,8 +382,7 @@ run the originals.
 
 The boot plan and installer share `CALLBACK_FAMILIES` in `crates/apps/boot/src/lib.rs`. Boot checks the entry bytes
 before binding a method. The keep walk retains each destination unless another native family or hook owns it. This
-includes callbacks passed by address, such as screen loaders and the destructors that the UI hands to the array
-helper.
+includes callbacks passed by address, such as screen loaders and UI array destructors.
 
 A match in a symbol table alone never removes code. When the boot plan hooks a checked callback, `expose_hooked_callbacks`
 hands its body to the hook chain as the original. The runtime keeps the callback's native continuations separate
@@ -400,6 +399,7 @@ exception before reading its operand. An unmodelled conversion preserves the des
 | Player widget, controllers and screens | Read player fields, handle controller state and preserve calls into the screen manager. | `player_widget.rs`, `ui_controller.rs`, `screen_queries.rs` |
 | Session and player data | Read membership and player state, update records and copy save data in the direction selected by DF. | `session_members.rs`, `session_interface.rs`, `player_queries.rs`, `result_records.rs`, `save_queries.rs` |
 | AI, objects and physics | Read and update guest records, including the original scratch registers at calls and returns. | `behavior_queries.rs`, `clump_queries.rs`, `object_queries.rs`, `unit_queries.rs`, `havok_queries.rs` |
+| AI scripts and multiplayer rules | Check squad membership, find players, set vehicle speeds and update flag timers and teleporters. | `ai_script_runtime.rs`, `lib.rs` binds `sim_bridge::multiplayer_math` |
 | Game sound | Advance loops, query spatial properties, submit sounds and update channel state. | `lib.rs` binds `sim_bridge::sim_sound::{scalars, methods, game_loops, channel_methods, spatial_methods}` |
 | Animation | Copy or interpolate a channel from the sampler's current track and frame, and update the unit's animation state. | `animation_readers.rs`, `unit_animation_methods.rs`, `lib.rs` binds `sim_bridge::animation_codecs` |
 | AI and simulation | Walk the squad, actor, behaviour, biped, object and Havok component records. | `squad_queries.rs`, `actor_methods.rs`, `behavior_methods.rs`, `biped_queries.rs`, `object_methods.rs`, `havok_component.rs` |

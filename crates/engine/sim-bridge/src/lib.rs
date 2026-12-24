@@ -39,6 +39,7 @@ pub mod effect_math;
 pub mod havok_box_contacts;
 pub mod math_callbacks;
 pub mod math_x87;
+pub mod multiplayer_math;
 pub mod unit_float_actions;
 pub mod unit_motion_actions;
 pub mod unit_motion_queries;

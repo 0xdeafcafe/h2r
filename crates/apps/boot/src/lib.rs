@@ -237,6 +237,8 @@ callback_families!(
     match_state_methods,
     particle_state_methods,
     ai_spatial_methods,
+    ai_script_runtime,
+    multiplayer_math => sim_bridge::multiplayer_math,
 );
 
 mod constant_getters;

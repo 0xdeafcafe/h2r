@@ -1941,6 +1941,8 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::match_state_methods::FEATURE, 47, 8406),
         (crate::particle_state_methods::FEATURE, 40, 7748),
         (crate::ai_spatial_methods::FEATURE, 53, 28387),
+        (crate::ai_script_runtime::FEATURE, 7, 1788),
+        (crate::multiplayer_math::FEATURE, 14, 5510),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {
