@@ -373,8 +373,7 @@ flowchart TD
   other stored word that lands in a library is an entry from outside: a
   root, in the audit as a `stored` entry (the CRT initialiser table that
   calls `0x3f76e0` is one).
-- A table nothing in code names stays a root, since code the analysis could
-  not see may hold it.
+- An unreferenced table stays a root because undiscovered code may hold it.
 - A library with an unanswered entry counts its own roots again. Individual replacements still cut their bodies and newly unreachable callees. Calls from other kept libraries count as entries.
 - Both tiers and boot use `Replaced::keep`. A dropped library leaves
   `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts all of it.
@@ -394,6 +393,7 @@ Boot checks each omitted callback before installing it. Full images run the orig
 | CRT `0x4612b8..=0x461804` (`host:statics`) | Copy a live word via EAX or XMM0, clearing the upper lanes on scalar loads | `static_initializers.rs` |
 | Stored getter without direct callers (`host:constant`) | Return the image constant in EAX | `constant_getters.rs` |
 | C++ exception table (`host:exception`) | Set EAX to the frame descriptor or ECX to the cleanup object. Jump to the handler with the original stack and the flags from any pointer addition. | `exception_callbacks.rs` |
+| C++ cleanup call (`host:cleanup`) | Push the frame arguments, call the destructor and resume at the original return address to pop ECX or adjust ESP and flags. | `exception_callbacks/cleanups.rs` |
 
 ### Boot safety
 

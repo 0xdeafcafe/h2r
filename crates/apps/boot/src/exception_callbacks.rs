@@ -7,6 +7,8 @@ use emit::pruned::Root;
 use runtime::{CpuAbi, Dispatch, Guest, GuestFault, TransferAbi};
 use xbe::Xbe;
 
+pub(crate) mod cleanups;
+
 pub(crate) const FEATURE: &str = "host:exception";
 pub(crate) const NAME: &str = "C++ exception callback";
 const FRAME_HANDLER: u32 = 0x322093;
@@ -229,6 +231,7 @@ impl Source {
 }
 
 pub(crate) fn install(dispatch: &mut Dispatch, x: &Xbe<'_>, roots: &[Root]) -> Result<()> {
+    cleanups::install(dispatch, x, roots)?;
     for root in roots.iter().filter(|root| root.feature == FEATURE) {
         let entry = root.entry;
         ensure!(

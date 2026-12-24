@@ -63,7 +63,8 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     let copies = statics::entries().map(|addr| (addr, statics::NAME, statics::FEATURE));
     let constants = getters::ENTRIES.iter().map(|&addr| (addr, getters::NAME, getters::FEATURE));
     let callbacks = eh::entries().map(|addr| (addr, eh::NAME, eh::FEATURE));
-    for (entry, point, feature) in copies.chain(constants).chain(callbacks) {
+    let cleanups = eh::cleanups::entries().map(|addr| (addr, eh::cleanups::NAME, eh::cleanups::FEATURE));
+    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups) {
         let root = emit::pruned::Root {
             entry,
             point: point.into(),
@@ -72,8 +73,9 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
         assert!(entries.insert(entry, root).is_none(), "duplicate table callback {entry:#x}");
     }
     let mut calls = profile_calls(plans);
-    // A tail jump may also land on an existing native replacement.
-    calls.extend(eh::targets().filter(|target| !entries.contains_key(target)));
+    // A cleanup can also reach an existing native replacement.
+    let handlers = eh::targets().chain(eh::cleanups::targets());
+    calls.extend(handlers.filter(|target| !entries.contains_key(target)));
     emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(VOICE_TRANSFORMS) }
 }
 
