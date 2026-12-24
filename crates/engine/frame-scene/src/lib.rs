@@ -69,7 +69,7 @@ pub use object::{
 };
 pub use object_state::{
     CacheRecord, CamoState, DrawnPose, FunctionAnswer, ItemView, LIGHT_BYTES, LightClass, LightPass, ObjectFunctions,
-    ObjectRecord, ObjectRecords, PassStop,
+    LodScales, ObjectRecord, ObjectRecords, PassStop,
     Placement, RectCamera, SourceLight, StructureLightmap, ViewProjection, ViewRecord,
 };
 pub use overlay::{

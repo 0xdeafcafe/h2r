@@ -186,6 +186,11 @@ impl<'a> SceneView<'a> {
                     off: view.items.camo.off,
                     strengths: view.items.camo.strengths,
                 },
+                lod: engine::render::light_gather::first_person_items::LodScales {
+                    double: view.items.lod.double,
+                    two: view.items.lod.two,
+                    scales: view.items.lod.scales,
+                },
             }),
         }
     }
@@ -348,9 +353,11 @@ pub(in crate::native_scene_lists) fn rect_camera(m: &dyn GuestMemory) -> Result<
 /// The item build's view where the guest keeps it.
 fn item_view(m: &dyn GuestMemory) -> Result<frame_scene::ItemView> {
     use engine::render::light_gather::first_person_items::{
-        CAMO_INDEX, CAMO_OFF, CAMO_STRENGTHS, SCREEN_SCALE, VIEW_FORWARD, VIEW_POSITION,
+        CAMO_INDEX, CAMO_OFF, CAMO_STRENGTHS, LodScales, SCREEN_SCALE, VIEW_FORWARD, VIEW_POSITION,
     };
+    let lod = LodScales::read(|at| m.u8(at).ok(), |at| m.f32(at).ok());
     Ok(frame_scene::ItemView {
+        lod: frame_scene::LodScales { double: lod.double, two: lod.two, scales: lod.scales },
         screen_scale: m.f32(SCREEN_SCALE)?,
         position: m.vec3(VIEW_POSITION)?,
         forward: m.vec3(VIEW_FORWARD)?,
@@ -1053,6 +1060,18 @@ mod tests {
         assert_eq!(camo, frame_scene::CamoState { index: 2, off: 1, strengths: [0.5, 0.75] });
         let items = SceneView::Record(&view_record(&m).unwrap()).items().unwrap();
         assert_eq!((items.camo.index, items.camo.off, items.camo.strengths), (2, 1, [0.5, 0.75]));
+    }
+
+    /// The record holds the shader LOD inputs the guest held when it was
+    /// taken: the next view's full-LOD byte and pixel scales change nothing.
+    #[test]
+    fn the_item_view_holds_the_lod_inputs_of_its_view() {
+        let mut m = guest();
+        m.put_u8(0x004b_a019, 1).put_f32(0x0048_5b28, 1.5).put_f32(0x0048_5b28 + 7 * 4, 2.5);
+        let records = view_record(&m).unwrap();
+        m.put_u8(0x004b_a019, 0).put_f32(0x0048_5b28, 9.0).put_f32(0x0048_5b28 + 7 * 4, 9.0);
+        let lod = SceneView::Record(&records).items().unwrap().lod;
+        assert_eq!((lod.double, lod.scales[0], lod.scales[7]), (Some(1), Some(1.5), Some(2.5)));
     }
 
     /// A scene-lit object takes the scene lighting's `+0x1c`, a

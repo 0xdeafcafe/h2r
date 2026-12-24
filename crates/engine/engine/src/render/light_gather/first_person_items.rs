@@ -34,6 +34,7 @@
 //! caller leaves the call to the guest.
 
 use super::guest::NONE;
+pub use super::items::LodScales;
 use super::items::{ALPHA_SCALE, List, Lod, PART, Subparts, part_visible, record_at, selected};
 use super::{Refusal, Result, Writes};
 use crate::light_constants::constant::ONE;
@@ -67,8 +68,9 @@ pub use super::items::SCREEN_SCALE;
 
 /// The view globals the item build reads: the screen scale a part's pixel
 /// size takes ([`SCREEN_SCALE`]) and the position and forward vector the
-/// sorted depth is taken along ([`VIEW_POSITION`], [`VIEW_FORWARD`]), and
-/// the camouflage handler's state ([`Camo`]). The world objects' walk
+/// sorted depth is taken along ([`VIEW_POSITION`], [`VIEW_FORWARD`]), the
+/// camouflage handler's state ([`Camo`]) and the shader LOD chooser's
+/// inputs ([`LodScales`]). The world objects' walk
 /// takes them from the view's published record
 /// (`frame_scene::ViewRecord::items`); every other walk reads them where
 /// the guest keeps them.
@@ -78,6 +80,7 @@ pub struct ItemView {
     pub position: [f32; 3],
     pub forward: [f32; 3],
     pub camo: Camo,
+    pub lod: LodScales,
 }
 
 /// The camouflage handler's state (`0x00041cc0`..`0x00041d02`): the sample
@@ -684,13 +687,14 @@ fn record_loop(
     // The layers of the parts the walk's own list would take.
     let mut own_layers = 0;
     let camo = item_view.map(|v| v.camo);
-    let ItemView { screen_scale: screen, position: view, forward, .. } = match item_view {
+    let ItemView { screen_scale: screen, position: view, forward, lod: lod_view, .. } = match item_view {
         Some(item_view) => item_view,
         None => ItemView {
             screen_scale: m.f32(SCREEN_SCALE)?,
             position: [m.f32(VIEW_POSITION)?, m.f32(VIEW_POSITION + 4)?, m.f32(VIEW_POSITION + 8)?],
             forward: [m.f32(VIEW_FORWARD)?, m.f32(VIEW_FORWARD + 4)?, m.f32(VIEW_FORWARD + 8)?],
             camo: Camo::default(),
+            lod: LodScales::read(|at| m.u8(at).ok(), |at| m.f32(at).ok()),
         },
     };
     let alpha = m.f32(ALPHA_SCALE)?;
@@ -809,7 +813,7 @@ fn record_loop(
             }
             let pixels = ((pixel as f32 * scratch.size) * screen) * alpha;
             let lod = Lod::read_in(&mut lods, shader, |s| Lod::read(m, s))?;
-            let level = lod.level(m, pixels)?;
+            let level = lod.level(&lod_view, |at| m.f32(at), pixels)?;
             let layers = lod.layers(m, level)?;
             // The material's own shader at that level, and the shader's
             // first level (`0x000411c6`..`0x0004129d`).
@@ -1109,7 +1113,7 @@ mod tests {
         let mut m = world_record(2, 1, 0x40, 0x8008);
         m.put_f32(CAMO_THRESHOLD, 1.0);
         let lifted = Camo { index: 0, off: 0, strengths: [0.5, 2.0] };
-        let view = |camo| Some(ItemView { screen_scale: 1.0, position: [0.0; 3], forward: [0.0; 3], camo });
+        let view = |camo| Some(ItemView { screen_scale: 1.0, camo, ..ItemView::default() });
         assert_eq!(mounted_records_by(&m, 0, &of, view(lifted)).unwrap().made[0].layers, 0xc_8008);
         // Switched off in the view, though the arena's strengths pass.
         m.put_u32(CAMO_INDEX, 0).put_f32(CAMO_STRENGTHS[0], 2.0);
@@ -1117,6 +1121,51 @@ mod tests {
         assert_eq!(mounted_records_by(&m, 0, &of, view(off)).unwrap().made[0].layers, 0x4_8008);
         let none = Camo { index: NONE, ..lifted };
         assert_eq!(mounted_records_by(&m, 0, &of, view(none)).unwrap().made[0].layers, 0x4_8008);
+    }
+
+    /// The level a part takes follows the view it is given: what the guest
+    /// writes over the full-LOD byte and the pixel scales after changes
+    /// nothing. An input that did not read refuses only a shader using it.
+    #[test]
+    fn a_parts_level_follows_the_given_views_lod_inputs() {
+        const SHADER_DATA: u32 = 0x0100_4000;
+        const HEADER: u32 = 0x0100_7000;
+        const LEVELS: u32 = 0x0100_8000;
+        let sections = part();
+        let of = |_: u32| Some(sections.as_slice());
+        let mut m = world_record(2, 1, 0x40, 0x8008);
+        m.put_f32(CAMO_THRESHOLD, 1.0);
+        // Bias 3; two levels, the first only from 100 pixels.
+        m.put_u16(SHADER_DATA + 0x3c, 3).put_u32(HEADER, 2);
+        m.put_f32(LEVELS + 6, 100.0).put_u32(LEVELS + 12, 0x8002).put_f32(LEVELS + 16, 0.0);
+        let given = |scale: f32| {
+            let mut lod = LodScales { double: Some(0), ..LodScales::default() };
+            lod.scales[3] = Some(scale);
+            Some(ItemView { screen_scale: 1.0, lod, ..ItemView::default() })
+        };
+        let layers = |m: &_, view| mounted_records_by(m, 0, &of, view).map(|items| items.made[0].layers);
+        let near = layers(&m, given(20.0)).unwrap();
+        let far = layers(&m, given(1.0)).unwrap();
+        assert_ne!(near, far);
+        m.put_u8(0x004b_a019, 1).put_f32(0x0048_5b28 + 3 * 4, 0.0);
+        assert_eq!(layers(&m, given(20.0)).unwrap(), near);
+        assert_eq!(layers(&m, given(1.0)).unwrap(), far);
+        let unread = Some(ItemView { screen_scale: 1.0, ..ItemView::default() });
+        assert_eq!(layers(&m, unread), Err(Refusal::Memory));
+        // Bias 7, `lowest`, takes the view's eighth word, not the live one.
+        m.put_u16(SHADER_DATA + 0x3c, 7).put_f32(0x0048_5b28 + 7 * 4, 20.0);
+        let lowest = |scale: f32| {
+            let mut lod = LodScales { double: Some(0), ..LodScales::default() };
+            lod.scales[7] = Some(scale);
+            Some(ItemView { screen_scale: 1.0, lod, ..ItemView::default() })
+        };
+        assert_eq!(layers(&m, lowest(0.0)).unwrap(), far);
+        assert_eq!(layers(&m, lowest(20.0)).unwrap(), near);
+        // A bias past the schema's takes the word the guest's index reaches.
+        m.put_u16(SHADER_DATA + 0x3c, 8).put_f32(0x0048_5b28 + 8 * 4, 20.0);
+        assert_eq!(layers(&m, given(1.0)).unwrap(), near);
+        m.put_u16(SHADER_DATA + 0x3c, 5);
+        assert!(layers(&m, unread).is_ok());
     }
 
     /// The world objects' walk keeps its own lists: what the guest left in

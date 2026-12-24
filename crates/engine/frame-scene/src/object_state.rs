@@ -63,6 +63,8 @@ pub struct ItemView {
     /// The camouflage handler's state, which a camouflage group's items
     /// take their second layer mask from.
     pub camo: CamoState,
+    /// What the parts' shader LODs are chosen under.
+    pub lod: LodScales,
 }
 
 /// The camouflage handler's state (`0x00041cc0`..`0x00041d02`): whether
@@ -116,6 +118,19 @@ pub enum CamoShader {
     InvalidPointer,
     #[default]
     Unreadable,
+}
+
+/// The shader LOD chooser's view inputs (`0x0001bf50`). `None` does not
+/// read; a chooser that uses it refuses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct LodScales {
+    /// The full-LOD byte (`0x004ba019`), which scales the pixel size.
+    pub double: Option<u8>,
+    /// What it scales by, an image constant.
+    pub two: Option<f32>,
+    /// The view's pixel scale per shader LOD bias, none to `lowest`
+    /// (`0x00485b28`).
+    pub scales: [Option<f32>; 8],
 }
 
 /// One view's globals as object extraction reads them, taken after the

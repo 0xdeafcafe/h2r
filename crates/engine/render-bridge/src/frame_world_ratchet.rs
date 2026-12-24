@@ -97,7 +97,7 @@ const EXTRACTION: &[(&str, usize)] = &[
     ("engine/render-bridge/src/native_scene_lists/records.rs", 7),
     ("engine/render-bridge/src/native_scene_lists/objects.rs", 17),
     ("engine/render-bridge/src/native_scene_lists/object_lod.rs", 1),
-    ("engine/engine/src/render/light_gather/items.rs", 16),
+    ("engine/engine/src/render/light_gather/items.rs", 15),
     ("engine/engine/src/render/light_gather/first_person_items.rs", 23),
     ("extensions/game-render/src/native_objects_glue/frame.rs", 5),
 ];

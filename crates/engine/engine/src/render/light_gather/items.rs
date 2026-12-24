@@ -100,6 +100,29 @@ pub const SCREEN_SCALE: u32 = 0x0046_70e4;
 pub(super) const ALPHA_SCALE: u32 = 0x0045_dc10;
 const DOUBLE_LOD: u32 = 0x004b_a019;
 const LOD_SCALES: u32 = 0x0048_5b28;
+
+/// The level chooser's view inputs (`0x0001bf50`): the full-LOD byte, what
+/// it scales the pixel size by, and the view's pixel scale per shader LOD
+/// bias (`shad` `lod_bias_select`): the seven words `0x0001beb0` writes,
+/// and the one after them, which the last bias, `lowest` (7), reads.
+/// `None` does not read; only a level that uses it refuses.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LodScales {
+    pub double: Option<u8>,
+    pub two: Option<f32>,
+    pub scales: [Option<f32>; 8],
+}
+
+impl LodScales {
+    /// The inputs as `byte` and `float` read them.
+    pub fn read(byte: impl Fn(u32) -> Option<u8>, float: impl Fn(u32) -> Option<f32>) -> Self {
+        Self {
+            double: byte(DOUBLE_LOD),
+            two: float(TWO),
+            scales: std::array::from_fn(|i| float(LOD_SCALES + i as u32 * 4)),
+        }
+    }
+}
 /// The item's build and draw functions (`0x0004132b`).
 const ITEM_BUILD: u32 = 0x0004_cbf0;
 const ITEM_DRAW: u32 = 0x0004_d0b0;
@@ -312,16 +335,28 @@ impl Lod {
 
     /// `0x0001bf50`: the first level whose threshold the scaled size
     /// reaches (`comiss`, `jae`: a NaN reaches none), at most the last.
-    pub(super) fn level(&self, m: &dyn GuestMemory, pixels: f32) -> Result<u32, MemFault> {
+    /// `view` holds the view's inputs; `word` reads the shader table's
+    /// thresholds, which are tag data. A bias past the schema's eight takes
+    /// the word the guest's unchecked index reaches, read through `word`.
+    pub(super) fn level(
+        &self,
+        view: &LodScales,
+        word: impl Fn(u32) -> Result<f32, MemFault>,
+        pixels: f32,
+    ) -> Result<u32> {
         let mut level = 0u32;
         if self.classification != 5 {
             let mut p = pixels;
-            if m.u8(DOUBLE_LOD)? != 0 {
-                p *= m.f32(TWO)?;
+            if view.double.ok_or(Refusal::Memory)? != 0 {
+                p *= view.two.ok_or(Refusal::Memory)?;
             }
-            let p = m.f32(LOD_SCALES.wrapping_add(self.classification * 4))? * p;
+            let scale = match view.scales.get(self.classification as usize) {
+                Some(scale) => scale.ok_or(Refusal::Memory)?,
+                None => word(LOD_SCALES.wrapping_add(self.classification * 4))?,
+            };
+            let p = scale * p;
             while (level as i32) < self.count {
-                if p >= m.f32(self.levels.wrapping_add(level * 10 + 6))? {
+                if p >= word(self.levels.wrapping_add(level * 10 + 6))? {
                     break;
                 }
                 level += 1;
@@ -502,6 +537,8 @@ pub fn record_items_with(
     let (receiver, caster) = (flags & 2 != 0, flags & 4 != 0 && kind != 3);
     let mut lists = [List::read(m, 1)?, List::read(m, 2)?];
     let (one, screen, alpha) = (m.f32(ONE)?, m.f32(SCREEN_SCALE)?, m.f32(ALPHA_SCALE)?);
+    // One snapshot for every part; a level refuses only on an input it uses.
+    let lod_view = LodScales::read(|at| m.u8(at).ok(), |at| m.f32(at).ok());
     for j in 0..count.max(0) as u32 {
         let part = parts.wrapping_add(j * PART);
         // 0x00045ce0: the part's material and its visibility bit.
@@ -527,7 +564,7 @@ pub fn record_items_with(
         let size = if size > 0.0 { size } else { one };
         let pixels = ((f32::from(pixel) * size) * screen) * alpha;
         let lod = Lod::read(m, shader)?;
-        let level = lod.level(m, pixels)?;
+        let level = lod.level(&lod_view, |at| m.f32(at), pixels)?;
         let layers = lod.layers(m, level)?;
         if layers & 0x8080 != 0 && layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
             continue;
@@ -694,5 +731,28 @@ mod tests {
         // Its 0x2c bytes end below the walk's return address and arguments.
         assert!(stack::SCRATCH - 0x2c >= 0x20 && stack::SCRATCH < stack::RECORDS);
         assert_eq!(FIRST_PERSON_TABLE - FIRST_PERSON_SLOT, 0x004c_62f8);
+    }
+
+    #[test]
+    fn a_level_refuses_only_on_a_view_input_it_uses() {
+        const LEVELS: u32 = 0x1000;
+        let lod = |classification| Lod { classification, levels: LEVELS, count: 2 };
+        // The first level from 100 pixels, the second from none.
+        let word = |at: u32| Ok::<_, MemFault>(if at == LEVELS + 6 { 100.0 } else { 0.0 });
+        let unread = LodScales::default();
+        assert_eq!(lod(5).level(&unread, word, 1.0), Ok(0));
+        // Each bias reads its own scale; 7, `lowest`, the eighth word.
+        for bias in [0, 1, 2, 3, 4, 6, 7] {
+            let view = LodScales::read(|_| Some(0), |at| (at == LOD_SCALES + bias * 4).then_some(20.0));
+            assert_eq!(lod(bias).level(&view, word, 5.0), Ok(0), "bias {bias}");
+            assert_eq!(lod(bias).level(&view, word, 1.0), Ok(1), "bias {bias}");
+            let other = (bias + 1) % 8;
+            let other = if other == 5 { 6 } else { other };
+            assert_eq!(lod(other).level(&view, word, 5.0), Err(Refusal::Memory), "bias {bias}");
+        }
+        let view = |double, two| LodScales { double, two, scales: [Some(20.0); 8] };
+        assert_eq!(lod(7).level(&view(None, Some(2.0)), word, 5.0), Err(Refusal::Memory));
+        assert_eq!(lod(7).level(&view(Some(1), None), word, 5.0), Err(Refusal::Memory));
+        assert_eq!(lod(7).level(&view(Some(1), Some(10.0)), word, 1.0), Ok(0));
     }
 }
