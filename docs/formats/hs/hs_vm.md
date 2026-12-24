@@ -45,7 +45,9 @@ empty string (`0x00470010`), as `0xffff` or as `-1`, by width.
 Strings are pointers. `=` on strings compares the pointers, not the text. The
 VM encodes a script string as its offset in the string blob, which is the
 offset the load fixup at `0x002a0a28` adds to the blob base. It encodes engine
-text as a host-table index with bit 31 set. That fixup rewrites the data word
+text as a host-table index with bit 31 set.
+
+That fixup rewrites the data word
 of **every** node of type 9, whatever its flags. A string-typed call or
 global atom would be corrupted, so the VM faults on one (`StringFixup`).
 No disc map contains one.
@@ -136,7 +138,9 @@ New map (`0x002090a0`): delete all threads, then enable the scheduler. Then,
 on one category-1 thread, evaluate each scenario global's initialiser in table
 order straight into its cell (EBX = cell, `0x00209191`). A call initialiser
 runs to completion synchronously (`0x002091a5`). Object-list globals take a
-reference, and each global then goes through write-back. Then delete that
+reference, and each global then goes through write-back.
+
+Then delete that
 thread and create a category-0 thread for each startup, dormant and continuous
 script, in script-table order. Static (3) and stub (4) scripts get no thread.
 Command scripts (5) are not created here.
@@ -144,7 +148,9 @@ Command scripts (5) are not created here.
 `hs_thread_execute` (`0x00209850`) first sets wake to 0. If only the root
 frame is left, it evaluates the script root again. Then it loops while a frame
 is above the root. It breaks when wake < 0, when the scheduler is disabled, or
-when the game-globals byte `+0x1120` is set and `now < wake`. It clears the
+when the game-globals byte `+0x1120` is set and `now < wake`.
+
+It clears the
 first-entry flag and dispatches the top frame: builtins through descriptor
 `+4` (`0x004744e0`), script calls through `0x00209bf0`. When the root is
 reached again:
@@ -222,7 +228,9 @@ the engine). The LCG is `seed * 0x19660d + 0x3c6ef35f`.
 Wake (`0x00209c80`) leaves finished threads alone and sets wake to 0. If a
 saved state exists, it restores that and stops. Otherwise, if the top frame's
 node has opcode `0x15`, it pops that frame; if the frame below has it, it
-pops two and clears first entry. The test reads node `+2` whatever the node's
+pops two and clears first entry.
+
+The test reads node `+2` whatever the node's
 kind, so a script-call frame for script index 21 matches too. The VM keeps
 that.
 
@@ -320,6 +328,7 @@ new-map initialiser `0x002090a0`, so the guest never creates a thread:
 | Machine snapshot | The VM's `VmState` is a snapshot section; a load rebuilds the VM on the restored map's tables. |
 | Checkpoint save | After each script step the VM's encoded state is the world's `hs` extension record (`sim_world::ext::HS`, `engine::hs_runtime::on_state`). `sim_bridge::sim_ext` copies the records into the slot the guest writes, `World::save` and film keyframes carry the record, and `lockstep::hash_sim` folds it into the arena hash. |
 | Checkpoint revert | The extension records of the reverted slot come back, then the VM is rebuilt from the `hs` record on the restored map's tables (`game::hs_runtime`, after `sim-ext`'s observer). The guest's own pools hold the mirror the checkpoint copied. |
+| [Paired campaign checkpoint](../../runtime/checkpoints.md#paired-campaign-checkpoints) | On a complete full restore the campaign hook checks the loaded arena against the supplied records, then imports the saved VM on the loaded map's tables. A standalone native save has no `hs` record. |
 
 The VM's world queries run inside one `Cx::write` segment over guest memory
 (`hs_runtime::GuestEngine`): game time, tick rate, the `+0x1120` gate,
@@ -360,7 +369,9 @@ pass, no mirror, no guest call. A body that needs the object delete
 adapter parks the pass, `hs_runtime::finish` runs `sim_objects::object_delete`
 over the segment's `Cx`, then runs the body again until it ends. Such a body
 is a loop whose passes repeat idempotently up to the delete
-(`cinematic_start`'s sweep). A miss on a hooked or rebound evaluator
+(`cinematic_start`'s sweep).
+
+A miss on a hooked or rebound evaluator
 (`builtins::runs_in_guest`: the list under the ported table, and any
 evaluator outside `0x0029ed00..0x002ae000`) parks and runs it in the guest.
 Any other miss is a named gap (`builtins::gap`, `logging::gap!`): it logs
@@ -592,6 +603,7 @@ sets the effect flag (`0xb58c0`). The eight device setters (`device_set_power`,
 `0x107590`, `0x1075e0`, `0x107630`, `0x108600`, `0x108670`) and the per-device
 trigger `0x107980` of `device_group_set`, `device_set_position` and
 `device_set_power` are Rust (docs/engine/sim-objects/devices.md, slice 2).
+
 A group walk that reaches a trigger of an effect or a sound makes guest
 calls (`0x176780`, `0x189060`), so the leaf records the rest of the walk
 (`engine::hs_runtime::device_steps`) and stops the body like the custom
@@ -617,7 +629,9 @@ collector `0x2116f0`, the compatibility test `0xc8200`, the unit action request
 run between segments like the object delete: the leaf records an `Animation`
 (`animation::request`) and stops the body, `builtins::run` answers
 `Outcome::Animate`, and the driver (`finish`, `animate_and_resume`) runs the
-async kernel and resumes the pass with its value. The channel set `0x1c6470`
+async kernel and resumes the pass with its value.
+
+The channel set `0x1c6470`
 and the rest of the `sim_anim` manager stay the one port each: the kernel
 calls `0x1cb0d0`, `0x1cb490`, `0x1ccae0`, `0x1daea0`, `0x1dd0b0`, `0x1c63f0`
 as guest calls. The other callees (`0x10f1e0`, `0x10f260`, `0x10f430`,
@@ -763,7 +777,9 @@ into two copies of the guest after the string fixup. One runs the lifted
 and `engine::hs_update::run` themselves, with each parked evaluator running
 lifted. It compares threads, globals (string cells by offset), dispatch and
 builtin counts, and the mirrored record words after initialisation and
-each tick. Both guests hold an empty world: valid object, AI actor, squad,
+each tick.
+
+Both guests hold an empty world: valid object, AI actor, squad,
 squad-group and link pools and an object-name table with
 nothing placed (`hs_differential.rs`, `POOLS`); the scenario pointer
 `0x004e0350` stays the scenario's own. An evaluator that reaches
@@ -806,8 +822,9 @@ The synthetic guest differential in
 owner's lifted map initialiser and five updates on invented tables. Its
 Rust arm receives the same ticks and engine query answers. It compares
 salted thread slots, frame depth, wake state, globals, dispatch counts and
-the ordered engine calls after initialisation and each tick. The
-individual boundary tests exercise sparse slots, nested calls and external
+the ordered engine calls after initialisation and each tick.
+
+The individual boundary tests exercise sparse slots, nested calls and external
 global widths. The fixture data is independent of the executable used
 for the lifted instructions.
 

@@ -274,6 +274,7 @@ fn fill(m: &mut dyn GuestMemory, list: u32, rows: &[u16]) -> Result<(), MemFault
 }
 
 pub fn hooks(b: &mut Builder, state: &Arc<State>) {
+    crate::campaigns::checkpoint::hooks(b, state);
     let s = Arc::clone(state);
     b.raw().after(
         &points::CAMPAIGN_OPTIONS_LIST,

@@ -218,7 +218,10 @@ registered in every run by `crates/extensions/game/src/registration.rs`),
   were any. A whole game loaded from a file at `0x124380` has no extension
   records. The observer at `0x199540` clears live records and both slot
   copies only after a complete arena read. A rejected header or short
-  read leaves the records in place.
+  read leaves the records in place. For a
+  [paired campaign checkpoint](../runtime/checkpoints.md#paired-campaign-checkpoints),
+  the campaign observer then checks the loaded arena and rebuilds the
+  script VM before publishing the supplied records.
 - **Snapshots and films.** `sim_world::ext::store::ExtStore` is the
   world's `kind::EXT` store: its section holds the live records and both
   slot copies, and is empty when all three are. `World::save`,
@@ -231,8 +234,9 @@ registered in every run by `crates/extensions/game/src/registration.rs`),
   is none. So `HASH` chunks, `impl.sim.arena-hash` and `h2 sim diff` see
   it. The per-block hashes of `h2 sim diff` cover the arena only, so a
   difference in extension state alone shows in the whole hash.
-- **Not covered.** A full restore from a save file loses the records
-  (campaign save-and-quit). The blob is one per process
+- **Not covered.** A standalone native save file (campaign save-and-quit)
+  carries no records.
+  The blob is one per process
   (`sim_world::ext::global`), and nothing clears it between matches; each owner
   sets or removes its record when its game starts.
 

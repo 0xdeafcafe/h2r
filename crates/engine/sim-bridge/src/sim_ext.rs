@@ -61,10 +61,11 @@ pub fn on_full_restore(state: &mut State) -> usize {
     state.full_restore()
 }
 
-// 124455 reads the arena. At the next call (12445a), AL is still the
-// read's success byte. The twenty callbacks can overwrite it before
-// 124380 returns. Header failures never reach this call.
-fn loaded_arena(mem: &dyn GuestMemory, esp: u32, eax: u32) -> bool {
+/// At GAME_STATE_FINISH_CALLBACKS, whether the full restore read the arena.
+/// 124455 reads the arena. At the next call (12445a), AL is still the
+/// read's success byte. The twenty callbacks can overwrite it before
+/// 124380 returns. Header failures never reach this call.
+pub fn loaded_arena(mem: &dyn GuestMemory, esp: u32, eax: u32) -> bool {
     eax as u8 == 1 && mem.u32(esp).ok() == Some(0x0012_445f)
 }
 

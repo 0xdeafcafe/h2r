@@ -86,6 +86,57 @@ identifies the full restore path. AL still holds the read result from
 `0x124640`. The callbacks can change it before `0x124380` returns.
 Header rejections, short reads and ordinary reverts skip this reset.
 
+### Paired campaign checkpoints
+
+The campaign hooks in
+`crates/extensions/game-core/src/campaigns/checkpoint.rs` can capture and
+restore an additional record payload. The native file stays byte-for-byte
+unchanged. Without a request the hooks neither copy nor hash the arena.
+
+1. A campaign controller calls
+   `state.selection.checkpoints.capture_next()` before an eligible save.
+   This leaves save timing and safety checks to the game. The `sim-ext`
+   observer at `GAME_STATE_SAVE` copies the live records to the next slot.
+   After the game selects that slot, the campaign observer runs at
+   `GAME_STATE_WRITE_SLOT` (`0x2151f0`, return address `0x123e81`), before
+   staging or disk I/O. It checks AX against the slot index and compares
+   the slot's `hs` record with the live VM. It copies the writer's exact
+   `0x3fe000` bytes from the source and length at `0x5020dc` and `0x5020e0`.
+2. The ticket returns `Captured { slot, arena, records }`. The controller
+   owns persistence of the pair. Capture confirms the image at the writer,
+   independent of the eventual disk result. The slot number alone cannot
+   identify an image because the game reuses both slots.
+3. With a compatible map build, sandbox, difficulty and player roster, the
+   controller calls `supply_full_restore(&arena, &records)` before starting
+   the native load. This validates both inputs and decodes the saved VM.
+   The controller supplies the same arena to the native load. The request
+   itself neither opens a file nor starts a level.
+4. After the complete read and the `sim-ext` reset, the campaign hook checks
+   the loaded arena against the supplied hash. On a match it rebuilds the
+   VM from the loaded map's tables and publishes the saved records only if
+   the VM import succeeds. Both old slot copies stay empty.
+
+A failed read, a different arena or a failed VM import completes the ticket
+with an error. In the latter two cases the native read has already happened.
+The controller must treat that launch as failed.
+
+Keep the ticket until `ticket.result()` returns `Some(Ok(_))` or
+`Some(Err(_))`. Dropping it cancels an unclaimed request. A pending
+request excludes another request and blocks machine snapshots. A full
+restore interrupts an outstanding capture.
+
+The record payload is `H2SX`, one version byte (`1`), a 32-byte digest and
+the canonical `SEXT` bytes. The digest is
+`SHA256(header || SHA256(arena) || SEXT)`, including the version in the
+header. The inner container retains its CRC, type versions and size limits.
+These checks detect corrupt or mismatched pairs without authenticating
+the source or establishing content compatibility.
+
+A pair carries the game-state block and the extension records only. Under
+`H2_AI_POOLS=wide` the AI arrays outside the block are not in it: the same
+named gap as any full restore ([AI arrays outside the
+block](#ai-arrays-outside-the-block)).
+
 ## AI arrays outside the block
 
 Under `H2_AI_POOLS=wide`, AI arrays past the block's room live outside it.

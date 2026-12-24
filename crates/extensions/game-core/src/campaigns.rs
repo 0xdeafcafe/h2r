@@ -27,6 +27,7 @@
 //! The picker always includes Halo 2. Its level lists need no extension
 //! until the store supplies a campaign mission.
 
+pub mod checkpoint;
 pub mod legacy_checkpoint;
 mod run;
 pub use run::SavedRun;
@@ -569,6 +570,8 @@ pub struct Selection {
     /// campaign's first level's picture (`bitm` datum) in the loaded map.
     seen: Mutex<Seen>,
     runs: Mutex<run::Runs>,
+    /// A requested checkpoint capture or a paired full restore.
+    pub checkpoints: checkpoint::Checkpoints,
     /// Most recent picker press on this visit and its observed screen request.
     pub pick: Mutex<Option<Pick>>,
 }
@@ -603,6 +606,7 @@ impl Default for Selection {
             building: AtomicBool::new(false),
             seen: Mutex::new(Seen::default()),
             runs: Mutex::default(),
+            checkpoints: checkpoint::Checkpoints::default(),
             pick: Mutex::new(None),
         }
     }
@@ -631,9 +635,11 @@ impl Selection {
     pub fn building(&self) -> bool {
         self.building.load(Ordering::SeqCst)
     }
-    /// Prevent a snapshot between the before and after constructor hooks.
+    /// A snapshot cannot carry an in-progress list build or checkpoint ticket.
     pub fn snapshot_live(&self) -> Option<String> {
-        self.building().then(|| "the level select is being built".into())
+        self.building()
+            .then(|| "the level select is being built".into())
+            .or_else(|| self.checkpoints.pending().then(|| "a campaign checkpoint request is pending".into()))
     }
 }
 

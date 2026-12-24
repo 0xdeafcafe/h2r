@@ -2739,6 +2739,9 @@ points! { ALL;
     /// Save the game state (checkpoint): the save callbacks, then the
     /// writer `0x2151f0`.
     GAME_STATE_SAVE @ 0x0012_3e20: [opaque], Optional; "docs/runtime/checkpoints.md";
+    /// The checkpoint writer, after the four save callbacks. AX holds
+    /// the destination slot and the source arena has yet to be copied.
+    GAME_STATE_WRITE_SLOT @ 0x0021_51f0: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Revert the game state to a saved slot.
     GAME_STATE_REVERT @ 0x0012_3f60: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Restore the whole game state from a saved image (header checked).
