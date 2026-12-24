@@ -179,7 +179,7 @@ pub fn at_boot(
     }
     #[cfg(not(feature = "services"))]
     {
-        let _ = (halo2, store);
+        let _ = (data, halo2, store);
         None
     }
 }
