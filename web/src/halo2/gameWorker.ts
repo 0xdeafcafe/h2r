@@ -502,7 +502,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     post({ kind: "notice", text: "Halo 1: this visit keeps nothing between visits (the runtime has no kept data root); everything is converted again next time" });
   }
   // The other games' imports, before the boot and each its own step on the
-  // CD player, map by map (docs/apps/web-runtime/web-content.md, "Imports").
+  // CD player, map by map (docs/apps/web-runtime/web-content.md, "The import steps").
   if (m.h2rt_import) {
     const plan = importPlan({ halo1: !!extras?.halo1 || loose.length > 0, halo3: !!extras?.halo3 });
     for (const s of plan) post({ kind: "import", ...s });

@@ -5,7 +5,7 @@
 // snapshot of its signals) and the clock, and it gives back the view
 // (xdash/cdPlayer.ts `CdView`). The words and the weights are the owner's
 // (boot-design-2, owner's answers 6 and 7). The other games' imports
-// (docs/apps/web-runtime/web-content.md, "Imports") are steps of their own
+// (docs/apps/web-runtime/web-content.md, "The import steps") are steps of their own
 // between the build and the start, each map by map.
 
 import type { CdView } from "../xdash/cdPlayer";
