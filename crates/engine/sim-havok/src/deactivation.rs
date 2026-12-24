@@ -183,14 +183,6 @@ fn byte(j: &Journal, at: u32) -> Result<u8, Fallback> {
     j.byte(at).ok_or(Fallback::Memory)
 }
 
-/// Store one byte: the word around it, with that byte replaced.
-pub fn put_byte(j: &mut Journal, at: u32, value: u8) -> Option<()> {
-    let aligned = at & !3;
-    let shift = 8 * (at & 3);
-    let old = j.get(aligned)?;
-    j.put(aligned, (old & !(0xff << shift)) | u32::from(value) << shift)
-}
-
 /// The whole entry for `island` and the step `{dt, 1/dt}` at `step`. The
 /// out byte is stored at `out` when given; the integrate phase's model
 /// passes none, since the byte lands in its own dead frame. Returns the
@@ -224,7 +216,7 @@ pub fn test(j: &mut Journal, island: u32, out: Option<u32>, step: u32, fpu: Fpu)
             // 0x00316bc6: deactivate on the sixth pass in a row.
             let counter = byte(j, at(ISLAND_COUNTER))? as i8;
             let (next, out) = if counter < COUNTER_LIMIT { (counter.wrapping_add(1), false) } else { (0, true) };
-            put_byte(j, at(ISLAND_COUNTER), next as u8).ok_or(Fallback::Memory)?;
+            j.put_byte(at(ISLAND_COUNTER), next as u8).ok_or(Fallback::Memory)?;
             out
         } else {
             false
@@ -237,7 +229,7 @@ pub fn test(j: &mut Journal, island: u32, out: Option<u32>, step: u32, fpu: Fpu)
         false
     };
     if let Some(out) = out {
-        put_byte(j, out, u8::from(deactivate)).ok_or(Fallback::Memory)?;
+        j.put_byte(out, u8::from(deactivate)).ok_or(Fallback::Memory)?;
     }
     Ok(deactivate)
 }
@@ -475,7 +467,7 @@ mod tests {
         let h = heap(0, 0.9, 0.0);
         for (counter, deactivates, next) in [(0u8, false, 1u8), (4, false, 5), (5, true, 0)] {
             let mut j = Journal::new(&h);
-            put_byte(&mut j, ISLAND + ISLAND_COUNTER, counter).unwrap();
+            j.put_byte(ISLAND + ISLAND_COUNTER, counter).unwrap();
             assert_eq!(test(&mut j, ISLAND, Some(OUT), STEP, FPU), Ok(deactivates));
             assert_eq!(j.byte(ISLAND + ISLAND_COUNTER), Some(next));
             assert_eq!(j.byte(OUT), Some(u8::from(deactivates)));
@@ -561,7 +553,7 @@ mod tests {
         for (counter, deactivates, next) in [(0u8, false, 1u8), (5, true, 0)] {
             h.0.insert(ISLAND + ISLAND_TIMER_A, f(0.9));
             let mut j = Journal::new(&h);
-            put_byte(&mut j, ISLAND + ISLAND_COUNTER, counter).unwrap();
+            j.put_byte(ISLAND + ISLAND_COUNTER, counter).unwrap();
             assert_eq!(test(&mut j, ISLAND, Some(OUT), STEP, FPU), Ok(deactivates));
             assert_eq!(j.byte(ISLAND + ISLAND_COUNTER), Some(next));
         }

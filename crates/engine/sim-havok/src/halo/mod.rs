@@ -107,10 +107,7 @@ pub(crate) fn byte(j: &Journal, at: u32) -> Result<u8, Fallback> {
 
 /// A byte store: the word's other bytes kept.
 pub(crate) fn put_byte(j: &mut Journal, at: u32, v: u8) -> Result<(), Fallback> {
-    let base = at & !3;
-    let shift = 8 * (at & 3);
-    let old = word(j, base)?;
-    put_word(j, base, (old & !(0xff << shift)) | (u32::from(v) << shift))
+    j.put_byte(at, v).ok_or(Fallback::Memory)
 }
 
 /// A `movaps` load: 16-byte aligned.

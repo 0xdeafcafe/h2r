@@ -2,17 +2,9 @@
 //! set when the array does not own its data (docs/engine/sim-havok/havok-runtime.md).
 //! `grow` is `0x002d91d0` (cdecl: header, element size).
 
-use crate::layout::{ARRAY_CAPACITY, ARRAY_COUNT, ARRAY_DATA, ARRAY_NOT_OWNED, MEMORY_SYSTEM};
+use crate::layout::{ARRAY_CAPACITY, ARRAY_COUNT, ARRAY_DATA, ARRAY_NOT_OWNED};
 use crate::mem::{Journal, System};
 use crate::view::{Fault, GuestRead};
-
-/// The memory system's dispatcher slots `0x002d9160` and `0x002d91d0` call
-/// (allocate with class `0x12`, free), and the bodies the allocator model
-/// transcribes (`mem::System`).
-const ALLOCATE_SLOT: u32 = 0x10;
-const ALLOCATE: u32 = 0x0014_72c0;
-const FREE_SLOT: u32 = 0x14;
-const FREE: u32 = 0x0014_7320;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
@@ -97,7 +89,7 @@ fn copy(j: &mut Journal, from: u32, to: u32, bytes: u32) -> Option<()> {
     }
     for i in 4 * words..bytes {
         let b = j.byte(from.wrapping_add(i))?;
-        crate::deactivation::put_byte(j, to.wrapping_add(i), b)?;
+        j.put_byte(to.wrapping_add(i), b)?;
     }
     Some(())
 }
@@ -107,12 +99,7 @@ fn copy(j: &mut Journal, from: u32, to: u32, bytes: u32) -> Option<()> {
 /// capacity. `None` off the allocator model: the memory system's
 /// dispatcher is not the one transcribed, or the pool has no room.
 fn apply(j: &mut Journal, array: u32, h: Header, grow: Grow) -> Option<u32> {
-    let system = j.get(MEMORY_SYSTEM)?;
-    let table = j.get(system)?;
-    if j.get(table.wrapping_add(ALLOCATE_SLOT))? != ALLOCATE || j.get(table.wrapping_add(FREE_SLOT))? != FREE {
-        return None;
-    }
-    let pools = System::read(j)?;
+    let pools = System::read_dispatched(j)?;
     let block = pools.allocate(j, grow.allocate)?;
     if block == 0 {
         return None;

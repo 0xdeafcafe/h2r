@@ -17,6 +17,7 @@ use crate::island_integrate;
 use crate::island_ops;
 use crate::jacobian::{Fpu, Fx};
 use crate::mem::Journal;
+use crate::penetration::{MONITOR_END, MONITOR_HEAD};
 use crate::solver::{finite, load};
 use std::sync::atomic::{AtomicU64, Ordering};
 use x87::{F80, Mode};
@@ -154,7 +155,7 @@ fn put(j: &mut Journal, at: u32, v: u32) -> Result<(), Fallback> {
 }
 
 fn put_byte(j: &mut Journal, at: u32, v: u8) -> Result<(), Fallback> {
-    deactivation::put_byte(j, at, v).ok_or(Fallback::Memory)
+    j.put_byte(at, v).ok_or(Fallback::Memory)
 }
 
 fn x87_word(j: &Journal, at: u32) -> Result<u32, Fallback> {
@@ -169,6 +170,11 @@ fn fild(j: &Journal, at: u32) -> Result<F80, Fallback> {
 /// The whole entry for `world` and the step at `step`.
 pub fn phase(j: &mut Journal, world: u32, step: u32, fpu: Fpu) -> Result<Outcome, Fallback> {
     use Fallback::*;
+    // 0x0030fef0: a live stream gets a timestamp and advances by 12 bytes
+    // before the step copy. The phase model does not emit timer records.
+    if word(j, MONITOR_HEAD)? < word(j, MONITOR_END)? {
+        return Err(Monitor);
+    }
     if !fpu.masked() {
         return Err(Float);
     }
@@ -310,6 +316,21 @@ mod tests {
         assert_eq!(j.get(WORLD + WORLD_SCALED_RATE_COPY), Some(120.0f32.to_bits()));
         assert_eq!(j.get(WORLD + WORLD_RATE_TERM), Some(120.0f32.to_bits()));
         assert_eq!(j.byte(WORLD + WORLD_LOCK), Some(0));
+    }
+
+    #[test]
+    fn a_live_monitor_declines_before_the_step_copy() {
+        let mut h = world();
+        h.0.insert(MONITOR_END, 0x8000_0000);
+        h.0.insert(MONITOR_HEAD, 0x7fff_fff4);
+        let mut j = Journal::new(&h);
+        assert_eq!(phase(&mut j, WORLD, STEP, FPU), Err(Fallback::Monitor));
+        assert!(j.finish().is_empty());
+
+        for head in [0x8000_0000, 0x8000_000c] {
+            h.0.insert(MONITOR_HEAD, head);
+            assert_eq!(phase(&mut Journal::new(&h), WORLD, STEP, FPU), Ok(Outcome::default()));
+        }
     }
 
     #[test]

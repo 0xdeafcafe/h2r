@@ -94,7 +94,8 @@ impl Prediction {
 /// The float environment, the return address and the call's arguments at
 /// its entry, or the reason it declines.
 fn entry(cpu: &CpuAbi, g: &Guest) -> Result<(Args, Fpu), Fallback> {
-    if !det::x87_env(cpu.x87.control, cpu.x87.status, cpu.x87.tag, 8) {
+    // Both commit::point and commit::seed use the guest's x87 rounding mode.
+    if !det::x87_soft_env(cpu.x87.control, cpu.x87.status, cpu.x87.tag, 8) {
         return Err(Fallback::Float);
     }
     g.u32(cpu.esp).map_err(|_| Fallback::Memory)?;

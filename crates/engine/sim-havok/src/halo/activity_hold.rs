@@ -338,14 +338,16 @@ pub struct Match {
     /// The eleven stack arguments, first pushed last: the request's `+4`;
     /// the entry's `+0x2c` and `+0x2e` (16 bits each); the request's `+0x0c`
     /// and `+0x18` (16 bits each); the entry's `+0x0d` (signed byte) and
-    /// `+0x0e` (byte); the request's `+0x34` (only its low byte is tested)
-    /// and `+0x38` (byte); the entry's `+0x9c` and the request's `+0x3a`
+    /// request's `+0x34` (full word); the entry's `+0x0e` and request's
+    /// `+0x38` (bytes); the entry's `+0x9c` and the request's `+0x3a`
     /// (signed 16 bits).
     pub args: [u32; 11],
 }
 
 /// `0x00227640`, `ret 0x2c`: `al` is 1 when the request names this hold.
-/// Pure on its arguments.
+/// When both flag bytes are set, only the unordered pair matters. When
+/// both are clear, the components, key and sign-extended entry byte must
+/// also match, the latter against the entire request word at `+0x34`.
 pub fn matches(m: &Match) -> bool {
     let a = &m.args;
     let (al, bl) = (a[8] as u8, a[7] as u8);
@@ -385,8 +387,8 @@ pub fn hold_matches(j: &Journal, fpu: Fpu, req: u32, entry: u32, flag: u8) -> Re
             u32::from(half(j, at(req, 0x0c))?),
             u32::from(half(j, at(req, 0x18))?),
             sext8(byte(j, at(entry, 0x0d))?),
-            u32::from(byte(j, at(entry, 0x0e))?),
             word(j, at(req, 0x34))?,
+            u32::from(byte(j, at(entry, 0x0e))?),
             u32::from(byte(j, at(req, 0x38))?),
             sext16(half(j, at(entry, 0x9c))?),
             sext16(half(j, at(req, 0x3a))?),
@@ -1209,6 +1211,32 @@ mod tests {
         assert!(!matches(&m), "the kind the entry lacks");
         m.args[8] = 1;
         assert!(matches(&m), "both kinds: the pair test alone");
+    }
+
+    #[test]
+    fn hold_match_compares_the_signed_byte_to_the_full_word_only_with_both_flags_clear() {
+        let (req, entry) = (0x1000, 0x2000);
+        let m = mem(&[
+            (req + 4, u32::MAX),
+            (req + 0x0c, 1),
+            (req + 0x10, u32::MAX),
+            (req + 0x18, 2),
+            (req + 0x34, u32::MAX),
+            (req + 0x38, 0),
+            (entry + 0x0c, 0x0000_ff00),
+            (entry + 0x24, u32::MAX),
+            (entry + 0x28, u32::MAX),
+            (entry + 0x2c, 0x0002_0001),
+            (entry + 0x9c, 0),
+        ]);
+        let mut j = Journal::new(&m);
+        assert_eq!(hold_matches(&j, MASKED, req, entry, 0), Ok(true));
+        put_word(&mut j, req + 0x34, 0xff).unwrap();
+        assert_eq!(hold_matches(&j, MASKED, req, entry, 0), Ok(false));
+        put_byte(&mut j, req + 0x38, 1).unwrap();
+        assert_eq!(hold_matches(&j, MASKED, req, entry, 0), Ok(false));
+        put_byte(&mut j, entry + 0x0e, 1).unwrap();
+        assert_eq!(hold_matches(&j, MASKED, req, entry, 0), Ok(true));
     }
 
     #[test]

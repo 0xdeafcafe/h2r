@@ -49,6 +49,7 @@
 //! model.
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_havok::mem::{ALLOC_SLOT, FREE_SLOT};
 
 /// The entry.
 pub const ENTRY: u32 = 0x001c_2910;
@@ -57,9 +58,7 @@ const SECTION: u32 = 0x0045_58f0;
 
 /// Halo's allocator object `[0x480118]`: slot 4 (`+0x10`) allocates
 /// (`size`, `tag`, callee pops), slot 5 (`+0x14`) frees (`ptr`, `size`, `tag`).
-const ALLOCATOR: u32 = 0x0048_0118;
-const ALLOC_SLOT: u32 = 0x10;
-const FREE_SLOT: u32 = 0x14;
+const ALLOCATOR: u32 = sim_havok::layout::MEMORY_SYSTEM;
 /// The active BSP's collision header pointer: `+0x1e4` the wrapper's count,
 /// `+0x204` and `+0x208` the level shape's.
 const BSP: u32 = 0x004e_0348;

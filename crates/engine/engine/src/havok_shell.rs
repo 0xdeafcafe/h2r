@@ -84,6 +84,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 use sim_havok::deactivation;
 use sim_havok::island_integrate;
 use sim_havok::island_solve;
+use sim_havok::layout as l;
 use sim_havok::motion_solve::{self, FreeClass};
 
 use std::collections::VecDeque;
@@ -2521,8 +2522,8 @@ const ISLAND_MARK: Mark = Mark { subject: 0x0055_e508, used: 0x0055_e504 };
 const PENDING_MARK: Mark = Mark { subject: 0x0055_e50c, used: 0x0055_e500 };
 /// The flag a changed use sets, with the subject's byte `+0xae`.
 const OVERFLOW_FLAG: u32 = 0x0055_e4fc;
-/// The two pools `0x147090` sums.
-const OVERFLOW_POOLS: [u32; 2] = [0x0047_989c, 0x0047_98a0];
+/// The two pools `0x147090` (`havok_get_overflow_memory_usage`) sums: the borrowed block's and the overflow object's.
+const OVERFLOW_POOLS: [u32; 2] = [l::BORROWED_POOL, l::OVERFLOW_POOL];
 
 /// `0x147090`: the sum, over both pools, of the words at `base + bytes - 4 - 8 * k` for `k` below
 /// the pool's count (a missing pool, or a count that is not positive, adds 0).
@@ -2533,12 +2534,12 @@ fn overflow_used(m: &dyn GuestMemory) -> Result<u32, MemFault> {
         if pool == 0 {
             continue;
         }
-        let count = m.u32(pool.wrapping_add(0x20))? as i32;
+        let count = m.u32(pool.wrapping_add(l::DIR_COUNT))? as i32;
         if count <= 0 {
             continue;
         }
-        let base = m.u32(pool.wrapping_add(0x18))?;
-        let bytes = m.u32(pool.wrapping_add(0x1c))?;
+        let base = m.u32(pool.wrapping_add(l::DIR_BASE))?;
+        let bytes = m.u32(pool.wrapping_add(l::DIR_BYTES))?;
         let mut at = bytes.wrapping_add(base).wrapping_sub(4);
         for _ in 0..count {
             sum = sum.wrapping_add(m.u32(at)?);
@@ -2978,7 +2979,7 @@ mod tests {
         let mut g = guest(WORLD_OBJECT);
         let (pool, subject) = (0x0060_1000, 0x0060_2000);
         // Pool 0: base 0x601100, 0x40 bytes, two entries (the words at +0x3c and +0x34), 3 and 4.
-        g.put_u32(0x0047_989c, pool).put_u32(pool + 0x18, pool + 0x100).put_u32(pool + 0x1c, 0x40).put_u32(pool + 0x20, 2);
+        g.put_u32(l::BORROWED_POOL, pool).put_u32(pool + 0x18, pool + 0x100).put_u32(pool + 0x1c, 0x40).put_u32(pool + 0x20, 2);
         g.put_u32(pool + 0x100 + 0x3c, 3).put_u32(pool + 0x100 + 0x34, 4).put_u32(pool + 0x100 + 0x2c, 100);
         assert_eq!(overflow_used(&g).unwrap(), 7);
         overflow_open(&mut g, PENDING_MARK, subject).unwrap();
@@ -3013,7 +3014,7 @@ mod tests {
         // Empty islands: the passes still read the world's input source, the LIFO
         // object (plenty of room) and the broadphase's table, slot 5 (`+0x14`).
         let (lifo, broadphase, bp_table) = (0x0048_0200, 0x0060_6800, 0x0060_6840);
-        g.put_u32(0x0048_0118, lifo).put_u32(lifo + 0xc, 0x1000).put_u32(lifo + 8, 0x0049_0000);
+        g.put_u32(l::MEMORY_SYSTEM, lifo).put_u32(lifo + 0xc, 0x1000).put_u32(lifo + 8, 0x0049_0000);
         g.put_u32(other + 0xcc, input).put_u32(broadphase, bp_table).put_u32(bp_table + 0x14, 0x0070_0050);
         g.put_u32(w + W_ISLAND_COUNT, 2).put_u32(w + W_PENDING, 3).put_u32(w + W_ISLAND_LISTENERS, 1);
         g.put_u32(w + W_BROADPHASE, broadphase);
@@ -3097,7 +3098,7 @@ mod tests {
         // One empty island whose collide runs its passes over the plain pair pass.
         let (lifo, broadphase, bp_table) = (0x0048_0200, w + 0x900, w + 0x940);
         g.put_u32(a + W_ISLAND_WORLD, w);
-        g.put_u32(0x0048_0118, lifo).put_u32(lifo + 0xc, 0x1000).put_u32(lifo + 8, 0x0049_0000);
+        g.put_u32(l::MEMORY_SYSTEM, lifo).put_u32(lifo + 0xc, 0x1000).put_u32(lifo + 8, 0x0049_0000);
         g.put_u32(broadphase, bp_table).put_u32(bp_table + 0x14, 0x0070_0050).put_u32(w + W_BROADPHASE, broadphase);
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
         // The island to deactivate first: item `it`, island `d` (active, index 0, one entity `e`).
@@ -3312,8 +3313,7 @@ mod tests {
     /// storage lies in no pool's range, so its free stays the guest's call (the overflow pool's).
     #[test]
     fn a_merges_storage_comes_from_the_pool_in_rust_and_a_foreign_free_stays_a_call() {
-        use sim_havok::layout as l;
-        use sim_havok::mem::{DISPATCH_ALLOCATE, DISPATCH_FREE};
+        use sim_havok::mem::{self, DISPATCH_ALLOCATE, DISPATCH_FREE};
         let mut g = guest(WORLD_OBJECT);
         let MergeIslands { a, b, objects, a_ents, a_cons, a_recs, .. } = merge_islands(&mut g);
         let pool = 0x0064_0000;
@@ -3325,7 +3325,7 @@ mod tests {
         g.put_u32(pool, l::DIRECTORY_VTABLE).put_u32(pool + l::DIR_BASE, blocks).put_u32(pool + l::DIR_BYTES, l::DIRECTORY_POOL_BYTES);
         g.put_u32(l::POOL_MODE, 1).put_u32(l::DIRECTORY_POOL, pool);
         let table = LIFO_OBJECT + 0x100;
-        g.put_u32(table + 0x10, DISPATCH_ALLOCATE).put_u32(table + 0x14, DISPATCH_FREE);
+        g.put_u32(table + mem::ALLOC_SLOT, DISPATCH_ALLOCATE).put_u32(table + mem::FREE_SLOT, DISPATCH_FREE);
         let mut shell = merge(a, b);
         let mut calls = Vec::new();
         while let Next::Call(want) = shell.advance(&mut g, 0).unwrap() {

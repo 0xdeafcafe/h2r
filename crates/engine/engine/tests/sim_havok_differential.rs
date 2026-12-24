@@ -452,7 +452,7 @@ fn run_cpu(code: &mut lifted::Original, mem: &mut FlatMemory, eip: u32, fpu: Fpu
 
 /// The first byte where `a` (the lifted run) and `b` (the model) differ,
 /// with the aligned word on each side.
-fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
+pub(super) fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
     assert_eq!(a.bytes.len(), b.bytes.len());
     if a.bytes == b.bytes {
         return None;
@@ -2459,9 +2459,22 @@ fn the_phases_island_bookkeeping_matches_the_lifted_phase() {
     assert!(run.iter().all(|&n| n > 16) && declined < 160, "run by part {run:?}, {declined} declined");
 }
 
-/// FNV-1a over the fixture's RAM: the corpus's per-step digest.
-fn ram_digest(m: &FlatMemory) -> u64 {
-    m.bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+/// Give a contact world the solver inputs that persist across retail steps.
+fn corpus_solver_inputs(m: &mut FlatMemory) {
+    // island() randomises stale offsets, including the level's. Only
+    // listed motions get new offsets at 0x31c2e5. The level must refer
+    // to the zeroed leading accumulator, never the end byte or a body.
+    let entities = m.read_u32(ISLAND + integrate::ISLAND_ENTITY_COUNT).unwrap();
+    word(m, MOTION + 0x200 * entities + island::MOTION_ACCUMULATOR, 0);
+
+    // The world constructor (0x31082c..0x310851) stores 1/iterations
+    // twice. Independent random scales make the builder's iterations/dt
+    // and write-back's scaled dt amplify cached contact terms each step.
+    let iterations = m.read_u32(WORLD + phase::WORLD_ITERATIONS).unwrap();
+    assert!(iterations > 0);
+    let scale = (1.0 / iterations as f32).to_bits();
+    word(m, WORLD + phase::WORLD_SCALE, scale);
+    word(m, INPUT + integrate::INPUT_PAIRS + 0x1c, scale);
 }
 
 /// The Havok corpus (docs/engine/sim-havok/sim-rewrite-havok.md, "9.3 Differential
@@ -2469,21 +2482,27 @@ fn ram_digest(m: &FlatMemory) -> u64 {
 /// integrate phase, once by the lifted phase and once by the model, each
 /// step's writes landing on the state the step before left. A step the
 /// model declines runs lifted on both sides, so the two stay in lockstep
-/// and the decline is counted. The RAM digest must be equal after every
-/// step; history the phase carries (poses, velocities, deactivation
+/// and the decline is counted. The RAM must be equal byte for byte after
+/// every step; history the phase carries (poses, velocities, deactivation
 /// timers and counters, the integrated byte) is what a single step cannot
-/// show. No island deactivates within the run.
+/// show. No island deactivates within the run. Keep all three stress
+/// worlds and also require both contact worlds to solve every step with
+/// the level and iteration scales set as in retail.
 #[test]
 fn the_integrate_phase_corpus_holds_for_600_steps() {
     const STEPS: u32 = 600;
     let Some((image, base)) = ram() else { return };
     let mut code = phase_code(image);
     let (mut modelled, mut declined) = (0u32, 0u32);
-    const WORLDS: u64 = 3;
-    for seed in 0..WORLDS {
+    let worlds = [(0u64, false), (1, false), (2, false), (1, true), (2, true)];
+    let mut first_declines = Vec::new();
+    for (seed, retail_inputs) in worlds {
         let mut r = Rng(0x0060_0000 + seed);
         let mut lifted = base.clone();
         let (islands, _) = phase_world(&mut r, &mut lifted);
+        if retail_inputs {
+            corpus_solver_inputs(&mut lifted);
+        }
         // Both periods outlast the run, so the timers only accumulate: a
         // deactivation would call into the island removal, which the
         // fixture has no world for.
@@ -2491,29 +2510,43 @@ fn the_integrate_phase_corpus_holds_for_600_steps() {
         word(&mut lifted, WORLD + deact::WORLD_PERIOD_B, 1.0e9f32.to_bits());
         let mut model = lifted.clone();
         let fpu = Fpu { mxcsr: 0x1f80 | ((seed % 4) as u32) << 13, control: [0x027f, 0x037f][seed as usize % 2] };
+        let mut reported = false;
         for step in 0..STEPS {
-            let why = format!("seed {seed} ({islands} islands) step {step} {fpu:x?}");
+            let why = format!("seed {seed} ({islands} islands, retail inputs {retail_inputs}) step {step} {fpu:x?}");
             run_phase(&mut code, &mut lifted, fpu, &why);
             let before = model.clone();
             let view = Flat(&before);
             let mut j = Journal::new(&view);
+            let _ = island::take_detail();
             match phase::phase(&mut j, WORLD, STEP_IN, fpu) {
-                Ok(_) => {
+                Ok(out) => {
+                    assert_eq!(out.islands, islands, "{why}");
+                    if retail_inputs {
+                        assert_eq!(out.solved, 1, "{why}: contact solve");
+                    }
                     apply(&mut model, j);
                     modelled += 1;
                 }
-                Err(_) => {
+                Err(reason) => {
+                    if !reported {
+                        let detail = island::take_detail();
+                        let message = format!("{why}: {reason:?}, island solve: {detail}");
+                        assert!(!retail_inputs && seed != 0, "{message}");
+                        eprintln!("{message}");
+                        first_declines.push(message);
+                        reported = true;
+                    }
+                    assert_eq!(reason, PhaseDecline::Island, "{why}");
                     run_phase(&mut code, &mut model, fpu, &why);
                     declined += 1;
                 }
             }
             clear_frame([&mut lifted, &mut model], 4);
-            if ram_digest(&lifted) != ram_digest(&model) {
-                panic!("{why}: digests differ, first different byte {:?}", first_difference(&lifted, &model));
-            }
+            assert_eq!(first_difference(&lifted, &model), None, "{why}: first different byte");
         }
     }
-    assert!(modelled >= WORLDS as u32 * STEPS / 2, "{modelled} steps modelled, {declined} declined");
+    assert!(modelled >= worlds.len() as u32 * STEPS / 2,
+        "{modelled} steps modelled, {declined} declined, first declines: {first_declines:?}");
 }
 
 // ---- the structure polygon builder `0x001edd00` ----------------------------
@@ -2776,12 +2809,17 @@ fn polygons_retail_does_not_define_get_the_empty_shape() {
         let mut mxcsr = 0x1f80;
         match reason {
             Refusal::Fault => word(&mut mem, POLY_BSP + structure::BSP_VERTICES, 0x0f00_0000),
-            // The first edge's next edge is itself, from whichever side.
             Refusal::Ring => {
+                // Leave room for the entire walk below the BSP and away from the stack.
+                call.args.shape = POLY_BSP - (structure::field::VERTICES + 16 * structure::MAX_RING);
+                random_bytes(&mut r, &mut mem, call.args.shape, structure::field::VERTICES);
+                // Retail selects the next half-word by the right surface (0x1edd6c).
+                // Loop the second edge to itself so the walk never returns to the first.
                 let first = mem.read_u32(POLY_RECORD).unwrap() >> 16;
                 let at = POLY_EDGES + 12 * first;
+                let right = (mem.read_u32(at + 8).unwrap() >> 16) as i16 as u32;
                 let next = mem.read_u32(at + 4).unwrap();
-                let second = if next & 0xffff == first { next >> 16 } else { next & 0xffff };
+                let second = if right == call.args.surface { next >> 16 } else { next & 0xffff };
                 word(&mut mem, POLY_EDGES + 12 * second + 4, second | second << 16);
             }
             // A signalling NaN scale under an unmasked invalid.
@@ -2796,7 +2834,7 @@ fn polygons_retail_does_not_define_get_the_empty_shape() {
         poly_stack(&mut mem, &call.args);
         let mut g = guest(&mem);
         let mut cpu = poly_cpu(&call.args, mxcsr);
-        assert!(matches!(polygon_arm::capture(&cpu, &g), Err(why) if why == reason), "{reason:?}");
+        assert_eq!(polygon_arm::capture(&cpu, &g).err(), Some(reason), "{reason:?}");
         let (target, built) = polygon_arm::answer(&mut cpu, &mut g).unwrap();
         assert_eq!((target, built), (EXIT, Err(reason)));
         assert_eq!((cpu.eax, cpu.ecx, cpu.esp, cpu.mxcsr), (call.args.shape, call.args.shape, STACK + 0x18, mxcsr), "{reason:?}");
@@ -2804,8 +2842,8 @@ fn polygons_retail_does_not_define_get_the_empty_shape() {
         let shape = call.args.shape;
         assert!(want.load(shape + 6, &1u16.to_le_bytes()) && want.load(shape + 8, &0u32.to_le_bytes()));
         word(&mut want, shape, structure::EMPTY_VTABLE);
-        let mut got = flat(&g, &base);
-        clear_frame([&mut want, &mut got], 0x14);
+        // The frame case puts the empty shape inside the frame itself.
+        let got = flat(&g, &base);
         assert_eq!(first_difference(&got, &want), None, "{reason:?}: only the empty shape is written");
     }
 }
@@ -5672,9 +5710,10 @@ fn bp_header(r: &mut Rng, m: &mut FlatMemory, header: u32, data: u32, count: u32
 /// move them (one axis in eight inverted), and pair lists and marker
 /// arrays with no, one or two slots to spare. The quantizer maps a float
 /// of `128 * end` to the endpoint `end`. Returns the stack arguments and
-/// whether a box is inverted.
-fn bp_world(r: &mut Rng, m: &mut FlatMemory) -> ([u32; 5], bool) {
-    let others = 2 + r.below(5);
+/// whether a box is inverted. A directed case sends node 1 into phantom
+/// node 2 from either side on X, with a full list of nodes 3 and up.
+fn bp_world(r: &mut Rng, m: &mut FlatMemory, directed: Option<(u32, u32, bool)>) -> ([u32; 5], bool) {
+    let others = 2 + directed.map_or_else(|| r.below(5), |(_, count, _)| count);
     let total = others + 1;
     for (at, v) in [(0x0041_25c0, 8388608.0f32), (0x0041_25d0, 8388607.0), (0x0041_25e0, 0.0)] {
         put_lanes(m, at, [v; 4]);
@@ -5687,8 +5726,18 @@ fn bp_world(r: &mut Rng, m: &mut FlatMemory) -> ([u32; 5], bool) {
     for axis in 0..3 {
         let mut ends = vec![(0u32, 0u32, 0u32), (0x0fff, u32::MAX, 0)];
         for node in 1..total {
-            let lower = 2 * (1 + r.below(28));
-            let upper = lower + 1 + 2 * r.below(10);
+            let (lower, upper) = if let Some((_, _, from_right)) = directed {
+                match (axis, node) {
+                    (0, 1) if from_right => (20, 23),
+                    (0, 1) => (2, 5),
+                    (0, 2) => (8, 17),
+                    (0, _) => (12, 13),
+                    _ => (2, 5),
+                }
+            } else {
+                let lower = 2 * (1 + r.below(28));
+                (lower, lower + 1 + 2 * r.below(10))
+            };
             ends.push((lower, r.u32(), node));
             ends.push((upper, r.u32(), node));
         }
@@ -5705,9 +5754,10 @@ fn bp_world(r: &mut Rng, m: &mut FlatMemory) -> ([u32; 5], bool) {
         word(m, header + 8, ends.len() as u32 + 8);
     }
     for node in 0..total {
-        let handle = match node {
-            0 => 0x20,
-            _ if node >= 2 && r.below(3) == 0 => 16 * r.below(2) | 1,
+        let handle = match (node, directed) {
+            (0, _) => 0x20,
+            (2, Some((mk, _, _))) => 16 * mk | 1,
+            (_, None) if node >= 2 && r.below(3) == 0 => 16 * r.below(2) | 1,
             _ => 0x1000 + 16 * node,
         };
         let at = BP_NODES + 16 * node;
@@ -5731,6 +5781,22 @@ fn bp_world(r: &mut Rng, m: &mut FlatMemory) -> ([u32; 5], bool) {
         for i in 0..count {
             bp16(m, data + 2 * i, (1 + r.below(others + 1)) as u16);
         }
+    }
+    if let Some((mk, count, from_right)) = directed {
+        let header = BP_MARKERS + 16 * mk + 4;
+        let data = BP_MARKER_DATA[mk as usize];
+        word(m, header + 4, count);
+        word(m, header + 8, NOT_OWNED | count);
+        for i in 0..count {
+            bp16(m, data + 2 * i, (3 + i) as u16);
+        }
+        // Stop overlapping the marker, short of the bodies already in its list.
+        let x = if from_right { 14.0 } else { 6.0 };
+        word(m, BP_OBJECTS, 1);
+        word(m, BP_HANDLES, BP_OBJECTS);
+        put_lanes(m, BP_BOXES, [128.0 * x, 256.0, 256.0, 0.0]);
+        put_lanes(m, BP_BOXES + 16, [128.0 * (x + 3.0), 640.0, 640.0, 0.0]);
+        return ([BP_HANDLES, BP_BOXES, 1, BP_ADDED, BP_REMOVED], false);
     }
     let n = 1 + r.below(3);
     let mut inverted = false;
@@ -5775,10 +5841,16 @@ fn the_broadphase_batch_matches_the_lifted_entry() {
     for mode in [1u32, 2] {
         let mut heaped = base.clone();
         heap(&mut code, &mut heaped, mode);
-        for seed in 0..320u64 {
+        // Keep all random batches. Cross both marker slots from both
+        // directions at each full count, including empty and odd lengths.
+        let crossings = (0..2).flat_map(|mk| (0..4).flat_map(move |count| {
+            [false, true].map(|right| Some((mk, count, right)))
+        }));
+        for (seed, directed) in (0..320).map(|_| None).chain(crossings).enumerate() {
+            let seed = seed as u64;
             let mut r = Rng(0x2e03_5000_0000 + 0x1_0000 * u64::from(mode) + seed);
             let mut mem = heaped.clone();
-            let (args, inverted) = bp_world(&mut r, &mut mem);
+            let (args, inverted) = bp_world(&mut r, &mut mem, directed);
             for (i, v) in std::iter::once(EXIT).chain(args).enumerate() {
                 word(&mut mem, STACK + 4 * i as u32, v);
             }
@@ -5791,11 +5863,13 @@ fn the_broadphase_batch_matches_the_lifted_entry() {
             cpu.x87.control = fpu.control;
             let step = parity::broadphase_enter(&mut cpu, &mut g);
             if matches!(step, Step::Guest) {
+                assert!(directed.is_none(), "{why}: marker crossing declined");
                 declined += 1;
                 continue;
             }
             assert!(matches!(step, Step::Answered { target: EXIT }), "{why}");
-            answered += 1;
+            // Keep the response-rate check on the original random corpus.
+            answered += usize::from(directed.is_none());
             inverted_seen += usize::from(inverted);
 
             let after = run_this(&mut code, &mut mem, 0x2e0350, BP_WORLD, &args, fpu);
@@ -5807,6 +5881,11 @@ fn the_broadphase_batch_matches_the_lifted_entry() {
             assert_eq!(g.u32(STACK + 8).unwrap(), mem.read_u32(STACK + 8).unwrap(), "{why}: the advanced box pointer");
             grew_pairs += usize::from(mem.read_u32(BP_ADDED) != start.read_u32(BP_ADDED) || mem.read_u32(BP_REMOVED) != start.read_u32(BP_REMOVED));
             grew_markers += usize::from((0..2).any(|mk| mem.read_u32(BP_MARKERS + 16 * mk + 4) != start.read_u32(BP_MARKERS + 16 * mk + 4)));
+            if let Some((mk, count, _)) = directed {
+                let header = BP_MARKERS + 16 * mk + 4;
+                assert_ne!(mem.read_u32(header), start.read_u32(header), "{why}: marker growth");
+                assert_eq!(mem.read_u32(header + 4), Some(count + 1), "{why}: marker append");
+            }
 
             let first = g.mappings()[0].physical_start as usize;
             let mut arm = start.clone();
@@ -7784,6 +7863,122 @@ fn havok_split_matches_lifted() {
     assert!(created > 0 && grouped > 0 && destroyed > 0, "{created} islands made, {grouped} groupings, {destroyed} destroyed");
 }
 
+// ---- the dispatcher's overflow pool ------------------------------------------
+
+/// The overflow pool `0x00146e30` builds: a directory pool at `[0x004798a0]`
+/// with the directory vtable. Here it sits clear of the other fixtures and
+/// holds `OVERFLOW_BYTES`.
+const OVERFLOW_AT: u32 = 0x0066_0000;
+const OVERFLOW_BYTES: u32 = 0x4000;
+
+/// Mode 2 with the class pool out of pages and a borrowed pool too small
+/// for any block, so the dispatcher's allocate falls through both and asks
+/// the overflow object (`0x00146e30`, which returns `[0x004798a0]` once
+/// built) for its pool.
+fn overflow_heap(code: &mut lifted::Original, m: &mut FlatMemory) {
+    use sim_havok::layout as l;
+    heap(code, m, 2);
+    word(m, HEAP_CLASSES + l::CLASS_PAGE_COUNT, l::CLASS_PAGE_MAX);
+    word(m, HEAP_BORROWED + l::DIR_BYTES, 0x10);
+    directory_pool(m, OVERFLOW_AT);
+    word(m, OVERFLOW_AT + l::DIR_BYTES, OVERFLOW_BYTES);
+    word(m, l::OVERFLOW_POOL, OVERFLOW_AT);
+}
+
+/// The dispatcher's allocate `0x001472c0` and free `0x00147320` with the
+/// class and borrowed pools unable to answer and the overflow pool built
+/// (`[0x004798a0]`), seeded with live blocks the lifted allocator handed
+/// out: the model's `Call::Allocate` and `Call::Free` write every byte the
+/// lifted entries write (the class pool's counters, the directory's count
+/// and slots, the dead stack aside) and return the same block. Four cases:
+/// an allocation the overflow pool grants, a free of a live overflow block,
+/// a free of an address no pool holds (the overflow pool's directory
+/// misses), and an allocation too big for the overflow pool, which the
+/// lifted entry answers null and the model leaves to the guest.
+#[test]
+fn the_dispatcher_routes_to_a_built_overflow_pool_as_the_lifted_entries_do() {
+    use sim_havok::layout as l;
+    use sim_havok::mem::{Call, Returned};
+    let Some((image, base)) = ram() else { return };
+    let mut code = original(image);
+    for f in [0x1472c0, 0x147320, 0x146e30, 0x22c300, 0x22c320, 0x22c0d0, 0x22c280, 0x22c830, 0x22ca00, 0x22c3e0] {
+        code.prime(f);
+    }
+    let fpu = Fpu { mxcsr: 0x1f80, control: 0x027f };
+    let mut heaped = base.clone();
+    overflow_heap(&mut code, &mut heaped);
+    let count = |m: &FlatMemory| m.read_u32(OVERFLOW_AT + l::DIR_COUNT).unwrap();
+    let mut seen = [0usize; 4];
+    for seed in 0..256u64 {
+        let mut r = Rng(0x1472_c000 + seed);
+        let case = (seed % 4) as usize;
+        let why = format!("seed {seed} case {case}");
+        let mut mem = heaped.clone();
+        // Live blocks the lifted allocator put in the overflow pool.
+        let mut live = Vec::new();
+        for _ in 0..r.below(4) {
+            let size = 0x20 + 0x10 * r.below(0x20);
+            let at = allocate(&mut code, &mut mem, size, 0x12);
+            assert!(at > OVERFLOW_AT && at < OVERFLOW_AT + 0x30 + OVERFLOW_BYTES, "{why}: the lifted allocate left the overflow pool ({at:#x})");
+            live.push((at, size));
+        }
+        assert_eq!(count(&mem) as usize, live.len(), "{why}: the overflow pool's live blocks");
+
+        let (call, entry, args) = match case {
+            0 => {
+                let size = 0x20 + 0x10 * r.below(0x20);
+                (Call::Allocate { size }, 0x1472c0, vec![size, 0x12])
+            }
+            1 if !live.is_empty() => {
+                let (block, size) = live[r.below(live.len() as u32) as usize];
+                (Call::Free { block, size }, 0x147320, vec![block, size, 0x12])
+            }
+            // A pool the directory does not hold: past every pool's range.
+            1 | 2 => {
+                let block = 0x0068_0000 + 0x10 * r.below(0x100);
+                let size = 0x20 + 0x10 * r.below(0x20);
+                (Call::Free { block, size }, 0x147320, vec![block, size, 0x12])
+            }
+            _ => {
+                let size = OVERFLOW_BYTES + 0x10 + 0x10 * r.below(0x20);
+                (Call::Allocate { size }, 0x1472c0, vec![size, 0x12])
+            }
+        };
+
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let returned = call.run(&mut j);
+
+        let mut lifted = before.clone();
+        let after = run_this(&mut code, &mut lifted, entry, l::DISPATCH_OBJECT, &args, fpu);
+        if case == 3 {
+            assert_eq!(returned, None, "{why}: the model leaves a null to the guest");
+            assert_eq!(after.eax, 0, "{why}: the lifted allocate answers null");
+            seen[3] += 1;
+            continue;
+        }
+        let Some(returned) = returned else { panic!("{why}: the model declined {call:?}") };
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        if let Returned::Eax(eax) = returned {
+            assert_eq!(eax, after.eax, "{why}: the block");
+        }
+        let (was, now) = (count(&before), count(&lifted));
+        match (&call, case) {
+            (Call::Allocate { .. }, _) => assert_eq!(now, was + 1, "{why}: the overflow pool took the block"),
+            (Call::Free { .. }, 1) if !live.is_empty() => assert_eq!(now, was - 1, "{why}: the overflow pool took the block back"),
+            _ => assert_eq!(now, was, "{why}: a miss changes no count"),
+        }
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444), "{why}: callee-saved");
+        // `run_this` laid the return word and the arguments at and above `STACK`.
+        clear_frame([&mut lifted, &mut expected], 4 * args.len() as u32);
+        assert_eq!(first_difference(&lifted, &expected), None, "{why}: first different byte");
+        seen[if matches!(call, Call::Free { .. }) && now == was { 2 } else { case }] += 1;
+    }
+    assert!(seen.iter().all(|&n| n > 16), "allocations, frees, misses, too-big: {seen:?}");
+}
+
 // ---- the memory system's init and quit -----------------------------------
 
 /// `0x00146a20` (with the class constructor `0x0022c3e0`) and `0x00146ac0`
@@ -7813,9 +8008,10 @@ fn mem_init_and_quit_match_lifted() {
         word(&mut mem, heap::BASE_GLOBAL, heap_at);
         word(&mut mem, l::BORROWED_POOL, 0);
         word(&mut mem, l::OVERFLOW_POOL, 0);
+        // The return slot is live input to both calls. Quit inherits it from init.
+        word(&mut mem, STACK, EXIT);
 
         let mut lifted = mem.clone();
-        word(&mut lifted, STACK, EXIT);
         let after = run_cpu(&mut code, &mut lifted, 0x146a20, fpu(seed));
         assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444));
         let mut expected = mem.clone();
@@ -7859,7 +8055,6 @@ fn mem_init_and_quit_match_lifted() {
             word(&mut want, a, v);
         }
         let mut lifted = state.clone();
-        word(&mut lifted, STACK, EXIT);
         let after = run_cpu(&mut code, &mut lifted, 0x146ac0, fpu(seed));
         assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444));
         clear_dead_stack([&mut lifted, &mut want]);

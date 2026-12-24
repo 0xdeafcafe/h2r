@@ -30,8 +30,7 @@
 //! loads must be finite.
 use crate::fp::Exact;
 use crate::jacobian::{Fpu, Fx, Sse, put_vector, shuf, vector};
-use crate::layout;
-use crate::mem::{self, Journal, System};
+use crate::mem::Journal;
 use crate::solver::{finite, load};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -180,109 +179,21 @@ pub fn fallbacks() -> [(&'static str, u64); 8] {
     Fallback::ALL.map(|f| (f.name(), FALLBACKS[f as usize].load(Ordering::Relaxed)))
 }
 
-/// The memory system's two slots `0x002d9160` and `0x002d91d0` call
-/// (`[[0x00480118]]` `+0x10` and `+0x14`) and the bodies transcribed.
-const DISPATCH_ALLOCATE: u32 = 0x0014_72c0;
-const DISPATCH_FREE: u32 = 0x0014_7320;
-
-/// `0x001472c0`, class `0x12`: mode 1 is the directory pool alone;
-/// otherwise the class pool, then the borrowed directory pool, then the
-/// overflow pool `0x00146e30` returns (`[0x004798a0]`, a directory pool).
-/// `None`: every pool answered null, the overflow pool is not built yet
-/// (`0x00146e30` builds it from the kernel's allocator), or a pool's
-/// vtable is not the one transcribed.
-fn allocate(j: &mut Journal, size: u32) -> Option<u32> {
-    let sys = System::read(j)?;
-    let block = if sys.mode == 1 {
-        mem::directory_allocate(j, sys.directory, size)?
-    } else {
-        match mem::class_allocate(j, sys.classes, size)? {
-            0 => match mem::directory_allocate(j, sys.borrowed, size)? {
-                0 => {
-                    let overflow = j.get(layout::OVERFLOW_POOL)?;
-                    if overflow == 0 {
-                        return None;
-                    }
-                    mem::directory_allocate(j, overflow, size)?
-                }
-                block => block,
-            },
-            block => block,
-        }
-    };
-    (block != 0).then_some(block)
-}
-
-/// `0x00147320`: the pool whose range holds `ptr` takes it back (signed
-/// compares): the class pool, the directory pool, the borrowed one, and
-/// past every range the overflow pool.
-fn release(j: &mut Journal, ptr: u32, size: u32) -> Option<()> {
-    if ptr == 0 {
-        return Some(());
-    }
-    let sys = System::read(j)?;
-    let at = ptr as i32;
-    let classes = sys.classes as i32;
-    if classes.wrapping_add(layout::CLASS_PAGES as i32) <= at && at <= classes.wrapping_add(layout::CLASS_PAGE_COUNT as i32) {
-        return mem::class_free(j, sys.classes, ptr, size);
-    }
-    let directory = sys.directory as i32;
-    if directory.wrapping_add(0x30) <= at && at <= directory.wrapping_add(0x15030) {
-        return mem::directory_free(j, sys.directory, ptr).map(|_| ());
-    }
-    let base = j.get(sys.borrowed.wrapping_add(layout::DIR_BASE))? as i32;
-    let bytes = j.get(sys.borrowed.wrapping_add(layout::DIR_BYTES))? as i32;
-    if base <= at && at <= base.wrapping_add(bytes) {
-        return mem::directory_free(j, sys.borrowed, ptr).map(|_| ());
-    }
-    let overflow = j.get(layout::OVERFLOW_POOL)?;
-    if overflow == 0 {
-        return None;
-    }
-    mem::directory_free(j, overflow, ptr).map(|_| ())
-}
-
-/// `rep movsd` then `rep movsb` (`0x002d8db0`), forward.
-fn copy(j: &mut Journal, from: u32, to: u32, bytes: u32) -> Option<()> {
-    let words = bytes / 4;
-    for i in 0..words {
-        let w = j.get(from.wrapping_add(4 * i))?;
-        j.put(to.wrapping_add(4 * i), w)?;
-    }
-    for i in 4 * words..bytes {
-        let b = j.byte(from.wrapping_add(i))?;
-        j.put_byte(to.wrapping_add(i), b)?;
-    }
-    Some(())
-}
-
-fn grow(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32) -> Option<()> {
-    let h = crate::array::Header { data: j.get(array)?, count: j.get(array.wrapping_add(4))?, capacity: j.get(array.wrapping_add(8))? };
-    let g = match capacity {
-        Some(capacity) => h.reserve(capacity, bytes),
-        None => h.grow(bytes),
-    };
-    let table = j.get(j.get(layout::MEMORY_SYSTEM)?)?;
-    if j.get(table.wrapping_add(0x10))? != DISPATCH_ALLOCATE || j.get(table.wrapping_add(0x14))? != DISPATCH_FREE {
-        return None;
-    }
-    let block = allocate(j, g.allocate)?;
-    copy(j, h.data, block, g.copy)?;
-    if let Some((old, size)) = g.free {
-        release(j, old, size)?;
-    }
-    j.put(array, block)?;
-    j.put(array.wrapping_add(8), g.capacity)
-}
-
 /// `0x002d9160` (`capacity` given) and `0x002d91d0` (twice the count, one
 /// when empty) on the journal: allocate, copy the count's elements, free
-/// the old block when the array owns it, then the data and capacity.
-/// [`Fallback::Grow`] when the memory system's dispatcher is not the one
-/// transcribed, every pool answers null, or the overflow pool is not
-/// built yet.
+/// the old block when the array owns it, then the data and capacity
+/// ([`crate::array::reserve`], [`crate::array::expand`]). The allocation and the free go
+/// through the dispatcher on the journal, the overflow pool included
+/// ([`crate::mem::System::allocate`], [`crate::mem::System::free`]). [`Fallback::Grow`] when the
+/// memory system's table is not the dispatcher transcribed, every pool
+/// answers null, or the overflow pool is not built yet.
 pub fn grow_array(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32) -> Result<(), Fallback> {
-    grow(j, array, capacity, bytes).ok_or(Fallback::Grow)
+    match capacity {
+        Some(capacity) => crate::array::reserve(j, array, capacity, bytes),
+        None => crate::array::expand(j, array, bytes),
+    }
+    .map(|_| ())
+    .ok_or(Fallback::Grow)
 }
 
 /// A constraint's `vt[+0x28]`, its solver sizes: the contact constraint's
@@ -844,10 +755,7 @@ fn half(j: &Journal, at: u32) -> Result<u16, Fallback> {
 
 /// A byte store: the word's other bytes kept.
 fn put_byte(j: &mut Journal, at: u32, v: u8) -> Result<(), Fallback> {
-    let base = at & !3;
-    let shift = 8 * (at & 3);
-    let old = word(j, base)?;
-    put_word(j, base, (old & !(0xff << shift)) | (u32::from(v) << shift))
+    j.put_byte(at, v).ok_or(Fallback::Memory)
 }
 
 fn byte(j: &Journal, at: u32) -> Result<u8, Fallback> {

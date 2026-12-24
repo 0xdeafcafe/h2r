@@ -20,6 +20,8 @@ use sim_havok::halo::{removal, Fallback};
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
 
+use crate::sim_havok_differential::first_difference;
+
 const RAM: usize = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const EXIT: u32 = 0xffff_fffc;
@@ -76,13 +78,6 @@ fn ram() -> Option<(&'static Image, FlatMemory)> {
 
 fn fpu(seed: u64) -> Fpu {
     Fpu { mxcsr: 0x1f80 | ((seed % 4) as u32) << 13, control: 0x027f | (((seed / 4) % 4) as u16) << 10 }
-}
-
-fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
-    a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
-        let at = f as u32 & !3;
-        format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
-    })
 }
 
 fn clear_dead_stack(ms: [&mut FlatMemory; 2]) {

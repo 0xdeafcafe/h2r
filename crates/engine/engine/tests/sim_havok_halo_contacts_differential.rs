@@ -24,6 +24,8 @@ use sim_havok::halo::object_contacts::{self as oc, AddArgs, FillArgs};
 use sim_havok::halo::{Fallback, Fpu};
 use sim_havok::mem::{Journal, Words};
 
+use crate::sim_havok_differential::first_difference;
+
 const RAM: usize = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const EXIT: u32 = 0xffff_fffc;
@@ -38,6 +40,7 @@ const RESPONSES: u32 = 0x0073_0000;
 const P_RESPONSE: u32 = 0x0073_1000;
 const SHAPE_ROOT: u32 = 0x0074_0000;
 const SHAPE_TABLE: u32 = 0x0074_1000;
+const SHAPE_COUNT: u32 = 8;
 const ANIM_ROOT: u32 = 0x0075_0000;
 const ANIM_RECORDS: u32 = 0x0075_1000;
 const ANIM_MATRICES: u32 = 0x0075_2000;
@@ -86,13 +89,6 @@ fn apply(m: &mut FlatMemory, j: Journal) {
     for (a, v) in j.finish() {
         word(m, a, v);
     }
-}
-
-fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
-    a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
-        let at = f as u32 & !3;
-        format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
-    })
 }
 
 /// The dead stack and the argument slots, which the entries use as scratch.
@@ -289,7 +285,7 @@ fn world(r: &mut Rng, m: &mut FlatMemory, count: u32, capacity: u32, grow: bool,
             word(m, c + 4 * k, r.u32());
         }
         word(m, c + 0x08, u32::MAX);
-        word(m, c + 0x0c, r.below(8));
+        word(m, c + 0x0c, r.below(SHAPE_COUNT));
         let flags = if r.below(2) == 0 { 0x20 } else { 0 } | r.below(2) as u8;
         put_byte(m, c + 0x44, flags);
         put_byte(m, c + 0x45, if r.below(8) == 0 { 0xff } else { r.below(4) as u8 });
@@ -299,7 +295,7 @@ fn world(r: &mut Rng, m: &mut FlatMemory, count: u32, capacity: u32, grow: bool,
     }
     // The shape table: ids with repeats.
     word(m, SHAPE_ROOT + 0x2c, SHAPE_TABLE);
-    for i in 0..8 {
+    for i in 0..SHAPE_COUNT {
         word(m, SHAPE_TABLE + 8 * i, r.u32());
         word(m, SHAPE_TABLE + 8 * i + 4, r.below(5) << 16 | r.below(0x10000));
     }
@@ -474,7 +470,9 @@ fn add_args(r: &mut Rng, respond: bool) -> (AddArgs, [u32; 13]) {
         component: COMPONENT,
         field_0: f.field_0,
         handle: f.handle,
-        field_c: f.field_c,
+        // The fill copies the word verbatim. Only a response uses it as
+        // a shape-table index (0x1d8824..0x1d8830).
+        field_c: if respond { f.field_c % SHAPE_COUNT } else { f.field_c },
         alt_body: f.alt_body,
         flags,
         props_a: P_A,
@@ -497,6 +495,7 @@ fn the_append_matches_the_lifted_append() {
     let Some((image, base)) = ram() else { return };
     let mut code = code(image);
     let mut seen = std::collections::BTreeMap::new();
+    let mut shapes = [false; SHAPE_COUNT as usize];
     for seed in 0..720u64 {
         let mut r = Rng(0x1d04_0000 + seed);
         let mut mem = base.clone();
@@ -525,7 +524,7 @@ fn the_append_matches_the_lifted_append() {
         let (a, stack) = add_args(&mut r, respond);
         let fpu = fpu(seed);
         let why = format!("seed {seed} case {case} count {count} kind {kind:#x} {a:x?}");
-        let (after, _) = compare(&mut code, &mem, 0x1d0400, regs(0, 0, 0), &stack, 0x34, fpu, &why, |j| oc::add_contact(j, fpu, &a).and_then(exact)).unwrap();
+        let (after, result) = compare(&mut code, &mem, 0x1d0400, regs(0, 0, 0), &stack, 0x34, fpu, &why, |j| oc::add_contact(j, fpu, &a).and_then(exact)).unwrap();
         let outcome = if after.eax == u32::MAX {
             "refused"
         } else if count >= 0x1c {
@@ -537,9 +536,16 @@ fn the_append_matches_the_lifted_append() {
         };
         *seen.entry(outcome).or_insert(0) += 1;
         if respond && after.eax != u32::MAX {
+            let entry = read(&result, COMPONENT + 0x88) + after.eax * 0x48;
+            assert_eq!(read(&result, entry + 0x0c), a.field_c, "{why}: shape index");
+            shapes[a.field_c as usize] = true;
+            let slot = u32::from(result.bytes[(entry + 0x45) as usize]);
+            let state = result.bytes[(RESPONSES + slot * 0x60 + 0x44) as usize];
+            assert!(matches!(state, 1 | 2), "{why}: response state {state}");
             *seen.entry("responded").or_insert(0) += 1;
         }
     }
+    assert!(shapes.into_iter().all(|seen| seen), "response shapes: {shapes:?}");
     for k in ["refused", "evicted", "grown", "appended", "responded"] {
         assert!(seen.get(k).copied().unwrap_or(0) >= 16, "{k}: {seen:?}");
     }

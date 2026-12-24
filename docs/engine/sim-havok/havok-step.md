@@ -130,7 +130,9 @@ the two world pivots, `0x0031f160`), 1 (hinge: two angular rows from
 right-hand side the rest length `+0x40` less the length, `0x0031e740`).
 Each writes the header `0x0031e770` (output `c+0x40`, `+0x70`, `+0x44`,
 stride 8), free linear rows `0x0003040d` and free angular rows
-`0x0004040c`. Kind 2 (limited hinge, `0x00313810`, output `c+0x90`) adds to the hinge's
+`0x0004040c`.
+
+Kind 2 (limited hinge, `0x00313810`, output `c+0x90`) adds to the hinge's
 rows an angular range row (`0x0031f000`, schema `0x0004100a`) about the
 axis, its value the angle of B's base about it (`0x003725e0`, a cubic
 approximation folded by quadrant) kept within a turn of the last angle,
@@ -330,12 +332,32 @@ borrowed (`0x00146de0`), directory and class pools through `vt[+0x20]`
 `sim_havok::mem` models all of it over guest words on a write journal
 (`Journal`); the engine adapter `sim_physics/alloc.rs` runs a call on the
 journal first and answers natively only if the model covers the route.
-Not covered, so the guest runs: the overflow object, a class free over
-`0x2000` bytes, a null block under the LIFO push, a vtable other than the
+Not covered, so the guest runs: the overflow object while `[0x004798a0]` is
+null (`0x00146e30` builds it in the pool block at `+0x105440` with the
+directory pool's vtable `0x004576a4`, from the kernel's allocator; once it is
+built and still has that vtable, it takes the allocate and the free past
+every other range, as the dispatcher routes them, and any other vtable is
+the guest's), a
+class free over `0x2000` bytes, a null block under the LIFO push, a vtable other than the
 two above, an unaligned or unmapped word. ecx, edx and the arithmetic
 flags are scratch and left undefined; the callee-saved registers and
 `eax` (allocations) are as retail. Halo calls these too (74 sites above),
 so the entries are installed for every caller.
+
+Every caller that calls the dispatcher's slots reads the pools through one
+check of the table, so a table that holds another function is the guest's
+call: `System::read_dispatched` (`vt[+0x10]`, `vt[+0x14]`) for the array
+growth `0x2d9160`/`0x2d91d0` (`array::reserve`, `array::expand`; the
+contact commit's `commit::grow_array` is the same code), the island
+destructor and the listener arrays' growth (`island_ops`), and
+`System::read_lifo` (also `vt[+0x24]`, `vt[+0x28]`) for the island solve's
+spill. The names the image's symbols give the entries: `0x00146a20`
+initialize, `0x00146ac0` dispose, `0x00146e30` get the second overflow
+pool, `0x00147090` get the overflow memory usage, `0x001472c0` allocate a
+chunk, `0x00147320` deallocate a chunk, `0x0022c300`/`0x0022c320` the
+startup pool's allocate and deallocate chunk, `0x0022c830`/`0x0022ca00` the
+runtime pool's, `0x002d7020`/`0x002d7090` the LIFO's stack overflow and
+underflow, `0x002d8db0` memcpy.
 
 Every entry the model covers is one `mem::Call`, decoded from the target
 and its frame (`Call::decode`; `Call::pop` is its `ret`). Two callers run it:
@@ -524,7 +546,9 @@ limit. After the header, per point in order (`0x0031f6b0`): a linear row
 (`0x30` bytes: normal with the right-hand side in `w`, A's angular part
 with the inverse effective mass in `w`, B's with the effective mass in
 `w`; each angular part rotated into the body's frame unless the
-accumulator's flag is set) and the schema `0x00030402`. When the point's
+accumulator's flag is set) and the schema `0x00030402`.
+
+When the point's
 property word `+0x18` (16 bits) is nonzero, it is coupled with the point
 before it: that schema becomes `0x00050803` followed by the off-diagonal
 term, and both rows' `w` take the 2×2 inverse. The point writes property
@@ -535,7 +559,9 @@ coefficient (`+0x08`) (`0x0031f9f6`). At or below zero, the tail
 `0x00320280` stores the cursor and returns. Otherwise the friction normal
 is the first point's normal, the normalised sum of the normals, or `+y`
 (limit zero), by the constants `0x0045dc78`, `0x0045dc68` and
-`0x0045dc84`. The block's axes `+0x20` and `+0x30` are re-orthogonalised
+`0x0045dc84`.
+
+The block's axes `+0x20` and `+0x30` are re-orthogonalised
 against it (`0x0031fb50`; a short second axis replaces the first from the
 normal's components, limit zero). Two linear rows at the points' mean
 follow, with the schema `0x00051407` (output `c+0x54`, stride 8). With
@@ -550,7 +576,9 @@ the base to the end byte (`0x0031e0c0`), those no constraint names too,
 setting the sums `+0x40`, `+0x50` to the velocities on the first pass and
 adding them after. When it returns 1, each entity in array order gets
 `vt[+0x10]` (step, `[info+0x20]`, accumulator; `ret 0xc`), which returns
-the next accumulator. `0x0031a6a0` (type 7) writes nothing. Types 2 to 5
+the next accumulator.
+
+`0x0031a6a0` (type 7) writes nothing. Types 2 to 5
 set the velocities to the iteration sums `+0x40`, `+0x50` times the
 scale (the angular sum through the old basis for 4 and 5), masked by
 `0x00415120` for 3 and 5, and save them (`+0xe0`, `+0xf0` for 2 and 3;
@@ -559,7 +587,9 @@ pose: the previous centre with the swept radius `+0x0c × dt × |angular|`
 in `w`, the centre, the orientation by its rate (`0x00319300`) and one
 Newton step on `rsqrtss` (`0x001d8d60`), the basis (`0x00372500`), and
 the translation, the local centre `+0x20` taken off through the new basis
-(types 2, 4) or the quaternion (`0x002db7a0`; 3, 5, 6). Types 2 and 4
+(types 2, 4) or the quaternion (`0x002db7a0`; 3, 5, 6).
+
+Types 2 and 4
 finish by restoring the solved velocities `+0x10`, `+0x20` (the angular
 one through the new basis for 4), masked. After the
 iterations a write-back pass walks the schemas again and, for each row,
@@ -577,7 +607,9 @@ pass, the exports and the busy byte. An island past the buffer's end
 takes its LIFO block as retail does (`island_solve::place`): inline from
 the descriptor, or through `0x002d7020` and `0x002d7090` as `sim_havok::mem`
 models them, the scratch then covering the buffer and the block and the
-decode following the rows into the block. The scratch records every word
+decode following the rows into the block.
+
+The scratch records every word
 it is given; after the solve it takes the solved accumulators, each row's
 corrected right-hand side (`Decoded::row_words`) and the impulses, and
 every recorded word goes to the journal before the block is given back,
@@ -585,7 +617,9 @@ so the buffer and the block hold what retail's solve leaves there. Words
 no stage writes keep the guest's older bytes, as in retail; a later
 island's fixed and leading accumulators read their flag from them. The
 decline is decided before any write, so the guest runs from untouched
-memory. An island falls back to the lifted entry, counted by reason
+memory.
+
+An island falls back to the lifted entry, counted by reason
 (`island_solve::fallbacks`, read with `havok.islands`), when its block would come from a route the
 allocator model does not cover or its rows run past the buffer or the
 block,

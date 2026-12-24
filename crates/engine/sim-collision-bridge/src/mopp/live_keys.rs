@@ -272,6 +272,7 @@ mod tests {
     use runtime::guest::Permissions;
     use sim_collision::hulls::{self, Hull};
     use sim_havok::layout as h;
+    use sim_havok::mem::{ALLOC_SLOT, DISPATCH_ALLOCATE, DISPATCH_FREE, FREE_SLOT};
 
     const BASE: u32 = 0x30000;
     const SP: u32 = BASE + 0x800;
@@ -287,11 +288,6 @@ mod tests {
     const SURFACES_5: u32 = BASE + 0x1200;
     const HEAP: u32 = BASE + 0x1c00;
     const SHAPE: u32 = 0x7777_0000;
-
-    const ALLOCATE_SLOT: u32 = 0x10;
-    const ALLOCATE: u32 = 0x0014_72c0;
-    const FREE_SLOT: u32 = 0x14;
-    const FREE: u32 = 0x0014_7320;
 
     /// Type 1 surfaces: 0 plain, 1 breakable and broken, 2 breakable and
     /// intact.
@@ -347,8 +343,8 @@ mod tests {
             (DEFINITIONS + 0x9c, SURFACES_5),
             (h::MEMORY_SYSTEM, system),
             (system, table),
-            (table + ALLOCATE_SLOT, ALLOCATE),
-            (table + FREE_SLOT, FREE),
+            (table + ALLOC_SLOT, DISPATCH_ALLOCATE),
+            (table + FREE_SLOT, DISPATCH_FREE),
             (h::POOL_MODE, 1),
             (h::DIRECTORY_POOL, pool),
             (pool, h::DIRECTORY_VTABLE),
@@ -595,7 +591,7 @@ mod tests {
         hulls::publish(vec![cube()]);
         let mut g = level();
         // The allocator's vtable slot names a body the model does not cover.
-        g.set_u32(BASE + 0x1840 + ALLOCATE_SLOT, 0x1111_1111)
+        g.set_u32(BASE + 0x1840 + ALLOC_SLOT, 0x1111_1111)
             .unwrap();
         let (min, max) = ([-1.0, -1.0, 0.5], [0.5, 0.5, 1.5]);
         put_box(&mut g, min, max);

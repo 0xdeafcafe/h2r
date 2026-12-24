@@ -448,13 +448,18 @@ pub fn compare(a: u32, b: u32) -> std::cmp::Ordering {
         .unwrap_or(std::cmp::Ordering::Equal)
 }
 
-/// The x87 state a kernel's x87 sequences need: all six exceptions masked,
-/// no exception pending, round to nearest, a precision control the
-/// hardware defines (single, double or extended), and `free` registers
-/// below TOP empty so the sequence's pushes cannot overflow the stack.
-/// `tag` is the full tag word (two bits per physical register, 3 empty).
+/// Kernels that rely on round-to-nearest require it in addition to the
+/// stack, precision and exception checks in [`x87_soft_env`].
 pub fn x87_env(control: u16, status: u16, tag: u16, free: u32) -> bool {
-    if control & 0x3f != 0x3f || control & 0xc00 != 0 || control & 0x300 == 0x100 {
+    control & 0xc00 == 0 && x87_soft_env(control, status, tag, free)
+}
+
+/// For kernels that model every x87 operation and store under the guest's
+/// rounding mode. All six exceptions must be masked, none pending, with
+/// single, double or extended precision and `free` empty registers below
+/// TOP. `tag` is the full tag word (two bits per register, 3 empty).
+pub fn x87_soft_env(control: u16, status: u16, tag: u16, free: u32) -> bool {
+    if control & 0x3f != 0x3f || control & 0x300 == 0x100 {
         return false;
     }
     if status & 0x80 != 0 || free > 8 {
@@ -643,6 +648,28 @@ mod tests {
         let status = 3 << 11;
         assert!(x87_env(0x037f, status, 0xffff & !(3 << 6), 2));
         assert!(!x87_env(0x037f, status, 0xffff & !(3 << 2), 2));
+    }
+
+    #[test]
+    fn software_x87_accepts_every_rounding_mode_with_the_same_safety_checks() {
+        for rc in [0, 0x400, 0x800, 0xc00] {
+            for pc in [0x007f, 0x027f, 0x037f] {
+                let control = pc | rc;
+                assert!(x87_soft_env(control, 0, 0xffff, 8));
+                assert_eq!(x87_env(control, 0, 0xffff, 8), rc == 0);
+            }
+            let control = 0x027f | rc;
+            assert!(!x87_soft_env(0x017f | rc, 0, 0xffff, 8), "reserved precision");
+            for bit in 0..6 {
+                assert!(!x87_soft_env(control & !(1 << bit), 0, 0xffff, 8), "unmasked exception {bit}");
+            }
+            assert!(!x87_soft_env(control, 0x80, 0xffff, 8), "exception pending");
+            assert!(!x87_soft_env(control, 0, 0xffff, 9), "too many pushes");
+            // TOP 3, physical register 1 occupied on the second push.
+            let tag = 0xffff & !(3 << 2);
+            assert!(x87_soft_env(control, 3 << 11, tag, 1));
+            assert!(!x87_soft_env(control, 3 << 11, tag, 2));
+        }
     }
 
     /// The guest sequence on the `x87` crate, in each precision control.

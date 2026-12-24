@@ -7,9 +7,9 @@
 //! the lifted function on the original, and compares `eax` where the
 //! function returns one, the registers it keeps, `esp` and every byte
 //! outside the dead stack, under several MXCSR and x87 control words. The
-//! contact object's two virtuals are answered by stubs on both sides. A
-//! case the model declines (a callee it does not transcribe) is checked
-//! to name that callee and is not run. Without the image the tests return.
+//! contact object's two virtuals are answered by stubs on both sides.
+//! At a wake callback the standalone journal declines, so compare through
+//! the call, including its receiver and argument. Without the image the tests return.
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, FlatMemory};
@@ -20,6 +20,8 @@ use sim_havok::halo::{self, Fallback, datum};
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
 
+use crate::sim_havok_differential::first_difference;
+
 const RAM: usize = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const EXIT: u32 = 0xffff_fffc;
@@ -29,6 +31,8 @@ const RECORD_STUB: u32 = 0x0060_0f00;
 const DEPTH_STUB: u32 = 0x0060_0f40;
 const STUB_RECORD: u32 = 0x0060_0ff0;
 const STUB_DEPTH: u32 = 0x0060_0ff4;
+const ACTIVATE_STUB: u32 = 0x0060_0f80;
+const DESTROY_STUB: u32 = 0x0060_0fc0;
 
 struct Flat<'a>(&'a FlatMemory);
 
@@ -56,7 +60,10 @@ fn ram() -> Option<(&'static Image, FlatMemory)> {
 
 fn code(image: &Image) -> lifted::Original {
     let mut code = image.original();
-    for f in [0x1cf520, 0x1cf8b0, 0x183dc0, 0x1d8ec0, 0x30bc40, 0x30bc60, 0x30c560, 0x319b20, 0x31ae70, 0x3198b0, 0x24dc50, 0x2055f0, 0x205680, 0x16b840, 0x16ba40] {
+    for f in [
+        0x1cf520, 0x1cf8b0, 0x183dc0, 0x1d8ec0, 0x30bc40, 0x30bc60, 0x30c560, 0x279740, 0x30ccd0, 0x318540,
+        0x319b20, 0x31ae70, 0x3198b0, 0x24dc50, 0x2055f0, 0x205680, 0x16b840, 0x16ba40,
+    ] {
         code.prime(f);
     }
     code
@@ -100,6 +107,10 @@ fn random_bytes(r: &mut Rng, m: &mut FlatMemory, at: u32, len: u32) {
 /// Run the lifted original from `eip` with `regs` (eax, ecx, edx, esi, edi)
 /// and `args` on the stack until it returns to `EXIT`.
 fn run(code: &mut lifted::Original, mem: &mut FlatMemory, eip: u32, regs: [u32; 5], args: &[u32], fpu: Fpu) -> Cpu {
+    run_until(code, mem, eip, regs, args, fpu, EXIT)
+}
+
+fn run_until(code: &mut lifted::Original, mem: &mut FlatMemory, eip: u32, regs: [u32; 5], args: &[u32], fpu: Fpu, stop: u32) -> Cpu {
     for (i, v) in std::iter::once(EXIT).chain(args.iter().copied()).enumerate() {
         word(mem, STACK + 4 * i as u32, v);
     }
@@ -107,7 +118,8 @@ fn run(code: &mut lifted::Original, mem: &mut FlatMemory, eip: u32, regs: [u32; 
     cpu.mxcsr = fpu.mxcsr;
     cpu.x87.control = fpu.control;
     for _ in 0..2_000_000 {
-        if cpu.eip == EXIT {
+        if matches!(cpu.eip, EXIT | ACTIVATE_STUB | DESTROY_STUB) {
+            assert_eq!(cpu.eip, stop, "entry {eip:#x}: unexpected return or callback");
             return cpu;
         }
         if cpu.eip == RECORD_STUB || cpu.eip == DEPTH_STUB {
@@ -127,13 +139,6 @@ fn clear_frame(ms: [&mut FlatMemory; 2], args: u32) {
     for m in ms {
         m.bytes[(STACK - 0x1000) as usize..(STACK + 4 + 4 * args) as usize].fill(0);
     }
-}
-
-fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
-    a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
-        let at = f as u32 & !3;
-        format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
-    })
 }
 
 fn apply(m: &mut FlatMemory, j: Journal) {
@@ -400,6 +405,14 @@ const BODY_RECORD: u32 = 0x0065_7800;
 const MOTION: u32 = 0x0065_8000;
 const WORLD: u32 = 0x0065_9000;
 const WORLD_LIST: u32 = 0x0065_9400;
+const ACTIVE: u32 = 0x0065_9500;
+const INACTIVE: u32 = 0x0065_9600;
+const OTHER_ISLAND: u32 = 0x0065_9700;
+const ISLAND_BODIES: u32 = 0x0065_9800;
+const LISTENERS: u32 = 0x0065_9900;
+const LISTENER: u32 = 0x0065_9a00;
+const LISTENER_VTABLE: u32 = 0x0065_9b00;
+const BODY_VTABLE: u32 = 0x0065_9c00;
 const OBJECT_HEADER: u32 = 0x0065_a000;
 const OBJECT_DATA: u32 = 0x0065_b000;
 const GAME_OBJECT: u32 = 0x0065_c000;
@@ -433,16 +446,53 @@ enum Wake {
     Active,
     /// Inactive and the world does not hold it, its slot `-1`.
     Quiet,
-    /// Inactive and the world holds it: the scan the model does not port.
+    /// Dropping the world's reference leaves the body alive.
     Held,
-    /// Inactive, not held, with a slot: the activation the model does not port.
+    /// Activation reaches the world's listener.
     Activation,
+    /// With no listeners the island wakes and the impulse runs.
+    ActivationNoListener,
+    /// Dropping the last reference calls the destructor.
+    LastRef,
+}
+
+fn wake_for_seed(seed: u64) -> Wake {
+    match seed % 20 {
+        0 => Wake::Quiet,
+        1 => Wake::Held,
+        2 => Wake::Activation,
+        _ => Wake::Active,
+    }
+}
+
+/// 0x30ccd0 appends to the active array, fills the inactive hole with
+/// the tail and updates its index before 0x318540 walks the listeners.
+fn seed_activation(m: &mut FlatMemory, slot: u32, listener: bool) {
+    word(m, WORLD + 8, ACTIVE);
+    word(m, WORLD + 0xc, 0);
+    word(m, WORLD + 0x10, 1);
+    word(m, WORLD + 0x14, INACTIVE);
+    word(m, WORLD + 0x18, 2);
+    word(m, WORLD + 0x1c, 2);
+    word(m, INACTIVE + 4 * slot, BODY_RECORD);
+    word(m, INACTIVE + 4 * (1 - slot), OTHER_ISLAND);
+    word(m, OTHER_ISLAND + 0x24, 1 - slot);
+    word(m, BODY_RECORD + 0x24, slot);
+    word(m, BODY_RECORD + 0x3c, ISLAND_BODIES);
+    word(m, BODY_RECORD + 0x40, 1);
+    word(m, ISLAND_BODIES, BODY);
+    word(m, BODY + 0x74, 0);
+    word(m, WORLD + 0x78, LISTENERS);
+    word(m, WORLD + 0x7c, u32::from(listener));
+    word(m, LISTENERS, LISTENER);
+    word(m, LISTENER, LISTENER_VTABLE);
+    word(m, LISTENER_VTABLE + 4, ACTIVATE_STUB);
 }
 
 /// One body's world: the component, its bodies, the motion class, the
 /// object, its tag and the clock; the contact entry, its record and the
-/// depth record. Every number is random, so each branch is reached.
-fn seed_world(r: &mut Rng, m: &mut FlatMemory, seed: u64) -> (u32, u32, Wake) {
+/// depth record. The wake path fixes the references and island lists.
+fn seed_world(r: &mut Rng, m: &mut FlatMemory, wake: Wake) -> (u32, u32) {
     for (at, len) in [(ENTRY, 0x48), (RECORD, 0x40), (DEPTH, 0x20), (COMPONENT_DATA, 0x300), (BODIES - 0x60, 0x400), (BODY, 0x80), (BODY_RECORD, 0x40), (MOTION, 0x100)] {
         random_bytes(r, m, at, len);
     }
@@ -494,22 +544,24 @@ fn seed_world(r: &mut Rng, m: &mut FlatMemory, seed: u64) -> (u32, u32, Wake) {
     word(m, BODY + 0x3c, MOTION);
     word(m, BODY + 8, WORLD);
     word(m, BODY + 0x44, BODY_RECORD);
-    let wake = match seed % 20 {
-        0 => Wake::Quiet,
-        1 => Wake::Held,
-        2 => Wake::Activation,
-        _ => Wake::Active,
-    };
+    word(m, BODY, BODY_VTABLE);
+    word(m, BODY_VTABLE, DESTROY_STUB);
+    let refs = if wake == Wake::Held { 2u16 } else { 1 };
+    m.bytes[(BODY + 6) as usize..(BODY + 8) as usize].copy_from_slice(&refs.to_le_bytes());
     let flag = if wake == Wake::Active { r.u32() as u8 | 1 } else { 0 };
     m.bytes[(BODY_RECORD + 0x29) as usize] = flag;
-    word(m, BODY_RECORD + 0x24, if wake == Wake::Activation { r.below(100) } else { 0xffff_ffff });
+    if matches!(wake, Wake::Activation | Wake::ActivationNoListener) {
+        seed_activation(m, r.below(2), wake == Wake::Activation);
+    } else {
+        word(m, BODY_RECORD + 0x24, u32::MAX);
+    }
     word(m, WORLD + 0x108, WORLD_LIST);
     let count = 1 + r.below(3);
     word(m, WORLD + 0x10c, count);
     for k in 0..count {
         word(m, WORLD_LIST + 4 * k, 0x0066_0000 + 0x100 * k);
     }
-    if wake == Wake::Held {
+    if matches!(wake, Wake::Held | Wake::LastRef) {
         word(m, WORLD_LIST + 4 * r.below(count), BODY);
     }
     word(m, MOTION, MOTION_VTABLES[r.below(5) as usize]);
@@ -535,14 +587,38 @@ fn seed_world(r: &mut Rng, m: &mut FlatMemory, seed: u64) -> (u32, u32, Wake) {
     word(m, halo::CLOCK, CLOCK);
     word(m, CLOCK + 2, [30u32, 60, 0, 30, 0xffff][r.below(5) as usize]);
     word(m, CLOCK + 8, tick);
-    (r.below(2), r.below(3), wake)
+    (r.below(2), r.below(3))
 }
 
-fn drive(code: &mut lifted::Original, base: &FlatMemory, seed: u64, seed_base: u64) -> Option<(FlatMemory, FlatMemory, Cpu, Fpu)> {
-    let mut r = Rng(seed_base + seed);
+fn check_callback(cpu: &Cpu, mem: &FlatMemory, why: &str) {
+    let (this, ret, arg) = match cpu.eip {
+        ACTIVATE_STUB => (LISTENER, 0x0031_8562, BODY_RECORD),
+        DESTROY_STUB => (BODY, 0x0030_c5f6, 1),
+        other => panic!("{why}: unexpected callback {other:#x}"),
+    };
+    let sp = cpu.gpr[4];
+    assert_eq!((cpu.gpr[1], read(mem, sp), read(mem, sp + 4)), (this, ret, arg), "{why}: callback");
+}
+
+fn drive(code: &mut lifted::Original, base: &FlatMemory, seed: u64, force_activation: bool) -> Option<(FlatMemory, FlatMemory)> {
+    let mut r = Rng(0x1cf5_2000 + seed);
     let mut mem = base.clone();
-    let (arg1, index, wake) = seed_world(&mut r, &mut mem, seed);
-    let arg0 = u32::from(seed % 7 == 0);
+    let wake = if force_activation { Wake::Activation } else { wake_for_seed(seed) };
+    let (arg1, index) = seed_world(&mut r, &mut mem, wake);
+    let arg0 = u32::from(!force_activation && seed % 7 == 0);
+    if force_activation {
+        // Pass 0x1cf6f3..0x1cf7af using the entry's selected body.
+        mem.bytes[(ENTRY + 0x44) as usize] |= 0x20;
+        mem.bytes[(ENTRY + 0x45) as usize] = index as u8;
+        let body = BODIES + 0x60 * index;
+        mem.bytes[(body + 0x44) as usize] = 2;
+        let flags = COMPONENT_DATA + COMPONENT_HANDLE * 0xa0 + 4;
+        let allowed = read(&mem, flags) & !(1 << 18);
+        word(&mut mem, flags, allowed);
+        for (off, speed) in [(0x30, 30.0f32), (0x34, -12.0), (0x38, 4.0)] {
+            word(&mut mem, body + off, speed.to_bits());
+        }
+    }
     let fpu = fpu(seed);
     let why = format!("seed {seed} {fpu:x?}");
     let before = mem.clone();
@@ -551,26 +627,22 @@ fn drive(code: &mut lifted::Original, base: &FlatMemory, seed: u64, seed_base: u
     let result = fx::contact_response(&mut j, fpu, &mut Stub, ENTRY, OBJECT, arg0 as u8, arg1 as u8, COMPONENT_HANDLE, index);
     let regs = [OBJECT, ENTRY, 0x5555, 0x3333, 0x4444];
     let args = [arg0, arg1, COMPONENT_HANDLE, index];
-    match result {
-        Ok(()) => {}
-        Err(Fallback::Virtual(callee)) => {
-            let expected = match wake {
-                Wake::Held => 0x0030_c560,
-                Wake::Activation => 0x0030_ccd0,
-                _ => panic!("{why}: declined {callee:#x} for {wake:?}"),
-            };
-            assert_eq!(callee, expected, "{why}");
-            return None;
-        }
-        Err(f) => panic!("{why}: declined {f:?}"),
-    }
+    let stop = match result {
+        Ok(()) if !force_activation => EXIT,
+        Err(Fallback::Virtual(0x0030_ccd0)) if wake == Wake::Activation => ACTIVATE_STUB,
+        other => panic!("{why}: {wake:?} returned {other:?}"),
+    };
     let mut expected = before.clone();
     apply(&mut expected, j);
-    let after = run(code, &mut mem, 0x1cf520, regs, &args, fpu);
-    kept(&after, regs, 4, &why);
+    let after = run_until(code, &mut mem, 0x1cf520, regs, &args, fpu, stop);
+    if stop == EXIT {
+        kept(&after, regs, 4, &why);
+    } else {
+        check_callback(&after, &mem, &why);
+    }
     clear_frame([&mut mem, &mut expected], 4);
     assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
-    Some((mem, before, after, fpu))
+    (stop == EXIT).then_some((mem, before))
 }
 
 #[test]
@@ -578,10 +650,13 @@ fn the_contact_response_matches_the_lifted_function() {
     let Some((image, base)) = ram() else { return };
     let mut code = code(image);
     let (mut compared, mut declined, mut marked, mut pushed) = (0, 0, 0, 0);
-    for seed in 0..2500u64 {
-        match drive(&mut code, &base, seed, 0x1cf5_2000) {
+    // Keep the random corpus and exercise the listener once for each
+    // combination of the two rounding modes and x87 precision.
+    const RANDOM_WORLDS: u64 = 2500;
+    for seed in 0..RANDOM_WORLDS + 4 * 4 * 3 {
+        match drive(&mut code, &base, seed, seed >= RANDOM_WORLDS) {
             None => declined += 1,
-            Some((after, before, _, _)) => {
+            Some((after, before)) => {
                 compared += 1;
                 let object = GAME_OBJECT + 0xc1;
                 if after.bytes[object as usize] != before.bytes[object as usize] {
@@ -609,7 +684,7 @@ fn the_response_scale_matches_the_lifted_function() {
     for seed in 0..600u64 {
         let mut r = Rng(0x1cf8_b000 + seed);
         let mut mem = base.clone();
-        seed_world(&mut r, &mut mem, seed);
+        seed_world(&mut r, &mut mem, wake_for_seed(seed));
         let fpu = fpu(seed);
         let why = format!("seed {seed}");
         let before = mem.clone();
@@ -639,7 +714,7 @@ fn the_inverse_mass_matches_the_lifted_function() {
     for seed in 0..600u64 {
         let mut r = Rng(0x183d_c000 + seed);
         let mut mem = base.clone();
-        seed_world(&mut r, &mut mem, seed);
+        seed_world(&mut r, &mut mem, wake_for_seed(seed));
         let fpu = fpu(seed);
         let why = format!("seed {seed}");
         let before = mem.clone();
@@ -663,7 +738,7 @@ fn the_motion_impulse_matches_each_lifted_class() {
     for seed in 0..900u64 {
         let mut r = Rng(0x319b_2000 + seed);
         let mut mem = base.clone();
-        seed_world(&mut r, &mut mem, seed);
+        seed_world(&mut r, &mut mem, wake_for_seed(seed));
         put_value_vector(&mut r, &mut mem, DEPTH, -5.0, 5.0);
         let fpu = fpu(seed);
         let why = format!("seed {seed} class {:#x}", read(&mem, MOTION));
@@ -682,17 +757,21 @@ fn the_motion_impulse_matches_each_lifted_class() {
     }
 }
 
-/// `0x001d8ec0` with the body active, inactive and unheld, and the others
-/// the model names.
+/// `0x001d8ec0` through the motion impulse, or to the exact callback
+/// when the world drops the last reference or notifies a listener.
 #[test]
 fn the_applied_impulse_matches_the_lifted_function() {
     let Some((image, base)) = ram() else { return };
     let mut code = code(image);
-    let mut ran = [0u32; 4];
-    for seed in 0..1200u64 {
+    let mut ran = [0u32; 6];
+    let mut swaps = 0;
+    let mut held_impulses = 0;
+    let original = (0..1200u64).map(|seed| (seed, wake_for_seed(seed)));
+    let extra = (1200..1248).flat_map(|seed| [(seed, Wake::ActivationNoListener), (seed, Wake::LastRef)]);
+    for (seed, wake) in original.chain(extra) {
         let mut r = Rng(0x1d8e_c000 + seed);
         let mut mem = base.clone();
-        let (_, _, wake) = seed_world(&mut r, &mut mem, seed);
+        seed_world(&mut r, &mut mem, wake);
         put_value_vector(&mut r, &mut mem, DEPTH, -5.0, 5.0);
         let fpu = fpu(seed);
         let why = format!("seed {seed} {wake:?}");
@@ -700,21 +779,35 @@ fn the_applied_impulse_matches_the_lifted_function() {
         let view = Flat(&before);
         let mut j = Journal::new(&view);
         let result = fx::apply_impulse(&mut j, fpu, BODY, DEPTH, RECORD);
-        match (wake, result) {
-            (Wake::Held, Err(Fallback::Virtual(0x0030_c560))) | (Wake::Activation, Err(Fallback::Virtual(0x0030_ccd0))) => {
-                ran[wake as usize] += 1;
-                continue;
-            }
-            (Wake::Active | Wake::Quiet, Ok(())) => ran[wake as usize] += 1,
+        let stop = match (wake, result) {
+            (Wake::Activation, Err(Fallback::Virtual(0x0030_ccd0))) => ACTIVATE_STUB,
+            (Wake::LastRef, Err(Fallback::Virtual(DESTROY_STUB))) => DESTROY_STUB,
+            (Wake::Active | Wake::Quiet | Wake::Held | Wake::ActivationNoListener, Ok(())) => EXIT,
             (_, other) => panic!("{why}: {other:?}"),
-        }
+        };
         let mut expected = before.clone();
         apply(&mut expected, j);
         let regs = [0, 0x5555, 0x6666, BODY, 0x4444];
-        let after = run(&mut code, &mut mem, 0x1d8ec0, regs, &[DEPTH, RECORD], fpu);
-        kept(&after, regs, 2, &why);
+        let after = run_until(&mut code, &mut mem, 0x1d8ec0, regs, &[DEPTH, RECORD], fpu, stop);
+        if stop == EXIT {
+            kept(&after, regs, 2, &why);
+        } else {
+            check_callback(&after, &mem, &why);
+        }
         clear_frame([&mut mem, &mut expected], 2);
         assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+        if wake == Wake::Held {
+            let last = read(&before, WORLD + 0x10c) - 1;
+            let slot = (0..=last).find(|&i| read(&before, WORLD_LIST + 4 * i) == BODY).unwrap();
+            assert_eq!(read(&mem, WORLD + 0x10c), last, "{why}: list count");
+            assert_eq!(read(&mem, WORLD_LIST + 4 * slot), read(&before, WORLD_LIST + 4 * last), "{why}: swapped slot");
+            assert_eq!(read(&mem, BODY + 4) >> 16, 1, "{why}: remaining references");
+            swaps += u32::from(slot != last);
+            let velocity = (MOTION + 0x40) as usize..(MOTION + 0x60) as usize;
+            held_impulses += u32::from(mem.bytes[velocity.clone()] != before.bytes[velocity]);
+        }
+        ran[wake as usize] += 1;
     }
+    assert!(swaps > 0 && held_impulses > 0, "{swaps} swaps, {held_impulses} held impulses");
     assert!(ran.iter().all(|&n| n > 10), "{ran:?}");
 }

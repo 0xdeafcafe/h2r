@@ -337,7 +337,11 @@ equal the lifted call's.
 | `Step::Guest` | a call out inside a contact listener or the removal answered in Rust (Halo's `0x00277a00`, `0x00318e60`, `halo::resume`): an effect call, or a listener or destructor the removal calls (thiscall, one argument, `ret 4`): its return address and arguments stored at `GuestCall::esp`, esp at `esp + 4`, eax, ecx, edx, ebx, esi, edi and xmm0's low lane as `commit::GuestCall` names them, the runtime's return token where retail has its return site; the callee's eax goes to `Commit::returned` and the next advance replays the listener or removal past the call |
 | `Step::Done` | the return: eax (and ecx and edx where the exit sets them), ebx, ebp, esi and edi as at the entry, esp past the return and the four arguments |
 
-The manager's removal runs in Rust (`halo::calls::Halo`, "Halo's contact callback" below). Halo's contact listener `0x00277a00` is a guest call (`Step::Call`) in play (`contact_commit::Ports::answers`): its port leaves a biped's component contact array (`+0x88`, `+0x8c`) empty, so the ground test `0x001f19c0` never lands the biped. `callback::listener` stays the model the differentials compare. A listener or removal whose port declines (a callee the ports do not transcribe, `Fallback::Virtual`) is made as a guest call instead: the advance is made again from where it began with that one handed to the guest, its journal discarded. The arm answers Halo's listener and the removal as resumable (`commit::Calls::listener_resumable`, `commit::Calls::remove_resumable`), so each effect call under their holds, and each listener or destructor the removal calls, is a `Step::Guest`. Only a listener or removal whose port declines before its first guest call is handed to the guest whole; once a guest call has run it cannot be made again, and a decline is the kernel's (a stranded call, below). The lifted `0x00318e60` runs only on such a hand-over. `contact_commit::Drive::begin_with` takes one more Rust listener, resumable the same way; the tests' stand-in uses it.
+The manager's removal runs in Rust (`halo::calls::Halo`, "Halo's contact callback" below). Halo's contact listener `0x00277a00` is a guest call (`Step::Call`) in play (`contact_commit::Ports::answers`): its port leaves a biped's component contact array (`+0x88`, `+0x8c`) empty, so the ground test `0x001f19c0` never lands the biped. `callback::listener` stays the model the differentials compare.
+
+A listener or removal whose port declines (a callee the ports do not transcribe, `Fallback::Virtual`) is made as a guest call instead: the advance is made again from where it began with that one handed to the guest, its journal discarded. The arm answers Halo's listener and the removal as resumable (`commit::Calls::listener_resumable`, `commit::Calls::remove_resumable`), so each effect call under their holds, and each listener or destructor the removal calls, is a `Step::Guest`.
+
+Only a listener or removal whose port declines before its first guest call is handed to the guest whole; once a guest call has run it cannot be made again, and a decline is the kernel's (a stranded call, below). The lifted `0x00318e60` runs only on such a hand-over. `contact_commit::Drive::begin_with` takes one more Rust listener, resumable the same way; the tests' stand-in uses it.
 
 ```mermaid
 flowchart LR
@@ -348,10 +352,14 @@ flowchart LR
 
 Before its first guest call the arm runs the call ahead to its end on one journal with each guest listener and removal skipped, so a decline the kernel would report later (`grow`, `motion`, `island`, `float` in the seed) is reported while the lifted body can still take the call. The run ahead stops, taking the call, at the first `Step::Guest`: it runs no guest code, and the rest of the listener or removal reads what the call returns and stores, so nothing past it can be checked ahead. A decline after a guest call has run (a guest listener or an effect call changed what a later step reads, a replay meets a word its recorded stretch did not read) cannot go to the lifted body: it is counted by reason and on the arm, logged once as a gap, and the call returns as a full manager's does (eax the entry's with `0xffff` in the low half), its later stores not made. `parity::commit_counts` gives the guest calls made (effect calls included) and those stranded calls (`havok.islands`'s `commit_guest_calls` and `commit_stranded`).
 
+- The commit and add-point arms accept all four x87 rounding modes.
+  `contact_commit::entry` and `contact_point::capture` check the environment
+  with `det::x87_soft_env`. The manifold and commit use the guest control
+  word for x87 arithmetic and stores, independently of MXCSR.
 - The x87 stack is empty at the entry, at each guest call and at the
-  return; the x87 condition codes, the sticky exception flags and the
-  XMM registers are not modelled, but for xmm0's low lane at an effect
-  call that reads it (`0x0017b030`'s level).
+  return. The model omits x87 condition codes, sticky exception flags and
+  XMM registers except for xmm0's low lane at an effect call that reads it
+  (`0x0017b030`'s level).
 - `contact_commit::capture` and `parity::commit_enter` model the call
   to its walk, the entry the differential tests pin the head with.
 
@@ -365,7 +373,7 @@ Declines (`commit::fallbacks`, `havok.islands`'s `commit`); each but a stranded 
 | `grow` | the memory system is not the dispatcher transcribed, every pool answers null, or the overflow pool is not built yet (`0x00146e30` builds it with `rdtsc` and the kernel's allocator) |
 | `motion` | a motion's `vt[+0x58]` is not `0x003198b0`; every motion class in the image has it, so not on valid state |
 | `island` | the island's `vt[+0x08]` is not `0x00315f60`; the image has one island class, so not on valid state |
-| `float` | an unmasked MXCSR or x87 control word, or a non-finite friction, restitution, distance or mass for the x87; the game runs masked, so only NaN or infinite data |
+| `float` | an unmasked exception, a pending x87 exception, reserved precision, a nonempty x87 stack at entry, or non-finite friction, restitution, distance or mass |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
 `sim_havok_differential.rs` checks the head model against the lifted
@@ -744,7 +752,7 @@ read them. Declines (`contact_point::fallbacks`, `havok.islands`'s
 |---|---|
 | `memory` | a word is unmapped or unaligned, a store unwritable, a count past 256 |
 | `commit` | the manager's add is not the commit or its removal not `0x00318e60`, or the commit needs a guest call (a listener no port answers); the lifted call's add then goes through the commit arm |
-| `float` | an unmasked exception, an x87 stack not empty at the entry |
+| `float` | an unmasked exception, a pending x87 exception, reserved precision or a nonempty x87 stack at entry. All four rounding modes are supported as in [the commit arm](#the-commit-arm) |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
 The add-point call writes no monitor entry, so the monitor stream does

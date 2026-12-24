@@ -147,10 +147,7 @@ fn mopp_box_walk_matches_the_guest() {
 fn mopp_box_walk_grows_the_array_like_the_guest() {
     with_oracle("mopp box walk grow differential test", |oracle, image| {
         use sim_havok::layout as h;
-        const ALLOCATE_SLOT: u32 = 0x10;
-        const ALLOCATE: u32 = 0x0014_72c0;
-        const FREE_SLOT: u32 = 0x14;
-        const FREE: u32 = 0x0014_7320;
+        use sim_havok::mem::{ALLOC_SLOT, DISPATCH_ALLOCATE, DISPATCH_FREE, FREE_SLOT};
         let base: u32 = 0x0065_0000;
         let (system, table, pool, heap) = (base + 0x1800, base + 0x1840, base + 0x1900, base + 0x1c00);
         // Nested splits appending three keys in emission order.
@@ -162,8 +159,8 @@ fn mopp_box_walk_grows_the_array_like_the_guest() {
         m.word(ARRAY + 8, 2 | h::ARRAY_NOT_OWNED);
         m.word(h::MEMORY_SYSTEM, system);
         m.word(system, table);
-        m.word(table + ALLOCATE_SLOT, ALLOCATE);
-        m.word(table + FREE_SLOT, FREE);
+        m.word(table + ALLOC_SLOT, DISPATCH_ALLOCATE);
+        m.word(table + FREE_SLOT, DISPATCH_FREE);
         m.word(h::POOL_MODE, 1);
         m.word(h::DIRECTORY_POOL, pool);
         m.word(pool, heap);

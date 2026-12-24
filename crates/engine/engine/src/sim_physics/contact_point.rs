@@ -48,7 +48,8 @@ impl Prediction {
 
 /// The model's answer for the call at its entry, or the reason it declines.
 pub fn capture(cpu: &CpuAbi, g: &Guest) -> Result<Prediction, Fallback> {
-    if !det::x87_env(cpu.x87.control, cpu.x87.status, cpu.x87.tag, 8) {
+    // manifold::add_point and the manager's commit use the guest's x87 mode.
+    if !det::x87_soft_env(cpu.x87.control, cpu.x87.status, cpu.x87.tag, 8) {
         return Err(Fallback::Float);
     }
     g.u32(cpu.esp).map_err(|_| Fallback::Memory)?;

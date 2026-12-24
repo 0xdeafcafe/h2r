@@ -25,6 +25,8 @@ use sim_havok::commit::{self, Commit, Committed, Step};
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
 
+use crate::sim_havok_differential::first_difference;
+
 const RAM: usize = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const EXIT: u32 = 0xffff_fffc;
@@ -63,8 +65,12 @@ const QUEUE: u32 = 0x0075_4200;
 const CONSTRAINTS: u32 = 0x0075_4400;
 const MEMBERS: u32 = 0x0075_4800;
 const LISTS: u32 = 0x0075_5000;
-const LISTENERS: u32 = 0x0075_5400;
+// Five list regions, including the world's contact list at LISTS + 0x400.
+// The removal test appends its own listener beyond the seeded objects.
+const LISTENERS: u32 = LISTS + 5 * 0x100;
+const REMOVAL_LISTENER: u32 = LISTENERS + 16 * 0x20;
 const L_VTABLE: u32 = 0x0075_5800;
+const _: () = assert!(REMOVAL_LISTENER + 0x20 <= L_VTABLE);
 
 /// The image's island vtable (`vt[+0x08]` `0x00315f60`) and a sphere
 /// motion's (`vt[+0x58]` `0x003198b0`).
@@ -128,13 +134,6 @@ fn apply(m: &mut FlatMemory, j: Journal) {
     for (a, v) in j.finish() {
         word(m, a, v);
     }
-}
-
-fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
-    a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
-        let at = f as u32 & !3;
-        format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
-    })
 }
 
 /// The dead stack and the argument slots.
@@ -206,6 +205,7 @@ fn listeners(r: &mut Rng, m: &mut FlatMemory, list: u32, count: u32, next: &mut 
             continue;
         }
         let l = LISTENERS + 0x20 * *next;
+        assert!(l < REMOVAL_LISTENER);
         *next += 1;
         word(m, entry, l);
         word(m, l, L_VTABLE);
@@ -248,7 +248,7 @@ fn first_world(r: &mut Rng, m: &mut FlatMemory, class: u32) {
         word(m, e + commit::entity::MOTION, motion);
         word(m, e + commit::entity::FRICTION, bits(r, 0.0, 1.0));
         word(m, e + commit::entity::RESTITUTION, bits(r, 0.0, 1.0));
-        word(m, e + commit::entity::LISTENERS, LISTS + 0x300);
+        word(m, e + commit::entity::LISTENERS, 0);
         word(m, e + commit::entity::LISTENERS + 4, 0);
         let count = r.below(3);
         listeners(r, m, LISTS + 0x100 * (2 + i), count, &mut next, false);
@@ -1116,7 +1116,7 @@ fn removal_world(r: &mut Rng, m: &mut FlatMemory, class: u32, does: u32, alone: 
     if alone {
         word(m, WORLD + 0xb8, 0);
     }
-    let l = LISTENERS + 0x20 * 16;
+    let l = REMOVAL_LISTENER;
     let data = m.read_u32(WORLD + 0xb4).unwrap();
     let count = m.read_u32(WORLD + 0xb8).unwrap();
     word(m, l, L_VTABLE);

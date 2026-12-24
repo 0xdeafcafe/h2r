@@ -28,6 +28,8 @@ use sim_havok::jacobian::Fpu;
 use sim_havok::manifold::{self, Added, PointArgs, PointCalls};
 use sim_havok::mem::{Journal, Words};
 
+use crate::sim_havok_differential::first_difference;
+
 const RAM: usize = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const EXIT: u32 = 0xffff_fffc;
@@ -201,13 +203,6 @@ fn clear_frame(ms: [&mut FlatMemory; 2]) {
     for m in ms {
         m.bytes[(STACK - 0x1000) as usize..(STACK + 4 + 4 * ARGS.len() as u32) as usize].fill(0);
     }
-}
-
-fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
-    a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
-        let at = f as u32 & !3;
-        format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
-    })
 }
 
 fn apply(m: &mut FlatMemory, j: Journal) {

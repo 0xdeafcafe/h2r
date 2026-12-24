@@ -109,10 +109,16 @@ impl Lifo {
 // the mode word `[0x00479890]` and by address between the directory pool,
 // the class pool (`0x0022c830`, `0x0022ca00`) and the borrowed block's
 // directory pool. Each model below is a transcription over guest words.
-// A route the model does not cover (the lazily built overflow object
-// `0x00146e30`, a class free of more than `0x2000` bytes, an unaligned or
-// unreadable word) returns `None` before anything is written, and the
-// adapter lets the guest run.
+// The overflow object `0x00146e30` (`havok_get_2nd_overflow_pool`) is the
+// directory pool at `[0x004798a0]` once something has built it: the model
+// routes to it then. A route the model does not cover (the overflow
+// object not built yet, a class free of more than `0x2000` bytes, an
+// unaligned or unreadable word) returns `None` before anything is written,
+// and the adapter lets the guest run.
+//
+// Every model that calls the dispatcher's slots checks its table first:
+// [`System::read_dispatched`] for the allocate and free pair, and
+// [`System::read_lifo`] when the LIFO's push and pop are called too.
 
 use crate::layout as l;
 use std::collections::{BTreeMap, HashMap};
@@ -230,12 +236,20 @@ impl<'a> Journal<'a> {
     }
 }
 
-const ALLOC_SLOT: u32 = 0x10;
-const FREE_SLOT: u32 = 0x14;
+/// A pool's `vt[+0x10]` and `vt[+0x14]`, allocate and free; the dispatcher
+/// table's slots are the same two.
+pub const ALLOC_SLOT: u32 = 0x10;
+pub const FREE_SLOT: u32 = 0x14;
+/// The dispatcher table's LIFO push and pop (`vt[+0x24]`, `vt[+0x28]`).
+pub const LIFO_PUSH_SLOT: u32 = 0x24;
+pub const LIFO_POP_SLOT: u32 = 0x28;
+/// The directory (startup) pool's allocate and free chunk, and the aligned
+/// allocate and free they forward to.
 const DIRECTORY_ALLOCATE: u32 = 0x0022_c300;
 const DIRECTORY_FREE: u32 = 0x0022_c320;
 const DIRECTORY_ALLOCATE_BODY: u32 = 0x0022_c0d0;
 const DIRECTORY_FREE_BODY: u32 = 0x0022_c280;
+/// The class (runtime) pool's allocate and free chunk.
 const CLASS_ALLOCATE: u32 = 0x0022_c830;
 const CLASS_FREE: u32 = 0x0022_ca00;
 
@@ -560,9 +574,44 @@ impl System {
         })
     }
 
+    /// The pools, when the memory system's table holds the dispatcher's
+    /// allocate and free (`0x001472c0`, `0x00147320`) that [`System::allocate`]
+    /// and [`System::free`] transcribe. A caller that reaches the pools
+    /// through the table (`0x002d9160`, `0x002d91d0`, the island's
+    /// destructor, the contact commit) reads them this way, so a table that
+    /// holds another function stays the guest's call.
+    pub fn read_dispatched(j: &Journal) -> Option<Self> {
+        table_holds(j, &[(ALLOC_SLOT, DISPATCH_ALLOCATE), (FREE_SLOT, DISPATCH_FREE)])?;
+        Self::read(j)
+    }
+
+    /// [`System::read_dispatched`] with the LIFO's push and pop
+    /// ([`lifo_allocate`], [`lifo_free`]) held too: the dispatcher object
+    /// and the pools.
+    pub fn read_lifo(j: &Journal) -> Option<(u32, Self)> {
+        table_holds(
+            j,
+            &[
+                (LIFO_PUSH_SLOT, LIFO_ALLOCATE),
+                (LIFO_POP_SLOT, LIFO_FREE),
+                (ALLOC_SLOT, DISPATCH_ALLOCATE),
+                (FREE_SLOT, DISPATCH_FREE),
+            ],
+        )?;
+        Some((j.get(l::MEMORY_SYSTEM)?, Self::read(j)?))
+    }
+
+    /// The overflow object `0x00146e30` returns: `[0x004798a0]`, a directory
+    /// pool once something has built it. `None` while it is not built, which
+    /// retail builds from the kernel's allocator and the model does not.
+    fn overflow(j: &Journal) -> Option<u32> {
+        Some(j.get(l::OVERFLOW_POOL)?).filter(|&pool| pool != 0)
+    }
+
     /// `0x001472c0`. Mode 1 is the directory pool alone. Otherwise the
-    /// class pool, then the borrowed directory pool; a null from both
-    /// reaches the overflow object, which declines.
+    /// class pool, then the borrowed directory pool, then the overflow
+    /// object's pool; `None` when every pool answers null and the overflow
+    /// object is not built yet.
     pub fn allocate(&self, j: &mut Journal, size: u32) -> Option<u32> {
         self.allocate_in(j, size, self.pages)
     }
@@ -580,13 +629,18 @@ impl System {
             return None;
         }
         match directory_allocate(j, self.borrowed, size)? {
-            0 => None,
+            0 => {
+                let overflow = Self::overflow(j)?;
+                let block = directory_allocate(j, overflow, size)?;
+                (block != 0).then_some(block)
+            }
             block => Some(block),
         }
     }
 
-    /// `0x00147320`: the pool whose address range holds `ptr` takes it back.
-    /// Ranges compare signed, as retail's `jg`/`jge` do.
+    /// `0x00147320`: the pool whose address range holds `ptr` takes it back,
+    /// and past every range the overflow object's pool. Ranges compare
+    /// signed, as retail's `jg`/`jge` do.
     pub fn free(&self, j: &mut Journal, ptr: u32, size: u32) -> Option<()> {
         self.free_in(j, ptr, size, self.pages)
     }
@@ -623,8 +677,21 @@ impl System {
             directory_free(j, borrowed, ptr)?;
             return Some(());
         }
-        None
+        let overflow = Self::overflow(j)?;
+        directory_free(j, overflow, ptr)?;
+        Some(())
     }
+}
+
+/// `table[slot] == entry` for each pair, `table` being `[[0x00480118]]`.
+fn table_holds(j: &Journal, slots: &[(u32, u32)]) -> Option<()> {
+    let table = j.get(j.get(l::MEMORY_SYSTEM)?)?;
+    for &(slot, entry) in slots {
+        if j.get(table.wrapping_add(slot))? != entry {
+            return None;
+        }
+    }
+    Some(())
 }
 
 /// The class `0x2d7020` asks the dispatcher for, and the smallest block.
@@ -669,12 +736,12 @@ pub fn lifo_free(sys: &System, j: &mut Journal, this: u32, request: u32) -> Opti
 
 // ---- the entries by address ------------------------------------------------
 
-/// The dispatcher's allocate and free, its table's `vt[+0x10]` and
+/// The dispatcher's allocate and free chunk, its table's `vt[+0x10]` and
 /// `vt[+0x14]` ([`System::allocate`], [`System::free`]).
 pub const DISPATCH_ALLOCATE: u32 = 0x0014_72c0;
 pub const DISPATCH_FREE: u32 = 0x0014_7320;
-/// The LIFO's overflow push and pop, a pool's `vt[+0x24]` and `vt[+0x28]`
-/// ([`lifo_allocate`], [`lifo_free`]).
+/// The LIFO's stack overflow and underflow (the block push and pop), a
+/// pool's `vt[+0x24]` and `vt[+0x28]` ([`lifo_allocate`], [`lifo_free`]).
 pub const LIFO_ALLOCATE: u32 = 0x002d_7020;
 pub const LIFO_FREE: u32 = 0x002d_7090;
 
@@ -738,7 +805,7 @@ impl Call {
 
     /// The entry on `j`. The dispatcher's routes read the pools once, under
     /// the page limit the heap was made at ([`System::read`]). `None` is a
-    /// route the model declines (the overflow pool, a class free over
+    /// route the model declines (an overflow pool not built yet, a class free over
     /// `0x2000` bytes, a foreign vtable, an unreadable word); the journal's
     /// writes are then the caller's to drop.
     pub fn run(&self, j: &mut Journal) -> Option<Returned> {
@@ -1208,7 +1275,7 @@ mod retail_tests {
         let at = called.run(|j| Call::DirectoryAllocate { pool: DIR, size: 8 }.run(j));
         assert_eq!(at, Some(Returned::Eax(DIR + 0x30)));
         assert_eq!(called.run(|j| Call::DirectoryFree { pool: DIR, block: DIR + 0x30 }.run(j)), Some(Returned::Eax(0)));
-        // A block no pool's range holds is the overflow pool's: declined, nothing written.
+        // A block no pool's range holds is the overflow pool's, not built here: declined, nothing written.
         let before = called.0.clone();
         assert_eq!(called.run(|j| Call::Free { block: 0x0800_0000, size: 0x40 }.run(j)), None);
         assert_eq!(called.0, before);
@@ -1238,6 +1305,69 @@ mod retail_tests {
         let this = 0x3000_0000;
         assert_eq!(h.run(|j| lifo_allocate(&sys, j, this, 0x100)), None);
         assert_eq!(h.0, before);
+    }
+
+    /// With the class pool full and the borrowed pool without room, the
+    /// dispatcher asks the overflow object (`0x00146e30`) for its pool:
+    /// the model declines until `[0x004798a0]` holds one, then allocates
+    /// from it and takes a block back by address when no other range
+    /// holds it.
+    #[test]
+    fn the_overflow_pool_takes_what_the_other_pools_cannot_once_it_is_built() {
+        const BORROWED: u32 = 0x3000_0000;
+        const OVERFLOW: u32 = 0x3100_0000;
+        let mut h = Heap::default();
+        system(&mut h, 2);
+        directory(&mut h, BORROWED);
+        h.0.insert(BORROWED + l::DIR_BYTES, 0x10);
+        h.0.insert(l::BORROWED_POOL, BORROWED);
+        h.0.insert(CLS + l::CLASS_PAGE_COUNT, l::CLASS_PAGE_MAX);
+        let sys = h.run(|j| System::read(j)).unwrap();
+
+        let before = h.0.clone();
+        assert_eq!(h.run(|j| sys.allocate(j, 0x40)), None, "no overflow pool built yet");
+        assert_eq!(h.run(|j| sys.free(j, OVERFLOW + 0x30, 0x40)), None);
+        assert_eq!(h.0, before);
+
+        directory(&mut h, OVERFLOW);
+        h.0.insert(l::OVERFLOW_POOL, OVERFLOW);
+        let block = h.run(|j| sys.allocate(j, 0x40));
+        assert_eq!(block, Some(OVERFLOW + 0x30));
+        assert_eq!(h.w(OVERFLOW + l::DIR_COUNT), 1);
+        assert_eq!(h.run(|j| sys.free(j, OVERFLOW + 0x30, 0x40)), Some(()));
+        assert_eq!(h.w(OVERFLOW + l::DIR_COUNT), 0);
+        assert_eq!(h.w(BORROWED + l::DIR_COUNT), 0, "the borrowed pool kept nothing");
+
+        // `0x00146e30` builds the object with the directory pool's vtable;
+        // an object of any other class is the guest's, nothing written.
+        h.0.insert(OVERFLOW, 0x0045_0000);
+        let before = h.0.clone();
+        assert_eq!(h.run(|j| sys.allocate(j, 0x40)), None);
+        assert_eq!(h.run(|j| sys.free(j, OVERFLOW + 0x30, 0x40)), None);
+        assert_eq!(h.0, before);
+    }
+
+    /// A caller reads the pools through the table, so a table that holds
+    /// another function, or lacks the LIFO's push and pop, is no system.
+    #[test]
+    fn the_tables_slots_decide_whether_the_model_answers() {
+        const OBJECT: u32 = 0x0047_98b0;
+        const TABLE: u32 = 0x0045_378c;
+        let mut h = Heap::default();
+        system(&mut h, 1);
+        h.0.insert(l::MEMORY_SYSTEM, OBJECT);
+        h.0.insert(OBJECT, TABLE);
+        assert!(h.run(|j| System::read_dispatched(j)).is_none(), "an empty table");
+        h.0.insert(TABLE + ALLOC_SLOT, DISPATCH_ALLOCATE);
+        h.0.insert(TABLE + FREE_SLOT, DISPATCH_FREE);
+        assert!(h.run(|j| System::read_dispatched(j)).is_some());
+        assert!(h.run(|j| System::read_lifo(j)).is_none(), "no push and pop");
+        h.0.insert(TABLE + LIFO_PUSH_SLOT, LIFO_ALLOCATE);
+        h.0.insert(TABLE + LIFO_POP_SLOT, LIFO_FREE);
+        assert_eq!(h.run(|j| System::read_lifo(j)).map(|(object, _)| object), Some(OBJECT));
+        h.0.insert(TABLE + FREE_SLOT, 0x0070_0100);
+        assert!(h.run(|j| System::read_dispatched(j)).is_none());
+        assert!(h.run(|j| System::read_lifo(j)).is_none());
     }
 
     #[test]

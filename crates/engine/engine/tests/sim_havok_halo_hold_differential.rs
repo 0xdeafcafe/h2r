@@ -27,6 +27,8 @@ use sim_havok::halo::activity_hold::{self as hold, Calls, Frame};
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
 
+use crate::sim_havok_differential::first_difference;
+
 const RAM: usize = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const EXIT: u32 = 0xffff_fffc;
@@ -130,6 +132,9 @@ fn pick<T: Copy>(r: &mut Rng, of: &[T]) -> T {
     of[r.below(of.len() as u32) as usize]
 }
 
+/// Run each directed case under all combinations of SSE and x87 rounding.
+const FPU_MODES: u64 = 4 * 4;
+
 /// One rounding mode of each unit, every exception masked.
 fn fpu(seed: u64) -> Fpu {
     Fpu { mxcsr: 0x1f80 | ((seed % 4) as u32) << 13, control: 0x027f | (((seed / 4) % 4) as u16) << 10 }
@@ -139,13 +144,6 @@ fn apply(m: &mut FlatMemory, j: Journal) {
     for (a, v) in j.finish() {
         word(m, a, v);
     }
-}
-
-fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
-    a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
-        let at = f as u32 & !3;
-        format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
-    })
 }
 
 /// The dead stack and the argument slots.
@@ -372,7 +370,10 @@ fn run(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
             }
             0x0018_a6c0 => {
                 let owner = arg(mem, 0);
-                cpu.gpr[0] = stub_adopt(mem, cpu.gpr[0], owner);
+                // Both hold call sites copy eax to esi. The callee
+                // overwrites eax immediately and takes its handle in esi.
+                assert_eq!(cpu.gpr[0], cpu.gpr[6], "adopt effect handle");
+                cpu.gpr[0] = stub_adopt(mem, cpu.gpr[6], owner);
                 ret(cpu, mem, 4);
             }
             0x0017_7260 => {
@@ -719,6 +720,40 @@ fn the_packed_colour_matches_the_lifted_colour() {
 
 // ---- 0x002276d0, 0x002274f0, 0x001d5460 ---------------------------------------
 
+/// Put a matching hold second in the list. The first has the opposite
+/// flag. Exercise both branches of 0x227640 with the pair reversed.
+fn matching_list(m: &mut FlatMemory, flagged: bool) -> u32 {
+    let e = ACT_DATA + 0xa0;
+    half(m, LIST_DATA + 2, 2);
+    word(m, LIST_DATA + 4, 0x10000);
+    word(m, LIST_DATA + 8, 0x10001);
+    byte(m, ACT_DATA + 0x0e, u8::from(!flagged));
+    byte(m, e + 0x0e, u8::from(flagged));
+    byte(m, REQUEST + 0x38, u8::from(flagged));
+    word(m, e + 0x2c, 0x0002_0001);
+    half(m, REQUEST + 0x0c, 2);
+    half(m, REQUEST + 0x18, 1);
+    word(m, COMP_DATA + 4, 0x800);
+    word(m, COMP_DATA + 0xa0 + 4, 0x800);
+    word(m, REQUEST + 4, 0);
+    word(m, REQUEST + 0x10, 1);
+    word(m, e + 0x24, 1);
+    word(m, e + 0x28, 0);
+    byte(m, e + 0x0d, 0xff);
+    word(m, REQUEST + 0x34, if flagged { 0 } else { u32::MAX });
+    half(m, e + 0x9c, 0xffff);
+    half(m, REQUEST + 0x3a, 0xffff);
+    // Coincident points, or one unit apart with agreeing normals.
+    for i in 0..3 {
+        word(m, e + 0x68 + 4 * i, 0);
+        word(m, REQUEST + 0x1c + 4 * i, if flagged && i == 0 { 1f32.to_bits() } else { 0 });
+        let normal = if i == 0 { 1f32.to_bits() } else { 0 };
+        word(m, e + 0x5c + 4 * i, normal);
+        word(m, REQUEST + 0x28 + 4 * i, normal);
+    }
+    e
+}
+
 /// The flag test on two component handles, the entry match with its
 /// distance and facing tests, and the list search.
 #[test]
@@ -726,7 +761,8 @@ fn the_flag_match_and_list_search_match_the_lifted_ones() {
     let Some((image, base)) = ram() else { return };
     let mut code = code(image);
     let (mut flagged, mut matched, mut found) = (0, 0, 0);
-    for seed in 0..800u64 {
+    const RANDOM: u64 = 800;
+    for seed in 0..RANDOM + 2 * FPU_MODES {
         let mut r = Rng(0x2276_d000 + seed);
         let mut mem = base.clone();
         world(&mut r, &mut mem);
@@ -741,8 +777,11 @@ fn the_flag_match_and_list_search_match_the_lifted_ones() {
             |m| call(&mut code, m, 0x2276d0, Regs { eax: a, ..Regs::default() }, &[b], 4, fpu).gpr[0] == 1,
         );
         flagged += usize::from(both);
-        let e = entry(&mut r);
-        let flag = pick(&mut r, &[0u8, 1, 1]);
+        let (e, flag, list_handle) = if seed < RANDOM {
+            (entry(&mut r), pick(&mut r, &[0u8, 1, 1]), pick(&mut r, &[u32::MAX, 0, 1, 2]))
+        } else {
+            (matching_list(&mut mem, seed >= RANDOM + FPU_MODES), 1, 0)
+        };
         let hit = compare(
             &why,
             &mem,
@@ -751,7 +790,7 @@ fn the_flag_match_and_list_search_match_the_lifted_ones() {
         );
         matched += usize::from(hit);
         let object = OBJ_BODIES;
-        word(&mut mem, object + 0x20, pick(&mut r, &[u32::MAX, 0, 1, 2]));
+        word(&mut mem, object + 0x20, list_handle);
         let list = compare(
             &why,
             &mem,
@@ -759,6 +798,9 @@ fn the_flag_match_and_list_search_match_the_lifted_ones() {
             |m| call(&mut code, m, 0x1d5460, Regs { eax: object, ecx: REQUEST, ..Regs::default() }, &[u32::from(flag)], 4, fpu).gpr[0],
         );
         found += usize::from(list != u32::MAX);
+        if seed >= RANDOM {
+            assert_eq!((hit, list), (true, 0x10001), "{why}: second hold with its salt");
+        }
     }
     assert!(flagged > 50 && matched > 20 && found > 20, "{flagged} flagged, {matched} matched, {found} found");
 }
@@ -831,6 +873,40 @@ fn the_effect_helpers_match_the_lifted_ones() {
 
 // ---- 0x002277b0 (and so 0x002294a0, 0x00229430, 0x00227990) ----------------------
 
+/// Keep the random releases, then exercise adoption for kinds 2 and 3.
+fn release_entry(r: &mut Rng, m: &mut FlatMemory, seed: u64, random: u64) -> (u32, u32) {
+    if seed < random {
+        // Most entries are a last release of a letting-go hold.
+        let e = entry(r);
+        if r.below(4) != 0 {
+            half(m, e + 8, 1);
+            byte(m, e + 0x10, 1);
+        }
+        return (e, r.below(ENTRIES));
+    }
+
+    // Last release of an aged hold with no effects yet. A low +0x1c keeps
+    // the raised level on the follow path (0x229955). With no old effects
+    // to reuse, the two contact handles go through 0x229be7 and 0x229c0d.
+    let handle = r.below(ENTRIES);
+    let e = ACT_DATA + 0xa0 * handle;
+    let kind = if seed < random + FPU_MODES { 2 } else { 3 };
+    byte(m, G_FLAG, 1);
+    half(m, e + 8, 1);
+    byte(m, e + 0x10, 1);
+    byte(m, e + 0x0c, kind);
+    byte(m, e + 0x0d, 0xff);
+    byte(m, e + 0x1c, 0);
+    byte(m, e + 0x1d, 0xff);
+    byte(m, e + 0x1e, 0x7e);
+    byte(m, e + 0x91, 3);
+    half(m, e + 0x9c, 0xffff);
+    for off in [0x30, 0x34, 0x38, 0x3c] {
+        word(m, e + off, u32::MAX);
+    }
+    (e, handle)
+}
+
 /// The hold's release: the count, then for a last release of a letting-go
 /// hold the update, creating effects (through `0x002284c0`, `0x00189650`,
 /// `0x00175fa0`) or following the kind (`0x0018a6c0`, `0x0018a720`,
@@ -842,17 +918,12 @@ fn the_hold_release_matches_the_lifted_release() {
     let mut code = code(image);
     let mut kinds = [0u32; 8];
     let mut updated = 0;
-    for seed in 0..2000u64 {
+    const RANDOM: u64 = 2000;
+    for seed in 0..RANDOM + 2 * FPU_MODES {
         let mut r = Rng(0x2277_b000 + seed);
         let mut mem = base.clone();
         world(&mut r, &mut mem);
-        // Most entries are a last release of a letting-go hold.
-        let e = entry(&mut r);
-        if r.below(4) != 0 {
-            half(&mut mem, e + 8, 1);
-            byte(&mut mem, e + 0x10, 1);
-        }
-        let handle = r.below(ENTRIES);
+        let (e, handle) = release_entry(&mut r, &mut mem, seed, RANDOM);
         let fpu = fpu(seed);
         let why = format!("seed {seed} {fpu:x?}");
         let last = mem.read_u32(e + 8).unwrap() & 0xffff == 1 && mem.read_u32(e + 0x10).unwrap() & 0xff == 1;
@@ -869,6 +940,9 @@ fn the_hold_release_matches_the_lifted_release() {
         // bytes equal): rerun on a copy.
         let mut copy = mem.clone();
         call(&mut code, &mut copy, 0x2277b0, Regs { eax: e, esi: handle, edi: 0x4444, ..Regs::default() }, &[], 0, fpu);
+        if seed >= RANDOM {
+            assert_eq!(copy.read_u32(LOG_KINDS + 4 * 4), Some(2), "{why}: both effects adopted");
+        }
         updated += usize::from(last);
         for (k, n) in kinds.iter_mut().enumerate() {
             *n += copy.read_u32(LOG_KINDS + 4 * k as u32).unwrap();
@@ -891,16 +965,12 @@ fn the_hold_release_resumed_across_guest_calls_matches_the_lifted_release() {
     let Some((image, base)) = ram() else { return };
     let mut code = code(image);
     let (mut stops, mut resumed) = (0, 0);
-    for seed in 0..1200u64 {
+    const RANDOM: u64 = 1200;
+    for seed in 0..RANDOM + 2 * FPU_MODES {
         let mut r = Rng(0x2277_c000 + seed);
         let mut mem = base.clone();
         world(&mut r, &mut mem);
-        let e = entry(&mut r);
-        if r.below(4) != 0 {
-            half(&mut mem, e + 8, 1);
-            byte(&mut mem, e + 0x10, 1);
-        }
-        let handle = r.below(ENTRIES);
+        let (e, handle) = release_entry(&mut r, &mut mem, seed, RANDOM);
         let fpu = fpu(seed);
         let why = format!("seed {seed} {fpu:x?}");
         // The model, each guest call run in the interpreter.
@@ -933,6 +1003,10 @@ fn the_hold_release_resumed_across_guest_calls_matches_the_lifted_release() {
         call(&mut code, &mut real, 0x2277b0, Regs { eax: e, esi: handle, edi: 0x4444, ..Regs::default() }, &[], 0, fpu);
         let expected = SITES.with(|s| s.borrow_mut().take()).unwrap();
         assert_eq!(sites, expected, "{why}: the guest calls");
+        if seed >= RANDOM {
+            let returns: Vec<_> = sites.iter().filter(|s| s.0 == 0x0018_a6c0).map(|s| s.2).collect();
+            assert_eq!(returns, [0x0022_9bec, 0x0022_9c12], "{why}: both adoption sites");
+        }
         clear_frame([&mut real, &mut model]);
         assert_eq!(first_difference(&real, &model), None, "{why}: first different byte");
         stops += sites.len();

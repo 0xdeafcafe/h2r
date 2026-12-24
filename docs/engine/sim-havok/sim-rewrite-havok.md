@@ -163,6 +163,7 @@ Shared slots: `+0x04` `0x0031b060`, `+0x08` `0x0031b1c0`.
 
 The solver reads a schema stream. Its dispatch table at `0x0031e6a4` has
 17 entries (opcodes 16 to 32), the write-back table at `0x0031e704` has 8.
+
 A row is three vectors: linear `+0x00` (right-hand side in `w`), angular A
 `+0x10`, angular B `+0x20`. An accumulator holds linear velocity `+0x10`,
 angular velocity `+0x20`, inverse inertia with inverse mass in `w` `+0x30`,
@@ -568,7 +569,9 @@ no guest call, so the islands are independent (A3): they share only fixed
 bodies, which the solver reads and never changes in value (see the guard
 below). Within a run, islands are grouped by `Stream::signature`; four
 islands with one signature run as one lane block, each lane executing its
-own island's rows in its own order. Packed operations become four lanes
+own island's rows in its own order.
+
+Packed operations become four lanes
 per component, the binary64 chain two lanes at a time. Unequal row data
 is fine; unequal control flow is not, so a lane whose branch (a clamp, a
 friction limit, an unordered compare) differs from lane 0's leaves the
@@ -578,7 +581,9 @@ signatures run scalar. Scatter is in retail order whatever the lane.
 **Fixed-accumulator guard.** Retail writes body B's velocity even when B
 is the fixed accumulator; the value written is the old one unless an
 impulse is NaN or infinite. The kernel computes that write and compares it
-with the stored bits. If it would change, that island reruns on the
+with the stored bits.
+
+If it would change, that island reruns on the
 scalar path with a real shared accumulator. Other islands are unaffected,
 because retail gives each island its own freshly zeroed one. Exact by
 construction, and never taken in a sane world.
@@ -587,7 +592,9 @@ construction, and never taken in a sane world.
 than the highest level among earlier groups that share a dynamic body with
 it. Groups of one level touch disjoint dynamic bodies, and every pair of
 groups that share a body keeps its relative order, so executing level by
-level gives the bits of the sequential order. Groups of one level and one
+level gives the bits of the sequential order.
+
+Groups of one level and one
 signature run as lanes. This helps piles and ragdolls; a biped on the
 ground has one dynamic body and stays serial. The fixed-accumulator guard
 applies here too. It is the last slice, and only if the campaign census
@@ -769,17 +776,19 @@ allocation order is covered.
   that change bodies, remove contacts and queue world operations, as
   `sim_physics_differential.rs` does for child calls. This is the test of
   §7.3.
-- **Multi-step.** 600 steps of a fixture world, comparing a digest
-  every step. Divergence that needs history (cached features, welding,
-  deactivation timers) shows here. The corpus is
-  `the_integrate_phase_corpus_holds_for_600_steps`
-  (`sim_havok_differential.rs`): three seeded worlds of one to four
-  islands, each stepped 600 times through the integrate phase by the
-  lifted phase and by `sim_havok::integrate_phase`, the RAM digest equal
-  after every step. A step the model declines runs lifted on both sides
-  and is counted. Its deactivation periods outlast the run, so the
-  timers accumulate and no island deactivates. The collide phase joins
-  it when its callees have models.
+- **Multi-step.** `the_integrate_phase_corpus_holds_for_600_steps` in
+  `sim_havok_differential.rs` compares RAM byte for byte after each of
+  600 integrate steps in three seeded random worlds and two variants
+  with retail solver inputs. The model must integrate every island on
+  every step of seed 0 and both variants. Each variant must solve exactly
+  one contact island per step (1,200 solves total). The variants use the
+  leading fixed accumulator and set both scales to `1 / iterations`.
+
+  Only the random contact worlds (seeds 1 and 2) may decline with
+  `PhaseDecline::Island`. Their stale offsets and independent scales can
+  produce invalid accumulator references or non-finite contact values.
+  The test counts each decline and runs that step lifted on both sides
+  to keep subsequent steps in sync. No island deactivates during the run.
 
 ### 9.4 Runs
 

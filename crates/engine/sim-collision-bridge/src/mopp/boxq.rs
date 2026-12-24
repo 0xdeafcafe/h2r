@@ -24,15 +24,7 @@ use crate::preflight::{CollisionMemory, Outputs};
 use sim_collision::{Bail, CollisionWorld, Entry, GuestRead};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_core::det;
-use sim_havok::array::Header;
-use sim_havok::mem::{Journal, System, Words};
-
-/// The memory system's dispatcher slots `0x002d91d0` calls (allocate with
-/// class `0x12`, free), and the bodies the model transcribes.
-const ALLOCATE_SLOT: u32 = 0x10;
-const ALLOCATE: u32 = 0x0014_72c0;
-const FREE_SLOT: u32 = 0x14;
-const FREE: u32 = 0x0014_7320;
+use sim_havok::mem::{Journal, Words};
 
 /// What the entry writes, decided before anything is written.
 struct Plan {
@@ -69,35 +61,10 @@ impl<M: Memory> Words for View<'_, M> {
 }
 
 /// `0x002d91d0(array, 4)` on the journal, the array's size current: the
-/// new block's pointer, or `None` off the allocator model.
+/// new block's pointer, or `None` off the allocator model (the memory
+/// system's table is not the dispatcher transcribed, or no pool has room).
 fn expand(j: &mut Journal, array: u32) -> Option<u32> {
-    let system = j.get(sim_havok::layout::MEMORY_SYSTEM)?;
-    let table = j.get(system)?;
-    if j.get(table.wrapping_add(ALLOCATE_SLOT))? != ALLOCATE || j.get(table.wrapping_add(FREE_SLOT))? != FREE {
-        return None;
-    }
-    let pools = System::read(j)?;
-    let header = Header {
-        data: j.get(array.wrapping_add(l::DATA))?,
-        count: j.get(array.wrapping_add(l::SIZE))?,
-        capacity: j.get(array.wrapping_add(l::CAPACITY))?,
-    };
-    let grow = header.grow(4);
-    let block = pools.allocate(j, grow.allocate)?;
-    if block == 0 {
-        return None;
-    }
-    // `0x002d8db0`: `rep movsd` forward.
-    for at in (0..grow.copy).step_by(4) {
-        let word = j.get(header.data.wrapping_add(at))?;
-        j.put(block.wrapping_add(at), word)?;
-    }
-    if let Some((old, bytes)) = grow.free {
-        pools.free(j, old, bytes)?;
-    }
-    j.put(array.wrapping_add(l::DATA), block)?;
-    j.put(array.wrapping_add(l::CAPACITY), grow.capacity)?;
-    Some(block)
+    sim_havok::array::expand(j, array, 4)
 }
 
 /// The keys appended one at a time as the interpreter's leaves do
@@ -418,6 +385,7 @@ mod tests {
         use runtime::{Guest, guest::Permissions};
         use sim_collision::mopp::{HEADER_BYTES, SIZE};
         use sim_havok::layout as h;
+        use sim_havok::mem::{ALLOC_SLOT, DISPATCH_ALLOCATE, DISPATCH_FREE, FREE_SLOT};
 
         let base = 0x30000;
         let (sp, vm, aabb, array, data, code) =
@@ -442,8 +410,8 @@ mod tests {
             (data, 0x1234),
             (h::MEMORY_SYSTEM, system),
             (system, table),
-            (table + ALLOCATE_SLOT, ALLOCATE),
-            (table + FREE_SLOT, FREE),
+            (table + ALLOC_SLOT, DISPATCH_ALLOCATE),
+            (table + FREE_SLOT, DISPATCH_FREE),
             (h::POOL_MODE, 1),
             (h::DIRECTORY_POOL, pool),
             (pool, h::DIRECTORY_VTABLE),

@@ -812,9 +812,7 @@ pub(crate) fn set(j: &mut Journal, at: u32, v: u32) -> Result<(), Fallback> {
 }
 
 fn put_byte(j: &mut Journal, at: u32, v: u8) -> Result<(), Fallback> {
-    let w = word(j, at & !3)?;
-    let s = 8 * (at & 3);
-    set(j, at & !3, w & !(0xff << s) | u32::from(v) << s)
+    j.put_byte(at, v).ok_or(Fallback::Memory)
 }
 
 /// `mov [at], r16`.

@@ -215,19 +215,6 @@ impl Layout {
     }
 }
 
-/// The LIFO descriptor's virtuals the entry calls when the inline block
-/// does not fit or is the chunk's first (`0x002d7020`, `0x002d7090`), and
-/// the dispatcher's allocate and free they call (`0x001472c0`,
-/// `0x00147320`); [`mem`] models those four.
-pub const LIFO_PUSH_SLOT: u32 = 0x24;
-pub const LIFO_POP_SLOT: u32 = 0x28;
-const LIFO_PUSH: u32 = 0x002d_7020;
-const LIFO_POP: u32 = 0x002d_7090;
-const DISPATCH_ALLOCATE_SLOT: u32 = 0x10;
-const DISPATCH_FREE_SLOT: u32 = 0x14;
-const DISPATCH_ALLOCATE: u32 = 0x0014_72c0;
-const DISPATCH_FREE: u32 = 0x0014_7320;
-
 /// The block an island spilled into (`0x0031c17d..0x0031c29d`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spill {
@@ -256,25 +243,6 @@ fn align16(n: u32) -> u32 {
     n.wrapping_add(15) & !15
 }
 
-/// The memory system `[0x00480118]` with the four virtuals the model
-/// covers, or `None`.
-fn lifo_system(j: &Journal) -> Option<(u32, System)> {
-    let d = j.get(l::MEMORY_SYSTEM)?;
-    let vt = j.get(d)?;
-    let slots = [
-        (LIFO_PUSH_SLOT, LIFO_PUSH),
-        (LIFO_POP_SLOT, LIFO_POP),
-        (DISPATCH_ALLOCATE_SLOT, DISPATCH_ALLOCATE),
-        (DISPATCH_FREE_SLOT, DISPATCH_FREE),
-    ];
-    for (slot, f) in slots {
-        if j.get(vt.wrapping_add(slot))? != f {
-            return None;
-        }
-    }
-    Some((d, System::read(j)?))
-}
-
 /// Take `bytes` (rounded up to 16) from the LIFO descriptor: inline when
 /// the remaining bytes allow (signed), else through `vt[+0x24]`.
 fn lifo_take(j: &mut Journal, bytes: u32) -> Result<u32, Fallback> {
@@ -282,11 +250,11 @@ fn lifo_take(j: &mut Journal, bytes: u32) -> Result<u32, Fallback> {
     let request = align16(bytes);
     let remaining = j.get(d.wrapping_add(l::POOL_LIFO_REMAINING)).ok_or(Fallback::Memory)?;
     if request as i32 > remaining as i32 {
-        let (d, sys) = lifo_system(j).ok_or_else(|| {
+        let (d, sys) = System::read_lifo(j).ok_or_else(|| {
             why(Fallback::Overflow, "the LIFO block does not fit and the memory system's virtuals are not 0x2d7020/0x2d7090/0x1472c0/0x147320")
         })?;
         return mem::lifo_allocate(&sys, j, d, request).ok_or_else(|| {
-            why(Fallback::Overflow, "the LIFO block does not fit and the dispatcher cannot give one (class and borrowed pools both null into the overflow object, or the request is past i32::MAX)")
+            why(Fallback::Overflow, "the LIFO block does not fit and the dispatcher cannot give one (class and borrowed pools both null with no overflow pool built, or the request is past i32::MAX)")
         });
     }
     let cursor = d.wrapping_add(l::POOL_LIFO_CURSOR);
@@ -309,7 +277,7 @@ fn lifo_release(j: &mut Journal, spill: Spill) -> Result<u32, Fallback> {
     if bytes != 0 {
         let payload = j.get(d.wrapping_add(l::POOL_LIFO_PAYLOAD)).ok_or(Fallback::Memory)?;
         if spill.block == payload || payload == 0 {
-            let (d, sys) = lifo_system(j).ok_or_else(|| why(Fallback::Overflow, "giving the block back: the memory system's virtuals are not the modelled four"))?;
+            let (d, sys) = System::read_lifo(j).ok_or_else(|| why(Fallback::Overflow, "giving the block back: the memory system's virtuals are not the modelled four"))?;
             mem::lifo_free(&sys, j, d, bytes).ok_or_else(|| why(Fallback::Overflow, "giving the block back: the dispatcher's free declines (more than 0x2000 bytes from the class pool calls an import, or no pool owns the pointer)"))?;
             return Ok(0);
         }

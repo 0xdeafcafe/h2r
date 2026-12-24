@@ -45,11 +45,11 @@ mod tests {
     use crate::havok_shell::Callee;
     use guest_layout::testing::FakeGuest;
     use sim_havok::layout as l;
-    use sim_havok::mem::{DISPATCH_ALLOCATE, DISPATCH_FREE, LIFO_ALLOCATE, LIFO_FREE};
+    use sim_havok::mem::{ALLOC_SLOT, DISPATCH_ALLOCATE, DISPATCH_FREE, FREE_SLOT, LIFO_ALLOCATE, LIFO_FREE, LIFO_POP_SLOT, LIFO_PUSH_SLOT};
 
     /// The dispatcher (`[0x480118]`), its table, and the directory pool
     /// mode 1 hands every block from.
-    const DISPATCHER: u32 = 0x0047_98b0;
+    const DISPATCHER: u32 = l::DISPATCH_OBJECT;
     const TABLE: u32 = 0x0045_378c;
     const DIRECTORY: u32 = 0x0060_0000;
     const BLOCKS: u32 = DIRECTORY + l::DIRECTORY_AT;
@@ -62,7 +62,7 @@ mod tests {
             g.map(page, 0x1000);
         }
         g.map(DIRECTORY, l::DIRECTORY_AT + l::DIRECTORY_POOL_BYTES);
-        for (slot, entry) in [(0x10, DISPATCH_ALLOCATE), (0x14, DISPATCH_FREE), (0x24, LIFO_ALLOCATE), (0x28, LIFO_FREE)] {
+        for (slot, entry) in [(ALLOC_SLOT, DISPATCH_ALLOCATE), (FREE_SLOT, DISPATCH_FREE), (LIFO_PUSH_SLOT, LIFO_ALLOCATE), (LIFO_POP_SLOT, LIFO_FREE)] {
             g.put_u32(TABLE + slot, entry);
         }
         for (i, f) in [0x0022_c0a0, 0x0022_c0c0, 0x0022_c0d0, 0x0022_c280, 0x0022_c300, 0x0022_c320].into_iter().enumerate() {

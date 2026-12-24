@@ -10,18 +10,9 @@
 //! [`Fallback::Listener`] before anything is applied. A released object
 //! whose reference count reaches zero goes to `0x00279740` and its
 //! virtual destructor, which the model does not cover: [`Fallback::Pending`].
-use crate::array::Header;
 use crate::integrate_phase::{Fallback, MAX_ISLANDS};
 use crate::mem::{Journal, System};
 
-/// The memory system's dispatcher slots `0x002d91d0` and the island
-/// destructor call (allocate with class `0x12`, free), and the bodies the
-/// model transcribes.
-const ALLOCATE_SLOT: u32 = 0x10;
-const ALLOCATE: u32 = 0x0014_72c0;
-const FREE_SLOT: u32 = 0x14;
-const FREE: u32 = 0x0014_7320;
-const MEMORY_SYSTEM: u32 = crate::layout::MEMORY_SYSTEM;
 const CAPACITY_MASK: u32 = 0x7fff_ffff;
 
 /// The world's active and inactive island arrays (data, count, capacity).
@@ -77,36 +68,18 @@ fn count(j: &Journal, at: u32) -> Result<i32, Fallback> {
     if n > MAX_ISLANDS as i32 { Err(Fallback::Memory) } else { Ok(n) }
 }
 
-/// The dispatcher with the two slots the model transcribes, and its pools.
+/// The dispatcher with the two slots the model transcribes, and its pools
+/// (`0x002d91d0` and the island destructor call its allocate with class
+/// `0x12` and its free).
 fn memory(j: &Journal) -> Result<System, Fallback> {
-    let system = word(j, MEMORY_SYSTEM)?;
-    let table = word(j, system)?;
-    if word(j, table.wrapping_add(ALLOCATE_SLOT))? != ALLOCATE || word(j, table.wrapping_add(FREE_SLOT))? != FREE {
-        return Err(Fallback::Memory);
-    }
-    System::read(j).ok_or(Fallback::Memory)
+    System::read_dispatched(j).ok_or(Fallback::Memory)
 }
 
 /// `0x002d91d0(array, 4)` on the journal: twice the count (one when
 /// empty), the old words copied, the old data freed when owned, then the
 /// header's data and capacity.
 fn expand(j: &mut Journal, array: u32) -> Result<(), Fallback> {
-    let pools = memory(j)?;
-    let header = Header { data: word(j, array)?, count: word(j, array + 4)?, capacity: word(j, array + 8)? };
-    let grow = header.grow(4);
-    let block = pools.allocate(j, grow.allocate).ok_or(Fallback::Memory)?;
-    if block == 0 {
-        return Err(Fallback::Memory);
-    }
-    for at in (0..grow.copy).step_by(4) {
-        let w = word(j, header.data.wrapping_add(at))?;
-        put(j, block.wrapping_add(at), w)?;
-    }
-    if let Some((old, bytes)) = grow.free {
-        pools.free(j, old, bytes).ok_or(Fallback::Memory)?;
-    }
-    put(j, array, block)?;
-    put(j, array + 8, grow.capacity)
+    crate::array::expand(j, array, 4).map(|_| ()).ok_or(Fallback::Memory)
 }
 
 /// The append every caller inlines: grow when the count equals the
@@ -189,7 +162,7 @@ pub fn deactivate(j: &mut Journal, world: u32, island: u32) -> Result<(), Fallba
     put(j, world + 0xc, left)?;
     let index =word(j, world + WORLD_INACTIVE + 4)?.wrapping_sub(1);
     put(j, island + ISLAND_INDEX, index)?;
-    crate::deactivation::put_byte(j, island + ISLAND_ACTIVE, 0).ok_or(Fallback::Memory)?;
+    j.put_byte(island + ISLAND_ACTIVE, 0).ok_or(Fallback::Memory)?;
     // A listener to call is the deactivation's, not the walk's.
     island_deactivated(j, world, island).map_err(|e| if e == Fallback::Listener { Fallback::Deactivate } else { e })
 }

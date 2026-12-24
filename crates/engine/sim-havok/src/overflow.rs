@@ -6,7 +6,6 @@
 //! hold (`0x00147090`), and the closing call flags its subject when that
 //! changed. The step's wrapper acts on the flag after the step, so
 //! whether a pool was used is behaviour.
-use crate::deactivation::put_byte;
 use crate::layout as l;
 use crate::mem::Journal;
 
@@ -126,8 +125,8 @@ pub fn close(j: &mut Journal, scope: Scope, subject: u32) -> Option<Closed> {
             eax: 0,
         });
     }
-    put_byte(j, subject.wrapping_add(SUBJECT_FLAG), 1)?;
-    put_byte(j, FLAGGED_ANY, 1)?;
+    j.put_byte(subject.wrapping_add(SUBJECT_FLAG), 1)?;
+    j.put_byte(FLAGGED_ANY, 1)?;
     Some(Closed {
         changed: true,
         eax: (difference & !0xff) | 1,
