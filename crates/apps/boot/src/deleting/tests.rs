@@ -13,6 +13,11 @@ fn the_complete_destructor_and_both_returns_are_bound() {
     );
     let target: BTreeSet<_> = targets().collect();
     assert!(entries().all(|e| !target.contains(&e)));
+    // Each layout's resume offsets, spelled out by hand.
+    for (size, destroy, release) in [(28, 8, 21), (30, 10, 23), (37, 8, 31), (40, 8, 34)] {
+        let s = site(0x1000, 0x2000, size);
+        assert_eq!(s.resumes, [0x1000 + destroy, 0x1000 + release], "size {size}");
+    }
     let s = site(DELETE - 21, DELETE - 13, 28);
     let code = [
         0x56, 0x8b, 0xf1, 0xe8, 0, 0, 0, 0, 0xf6, 0x44, 0x24, 8, 1, 0x74, 7, 0x56, 0xe8, 0, 0, 0,

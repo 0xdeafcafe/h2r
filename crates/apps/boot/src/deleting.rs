@@ -18,11 +18,26 @@ struct Site {
     resumes: [u32; 2],
 }
 
+/// Body length of the one layout with `mov eax, esi` before the call.
+const VIA_EAX_SIZE: usize = 30;
+/// The prefix saves ESI or EDI and copies ECX into it. The EAX
+/// variant also copies ESI into EAX before the relative call.
+const PREFIX: u32 = 3;
+const PREFIX_EAX: u32 = 5;
+const CALL: u32 = 5;
+/// The epilogue returns the saved pointer, restores ESI or EDI and pops four bytes.
+const EPILOGUE: u32 = 6;
+/// Plain delete also pops its argument into ECX after the call.
+const POP_ARGUMENT: u32 = 1;
+
+// Resume points are derived from the body length: sizes up to
+// `VIA_EAX_SIZE` release through plain delete, longer ones through the
+// pool. `bind` checks the bytes at these offsets and the tests lock them.
 const fn site(entry: u32, destructor: u32, size: usize) -> Site {
     let end = entry + size as u32;
-    let destroy = entry + if size == 30 { 10 } else { 8 };
-    // Only the plain delete path pops an argument into ECX.
-    let release = end - if size <= 30 { 7 } else { 6 };
+    let prefix = if size == VIA_EAX_SIZE { PREFIX_EAX } else { PREFIX };
+    let destroy = entry + prefix + CALL;
+    let release = end - EPILOGUE - if size <= VIA_EAX_SIZE { POP_ARGUMENT } else { 0 };
     Site {
         entry,
         destructor,
@@ -205,7 +220,7 @@ impl Site {
         if bytes.len() != self.size {
             return None;
         }
-        let call = (self.resumes[0] - self.entry - 5) as usize;
+        let call = (self.resumes[0] - self.entry - CALL) as usize;
         let (prefix, rest) = bytes.split_at_checked(call)?;
         let (edi, via_eax) = match *prefix {
             [0x56, 0x8b, 0xf1] => (false, false),

@@ -70,3 +70,18 @@ fn a_busy_player_accepts_the_next_frame_and_clear_joins_prior_work() {
     drop(player);
     assert_eq!(log.into_iter().collect::<Vec<_>>(), [8]);
 }
+
+#[test]
+fn each_frame_selects_the_map_then_applies_only_its_own_updates() {
+    let (log, rx) = mpsc::channel();
+    let (_tx, gate) = mpsc::channel();
+    let host = Probe { owner: thread::current().id(), log, gate, tick: 0 };
+    let mut player = Playback::spawn(host, |host, _| host.log.send(100).unwrap()).unwrap();
+    let handle = Handle::from_raw(7);
+    player.event(&TableEvent::Stopped { handle, fade_ticks: 1, tick: 1 });
+    player.frame(&Scene { tick: 1, ..Scene::default() });
+    player.frame(&Scene { tick: 2, ..Scene::default() });
+    // A request returns only after both frames have run.
+    player.counters();
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [100, 7, 1, 100, 2]);
+}
