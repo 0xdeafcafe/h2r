@@ -1,15 +1,15 @@
 # DSP effects
 
 Status: Partly built. Function-driven effect parameters, the chorus and the headset effects are not.
-Code: `crates/engine/sim-bridge/src/sim_sound/voice_fx.rs` (`playback_fx`, `voice_fx`), `crates/engine/sim-bridge/src/sim_sound/mixer_feed.rs` (`TableHost::playback`, `effect_bus`), `crates/platform/audio/src/dspfx.rs` (`DspState`). Tests: `voice_fx/tests.rs`, `mixer_feed/tests.rs` (`a_playback_filters_its_voice_and_sends_it_to_its_effect`), `dspfx::tests`.
+Code: `crates/engine/sim-bridge/src/sim_sound/voice_fx.rs` (`playback_fx`, `voice_fx`), `levels.rs` (`GuestLevels::channel_mix`), `mixer_feed.rs` (`TableHost::playback`, `effect_bus`, `effect_bins`), `crates/platform/audio/src/dspfx.rs` (`DspState`). Tests: `voice_fx/tests.rs`, `mixer_feed/tests.rs`, `dspfx::tests`.
 Switch: none.
 
 A sound's tag picks its voice effects through its playback rows: a filter,
 two LFOs and a GP DSP effect such as the radio's distortion. Retail reads
 the rows as the voice starts and turns them into `SetFilter`, `SetLFO` and
 `XAudioSetEffectData` calls. Here the sim bridge reads the same rows and the
-mixer runs the effects natively. Every value a voice gets comes from its
-sound's tag data.
+mixer runs the effects natively. The sound's tags supply effect parameters
+and the driver panner supplies the speaker send trim.
 
 ## How it works
 
@@ -49,6 +49,7 @@ times `f32 0x37800080`.
 | `0x2201f0` LFOs: delay `×1500`, frequency `×43.69067`, pitch `×128`, cutoff and gain `×16` | `voice_fx::lfo_descs` | `the_lfos_take_retail_scales_and_limits` |
 | `0x2222c0` template values: default, constant override, min/max | `voice_fx::effect_params` | `the_template_defaults_stand_where_nothing_overrides_and_values_are_limited` |
 | `0x1914f0` input name to bin: `0x1300012d` 13, `0x14000135` 14, `0x1600013c..f` 27 to 30 | `voice_fx::effect_bin` | `the_input_effect_names_give_their_bins` |
+| `0x2afccd`, `0x2af800`: effect bin at unity for mono, stereo trim on each stereo channel | `GuestLevels::channel_mix`, `mixer_feed::effect_bins` | `positioned_stereo_radio_sends_both_channels_at_the_panner_trim`, `flat_stereo_radio_uses_the_panner_send_on_the_main_mix` |
 | `XAudioSetEffectData` type 4 (`0x37bbea`): level `0x379fc4`, two peaking sections `0x37a032` | `dspfx::distortion_words` | `dspfx::tests` |
 
 ## The campaign's effects
@@ -64,16 +65,39 @@ From `sound\global_fx` and the gestalt rows:
 | `global_speaker_chorus` (effects 4 to 7, mask `0xf0`) | `global_test` only | no |
 | `controller_0..3_headset` (bins 27 to 30) | the headset outputs | no |
 
+## Radio routing
+
+The effect template selects bin 13. Retail's effect-bin flag gates the
+normal dry speaker panner (`0x12a33f`, `0x21fea5`). The speaker mix-bin
+builder appends the effect send with unity gain for mono and the live
+panner's `+0x18` trim for each channel of stereo
+(`0x2afccd`, `0x2af800`). The default panner initialises that trim to
+−3 dB (`0x21e7ab`).
+
+The feed carries it in `ChannelMix::stereo_send_db`
+for both flat and positioned voices. With no panner value, the feed
+averages the input channels. The effect bus runs on the main mixer, so
+the feed routes the voice there with the controller speaker enabled.
+
+The 3D radio preset sets source flag bit 8 (`0x21d1a2`). Retail uses
+it to bypass the admission distance cutoff (`0x127db2`) and scale the
+playback filter with distance gain (`0x12a3df`). The native feed centres
+the radio send and uses the authored channel level and fades. The
+distortion level uses the remote end of the preset's spline.
+
+The four-speaker override in `0x21fd3e` consumes gains from the positioned
+loop owner callback (`0x21acc0`, `0x12a31a`). Retail accumulates those
+gains for positioned loops with bit 7 set in the looping tag
+(`0x21a2bd`). The human and Covenant radio component loop tags in Delta
+Approach have that bit clear and use the standard loop routing. The
+radio preset's effect send uses the speaker mix-bin path above.
+
 ## Rules and limits
 
 - The filter's type 2 ("both") is for mono voices only; a stereo voice with
   it gets no filter, as in `0x2201f0`.
 - The effect is shared: the last start's parameters stand, as each
   `XAudioSetEffectData` replaces the last.
-- For the 3D radio presets, the channel's authored gain and fades feed
-  the radio bus. Camera distance and direction do not change the radio
-  send. Retail's `0x21fd3e` calculates a radio send from four speaker
-  gains. The host uses a centred send.
 - A read fault in the rows counts `sound.playback_faults` and the voice
   plays dry.
 - The right pair of a stereo voice's filter (`c2`, `c3` in modes 1 and 2)
@@ -81,7 +105,9 @@ From `sound\global_fx` and the gestalt rows:
 
 Where retail's data ends: every parameter, and the DSP words they become,
 come from the tags and retail's conversions. The DSP program that reads the
-words is in the title's `DSPImage` section, which is encrypted. So
+words is in the title's `DSPImage` section, which is encrypted.
+
+So
 `dspfx::DspState` is a reading of the parameter layout, not a port: pre
 section, clip at the level, post section, each channel alone. The effect's
 output goes to the front pair at 0 dB; retail's output bins are in the
@@ -89,8 +115,6 @@ image's chain. The parametric EQ's Q table (`fx::parameq_q`, the width read as a
 
 ## Not verified
 
-- The voice's direct bins are left out for a sound with an effect from a
-  partial read of `0x21fea5` (template flag bit 0).
 - The distortion's level, clip shape and output level against a retail
   capture of a radio line.
 

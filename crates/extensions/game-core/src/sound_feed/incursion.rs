@@ -351,8 +351,10 @@ fn mix(
                 handle,
                 cue.db.map(|db| ChannelMix {
                     db: db + 20. * level.log10(),
+                    pitch: 0.0,
                     distance: [0.; 2],
                     flat: None,
+                    stereo_send_db: None,
                 }),
             ));
         }

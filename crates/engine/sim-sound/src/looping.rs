@@ -25,6 +25,8 @@ use crate::schedule::duration_ticks;
 use crate::segments::playing::{self, Segments};
 use crate::segments::stopping::OutSegment;
 
+pub(crate) mod pitch;
+
 /// Rows in the loop pool: retail's `0x80` (`0x21a0ca`).
 pub const CAPACITY: u32 = 128;
 /// `"looping sounds"` (`0x4570ec`) seeds the first salt.
@@ -91,6 +93,14 @@ impl TrackTag {
     fn sound(&self, segment: Segment) -> Option<TagIndex> {
         self.segments.get(usize::from(segment.0)).copied().flatten()
     }
+
+    /// `0x21a5b5`: a normal-only track stays in its normal sequence even
+    /// when the owner asks the rest of the loop to switch to the alternate.
+    fn wants_alternate(&self, alternate: bool) -> bool {
+        alternate && (self.flags & 0x14 != 0
+            || [Segment::ALT_TRANS_IN, Segment::ALT_LOOP, Segment::ALT_TRANS_OUT, Segment::ALT_OUT]
+                .into_iter().any(|segment| self.sound(segment).is_some()))
+    }
 }
 
 /// One detail sound of a looping sound tag (`+0x28` rows of `0x34` bytes).
@@ -110,6 +120,21 @@ pub struct LoopTag {
     pub details: Vec<DetailTag>,
 }
 
+/// Playback inputs for a sound used as a loop segment.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LoopPlayback {
+    /// Playback row `+0xc`: maximum change in scale per second.
+    pub scale_rate: f32,
+    /// `snd!` byte `+1` bit 5: play overlapping pitch ranges concurrently.
+    pub blend_pitch_ranges: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TrackScale {
+    bits: u32,
+    tick: u32,
+}
+
 /// One track's state (`+0x88` rows): the segment it plays and its sounds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Track {
@@ -122,6 +147,8 @@ pub struct Track {
     /// Every sound the track holds, in link order: the primary, overlays
     /// and sounds still fading out.
     pub members: Vec<Handle>,
+    /// `+0x10`: the track's smoothed playback scale, when rate limited.
+    scale: Option<TrackScale>,
 }
 
 /// One playing looping sound.
@@ -145,6 +172,16 @@ pub struct Looping {
     pub tracks: Vec<Track>,
     /// `+0x58`: per detail sound, the mixer clock (ms) it next plays after.
     pub details: Vec<i32>,
+}
+
+impl Looping {
+    pub(crate) fn track_source(&self, track: usize) -> SourceParams {
+        let mut source = self.source;
+        if let Some(scale) = self.tracks.get(track).and_then(|track| track.scale) {
+            source.0[1] = scale.bits;
+        }
+        source
+    }
 }
 
 /// Why a loop did not start.
@@ -231,14 +268,15 @@ impl Sounds {
             let overlay = Segments::from_track_flags(track.flags).overlay(0);
             match intro {
                 Some(sound) if !overlay => {
-                    let primary = self.play(rng, tags, levels, handle, i, sound, None, tick);
+                    let primary = self.play(rng, tags, levels, handle, i, sound, None, None, tick);
                     self.set_track(handle, i, Segment::IN, primary);
                 }
                 _ => {
                     if let Some(sound) = intro {
-                        self.play(rng, tags, levels, handle, i, sound, None, tick);
+                        self.play(rng, tags, levels, handle, i, sound, None, None, tick);
                     }
-                    self.advance(rng, tags, levels, handle, i, Segment::IN, None, tick);
+                    let (segment, primary) = self.advance(rng, tags, levels, handle, i, Segment::IN, None, tick);
+                    self.set_track(handle, i, segment, primary);
                 }
             }
         }
@@ -252,10 +290,9 @@ impl Sounds {
         Ok(handle)
     }
 
-    /// Ask for the alternate sequence or the normal one. A track whose
-    /// segment is in the other sequence moves on at once: its transition
-    /// plays, the new segment starts, and with track flag bit 2 the old
-    /// segment crossfades out over the track's crossfade.
+    /// Refresh the requested sequence and retry an empty track. A playing
+    /// track switches at its boundary, or immediately with track flag bit 2
+    /// and the track's crossfade (`0x21a8b1`).
     #[allow(clippy::too_many_arguments)]
     pub fn loop_set_alternate(
         &mut self,
@@ -276,17 +313,29 @@ impl Sounds {
         let Some(def) = tags.looping(tag).cloned() else { return false };
         for (i, track) in def.tracks.iter().enumerate() {
             let Some(t) = self.loops.get(handle).and_then(|l| l.tracks.get(i)) else { continue };
-            if t.current.in_alternate() == alternate {
-                continue;
-            }
-            let old = t.primary;
             let current = t.current;
-            self.advance(rng, tags, levels, handle, i, current, None, tick);
-            if let Some(old) = old
-                && track.flags & 4 != 0
-                && self.loops.get(handle).and_then(|l| l.tracks.get(i)).is_some_and(|t| t.primary != Some(old))
-            {
+            let same_sequence = current.in_alternate() == track.wants_alternate(alternate);
+            if let Some(old) = t.primary {
+                if same_sequence || track.flags & 4 == 0 {
+                    continue;
+                }
+                let (segment, primary) = self.advance(rng, tags, levels, handle, i, current, None, tick);
+                // A failed admission leaves the old primary playing so its
+                // boundary can still advance the chain.
+                if primary.is_none() && track.sound(segment).is_some() {
+                    continue;
+                }
+                self.set_track(handle, i, segment, primary);
                 self.stop(old, tick, seconds_to_ticks(track.crossfade), owners);
+            } else {
+                let options = Segments::from_track_flags(track.flags);
+                let retry = track.sound(current).filter(|_| same_sequence && !options.overlay(u32::from(current.0)));
+                let (segment, primary) = if let Some(sound) = retry {
+                    (current, self.play(rng, tags, levels, handle, i, sound, None, None, tick))
+                } else {
+                    self.advance(rng, tags, levels, handle, i, current, None, tick)
+                };
+                self.set_track(handle, i, segment, primary);
             }
         }
         true
@@ -322,7 +371,7 @@ impl Sounds {
                 OutSegment::Alternate => Segment::ALT_OUT,
                 OutSegment::Normal => Segment::OUT,
             };
-            let played = track.sound(out).and_then(|sound| self.play(rng, tags, levels, handle, i, sound, None, tick));
+            let played = track.sound(out).and_then(|sound| self.play(rng, tags, levels, handle, i, sound, None, None, tick));
             self.set_track(handle, i, out, played);
         }
         true
@@ -365,7 +414,8 @@ impl Sounds {
         freed
     }
 
-    /// A loop's new source: the sounds it admits from here on play there.
+    /// Refresh the loop's position and target scale. Playing track voices
+    /// read the effective scale after the track's rate limit.
     pub fn loop_set_source(&mut self, handle: Handle, source: SourceParams) -> bool {
         let Some(l) = self.loops.get_mut(handle) else { return false };
         l.source = source;
@@ -403,11 +453,10 @@ impl Sounds {
         true
     }
 
-    /// The loops' part of the sound phase, first in it: each loop in slot
-    /// order moves each track whose segment sound's end tick has come on to
-    /// its next segment (a repeating segment plays again), then plays each
-    /// detail sound whose deadline has passed and draws its next one. A
-    /// stopped loop with no sounds left is freed.
+    /// The loops' part of the sound phase, first in it. Each track updates
+    /// its playback scale and clocks, then replaces ending segments and
+    /// refreshes blended ranges. Details play after their deadlines and
+    /// draw their next ones. A stopped loop with no sounds left is freed.
     pub fn step_loops(&mut self, rng: &mut Rng, tags: &dyn SoundTags,
         levels: &dyn Levels, tick: u32) {
         for handle in self.loops.handles() {
@@ -418,16 +467,28 @@ impl Sounds {
                 }
                 continue;
             }
-            for (i, t) in l.tracks.iter().enumerate() {
+            let Some(def) = tags.looping(l.tag) else { continue };
+            for (i, (t, track)) in l.tracks.iter().zip(&def.tracks).enumerate() {
+                let playback = track.sound(t.current).map(|sound| tags.loop_playback(sound)).unwrap_or_default();
+                self.step_track_scale(handle, i, playback.scale_rate, tick);
+                self.step_track_clocks(tags, handle, i, &t.members, tick);
+                let alternate = track.wants_alternate(l.alternate);
+                if playback.blend_pitch_ranges && matches!(t.current, Segment::LOOP | Segment::ALT_LOOP)
+                    && t.current.next(alternate) == t.current
+                    && let Some(sound) = track.sound(t.current)
+                    && self.step_pitch_ranges(rng, tags, levels, handle, i, t, track, sound, tick)
+                {
+                    continue;
+                }
                 let due = t.primary.and_then(|p| self.instances.get(p)).is_some_and(|p| {
                     p.phase == Phase::Playing && p.end.is_some_and(|end| end <= tick)
                 });
                 // The next segment continues the one ending now.
                 if due {
-                    self.advance(rng, tags, levels, handle, i, t.current, t.primary, tick);
+                    let (segment, primary) = self.advance(rng, tags, levels, handle, i, t.current, t.primary, tick);
+                    self.set_track(handle, i, segment, primary);
                 }
             }
-            let Some(def) = tags.looping(l.tag) else { continue };
             let now = clock_ms(tick);
             for (d, detail) in def.details.iter().enumerate() {
                 let Some(&deadline) = l.details.get(d) else { continue };
@@ -452,10 +513,10 @@ impl Sounds {
     /// the primary ending on this tick, which the new primary continues.
     #[allow(clippy::too_many_arguments)]
     fn advance(&mut self, rng: &mut Rng, tags: &dyn SoundTags,
-        levels: &dyn Levels, handle: Handle, i: usize, from: Segment, follows: Option<Handle>, tick: u32) {
-        let Some(l) = self.loops.get(handle) else { return };
-        let alternate = l.alternate;
-        let Some(track) = tags.looping(l.tag).and_then(|d| d.tracks.get(i)).copied() else { return };
+        levels: &dyn Levels, handle: Handle, i: usize, from: Segment, follows: Option<Handle>, tick: u32) -> (Segment, Option<Handle>) {
+        let Some(l) = self.loops.get(handle) else { return (from, None) };
+        let Some(track) = tags.looping(l.tag).and_then(|d| d.tracks.get(i)).copied() else { return (from, None) };
+        let alternate = track.wants_alternate(l.alternate);
         let options = Segments::from_track_flags(track.flags);
         let choice = playing::select(
             u32::from(from.0),
@@ -467,16 +528,16 @@ impl Sounds {
         .expect("the chain reads no fallible state");
         let segment = Segment(choice.segment as u8);
         if choice.overlay != NONE {
-            self.play(rng, tags, levels, handle, i, TagIndex(choice.overlay), None, tick);
+            self.play(rng, tags, levels, handle, i, TagIndex(choice.overlay), None, None, tick);
         }
         let primary = if choice.primary != NONE {
-            self.play(rng, tags, levels, handle, i, TagIndex(choice.primary), follows, tick)
+            self.play(rng, tags, levels, handle, i, TagIndex(choice.primary), follows, None, tick)
         } else if segment == from && from.next(alternate) == from {
-            track.sound(from).and_then(|sound| self.play(rng, tags, levels, handle, i, sound, follows, tick))
+            track.sound(from).and_then(|sound| self.play(rng, tags, levels, handle, i, sound, follows, None, tick))
         } else {
             None
         };
-        self.set_track(handle, i, segment, primary);
+        (segment, primary)
     }
 
     fn set_track(&mut self, handle: Handle, i: usize, segment: Segment, primary: Option<Handle>) {
@@ -490,14 +551,16 @@ impl Sounds {
     /// Admit one sound for track `i` and link it to the track.
     #[allow(clippy::too_many_arguments)]
     fn play(&mut self, rng: &mut Rng, tags: &dyn SoundTags,
-        levels: &dyn Levels, handle: Handle, i: usize, sound: TagIndex, follows: Option<Handle>, tick: u32) -> Option<Handle> {
+        levels: &dyn Levels, handle: Handle, i: usize, sound: TagIndex, follows: Option<Handle>,
+        range_gain: Option<(i16, f32)>, tick: u32) -> Option<Handle> {
         let looping = self.loops.get(handle)?;
-        let source = looping.source;
-        let gain = tags.looping(looping.tag).and_then(|d| d.tracks.get(i)).map(|t| t.gain);
+        let source = looping.track_source(i);
+        let gain = range_gain.map(|(_, gain)| gain)
+            .or_else(|| tags.looping(looping.tag).and_then(|d| d.tracks.get(i)).map(|t| t.gain));
         let owner = Owner::Loop { looping: handle, track: i as u8 };
         let level = levels.level(sound, &source);
         let request = Request { owner, track: Some((handle, i as u8)), source, level, follows, gain_base: gain, ..Request::new(sound) };
-        let played = self.admit(rng, tags, request, tick).ok()?;
+        let played = self.admit_at_range(rng, tags, request, tick, range_gain.map(|(range, _)| range)).ok()?;
         if let Some(t) = self.loops.get_mut(handle).and_then(|l| l.tracks.get_mut(i)) {
             t.members.push(played);
         }
@@ -537,7 +600,9 @@ impl Record for Looping {
         for word in self.source.0 {
             w.u32(word);
         }
-        w.u8(u8::from(self.alternate) | (u8::from(self.stopping) << 1) | (u8::from(self.touched) << 2) | (u8::from(self.keep) << 3));
+        let scaled = self.tracks.iter().any(|t| t.scale.is_some());
+        w.u8(u8::from(self.alternate) | (u8::from(self.stopping) << 1) | (u8::from(self.touched) << 2)
+            | (u8::from(self.keep) << 3) | (u8::from(scaled) << 4));
         w.u8(self.tracks.len() as u8);
         for t in &self.tracks {
             w.u8(t.current.0);
@@ -552,6 +617,15 @@ impl Record for Looping {
         for d in &self.details {
             w.u32(*d as u32);
         }
+        if scaled {
+            for track in &self.tracks {
+                w.u8(u8::from(track.scale.is_some()));
+                if let Some(scale) = track.scale {
+                    w.u32(scale.bits);
+                    w.u32(scale.tick);
+                }
+            }
+        }
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -563,7 +637,7 @@ impl Record for Looping {
             *word = r.u32()?;
         }
         let flags = r.u8()?;
-        if flags & !0xf != 0 {
+        if flags & !0x1f != 0 {
             return Err(bad("loop flags"));
         }
         let count = usize::from(r.u8()?);
@@ -577,10 +651,19 @@ impl Record for Looping {
             let primary = read_opt(r)?;
             let n = r.u16()?;
             let members = (0..n).map(|_| r.u32().map(Handle::from_raw)).collect::<Result<_, _>>()?;
-            tracks.push(Track { current, queued, primary, members });
+            tracks.push(Track { current, queued, primary, members, scale: None });
         }
         let n = r.u16()?;
         let details = (0..n).map(|_| r.u32().map(|v| v as i32)).collect::<Result<_, _>>()?;
+        if flags & 0x10 != 0 {
+            for track in &mut tracks {
+                track.scale = match r.u8()? {
+                    0 => None,
+                    1 => Some(TrackScale { bits: r.u32()?, tick: r.u32()? }),
+                    _ => return Err(bad("loop track scale flag")),
+                };
+            }
+        }
         Ok(Self {
             tag,
             owner,

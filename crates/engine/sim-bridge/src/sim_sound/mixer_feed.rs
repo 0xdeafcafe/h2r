@@ -6,7 +6,7 @@
 //! | Sound | Voice |
 //! |---|---|
 //! | one-shot | a `SoundBuffer` of the decoded clip ([`Clips::get`]); a clip still decoding starts late at the elapsed offset, or past [`LATE_LIMIT_MS`] plays from its stream, cut to the offset |
-//! | codec (WMA) one-shot: dialogue, a cinematic's music | an `audio::Stream` from its start ([`Clips::is_codec`]), as Halo plays it on a sound core stream |
+//! | codec (WMA) one-shot: dialogue, a cinematic's music | an `audio::Stream` from its first routed frame through decoder EOF and packet drain ([`Clips::is_codec`]) |
 //! | loop track | an `audio::Stream` fed chunk by chunk ([`Clips::stream`]), [`STREAM_AHEAD_MS`] ahead; a segment that follows another queues behind it on the same stream, so a loop or a music track plays with no gap |
 //!
 //! Each frame the service hands the feed the tick's events in the table's
@@ -150,10 +150,10 @@ fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
         pair(speaker_pair, mix.common_db + trim);
         let centre = panner(if mix.surround { 0x24 } else { 0x2c });
         for _ in 0..channels.min(2) {
-            bins.push((2, millibels(mix.common_db + centre + if stereo { panner(0x18) } else { 0.0 })));
+            bins.push((2, millibels(mix.common_db + centre + if stereo { mix.stereo_send_db() } else { 0.0 })));
         }
         for _ in 0..channels.min(2) {
-            bins.push((10, millibels(mix.room_db + if stereo { panner(0x18) } else { 0.0 })));
+            bins.push((10, millibels(mix.room_db + if stereo { mix.stereo_send_db() } else { 0.0 })));
         }
         return bins;
     }
@@ -170,7 +170,7 @@ fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
         (10, if mix.ambient { mix.room_db } else { mix.common_db + mix.room_db })
     } else {
         pair([mix.side_bins[0], mix.side_bins[1]], dry);
-        (mix.side_bins[2], mix.common_db + mix.room_db + if stereo { panner(0x18) } else { 0.0 })
+        (mix.side_bins[2], mix.common_db + mix.room_db + if stereo { mix.stereo_send_db() } else { 0.0 })
     };
     for _ in 0..channels.min(2) {
         bins.push((send, millibels(room)));
@@ -270,14 +270,17 @@ fn playback_change(v: &mut Voice, channels: u16, current: audio::fx::VoiceFx) ->
     }
 }
 
-/// The bins of a voice whose sound sends to a DSP effect: every channel to
-/// the effect's input bin, mono-summed as a 3D submix is ([`route_bus`]).
-/// Retail sends such a voice only to the effect (`0x21fea5`: template flag
-/// bit 0 leaves the direct bins out).
+/// The bins of a voice whose sound sends to a DSP effect. Retail appends
+/// the effect bin at unity for mono and with the panner's stereo send trim
+/// for each channel of stereo (`0x2afccd`, `0x2af800`).
+/// A positioned radio uses the same effect send as a flat radio.
 fn effect_bins(v: &Voice, channels: u16) -> Option<Vec<(u32, i32)>> {
     let send = v.playback?.effect?;
     let channels = channels.max(1);
-    let share = (-2000.0 * f32::from(channels).log10()).round() as i32;
+    let share = match (channels, v.stereo_send_db) {
+        (2, Some(db)) => millibels(db),
+        _ => (-2000.0 * f32::from(channels).log10()).round() as i32,
+    };
     Some(vec![(send.bin, share); usize::from(channels)])
 }
 
@@ -365,13 +368,15 @@ struct Voice {
     /// Channel gain in dB before the DirectSound clamp.
     base_db: Option<f32>,
     flat: Option<FlatMix>,
+    stereo_send_db: Option<f32>,
     pitch: f32,
     distance: [f32; 2],
     submix_distance: bool,
     source: SourceParams,
     /// A stop's ramp: since `tick`, over `ticks`.
     fade: Option<(u32, u32)>,
-    /// Played out: a buffer is left to finish and swept.
+    /// Played out in the table: a buffer or codec one-shot is left to
+    /// finish rendering and swept.
     ended: bool,
     /// A buffer's 3D submix while it is positioned ([`route_bus`]).
     bus: Option<audio::MixInId>,
@@ -408,12 +413,14 @@ struct TrackStream {
     stream: audio::StreamId,
     channels: u16,
     rate: u32,
+    /// A finite codec one-shot gets its audible end from the decoded stream.
+    codec_one_shot: bool,
     /// Packets submitted and not yet played out, with their frames.
     queued: VecDeque<(PacketId, u64)>,
     readers: VecDeque<Pending>,
     /// The sounds playing on it, the latest last: it sets the volume.
     members: Vec<u32>,
-    /// Played out with no follower: freed once it drains.
+    /// Played out in the table: freed once its remaining audio drains.
     draining: bool,
     /// Its 3D submix while its latest member is positioned ([`route_bus`]).
     bus: Option<audio::MixInId>,
@@ -600,6 +607,11 @@ impl<C: Clips> MixerHost<C> {
         Ok(())
     }
 
+    /// Select the map captured with a queued frame before looking up its clips.
+    pub fn clips_mut(&mut self) -> &mut C {
+        &mut self.clips
+    }
+
     pub fn feed_counters(&self) -> FeedCounters {
         let t = lock_tracks(&self.tracks);
         FeedCounters {
@@ -677,18 +689,20 @@ impl<C: Clips> MixerHost<C> {
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None, silent: None, playback: None, fx_scale: None, pad, output: None };
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, stereo_send_db: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None, silent: None, playback: None, fx_scale: None, pad, output: None };
         // A loop's track, and any codec (WMA) sound: Halo plays those on its
         // sound core's streams, decoded as they play, never from a buffer
         // (docs/platform/dsound/dsound.md, "How Halo feeds its streams").
-        if track || self.clips.is_codec(key) {
+        let codec_one_shot = !track && self.clips.is_codec(key);
+        if track || codec_one_shot {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
                 Err(e) => return self.refuse(&e),
             };
             let shared = Arc::clone(&self.tracks);
             let mut tracks = lock_tracks(&shared);
-            let Some((t, cut)) = self.track_for(&mut tracks, follows, &*chunks) else { return };
+            let follows = if track { follows } else { None };
+            let Some((t, cut)) = self.track_for(&mut tracks, follows, &*chunks, codec_one_shot) else { return };
             if let Some(stream) = tracks.map.get_mut(&t) {
                 stream.members.push(handle);
                 stream.draining = false;
@@ -717,7 +731,7 @@ impl<C: Clips> MixerHost<C> {
     /// The stream a track segment plays on and the frames to cut from its
     /// start: its predecessor's stream when it follows one of the same
     /// format, cut by the lead past [`SEAM_LEAD_MS`]; else a new one.
-    fn track_for(&mut self, tracks: &mut Tracks, follows: Option<u32>, chunks: &dyn Chunks) -> Option<(u32, u64)> {
+    fn track_for(&mut self, tracks: &mut Tracks, follows: Option<u32>, chunks: &dyn Chunks, codec_one_shot: bool) -> Option<(u32, u64)> {
         let (channels, rate) = (chunks.channels(), chunks.rate());
         let before = follows.and_then(|f| match self.voices.get(&f)?.plays {
             Plays::Track(t) => Some(t),
@@ -739,10 +753,13 @@ impl<C: Clips> MixerHost<C> {
         let format = audio::WaveFormat::pcm16(channels, rate).ok()?;
         let mut stream = audio::Stream::new(format).ok()?;
         stream.set_volume(audio::dsound::VOLUME_MIN_MB);
+        // Decoding and service can span a mixer callback. Hold the queued
+        // opening until place has installed the voice's gain and effects.
+        stream.pause(codec_one_shot);
         let id = lock(&self.mixer).add_stream(stream);
         let t = self.next_track;
         self.next_track = self.next_track.wrapping_add(1);
-        tracks.map.insert(t, TrackStream { stream: id, channels, rate, queued: VecDeque::new(), readers: VecDeque::new(), members: Vec::new(), draining: false, bus: None });
+        tracks.map.insert(t, TrackStream { stream: id, channels, rate, codec_one_shot, queued: VecDeque::new(), readers: VecDeque::new(), members: Vec::new(), draining: false, bus: None });
         Some((t, 0))
     }
 
@@ -757,17 +774,12 @@ impl<C: Clips> MixerHost<C> {
         Some(lock(&self.mixer).add_buffer(buffer))
     }
 
-    /// Drop a voice; a track's stream goes with its last member, or drains
-    /// first when that member played out — the packets already queued, not
-    /// the reader's tail.
+    /// Drop a voice; on a natural end a codec one-shot finishes its reader
+    /// and a loop stream drains its queued packets.
     fn end(&mut self, handle: u32, reason: Reason) {
-        let Some(plays) = self.voices.get(&handle).map(|v| v.plays) else { return };
-        match plays {
-            Plays::Buffer(_) if reason == Reason::PlayedOut => {
-                if let Some(v) = self.voices.get_mut(&handle) {
-                    v.ended = true;
-                }
-            }
+        let Some(v) = self.voices.get_mut(&handle) else { return };
+        match v.plays {
+            Plays::Buffer(_) if reason == Reason::PlayedOut => v.ended = true,
             Plays::Buffer(id) => {
                 let bus = self.voices.remove(&handle).and_then(|v| v.bus);
                 let mut mixer = lock(&self.mixer);
@@ -785,20 +797,29 @@ impl<C: Clips> MixerHost<C> {
                 self.voices.remove(&handle);
             }
             Plays::Track(t) => {
-                self.voices.remove(&handle);
                 let mut tracks = lock_tracks(&self.tracks);
-                let Some(track) = tracks.map.get_mut(&t) else { return };
+                let Some(track) = tracks.map.get_mut(&t) else {
+                    self.voices.remove(&handle);
+                    return;
+                };
+                if reason == Reason::PlayedOut && track.codec_one_shot {
+                    // The table's length estimate can expire with encoded
+                    // packets still unread. Keep the voice's routing through
+                    // EOF, including when start and end arrive in one batch.
+                    // The retail sound walk checks source state before
+                    // sending the played-out notification.
+                    v.ended = true;
+                    track.draining = true;
+                    return;
+                }
+                self.voices.remove(&handle);
                 track.members.retain(|&m| m != handle);
                 if !track.members.is_empty() {
                     return;
                 }
                 if reason == Reason::PlayedOut {
-                    // Retail's finish releases the channel (`0x127320`'s
-                    // `0x12a5d0`): the packets already submitted play out
-                    // and nothing more is read. The unread tail of the
-                    // segment goes with the sound, so a track orphaned over
-                    // a map load cannot play its file out beside the next
-                    // map's sounds.
+                    // A loop's last member leaves its submitted packets
+                    // to drain. Its unread segment goes with the loop.
                     track.draining = true;
                     track.readers.clear();
                 } else if let Some(track) = tracks.map.remove(&t) {
@@ -822,7 +843,12 @@ impl<C: Clips> MixerHost<C> {
         let axes = listener_axes(mixer.listener());
         let pad = self.pad.filter(|_| self.pad_gate.as_ref().is_none_or(|on| on()));
         for (handle, v) in self.voices.iter_mut() {
-            if let (Some(exclusive), None) = (pad, v.output) {
+            let effect = v.playback.and_then(|fx| fx.effect);
+            if effect.is_some() {
+                // The controller output is taken before mix-bin routing.
+                // The main mix owns the DSP bus these voices send to.
+                v.output = Some(audio::VoiceOutput::Main);
+            } else if let (Some(exclusive), None) = (pad, v.output) {
                 let owned = v.pad.object.is_some_and(|o| scene.local_objects.contains(&o));
                 // Menu music uses the game-event class, just like a short cue.
                 // Every segment of a loop shares its track's main output,
@@ -844,8 +870,10 @@ impl<C: Clips> MixerHost<C> {
             if let Some(mix) = gains.get(handle) {
                 v.base_db = mix.map(|mix| mix.db);
                 v.flat = mix.and_then(|mix| mix.flat);
+                v.stereo_send_db = mix.and_then(|mix| mix.stereo_send_db);
                 if let Some(mix) = mix {
                     v.distance = mix.distance;
+                    v.pitch = mix.pitch;
                 }
             }
             let fade = match v.fade {
@@ -857,7 +885,7 @@ impl<C: Clips> MixerHost<C> {
                 None => 0.0,
             };
             let heard = scene.heard(&v.source);
-            let radio = v.playback.and_then(|fx| fx.effect).is_some_and(|send| send.radio_3d);
+            let radio = effect.is_some_and(|send| send.radio_3d);
             let at = match heard {
                 Heard::At(p) if !radio => Some(p),
                 _ => None,
@@ -940,6 +968,9 @@ impl<C: Clips> MixerHost<C> {
                         }
                         s.set_source_3d(None);
                         s.set_mix_bins(bins);
+                        if track.codec_one_shot {
+                            s.pause(false);
+                        }
                     }
                 }
                 Plays::Waiting { .. } => {}
@@ -987,7 +1018,7 @@ impl<C: Clips> MixerHost<C> {
                     let Ok(chunks) = self.clips.stream(key) else { continue };
                     let shared = Arc::clone(&self.tracks);
                     let mut tracks = lock_tracks(&shared);
-                    let Some((t, _)) = self.track_for(&mut tracks, None, &*chunks) else { continue };
+                    let Some((t, _)) = self.track_for(&mut tracks, None, &*chunks, false) else { continue };
                     let cut = u64::from(elapsed_ms) * u64::from(chunks.rate()) / 1000;
                     if let Some(stream) = tracks.map.get_mut(&t) {
                         stream.members.push(handle);
@@ -1013,6 +1044,16 @@ impl<C: Clips> MixerHost<C> {
         let shared = Arc::clone(&self.tracks);
         let mut tracks = lock_tracks(&shared);
         let mut mixer = lock(&self.mixer);
+        tracks.map.retain(|_, t| {
+            let drained = t.draining && t.readers.is_empty() && mixer.stream(t.stream).is_none_or(|s| s.pending() == 0);
+            if drained {
+                mixer.remove_stream(t.stream);
+                if let Some(bus) = t.bus {
+                    mixer.remove_mix_in(bus);
+                }
+            }
+            !drained
+        });
         self.voices.retain(|_, v| match v.plays {
             Plays::Buffer(id) if v.ended => {
                 let playing = mixer.buffer(id).is_some_and(|b| b.is_playing());
@@ -1024,17 +1065,8 @@ impl<C: Clips> MixerHost<C> {
                 }
                 playing
             }
+            Plays::Track(t) if v.ended => tracks.map.contains_key(&t),
             _ => true,
-        });
-        tracks.map.retain(|_, t| {
-            let drained = t.draining && t.readers.is_empty() && mixer.stream(t.stream).is_none_or(|s| s.pending() == 0);
-            if drained {
-                mixer.remove_stream(t.stream);
-                if let Some(bus) = t.bus {
-                    mixer.remove_mix_in(bus);
-                }
-            }
-            !drained
         });
     }
 }

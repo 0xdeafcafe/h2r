@@ -246,21 +246,24 @@ alt trans in, alt loop ──> alt trans out ──> loop      alt trans out ─
 stop: out, or alt out from the alternate sequence (OutSegment); every other sound fades
 ```
 
-A `Looping` (`sim_sound::looping`) holds its tag, owner, source, the alternate and stopping flags, one `Track` per track tag and one deadline per detail sound. A `Track` holds the segment playing (`current`, `queued`), its `primary` sound and every sound linked to it (`members`). Each sound is an `Instance` owned by `Owner::Loop`, admitted through `Sounds::admit` (the gain, pitch and chooser draws included); `finish` unlinks it.
+A `Looping` (`sim_sound::looping`) holds its tag, owner, source, the alternate and stopping flags, one `Track` per track tag and one deadline per detail sound. A `Track` holds the segment playing (`current`, `queued`), its `primary` sound and every sound linked to it (`members`). Each sound is an `Instance` owned by `Owner::Loop`, admitted through `Sounds::admit_at_range`. A quiet track keeps its slot so it can become audible again. `finish` unlinks it.
 
 | Event | Rust | Retail source |
 |---|---|---|
 | Start | `loop_start`: the in as primary, or as an overlay (track flag bit 0) with the chain's first segment under it; each detail draws a deadline | segment refs `0x44a188`, `Segments::from_track_flags` |
+| Owner refresh | Retry an empty track after a failed handoff. A playing track keeps its members | `loop_set_alternate` |
+| Scale | Move toward source word 1 by the playback row's bend rate per second. A negligible rate follows the source directly | `0x21b254` |
+| Blended repeat | Keep a recording for each matching pitch range and update its gain across the overlap | `0x21b320`, `0x21b940` |
 | Segment end | `step_loops`: the primary's end tick moves the chain (`playing::select`): its overlay, then its primary. A segment that is its own successor plays its sound again | `0x44a150`, `0x44a16c`, `0x21a708` |
 | Alternate | `loop_set_alternate`: a track in the other sequence moves on at once; with flag bit 2 the old primary fades over the track's crossfade | `0x21a826` to `0x21a8fc` |
 | Stop | `loop_stop`: every member fades over the fade out, the out plays; the loop is freed in the first `step_loops` with no members | `OutSegment`, `0x21bd00` |
 | Detail | due when its deadline is before the clock (`clock_ms(tick)`), gated by flag bits 0 and 1; a play draws the next: `(lo + (hi - lo) r) * 1000 + clock`, truncated | `0x21b6d0` to `0x21b7b6` |
 
-A track's gain (tag `+8`, dB) is the gain base of every sound the track admits (`Request::gain_base`, `TrackTag::gain`; retail adds it into the instance's `+0x94` at `0x21b5bc`), so it adds to the sound's own playback gain. A detail sound's gain (`+0x14`) is not applied: no read of it is traced in `0x21b6d0` to `0x21b7b6` or `0x21cc60`.
+Tracks use the tag gain (`+8`, dB) plus the range gain at `+0x94` (`0x21b5bc`). They skip the impulse gain draw and admission floor. A detail sound's gain (`+0x14`) is not applied: no read of it is traced in `0x21b6d0` to `0x21b7b6` or `0x21cc60`.
 
-Sounds the phase admits itself (segments, details) take their `level` from `instances::Levels`, which the bridge implements by reading `0x1251e0`'s inputs (the tag's curves, the class's runtime state) inside the phase. A detail's `Started` event has `detail: true`: where it plays is presentation, which draws from its own seed copy (as `impl.sim.present`'s `PRESENT_SEEDS`) and reads the listener there, never the sim seed. The per-frame track crossfades (`0x21b1c0`) are presentation too, outside the hash.
+Sounds the phase admits itself (segments, details) take their `level` from `instances::Levels`, which the bridge implements by reading `0x1251e0`'s inputs (the tag's curves, the class's runtime state) inside the phase. A detail's `Started` event has `detail: true`: where it plays is presentation, which draws from its own seed copy (as `impl.sim.present`'s `PRESENT_SEEDS`) and reads the listener there, never the sim seed. The sound save includes the track scale and segment clocks. Version 1 saves load without those fields.
 
-**Design.** Retail moves a segment on when the device's channel runs out; the table moves it on the segment sound's computed end tick. Retail's draws for loops depend on wall-clock timing, so there is no retail order to keep beyond "once a tick, in slot order".
+The table advances segments in slot order at the [computed end tick](sound-sim.md#end-ticks). Retail advances when the device runs out of samples. A non-blended track selects its next range at a segment boundary.
 
 ## The start layer
 
@@ -441,54 +444,16 @@ Codec streams need the executable's tables. Boot already loads them for the XWMA
 
 ## Mixer feed
 
-`TableEvent::Started` carries what the host plays: `handle`, `tag`, `selection`, `gain`, `pitch`, `level`, `source`, `distance`, `track`, `follows`, `tick`. `Stopped` carries the fade length; `Ended` the reason. The host uses the table’s range and permutation. `sim_sound::feed::TableHost` is the host's side; `NullTableHost` hears nothing.
+| Clock | Execution |
+|---|---|
+| Real-time device | The game thread submits an owned frame to the playback worker. |
+| Logical clock | The game thread applies playback updates before advancing the clock. |
 
-```text
-service (0x125b40, once a frame)
-  outbox, in the table's order ──> host.event   starts, stops, ends
-  Scene { tick, ears, sources, gains } ──> host.frame   late clips, place, fade, pump streams, sweep
-```
-
-The table's order in a tick is the guest frame's: the tick's calls (starts, stops), then `0x21b0e0` (a loop's next segment), then `0x1290d0` (the ends, in slot order); in the frame the sources (`0x128020`) come before the channels and streams (`0x1282d0`, `0x21ee80`).
-
-`sim_bridge::sim_sound::mixer_feed::MixerHost` is the audible host. Boot sets it on the table once the audio is up (`game::sound_feed::connect`), over `MapClips`: a `ClipSource` over the running map's gestalt and raw files (`native_map::open`, `GestaltLibrary::from_map`), opened again when the map changes, with the XWMA shim's codec tables (`WmaHle::tables`).
-
-| Concern | The feed | Source of truth |
-|---|---|---|
-| Clip | `Clips::get(clip_key(tag, range, permutation))` | the event's selection |
-| Volume | The frame reads the current class mix and cinematic master, adds the source offset, gain draw and signed permutation gain, then converts the result to DirectSound millibels | `levels::mix_frame`, `levels::channel_gain`, `mixer_feed::millibels` |
-| Flat mix bins | Class byte `+0x4c == 1` selects the ambient panner. The speaker layout selects its output bins and trims. Positioned voices bypass the flat panner | `levels::channel_mix`, `mixer_feed::flat_bins`, retail `0x21fa80`, `0x2aefe0` and `0x2af450` |
-| Pitch | the clip's rate times `2^(pitch / 1200)` | the pitch draw, in cents |
-| Position | `Scene::heard(source)`: listener-relative right, up, front, turned into the axes of the mixer's listener (the guest faces it +x, so ahead is not +z) as a head-relative `Source3d`. The voice does not carry it: as in Halo 2 it sends, mono-summed, to a 3D submix of its own (`mixer_feed::route_bus`, crosstalk bins `{6, 8, 7, 9}`) that holds the position, so the binaural filter and the spatial output's object slots ([spatial-output.md](../../platform/audio/spatial-output.md)) see it; the submix goes with the voice or when the sound stops being positioned | the table's sources (`Sounds::sources`: a track sound at its loop's source), the nearest active listener for a world sound (`0x1281da`, `scene::ears`: sound globals `+0x88`, forward `+0xc`, left `+0x18`, up `+0x24`, position `+0x30`) |
-| Distance | `0x12ac20` ramps linear gain from the maximum to the minimum, then multiplies by `inner / max(inner, d)`. Source flag 9 complements linear gain. The feed converts the gain to dB and applies it to the channel or its 3D submix (instance `+6` bit 1). Submix rolloff is zero. | `gate::distance_gain_with_bounds`; source words 13 and 14 override the class or playback distances (`0x124fc0`, `0x125010`) |
-| Voice limit | `MAX_VOICES` (128): a start past it is culled and counted | the host; a culled voice changes nothing in the sim |
-| Fade | the voice's volume over `fade_ticks`, by the scene's tick | the `Stopped` event |
-| Codec one-shot | a codec (WMA) sound, dialogue or a cinematic's music, plays from an `audio::Stream` at its start (`Clips::is_codec`), never from a buffer, so it never waits on a whole-clip decode | Halo plays WMA on its sound core's streams ([dsound.md](../../platform/dsound/dsound.md#how-halo-feeds-its-streams)) |
-| Late clip | an ADPCM clip `Pending` at the start plays from the elapsed offset when ready; once pending past 250 ms (`LATE_LIMIT_MS`) it plays from its stream, cut to the offset, so a long line is never lost to its decode; a clip that has ended by the time it is ready is dropped and counted. The release runs in the frame, as retail's channel update does | Design |
-| Loop track | an `audio::Stream`, fed chunk by chunk (`Clips::stream`) 1000 ms ahead (`STREAM_AHEAD_MS`) | the event's `track` |
-| Stream feed | the frame pumps every stream, and so does the feed's own thread (`MixerHost::spawn_feeder`, `sound-feed`, every 10 ms, `FEED_PERIOD_MS`), which boot starts (`game::sound_feed::connect`). Each chunk decodes outside the mixer lock; a codec stream decodes a packet (about 370 ms) per chunk. A guest frame that takes seconds starves no stream; the frame decides only what plays | Design: what plays when is the frame's, the feeding is the host's |
-| Silent voice | a voice at -10000 mB says why in `audio.voices` (`silent`): `no level` (the frame gave no channel gain: the sound system is off, or a level read faulted, `sound.refused_unreadable`), `no listener` (a world sound nobody hears), `faded` | `mixer_feed::SILENT_*` |
-| Seam | a segment that `follows` its predecessor queues on the predecessor's stream; queued audio past 66 ms (`SEAM_LEAD_MS`) is cut from the new segment's start and counted | the table's end tick, rounded to a tick |
-
-When game time releases its pause, the frame clears the sound pause and rebases its clock (`0x125b98`). The clock (`0x1269f0`) advances the duck timers and the linear cinematic master. The gameplay master returns to unity at `0x126baf`.
-
-Class volume commands write the class targets, and the frame advances their transitions (`0x221900`). `0x128ca0` recomputes `0x1251e0` with those current inputs and adds the permutation's signed gain byte (`ugh!` permutation row `+4`). DirectSound conversion clamps to −64 to 0 dB and truncates to millibels. [Retail examples at 2 and 10 world units](../../platform/audio/notes/2026-11-29-gameplay-gains.md).
-
-Space 0 sounds (word 0 bits 24 to 27) and unknown spaces are not positioned and play flat (2D). A world sound with no listener is silent (`feed::Heard::Silent`): retail's listener pick (`0x127d00`) answers -1 for it, so it is never heard at the head. A one-shot that played out is left to finish and swept; any other end removes its voice at once.
-
-A stream goes with its last member; one whose last member played out plays out only the packets queued when the sound ended (retail's finish releases the channel, `0x127320`'s `0x12a5d0`, so the reader's tail goes with the sound), and the sweep frees it once the queue runs dry. A stop that flushes the driver (`0x21f290`, [Entries](#entries)) clears the host: at a map boundary every voice, stream and undelivered event goes, including starts awaiting the next sound phase. On a selective stop, the host receives pending starts before their ends. The table's create and drop (`Table::reset`) clear the host.
+[Sound playback and routing](mixer-feed.md) covers clip prediction, channel gain, pitch and stream completion.
 
 ### Environment reverb
 
-The listener's sound environment sets the reverb that mix bin 10 (the I3DL2 send) feeds. Retail's listener update copies the environment's effect records into the sound globals (`0x220790`: record `i` at `+0x2950 + 0x48 * i`, dirty byte at `+0x2a08 + i`), and the per-frame effect update `0x21ee80` converts each dirty record (`0x21ece0`) and sends it with `XAudioSetEffectData` type 12. `0x21ee80` has two callers, `0x125b40` and `0x125d60`, both Rust bodies, so the mixer's reverb stayed off and every send to bin 10 (the room send of a flat sound, class byte `+0x10`) was silent.
-
-`sim_bridge::sim_sound::reverb::environment` is `0x21ece0` on effect 0 (DSP index 9, the image's `reverbIndex`): the record's dB levels plus the wet level (`0x2197f0` of `[0x468834]`) are clamped by `0x12aff0` over -64..0, -64..10 and -64..20 dB and scaled to millibels (`* 6400`, `* 7400`, `* 8400`, less 6400); delays, rolloff, decay and the HF reference copy; diffusion and density go from fraction to percent. The frame service hands the twelve words to the host each frame the record is dirty (`TableHost::environment`), and the mixer host sets `Mixer::set_reverb` only when they change. Effect 1 (DSP index 8) is not used by the mixer.
-
-A started sound's playback rows (`0x222770`, `0x2201f0`: the filter, the pitch and filter LFOs, the DSP effect) are read after its `Started` event (`voice_fx::playback_fx`, `TableHost::playback`; a read fault counts `sound.playback_faults` and the voice plays dry). The mixer host sets them on the voice and sends a sound with an effect to the effect's mix-in ([dsp-effects.md](../../platform/audio/dsp-effects.md)).
-
-The positioned radio presets route to the listener with their filter and distortion. The radio send uses the authored channel level and fades independently of the camera's distance to the speaker.
-
-The feed leaves out the chorus and headset effects, the 3D submix's I3DL2 source (`0x2211e0`: obstruction and occlusion) and its room send. See "Deletions".
+[Environment reverb](mixer-feed.md#environment-reverb) follows the listener.
 
 ## Frames without a tick
 
@@ -559,46 +524,12 @@ A refusal never plays or admits something else in its place. An unknown owner re
 
 ## Slices
 
-| # | Slice | Model | Depends on | State |
-|---|---|---|---|---|
-| 1 | `sound-clips` crate | Sonnet | none | built |
-| 2 | Instances, chooser, owners (pure) | Opus | none | built |
-| 3 | Looping sounds on the table (pure) | Opus | 2's types | built |
-| 4 | The flip: entries, sound phase, mixer feed, readers, counters | Opus | 1, 2, 3 | built: on every run, the switches removed, the snapshot section in the `World` |
-| 5 | Deletions, D3 | Opus | 4 | deleted: the exact port, its differential oracles and the kernels only it called, the events arm, `sim_sound/owners.rs`, `sim_glue/voices.rs`; the feed's open items left |
-
-### 1. `sound-clips`
-
-- Files: `crates/platform/sound-clips/{Cargo.toml,src/lib.rs,src/source.rs}` (new); `crates/apps/studio/src/app/audition.rs`, `crates/apps/h2-tools/src/sound.rs` (use it); `Cargo.toml` (workspace dependency); `docs/platform/audio/audio.md` ("Formats").
-- Tests: `an_adpcm_permutation_decodes_at_the_headers_rate`, `a_codec_stream_without_tables_is_refused_by_name`, `an_unknown_compression_is_refused_not_guessed`, `a_key_is_decoded_once_and_shared`, `the_cache_never_drops_a_clip_a_voice_holds`, `a_long_permutation_streams_chunk_by_chunk`.
-- Exit: Studio's audition tests and `h2 sound`'s tests pass on the crate; no app crate holds a decoder.
-
-### 2. Instances, chooser, owners
-
-- Files: `crates/engine/sim-sound/src/{instances,chooser,owners}.rs`, `instances/tests.rs`, `events.rs` (`TableEvent`), `lib.rs`, `Cargo.toml` (`sim-world`).
-- Types slice 3 builds on: `instances::{Sounds, Instance, Request, Options, SourceParams, TagIndex, SoundTags, TagTable, SoundTag, PitchRange, Permutation, Playback, Scale, Rejected, Counters}`, `chooser::{Chooser, History, Pick, pick}`, `owners::{Owner, OwnerHost, NullOwners, Reason, Phase, ramp_done}`, `events::TableEvent`. `Sounds::finish` is the one way an instance ends.
-- Tests: `a_silent_request_takes_the_gain_draw_and_no_slot`, `a_full_pool_stops_after_one_draw`, `an_explicit_selection_draws_no_permutation`, `the_chooser_redraws_past_used_permutations`, `a_full_used_set_keeps_only_the_last`, `a_queued_next_is_taken_without_a_draw`, `a_one_shot_ends_on_its_computed_tick_in_slot_order`, `ended_runs_before_the_slot_is_free`, `a_stop_fades_then_ends_with_faded`, `handles_match_datum_new`, `save_round_trips_instances_and_history`.
-- Exit: both green; nothing wired at boot.
-
-### 3. Looping sounds
-
-- Files: `crates/engine/sim-sound/src/looping.rs`, `looping/tests.rs`; `instances.rs` (the loop pool, `SoundTags::looping`). `loops.rs` and `segments.rs` stay: `looping` uses their kernels.
-- Tests: `a_loop_plays_in_then_loop_then_out`, `the_alternate_swaps_segments_with_overlap`, `a_detail_sound_starts_on_its_drawn_deadline`, `a_stopped_loop_fades_every_track_instance`, `loops_step_in_slot_order`, `a_track_drops_an_instance_when_it_ends`, `a_loop_is_found_by_tag_and_owner_a_playing_one_first`, `a_new_source_is_where_the_next_segment_plays`, `a_faded_loop_plays_no_out_and_is_freed_once_empty`, `a_loop_with_no_sound_is_freed_at_once`.
-- Exit: the unit tests green.
-
-### 4. The flip
-
-- Files: `crates/engine/sim-bridge/src/sim_sound.rs` (the store, the snapshot section), `sim_sound/{entries,entries/start_layer,owner_host,request}.rs`, `tick.rs` (phase 30); `crates/hooking/guest-layout/src/points.rs` (the entries' points); `crates/extensions/game/src/registration.rs`; `crates/extensions/game/src/{audio_loops.rs,h1_conversation.rs}`; delete `sim_sound/owners.rs`, `extensions/game-core/src/sim_glue/voices.rs`; `crates/hooking/hooks/src/switches/table.rs` (both switches removed); docs: [sound-sim.md](sound-sim.md) rewritten to the table, [switches.md](../../runtime/switches.md), [agent-api.md](../../extensions/agent/agent-api.md) (`audio.loops`), [sim-determinism.md](../../live/sim-bench/sim-determinism.md) (`sound.table`).
-- Built: the snapshot section (`world.rs`: `SoundStore`, `SimWorld`), `sim_sound/request.rs` (`read`: the record and arguments into a `Request`, the callback table's finish classified as `Unit` or `ScriptLine`, the start tables `0x44a1c0` and `0x44a1e0` as `Start` and `Started`, any other refused), `sim_sound/owner_host.rs` (`GuestUnits`: the line table clear as a counted write at once; the unit's line end and mouth queued as `UnitCall`s the phase makes after the step), `instances::Levels` (with `refused`), `GuestLevels` at boot, `sim_sound/guest_tags.rs` (`Snapshot`), the mouth call, `0x219430`'s body, `sim_sound/entries.rs` (`ENTRIES`, the bodies, `phase`, `SoundLedger`, `SoundTable`, on every run), phase 30 in `tick::run`, the boot wiring, the start layer's bodies (`entries::start_layer`) with the start owners in `Sounds`, the unrefreshed loops' free, the mixer feed (`mixer_feed.rs`, `scene.rs`, `feed::TableHost`, `game/src/sound_feed.rs`).
-- To build: the readers.
-- Tests: `every_outside_entry_has_a_rust_body`, `the_world_saves_the_tables_sounds_and_restores_them_into_its_table`, `a_held_store_saves_in_its_kinds_place_and_restores_in_place` (`sim-world`), `a_start_record_is_admitted_into_the_table`, `a_start_refuses_by_name_without_levels`, `a_stop_fades_the_sound_and_stop_all_clears_the_table`, `a_refused_entry_is_counted_by_its_address`, `the_stops_flush_clears_the_host_with_the_table`, `a_tag_start_admits_its_sound_and_starts_its_loop_on_its_own_handle`, `a_tag_start_stops_its_loop_and_the_walk_frees_it`, `a_sound_start_binds_its_record_and_its_stop_runs_the_starts_stop`, `a_refused_sound_start_frees_its_row`, `the_walk_releases_a_sound_start_whose_unit_is_gone`, `the_start_layer_tables_name_a_start`, `the_sound_phase_runs_after_the_phases_once_per_tick_number` (`tick.rs`), `a_request_record_reads_into_a_request`, `an_unknown_callback_table_refuses_the_request`, `a_unit_line_end_calls_the_unit_once_with_the_tag`, `a_script_line_end_clears_its_slot`, `the_pool_global_is_zero_after_start`, `the_sound_phase_runs_once_per_tick_number`, `the_hash_is_the_same_with_any_host`, `audio_loops_rows_come_from_the_table`, `a_conversation_poll_sees_an_ended_sound_as_gone`, `a_loop_update_starts_keeps_and_stops_the_loop_of_an_owner`, `a_shared_loop_with_a_spatial_source_is_one_for_every_owner`, `a_stop_frees_a_loop_that_holds_no_sound_at_once`, `a_looping_sound_reads_its_tracks_details_and_their_sounds`, `the_ambience_runs_the_guests_blend_with_its_candidates`; the start rows (`starts/tests.rs`): `start_rows_take_datum_new_handles_and_the_pool_holds_sixteen`, `an_admitted_sound_makes_a_sound_start_with_the_requests_word`, `a_stop_marks_the_row_and_the_next_walk_frees_it`, `a_sound_starts_end_reason_sets_cut_and_the_stop_all_does_nothing`, `the_walk_polls_only_a_sound_start_that_is_running`, `the_plan_plays_each_component_in_its_mode`, `a_loop_takes_its_alternate_and_its_tags_word_mask`, `a_dialogue_loop_takes_its_mode_from_the_row`, `save_round_trips_the_start_rows`, `a_start_sounds_end_tells_its_own_owner_and_queues_the_stop`, `the_stop_all_tells_a_start_sounds_owners_nothing`, `a_start_sounds_stop_cuts_the_start_and_gives_the_sound_back`, `a_start_sound_lives_while_its_start_is_not_stopping`, `a_started_sound_follows_its_start_until_the_start_is_done`; the loops (`looping/tests.rs`): `a_tick_runs_its_calls_then_the_loops_update_then_the_ends_as_the_guest_frame_does`, `a_track_sound_plays_at_its_loops_source_as_the_owner_moves_it`, `a_loop_its_owner_left_is_freed_and_its_sounds_play_out`, `a_kept_loop_lives_while_a_sound_of_it_plays`; the feed: `the_service_hands_the_host_the_events_in_the_tables_order_then_the_scene` (`entries/tests.rs`), `a_tags_distances_come_from_its_playback_row_or_its_class` (`guest_tags.rs`), `a_world_source_is_heard_where_it_is_from_the_listener`, `a_listener_source_is_forward_left_up_and_space_0_is_not_positioned` (`feed.rs`), `the_scene_keeps_every_active_listener_in_its_user_slot` (`scene.rs`), `a_start_plays_the_drawn_permutation`, `a_stop_ramps_the_buffer_down_over_the_fade`, `a_played_out_buffer_finishes_then_is_swept`, `a_culled_voice_changes_no_sim_state`, `a_late_clip_starts_at_the_elapsed_offset`, `a_clip_that_ended_while_decoding_is_dropped_and_counted`, `a_long_pending_clip_plays_from_its_stream_cut_to_the_offset`, `a_refused_clip_is_counted_and_nothing_else_plays`, `a_moving_source_follows_its_marker`, `a_music_track_streams_from_chunks`, `a_following_segment_queues_on_its_predecessors_stream`, `a_segment_the_sim_starts_early_is_cut_in_by_the_excess_lead`, `a_played_out_track_drains_its_queue_not_its_reader`, `clear_takes_every_voice_at_once`, `a_stream_keeps_its_playout_fed_with_no_guest_frames`, `a_codec_one_shot_streams_from_its_start`, `a_voice_at_the_floor_says_why` (`mixer_feed/tests.rs`), `packet_at_a_time_matches_the_whole_decode` (`wma/tests/packets_disc.rs`, ignored: the retail disc).
-- Exit: `h2 sim diff` of the same match twice is identical with `sound.table` in the series; D1's counters hold on a campaign level and a match through `sim.ledger`.
-
-### 5. Deletions
-
-- Files: `crates/engine/sim-bridge/src/sim_sound/mixer_feed.rs` (what the feed does not do yet, below); `crates/extensions/game-core/src/audio_loops.rs` (`Sounds::loops` rows); `crates/extensions/game/src/registration.rs`; `crates/platform/dsound` (the sound core's registrations); docs: [dsound.md](../../platform/dsound/dsound.md), [audio.md](../../platform/audio/audio.md), [sim-rewrite.md](../sim-rewrite.md) (phase 4).
-- The feed's open items: velocity and Doppler, obstruction, function-driven effect parameters and the chorus and headset effects ([dsp-effects.md](../../platform/audio/dsp-effects.md)), a positioned sound's room send (I3DL2; the environment reverb itself is set, see "Environment reverb"), the propagation delay, the class ceilings and voice priority (`sim_sound::sources::VoicePriority`, `scheduling::CappedSelection`) in place of the first-come limit, and the detail sounds' placement.
-- Exit: D2's and D3's gates; the game is heard on the owner's machine with `dsound.manager_calls` gone and `feed.clip_refused == 0` on a retail level.
+| Test area | Coverage |
+|---|---|
+| `sound-clips` | ADPCM rates, WMA tables, pending decodes and cached clips |
+| `sim-sound` | Admission, chooser draws, owners, looping tracks, pitch transitions and saves |
+| `sim-bridge` | Guest tag reads, channel gains, DSP routing, stream timing and snapshot restore |
+| `game-core` | Ordered worker delivery, queue capacity, clear and shutdown |
 
 ## Evidence
 

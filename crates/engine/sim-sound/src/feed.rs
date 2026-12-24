@@ -26,7 +26,7 @@ pub struct Scene {
     pub tick: u32,
     pub ears: [Option<Ear>; 4],
     pub sources: Vec<(Handle, SourceParams)>,
-    /// Current channel gain in dB. An unreadable row mutes the voice.
+    /// Current channel mix. An unreadable row mutes the voice.
     pub gains: Vec<(Handle, Option<ChannelMix>)>,
     /// Each local player's unit and every object whose parent chain reaches
     /// one (its held weapons), as object datums.
@@ -102,12 +102,17 @@ impl Scene {
     }
 }
 
-/// A channel's common gain and the retail panner's flat routing inputs.
+/// A channel's current gain, pitch and routing inputs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChannelMix {
     pub db: f32,
+    /// Cents relative to this recording, including the instance's pitch draw.
+    pub pitch: f32,
     pub distance: [f32; 2],
     pub flat: Option<FlatMix>,
+    /// Per-channel stereo effect-send trim from the driver panner, also
+    /// available to positioned stereo voices.
+    pub stereo_send_db: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,6 +129,13 @@ pub struct FlatMix {
     pub side_bins: [u32; 3],
 }
 
+impl FlatMix {
+    /// Stereo send trim at panner `+0x18` (the array starts at `+4`).
+    pub fn stereo_send_db(&self) -> f32 {
+        self.panner_gains[(0x18 - 4) / 4]
+    }
+}
+
 /// The host's side of the table's events (docs/engine/sim-sound/sound-instances.md,
 /// "Mixer feed"). Each frame the service hands it the events since the
 /// last frame, in the order the table made them, then the scene: the
@@ -133,6 +145,10 @@ pub struct FlatMix {
 pub trait TableHost: Send {
     fn event(&mut self, event: &TableEvent);
     fn frame(&mut self, scene: &Scene);
+    /// A frame whose vectors can move to a playback worker.
+    fn submit(&mut self, scene: Scene) {
+        self.frame(&scene);
+    }
     /// The twelve dwords of the `DSI3DL2LISTENER` the listener's sound
     /// environment sets for the I3DL2 send (`0x21ece0`), given each frame
     /// the environment is marked. The host keeps what it last applied.
@@ -339,7 +355,7 @@ pub enum DspEffectParams {
 pub struct EffectSend {
     pub bin: u32,
     pub effect: DspEffectParams,
-    /// The playback row's 3D radio flag selects a listener-relative send.
+    /// The playback row's 3D radio flag. The host centres this radio send.
     pub radio_3d: bool,
 }
 

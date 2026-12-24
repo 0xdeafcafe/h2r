@@ -14,7 +14,7 @@ fn copies_have_distinct_entries_and_require_the_whole_body() {
         Some(CopyWord {
             source: 1,
             destination: 2,
-            through_xmm: false
+            via: Via::Eax
         })
     );
     assert!(CopyWord::bind(&body[..10]).is_none());
@@ -37,8 +37,8 @@ fn static_copies_leave_the_retail_registers_and_memory() {
     let mut mem = Guest::new();
     mem.map_zeroed(0, SIZE, Permissions::RW).unwrap();
     mem.write_bytes(0, &ram.bytes, 1).unwrap();
-    let mut remaining: BTreeSet<_> = entries().collect();
-    let mut counts = [0; 2];
+    let mut remaining: BTreeSet<_> = entries().chain(DIRECT_SOUND).collect();
+    let mut counts = [0; 3];
     // Walk the actual callback table in order, not the layout of .text.
     for slot in CRT_SLOTS.step_by(4) {
         let entry = image.xbe.read_u32(slot).unwrap();
@@ -46,7 +46,8 @@ fn static_copies_leave_the_retail_registers_and_memory() {
             continue;
         }
         let copy = CopyWord::bind(image.xbe.bytes_at(entry, 17).unwrap()).unwrap();
-        counts[copy.through_xmm as usize] += 1;
+        assert_eq!(copy.via == Via::Immediate, DIRECT_SOUND.contains(&entry));
+        counts[copy.via as usize] += 1;
         // A second pass uses live bits that differ from the disc constant.
         for value in [
             image.ram.read_u32(copy.source).unwrap(),
@@ -77,7 +78,7 @@ fn static_copies_leave_the_retail_registers_and_memory() {
         }
     }
     assert!(remaining.is_empty(), "not in CRT table: {remaining:x?}");
-    assert_eq!(counts, [78, 197]);
+    assert_eq!(counts, [78, 197, 4]);
     let mut actual = vec![0; SIZE as usize];
     mem.read_bytes(0, &mut actual, 1).unwrap();
     assert!(actual == ram.bytes);

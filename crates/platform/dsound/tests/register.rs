@@ -1,7 +1,7 @@
 //! The registered overrides through the real runtime Runner and Dispatch.
 use audio::Mixer;
 use dsound::abi::*;
-use dsound::register::{ARENA, Events, Hle, RegisterError, register, unregister};
+use dsound::register::{ARENA, Events, Hle, RegisterError, XMO_ENTRIES, register, unregister};
 use dsound::{DirectSound, Layout, Stop};
 use runtime::{
     CpuAbi, Dispatch, Event, ExecCtx, Guest, Runner, Runtime, TransferAbi, abi, exec::HARNESS_EXIT,
@@ -14,8 +14,8 @@ use std::thread;
 use std::time::Duration;
 
 /// Every override address and its stack dword count (`ret 4 * argc`),
-/// written out independently of `dsound::overrides::ENTRIES`.
-const PINNED: [(u32, u32); 66] = [
+/// written out independently of the two registration tables.
+const PINNED: [(u32, u32); 68] = [
     (0x0037d797, 3), // DirectSoundCreate
     (0x0037d7de, 2), // DirectSoundCreateBuffer
     (0x0037d835, 2), // DirectSoundCreateStream
@@ -82,6 +82,8 @@ const PINNED: [(u32, u32); 66] = [
     (0x0037ad25, 3), // CDirectSoundStream_Process
     (0x0037ac3c, 1), // CDirectSoundStream_Discontinuity
     (0x0037ac89, 1), // CDirectSoundStream_Flush
+    (0x0037f38a, 1), // XMOAcceptPacket
+    (0x0037f3a8, 5), // XMOCompletePacket
 ];
 
 const STACK_TOP: u32 = 0x0061_0000;
@@ -323,7 +325,8 @@ fn registration_installs_exactly_the_pinned_addresses() {
     let r = register(&mut d, &hle).unwrap();
     let got: BTreeSet<_> = r.installed.iter().map(|e| (e.va, e.argc)).collect();
     let want: BTreeSet<_> = PINNED.iter().copied().collect();
-    assert_eq!(want.len(), 66);
+    assert_eq!(want.len(), 68);
+    assert_eq!(r.installed.len(), want.len());
     assert_eq!(got, want);
     for (a, _) in PINNED {
         assert!(
@@ -342,7 +345,7 @@ fn registering_twice_is_reported_and_changes_nothing() {
     let Err(RegisterError::Occupied(conflicts)) = register(&mut d, &hle) else {
         panic!("second registration was accepted");
     };
-    assert_eq!(conflicts.len(), 66);
+    assert_eq!(conflicts.len(), 68);
     assert!(conflicts.iter().all(|c| c.existing == c.ours));
 }
 
@@ -379,7 +382,7 @@ fn unregister_disables_and_a_later_register_is_reported() {
 fn unregistered_addresses_fall_back_to_the_original_dispatch() {
     let mut w = world();
     let r = dsound::Registration {
-        installed: dsound::overrides::ENTRIES.to_vec(),
+        installed: [dsound::overrides::ENTRIES, XMO_ENTRIES].concat(),
     };
     w.runtime.edit_dispatch(|d| unregister(d, &r));
     for (addr, argc) in PINNED {
@@ -455,6 +458,13 @@ fn callbacks_survive_a_fault_on_a_later_packet() {
 #[test]
 fn every_override_decodes_its_frame_and_pops_its_arguments() {
     let mut w = world();
+
+    let (packet, status, done) = w.packet(128, 0);
+    assert_eq!(w.ret(0x0037_f38a, &[packet]), status);
+    assert_eq!((w.u32(done), w.u32(status)), (0, XMEDIAPACKET_STATUS_PENDING));
+    let result = XMEDIAPACKET_STATUS_FLUSHED;
+    assert_eq!(w.ret(0x0037_f3a8, &[packet, 37, 0, 0, result]), 0);
+    assert_eq!((w.u32(done), w.u32(status)), (37, result));
 
     // --- IDirectSound and objects -------------------------------------
     let out = w.scratch(4);
@@ -677,6 +687,100 @@ fn completion_events_are_signalled_after_the_guards_are_dropped() {
     assert_eq!(w.u32(status), XMEDIAPACKET_STATUS_SUCCESS);
     assert_eq!(*w.signals.lock().unwrap(), [0x77]);
     assert!(w.hle.take_signal_failures().is_empty());
+}
+
+#[test]
+fn xmo_callback_sees_published_results_and_returns_its_own_registers() {
+    let mut w = world();
+    let (packet, status, done) = w.packet(128, 0x1234);
+    let result = XMEDIAPACKET_STATUS_FAILURE;
+    let before = CpuAbi {
+        ebp: 0x1111,
+        ebx: 0x2222,
+        esi: 0x3333,
+        edi: 0x4444,
+        eflags: 0xad7,
+        eflags_defined: 0x202,
+        ..CpuAbi::xbox_thread()
+    };
+    w.cpu = before;
+    w.runtime.edit_dispatch(|d| {
+        d.register_override(CALLBACK, "test::xmo_callback", move |cpu, ctx, _| {
+            let m = ctx.memory();
+            assert_eq!((m.u32(done)?, m.u32(status)?), (17, result));
+            assert_eq!((cpu.eax, cpu.ecx, cpu.edx), (packet, status, result));
+            // CMP against the callback address (low byte 0x50, even parity).
+            assert_eq!((cpu.eflags, cpu.eflags_defined), (0x206, 0xad7));
+            assert_eq!((cpu.esp, cpu.ebp), (ESP - 20, ESP - 4));
+            assert_eq!(m.u32(cpu.esp)?, 0x0037_f3d6);
+            assert_eq!(m.u32(cpu.esp + 4)?, 0x5678);
+            assert_eq!(m.u32(cpu.esp + 8)?, 0x1234);
+            assert_eq!(m.u32(cpu.esp + 12)?, result);
+            assert_eq!(m.u32(cpu.ebp)?, before.ebp);
+            assert_eq!(m.u32(cpu.ebp + 4)?, HARNESS_EXIT);
+            cpu.eax = 0x55;
+            cpu.ecx = 0x66;
+            cpu.edx = 0x77;
+            cpu.eflags = 0x243;
+            cpu.eflags_defined = 0x2c3;
+            m.ret(cpu, 12)
+        });
+    });
+    w.ret(0x0037_f3a8, &[packet, 17, CALLBACK, 0x5678, result]);
+    assert_eq!(
+        w.cpu,
+        CpuAbi {
+            eax: 0x55,
+            ecx: 0x66,
+            edx: 0x77,
+            eflags: 0x243,
+            eflags_defined: 0x2c3,
+            eip: HARNESS_EXIT,
+            esp: ESP + 24,
+            ..before
+        }
+    );
+    assert!(w.signals.lock().unwrap().is_empty());
+}
+
+#[test]
+fn xmo_completion_calls_nt_set_event_and_propagates_its_status() {
+    use kernel::ord::{NT_CREATE_EVENT, NT_SET_EVENT};
+
+    let mut w = world();
+    let kernel = kernel::Kernel::install(&w.runtime, kernel::Config::default()).unwrap();
+    let set_event = kernel.entry(NT_SET_EVENT).unwrap();
+    {
+        let mut m = w.runtime.memory();
+        m.map_zeroed(0x0041_1000, 0x1000, Permissions::RW).unwrap();
+        m.set_u32(0x0041_1640, set_event).unwrap();
+    }
+    let out = w.scratch(4);
+    let t = w.run(kernel.entry(NT_CREATE_EVENT).unwrap(), &[out, 0, 0, 0]);
+    assert_eq!(w.ctx.event(t.event_id), Some(&Event::HarnessExit));
+    assert_eq!(w.cpu.eax, kernel::status::SUCCESS);
+    let handle = w.u32(out);
+    let event = kernel.reference_dispatcher(handle).unwrap();
+    assert_eq!(w.u32(event.address() + 4), 0);
+
+    let (packet, status, done) = w.packet(128, handle);
+    w.cpu.ebp = 0x7788;
+    let result = XMEDIAPACKET_STATUS_FLUSHED;
+    let eax = w.ret(0x0037_f3a8, &[packet, 23, 0, CALLBACK, result]);
+    assert_eq!(eax, kernel::status::SUCCESS);
+    assert_eq!(w.u32(event.address() + 4), 1);
+    assert_eq!((w.u32(done), w.u32(status)), (23, result));
+    assert_eq!((w.cpu.ebp, w.cpu.ecx, w.cpu.edx), (0x7788, status, result));
+    assert_eq!(w.u32(ESP - 16), 0x0037_f3e8);
+    assert_eq!((w.u32(ESP - 12), w.u32(ESP - 8)), (handle, 0));
+    assert_eq!(w.u32(ESP - 4), 0x7788);
+
+    w.runtime.memory().set_u32(packet + 16, 0x7ff0).unwrap();
+    let eax = w.ret(0x0037_f3a8, &[packet, 7, 0, 0, result]);
+    assert_eq!(eax, kernel::status::INVALID_HANDLE);
+    assert_eq!(w.u32(done), 7);
+    assert!(w.signals.lock().unwrap().is_empty());
+    assert!(w.callbacks.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -1097,7 +1201,7 @@ fn host_driven_clock_completes_packets_and_defers_callbacks() {
     );
     assert_eq!(w.u32(b_status), XMEDIAPACKET_STATUS_SUCCESS);
     // The event is delivered by the host call; the callback must run on a
-    // guest thread, so it waits for the next override call.
+    // guest thread, so it waits for the next mixer API call.
     assert_eq!(*w.signals.lock().unwrap(), [0xa1]);
     assert_eq!(w.hle.pending_callbacks(), 1);
     assert!(w.callbacks.lock().unwrap().is_empty());
@@ -1105,12 +1209,22 @@ fn host_driven_clock_completes_packets_and_defers_callbacks() {
     assert_eq!(first.lines().filter(|line| line.starts_with("100 complete ")).count(), 2);
     assert!(first.lines().any(|line| line.starts_with("100 event a1 ")));
     assert!(!first.contains("callback"));
+    // XPP's synchronous helpers must leave the mixer's pending callback
+    // for DoWork, even when they make a guest callback of their own.
+    let (packet, status, _) = w.packet(8, 0x98);
+    assert_eq!(w.ret(0x0037_f38a, &[packet]), status);
+    assert_eq!(
+        w.ret(0x0037_f3a8, &[packet, 8, CALLBACK, 0x76, 0]),
+        0x0bad_0bad
+    );
+    assert_eq!(w.hle.pending_callbacks(), 1);
+    assert_eq!(*w.callbacks.lock().unwrap(), [[0x76, 0x98, 0]]);
     w.ok(0x0037_b844, &[]);
     let second = w.hle.direct_sound().voice_events(8).unwrap();
     assert_eq!(second, format!("100 callback {CALLBACK:x} c0c0 b2 0\n"));
     assert_eq!(
         *w.callbacks.lock().unwrap(),
-        [[0xc0c0, 0xb2, XMEDIAPACKET_STATUS_SUCCESS]]
+        [[0x76, 0x98, 0], [0xc0c0, 0xb2, XMEDIAPACKET_STATUS_SUCCESS]]
     );
     assert!(w.hle.take_signal_failures().is_empty());
 }

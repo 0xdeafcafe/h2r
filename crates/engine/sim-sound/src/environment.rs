@@ -21,17 +21,22 @@ impl GainCurve {
         }
         abi::ld_const(stack, 3); // log2(e)
         abi::arith(stack, arith_op::MUL | ARITH_POP, 1, src_kind::ST, 0);
-        // 2^x = 2^round(x) * (1 + (2^(x-round(x)) - 1)).
-        abi::ld_st(stack, 0);
-        abi::unary(stack, unary_op::RNDINT);
-        abi::xch(stack, 1);
-        abi::arith(stack, arith_op::SUB, 0, src_kind::ST, 1);
-        abi::unary(stack, unary_op::X2M1);
-        abi::ld_const(stack, 0); // one
-        abi::arith(stack, arith_op::ADD | ARITH_POP, 1, src_kind::ST, 0);
-        abi::unary(stack, unary_op::SCALE);
-        abi::st_st(stack, 1, true);
+        exp2(stack);
     }
+}
+
+/// Replace ST(0) with its base-two exponential in the current x87 mode.
+pub(crate) fn exp2(stack: &mut X87Abi) {
+    // 2^x = 2^round(x) * (1 + (2^(x-round(x)) - 1)).
+    abi::ld_st(stack, 0);
+    abi::unary(stack, unary_op::RNDINT);
+    abi::xch(stack, 1);
+    abi::arith(stack, arith_op::SUB, 0, src_kind::ST, 1);
+    abi::unary(stack, unary_op::X2M1);
+    abi::ld_const(stack, 0); // one
+    abi::arith(stack, arith_op::ADD | ARITH_POP, 1, src_kind::ST, 0);
+    abi::unary(stack, unary_op::SCALE);
+    abi::st_st(stack, 1, true);
 }
 
 /// A portal has two masks, one for each group of clusters it connects.

@@ -1,5 +1,5 @@
-//! The retail CRT calls each static initializer separately. Bind the two
-//! word-copy families when loading a pruned module. The source remains a
+//! The retail CRT calls each static initializer separately. Bind the
+//! word-copy and immediate stores when loading a pruned module. A copy uses a
 //! live guest read at the original call, including after a snapshot restore.
 //! See docs/recompiler/emit/lift-pruning.md, "Static initializers".
 
@@ -14,6 +14,10 @@ pub(crate) const NAME: &str = "CRT static word copy";
 // The second initializer walk at 0x2d1cee skips null and -1 slots.
 #[cfg(test)]
 pub(crate) const CRT_SLOTS: std::ops::Range<u32> = 0x461190..0x461810;
+
+// The four DirectSound CRT callbacks store constant addresses without
+// touching a scratch register. Their addresses are in the DSOUND section.
+pub(crate) const DIRECT_SOUND: [u32; 4] = [0x37daca, 0x37dad5, 0x3808a8, 0x3808b3];
 
 // Runs of individual CRT entries (first, count, spacing). Some adjacent
 // MOVSS functions have no alignment padding. Gaps contain other operations
@@ -64,22 +68,30 @@ pub(crate) fn entries() -> impl Iterator<Item = u32> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Via {
+    Eax,
+    Xmm,
+    Immediate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CopyWord {
     source: u32,
     destination: u32,
-    through_xmm: bool,
+    via: Via,
 }
 
 impl CopyWord {
-    // Bind only a complete absolute load, store and plain return. Extract
+    // Bind only a complete word assignment and plain return. Extract
     // addresses from the image so no private data table ships with the host.
     fn bind(bytes: &[u8]) -> Option<Self> {
-        let (source, destination, through_xmm) = match bytes {
-            [0xa1, _, _, _, _, 0xa3, _, _, _, _, 0xc3, ..] => (1, 6, false),
+        let (source, destination, via) = match bytes {
+            [0xa1, _, _, _, _, 0xa3, _, _, _, _, 0xc3, ..] => (1, 6, Via::Eax),
+            [0xc7, 5, _, _, _, _, _, _, _, _, 0xc3, ..] => (6, 2, Via::Immediate),
             [0xf3, 0x0f, 0x10, 5, ..]
                 if bytes.get(16) == Some(&0xc3) && bytes[8..12] == [0xf3, 0x0f, 0x11, 5] =>
             {
-                (4, 12, true)
+                (4, 12, Via::Xmm)
             }
             _ => return None,
         };
@@ -87,18 +99,24 @@ impl CopyWord {
         Some(Self {
             source: word(source),
             destination: word(destination),
-            through_xmm,
+            via,
         })
     }
 
     fn run(self, cpu: &mut CpuAbi, mem: &mut Guest) -> Result<TransferAbi, GuestFault> {
-        let value = mem.u32(self.source)?;
-        if self.through_xmm {
-            // MOVSS from memory clears the other three lanes.
-            cpu.xmm[0] = u128::from(value).to_le_bytes();
-        } else {
-            cpu.eax = value;
-        }
+        let value = match self.via {
+            Via::Immediate => self.source,
+            Via::Eax => {
+                cpu.eax = mem.u32(self.source)?;
+                cpu.eax
+            }
+            Via::Xmm => {
+                // MOVSS from memory clears the other three lanes.
+                let value = mem.u32(self.source)?;
+                cpu.xmm[0] = u128::from(value).to_le_bytes();
+                value
+            }
+        };
         mem.set_u32(self.destination, value)?;
         mem.ret(cpu, 0)
     }

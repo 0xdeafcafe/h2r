@@ -68,7 +68,7 @@ fn registered_addresses_have_their_ret_sizes_in_the_retail_image() {
     let image = load_xbe(&std::fs::read(path).unwrap()).unwrap();
     let mem = image.runtime.memory();
     let mut bad = Vec::new();
-    for e in ENTRIES {
+    for e in ENTRIES.iter().chain(dsound::register::XMO_ENTRIES) {
         // Inside the DSOUND section.
         if !(0x0037_9c60..0x0038_7374).contains(&e.va) {
             bad.push(format!("{} {:#010x}: outside DSOUND", e.name, e.va));

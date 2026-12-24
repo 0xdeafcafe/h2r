@@ -10,11 +10,21 @@ A sound is a record in `sim_sound::instances::Sounds`: its tag, owner, source, s
 | Every outside sound entry, answered in Rust | `sim_sound/entries.rs` (`ENTRIES`, `SoundTable`) |
 | The sound phase, after the tick's 29 | `tick::run`, `entries::phase` |
 | The save | the `World`'s sound section (`world::SimWorld`, [sim-world.md](../sim-world/sim-world.md)) |
-| The mixer feed | `sim_sound/mixer_feed.rs`, `game/src/sound_feed.rs` |
+| The mixer feed | `sim_sound/mixer_feed.rs`, `game-core/src/sound_feed.rs` |
 
 ## End ticks
 
-`end = start + duration_ticks(duration_ms)` (`sim_sound::schedule::duration_ticks`): the engine's own rounding (`0x18a13b`, `0x18a1c0`), `fistp(f32(ms) * 0.001f32 * 30.0f32)`, nearest and ties to even, so 16 ms is 0 ticks and 17 ms is 1. `duration_ms` is the permutation's length from its encoded size, `0x218ca0` with pitch 0 (`guest_tags::length_ms`): size times 1000 times samples a byte (by compression) times the per-channel factor (by encoding), over the sample rate and `2^(lowest pitch / 1200)`. The permutation's `+6` is the "language neutral time" that only dialogue fills, so it is no length. A codec (WMA) stream's size is its WMA bytes, so its length is retail's estimate, not the decoded length. A looping sound has no end tick and ends only by a stop.
+`end = start + duration_ticks(duration_ms)` (`sim_sound::schedule::duration_ticks`): the engine's own rounding (`0x18a13b`, `0x18a1c0`), `fistp(f32(ms) * 0.001f32 * 30.0f32)`, nearest and ties to even, so 16 ms is 0 ticks and 17 ms is 1. `duration_ms` is the permutation's length from its encoded size, `0x218ca0` with pitch 0 (`guest_tags::length_ms`): size times 1000 times samples a byte (by compression) times the per-channel factor (by encoding), over the sample rate and `2^(lowest pitch / 1200)`. The permutation's `+6` holds the language-neutral time for dialogue.
+
+A WMA stream's encoded size gives a duration estimate for simulation callbacks.
+The mixer drains the decoded tail on natural completion. Explicit stops
+also stop playback.
+
+A loop ends on a stop. Its segments have deadlines in simulation ticks.
+When pitch changes, `looping::pitch::TrackClock` deducts the time played at
+the old rate and rounds the remaining duration at the new rate. The rate
+accounts for the selected range's natural pitch and the lowest pitch used
+to estimate the original length.
 
 ## Script waits
 

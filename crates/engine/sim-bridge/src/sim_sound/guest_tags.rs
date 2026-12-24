@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use guest_layout::points;
 use guest_layout::{GuestMemory, MemFault};
 use sim_sound::instances::{Permutation, PitchRange, Playback, Scale, SoundTag, SoundTags, TagIndex};
-use sim_sound::looping::{DetailTag, LoopTag, Segment, TrackTag};
+use sim_sound::looping::{DetailTag, LoopPlayback, LoopTag, Segment, TrackTag};
 
 /// `[0x51ebd4]`: the sound gestalt.
 pub const GESTALT: u32 = 0x0051_ebd4;
@@ -41,10 +41,12 @@ const DETAIL: u32 = 0x34;
 pub struct Snapshot {
     pub sounds: BTreeMap<TagIndex, SoundTag>,
     pub ranges: BTreeMap<u16, PitchRange>,
+    pub range_pitches: BTreeMap<u16, i16>,
     pub permutations: BTreeMap<u16, Permutation>,
     pub scales: BTreeMap<i8, Scale>,
     pub promotions: BTreeMap<(u8, u16), u16>,
     pub loops: BTreeMap<TagIndex, LoopTag>,
+    pub loop_playback: BTreeMap<TagIndex, LoopPlayback>,
 }
 
 impl SoundTags for Snapshot {
@@ -53,6 +55,9 @@ impl SoundTags for Snapshot {
     }
     fn range(&self, index: u16) -> Option<&PitchRange> {
         self.ranges.get(&index)
+    }
+    fn range_natural_pitch(&self, index: u16) -> i16 {
+        self.range_pitches.get(&index).copied().unwrap_or_default()
     }
     fn permutation(&self, index: u16) -> Option<&Permutation> {
         self.permutations.get(&index)
@@ -65,6 +70,9 @@ impl SoundTags for Snapshot {
     }
     fn looping(&self, tag: TagIndex) -> Option<&LoopTag> {
         self.loops.get(&tag)
+    }
+    fn loop_playback(&self, tag: TagIndex) -> LoopPlayback {
+        self.loop_playback.get(&tag).copied().unwrap_or_default()
     }
 }
 
@@ -227,6 +235,7 @@ impl Snapshot {
             self.permutations.insert(index, permutation);
         }
         self.ranges.insert(absolute as u16, range);
+        self.range_pitches.insert(absolute as u16, i16_at(m, b)?);
         Ok(())
     }
 
@@ -277,6 +286,10 @@ impl Snapshot {
             let rows = m.u32(bank.wrapping_add(4))?;
             self.promotions.insert((sound.promotion, rule as u16), m.u16(rows.wrapping_add(16 * rule as u32))?);
         }
+        self.loop_playback.insert(tag, LoopPlayback {
+            scale_rate: m.f32(p.wrapping_add(0xc))?,
+            blend_pitch_ranges: m.u8(def.wrapping_add(1))? & 0x20 != 0,
+        });
         self.sounds.insert(tag, sound);
         Ok(())
     }
@@ -368,6 +381,18 @@ mod tests {
         assert_eq!(s.scale(1), Some(&Scale { pitch: [10, 20] }));
         assert_eq!(s.promotion(0, 2), Some(1));
         assert!(t.history_off(), "class flag bit 5");
+    }
+
+    #[test]
+    fn loop_playback_reads_the_slew_rate_and_the_pitch_blend_flag() {
+        let mut g = guest();
+        g.put_u8(DEF + 1, 0x3c).put_f32(PLAYBACK + 0x38 + 0xc, 0.75).put_u16(BOUNDS + 10, 350);
+        let s = Snapshot::of_tag(&g, TAG, -1).unwrap();
+        assert_eq!(s.loop_playback(TAG), LoopPlayback { scale_rate: 0.75, blend_pitch_ranges: true });
+        assert_eq!(s.range_natural_pitch(2), 350);
+        g.put_u8(DEF + 1, 0x1c);
+        let s = Snapshot::of_tag(&g, TAG, -1).unwrap();
+        assert_eq!(s.loop_playback(TAG), LoopPlayback { scale_rate: 0.75, blend_pitch_ranges: false });
     }
 
     #[test]

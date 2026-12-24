@@ -322,6 +322,11 @@ impl Audio {
         Arc::clone(&self.mixer)
     }
 
+    /// Only device-paced playback can consume table frames asynchronously.
+    pub fn realtime(&self) -> bool {
+        self.realtime
+    }
+
     /// Something in the mixer can still finish and signal: a playing buffer
     /// or a stream with queued packets.
     pub fn pending(&self) -> bool {

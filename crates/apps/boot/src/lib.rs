@@ -1534,6 +1534,8 @@ fn run_configured(
             }
         });
     }
+    #[cfg(all(feature = "local-io", feature = "gpu"))]
+    let mut _sound_feed = None;
     if let Some(audio) = &ds {
         loaded.runtime.edit_dispatch(engine::voice_transform::register)
             .map_err(anyhow::Error::msg)?;
@@ -1551,10 +1553,14 @@ fn run_configured(
         } else {
             game::plan::setup_audible_mixer(&mixer, features.switches());
             // The sound table's sounds play through this mixer
-            // (game/src/sound_feed.rs, docs/engine/sim-sound/sound-instances.md,
+            // (game-core/src/sound_feed.rs, docs/engine/sim-sound/sound-instances.md,
             // "Mixer feed").
             #[cfg(all(feature = "local-io", feature = "gpu"))]
-            game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()), pad_feed);
+            {
+                _sound_feed = Some(game::sound_feed::connect(
+                    Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()), pad_feed, audio.realtime(),
+                )?);
+            }
         }
     }
     if local_forge

@@ -602,8 +602,8 @@ impl Table {
         if self.levels.is_none() {
             let reader = GuestLevels::new(m);
             let unreadable = &mut self.ledger.refused_unreadable;
-            let mut gain = |tag, selection, source: &SourceParams, drawn| {
-                master.and_then(|master| match reader.channel_mix(master, tag, selection, source, drawn) {
+            let mut mix = |tag, selection, source: &SourceParams, gain, pitch| {
+                master.and_then(|master| match reader.channel_mix(master, tag, selection, source, gain, pitch) {
                     Ok(db) => Some(db),
                     Err(_) => {
                         *unreadable += 1;
@@ -613,13 +613,13 @@ impl Table {
             };
             for (handle, source) in &sources {
                 let sound = self.sounds.get(*handle).expect("source belongs to a live sound");
-                gains.push((*handle, gain(sound.tag, sound.selection, source, sound.gain)));
+                gains.push((*handle, mix(sound.tag, sound.selection, source, sound.gain, sound.pitch)));
             }
             // A start and a played-out end can arrive in the same batch.
             for event in &self.outbox {
-                if let TableEvent::Started { handle, tag, selection, source, gain: drawn, .. } = *event {
+                if let TableEvent::Started { handle, tag, selection, source, gain, pitch, .. } = *event {
                     if self.sounds.get(handle).is_none() {
-                        gains.push((handle, gain(tag, selection, &source, drawn)));
+                        gains.push((handle, mix(tag, selection, &source, gain, pitch)));
                     }
                 }
             }
@@ -644,7 +644,7 @@ impl Table {
         // Unreadable rows leave no local player: every sound plays on main.
         let (local_objects, local_players) = super::scene::locals(m).unwrap_or_default();
         let scene = Scene { tick, ears, sources, gains, local_objects, local_players };
-        self.host.frame(&scene);
+        self.host.submit(scene);
     }
 
     /// `0x125f10`: `tag`'s first permutation of its first range is wanted
@@ -744,6 +744,15 @@ pub fn skip_null_scene(skip: bool) {
 /// is up.
 pub fn set_host(host: Box<dyn TableHost>) {
     lock(&SHARED).set_host(host);
+}
+
+/// Release the boot's mixer and join its workers outside the table lock.
+pub fn disconnect_host() {
+    let mut table = lock(&SHARED);
+    table.host_connected = false;
+    let host = std::mem::replace(&mut table.host, Box::new(NullTableHost));
+    drop(table);
+    drop(host);
 }
 
 /// [`Table::hasten_stop`] on the process's table at the current sound

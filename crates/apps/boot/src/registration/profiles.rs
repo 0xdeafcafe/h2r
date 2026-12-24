@@ -60,7 +60,7 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
         host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
     entries.extend(audio);
     use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics, static_lifetime as crt};
-    let copies = statics::entries().map(|addr| (addr, statics::NAME, statics::FEATURE));
+    let copies = statics::entries().chain(statics::DIRECT_SOUND).map(|addr| (addr, statics::NAME, statics::FEATURE));
     let constants = getters::ENTRIES.iter().map(|&addr| (addr, getters::NAME, getters::FEATURE));
     let callbacks = eh::entries().map(|addr| (addr, eh::NAME, eh::FEATURE));
     let cleanups = eh::cleanups::entries().map(|addr| (addr, eh::cleanups::NAME, eh::cleanups::FEATURE));
@@ -324,7 +324,7 @@ pub fn host_answers() -> BTreeMap<u32, emit::pruned::Root> {
     for &(entry, point, _) in render_bridge::guest_entries::ENTRIES {
         add(entry, point, "d3d");
     }
-    for e in dsound::overrides::ENTRIES {
+    for e in dsound::overrides::ENTRIES.iter().chain(dsound::register::XMO_ENTRIES) {
         add(e.va, e.name, "dsound");
     }
     for (entry, point, _) in dsound::xwma::ENTRIES {

@@ -16,6 +16,7 @@ enum Answer {
     Refused,
     /// A stream of these runs.
     Chunks(Vec<Vec<i16>>),
+    StereoChunks(Vec<Vec<i16>>),
 }
 
 /// Clips by key, which a test can change after the host holds them.
@@ -43,17 +44,20 @@ impl Fake {
     }
 }
 
-struct Runs(VecDeque<Vec<i16>>);
+struct Runs {
+    channels: u16,
+    pcm: VecDeque<Vec<i16>>,
+}
 
 impl Chunks for Runs {
     fn channels(&self) -> u16 {
-        1
+        self.channels
     }
     fn rate(&self) -> u32 {
         RATE
     }
     fn next_chunk(&mut self) -> Result<Option<Vec<i16>>, ClipError> {
-        Ok(self.0.pop_front())
+        Ok(self.pcm.pop_front())
     }
 }
 
@@ -67,13 +71,14 @@ impl Clips for Fake {
             Some(Answer::Ready(c)) => Ok(Got::Ready(c)),
             Some(Answer::Pending) => Ok(Got::Pending),
             Some(Answer::Refused) | None => Err(ClipError::Refused("refused".into())),
-            Some(Answer::Chunks(_)) => Err(ClipError::Failed("a stream".into())),
+            Some(Answer::Chunks(_) | Answer::StereoChunks(_)) => Err(ClipError::Failed("a stream".into())),
         }
     }
     fn stream(&mut self, key: ClipKey) -> Result<Box<dyn Chunks>, ClipError> {
         self.asked.lock().unwrap().push(key);
         match self.answers.lock().unwrap().get(&key).cloned() {
-            Some(Answer::Chunks(runs)) => Ok(Box::new(Runs(runs.into()))),
+            Some(Answer::Chunks(runs)) => Ok(Box::new(Runs { channels: 1, pcm: runs.into() })),
+            Some(Answer::StereoChunks(runs)) => Ok(Box::new(Runs { channels: 2, pcm: runs.into() })),
             _ => Err(ClipError::Refused("no stream".into())),
         }
     }
@@ -191,6 +196,27 @@ fn a_start_plays_the_drawn_permutation() {
 }
 
 #[test]
+fn live_channel_pitch_retunes_a_buffer_and_a_track_without_restarting_them() {
+    let (mut h, fake, _) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
+    fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![vec![1000; RATE as usize]]));
+    let buffer = handle(1);
+    let stream = handle(2);
+    h.event(&started(buffer, (0, 0), 0));
+    h.event(&on_track(started(stream, (0, 1), 0), None));
+    for (tick, pitch) in [0.0, 1200.0, -1200.0, 0.0].into_iter().enumerate() {
+        let mut frame = scene(tick as u32);
+        let mix = sim_sound::feed::ChannelMix { db: 0.0, pitch, flat: None, distance: [1.0, 100.0], stereo_send_db: None };
+        frame.gains.extend([(buffer, Some(mix)), (stream, Some(mix))]);
+        h.frame(&frame);
+        for voice in [buffer, stream] {
+            assert_eq!(h.voice(voice).unwrap().frequency, [RATE, 2 * RATE, RATE / 2, RATE][tick]);
+        }
+    }
+    assert_eq!(h.feed_counters().started, 2);
+}
+
+#[test]
 fn current_channel_gain_replaces_the_admission_level() {
     let (mut h, fake, _) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
@@ -219,7 +245,7 @@ fn current_channel_gain_replaces_the_admission_level() {
     // In the speaker path the dry trim still applies, and the room pair is
     // just the channel's -2 common and -4 class room gain.
     assert_eq!(flat_bins(FlatMix { speakers: true, ..flat }, 2), [(0, -802), (1, -802), (10, -600), (10, -600)]);
-    let mix = sim_sound::feed::ChannelMix { db: -7.125, flat: Some(flat), distance: [1.0, 100.0] };
+    let mix = sim_sound::feed::ChannelMix { db: -7.125, pitch: 0.0, flat: Some(flat), distance: [1.0, 100.0], stereo_send_db: Some(flat.stereo_send_db()) };
     frame.gains.push((handle, Some(mix)));
     h.frame(&frame);
     assert_eq!(h.voice(handle).unwrap().volume_mb, -712);
@@ -266,7 +292,7 @@ fn a_flat_weapon_uses_its_class_panner_at_two_and_ten_world_units() {
         for distance in [2.0, 10.0] {
             let mut frame = scene(0);
             frame.ears[0] = Some(Ear { position: [distance, 0.0, 0.0], ..EAR });
-            frame.gains.push((weapon, Some(sim_sound::feed::ChannelMix { db: -3.0, flat: Some(mix), distance: [3.0, 45.0] })));
+            frame.gains.push((weapon, Some(sim_sound::feed::ChannelMix { db: -3.0, pitch: 0.0, flat: Some(mix), distance: [3.0, 45.0], stereo_send_db: Some(mix.stereo_send_db()) })));
             h.frame(&frame);
             let mixer = lock(&mixer);
             let voice = mixer.buffer(id).unwrap().params();
@@ -889,6 +915,99 @@ fn positioned_radio_uses_authored_gain_at_any_camera_distance() {
 }
 
 #[test]
+fn positioned_stereo_radio_sends_both_channels_at_the_panner_trim() {
+    let (mut h, fake, mixer) = host();
+    let handle = handle(1);
+    let key = clip_key(TAG, 0, 0);
+    fake.set(key, Answer::StereoChunks(vec![[8192, 4096].repeat((RATE / 10) as usize)]));
+    fake.codec(key);
+    h.event(&started(handle, (0, 0), 0));
+    let mut playback = radio();
+    let send = playback.effect.as_mut().unwrap();
+    send.radio_3d = true;
+    let bin = send.bin;
+    h.playback(handle, &playback);
+    lock(&mixer).set_taps(&[bin]);
+    let id = audio::StreamId::from_raw(h.voices()[0].voice.unwrap());
+    for (right, front, trim, send_mb) in [(0.0, 2.0, -3.0, -300), (30.0, -10.0, -9.0, -900)] {
+        let mut frame = scene(0);
+        frame.ears[0] = Some(EAR);
+        frame.sources = vec![(handle, world_at(right, 0.0, front))];
+        frame.gains = vec![(handle, Some(sim_sound::feed::ChannelMix {
+            db: -6.0,
+            pitch: 0.0,
+            distance: [2.0, 10.0],
+            flat: None,
+            stereo_send_db: Some(trim),
+        }))];
+        h.frame(&frame);
+        let voice = h.voice(handle).unwrap();
+        assert_eq!((voice.volume_mb, voice.position), (-600, None));
+        let mut m = lock(&mixer);
+        assert_eq!(m.stream(id).unwrap().params().mix_bins.as_deref(), Some(&[(bin, send_mb); 2][..]));
+        let mut main = [0.0; 128];
+        m.render(&mut main);
+        let tap = m.take_tap(bin);
+        let gain = audio::dsound::mb_to_gain(-600) * audio::dsound::mb_to_gain(send_mb);
+        assert_eq!(tap.len(), main.len() / 2);
+        assert!(tap.iter().all(|&sample| (sample - 0.375 * gain).abs() < 1e-6));
+    }
+}
+
+#[test]
+fn flat_stereo_radio_uses_the_panner_send_on_the_main_mix() {
+    let (mut h, fake, mixer) = host();
+    h.set_pad(Some(true));
+    let handle = handle(1);
+    let key = clip_key(TAG, 0, 0);
+    fake.set(key, Answer::StereoChunks(vec![[8192, 4096].repeat((RATE / 10) as usize)]));
+    fake.codec(key);
+    let mut event = started(handle, (0, 0), 0);
+    if let TableEvent::Started { class, .. } = &mut event {
+        *class = sim_sound::class::GAME_EVENT;
+    }
+    h.event(&event);
+    let playback = radio();
+    let send = playback.effect.unwrap().bin;
+    h.playback(handle, &playback);
+    lock(&mixer).set_taps(&[send]);
+    let mut frame = scene(0);
+    for trim in [-3.0, -9.0] {
+        let mut panner_gains = [0.0; 12];
+        panner_gains[5] = trim;
+        let flat = FlatMix {
+            speakers: true,
+            front_pair: false,
+            ambient: false,
+            surround: false,
+            untrimmed_stereo: false,
+            common_db: 0.0,
+            room_db: 0.0,
+            panner_gains,
+            side_bins: [0; 3],
+        };
+        frame.gains = vec![(handle, Some(sim_sound::feed::ChannelMix {
+            db: -6.0,
+            pitch: 0.0,
+            distance: [1.0, 100.0],
+            flat: Some(flat),
+            stereo_send_db: Some(flat.stereo_send_db()),
+        }))];
+        h.frame(&frame);
+        let mut main = [0.0; 128];
+        let mut side = [0.0; 128];
+        let mut m = lock(&mixer);
+        m.render_split(&mut main, Some(&mut side));
+        let tap = m.take_tap(send);
+        let gain = audio::dsound::mb_to_gain(-600) * audio::dsound::mb_to_gain((trim * 100.0) as i32);
+        assert_eq!(tap.len(), main.len() / 2);
+        assert!(tap.iter().all(|&sample| (sample - 0.375 * gain).abs() < 1e-6));
+        assert!(main.iter().any(|&sample| sample != 0.0));
+        assert!(side.iter().all(|&sample| sample == 0.0));
+    }
+}
+
+#[test]
 fn every_feed_voice_names_its_sound() {
     let (mut h, fake, mixer) = host();
     let run = vec![500i16; (RATE / 10) as usize];
@@ -1015,17 +1134,69 @@ fn a_stream_keeps_its_playout_fed_with_no_guest_frames() {
 fn a_codec_one_shot_streams_from_its_start() {
     let (mut h, fake, mixer) = host();
     let key = clip_key(TAG, 0, 0);
-    fake.set(key, Answer::Chunks(vec![vec![500i16; (RATE / 10) as usize]; 30]));
+    let mut runs = vec![vec![500i16; (RATE / 10 * 2) as usize]; 30];
+    runs[0].fill(i16::MIN);
+    runs[1].fill(i16::MAX);
+    fake.set(key, Answer::StereoChunks(runs));
     fake.codec(key);
     fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     let v = h.voices()[0];
     assert_eq!((v.kind, v.looping), (FeedKind::Stream, None));
     assert_eq!(*fake.asked.lock().unwrap(), [key], "streamed, not decoded whole");
+    let mut out = vec![0.0; (RATE / 5 * 2) as usize];
+    lock(&mixer).render(&mut out);
+    assert!(out.iter().all(|&sample| sample == 0.0), "the first routing frame has not arrived");
+    let id = audio::StreamId::from_raw(v.voice.unwrap());
+    assert_eq!(lock(&mixer).stream(id).unwrap().packet_playhead(), Some((PacketId(1), 0)));
     h.frame(&scene(0));
     assert_eq!(h.voice(handle(1)).unwrap().volume_mb, 0);
     let streams = lock(&mixer).stream_count();
     let buffers = lock(&mixer).buffer_count();
     assert_eq!((streams, buffers), (1, 0));
+    assert_eq!(h.feed_counters().streamed_chunks, 10);
+    lock(&mixer).render(&mut out);
+    let split = (RATE / 10 * 2) as usize;
+    assert!(out[..split].iter().all(|&sample| sample == -1.0));
+    assert!(out[split..].iter().all(|&sample| sample == f32::from(i16::MAX) / 32768.0));
+}
+
+#[test]
+fn a_codec_one_shot_renders_its_unqueued_tail_after_the_table_end() {
+    let (mut h, fake, mixer) = host();
+    let key = clip_key(TAG, 0, 0);
+    let mut runs = vec![vec![4096; (RATE / 10) as usize]; 12];
+    runs.last_mut().unwrap().fill(8192);
+    fake.set(key, Answer::Chunks(runs));
+    fake.codec(key);
+    let voice = handle(1);
+    fixture_event(&mut h, &started(voice, (0, 0), 0));
+    // Both events can arrive before the first scene frame.
+    h.event(&TableEvent::Ended { handle: voice, reason: Reason::PlayedOut, tick: 0 });
+    h.frame(&scene(0));
+    assert_eq!(h.feed_counters().streamed_chunks, 10);
+    let mut out = vec![0.0; (RATE / 10 * 2) as usize];
+    for chunk in 0..12 {
+        lock(&mixer).render(&mut out);
+        let expected = if chunk == 11 { 0.25 } else { 0.125 };
+        assert!(out.iter().all(|&sample| sample == expected), "chunk {chunk}");
+        h.frame(&scene(3 * (chunk + 1)));
+    }
+    assert_eq!(h.feed_counters().streamed_chunks, 12);
+    assert_eq!((h.held(), lock(&mixer).stream_count()), (0, 0));
+}
+
+#[test]
+fn an_explicit_end_cuts_a_codec_one_shot_before_eof() {
+    let (mut h, fake, mixer) = host();
+    let key = clip_key(TAG, 0, 0);
+    fake.set(key, Answer::Chunks(vec![vec![4096; (RATE / 10) as usize]; 12]));
+    fake.codec(key);
+    let voice = handle(1);
+    fixture_event(&mut h, &started(voice, (0, 0), 0));
+    h.frame(&scene(0));
+    h.event(&TableEvent::Ended { handle: voice, reason: Reason::Faded, tick: 3 });
+    h.frame(&scene(3));
+    assert_eq!((h.held(), lock(&mixer).stream_count()), (0, 0));
     assert_eq!(h.feed_counters().streamed_chunks, 10);
 }
 

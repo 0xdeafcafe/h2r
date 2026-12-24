@@ -99,15 +99,310 @@ fn a_loop_plays_in_then_loop_then_out() {
 fn a_tracks_gain_is_the_gain_of_its_sounds() {
     let mut t = tags(0, 1, vec![]);
     t.loops.get_mut(&LOOP_TAG).unwrap().tracks[0].gain = -18.0;
+    for tag in [IN, LOOP] {
+        t.sounds.get_mut(&tag).unwrap().playback = Playback {
+            gain: -24.0, gain_range: 8.0, pitch: [-90, 130],
+        };
+    }
     let mut s = Sounds::new();
     let mut rng = Rng::new(6);
+    let first_draw = Rng::new(6).next_u32();
     let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
     let played = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
     assert_eq!(s.get(played).unwrap().gain, -18.0, "the in");
+    assert_eq!(s.get(played).unwrap().pitch, -90.0);
+    assert_eq!(s.get(played).unwrap().seed, first_draw, "one pitch draw and no impulse gain draw");
     tick(&mut s, &mut rng, &t, 3);
     let played = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
     assert_eq!(s.get(played).unwrap().tag, LOOP);
     assert_eq!(s.get(played).unwrap().gain, -18.0, "the loop");
+}
+
+#[test]
+fn a_track_below_the_floor_stays_alive_and_selects_at_the_refreshed_scale() {
+    let mut t = tags(0, 1, vec![]);
+    let low = t.sounds[&LOOP].first_range as usize;
+    let high = t.ranges.len();
+    let high_permutation = t.permutations.len();
+    t.sounds.get_mut(&LOOP).unwrap().first_range = high as i16;
+    t.sounds.get_mut(&LOOP).unwrap().range_count = 2;
+    let low_range = t.ranges[low];
+    t.ranges.extend([
+        low_range,
+        PitchRange {
+            natural: [500, 700], playable: [500, 700],
+            first_permutation: high_permutation as i16, count: 1,
+        },
+    ]);
+    t.permutations.push(Permutation { skip: 0, length_ms: Some(200) });
+    t.scales[0].pitch = [0, 600];
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(6);
+    let quiet = Flat(-70.0);
+    let h = s.loop_start(&mut rng, &t, &quiet, LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    let intro = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.admit(&mut rng, &t, Request { level: quiet.0, ..Request::new(OUT) }, 0),
+        Err(crate::instances::Rejected::Silent));
+    s.step_loops(&mut rng, &t, &quiet, 3);
+    s.step(3, &mut NullOwners);
+    let idle = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert!(!s.live(intro));
+    assert_eq!(s.get(idle).unwrap().selection.range, 0);
+
+    let mut revved = SourceParams::default();
+    revved.0[1] = 1.0f32.to_bits();
+    assert!(s.loop_set_source(h, revved));
+    assert_eq!(s.sources(), [(idle, revved)], "the current voice sees the update");
+    s.step_loops(&mut rng, &t, &Flat(0.0), 9);
+    let events = s.step(9, &mut NullOwners);
+    let rev = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.get(rev).unwrap().selection.range, 1);
+    assert!(events.iter().any(|e| matches!(e, TableEvent::Started { handle, follows: Some(previous), .. }
+        if *handle == rev && *previous == idle)));
+    assert!(!s.live(idle));
+}
+
+#[test]
+fn overlapping_engine_ranges_repeat_on_their_own_streams_and_follow_scale() {
+    let mut t = tags(0, 1, vec![]);
+    let track = &mut t.loops.get_mut(&LOOP_TAG).unwrap().tracks[0];
+    track.segments[usize::from(Segment::IN.0)] = None;
+    track.gain = -6.0;
+    let first = t.ranges.len() as i16;
+    let first_perm = t.permutations.len() as i16;
+    let sound = t.sounds.get_mut(&LOOP).unwrap();
+    sound.first_range = first;
+    sound.range_count = 2;
+    sound.scale = 1;
+    t.scales.push(Scale { pitch: [0, 1200] });
+    t.ranges.extend([
+        PitchRange { natural: [0, 900], playable: [0, 300], first_permutation: first_perm, count: 1 },
+        PitchRange { natural: [300, 1200], playable: [900, 1200], first_permutation: first_perm + 1, count: 1 },
+    ]);
+    t.range_pitches.insert(first as u16 + 1, 600);
+    t.permutations.extend([Permutation { skip: 0, length_ms: Some(200) }; 2]);
+    t.loop_playback.insert(LOOP, LoopPlayback { scale_rate: 0.0, blend_pitch_ranges: true });
+
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(1);
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    let low = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.get(low).unwrap().gain, -6.0);
+    assert_eq!(s.get(low).unwrap().end, Some(6));
+
+    let mut rev = SourceParams::default();
+    rev.0[1] = 0.5f32.to_bits();
+    assert!(s.loop_set_source(h, rev));
+    tick(&mut s, &mut rng, &t, 1);
+    let members = &s.loops().get(h).unwrap().tracks[0].members;
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0], low);
+    let high = members[1];
+    let floor = 10.0f32.powf(-64.0 / 20.0);
+    let half_power_db = 20.0 * (floor + (1.0 - floor) * 0.5f32.sqrt()).log10();
+    for (range, (handle, end)) in [(low, 5), (high, 7)].into_iter().enumerate() {
+        let voice = s.get(handle).unwrap();
+        assert_eq!(voice.selection.range, range as i8);
+        assert!((voice.gain - (-6.0 + half_power_db)).abs() < 1e-4);
+        assert_eq!(voice.end, Some(end));
+    }
+
+    let events = tick(&mut s, &mut rng, &t, 5);
+    let seams: Vec<_> = events.iter().filter_map(|event| match event {
+        TableEvent::Started { selection, follows: Some(previous), .. } => Some((selection.range, *previous)),
+        _ => None,
+    }).collect();
+    assert_eq!(seams, [(0, low)]);
+    assert!(!s.live(low));
+    assert!(s.live(high));
+
+    rev.0[1] = 1.0f32.to_bits();
+    assert!(s.loop_set_source(h, rev));
+    tick(&mut s, &mut rng, &t, 6);
+    let members = &s.loops().get(h).unwrap().tracks[0].members;
+    assert_eq!(members.len(), 1);
+    let voice = s.get(members[0]).unwrap();
+    assert_eq!(voice.selection.range, 1);
+    assert_eq!(voice.gain, -6.0);
+    let events = tick(&mut s, &mut rng, &t, 7);
+    assert!(events.iter().any(|e| matches!(e, TableEvent::Started { selection, follows: Some(previous), .. }
+        if selection.range == 1 && *previous == high)));
+    assert!(!s.live(high));
+}
+
+#[test]
+fn a_rev_changes_the_remaining_track_duration_and_the_repeat_uses_the_new_rate() {
+    let mut t = tags(0, 1, vec![]);
+    t.loops.get_mut(&LOOP_TAG).unwrap().tracks[0].segments[usize::from(Segment::IN.0)] = None;
+    t.scales[0].pitch = [0, 1200];
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(1);
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    let first = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.get(first).unwrap().end, Some(6));
+
+    let mut rev = SourceParams::default();
+    rev.0[1] = 1.0f32.to_bits();
+    s.loop_set_source(h, rev);
+    tick(&mut s, &mut rng, &t, 2);
+    // Two ticks at 1x, then the remaining four nominal ticks at 2x.
+    assert_eq!(s.get(first).unwrap().end, Some(4));
+    let events = tick(&mut s, &mut rng, &t, 4);
+    let repeat = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.get(repeat).unwrap().end, Some(7), "a full segment at 2x takes three ticks");
+    assert!(events.iter().any(|e| matches!(e, TableEvent::Started { handle, follows: Some(previous), .. }
+        if *handle == repeat && *previous == first)));
+    assert!(!s.live(first));
+}
+
+#[test]
+fn the_engine_stays_audible_through_all_four_ranges_in_both_directions() {
+    // Both Old Mombasa Warthog tracks put the highest range first.
+    // Use short synthetic durations so repeats also land in the overlaps.
+    let mut t = tags(0, 1, vec![]);
+    t.loops.get_mut(&LOOP_TAG).unwrap().tracks[0].segments[Segment::IN.0 as usize] = None;
+    let first = t.ranges.len() as i16;
+    let sound = t.sounds.get_mut(&LOOP).unwrap();
+    sound.first_range = first;
+    sound.range_count = 4;
+    sound.scale = 1;
+    t.scales.push(Scale { pitch: [0, 1400] });
+    t.loop_playback.insert(LOOP, LoopPlayback { scale_rate: 3.0 / 7.0, blend_pitch_ranges: true });
+    for (pitch, natural, playable) in [
+        (1200, [868, 1400], [1068, 1400]),
+        (165, [0, 265], [0, 65]),
+        (386, [65, 802], [265, 602]),
+        (968, [602, 1068], [802, 868]),
+    ] {
+        t.range_pitches.insert(t.ranges.len() as u16, pitch);
+        let first_permutation = t.permutations.len() as i16;
+        t.ranges.push(PitchRange { natural, playable, first_permutation, count: 1 });
+        t.permutations.push(Permutation { skip: 0, length_ms: Some(200) });
+    }
+
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(1);
+    let mut source = SourceParams::default();
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, source, false, 0).unwrap();
+    for (start, target) in [(0, 1.0f32), (75, 0.0)] {
+        source.0[1] = target.to_bits();
+        assert!(s.loop_set_source(h, source));
+        let mut seen = [false; 4];
+        for step in 1..=75 {
+            let at = start + step;
+            tick(&mut s, &mut rng, &t, at);
+            let loop_state = s.loops().get(h).unwrap();
+            let scale = loop_state.track_source(0).scale();
+            let change = (step as f32 / 70.0).min(1.0);
+            let expected = if start == 0 { change } else { 1.0 - change };
+            assert!((scale - expected).abs() < 0.00001, "tick {at} scale {scale}");
+            let members = &loop_state.tracks[0].members;
+            let mut power = 0.0;
+            for &member in members {
+                let v = s.get(member).unwrap();
+                seen[v.selection.range as usize] = true;
+                power += 10.0f32.powf(v.gain / 10.0);
+            }
+            assert!((0.99..1.01).contains(&power), "tick {at} power {power}");
+        }
+        assert_eq!(seen, [true; 4]);
+    }
+}
+
+#[test]
+fn track_scale_slew_and_timing_survive_restore() {
+    let mut t = tags(0, 1, vec![]);
+    t.loops.get_mut(&LOOP_TAG).unwrap().tracks[0].segments[usize::from(Segment::IN.0)] = None;
+    t.scales[0].pitch = [0, 1200];
+    t.loop_playback.insert(LOOP, LoopPlayback { scale_rate: 0.75, blend_pitch_ranges: false });
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(1);
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    let mut rev = SourceParams::default();
+    rev.0[1] = 1.0f32.to_bits();
+    s.loop_set_source(h, rev);
+    tick(&mut s, &mut rng, &t, 2);
+    assert_eq!(s.loops().get(h).unwrap().source.scale(), 1.0);
+    assert!((s.sources()[0].1.scale() - 0.05).abs() < 1e-6);
+    let saved = s.encode();
+    let mut restored = Sounds::decode(Sounds::VERSION, &saved).unwrap();
+    assert_eq!(restored.encode(), saved);
+    let mut restored_rng = Rng::new(rng.state());
+    let mut idle = SourceParams::default();
+    idle.0[1] = 0.02f32.to_bits();
+    s.loop_set_source(h, idle);
+    restored.loop_set_source(h, idle);
+    let original_events = tick(&mut s, &mut rng, &t, 3);
+    let restored_events = tick(&mut restored, &mut restored_rng, &t, 3);
+    assert!((s.sources()[0].1.scale() - 0.025).abs() < 1e-6);
+    assert_eq!(s.encode(), restored.encode());
+    assert_eq!(original_events, restored_events);
+    tick(&mut restored, &mut restored_rng, &t, 4);
+    assert_eq!(restored.sources()[0].1.scale(), idle.scale());
+}
+
+#[test]
+fn a_refreshed_track_recovers_from_a_full_pool_at_the_intro_boundary() {
+    let t = tags(0, 1, vec![]);
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(3);
+    for _ in 1..crate::instances::CAPACITY {
+        s.admit(&mut rng, &t, Request::new(LOOP), 0).unwrap();
+    }
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    let intro = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    tick(&mut s, &mut rng, &t, 3);
+    assert_eq!(s.counters().rejected_full, 1);
+    assert!(!s.live(intro));
+    assert!(s.loops().get(h).unwrap().tracks[0].primary.is_none());
+
+    assert!(s.loop_set_alternate(&mut rng, &t, &Flat(0.0), h, false, 4, &mut NullOwners));
+    let recovered = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.get(recovered).unwrap().tag, LOOP, "the intro has already played");
+    // The filler sounds expire on tick 6. Run every intervening phase
+    // so the repeat on tick 10 can take one of their freed slots.
+    for at in 5..=10 {
+        tick(&mut s, &mut rng, &t, at);
+    }
+    assert_eq!(s.counters().rejected_full, 1);
+    let repeated = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_ne!(repeated, recovered);
+    assert_eq!(s.get(repeated).unwrap().tag, LOOP);
+}
+
+#[test]
+fn an_alternate_without_crossfade_waits_for_the_playing_segments_boundary() {
+    let t = tags(0, 1, vec![]);
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(3);
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    tick(&mut s, &mut rng, &t, 3);
+    let normal = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert!(s.loop_set_alternate(&mut rng, &t, &Flat(0.0), h, true, 4, &mut NullOwners));
+    assert_eq!(tags_of(&s, h), [LOOP]);
+    assert_eq!(s.loops().get(h).unwrap().tracks[0].primary, Some(normal));
+    let events = tick(&mut s, &mut rng, &t, 9);
+    assert_eq!(tags_of(&s, h), [ALT_IN]);
+    assert!(events.iter().any(|e| matches!(e, TableEvent::Started { tag: ALT_IN, follows: Some(previous), .. }
+        if *previous == normal)));
+    tick(&mut s, &mut rng, &t, 12);
+    assert_eq!(tags_of(&s, h), [ALT_LOOP]);
+}
+
+#[test]
+fn a_normal_only_track_keeps_repeating_when_its_loop_asks_for_alternate() {
+    let mut t = tags(0, 2, vec![]);
+    let normal = &mut t.loops.get_mut(&LOOP_TAG).unwrap().tracks[1];
+    normal.segments[usize::from(Segment::ALT_TRANS_IN.0)] = None;
+    normal.segments[usize::from(Segment::ALT_LOOP.0)] = None;
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(3);
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), true, 0).unwrap();
+    for now in [3, 6, 9, 12, 15] {
+        tick(&mut s, &mut rng, &t, now);
+        assert_eq!(primary_tag(&s, h, 1), Some(LOOP));
+    }
+    assert_eq!(primary_tag(&s, h, 0), Some(ALT_LOOP));
 }
 
 #[test]
@@ -272,6 +567,9 @@ fn save_round_trips_loops() {
     let back = Sounds::decode(Sounds::VERSION, &bytes).unwrap();
     assert_eq!(back.encode(), bytes);
     assert_eq!(back.loops().get(h), s.loops().get(h));
+    // A table using only the original fields also reads as a v1 snapshot.
+    let legacy = Sounds::decode(1, &bytes).unwrap();
+    assert_eq!(legacy.encode(), bytes);
     assert_eq!(s.start_unknown(&mut rng, &t), Err(LoopError::UnknownTag(TagIndex(9))));
 }
 

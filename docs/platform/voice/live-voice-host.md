@@ -8,8 +8,9 @@ The title's XHV engine (section 1.1) and the XDK voice codec it calls run
 from the game image, with four complex transforms implemented in Rust.
 The host emulates the communicator, a USB headset that XPP exposes as two
 media objects (XMOs). [playstation-audio.md](../audio/playstation-audio.md)
-covers the same ground from the audio side; the completion routines at
-0x37f38a and 0x37f3a8 are reached from XPP code at 0x410ddc to 0x410ef4.
+covers the same ground from the audio side. XPP calls the native
+[packet helpers](../dsound/dsound.md#packet-helpers-and-private-vtables)
+at `0x37f38a` and `0x37f3a8` from `0x410ddc` to `0x410ef4`.
 
 | Piece | Host behaviour |
 |---|---|

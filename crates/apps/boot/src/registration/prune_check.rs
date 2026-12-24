@@ -549,6 +549,8 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
     }
     for entry in [
         dsound::register::COMPLETION_DPC_TARGET,
+        0x0037_f38a, 0x0037_f3a8, // XPP calls the native packet overrides
+        0x0033_21c5, 0x0033_21cd, // DirectSound destructor adjustments
         0x0037_ad25, // CDirectSoundStream::Process
         0x0033_21d5, 0x0033_2368, // the decoder's two .text helpers
         0x0038_c0d5, 0x0038_caf0, 0x0039_1ca6, // codec implementation
@@ -561,7 +563,6 @@ fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
         0x0033_3055, 0x0033_2f4c, 0x0033_4322, // XHV create, original DPC, talker
         0x0033_51a9, 0x0033_51c0, // microphone and headphone completions
         0x0033_6d98, 0x0033_77e0, 0x0033_6ae5, 0x0033_70ca, // encode, core, dequeue, mail
-        0x0037_f38a, 0x0037_f3a8, // DirectSound helpers that XPP still calls
         0x0041_1143, 0x0041_0e77, 0x0041_12dc, // optional local communicator
         0x0035_5708, 0x0035_59f8, 0x0036_7d6e, // codec drivers and the reachable voice path
     ] {

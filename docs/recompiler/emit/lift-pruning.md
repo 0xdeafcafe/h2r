@@ -295,7 +295,7 @@ explicit roots still count. Both module stamps include the fingerprint and entry
 | XOnline | `XONLINE` |
 | XNet | `XNET` |
 | D3D8 | `D3D` |
-| DirectSound | `DSOUND` |
+| DirectSound | `DSOUND` and the two verified destructor adjustors at `0x3321c5` and `0x3321cd` |
 | WMA | `WMADEC` |
 | Bink | every `BINK*` code section |
 | XPP | `XPP` |
@@ -315,7 +315,7 @@ flowchart TD
   in) or is named in the `declared` set. Calls to answered entries stop at
   the cut as they do for any replaced function.
 - Boot puts individual [DirectSound](../../platform/dsound/dsound.md), [WMA](../../platform/wma/wma.md#runtime-boundary) and XHV FFT overrides into `Replaced::entries` from
-  `dsound::overrides::ENTRIES`, `dsound::xwma::ENTRIES` and `engine::voice_transform::KERNELS`.
+  `dsound::overrides::ENTRIES`, `dsound::register::XMO_ENTRIES`, `dsound::xwma::ENTRIES` and `engine::voice_transform::KERNELS`.
   The `host:dsound` roots require all three even on clock-only hosts. The Rust `DirectSoundDoWork`
   still runs the guest stream callbacks. Boot refuses `--no-dsound` on an
   image that omits these entries.
@@ -341,10 +341,15 @@ flowchart TD
   in the library is no root while no code outside the library names an
   address in the section and no data outside it points in
   (`Node::data_addrs`, `Graph::data_pointers`).
+- A vtable can point across sections of the same library. The walk checks
+  both DirectSound vtable slots, the ECX adjustments and both jump targets
+  before including the two thunks. An outside holder keeps the library.
 - A stored word found only in a metadata section (`prune::METADATA_SECTIONS`:
   `DOLBY`, `DSPImage`, `$$XTIMAGE`, `$$XSIMAGE`, `.XTLID`) that lands in a cut
   library is no root (`Graph::blob_only`): those sections hold tables of
-  numbers, images and the XDK's library-ID table, not code pointers.
+  numbers, images and the XDK's library-ID table. If a method also appears
+  in a private vtable, an unreferenced copy in metadata (`Graph::blob_words`)
+  leaves the vtable private.
 - An operand of a kept function (`Node::refs`) that equals an address inside
   a cut library's function, where no function starts, is a number, not an
   entry: an entry from outside is a function start. (`push 0x3be000`, a
@@ -390,6 +395,7 @@ Boot checks each omitted callback before installing it. The CRT walks `0x461190.
 | Table callback | Native action | Code under `crates/apps/boot/src/` |
 |---|---|---|
 | CRT word copies (`host:statics`) | Copy a live word via EAX or XMM0, clearing the upper lanes on scalar loads | `static_initializers.rs` |
+| DirectSound CRT stores (`host:statics`) | Store each immediate pointer without changing EAX, XMM0 or flags | `static_initializers.rs` |
 | CRT startup and shutdown (`host:lifetime`) | Run any constructor, register the original exit callback and resume on the guest stack. Exit callbacks return, store a word or jump to a destructor. | `static_lifetime.rs` |
 | Stored getter without direct callers (`host:constant`) | Return the image constant in EAX | `constant_getters.rs` |
 | C++ exception table (`host:exception`) | Set EAX to the frame descriptor or ECX to the cleanup object. Jump to the handler with the original stack and the flags from any pointer addition. | `exception_callbacks.rs` |
@@ -558,15 +564,10 @@ Results go in `notes/lift-pruning.md`, dated, with the commit.
 
 ## Evidence
 
-- **Code**: every discovered function is lifted today (`emit::plan_image`
-  iterates `analysis.functions`).
-- **Code**: generated code makes static direct calls by name
-  (`crates/recompiler/emit/src/lib.rs`, the entry table), so a dropped
-  callee is a link-time fact.
-- **Code**: the differential tests run from the XBE on `ir::interp`
-  (`crates/engine/engine/tests/particle_walk_differential.rs`).
-- **S**: the size of the win. No count of functions reached only through
-  replaced entries exists; slice 1 produces it.
+`emit::lifted_entries` counts the emitted bodies. The boot test
+`only_the_table_callbacks_leave_the_shared_image` compares the entry sets
+with each family restored, including the DirectSound library. Independent
+differentials run the original XBE through `ir::interp`.
 
 ## Measured
 
@@ -574,9 +575,8 @@ Results go in `notes/lift-pruning.md`, dated, with the commit.
 count, retained bodies by reason and guest bytes left out. It separates
 the boot plan from the standalone report.
 
-The ignored boot test
-`the_retail_image_leaves_out_most_of_what_rust_replaces` runs the keep
-walk over the retail XBE and checks the replacement and byte floors.
+`the_retail_image_leaves_out_most_of_what_rust_replaces` checks the
+replacement and byte floors on the retail XBE.
 Each kept body counts once, by the first reason the walk reached it.
 An explicit root can be a guest call from Rust or a continuation site.
 A control transfer can be a direct call, tail transfer, branch or switch.

@@ -243,7 +243,7 @@ fn save_round_trips_instances_and_history() {
     let mut moved = Sounds::decode(Sounds::VERSION, &bytes).unwrap();
     moved.chooser_mut().set_history(0, History { last: 2, next: -1, used: 4 });
     assert_ne!(moved.section_hash(), s.section_hash());
-    assert!(matches!(Sounds::decode(2, &bytes), Err(RestoreError::SectionVersion { .. })));
+    assert!(matches!(Sounds::decode(Sounds::VERSION + 1, &bytes), Err(RestoreError::SectionVersion { .. })));
     assert!(Sounds::decode(Sounds::VERSION, &bytes[..bytes.len() - 1]).is_err());
 }
 

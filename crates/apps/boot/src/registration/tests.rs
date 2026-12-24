@@ -1728,6 +1728,30 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         emit::lifted_entries(&analysis, Some(keep)).into_iter().collect::<BTreeSet<_>>()
     };
     let mut after = plan.keep(&xbe, &analysis);
+    // Compare emitted bodies. The private vtables cross from DSOUND to
+    // two adjustors in .text. Voice, USB and the WMA reader stay callable.
+    {
+        let mut baseline = plan.clone();
+        for entry in statics::DIRECT_SOUND {
+            assert_eq!(dispatch.override_name(entry), Some(statics::NAME));
+            assert_eq!(baseline.entries.remove(&entry).unwrap().feature, statics::FEATURE);
+        }
+        for packet in dsound::register::XMO_ENTRIES {
+            assert_eq!(baseline.entries.remove(&packet.va).unwrap().feature, "host:dsound");
+        }
+        let old = lifted(&baseline.keep(&xbe, &analysis));
+        let new = lifted(&after);
+        let expected: BTreeSet<_> = old.iter().copied().filter(|&va| {
+            matches!(va, 0x3321c5 | 0x3321cd) || xbe.section_containing(va).is_some_and(|s| s.name == "DSOUND")
+        }).collect();
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert!(new.is_subset(&old));
+        assert_eq!(removed, expected);
+        assert_eq!(removed.len(), 197);
+        let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
+        assert_eq!(bytes, 21_393);
+        eprintln!("DirectSound: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
+    }
     let calls = super::profiles::profile_calls(&super::profiles::profile_plans());
     while let Some((feature, name, addresses, targets, expected_bytes)) = families.pop() {
         for target in targets {
@@ -1812,7 +1836,7 @@ fn the_host_answers_name_their_layer() {
 #[test]
 fn audio_overrides_replace_individual_entries_in_every_profile() {
     let lift = super::lift_replaced();
-    for (entry, name) in dsound::overrides::ENTRIES.iter().map(|e| (e.va, e.name))
+    for (entry, name) in dsound::overrides::ENTRIES.iter().chain(dsound::register::XMO_ENTRIES).map(|e| (e.va, e.name))
         .chain(dsound::xwma::ENTRIES.map(|(entry, name, _)| (entry, name)))
         .chain(engine::voice_transform::KERNELS.map(|k| (k.entry, k.name)))
     {

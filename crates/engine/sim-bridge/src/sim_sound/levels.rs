@@ -26,6 +26,8 @@ const CLASS_ROW: u32 = 0x5c;
 const DUCKS: u32 = 0x28;
 /// Sound globals `+0x1f8`: the duck state.
 const DUCK_STATE: u32 = 0x1f8;
+const SOUND_DRIVER: u32 = 0x0051_ebe4;
+const MIX_BIN_PANNER: u32 = 0x2ab4;
 
 /// `0x221810(class)`: the class's row in the sound globals' classes. The
 /// class index is the low word sign-extended (`movsx`).
@@ -130,14 +132,17 @@ pub fn gain_db(gain: f32) -> f32 {
 }
 
 impl GuestLevels<'_> {
-    /// Signed permutation gain (`0x128eb3` and `0x21c6ef`).
-    fn permutation_gain(&self, tag: TagIndex, selection: Selection) -> Result<f32, MemFault> {
-        let def = self.definition(tag.0)?;
-        let gestalt = self.m.u32(GESTALT)?;
+    fn range_row(&self, gestalt: u32, def: u32, selection: Selection) -> Result<u32, MemFault> {
         let first_range = self.m.u16(def.wrapping_add(8))? as i16;
         let range = i32::from(first_range) + i32::from(selection.range);
         let ranges = self.m.u32(gestalt.wrapping_add(0x24))?;
-        let range = ranges.wrapping_add((range as u32).wrapping_mul(12));
+        Ok(ranges.wrapping_add((range as u32).wrapping_mul(12)))
+    }
+
+    /// Signed permutation gain (`0x128eb3` and `0x21c6ef`).
+    fn permutation_gain(&self, tag: TagIndex, selection: Selection) -> Result<f32, MemFault> {
+        let gestalt = self.m.u32(GESTALT)?;
+        let range = self.range_row(gestalt, self.definition(tag.0)?, selection)?;
         let first_perm = self.m.u16(range.wrapping_add(8))? as i16;
         let perm = i32::from(first_perm) + i32::from(selection.permutation);
         let perms = self.m.u32(gestalt.wrapping_add(0x2c))?;
@@ -159,6 +164,22 @@ impl GuestLevels<'_> {
         Ok(f32::from_bits(level(&Constants::RETAIL, &inputs)) + self.permutation_gain(tag, selection)?)
     }
 
+    /// `update_channel_for_impulse_sound` (0x128ca0) and
+    /// `update_channel_for_looping_sound` (0x21c400) subtract the selected
+    /// recording's natural pitch from the pitch at the current source scale.
+    fn channel_pitch(&self, def: u32, selection: Selection, scale: f32, draw: f32) -> Result<f32, MemFault> {
+        let gestalt = self.m.u32(GESTALT)?;
+        let range = self.range_row(gestalt, def, selection)?;
+        let bounds_index = self.m.u16(range.wrapping_add(2))? as i16;
+        let bounds = self.m.u32(gestalt.wrapping_add(0x1c))?;
+        let natural = self.m.u16(bounds.wrapping_add_signed(10 * i32::from(bounds_index)))? as i16;
+        let scale_index = self.m.u8(def.wrapping_add(0xb))? as i8;
+        let scales = self.m.u32(gestalt.wrapping_add(0xc))?;
+        let row = scales.wrapping_add_signed(20 * i32::from(scale_index));
+        let pitch = [self.m.u16(row.wrapping_add(8))? as i16, self.m.u16(row.wrapping_add(10))? as i16];
+        Ok(sim_sound::instances::Scale { pitch }.pitch_at(scale, draw) - f32::from(natural))
+    }
+
     /// `0x12a1b0`, `0x21fa80` and the panner configured by `0x21e8ee`.
     pub(super) fn channel_mix(
         &self,
@@ -167,6 +188,7 @@ impl GuestLevels<'_> {
         selection: Selection,
         source: &SourceParams,
         drawn_gain: f32,
+        drawn_pitch: f32,
     ) -> Result<ChannelMix, MemFault> {
         let db = self.channel_gain(master_db, tag, selection, source, drawn_gain)?;
         let def = self.definition(tag.0)?;
@@ -174,25 +196,40 @@ impl GuestLevels<'_> {
         let playback = self.m.u32(self.m.u32(GESTALT)? + 4)?
             .wrapping_add((playback_index as u32).wrapping_mul(0x38));
         let defaults = super::guest_tags::distance(self.m, def, playback)?;
-        // Only the flat route consumes the driver panner. Point and column
-        // sources, and listener-relative sources, use their own 3D submix.
+        // Ordinary positioned voices use a 3D submix. The stereo speaker
+        // send still uses the driver panner, even without a flat mix.
         let flat = match SourceSpace::decode((source.0[0] >> 24) as u8) {
             SourceSpace::World => (source.0[0] >> 16) as u8 > 1,
             SourceSpace::Listener => false,
             _ => true,
         };
+        let flat = if flat { Some(self.flat_mix(def, source)?) } else { None };
+        let stereo_send_db = if let Some(flat) = flat {
+            Some(flat.stereo_send_db())
+        } else if matches!(self.m.u8(def + 4)?, 1 | 2) {
+            // snd! stereo or codec. A missing panner doesn't invalidate
+            // the channel gain or pitch of a positioned voice.
+            self.m.u32(SOUND_DRIVER)
+                .and_then(|driver| self.m.u32(driver + MIX_BIN_PANNER))
+                .and_then(|panner| self.m.f32(panner + 0x18))
+                .ok()
+        } else {
+            None
+        };
         Ok(ChannelMix {
             db,
-            flat: if flat { Some(self.flat_mix(def, source)?) } else { None },
+            pitch: self.channel_pitch(def, selection, source.scale(), drawn_pitch)?,
+            flat,
             distance: distance_overrides(defaults, source),
+            stereo_send_db,
         })
     }
 
     fn flat_mix(&self, def: u32, source: &SourceParams) -> Result<FlatMix, MemFault> {
         let class = self.class_row(i32::from(self.m.u8(def + 2)? as i8))?;
         let flags = self.m.u16(class + 0xa)?;
-        let driver = self.m.u32(0x0051_ebe4)?;
-        let panner = self.m.u32(driver + 0x2ab4)?;
+        let driver = self.m.u32(SOUND_DRIVER)?;
+        let panner = self.m.u32(driver + MIX_BIN_PANNER)?;
         let speakers = flags & (1 << 1) != 0;
         let front_pair = flags & (1 << 3) != 0;
         let ambient = self.m.u8(class + 0x4c)? == 1;
@@ -374,6 +411,25 @@ mod tests {
     }
 
     #[test]
+    fn pitch_follows_the_live_scale_relative_to_the_selected_recording() {
+        let mut g = guest();
+        let ranges = GESTALT_AT + 0x100;
+        let bounds = GESTALT_AT + 0x400;
+        g.put_u32(GESTALT_AT + 0x1c, bounds)
+            .put_u32(GESTALT_AT + 0x24, ranges)
+            .put_u16(SOUND + 8, 2)
+            .put_u16(ranges + 3 * 12 + 2, 4)
+            .put_u16(bounds + 4 * 10, (-300_i16) as u16)
+            .put_u16(SCALES + 2 * 20 + 8, (-900_i16) as u16)
+            .put_u16(SCALES + 2 * 20 + 10, 1500);
+        let selection = Selection { range: 1, permutation: 2, chunk: 0 };
+        let reader = GuestLevels::new(&g);
+        for (scale, expected) in [(0.0, -580.0), (0.25, 20.0), (1.0, 1820.0), (0.0, -580.0)] {
+            assert_eq!(reader.channel_pitch(SOUND, selection, scale, 20.0).unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn a_positioned_weapon_uses_its_channel_and_ramp_with_no_flat_panner() {
         use crate::sim_sound::mixer_feed::{distance_db, millibels};
         let mut g = guest();
@@ -381,6 +437,7 @@ mod tests {
         g.put_u32(GESTALT_AT + 4, playback)
             .put_f32(playback, 3.0)
             .put_f32(playback + 4, 45.0)
+            .put_u32(GESTALT_AT + 0x1c, GESTALT_AT + 0x400)
             .put_u32(GESTALT_AT + 0x24, GESTALT_AT + 0x100)
             .put_u32(GESTALT_AT + 0x2c, GESTALT_AT + 0x200)
             .put_u8(SOUND + 2, 4) // weapon_fire
@@ -392,9 +449,35 @@ mod tests {
             let mut source = source(1.0, -1.0);
             source.0[0] = 1 << 24;
             source.0[3] = distance.to_bits();
-            let mix = reader.channel_mix(0.0, TAG, selection, &source, -3.0).unwrap();
+            let mix = reader.channel_mix(0.0, TAG, selection, &source, -3.0, 0.0).unwrap();
             assert_eq!(mix.flat, None);
             assert_eq!(millibels(mix.db + distance_db([0.0, 0.0, distance], mix.distance, false)), expected);
+        }
+    }
+
+    #[test]
+    fn a_positioned_codec_reads_the_live_stereo_send_without_a_flat_mix() {
+        const DRIVER: u32 = 0x0060_9000;
+        const PANNER: u32 = DRIVER + 0x3000;
+        let mut g = guest();
+        g.put_u32(GESTALT_AT + 4, GESTALT_AT + 0x300)
+            .put_u32(GESTALT_AT + 0x1c, GESTALT_AT + 0x400)
+            .put_u32(GESTALT_AT + 0x24, GESTALT_AT + 0x100)
+            .put_u32(GESTALT_AT + 0x2c, GESTALT_AT + 0x200)
+            .put_u8(SOUND + 4, 2);
+        let selection = Selection { range: 0, permutation: 0, chunk: 0 };
+        let mut source = source(1.0, 0.0);
+        source.0[0] = 1 << 24;
+        let mix = |g: &FakeGuest| {
+            GuestLevels::new(g).channel_mix(0.0, TAG, selection, &source, 0.0, 0.0).unwrap()
+        };
+        let before = mix(&g);
+        assert_eq!((before.flat, before.stereo_send_db), (None, None));
+        g.put_u32(SOUND_DRIVER, DRIVER)
+            .put_u32(DRIVER + MIX_BIN_PANNER, PANNER);
+        for trim in [-3.0, -9.0] {
+            g.put_f32(PANNER + 0x18, trim);
+            assert_eq!(mix(&g), ChannelMix { stereo_send_db: Some(trim), ..before });
         }
     }
 

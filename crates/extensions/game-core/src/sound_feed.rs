@@ -12,9 +12,16 @@ use sim_bridge::sim_sound::mixer_feed::{Chunks, Clips, MixerHost};
 use sound_clips::{ClipError, ClipKey, ClipSource, GestaltLibrary, Got, OwnedRaw};
 
 pub mod incursion;
+mod worker;
+
+enum MapName {
+    Running,
+    Submitted(Option<String>),
+}
 
 /// The running map's clips.
 pub struct MapClips {
+    map: MapName,
     tables: Option<Arc<wma::Tables>>,
     /// The map's name and its source.
     open: Option<(String, ClipSource)>,
@@ -24,11 +31,14 @@ pub struct MapClips {
 
 impl MapClips {
     pub fn new(tables: Option<Arc<wma::Tables>>) -> Self {
-        Self { tables, open: None, failed: None }
+        Self { map: MapName::Running, tables, open: None, failed: None }
     }
 
     fn source(&mut self) -> Result<&ClipSource, ClipError> {
-        let name = crate::native_map::running_name().ok_or_else(|| ClipError::Failed("no map is running".into()))?;
+        let name = match &self.map {
+            MapName::Running => crate::native_map::running_name(),
+            MapName::Submitted(name) => name.clone(),
+        }.ok_or_else(|| ClipError::Failed("no map is running".into()))?;
         if let Some((failed, why)) = &self.failed
             && failed.eq_ignore_ascii_case(&name)
         {
@@ -64,8 +74,23 @@ impl Clips for MapClips {
         let reader = self.source()?.stream(key)?;
         Ok(Box::new(reader))
     }
+    fn prefetch(&mut self, key: ClipKey) {
+        if let Ok(source) = self.source() {
+            source.prefetch(key);
+        }
+    }
     fn is_codec(&mut self, key: ClipKey) -> bool {
         self.source().is_ok_and(|s| s.is_codec(key))
+    }
+}
+
+/// Ties the process table's playback worker to the boot that owns its mixer.
+#[must_use]
+pub struct Connection;
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        sim_bridge::sim_sound::entries::disconnect_host();
     }
 }
 
@@ -73,7 +98,12 @@ impl Clips for MapClips {
 /// codec tables when they loaded (boot, once the audio is up). The feed's
 /// streams are fed from its own thread, so a slow guest frame does not
 /// starve music or dialogue.
-pub fn connect(mixer: Arc<Mutex<audio::Mixer>>, tables: Option<Arc<wma::Tables>>, pad: Option<(dsound::padroute::PadSpeakerConfig, Arc<crate::speaker_setting::SpeakerSetting>)>) {
+pub fn connect(
+    mixer: Arc<Mutex<audio::Mixer>>,
+    tables: Option<Arc<wma::Tables>>,
+    pad: Option<(dsound::padroute::PadSpeakerConfig, Arc<crate::speaker_setting::SpeakerSetting>)>,
+    realtime: bool,
+) -> std::io::Result<Connection> {
     incursion::connect(&mixer, tables.as_ref());
     let mut host = MixerHost::new(mixer, MapClips::new(tables));
     if let Some((config, setting)) = pad.filter(|(c, _)| c.enabled) {
@@ -84,5 +114,13 @@ pub fn connect(mixer: Arc<Mutex<audio::Mixer>>, tables: Option<Arc<wma::Tables>>
     if let Err(e) = host.spawn_feeder(period) {
         logging::warn!(target: "sound_feed", "the sound feed thread did not start ({e}); streams are fed once a frame");
     }
-    sim_bridge::sim_sound::entries::set_host(Box::new(host));
+    let playback: Box<dyn sim_sound::feed::TableHost> = if realtime {
+        Box::new(worker::Playback::spawn(host, |host, name| {
+            host.clips_mut().map = MapName::Submitted(name);
+        })?)
+    } else {
+        Box::new(host)
+    };
+    sim_bridge::sim_sound::entries::set_host(playback);
+    Ok(Connection)
 }

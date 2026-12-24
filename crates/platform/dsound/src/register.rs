@@ -13,6 +13,9 @@
 //!    guest stdcall through `ExecCtx::call_guest`, returning afterwards;
 //! 4. on a [`Stop`] leaves CPU and stack untouched and stops the runner.
 //!    A guest memory fault is a runtime FAULT instead.
+//!
+//! The two additional [`XMO_ENTRIES`] operate directly on the caller's
+//! packet. They run synchronously, independently of the mixer's queues.
 use crate::host::{EventSink, GuestMemory, MemFault, StreamCallback};
 use crate::overrides::{ENTRIES, Entry, invoke};
 use crate::state::{AudioClock, Consumer, ConsumerConflict, DirectSound, Lease, Stop};
@@ -27,7 +30,9 @@ use timeline::host_clock::Instant;
 
 /// The `dsound` snapshot section.
 mod snap;
+mod xmo;
 pub use snap::{SECTION, SnapshotError};
+pub use xmo::XMO_ENTRIES;
 
 /// A kernel event pinned independently of its guest handle. Dropping it
 /// releases the pin. Called and dropped with no guest memory or DirectSound
@@ -199,7 +204,7 @@ pub struct Hle {
     arena: Mutex<Arena>,
     events: Mutex<Box<dyn Events>>,
     /// Callbacks produced outside an override (host-driven `do_work`); the
-    /// next override call runs them before returning to its caller.
+    /// next mixer API call runs them before returning to its caller.
     callbacks: Mutex<VecDeque<StreamCallback>>,
     /// Pinned events by guest handle, one per queued packet, oldest first.
     pins: Mutex<HashMap<u64, Box<dyn EventRef>>>,
@@ -277,7 +282,7 @@ impl Hle {
     }
 
     /// The DirectSound state. Do not hold this while a runner is active on
-    /// another thread longer than needed: every override takes it.
+    /// another thread longer than needed: every mixer API call takes it.
     pub fn direct_sound(&self) -> MutexGuard<'_, DirectSound> {
         lock(&self.ds)
     }
@@ -338,7 +343,7 @@ impl Hle {
     /// finished (a host render, the app's discard renderer) without waiting
     /// for the game's next `DirectSoundDoWork`. Call with no guest guard held
     /// and no runner on this thread. Events are delivered here; callbacks
-    /// wait for the next override call on a guest thread.
+    /// wait for the next mixer API call on a guest thread.
     pub fn do_work(&self, runtime: &Runtime) -> Result<(), Stop> {
         self.host_call(runtime, |ds, bridge| ds.do_work(bridge).map(|_| ()))
     }
@@ -729,7 +734,7 @@ pub struct Conflict {
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RegisterError {
-    /// Every occupied address, in [`ENTRIES`] order. Nothing was installed.
+    /// Every occupied address, in registration order. Nothing was installed.
     /// `existing == ours` everywhere means this set was already registered.
     #[error("dsound overrides not installed: {} addresses already overridden", .0.len())]
     Occupied(Vec<Conflict>),
@@ -752,11 +757,12 @@ pub fn override_name(e: &Entry) -> String {
     format!("dsound::{}", e.name)
 }
 
-/// Install every entry in [`ENTRIES`], or nothing. Fails closed with
+/// Install [`ENTRIES`] and [`XMO_ENTRIES`] together. Fails closed with
 /// [`RegisterError::Occupied`] if any address already has an override,
 /// including this crate's own (registering twice).
 pub fn register(dispatch: &mut Dispatch, hle: &Arc<Hle>) -> Result<Registration, RegisterError> {
-    let conflicts: Vec<_> = ENTRIES
+    let installed = [ENTRIES, XMO_ENTRIES].concat();
+    let conflicts: Vec<_> = installed
         .iter()
         .filter_map(|e| {
             dispatch.override_name(e.va).map(|existing| Conflict {
@@ -776,9 +782,8 @@ pub fn register(dispatch: &mut Dispatch, hle: &Arc<Hle>) -> Result<Registration,
         });
         debug_assert!(previous.is_none(), "checked above");
     }
-    Ok(Registration {
-        installed: ENTRIES.to_vec(),
-    })
+    xmo::install(dispatch);
+    Ok(Registration { installed })
 }
 
 /// Disable everything [`register`] installed. `Dispatch` has no removal, so

@@ -18,6 +18,7 @@ pub use sim_world::{Handle, Rng};
 use crate::chooser::{ChooseError, Chooser};
 use crate::events::TableEvent;
 use crate::impulse::Selection;
+use crate::looping::pitch::TrackClock;
 use crate::owners::{Owner, OwnerHost, Phase, Reason, ramp_done};
 use crate::schedule::end_tick;
 
@@ -118,10 +119,10 @@ impl SoundTag {
 /// A gestalt pitch range with its bounds row inlined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PitchRange {
-    /// Bounds `+2`, `+4`: the distance a pitch outside every range is
-    /// measured from.
+    /// Bounds `+2`, `+4`: the outer bounds for blending and the bounds
+    /// used to measure a pitch's distance from this range.
     pub natural: [i16; 2],
-    /// Bounds `+6`, `+8`: the pitches the range plays.
+    /// Bounds `+6`, `+8`: the pitches the range plays at full gain.
     pub playable: [i16; 2],
     /// Range `+8`: the gestalt index of its first permutation.
     pub first_permutation: i16,
@@ -134,7 +135,8 @@ pub struct PitchRange {
 pub struct Permutation {
     /// `+2`: the chance, in 1/65535ths, a pick of it is skipped.
     pub skip: u16,
-    /// Its length in milliseconds; `None` when the tag gives none.
+    /// Its estimated length in milliseconds at the tag's lowest pitch,
+    /// per `0x218ca0` with pitch zero. `None` when the tag gives no length.
     pub length_ms: Option<u32>,
 }
 
@@ -145,11 +147,24 @@ pub struct Scale {
     pub pitch: [i16; 2],
 }
 
+impl Scale {
+    /// The absolute pitch used for both range selection and channel playback.
+    /// Keep the draw between the scaled span and the lower bound (0x128ca0).
+    pub fn pitch_at(&self, scale: f32, draw: f32) -> f32 {
+        let [lo, hi] = self.pitch.map(f32::from);
+        ((hi - lo) * scale + draw) + lo
+    }
+}
+
 /// The static tag data the table reads, built from the map once. Indexes
 /// are the gestalt's absolute ones.
 pub trait SoundTags {
     fn sound(&self, tag: TagIndex) -> Option<&SoundTag>;
     fn range(&self, index: u16) -> Option<&PitchRange>;
+    /// Bounds row `+0`: the recording's natural pitch in cents.
+    fn range_natural_pitch(&self, _index: u16) -> i16 {
+        0
+    }
     fn permutation(&self, index: u16) -> Option<&Permutation>;
     fn scale(&self, index: i8) -> Option<&Scale>;
     /// The promotion bank's range for `rule`, as stored (`0xffff` for none).
@@ -158,6 +173,11 @@ pub trait SoundTags {
     fn looping(&self, _tag: TagIndex) -> Option<&crate::looping::LoopTag> {
         None
     }
+
+    /// The extra playback inputs `0x21b0e0` reads for a track's sound tag.
+    fn loop_playback(&self, _tag: TagIndex) -> crate::looping::LoopPlayback {
+        crate::looping::LoopPlayback::default()
+    }
 }
 
 /// [`SoundTags`] as plain vectors.
@@ -165,11 +185,13 @@ pub trait SoundTags {
 pub struct TagTable {
     pub sounds: BTreeMap<TagIndex, SoundTag>,
     pub ranges: Vec<PitchRange>,
+    pub range_pitches: BTreeMap<u16, i16>,
     pub permutations: Vec<Permutation>,
     pub scales: Vec<Scale>,
     /// Per bank, its rows' ranges (`0x218f10`: bank `28` bytes, row `16`).
     pub promotions: Vec<Vec<u16>>,
     pub loops: BTreeMap<TagIndex, crate::looping::LoopTag>,
+    pub loop_playback: BTreeMap<TagIndex, crate::looping::LoopPlayback>,
 }
 
 impl SoundTags for TagTable {
@@ -178,6 +200,9 @@ impl SoundTags for TagTable {
     }
     fn range(&self, index: u16) -> Option<&PitchRange> {
         self.ranges.get(usize::from(index))
+    }
+    fn range_natural_pitch(&self, index: u16) -> i16 {
+        self.range_pitches.get(&index).copied().unwrap_or_default()
     }
     fn permutation(&self, index: u16) -> Option<&Permutation> {
         self.permutations.get(usize::from(index))
@@ -190,6 +215,10 @@ impl SoundTags for TagTable {
     }
     fn looping(&self, tag: TagIndex) -> Option<&crate::looping::LoopTag> {
         self.loops.get(&tag)
+    }
+
+    fn loop_playback(&self, tag: TagIndex) -> crate::looping::LoopPlayback {
+        self.loop_playback.get(&tag).copied().unwrap_or_default()
     }
 }
 
@@ -349,8 +378,8 @@ pub struct Request {
     pub extra_98: Option<u32>,
     /// `0x1251e0`'s value for the request: the tag's and class's level for
     /// its scale, which reads the class's runtime state. It draws nothing;
-    /// the bridge computes it. Level plus gain at or under [`GAIN_FLOOR`]
-    /// is silent.
+    /// the bridge computes it. For an impulse, level plus gain at or under
+    /// [`GAIN_FLOOR`] prevents admission.
     pub level: f32,
     /// A looping sound's detail sound: where it plays is the host's
     /// (presentation draws from its own seed copy and reads the listener).
@@ -391,11 +420,11 @@ impl Request {
 pub enum Rejected {
     /// Level plus gain at or under the floor. The gain draw was taken.
     Silent,
-    /// No free slot. The gain draw was taken.
+    /// No free slot. An impulse already took its gain draw.
     Full,
     /// The tag is not in [`SoundTags`]. Nothing was drawn.
     UnknownTag(TagIndex),
-    /// The tag's scale row is missing. The gain and pitch draws were taken.
+    /// The tag's scale row is missing. The pitch draw was taken.
     NoScale(i8),
     /// The promotion bank or its row is missing.
     NoPromotion { bank: u8, rule: i32 },
@@ -413,7 +442,7 @@ pub struct Instance {
     /// Range and permutation relative to the tag (`+0x9C`, `+0x9D`). The
     /// chunk is the mixer host's and is always 0 here.
     pub selection: Selection,
-    /// `+0x94`: the gain base plus the gain draw.
+    /// `+0x94`: the track gain, or the impulse gain base plus its draw.
     pub gain: f32,
     /// `+0x90`: the pitch draw.
     pub pitch: f32,
@@ -430,6 +459,7 @@ pub struct Instance {
     pub end: Option<u32>,
     pub phase: Phase,
     pub track: Option<(Handle, u8)>,
+    pub(crate) track_clock: Option<TrackClock>,
 }
 
 impl Record for Instance {
@@ -464,12 +494,17 @@ impl Record for Instance {
                 w.u32(until);
             }
         }
-        w.u8(u8::from(self.track.is_some()));
+        w.u8(u8::from(self.track.is_some()) + u8::from(self.track_clock.is_some()));
         let (looping, track) = self.track.unwrap_or((Handle::NONE, 0));
         w.u32(looping.raw());
         w.u8(track);
         w.u8(u8::from(self.object.is_some()));
         w.u32(self.object.unwrap_or(u32::MAX));
+        if let Some(clock) = self.track_clock {
+            w.u64(clock.remaining_ms.to_bits());
+            w.u32(clock.pitch.to_bits());
+            w.u32(clock.tick);
+        }
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -507,11 +542,25 @@ impl Record for Instance {
             1 => Phase::Fading { since: r.u32()?, until: r.u32()? },
             _ => return Err(bad("instance phase")),
         };
-        let has_track = flag(r)?;
+        let track_kind = r.u8()?;
+        if track_kind > 2 {
+            return Err(bad("instance track kind"));
+        }
         let looping = Handle::from_raw(r.u32()?);
         let track = r.u8()?;
         let has_object = flag(r)?;
         let object = r.u32()?;
+        let track_clock = if track_kind == 2 {
+            let remaining_ms = f64::from_bits(r.u64()?);
+            let pitch = f32::from_bits(r.u32()?);
+            let tick = r.u32()?;
+            if !remaining_ms.is_finite() || remaining_ms < 0.0 || !pitch.is_finite() || tick < start || !has_end {
+                return Err(bad("instance track clock"));
+            }
+            Some(TrackClock { remaining_ms, pitch, tick })
+        } else {
+            None
+        };
         Ok(Self {
             tag,
             owner,
@@ -526,7 +575,8 @@ impl Record for Instance {
             start,
             end: has_end.then_some(end),
             phase,
-            track: has_track.then_some((looping, track)),
+            track: (track_kind != 0).then_some((looping, track)),
+            track_clock,
         })
     }
 }
@@ -595,8 +645,9 @@ impl Default for Sounds {
 }
 
 impl Sounds {
-    /// Section version of [`Sounds::encode`].
-    pub const VERSION: u16 = 1;
+    /// Section version of [`Sounds::encode`]. Version 2 carries a track's
+    /// smoothed scale and each pitch-dependent segment's playout clock.
+    pub const VERSION: u16 = 2;
 
     pub fn new() -> Self {
         Self {
@@ -632,14 +683,13 @@ impl Sounds {
         self.instances.get(handle).is_some()
     }
     /// Every running sound and where it plays now, in slot order: a track
-    /// sound at its loop's current source (the owner moves it,
-    /// [`Sounds::loop_set_source`]), any other at its request's. The host's
-    /// scene reads this once a frame.
+    /// sound uses its loop's position and its track's effective scale. An
+    /// impulse uses its own source. The host's scene reads this once a frame.
     pub fn sources(&self) -> Vec<(Handle, SourceParams)> {
         self.instances
             .iter()
             .map(|(handle, i)| {
-                let looped = i.track.and_then(|(l, _)| self.loops.get(l)).map(|l| l.source);
+                let looped = i.track.and_then(|(l, track)| self.loops.get(l).map(|l| l.track_source(track.into())));
                 (handle, looped.unwrap_or(i.source))
             })
             .collect()
@@ -669,15 +719,33 @@ impl Sounds {
         request: Request,
         tick: u32,
     ) -> Result<Handle, Rejected> {
+        self.admit_at_range(rng, tags, request, tick, None)
+    }
+
+    pub(crate) fn admit_at_range(
+        &mut self,
+        rng: &mut Rng,
+        tags: &dyn SoundTags,
+        request: Request,
+        tick: u32,
+        range: Option<i16>,
+    ) -> Result<Handle, Rejected> {
         let tag = *tags.sound(request.tag).ok_or(Rejected::UnknownTag(request.tag))?;
-        // 1, 2: the gain draw, then the level test.
-        let draw = gain_draw(rng, &tag.playback);
-        let gain = request.gain_base.unwrap_or(DEFAULT_GAIN_BASE) + draw;
-        let audible = request.level + gain > GAIN_FLOOR;
-        if !audible {
-            self.counters.rejected_silent += 1;
-            return Err(Rejected::Silent);
-        }
+        let gain_base = request.gain_base.unwrap_or(DEFAULT_GAIN_BASE);
+        let gain = if request.track.is_some() {
+            // `0x21b940` allocates the track sound even at the channel floor.
+            // `0x21baa9` copies the track gain and `0x21c5b0` applies the live level.
+            gain_base
+        } else {
+            // 1, 2: the impulse's gain draw, then its level test.
+            let gain = gain_base + gain_draw(rng, &tag.playback);
+            let audible = request.level + gain > GAIN_FLOOR;
+            if !audible {
+                self.counters.rejected_silent += 1;
+                return Err(Rejected::Silent);
+            }
+            gain
+        };
         // 3: the slot. The record is filled once the selection is known.
         let placeholder = Instance {
             tag: request.tag,
@@ -694,12 +762,13 @@ impl Sounds {
             end: Some(tick),
             phase: Phase::Playing,
             track: request.track,
+            track_clock: None,
         };
         let Some(handle) = self.instances.alloc(placeholder) else {
             self.counters.rejected_full += 1;
             return Err(Rejected::Full);
         };
-        match self.fill(rng, tags, &tag, &request, gain, tick) {
+        match self.fill(rng, tags, &tag, &request, gain, tick, range) {
             Ok(instance) => {
                 *self.instances.get_mut(handle).expect("just allocated") = instance;
                 self.counters.admitted += 1;
@@ -734,6 +803,7 @@ impl Sounds {
     }
 
     /// Steps 4 to 7: the pitch draw, the copies, the selection, the end.
+    #[allow(clippy::too_many_arguments)]
     fn fill(
         &mut self,
         rng: &mut Rng,
@@ -742,8 +812,16 @@ impl Sounds {
         request: &Request,
         gain: f32,
         tick: u32,
+        range: Option<i16>,
     ) -> Result<Instance, Rejected> {
-        let pitch = pitch_draw(rng, &tag.playback);
+        let pitch = if request.track.is_some() {
+            // `0x21ba56` through `0x21baa3` draws between two copies of
+            // playback +0x18. The first bound is also used at `0x21a966`.
+            rng.next_u32();
+            f32::from(tag.playback.pitch[0])
+        } else {
+            pitch_draw(rng, &tag.playback)
+        };
         let seed = rng.state();
         let mut source = request.source;
         if tag.flags & 8 != 0 {
@@ -764,12 +842,13 @@ impl Sounds {
         let (range, permutation) = match request.selection {
             Some((range, permutation)) => (range as u8 as i8, permutation as u8 as i8),
             None => {
-                let range = if request.rule != -1 {
+                let range = if let Some(range) = range {
+                    i32::from(range)
+                } else if request.rule != -1 {
                     promoted_range(tags, tag, request.rule)?
                 } else {
                     let scale = tags.scale(tag.scale).ok_or(Rejected::NoScale(tag.scale))?;
-                    let (lo, hi) = (f32::from(scale.pitch[0]), f32::from(scale.pitch[1]));
-                    let wanted = ((hi - lo) * request.source.scale() + pitch) + lo;
+                    let wanted = scale.pitch_at(request.source.scale(), pitch);
                     pitch_range(tags, tag, -1, wanted).map_err(Rejected::Choose)?
                 };
                 let permutation = self
@@ -780,9 +859,14 @@ impl Sounds {
             }
         };
         let selection = Selection { range, permutation, chunk: 0 };
+        let mut track_clock = None;
         let end = match length_ms(tags, tag, selection) {
             Some(ms) => {
-                let end = end_tick(tick, ms);
+                if request.track.is_some() && let Some(scale) = tags.scale(tag.scale) {
+                    let natural = tags.range_natural_pitch(selection.range_index(tag.first_range) as u16);
+                    track_clock = TrackClock::new(ms, tag, scale, request.source.scale(), pitch, natural, tick);
+                }
+                let end = track_clock.map_or_else(|| end_tick(tick, ms), TrackClock::end);
                 if end == tick {
                     self.counters.zero_length += 1;
                 }
@@ -808,6 +892,7 @@ impl Sounds {
             end,
             phase: Phase::Playing,
             track: request.track,
+            track_clock,
         })
     }
 
@@ -1062,7 +1147,7 @@ impl Sounds {
 
     pub fn decode(version: u16, body: &[u8]) -> Result<Self, RestoreError> {
         let kind = sim_world::kind::SOUND;
-        if version != Self::VERSION {
+        if version != 1 && version != Self::VERSION {
             return Err(RestoreError::SectionVersion { kind, version });
         }
         let mut r = Reader::new(body);
