@@ -4,7 +4,7 @@
 //! the cluster matrix) and the sphere and segment tests on their arguments read no actor, object or
 //! random word, so they go through [`super::call_level`]: no store moves around them.
 
-use super::{call, call_level, call_mem, vec3};
+use super::{call_level, call_mem, vec3};
 use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 
@@ -120,10 +120,8 @@ pub async fn collision_surface_get_sector(cx: &mut AiCx<'_>, a: u32, b: u32, s0:
     call_mem(cx, 0x1fa3a0, &[(Reg::Eax, a), (Reg::Ecx, b)], &[s0, s1, 0], &mut mem).await.eax
 }
 
-/// `210310` (`eax` a word, `ecx` an object): the sector word of the object's region for the word, `0xffff` for none (`ax`).
-pub async fn ai_reference_frame_get(cx: &mut AiCx<'_>, word: u32, object: u32) -> u16 {
-    call(cx, 0x210310, &[(Reg::Eax, word), (Reg::Ecx, object)], &[]).await.eax as u16
-}
+/// `210310` (`eax` an item number, `ecx` an object): its reference frame or `0xffff` (`ax`).
+pub use crate::path::refs::ai_reference_frame_get;
 
 /// What `1697c0` leaves in its result record that the AI reads: the fraction of the vector the hit
 /// is at (`+4`) and the object it hit (`+0x40`).

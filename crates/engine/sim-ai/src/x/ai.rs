@@ -15,9 +15,9 @@ pub async fn behaviors_initialize(cx: &mut AiCx<'_>) {
     call(cx, 0x1a6d80, &[], &[]).await;
 }
 
-/// `1df950` (`di` a team, `bx` another): restarts the timer's ticks.
-pub async fn game_allegiance_provoke(cx: &mut AiCx<'_>, a: i16, b: i16) {
-    call(cx, 0x1df950, &[(Reg::Edi, a.word()), (Reg::Ebx, b.word())], &[]).await;
+/// `1df950` (DI, BX). At `1c9df2` BX is the hurt unit's team and DI the carrier's.
+pub async fn game_allegiance_provoke(cx: &mut AiCx<'_>, di: i16, bx: i16) {
+    crate::pair_timers::provoke_live(cx, di, bx);
 }
 
 /// `1f3190` (`eax` an actor).
@@ -257,21 +257,14 @@ pub async fn actor_compute_prop_target_weight(cx: &mut AiCx<'_>, actor: Handle, 
 /// `1e2030` (`eax` an actor): whether the actor's weapon, its unit's bearing and the weapon
 /// definition's flag `+0x12f` let it act with the weapon (`al`).
 pub async fn actor_has_ranged_weapon(cx: &mut AiCx<'_>, actor: Handle) -> bool {
-    call(cx, 0x1e2030, &[(Reg::Eax, actor.raw())], &[]).await.eax as u8 != 0
+    crate::actor_helpers::actor_has_ranged_weapon(cx, actor)
 }
 
-/// `1e4f90` (`ebx` an actor): the element of the nearest character tag's block at `+0x7c` (stride
-/// `0x40`) the actor's style picks, as a guest pointer; zero when the character has none.
-pub async fn character_definition_charge_multi_properties_get(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
-    call(cx, 0x1e4f90, &[(Reg::Ebx, actor.raw())], &[]).await.eax
-}
+/// `1e4f90` (`ebx` an actor): the charge element the actor's style picks.
+pub use crate::actor_tail::character_definition_charge_multi_properties_get;
 
-/// `1e5240` (`esi` an actor): the element of the actor's character's weapon block (`1e5280`) for the
-/// weapon the actor holds (`1e1f20`), as a guest pointer; zero when it holds none or the character
-/// has no such element.
-pub async fn actor_weapon_properties_get(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
-    call(cx, 0x1e5240, &[(Reg::Esi, actor.raw())], &[]).await.eax
-}
+/// `1e5240` (`esi` an actor): the character's properties for the held weapon.
+pub use crate::actor_tail::actor_weapon_properties_get;
 
 /// `1b6070` (`ecx` a prop, stack 0 and 1 the low and high words of a handle, `ret 8`): whether the prop's list of
 /// handles (`+0x3e`, `+0x53` of them) holds the handle (`al`).
@@ -384,11 +377,7 @@ pub async fn swarm_input_update(cx: &mut AiCx<'_>, object: u32) {
 
 /// `1e3a00` (`edi` a unit, stack 0 a pointer to the actor's block `+0x22c`, 14 words, read and written):
 /// the actor's view of its unit.
-pub async fn actor_input_sample_position(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 14]) {
-    let mut mem = [Some(Mem::new(Slot::Stack(0), &*block))];
-    call_mem(cx, 0x1e3a00, &[(Reg::Edi, unit)], &[], &mut mem).await;
-    block.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..14]);
-}
+pub use crate::actor_helpers::actor_input_sample_position;
 
 /// `267370` (stack 0 a unit; `xmm0` a float): a number the actor keeps at `+0x2cc` (lane 24's port,
 /// `targeting::selection::actor_get_inherent_scariness`).
@@ -439,15 +428,20 @@ pub async fn swarm_action_execute_command_script(cx: &mut AiCx<'_>, object: u32,
 /// `262890` (`eax` an actor, stack 0 a key): whether the key is one of the four six-byte entries the actor keeps at
 /// `+0x402` (and not the none key `[0x470fa0]`).
 pub async fn actor_firing_position_discarded(cx: &mut AiCx<'_>, actor: Handle, key: u32) -> bool {
-    call(cx, 0x262890, &[(Reg::Eax, actor.raw())], &[key]).await.eax as u8 != 0
+    crate::props::third::actor_firing_position_discarded(cx, actor, key)
 }
 
-/// `26d290` (`ecx` a pointer to a scenario point, `edx` a pointer to a position record, both read for their first two
-/// floats; `edi` a word; `ebx` a pointer to a word, written): whether the position is reachable from the point (`al`);
-/// the word is `edi` or the word `26c590` found. `to` and `out` are guest pointers, as the caller holds them.
+/// `26d290` traces from the point in `ecx` toward the X and Y in `edx`'s record.
+/// A clear path writes `edi` or the sector `26c590` found to `[ebx]`.
+/// A blocked path leaves `[ebx]` untouched and clears `al`.
 pub async fn sector_index_from_point_and_sector(cx: &mut AiCx<'_>, from: [u32; 4], to: u32, word: u32, out: u32) -> bool {
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &from)), None];
-    call_mem(cx, 0x26d290, &[(Reg::Edx, to), (Reg::Edi, word), (Reg::Ebx, out)], &[], &mut mem).await.eax as u8 != 0
+    let start = super::game::located(from).point;
+    let end = [f32::from_bits(cx.mem_u32(to)), f32::from_bits(cx.mem_u32(to.wrapping_add(4))), 0.0];
+    let (clear, written) = crate::firing_positions::eval::sector_index_from_point_and_sector(cx, start, end, word).await;
+    if let Some(value) = written {
+        cx.set_mem_u32(out, value);
+    }
+    clear
 }
 
 /// `272a00` (`ecx` an actor): the actor's style, `(byte +0x32, word +0x24)`, none without one
@@ -525,12 +519,6 @@ pub async fn actor_impulse_submit(cx: &mut AiCx<'_>, actor: Handle, code: u32, v
     call_mem(cx, 0x1f57f0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, code)], &[], &mut mem).await;
 }
 
-/// `1e3480` (`ecx` an object): the actor of the unit or swarm object: a unit's (kinds 0 and 1) from its
-/// body `+0x12c`; a swarm's (kind 0xc) from `+0x134`, else the word `+4` of the record its `+0x13a`
-/// offset names; none (all ones) otherwise.
-pub async fn f1e3480(cx: &mut AiCx<'_>, object: u32) -> u32 {
-    call(cx, 0x1e3480, &[(Reg::Ecx, object)], &[]).await.eax
-}
 
 /// `28fa60` (`eax` a swarm object, `ecx` a pointer to three floats, read, stack 0 a pointer to the
 /// `14`-word view, written): the view of the swarm object nearest the point; whether there is one (`al`).
@@ -565,7 +553,7 @@ pub async fn f1e51a0_at(cx: &mut AiCx<'_>, actor: Handle, at: u32) -> Option<f32
 
 /// `1e1de0` (`ecx` an actor): whether the actor is not held back from a perception pass (`al`).
 pub async fn actor_in_combat(cx: &mut AiCx<'_>, actor: Handle) -> bool {
-    call(cx, 0x1e1de0, &[(Reg::Ecx, actor.raw())], &[]).await.eax as u8 != 0
+    crate::actor_helpers::actor_in_combat(cx, actor).await
 }
 
 /// `26bf10` (`ecx` an object): whether the object's root takes part in the firing positions (`al`)
@@ -597,7 +585,7 @@ pub async fn actor_path_executing(cx: &mut AiCx<'_>, actor: Handle) -> bool {
 
 /// `1e4290` (`eax` an actor, stack 0 a flag byte).
 pub async fn actor_unit_control_boost(cx: &mut AiCx<'_>, actor: Handle, flag: bool) {
-    call(cx, 0x1e4290, &[(Reg::Eax, actor.raw())], &[u32::from(flag)]).await;
+    crate::actor_helpers::actor_unit_control_boost(cx, actor, u8::from(flag));
 }
 
 /// `26c180` (`edx` an actor): the actor takes its place (`perception::actor_find_pathfinding_location`).
@@ -722,9 +710,9 @@ pub use crate::clumps::membership::clump_refresh_props;
 /// `26b290` (stack 0 a clump): the clump's third aging pass (`clumps::membership`).
 pub use crate::clumps::membership::clump_update_behavior_state;
 
-/// `1e18f0` (`ecx` and `edx` two words, stack 0 and 1 two words, `ret 8`): the unit-side notice `1ca260` forwards.
-pub async fn actor_handle_weapon_trade(cx: &mut AiCx<'_>, ecx: u32, edx: u32, stack: [u32; 2]) {
-    call(cx, 0x1e18f0, &[(Reg::Ecx, ecx), (Reg::Edx, edx)], &stack).await;
+/// `1e18f0` (`ecx` actor, `edx` first object, stack 0 record index, stack 1 second object).
+pub async fn actor_handle_weapon_trade(cx: &mut AiCx<'_>, actor: u32, first: u32, [index, second]: [u32; 2]) {
+    crate::actor_helpers::actor_handle_weapon_trade(cx, Handle::from_raw(actor), first, index, second).await;
 }
 
 /// `290250` (seven stack words, `ret 0x1c`): the swarm table's entry `1ca290` forwards its call to; `eax`.
@@ -784,9 +772,9 @@ pub async fn actor_handle_projectile_impact(cx: &mut AiCx<'_>, first: u32, secon
     call(cx, 0x200240, &[(Reg::Eax, first)], &[second]).await;
 }
 
-/// `290bf0` (`eax` a swarm): the swarm's lifecycle step for its first object (`1e1150` calls it after a team change).
-pub async fn swarm_set_team(cx: &mut AiCx<'_>, swarm: u32) {
-    call(cx, 0x290bf0, &[(Reg::Eax, swarm)], &[]).await;
+/// `290bf0` (`eax` a swarm, `si` the team): writes the team to each creature's `+0x12e`.
+pub async fn swarm_set_team(cx: &mut AiCx<'_>, swarm: u32, team: i16) {
+    call(cx, 0x290bf0, &[(Reg::Eax, swarm), (Reg::Esi, team.word())], &[]).await;
 }
 
 /// `28e2b0` (`eax` a swarm): the swarm's objects take the flag `1e2a00` asks for.
@@ -806,13 +794,11 @@ pub async fn squad_update_status(cx: &mut AiCx<'_>, squad: u32) {
 
 /// `1e1150` (`eax` an actor, `cx` a team): sets the actor's team (`+0x24`) and tells its unit or swarm.
 pub async fn actor_set_team(cx: &mut AiCx<'_>, actor: Handle, team: u16) {
-    call(cx, 0x1e1150, &[(Reg::Eax, actor.raw()), (Reg::Ecx, team.word())], &[]).await;
+    crate::actor_helpers::actor_set_team(cx, actor, team as i16).await;
 }
 
-/// `1e1250` (stack 0 an actor): the actor's unit-side attach after `1e0d50` swapped the driven unit.
-pub async fn actor_detach_from_unit(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x1e1250, &[], &[actor.raw()]).await;
-}
+/// `1e1250` (stack 0 an actor): releases the old unit before `1e0d50` attaches the new one.
+pub use crate::actor_helpers::actor_detach_from_unit;
 
 /// `204390` (`ebx` a squad index, or none): whether the squad is one the hand-off of the structure bsp
 /// keeps (`al`).
@@ -830,12 +816,8 @@ pub async fn squad_attach_actor(cx: &mut AiCx<'_>, actor: Handle, squad: u32, fl
     call(cx, 0x203d70, &[], &[actor.raw(), squad, flag]).await;
 }
 
-/// `1e5450` (`ecx` an actor, stack 0 a weapon definition tag; `ret 4`): the element of its character's block at
-/// tag `+0xe4` (stride `0xb4`, key `+4`) for the definition, searched along the character's parent chain, as a
-/// guest pointer; zero when none has one.
-pub async fn character_vehicle_properties_get(cx: &mut AiCx<'_>, actor: Handle, definition: u32) -> u32 {
-    call(cx, 0x1e5450, &[(Reg::Ecx, actor.raw())], &[definition]).await.eax
-}
+/// `1e5450` (`ecx` an actor, stack 0 a definition tag, `ret 4`): the character's matching vehicle element.
+pub use crate::actor_tail::character_vehicle_properties_get;
 
 /// `210c90` (`eax` a pointer to a position record of four words, `ebx` a pointer to three floats, `edi` a pointer
 /// to three floats, written): the vector from the second to the first, or the record's own when its word `+0xc`
@@ -928,7 +910,8 @@ pub async fn squad_actor_iterator_new(cx: &mut AiCx<'_>, squad: u32) -> u32 {
 
 /// `1e2990` (`ecx` an actor, stack 0 a flag): the actor is let go.
 pub async fn actor_erase(cx: &mut AiCx<'_>, actor: u32, flag: u32) {
-    call(cx, 0x1e2990, &[(Reg::Ecx, actor)], &[flag]).await;
+    // 1e29bc tests only the low byte of the forwarded stack word.
+    crate::actor_helpers::actor_erase(cx, Handle::from_raw(actor), flag as u8).await;
 }
 
 /// `1fc210` (`eax` an object, stack 0 an actor): the actor is told of the object.
@@ -938,7 +921,7 @@ pub async fn actor_handle_bump(cx: &mut AiCx<'_>, object: u32, actor: u32) {
 
 /// `1e17d0` (`ebx` an actor, stack 0 an object): the actor lets go of the object.
 pub async fn actor_handle_deleted_object(cx: &mut AiCx<'_>, actor: u32, object: u32) {
-    call(cx, 0x1e17d0, &[(Reg::Ebx, actor)], &[object]).await;
+    crate::actor_helpers::actor_handle_deleted_object(cx, Handle::from_raw(actor), object).await;
 }
 
 /// `205320` (stack 0 an object): the squads let go of the object.
@@ -1232,14 +1215,6 @@ pub async fn clump_consider_object(cx: &mut AiCx<'_>, object: u32, clump: u32, p
 /// `269de0` (stack 0 an object, stack 1 a clump's record, stack 2 a pointer to the candidates, stack 3 a pointer
 /// to the count): adds the object's candidate, if it has one, and counts it.
 pub use crate::clumps::membership::recursive_clump_consider_object;
-
-/// `25ccd0` (`edx` zero, stack 0 a pointer to the observation block written, stack 1 an object, stack 2 all
-/// ones): makes the block of an observation of the object nobody has seen.
-pub async fn prop_state_refresh(cx: &mut AiCx<'_>, block: &mut [u32; 27], object: u32) {
-    let mut mem = [Some(Mem::new(Slot::Stack(0), &*block)), None];
-    call_mem(cx, 0x25ccd0, &[(Reg::Edx, 0)], &[0, object, u32::MAX], &mut mem).await;
-    block.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..27]);
-}
 
 /// `1f90f0` (`ebx` a pointer to a path request of twenty words, written, stack 0 an actor; `ret 4`): the request for the
 /// actor (its speed, a mode byte, the leg's place). The words are what the callee writes; the rest are as the

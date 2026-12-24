@@ -1,9 +1,7 @@
-//! Differential cases for `b9dd0`, the object's world position, which the AI reads from its own object table
-//! (`sim_ai::x::obj::object_origin`) and from the guest when the table does not settle it. Each case seeds a
-//! parent and a child and runs the lifted original against `x::obj::object_get_origin`; the bool names whether the typed read
-//! answers it (no callout) or the guest call does. Run by `oracle::origin_matches_the_lifted_original`.
+//! Differential cases for world position (`b9dd0`), basis (`b9fc0`) and ultimate parent (`baf80`).
+//! Each bool says whether the AI's object table answers the call without going to the guest.
 
-use sim_ai::case::{Case, Cmp, Fixture};
+use sim_ai::case::{Case, Cmp, Fixture, RAW_BASE};
 use sim_ai::entry::{Args, Reg, Slot};
 use sim_world::Handle;
 
@@ -61,5 +59,79 @@ pub fn cases() -> Vec<(Case, bool)> {
         case("the parent's word with another salt", |f| scene(f, PARENT ^ 0x00ff_0000, 0x200, 0, 1.0, [1.5, -2.25, 3.125]), true),
         case("a matrix past the end of the parent's body is the guest's", |f| scene(f, PARENT, 0x3f0, 0, 1.0, [1.5, -2.25, 3.125]), false),
         case("a matrix before the parent's body is the guest's", |f| scene(f, PARENT, -0x40, 0, 1.0, [1.5, -2.25, 3.125]), false),
+    ]
+}
+
+fn basis_scene(f: &mut Fixture, parent: u32, nodes: i16, node: i8) {
+    scene(f, parent, nodes, node, 2.5, [3.0, -4.0, 5.0]);
+    let child = f.objects.handle_at(1).unwrap();
+    let axes = [0.3, -0.75, 0.625, -0.0, 0.125, 0.9375];
+    for (i, v) in axes.into_iter().enumerate() {
+        bits(f, child, 0x70 + 4 * i as u32, v);
+    }
+}
+
+fn basis_case(name: &'static str, seed: fn(&mut Fixture), object: u32, outputs: &[Reg], typed: bool) -> (Case, bool) {
+    let mut args = Args::none().with_reg(Reg::Eax, object);
+    for &reg in outputs {
+        args = args.with_mem(Slot::Reg(reg), &[0xdead_beef, 0xcafe_babe, 0x8000_0000]);
+    }
+    (sim_ai::case!(0xb9fc0, name, seed: seed, args: args, compare: [Cmp::Mem, Cmp::Objects]), typed)
+}
+
+pub fn basis_cases() -> Vec<(Case, bool)> {
+    use Reg::{Edi, Esi};
+    let local = |f: &mut Fixture| basis_scene(f, NONE, 0x200, 0);
+    let rotated = |f: &mut Fixture| basis_scene(f, PARENT, 0x180, 3);
+    vec![
+        basis_case("local axes", local, CHILD, &[Esi, Edi], true),
+        basis_case("local forward alone", local, CHILD, &[Esi], true),
+        basis_case("local up alone preserves negative zero", local, CHILD, &[Edi], true),
+        basis_case("no local output", local, CHILD, &[], true),
+        basis_case("rotate both axes without scale or translation", rotated, CHILD, &[Esi, Edi], true),
+        basis_case("rotate forward alone at node -1", |f| basis_scene(f, PARENT, 0x200, -1), CHILD, &[Esi], true),
+        basis_case("rotate up alone with a negative array offset", |f| basis_scene(f, PARENT, -0x40, 12), CHILD, &[Edi], true),
+        basis_case("ignore both salts", |f| basis_scene(f, PARENT ^ 0xaaaa_0000, 0x200, 1), CHILD ^ 0x1111_0000, &[Esi, Edi], true),
+        basis_case("the rotation ends exactly at the parent body boundary", |f| {
+            basis_scene(f, PARENT, 0x3d8, 0);
+            let p = f.objects.handle_at(0).unwrap();
+            for (i, &v) in MATRIX[..9].iter().enumerate() {
+                bits(f, p, 0x3dc + 4 * i as u32, v);
+            }
+        }, CHILD, &[Esi, Edi], true),
+        basis_case("null outputs do not read the matrix", |f| basis_scene(f, PARENT, 0x3f0, 0), CHILD, &[], true),
+        basis_case("rotation past the parent body", |f| basis_scene(f, PARENT, 0x3f0, 0), CHILD, &[Edi], false),
+        basis_case("rotation before the parent body", |f| basis_scene(f, PARENT, -0x40, 0), CHILD, &[Esi], false),
+    ]
+}
+
+fn parent_case(name: &'static str, seed: fn(&mut Fixture), object: u32, typed: bool) -> (Case, bool) {
+    let args = Args::none().with_reg(Reg::Ecx, object);
+    (sim_ai::case!(0xbaf80, name, seed: seed, args: args, compare: [Cmp::Ret, Cmp::Objects, Cmp::Raw]), typed)
+}
+
+pub fn parent_cases() -> Vec<(Case, bool)> {
+    vec![
+        parent_case("none stays none", |_| {}, NONE, true),
+        parent_case("a root retains the caller's salt", |f| {
+            seed::object(f, 5, 0);
+        }, PARENT ^ 0x1111_0000, true),
+        parent_case("a child returns its parent", |f| scene(f, PARENT, 0x200, 0, 1.0, [0.0; 3]), CHILD, true),
+        parent_case("follow stale salts and return the full last link", |f| {
+            let root = seed::object(f, 5, 0);
+            let middle = seed::object(f, 5, 0);
+            let leaf = seed::object(f, 5, 0);
+            seed::set_u32(f, middle, 0x14, root.raw() ^ 0xaaaa_0000);
+            seed::set_u32(f, leaf, 0x14, middle.raw() ^ 0xbbbb_0000);
+        }, 0x1234_0002, true),
+        parent_case("only guest memory holds the final parent word", |f| {
+            seed::object(f, 5, 0);
+            let child = seed::object(f, 5, 0);
+            let record = f.objects.get_mut(child).unwrap();
+            record.body_addr = RAW_BASE;
+            record.body_size = 0x14;
+            record.body.truncate(0x14);
+            f.raw.push((RAW_BASE + 0x14, PARENT.to_le_bytes().to_vec()));
+        }, CHILD, false),
     ]
 }

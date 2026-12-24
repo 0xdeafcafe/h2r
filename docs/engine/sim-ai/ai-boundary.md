@@ -352,7 +352,7 @@ Stage 3, closing the boundary:
 
   The seat walks are Rust: `sim-ai/src/seats.rs` lists a unit's seats and those of the units it carries (`c8b80`, which is `c8a40` from a count of 0) and finds a seat's occupant (`c8f60`, the first child that is a unit with that seat word) from the object bodies. The last-man matcher, the vehicle search and the look's far reach (`263810`, targeting) share them; `x::unit` has no wrapper for either and the AI row declares no callee for them. The last-man and vehicle-search differential cases (`20bbb0` type 21, `20c440`) seed a real seat chain, so the lifted callers run the nested originals over it. `263810`'s cases cannot reach its seat walk (its floats come in `xmm`), so its unit tests cover the occupants there.
 
-  The object position (`b9dd0`) is read from the AI's object table by `x::obj::object_origin`, shared by every AI caller, the spatial matchers and the nearby search among them; it calls the guest only for a body or a node matrix the table does not hold (see [ai-port-plan.md](ai-port-plan.md), "Object position").
+  The AI reads world position (`b9dd0`), orientation (`b9fc0`) and the outermost parent (`baf80`) from its object table. The wrappers in `x::obj` call the guest when the table cannot supply a required field. See [ai-port-plan.md](ai-port-plan.md), "Object position".
 
   The clump membership ports run in Rust on the path the `ai` World row takes, `sim_ai::update::ai_update`. There `268510` takes the aging passes `26a210` and `26b290`, perception takes `26ace0` and the notices take `26ae30`, and the `x::ai` wrappers of the four are the ports themselves. The AI row declares no callee for them, and `clumps::tests` runs `clumps_update` over a clump on a host that fails at a guest call of any of the four. The guest-memory body `engine::ai_update::maintenance` still calls the guest for `26a210` and `26b290`, and only `ai_update::run` and the differential tests reach it, because the driver runs the `ai` row as a World row.
 
@@ -362,8 +362,11 @@ Stage 3, closing the boundary:
 
   No hook is installed for either address, so the lifted `1c9e10` and `1e28b0` still run in the game. `actor_helpers::actor_handle_stun` takes a direction array for Rust callers. The differential harness calls both ports through entries of its own in `oracle::entry_of`, with cases in `tests/differential/top.rs` and `actor_helpers.rs` that leave `edi` unmapped where retail never reads it.
 
+  The World row calls the actor helpers directly for team changes, detachment, deletion, weapon trades, combat and weapon checks, erasure, object lookup, position sampling and boost. The team change (`1e1150`) passes the swarm in `eax` and the team in `si` to `290bf0`. The firing position check (`262890`) reads the actor's recent keys in Rust.
 
-  A direction of length 0 is replaced by the forward vector. No hook is installed for either address, so the lifted `1c9e10` and `1e28b0` still run in the game; `actor_helpers::actor_handle_stun` (a direction array) is the typed form for Rust callers. The differential harness calls both ports through entries of its own (`oracle::entry_of`), with the cases in `tests/differential/top.rs` and `actor_helpers.rs`, including unmapped-`edi` cases that fail if the port reads the direction early.
+  Targeting reads the charge, weapon and vehicle properties through `actor_tail` (`1e4f90`, `1e5240`, `1e5450`). Clump upkeep passes the observation's `0x6a` bytes to `perception::prop_state_refresh` (`25ccd0`), leaving the adjacent two bytes intact. The reference frame, squared distance and sector trace (`210310`, `210a30`, `26d290`) use `path::refs` and `firing_positions::eval`. Only a trace that returns an output word writes it.
+
+  A campaign notice can call the guest before it provokes an allegiance (`1df950`). The carrier’s team goes in `di` and the victim’s in `bx`, since each direction has its own flag. `pair_timers::provoke_live` reads the live table at `[4f55ec]` after those calls and writes only the first matching timer's ticks left at `+0xe`. The AI's game snapshot stays read-only.
 
   The guest calls that remain:
 

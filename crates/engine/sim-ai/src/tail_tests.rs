@@ -337,14 +337,29 @@ fn an_object_without_a_parent_is_noticed_at_its_own_position() {
 #[test]
 fn a_notice_forwards_only_with_the_ai_on() {
     let mut w = World::new();
-    with_cx!(w, cx, top_tail::ai_handle_weapon_trade(&mut cx, 1, 2, 3, 4).await);
-    let (addr, args) = w.probe.calls[0].clone();
-    assert_eq!(addr, 0x1e18f0);
-    assert_eq!((args.regs[1], args.regs[2], args.stack[0], args.stack[1]), (2, 3, 1, 4));
+    let actor = w.actor(CHAR);
+    let unit = w.object(0);
+    w.ai.actors.get_mut(actor).unwrap().set_unit(unit.raw());
+    let first = w.object(2);
+    let second = w.object(2);
+    w.set_u32(first, 0, 7);
+    w.set_u32(second, 0, 8);
+    w.tags = w.tags.with_definition_f238(7, 1.0).with_definition_f238(8, 2.0);
+    w.probe.write_mem(0x4e8c24, &0x1000u32.to_le_bytes());
+    w.probe.write_mem(0x1044, &0x2000u32.to_le_bytes());
+    w.probe.write_mem(0x2000 + 3 * 0x21c + 0x2c, &0x1234u32.to_le_bytes());
+    for (from, to, kind) in [(first, second, 0xbc), (second, first, 0xbd), (first, first, 0xbe)] {
+        with_cx!(w, cx, top_tail::ai_handle_weapon_trade(&mut cx, 0xabcd_0003, actor.raw(), from.raw(), to.raw()).await);
+        let (addr, args) = w.probe.calls.last().unwrap();
+        assert_eq!(*addr, 0x20ba60);
+        assert_eq!(&args.stack[..6], &[kind, unit.raw(), 0x1234, NONE, NONE, 0]);
+    }
+    w.ai.actors.get_mut(actor).unwrap().set_unit(NONE);
+    with_cx!(w, cx, top_tail::ai_handle_weapon_trade(&mut cx, 3, actor.raw(), NONE, NONE).await);
     w.ai.globals.set_enabled(0);
     with_cx!(w, cx, top_tail::ai_handle_weapon_trade(&mut cx, 1, 2, 3, 4).await);
     with_cx!(w, cx, top_tail::ai_handle_projectile_impact(&mut cx, 1, 2).await);
-    assert_eq!(w.probe.calls.len(), 1);
+    assert_eq!(w.probe.calls.len(), 3);
 }
 
 #[test]

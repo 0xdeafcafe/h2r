@@ -237,6 +237,111 @@ fn bits(v: f32) -> u32 {
     v.to_bits()
 }
 
+/// Load the character through the actual tag decoder. The two charge
+/// elements differ at +4, and each weapon range has a distinct value.
+fn targeting_actor(w: &mut World, f1c: f32) -> (Handle, u32) {
+    use sim_tags::{Fault, TagBytes, TagLoc};
+    struct Image([u8; 0x700]);
+    impl TagBytes for Image {
+        fn tag_count(&self) -> u32 {
+            (CHAR & 0xffff) + 1
+        }
+        fn locate(&self, index: u16) -> Result<Option<TagLoc>, Fault> {
+            Ok((index == CHAR as u16).then_some(TagLoc { datum: CHAR, group: *b"char", address: 0x400 }))
+        }
+        fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), Fault> {
+            buf.copy_from_slice(&self.0[at as usize..at as usize + buf.len()]);
+            Ok(())
+        }
+    }
+
+    let mut image = Image([0; 0x700]);
+    let definition = 0xe012_0000;
+    wr32(&mut image.0, 0x400 + 8, NONE);
+    wr32(&mut image.0, 0x400 + 0x7c, 2);
+    wr32(&mut image.0, 0x400 + 0x80, 0x500);
+    wrf(&mut image.0, 0x500 + 4, 10.0);
+    wrf(&mut image.0, 0x500 + 0x40 + 4, 11.0);
+    wr32(&mut image.0, 0x400 + 0xcc, 1);
+    wr32(&mut image.0, 0x400 + 0xd0, 0x600);
+    wr32(&mut image.0, 0x600 + 8, definition);
+    for (offset, value) in [(0xc, 35.0), (0x18, 15.0), (0x1c, f1c), (0x28, 45.0), (0x30, 55.0)] {
+        wrf(&mut image.0, 0x600 + offset, value);
+    }
+    w.tags = AiTags::load(&image, 0, 0, 0).unwrap();
+    let actor = w.actor();
+    let unit = w.unit(BIPED);
+    let weapon = w.object();
+    wr32(&mut w.objects.get_mut(weapon).unwrap().body, 0, definition);
+    let body = &mut w.objects.get_mut(Handle::from_raw(unit)).unwrap().body;
+    body[0x212] = 1;
+    wr32(body, 0x218 + 4, weapon.raw());
+    let a = w.ai.actors.get_mut(actor).unwrap();
+    a.set_character(CHAR);
+    a.set_unit(unit);
+    (actor, w.reference(actor, 1, 0))
+}
+
+#[test]
+fn target_weight_uses_the_style_charge_and_held_weapon_ranges_without_callouts() {
+    use crate::records::CommandScript;
+    use crate::tags::StyleTag;
+    let mut w = World::new();
+    let (a, r) = targeting_actor(&mut w, 0.0);
+    let p = l2::prop_ref(&w.ai, r).prop();
+    let prop = l2::prop_mut(&mut w.ai, p);
+    prop.set_o23(1);
+    wr32(&mut prop.bytes, 0x58 + 0x3c, NONE);
+    let score = |w: &mut World, distance| {
+        l2::prop_ref_mut(&mut w.ai, r).set_o28(distance);
+        with_cx!(*w, cx, crate::targeting::actor_compute_prop_target_weight(&mut cx, a, r).await)
+    };
+    // State 1 contributes 3, plus 5 / (distance * 0.1 + 1).
+    w.put(DEF + 0x12f, 1);
+    assert_eq!(score(&mut w, 10.0), 5.5, "equal charge range");
+    let mut script = CommandScript::default();
+    script.set_style_set(1);
+    script.set_style_tag(9);
+    let s = w.ai.command_scripts.alloc(script).unwrap();
+    w.ai.actors.get_mut(a).unwrap().set_command_script(s.raw());
+    let style = |w: &mut World, byte_31, word_24| {
+        let mut style = StyleTag { byte_31, word_24, ..StyleTag::default() };
+        style.picks[5] = 2;
+        w.tags = std::mem::take(&mut w.tags).with_styles(vec![], vec![], vec![(9, style)]);
+    };
+    style(&mut w, 1, 2);
+    assert_eq!(score(&mut w, 10.0), 15.5, "second charge element");
+    w.put(DEF + 0x12f, 0);
+    assert_eq!(score(&mut w, 10.0), 10.5, "stance zero, +0x18");
+    assert_eq!(score(&mut w, 30.0), 7.25, "secondary range, +0xc");
+    assert_eq!(score(&mut w, 40.0), 4.0, "outside both ranges");
+    style(&mut w, 2, 0);
+    assert_eq!(score(&mut w, 40.0), 9.0, "stance one, +0x28");
+    assert_eq!(score(&mut w, 45.0), 3.0 + 5.0 / 5.5, "equal stance range");
+    style(&mut w, 0, 2);
+    assert_eq!(score(&mut w, 45.0), 8.0 + 5.0 / 5.5, "stance two from +0x24, range +0x30");
+    assert!(w.calls().is_empty());
+}
+
+#[test]
+fn only_a_positive_weapon_f1c_extends_the_state_three_timer_without_callouts() {
+    for (f1c, inspected) in [(0.0, 1), (-1.0, 1), (f32::NAN, 1), (1.0, 0)] {
+        let mut w = World::new();
+        let (a, r) = targeting_actor(&mut w, f1c);
+        let p = l2::prop_ref(&w.ai, r).prop();
+        l2::prop_mut(&mut w.ai, p).set_actor(NONE);
+        l2::prop_ref_mut(&mut w.ai, r).set_o24(3);
+        let t = w.track(r);
+        let b = l2::track_block_mut(l2::track_mut(&mut w.ai, t));
+        wr16(b, 0x8a, 2);
+        wr16(b, 0x90, 59); // Two seconds after the step, between the 1.5 and 10 second limits.
+        with_cx!(w, cx, step(&mut cx, a, r, r).await);
+        let b = l2::track_block(l2::track(&w.ai, t));
+        assert_eq!((rd16(b, 0x90), b[0x88]), (60, inspected), "weapon +0x1c = {f1c}");
+        assert!(w.calls().is_empty());
+    }
+}
+
 #[test]
 fn the_sort_puts_the_highest_level_first_and_never_ties() {
     assert_eq!(perception_qsort_compare_tracks(1, 2), 1);

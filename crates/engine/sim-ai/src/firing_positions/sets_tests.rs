@@ -9,7 +9,7 @@ use sim_world::{Handle, Rng, Tick};
 
 use super::sets;
 use crate::cx::{AiCx, Game, Objects, Players};
-use crate::entry::{Args, Ret};
+use crate::entry::{Args, Mem, Reg, Ret, Slot};
 use crate::l2::{rd16, rd32, wr16, wr32};
 use crate::nav::Nav;
 use crate::records::{Actor, FiringSet};
@@ -25,16 +25,22 @@ struct Probe {
     calls: Vec<(u32, Args)>,
     answers: BTreeMap<u32, VecDeque<Ret>>,
     mem: BTreeMap<u32, u8>,
+    reads: Vec<(u32, usize)>,
+    trace_sector: u32,
 }
 
 impl Host for Probe {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
         self.calls.push((addr, args.clone()));
+        if addr == 0x26c590 {
+            args.mem[0].as_mut().expect("trace record").words[4] = self.trace_sector;
+        }
         let ret = self.answers.get_mut(&addr).and_then(VecDeque::pop_front).unwrap_or(Ret::none());
         Box::pin(async move { ret })
     }
 
     fn read_mem(&mut self, addr: u32, out: &mut [u8]) {
+        self.reads.push((addr, out.len()));
         for (i, b) in out.iter_mut().enumerate() {
             *b = self.mem.get(&addr.wrapping_add(i as u32)).copied().unwrap_or(0);
         }
@@ -310,7 +316,7 @@ fn a_set_whose_object_has_no_place_fails() {
         wr16(b, 2, 0);
     });
     assert!(!with_cx!(w, cx, sets::firing_set_update(&mut cx, set).await));
-    assert_eq!(w.addresses(), [0xb9fc0]);
+    assert!(w.addresses().is_empty());
     assert_eq!((w.bytes(set)[0x38], rd32(w.bytes(set), 0x3c)), (0, 100));
 }
 
@@ -378,6 +384,7 @@ fn a_view_is_refused_by_a_set_of_another_kind_or_a_view_with_no_heading() {
     let other = w.set(|_| {});
     let one = w.set(|b| wr16(b, 2, 1));
     assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, other, 0x3000, 1, 0, 0x4000, 0x5000).await));
+    assert!(w.probe.reads.is_empty());
     assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 1, 0, 0x4000, 0x5000).await));
     assert!(w.probe.calls.is_empty());
     // A heading, but a mode that is none of 1 to 3.
@@ -386,6 +393,22 @@ fn a_view_is_refused_by_a_set_of_another_kind_or_a_view_with_no_heading() {
     }
     assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 4, 0, 0x4000, 0x5000).await));
     assert!(w.probe.calls.is_empty());
+    assert!(w.probe.reads.iter().all(|&(at, _)| at == 0x3000));
+    assert!(w.probe.mem.range(0x4000..).next().is_none());
+}
+
+#[test]
+fn a_free_reference_stops_before_reading_the_record_or_writing_the_sector() {
+    let mut w = World::new();
+    let one = w.set(|b| wr16(b, 2, 1));
+    w.ai.path_refs.set_object(0, NONE);
+    w.probe.write_mem(0x3048, &1f32.to_le_bytes());
+    w.probe.write_mem(0x3060, &1f32.to_le_bytes());
+    assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 3, 0x6000, 0x4000, 0x5000).await));
+    assert_eq!(w.probe.reads, [(0x3000, 0x6c)]);
+    assert!(w.probe.calls.is_empty());
+    assert_eq!(w.probe.mem[&0x4003], 0x3f, "the inverse transform still copies the point");
+    assert!(w.probe.mem.range(0x400c..).next().is_none());
 }
 
 #[test]
@@ -393,7 +416,11 @@ fn a_view_that_reaches_gives_its_point() {
     let mut w = World::new();
     let one = w.set(|b| {
         wr16(b, 2, 1);
+        wr32(b, 0x0c, 7f32.to_bits());
+        wr32(b, 0x10, 16f32.to_bits());
+        wr32(b, 0x14, 101f32.to_bits());
         wr16(b, 0x18, 0xffff);
+        wr32(b, 0x34, 7);
     });
     for (i, byte) in 1.0f32.to_le_bytes().into_iter().enumerate() {
         w.probe.mem.insert(0x3000 + 0x48 + i as u32, byte);
@@ -403,12 +430,49 @@ fn a_view_that_reaches_gives_its_point() {
             w.probe.mem.insert(0x3000 + 0x60 + 4 * i as u32 + k as u32, byte);
         }
     }
-    w.answer(0x26d290, Ret::al(true));
+    w.answer(0x1fa7f0, Ret::eax(0x9000));
+    w.answer(0x26c590, Ret::al(false));
+    w.probe.trace_sector = 0x1234_5678;
     assert!(with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 3, 0x6000, 0x4000, 0x5000).await));
-    assert_eq!(w.addresses(), [0x26d290]);
+    assert_eq!(w.addresses(), [0x1fa7f0, 0x26c590]);
+    let trace = &w.probe.calls[1].1;
+    assert_eq!((trace.eax(), trace.stack(0), trace.stack(2), trace.stack(4), trace.stack(5)), (7, 0x9000, NONE, 5f32.to_bits(), 0));
+    assert_eq!(trace.mem[0], Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 9])));
+    assert_eq!(trace.mem[1], Some(Mem::floats(Slot::Stack(1), &[7.0, 16.0, 101.0])));
+    assert_eq!(trace.mem[2], Some(Mem::floats(Slot::Stack(3), &[0.6, 0.8, 0.0])));
+    assert_eq!(u32::from_le_bytes([0, 1, 2, 3].map(|i| w.probe.mem[&(0x5000 + i)])), 0x1234_5678);
     assert_eq!(rd16(&[w.probe.mem[&0x400c], w.probe.mem[&0x400d]], 0), 0xffff, "the record's word +0xc is the sector");
     let point: Vec<f32> = (0..3)
         .map(|i| f32::from_le_bytes([0, 1, 2, 3].map(|k| w.probe.mem[&(0x6000 + 4 * i + k)])))
         .collect();
     assert_eq!(point, [10.0, 20.0, 30.0]);
+}
+
+#[test]
+fn a_short_planar_path_writes_the_full_input_sector_without_a_trace() {
+    let mut w = World::new();
+    let from = [0, 0, 30f32.to_bits(), 0x1234_ffff];
+    w.probe.write_mem(0x4000, &0.00005f32.to_le_bytes());
+    assert!(with_cx!(w, cx, crate::x::ai::sector_index_from_point_and_sector(&mut cx, from, 0x4000, 0xabcd_1234, 0x5000).await));
+    assert_eq!(w.probe.reads, [(0x4000, 4), (0x4004, 4)]);
+    assert!(w.probe.calls.is_empty());
+    assert_eq!(u32::from_le_bytes([0, 1, 2, 3].map(|i| w.probe.mem[&(0x5000 + i)])), 0xabcd_1234);
+}
+
+#[test]
+fn a_stopped_trace_leaves_the_sector_and_point_outputs_untouched() {
+    let mut w = World::new();
+    let one = w.set(|b| {
+        wr16(b, 2, 1);
+        wr16(b, 0x18, 0xffff);
+    });
+    w.probe.write_mem(0x3048, &1f32.to_le_bytes());
+    w.probe.write_mem(0x3060, &1f32.to_le_bytes());
+    w.answer(0x1fa7f0, Ret::eax(0x9000));
+    w.answer(0x26c590, Ret::al(true));
+    w.probe.trace_sector = 9;
+    assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 3, 0x6000, 0x4000, 0x5000).await));
+    assert_eq!(w.addresses(), [0x1fa7f0, 0x26c590]);
+    assert_eq!(w.probe.mem[&0x400c], 0xff, "frame recorded before tracing");
+    assert!(w.probe.mem.range(0x5000..).next().is_none());
 }

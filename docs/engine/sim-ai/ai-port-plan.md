@@ -297,6 +297,8 @@ A slot is found as the original finds it: `handle & 0xffff`, the salt not compar
 read answers and which fall to the guest; every other case that reads a position runs the typed read too. The
 mock tests of the callers seed positions in the bodies and assert that no `b9dd0` call is made.
 
+The same module reads the forward and up axes (`b9fc0`, body `+0x70` and `+0x7c`). It rotates only the requested axes using the parent node, without scale or translation. For the outermost parent (`baf80`), `wake_table::root_with` follows `+0x14` and returns the final handle with its salt intact. The differential cases check both results and whether missing data caused a call to the original.
+
 ### Units, bipeds, vehicles, weapons
 
 | | |

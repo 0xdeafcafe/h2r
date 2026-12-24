@@ -1,5 +1,4 @@
-//! Unit tests of `clumps::upkeep`: each runs a port on a store it builds, with a host that answers every callout
-//! with nothing and holds guest memory as bytes.
+//! Unit tests of `clumps::upkeep` with a host that records callouts and holds guest memory as bytes.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -20,11 +19,17 @@ use crate::x::{Host, HostFuture, Stores};
 struct Probe {
     calls: Vec<(u32, Args)>,
     mem: BTreeMap<u32, u8>,
+    refreshing_prop: Option<Handle>,
 }
 
 impl Host for Probe {
-    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
+    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, st: Stores<'a>) -> HostFuture<'a> {
         self.calls.push((addr, args.clone()));
+        if let (0xb8d30, Some(prop)) = (addr, self.refreshing_prop) {
+            // Change the trailer during a marker lookup. Copying an old
+            // 27-word snapshot back over the live prop would lose this write.
+            st.ai.props.get_mut(prop).unwrap().bytes[0xc2..0xc4].copy_from_slice(&[0x5a, 0xa5]);
+        }
         Box::pin(async { Ret::none() })
     }
 
@@ -129,6 +134,56 @@ macro_rules! with_cx {
 
 fn clump_of(w: &World, h: Handle) -> &Clump {
     w.ai.clumps.get(h).expect("live")
+}
+
+#[test]
+fn changing_kind_refreshes_the_observation_and_preserves_the_live_prop_trailer() {
+    use crate::records::{Prop, PropRef};
+    use sim_objects::ObjectRecord;
+
+    let mut w = World::new();
+    let actor = w.ai.actors.alloc(Actor::default()).unwrap();
+    let a = w.ai.actors.get_mut(actor).unwrap();
+    a.set_active(1);
+    a.set_o328(3);
+    a.set_o306(600);
+    let mut body = vec![0; 0x400];
+    l2::wr32(&mut body, 0x14, NONE);
+    l2::wr32(&mut body, 0x64, 3.5f32.to_bits());
+    l2::wr32(&mut body, 0x12c, actor.raw());
+    l2::wr32(&mut body, 0x354, NONE);
+    let object = w.objects.alloc(ObjectRecord { body_size: 0x400, body, ..Default::default() }).unwrap();
+    // Kind 4 takes the first acknowledged reference. Without a track,
+    // 269d02 builds the observation from the object.
+    let mut reference = PropRef::default();
+    reference.set_o24(1);
+    reference.set_track(NONE);
+    let reference = w.ai.prop_refs.alloc(reference).unwrap();
+    let mut prop = Prop::default();
+    prop.set_object(object.raw());
+    prop.set_first_ref(reference.raw());
+    prop.bytes[0x58..].fill(0xcc);
+    let prop = w.ai.props.alloc(prop).unwrap();
+    w.probe.refreshing_prop = Some(prop);
+    with_cx!(w, cx, change_kind(&mut cx, prop.raw(), 4).await);
+    let p = w.ai.props.get(prop).unwrap();
+    assert_eq!((p.o2(), p.o4()), (4, 1));
+    let obs = &p.bytes[0x58..];
+    assert_eq!(l2::rd32(obs, 0), w.tick);
+    assert_eq!(l2::rd32(obs, 4), 3.5f32.to_bits());
+    assert_eq!((obs[0x61], obs[0x63], obs[0x69]), (1, 0, 0));
+    assert_eq!(&obs[0x6a..], &[0x5a, 0xa5]);
+    let calls: Vec<_> = w.probe.calls.iter().map(|c| c.0).collect();
+    assert_eq!(calls, [0xb8d30, 0xb8d30, 0x11c120]);
+
+    // At the same tick 25ccd0 returns before building an eye or making any calls.
+    let saved = obs.to_vec();
+    w.probe.calls.clear();
+    with_cx!(w, cx, change_kind(&mut cx, prop.raw(), 5).await);
+    let p = w.ai.props.get(prop).unwrap();
+    assert_eq!(p.o2(), 5);
+    assert_eq!(&p.bytes[0x58..], saved.as_slice());
+    assert!(w.probe.calls.is_empty());
 }
 
 #[test]

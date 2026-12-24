@@ -1,5 +1,4 @@
-//! `b9dd0`'s answer over tables the tests build. The same arithmetic runs against the lifted original in
-//! `tests/differential/obj_origin.rs`; these cover the cases where the held bytes do not settle the answer.
+//! World position, basis and parent reads over complete and partial object bodies.
 
 use sim_objects::ObjectRecord;
 use sim_world::Handle;
@@ -40,6 +39,18 @@ fn parent(objects: &mut Objects, node: usize, scale: f32) -> Handle {
 
 fn bits(v: [f32; 3]) -> [u32; 3] {
     v.map(f32::to_bits)
+}
+
+fn axes(t: &mut Objects, o: Handle, forward: [f32; 3], up: [f32; 3]) {
+    let body = &mut t.get_mut(o).unwrap().body;
+    put(body, 0x70, &floats(&forward));
+    put(body, 0x7c, &floats(&up));
+}
+
+fn truncate(t: &mut Objects, o: Handle, len: u16) {
+    let record = t.get_mut(o).unwrap();
+    record.body_size = len;
+    record.body.truncate(usize::from(len));
 }
 
 #[test]
@@ -97,4 +108,88 @@ fn what_the_held_bytes_do_not_settle_is_left_to_the_guest() {
     let stub = t.alloc(ObjectRecord { body_size: 0x100, body: vec![0; 0x100], ..ObjectRecord::default() }).expect("room");
     let on_stub = child(&mut t, stub.raw(), 0, [1.0, 2.0, 3.0]);
     assert_eq!(object_origin(&t, on_stub.raw()), None);
+}
+
+#[test]
+fn local_axes_preserve_the_words_and_only_requested_axes_must_fit() {
+    let mut t = Objects::default();
+    let o = child(&mut t, NONE, 0, [0.0; 3]);
+    let local = [-0.0, f32::from_bits(0x7fc0_4321), f32::from_bits(1)];
+    axes(&mut t, o, local, [1.0, 2.0, 3.0]);
+    let mut f = [4.0; 3];
+    let mut u = [5.0; 3];
+    assert_eq!(object_basis(&t, o.raw(), None, Some(&mut u)), Some(()));
+    assert_eq!(bits(u), bits([1.0, 2.0, 3.0]));
+    truncate(&mut t, o, 0x7c);
+    assert_eq!(object_basis(&t, o.raw(), Some(&mut f), Some(&mut u)), None);
+    assert_eq!(bits(f), bits([4.0; 3]));
+    assert_eq!(bits(u), bits([1.0, 2.0, 3.0]));
+    assert_eq!(object_basis(&t, o.raw(), Some(&mut f), None), Some(()));
+    assert_eq!(bits(f), bits(local));
+    truncate(&mut t, o, 0x18);
+    assert_eq!(object_basis(&t, o.raw(), None, None), Some(()));
+    assert_eq!(object_basis(&t, o.raw(), Some(&mut f), None), None);
+}
+
+#[test]
+fn basis_uses_signed_node_and_array_offsets_and_only_the_rotation() {
+    for (offset, node) in [(NODES + 0x34, -1), (-12, 15)] {
+        let mut t = Objects::default();
+        let p = parent(&mut t, 0, 2.5);
+        put(&mut t.get_mut(p).unwrap().body, 0x116, &offset.to_le_bytes());
+        let o = child(&mut t, p.raw() ^ 0x55aa_0000, node, [1.0, 2.0, 3.0]);
+        axes(&mut t, o, [1.0, 2.0, 3.0], [-1.0, 2.0, 0.0]);
+        let mut f = [0.0; 3];
+        let mut u = [0.0; 3];
+        // The last rotation word fits exactly, while the origin would need the translation too.
+        truncate(&mut t, p, NODES as u16 + 0x28);
+        assert_eq!(object_origin(&t, o.raw()), None);
+        assert_eq!(object_basis(&t, o.raw() ^ 0x1234_0000, Some(&mut f), Some(&mut u)), Some(()));
+        assert_eq!(bits(f), bits([30.0, 36.0, 42.0]));
+        assert_eq!(bits(u), bits([7.0, 8.0, 9.0]));
+        truncate(&mut t, p, NODES as u16 + 0x27);
+        assert_eq!(object_basis(&t, o.raw(), None, Some(&mut u)), None);
+        assert_eq!(object_basis(&t, o.raw(), None, None), Some(()));
+        truncate(&mut t, p, 0x117);
+        assert_eq!(object_basis(&t, o.raw(), None, None), None);
+    }
+}
+
+#[test]
+fn basis_sums_z_and_y_before_x() {
+    let mut t = Objects::default();
+    let p = parent(&mut t, 0, 3.0);
+    let o = child(&mut t, p.raw(), 0, [0.0; 3]);
+    axes(&mut t, o, [16_777_216.0, 0.25, 0.125], [0.0; 3]);
+    let mut f = [0.0; 3];
+    assert_eq!(object_basis(&t, o.raw(), Some(&mut f), None), Some(()));
+    assert_eq!(bits(f), bits([16_777_218.0, 33_554_436.0, 50_331_652.0]));
+}
+
+#[test]
+fn ultimate_parent_keeps_the_last_raw_link_and_handles_none() {
+    let mut t = Objects::default();
+    assert_eq!(object_ultimate_parent(&t, NONE), Some(NONE));
+    let root = child(&mut t, NONE, 0, [0.0; 3]).raw() ^ 0x1234_0000;
+    let middle = child(&mut t, root, 0, [0.0; 3]);
+    let leaf = child(&mut t, middle.raw() ^ 0x2222_0000, 0, [0.0; 3]);
+    assert_eq!(object_ultimate_parent(&t, root), Some(root));
+    assert_eq!(object_ultimate_parent(&t, leaf.raw()), Some(root));
+}
+
+#[test]
+fn unresolved_links_and_cycles_have_no_typed_root() {
+    let mut t = Objects::default();
+    let missing = 0xe000_0009;
+    let a = child(&mut t, missing, 0, [0.0; 3]);
+    let b = child(&mut t, a.raw(), 0, [0.0; 3]);
+    assert_eq!(object_basis(&t, missing, None, None), None);
+    assert_eq!(object_basis(&t, a.raw(), None, None), None);
+    assert_eq!(object_ultimate_parent(&t, missing), None);
+    assert_eq!(object_ultimate_parent(&t, b.raw()), None);
+    put(&mut t.get_mut(a).unwrap().body, 0x14, &b.raw().to_le_bytes());
+    assert_eq!(object_ultimate_parent(&t, b.raw()), None);
+    truncate(&mut t, a, 0x17);
+    assert_eq!(object_ultimate_parent(&t, b.raw()), None);
+    assert_eq!(object_basis(&t, a.raw(), None, None), None);
 }

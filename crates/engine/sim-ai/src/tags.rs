@@ -197,6 +197,7 @@ impl Decode for KeyedWeapon {
                 f0c: f32_at(&b, 0xc),
                 f14: f32_at(&b, 0x14),
                 f18: f32_at(&b, 0x18),
+                f1c: f32_at(&b, 0x1c),
                 f24: f32_at(&b, 0x24),
                 f28: f32_at(&b, 0x28),
                 f2c: f32_at(&b, 0x2c),
@@ -280,7 +281,7 @@ impl Decode for BspPlane {
 }
 
 /// One element of a character's weapon block (stride `0xcc`, key `+8`, the
-/// weapon definition): the fields `1e2a90` reads.
+/// weapon definition): the fields the actor update and targeting read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharWeapon {
     /// `+0x0`: flag bits; bit 2 widens the range `1ca2d0` sees with.
@@ -290,6 +291,8 @@ pub struct CharWeapon {
     /// `+0x14` and `+0x18`: the pair `25eea0` starts from (`+0x18` is also `265d30`'s for stance 0).
     pub f14: f32,
     pub f18: f32,
+    /// `+0x1c`: a positive value extends the state-3 track timer in `262ba0`.
+    pub f1c: f32,
     /// `+0x24` and `+0x28`: the pair it takes for stance 1; `+0x2c` and `+0x30`: the pair for stance 2.
     pub f24: f32,
     pub f28: f32,

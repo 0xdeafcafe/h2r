@@ -136,9 +136,7 @@ pub fn located(point: [u32; 4]) -> crate::path::refs::Located {
 /// `210a30` (`eax` and `edi` two scenario points of four words, read; the answer in `xmm0`): the squared distance
 /// between the two places; the points are compared as they are when they name the same frame (word `+0xc`).
 pub async fn ai_distance_squared3d(cx: &mut AiCx<'_>, a: [u32; 4], b: [u32; 4]) -> f32 {
-    use crate::entry::{Mem, Reg, Slot};
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &a)), Some(Mem::new(Slot::Reg(Reg::Edi), &b))];
-    super::call_mem(cx, 0x210a30, &[], &[], &mut mem).await.float
+    crate::path::refs::ai_distance_squared3d(cx, located(a), located(b)).await
 }
 
 #[cfg(test)]

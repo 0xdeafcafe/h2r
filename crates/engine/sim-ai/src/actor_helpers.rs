@@ -57,7 +57,7 @@ pub const PORTS: &[Port] = &[
     (0x1e32e0, "actor_helpers::actor_set_active_camo"),
     (0x1e3370, "actor_helpers::actor_get_running_blind_vector"),
     (0x1e3400, "actor_helpers::actor_change_squad"),
-    (0x1e3480, "actor_helpers::f1e3480"),
+    (0x1e3480, "actor_helpers::actor_index_from_object"),
     (0x1e3920, "actor_helpers::actor_destination_tolerance"),
     (0x1e3a00, "actor_helpers::actor_input_sample_position"),
     (0x1e3b00, "actor_helpers::actor_estimate_position"),
@@ -242,7 +242,7 @@ pub async fn actor_set_team(cx: &mut AiCx<'_>, actor: Handle, team: i16) {
         (a.o7(), a.other(), a.unit())
     };
     if o7 != 0 {
-        x::ai::swarm_set_team(cx, other).await;
+        x::ai::swarm_set_team(cx, other, team).await;
     } else if unit != NONE {
         cx.obj_mut(unit).set_field(Off::<i16>::new(0x138), team);
     }
@@ -591,7 +591,7 @@ pub async fn actor_handle_projectile_attach(cx: &mut AiCx<'_>, object: u32, acto
 
 /// `1e3480` (`ecx` an object): the actor of a unit (kind 0 or 1: the body's `+0x12c`), or of a swarm's object
 /// (kind 12 with `+0x134` zero: the dword at `+4` of the element the word `+0x13a` points at); none otherwise.
-pub fn f1e3480(cx: &mut AiCx, object: u32) -> u32 {
+pub fn actor_index_from_object(cx: &mut AiCx, object: u32) -> u32 {
     let kind = l2::body_u8(cx, object, 0xaa);
     if (1u32 << (kind & 31)) & 3 != 0 {
         return l2::body_u32(cx, object, 0x12c);
@@ -603,10 +603,11 @@ pub fn f1e3480(cx: &mut AiCx, object: u32) -> u32 {
     NONE
 }
 
-/// `1e3920` (`ecx` an actor): the least distance the actor keeps from its target. A float `+0x4cc` that is not
-/// zero starts it; otherwise the target object's (`+0x26c`) or the unit's (`+0x229` set) weapon-character float
-/// `+0x18` (`1e5450`), or the character's `+8` (`1e4a50`), decides: at or below zero the answer is `0.5` for the
-/// target, `0.3` for the others. The answer is at least `0.2`.
+/// `1e3920` (`ecx` an actor): the least distance the actor keeps from its target. A nonzero `+0x4cc` wins.
+/// Otherwise the target's definition selects the character's vehicle element (`1e5450`, float `+0x18`).
+/// With no target, try the unit's definition when `+0x229` is set, using movement `+8` (`1e4a50`) only
+/// when no vehicle element was selected. Nonpositive values default to `0.5` for the target or `0.3`
+/// otherwise. The answer is at least `0.2`.
 pub async fn actor_destination_tolerance(cx: &mut AiCx<'_>, actor: Handle) -> f32 {
     let (o4cc, target, o229, unit, character) = {
         let a = cx.actor(actor);
@@ -618,21 +619,19 @@ pub async fn actor_destination_tolerance(cx: &mut AiCx<'_>, actor: Handle) -> f3
         if target != NONE {
             default = 0.5;
             let definition = definition_tag(cx, target);
-            let block = x::ai::character_vehicle_properties_get(cx, actor, definition).await;
-            if block != 0 {
-                distance = mem_f32(cx, block.wrapping_add(0x18));
+            if let Some(block) = x::ai::character_vehicle_properties_get(cx, actor, definition) {
+                distance = l2::rdf(&block, 0x18);
             }
         } else {
-            let mut from_weapon = false;
-            if o229 != 0 {
+            let vehicle = if o229 != 0 {
                 let definition = definition_tag(cx, unit);
-                let block = x::ai::character_vehicle_properties_get(cx, actor, definition).await;
-                if block != 0 {
-                    distance = mem_f32(cx, block.wrapping_add(0x18));
-                    from_weapon = true;
-                }
-            }
-            if !from_weapon {
+                x::ai::character_vehicle_properties_get(cx, actor, definition)
+            } else {
+                None
+            };
+            if let Some(block) = vehicle {
+                distance = l2::rdf(&block, 0x18);
+            } else {
                 let block = character_definition_movement_properties_get(cx, character);
                 if block != 0 {
                     distance = mem_f32(cx, block.wrapping_add(8));
@@ -988,8 +987,8 @@ mod tests {
         mem: HashMap<u32, u8>,
         /// The addresses `read_mem` was asked for, in order.
         reads: Vec<u32>,
-        /// Address, `eax`, `ecx`, stack 0 and 1 of each callout, and the first word of its first block.
-        calls: Vec<(u32, u32, u32, [u32; 2], u32)>,
+        /// Address, `eax`, `ecx`, stack 0 and 1, the first word of the first block and `esi`.
+        calls: Vec<(u32, u32, u32, [u32; 2], u32, u32)>,
         ret: Ret,
     }
 
@@ -1023,6 +1022,7 @@ mod tests {
                 args.ecx(),
                 [args.stack(0), args.stack(1)],
                 first,
+                args.esi(),
             ));
             let ret = self.ret;
             Box::pin(async move { ret })
@@ -1203,9 +1203,10 @@ mod tests {
             a.set_o7(1);
             a.set_other(3);
         });
-        run(actor_set_team(&mut cx!(w), swarm, 2));
+        run(actor_set_team(&mut cx!(w), swarm, -2));
         assert_eq!(w.guest.addresses(), vec![0x290bf0]);
         assert_eq!(w.guest.calls[0].1, 3);
+        assert_eq!(w.guest.calls[0].5 as i16, -2);
     }
 
     #[test]
@@ -1608,12 +1609,12 @@ mod tests {
         let mut w = World::new();
         let biped = w.object(0);
         w.set_u32(biped, 0x12c, 0x1234);
-        assert_eq!(f1e3480(&mut cx!(w), biped.raw()), 0x1234);
+        assert_eq!(actor_index_from_object(&mut cx!(w), biped.raw()), 0x1234);
         let vehicle = w.object(1);
         w.set_u32(vehicle, 0x12c, 0x55);
-        assert_eq!(f1e3480(&mut cx!(w), vehicle.raw()), 0x55);
+        assert_eq!(actor_index_from_object(&mut cx!(w), vehicle.raw()), 0x55);
         let scenery = w.object(5);
-        assert_eq!(f1e3480(&mut cx!(w), scenery.raw()), NONE);
+        assert_eq!(actor_index_from_object(&mut cx!(w), scenery.raw()), NONE);
         // A kind 12 object with `+0x134` zero names the element its word `+0x13a` points at.
         let swarm = w.object(12);
         w.objects
@@ -1621,9 +1622,9 @@ mod tests {
             .expect("live")
             .set_field(Off::<u16>::new(0x13a), 0x100);
         w.set_u32(swarm, 0x104, 0x77);
-        assert_eq!(f1e3480(&mut cx!(w), swarm.raw()), 0x77);
+        assert_eq!(actor_index_from_object(&mut cx!(w), swarm.raw()), 0x77);
         w.set_u32(swarm, 0x134, 1);
-        assert_eq!(f1e3480(&mut cx!(w), swarm.raw()), NONE);
+        assert_eq!(actor_index_from_object(&mut cx!(w), swarm.raw()), NONE);
     }
 
     #[test]
@@ -1646,14 +1647,49 @@ mod tests {
         assert_eq!(run(actor_destination_tolerance(&mut cx!(w), a)), 0.9);
         w.guest.put_f32(0x8000 + 8, -1.0);
         assert_eq!(run(actor_destination_tolerance(&mut cx!(w), a)), 0.3f32);
-        // A target whose weapon has no element: the default 0.5.
-        let target = w.object(0);
-        w.set_actor(a, |a| a.set_o26c(target.raw()));
+    }
+
+    #[test]
+    fn vehicle_tolerance_uses_the_target_before_the_unit_and_only_falls_back_on_a_miss() {
+        use crate::tags_l2::{CharImage, RawBlock};
+        let mut w = World::new();
+        w.tag_index();
+        w.guest.put(0x3000 + 0x5c, 1);
+        w.guest.put(0x3000 + 0x60, 0x8000);
+        w.guest.put_f32(0x8000 + 8, 0.9);
+        let a = w.actor();
+        let target = w.object(1);
+        let unit = w.object(1);
+        w.set_u32(target, 0, tag(3));
+        w.set_u32(unit, 0, tag(2));
+        w.set_actor(a, |a| {
+            a.set_character(tag(1));
+            a.set_o26c(target.raw());
+            a.set_unit(unit.raw());
+            a.set_o229(1);
+        });
+        let mut data = vec![0; 3 * 0xb4];
+        l2::wr32(&mut data, 4, tag(2));
+        l2::wrf(&mut data, 0x18, 0.75);
+        l2::wr32(&mut data, 0xb4 + 4, tag(1));
+        l2::wrf(&mut data, 0xb4 + 0x18, 1.25);
+        l2::wr32(&mut data, 2 * 0xb4 + 4, tag(4)); // Present with a zero tolerance.
+        let vehicles = RawBlock { count: 3, stride: 0xb4, data };
+        w.tags.l2 = std::mem::take(&mut w.tags.l2).with_char(tag(1), CharImage {
+            parent: NONE,
+            blocks: [(0xe4, vehicles)].into(),
+        });
         assert_eq!(run(actor_destination_tolerance(&mut cx!(w), a)), 0.5);
-        assert_eq!(
-            w.guest.calls.last().map(|c| (c.0, c.2)),
-            Some((0x1e5450, a.raw()))
-        );
+        w.set_u32(target, 0, tag(1));
+        assert_eq!(run(actor_destination_tolerance(&mut cx!(w), a)), 1.25);
+        w.set_actor(a, |a| a.set_o26c(NONE));
+        assert_eq!(run(actor_destination_tolerance(&mut cx!(w), a)), 0.75);
+        w.set_u32(unit, 0, tag(4));
+        assert_eq!(run(actor_destination_tolerance(&mut cx!(w), a)), 0.3);
+        assert!(w.guest.reads.is_empty());
+        w.set_u32(unit, 0, tag(3));
+        assert_eq!(run(actor_destination_tolerance(&mut cx!(w), a)), 0.9);
+        assert!(w.guest.calls.is_empty());
     }
 
     #[test]

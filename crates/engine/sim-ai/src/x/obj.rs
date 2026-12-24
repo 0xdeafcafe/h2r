@@ -17,13 +17,17 @@ pub async fn object_delete(cx: &mut AiCx<'_>, object: Handle) {
 }
 
 /// `b9fc0` (`eax` an object, `esi` and `edi` pointers to three floats each, null to skip, written):
-/// the object's forward and up vectors.
-pub async fn object_get_orientation(cx: &mut AiCx<'_>, object: impl Word, forward: Option<&mut [f32; 3]>, up: Option<&mut [f32; 3]>) {
+/// the object's forward and up vectors. Use the guest only for data outside the table.
+pub async fn object_get_orientation(cx: &mut AiCx<'_>, object: impl Word, mut forward: Option<&mut [f32; 3]>, mut up: Option<&mut [f32; 3]>) {
+    let object = object.word();
+    if origin::object_basis(cx.objects, object, forward.as_deref_mut(), up.as_deref_mut()).is_some() {
+        return;
+    }
     let mut mem = [
         forward.as_deref().and_then(|v| vec3(Slot::Reg(Reg::Esi), *v)),
         up.as_deref().and_then(|v| vec3(Slot::Reg(Reg::Edi), *v)),
     ];
-    call_mem(cx, 0xb9fc0, &[(Reg::Eax, object.word())], &[], &mut mem).await;
+    call_mem(cx, 0xb9fc0, &[(Reg::Eax, object)], &[], &mut mem).await;
     if let (Some(v), Some(m)) = (forward, mem[0].as_ref()) {
         *v = m.to_floats::<3>();
     }
@@ -46,6 +50,9 @@ pub async fn object_get_origin(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3]
 
 /// `baf80` (`ecx` an object): the object's outermost parent.
 pub async fn object_get_ultimate_parent(cx: &mut AiCx<'_>, object: Handle) -> u32 {
+    if let Some(parent) = origin::object_ultimate_parent(cx.objects, object.raw()) {
+        return parent;
+    }
     call(cx, 0xbaf80, &[(Reg::Ecx, object.raw())], &[]).await.eax
 }
 

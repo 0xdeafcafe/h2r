@@ -453,6 +453,23 @@ fn a_point_in_the_world_is_itself_and_a_carried_one_is_carried() {
 // The distances.
 
 #[test]
+fn scenario_point_distance_uses_the_low_half_and_the_frames_sum_order() {
+    let mut w = World::new();
+    w.carried(0, 0);
+    let a = [0, 0, 0, 0x1234_0000];
+    let b = [4096f32.to_bits(), 1f32.to_bits(), 1f32.to_bits(), 0xabcd_0000];
+    let same = with_cx!(w, cx, x::game::ai_distance_squared3d(&mut cx, a, b).await);
+    assert_eq!(same.to_bits(), 16_777_216f32.to_bits());
+    assert!(w.mock.calls.is_empty());
+
+    // Carry only a into the world. The same delta now sums Z, Y, X.
+    let world = [4196f32.to_bits(), 101f32.to_bits(), 101f32.to_bits(), 0xabcd_ffff];
+    let different = with_cx!(w, cx, x::game::ai_distance_squared3d(&mut cx, a, world).await);
+    assert_eq!(different.to_bits(), 16_777_218f32.to_bits());
+    assert_eq!(w.mock.calls.iter().map(|c| c.0).collect::<Vec<_>>(), [0x142570]);
+}
+
+#[test]
 fn distances_in_the_world() {
     let mut w = World::new();
     let (a, b) = (Located::world([0.0, 0.0, 0.0]), Located::world([3.0, 4.0, 12.0]));
@@ -598,6 +615,19 @@ fn with_no_element_the_references_are_freed_and_nothing_is_listed_into_them() {
     with_cx!(w, cx, ai_refresh_reference_frames(&mut cx).await);
     assert!((0..PathRefs::COUNT as i32).all(|e| w.ai.path_refs.object(e) == NONE));
     assert_eq!(w.mock.calls.len(), 1);
+}
+
+#[test]
+fn collision_reference_checks_the_full_sentinel_before_masking_the_item() {
+    let mut w = World::new();
+    w.level();
+    let object = w.mover().raw();
+    w.mock.framed = true;
+    assert_eq!(with_cx!(w, cx, x::coll::ai_reference_frame_get(&mut cx, NONE, object).await), 0xffff);
+    assert!(w.mock.calls.is_empty());
+    assert_eq!(with_cx!(w, cx, x::coll::ai_reference_frame_get(&mut cx, 0xffff_ff01, object).await), 5);
+    assert_eq!(w.mock.calls.len(), 1);
+    assert_eq!((w.mock.calls[0].0, w.mock.calls[0].1.stack(0)), (0x1efb40, object));
 }
 
 #[test]

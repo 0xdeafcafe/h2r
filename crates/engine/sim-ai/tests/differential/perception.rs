@@ -402,6 +402,11 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25ac00, "an actor without a unit", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0), compare: [Actors, Props, PropRefs, Tracks, Rng]),
         sim_ai::case!(0x25af70, "a reference that is not the target", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
         sim_ai::case!(0x25ccd0, "an object, no view", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_mem(Slot::Stack(0), &[0; 27]).with_stack(1, first_object()).with_stack(2, 0), compare: [Ret, Mem]),
+        sim_ai::case!(0x25ccd0, "clump refresh preserves both tail bytes", seed: |f| { seed::object(f, 6, 0); }, args: {
+            let mut words = [0; 27];
+            words[26] = 0x5ca7_0000;
+            Args::none().with_mem(Slot::Stack(0), &words).with_stack(1, first_object()).with_stack(2, u32::MAX)
+        }, compare: [Ret, Mem]),
         sim_ai::case!(0x267550, "an actor over the globals float", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
         sim_ai::case!(0x2675b0, "a reference whose prop has an actor", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
         sim_ai::case!(0x2675f0, "a unit with an occupant", seed: with_hold, args: Args::none().with_reg(Reg::Eax, first_object()), compare: [Ret]),

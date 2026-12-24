@@ -66,7 +66,7 @@ pub async fn actor_pathfinding_available(cx: &mut AiCx<'_>, actor: Handle) -> bo
 /// word `+0x44` and point `+0x48` are the actor's `+0x28c` and `+0x27c`. Without, the place of the block's
 /// object (`+0x3c`, else the given one) is made into them (`26bfa0`).
 pub async fn prop_find_pathfinding_location_internal(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
-    let owner = x::ai::f1e3480(cx, object).await;
+    let owner = crate::actor_helpers::actor_index_from_object(cx, object);
     if owner != NONE {
         let actor = Handle::from_raw(owner);
         x::ai::actor_find_pathfinding_location(cx, actor).await;
@@ -615,6 +615,46 @@ pub async fn dynamic_firing_set_new_automatic(cx: &mut AiCx<'_>, object: u32) ->
 mod tests {
     use super::*;
     use crate::l2::rd_vec;
+
+    #[test]
+    fn unit_and_swarm_observations_take_the_owners_cached_location_without_callouts() {
+        use crate::path::block_on;
+        use crate::path::test_guest::{cx, world};
+        use crate::records::Actor;
+        use sim_objects::ObjectRecord;
+
+        let mut w = world();
+        let owner = w.ai.actors.alloc(Actor::default()).unwrap();
+        let a = w.ai.actors.get_mut(owner).unwrap();
+        a.bytes[0x278] = 1;
+        let mut expected = [0xa5; l2::OBS_LEN];
+        wr32(&mut a.bytes, 0x28c, 0x1234_5678);
+        wr32(&mut expected, 0x44, 0x1234_5678);
+        for (i, word) in [1, 2, 3, 0x4567_ffff].into_iter().enumerate() {
+            wr32(&mut a.bytes, 0x27c + 4 * i, word);
+            wr32(&mut expected, 0x48 + 4 * i, word);
+        }
+        for kind in [0, 1, 12] {
+            let mut body = vec![0; 0x400];
+            body[0xaa] = kind;
+            if kind == 12 {
+                wr16(&mut body, 0x13a, 0x180);
+                wr32(&mut body, 0x184, owner.raw());
+            } else {
+                wr32(&mut body, 0x12c, owner.raw());
+            }
+            let object = w.objects.alloc(ObjectRecord { kind, body_size: 0x400, body, ..Default::default() }).unwrap();
+            assert_eq!(crate::actor_helpers::actor_index_from_object(&mut cx!(w), object.raw()), owner.raw());
+            let mut block = [0xa5; l2::OBS_LEN];
+            block_on(prop_find_pathfinding_location_internal(&mut cx!(w), &mut block, object.raw()));
+            assert_eq!(block, expected, "kind {kind}");
+            if kind == 12 {
+                wr32(&mut w.objects.get_mut(object).unwrap().body, 0x134, 1);
+                assert_eq!(crate::actor_helpers::actor_index_from_object(&mut cx!(w), object.raw()), NONE);
+            }
+        }
+        assert!(w.guest.calls.is_empty());
+    }
 
     #[test]
     fn the_ring_turns_forward_about_up() {

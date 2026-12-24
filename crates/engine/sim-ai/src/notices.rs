@@ -623,7 +623,7 @@ pub async fn ai_handle_damage(cx: &mut AiCx<'_>, object: u32, source: u32, kind:
     if have_carrier {
         let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
         let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
-        crate::x::ai::game_allegiance_provoke(cx, object_team, carrier_team).await;
+        crate::x::ai::game_allegiance_provoke(cx, carrier_team, object_team).await;
     }
 }
 

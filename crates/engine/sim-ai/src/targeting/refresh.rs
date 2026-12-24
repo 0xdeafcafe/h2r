@@ -813,8 +813,7 @@ async fn step(cx: &mut AiCx<'_>, actor: Handle, reference: u32, target: u32) {
             if let Some(t) = block {
                 if l2::tb(cx, t)[0x88] == 0 {
                     let mut limit = SLOW_LIMIT;
-                    let weapon = x::ai::actor_weapon_properties_get(cx, actor).await;
-                    if weapon != 0 && gf(cx, weapon.wrapping_add(0x1c)) > 0.0 {
+                    if x::ai::actor_weapon_properties_get(cx, actor).is_some_and(|weapon| weapon.f1c > 0.0) {
                         limit = FAST_LIMIT;
                     }
                     let dt = cx.tick.dt;

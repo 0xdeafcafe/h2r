@@ -38,7 +38,7 @@ const fn level(entry: u32, name: &'static str) -> Callee {
 /// A getter: it reads `reads` and writes no store (its result is a register or a scratch block), so
 /// the seam puts `reads` before it and reads nothing back after it. The AI calls these for every
 /// actor and every thing it notices: an object's position (`b9dd0`) and type (`badc0`), and an
-/// actor's character tag elements (`1e4f90`, `1e51a0`, `1e5240`, pointers into the tag data).
+/// actor's character tag lookup (`1e51a0`, a pointer into the tag data).
 const fn getter(entry: u32, name: &'static str, reads: StoreSet) -> Callee {
     Callee { entry, name, reads, writes: StoreSet::EMPTY }
 }
@@ -239,21 +239,7 @@ pub const TABLE: &[Callee] = &[
     callee(0x001c2130, "behaviour_1c2130"),
     callee(0x001c3770, "havok_object_rebuild"),
     callee(0x001caa40, "ai_get_center_of_mass"),
-    callee(0x001df950, "game_allegiance_provoke"),
-    callee(0x001e1150, "actor_set_team"),
-    callee(0x001e1250, "actor_detach_from_unit"),
-    callee(0x001e17d0, "actor_handle_deleted_object"),
-    callee(0x001e18f0, "actor_handle_weapon_trade"),
-    callee(0x001e1de0, "actor_in_combat"),
-    callee(0x001e2030, "actor_has_ranged_weapon"),
-    callee(0x001e2990, "actor_erase"),
-    callee(0x001e3480, "ai_1e3480"),
-    callee(0x001e3a00, "actor_input_sample_position"),
-    callee(0x001e4290, "actor_unit_control_boost"),
-    getter(0x001e4f90, "character_definition_charge_multi_properties_get", ACTOR),
     getter(0x001e51a0, "ai_1e51a0", ACTOR),
-    getter(0x001e5240, "actor_weapon_properties_get", ACTOR),
-    callee(0x001e5450, "character_vehicle_properties_get"),
     callee(0x001eb640, "ai_1eb640"),
     callee(0x001ec570, "ai_1ec570"),
     callee(0x001efb40, "collision_model_instance_new"),
@@ -308,10 +294,8 @@ pub const TABLE: &[Callee] = &[
     callee(0x0020fb30, "ai_dialogue_queue_update"),
     callee(0x0020fe20, "multi_deletion_remove_marked"),
     callee(0x0020ff50, "ai_dialogue_queue_handle_unit_death"),
-    callee(0x00210310, "coll_210310"),
     callee(0x00210420, "path_210420"),
     callee(0x00210770, "path_210770"),
-    callee(0x00210a30, "game_210a30"),
     callee(0x00210be0, "path_210be0"),
     callee(0x00211640, "ai_handle_creature_delete"),
     callee(0x002551f0, "behaviour_2551f0"),
@@ -325,10 +309,8 @@ pub const TABLE: &[Callee] = &[
     callee(0x0025c050, "actor_stimulus_vehicle_eviction"),
     callee(0x0025c170, "props_initialize"),
     callee(0x0025c3a0, "track_prop_ref"),
-    callee(0x0025ccd0, "prop_state_refresh"),
     callee(0x0025d770, "prop_ref_get_acknowledged_by_object_index"),
     callee(0x0025d810, "prop_ref_get_by_object_index"),
-    callee(0x00262890, "actor_firing_position_discarded"),
     callee(0x002628f0, "actor_set_current_firing_position"),
     callee(0x00262a30, "firing_position_get_owner"),
     callee(0x00262b40, "firing_position_ref_get_definition"),
@@ -362,7 +344,6 @@ pub const TABLE: &[Callee] = &[
     callee(0x0026ccb0, "path_26ccb0"),
     callee(0x0026d0e0, "sector_index_from_point"),
     callee(0x0026d100, "path_26d100"),
-    callee(0x0026d290, "sector_index_from_point_and_sector"),
     callee(0x0026e4b0, "behaviour_26e4b0"),
     callee(0x0026e600, "behaviour_26e600"),
     callee(0x0026e650, "behaviour_26e650"),
@@ -556,7 +537,7 @@ mod tests {
             let row = TABLE.iter().find(|c| c.entry == addr).expect("a row");
             assert!(row.reads.is_empty() && row.writes.is_empty(), "{} moves a store", row.name);
         }
-        for addr in [0xb9dd0, 0xbadc0, 0x1e4f90, 0x1e51a0, 0x1e5240] {
+        for addr in [0xb9dd0, 0xbadc0, 0x1697c0, 0x1e51a0] {
             let row = TABLE.iter().find(|c| c.entry == addr).expect("a row");
             assert!(row.writes.is_empty() && !row.reads.is_empty(), "{} is a getter", row.name);
         }

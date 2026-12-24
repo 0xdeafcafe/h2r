@@ -87,11 +87,6 @@ pub fn facing(a: [f32; 3], b: [f32; 3], scale: f32) -> u32 {
     }
 }
 
-/// A float of the guest block at `weapon + at` (a character weapon element `1e5240` found).
-fn weapon_f32(cx: &mut AiCx, weapon: u32, at: u32) -> f32 {
-    f32::from_bits(cx.mem_u32(weapon.wrapping_add(at)))
-}
-
 /// `265d30` (stack 0 an actor, stack 1 a prop reference; `AI_TARGET_SCORE`): how strongly the actor
 /// prefers the reference, a float in `xmm0`; 0 for a reference it ignores. The sum, in instruction
 /// order, of `a + b` and `c` as integers made floats, then `s24`, `f`, `s14` and `s28`:
@@ -152,11 +147,7 @@ pub async fn actor_compute_prop_target_weight(cx: &mut AiCx<'_>, actor: Handle, 
         let held = cx.actor(actor).o26c();
         s10 = if held == rd32(obs.bytes(cx.ai), 0x3c) { 10 } else { 0 };
     } else if !x::ai::actor_has_ranged_weapon(cx, actor).await {
-        let mut xmm1 = 0.0f32;
-        let p = x::ai::character_definition_charge_multi_properties_get(cx, actor).await;
-        if p != 0 {
-            xmm1 = weapon_f32(cx, p, 4);
-        }
+        let xmm1 = x::ai::character_definition_charge_multi_properties_get(cx, actor).map_or(0.0, |block| rdf(&block, 4));
         let held_ok = o24 == 3 && track.is_some() && tb8(cx, 0x88) != 0;
         if one > o28 && !held_ok {
             s10 = 10;
@@ -166,25 +157,25 @@ pub async fn actor_compute_prop_target_weight(cx: &mut AiCx<'_>, actor: Handle, 
             s10 = 10;
         }
     } else {
-        let weapon = x::ai::actor_weapon_properties_get(cx, actor).await;
+        let weapon = x::ai::actor_weapon_properties_get(cx, actor);
         let held_ok = o24 == 3 && track.is_some() && tb8(cx, 0x88) != 0;
         if one > o28 && !held_ok {
             s10 = 7;
-        } else if weapon != 0 {
-            let mut xmm1 = weapon_f32(cx, weapon, 0x18);
+        } else if let Some(weapon) = weapon {
+            let mut xmm1 = weapon.f18;
             if let Some(style) = orders::style_of(cx, actor) {
                 // `272ad0`: the byte `+0x31` less one when it is above zero, else the word `+0x24`.
                 let stance =
                     if (style.byte_31 as i8) > 0 { i16::from(style.byte_31 as i8) - 1 } else { style.word_24 as i16 };
                 if stance == 1 {
-                    xmm1 = weapon_f32(cx, weapon, 0x28);
+                    xmm1 = weapon.f28;
                 } else if stance == 2 {
-                    xmm1 = weapon_f32(cx, weapon, 0x30);
+                    xmm1 = weapon.f30;
                 }
             }
             if xmm1 > o28 {
                 s10 = 5;
-            } else if weapon_f32(cx, weapon, 0xc) > o28 {
+            } else if weapon.f0c > o28 {
                 s10 = 3;
             }
         }

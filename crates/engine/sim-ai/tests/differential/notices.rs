@@ -3,13 +3,41 @@
 //! retail's (`Ai::new`): two slots, the guest's block, so each case is one or two players.
 
 use super::seed;
-use sim_ai::case::{Case, Cmp, Fixture};
+use sim_ai::case::{Case, Cmp, Fixture, RAW_BASE};
 use sim_ai::entry::{Args, Reg, Slot};
 use sim_ai::records::Actor;
 
 const NONE: u32 = u32::MAX;
 /// The seat the seat cases name.
 const SEAT: u32 = 2;
+const SOURCE: u32 = 0xe26f_0000;
+
+/// Hurt team 1 (BX) by team 2 (DI). Only the reverse flag of (1, 2) is set.
+fn hurt_pair(f: &mut Fixture) {
+    f.ai.globals.set_enabled(1);
+    let source = seed::object(f, 0, 0);
+    assert_eq!(source.raw(), SOURCE);
+    for at in [0x12c, 0x248, 0x24c] {
+        seed::set_u32(f, source, at, NONE);
+    }
+    seed::set_i16(f, source, 0x138, 2);
+    let hurt = seed::object(f, 0, 0);
+    let actor = f.ai.actors.alloc(Actor::default()).unwrap();
+    seed::set_u32(f, hurt, 0x12c, actor.raw());
+    seed::set_i16(f, hurt, 0x138, 1);
+
+    let mut table = vec![0; 0xe4];
+    table[0] = 1;
+    let row = &mut table[4..0x18];
+    row[0] = 1;
+    row[2] = 2;
+    row[6..8].copy_from_slice(&0x80abu16.to_le_bytes());
+    row[8] = 1;
+    row[0xc] = 3;
+    row[0xe..0x10].copy_from_slice(&0x1234u16.to_le_bytes());
+    f.raw.push((0x004f_55ec, RAW_BASE.to_le_bytes().to_vec()));
+    f.raw.push((RAW_BASE, table));
+}
 
 /// A store with an actor and set globals, so the reset has something to clear.
 fn dirty(f: &mut Fixture) {
@@ -115,6 +143,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1c8180, "find the second player's slot", seed: two_players, args: Args::none().with_reg(Reg::Ebx, 0x8000_0002), compare: [Ret]),
         sim_ai::case!(0x1c8180, "a player with no slot: 0", seed: two_players, args: Args::none().with_reg(Reg::Ebx, 0x8000_0003), compare: [Ret]),
         sim_ai::case!(0x1c9c80, "hurt notice, AI off", seed: |_| {}, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edx, 0).with_stack(0, 3).with_stack(1, 0.5f32.to_bits()).with_stack(2, 0).with_stack(3, 0), compare: [Props, PropRefs, Tracks, PlayerSlots, Objects]),
+        sim_ai::case!(0x1c9c80, "hurt notice restarts the carrier-to-victim timer", seed: hurt_pair, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Edx, SOURCE).with_stack(0, 1).with_stack(1, 0.5f32.to_bits()).with_stack(2, 0).with_stack(3, 0), compare: [Raw, Actors, Props, PropRefs, Tracks, PlayerSlots, Objects]),
         // No prop references: the walk of `1ca2d0` ends at once, with none (the holder's handle).
         sim_ai::case!(0x1ca2d0, "no prop references, flag clear", seed: dirty, args: Args::none().with_stack(0, 0), compare: [Ret]),
         sim_ai::case!(0x1ca2d0, "no prop references, flag set", seed: dirty, args: Args::none().with_stack(0, 1), compare: [Ret]),

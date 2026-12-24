@@ -938,19 +938,14 @@ async fn change_kind(cx: &mut AiCx<'_>, prop: u32, kind: i16) {
             };
             l2::prop_mut(cx.ai, prop).bytes[0x58..0x58 + 0x6c].copy_from_slice(&src);
         } else {
-            let (object, mut block) = {
-                let p = l2::prop(cx.ai, prop);
-                let mut b = [0u32; 27];
-                for (i, w) in b.iter_mut().enumerate() {
-                    *w = l2::rd32(&p.bytes, 0x58 + i * 4);
-                }
-                (p.object(), b)
-            };
-            x::ai::prop_state_refresh(cx, &mut block, object).await;
-            let p = l2::prop_mut(cx.ai, prop);
-            for (i, w) in block.iter().enumerate() {
-                l2::wr32(&mut p.bytes, 0x58 + i * 4, *w);
-            }
+            // 269d02 refreshes only the observation. The 27-word copy at
+            // 269cf2 above also covers the prop's last two bytes.
+            let object = l2::prop(cx.ai, prop).object();
+            let dst = Obs::Prop(prop);
+            let mut block = [0u8; l2::OBS_LEN];
+            block.copy_from_slice(dst.bytes(cx.ai));
+            perception::prop_state_refresh(cx, None, &mut block, object, -1).await;
+            dst.bytes_mut(cx.ai).copy_from_slice(&block);
         }
     }
     l2::prop_mut(cx.ai, prop).set_o2(kind);

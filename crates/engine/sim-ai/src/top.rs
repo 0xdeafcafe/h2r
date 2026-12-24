@@ -932,7 +932,8 @@ mod tests {
             f.tags = t;
         }
         let players = PlayersState::default();
-        let game = GameState::default();
+        let mut game = GameState::default();
+        game.inputs.engine = Some(sim_game::engine::Env { mode: f.engine_mode, ..Default::default() });
         let nav = Nav::default();
         let mut host = Recorder::default();
         let out = {
@@ -1056,24 +1057,95 @@ mod tests {
         assert_eq!(full.cursor, 0);
     }
 
+    fn retired_actor(f: &mut Fixture, unit: u32) -> Handle {
+        let h = actor(f, 0, 3);
+        let a = f.ai.actors.get_mut(h).unwrap();
+        a.set_unit(unit);
+        a.set_other(NONE);
+        a.set_character(NONE);
+        a.set_clump(NONE);
+        a.set_oa(1);
+        a.set_stack_top(-1);
+        a.set_joint_refs([0xff; 0x30]);
+        a.set_prop_refs(NONE);
+        a.set_o3f4(NONE);
+        a.bytes[0x418..0x41c].copy_from_slice(&NONE.to_le_bytes());
+        h
+    }
+
     #[test]
     fn the_sweep_lets_go_one_element_per_step() {
         let (r, calls, _) = with_cx(
-            on,
+            |f| {
+                on(f);
+                retired_actor(f, NONE);
+                retired_actor(f, NONE);
+            },
             None,
             |cx| {
-                let mut list = TidyList {
-                    cursor: 0,
-                    items: vec![TidyItem { kind: 1, handle: 0x10000, key: 3 }, TidyItem { kind: 1, handle: 0x10001, key: 2 }],
-                };
+                let first = cx.ai.actors.handle_at(0).unwrap();
+                let second = cx.ai.actors.handle_at(1).unwrap();
+                let mut list = TidyList { cursor: 0, items: vec![
+                    TidyItem { kind: 1, handle: first.raw(), key: 3 },
+                    TidyItem { kind: 1, handle: second.raw(), key: 2 },
+                ] };
                 let a = drive(ai_release_inactive_squads(cx, &mut list));
+                assert!(cx.ai.actors.get(first).is_none() && cx.ai.actors.get(second).is_some());
                 let b = drive(ai_release_inactive_squads(cx, &mut list));
+                assert_eq!(cx.ai.actors.len(), 0);
                 let c = drive(ai_release_inactive_squads(cx, &mut list));
                 (a, b, c, list.cursor)
             },
         );
         assert_eq!(r, ((1, true), (1, false), (0, false), 2));
-        assert_eq!(calls, vec![0x1e2990, 0x1e2990]);
+        assert_eq!(calls, [0x258600, 0x203fb0, 0x258600, 0x203fb0]);
+    }
+
+    #[test]
+    fn erase_uses_only_the_low_byte_after_releasing_the_actor() {
+        for (flag, deletes) in [(0x100, &[0xb8540u32][..]), (0x101, &[0xb83b0, 0xb8460][..])] {
+            let (_, calls, f) = with_cx(
+                |f| {
+                    on(f);
+                    let mut body = vec![0; 0x400];
+                    body[0x212..0x214].fill(0xff);
+                    let unit = f.objects.alloc(sim_objects::ObjectRecord { body, body_size: 0x400, ..Default::default() }).unwrap();
+                    let h = retired_actor(f, unit.raw());
+                    f.objects.get_mut(unit).unwrap().set_field(foreign::BODY_12C_WORD, h.raw());
+                },
+                None,
+                |cx| drive(ai_erase(cx, NONE, flag)),
+            );
+            assert_eq!(f.ai.actors.len(), 0);
+            assert_eq!(f.objects.at_slot_of(0).unwrap().1.field(foreign::BODY_12C_WORD), NONE);
+            assert_eq!(calls, [&[0x258600, 0x203fb0, 0xcbf60][..], deletes].concat());
+        }
+    }
+
+    #[test]
+    fn a_deleted_weapon_clears_the_actors_matching_reference_without_a_callout() {
+        let (_, calls, f) = with_cx(
+            |f| {
+                on(f);
+                let mut body = vec![0; 0x400];
+                body[0xaa] = 2;
+                let weapon = f.objects.alloc(sim_objects::ObjectRecord { body, body_size: 0x400, kind: 2, ..Default::default() }).unwrap();
+                let h = retired_actor(f, NONE);
+                let a = f.ai.actors.get_mut(h).unwrap();
+                a.set_command_script(NONE);
+                a.set_o26c(weapon.raw());
+                a.set_o266(1);
+                a.set_o274(42);
+            },
+            None,
+            |cx| {
+                let weapon = cx.objects.handle_at(0).unwrap();
+                drive(ai_handle_deleted_object(cx, weapon.raw()));
+            },
+        );
+        let a = f.ai.actors.get(f.ai.actors.handle_at(0).unwrap()).unwrap();
+        assert_eq!((a.o26c(), a.o266(), a.o274()), (NONE, 0, 42));
+        assert!(calls.is_empty());
     }
 
     #[test]

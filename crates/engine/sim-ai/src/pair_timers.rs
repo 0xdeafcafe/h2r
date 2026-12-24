@@ -2,16 +2,16 @@
 //! `1df640` to `1df950` that read and edit it. A timer holds a pair of teams, and the table's two
 //! 16 x 16 bit matrices say which pairs are at war and which have made peace.
 //!
-//! The table is the game store's, which the AI reads and does not hold, so each port takes the
-//! store's `State` and the engine mode (`[0x4e6948]+8`, `AiCx::engine_mode`) and not the
-//! `AiCx`. A fire the retail function makes ends in the AI's notice `1c9830`; the port returns the notice's
+//! The game store owns the table. The AI's game view is read-only, so the damage notice uses
+//! `provoke_live` to restart a timer in guest memory. A fire the retail function makes
+//! ends in the AI's notice `1c9830`; the port returns the notice's
 //! arguments ([`AiNotice`]) in call order for the caller to hand to the AI. `1df9c0` and `1dfaa0` are
 //! `State::fire` and its bit marker in `sim-game`.
 //!
 //! The retail table keeps the memory of a timer it removed or never used; `State` keeps only the live ones, so a
 //! timer added into a slot starts with the stamp `0` and not the stale one.
 
-use sim_game::timers::{Notice, State, Timer};
+use sim_game::timers::{MAX_TIMERS, Notice, State, Timer};
 
 use crate::entry::Port;
 use crate::fp;
@@ -60,13 +60,9 @@ fn find(state: &State, a: i16, b: i16) -> Option<usize> {
     state.timers.iter().position(|t| (t.a == a && t.b == b) || (t.b == a && t.a == b))
 }
 
-/// The timer a pair is in whose flag for that way round is set: `+9` for (`a`, `b`), `+8` for (`b`, `a`). The
-/// first match in table order, as `1df820` and `1df950` take it.
-fn find_flagged(state: &State, a: i16, b: i16) -> Option<usize> {
-    state
-        .timers
-        .iter()
-        .position(|t| (t.a == a && t.b == b && t.ab != 0) || (t.b == a && t.a == b && t.ba != 0))
+/// The flag for this direction is `+9` for (`a`, `b`) and `+8` for (`b`, `a`).
+fn flagged(t: &Timer, a: i16, b: i16) -> bool {
+    (t.a == a && t.b == b && t.ab != 0) || (t.b == a && t.a == b && t.ba != 0)
 }
 
 /// `1df640` (`cx` a team, `dx` another): whether the pair is at war: its bit is set in the first matrix
@@ -149,9 +145,7 @@ pub fn game_allegiance_incident(state: &mut State, mode: u32, now: u32, rate: i1
     let grace = x.fist32(fp::ld(&x, f32::from(rate) * GRACE_SECONDS));
     let mut from = 0;
     let i = loop {
-        let Some(at) = state.timers[from..].iter().position(|t| {
-            (t.a == a && t.b == b && t.ab != 0) || (t.b == a && t.a == b && t.ba != 0)
-        }) else {
+        let Some(at) = state.timers[from..].iter().position(|t| flagged(t, a, b)) else {
             return (false, Vec::new());
         };
         let at = from + at;
@@ -184,16 +178,53 @@ pub fn game_allegiance_incident(state: &mut State, mode: u32, now: u32, rate: i1
     (true, notices)
 }
 
+/// Stop at the first flagged row even when it cannot restart. The key is a store index
+/// or a guest address. Outside campaign the table need not exist.
+fn restart<K, I: Iterator<Item = (K, Timer)>>(mode: u32, a: i16, b: i16, rows: impl FnOnce() -> I) -> Option<(K, u16)> {
+    if mode != CAMPAIGN {
+        return None;
+    }
+    let (key, t) = rows().find(|(_, t)| flagged(t, a, b))?;
+    ((t.repeats as i16) > 0 && t.period != u16::MAX).then_some((key, t.period))
+}
+
 /// `1df950` (`di` a team, `bx` another): the first timer of the pair flagged for the way round, when its repeats are above
 /// zero and its period is not none, starts its ticks left over from the period. Only in mode 1.
 pub fn game_allegiance_provoke(state: &mut State, mode: u32, a: i16, b: i16) {
-    if mode != CAMPAIGN {
-        return;
+    if let Some((i, period)) = restart(mode, a, b, || state.timers.iter().copied().enumerate()) {
+        state.timers[i].left = period;
     }
-    let Some(i) = find_flagged(state, a, b) else { return };
-    let t = &mut state.timers[i];
-    if (t.repeats as i16) > 0 && t.period != u16::MAX {
-        t.left = t.period;
+}
+
+/// `1c9c80` can call out before provoking the pair. Read the live rows after those
+/// calls and store just the word `1df9b2` writes, leaving every other edit intact.
+pub(crate) fn provoke_live(cx: &mut crate::AiCx<'_>, a: i16, b: i16) {
+    let mode = cx.engine_mode();
+    let mem = &mut *cx;
+    let update = restart(mode, a, b, move || {
+        let table = mem.mem_u32(0x004f_55ec);
+        let n = mem.mem_i16(table).max(0) as usize;
+        // Same layout bound as game_seam::timers::read. The matrices begin at +0xa4.
+        assert!(n <= MAX_TIMERS, "state_4f55ec: {n} timers run into the pair tables at S+0xa4");
+        (0..n).map(move |i| {
+            let at = table.wrapping_add(4 + 0x14 * i as u32);
+            let mut row = [0; 14];
+            mem.mem_read(at, &mut row);
+            let word = |off: usize| u16::from_le_bytes([row[off], row[off + 1]]);
+            let timer = Timer {
+                a: word(0) as i16,
+                b: word(2) as i16,
+                period: word(6),
+                ba: row[8],
+                ab: row[9],
+                repeats: word(0xc),
+                ..Timer::default()
+            };
+            (at, timer)
+        })
+    });
+    if let Some((at, period)) = update {
+        cx.mem_write(at.wrapping_add(0xe), &period.to_le_bytes());
     }
 }
 

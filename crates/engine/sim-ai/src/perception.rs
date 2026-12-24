@@ -853,8 +853,12 @@ pub fn f25d740(cx: &AiCx, reference: u32) -> Option<u32> {
 /// state 1 or above whose object it is, or whose prop's flag `+0x22` is set and whose prop's actor is
 /// the actor of the object (`1e3480`); none (all ones) when there is none.
 pub async fn prop_ref_get_acknowledged_by_object_index(cx: &mut AiCx<'_>, actor: Handle, object: u32) -> u32 {
-    let owner = x::ai::f1e3480(cx, object).await;
     let mut r = cx.actor(actor).prop_refs();
+    // An empty list needs no owner lookup. The object can be NONE in this case.
+    if r == NONE {
+        return NONE;
+    }
+    let owner = crate::actor_helpers::actor_index_from_object(cx, object);
     while r != NONE {
         let (prop, o24, next, robject) = {
             let rr = l2::prop_ref(cx.ai, r);
@@ -1658,7 +1662,7 @@ pub async fn prop_ref_get_by_object_index(cx: &mut AiCx<'_>, object: u32, actor:
     if object == NONE {
         return NONE;
     }
-    let owner = x::ai::f1e3480(cx, object).await;
+    let owner = crate::actor_helpers::actor_index_from_object(cx, object);
     if owner == actor.raw() {
         return NONE;
     }
@@ -1855,6 +1859,99 @@ fn medusa_strikes(cx: &AiCx, actor: Handle, reference: u32) -> bool {
 
 #[cfg(test)]
 mod medusa_tests;
+
+#[cfg(test)]
+mod native_actor_tests {
+    use super::*;
+    use crate::path::block_on;
+    use crate::path::test_guest::{cx, world};
+    use crate::records::{Actor, CommandScript};
+    use sim_objects::ObjectRecord;
+
+    #[test]
+    fn combat_reads_the_tick_window_and_behaviour_stack_without_callouts() {
+        let mut w = world();
+        let actor = w.ai.actors.alloc(Actor::default()).unwrap();
+        let a = w.ai.actors.get_mut(actor).unwrap();
+        a.set_active(1);
+        a.set_o328(3);
+        a.set_o306(600); // Exactly 20 seconds at 30 Hz.
+        a.set_stack_top(1);
+        assert!(block_on(x::ai::actor_in_combat(&mut cx!(w), actor)));
+        w.ai.actors.get_mut(actor).unwrap().set_o306(601);
+        assert!(!block_on(x::ai::actor_in_combat(&mut cx!(w), actor)));
+        let a = w.ai.actors.get_mut(actor).unwrap();
+        a.set_o306(0);
+        wr16(a.layer_mut(1), 0, 0x38);
+        assert!(!block_on(x::ai::actor_in_combat(&mut cx!(w), actor)));
+        assert!(w.guest.calls.is_empty());
+    }
+
+    #[test]
+    fn ranged_weapon_reads_the_held_slot_tag_and_unit_flags_without_callouts() {
+        let mut w = world();
+        let mut weapon = ObjectRecord { kind: 2, body_size: 0x200, body: vec![0; 0x200], ..Default::default() };
+        wr32(&mut weapon.body, 0, 0xabcd_0003);
+        let weapon = w.objects.alloc(weapon).unwrap();
+        let mut unit = ObjectRecord { body_size: 0x400, body: vec![0; 0x400], ..Default::default() };
+        unit.body[0x212] = 2;
+        wr32(&mut unit.body, 0x218 + 4 * 2, weapon.raw());
+        let unit = w.objects.alloc(unit).unwrap();
+        let actor = w.ai.actors.alloc(Actor::default()).unwrap();
+        w.ai.actors.get_mut(actor).unwrap().set_unit(unit.raw());
+        w.guest.put(0x4e3b44, 0x1000);
+        w.guest.put(0x1000 + 16 * 3 + 8, 0x2000);
+        for (weapon_flags, unit_flags, expected) in [(2, 1, true), (3, 1, false), (2, 3, false)] {
+            w.guest.put(0x2000 + 0x12f, weapon_flags);
+            w.objects.get_mut(unit).unwrap().body[0x19] = unit_flags;
+            assert_eq!(block_on(x::ai::actor_has_ranged_weapon(&mut cx!(w), actor)), expected);
+        }
+        w.objects.get_mut(unit).unwrap().body[0x19] = 0;
+        w.objects.get_mut(unit).unwrap().body[0x212] = 0xff;
+        assert!(!block_on(x::ai::actor_has_ranged_weapon(&mut cx!(w), actor)));
+        assert!(w.guest.calls.is_empty());
+    }
+
+    #[test]
+    fn a_script_sets_boost_and_the_control_clears_only_its_bit_without_callouts() {
+        let mut w = world();
+        let mut script = CommandScript::default();
+        script.bytes[0x74] = 1;
+        wr32(&mut script.bytes, 0xb0, NONE);
+        let script = w.ai.command_scripts.alloc(script).unwrap();
+        let actor = w.ai.actors.alloc(Actor::default()).unwrap();
+        let a = w.ai.actors.get_mut(actor).unwrap();
+        a.set_command_script(script.raw());
+        a.set_o26c(NONE);
+        a.set_o810(0x8000_0002);
+        block_on(cs_apply_persistent_state(&mut cx!(w), actor));
+        assert_eq!(w.ai.actors.get(actor).unwrap().o810(), 0x8000_0802);
+        block_on(x::ai::actor_unit_control_boost(&mut cx!(w), actor, false));
+        assert_eq!(w.ai.actors.get(actor).unwrap().o810(), 0x8000_0002);
+        assert!(w.guest.calls.is_empty());
+    }
+
+    #[test]
+    fn recent_positions_retire_only_matching_candidates_without_callouts() {
+        let mut w = world();
+        let actor = w.ai.actors.alloc(Actor::default()).unwrap();
+        let a = w.ai.actors.get_mut(actor).unwrap();
+        for (i, key) in [0x10001, NONE, 0x20001, 0x30001].into_iter().enumerate() {
+            wr32(&mut a.bytes, 0x402 + 6 * i, key);
+        }
+        let entries = 0x2000;
+        for (i, key) in [0x30001, NONE, 0x40001].into_iter().enumerate() {
+            let at = entries + 0x78 * i as u32;
+            w.guest.put(at + 4, key);
+            w.guest.put(at + 0x4c, 0xabcd_0001);
+        }
+        block_on(pre_evaluator_global(&mut cx!(w), actor, 0x1000, 3, entries));
+        assert_eq!(w.guest.word(entries + 0x4c), 0xabcd_0100);
+        assert_eq!(w.guest.word(entries + 0x78 + 0x4c), 0xabcd_0001);
+        assert_eq!(w.guest.word(entries + 2 * 0x78 + 0x4c), 0xabcd_0001);
+        assert!(w.guest.calls.is_empty());
+    }
+}
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `dx` a level): a reference below state 1 is first
 /// noticed (`25c230`) and the result is its track, none when it has none; any other is given a track

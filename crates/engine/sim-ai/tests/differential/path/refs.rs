@@ -12,6 +12,40 @@ use sim_ai::records::{PathRefs, Vocalisation};
 
 use crate::seed::{self, NONE};
 
+/// These helpers run under AI callers in the game. Exercise the same wrappers directly here.
+pub fn path_entries(addr: u32) -> Option<sim_ai::entry::Entry> {
+    use sim_ai::entry::{Entry, Ret, RetKind, Sig};
+    use sim_ai::x;
+
+    fn words<const N: usize>(cx: &mut sim_ai::AiCx<'_>, at: u32) -> [u32; N] {
+        std::array::from_fn(|i| cx.mem_u32(at.wrapping_add(4 * i as u32)))
+    }
+
+    Some(match addr {
+        // 2103c7 writes AX only. The oracle compares the low 16 bits for this address.
+        0x210310 => Entry::new(addr, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Eax), |cx, args| {
+            Box::pin(async move {
+                Ret::eax(u32::from(x::coll::ai_reference_frame_get(cx, args.eax(), args.ecx()).await))
+            })
+        }),
+        0x210a30 => Entry::new(addr, Sig::new(&[Reg::Eax, Reg::Edi], 0, RetKind::Float), |cx, args| {
+            Box::pin(async move {
+                let a = words(cx, args.eax());
+                let b = words(cx, args.edi());
+                Ret::float(x::game::ai_distance_squared3d(cx, a, b).await)
+            })
+        }),
+        0x26d290 => Entry::new(addr, Sig::new(&[Reg::Ecx, Reg::Edx, Reg::Edi, Reg::Ebx], 0, RetKind::Al), |cx, args| {
+            Box::pin(async move {
+                // ECX points to XYZ. Only the trace needs Z, and no path reads a fourth word.
+                let [x, y, z] = words::<3>(cx, args.ecx());
+                Ret::al(x::ai::sector_index_from_point_and_sector(cx, [x, y, z, 0], args.edx(), args.edi(), args.ebx()).await)
+            })
+        }),
+        _ => return None,
+    })
+}
+
 /// The pathfinding element, its arrays and the structure bsp that points at it.
 const ELEMENT: u32 = RAW_BASE;
 const SECTORS: u32 = RAW_BASE + 0x100;
@@ -274,6 +308,31 @@ fn a_mover(f: &mut Fixture) {
     mover(f);
 }
 
+/// The mover names tag 0. Give the lifted collision instance builder (1efb40)
+/// an object definition, model and collision model in slots 0, 1 and 2.
+fn mover_model(f: &mut Fixture, collision: u32) {
+    a_mover(f);
+    let table = RAW_BASE + 0x700;
+    let mut entries = Block::new(table, 0x30);
+    for (slot, offset) in [(0, 0x800), (1, 0x900), (2, 0xa00)] {
+        let at = RAW_BASE + offset;
+        entries.u32(0x10 * slot + 8, at);
+        let mut data = Block::new(at, 0x40);
+        match slot {
+            0 => data.u32(0x38, 1),
+            1 => data.u32(0x0c, collision),
+            _ => {}
+        }
+        data.put(f);
+    }
+    entries.put(f);
+    f.raw.push((0x004e_3b44, table.to_le_bytes().to_vec()));
+}
+
+fn framed_mover(f: &mut Fixture) {
+    mover_model(f, 2);
+}
+
 /// A kind 6 object whose area is past the element's one.
 fn area_past(f: &mut Fixture) {
     in_level(f);
@@ -362,7 +421,10 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x210310, "an object that is not a mover", seed: not_a_mover, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, obj), compare: [Ret]),
         sim_ai::case!(0x210310, "an item number of all ones", seed: a_mover, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Ecx, obj), compare: [Ret]),
         sim_ai::case!(0x210310, "an area past the element's", seed: area_past, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, obj), compare: [Ret]),
-        sim_ai::case!(0x210310, "a mover: the item's reference, or none when 1efb40 has no frame", seed: a_mover, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, obj), compare: [Ret]),
+        sim_ai::case!(0x210310, "a mover whose model has no collision frame", seed: |f| mover_model(f, NONE), args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, obj), compare: [Ret, Raw, Objects]),
+        sim_ai::case!(0x210310, "a mover with a collision model names reference 5", seed: framed_mover, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, obj), compare: [Ret, Raw, Objects]),
+        sim_ai::case!(0x210310, "only the low byte selects the item after the sentinel check", seed: framed_mover, args: Args::none().with_reg(Reg::Eax, 0xffff_ff01).with_reg(Reg::Ecx, obj), compare: [Ret, Raw, Objects]),
+        sim_ai::case!(0x210310, "an item past the last reference", seed: framed_mover, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, obj), compare: [Ret, Raw, Objects]),
         sim_ai::case!(0x2103d0, "a mover is let go of by every reference", seed: held, args: Args::none().with_reg(Reg::Edx, obj), compare: [PathRefs]),
         sim_ai::case!(0x2103d0, "an object that is not a mover", seed: not_a_mover, args: Args::none().with_reg(Reg::Edx, obj), compare: [PathRefs]),
         sim_ai::case!(0x210420, "no object", seed: in_level, args: Args::none().with_reg(Reg::Ecx, u32::MAX).with_mem(Slot::Reg(Reg::Eax), &[0, 0, 0, 0]).with_mem(Slot::Reg(Reg::Esi), &vec3(P)).with_stack(0, 1), compare: [Ret, Mem]),
@@ -397,6 +459,13 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x210970, "two frames: both are carried into the world", seed: carried, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &loc(P, 0)).with_mem(Slot::Reg(Reg::Edi), &loc(Q, -1)), compare: [Ret]),
         sim_ai::case!(0x210a30, "two points in the world", seed: carried, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &loc(P, -1)).with_mem(Slot::Reg(Reg::Edi), &loc(Q, -1)), compare: [Ret]),
         sim_ai::case!(0x210a30, "two frames: both are carried into the world", seed: carried, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &loc(P, 0)).with_mem(Slot::Reg(Reg::Edi), &loc(Q, -1)), compare: [Ret]),
+        // A squared X of 2^24 loses the two unit squares when added separately.
+        sim_ai::case!(0x210a30, "same frame with different padding sums X, Z, Y", seed: carried, args: Args::none()
+            .with_mem(Slot::Reg(Reg::Eax), &[0, 0, 0, 0x1234_0000])
+            .with_mem(Slot::Reg(Reg::Edi), &[4096f32.to_bits(), 1f32.to_bits(), 1f32.to_bits(), 0xabcd_0000]), compare: [Ret, Mem]),
+        sim_ai::case!(0x210a30, "translated frame to world sums Z, Y, X", seed: carried, args: Args::none()
+            .with_mem(Slot::Reg(Reg::Eax), &loc([0.0; 3], 0))
+            .with_mem(Slot::Reg(Reg::Edi), &loc([4107.0, 21.0, 31.0], -1)), compare: [Ret, Mem]),
         sim_ai::case!(0x210ac0, "the first point in the world", seed: carried, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &loc(P, -1)).with_mem(Slot::Reg(Reg::Edi), &vec3(Q)), compare: [Ret]),
         sim_ai::case!(0x210ac0, "the first point carried into the world", seed: carried, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &loc(P, 0)).with_mem(Slot::Reg(Reg::Edi), &vec3(Q)), compare: [Ret]),
         sim_ai::case!(0x210b60, "the first point in the world", seed: carried, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &loc(P, -1)).with_mem(Slot::Reg(Reg::Edi), &vec3(Q)), compare: [Ret]),

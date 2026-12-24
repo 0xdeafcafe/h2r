@@ -348,6 +348,59 @@ impl Host for LiftedHost {
 }
 
 fn entry_of(addr: u32) -> Option<Entry> {
+    if addr == 0xbaf80 {
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        return Some(Entry::new(addr, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), |cx, args| {
+            Box::pin(async move {
+                Ret::eax(sim_ai::x::obj::object_get_ultimate_parent(cx, sim_world::Handle::from_raw(args.ecx())).await)
+            })
+        }));
+    }
+    if addr == 0xb9fc0 {
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        return Some(Entry::new(addr, Sig::new(&[Reg::Eax, Reg::Esi, Reg::Edi], 0, RetKind::None), |cx, args| {
+            Box::pin(async move {
+                let mut forward = (args.esi() != 0).then_some([0.; 3]);
+                let mut up = (args.edi() != 0).then_some([0.; 3]);
+                sim_ai::x::obj::object_get_orientation(cx, args.eax(), forward.as_mut(), up.as_mut()).await;
+                for (at, axis) in [(args.esi(), forward), (args.edi(), up)] {
+                    if let Some(axis) = axis {
+                        for (i, v) in axis.into_iter().enumerate() {
+                            cx.set_mem_u32(at + 4 * i as u32, v.to_bits());
+                        }
+                    }
+                }
+                Ret::none()
+            })
+        }));
+    }
+    // These AI helpers run under native callers without installing a hook.
+    if let Some(entry) = crate::actor_helpers::actor_entries(addr).or_else(|| crate::path::refs::path_entries(addr)) {
+        return Some(entry);
+    }
+    if addr == 0x1df950 {
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        return Some(Entry::new(addr, Sig::new(&[Reg::Edi, Reg::Ebx], 0, RetKind::None), |cx, args| {
+            Box::pin(async move {
+                sim_ai::x::ai::game_allegiance_provoke(cx, args.edi() as i16, args.ebx() as i16).await;
+                Ret::none()
+            })
+        }));
+    }
+    if addr == 0x25ccd0 {
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        return Some(Entry::new(addr, Sig::new(&[Reg::Edx], 3, RetKind::Al), |cx, args| {
+            Box::pin(async move {
+                assert_eq!(args.edx(), 0, "the clump caller supplies no eye");
+                let at = args.stack(0);
+                let mut obs = [0; sim_ai::l2::OBS_LEN];
+                cx.mem_read(at, &mut obs);
+                let refreshed = sim_ai::perception::prop_state_refresh(cx, None, &mut obs, args.stack(1), args.stack(2) as i16).await;
+                cx.mem_write(at, &obs);
+                Ret::al(refreshed)
+            })
+        }));
+    }
     // This inner helper runs through its callers in the game. Exercise the
     // independent source and destination arguments directly in the oracle.
     if addr == 0x25d020 {
@@ -467,7 +520,13 @@ fn run_case(image: &Image, module: &str, c: &Case, original_failures: &mut Vec<S
 
 /// Runs one case; the addresses the port called out to, in order, or `None` when its function has no entry.
 fn run_case_calls(image: &Image, module: &str, c: &Case, original_failures: &mut Vec<String>) -> Option<Vec<u32>> {
-    let entry = entry_of(c.addr)?;
+    // The Rust property getters return values. Compare those with the bytes
+    // behind retail's pointer instead of manufacturing a guest address.
+    let lookup = matches!(c.addr, 0x1e4f90 | 0x1e5240 | 0x1e5450);
+    let entry = entry_of(c.addr);
+    if !lookup && entry.is_none() {
+        return None;
+    }
     let name = format!("{module}: {:?} ({:#x})", c.name, c.addr);
     // A gap can panic before the result assertions that name the case.
     struct Context<'a>(&'a str);
@@ -530,7 +589,7 @@ fn run_case_calls(image: &Image, module: &str, c: &Case, original_failures: &mut
     let nav = Nav::default();
     let mut pargs = c.args.clone();
     let (put, at) = host.l.place(&pargs, ENTRY_BLOCKS);
-    let pret = {
+    let (entry, pret) = {
         let mut cx = AiCx {
             ai: &mut f.ai,
             objects: &mut f.objects,
@@ -542,7 +601,13 @@ fn run_case_calls(image: &Image, module: &str, c: &Case, original_failures: &mut
             nav: &nav,
             host: &mut host,
         };
-        drive((entry.call)(&mut cx, &put))
+        if lookup {
+            assert!(matches!(c.compare, [Cmp::Ret]));
+            crate::actor_tail::check_lookup(&mut cx, c.addr, &put, oret.eax);
+            return Some(host.calls);
+        }
+        let entry = entry.expect("checked before the lifted run");
+        (entry, drive((entry.call)(&mut cx, &put)))
     };
     host.l.read_back(&mut pargs, &at);
     for cmp in c.compare {
@@ -554,6 +619,8 @@ fn run_case_calls(image: &Image, module: &str, c: &Case, original_failures: &mut
                 let bits = |r: &Ret| match entry.sig.ret {
                     RetKind::Float => r.float.to_bits(),
                     RetKind::Al => r.eax & 0xff,
+                    // The reference frame is returned in AX. Higher bits are scratch.
+                    RetKind::Eax if c.addr == 0x210310 => r.eax & 0xffff,
                     RetKind::Eax => r.eax,
                     RetKind::None => panic!("{name}: asked for the return of a void function"),
                 };
@@ -618,17 +685,31 @@ fn cases_match_the_lifted_original() {
     crate::dialogue::report_original_failures(&original_failures);
 }
 
-/// `b9dd0` over the AI's own object table against the lifted original: the typed read answers its cases with no
-/// callout, and the cases it leaves to the guest make the one `b9dd0` call.
-#[test]
-fn origin_matches_the_lifted_original() {
+/// A typed object read makes no callout. A fallback calls the original exactly once.
+fn compare_object_reads(cases: Vec<(Case, bool)>) {
     let Some(image) = Image::get() else { return };
     let mut original_failures = Vec::new();
-    for (c, typed) in crate::obj_origin::cases() {
-        let calls = run_case_calls(image, "x::obj", &c, &mut original_failures).unwrap_or_else(|| panic!("{:?}: no entry for b9dd0", c.name));
-        let expected: &[u32] = if typed { &[] } else { &[0xb9dd0] };
+    assert!(!cases.is_empty());
+    for (c, typed) in cases {
+        let calls = run_case_calls(image, "x::obj", &c, &mut original_failures).expect("object read entry");
+        let expected = if typed { &[][..] } else { std::slice::from_ref(&c.addr) };
         assert_eq!(calls, expected, "{:?}: the callouts the port made", c.name);
     }
+}
+
+#[test]
+fn origin_matches_the_lifted_original() {
+    compare_object_reads(crate::obj_origin::cases());
+}
+
+#[test]
+fn basis_matches_the_lifted_original() {
+    compare_object_reads(crate::obj_origin::basis_cases());
+}
+
+#[test]
+fn ultimate_parent_matches_the_lifted_original() {
+    compare_object_reads(crate::obj_origin::parent_cases());
 }
 
 /// The seat walks are Rust (`sim_ai::seats`): the last-man matcher's and the vehicle search's cases run the lifted
