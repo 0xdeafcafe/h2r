@@ -397,6 +397,7 @@ Boot checks each omitted callback before installing it. The CRT walks `0x461190.
 | CRT word copies (`host:statics`) | Copy a live word via EAX or XMM0, clearing the upper lanes on scalar loads | `static_initializers.rs` |
 | DirectSound CRT stores (`host:statics`) | Store each immediate pointer without changing EAX, XMM0 or flags | `static_initializers.rs` |
 | CRT startup and shutdown (`host:lifetime`) | Run any constructor, register the original exit callback and resume on the guest stack. Exit callbacks return, store a word or jump to a destructor. | `static_lifetime.rs` |
+| Stored outputs (`host:table_outputs`) | Read fields and globals, return fixed results or write the minimum bit count and variant settings in guest order | `table_outputs.rs` |
 | Stored getter without direct callers (`host:constant`) | Return the image constant in EAX | `constant_getters.rs` |
 | C++ exception table (`host:exception`) | Set EAX to the frame descriptor or ECX to the cleanup object. Jump to the handler with the original stack and the flags from any pointer addition. | `exception_callbacks.rs` |
 | C++ cleanup call (`host:cleanup`) | Push the frame arguments, call the destructor and resume at the original return address to pop ECX or adjust ESP and flags. | `exception_callbacks/cleanups.rs` |
@@ -566,8 +567,7 @@ Results go in `notes/lift-pruning.md`, dated, with the commit.
 
 `emit::lifted_entries` counts the emitted bodies. The boot test
 `only_the_table_callbacks_leave_the_shared_image` compares the entry sets
-with each family restored, including the DirectSound library. Independent
-differentials run the original XBE through `ir::interp`.
+with each family restored, including DirectSound. Tests compare each callback to the original XBE in `ir::interp`.
 
 ## Measured
 

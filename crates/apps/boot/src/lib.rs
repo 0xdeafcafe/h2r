@@ -34,6 +34,7 @@ mod constant_getters;
 mod exception_callbacks;
 mod static_initializers;
 mod static_lifetime;
+mod table_outputs;
 
 fn install_table_callbacks(
     dispatch: &mut runtime::Dispatch,
@@ -43,6 +44,7 @@ fn install_table_callbacks(
     static_initializers::install(dispatch, image, roots)?;
     static_lifetime::install(dispatch, image, roots)?;
     constant_getters::install(dispatch, image, roots)?;
+    table_outputs::install(dispatch, image, roots)?;
     exception_callbacks::install(dispatch, image, roots)
 }
 

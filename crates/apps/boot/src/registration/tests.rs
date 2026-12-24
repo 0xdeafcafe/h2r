@@ -1698,6 +1698,7 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
 fn only_the_table_callbacks_leave_the_shared_image() {
     use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics};
     use crate::static_lifetime as crt;
+    use crate::table_outputs as outputs;
     use eh::cleanups;
     use std::collections::BTreeSet;
 
@@ -1719,6 +1720,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (eh::FEATURE, eh::NAME, eh::entries().collect(), eh::targets().collect(), 5739),
         (cleanups::FEATURE, cleanups::NAME, cleanups::entries().collect(), cleanups::targets().collect(), 1461),
         (crt::FEATURE, crt::NAME, crt::entries().collect(), crt::targets().collect(), 3254),
+        (outputs::FEATURE, outputs::NAME, outputs::ENTRIES.to_vec(), vec![], 2697),
     ];
     for (_, _, addresses, _, _) in &families {
         assert!(addresses.iter().all(|&addr| dispatch.override_name(addr).is_none()));

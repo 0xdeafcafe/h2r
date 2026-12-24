@@ -59,13 +59,14 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     let (audio, declared): (BTreeMap<_, _>, _) =
         host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
     entries.extend(audio);
-    use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics, static_lifetime as crt};
+    use crate::{constant_getters as getters, exception_callbacks as eh, static_initializers as statics, static_lifetime as crt, table_outputs as outputs};
     let copies = statics::entries().chain(statics::DIRECT_SOUND).map(|addr| (addr, statics::NAME, statics::FEATURE));
     let constants = getters::ENTRIES.iter().map(|&addr| (addr, getters::NAME, getters::FEATURE));
     let callbacks = eh::entries().map(|addr| (addr, eh::NAME, eh::FEATURE));
     let cleanups = eh::cleanups::entries().map(|addr| (addr, eh::cleanups::NAME, eh::cleanups::FEATURE));
     let lifetime = crt::entries().map(|addr| (addr, crt::NAME, crt::FEATURE));
-    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups).chain(lifetime) {
+    let tables = outputs::ENTRIES.iter().map(|&addr| (addr, outputs::NAME, outputs::FEATURE));
+    for (entry, point, feature) in copies.chain(constants).chain(callbacks).chain(cleanups).chain(lifetime).chain(tables) {
         let root = emit::pruned::Root {
             entry,
             point: point.into(),
