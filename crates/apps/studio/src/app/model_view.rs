@@ -11,9 +11,8 @@
 //!   document, edits included, so a saved variant shows at once.
 //! - **Picks.** A region draws, in order: the permutation the user chose
 //!   (or nothing, when hidden), else the shown variant's likeliest
-//!   permutation that the render model has, else its first, as the game
-//!   draws a region its variant leaves out. Hiding is the preview's only:
-//!   a variant has no way to say "none".
+//!   available choice (including an explicitly hidden region), else the
+//!   first permutation of a region the variant leaves out.
 //! - **Writing.** Save, New, Delete and Rename change the `hlmt`'s
 //!   `variants` block through the tag editor's own commands
 //!   ([`tag_api::set_field`], [`tag_api::block`]) as one undo step
@@ -246,6 +245,27 @@ pub struct Target {
 pub struct VariantPermutation {
     pub name: String,
     pub probability: f32,
+    pub hidden: bool,
+}
+
+impl VariantPermutation {
+    fn read(doc: &TagDoc, hlmt: TagId, row: &Value, v: usize, r: usize, p: usize) -> Self {
+        // Match tags::object::region_choice against the edited document.
+        // Only string ID zero hides the part. A named choice with index -1
+        // can be unresolved, even if its displayed text looks like zero.
+        let hidden = row["runtime_model_permutation_index"].as_i64() == Some(-1) && {
+            let path = format!("variants[{v}].regions[{r}].permutations[{p}].permutation");
+            tag_api::resolve(doc, hlmt, &path)
+                .ok()
+                .and_then(|(at, _, f)| doc.read(hlmt, at + f.offset, f.kind.width()))
+                .is_some_and(|bytes| bytes == [0; 4])
+        };
+        Self {
+            name: text(&row["permutation"]),
+            probability: row["probability"].as_f64().unwrap_or(0.0) as f32,
+            hidden,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -265,17 +285,30 @@ pub struct Variant {
 
 impl Variant {
     /// The permutation the variant draws for `region` when `has` it: the
-    /// likeliest (the first of equals) the render model has.
+    /// likeliest (the first of equals) the render model has. An explicit
+    /// hide is passed over, so Extract still exports a part for every region.
     pub(crate) fn likeliest(&self, region: &str, has: &[String]) -> Option<&str> {
+        self.best(region, |p| has.contains(&p.name)).map(|p| p.name.as_str())
+    }
+
+    /// The Model tab's choice for `region`: as [`Variant::likeliest`], but an
+    /// explicit hide competes too, so it stays distinct from a region the
+    /// variant leaves out (`None`).
+    fn choice(&self, region: &str, has: &[String]) -> Option<&VariantPermutation> {
+        self.best(region, |p| p.hidden || has.contains(&p.name))
+    }
+
+    /// The likeliest permutation of `region` that `keep` takes; the first of
+    /// equals.
+    fn best(&self, region: &str, keep: impl Fn(&VariantPermutation) -> bool) -> Option<&VariantPermutation> {
         let r = self.regions.iter().find(|r| r.region == region)?;
         r.permutations
             .iter()
-            .filter(|p| has.contains(&p.name))
+            .filter(|p| keep(p))
             .fold(None, |best: Option<&VariantPermutation>, p| match best {
                 Some(b) if b.probability >= p.probability => Some(b),
                 _ => Some(p),
             })
-            .map(|p| p.name.as_str())
     }
 }
 
@@ -290,6 +323,23 @@ pub struct RegionRow {
     pub variant: Option<String>,
     /// Chosen by the user over the variant.
     pub overridden: bool,
+}
+
+impl RegionRow {
+    fn new(region: &ModelRegion, variant: Option<&Variant>) -> Self {
+        let picked = match variant.and_then(|v| v.choice(&region.name, &region.permutations)) {
+            Some(p) if p.hidden => None,
+            Some(p) => Some(p.name.clone()),
+            None => region.permutations.first().cloned(),
+        };
+        Self {
+            name: region.name.clone(),
+            permutations: region.permutations.clone(),
+            variant: picked.clone(),
+            picked,
+            overridden: false,
+        }
+    }
 }
 
 /// The tag's model setup: `model.setup.read`'s answer, the Model Setup
@@ -426,15 +476,14 @@ pub(crate) fn read_variants(doc: &TagDoc, hlmt: TagId) -> Result<(Vec<Variant>, 
             name: text(&v["name"]),
             regions: rows(&v["regions"])
                 .iter()
-                .map(|r| VariantRegion {
+                .enumerate()
+                .map(|(ri, r)| VariantRegion {
                     region: text(&r["region"]),
                     model_region: r["model_region"].as_i64().unwrap_or(-1),
                     permutations: rows(&r["permutations"])
                         .iter()
-                        .map(|p| VariantPermutation {
-                            name: text(&p["permutation"]),
-                            probability: p["probability"].as_f64().unwrap_or(0.0) as f32,
-                        })
+                        .enumerate()
+                        .map(|(pi, p)| VariantPermutation::read(doc, hlmt, p, index, ri, pi))
                         .collect(),
                 })
                 .collect(),
@@ -603,19 +652,7 @@ impl App {
         let regions = source
             .regions
             .iter()
-            .map(|r| {
-                let from_variant = shown
-                    .and_then(|v| variants[v].likeliest(&r.name, &r.permutations))
-                    .map(str::to_owned);
-                let picked = from_variant.clone().or_else(|| r.permutations.first().cloned());
-                RegionRow {
-                    name: r.name.clone(),
-                    permutations: r.permutations.clone(),
-                    variant: from_variant.or_else(|| r.permutations.first().cloned()),
-                    picked,
-                    overridden: false,
-                }
-            })
+            .map(|r| RegionRow::new(r, shown.map(|i| &variants[i])))
             .collect();
         Ok(Setup {
             target,
@@ -855,7 +892,7 @@ impl App {
             SetupEdit::Show { region: name, visible } => {
                 let row = region(&name)?;
                 let pick = if visible {
-                    row.picked.clone().or_else(|| row.variant.clone())
+                    row.picked.as_ref().or(row.variant.as_ref()).or_else(|| row.permutations.first()).cloned()
                 } else {
                     None
                 };
@@ -983,7 +1020,7 @@ fn write_picks(app: &mut App, hlmt: TagId, index: usize, setup: &Setup) -> Resul
     let base = format!("variants[{index}]");
     for row in &setup.regions {
         let Some(perm) = &row.picked else {
-            notes.push(format!("{} is hidden in the preview only: the variant keeps its own", row.name));
+            notes.push(format!("{} is hidden. Its saved selection stays unchanged.", row.name));
             continue;
         };
         let Some(r) = setup.hlmt_regions.iter().position(|n| *n == row.name) else {
@@ -1164,7 +1201,7 @@ pub fn setup_json(app: &App, setup: &Setup) -> Value {
             "name": v.name,
             "regions": v.regions.iter().map(|r| json!({
                 "region": r.region,
-                "permutations": r.permutations.iter().map(|p| json!({"name": p.name, "probability": p.probability})).collect::<Vec<_>>(),
+                "permutations": r.permutations.iter().map(|p| json!({"name": p.name, "probability": p.probability, "hidden": p.hidden})).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "regions": setup.regions.iter().map(|r| json!({
@@ -1195,7 +1232,7 @@ mod tests {
                     model_region: i as i64,
                     permutations: perms
                         .iter()
-                        .map(|(n, p)| VariantPermutation { name: (*n).into(), probability: *p })
+                        .map(|(n, p)| VariantPermutation { name: (*n).into(), probability: *p, hidden: false })
                         .collect(),
                 })
                 .collect(),
@@ -1208,6 +1245,39 @@ mod tests {
         let has = vec!["base".to_owned(), "legacy".to_owned()];
         assert_eq!(v.likeliest("body", &has), Some("legacy"));
         assert_eq!(v.likeliest("arms", &has), None);
+    }
+
+    #[test]
+    fn an_explicit_hide_wins_the_model_tabs_choice_but_not_extracts_pick() {
+        let mut v = variant(&[("chest", &[("", 1.0), ("extra", 0.5)])]);
+        v.regions[0].permutations[0].hidden = true;
+        let has = vec!["extra".to_owned()];
+        assert!(v.choice("chest", &has).is_some_and(|p| p.hidden));
+        assert_eq!(v.likeliest("chest", &has), Some("extra"), "Extract keeps a part for the region");
+        // An empty name that is not an explicit hide is not a choice the model has.
+        v.regions[0].permutations[0].hidden = false;
+        assert_eq!(v.choice("chest", &has).map(|p| p.name.as_str()), Some("extra"));
+    }
+
+    #[test]
+    fn a_base_variant_can_skip_chest_and_pick_a_later_head_and_shoulders() {
+        let mut v = variant(&[
+            ("head", &[("base", 1.0)]),
+            ("leftshoulder", &[("base", 1.0)]),
+            ("chest", &[("", 1.0), ("extra", 0.5)]),
+        ]);
+        v.regions[2].permutations[0].hidden = true;
+        let pick = |name: &str, perms: &[&str]| {
+            let region = ModelRegion {
+                name: name.into(),
+                permutations: perms.iter().map(|s| (*s).to_owned()).collect(),
+            };
+            RegionRow::new(&region, Some(&v)).picked
+        };
+        assert_eq!(pick("head", &["extra", "other", "base"]).as_deref(), Some("base"));
+        assert_eq!(pick("leftshoulder", &["extra", "base"]).as_deref(), Some("base"));
+        assert_eq!(pick("chest", &["extra"]), None);
+        assert_eq!(pick("body", &["base", "other"]).as_deref(), Some("base"));
     }
 
     #[test]

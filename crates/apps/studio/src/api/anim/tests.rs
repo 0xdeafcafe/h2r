@@ -142,6 +142,11 @@ pub(crate) fn anim_map_with(link: bool, setup: bool) -> Vec<u8> {
     // A fresh multiplayer set (not a decomposed map, whose pinned index
     // has no room for more tags): globals, a scenario, then the model.
     let mut set = TagSet::new(map::CacheType::Multiplayer, "court", r"invented\court");
+    // ID zero is the empty string on a retail map. A model variant can
+    // pair it with index -1 to hide a region.
+    if setup {
+        set.strings.push(Some(String::new()));
+    }
     for group in [b"scnr", b"matg", b"mode", b"jmad", b"hlmt"] {
         set.add_group(FourCC(*group), None, None);
     }

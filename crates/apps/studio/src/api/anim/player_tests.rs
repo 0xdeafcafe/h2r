@@ -83,6 +83,36 @@ fn the_setup_names_the_variants_and_each_regions_permutations() {
 }
 
 #[test]
+fn a_hidden_choice_survives_show_and_reset_without_an_extra_armour_piece() {
+    let t = Temp::new("hidden");
+    let (mut app, mut api) = open(&t);
+    let choice = "variants[0].regions[0].permutations[0]";
+    let set = |app: &mut crate::App, api: &mut Api, field: &str, value: Value| {
+        call(api, app, m::TAG_SET, json!({
+            "tag": "hlmt", "path": format!("{choice}.{field}"), "value": value
+        }));
+    };
+    set(&mut app, &mut api, "runtime_model_permutation_index", json!(-1));
+    assert_eq!(setup(&mut api, &mut app)["regions"][0]["picked"], "base");
+    set(&mut app, &mut api, "permutation", json!(""));
+    let base = setup(&mut api, &mut app);
+    assert_eq!(base["variants"][0]["regions"][0]["permutations"][0]["hidden"], true);
+    assert_eq!(base["regions"][0]["visible"], false);
+    assert!(base["regions"][0]["picked"].is_null());
+    assert!(base["regions"][0]["variant"].is_null());
+    let shown = call(
+        &mut api, &mut app, m::MODEL_SETUP_SET,
+        json!({"tag": BIPED, "show": {"region": "one", "visible": true}}),
+    );
+    assert_eq!(shown["setup"]["regions"][0]["picked"], "base");
+    let reset = call(&mut api, &mut app, m::MODEL_SETUP_SET, json!({"tag": BIPED, "reset": true}));
+    assert_eq!(reset["setup"]["regions"], base["regions"]);
+    // An empty name alone does not opt out of rendering.
+    set(&mut app, &mut api, "runtime_model_permutation_index", json!(0));
+    assert_eq!(setup(&mut api, &mut app)["regions"][0]["picked"], "base");
+}
+
+#[test]
 fn a_pick_swaps_the_regions_permutation_in_the_picture() {
     let t = Temp::new("pick");
     let (mut app, mut api) = open(&t);

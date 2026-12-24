@@ -140,7 +140,7 @@ fn methods() -> Vec<MethodDef> {
                     m::MODEL_READ,
                     "One object's model: its hlmt and linked tags, the variant drawn and every variant's name, the variant's regions with each permutation, its probability and its tag.set path, the render model's nodes and markers, the change colours, and a weapon's first-person entries",
                     with_map(r#""tag":"string (0x... id, group:name, name, or a unique part of one)","variant?":"string""#),
-                    r#"{"tag":"string","name":"string","group":"string","model":"{tag,name}|null","render_model":"string|null","collision_model":"string|null","physics_model":"string|null","animation":"string|null","variant":"string|null","variants":"[string]","regions":"[{region,model_region,permutations:[{name,probability,in_render_model,path}]}]","nodes":"integer","markers":"[{name,node}]","change_colors":"integer","first_person?":"[{index,model,animations,paths}]","paths":"{field: tag.set path}"}"#,
+                    r#"{"tag":"string","name":"string","group":"string","model":"{tag,name}|null","render_model":"string|null","collision_model":"string|null","physics_model":"string|null","animation":"string|null","variant":"string|null","variants":"[string]","regions":"[{region,model_region,permutations:[{name,probability,hidden,in_render_model,path}]}]","nodes":"integer","markers":"[{name,node}]","change_colors":"integer","first_person?":"[{index,model,animations,paths}]","paths":"{field: tag.set path}"}"#,
                     r#"{"tag":"pogo_unsc","map":"court"}"#,
                 ),
                 def(
@@ -382,6 +382,7 @@ impl Models {
                                 "permutations": region.permutations.iter().enumerate().map(|(pi, perm)| json!({
                                     "name": perm.name,
                                     "probability": perm.probability,
+                                    "hidden": perm.hidden,
                                     "in_render_model": perm.model_permutation.is_some(),
                                     "path": v.map(|v| format!("variants[{v}].regions[{ri}].permutations[{pi}].probability")),
                                 })).collect::<Vec<_>>(),

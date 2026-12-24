@@ -73,13 +73,17 @@ lower level of detail's section does not show in it.
 A region draws, in order:
 
 1. the permutation the user picked (or nothing, when hidden);
-2. the shown variant's likeliest permutation that the render model has;
+2. the shown variant's likeliest available choice, including an explicit hide;
 3. its first, as the game draws a region its variant leaves out.
 
 The shown variant is the one chosen, else the object's
 `default_variant`, else 0. Variants are read from the Tags tool's
-document (`read_tag`), so an unsaved edit shows at once. Hiding is the
-preview's only: a variant cannot say "none".
+document (`read_tag`), so an unsaved edit shows at once. A permutation
+with string ID zero and `runtime_model_permutation_index` of −1 hides
+that region. This keeps the default Elite's optional armour off.
+
+Show previews the first permutation of a hidden region. Reset restores
+the variant. Save leaves hidden regions unchanged.
 
 ### Writing variants
 

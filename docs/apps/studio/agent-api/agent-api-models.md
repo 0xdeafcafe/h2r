@@ -46,7 +46,8 @@ several tags is `INVALID_PARAMS` with the candidates.
   render, collision, physics and animation tags; the variant drawn (the
   object's `default_variant` unless `variant` names one) and every
   variant's name; the variant's regions with each permutation, its
-  probability, whether the render model has it, and its `tag.set` path
+  probability, whether it explicitly hides the region (`hidden`), whether
+  the render model has it, and its `tag.set` path
   on the `hlmt` (`variants[v].regions[r].permutations[p].probability`);
   the node count; the render model's markers (`mode +0x58`, name and
   node); the object's change-colour count; and for a `weap` its
@@ -431,11 +432,13 @@ Code: `api/anim/player.rs`.
 | `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes}` |
 
 - `model.setup.read`: `variants` is `[{index, name, regions: [{region,
-  permutations: [{name, probability}]}]}]`, read from the Tags tool's
+  permutations: [{name, probability, hidden}]}]}]`, read from the Tags tool's
   document, so unsaved edits show. `regions` is the render model's,
   each `{name, permutations, picked, visible, variant, overridden}`:
   `picked` is the user's pick, else the shown variant's likeliest
-  permutation the model has, else the first; `null` is hidden.
+  available choice, else the first permutation. String ID zero and
+  runtime permutation index −1 together give `hidden: true`. When that
+  choice wins, `picked` is `null` and `visible` is false.
 - `model.setup.set`: `variant` (an index, `null` for the default) shows
   a variant and drops the picks. `pick {region, permutation}` draws a
   permutation (`null` hides the region); `show {region, visible}` hides

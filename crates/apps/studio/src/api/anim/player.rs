@@ -18,11 +18,11 @@ use crate::app::anim::Transport;
 use crate::app::anim::player::{Entry, PortRequest};
 use crate::app::model_view::{self, Preset, SetupEdit, Shading, ViewState};
 
-const SETUP_RESULT: &str = r#"{"tag":"string","hlmt":"string|null","mode":"string","graph":"string|null","variant":"integer|null (shown)","default_variant":"integer|null","variants":"[{index,name,regions:[{region,permutations:[{name,probability}]}]}]","regions":"[{name,permutations:[string],picked:string|null,visible,variant:string|null,overridden}]","nodes":"integer"}"#;
+const SETUP_RESULT: &str = r#"{"tag":"string","hlmt":"string|null","mode":"string","graph":"string|null","variant":"integer|null (shown)","default_variant":"integer|null","variants":"[{index,name,regions:[{region,permutations:[{name,probability,hidden}]}]}]","regions":"[{name,permutations:[string],picked:string|null,visible,variant:string|null,overridden}]","nodes":"integer"}"#;
 
 pub(super) const SETUP_READ: MethodDef = def(
     m::MODEL_SETUP_READ,
-    "The Model tab's setup of an hlmt, render model, biped, vehicle or weapon: the hlmt's variants (unsaved edits included), the variant shown, and each region of the render model with its permutations and the one drawn (the user's pick, else the variant's likeliest, else the first)",
+    "The Model tab's setup of an hlmt, render model, biped, vehicle or weapon: the hlmt's variants (unsaved edits included), the variant shown, and each region of the render model with its permutations and the one drawn (the user's pick, else the variant's likeliest choice including an explicit hide, else the first permutation)",
     r#"{"tag":"string (hlmt, mode, bipd, vehi or weap)"}"#,
     SETUP_RESULT,
     r#"{"tag":"bipd:invented\\stickman"}"#,

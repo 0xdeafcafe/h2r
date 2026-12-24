@@ -76,7 +76,10 @@ glb here is built as Live's models are.
 - **Sets.** A set is one mesh: per region, the permutation its variant
   draws (the likeliest the render model has), else the region's first,
   as the game draws. Each written variant is a set. A model without
-  variants is one set, `default`.
+  variants is one set, `default`. A variant's explicit hide (string ID
+  zero with runtime permutation index −1) is passed over: the set keeps
+  a part for that region, where the game and the
+  [Model tab](model-tab.md) draw none.
 - **Files.** With **One file, a node each**, one glb holds a node per set,
   each skinned to the one skeleton. With **A file each**, a set writes
   `<stem>.<set>.glb`.
