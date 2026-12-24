@@ -42,6 +42,13 @@ impl hooks::Feature for HsRuntime {
             })?;
             Ok(hooks::Flow::Continue)
         });
+        // Vm::execute runs threads for the scheduler, map, console and
+        // command paths. Vm::step handles script calls and selects these
+        // native evaluators before any call can park in the guest adapter.
+        b.replaces_guest_at(engine::hs_update::EXECUTE, "hs_thread_execute");
+        for (evaluator, _) in hs::vm::Native::BY_ADDRESS {
+            b.replaces_guest_at(evaluator, "hs_vm_native");
+        }
         // A builtin with a Rust body never reaches its lifted evaluator: the
         // adapter answers it in the segment, with no fallback and no
         // comparison. The lift may leave those evaluators out

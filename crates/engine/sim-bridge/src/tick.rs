@@ -511,8 +511,7 @@ fn declare_guest(b: &mut Builder) {
     for &(_, calls) in GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
     }
-    // These Rust phase ports do not own every caller of the original path.
-    b.calls_guest_at(engine::hs_update::EXECUTE, "hs_execute");
+    // Other guest callers still use the first-person slot refresh.
     b.calls_guest_at(engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh");
     // The pose is Rust under the finish (`players_phases::pose`); its
     // register-level port (`sim_physics::first_person`) still serves the

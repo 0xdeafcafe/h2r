@@ -295,7 +295,7 @@ fn list(m: &mut Shim<'_>, objects: &[u32]) -> u32 {
 /// unit is `unit`. Returns the references an AI builtin takes.
 fn populate_ai(m: &mut Shim<'_>, unit: u32) -> [u32; 6] {
     let (actors, squads, groups) =
-        (DatumArray::at(WORLD + 0x1000), DatumArray::at(WORLD + 0x6000), DatumArray::at(WORLD + 0x7000));
+        (DatumArray::at(WORLD + 0x1000), DatumArray::at(SQUAD_POOL), DatumArray::at(SQUAD_GROUP_POOL));
     let actor = new_datum(m, actors);
     let at = actors.element_addr(&*m, (actor & 0xffff) as i32).unwrap();
     m.set_u32(at + 0x18, unit).unwrap();

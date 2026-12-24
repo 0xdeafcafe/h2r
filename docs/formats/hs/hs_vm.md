@@ -171,11 +171,15 @@ script's does; `Vm::stop_script` ends one.
 Because a continuous thread completes at its wake tick and only restarts on
 the next update, `(sleep 10)` in a continuous script repeats every 11 ticks.
 
-`hs_update` (`0x00209310`) is Rust: tick phase 8 of the tick driver
-(`crates/engine/engine/src/hs_update.rs`). The scheduler is the VM's
-(`engine::hs_runtime::update`); the lifted execute `0x00209850` is not
-called. [Guest adapter](#guest-adapter) says how the VM stands in the
-running game.
+Phase 8 of the tick driver runs `hs_update` (`0x00209310`) in
+`crates/engine/engine/src/hs_update.rs`. It calls the VM scheduler
+(`engine::hs_runtime::update`). The scheduler, map, console, immediate
+evaluations and command threads all use `Vm::execute`.
+
+The `hs-runtime` feature declares the executor and the evaluators in
+`Native::BY_ADDRESS` as replaced. The lift also omits the executor's private script-call helper
+`0x00209bf0`, implemented by `Vm::script_call`. The [guest adapter](#guest-adapter)
+still uses the argument and return helpers for parked calls.
 
 | Step | What the update does |
 |---|---|
@@ -430,10 +434,10 @@ performed and the share of scripts started are in
 printed by the test; they come from map tokens, so they are not reproduced
 here.
 
-The adapter differential in the same file runs the Rust VM with every
-engine-facing call parked and answered by the lifted evaluator through
-`engine::hs_guest` on a second copy of the guest, for map initialisation
-and 12 ticks. Its threads, globals, dispatch counts and engine calls match
+The adapter differential in `crates/engine/sim-bridge/src/sim_native/hs_differential.rs`
+runs the Rust VM with an invented script table for map initialisation and
+12 ticks. It parks each engine call and runs its lifted evaluator through
+`engine::hs_guest` on a second copy of the guest. Its threads, globals, dispatch counts and engine calls match
 the lifted scheduler's run, and the mirrored records hold the lifted
 scheduler's header words.
 
@@ -446,15 +450,17 @@ lifted. It compares threads, globals (string cells by offset), dispatch and
 builtin counts, and the mirrored record words after initialisation and
 each tick.
 
-Both guests hold an empty world: valid object, AI actor, squad,
-squad-group and link pools and an object-name table with
-nothing placed (`hs_differential.rs`, `POOLS`); the scenario pointer
-`0x004e0350` stays the scenario's own. An evaluator that reaches
-past it faults on both sides at the same tick, and the harness compares
-the two faults (`run_entry` records the entry's own fault on the oracle); the
-comparison stops there and says so. A retail builtin with no Rust body panics
-the Rust side by name (`hs builtin gap`); the harness catches it, reports it
-with the map's line and stops that map.
+Both guests hold an empty world with valid object, AI actor, squad,
+squad-group and link pools and an empty object-name table.
+The squad and group pools have the retail capacities of 335 and 100.
+Scripts can index an empty row directly, so each link starts at
+`NONE` to prevent a walk back to row zero. The scenario pointer
+`0x004e0350` stays the scenario's own.
+
+The report counts only maps that finish every requested tick as matches.
+If an evaluator reaches beyond the empty world, the test checks that both
+sides fault on the same tick and reports an early stop. A missing Rust
+builtin (`hs builtin gap`) ends the map with a separate gap report.
 
 A map whose script tables do not read from guest memory
 (`engine::hs_runtime::read_tables`: for example a node table shorter than

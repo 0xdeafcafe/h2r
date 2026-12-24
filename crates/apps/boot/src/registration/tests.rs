@@ -2189,6 +2189,53 @@ fn only_the_table_callbacks_leave_the_shared_image() {
             }
         }
     }
+    // The thread executor alone calls the private script-call helper.
+    // The only stored native addresses must be descriptor evaluate slots.
+    {
+        use engine::hs_update::EXECUTE;
+        use hs::vm::Native;
+
+        let mut expected = BTreeSet::from([EXECUTE, 0x209bf0]);
+        for entry in Native::BY_ADDRESS.map(|(entry, _)| entry).into_iter().chain([EXECUTE]) {
+            assert_eq!(plan.entries.remove(&entry).unwrap().feature, "hs-runtime");
+            assert!(!plan.calls.contains(&entry), "guest call to {entry:#x}");
+            expected.insert(entry);
+        }
+        let catalog = hs::Catalog::from_xbe(&xbe).unwrap();
+        let slots: BTreeSet<_> = catalog.functions().iter()
+            .filter(|f| Native::at(f.evaluate()).is_some())
+            .map(|f| (f.descriptor() + 4, f.evaluate())).collect();
+        assert_eq!(slots.len(), 28);
+        let stored: BTreeSet<_> = graph.stored_at.iter()
+            .filter_map(|(&at, &target)| expected.contains(&target).then_some((at, target))).collect();
+        assert_eq!(stored, slots);
+        for caller in &after.kept {
+            let node = &graph.functions[caller];
+            assert!(node.targets.is_disjoint(&expected) && node.refs.is_disjoint(&expected),
+                "live reference to a VM body from {caller:#x}");
+        }
+        // Restore the tick driver's old guest root and replay the cut.
+        plan.calls.insert(EXECUTE);
+        let before = plan.keep_graph(&xbe, &graph).keep;
+        let old = lifted(&before);
+        let new = lifted(&after);
+        assert!(new.is_subset(&old));
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert_eq!(removed, expected);
+        let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
+        assert_eq!(bytes, 5_505);
+        // Parked evaluators still use expression, return, argument and global helpers.
+        for entry in [0x2099f0, 0x209ae0, 0x209d50, 0x20a490] {
+            assert!(new.contains(&entry), "missing HS helper {entry:#x}");
+        }
+        // Sleep, sleep_forever and wake call thread_by_script. Restore
+        // their edges before measuring the AI script callbacks below.
+        for caller in [0x208750, 0x2087e0, 0x208c40] {
+            assert!(removed.contains(&caller));
+            assert!(graph.functions[&caller].targets.contains(&0x209e70));
+        }
+        after = before;
+    }
     // Replay the script evaluators before the callback families. Five
     // callbacks (shadow, vitality, weapon raise/lower and crouch prompt)
     // depend on these callers to appear in their own baseline images.
@@ -2237,7 +2284,9 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         assert_eq!(removed.iter().map(|pc| after.dropped[pc].bytes).sum::<u32>(), 961);
         after = before;
     }
-    let calls = super::profiles::profile_calls(&super::profiles::profile_plans());
+    let mut calls = super::profiles::profile_calls(&super::profiles::profile_plans());
+    // Preserve the executor root restored above across each replay.
+    calls.insert(engine::hs_update::EXECUTE);
     // Each replay is independent of its assertions. Report every difference
     // together so a bad target cannot hide problems in the other families.
     while let Some((feature, name, addresses, targets, expected_bytes)) = families.pop() {
@@ -2431,10 +2480,12 @@ fn the_replacing_features_are_replaced_in_every_profile() {
     ] {
         assert_eq!(replaced.get(&entry).map(|p| p.name), Some(name));
     }
-    // What the bodies call stays out of the replaced list.
-    for call in [0x0019_6390, 0x0020_9850] {
-        assert!(!replaced.contains_key(&call), "{call:#x}");
+    for (entry, native) in hs::vm::Native::BY_ADDRESS {
+        assert!(replaced.contains_key(&entry), "{native:?} at {entry:#x}");
     }
+    assert!(replaced.contains_key(&engine::hs_update::EXECUTE));
+    // What the bodies call stays out of the replaced list.
+    assert!(!replaced.contains_key(&0x0019_6390));
 }
 
 /// The cache layer end is a whole Rust entry in all three image profiles;

@@ -36,8 +36,12 @@ const STACK: u32 = ARENA + 0x9ff00;
 /// an object or an AI handle through, each valid with nothing in it
 /// ([`World`]).
 const WORLD: u32 = ARENA + 0xa0000;
+// Reserve the full squad and squad-group capacities used by ai_pools.
+// Map scripts can index their rows directly even when no datum is live.
+const SQUAD_POOL: u32 = WORLD + 0x10000;
+const SQUAD_GROUP_POOL: u32 = WORLD + 0x1d000;
 /// The scenario's tables, as long as they are.
-const TABLES: u32 = ARENA + 0xb0000;
+const TABLES: u32 = WORLD + 0x1f000;
 
 // Guest research points: map-loaded guard, object-list cleanup at tick end,
 // AI query and its source byte, cast-table initializer, indirect dispatch.
@@ -60,8 +64,8 @@ const POOLS: [(u32, u32, i32, i32); 5] = [
     // AI actors, squads, squad groups and the links from an actor to its
     // objects.
     (0x004f_55f0, WORLD + 0x1000, 8, 0x888),
-    (0x0051_e9d8, WORLD + 0x6000, 8, 0x98),
-    (0x0051_e9dc, WORLD + 0x7000, 8, 0x38),
+    (0x0051_e9d8, SQUAD_POOL, 335, 0x98),
+    (0x0051_e9dc, SQUAD_GROUP_POOL, 100, 0x38),
     (0x0050_44c8, WORLD + 0x8000, 8, 0x34),
 ];
 /// The object-name table (`0x004de2d0`): every name unplaced.
@@ -198,6 +202,19 @@ impl Oracle {
             let pool = DatumArray::at(at);
             pool.initialize_contiguous(&mut arena, ARENA, count, width, 0, 0).unwrap();
             pool.make_valid(&mut arena).unwrap();
+            // The group walk at 0x204db0 follows +4 down to NONE. A
+            // zero-filled empty row would send it back to group zero.
+            let links: &[u32] = match at {
+                SQUAD_POOL => &[0x68, 0x74], // first actor, next squad
+                SQUAD_GROUP_POOL => &[4, 8, 0xc, 0x10], // child, squad, sibling, parent
+                _ => continue,
+            };
+            for i in 0..count {
+                let row = pool.element_addr(&arena, i).unwrap();
+                for &offset in links {
+                    arena.set_u32(row + offset, u32::MAX).unwrap();
+                }
+            }
         }
         arena.write(NAMES.1, &[0xff; 0x280 * 4]).unwrap();
         // No first actor in the whole chain.
@@ -260,7 +277,20 @@ impl Oracle {
         for (i, a) in args.iter().enumerate() {
             assert!(self.ram.load(STACK + 4 + 4 * i as u32, &a.to_le_bytes()));
         }
-        for _ in 0..self.budget {
+        // A long call can revisit a loop with different counters. Only
+        // diagnose a cycle if the entire guest state repeats.
+        let mut checkpoint: Option<(Cpu, Vec<u8>)> = None;
+        for step in 0..self.budget {
+            if step >= 1 << 20 {
+                if let Some((saved, bytes)) = &checkpoint {
+                    assert!(saved.eip != cpu.eip || saved != &cpu || *bytes != self.ram.bytes,
+                        "guest entry {entry:#x} repeats at {:#x}, registers {:x?}", cpu.eip, cpu.gpr);
+                }
+                if step.is_power_of_two() {
+                    eprintln!("guest entry {entry:#x}, step {step}, pc {:#x}, registers {:x?}", cpu.eip, cpu.gpr);
+                    checkpoint = Some((cpu.clone(), self.ram.bytes.clone()));
+                }
+            }
             match cpu.eip {
                 HARNESS_EXIT => {
                     assert_eq!(cpu.gpr[4], STACK + 4 + 4 * args.len() as u32);
@@ -624,9 +654,10 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
     let vm_image = VmImage::from_xbe(image.xbe, &catalog).unwrap();
     // The runtime reads its own tables from the guest; the same image.
     assert!(!scenarios.is_empty(), "no maps on the disc");
-    let mut matched = 0;
+    let (mut matched, mut stopped_early, mut gaps) = (0, 0, 0);
     let mut report = Vec::new();
     for (path, scenario) in &scenarios {
+        eprintln!("checking {path}");
         let _ = &vm_image;
         let mut guest = Oracle::new(image, scenario);
         let mut adapter = Oracle::new(image, scenario);
@@ -634,7 +665,6 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
         adapter.budget = guest.budget;
         guest.faults_allowed = true;
         adapter.faults_allowed = true;
-        let mut stopped = None;
         guest.call(CASTS_INITIALIZE);
         adapter.call(CASTS_INITIALIZE);
         // The load fixup (`0x20a750` calls it): string nodes get addresses.
@@ -656,15 +686,12 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
         };
         let mut gap = adapter.gap.take();
         assert_eq!(guest.faulted.is_some(), adapter.faulted.is_some(), "{path}: map initialisation");
-        if guest.faulted.is_none() && gap.is_none() {
+        let mut stopped = guest.faulted.map(|at| (0, at));
+        if stopped.is_none() && gap.is_none() {
             check(&guest, &adapter, -1);
         }
         for tick in 0..ticks {
-            if gap.is_some() {
-                break;
-            }
-            if let Some(at) = guest.faulted {
-                stopped = Some((tick, at));
+            if gap.is_some() || stopped.is_some() {
                 break;
             }
             let enabled = tick % 3 != 1;
@@ -682,17 +709,25 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
             gap = adapter.gap.take();
             if gap.is_some() {
                 println!("{path}: tick {tick}: {}", gap.as_deref().unwrap_or_default());
-                continue;
+                break;
             }
             assert_eq!(guest.faulted.is_some(), adapter.faulted.is_some(), "{path}: tick {tick}");
-            if guest.faulted.is_none() {
-                check(&guest, &adapter, tick);
+            if let Some(at) = guest.faulted {
+                stopped = Some((tick, at));
+                break;
             }
+            check(&guest, &adapter, tick);
         }
         if gap.is_none() {
             assert!(engine::hs_runtime::take_faults().is_empty(), "{path}: a script faulted");
         }
-        matched += 1;
+        if gap.is_some() {
+            gaps += 1;
+        } else if stopped.is_some() {
+            stopped_early += 1;
+        } else {
+            matched += 1;
+        }
         let (globals, scripts) = (scenario.globals().len(), scenario.scripts().len());
         let line = match stopped {
             _ if gap.is_some() => format!(
@@ -710,5 +745,5 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
             std::fs::write(file, report.join("\n") + "\n").unwrap();
         }
     }
-    println!("{matched} maps match");
+    println!("{matched} maps match through {ticks} ticks, {stopped_early} stopped early, {gaps} builtin gaps");
 }
