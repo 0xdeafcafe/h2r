@@ -22,6 +22,8 @@ use std::fmt::Write as _;
 use iced_x86::{Instruction, OpKind, Register};
 use xbe::Xbe;
 
+pub mod gaps;
+
 use crate::cfg::{CallTarget, CfgBuilder};
 use crate::{Analysis, Source, is_code_section};
 
