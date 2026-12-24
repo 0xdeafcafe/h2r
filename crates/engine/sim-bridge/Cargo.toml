@@ -59,6 +59,8 @@ tags.workspace = true
 [dev-dependencies]
 # The reference for the typed callout differentials (lifted_diff.rs).
 lifted = { path = "../../runtime/lifted" }
+# Share raw discovery across isolated nextest processes, never the emitted image.
+recomp = { path = "../../runtime/recomp" }
 hs = { workspace = true, features = ["fixture"] }
 ir.workspace = true
 xiso.workspace = true

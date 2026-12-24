@@ -28,6 +28,13 @@ use lifted::code::{Code, step};
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
 
+/// Each differential runs in a separate process. Only raw analysis is
+/// cached. The original code and scratch RAM belong to the test.
+pub(crate) fn original_image() -> &'static Image {
+    Image::get_with(|xbe| recomp::discover_original(xbe).unwrap())
+        .expect("set H2_XBE to the private base image for this oracle")
+}
+
 /// Where the entry's stack starts (the return address), on both sides.
 pub const STACK: u32 = 0x0070_0800;
 /// Held by every test that installs a wide level

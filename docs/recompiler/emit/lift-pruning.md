@@ -200,12 +200,13 @@ rule off and on and fails on any function that leaves other than the present, th
 held only by a field store in the game's code) and what only they reach, and when `0x401690`, `0x401230`, `0x4011e0`
 or `0x3f9f00` leaves.
 
-An immediate that equals a code address by coincidence is listed in `NOT_CODE_REFS` by instruction address and value
-(`Graph::build_with` takes the list): `add eax, 0x140d4` at `0x1f8ef5` (a field's address after a null test) and
-`push 0x1409b` at `0x1cec3a`, the size argument of the allocator's `allocate` (`[0x468758]`'s vtable `0x453308`, slot
-0 `0x11ca20`, which pushes the argument as the size). Add an entry only after reading the instruction and what its
-operand is; `the_present_and_its_blit_have_no_other_holders` lists every function that still holds the present or its
-blit.
+On the image matching `AUDITED_RETAIL_IMAGE`, `NOT_CODE_REFS` identifies numeric operands by instruction address
+and value. At `0x1f8ef5`, `add eax, 0x140d4` forms a field address after a null test. At `0x1cec3a`, `push 0x1409b`
+passes a size to the allocator at `0x11ca20` (slot 0 of vtable `0x453308`).
+
+Three stores write four-word GPU vertex attribute headers. Instruction `0x1609d` writes `0x101a60` for attribute 6,
+and `0x4ea7b` and `0x22560a` write `0x101ad0` for attribute 13. Both words coincide with instructions inside
+`0x101a10`. Other uses of either value still count as references.
 
 The XBE entry is never cut, even if listed as replaced, so its words still root. The pruned table's ranges cover every
 byte of a dropped body, so an indirect jump into one stops by name (see "Boot safety").
@@ -311,7 +312,7 @@ flowchart TD
   numbers, images and the XDK's library-ID table. If a method also appears in a private vtable, an unreferenced copy
   in metadata (`Graph::blob_words`) leaves the vtable private.
 - On the audited retail image, a numeric value stored only in `DOLBY` also loses its stored root outside the library
-  cuts. The whole image must match `AUDITED_DOLBY_IMAGE`. Code that holds the value or refers to a word containing it,
+  cuts. The whole image must match `AUDITED_RETAIL_IMAGE`. Code that holds the value or refers to a word containing it,
   or a pointer to that word from outside `DOLBY`, rules out this exception. The DSP constants at `0x565938` and
   `0x565950` both equal the location of another DSP word at `0x5679c8`. Neither is a host table reference. Other table
   analyses still count both. Direct calls, table dispatch and explicit roots still retain their targets.
@@ -379,11 +380,15 @@ A match in a symbol table alone never removes code.
 | Player widget, controllers and screens | Read player fields, handle controller state and preserve calls into the screen manager. | `player_widget.rs`, `ui_controller.rs`, `screen_queries.rs` |
 | Session and player data | Read membership and player state, update records and copy save data in the direction selected by DF. | `session_members.rs`, `session_interface.rs`, `player_queries.rs`, `result_records.rs`, `save_queries.rs` |
 | AI, objects and physics | Read and update guest records, including the original scratch registers at calls and returns. | `behavior_queries.rs`, `clump_queries.rs`, `object_queries.rs`, `unit_queries.rs`, `havok_queries.rs` |
-| Game sound | Select scalar and manager methods by omitted entry. Keep the manager's calls and return addresses. | `lib.rs` binds `sim_bridge::sim_sound::{scalars, methods}` |
+| Game sound | Advance loops, query spatial properties, submit sounds and update channel state. | `lib.rs` binds `sim_bridge::sim_sound::{scalars, methods, game_loops, channel_methods, spatial_methods}` |
 | Animation | Copy or interpolate a channel from the sampler's current track and frame, and update the unit's animation state. | `animation_readers.rs`, `unit_animation_methods.rs`, `lib.rs` binds `sim_bridge::animation_codecs` |
 | AI and simulation | Walk the squad, actor, behaviour, biped, object and Havok component records. | `squad_queries.rs`, `actor_methods.rs`, `behavior_methods.rs`, `biped_queries.rs`, `object_methods.rs`, `havok_component.rs` |
 | Presentation and rules | Look up animation records, update effects and run interface and game engine methods. | `animation_definitions.rs`, `effect_queries.rs`, `interface_methods.rs`, `game_engine_queries.rs`, `gameplay_state.rs` |
 | Scalar results and field access | Preserve register widths, flags, memory access order and stack cleanup. | `scalar_returns.rs`, `simple_methods.rs`, `field_setters.rs` |
+
+The bridge owns callbacks that operate directly on SIMD or x87 state. They include the unit and vehicle
+motion calculations, effect and AI calculations, Havok box contacts and geometry helpers. The boot adapters pass a byte reader
+and selected entry addresses into these installers. The bridge never constructs a lift plan.
 
 The boot adapters share the stack and fingerprint helpers in `callback_abi.rs`. A stack fault leaves ESP at the last
 completed access. `Dispatch::resume_claimed` checks both image selectors and native continuations for collisions
@@ -439,7 +444,8 @@ find the same crashes before a boot. They run in the normal suite over the plan 
 
 The addresses come from two places:
 
-- the plans: every `calls_guest` point and every hook's `resumes` and `generated_resumes` site;
+- the plans: every `calls_guest` point and each hook's `generated_resumes` site. The hook supplies its own
+  `resumes` sites. A separate check verifies their ownership at the implementation entry.
 - a scan of the non-test source under `crates/` (comment lines and `#[cfg(test)]` modules skipped). It reads
   `GuestCall::new(X)`, a HaloScript body's `SoundCall::new(X, then)`, `TransferAbi::resume(X)` and `jump(X)`, the
   callee `X` of `g.call(c, X, ret)` (its return site is a Rust segment boundary, finished by `port_callout::finish`,
@@ -449,8 +455,13 @@ The addresses come from two places:
   it. A variable, a field or a name with two values is not static; the test prints how many sites that leaves, and
   each finding names `file:line`.
 
-A target is a finding when its owner function is in `Keep::dropped`, unless it is a replaced entry in the plan (Rust
-answers it). The scanner's own tests (`registration::prune_check::scanner`) need no image.
+A call or jump into dropped code must land on a replaced entry. For `TransferAbi::resume`, the test installs the
+omitted callbacks into an empty dispatch and checks the exact continuation address. A native continuation answers
+only a resume. Hook declarations still require their generated sites.
+
+The unit ping query returns control to the Ghost skull gate at `0xc9869` with the comparison flags intact. Its
+fall-through at `0xc986b` stays available to Firefight. The scanner tests (`registration::prune_check::scanner`)
+need no image.
 
 ### Differential tests
 

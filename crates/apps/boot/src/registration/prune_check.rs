@@ -30,12 +30,12 @@ use super::profiles::{profile_cases, profile_plans, registry};
 /// What a source site does with the address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    /// `GuestCall::new(X)`, `g.call(c, X, ret)`: runs the guest at `X`.
+    /// A guest call or `TransferAbi::jump(X)` enters the function at `X`.
     Call,
-    /// `TransferAbi::resume(X)`, `TransferAbi::jump(X)`: control continues
-    /// in generated code at `X`. (A `g.call` return address is no resume:
-    /// the segment's caller finishes the frame in Rust, `port_callout::finish`.)
+    /// `TransferAbi::resume(X)` selects a native or generated continuation.
     Resume,
+    /// A hook explicitly hands control back to a generated selector.
+    GeneratedResume,
     /// An element of a `GUEST_CALLS`-style list.
     List,
 }
@@ -182,7 +182,7 @@ fn find_sites(file: &str, text: &str) -> Vec<Site> {
     for (pat, kind) in [
         ("GuestCall::new(", Kind::Call),
         ("TransferAbi::resume(", Kind::Resume),
-        ("TransferAbi::jump(", Kind::Resume),
+        ("TransferAbi::jump(", Kind::Call),
     ] {
         for (at, _) in text.match_indices(pat) {
             if let Some(args) = balanced(&text[at + pat.len()..], '(', ')') {
@@ -429,7 +429,10 @@ fn ctx() -> Option<&'static Ctx> {
         };
         let data: &'static [u8] = Box::leak(std::fs::read(&path).unwrap().into_boxed_slice());
         let x: &'static xbe::Xbe<'static> = Box::leak(Box::new(xbe::Xbe::parse(data).unwrap()));
-        let analysis = analyze::analyze(x).unwrap();
+        // Use the same entry boundaries as the desktop emitter. In particular,
+        // a pinned interior gate should not keep its replaced caller alive.
+        crate::register_image_entries();
+        let (analysis, _) = recomp::analyze_cached(x, recomp::analysis_cache(data).as_deref()).unwrap();
         // What `recomp::prune::plan` does with the registered list.
         let mut replaced = super::lift_replaced();
         replaced.entries.retain(|addr, _| analysis.functions.contains_key(addr));
@@ -463,12 +466,24 @@ impl Ctx {
             .or_else(|| self.graph.functions.range(..=va).next_back().map(|(&f, _)| f))
     }
 
-    /// The targets that lie in dropped code. An installed hook entry is no
-    /// finding: Rust answers it.
+    /// Install only omitted roots, as the emitted table does. With no image
+    /// handlers loaded, every claimed resume belongs to a native callback.
     fn findings(&self, targets: &[Target]) -> Vec<Finding> {
+        let mut dispatch = runtime::Dispatch::default();
+        let roots: Vec<_> = self.replaced.entries.values()
+            .chain(self.replaced.declared.values())
+            .filter(|root| self.keep.dropped.contains_key(&root.entry))
+            .cloned()
+            .collect();
+        crate::install_table_callbacks(&mut dispatch, self.x, &roots).unwrap();
         let mut out = Vec::new();
         for t in targets {
-            if self.replaced.entries.contains_key(&t.addr) {
+            let answered = match t.kind {
+                Kind::Call | Kind::List => self.replaced.entries.contains_key(&t.addr),
+                Kind::Resume => dispatch.resume_claimed(t.addr),
+                Kind::GeneratedResume => false,
+            };
+            if answered {
                 continue;
             }
             let Some(owner) = self.owner(t.addr) else { continue };
@@ -518,7 +533,7 @@ impl Ctx {
         let t = &f.target;
         let kind = match t.kind {
             Kind::Call => "calls",
-            Kind::Resume => "resumes at",
+            Kind::Resume | Kind::GeneratedResume => "resumes at",
             Kind::List => "lists",
         };
         let mut s = format!("{}: {kind} {:#010x}, in {:#010x}, left out of the lift", t.at, t.addr, f.owner);
@@ -783,7 +798,7 @@ fn the_present_and_its_blit_are_dropped_from_the_shared_image() {
 }
 
 /// What the plans declare Rust calls or resumes at: `calls_guest` points
-/// and every hook's continuation sites.
+/// and each hook's handoffs to generated continuations.
 fn declared_targets(plans: &[hooks::Plan]) -> Vec<Target> {
     let mut out = Vec::new();
     for plan in plans {
@@ -792,11 +807,13 @@ fn declared_targets(plans: &[hooks::Plan]) -> Vec<Target> {
         }
         for chain in plan.chains.values() {
             for hook in chain.hooks() {
-                let (resume, generated) = hook.continuation_sites();
-                for &addr in resume.iter().chain(generated) {
+                // The implementation installs its own native resumes. Entry
+                // ownership and uniqueness are checked per profile in tests.rs.
+                let (_, generated) = hook.continuation_sites();
+                for &addr in generated {
                     out.push(Target {
                         addr,
-                        kind: Kind::Resume,
+                        kind: Kind::GeneratedResume,
                         at: format!("{} resume site of {}", hook.feature, chain.point.name),
                     });
                 }
@@ -969,6 +986,15 @@ mod scanner {
         assert!(got.contains(&(3, Kind::Resume, "0x31c9b4")), "{got:?}");
         assert!(got.contains(&(4, Kind::Call, "LOOKUP")), "{got:?}");
         assert!(!got.contains(&(4, Kind::Resume, "0x1cc0d9")), "{got:?}");
+    }
+
+    #[test]
+    fn a_jump_enters_a_body_and_only_resume_selects_a_continuation() {
+        let sites = find_sites("x.rs", "TransferAbi::jump(0x1234)\nTransferAbi::resume(0x1234)");
+        // find_sites groups matches by spelling, not source order.
+        let mut got: Vec<_> = sites.iter().map(|s| (s.line, s.kind, s.expr.as_str())).collect();
+        got.sort_by_key(|s| s.0);
+        assert_eq!(got, [(1, Kind::Call, "0x1234"), (2, Kind::Resume, "0x1234")]);
     }
 
     #[test]

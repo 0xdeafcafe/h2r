@@ -12,11 +12,11 @@ For a fixture with a contiguous scratch area above the XBE, use
 the image extent and copies RAM through `end`. Map the same range in
 the native guest so both paths fault at the same boundary.
 
-Boot’s callback tests load the verified image through `callback_abi::image`.
-They share raw instruction discovery across test processes using the
-[boot cache](../boot.md). Each test still runs its own original instructions
-against its own copy of memory. Render-specific entry points from the
-emission plan stay out of the oracle.
+Boot’s `callback_abi::image` and the simulation bridge’s
+`lifted_diff::original_image` share raw instruction discovery across test
+processes through the [boot cache](../boot.md). Each test runs the original
+instructions against its own copy of memory. Render-specific entry points
+from the emission plan stay out of the oracle.
 
 A test can lift the original directly from the XBE even when the game's build
 prunes it. See [lift pruning](../../recompiler/emit/lift-pruning.md#differential-tests).
@@ -24,5 +24,5 @@ prunes it. See [lift pruning](../../recompiler/emit/lift-pruning.md#differential
 | Module | What it provides |
 |---|---|
 | `image` | Loads, verifies and analyses the retail XBE once per test binary. The tests use `H2_XBE` or `disc/default.xbe` and skip without an image. `Rng` supplies seeded fixtures. |
-| `code` | `Original` lifts functions on demand. `Assembled` lowers x86 for synthetic tests. `step`, `segment` and `run_until` drive the interpreter. |
+| `code` | `Original` lifts functions on demand. `Assembled` lowers x86 for synthetic tests. `step`, `segment` and `run_until` drive the interpreter. `segment_with_tails` also stops at jumps to callees selected by the fixture. |
 | `cpu` | Converts between the runtime and interpreter register files and reports register differences. |

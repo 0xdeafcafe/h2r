@@ -180,8 +180,34 @@ pub fn segment<M: Memory>(
     mem: &mut M,
     limit: u64,
 ) -> Result<TransferAbi, StepError> {
+    segment_until(code, cpu, mem, limit, |_| false)
+}
+
+/// Like [`segment`], but also hands a tail jump to a stub back to the
+/// caller. Only a jump can match. A local branch or fall-through keeps
+/// running, even if it reaches an address the fixture uses as a stub.
+/// Keep the interpreter loop in this crate, as with [`step_original`].
+#[inline(never)]
+pub fn segment_with_tails(
+    code: &mut dyn Code,
+    cpu: &mut Cpu,
+    mem: &mut interp::FlatMemory,
+    limit: u64,
+    is_tail: &dyn Fn(u32) -> bool,
+) -> Result<TransferAbi, StepError> {
+    segment_until(code, cpu, mem, limit, is_tail)
+}
+
+fn segment_until<M: Memory>(
+    code: &mut (impl Code + ?Sized),
+    cpu: &mut Cpu,
+    mem: &mut M,
+    limit: u64,
+    is_tail: impl Fn(u32) -> bool,
+) -> Result<TransferAbi, StepError> {
     for _ in 0..limit {
         match step(code, cpu, mem)? {
+            Flow::Jump { target, .. } if is_tail(target) => return Ok(TransferAbi::jump(target)),
             Flow::Return { target } => return Ok(TransferAbi::ret(target)),
             Flow::Call {
                 target,
@@ -242,6 +268,20 @@ mod tests {
         let t = segment(&mut asm, &mut cpu, &mut mem, 100).unwrap();
         assert_eq!(t, TransferAbi::ret(0x100a));
         assert_eq!(cpu.eip, 0x100a);
+    }
+
+    #[test]
+    fn only_a_selected_jump_ends_a_tail_segment() {
+        // nop; jmp 0x1004; int3; jmp 0x2000
+        let mut code = Assembled::new(BASE, &[0x90, 0xeb, 1, 0xcc, 0xe9, 0xf7, 0x0f, 0, 0]);
+        let mut cpu = Cpu { eip: BASE, ..Cpu::default() };
+        let mut mem = interp::FlatMemory::new(0, 0);
+        let tail = |pc| matches!(pc, 0x1001 | 0x2000);
+        assert_eq!(segment_with_tails(&mut code, &mut cpu, &mut mem, 2, &tail), Err(StepError::Limit(0x1004)));
+        assert_eq!(segment_with_tails(&mut code, &mut cpu, &mut mem, 1, &tail), Ok(TransferAbi::jump(0x2000)));
+        assert_eq!(cpu.eip, 0x2000);
+        cpu.eip = BASE;
+        assert_eq!(segment(&mut code, &mut cpu, &mut mem, 4), Err(StepError::NoCode(0x2000)));
     }
 
     #[test]

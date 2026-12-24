@@ -1766,6 +1766,43 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::gameplay_state::FEATURE, 29, 5366),
         (crate::animation_codecs::FEATURE, 14, 3972),
         (crate::unit_animation_methods::FEATURE, 34, 4547),
+        (crate::widget_methods::FEATURE, 34, 4074),
+        (crate::object_types::FEATURE, 35, 4639),
+        (crate::pose_callbacks::FEATURE, 4, 844),
+        (crate::sound_game_loops::FEATURE, 3, 2460),
+        (crate::simulation_records::FEATURE, 28, 3075),
+        (crate::havok_world_methods::FEATURE, 38, 3924),
+        (crate::behavior_actions::FEATURE, 52, 4588),
+        (crate::vehicle_weapon_methods::FEATURE, 20, 3496),
+        (crate::level_records::FEATURE, 39, 3587),
+        (crate::unit_actions::FEATURE, 13, 5624),
+        (crate::multiplayer_rules::FEATURE, 61, 5820),
+        (crate::behavior_decisions::FEATURE, 29, 4487),
+        (crate::vehicle_weapon_math::FEATURE, 13, 5154),
+        (crate::player_feedback::FEATURE, 16, 2512),
+        (crate::simulation_lifecycle::FEATURE, 21, 3275),
+        (crate::unit_motion_queries::FEATURE, 13, 2438),
+        (crate::math_callbacks::FEATURE, 29, 7440),
+        (crate::unit_float_actions::FEATURE, 8, 1797),
+        (crate::havok_box_contacts::FEATURE, 32, 10748),
+        (crate::interface_windows::FEATURE, 66, 4894),
+        (crate::sound_channel_methods::FEATURE, 10, 1983),
+        (crate::simulation_players::FEATURE, 43, 5967),
+        (crate::unit_motion_actions::FEATURE, 4, 2684),
+        (crate::math_x87::FEATURE, 22, 9879),
+        (crate::script_runtime_methods::FEATURE, 33, 3192),
+        (crate::effect_math::FEATURE, 13, 7612),
+        (crate::string_methods::FEATURE, 17, 2090),
+        (crate::actor_definitions::FEATURE, 36, 4498),
+        (crate::observer_queries::FEATURE, 21, 2419),
+        (crate::simulation_damage::FEATURE, 30, 4888),
+        (crate::ai_frame_methods::FEATURE, 40, 6060),
+        (crate::interface_network_views::FEATURE, 71, 4531),
+        (crate::havok_shape_methods::FEATURE, 32, 4650),
+        (crate::multiplayer_scoring::FEATURE, 16, 6237),
+        (crate::behavior_math::FEATURE, 34, 4368),
+        (crate::sound_spatial_methods::FEATURE, 5, 1713),
+        (crate::ai_clump_math::FEATURE, 17, 1601),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {
@@ -1784,6 +1821,39 @@ fn only_the_table_callbacks_leave_the_shared_image() {
     // stored pointers once, then rerun the reachability walk for each plan.
     let mut graph = analyze::prune::Graph::build(&xbe, &analysis);
     let mut after = plan.keep_graph(&xbe, &graph).keep;
+    // The ping query returns control to the Firefight Ghost gate. The
+    // hook may select its fall-through even outside campaign.
+    for entry in [0x000c_9869, 0x000c_986b] {
+        assert!(after.kept.contains(&entry), "lost Ghost gate entry {entry:#x}");
+    }
+
+    // Treating three vertex attribute headers as pointers would keep
+    // exactly the weapon method they happen to point inside. Check the
+    // actual stores and replay only those edges on the same retail graph.
+    {
+        let stores = [
+            (0x15ec0, 0x1609d, 6u32),
+            (0x4e260, 0x4ea7b, 13),
+            (0x224fd0, 0x22560a, 13),
+        ];
+        let mut numbers = analyze::prune::NOT_CODE_REFS.to_vec();
+        for (writer, pc, attribute) in stores {
+            let header = 0x0010_1a00 + 16 * attribute;
+            let bytes = xbe.bytes_at(pc, 6).unwrap();
+            assert_eq!(bytes[..2], [0xc7, 0x00]);
+            assert_eq!(bytes[2..], header.to_le_bytes());
+            let index = numbers.iter().position(|&pair| pair == (pc, header)).unwrap();
+            numbers.swap_remove(index);
+            assert_eq!(analysis.claim(header), Some(('I', Some(0x101a10))));
+            assert!(!graph.functions[&writer].refs.contains(&header));
+        }
+        let baseline = analyze::prune::Graph::build_with(&xbe, &analysis, &numbers, true);
+        let old = lifted(&plan.keep_graph(&xbe, &baseline).keep);
+        let new = lifted(&after);
+        assert!(new.is_subset(&old));
+        assert_eq!(old.difference(&new).copied().collect::<Vec<_>>(), [0x101a10]);
+    }
+
     // Both UI flows pass a pointer just past a POP ESI. Retaining the
     // preceding instruction alone would leave no callable entry at PUSH ESI.
     for (target, pushes) in guest_layout::points::FILE_ERROR_CALLBACKS.into_iter()
@@ -1938,16 +2008,18 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         eprintln!("DirectSound: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
     }
     let calls = super::profiles::profile_calls(&super::profiles::profile_plans());
+    // Each replay is independent of its assertions. Report every difference
+    // together so a bad target cannot hide problems in the other families.
+    let mut differences = Vec::new();
     while let Some((feature, name, addresses, targets, expected_bytes)) = families.pop() {
         for target in targets {
             // Stored callbacks may enter a retained function at a registered
             // jump target. An arbitrary instruction with a known owner is insufficient.
             let retained_label = graph.jump_targets.contains(&target)
                 && graph.interior.get(&target).is_some_and(|owner| after.kept.contains(owner));
-            assert!(
-                after.kept.contains(&target) || plan.entries.contains_key(&target) || retained_label,
-                "{feature} lost handler {target:#x}"
-            );
+            if !(after.kept.contains(&target) || plan.entries.contains_key(&target) || retained_label) {
+                differences.push(format!("{feature} lost handler {target:#x}"));
+            }
         }
         for &entry in &addresses {
             assert_eq!(dispatch.override_name(entry), Some(name));
@@ -1961,13 +2033,20 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         let before = plan.keep_graph(&xbe, &graph).keep;
         let (old, new) = (lifted(&before), lifted(&after));
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
-        assert_eq!(removed, addresses.into_iter().collect(), "{feature}");
-        assert!(new.is_subset(&old));
+        let expected = addresses.into_iter().collect::<BTreeSet<_>>();
         let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
-        assert_eq!(bytes, expected_bytes, "{feature}");
+        if removed != expected || !new.is_subset(&old) || bytes != expected_bytes {
+            let missing = expected.difference(&removed).collect::<Vec<_>>();
+            let extra = removed.difference(&expected).collect::<Vec<_>>();
+            let added = new.difference(&old).collect::<Vec<_>>();
+            differences.push(format!(
+                "{feature} removed {bytes} bytes (expected {expected_bytes}), missing {missing:x?}, extra {extra:x?}, added {added:x?}"
+            ));
+        }
         eprintln!("{feature}: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
         after = before;
     }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
 /// Writes the plan's replaced entries to `$H2_REPLACED_OUT`, one
@@ -2042,14 +2121,12 @@ fn audio_overrides_replace_individual_entries_in_every_profile() {
     assert!(lift.calls.contains(&voice::hle::addr::ENGINE_DPC));
 }
 
-/// What the retail plan must replace at least, and what the walk must then
-/// leave out. MIN_REPLACED is measured: 72 entries are replaced in every
-/// profile (`the_replacing_features_are_replaced_in_every_profile`); the
-/// twelve render hooks marked `replaces_guest` since add none to that count.
-/// MIN_DROPPED_BYTES is still an ESTIMATE (46.7 KB measured before those
-/// marks, about 52 KB with them). Raised as more of the guest goes.
-const MIN_REPLACED: usize = 72;
-const MIN_DROPPED_BYTES: u32 = 50_000;
+// The profile intersection counts hook points only. The retail image
+// also includes host callbacks and table entries, so use separate floors.
+// The exact per-family checks above catch losses within either total.
+const MIN_SHARED_POINTS: usize = 1_364;
+const MIN_REPLACED: usize = 4_000;
+const MIN_DROPPED_BYTES: u32 = 1_400_000;
 
 /// Every full replacement counts (docs/recompiler/emit/lift-pruning.md, "The
 /// replaced list"): the render and sim pieces' implementations and the tick
@@ -2070,7 +2147,7 @@ fn the_replacing_features_are_replaced_in_every_profile() {
             .map(|(_, p)| p.name).collect();
         eprintln!("{name}: {} replacements, {} shared, outside the intersection: {specific:?}", local.len(), replaced.len());
     }
-    assert!(replaced.len() >= MIN_REPLACED, "{} replaced: {:?}", replaced.len(), replaced.values().map(|p| p.name).collect::<Vec<_>>());
+    assert!(replaced.len() >= MIN_SHARED_POINTS, "{} replaced: {:?}", replaced.len(), replaced.values().map(|p| p.name).collect::<Vec<_>>());
     // The runtime selects by address. Commands such as cs_fly_to have
     // separate evaluators for different argument lists.
     for (entry, name) in engine::hs_runtime::rust_evaluators() {

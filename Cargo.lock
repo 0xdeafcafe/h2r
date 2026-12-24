@@ -10195,6 +10195,7 @@ dependencies = [
  "lifted",
  "logging",
  "map",
+ "recomp",
  "runtime",
  "sim-ai",
  "sim-anim",

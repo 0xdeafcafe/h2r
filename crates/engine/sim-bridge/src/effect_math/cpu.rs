@@ -1,0 +1,487 @@
+//! The instruction effects the ports share. A flag an instruction leaves
+//! undefined reads as zero and loses its validity bit, as the lift has it. A
+//! memory operand is read by the caller first, so a faulting read leaves the
+//! flags and the SSE and x87 state untouched.
+
+use runtime::guest::{Access, FaultReason};
+use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
+use sim_collision_bridge::glue::{add_flags, inc_flags, logic_flags, sub_flags};
+use x87::abi::{self as fp, ARITH_POP, arith_op, src_kind, status, unary_op};
+
+pub(super) type Step = Result<TransferAbi, GuestFault>;
+pub(super) type Fault<T = ()> = Result<T, GuestFault>;
+
+const CF: u32 = 1;
+const PF: u32 = 1 << 2;
+const AF: u32 = 1 << 4;
+const ZF: u32 = 1 << 6;
+const SF: u32 = 1 << 7;
+const OF: u32 = 1 << 11;
+const STATUS: u32 = CF | PF | AF | ZF | SF | OF;
+
+fn put(c: &mut CpuAbi, value: u32, written: u32, undefined: u32) {
+    c.eflags = (c.eflags & !(written | undefined)) | (value & written);
+    c.eflags_defined = (c.eflags_defined | written) & !undefined;
+}
+
+fn result_bits(r: u32) -> u32 {
+    (u32::from(r >> 31 != 0) * SF)
+        | (u32::from(r == 0) * ZF)
+        | (u32::from((r as u8).count_ones() % 2 == 0) * PF)
+}
+
+// ---- integer ----
+
+pub(super) fn add(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
+    add_flags(c, a, b);
+    a.wrapping_add(b)
+}
+
+pub(super) fn sub(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
+    sub_flags(c, a, b, 32);
+    a.wrapping_sub(b)
+}
+
+pub(super) fn cmp(c: &mut CpuAbi, a: u32, b: u32) {
+    sub_flags(c, a, b, 32);
+}
+
+pub(super) fn cmp16(c: &mut CpuAbi, a: u16, b: u16) {
+    sub_flags(c, u32::from(a), u32::from(b), 16);
+}
+
+pub(super) fn cmp8(c: &mut CpuAbi, a: u8, b: u8) {
+    sub_flags(c, u32::from(a), u32::from(b), 8);
+}
+
+pub(super) fn and(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
+    logic_flags(c, a & b);
+    a & b
+}
+
+pub(super) fn or(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
+    logic_flags(c, a | b);
+    a | b
+}
+
+/// `xor r, r`.
+pub(super) fn zero(c: &mut CpuAbi) -> u32 {
+    logic_flags(c, 0);
+    0
+}
+
+pub(super) fn test(c: &mut CpuAbi, v: u32) {
+    logic_flags(c, v);
+}
+
+/// Sign extension carries bit 15 into SF and leaves ZF and PF alone.
+pub(super) fn test16(c: &mut CpuAbi, v: u16) {
+    logic_flags(c, v as i16 as u32);
+}
+
+pub(super) fn test8(c: &mut CpuAbi, v: u8) {
+    logic_flags(c, v as i8 as u32);
+}
+
+pub(super) fn inc(c: &mut CpuAbi, a: u32) -> u32 {
+    inc_flags(c, a);
+    a.wrapping_add(1)
+}
+
+/// `shl a, n`; a masked count of zero writes no flag.
+pub(super) fn shl(c: &mut CpuAbi, a: u32, n: u32) -> u32 {
+    let n = n & 31;
+    if n == 0 {
+        return a;
+    }
+    let r = a << n;
+    let carry = (a >> (32 - n)) & 1;
+    let overflow = (r >> 31) ^ carry;
+    let one = if n == 1 { OF } else { 0 };
+    put(
+        c,
+        result_bits(r) | carry * CF | overflow * OF,
+        CF | PF | ZF | SF | one,
+        AF | (OF & !one),
+    );
+    r
+}
+
+/// `shr a, n` with `0 < n < 32`.
+pub(super) fn shr(c: &mut CpuAbi, a: u32, n: u32) -> u32 {
+    let r = a >> n;
+    let carry = (a >> (n - 1)) & 1;
+    let one = if n == 1 { OF } else { 0 };
+    put(
+        c,
+        result_bits(r) | carry * CF | (a >> 31) * OF,
+        CF | PF | ZF | SF | one,
+        AF | (OF & !one),
+    );
+    r
+}
+
+/// `sar a, n` with `1 < n < 32`.
+pub(super) fn sar(c: &mut CpuAbi, a: u32, n: u32) -> u32 {
+    let r = ((a as i32) >> n) as u32;
+    let carry = (a >> (n - 1)) & 1;
+    put(c, result_bits(r) | carry * CF, CF | PF | ZF | SF, AF | OF);
+    r
+}
+
+/// Two- and three-operand `imul`.
+pub(super) fn imul(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
+    let wide = i64::from(a as i32) * i64::from(b as i32);
+    let lost = wide != i64::from(wide as i32);
+    put(c, u32::from(lost) * (CF | OF), CF | OF, PF | AF | ZF | SF);
+    wide as u32
+}
+
+// ---- conditions ----
+
+fn flag(c: &CpuAbi, bit: u32) -> bool {
+    c.eflags & bit != 0
+}
+
+/// `je`/`jz`.
+pub(super) fn equal(c: &CpuAbi) -> bool {
+    flag(c, ZF)
+}
+
+/// `ja`.
+pub(super) fn above(c: &CpuAbi) -> bool {
+    !flag(c, CF) && !flag(c, ZF)
+}
+
+/// `jl`.
+pub(super) fn less(c: &CpuAbi) -> bool {
+    flag(c, SF) != flag(c, OF)
+}
+
+/// `jle`.
+pub(super) fn less_or_equal(c: &CpuAbi) -> bool {
+    flag(c, ZF) || less(c)
+}
+
+/// `jp`.
+pub(super) fn parity(c: &CpuAbi) -> bool {
+    flag(c, PF)
+}
+
+// ---- stack and memory ----
+
+pub(super) fn push(c: &mut CpuAbi, g: &mut Guest, value: u32) -> Fault {
+    let esp = c.esp.wrapping_sub(4);
+    g.set_u32(esp, value)?;
+    c.esp = esp;
+    Ok(())
+}
+
+pub(super) fn pop(c: &mut CpuAbi, g: &Guest) -> Fault<u32> {
+    let value = g.u32(c.esp)?;
+    c.esp = c.esp.wrapping_add(4);
+    Ok(value)
+}
+
+pub(super) fn at(base: u32, offset: u32) -> u32 {
+    base.wrapping_add(offset)
+}
+
+pub(super) fn set_u16(g: &mut Guest, addr: u32, value: u32) -> Fault {
+    g.write(addr, (value as u16).to_le_bytes())
+}
+
+/// Write the low byte of a register.
+pub(super) fn set_low8(register: &mut u32, value: u32) {
+    *register = *register & !0xff | value & 0xff;
+}
+
+/// Write the low word of a register.
+pub(super) fn set_low16(register: &mut u32, value: u32) {
+    *register = *register & !0xffff | value & 0xffff;
+}
+
+/// `movsx r32, r16`.
+pub(super) fn sx16(value: u32) -> u32 {
+    value as i16 as u32
+}
+
+/// `lahf`.
+pub(super) fn lahf(c: &mut CpuAbi) {
+    let ah = (c.eflags & (CF | PF | AF | ZF | SF)) | 2;
+    c.eax = c.eax & !0xff00 | ah << 8;
+}
+
+// ---- SSE ----
+
+/// An unmasked SIMD exception is the guest's `#XM`.
+fn exception() -> GuestFault {
+    GuestFault {
+        addr: 0,
+        len: 0,
+        access: Access::Execute,
+        reason: FaultReason::InvalidOperation,
+    }
+}
+
+pub(super) fn low_ss(c: &CpuAbi, r: usize) -> u32 {
+    u128::from_le_bytes(c.xmm[r]) as u32
+}
+
+/// `movss` from memory: the upper lanes clear.
+pub(super) fn load_ss(c: &mut CpuAbi, r: usize, bits: u32) {
+    c.xmm[r] = u128::from(bits).to_le_bytes();
+}
+
+pub(super) fn movaps(c: &mut CpuAbi, to: usize, from: usize) {
+    c.xmm[to] = c.xmm[from];
+}
+
+/// `xorps r, r`.
+pub(super) fn clear(c: &mut CpuAbi, r: usize) {
+    c.xmm[r] = [0; 16];
+}
+
+type Scalar = fn(&mut u32, u128, u32) -> Result<u128, simd::Xm>;
+
+fn scalar(c: &mut CpuAbi, op: Scalar, r: usize, source: u32) -> Fault {
+    let value = op(&mut c.mxcsr, u128::from_le_bytes(c.xmm[r]), source).map_err(|_| exception())?;
+    c.xmm[r] = value.to_le_bytes();
+    Ok(())
+}
+
+pub(super) fn addss(c: &mut CpuAbi, r: usize, source: u32) -> Fault {
+    scalar(c, simd::addss, r, source)
+}
+
+pub(super) fn subss(c: &mut CpuAbi, r: usize, source: u32) -> Fault {
+    scalar(c, simd::subss, r, source)
+}
+
+pub(super) fn mulss(c: &mut CpuAbi, r: usize, source: u32) -> Fault {
+    scalar(c, simd::mulss, r, source)
+}
+
+pub(super) fn divss(c: &mut CpuAbi, r: usize, source: u32) -> Fault {
+    scalar(c, simd::divss, r, source)
+}
+
+pub(super) fn comiss(c: &mut CpuAbi, r: usize, source: u32) -> Fault {
+    let value = low_ss(c, r);
+    let bits = simd::comiss(&mut c.mxcsr, value, source).map_err(|_| exception())?;
+    put(c, bits, STATUS, 0);
+    Ok(())
+}
+
+pub(super) fn ucomiss(c: &mut CpuAbi, r: usize, source: u32) -> Fault {
+    let value = low_ss(c, r);
+    let bits = simd::ucomiss(&mut c.mxcsr, value, source).map_err(|_| exception())?;
+    put(c, bits, STATUS, 0);
+    Ok(())
+}
+
+// ---- x87 ----
+
+/// Run `body` on the x87 state as the helpers hold it.
+fn x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
+    let r = &mut c.x87;
+    let mut x = fp::X87Abi {
+        st: r.st,
+        control: r.control,
+        status: r.status,
+        tag: r.tag,
+        opcode: r.opcode,
+        instruction_pointer: r.instruction_pointer,
+        data_pointer: r.data_pointer,
+        instruction_selector: r.instruction_selector,
+        data_selector: r.data_selector,
+    };
+    let result = body(&mut x);
+    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
+    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
+    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
+    result
+}
+
+/// A pending unmasked exception (`#MF`) or an unmodelled one faults.
+fn done(code: u32) -> Fault {
+    if code == status::OK {
+        Ok(())
+    } else {
+        Err(exception())
+    }
+}
+
+/// An x87 instruction's address and first two bytes, which FIP and FOP record.
+pub(super) type Site = (u32, u16);
+
+const GUEST_CS: u16 = 0x08;
+const GUEST_DS: u16 = 0x10;
+
+/// What the lift records once a non-control x87 instruction completes: FIP,
+/// FCS and FOP, and FDP and FDS for a memory operand.
+fn mark(c: &mut CpuAbi, (pc, code): Site, operand: Option<u32>) {
+    c.x87.instruction_pointer = pc;
+    c.x87.instruction_selector = GUEST_CS;
+    c.x87.opcode = code & 0x7ff;
+    if let Some(address) = operand {
+        c.x87.data_pointer = address;
+        c.x87.data_selector = GUEST_DS;
+    }
+}
+
+/// Run one instruction's helper and record it if it completed.
+fn step(
+    c: &mut CpuAbi,
+    site: Site,
+    operand: Option<u32>,
+    body: impl FnOnce(&mut fp::X87Abi) -> u32,
+) -> Fault {
+    done(x87(c, body))?;
+    mark(c, site, operand);
+    Ok(())
+}
+
+/// `fld dword`, with the address its `bits` were read from, as for the other
+/// memory forms.
+pub(super) fn fld32(c: &mut CpuAbi, site: Site, addr: u32, bits: u32) -> Fault {
+    step(c, site, Some(addr), |x| fp::ld_f32(x, bits))
+}
+
+fn arith(
+    c: &mut CpuAbi,
+    site: Site,
+    operand: Option<u32>,
+    op: u32,
+    to: u32,
+    kind: u32,
+    source: u64,
+) -> Fault {
+    step(c, site, operand, |x| fp::arith(x, op, to, kind, source))
+}
+
+pub(super) fn fmul32(c: &mut CpuAbi, site: Site, addr: u32, bits: u32) -> Fault {
+    arith(
+        c,
+        site,
+        Some(addr),
+        arith_op::MUL,
+        0,
+        src_kind::F32,
+        u64::from(bits),
+    )
+}
+
+/// `faddp st(1), st`.
+pub(super) fn faddp(c: &mut CpuAbi, site: Site) -> Fault {
+    arith(c, site, None, arith_op::ADD | ARITH_POP, 1, src_kind::ST, 0)
+}
+
+pub(super) fn fxch(c: &mut CpuAbi, site: Site) -> Fault {
+    step(c, site, None, |x| fp::xch(x, 1))
+}
+
+pub(super) fn fabs(c: &mut CpuAbi, site: Site) -> Fault {
+    step(c, site, None, |x| fp::unary(x, unary_op::ABS))
+}
+
+/// `fstp st(0)`.
+pub(super) fn fdrop(c: &mut CpuAbi, site: Site) -> Fault {
+    step(c, site, None, |x| fp::st_st(x, 0, true))
+}
+
+/// `fcompi st, st(1)`.
+pub(super) fn fcompi(c: &mut CpuAbi, site: Site) -> Fault {
+    let bits = x87(c, |x| fp::cmp(x, 0, src_kind::ST, 1, 1, true));
+    if bits & status::MASK != 0 {
+        return Err(exception());
+    }
+    put(c, bits, STATUS, 0);
+    mark(c, site, None);
+    Ok(())
+}
+
+/// Convert ST(0), write it, then commit: a faulting write leaves the x87
+/// state untouched.
+fn store(c: &mut CpuAbi, g: &mut Guest, site: Site, addr: u32, pop: bool) -> Fault {
+    let (code, value, word) = x87(c, |x| {
+        let (code, store) = fp::st_f32(x, 0);
+        (code, store.value, store.status)
+    });
+    match code {
+        status::OK => {
+            g.set_u32(addr, value)?;
+            x87(c, |x| fp::store_commit(x, word, pop));
+        }
+        status::SUPPRESS => x87(c, |x| fp::store_commit(x, word, false)),
+        _ => return Err(exception()),
+    }
+    mark(c, site, Some(addr));
+    Ok(())
+}
+
+pub(super) fn fst32(c: &mut CpuAbi, g: &mut Guest, site: Site, addr: u32) -> Fault {
+    store(c, g, site, addr, false)
+}
+
+pub(super) fn fstp32(c: &mut CpuAbi, g: &mut Guest, site: Site, addr: u32) -> Fault {
+    store(c, g, site, addr, true)
+}
+
+/// `fld st(i)`.
+pub(super) fn fld_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
+    step(c, site, None, |x| fp::ld_st(x, i))
+}
+
+/// `fmul st, st(i)`.
+pub(super) fn fmul_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
+    arith(c, site, None, arith_op::MUL, 0, src_kind::ST, u64::from(i))
+}
+
+/// `fstp st(i)`.
+pub(super) fn fstp_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
+    step(c, site, None, |x| fp::st_st(x, i, true))
+}
+
+pub(super) fn fsqrt(c: &mut CpuAbi, site: Site) -> Fault {
+    step(c, site, None, |x| fp::unary(x, unary_op::SQRT))
+}
+
+/// `fild dword`.
+pub(super) fn fild32(c: &mut CpuAbi, site: Site, addr: u32, value: u32) -> Fault {
+    step(c, site, Some(addr), |x| {
+        fp::ld_int(x, i64::from(value as i32))
+    })
+}
+
+pub(super) fn fadd32(c: &mut CpuAbi, site: Site, addr: u32, bits: u32) -> Fault {
+    arith(
+        c,
+        site,
+        Some(addr),
+        arith_op::ADD,
+        0,
+        src_kind::F32,
+        u64::from(bits),
+    )
+}
+
+/// `fxch st(i)`.
+pub(super) fn fxch_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
+    step(c, site, None, |x| fp::xch(x, i))
+}
+
+/// `fsub st, st(i)`.
+pub(super) fn fsub_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
+    arith(c, site, None, arith_op::SUB, 0, src_kind::ST, u64::from(i))
+}
+
+/// `fadd st, st(i)`.
+pub(super) fn fadd_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
+    arith(c, site, None, arith_op::ADD, 0, src_kind::ST, u64::from(i))
+}
+
+/// `fmulp st(i), st`.
+pub(super) fn fmulp_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
+    arith(c, site, None, arith_op::MUL | ARITH_POP, i, src_kind::ST, 0)
+}

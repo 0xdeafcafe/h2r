@@ -111,14 +111,13 @@ pub struct Graph {
 /// is a coincidence of the data or a build record, not a vtable.
 pub const METADATA_SECTIONS: &[&str] = &["DOLBY", "DSPImage", "$$XTIMAGE", "$$XSIMAGE", ".XTLID"];
 
-/// FNV-1a of the one XBE whose DOLBY words have been audited (the retail
-/// image of boot's gap audit).
-const AUDITED_DOLBY_IMAGE: u64 = 0x9c29_1757_4228_0993;
+/// FNV-1a of the retail image audited for DOLBY words and immediate operands.
+const AUDITED_RETAIL_IMAGE: u64 = 0x9c29_1757_4228_0993;
 
-fn audited_dolby_image(image: &[u8]) -> bool {
+fn audited_retail_image(image: &[u8]) -> bool {
     let mut hash = Fnv::default();
     hash.bytes(image);
-    hash.0 == AUDITED_DOLBY_IMAGE
+    hash.0 == AUDITED_RETAIL_IMAGE
 }
 
 /// Why a function is left out.
@@ -230,7 +229,15 @@ fn operands(insn: &Instruction) -> Vec<(u32, bool)> {
 /// |---|---|---|
 /// | `0x001f8ef5` `add eax, 0x140d4` | `05 d4 40 01 00` | `0x1f8a70`: a field's address, after a null test |
 /// | `0x001cec3a` `push 0x1409b` | `68 9b 40 01 00` | `0x1cec30`: the size argument of the allocator's virtual `allocate` (`call [eax]`, slot 0 of the vtable at `0x453308` is `0x11ca20`, which pushes the argument as the allocation size) |
-pub const NOT_CODE_REFS: &[(u32, u32)] = &[(0x001f_8ef5, 0x0001_40d4), (0x001c_ec3a, 0x0001_409b)];
+/// | `0x0001609d` `mov [eax], 0x101a60` | `c7 00 60 1a 10 00` | vertex attribute 6, four words |
+/// | `0x0004ea7b`, `0x0022560a` `mov [eax], 0x101ad0` | `c7 00 d0 1a 10 00` | vertex attribute 13, four words |
+pub const NOT_CODE_REFS: &[(u32, u32)] = &[
+    (0x001f_8ef5, 0x0001_40d4),
+    (0x001c_ec3a, 0x0001_409b),
+    (0x0001_609d, 0x0010_1a60),
+    (0x0004_ea7b, 0x0010_1ad0),
+    (0x0022_560a, 0x0010_1ad0),
+];
 
 impl Graph {
     /// The [`Self::blob_only`] values whose every stored word lies in
@@ -252,15 +259,28 @@ impl Graph {
     }
 
     /// The graph of every function `analysis` found in `xbe`, less
-    /// [`NOT_CODE_REFS`] and the displacements of [`BASE_DISP_RULE`].
+    /// displacements covered by [`BASE_DISP_RULE`] and, on the audited
+    /// retail image, the immediate operands in [`NOT_CODE_REFS`].
     pub fn build(xbe: &Xbe, analysis: &Analysis) -> Self {
-        Self::build_with(xbe, analysis, NOT_CODE_REFS, true)
+        let audited = audited_retail_image(xbe.data());
+        let numbers = if audited { NOT_CODE_REFS } else { &[] };
+        Self::build_graph(xbe, analysis, numbers, true, audited)
     }
 
     /// [`Graph::build`] that reads each operand in `not_code` (instruction
     /// address, value) as a number, not a held code address, and applies
     /// [`BASE_DISP_RULE`] only when `base_disp` is set.
     pub fn build_with(xbe: &Xbe, analysis: &Analysis, not_code: &[(u32, u32)], base_disp: bool) -> Self {
+        Self::build_graph(xbe, analysis, not_code, base_disp, audited_retail_image(xbe.data()))
+    }
+
+    fn build_graph(
+        xbe: &Xbe,
+        analysis: &Analysis,
+        not_code: &[(u32, u32)],
+        base_disp: bool,
+        audited: bool,
+    ) -> Self {
         let builder = CfgBuilder::new(analysis, xbe);
         let mut g = Graph {
             data_ranges: xbe.sections.iter().filter(|s| !is_code_section(s)).map(|s| (s.va, s.va.wrapping_add(s.vsize))).collect(),
@@ -437,8 +457,7 @@ impl Graph {
         g.base_disp_dropped = dropped;
         g.functions = functions;
         // Reads every function's data and held addresses, so it runs last.
-        if audited_dolby_image(xbe.data())
-            && let Some(s) = xbe.sections.iter().find(|s| s.name == "DOLBY")
+        if audited && let Some(s) = xbe.sections.iter().find(|s| s.name == "DOLBY")
         {
             g.dolby_only = g.dolby_only_roots(s.va, s.va.wrapping_add(s.raw_size), &external);
         }
@@ -1243,9 +1262,9 @@ mod tests {
     }
 
     #[test]
-    fn the_dolby_audit_applies_to_no_other_image() {
-        assert!(!audited_dolby_image(b""));
-        assert!(!audited_dolby_image(b"XBEH"));
+    fn the_retail_audits_require_the_original_image() {
+        assert!(!audited_retail_image(b""));
+        assert!(!audited_retail_image(b"XBEH"));
     }
 
     #[test]
