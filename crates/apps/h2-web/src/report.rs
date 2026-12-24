@@ -270,11 +270,8 @@ pub fn iso_identify<R: Read + Seek>(reader: R) -> IsoLayout {
         if x.size > XBE_MAX {
             return IsoLayout::Unknown { why: format!("default.xbe is {} bytes, too big for an XBE", x.size) };
         }
-        return match disc.read(x).map_err(|e| e.to_string()).and_then(|b| xbe::Xbe::parse(&b).map_err(|e| e.to_string())) {
-            Ok(x) => IsoLayout::Xbox {
-                title_id: format!("{:08X}", x.certificate.title_id),
-                title_name: x.certificate.title_name,
-            },
+        return match disc.read(x).map_err(|e| e.to_string()).and_then(|b| xbe::Xbe::parse(&b).map(|x| (x.certificate.title_id, x.certificate.title_name.to_string())).map_err(|e| e.to_string())) {
+            Ok((id, name)) => IsoLayout::Xbox { title_id: format!("{id:08X}"), title_name: name },
             Err(e) => IsoLayout::Unknown { why: format!("default.xbe: {e}") },
         };
     }
