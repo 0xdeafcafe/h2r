@@ -12,7 +12,7 @@
 //!
 //! | Kernel | Retail | Guest calls | In Rust |
 //! |---|---|---|---|
-//! | [`unit_pose`] | `(unit, s0, s1, s2)`; `ret 10` | `1c6f60`, `c8fc0`, `10f890`, `1c6470`, `1cc150`, `1cb490`, `1c7200`, `b9fc0`, `1dd9d0`, `1c7100`, `1cb410` | `get_ratio` `1d9370` and `set_status` `1d9240` ([`interpolation`]), the channel reset `1c62f0`, `euler_angles2d_from_vector3d` `11df30` ([`angles`]), `10ee20` ([`block_done`]), the track lookups `1daf30`, `111590` and `1daea0` ([`tracks`]; the preload `1dd9d0` it makes only while `[510c20]` and `[510c21]` are set) |
+//! | [`unit_pose`] | `(unit, s0, s1, s2)`; `ret 10` | `apply_weighted_node_orientations` `1c6f60`, `c8fc0`, `10f890`, `set_animation` `1c6470`, `1cc150`, `1cb490`, `apply_weighted_node_orientations_at_fractional_time` `1c7200`, `b9fc0`, `precache_animation` `1dd9d0`, `apply_weighted_blend_screen_node_orientations` `1c7100`, `1cb410` | `get_ratio` `1d9370` and `set_status` `1d9240` ([`interpolation`]), the channel reset `1c62f0`, `euler_angles2d_from_vector3d` `11df30` ([`angles`]), `10ee20` ([`block_done`]), the track lookups `1daf30`, `111590` and `get_animation` `1daea0` ([`tracks`]; the preload `1dd9d0` it makes only while `[510c20]` and `[510c21]` are set) |
 //! | [`unit_after_root`] | `(unit, matrix)`; `ret 8` | `badc0(eax parent; -1)` | `142a60` ([`SlotHost::compose`]) |
 //!
 //! `112070` in order: the unit part `U` (body `+ [body+33e]`); the scratch

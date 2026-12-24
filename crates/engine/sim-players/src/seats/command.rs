@@ -6,6 +6,7 @@
 //! field, and replaced by the default command if it still fails.
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_objects::biped::seat_aim::axes;
 
 type Result<T> = std::result::Result<T, MemFault>;
 
@@ -48,11 +49,16 @@ fn vec3(m: &(impl GuestMemory + ?Sized), at: u32) -> Result<[f32; 3]> {
     Ok([m.f32(at)?, m.f32(at + 4)?, m.f32(at + 8)?])
 }
 
+/// `0xa0200`: `a - b` within the tolerance, which is read only for a
+/// finite difference.
+fn near(m: &(impl GuestMemory + ?Sized), a: f32, b: f32) -> Result<bool> {
+    axes::within(a, b, || m.f32(TOLERANCE))
+}
+
 /// `0xa0190`: a vector whose squared length is within tolerance of one.
+/// Reads x, y, z, then one.
 fn unit(m: &(impl GuestMemory + ?Sized), at: u32) -> Result<bool> {
-    let [x, y, z] = vec3(m, at)?;
-    let s = x * x + y * y + z * z - m.f32(ONE)?;
-    Ok(finite(s) && m.f32(TOLERANCE)? > s.abs())
+    near(m, axes::length_squared(vec3(m, at)?), m.f32(ONE)?)
 }
 
 /// `0xa74c0`: two unit vectors whose dot product is within tolerance of zero.
@@ -60,11 +66,7 @@ fn orthonormal(m: &(impl GuestMemory + ?Sized), first: u32, second: u32) -> Resu
     if !unit(m, first)? || !unit(m, second)? {
         return Ok(false);
     }
-    let [px, py, pz] = vec3(m, first)?;
-    let [qx, qy, qz] = vec3(m, second)?;
-    let dot = qz * pz + qy * py + px * qx;
-    let d = dot - 0.0;
-    Ok(finite(d) && m.f32(TOLERANCE)? > d.abs())
+    near(m, axes::dot(vec3(m, first)?, vec3(m, second)?), 0.0)
 }
 
 /// `0xa7570`: three finite components.

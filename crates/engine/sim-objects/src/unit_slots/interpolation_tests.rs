@@ -149,3 +149,34 @@ fn set_status_at_steps_the_state_at_the_game_times_rate() {
     set_status_at(&mut m, at, 0.0, true);
     assert_eq!(read(&m, at), state(0, 0, 4, 0));
 }
+
+#[test]
+fn the_time_remaining_is_the_ticks_left_forward_or_elapsed_back() {
+    let dt = 1.0f32 / 30.0;
+    assert_eq!(state(5, 29, 0, 1).time_remaining(dt), 24.0 * dt);
+    assert_eq!(state(5, 29, 0, 0).time_remaining(dt), 5.0 * dt);
+    // Only bit 0 picks the direction; the curve byte is not read.
+    assert_eq!(state(5, 29, 3, 3).time_remaining(dt), 24.0 * dt);
+    assert_eq!(state(5, 29, 3, 2).time_remaining(dt), 5.0 * dt);
+    // A negative elapsed counts as it is: past the end going forward.
+    assert_eq!(state(-3, 9, 0, 1).time_remaining(1.0), 12.0);
+    assert_eq!(state(-3, 9, 0, 0).time_remaining(1.0), -3.0);
+}
+
+#[test]
+fn an_idle_state_has_no_time_remaining() {
+    for flags in 0..4 {
+        assert_eq!(state(7, 0, 2, flags).time_remaining(1.0 / 30.0), 0.0);
+    }
+    assert_eq!(Interpolation::default().time_remaining(1.0), 0.0);
+}
+
+#[test]
+fn the_time_remaining_after_a_status_is_the_duration_less_the_start() {
+    let dt = 1.0f32 / 30.0;
+    // Forward from 1 of 29: 28 ticks left; back from 28 of 29: 28 elapsed.
+    let forward = Interpolation::default().set_status(1.0, 30, true);
+    let back = Interpolation::default().set_status(1.0, 30, false);
+    assert_eq!(forward.time_remaining(dt), 28.0 * dt);
+    assert_eq!(back.time_remaining(dt), 28.0 * dt);
+}

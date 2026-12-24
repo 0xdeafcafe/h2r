@@ -1,6 +1,6 @@
-//! `17ca10 (ax sub, xmm0 x) -> xmm0`: the transition curve, as
+//! `17ca10 (ax sub, xmm0 x) -> xmm0`, the transition function, as
 //! `h2 disasm` reads it (docs/retail/engine-map/formats.md,
-//! `function_shape`). `x` is clamped to 0..1 (a NaN passes). Sub-type 0
+//! `function_shape`). `x` is clamped to 0..1 ([`clamp_unit`]). Sub-type 0
 //! answers that. Any other sub-type reads its 1024-byte table at
 //! `46bd48 + sub * 400h` (`movsx`), at the index `fistp(x * [45df04] -
 //! [45dc68])` (round to nearest), and blends that byte and the next by
@@ -14,16 +14,16 @@
 //! which the seat aim hands on to `de080`. SSE operations are [`Sse`]'s, so
 //! a NaN keeps x86's bits on any host.
 
-use crate::damage::guest::GuestMem;
+use sim_core::fpu::fistp_f32;
+
+use crate::damage::guest::{GuestMem, IMAGE_ONE};
 use crate::sse::Sse;
 
 /// `17ca10`.
 pub const ENTRY: u32 = 0x0017_ca10;
 
-/// The image words it reads.
+/// The image words it reads besides one ([`IMAGE_ONE`]).
 pub mod global {
-    /// 1.0.
-    pub const ONE: u32 = 0x0045_dbc0;
     /// The table scale, 1023.
     pub const SCALE: u32 = 0x0045_df04;
     /// The index bias, 0.1.
@@ -36,11 +36,23 @@ pub mod global {
 
 /// What `17ca10` leaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shape {
+pub struct Transition {
     /// `xmm0`.
     pub value: f32,
     /// `eax`: the caller's for sub-type 0, else the last table byte read.
     pub eax: u32,
+}
+
+/// `comiss` against 0.0, then against `[45dbc0]`: below 0 is 0, above one
+/// is one, anything else (-0 and a NaN included) stays. One is read only
+/// when `v` is not below 0. `17ca10` clamps its input and its value so,
+/// and `df380` its curve input.
+pub fn clamp_unit(m: &(impl GuestMem + ?Sized), v: f32) -> f32 {
+    if 0.0 > v {
+        return 0.0;
+    }
+    let one = m.f32_at(IMAGE_ONE);
+    if v > one { one } else { v }
 }
 
 /// `fmod(v, [45dcc0])` through `_CIfmod` (`373b6a`) on the f32 `v`, stored
@@ -59,32 +71,19 @@ fn fmod_one(v: f32) -> f32 {
     }
 }
 
-/// `fld m32; fistp m32` under round to nearest even: a NaN or a value out
-/// of range stores the integer indefinite.
-fn fistp(v: f32) -> i32 {
-    let r = v.round_ties_even();
-    if r.is_nan() || !(-2_147_483_648.0..2_147_483_648.0).contains(&r) { i32::MIN } else { r as i32 }
-}
-
 /// `17ca10`, `eax` the sub-type word (`ax`) and `x` the input.
-pub fn shape(m: &(impl GuestMem + ?Sized), eax: u32, x: f32) -> Shape {
+pub fn transition(m: &(impl GuestMem + ?Sized), eax: u32, x: f32) -> Transition {
     let mut s = Sse::new();
-    let x = if s.above(0.0, x) {
-        0.0
-    } else {
-        let one = m.f32_at(global::ONE);
-        if s.above(x, one) { one } else { x }
-    };
+    let x = clamp_unit(m, x);
     let sub = eax as u16 as i16;
     if sub == 0 {
-        return Shape { value: x, eax };
+        return Transition { value: x, eax };
     }
     let scaled = s.mul(x, m.f32_at(global::SCALE));
     let table = global::SHAPES.wrapping_add((i32::from(sub) as u32) << 10);
     let frac = fmod_one(scaled);
     let at = s.sub(scaled, m.f32_at(global::BIAS));
-    let i = fistp(at) as u16;
-    let one = m.f32_at(global::ONE);
+    let i = fistp_f32(at) as u16;
     let k = m.f32_at(global::BYTE);
     let (v, eax) = if i == 0x3ff {
         let b = m.read_u8(table.wrapping_add(0x3ff));
@@ -94,18 +93,11 @@ pub fn shape(m: &(impl GuestMem + ?Sized), eax: u32, x: f32) -> Shape {
         let lo = m.read_u8(entry);
         let hi = m.read_u8(entry.wrapping_add(1));
         let a = s.mul(f32::from(lo), k);
-        let rest = s.sub(one, frac);
+        let rest = s.sub(m.f32_at(IMAGE_ONE), frac);
         let a = s.mul(a, rest);
         let b = s.mul(f32::from(hi), k);
         let b = s.mul(b, frac);
         (s.add(a, b), u32::from(hi))
     };
-    let value = if s.above(0.0, v) {
-        0.0
-    } else if s.above(v, one) {
-        one
-    } else {
-        v
-    };
-    Shape { value, eax }
+    Transition { value: clamp_unit(m, v), eax }
 }

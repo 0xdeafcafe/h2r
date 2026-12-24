@@ -1,7 +1,8 @@
 //! The animation interpolation state: the four-byte timer a unit's pose
 //! keeps for its seat, blend, look and aim (`Pose` `+80`, `+88`, `+8c`,
 //! `+90`), stepped by `set_status` (`1d9240`) and read as a ratio by
-//! `get_ratio` (`1d9370`), transcribed from `h2 disasm`.
+//! `get_ratio` (`1d9370`) and `get_time_remaining` (`1d9430`), transcribed
+//! from `h2 disasm`.
 //!
 //! | Byte | Field | |
 //! |---|---|---|
@@ -19,7 +20,7 @@
 //! `fistp` rounds under the game's x87 control word, through [`X87`].
 
 use guest_layout::{GameTime, Off};
-use sim_core::det::X87;
+use sim_core::det::{Fp, X87, from_int};
 
 use crate::damage::guest::{GuestMem, ONE};
 use crate::fields::Fields;
@@ -173,6 +174,21 @@ impl Interpolation {
             }
         };
         clamp(shaped, one)
+    }
+
+    /// `get_time_remaining` (`1d9430 (ecx state; seconds per tick) -> xmm0`):
+    /// 0 when idle, else the ticks left going forward (`duration - elapsed`)
+    /// or the ticks elapsed going back, as seconds: the tick count (an
+    /// integer, so exact) times `seconds_per_tick`, under the game's SSE
+    /// control word.
+    pub fn time_remaining(self, seconds_per_tick: f32) -> f32 {
+        if self.duration == 0 {
+            return 0.0;
+        }
+        let elapsed = i32::from(self.elapsed);
+        let ticks = if self.forward() { i32::from(self.duration) - elapsed } else { elapsed };
+        let mut fp = Fp::guest(0x1f80);
+        f32::from_bits(fp.mul(from_int(ticks), seconds_per_tick.to_bits()))
     }
 
     /// `set_status` (`1d9240 (ecx state, bl forward; seconds)`; `ret 4`):

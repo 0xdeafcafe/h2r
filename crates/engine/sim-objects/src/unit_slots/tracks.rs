@@ -12,8 +12,8 @@
 //!
 //! | Retail | Reads | Guest call |
 //! |---|---|---|
-//! | `1daf30(eax graph; key) -> eax` | the animation's screen byte `+12`: none (`ff`) answers 0, else the screen's track | the preload `1dd9d0` (`edx` graph, the key), before the lookup |
-//! | `1daea0(edx graph; key) -> eax` | the animation | the preload, once an animation is found |
+//! | `1daf30(eax graph; key) -> eax` | the animation's screen byte `+12`: none (`ff`) answers 0, else the screen's track | the preload `precache_animation` `1dd9d0` (`edx` graph, the key), before the lookup |
+//! | `get_animation` `1daea0(edx graph; key) -> eax` | the animation | the preload, once an animation is found |
 //! | `111590(eax unit; which) -> al` | the unit's block channel (`body + [body+12a]`: tag `+0`, key `+4`, index word `+6`), then the base channel (`U+9c`, key `U+a0`, index `U+a2`); the animation's mask word `+18` | the preload, through `1daea0` |
 //!
 //! The preload `1dd9d0` returns at once, touching nothing, when the byte

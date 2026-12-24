@@ -1,8 +1,9 @@
 //! `df380 (eax object; stack: point, from, arg)`, `ret 0xc`: the biped's
-//! seat aim pull, as a kernel over a [`Callout`] host, transcribed from
-//! `h2 disasm` (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped
-//! leaves"). The axis test `a74c0` ([`axes`]) and the curve `17ca10`
-//! ([`curve`]) are Rust; the arc cosine `322bd8` and the look basis
+//! first-person camera offset (the seat aim pull), as a kernel over a
+//! [`Callout`] host, transcribed from `h2 disasm`
+//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"). The
+//! axes test `a74c0` ([`axes`]) and the transition function `17ca10`
+//! ([`curve`]) are Rust; the arc cosine `322bd8` and the 2D camera frame
 //! `de080` are guest calls at retail's `ESP` (`E-38`) and registers. The
 //! arc cosine takes and leaves `st(0)`, and its answer is subtracted on the
 //! x87 model (53-bit precision) as retail does.
@@ -52,7 +53,7 @@ guest_layout::layout! {
 pub mod callee {
     /// `322bd8 (st0) -> st0`: the arc cosine.
     pub const ACOS: u32 = 0x0032_2bd8;
-    /// `de080 (ecx, edx, esi, edi)`: the look basis.
+    /// `de080 (ecx, edx, esi, edi)`: the 2D camera frame (the look basis).
     pub const BASIS: u32 = 0x000d_e080;
 }
 
@@ -61,11 +62,14 @@ pub const CURVE_SUB: u32 = 5;
 
 /// The guest globals and image constants.
 pub mod global {
-    /// The height the arc cosine starts below, its constant, one and zero.
+    /// The height the arc cosine starts below, -1.0.
     pub const K_HIGH: u32 = 0x0045_dbcc;
+    /// The arc cosine's constant, pi/2.
     pub const K_ACOS: u32 = 0x0041_23ec;
-    pub const K_ONE: u32 = 0x0045_dbc0;
-    pub const K_ZERO: u32 = 0x0045_dbd8;
+    /// One, which the clamps read.
+    pub const K_ONE: u32 = crate::damage::guest::IMAGE_ONE;
+    /// Zero, which the weight must be above.
+    pub const K_ZERO: u32 = crate::damage::guest::IMAGE_ZERO;
 }
 
 /// `df380`. `e` is the entry `ESP`; `point` (`E+4`) is pulled, `from`
@@ -114,26 +118,18 @@ pub async fn seat_aim<H: Callout>(h: &mut H, e: u32, object: u32, point: u32, fr
         };
         t = s.sub(t, h.field(def, start));
         t = s.div(t, span);
-        if s.above(0.0, t) {
-            t = 0.0;
-        } else {
-            let one = h.f32_at(global::K_ONE);
-            if s.above(t, one) {
-                t = one;
-            }
-        }
-        let c = curve::shape(&*h, CURVE_SUB, t);
+        let c = curve::transition(&*h, CURVE_SUB, curve::clamp_unit(&*h, t));
         let w = c.value;
         h.set_field(frame, Frame::WEIGHT, w.to_bits());
         if s.above(w, h.f32_at(global::K_ZERO)) && h.field(kind_part(body), BipedPart::LOOK_PRIMED) != 0 {
             pull(h, &mut s, at, c.eax, body, def, point, from, arg, w).await;
         }
     }
-    axes::orthonormal(&*h, from, arg)
+    axes::valid_axes(&*h, from, arg)
 }
 
-/// The pull from `df482`: the basis at `S+18` (two words) and `S+20`
-/// (three), then `point` moved.
+/// The pull from `df482`: the 2D camera frame `de080` writes at `S+18`
+/// (two words) and `S+20` (three), then `point` moved.
 #[allow(clippy::too_many_arguments)]
 async fn pull<H: Callout>(
     h: &mut H,

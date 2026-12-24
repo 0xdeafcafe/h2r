@@ -50,7 +50,8 @@ stays for the engine's differential and is not installed.
 | Retail | Rust | What |
 |---|---|---|
 | `get_ratio` `1d9370` | `interpolation::Interpolation::ratio` | elapsed over duration (at least 1), shaped by the curve byte `+2`, clamped to `[0, 1]` |
-| `set_status` `1d9240` | `interpolation::Interpolation::set_status` | the duration from the seconds at the game time's ticks a second, rebasing the elapsed ticks |
+| `set_status` `1d9240` | `interpolation::Interpolation::set_status` | the duration from the seconds at the game time's ticks a second, rebasing the elapsed ticks; the first-person block's crossfade timer (`sim_players::seats::first_person::PoseBlend`, the same bytes with no curve) restarts through it |
+| `get_time_remaining` `1d9430` | `interpolation::Interpolation::time_remaining` | 0 when idle, else the ticks left going forward or elapsed going back, times the seconds a tick (`PoseBlend::time`) |
 | `ease_in_ease_out` `10e8e0`, `ease_in_ease_out_heavy` `1d9670` | curves 1 and 2 of `ratio` | `a t^2 - b t^3` and `e t^5 - d t^4 + c t^3`, coefficients read from `.rdata` |
 | `1c62f0` | `reset_channel` | the blend channels at `A+a4`, `A+c4` cleared; the prologue clears `A+48` with the same stores |
 | `euler_angles2d_from_vector3d` `11df30` | `angles::euler_angles2d_from_vector3d` | the look direction's yaw and pitch, x87 |
