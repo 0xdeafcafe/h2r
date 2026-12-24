@@ -237,6 +237,52 @@ pub fn iso_file<R: Read + Seek>(reader: R, path: &str) -> Result<(u64, u64), Str
     Ok((disc.partition_offset() + u64::from(e.sector) * xiso::SECTOR, u64::from(e.size)))
 }
 
+
+/// What a disc image is, read from its directory as
+/// `level_sources::facts` reads it natively: the Map Pack's layout, an Xbox
+/// disc's `default.xbe` title, or an Xbox 360 disc's `default.xex`. The page
+/// sorts a picked folder's images by it (web/src/halo2/discFolder.ts).
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(tag = "layout", rename_all = "lowercase")]
+pub enum IsoLayout {
+    MapPack,
+    Xbox { title_id: String, title_name: String },
+    Xbox360,
+    Unknown { why: String },
+}
+
+/// The XBE is a few MB; anything far bigger is not one (as `level_sources`).
+const XBE_MAX: u32 = 64 << 20;
+
+pub fn iso_identify<R: Read + Seek>(reader: R) -> IsoLayout {
+    let opened = xiso::Xiso::open(reader)
+        .map_err(|e| format!("not an Xbox disc image: {e}"))
+        .and_then(|mut d| d.entries().map(|es| (d, es)).map_err(|e| format!("unreadable directory: {e}")));
+    let (mut disc, entries) = match opened {
+        Ok(v) => v,
+        Err(why) => return IsoLayout::Unknown { why },
+    };
+    if !xiso::mappack::maps(&entries).is_empty() {
+        return IsoLayout::MapPack;
+    }
+    let find = |name: &str| entries.iter().find(|e| !e.is_dir && e.path.eq_ignore_ascii_case(name));
+    if let Some(x) = find("/default.xbe") {
+        if x.size > XBE_MAX {
+            return IsoLayout::Unknown { why: format!("default.xbe is {} bytes, too big for an XBE", x.size) };
+        }
+        return match disc.read(x).map_err(|e| e.to_string()).and_then(|b| xbe::Xbe::parse(&b).map_err(|e| e.to_string())) {
+            Ok(x) => IsoLayout::Xbox {
+                title_id: format!("{:08X}", x.certificate.title_id),
+                title_name: x.certificate.title_name,
+            },
+            Err(e) => IsoLayout::Unknown { why: format!("default.xbe: {e}") },
+        };
+    }
+    if find("/default.xex").is_some() {
+        return IsoLayout::Xbox360;
+    }
+    IsoLayout::Unknown { why: "a disc image with no default.xbe or default.xex".into() }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +324,17 @@ mod tests {
     fn a_file_is_found_by_path() {
         let img = tiny_iso("a.map", b"0123");
         assert_eq!(iso_file(Cursor::new(img), "/a.map").unwrap(), (34 * 2048, 4));
+    }
+
+    #[test]
+    fn an_image_is_told_by_its_directory() {
+        let none = iso_identify(Cursor::new(tiny_iso("junk.map", b"x")));
+        assert_eq!(none, IsoLayout::Unknown { why: "a disc image with no default.xbe or default.xex".into() });
+        assert_eq!(iso_identify(Cursor::new(tiny_iso("default.xex", b"XEX2"))), IsoLayout::Xbox360);
+        assert!(matches!(iso_identify(Cursor::new(tiny_iso("default.xbe", b"nope"))), IsoLayout::Unknown { why } if why.starts_with("default.xbe: ")));
+        assert!(matches!(iso_identify(Cursor::new(vec![0u8; 4096])), IsoLayout::Unknown { why } if why.starts_with("not an Xbox disc image")));
+        let json = serde_json::to_string(&IsoLayout::Xbox { title_id: "4D530064".into(), title_name: "Halo 2".into() }).unwrap();
+        assert_eq!(json, r#"{"layout":"xbox","title_id":"4D530064","title_name":"Halo 2"}"#);
     }
 
     #[test]

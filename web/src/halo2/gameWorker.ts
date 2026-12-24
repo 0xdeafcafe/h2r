@@ -13,7 +13,8 @@
 // reads it for h2-web, in the runtime's blocks of 64 KiB.
 
 import { agentUrl, bindAgent, bootOptions, connectAgent, type AgentRuntime } from "./agentLink";
-import { EXTRA_INFO, EXTRA_KINDS, extraCode, fileOf, type ExtraFiles } from "./extraDiscs";
+import { EXTRA_INFO, EXTRA_KINDS, FOLDER_HANDLES, extraCode, fileOf, folderFiles, importPlan, type ExtraFiles } from "./extraDiscs";
+import type { ImportStep } from "./installState";
 import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, trapReason, type GameReply, type GameRequest } from "./liftedRun";
@@ -35,6 +36,10 @@ interface Runtime {
   h2rt_disc_xbe(disc: number): number;
   /** Another disc's file is held under `extraHandle(kind)`: before `h2rt_init`; nonzero for a kind it doesn't know. */
   h2rt_extra_disc?(kind: number): number;
+  /** A loose map folder's file is held under `handle`, at `path` in the folder (extraDiscs.ts, `folderFiles`): before `h2rt_data_open`; nonzero when refused. */
+  h2rt_source_file?(handle: number, kind: number, ptr: number, len: number): number;
+  /** One import step before `h2rt_init` (importPlan's codes), `only` a direct launch's map stem or empty: 0 done, 1 refused, 2 nothing to do; its line in the result buffer. */
+  h2rt_import?(step: number, onlyPtr: number, onlyLen: number): number;
   /** After `h2rt_init`, which converted the Halo 1 disc held and listed its levels: what it said. 0 converted (the line in the result buffer), 2 nothing to say, 1 refused (the named error in the result buffer). */
   h2rt_halo1_import?(): number;
   /** The kept data root's two files are open (`dataFiles`): install the file system over them; the line for the visitor is in the result buffer. */
@@ -127,6 +132,10 @@ const reader = new FileReaderSync();
 let disc: File | null = null;
 /** The other discs the visitor added, each under its own handle (./extraDiscs.ts). */
 let extras: ExtraFiles | undefined;
+/** The loose map folders' files, by handle (FOLDER_HANDLES on). */
+let folderByHandle = new Map<number, File>();
+/** The import under way, for its progress. */
+let importing: (ImportStep & { code: number }) | null = null;
 let rt: Runtime | null = null;
 let started = false;
 /** The disc's saves and the settings, kept between visits (./gameKeep.ts). */
@@ -236,7 +245,7 @@ const h2rt = {
   // (crates/apps/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
   // of 64 KiB and runs of 512 KiB.
   read_at(handle: number, offset: number, ptr: number, len: number): number {
-    const file = fileOf(handle, disc, extras);
+    const file = handle >= FOLDER_HANDLES ? folderByHandle.get(handle) : fileOf(handle, disc, extras);
     if (!file || offset >= file.size) return 0;
     const t0 = performance.now();
     const buf = reader.readAsArrayBuffer(file.slice(offset, Math.min(offset + len, file.size)));
@@ -247,7 +256,13 @@ const h2rt = {
     return buf.byteLength;
   },
   file_size(handle: number): number {
-    return fileOf(handle, disc, extras)?.size ?? 0;
+    return (handle >= FOLDER_HANDLES ? folderByHandle.get(handle) : fileOf(handle, disc, extras))?.size ?? 0;
+  },
+  // An import's map under way (`h2rt_import`): its step on the CD player.
+  import_progress(step: number, done: number, total: number, ptr: number, len: number) {
+    if (!importing || importing.code !== step) return;
+    importing = { ...importing, done, total, current: decoder.decode(bytesAt(rt!.memory, ptr, len)) };
+    post({ kind: "import", ...importing });
   },
   now_ms: () => performance.now(),
   wall_ms: () => Date.now(),
@@ -367,6 +382,7 @@ function agentRuntime(m: Runtime): AgentRuntime {
 async function start(q: Extract<GameRequest, { op: "start" }>) {
   disc = q.disc;
   extras = q.extras;
+  folderByHandle = new Map(folderFiles(q.folders).map((x) => [x.handle, x.file]));
   size = { width: q.width, height: q.height };
   let t = performance.now();
   // The agent API, on localhost with the dev server's relay only (./agentLink.ts).
@@ -463,6 +479,15 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     else if (m.h2rt_extra_disc(extraCode(kind)) !== 0) log(`The runtime refused the ${EXTRA_INFO[kind].label} disc`);
     else log(`Holding the ${EXTRA_INFO[kind].label} disc: ${extras[kind]!.name}`);
   }
+  // The loose map folders: each map its own handle, mounted by its path in the folder.
+  const loose = folderFiles(q.folders);
+  if (loose.length && !m.h2rt_source_file) log(`The runtime has no support for loose map folders; leaving ${loose.length} maps out`);
+  else if (loose.length) {
+    let refused = 0;
+    for (const x of loose) withBytes(m, encoder.encode(x.path), (ptr, len) => { if (m.h2rt_source_file!(x.handle, x.kind, ptr, len) !== 0) refused++; });
+    const dirs = [...new Set(loose.map((x) => x.path.split("/")[0]))];
+    log(`Holding ${loose.length - refused} maps of ${dirs.join(", ")}${refused ? `; the runtime refused ${refused}` : ""}`);
+  }
   // The kept data root, before the boot: it converts the Halo 1 disc and lists the levels a
   // visit kept, both from this root (src/halo1.rs, `at_boot`). Halo 2's tags and the converted levels are large.
   if (m.h2rt_data_open) {
@@ -470,11 +495,31 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     if (why === null) {
       m.h2rt_data_open();
       log(decoder.decode(result(m)));
-    } else if (extras?.halo1) {
+    } else if (extras?.halo1 || loose.length) {
       post({ kind: "notice", text: `Halo 1: this visit keeps nothing between visits (${why}); everything is converted again next time` });
     }
-  } else if (extras?.halo1) {
+  } else if (extras?.halo1 || loose.length) {
     post({ kind: "notice", text: "Halo 1: this visit keeps nothing between visits (the runtime has no kept data root); everything is converted again next time" });
+  }
+  // The other games' imports, before the boot and each its own step on the
+  // CD player, map by map (docs/apps/web-runtime/web-content.md, "Imports").
+  if (m.h2rt_import) {
+    const plan = importPlan({ halo1: !!extras?.halo1 || loose.length > 0, halo3: !!extras?.halo3 });
+    for (const s of plan) post({ kind: "import", ...s });
+    for (const s of plan) {
+      importing = { ...s, state: "running" };
+      post({ kind: "import", ...importing });
+      const t0 = performance.now();
+      // A direct launch (`level=halo1/a10`) converts only its map.
+      const [game, map] = (q.level ?? "").split("/");
+      const only = map && s.key === `import:${game?.toLowerCase()}` ? map : "";
+      let code = 1;
+      withBytes(m, encoder.encode(only), (ptr, len) => { code = m.h2rt_import!(s.code, ptr, len); });
+      const said = decoder.decode(result(m));
+      log(`${s.name}: ${said} (${seconds(t0)})`);
+      post({ kind: "import", ...importing, state: code === 1 ? "failed" : "done", said });
+      importing = null;
+    }
   }
   t = performance.now();
   const ok = m.h2rt_init(DISC, version, reg.ptr, reg.len, str.ptr, str.len, base, handlers, opt.ptr, opt.len, sav.ptr, sav.len);
@@ -485,7 +530,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   if (m.h2rt_halo1_import) {
     const code = m.h2rt_halo1_import();
     if (code !== 2) post({ kind: "notice", text: decoder.decode(result(m)) });
-  } else if (extras?.halo1) post({ kind: "notice", text: "The runtime cannot convert the Halo 1 disc" });
+  } else if (extras?.halo1 || loose.length) post({ kind: "notice", text: "The runtime cannot convert the Halo 1 disc" });
   const agent = withAgent ? bindAgent(link!, agentRuntime(m), log) : null;
   if (agent) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
 

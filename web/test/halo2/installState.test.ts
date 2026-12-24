@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { BUILD_NOTE, clockOf, createInstall, detailOf, INSTALL_COUNT, INSTALL_STEPS, type InstallSnapshot, NOTE_ROW, NOTHING_YET, shareOf, stepOf } from "../../src/halo2/installState";
+import { describe, expect, test } from "bun:test";
+import { countOf, stepsOf, BUILD_NOTE, clockOf, createInstall, detailOf, INSTALL_COUNT, INSTALL_STEPS, type InstallSnapshot, NOTE_ROW, NOTHING_YET, shareOf, stepOf } from "../../src/halo2/installState";
 
 const at = (over: Partial<InstallSnapshot>): InstallSnapshot => ({ ...NOTHING_YET, ...over });
 const maps = (done: number, total = 13) => ({ step: "maps" as const, done, total, current: "x.map" });
@@ -94,4 +94,28 @@ test("a failed step stays lit, its clock stopped", () => {
   expect(v.lit).toBe(2);
   expect(v.rows[2]!.words).toBe("3. Building for this browser");
   expect(install.view(at({ opened: true, download: "cached", build: "lift", failed: "build" }), 30).rows[2]!.time).toBe("00:04");
+});
+
+describe("imports as steps", () => {
+  const imp = (key: `import:${string}`, name: string, state: "waiting" | "running" | "done" | "failed", done = 0, total = 0, current = "") => ({ key, name, state, done, total, current });
+  const built = { opened: true, download: "cached" as const, build: "cached" as const };
+
+  test("each import is a row between the build and the start", () => {
+    const s = at({ ...built, imports: [imp("import:halo2", "Extracting Halo 2's tags", "waiting"), imp("import:halo1", "Converting Halo 1", "waiting")] });
+    expect(stepsOf(s).map((x) => x.key)).toEqual(["read", "download", "build", "import:halo2", "import:halo1", "start"]);
+    expect(countOf(s)).toBe("6 Steps");
+    expect(stepOf(s)).toBe(2);
+  });
+
+  test("the import under way is lit map by map, and the bar moves through its share", () => {
+    const s = at({ ...built, imports: [imp("import:halo2", "Extracting Halo 2's tags", "done"), imp("import:halo1", "Converting Halo 1", "running", 4, 18, "a30")] });
+    expect(stepOf(s)).toBe(4);
+    expect(detailOf(s)).toBe("Converting Halo 1: a30 (5 of 18)");
+    expect(shareOf(s)).toBeCloseTo(0.7 + 0.25 * (4 / 18), 9);
+  });
+
+  test("a failed import does not hold the boot: the start follows", () => {
+    const s = at({ ...built, imports: [imp("import:halo2", "x", "done"), imp("import:halo1", "y", "failed")], start: "boot" });
+    expect(stepOf(s)).toBe(5);
+  });
 });

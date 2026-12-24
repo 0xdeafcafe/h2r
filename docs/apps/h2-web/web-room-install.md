@@ -1,11 +1,11 @@
 # The install on the room's TV
 
 Status: Partly built. The install shows on the TV's CD player, with Halo 2's box art in its orb and failures as TellUser.
-Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); on the TV: `web/src/halo2/dashboard.ts` (`tvScreen`, `coverArt`), `Home.tsx` (`cdView`, `fail`, `FAILED`, `resume`, `answered`, `seat`), `roomState.ts` (`wheelStep`, `viewSeat`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `crates/apps/lift-web/src/lib.rs` (`h2lift_stage`), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/roomState.test.ts`.
+Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `stepsOf`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `ImportStep`, `BUILD_STAGES`); on the TV: `web/src/halo2/dashboard.ts` (`tvScreen`, `coverArt`), `Home.tsx` (`cdView`, `fail`, `FAILED`, `resume`, `answered`, `seat`), `roomState.ts` (`wheelStep`, `viewSeat`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` and `import` posts, `import_progress`), `extraDiscs.ts` (`importPlan`), `crates/apps/lift-web/src/lib.rs` (`h2lift_stage`), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/roomState.test.ts`.
 Switch: none.
 
 Halo 2's install shows on the TV as retail's Audio CD player
-([cd-player.md](../../live/web/xdash/cd-player.md)): the four steps as the
+([cd-player.md](../../live/web/xdash/cd-player.md)): the steps as the
 disc's tracks, the one under way lit, each step's time, and one bar, on
 the knob and as a percentage, that only goes forward. `installState.ts`
 turns where the install has got to into the player's view; it holds no
@@ -20,8 +20,18 @@ signals and draws nothing.
 | Build for this browser | 3. Building for this browser | 50 to 90%: a quarter per stage, analyse 50, lift 60, plan 70, lower 80, done 90; the browser's cache goes to 90% | Building: stage 3 of 4, or From this browser's cache |
 | Start Halo 2 | 4. Starting Halo 2 | the boot 95%, the first picture 100% | Starting Halo 2 |
 
+With imports (the folder's other games the visitor kept on, [web-play.md](web-play.md), "A disc folder"), each is a step between the build and the start, map by map:
+
+| Step | Row | Share of the bar | The lit row's detail |
+|---|---|---|---|
+| Read, load, build | 1 to 3 | 0 to 20%, 20 to 25%, 25 to 45% | as above |
+| Each import, in `importPlan` order | 4. Extracting Halo 2's tags, 5. Converting Halo 1, 6. Converting Halo 3 | 45 to 95% split evenly: maps done / maps | Converting Halo 1: a30 (5 of 18) |
+| Start Halo 2 | last | 95 to 100% | Starting Halo 2 |
+
+A skipped game has no step. A failed import ends its step with what it said on the hint line; Halo 2 still starts.
+
 The words and weights are the owner's (boot-design-2, answers 6 and 7);
-the weights are to be re-weighted from timings. The count reads "4 Steps"
+the weights are to be re-weighted from timings. The count reads "4 Steps" ("6 Steps" with two imports)
 and the time box the percentage, rounded down. While the build runs, the
 sixth to ninth rows, under a clear one, read "How long this takes",
 "depends on your computer", "The next boot is" and "much quicker" (one
@@ -39,6 +49,7 @@ and lifter, never the game: the game comes from the visitor's disc.
   stage of `h2lift_run` starts (`wasmgen::LiftStage`, 1 analyse to 4
   lower), and the worker posts it (`liftStage`), then `done` as the lift
   ends, or `cached` when this browser kept the module (`liftCache.ts`).
+- The imports: the worker posts every planned step as `waiting`, then runs each with the runtime's `h2rt_import` before `h2rt_init`; the runtime calls the worker's `import_progress` as each map starts, and the worker posts it, then `done` or `failed` with the step's line.
 - The start: LiftedGame's stages, `boot` and `picture`.
 
 `Home.tsx` (`install`) gathers them, and `cdView` turns them into the

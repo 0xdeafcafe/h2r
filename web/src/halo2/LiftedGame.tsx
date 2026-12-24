@@ -14,7 +14,7 @@ import { ownedPads } from "../lib/pads";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
-import { addedDiscs } from "./extraDiscs";
+import { addedDiscs, addedFolders } from "./extraDiscs";
 import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, type roomLaunch, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import { accountsFromFile, gameLiveOptions } from "./gameLive";
 import { identity } from "../state/identity";
@@ -29,7 +29,7 @@ import "./liftedGame.css";
 export type { GameStage };
 
 /** How far the download and the build have got (liftedRun.ts `GameReply`). */
-export type InstallReport = Extract<GameReply, { kind: "download" | "build" }>;
+export type InstallReport = Extract<GameReply, { kind: "download" | "build" | "import" }>;
 
 export function LiftedGame(props: {
   opened: Opened;
@@ -168,7 +168,7 @@ export function LiftedGame(props: {
         const stage = stageOf(r.text);
         if (stage) props.onStage?.(stage);
       }
-      else if (r.kind === "download" || r.kind === "build") props.onInstall?.(r);
+      else if (r.kind === "download" || r.kind === "build" || r.kind === "import") props.onInstall?.(r);
       else if (r.kind === "canvas") {
         add(r.text);
         if (!r.drawing) {
@@ -220,6 +220,7 @@ export function LiftedGame(props: {
         op: "start",
         disc: image,
         extras: addedDiscs(),
+        folders: [...addedFolders()],
         runtime: glue,
         runtimeWasm: runtime.sha256 ? abs(runtime.url) : undefined,
         lifter: abs(lifter.url),

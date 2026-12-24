@@ -12,7 +12,7 @@ visitor’s machine. The room behind the menu loads its own files from `web/publ
 
 | Screen | File | What it does |
 |---|---|---|
-| Home | `web/src/halo2/Home.tsx` | The room is the menu ([web-room.md](web-room.md)): click the Xbox to open your Halo 2 ISO (or drop one on the page), the case or the TV to continue with the disc the page remembers, the PC for the editor. The page's own buttons say the same, with Open a game folder and Forget it. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
+| Home | `web/src/halo2/Home.tsx` | The room is the menu ([web-room.md](web-room.md)): click the Xbox to open your Halo 2 ISO (or drop one on the page), the case or the TV to continue with the disc the page remembers, the PC for the editor. The page's own buttons say the same, with Open your disc folder ("A disc folder") and Forget it. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
 | Report, over Home | `web/src/halo2/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 | The lifted game, over the page | `web/src/halo2/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU,; the worker's log goes to the console as `[halo2] …` (failures with `console.error`), a failure to the room's TellUser (`onError`) and, without WebGPU, a notice on the room's hint line (`onNote`: the game runs undrawn); the room's Esc or Back returns ([web-runtime.md](../web-runtime/web-runtime.md), "In the page") |
 
@@ -73,6 +73,28 @@ sequenceDiagram
   the next call.
 - No wasm-bindgen: plain imports and exports, so the build needs only the
   `wasm32-unknown-unknown` target.
+
+## A disc folder
+
+A file pick shows the page that file only, never the folder around it, so
+the other games come in by picking the folder: **Open your disc folder**
+takes a folder like the checkout's `disc/`. `discFolder.ts` (`sortFolder`)
+sorts it as the native installer sorts `disc/`
+(`crates/apps/ark-install/src/discovery.rs`), by content, never by name:
+
+| Found | Told by | In the browser |
+|---|---|---|
+| Halo 2 | an image whose `default.xbe` is title `4D530064`, else a game folder (`default.xbe`, `mainmenu.map`) | boots |
+| Map Pack, Halo 1, Halo 3 | the worker's `isoIdentify` (`h2-web`'s `iso_identify`: the Map Pack layout, title `4D530004`, a `default.xex`) | the disc's slot ("Other discs" in [web-content.md](../web-runtime/web-content.md)) |
+| Halo PC and Custom Edition levels (`h1pc/`, `h1pcce/`) | `daeh` version 7 or `0x261` heads, their `bitmaps`/`sounds`/`loc` beside them | the Halo 1 import's Custom Edition folders (`h2rt_source_file`) |
+| Halo 2 Xbox maps (`h2x/`), Halo 2 Vista maps (`h2pc/`), loose Halo 3 maps (`h3x/`) | `daeh` 8 with the retail build, `daeh` 8 with another, `head` 11 | listed with why they are not imported |
+
+Before Halo 2 boots the menu offers what it found: a row a thing, ✓ to
+import and ○ to skip, the ones the browser can't take shown with why, then
+**Import n and play**, **Play Halo 2 only** and **Back**. Each import is then
+a step on the CD player ([web-room-install.md](web-room-install.md)). The
+remembered folder's Continue takes what was picked last time without asking
+(`localStorage` `h2r-folder-picks:<name>`); picking the folder again asks again.
 
 ## A disc that broke
 

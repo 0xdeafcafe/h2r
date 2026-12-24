@@ -4,6 +4,7 @@ import type { MovieFrame, MovieInfo, Reply, Request } from "./protocol";
 import type { DiscReport, MapReport, Problem, TagRow, XbeReport } from "./report";
 import { pathOf, pick, type Named } from "./files";
 import { siteUrl } from "./siteBlobs";
+import type { IsoLayout } from "./discFolder";
 
 /** The Rust module's URL: a blob on live.forbes.red (siteBlobs.ts). */
 let wasm: Promise<string> | null = null;
@@ -167,3 +168,9 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     intro: ((f) => (f ? { file: f } : null))(introIn(files)),
   };
 }
+
+/** What a disc image is, by its directory (discFolder.ts); the worker keeps no hold of it. */
+export const identifyIso = (file: File) => ask<IsoLayout>({ op: "isoIdentify", file });
+
+/** A file's first `len` bytes (a loose map's header). */
+export const headOf = async (file: Blob, len: number) => new Uint8Array(await file.slice(0, len).arrayBuffer());

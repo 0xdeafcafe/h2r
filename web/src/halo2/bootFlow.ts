@@ -54,7 +54,8 @@ export function failureLeaves(o: { failed: boolean; asking: boolean; inRoom: boo
  * for the start, whether the game had a picture yet. Only a failed read or
  * build says the disc can't start or the game couldn't be built; a refused
  * boot or a trap while running says Halo 2 failed to start or stopped. */
-export function failureHead(step: "read" | "download" | "build" | "start", pictured: boolean): string {
+export function failureHead(step: "read" | "download" | "build" | "start" | `import:${string}`, pictured: boolean): string {
+  if (step.startsWith("import:")) return "Halo 2 failed to start during an import.";
   if (step === "read") return "Halo 2 can't start from this disc.";
   if (step === "start") return pictured ? "Halo 2 stopped." : "Halo 2 failed to start.";
   return "Halo 2 couldn't be built for this browser.";

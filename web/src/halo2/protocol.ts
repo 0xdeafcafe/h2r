@@ -7,6 +7,8 @@ export type Request = Base &
     | { op: "iso"; file: File }
     /** A disc image's files, executable and maps still to read. */
     | { op: "isoList"; file: File }
+    /** What a disc image is, by its directory (IsoLayout); the file is not kept. */
+    | { op: "isoIdentify"; file: File }
     /** One map inside a disc image opened by isoList. */
     | { op: "isoMap"; handle: number; path: string }
     | { op: "xbe"; file: File; path: string }

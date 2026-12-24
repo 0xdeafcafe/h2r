@@ -6,6 +6,8 @@
 // covers it without a browser.
 
 /** The discs. The order is the runtime's `extra::Kind` code. */
+import type { ImportKey, ImportStep } from "./installState";
+
 export const EXTRA_KINDS = ["mappack", "halo1", "halo3"] as const;
 export type ExtraKind = (typeof EXTRA_KINDS)[number];
 
@@ -56,4 +58,53 @@ export function removeDisc(kind: ExtraKind) {
 export function onDiscs(f: () => void): () => void {
   listeners.add(f);
   return () => listeners.delete(f);
+}
+
+// Loose map folders (discFolder.ts): Halo PC and Custom Edition levels, for
+// the Halo 1 import. The worker holds each map under its own handle from
+// FOLDER_HANDLES and tells the runtime its path in the folder
+// (`h2rt_source_file`; docs/apps/web-runtime/web-content.md, "Other discs").
+
+/** The runtime's `h2rt_source_file` kind for a folder's maps. */
+export const FOLDER_KINDS = { h1maps: 0 } as const;
+export type FolderKind = keyof typeof FOLDER_KINDS;
+
+/** A folder of loose maps added: its path from the picked folder and its files. */
+export interface MapFolder {
+  kind: FolderKind;
+  path: string;
+  files: File[];
+}
+
+/** The first handle of a folder's map: after Halo 2's and the extra discs'. */
+export const FOLDER_HANDLES = 16;
+
+/** Each added folder's maps with their handles and paths, in order. */
+export function folderFiles(folders: readonly MapFolder[] | undefined): { handle: number; kind: number; path: string; file: File }[] {
+  return (folders ?? []).flatMap((d) => d.files).map((file, i) => {
+    const d = folders!.find((x) => x.files.includes(file))!;
+    // The runtime mounts it at `/sources/<path>`: the folder's last name and the file's.
+    const path = `${d.path.split("/").pop() || d.path}/${file.name}`;
+    return { handle: FOLDER_HANDLES + i, kind: FOLDER_KINDS[d.kind], path, file };
+  });
+}
+
+let folders: MapFolder[] = [];
+export const addedFolders = (): readonly MapFolder[] => folders;
+export function setFolders(next: MapFolder[]) {
+  folders = next;
+  listeners.forEach((f) => f());
+}
+
+/** The import steps a boot runs before `h2rt_init`, in order, with the
+ * runtime's step codes (`h2rt_import`): Halo 2's tags first, which both
+ * other games' levels name, then each game chosen. Skipped games have none. */
+export function importPlan(chosen: { halo1: boolean; halo3: boolean }): (ImportStep & { code: number })[] {
+  const step = (code: number, key: ImportKey, name: string) => ({ code, key, name, state: "waiting" as const, done: 0, total: 0, current: "" });
+  if (!chosen.halo1 && !chosen.halo3) return [];
+  return [
+    step(0, "import:halo2", "Extracting Halo 2's tags"),
+    ...(chosen.halo1 ? [step(2, "import:halo1", "Converting Halo 1")] : []),
+    ...(chosen.halo3 ? [step(3, "import:halo3", "Converting Halo 3")] : []),
+  ];
 }

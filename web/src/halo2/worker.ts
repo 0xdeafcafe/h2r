@@ -14,6 +14,8 @@ interface Exports {
   h2w_result_len(): number;
   h2w_inspect_iso(handle: number): number;
   h2w_iso_list(handle: number): number;
+  /** What a disc image is (crates/apps/h2-web/src/report.rs, `IsoLayout`). */
+  h2w_iso_identify(handle: number): number;
   h2w_iso_map(handle: number, ptr: number, len: number): number;
   h2w_inspect_xbe(handle: number, ptr: number, len: number): number;
   h2w_inspect_map(handle: number, ptr: number, len: number): number;
@@ -141,6 +143,16 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
       case "isoList": {
         const h = hold(q.file);
         reply({ ok: { handle: h, report: call(m, () => m.h2w_iso_list(h)) } });
+        break;
+      }
+      case "isoIdentify": {
+        // Held only for the call: a folder is sorted before its disc is opened.
+        const h = hold(q.file);
+        try {
+          reply({ ok: call(m, () => m.h2w_iso_identify(h)) });
+        } finally {
+          files.delete(h);
+        }
         break;
       }
       case "isoMap":

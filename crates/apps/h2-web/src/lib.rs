@@ -314,6 +314,12 @@ mod exports {
         answer(report::iso_list(PageFile::new(handle)))
     }
 
+    /// What the disc image `handle` is (`report::IsoLayout`).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_iso_identify(handle: u32) -> u32 {
+        answer(Ok::<_, String>(report::iso_identify(PageFile::new(handle))))
+    }
+
     /// The map at `path` inside the disc image `handle`.
     ///
     /// # Safety

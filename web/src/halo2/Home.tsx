@@ -22,18 +22,20 @@ import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase, type Seat } from "./roomState";
 import { BACK_KEYS, listNav } from "./nav";
-import { open, type Opened, type Progress } from "./disc";
+import { headOf, identifyIso, open, type Opened, type Progress } from "./disc";
+import { HEAD_LEN, sortFolder, type Found } from "./discFolder";
+import { pathOf } from "./files";
 import { canBoot, check } from "./report";
 import { roomLaunch } from "./liftedRun";
 import { LiftedGame, type GameStage, type InstallReport } from "./LiftedGame";
-import { INSTALL_STEPS, createInstall, detailOf, stepOf, type InstallSnapshot, type InstallStepKey } from "./installState";
+import { createInstall, detailOf, stepOf, stepsOf, type ImportStep, type InstallSnapshot, type InstallStepKey } from "./installState";
 import { mountMessageDialog } from "../dash/messageDialog";
 import type { MessageButton } from "../xdash/message";
 import { LEVEL_MOVE } from "../xdash/level";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
 import { canRemember, discId, forget, forgetExtra, last, lastExtras, discardLegacyScore, mark, pickExtra, pickFolder, pickIso, reopen, reopenExtra, type Remembered } from "./remember";
-import { EXTRA_INFO, EXTRA_KINDS, addDisc, addedDiscs, extraImage, onDiscs, removeDisc, type ExtraKind } from "./extraDiscs";
+import { EXTRA_INFO, EXTRA_KINDS, addDisc, addedDiscs, extraImage, onDiscs, removeDisc, setFolders, type ExtraKind } from "./extraDiscs";
 import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
@@ -162,6 +164,8 @@ export function Home(props: { where: Accessor<Where> }) {
   // How far the game's download and build have got (LiftedGame's `onInstall`).
   const [fetched, setFetched] = createSignal<InstallSnapshot["download"]>(null);
   const [built, setBuilt] = createSignal<InstallSnapshot["build"]>(null);
+  /** The other games' imports before the boot, in order (installState.ts, `ImportStep`). */
+  const [imports, setImports] = createSignal<ImportStep[]>([]);
   /** Where the PC's glass is in the window as the page leaves for the editor. */
   const [monitor, setMonitor] = createSignal<(ScreenRect & { picture: string }) | null>(null);
   /** Where the game's or the editor's picture is: not shown, laid on the
@@ -485,13 +489,91 @@ export function Home(props: { where: Accessor<Where> }) {
     }
   }
 
+  /** A folder's other things, offered before Halo 2 boots (discFolder.ts):
+   * each one picked or skipped, and what boots once answered. */
+  type Offer = { found: Found<File>[]; picked: Set<string>; boots: File[]; what: string; of: DiscId | null };
+  const [offer, setOffer] = createSignal<Offer | null>(null, { equals: false });
+  /** What the remembered folder's last boot took from it, by path; null when never asked. */
+  const PICKS_KEY = (of: DiscId) => `h2r-folder-picks:${of.name}`;
+  function keptPicks(of: DiscId): string[] | null {
+    try {
+      const v = localStorage.getItem(PICKS_KEY(of));
+      return v === null ? null : (JSON.parse(v) as string[]);
+    } catch { return null; }
+  }
+  function keepPicks(of: DiscId, paths: string[]) {
+    try { localStorage.setItem(PICKS_KEY(of), JSON.stringify(paths)); } catch { /* Storage unavailable: asked again next time. */ }
+  }
+  /** The folder's things taken beside Halo 2 for this visit. */
+  function takeFound(found: readonly Found<File>[]) {
+    for (const x of found) if (x.kind === "mappack" || x.kind === "halo1" || x.kind === "halo3") addDisc(x.kind, x.files[0]!);
+    setFolders(found.filter((x) => x.kind === "h1maps").map((x) => ({ kind: "h1maps" as const, path: x.path, files: x.files })));
+  }
+  /** The offer answered: the picked things in, then Halo 2 up. */
+  function answerOffer(all: boolean) {
+    const o = offer();
+    if (!o) return;
+    setOffer(null);
+    const taken = all ? o.found.filter((x) => !x.why && o.picked.has(x.path)) : [];
+    if (o.of) keepPicks(o.of, taken.map((x) => x.path));
+    takeFound(taken);
+    void take(o.boots, o.what, o.of, true);
+  }
+  function offerItems(o: Offer): Item[] {
+    const n = o.found.filter((x) => !x.why && o.picked.has(x.path)).length;
+    return [
+      ...o.found.map((x): Item => x.why
+        ? { label: `– ${x.label}`, hint: `Not imported: ${x.why}`, disabled: true, go: () => {} }
+        : {
+          label: `${o.picked.has(x.path) ? "✓" : "○"} ${x.label}${x.levels ? `: ${x.levels} levels` : ""}`,
+          hint: o.picked.has(x.path) ? "Imported before Halo 2 starts; select to skip it this time" : "Skipped; select to import it",
+          go: () => { if (!o.picked.delete(x.path)) o.picked.add(x.path); setOffer(o); },
+        }),
+      { label: n ? `Import ${n} and play` : "Play", hint: "Each import is a step on the CD player, map by map; the next visit keeps what it made", go: () => answerOffer(true) },
+      { label: "Play Halo 2 only", hint: "Skip all of them this time", go: () => answerOffer(false) },
+      { label: "Back", hint: "Take the folder out", go: () => setOffer(null) },
+    ];
+  }
+
   /** A read started for a visit that has since gone Back: its disc is dropped. */
   let readId = 0;
   /** `files` in, then the game up. `of` is the remembered disc they are,
    * whose record keeps how the boot went (bootMark.ts); null for a disc
    * dropped or opened with the plain input. */
-  async function take(files: File[], what: string, of: DiscId | null = null) {
+  async function take(files: File[], what: string, of: DiscId | null = null, sorted = false) {
     if (!files.length || busy()) return;
+    // A folder: sorted first (discFolder.ts). Halo 2 boots; what else it
+    // holds is offered, or, for the remembered folder, what was taken before.
+    if (!sorted && files.some((f) => pathOf(f).includes("/"))) {
+      setBusy("Looking through the folder");
+      setFailure(null);
+      let s;
+      try {
+        s = await sortFolder(files, identifyIso, (f) => headOf(f, HEAD_LEN));
+      } catch (e) {
+        setBusy(null);
+        fail("read", (e as Error).message);
+        return;
+      } finally {
+        setBusy(null);
+      }
+      const h2 = s.halo2;
+      if (!h2) {
+        fail("read", "That folder has no Halo 2 disc image and no Halo 2 game folder (default.xbe with mainmenu.map).");
+        return;
+      }
+      const boots = h2.kind === "iso" ? [h2.image] : h2.kind === "folder" ? [...(h2.xbe ? [h2.xbe] : []), ...h2.maps, ...h2.fonts] : [];
+      const rest = s.found;
+      const before = of ? keptPicks(of) : null;
+      if (before) {
+        takeFound(rest.filter((x) => !x.why && before.includes(x.path)));
+      } else if (rest.length) {
+        setOffer({ found: rest, picked: new Set(rest.filter((x) => !x.why).map((x) => x.path)), boots, what, of });
+        nav.setSel(0);
+        return;
+      }
+      files = boots;
+    }
     const id = ++readId;
     setIdle(false);
     setFailure(null);
@@ -530,6 +612,8 @@ export function Home(props: { where: Accessor<Where> }) {
       // The picker remembered a fresh record: any mark of the disc before is gone.
       const r = await last();
       setKept(r);
+      // A fresh pick asks again what to take from it.
+      if (r) try { localStorage.removeItem(PICKS_KEY(discId(r))); } catch { /* Storage unavailable. */ }
       await take(files, what, r ? discId(r) : null);
     } catch (e) {
       if ((e as Error).name !== "AbortError") fail("read", (e as Error).message);
@@ -648,6 +732,7 @@ export function Home(props: { where: Accessor<Where> }) {
     setStage(null);
     setFetched(null);
     setBuilt(null);
+    setImports([]);
     setLifted(true);
     startIntro();
   }
@@ -822,7 +907,11 @@ export function Home(props: { where: Accessor<Where> }) {
 
   function onInstall(r: InstallReport) {
     if (r.kind === "download") setFetched({ done: r.done, total: r.total });
-    else setBuilt(r.state);
+    else if (r.kind === "import") {
+      const { kind: _, ...step } = r;
+      setImports((all) => (all.some((x) => x.key === step.key) ? all.map((x) => (x.key === step.key ? step : x)) : [...all, step]));
+      if (step.said) setNote(step.said);
+    } else setBuilt(r.state);
   }
 
   /** Where the install has got to (installState.ts). */
@@ -831,6 +920,7 @@ export function Home(props: { where: Accessor<Where> }) {
     opened: !!opened(),
     download: fetched(),
     build: built(),
+    imports: imports(),
     start: stage() === "boot" || stage() === "run" ? "boot" : stage() === "picture" ? "picture" : null,
     failed: failure()?.step ?? null,
   });
@@ -851,7 +941,7 @@ export function Home(props: { where: Accessor<Where> }) {
     bootBroke(why);
     // Before the game's picture the movie, racing or playing, is cut: the failure shows at once.
     if (stage() !== "picture") send("failed");
-    fail(INSTALL_STEPS[stepOf(install())]!.key, ofKept ? `${why}\n${NOT_BY_ITSELF}` : why);
+    fail(stepsOf(install())[stepOf(install())]!.key, ofKept ? `${why}\n${NOT_BY_ITSELF}` : why);
   }
 
   /** The PC: the camera glides to its monitor, the BIOS runs, then the page
@@ -989,6 +1079,7 @@ export function Home(props: { where: Accessor<Where> }) {
     setGlass(null);
     setSeat("tv");
     closeSeat = "tv";
+    setOffer(null);
     setWaiting(null);
     room()?.couch(false);
     room()?.into(null);
@@ -998,6 +1089,7 @@ export function Home(props: { where: Accessor<Where> }) {
     setRetry(false);
     setFetched(null);
     setBuilt(null);
+    setImports([]);
     setBusy(null);
     setProg(null);
     setOpened(null);
@@ -1010,6 +1102,8 @@ export function Home(props: { where: Accessor<Where> }) {
   }
 
   const items = (): Item[] => {
+    const off = offer();
+    if (off) return offerItems(off);
     const o = opened();
     if (o) {
       return [
@@ -1019,8 +1113,8 @@ export function Home(props: { where: Accessor<Where> }) {
     }
     const r = kept();
     const list: Item[] = [
-      { label: "Open your Halo 2 ISO", hint: "An .iso or .xiso of your own disc", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
-      { label: "Open a game folder", hint: "A folder with default.xbe and the maps folder", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
+      { label: "Open your Halo 2 ISO", hint: "One .iso or .xiso of your own disc. A file shows nothing beside it: open the folder for the rest", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
+      { label: "Open your disc folder", hint: "Halo 2's ISO or game folder, with your Halo 1, Halo 3 and Map Pack ISOs and map folders (h1pc, h1pcce, h2x, h2pc, h3x) beside it", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
       ...EXTRA_KINDS.map((k): Item => {
         const f = extras()[k];
         return f

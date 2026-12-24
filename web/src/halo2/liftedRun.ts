@@ -4,8 +4,8 @@
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.
 
 import type { Opened } from "./disc";
-import type { ExtraFiles } from "./extraDiscs";
-import { BUILD_STAGES, type BuildStage } from "./installState";
+import type { ExtraFiles, MapFolder } from "./extraDiscs";
+import { BUILD_STAGES, type BuildStage, type ImportStep } from "./installState";
 import type { FrameInput } from "./pageInput";
 import type { RtcToPage, RtcToWorker } from "./rtcProxy";
 import type { VisibleRequest } from "./workerFrames";
@@ -40,6 +40,8 @@ export type GameRequest =
       disc: File;
       /** The other discs the visitor added (extraDiscs.ts), each its own read handle. */
       extras?: ExtraFiles;
+      /** Loose map folders (extraDiscs.ts, `MapFolder`), each map its own read handle from FOLDER_HANDLES. */
+      folders?: MapFolder[];
       runtime: string;
       runtimeWasm?: string;
       lifter: string;
@@ -99,6 +101,8 @@ export type GameReply =
   | { kind: "download"; done: number; total: number }
   /** The lift: each stage as it starts (the lifter's `h2lift_stage`), done, or taken from this browser's cache (liftCache.ts). */
   | { kind: "build"; state: BuildStage | "done" | "cached" }
+  /** An import before the boot (`h2rt_import`): each step as planned, then map by map (the runtime's `import_progress`), and how it ended. */
+  | ({ kind: "import" } & ImportStep)
   | { kind: "canvas"; drawing: boolean; text: string }
   /** Something the visitor should read that is not a failure: a disc added that did not convert, and why (the Halo 1 import, `h2rt_halo1_import`). */
   | { kind: "notice"; text: string }
