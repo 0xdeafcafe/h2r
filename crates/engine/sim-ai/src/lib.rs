@@ -48,6 +48,8 @@ mod tail_tests;
 mod player_slots_tests;
 #[cfg(test)]
 mod swarm_spawner_tests;
+#[cfg(test)]
+mod ports_tests;
 pub mod update;
 
 // Lane 2.

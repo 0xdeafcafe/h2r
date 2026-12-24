@@ -21,13 +21,13 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x1dfb90, "spawn::f1dfb90"),
-    (0x1e0160, "spawn::f1e0160"),
-    (0x1e02f0, "spawn::f1e02f0"),
-    (0x1e04a0, "spawn::f1e04a0"),
-    (0x1e06b0, "spawn::f1e06b0"),
-    (0x1e0850, "spawn::f1e0850"),
-    (0x1e0d50, "spawn::f1e0d50"),
+    (0x1dfb90, "spawn::actor_new"),
+    (0x1e0160, "spawn::actor_create"),
+    (0x1e02f0, "spawn::actor_create_internal"),
+    (0x1e04a0, "spawn::actor_customize_unit"),
+    (0x1e06b0, "spawn::actor_select_character_variant"),
+    (0x1e0850, "spawn::actor_place"),
+    (0x1e0d50, "spawn::actor_attach_unit"),
 ];
 
 /// Functions of this module called from outside the AI: none until the hooks lane marks them.
@@ -76,7 +76,7 @@ fn definition(cx: &mut AiCx, handle: u32) -> u32 {
 
 /// The first element of `character`'s block at `+0x34` (`1e4990`) as (flags, word `+4`): the nearest tag of the parent
 /// chain with such a block. A chain with none is the null pointer retail reads through, whose bytes the game never
-/// writes: flags 0 and word 0 (`actors::f1e4990` answers the same).
+/// writes: flags 0 and word 0 (`actors::character_definition_general_properties_get` answers the same).
 fn block_34(cx: &AiCx, character: u32, at: u32) -> (u32, i16) {
     block_34_opt(cx, character, at).unwrap_or((0, 0))
 }
@@ -108,7 +108,7 @@ fn scenario_squad(cx: &mut AiCx, squad: u32) -> Option<u32> {
 /// the values of a fresh actor (`SpawnInit`), the bottom behaviour started (`1a80e0`: 1, or `0x72` for a character
 /// whose block flags have bit 0), and, when that block's flags have bit 3, the command-script globals' count raised.
 /// The handle, none for a character of none or a full array.
-pub async fn f1dfb90(cx: &mut AiCx<'_>, character: u32) -> u32 {
+pub async fn actor_new(cx: &mut AiCx<'_>, character: u32) -> u32 {
     if crate::lifecycle::walkthrough() || character == NONE {
         return NONE;
     }
@@ -124,7 +124,7 @@ pub async fn f1dfb90(cx: &mut AiCx<'_>, character: u32) -> u32 {
     };
     cx.actor_mut(actor).spawn_init_before_behaviour(init);
     let behaviour = if flags & 1 == 0 { 1 } else { 0x72 };
-    crate::behaviour::table::f1a80e0(cx, actor, 0, behaviour, None).await;
+    crate::behaviour::table::behavior_change(cx, actor, 0, behaviour, None).await;
     let rate = cx.tick.rate_hz as i16;
     cx.actor_mut(actor).spawn_init_after_behaviour(rate, fp::FORWARD, fp::ZERO);
     if flags >> 3 & 1 != 0 {
@@ -137,20 +137,20 @@ pub async fn f1dfb90(cx: &mut AiCx<'_>, character: u32) -> u32 {
 /// `1e0d50` (`edi` an actor, stack 0 a unit, `ret 4`): the unit becomes the actor's. A unit the actor already drives is
 /// left alone. The actor the unit had is deleted (`1e1a00`), the unit the actor had is let go of (`1e1250`), the actor takes
 /// the unit and the unit the actor (its body's `+0x12c`) and `cbf60` takes the unit up.
-pub async fn f1e0d50(cx: &mut AiCx<'_>, actor: Handle, unit: u32) {
+pub async fn actor_attach_unit(cx: &mut AiCx<'_>, actor: Handle, unit: u32) {
     let held = cx.obj(unit).field(foreign::BODY_12C_WORD);
     if held == actor.raw() {
         return;
     }
     if held != NONE {
-        actors::f1e1a00(cx, Handle::from_raw(held), 0).await;
+        actors::actor_delete(cx, Handle::from_raw(held), 0).await;
     }
     if cx.actor(actor).unit() != NONE {
-        x::ai::f1e1250(cx, actor).await;
+        x::ai::actor_detach_from_unit(cx, actor).await;
     }
     cx.actor_mut(actor).set_unit(unit);
     cx.obj_mut(unit).set_field(foreign::BODY_12C_WORD, actor.raw());
-    x::unit::fcbf60(cx, Handle::from_raw(unit), 1).await;
+    x::unit::unit_set_actively_controlled(cx, Handle::from_raw(unit), 1).await;
 }
 
 /// The squad's part of `1e0160` and `1e02f0` after the unit or swarm is on the actor: the actor joins the squad (`203d70`, a
@@ -162,13 +162,13 @@ pub async fn f1e0d50(cx: &mut AiCx<'_>, actor: Handle, unit: u32) {
 async fn place(cx: &mut AiCx<'_>, actor: Handle, squad: u32, unit: Option<u32>, lead: bool) -> bool {
     let mut full = squad;
     if squad == NONE {
-        x::ai::f203f60(cx, actor).await;
+        x::ai::squadless_attach_actor(cx, actor).await;
     } else {
         if squad & 0xffff_0000 == 0 {
             let salt = cx.ai.squads.handle_at(squad as u16).map_or(0, |h| u32::from(h.salt()));
             full = salt << 16 | squad & 0xffff;
         }
-        x::ai::f203d70(cx, actor, full, 0).await;
+        x::ai::squad_attach_actor(cx, actor, full, 0).await;
     }
     let from_squad = match scenario_squad(cx, full) {
         Some(at) => rd16(cx, at + 0x24),
@@ -190,7 +190,7 @@ async fn place(cx: &mut AiCx<'_>, actor: Handle, squad: u32, unit: Option<u32>, 
             }
         }
     };
-    x::ai::f1e1150(cx, actor, team).await;
+    x::ai::actor_set_team(cx, actor, team).await;
     if squad != NONE {
         let team_byte = cx.actor(actor).team();
         let record = crate::slot_mut!(cx.ai, squads, squad);
@@ -199,48 +199,48 @@ async fn place(cx: &mut AiCx<'_>, actor: Handle, squad: u32, unit: Option<u32>, 
         }
     }
     cx.actor_mut(actor).set_update_level(if lead { 0 } else { 3 });
-    actors::f1e3b60(cx, actor).await;
+    actors::actor_input_update(cx, actor).await;
     if cx.actor(actor).o254() != -1 {
         return true;
     }
     if cx.actor(actor).other() != NONE {
-        crate::swarms::f28e160(cx, actor);
+        crate::swarms::actor_detach_swarm(cx, actor);
     }
-    actors::f1e1a00(cx, actor, 0).await;
+    actors::actor_delete(cx, actor, 0).await;
     false
 }
 
 /// `1e0160` (`eax` a squad, `edx` a character, stack 0 a unit, stack 1 a lead byte, `ret 8`): a new actor of the character
 /// on the unit, in the squad. The actor's handle, none when the unit or character is none, the array is full, or the
 /// actor does not stay (`place`).
-pub async fn f1e0160(cx: &mut AiCx<'_>, squad: u32, character: u32, unit: u32, lead: u8) -> u32 {
+pub async fn actor_create(cx: &mut AiCx<'_>, squad: u32, character: u32, unit: u32, lead: u8) -> u32 {
     if unit == NONE || character == NONE {
         return NONE;
     }
-    let actor = f1dfb90(cx, character).await;
+    let actor = actor_new(cx, character).await;
     if actor == NONE {
         return NONE;
     }
     let actor = Handle::from_raw(actor);
-    f1e0d50(cx, actor, unit).await;
+    actor_attach_unit(cx, actor, unit).await;
     if place(cx, actor, squad, Some(unit), lead != 0).await { actor.raw() } else { NONE }
 }
 
 /// `1e02f0` (`eax` a squad, `edx` a character, stack 0 a unit, stack 1 a swarm, stack 2 a lead byte, `ret 0xc`): as `1e0160`
 /// on a unit or, for a unit of none, on a swarm (`28e090`). A unit and a swarm both none is none.
-pub async fn f1e02f0(cx: &mut AiCx<'_>, squad: u32, character: u32, unit: u32, swarm: u32, lead: u8) -> u32 {
+pub async fn actor_create_internal(cx: &mut AiCx<'_>, squad: u32, character: u32, unit: u32, swarm: u32, lead: u8) -> u32 {
     if (unit == NONE && swarm == NONE) || character == NONE {
         return NONE;
     }
-    let actor = f1dfb90(cx, character).await;
+    let actor = actor_new(cx, character).await;
     if actor == NONE {
         return NONE;
     }
     let actor = Handle::from_raw(actor);
     if unit != NONE {
-        f1e0d50(cx, actor, unit).await;
+        actor_attach_unit(cx, actor, unit).await;
     } else if swarm != NONE {
-        x::ai::f28e090(cx, actor, swarm).await;
+        x::ai::actor_attach_swarm(cx, actor, swarm).await;
     }
     let on = (unit != NONE).then_some(unit);
     if place(cx, actor, squad, on, lead != 0).await { actor.raw() } else { NONE }
@@ -272,7 +272,7 @@ fn ranges(e: &[u8], difficulty: i16, doubled: bool) -> (f32, f32) {
 /// (`ccff0` first) and taken (`cd0c0`, mode 1), or released. The secondary is made and, when the character's flags (`+0x34`
 /// block, bit 2) say so, taken first in mode 5, then in mode 1, else released. A grenade key that is not none gives the unit
 /// a count drawn between the key's low and high words (`cccd0`), one draw.
-pub async fn f1e04a0(cx: &mut AiCx<'_>, primary: u32, character: u32, unit: u32, secondary: u32, key: i16) {
+pub async fn actor_customize_unit(cx: &mut AiCx<'_>, primary: u32, character: u32, unit: u32, secondary: u32, key: i16) {
     let tags = cx.tags;
     if let Some(e) = tags.l2.chain_block(character, 0x3c, 0x1e4a10).and_then(|b| b.element(0)) {
         let mode = cx.engine_mode();
@@ -285,34 +285,34 @@ pub async fn f1e04a0(cx: &mut AiCx<'_>, primary: u32, character: u32, unit: u32,
         let doubled = mode == 1 && cx.skull(SKULL_12);
         let (a, b) = ranges(e, difficulty, doubled);
         if a > 0.0 || b > 0.0 {
-            x::unit::fd5c90(cx, unit, a, b).await;
+            x::unit::object_initialize_vitality(cx, unit, a, b).await;
         }
     }
     if primary != NONE {
-        x::unit::fccff0(cx, unit).await;
-        let mut placement = x::obj::fb7930(cx, primary, unit, 0).await;
-        let weapon = x::obj::fb7b40(cx, &mut placement).await;
-        if weapon != NONE && !x::unit::fcd0c0(cx, unit, weapon, 1).await {
-            x::obj::fb8540(cx, Handle::from_raw(weapon)).await;
+        x::unit::unit_delete_all_weapons(cx, unit).await;
+        let mut placement = x::obj::object_placement_data_new(cx, primary, unit, 0).await;
+        let weapon = x::obj::object_new(cx, &mut placement).await;
+        if weapon != NONE && !x::unit::unit_add_weapon_to_inventory(cx, unit, weapon, 1).await {
+            x::obj::object_delete(cx, Handle::from_raw(weapon)).await;
         }
     }
     if secondary != NONE {
-        let mut placement = x::obj::fb7930(cx, secondary, unit, 0).await;
-        let weapon = x::obj::fb7b40(cx, &mut placement).await;
+        let mut placement = x::obj::object_placement_data_new(cx, secondary, unit, 0).await;
+        let weapon = x::obj::object_new(cx, &mut placement).await;
         if weapon != NONE {
             let (flags, _) = block_34(cx, character, 0x1e04a0);
-            let taken = (flags & 4 != 0 && x::unit::fcd0c0(cx, unit, weapon, 5).await) || x::unit::fcd0c0(cx, unit, weapon, 1).await;
+            let taken = (flags & 4 != 0 && x::unit::unit_add_weapon_to_inventory(cx, unit, weapon, 5).await) || x::unit::unit_add_weapon_to_inventory(cx, unit, weapon, 1).await;
             if !taken {
-                x::obj::fb8540(cx, Handle::from_raw(weapon)).await;
+                x::obj::object_delete(cx, Handle::from_raw(weapon)).await;
             }
         }
     }
     if key != -1 {
-        if let Some(g) = actors::f1e53e0(cx, character, key) {
+        if let Some(g) = actors::character_grenade_properties_get(cx, character, key) {
             let r = cx.rng.next_u32() >> 16;
             let span = i32::from(g.s36.wrapping_add(1)) - i32::from(g.s34);
             let count = (span.wrapping_mul(r as i32) as u32 >> 16) as i32 + i32::from(g.s34 as u16);
-            x::unit::fcccd0(cx, unit, key, count).await;
+            x::unit::unit_add_grenade_type_to_inventory(cx, unit, key, count).await;
         }
     }
 }
@@ -321,7 +321,7 @@ pub async fn f1e04a0(cx: &mut AiCx<'_>, primary: u32, character: u32, unit: u32,
 /// own block at `+0x2c`. A block of one has that one; of none, 0. Of more, the elements whose dword is not 0 and whose
 /// type word (`+4`, under 0x40) is the one the fewest of the character's live actors' units have (the signed byte at
 /// their body's `+0xb1`) are the candidates, and one is drawn from them (one draw).
-pub fn f1e06b0(cx: &mut AiCx, character: u32) -> u32 {
+pub fn actor_select_character_variant(cx: &mut AiCx, character: u32) -> u32 {
     let tags = cx.tags;
     // A tag the views do not hold as a character reads as retail reads it (`Lane2Tags::char_count`).
     let count = tags.l2.char_count(character, 0x2c);
@@ -335,7 +335,7 @@ pub fn f1e06b0(cx: &mut AiCx, character: u32) -> u32 {
     }
     let mut seen = [0u8; VARIANT_TYPES];
     let mut it = ActorIter::new(false);
-    while let Some(h) = actors::f1e46c0(cx, &mut it) {
+    while let Some(h) = actors::actor_iterator_next(cx, &mut it) {
         let a = cx.actor(h);
         if a.character() != character || a.unit() == NONE {
             continue;
@@ -403,7 +403,7 @@ fn scenario_start(cx: &mut AiCx, placement: u16, squad: Option<u16>) -> u32 {
 /// placement's variant or `1e06b0`'s pick), armed (`1e04a0`) and given its actor (`1e0160`). A placement that fails is
 /// undone and the answer is none. The actor then takes its direction and push from the placement (`1f34b0`), its unit
 /// a command by the placement's kind (`e6900`), its weapon flag (`+0x22a`) and its hold (`b9c60`).
-pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u32, update: u8) -> u32 {
+pub async fn actor_place(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u32, update: u8) -> u32 {
     if crate::lifecycle::walkthrough() {
         return NONE;
     }
@@ -415,8 +415,8 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
         if let Some(sq) = sq {
             while cx.mem_u32(def.wrapping_add(0x28)) != NONE {
                 let key = rd16(cx, sq + 0x30);
-                let v = x::ai::f2036c0(cx, character, key).await;
-                let go = if v.has { x::ai::f203900(cx, squad, v.value).await } else { v.other };
+                let v = x::ai::major_upgrade_chance(cx, character, key).await;
+                let go = if v.has { x::ai::squad_consider_major_upgrade(cx, squad, v.value).await } else { v.other };
                 if !go {
                     break;
                 }
@@ -436,18 +436,18 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
     let mut made = NONE;
     
     let actor = if flags & 1 != 0 {
-        swarm = x::ai::f28dab0(cx, character, placement).await;
+        swarm = x::ai::swarm_place(cx, character, placement).await;
         if swarm == NONE {
             return NONE;
         }
-        f1e02f0(cx, squad, character, NONE, swarm, lead).await
+        actor_create_internal(cx, squad, character, NONE, swarm, lead).await
     } else {
         let unit_tag = cx.mem_u32(def.wrapping_add(0x10));
-        let mut pl = x::obj::fb7930(cx, unit_tag, NONE, 0).await;
+        let mut pl = x::obj::object_placement_data_new(cx, unit_tag, NONE, 0).await;
         let point = [0x4, 0x8, 0xc, 0x10].map(|o| cx.mem_u32(placement + o));
-        let position = x::game::f210850(cx, point).await;
+        let position = x::game::ai_point_get_position(cx, point).await;
         let variant = match cx.mem_u32(placement + 0x30) {
-            0 => f1e06b0(cx, character),
+            0 => actor_select_character_variant(cx, character),
             v => v,
         };
         pl[3] = variant;
@@ -455,12 +455,12 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
             pl[7 + i] = v.to_bits();
         }
         let angles = [0x14, 0x18, 0x1c].map(|o| rdf32(cx, placement + o));
-        let (forward, up) = x::obj::f11dfb0(cx, angles).await;
+        let (forward, up) = x::obj::vectors3d_from_euler_angles2d(cx, angles).await;
         for i in 0..3 {
             pl[10 + i] = forward[i].to_bits();
             pl[13 + i] = up[i].to_bits();
         }
-        made = x::obj::fb7b40(cx, &mut pl).await;
+        made = x::obj::object_new(cx, &mut pl).await;
         if made == NONE {
             return NONE;
         }
@@ -480,14 +480,14 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
         } else {
             -1
         };
-        f1e04a0(cx, primary, character, made, secondary, third as i16).await;
-        f1e0160(cx, squad, character, made, lead).await
+        actor_customize_unit(cx, primary, character, made, secondary, third as i16).await;
+        actor_create(cx, squad, character, made, lead).await
     };
     if actor == NONE {
         if made != NONE {
-            x::obj::fb8540(cx, Handle::from_raw(made)).await;
+            x::obj::object_delete(cx, Handle::from_raw(made)).await;
         } else if swarm != NONE {
-            crate::swarms::f28e200(cx, Handle::from_raw(swarm)).await;
+            crate::swarms::swarm_delete(cx, Handle::from_raw(swarm)).await;
         }
         return NONE;
     }
@@ -498,7 +498,7 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
     let speed = rdf32(cx, placement + 0x38);
     if speed > 0.0 {
         let point = [0x4, 0x8, 0xc, 0x10].map(|o| cx.mem_u32(placement + o));
-        let position = x::game::f210850(cx, point).await;
+        let position = x::game::ai_point_get_position(cx, point).await;
         let x87 = fp::x87();
         let (a, b) = (rdf32(cx, placement + 0x14), rdf32(cx, placement + 0x18));
         let c18 = x87.cos(fp::ld(&x87, b));
@@ -508,19 +508,19 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
         let dy = x87.store32(x87.mul(s14, c18));
         let dz = x87.store32(x87.sin(fp::ld(&x87, b)));
         let direction = [f32::from_bits(dx), f32::from_bits(dy), f32::from_bits(dz)];
-        x::ai::f1f34b0(cx, actor, direction, position, speed, NONE).await;
+        x::ai::actor_set_persistent_movement_override(cx, actor, direction, position, speed, NONE).await;
     }
     let unit = cx.actor(actor).unit();
     if unit != NONE {
         match rd16(cx, placement + 0x3e) as i16 {
             1 => {
                 let mut forward = [0.0f32; 3];
-                x::obj::fb9fc0(cx, unit, Some(&mut forward), None).await;
+                x::obj::object_get_orientation(cx, unit, Some(&mut forward), None).await;
                 forward[2] = 0.0;
                 let length = crate::x::math::f30bf0(cx, &mut forward);
                 if length > 0.0 {
                     let unit = cx.actor(actor).unit();
-                    let at = x::obj::fb9dd0(cx, unit).await;
+                    let at = x::obj::object_get_origin(cx, unit).await;
                     let mut block = [0u32; 8];
                     block[0] = 0x22;
                     for (i, v) in at.iter().enumerate() {
@@ -547,7 +547,7 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
     let unit = cx.actor(actor).unit();
     if unit != NONE {
         let slot = cx.obj(unit).unit_field(sim_objects::UnitPart::WEAPON_INDEX);
-        let weapon = x::unit::fcbd50(cx, Handle::from_raw(unit), i16::from(slot)).await;
+        let weapon = x::unit::unit_inventory_get_weapon(cx, Handle::from_raw(unit), i16::from(slot)).await;
         if weapon != NONE {
             let definition_tag = cx.obj(weapon).field(foreign::OBJECT_DEFINITION);
             let def = definition(cx, definition_tag);
@@ -556,10 +556,10 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
             }
         }
         if p_flags & 0x10 != 0 {
-            x::obj::fb9c60(cx, unit, 1).await;
+            x::obj::object_set_hidden(cx, unit, 1).await;
         }
     }
-    x::obj::fa7b30(cx, made).await;
+    x::obj::simulation_action_actor_create(cx, made).await;
     actor.raw()
 }
 

@@ -61,7 +61,7 @@ pub(super) fn actor_is_leader(cx: &mut AiCx<'_>, actor: u32, other: u32) -> bool
 /// `272ab0` (`ecx` an actor; `ax`): the word `+0x24` of the style the actor acts by (`272a00`), 0
 /// when it has none.
 pub(super) fn actor_get_attitude(cx: &mut AiCx<'_>, actor: u32) -> i16 {
-    match x::ai::f272a00(cx, Handle::from_raw(actor)) {
+    match x::ai::actor_get_style(cx, Handle::from_raw(actor)) {
         Some((_, attitude)) => attitude as i16,
         None => 0,
     }
@@ -113,7 +113,7 @@ pub(super) async fn queue_weight(cx: &mut AiCx<'_>, unit: u32, vocalization: u32
 
     // The team word goes to `20f040` as `eax`, zero extended.
     let team = u32::from(l2::body_u16(cx, unit, UNIT_TEAM));
-    let queue = u32::from(x::game::f20f040(cx, team).await);
+    let queue = u32::from(x::game::dialogue_team_get(cx, team).await);
 
     let vocalizations = cx.mem_u32(definition.wrapping_add(DIALOGUE_VOCALIZATIONS));
     let element = (i32::from(vocalization as u16 as i16) as u32).wrapping_mul(VOCALIZATION_BYTES);

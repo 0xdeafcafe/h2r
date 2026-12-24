@@ -19,16 +19,16 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x1c8940, "friendly::f1c8940"),
-    (0x1c89b0, "friendly::f1c89b0"),
-    (0x1c8d20, "friendly::f1c8d20"),
-    (0x1c9290, "friendly::f1c9290"),
+    (0x1c8940, "friendly::ai_generate_line_of_fire_pill"),
+    (0x1c89b0, "friendly::ai_find_line_of_fire_friend_pills"),
+    (0x1c8d20, "friendly::ai_test_line_of_fire"),
+    (0x1c9290, "friendly::ai_test_ballistic_line_of_fire"),
 ];
 
 /// Functions of this module called from outside the AI: the fire behaviours' retail callers.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x1c8d20, Sig::new(&[Reg::Eax, Reg::Ecx], 3, RetKind::Al), thunk_1c8d20).replaces_guest(),
-    Entry::new(0x1c9290, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 4, RetKind::Al), thunk_1c9290).replaces_guest(),
+    Entry::new(0x1c8d20, Sig::new(&[Reg::Eax, Reg::Ecx], 3, RetKind::Al), thunk_ai_test_line_of_fire).replaces_guest(),
+    Entry::new(0x1c9290, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 4, RetKind::Al), thunk_ai_test_ballistic_line_of_fire).replaces_guest(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
@@ -42,11 +42,12 @@ fn mem_vec3(cx: &mut AiCx, at: u32) -> [f32; 3] {
 
 /// Stack 2 is the out word's pointer: written with the friendly's prop reference (none on a miss)
 /// unless it is null, as the guest does.
-fn thunk_1c8d20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `1c8d20`.
+fn thunk_ai_test_line_of_fire<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
         let direction = mem_vec3(cx, args.eax());
         let origin = mem_vec3(cx, args.stack(1));
-        let (clear, tag) = f1c8d20(cx, direction, Handle::from_raw(args.ecx()), args.stack(0), origin).await;
+        let (clear, tag) = ai_test_line_of_fire(cx, direction, Handle::from_raw(args.ecx()), args.stack(0), origin).await;
         if args.stack(2) != 0 {
             cx.set_mem_u32(args.stack(2), tag);
         }
@@ -54,11 +55,12 @@ fn thunk_1c8d20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     })
 }
 
-fn thunk_1c9290<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `1c9290`.
+fn thunk_ai_test_ballistic_line_of_fire<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
         let velocity = mem_vec3(cx, args.eax());
         let start = mem_vec3(cx, args.edx());
-        let clear = f1c9290(cx, velocity, Handle::from_raw(args.ecx()), start, args.stack_f32(0), args.stack_f32(1), args.stack(2), args.stack(3) as u8 != 0).await;
+        let clear = ai_test_ballistic_line_of_fire(cx, velocity, Handle::from_raw(args.ecx()), start, args.stack_f32(0), args.stack_f32(1), args.stack(2), args.stack(3) as u8 != 0).await;
         Ret::al(clear)
     })
 }
@@ -101,8 +103,8 @@ pub struct Candidate {
 
 /// `1c8940` (`esi` the element, written; `edi` an object; stack 0 a prop reference or none): the
 /// element for the object: `df5f0`'s point, height and radius.
-pub async fn f1c8940(cx: &mut AiCx<'_>, object: u32, tag: u32) -> Candidate {
-    let (point, height, radius) = x::obj::fdf5f0(cx, object).await;
+pub async fn ai_generate_line_of_fire_pill(cx: &mut AiCx<'_>, object: u32, tag: u32) -> Candidate {
+    let (point, height, radius) = x::obj::biped_get_physics_pill_from_definition(cx, object).await;
     Candidate {
         round: height == 0.0,
         point,
@@ -127,7 +129,7 @@ fn put(out: &mut [Candidate], at: i16, c: Candidate) {
 /// of its prop references that are non-hostile, in view of the actor, level 1 and bipeds; and, when
 /// its team stands with team 1, every player's biped that is neither riding the actor's target
 /// nor in a vehicle it rides. Returns how many it put in `out`.
-pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Candidate]) -> i16 {
+pub async fn ai_find_line_of_fire_friend_pills(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Candidate]) -> i16 {
     let mut count: i16 = 0;
     let clump = cx.actor(actor).clump();
     if clump != NONE {
@@ -145,7 +147,7 @@ pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Cand
             if cx.obj(unit).kind != 0 {
                 continue;
             }
-            put(out, count, f1c8940(cx, unit, NONE).await);
+            put(out, count, ai_generate_line_of_fire_pill(cx, unit, NONE).await);
             count += 1;
         }
     }
@@ -176,11 +178,11 @@ pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Cand
         if count >= max {
             continue;
         }
-        put(out, count, f1c8940(cx, object, handle).await);
+        put(out, count, ai_generate_line_of_fire_pill(cx, object, handle).await);
         count += 1;
     }
     let team = cx.actor(actor).team();
-    if x::game::f1df560(cx, team, 1).await {
+    if x::game::game_team_is_enemy(cx, team, 1).await {
         return count;
     }
     // The players' array, in slot order; the third loop never tests `max`.
@@ -210,8 +212,8 @@ pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Cand
                 continue;
             }
         }
-        let tag = x::ai::f25d810(cx, unit, actor, 0).await;
-        put(out, count, f1c8940(cx, unit, tag).await);
+        let tag = x::ai::prop_ref_get_by_object_index(cx, unit, actor, 0).await;
+        put(out, count, ai_generate_line_of_fire_pill(cx, unit, tag).await);
         count += 1;
     }
     count
@@ -223,18 +225,18 @@ pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Cand
 /// the prop reference of the one it hits (none when it hits none, or the friendly came from no
 /// prop reference). A candidate with no height is a sphere (`11e5e0`), any other a vertical
 /// segment (`11ea30`).
-pub async fn f1c8d20(cx: &mut AiCx<'_>, direction: [f32; 3], actor: Handle, leave_out: u32, origin: [f32; 3]) -> (bool, u32) {
+pub async fn ai_test_line_of_fire(cx: &mut AiCx<'_>, direction: [f32; 3], actor: Handle, leave_out: u32, origin: [f32; 3]) -> (bool, u32) {
     let mut list = [Candidate::default(); CANDIDATES];
-    let count = f1c89b0(cx, actor, CANDIDATES as i16, &mut list).await;
+    let count = ai_find_line_of_fire_friend_pills(cx, actor, CANDIDATES as i16, &mut list).await;
     let mut i: i16 = 0;
     if count > 0 {
         loop {
             let c = list[i as usize];
             if c.object != leave_out {
                 let hit = if c.round {
-                    x::coll::f11e5e0(cx, c.point, origin, direction, c.radius).await
+                    x::coll::fast_vector_intersects_sphere(cx, c.point, origin, direction, c.radius).await
                 } else {
-                    x::coll::f11ea30(cx, c.point, c.vector, origin, direction, c.radius).await
+                    x::coll::vector_intersects_pill3d(cx, c.point, c.vector, origin, direction, c.radius).await
                 };
                 if hit {
                     return (false, c.tag);
@@ -256,7 +258,7 @@ pub async fn f1c8d20(cx: &mut AiCx<'_>, direction: [f32; 3], actor: Handle, leav
 /// walked in 0.2-second steps; each step's position is `p + v dt + g dt^2 / 2` and the velocity's z
 /// gains `g dt`. The flag clears one of the test flags.
 #[allow(clippy::too_many_arguments)]
-pub async fn f1c9290(
+pub async fn ai_test_ballistic_line_of_fire(
     cx: &mut AiCx<'_>,
     velocity: [f32; 3],
     actor: Handle,
@@ -267,7 +269,7 @@ pub async fn f1c9290(
     flagged: bool,
 ) -> bool {
     let mut list = [Candidate::default(); CANDIDATES];
-    let count = f1c89b0(cx, actor, CANDIDATES as i16, &mut list).await;
+    let count = ai_find_line_of_fire_friend_pills(cx, actor, CANDIDATES as i16, &mut list).await;
     let flags = if flagged { ARC_FLAGS_FLAGGED } else { ARC_FLAGS };
     let end = time * ARC_SHARE;
     let mut v = velocity;
@@ -280,11 +282,11 @@ pub async fn f1c9290(
         let half_dt2_g = dt * dt * gravity * HALF;
         let n = [v[0] * dt + p[0], v[1] * dt + p[1], half_dt2_g + (dt * v[2] + p[2])];
         let delta = [n[0] - p[0], n[1] - p[1], n[2] - p[2]];
-        if x::coll::f1697c0(cx, flags, p, delta, pass).await {
+        if x::coll::collision_test_vector(cx, flags, p, delta, pass).await {
             return false;
         }
         for c in list.iter().take(count.max(0) as usize) {
-            if x::coll::f11ea30(cx, c.point, c.vector, p, delta, c.radius).await {
+            if x::coll::vector_intersects_pill3d(cx, c.point, c.vector, p, delta, c.radius).await {
                 return false;
             }
         }

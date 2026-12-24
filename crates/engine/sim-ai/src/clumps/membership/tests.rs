@@ -111,7 +111,7 @@ impl World {
 
     /// A reference of `actor` to `prop`, first in both chains.
     fn reference(&mut self, actor: u32, prop: u32) -> u32 {
-        let r = f26a8d0(&mut cx_of!(*self), prop);
+        let r = clump_new_prop_ref(&mut cx_of!(*self), prop);
         let old_actor = self.ai.actors.get(Handle::from_raw(actor)).expect("live").prop_refs();
         let old_prop = l2::prop(&self.ai, prop).first_ref();
         if old_actor != NONE {
@@ -170,7 +170,7 @@ fn a_new_reference_is_the_farthest_and_has_no_links() {
         pr.set_o2(3);
         pr.set_o4(1);
     }
-    let r = with_cx!(w, cx, f26a8d0(&mut cx, p));
+    let r = with_cx!(w, cx, clump_new_prop_ref(&mut cx, p));
     assert_ne!(r, NONE);
     let reference = l2::prop_ref(&w.ai, r);
     assert_eq!((reference.o18(), reference.o24(), reference.object()), (3, 1, 5));
@@ -184,15 +184,15 @@ fn a_prop_is_wanted_by_its_state_or_a_reference() {
     let mut w = World::new();
     let c = w.clump();
     let p = w.prop(c, 5, 1);
-    assert!(!with_cx!(w, cx, f26add0(&cx, p)));
+    assert!(!with_cx!(w, cx, clump_prop_acknowledged_by_someone(&cx, p)));
     let a = w.actor();
     let r = w.reference(a, p);
-    assert!(!with_cx!(w, cx, f26add0(&cx, p)));
+    assert!(!with_cx!(w, cx, clump_prop_acknowledged_by_someone(&cx, p)));
     l2::prop_ref_mut(&mut w.ai, r).set_o24(1);
-    assert!(with_cx!(w, cx, f26add0(&cx, p)));
+    assert!(with_cx!(w, cx, clump_prop_acknowledged_by_someone(&cx, p)));
     l2::prop_ref_mut(&mut w.ai, r).set_o24(0);
     l2::prop_mut(&mut w.ai, p).set_o4(1);
-    assert!(with_cx!(w, cx, f26add0(&cx, p)));
+    assert!(with_cx!(w, cx, clump_prop_acknowledged_by_someone(&cx, p)));
 }
 
 #[test]
@@ -204,12 +204,12 @@ fn a_reference_leaves_both_chains() {
     let first = w.reference(a, p);
     let second = w.reference(a, p);
     // The chains hold second, first.
-    with_cx!(w, cx, f26abd0(&mut cx, second).await);
+    with_cx!(w, cx, actor_remove_prop_ref(&mut cx, second).await);
     let head = w.ai.actors.get(Handle::from_raw(a)).expect("live").prop_refs();
     assert_eq!(head, first);
     assert_eq!(l2::prop_ref(&w.ai, first).prev(), NONE);
     assert_eq!(l2::prop_ref(&w.ai, second).actor(), NONE);
-    with_cx!(w, cx, f26ac60(&mut cx, second));
+    with_cx!(w, cx, clump_remove_prop_ref(&mut cx, second));
     assert_eq!(l2::prop(&w.ai, p).first_ref(), first);
     assert_eq!(l2::prop_ref(&w.ai, first).prev_of_prop(), NONE);
     assert_eq!(l2::prop_ref(&w.ai, second).prop(), NONE);
@@ -224,7 +224,7 @@ fn a_clump_lets_go_of_the_props_below_the_limit() {
     let a = w.actor();
     w.reference(a, low);
     // The chain is high, low; a limit of 3 frees low and its reference.
-    let n = with_cx!(w, cx, f26a480(&mut cx, c, 3).await);
+    let n = with_cx!(w, cx, clump_cull_props(&mut cx, c, 3).await);
     assert_eq!(n, 1);
     assert_eq!(l2::clump(&w.ai, c).first_prop(), high);
     assert_eq!(w.ai.props.len(), 1);
@@ -239,9 +239,9 @@ fn a_prop_of_the_object_is_found_in_the_clump() {
     let (o1, o2, o3) = (w.object(0), w.object(0), w.object(0));
     let one = w.prop(c, o1, 1);
     let two = w.prop(c, o2, 1);
-    assert_eq!(with_cx!(w, cx, f26b120(&cx, c, o1)), one);
-    assert_eq!(with_cx!(w, cx, f26b120(&cx, c, o2)), two);
-    assert_eq!(with_cx!(w, cx, f26b120(&cx, c, o3)), NONE);
+    assert_eq!(with_cx!(w, cx, clump_get_prop_datum(&cx, c, o1)), one);
+    assert_eq!(with_cx!(w, cx, clump_get_prop_datum(&cx, c, o2)), two);
+    assert_eq!(with_cx!(w, cx, clump_get_prop_datum(&cx, c, o3)), NONE);
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn a_prop_is_copied_field_for_field() {
     for (i, b) in src.iter_mut().enumerate() {
         *b = (i % 251) as u8 + 1;
     }
-    f26a7d0(&src, &mut dst);
+    clump_new_prop_absorb(&src, &mut dst);
     // The copied ranges equal the source; the rest is untouched.
     for at in (0x4..0x6).chain(0x28..0x37).chain(0x38..0x3c).chain(0x3e..0xc4) {
         assert_eq!(dst[at], src[at], "byte {at:#x}");
@@ -271,7 +271,7 @@ fn the_tracks_of_a_biped_let_go_of_it() {
     let mut t = Track::default();
     t.set_object(7);
     let other = w.ai.tracks.alloc(t).expect("room");
-    with_cx!(w, cx, f26ae30(&mut cx, o).await);
+    with_cx!(w, cx, clump_handle_deleted_object(&mut cx, o).await);
     assert_eq!(w.ai.tracks.get(mine).expect("live").object(), NONE);
     assert_eq!(w.ai.tracks.get(other).expect("live").object(), 7);
 }
@@ -283,7 +283,7 @@ fn a_gone_object_takes_its_prop_from_every_clump() {
     let c = w.clump();
     let keep = w.prop(c, 9, 1);
     w.prop(c, o, 1);
-    with_cx!(w, cx, f26ae30(&mut cx, o).await);
+    with_cx!(w, cx, clump_handle_deleted_object(&mut cx, o).await);
     assert_eq!(l2::clump(&w.ai, c).first_prop(), keep);
     assert_eq!(w.ai.props.len(), 1);
 }
@@ -304,7 +304,7 @@ fn the_clump_tallies_its_actors_by_class_and_asks_its_state() {
         // Stamped more than thirty seconds before the tick (100 at 30 Hz).
         cl.set_o28(100u32.wrapping_sub(1000));
     }
-    with_cx!(w, cx, f26b290(&mut cx, c).await);
+    with_cx!(w, cx, clump_update_behavior_state(&mut cx, c).await);
     // State 1: the promotion tests of state 3 and 2 (`26b750`, `26b6e0`) and the state's own `26b660` are ports now;
     // the tallies leave no class at the third level, so neither promotes, and the old stamp drops the clump to 0.
     assert!(w.probe.calls.is_empty());
@@ -317,9 +317,9 @@ fn a_level_below_the_clumps_limit_makes_no_prop() {
     let mut w = World::new();
     let c = w.clump();
     l2::clump_mut(&mut w.ai, c).set_o24(2);
-    assert_eq!(with_cx!(w, cx, f26a4f0(&mut cx, c, 1).await), NONE);
+    assert_eq!(with_cx!(w, cx, clump_new_prop_internal(&mut cx, c, 1).await), NONE);
     assert_eq!(w.ai.props.len(), 0);
-    let made = with_cx!(w, cx, f26a4f0(&mut cx, c, 2).await);
+    let made = with_cx!(w, cx, clump_new_prop_internal(&mut cx, c, 2).await);
     assert_ne!(made, NONE);
     assert_eq!(w.ai.props.len(), 1);
 }
@@ -340,7 +340,7 @@ fn a_class_past_the_tallies_and_a_state_past_the_rows_leave_the_clump_as_it_was(
         cl.set_o26(5);
         cl.set_o28(7);
     }
-    logging::gap::carry_on(|| with_cx!(w, cx, f26b290(&mut cx, c).await));
+    logging::gap::carry_on(|| with_cx!(w, cx, clump_update_behavior_state(&mut cx, c).await));
     assert!(w.probe.calls.is_empty());
     let cl = l2::clump(&w.ai, c);
     assert_eq!((cl.o26(), cl.o28()), (5, 7));

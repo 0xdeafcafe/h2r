@@ -153,7 +153,7 @@ fn an_inactive_actor_looks_at_nothing() {
     let a = w.actor();
     w.actor_mut(a).set_active(0);
     let eye: Eye = [0; 14];
-    with_cx!(w, cx, f264b50(&mut cx, a, 0, &eye, &eye).await);
+    with_cx!(w, cx, prop_status_refresh(&mut cx, a, 0, &eye, &eye).await);
     assert!(w.probe.calls.is_empty());
 }
 
@@ -163,7 +163,7 @@ fn a_target_of_no_kind_is_left_alone() {
     let a = w.actor();
     w.actor_mut(a).set_o358(0);
     w.actor_mut(a).set_o3ac(7);
-    with_cx!(w, cx, f265680(&mut cx, a).await);
+    with_cx!(w, cx, actor_perception_refresh_danger_zone(&mut cx, a).await);
     assert_eq!((w.actor_ref(a).o358(), w.actor_ref(a).o3ac()), (0, 7));
     assert!(w.probe.calls.is_empty());
 }
@@ -184,7 +184,7 @@ fn the_references_lose_their_sight() {
         tr.set_o9a(5);
         tr.set_o98(7);
     }
-    with_cx!(w, cx, f265bb0(&mut cx, a));
+    with_cx!(w, cx, actor_perception_forget_recent_damage(&mut cx, a));
     for t in [t0, t1] {
         let tr = w.ai.tracks.get(t).expect("live");
         assert_eq!((tr.o9a(), tr.o98()), (0, -1));
@@ -197,7 +197,7 @@ fn a_reference_with_no_track_is_not_scored() {
     let a = w.actor();
     let r = w.reference(NONE, NONE);
     w.actor_mut(a).set_prop_refs(r.raw());
-    with_cx!(w, cx, f265cb0(&mut cx, a).await);
+    with_cx!(w, cx, actor_compute_prop_target_weight_all(&mut cx, a).await);
     assert!(w.probe.calls.is_empty());
 }
 
@@ -206,7 +206,7 @@ fn an_idle_actor_is_held_at_the_level_1() {
     let mut w = World::new();
     let a = w.actor();
     w.actor_mut(a).set_o88(9);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!((w.actor_ref(a).level2(), w.actor_ref(a).o88()), (1, 0));
     assert!(w.probe.calls.is_empty());
 }
@@ -219,7 +219,7 @@ fn an_alertness_past_the_table_reads_the_data_that_follows_it() {
     let a = w.actor();
     w.actor_mut(a).set_o328(17);
     w.probe.write_mem(0x0044_ae3c + 17 * 2, &3i16.to_le_bytes());
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!(w.actor_ref(a).level2(), 3);
 }
 
@@ -229,7 +229,7 @@ fn the_held_level_counts_a_tick() {
     let a = w.actor();
     w.actor_mut(a).set_level2(1);
     w.actor_mut(a).set_o88(4);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!((w.actor_ref(a).level2(), w.actor_ref(a).o88()), (1, 1));
 }
 
@@ -238,7 +238,7 @@ fn an_alertness_of_5_goes_to_the_level_6_and_starts_the_behaviour() {
     let mut w = World::new();
     let a = w.actor();
     w.actor_mut(a).set_o328(5);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!(w.actor_ref(a).level2(), 6);
     assert_eq!(w.actor_ref(a).o8c(), 0);
     assert_eq!(w.actor_ref(a).bytes[0x1c4], 7);
@@ -249,7 +249,7 @@ fn a_level_of_7_sets_the_byte() {
     let mut w = World::new();
     let a = w.actor();
     w.actor_mut(a).set_o328(6);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!((w.actor_ref(a).level2(), w.actor_ref(a).o8c()), (7, 1));
 }
 
@@ -261,7 +261,7 @@ fn a_command_script_holds_the_level_it_names_less_one() {
     w.ai.command_scripts.get_mut(h).expect("live").set_o84(3);
     w.actor_mut(a).set_command_script(h.raw());
     w.actor_mut(a).set_o328(5);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!(w.actor_ref(a).level2(), 2);
     assert!(w.probe.calls.is_empty());
 }
@@ -272,11 +272,11 @@ fn a_level_of_3_falls_to_2_and_then_to_1_by_the_seconds() {
     let a = w.actor();
     w.actor_mut(a).set_level2(3);
     w.actor_mut(a).set_o88(30);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!((w.actor_ref(a).level2(), w.actor_ref(a).o88()), (2, 0));
     w.actor_mut(a).set_level2(3);
     w.actor_mut(a).set_o88(460);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     assert_eq!((w.actor_ref(a).level2(), w.actor_ref(a).o88()), (1, 0));
 }
 
@@ -286,7 +286,7 @@ fn a_level_above_3_is_brought_down_to_3() {
     let a = w.actor();
     w.actor_mut(a).set_level2(5);
     w.actor_mut(a).set_o88(100);
-    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_combat_status_update(&mut cx, a).await);
     // The counter was cleared, so 3 is let down to 2 at once.
     assert_eq!((w.actor_ref(a).level2(), w.actor_ref(a).o88()), (2, 0));
 }
@@ -295,7 +295,7 @@ fn a_level_above_3_is_brought_down_to_3() {
 fn an_actor_with_no_target_tells_its_unit_nothing() {
     let mut w = World::new();
     let a = w.actor();
-    with_cx!(w, cx, f266540(&mut cx, a).await);
+    with_cx!(w, cx, actor_target_update(&mut cx, a).await);
     assert!(w.probe.calls.is_empty());
 }
 
@@ -319,7 +319,7 @@ fn told_world(told: u8, track_state: u16, seen: u32) -> (World, Handle, Handle) 
 #[test]
 fn a_prop_already_told_is_not_told_again() {
     let (mut w, a, p) = told_world(1, 3, 10);
-    with_cx!(w, cx, f266540(&mut cx, a).await);
+    with_cx!(w, cx, actor_target_update(&mut cx, a).await);
     assert!(w.probe.calls.is_empty());
     assert_eq!(w.ai.props.get(p).expect("live").o35(), 1);
 }
@@ -327,21 +327,21 @@ fn a_prop_already_told_is_not_told_again() {
 #[test]
 fn a_track_past_state_8_is_not_told() {
     let (mut w, a, _) = told_world(0, 9, 10);
-    with_cx!(w, cx, f266540(&mut cx, a).await);
+    with_cx!(w, cx, actor_target_update(&mut cx, a).await);
     assert!(w.probe.calls.is_empty());
 }
 
 #[test]
 fn a_track_seen_this_tick_is_not_told() {
     let (mut w, a, _) = told_world(0, 3, 100);
-    with_cx!(w, cx, f266540(&mut cx, a).await);
+    with_cx!(w, cx, actor_target_update(&mut cx, a).await);
     assert!(w.probe.calls.is_empty());
 }
 
 #[test]
 fn a_unit_with_no_measure_is_not_told() {
     let (mut w, a, p) = told_world(0, 3, 10);
-    with_cx!(w, cx, f266540(&mut cx, a).await);
+    with_cx!(w, cx, actor_target_update(&mut cx, a).await);
     assert_eq!(w.calls_to(0x20e190), 1);
     assert_eq!(w.calls_to(0x1fb7e0), 0);
     assert_eq!(w.ai.props.get(p).expect("live").o35(), 0);

@@ -15,34 +15,34 @@
 
 use sim_world::Handle;
 
-use super::third::{f261510, f261d20};
-use crate::actor_helpers::f1e4a50;
+use super::third::{actor_set_up_evaluation_context, actor_get_available_firing_positions};
+use crate::actor_helpers::character_definition_movement_properties_get;
 use crate::cx::AiCx;
 use crate::entry::Port;
 use crate::fp;
 use crate::l2;
-use crate::path::build::f270590;
-use crate::path::build2::{f270750, f271300, f2715a0};
-use crate::path::refs::{Located, f210850};
-use crate::top_tail::{f1caae0, f1cab80};
+use crate::path::build::path_input_set_start;
+use crate::path::build2::{path_state_estimated_distance, path_state_new, path_state_find};
+use crate::path::refs::{Located, ai_point_get_position};
+use crate::top_tail::{ai_scratch_allocate, ai_scratch_free};
 use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x25fb60, "props::second::f25fb60"),
-    (0x25fc30, "props::second::f25fc30"),
-    (0x25fd50, "props::second::f25fd50"),
-    (0x25fe50, "props::second::f25fe50"),
-    (0x25fee0, "props::second::f25fee0"),
-    (0x25ff90, "props::second::f25ff90"),
-    (0x260060, "props::second::f260060"),
-    (0x2600a0, "props::second::f2600a0"),
-    (0x2600e0, "props::second::f2600e0"),
-    (0x260160, "props::second::f260160"),
-    (0x2601f0, "props::second::f2601f0"),
-    (0x260530, "props::second::f260530"),
-    (0x2605d0, "props::second::f2605d0"),
-    (0x260670, "props::second::f260670"),
+    (0x25fb60, "props::second::post_evaluator_flying"),
+    (0x25fc30, "props::second::post_evaluator_pursuit"),
+    (0x25fd50, "props::second::post_evaluator_hide"),
+    (0x25fe50, "props::second::post_evaluator_vehicle_cover"),
+    (0x25fee0, "props::second::post_evaluator_uncover"),
+    (0x25ff90, "props::second::post_evaluator_attack"),
+    (0x260060, "props::second::firing_position_pre_evaluate"),
+    (0x2600a0, "props::second::firing_position_post_evaluate"),
+    (0x2600e0, "props::second::firing_position_compare"),
+    (0x260160, "props::second::firing_position_forced_evaluation"),
+    (0x2601f0, "props::second::actor_nearby_firing_positions"),
+    (0x260530, "props::second::path_distance_to_target_flying_point"),
+    (0x2605d0, "props::second::actor_select_firing_position"),
+    (0x260670, "props::second::actor_select_firing_position_internal"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -159,7 +159,7 @@ fn kind(cx: &mut AiCx<'_>, cand: u32) -> i32 {
 /// position's line from the context's origin `+0x60c` and the block at `+0x6a0`, with the actor's word
 /// `+0x26c` in `ebx`): seen, it scores 15 more (`+0x54`); not seen, it is dropped (`+0x4d` set, the valid
 /// byte cleared unless the context's `+0x14` holds). Answers the valid byte, or one for no candidate.
-pub async fn f25fb60(cx: &mut AiCx<'_>, actor: Handle, ctx: u32, cand: u32) -> u8 {
+pub async fn post_evaluator_flying(cx: &mut AiCx<'_>, actor: Handle, ctx: u32, cand: u32) -> u8 {
     #[derive(PartialEq)]
     enum Flow {
         Look,
@@ -202,7 +202,7 @@ pub async fn f25fb60(cx: &mut AiCx<'_>, actor: Handle, ctx: u32, cand: u32) -> u
             if rd8(cx, cand.wrapping_add(0x4c)) != 0 {
                 let ebx = cx.actor(actor).o26c();
                 let (p0, p1) = (cx.mem_u32(cand), cx.mem_u32(cand.wrapping_add(4)));
-                if x::ai::f29e050(cx, ctx.wrapping_add(0x60c), ebx, p0, p1, ctx.wrapping_add(0x6a0)).await {
+                if x::ai::path_3d_available(cx, ctx.wrapping_add(0x60c), ebx, p0, p1, ctx.wrapping_add(0x6a0)).await {
                     add_score(cx, cand, F15);
                 } else {
                     wr8(cx, cand.wrapping_add(0x4d), 1);
@@ -226,7 +226,7 @@ pub async fn f25fb60(cx: &mut AiCx<'_>, actor: Handle, ctx: u32, cand: u32) -> u
 /// unstamped, or when the stamp plus `rate * 10` ticks (`fistp`) is before now; none when the stamp is not
 /// before now; else the ticks since the stamp times `[[0x510c54]+4]`. A rating under 4 adds
 /// `(4 - rating) * 5` as well. Answers the valid byte.
-pub fn f25fc30(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
+pub fn post_evaluator_pursuit(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
     if cand == 0 {
         return 0;
     }
@@ -278,7 +278,7 @@ pub fn f25fc30(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
 /// with the byte set 6, 6, 15, 8, 12; clear, kind 0 drops it; kind 1 drops it unless its position record's
 /// byte `+0xe` has bit `0x10`; 2 adds 12, 3 adds 4, 4 adds 10; any other kind adds nothing. Answers the
 /// valid byte, or one for no candidate.
-pub fn f25fd50(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
+pub fn post_evaluator_hide(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
     if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
         if cand == 0 {
             add_penalty(cx, ctx, F15);
@@ -320,7 +320,7 @@ pub fn f25fd50(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
 /// the context's byte `+0x618` clear nothing is asked. No candidate costs the context 10 and answers 1. A
 /// candidate adds 10 to its score for kind 0, 2 for kinds 1 and 4, nothing for the rest. Answers the valid
 /// byte, or one for no candidate.
-pub fn f25fe50(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
+pub fn post_evaluator_vehicle_cover(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
     if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
         if cand == 0 {
             add_penalty(cx, ctx, F10);
@@ -342,7 +342,7 @@ pub fn f25fe50(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
 /// context's float `+0x61c` less 7.5: when that is negative, or the candidate's float `+0x30` is above its
 /// square, the candidate is dropped, and it adds nothing. Answers the valid byte, or one for no
 /// candidate.
-pub fn f25fee0(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
+pub fn post_evaluator_uncover(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
     if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
         if cand == 0 {
             add_penalty(cx, ctx, F20);
@@ -370,7 +370,7 @@ pub fn f25fee0(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
 /// `+0x644` is set, else 15, and answers 1. A candidate adds by its kind word (`+8`) and that byte: kind 0
 /// adds 6 or 15; kind 1 adds 2.5 or 5; any other kind drops the candidate when the byte is clear and adds
 /// nothing. Answers the valid byte, or one for no candidate.
-pub fn f25ff90(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
+pub fn post_evaluator_attack(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
     if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
         let flag = rd8(cx, ctx.wrapping_add(0x644)) != 0;
         if cand == 0 {
@@ -413,7 +413,7 @@ pub fn row_applies(mask: i16, kind: u8) -> bool {
 /// `260060` (`edi` a context, `ebx` a candidate, stack 0 an actor, stack 1 a flag; `ret 8`): calls the
 /// first table's rows (`0x44ad94`) whose kind mask holds the context's kind (the byte at `+0`; the mask is
 /// a signed word, the bit is `1 << (kind & 31)`), in table order, each as `(actor, ctx, flag, cand)`.
-pub async fn f260060(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle, flag: u32) {
+pub async fn firing_position_pre_evaluate(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle, flag: u32) {
     for &(mask, function) in FIRST_TABLE {
         if row_applies(mask, rd8(cx, ctx)) {
             x::ai::props_first_table(cx, function, ctx, cand, actor, flag).await;
@@ -424,7 +424,7 @@ pub async fn f260060(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle, flag
 /// `2600a0` (`edi` a context, `ebx` a candidate, stack 0 an actor; `ret 4`): calls the second table's rows
 /// (`0x44adf4`) whose kind mask holds the context's kind, in table order, each as `(actor, ctx, cand)`,
 /// while the one before answered nonzero; the byte answered is the last call's, one when none was made.
-pub async fn f2600a0(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle) -> u8 {
+pub async fn firing_position_post_evaluate(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle) -> u8 {
     let mut answer = 1u8;
     for &(mask, function) in SECOND_TABLE {
         if row_applies(mask, rd8(cx, ctx)) {
@@ -440,12 +440,12 @@ pub async fn f2600a0(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle) -> u
 /// The second table's functions, by address.
 async fn second_table_row(cx: &mut AiCx<'_>, function: u32, actor: Handle, ctx: u32, cand: u32) -> u8 {
     match function {
-        0x25ff90 => f25ff90(cx, ctx, cand),
-        0x25fee0 => f25fee0(cx, ctx, cand),
-        0x25fd50 => f25fd50(cx, ctx, cand),
-        0x25fc30 => f25fc30(cx, ctx, cand),
-        0x25fe50 => f25fe50(cx, ctx, cand),
-        0x25fb60 => f25fb60(cx, actor, ctx, cand).await,
+        0x25ff90 => post_evaluator_attack(cx, ctx, cand),
+        0x25fee0 => post_evaluator_uncover(cx, ctx, cand),
+        0x25fd50 => post_evaluator_hide(cx, ctx, cand),
+        0x25fc30 => post_evaluator_pursuit(cx, ctx, cand),
+        0x25fe50 => post_evaluator_vehicle_cover(cx, ctx, cand),
+        0x25fb60 => post_evaluator_flying(cx, actor, ctx, cand).await,
         other => panic!("sim-ai: the table at 0x44adf4 holds {other:#x}"),
     }
 }
@@ -454,7 +454,7 @@ async fn second_table_row(cx: &mut AiCx<'_>, function: u32, actor: Handle, ctx: 
 /// whether candidate `a` sorts before `b` (the sort `13da70` takes). A pair that differs in the valid byte
 /// (`+0x4c`) puts the invalid one first; one that differs in the dropped byte (`+0x4d`) puts the dropped
 /// one first; else the higher score (`+0x54`) is first.
-pub fn f2600e0(cx: &mut AiCx<'_>, a: u32, b: u32) -> bool {
+pub fn firing_position_compare(cx: &mut AiCx<'_>, a: u32, b: u32) -> bool {
     let base = cx.mem_u32(CANDIDATES);
     let a = base.wrapping_add(a.wrapping_mul(CANDIDATE_BYTES));
     let b = base.wrapping_add(b.wrapping_mul(CANDIDATE_BYTES));
@@ -480,7 +480,7 @@ pub fn f2600e0(cx: &mut AiCx<'_>, a: u32, b: u32) -> bool {
 /// candidate goes through the first table (`260060`, flag 1), and when still valid through `25f7b0` (only
 /// with the context's byte `+0x618` set), then its score is copied to `+0x50` and the second table
 /// (`2600a0`) decides. Answers the valid byte.
-pub async fn f260160(cx: &mut AiCx<'_>, cand: u32, ctx: u32, actor: Handle) -> u8 {
+pub async fn firing_position_forced_evaluation(cx: &mut AiCx<'_>, cand: u32, ctx: u32, actor: Handle) -> u8 {
     let bsp = cx.mem_u32(BSP);
     let count = cx.mem_u32(bsp.wrapping_add(0xc4)) as i32;
     let block = if count > 0 { cx.mem_u32(bsp.wrapping_add(0xc8)) } else { 0 };
@@ -502,14 +502,14 @@ pub async fn f260160(cx: &mut AiCx<'_>, cand: u32, ctx: u32, actor: Handle) -> u
         }
     }
     if rd8(cx, cand.wrapping_add(0x4c)) != 0 {
-        f260060(cx, ctx, cand, actor, 1).await;
+        firing_position_pre_evaluate(cx, ctx, cand, actor, 1).await;
         if rd8(cx, cand.wrapping_add(0x4c)) != 0 {
             if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
-                x::ai::f25f7b0(cx, actor, ctx, cand).await;
+                x::ai::firing_position_compute_line_of_sight(cx, actor, ctx, cand).await;
             }
             let score = cx.mem_u32(cand.wrapping_add(0x54));
             cx.set_mem_u32(cand.wrapping_add(0x50), score);
-            let answer = f2600a0(cx, ctx, cand, actor).await;
+            let answer = firing_position_post_evaluate(cx, ctx, cand, actor).await;
             wr8(cx, cand.wrapping_add(0x4c), answer);
         }
     }
@@ -520,7 +520,7 @@ pub async fn f260160(cx: &mut AiCx<'_>, cand: u32, ctx: u32, actor: Handle) -> u
 /// (`+0x620`, the candidate's position at `+0xc`): the squared length summed z, y, x, and when under 400
 /// the offset is normalised (`30bf0`), its length stored at `+0x28`, and with the context's byte `+0x54`
 /// set the direction stored at `+0x34`.
-pub fn f260530(cx: &mut AiCx<'_>, cand: u32, ctx: u32) {
+pub fn path_distance_to_target_flying_point(cx: &mut AiCx<'_>, cand: u32, ctx: u32) {
     let at = |o: u32| cand.wrapping_add(o);
     let dz = rdf(cx, at(0x14)) - rdf(cx, ctx.wrapping_add(0x628));
     let dy = rdf(cx, at(0x10)) - rdf(cx, ctx.wrapping_add(0x624));
@@ -623,7 +623,7 @@ fn set_byte(r: &mut [u32; 20], at: usize, v: u8) {
 /// without one is the low page, which reads 0.
 fn character_speed(cx: &mut AiCx<'_>, actor: Handle) -> f32 {
     let character = cx.actor(actor).character();
-    let block = f1e4a50(cx, character);
+    let block = character_definition_movement_properties_get(cx, character);
     if block == 0 { 0.0 } else { rdf(cx, block.wrapping_add(4)) }
 }
 
@@ -692,7 +692,7 @@ fn reset_keys(cx: &mut AiCx<'_>, actor: Handle) {
 /// frame when both name the same one, else in the world's) counts: with `+0x229` set when the look from the point
 /// (`29e050`, the point lifted by `0.1`, from the unit `+0x18`) sees it; else a margin that is not above zero is a
 /// yes, and a larger one needs the path cost to the position (`270750`) under it.
-pub async fn f2601f0(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, radius: f32, margin: f32) -> bool {
+pub async fn actor_nearby_firing_positions(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, radius: f32, margin: f32) -> bool {
     let squad = cx.actor(actor).squad();
     let bsp = rd32(cx, BSP);
     let count = rd32(cx, bsp.wrapping_add(0xc4)) as i32;
@@ -705,7 +705,7 @@ pub async fn f2601f0(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, rad
     if !inside && reaches == 0 {
         return false;
     }
-    let state = f1caae0(cx).await;
+    let state = ai_scratch_allocate(cx).await;
     assert!(state != 0, "sim-ai: 2601f0: both path buffers are in use");
     let frame = frame_of(cx, state);
     if reaches == 0 && margin > 0.0 {
@@ -722,16 +722,16 @@ pub async fn f2601f0(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, rad
         set_byte(&mut r, 0x45, 1);
         r[18] = margin.to_bits();
         put_words(cx, frame + F_REQUEST, &r);
-        let movement = x::ai::f1f9240(cx, actor).await;
+        let movement = x::ai::actor_special_movement_new(cx, actor).await;
         put_words(cx, frame + F_MOVEMENT, &movement);
-        f271300(cx, state, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
-        f2715a0(cx, state).await;
+        path_state_new(cx, state, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
+        path_state_find(cx, state).await;
     }
     let target = u32::from(cx.actor(actor).o26c() != NONE);
-    let mut it = x::ai::f204ec0(cx, squad as u16, 0xf, target).await;
+    let mut it = x::ai::squad_area_iterator_new(cx, squad as u16, 0xf, target).await;
     let mut found = false;
     'walk: loop {
-        let (ax, next) = x::ai::f205010(cx, it).await;
+        let (ax, next) = x::ai::squad_area_iterator_next(cx, it).await;
         it = next;
         if ax == 0xffff {
             break;
@@ -761,24 +761,24 @@ pub async fn f2601f0(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, rad
                 let d = if sector == position_sector {
                     [there[0] - here[0], there[1] - here[1], there[2] - here[2]]
                 } else {
-                    let a = f210850(cx, Located { point: here, sector: sector as i16 }).await;
-                    let b = f210850(cx, Located { point: there, sector: position_sector as i16 }).await;
+                    let a = ai_point_get_position(cx, Located { point: here, sector: sector as i16 }).await;
+                    let b = ai_point_get_position(cx, Located { point: there, sector: position_sector as i16 }).await;
                     [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
                 };
                 if radius * radius > sum_zyx(d) {
                     let yes = if reaches != 0 {
-                        let mut start = f210850(cx, Located { point: here, sector: sector as i16 }).await;
+                        let mut start = ai_point_get_position(cx, Located { point: here, sector: sector as i16 }).await;
                         start[2] += LIFT;
                         for (i, c) in start.iter().enumerate() {
                             wrf(cx, frame + F_VECTOR + 4 * i as u32, *c);
                         }
                         let unit = cx.actor(actor).unit();
-                        x::ai::f29e050(cx, frame + F_VECTOR, unit, position, NONE, 0).await
+                        x::ai::path_3d_available(cx, frame + F_VECTOR, unit, position, NONE, 0).await
                     } else if !(margin > 0.0) {
                         true
                     } else {
                         let index = rd32(cx, position.wrapping_add(0x14));
-                        f270750(cx, position, index, state, frame + F_COST, 0, 0).await;
+                        path_state_estimated_distance(cx, position, index, state, frame + F_COST, 0, 0).await;
                         margin > rdf(cx, frame + F_COST)
                     };
                     if yes {
@@ -795,7 +795,7 @@ pub async fn f2601f0(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, rad
             }
         }
     }
-    f1cab80(cx, state).await;
+    ai_scratch_free(cx, state).await;
     found
 }
 
@@ -805,18 +805,18 @@ pub async fn f2601f0(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, rad
 /// set settles on none. The query is filled for the actor (`261510`); with the actor's `+0x220` set its `+0x3f2`
 /// goes up; the candidates the actor's walk gives (`261d20`, into the buffer past the state) are searched
 /// (`260670`). Retail's array is `0x200` candidates on the stack; here it is what [`array_room`] holds.
-pub async fn f2605d0(cx: &mut AiCx<'_>, actor: Handle, query: u32, best: u32, holder: u32, scratch: u32, flag: u32) -> u32 {
+pub async fn actor_select_firing_position(cx: &mut AiCx<'_>, actor: Handle, query: u32, best: u32, holder: u32, scratch: u32, flag: u32) -> u32 {
     if cx.actor(actor).o7() != 0 {
         return NONE;
     }
-    f261510(cx, actor, query).await;
+    actor_set_up_evaluation_context(cx, actor, query).await;
     if cx.actor(actor).o220() != 0 {
         cx.actor_mut(actor).set_o3f2(1);
     }
     let array = array_of(scratch);
     let room = array_room(cx, scratch);
-    let count = f261d20(cx, actor, array, room, query).await;
-    f260670(cx, actor, query, array, u32::from(count as u16), best, holder, scratch, flag).await
+    let count = actor_get_available_firing_positions(cx, actor, array, room, query).await;
+    actor_select_firing_position_internal(cx, actor, query, array, u32::from(count as u16), best, holder, scratch, flag).await
 }
 
 /// `260670` (stack 0 an actor, stack 1 a query, stack 2 an array of candidates, stack 3 their count (a word), stack 4 a
@@ -851,7 +851,7 @@ pub async fn f2605d0(cx: &mut AiCx<'_>, actor: Handle, query: u32, best: u32, ho
 ///    the key (none when it is the actor's own), and the actor's `+0x3f2` clears when its `+0x220` and the
 ///    winner's `+0x5b` are clear. With the sight byte the buffer is made a state as `271300` would (`1f90f0`)
 ///    and the byte is set.
-pub async fn f260670(
+pub async fn actor_select_firing_position_internal(
     cx: &mut AiCx<'_>,
     actor: Handle,
     ctx: u32,
@@ -877,7 +877,7 @@ pub async fn f260670(
         if rd8(cx, ctx.wrapping_add(0x56)) != 0 {
             if count_w > 0 {
                 for i in 0..n {
-                    f260530(cx, cand(i), ctx);
+                    path_distance_to_target_flying_point(cx, cand(i), ctx);
                 }
             }
         } else {
@@ -889,30 +889,30 @@ pub async fn f260670(
                 r[2] = NONE;
                 r[3] = NONE;
                 put_words(cx, frame + F_REQUEST, &r);
-                f270590(cx, ctx.wrapping_add(0x650), frame + F_REQUEST, key);
+                path_input_set_start(cx, ctx.wrapping_add(0x650), frame + F_REQUEST, key);
                 wr8(cx, frame + F_REQUEST + 0x45, 1);
                 wrf(cx, frame + F_REQUEST + 0x48, F20);
                 wrf(cx, frame + F_REQUEST + 0x4c, 0.0);
-                let movement = x::ai::f1f9240(cx, actor).await;
+                let movement = x::ai::actor_special_movement_new(cx, actor).await;
                 put_words(cx, frame + F_MOVEMENT, &movement);
-                let state = f1caae0(cx).await;
+                let state = ai_scratch_allocate(cx).await;
                 assert!(state != 0, "sim-ai: 260670: both path buffers are in use");
-                f271300(cx, state, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
-                f2715a0(cx, state).await;
+                path_state_new(cx, state, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
+                path_state_find(cx, state).await;
                 for i in 0..n {
                     let c = cand(i);
                     let pairs = (rd8(cx, c.wrapping_add(0x58)) != 0 && rd8(cx, ctx.wrapping_add(0x5a)) != 0)
                         || (rd8(cx, c.wrapping_add(0x59)) != 0 && rd8(cx, ctx.wrapping_add(0x58)) != 0);
                     if pairs {
-                        f260530(cx, c, ctx);
+                        path_distance_to_target_flying_point(cx, c, ctx);
                     } else {
                         let direction = if rd8(cx, ctx.wrapping_add(0x54)) != 0 { c.wrapping_add(0x34) } else { 0 };
                         let position = rd32(cx, c);
                         let index = rd32(cx, position.wrapping_add(0x14));
-                        f270750(cx, position, index, state, c.wrapping_add(0x28), 0, direction).await;
+                        path_state_estimated_distance(cx, position, index, state, c.wrapping_add(0x28), 0, direction).await;
                     }
                 }
-                f1cab80(cx, state).await;
+                ai_scratch_free(cx, state).await;
             }
         }
     } else if rd8(cx, ctx.wrapping_add(0x54)) != 0 && count_w > 0 {
@@ -943,7 +943,7 @@ pub async fn f260670(
     }
     let sight = rd8(cx, ctx.wrapping_add(0x56)) != 0;
     if !sight {
-        let mut r = x::ai::f1f90f0(cx, actor).await;
+        let mut r = x::ai::actor_path_input_new(cx, actor).await;
         set_byte(&mut r, 0x45, 1);
         r[0x48 / 4] = rd32(cx, ctx.wrapping_add(0x1c));
         if rd8(cx, ctx.wrapping_add(0x46)) != 0 && rd8(cx, ctx.wrapping_add(0x618)) != 0 {
@@ -977,10 +977,10 @@ pub async fn f260670(
             set_byte(&mut r, 0x44, 1);
         }
         put_words(cx, frame + F_REQUEST, &r);
-        let movement = x::ai::f1f9240(cx, actor).await;
+        let movement = x::ai::actor_special_movement_new(cx, actor).await;
         put_words(cx, frame + F_MOVEMENT, &movement);
-        f271300(cx, scratch, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
-        if f2715a0(cx, scratch).await {
+        path_state_new(cx, scratch, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
+        if path_state_find(cx, scratch).await {
             wr8(cx, flag, 1);
         }
     }
@@ -1005,7 +1005,7 @@ pub async fn f260670(
                     let direction = if rd8(cx, ctx.wrapping_add(0x51)) != 0 { c.wrapping_add(0x1c) } else { 0 };
                     let position = rd32(cx, c);
                     let index = rd32(cx, position.wrapping_add(0x14));
-                    f270750(cx, position, index, scratch, c.wrapping_add(0x18), c.wrapping_add(0x2c), direction).await;
+                    path_state_estimated_distance(cx, position, index, scratch, c.wrapping_add(0x18), c.wrapping_add(0x2c), direction).await;
                 } else {
                     let o = origin_of(cx, ctx);
                     let to_origin = [o[0] - me[0], o[1] - me[1], o[2] - me[2]];
@@ -1068,22 +1068,22 @@ pub async fn f260670(
         wr8(cx, flag, 0);
         reset_keys(cx, actor);
         let c = cands.wrapping_add(i32::from(chosen as u16 as i16).wrapping_mul(0x78) as u32);
-        if f260160(cx, c, ctx, actor).await == 0 {
+        if firing_position_forced_evaluation(cx, c, ctx, actor).await == 0 {
             return NONE;
         }
         taken = true;
     }
     if !taken {
-        f260060(cx, ctx, cands, actor, count).await;
+        firing_position_pre_evaluate(cx, ctx, cands, actor, count).await;
         let mut order: Vec<u32> = (0..n).collect();
         cx.mem_write(CANDIDATE_COUNT, &(count as u16).to_le_bytes());
         wr32(cx, CANDIDATE_COUNT + 4, cands);
         {
             let shared = std::cell::RefCell::new(&mut *cx);
-            x::math::f13da70(&mut order, &|a, b| f2600e0(&mut shared.borrow_mut(), a, b));
+            x::math::qsort_elements(&mut order, &|a, b| firing_position_compare(&mut shared.borrow_mut(), a, b));
         }
         wrf(cx, ctx.wrapping_add(0x680), 0.0);
-        let answer = f2600a0(cx, ctx, 0, actor).await;
+        let answer = firing_position_post_evaluate(cx, ctx, 0, actor).await;
         wr8(cx, ctx.wrapping_add(0x67c), answer);
         let mut best = 0.0f32;
         for i in 0..count_w.max(0) as usize {
@@ -1099,11 +1099,11 @@ pub async fn f260670(
                 }
             }
             if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
-                x::ai::f25f7b0(cx, actor, ctx, c).await;
+                x::ai::firing_position_compute_line_of_sight(cx, actor, ctx, c).await;
             }
             let score = cx.mem_u32(c.wrapping_add(0x54));
             wr32(cx, c.wrapping_add(0x50), score);
-            if f2600a0(cx, ctx, c, actor).await != 0 {
+            if firing_position_post_evaluate(cx, ctx, c, actor).await != 0 {
                 let score = rdf(cx, c.wrapping_add(0x54));
                 if score > best {
                     chosen = u32::from(index);
@@ -1122,7 +1122,7 @@ pub async fn f260670(
     let key = rd32(cx, winner.wrapping_add(4));
     if holder_out != 0 {
         let cache = rd32(cx, SIGHT_CACHE);
-        let record = x::cache::f13e2d0(cx, cache, key).await;
+        let record = x::cache::hash_table_find_internal(cx, cache, key).await;
         let mut holder = NONE;
         if record != 0 {
             let size = rd32(cx, cache.wrapping_add(0x28));
@@ -1142,7 +1142,7 @@ pub async fn f260670(
         cx.actor_mut(actor).set_o3f2(0);
     }
     if sight {
-        let r = x::ai::f1f90f0(cx, actor).await;
+        let r = x::ai::actor_path_input_new(cx, actor).await;
         wr8(cx, scratch.wrapping_add(0x54), 0);
         wr16(cx, scratch.wrapping_add(0x90), 0xffff);
         wr16(cx, scratch.wrapping_add(0xae), 0);
@@ -1318,16 +1318,16 @@ mod tests {
     fn a_search_with_no_candidate_pays_and_answers_one() {
         let mut w = World::new();
         w.put8(CTX + 0x618, 1);
-        let r = with_cx!(w, cx, f25fd50(&mut cx, CTX, 0));
+        let r = with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, 0));
         assert_eq!((r, w.getf(CTX + 0x680)), (1, 15.0));
-        let r = with_cx!(w, cx, f25fe50(&mut cx, CTX, 0));
+        let r = with_cx!(w, cx, post_evaluator_vehicle_cover(&mut cx, CTX, 0));
         assert_eq!((r, w.getf(CTX + 0x680)), (1, 25.0));
-        let r = with_cx!(w, cx, f25fee0(&mut cx, CTX, 0));
+        let r = with_cx!(w, cx, post_evaluator_uncover(&mut cx, CTX, 0));
         assert_eq!((r, w.getf(CTX + 0x680)), (1, 45.0));
-        let r = with_cx!(w, cx, f25ff90(&mut cx, CTX, 0));
+        let r = with_cx!(w, cx, post_evaluator_attack(&mut cx, CTX, 0));
         assert_eq!((r, w.getf(CTX + 0x680)), (1, 60.0));
         w.put8(CTX + 0x644, 1);
-        let r = with_cx!(w, cx, f25ff90(&mut cx, CTX, 0));
+        let r = with_cx!(w, cx, post_evaluator_attack(&mut cx, CTX, 0));
         assert_eq!((r, w.getf(CTX + 0x680)), (1, 66.0));
     }
 
@@ -1335,11 +1335,11 @@ mod tests {
     fn a_context_without_the_byte_asks_nothing() {
         let mut w = World::new();
         w.candidate(2);
-        for f in [f25fd50, f25fe50, f25fee0, f25ff90] {
+        for f in [post_evaluator_hide, post_evaluator_vehicle_cover, post_evaluator_uncover, post_evaluator_attack] {
             assert_eq!(with_cx!(w, cx, f(&mut cx, CTX, CAND)), 1);
             assert_eq!(w.getf(CAND + 0x54), 0.0);
         }
-        assert_eq!(with_cx!(w, cx, f25fd50(&mut cx, CTX, 0)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, 0)), 1);
     }
 
     #[test]
@@ -1350,19 +1350,19 @@ mod tests {
             w.candidate(kind);
             w.put8(CAND + 0x58, 1);
             w.putf(CAND + 0x54, 1.0);
-            assert_eq!(with_cx!(w, cx, f25fd50(&mut cx, CTX, CAND)), 1);
+            assert_eq!(with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, CAND)), 1);
             assert_eq!(w.getf(CAND + 0x54), 1.0 + share, "kind {kind}");
         }
         for (kind, share) in [(2, 12.0), (3, 4.0), (4, 10.0), (5, 0.0)] {
             w.candidate(kind);
             w.put8(CAND + 0x58, 0);
             w.putf(CAND + 0x54, 0.0);
-            assert_eq!(with_cx!(w, cx, f25fd50(&mut cx, CTX, CAND)), 1);
+            assert_eq!(with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, CAND)), 1);
             assert_eq!(w.getf(CAND + 0x54), share, "kind {kind}");
             assert_eq!(w.get8(CAND + 0x4d), 0);
         }
         w.candidate(0);
-        assert_eq!(with_cx!(w, cx, f25fd50(&mut cx, CTX, CAND)), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, CAND)), 0);
         assert_eq!((w.get8(CAND + 0x4c), w.get8(CAND + 0x4d)), (0, 1));
     }
 
@@ -1372,7 +1372,7 @@ mod tests {
         w.put8(CTX + 0x618, 1);
         w.put8(CTX + 0x14, 1);
         w.candidate(0);
-        assert_eq!(with_cx!(w, cx, f25fd50(&mut cx, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, CAND)), 1);
         assert_eq!((w.get8(CAND + 0x4c), w.get8(CAND + 0x4d)), (1, 1));
     }
 
@@ -1382,9 +1382,9 @@ mod tests {
         w.put8(CTX + 0x618, 1);
         w.candidate(1);
         w.put8(POINT + 0xe, 0x10);
-        assert_eq!(with_cx!(w, cx, f25fd50(&mut cx, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, CAND)), 1);
         w.put8(POINT + 0xe, 0);
-        assert_eq!(with_cx!(w, cx, f25fd50(&mut cx, CTX, CAND)), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_hide(&mut cx, CTX, CAND)), 0);
     }
 
     #[test]
@@ -1394,7 +1394,7 @@ mod tests {
         for (kind, share) in [(0, 10.0), (1, 2.0), (2, 0.0), (3, 0.0), (4, 2.0), (9, 0.0)] {
             w.candidate(kind);
             w.putf(CAND + 0x54, 0.5);
-            with_cx!(w, cx, f25fe50(&mut cx, CTX, CAND));
+            with_cx!(w, cx, post_evaluator_vehicle_cover(&mut cx, CTX, CAND));
             assert_eq!(w.getf(CAND + 0x54), 0.5 + share, "kind {kind}");
         }
     }
@@ -1404,24 +1404,24 @@ mod tests {
         let mut w = World::new();
         w.put8(CTX + 0x618, 1);
         w.candidate(0);
-        with_cx!(w, cx, f25fee0(&mut cx, CTX, CAND));
+        with_cx!(w, cx, post_evaluator_uncover(&mut cx, CTX, CAND));
         assert_eq!(w.getf(CAND + 0x54), 20.0);
         w.candidate(1);
         w.putf(CAND + 0x54, 0.0);
-        with_cx!(w, cx, f25fee0(&mut cx, CTX, CAND));
+        with_cx!(w, cx, post_evaluator_uncover(&mut cx, CTX, CAND));
         assert_eq!(w.getf(CAND + 0x54), 10.0);
         // Reach 12.5 - 7.5 = 5, squared 25: a float of 30 is above it and drops, 20 does not.
         w.putf(CTX + 0x61c, 12.5);
         w.candidate(2);
         w.putf(CAND + 0x30, 20.0);
-        assert_eq!(with_cx!(w, cx, f25fee0(&mut cx, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_uncover(&mut cx, CTX, CAND)), 1);
         w.putf(CAND + 0x30, 30.0);
-        assert_eq!(with_cx!(w, cx, f25fee0(&mut cx, CTX, CAND)), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_uncover(&mut cx, CTX, CAND)), 0);
         // A negative reach drops whatever the float.
         w.putf(CTX + 0x61c, 1.0);
         w.candidate(2);
         w.putf(CAND + 0x30, 0.0);
-        assert_eq!(with_cx!(w, cx, f25fee0(&mut cx, CTX, CAND)), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_uncover(&mut cx, CTX, CAND)), 0);
     }
 
     #[test]
@@ -1433,35 +1433,35 @@ mod tests {
             for (kind, share) in [(0, k0), (1, k1)] {
                 w.candidate(kind);
                 w.putf(CAND + 0x54, 0.0);
-                with_cx!(w, cx, f25ff90(&mut cx, CTX, CAND));
+                with_cx!(w, cx, post_evaluator_attack(&mut cx, CTX, CAND));
                 assert_eq!(w.getf(CAND + 0x54), share);
             }
         }
         w.put8(CTX + 0x644, 0);
         w.candidate(2);
-        assert_eq!(with_cx!(w, cx, f25ff90(&mut cx, CTX, CAND)), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_attack(&mut cx, CTX, CAND)), 0);
         w.put8(CTX + 0x644, 1);
         w.candidate(2);
-        assert_eq!(with_cx!(w, cx, f25ff90(&mut cx, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_attack(&mut cx, CTX, CAND)), 1);
     }
 
     #[test]
     fn f25fc30_answers_and_stamps() {
         let mut w = World::new();
-        assert_eq!(with_cx!(w, cx, f25fc30(&mut cx, CTX, 0)), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_pursuit(&mut cx, CTX, 0)), 0);
         w.candidate(0);
         w.put8(CTX + 0x11, 1);
-        assert_eq!(with_cx!(w, cx, f25fc30(&mut cx, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_pursuit(&mut cx, CTX, CAND)), 1);
         assert_eq!(w.getf(CAND + 0x54), 0.0);
         w.put8(CTX + 0x11, 0);
         // The float +0x18 is 0 (under 6): stamped with this tick, rating 7. The context's byte +0x10 is clear,
         // so a stamped candidate is dropped (valid byte cleared) and answers 0.
-        assert_eq!(with_cx!(w, cx, f25fc30(&mut cx, CTX, CAND)), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_pursuit(&mut cx, CTX, CAND)), 0);
         assert_eq!(w.get8(CAND + 0x4d), 1);
         // With the byte +0x14 held the drop leaves it valid; the stamp is this tick, so it adds nothing.
         w.candidate(0);
         w.put8(CTX + 0x14, 1);
-        assert_eq!(with_cx!(w, cx, f25fc30(&mut cx, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_pursuit(&mut cx, CTX, CAND)), 1);
         assert_eq!(w.getf(CAND + 0x54), 0.0);
     }
 
@@ -1472,7 +1472,7 @@ mod tests {
         // (4 - 0) * 5 for its rating.
         w.candidate(1);
         w.put8(CTX + 0x10, 1);
-        assert_eq!(with_cx!(w, cx, f25fc30(&mut cx, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_pursuit(&mut cx, CTX, CAND)), 1);
         assert_eq!(w.getf(CAND + 0x54), 45.0);
     }
 
@@ -1484,20 +1484,20 @@ mod tests {
         // Differing valid bytes: the invalid one first.
         w.put8(at(0) + 0x4c, 0);
         w.put8(at(1) + 0x4c, 1);
-        assert!(with_cx!(w, cx, f2600e0(&mut cx, 0, 1)));
-        assert!(!with_cx!(w, cx, f2600e0(&mut cx, 1, 0)));
+        assert!(with_cx!(w, cx, firing_position_compare(&mut cx, 0, 1)));
+        assert!(!with_cx!(w, cx, firing_position_compare(&mut cx, 1, 0)));
         // Equal valid bytes, differing dropped bytes: the dropped one first.
         w.put8(at(0) + 0x4c, 1);
         w.put8(at(0) + 0x4d, 1);
-        assert!(with_cx!(w, cx, f2600e0(&mut cx, 0, 1)));
-        assert!(!with_cx!(w, cx, f2600e0(&mut cx, 1, 0)));
+        assert!(with_cx!(w, cx, firing_position_compare(&mut cx, 0, 1)));
+        assert!(!with_cx!(w, cx, firing_position_compare(&mut cx, 1, 0)));
         // Equal flags: the higher score first.
         w.put8(at(0) + 0x4d, 0);
         w.putf(at(0) + 0x54, 1.0);
         w.putf(at(1) + 0x54, 2.0);
-        assert!(with_cx!(w, cx, f2600e0(&mut cx, 0, 1)));
-        assert!(!with_cx!(w, cx, f2600e0(&mut cx, 1, 0)));
-        assert!(!with_cx!(w, cx, f2600e0(&mut cx, 1, 1)));
+        assert!(with_cx!(w, cx, firing_position_compare(&mut cx, 0, 1)));
+        assert!(!with_cx!(w, cx, firing_position_compare(&mut cx, 1, 0)));
+        assert!(!with_cx!(w, cx, firing_position_compare(&mut cx, 1, 1)));
     }
 
     #[test]
@@ -1509,11 +1509,11 @@ mod tests {
         w.putf(CAND + 0xc, 4.0);
         w.putf(CAND + 0x10, 2.0);
         w.putf(CAND + 0x14, 3.0);
-        with_cx!(w, cx, f260530(&mut cx, CAND, CTX));
+        with_cx!(w, cx, path_distance_to_target_flying_point(&mut cx, CAND, CTX));
         assert_eq!(w.getf(CAND + 0x28), 3.0);
         assert_eq!(w.getf(CAND + 0x34), 0.0);
         w.put8(CTX + 0x54, 1);
-        with_cx!(w, cx, f260530(&mut cx, CAND, CTX));
+        with_cx!(w, cx, path_distance_to_target_flying_point(&mut cx, CAND, CTX));
         assert_eq!((w.getf(CAND + 0x34), w.getf(CAND + 0x38), w.getf(CAND + 0x3c)), (1.0, 0.0, 0.0));
     }
 
@@ -1522,7 +1522,7 @@ mod tests {
         let mut w = World::new();
         w.putf(CAND + 0xc, 20.0);
         w.putf(CAND + 0x28, 7.0);
-        with_cx!(w, cx, f260530(&mut cx, CAND, CTX));
+        with_cx!(w, cx, path_distance_to_target_flying_point(&mut cx, CAND, CTX));
         assert_eq!(w.getf(CAND + 0x28), 7.0);
     }
 
@@ -1534,12 +1534,12 @@ mod tests {
         // Kind 5 is in the rows `25fc30` (0x20) and `25fb60` (all). With the byte +0x10 clear, a stamped
         // candidate is dropped by `25fc30`, which answers 0 and stops before `25fb60`.
         w.put8(CTX, 5);
-        assert_eq!(with_cx!(w, cx, f2600a0(&mut cx, CTX, CAND, a).await), 0);
+        assert_eq!(with_cx!(w, cx, firing_position_post_evaluate(&mut cx, CTX, CAND, a).await), 0);
         assert!(w.probe.calls.is_empty());
         // A kind with no row but the catch-all runs `25fb60`, which with every byte clear answers the valid byte.
         w.put8(CTX, 4);
         w.candidate(0);
-        assert_eq!(with_cx!(w, cx, f2600a0(&mut cx, CTX, CAND, a).await), 1);
+        assert_eq!(with_cx!(w, cx, firing_position_post_evaluate(&mut cx, CTX, CAND, a).await), 1);
     }
 
     #[test]
@@ -1550,17 +1550,17 @@ mod tests {
         w.put8(CTX + 0x56, 1);
         w.probe.answer = 1;
         w.put32(CAND + 4, 0x77);
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_flying(&mut cx, a, CTX, CAND).await), 1);
         assert_eq!(w.getf(CAND + 0x54), 15.0);
         let (addr, args) = w.probe.calls[0].clone();
         assert_eq!(addr, 0x29e050);
         assert_eq!((args.eax(), args.stack(0), args.stack(1), args.stack(2)), (CTX + 0x60c, POINT, 0x77, CTX + 0x6a0));
         // Not seen: dropped.
         w.probe.answer = 0;
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await), 0);
+        assert_eq!(with_cx!(w, cx, post_evaluator_flying(&mut cx, a, CTX, CAND).await), 0);
         assert_eq!(w.get8(CAND + 0x4d), 1);
         // No candidate: the context pays 15 and the answer is one.
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, 0).await), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_flying(&mut cx, a, CTX, 0).await), 1);
         assert_eq!(w.getf(CTX + 0x680), 15.0);
     }
 
@@ -1569,14 +1569,14 @@ mod tests {
         let mut w = World::new();
         let a = w.actor();
         w.candidate(0);
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await), 1);
+        assert_eq!(with_cx!(w, cx, post_evaluator_flying(&mut cx, a, CTX, CAND).await), 1);
         assert!(w.probe.calls.is_empty());
         // The sight byte +0x58 with the candidate's +0x59 clear asks nothing; set, it looks.
         w.put8(CTX + 0x58, 1);
-        with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await);
+        with_cx!(w, cx, post_evaluator_flying(&mut cx, a, CTX, CAND).await);
         assert!(w.probe.calls.is_empty());
         w.put8(CAND + 0x59, 1);
-        with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await);
+        with_cx!(w, cx, post_evaluator_flying(&mut cx, a, CTX, CAND).await);
         assert_eq!(w.probe.calls.len(), 1);
     }
 
@@ -1600,12 +1600,12 @@ mod tests {
         w.put32(BLOCK, 2);
         w.put32(CAND, POINT);
         w.put32(POINT + 0x14, 2);
-        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 0);
+        assert_eq!(with_cx!(w, cx, firing_position_forced_evaluation(&mut cx, CAND, CTX, a).await), 0);
         assert_eq!((w.get8(CAND + 0x4c), w.get8(CAND + 0x4d)), (0, 1));
         assert!(w.probe.calls.is_empty());
         // An empty bsp block (count 0) drops a candidate too.
         w.put32(BSP_AT + 0xc4, 0);
-        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 0);
+        assert_eq!(with_cx!(w, cx, firing_position_forced_evaluation(&mut cx, CAND, CTX, a).await), 0);
         assert!(w.probe.calls.is_empty());
     }
 
@@ -1652,11 +1652,11 @@ mod tests {
         let a = w.actor();
         scene(&mut w, [1.0, 2.0, 3.0]);
         w.ai.actors.get_mut(a).unwrap().set_squad(u32::MAX);
-        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+        assert!(!with_cx!(w, cx, actor_nearby_firing_positions(&mut cx, a, POINT, 1, 5.0, 0.0).await));
         // A position index the bsp's block does not hold, with the byte `+0x229` clear.
         w.ai.actors.get_mut(a).unwrap().set_squad(5);
-        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 4, 5.0, 0.0).await));
-        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, -1, 5.0, 0.0).await));
+        assert!(!with_cx!(w, cx, actor_nearby_firing_positions(&mut cx, a, POINT, 4, 5.0, 0.0).await));
+        assert!(!with_cx!(w, cx, actor_nearby_firing_positions(&mut cx, a, POINT, -1, 5.0, 0.0).await));
         assert!(w.probe.calls.is_empty());
     }
 
@@ -1668,7 +1668,7 @@ mod tests {
         w.ai.actors.get_mut(a).unwrap().set_squad(5);
         w.probe.answer = 1;
         // No margin: a position within the radius answers at once, and no path state is started.
-        assert!(with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+        assert!(with_cx!(w, cx, actor_nearby_firing_positions(&mut cx, a, POINT, 1, 5.0, 0.0).await));
         let calls: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
         assert_eq!(calls, vec![0x204ec0, 0x205010]);
         let (_, args) = &w.probe.calls[0];
@@ -1684,12 +1684,12 @@ mod tests {
         w.ai.actors.get_mut(a).unwrap().set_squad(5);
         // The walk gives the one position, then ends.
         w.probe.queue = vec![0, 1, 0xffff];
-        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+        assert!(!with_cx!(w, cx, actor_nearby_firing_positions(&mut cx, a, POINT, 1, 5.0, 0.0).await));
         assert_eq!(w.probe.calls.len(), 3);
         // Just inside: (4, 2, 3) is 3 away.
         scene(&mut w, [4.0, 2.0, 3.0]);
         w.probe.queue = vec![0, 1];
-        assert!(with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+        assert!(with_cx!(w, cx, actor_nearby_firing_positions(&mut cx, a, POINT, 1, 5.0, 0.0).await));
     }
 
     #[test]
@@ -1705,7 +1705,7 @@ mod tests {
         }
         w.probe.answer = 1;
         // The index is outside the block; the byte `+0x229` lets it stand.
-        assert!(with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 9, 5.0, 3.0).await));
+        assert!(with_cx!(w, cx, actor_nearby_firing_positions(&mut cx, a, POINT, 9, 5.0, 3.0).await));
         let (addr, args) = w.probe.calls.last().unwrap().clone();
         assert_eq!(addr, 0x29e050);
         let frame = ARENA + 0x22974 - 0x100;
@@ -1719,7 +1719,7 @@ mod tests {
         let mut w = World::new();
         let a = w.actor();
         w.ai.actors.get_mut(a).unwrap().set_o7(1);
-        assert_eq!(with_cx!(w, cx, f2605d0(&mut cx, a, CTX, 0, 0, ARENA, FLAG).await), NONE);
+        assert_eq!(with_cx!(w, cx, actor_select_firing_position(&mut cx, a, CTX, 0, 0, ARENA, FLAG).await), NONE);
         assert!(w.probe.calls.is_empty());
     }
 
@@ -1742,7 +1742,7 @@ mod tests {
         let a = w.actor();
         w.put32(0x4f55d0, SEARCH);
         w.put8(FLAG, 9);
-        let r = with_cx!(w, cx, f260670(&mut cx, a, CTX, CAND, 0, 0, 0, ARENA, FLAG).await);
+        let r = with_cx!(w, cx, actor_select_firing_position_internal(&mut cx, a, CTX, CAND, 0, 0, 0, ARENA, FLAG).await);
         assert_eq!(r, NONE);
         assert_eq!((w.get8(SEARCH + 3), w.get8(FLAG)), (1, 0));
         let rec = w.ai.actors.get(a).unwrap();
@@ -1769,7 +1769,7 @@ mod tests {
         for (i, f) in [4.0f32, 6.0, 3.0].iter().enumerate() {
             w.putf(CAND + 0xc + 4 * i as u32, *f);
         }
-        let r = with_cx!(w, cx, f260670(&mut cx, a, CTX, CAND, 1, 0, 0, ARENA, FLAG).await);
+        let r = with_cx!(w, cx, actor_select_firing_position_internal(&mut cx, a, CTX, CAND, 1, 0, 0, ARENA, FLAG).await);
         assert_eq!(r, NONE);
         let inverse = 1.0f32 / 5.0;
         // Retail has `30bf0` leave the vector unnormalised on a count of one candidate only through the sight

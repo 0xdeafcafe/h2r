@@ -521,7 +521,7 @@ unit's throttle and aim under `control`, the playing animation channels,
 position, velocity and ground support. The sample sends no input.
 
 `requested_flags` is the actor's unsigned control word at `+0x810`,
-copied into the unit packet by `sim_ai::actors::unit_control`.
+copied into the unit packet by `sim_ai::actors::actor_unit_control`.
 Compare it with `movement.control.flags` on the biped to distinguish
 an actor that never requests an action from a change at the handoff.
 Neither word alone confirms that a weapon discharged.

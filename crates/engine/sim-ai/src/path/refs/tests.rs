@@ -276,7 +276,7 @@ fn entries(w: &World) -> Vec<(u16, i16, u16)> {
 fn an_entry_rises_past_each_parent_with_a_larger_key() {
     let mut w = World::new();
     heap(&mut w, &[(1, 5), (2, 7), (3, 9), (4, 2)]);
-    with_cx!(w, cx, f271e50(&mut cx, STATE, 4));
+    with_cx!(w, cx, path_heap_bubble_up(&mut cx, STATE, 4));
     assert_eq!(entries(&w), [(4, 2, 1), (1, 5, 2), (3, 9, 3), (2, 7, 4)]);
 }
 
@@ -284,9 +284,9 @@ fn an_entry_rises_past_each_parent_with_a_larger_key() {
 fn an_entry_that_is_not_below_its_parent_stays_and_the_root_is_told_again() {
     let mut w = World::new();
     heap(&mut w, &[(1, 1), (2, 7), (3, 9), (4, 7)]);
-    with_cx!(w, cx, f271e50(&mut cx, STATE, 4));
+    with_cx!(w, cx, path_heap_bubble_up(&mut cx, STATE, 4));
     assert_eq!(entries(&w), [(1, 1, 1), (2, 7, 2), (3, 9, 3), (4, 7, 4)]);
-    with_cx!(w, cx, f271e50(&mut cx, STATE, 1));
+    with_cx!(w, cx, path_heap_bubble_up(&mut cx, STATE, 1));
     assert_eq!(entries(&w), [(1, 1, 1), (2, 7, 2), (3, 9, 3), (4, 7, 4)]);
 }
 
@@ -294,10 +294,10 @@ fn an_entry_that_is_not_below_its_parent_stays_and_the_root_is_told_again() {
 fn keys_compare_as_signed_words() {
     let mut w = World::new();
     heap(&mut w, &[(1, 3), (2, -5), (3, -9), (4, 0)]);
-    with_cx!(w, cx, f271e50(&mut cx, STATE, 4));
+    with_cx!(w, cx, path_heap_bubble_up(&mut cx, STATE, 4));
     // 0 is not below -5, so the entry stays.
     assert_eq!(entries(&w), [(1, 3, 1), (2, -5, 2), (3, -9, 3), (4, 0, 4)]);
-    with_cx!(w, cx, f271ef0(&mut cx, STATE, 1));
+    with_cx!(w, cx, path_heap_bubble_down(&mut cx, STATE, 1));
     assert_eq!(entries(&w), [(3, -9, 1), (2, -5, 2), (1, 3, 3), (4, 0, 4)]);
 }
 
@@ -305,7 +305,7 @@ fn keys_compare_as_signed_words() {
 fn a_root_sinks_to_the_lower_child_and_the_first_of_two_equal() {
     let mut w = World::new();
     heap(&mut w, &[(1, 9), (2, 3), (3, 3), (4, 5)]);
-    with_cx!(w, cx, f271ef0(&mut cx, STATE, 1));
+    with_cx!(w, cx, path_heap_bubble_down(&mut cx, STATE, 1));
     assert_eq!(entries(&w), [(2, 3, 1), (4, 5, 2), (3, 3, 3), (1, 9, 4)]);
 }
 
@@ -313,7 +313,7 @@ fn a_root_sinks_to_the_lower_child_and_the_first_of_two_equal() {
 fn a_root_below_its_children_stays() {
     let mut w = World::new();
     heap(&mut w, &[(1, 1), (2, 3), (3, 4)]);
-    with_cx!(w, cx, f271ef0(&mut cx, STATE, 1));
+    with_cx!(w, cx, path_heap_bubble_down(&mut cx, STATE, 1));
     assert_eq!(entries(&w), [(1, 1, 1), (2, 3, 2), (3, 4, 3)]);
 }
 
@@ -321,15 +321,15 @@ fn a_root_below_its_children_stays() {
 fn the_heap_takes_entries_to_the_limit_and_then_none() {
     let mut w = World::new();
     heap(&mut w, &[]);
-    with_cx!(w, cx, f271fd0(&mut cx, STATE, 9, 5));
-    with_cx!(w, cx, f271fd0(&mut cx, STATE, 8, 3));
+    with_cx!(w, cx, path_heap_insert(&mut cx, STATE, 9, 5));
+    with_cx!(w, cx, path_heap_insert(&mut cx, STATE, 8, 3));
     assert_eq!(entries(&w), [(8, 3, 1), (9, 5, 2)]);
     w.u16(STATE + HEAP_COUNT, 0x400);
-    with_cx!(w, cx, f271fd0(&mut cx, STATE, 7, 1));
+    with_cx!(w, cx, path_heap_insert(&mut cx, STATE, 7, 1));
     assert_eq!(w.mem16(STATE + HEAP_COUNT), 0x400);
     assert!(!w.mock.mem.contains_key(&(STATE + HEAP_ENTRIES + 4 * 0x400)), "nothing is written at the limit");
     w.u16(STATE + HEAP_COUNT, 0x3ff);
-    with_cx!(w, cx, f271fd0(&mut cx, STATE, 7, 1));
+    with_cx!(w, cx, path_heap_insert(&mut cx, STATE, 7, 1));
     assert_eq!(w.mem16(STATE + HEAP_COUNT), 0x400);
 }
 
@@ -343,7 +343,7 @@ fn pushes_and_pops_sort_the_keys_and_keep_the_records_told() {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
         let key = ((seed >> 16) % 200) as i16 - 100;
         keys.push(key);
-        with_cx!(w, cx, f271fd0(&mut cx, STATE, node, key));
+        with_cx!(w, cx, path_heap_insert(&mut cx, STATE, node, key));
         for (n, k, held) in entries(&w) {
             assert_eq!(w.mem16(STATE + HEAP_ENTRIES + 4 * u32::from(held)), n);
             assert_eq!(w.mem16(STATE + HEAP_ENTRIES + 4 * u32::from(held) + 2) as i16, k);
@@ -358,7 +358,7 @@ fn pushes_and_pops_sort_the_keys_and_keep_the_records_told() {
         w.u16(STATE + HEAP_ENTRIES + 4, n);
         w.u16(STATE + HEAP_ENTRIES + 6, k);
         w.u16(STATE + HEAP_COUNT, last);
-        with_cx!(w, cx, f271ef0(&mut cx, STATE, 1));
+        with_cx!(w, cx, path_heap_bubble_down(&mut cx, STATE, 1));
     }
 }
 
@@ -373,7 +373,7 @@ fn the_axes_rows_permute_the_vector() {
     assert_eq!(with_cx!(w, cx, f210d10(&mut cx, 0, 0, v)), [10.0, 20.0, 30.0]);
     assert_eq!(with_cx!(w, cx, f210d10(&mut cx, 0, 1, v)), [20.0, 30.0, 10.0]);
     assert_eq!(with_cx!(w, cx, f210d10(&mut cx, 1, 0, v)), [30.0, 10.0, 20.0]);
-    assert_eq!(with_cx!(w, cx, f210d60(&mut cx, 2, 1, v)), [30.0, 10.0, 20.0]);
+    assert_eq!(with_cx!(w, cx, inverse_project_point3d(&mut cx, 2, 1, v)), [30.0, 10.0, 20.0]);
 }
 
 /// A word past the vector is a gap (a panic under `H2_GAPS=panic`), read as zero.
@@ -396,11 +396,11 @@ fn an_axes_word_past_the_vector_is_a_gap_read_as_zero() {
 fn the_none_reference_and_a_free_one_answer_as_retail_does() {
     let mut w = World::new();
     w.carried(0, 0);
-    assert_eq!(with_cx!(w, cx, f2104b0(&mut cx, -1, P).await), (true, P));
-    assert_eq!(with_cx!(w, cx, f2104b0(&mut cx, 1, P).await), (false, P));
-    assert_eq!(with_cx!(w, cx, f2105b0(&mut cx, -1, P).await), (true, P));
-    assert_eq!(with_cx!(w, cx, f210690(&mut cx, 1, P).await), (false, P));
-    assert_eq!(with_cx!(w, cx, f210770(&mut cx, -1, P).await), (true, P));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_transform_point(&mut cx, -1, P).await), (true, P));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_transform_point(&mut cx, 1, P).await), (false, P));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_transform_vector(&mut cx, -1, P).await), (true, P));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_inverse_transform_point(&mut cx, 1, P).await), (false, P));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_inverse_transform_vector(&mut cx, -1, P).await), (true, P));
     assert!(w.mock.calls.is_empty(), "no frame is asked for");
 }
 
@@ -409,9 +409,9 @@ fn a_frame_outside_the_object_refuses() {
     let mut w = World::new();
     w.carried(0, 0);
     w.ai.path_refs.set_frame(0, 2);
-    assert_eq!(with_cx!(w, cx, f2104b0(&mut cx, 0, P).await), (false, P));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_transform_point(&mut cx, 0, P).await), (false, P));
     w.ai.path_refs.set_frame(0, -1);
-    assert_eq!(with_cx!(w, cx, f210690(&mut cx, 0, P).await), (false, P));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_inverse_transform_point(&mut cx, 0, P).await), (false, P));
     assert!(w.mock.calls.is_empty());
 }
 
@@ -419,7 +419,7 @@ fn a_frame_outside_the_object_refuses() {
 fn a_point_carried_out_is_permuted_then_given_to_the_frame() {
     let mut w = World::new();
     w.carried(0, 1);
-    let (ok, out) = with_cx!(w, cx, f2104b0(&mut cx, 0, [10.0, 20.0, 30.0]).await);
+    let (ok, out) = with_cx!(w, cx, ai_reference_frame_transform_point(&mut cx, 0, [10.0, 20.0, 30.0]).await);
     assert!(ok);
     // Row 1: (1, 2, 0).
     assert_eq!(out, carry([20.0, 30.0, 10.0]));
@@ -433,9 +433,9 @@ fn a_point_carried_out_is_permuted_then_given_to_the_frame() {
 fn the_frame_functions_are_the_ones_each_port_names() {
     let mut w = World::new();
     w.carried(0, 0);
-    with_cx!(w, cx, f2105b0(&mut cx, 0, P).await);
-    assert_eq!(with_cx!(w, cx, f210690(&mut cx, 0, P).await), (true, carry(P)));
-    assert_eq!(with_cx!(w, cx, f210770(&mut cx, 0, P).await), (true, carry(P)));
+    with_cx!(w, cx, ai_reference_frame_transform_vector(&mut cx, 0, P).await);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_inverse_transform_point(&mut cx, 0, P).await), (true, carry(P)));
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_inverse_transform_vector(&mut cx, 0, P).await), (true, carry(P)));
     let called: Vec<u32> = w.mock.calls.iter().map(|c| c.0).collect();
     assert_eq!(called, [0x142640, 0x142700, 0x1427f0]);
 }
@@ -444,10 +444,10 @@ fn the_frame_functions_are_the_ones_each_port_names() {
 fn a_point_in_the_world_is_itself_and_a_carried_one_is_carried() {
     let mut w = World::new();
     w.carried(0, 0);
-    assert_eq!(with_cx!(w, cx, f210850(&mut cx, Located::world(P)).await), P);
-    assert_eq!(with_cx!(w, cx, f210850(&mut cx, Located { point: P, sector: 0 }).await), carry(P));
+    assert_eq!(with_cx!(w, cx, ai_point_get_position(&mut cx, Located::world(P)).await), P);
+    assert_eq!(with_cx!(w, cx, ai_point_get_position(&mut cx, Located { point: P, sector: 0 }).await), carry(P));
     // A frame that refuses leaves the point.
-    assert_eq!(with_cx!(w, cx, f210850(&mut cx, Located { point: P, sector: 1 }).await), P);
+    assert_eq!(with_cx!(w, cx, ai_point_get_position(&mut cx, Located { point: P, sector: 1 }).await), P);
 }
 
 // The distances.
@@ -456,8 +456,8 @@ fn a_point_in_the_world_is_itself_and_a_carried_one_is_carried() {
 fn distances_in_the_world() {
     let mut w = World::new();
     let (a, b) = (Located::world([0.0, 0.0, 0.0]), Located::world([3.0, 4.0, 12.0]));
-    assert_eq!(with_cx!(w, cx, f210970(&mut cx, a, b).await), 13.0);
-    assert_eq!(with_cx!(w, cx, f210a30(&mut cx, a, b).await), 169.0);
+    assert_eq!(with_cx!(w, cx, ai_distance3d(&mut cx, a, b).await), 13.0);
+    assert_eq!(with_cx!(w, cx, ai_distance_squared3d(&mut cx, a, b).await), 169.0);
     assert_eq!(with_cx!(w, cx, f210ac0(&mut cx, a, b.point).await), 13.0);
     assert_eq!(with_cx!(w, cx, f210b60(&mut cx, a, b.point).await), 169.0);
     assert!(w.mock.calls.is_empty());
@@ -468,14 +468,14 @@ fn two_points_of_one_frame_are_not_carried_and_two_of_different_ones_are() {
     let mut w = World::new();
     w.carried(0, 0);
     let (a, b) = (Located { point: [0.0; 3], sector: 0 }, Located { point: [3.0, 4.0, 0.0], sector: 0 });
-    assert_eq!(with_cx!(w, cx, f210970(&mut cx, a, b).await), 5.0);
+    assert_eq!(with_cx!(w, cx, ai_distance3d(&mut cx, a, b).await), 5.0);
     assert!(w.mock.calls.is_empty());
     // The first carried by the frame is (100, 100, 100); the second is the world's own.
     let c = Located::world([100.0, 100.0, 103.0]);
-    assert_eq!(with_cx!(w, cx, f210a30(&mut cx, a, c).await), 9.0);
+    assert_eq!(with_cx!(w, cx, ai_distance_squared3d(&mut cx, a, c).await), 9.0);
     assert_eq!(with_cx!(w, cx, f210b60(&mut cx, a, c.point).await), 9.0);
     assert_eq!(with_cx!(w, cx, f210ac0(&mut cx, a, c.point).await), 3.0);
-    assert_eq!(with_cx!(w, cx, f210970(&mut cx, a, c).await), 3.0);
+    assert_eq!(with_cx!(w, cx, ai_distance3d(&mut cx, a, c).await), 3.0);
 }
 
 #[test]
@@ -488,7 +488,7 @@ fn a_sum_of_squares_takes_its_terms_in_the_order_retail_does() {
     assert_eq!(sum_zyx(d), 16_777_218.0);
     let (a, b) = (Located::world([0.0; 3]), Located::world(d));
     let mut w = World::new();
-    assert_eq!(with_cx!(w, cx, f210a30(&mut cx, a, b).await), sum_xzy(d));
+    assert_eq!(with_cx!(w, cx, ai_distance_squared3d(&mut cx, a, b).await), sum_xzy(d));
     assert_eq!(with_cx!(w, cx, f210b60(&mut cx, a, b.point).await), sum_xzy(d));
 }
 
@@ -497,12 +497,12 @@ fn differences_are_carried_as_directions_within_a_frame() {
     let mut w = World::new();
     w.carried(0, 0);
     let (a, b) = (Located { point: [1.0, 2.0, 3.0], sector: 0 }, Located { point: [4.0, 6.0, 8.0], sector: 0 });
-    assert_eq!(with_cx!(w, cx, f210be0(&mut cx, a, b).await), carry([3.0, 4.0, 5.0]));
+    assert_eq!(with_cx!(w, cx, ai_vector_from_points3d(&mut cx, a, b).await), carry([3.0, 4.0, 5.0]));
     assert_eq!(w.mock.calls[0].0, 0x142640);
     let world = Located::world([1.0, 2.0, 3.0]);
-    assert_eq!(with_cx!(w, cx, f210be0(&mut cx, world, Located::world([4.0, 6.0, 8.0])).await), [3.0, 4.0, 5.0]);
+    assert_eq!(with_cx!(w, cx, ai_vector_from_points3d(&mut cx, world, Located::world([4.0, 6.0, 8.0])).await), [3.0, 4.0, 5.0]);
     // Two frames: both carried into the world, then subtracted.
-    assert_eq!(with_cx!(w, cx, f210be0(&mut cx, a, Located::world([4.0, 6.0, 8.0])).await), [4.0 - 101.0, 6.0 - 102.0, 8.0 - 103.0]);
+    assert_eq!(with_cx!(w, cx, ai_vector_from_points3d(&mut cx, a, Located::world([4.0, 6.0, 8.0])).await), [4.0 - 101.0, 6.0 - 102.0, 8.0 - 103.0]);
 }
 
 #[test]
@@ -521,16 +521,16 @@ fn the_vector_from_a_point_in_the_world_or_a_frame() {
 fn the_element_names_a_sectors_item() {
     let mut w = World::new();
     w.level();
-    assert_eq!(with_cx!(w, cx, f2108a0(&mut cx, 1)), 0xffff_0005);
-    assert_eq!(with_cx!(w, cx, f2108a0(&mut cx, 3)), NONE);
-    assert_eq!(with_cx!(w, cx, f2108a0(&mut cx, -1)), NONE);
+    assert_eq!(with_cx!(w, cx, sector_find_reference_frame(&mut cx, 1)), 0xffff_0005);
+    assert_eq!(with_cx!(w, cx, sector_find_reference_frame(&mut cx, 3)), NONE);
+    assert_eq!(with_cx!(w, cx, sector_find_reference_frame(&mut cx, -1)), NONE);
     // A sector without bit 2.
     w.u16(ELEMENT + 0x100 + 8, 0);
-    assert_eq!(with_cx!(w, cx, f2108a0(&mut cx, 1)), NONE);
+    assert_eq!(with_cx!(w, cx, sector_find_reference_frame(&mut cx, 1)), NONE);
     // An area that is not in use.
     w.u16(ELEMENT + 0x100 + 8, 4);
     w.u8(ELEMENT + 0x200, 0);
-    assert_eq!(with_cx!(w, cx, f2108a0(&mut cx, 1)), NONE);
+    assert_eq!(with_cx!(w, cx, sector_find_reference_frame(&mut cx, 1)), NONE);
 }
 
 #[test]
@@ -538,9 +538,9 @@ fn no_element_answers_none_everywhere() {
     let mut w = World::new();
     w.level();
     w.u32(BSP + 0xc4, 0);
-    assert_eq!(with_cx!(w, cx, f2108a0(&mut cx, 1)), NONE);
+    assert_eq!(with_cx!(w, cx, sector_find_reference_frame(&mut cx, 1)), NONE);
     let o = w.mover();
-    assert_eq!(with_cx!(w, cx, f210310(&mut cx, 1, o.raw()).await), 0xffff);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_get(&mut cx, 1, o.raw()).await), 0xffff);
 }
 
 #[test]
@@ -548,7 +548,7 @@ fn a_mover_fills_the_references_its_items_name() {
     let mut w = World::new();
     w.level();
     let o = w.mover();
-    with_cx!(w, cx, f2101d0(&mut cx, ELEMENT, o.raw()).await);
+    with_cx!(w, cx, environment_object_refresh_reference_frame(&mut cx, ELEMENT, o.raw()).await);
     assert_eq!((w.ai.path_refs.object(3), w.ai.path_refs.frame(3), w.ai.path_refs.axis_a(3), w.ai.path_refs.axis_b(3)), (o.raw(), 0, 0, 0));
     assert_eq!((w.ai.path_refs.object(5), w.ai.path_refs.frame(5), w.ai.path_refs.axis_a(5), w.ai.path_refs.axis_b(5)), (o.raw(), 1, 1, 1));
     assert_eq!(w.ai.path_refs.object(4), NONE);
@@ -559,16 +559,16 @@ fn an_object_that_is_not_a_mover_or_whose_area_is_not_in_use_fills_nothing() {
     let mut w = World::new();
     w.level();
     let other = w.object(2);
-    with_cx!(w, cx, f2101d0(&mut cx, ELEMENT, other.raw()).await);
+    with_cx!(w, cx, environment_object_refresh_reference_frame(&mut cx, ELEMENT, other.raw()).await);
     let past = w.object(6);
     w.body_i16(past, 0x130, 5);
-    with_cx!(w, cx, f2101d0(&mut cx, ELEMENT, past.raw()).await);
+    with_cx!(w, cx, environment_object_refresh_reference_frame(&mut cx, ELEMENT, past.raw()).await);
     let negative = w.object(7);
     w.body_i16(negative, 0x1d4, -1);
-    with_cx!(w, cx, f2101d0(&mut cx, ELEMENT, negative.raw()).await);
+    with_cx!(w, cx, environment_object_refresh_reference_frame(&mut cx, ELEMENT, negative.raw()).await);
     let unused = w.mover();
     w.u8(ELEMENT + 0x200, 0);
-    with_cx!(w, cx, f2101d0(&mut cx, ELEMENT, unused.raw()).await);
+    with_cx!(w, cx, environment_object_refresh_reference_frame(&mut cx, ELEMENT, unused.raw()).await);
     assert!((0..PathRefs::COUNT as i32).all(|e| w.ai.path_refs.object(e) == NONE));
 }
 
@@ -580,7 +580,7 @@ fn the_references_are_rebuilt_from_the_objects_the_ai_points_list() {
     w.mock.listed = vec![u32::MAX, o.raw()];
     w.ai.path_refs.set_object(9, 0x1234);
     w.u32(AI_POINTS, 77);
-    with_cx!(w, cx, f210280(&mut cx).await);
+    with_cx!(w, cx, ai_refresh_reference_frames(&mut cx).await);
     assert_eq!(w.ai.path_refs.object(9), NONE, "every reference is freed first");
     assert_eq!(w.ai.path_refs.object(3), o.raw());
     let (addr, args) = &w.mock.calls[0];
@@ -595,7 +595,7 @@ fn with_no_element_the_references_are_freed_and_nothing_is_listed_into_them() {
     let o = w.mover();
     w.mock.listed = vec![o.raw()];
     w.ai.path_refs.set_object(9, 0x1234);
-    with_cx!(w, cx, f210280(&mut cx).await);
+    with_cx!(w, cx, ai_refresh_reference_frames(&mut cx).await);
     assert!((0..PathRefs::COUNT as i32).all(|e| w.ai.path_refs.object(e) == NONE));
     assert_eq!(w.mock.calls.len(), 1);
 }
@@ -606,14 +606,14 @@ fn an_item_number_names_the_areas_item_when_the_object_has_a_frame() {
     w.level();
     let o = w.mover();
     w.mock.framed = true;
-    assert_eq!(with_cx!(w, cx, f210310(&mut cx, 0, o.raw()).await), 3);
-    assert_eq!(with_cx!(w, cx, f210310(&mut cx, 1, o.raw()).await), 5);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_get(&mut cx, 0, o.raw()).await), 3);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_get(&mut cx, 1, o.raw()).await), 5);
     // Only the low byte counts; a byte past the items finds none.
-    assert_eq!(with_cx!(w, cx, f210310(&mut cx, 0x101, o.raw()).await), 5);
-    assert_eq!(with_cx!(w, cx, f210310(&mut cx, 2, o.raw()).await), 0xffff);
-    assert_eq!(with_cx!(w, cx, f210310(&mut cx, u32::MAX, o.raw()).await), 0xffff);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_get(&mut cx, 0x101, o.raw()).await), 5);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_get(&mut cx, 2, o.raw()).await), 0xffff);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_get(&mut cx, u32::MAX, o.raw()).await), 0xffff);
     w.mock.framed = false;
-    assert_eq!(with_cx!(w, cx, f210310(&mut cx, 0, o.raw()).await), 0xffff);
+    assert_eq!(with_cx!(w, cx, ai_reference_frame_get(&mut cx, 0, o.raw()).await), 0xffff);
 }
 
 #[test]
@@ -626,15 +626,15 @@ fn a_point_is_given_its_reference_and_the_frame_it_names() {
     w.ai.path_refs.set_frame(3, 0);
     w.tables();
     // No object: the world's frame.
-    assert_eq!(with_cx!(w, cx, f210420(&mut cx, u32::MAX, 0, P).await), Located::world(P));
+    assert_eq!(with_cx!(w, cx, ai_point3d_new(&mut cx, u32::MAX, 0, P).await), Located::world(P));
     // Item 0 names the reference 3, whose frame carries the point in (210690 then the axes).
-    let got = with_cx!(w, cx, f210420(&mut cx, o.raw(), 0, P).await);
+    let got = with_cx!(w, cx, ai_point3d_new(&mut cx, o.raw(), 0, P).await);
     assert_eq!(got, Located { point: carry(P), sector: 3 });
     // Item 5 is past the items: no reference.
-    assert_eq!(with_cx!(w, cx, f210420(&mut cx, o.raw(), 5, P).await), Located::world(P));
+    assert_eq!(with_cx!(w, cx, ai_point3d_new(&mut cx, o.raw(), 5, P).await), Located::world(P));
     // A reference whose frame refuses.
     w.ai.path_refs.set_frame(3, 9);
-    assert_eq!(with_cx!(w, cx, f210420(&mut cx, o.raw(), 0, P).await), Located::world(P));
+    assert_eq!(with_cx!(w, cx, ai_point3d_new(&mut cx, o.raw(), 0, P).await), Located::world(P));
 }
 
 #[test]
@@ -646,9 +646,9 @@ fn a_mover_is_let_go_of_by_every_reference_and_others_are_not() {
         w.ai.path_refs.set_object(entry, o.raw());
     }
     w.ai.path_refs.set_object(7, other.raw());
-    with_cx!(w, cx, f2103d0(&mut cx, other.raw()));
+    with_cx!(w, cx, ai_reference_frame_handle_deleted_object(&mut cx, other.raw()));
     assert_eq!(w.ai.path_refs.object(4), o.raw(), "a kind 6 object is not let go of");
-    with_cx!(w, cx, f2103d0(&mut cx, o.raw()));
+    with_cx!(w, cx, ai_reference_frame_handle_deleted_object(&mut cx, o.raw()));
     assert!([4, 40, 99].iter().all(|&e| w.ai.path_refs.object(e) == NONE));
     assert_eq!(w.ai.path_refs.object(7), other.raw());
 }
@@ -658,7 +658,7 @@ fn a_mover_is_let_go_of_by_every_reference_and_others_are_not() {
 fn a_reference_past_the_block_is_a_named_crash() {
     let mut w = World::new();
     w.carried(0, 0);
-    with_cx!(w, cx, f2104b0(&mut cx, 100, P).await);
+    with_cx!(w, cx, ai_reference_frame_transform_point(&mut cx, 100, P).await);
 }
 
 // The dialogue lists.
@@ -672,7 +672,7 @@ fn a_speaker_is_taken_off_its_list_forgotten_by_its_block_and_deleted() {
     w.body_u32(o, 0x300 + 0x1c, v.raw());
     w.ai.dialogue.set_head(0, v.raw());
     w.mock.taken = true;
-    with_cx!(w, cx, f210020(&mut cx, o.raw()).await);
+    with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
     assert!(w.ai.vocalisations.get(v).is_none(), "the vocalisation is deleted");
     assert_eq!(w.body_word(o, 0x300 + 0x1c), NONE);
     let (addr, args) = &w.mock.calls[0];
@@ -688,7 +688,7 @@ fn a_listener_of_the_second_list_is_dropped_and_the_walk_goes_on_from_the_link_r
     let first = w.vocalisation(NONE, o.raw(), second.raw());
     w.ai.dialogue.set_head(1, first.raw());
     w.mock.taken = true;
-    with_cx!(w, cx, f210020(&mut cx, o.raw()).await);
+    with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
     assert!(w.ai.vocalisations.get(first).is_none());
     assert!(w.ai.vocalisations.get(second).is_none(), "the walk went on to the next link");
     assert!(w.ai.vocalisations.get(tail).is_some(), "a vocalisation of other objects stays");
@@ -703,7 +703,7 @@ fn a_vocalisation_the_callee_does_not_take_stays() {
     let v = w.vocalisation(o.raw(), NONE, NONE);
     w.ai.dialogue.set_head(0, v.raw());
     w.mock.taken = false;
-    with_cx!(w, cx, f210020(&mut cx, o.raw()).await);
+    with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
     assert!(w.ai.vocalisations.get(v).is_some());
 }
 
@@ -714,7 +714,7 @@ fn an_object_of_another_kind_is_not_looked_for() {
     let v = w.vocalisation(o.raw(), NONE, NONE);
     w.ai.dialogue.set_head(0, v.raw());
     w.mock.taken = true;
-    with_cx!(w, cx, f210020(&mut cx, o.raw()).await);
+    with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
     assert!(w.mock.calls.is_empty());
     assert!(w.ai.vocalisations.get(v).is_some());
 }
@@ -725,12 +725,12 @@ fn a_list_is_marked_whole_and_then_dropped() {
     let b = w.vocalisation(NONE, NONE, NONE);
     let a = w.vocalisation(NONE, NONE, b.raw());
     w.ai.dialogue.set_head(0, a.raw());
-    with_cx!(w, cx, f210130(&mut cx, 0).await);
+    with_cx!(w, cx, ai_dialogue_queue_flush(&mut cx, 0).await);
     assert_eq!(w.ai.vocalisations.get(a).expect("live").o48(), 1);
     assert_eq!(w.ai.vocalisations.get(b).expect("live").o48(), 1);
     let (addr, args) = &w.mock.calls[0];
     assert_eq!((*addr, args.stack(0)), (0x20fe20, DIALOGUE_AT));
-    with_cx!(w, cx, f210130(&mut cx, 1).await);
+    with_cx!(w, cx, ai_dialogue_queue_flush(&mut cx, 1).await);
     assert_eq!(w.mock.calls[1].1.stack(0), DIALOGUE_AT + 0x7dc);
 }
 
@@ -739,11 +739,11 @@ fn both_lists_are_dropped_and_the_word_is_set_when_the_engine_byte_is() {
     let mut w = World::new();
     w.u32(0x004e_6948, 0x0400_0000);
     w.u8(0x0400_0000 + 0x1121, 1);
-    with_cx!(w, cx, f210180(&mut cx, 0x55).await);
+    with_cx!(w, cx, ai_dialogue_queue_obsess(&mut cx, 0x55).await);
     assert_eq!((w.ai.dialogue.o7d8(0), w.ai.dialogue.o7d8(1)), (0x55, 0x55));
     assert_eq!(w.mock.calls.iter().map(|c| c.0).collect::<Vec<_>>(), [0x20fe20, 0x20fe20]);
     w.u8(0x0400_0000 + 0x1121, 0);
-    with_cx!(w, cx, f210180(&mut cx, 0x66).await);
+    with_cx!(w, cx, ai_dialogue_queue_obsess(&mut cx, 0x66).await);
     assert_eq!((w.ai.dialogue.o7d8(0), w.ai.dialogue.o7d8(1)), (0x55, 0x55));
     assert_eq!(w.mock.calls.len(), 4);
 }

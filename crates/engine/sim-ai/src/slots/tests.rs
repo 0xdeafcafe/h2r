@@ -221,9 +221,9 @@ fn freeing_a_freed_swarm_clears_its_stale_actors_link() {
     stale.set_actor(a.raw());
     w.ai.swarms = in_place(vec![0, 0x8001], vec![stale, swarm(NONE)]);
     if panics() {
-        assert!(panic_text(|| with_cx!(w, mut cx, crate::swarms::f28e200(&mut cx, Handle::from_raw(FREED)).await)).is_some());
+        assert!(panic_text(|| with_cx!(w, mut cx, crate::swarms::swarm_delete(&mut cx, Handle::from_raw(FREED)).await)).is_some());
     }
-    carry_on(|| with_cx!(w, mut cx, crate::swarms::f28e200(&mut cx, Handle::from_raw(FREED)).await));
+    carry_on(|| with_cx!(w, mut cx, crate::swarms::swarm_delete(&mut cx, Handle::from_raw(FREED)).await));
     assert_eq!(w.ai.actors.get(a).expect("live").other(), NONE);
     assert_eq!(w.ai.swarms.len(), 1);
     assert!(w.probe.calls.is_empty());
@@ -254,7 +254,7 @@ fn a_freed_prop_references_track_is_its_stale_one() {
     let mut reference = PropRef::default();
     reference.set_track(0x8003_0005);
     w.ai.prop_refs = in_place(vec![0, 0x8001], vec![reference, PropRef::default()]);
-    let track = carry_on(|| with_cx!(w, cx, crate::perception::f25d700(&cx, FREED)));
+    let track = carry_on(|| with_cx!(w, cx, crate::perception::prop_view_get(&cx, FREED)));
     assert_eq!(track, Some(0x8003_0005));
 }
 

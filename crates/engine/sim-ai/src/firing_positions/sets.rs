@@ -49,16 +49,16 @@ const STEP: f32 = 0.25;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x26d9c0, "firing_positions::sets::f26d9c0"),
-    (0x26db50, "firing_positions::sets::f26db50"),
-    (0x26dc20, "firing_positions::sets::f26dc20"),
-    (0x26dc90, "firing_positions::sets::f26dc90"),
-    (0x26dde0, "firing_positions::sets::f26dde0"),
-    (0x26df40, "firing_positions::sets::f26df40"),
-    (0x26e030, "firing_positions::sets::f26e030"),
-    (0x26e090, "firing_positions::sets::f26e090"),
-    (0x26e180, "firing_positions::sets::f26e180"),
-    (0x26e370, "firing_positions::sets::f26e370"),
+    (0x26d9c0, "firing_positions::sets::dynamic_firing_point_initialize"),
+    (0x26db50, "firing_positions::sets::dynamic_firing_set_find"),
+    (0x26dc20, "firing_positions::sets::dynamic_firing_set_discard"),
+    (0x26dc90, "firing_positions::sets::firing_set_update"),
+    (0x26dde0, "firing_positions::sets::actor_dynamic_firing_positions_update"),
+    (0x26df40, "firing_positions::sets::support_object_accessible"),
+    (0x26e030, "firing_positions::sets::dynamic_firing_position_ref_get_definition"),
+    (0x26e090, "firing_positions::sets::object_get_dynamic_cover_points"),
+    (0x26e180, "firing_positions::sets::dynamic_firing_position_find_test_point"),
+    (0x26e370, "firing_positions::sets::dynamic_firing_set_handle_deleted_object"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -71,7 +71,7 @@ pub const ENTRIES: &[Entry] = &[];
 /// structure bsp (`14a280`) and its cluster word (the leaf's first word) kept at `+0x12`, even when it is none, which
 /// refuses the position. A direction becomes the position's two angles (`11df30`, at `+0x18`), none zeroes them.
 /// The word of use `1` to `3` marks the position `0x90` as well as `0x40`.
-pub async fn f26d9c0(cx: &mut AiCx<'_>, set: u32, index: i16, point: u32, word: i16, value: u32, direction: u32) -> bool {
+pub async fn dynamic_firing_point_initialize(cx: &mut AiCx<'_>, set: u32, index: i16, point: u32, word: i16, value: u32, direction: u32) -> bool {
     if !(0..0x20).contains(&index) {
         return false;
     }
@@ -82,11 +82,11 @@ pub async fn f26d9c0(cx: &mut AiCx<'_>, set: u32, index: i16, point: u32, word: 
     let mut raw = [0u8; 16];
     cx.mem_read(point, &mut raw);
     let words: [u32; 4] = std::array::from_fn(|k| rd32(&raw, 4 * k));
-    let mut place = x::game::f210850(cx, words).await;
+    let mut place = x::game::ai_point_get_position(cx, words).await;
     for (p, up) in place.iter_mut().zip(fp::UP) {
         *p += up * LIFT;
     }
-    let leaf = x::coll::f14a280(cx, place).await;
+    let leaf = x::coll::bsp3d_test_point(cx, place).await;
     if leaf == NONE {
         return false;
     }
@@ -99,7 +99,7 @@ pub async fn f26d9c0(cx: &mut AiCx<'_>, set: u32, index: i16, point: u32, word: 
     let angles = if direction != 0 {
         let mut d = [0u8; 12];
         cx.mem_read(direction, &mut d);
-        Some(x::math::f11df30(cx, std::array::from_fn(|k| rdf(&d, 4 * k))).await)
+        Some(x::math::euler_angles2d_from_vector3d(cx, std::array::from_fn(|k| rdf(&d, 4 * k))).await)
     } else {
         None
     };
@@ -124,7 +124,7 @@ pub async fn f26d9c0(cx: &mut AiCx<'_>, set: u32, index: i16, point: u32, word: 
 
 /// `26db50` (stack 0 an object, stack 1 a word): the first firing set, in slot order, made for the object with the
 /// kind in its word `+2`; none when there is none.
-pub fn f26db50(cx: &AiCx<'_>, object: u32, kind: i16) -> u32 {
+pub fn dynamic_firing_set_find(cx: &AiCx<'_>, object: u32, kind: i16) -> u32 {
     for (h, set) in cx.ai.firing_sets.iter() {
         if rd32(&set.bytes, 4) == object && rd16(&set.bytes, 2) == kind as u16 {
             return h.raw();
@@ -136,9 +136,9 @@ pub fn f26db50(cx: &AiCx<'_>, object: u32, kind: i16) -> u32 {
 /// `26dc20` (`eax` an actor): the actor lets go of its firing set (`+0x3f4`): the set it held is taken from the
 /// actor after `1e22d0` (with the flag set) has reset it, and the set loses a holder; the last holder to go frees the
 /// set (`16ba40`). Retail does not look at the actor's word: a none set stops by name where retail reads slot `0xffff`.
-pub async fn f26dc20(cx: &mut AiCx<'_>, actor: Handle) {
+pub async fn dynamic_firing_set_discard(cx: &mut AiCx<'_>, actor: Handle) {
     let set = cx.actor(actor).o3f4();
-    crate::actors::f1e22d0(cx, true, actor).await;
+    crate::actors::actor_flush_position_indices(cx, true, actor).await;
     cx.actor_mut(actor).set_o3f4(NONE);
     let b = &mut l2::firing_set_mut(cx.ai, set).bytes;
     let holders = rd16(b, 0xa).wrapping_sub(1);
@@ -155,7 +155,7 @@ pub async fn f26dc20(cx: &mut AiCx<'_>, actor: Handle) {
 /// along the set's `+0x1c` or, for a set of kind 1, whose forward is under `0.99` along its `+0x28`; then the object's
 /// place for a firing position (`26bfa0`, from the forward vector) must be within a squared distance of `0.0025`
 /// (kind 1) or `0.04` of the set's point `+0xc` (`210a30`). The tick is kept at `+0x3c` and a true answer at `+0x38`.
-pub async fn f26dc90(cx: &mut AiCx<'_>, set: u32) -> bool {
+pub async fn firing_set_update(cx: &mut AiCx<'_>, set: u32) -> bool {
     let now = cx.tick.tick;
     let (until, cached, object, kind) = {
         let b = &l2::firing_set(cx.ai, set).bytes;
@@ -181,7 +181,7 @@ async fn f26dc90_stands(cx: &mut AiCx<'_>, set: u32, object: u32, kind: u16) -> 
     }
     let mut forward = [0.0f32; 3];
     let mut up = [0.0f32; 3];
-    x::obj::fb9fc0(cx, object, Some(&mut forward), Some(&mut up)).await;
+    x::obj::object_get_orientation(cx, object, Some(&mut forward), Some(&mut up)).await;
     let reach = if kind == 1 {
         let b = &l2::firing_set(cx.ai, set).bytes;
         let along_up = (rdf(b, 0x20) * up[1] + rdf(b, 0x24) * up[2]) + rdf(b, 0x1c) * up[0];
@@ -199,7 +199,7 @@ async fn f26dc90_stands(cx: &mut AiCx<'_>, set: u32, object: u32, kind: u16) -> 
     // The point `26bfa0` is asked about is the forward vector and the word the stack held, which retail does not
     // set; the word is not read unless `26bfa0` leaves it, and it leaves the point whole when it finds no place.
     let point = [forward[0].to_bits(), forward[1].to_bits(), forward[2].to_bits(), 0];
-    let (word, point) = x::ai::f26bfa0(cx, object, point).await;
+    let (word, point) = x::ai::object_get_pathfinding_location(cx, object, point).await;
     if word == NONE {
         return false;
     }
@@ -207,7 +207,7 @@ async fn f26dc90_stands(cx: &mut AiCx<'_>, set: u32, object: u32, kind: u16) -> 
         let b = &l2::firing_set(cx.ai, set).bytes;
         std::array::from_fn(|k| rd32(b, 0xc + 4 * k))
     };
-    let squared = x::game::f210a30(cx, point, home).await;
+    let squared = x::game::ai_distance_squared3d(cx, point, home).await;
     reach >= squared
 }
 
@@ -217,7 +217,7 @@ async fn f26dc90_stands(cx: &mut AiCx<'_>, set: u32, object: u32, kind: u16) -> 
 /// actor keeps its set (`26dc90`), or takes the object's set (`26db50` for kind 0, else the one `26d570` makes:
 /// `26dbd0`), which adds `rate << 3` to its word `+0x2c`. When none of that holds the set goes (`26dc20`) and the
 /// counter counts a tick; past five seconds the position goes too (`26def0`) and the word `+0x2c` is cleared.
-pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
+pub async fn actor_dynamic_firing_positions_update(cx: &mut AiCx<'_>, actor: Handle) {
     let (object, target) = {
         let a = cx.actor(actor);
         (a.o3f8(), a.o26c())
@@ -226,11 +226,11 @@ pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
         return;
     }
     if target != NONE {
-        crate::firing_positions::f26def0(cx, actor, NONE).await;
+        crate::firing_positions::actor_dynamic_firing_set_support_object(cx, actor, NONE).await;
         return;
     }
     let held = cx.actor(actor).o3f4();
-    let mut stands = f26df40(cx, actor, object, held != NONE).await;
+    let mut stands = support_object_accessible(cx, actor, object, held != NONE).await;
     if stands {
         let (held, object) = {
             let a = cx.actor_mut(actor);
@@ -238,29 +238,29 @@ pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
             (a.o3f4(), a.o3f8())
         };
         if held == NONE {
-            let mut set = f26db50(cx, object, 0);
+            let mut set = dynamic_firing_set_find(cx, object, 0);
             if set == NONE {
                 let object = cx.actor(actor).o3f8();
-                set = crate::firing_positions::eval::f26d570(cx, object).await;
+                set = crate::firing_positions::eval::dynamic_firing_set_new_automatic(cx, object).await;
             }
             if set == NONE {
                 stands = false;
             } else {
-                crate::firing_positions::f26dbd0(cx, actor, set);
+                crate::firing_positions::dynamic_firing_set_attach(cx, actor, set);
                 let step = (cx.tick.rate_hz as u16) << 3;
                 let a = cx.actor_mut(actor);
                 let word = rd16(&a.bytes, 0x2c).wrapping_add(step);
                 wr16(&mut a.bytes, 0x2c, word);
             }
         } else {
-            stands = f26dc90(cx, held).await;
+            stands = firing_set_update(cx, held).await;
         }
         if stands {
             return;
         }
     }
     if cx.actor(actor).o3f4() != NONE {
-        f26dc20(cx, actor).await;
+        dynamic_firing_set_discard(cx, actor).await;
     }
     let ticks = {
         let a = cx.actor_mut(actor);
@@ -269,7 +269,7 @@ pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
         n as i16
     };
     if f32::from(ticks) * cx.tick.dt > GIVE_UP_SECONDS {
-        crate::firing_positions::f26def0(cx, actor, NONE).await;
+        crate::firing_positions::actor_dynamic_firing_set_support_object(cx, actor, NONE).await;
         wr16(&mut cx.actor_mut(actor).bytes, 0x2c, 0);
     }
 }
@@ -278,11 +278,11 @@ pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
 /// (a squared distance under `15`, summed on the x87 as `dz*dz + dx*dx + dy*dy`) for it to hold a position there. With
 /// the flag clear the object's outermost parent (`baf80`) must also be nearly still (its speed under `0.1`). A none
 /// object is false. The object's place and speed are at `+0x30` and `+0x88` of its body.
-pub async fn f26df40(cx: &mut AiCx<'_>, actor: Handle, object: u32, flag: bool) -> bool {
+pub async fn support_object_accessible(cx: &mut AiCx<'_>, actor: Handle, object: u32, flag: bool) -> bool {
     if object == NONE {
         return false;
     }
-    let root = x::obj::fbaf80(cx, Handle::from_raw(object)).await;
+    let root = x::obj::object_get_ultimate_parent(cx, Handle::from_raw(object)).await;
     let x87 = fp::x87();
     if !flag {
         let [vx, vy, vz] = [0x88, 0x8c, 0x90].map(|o| fp::ld(&x87, l2::body_f32(cx, root, o)));
@@ -300,7 +300,7 @@ pub async fn f26df40(cx: &mut AiCx<'_>, actor: Handle, object: u32, flag: bool) 
 /// `26e030` (stack 0 a position's reference: the index in the low word, the set's slot in the high word, less its
 /// top bit): the position's `0x20` bytes, none when the index is negative or not under the set's count (the word
 /// `+8`) or its bit is not in the mask.
-pub fn f26e030<'a>(cx: &'a AiCx<'_>, reference: u32) -> Option<&'a [u8]> {
+pub fn dynamic_firing_position_ref_get_definition<'a>(cx: &'a AiCx<'_>, reference: u32) -> Option<&'a [u8]> {
     let index = i32::from(reference as u16 as i16);
     let b = &l2::firing_set(cx.ai, (reference >> 16) & 0x7fff).bytes;
     if index < 0 || index >= i32::from(rd16(b, 8) as i16) {
@@ -318,7 +318,7 @@ pub fn f26e030<'a>(cx: &'a AiCx<'_>, reference: u32) -> Option<&'a [u8]> {
 /// `max` words or none, written, stack 3 `max`): the markers of the object (`b8d30`) named `0x6c0`, then `0x6c1`,
 /// then `0x6c2`, each into the records after those before and each asked for what is left of `max`. The kind
 /// words are 2, 1 and 3 for the markers of each name. The count found is returned in `ax`.
-pub async fn f26e090(cx: &mut AiCx<'_>, object: u32, records: u32, kinds: u32, max: i16) -> i16 {
+pub async fn object_get_dynamic_cover_points(cx: &mut AiCx<'_>, object: u32, records: u32, kinds: u32, max: i16) -> i16 {
     let mut found = x::obj::fb8d30_into(cx, object, 0x1000_06c0, i32::from(max) as u32, records).await;
     if kinds != 0 && found > 0 {
         cx.mem_write(kinds, &[2, 0].repeat(found as usize));
@@ -347,7 +347,7 @@ pub async fn f26e090(cx: &mut AiCx<'_>, object: u32, records: u32, kinds: u32, m
 /// other mode is false. The point is moved `0.15` along the view's up (`+0x54`) in x and y, put in the frame of the
 /// set's sector (`+0x18`, `210690`, into the record, whose word `+0xc` becomes the sector) and the set must reach it
 /// (`26d290`, which writes the word). The point is the answer through stack 1.
-pub async fn f26e180(cx: &mut AiCx<'_>, set: u32, view: u32, mode: i16, out: u32, record: u32, word: u32) -> bool {
+pub async fn dynamic_firing_position_find_test_point(cx: &mut AiCx<'_>, set: u32, view: u32, mode: i16, out: u32, record: u32, word: u32) -> bool {
     let (kind, sector, home, reach) = {
         let b = &l2::firing_set(cx.ai, set).bytes;
         (rd16(b, 2), rd16(b, 0x18), std::array::from_fn::<u32, 4, _>(|k| rd32(b, 0xc + 4 * k)), rd32(b, 0x34))
@@ -374,7 +374,7 @@ pub async fn f26e180(cx: &mut AiCx<'_>, set: u32, view: u32, mode: i16, out: u32
         return false;
     }
     cx.mem_write(record.wrapping_add(0xc), &sector.to_le_bytes());
-    if !x::ai::f26d290(cx, home, record, reach, word).await {
+    if !x::ai::sector_index_from_point_and_sector(cx, home, record, reach, word).await {
         return false;
     }
     if out != 0 {
@@ -385,7 +385,7 @@ pub async fn f26e180(cx: &mut AiCx<'_>, set: u32, view: u32, mode: i16, out: u32
 }
 
 /// `26e370` (`ebx` an object): every firing set made for the object forgets it (its word `+4` becomes none).
-pub fn f26e370(cx: &mut AiCx<'_>, object: u32) {
+pub fn dynamic_firing_set_handle_deleted_object(cx: &mut AiCx<'_>, object: u32) {
     let sets: Vec<Handle> = cx.ai.firing_sets.iter().map(|(h, _)| h).collect();
     for h in sets {
         let Some(set) = cx.ai.firing_sets.get_mut(h) else { continue };

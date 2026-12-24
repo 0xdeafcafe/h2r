@@ -187,7 +187,7 @@ fn walk_areas(w: &mut World) -> Vec<(u32, u32)> {
     w.probe.calls.clear();
     w.put16(COUNT, 4);
     let (actor, squad) = (w.actor, w.squad.raw());
-    assert!(with_cx!(*w, cx, f261ec0(&mut cx, actor, squad, LIST, COUNT, 4, QUERY).await));
+    assert!(with_cx!(*w, cx, squad_get_available_firing_positions(&mut cx, actor, squad, LIST, COUNT, 4, QUERY).await));
     w.placed()
 }
 
@@ -239,7 +239,7 @@ fn member(w: &mut World, pair: u32, flag: u8) -> (bool, Vec<u32>) {
     w.probe.calls.clear();
     w.probe.answer = 0xffff;
     let actor = w.actor;
-    let found = with_cx!(*w, cx, f262590(&mut cx, actor, pair, flag).await);
+    let found = with_cx!(*w, cx, firing_position_valid(&mut cx, actor, pair, flag).await);
     (found, w.probe.calls.iter().map(|(a, _)| *a).collect())
 }
 

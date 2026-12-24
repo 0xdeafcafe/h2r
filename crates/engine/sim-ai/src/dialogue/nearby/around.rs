@@ -81,7 +81,7 @@ impl NearbyActors {
             self.index = i32::from(clump.index());
             let record = l2::clump(cx.ai, clump.raw());
             let (team, centre) = (record.team(), record.centre());
-            let apart = x::game::f1df560(cx, team, self.team).await;
+            let apart = x::game::game_team_is_enemy(cx, team, self.team).await;
             let on_side = match self.side {
                 Side::Friends => !apart,
                 Side::Enemies => apart,

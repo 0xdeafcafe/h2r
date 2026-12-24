@@ -12,7 +12,7 @@ use crate::nav::Nav;
 use crate::store::Ai;
 use crate::tags::AiTags;
 use crate::x::{Host, HostFuture, Stores};
-use crate::{Limits, path::build2::f2715a0};
+use crate::{Limits, path::build2::path_state_find};
 
 const BSP: u32 = 0x0461_0000;
 const ELEMENT: u32 = 0x0461_1000;
@@ -143,7 +143,7 @@ fn the_record_at_a_sector_is_probed_from_its_low_nine_bits() {
         p.put16(B + HASH + 2 * slot, i as u16);
     }
     let found = run!(p, Limits::RETAIL, cx, {
-        [0x41, 0x241, 0x1ff, 0xfff, 0x11ff, 0x441, 0x7].map(|key| f272700(&mut cx, B, key))
+        [0x41, 0x241, 0x1ff, 0xfff, 0x11ff, 0x441, 0x7].map(|key| path_node_from_hash_table(&mut cx, B, key))
     });
     assert_eq!(found, [0, 1, 2, 9, 10, 0xffff, 0xffff]);
     assert!(p.calls.is_empty());
@@ -249,7 +249,7 @@ fn a_search_longer_than_a_word_of_cost_finds_its_goal_under_a_wide_limit() {
     let mut retail = Probe::new();
     level(&mut retail, B + 0x10_0000, n, n as f32 * step, 100.0);
     retail.answer = corridor(step, n);
-    assert!(!run!(retail, Limits::RETAIL, cx, f2715a0(&mut cx, B + 0x10_0000).await), "retail refuses the first record");
+    assert!(!run!(retail, Limits::RETAIL, cx, path_state_find(&mut cx, B + 0x10_0000).await), "retail refuses the first record");
     assert!(retail.calls.is_empty());
     assert_eq!(retail.u16(B + 0x10_0000 + 0x70), 0x20, "the retry counter starts");
 
@@ -259,7 +259,7 @@ fn a_search_longer_than_a_word_of_cost_finds_its_goal_under_a_wide_limit() {
     p.answer = corridor(step, n);
     let limits = Limits { path_cost: 1_000_000, ..Limits::RETAIL };
     let (found, count, best, cost) = run!(p, limits, cx, {
-        let found = f2715a0(&mut cx, B).await;
+        let found = path_state_find(&mut cx, B).await;
         let best = index_of_word(super::super::gm::r16(&mut cx, B + 0x90));
         (found, count(&mut cx, B), best, cost(&mut cx, B, best))
     });
@@ -280,7 +280,7 @@ fn a_search_past_retails_records_finds_its_goal_under_a_wide_limit() {
     let mut retail = Probe::new();
     level(&mut retail, B + 0x10_0000, n, n as f32, 0.5);
     retail.answer = corridor(1.0, n);
-    let retail_found = run!(retail, Limits::RETAIL, cx, f2715a0(&mut cx, B + 0x10_0000).await);
+    let retail_found = run!(retail, Limits::RETAIL, cx, path_state_find(&mut cx, B + 0x10_0000).await);
     assert!(!retail_found, "the records run out short of the goal");
     assert_eq!(retail.u16(B + 0x10_0000 + COUNT), 0x400);
 
@@ -289,7 +289,7 @@ fn a_search_past_retails_records_finds_its_goal_under_a_wide_limit() {
     level(&mut p, B, n, n as f32, 0.5);
     p.answer = corridor(1.0, n);
     let (found, count, best, back) = run!(p, wide_limits(0x800), cx, {
-        let found = f2715a0(&mut cx, B).await;
+        let found = path_state_find(&mut cx, B).await;
         let best = index_of_word(super::super::gm::r16(&mut cx, B + 0x90));
         // The goal's record leads back through every sector to the first.
         let mut steps = 0;

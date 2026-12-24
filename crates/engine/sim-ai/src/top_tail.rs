@@ -18,15 +18,15 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x1ca130, "top_tail::f1ca130"),
-    (0x1ca260, "top_tail::f1ca260"),
-    (0x1ca290, "top_tail::f1ca290"),
-    (0x1ca690, "top_tail::f1ca690"),
-    (0x1ca9f0, "top_tail::f1ca9f0"),
+    (0x1ca130, "top_tail::ai_handle_unit_effect"),
+    (0x1ca260, "top_tail::ai_handle_weapon_trade"),
+    (0x1ca290, "top_tail::ai_handle_effect_creation"),
+    (0x1ca690, "top_tail::ai_handle_spatial_effect"),
+    (0x1ca9f0, "top_tail::ai_handle_projectile_impact"),
     (0x1caa10, "top_tail::ai_get_root_vehicle"),
-    (0x1caa40, "top_tail::f1caa40"),
-    (0x1caae0, "top_tail::f1caae0"),
-    (0x1cab80, "top_tail::f1cab80"),
+    (0x1caa40, "top_tail::ai_get_center_of_mass"),
+    (0x1caae0, "top_tail::ai_scratch_allocate"),
+    (0x1cab80, "top_tail::ai_scratch_free"),
     (0x1cabc0, "top_tail::f1cabc0"),
 ];
 
@@ -38,7 +38,7 @@ pub const ENTRIES: &[Entry] = &[];
 /// is stored with the tick; the object, or for a vehicle (type 1) each of its children that is a biped (type 0),
 /// then tells its actor (`1fbac0`, mode 3, flag 1) with the six-word block (value in the low word, weight in the
 /// high, the rest zero).
-pub async fn f1ca130(cx: &mut AiCx<'_>, object: u32, value: i32, weight: i32) {
+pub async fn ai_handle_unit_effect(cx: &mut AiCx<'_>, object: u32, value: i32, weight: i32) {
     if cx.ai.globals.enabled() == 0 || object == NONE || weight <= 0 {
         return;
     }
@@ -61,7 +61,7 @@ pub async fn f1ca130(cx: &mut AiCx<'_>, object: u32, value: i32, weight: i32) {
     match cx.obj(object).field(foreign::OBJECT_AA) {
         0 => {
             let owner = cx.obj(object).field(foreign::BODY_12C_WORD);
-            x::ai::f1fbac0(cx, Handle::from_raw(owner), Handle::from_raw(object), 3, 1, block).await;
+            x::ai::handle_sound(cx, Handle::from_raw(owner), Handle::from_raw(object), 3, 1, block).await;
         }
         1 => {
             let mut child = cx.obj(object).field(foreign::OBJECT_FIRST_CHILD);
@@ -71,7 +71,7 @@ pub async fn f1ca130(cx: &mut AiCx<'_>, object: u32, value: i32, weight: i32) {
                     (c.field(foreign::OBJECT_AA), c.field(foreign::BODY_12C_WORD))
                 };
                 if kind == 0 {
-                    x::ai::f1fbac0(cx, Handle::from_raw(owner), Handle::from_raw(child), 3, 1, block).await;
+                    x::ai::handle_sound(cx, Handle::from_raw(owner), Handle::from_raw(child), 3, 1, block).await;
                 }
                 // The call can change the list: the handle is resolved again (rule 7).
                 child = cx.obj(child).field(foreign::OBJECT_NEXT_SIBLING);
@@ -83,27 +83,27 @@ pub async fn f1ca130(cx: &mut AiCx<'_>, object: u32, value: i32, weight: i32) {
 
 /// `1ca260` (`edx` a word, stack 0 to 2 three words, `ret 0xc`): with the AI on, the unit-side notice `1e18f0`
 /// with `ecx` the first stack word, `edx` the second, and the register word and the third as its stack words.
-pub async fn f1ca260(cx: &mut AiCx<'_>, edx: u32, first: u32, second: u32, third: u32) {
+pub async fn ai_handle_weapon_trade(cx: &mut AiCx<'_>, edx: u32, first: u32, second: u32, third: u32) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
-    x::ai::f1e18f0(cx, first, second, [edx, third]).await;
+    x::ai::actor_handle_weapon_trade(cx, first, second, [edx, third]).await;
 }
 
 /// `1ca290` (`esi` a character tag, stack 0 to 5 six words, `ret 0x18`): with the AI on and the character's first
 /// general flag (`1e4990`) set, the swarm table's `290250` with the character and the six words.
-pub async fn f1ca290(cx: &mut AiCx<'_>, character: u32, words: [u32; 6]) {
+pub async fn ai_handle_effect_creation(cx: &mut AiCx<'_>, character: u32, words: [u32; 6]) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
-    // `test byte [eax], 1` on a null `1e4990` reads the low page, which is zero: `f1e4990` answers 0.
-    if crate::actors::f1e4990(cx, character) & 1 == 0 {
+    // `test byte [eax], 1` on a null `1e4990` reads the low page, which is zero: `character_definition_general_properties_get` answers 0.
+    if crate::actors::character_definition_general_properties_get(cx, character) & 1 == 0 {
         return;
     }
     let mut stack = [0u32; 7];
     stack[0] = character;
     stack[1..].copy_from_slice(&words);
-    x::ai::f290250(cx, stack).await;
+    x::ai::swarm_spawner_new(cx, stack).await;
 }
 
 /// The rules of the noise ring `1ca690` keeps in the AI globals (`+0x3c`, `+0x3e` and 32 entries of `0x18`
@@ -154,7 +154,7 @@ fn put_f32(e: &mut [u8; NOISE_ENTRY], at: usize, v: f32) {
 
 /// `1ca690` (stdcall: an object, a pointer to a position, a kind word, a weight word; `ret 0x14`): an object made a
 /// noise at `position`. See [`f1ca690_with`]; the rules are retail's.
-pub async fn f1ca690(cx: &mut AiCx<'_>, object: u32, position: [f32; 3], kind: i16, weight: i16) {
+pub async fn ai_handle_spatial_effect(cx: &mut AiCx<'_>, object: u32, position: [f32; 3], kind: i16, weight: i16) {
     f1ca690_with(cx, &NoiseRules::RETAIL, object, position, kind, weight).await;
 }
 
@@ -178,10 +178,10 @@ pub async fn f1ca690_with(cx: &mut AiCx<'_>, rules: &NoiseRules, object: u32, po
     if weight <= 0 {
         return;
     }
-    let recent = x::game::f1469f0(cx, rules.recent_seconds);
+    let recent = x::game::game_seconds_to_ticks_round(cx, rules.recent_seconds);
     let told_after = now.wrapping_sub(recent);
-    let again_after = now.wrapping_sub(x::game::f1469f0(cx, rules.recent_seconds));
-    let forget_before = again_after.wrapping_sub(x::game::f1469f0(cx, rules.hold_seconds));
+    let again_after = now.wrapping_sub(x::game::game_seconds_to_ticks_round(cx, rules.recent_seconds));
+    let forget_before = again_after.wrapping_sub(x::game::game_seconds_to_ticks_round(cx, rules.hold_seconds));
     let next = |slot: i16| (slot + 1) % rules.capacity;
 
     let mut ring = cx.ai.globals.noise_ring();
@@ -262,17 +262,17 @@ pub async fn f1ca690_with(cx: &mut AiCx<'_>, rules: &NoiseRules, object: u32, po
     if tell {
         let e = entry_at(&ring, slot);
         let words: [u32; 6] = std::array::from_fn(|i| u32::from_le_bytes([e[4 * i], e[4 * i + 1], e[4 * i + 2], e[4 * i + 3]]));
-        x::ai::f1fbac0(cx, Handle::from_raw(NONE), Handle::from_raw(object), 3, 1, words).await;
+        x::ai::handle_sound(cx, Handle::from_raw(NONE), Handle::from_raw(object), 3, 1, words).await;
     }
 }
 
 /// `1ca9f0` (stdcall: two words; `ret 8`): with the AI on, `200240` with the first in `eax` and the second on the
 /// stack.
-pub async fn f1ca9f0(cx: &mut AiCx<'_>, first: u32, second: u32) {
+pub async fn ai_handle_projectile_impact(cx: &mut AiCx<'_>, first: u32, second: u32) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
-    x::ai::f200240(cx, first, second).await;
+    x::ai::actor_handle_projectile_impact(cx, first, second).await;
 }
 
 /// `1caa10` (`esi` an object): the vehicle the object rides as a whole: its root ([`crate::l2::object_get_root_object`])
@@ -285,18 +285,18 @@ pub fn ai_get_root_vehicle(cx: &AiCx, object: u32) -> u32 {
 /// `1caa40` (`eax` an object, `esi` a pointer to three floats, written): where the object is noticed: for a type 0,
 /// 1 or 12 object its marker's position (`b8d30`), else, when it has no parent and a word at `+0xb4`, its position
 /// in its frame (`b9ef0`), otherwise its own `+0x30`.
-pub async fn f1caa40(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
+pub async fn ai_get_center_of_mass(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
     let (kind, parent, b4) = {
         let o = cx.obj(object);
         (o.field(foreign::OBJECT_AA), o.field(foreign::OBJECT_14), o.field(foreign::OBJECT_B4))
     };
     let mask = 1u32 << (kind & 31);
     if mask & 3 != 0 || mask & 0x1000 != 0 {
-        let (result, _) = x::obj::fb8d30(cx, object, 0x0400_00bd).await;
+        let (result, _) = x::obj::internal_object_get_markers_by_string_id(cx, object, 0x0400_00bd).await;
         return [f32::from_bits(result[24]), f32::from_bits(result[25]), f32::from_bits(result[26])];
     }
     if parent == NONE && b4 != NONE {
-        return x::obj::fb9ef0(cx, object).await;
+        return x::obj::object_get_center_of_mass(cx, object).await;
     }
     cx.obj(object).field(foreign::OBJECT_POSITION_30)
 }
@@ -334,7 +334,7 @@ pub struct ScratchPool {
 
 /// `1caae0` (no arguments): a scratch buffer's base, zero when both are in use. The first call lays the pool out
 /// from the guest's arena (`[0x510c44]`).
-pub async fn f1caae0(cx: &mut AiCx<'_>) -> u32 {
+pub async fn ai_scratch_allocate(cx: &mut AiCx<'_>) -> u32 {
     f1caae0_with(cx, &ScratchLimits::RETAIL).await
 }
 
@@ -364,7 +364,7 @@ pub async fn f1caae0_with(cx: &mut AiCx<'_>, limits: &ScratchLimits) -> u32 {
 }
 
 /// `1cab80` (`edx` a buffer's base): the buffer is free again. When none is in use the pool is torn down.
-pub async fn f1cab80(cx: &mut AiCx<'_>, base: u32) {
+pub async fn ai_scratch_free(cx: &mut AiCx<'_>, base: u32) {
     let mut in_use = 0;
     for b in &mut cx.ai.scratch.buffers {
         if b.used {

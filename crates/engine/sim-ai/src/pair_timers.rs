@@ -19,11 +19,11 @@ use crate::limits::Limits;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x1df640, "pair_timers::f1df640"),
-    (0x1df6c0, "pair_timers::f1df6c0"),
-    (0x1df770, "pair_timers::f1df770"),
-    (0x1df820, "pair_timers::f1df820"),
-    (0x1df950, "pair_timers::f1df950"),
+    (0x1df640, "pair_timers::game_team_is_traitor"),
+    (0x1df6c0, "pair_timers::game_allegiance_create"),
+    (0x1df770, "pair_timers::game_allegiance_remove"),
+    (0x1df820, "pair_timers::game_allegiance_incident"),
+    (0x1df950, "pair_timers::game_allegiance_provoke"),
 ];
 
 /// The campaign: the only engine mode the timers run in.
@@ -72,7 +72,7 @@ fn find_flagged(state: &State, a: i16, b: i16) -> Option<usize> {
 /// `1df640` (`cx` a team, `dx` another): whether the pair is at war: its bit is set in the first matrix
 /// (`+0xa4`) and clear in the second (`+0xc4`). A team of none, the same team twice, a mode other than 1 or a team
 /// outside 0 to 15 is not.
-pub fn f1df640(state: &State, mode: u32, a: i16, b: i16) -> bool {
+pub fn game_team_is_traitor(state: &State, mode: u32, a: i16, b: i16) -> bool {
     if a == -1 || b == -1 || a == b || mode != CAMPAIGN {
         return false;
     }
@@ -89,7 +89,7 @@ pub fn f1df640(state: &State, mode: u32, a: i16, b: i16) -> bool {
 /// so the pair's bits are set. `limits.pair_timers` is how many timers the table holds (retail 8, `cmp bp, 8` at
 /// `1df70b`); a pair that does not fit is not added. Only in mode 1. The fire's notice comes back.
 #[allow(clippy::too_many_arguments)]
-pub fn f1df6c0(state: &mut State, mode: u32, limits: &Limits, a: i16, b: i16, ba: u8, ab: u8, target: i16, period: u16) -> Option<AiNotice> {
+pub fn game_allegiance_create(state: &mut State, mode: u32, limits: &Limits, a: i16, b: i16, ba: u8, ab: u8, target: i16, period: u16) -> Option<AiNotice> {
     let limit = limits.pair_timers;
     if mode != CAMPAIGN {
         return None;
@@ -120,7 +120,7 @@ pub fn f1df6c0(state: &mut State, mode: u32, limits: &Limits, a: i16, b: i16, ba
 /// `1df770` (`bx` a team, stack 0 another, `ret 4`): takes the pair's timer out of the table: it fires with value 1
 /// forced (`1df9c0`), and the last timer moves into its place. Whether there was one (`al`), and the fire's notice.
 /// Only in mode 1.
-pub fn f1df770(state: &mut State, mode: u32, a: i16, b: i16) -> (bool, Option<AiNotice>) {
+pub fn game_allegiance_remove(state: &mut State, mode: u32, a: i16, b: i16) -> (bool, Option<AiNotice>) {
     if mode != CAMPAIGN {
         return (false, None);
     }
@@ -141,7 +141,7 @@ pub fn f1df770(state: &mut State, mode: u32, a: i16, b: i16) -> (bool, Option<Ai
 /// target (none never reaches it) the timer fires with value 1 (`1df9c0`) and the AI is noticed again with the same pair,
 /// 1 and 0. Whether it did (`al`), and the notices in call order. `rate` is `[T+2]` and `now` `[T+8]` of the game time.
 /// The first flagged timer out of its grace is the one raised. Only in mode 1.
-pub fn f1df820(state: &mut State, mode: u32, now: u32, rate: i16, a: i16, b: i16, kind: i16) -> (bool, Vec<AiNotice>) {
+pub fn game_allegiance_incident(state: &mut State, mode: u32, now: u32, rate: i16, a: i16, b: i16, kind: i16) -> (bool, Vec<AiNotice>) {
     if mode != CAMPAIGN {
         return (false, Vec::new());
     }
@@ -186,7 +186,7 @@ pub fn f1df820(state: &mut State, mode: u32, now: u32, rate: i16, a: i16, b: i16
 
 /// `1df950` (`di` a team, `bx` another): the first timer of the pair flagged for the way round, when its repeats are above
 /// zero and its period is not none, starts its ticks left over from the period. Only in mode 1.
-pub fn f1df950(state: &mut State, mode: u32, a: i16, b: i16) {
+pub fn game_allegiance_provoke(state: &mut State, mode: u32, a: i16, b: i16) {
     if mode != CAMPAIGN {
         return;
     }

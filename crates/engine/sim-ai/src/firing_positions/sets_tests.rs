@@ -141,10 +141,10 @@ fn a_set_is_found_by_its_object_and_kind() {
     });
     let third = w.set(|b| wr32(b, 4, OBJECT));
     with_cx!(w, cx, {
-        assert_eq!(sets::f26db50(&cx, OBJECT, 0), third);
-        assert_eq!(sets::f26db50(&cx, OBJECT, 1), second);
-        assert_eq!(sets::f26db50(&cx, 7, 0), first);
-        assert_eq!(sets::f26db50(&cx, 8, 0), NONE);
+        assert_eq!(sets::dynamic_firing_set_find(&cx, OBJECT, 0), third);
+        assert_eq!(sets::dynamic_firing_set_find(&cx, OBJECT, 1), second);
+        assert_eq!(sets::dynamic_firing_set_find(&cx, 7, 0), first);
+        assert_eq!(sets::dynamic_firing_set_find(&cx, 8, 0), NONE);
     });
 }
 
@@ -154,7 +154,7 @@ fn the_sets_of_an_object_forget_it() {
     let a = w.set(|b| wr32(b, 4, OBJECT));
     let b = w.set(|b| wr32(b, 4, 3));
     let c = w.set(|b| wr32(b, 4, OBJECT));
-    with_cx!(w, cx, sets::f26e370(&mut cx, OBJECT));
+    with_cx!(w, cx, sets::dynamic_firing_set_handle_deleted_object(&mut cx, OBJECT));
     assert_eq!([a, b, c].map(|s| rd32(w.bytes(s), 4)), [NONE, 3, NONE]);
 }
 
@@ -168,12 +168,12 @@ fn a_position_is_found_by_its_reference() {
     });
     let reference = |index: u16| u32::from(index) | (set & 0xffff) << 16;
     with_cx!(w, cx, {
-        let found = sets::f26e030(&cx, reference(3)).expect("position 3 is in the mask");
+        let found = sets::dynamic_firing_position_ref_get_definition(&cx, reference(3)).expect("position 3 is in the mask");
         assert_eq!((found.len(), rd32(found, 0x14)), (0x20, 0xdead));
-        assert!(sets::f26e030(&cx, reference(2)).is_none(), "bit 2 is clear");
-        assert!(sets::f26e030(&cx, reference(4)).is_none(), "4 is not under the count");
-        assert!(sets::f26e030(&cx, reference(0xffff)).is_none(), "a negative index");
-        assert!(sets::f26e030(&cx, reference(3) | 0x8000_0000).is_some(), "the top bit of the slot is dropped");
+        assert!(sets::dynamic_firing_position_ref_get_definition(&cx, reference(2)).is_none(), "bit 2 is clear");
+        assert!(sets::dynamic_firing_position_ref_get_definition(&cx, reference(4)).is_none(), "4 is not under the count");
+        assert!(sets::dynamic_firing_position_ref_get_definition(&cx, reference(0xffff)).is_none(), "a negative index");
+        assert!(sets::dynamic_firing_position_ref_get_definition(&cx, reference(3) | 0x8000_0000).is_some(), "the top bit of the slot is dropped");
     });
 }
 
@@ -182,9 +182,9 @@ fn an_index_out_of_range_takes_nothing_and_a_position_the_set_has_is_taken_alrea
     let mut w = World::new();
     let set = w.set(|b| wr32(b, 0x40, 1 << 3));
     with_cx!(w, cx, {
-        assert!(!sets::f26d9c0(&mut cx, set, -1, 0, 0, 0, 0).await);
-        assert!(!sets::f26d9c0(&mut cx, set, 32, 0, 0, 0, 0).await);
-        assert!(sets::f26d9c0(&mut cx, set, 3, 0, 0, 0, 0).await);
+        assert!(!sets::dynamic_firing_point_initialize(&mut cx, set, -1, 0, 0, 0, 0).await);
+        assert!(!sets::dynamic_firing_point_initialize(&mut cx, set, 32, 0, 0, 0, 0).await);
+        assert!(sets::dynamic_firing_point_initialize(&mut cx, set, 3, 0, 0, 0, 0).await);
     });
     assert!(w.probe.calls.is_empty(), "no call leaves the AI before the place is asked for");
     assert_eq!(rd32(w.bytes(set), 0x40), 1 << 3);
@@ -203,7 +203,7 @@ fn a_position_with_no_leaf_is_refused_with_the_set_untouched() {
     w.probe.mem.insert(0x4e0340, 0x10);
     in_the_world(&mut w, 0x5000);
     w.answer(0x14a280, Ret::eax(NONE));
-    let taken = with_cx!(w, cx, sets::f26d9c0(&mut cx, set, 5, 0x5000, 1, 0, 0).await);
+    let taken = with_cx!(w, cx, sets::dynamic_firing_point_initialize(&mut cx, set, 5, 0x5000, 1, 0, 0).await);
     assert!(!taken);
     assert_eq!(w.addresses(), [0x14a280]);
     assert_eq!(rd32(w.bytes(set), 0x40), 0);
@@ -220,7 +220,7 @@ fn a_position_with_a_leaf_but_no_cluster_keeps_the_cluster_word_and_is_refused()
     w.probe.mem.insert(0x80 + 17, 0xff);
     in_the_world(&mut w, 0x5000);
     w.answer(0x14a280, Ret::eax(2));
-    let taken = with_cx!(w, cx, sets::f26d9c0(&mut cx, set, 5, 0x5000, 1, 0, 0).await);
+    let taken = with_cx!(w, cx, sets::dynamic_firing_point_initialize(&mut cx, set, 5, 0x5000, 1, 0, 0).await);
     assert!(!taken);
     assert_eq!(rd16(w.bytes(set), 0x44 + 5 * 0x20 + 0x12), 0xffff);
     assert_eq!(rd32(w.bytes(set), 0x40), 0);
@@ -239,7 +239,7 @@ fn a_position_in_a_cluster_is_taken_with_its_flags_and_use() {
         }
     }
     w.answer(0x14a280, Ret::eax(3));
-    let taken = with_cx!(w, cx, sets::f26d9c0(&mut cx, set, 5, 0x5000, 2, 0xabcd, 0).await);
+    let taken = with_cx!(w, cx, sets::dynamic_firing_point_initialize(&mut cx, set, 5, 0x5000, 2, 0xabcd, 0).await);
     assert!(taken);
     let b = w.bytes(set);
     let at = 0x44 + 5 * 0x20;
@@ -260,11 +260,11 @@ fn the_last_holder_frees_the_set() {
     let a = w.actor();
     let set = w.set(|b| wr16(b, 0xa, 2));
     w.ai.actors.get_mut(a).expect("live").set_o3f4(set);
-    with_cx!(w, cx, sets::f26dc20(&mut cx, a).await);
+    with_cx!(w, cx, sets::dynamic_firing_set_discard(&mut cx, a).await);
     assert_eq!(w.ai.actors.get(a).expect("live").o3f4(), NONE);
     assert_eq!(rd16(w.bytes(set), 0xa), 1, "one holder left, the set stays");
     w.ai.actors.get_mut(a).expect("live").set_o3f4(set);
-    with_cx!(w, cx, sets::f26dc20(&mut cx, a).await);
+    with_cx!(w, cx, sets::dynamic_firing_set_discard(&mut cx, a).await);
     assert_eq!(w.ai.actors.get(a).expect("live").o3f4(), NONE);
     assert!(w.ai.firing_sets.handle_at(set as u16).is_none(), "the last holder let go: the set is freed");
 }
@@ -278,8 +278,8 @@ fn a_set_answers_from_its_cache_while_the_tick_is_not_past_it() {
     });
     let no = w.set(|b| wr32(b, 0x3c, 100));
     with_cx!(w, cx, {
-        assert!(sets::f26dc90(&mut cx, yes).await);
-        assert!(!sets::f26dc90(&mut cx, no).await);
+        assert!(sets::firing_set_update(&mut cx, yes).await);
+        assert!(!sets::firing_set_update(&mut cx, no).await);
     });
     assert!(w.probe.calls.is_empty());
 }
@@ -292,7 +292,7 @@ fn a_set_with_no_object_fails_and_keeps_the_tick() {
         wr32(b, 4, NONE);
         wr32(b, 0x3c, 99);
     });
-    assert!(!with_cx!(w, cx, sets::f26dc90(&mut cx, set).await));
+    assert!(!with_cx!(w, cx, sets::firing_set_update(&mut cx, set).await));
     assert_eq!((w.bytes(set)[0x38], rd32(w.bytes(set), 0x3c)), (0, 100));
 }
 
@@ -309,7 +309,7 @@ fn a_set_whose_object_has_no_place_fails() {
         wr32(b, 4, object);
         wr16(b, 2, 0);
     });
-    assert!(!with_cx!(w, cx, sets::f26dc90(&mut cx, set).await));
+    assert!(!with_cx!(w, cx, sets::firing_set_update(&mut cx, set).await));
     assert_eq!(w.addresses(), [0xb9fc0]);
     assert_eq!((w.bytes(set)[0x38], rd32(w.bytes(set), 0x3c)), (0, 100));
 }
@@ -318,7 +318,7 @@ fn a_set_whose_object_has_no_place_fails() {
 fn an_actor_with_no_position_is_left_alone() {
     let mut w = World::new();
     let a = w.actor();
-    with_cx!(w, cx, sets::f26dde0(&mut cx, a).await);
+    with_cx!(w, cx, sets::actor_dynamic_firing_positions_update(&mut cx, a).await);
     assert!(w.probe.calls.is_empty());
     assert_eq!(w.ai.actors.get(a).expect("live").o3f8(), NONE);
 }
@@ -333,7 +333,7 @@ fn an_actor_with_a_target_lets_its_position_go() {
         actor.set_o26c(7);
         actor.set_o3fc(9);
     }
-    with_cx!(w, cx, sets::f26dde0(&mut cx, a).await);
+    with_cx!(w, cx, sets::actor_dynamic_firing_positions_update(&mut cx, a).await);
     let actor = w.ai.actors.get(a).expect("live");
     assert_eq!((actor.o3f8(), actor.o3fc()), (NONE, 0));
 }
@@ -342,7 +342,7 @@ fn an_actor_with_a_target_lets_its_position_go() {
 fn no_object_is_never_near() {
     let mut w = World::new();
     let a = w.actor();
-    assert!(!with_cx!(w, cx, sets::f26df40(&mut cx, a, NONE, true).await));
+    assert!(!with_cx!(w, cx, sets::support_object_accessible(&mut cx, a, NONE, true).await));
     assert!(w.probe.calls.is_empty());
 }
 
@@ -352,7 +352,7 @@ fn the_markers_of_three_names_are_asked_for_in_turn_and_their_kinds_written() {
     w.answer(0xb8d30, Ret::eax(1));
     w.answer(0xb8d30, Ret::eax(2));
     w.answer(0xb8d30, Ret::eax(1));
-    let found = with_cx!(w, cx, sets::f26e090(&mut cx, 0xaa, 0x1000, 0x2000, 6).await);
+    let found = with_cx!(w, cx, sets::object_get_dynamic_cover_points(&mut cx, 0xaa, 0x1000, 0x2000, 6).await);
     assert_eq!(found, 4);
     let calls: Vec<_> = w.probe.calls.iter().map(|(addr, a)| (*addr, a.stack(1), a.stack(2), a.regs[3])).collect();
     assert_eq!(
@@ -367,7 +367,7 @@ fn the_markers_of_three_names_are_asked_for_in_turn_and_their_kinds_written() {
 fn markers_stop_when_the_room_is_used() {
     let mut w = World::new();
     w.answer(0xb8d30, Ret::eax(2));
-    let found = with_cx!(w, cx, sets::f26e090(&mut cx, 0xaa, 0x1000, 0, 2).await);
+    let found = with_cx!(w, cx, sets::object_get_dynamic_cover_points(&mut cx, 0xaa, 0x1000, 0, 2).await);
     assert_eq!(found, 2);
     assert_eq!(w.probe.calls.len(), 1, "no room for the second and third names");
 }
@@ -377,14 +377,14 @@ fn a_view_is_refused_by_a_set_of_another_kind_or_a_view_with_no_heading() {
     let mut w = World::new();
     let other = w.set(|_| {});
     let one = w.set(|b| wr16(b, 2, 1));
-    assert!(!with_cx!(w, cx, sets::f26e180(&mut cx, other, 0x3000, 1, 0, 0x4000, 0x5000).await));
-    assert!(!with_cx!(w, cx, sets::f26e180(&mut cx, one, 0x3000, 1, 0, 0x4000, 0x5000).await));
+    assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, other, 0x3000, 1, 0, 0x4000, 0x5000).await));
+    assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 1, 0, 0x4000, 0x5000).await));
     assert!(w.probe.calls.is_empty());
     // A heading, but a mode that is none of 1 to 3.
     for (i, byte) in 1.0f32.to_le_bytes().into_iter().enumerate() {
         w.probe.mem.insert(0x3000 + 0x48 + i as u32, byte);
     }
-    assert!(!with_cx!(w, cx, sets::f26e180(&mut cx, one, 0x3000, 4, 0, 0x4000, 0x5000).await));
+    assert!(!with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 4, 0, 0x4000, 0x5000).await));
     assert!(w.probe.calls.is_empty());
 }
 
@@ -404,7 +404,7 @@ fn a_view_that_reaches_gives_its_point() {
         }
     }
     w.answer(0x26d290, Ret::al(true));
-    assert!(with_cx!(w, cx, sets::f26e180(&mut cx, one, 0x3000, 3, 0x6000, 0x4000, 0x5000).await));
+    assert!(with_cx!(w, cx, sets::dynamic_firing_position_find_test_point(&mut cx, one, 0x3000, 3, 0x6000, 0x4000, 0x5000).await));
     assert_eq!(w.addresses(), [0x26d290]);
     assert_eq!(rd16(&[w.probe.mem[&0x400c], w.probe.mem[&0x400d]], 0), 0xffff, "the record's word +0xc is the sector");
     let point: Vec<f32> = (0..3)

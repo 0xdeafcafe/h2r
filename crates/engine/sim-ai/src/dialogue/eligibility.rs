@@ -174,7 +174,7 @@ impl Speaker {
         if a.o223() != 0 {
             return true;
         }
-        let occupied = a.o225() != 0 || crate::behaviour::table::f1a6fe0(cx, actor, QUIET_BEHAVIOUR) != 0xffff;
+        let occupied = a.o225() != 0 || crate::behaviour::table::actor_executing_layer(cx, actor, QUIET_BEHAVIOUR) != 0xffff;
         occupied && priority < URGENT
     }
 
@@ -192,7 +192,7 @@ impl Speaker {
     /// command script, when it runs one, allows speech. A speaker with no actor passes.
     fn conditions_hold(&self, cx: &AiCx, conditions: u32) -> Gate {
         let Some(actor) = self.actor else { return Gate::Pass };
-        let state = crate::behaviour::table::f1a7ad0(cx, actor);
+        let state = crate::behaviour::table::behavior_build_condition_flags(cx, actor);
         if conditions & state != state {
             return Gate::Reject;
         }
@@ -213,7 +213,7 @@ impl Speaker {
         if object == NONE {
             return false;
         }
-        let r = crate::perception::f25d770(cx, actor, object).await;
+        let r = crate::perception::prop_ref_get_acknowledged_by_object_index(cx, actor, object).await;
         r != NONE && (1..=2).contains(&l2::prop_ref(cx.ai, r).o24())
     }
 
@@ -226,7 +226,7 @@ impl Speaker {
     /// `20dbb8..20dc67`: the speaker's team stands with the player's (`1df560`), or its actor is
     /// in a clump of more than one.
     async fn with_allies(&self, cx: &mut AiCx<'_>) -> bool {
-        if !crate::x::game::f1df560(cx, self.team(cx), PLAYER_TEAM).await {
+        if !crate::x::game::game_team_is_enemy(cx, self.team(cx), PLAYER_TEAM).await {
             return true;
         }
         let Some(actor) = self.actor else { return false };
@@ -239,7 +239,7 @@ impl Speaker {
     /// `[actor + 0x3d8]` with the actor's address 0 when there is none, so with no actor it
     /// compares with the guest's word at [`NO_ACTOR_FLOAT`].
     fn short_of(&self, cx: &mut AiCx<'_>, index: i16) -> bool {
-        let needed = crate::top::f1c9e50(cx, index);
+        let needed = crate::top::ai_danger_level(cx, index);
         let held = match self.actor {
             Some(actor) => cx.actor(actor).o3d8(),
             None => f32::from_bits(cx.mem_u32(NO_ACTOR_FLOAT)),
@@ -328,7 +328,7 @@ async fn flag_gates(cx: &mut AiCx<'_>, at: u32, speaker: &Speaker, event: &Event
     }
     if flags.has(PatternFlags::ALLY_UNLESS_PLAYER_CAUSE)
         && !Event::is_player(cx, event.cause_unit)
-        && crate::x::game::f1df560(cx, speaker.team(cx), PLAYER_TEAM).await
+        && crate::x::game::game_team_is_enemy(cx, speaker.team(cx), PLAYER_TEAM).await
     {
         return Gate::Refuse;
     }
@@ -347,7 +347,7 @@ async fn flag_gates(cx: &mut AiCx<'_>, at: u32, speaker: &Speaker, event: &Event
 /// `20dde6..20de16`: the actor runs one of [`SEARCH_BEHAVIOURS`] (`1a6fe0`); no actor does not.
 fn searching(cx: &AiCx, speaker: &Speaker) -> bool {
     let Some(actor) = speaker.actor else { return false };
-    SEARCH_BEHAVIOURS.iter().any(|&b| crate::behaviour::table::f1a6fe0(cx, actor, b) != 0xffff)
+    SEARCH_BEHAVIOURS.iter().any(|&b| crate::behaviour::table::actor_executing_layer(cx, actor, b) != 0xffff)
 }
 
 /// `20de24..20de68`: the actor's squad (`+0x30`) has a scenario entry (`203330`) whose flags set
@@ -378,7 +378,7 @@ async fn player_cause_suits(cx: &mut AiCx<'_>, speaker: &Speaker, cause_unit: u3
     if team == PLAYER_TEAM {
         return true;
     }
-    if crate::x::game::f1df560(cx, team, PLAYER_TEAM).await {
+    if crate::x::game::game_team_is_enemy(cx, team, PLAYER_TEAM).await {
         return false;
     }
     let representation = cx.player(player).state();
@@ -487,7 +487,7 @@ async fn vocalize(cx: &mut AiCx<'_>, cause: u32, vocalizations: u32, at: u32, un
     let priority = cx.mem_i16(element.wrapping_add(vocalization::PRIORITY));
     let now = cx.tick.tick as i32;
     // `20f040` (`dialogue_team_get`): the side of the speaker's team, its word zero extended.
-    let side = u32::from(crate::x::game::f20f040(cx, u32::from(speaker.team(cx) as u16)).await);
+    let side = u32::from(crate::x::game::dialogue_team_get(cx, u32::from(speaker.team(cx) as u16)).await);
     let mut vocalization = index as u16;
 
     if speaker.busy(cx, priority) || speaker.silenced(cx) || speaker.hushed(cx) {

@@ -105,7 +105,7 @@ for both places an actor's areas are walked:
 
 | Path | Candidates (`0x00261ec0`) | Held position (`0x00262590`) |
 |---|---|---|
-| Native AI row | `props::third` walk, from `0x002605d0` through `0x00261d20` | `props::third::f262590` |
+| Native AI row | `props::third` walk, from `0x002605d0` through `0x00261d20` | `props::third::firing_position_valid` |
 | Guest callers | hook `AI_ORDER_AREAS`, reached from `0x001bcfd0` through `0x00261d20` | hook `AI_ORDER_CONTAINS`, reached from `0x001b1f70` |
 
 The guest hooks are the `ai-order-areas` feature

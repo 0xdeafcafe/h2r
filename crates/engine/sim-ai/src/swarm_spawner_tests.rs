@@ -14,7 +14,7 @@ use crate::limits::Limits;
 use crate::nav::Nav;
 use crate::records::Swarm;
 use crate::store::Ai;
-use crate::swarms::{f290250, f290b90};
+use crate::swarms::{swarm_spawner_new, swarm_spawners_handle_deleted_object};
 use crate::tags::AiTags;
 use crate::x::{Host, HostFuture, Stores};
 
@@ -108,7 +108,7 @@ const WORDS: [u32; 7] = [0x1000, 30, 0xe1e5_0003, 2, 0x11, 0x22, 0x0070_0000];
 fn a_free_spawner_past_the_fifth_spawns_with_its_index() {
     let mut w = World::wide();
     w.ai.swarm_spawners[6].set_count(0);
-    assert_eq!(with_cx!(w, cx, f290250(&mut cx, WORDS).await), SPAWNED);
+    assert_eq!(with_cx!(w, cx, swarm_spawner_new(&mut cx, WORDS).await), SPAWNED);
     let mut want = WORDS.to_vec();
     want.push(6);
     assert_eq!(w.probe.calls, vec![(0x2902b0, want)]);
@@ -117,11 +117,11 @@ fn a_free_spawner_past_the_fifth_spawns_with_its_index() {
 #[test]
 fn every_spawner_busy_answers_the_spawner_count() {
     let mut w = World::wide();
-    assert_eq!(with_cx!(w, cx, f290250(&mut cx, WORDS).await), 8);
+    assert_eq!(with_cx!(w, cx, swarm_spawner_new(&mut cx, WORDS).await), 8);
     assert!(w.probe.calls.is_empty());
     // A negative count is free, as retail's signed compare has it.
     w.ai.swarm_spawners[7].set_count(0xffff);
-    assert_eq!(with_cx!(w, cx, f290250(&mut cx, WORDS).await), SPAWNED);
+    assert_eq!(with_cx!(w, cx, swarm_spawner_new(&mut cx, WORDS).await), SPAWNED);
     assert_eq!(w.probe.calls[0].1[7], 7);
 }
 
@@ -136,7 +136,7 @@ fn a_spawner_past_the_fifth_lets_go_of_the_object() {
     s.set_swarm(sw.raw());
     s.set_count(3);
     w.ai.swarm_spawners[5].set_first(0xe1e5_000a);
-    with_cx!(w, cx, f290b90(&mut cx, OBJECT));
+    with_cx!(w, cx, swarm_spawners_handle_deleted_object(&mut cx, OBJECT));
     let s = &w.ai.swarm_spawners[7];
     assert_eq!((s.first(), s.swarm(), s.count()), (NONE, NONE, 0));
     assert_eq!(w.ai.swarms.get(sw).expect("live").spawned(), 0);

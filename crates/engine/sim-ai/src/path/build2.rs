@@ -9,13 +9,13 @@
 //!
 //! | Guest | Here | What it does |
 //! |---|---|---|
-//! | `270750` | [`f270750`] | the best record for a key: its cost, the distance to the goal, and the direction to take |
-//! | `271300` | [`f271300`] | the state's reset for a new request |
-//! | `2713c0` | [`f2713c0`] | the goal and its limit |
-//! | `2713f0` | [`f2713f0`] | the first record, from the start's sector |
-//! | `2715a0` | [`f2715a0`] | the search of one request: first record, loop, and the retry counter |
-//! | `271630` | [`f271630`] | the search loop: the cheapest record, its edges, and the records they make |
-//! | `272700` | [`super::state::f272700`] | the state's record at a sector, from the hash |
+//! | `270750` | [`path_state_estimated_distance`] | the best record for a key: its cost, the distance to the goal, and the direction to take |
+//! | `271300` | [`path_state_new`] | the state's reset for a new request |
+//! | `2713c0` | [`path_state_destination`] | the goal and its limit |
+//! | `2713f0` | [`path_state_begin`] | the first record, from the start's sector |
+//! | `2715a0` | [`path_state_find`] | the search of one request: first record, loop, and the retry counter |
+//! | `271630` | [`path_state_traverse`] | the search loop: the cheapest record, its edges, and the records they make |
+//! | `272700` | [`super::state::path_node_from_hash_table`] | the state's record at a sector, from the hash |
 //!
 //! `2715a0`, `271630` and `270750` are entries that replace the guest's bodies (`replaces_guest`): their lifted
 //! callers (`2715a0`: `1adff0`, `1b3fd0`, `1b99d0`, `1c0b80`, `1c2130`, `1f8a70`; `270750`: `1b3fd0`, `1b99d0`,
@@ -39,13 +39,13 @@ use crate::x::{self, path_build as xb};
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x270750, "path::build2::f270750"),
-    (0x271300, "path::build2::f271300"),
-    (0x2713c0, "path::build2::f2713c0"),
-    (0x2713f0, "path::build2::f2713f0"),
-    (0x2715a0, "path::build2::f2715a0"),
-    (0x271630, "path::build2::f271630"),
-    (0x272700, "path::state::f272700"),
+    (0x270750, "path::build2::path_state_estimated_distance"),
+    (0x271300, "path::build2::path_state_new"),
+    (0x2713c0, "path::build2::path_state_destination"),
+    (0x2713f0, "path::build2::path_state_begin"),
+    (0x2715a0, "path::build2::path_state_find"),
+    (0x271630, "path::build2::path_state_traverse"),
+    (0x272700, "path::state::path_node_from_hash_table"),
 ];
 
 type EntryFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
@@ -53,28 +53,32 @@ type EntryFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> +
 /// Functions of this module called from outside the AI. They read and write the path state and call out to the
 /// guest for the level; none reads the AI's tags.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x2715a0, Sig::new(&[Reg::Eax], 0, RetKind::Al), thunk_2715a0).replaces_guest().reads_no_tags(),
-    Entry::new(0x271630, Sig::new(&[], 1, RetKind::Al), thunk_271630).replaces_guest().reads_no_tags(),
-    Entry::new(0x270750, Sig::new(&[Reg::Eax, Reg::Edx, Reg::Ecx], 3, RetKind::Al), thunk_270750)
+    Entry::new(0x2715a0, Sig::new(&[Reg::Eax], 0, RetKind::Al), thunk_path_state_find).replaces_guest().reads_no_tags(),
+    Entry::new(0x271630, Sig::new(&[], 1, RetKind::Al), thunk_path_state_traverse).replaces_guest().reads_no_tags(),
+    Entry::new(0x270750, Sig::new(&[Reg::Eax, Reg::Edx, Reg::Ecx], 3, RetKind::Al), thunk_path_state_estimated_distance)
         .replaces_guest()
         .reads_no_tags(),
-    Entry::new(0x272700, Sig::new(&[Reg::Edx, Reg::Esi], 0, RetKind::Eax), thunk_272700).replaces_guest().reads_no_tags(),
+    Entry::new(0x272700, Sig::new(&[Reg::Edx, Reg::Esi], 0, RetKind::Eax), thunk_path_node_from_hash_table).replaces_guest().reads_no_tags(),
 ];
 
-fn thunk_2715a0<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
-    Box::pin(async move { Ret::al(f2715a0(cx, a.eax()).await) })
+/// `2715a0`.
+fn thunk_path_state_find<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::al(path_state_find(cx, a.eax()).await) })
 }
 
-fn thunk_271630<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
-    Box::pin(async move { Ret::al(f271630(cx, a.stack(0)).await) })
+/// `271630`.
+fn thunk_path_state_traverse<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::al(path_state_traverse(cx, a.stack(0)).await) })
 }
 
-fn thunk_270750<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
-    Box::pin(async move { Ret::al(f270750(cx, a.eax(), a.edx(), a.ecx(), a.stack(0), a.stack(1), a.stack(2)).await) })
+/// `270750`.
+fn thunk_path_state_estimated_distance<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::al(path_state_estimated_distance(cx, a.eax(), a.edx(), a.ecx(), a.stack(0), a.stack(1), a.stack(2)).await) })
 }
 
-fn thunk_272700<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
-    Box::pin(async move { Ret::eax(u32::from(st::f272700(cx, a.edx(), a.esi()))) })
+/// `272700`.
+fn thunk_path_node_from_hash_table<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::eax(u32::from(st::path_node_from_hash_table(cx, a.edx(), a.esi()))) })
 }
 
 /// `[0x44aed4]`: the largest `f32`, the cost of nothing.
@@ -100,8 +104,8 @@ async fn distance(cx: &mut AiCx<'_>, x: &mut Fx, a: [u32; 4], b: [u32; 4]) {
         let (dx, dz, dy) = (q[0] - p[0], q[2] - p[2], q[1] - p[1]);
         (dx * dx + dz * dz) + dy * dy
     } else {
-        let p = x::game::f210850(cx, a).await;
-        let q = x::game::f210850(cx, b).await;
+        let p = x::game::ai_point_get_position(cx, a).await;
+        let q = x::game::ai_point_get_position(cx, b).await;
         let (dz, dy, dx) = (q[2] - p[2], q[1] - p[1], q[0] - p[0]);
         (dz * dz + dy * dy) + dx * dx
     };
@@ -123,7 +127,7 @@ fn vec3_of(p: [u32; 4]) -> [f32; 3] {
 /// the end while the costs along it (the records' `+0x28`) stay under `0.8`, and `out_dir` is the unit vector from the
 /// state's start (`+0x14`) to the point it stops at (`p` when it walked to the first, else the point of the record
 /// before the one it stopped at).
-pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32, out_near: u32, out_dir: u32) -> bool {
+pub async fn path_state_estimated_distance(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32, out_near: u32, out_dir: u32) -> bool {
     let index = st::find(cx, b, key);
     if index == NONE {
         if out_near != 0 {
@@ -145,9 +149,9 @@ pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32,
     let near = if r8(cx, b + 0x28) != 0 {
         let pa = st::point_of(cx, b, index);
         let pb = point_at(cx, p);
-        let from = x::game::f210850(cx, pa).await;
-        let to = x::game::f210850(cx, pb).await;
-        let q = xb::f272740(cx, from, to, b + 0x2c).await;
+        let from = x::game::ai_point_get_position(cx, pa).await;
+        let to = x::game::ai_point_get_position(cx, pb).await;
+        let q = xb::closest_point_to_attractor(cx, from, to, b + 0x2c).await;
         let c = rv3(cx, b + 0x2c);
         let mut x = Fx::new();
         x.fld(q[0]);
@@ -217,7 +221,7 @@ pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32,
         None => p,
         Some(r) => st::stage(cx, b, r, 0) + 0x18,
     };
-    xb::f210be0(cx, out_dir, b + 0x14, target).await;
+    xb::ai_vector_from_points3d(cx, out_dir, b + 0x14, target).await;
     let mut v = rv3(cx, out_dir);
     x::math::f30bf0(cx, &mut v);
     for (i, c) in v.into_iter().enumerate() {
@@ -233,7 +237,7 @@ pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32,
 /// bsp's (`[[0x4e0348] + 0xc8]`, none when it holds no element); the request is copied to `+0`; the cache goes
 /// to `+0x50`; `+0xac` is cleared; the movement words are copied to `+0x140b8`, or that block (28 bytes) cleared;
 /// and `+0x14188` is cleared.
-pub fn f271300(cx: &mut AiCx<'_>, b: u32, constraint: u32, movement: u32, request: u32, cache: u32) {
+pub fn path_state_new(cx: &mut AiCx<'_>, b: u32, constraint: u32, movement: u32, request: u32, cache: u32) {
     w8(cx, b + 0x54, 0);
     w16(cx, b + 0x90, 0xffff);
     w16(cx, b + 0xae, 0);
@@ -262,7 +266,7 @@ pub fn f271300(cx: &mut AiCx<'_>, b: u32, constraint: u32, movement: u32, reques
 
 /// `2713c0` (`eax` a pointer to the goal's four words, `ecx` the path state `b`, stack 0 a word, `xmm0` a float; `ret 4`):
 /// the state has a goal (`+0x54`): its point is copied to `+0x58`, the word goes to `+0x68` and the float to `+0x6c`.
-pub fn f2713c0(cx: &mut AiCx<'_>, goal: u32, b: u32, word: u32, limit: f32) {
+pub fn path_state_destination(cx: &mut AiCx<'_>, goal: u32, b: u32, word: u32, limit: f32) {
     w8(cx, b + 0x54, 1);
     copy(cx, b + 0x58, goal, 16);
     w32(cx, b + 0x68, word);
@@ -277,7 +281,7 @@ pub fn f2713c0(cx: &mut AiCx<'_>, goal: u32, b: u32, word: u32, limit: f32) {
 /// `+0x3c`, the sector's flags (bit 12 at `+0xc`, any of `0x3c0` at `+0xd`), and `+0x10` and `+0x14` -1. With a goal it is
 /// also the state's best (`+0x90`, with the start's point at `+0x9c` and the distance at `+0x94` and `+0x98`). It is put
 /// in the sector's bucket (`+0x120b6`, by the sector's low nine bits) and on the open list (`271fd0`).
-pub async fn f2713f0(cx: &mut AiCx<'_>, b: u32) -> bool {
+pub async fn path_state_begin(cx: &mut AiCx<'_>, b: u32) -> bool {
     let element = r32(cx, b + 0x8c);
     if element == 0 {
         return false;
@@ -346,14 +350,14 @@ pub async fn f2713f0(cx: &mut AiCx<'_>, b: u32) -> bool {
 /// sector hash (`+0x120b6`, 4096 words at retail's limits) is none, and the best (`+0x90`) is none with `+0x94` and `+0x98` the largest float.
 /// With a first record (`2713f0`) the loop runs (`271630`) and a request it answers is the state's answer. Otherwise
 /// the retry counter (`+0x70`) is 0x20 when it was 0 and counts up from there, back to 0 after 0x20; the answer is false.
-pub async fn f2715a0(cx: &mut AiCx<'_>, b: u32) -> bool {
+pub async fn path_state_find(cx: &mut AiCx<'_>, b: u32) -> bool {
     st::set_count(cx, b, 0);
     st::set_open_count(cx, b, 1);
     st::hash_clear(cx, b);
     w16(cx, b + 0x90, 0xffff);
     wf(cx, b + 0x94, FLT_MAX);
     wf(cx, b + 0x98, FLT_MAX);
-    let answered = f2713f0(cx, b).await && f271630(cx, b).await;
+    let answered = path_state_begin(cx, b).await && path_state_traverse(cx, b).await;
     let made = st::count(cx, b);
     crate::stats::note_state_search(made);
     if answered {
@@ -406,7 +410,7 @@ const ONE: f32 = 1.0;
 /// improved when its cost is lower and it is still open; and it is put on the open list or moved up it. A record
 /// that is nearer the goal than the best is the state's best. The answer is true when there is no goal, else when the
 /// limit (`+0x6c`) is not under the best.
-pub async fn f271630(cx: &mut AiCx<'_>, b: u32) -> bool {
+pub async fn path_state_traverse(cx: &mut AiCx<'_>, b: u32) -> bool {
     let c = {
         let least = rf(cx, b);
         if LEAST_CLEARANCE > least { LEAST_CLEARANCE } else { least }
@@ -445,7 +449,7 @@ pub async fn f271630(cx: &mut AiCx<'_>, b: u32) -> bool {
         let net = r32(cx, b + 0x8c);
         // `272020` reads the record through its address: the guest's record, or a wide record lent to the block.
         let rec = st::stage(cx, b, r_idx, 0);
-        let edges = xb::f272020(cx, net, rec, b).await;
+        let edges = xb::build_path_links_for_sector(cx, net, rec, b).await;
         for e in &edges {
             expand(cx, b, &Step { c, d, goal, r_idx }, e).await;
         }
@@ -539,7 +543,7 @@ async fn expand(cx: &mut AiCx<'_>, b: u32, s: &Step, e: &[u32; 12]) {
     let (mut extra, held) = if r8(cx, b + 0x28) != 0 {
         // `272810` reads the record's point through its address.
         let from_at = st::stage(cx, b, r, 0) + 0x18;
-        let (f, away) = xb::f272810(cx, from_at, b, m4).await;
+        let (f, away) = xb::path_attractor_weight(cx, from_at, b, m4).await;
         let limit = st::rf_of(cx, b, r, 0x2c);
         ((f + ONE) * step, if limit > away { away } else { limit })
     } else {
@@ -802,7 +806,7 @@ mod tests {
         for i in 0..4 {
             p.put32(OUT + 4 * i, 0x70 + i);
         }
-        run!(p, cx, f2713c0(&mut cx, OUT, STATE, 0x99, 12.5));
+        run!(p, cx, path_state_destination(&mut cx, OUT, STATE, 0x99, 12.5));
         assert_eq!(p.mem[&(STATE + 0x54)], 1);
         assert_eq!([p.u32(STATE + 0x58), p.u32(STATE + 0x5c), p.u32(STATE + 0x60), p.u32(STATE + 0x64)], [0x70, 0x71, 0x72, 0x73]);
         assert_eq!(p.u32(STATE + 0x68), 0x99);
@@ -820,7 +824,7 @@ mod tests {
         for i in 0..20 {
             p.put32(OUT + 4 * i, 0x1000 + i);
         }
-        run!(p, cx, f271300(&mut cx, STATE, 0, 0, OUT, 0x5555));
+        run!(p, cx, path_state_new(&mut cx, STATE, 0, 0, OUT, 0x5555));
         assert_eq!(p.u16(STATE + 0x70), 0);
         assert_eq!(p.u16(STATE + 0x72), 0);
         assert_eq!(p.u32(STATE + 0x140b8), 0);
@@ -841,7 +845,7 @@ mod tests {
             p.put32(OUT + 4 * i, 0x2000 + i);
             p.put32(OUT + 0x100 + 4 * i, 0x3000 + i);
         }
-        run!(p, cx, f271300(&mut cx, STATE, OUT, OUT + 0x100, OUT + 0x200, 0));
+        run!(p, cx, path_state_new(&mut cx, STATE, OUT, OUT + 0x100, OUT + 0x200, 0));
         assert_eq!(p.u32(STATE + 0x70 + 24), 0x2006);
         assert_eq!(p.u32(STATE + 0x140b8 + 24), 0x3006);
         assert_eq!(p.u32(STATE + 0x8c), ELEMENT);
@@ -852,15 +856,15 @@ mod tests {
         let mut p = Probe::new();
         p.state();
         p.put32(STATE + 0x8c, 0);
-        assert!(!run!(p, cx, f2713f0(&mut cx, STATE).await));
+        assert!(!run!(p, cx, path_state_begin(&mut cx, STATE).await));
         p.put32(STATE + 0x8c, ELEMENT);
         p.put32(STATE + 0x24, 1);
-        assert!(!run!(p, cx, f2713f0(&mut cx, STATE).await));
+        assert!(!run!(p, cx, path_state_begin(&mut cx, STATE).await));
         p.put32(STATE + 0x24, u32::MAX);
-        assert!(!run!(p, cx, f2713f0(&mut cx, STATE).await));
+        assert!(!run!(p, cx, path_state_begin(&mut cx, STATE).await));
         p.put32(STATE + 0x24, 0);
         p.putf(STATE + 0x1c, -1000.0);
-        assert!(!run!(p, cx, f2713f0(&mut cx, STATE).await));
+        assert!(!run!(p, cx, path_state_begin(&mut cx, STATE).await));
         assert!(p.calls.is_empty());
     }
 
@@ -870,7 +874,7 @@ mod tests {
         p.state();
         p.level(1, 0x1000 | 0x40);
         p.put16(STATE + 0x90, 0xffff);
-        assert!(run!(p, cx, f2713f0(&mut cx, STATE).await));
+        assert!(run!(p, cx, path_state_begin(&mut cx, STATE).await));
         let r = STATE + 0xb0;
         assert_eq!(p.u16(STATE + 0xae), 1);
         assert_eq!(p.u16(r + 2), 0xffff);
@@ -901,7 +905,7 @@ mod tests {
         for (before, after) in [(0u16, 0x20u16), (5, 6), (0x1f, 0x20), (0x20, 0), (0x21, 0)] {
             p.put16(STATE + 0x70, before);
             p.put16(STATE + 0xae, 9);
-            assert!(!run!(p, cx, f2715a0(&mut cx, STATE).await));
+            assert!(!run!(p, cx, path_state_find(&mut cx, STATE).await));
             assert_eq!(p.u16(STATE + 0x70), after);
         }
         assert_eq!(p.u16(STATE + 0xae), 0);
@@ -925,7 +929,7 @@ mod tests {
         p.put32(STATE + 0xb0 + 8, 0x41);
         p.put16(STATE + 0x110b0, 2);
         p.put16(STATE + 0x110b6, 0);
-        assert!(run!(p, cx, f271630(&mut cx, STATE).await));
+        assert!(run!(p, cx, path_state_traverse(&mut cx, STATE).await));
         assert_eq!(p.u16(STATE + 0x90), 0);
         assert_eq!(p.f32(STATE + 0x94), 0.0);
         assert_eq!(p.u32(STATE + 0x9c + 12), 0x53);
@@ -941,9 +945,9 @@ mod tests {
         p.put(STATE + 0x54, &[1]);
         p.putf(STATE + 0x6c, 1.0);
         p.putf(STATE + 0x94, 3.0);
-        assert!(!run!(p, cx, f271630(&mut cx, STATE).await));
+        assert!(!run!(p, cx, path_state_traverse(&mut cx, STATE).await));
         p.putf(STATE + 0x6c, 3.0);
-        assert!(run!(p, cx, f271630(&mut cx, STATE).await));
+        assert!(run!(p, cx, path_state_traverse(&mut cx, STATE).await));
     }
 
     #[test]
@@ -982,7 +986,7 @@ mod tests {
             }
             Ret::none()
         });
-        assert!(run!(p, cx, f271630(&mut cx, STATE).await));
+        assert!(run!(p, cx, path_state_traverse(&mut cx, STATE).await));
         // The new record: the edge's middle, 2 units from the record, 20 tenths.
         let n = STATE + 0xb0 + 0x44;
         assert_eq!(p.u16(STATE + 0xae), 2);
@@ -1024,7 +1028,7 @@ mod tests {
             }
             Ret::none()
         });
-        assert!(run!(p, cx, f271630(&mut cx, STATE).await));
+        assert!(run!(p, cx, path_state_traverse(&mut cx, STATE).await));
         assert_eq!(p.u16(STATE + 0xae), 0);
     }
 
@@ -1034,7 +1038,7 @@ mod tests {
         p.state();
         let (near, dir) = (OUT + 0x10, OUT + 0x20);
         p.put32(dir, 0xdead_beef);
-        let ok = run!(p, cx, f270750(&mut cx, OUT + 0x40, 0x41, STATE, OUT, near, dir).await);
+        let ok = run!(p, cx, path_state_estimated_distance(&mut cx, OUT + 0x40, 0x41, STATE, OUT, near, dir).await);
         assert!(!ok);
         assert_eq!(p.f32(OUT), f32::MAX);
         assert_eq!(p.f32(near), f32::MAX);
@@ -1054,7 +1058,7 @@ mod tests {
         // Record 0 is the state's at sector 0x41: its slot is the sector's low nine bits times 8.
         p.put32(r + 8, 0x41);
         p.put16(STATE + 0x120b6 + 2 * (0x41 << 3), 0);
-        let ok = run!(p, cx, f270750(&mut cx, OUT + 0x40, 0x41, STATE, OUT, 0, 0).await);
+        let ok = run!(p, cx, path_state_estimated_distance(&mut cx, OUT + 0x40, 0x41, STATE, OUT, 0, 0).await);
         assert!(ok);
         assert_eq!(p.f32(OUT), 3.5);
         assert!(p.calls.is_empty(), "the record is found by the port");

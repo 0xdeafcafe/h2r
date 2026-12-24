@@ -13,33 +13,33 @@
 
 use sim_world::Handle;
 
-use crate::actor_helpers::{f1e3b00, f1e4a10, f1e4a50, f1e1e50};
-use crate::actors::{f1e5280, held_weapon_of_actor};
+use crate::actor_helpers::{actor_estimate_position, character_definition_vitality_properties_get, character_definition_movement_properties_get, actor_attacking_target};
+use crate::actors::{character_weapon_properties_get, held_weapon_of_actor};
 use crate::cx::AiCx;
 use crate::entry::Port;
 use crate::fp;
 use crate::l2::{self, NONE, rd8, rd16, rd32, rdf, wr_vec, wr8, wr16, wr32, wrf};
 use crate::order_areas;
 use crate::perception::{f25d690, f25d740};
-use crate::top_tail::{f1caae0, f1cab80};
+use crate::top_tail::{ai_scratch_allocate, ai_scratch_free};
 use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x261280, "props::third::f261280"),
-    (0x2613d0, "props::third::f2613d0"),
-    (0x261510, "props::third::f261510"),
-    (0x261d20, "props::third::f261d20"),
-    (0x261ec0, "props::third::f261ec0"),
-    (0x262180, "props::third::f262180"),
-    (0x2623a0, "props::third::f2623a0"),
-    (0x2624d0, "props::third::f2624d0"),
-    (0x262590, "props::third::f262590"),
-    (0x262640, "props::third::f262640"),
-    (0x2626b0, "props::third::f2626b0"),
-    (0x262800, "props::third::f262800"),
-    (0x262890, "props::third::f262890"),
-    (0x2628f0, "props::third::f2628f0"),
+    (0x261280, "props::third::actor_active_select_firing_position"),
+    (0x2613d0, "props::third::actor_firing_position_force_evaluation"),
+    (0x261510, "props::third::actor_set_up_evaluation_context"),
+    (0x261d20, "props::third::actor_get_available_firing_positions"),
+    (0x261ec0, "props::third::squad_get_available_firing_positions"),
+    (0x262180, "props::third::area_get_available_firing_positions"),
+    (0x2623a0, "props::third::consider_firing_position"),
+    (0x2624d0, "props::third::new_firing_position"),
+    (0x262590, "props::third::firing_position_valid"),
+    (0x262640, "props::third::area_valid_firing_positions"),
+    (0x2626b0, "props::third::actor_change_firing_position"),
+    (0x262800, "props::third::actor_discard_firing_position"),
+    (0x262890, "props::third::actor_firing_position_discarded"),
+    (0x2628f0, "props::third::actor_set_current_firing_position"),
 ];
 
 /// Functions of this module called from outside the AI: none until the hooks lane marks them.
@@ -179,7 +179,7 @@ fn distance(x: &fp::X87, a: [f32; 3], b: [f32; 3]) -> fp::St {
 /// `262640` (`cx` a block, `dx` an element, stack 0 a word pair; `ret 4`): whether the element of the block is the
 /// one the pair names: the pair's high word is the block (and has bit 15 clear, which is a firing set's dynamic
 /// position), and its low word lies in `[w, w + n)` of the element's words at `+0x38` and `+0x3a`.
-pub fn f262640(cx: &mut AiCx, block: i16, element: i16, pair: u32) -> bool {
+pub fn area_valid_firing_positions(cx: &mut AiCx, block: i16, element: i16, pair: u32) -> bool {
     let high = (pair >> 16) as u16;
     if high & 0x8000 != 0 || block == -1 || element == -1 || block as u16 != high {
         return false;
@@ -202,7 +202,7 @@ pub fn f262640(cx: &mut AiCx, block: i16, element: i16, pair: u32) -> bool {
 /// its four recent ones (the records at `+0x400`, six bytes each: a flag byte and the key at `+2`). A key that is
 /// there already clears its flag when `flag` is zero; a new one takes the next slot, round the four (`+0x3fe`).
 /// Nothing for a key of none.
-pub fn f262800(cx: &mut AiCx, actor: Handle, flag: u8, key: u32) {
+pub fn actor_discard_firing_position(cx: &mut AiCx, actor: Handle, flag: u8, key: u32) {
     if key == NONE {
         return;
     }
@@ -229,7 +229,7 @@ pub fn f262800(cx: &mut AiCx, actor: Handle, flag: u8, key: u32) {
 
 /// `262890` (`eax` an actor, stack 0 a position key; `ret 4`): whether the key is one of the actor's four recent
 /// positions (`+0x402`, six bytes apart). A key of none is not.
-pub fn f262890(cx: &mut AiCx, actor: Handle, key: u32) -> bool {
+pub fn actor_firing_position_discarded(cx: &mut AiCx, actor: Handle, key: u32) -> bool {
     if key == NONE {
         return false;
     }
@@ -269,20 +269,20 @@ fn entry_bytes(b: &mut [u8], record: u32, key: u32, point: [f32; 3]) {
 /// `2624d0` made on bytes: the position's record (`262b40`) and its world place (`210850`), none for a key with no
 /// position. `b` is the entry's bytes, at least `0x5e` long.
 async fn init_entry(cx: &mut AiCx<'_>, b: &mut [u8], key: u32) -> bool {
-    let record = x::ai::f262b40(cx, key).await;
+    let record = x::ai::firing_position_ref_get_definition(cx, key).await;
     if record == 0 {
         return false;
     }
     let words = gbytes(cx, record, 16);
     let point = [rd32(&words, 0), rd32(&words, 4), rd32(&words, 8), rd32(&words, 12)];
-    let place = x::game::f210850(cx, point).await;
+    let place = x::game::ai_point_get_position(cx, point).await;
     entry_bytes(b, record, key, place);
     true
 }
 
 /// `2624d0` (`edi` an entry of `0x78` bytes, written; stack 0 a position key; `ret 4`): the entry is made for the
 /// position: `false` when the key has none (`262b40`), the entry untouched.
-pub async fn f2624d0(cx: &mut AiCx<'_>, entry: u32, key: u32) -> bool {
+pub async fn new_firing_position(cx: &mut AiCx<'_>, entry: u32, key: u32) -> bool {
     let mut b = gbytes(cx, entry, 0x5e);
     if !init_entry(cx, &mut b, key).await {
         return false;
@@ -298,11 +298,11 @@ pub async fn f2624d0(cx: &mut AiCx<'_>, entry: u32, key: u32) -> bool {
 /// clear. A `bl` of no is the answer. When the sight cache says another actor holds the position (`262a30`), that
 /// actor must be on the same team as this one, at least 1.0 from the origin by its position (`+0x238`), and the
 /// position's world place must not be farther from this actor than twice its distance from the holder.
-pub async fn f2623a0(cx: &mut AiCx<'_>, query: u32, actor: Handle, position: u32) -> bool {
+pub async fn consider_firing_position(cx: &mut AiCx<'_>, query: u32, actor: Handle, position: u32) -> bool {
     if query == 0 {
         return true;
     }
-    let record = x::ai::f262b40(cx, position).await;
+    let record = x::ai::firing_position_ref_get_definition(cx, position).await;
     if record == 0 {
         return false;
     }
@@ -323,7 +323,7 @@ pub async fn f2623a0(cx: &mut AiCx<'_>, query: u32, actor: Handle, position: u32
     if !wanted {
         return false;
     }
-    let holder = x::ai::f262a30(cx, position).await;
+    let holder = x::ai::firing_position_get_owner(cx, position).await;
     if holder == actor.raw() || holder == NONE {
         return true;
     }
@@ -333,7 +333,7 @@ pub async fn f2623a0(cx: &mut AiCx<'_>, query: u32, actor: Handle, position: u32
     }
     let words = gbytes(cx, record, 16);
     let point = [rd32(&words, 0), rd32(&words, 4), rd32(&words, 8), rd32(&words, 12)];
-    let place = x::game::f210850(cx, point).await;
+    let place = x::game::ai_point_get_position(cx, point).await;
     let x87 = fp::x87();
     let from_holder = distance(&x87, place, avec(cx, other, 0x238));
     let stored = f32::from_bits(x87.store32(from_holder));
@@ -371,7 +371,7 @@ fn task_areas(cx: &mut AiCx, actor: Handle, squad: u32, scenario: u32) -> Option
     })
 }
 
-/// `262180` made on a [`Count`] (see [`f262180`]).
+/// `262180` made on a [`Count`] (see [`area_get_available_firing_positions`]).
 #[allow(clippy::too_many_arguments)]
 async fn place(
     cx: &mut AiCx<'_>,
@@ -432,9 +432,9 @@ async fn place(
                     break;
                 }
                 let key = (block as u32 & 0xffff) << 16 | (i & 0xffff);
-                if f2623a0(cx, query, actor, key).await {
+                if consider_firing_position(cx, query, actor, key).await {
                     let entry = list.wrapping_add((i32::from(count.get(cx)) * ENTRY_BYTES as i32) as u32);
-                    if f2624d0(cx, entry, key).await {
+                    if new_firing_position(cx, entry, key).await {
                         match kind {
                             1 => s8(cx, entry.wrapping_add(0x5b), 1),
                             2 => s8(cx, entry.wrapping_add(0x5a), 1),
@@ -454,7 +454,7 @@ async fn place(
             }
         }
         if query != 0 && g8(cx, query.wrapping_add(0x56)) != 0 {
-            x::ai::f29db90(cx, query.wrapping_add(0x6a0), element as u32, block as u32).await;
+            x::ai::flight_evaluation_cache_add_area(cx, query.wrapping_add(0x6a0), element as u32, block as u32).await;
         }
     }
     count.get(cx)
@@ -469,7 +469,7 @@ async fn place(
 /// element's flag bit 0) or the query's flags rule out (bit 1). With a query that has `+0x56` set, the block's element
 /// is also told to the query (`29db90`). The count word after (`ax`).
 #[allow(clippy::too_many_arguments)]
-pub async fn f262180(
+pub async fn area_get_available_firing_positions(
     cx: &mut AiCx<'_>,
     actor: Handle,
     block: i32,
@@ -483,7 +483,7 @@ pub async fn f262180(
     place(cx, actor, block, element, list, &mut Count::Guest(count), max, query, kind).await
 }
 
-/// `261ec0` made on a [`Count`] (see [`f261ec0`]).
+/// `261ec0` made on a [`Count`] (see [`squad_get_available_firing_positions`]).
 async fn walk(
     cx: &mut AiCx<'_>,
     actor: Handle,
@@ -615,7 +615,7 @@ async fn walk(
 /// squad's blocks of kinds the mask picks (a target (`+0x3f2`) or not, and the query's `+0x69c`), and the mask goes to
 /// the query (`+0x69e`). A marked order with a list for the actor's task walks that list's blocks instead
 /// ([`task_areas`]).
-pub async fn f261ec0(
+pub async fn squad_get_available_firing_positions(
     cx: &mut AiCx<'_>,
     actor: Handle,
     squad: u32,
@@ -633,7 +633,7 @@ pub async fn f261ec0(
 /// scenario squad that wants its own positions (flag `0x10`, or `0x20` with a link) and holds none itself, and
 /// the walk found some. The word of the key for a dynamic position is `set | 0x8000` and its index; the entry's
 /// word `+0x5c` is the set's word of that index (`+0x444`) when the set is of kind 1.
-pub async fn f261d20(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, query: u32) -> i16 {
+pub async fn actor_get_available_firing_positions(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, query: u32) -> i16 {
     let mut count = Count::Local(0);
     let squad = a32(cx, actor, 0x30);
     if squad != NONE {
@@ -673,9 +673,9 @@ pub async fn f261d20(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, quer
             break;
         }
         let key = ((set & 0xffff) | 0x8000) << 16 | u32::from(i as u16);
-        if f2623a0(cx, query, actor, key).await {
+        if consider_firing_position(cx, query, actor, key).await {
             let entry = list.wrapping_add((i32::from(count.get(cx)) * ENTRY_BYTES as i32) as u32);
-            if f2624d0(cx, entry, key).await {
+            if new_firing_position(cx, entry, key).await {
                 if kind == 1 {
                     let word = rd16(&l2::firing_set(cx.ai, set).bytes, 0x444 + 2 * usize::from(i as u16));
                     s16(cx, entry.wrapping_add(0x5c), word);
@@ -695,7 +695,7 @@ pub async fn f261d20(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, quer
 /// positions the actor's squad (`+0x30`) may take: the squad's walk (`204ec0` with mode 4 for a flag, else 5, `| 2`
 /// with the actor's `+0x3f2`; and whether the actor has a target) over its positions (`205010`), `262640` of each.
 /// A marked order with a list for the actor's task answers from that list ([`task_areas`]).
-pub async fn f262590(cx: &mut AiCx<'_>, actor: Handle, pair: u32, flag: u8) -> bool {
+pub async fn firing_position_valid(cx: &mut AiCx<'_>, actor: Handle, pair: u32, flag: u8) -> bool {
     let squad = a32(cx, actor, 0x30);
     if squad == NONE {
         return false;
@@ -712,17 +712,17 @@ pub async fn f262590(cx: &mut AiCx<'_>, actor: Handle, pair: u32, flag: u8) -> b
         mode |= 2;
     }
     let target = u32::from(a32(cx, actor, 0x26c) != NONE);
-    let it = x::ai::f204ec0(cx, squad as u16, mode, target).await;
-    let (mut ax, mut it) = x::ai::f205010(cx, it).await;
+    let it = x::ai::squad_area_iterator_new(cx, squad as u16, mode, target).await;
+    let (mut ax, mut it) = x::ai::squad_area_iterator_next(cx, it).await;
     let mut found = false;
     while ax != 0xffff {
         let block = (it[1] >> 16) as u16 as i16;
         let element = (it[0] >> 16) as u16 as i16;
-        found = f262640(cx, block, element, pair);
+        found = area_valid_firing_positions(cx, block, element, pair);
         if found {
             break;
         }
-        (ax, it) = x::ai::f205010(cx, it).await;
+        (ax, it) = x::ai::squad_area_iterator_next(cx, it).await;
     }
     found
 }
@@ -739,7 +739,7 @@ pub async fn f262590(cx: &mut AiCx<'_>, actor: Handle, pair: u32, flag: u8) -> b
 /// query's squared distance to it stored (`+0x30`, from the query's `+0x620`) or zero without the query's `+0x618`,
 /// and `260160` decides whether it holds. The word and the byte the caller named are cleared (all ones, zero). The
 /// position kept, none when the entry did not hold.
-pub async fn f261280(
+pub async fn actor_active_select_firing_position(
     cx: &mut AiCx<'_>,
     query: u32,
     actor: Handle,
@@ -750,7 +750,7 @@ pub async fn f261280(
 ) -> u32 {
     let wants = a32(cx, actor, 0x418) != NONE && a8(cx, actor, 0x3f0) != 0;
     s8(cx, query.wrapping_add(0x15), u8::from(!wants));
-    let settled = x::ai::f2605d0(cx, actor, query, candidate, out_word, word, out_byte).await;
+    let settled = x::ai::actor_select_firing_position(cx, actor, query, candidate, out_word, word, out_byte).await;
     if settled != NONE {
         return settled;
     }
@@ -759,7 +759,7 @@ pub async fn f261280(
         return settled;
     }
     let mut kept = held;
-    if candidate != 0 && x::ai::f262b40(cx, held).await != 0 && f2624d0(cx, candidate, held).await {
+    if candidate != 0 && x::ai::firing_position_ref_get_definition(cx, held).await != 0 && new_firing_position(cx, candidate, held).await {
         if g8(cx, query.wrapping_add(0x618)) != 0 {
             let to = gvec(cx, candidate.wrapping_add(0xc));
             let from = gvec(cx, query.wrapping_add(0x620));
@@ -770,7 +770,7 @@ pub async fn f261280(
         } else {
             sf(cx, candidate.wrapping_add(0x30), 0.0);
         }
-        if !x::ai::f260160(cx, candidate, query, actor).await {
+        if !x::ai::firing_position_forced_evaluation(cx, candidate, query, actor).await {
             kept = NONE;
         }
     }
@@ -794,13 +794,13 @@ async fn unit_place(cx: &mut AiCx<'_>, unit: u32, vec: [f32; 3]) -> [f32; 3] {
 /// key with no position, one the query does not accept (`2623a0`) or one with no entry (`2624d0`) is no. The
 /// entry's flags come from the position (`+0xe` bit 5, bit 6 clear, `+0x5a` set) or, for a dynamic position (bit 31
 /// of the key), the set's word of its index in `+0x5c`.
-pub async fn f2613d0(cx: &mut AiCx<'_>, actor: Handle, key: u32, query: u32) -> bool {
-    let record = x::ai::f262b40(cx, key).await;
+pub async fn actor_firing_position_force_evaluation(cx: &mut AiCx<'_>, actor: Handle, key: u32, query: u32) -> bool {
+    let record = x::ai::firing_position_ref_get_definition(cx, key).await;
     if record == 0 {
         return false;
     }
-    f261510(cx, actor, query).await;
-    if !f2623a0(cx, query, actor, key).await {
+    actor_set_up_evaluation_context(cx, actor, query).await;
+    if !consider_firing_position(cx, query, actor, key).await {
         return false;
     }
     let mut entry = vec![0u8; ENTRY_BYTES];
@@ -817,7 +817,7 @@ pub async fn f2613d0(cx: &mut AiCx<'_>, actor: Handle, key: u32, query: u32) -> 
         wr8(&mut entry, 0x58, (flags >> 5 & 1) as u8);
         wr8(&mut entry, 0x59, (!(flags >> 6) & 1) as u8);
     }
-    let scratch = f1caae0(cx).await;
+    let scratch = ai_scratch_allocate(cx).await;
     // The entry, the best's copy, the holder's word and the byte are in the buffer past the path state, as retail's
     // stack holds them.
     let at = super::second::array_of(scratch);
@@ -827,8 +827,8 @@ pub async fn f2613d0(cx: &mut AiCx<'_>, actor: Handle, key: u32, query: u32) -> 
     s32(cx, holder, record);
     s8(cx, flag, 0);
     let settled =
-        x::ai::f260670(cx, actor, query, at, 1, at.wrapping_add(ENTRY_BYTES as u32), holder, scratch, flag).await;
-    f1cab80(cx, scratch).await;
+        x::ai::actor_select_firing_position_internal(cx, actor, query, at, 1, at.wrapping_add(ENTRY_BYTES as u32), holder, scratch, flag).await;
+    ai_scratch_free(cx, scratch).await;
     settled == key
 }
 
@@ -840,7 +840,7 @@ pub async fn f2613d0(cx: &mut AiCx<'_>, actor: Handle, key: u32, query: u32) -> 
 /// character's blocks decide, the held weapon's vector (`+0x5fc`, `+0x600`) and, for kinds 0, 2, 3 and 6 of an actor
 /// in a clump of two or more, up to `0x20` entries of the references (`267840`) and the clump's other actors
 /// (`1e1e50`) at `+0x27c`, `0x1c` bytes each.
-pub async fn f261510(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
+pub async fn actor_set_up_evaluation_context(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
     let radius: f32 = if a16(cx, actor, 0x270) as i16 > 0 {
         80.0
     } else if a8(cx, actor, 0x229) != 0 {
@@ -856,7 +856,7 @@ pub async fn f261510(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
     if at == NONE {
         at = a32(cx, actor, 0x18);
     }
-    let place = x::ai::f1caa40(cx, at).await;
+    let place = x::ai::ai_get_center_of_mass(cx, at).await;
     svec(cx, q.wrapping_add(0x60c), place);
     let kind = g16(cx, q) as i16;
     s8(cx, q.wrapping_add(0x53), u8::from(matches!(kind, 3 | 5 | 8)));
@@ -897,7 +897,7 @@ async fn from_target(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
     let length = x87.sqrt(sum);
     s32(cx, q.wrapping_add(0x61c), x87.store32(length));
     let unit = a32(cx, actor, 0x18);
-    let v = f1e3b00(cx, unit, [1, q.wrapping_add(0x620), 0, 0]).await;
+    let v = actor_estimate_position(cx, unit, [1, q.wrapping_add(0x620), 0, 0]).await;
     svec(cx, q.wrapping_add(0x62c), v);
     gcopy(cx, q.wrapping_add(0x638), q.wrapping_add(0x62c), 12);
 }
@@ -915,7 +915,7 @@ async fn from_reference(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
     }
     let track = f25d740(cx, r);
     let object = rd32(&l2::prop_ref(cx.ai, r).bytes, 0x20);
-    x::ai::f26c2d0(cx, r).await;
+    x::ai::prop_find_pathfinding_location(cx, r).await;
     let o4 = observed(cx, r, 4, 12);
     let o48 = observed(cx, r, 0x48, 16);
     let o44 = rd32(&observed(cx, r, 0x44, 4), 0);
@@ -939,7 +939,7 @@ async fn from_reference(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
             top = parent;
         }
     }
-    let root = x::obj::fbaf80(cx, Handle::from_raw(top)).await;
+    let root = x::obj::object_get_ultimate_parent(cx, Handle::from_raw(top)).await;
     s32(cx, q.wrapping_add(0x648), root);
     let mut placed = false;
     if g16(cx, q) == 2 {
@@ -952,7 +952,7 @@ async fn from_reference(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
         if (1u32 << (body_kind & 31)) & 3 != 0 && free < 1 {
             if let Some((state, point)) = point {
                 if state >= 0 {
-                    let place = x::game::f210850(cx, point).await;
+                    let place = x::game::ai_point_get_position(cx, point).await;
                     let v = unit_place(cx, object, place).await;
                     svec(cx, q.wrapping_add(0x638), v);
                     let table = g32(cx, NODES);
@@ -973,7 +973,7 @@ async fn from_reference(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
         cx.mem_write(q.wrapping_add(0x638), &o10);
     }
     let character = a32(cx, actor, 0x54);
-    let block = f1e4a10(cx, character);
+    let block = character_definition_vitality_properties_get(cx, character);
     let w = if block != 0 { g32(cx, block.wrapping_add(0x64)) } else { 0 };
     s32(cx, q.wrapping_add(0x678), w);
     let state = rd16(&l2::prop_ref(cx.ai, r).bytes, 0x24) as i16;
@@ -1003,7 +1003,7 @@ async fn flags_and_weapon(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
     let mut vector = None;
     if weapon != NONE {
         let definition = l2::body_u32(cx, weapon, 0);
-        if let Some(w) = f1e5280(cx, actor, definition) {
+        if let Some(w) = character_weapon_properties_get(cx, actor, definition) {
             let [x, y, z] = w.v60;
             let squared = x * x + y * y + z * z;
             if squared > f32::from_bits(0x38d1_b717) {
@@ -1035,7 +1035,7 @@ async fn flags_and_weapon(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
     let b56 = g8(cx, q.wrapping_add(0x56));
     s8(cx, q.wrapping_add(0x56), b56 | cover);
     let character = a32(cx, actor, 0x54);
-    let block = f1e4a50(cx, character);
+    let block = character_definition_movement_properties_get(cx, character);
     if block != 0 {
         let flags = g32(cx, block);
         if flags & 0x20 != 0 {
@@ -1098,7 +1098,7 @@ async fn entries(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
             (obs.bytes(cx.ai)[0x5e], rd8(p, 0x23), rd8(p, 0x25))
         };
         if state >= 1 && cold == 0 && visible == 0 && usable != 0 {
-            let (ok, v) = x::ai::f267840(cx, r, actor).await;
+            let (ok, v) = x::ai::actor_perception_friend_prop_is_attacking(cx, r, actor).await;
             if ok {
                 let obs = f25d690(cx, r).bytes(cx.ai)[4..16].to_vec();
                 add_entry(cx, q, 1, &obs, v);
@@ -1118,7 +1118,7 @@ async fn entries(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
         let h = Handle::from_raw(other);
         let next = a32(cx, h, 0x80);
         if h.index() != actor.index() {
-            let (ok, v) = f1e1e50(cx, h).await;
+            let (ok, v) = actor_attacking_target(cx, h).await;
             if ok {
                 let at = cx.actor(h).bytes[0x238..0x244].to_vec();
                 add_entry(cx, q, 0, &at, v.unwrap_or([0.0; 3]));
@@ -1154,7 +1154,7 @@ fn add_entry(cx: &mut AiCx, q: u32, word: u16, position: &[u8], vector: [f32; 3]
 /// live (`16bae0`) lets go of its own, the key is taken (`2628f0`; `+0x3f0` is then "flag 4 is clear", `+0x3f1`
 /// zero), and with flag 5 set the unit is sent to it (`1f46f0`, mode 6 for a position with flag `0x20`, 5 without
 /// `0x40`, else 4, the word if flag 4 is set); a unit that will not go lets the position go.
-pub async fn f2626b0(
+pub async fn actor_change_firing_position(
     cx: &mut AiCx<'_>,
     actor: Handle,
     key: u32,
@@ -1164,41 +1164,41 @@ pub async fn f2626b0(
     flag5: u8,
 ) -> u32 {
     if key == NONE {
-        x::ai::f1f4280(cx, actor).await;
-        f2628f0(cx, actor, NONE).await;
+        x::ai::actor_move_halt(cx, actor).await;
+        actor_set_current_firing_position(cx, actor, NONE).await;
         return a32(cx, actor, 0x418);
     }
     let held = a32(cx, actor, 0x418);
     if held != NONE && held != key {
-        f262800(cx, actor, 1, held);
+        actor_discard_firing_position(cx, actor, 1, held);
     }
     if other != NONE && cx.ai.actors.get(Handle::from_raw(other)).is_some() {
         let o = Handle::from_raw(other);
-        x::ai::f1f4280(cx, o).await;
-        f2628f0(cx, o, NONE).await;
+        x::ai::actor_move_halt(cx, o).await;
+        actor_set_current_firing_position(cx, o, NONE).await;
     }
     if a32(cx, actor, 0x418) != key {
-        f2628f0(cx, actor, key).await;
+        actor_set_current_firing_position(cx, actor, key).await;
         let a = &mut cx.actor_mut(actor).bytes;
         wr8(a, 0x3f0, u8::from(flag4 == 0));
         wr8(a, 0x3f1, 0);
     }
     if flag5 != 0 {
-        let record = x::ai::f262b40(cx, key).await;
+        let record = x::ai::firing_position_ref_get_definition(cx, key).await;
         let mut sent = false;
         if record != 0 {
             let flags = g16(cx, record.wrapping_add(0xe));
             let w = if flag4 != 0 { word } else { 0 };
             sent = if flags & 0x20 != 0 {
-                x::ai::f1f46f0(cx, actor, 6, key, w, 0).await
+                x::ai::actor_move_to_firing_position_internal(cx, actor, 6, key, w, 0).await
             } else if flags & 0x40 == 0 {
-                x::ai::f1f46f0(cx, actor, 5, key, w, 1).await
+                x::ai::actor_move_to_firing_position_internal(cx, actor, 5, key, w, 1).await
             } else {
-                x::ai::f1f46f0(cx, actor, 4, key, w, 0).await
+                x::ai::actor_move_to_firing_position_internal(cx, actor, 4, key, w, 0).await
             };
         }
         if !sent {
-            f2628f0(cx, actor, NONE).await;
+            actor_set_current_firing_position(cx, actor, NONE).await;
         }
     }
     a32(cx, actor, 0x418)
@@ -1208,18 +1208,18 @@ pub async fn f2626b0(
 /// (`+0x418`). What it held is taken out of the sight cache (`13e320`). A position another actor holds (the cache's
 /// data under the key) is taken from it: that actor's `+0x418` is none and the cache's entry is the actor. A free
 /// one is put in (`13e270`).
-pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle, key: u32) {
+pub async fn actor_set_current_firing_position(cx: &mut AiCx<'_>, actor: Handle, key: u32) {
     let old = a32(cx, actor, 0x418);
     if old != NONE {
         let cache = g32(cx, SIGHT_CACHE);
-        x::cache::f13e320(cx, cache, old).await;
+        x::cache::hash_table_remove(cx, cache, old).await;
     }
     if key == NONE {
         wr32(&mut cx.actor_mut(actor).bytes, 0x418, key);
         return;
     }
     let cache = g32(cx, SIGHT_CACHE);
-    let found = x::cache::f13e2d0(cx, cache, key).await;
+    let found = x::cache::hash_table_find_internal(cx, cache, key).await;
     if found != 0 {
         let size = g32(cx, cache.wrapping_add(0x28));
         if size != 4 {
@@ -1229,7 +1229,7 @@ pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle, key: u32) {
         if owner != NONE {
             wr32(&mut cx.actor_mut(Handle::from_raw(owner)).bytes, 0x418, NONE);
             let cache = g32(cx, SIGHT_CACHE);
-            let again = x::cache::f13e2d0(cx, cache, key).await;
+            let again = x::cache::hash_table_find_internal(cx, cache, key).await;
             if again != 0 {
                 cx.mem_write(again.wrapping_add(0xc), &actor.raw().to_le_bytes());
             }
@@ -1238,7 +1238,7 @@ pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle, key: u32) {
         }
     }
     let cache = g32(cx, SIGHT_CACHE);
-    x::cache::f13e270(cx, cache, key, actor.raw()).await;
+    x::cache::hash_table_add(cx, cache, key, actor.raw()).await;
     wr32(&mut cx.actor_mut(actor).bytes, 0x418, key);
 }
 

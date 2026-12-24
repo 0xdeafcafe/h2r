@@ -9,10 +9,10 @@
 //!
 //! | Guest | Here | What it does |
 //! |---|---|---|
-//! | `270930` | [`f270930`] | the request: legs, smoothing, route, the answer block |
-//! | `270d90` | [`f270d90`] | the state's records into legs (waypoints), and the pairs it keeps |
-//! | `26f3f0` | [`f26f3f0`] | one hint's corner geometry: where a leg ends and the next begins |
-//! | `270400` | [`f270400`] | a ray from an actor's frame to the level, when the hint asks the actor |
+//! | `270930` | [`path_state_build_path`] | the request: legs, smoothing, route, the answer block |
+//! | `270d90` | [`build_raw_path`] | the state's records into legs (waypoints), and the pairs it keeps |
+//! | `26f3f0` | [`user_hint_get_maneuver_point`] | one hint's corner geometry: where a leg ends and the next begins |
+//! | `270400` | [`ai_hint_find_root_entry_point`] | a ray from an actor's frame to the level, when the hint asks the actor |
 //!
 //! The state, the pathfinding element and the actor are the guest's data: the island reads and
 //! writes them where they are ([`super::gm`]), as retail does. A buffer retail keeps on its stack (the
@@ -33,7 +33,7 @@ use super::region::{NetData, Region, context_of, request_of};
 use super::route::{Context, Route, RouteLimits, Waypoint, plan};
 use super::smooth::{SmoothLimits, SmoothRequest, Smoothed, World, smooth};
 use crate::cx::AiCx;
-use super::refs::{Located, f210970};
+use super::refs::{Located, ai_distance3d};
 use crate::fp;
 use super::state::{self as st, NONE};
 use crate::x::{self, path as xp};
@@ -110,7 +110,7 @@ pub struct HintCall {
 /// `b`, the point `p2`, the out point `o3`, a second out vector `o2` and the out word `o5`; `al`): with an actor, its
 /// frame for `p1` (`270240`) and, when the caller wants the ray's end (`o3`) or the sector it ends in (`o5`), the cast
 /// along the frame (`26d100`); without, the cast along `p2`. Its one caller, `26f3f0`, passes no `o1` and no `o2`.
-pub async fn f270400(cx: &mut AiCx<'_>, handle: u32, p1: [f32; 3], a: u32, b: u32, p2: [f32; 3], o3: u32, o5: u32) -> bool {
+pub async fn ai_hint_find_root_entry_point(cx: &mut AiCx<'_>, handle: u32, p1: [f32; 3], a: u32, b: u32, p2: [f32; 3], o3: u32, o5: u32) -> bool {
     let up = r32(cx, 0x0046_87b0);
     let origin = if handle != u32::MAX {
         let actor = actor_at(cx, handle);
@@ -139,7 +139,7 @@ pub async fn f270400(cx: &mut AiCx<'_>, handle: u32, p1: [f32; 3], a: u32, b: u3
 /// The hint's kind (`+0`) picks the geometry: 1 and 6 are a point along each of two edges (lines between two vertices
 /// of the hint's), 2 and 5 ask the actor's ray (`270400`), and 2 falls back to a trace (`26c590`) where 5 falls
 /// back to the point itself; the others leave it.
-pub async fn f26f3f0(cx: &mut AiCx<'_>, c: &HintCall) -> Option<HintOut> {
+pub async fn user_hint_get_maneuver_point(cx: &mut AiCx<'_>, c: &HintCall) -> Option<HintOut> {
     let hints = r32(cx, c.net + 0x3c);
     let h = hints.wrapping_add(c.hint.wrapping_mul(20));
     let kind = i32::from(r16(cx, h) as i16) - 1;
@@ -215,7 +215,7 @@ pub async fn f26f3f0(cx: &mut AiCx<'_>, c: &HintCall) -> Option<HintOut> {
             let sector = in_sector(cx);
             let (p8, p6) = (rv3(cx, v8), rv3(cx, v6));
             // The second tag is the tag itself, written before the ray is asked for.
-            if !f270400(cx, c.handle, p8, 0x0500_00cb, 0x0600_00cc, p6, a, c.tag_at).await {
+            if !ai_hint_find_root_entry_point(cx, c.handle, p8, 0x0500_00cb, 0x0600_00cc, p6, a, c.tag_at).await {
                 let world = r32(cx, c.state + 0x8c);
                 let (_, record) = xp::f26c590_at(cx, c.tag, world, v6, u32::MAX, v8, FIFTH, 0).await;
                 for (i, v) in record.point.into_iter().enumerate() {
@@ -232,7 +232,7 @@ pub async fn f26f3f0(cx: &mut AiCx<'_>, c: &HintCall) -> Option<HintOut> {
             let sector = in_sector(cx);
             let out = HintOut { point: p8.map(f32::to_bits), sector, tag: u32::from(r16(cx, h + 4)) };
             let scaled = pa.map(|v| v * MINUS_ONE);
-            if c.handle != u32::MAX && f270400(cx, c.handle, scaled, 0x0500_0534, 0x0500_0049, p8, a, c.tag_at).await {
+            if c.handle != u32::MAX && ai_hint_find_root_entry_point(cx, c.handle, scaled, 0x0500_0534, 0x0500_0049, p8, a, c.tag_at).await {
                 return Some(out);
             }
             for (i, v) in rv3(cx, c.at).into_iter().enumerate() {
@@ -267,7 +267,7 @@ pub struct Legs {
 /// ended at (the answer block's `+4` for the first). A record of kind 1, 2, 5 or 6 asks `26f3f0` for the corner. Then the
 /// legs are walked once more: each leg's edge (a link of the pathfinding element) is projected to put its waypoint at the
 /// point of the edge nearest the actor, and a leg further than 40 units from the actor's start ends the list there.
-pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16, cap: i16, max_pairs: i16) -> Legs {
+pub async fn build_raw_path(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16, cap: i16, max_pairs: i16) -> Legs {
     let first_leg = st::r16_of(cx, b, st::index_of_word(first as u16), 0x3e) as i16;
     let count = (i32::from(first_leg) + 1).min(i32::from(cap)) as i16;
     let slots = cap.max(0) as usize;
@@ -353,7 +353,7 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
                             tag,
                             tag_at: at_next + 8,
                         };
-                        let out = f26f3f0(cx, &call).await;
+                        let out = user_hint_get_maneuver_point(cx, &call).await;
                         st::unstage(cx, b, rec, 0);
                         st::unstage(cx, b, next, 1);
                         if let (Some(out), true) = (out, leg > 0) {
@@ -414,12 +414,12 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
                 } else {
                     let a = match start_sector {
                         0xffff => None,
-                        s => x::path::f2104b0(cx, s as i16, start).await,
+                        s => x::path::ai_reference_frame_transform_point(cx, s as i16, start).await,
                     }
                     .unwrap_or(start);
                     let bb = match sector as u16 {
                         0xffff => None,
-                        s => x::path::f2104b0(cx, s as i16, point).await,
+                        s => x::path::ai_reference_frame_transform_point(cx, s as i16, point).await,
                     }
                     .unwrap_or(point);
                     [bb[0] - a[0], bb[1] - a[1], bb[2] - a[2]]
@@ -452,7 +452,7 @@ fn located(cx: &mut AiCx<'_>, at: u32) -> Located {
 ///
 /// With no state byte (`+0x54`) or no record to start from the block is left as it is. The request's cache (`+0x50`) is a
 /// named gap: a request that has one is planned as if it had none.
-pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
+pub async fn path_state_build_path(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
     let actor = (handle != u32::MAX).then(|| actor_at(cx, handle));
     w8(cx, out, 0);
     copy(cx, out + 0xa8, b + 0x70, 28);
@@ -482,7 +482,7 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
     if first == NONE {
         return done(cx);
     }
-    let legs = f270d90(cx, b, handle, out, st::word_of_index(first) as i16, 0x28, 10).await;
+    let legs = build_raw_path(cx, b, handle, out, st::word_of_index(first) as i16, 0x28, 10).await;
     let segments: Vec<Waypoint> = legs.waypoints.iter().take(legs.count.max(0) as usize).copied().collect();
     let mut reached = legs.complete;
     let mut found = true;
@@ -551,7 +551,7 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
                 let rate = r16(cx, time + 2) as i16;
                 let scaled = f32::from(rate) * FIFTH;
                 let frames = f64::from(scaled).round_ties_even() as i32 as u32;
-                crate::behaviour::table::f1a8220(cx, sim_world::Handle::from_raw(handle), [9, frames, 3, 1, 0x2a, 3]);
+                crate::behaviour::table::behavior_stimulus_register(cx, sim_world::Handle::from_raw(handle), [9, frames, 3, 1, 0x2a, 3]);
             }
         } else {
             w32(cx, out + 0xa0, u32::MAX);
@@ -610,7 +610,7 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
         w32(cx, out + 0x14, tag);
     }
     let (a, b) = (located(cx, out + 4), located(cx, goal));
-    let distance = f210970(cx, a, b).await;
+    let distance = ai_distance3d(cx, a, b).await;
     wf(cx, out + 0x18, distance);
     done(cx)
 }
@@ -721,7 +721,7 @@ mod tests {
                 nav: &nav,
                 host: &mut self.mem,
             };
-            super::super::block_on(f270d90(&mut cx, B, u32::MAX, R, first, cap, max_pairs))
+            super::super::block_on(build_raw_path(&mut cx, B, u32::MAX, R, first, cap, max_pairs))
         }
     }
 

@@ -30,7 +30,7 @@ use std::cmp::Ordering;
 use sim_core::det;
 
 use super::gm::{actor_at, r16, r32, rf, rv3};
-use crate::actor_helpers::f1e4a50;
+use crate::actor_helpers::character_definition_movement_properties_get;
 use crate::cx::AiCx;
 use crate::fp::{self, St, X87};
 use crate::x::obj::{self as xo, Marker};
@@ -408,7 +408,7 @@ pub struct HintPick {
 async fn candidates(cx: &mut AiCx<'_>, handle: u32, unit: u32, family: HintFamily) -> Option<(u32, Vec<HintMarker>)> {
     let actor = actor_at(cx, handle);
     let character = r32(cx, actor + ACTOR_CHARACTER);
-    let block = f1e4a50(cx, character);
+    let block = character_definition_movement_properties_get(cx, character);
     if block == 0 {
         return None;
     }

@@ -598,7 +598,7 @@ pub async fn matches_object_type(cx: &mut AiCx<'_>, kind: u16, object: u32, weig
                 ObjectType::Postcombat => true,
                 // `26bc60`: 1 when the AI's side outnumbers, 2 when it is outnumbered.
                 won_or_lost => {
-                    let balance = crate::clumps::queries::f26bc60(cx, clump).await as u16;
+                    let balance = crate::clumps::queries::clump_calculate_postombat_result(cx, clump).await as u16;
                     balance == if won_or_lost == ObjectType::PostcombatWon { 1 } else { 2 }
                 }
             }
@@ -615,7 +615,7 @@ pub async fn matches_object_type(cx: &mut AiCx<'_>, kind: u16, object: u32, weig
             representation == if kind == ObjectType::PlayerMasterchief { 0 } else { 1 }
         }
         ObjectType::Heretic => actor != NONE && cx.actor(Handle::from_raw(actor)).team() == HERETIC_TEAM,
-        ObjectType::MajorlyScary => actor != NONE && crate::perception::f267550(cx, actor),
+        ObjectType::MajorlyScary => actor != NONE && crate::perception::actor_is_majorly_scary(cx, actor),
         ObjectType::LastManInVehicle => {
             let Some(vehicle) = (if unit { seated_vehicle(cx, object) } else { None }) else {
                 return false;
@@ -733,8 +733,8 @@ async fn pattern_weight(cx: &mut AiCx<'_>, pattern: &Pattern, event: &PatternEve
             return None;
         }
         // Both positions are read before the relation word is told (`20c68c`).
-        let subject = x::obj::fb9dd0(cx, event.subject).await;
-        let cause = x::obj::fb9dd0(cx, event.cause).await;
+        let subject = x::obj::object_get_origin(cx, event.subject).await;
+        let cause = x::obj::object_get_origin(cx, event.cause).await;
         let relation = SpatialRelation::from_word(pattern.spatial_relation)?;
         let delta = [cause[0] - subject[0], cause[1] - subject[1], cause[2] - subject[2]];
         let shared: &AiCx = cx;

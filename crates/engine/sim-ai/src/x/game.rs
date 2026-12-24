@@ -25,7 +25,7 @@ pub fn fbfe60(cx: &mut AiCx, index: i32) -> bool {
 /// through the engine object for the running game type (`[0x55e4d0 + [0x4e9ae8]+0xc14 * 4]`). The
 /// arguments are the whole stack words the caller pushed: a team's low word is the team, and its high
 /// word is whatever the caller's register held (`265d30`'s is the reference's salt).
-pub async fn f15e020(cx: &mut AiCx<'_>, a: impl Word, b: impl Word) -> bool {
+pub async fn game_engine_team_is_enemy(cx: &mut AiCx<'_>, a: impl Word, b: impl Word) -> bool {
     call(cx, 0x15e020, &[], &[a.word(), b.word()]).await.eax as u8 != 0
 }
 
@@ -34,7 +34,7 @@ pub async fn f15e020(cx: &mut AiCx<'_>, a: impl Word, b: impl Word) -> bool {
 /// bit `team * 16 + 1` of the game store's first pair table, set meaning 0 (a team outside 0 to 15 is 1); in
 /// mode 2 it is `15e020(eax, 1)`, whose result is the answer; in any other mode it is 1. The mode 2 call is
 /// made with the whole `eax`: a caller that sign extended the team passes it so.
-pub async fn f20f040(cx: &mut AiCx<'_>, eax: u32) -> bool {
+pub async fn dialogue_team_get(cx: &mut AiCx<'_>, eax: u32) -> bool {
     let team = eax as u16 as i16;
     if team == 1 {
         return false;
@@ -54,7 +54,7 @@ pub async fn f20f040(cx: &mut AiCx<'_>, eax: u32) -> bool {
                 None => panic!("sim-ai: pair bit {index} lies outside the 16x16 table"),
             }
         }
-        2 => f15e020(cx, eax, 1u32).await,
+        2 => game_engine_team_is_enemy(cx, eax, 1u32).await,
         _ => true,
     }
 }
@@ -62,7 +62,7 @@ pub async fn f20f040(cx: &mut AiCx<'_>, eax: u32) -> bool {
 /// `1df560` (`cx` a team, `si` another): whether the two stand apart. A team of none stands apart
 /// from any; in mode 1 the pair is the clear bit `a * 16 + b` of `bfe60`'s table (both under 16,
 /// else apart); in mode 2 it is `15e020(a, b)`; in any other mode the teams differ.
-pub async fn f1df560(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
+pub async fn game_team_is_enemy(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
     if a == -1 || b == -1 {
         return true;
     }
@@ -73,14 +73,14 @@ pub async fn f1df560(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
             }
             !fbfe60(cx, i32::from(a) * 16 + i32::from(b))
         }
-        2 => f15e020(cx, a, b).await,
+        2 => game_engine_team_is_enemy(cx, a, b).await,
         _ => a != b,
     }
 }
 
 /// `1469f0` (stack 0 a float): the whole ticks of `scale` seconds-worth: the tick rate as a float
 /// times `scale`, stored as an `f32` and rounded to an integer by the x87 at the game's control word.
-pub fn f1469f0(cx: &mut AiCx, scale: f32) -> i32 {
+pub fn game_seconds_to_ticks_round(cx: &mut AiCx, scale: f32) -> i32 {
     let product = f32::from(cx.tick.rate_hz as i16) * scale;
     let x = fp::x87();
     x.fist32(fp::ld(&x, product))
@@ -106,7 +106,7 @@ pub fn net_unit_control_wanted(cx: &mut AiCx) -> bool {
 /// `690d0` (`ecx` the session `[0x4cf77c]`, `edx` a slot, stack 0 the packet): the unit control is queued for the network. Unless
 /// the session's state (`+8`) is 3 or 5, or the slot's record (`session + 0x8fc + slot * 0x90`) has its first word all ones, the
 /// record takes the game tick (`[[0x510c54]+8]`) at `+0x10` and the packet's `0x7c` bytes at `+0x14`.
-pub fn f690d0(cx: &mut AiCx, slot: u32, packet: &crate::records::UnitControl) {
+pub fn process_actor_control(cx: &mut AiCx, slot: u32, packet: &crate::records::UnitControl) {
     let session = cx.mem_u32(SESSION);
     let state = cx.mem_u32(session.wrapping_add(8));
     if state == 3 || state == 5 {
@@ -123,8 +123,8 @@ pub fn f690d0(cx: &mut AiCx, slot: u32, packet: &crate::records::UnitControl) {
 /// `210850` (`eax` a pointer to three floats, written, `esi` a pointer to a scenario point of four words):
 /// the point's place in the world: its three floats when its word `+0xc` is none, else carried by the
 /// frame that word names.
-pub async fn f210850(cx: &mut AiCx<'_>, point: [u32; 4]) -> [f32; 3] {
-    crate::path::refs::f210850(cx, located(point)).await
+pub async fn ai_point_get_position(cx: &mut AiCx<'_>, point: [u32; 4]) -> [f32; 3] {
+    crate::path::refs::ai_point_get_position(cx, located(point)).await
 }
 
 /// A scenario point of four words as the port holds it: the floats, and the word at `+0xc` as the sector (all ones for
@@ -135,7 +135,7 @@ pub fn located(point: [u32; 4]) -> crate::path::refs::Located {
 
 /// `210a30` (`eax` and `edi` two scenario points of four words, read; the answer in `xmm0`): the squared distance
 /// between the two places; the points are compared as they are when they name the same frame (word `+0xc`).
-pub async fn f210a30(cx: &mut AiCx<'_>, a: [u32; 4], b: [u32; 4]) -> f32 {
+pub async fn ai_distance_squared3d(cx: &mut AiCx<'_>, a: [u32; 4], b: [u32; 4]) -> f32 {
     use crate::entry::{Mem, Reg, Slot};
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &a)), Some(Mem::new(Slot::Reg(Reg::Edi), &b))];
     super::call_mem(cx, 0x210a30, &[], &[], &mut mem).await.float
@@ -242,7 +242,7 @@ mod tests {
         let mut m = Mem::default();
         session(&mut m, 2);
         m.write_mem(record, &0u32.to_le_bytes());
-        with_cx(&mut m, |cx| f690d0(cx, 2, &packet));
+        with_cx(&mut m, |cx| process_actor_control(cx, 2, &packet));
         assert_eq!(word(&mut m, record + 0x10), 77);
         assert_eq!(word(&mut m, record + 0x14) & 0xff, 0x86);
         assert_eq!(word(&mut m, record + 0x14 + 0x78) >> 24, 0x5a);
@@ -252,7 +252,7 @@ mod tests {
         none.write_mem(record, &u32::MAX.to_le_bytes());
         session(&mut busy, 3);
         for m in [&mut none, &mut busy] {
-            with_cx(m, |cx| f690d0(cx, 2, &packet));
+            with_cx(m, |cx| process_actor_control(cx, 2, &packet));
             assert_eq!(word(m, record + 0x10), 0);
         }
     }

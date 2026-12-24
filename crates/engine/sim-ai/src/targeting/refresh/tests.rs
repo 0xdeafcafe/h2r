@@ -239,10 +239,10 @@ fn bits(v: f32) -> u32 {
 
 #[test]
 fn the_sort_puts_the_highest_level_first_and_never_ties() {
-    assert_eq!(f2631f0(1, 2), 1);
-    assert_eq!(f2631f0(2, 1), -1);
-    assert_eq!(f2631f0(2, 2), -1);
-    assert_eq!(f2631f0(-1, 0), 1);
+    assert_eq!(perception_qsort_compare_tracks(1, 2), 1);
+    assert_eq!(perception_qsort_compare_tracks(2, 1), -1);
+    assert_eq!(perception_qsort_compare_tracks(2, 2), -1);
+    assert_eq!(perception_qsort_compare_tracks(-1, 0), 1);
 }
 
 #[test]
@@ -253,7 +253,7 @@ fn an_actors_level_is_its_update_levels() {
         let act = w.ai.actors.get_mut(a).expect("live");
         act.set_update_level(update);
         act.set_level2(level2);
-        with_cx!(*w, cx, f263d30(&cx, a))
+        with_cx!(*w, cx, actor_get_perception_knowledge(&cx, a))
     };
     assert_eq!(level(&mut w, 0, 0), 0);
     assert_eq!(level(&mut w, 3, 0), 0);
@@ -271,7 +271,7 @@ fn a_static_position_is_found_in_the_scenarios_block() {
     // Set 1 of the block holds two positions at 0x3000.
     w.put(0x2000 + 0x38 + 0x28, 2);
     w.put(0x2000 + 0x38 + 0x2c, 0x3000);
-    let at = |w: &mut World, key: u32| with_cx!(*w, cx, f262b40(&mut cx, key));
+    let at = |w: &mut World, key: u32| with_cx!(*w, cx, firing_position_ref_get_definition(&mut cx, key));
     assert_eq!(at(&mut w, 1 << 16), 0x3000);
     assert_eq!(at(&mut w, 1 << 16 | 1), 0x3020);
     assert_eq!(at(&mut w, 1 << 16 | 2), 0, "the count is two");
@@ -289,7 +289,7 @@ fn a_dynamic_position_is_found_in_its_firing_set() {
     w.put(0x51_eca4, 0x4000);
     w.put(0x4000 + 0x44, 0x5000);
     w.put(0x4000 + 0x24, 0x484);
-    let at = |w: &mut World, key: u32| with_cx!(*w, cx, f262b40(&mut cx, key));
+    let at = |w: &mut World, key: u32| with_cx!(*w, cx, firing_position_ref_get_definition(&mut cx, key));
     assert_eq!(at(&mut w, 0x8000_0001), 0x5000 + 0x44 + 0x20);
     assert_eq!(at(&mut w, 0x8000_0000), 0, "its bit is not in the mask");
     assert_eq!(at(&mut w, 0x8000_0002), 0, "past the count");
@@ -300,10 +300,10 @@ fn the_sight_cache_names_the_holder_or_none() {
     let mut w = World::new();
     w.put(SIGHT_CACHE, 0x6000);
     w.put(0x6000 + 0x28, 4);
-    assert_eq!(with_cx!(w, cx, f262a30(&mut cx, 7).await), NONE);
+    assert_eq!(with_cx!(w, cx, firing_position_get_owner(&mut cx, 7).await), NONE);
     w.answer(0x13e2d0, |_| Ret::eax(0x7000));
     w.put(0x7000 + 0xc, 0x1234_0002);
-    assert_eq!(with_cx!(w, cx, f262a30(&mut cx, 7).await), 0x1234_0002);
+    assert_eq!(with_cx!(w, cx, firing_position_get_owner(&mut cx, 7).await), 0x1234_0002);
     let (addr, args) = &w.probe.calls[1];
     assert_eq!((*addr, args.edi(), args.stack(0)), (0x13e2d0, 0x6000, 7));
 }
@@ -325,15 +325,15 @@ fn a_places_world_point_and_up_are_written() {
     for (i, v) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
         w.put(0x3000 + 4 * i as u32, bits(v));
     }
-    assert!(with_cx!(w, cx, f262af0(&mut cx, 0, 0x8000, 0x8100).await));
+    assert!(with_cx!(w, cx, firing_position_get_landing_point(&mut cx, 0, 0x8000, 0x8100).await));
     assert_eq!([w.getf(0x8000), w.getf(0x8004), w.getf(0x8008)], [1.0, 2.0, 3.0]);
     assert_eq!([w.getf(0x8100), w.getf(0x8104), w.getf(0x8108)], fp::UP);
     // No up pointer: nothing at 0x8200.
-    assert!(with_cx!(w, cx, f262af0(&mut cx, 0, 0x8000, 0).await));
+    assert!(with_cx!(w, cx, firing_position_get_landing_point(&mut cx, 0, 0x8000, 0).await));
     assert_eq!(w.get(0x8200), 0);
     // A key with no position answers false and calls nothing more.
     let before = w.probe.calls.len();
-    assert!(!with_cx!(w, cx, f262af0(&mut cx, 5, 0x8000, 0x8100).await));
+    assert!(!with_cx!(w, cx, firing_position_get_landing_point(&mut cx, 5, 0x8000, 0x8100).await));
     assert_eq!(w.probe.calls.len(), before);
 }
 
@@ -345,7 +345,7 @@ fn a_facing_is_flattened_and_normalised() {
         a.mem[0].as_mut().expect("the block").words = vec![bits(3.0), bits(4.0), bits(5.0)];
         Ret::al(true)
     });
-    assert!(with_cx!(w, cx, f262a90(&mut cx, 0, 0x8000, 0x8100).await));
+    assert!(with_cx!(w, cx, firing_position_get_perch_entry(&mut cx, 0, 0x8000, 0x8100).await));
     near(w.getf(0x8100), 0.6);
     near(w.getf(0x8104), 0.8);
     assert_eq!(w.getf(0x8108), 0.0);
@@ -354,13 +354,13 @@ fn a_facing_is_flattened_and_normalised() {
         a.mem[0].as_mut().expect("the block").words = vec![0, 0, bits(5.0)];
         Ret::al(true)
     });
-    assert!(!with_cx!(w, cx, f262a90(&mut cx, 0, 0x8000, 0x8100).await));
+    assert!(!with_cx!(w, cx, firing_position_get_perch_entry(&mut cx, 0, 0x8000, 0x8100).await));
     // The callee declining leaves what it wrote, unflattened.
     w.answer(0x29d6c0, |a| {
         a.mem[0].as_mut().expect("the block").words = vec![bits(3.0), bits(4.0), bits(5.0)];
         Ret::al(false)
     });
-    assert!(!with_cx!(w, cx, f262a90(&mut cx, 0, 0x8000, 0x8100).await));
+    assert!(!with_cx!(w, cx, firing_position_get_perch_entry(&mut cx, 0, 0x8000, 0x8100).await));
     assert_eq!(w.getf(0x8108), 5.0);
 }
 
@@ -383,7 +383,7 @@ fn a_references_timers_run_down_and_up() {
         wr16(b, 0xa0, 2);
         wr16(b, 8, 0x7ffe);
     }
-    with_cx!(w, cx, f263670(&mut cx, r));
+    with_cx!(w, cx, update_prop_timers(&mut cx, r));
     let rr = l2::prop_ref(&w.ai, r);
     assert_eq!((rd16(&rr.bytes, 0x1e), rr.o1c()), (0, -1), "the countdown reaches zero and lets the word go");
     let obs = l2::Obs::Track(track).bytes(&w.ai).to_vec();
@@ -391,12 +391,12 @@ fn a_references_timers_run_down_and_up() {
     let b = l2::track_block(l2::track(&w.ai, track));
     assert_eq!((rd16(b, 0x28), rd16(b, 0xa0), rd16(b, 8)), (4, 1, 0x7fff));
     // At the limit it stays; with the byte clear the observation's counter and the block's word clear.
-    with_cx!(w, cx, f263670(&mut cx, r));
+    with_cx!(w, cx, update_prop_timers(&mut cx, r));
     let b = l2::track_block(l2::track(&w.ai, track));
     assert_eq!((rd16(b, 0xa0), rd16(b, 8)), (0, 0x7fff));
     l2::prop_ref_mut(&mut w.ai, r).set_o27(0);
     l2::track_mut(&mut w.ai, track).bytes[4 + 0x5e] = 0;
-    with_cx!(w, cx, f263670(&mut cx, r));
+    with_cx!(w, cx, update_prop_timers(&mut cx, r));
     let obs = l2::Obs::Track(track).bytes(&w.ai).to_vec();
     assert_eq!(rd16(&obs, 0x5c), 0);
     assert_eq!(rd16(l2::track_block(l2::track(&w.ai, track)), 8), 0);
@@ -414,7 +414,7 @@ fn a_blocks_seconds_run_out() {
         wr16(b, 0x28, 44);
         b[0x2a] = 1;
     }
-    with_cx!(w, cx, f263670(&mut cx, r));
+    with_cx!(w, cx, update_prop_timers(&mut cx, r));
     let b = l2::track_block(l2::track(&w.ai, track));
     assert_eq!((rd16(b, 0x28), b[0x2a]), (0xffff, 0));
 }
@@ -426,9 +426,9 @@ const RATES: [(usize, u32); 4] = [(8, 0x3f00_0000), (0xc, 0x3f80_0000), (0x10, 0
 fn an_angle_becomes_two_rates() {
     let mut w = World::new();
     let a = w.actor();
-    assert_eq!(with_cx!(w, cx, f263d70(&mut cx, a, 0.1, 4.0, 0.5)), (0.0, 0.0), "no block");
+    assert_eq!(with_cx!(w, cx, actor_get_vision_distances(&mut cx, a, 0.1, 4.0, 0.5)), (0.0, 0.0), "no block");
     w.character(a, &RATES);
-    let rates = |w: &mut World, angle: f32| with_cx!(*w, cx, f263d70(&mut cx, a, angle, 4.0, 0.5));
+    let rates = |w: &mut World, angle: f32| with_cx!(*w, cx, actor_get_vision_distances(&mut cx, a, angle, 4.0, 0.5));
     // x5 = 2.0, x4 = 1.0, x7 = 1.4, x6 = 0.7.
     assert_eq!(rates(&mut w, 1.6), (0.0, 0.0), "past +0x10");
     let (first, second) = rates(&mut w, 1.2);
@@ -446,7 +446,7 @@ fn an_angle_out_of_bounds_gives_no_rates() {
     let a = w.actor();
     w.character(a, &RATES);
     let n = [1.0, 0.0, 0.0];
-    let run = |w: &mut World, w3: [f32; 3]| with_cx!(*w, cx, f263740(&mut cx, a, n, [1.0, 0.0, 0.0], [0.0; 3], w3, 4.0, 0.5));
+    let run = |w: &mut World, w3: [f32; 3]| with_cx!(*w, cx, actor_visibility_test_frustum(&mut cx, a, n, [1.0, 0.0, 0.0], [0.0; 3], w3, 4.0, 0.5));
     // w . n = 0: the angle is zero; the second angle too: the first rate is x5 = 2.0 and the second x7 = 1.4.
     let (first, second) = run(&mut w, [0.0, 1.0, 0.0]);
     near(first, 2.0);
@@ -464,7 +464,7 @@ fn a_look_is_by_the_distance_and_the_mode() {
     w.character(a, &[(4, bits(10.0))]);
     let eye: Eye = [0; 14];
     let look = |w: &mut World, x: f32, selector: i8, mode: u16, seen: u32| {
-        with_cx!(*w, cx, f263810(&mut cx, a, [x, 0.0, 0.0], &eye, None, selector, mode, false, seen).await)
+        with_cx!(*w, cx, actor_visibility_at_point(&mut cx, a, [x, 0.0, 0.0], &eye, None, selector, mode, false, seen).await)
     };
     // The point is 3 away: near (7), so mode 0 gives 3 and mode 1 gives 1.
     assert_eq!(look(&mut w, 3.0, 2, 0, 0x9000), 3);
@@ -491,7 +491,7 @@ fn an_actor_with_no_block_sees_nothing() {
     let mut w = World::new();
     let a = w.actor();
     let eye: Eye = [0; 14];
-    assert_eq!(with_cx!(w, cx, f263810(&mut cx, a, [1.0, 0.0, 0.0], &eye, None, 2, 0, false, 0).await), 0);
+    assert_eq!(with_cx!(w, cx, actor_visibility_at_point(&mut cx, a, [1.0, 0.0, 0.0], &eye, None, 2, 0, false, 0).await), 0);
 }
 
 #[test]
@@ -505,7 +505,7 @@ fn the_far_reach_walks_the_targets_seats() {
         wr32(&mut act.bytes, 0x2a8, bits(-1.0));
     }
     let eye: Eye = [0; 14];
-    let flagged = |w: &mut World| with_cx!(*w, cx, f263810(&mut cx, a, [3.0, 0.0, 0.0], &eye, None, 2, 0, true, 0).await);
+    let flagged = |w: &mut World| with_cx!(*w, cx, actor_visibility_at_point(&mut cx, a, [3.0, 0.0, 0.0], &eye, None, 2, 0, true, 0).await);
     // No target: the first answer only: the far 10 and near 7, as without the flag.
     assert_eq!(flagged(&mut w), 3);
     // A target vehicle with no seats: the same.
@@ -527,7 +527,7 @@ fn an_occupant_with_a_player_widens_the_far_reach_and_one_without_does_not() {
     // `+0x10`, so its own rates are 0 and it sees nothing.
     wr32(&mut w.ai.actors.get_mut(a).expect("live").bytes, 0x2a8, bits(1.0));
     let eye: Eye = [0; 14];
-    let flagged = |w: &mut World| with_cx!(*w, cx, f263810(&mut cx, a, [3.0, 0.0, 0.0], &eye, None, 2, 0, true, 0).await);
+    let flagged = |w: &mut World| with_cx!(*w, cx, actor_visibility_at_point(&mut cx, a, [3.0, 0.0, 0.0], &eye, None, 2, 0, true, 0).await);
     let target = w.unit(VEHICLE);
     w.put(DEF + 0x1c8, 2);
     w.ai.actors.get_mut(a).expect("live").set_o26c(target);
@@ -561,11 +561,11 @@ fn a_track_refresh_asks_the_actors_view_and_looks() {
     w.ai.actors.get_mut(a).expect("live").set_o7(1);
     w.ai.actors.get_mut(a).expect("live").set_other(77);
     w.answer(0x28fa60, |_| Ret::al(false));
-    with_cx!(w, cx, f264210(&mut cx, r, a).await);
+    with_cx!(w, cx, force_prop_position_refresh(&mut cx, r, a).await);
     assert_eq!(w.calls(), vec![0x28fa60], "no view: no look");
     // With a view the look runs: an inactive actor does nothing more.
     w.ai.actors.get_mut(a).expect("live").set_o7(0);
-    with_cx!(w, cx, f264210(&mut cx, r, a).await);
+    with_cx!(w, cx, force_prop_position_refresh(&mut cx, r, a).await);
     assert_eq!(w.calls(), vec![0x28fa60]);
 }
 
@@ -573,13 +573,13 @@ fn a_track_refresh_asks_the_actors_view_and_looks() {
 fn an_empty_actor_still_runs_its_prelude_and_counts() {
     let mut w = World::new();
     let a = w.actor();
-    with_cx!(w, cx, f262ba0(&mut cx, a).await);
+    with_cx!(w, cx, actor_perception_update(&mut cx, a).await);
     assert!(w.calls().is_empty(), "265680 is a port now: no guest call");
     let act = w.ai.actors.get(a).expect("live");
     assert_eq!((act.o50(), act.o350()), (1, 1), "the floor is 1 and the count of ticks without state 6 goes up");
     // A count that is none stays none.
     w.ai.actors.get_mut(a).expect("live").set_o350(NONE);
-    with_cx!(w, cx, f262ba0(&mut cx, a).await);
+    with_cx!(w, cx, actor_perception_update(&mut cx, a).await);
     assert_eq!(w.ai.actors.get(a).expect("live").o350(), NONE);
 }
 
@@ -588,7 +588,7 @@ fn a_notice_runs_the_slot_refresh_first() {
     let mut w = World::new();
     let a = w.actor();
     w.ai.actors.get_mut(a).expect("live").set_notice_b(1);
-    with_cx!(w, cx, f262ba0(&mut cx, a).await);
+    with_cx!(w, cx, actor_perception_update(&mut cx, a).await);
     assert!(w.calls().is_empty(), "265680 is a port now: no guest call");
     assert_eq!(w.ai.actors.get(a).expect("live").slots_5c(), [NONE; 8]);
 }
@@ -598,7 +598,7 @@ fn a_state_one_reference_nobody_can_see_is_let_go_and_levels_up() {
     let mut w = World::new();
     let a = w.actor();
     let r = w.reference(a, 1, 0);
-    with_cx!(w, cx, f262ba0(&mut cx, a).await);
+    with_cx!(w, cx, actor_perception_update(&mut cx, a).await);
     let rr = l2::prop_ref(&w.ai, r);
     assert_eq!(rr.o24(), 0, "25c820 clears the state");
     assert_eq!(rr.o0c(), 5, "kind 1's row adds 5");
@@ -617,7 +617,7 @@ fn the_target_reference_is_at_level_three_and_adds_twenty_five() {
     }
     w.ai.actors.get_mut(a).expect("live").set_o338(r);
     w.answer(0x28fa60, |_| Ret::al(false));
-    with_cx!(w, cx, f262ba0(&mut cx, a).await);
+    with_cx!(w, cx, actor_perception_update(&mut cx, a).await);
     let rr = l2::prop_ref(&w.ai, r);
     assert_eq!(rr.o1a(), 3);
     assert_eq!(rr.o0c(), 5 + 0x19);
@@ -638,7 +638,7 @@ fn a_selected_actor_resets_one_references_level_once() {
     w.ai.actors.get_mut(a).expect("live").set_selected(1);
     // 0x50 is 0 (the floor): the head (second) is at 3 and resets; the first then takes the kind's 5.
     w.answer(0x28fa60, |_| Ret::al(false));
-    with_cx!(w, cx, f262ba0(&mut cx, a).await);
+    with_cx!(w, cx, actor_perception_update(&mut cx, a).await);
     assert_eq!(l2::prop_ref(&w.ai, second).o0c(), 0);
     assert_eq!(l2::prop_ref(&w.ai, first).o0c(), 8);
 }
@@ -654,7 +654,7 @@ fn the_slots_keep_the_references_with_tracks_highest_level_first() {
         w.track(r);
     }
     w.ai.actors.get_mut(a).expect("live").set_slots_5c([low, NONE, high, NONE, NONE, NONE, NONE, 0xdead_beef]);
-    with_cx!(w, cx, f263210(&mut cx, a).await);
+    with_cx!(w, cx, actor_acknowledged_props_update(&mut cx, a).await);
     let slots = w.ai.actors.get(a).expect("live").slots_5c();
     assert_eq!(slots[..2], [low, high], "the slots' references stay in the order the list put them");
     assert_eq!(slots[2], none, "a level-zero reference in the chain is listed too (only the slots' own need a level)");
@@ -671,7 +671,7 @@ fn a_reference_in_the_chain_with_no_track_is_given_one() {
     let mut w = World::new();
     let a = w.actor();
     let r = w.reference(a, 1, 4);
-    with_cx!(w, cx, f263210(&mut cx, a).await);
+    with_cx!(w, cx, actor_acknowledged_props_update(&mut cx, a).await);
     let track = l2::prop_ref(&w.ai, r).track();
     assert_ne!(track, NONE);
     assert_eq!(w.ai.actors.get(a).expect("live").slots_5c()[0], r);
@@ -690,7 +690,7 @@ fn a_slot_with_a_dead_reference_or_no_track_is_cleared() {
     let r = w.reference(a, 0, 4);
     // The reference holds no track; a salt that is not the reference's names a dead one.
     w.ai.actors.get_mut(a).expect("live").set_slots_5c([r, r ^ 0x0001_0000, NONE, NONE, NONE, NONE, NONE, NONE]);
-    with_cx!(w, cx, f263210(&mut cx, a).await);
+    with_cx!(w, cx, actor_acknowledged_props_update(&mut cx, a).await);
     assert_eq!(w.ai.actors.get(a).expect("live").slots_5c(), [NONE; 8]);
 }
 
@@ -704,7 +704,7 @@ fn a_full_list_lets_the_rest_go() {
         w.track(r);
         refs.push(r);
     }
-    with_cx!(w, cx, f263210(&mut cx, a).await);
+    with_cx!(w, cx, actor_acknowledged_props_update(&mut cx, a).await);
     let slots = w.ai.actors.get(a).expect("live").slots_5c();
     // The eight highest levels (10 down to 3) are kept, each with its track.
     let kept: Vec<i16> = slots.iter().map(|&r| l2::prop_ref(&w.ai, r).o1a()).collect();

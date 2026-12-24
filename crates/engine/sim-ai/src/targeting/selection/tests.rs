@@ -236,7 +236,7 @@ fn near(a: f32, b: f32) {
     assert!((a - b).abs() < 1e-5, "{a} is not {b}");
 }
 
-/// `f267a80` over three guest vectors.
+/// `actor_perception_aiming_vector_test_blockage` over three guest vectors.
 fn line(point: [f32; 3], direction: [f32; 3]) -> (u32, f32, [f32; 3]) {
     let mut w = World::new();
     for (i, v) in [point, [0.0; 3], direction].iter().enumerate() {
@@ -245,7 +245,7 @@ fn line(point: [f32; 3], direction: [f32; 3]) -> (u32, f32, [f32; 3]) {
         }
     }
     let (mut d, mut v) = (7.0f32, [7.0f32; 3]);
-    let code = f267a80(&mut cx_of!(w), 0x100, 0x110, 0x120, Some(&mut d), Some(&mut v));
+    let code = actor_perception_aiming_vector_test_blockage(&mut cx_of!(w), 0x100, 0x110, 0x120, Some(&mut d), Some(&mut v));
     (code, d, v)
 }
 
@@ -281,7 +281,7 @@ fn a_point_behind_gives_zero_with_its_distance() {
 fn the_level_of_a_reference_by_its_state_and_track() {
     let mut w = World::new();
     let (_, _, t, r) = w.one(0);
-    let level = |w: &mut World| f267180(&mut cx_of!(*w), r);
+    let level = |w: &mut World| set_prop_class(&mut cx_of!(*w), r);
     assert_eq!(level(&mut w), 0);
     l2::prop_ref_mut(&mut w.ai, r).set_o24(3);
     // Nothing noticed: the ticks since the block's `+0x10` are 100, over a second.
@@ -310,16 +310,16 @@ fn a_recent_track_at_state_three_is_five_once_it_has_run_five_ticks() {
     l2::prop_ref_mut(&mut w.ai, r).set_o28(1.0);
     l2::wr32(l2::tb(&mut cx_of!(w), t), 0x10, 95);
     l2::wr16(l2::tb(&mut cx_of!(w), t), 0, 5);
-    assert_eq!(f267180(&mut cx_of!(w), r), 5);
+    assert_eq!(set_prop_class(&mut cx_of!(w), r), 5);
     l2::wr16(l2::tb(&mut cx_of!(w), t), 0, 4);
-    assert_eq!(f267180(&mut cx_of!(w), r), 4);
+    assert_eq!(set_prop_class(&mut cx_of!(w), r), 4);
 }
 
 #[test]
 fn states_one_and_two_are_graded_by_nearness_and_the_blocks_byte() {
     let mut w = World::new();
     let (_, _, t, r) = w.one(1);
-    let level = |w: &mut World| f267180(&mut cx_of!(*w), r);
+    let level = |w: &mut World| set_prop_class(&mut cx_of!(*w), r);
     l2::prop_ref_mut(&mut w.ai, r).set_o27(0);
     assert_eq!(level(&mut w), 6);
     l2::prop_ref_mut(&mut w.ai, r).set_o27(1);
@@ -344,21 +344,21 @@ fn the_tracks_float_settles_toward_the_target() {
     let mut w = World::new();
     let (_, _, t, r) = w.one(3);
     w.block_f(t, 0x54, 2.0);
-    f2672e0(&mut cx_of!(w), t, r);
+    set_awareness(&mut cx_of!(w), t, r);
     // Held to 1, the reference's byte `+0x27` is 1 (below 2): the target is 0, so 0.995 of 1.
     near(w.block_f_of(t, 0x54), 0.995);
     w.block8(t, 0x2a, 1);
-    f2672e0(&mut cx_of!(w), t, r);
+    set_awareness(&mut cx_of!(w), t, r);
     near(w.block_f_of(t, 0x54), 1.0);
     w.block8(t, 0x2a, 0);
     l2::prop_ref_mut(&mut w.ai, r).set_o27(2);
     w.block8(t, 0x39, 3);
     w.block_f(t, 0x54, 0.0);
-    f2672e0(&mut cx_of!(w), t, r);
+    set_awareness(&mut cx_of!(w), t, r);
     near(w.block_f_of(t, 0x54), 0.3);
     w.block8(t, 0x39, 4);
     w.block_f(t, 0x54, 1.0);
-    f2672e0(&mut cx_of!(w), t, r);
+    set_awareness(&mut cx_of!(w), t, r);
     near(w.block_f_of(t, 0x54), 0.995);
 }
 
@@ -366,18 +366,18 @@ fn the_tracks_float_settles_toward_the_target() {
 fn an_actor_with_no_unit_does_not_pass_the_seat_test() {
     let mut w = World::new();
     let a = w.actor();
-    assert!(!f2676d0(&cx_of!(w), a.raw()));
+    assert!(!actor_has_scary_weapon(&cx_of!(w), a.raw()));
 }
 
 #[test]
 fn nothing_is_seen_by_no_unit_a_flagged_unit_or_a_thing() {
     let mut w = World::new();
-    assert_eq!(with_cx!(w, cx, f267370(&mut cx, NONE).await), 0.0);
+    assert_eq!(with_cx!(w, cx, actor_get_inherent_scariness(&mut cx, NONE).await), 0.0);
     let thing = w.object(2, 0);
-    assert_eq!(with_cx!(w, cx, f267370(&mut cx, thing).await), 0.0);
+    assert_eq!(with_cx!(w, cx, actor_get_inherent_scariness(&mut cx, thing).await), 0.0);
     let flagged = w.object(0, 0);
     w.set_u8(flagged, 0x10a, 4);
-    assert_eq!(with_cx!(w, cx, f267370(&mut cx, flagged).await), 0.0);
+    assert_eq!(with_cx!(w, cx, actor_get_inherent_scariness(&mut cx, flagged).await), 0.0);
 }
 
 #[test]
@@ -398,7 +398,7 @@ fn a_riders_seat_and_both_weapons_add_up() {
     // `cbd50` answers the weapon for both slots.
     w.probe.answers.insert(0xcbd50, Ret::eax(weapon));
     // With no globals tag, the sum is the seat's float and the weapon's, twice.
-    let seen = with_cx!(w, cx, f267370(&mut cx, unit).await);
+    let seen = with_cx!(w, cx, actor_get_inherent_scariness(&mut cx, unit).await);
     near(seen, 7.0 + 2.5 + 2.5);
     assert_eq!(w.probe.calls.iter().filter(|c| c.0 == 0xcbd50).count(), 2);
 }
@@ -414,7 +414,7 @@ fn a_unit_with_a_driver_link_and_no_actor_takes_the_globals_float() {
     let unit = w.object(0, 0);
     w.set_u32(unit, 0x13c, 5);
     w.probe.answers.insert(0xcbd50, Ret::eax(NONE));
-    assert_eq!(with_cx!(w, cx, f267370(&mut cx, unit).await), 4.0);
+    assert_eq!(with_cx!(w, cx, actor_get_inherent_scariness(&mut cx, unit).await), 4.0);
 }
 
 #[test]
@@ -425,10 +425,10 @@ fn the_excess_is_what_the_other_has_over_the_actors_own_and_never_below_zero() {
     l2::prop_mut(&mut w.ai, p).set_actor(other.raw());
     w.ai.actors.get_mut(other).expect("live").set_o2cc(6.0);
     w.ai.actors.get_mut(a).expect("live").set_o2cc(2.5);
-    with_cx!(w, cx, f267700(&mut cx, a, p, t, r).await);
+    with_cx!(w, cx, set_scariness(&mut cx, a, p, t, r).await);
     near(w.block_f_of(t, 0x60), 3.5);
     w.ai.actors.get_mut(a).expect("live").set_o2cc(9.0);
-    with_cx!(w, cx, f267700(&mut cx, a, p, t, r).await);
+    with_cx!(w, cx, set_scariness(&mut cx, a, p, t, r).await);
     assert_eq!(w.block_f_of(t, 0x60), 0.0);
 }
 
@@ -439,9 +439,9 @@ fn a_new_target_replaces_the_old_and_only_a_tracked_reference_is_rescored() {
     w.ai.actors.get_mut(a).expect("live").set_o338(r);
     // The old target has a track: the score is `265d30`'s, which needs a world of its own, so let it be none here.
     l2::prop_ref_mut(&mut w.ai, r).set_track(NONE);
-    with_cx!(w, cx, f267770(&mut cx, NONE, a).await);
+    with_cx!(w, cx, actor_perception_set_target(&mut cx, NONE, a).await);
     assert_eq!(w.ai.actors.get(a).expect("live").o338(), NONE);
-    with_cx!(w, cx, f267770(&mut cx, r, a).await);
+    with_cx!(w, cx, actor_perception_set_target(&mut cx, r, a).await);
     assert_eq!(w.ai.actors.get(a).expect("live").o338(), r);
     assert_eq!(w.block_f_of(t, 0x3c), 0.0);
 }
@@ -452,13 +452,13 @@ fn a_prop_that_must_be_ignored_or_has_no_holder_says_no() {
     let (a, p, _, r) = w.one(3);
     let mut out = [1.0, 2.0, 3.0];
     l2::prop_mut(&mut w.ai, p).set_o22(1);
-    assert!(!with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(!with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
     l2::prop_mut(&mut w.ai, p).set_o22(0);
-    assert!(!with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(!with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
     assert_eq!(out, [1.0, 2.0, 3.0]);
     l2::prop_mut(&mut w.ai, p).set_o25(1);
     // The reference's object has no driver.
-    assert!(!with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(!with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
 }
 
 #[test]
@@ -477,15 +477,15 @@ fn a_driven_object_is_taken_at_once_when_the_observation_says_so_or_lately_notic
     w.ai.player_slots.set_slot(0, &slot);
     let mut out = [0.0; 3];
     // Tick 100, noticed at 60: 40 ticks is under 2.5 seconds' 75.
-    assert!(with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
     assert_eq!(out, [1.0, 2.0, 3.0]);
     // Not lately, no tally: no.
     slot.set_o0c(10);
     w.ai.player_slots.set_slot(0, &slot);
-    assert!(!with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(!with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
     // The observation's byte `+0x63` (the track's `+4`) says yes whatever the stamp.
     l2::track_mut(&mut w.ai, t).bytes[4 + 0x63] = 1;
-    assert!(with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
 }
 
 #[test]
@@ -507,10 +507,10 @@ fn another_hostile_reference_in_the_direction_of_the_vector_is_a_yes() {
     let s = w.reference(a, q, None, 1);
     l2::prop_mut(&mut w.ai, q).bytes[0x58 + 4..0x58 + 8].copy_from_slice(&5.0f32.to_le_bytes());
     let mut out = [0.0; 3];
-    assert!(with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
     // Turn the vector away: no.
     w.set_f(object, 0x168, -1.0);
-    assert!(!with_cx!(w, cx, f267840(&mut cx, r, a, &mut out).await));
+    assert!(!with_cx!(w, cx, actor_perception_friend_prop_is_attacking(&mut cx, r, a, &mut out).await));
     let _ = (t, s);
 }
 
@@ -519,7 +519,7 @@ fn an_actor_with_no_references_runs_the_two_calls_and_leaves_its_tallies_clear()
     let mut w = World::new();
     let a = w.actor();
     w.ai.actors.get_mut(a).expect("live").bytes[0x324..0x334].fill(0xaa);
-    with_cx!(w, cx, f266640(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_update(&mut cx, a).await);
     let actor = w.ai.actors.get(a).expect("live");
     assert_eq!(&actor.bytes[0x324..0x328], &[0; 4]);
     assert_eq!((actor.o328(), actor.o32c()), (0, NONE));
@@ -533,7 +533,7 @@ fn an_actor_with_no_references_runs_the_two_calls_and_leaves_its_tallies_clear()
 fn a_hostile_reference_with_a_track_is_graded_and_counted() {
     let mut w = World::new();
     let (a, _, t, r) = w.one(3);
-    with_cx!(w, cx, f266640(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_update(&mut cx, a).await);
     let actor = w.ai.actors.get(a).expect("live");
     // Level 4 (the block was last seen 100 ticks ago, at 5 away), the tallies one and one.
     assert_eq!((actor.o328(), actor.o32c()), (4, r));
@@ -554,7 +554,7 @@ fn a_reference_of_kind_two_to_a_near_prop_counts_in_the_other_tallies() {
     let r = w.reference(a, p, Some(t), 3);
     l2::prop_ref_mut(&mut w.ai, r).set_o18(2);
     l2::prop_ref_mut(&mut w.ai, r).set_o28(2.0);
-    with_cx!(w, cx, f266640(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_update(&mut cx, a).await);
     let actor = w.ai.actors.get(a).expect("live");
     // Within 8: the first tally; the block's word `+6` is 0: the second (within 3).
     assert_eq!((actor.o324(), actor.o325(), actor.o326(), actor.o327()), (0, 0, 1, 1));
@@ -573,13 +573,13 @@ fn a_driver_facing_the_actor_is_told_when_the_count_reaches_the_first_limit() {
     let mut slot = w.ai.player_slots.slot(0);
     slot.set_player(NONE);
     w.ai.player_slots.set_slot(0, &slot);
-    with_cx!(w, cx, f266640(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_update(&mut cx, a).await);
     // The count is 90 (three seconds), but the slot has no player: nobody is told.
     assert_eq!(w.ai.actors.get(a).expect("live").o30e(), 90);
     assert!(w.probe.calls.iter().all(|c| c.0 != 0x1fb7e0));
     // Without the flag the count is cleared.
     w.ai.actors.get_mut(a).expect("live").set_o30c(0);
-    with_cx!(w, cx, f266640(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_update(&mut cx, a).await);
     assert_eq!(w.ai.actors.get(a).expect("live").o30e(), 0);
 }
 
@@ -593,7 +593,7 @@ fn the_lock_on_a_player_is_let_go_when_the_actor_has_no_target() {
         actor.set_o31e(9);
         actor.set_o320(4);
     }
-    with_cx!(w, cx, f266640(&mut cx, a).await);
+    with_cx!(w, cx, actor_situation_update(&mut cx, a).await);
     let actor = w.ai.actors.get(a).expect("live");
     assert_eq!((actor.o31c(), actor.o31e(), actor.o320()), (-1, 0, 0));
 }

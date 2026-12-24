@@ -200,7 +200,7 @@ fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault>
             "sector": (cached && (0..count).contains(&sector)).then_some(sector),
         });
         if movement {
-            // sim_ai::actors::unit_control (0x1e4390) passes actor +0x810
+            // sim_ai::actors::actor_unit_control (0x1e4390) passes actor +0x810
             // to the unit. The biped's consumed flags can differ.
             row["requested_flags"] = json!(m.u32(a.addr + 0x810)?);
             row["firing"] = firing(m, a)?;

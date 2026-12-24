@@ -60,11 +60,11 @@ pub async fn ai_update(cx: &mut AiCx<'_>) {
     if left > 0 {
         cx.ai.globals.set_countdown(left - 1);
     }
-    x::ai::f201c80(cx).await;
-    x::ai::f268510(cx).await;
-    crate::actors::actor_update(cx).await;
-    x::ai::f20fb30(cx).await;
-    crate::flocks::f293830(cx).await;
+    x::ai::squads_update(cx).await;
+    x::ai::clumps_update(cx).await;
+    crate::actors::actors_update(cx).await;
+    x::ai::ai_dialogue_queue_update(cx).await;
+    crate::flocks::flocks_update(cx).await;
     cx.ai.globals.set_ran(1);
 }
 
@@ -119,13 +119,13 @@ pub async fn player_slots(cx: &mut AiCx<'_>) {
         let vehicle = cx.obj(parent).clone();
         let mut up = [0f32; 3];
         let mut forward = [0f32; 3];
-        x::obj::fb9fc0(cx, parent, Some(&mut forward), Some(&mut up)).await;
+        x::obj::object_get_orientation(cx, parent, Some(&mut forward), Some(&mut up)).await;
         let up_z = up[2];
         if vehicle.field(foreign::VEHICLE_CARRIER) == player_unit {
             let live = vehicle.field(foreign::VEHICLE_SECOND) != 0;
             if live && i16::from(s.seat_state()) > cx.tick.rate_hz as i16 && up_z > f32::from_bits(0x3f3504f3) {
                 cx.ai.set_player_slot(i, &s);
-                x::ai::f20ba60(cx, 0x55, player_unit, NONE, NONE, NONE, None).await;
+                x::ai::ai_dialogue_event(cx, 0x55, player_unit, NONE, NONE, NONE, None).await;
                 s = cx.ai.player_slot(i);
                 s.set_seat_state(vehicle.field(foreign::VEHICLE_FIRST) as i8);
                 cx.ai.set_player_slot(i, &s);
@@ -133,7 +133,7 @@ pub async fn player_slots(cx: &mut AiCx<'_>) {
             }
             if 0.0 > up_z && s.flipped_notice() == 0 {
                 cx.ai.set_player_slot(i, &s);
-                let r = x::ai::f20ba60(cx, 0x57, player_unit, NONE, NONE, NONE, None).await;
+                let r = x::ai::ai_dialogue_event(cx, 0x57, player_unit, NONE, NONE, NONE, None).await;
                 s = cx.ai.player_slot(i);
                 s.set_flipped_notice(r);
             }

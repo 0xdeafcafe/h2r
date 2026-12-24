@@ -23,24 +23,24 @@ use super::next_clump;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x2683f0, "clumps::upkeep::f2683f0"),
-    (0x2684f0, "clumps::upkeep::f2684f0"),
-    (0x268700, "clumps::upkeep::f268700"),
-    (0x2687a0, "clumps::upkeep::f2687a0"),
-    (0x268810, "clumps::upkeep::f268810"),
-    (0x268840, "clumps::upkeep::f268840"),
-    (0x268900, "clumps::upkeep::f268900"),
-    (0x2689d0, "clumps::upkeep::f2689d0"),
-    (0x268bb0, "clumps::upkeep::f268bb0"),
-    (0x268c60, "clumps::upkeep::f268c60"),
-    (0x268c90, "clumps::upkeep::f268c90"),
-    (0x269040, "clumps::upkeep::f269040"),
-    (0x2691b0, "clumps::upkeep::f2691b0"),
-    (0x269250, "clumps::upkeep::f269250"),
-    (0x2694d0, "clumps::upkeep::f2694d0"),
-    (0x269580, "clumps::upkeep::f269580"),
-    (0x269870, "clumps::upkeep::f269870"),
-    (0x269da0, "clumps::upkeep::f269da0"),
+    (0x2683f0, "clumps::upkeep::get_awareness_delta"),
+    (0x2684f0, "clumps::upkeep::target_get_prop_class"),
+    (0x268700, "clumps::upkeep::clump_remove_dead_references"),
+    (0x2687a0, "clumps::upkeep::clump_update_activation"),
+    (0x268810, "clumps::upkeep::clump_activate"),
+    (0x268840, "clumps::upkeep::clumps_update_state"),
+    (0x268900, "clumps::upkeep::clump_update_position"),
+    (0x2689d0, "clumps::upkeep::clumps_update_actor_membership"),
+    (0x268bb0, "clumps::upkeep::score_clump"),
+    (0x268c60, "clumps::upkeep::clump_mark_relevance"),
+    (0x268c90, "clumps::upkeep::cull_dead_clumps"),
+    (0x269040, "clumps::upkeep::new_clump"),
+    (0x2691b0, "clumps::upkeep::clump_delete"),
+    (0x269250, "clumps::upkeep::clump_add_actor"),
+    (0x2694d0, "clumps::upkeep::clump_remove_actor"),
+    (0x269580, "clumps::upkeep::clump_absorb_memory"),
+    (0x269870, "clumps::upkeep::clump_update_perception"),
+    (0x269da0, "clumps::upkeep::clump_qsort_compare_temp_props"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -120,7 +120,7 @@ fn rate_word(cx: &mut AiCx, index: i32) -> i16 {
 /// 1 to 8; one for kinds 2 to 4 and 8, for kind 1 whose observation has a time, and where the actor's level
 /// table says so; for the rest the tick's seconds over the actor's block float `+0x24`, `+0x28` or `+0x2c` that
 /// is above zero. The level is `263d30`'s (0 to 2) and the table `0x44ae58` is read by `mode + level * 4`.
-pub async fn f2683f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, mode: i16) -> f32 {
+pub async fn get_awareness_delta(cx: &mut AiCx<'_>, reference: u32, actor: Handle, mode: i16) -> f32 {
     let block = x::ai::f1e51a0_block(cx, actor).await;
     if block == 0 {
         return 0.0;
@@ -136,7 +136,7 @@ pub async fn f2683f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, mode: i16
         4..=6 => {}
         _ => return if (1..=3).contains(&kind) || kind == 7 { 1.0 } else { 0.0 },
     }
-    let level = x::ai::f263d30(cx, actor).await;
+    let level = x::ai::actor_get_perception_knowledge(cx, actor).await;
     let index = i32::from(mode) + i32::from(level) * 4;
     let rate = rate_word(cx, index);
     let at = match rate {
@@ -156,19 +156,19 @@ pub async fn f2683f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, mode: i16
 
 /// `2684f0` (`eax` an actor): the first word of the block of the track of the actor's reference `+0x338`
 /// (`ax`); zero when it has none.
-pub fn f2684f0(cx: &AiCx<'_>, actor: Handle) -> i16 {
+pub fn target_get_prop_class(cx: &AiCx<'_>, actor: Handle) -> i16 {
     let reference = cx.actor(actor).o338();
     if reference == NONE {
         return 0;
     }
-    match perception::f25d700(cx, reference) {
+    match perception::prop_view_get(cx, reference) {
         Some(track) => l2::rd16(l2::track_block(l2::track(cx.ai, track)), 0) as i16,
         None => 0,
     }
 }
 
 /// `268700` (`eax` a clump): every prop of the clump whose object is gone is taken out (`26aaf0`).
-pub async fn f268700(cx: &mut AiCx<'_>, clump: u32) {
+pub async fn clump_remove_dead_references(cx: &mut AiCx<'_>, clump: u32) {
     let mut prop = l2::clump(cx.ai, clump).first_prop();
     while prop != NONE {
         let (object, next) = {
@@ -176,7 +176,7 @@ pub async fn f268700(cx: &mut AiCx<'_>, clump: u32) {
             (p.object(), p.next())
         };
         if !object_live(cx, object) {
-            x::ai::f26aaf0(cx, clump, prop).await;
+            x::ai::clump_delete_prop(cx, clump, prop).await;
         }
         prop = next;
     }
@@ -184,7 +184,7 @@ pub async fn f268700(cx: &mut AiCx<'_>, clump: u32) {
 
 /// `2687a0` (`eax` a clump): an active clump takes the tick as `+0x20` when one of its actors is active; with none it
 /// goes inactive and takes the tick before.
-pub fn f2687a0(cx: &mut AiCx<'_>, clump: u32) {
+pub fn clump_update_activation(cx: &mut AiCx<'_>, clump: u32) {
     if l2::clump(cx.ai, clump).active() == 0 {
         return;
     }
@@ -207,7 +207,7 @@ pub fn f2687a0(cx: &mut AiCx<'_>, clump: u32) {
 }
 
 /// `268810` (`eax` a clump): the clump is active again, with the least score of a prop 1.
-pub fn f268810(cx: &mut AiCx<'_>, clump: u32) {
+pub fn clump_activate(cx: &mut AiCx<'_>, clump: u32) {
     let c = l2::clump_mut(cx.ai, clump);
     c.set_active(1);
     c.set_o24(1);
@@ -215,23 +215,23 @@ pub fn f268810(cx: &mut AiCx<'_>, clump: u32) {
 
 /// `268840` (no arguments): each active clump is brought up to date (`2687a0`) and has its centre made
 /// (`268900`); then the actors are sorted into clumps (`2689d0`) and the clumps looked after (`268c90`).
-pub async fn f268840(cx: &mut AiCx<'_>) {
+pub async fn clumps_update_state(cx: &mut AiCx<'_>) {
     let mut last = -1;
     while cx.ai.globals.enabled() != 0 {
         let Some(h) = next_clump(cx, last) else { break };
         last = i32::from(h.index());
         if l2::clump(cx.ai, h.raw()).active() != 0 {
-            f2687a0(cx, h.raw());
-            f268900(cx, h.raw());
+            clump_update_activation(cx, h.raw());
+            clump_update_position(cx, h.raw());
         }
     }
-    f2689d0(cx).await;
-    f268c90(cx).await;
+    clumps_update_actor_membership(cx).await;
+    cull_dead_clumps(cx).await;
 }
 
 /// `268900` (`eax` a clump): the clump's centre is the mean of its actors' positions (`+0x238`) and its count their
 /// number; the mean is the reciprocal of the count times each sum, on the x87 stack, so with its precision.
-pub fn f268900(cx: &mut AiCx<'_>, clump: u32) {
+pub fn clump_update_position(cx: &mut AiCx<'_>, clump: u32) {
     let mut sum = [0.0f32; 3];
     let mut count: i16 = 0;
     let mut actor = l2::clump(cx.ai, clump).first_actor();
@@ -272,9 +272,9 @@ pub fn f268900(cx: &mut AiCx<'_>, clump: u32) {
 /// `2689d0` (no arguments): each active actor goes to the clump of its team with the best weight (`268bb0`, above
 /// nothing); one with none makes a clump (`269040`); the actor moves out of its old clump (`269580` takes the old
 /// clump's props into the new, `2694d0` lets the actor go) and into the new (`269250`).
-pub async fn f2689d0(cx: &mut AiCx<'_>) {
+pub async fn clumps_update_actor_membership(cx: &mut AiCx<'_>) {
     let mut it = ActorIter::new(true);
-    let mut next = actors::f1e46c0(cx, &mut it);
+    let mut next = actors::actor_iterator_next(cx, &mut it);
     while let Some(actor) = next {
         let team = cx.actor(actor).team();
         let mut best = NONE;
@@ -286,7 +286,7 @@ pub async fn f2689d0(cx: &mut AiCx<'_>) {
                 if l2::clump(cx.ai, h.raw()).team() != team {
                     continue;
                 }
-                let weight = f268bb0(cx, h.raw(), actor);
+                let weight = score_clump(cx, h.raw(), actor);
                 if weight > best_weight {
                     best = h.raw();
                     best_weight = weight;
@@ -297,34 +297,34 @@ pub async fn f2689d0(cx: &mut AiCx<'_>) {
             let current = cx.actor(actor).clump();
             if best != current {
                 if current != NONE {
-                    f269580(cx, best, current).await;
+                    clump_absorb_memory(cx, best, current).await;
                     let again = cx.actor(actor).clump();
-                    f2694d0(cx, again, actor).await;
+                    clump_remove_actor(cx, again, actor).await;
                 }
-                f269250(cx, best, actor).await;
+                clump_add_actor(cx, best, actor).await;
             }
         } else {
             let position = cx.actor(actor).o238();
-            let new = f269040(cx, position, team as u16).await;
+            let new = new_clump(cx, position, team as u16).await;
             if new != NONE {
                 let current = cx.actor(actor).clump();
                 if current != NONE {
                     l2::clump_mut(cx.ai, new).set_centre(position);
-                    f269580(cx, new, current).await;
+                    clump_absorb_memory(cx, new, current).await;
                     let again = cx.actor(actor).clump();
-                    f2694d0(cx, again, actor).await;
+                    clump_remove_actor(cx, again, actor).await;
                 }
-                f269250(cx, new, actor).await;
+                clump_add_actor(cx, new, actor).await;
             }
         }
-        next = actors::f1e46c0(cx, &mut it);
+        next = actors::actor_iterator_next(cx, &mut it);
     }
 }
 
 /// `268bb0` (`eax` a clump's record, `ecx` an actor): the weight of the actor to the clump, on the x87 stack: the
 /// distance from the clump's centre to the actor; none (0) past 6, one (1) inside 4, else the clump's count times 10
 /// over the distance as a word, but no more than one.
-pub fn f268bb0(cx: &AiCx<'_>, clump: u32, actor: Handle) -> f32 {
+pub fn score_clump(cx: &AiCx<'_>, clump: u32, actor: Handle) -> f32 {
     let (centre, count) = {
         let c = l2::clump(cx.ai, clump);
         (c.centre(), c.count())
@@ -382,7 +382,7 @@ pub fn f268bb0(cx: &AiCx<'_>, clump: u32, actor: Handle) -> f32 {
 }
 
 /// `268c60` (`eax` a clump): the clump's `+0x38` is the tick.
-pub fn f268c60(cx: &mut AiCx<'_>, clump: u32) {
+pub fn clump_mark_relevance(cx: &mut AiCx<'_>, clump: u32) {
     let tick = cx.tick.tick;
     l2::clump_mut(cx.ai, clump).set_o38(tick);
 }
@@ -400,7 +400,7 @@ async fn actor_seen(cx: &mut AiCx<'_>, actor: Handle) -> bool {
         if theirs == NONE {
             continue;
         }
-        let at = x::obj::fb9dd0(cx, theirs).await;
+        let at = x::obj::object_get_origin(cx, theirs).await;
         let dz = at[2] - pos[2];
         let dy = at[1] - pos[1];
         let dx = at[0] - pos[0];
@@ -409,7 +409,7 @@ async fn actor_seen(cx: &mut AiCx<'_>, actor: Handle) -> bool {
             return true;
         }
     }
-    unit != NONE && x::obj::fbba80(cx, unit).await
+    unit != NONE && x::obj::object_visible_to_any_player(cx, unit).await
 }
 
 /// `268c90`'s turn for one actor that nobody is near: its unit (or its swarm) is let go and its target is released.
@@ -419,12 +419,12 @@ async fn release_actor(cx: &mut AiCx<'_>, actor: Handle) {
         (a.o26c(), a.unit(), a.other())
     };
     let target = if target != NONE && target != unit { target } else { NONE };
-    actors::f1e2a90(cx, actor).await;
+    actors::actor_died(cx, actor).await;
     if unit != NONE {
-        x::obj::fb83b0(cx, unit, 1).await;
-        x::obj::fb8460(cx, unit, 1).await;
+        x::obj::object_pre_delete_recursive(cx, unit, 1).await;
+        x::obj::object_delete_recursive(cx, unit, 1).await;
     } else if other != NONE {
-        crate::swarms::f28e200(cx, Handle::from_raw(other)).await;
+        crate::swarms::swarm_delete(cx, Handle::from_raw(other)).await;
     }
     if target == NONE || !object_live(cx, target) {
         return;
@@ -437,13 +437,13 @@ async fn release_actor(cx: &mut AiCx<'_>, actor: Handle) {
         }
         more = x::unit::fd0690(cx, &mut walk).await;
     }
-    x::obj::fb8540(cx, Handle::from_raw(target)).await;
+    x::obj::object_delete(cx, Handle::from_raw(target)).await;
 }
 
 /// `268c90` (no arguments): a clump that was told of an actor near a player (`+0x3c`) and has not been told for ten
 /// seconds has its actors looked at: one with a unit or swarm no player is near is let go (`1e2a90`, the unit or
 /// swarm, the target), one that is near keeps the flag. A clump left with no actors is freed (`2691b0`).
-pub async fn f268c90(cx: &mut AiCx<'_>) {
+pub async fn cull_dead_clumps(cx: &mut AiCx<'_>) {
     let mut last = -1;
     while cx.ai.globals.enabled() != 0 {
         let Some(h) = next_clump(cx, last) else { break };
@@ -475,7 +475,7 @@ pub async fn f268c90(cx: &mut AiCx<'_>) {
             }
         }
         if l2::clump(cx.ai, raw).count() == 0 {
-            f2691b0(cx, raw).await;
+            clump_delete(cx, raw).await;
         }
     }
 }
@@ -483,7 +483,7 @@ pub async fn f268c90(cx: &mut AiCx<'_>) {
 /// `269040` (stack 0 a pointer to a position, stack 1 a team word): a new clump at the position, its handle. A full
 /// array gives up the clump that has gone longest without an active actor (`+0x20`) when the AI is enabled; none when
 /// there is nothing to give up.
-pub async fn f269040(cx: &mut AiCx<'_>, position: [f32; 3], team: u16) -> u32 {
+pub async fn new_clump(cx: &mut AiCx<'_>, position: [f32; 3], team: u16) -> u32 {
     let mut made = cx.ai.clumps.alloc(Clump::default());
     if made.is_none() && cx.ai.globals.enabled() != 0 {
         let mut oldest = i32::MAX;
@@ -500,7 +500,7 @@ pub async fn f269040(cx: &mut AiCx<'_>, position: [f32; 3], team: u16) -> u32 {
         if best == NONE {
             return NONE;
         }
-        f2691b0(cx, best).await;
+        clump_delete(cx, best).await;
         made = cx.ai.clumps.alloc(Clump::default());
     }
     let Some(h) = made else { return NONE };
@@ -529,18 +529,18 @@ pub async fn f269040(cx: &mut AiCx<'_>, position: [f32; 3], team: u16) -> u32 {
 
 /// `2691b0` (stack 0 a clump's record): every prop is taken out (`26aaf0`), every actor let go (`2694d0`) and the
 /// clump freed.
-pub async fn f2691b0(cx: &mut AiCx<'_>, clump: u32) {
+pub async fn clump_delete(cx: &mut AiCx<'_>, clump: u32) {
     let mut prop = l2::clump(cx.ai, clump).first_prop();
     while prop != NONE {
         let next = l2::prop(cx.ai, prop).next();
-        x::ai::f26aaf0(cx, clump, prop).await;
+        x::ai::clump_delete_prop(cx, clump, prop).await;
         prop = next;
     }
     let mut actor = l2::clump(cx.ai, clump).first_actor();
     while actor != NONE {
         let ah = Handle::from_raw(actor);
         let next = cx.actor(ah).next_in_clump();
-        f2694d0(cx, clump, ah).await;
+        clump_remove_actor(cx, clump, ah).await;
         actor = next;
     }
     let h = l2::handle(&cx.ai.clumps, clump, "clump");
@@ -551,13 +551,13 @@ pub async fn f2691b0(cx: &mut AiCx<'_>, clump: u32) {
 /// actor's prop references are shared with the clump's props (`26b1d0`): each reference moves to the clump's prop for
 /// its object (`26b120`), or, with none, is taken off the actor and freed with its track; then each prop of the
 /// clump that no reference of the actor covers gets a reference of the actor's (`26a8d0`, `26aa40`).
-pub async fn f269250(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
+pub async fn clump_add_actor(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
     {
         let c = l2::clump_mut(cx.ai, clump);
         let n = c.count();
         c.set_count(n.wrapping_add(1));
     }
-    x::ai::f26b1d0(cx, actor).await;
+    x::ai::actor_remove_unacknowledged_prop_refs(cx, actor).await;
     let head = l2::clump(cx.ai, clump).first_actor();
     {
         let a = cx.actor_mut(actor);
@@ -585,9 +585,9 @@ pub async fn f269250(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
             (r.next(), r.object())
         };
         mark(cx, object, stamp);
-        let prop = x::ai::f26b120(cx, clump, object).await;
+        let prop = x::ai::clump_get_prop_datum(cx, clump, object).await;
         if prop == NONE {
-            x::ai::f26abd0(cx, reference).await;
+            x::ai::actor_remove_prop_ref(cx, reference).await;
             let track = l2::prop_ref(cx.ai, reference).track();
             if track != NONE {
                 let th = l2::handle(&cx.ai.tracks, track, "track");
@@ -607,10 +607,10 @@ pub async fn f269250(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
             (p.next(), p.object())
         };
         if mark(cx, object, stamp) {
-            let r = x::ai::f26a8d0(cx, prop).await;
+            let r = x::ai::clump_new_prop_ref(cx, prop).await;
             if r != NONE {
                 link_reference(cx, prop, r);
-                x::ai::f26aa40(cx, actor, r).await;
+                x::ai::actor_add_prop_ref(cx, actor, r).await;
             }
         }
         prop = next;
@@ -635,7 +635,7 @@ fn link_reference(cx: &mut AiCx<'_>, prop: u32, reference: u32) {
 /// `2694d0` (`eax` a clump's record, `edx` an actor): the actor is taken out of the clump's list, wherever it stands
 /// (found by its whole handle; none found leaves the clump as it is), its references are let go of their props
 /// (`26ac60`) and the clump's count takes one off.
-pub async fn f2694d0(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
+pub async fn clump_remove_actor(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
     let mut before: Option<Handle> = None;
     let mut at = l2::clump(cx.ai, clump).first_actor();
     if at == NONE {
@@ -659,7 +659,7 @@ pub async fn f2694d0(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
     let mut reference = cx.actor(actor).prop_refs();
     while reference != NONE {
         let next = l2::prop_ref(cx.ai, reference).next();
-        x::ai::f26ac60(cx, reference).await;
+        x::ai::clump_remove_prop_ref(cx, reference).await;
         reference = next;
     }
     let c = l2::clump_mut(cx.ai, clump);
@@ -671,7 +671,7 @@ pub async fn f2694d0(cx: &mut AiCx<'_>, clump: u32, actor: Handle) {
 /// (a swarm object by the swarm's objects, not its own); each prop of the other whose object is of any type (`badc0`)
 /// and not yet marked is copied to the taker (`26a860`, `26a960`). The taker then takes the larger range
 /// `+0x2c`, the union of the flags `+0x30`, the larger tick `+0x34` and the larger score `+0x26` with its tick.
-pub async fn f269580(cx: &mut AiCx<'_>, dest: u32, src: u32) {
+pub async fn clump_absorb_memory(cx: &mut AiCx<'_>, dest: u32, src: u32) {
     let stamp = begin_marks(cx);
     let mut prop = l2::clump(cx.ai, dest).first_prop();
     while prop != NONE {
@@ -704,7 +704,7 @@ pub async fn f269580(cx: &mut AiCx<'_>, dest: u32, src: u32) {
             continue;
         }
         let object = l2::prop(cx.ai, prop).object();
-        if !x::obj::fbadc0(cx, Handle::from_raw(object), u32::MAX).await {
+        if !x::obj::object_try_and_get_and_verify_type(cx, Handle::from_raw(object), u32::MAX).await {
             continue;
         }
         if !mark(cx, object, stamp) {
@@ -712,7 +712,7 @@ pub async fn f269580(cx: &mut AiCx<'_>, dest: u32, src: u32) {
         }
         let copy = x::ai::f26a860(cx, prop, dest).await;
         if copy != NONE {
-            x::ai::f26a960(cx, dest, copy).await;
+            x::ai::clump_add_prop(cx, dest, copy).await;
         }
     }
     end_marks(cx);
@@ -737,7 +737,7 @@ pub async fn f269580(cx: &mut AiCx<'_>, dest: u32, src: u32) {
 /// `269da0` (stack 0 and 1 two candidates): the order of the candidates `269870` sorts: the larger score word
 /// (`+8`) first. For equal scores an existing prop (`+0xc`) comes before none.
 /// With both present or both absent the comparator returns +1 in either order.
-pub fn f269da0(a: &[u32; 4], b: &[u32; 4]) -> i32 {
+pub fn clump_qsort_compare_temp_props(a: &[u32; 4], b: &[u32; 4]) -> i32 {
     let (x, y) = (a[2] as u16 as i16, b[2] as u16 as i16);
     if x > y {
         -1
@@ -767,7 +767,7 @@ const CLUMP_PROPS_LOW_SCORE: i16 = 0x14;
 /// are given props: a candidate without one gets a new prop (`26a4f0`, `26a310`, `26a960`), one with one the score
 /// and, when its kind changes, the observation of the new kind; at most `CLUMP_PROPS` are kept, the rest (and the
 /// low scores after `CLUMP_PROPS_LOW_SCORE`) dropped.
-pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
+pub async fn clump_update_perception(cx: &mut AiCx<'_>, clump: u32) {
     let mut range = 50.0f32;
     let mut actor = l2::clump(cx.ai, clump).first_actor();
     while actor != NONE {
@@ -839,16 +839,16 @@ pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
             logging::gap!((), "sim-ai gap: more than {} candidates in a clump's props (0x269870)", x::ai::CANDIDATES);
             break;
         }
-        let score = x::ai::f269e60(cx, object, clump, prop, &mut entries[slot]).await;
+        let score = x::ai::clump_consider_object(cx, object, clump, prop, &mut entries[slot]).await;
         if score >= l2::clump(cx.ai, clump).o24() {
             count += 1;
         } else {
-            x::ai::f26aaf0(cx, clump, prop).await;
+            x::ai::clump_delete_prop(cx, clump, prop).await;
         }
         prop = next;
     }
     let mut it = [0x1023u32, 0, NONE, 0x8686_8686];
-    while x::obj::fbaeb0(cx, &mut it).await {
+    while x::obj::object_iterator_next(cx, &mut it).await {
         let object = it[2];
         let cluster = i32::from(l2::body_u16(cx, object, 0x2c) as i16);
         let hit = match mask_word(&bits, &it, cluster >> 5) {
@@ -856,12 +856,12 @@ pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
             None => logging::gap!(false, "sim-ai gap: cluster {cluster} outside the cluster mask of {clusters} (0x269870)"),
         };
         if hit {
-            x::ai::f269de0(cx, object, clump, &mut entries, &mut count).await;
+            x::ai::recursive_clump_consider_object(cx, object, clump, &mut entries, &mut count).await;
         }
     }
     end_marks(cx);
     let n = count as i16;
-    crt_qsort(&mut entries[..n.max(0) as usize], &|a, b| f269da0(a, b));
+    crt_qsort(&mut entries[..n.max(0) as usize], &|a, b| clump_qsort_compare_temp_props(a, b));
     let mut created: i16 = 0;
     let mut i: i16 = 0;
     loop {
@@ -875,10 +875,10 @@ pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
         }
         let kind = e[0] as u16 as i16;
         if e[3] == NONE {
-            let made = x::ai::f26a4f0(cx, clump, u32::from(score as u16)).await;
+            let made = x::ai::clump_new_prop_internal(cx, clump, u32::from(score as u16)).await;
             if made != NONE {
-                x::ai::f26a310(cx, e[1], kind, clump, made, u32::from(score as u16)).await;
-                x::ai::f26a960(cx, clump, made).await;
+                x::ai::clump_new_prop_init(cx, e[1], kind, clump, made, u32::from(score as u16)).await;
+                x::ai::clump_add_prop(cx, clump, made).await;
                 created = created.wrapping_add(1);
             }
         } else if prop_live(cx, e[3]) {
@@ -897,7 +897,7 @@ pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
     for k in i.max(0)..n {
         let p = entries[k as usize][3];
         if p != NONE && prop_live(cx, p) {
-            x::ai::f26aaf0(cx, clump, p).await;
+            x::ai::clump_delete_prop(cx, clump, p).await;
         }
     }
 }
@@ -946,7 +946,7 @@ async fn change_kind(cx: &mut AiCx<'_>, prop: u32, kind: i16) {
                 }
                 (p.object(), b)
             };
-            x::ai::f25ccd0(cx, &mut block, object).await;
+            x::ai::prop_state_refresh(cx, &mut block, object).await;
             let p = l2::prop_mut(cx.ai, prop);
             for (i, w) in block.iter().enumerate() {
                 l2::wr32(&mut p.bytes, 0x58 + i * 4, *w);
@@ -958,7 +958,7 @@ async fn change_kind(cx: &mut AiCx<'_>, prop: u32, kind: i16) {
 
 /// The word `w` of the cluster mask as `269b56` tests it: `test [esp+eax*4+34h]`, no bounds. The mask
 /// starts at `esp+0x34`, and the four words below it (`esp+0x24` to `0x30`) are the object
-/// iterator `it` that `fbaeb0` walks, so a cluster of -1 to -128 (the object is in no cluster) reads the
+/// iterator `it` that `object_iterator_next` walks, so a cluster of -1 to -128 (the object is in no cluster) reads the
 /// iterator's words, the last one (`0x86868686` at the start) first. Beyond that it is other locals.
 fn mask_word(bits: &[u32], it: &[u32; 4], w: i32) -> Option<u32> {
     match w {

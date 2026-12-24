@@ -1,6 +1,6 @@
 //! Differential cases for `b9dd0`, the object's world position, which the AI reads from its own object table
 //! (`sim_ai::x::obj::object_origin`) and from the guest when the table does not settle it. Each case seeds a
-//! parent and a child and runs the lifted original against `x::obj::fb9dd0`; the bool names whether the typed read
+//! parent and a child and runs the lifted original against `x::obj::object_get_origin`; the bool names whether the typed read
 //! answers it (no callout) or the guest call does. Run by `oracle::origin_matches_the_lifted_original`.
 
 use sim_ai::case::{Case, Cmp, Fixture};

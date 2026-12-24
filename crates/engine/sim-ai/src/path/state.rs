@@ -438,7 +438,7 @@ pub(crate) fn sift_up(cx: &mut AiCx<'_>, b: u32, pos: i32) {
     if shape(cx).wide {
         wide(b, |w| w.sift_up(pos as u32));
     } else {
-        super::refs::f271e50(cx, b, pos as i16);
+        super::refs::path_heap_bubble_up(cx, b, pos as i16);
     }
 }
 
@@ -447,7 +447,7 @@ pub(crate) fn sift_down(cx: &mut AiCx<'_>, b: u32, pos: i32) {
     if shape(cx).wide {
         wide(b, |w| w.sift_down(pos as u32));
     } else {
-        super::refs::f271ef0(cx, b, pos as i16);
+        super::refs::path_heap_bubble_down(cx, b, pos as i16);
     }
 }
 
@@ -467,7 +467,7 @@ pub(crate) fn push(cx: &mut AiCx<'_>, b: u32, node: u32, key: i32) {
             w.sift_up(count as u32);
         });
     } else {
-        super::refs::f271fd0(cx, b, word_of_index(node), key as i16);
+        super::refs::path_heap_insert(cx, b, word_of_index(node), key as i16);
     }
 }
 
@@ -540,11 +540,11 @@ pub(crate) fn unstage(cx: &mut AiCx<'_>, b: u32, i: u32, slot: u32) {
 /// sector, from its hash. The probe starts at the sector's low nine bits times 8 and steps one slot at a time,
 /// wrapping at 4096, until a slot holds none or a record whose sector (`+8`, a dword) is the key. Retail would spin
 /// on a full table with no match; at most one probe a slot is made here, and none is the answer then.
-pub fn f272700(cx: &mut AiCx<'_>, b: u32, key: u32) -> u16 {
+pub fn path_node_from_hash_table(cx: &mut AiCx<'_>, b: u32, key: u32) -> u16 {
     word_of_index(find(cx, b, key))
 }
 
-/// [`f272700`] at any limit: the index, [`NONE`] for none.
+/// [`path_node_from_hash_table`] at any limit: the index, [`NONE`] for none.
 pub(crate) fn find(cx: &mut AiCx<'_>, b: u32, key: u32) -> u32 {
     let s = shape(cx);
     let mut slot = s.bucket(key);

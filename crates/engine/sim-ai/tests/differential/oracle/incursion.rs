@@ -109,7 +109,7 @@ fn incursion_road_search_crosses_both_ways_and_rejects_a_cut() {
                     nav: &Nav::default(),
                     host: &mut host,
                 };
-                drive(sim_ai::path::build2::f2715a0(&mut cx, STATE))
+                drive(sim_ai::path::build2::path_state_find(&mut cx, STATE))
             };
             assert_eq!(u8::from(actual), lifted, "{from} -> {to}, cut={cut}");
             if actual {

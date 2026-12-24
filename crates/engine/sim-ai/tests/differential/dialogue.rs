@@ -739,7 +739,7 @@ pub fn report_original_failures(failed: &[String]) {
 
 /// The game store's pair tables for a case that seeds the guest's (`[0x4f55ec]`, the block at
 /// [`PAIRS`]). The original reads the bits from guest memory; the port reads them from the game
-/// store (`x::game::fbfe60` the table at `+0xc4`, `f20f040` the one at `+0xa4`), which `Fixture::raw`
+/// store (`x::game::fbfe60` the table at `+0xc4`, `dialogue_team_get` the one at `+0xa4`), which `Fixture::raw`
 /// does not reach. Both stores start from the same bytes.
 pub fn seed_game(f: &Fixture, game: &mut sim_game::GameState) {
     let Some((_, table)) = f.raw.iter().find(|(at, _)| *at == PAIRS) else { return };

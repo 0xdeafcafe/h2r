@@ -145,7 +145,7 @@ async fn may_speak_in_vehicle(cx: &mut AiCx<'_>, line: &Line, occupant: u32) -> 
     }
     let ours = l2::body_u16(cx, line.subject, UNIT_TEAM) as i16;
     let theirs = l2::body_u16(cx, occupant, UNIT_TEAM) as i16;
-    if x::game::f1df560(cx, theirs, ours).await {
+    if x::game::game_team_is_enemy(cx, theirs, ours).await {
         return false;
     }
     l2::body_u32(cx, occupant, body::UNIT_ACTOR) != NONE

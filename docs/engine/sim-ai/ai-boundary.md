@@ -100,7 +100,7 @@ Four facts decide the boundary.
 
 ### The actor's tick across the boundary
 
-`actors::f1e34e0` is one actor's update; row 3 calls it for five actors a
+`actors::actor_update` is one actor's update; row 3 calls it for five actors a
 tick. The right column is the side under option B.
 
 ```mermaid
@@ -368,7 +368,7 @@ Stage 3, closing the boundary:
 ## Evidence
 
 - Every number: [notes/2026-11-30-ai-boundary.md](notes/2026-11-30-ai-boundary.md), with the method.
-- The per-actor call order: `crates/engine/sim-ai/src/actors.rs`, `f1e34e0` (**Code**).
+- The per-actor call order: `crates/engine/sim-ai/src/actors.rs`, `actor_update` (**Code**).
 - The windows and the behaviour table: [notes/2026-11-29-ai-census.md](notes/2026-11-29-ai-census.md).
 - What a port's callout costs under AI waves, before and after the storeless and watched callouts: [notes/2026-12-03-ai-waves-callouts.md](notes/2026-12-03-ai-waves-callouts.md).
 

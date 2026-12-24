@@ -2,7 +2,7 @@
 
 use sim_world::Handle;
 
-use crate::actors::{ActorIter, f1e46c0};
+use crate::actors::{ActorIter, actor_iterator_next};
 use crate::cx::AiCx;
 use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
@@ -11,154 +11,161 @@ use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x249c20, "perception::f249c20"),
-    (0x249d60, "perception::f249d60"),
-    (0x249ed0, "perception::f249ed0"),
-    (0x25a130, "perception::f25a130"),
-    (0x267550, "perception::f267550"),
-    (0x2675b0, "perception::f2675b0"),
-    (0x2675f0, "perception::f2675f0"),
-    (0x267680, "perception::f267680"),
-    (0x26b7a0, "perception::f26b7a0"),
-    (0x25ac00, "perception::f25ac00"),
-    (0x25af70, "perception::f25af70"),
-    (0x25ccd0, "perception::f25ccd0"),
-    (0x263ed0, "perception::f263ed0"),
-    (0x2640c0, "perception::f2640c0"),
-    (0x2641c0, "perception::f2641c0"),
-    (0x26b230, "perception::f26b230"),
-    (0x25aa10, "perception::f25aa10"),
-    (0x25aad0, "perception::f25aad0"),
-    (0x25ab50, "perception::f25ab50"),
-    (0x25aba0, "perception::f25aba0"),
-    (0x25ace0, "perception::f25ace0"),
-    (0x25b620, "perception::f25b620"),
-    (0x25b910, "perception::f25b910"),
-    (0x25bba0, "perception::f25bba0"),
-    (0x25bc20, "perception::f25bc20"),
-    (0x25bf10, "perception::f25bf10"),
-    (0x25c050, "perception::f25c050"),
-    (0x25c170, "perception::f25c170"),
-    (0x25c3e0, "perception::f25c3e0"),
-    (0x25c440, "perception::f25c440"),
-    (0x25c4e0, "perception::f25c4e0"),
-    (0x25c570, "perception::f25c570"),
-    (0x25c780, "perception::f25c780"),
-    (0x25db60, "perception::f25db60"),
-    (0x25c820, "perception::f25c820"),
-    (0x25c860, "perception::f25c860"),
-    (0x25cca0, "perception::f25cca0"),
-    (0x25d510, "perception::f25d510"),
-    (0x25d580, "perception::f25d580"),
-    (0x25d610, "perception::f25d610"),
-    (0x25d670, "perception::f25d670"),
+    (0x249c20, "perception::structure_get_cluster_ai_deafening"),
+    (0x249d60, "perception::structure_get_cluster_distance"),
+    (0x249ed0, "perception::structure_bsp_get_cluster_encoded_sound_distance"),
+    (0x25a130, "perception::cs_directmovement_update_facing"),
+    (0x267550, "perception::actor_is_majorly_scary"),
+    (0x2675b0, "perception::actor_prop_is_majorly_scary"),
+    (0x2675f0, "perception::unit_has_scary_weapon"),
+    (0x267680, "perception::actor_prop_has_scary_weapon"),
+    (0x26b7a0, "perception::clump_notify_sighted_new_prop"),
+    (0x25ac00, "perception::stimuli_refresh"),
+    (0x25af70, "perception::vocalize_found_prop"),
+    (0x25ccd0, "perception::prop_state_refresh"),
+    (0x263ed0, "perception::actor_audibility_at_point"),
+    (0x2640c0, "perception::actor_perception_find_target_data"),
+    (0x2641c0, "perception::actor_perception_find_sense_position"),
+    (0x26b230, "perception::clump_get_clump_prop"),
+    (0x25aa10, "perception::cs_handle_deleted_object"),
+    (0x25aad0, "perception::cs_get_crouch_modifier"),
+    (0x25ab50, "perception::valid_point_ref"),
+    (0x25aba0, "perception::actor_stimulus_clear"),
+    (0x25ace0, "perception::actor_stimulus_surprise"),
+    (0x25b620, "perception::actor_stimulus_prop_sound"),
+    (0x25b910, "perception::actor_stimulus_switched_danger_zone"),
+    (0x25bba0, "perception::actor_stimulus_bumped"),
+    (0x25bc20, "perception::actor_stimulus_environmental_noise"),
+    (0x25bf10, "perception::actor_stimulus_prop_just_killed"),
+    (0x25c050, "perception::actor_stimulus_vehicle_eviction"),
+    (0x25c170, "perception::props_initialize"),
+    (0x25c3e0, "perception::prop_initialize_state"),
+    (0x25c440, "perception::prop_initialize_view"),
+    (0x25c4e0, "perception::prop_reset_search"),
+    (0x25c570, "perception::prop_new_tracking_datum"),
+    (0x25c780, "perception::prop_remove_tracking"),
+    (0x25db60, "perception::tracking_data_cleanup"),
+    (0x25c820, "perception::prop_unacknowledge"),
+    (0x25c860, "perception::prop_orphan"),
+    (0x25cca0, "perception::prop_get_ineffability"),
+    (0x25d510, "perception::actor_disregard_orphans"),
+    (0x25d580, "perception::actor_unacknowledge_orphans"),
+    (0x25d610, "perception::prop_should_refresh_status"),
+    (0x25d670, "perception::prop_state_get"),
     (0x25d690, "perception::f25d690"),
-    (0x25d700, "perception::f25d700"),
+    (0x25d700, "perception::prop_view_get"),
     (0x25d740, "perception::f25d740"),
-    (0x25d770, "perception::f25d770"),
-    (0x25d810, "perception::f25d810"),
-    (0x25d020, "perception::f25d020"),
-    (0x25c230, "perception::f25c230"),
-    (0x25c3a0, "perception::f25c3a0"),
-    (0x25ae40, "perception::f25ae40"),
-    (0x25d420, "perception::f25d420"),
-    (0x25bcb0, "perception::f25bcb0"),
-    (0x25bcf0, "perception::f25bcf0"),
-    (0x25d970, "perception::f25d970"),
-    (0x25d9b0, "perception::f25d9b0"),
-    (0x25da00, "perception::f25da00"),
-    (0x25da40, "perception::f25da40"),
-    (0x25dac0, "perception::f25dac0"),
-    (0x25dd20, "perception::f25dd20"),
-    (0x25dd30, "perception::f25dd30"),
-    (0x25dd50, "perception::f25dd50"),
-    (0x25b120, "perception::f25b120"),
-    (0x25b440, "perception::f25b440"),
-    (0x25a380, "perception::f25a380"),
-    (0x25b6b0, "perception::f25b6b0"),
-    (0x25b9f0, "perception::f25b9f0"),
-    (0x25c9d0, "perception::f25c9d0"),
-    (0x25cb60, "perception::f25cb60"),
-    (0x26c180, "perception::f26c180"),
+    (0x25d770, "perception::prop_ref_get_acknowledged_by_object_index"),
+    (0x25d810, "perception::prop_ref_get_by_object_index"),
+    (0x25d020, "perception::prop_perceive"),
+    (0x25c230, "perception::prop_acknowledge"),
+    (0x25c3a0, "perception::track_prop_ref"),
+    (0x25ae40, "perception::actor_stimulus_prop_acknowledged"),
+    (0x25d420, "perception::actor_prop_abandon_search"),
+    (0x25bcb0, "perception::actor_stimulus_weapon_detonation"),
+    (0x25bcf0, "perception::actor_stimulus_heard_shooting"),
+    (0x25d970, "perception::uninspected_orphan"),
+    (0x25d9b0, "perception::pref_unreachable"),
+    (0x25da00, "perception::pref_inspected_orphan"),
+    (0x25da40, "perception::allow_orphanhood"),
+    (0x25dac0, "perception::actor_flush_prop_tracks"),
+    (0x25dd20, "perception::firing_position_ref_hash_function"),
+    (0x25dd30, "perception::firing_position_ref_hash_compare"),
+    (0x25dd50, "perception::pre_evaluator_global"),
+    (0x25b120, "perception::actor_stimulus_prop_sighted"),
+    (0x25b440, "perception::actor_stimulus_friend_body_sighted"),
+    (0x25a380, "perception::cs_apply_persistent_state"),
+    (0x25b6b0, "perception::actor_stimulus_acknowledged_danger_zone"),
+    (0x25b9f0, "perception::actor_stimulus_damage"),
+    (0x25c9d0, "perception::prop_get_visibility"),
+    (0x25cb60, "perception::prop_get_audibility"),
+    (0x26c180, "perception::actor_find_pathfinding_location"),
 ];
 
 /// Functions of this module called from outside the AI: the biped's `25aad0`, the player link's
 /// `25c050`, the array setup `25c170`, the actor's `25d770` and the clump's `26b230`.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x25aad0, Sig::new(&[Reg::Eax], 1, RetKind::Al), thunk_25aad0).replaces_guest(),
-    Entry::new(0x25c050, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), thunk_25c050).replaces_guest(),
-    Entry::new(0x25c170, Sig::new(&[], 0, RetKind::None), thunk_25c170).replaces_guest(),
-    Entry::new(0x25c570, Sig::new(&[Reg::Eax], 2, RetKind::Eax), thunk_25c570).replaces_guest(),
-    Entry::new(0x25d770, Sig::new(&[Reg::Eax], 1, RetKind::Eax), thunk_25d770).replaces_guest(),
-    Entry::new(0x25db60, Sig::new(&[], 0, RetKind::Al), thunk_25db60).replaces_guest(),
-    Entry::new(0x26b230, Sig::new(&[Reg::Ecx, Reg::Edi], 0, RetKind::Eax), thunk_26b230).replaces_guest(),
+    Entry::new(0x25aad0, Sig::new(&[Reg::Eax], 1, RetKind::Al), thunk_cs_get_crouch_modifier).replaces_guest(),
+    Entry::new(0x25c050, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), thunk_actor_stimulus_vehicle_eviction).replaces_guest(),
+    Entry::new(0x25c170, Sig::new(&[], 0, RetKind::None), thunk_props_initialize).replaces_guest(),
+    Entry::new(0x25c570, Sig::new(&[Reg::Eax], 2, RetKind::Eax), thunk_prop_new_tracking_datum).replaces_guest(),
+    Entry::new(0x25d770, Sig::new(&[Reg::Eax], 1, RetKind::Eax), thunk_prop_ref_get_acknowledged_by_object_index).replaces_guest(),
+    Entry::new(0x25db60, Sig::new(&[], 0, RetKind::Al), thunk_tracking_data_cleanup).replaces_guest(),
+    Entry::new(0x26b230, Sig::new(&[Reg::Ecx, Reg::Edi], 0, RetKind::Eax), thunk_clump_get_clump_prop).replaces_guest(),
     // The written senses (docs/engine/sim-ai/ai-boundary.md, lane 3); the thunks are in `sense` at the end of the file.
     // `25bcb0` and `25bcf0` run through `25d020`. Their guest entries stay available.
     // `25d670` is not hooked: it answers a guest pointer into the prop or track array, which the Rust
-    // copy cannot give; it is a two-copy reader (the lifted copy runs, `f25d670` serves the ports).
+    // copy cannot give; it is a two-copy reader (the lifted copy runs, `prop_state_get` serves the ports).
     // `249c20` and `249d60` read the bsp's sound tables and their two clusters only: a hook calls
     // them with no store imported (`sim_bridge::sim_ai_entries`), 200 calls a frame in a fight.
-    Entry::new(0x249c20, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Al), sense::thunk_249c20)
+    Entry::new(0x249c20, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Al), sense::thunk_structure_get_cluster_ai_deafening)
         .replaces_guest()
         .reads_tags_only(|t, a| Ret::al(sound_deafened(t, a.eax() as i32, a.ecx() as i32))),
-    Entry::new(0x249d60, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Float), sense::thunk_249d60)
+    Entry::new(0x249d60, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Float), sense::thunk_structure_get_cluster_distance)
         .replaces_guest()
         .reads_tags_only(|t, a| Ret::float(sound_distance(t, a.eax() as i32, a.ecx() as i32))),
-    Entry::new(0x25a130, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 0, RetKind::None), sense::thunk_25a130).replaces_guest(),
-    Entry::new(0x25aa10, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25aa10).replaces_guest(),
-    Entry::new(0x25aba0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25aba0).replaces_guest(),
-    Entry::new(0x25ac00, Sig::new(&[Reg::Eax, Reg::Ebx], 0, RetKind::None), sense::thunk_25ac00).replaces_guest(),
-    Entry::new(0x25bba0, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25bba0).replaces_guest(),
-    Entry::new(0x25bc20, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25bc20).replaces_guest(),
-    Entry::new(0x25bcb0, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), sense::thunk_25bcb0),
-    Entry::new(0x25bcf0, Sig::new(&[Reg::Ecx, Reg::Edx], 1, RetKind::None), sense::thunk_25bcf0),
-    Entry::new(0x25bf10, Sig::new(&[Reg::Eax, Reg::Edx], 1, RetKind::None), sense::thunk_25bf10).replaces_guest(),
-    Entry::new(0x25c3e0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25c3e0).replaces_guest(),
-    Entry::new(0x25c440, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25c440).replaces_guest(),
-    Entry::new(0x25c9d0, Sig::new(&[Reg::Eax, Reg::Ebx], 5, RetKind::Eax), sense::thunk_25c9d0).replaces_guest(),
-    Entry::new(0x25cb60, Sig::new(&[Reg::Eax, Reg::Edx], 5, RetKind::Eax), sense::thunk_25cb60).replaces_guest(),
-    Entry::new(0x25cca0, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), sense::thunk_25cca0).replaces_guest(),
-    Entry::new(0x25d420, Sig::new(&[Reg::Ecx, Reg::Ebx], 1, RetKind::None), sense::thunk_25d420).replaces_guest(),
-    Entry::new(0x25d610, Sig::new(&[Reg::Ecx], 0, RetKind::Al), sense::thunk_25d610).replaces_guest(),
-    Entry::new(0x25d970, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_25d970).replaces_guest(),
-    Entry::new(0x25da00, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_25da00).replaces_guest(),
-    Entry::new(0x263ed0, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 3, RetKind::Eax), sense::thunk_263ed0).replaces_guest(),
+    Entry::new(0x25a130, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 0, RetKind::None), sense::thunk_cs_directmovement_update_facing).replaces_guest(),
+    Entry::new(0x25aa10, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_cs_handle_deleted_object).replaces_guest(),
+    Entry::new(0x25aba0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_actor_stimulus_clear).replaces_guest(),
+    Entry::new(0x25ac00, Sig::new(&[Reg::Eax, Reg::Ebx], 0, RetKind::None), sense::thunk_stimuli_refresh).replaces_guest(),
+    Entry::new(0x25bba0, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_actor_stimulus_bumped).replaces_guest(),
+    Entry::new(0x25bc20, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_actor_stimulus_environmental_noise).replaces_guest(),
+    Entry::new(0x25bcb0, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), sense::thunk_actor_stimulus_weapon_detonation),
+    Entry::new(0x25bcf0, Sig::new(&[Reg::Ecx, Reg::Edx], 1, RetKind::None), sense::thunk_actor_stimulus_heard_shooting),
+    Entry::new(0x25bf10, Sig::new(&[Reg::Eax, Reg::Edx], 1, RetKind::None), sense::thunk_actor_stimulus_prop_just_killed).replaces_guest(),
+    Entry::new(0x25c3e0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_prop_initialize_state).replaces_guest(),
+    Entry::new(0x25c440, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_prop_initialize_view).replaces_guest(),
+    Entry::new(0x25c9d0, Sig::new(&[Reg::Eax, Reg::Ebx], 5, RetKind::Eax), sense::thunk_prop_get_visibility).replaces_guest(),
+    Entry::new(0x25cb60, Sig::new(&[Reg::Eax, Reg::Edx], 5, RetKind::Eax), sense::thunk_prop_get_audibility).replaces_guest(),
+    Entry::new(0x25cca0, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), sense::thunk_prop_get_ineffability).replaces_guest(),
+    Entry::new(0x25d420, Sig::new(&[Reg::Ecx, Reg::Ebx], 1, RetKind::None), sense::thunk_actor_prop_abandon_search).replaces_guest(),
+    Entry::new(0x25d610, Sig::new(&[Reg::Ecx], 0, RetKind::Al), sense::thunk_prop_should_refresh_status).replaces_guest(),
+    Entry::new(0x25d970, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_uninspected_orphan).replaces_guest(),
+    Entry::new(0x25da00, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_pref_inspected_orphan).replaces_guest(),
+    Entry::new(0x263ed0, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 3, RetKind::Eax), sense::thunk_actor_audibility_at_point).replaces_guest(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
 
-fn thunk_25c050<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `25c050`.
+fn thunk_actor_stimulus_vehicle_eviction<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
-        f25c050(cx, args.eax(), Handle::from_raw(args.ecx())).await;
+        actor_stimulus_vehicle_eviction(cx, args.eax(), Handle::from_raw(args.ecx())).await;
         Ret::none()
     })
 }
 
-fn thunk_25c170<'a>(cx: &'a mut AiCx<'_>, _args: &'a Args) -> Fut<'a> {
+/// `25c170`.
+fn thunk_props_initialize<'a>(cx: &'a mut AiCx<'_>, _args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
-        f25c170(cx);
+        props_initialize(cx);
         Ret::none()
     })
 }
 
-fn thunk_25c570<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-    Box::pin(async move { Ret::eax(f25c570(cx, Handle::from_raw(args.eax()), args.stack(0), args.stack(1) as u16 as i16)) })
+/// `25c570`.
+fn thunk_prop_new_tracking_datum<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(prop_new_tracking_datum(cx, Handle::from_raw(args.eax()), args.stack(0), args.stack(1) as u16 as i16)) })
 }
 
-fn thunk_25db60<'a>(cx: &'a mut AiCx<'_>, _args: &'a Args) -> Fut<'a> {
-    Box::pin(async move { Ret::al(f25db60(cx)) })
+/// `25db60`.
+fn thunk_tracking_data_cleanup<'a>(cx: &'a mut AiCx<'_>, _args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(tracking_data_cleanup(cx)) })
 }
 
-fn thunk_25d770<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-    Box::pin(async move { Ret::eax(f25d770(cx, Handle::from_raw(args.eax()), args.stack(0)).await) })
+/// `25d770`.
+fn thunk_prop_ref_get_acknowledged_by_object_index<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(prop_ref_get_acknowledged_by_object_index(cx, Handle::from_raw(args.eax()), args.stack(0)).await) })
 }
 
-fn thunk_26b230<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-    Box::pin(async move { Ret::eax(f26b230(cx, args.ecx(), args.edi())) })
+/// `26b230`.
+fn thunk_clump_get_clump_prop<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(clump_get_clump_prop(cx, args.ecx(), args.edi())) })
 }
 
-fn thunk_25aad0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-    Box::pin(async move { Ret::al(f25aad0(cx, Handle::from_raw(args.eax()), args.stack(0))) })
+/// `25aad0`.
+fn thunk_cs_get_crouch_modifier<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(cs_get_crouch_modifier(cx, Handle::from_raw(args.eax()), args.stack(0))) })
 }
 
 /// `25a130` (`eax` an actor, `ecx` a record, `edx` an object): the direction the record's kind (its
@@ -167,7 +174,7 @@ fn thunk_25aad0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
 /// along the up vector crossed with it (the object's `+0x7c` crossed with it when that is
 /// degenerate, the forward vector when both are), and its negation for 3. The three floats go to the
 /// record's `+0xc`; any other kind leaves it. `record` is the guest pointer to the record, read and written through the host.
-pub async fn f25a130(cx: &mut AiCx<'_>, actor: Handle, record: u32, object: u32) {
+pub async fn cs_directmovement_update_facing(cx: &mut AiCx<'_>, actor: Handle, record: u32, object: u32) {
     let (unit, facing) = {
         let a = cx.actor(actor);
         (a.unit(), a.facing_a())
@@ -207,7 +214,7 @@ pub async fn f25a130(cx: &mut AiCx<'_>, actor: Handle, record: u32, object: u32)
 /// `25aa10` (`eax` an actor, stack 0 an object): every command script in the actor's chain lets go of
 /// the object: each of its two timed slots (`+0x46` and `+0x52`) naming it is cleared, and its
 /// object slot (`+0xb0`) is cleared with the flags beside it.
-pub fn f25aa10(cx: &mut AiCx, actor: Handle, object: u32) {
+pub fn cs_handle_deleted_object(cx: &mut AiCx, actor: Handle, object: u32) {
     let mut script = cx.actor(actor).command_script();
     if script == NONE {
         return;
@@ -239,7 +246,7 @@ pub fn f25aa10(cx: &mut AiCx, actor: Handle, object: u32) {
 /// `25aad0` (`eax` an actor, stack 0 a guest pointer to a word, written through the host): whether the actor's command
 /// script has a positive float at `+0x60` while it is in state 0 or 1 and the actor's byte `+7` is
 /// clear; the float goes to `out`.
-pub fn f25aad0(cx: &mut AiCx, actor: Handle, out: u32) -> bool {
+pub fn cs_get_crouch_modifier(cx: &mut AiCx, actor: Handle, out: u32) -> bool {
     let a = cx.actor(actor);
     let script = a.command_script();
     if script == NONE || a.o7() != 0 {
@@ -261,7 +268,7 @@ pub fn f25aad0(cx: &mut AiCx, actor: Handle, out: u32) -> bool {
 
 /// `25ab50` (`edx` a handle: the area in the high word, the point in the low): whether the first
 /// zone of the scenario has that point.
-pub fn f25ab50(cx: &mut AiCx, handle: u32) -> bool {
+pub fn valid_point_ref(cx: &mut AiCx, handle: u32) -> bool {
     if handle == NONE {
         return false;
     }
@@ -271,7 +278,7 @@ pub fn f25ab50(cx: &mut AiCx, handle: u32) -> bool {
 /// `25aba0` (`eax` an actor): the actor's three impulse records (`+0x1c4`, `0xc` each) age: a record
 /// that holds a kind counts its word `+8` down and is emptied when it reaches 0; the byte `+0x3b8`
 /// is cleared.
-pub fn f25aba0(cx: &mut AiCx, actor: Handle) {
+pub fn actor_stimulus_clear(cx: &mut AiCx, actor: Handle) {
     let a = cx.actor_mut(actor);
     wr8(&mut a.bytes, 0x3b8, 0);
     for i in 0..3 {
@@ -295,7 +302,7 @@ pub fn f25aba0(cx: &mut AiCx, actor: Handle) {
 /// reference in `+0x3b4`); from level 3 the actor's top behaviour is told (`1a8220`) and its unit
 /// notified (`20ba60`, 0x27), and a direction within the cone ahead or behind of the actor's facing
 /// (`+0x290`) is passed to `1f57f0`.
-pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: u32) {
+pub async fn actor_stimulus_surprise(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: u32) {
     let direction = (direction != 0).then_some(Direction::Guest(direction));
     f25ace0_in(cx, level, reference, actor, direction).await;
 }
@@ -321,11 +328,11 @@ pub async fn f25ace0_in(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Ha
     if level < 3 {
         return;
     }
-    crate::behaviour::table::f1a8220(cx, actor, [0x43, 1, 3, 1, 0x38, 3]);
+    crate::behaviour::table::behavior_stimulus_register(cx, actor, [0x43, 1, 3, 1, 0x38, 3]);
     let object = if reference == NONE { NONE } else { l2::prop_ref(cx.ai, reference).object() };
     let unit = cx.actor(actor).unit();
     if unit != NONE {
-        x::ai::f20ba60(cx, 0x27u32, unit, object, NONE, NONE, None).await;
+        x::ai::ai_dialogue_event(cx, 0x27u32, unit, object, NONE, NONE, None).await;
     }
     let Some(direction) = direction else {
         return;
@@ -334,7 +341,7 @@ pub async fn f25ace0_in(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Ha
     if unit == NONE {
         return;
     }
-    if x::unit::f110ab0(cx, unit).await {
+    if x::unit::unit_animation_prevents_impulse(cx, unit).await {
         return;
     }
     let mut v = match direction {
@@ -361,13 +368,13 @@ pub async fn f25ace0_in(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Ha
     } else {
         return;
     };
-    x::ai::f1f57f0(cx, actor, code, v).await;
+    x::ai::actor_impulse_submit(cx, actor, code, v).await;
 }
 
 /// `25b620` (`eax` a prop reference, `ecx` an actor, stack 0 a flag): the actor tells its unit of the
 /// reference's object (`1fb7e0`, kind `0xd` with the flag, else `0xf`) unless it has no clump or its
 /// clump's byte `+0x30` is set.
-pub async fn f25b620(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: bool) {
+pub async fn actor_stimulus_prop_sound(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: bool) {
     let object = l2::prop_ref(cx.ai, reference).object();
     let clump = cx.actor(actor).clump();
     if clump == NONE {
@@ -377,14 +384,14 @@ pub async fn f25b620(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: boo
         return;
     }
     let kind = if flag { 0xd } else { 0xf };
-    x::ai::f1fb7e0(cx, kind, actor, None, object, NONE).await;
+    x::ai::actor_say(cx, kind, actor, None, object, NONE).await;
 }
 
 /// `25b910` (`eax` an actor, `ecx` a prop reference): when the reference is the actor's target
 /// (`+0x368`): with the byte `+0x35e` set, the unit is told (`20ba60`, 0xae) and `+0x35c` cleared;
 /// without it, `+0x35c` is set unless the state word `+0x35a` is 0 and the kind `+0x358` is not 1 or
 /// 4 and the character's first movement element's float `+0xc` is above a draw of the seed.
-pub async fn f25b910(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
+pub async fn actor_stimulus_switched_danger_zone(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
     let object = l2::prop_ref(cx.ai, reference).object();
     let a = cx.actor(actor);
     if reference != a.o368() {
@@ -394,7 +401,7 @@ pub async fn f25b910(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
         let unit = a.unit();
         cx.actor_mut(actor).set_o35c(0);
         if unit != NONE {
-            x::ai::f20ba60(cx, 0xaeu32, unit, object, NONE, NONE, None).await;
+            x::ai::ai_dialogue_event(cx, 0xaeu32, unit, object, NONE, NONE, None).await;
         }
         return;
     }
@@ -418,7 +425,7 @@ pub async fn f25b910(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
 /// `25bba0` (`eax` an actor, stack 0 a word): when the actor's state word `+0x684` is not positive it
 /// takes state 1 for a second and a half (`+0x686` the ticks, `+0x688` the state, `+0x68c` the word)
 /// and `+0x684` is cleared.
-pub fn f25bba0(cx: &mut AiCx, actor: Handle, word: u32) {
+pub fn actor_stimulus_bumped(cx: &mut AiCx, actor: Handle, word: u32) {
     if cx.actor(actor).o684() > 0 {
         return;
     }
@@ -431,7 +438,7 @@ pub fn f25bba0(cx: &mut AiCx, actor: Handle, word: u32) {
 }
 
 /// `25bc20` (`eax` an actor, stack 0 a word): as `25bba0` for state 6 and four seconds.
-pub fn f25bc20(cx: &mut AiCx, actor: Handle, word: u32) {
+pub fn actor_stimulus_environmental_noise(cx: &mut AiCx, actor: Handle, word: u32) {
     if cx.actor(actor).o684() > 0 {
         return;
     }
@@ -467,13 +474,13 @@ fn team_row_w6(cx: &mut AiCx<'_>, kind: i16) -> i16 {
 /// other actor is told (`1a8220`, 0x3e or 0x3f) when the first stands within eight units of it and
 /// their kind words relate through the team rows; and when the two have the same kind word, the
 /// other is told 0x18.
-pub async fn f25bf10(cx: &mut AiCx<'_>, actor: Handle, reference: u32, other: Handle) {
+pub async fn actor_stimulus_prop_just_killed(cx: &mut AiCx<'_>, actor: Handle, reference: u32, other: Handle) {
     let apart = if reference != NONE {
         let prop = l2::prop_ref(cx.ai, reference).prop();
         l2::prop(cx.ai, prop).o23() != 0
     } else {
         let (ta, tb) = (cx.actor(actor).team(), cx.actor(other).team());
-        x::game::f1df560(cx, tb, ta).await
+        x::game::game_team_is_enemy(cx, tb, ta).await
     };
     if apart {
         return;
@@ -488,13 +495,13 @@ pub async fn f25bf10(cx: &mut AiCx<'_>, actor: Handle, reference: u32, other: Ha
     if 64.0f32 > sum {
         let w6 = team_row_w6(cx, kb);
         if ka == w6 {
-            crate::behaviour::table::f1a8220(cx, other, [0x3e, 1, 3, 1, 0x2f, 3]);
+            crate::behaviour::table::behavior_stimulus_register(cx, other, [0x3e, 1, 3, 1, 0x2f, 3]);
         } else if ka == kb {
-            crate::behaviour::table::f1a8220(cx, other, [0x3f, 1, 3, 1, 0x2f, 3]);
+            crate::behaviour::table::behavior_stimulus_register(cx, other, [0x3f, 1, 3, 1, 0x2f, 3]);
         }
     }
     if ka == kb {
-        crate::behaviour::table::f1a8220(cx, other, [0x18, 1, 3, 1, NONE, 0]);
+        crate::behaviour::table::behavior_stimulus_register(cx, other, [0x18, 1, 3, 1, NONE, 0]);
     }
 }
 
@@ -503,7 +510,7 @@ pub async fn f25bf10(cx: &mut AiCx<'_>, actor: Handle, reference: u32, other: Ha
 /// 0x6b or 0x6c by `+0x268`; the unit's command 0x1d (`e6900`), if taken, sets the actor's `+0x2f2` to
 /// fifteen seconds of ticks, and the player's slot, when it has one, notes the unit's parent, seat
 /// and five seconds.
-pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
+pub async fn actor_stimulus_vehicle_eviction(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
     let (target, unit, flag, other) = {
         let a = cx.actor(actor);
         (a.o26c(), a.unit(), a.o266(), a.o268())
@@ -517,11 +524,11 @@ pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
     };
     if flag != 0 {
         if unit != NONE {
-            x::ai::f20ba60(cx, 0x6au32, unit, target, NONE, NONE, None).await;
+            x::ai::ai_dialogue_event(cx, 0x6au32, unit, target, NONE, NONE, None).await;
         }
     } else {
         let kind = if other != 0 { 0x6b } else { 0x6c };
-        x::ai::f1fb7e0(cx, kind, actor, None, target, NONE).await;
+        x::ai::actor_say(cx, kind, actor, None, target, NONE).await;
     }
     let mut block = [0u32; 8];
     block[0] = 0x1d;
@@ -533,7 +540,7 @@ pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
     if player == NONE {
         return;
     }
-    let Some(i) = crate::notices::f1c8180(cx, player) else { return };
+    let Some(i) = crate::notices::ai_player_state_get(cx, player) else { return };
     let mut s = cx.ai.player_slot(i);
     s.set_near_object(parent);
     s.set_near_word(seat);
@@ -543,7 +550,7 @@ pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
 
 /// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes;
 /// `limits.props`, `limits.prop_refs` and `limits.tracks` slots, retail 256, 1024 and 100).
-pub fn f25c170(cx: &mut AiCx) {
+pub fn props_initialize(cx: &mut AiCx) {
     use crate::store::name;
     let limits = cx.ai.limits;
     cx.ai.props = sim_world::Pool::new(limits.props, name::PROP);
@@ -554,7 +561,7 @@ pub fn f25c170(cx: &mut AiCx) {
 /// `25c3e0` (`eax` a guest pointer to a block of `0x6a` bytes): the empty observation: its handles
 /// none, its flags clear but `+0x60`, its vector the zero vector. The block is read and written
 /// through the host; the bytes retail does not write stay as they were.
-pub fn f25c3e0(cx: &mut AiCx, at: u32) {
+pub fn prop_initialize_state(cx: &mut AiCx, at: u32) {
     let mut image = [0u8; 0x6a];
     cx.mem_read(at, &mut image);
     empty_observation(&mut image);
@@ -581,7 +588,7 @@ pub(crate) fn empty_observation(block: &mut [u8]) {
 
 /// `25c440` (`eax` a guest pointer to a track block, the track's `+0x70`, `0xb4` bytes): the empty
 /// track block, read and written through the host.
-pub fn f25c440(cx: &mut AiCx, at: u32) {
+pub fn prop_initialize_view(cx: &mut AiCx, at: u32) {
     let mut image = [0u8; 0xb4];
     cx.mem_read(at, &mut image);
     empty_track_block(&mut image);
@@ -617,7 +624,7 @@ fn empty_track_block(block: &mut [u8]) {
 /// `25c4e0` (`eax` a prop reference): the reference's track (if any) has its block's flags and timers
 /// cleared (`+0x68`, `+0x69`, `+0x4c`, `+0x70`, `+0x88`, `+0x8a`, `+0x90`, with `+0x6c` and `+0x6d` set),
 /// and its prop's bytes `+0x32` to `+0x34` are cleared.
-pub fn f25c4e0(cx: &mut AiCx, reference: u32) {
+pub fn prop_reset_search(cx: &mut AiCx, reference: u32) {
     let (track, prop) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.track(), r.prop())
@@ -644,7 +651,7 @@ pub fn f25c4e0(cx: &mut AiCx, reference: u32) {
 /// `25c780` (`eax` an actor, `ebx` a prop reference): the reference's track is deleted and let go of; the
 /// actor's eight slots forget the reference; the reference's kind row decides how the reference
 /// carries on: kind rows with `+8` of 2 clear its word `+0x24`, otherwise 3 and above, and 2, become 1.
-pub fn f25c780(cx: &mut AiCx, actor: Handle, reference: u32) {
+pub fn prop_remove_tracking(cx: &mut AiCx, actor: Handle, reference: u32) {
     let track = l2::prop_ref(cx.ai, reference).track();
     // `16ba40` (`datum_delete`) of the track.
     let th = l2::handle(&cx.ai.tracks, track, "track");
@@ -671,9 +678,9 @@ pub fn f25c780(cx: &mut AiCx, actor: Handle, reference: u32) {
 
 /// `25c820` (`eax` a prop reference, stack 0 an actor): a reference that has a track lets it go
 /// (`25c780`); its word `+0x24` and float `+0x10` are cleared.
-pub fn f25c820(cx: &mut AiCx, reference: u32, actor: Handle) {
+pub fn prop_unacknowledge(cx: &mut AiCx, reference: u32, actor: Handle) {
     if l2::prop_ref(cx.ai, reference).track() != NONE {
-        f25c780(cx, actor, reference);
+        prop_remove_tracking(cx, actor, reference);
     }
     let r = l2::prop_ref_mut(cx.ai, reference);
     r.set_o24(0);
@@ -684,7 +691,7 @@ pub fn f25c820(cx: &mut AiCx, reference: u32, actor: Handle) {
 /// the track's block takes the observation's position (`+4` of its block) as the last seen point, a
 /// timer of thirty seconds, the tick it was seen, and the direction from that point to the
 /// reference's object (the zero vector when the block has no object), normalised.
-pub async fn f25c860(cx: &mut AiCx<'_>, reference: u32) {
+pub async fn prop_orphan(cx: &mut AiCx<'_>, reference: u32) {
     let obs = f25d690(cx, reference);
     let (track, object, o27, o24) = {
         let r = l2::prop_ref(cx.ai, reference);
@@ -712,7 +719,7 @@ pub async fn f25c860(cx: &mut AiCx<'_>, reference: u32) {
         wr16(b, 0x8c, w6);
         wr16(b, 0x8a, i16::from(o27) as u16);
     }
-    f25c4e0(cx, reference);
+    prop_reset_search(cx, reference);
     let object_handle = {
         let t = l2::track_mut(cx.ai, track);
         let b = l2::track_block_mut(t);
@@ -728,7 +735,7 @@ pub async fn f25c860(cx: &mut AiCx<'_>, reference: u32) {
         l2::wr_vec(l2::track_block_mut(t), 0x94, fp::ZERO);
         return;
     }
-    let p = x::obj::fb9dd0(cx, object).await;
+    let p = x::obj::object_get_origin(cx, object).await;
     let mut v = [p[0] - f32::from_bits(seen[0]), p[1] - f32::from_bits(seen[1]), p[2] - f32::from_bits(seen[2])];
     l2::wr_vec(l2::track_block_mut(l2::track_mut(cx.ai, track)), 0x94, v);
     x::math::f30bf0(cx, &mut v);
@@ -736,13 +743,13 @@ pub async fn f25c860(cx: &mut AiCx<'_>, reference: u32) {
 }
 
 /// `25cca0` (`ecx` a prop reference): 3 when its word `+0x1c` is 3, else 0.
-pub fn f25cca0(cx: &AiCx, reference: u32) -> u32 {
+pub fn prop_get_ineffability(cx: &AiCx, reference: u32) -> u32 {
     if l2::prop_ref(cx.ai, reference).o1c() == 3 { 3 } else { 0 }
 }
 
 /// `25d510` (`eax` an actor): every reference of the actor at 3 or above that has a track sets the
 /// byte `+0x69` of the track's block.
-pub fn f25d510(cx: &mut AiCx, actor: Handle) {
+pub fn actor_disregard_orphans(cx: &mut AiCx, actor: Handle) {
     let mut r = cx.actor(actor).prop_refs();
     while r != NONE {
         let (o24, next, track) = {
@@ -759,7 +766,7 @@ pub fn f25d510(cx: &mut AiCx, actor: Handle) {
 
 /// `25d580` (stack 0 an actor): every reference of the actor at 3 or above is let go (`25c820`'s
 /// body).
-pub fn f25d580(cx: &mut AiCx, actor: Handle) {
+pub fn actor_unacknowledge_orphans(cx: &mut AiCx, actor: Handle) {
     let mut r = cx.actor(actor).prop_refs();
     while r != NONE {
         let (o24, next) = {
@@ -771,14 +778,14 @@ pub fn f25d580(cx: &mut AiCx, actor: Handle) {
         if o24 < 3 {
             continue;
         }
-        f25c820(cx, cur, actor);
+        prop_unacknowledge(cx, cur, actor);
     }
 }
 
 /// `25d610` (`ecx` a prop reference's record, here its slot): whether the reference's prop counts: any prop that is not at
 /// state 1; at state 1 the kind row's word `+6` must be set, and the row's word `+8` of 2 or more,
 /// or the prop's byte `+0x25`, decides.
-pub fn f25d610(cx: &AiCx, reference: u32) -> bool {
+pub fn prop_should_refresh_status(cx: &AiCx, reference: u32) -> bool {
     let (kind, prop) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.o18(), r.prop())
@@ -798,7 +805,7 @@ pub fn f25d610(cx: &AiCx, reference: u32) -> bool {
 }
 
 /// `25d670` (`ecx` a prop reference): the reference's observation block (`25d690`).
-pub fn f25d670(cx: &AiCx, reference: u32) -> Obs {
+pub fn prop_state_get(cx: &AiCx, reference: u32) -> Obs {
     f25d690(cx, reference)
 }
 
@@ -832,20 +839,20 @@ fn set_obs_block(ai: &mut crate::store::Ai, obs: Obs, block: &[u8]) {
 
 /// `25d700` (`ecx` a prop reference): the slot of the reference's track, whose block at `+0x70` is
 /// the result; none for a reference with no track.
-pub fn f25d700(cx: &AiCx, reference: u32) -> Option<u32> {
+pub fn prop_view_get(cx: &AiCx, reference: u32) -> Option<u32> {
     let track = l2::prop_ref(cx.ai, reference).track();
     (track != NONE).then_some(track)
 }
 
 /// `25d740` (`ecx` a prop reference's record): as `25d700`, for the record.
 pub fn f25d740(cx: &AiCx, reference: u32) -> Option<u32> {
-    f25d700(cx, reference)
+    prop_view_get(cx, reference)
 }
 
 /// `25d770` (`eax` an actor, stack 0 an object): the actor's prop reference to the object: one at
 /// state 1 or above whose object it is, or whose prop's flag `+0x22` is set and whose prop's actor is
 /// the actor of the object (`1e3480`); none (all ones) when there is none.
-pub async fn f25d770(cx: &mut AiCx<'_>, actor: Handle, object: u32) -> u32 {
+pub async fn prop_ref_get_acknowledged_by_object_index(cx: &mut AiCx<'_>, actor: Handle, object: u32) -> u32 {
     let owner = x::ai::f1e3480(cx, object).await;
     let mut r = cx.actor(actor).prop_refs();
     while r != NONE {
@@ -875,7 +882,7 @@ pub async fn f25d770(cx: &mut AiCx<'_>, actor: Handle, object: u32) -> u32 {
 
 /// `25d970` (`eax` a prop reference's record, here its slot): a reference at 3 or above with a track whose block's byte
 /// `+0x88` is clear.
-pub fn f25d970(cx: &AiCx, reference: u32) -> bool {
+pub fn uninspected_orphan(cx: &AiCx, reference: u32) -> bool {
     let r = l2::prop_ref(cx.ai, reference);
     if r.o24() < 3 || r.track() == NONE {
         return false;
@@ -884,7 +891,7 @@ pub fn f25d970(cx: &AiCx, reference: u32) -> bool {
 }
 
 /// `25d9b0` (`ecx` a prop reference): whether the reference's track block has an object (`+0x50`).
-pub fn f25d9b0(cx: &AiCx, reference: u32) -> bool {
+pub fn pref_unreachable(cx: &AiCx, reference: u32) -> bool {
     let track = l2::prop_ref(cx.ai, reference).track();
     if track == NONE {
         return false;
@@ -894,7 +901,7 @@ pub fn f25d9b0(cx: &AiCx, reference: u32) -> bool {
 
 /// `25da00` (`eax` a prop reference's record, here its slot): the byte `+0x88` of the track's block of a reference at 3 or
 /// above that has one, else 0.
-pub fn f25da00(cx: &AiCx, reference: u32) -> u8 {
+pub fn pref_inspected_orphan(cx: &AiCx, reference: u32) -> u8 {
     let r = l2::prop_ref(cx.ai, reference);
     if r.o24() < 3 || r.track() == NONE {
         return 0;
@@ -904,7 +911,7 @@ pub fn f25da00(cx: &AiCx, reference: u32) -> u8 {
 
 /// `25da40` (`eax` a prop reference): with no track, the prop's flag `+0x25` set and `+0x23` clear;
 /// with one, true unless the prop's actor is at kind 0xf, or has `+0x267` set and `+0x268` clear.
-pub fn f25da40(cx: &AiCx, reference: u32) -> bool {
+pub fn allow_orphanhood(cx: &AiCx, reference: u32) -> bool {
     let (prop, track) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.prop(), r.track())
@@ -926,7 +933,7 @@ pub fn f25da40(cx: &AiCx, reference: u32) -> bool {
 
 /// `25dac0` (stack 0 an actor): every reference of the actor that has a track lets it go; the number
 /// of those is the result.
-pub fn f25dac0(cx: &mut AiCx, actor: Handle) -> u16 {
+pub fn actor_flush_prop_tracks(cx: &mut AiCx, actor: Handle) -> u16 {
     let mut count = 0u16;
     let mut r = cx.actor(actor).prop_refs();
     while r != NONE {
@@ -939,7 +946,7 @@ pub fn f25dac0(cx: &mut AiCx, actor: Handle) -> u16 {
         if track == NONE {
             continue;
         }
-        f25c780(cx, actor, cur);
+        prop_remove_tracking(cx, actor, cur);
         count = count.wrapping_add(1);
         let rr = l2::prop_ref_mut(cx.ai, cur);
         rr.set_o24(0);
@@ -949,12 +956,12 @@ pub fn f25dac0(cx: &mut AiCx, actor: Handle) -> u16 {
 }
 
 /// `25dd20` (stack 0 a key): the hash of the firing-position owners' cache: the key's low byte times 4.
-pub fn f25dd20(key: u32) -> u32 {
+pub fn firing_position_ref_hash_function(key: u32) -> u32 {
     (key & 0xff) << 2
 }
 
 /// `25dd30` (stack 0 and 1 two keys): whether they are the same.
-pub fn f25dd30(a: u32, b: u32) -> bool {
+pub fn firing_position_ref_hash_compare(a: u32, b: u32) -> bool {
     a == b
 }
 
@@ -964,7 +971,7 @@ pub fn f25dd30(a: u32, b: u32) -> bool {
 /// (ties by the first word of its observation, lower first) is let go. A new track is made (when
 /// none is free, the stale ones are released, `25db60`); the reference holds it and the slot
 /// holds the reference. The result is the track, none when there is no room or no slot.
-pub fn f25c570(cx: &mut AiCx, actor: Handle, reference: u32, level: i16) -> u32 {
+pub fn prop_new_tracking_datum(cx: &mut AiCx, actor: Handle, reference: u32, level: i16) -> u32 {
     let mut chosen: Option<usize> = None;
     let mut best: Option<(usize, i16, i32)> = None;
     for i in 0..8 {
@@ -1007,14 +1014,14 @@ pub fn f25c570(cx: &mut AiCx, actor: Handle, reference: u32, level: i16) -> u32 
             (r.track(), r.actor())
         };
         if track != NONE {
-            f25c780(cx, Handle::from_raw(owner), old);
+            prop_remove_tracking(cx, Handle::from_raw(owner), old);
         }
         let r = l2::prop_ref_mut(cx.ai, old);
         r.set_o24(0);
         r.set_o10(0.0);
     }
     let mut made = cx.ai.tracks.alloc(crate::records::Track::default()).map_or(NONE, |h| h.raw());
-    if made == NONE && f25db60(cx) {
+    if made == NONE && tracking_data_cleanup(cx) {
         made = cx.ai.tracks.alloc(crate::records::Track::default()).map_or(NONE, |h| h.raw());
     }
     let mut slots = cx.actor(actor).slots_5c();
@@ -1061,7 +1068,7 @@ pub fn init_new_track(t: &mut crate::records::Track) {
 /// the inactive ones: first those on another bsp that have been inactive over fifteen seconds, then
 /// those on another bsp or over fifteen seconds, then every inactive one; a pass is skipped when
 /// five or more were let go already. Whether any was.
-pub fn f25db60(cx: &mut AiCx) -> bool {
+pub fn tracking_data_cleanup(cx: &mut AiCx) -> bool {
     let limit = rd32(&cx.ai.globals.bytes, 0x370) as i32;
     let now = cx.tick.tick;
     if limit >= now as i32 {
@@ -1071,7 +1078,7 @@ pub fn f25db60(cx: &mut AiCx) -> bool {
     let mut count = 0u16;
     for pass in 0..3 {
         let mut it = ActorIter::new(false);
-        while let Some(h) = f1e46c0(cx, &mut it) {
+        while let Some(h) = actor_iterator_next(cx, &mut it) {
             let (active, o3e, since) = {
                 let a = cx.actor(h);
                 (a.active(), a.o3e(), a.inactive_since())
@@ -1085,7 +1092,7 @@ pub fn f25db60(cx: &mut AiCx) -> bool {
                 _ => true,
             };
             if release {
-                count = count.wrapping_add(f25dac0(cx, Handle::from_raw(it.handle())));
+                count = count.wrapping_add(actor_flush_prop_tracks(cx, Handle::from_raw(it.handle())));
             }
         }
         if pass < 2 && (count as i16) >= 5 {
@@ -1103,11 +1110,11 @@ fn stale(cx: &AiCx, now: u32, since: u32) -> bool {
 /// `249ed0` (`eax` and `ecx` two clusters, `edi` the structure bsp): the coarse sound byte of the
 /// pair (the bsp's table at `+0xe8`, one byte a pair), 0 for the same cluster. A bsp without the
 /// table is where retail reads page 0: a named crash.
-pub fn f249ed0(cx: &AiCx, a: i16, b: i16) -> u8 {
+pub fn structure_bsp_get_cluster_encoded_sound_distance(cx: &AiCx, a: i16, b: i16) -> u8 {
     sound_coarse(cx.tags, a, b)
 }
 
-/// [`f249ed0`] over the tags alone.
+/// [`structure_bsp_get_cluster_encoded_sound_distance`] over the tags alone.
 pub fn sound_coarse(tags: &crate::tags::AiTags, a: i16, b: i16) -> u8 {
     if a == b {
         return 0;
@@ -1129,11 +1136,11 @@ pub fn sound_coarse(tags: &crate::tags::AiTags, a: i16, b: i16) -> u8 {
 /// `249c20` (`eax` and `ecx` two clusters, `edx` the structure bsp): whether the pair is deafened:
 /// the bit of the pair in the bsp's audibility element (`+0x224`); with none, the top bit of the
 /// coarse byte (`249ed0`). A cluster with itself is not.
-pub fn f249c20(cx: &AiCx, a: i32, b: i32) -> bool {
+pub fn structure_get_cluster_ai_deafening(cx: &AiCx, a: i32, b: i32) -> bool {
     sound_deafened(cx.tags, a, b)
 }
 
-/// [`f249c20`] over the tags alone.
+/// [`structure_get_cluster_ai_deafening`] over the tags alone.
 pub fn sound_deafened(tags: &crate::tags::AiTags, a: i32, b: i32) -> bool {
     if a == b {
         return false;
@@ -1160,11 +1167,11 @@ pub fn sound_deafened(tags: &crate::tags::AiTags, a: i32, b: i32) -> bool {
 /// the pair. The audibility element's byte of the pair maps between its range (`+4`, `+8`): 0 is 0,
 /// 0xff is 256; else `(byte - 1) / 253` of the way (`0x3b81848e`). With no element, the coarse byte's
 /// low seven bits times `0x40010204`. A cluster with itself is 0.
-pub fn f249d60(cx: &AiCx, a: i32, b: i32) -> f32 {
+pub fn structure_get_cluster_distance(cx: &AiCx, a: i32, b: i32) -> f32 {
     sound_distance(cx.tags, a, b)
 }
 
-/// [`f249d60`] over the tags alone.
+/// [`structure_get_cluster_distance`] over the tags alone.
 pub fn sound_distance(tags: &crate::tags::AiTags, a: i32, b: i32) -> f32 {
     if a == b {
         return 0.0;
@@ -1205,7 +1212,7 @@ pub type Eye = [u32; 14];
 /// `2640c0` (`edi` the view, written; stack 0 an object): the view of an object. The eye is the unit's
 /// marker (`b8d30`, words 24 to 26), a swarm's (`118e10`), else the object's own position; the object
 /// position is `b9dd0`; the location and the vector are the root of the object's parent chain's.
-pub async fn f2640c0(cx: &mut AiCx<'_>, object: u32, out: &mut Eye) {
+pub async fn actor_perception_find_target_data(cx: &mut AiCx<'_>, object: u32, out: &mut Eye) {
     let mut root = NONE;
     let mut at = object;
     if object != NONE {
@@ -1217,7 +1224,7 @@ pub async fn f2640c0(cx: &mut AiCx<'_>, object: u32, out: &mut Eye) {
             }
         }
     }
-    let position = x::obj::fb9dd0(cx, object).await;
+    let position = x::obj::object_get_origin(cx, object).await;
     for i in 0..3 {
         out[3 + i] = position[i].to_bits();
     }
@@ -1231,10 +1238,10 @@ pub async fn f2640c0(cx: &mut AiCx<'_>, object: u32, out: &mut Eye) {
     }
     let kind = cx.obj(object).field(crate::foreign::OBJECT_AA);
     if 1u32.wrapping_shl(u32::from(kind)) & 3 != 0 {
-        let (block, _) = x::obj::fb8d30(cx, object, 0x400_0095).await;
+        let (block, _) = x::obj::internal_object_get_markers_by_string_id(cx, object, 0x400_0095).await;
         out[..3].copy_from_slice(&block[24..27]);
     } else if kind == 0xc {
-        let p = x::unit::f118e10(cx, object).await;
+        let p = x::unit::creature_get_head_position(cx, object).await;
         for i in 0..3 {
             out[i] = p[i].to_bits();
         }
@@ -1248,13 +1255,13 @@ pub async fn f2640c0(cx: &mut AiCx<'_>, object: u32, out: &mut Eye) {
 /// view of the point. An actor with its byte `+7` set and an other object (`+0x1c`) asks the swarm
 /// object nearest the point (`28fa60`); else the actor's own block (`+0x22c`, 14 words) is copied and
 /// the answer is true.
-pub async fn f2641c0(cx: &mut AiCx<'_>, actor: Handle, point: [f32; 3], out: &mut Eye) -> bool {
+pub async fn actor_perception_find_sense_position(cx: &mut AiCx<'_>, actor: Handle, point: [f32; 3], out: &mut Eye) -> bool {
     let (flag, other) = {
         let a = cx.actor(actor);
         (a.o7(), a.other())
     };
     if flag != 0 && other != NONE {
-        return x::ai::f28fa60(cx, other, point, out).await;
+        return x::ai::swarm_perception_find_sense_position(cx, other, point, out).await;
     }
     let a = cx.actor(actor);
     for (i, w) in out.iter_mut().enumerate() {
@@ -1271,7 +1278,7 @@ pub async fn f2641c0(cx: &mut AiCx<'_>, actor: Handle, point: [f32; 3], out: &mu
 /// squared range must exceed the squared distance, the pair of clusters must not be deafened
 /// (`249c20`), and the range must exceed both the distance and the cluster sound distance's
 /// (`249d60`) times 4/3.
-pub async fn f263ed0(
+pub async fn actor_audibility_at_point(
     cx: &mut AiCx<'_>,
     actor: Handle,
     point: [f32; 3],
@@ -1280,7 +1287,7 @@ pub async fn f263ed0(
     kind: i16,
     mode: i16,
 ) -> u16 {
-    let Some(range) = x::ai::f1e51a0(cx, actor).await else { return 0 };
+    let Some(range) = x::ai::actor_perception_properties_get(cx, actor).await else { return 0 };
     if kind == 0 {
         return 0;
     }
@@ -1316,7 +1323,7 @@ pub async fn f263ed0(
         _ => {}
     }
     let eye_location = x::coll::Location { leaf: eye[9], cluster: eye[10] as u16 as i16, bsp: (eye[10] >> 16) as u16 as i16 };
-    if x::coll::f11bf30(cx, eye_location).await || x::coll::f11bf30(cx, target).await {
+    if x::coll::scenario_location_deafening(cx, eye_location).await || x::coll::scenario_location_deafening(cx, target).await {
         r *= f32::from_bits(0x3e80_0000);
     }
     if mode != 0 && mode != 1 {
@@ -1326,10 +1333,10 @@ pub async fn f263ed0(
         return 0;
     }
     let (qc, rc) = (i32::from(eye_cluster as i16), i32::from(target_cluster as i16));
-    if f249c20(cx, rc, qc) {
+    if structure_get_cluster_ai_deafening(cx, rc, qc) {
         return 0;
     }
-    let sound = f249d60(cx, rc, qc);
+    let sound = structure_get_cluster_distance(cx, rc, qc);
     let x = fp::x87();
     let sqrt = f32::from_bits(x.store32(x.sqrt(fp::ld(&x, d2))));
     let scaled = sound * f32::from_bits(0x3faa_aaab);
@@ -1339,7 +1346,7 @@ pub async fn f263ed0(
 
 /// `26b230` (`ecx` a clump, `edi` an object): the clump's prop of the object (the first of its chain,
 /// `+0x14` of the clump and of each prop, whose object is it); none (all ones) when it has none.
-pub fn f26b230(cx: &AiCx, clump: u32, object: u32) -> u32 {
+pub fn clump_get_clump_prop(cx: &AiCx, clump: u32, object: u32) -> u32 {
     let mut at = l2::clump(cx.ai, clump).first_prop();
     while at != NONE {
         let p = l2::prop(cx.ai, at);
@@ -1357,7 +1364,7 @@ pub fn f26b230(cx: &AiCx, clump: u32, object: u32) -> u32 {
 /// view's (position, location, vector), the unit's marker (`b8d30`), the flags of its place (`11c120`,
 /// its parent vehicle, its root and firing positions), the actor's state (`1e1de0`, `1a6fe0` for
 /// behaviour 14) and the update level below 4.
-pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object: u32, mode: i16) -> bool {
+pub async fn prop_state_refresh(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object: u32, mode: i16) -> bool {
     let now = cx.tick.tick;
     if rd32(b, 0) == now {
         return false;
@@ -1370,7 +1377,7 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
         Some(e) => e,
         None => {
             let mut e = [0u32; 14];
-            f2640c0(cx, object, &mut e).await;
+            actor_perception_find_target_data(cx, object, &mut e).await;
             built = e;
             &built
         }
@@ -1383,7 +1390,7 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
     wr32(b, 0x28, eye[9]);
     wr32(b, 0x2c, eye[10]);
     if unit {
-        let (marker, _) = x::obj::fb8d30(cx, object, 0x40_00bd).await;
+        let (marker, _) = x::obj::internal_object_get_markers_by_string_id(cx, object, 0x40_00bd).await;
         for i in 0..3 {
             wr32(b, 0x10 + 4 * i, marker[24 + i]);
         }
@@ -1396,7 +1403,7 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
         }
     }
     let place = x::coll::Location { leaf: rd32(b, 0x28), cluster: rd16(b, 0x2c) as i16, bsp: rd16(b, 0x2e) as i16 };
-    let hit = x::coll::f11c120(cx, place, [rdf(b, 0x10), rdf(b, 0x14), rdf(b, 0x18)], 0).await;
+    let hit = x::coll::scenario_location_underwater(cx, place, [rdf(b, 0x10), rdf(b, 0x14), rdf(b, 0x18)], 0).await;
     wr8(b, 0x69, u8::from(hit));
     wr32(b, 0x3c, NONE);
     wr8(b, 0x65, 0);
@@ -1411,18 +1418,18 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
             wr32(b, 0x3c, container);
             let seated = l2::body_u32(cx, parent, 0x24c) == object || kind == 0xf;
             wr8(b, 0x65, u8::from(seated));
-            let driver = l2::body_u32(cx, parent, 0x248) == object && x::veh::ff0f90(cx, container).await;
+            let driver = l2::body_u32(cx, parent, 0x248) == object && x::veh::vehicle_causes_collision_damage(cx, container).await;
             wr8(b, 0x66, u8::from(driver));
         } else if 1u32.wrapping_shl(u32::from(parent_kind)) & 3 != 0 {
             wr32(b, 0x40, parent);
         }
     }
-    if x::ai::f26bf10(cx, object).await {
-        x::ai::f26c240(cx, b, object).await;
+    if x::ai::object_pathfinding_immediate(cx, object).await {
+        x::ai::prop_find_pathfinding_location_internal(cx, b, object).await;
     } else {
         wr8(b, 0x58, 0);
     }
-    let root = x::obj::fbaf80(cx, Handle::from_raw(object)).await;
+    let root = x::obj::object_get_ultimate_parent(cx, Handle::from_raw(object)).await;
     let flag = match l2::body_u8(cx, root, 0xaa) as i8 {
         0 => l2::body_u8(cx, root, 0x3dc) == 2,
         1 => {
@@ -1443,8 +1450,8 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
         (false, bit == 0, false)
     } else {
         let below = cx.actor(Handle::from_raw(actor)).update_level() < 4;
-        let ready = x::ai::f1e1de0(cx, Handle::from_raw(actor)).await;
-        let running = crate::behaviour::table::f1a6fe0(cx, Handle::from_raw(actor), 0xe) != 0xffff;
+        let ready = x::ai::actor_in_combat(cx, Handle::from_raw(actor)).await;
+        let running = crate::behaviour::table::actor_executing_layer(cx, Handle::from_raw(actor), 0xe) != 0xffff;
         (below, running, ready)
     };
     wr8(b, 0x60, u8::from(below));
@@ -1459,7 +1466,7 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
 /// and `+0x3c`): when the prop's byte `+0x23` is set, within fifteen units' time of the reference's
 /// float `+0x28` or its track's byte `+0x2a`; else within ten when the track's byte `+0x39` is up to 2,
 /// else three: the unit is told (`1fb7e0`, 0xc2) and the prop's byte `+0x3c` is cleared.
-pub async fn f25ac00(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+pub async fn stimuli_refresh(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     if cx.actor(actor).unit() == NONE {
         return;
     }
@@ -1494,7 +1501,7 @@ pub async fn f25ac00(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     };
     let within = limit > o28;
     if (o23 != 0 && has && b2a != 0) || within {
-        x::ai::f1fb7e0(cx, 0xc2, actor, None, object, NONE).await;
+        x::ai::actor_say(cx, 0xc2, actor, None, object, NONE).await;
         l2::prop_mut(cx.ai, prop).set_o3c(0);
     }
 }
@@ -1505,7 +1512,7 @@ pub async fn f25ac00(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
 /// 0x2b is 0x1a, behaviour 0x38 is 0x1b (both only while the track's byte `+0x39` is 2 or less); else
 /// when the clump takes the prop (`26ba40`): 0x19 with the track's byte `+0x69` set, else 0x18
 /// under behaviour 0x1b, else 0x17 or 0x19 by the track's word `+0x70`.
-pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+pub async fn vocalize_found_prop(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     let (track, prop, object) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.track(), r.prop(), r.object())
@@ -1527,21 +1534,21 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
         return;
     }
     let b39 = rd8(l2::track_block_or_null(cx.ai, track), 0x39) as i8;
-    if crate::behaviour::table::f1a6fe0(cx, actor, 0x2b) != 0xffff {
+    if crate::behaviour::table::actor_executing_layer(cx, actor, 0x2b) != 0xffff {
         if b39 > 2 {
             return;
         }
-        x::ai::f1fb7e0(cx, 0x1a, actor, None, object, NONE).await;
+        x::ai::actor_say(cx, 0x1a, actor, None, object, NONE).await;
         return;
     }
-    if crate::behaviour::table::f1a6fe0(cx, actor, 0x38) != 0xffff {
+    if crate::behaviour::table::actor_executing_layer(cx, actor, 0x38) != 0xffff {
         if b39 > 2 {
             return;
         }
-        x::ai::f1fb7e0(cx, 0x1b, actor, None, object, NONE).await;
+        x::ai::actor_say(cx, 0x1b, actor, None, object, NONE).await;
         return;
     }
-    if !x::ai::f26ba40(cx, clump, actor, prop).await {
+    if !x::ai::clump_prop_found_allow_vocalization(cx, clump, actor, prop).await {
         return;
     }
     let (b69, w70) = {
@@ -1549,24 +1556,24 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
         (rd8(b, 0x69), rd16(b, 0x70))
     };
     if b69 != 0 {
-        x::ai::f1fb7e0(cx, 0x19, actor, None, object, NONE).await;
+        x::ai::actor_say(cx, 0x19, actor, None, object, NONE).await;
         return;
     }
-    let kind = if crate::behaviour::table::f1a6fe0(cx, actor, 0x1b) != 0xffff {
+    let kind = if crate::behaviour::table::actor_executing_layer(cx, actor, 0x1b) != 0xffff {
         0x18
     } else if w70 == 0 {
         0x17
     } else {
         0x19
     };
-    x::ai::f1fb7e0(cx, kind, actor, None, object, NONE).await;
+    x::ai::actor_say(cx, kind, actor, None, object, NONE).await;
 }
 
 
 /// `267550` (`eax` an actor): whether the actor's character's first element (`1e4990`, the block at tag
 /// `+0x38`) has its float at `+8` at or above the globals tag's float at `+0x158`; false with no element
 /// or an empty globals block.
-pub fn f267550(cx: &AiCx, actor: u32) -> bool {
+pub fn actor_is_majorly_scary(cx: &AiCx, actor: u32) -> bool {
     let character = cx.actor(Handle::from_raw(actor)).character();
     let Some(f8) = (character != NONE).then(|| cx.tags.character_block_34_f8(character)).flatten() else {
         return false;
@@ -1580,7 +1587,7 @@ pub fn f267550(cx: &AiCx, actor: u32) -> bool {
 /// `2675f0` (`eax` an object): the unit's seat `+0x212` (a signed byte, -1 for none) names the object
 /// at `+0x218 + 4 * seat`; true when there is one, the globals block is not empty and the object
 /// definition's float at `+0x238` is at or above the globals tag's float at `+0x15c`.
-pub fn f2675f0(cx: &AiCx, object: u32) -> bool {
+pub fn unit_has_scary_weapon(cx: &AiCx, object: u32) -> bool {
     let seat = l2::body_u8(cx, object, 0x212) as i8;
     let occupant = if seat == -1 { NONE } else { l2::body_u32(cx, object, (0x218 + 4 * i32::from(seat)) as u32) };
     if occupant == NONE {
@@ -1594,18 +1601,18 @@ pub fn f2675f0(cx: &AiCx, object: u32) -> bool {
 }
 
 /// `2675b0` (`eax` a prop reference): the reference's prop's actor, when it has one, passes `267550`.
-pub fn f2675b0(cx: &AiCx, reference: u32) -> bool {
+pub fn actor_prop_is_majorly_scary(cx: &AiCx, reference: u32) -> bool {
     let prop = l2::prop_ref(cx.ai, reference).prop();
     let actor = l2::prop(cx.ai, prop).actor();
-    actor != NONE && f267550(cx, actor)
+    actor != NONE && actor_is_majorly_scary(cx, actor)
 }
 
 /// `267680` (`eax` a prop reference): the reference's object (`+0x20`), when its type is a biped or a vehicle
 /// (mask 3), passes `2675f0`.
-pub fn f267680(cx: &AiCx, reference: u32) -> bool {
+pub fn actor_prop_has_scary_weapon(cx: &AiCx, reference: u32) -> bool {
     let object = l2::prop_ref(cx.ai, reference).object();
     let unit = 1u32.wrapping_shl(u32::from(l2::body_u8(cx, object, 0xaa))) & 3 != 0;
-    unit && f2675f0(cx, object)
+    unit && unit_has_scary_weapon(cx, object)
 }
 
 /// `26b7a0` (`eax` a prop, `ecx` a clump, stack 0 a byte, stack 1 to 3 pointers to bytes; `ret 0x10`): the
@@ -1614,7 +1621,7 @@ pub fn f267680(cx: &AiCx, reference: u32) -> bool {
 /// take their byte `+0x30` and the clump its stamp `+0x34` (the tick); the third is 1 for a prop with its byte
 /// `+0x25` or the byte of the call, 0 within five seconds of the clump's stamp, else whether the clump's
 /// word `+0x26` is below 3. Returns the three outs.
-pub fn f26b7a0(cx: &mut AiCx, prop: u32, clump: u32, mode: u8) -> (u8, u8, u8) {
+pub fn clump_notify_sighted_new_prop(cx: &mut AiCx, prop: u32, clump: u32, mode: u8) -> (u8, u8, u8) {
     let (o23, o30, o25) = {
         let p = l2::prop(cx.ai, prop);
         (p.o23(), p.o30(), p.o25())
@@ -1647,7 +1654,7 @@ pub fn f26b7a0(cx: &mut AiCx, prop: u32, clump: u32, mode: u8) -> (u8, u8, u8) {
 /// minute's worth (the tick rate times 60). An object that is the actor's own (`1e3480` is the actor) or
 /// none has no reference. A reference is the object's when it is of it, or when its prop's byte `+0x22`
 /// is set and the prop's actor (`+0x1c`, not none) is the actor that owns the object.
-pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) -> u32 {
+pub async fn prop_ref_get_by_object_index(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) -> u32 {
     if object == NONE {
         return NONE;
     }
@@ -1680,7 +1687,7 @@ pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) 
     if active == 0 || clump == NONE {
         return NONE;
     }
-    let made = x::ai::f26ace0(cx, object, actor, 3).await;
+    let made = x::ai::clump_create_new_prop_ref(cx, object, actor, 3).await;
     if made != NONE {
         let prop = l2::prop_ref(cx.ai, made).prop();
         let rate = i32::from(cx.tick.rate_hz as i16);
@@ -1698,7 +1705,7 @@ pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) 
 /// `+4` is 1 is observed (`25ccd0`, no view, mode -1) and set to 1; the object's view and the actor's of it
 /// (`2640c0`, `2641c0`) look at the reference (`264330`, no flag), and the actor reacts (`25ae40`, with whether
 /// the reference was at state 0). Always true.
-pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> bool {
+pub async fn prop_acknowledge(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> bool {
     let (prop, o1a, state) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.prop(), r.o1a(), r.o24())
@@ -1723,7 +1730,7 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i1
         r.set_o24(1);
     }
     if l2::kind_row(kind, 0x25c230).1 == 2 && l2::prop_ref(cx.ai, reference).track() == NONE {
-        f25c570(cx, actor, reference, new);
+        prop_new_tracking_datum(cx, actor, reference, new);
     }
     if (1..=2).contains(&state) {
         return true;
@@ -1738,18 +1745,18 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i1
         };
         let site = Obs::Prop(prop);
         let mut block = site.bytes(cx.ai).to_vec();
-        f25ccd0(cx, None, &mut block, object, -1).await;
+        prop_state_refresh(cx, None, &mut block, object, -1).await;
         site.bytes_mut(cx.ai).copy_from_slice(&block);
     }
     let held = l2::prop_ref(cx.ai, reference).object();
     let mut view = [0u32; 14];
-    f2640c0(cx, held, &mut view).await;
+    actor_perception_find_target_data(cx, held, &mut view).await;
     let point = [view[3], view[4], view[5]].map(f32::from_bits);
     let mut eye = [0u32; 14];
-    if f2641c0(cx, actor, point, &mut eye).await {
-        crate::targeting::f264330(cx, actor, reference, &eye, Some(&view), false).await;
+    if actor_perception_find_sense_position(cx, actor, point, &mut eye).await {
+        crate::targeting::actor_prop_state_refresh(cx, actor, reference, &eye, Some(&view), false).await;
     }
-    x::ai::f25ae40(cx, actor, reference, was_zero).await;
+    x::ai::actor_stimulus_prop_acknowledged(cx, actor, reference, was_zero).await;
     true
 }
 
@@ -1757,11 +1764,11 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i1
 /// track has the track's byte `+0x69` set (and `+0x4c` for kind 3). When the actor's clump takes the reference's
 /// prop (`26ba60`) the actor's unit is told (`1fb7e0`): kind 1 `0x33`, kind 2 `0x32`, kind 3 `0x35` or else
 /// `0x3b`; once told the prop's byte `+0x34` is set. Any other kind tells nothing.
-pub async fn f25d420(cx: &mut AiCx<'_>, reference: u32, kind: i16, actor: Handle) {
+pub async fn actor_prop_abandon_search(cx: &mut AiCx<'_>, reference: u32, kind: i16, actor: Handle) {
     if reference == NONE {
         return;
     }
-    let Some(track) = f25d700(cx, reference) else { return };
+    let Some(track) = prop_view_get(cx, reference) else { return };
     {
         let b = l2::tb(cx, track);
         wr8(b, 0x69, 1);
@@ -1774,15 +1781,15 @@ pub async fn f25d420(cx: &mut AiCx<'_>, reference: u32, kind: i16, actor: Handle
         (r.prop(), r.object())
     };
     let clump = cx.actor(actor).clump();
-    if !x::ai::f26ba60(cx, prop, actor, clump).await {
+    if !x::ai::clump_prop_search_allow_vocalization(cx, prop, actor, clump).await {
         return;
     }
     let told = match kind {
-        1 => x::ai::f1fb7e0(cx, 0x33, actor, None, object, NONE).await != 0,
-        2 => x::ai::f1fb7e0(cx, 0x32, actor, None, object, NONE).await != 0,
+        1 => x::ai::actor_say(cx, 0x33, actor, None, object, NONE).await != 0,
+        2 => x::ai::actor_say(cx, 0x32, actor, None, object, NONE).await != 0,
         3 => {
-            x::ai::f1fb7e0(cx, 0x35, actor, None, object, NONE).await != 0
-                || x::ai::f1fb7e0(cx, 0x3b, actor, None, object, NONE).await != 0
+            x::ai::actor_say(cx, 0x35, actor, None, object, NONE).await != 0
+                || x::ai::actor_say(cx, 0x3b, actor, None, object, NONE).await != 0
         }
         _ => return,
     };
@@ -1798,11 +1805,11 @@ pub async fn f25d420(cx: &mut AiCx<'_>, reference: u32, kind: i16, actor: Handle
 /// (`+0x686`, `+0x688`, the reference in `+0x68c`) and the word is cleared. Then with the flag and
 /// kind 1 the actor's character's perception block (`1e51a0`, its float `+0x30`) above the reference's
 /// range (`+0x28`) has the actor told the observation's direction (`25ace0`, level 3).
-pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+pub async fn actor_stimulus_prop_acknowledged(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
     if flag && l2::prop_ref(cx.ai, reference).o18() == 3 {
-        x::ai::f25b6b0(cx, reference, actor).await;
+        x::ai::actor_stimulus_acknowledged_danger_zone(cx, reference, actor).await;
     } else if (l2::prop_ref(cx.ai, reference).o27() as i8) > 0 {
-        x::ai::f25b120(cx, actor, reference, flag).await;
+        x::ai::actor_stimulus_prop_sighted(cx, actor, reference, flag).await;
     } else if !(cx.actor(actor).o684() > 0) {
         let ticks = l2::ticks(cx, 1.0);
         let a = cx.actor_mut(actor);
@@ -1813,7 +1820,7 @@ pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
     }
     if cx.game.inputs.cheats.medusa && medusa_strikes(cx, actor, reference) {
         // Boxed: 1e2a00 reaches 1e1a00, whose behaviour and clump calls may come back here.
-        Box::pin(crate::actor_helpers::f1e2a00(cx, actor, false, 1)).await;
+        Box::pin(crate::actor_helpers::actor_kill(cx, actor, false, 1)).await;
     }
     if l2::prop_ref(cx.ai, reference).o18() != 1 || !flag {
         return;
@@ -1842,7 +1849,7 @@ fn medusa_strikes(cx: &AiCx, actor: Handle, reference: u32) -> bool {
     let prop = l2::prop(cx.ai, l2::prop_ref(cx.ai, reference).prop());
     prop.o25() != 0
         && prop.o23() != 0
-        && rd8(f25d670(cx, reference).bytes(cx.ai), 0x5e) == 0
+        && rd8(prop_state_get(cx, reference).bytes(cx.ai), 0x5e) == 0
         && cx.actor(actor).o4() != MEDUSA_SPARED_TYPE
 }
 
@@ -1852,18 +1859,18 @@ mod medusa_tests;
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `dx` a level): a reference below state 1 is first
 /// noticed (`25c230`) and the result is its track, none when it has none; any other is given a track
 /// (`25c570`), whose result it is.
-pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> u32 {
+pub async fn track_prop_ref(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> u32 {
     if l2::prop_ref(cx.ai, reference).o24() < 1 {
-        f25c230(cx, actor, reference, level).await;
+        prop_acknowledge(cx, actor, reference, level).await;
         return l2::prop_ref(cx.ai, reference).track();
     }
-    f25c570(cx, actor, reference, level)
+    prop_new_tracking_datum(cx, actor, reference, level)
 }
 
 /// `25bcb0` (`eax` an object, `ecx` an actor): the actor takes notice of the object at mode 2 with none for the
 /// references (`25d020`), and its byte `+0x223` is cleared.
-pub async fn f25bcb0(cx: &mut AiCx<'_>, object: u32, actor: Handle) {
-    f25d020(cx, actor, object, 2, NONE, NONE).await;
+pub async fn actor_stimulus_weapon_detonation(cx: &mut AiCx<'_>, object: u32, actor: Handle) {
+    prop_perceive(cx, actor, object, 2, NONE, NONE).await;
     cx.actor_mut(actor).set_o223(0);
 }
 
@@ -1875,7 +1882,7 @@ pub async fn f25bcb0(cx: &mut AiCx<'_>, object: u32, actor: Handle) {
 /// that was held within three seconds (`+0x178`) has that object noticed. With no driver the object's own
 /// actor (`+0x12c`) is the one asked (the given one first): at update level 6 or more and holding a target
 /// reference (`+0x338`), the object of the target is noticed with the target as the second reference.
-pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handle) {
+pub async fn actor_stimulus_heard_shooting(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handle) {
     cx.actor_mut(actor).set_o223(0);
     if reference != NONE {
         let (prop, object) = {
@@ -1883,7 +1890,7 @@ pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handl
             (r.prop(), r.object())
         };
         if l2::prop(cx.ai, prop).o23() != 0 {
-            f25d020(cx, actor, object, 2, reference, NONE).await;
+            prop_perceive(cx, actor, object, 2, reference, NONE).await;
             return;
         }
     }
@@ -1915,10 +1922,10 @@ pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handl
         }
         let theirs = l2::body_u16(cx, held, 0x138) as i16;
         let team = cx.actor(actor).team();
-        if !x::game::f1df560(cx, team, theirs).await {
+        if !x::game::game_team_is_enemy(cx, team, theirs).await {
             return;
         }
-        f25d020(cx, actor, held, 2, NONE, NONE).await;
+        prop_perceive(cx, actor, held, 2, NONE, NONE).await;
         return;
     }
     let owner = l2::body_u32(cx, object, 0x12c);
@@ -1934,7 +1941,7 @@ pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handl
         return;
     }
     let held = l2::prop_ref(cx.ai, target).object();
-    f25d020(cx, actor, held, 2, NONE, target).await;
+    prop_perceive(cx, actor, held, 2, NONE, target).await;
 }
 
 /// `25d020` (stack 0 an actor, stack 1 an object, stack 2 a word `mode`, stack 3 a prop reference or none,
@@ -1954,7 +1961,7 @@ pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handl
 /// With `other` set, the source's observation (`25d690`) is compared with this
 /// reference's: a newer one is copied over it (`0x6c` bytes), the track takes its direction (`+0x94`)
 /// and the reference's range (`+0x28`) is the eye's distance to the point.
-pub async fn f25d020(
+pub async fn prop_perceive(
     cx: &mut AiCx<'_>,
     actor: Handle,
     object: u32,
@@ -1966,7 +1973,7 @@ pub async fn f25d020(
     let level = if other != NONE { u32::from(l2::prop_ref(cx.ai, other).o1a() as u16) } else { 2 };
     let mut reference = reference;
     if reference == NONE {
-        reference = f25d810(cx, object, actor, true).await;
+        reference = prop_ref_get_by_object_index(cx, object, actor, true).await;
         if reference == NONE {
             return false;
         }
@@ -1977,14 +1984,14 @@ pub async fn f25d020(
     let mut fresh = false;
     if !(1..=2).contains(&state) {
         if state < 1 {
-            x::ai::f25c230(cx, actor, reference, level).await;
+            x::ai::prop_acknowledge(cx, actor, reference, level).await;
             track = l2::prop_ref(cx.ai, reference).track();
             obs = f25d690(cx, reference);
             fresh = true;
         }
-        if f25da40(cx, reference) {
+        if allow_orphanhood(cx, reference) {
             if fresh {
-                f25c860(cx, reference).await;
+                prop_orphan(cx, reference).await;
             }
             if other != NONE {
                 let again = f25d690(cx, other);
@@ -2002,7 +2009,7 @@ pub async fn f25d020(
                         [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
                     };
                     let mut eye = [0u32; 14];
-                    if f2641c0(cx, actor, at, &mut eye).await {
+                    if actor_perception_find_sense_position(cx, actor, at, &mut eye).await {
                         let x87 = fp::x87();
                         let d = |i: usize| x87.sub(fp::ld(&x87, at[i]), fp::ld(&x87, f32::from_bits(eye[i])));
                         let dist = fp::length3(&x87, d(0), d(1), d(2));
@@ -2012,14 +2019,14 @@ pub async fn f25d020(
             } else if (rd32(obs.bytes(cx.ai), 0) as i32) < cx.tick.tick as i32 {
                 let held = l2::prop_ref(cx.ai, reference).object();
                 let mut view = [0u32; 14];
-                f2640c0(cx, held, &mut view).await;
+                actor_perception_find_target_data(cx, held, &mut view).await;
                 let at = {
                     let b = f25d690(cx, reference).bytes(cx.ai);
                     [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
                 };
                 let mut eye = [0u32; 14];
-                if f2641c0(cx, actor, at, &mut eye).await {
-                    crate::targeting::f264330(cx, actor, reference, &eye, Some(&view), true).await;
+                if actor_perception_find_sense_position(cx, actor, at, &mut eye).await {
+                    crate::targeting::actor_prop_state_refresh(cx, actor, reference, &eye, Some(&view), true).await;
                 }
             }
             if track != NONE {
@@ -2047,7 +2054,7 @@ pub async fn f25d020(
                     let (dz, dy, dx) = (last[2] - here[2], last[1] - here[1], last[0] - here[0]);
                     let moved = (dz * dz + dy * dy) + dx * dx;
                     if !seen || moved > reach * reach {
-                        f25c4e0(cx, reference);
+                        prop_reset_search(cx, reference);
                         if rd8(l2::track_block(l2::track(cx.ai, track)), 0xa2) != 0 {
                             let last = l2::rd_vec(l2::track_block(l2::track(cx.ai, track)), 0xa4);
                             let mut v = [here[0] - last[0], here[1] - last[1], here[2] - last[2]];
@@ -2065,7 +2072,7 @@ pub async fn f25d020(
             }
         }
         if mode == 2 {
-            f25b620(cx, reference, actor, fresh).await;
+            actor_stimulus_prop_sound(cx, reference, actor, fresh).await;
         }
     }
     if track != NONE {
@@ -2085,7 +2092,7 @@ pub async fn f25d020(
 /// unit with its word `+0x1fc` set, a prop with `+0x25` or an actor under level 6) and the unit is told of the
 /// object (`1fb7e0`): kind 0xb when the observation was the second case and the call takes it, then 6 for the
 /// unit case, 0xa when the clump had not been told, 7 for the first case, else 6.
-pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+pub async fn actor_stimulus_prop_sighted(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
     let obs = f25d690(cx, reference);
     let (track, prop, kind, object) = {
         let r = l2::prop_ref(cx.ai, reference);
@@ -2120,11 +2127,11 @@ pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
             a.set_o68c(reference);
             a.set_o684(0);
         }
-        f25af70(cx, reference, actor).await;
+        vocalize_found_prop(cx, reference, actor).await;
         return;
     }
     if kind == 7 {
-        f25b440(cx, actor, reference).await;
+        actor_stimulus_friend_body_sighted(cx, actor, reference).await;
         return;
     }
     let (mut p, mut q, mut r) = (false, false, false);
@@ -2139,11 +2146,11 @@ pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
         if l2::prop(cx.ai, prop).o25() != 0 {
             break 'mode 0;
         }
-        if kind == 1 && f2675b0(cx, reference) {
+        if kind == 1 && actor_prop_is_majorly_scary(cx, reference) {
             r = true;
             break 'mode 1;
         }
-        if kind == 1 && rd32(obs.bytes(cx.ai), 0x3c) == NONE && f267680(cx, reference) {
+        if kind == 1 && rd32(obs.bytes(cx.ai), 0x3c) == NONE && actor_prop_has_scary_weapon(cx, reference) {
             q = true;
             break 'mode 1;
         }
@@ -2153,7 +2160,7 @@ pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
         0
     };
     let clump = cx.actor(actor).clump();
-    let (told, fresh, third) = f26b7a0(cx, prop, clump, mode);
+    let (told, fresh, third) = clump_notify_sighted_new_prop(cx, prop, clump, mode);
     if told == 0 {
         return;
     }
@@ -2164,7 +2171,7 @@ pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
     if third == 0 {
         return;
     }
-    if q && x::ai::f1fb7e0(cx, 0xb, actor, None, object, NONE).await != 0 {
+    if q && x::ai::actor_say(cx, 0xb, actor, None, object, NONE).await != 0 {
         return;
     }
     let what = if p {
@@ -2176,7 +2183,7 @@ pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
     } else {
         6
     };
-    x::ai::f1fb7e0(cx, what, actor, None, object, NONE).await;
+    x::ai::actor_say(cx, what, actor, None, object, NONE).await;
 }
 
 /// `25b440` (stack 0 an actor, stack 1 a prop reference): an actor under level 3 looks over its own
@@ -2187,7 +2194,7 @@ pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
 /// has seen to the given reference) and the actor's top behaviour is told (`1a8220`: 0x64, two seconds' worth, 3,
 /// 0xe, 0x51, 3). With none found, or not taken, the actor goes to level 3 (`1e4500`) and is told the
 /// same with 0x68, none, 0.
-pub async fn f25b440(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
+pub async fn actor_stimulus_friend_body_sighted(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
     if cx.actor(actor).level2() >= 3 {
         return;
     }
@@ -2214,10 +2221,10 @@ pub async fn f25b440(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
     }
     if found != NONE {
         let object = l2::prop_ref(cx.ai, found).object();
-        if f25d020(cx, actor, object, 0, found, NONE).await {
+        if prop_perceive(cx, actor, object, 0, found, NONE).await {
             let given = f25d690(cx, reference);
             let target = f25d690(cx, found);
-            x::ai::f26c2d0(cx, reference).await;
+            x::ai::prop_find_pathfinding_location(cx, reference).await;
             let mut copy = [0u8; l2::OBS_LEN];
             copy.copy_from_slice(given.bytes(cx.ai));
             let dst = target.bytes_mut(cx.ai);
@@ -2225,13 +2232,13 @@ pub async fn f25b440(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
                 dst[from..to].copy_from_slice(&copy[from..to]);
             }
             let ticks = l2::ticks(cx, 2.0);
-            crate::behaviour::table::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x0e, 0x51, 3]);
+            crate::behaviour::table::behavior_stimulus_register(cx, actor, [0x64, ticks as u32, 3, 0x0e, 0x51, 3]);
             return;
         }
     }
-    crate::actors::f1e4500(cx, actor, 3);
+    crate::actors::actor_force_combat_status(cx, actor, 3);
     let ticks = l2::ticks(cx, 2.0);
-    crate::behaviour::table::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x68, NONE, 0]);
+    crate::behaviour::table::behavior_stimulus_register(cx, actor, [0x64, ticks as u32, 3, 0x68, NONE, 0]);
 }
 
 fn cs8(cx: &AiCx, cs: u32, off: usize) -> u8 {
@@ -2274,7 +2281,7 @@ fn put3(b: &mut [u8], at: usize, v: [f32; 3]) {
 ///
 /// Retail copies a kind-1 object's fourth word from an unwritten stack word whose low half it sets to
 /// all ones; the high half is taken as zero here.
-pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
+pub async fn cs_apply_persistent_state(cx: &mut AiCx<'_>, actor: Handle) {
     let cs = cx.actor(actor).command_script();
     if cs == NONE {
         return;
@@ -2315,9 +2322,9 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
                 wr16(&mut a.bytes, 0x444, 0xffff);
                 false
             }
-            2 if f25ab50(cx, handle) => {
+            2 if valid_point_ref(cx, handle) => {
                 let point = cx.tags.l2.zone0_point(handle, 0x25a380);
-                let pos = x::game::f210850(cx, point).await;
+                let pos = x::game::ai_point_get_position(cx, point).await;
                 let a = cx.actor_mut(actor);
                 put3(&mut a.bytes, 0x438, pos);
                 wr16(&mut a.bytes, 0x434, 3);
@@ -2346,23 +2353,23 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
         let target = cs32(cx, cs, 0x58);
         let mut tail: Option<[u32; 4]> = None;
         match kind {
-            2 if f25ab50(cx, target) => {
+            2 if valid_point_ref(cx, target) => {
                 let point = cx.tags.l2.zone0_point(target, 0x25a380);
-                let pos = x::game::f210850(cx, point).await;
+                let pos = x::game::ai_point_get_position(cx, point).await;
                 let a = cx.actor_mut(actor);
                 wr16(&mut a.bytes, 0x41c, 3);
                 wr16(&mut a.bytes, 0x420, 3);
                 put3(&mut a.bytes, 0x424, pos);
                 tail = Some(point);
             }
-            1 if x::obj::fbadc0(cx, Handle::from_raw(target), u32::MAX).await => {
+            1 if x::obj::object_try_and_get_and_verify_type(cx, Handle::from_raw(target), u32::MAX).await => {
                 {
                     let a = cx.actor_mut(actor);
                     wr16(&mut a.bytes, 0x41c, 3);
                     wr16(&mut a.bytes, 0x420, 6);
                     wr32(&mut a.bytes, 0x424, target);
                 }
-                let p = x::ai::f1caa40(cx, target).await;
+                let p = x::ai::ai_get_center_of_mass(cx, target).await;
                 tail = Some([p[0].to_bits(), p[1].to_bits(), p[2].to_bits(), 0xffff]);
             }
             _ => {}
@@ -2410,7 +2417,7 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
     let b75 = cs8(cx, cs, 0x75);
     wr8(&mut cx.actor_mut(actor).bytes, 0x478, b75);
     if cs8(cx, cs, 0x78) != 0 {
-        let on = x::ai::f1f8660(cx, actor).await
+        let on = x::ai::actor_path_executing(cx, actor).await
             || (rd16(&cx.actor(actor).bytes, 0x504) == 3 && cs8(cx, cs, 0x76) == 0);
         wr8(&mut l2::command_script_mut(cx.ai, cs).bytes, 0x78, u8::from(on));
     }
@@ -2418,11 +2425,11 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
         wr8(&mut cx.actor_mut(actor).bytes, 0x480, 1);
     }
     if cs8(cx, cs, 0x74) != 0 {
-        x::ai::f1e4290(cx, actor, true).await;
+        x::ai::actor_unit_control_boost(cx, actor, true).await;
     }
     let object = cs32(cx, cs, 0xb0);
     if cs8(cx, cs, 0xac) == 0 && object != NONE {
-        let pos = x::obj::fb9dd0(cx, object).await;
+        let pos = x::obj::object_get_origin(cx, object).await;
         let at = {
             let a = cx.actor(actor);
             [rdf(&a.bytes, 0x238), rdf(&a.bytes, 0x23c), rdf(&a.bytes, 0x240)]
@@ -2431,11 +2438,11 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
         let near = (dz * dz + dy * dy) + dx * dx;
         let reach = rdf(&l2::command_script(cx.ai, cs).bytes, 0xb4);
         if reach > near {
-            if x::ai::f1f8660(cx, actor).await {
-                x::ai::f1f86a0(cx, actor).await;
+            if x::ai::actor_path_executing(cx, actor).await {
+                x::ai::actor_path_clear(cx, actor).await;
             }
             if cs8(cx, cs, 0xd1) == 0 {
-                x::ai::f26c180(cx, actor).await;
+                x::ai::actor_find_pathfinding_location(cx, actor).await;
                 let mut w = [0u8; 16];
                 w.copy_from_slice(&cx.actor(actor).bytes[0x27c..0x28c]);
                 let c = l2::command_script_mut(cx.ai, cs);
@@ -2451,14 +2458,14 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
                 let c = &l2::command_script(cx.ai, cs).bytes;
                 [rd32(c, 0xc0), rd32(c, 0xc4), rd32(c, 0xc8), rd32(c, 0xcc)]
             };
-            let place = x::game::f210850(cx, point).await;
+            let place = x::game::ai_point_get_position(cx, point).await;
             let (ez, ey, ex) = (pos[2] - place[2], pos[1] - place[1], pos[0] - place[0]);
             let far = (ez * ez + ey * ey) + ex * ex;
             if !(far > limit) && cx.actor(actor).bytes[0x40] != 0 {
                 // The point block's fourth word is stack that retail leaves as it was: taken as zero.
                 let seed = [place[0].to_bits(), place[1].to_bits(), place[2].to_bits(), 0];
-                let (word, area) = x::ai::f26bfa0(cx, object, seed).await;
-                if x::ai::f1f4460(cx, actor, area, word, object, 0).await {
+                let (word, area) = x::ai::object_get_pathfinding_location(cx, object, seed).await;
+                if x::ai::actor_move_to_point(cx, actor, area, word, object, 0).await {
                     // `[0x45dbd8]` is 0.0; the reach is read again.
                     let reach = rdf(&l2::command_script(cx.ai, cs).bytes, 0xb4);
                     if reach > 0.0 {
@@ -2470,7 +2477,7 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
                 }
             }
         }
-        crate::behaviour::table::f1a8220(cx, actor, [3, 1, 3, 1, 0x2f, 3]);
+        crate::behaviour::table::behavior_stimulus_register(cx, actor, [3, 1, 3, 1, 0x2f, 3]);
         wr8(&mut cx.actor_mut(actor).bytes, 0x480, 0);
     }
     if cs8(cx, cs, 0x83) != 0 {
@@ -2502,12 +2509,12 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
 /// projectile's position (`+0x30` and `+4`), the parent's `+0x28` and `+0x2c`, and the bsp's place for the
 /// position (`26d0e0`, with `1fa7f0`) in `+0x44` and `+0x48`; with the track and the projectile's `+0x14` none, the
 /// track's direction (`+0x94`) is the projectile's `+0x88` and `+0x8c` times -1.0, normalised.
-pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+pub async fn actor_stimulus_acknowledged_danger_zone(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     let object = l2::prop_ref(cx.ai, reference).object();
     if l2::body_u8(cx, object, 0xaa) == 5 && (l2::prop_ref(cx.ai, reference).o27() as i8) > 0 {
         let unit = cx.actor(actor).unit();
         if unit != NONE {
-            x::ai::f20ba60(cx, 6u32, unit, object, NONE, NONE, None).await;
+            x::ai::ai_dialogue_event(cx, 6u32, unit, object, NONE, NONE, None).await;
         }
     }
     if l2::body_u8(cx, object, 0xaa) != 5 {
@@ -2517,15 +2524,15 @@ pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     if other == NONE {
         return;
     }
-    if !x::obj::fbadc0(cx, Handle::from_raw(other), u32::MAX).await {
+    if !x::obj::object_try_and_get_and_verify_type(cx, Handle::from_raw(other), u32::MAX).await {
         return;
     }
     let team_b = l2::body_u16(cx, object, 0xc2) as i16;
     let team_a = cx.actor(actor).team();
-    if !x::game::f1df560(cx, team_a, team_b).await {
+    if !x::game::game_team_is_enemy(cx, team_a, team_b).await {
         return;
     }
-    let made = f25d810(cx, other, actor, false).await;
+    let made = prop_ref_get_by_object_index(cx, other, actor, false).await;
     if made == NONE {
         return;
     }
@@ -2538,20 +2545,20 @@ pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
             return;
         }
     }
-    if !f25d020(cx, actor, other, 0, made, NONE).await {
+    if !prop_perceive(cx, actor, other, 0, made, NONE).await {
         return;
     }
     let obs = f25d690(cx, made);
-    let position = x::obj::fb9dd0(cx, object).await;
+    let position = x::obj::object_get_origin(cx, object).await;
     {
         let b = obs.bytes_mut(cx.ai);
         l2::wr_vec(b, 0x30, position);
         l2::wr_vec(b, 0x4, position);
     }
-    let parent = x::obj::fbaf80(cx, Handle::from_raw(object)).await;
+    let parent = x::obj::object_get_ultimate_parent(cx, Handle::from_raw(object)).await;
     let (w28, w2c) = (l2::body_u32(cx, parent, 0x28), l2::body_u32(cx, parent, 0x2c));
-    let bsp = x::ai::f1fa7f0(cx).await;
-    let (w44, point) = x::ai::f26d0e0(cx, position, bsp).await;
+    let bsp = x::ai::global_pathfinding_data_get(cx).await;
+    let (w44, point) = x::ai::sector_index_from_point(cx, position, bsp).await;
     {
         let b = obs.bytes_mut(cx.ai);
         wr32(b, 0x28, w28);
@@ -2580,7 +2587,7 @@ pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
 /// whose prop is hostile (`+0x23`), or none, with the actor under update level 4 reaches `25ace0` at level 5;
 /// a hostile prop clears the actor's byte `+0x223`; a reference with the state word `+0x684` not above zero
 /// gives state 1 for two seconds' worth with the reference in `+0x68c`.
-pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, vector: u32) {
+pub async fn actor_stimulus_damage(cx: &mut AiCx<'_>, reference: u32, actor: Handle, vector: u32) {
     let have = reference != NONE;
     let mut direction: Option<Direction> = None;
     let mut taken = false;
@@ -2636,7 +2643,7 @@ pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, vector: u
 /// kind 1 or 3, for one at state 1 or 2, and for an actor with `+0x223` set. (Retail also works a level
 /// from the actor's `+0x86` and `+0x84` that nothing reads.)
 #[allow(clippy::too_many_arguments)]
-pub async fn f25c9d0(
+pub async fn prop_get_visibility(
     cx: &mut AiCx<'_>,
     reference: u32,
     flag: bool,
@@ -2656,7 +2663,7 @@ pub async fn f25c9d0(
         let a = cx.actor(actor);
         a.update_level() == 1 || rd8(&a.bytes, 0x228) != 0
     };
-    let unit = x::obj::fbadc0(cx, Handle::from_raw(object), 3u32).await;
+    let unit = x::obj::object_try_and_get_and_verify_type(cx, Handle::from_raw(object), 3u32).await;
     let is_kind1 = kind == 1;
     if unit {
         let f = l2::body_f32(cx, object, 0x2b0);
@@ -2681,7 +2688,7 @@ pub async fn f25c9d0(
             !((1..=2).contains(&state) || a.o223() != 0)
         }
     };
-    x::ai::f263810(cx, actor, point, eye, mode, call_flag, word).await
+    x::ai::actor_visibility_at_point(cx, actor, point, eye, mode, call_flag, word).await
 }
 
 /// `25cb60` (`eax` an object, `dx` a kind, stack 0 an actor, stack 1 the view (`edx`), stack 2 the point
@@ -2690,7 +2697,7 @@ pub async fn f25c9d0(
 /// through to the unit that carries it (its `+0x14`, when a vehicle), or none when its driver (`+0x12c`) is
 /// an actor of state `0xf`; with none live (`badc0`, mask 3) it is 0. Else `263ed0`, with the kind word 2
 /// in the campaign with the skull (`[0x4f55ea]`), else the unit definition's `+0xc2`.
-pub async fn f25cb60(
+pub async fn prop_get_audibility(
     cx: &mut AiCx<'_>,
     object: u32,
     kind: i16,
@@ -2708,7 +2715,7 @@ pub async fn f25cb60(
         return 3;
     }
     let mut chosen = object;
-    if x::obj::fbadc0(cx, Handle::from_raw(object), 3u32).await {
+    if x::obj::object_try_and_get_and_verify_type(cx, Handle::from_raw(object), 3u32).await {
         let driver = l2::body_u32(cx, object, 0x12c);
         if driver != NONE && rd16(&cx.actor(Handle::from_raw(driver)).bytes, 4) == 0xf {
             chosen = NONE;
@@ -2719,19 +2726,19 @@ pub async fn f25cb60(
             }
         }
     }
-    if !x::obj::fbadc0(cx, Handle::from_raw(chosen), 3u32).await {
+    if !x::obj::object_try_and_get_and_verify_type(cx, Handle::from_raw(chosen), 3u32).await {
         return 0;
     }
     let definition = l2::body_u32(cx, chosen, 0);
     let word = if cx.engine_mode() == 1 && cx.skull(14) { 2 } else { cx.tags.unit_definition_words(definition).wc2 };
-    f263ed0(cx, actor, point, eye, target, word, mode).await
+    actor_audibility_at_point(cx, actor, point, eye, target, word, mode).await
 }
 
 /// `26be90` (`eax` an object): whether the object, taken at the root of its carrier chain (`+0x14`
 /// until none), may be aimed at for a place: a biped (kind 0) is not when its byte `+0x3dc` is 1 and
 /// the low bit of `+0x348` is set, a vehicle (kind 0xc) is not when `+0x17c` is 1 and the high bit of
 /// `+0x12c` is set; any other kind is. A none object stops by name (retail indexes slot `0xffff`).
-pub(crate) fn f26be90(cx: &AiCx, object: u32) -> bool {
+pub(crate) fn object_pathfinding_available(cx: &AiCx, object: u32) -> bool {
     let mut root = NONE;
     let mut at = object;
     while at != NONE {
@@ -2750,7 +2757,7 @@ pub(crate) fn f26be90(cx: &AiCx, object: u32) -> bool {
 /// the place is made: with the byte `+0x229` set, the position of the object `+0x26c` (the unit `+0x18` when
 /// none; `1caa40`) is written to `+0x27c`; clear, the object `+0x26c`'s place (`26bfa0`, which fills `+0x27c`
 /// and the word `+0x28c`), else the unit's when `26be90` allows it.
-pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
+pub async fn actor_find_pathfinding_location(cx: &mut AiCx<'_>, actor: Handle) {
     let (object, unit, flag) = {
         let a = cx.actor_mut(actor);
         if a.bytes[0x278] != 0 {
@@ -2765,7 +2772,7 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
     };
     if flag != 0 {
         let at = if object == NONE { unit } else { object };
-        let p = x::ai::f1caa40(cx, at).await;
+        let p = x::ai::ai_get_center_of_mass(cx, at).await;
         let a = cx.actor_mut(actor);
         for (i, v) in p.iter().enumerate() {
             wrf(&mut a.bytes, 0x27c + 4 * i, *v);
@@ -2774,7 +2781,7 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
     }
     let place = if object != NONE {
         object
-    } else if unit != NONE && f26be90(cx, unit) {
+    } else if unit != NONE && object_pathfinding_available(cx, unit) {
         unit
     } else {
         return;
@@ -2783,7 +2790,7 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
     for (i, w) in point.iter_mut().enumerate() {
         *w = rd32(&cx.actor(actor).bytes, 0x27c + 4 * i);
     }
-    let (word, point) = x::ai::f26bfa0(cx, place, point).await;
+    let (word, point) = x::ai::object_get_pathfinding_location(cx, place, point).await;
     let a = cx.actor_mut(actor);
     for (i, w) in point.iter().enumerate() {
         wr32(&mut a.bytes, 0x27c + 4 * i, *w);
@@ -2823,114 +2830,131 @@ mod sense {
         crate::x::coll::Location { leaf: w[0], cluster: w[1] as u16 as i16, bsp: (w[1] >> 16) as u16 as i16 }
     }
 
-    pub fn thunk_249c20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-        Box::pin(async move { Ret::al(super::f249c20(cx, args.eax() as i32, args.ecx() as i32)) })
+    /// `249c20`.
+    pub fn thunk_structure_get_cluster_ai_deafening<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::al(super::structure_get_cluster_ai_deafening(cx, args.eax() as i32, args.ecx() as i32)) })
     }
 
-    pub fn thunk_249d60<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-        Box::pin(async move { Ret::float(super::f249d60(cx, args.eax() as i32, args.ecx() as i32)) })
+    /// `249d60`.
+    pub fn thunk_structure_get_cluster_distance<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::float(super::structure_get_cluster_distance(cx, args.eax() as i32, args.ecx() as i32)) })
     }
 
-    pub fn thunk_25a130<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25a130`.
+    pub fn thunk_cs_directmovement_update_facing<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25a130(cx, Handle::from_raw(args.eax()), args.ecx(), args.edx()).await;
+            super::cs_directmovement_update_facing(cx, Handle::from_raw(args.eax()), args.ecx(), args.edx()).await;
             Ret::none()
         })
     }
 
-    pub fn thunk_25aa10<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25aa10`.
+    pub fn thunk_cs_handle_deleted_object<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25aa10(cx, Handle::from_raw(args.eax()), args.stack(0));
+            super::cs_handle_deleted_object(cx, Handle::from_raw(args.eax()), args.stack(0));
             Ret::none()
         })
     }
 
-    pub fn thunk_25aba0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25aba0`.
+    pub fn thunk_actor_stimulus_clear<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25aba0(cx, Handle::from_raw(args.eax()));
+            super::actor_stimulus_clear(cx, Handle::from_raw(args.eax()));
             Ret::none()
         })
     }
 
-    pub fn thunk_25ac00<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25ac00`.
+    pub fn thunk_stimuli_refresh<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25ac00(cx, args.eax(), Handle::from_raw(args.ebx())).await;
+            super::stimuli_refresh(cx, args.eax(), Handle::from_raw(args.ebx())).await;
             Ret::none()
         })
     }
 
-    pub fn thunk_25bba0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25bba0`.
+    pub fn thunk_actor_stimulus_bumped<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25bba0(cx, Handle::from_raw(args.eax()), args.stack(0));
+            super::actor_stimulus_bumped(cx, Handle::from_raw(args.eax()), args.stack(0));
             Ret::none()
         })
     }
 
-    pub fn thunk_25bc20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25bc20`.
+    pub fn thunk_actor_stimulus_environmental_noise<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25bc20(cx, Handle::from_raw(args.eax()), args.stack(0));
+            super::actor_stimulus_environmental_noise(cx, Handle::from_raw(args.eax()), args.stack(0));
             Ret::none()
         })
     }
 
-    pub fn thunk_25bcb0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25bcb0`.
+    pub fn thunk_actor_stimulus_weapon_detonation<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25bcb0(cx, args.eax(), Handle::from_raw(args.ecx())).await;
+            super::actor_stimulus_weapon_detonation(cx, args.eax(), Handle::from_raw(args.ecx())).await;
             Ret::none()
         })
     }
 
-    pub fn thunk_25bcf0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25bcf0`.
+    pub fn thunk_actor_stimulus_heard_shooting<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25bcf0(cx, args.ecx(), args.edx(), Handle::from_raw(args.stack(0))).await;
+            super::actor_stimulus_heard_shooting(cx, args.ecx(), args.edx(), Handle::from_raw(args.stack(0))).await;
             Ret::none()
         })
     }
 
-    pub fn thunk_25bf10<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25bf10`.
+    pub fn thunk_actor_stimulus_prop_just_killed<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25bf10(cx, Handle::from_raw(args.eax()), args.edx(), Handle::from_raw(args.stack(0))).await;
+            super::actor_stimulus_prop_just_killed(cx, Handle::from_raw(args.eax()), args.edx(), Handle::from_raw(args.stack(0))).await;
             Ret::none()
         })
     }
 
-    pub fn thunk_25c3e0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25c3e0`.
+    pub fn thunk_prop_initialize_state<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25c3e0(cx, args.eax());
+            super::prop_initialize_state(cx, args.eax());
             Ret::none()
         })
     }
 
-    pub fn thunk_25c440<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25c440`.
+    pub fn thunk_prop_initialize_view<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25c440(cx, args.eax());
+            super::prop_initialize_view(cx, args.eax());
             Ret::none()
         })
     }
 
-    pub fn thunk_25c9d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25c9d0`.
+    pub fn thunk_prop_get_visibility<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
             let (p, e) = (point(cx, args.stack(2)), eye(cx, args.stack(3)));
-            let r = super::f25c9d0(cx, args.eax(), args.ebx() as u8 != 0, Handle::from_raw(args.stack(0)), args.stack(1), p, &e, args.stack(4)).await;
+            let r = super::prop_get_visibility(cx, args.eax(), args.ebx() as u8 != 0, Handle::from_raw(args.stack(0)), args.stack(1), p, &e, args.stack(4)).await;
             Ret::eax(r)
         })
     }
 
-    pub fn thunk_25cb60<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25cb60`.
+    pub fn thunk_prop_get_audibility<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
             let (e, p, t) = (eye(cx, args.stack(1)), point(cx, args.stack(2)), location(cx, args.stack(3)));
-            let r = super::f25cb60(cx, args.eax(), args.edx() as u16 as i16, Handle::from_raw(args.stack(0)), &e, p, t, args.stack(4) as u16 as i16).await;
+            let r = super::prop_get_audibility(cx, args.eax(), args.edx() as u16 as i16, Handle::from_raw(args.stack(0)), &e, p, t, args.stack(4) as u16 as i16).await;
             Ret::eax(u32::from(r))
         })
     }
 
-    pub fn thunk_25cca0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-        Box::pin(async move { Ret::eax(super::f25cca0(cx, args.ecx())) })
+    /// `25cca0`.
+    pub fn thunk_prop_get_ineffability<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::eax(super::prop_get_ineffability(cx, args.ecx())) })
     }
 
-    pub fn thunk_25d420<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25d420`.
+    pub fn thunk_actor_prop_abandon_search<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
-            super::f25d420(cx, args.ecx(), args.ebx() as u16 as i16, Handle::from_raw(args.stack(0))).await;
+            super::actor_prop_abandon_search(cx, args.ecx(), args.ebx() as u16 as i16, Handle::from_raw(args.stack(0))).await;
             Ret::none()
         })
     }
@@ -2945,31 +2969,35 @@ mod sense {
         at.wrapping_sub(data) / 0x3c
     }
 
-    pub fn thunk_25d610<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25d610`.
+    pub fn thunk_prop_should_refresh_status<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
             let slot = record_slot(cx, args.ecx());
-            Ret::al(super::f25d610(cx, slot))
+            Ret::al(super::prop_should_refresh_status(cx, slot))
         })
     }
 
-    pub fn thunk_25d970<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25d970`.
+    pub fn thunk_uninspected_orphan<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
             let slot = record_slot(cx, args.eax());
-            Ret::al(super::f25d970(cx, slot))
+            Ret::al(super::uninspected_orphan(cx, slot))
         })
     }
 
-    pub fn thunk_25da00<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `25da00`.
+    pub fn thunk_pref_inspected_orphan<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
             let slot = record_slot(cx, args.eax());
-            Ret::eax(u32::from(super::f25da00(cx, slot)))
+            Ret::eax(u32::from(super::pref_inspected_orphan(cx, slot)))
         })
     }
 
-    pub fn thunk_263ed0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    /// `263ed0`.
+    pub fn thunk_actor_audibility_at_point<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
         Box::pin(async move {
             let (p, e, t) = (point(cx, args.ecx()), eye(cx, args.edx()), location(cx, args.stack(0)));
-            let r = super::f263ed0(cx, Handle::from_raw(args.eax()), p, &e, t, args.stack(1) as u16 as i16, args.stack(2) as u16 as i16).await;
+            let r = super::actor_audibility_at_point(cx, Handle::from_raw(args.eax()), p, &e, t, args.stack(1) as u16 as i16, args.stack(2) as u16 as i16).await;
             Ret::eax(u32::from(r))
         })
     }
@@ -2999,7 +3027,7 @@ const ONE: f32 = 1.0;
 /// `4`), a facing pass against the unit's place and the object at the actor's target (when `+0x5b`: a weight `+0x60`
 /// scaled by how nearly the direction faces the object), and a flat `10` for the candidate whose reference is the
 /// view's (`+0x694`, when `+0x692`).
-pub async fn f25dd50(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, entries: u32) {
+pub async fn pre_evaluator_global(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, entries: u32) {
     const ENTRY: usize = 0x78;
     const SCORE: usize = 0x54;
     let n = usize::try_from(count).unwrap_or(0);
@@ -3025,7 +3053,7 @@ pub async fn f25dd50(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, en
         if e[b + 0x4c] == 0 {
             continue;
         }
-        if x::ai::f262890(cx, actor, rd32(&e, b + 4)).await {
+        if x::ai::actor_firing_position_discarded(cx, actor, rd32(&e, b + 4)).await {
             e[b + 0x4d] = 1;
             if s[0x14] == 0 {
                 e[b + 0x4c] = 0;
@@ -3039,7 +3067,7 @@ pub async fn f25dd50(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, en
             let near = (dz * dz + dy * dy) + dx * dx;
             if reach * reach > near {
                 let d2 = if f25dd50_segment(dir) {
-                    x::math::f11e000(cx, dir, origin, pos).await
+                    x::math::point_to_line_distance_squared3d(cx, dir, origin, pos).await
                 } else {
                     f25dd50_apart(origin, pos)
                 };
@@ -3061,10 +3089,10 @@ pub async fn f25dd50(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, en
             let top = af(0x39c) + 3.0;
             if top * top > af(0x398) && af(0x394) > af(0x36c) {
                 let ra = af(0x36c);
-                if x::math::f11e000(cx, dir, origin, at).await > ra * ra {
+                if x::math::point_to_line_distance_squared3d(cx, dir, origin, at).await > ra * ra {
                     let v = [rdf(&e, b + 0x1c) * 3.0, rdf(&e, b + 0x20) * 3.0, rdf(&e, b + 0x24) * 3.0];
                     if (v[2] * v[2] + v[1] * v[1]) + v[0] * v[0] > 1e-4f32 {
-                        let apart = x::math::f11e130(cx, dir, v, origin, at).await;
+                        let apart = x::math::vector_to_line_distance_squared3d(cx, dir, v, origin, at).await;
                         if ra * ra > apart {
                             e[b + 0x4d] = 1;
                             if s[0x14] == 0 {
@@ -3117,7 +3145,7 @@ pub async fn f25dd50(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, en
 
     if s[0x5b] != 0 && n > 0 {
         let object = if target == NONE { unit } else { target };
-        let upos = x::obj::fb9dd0(cx, unit).await;
+        let upos = x::obj::object_get_origin(cx, unit).await;
         let o = |off: u32| l2::body_f32(cx, object, off);
         let facing = [o(0x70), o(0x74), o(0x78)];
         let speed = [o(0x88), o(0x8c), o(0x90)];

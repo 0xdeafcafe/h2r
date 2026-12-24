@@ -36,35 +36,35 @@ pub(crate) fn set_words(d: &DiscSet) -> Vec<u32> {
 
 /// `1fa6b0` (`ecx` the sector's record, `[P+4] + sector * 8`, `edx` the pathfinding element `P`): whether
 /// the sector's gate is shut (`al`).
-pub async fn f1fa6b0(cx: &mut AiCx<'_>, net: u32, sector: u16) -> bool {
+pub async fn sector_broken(cx: &mut AiCx<'_>, net: u32, sector: u16) -> bool {
     let records = cx.mem_u32(net + 4);
     call(cx, 0x1fa6b0, &[(Reg::Ecx, records.wrapping_add(u32::from(sector) * 8)), (Reg::Edx, net)], &[]).await.eax as u8 != 0
 }
 
 /// `2104b0` (`eax` a sector, zero extended; `edi` a vector out; stack 0 a pointer to the point): the
 /// point in the sector's frame (`al` set), or the point itself (`al` clear).
-pub async fn f2104b0(cx: &mut AiCx<'_>, sector: i16, from: [f32; 3]) -> Option<[f32; 3]> {
-    let (ok, out) = crate::path::refs::f2104b0(cx, sector, from).await;
+pub async fn ai_reference_frame_transform_point(cx: &mut AiCx<'_>, sector: i16, from: [f32; 3]) -> Option<[f32; 3]> {
+    let (ok, out) = crate::path::refs::ai_reference_frame_transform_point(cx, sector, from).await;
     ok.then_some(out)
 }
 
 /// `210690` (`eax` a sector, `ecx` a pointer to the source, `ebx` a pointer to the output: three floats each;
 /// the output is written whether or not `al` is set): the vector in the sector's frame.
-pub async fn f210690(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3]) -> [f32; 3] {
+pub async fn ai_reference_frame_inverse_transform_point(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3]) -> [f32; 3] {
     let _ = dst;
-    crate::path::refs::f210690(cx, sector, src).await.1
+    crate::path::refs::ai_reference_frame_inverse_transform_point(cx, sector, src).await.1
 }
 
-/// `210690` as [`f210690`] with `al`: whether the sector's frame took the vector.
+/// `210690` as [`ai_reference_frame_inverse_transform_point`] with `al`: whether the sector's frame took the vector.
 pub async fn f210690_ok(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3]) -> (bool, [f32; 3]) {
     let _ = dst;
-    crate::path::refs::f210690(cx, sector, src).await
+    crate::path::refs::ai_reference_frame_inverse_transform_point(cx, sector, src).await
 }
 
-/// `210690` as [`f210690`] with the output a guest pointer, as `26e180` holds it (`ebx` is the record's address):
+/// `210690` as [`ai_reference_frame_inverse_transform_point`] with the output a guest pointer, as `26e180` holds it (`ebx` is the record's address):
 /// whether the point is in the sector's frame (`al`); the output is written whether or not.
 pub async fn f210690_to(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: u32) -> bool {
-    let (ok, out) = crate::path::refs::f210690(cx, sector, src).await;
+    let (ok, out) = crate::path::refs::ai_reference_frame_inverse_transform_point(cx, sector, src).await;
     for (i, v) in out.iter().enumerate() {
         crate::path::gm::w32(cx, dst.wrapping_add(4 * i as u32), v.to_bits());
     }
@@ -76,7 +76,7 @@ pub async fn f210690_to(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: u32)
 /// origin, the aux word, the end's tag, a pointer to the direction, the margin, the reach, two flag bytes, the
 /// strict byte, the filter, a pointer to the 16-byte output): the sweep of a ray over a disc set. `al` is set
 /// when the ray was stopped; the output is written whole.
-pub async fn f26ccb0(cx: &mut AiCx<'_>, c: &Sweep<'_>, filter: u32) -> (bool, SweepOut) {
+pub async fn pathfinding_test_pill2d(cx: &mut AiCx<'_>, c: &Sweep<'_>, filter: u32) -> (bool, SweepOut) {
     let set = DiscSet { items: c.discs.to_vec(), ..DiscSet::default() };
     let mut mem = [
         Some(Mem::new(Slot::Stack(1), &set_words(&set))),
@@ -164,7 +164,7 @@ pub async fn f26c590_v(
 }
 
 /// `26c590` over a point and a direction the port holds.
-pub async fn f26c590(cx: &mut AiCx<'_>, c: &Trace) -> TraceOut {
+pub async fn pathfinding_test_ray2d(cx: &mut AiCx<'_>, c: &Trace) -> TraceOut {
     let mut mem = [
         Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 9])),
         vec3(Slot::Stack(1), [c.origin[0], c.origin[1], 0.0]),
@@ -195,16 +195,16 @@ pub async fn f26c590_dir(
     (stopped, record)
 }
 
-/// `210690` as [`f210690`], with its `al`: whether the callee placed the vector in the sector's frame.
+/// `210690` as [`ai_reference_frame_inverse_transform_point`], with its `al`: whether the callee placed the vector in the sector's frame.
 pub async fn f210690_checked(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3]) -> (bool, [f32; 3]) {
-    crate::path::refs::f210690(cx, sector, src).await
+    crate::path::refs::ai_reference_frame_inverse_transform_point(cx, sector, src).await
 }
 
 /// `210770` (`eax` a sector, zero extended; `ebx` a pointer to the vector, `edi` a pointer to the output: three
 /// floats each; the output is written whether or not `al` is set, as the vector itself when not): the vector
 /// taken out of the sector's frame, and `al`. Retail's callers pass one block for both pointers; the callee
 /// reads the vector whole before it writes the output, so two blocks answer the same.
-pub async fn f210770(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3]) -> (bool, [f32; 3]) {
+pub async fn ai_reference_frame_inverse_transform_vector(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3]) -> (bool, [f32; 3]) {
     let mut mem = [vec3(Slot::Reg(Reg::Ebx), src), vec3(Slot::Reg(Reg::Edi), src)];
     let ok = call_mem(cx, 0x210770, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await.eax as u8 != 0;
     (ok, mem[1].as_ref().expect("the block comes back").to_floats::<3>())
@@ -226,7 +226,7 @@ pub struct Cut29 {
 /// `29d7b0` (`eax` an index, zero extended; stack 0 the pathfinding element, stack 1 a pointer to the point's record
 /// in guest memory, stack 2 a pointer to a vector read, stack 3 and 4 pointers to vectors written, stack 5 a pointer
 /// to a byte written): the point's cut against the index's link.
-pub async fn f29d7b0(cx: &mut AiCx<'_>, index: u32, world: u32, point_at: u32, dir: [f32; 3]) -> Cut29 {
+pub async fn runtime_cornering_get_info(cx: &mut AiCx<'_>, index: u32, world: u32, point_at: u32, dir: [f32; 3]) -> Cut29 {
     let mut mem = [
         vec3(Slot::Stack(2), dir),
         vec3(Slot::Stack(3), [0.0; 3]),
@@ -244,7 +244,7 @@ pub async fn f29d7b0(cx: &mut AiCx<'_>, index: u32, world: u32, point_at: u32, d
 
 /// `272af0` (`eax` a pointer to the point's three floats, read; `esi` the structure bsp): the sector the point is
 /// in, `ax` (`0xffff` for none).
-pub async fn f272af0(cx: &mut AiCx<'_>, bsp: u32, point: [f32; 3]) -> i16 {
+pub async fn ai_scenario_find_cluster_index(cx: &mut AiCx<'_>, bsp: u32, point: [f32; 3]) -> i16 {
     let mut mem = [vec3(Slot::Reg(Reg::Eax), point), None];
     call_mem(cx, 0x272af0, &[(Reg::Esi, bsp)], &[], &mut mem).await.eax as u16 as i16
 }
@@ -252,16 +252,14 @@ pub async fn f272af0(cx: &mut AiCx<'_>, bsp: u32, point: [f32; 3]) -> i16 {
 /// `26c4e0` (`eax` a pointer to the start, `ecx` a pointer to the end, `esi` a pointer to the 0x24-byte record; stack:
 /// the world, the sector, the end's tag, the filter): the trace from a point to a point. `al` and the record's
 /// first byte are both whether it stopped; `+0x10` is the sector it ended in.
-pub async fn f26c4e0(cx: &mut AiCx<'_>, c: &TraceTo) -> TraceHit {
-    crate::firing_positions::eval::f26c4e0(cx, c).await
+pub async fn pathfinding_test_line_segment2d(cx: &mut AiCx<'_>, c: &TraceTo) -> TraceHit {
+    crate::firing_positions::eval::pathfinding_test_line_segment2d(cx, c).await
 }
 
 /// `26d100` (`eax` a pointer to a vector, `ecx` a pointer to the 0x5c-byte record, `edx` a pointer to the out point or
 /// 0; stack 0 a pointer to the origin; the sector in `eax`): the ray cast of `270400`'s point. The record's `+0x24`
 /// word is set to `0xffff` by the caller and the rest of it is the callee's. `up` is the guest address `[0x4687b0]`.
-pub async fn f26d100(cx: &mut AiCx<'_>, up: u32, out_at: u32, origin: [u32; 3]) -> u32 {
-    crate::firing_positions::eval::f26d100(cx, up, out_at, origin).await
-}
+pub use crate::firing_positions::eval::f26d100;
 
 /// `26d100` as `26bfa0` calls it: the same cast with the out point a block of four words the call fills (`edx`), the
 /// origin a point of three; the sector (`eax`) and the out point as the callee left it.

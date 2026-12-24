@@ -18,7 +18,7 @@ use sim_world::Handle;
 
 use super::SpeakerSearch;
 use super::selection::{Best, Line};
-use crate::actors::{f1e46c0, ActorIter};
+use crate::actors::{actor_iterator_next, ActorIter};
 use crate::cx::AiCx;
 use crate::{l2, x};
 
@@ -128,9 +128,9 @@ pub(super) async fn dialogue_find_speaker_enemy_ai_index(
     if let Some(first) = AiActors::new(cx, ai).step(cx) {
         let team = cx.actor(first).team();
         let mut all = ActorIter::new(true);
-        while let Some(actor) = f1e46c0(cx, &mut all) {
+        while let Some(actor) = actor_iterator_next(cx, &mut all) {
             let theirs = cx.actor(actor).team();
-            if theirs == team || !x::game::f1df560(cx, team, theirs).await {
+            if theirs == team || !x::game::game_team_is_enemy(cx, team, theirs).await {
                 continue;
             }
             let unit = cx.actor(actor).unit();
@@ -159,7 +159,7 @@ async fn near_subject(cx: &mut AiCx<'_>, line: &Line, side: Side, tie: Tie) -> B
     let subject = line.subject;
     let subject_actor = l2::body_u32(cx, subject, super::body::UNIT_ACTOR);
     let team = l2::body_u16(cx, subject, OBJECT_TEAM) as i16;
-    let centre = x::obj::fb9dd0(cx, subject).await;
+    let centre = x::obj::object_get_origin(cx, subject).await;
     let mut best = Best::new();
     let mut nearby = NearbyActors::new(centre, RADIUS, team, side);
     while let Some(actor) = nearby.step(cx).await {

@@ -11,13 +11,13 @@ fn the_kinds_limit_comes_from_the_table() {
     let mut w = world();
     table(&mut w, 6);
     w.guest.putf(TABLE + 0x80 + 8, 7.5);
-    assert_eq!(f26f290(&mut cx!(w), 2), 7.5);
-    assert_eq!(f26f290(&mut cx!(w), 6), 0.0);
-    assert_eq!(f26f290(&mut cx!(w), -1), 0.0);
+    assert_eq!(ai_hint_get_jump_velocity(&mut cx!(w), 2), 7.5);
+    assert_eq!(ai_hint_get_jump_velocity(&mut cx!(w), 6), 0.0);
+    assert_eq!(ai_hint_get_jump_velocity(&mut cx!(w), -1), 0.0);
     table(&mut w, 0);
-    assert_eq!(f26f290(&mut cx!(w), 2), 0.0);
+    assert_eq!(ai_hint_get_jump_velocity(&mut cx!(w), 2), 0.0);
     w.guest.put(TABLE_AT, 0);
-    assert_eq!(f26f290(&mut cx!(w), 2), 0.0);
+    assert_eq!(ai_hint_get_jump_velocity(&mut cx!(w), 2), 0.0);
 }
 
 #[test]
@@ -30,14 +30,14 @@ fn a_set_holds_a_key_when_the_entrys_bit_is_set() {
         w.guest.put16(set + 8 * i + 4, 0xffff);
         w.guest.put(set + 8 * i + 8, 90 + i);
     }
-    assert!(f270600(&mut cx!(w), set, 92));
-    assert!(!f270600(&mut cx!(w), set, 91));
-    assert!(!f270600(&mut cx!(w), set, 77));
+    assert!(path_error_info_contains_link(&mut cx!(w), set, 92));
+    assert!(!path_error_info_contains_link(&mut cx!(w), set, 91));
+    assert!(!path_error_info_contains_link(&mut cx!(w), set, 77));
     // An entry whose word is not 0xffff does not count.
     w.guest.put16(set + 8 * 2 + 4, 3);
-    assert!(!f270600(&mut cx!(w), set, 92));
+    assert!(!path_error_info_contains_link(&mut cx!(w), set, 92));
     w.guest.put16(set + 2, 0);
-    assert!(!f270600(&mut cx!(w), set, 90));
+    assert!(!path_error_info_contains_link(&mut cx!(w), set, 90));
 }
 
 #[test]
@@ -46,11 +46,11 @@ fn a_leg_takes_its_fields() {
     for i in 0..4 {
         w.guest.put(0x9000 + 4 * i, 0x100 + i);
     }
-    f270590(&mut cx!(w), 0x9000, 0xa000, 0x55);
+    path_input_set_start(&mut cx!(w), 0x9000, 0xa000, 0x55);
     assert_eq!(w.guest.byte(0xa010), 1);
     assert_eq!(w.guest.word(0xa014 + 12), 0x103);
     assert_eq!(w.guest.word(0xa024), 0x55);
-    f2705c0(&mut cx!(w), 0xb000, 0x9000, 2.5, 7, 3.5, 9);
+    path_input_set_attractor(&mut cx!(w), 0xb000, 0x9000, 2.5, 7, 3.5, 9);
     assert_eq!(w.guest.byte(0xb028), 1);
     assert_eq!(w.guest.word(0xb02c + 8), 0x102);
     assert_eq!(w.guest.word(0xb03c), 2.5f32.to_bits());
@@ -67,15 +67,15 @@ fn the_reach_test_asks_each_pair_and_stops_at_the_first_no() {
     vec3_at(&mut w, 0x4200, [0.0, 0.0, 0.0]);
     vec3_at(&mut w, 0x4300, [1.0, 0.0, 0.0]);
     w.guest.answer = Box::new(|addr: u32, _: &mut Args| if addr == 0xfa1a0 { Ret::al(true) } else { Ret::none() });
-    assert!(block_on(f26f150(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
+    assert!(block_on(ai_hint_test_jump(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
     assert_eq!(w.guest.calls.len(), 1);
-    assert!(block_on(f26f150(&mut cx!(w), 1, 0x4000, 0x4200, 0x4100, 0x4300)));
+    assert!(block_on(ai_hint_test_jump(&mut cx!(w), 1, 0x4000, 0x4200, 0x4100, 0x4300)));
     assert_eq!(w.guest.calls.len(), 3);
     // The second pair's call has its own order: the stack-1 point first.
     let last = &w.guest.calls[2].1;
     assert_eq!(last.mem[0].as_ref().map(|m| m.words[0]), Some(1.0f32.to_bits()));
     w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(false));
-    assert!(!block_on(f26f150(&mut cx!(w), 1, 0x4000, 0x4200, 0x4100, 0x4300)));
+    assert!(!block_on(ai_hint_test_jump(&mut cx!(w), 1, 0x4000, 0x4200, 0x4100, 0x4300)));
     assert_eq!(w.guest.calls.len(), 4);
 }
 
@@ -87,15 +87,15 @@ fn a_rise_the_kinds_band_does_not_cover_is_a_no() {
     vec3_at(&mut w, 0x4100, [1.0, 0.0, 2.0]);
     w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(true));
     // The band of kind 1 is zero: the test goes on.
-    assert!(block_on(f26f150(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
+    assert!(block_on(ai_hint_test_jump(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
     assert_eq!(w.guest.calls.len(), 1);
     // A band of 5 over a rise of 2 is above it: on.
     w.guest.putf(TABLE + 0x98 + 4, 5.0);
-    assert!(block_on(f26f150(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
+    assert!(block_on(ai_hint_test_jump(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
     assert_eq!(w.guest.calls.len(), 2);
     // A band of 1 under the rise: no, and nothing asked.
     w.guest.putf(TABLE + 0x98 + 4, 1.0);
-    assert!(!block_on(f26f150(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
+    assert!(!block_on(ai_hint_test_jump(&mut cx!(w), 1, 0x4000, 0, 0x4100, 0)));
     assert_eq!(w.guest.calls.len(), 2);
 }
 
@@ -129,7 +129,7 @@ fn a_walk_that_reaches_the_end_leaves_the_start() {
     let mut w = world();
     walk(&mut w);
     w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(false));
-    assert!(block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
+    assert!(block_on(path_state_approach_point(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
     assert_eq!(w.guest.byte(0x6_0000), 1);
     assert_eq!(w.guest.word(0x6_0100), 0x1000);
     assert_eq!(w.guest.word(0x6_010c), 0x1003);
@@ -146,7 +146,7 @@ fn a_walk_stopped_by_the_trace_leaves_the_last_record_walked_to() {
     let mut w = world();
     walk(&mut w);
     w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(true));
-    assert!(block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
+    assert!(block_on(path_state_approach_point(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
     assert_eq!(w.guest.byte(0x6_0000), 0);
     assert_eq!(w.guest.word(0x6_0100), 0x2000);
     // A point in another sector stops at the first record too, with no trace.
@@ -154,7 +154,7 @@ fn a_walk_stopped_by_the_trace_leaves_the_last_record_walked_to() {
     walk(&mut w);
     w.guest.put16(0x5_0000 + 0xc, 8);
     w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(false));
-    assert!(block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
+    assert!(block_on(path_state_approach_point(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
     assert_eq!(w.guest.byte(0x6_0000), 0);
     assert!(w.guest.calls.is_empty());
 }
@@ -164,7 +164,7 @@ fn a_state_with_no_record_for_the_sector_is_a_no() {
     let mut w = world();
     walk(&mut w);
     w.guest.put16(0x4_0000 + 0x120b6 + 2 * (3 << 3), 0xffff);
-    assert!(!block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
+    assert!(!block_on(path_state_approach_point(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn the_frame_composes_the_node_with_the_look_and_writes_the_matrix_out() {
         }
         _ => Ret::none(),
     });
-    assert!(block_on(f270240(&mut cx!(w), 1, 2, 0xe100, 0x77, 0xe000, 0xf000)));
+    assert!(block_on(ai_hint_find_root_entry_matrix(&mut cx!(w), 1, 2, 0xe100, 0x77, 0xe000, 0xf000)));
     assert_eq!(w.guest.word(0xf000), 22 * 100 + 11);
     // The point and the origin reach `1420f0` as blocks: the point in `ecx`, the origin in `esi`.
     let look = &w.guest.calls[1].1;
@@ -200,6 +200,6 @@ fn the_frame_composes_the_node_with_the_look_and_writes_the_matrix_out() {
     // No frame for the node: nothing is written.
     let mut w = world();
     w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(false));
-    assert!(!block_on(f270240(&mut cx!(w), 1, 2, 0xe100, 0x77, 0xe000, 0xf000)));
+    assert!(!block_on(ai_hint_find_root_entry_matrix(&mut cx!(w), 1, 2, 0xe100, 0x77, 0xe000, 0xf000)));
     assert_eq!(w.guest.word(0xf000), 0);
 }

@@ -229,7 +229,7 @@ fn a_new_actor_is_set_up_like_a_fresh_one() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[block34(0b1000, 3)]);
     w.ai.word_4686c4 = 9;
-    let h = run(f1dfb90(&mut w.cx(), CHAR));
+    let h = run(actor_new(&mut w.cx(), CHAR));
     assert_ne!(h, NONE);
     let a = w.ai.actors.get(Handle::from_raw(h)).expect("live");
     assert_eq!((a.character(), a.o4(), a.o7(), a.unit(), a.other(), a.squad()), (CHAR, 3, 0, NONE, NONE, NONE));
@@ -248,7 +248,7 @@ fn a_new_actor_is_set_up_like_a_fresh_one() {
 fn a_mounted_character_starts_behaviour_0x72() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[block34(0b11, 3)]);
-    let h = run(f1dfb90(&mut w.cx(), CHAR));
+    let h = run(actor_new(&mut w.cx(), CHAR));
     assert_eq!(w.ai.actors.get(Handle::from_raw(h)).unwrap().layer_behaviour(0), 0x72);
     let a = w.ai.actors.get(Handle::from_raw(h)).expect("live");
     assert_eq!((a.o7(), le16(&a.bytes, 0x229) as u8), (1, 1), "bit 0 is o7 and bit 1 the byte at +0x229");
@@ -259,7 +259,7 @@ fn a_mounted_character_starts_behaviour_0x72() {
 fn a_character_without_a_block_reads_the_null_page() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[]);
-    let h = run(f1dfb90(&mut w.cx(), CHAR));
+    let h = run(actor_new(&mut w.cx(), CHAR));
     let a = w.ai.actors.get(Handle::from_raw(h)).expect("live");
     assert_eq!((a.o4(), a.o7()), (0, 0));
 }
@@ -269,7 +269,7 @@ fn the_block_comes_from_the_parent_chain() {
     let mut w = World::new();
     w.character(CHAR, PARENT, &[]);
     w.character(PARENT, NONE, &[block34(1, 7)]);
-    let h = run(f1dfb90(&mut w.cx(), CHAR));
+    let h = run(actor_new(&mut w.cx(), CHAR));
     assert_eq!(w.ai.actors.get(Handle::from_raw(h)).expect("live").o4(), 7);
 }
 
@@ -277,12 +277,12 @@ fn the_block_comes_from_the_parent_chain() {
 fn no_character_or_no_room_is_none() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[block34(0, 0)]);
-    assert_eq!(run(f1dfb90(&mut w.cx(), NONE)), NONE);
+    assert_eq!(run(actor_new(&mut w.cx(), NONE)), NONE);
     assert!(w.host.calls.is_empty());
     for _ in 0..w.ai.actors.capacity() {
         w.ai.actors.alloc(Actor::default()).expect("room");
     }
-    assert_eq!(run(f1dfb90(&mut w.cx(), CHAR)), NONE, "the array is full: the limit is the pool's capacity");
+    assert_eq!(run(actor_new(&mut w.cx(), CHAR)), NONE, "the array is full: the limit is the pool's capacity");
 }
 
 #[test]
@@ -290,15 +290,15 @@ fn a_unit_attaches_to_an_actor_and_the_unit_is_taken_up() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[block34(0, 0)]);
     let unit = w.object(&[]);
-    let actor = Handle::from_raw(run(f1dfb90(&mut w.cx(), CHAR)));
+    let actor = Handle::from_raw(run(actor_new(&mut w.cx(), CHAR)));
     w.host.calls.clear();
-    run(f1e0d50(&mut w.cx(), actor, unit));
+    run(actor_attach_unit(&mut w.cx(), actor, unit));
     assert_eq!(w.ai.actors.get(actor).expect("live").unit(), unit);
     assert_eq!(w.objects.at_slot_of(unit).expect("live").1.field(foreign::BODY_12C_WORD), actor.raw());
     assert_eq!(w.addrs(), [0xcbf60]);
     assert_eq!(&w.call(0xcbf60).args.stack[..2], &[unit, 1]);
     w.host.calls.clear();
-    run(f1e0d50(&mut w.cx(), actor, unit));
+    run(actor_attach_unit(&mut w.cx(), actor, unit));
     assert!(w.host.calls.is_empty(), "the same pair again does nothing");
 }
 
@@ -307,10 +307,10 @@ fn an_actor_with_a_unit_lets_it_go_first() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[block34(0, 0)]);
     let (old, new) = (w.object(&[]), w.object(&[]));
-    let actor = Handle::from_raw(run(f1dfb90(&mut w.cx(), CHAR)));
+    let actor = Handle::from_raw(run(actor_new(&mut w.cx(), CHAR)));
     w.ai.actors.get_mut(actor).expect("live").set_unit(old);
     w.host.calls.clear();
-    run(f1e0d50(&mut w.cx(), actor, new));
+    run(actor_attach_unit(&mut w.cx(), actor, new));
     assert_eq!(w.addrs(), [0x1e1250, 0xcbf60]);
     assert_eq!(w.ai.actors.get(actor).expect("live").unit(), new);
 }
@@ -342,7 +342,7 @@ fn swarm_world() -> World {
 #[test]
 fn a_swarm_actor_is_placed_on_its_swarm_with_the_team_of_its_kind() {
     let mut w = swarm_world();
-    let h = run(f1e02f0(&mut w.cx(), NONE, CHAR, NONE, 5, 0));
+    let h = run(actor_create_internal(&mut w.cx(), NONE, CHAR, NONE, 5, 0));
     assert_ne!(h, NONE);
     assert_eq!(w.addrs(), [0x28e090, 0x203f60, 0x1e1150, 0x28f8d0]);
     assert_eq!(&w.call(0x28e090).args.stack[..2], &[h, 5]);
@@ -355,17 +355,17 @@ fn a_swarm_actor_is_placed_on_its_swarm_with_the_team_of_its_kind() {
 #[test]
 fn a_lead_actor_updates_every_tick() {
     let mut w = swarm_world();
-    let h = run(f1e02f0(&mut w.cx(), NONE, CHAR, NONE, 5, 1));
+    let h = run(actor_create_internal(&mut w.cx(), NONE, CHAR, NONE, 5, 1));
     assert_eq!(w.ai.actors.get(Handle::from_raw(h)).expect("live").update_level(), 0);
 }
 
 #[test]
 fn nothing_to_place_on_or_no_character_is_none() {
     let mut w = swarm_world();
-    assert_eq!(run(f1e02f0(&mut w.cx(), NONE, CHAR, NONE, NONE, 0)), NONE);
-    assert_eq!(run(f1e02f0(&mut w.cx(), NONE, NONE, NONE, 5, 0)), NONE);
-    assert_eq!(run(f1e0160(&mut w.cx(), NONE, CHAR, NONE, 0)), NONE);
-    assert_eq!(run(f1e0160(&mut w.cx(), NONE, NONE, 0, 0)), NONE);
+    assert_eq!(run(actor_create_internal(&mut w.cx(), NONE, CHAR, NONE, NONE, 0)), NONE);
+    assert_eq!(run(actor_create_internal(&mut w.cx(), NONE, NONE, NONE, 5, 0)), NONE);
+    assert_eq!(run(actor_create(&mut w.cx(), NONE, CHAR, NONE, 0)), NONE);
+    assert_eq!(run(actor_create(&mut w.cx(), NONE, NONE, 0, 0)), NONE);
     assert!(w.host.calls.is_empty());
     assert_eq!(w.ai.actors.len(), 0);
 }
@@ -382,7 +382,7 @@ fn a_unit_actor_takes_its_squad_and_team_and_gives_the_squad_a_team_byte() {
     w.put32(0x1000 + 0x164, 0x2000);
     w.put16(0x2000 + 5 * 0x74 + 0x24, 9);
     let unit = w.object(&[(0x138, 4)]);
-    let h = run(f1e0160(&mut w.cx(), 5, CHAR, unit, 0));
+    let h = run(actor_create(&mut w.cx(), 5, CHAR, unit, 0));
     assert_ne!(h, NONE);
     let join = w.call(0x203d70);
     assert_eq!(&join.args.stack[..3], &[h, salt << 16 | 5, 0], "an unsalted squad takes its slot's salt");
@@ -395,12 +395,12 @@ fn a_unit_actor_takes_its_squad_and_team_and_gives_the_squad_a_team_byte() {
 fn the_team_falls_back_to_the_units_then_the_kind() {
     let mut w = swarm_world();
     let unit = w.object(&[(0x138, 4)]);
-    run(f1e0160(&mut w.cx(), NONE, CHAR, unit, 0));
+    run(actor_create(&mut w.cx(), NONE, CHAR, unit, 0));
     assert_eq!(w.call(0x1e1150).args.regs[Reg::Ecx as usize], 4, "the unit's team");
     for team in [0u32, 0xffff] {
         let mut w = swarm_world();
         let unit = w.object(&[(0x138, team)]);
-        run(f1e0160(&mut w.cx(), NONE, CHAR, unit, 0));
+        run(actor_create(&mut w.cx(), NONE, CHAR, unit, 0));
         assert_eq!(w.call(0x1e1150).args.regs[Reg::Ecx as usize], 3, "team {team:#x} is no team: the table of the kind");
     }
 }
@@ -411,7 +411,7 @@ fn a_squad_with_a_team_byte_keeps_it() {
     let h = w.ai.squads.alloc(Squad::default()).expect("room");
     w.ai.squads.get_mut(h).expect("live").set_o76(2);
     let unit = w.object(&[]);
-    run(f1e0160(&mut w.cx(), h.raw(), CHAR, unit, 0));
+    run(actor_create(&mut w.cx(), h.raw(), CHAR, unit, 0));
     assert_eq!(w.ai.squads.get(h).expect("live").o76(), 2);
 }
 
@@ -428,7 +428,7 @@ fn unplaceable(addr: u32, args: &Args, ai: &mut Ai) {
 fn an_actor_without_a_place_is_deleted_again() {
     let mut w = swarm_world();
     w.host.hook = Some(unplaceable);
-    assert_eq!(run(f1e02f0(&mut w.cx(), NONE, CHAR, NONE, 5, 0)), NONE);
+    assert_eq!(run(actor_create_internal(&mut w.cx(), NONE, CHAR, NONE, 5, 0)), NONE);
     assert_eq!(w.ai.actors.len(), 0, "`1e1a00` freed it");
 }
 
@@ -469,7 +469,7 @@ fn a_unit_is_given_its_ranges_in_the_campaign_by_difficulty() {
     range_character(&mut w, [1.0, 2.0, 5.0, 7.0], 0);
     w.put32(0x4e6948, 0x3000);
     w.put16(0x3000 + 0x132, 3);
-    run(f1e04a0(&mut w.cx(), NONE, CHAR, 0x77, NONE, -1));
+    run(actor_customize_unit(&mut w.cx(), NONE, CHAR, 0x77, NONE, -1));
     let c = w.call(0xd5c90);
     assert_eq!(c.args.regs[Reg::Ecx as usize], 0x77);
     let first = c.args.mem.iter().flatten().find(|m| m.at == crate::entry::Slot::Reg(Reg::Edi)).expect("edi block");
@@ -481,7 +481,7 @@ fn a_unit_is_given_its_ranges_in_the_campaign_by_difficulty() {
 fn a_unit_with_no_range_above_zero_is_left_alone() {
     let mut w = World::new();
     range_character(&mut w, [0.0, -1.0, 0.0, 0.0], 0);
-    run(f1e04a0(&mut w.cx(), NONE, CHAR, 0x77, NONE, -1));
+    run(actor_customize_unit(&mut w.cx(), NONE, CHAR, 0x77, NONE, -1));
     assert!(w.host.calls.is_empty());
 }
 
@@ -491,7 +491,7 @@ fn the_primary_weapon_is_made_and_taken_or_released() {
     range_character(&mut w, [0.0; 4], 0);
     w.ret(0xb7b40, &[0x4444]);
     w.ret(0xcd0c0, &[1]);
-    run(f1e04a0(&mut w.cx(), 0x9001, CHAR, 0x77, NONE, -1));
+    run(actor_customize_unit(&mut w.cx(), 0x9001, CHAR, 0x77, NONE, -1));
     assert_eq!(w.addrs(), [0xccff0, 0xb7930, 0xb7b40, 0xcd0c0]);
     assert_eq!(&w.call(0xb7930).args.stack[..3], &[0x9001, 0x77, 0]);
     assert_eq!(&w.call(0xcd0c0).args.stack[..3], &[0x77, 0x4444, 1]);
@@ -499,12 +499,12 @@ fn the_primary_weapon_is_made_and_taken_or_released() {
     range_character(&mut w, [0.0; 4], 0);
     w.ret(0xb7b40, &[0x4444]);
     w.ret(0xcd0c0, &[0]);
-    run(f1e04a0(&mut w.cx(), 0x9001, CHAR, 0x77, NONE, -1));
+    run(actor_customize_unit(&mut w.cx(), 0x9001, CHAR, 0x77, NONE, -1));
     assert_eq!(w.addrs(), [0xccff0, 0xb7930, 0xb7b40, 0xcd0c0, 0xb8540], "refused: released");
     let mut w = World::new();
     range_character(&mut w, [0.0; 4], 0);
     w.ret(0xb7b40, &[NONE]);
-    run(f1e04a0(&mut w.cx(), 0x9001, CHAR, 0x77, NONE, -1));
+    run(actor_customize_unit(&mut w.cx(), 0x9001, CHAR, 0x77, NONE, -1));
     assert_eq!(w.addrs(), [0xccff0, 0xb7930, 0xb7b40], "no weapon made");
 }
 
@@ -521,7 +521,7 @@ fn the_secondary_weapon_tries_mode_5_first_when_the_character_says_so() {
         range_character(&mut w, [0.0; 4], flags);
         w.ret(0xb7b40, &[0x4444]);
         w.ret(0xcd0c0, &takes);
-        run(f1e04a0(&mut w.cx(), NONE, CHAR, 0x77, 0x9002, -1));
+        run(actor_customize_unit(&mut w.cx(), NONE, CHAR, 0x77, 0x9002, -1));
         assert_eq!(w.addrs(), want, "flags {flags}, takes {takes:?}");
         let modes: Vec<u32> = w.host.calls.iter().filter(|c| c.addr == 0xcd0c0).map(|c| c.args.stack[2]).collect();
         let first = if flags == 4 { 5 } else { 1 };
@@ -538,7 +538,7 @@ fn grenades_are_drawn_between_the_keys_low_and_high_words() {
     let mut shadow = Rng::new(1);
     let r = shadow.next_u32() >> 16;
     let want = ((((4 + 1) - 2) * r) >> 16) + 2;
-    run(f1e04a0(&mut w.cx(), NONE, CHAR, 0x77, NONE, 6));
+    run(actor_customize_unit(&mut w.cx(), NONE, CHAR, 0x77, NONE, 6));
     let c = w.call(0xcccd0);
     assert_eq!((c.args.regs[Reg::Eax as usize], c.args.regs[Reg::Edx as usize], c.args.stack[0]), (0x77, 6, want));
     assert!((2..=4).contains(&want));
@@ -547,7 +547,7 @@ fn grenades_are_drawn_between_the_keys_low_and_high_words() {
     let mut w = World::new();
     range_character(&mut w, [0.0; 4], 0);
     w.tags = std::mem::take(&mut w.tags).with_character(CHAR, crate::tags::CharacterTag::default());
-    run(f1e04a0(&mut w.cx(), NONE, CHAR, 0x77, NONE, 6));
+    run(actor_customize_unit(&mut w.cx(), NONE, CHAR, 0x77, NONE, 6));
     assert!(w.host.calls.is_empty());
     assert_eq!(w.rng.next_u32(), Rng::new(1).next_u32());
 }
@@ -581,9 +581,9 @@ fn actor_of_type(w: &mut World, ty: i8) {
 fn a_variant_block_of_none_or_one_draws_nothing() {
     let mut w = World::new();
     variants(&mut w, &[]);
-    assert_eq!(f1e06b0(&mut w.cx(), CHAR), 0);
+    assert_eq!(actor_select_character_variant(&mut w.cx(), CHAR), 0);
     variants(&mut w, &[(0x5151, 9)]);
-    assert_eq!(f1e06b0(&mut w.cx(), CHAR), 0x5151);
+    assert_eq!(actor_select_character_variant(&mut w.cx(), CHAR), 0x5151);
     assert_eq!(w.rng.next_u32(), Rng::new(1).next_u32());
 }
 
@@ -601,7 +601,7 @@ fn the_least_used_variant_is_drawn() {
     let mut shadow = Rng::new(1);
     let drawn = (((shadow.next_u32() >> 16) * 2) >> 16) as usize;
     // Type 1 is the least used (one unit); the elements of it are 1 and 3 (the dword 0, type 0x40 and type -1 are passed over).
-    assert_eq!(f1e06b0(&mut w.cx(), CHAR), [0xb0, 0xd0][drawn]);
+    assert_eq!(actor_select_character_variant(&mut w.cx(), CHAR), [0xb0, 0xd0][drawn]);
     assert_eq!(w.rng.next_u32(), shadow.next_u32(), "one draw");
 }
 
@@ -611,10 +611,10 @@ fn variants_tied_at_zero_are_all_candidates_and_an_empty_pick_is_zero() {
     variants(&mut w, &[(0xa0, 0), (0xb0, 1)]);
     let mut shadow = Rng::new(1);
     let drawn = (((shadow.next_u32() >> 16) * 2) >> 16) as usize;
-    assert_eq!(f1e06b0(&mut w.cx(), CHAR), [0xa0, 0xb0][drawn]);
+    assert_eq!(actor_select_character_variant(&mut w.cx(), CHAR), [0xa0, 0xb0][drawn]);
     let mut w = World::new();
     variants(&mut w, &[(0, 0), (0, 1)]);
-    assert_eq!(f1e06b0(&mut w.cx(), CHAR), 0, "every element passed over");
+    assert_eq!(actor_select_character_variant(&mut w.cx(), CHAR), 0, "every element passed over");
     assert_eq!(w.rng.next_u32(), Rng::new(1).next_u32(), "and no draw");
 }
 
@@ -622,7 +622,7 @@ fn variants_tied_at_zero_are_all_candidates_and_an_empty_pick_is_zero() {
 fn a_spawn_with_no_block_is_none_without_a_call() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[]);
-    assert_eq!(run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0)), NONE);
+    assert_eq!(run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0)), NONE);
     assert!(w.host.calls.is_empty());
 }
 
@@ -631,7 +631,7 @@ fn a_spawn_whose_swarm_cannot_be_made_is_none() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[block34(1, 3)]);
     w.ret(0x28dab0, &[NONE]);
-    assert_eq!(run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0)), NONE);
+    assert_eq!(run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0)), NONE);
     assert_eq!(w.addrs(), [0x28dab0]);
     assert_eq!(&w.call(0x28dab0).args.stack[..2], &[CHAR, 0x5000]);
 }
@@ -642,7 +642,7 @@ fn a_swarm_spawn_places_the_actor_on_the_swarm_and_leaves_the_flags_alone() {
     w.ret(0x28dab0, &[5]);
     // The placement's flag byte `+0x1c`: bit 0 takes the actor's second level.
     w.put8(0x5000 + 0x1c, 1);
-    let h = run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    let h = run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     assert_ne!(h, NONE);
     assert_eq!(&w.call(0x28e090).args.stack[..2], &[h, 5]);
     let a = w.ai.actors.get(Handle::from_raw(h)).expect("live");
@@ -675,7 +675,7 @@ fn unit_world() -> (World, u32) {
 #[test]
 fn a_unit_spawn_places_arms_and_gives_the_unit_its_actor() {
     let (mut w, unit) = unit_world();
-    let h = run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    let h = run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     assert_ne!(h, NONE);
     let order = w.addrs();
     let at = |addr| order.iter().position(|&a| a == addr).unwrap_or_else(|| panic!("no call of {addr:#x}"));
@@ -692,13 +692,13 @@ fn a_unit_spawn_places_arms_and_gives_the_unit_its_actor() {
 fn the_placements_variant_or_a_pick_goes_in_the_placement() {
     let (mut w, _) = unit_world();
     w.put32(0x5000 + 0x30, 0xe0bb_0002);
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     let made = w.call(0xb7b40).args.mem.iter().flatten().next().cloned().expect("the placement block");
     assert_eq!(made.words[3], 0xe0bb_0002);
     // With none in the placement it is `1e06b0`'s pick of the character's own block.
     let (mut w, _) = unit_world();
     w.character(CHAR, NONE, &[block34(0, 3), (0x2c, 1, element(0x7777, 0).to_vec())]);
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     let made = w.call(0xb7b40).args.mem.iter().flatten().next().cloned().expect("the placement block");
     assert_eq!(made.words[3], 0x7777);
 }
@@ -707,7 +707,7 @@ fn the_placements_variant_or_a_pick_goes_in_the_placement() {
 fn a_unit_that_cannot_be_made_is_none() {
     let (mut w, _) = unit_world();
     w.ret(0xb7b40, &[NONE]);
-    assert_eq!(run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0)), NONE);
+    assert_eq!(run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0)), NONE);
     assert!(w.ai.actors.handle_at(0).is_none());
 }
 
@@ -722,7 +722,7 @@ fn the_scenarios_starting_blocks_arm_the_unit() {
     w.put32(0x2000 + 40 + 4, 0x2222);
     w.put16(0x5000 + 0x22, 1);
     w.put16(0x5000 + 0x24, 0);
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     let made: Vec<Call> = w.host.calls.iter().filter(|c| c.addr == 0xb7930).cloned().collect();
     assert_eq!(made.len(), 3, "the unit and the two weapons");
     assert_eq!(&made[1].args.stack[..3], &[0x2222, unit, 0]);
@@ -732,7 +732,7 @@ fn the_scenarios_starting_blocks_arm_the_unit() {
     w.put32(0x4e0350, 0x1000);
     w.put32(0x1000 + 0x98, 2);
     w.put16(0x5000 + 0x22, 2);
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     assert_eq!(w.host.calls.iter().filter(|c| c.addr == 0xb7930).count(), 1);
 }
 
@@ -742,7 +742,7 @@ fn a_placement_with_a_speed_pushes_its_unit_along_its_angles() {
     w.put32(0x5000 + 0x38, 3.0f32.to_bits());
     w.put32(0x5000 + 0x14, 0.5f32.to_bits());
     w.put32(0x5000 + 0x18, 0.25f32.to_bits());
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     let push = w.call(0x1f34b0);
     assert_eq!(f32::from_bits(push.args.stack[0]), 3.0);
     assert_eq!(push.args.stack[1], NONE);
@@ -753,7 +753,7 @@ fn a_placement_with_a_speed_pushes_its_unit_along_its_angles() {
     }
     // No speed, no push.
     let (mut w, _) = unit_world();
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     assert!(!w.addrs().contains(&0x1f34b0));
 }
 
@@ -764,7 +764,7 @@ fn a_placement_of_kind_two_commands_a_flagged_character() {
     let mut e = vec![0u8; 0x24];
     e[0] = 0x20;
     w.character(CHAR, NONE, &[block34(0, 3), (0x5c, 1, e)]);
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     let c = w.call(0xe6900);
     let block = c.args.mem.iter().flatten().next().expect("the command block");
     assert_eq!((block.words[0], block.words[1] as u8), (0x2c, 1));
@@ -772,7 +772,7 @@ fn a_placement_of_kind_two_commands_a_flagged_character() {
     let (mut w, _) = unit_world();
     w.put16(0x5000 + 0x3e, 2);
     w.character(CHAR, NONE, &[block34(0, 3), (0x5c, 1, vec![0u8; 0x24])]);
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     assert!(!w.addrs().contains(&0xe6900));
 }
 
@@ -780,11 +780,11 @@ fn a_placement_of_kind_two_commands_a_flagged_character() {
 fn a_held_placement_holds_its_unit() {
     let (mut w, unit) = unit_world();
     w.put8(0x5000 + 0x1c, 0x10);
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     let c = w.call(0xb9c60);
     assert_eq!((c.args.regs[Reg::Eax as usize], c.args.stack[0]), (unit, 1));
     let (mut w, _) = unit_world();
-    run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, NONE, 0x5000, 0));
     assert!(!w.addrs().contains(&0xb9c60));
 }
 
@@ -821,7 +821,7 @@ fn a_squad_steps_the_character_up_its_chain_while_it_says_so() {
     let mut w = chain_world();
     w.host.fill = Some(has_a_value);
     w.ret(0x203900, &[1]);
-    run(f1e0850(&mut w.cx(), CHAR, 2, 0x5000, 1));
+    run(actor_place(&mut w.cx(), CHAR, 2, 0x5000, 1));
     let c = w.call(0x2036c0);
     assert_eq!((c.args.regs[Reg::Ecx as usize], c.args.stack[0]), (CHAR, 0x55), "the squad's word at +0x30 keys the value");
     let up = w.call(0x203900);
@@ -835,11 +835,11 @@ fn a_squad_that_says_no_leaves_the_character() {
     let mut w = chain_world();
     w.host.fill = Some(has_a_value);
     w.ret(0x203900, &[0]);
-    run(f1e0850(&mut w.cx(), CHAR, 2, 0x5000, 1));
+    run(actor_place(&mut w.cx(), CHAR, 2, 0x5000, 1));
     assert_eq!(&w.call(0xb7930).args.stack[..3], &[0xe0aa_0001, NONE, 0]);
     // Without a value the callee's other byte decides, and that is clear.
     let mut w = chain_world();
-    run(f1e0850(&mut w.cx(), CHAR, 2, 0x5000, 1));
+    run(actor_place(&mut w.cx(), CHAR, 2, 0x5000, 1));
     assert!(!w.addrs().contains(&0x203900));
     assert_eq!(&w.call(0xb7930).args.stack[..3], &[0xe0aa_0001, NONE, 0]);
 }
@@ -847,7 +847,7 @@ fn a_squad_that_says_no_leaves_the_character() {
 #[test]
 fn the_step_up_runs_only_while_the_update_byte_is_set() {
     let mut w = chain_world();
-    run(f1e0850(&mut w.cx(), CHAR, 2, 0x5000, 0));
+    run(actor_place(&mut w.cx(), CHAR, 2, 0x5000, 0));
     assert!(!w.addrs().contains(&0x2036c0));
 }
 
@@ -855,7 +855,7 @@ fn the_step_up_runs_only_while_the_update_byte_is_set() {
 fn the_squads_lead_bit_is_the_actors_lead_flag() {
     let mut w = chain_world();
     w.put32(0x2000 + 2 * 0x74 + 0x20, 1 << 10);
-    let h = run(f1e0850(&mut w.cx(), CHAR, 2, 0x5000, 0));
+    let h = run(actor_place(&mut w.cx(), CHAR, 2, 0x5000, 0));
     assert_eq!(w.ai.actors.get(Handle::from_raw(h)).expect("live").update_level(), 0, "bit 10 of the squad's flags");
 }
 
@@ -880,14 +880,14 @@ fn behaviour_world() -> (World, Handle) {
     w.ret(0x3000, &[2]);
     w.ret(0x3004, &[1]);
     w.ret(0x3008, &[1]);
-    let actor = Handle::from_raw(run(f1dfb90(&mut w.cx(), CHAR)));
-    crate::behaviour::table::f1a8220(&mut w.cx(), actor, [7, 2, 3, 1, 2, 3]);
+    let actor = Handle::from_raw(run(actor_new(&mut w.cx(), CHAR)));
+    crate::behaviour::table::behavior_stimulus_register(&mut w.cx(), actor, [7, 2, 3, 1, 2, 3]);
     (w, actor)
 }
 
 #[test]
 fn a_selector_carries_the_action_request_into_the_world_layer() {
-    use crate::behaviour::table::{f1a7cc0, f1a82d0, f1a8320};
+    use crate::behaviour::table::{action_selection, behavior_update, behavior_control};
     let (mut w, actor) = behaviour_world();
     w.host.fill = Some(|address, args| match address {
         0x3000 => args.mem[0].as_mut().unwrap().words[4] = 42,
@@ -900,9 +900,9 @@ fn a_selector_carries_the_action_request_into_the_world_layer() {
     });
     w.put32(0x2144, 0x1b7850);
     w.put32(0x2148, 0x1b5fe0);
-    run(f1a7cc0(&mut w.cx(), actor));
-    run(f1a82d0(&mut w.cx(), actor));
-    run(f1a8320(&mut w.cx(), actor));
+    run(action_selection(&mut w.cx(), actor));
+    run(behavior_update(&mut w.cx(), actor));
+    run(behavior_control(&mut w.cx(), actor));
     assert_eq!(w.addrs(), [0x3000, 0x3004, 0x3008]);
     assert_eq!(&w.call(0x3008).args.stack[..2], &[actor.raw(), 0x60d0]);
     let a = w.ai.actors.get(actor).unwrap();
@@ -912,7 +912,7 @@ fn a_selector_carries_the_action_request_into_the_world_layer() {
     assert_eq!(le16(&a.bytes, 0x1cc), 1);
     assert_eq!((w.get32(0x200c), w.get32(0x210c)), (1, 1));
     w.ret(0x3000, &[0xfffe]);
-    run(f1a7cc0(&mut w.cx(), actor));
+    run(action_selection(&mut w.cx(), actor));
     assert_eq!(w.addrs(), [0x3000, 0x3004, 0x3008, 0x3000, 0x3008]);
     assert_eq!(le16(&w.ai.actors.get(actor).unwrap().bytes, 0x1c4), 0xffff);
 }
@@ -921,7 +921,7 @@ fn a_selector_carries_the_action_request_into_the_world_layer() {
 fn a_refused_child_marks_the_choice_and_retries_the_parent_without_aging() {
     let (mut w, actor) = behaviour_world();
     w.ret(0x3004, &[0]);
-    run(crate::behaviour::table::f1a7cc0(&mut w.cx(), actor));
+    run(crate::behaviour::table::action_selection(&mut w.cx(), actor));
     assert_eq!(w.addrs(), [0x3000, 0x3004, 0x3000]);
     assert_eq!((w.get32(0x2008), w.get32(0x2108)), (1, 1));
     let a = w.ai.actors.get(actor).unwrap();
@@ -933,7 +933,7 @@ fn a_refused_child_marks_the_choice_and_retries_the_parent_without_aging() {
 fn a_campaign_hold_prevents_even_the_selection_stamp() {
     let (mut w, actor) = behaviour_world();
     w.host.held = true;
-    run(crate::behaviour::table::f1a7cc0(&mut w.cx(), actor));
+    run(crate::behaviour::table::action_selection(&mut w.cx(), actor));
     assert!(w.addrs().is_empty());
     assert_eq!((w.get32(0x46f348), w.get32(0x46f34c)), (0, 0));
     assert_eq!(le16(&w.ai.actors.get(actor).unwrap().bytes, 0x1cc), 2);
@@ -941,7 +941,7 @@ fn a_campaign_hold_prevents_even_the_selection_stamp() {
 
 #[test]
 fn commands_override_squad_bits_and_intersect_the_targets_style() {
-    use crate::behaviour::table::f1a7b30;
+    use crate::behaviour::table::generate_style_vector;
     use crate::records::CommandScript;
     use crate::tags::{CharacterTag, StyleTag};
     let (mut w, actor) = behaviour_world();
@@ -965,11 +965,11 @@ fn commands_override_squad_bits_and_intersect_the_targets_style() {
     a.set_command_script(script.raw());
     a.set_o26c(target);
     a.set_o269(0);
-    assert_eq!(f1a7b30(&mut w.cx(), actor), [1; 5]);
+    assert_eq!(generate_style_vector(&mut w.cx(), actor), [1; 5]);
     w.ai.command_scripts.get_mut(script).unwrap().set_style_set(1);
-    assert_eq!(f1a7b30(&mut w.cx(), actor), [2; 5]);
+    assert_eq!(generate_style_vector(&mut w.cx(), actor), [2; 5]);
     w.ai.actors.get_mut(actor).unwrap().set_o269(1);
-    assert_eq!(f1a7b30(&mut w.cx(), actor), [4; 5]);
+    assert_eq!(generate_style_vector(&mut w.cx(), actor), [4; 5]);
 }
 
 #[test]
@@ -990,21 +990,21 @@ fn a_joint_releases_only_the_references_owned_by_its_layer() {
 
     // A removal on either side clears the pair and only bits 0 and 4.
     w.put32(0x202c, 0x1bdfd0);
-    run(crate::actor_helpers::f1e17d0(&mut w.cx(), actor, 5));
+    run(crate::actor_helpers::actor_handle_deleted_object(&mut w.cx(), actor, 5));
     assert_eq!(w.ai.joints.get(joint).unwrap().o80(), 7);
-    run(crate::actor_helpers::f1e17d0(&mut w.cx(), actor, 6));
+    run(crate::actor_helpers::actor_handle_deleted_object(&mut w.cx(), actor, 6));
     assert_eq!(w.ai.joints.get(joint).unwrap().o80(), NONE);
     let layer = w.ai.actors.get(actor).unwrap().layer(0);
     assert_eq!((le16(layer, 0x1c), le32(layer, 0x20)), (0x22, NONE));
 
     w.put32(0x2028, 0x1b4f10);
-    run(crate::actors::f1e2150(&mut w.cx(), 9, actor));
+    run(crate::actors::actor_flush_prop(&mut w.cx(), 9, actor));
     assert_eq!(w.ai.joints.get(joint).unwrap().o88(), NONE);
     assert_eq!(le32(w.ai.actors.get(actor).unwrap().layer(0), 0x24), NONE);
 
     w.put32(0x2024, 0x257cb0);
     w.ai.joints.get_mut(joint).unwrap().set_o80(7);
-    run(crate::actors::f1e1740(&mut w.cx(), actor, 8));
+    run(crate::actors::actor_handle_deleted_actor(&mut w.cx(), actor, 8));
     let j = w.ai.joints.get(joint).unwrap();
     assert_eq!((j.o80(), j.o84()), (NONE, NONE));
     assert!(w.addrs().is_empty());
@@ -1021,10 +1021,10 @@ fn the_second_joint_reference_clears_on_reset_only_in_state_one() {
     a.set_prop_refs(NONE);
     a.layer_mut(0)[0x10..0x14].copy_from_slice(&joint.raw().to_le_bytes());
     w.put32(0x2030, 0x1b68f0);
-    run(crate::actors::f1e23c0(&mut w.cx(), actor));
+    run(crate::actors::actor_flush_structure_indices(&mut w.cx(), actor));
     assert_eq!(w.ai.joints.get(joint).unwrap().o84(), 8);
     w.ai.joints.get_mut(joint).unwrap().set_o94(1);
-    run(crate::actors::f1e23c0(&mut w.cx(), actor));
+    run(crate::actors::actor_flush_structure_indices(&mut w.cx(), actor));
     assert_eq!(w.ai.joints.get(joint).unwrap().o84(), NONE);
     assert!(w.addrs().is_empty());
 }

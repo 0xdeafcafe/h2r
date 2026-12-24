@@ -15,7 +15,7 @@ use crate::cx::{AiCx, Game, Objects, Players};
 use crate::entry::{Args, Ret};
 use crate::limits::Limits;
 use crate::nav::Nav;
-use crate::notices::{f1b8d80, f1bbcc0, f1c80f0, f1c8010, f1c8150, f1c8180, forget_departed_players};
+use crate::notices::{unit_seat_disallowed, ai_player_handle_vehicle_exit, ai_player_state_create, ai_globals_initialize_for_new_map, ai_player_index_get, ai_player_state_get, forget_departed_players};
 use crate::records::Actor;
 use crate::store::Ai;
 use crate::tags::AiTags;
@@ -166,13 +166,13 @@ fn three_and_four_players_each_take_a_slot_at_the_level_defaults() {
     for n in [3usize, 4] {
         let mut w = World::new(4);
         let players = w.players(n);
-        with_cx!(w, cx, f1c8010(&mut cx));
+        with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
         let mut want = players.clone();
         want.resize(4, NONE);
         assert_eq!(w.slot_players(), want, "{n} players");
         for (i, &p) in players.iter().enumerate() {
-            assert_eq!(with_cx!(w, cx, f1c8180(&mut cx, p)), Some(i));
-            assert_eq!(with_cx!(w, cx, f1c8150(&mut cx, p)), i as i16);
+            assert_eq!(with_cx!(w, cx, ai_player_state_get(&mut cx, p)), Some(i));
+            assert_eq!(with_cx!(w, cx, ai_player_index_get(&mut cx, p)), i as i16);
             let s = w.ai.player_slot(i);
             assert_eq!((s.near_object(), s.near_word(), s.near_timer()), (NONE, -1, 0));
         }
@@ -183,18 +183,18 @@ fn three_and_four_players_each_take_a_slot_at_the_level_defaults() {
 fn a_player_joining_later_takes_the_first_empty_slot_past_the_guests_two() {
     let mut w = World::new(16);
     // The level defaults empty every slot, the guest's two included (the store leaves its block zero).
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     let players = w.players(4);
     for &p in &players {
-        with_cx!(w, cx, f1c80f0(&mut cx, p));
+        with_cx!(w, cx, ai_player_state_create(&mut cx, p));
     }
     assert_eq!(&w.slot_players()[..5], &[players[0], players[1], players[2], players[3], NONE]);
     // Outside the campaign no player takes a slot, as retail's.
     let mut w = World::new(16);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     w.mode(2);
     let p = w.players(3)[2];
-    with_cx!(w, cx, f1c80f0(&mut cx, p));
+    with_cx!(w, cx, ai_player_state_create(&mut cx, p));
     assert!(w.slot_players().iter().all(|&s| s == NONE));
 }
 
@@ -206,13 +206,13 @@ fn one_or_two_players_fill_the_guests_block_as_a_retail_store_does() {
         let a = game.players(n);
         let b = retail.players(n);
         assert_eq!(a, b);
-        with_cx!(game, cx, f1c8010(&mut cx));
-        with_cx!(retail, cx, f1c8010(&mut cx));
+        with_cx!(game, cx, ai_globals_initialize_for_new_map(&mut cx));
+        with_cx!(retail, cx, ai_globals_initialize_for_new_map(&mut cx));
         assert_eq!(game.ai.player_slots, retail.ai.player_slots, "{n} players: the guest's block");
         assert!(game.ai.more_player_slots.iter().all(|s| s.player() == NONE && s.near_object() == NONE));
         // A third player has no slot in the retail store, and none to be found.
-        assert_eq!(with_cx!(retail, cx, f1c8180(&mut cx, 0x1234_0007)), None);
-        assert_eq!(with_cx!(game, cx, f1c8180(&mut cx, 0x1234_0007)), None);
+        assert_eq!(with_cx!(retail, cx, ai_player_state_get(&mut cx, 0x1234_0007)), None);
+        assert_eq!(with_cx!(game, cx, ai_player_state_get(&mut cx, 0x1234_0007)), None);
     }
 }
 
@@ -220,7 +220,7 @@ fn one_or_two_players_fill_the_guests_block_as_a_retail_store_does() {
 fn a_departed_player_leaves_its_slot_past_the_guests_two_and_the_guests_are_left_alone() {
     let mut w = World::new(4);
     let players = w.players(3);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     // The first and the third leave the players array; the guest's slot 0 is the players' delete's to empty.
     for &p in [players[0], players[2]].iter() {
         w.players.players.free(Handle::from_raw(p)).expect("live");
@@ -234,10 +234,10 @@ fn a_departed_player_leaves_its_slot_past_the_guests_two_and_the_guests_are_left
     // A player joining takes the first empty slot; once it leaves, the update's first system (which walks
     // every slot and reads each player's unit) forgets it before it reads it.
     let p = w.players(1)[0];
-    with_cx!(w, cx, f1c80f0(&mut cx, p));
+    with_cx!(w, cx, ai_player_state_create(&mut cx, p));
     assert_eq!(w.slot_players(), vec![p, players[1], NONE, NONE]);
     let q = w.players(1)[0];
-    with_cx!(w, cx, f1c80f0(&mut cx, q));
+    with_cx!(w, cx, ai_player_state_create(&mut cx, q));
     assert_eq!(w.slot_players(), vec![p, players[1], q, NONE]);
     w.players.players.free(Handle::from_raw(q)).expect("live");
     with_cx!(w, cx, crate::update::player_slots(&mut cx).await);
@@ -250,7 +250,7 @@ fn a_third_and_fourth_players_seat_is_held_against_an_actor() {
     let mut w = World::new(4);
     w.mode(0);
     let players = w.players(4);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     // Engine mode 0 gave none a slot; the players' slots are set by hand.
     for (i, &p) in players.iter().enumerate() {
         let mut s = w.ai.player_slot(i);
@@ -260,17 +260,17 @@ fn a_third_and_fourth_players_seat_is_held_against_an_actor() {
     let vehicle = w.object(1);
     let actor = w.actor(1);
     for i in [2usize, 3] {
-        assert!(!with_cx!(w, cx, f1b8d80(&mut cx, actor, SEAT, vehicle, false).await));
+        assert!(!with_cx!(w, cx, unit_seat_disallowed(&mut cx, actor, SEAT, vehicle, false).await));
         let mut s = w.ai.player_slot(i);
         s.set_near_object(vehicle);
         s.set_near_word(SEAT);
         s.set_near_timer(5);
         w.ai.set_player_slot(i, &s);
-        assert!(with_cx!(w, cx, f1b8d80(&mut cx, actor, SEAT, vehicle, false).await), "player {}", i + 1);
+        assert!(with_cx!(w, cx, unit_seat_disallowed(&mut cx, actor, SEAT, vehicle, false).await), "player {}", i + 1);
         // Another seat, and an actor not of the players' team, are not held.
-        assert!(!with_cx!(w, cx, f1b8d80(&mut cx, actor, SEAT + 1, vehicle, false).await));
+        assert!(!with_cx!(w, cx, unit_seat_disallowed(&mut cx, actor, SEAT + 1, vehicle, false).await));
         let other = w.actor(2);
-        assert!(!with_cx!(w, cx, f1b8d80(&mut cx, other, SEAT, vehicle, false).await));
+        assert!(!with_cx!(w, cx, unit_seat_disallowed(&mut cx, other, SEAT, vehicle, false).await));
         // The ticks run out: the seat is free again.
         s.set_near_timer(0);
         w.ai.set_player_slot(i, &s);
@@ -281,7 +281,7 @@ fn a_third_and_fourth_players_seat_is_held_against_an_actor() {
 fn a_third_and_fourth_player_taking_a_seat_are_noticed_and_faced_by_the_riders_actors() {
     let mut w = World::new(4);
     let players = w.players(4);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     // The level defaults zero the globals; the level's reset (`1c79f6`) enables the AI after them.
     w.ai.globals.set_enabled(1);
     let vehicle = w.object(1);
@@ -293,7 +293,7 @@ fn a_third_and_fourth_player_taking_a_seat_are_noticed_and_faced_by_the_riders_a
     }
     w.probe.riders = vec![rider];
     for i in [2usize, 3] {
-        with_cx!(w, cx, f1bbcc0(&mut cx, vehicle, players[i], 1).await);
+        with_cx!(w, cx, ai_player_handle_vehicle_exit(&mut cx, vehicle, players[i], 1).await);
         let s = w.ai.player_slot(i);
         // Ten seconds of ticks at 30 a second.
         assert_eq!((s.near_object(), s.near_word(), s.near_timer()), (vehicle, 1, 300), "player {}", i + 1);
@@ -307,8 +307,8 @@ fn a_third_and_fourth_player_taking_a_seat_are_noticed_and_faced_by_the_riders_a
     // A player with no slot is not noticed.
     let mut retail = World::new(2);
     let p = retail.players(3)[2];
-    with_cx!(retail, cx, f1c8010(&mut cx));
-    with_cx!(retail, cx, f1bbcc0(&mut cx, 0, p, 1).await);
+    with_cx!(retail, cx, ai_globals_initialize_for_new_map(&mut cx));
+    with_cx!(retail, cx, ai_player_handle_vehicle_exit(&mut cx, 0, p, 1).await);
     assert!(retail.probe.calls.is_empty());
 }
 
@@ -317,7 +317,7 @@ fn a_driver_facing_the_actor_counts_for_a_third_and_fourth_player() {
     for i in [2usize, 3] {
         let mut w = World::new(4);
         let players = w.players(4);
-        with_cx!(w, cx, f1c8010(&mut cx));
+        with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
         let actor = w.actor(1);
         {
             let a = w.ai.actors.get_mut(actor).expect("live");
@@ -333,7 +333,7 @@ fn a_driver_facing_the_actor_counts_for_a_third_and_fourth_player() {
             a.set_o310(i as u16);
             a.set_o30e(89);
         }
-        with_cx!(w, cx, crate::targeting::selection::f266640(&mut cx, actor).await);
+        with_cx!(w, cx, crate::targeting::selection::actor_situation_update(&mut cx, actor).await);
         // Three seconds of ticks: the driver is told (`1fb7e0`), as retail tells slots 0 and 1.
         assert_eq!(w.ai.actors.get(actor).expect("live").o30e(), 90, "player {}", i + 1);
         assert!(w.probe.calls.contains(&0x1fb7e0), "player {}", i + 1);
@@ -345,7 +345,7 @@ fn a_driver_facing_the_actor_counts_for_a_third_and_fourth_player() {
 fn the_store_saves_and_restores_the_slots_past_the_guests_two() {
     let mut w = World::new(4);
     let players = w.players(4);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     let bytes = w.ai.encode();
     let back = w.ai.decode(crate::guest::VERSION, &bytes).expect("decode");
     assert_eq!(back.slot_players_of(), players);
@@ -362,7 +362,7 @@ fn notices_entry(addr: u32) -> crate::entry::Entry {
 fn the_slot_index_entry_answers_any_of_sixteen_players() {
     let mut w = World::new(16);
     let players = w.players(16);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     let entry = notices_entry(0x1c8150);
     for (i, &p) in players.iter().enumerate() {
         let args = Args::none().with_reg(crate::entry::Reg::Edx, p);
@@ -378,7 +378,7 @@ fn the_slot_index_entry_answers_any_of_sixteen_players() {
 fn the_slot_address_entry_answers_the_guests_block_for_the_first_two_players() {
     let mut w = World::new(16);
     let players = w.players(2);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     let entry = notices_entry(0x1c8180);
     for (i, &p) in players.iter().enumerate() {
         let args = Args::none().with_reg(crate::entry::Reg::Ebx, p);
@@ -426,10 +426,10 @@ fn players_three_to_sixteen_have_a_slot_address_in_the_home() {
     // The entry's answer for each of players 3 to 16, over a store of sixteen slots.
     let mut w = World::new(16);
     let players = w.players(16);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     for (i, &p) in players.iter().enumerate().skip(2) {
         let at = with_cx!(w, cx, {
-            let slot = f1c8180(&mut cx, p);
+            let slot = ai_player_state_get(&mut cx, p);
             crate::notices::slot_address_at(&mut cx, slot, HOME)
         });
         assert_eq!(at, HOME + 4 + 0x1c * (i as u32 - 2), "player {}", i + 1);
@@ -534,7 +534,7 @@ fn a_swap_of_players_two_and_four_gives_each_new_datum_a_slot() {
     use crate::guest::{forget_player_at_home, read_home, write_home};
     let mut w = World::new(16);
     let players = w.players(4);
-    with_cx!(w, cx, f1c8010(&mut cx));
+    with_cx!(w, cx, ai_globals_initialize_for_new_map(&mut cx));
     // The swap: both old data go and two new ones come at the swapped indices (`16ba40`, `16b990`).
     let (old_a, old_b) = (players[1], players[3]);
     w.players.players.free(Handle::from_raw(old_a)).expect("live");
@@ -549,12 +549,12 @@ fn a_swap_of_players_two_and_four_gives_each_new_datum_a_slot() {
     let mut s = w.ai.player_slot(1);
     s.set_player(NONE);
     w.ai.set_player_slot(1, &s);
-    with_cx!(w, cx, f1c80f0(&mut cx, new_a));
+    with_cx!(w, cx, ai_player_state_create(&mut cx, new_a));
     // Side B: the hook empties slot 3, then `1c80f0`.
     write_home(&mut ram, HOME, &w.ai.more_player_slots);
     forget_player_at_home(&mut ram, HOME, old_b);
     assert!(read_home(&ram, HOME, &mut w.ai.more_player_slots));
-    with_cx!(w, cx, f1c80f0(&mut cx, new_b));
+    with_cx!(w, cx, ai_player_state_create(&mut cx, new_b));
     let mut want = vec![players[0], new_a, players[2], new_b];
     want.resize(16, NONE);
     assert_eq!(w.slot_players(), want);

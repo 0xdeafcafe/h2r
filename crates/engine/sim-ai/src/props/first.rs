@@ -22,7 +22,7 @@
 use sim_world::Handle;
 
 use crate::actor_helpers::f1e3b00_local;
-use crate::actors::f1e5280;
+use crate::actors::character_weapon_properties_get;
 use crate::cx::AiCx;
 use crate::entry::{Entry, Port};
 use crate::foreign;
@@ -32,17 +32,17 @@ use crate::{actor_tail, orders, top, x};
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x25e430, "props::first::f25e430"),
-    (0x25e780, "props::first::f25e780"),
-    (0x25e800, "props::first::f25e800"),
-    (0x25eb00, "props::first::f25eb00"),
-    (0x25eb70, "props::first::f25eb70"),
-    (0x25ec90, "props::first::f25ec90"),
-    (0x25ed60, "props::first::f25ed60"),
-    (0x25edd0, "props::first::f25edd0"),
-    (0x25eea0, "props::first::f25eea0"),
-    (0x25f290, "props::first::f25f290"),
-    (0x25f7b0, "props::first::f25f7b0"),
+    (0x25e430, "props::first::pre_evaluator_cornering"),
+    (0x25e780, "props::first::pre_evaluator_uncover"),
+    (0x25e800, "props::first::pre_evaluator_pursuit"),
+    (0x25eb00, "props::first::pre_evaluator_hint_plane"),
+    (0x25eb70, "props::first::pre_evaluator_panic"),
+    (0x25ec90, "props::first::pre_evaluator_guard"),
+    (0x25ed60, "props::first::pre_evaluator_postsearch"),
+    (0x25edd0, "props::first::pre_evaluator_hide"),
+    (0x25eea0, "props::first::pre_evaluator_attack"),
+    (0x25f290, "props::first::pre_evaluator_combatmove"),
+    (0x25f7b0, "props::first::firing_position_compute_line_of_sight"),
 ];
 
 /// Functions of this module called from outside the AI: none, the table's dispatch is `266640`'s.
@@ -144,7 +144,7 @@ fn definition(cx: &mut AiCx, tag: u32) -> u32 {
 /// vectors to `+0x60` and `+0x6c`. A candidate of the first kind, in a context that has a plane (`+0x618`) and a
 /// kind of 0 or 3, with an answer byte of 1 or 2, then has its position `+0xc` set: the answer's point moved
 /// 0.15 back along the second vector and 0.25 along its side (`2104b0`).
-pub async fn f25e430(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidates: u32) {
+pub async fn pre_evaluator_cornering(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidates: u32) {
     if r8(cx, ctx.wrapping_add(0x55)) == 0 {
         return;
     }
@@ -182,7 +182,7 @@ pub async fn f25e430(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidat
             if r8(cx, table.wrapping_add(index << 4).wrapping_add(5)) & 8 == 0 {
                 continue;
             }
-            let cut = x::path::f29d7b0(cx, index, world, p, dir).await;
+            let cut = x::path::runtime_cornering_get_info(cx, index, world, p, dir).await;
             if !cut.ok || cut.flag == 0 {
                 continue;
             }
@@ -206,7 +206,7 @@ pub async fn f25e430(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidat
                 continue;
             }
             let sector = r16(cx, p.wrapping_add(0xc)) as i16;
-            let (ok, turned) = x::path::f210770(cx, sector, w).await;
+            let (ok, turned) = x::path::ai_reference_frame_inverse_transform_vector(cx, sector, w).await;
             if !ok {
                 continue;
             }
@@ -244,7 +244,7 @@ pub async fn f25e430(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidat
             [side * QUARTER + q[0], v[0] * QUARTER + q[1], q[2]]
         };
         let sector = r16(cx, p.wrapping_add(0xc)) as i16;
-        let at_sector = x::path::f2104b0(cx, sector, moved).await.unwrap_or(moved);
+        let at_sector = x::path::ai_reference_frame_transform_point(cx, sector, moved).await.unwrap_or(moved);
         wv(cx, e + 0xc, at_sector);
     }
 }
@@ -253,7 +253,7 @@ pub async fn f25e430(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidat
 /// context's integer `+0x684` does not exceed in either of its first two distances (`+0x28`, `+0x2c`), adds to its score
 /// `+0x54`: 20 when the context's `+0x688` is not above zero or is above the first distance, else what `+0x688 + 20` has
 /// over that distance when that is above zero, else 0.
-pub fn f25e780(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
+pub fn pre_evaluator_uncover(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
     let twenty = TWENTY;
     for e in each(candidates, n) {
         let p = e + 0x28;
@@ -283,7 +283,7 @@ pub fn f25e780(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
 /// one candidate to the next), is rejected (`+0x4d` set) and, without the context's `+0x14`, dropped; then the score `+0x54`
 /// gains by the distance `+0x18` against the context's `+0x18`, by `+0x28` and the context's `+0x11`, and by the
 /// two flags' dots of the candidate's vectors (`+0x34` and `+0x40`) with the context's vector.
-pub async fn f25e800(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidates: u32) {
+pub async fn pre_evaluator_pursuit(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidates: u32) {
     let mut reference = NONE;
     let (mut memo, mut key_low, mut key_high) = (false, 0xffffu16, 0xffffu16);
     let (mut flag_a, mut flag_b) = (0u8, 0u8);
@@ -308,11 +308,11 @@ pub async fn f25e800(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidat
                 true
             } else {
                 let handle = r32(cx, e + 4);
-                let record = x::ai::f262b40(cx, handle).await;
+                let record = x::ai::firing_position_ref_get_definition(cx, handle).await;
                 let high = if record != 0 { r16(cx, record + 0x10) } else { 0xffff };
                 if !(low == key_low && high == key_high) {
                     let prop = l2::prop_ref(cx.ai, reference).prop();
-                    memo = x::ai::f1b6070(cx, prop, low, high).await;
+                    memo = x::ai::pursuit_area_discarded(cx, prop, low, high).await;
                     (key_low, key_high) = (low, high);
                 }
                 memo
@@ -388,7 +388,7 @@ pub async fn f25e800(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidat
 /// `25eb00` (stack 1 the context, stack 2 the count, stack 3 the candidates): in a context with a plane (`+0x618`),
 /// `+0x54` and a vector (`+0x668`), multiplies each live candidate's score `+0x54` by the absolute dot of its vector
 /// (`+0x34`, `+0x38`, `+0x3c`) with the context's (`+0x66c`, `+0x670`, `+0x674`), on the x87, stored as a float.
-pub fn f25eb00(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
+pub fn pre_evaluator_hint_plane(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
     if r8(cx, ctx + 0x618) == 0 || r8(cx, ctx + 0x54) == 0 || r8(cx, ctx + 0x668) == 0 {
         return;
     }
@@ -412,7 +412,7 @@ pub fn f25eb00(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
 /// `+0x54` a share of its distance `+0x18` against the context's reaches `+8` and `+0x18`: 0 inside `+8`, up to 8 out to
 /// twice `+8`, then up to 8 more out to `+0x18`. In a context with a plane (`+0x618`) it then adds a share of the root of
 /// its squared distance `+0x30` against `+0xc` and `+0x10`: 0 inside `+0xc`, 10 beyond `+0x10`, between them by the root.
-pub fn f25eb70(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
+pub fn pre_evaluator_panic(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
     let (two, eight, ten) = (TWO, 8.0f32, TEN);
     for e in each(candidates, n) {
         let p = e + 0x18;
@@ -470,7 +470,7 @@ pub fn f25eb70(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
 /// context with `+0x68c` then rejects (`+0x4d` set, and `+0x4c` cleared unless the context's `+0x14`) each live
 /// candidate whose handle word `+6` has its top bit set, or differs from `+0x68e`, or whose point's word `+0x10` differs
 /// from `+0x690`.
-pub fn f25ec90(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
+pub fn pre_evaluator_guard(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
     if rf(cx, ctx + 0x18) > ZERO && n > 0 {
         for e in each(candidates, n) {
             if r8(cx, e + 0x4c) == 0 {
@@ -509,7 +509,7 @@ pub fn f25ec90(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
 
 /// `25ed60` (stack 1 the context unread, stack 2 the count, stack 3 the candidates): adds to each live candidate's `+0x54`
 /// eight times what is left of 1 less a twentieth of its distance `+0x28` (floored at 0).
-pub fn f25ed60(cx: &mut AiCx, _unread: u32, _ctx: u32, n: i16, candidates: u32) {
+pub fn pre_evaluator_postsearch(cx: &mut AiCx, _unread: u32, _ctx: u32, n: i16, candidates: u32) {
     let twentieth = f32::from_bits(0x3d4c_cccd);
     for e in each(candidates, n) {
         if r8(cx, e + 0x4c) == 0 {
@@ -528,7 +528,7 @@ pub fn f25ed60(cx: &mut AiCx, _unread: u32, _ctx: u32, n: i16, candidates: u32) 
 /// reach above zero (`+0x61c`), for each live candidate whose distance `+0x2c` is below the largest float: the part of
 /// that distance over four fifths of the reach; below a half it rejects the candidate (`+0x4d` set, `+0x4c` cleared
 /// unless the context's `+0x14`), else it is clamped to 0 to 1 and eight times it is added to `+0x54`.
-pub fn f25edd0(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
+pub fn pre_evaluator_hide(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
     if r8(cx, ctx + 0x618) == 0 || !(rf(cx, ctx + 0x61c) > ZERO) {
         return;
     }
@@ -568,9 +568,9 @@ pub fn f25edd0(cx: &mut AiCx, _unread: u32, ctx: u32, n: i16, candidates: u32) {
 /// part is floored at the context's `+0x678`), and a candidate whose point has the context's sector (`+0x65c`) adds 20. Then
 /// the candidate's position against the context's `+0x278` rays (`+0x27c`, kind 2, `+0x274` of them, stride `0x1c` from
 /// `+0x280`): the least squared distance to a ray ahead, adding 6, or a quarter of its root when under 12.25.
-pub async fn f25eea0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates: u32) {
+pub async fn pre_evaluator_attack(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates: u32) {
     let handle = Handle::from_raw(actor);
-    let mut best = actor_tail::f1e5240(cx, handle);
+    let mut best = actor_tail::actor_weapon_properties_get(cx, handle);
     if best.is_none() {
         let target = cx.actor(handle).o26c();
         if target == NONE {
@@ -583,12 +583,12 @@ pub async fn f25eea0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
         loop {
             let object = walk[4];
             if l2::body_u8(cx, object, 0xaa) == 0 {
-                let weapon = x::unit::fe5280(cx, object).await;
+                let weapon = x::unit::biped_get_current_weapon(cx, object).await;
                 if weapon != NONE {
                     let seat_actor = l2::body_u32(cx, object, 0x12c);
                     let definition = cx.obj(weapon).field(foreign::OBJECT_DEFINITION);
                     let asked = if seat_actor == NONE { handle } else { Handle::from_raw(seat_actor) };
-                    if let Some(found) = f1e5280(cx, asked, definition) {
+                    if let Some(found) = character_weapon_properties_get(cx, asked, definition) {
                         let take = match best {
                             Some(b) => b.f0c > found.f0c,
                             None => true,
@@ -710,7 +710,7 @@ pub async fn f25eea0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
 /// state-1 rays picks 0, 1.5, 4 (then the state-0 best's 6.5 or 10), the code of a ray ahead with a vector (`+0x40`, in
 /// a context with `+0x55`) 0, 3 or 6 more; and a candidate in an actor with no block run, whose character's
 /// chain has a block at `+0x5c` with bit 2 in its first byte, gains up to 10 when the least ray is under 15.
-pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates: u32) {
+pub async fn pre_evaluator_combatmove(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates: u32) {
     let handle = Handle::from_raw(actor);
     if r8(cx, ctx + 0x5b) != 0 {
         return;
@@ -719,7 +719,7 @@ pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
     let twelve = 12.0f32;
     let mut factor = twelve;
     if r8(cx, ctx + 0x618) != 0
-        && let Some(weapon) = actor_tail::f1e5240(cx, handle)
+        && let Some(weapon) = actor_tail::actor_weapon_properties_get(cx, handle)
     {
         let by = weapon.f0c * f32::from_bits(0x3fc0_0000);
         let reach = rf(cx, ctx + 0x61c);
@@ -781,14 +781,14 @@ pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
         }
         let anchor_team = l2::body_u16(cx, anchor, 0x138) as i16;
         let team = cx.actor(handle).team();
-        if x::game::f1df560(cx, team, anchor_team).await {
+        if x::game::game_team_is_enemy(cx, team, anchor_team).await {
             break 'anchor;
         }
-        let (near, far) = x::ai::f1b0710(cx, anchor, handle).await;
+        let (near, far) = x::ai::actor_get_desired_follow_range(cx, anchor, handle).await;
         let x = fp::x87();
         let near = f32::from_bits(x.store32(x.sqrt(fp::ld(&x, near))));
         let far = f32::from_bits(x.store32(x.sqrt(fp::ld(&x, far))));
-        let at = x::obj::fb9dd0(cx, anchor).await;
+        let at = x::obj::object_get_origin(cx, anchor).await;
         for e in each(candidates, n) {
             let p = e + 0x14;
             if r8(cx, p + 0x38) == 0 {
@@ -828,7 +828,7 @@ pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
                 let item = ctx.wrapping_add((k.wrapping_mul(0x1c)) as u32);
                 let state = r16(cx, item + 0x27c);
                 if state == 0 || state == 1 {
-                    let (code, d) = x::ai::f267a80(cx, e + 0xc, item + 0x280, item + 0x28c, true).await;
+                    let (code, d) = x::ai::actor_perception_aiming_vector_test_blockage(cx, e + 0xc, item + 0x280, item + 0x28c, true).await;
                     if least > d {
                         least = d;
                     }
@@ -840,7 +840,7 @@ pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
                         ahead = code as i32;
                     }
                     if code as u16 == 0 && r8(cx, ctx + 0x55) != 0 {
-                        let (code, _) = x::ai::f267a80(cx, e + 0xc, item + 0x280, e + 0x40, false).await;
+                        let (code, _) = x::ai::actor_perception_aiming_vector_test_blockage(cx, e + 0xc, item + 0x280, e + 0x40, false).await;
                         if (vector as i16) <= code as i16 {
                             vector = code as i32;
                         }
@@ -894,7 +894,7 @@ pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
                 break false;
             }
             hops += 1;
-            assert!(hops <= 0x1_0000, "sim-ai: f25f290 (0x25f290): the parent chain of {character:#010x} loops");
+            assert!(hops <= 0x1_0000, "sim-ai: pre_evaluator_combatmove (0x25f290): the parent chain of {character:#010x} loops");
         };
         if flagged && fifteen > least {
             let mut add = TEN;
@@ -917,7 +917,7 @@ pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
 /// `+0x62c` less the view's `+0xc`, normalised in two dimensions, or the actor's `+0x290` when that has no length.
 /// A weapon element (`1e5280`) with bit 1 set makes it mode 2; a mode 2 test of a view in state 3 (`+0x5c`) lowers the unit's
 /// position by 0.1.
-pub async fn f25f7b0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, view: u32) {
+pub async fn firing_position_compute_line_of_sight(cx: &mut AiCx<'_>, actor: u32, ctx: u32, view: u32) {
     let handle = Handle::from_raw(actor);
     let kind = r16(cx, ctx);
     let point = r32(cx, view);
@@ -932,14 +932,14 @@ pub async fn f25f7b0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, view: u32) {
         let sector = if r8(cx, point.wrapping_add(0xe)) & 8 != 0 {
             let bsp = r32(cx, BSP);
             let at = rv(cx, eye_at);
-            x::path::f272af0(cx, bsp, at).await
+            x::path::ai_scenario_find_cluster_index(cx, bsp, at).await
         } else {
             r16(cx, point.wrapping_add(0x12)) as i16
         };
         let held_target = cx.actor(handle).o26c() != NONE;
         let row = cx.actor(handle).o254();
         let origin = cx.actor(handle).o22c();
-        if row != -1 && sector != -1 && !x::coll::f11c010(cx, sector, row).await {
+        if row != -1 && sector != -1 && !x::coll::scenario_test_pvs(cx, sector, row).await {
             w16(cx, view + 8, 4);
             return;
         }
@@ -989,7 +989,7 @@ pub async fn f25f7b0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, view: u32) {
             local = Some(cx.actor(handle).facing_a());
         }
     }
-    if let Some(weapon) = actor_tail::f1e5240(cx, handle)
+    if let Some(weapon) = actor_tail::actor_weapon_properties_get(cx, handle)
         && weapon.flags & 2 != 0
     {
         stance = 2;
@@ -1007,7 +1007,7 @@ pub async fn f25f7b0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, view: u32) {
     let flag_4 = !(kind == 1 || kind == 2);
     let sector = if r8(cx, point.wrapping_add(0xe)) & 8 != 0 {
         let bsp = r32(cx, BSP);
-        x::path::f272af0(cx, bsp, eye).await
+        x::path::ai_scenario_find_cluster_index(cx, bsp, eye).await
     } else {
         r16(cx, point.wrapping_add(0x12)) as i16
     };
@@ -1015,7 +1015,7 @@ pub async fn f25f7b0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, view: u32) {
     let from = rv(cx, ctx + 0x638);
     let pass = r32(cx, ctx + 0x648);
     let column = r16(cx, ctx + 0x660) as i16;
-    let sight = top::f1c8df0(cx, from, eye, pass, (column, sector), mode, true, flag_3, flag_4, false).await;
+    let sight = top::ai_test_line_of_sight(cx, from, eye, pass, (column, sector), mode, true, flag_3, flag_4, false).await;
     w16(cx, view + 8, sight.code as u16);
 }
 

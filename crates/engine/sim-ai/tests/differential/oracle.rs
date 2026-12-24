@@ -354,7 +354,7 @@ fn entry_of(addr: u32) -> Option<Entry> {
         use sim_ai::entry::{RetKind, Sig};
         return Some(Entry::new(addr, Sig::new(&[], 6, RetKind::Al), |cx, args| {
             Box::pin(async move {
-                Ret::al(sim_ai::perception::f25d020(
+                Ret::al(sim_ai::perception::prop_perceive(
                     cx, sim_world::Handle::from_raw(args.stack(0)), args.stack(1),
                     args.stack(2) as i16, args.stack(3), args.stack(5),
                 ).await)
@@ -368,13 +368,13 @@ fn entry_of(addr: u32) -> Option<Entry> {
             Box::pin(async move { Ret::eax(sim_ai::top_tail::ai_get_root_vehicle(cx, args.esi())) })
         }));
     }
-    // `b9dd0` is reached through `x::obj::fb9dd0`, which reads the AI's own table or calls the guest: the object
+    // `b9dd0` is reached through `x::obj::object_get_origin`, which reads the AI's own table or calls the guest: the object
     // in `eax`, the position written at `esi`.
     if addr == 0xb9dd0 {
         use sim_ai::entry::{Reg, RetKind, Sig};
         return Some(Entry::new(addr, Sig::new(&[Reg::Eax, Reg::Esi], 0, RetKind::None), |cx, args| {
             Box::pin(async move {
-                let at = sim_ai::x::obj::fb9dd0(cx, args.eax()).await;
+                let at = sim_ai::x::obj::object_get_origin(cx, args.eax()).await;
                 for (i, v) in at.iter().enumerate() {
                     cx.set_mem_u32(args.esi() + 4 * i as u32, v.to_bits());
                 }

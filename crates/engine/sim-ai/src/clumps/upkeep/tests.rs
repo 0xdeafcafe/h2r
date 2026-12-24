@@ -137,7 +137,7 @@ fn a_clump_with_an_active_actor_stamps_the_tick() {
     let c = w.clump();
     w.actor_in(c, [0.0; 3], 0);
     w.actor_in(c, [0.0; 3], 1);
-    with_cx!(w, cx, f2687a0(&mut cx, c.raw()));
+    with_cx!(w, cx, clump_update_activation(&mut cx, c.raw()));
     assert_eq!((clump_of(&w, c).active(), clump_of(&w, c).o20()), (1, 100));
 }
 
@@ -146,10 +146,10 @@ fn a_clump_with_no_active_actor_goes_inactive_a_tick_back() {
     let mut w = World::new();
     let c = w.clump();
     w.actor_in(c, [0.0; 3], 0);
-    with_cx!(w, cx, f2687a0(&mut cx, c.raw()));
+    with_cx!(w, cx, clump_update_activation(&mut cx, c.raw()));
     assert_eq!((clump_of(&w, c).active(), clump_of(&w, c).o20()), (0, 99));
     // An inactive clump is left alone.
-    with_cx!(w, cx, f2687a0(&mut cx, c.raw()));
+    with_cx!(w, cx, clump_update_activation(&mut cx, c.raw()));
     assert_eq!(clump_of(&w, c).o20(), 99);
 }
 
@@ -158,7 +158,7 @@ fn waking_a_clump_sets_the_least_score_to_one() {
     let mut w = World::new();
     let c = w.clump();
     w.ai.clumps.get_mut(c).expect("live").set_active(0);
-    with_cx!(w, cx, f268810(&mut cx, c.raw()));
+    with_cx!(w, cx, clump_activate(&mut cx, c.raw()));
     assert_eq!((clump_of(&w, c).active(), clump_of(&w, c).o24()), (1, 1));
 }
 
@@ -168,7 +168,7 @@ fn the_centre_is_the_mean_of_the_actors() {
     let c = w.clump();
     w.actor_in(c, [0.0, 0.0, 0.0], 1);
     w.actor_in(c, [2.0, 4.0, 6.0], 1);
-    with_cx!(w, cx, f268900(&mut cx, c.raw()));
+    with_cx!(w, cx, clump_update_position(&mut cx, c.raw()));
     assert_eq!((clump_of(&w, c).centre(), clump_of(&w, c).count()), ([1.0, 2.0, 3.0], 2));
 }
 
@@ -177,7 +177,7 @@ fn an_empty_clump_has_the_origin_for_a_centre() {
     let mut w = World::new();
     let c = w.clump();
     w.ai.clumps.get_mut(c).expect("live").set_centre([9.0; 3]);
-    with_cx!(w, cx, f268900(&mut cx, c.raw()));
+    with_cx!(w, cx, clump_update_position(&mut cx, c.raw()));
     assert_eq!((clump_of(&w, c).centre(), clump_of(&w, c).count()), ([0.0; 3], 0));
 }
 
@@ -190,31 +190,31 @@ fn the_weight_of_an_actor_falls_with_distance() {
     let mid = w.actor_in(c, [5.5, 0.0, 0.0], 1);
     let far = w.actor_in(c, [6.5, 0.0, 0.0], 1);
     // Inside 4: one. Between: the count times 10 over the distance as a whole word, at most one. Past 6: none.
-    assert_eq!(with_cx!(w, cx, f268bb0(&cx, c.raw(), near)), 1.0);
-    assert_eq!(with_cx!(w, cx, f268bb0(&cx, c.raw(), mid)), 1.0);
-    assert_eq!(with_cx!(w, cx, f268bb0(&cx, c.raw(), far)), 0.0);
+    assert_eq!(with_cx!(w, cx, score_clump(&cx, c.raw(), near)), 1.0);
+    assert_eq!(with_cx!(w, cx, score_clump(&cx, c.raw(), mid)), 1.0);
+    assert_eq!(with_cx!(w, cx, score_clump(&cx, c.raw(), far)), 0.0);
     w.ai.clumps.get_mut(c).expect("live").set_count(0);
-    assert_eq!(with_cx!(w, cx, f268bb0(&cx, c.raw(), mid)), 0.0);
+    assert_eq!(with_cx!(w, cx, score_clump(&cx, c.raw(), mid)), 0.0);
 }
 
 #[test]
 fn the_candidate_order_is_the_larger_score_then_the_one_with_a_prop_first() {
     let a = [0, 0, 5, NONE];
     let b = [0, 0, 3, NONE];
-    assert_eq!((f269da0(&a, &b), f269da0(&b, &a)), (-1, 1));
+    assert_eq!((clump_qsort_compare_temp_props(&a, &b), clump_qsort_compare_temp_props(&b, &a)), (-1, 1));
     let with_prop = [0, 0, 4, 7];
     let without = [0, 0, 4, NONE];
-    assert_eq!(f269da0(&with_prop, &without), -1);
-    assert_eq!(f269da0(&without, &with_prop), 1);
-    assert_eq!(f269da0(&with_prop, &with_prop), 1);
+    assert_eq!(clump_qsort_compare_temp_props(&with_prop, &without), -1);
+    assert_eq!(clump_qsort_compare_temp_props(&without, &with_prop), 1);
+    assert_eq!(clump_qsort_compare_temp_props(&with_prop, &with_prop), 1);
     // The score is a signed word: the high half of the dword does not count.
-    assert_eq!(f269da0(&[0, 0, 0xffff_0005, NONE], &[0, 0, 5, NONE]), 1);
+    assert_eq!(clump_qsort_compare_temp_props(&[0, 0, 0xffff_0005, NONE], &[0, 0, 5, NONE]), 1);
 }
 
 #[test]
 fn the_runtime_sort_orders_candidates_by_score() {
     let mut v: Vec<[u32; 4]> = (0..30).map(|i| [0, i, i * 7 % 11, NONE]).collect();
-    crt_qsort(&mut v, &|a, b| f269da0(a, b));
+    crt_qsort(&mut v, &|a, b| clump_qsort_compare_temp_props(a, b));
     let scores: Vec<i16> = v.iter().map(|e| e[2] as i16).collect();
     assert!(scores.windows(2).all(|p| p[0] >= p[1]), "{scores:?}");
     // The comparator returns +1 even for two identical scores without props.
@@ -229,7 +229,7 @@ fn the_runtime_sort_orders_candidates_by_score() {
 fn the_told_tick_is_the_tick() {
     let mut w = World::new();
     let c = w.clump();
-    with_cx!(w, cx, f268c60(&mut cx, c.raw()));
+    with_cx!(w, cx, clump_mark_relevance(&mut cx, c.raw()));
     assert_eq!(clump_of(&w, c).o38(), 100);
 }
 
@@ -242,22 +242,22 @@ fn an_actor_leaving_a_clump_is_relinked_out_of_its_list() {
     let d = w.actor_in(c, [0.0; 3], 1);
     w.ai.clumps.get_mut(c).expect("live").set_count(3);
     // The list is d, b, a: the middle one leaves.
-    with_cx!(w, cx, f2694d0(&mut cx, c.raw(), b).await);
+    with_cx!(w, cx, clump_remove_actor(&mut cx, c.raw(), b).await);
     assert_eq!(clump_of(&w, c).first_actor(), d.raw());
     assert_eq!(w.ai.actors.get(d).expect("live").next_in_clump(), a.raw());
     assert_eq!((w.ai.actors.get(b).expect("live").clump(), clump_of(&w, c).count()), (NONE, 2));
     // The head leaves.
-    with_cx!(w, cx, f2694d0(&mut cx, c.raw(), d).await);
+    with_cx!(w, cx, clump_remove_actor(&mut cx, c.raw(), d).await);
     assert_eq!(clump_of(&w, c).first_actor(), a.raw());
     // One that is not in the list leaves the count alone.
-    with_cx!(w, cx, f2694d0(&mut cx, c.raw(), b).await);
+    with_cx!(w, cx, clump_remove_actor(&mut cx, c.raw(), b).await);
     assert_eq!(clump_of(&w, c).count(), 1);
 }
 
 #[test]
 fn a_new_clump_starts_active_at_the_position() {
     let mut w = World::new();
-    let h = with_cx!(w, cx, f269040(&mut cx, [1.0, 2.0, 3.0], 4).await);
+    let h = with_cx!(w, cx, new_clump(&mut cx, [1.0, 2.0, 3.0], 4).await);
     let c = clump_of(&w, Handle::from_raw(h));
     assert_eq!((c.centre(), c.team(), c.count(), c.active(), c.o24()), ([1.0, 2.0, 3.0], 4, 0, 1, 1));
     assert_eq!((c.first_actor(), c.first_prop(), c.o20(), c.o28(), c.o34(), c.o38(), c.o4c()), (NONE, NONE, 100, 100, NONE, NONE, NONE));
@@ -276,7 +276,7 @@ fn a_full_array_gives_up_the_clump_longest_without_an_active_actor() {
         made.push(h);
     }
     // The slot with the least `+0x20` is the first.
-    let h = with_cx!(w, cx, f269040(&mut cx, [0.0; 3], 0).await);
+    let h = with_cx!(w, cx, new_clump(&mut cx, [0.0; 3], 0).await);
     assert_eq!(Handle::from_raw(h).index(), made[0].index());
     assert_eq!(clump_of(&w, Handle::from_raw(h)).o20(), 100);
 }
@@ -287,7 +287,7 @@ fn freeing_a_clump_lets_its_actors_go() {
     let c = w.clump();
     let a = w.actor_in(c, [0.0; 3], 1);
     w.ai.clumps.get_mut(c).expect("live").set_count(1);
-    with_cx!(w, cx, f2691b0(&mut cx, c.raw()).await);
+    with_cx!(w, cx, clump_delete(&mut cx, c.raw()).await);
     assert!(w.ai.clumps.get(c).is_none());
     assert_eq!(w.ai.actors.get(a).expect("live").clump(), NONE);
 }
@@ -313,7 +313,7 @@ fn taking_in_a_clump_merges_its_numbers() {
         s.set_o26(3);
         s.set_o28(11);
     }
-    with_cx!(w, cx, f269580(&mut cx, dest.raw(), src.raw()).await);
+    with_cx!(w, cx, clump_absorb_memory(&mut cx, dest.raw(), src.raw()).await);
     let d = clump_of(&w, dest);
     assert_eq!((d.o2c(), d.o30(), d.o34(), d.o26(), d.o28()), (80.0, 3, 9, 3, 11));
     // The mark pass ran: the stamp took one and the flag is down.
@@ -335,7 +335,7 @@ fn no_perception_block_is_a_rate_of_zero() {
     let mut w = World::new();
     let c = w.clump();
     let a = w.actor_in(c, [0.0; 3], 1);
-    let rate = with_cx!(w, cx, f2683f0(&mut cx, 0, a, 0).await);
+    let rate = with_cx!(w, cx, get_awareness_delta(&mut cx, 0, a, 0).await);
     assert_eq!(rate, 0.0);
     assert_eq!(w.probe.calls[0].0, 0x1e51a0);
 }
@@ -345,14 +345,14 @@ fn an_actor_with_no_reference_has_a_state_of_zero() {
     let mut w = World::new();
     let c = w.clump();
     let a = w.actor_in(c, [0.0; 3], 1);
-    assert_eq!(with_cx!(w, cx, f2684f0(&cx, a)), 0);
+    assert_eq!(with_cx!(w, cx, target_get_prop_class(&cx, a)), 0);
 }
 
 #[test]
 fn a_clump_with_no_actors_is_freed_by_the_upkeep() {
     let mut w = World::new();
     let c = w.clump();
-    with_cx!(w, cx, f268c90(&mut cx).await);
+    with_cx!(w, cx, cull_dead_clumps(&mut cx).await);
     assert!(w.ai.clumps.get(c).is_none());
 }
 
@@ -362,6 +362,6 @@ fn a_clump_with_actors_is_kept_by_the_upkeep() {
     let c = w.clump();
     w.actor_in(c, [0.0; 3], 1);
     w.ai.clumps.get_mut(c).expect("live").set_count(1);
-    with_cx!(w, cx, f268c90(&mut cx).await);
+    with_cx!(w, cx, cull_dead_clumps(&mut cx).await);
     assert!(w.ai.clumps.get(c).is_some());
 }

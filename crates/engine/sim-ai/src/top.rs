@@ -18,7 +18,7 @@
 
 use sim_world::{Handle, Pool};
 
-use crate::actors::{ActorIter, f1e46c0};
+use crate::actors::{ActorIter, actor_iterator_next};
 use crate::cx::AiCx;
 use crate::limits::Limits;
 use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
@@ -31,49 +31,51 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x1c79c0, "top::f1c79c0"),
-    (0x1c7bb0, "top::f1c7bb0"),
-    (0x1c7e70, "top::f1c7e70"),
-    (0x1c7f60, "top::f1c7f60"),
-    (0x1c7f80, "top::f1c7f80"),
-    (0x1c7fe0, "top::f1c7fe0"),
-    (0x1c8390, "top::f1c8390"),
-    (0x1c8440, "top::f1c8440"),
-    (0x1c84a0, "top::f1c84a0"),
-    (0x1c8560, "top::f1c8560"),
-    (0x1c86d0, "top::f1c86d0"),
-    (0x1c8700, "top::f1c8700"),
-    (0x1c88c0, "top::f1c88c0"),
-    (0x1c8df0, "top::f1c8df0"),
-    (0x1c9830, "top::f1c9830"),
-    (0x1c9b50, "top::f1c9b50"),
-    (0x1c9c00, "top::f1c9c00"),
-    (0x1c9e10, "top::f1c9e10"),
-    (0x1c9e50, "top::f1c9e50"),
-    (0x1c9ee0, "top::f1c9ee0"),
-    (0x1c9f30, "top::f1c9f30"),
+    (0x1c79c0, "top::ai_dispose"),
+    (0x1c7bb0, "top::ai_initialize_for_new_structure_bsp"),
+    (0x1c7e70, "top::ai_handle_player_bsp_teleport"),
+    (0x1c7f60, "top::ai_dispose_from_old_structure_bsp"),
+    (0x1c7f80, "top::ai_initialize_for_saved_game"),
+    (0x1c7fe0, "top::ai_players_reset"),
+    (0x1c8390, "top::ai_player_state_handle_deleted_object"),
+    (0x1c8440, "top::ai_adjust_damage"),
+    (0x1c84a0, "top::ai_erase"),
+    (0x1c8560, "top::ai_release_inactive_swarms"),
+    (0x1c86d0, "top::compare_releasable_inactive_squads"),
+    (0x1c8700, "top::ai_find_inactive_squads"),
+    (0x1c88c0, "top::ai_release_inactive_squads"),
+    (0x1c8df0, "top::ai_test_line_of_sight"),
+    (0x1c9830, "top::ai_handle_allegiance_status_changed"),
+    (0x1c9b50, "top::ai_get_active_clusters"),
+    (0x1c9c00, "top::ai_handle_bump"),
+    (0x1c9e10, "top::ai_handle_stun"),
+    (0x1c9e50, "top::ai_danger_level"),
+    (0x1c9ee0, "top::ai_chance_this_tick"),
+    (0x1c9f30, "top::ai_handle_deleted_object"),
 ];
 
 /// Functions of this module called from outside the AI: the two that walk the player slots for the
 /// players' lifted functions (`14b5ea`, `14b612`) and the lifted object deletion (`1c9f30`, at `1ca11f`), so the slots past the
 /// guest's two are emptied and forget a deleted object as the guest's are. The other hooks are another lane's.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x1c7fe0, Sig::new(&[], 0, RetKind::None), thunk_1c7fe0).replaces_guest().reads_no_tags().reads_no_game(),
-    Entry::new(0x1c8390, Sig::new(&[Reg::Edi], 0, RetKind::None), thunk_1c8390).replaces_guest().reads_no_tags().reads_no_game(),
+    Entry::new(0x1c7fe0, Sig::new(&[], 0, RetKind::None), thunk_ai_players_reset).replaces_guest().reads_no_tags().reads_no_game(),
+    Entry::new(0x1c8390, Sig::new(&[Reg::Edi], 0, RetKind::None), thunk_ai_player_state_handle_deleted_object).replaces_guest().reads_no_tags().reads_no_game(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
 
-fn thunk_1c7fe0<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> Fut<'a> {
+/// `1c7fe0`.
+fn thunk_ai_players_reset<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> Fut<'a> {
     Box::pin(async move {
-        f1c7fe0(cx);
+        ai_players_reset(cx);
         Ret::none()
     })
 }
 
-fn thunk_1c8390<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `1c8390`.
+fn thunk_ai_player_state_handle_deleted_object<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
-        f1c8390(cx, args.edi());
+        ai_player_state_handle_deleted_object(cx, args.edi());
         Ret::none()
     })
 }
@@ -94,7 +96,7 @@ fn enabled(cx: &AiCx) -> bool {
 
 /// `1c79c0`: the sight cache is disposed: retail frees its block through the block's own free function and
 /// clears `[0x557c6c]`; here the cache is the store's, and is emptied.
-pub fn f1c79c0(cx: &mut AiCx) {
+pub fn ai_dispose(cx: &mut AiCx) {
     cx.ai.sight_cache = SightCache::default();
 }
 
@@ -107,7 +109,7 @@ pub fn f1c79c0(cx: &mut AiCx) {
 /// squad (`203fb0`, `203d70`); each one still active is made inactive, with the tick. The flocks are
 /// made for the bsp (`295e60`, `210280`, `292f10`). Retail's other branch of the first walk (a squad
 /// of none, through `[globals + 0x14]`) is never taken: the index is never none.
-pub async fn f1c7bb0(cx: &mut AiCx<'_>) {
+pub async fn ai_initialize_for_new_structure_bsp(cx: &mut AiCx<'_>) {
     if !enabled(cx) {
         return;
     }
@@ -120,7 +122,7 @@ pub async fn f1c7bb0(cx: &mut AiCx<'_>) {
         let Some(i) = next_used(&cx.ai.squads, index + 1) else { break };
         index = i32::from(i);
         let squad = u32::from(i);
-        let kept = x::ai::f204390(cx, squad).await;
+        let kept = x::ai::squad_runtime_within_structure_bsp(cx, squad).await;
         if !kept {
             crate::slot_mut!(cx.ai, squads, squad).set_o7e(-1);
         } else {
@@ -133,10 +135,10 @@ pub async fn f1c7bb0(cx: &mut AiCx<'_>) {
                     }
                     let a = Handle::from_raw(actor);
                     let next = cx.actor(a).next_in_squad();
-                    if !crate::actors::f1e1500(cx, a).await {
+                    if !crate::actors::actor_switch_bsp(cx, a).await {
                         let squad_word = cx.actor(a).squad();
                         cx.actor_mut(a).set_squad_kept(squad_word);
-                        x::ai::f203ed0(cx, a, 0u32).await;
+                        x::ai::squad_detach_actor(cx, a, 0u32).await;
                         if !enabled(cx) {
                             break 'actors;
                         }
@@ -147,7 +149,7 @@ pub async fn f1c7bb0(cx: &mut AiCx<'_>) {
                         now.set_oa(1);
                         now.set_detached_at(tick);
                         cx.ai.globals.set_o14(actor);
-                        crate::actors::f1e22d0(cx, false, a).await;
+                        crate::actors::actor_flush_position_indices(cx, false, a).await;
                     }
                     actor = next;
                 }
@@ -156,7 +158,7 @@ pub async fn f1c7bb0(cx: &mut AiCx<'_>) {
         let flags = crate::slot!(cx.ai, squads, squad).o2();
         if flags & 0x80 != 0 {
             crate::slot_mut!(cx.ai, squads, squad).set_o28(0);
-            x::ai::f203cc0(cx, squad).await;
+            x::ai::squad_deactivate(cx, squad).await;
         }
     }
     let mut cursor = cx.ai.globals.o14();
@@ -166,10 +168,10 @@ pub async fn f1c7bb0(cx: &mut AiCx<'_>) {
             let actor = cx.actor(a);
             (actor.next_in_squad(), actor.squad_kept())
         };
-        if crate::actors::f1e13f0(cx, a).await && crate::actors::f1e1500(cx, a).await && kept != NONE {
+        if crate::actors::actor_runtime_within_structure_bsp(cx, a).await && crate::actors::actor_switch_bsp(cx, a).await && kept != NONE {
             if crate::slot!(cx.ai, squads, kept).o7e() == bsp {
-                x::ai::f203fb0(cx, a).await;
-                x::ai::f203d70(cx, a, u32::from(kept as u16), 1).await;
+                x::ai::squadless_detach_actor(cx, a).await;
+                x::ai::squad_attach_actor(cx, a, u32::from(kept as u16), 1).await;
             }
         }
         let tick = cx.tick.tick;
@@ -182,15 +184,15 @@ pub async fn f1c7bb0(cx: &mut AiCx<'_>) {
         }
         cursor = next;
     }
-    x::ai::f295e60(cx, i32::from(bsp)).await;
-    x::ai::f210280(cx).await;
-    x::ai::f292f10(cx).await;
+    x::ai::environment_objects_fix_runtime_references(cx, i32::from(bsp)).await;
+    x::ai::ai_refresh_reference_frames(cx).await;
+    x::ai::flocks_initialize_for_new_structure_bsp(cx).await;
 }
 
 /// `1c7e70` (`eax` a player, `edi` the structure bsp word): when the player's unit sits in a seat and its
 /// root object is a biped or a vehicle, every object the root carries (`d0620`, `d0690`) whose actor
 /// was not placed in this bsp (the actor's word `+0x3e`) is given the biped action `0x1e` (`e68c0`).
-pub async fn f1c7e70(cx: &mut AiCx<'_>, player: u32, bsp: i16) {
+pub async fn ai_handle_player_bsp_teleport(cx: &mut AiCx<'_>, player: u32, bsp: i16) {
     let unit = cx.player(player).unit();
     if unit == NONE {
         return;
@@ -198,7 +200,7 @@ pub async fn f1c7e70(cx: &mut AiCx<'_>, player: u32, bsp: i16) {
     if cx.obj(unit).field(foreign::OBJECT_1FC) == -1 {
         return;
     }
-    let root = x::obj::fbaf80(cx, Handle::from_raw(unit)).await;
+    let root = x::obj::object_get_ultimate_parent(cx, Handle::from_raw(unit)).await;
     if root == NONE {
         return;
     }
@@ -214,7 +216,7 @@ pub async fn f1c7e70(cx: &mut AiCx<'_>, player: u32, bsp: i16) {
         let object = walk[4];
         let actor = cx.obj(object).field(foreign::BODY_12C_WORD);
         if actor != NONE && cx.actor(Handle::from_raw(actor)).o3e() != bsp {
-            x::unit::fe68c0(cx, 0x1e, object).await;
+            x::unit::unit_action_submit(cx, 0x1e, object).await;
         }
         if !x::unit::fd0690(cx, &mut walk).await {
             break;
@@ -223,22 +225,22 @@ pub async fn f1c7e70(cx: &mut AiCx<'_>, player: u32, bsp: i16) {
 }
 
 /// `1c7f60`: the flocks' tick (`292f60`) when the AI is enabled.
-pub async fn f1c7f60(cx: &mut AiCx<'_>) {
+pub async fn ai_dispose_from_old_structure_bsp(cx: &mut AiCx<'_>) {
     if enabled(cx) {
-        x::ai::f292f60(cx).await;
+        x::ai::flocks_dispose_from_old_structure_bsp(cx).await;
     }
 }
 
 /// `1c7f80` (a stack word nobody reads): the sight cache's hash (`25dd20`) and compare (`25dd30`) function
 /// words are set.
-pub fn f1c7f80(cx: &mut AiCx, _unused: u32) {
+pub fn ai_initialize_for_saved_game(cx: &mut AiCx, _unused: u32) {
     cx.ai.sight_cache.set_hash(0x25dd20);
     cx.ai.sight_cache.set_compare(0x25dd30);
 }
 
 /// `1c7fe0`: every player slot holds no player, no near object and no timer. Retail empties its block's two
 /// (`mov ecx, 2`); here every slot of the store.
-pub fn f1c7fe0(cx: &mut AiCx) {
+pub fn ai_players_reset(cx: &mut AiCx) {
     for i in 0..cx.ai.player_slot_count() {
         let mut s = cx.ai.player_slot(i);
         s.set_player(NONE);
@@ -250,7 +252,7 @@ pub fn f1c7fe0(cx: &mut AiCx) {
 
 /// `1c8390` (`edi` an object): each player slot whose near object is this one forgets it. Retail looks at
 /// its block's two (`mov ecx, 2`); here every slot of the store.
-pub fn f1c8390(cx: &mut AiCx, object: u32) {
+pub fn ai_player_state_handle_deleted_object(cx: &mut AiCx, object: u32) {
     for i in 0..cx.ai.player_slot_count() {
         let mut s = cx.ai.player_slot(i);
         if s.near_object() == object {
@@ -265,7 +267,7 @@ pub fn f1c8390(cx: &mut AiCx, object: u32) {
 /// `1c8440` (`AI_DAMAGE_MODIFIER`; `ecx` an actor, `edx` a pointer to the damage, stack 0 a pointer to the
 /// damage's record, whose byte `+4` is `flags`): a damage that has bit 3 and an actor whose scale (`+0x7c0`)
 /// is above zero is multiplied by the scale. Whether it was.
-pub fn f1c8440(cx: &mut AiCx, actor: u32, amount: &mut f32, flags: u8) -> bool {
+pub fn ai_adjust_damage(cx: &mut AiCx, actor: u32, amount: &mut f32, flags: u8) -> bool {
     if actor == NONE {
         return false;
     }
@@ -284,21 +286,21 @@ pub fn f1c8440(cx: &mut AiCx, actor: u32, amount: &mut f32, flags: u8) -> bool {
 /// `1c84a0` (`eax` a squad or none, stack 0 a flag): each actor of the squad, or every actor for none, is
 /// let go (`1e2990`, with the flag). The squad's actors are walked from `204d30`'s first and each one's
 /// next is read before the call.
-pub async fn f1c84a0(cx: &mut AiCx<'_>, squad: u32, flag: u32) {
+pub async fn ai_erase(cx: &mut AiCx<'_>, squad: u32, flag: u32) {
     if !enabled(cx) {
         return;
     }
     if squad != NONE {
-        let mut actor = x::ai::f204d30(cx, squad).await;
+        let mut actor = x::ai::squad_actor_iterator_new(cx, squad).await;
         while enabled(cx) && actor != NONE {
             let next = cx.actor(Handle::from_raw(actor)).next_in_squad();
-            x::ai::f1e2990(cx, actor, flag).await;
+            x::ai::actor_erase(cx, actor, flag).await;
             actor = next;
         }
     } else {
         let mut it = ActorIter::new(false);
-        while let Some(h) = f1e46c0(cx, &mut it) {
-            x::ai::f1e2990(cx, h.raw(), flag).await;
+        while let Some(h) = actor_iterator_next(cx, &mut it) {
+            x::ai::actor_erase(cx, h.raw(), flag).await;
         }
     }
 }
@@ -308,7 +310,7 @@ pub async fn f1c84a0(cx: &mut AiCx<'_>, squad: u32, flag: u32) {
 /// actor is freed (`28e200`); an actor's swarm has the actor's weapon upkeep run (`1e2a90`), then its unit
 /// deleted and freed (`b83b0`, `b8460`, with 1) or, with no unit, the actor's other swarm freed. Returns the
 /// count.
-pub async fn f1c8560(cx: &mut AiCx<'_>) -> i32 {
+pub async fn ai_release_inactive_swarms(cx: &mut AiCx<'_>) -> i32 {
     let mut sum: i32 = 0;
     let mut index: i32 = -1;
     loop {
@@ -330,19 +332,19 @@ pub async fn f1c8560(cx: &mut AiCx<'_>) -> i32 {
         }
         sum = sum.wrapping_add(i32::from(objects));
         if actor == NONE {
-            crate::swarms::f28e200(cx, swarm).await;
+            crate::swarms::swarm_delete(cx, swarm).await;
             continue;
         }
         let (other, unit) = {
             let a = cx.actor(Handle::from_raw(actor));
             (a.other(), a.unit())
         };
-        crate::actors::f1e2a90(cx, Handle::from_raw(actor)).await;
+        crate::actors::actor_died(cx, Handle::from_raw(actor)).await;
         if unit != NONE {
-            x::obj::fb83b0(cx, unit, 1).await;
-            x::obj::fb8460(cx, unit, 1).await;
+            x::obj::object_pre_delete_recursive(cx, unit, 1).await;
+            x::obj::object_delete_recursive(cx, unit, 1).await;
         } else if other != NONE {
-            crate::swarms::f28e200(cx, Handle::from_raw(other)).await;
+            crate::swarms::swarm_delete(cx, Handle::from_raw(other)).await;
         }
     }
     sum
@@ -368,7 +370,7 @@ pub struct TidyList {
 
 /// `1c86d0` (stack 0 and 1 two elements): whether `a` sorts after `b`: the element with the greater key is
 /// first, and of equal keys the one with the lesser kind byte is after.
-pub fn f1c86d0(a: &TidyItem, b: &TidyItem) -> bool {
+pub fn compare_releasable_inactive_squads(a: &TidyItem, b: &TidyItem) -> bool {
     if b.key < a.key {
         true
     } else if b.key > a.key {
@@ -382,7 +384,7 @@ pub fn f1c86d0(a: &TidyItem, b: &TidyItem) -> bool {
 /// detached actors (from the globals' `+0x14`, along `next_in_squad`) that are inactive and stamped, then the
 /// squads (by slot) whose flag bit 7 is clear, that hold actors and have a key, up to `limits.tidy_items`
 /// elements; the engine's quicksort (`13da70`, with `1c86d0`) puts them in order.
-pub fn f1c8700(cx: &mut AiCx, limits: &Limits) -> TidyList {
+pub fn ai_find_inactive_squads(cx: &mut AiCx, limits: &Limits) -> TidyList {
     let mut list = TidyList::default();
     let full = |list: &TidyList| list.items.len() >= limits.tidy_items;
     if enabled(cx) {
@@ -416,7 +418,7 @@ pub fn f1c8700(cx: &mut AiCx, limits: &Limits) -> TidyList {
             list.items.push(TidyItem { kind: 0, handle: u32::from(i), key: s.o78() as i32 });
         }
     }
-    x::math::f13da70(&mut list.items, &|a, b| f1c86d0(&a, &b));
+    x::math::qsort_elements(&mut list.items, &|a, b| compare_releasable_inactive_squads(&a, &b));
     list
 }
 
@@ -424,7 +426,7 @@ pub fn f1c8700(cx: &mut AiCx, limits: &Limits) -> TidyList {
 /// one step of the sweep: the element at the cursor is let go (an actor, `1e2990` with 1, and the result 1; a squad,
 /// `1c84a0` with 1, and the result its actor count, read first) and the cursor moves on. Returns the result and
 /// whether the cursor is still below the count.
-pub async fn f1c88c0(cx: &mut AiCx<'_>, list: &mut TidyList) -> (i32, bool) {
+pub async fn ai_release_inactive_squads(cx: &mut AiCx<'_>, list: &mut TidyList) -> (i32, bool) {
     let mut result = 0;
     if (list.cursor as usize) < list.items.len() || (list.cursor < 0 && !list.items.is_empty()) {
         let at = match usize::try_from(list.cursor) {
@@ -434,11 +436,11 @@ pub async fn f1c88c0(cx: &mut AiCx<'_>, list: &mut TidyList) -> (i32, bool) {
         let item = list.items[at];
         if item.kind != 0 {
             result = 1;
-            x::ai::f1e2990(cx, item.handle, 1).await;
+            x::ai::actor_erase(cx, item.handle, 1).await;
         } else {
             let squad = item.handle;
             result = i32::from(crate::slot!(cx.ai, squads, squad).o0a());
-            f1c84a0(cx, squad, 1).await;
+            ai_erase(cx, squad, 1).await;
         }
         list.cursor += 1;
     }
@@ -509,7 +511,7 @@ fn sight_length(x: &fp::X87, a: [f32; 3], b: [f32; 3]) -> fp::St {
 /// `len * (1 - f) < 4`, else 4. The out word is the object in the way when the fourth flag is clear, the code 1 or more and
 /// `len * (1 - f) < 4`.
 #[allow(clippy::too_many_arguments)]
-pub async fn f1c8df0(
+pub async fn ai_test_line_of_sight(
     cx: &mut AiCx<'_>,
     a: [f32; 3],
     b: [f32; 3],
@@ -525,7 +527,7 @@ pub async fn f1c8df0(
     let mut hit = wants_hit.then_some(NONE);
     let mut object = NONE;
     let mut fraction = 0.0f32;
-    if cluster_dx != -1 && cluster_cx != -1 && !x::coll::f11c010(cx, cluster_cx, cluster_dx).await {
+    if cluster_dx != -1 && cluster_cx != -1 && !x::coll::scenario_test_pvs(cx, cluster_cx, cluster_dx).await {
         return sight_tail(4, 0.0, NONE, a, b, flag_4, &mut hit);
     }
     let mut flags = SIGHT_FLAGS + if flag_4 { 0x1000_0000 } else { 0 };
@@ -554,14 +556,14 @@ pub async fn f1c8df0(
             let minus = [b[0] - off[0], b[1] - off[1], b[2] - off[2]];
             if clear {
                 for start in [plus, minus] {
-                    if let Some(h) = x::coll::f16a040(cx, start, a, flags, pass).await {
+                    if let Some(h) = x::coll::collision_test_line(cx, start, a, flags, pass).await {
                         return sight_tail(1, h.fraction, h.object, a, b, flag_4, &mut hit);
                     }
                 }
                 return sight_tail(0, fraction, object, a, b, flag_4, &mut hit);
             }
             for start in [plus, minus] {
-                if x::coll::f16a040(cx, start, a, flags, pass).await.is_none() {
+                if x::coll::collision_test_line(cx, start, a, flags, pass).await.is_none() {
                     return sight_tail(1, fraction, object, a, b, flag_4, &mut hit);
                 }
             }
@@ -571,7 +573,7 @@ pub async fn f1c8df0(
             let minus = [a[0] - off[0], a[1] - off[1], a[2] - off[2]];
             let below = [fp::DOWN[0] * REACH + a[0], fp::DOWN[1] * REACH + a[1], fp::DOWN[2] * REACH + a[2]];
             for start in [plus, minus, below] {
-                if let Some(h) = x::coll::f16a040(cx, start, b, flags, pass).await {
+                if let Some(h) = x::coll::collision_test_line(cx, start, b, flags, pass).await {
                     return sight_tail(1, h.fraction, h.object, a, b, flag_4, &mut hit);
                 }
             }
@@ -605,7 +607,7 @@ pub async fn f1c8df0(
 /// (hostile) set to `noticed`, its `+0x3c` set, and, with neither flag, a notice `0xc4` queued for its object
 /// (`20ba60`); and when `noticed` is set, each reference to the prop that holds a track has the track's score
 /// (`265d30`, for the reference's actor) stored.
-pub async fn f1c9830(cx: &mut AiCx<'_>, first: i16, second: i16, noticed: u8, quiet: bool) {
+pub async fn ai_handle_allegiance_status_changed(cx: &mut AiCx<'_>, first: i16, second: i16, noticed: u8, quiet: bool) {
     if !enabled(cx) {
         return;
     }
@@ -651,7 +653,7 @@ pub async fn f1c9830(cx: &mut AiCx<'_>, first: i16, second: i16, noticed: u8, qu
                 p.set_o3c(1);
             }
             if noticed == 0 && !quiet {
-                x::ai::f20ba60(cx, 0xc4u32, object, NONE, NONE, NONE, None).await;
+                x::ai::ai_dialogue_event(cx, 0xc4u32, object, NONE, NONE, NONE, None).await;
             }
             let mut reference = crate::slot!(cx.ai, props, this).first_ref();
             while reference != NONE {
@@ -667,7 +669,7 @@ pub async fn f1c9830(cx: &mut AiCx<'_>, first: i16, second: i16, noticed: u8, qu
                 if crate::slot!(cx.ai, props, this).o23() == 0 {
                     continue;
                 }
-                let score = x::ai::f265d30(cx, Handle::from_raw(actor), Handle::from_raw(this_ref)).await;
+                let score = x::ai::actor_compute_prop_target_weight(cx, Handle::from_raw(actor), Handle::from_raw(this_ref)).await;
                 crate::slot_mut!(cx.ai, tracks, track).set_o_ac(score);
             }
         }
@@ -676,7 +678,7 @@ pub async fn f1c9830(cx: &mut AiCx<'_>, first: i16, second: i16, noticed: u8, qu
 
 /// `1c9b50` (`ebx` the set, written; stack 0 the number of bits): the set is cleared (`(bits + 31) >> 5` words) and the bit of
 /// each active actor's cluster word (`+0x254`) is set when it is below the number of bits. Always true.
-pub fn f1c9b50(cx: &mut AiCx, bits: i16, set: &mut [u32]) -> bool {
+pub fn ai_get_active_clusters(cx: &mut AiCx, bits: i16, set: &mut [u32]) -> bool {
     let words = match usize::try_from((i32::from(bits) + 0x1f) >> 5) {
         Ok(w) => w,
         Err(_) => panic!("sim-ai: cluster set of {bits} bits (retail clears four gigabytes)"),
@@ -687,7 +689,7 @@ pub fn f1c9b50(cx: &mut AiCx, bits: i16, set: &mut [u32]) -> bool {
     }
     if enabled(cx) {
         let mut it = ActorIter::new(true);
-        while let Some(h) = f1e46c0(cx, &mut it) {
+        while let Some(h) = actor_iterator_next(cx, &mut it) {
             let c = cx.actor(h).o254();
             if c >= 0 && c < bits {
                 set[(c >> 5) as usize] |= 1 << (c & 31);
@@ -700,11 +702,11 @@ pub fn f1c9b50(cx: &mut AiCx, bits: i16, set: &mut [u32]) -> bool {
 /// `1c9c00` (`eax` an object, `edi` another): when the first is a biped or a vehicle (`badc0`, 3), the one that carries
 /// it (a vehicle's carrier, else itself) and the other tell each other's actors of themselves (`1fc210`): the other's
 /// actor learns of the carrier, then the carrier's actor (read after) of the other.
-pub async fn f1c9c00(cx: &mut AiCx<'_>, object: u32, other: u32) {
+pub async fn ai_handle_bump(cx: &mut AiCx<'_>, object: u32, other: u32) {
     if !enabled(cx) || object == NONE {
         return;
     }
-    if !x::obj::fbadc0(cx, Handle::from_raw(object), 3u32).await {
+    if !x::obj::object_try_and_get_and_verify_type(cx, Handle::from_raw(object), 3u32).await {
         return;
     }
     let carrier = match cx.obj(object).field(foreign::VEHICLE_CARRIER) {
@@ -713,36 +715,36 @@ pub async fn f1c9c00(cx: &mut AiCx<'_>, object: u32, other: u32) {
     };
     let other_actor = cx.obj(other).field(foreign::BODY_12C_WORD);
     if other_actor != NONE {
-        x::ai::f1fc210(cx, carrier, other_actor).await;
+        x::ai::actor_handle_bump(cx, carrier, other_actor).await;
     }
     let carrier_actor = cx.obj(carrier).field(foreign::BODY_12C_WORD);
     if carrier_actor != NONE {
-        x::ai::f1fc210(cx, other, carrier_actor).await;
+        x::ai::actor_handle_bump(cx, other, carrier_actor).await;
     }
 }
 
 /// `1c9e10` (`eax` an object): when the AI is enabled and the object has an actor (`+0x12c`), that actor's weapon check (`1e28b0`).
-pub async fn f1c9e10(cx: &mut AiCx<'_>, object: u32) {
+pub async fn ai_handle_stun(cx: &mut AiCx<'_>, object: u32) {
     if !enabled(cx) {
         return;
     }
     let actor = cx.obj(object).field(foreign::BODY_12C_WORD);
     if actor != NONE {
-        x::ai::f1e28b0(cx, actor).await;
+        x::ai::actor_handle_stun(cx, actor).await;
     }
 }
 
 /// `1c9e50` (stack 0 an index, `xmm0` the result): one of the first block element's floats in the globals tag
 /// (`[0x4e034c]`): index 1 to 8 name them (at [`crate::tags::GLOBALS_FLOAT_OFFSETS`]); any other index, or an
 /// empty block, gives 0.0.
-pub fn f1c9e50(cx: &AiCx, index: i16) -> f32 {
+pub fn ai_danger_level(cx: &AiCx, index: i16) -> f32 {
     cx.tags.globals_float(index)
 }
 
 /// `1c9ee0` (stack 0 a float, the result in `st0`, stored by every caller as an `f32`): `1 - (1 - x)^dt`, with `x` held
 /// to 0 to 1 and `dt` the seconds a tick is (`[[0x510c54] + 4]`): the share a per-second fraction takes in one tick.
 /// The power is the CRT's `pow` (`372d48`, [`crate::fx::Fx::pow`]): `fld1; fsub x; fld dt; call; fsubr 1.0`.
-pub fn f1c9ee0(cx: &AiCx, x: f32) -> f32 {
+pub fn ai_chance_this_tick(cx: &AiCx, x: f32) -> f32 {
     // `[0x45dbd8]` is 0.0 and `[0x45dbc0]` is 1.0: `comiss; ja` then `comiss; jbe`, so a NaN passes through.
     let clamped = if 0.0 > x {
         0.0
@@ -803,7 +805,7 @@ fn take_out_of_list(g: &mut AiGlobals, object: u32) {
 /// any other kind of the three has its state thunk run (`211640`, kind 12 only); each then drops its dialogue entries (`210020`).
 /// Kinds 0, 1, 6, 7 and 11 leave the vocalisations (`2103d0`) and the firing sets (`26e370`). Unless it is a kind 5 with bit 1 clear,
 /// every actor lets go of it (`1e17d0`) and the swarm spawners do (`290b90`). Last, the player slots forget it (`1c8390`).
-pub async fn f1c9f30(cx: &mut AiCx<'_>, object: u32) {
+pub async fn ai_handle_deleted_object(cx: &mut AiCx<'_>, object: u32) {
     if !enabled(cx) {
         return;
     }
@@ -815,44 +817,44 @@ pub async fn f1c9f30(cx: &mut AiCx<'_>, object: u32) {
     let mask = 1u32 << (kind & 31);
     let kind = i16::from(kind as i8);
     if mask & 0x1003 != 0 || b2 & 2 != 0 {
-        x::ai::f26ae30(cx, Handle::from_raw(object)).await;
+        x::ai::clump_handle_deleted_object(cx, Handle::from_raw(object)).await;
         if mask & 3 == 0 {
             if kind == 0xc {
-                x::obj::f211640(cx, object).await;
+                x::obj::ai_handle_creature_delete(cx, object).await;
             }
         } else {
             let word = cx.obj(object).field(foreign::OBJECT_130);
             if word != NONE {
-                x::obj::fa7bc0(cx, word, object).await;
+                x::obj::simulation_action_actor_died(cx, word, object).await;
             }
             let actor = cx.obj(object).field(foreign::BODY_12C_WORD);
             if actor != NONE {
-                crate::actors::f1e1a00(cx, Handle::from_raw(actor), 0).await;
+                crate::actors::actor_delete(cx, Handle::from_raw(actor), 0).await;
             }
             if cx.obj(object).field(foreign::OBJECT_AA) == 1 {
                 let passenger = cx.obj(object).field(foreign::VEHICLE_3A0);
                 if passenger != NONE {
-                    x::ai::f201a50(cx, passenger, object).await;
+                    x::ai::squad_remove_vehicle(cx, passenger, object).await;
                 }
             }
             let_go_of(&mut cx.ai.tracks, object);
             take_out_of_list(&mut cx.ai.globals, object);
-            x::ai::f205320(cx, object).await;
+            x::ai::squads_handle_deleted_unit(cx, object).await;
         }
-        x::ai::f210020(cx, object).await;
+        x::ai::ai_dialogue_queue_handle_object_deleted(cx, object).await;
     }
     if mask & 0x8c3 != 0 {
-        x::ai::f2103d0(cx, object).await;
-        crate::firing_positions::sets::f26e370(cx, object);
+        x::ai::ai_reference_frame_handle_deleted_object(cx, object).await;
+        crate::firing_positions::sets::dynamic_firing_set_handle_deleted_object(cx, object);
     }
     if !(kind == 5 && cx.obj(object).field(foreign::OBJECT_B2) & 2 == 0) {
         let mut it = ActorIter::new(false);
-        while let Some(h) = f1e46c0(cx, &mut it) {
-            x::ai::f1e17d0(cx, h.raw(), object).await;
+        while let Some(h) = actor_iterator_next(cx, &mut it) {
+            x::ai::actor_handle_deleted_object(cx, h.raw(), object).await;
         }
-        x::ai::f290b90(cx, object).await;
+        x::ai::swarm_spawners_handle_deleted_object(cx, object).await;
     }
-    f1c8390(cx, object);
+    ai_player_state_handle_deleted_object(cx, object);
 }
 
 #[cfg(test)]
@@ -964,9 +966,9 @@ mod tests {
     #[test]
     fn the_sight_cache_is_disposed_and_its_words_set() {
         let (_, _, f) = with_cx(on, None, |cx| {
-            f1c7f80(cx, 0);
+            ai_initialize_for_saved_game(cx, 0);
             assert_eq!((cx.ai.sight_cache.hash(), cx.ai.sight_cache.compare()), (0x25dd20, 0x25dd30));
-            f1c79c0(cx);
+            ai_dispose(cx);
         });
         assert_eq!(f.ai.sight_cache.hash(), 0);
     }
@@ -974,15 +976,15 @@ mod tests {
     #[test]
     fn the_player_slots_empty_and_forget_an_object() {
         let (_, _, f) = with_cx(on, None, |cx| {
-            f1c7fe0(cx);
+            ai_players_reset(cx);
             let mut s = cx.ai.player_slot(0);
             assert_eq!((s.player(), s.near_object(), s.near_timer()), (NONE, NONE, 0));
             s.set_near_object(0x1234);
             s.set_near_timer(9);
             cx.ai.set_player_slot(0, &s);
-            f1c8390(cx, 0x4321);
+            ai_player_state_handle_deleted_object(cx, 0x4321);
             assert_eq!(cx.ai.player_slot(0).near_object(), 0x1234);
-            f1c8390(cx, 0x1234);
+            ai_player_state_handle_deleted_object(cx, 0x1234);
             let s = cx.ai.player_slot(0);
             assert_eq!((s.near_object(), s.near_word(), s.near_timer()), (NONE, -1, 0));
         });
@@ -1001,11 +1003,11 @@ mod tests {
             |cx| {
                 let h = cx.ai.actors.handle_at(0).expect("live").raw();
                 let mut x = 8.0f32;
-                let a = f1c8440(cx, NONE, &mut x, 8);
-                let b = f1c8440(cx, h, &mut x, 0);
-                let c = f1c8440(cx, h, &mut x, 8);
+                let a = ai_adjust_damage(cx, NONE, &mut x, 8);
+                let b = ai_adjust_damage(cx, h, &mut x, 0);
+                let c = ai_adjust_damage(cx, h, &mut x, 8);
                 cx.actor_mut(Handle::from_raw(h)).set_o7c0(0.0);
-                let d = f1c8440(cx, h, &mut x, 8);
+                let d = ai_adjust_damage(cx, h, &mut x, 8);
                 (a, b, c, d, x)
             },
         );
@@ -1016,9 +1018,9 @@ mod tests {
     fn the_order_puts_the_greater_key_first_and_the_lesser_kind_after() {
         let a = TidyItem { kind: 0, handle: 0, key: 5 };
         let b = TidyItem { kind: 1, handle: 0, key: 9 };
-        assert!(f1c86d0(&b, &a) && !f1c86d0(&a, &b));
+        assert!(compare_releasable_inactive_squads(&b, &a) && !compare_releasable_inactive_squads(&a, &b));
         let c = TidyItem { kind: 1, handle: 0, key: 5 };
-        assert!(f1c86d0(&a, &c) && !f1c86d0(&c, &a));
+        assert!(compare_releasable_inactive_squads(&a, &c) && !compare_releasable_inactive_squads(&c, &a));
     }
 
     #[test]
@@ -1042,7 +1044,7 @@ mod tests {
                 f.ai.squads.get_mut(skipped).unwrap().set_o0a(0);
             },
             None,
-            |cx| (f1c8700(cx, &Limits::RETAIL), f1c8700(cx, &Limits { tidy_items: 2, ..Limits::RETAIL })),
+            |cx| (ai_find_inactive_squads(cx, &Limits::RETAIL), ai_find_inactive_squads(cx, &Limits { tidy_items: 2, ..Limits::RETAIL })),
         );
         let (full, short) = list;
         let keys: Vec<(u8, i32)> = full.items.iter().map(|i| (i.kind, i.key)).collect();
@@ -1061,9 +1063,9 @@ mod tests {
                     cursor: 0,
                     items: vec![TidyItem { kind: 1, handle: 0x10000, key: 3 }, TidyItem { kind: 1, handle: 0x10001, key: 2 }],
                 };
-                let a = drive(f1c88c0(cx, &mut list));
-                let b = drive(f1c88c0(cx, &mut list));
-                let c = drive(f1c88c0(cx, &mut list));
+                let a = drive(ai_release_inactive_squads(cx, &mut list));
+                let b = drive(ai_release_inactive_squads(cx, &mut list));
+                let c = drive(ai_release_inactive_squads(cx, &mut list));
                 (a, b, c, list.cursor)
             },
         );
@@ -1086,7 +1088,7 @@ mod tests {
             None,
             |cx| {
                 let mut set = [u32::MAX; 3];
-                let r = f1c9b50(cx, 64, &mut set);
+                let r = ai_get_active_clusters(cx, 64, &mut set);
                 (set, r)
             },
         );
@@ -1100,11 +1102,11 @@ mod tests {
             |f| f.ai.globals.set_enabled(0),
             None,
             |cx| {
-                drive(f1c7bb0(cx));
-                drive(f1c7f60(cx));
-                drive(f1c84a0(cx, NONE, 1));
-                drive(f1c9e10(cx, 0));
-                drive(f1c9f30(cx, 0));
+                drive(ai_initialize_for_new_structure_bsp(cx));
+                drive(ai_dispose_from_old_structure_bsp(cx));
+                drive(ai_erase(cx, NONE, 1));
+                drive(ai_handle_stun(cx, 0));
+                drive(ai_handle_deleted_object(cx, 0));
             },
         );
         assert!(calls.is_empty());
@@ -1118,7 +1120,7 @@ mod tests {
                 f.ai.globals.set_o14(NONE);
             },
             None,
-            |cx| drive(f1c7bb0(cx)),
+            |cx| drive(ai_initialize_for_new_structure_bsp(cx)),
         );
         assert_eq!(calls, vec![0x295e60, 0x2960e0, 0x292f10]);
     }
@@ -1126,9 +1128,9 @@ mod tests {
     #[test]
     fn the_globals_floats_come_by_index() {
         let tags = AiTags::default().with_globals_floats(Some([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]));
-        let (v, _, _) = with_cx(on, Some(tags), |cx| [f1c9e50(cx, 0), f1c9e50(cx, 1), f1c9e50(cx, 8), f1c9e50(cx, 9)]);
+        let (v, _, _) = with_cx(on, Some(tags), |cx| [ai_danger_level(cx, 0), ai_danger_level(cx, 1), ai_danger_level(cx, 8), ai_danger_level(cx, 9)]);
         assert_eq!(v, [0.0, 1.0, 8.0, 0.0]);
-        let (v, _, _) = with_cx(on, None, |cx| f1c9e50(cx, 3));
+        let (v, _, _) = with_cx(on, None, |cx| ai_danger_level(cx, 3));
         assert_eq!(v, 0.0);
     }
 
@@ -1170,7 +1172,7 @@ mod tests {
         let (s, calls, _) = with_cx(
             on,
             None,
-            |cx| drive(f1c8df0(cx, [0.0; 3], [1.0, 0.0, 0.0], NONE, (0, 1), 0, false, false, false, true)),
+            |cx| drive(ai_test_line_of_sight(cx, [0.0; 3], [1.0, 0.0, 0.0], NONE, (0, 1), 0, false, false, false, true)),
         );
         // The recorder answers 0 to `11c010`: the pair is not in the matrix.
         assert_eq!(calls, vec![0x11c010]);
@@ -1180,7 +1182,7 @@ mod tests {
 
     #[test]
     fn a_swarm_sweep_with_no_swarms_counts_nothing() {
-        let (n, calls, _) = with_cx(on, None, |cx| drive(f1c8560(cx)));
+        let (n, calls, _) = with_cx(on, None, |cx| drive(ai_release_inactive_swarms(cx)));
         assert_eq!(n, 0);
         assert!(calls.is_empty());
     }

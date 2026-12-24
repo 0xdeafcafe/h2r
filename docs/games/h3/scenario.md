@@ -161,7 +161,7 @@ The roles of the `0x34` numbers are named from the order of the same parameters 
 
 A Halo 3 `crea` becomes a Halo 2 `crea` the way a scenery's chain does (`hlmt`, `mode`, `coll`, graph: [objects.md](objects.md)), its header object type 12, and `flocks::apply_creature` writes its body: flags and physics flags (the same bits in both games, `0x4c` and `0x33` on every retail flyer), team, motion sensor blip, turning, autoaim width, heights, radius, mass, the 12 ground and 11 flying numbers (same order, `+0x10c` and `+0x13c`), destroy-after-death time, and the living and dead global material by name with the index from the global materials. A spherical creature gets the sphere shapes every retail flyer holds (6 of 6): two living of the radius, three dead of 1, 1.35 and 1.7 times it, in the shape's `0x80` bytes with the runtime pointers zero.
 
-The runtime runs flocks: `sim-ai` steps each flock of the scenario (`flocks::f293b30`, spawn rate at `+0x1c`, most objects at `+0x32`) and the guest functions behind it make and steer the boids.
+The runtime runs flocks: `sim-ai` steps each flock of the scenario (`flocks::flock_update`, spawn rate at `+0x1c`, most objects at `+0x32`) and the guest functions behind it make and steer the boids.
 
 Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`):
 
@@ -175,7 +175,7 @@ Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`
 
 `scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks.
 
-Whether the converted flocks fly in a Halo 2 build is not checked here; the flock step (`sim-ai` `flocks::f293b30`) spawns only when the flock's BSP is the loaded one, its definition has a spawn rate and a most-objects count, and a spawn timer and room allow it, and `flock_start`/`flock_stop` (script builtins) toggle the record's running byte. Halo 3's flags for a flock not initially created, perched, one creature per source and scared by AI are not mapped, so every flock is created. The jmad `z_position` loss is the skeleton node's Halo 3 pose helper and does not stop a bird from moving.
+Whether the converted flocks fly in a Halo 2 build is not checked here; the flock step (`sim-ai` `flocks::flock_update`) spawns only when the flock's BSP is the loaded one, its definition has a spawn rate and a most-objects count, and a spawn timer and room allow it, and `flock_start`/`flock_stop` (script builtins) toggle the record's running byte. Halo 3's flags for a flock not initially created, perched, one creature per source and scared by AI are not mapped, so every flock is created. The jmad `z_position` loss is the skeleton node's Halo 3 pose helper and does not stop a bird from moving.
 
 ### Unmapped entries
 

@@ -1,9 +1,9 @@
 # The path state and the sector-graph search
 
 Status: Built. A search past retail's limits is proven by unit tests only; the game keeps retail's.
-Code: `crates/engine/sim-ai/src/path/state.rs` (the storage, `f272700`), `crates/engine/sim-ai/src/path/build2.rs`
-(`f2715a0`, `f271630`, `f270750`), `crates/engine/sim-ai/src/path/build.rs` (`f270640`),
-`crates/engine/sim-ai/src/path/head.rs` (`f270930`, `f270d90`). Tests: `crates/engine/sim-ai/src/path/state_tests.rs`,
+Code: `crates/engine/sim-ai/src/path/state.rs` (the storage, `path_node_from_hash_table`), `crates/engine/sim-ai/src/path/build2.rs`
+(`path_state_find`, `path_state_traverse`, `path_state_estimated_distance`), `crates/engine/sim-ai/src/path/build.rs` (`path_state_approach_point`),
+`crates/engine/sim-ai/src/path/head.rs` (`path_state_build_path`, `build_raw_path`). Tests: `crates/engine/sim-ai/src/path/state_tests.rs`,
 `crates/engine/sim-ai/tests/differential/path/build2.rs`.
 Switch: none. The bounds are `Limits::path_records` and `Limits::path_cost` (`crates/engine/sim-ai/src/limits.rs`).
 
@@ -59,16 +59,16 @@ the lifted code that still reaches each:
 
 | Guest | Point | Port | Lifted callers |
 |---|---|---|---|
-| `2715a0` | `AI_PATH_SEARCH` | `build2::f2715a0` | `1adff0`, `1b3fd0`, `1b99d0`, `1c0b80`, `1c2130`, `1f8a70` |
-| `271630` | `AI_PATH_SEARCH_LOOP` | `build2::f271630` | none (`2715a0` only) |
-| `270750` | `AI_PATH_RECORD_COST` | `build2::f270750` | `1b3fd0`, `1b99d0`, `1c0b80` |
-| `270640` | `AI_PATH_RECORD_WALK` | `build::f270640` | `1adff0` |
-| `272700` | `AI_PATH_RECORD_AT` | `state::f272700` | `1c19b0` (from `1c2130` through `1c1d50` and `1c1e70`), a test of membership only |
+| `2715a0` | `AI_PATH_SEARCH` | `build2::path_state_find` | `1adff0`, `1b3fd0`, `1b99d0`, `1c0b80`, `1c2130`, `1f8a70` |
+| `271630` | `AI_PATH_SEARCH_LOOP` | `build2::path_state_traverse` | none (`2715a0` only) |
+| `270750` | `AI_PATH_RECORD_COST` | `build2::path_state_estimated_distance` | `1b3fd0`, `1b99d0`, `1c0b80` |
+| `270640` | `AI_PATH_RECORD_WALK` | `build::path_state_approach_point` | `1adff0` |
+| `272700` | `AI_PATH_RECORD_AT` | `state::path_node_from_hash_table` | `1c19b0` (from `1c2130` through `1c1d50` and `1c1e70`), a test of membership only |
 | `271fd0` | `AI_PATH_OPEN_PUSH` | `state::push` | none (`2713f0` only) |
 | `271ef0` | `AI_PATH_OPEN_SIFT_DOWN` | `state::sift_down` | none (`271630` only) |
 
 `270930` (`AI_PATH_REQUEST`, [ai-port-plan.md](ai-port-plan.md)) reads the state through `path::state` too. The Rust
-callers are `props::second::f2601f0` and `f260670`. `2713f0` and `271e50` have no entry: their
+callers are `props::second::actor_nearby_firing_positions` and `actor_select_firing_position_internal`. `2713f0` and `271e50` have no entry: their
 only callers are ports.
 
 Lifted code that still reads the state, and what it reads:

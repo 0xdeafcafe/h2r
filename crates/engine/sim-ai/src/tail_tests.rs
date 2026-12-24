@@ -177,7 +177,7 @@ fn f32_at(e: &[u8; 0x18], at: usize) -> f32 {
 }
 
 fn noise(w: &mut World, object: Handle, x: f32, kind: i16, weight: i16) {
-    with_cx!(*w, cx, top_tail::f1ca690(&mut cx, object.raw(), [x, 0.0, 0.0], kind, weight).await)
+    with_cx!(*w, cx, top_tail::ai_handle_spatial_effect(&mut cx, object.raw(), [x, 0.0, 0.0], kind, weight).await)
 }
 
 #[test]
@@ -276,17 +276,17 @@ fn no_noise_with_the_ai_off_or_no_weight() {
 fn a_value_notice_is_stored_and_tells_the_object_once_a_second() {
     let mut w = World::new();
     let o = w.object(0);
-    with_cx!(w, cx, top_tail::f1ca130(&mut cx, o.raw(), 5, 1).await);
+    with_cx!(w, cx, top_tail::ai_handle_unit_effect(&mut cx, o.raw(), 5, 1).await);
     assert_eq!((w.i16_at(o, 0x13a), w.u32_at(o, 0x144)), (5, 100));
     assert_eq!(w.words(0)[0], 5 | (1 << 16));
-    with_cx!(w, cx, top_tail::f1ca130(&mut cx, o.raw(), 5, 1).await);
+    with_cx!(w, cx, top_tail::ai_handle_unit_effect(&mut cx, o.raw(), 5, 1).await);
     assert_eq!(w.probe.calls.len(), 1, "the same value inside the second is held");
     w.tick = 131;
-    with_cx!(w, cx, top_tail::f1ca130(&mut cx, o.raw(), 5, 1).await);
+    with_cx!(w, cx, top_tail::ai_handle_unit_effect(&mut cx, o.raw(), 5, 1).await);
     assert_eq!(w.probe.calls.len(), 2);
-    with_cx!(w, cx, top_tail::f1ca130(&mut cx, o.raw(), 9, 1).await);
+    with_cx!(w, cx, top_tail::ai_handle_unit_effect(&mut cx, o.raw(), 9, 1).await);
     assert_eq!(w.probe.calls.len(), 3, "a higher value is told at once");
-    with_cx!(w, cx, top_tail::f1ca130(&mut cx, o.raw(), 12, 0).await);
+    with_cx!(w, cx, top_tail::ai_handle_unit_effect(&mut cx, o.raw(), 12, 0).await);
     assert_eq!(w.probe.calls.len(), 3, "no weight, no notice");
 }
 
@@ -298,7 +298,7 @@ fn a_vehicle_tells_its_biped_children() {
     let other = w.object(6);
     w.set_u32(v, 0x10, other.raw());
     w.set_u32(other, 0xc, c.raw());
-    with_cx!(w, cx, top_tail::f1ca130(&mut cx, v.raw(), 5, 1).await);
+    with_cx!(w, cx, top_tail::ai_handle_unit_effect(&mut cx, v.raw(), 5, 1).await);
     assert_eq!(w.probe.calls.len(), 1);
     assert_eq!(w.probe.calls[0].1.stack[1], c.raw());
 }
@@ -307,16 +307,16 @@ fn a_vehicle_tells_its_biped_children() {
 fn the_scratch_pool_lays_out_hands_out_and_tears_down() {
     let mut w = World::new();
     w.probe.write_mem(0x510c44, &0x1000u32.to_le_bytes());
-    let a = with_cx!(w, cx, top_tail::f1caae0(&mut cx).await);
-    let b = with_cx!(w, cx, top_tail::f1caae0(&mut cx).await);
-    let c = with_cx!(w, cx, top_tail::f1caae0(&mut cx).await);
+    let a = with_cx!(w, cx, top_tail::ai_scratch_allocate(&mut cx).await);
+    let b = with_cx!(w, cx, top_tail::ai_scratch_allocate(&mut cx).await);
+    let c = with_cx!(w, cx, top_tail::ai_scratch_allocate(&mut cx).await);
     assert_eq!((a, b, c), (0x1000, 0x1000 + 0x22974, 0));
     assert_eq!(w.probe.mem.get(&0x510c48), Some(&1));
-    with_cx!(w, cx, top_tail::f1cab80(&mut cx, a).await);
+    with_cx!(w, cx, top_tail::ai_scratch_free(&mut cx, a).await);
     assert!(w.ai.scratch.ready);
-    assert_eq!(with_cx!(w, cx, top_tail::f1caae0(&mut cx).await), a);
-    with_cx!(w, cx, top_tail::f1cab80(&mut cx, a).await);
-    with_cx!(w, cx, top_tail::f1cab80(&mut cx, b).await);
+    assert_eq!(with_cx!(w, cx, top_tail::ai_scratch_allocate(&mut cx).await), a);
+    with_cx!(w, cx, top_tail::ai_scratch_free(&mut cx, a).await);
+    with_cx!(w, cx, top_tail::ai_scratch_free(&mut cx, b).await);
     assert!(!w.ai.scratch.ready);
     assert_eq!(w.probe.mem.get(&0x510c48), Some(&0));
 }
@@ -329,7 +329,7 @@ fn an_object_without_a_parent_is_noticed_at_its_own_position() {
     for (i, v) in [1.0f32, 2.0, 3.0].iter().enumerate() {
         w.set_u32(o, 0x30 + 4 * i, v.to_bits());
     }
-    let p = with_cx!(w, cx, top_tail::f1caa40(&mut cx, o.raw()).await);
+    let p = with_cx!(w, cx, top_tail::ai_get_center_of_mass(&mut cx, o.raw()).await);
     assert_eq!(p, [1.0, 2.0, 3.0]);
     assert!(w.probe.calls.is_empty());
 }
@@ -337,13 +337,13 @@ fn an_object_without_a_parent_is_noticed_at_its_own_position() {
 #[test]
 fn a_notice_forwards_only_with_the_ai_on() {
     let mut w = World::new();
-    with_cx!(w, cx, top_tail::f1ca260(&mut cx, 1, 2, 3, 4).await);
+    with_cx!(w, cx, top_tail::ai_handle_weapon_trade(&mut cx, 1, 2, 3, 4).await);
     let (addr, args) = w.probe.calls[0].clone();
     assert_eq!(addr, 0x1e18f0);
     assert_eq!((args.regs[1], args.regs[2], args.stack[0], args.stack[1]), (2, 3, 1, 4));
     w.ai.globals.set_enabled(0);
-    with_cx!(w, cx, top_tail::f1ca260(&mut cx, 1, 2, 3, 4).await);
-    with_cx!(w, cx, top_tail::f1ca9f0(&mut cx, 1, 2).await);
+    with_cx!(w, cx, top_tail::ai_handle_weapon_trade(&mut cx, 1, 2, 3, 4).await);
+    with_cx!(w, cx, top_tail::ai_handle_projectile_impact(&mut cx, 1, 2).await);
     assert_eq!(w.probe.calls.len(), 1);
 }
 
@@ -353,18 +353,18 @@ fn the_character_block_a_style_picks() {
     w.character(CHAR, NONE, 0x84, 3);
     let a = w.actor(CHAR);
     // No style: the first element.
-    let e = with_cx!(w, cx, actor_tail::f1e4c70(&mut cx, a)).expect("a block");
+    let e = with_cx!(w, cx, actor_tail::character_definition_evasion_multi_properties_get(&mut cx, a)).expect("a block");
     assert_eq!((e.len(), e[0], e[0x13]), (0x14, 1, 1));
     // The style's byte 3: element 2.
     w.style(a, [3, 0, 0, 0, 0, 0, 0, 0]);
-    let e = with_cx!(w, cx, actor_tail::f1e4c70(&mut cx, a)).expect("a block");
+    let e = with_cx!(w, cx, actor_tail::character_definition_evasion_multi_properties_get(&mut cx, a)).expect("a block");
     assert_eq!(e[0], 3);
     // A zero byte falls back to the word `+0x24` (zero here); a pick past the count is the first element.
     w.style(a, [9, 0, 0, 0, 0, 0, 0, 0]);
-    let e = with_cx!(w, cx, actor_tail::f1e4c70(&mut cx, a)).expect("a block");
+    let e = with_cx!(w, cx, actor_tail::character_definition_evasion_multi_properties_get(&mut cx, a)).expect("a block");
     assert_eq!(e[0], 1);
     // Another style byte picks another block: this character has none at `+0x8c`.
-    assert_eq!(with_cx!(w, cx, actor_tail::f1e4d10(&mut cx, a)), None);
+    assert_eq!(with_cx!(w, cx, actor_tail::character_definition_cover_multi_properties_get(&mut cx, a)), None);
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn a_pick_below_the_block_stops_by_name() {
     w.character(CHAR, NONE, 0x84, 3);
     let a = w.actor(CHAR);
     w.style(a, [0x80, 0, 0, 0, 0, 0, 0, 0]);
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_cx!(w, cx, actor_tail::f1e4c70(&mut cx, a))));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_cx!(w, cx, actor_tail::character_definition_evasion_multi_properties_get(&mut cx, a))));
     assert!(r.is_err());
 }
 
@@ -381,11 +381,11 @@ fn a_pick_below_the_block_stops_by_name() {
 fn a_character_of_none_has_no_block() {
     let mut w = World::new();
     let a = w.actor(NONE);
-    assert_eq!(with_cx!(w, cx, actor_tail::f1e4c70(&mut cx, a)), None);
-    assert_eq!(with_cx!(w, cx, actor_tail::f1e5160(&mut cx, NONE)), None);
-    assert_eq!(with_cx!(w, cx, actor_tail::f1e51a0(&mut cx, a)), None);
-    assert_eq!(with_cx!(w, cx, actor_tail::f1e5300(&mut cx, a, 1)), None);
-    assert_eq!(with_cx!(w, cx, actor_tail::f1e5450(&mut cx, a, 1)), None);
+    assert_eq!(with_cx!(w, cx, actor_tail::character_definition_evasion_multi_properties_get(&mut cx, a)), None);
+    assert_eq!(with_cx!(w, cx, actor_tail::character_definition_look_properties_get(&mut cx, NONE)), None);
+    assert_eq!(with_cx!(w, cx, actor_tail::actor_perception_properties_get(&mut cx, a)), None);
+    assert_eq!(with_cx!(w, cx, actor_tail::character_firing_pattern_properties_get(&mut cx, a, 1)), None);
+    assert_eq!(with_cx!(w, cx, actor_tail::character_vehicle_properties_get(&mut cx, a, 1)), None);
 }
 
 #[test]
@@ -393,7 +393,7 @@ fn a_block_is_found_up_the_parent_chain() {
     let mut w = World::new();
     w.character(CHAR, PARENT, 0x54, 0);
     w.character(PARENT, NONE, 0x54, 2);
-    let e = with_cx!(w, cx, actor_tail::f1e5160(&mut cx, CHAR)).expect("the parent's block");
+    let e = with_cx!(w, cx, actor_tail::character_definition_look_properties_get(&mut cx, CHAR)).expect("the parent's block");
     assert_eq!((e.len(), e[0]), (0x50, 1));
 }
 
@@ -402,7 +402,7 @@ fn the_mode_block_is_picked_by_the_actors_state() {
     let mut w = World::new();
     w.character(CHAR, NONE, 0x4c, 4);
     let a = w.actor(CHAR);
-    let pick = |w: &mut World| with_cx!(*w, cx, actor_tail::f1e51a0(&mut cx, a)).expect("a block")[0];
+    let pick = |w: &mut World| with_cx!(*w, cx, actor_tail::actor_perception_properties_get(&mut cx, a)).expect("a block")[0];
     // Level 0 or 1 with more than three elements: element 3 (byte 4).
     assert_eq!(pick(&mut w), 4);
     w.ai.actors.get_mut(a).unwrap().set_level2(1);
@@ -423,9 +423,9 @@ fn a_keyed_block_hands_a_miss_on_to_the_parent() {
     w.character(CHAR, PARENT, 0xd4, 0);
     // Parent elements: bytes all 1 (key 0x01010101) and all 2 (key 0x02020202).
     let a = w.actor(CHAR);
-    let e = with_cx!(w, cx, actor_tail::f1e5300(&mut cx, a, 0x0202_0202)).expect("the second element");
+    let e = with_cx!(w, cx, actor_tail::character_firing_pattern_properties_get(&mut cx, a, 0x0202_0202)).expect("the second element");
     assert_eq!((e.len(), e[0]), (0x10, 2));
-    assert_eq!(with_cx!(w, cx, actor_tail::f1e5300(&mut cx, a, 7)), None);
+    assert_eq!(with_cx!(w, cx, actor_tail::character_firing_pattern_properties_get(&mut cx, a, 7)), None);
 }
 
 fn link(old: u8, object: u32) -> [u32; actor_tail::LINK_WORDS] {
@@ -521,7 +521,7 @@ fn a_kind_past_the_team_table_reads_the_guest_memory_after_it() {
     w.ai.actors.get_mut(b).expect("live").set_o4(18);
     w.probe.write_mem(0x471088 + 18 * 4, &0x5000u32.to_le_bytes());
     w.probe.write_mem(0x5006, &5i16.to_le_bytes());
-    with_cx!(w, cx, crate::perception::f25bf10(&mut cx, a, NONE, b).await);
+    with_cx!(w, cx, crate::perception::actor_stimulus_prop_just_killed(&mut cx, a, NONE, b).await);
     assert_eq!(w.ai.actors.get(b).unwrap().bytes[0x1c4], 0x3e);
 }
 
@@ -530,7 +530,7 @@ fn the_location_plane_test_gets_its_point_in_edi() {
     use crate::entry::{Reg, Slot};
     let mut w = World::new();
     let place = crate::x::coll::Location { leaf: 1, cluster: 2, bsp: 0 };
-    with_cx!(w, cx, crate::x::coll::f11c120(&mut cx, place, [1.0, 2.0, 3.0], 0).await);
+    with_cx!(w, cx, crate::x::coll::scenario_location_underwater(&mut cx, place, [1.0, 2.0, 3.0], 0).await);
     let mem = &w.probe.calls[0].1.mem;
     let point = mem.iter().flatten().find(|m| m.at == Slot::Reg(Reg::Edi)).expect("edi points at the point");
     assert_eq!(point.words, vec![1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]);
@@ -547,7 +547,7 @@ fn perception_reads_the_range_from_the_tags_and_moves_no_store_for_the_cluster_l
     let mut eye = [0u32; 14];
     eye[10] = 3;
     let target = crate::x::coll::Location { leaf: 7, cluster: 4, bsp: 0 };
-    let r = with_cx!(w, cx, crate::perception::f263ed0(&mut cx, a, [1000.0, 0.0, 0.0], &eye, target, 2, 0).await);
+    let r = with_cx!(w, cx, crate::perception::actor_audibility_at_point(&mut cx, a, [1000.0, 0.0, 0.0], &eye, target, 2, 0).await);
     assert_eq!(r, 0, "a point far past the range is not noticed");
     let addrs: Vec<u32> = w.probe.calls.iter().map(|(addr, _)| *addr).collect();
     assert!(!addrs.contains(&0x1e51a0), "the range is the port's, no guest call: {addrs:x?}");

@@ -9,7 +9,7 @@
 //! as it follows the player's own. The player's own unit is kept, unowned,
 //! where it stands, and `unit.release` gives it back the same way. A unit
 //! with an actor keeps it. The normal actor control pass skips player-owned
-//! units (sim_ai::actors::unit_control) and resumes on release.
+//! units (sim_ai::actors::actor_unit_control) and resumes on release.
 //!
 //! **Name.** A unit is named by its scenario object name, as a cutscene's
 //! script names its actors: the name's index in the scenario's object

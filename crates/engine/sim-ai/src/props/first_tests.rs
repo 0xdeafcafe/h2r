@@ -123,7 +123,7 @@ fn a_distance_costs_a_twentieth_a_metre() {
     let dead = ELEMS + STRIDE;
     m.put_f(dead + 0x28, 10.0);
     m.put_f(dead + 0x54, 1.0);
-    m.run(|cx| f25ed60(cx, 0, CTX, 2, ELEMS));
+    m.run(|cx| pre_evaluator_postsearch(cx, 0, CTX, 2, ELEMS));
     near(m.f(e + 0x54), 5.0);
     near(m.f(dead + 0x54), 1.0);
 }
@@ -133,9 +133,9 @@ fn no_count_scores_nothing() {
     let mut m = Mem::new();
     let e = live(&mut m, 0, 1.0);
     m.put_f(e + 0x28, 10.0);
-    m.run(|cx| f25ed60(cx, 0, CTX, 0, ELEMS));
+    m.run(|cx| pre_evaluator_postsearch(cx, 0, CTX, 0, ELEMS));
     near(m.f(e + 0x54), 1.0);
-    m.run(|cx| f25ed60(cx, 0, CTX, -3, ELEMS));
+    m.run(|cx| pre_evaluator_postsearch(cx, 0, CTX, -3, ELEMS));
     near(m.f(e + 0x54), 1.0);
 }
 
@@ -145,7 +145,7 @@ fn the_reach_adds_what_the_distance_leaves() {
     m.put_f(CTX + 0x18, 10.0);
     let e = live(&mut m, 0, 0.0);
     m.put_f(e + 0x18, 4.0);
-    m.run(|cx| f25ec90(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_guard(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 4.8);
 }
 
@@ -159,16 +159,16 @@ fn a_handle_that_differs_is_rejected_and_dropped() {
     m.put(e, 0x2000);
     m.put_8(0x2010, 3);
     m.put_8(CTX + 0x690, 4);
-    m.run(|cx| f25ec90(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_guard(cx, 0, CTX, 1, ELEMS));
     assert_eq!((m.b(e + 0x4d), m.b(e + 0x4c)), (1, 0));
     m.put_8(e + 0x4c, 1);
     m.put_8(e + 0x4d, 0);
     m.put_8(0x2010, 4);
-    m.run(|cx| f25ec90(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_guard(cx, 0, CTX, 1, ELEMS));
     assert_eq!((m.b(e + 0x4d), m.b(e + 0x4c)), (0, 1));
     m.put_8(CTX + 0x14, 1);
     m.put_8(0x2010, 9);
-    m.run(|cx| f25ec90(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_guard(cx, 0, CTX, 1, ELEMS));
     assert_eq!((m.b(e + 0x4d), m.b(e + 0x4c)), (1, 1));
 }
 
@@ -180,16 +180,16 @@ fn a_low_bound_over_a_distance_skips_the_candidate() {
     let e = live(&mut m, 0, 0.0);
     m.put_f(e + 0x28, 40.0);
     m.put_f(e + 0x2c, 40.0);
-    m.run(|cx| f25e780(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_uncover(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 10.0);
     let skipped = live(&mut m, 1, 0.0);
     m.put_f(skipped + 0x28, 2.0);
     m.put_f(skipped + 0x2c, 40.0);
-    m.run(|cx| f25e780(cx, 0, CTX, 2, ELEMS));
+    m.run(|cx| pre_evaluator_uncover(cx, 0, CTX, 2, ELEMS));
     near(m.f(skipped + 0x54), 0.0);
     m.put_f(e + 0x54, 0.0);
     m.put(CTX + 0x688, 0);
-    m.run(|cx| f25e780(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_uncover(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 20.0);
 }
 
@@ -199,12 +199,12 @@ fn the_dot_scales_the_score() {
     let e = live(&mut m, 0, 2.0);
     m.put_f(e + 0x34, -0.5);
     m.put_f(CTX + 0x66c, 1.0);
-    m.run(|cx| f25eb00(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_hint_plane(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 2.0);
     m.put_8(CTX + 0x618, 1);
     m.put_8(CTX + 0x54, 1);
     m.put_8(CTX + 0x668, 1);
-    m.run(|cx| f25eb00(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_hint_plane(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 1.0);
 }
 
@@ -215,10 +215,10 @@ fn reaches_grade_the_distance() {
     m.put_f(CTX + 0x18, 20.0);
     let e = live(&mut m, 0, 0.0);
     m.put_f(e + 0x18, 1.0);
-    m.run(|cx| f25eb70(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_panic(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 0.0);
     m.put_f(e + 0x18, 7.5);
-    m.run(|cx| f25eb70(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_panic(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 4.0);
 }
 
@@ -229,12 +229,12 @@ fn under_a_half_the_reach_rejects() {
     m.put_f(CTX + 0x61c, 10.0);
     let e = live(&mut m, 0, 0.0);
     m.put_f(e + 0x2c, 1.0);
-    m.run(|cx| f25edd0(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_hide(cx, 0, CTX, 1, ELEMS));
     assert_eq!((m.b(e + 0x4d), m.b(e + 0x4c)), (1, 0));
     m.put_8(e + 0x4c, 1);
     m.put_8(e + 0x4d, 0);
     m.put_f(e + 0x2c, 8.0);
-    m.run(|cx| f25edd0(cx, 0, CTX, 1, ELEMS));
+    m.run(|cx| pre_evaluator_hide(cx, 0, CTX, 1, ELEMS));
     near(m.f(e + 0x54), 8.0);
     assert_eq!((m.b(e + 0x4d), m.b(e + 0x4c)), (0, 1));
 }
@@ -243,9 +243,9 @@ fn under_a_half_the_reach_rejects() {
 fn a_context_that_asks_for_nothing_leaves_the_candidates() {
     let mut m = Mem::new();
     let e = live(&mut m, 0, 3.0);
-    m.run(|cx| drive(f25e430(cx, 0, CTX, 1, ELEMS)));
+    m.run(|cx| drive(pre_evaluator_cornering(cx, 0, CTX, 1, ELEMS)));
     near(m.f(e + 0x54), 3.0);
     m.put_8(CTX + 0x5b, 1);
-    m.run(|cx| drive(f25f290(cx, 0, CTX, 1, ELEMS)));
+    m.run(|cx| drive(pre_evaluator_combatmove(cx, 0, CTX, 1, ELEMS)));
     near(m.f(e + 0x54), 3.0);
 }

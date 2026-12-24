@@ -135,7 +135,7 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
         0x1a94b0 => {
             let target = cx.actor(actor).o338();
             let tracked = target != NONE
-                && crate::perception::f25d700(cx, target)
+                && crate::perception::prop_view_get(cx, target)
                     .is_some_and(|t| rd16(l2::track_block(l2::track(cx.ai, t)), 0) as i16 >= 6);
             let a = cx.actor_mut(actor);
             if tracked {
@@ -208,7 +208,7 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
             let a = cx.actor(actor);
             if a.o504() == 2 {
                 let key = rd32(&a.bytes, 0x418);
-                crate::props::third::f262800(cx, actor, 0, key);
+                crate::props::third::actor_discard_firing_position(cx, actor, 0, key);
             }
         }
         0x1bcc50 => {

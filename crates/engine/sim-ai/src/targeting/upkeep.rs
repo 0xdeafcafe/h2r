@@ -9,7 +9,7 @@ use crate::l2::{self, NONE, rd_vec, rd8, rd32};
 use crate::{clumps, perception, props, x};
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[(0x267c50, "targeting::upkeep::f267c50")];
+pub const PORTS: &[Port] = &[(0x267c50, "targeting::upkeep::actor_emotion_update")];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
@@ -51,7 +51,7 @@ const ANGLE: f32 = f32::from_bits(0x3f5d_b3d7);
 ///
 /// Open question: `eax`'s high word in the mode 2 call of `15e020` is the tick block's pointer when the threat rises
 /// and the sign of the tick rate (0) otherwise; both are 0 here.
-pub async fn f267c50(cx: &mut AiCx<'_>, actor: Handle) {
+pub async fn actor_emotion_update(cx: &mut AiCx<'_>, actor: Handle) {
     let alert = cx.actor(actor).o328();
     cx.actor_mut(actor).set_o3d4(0.0);
     if cx.tags.has_globals_floats() {
@@ -133,7 +133,7 @@ pub async fn f267c50(cx: &mut AiCx<'_>, actor: Handle) {
 async fn stands_down(cx: &mut AiCx<'_>, actor: Handle, team: i16) -> bool {
     let stop = match cx.engine_mode() {
         1 => !(0..16).contains(&team) || !x::game::fbfe60(cx, i32::from(team) * 16 + 1),
-        2 => x::game::f15e020(cx, u32::from(team as u16), 1u32).await,
+        2 => x::game::game_engine_team_is_enemy(cx, u32::from(team as u16), 1u32).await,
         _ => team != 1,
     };
     if stop {
@@ -144,7 +144,7 @@ async fn stands_down(cx: &mut AiCx<'_>, actor: Handle, team: i16) -> bool {
         return true;
     }
     for behaviour in [0x38, 0x10, 0x11] {
-        if crate::behaviour::table::f1a6fe0(cx, actor, behaviour) != 0xffff {
+        if crate::behaviour::table::actor_executing_layer(cx, actor, behaviour) != 0xffff {
             return true;
         }
     }
@@ -167,7 +167,7 @@ fn clear(cx: &mut AiCx, actor: Handle) {
 /// is a named gap, and the look that uses the point is not made (`None`).
 fn held_point(cx: &mut AiCx, actor: Handle) -> Option<[f32; 3]> {
     let reference = cx.actor(actor).o338();
-    match perception::f25d700(cx, reference) {
+    match perception::prop_view_get(cx, reference) {
         Some(t) => Some(rd_vec(l2::track_block(l2::track(cx.ai, t)), 0x2c)),
         None => {
             crate::gap!((), "the target's track is gone for a state above 6", 0x267f24u32);
@@ -180,12 +180,12 @@ fn held_point(cx: &mut AiCx, actor: Handle) -> Option<[f32; 3]> {
 async fn look(cx: &mut AiCx<'_>, actor: Handle) {
     // The bytes `[esp+0x10]` to `[esp+0x13]`: a noticed prop in the line, a look asked, a look made, a state past 6.
     let (mut made, mut asked) = (false, false);
-    let past = x::ai::f2684f0(cx, actor) > 6;
+    let past = x::ai::target_get_prop_class(cx, actor) > 6;
     let held_point = if past { held_point(cx, actor) } else { None };
     if cx.actor(actor).level2() > 5 {
         let mut chain = clumps::queries::Chain::default();
-        clumps::queries::f26be00(cx, actor.raw(), &mut chain);
-        while let Some(reference) = clumps::queries::f26be30(cx, &mut chain) {
+        clumps::queries::actor_prop_ref_iterator_new(cx, actor.raw(), &mut chain);
+        while let Some(reference) = clumps::queries::actor_prop_ref_iterator_next(cx, &mut chain) {
             let (prop, object) = {
                 let r = l2::prop_ref(cx.ai, reference);
                 (r.prop(), r.object())
@@ -201,7 +201,7 @@ async fn look(cx: &mut AiCx<'_>, actor: Handle) {
             }
             let point = rd_vec(&block, 4);
             let eye = cx.actor(actor).o238();
-            let (placed, place) = x::ai::f267840(cx, reference, actor).await;
+            let (placed, place) = x::ai::actor_perception_friend_prop_is_attacking(cx, reference, actor).await;
             if placed {
                 let (code, out) = x::ai::f267a80_out(cx, eye, point, place, Some([0.0; 3])).await;
                 let code = code as u16 as i16;
@@ -218,7 +218,7 @@ async fn look(cx: &mut AiCx<'_>, actor: Handle) {
                     let player = l2::body_u32(cx, object, 0x13c);
                     match player {
                         NONE => false,
-                        _ => match crate::notices::f1c8180(cx, player) {
+                        _ => match crate::notices::ai_player_state_get(cx, player) {
                             Some(i) => {
                                 let at = cx.ai.player_slot(i).o0c();
                                 (cx.tick.tick.wrapping_sub(at) as i32) < l2::ticks(cx, NOTICED)
@@ -260,8 +260,8 @@ async fn look(cx: &mut AiCx<'_>, actor: Handle) {
     if made {
         // The actor's position key `+0x418`, inside the key table `o402` covers.
         let key = rd32(&cx.actor(actor).bytes, 0x418);
-        props::third::f262800(cx, actor, 1, key);
-        x::ai::f1f86a0(cx, actor).await;
+        props::third::actor_discard_firing_position(cx, actor, 1, key);
+        x::ai::actor_path_clear(cx, actor).await;
         let ticks = l2::ticks(cx, 1.0) as u16;
         cx.actor_mut(actor).set_o3e2(ticks);
     } else {

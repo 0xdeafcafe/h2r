@@ -13,13 +13,13 @@ use crate::records::UnitControl;
 /// so a seam on it declares `Rng` in `writes`. The callee's stack 0 is not read in the first
 /// ninety instructions, so it is passed as 0; the mapping of the five arguments is as the
 /// lane's call site has them.
-pub async fn f114b60(cx: &mut AiCx<'_>, a: impl Word, code: impl Word, unit: Handle, d: impl Word, e: impl Word) {
+pub async fn unit_scream(cx: &mut AiCx<'_>, a: impl Word, code: impl Word, unit: Handle, d: impl Word, e: impl Word) {
     let stack = [0, code.word(), unit.raw(), d.word(), e.word()];
     call(cx, 0x114b60, &[(Reg::Eax, a.word())], &stack).await;
 }
 
 /// `10e9f0` (`eax` a unit, `xmm0` a float, stack 0 a float, `esi` a count): starts the unit's damage pulse.
-pub async fn f10e9f0(cx: &mut AiCx<'_>, unit: u32, level: f32, scale: f32, count: u32) {
+pub async fn unit_set_emotional_state(cx: &mut AiCx<'_>, unit: u32, level: f32, scale: f32, count: u32) {
     let mut args = crate::entry::Args::none();
     args.regs[Reg::Eax as usize] = unit;
     args.regs[Reg::Esi as usize] = count;
@@ -38,7 +38,7 @@ pub async fn f118e80(cx: &mut AiCx<'_>, unit: Handle) -> [f32; 3] {
 
 /// `c6de0` (`eax` a unit, `ecx` a pointer to the `0x7c`-byte control packet): applies the packet
 /// to the unit (`UnitPart`'s `control_flags` to `control_aim_assist`).
-pub async fn fc6de0(cx: &mut AiCx<'_>, unit: Handle, packet: &UnitControl) {
+pub async fn unit_control(cx: &mut AiCx<'_>, unit: Handle, packet: &UnitControl) {
     let words: [u32; 31] = std::array::from_fn(|i| {
         u32::from_le_bytes([packet.bytes[i * 4], packet.bytes[i * 4 + 1], packet.bytes[i * 4 + 2], packet.bytes[i * 4 + 3]])
     });
@@ -50,7 +50,7 @@ pub async fn fc6de0(cx: &mut AiCx<'_>, unit: Handle, packet: &UnitControl) {
 /// callee clears the `0x7c` bytes, then sets the animation mode `0x6000086`, `-1` in the words
 /// at `+6`, `+0xa`, `+0xc` and the bytes at `+8`, `+9`, `-1` in the words at `+0x58`, `+0x5c`,
 /// `+0x60`, and the forward vector `[[0x4687a8]]` at `+0x28`, `+0x34` and `+0x40`.
-pub fn fc6ef0(_cx: &mut AiCx) -> UnitControl {
+pub fn unit_control_clear(_cx: &mut AiCx) -> UnitControl {
     let mut p = UnitControl::default();
     p.bytes[0..4].copy_from_slice(&0x0600_0086u32.to_le_bytes());
     p.bytes[6..8].copy_from_slice(&(-1i16).to_le_bytes());
@@ -69,24 +69,24 @@ pub fn fc6ef0(_cx: &mut AiCx) -> UnitControl {
 
 /// `cbd50` (`eax` a unit, `cx` a weapon slot): the weapon handle the slot holds, none (all ones)
 /// for a slot of -1.
-pub async fn fcbd50(cx: &mut AiCx<'_>, unit: Handle, slot: i16) -> u32 {
+pub async fn unit_inventory_get_weapon(cx: &mut AiCx<'_>, unit: Handle, slot: i16) -> u32 {
     call(cx, 0xcbd50, &[(Reg::Eax, unit.raw()), (Reg::Ecx, slot.word())], &[]).await.eax
 }
 
 /// `cbf60` (stack 0 a unit, stack 1 a flag): lets the unit go, or takes it up, for the control
 /// hand-off.
-pub async fn fcbf60(cx: &mut AiCx<'_>, unit: Handle, flag: impl Word) {
+pub async fn unit_set_actively_controlled(cx: &mut AiCx<'_>, unit: Handle, flag: impl Word) {
     call(cx, 0xcbf60, &[], &[unit.raw(), flag.word()]).await;
 }
 
 /// `c6f80` (`eax` a unit, stack 0 and 1 two words): sets the unit's two timer words at `+0x1ec`
 /// and `+0x1f0`.
-pub async fn fc6f80(cx: &mut AiCx<'_>, unit: Handle, first: impl Word, second: impl Word) {
+pub async fn unit_persistent_control(cx: &mut AiCx<'_>, unit: Handle, first: impl Word, second: impl Word) {
     call(cx, 0xc6f80, &[(Reg::Eax, unit.raw())], &[first.word(), second.word()]).await;
 }
 
 /// `110ab0` (stack 0 a unit, `ret 4`): whether the unit is in a state the AI skips (`al`).
-pub async fn f110ab0(cx: &mut AiCx<'_>, unit: u32) -> bool {
+pub async fn unit_animation_prevents_impulse(cx: &mut AiCx<'_>, unit: u32) -> bool {
     call(cx, 0x110ab0, &[], &[unit]).await.eax as u8 != 0
 }
 
@@ -103,7 +103,7 @@ pub async fn fe6900(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 8]) -> bool 
 /// held in the body's word `+0x33e` (sign extended, plus `0x9c`), none (all ones) when the element's
 /// first word is none or its word `+6` is `0xffff`. A negative offset is a named gap (retail reads
 /// before the body): it answers none.
-pub fn f10f8f0(cx: &mut AiCx, object: u32) -> u32 {
+pub fn unit_animation_get_action_name(cx: &mut AiCx, object: u32) -> u32 {
     let base = i32::from(crate::l2::body_u16(cx, object, 0x33e) as i16) + 0x9c;
     let Ok(at) = u32::try_from(base) else {
         return logging::gap!(u32::MAX, "sim-ai gap: 10f8f0 reads before the object body: offset {base:#x} (0x10f8f0)");
@@ -119,35 +119,35 @@ pub fn f10f8f0(cx: &mut AiCx, object: u32) -> u32 {
 
 /// `118e10` (`eax` a unit, `esi` a pointer to three floats, written): the unit's eye position: the
 /// marker `b8d30` finds, else the object's own `+0x30`.
-pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
+pub async fn creature_get_head_position(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
     call_mem(cx, 0x118e10, &[(Reg::Eax, unit)], &[], &mut mem).await;
     mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
 /// `e68c0` (`ecx` a command code, stack 0 a unit): runs the unit command of that code with no operands.
-pub async fn fe68c0(cx: &mut AiCx<'_>, code: u32, unit: u32) {
+pub async fn unit_action_submit(cx: &mut AiCx<'_>, code: u32, unit: u32) {
     call(cx, 0xe68c0, &[(Reg::Ecx, code)], &[unit]).await;
 }
 
 /// `ccff0` (stack 0 a unit): drops the unit's weapons before it is armed.
-pub async fn fccff0(cx: &mut AiCx<'_>, unit: u32) {
+pub async fn unit_delete_all_weapons(cx: &mut AiCx<'_>, unit: u32) {
     call(cx, 0xccff0, &[], &[unit]).await;
 }
 
 /// `cd0c0` (stack 0 a unit, stack 1 a weapon, stack 2 a mode): puts the weapon in the unit's hands as the mode says; whether
 /// it was taken (`al`).
-pub async fn fcd0c0(cx: &mut AiCx<'_>, unit: u32, weapon: u32, mode: u32) -> bool {
+pub async fn unit_add_weapon_to_inventory(cx: &mut AiCx<'_>, unit: u32, weapon: u32, mode: u32) -> bool {
     call(cx, 0xcd0c0, &[], &[unit, weapon, mode]).await.eax as u8 != 0
 }
 
 /// `cccd0` (`eax` a unit, `edx` a grenade key, stack 0 a count): gives the unit grenades of the key.
-pub async fn fcccd0(cx: &mut AiCx<'_>, unit: u32, key: i16, count: i32) {
+pub async fn unit_add_grenade_type_to_inventory(cx: &mut AiCx<'_>, unit: u32, key: i16, count: i32) {
     call(cx, 0xcccd0, &[(Reg::Eax, unit), (Reg::Edx, key.word())], &[count as u32]).await;
 }
 
 /// `d5c90` (`ecx` a unit, `edi` a pointer to a float, `ebx` a pointer to a float): sets the unit's two perception ranges.
-pub async fn fd5c90(cx: &mut AiCx<'_>, unit: u32, first: f32, second: f32) {
+pub async fn object_initialize_vitality(cx: &mut AiCx<'_>, unit: u32, first: f32, second: f32) {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edi), &[first])), Some(Mem::floats(Slot::Reg(Reg::Ebx), &[second]))];
     call_mem(cx, 0xd5c90, &[(Reg::Ecx, unit)], &[], &mut mem).await;
 }
@@ -155,7 +155,7 @@ pub async fn fd5c90(cx: &mut AiCx<'_>, unit: u32, first: f32, second: f32) {
 /// `e5280` (`ebx` an object): the weapon object the unit holds for its seat walk, all ones for none: its child when
 /// that is a unit-kind object (the bits of `+0xaa` under 3) whose `+0x24c` is the object (`cbd80`), else the
 /// object's own held weapon (the byte `+0x212` indexing `+0x218`).
-pub async fn fe5280(cx: &mut AiCx<'_>, object: u32) -> u32 {
+pub async fn biped_get_current_weapon(cx: &mut AiCx<'_>, object: u32) -> u32 {
     call(cx, 0xe5280, &[(Reg::Ebx, object)], &[]).await.eax
 }
 
@@ -184,14 +184,14 @@ pub async fn fd0690(cx: &mut AiCx<'_>, walk: &mut SeatWalk) -> bool {
 
 /// `10f5f0` (`eax` an object): the dword at `+0x7c` of the object's animation state (the block at the body offset the
 /// word `+0x12a` holds), none (all ones) when that block's dword `+0x68`, dword `+0` or word `+6` is none.
-pub async fn f10f5f0(cx: &mut AiCx<'_>, object: u32) -> u32 {
+pub async fn unit_animation_get_state(cx: &mut AiCx<'_>, object: u32) -> u32 {
     call(cx, 0x10f5f0, &[(Reg::Eax, object)], &[]).await.eax
 }
 
 /// `10f690` (`eax` an object, `edi` a pointer to a float written; the float in `xmm0`): two times of the same animation
 /// state: the one written (a length, 0 when the state has no animation) and the one returned (the state's float `+0x1c`
 /// scaled, 0 when it has none). The AI takes their difference as the time left.
-pub async fn f10f690(cx: &mut AiCx<'_>, object: u32) -> (f32, f32) {
+pub async fn unit_animation_get_animation_time(cx: &mut AiCx<'_>, object: u32) -> (f32, f32) {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edi), &[0.0]))];
     let ret = call_mem(cx, 0x10f690, &[(Reg::Eax, object)], &[], &mut mem).await;
     (mem[0].as_ref().expect("the block comes back").to_floats::<1>()[0], ret.float)

@@ -25,7 +25,7 @@ use crate::sim_ai_host::GuestHost;
 
 /// The entries the AI row, a lifted allocation or a guest-side feature keeps: not hooked. `1c79e0`
 /// stays the guest's because the Firefight feature hooks inside it (`0x1c79e9`,
-/// `guest_layout::points::ai_gates`); its port is `sim_ai::lifecycle::f1c79e0`.
+/// `guest_layout::points::ai_gates`); its port is `sim_ai::lifecycle::ai_initialize_for_new_map`.
 const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.

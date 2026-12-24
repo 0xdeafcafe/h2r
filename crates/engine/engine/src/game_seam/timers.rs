@@ -182,7 +182,7 @@ mod tests {
         assert!(!bit(&before.timers.pairs_b, PLAYER * 16 + HUMAN), "no allegiance before the script");
         // What `2742f0` -> `1df6c0` leaves in the guest's table.
         let mut state = timers::State::default();
-        let _ = sim_ai::pair_timers::f1df6c0(&mut state, 1, &sim_ai::limits::Limits::RETAIL, PLAYER, HUMAN, 0, 0, -1, u16::MAX);
+        let _ = sim_ai::pair_timers::game_allegiance_create(&mut state, 1, &sim_ai::limits::Limits::RETAIL, PLAYER, HUMAN, 0, 0, -1, u16::MAX);
         scatter(&mut g, &state).unwrap();
         let view = crate::game_seam::ai_view(&g).unwrap();
         assert_eq!(view.inputs.engine.map(|e| e.mode), Some(1));

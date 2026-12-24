@@ -1,7 +1,7 @@
 //! Task-specific squad areas (docs/games/h1-runtime/ai-control.md, "Task-specific squad areas"): the rules
 //! that pick an actor's area list from a scenario order's optional per-task lists, written once for both
 //! paths that walk an actor's areas: the native walk (`props::third`: `261ec0`'s walk and `262590`) and the
-//! guest hooks for guest callers (`crates/extensions/game/src/order_areas.rs`, through
+//! guest hooks for guest callers (`crates/extensions/game-core/src/order_areas.rs`, through
 //! `sim_bridge::sim_ai_host::order_areas`). The descriptor's format is `tags::order_areas`
 //! (`sim_tags::order_areas`).
 //!

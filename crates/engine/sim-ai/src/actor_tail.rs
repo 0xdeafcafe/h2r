@@ -22,22 +22,22 @@ use crate::x;
 const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module. `1e53fe` is the walk inside `1e53e0`
-/// (`actors::f1e53e0`), reached only by a jump from it.
+/// (`actors::character_grenade_properties_get`), reached only by a jump from it.
 pub const PORTS: &[Port] = &[
-    (0x1e4c70, "actor_tail::f1e4c70"),
-    (0x1e4d10, "actor_tail::f1e4d10"),
-    (0x1e4db0, "actor_tail::f1e4db0"),
-    (0x1e4e50, "actor_tail::f1e4e50"),
-    (0x1e4ef0, "actor_tail::f1e4ef0"),
-    (0x1e4f90, "actor_tail::f1e4f90"),
-    (0x1e5030, "actor_tail::f1e5030"),
-    (0x1e50c0, "actor_tail::f1e50c0"),
-    (0x1e5160, "actor_tail::f1e5160"),
-    (0x1e51a0, "actor_tail::f1e51a0"),
-    (0x1e5240, "actor_tail::f1e5240"),
-    (0x1e5300, "actor_tail::f1e5300"),
-    (0x1e5380, "actor_tail::f1e5380"),
-    (0x1e5450, "actor_tail::f1e5450"),
+    (0x1e4c70, "actor_tail::character_definition_evasion_multi_properties_get"),
+    (0x1e4d10, "actor_tail::character_definition_cover_multi_properties_get"),
+    (0x1e4db0, "actor_tail::character_definition_search_multi_properties_get"),
+    (0x1e4e50, "actor_tail::character_definition_presearch_multi_properties_get"),
+    (0x1e4ef0, "actor_tail::character_definition_retreat_multi_properties_get"),
+    (0x1e4f90, "actor_tail::character_definition_charge_multi_properties_get"),
+    (0x1e5030, "actor_tail::character_definition_ready_multi_properties_get"),
+    (0x1e50c0, "actor_tail::character_definition_idle_multi_properties_get"),
+    (0x1e5160, "actor_tail::character_definition_look_properties_get"),
+    (0x1e51a0, "actor_tail::actor_perception_properties_get"),
+    (0x1e5240, "actor_tail::actor_weapon_properties_get"),
+    (0x1e5300, "actor_tail::character_firing_pattern_properties_get"),
+    (0x1e5380, "actor_tail::actor_grenade_properties_get"),
+    (0x1e5450, "actor_tail::character_vehicle_properties_get"),
     (0x1e54d0, "actor_tail::f1e54d0"),
 ];
 
@@ -141,48 +141,48 @@ fn by_style(cx: &mut AiCx, actor: Handle, off: u32, pick: usize, addr: u32) -> O
 
 /// `1e4c70` (`ebx` an actor): the element of the character's block at `+0x84` (stride `0x14`) the style's byte
 /// `+0x29` picks.
-pub fn f1e4c70(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_evasion_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0x84, 0, 0x1e4c70)
 }
 
 /// `1e4d10` (`ebx` an actor): the block at `+0x8c` (stride `0x40`), the style's byte `+0x2a`.
-pub fn f1e4d10(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_cover_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0x8c, 1, 0x1e4d10)
 }
 
 /// `1e4db0` (`ebx` an actor): the block at `+0x9c` (stride `0x14`), the style's byte `+0x2b`.
-pub fn f1e4db0(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_search_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0x9c, 2, 0x1e4db0)
 }
 
 /// `1e4e50` (`ebx` an actor): the block at `+0xa4` (stride `0x24`), the style's byte `+0x2c`.
-pub fn f1e4e50(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_presearch_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0xa4, 3, 0x1e4e50)
 }
 
 /// `1e4ef0` (`ebx` an actor): the block at `+0x94` (stride `0x4c`), the style's byte `+0x2d`.
-pub fn f1e4ef0(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_retreat_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0x94, 4, 0x1e4ef0)
 }
 
 /// `1e4f90` (`ebx` an actor): the block at `+0x7c` (stride `0x40`), the style's byte `+0x2e`.
-pub fn f1e4f90(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_charge_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0x7c, 5, 0x1e4f90)
 }
 
 /// `1e5030` (`ebx` an actor): the block at `+0x6c` (stride 8), the style's byte `+0x2f`.
-pub fn f1e5030(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_ready_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0x6c, 6, 0x1e5030)
 }
 
 /// `1e50c0` (`ebx` an actor): the block at `+0xac` (stride `0xc`), the style's byte `+0x30`.
-pub fn f1e50c0(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn character_definition_idle_multi_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     by_style(cx, actor, 0xac, 7, 0x1e50c0)
 }
 
 /// `1e5160` (`ecx` a character): the first element of the block at `+0x54` (stride `0x50`) of the nearest tag that has
 /// one, none for a character of none.
-pub fn f1e5160(cx: &mut AiCx, character: u32) -> Option<Vec<u8>> {
+pub fn character_definition_look_properties_get(cx: &mut AiCx, character: u32) -> Option<Vec<u8>> {
     if character == NONE {
         return None;
     }
@@ -193,7 +193,7 @@ pub fn f1e5160(cx: &mut AiCx, character: u32) -> Option<Vec<u8>> {
 /// the actor's state: element 1 for a block of more than one and the actor's `+0x26c` set, else element 2 for more
 /// than two and its `+0x86` at 4 or more, else element 3 for more than three and its `+0x86` at 1 or less, else
 /// element 0.
-pub fn f1e51a0(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
+pub fn actor_perception_properties_get(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
     let (character, o26c, level) = {
         let a = cx.actor(actor);
         (a.character(), a.o26c(), a.level2())
@@ -221,13 +221,13 @@ pub fn f1e51a0(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
 
 /// `1e5240` (`esi` an actor): the actor's character's weapon element (`1e5280`) for the weapon it holds (`1e1f20`),
 /// none when it holds none.
-pub fn f1e5240(cx: &mut AiCx, actor: Handle) -> Option<CharWeapon> {
+pub fn actor_weapon_properties_get(cx: &mut AiCx, actor: Handle) -> Option<CharWeapon> {
     let weapon = crate::actors::held_weapon_of_actor(cx, actor);
     if weapon == NONE {
         return None;
     }
     let definition = cx.obj(weapon).field(foreign::OBJECT_DEFINITION);
-    crate::actors::f1e5280(cx, actor, definition)
+    crate::actors::character_weapon_properties_get(cx, actor, definition)
 }
 
 /// The element of the nearest tag in the chain at `off` whose word at `+4` is `key`: a tag whose block has no
@@ -248,7 +248,7 @@ fn keyed(cx: &AiCx, character: u32, off: u32, key: u32, addr: u32) -> Option<Vec
 
 /// `1e5300` (`ecx` an actor, stack 0 a key, `ret 4`): the element of the character's block at `+0xd4` (stride `0x10`)
 /// whose word at `+4` is the key, from the nearest tag in the chain that has one.
-pub fn f1e5300(cx: &mut AiCx, actor: Handle, key: u32) -> Option<Vec<u8>> {
+pub fn character_firing_pattern_properties_get(cx: &mut AiCx, actor: Handle, key: u32) -> Option<Vec<u8>> {
     let character = cx.actor(actor).character();
     if character == NONE {
         return None;
@@ -258,7 +258,7 @@ pub fn f1e5300(cx: &mut AiCx, actor: Handle, key: u32) -> Option<Vec<u8>> {
 
 /// `1e5380` (`ecx` an actor): the grenade element (`1e53e0`) of the actor's character keyed by its unit's signed
 /// byte `+0x23c`; none for an actor with no unit or a key of -1.
-pub fn f1e5380(cx: &mut AiCx, actor: Handle) -> Option<CharBlock3c> {
+pub fn actor_grenade_properties_get(cx: &mut AiCx, actor: Handle) -> Option<CharBlock3c> {
     let (unit, character) = {
         let a = cx.actor(actor);
         (a.unit(), a.character())
@@ -270,12 +270,12 @@ pub fn f1e5380(cx: &mut AiCx, actor: Handle) -> Option<CharBlock3c> {
     if key == -1 {
         return None;
     }
-    crate::actors::f1e53e0(cx, character, key)
+    crate::actors::character_grenade_properties_get(cx, character, key)
 }
 
 /// `1e5450` (`ecx` an actor, stack 0 a key, `ret 4`): the element of the character's block at `+0xe4` (stride `0xb4`)
 /// whose word at `+4` is the key, from the nearest tag in the chain that has one.
-pub fn f1e5450(cx: &mut AiCx, actor: Handle, key: u32) -> Option<Vec<u8>> {
+pub fn character_vehicle_properties_get(cx: &mut AiCx, actor: Handle, key: u32) -> Option<Vec<u8>> {
     let character = cx.actor(actor).character();
     if character == NONE {
         return None;
@@ -324,7 +324,7 @@ pub async fn f1e54d0(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], new: u8) {
         return;
     }
     if matches!(old, 3..=5) || matches!(new, 3..=5) {
-        x::ai::f1c3770(cx, link[1], false).await;
+        x::ai::havok_object_rebuild(cx, link[1], false).await;
     }
 }
 
@@ -342,7 +342,7 @@ async fn init_link(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], kind: u8, fi
         }
         3 => x::ai::f1ec570(cx, &mut link[4..]).await,
         4 | 5 => {
-            let at = x::obj::fb9dd0(cx, object).await;
+            let at = x::obj::object_get_origin(cx, object).await;
             x::ai::f1fc2f0(cx, &mut link[4..], at, five).await;
         }
         6 => x::ai::f1eb640(cx, &mut link[4..]).await,

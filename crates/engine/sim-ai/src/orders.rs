@@ -8,7 +8,7 @@ use crate::entry::{Entry, Port};
 const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[(0x272a00, "orders::f272a00")];
+pub const PORTS: &[Port] = &[(0x272a00, "orders::actor_get_style")];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
@@ -17,7 +17,7 @@ pub const ENTRIES: &[Entry] = &[];
 /// when it has none. The actor's command script wins when it names a style (`+0x86` set, the tag
 /// slot at `+0x88`); otherwise the style of the squad's scenario entry (`2729b0`: the palette index
 /// at `+0x20` of the entry at the squad's `+0x2a`).
-pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
+pub fn actor_get_style(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
     style_of(cx, actor).map(|s| (s.byte_32, s.word_24))
 }
 

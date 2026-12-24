@@ -21,19 +21,19 @@ use crate::{perception, x};
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x26c120, "firing_positions::eval::f26c120"),
-    (0x26c240, "firing_positions::eval::f26c240"),
-    (0x26c2d0, "firing_positions::eval::f26c2d0"),
-    (0x26c380, "firing_positions::eval::f26c380"),
-    (0x26c4e0, "firing_positions::eval::f26c4e0"),
-    (0x26cbe0, "firing_positions::eval::f26cbe0"),
-    (0x26d0e0, "firing_positions::eval::f26d0e0"),
+    (0x26c120, "firing_positions::eval::actor_pathfinding_available"),
+    (0x26c240, "firing_positions::eval::prop_find_pathfinding_location_internal"),
+    (0x26c2d0, "firing_positions::eval::prop_find_pathfinding_location"),
+    (0x26c380, "firing_positions::eval::pathfinding_test_ray2d_helper"),
+    (0x26c4e0, "firing_positions::eval::pathfinding_test_line_segment2d"),
+    (0x26cbe0, "firing_positions::eval::pill2d_verify_collision_helper"),
+    (0x26d0e0, "firing_positions::eval::sector_index_from_point"),
     (0x26d100, "firing_positions::eval::f26d100"),
-    (0x26d290, "firing_positions::eval::f26d290"),
-    (0x26d370, "firing_positions::eval::f26d370"),
-    (0x26d3f0, "firing_positions::eval::f26d3f0"),
-    (0x26d500, "firing_positions::eval::f26d500"),
-    (0x26d570, "firing_positions::eval::f26d570"),
+    (0x26d290, "firing_positions::eval::sector_index_from_point_and_sector"),
+    (0x26d370, "firing_positions::eval::vector_plane_intersection"),
+    (0x26d3f0, "firing_positions::eval::dynamic_firing_set_new_internal"),
+    (0x26d500, "firing_positions::eval::dynamic_firing_set_new_cover_markers"),
+    (0x26d570, "firing_positions::eval::dynamic_firing_set_new_automatic"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -47,7 +47,7 @@ const UP: [f32; 3] = fp::UP;
 /// `26c120` (`eax` an actor): whether the actor can report a notice (`al`). One that is not driving
 /// (byte `+0x229` clear) and holds no object (`+0x26c` none) with a unit (`+0x18`) is asked at `26be60`
 /// when the unit is a biped (header kind 0); every other actor can.
-pub async fn f26c120(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+pub async fn actor_pathfinding_available(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     let (flag, held, unit) = {
         let b = &cx.actor(actor).bytes;
         (rd8(b, 0x229), rd32(b, 0x26c), rd32(b, 0x18))
@@ -58,18 +58,18 @@ pub async fn f26c120(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     if cx.obj(unit).kind != 0 {
         return true;
     }
-    x::ai::f26be60(cx, unit).await
+    x::ai::biped_pathfinding_available(cx, unit).await
 }
 
 /// `26c240` (`eax` an observation block of `0x6a` bytes, `ecx` an object): the block's firing-position
 /// fields. With an actor behind the object (`1e3480`) the actor takes its place (`26c180`) and the block's
 /// word `+0x44` and point `+0x48` are the actor's `+0x28c` and `+0x27c`. Without, the place of the block's
 /// object (`+0x3c`, else the given one) is made into them (`26bfa0`).
-pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
+pub async fn prop_find_pathfinding_location_internal(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
     let owner = x::ai::f1e3480(cx, object).await;
     if owner != NONE {
         let actor = Handle::from_raw(owner);
-        x::ai::f26c180(cx, actor).await;
+        x::ai::actor_find_pathfinding_location(cx, actor).await;
         let a = &cx.actor(actor).bytes;
         wr32(block, 0x44, rd32(a, 0x28c));
         block[0x48..0x58].copy_from_slice(&a[0x27c..0x28c]);
@@ -90,7 +90,7 @@ pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
 /// may be aimed at (`26be90`) or the observation has none yet; any other kind, when it has none, takes
 /// the cast down from its point (`26d100`, from `+4`; the sector to `+0x44`, the point to `+0x48`).
 /// Retail also asks `1fa7f0` for the structure bsp there and does not use it; the call is left out.
-pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
+pub async fn prop_find_pathfinding_location(cx: &mut AiCx<'_>, reference: u32) {
     let (kind, object) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.o24(), r.object())
@@ -98,11 +98,11 @@ pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
     let obs = perception::f25d690(cx, reference);
     let taken = rd8(obs.bytes(cx.ai), 0x58) != 0;
     if (1..=2).contains(&kind) {
-        if !perception::f26be90(cx, object) && taken {
+        if !perception::object_pathfinding_available(cx, object) && taken {
             return;
         }
         let mut block = obs.bytes(cx.ai).to_vec();
-        f26c240(cx, &mut block, object).await;
+        prop_find_pathfinding_location_internal(cx, &mut block, object).await;
         let b = obs.bytes_mut(cx.ai);
         b[0x44..0x58].copy_from_slice(&block[0x44..0x58]);
         wr8(b, 0x58, 1);
@@ -169,7 +169,7 @@ pub struct CrossOut {
 /// eight bytes a sector) has bit 0 clear, or bits 0 and 1 set with the gate shut (`1fa6b0`); a none sector is
 /// open. The distance is clamped to zero from below; a segment parallel to the ray (a zero cross) answers
 /// the point itself.
-pub async fn f26c380(cx: &mut AiCx<'_>, c: &Cross) -> Option<CrossOut> {
+pub async fn pathfinding_test_ray2d_helper(cx: &mut AiCx<'_>, c: &Cross) -> Option<CrossOut> {
     if !(c.hi >= 0.0) || !(c.lo <= 0.0) {
         return None;
     }
@@ -186,7 +186,7 @@ pub async fn f26c380(cx: &mut AiCx<'_>, c: &Cross) -> Option<CrossOut> {
         } else if word & 2 == 0 {
             0
         } else {
-            u8::from(x::path::f1fa6b0(cx, c.net, sector as u16).await)
+            u8::from(x::path::sector_broken(cx, c.net, sector as u16).await)
         }
     };
     let (dx, dy) = (c.end[0] - c.base[0], c.end[1] - c.base[1]);
@@ -206,7 +206,7 @@ pub async fn f26c380(cx: &mut AiCx<'_>, c: &Cross) -> Option<CrossOut> {
 /// filter): the trace from a point to a point (`26c590` along their difference, as a unit vector and its
 /// length, in the plane). A difference shorter than `1e-4` goes with its raw direction and a length of zero.
 /// `al` and the record's first byte are whether it stopped; `+0x10` is the sector it ended in.
-pub async fn f26c4e0(cx: &mut AiCx<'_>, c: &TraceTo) -> TraceHit {
+pub async fn pathfinding_test_line_segment2d(cx: &mut AiCx<'_>, c: &TraceTo) -> TraceHit {
     let mut f = Fx::new();
     f.fld(c.target[0]);
     f.fsub(c.from[0]);
@@ -240,7 +240,7 @@ pub async fn f26c4e0(cx: &mut AiCx<'_>, c: &TraceTo) -> TraceHit {
 /// trace from a point to a point in three dimensions: `26c590` along their difference as a unit vector, the
 /// length the root of the squares summed z, y, x (the z term the x87's unrounded difference times its
 /// stored one). False without a call when the length is under `1e-4` or not above zero. `al` is whether it stopped.
-pub async fn f26cbe0(cx: &mut AiCx<'_>, from: [f32; 3], to: [f32; 3], world: u32, aux: u32, tag: u32, filter: u32) -> bool {
+pub async fn pill2d_verify_collision_helper(cx: &mut AiCx<'_>, from: [f32; 3], to: [f32; 3], world: u32, aux: u32, tag: u32, filter: u32) -> bool {
     let mut f = Fx::new();
     f.fld(to[0]);
     f.fsub(from[0]);
@@ -280,7 +280,7 @@ pub async fn f26cbe0(cx: &mut AiCx<'_>, from: [f32; 3], to: [f32; 3], world: u32
 /// a word retail leaves unused): the place a position has in the structure bsp: the cast down from it
 /// (`26d100`, with the up vector). `eax` is its cluster word; the point comes back in the four words, which
 /// start as zeros.
-pub async fn f26d0e0(cx: &mut AiCx<'_>, position: [f32; 3], _bsp: u32) -> (u32, [u32; 4]) {
+pub async fn sector_index_from_point(cx: &mut AiCx<'_>, position: [f32; 3], _bsp: u32) -> (u32, [u32; 4]) {
     let (sector, out) = cast(cx, UP, position.map(f32::to_bits), Some([0; 4])).await;
     (sector, out.expect("an out asked for comes back"))
 }
@@ -339,7 +339,7 @@ async fn cast_record(
         let out = out.map(|o4| with_word([origin[0], origin[1], origin[2], o4[3]], 0xffff));
         return (NONE, out);
     }
-    let sector = x::coll::f1fa3a0(cx, record[15], record[16], record[20], record[18], start).await;
+    let sector = x::coll::collision_surface_get_sector(cx, record[15], record[16], record[20], record[18], start).await;
     let Some(o4) = out else {
         return (sector, None);
     };
@@ -347,7 +347,7 @@ async fn cast_record(
     if record[16] == NONE {
         return (sector, Some(with_word([point[0], point[1], point[2], o4[3]], 0xffff)));
     }
-    let word = x::coll::f210310(cx, record[18], record[16]).await;
+    let word = x::coll::ai_reference_frame_get(cx, record[18], record[16]).await;
     if word == 0xffff {
         return (sector, Some(with_word([point[0], point[1], point[2], o4[3]], word)));
     }
@@ -365,7 +365,7 @@ async fn cast_record(
 /// difference as a unit vector, with the bsp's first element (`1fa7f0`) as the world, the word `edi` as its aux
 /// word and no filter. A difference shorter than `1e-4`, or not longer than zero, is clear at once with the word
 /// `edi`. The pair is (clear, the word written): a path that stops writes nothing.
-pub async fn f26d290(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], word: u32) -> (bool, Option<u32>) {
+pub async fn sector_index_from_point_and_sector(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], word: u32) -> (bool, Option<u32>) {
     let mut f = Fx::new();
     f.fld(end[0]);
     f.fsub(start[0]);
@@ -392,7 +392,7 @@ pub async fn f26d290(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], word: u3
     if !(length > 0.0) {
         return (true, Some(word));
     }
-    let world = x::ai::f1fa7f0(cx).await;
+    let world = x::ai::global_pathfinding_data_get(cx).await;
     let (stopped, record) = x::path::f26c590_v(cx, word, world, start, NONE, dir, length, 0).await;
     if stopped { (false, None) } else { (true, Some(record.aux)) }
 }
@@ -401,7 +401,7 @@ pub async fn f26d290(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], word: u3
 /// written): how far along the direction the point is from the plane: `-((point . normal - d) / (dir . normal))`,
 /// the divisor summed on the x87 (z, y, x) and compared as the x87's double against `0.01` (not above: none),
 /// the rest in single precision. `None` is `al` clear, nothing written.
-pub fn f26d370(plane: [f32; 4], dir: [f32; 3], point: [f32; 3]) -> Option<f32> {
+pub fn vector_plane_intersection(plane: [f32; 4], dir: [f32; 3], point: [f32; 3]) -> Option<f32> {
     let mut f = Fx::new();
     f.fld(dir[2]);
     f.fmul(plane[2]);
@@ -431,7 +431,7 @@ pub fn f26d370(plane: [f32; 4], dir: [f32; 3], point: [f32; 3]) -> Option<f32> {
 /// none (all ones) when the array is full: the object (`+4`), the words `+8` and `+0xa` zero, the word `+2` the
 /// argument's low half, the object's up and forward (`b9fc0`) at `+0x1c` and `+0x28`, the place's point at `+0xc`
 /// and its cluster at `+0x34`, the byte `+0x38` set and the tick at `+0x3c`. Returns the set's handle.
-pub async fn f26d3f0(cx: &mut AiCx<'_>, object: u32, word: u32) -> u32 {
+pub async fn dynamic_firing_set_new_internal(cx: &mut AiCx<'_>, object: u32, word: u32) -> u32 {
     let (cluster, point) = x::ai::f26bfa0_with(cx, object, NONE, [0; 4]).await;
     if cluster == NONE {
         return NONE;
@@ -449,7 +449,7 @@ pub async fn f26d3f0(cx: &mut AiCx<'_>, object: u32, word: u32) -> u32 {
         wr32(b, 0x40, 0);
     }
     let (mut forward, mut up) = ([0f32; 3], [0f32; 3]);
-    x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut forward), Some(&mut up)).await;
+    x::obj::object_get_orientation(cx, Handle::from_raw(object), Some(&mut forward), Some(&mut up)).await;
     let tick = cx.tick.tick;
     let b = &mut l2::firing_set_mut(cx.ai, set).bytes;
     for (i, w) in point.iter().enumerate() {
@@ -466,13 +466,13 @@ pub async fn f26d3f0(cx: &mut AiCx<'_>, object: u32, word: u32) -> u32 {
 /// `26d500` (`edx` an object): a firing set for a unit whose definition's block at `+0x5c` has a first element
 /// with bit 2 of its first byte (`26d3f0` with the word 1), its word `+8` made `0x20`. None (all ones) for any other,
 /// or when the set is not made.
-pub async fn f26d500(cx: &mut AiCx<'_>, object: u32) -> u32 {
+pub async fn dynamic_firing_set_new_cover_markers(cx: &mut AiCx<'_>, object: u32) -> u32 {
     let definition = l2::body_u32(cx, object, 0);
     match cx.tags.unit_definition_dynamic(definition) {
         Some(first) if first & 4 != 0 => {}
         _ => return NONE,
     }
-    let set = f26d3f0(cx, object, 1).await;
+    let set = dynamic_firing_set_new_internal(cx, object, 1).await;
     if set == NONE {
         return NONE;
     }
@@ -514,8 +514,8 @@ fn ring_direction(s: f32, c: f32) -> [f32; 3] {
 /// last hit's point), and the point `0.1` above the hit is looked up in the structure bsp (`14a280`): the position
 /// is added to the set with that cluster, unless it has none (an old cluster word of the slot kept when the leaf is
 /// none). The set's handle, none when `26d3f0` makes none.
-pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
-    let set = f26d3f0(cx, object, 0).await;
+pub async fn dynamic_firing_set_new_automatic(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    let set = dynamic_firing_set_new_internal(cx, object, 0).await;
     if set == NONE {
         return NONE;
     }
@@ -564,7 +564,7 @@ pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
                 (i32::from(rd16(b, 8) as i16), rd16(b, 0x18) as i16)
             };
             let slot = POSITIONS + ((n << 5) as usize);
-            let (_, moved) = crate::path::refs::f2104b0(cx, sector, ends).await;
+            let (_, moved) = crate::path::refs::ai_reference_frame_transform_point(cx, sector, ends).await;
             let first: [u32; 4] = {
                 let b = &l2::firing_set(cx.ai, set).bytes;
                 std::array::from_fn(|k| rd32(b, slot + 4 * k))
@@ -583,7 +583,7 @@ pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
                 up[1] * LIFT + f32::from_bits(record[3]),
                 up[2] * LIFT + f32::from_bits(record[4]),
             ];
-            let leaf = x::coll::f14a280(cx, above).await;
+            let leaf = x::coll::bsp3d_test_point(cx, above).await;
             if leaf != NONE {
                 let word = x::coll::bsp_leaf_cluster(cx, leaf);
                 wr16(&mut l2::firing_set_mut(cx.ai, set).bytes, slot + 0x12, word);
@@ -626,17 +626,17 @@ mod tests {
     #[test]
     fn a_plane_ray_distance() {
         // The plane z = 2 (normal up, d 2); a ray going down from z 5: three units to it.
-        let t = f26d370([0.0, 0.0, 1.0, 2.0], [0.0, 0.0, -1.0], [0.0, 0.0, 5.0]);
+        let t = vector_plane_intersection([0.0, 0.0, 1.0, 2.0], [0.0, 0.0, -1.0], [0.0, 0.0, 5.0]);
         assert_eq!(t, Some(0.0 - (5.0 - 2.0) / -1.0));
         assert_eq!(t, Some(3.0));
     }
 
     #[test]
     fn a_ray_along_the_plane_is_none() {
-        assert_eq!(f26d370([0.0, 0.0, 1.0, 2.0], [1.0, 0.0, 0.0], [0.0, 0.0, 5.0]), None);
+        assert_eq!(vector_plane_intersection([0.0, 0.0, 1.0, 2.0], [1.0, 0.0, 0.0], [0.0, 0.0, 5.0]), None);
         // The divisor is compared with 0.01 as a double: the float 0.01 is a hair under it.
-        assert_eq!(f26d370([0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.01], [0.0, 0.0, 1.0]), None);
-        assert_eq!(f26d370([0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.5], [0.0, 0.0, 1.0]), Some(-2.0));
+        assert_eq!(vector_plane_intersection([0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.01], [0.0, 0.0, 1.0]), None);
+        assert_eq!(vector_plane_intersection([0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.5], [0.0, 0.0, 1.0]), Some(-2.0));
     }
 
     #[test]

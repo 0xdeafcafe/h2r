@@ -32,27 +32,27 @@ pub struct Region<'c, 'a> {
 
 impl Gate for Region<'_, '_> {
     async fn sector_closed(&mut self, sector: u16) -> bool {
-        xp::f1fa6b0(self.cx, self.net, sector).await
+        xp::sector_broken(self.cx, self.net, sector).await
     }
 }
 
 impl Cut for Region<'_, '_> {
     async fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
-        xp::f26ccb0(self.cx, call, 0).await.1
+        xp::pathfinding_test_pill2d(self.cx, call, 0).await.1
     }
 
     async fn trace(&mut self, call: &Trace) -> TraceOut {
-        xp::f26c590(self.cx, call).await
+        xp::pathfinding_test_ray2d(self.cx, call).await
     }
 }
 
 impl RouteCut for Region<'_, '_> {
     async fn project(&mut self, sector: i16, from: [f32; 3]) -> Option<[f32; 3]> {
-        xp::f2104b0(self.cx, sector, from).await
+        xp::ai_reference_frame_transform_point(self.cx, sector, from).await
     }
 
     async fn transform(&mut self, sector: i16, src: [f32; 3], dst: [f32; 3]) -> [f32; 3] {
-        xp::f210690(self.cx, sector, src, dst).await
+        xp::ai_reference_frame_inverse_transform_point(self.cx, sector, src, dst).await
     }
 
     async fn build_discs(&mut self, call: &mut BuildDiscs<'_>) {
@@ -71,28 +71,28 @@ impl Scene for Region<'_, '_> {
     }
 
     async fn visit(&mut self, location: [u32; 2], centre: [f32; 3], radius: f32) -> Vec<u32> {
-        xo::fbb050(self.cx, 1, 0x8c3, location, centre, radius).await
+        xo::objects_in_sphere(self.cx, 1, 0x8c3, location, centre, radius).await
     }
 
     async fn location(&mut self, point: [f32; 3]) -> [u32; 2] {
-        let l = x::coll::f11bed0(self.cx, point).await;
+        let l = x::coll::scenario_location_from_point(self.cx, point).await;
         [l.leaf, u32::from(l.cluster as u16) | u32::from(l.bsp as u16) << 16]
     }
 
     async fn position(&mut self, object: u32) -> [f32; 3] {
-        xo::fb9dd0(self.cx, object).await
+        xo::object_get_origin(self.cx, object).await
     }
 
     async fn matrix(&mut self, object: u32) -> [u32; 13] {
-        xo::fba160(self.cx, object).await
+        xo::object_get_world_matrix(self.cx, object).await
     }
 
     async fn prop_reference(&mut self, object: u32, actor: u32) -> u32 {
-        x::ai::f25d810(self.cx, object, Handle::from_raw(actor), 0).await
+        x::ai::prop_ref_get_by_object_index(self.cx, object, Handle::from_raw(actor), 0).await
     }
 
     async fn apart(&mut self, a: i16, b: i16) -> bool {
-        x::game::f1df560(self.cx, a, b).await
+        x::game::game_team_is_enemy(self.cx, a, b).await
     }
 }
 
@@ -110,15 +110,15 @@ impl SmoothCut for Region<'_, '_> {
     }
 
     async fn project(&mut self, sector: i16, from: [f32; 3]) -> Option<[f32; 3]> {
-        xp::f2104b0(self.cx, sector, from).await
+        xp::ai_reference_frame_transform_point(self.cx, sector, from).await
     }
 
     async fn sweep_blocked(&mut self, call: &Sweep<'_>, filter: u32) -> (bool, SweepOut) {
-        xp::f26ccb0(self.cx, call, filter).await
+        xp::pathfinding_test_pill2d(self.cx, call, filter).await
     }
 
     async fn trace_to(&mut self, call: &TraceTo) -> TraceHit {
-        xp::f26c4e0(self.cx, call).await
+        xp::pathfinding_test_line_segment2d(self.cx, call).await
     }
 }
 

@@ -16,59 +16,63 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x28d930, "swarms::f28d930"),
-    (0x28e160, "swarms::f28e160"),
-    (0x28e200, "swarms::f28e200"),
-    (0x28e390, "swarms::f28e390"),
-    (0x28ff90, "swarms::f28ff90"),
-    (0x290040, "swarms::f290040"),
-    (0x28e600, "swarms::f28e600"),
-    (0x28e770, "swarms::f28e770"),
-    (0x28f3b0, "swarms::f28f3b0"),
-    (0x28f600, "swarms::f28f600"),
-    (0x28fd90, "swarms::f28fd90"),
-    (0x28f700, "swarms::f28f700"),
-    (0x28fc50, "swarms::f28fc50"),
-    (0x28fdf0, "swarms::f28fdf0"),
-    (0x28fb50, "swarms::f28fb50"),
-    (0x290250, "swarms::f290250"),
-    (0x290b90, "swarms::f290b90"),
+    (0x28d930, "swarms::swarms_initialize"),
+    (0x28e160, "swarms::actor_detach_swarm"),
+    (0x28e200, "swarms::swarm_delete"),
+    (0x28e390, "swarms::swarm_remove_creature"),
+    (0x28ff90, "swarms::swarm_freeze_creature"),
+    (0x290040, "swarms::swarm_freeze"),
+    (0x28e600, "swarms::creature_generate_up_vector"),
+    (0x28e770, "swarms::swarm_creature_update"),
+    (0x28f3b0, "swarms::swarm_movement_update"),
+    (0x28f600, "swarms::swarm_creature_control"),
+    (0x28fd90, "swarms::swarm_flush_prop"),
+    (0x28f700, "swarms::swarm_update"),
+    (0x28fc50, "swarms::swarm_handle_creature_death"),
+    (0x28fdf0, "swarms::swarm_flush_structure_indices"),
+    (0x28fb50, "swarms::swarm_perception_creature_from_swarm"),
+    (0x290250, "swarms::swarm_spawner_new"),
+    (0x290b90, "swarms::swarm_spawners_handle_deleted_object"),
 ];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x28fc50, Sig::new(&[Reg::Eax, Reg::Edi], 1, RetKind::None), thunk_28fc50).replaces_guest(),
-    Entry::new(0x28fdf0, Sig::new(&[Reg::Eax], 0, RetKind::None), thunk_28fdf0).replaces_guest(),
-    Entry::new(0x290250, Sig::new(&[], 7, RetKind::Eax), thunk_290250).replaces_guest().reads_no_tags(),
-    Entry::new(0x290b90, Sig::new(&[], 1, RetKind::None), thunk_290b90).replaces_guest().reads_no_tags(),
+    Entry::new(0x28fc50, Sig::new(&[Reg::Eax, Reg::Edi], 1, RetKind::None), thunk_swarm_handle_creature_death).replaces_guest(),
+    Entry::new(0x28fdf0, Sig::new(&[Reg::Eax], 0, RetKind::None), thunk_swarm_flush_structure_indices).replaces_guest(),
+    Entry::new(0x290250, Sig::new(&[], 7, RetKind::Eax), thunk_swarm_spawner_new).replaces_guest().reads_no_tags(),
+    Entry::new(0x290b90, Sig::new(&[], 1, RetKind::None), thunk_swarm_spawners_handle_deleted_object).replaces_guest().reads_no_tags(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
 
-fn thunk_28fc50<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `28fc50`.
+fn thunk_swarm_handle_creature_death<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
-        f28fc50(cx, args.eax(), args.edi(), args.stack(0) as u16 as i16).await;
+        swarm_handle_creature_death(cx, args.eax(), args.edi(), args.stack(0) as u16 as i16).await;
         Ret::none()
     })
 }
 
-fn thunk_28fdf0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `28fdf0`.
+fn thunk_swarm_flush_structure_indices<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
-        f28fdf0(cx, args.eax());
+        swarm_flush_structure_indices(cx, args.eax());
         Ret::none()
     })
 }
 
-fn thunk_290250<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `290250`.
+fn thunk_swarm_spawner_new<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
         let words = std::array::from_fn(|i| args.stack(i));
-        Ret::eax(f290250(cx, words).await)
+        Ret::eax(swarm_spawner_new(cx, words).await)
     })
 }
 
-fn thunk_290b90<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+/// `290b90`.
+fn thunk_swarm_spawners_handle_deleted_object<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move {
-        f290b90(cx, args.stack(0));
+        swarm_spawners_handle_deleted_object(cx, args.stack(0));
         Ret::none()
     })
 }
@@ -97,7 +101,7 @@ pub fn next_object(cx: &AiCx, object: u32) -> u32 {
 
 /// `28d930`: the swarm array (`limits.swarms` slots) and the spawners (`limits.swarm_spawners`, retail
 /// five) are made; each spawner has no first handle and a zero count.
-pub fn f28d930(cx: &mut AiCx) {
+pub fn swarms_initialize(cx: &mut AiCx) {
     let limits = cx.ai.limits;
     cx.ai.swarms = sim_world::Pool::new(limits.swarms, crate::store::name::SWARM);
     cx.ai.swarm_spawners.resize_with(limits.swarm_spawners as usize, Default::default);
@@ -109,7 +113,7 @@ pub fn f28d930(cx: &mut AiCx) {
 
 /// `28e160` (`eax` an actor): lets the actor's swarm go: the actor's link to it and its link
 /// to the actor are cleared, and every object of the swarm has its block's `+4` cleared.
-pub fn f28e160(cx: &mut AiCx, actor: Handle) {
+pub fn actor_detach_swarm(cx: &mut AiCx, actor: Handle) {
     let sw = cx.actor(actor).other();
     if sw == NONE {
         return;
@@ -130,7 +134,7 @@ pub fn f28e160(cx: &mut AiCx, actor: Handle) {
 /// `28e390` (stdcall: `swarm`, `object`, `release`, `finish`): takes `object` out of the swarm's chain.
 /// `release` has `26ae30` and `b8540` let the object go; `finish` (the swarm now empty) has the swarm's
 /// actor reset by `1e1a00` and the swarm freed. Whether the object was in the chain.
-pub async fn f28e390(cx: &mut AiCx<'_>, sw: Handle, object: u32, release: bool, finish: bool) -> bool {
+pub async fn swarm_remove_creature(cx: &mut AiCx<'_>, sw: Handle, object: u32, release: bool, finish: bool) -> bool {
     let swarm_raw = sw.raw();
     let first = swarm(cx, swarm_raw).object();
     if first == NONE {
@@ -175,8 +179,8 @@ pub async fn f28e390(cx: &mut AiCx<'_>, sw: Handle, object: u32, release: bool, 
         body.set_field(foreign::SWARM_FLAGS_12C, f & 0xfe);
     }
     if release {
-        x::ai::f26ae30(cx, Handle::from_raw(object)).await;
-        x::obj::fb8540(cx, Handle::from_raw(object)).await;
+        x::ai::clump_handle_deleted_object(cx, Handle::from_raw(object)).await;
+        x::obj::object_delete(cx, Handle::from_raw(object)).await;
     }
     // Retail writes the block through the pointer it took before `b8540`; a body the release
     // freed is dead memory it writes harmlessly, so the write is skipped there.
@@ -197,21 +201,21 @@ pub async fn f28e390(cx: &mut AiCx<'_>, sw: Handle, object: u32, release: bool, 
     if left == 0 && finish {
         let actor = swarm(cx, swarm_raw).actor();
         if actor != NONE {
-            crate::actors::f1e1a00(cx, Handle::from_raw(actor), 0).await;
+            crate::actors::actor_delete(cx, Handle::from_raw(actor), 0).await;
         }
-        Box::pin(f28e200(cx, sw)).await;
+        Box::pin(swarm_delete(cx, sw)).await;
     }
     true
 }
 
 /// `28e200` (`swarm` on the stack): frees the swarm: its objects are taken out one by one (released,
 /// without finishing), its actor and spawner links cleared, the datum deleted.
-pub async fn f28e200(cx: &mut AiCx<'_>, sw: Handle) {
+pub async fn swarm_delete(cx: &mut AiCx<'_>, sw: Handle) {
     let raw = sw.raw();
     if swarm(cx, raw).objects() > 0 {
         let mut object = swarm(cx, raw).object();
         while object != NONE {
-            Box::pin(f28e390(cx, sw, object, true, false)).await;
+            Box::pin(swarm_remove_creature(cx, sw, object, true, false)).await;
             object = swarm(cx, raw).object();
         }
     }
@@ -231,13 +235,13 @@ pub async fn f28e200(cx: &mut AiCx<'_>, sw: Handle) {
 
 /// `28ff90` (`eax` an object): hands the object an idle control packet: the animation mode
 /// `0x6000086`, flags `0x400000c`, the object's forward and up vectors; clears the hold bit.
-pub async fn f28ff90(cx: &mut AiCx<'_>, object: u32) {
+pub async fn swarm_freeze_creature(cx: &mut AiCx<'_>, object: u32) {
     let mut packet = [0u32; 12];
     let mut forward = fp::FORWARD;
     let mut up = fp::UP;
     packet[0] = 0x0600_0086;
     packet[1] = 0x0400_000c;
-    x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut forward), Some(&mut up)).await;
+    x::obj::object_get_orientation(cx, Handle::from_raw(object), Some(&mut forward), Some(&mut up)).await;
     for i in 0..3 {
         packet[6 + i] = forward[i].to_bits();
         packet[9 + i] = up[i].to_bits();
@@ -249,11 +253,11 @@ pub async fn f28ff90(cx: &mut AiCx<'_>, object: u32) {
 }
 
 /// `290040` (`eax` a swarm): gives every object of the swarm its idle control packet.
-pub async fn f290040(cx: &mut AiCx<'_>, sw: Handle) {
+pub async fn swarm_freeze(cx: &mut AiCx<'_>, sw: Handle) {
     let mut object = swarm(cx, sw.raw()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28ff90(cx, object).await;
+        swarm_freeze_creature(cx, object).await;
         object = next;
     }
 }
@@ -265,14 +269,14 @@ pub async fn f290040(cx: &mut AiCx<'_>, sw: Handle) {
 /// `eax` is the spawner count. Retail walks five (`290272`: `cmp ax, 5`, and answers 5 when none is free);
 /// the walk is the spawner block's length, `Limits::swarm_spawners`. `2902b0` takes the index only and
 /// addresses the block by it, so it holds no count.
-pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) -> u32 {
+pub async fn swarm_spawner_new(cx: &mut AiCx<'_>, words: [u32; 7]) -> u32 {
     let Some(index) = cx.ai.swarm_spawners.iter().position(|s| s.count() as i16 <= 0) else {
         return cx.ai.swarm_spawners.len() as u32;
     };
     let mut stack = [0u32; 8];
     stack[..7].copy_from_slice(&words);
     stack[7] = index as u32;
-    x::ai::f2902b0(cx, stack).await
+    x::ai::swarm_spawner_new_at_index(cx, stack).await
 }
 
 /// `290b90` (stack 0 an object, `ret 4`): every spawner whose first handle (`+0`) is the object lets go:
@@ -281,7 +285,7 @@ pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) -> u32 {
 /// is the spawner block's length, `Limits::swarm_spawners`. Retail writes the byte by the swarm's index
 /// without its salt; a free slot's bytes are cleared when the slot is taken (`16b840`), so a free slot is
 /// left alone here.
-pub fn f290b90(cx: &mut AiCx, object: u32) {
+pub fn swarm_spawners_handle_deleted_object(cx: &mut AiCx, object: u32) {
     let ai = &mut *cx.ai;
     for spawner in ai.swarm_spawners.iter_mut() {
         if spawner.first() != object {
@@ -302,7 +306,7 @@ pub fn f290b90(cx: &mut AiCx, object: u32) {
 
 /// `28fd90` (`eax` a swarm, `esi` a prop reference): drops the prop reference wherever the swarm's
 /// objects hold it, in their blocks' `+0x10` and `+0x50`.
-pub fn f28fd90(cx: &mut AiCx, sw: u32, prop_ref: u32) {
+pub fn swarm_flush_prop(cx: &mut AiCx, sw: u32, prop_ref: u32) {
     let mut object = swarm(cx, sw).object();
     while object != NONE {
         let body = cx.obj_mut(object);
@@ -321,7 +325,7 @@ pub fn f28fd90(cx: &mut AiCx, sw: u32, prop_ref: u32) {
 
 /// `28f600` (`eax` an object): hands the object the control packet its swarm block holds: the
 /// block's flags, aim, up and move vectors, and its pending animation mode when it has one.
-pub async fn f28f600(cx: &mut AiCx<'_>, object: u32) {
+pub async fn swarm_creature_control(cx: &mut AiCx<'_>, object: u32) {
     let (block, hold, v80, v8c, v98, pending, mode) = {
         let body = cx.obj(object);
         let Some(block) = foreign::swarm_block(body) else {
@@ -338,7 +342,7 @@ pub async fn f28f600(cx: &mut AiCx<'_>, object: u32) {
         )
     };
     let mut p = [0u32; 12];
-    x::obj::f118f90(cx, &mut p).await;
+    x::obj::creature_control_clear(cx, &mut p).await;
     if hold != 0 {
         p[2] |= 0x10;
     } else {
@@ -362,7 +366,7 @@ pub async fn f28f600(cx: &mut AiCx<'_>, object: u32) {
 /// `28e600` (`ecx` the swarm block, `object` on the stack): re-derives the block's aim and up
 /// vectors from the object's own up vector `+0x1f0`: the aim is made square to it; when that
 /// leaves no aim, the object's own forward and up are taken.
-pub async fn f28e600(cx: &mut AiCx<'_>, block: u32, object: u32) {
+pub async fn creature_generate_up_vector(cx: &mut AiCx<'_>, block: u32, object: u32) {
     {
         let body = cx.obj(object);
         if body.field(foreign::OBJECT_17C) != 1 || body.field(foreign::SWARM_FLAGS_12C) >> 5 & 1 != 0 {
@@ -395,7 +399,7 @@ pub async fn f28e600(cx: &mut AiCx<'_>, block: u32, object: u32) {
     if fallback {
         let mut aim = cx.obj(object).field(foreign::block_at::<[f32; 3]>(block, 0x80));
         let mut upv = v;
-        x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut aim), Some(&mut upv)).await;
+        x::obj::object_get_orientation(cx, Handle::from_raw(object), Some(&mut aim), Some(&mut upv)).await;
         let body = cx.obj_mut(object);
         body.set_field(foreign::block_at::<[f32; 3]>(block, 0x80), aim);
         body.set_field(foreign::block_at::<[f32; 3]>(block, 0x8c), upv);
@@ -406,7 +410,7 @@ pub async fn f28e600(cx: &mut AiCx<'_>, block: u32, object: u32) {
 /// gives a wandering target (`295600`), whose small components are dropped; it becomes the object's
 /// aim (when its block has no smoothing) or is added to the move vector, which is then held to
 /// the cube of side 2.
-pub async fn f28f3b0(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
+pub async fn swarm_movement_update(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
     let block = {
         let body = cx.obj(object);
         match foreign::swarm_block(body) {
@@ -414,14 +418,14 @@ pub async fn f28f3b0(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
             None => return,
         }
     };
-    let Some(elem) = crate::actors::f1e4b50(cx, actor) else {
+    let Some(elem) = crate::actors::character_definition_swarm_multi_properties_get(cx, actor) else {
         return;
     };
     let mut wander = {
         let bytes: [u8; crate::flocks::Wander::SIZE] = cx.obj(object).field(foreign::block_at(block, 0x64));
         crate::flocks::Wander::from_bytes(&bytes)
     };
-    let mut out = crate::flocks::f295600(cx, &mut wander, 1.0, elem.f18, elem.f1c, true);
+    let mut out = crate::flocks::perlin_state_update(cx, &mut wander, 1.0, elem.f18, elem.f1c, true);
     cx.obj_mut(object).set_field(foreign::block_at(block, 0x64), wander.to_bytes());
     let limit = if cx.actor(actor).level2() > 1 { elem.f24 } else { elem.f20 };
     if limit > out[0].abs() {
@@ -434,7 +438,7 @@ pub async fn f28f3b0(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
     if smoothing == 0 {
         if x::math::f30bf0(cx, &mut out) > 0.0 {
             cx.obj_mut(object).set_field(foreign::block_at::<[f32; 3]>(block, 0x80), out);
-            f28e600(cx, block, object).await;
+            creature_generate_up_vector(cx, block, object).await;
             let body = cx.obj_mut(object);
             body.set_field(foreign::block_at::<[f32; 3]>(block, 0x98), [elem.f14, 0.0, 0.0]);
         }
@@ -488,7 +492,7 @@ fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 /// `28e5c0` (`eax` an object, `ecx` its swarm block): the block's pause ticks (`+0x4c`) count down by
 /// one while it is not holding (`+0x57`) and the object is a swarm member.
-fn f28e5c0(cx: &mut AiCx, object: u32, block: u32) {
+fn swarm_creature_update_timers(cx: &mut AiCx, object: u32, block: u32) {
     if bget::<u8>(cx, object, block, 0x57) != 0 || cx.obj(object).field(foreign::SWARM_FLAGS_12C) >> 5 & 1 != 0 {
         return;
     }
@@ -533,8 +537,8 @@ fn follow(cx: &mut AiCx, object: u32, block: u32, cb: &crate::tags::CharBlock68,
 /// mode (`+0x24`) is the actor's mode (`+0x4a4`), the object's own (4: it has a parent) or the target's
 /// (5); each tick the block gets its move vector (`+0x80`), up vector (`+0x98`), pace and hold from the
 /// mode, then `28e600` squares the aim. The modes are the eight of the jump table at `0x28f0c0`.
-pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
-    let cb = crate::actors::f1e4b50(cx, actor);
+pub async fn swarm_creature_update(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
+    let cb = crate::actors::character_definition_swarm_multi_properties_get(cx, actor);
     let Some(block) = foreign::swarm_block(cx.obj(object)) else {
         return;
     };
@@ -542,7 +546,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
         return;
     };
     let sw = cx.actor(actor).other();
-    f28e5c0(cx, object, block);
+    swarm_creature_update_timers(cx, object, block);
 
     let (mode, kind, target): (i16, i16, u32) = {
         let a = cx.actor(actor);
@@ -556,7 +560,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
             if w != NONE { (5, 2, w) } else { (m, k, t) }
         }
     };
-    let (found, handle, p, q) = x::ai::f28e4b0(cx, target, kind).await;
+    let (found, handle, p, q) = x::ai::swarm_target_get_info(cx, target, kind).await;
 
     let v70: [f32; 3] = cx.obj(object).field(foreign::OBJECT_70);
     let v7c: [f32; 3] = cx.obj(object).field(foreign::OBJECT_7C);
@@ -619,7 +623,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
                 break 'm;
             }
             let mut out: [f32; 3] = bget(cx, object, block, 0x58);
-            let reached = x::ai::f2900b0(cx, object, q, &mut out, 0.9, 2.7).await;
+            let reached = x::ai::swarm_creature_moving_jump(cx, object, q, &mut out, 0.9, 2.7).await;
             bset(cx, object, block, 0x58, out);
             if !reached {
                 break 'm;
@@ -628,7 +632,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
             let pause = fp::rand_range(&x87, &mut *cx.rng, 1.0, 3.0);
             let pause = f32::from_bits(x87.store32(pause));
             bset(cx, object, block, 0x57, 1u8);
-            let ticks = x::game::f1469f0(cx, pause);
+            let ticks = x::game::game_seconds_to_ticks_round(cx, pause);
             bset(cx, object, block, 0x4c, ticks as i16);
         }
         3 => follow(cx, object, block, &cb, found, p),
@@ -639,18 +643,18 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
             if !(timed > 1.0) {
                 break 'm;
             }
-            x::obj::fb9a90(cx, object).await;
+            x::obj::object_detach(cx, object).await;
             if !found {
                 break 'm;
             }
-            let here = x::obj::fb9dd0(cx, object).await;
+            let here = x::obj::object_get_origin(cx, object).await;
             let mut e = [here[0] - p[0], here[1] - p[1], 0.0];
             if !(x::math::f30bf0(cx, &mut e) > 0.0) {
                 break 'm;
             }
             let next = [e[0] + here[0], here[1] + e[1], here[2] + e[2]];
             let mut out: [f32; 3] = bget(cx, object, block, 0x58);
-            let reached = x::ai::f2900b0(cx, object, next, &mut out, 0.9, 2.7).await;
+            let reached = x::ai::swarm_creature_moving_jump(cx, object, next, &mut out, 0.9, 2.7).await;
             bset(cx, object, block, 0x58, out);
             if reached {
                 bset(cx, object, block, 0x57, 1u8);
@@ -661,8 +665,8 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
                 break 'm;
             }
             let (marker, count) = match bget::<i16>(cx, object, block, 0x54) {
-                0 => x::obj::fb8d30(cx, handle, 0x0f00_05b4).await,
-                1 => x::obj::fb8d30(cx, handle, 0x0e00_05b5).await,
+                0 => x::obj::internal_object_get_markers_by_string_id(cx, handle, 0x0f00_05b4).await,
+                1 => x::obj::internal_object_get_markers_by_string_id(cx, handle, 0x0e00_05b5).await,
                 _ => {
                     bset(cx, object, block, 0x50, NONE);
                     break 'm;
@@ -672,7 +676,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
                 bset(cx, object, block, 0x50, NONE);
                 break 'm;
             }
-            let here = x::obj::fb9dd0(cx, object).await;
+            let here = x::obj::object_get_origin(cx, object).await;
             let m = [f32::from_bits(marker[24]), f32::from_bits(marker[25]), f32::from_bits(marker[26])];
             let mut d = sub3(m, here);
             let len = x::math::f30bf0(cx, &mut d);
@@ -682,7 +686,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
             bset(cx, object, block, 0x80, d);
             bset(cx, object, block, 0x98, fp::FORWARD);
             if 0.2 > len {
-                x::ai::f28f0e0(cx, d, &marker, object, handle).await;
+                x::ai::swarm_creature_infect(cx, d, &marker, object, handle).await;
                 break 'm;
             }
             let (flag, up): (u8, [f32; 3]) = {
@@ -736,7 +740,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
         7 => {
             let mut aim: [f32; 3] = bget(cx, object, block, 0x80);
             let mut up: [f32; 3] = bget(cx, object, block, 0x98);
-            x::ai::f28f290(cx, object, &mut aim, &mut up).await;
+            x::ai::swarm_action_execute_command_script(cx, object, &mut aim, &mut up).await;
             bset(cx, object, block, 0x80, aim);
             bset(cx, object, block, 0x98, up);
         }
@@ -746,13 +750,13 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
     if mode != 0 {
         swarm_mut(cx, sw).bytes[0x30] = 0;
     }
-    f28e600(cx, block, object).await;
+    creature_generate_up_vector(cx, block, object).await;
 }
 
 /// `28f700` (`actor` on the stack): the actor's swarm for the tick: its idle count is cleared once two
 /// seconds have gone, each object has its state machine stepped (`28e770`) and steered (`28f3b0`), and
 /// is handed its control packet (`28f600`).
-pub async fn f28f700(cx: &mut AiCx<'_>, actor: Handle) {
+pub async fn swarm_update(cx: &mut AiCx<'_>, actor: Handle) {
     let sw = cx.actor(actor).other();
     let since = swarm(cx, sw).since();
     let elapsed = cx.tick.tick.wrapping_sub(since) as i32 as f32 * cx.tick.dt;
@@ -762,19 +766,19 @@ pub async fn f28f700(cx: &mut AiCx<'_>, actor: Handle) {
     let mut object = swarm(cx, cx.actor(actor).other()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28e770(cx, actor, object).await;
+        swarm_creature_update(cx, actor, object).await;
         object = next;
     }
     let mut object = swarm(cx, cx.actor(actor).other()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28f3b0(cx, actor, object).await;
+        swarm_movement_update(cx, actor, object).await;
         object = next;
     }
     let mut object = swarm(cx, cx.actor(actor).other()).object();
     while object != NONE {
         let next = next_object(cx, object);
-        f28f600(cx, object).await;
+        swarm_creature_control(cx, object).await;
         object = next;
     }
 }
@@ -786,7 +790,7 @@ const ZERO_VECTOR_PTR: u32 = 0x0044_0af4;
 /// swarm is hurt: its block's actor is told (`1e2570`) the share each of its objects takes, one over
 /// the swarm's count, and the swarm notes the tick and one more hit. Nothing happens for an object
 /// with no block or no swarm.
-pub async fn f28fc50(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16) {
+pub async fn swarm_handle_creature_death(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16) {
     let block = {
         let body = cx.obj(object);
         match foreign::swarm_block(body) {
@@ -802,7 +806,7 @@ pub async fn f28fc50(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16) {
         return;
     }
     // `1c9580`'s answer is the carrier; its flag is "not a flag-9 damage".
-    let carrier = crate::notices::f1c9580(cx, source, kind != 9).await;
+    let carrier = crate::notices::ai_get_unit_responsible_for_damage(cx, source, kind != 9).await;
     let now = cx.tick.tick;
     let share = {
         let s = swarm_mut(cx, swarm_raw);
@@ -810,12 +814,12 @@ pub async fn f28fc50(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16) {
         s.set_since(now);
         1.0f32 / f32::from(s.objects())
     };
-    crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, share, ZERO_VECTOR_PTR).await;
+    crate::actors::actor_handle_damage(cx, Handle::from_raw(actor), kind, carrier, share, ZERO_VECTOR_PTR).await;
 }
 
 /// `28fdf0` (`eax` a swarm): every object of the swarm's chain that has a swarm block has the
 /// dword at `+0x20` of the block set to none, ending at the first object that has no block.
-pub fn f28fdf0(cx: &mut AiCx, swarm_raw: u32) {
+pub fn swarm_flush_structure_indices(cx: &mut AiCx, swarm_raw: u32) {
     let mut object = swarm(cx, swarm_raw).object();
     while object != NONE {
         let block = match foreign::swarm_block(cx.obj(object)) {
@@ -834,7 +838,7 @@ pub fn f28fdf0(cx: &mut AiCx, swarm_raw: u32) {
 /// block has flag bit 0 and by 0.36 for the given object when it does not; the first object with the
 /// least scaled distance wins (a later one only when strictly below). An object without a block
 /// stops by name: retail reads the flag byte at address 0.
-pub fn f28fb50(cx: &mut AiCx, swarm_raw: u32, point_at: u32, preferred: u32) -> u32 {
+pub fn swarm_perception_creature_from_swarm(cx: &mut AiCx, swarm_raw: u32, point_at: u32, preferred: u32) -> u32 {
     let point = [0xc, 0x10, 0x14].map(|o| f32::from_bits(cx.mem_u32(point_at.wrapping_add(o))));
     nearest(cx, swarm_raw, point, preferred)
 }

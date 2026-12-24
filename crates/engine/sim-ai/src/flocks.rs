@@ -12,14 +12,14 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x293830, "flocks::f293830"),
-    (0x292130, "flocks::f292130"),
-    (0x293b30, "flocks::f293b30"),
-    (0x2955b0, "flocks::f2955b0"),
-    (0x295600, "flocks::f295600"),
-    (0x295970, "flocks::f295970"),
-    (0x295bd0, "flocks::f295bd0"),
-    (0x2959c0, "flocks::f2959c0"),
+    (0x293830, "flocks::flocks_update"),
+    (0x292130, "flocks::actor_move_initialize"),
+    (0x293b30, "flocks::flock_update"),
+    (0x2955b0, "flocks::flock_boid_iterator_next"),
+    (0x295600, "flocks::perlin_state_update"),
+    (0x295970, "flocks::gravemind_initialize_for_new_map"),
+    (0x295bd0, "flocks::gravemind_handle_group_dialogue"),
+    (0x2959c0, "flocks::gravemind_update"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -71,7 +71,7 @@ impl Wander {
 
 /// `293830`: the sixth system: each flock of the array is stepped (`293b30`) in slot order,
 /// for as long as the AI update stays enabled.
-pub async fn f293830(cx: &mut AiCx<'_>) {
+pub async fn flocks_update(cx: &mut AiCx<'_>) {
     let mut at: i32 = -1;
     while cx.ai.globals.enabled() != 0 {
         let from = at + 1;
@@ -81,7 +81,7 @@ pub async fn f293830(cx: &mut AiCx<'_>) {
         };
         let h = cx.ai.flocks.handle_at(i as u16).expect("a slot just found is live");
         at = i;
-        f293b30(cx, h).await;
+        flock_update(cx, h).await;
     }
 }
 
@@ -101,7 +101,7 @@ pub struct FlockIter {
 /// at the signed offset `+0x13a`), none when it does not. Retail yields the body's address; this is
 /// the object, which `current` also names. (A block at address zero would end the chain too; a body
 /// never starts there.)
-pub fn f2955b0(cx: &mut AiCx, it: &mut FlockIter) -> Option<Handle> {
+pub fn flock_boid_iterator_next(cx: &mut AiCx, it: &mut FlockIter) -> Option<Handle> {
     let at = it.next;
     it.current = at;
     if at == NONE {
@@ -130,7 +130,7 @@ fn flock_of<'a>(cx: &'a AiCx<'_>, flock: Handle) -> &'a crate::records::Flock {
 /// runs and each object's swarm block is stepped: a block flagged `+0xc` has its object released
 /// (`b8540`), a block flagged `+0xe` is handed to `294380` and its counter cleared, any other
 /// counts a tick in `+0x10` and is flagged `+0xc` once the count passes three seconds of ticks.
-pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
+pub async fn flock_update(cx: &mut AiCx<'_>, flock: Handle) {
     let definition = flock_of(cx, flock).definition();
     if definition < 0 {
         return;
@@ -142,7 +142,7 @@ pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
         crate::slot_mut!(cx.ai, flocks, flock.raw()).set_o0c(0);
         return;
     }
-    if x::ai::f2938c0(cx, flock).await {
+    if x::ai::flock_update_activation_status(cx, flock).await {
         {
             let f = crate::slot_mut!(cx.ai, flocks, flock.raw());
             let timer = f.spawn_timer();
@@ -159,8 +159,8 @@ pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
             if def.f1c > 0.0 {
                 rate = def.f1c;
             }
-            if x::ai::f293130(cx, flock).await != NONE {
-                let ticks = x::game::f1469f0(cx, 1.0f32 / rate);
+            if x::ai::flock_create_creature(cx, flock).await != NONE {
+                let ticks = x::game::game_seconds_to_ticks_round(cx, 1.0f32 / rate);
                 let r = cx.rng.next_u32() >> 16;
                 let whole = ticks.wrapping_mul(3);
                 let one_and_half = (whole - (whole >> 31)) >> 1;
@@ -174,10 +174,10 @@ pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
     if flock_of(cx, flock).count() <= 0 {
         return;
     }
-    x::ai::f293a20(cx, flock).await;
+    x::ai::flock_update_danger(cx, flock).await;
     let mut it = FlockIter { next: flock_of(cx, flock).first_object(), current: NONE };
     let x = fp::x87();
-    while let Some(object) = f2955b0(cx, &mut it) {
+    while let Some(object) = flock_boid_iterator_next(cx, &mut it) {
         let body = cx.obj(object.raw());
         if body.field(foreign::FLOCK_OBJECT_134) != 1 {
             continue;
@@ -188,9 +188,9 @@ pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
             body.field(foreign::block_at::<u8>(block, 0xe)),
         );
         if released != 0 {
-            x::obj::fb8540(cx, object).await;
+            x::obj::object_delete(cx, object).await;
         } else if handed != 0 {
-            x::ai::f294380(cx, flock, object).await;
+            x::ai::boid_update(cx, flock, object).await;
             cx.obj_mut(object.raw()).set_field(foreign::block_at::<i16>(block, 0x10), 0);
         } else {
             let rate = f32::from(cx.tick.rate_hz as i16);
@@ -209,7 +209,7 @@ pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
 }
 
 /// `295970`: the script globals' state is reset: mode, ticks and counts zero, no pick time, nobody picked.
-pub fn f295970(cx: &mut AiCx) {
+pub fn gravemind_initialize_for_new_map(cx: &mut AiCx) {
     let g = &mut cx.ai.script_globals;
     g.set_mode(0);
     g.set_ticks(0);
@@ -265,7 +265,7 @@ const SEVEN_TENTHS: u32 = 0x3f33_3333;
 /// `292130`: the flock direction tables at `0x5044d8..0x5047f4` (`Ai::flock_tables`), computed once
 /// at init from the static angle tables with `fsin` and `fcos` on the x87, each result stored as an
 /// `f32` and the products in the unit the instructions are in: the fans' in the x87, the rings' in SSE.
-pub fn f292130(cx: &mut AiCx) {
+pub fn actor_move_initialize(cx: &mut AiCx) {
     let x = fp::x87();
     let ld = |bits: u32| x.load32(bits);
     let f = |bits: u32| f32::from_bits(bits);
@@ -305,7 +305,7 @@ pub fn f292130(cx: &mut AiCx) {
 /// drifting target. A new period (when the counter passes the period) leaves from the point it
 /// had reached, draws a target within `+-amp` (its z zero when `flat`) and a period of `lo..hi` seconds
 /// in ticks; the output is the blend of the two by half a cosine.
-pub fn f295600(cx: &mut AiCx, w: &mut Wander, amp: f32, lo: f32, hi: f32, flat: bool) -> [f32; 3] {
+pub fn perlin_state_update(cx: &mut AiCx, w: &mut Wander, amp: f32, lo: f32, hi: f32, flat: bool) -> [f32; 3] {
     let x = fp::x87();
     w.counter = w.counter.wrapping_add(1);
     if w.counter > w.period {
@@ -350,7 +350,7 @@ pub fn f295600(cx: &mut AiCx, w: &mut Wander, amp: f32, lo: f32, hi: f32, flat: 
 /// notice: each active actor whose character wants it, that has a unit, scored by how long its
 /// prop has gone unseen; the three best are drawn a countdown of `0.2..1.5` seconds of ticks and
 /// stored in the script globals.
-pub fn f295bd0(cx: &mut AiCx, flag: bool) {
+pub fn gravemind_handle_group_dialogue(cx: &mut AiCx, flag: bool) {
     let x = fp::x87();
     const BEST_LOW: f32 = 25.0;
     const PENALTY: f32 = 24.0;
@@ -359,7 +359,7 @@ pub fn f295bd0(cx: &mut AiCx, flag: bool) {
     let mut count: u16 = 0;
     let mut threshold = 0.0f32;
     let mut it = crate::actors::ActorIter::new(true);
-    while let Some(h) = crate::actors::f1e46c0(cx, &mut it) {
+    while let Some(h) = crate::actors::actor_iterator_next(cx, &mut it) {
         let (character, unit, prop_ref) = {
             let a = cx.actor(h);
             (a.character(), a.unit(), a.o338())
@@ -443,7 +443,7 @@ pub fn f295bd0(cx: &mut AiCx, flag: bool) {
 /// `2959c0`: the command scripts' notice state for the tick: the countdowns of the three picked
 /// actors run down and send the actor's unit the notice when one ends; then the mode
 /// (waiting or running) decides, from the scenario's three durations, whether to pick again.
-pub async fn f2959c0(cx: &mut AiCx<'_>) {
+pub async fn gravemind_update(cx: &mut AiCx<'_>) {
     let now = cx.tick.tick;
     let Some(block) = cx.tags.scenario_ai() else {
         return;
@@ -474,14 +474,14 @@ pub async fn f2959c0(cx: &mut AiCx<'_>) {
                 let unit = cx.actor(Handle::from_raw(picked)).unit();
                 if unit != NONE {
                     let code = if cx.ai.script_globals.mode() != 0 { 0x11 } else { 0x10 };
-                    x::unit::f114b60(cx, NONE, code, Handle::from_raw(unit), 0xe, 0).await;
+                    x::unit::unit_scream(cx, NONE, code, Handle::from_raw(unit), 0xe, 0).await;
                 }
             }
         }
     }
     let x = fp::x87();
     let reset = |cx: &mut AiCx, mode: i16, flag: bool| {
-        f295bd0(cx, flag);
+        gravemind_handle_group_dialogue(cx, flag);
         let g = &mut cx.ai.script_globals;
         g.set_mode(mode);
         g.set_ticks(0);

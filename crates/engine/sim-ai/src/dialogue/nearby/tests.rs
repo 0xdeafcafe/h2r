@@ -11,7 +11,7 @@ use sim_world::Handle;
 use super::around::{NearbyActors, Side};
 use super::walk::{actor_handle, AiActors};
 use super::*;
-use crate::actors::{f1e46c0, ActorIter};
+use crate::actors::{actor_iterator_next, ActorIter};
 use crate::dialogue::SpeakerSearch;
 use crate::entry::{Args, Ret};
 use crate::records::{Actor, Clump, Squad, SquadGroup};
@@ -338,8 +338,8 @@ fn the_enemy_search_passes_over_its_own_team_and_actors_with_no_unit() {
     // unit keeps it from being asked.
     let (visited, apart) = with_cx!(w, cx, {
         let mut all = ActorIter::new(true);
-        let visited = std::iter::from_fn(|| f1e46c0(&mut cx, &mut all)).map(Handle::raw).collect::<Vec<_>>();
-        (visited, crate::x::game::f1df560(&mut cx, 1, 2).await)
+        let visited = std::iter::from_fn(|| actor_iterator_next(&mut cx, &mut all)).map(Handle::raw).collect::<Vec<_>>();
+        (visited, crate::x::game::game_team_is_enemy(&mut cx, 1, 2).await)
     });
     assert_eq!(visited, vec![ours, unitless]);
     assert!(apart);

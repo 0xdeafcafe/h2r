@@ -1,4 +1,4 @@
-//! The medusa cheat in `25ae40` ([`super::f25ae40`]): with the cheat on, an actor that notices a
+//! The medusa cheat in `25ae40` ([`super::actor_stimulus_prop_acknowledged`]): with the cheat on, an actor that notices a
 //! hostile player's unit (prop `+0x23`, `+0x25`) whose observation is not yet watched (`+0x5e`) is
 //! killed as the original's debug build did, `1e2a00` unmarked (body flag `0x20`, then `b7360`) and
 //! kept (no `1e1a00`); an actor of type `0xf` is spared, and with the cheat off nothing changes.
@@ -169,7 +169,7 @@ impl World {
 /// the actor was struck, after checking the strike is the debug build's when it was.
 fn struck(case: Case) -> bool {
     let (mut w, a, r, unit) = World::new(case);
-    with_cx!(w, cx, f25ae40(&mut cx, a, r, false).await);
+    with_cx!(w, cx, actor_stimulus_prop_acknowledged(&mut cx, a, r, false).await);
     let released = w.calls(UNIT_RELEASE);
     let flags = w.kill_flags(unit);
     if released.is_empty() {
@@ -212,7 +212,7 @@ fn the_test_reads_the_observation_from_the_track_when_the_reference_has_one() {
     let (mut w, a, r, _) = World::new(STRIKES);
     let t = w.ai.tracks.alloc(crate::records::Track::default()).expect("room");
     w.ai.prop_refs.get_mut(Handle::from_raw(r)).expect("live").set_track(t.raw());
-    assert!(matches!(with_cx!(w, cx, f25d670(&cx, r)), Obs::Track(_)), "kind 1's row word +6 is not 1");
+    assert!(matches!(with_cx!(w, cx, prop_state_get(&cx, r)), Obs::Track(_)), "kind 1's row word +6 is not 1");
     w.ai.tracks.get_mut(t).expect("live").bytes[4 + 0x5e] = 1;
     assert!(!with_cx!(w, cx, medusa_strikes(&cx, a, r)));
     w.ai.tracks.get_mut(t).expect("live").bytes[4 + 0x5e] = 0;
@@ -224,7 +224,7 @@ fn the_reaction_before_it_still_runs() {
     // An actor whose `+0x684` is not above zero takes state 1 for a second's ticks either way.
     for medusa in [false, true] {
         let (mut w, a, r, _) = World::new(Case { medusa, ..STRIKES });
-        with_cx!(w, cx, f25ae40(&mut cx, a, r, false).await);
+        with_cx!(w, cx, actor_stimulus_prop_acknowledged(&mut cx, a, r, false).await);
         let actor = w.ai.actors.get(a).expect("live");
         assert_eq!((actor.o686(), actor.o688(), actor.o68c()), (30, 1, r), "medusa {medusa}");
     }

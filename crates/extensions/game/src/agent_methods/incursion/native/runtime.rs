@@ -145,7 +145,7 @@ pub(in super::super) fn ready(m: &dyn GuestMemory) -> Result<(), String> {
 }
 
 // The engine's own team relation, also used by native perception. See
-// sim-ai/src/x/game.rs::f1df560. Do not synthesize contact or change relations.
+// sim-ai/src/x/game.rs::game_team_is_enemy. Do not synthesize contact or change relations.
 async fn opposed(cx: &Cx, a: u8, b: u8) -> Result<bool, String> {
     let call = GuestCall::new(calls::INCURSION_TEAM_TEST)
         .ecx(a.into())

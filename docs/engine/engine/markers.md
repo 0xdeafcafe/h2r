@@ -108,7 +108,7 @@ with each `s`-product and each sum one rounded binary32 operation.
   clear; the record is returned, not written). The script eye test
   `0xcc2b0` is one (`hs_runtime/host/eye.rs`, tested against the lifted
   guest in `tests/eye_differential.rs`).
-- The AI's marker lookups (`sim_ai::x::obj::fb8d30`, `fb8d30_into`,
+- The AI's marker lookups (`sim_ai::x::obj::internal_object_get_markers_by_string_id`, `fb8d30_into`,
   `fb8d30_list`, `x::path_build::fb8d30_records`) make no guest call and
   have no seam around them. The row's host
   (`ai_update::row::RowHost::marker_lookup`) runs the port itself,

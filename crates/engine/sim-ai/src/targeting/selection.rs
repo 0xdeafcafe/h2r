@@ -25,15 +25,15 @@ mod tests;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
-    (0x266640, "targeting::selection::f266640"),
-    (0x267180, "targeting::selection::f267180"),
-    (0x2672e0, "targeting::selection::f2672e0"),
-    (0x267370, "targeting::selection::f267370"),
-    (0x2676d0, "targeting::selection::f2676d0"),
-    (0x267700, "targeting::selection::f267700"),
-    (0x267770, "targeting::selection::f267770"),
-    (0x267840, "targeting::selection::f267840"),
-    (0x267a80, "targeting::selection::f267a80"),
+    (0x266640, "targeting::selection::actor_situation_update"),
+    (0x267180, "targeting::selection::set_prop_class"),
+    (0x2672e0, "targeting::selection::set_awareness"),
+    (0x267370, "targeting::selection::actor_get_inherent_scariness"),
+    (0x2676d0, "targeting::selection::actor_has_scary_weapon"),
+    (0x267700, "targeting::selection::set_scariness"),
+    (0x267770, "targeting::selection::actor_perception_set_target"),
+    (0x267840, "targeting::selection::actor_perception_friend_prop_is_attacking"),
+    (0x267a80, "targeting::selection::actor_perception_aiming_vector_test_blockage"),
 ];
 
 /// Functions of this module called from outside the AI: none. The guest's callers of `266640`, `267370`, `267840`
@@ -86,7 +86,7 @@ fn body_vec(cx: &AiCx, object: u32, at: u32) -> [f32; 3] {
 ///
 /// The retail code reads a reference with no track through the null pointer (zeros); a state below 0 answers
 /// whatever the caller's `ecx` held: both are named gaps and answer 0.
-pub fn f267180(cx: &mut AiCx, reference: u32) -> u16 {
+pub fn set_prop_class(cx: &mut AiCx, reference: u32) -> u16 {
     let (track, state, kind, o27, o28) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.track(), r.o24(), r.o18(), r.o27(), r.o28())
@@ -148,7 +148,7 @@ pub fn f267180(cx: &mut AiCx, reference: u32) -> u16 {
 /// settles toward a target: 1 for a block whose byte `+0x2a` is set, else for a reference whose byte `+0x27` is 2
 /// or more 0.3, 0.6 or 0.8 by the block's byte `+0x39` (3, 2, else) and 0 at 4, else 0. A target at or above the
 /// float replaces it; a lower one is `0.005 * target + 0.995 * float`.
-pub fn f2672e0(cx: &mut AiCx, track: u32, reference: u32) {
+pub fn set_awareness(cx: &mut AiCx, track: u32, reference: u32) {
     let o27 = l2::prop_ref(cx.ai, reference).o27() as i8;
     let blk = l2::tb(cx, track);
     let one = f32::from_bits(0x3f80_0000);
@@ -183,7 +183,7 @@ pub fn f2672e0(cx: &mut AiCx, track: u32, reference: u32) {
 /// and of each of the two weapons (the actor's held one, `1e1f20`, or the unit's slot `+0x212`; the slot
 /// `+0x213`), and the globals block's float `+0x164` when the actor's byte `+0x225` is set. 0 for none, for a
 /// unit whose byte `+0x10a` has bit 2, and for an object of a type other than 0 and 1.
-pub async fn f267370(cx: &mut AiCx<'_>, unit: u32) -> f32 {
+pub async fn actor_get_inherent_scariness(cx: &mut AiCx<'_>, unit: u32) -> f32 {
     if unit == NONE {
         return 0.0;
     }
@@ -209,14 +209,14 @@ pub async fn f267370(cx: &mut AiCx<'_>, unit: u32) -> f32 {
         actors::held_weapon_of_actor(cx, actor)
     } else {
         let slot = i16::from(l2::body_u8(cx, unit, 0x212) as i8);
-        let weapon = x::unit::fcbd50(cx, Handle::from_raw(unit), slot).await;
+        let weapon = x::unit::unit_inventory_get_weapon(cx, Handle::from_raw(unit), slot).await;
         if l2::body_u32(cx, unit, 0x13c) != NONE && table != 0 {
             sum = mem_f32(cx, table.wrapping_add(0x160));
         }
         weapon
     };
     let slot = i16::from(l2::body_u8(cx, unit, 0x213) as i8);
-    let second = x::unit::fcbd50(cx, Handle::from_raw(unit), slot).await;
+    let second = x::unit::unit_inventory_get_weapon(cx, Handle::from_raw(unit), slot).await;
     let parent = l2::body_u32(cx, unit, 0x14);
     if parent != NONE && l2::body_u8(cx, parent, 0xaa) == 1 {
         let seat = l2::body_u16(cx, unit, 0x1fc) as i16;
@@ -244,21 +244,21 @@ pub async fn f267370(cx: &mut AiCx<'_>, unit: u32) -> f32 {
 }
 
 /// `2676d0` (`eax` an actor; `al`): whether the actor has a unit and `2675f0` holds for it.
-pub fn f2676d0(cx: &AiCx, actor: u32) -> bool {
+pub fn actor_has_scary_weapon(cx: &AiCx, actor: u32) -> bool {
     let unit = cx.actor(Handle::from_raw(actor)).unit();
-    unit != NONE && perception::f2675f0(cx, unit)
+    unit != NONE && perception::unit_has_scary_weapon(cx, unit)
 }
 
 /// `267700` (`eax` an actor, `edx` a prop, `edi` a track block, stack 0 a prop reference): the block's float `+0x60`
 /// is what the prop's own actor's float `+0x2cc` (or, for a prop with none, `267370` of the reference's object)
 /// has over the actor's own, held to 0.
-pub async fn f267700(cx: &mut AiCx<'_>, actor: Handle, prop: u32, track: u32, reference: u32) {
+pub async fn set_scariness(cx: &mut AiCx<'_>, actor: Handle, prop: u32, track: u32, reference: u32) {
     let holder = l2::prop(cx.ai, prop).actor();
     let theirs = if holder != NONE {
         cx.actor(Handle::from_raw(holder)).o2cc()
     } else {
         let object = l2::prop_ref(cx.ai, reference).object();
-        f267370(cx, object).await
+        actor_get_inherent_scariness(cx, object).await
     };
     let over = theirs - cx.actor(actor).o2cc();
     wrf(l2::tb(cx, track), 0x60, if 0.0 > over { 0.0 } else { over });
@@ -267,7 +267,7 @@ pub async fn f267700(cx: &mut AiCx<'_>, actor: Handle, prop: u32, track: u32, re
 /// `267770` (`eax` a prop reference, stack 0 an actor): the actor's target (`+0x338`) becomes the reference; the
 /// float `+0x3c` of the track block of the old target and of the new one is made `265d30` of the actor and the
 /// reference, for a reference that has a track.
-pub async fn f267770(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+pub async fn actor_perception_set_target(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     let old = cx.actor(actor).o338();
     cx.actor_mut(actor).set_o338(reference);
     for r in [old, reference] {
@@ -290,7 +290,7 @@ pub async fn f267770(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
 /// 2.5 seconds ago. Else, an actor whose tally `+0x324` is above zero says yes to the first of its references at
 /// state 1 or more, of a hostile prop, whose observation lies from the reference's in a direction (unit vector
 /// of the difference, the length above zero) whose dot with `out` is above 0.5.
-pub async fn f267840(cx: &mut AiCx<'_>, reference: u32, actor: Handle, out: &mut [f32; 3]) -> bool {
+pub async fn actor_perception_friend_prop_is_attacking(cx: &mut AiCx<'_>, reference: u32, actor: Handle, out: &mut [f32; 3]) -> bool {
     let (prop, ref_object) = {
         let r = l2::prop_ref(cx.ai, reference);
         (r.prop(), r.object())
@@ -307,7 +307,7 @@ pub async fn f267840(cx: &mut AiCx<'_>, reference: u32, actor: Handle, out: &mut
         if holder == NONE {
             return false;
         }
-        let (answer, vector) = actor_helpers::f1e1e50(cx, Handle::from_raw(holder)).await;
+        let (answer, vector) = actor_helpers::actor_attacking_target(cx, Handle::from_raw(holder)).await;
         if let Some(v) = vector {
             *out = v;
         }
@@ -317,7 +317,7 @@ pub async fn f267840(cx: &mut AiCx<'_>, reference: u32, actor: Handle, out: &mut
     if driver == NONE {
         return false;
     }
-    let Some(slot) = notices::f1c8180(cx, driver) else {
+    let Some(slot) = notices::ai_player_state_get(cx, driver) else {
         return false;
     };
     let near = if rd8(obs.bytes(cx.ai), 0x63) == 0 {
@@ -374,7 +374,7 @@ fn rd_vec4(block: &[u8]) -> [f32; 3] {
 /// direction is not above 0.866 of its length. Else the code is 2 when the third coordinate `z` of the rest is
 /// above -0.5 and under 0.9, 1 when above -0.8 and under 1.2, 0 otherwise; and only for a rest whose square
 /// of the first two under 0.36 is the code, or 1 under 1.21, else 0.
-pub fn f267a80(
+pub fn actor_perception_aiming_vector_test_blockage(
     cx: &mut AiCx,
     point: u32,
     start: u32,
@@ -461,7 +461,7 @@ pub fn f267a80(
 /// slot, `+0x31e` and `+0x320` counting ticks of it being faced and of it being lost (`+0x320`, cleared when the
 /// player stays unremarkable for `4` seconds or `+0x31e` falls short of `2` seconds). A player with none of that
 /// clears the lock when it is this slot's. A state that cannot hold clears `+0x31c` (none), `+0x31e`, `+0x320`.
-pub async fn f266640(cx: &mut AiCx<'_>, actor: Handle) {
+pub async fn actor_situation_update(cx: &mut AiCx<'_>, actor: Handle) {
     cx.actor_mut(actor).bytes[0x324..0x334].fill(0);
     let mut best_level: i16 = 0;
     let mut best_level_ref = NONE;
@@ -482,14 +482,14 @@ pub async fn f266640(cx: &mut AiCx<'_>, actor: Handle) {
                 continue;
             }
             if rd8(obs.bytes(cx.ai), 0x5e) == 0 {
-                let level = f267180(cx, current) as i16;
+                let level = set_prop_class(cx, current) as i16;
                 if level > best_level {
                     best_level = level;
                     best_level_ref = current;
                 }
                 if l2::prop(cx.ai, prop).o23() != 0 {
-                    f2672e0(cx, track, current);
-                    f267700(cx, actor, prop, track, current).await;
+                    set_awareness(cx, track, current);
+                    set_scariness(cx, actor, prop, track, current).await;
                     let a = cx.actor_mut(actor);
                     if (o27 as i8) >= 1 {
                         a.set_o325(a.o325().wrapping_add(1));
@@ -537,11 +537,11 @@ pub async fn f266640(cx: &mut AiCx<'_>, actor: Handle) {
     let target = cx.actor(actor).o338();
     cx.actor_mut(actor).set_o32c(best_level_ref);
     if best_score_ref != target {
-        f267770(cx, best_score_ref, actor).await;
+        actor_perception_set_target(cx, best_score_ref, actor).await;
     }
-    x::ai::f266540(cx, actor).await;
+    x::ai::actor_target_update(cx, actor).await;
     cx.actor_mut(actor).set_o340(0);
-    x::ai::f2662f0(cx, actor).await;
+    x::ai::actor_situation_combat_status_update(cx, actor).await;
 
     facing_driver(cx, actor).await;
     face_player(cx, actor).await;
@@ -570,12 +570,12 @@ async fn facing_driver(cx: &mut AiCx<'_>, actor: Handle) {
             let rate = i32::from(cx.tick.rate_hz as u16);
             let (mut first, mut second) = (rate.wrapping_mul(3), rate.wrapping_mul(15));
             let character = cx.actor(actor).character();
-            let element = actor_helpers::f1e4a90(cx, character);
+            let element = actor_helpers::character_definition_vocalization_properties_get(cx, character);
             if element != 0 {
                 let a = mem_f32(cx, element);
-                first = x::game::f1469f0(cx, a);
+                first = x::game::game_seconds_to_ticks_round(cx, a);
                 let b = mem_f32(cx, element.wrapping_add(4));
-                second = x::game::f1469f0(cx, b);
+                second = x::game::game_seconds_to_ticks_round(cx, b);
             }
             let n = cx.actor(actor).o30e().wrapping_add(1);
             cx.actor_mut(actor).set_o30e(n);
@@ -590,7 +590,7 @@ async fn facing_driver(cx: &mut AiCx<'_>, actor: Handle) {
                 let player = slot.player();
                 if player != NONE {
                     let unit = cx.player(player).unit();
-                    x::ai::f1fb7e0(cx, kind, actor, None, unit, NONE).await;
+                    x::ai::actor_say(cx, kind, actor, None, unit, NONE).await;
                 }
             }
         }
@@ -624,7 +624,7 @@ async fn face_player(cx: &mut AiCx<'_>, actor: Handle) {
     } else {
         match cx.engine_mode() {
             1 => (0..16).contains(&team) && x::game::fbfe60(cx, i32::from(team) * 16 + 1),
-            2 => !x::game::f15e020(cx, (held & 0xffff_0000) | u32::from(team as u16), 1u32).await,
+            2 => !x::game::game_engine_team_is_enemy(cx, (held & 0xffff_0000) | u32::from(team as u16), 1u32).await,
             _ => false,
         }
     };
@@ -661,7 +661,7 @@ enum Goto {
 /// One pass of `266b70`'s loop body for the player `player`, the actor's target object being `held`.
 async fn player_step(cx: &mut AiCx<'_>, actor: Handle, player: u32, held: u32) {
     // `266b70` to `266b94`: `1c8180` in line, over the block's two (`266b8b`: `cmp eax, 2`); here every slot.
-    let slot = notices::f1c8180(cx, player);
+    let slot = notices::ai_player_state_get(cx, player);
     let lo = slot.map_or(NONE, |i| i as u32) as u16;
     let ticks2 = l2::ticks(cx, f32::from_bits(0x4000_0000));
     let Some(_) = slot else {
@@ -694,7 +694,7 @@ async fn player_step(cx: &mut AiCx<'_>, actor: Handle, player: u32, held: u32) {
         ]
     };
     // The direction from the player's unit to the actor, and how far.
-    let position = x::obj::fb9dd0(cx, unit).await;
+    let position = x::obj::object_get_origin(cx, unit).await;
     let at = cx.actor(actor).o238();
     let mut to = [at[0] - position[0], at[1] - position[1], at[2] - position[2]];
     let len = x::math::f30bf0(cx, &mut to);
@@ -706,7 +706,7 @@ async fn player_step(cx: &mut AiCx<'_>, actor: Handle, player: u32, held: u32) {
     if !(len > 0.0) {
         return;
     }
-    let reference = perception::f25d810(cx, unit, actor, false).await;
+    let reference = perception::prop_ref_get_by_object_index(cx, unit, actor, false).await;
     let velocity = body_vec(cx, unit, 0x88);
     let held_velocity = body_vec(cx, held, 0x88);
     let mut heading = velocity;

@@ -12,7 +12,7 @@ use crate::l2;
 use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[(0x268510, "clumps::f268510")];
+pub const PORTS: &[Port] = &[(0x268510, "clumps::clumps_update")];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
@@ -38,7 +38,7 @@ fn next_clump(cx: &AiCx, last: i32) -> Option<Handle> {
 /// active one's age takes one more, and the largest age is kept in the globals' `+0x18` at the end;
 /// an inactive one's age is cleared. At a multiple of `a` each active clump is handled (`268700`) and then `268840` runs.
 /// A period of zero (a tick rate under ten) is retail's divide fault, and stops by name.
-pub async fn f268510(cx: &mut AiCx<'_>) {
+pub async fn clumps_update(cx: &mut AiCx<'_>) {
     let a = l2::ticks(cx, 1.0) as i16 as i32;
     // `[0x45dc68]` is 0.1.
     let b = l2::ticks(cx, f32::from_bits(0x3dcc_cccd)) as i16 as i32;
@@ -47,7 +47,7 @@ pub async fn f268510(cx: &mut AiCx<'_>) {
         let Some(h) = next_clump(cx, last) else { break };
         last = i32::from(h.index());
         if l2::clump(cx.ai, h.raw()).active() != 0 {
-            x::ai::f268700(cx, h.raw()).await;
+            x::ai::clump_remove_dead_references(cx, h.raw()).await;
         }
     }
     let tick = cx.tick.tick as i32;
@@ -55,7 +55,7 @@ pub async fn f268510(cx: &mut AiCx<'_>) {
         panic!("sim-ai: clumps (0x268510): the maintenance period is zero at a tick rate of {}", cx.tick.rate_hz);
     }
     if tick.wrapping_rem(a) == 0 {
-        x::ai::f268840(cx).await;
+        x::ai::clumps_update_state(cx).await;
         return;
     }
     if b == 0 {
@@ -79,9 +79,9 @@ pub async fn f268510(cx: &mut AiCx<'_>) {
             continue;
         }
         if i32::from(age) as u32 == cx.ai.globals.o18() && !done {
-            x::ai::f269870(cx, h.raw()).await;
-            x::ai::f26a210(cx, h.raw()).await;
-            x::ai::f26b290(cx, h.raw()).await;
+            x::ai::clump_update_perception(cx, h.raw()).await;
+            x::ai::clump_refresh_props(cx, h.raw()).await;
+            x::ai::clump_update_behavior_state(cx, h.raw()).await;
             l2::clump_mut(cx.ai, h.raw()).set_o1e(0);
             done = true;
             continue;

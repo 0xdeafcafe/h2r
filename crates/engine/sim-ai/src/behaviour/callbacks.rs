@@ -173,7 +173,7 @@ fn clump_timer(cx: &AiCx, actor: Handle) -> Option<u16> {
         if peer.index() == actor.index() {
             continue;
         }
-        let index = super::table::f1a6fe0(cx, peer, 112) as i16;
+        let index = super::table::actor_executing_layer(cx, peer, 112) as i16;
         if index >= 0 {
             longest = longest.max(rd16(a.layer(index), 0xc) as i16);
         }
