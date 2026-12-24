@@ -1691,6 +1691,54 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
     assert!(bytes >= MIN_DROPPED_BYTES, "{bytes} bytes left out");
 }
 
+/// Compare the exact input to both emitters with each table family removed
+/// from the boot plan in turn. All other roots, calls and resumes stay put.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn only_the_table_callbacks_leave_the_shared_image() {
+    use crate::{constant_getters as getters, static_initializers as statics};
+    use std::collections::BTreeSet;
+
+    // Include the extra instruction entries the desktop and headless
+    // emitters expose after discovery, even when the analysis cache hits.
+    crate::register_image_entries();
+    let bytes = std::fs::read(lifted::image::xbe_path().expect("set H2_XBE")).unwrap();
+    let xbe = xbe::Xbe::parse(&bytes).unwrap();
+    let (analysis, _) = recomp::analyze_cached(&xbe, None).unwrap();
+    let mut plan = super::lift_replaced();
+    plan.entries.retain(|entry, _| analysis.functions.contains_key(entry));
+    plan.declared.retain(|entry, _| analysis.functions.contains_key(entry));
+    let mut dispatch = runtime::Dispatch::default();
+    crate::install_table_callbacks(&mut dispatch, &xbe, &[]).unwrap();
+    let roots: Vec<_> = plan.entries.values().cloned().collect();
+    let entries = || statics::entries().chain(getters::ENTRIES.iter().copied());
+    assert!(entries().all(|addr| dispatch.override_name(addr).is_none()));
+    crate::install_table_callbacks(&mut dispatch, &xbe, &roots).unwrap();
+    let lifted = |keep: &analyze::prune::Keep| {
+        emit::lifted_entries(&analysis, Some(keep)).into_iter().collect::<BTreeSet<_>>()
+    };
+    let mut after = plan.keep(&xbe, &analysis);
+    for (feature, name, addresses, expected_bytes) in [
+        (getters::FEATURE, getters::NAME, getters::ENTRIES.to_vec(), 213 * 6),
+        (statics::FEATURE, statics::NAME, statics::entries().collect(), 78 * 11 + 197 * 17),
+    ] {
+        for &entry in &addresses {
+            assert_eq!(dispatch.override_name(entry), Some(name));
+            assert!(dispatch.is_context_only(entry));
+            assert_eq!(plan.entries.remove(&entry).unwrap().feature, feature);
+        }
+        let before = plan.keep(&xbe, &analysis);
+        let (old, new) = (lifted(&before), lifted(&after));
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert_eq!(removed, addresses.into_iter().collect(), "{feature}");
+        assert!(new.is_subset(&old));
+        let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
+        assert_eq!(bytes, expected_bytes);
+        eprintln!("{feature}: {} -> {} lifted functions, {bytes} guest bytes removed", old.len(), new.len());
+        after = before;
+    }
+}
+
 /// Writes the plan's replaced entries to `$H2_REPLACED_OUT`, one
 /// `0xENTRY NAME` line each: the list `h2 analyze --prune-report --replaced
 /// FILE [--why ADDR]` reads (docs/recompiler/emit/lift-pruning.md, "Reachability").

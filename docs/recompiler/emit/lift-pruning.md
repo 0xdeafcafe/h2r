@@ -380,20 +380,20 @@ flowchart TD
   pruned-table check see the same keep set. A dropped library leaves the
   table as `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts all of it.
 
-`h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]`
-(the declared list is what the ignored boot test
-`the_declared_list_is_written_for_the_prune_report` writes to
-`H2_DECLARED_OUT`) prints the audit after the usual report: a `library` row per library (name,
-`cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per
-entry that keeps a library (library, entry, kind `stored`, `extra`, `edge`
-or `held`, the address, the caller or `-`). The `--replaced` list is the
-plan's (`H2_REPLACED_OUT`). This report omits the plan's guest-call roots
-and image-specific gap audit. The boot tests check the actual keep set.
+`h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]` adds a `library` row per library
+(name, `cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per entry that keeps one
+(library, entry, kind `stored`, `extra`, `edge` or `held`, address, caller or `-`).
+The boot test `the_declared_list_is_written_for_the_prune_report` writes `H2_DECLARED_OUT` for `--declared`.
+Use `H2_REPLACED_OUT` for `--replaced`. The boot tests also include guest-call roots and the image-specific gap audit.
 
 ### Static initializers
 
-Boot binds `host:statics` copies from the CRT table (`0x4612b8..=0x461804`) after checking each omitted body in `crates/apps/boot/src/static_initializers.rs`.
-Each call copies a live guest word through EAX or XMM0, clearing the upper lanes of XMM0 for scalar loads. Full images run the originals.
+Boot checks each omitted callback before installing it. Full images run the originals.
+
+| Table callback | Native action | Code under `crates/apps/boot/src/` |
+|---|---|---|
+| CRT `0x4612b8..=0x461804` (`host:statics`) | Copy a live word via EAX or XMM0, clearing the upper lanes on scalar loads | `static_initializers.rs` |
+| Stored getter without direct callers (`host:constant`) | Return the image constant in EAX | `constant_getters.rs` |
 
 ### Boot safety
 
