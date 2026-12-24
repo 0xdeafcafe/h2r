@@ -2,7 +2,7 @@
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/levels.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/sources.rs`, `crates/formats/hostfs/src/tests.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/levels.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/sources.rs`, `src/imports.rs`, `crates/formats/hostfs/src/tests.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
 The browser game keeps its data root in origin private storage. It reads the
@@ -74,11 +74,10 @@ map pack 2, Halo 1 3, Halo 3 4: `extraHandle`), answered by the same
 
 The page also takes loose map folders: Halo 1 PC's and Custom Edition's
 (the visitor's `h1pc/`, `h1pcce/`). The worker holds each file under its
-own read handle (16 on) and, before `h2rt_data_open` and `h2rt_init`,
-calls `h2rt_source_file(handle, kind, path_ptr, path_len)` per file, with
+own read handle (16 on) and, before `h2rt_data_open`, calls `h2rt_source_file(handle, kind, path_ptr, path_len)` per file, with
 its path from the picked folder (`h1pc/dangercanyon.map`). The runtime
-holds a `storage::SharedDisc` per file (`src/sources.rs`) and, at boot,
-lays them read-only at `/sources/<path>` over the installed data root
+holds a `storage::SharedDisc` per file (`src/sources.rs`) and, at the
+Halo 1 import step, lays them read-only at `/sources/<path>` over the installed data root
 (`hostfs::Overlay`, [hostfs.md](../../formats/hostfs/hostfs.md), "The
 overlay"); writes there are refused.
 
@@ -111,6 +110,40 @@ the maps because each `patch.lvl` is under `$c`, as on a console; the title
 update is not installed. A disc that fails the plan leaves Halo 2 running
 without the maps, with the reason on the console.
 
+## The import steps
+
+The imports run before the boot, as steps the visitor chose, so each is
+seen and any can be skipped (`src/imports.rs`):
+
+```text
+h2rt_extra_disc / h2rt_source_file -> h2rt_data_open -> h2rt_import(step)... -> h2rt_init
+```
+
+`h2rt_import(step, only_ptr, only_len) -> u32` runs one step, once per
+step chosen, in code order:
+
+| `step` | Step | Reads |
+|---|---|---|
+| 0 | Halo 2's tags (`halo2_tags::extract_shared`; 2 and 3 need them) | the Halo 2 disc |
+| 1 | Map Pack: refused (1); the boot installs it onto the partitions it makes (`map_pack::install`) | |
+| 2 | Halo 1 (`halo1::convert`) | the Halo 1 disc and `/sources` folders |
+| 3 | Halo 3 (`halo3::convert`) | the Halo 3 disc |
+
+`only` (UTF-8, may be empty) is a direct launch's map stem, `a10` of
+`level=halo1/a10`: only it converts. It returns 0 with the outcome line in
+the result buffer, 1 with the named error, 2 when the page gave no input
+for the step. The data root is synced after each step.
+
+As each map starts, the runtime calls the page's
+`h2rt.import_progress(step, done, total, name_ptr, name_len)`: `done` maps
+of `total` finished, `name` the map's stem in UTF-8 (`a10`, `mainmenu`,
+`guardian`). The converters' hooks are `h1_import::import::import_discs_progress`,
+`h3_store_import::import_with_progress` and the `open` callback of
+`tag_repo_build::drive::extract`; natively they are no-ops.
+
+`h2rt_init` converts nothing: `halo1::at_boot` lists and serves the store's
+levels (`levels::prepare`), and `h2rt_halo1_import` gives what that said.
+
 ## Halo 1
 
 `halo1::convert` (`src/halo1.rs`) converts the visitor's Halo 1 disc
@@ -118,34 +151,31 @@ and loose Halo 1 map folders ("Other discs")
 into the tag store of the data root (`content::store::default_data_root`,
 `/data` here; its `tags` folder) with the converter `h2 import halo1`
 runs: `h1_import::import::import_discs`, the one implementation, which
-`cmd-h1`'s `h1_store_import::import` also calls. The page's worker
-reads what the boot did with the disc through `h2rt_halo1_import` after
-`h2rt_init` (`gameWorker.ts`). The conversion runs inside the machine's
-boot, before its VFS is made (`halo1::at_boot`, called by `WebMachine::init`),
-as the native boot reads the store before the VFS mounts. Nothing from the
-disc is served or baked.
+`cmd-h1`'s `h1_store_import::import` also calls
+(`import_discs_progress`, which tells each level as it starts). It is import
+step 2 ("The import steps"), run before `h2rt_init`; the boot only lists
+what the store holds (`halo1::at_boot`). Nothing from the disc is served or
+baked.
 
 | Input | Read as |
 |---|---|
 | Halo 1's disc | `h1_import::disc::DiscRef::Reader` over the disc's `SharedDisc`: an XDVDFS reader with its own cursor per use; each map is read whole from it (30 to 100 MB) as its source is converted, one at a time |
-| Halo 2's disc | the machine's shared disc reader (`WebMachine::halo2_disc`): the campaign's script tables come from its `default.xbe` |
-| Halo 2's tags | the store under the data root: extracted from Halo 2's disc first ("Halo 2's tags") |
+| Halo 2's disc | the page's handle 1 through its own `SharedDisc` (`imports::run_page`): the campaign's script tables come from its `default.xbe` |
+| Halo 2's tags | the store under the data root: extracted by step 0 ("Halo 2's tags"); the step extracts none itself |
 
 Files go through `hostfs` (the converter crates' and `level-store`'s
 reads and writes), the clock through `timeline::host_clock`, and
 `h1_import::workers` runs its fan-out in order on `wasm32`. A missing
-input is a named error, shown to the visitor on the hint line: the
-runtime's `h2rt_halo1_import` returns 1 with it in the result buffer and
-the worker posts a `notice` (`liftedRun.ts`, `LiftedGame.tsx` `onNote`).
-A Halo 2 disc that does not extract is a named error
-(`halo2_tags::extract_shared`), and Halo 2's tags still missing from the
-store afterwards is `halo1::missing_halo2`. The success line, which says what
+input is a named error: `h2rt_import` returns 1 with it in the result
+buffer for the worker to show. A Halo 2 disc that does not extract is a
+named error (`halo2_tags::extract_shared`, step 0), and Halo 2's tags
+missing from the store at step 2 is `halo1::missing_halo2`. The success line, which says what
 the visit kept and converted, is also posted as a notice.
 
 ### Halo 2's tags
 
-`halo2_tags::extract_shared` (`src/halo2_tags.rs`) runs before the Halo 1
-import. It is `h2 tags extract`'s extraction: `tag_repo_build::drive::extract`
+`halo2_tags::extract_shared` (`src/halo2_tags.rs`) is import step 0, before
+the Halo 1 and Halo 3 steps. It is `h2 tags extract`'s extraction: `tag_repo_build::drive::extract`
 (the driver the CLI runs too, over `extract::plan_sets` and `extract::update`),
 reading the maps of the page's Halo 2 disc in place
 (`drive::disc_entries`, `Map::from_region` over a `DiscRef` stream). The three shared caches (`mainmenu`, `shared`,
@@ -155,7 +185,8 @@ reads loose character, AI and shader templates from `01a_tutorial`,
 
 `<tags>/web-extract.stamp` records the disc size, selected map names and
 extents, extractor version and tag format. An identical stamp skips extraction.
-Each map reports progress to the page as it finishes.
+Each map goes to `import_progress` as the extraction first opens it, and to
+the console as it finishes.
 
 ### Listing and loading the levels
 
@@ -195,8 +226,8 @@ the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
 
 The worker opens the files and calls `h2rt_data_open` before `h2rt_init`, with
 or without extra discs, so a visit without the disc still lists the levels
-an earlier one kept. `halo1::at_boot` syncs the pack and index
-when the import ends, including on an error. Serving a level image and writing
+an earlier one kept. Each import step syncs the pack and index when it
+ends, including on an error, and `halo1::at_boot` syncs again. Serving a level image and writing
 campaign progress also flush the index (`levels::sync_data`).
 
 A visit says on the hint line
@@ -216,14 +247,12 @@ is not compacted.
 ## Halo 3
 
 The worker gives the runtime a reader for the visitor's Halo 3 file
-(handle 4, `Kind::Halo3`, wire code 2). Before the VFS mounts,
-`halo1::at_boot` calls `halo3::convert` independently of the Halo 1
-selection. Both imports share the Halo 2 extraction, the data root and
-the installed level list.
-
-The worker reads their combined report through
-`h2rt_halo1_import`. A refusal in one import leaves the other one's
-successful levels available.
+(handle 4, `Kind::Halo3`, wire code 2). `halo3::convert` is import step 3
+(`import_with_progress`, each map told as it starts), independent of the
+Halo 1 step. Both read the store step 0 extracted (a store without Halo 2's
+tags is a named error) and share the data root and the installed level
+list. A refusal in one step leaves the other one's successful levels
+available.
 
 `h3_import::h3_store_import::playable_maps` reads the map headers and
 selects multiplayer maps and campaign missions with player insertions.

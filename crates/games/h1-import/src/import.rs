@@ -652,6 +652,18 @@ pub fn import_discs(
     halo2: &DiscRef,
     say_out: &mut dyn FnMut(String),
 ) -> Result<Summary> {
+    import_discs_progress(r, halo1, halo2, say_out, &mut |_, _, _| {})
+}
+
+/// [`import_discs`], with `progress(done, total, stem)` told as each wanted
+/// source starts converting (the browser's progress line).
+pub fn import_discs_progress(
+    r: &Request,
+    halo1: Option<DiscRef>,
+    halo2: &DiscRef,
+    say_out: &mut dyn FnMut(String),
+    progress: &mut dyn FnMut(usize, usize, &str),
+) -> Result<Summary> {
     let started_all = Instant::now();
     // The console's shape is the Halo 3 import's (`h1_store_console`): a short
     // line per map, the notes the maps said (a repeat once, with its count)
@@ -760,7 +772,11 @@ pub fn import_discs(
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
     let menu = menu_cards(&root.join(NATIVE), disc.as_mut(), &stems, &mut say);
     let index = disc.as_ref().map(DiscIndex::from);
+    let total = wanted.len();
+    let mut started = 0;
     prefetch(wanted, index.as_ref(), &ce_dirs, &donors, |(s, opened)| {
+        progress(started, total, &s.stem);
+        started += 1;
         log.borrow_mut().section(&s.stem);
         let stem = s.stem.clone();
         // What a map says while it converts: kept, and printed after the

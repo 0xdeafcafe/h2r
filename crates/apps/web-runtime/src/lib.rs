@@ -51,6 +51,8 @@ pub mod halo1;
 pub mod halo3;
 #[cfg(feature = "halo1")]
 pub mod halo2_tags;
+#[cfg(feature = "halo1")]
+pub mod imports;
 #[cfg(feature = "services")]
 pub mod levels;
 #[cfg(feature = "halo1")]

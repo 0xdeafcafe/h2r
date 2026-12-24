@@ -45,6 +45,9 @@ unsafe extern "C" {
     pub(crate) fn pack_truncate(which: u32, size: f64);
     /// Make file `which`'s writes durable.
     pub(crate) fn pack_flush(which: u32);
+    /// Import step `step` (`crate::imports::Step`) starts map `done` of
+    /// `total` (0 when not known), named by the UTF-8 at `name_ptr`.
+    pub(crate) fn import_progress(step: u32, done: u32, total: u32, name_ptr: *const u8, name_len: u32);
 }
 
 /// The network's imports (feature `services`, `crate::net`): a request on
@@ -76,7 +79,7 @@ unsafe extern "C" {
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
 pub(crate) use bindgen::{file_size, log, now_ms, read_at, wall_ms};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw", feature = "halo1"))]
-pub(crate) use bindgen::{pack_flush, pack_read, pack_size, pack_truncate, pack_write};
+pub(crate) use bindgen::{import_progress, pack_flush, pack_read, pack_size, pack_truncate, pack_write};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
 pub(crate) use bindgen::{net_http, net_http_take, net_rtc_open, net_ws_close, net_ws_open, net_ws_send};
 
@@ -113,6 +116,9 @@ mod bindgen {
         #[cfg(feature = "halo1")]
         #[wasm_bindgen(js_namespace = h2rt, js_name = pack_flush)]
         fn page_pack_flush(which: u32);
+        #[cfg(feature = "halo1")]
+        #[wasm_bindgen(js_namespace = h2rt, js_name = import_progress)]
+        fn page_import_progress(step: u32, done: u32, total: u32, name_ptr: u32, name_len: u32);
         #[wasm_bindgen(js_namespace = h2rt, js_name = net_http)]
         fn page_net_http(ptr: u32, len: u32) -> u32;
         #[wasm_bindgen(js_namespace = h2rt, js_name = net_http_take)]
@@ -213,6 +219,15 @@ mod bindgen {
         page_pack_flush(which)
     }
 
+    /// Import step `step` starts map `done` of `total`.
+    ///
+    /// # Safety
+    /// `name_ptr..name_ptr+name_len` is readable UTF-8.
+    #[cfg(feature = "halo1")]
+    pub(crate) unsafe fn import_progress(step: u32, done: u32, total: u32, name_ptr: *const u8, name_len: u32) {
+        page_import_progress(step, done, total, name_ptr as u32, name_len)
+    }
+
     /// Send the request at `ptr`; the length of its answer.
     ///
     /// # Safety
@@ -269,6 +284,13 @@ mod bindgen {
 pub(crate) fn log_line(line: &str) {
     // SAFETY: a readable UTF-8 slice for the call.
     unsafe { log(line.as_ptr(), line.len() as u32) };
+}
+
+/// Import step `step` starts map `done` of `total`, `name` (`import_progress`).
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "halo1"))]
+pub(crate) fn progress(step: u32, done: u32, total: u32, name: &str) {
+    // SAFETY: a readable UTF-8 slice for the call.
+    unsafe { import_progress(step, done, total, name.as_ptr(), name.len() as u32) };
 }
 
 /// Each panic's message to the console as `panic: …` before its trap,

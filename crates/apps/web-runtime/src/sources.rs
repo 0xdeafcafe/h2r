@@ -108,7 +108,7 @@ thread_local! {
     static MOUNTED: RefCell<Option<Arc<dyn Fs>>> = const { RefCell::new(None) };
 }
 
-/// Hold `source` as the file at `path` for the next boot ([`mount`]).
+/// Hold `source` as the file at `path` for the import ([`mount`]).
 pub fn give(kind: Kind, path: &str, source: Arc<dyn ReadOnly>) -> Result<(), String> {
     GIVEN.with(|g| g.borrow_mut().add(kind, path, source))
 }
@@ -121,8 +121,9 @@ pub fn give_page(handle: u32, kind: Kind, path: &str) -> Result<(), String> {
 }
 
 /// Lay the given files over the data root's installed file system (the
-/// kept pack `data_root::open` installed, else the visit's memory), once
-/// per file system, and the Halo 1 folders among them for the import.
+/// kept pack `data_root::open` installed, else the visit's memory; the
+/// Halo 1 import step, `crate::imports`), once per file system, and the
+/// Halo 1 folders among them for the import.
 /// Nothing given: nothing installed, no folders.
 pub fn mount() -> Vec<PathBuf> {
     GIVEN.with(|g| {

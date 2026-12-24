@@ -522,6 +522,17 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 /// [`import`] with the console's memory of a run of several imports: an error
 /// an earlier import of the run said is not said again, only counted.
 pub fn import_with(r: &Request, console: Console, say: &mut dyn FnMut(String)) -> Result<Summary> {
+    import_with_progress(r, console, say, &mut |_, _, _| {})
+}
+
+/// [`import_with`], with `progress(done, total, stem)` told as each map of
+/// [`Request::maps`] starts (the browser's progress line).
+pub fn import_with_progress(
+    r: &Request,
+    console: Console,
+    say: &mut dyn FnMut(String),
+    progress: &mut dyn FnMut(usize, usize, &str),
+) -> Result<Summary> {
     let started = Instant::now();
     let root = content::store::tags_root(r.data);
     let repo = (!r.dry_run).then(|| TagRepo::open(&root)
@@ -576,7 +587,10 @@ pub fn import_with(r: &Request, console: Console, say: &mut dyn FnMut(String)) -
                 }
                 sent = jobs.len();
             };
+            let mut begun = 0;
             let maps = each_map(r.maps, say, |stem, say| {
+                progress(begun, r.maps.len(), stem);
+                begun += 1;
                 let source = select_source(&list, stem)?;
                 if active.as_ref().is_none_or(|g| g.level != source.level) {
                     let (repo, gameplay) = Gameplay::read(&root, source.level, say)?;

@@ -104,6 +104,12 @@ pub fn set(extras: ExtraDiscs) {
     GIVEN.with(|g| *g.borrow_mut() = extras);
 }
 
+/// What the page gave, kept for the boot ([`take`]): the import steps
+/// read it before `h2rt_init` (`crate::imports`).
+pub fn given() -> ExtraDiscs {
+    GIVEN.with(|g| g.borrow().clone())
+}
+
 /// What the page gave since the last call.
 pub fn take() -> ExtraDiscs {
     GIVEN.with(|g| std::mem::take(&mut *g.borrow_mut()))

@@ -2,7 +2,8 @@
 //! importer. The page supplies a block reader, never a copy of the ISO.
 use crate::extra::{ExtraDiscs, Kind};
 use h3_import::DiscRef;
-use h3_import::h3_store_import::{Request, import, playable_maps};
+use h3_import::h3_store_console::Console;
+use h3_import::h3_store_import::{Request, import_with_progress, playable_maps};
 use h3_import::h3_store_level::ROW_FILES;
 use std::path::Path;
 
@@ -43,21 +44,28 @@ fn inputs(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Share Halo 2's extracted store with Halo 1, independently of whether
-/// the page selected a Halo 1 file or its conversion succeeded.
+/// Convert the Halo 3 disc of `extras` (`only` one map of it) into the store
+/// under `data`, which holds Halo 2's tags from the import's first step
+/// (`crate::imports`). `progress(done, total, stem)` as each map starts.
+/// `Ok(None)` when the page gave no Halo 3 disc.
 pub fn convert(
     extras: &ExtraDiscs,
-    halo2: &DiscRef,
     data: &Path,
     only: Option<&str>,
     say: &mut dyn FnMut(String),
+    progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<Option<String>, String> {
     let Some(iso) = disc(extras) else {
         return Ok(None);
     };
     let maps = selected_maps(&iso, only)?;
-    let extracted = crate::halo2_tags::extract_shared(halo2, data, say)?;
-    say(extracted.line());
+    let tags = content::store::tags_root(data);
+    if !h1_import::import::halo2_extracted(&tags) {
+        return Err(format!(
+            "Halo 3: not converted: Halo 2's tags are not extracted into {} (the Halo 3 levels name Halo 2 templates by key)",
+            tags.display()
+        ));
+    }
     let content = data.join("import-inputs/halo3");
     inputs(&content)?;
     let request = Request {
@@ -71,7 +79,7 @@ pub fn convert(
         // The browser has no folder beside the disc.
         loose: &[],
     };
-    let summary = import(&request, say).map_err(|e| format!("Halo 3: {e:#}"))?;
+    let summary = import_with_progress(&request, Console::default(), say, progress).map_err(|e| format!("Halo 3: {e:#}"))?;
     let entered = summary.maps.iter().filter(|m| m.level.entered).count();
     let kept = summary.maps.iter().filter(|m| m.skipped).count();
     let mut line = format!("Halo 3: {entered} levels converted, {kept} kept");
@@ -124,6 +132,17 @@ mod tests {
         );
         assert!(selected_maps(&source, Some("mainmenu")).is_err());
         assert!(disc(&ExtraDiscs::none()).is_none());
+    }
+
+    #[test]
+    fn a_store_without_halo_2s_tags_is_a_named_error_and_starts_no_map() {
+        let extras =
+            ExtraDiscs::none().with(Kind::Halo3, BytesDisc(fixture_disc(&retail_listing())));
+        let mut started = 0;
+        let e = convert(&extras, Path::new("/no-such-data-root"), None, &mut |_| {}, &mut |_, _, _| started += 1).unwrap_err();
+        assert!(e.starts_with("Halo 3: not converted: Halo 2's tags are not extracted"), "{e}");
+        assert_eq!(started, 0);
+        assert_eq!(convert(&ExtraDiscs::none(), Path::new("/x"), None, &mut |_| {}, &mut |_, _, _| {}), Ok(None));
     }
 
     #[test]

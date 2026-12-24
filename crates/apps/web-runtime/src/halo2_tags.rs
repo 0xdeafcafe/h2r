@@ -95,11 +95,13 @@ fn region_hash(disc: &DiscRef, e: &DiscEntry) -> Result<String, String> {
 
 /// Extract Halo 2's shared tags from `halo2` into the store under `data`,
 /// unless the store already holds them from this disc. `say` takes the
-/// plan, each map done and the outcome.
+/// plan, each map done and the outcome; `progress(done, total, stem)` each
+/// map as the extraction first opens it.
 pub fn extract_shared(
     halo2: &DiscRef,
     data: &Path,
     say: &mut dyn FnMut(String),
+    progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<Outcome, String> {
     let name = |e: String| format!("Halo 2 tags: not extracted: {e}");
     let mut iso = halo2.open().map_err(|e| name(e.to_string()))?;
@@ -124,7 +126,12 @@ pub fn extract_shared(
         });
     }
     let mut repo = TagRepo::create(&root).map_err(|e| name(e.to_string()))?;
+    let mut opened: Vec<String> = Vec::new();
     let mut open = |stem: &str| -> tags::repo::Result<map::Map<h1_import::disc::Stream>> {
+        if !opened.iter().any(|o| o == stem) {
+            progress(opened.len(), wanted.len(), stem);
+            opened.push(stem.to_owned());
+        }
         let e = wanted
             .iter()
             .find(|e| e.stem == stem)

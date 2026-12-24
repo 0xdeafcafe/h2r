@@ -131,8 +131,8 @@ pub extern "C" fn h2rt_extra_disc(kind: u32) -> u32 {
 /// The page's file `handle` (16 on; `host::read_at`, `file_size`) is the file
 /// at `path` ('/'-separated, from the picked folder: `h1pc/dangercanyon.map`)
 /// of a loose folder of `kind`: 0 a Halo 1 PC or Custom Edition map folder,
-/// the only kind. Once per file, before `h2rt_data_open` and `h2rt_init`,
-/// whose Halo 1 import reads the folders at `/sources/<folder>`
+/// the only kind. Once per file, before `h2rt_data_open`; `h2rt_import`'s
+/// Halo 1 step reads the folders at `/sources/<folder>`
 /// (`crate::sources`). Returns 0, or 1 with the reason in the result buffer
 /// for an unknown kind or a path that is not a file inside a folder.
 ///
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn h2rt_source_file(handle: u32, kind: u32, path_ptr: *con
 
 /// The kept data root: the worker has opened the pack (`which` 0) and its
 /// index (1) as sync access handles (`host::pack_*`); the module installs the
-/// file system over them as `hostfs`'s. Before `h2rt_init`, which converts the Halo 1 disc and lists its levels. Returns 0
+/// file system over them as `hostfs`'s. Before `h2rt_import` and `h2rt_init`. Returns 0
 /// with what the visit found in the result buffer (one line for the visitor).
 #[cfg(feature = "halo1")]
 #[unsafe(no_mangle)]
@@ -185,11 +185,10 @@ pub extern "C" fn h2rt_data_sync() -> u32 {
     }
 }
 
-/// What the boot did with the Halo 1 disc (`crate::halo1::at_boot`, which
-/// converts it and lists its levels while the machine boots), after
-/// `h2rt_init`. Returns 0 when it converted (the console line in the result
-/// buffer), 2 when there was nothing to say (the page gave no Halo 1 disc),
-/// or 1 with the named error in the result buffer: the page shows it to the
+/// What the boot said listing the imported levels (`crate::halo1::at_boot`,
+/// which converts nothing: `h2rt_import` did), after `h2rt_init`. Returns 0
+/// with a line in the result buffer, 2 when there was nothing to say, or 1
+/// with the named error in the result buffer: the page shows it to the
 /// visitor.
 #[cfg(feature = "halo1")]
 #[unsafe(no_mangle)]
@@ -201,6 +200,40 @@ pub extern "C" fn h2rt_halo1_import() -> u32 {
         }
         Some(Err(e)) => fail(e),
         None => 2,
+    }
+}
+
+/// Run import step `step` (`crate::imports::Step`): 0 Halo 2's tags (which
+/// 2 and 3 need), 1 the Map Pack (refused: the boot installs it), 2 Halo 1
+/// (its disc and the loose map folders), 3 Halo 3. After `h2rt_extra_disc`,
+/// `h2rt_source_file` and `h2rt_data_open`, before `h2rt_init`, once per step
+/// the visitor chose, in that order. `only` (UTF-8, may be empty) is a direct
+/// launch's map stem (`a10` of `level=halo1/a10`): only it is converted. Each
+/// map as it starts goes to `h2rt.import_progress`; the data root is synced
+/// after. Returns 0 with the outcome line in the result buffer, 1 with the
+/// named error, 2 when the page gave no input for the step.
+///
+/// # Safety
+/// `only_ptr..only_ptr+only_len` is readable.
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_import(step: u32, only_ptr: *const u8, only_len: u32) -> u32 {
+    let Some(step) = crate::imports::Step::from_code(step) else {
+        return fail(format!("import: step {step} is not one the runtime knows"));
+    };
+    // SAFETY: the caller's contract.
+    let only = match std::str::from_utf8(unsafe { bytes(only_ptr, only_len) }) {
+        Ok(s) => Some(s).filter(|s| !s.is_empty()),
+        Err(_) => return fail("import: the map name is not UTF-8".into()),
+    };
+    match crate::imports::run_page(step, only) {
+        crate::imports::Outcome::Done(line) => {
+            log(&line);
+            set_result(line.into_bytes());
+            0
+        }
+        crate::imports::Outcome::Failed(e) => fail(e),
+        crate::imports::Outcome::Nothing => 2,
     }
 }
 
