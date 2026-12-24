@@ -17,6 +17,7 @@ use cli_help::Help;
 pub mod analysis;
 pub mod brief;
 pub mod build;
+mod discover;
 pub mod grade;
 pub mod islands;
 pub mod model;
@@ -32,6 +33,7 @@ static HELP: Help = Help {
     summary: "Build and query the database of the retail image's functions, calls and data.",
     commands: &[
         ("build <xbe|iso>", "analyse the image and write the database"),
+        ("discover <xbe|iso> <dir>", "rank desktop lift cuts and export their evidence"),
         ("callers <fn>", "who calls a function (--depth N levels)"),
         ("callees <fn>", "what a function calls (--depth N levels)"),
         ("path <a> <b>", "a call path from one function to another"),
@@ -50,6 +52,9 @@ static HELP: Help = Help {
         ("unused", "functions the coverage ledger never saw run"),
     ],
     options: &[
+        ("--symbol-tables <DIR>", "discover: optional functions.tsv and labels.tsv"),
+        ("--target <N>", "discover: combine cuts toward N remaining bodies"),
+        ("--verify <N>", "discover: replay the top N batches of each kind (default 1)"),
         ("--db <FILE>", "the database (default: ~/Library/Caches/h2recomp/graph/h2.db)"),
         ("--json", "print JSON instead of text"),
         ("--direct", "follow direct calls only"),
@@ -103,6 +108,9 @@ struct Args {
     min_sessions: Option<u64>,
     image: Option<PathBuf>,
     symbols_db: Option<PathBuf>,
+    symbol_tables: Option<PathBuf>,
+    verify: Option<usize>,
+    target: Option<usize>,
     names: Option<PathBuf>,
     depth: Option<u32>,
     limit: Option<usize>,
@@ -129,6 +137,9 @@ fn parse(args: Vec<String>) -> Result<Args> {
     }
     while let Some(s) = it.next() {
         match s.as_str() {
+            "--symbol-tables" => a.symbol_tables = Some(it.next().context("--symbol-tables needs a directory")?.into()),
+            "--target" => a.target = Some(num(it.next(), "--target")?),
+            "--verify" => a.verify = Some(num(it.next(), "--verify")?),
             "--db" => a.db = Some(it.next().context("--db needs a file")?.into()),
             "--ledger" => a.ledger = Some(it.next().context("--ledger needs a file")?.into()),
             "--min-sessions" => a.min_sessions = Some(num(it.next(), "--min-sessions")?),
@@ -167,6 +178,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
         HELP.exit();
     }
     let a = parse(it.collect())?;
+    if cmd == "discover" {
+        return discover::run(&a);
+    }
+    if a.symbol_tables.is_some() || a.verify.is_some() || a.target.is_some() {
+        bail!("--symbol-tables, --verify and --target are graph discover options");
+    }
     if cmd == "build" {
         return run_build(&a);
     }

@@ -122,14 +122,18 @@ impl Replaced {
 
     /// [`Self::keep`] with the per-library audit.
     pub fn keep_audited(&self, xbe: &xbe::Xbe, analysis: &analyze::Analysis) -> analyze::prune::Cut {
+        self.keep_graph(xbe, &analyze::prune::Graph::build(xbe, analysis))
+    }
+
+    /// Replay the same policy for multiple replacement sets without decoding
+    /// the image again. The graph must come from this image and analysis.
+    pub fn keep_graph(&self, xbe: &xbe::Xbe, graph: &analyze::prune::Graph) -> analyze::prune::Cut {
         let replaced: BTreeSet<u32> = self.entries.keys().copied().collect();
-        let graph = analyze::prune::Graph::build(xbe, analysis);
-        let extra = self.calls.clone();
         let libs = analyze::prune::libraries(xbe);
         let in_library = |a: u32| libs.iter().any(|l| l.ranges.iter().any(|&(s, e)| (s..e).contains(&a)));
         let declared: BTreeSet<u32> = self.declared.keys().copied().filter(|&a| in_library(a)).collect();
-        let cold = self.gap_audit.map(|audit| audit.cold(xbe.data(), &graph));
-        analyze::prune::keep_libraries(&graph, &replaced, &declared, &extra, cold.as_deref().unwrap_or(COLD), &libs)
+        let cold = self.gap_audit.map(|audit| audit.cold(xbe.data(), graph));
+        analyze::prune::keep_libraries(graph, &replaced, &declared, &self.calls, cold.as_deref().unwrap_or(COLD), &libs)
     }
 }
 

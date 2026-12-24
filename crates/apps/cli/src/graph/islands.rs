@@ -76,6 +76,19 @@ impl Doms {
                 }
             }
         }
+        Self::from_edges(addrs, index, succ, roots)
+    }
+
+    // Both graphs use a final virtual root. Discovery takes its edges
+    // and roots from the actual keep walk, not the database overlay.
+    pub(super) fn from_edges(
+        addrs: Vec<u32>,
+        index: BTreeMap<u32, usize>,
+        mut succ: Vec<BTreeSet<usize>>,
+        roots: BTreeSet<usize>,
+    ) -> Self {
+        let n = addrs.len();
+        let root = n - 1;
         // Reachable from the tick without the virtual root.
         let mut from_tick = vec![false; n];
         if let Some(&t) = index.get(&TICK) {
@@ -194,6 +207,27 @@ impl Doms {
         let v = *self.index.get(&addr)?;
         let d = self.idom[v];
         (d != NONE && d != self.root && d != v).then(|| self.addrs[d])
+    }
+
+    /// Nodes a joint replacement disconnects in this fixed graph. Two
+    /// entries together can own a cycle that neither dominates alone.
+    pub(super) fn disconnected(&self, entries: &BTreeSet<u32>) -> BTreeSet<u32> {
+        let mut cut = vec![false; self.addrs.len()];
+        for entry in entries {
+            cut[self.index[entry]] = true;
+        }
+        let mut seen = vec![false; self.addrs.len()];
+        let mut work = vec![self.root];
+        seen[self.root] = true;
+        while let Some(v) = work.pop() {
+            for &next in &self.succ[v] {
+                if !cut[next] && !seen[next] {
+                    seen[next] = true;
+                    work.push(next);
+                }
+            }
+        }
+        self.order.iter().filter(|&&i| !seen[i]).map(|&i| self.addrs[i]).collect()
     }
 
     fn subtree(&self, v: usize) -> &[usize] {

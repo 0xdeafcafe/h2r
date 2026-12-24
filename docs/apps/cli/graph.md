@@ -50,6 +50,76 @@ If the sibling already exists, the build fails and leaves both files alone.
 | `brief --island <entry>` | the brief below, scoped to the region `<entry>` dominates instead of a cluster |
 | `brief <id\|fn> [--image xbe\|iso] [--limit N]` | one markdown page to port a cluster from: members with names and point signatures, each one's disassembly (calls and named globals annotated), the cut with each far side marked Rust or lifted, globals touched and who else writes them, the Rust that already owns a member. A function no cluster holds is briefed alone; the image defaults to the one the database was built from ([translated-tier.md](translated-tier.md) "The brief") |
 
+## Desktop lift discovery
+
+```sh
+h2 graph discover disc/default.xbe reports/lift --symbol-tables local/symbols --verify 2 --target 8000
+```
+
+This command reads an XBE or ISO directly. It runs the desktop build's
+analysis and pruning plan once, then reuses that graph for every trial.
+It needs pruning enabled. Use a fresh output directory for each run.
+
+The optional symbol directory has three tab-separated files with headers.
+`functions.tsv` has `entry module name aliases`, one row per hexadecimal
+address. A blank name preserves an ambiguous entry. The alias count
+includes repeated function labels at that address.
+
+`labels.tsv` has `address section scope kind symbol object`.
+Only `function` rows supply labels. Names annotate existing entries,
+so several labels can share an address and several addresses can have
+the same name.
+
+The `sha256` header in `names.tsv` must match the XBE. Its address
+and name pairs must match the symbol tables. Its function starts never
+affect the lift. Keep the reports with the local tables.
+
+| File | Contents |
+| --- | --- |
+| `summary.json` | Image hash, keep digest, discovered and emitted counts, symbol coverage and one joint replay of the selected batches |
+| `functions.tsv` | Each emitted address, symbol, aliases, guest bytes, first keep reason, callers, pointer slots, interior sites, Rust calls or resumes, gap evidence and instruction shape |
+| `edges.tsv` | Source, edge kind, target address and owning entry for transfers into live code. Stored sources are table slots. Rust sources use zero. |
+| `tables.tsv` | Contiguous runs of code pointers, live and dropped readers, slots pointed to by data and emitted targets |
+| `batches.tsv` | Proposed entry addresses, estimated losses, replayed losses and any proposed entries that stay live |
+
+An island starts at one entry. A module uses the entries reached from
+outside it or rooted independently. A shape groups straight-line bodies
+of at most 64 bytes by instruction codes, registers, addressing modes
+and return pop. Constants and destinations can differ.
+
+The stored batch requires every containing pointer run to have known
+readers, all dropped, with no pointer to the run from data. A live
+caller or address reference also excludes the callback. Check the
+`native_readers` column before porting. For example, a Rust initializer
+can still pass the original table to a guest constructor.
+
+The gap batch screens discoveries from padding for static references.
+It checks the graph, unaligned address words and relative 8-bit and
+32-bit transfers. The counts include references to instruction starts
+inside a body, so a table pointing just past alignment padding counts.
+Local branches to other instructions in the same body do not count.
+
+Computed targets and fall-through still need review. The image entry,
+Rust targets and bodies with outside interior entries stay out of proposed
+replacements.
+
+Batches rank by the number of bodies disconnected in the current graph,
+then by summed guest bytes. Guest byte counts include overlapping
+instructions and say nothing about host binary size. `--verify N`
+replays the top N per kind through the full library and keep rules
+(default one, zero for estimates only). Blank replay fields mean untested.
+
+With `--target N`, `target.tsv` lists a route toward N emitted bodies.
+It starts with the groups that disconnect the most additional bodies
+beyond their proposed entry points. Each step skips entries already
+disconnected. The `goal` field in `summary.json` reports a separate
+replay of the combined route, even if it falls short of N.
+
+The joint replay counts shared callees once. Every replay assumes complete
+native replacements without additional guest calls. It predicts the effect
+of those replacements. Check the symbol, calling convention, stored
+targets and actual port against retail before changing a plan.
+
 ## What is recorded
 
 | Table | Rows | From |

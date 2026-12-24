@@ -135,6 +135,16 @@ pub struct Plan {
 /// The plan for `analysis`, or `None` to lift everything: `H2_LIFT_PRUNE=0`,
 /// no list registered, or nothing replaced.
 pub fn plan(x: &xbe::Xbe, analysis: &analyze::Analysis) -> Result<Option<Plan>> {
+    let Some(replaced) = replacements(analysis)? else {
+        return Ok(None);
+    };
+    let keep = replaced.keep(x, analysis);
+    Ok(Some(Plan { keep, replaced }))
+}
+
+/// The active plan's inputs, filtered to functions present in the image.
+/// Offline tools can reuse the same reachability graph for alternative plans.
+pub fn replacements(analysis: &analyze::Analysis) -> Result<Option<Replaced>> {
     if !emit::pruned::enabled().map_err(anyhow::Error::msg)? {
         return Ok(None);
     }
@@ -145,11 +155,7 @@ pub fn plan(x: &xbe::Xbe, analysis: &analyze::Analysis) -> Result<Option<Plan>> 
         .entries
         .retain(|addr, _| analysis.functions.contains_key(addr));
     replaced.declared.retain(|addr, _| analysis.functions.contains_key(addr));
-    if replaced.entries.is_empty() {
-        return Ok(None);
-    }
-    let keep = replaced.keep(x, analysis);
-    Ok(Some(Plan { keep, replaced }))
+    Ok((!replaced.entries.is_empty()).then_some(replaced))
 }
 
 impl Plan {
