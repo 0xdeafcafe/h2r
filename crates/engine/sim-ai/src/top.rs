@@ -723,14 +723,17 @@ pub async fn ai_handle_bump(cx: &mut AiCx<'_>, object: u32, other: u32) {
     }
 }
 
-/// `1c9e10` (`eax` an object): when the AI is enabled and the object has an actor (`+0x12c`), that actor's weapon check (`1e28b0`).
-pub async fn ai_handle_stun(cx: &mut AiCx<'_>, object: u32) {
+/// `1c9e10` (`eax` an object, `edi` a pointer to a direction of three floats, `xmm0` an amount): when the AI is enabled
+/// and the object has an actor (`+0x12c`), that actor's stun (`1e28b0`, `actor_helpers::actor_handle_stun_at`) with the
+/// same `edi` and `xmm0`. Retail jumps there, so the direction is read only if the stun gets that far: nothing is read
+/// when the AI is off or the object has no actor, whatever `edi` holds.
+pub fn ai_handle_stun(cx: &mut AiCx, object: u32, direction_at: u32, amount: f32) {
     if !enabled(cx) {
         return;
     }
     let actor = cx.obj(object).field(foreign::BODY_12C_WORD);
     if actor != NONE {
-        x::ai::actor_handle_stun(cx, actor).await;
+        crate::actor_helpers::actor_handle_stun_at(cx, Handle::from_raw(actor), direction_at, amount);
     }
 }
 
@@ -1105,7 +1108,7 @@ mod tests {
                 drive(ai_initialize_for_new_structure_bsp(cx));
                 drive(ai_dispose_from_old_structure_bsp(cx));
                 drive(ai_erase(cx, NONE, 1));
-                drive(ai_handle_stun(cx, 0));
+                ai_handle_stun(cx, 0, 0x7000, 2.0);
                 drive(ai_handle_deleted_object(cx, 0));
             },
         );

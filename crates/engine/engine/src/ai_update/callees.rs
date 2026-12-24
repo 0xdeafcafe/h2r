@@ -246,7 +246,6 @@ pub const TABLE: &[Callee] = &[
     callee(0x001e18f0, "actor_handle_weapon_trade"),
     callee(0x001e1de0, "actor_in_combat"),
     callee(0x001e2030, "actor_has_ranged_weapon"),
-    callee(0x001e28b0, "actor_handle_stun"),
     callee(0x001e2990, "actor_erase"),
     callee(0x001e3480, "ai_1e3480"),
     callee(0x001e3a00, "actor_input_sample_position"),

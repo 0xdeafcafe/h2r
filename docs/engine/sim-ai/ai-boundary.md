@@ -356,6 +356,8 @@ Stage 3, closing the boundary:
 
   The clump membership ports run in Rust wherever the AI reaches them: `268510` takes the aging passes `26a210` and `26b290`, perception takes `26ace0` and the notices take `26ae30`. The `x::ai` wrappers of the four are the ports themselves, the AI row declares no callee for them, and `clumps::tests` runs `clumps_update` over a clump on a host that fails at a guest call of any of the four. `269870`, the pass before them, still calls the guest for the object iterator.
 
+  The stun reaches its actor through two ports with retail's registers. `1c9e10` takes the object in `eax`, a pointer to three direction floats in `edi` and the amount in `xmm0`; `top::ai_handle_stun` checks that the AI is enabled, reads the actor from the object body (`+0x12c`) and runs `actor_helpers::actor_handle_stun_at`, which is `1e28b0` with the direction read from `edi`. The amount is compared with the character's limit first, and `edi` is read only for an amount above it (a NaN is not above it), as retail does. A direction of length 0 is replaced by the forward vector. No hook is installed for either address, so the lifted `1c9e10` and `1e28b0` still run in the game; `actor_helpers::actor_handle_stun` (a direction array) is the typed form for Rust callers. The differential harness calls both ports through entries of its own (`oracle::entry_of`), with the cases in `tests/differential/top.rs` and `actor_helpers.rs`, including unmapped-`edi` cases that fail if the port reads the direction early.
+
   The guest calls that remain:
 
   | Call | Made by |

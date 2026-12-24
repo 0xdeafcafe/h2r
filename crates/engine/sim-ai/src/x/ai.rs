@@ -936,11 +936,6 @@ pub async fn actor_handle_bump(cx: &mut AiCx<'_>, object: u32, actor: u32) {
     call(cx, 0x1fc210, &[(Reg::Eax, object)], &[actor]).await;
 }
 
-/// `1e28b0` (`eax` an actor): the actor's weapon check.
-pub async fn actor_handle_stun(cx: &mut AiCx<'_>, actor: u32) {
-    call(cx, 0x1e28b0, &[(Reg::Eax, actor)], &[]).await;
-}
-
 /// `1e17d0` (`ebx` an actor, stack 0 an object): the actor lets go of the object.
 pub async fn actor_handle_deleted_object(cx: &mut AiCx<'_>, actor: u32, object: u32) {
     call(cx, 0x1e17d0, &[(Reg::Ebx, actor)], &[object]).await;

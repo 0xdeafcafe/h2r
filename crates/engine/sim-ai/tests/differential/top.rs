@@ -6,6 +6,8 @@ use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
 use sim_ai::records::{Actor, Squad};
 
+use crate::seed;
+
 fn off(f: &mut Fixture) {
     f.ai.globals.set_on(1);
     f.ai.globals.set_enabled(0);
@@ -14,6 +16,22 @@ fn off(f: &mut Fixture) {
 fn on(f: &mut Fixture) {
     f.ai.globals.set_on(1);
     f.ai.globals.set_enabled(1);
+}
+
+/// The first object of the table, as a raw handle.
+const OBJECT0: u32 = 0xe26f_0000;
+
+/// The AI on, the first object a biped that names no actor.
+fn no_actor(f: &mut Fixture) {
+    on(f);
+    let o = seed::object(f, 0, 0);
+    seed::set_u32(f, o, 0x12c, u32::MAX);
+}
+
+/// `stunnable` with the AI disabled.
+fn off_with_actor(f: &mut Fixture) {
+    crate::actor_helpers::stunnable(f);
+    f.ai.globals.set_enabled(0);
 }
 
 /// One squad that holds one actor, and one detached inactive actor on the globals' list.
@@ -96,6 +114,12 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1c9c00, "disabled", seed: off, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edi, 0), compare: [Valid]),
         sim_ai::case!(0x1c9c00, "no object", seed: on, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Edi, 0), compare: [Valid]),
         sim_ai::case!(0x1c9e10, "disabled", seed: off, args: Args::none().with_reg(Reg::Eax, 0), compare: [Valid]),
+        // eax: an object, edi: a pointer to a direction, xmm0: the amount. `stunnable` is the actor_helpers seed:
+        // the object names the actor, whose character has a limit of 1.0.
+        sim_ai::case!(0x1c9e10, "an object whose actor takes the stun", seed: crate::actor_helpers::stunnable, args: crate::actor_helpers::stun_args(OBJECT0, Some([0.0, 3.0, 4.0]), 2.0), compare: [Actors]),
+        sim_ai::case!(0x1c9e10, "an amount at the limit, edi unmapped", seed: crate::actor_helpers::stunnable, args: crate::actor_helpers::stun_args(OBJECT0, None, 1.0), compare: [Actors]),
+        sim_ai::case!(0x1c9e10, "an object with no actor, edi unmapped", seed: no_actor, args: crate::actor_helpers::stun_args(OBJECT0, None, 2.0), compare: [Actors]),
+        sim_ai::case!(0x1c9e10, "disabled, edi unmapped", seed: off_with_actor, args: crate::actor_helpers::stun_args(OBJECT0, None, 2.0), compare: [Actors]),
         // stack 0: the index.
         sim_ai::case!(0x1c9e50, "no globals tag", seed: on, args: Args::none().with_stack(0, 1), compare: [Ret]),
         sim_ai::case!(0x1c9e50, "an index out of range", seed: on, args: Args::none().with_stack(0, 9), compare: [Ret]),

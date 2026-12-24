@@ -551,6 +551,18 @@ pub fn actor_get_maximum_damage_velocity(cx: &mut AiCx, actor: Handle) -> f32 {
 /// float `+0x50` of the character's block at `+0x3c` (`1e4a10`) the actor keeps it: its flag `+0x3b8` set, the amount
 /// at `+0x3bc` and the direction, normalised, at `+0x3c0` (the forward vector when it has no length).
 pub fn actor_handle_stun(cx: &mut AiCx, actor: Handle, direction: [f32; 3], amount: f32) {
+    actor_stun(cx, actor, amount, |_| direction);
+}
+
+/// [`actor_handle_stun`] with the direction where retail holds it, at the guest address `direction_at` (`edi`). The three
+/// floats are read only when the amount is above the limit: a stun that returns early leaves `edi` unread, so it
+/// may hold anything.
+pub fn actor_handle_stun_at(cx: &mut AiCx, actor: Handle, direction_at: u32, amount: f32) {
+    actor_stun(cx, actor, amount, |cx| std::array::from_fn(|i| mem_f32(cx, direction_at.wrapping_add(4 * i as u32))));
+}
+
+/// `1e28b0`'s body: `direction` is asked for once the amount has passed the limit.
+fn actor_stun(cx: &mut AiCx, actor: Handle, amount: f32, direction: impl FnOnce(&mut AiCx) -> [f32; 3]) {
     let character = cx.actor(actor).character();
     let block = character_definition_vitality_properties_get(cx, character);
     if block == 0 {
@@ -560,7 +572,7 @@ pub fn actor_handle_stun(cx: &mut AiCx, actor: Handle, direction: [f32; 3], amou
     if amount.partial_cmp(&limit) != Some(std::cmp::Ordering::Greater) {
         return;
     }
-    let mut v = direction;
+    let mut v = direction(cx);
     let length = fp::normalise3(&mut v);
     let a = cx.actor_mut(actor);
     a.set_o3b8(1);
@@ -974,6 +986,8 @@ mod tests {
     #[derive(Default)]
     struct Guest {
         mem: HashMap<u32, u8>,
+        /// The addresses `read_mem` was asked for, in order.
+        reads: Vec<u32>,
         /// Address, `eax`, `ecx`, stack 0 and 1 of each callout, and the first word of its first block.
         calls: Vec<(u32, u32, u32, [u32; 2], u32)>,
         ret: Ret,
@@ -1015,6 +1029,7 @@ mod tests {
         }
 
         fn read_mem(&mut self, addr: u32, out: &mut [u8]) {
+            self.reads.push(addr);
             for (i, b) in out.iter_mut().enumerate() {
                 *b = self
                     .mem
@@ -1422,6 +1437,87 @@ mod tests {
         );
         actor_handle_stun(&mut cx!(w), a, [0.0; 3], 3.0);
         assert_eq!(w.ai.actors.get(a).expect("live").o3c0(), fp::FORWARD);
+    }
+
+    /// Where the stun tests keep the direction a stun's `edi` points at.
+    const DIRECTION: u32 = 0x7000;
+
+    /// An enabled AI, an actor whose character's limit is 1.0, its biped object and a direction `(0, 3, 4)` at
+    /// [`DIRECTION`].
+    fn stunnable(w: &mut World) -> (Handle, Handle) {
+        w.ai.globals.set_on(1);
+        w.ai.globals.set_enabled(1);
+        w.tag_index();
+        w.guest.put(0x3000 + 0x3c, 1);
+        w.guest.put(0x3000 + 0x40, 0x8000);
+        w.guest.put_f32(0x8000 + 0x50, 1.0);
+        for (i, v) in [0.0f32, 3.0, 4.0].into_iter().enumerate() {
+            w.guest.put_f32(DIRECTION + 4 * i as u32, v);
+        }
+        let a = w.actor();
+        w.set_actor(a, |a| a.set_character(tag(1)));
+        let o = w.object(0);
+        w.set_u32(o, 0x12c, a.raw());
+        (a, o)
+    }
+
+    /// Whether the guest was asked for any of the direction's three words.
+    fn direction_read(w: &World) -> bool {
+        w.guest.reads.iter().any(|at| (DIRECTION..DIRECTION + 12).contains(at))
+    }
+
+    /// `1c9e10` with the AI on: the object's actor keeps an amount above its limit, with the direction read from
+    /// `edi` and normalised, and no call leaves the AI.
+    #[test]
+    fn an_objects_stun_reaches_its_actor_with_the_direction_at_edi() {
+        let mut w = World::new();
+        let (a, o) = stunnable(&mut w);
+        crate::top::ai_handle_stun(&mut cx!(w), o.raw(), DIRECTION, 2.0);
+        let inverse = 1.0f32 / 5.0;
+        let r = w.ai.actors.get(a).expect("live");
+        assert_eq!((r.o3b8(), r.o3bc(), r.o3c0()), (1, 2.0, [0.0, 3.0 * inverse, 4.0 * inverse]));
+        assert!(direction_read(&w));
+        assert!(w.guest.addresses().is_empty());
+    }
+
+    /// An amount that is not above the limit returns before `edi` is used: the direction is not read.
+    #[test]
+    fn a_stun_not_above_the_limit_leaves_edi_unread() {
+        let mut w = World::new();
+        let (a, o) = stunnable(&mut w);
+        for amount in [1.0, 0.5, f32::NAN] {
+            crate::top::ai_handle_stun(&mut cx!(w), o.raw(), DIRECTION, amount);
+        }
+        assert_eq!(w.ai.actors.get(a).expect("live").o3b8(), 0);
+        assert!(!direction_read(&w));
+    }
+
+    /// A direction with no length keeps the forward vector, as `1e28b0` copies it.
+    #[test]
+    fn a_stun_with_no_direction_keeps_the_forward_vector() {
+        let mut w = World::new();
+        let (a, o) = stunnable(&mut w);
+        for i in 0..3 {
+            w.guest.put_f32(DIRECTION + 4 * i, 0.0);
+        }
+        crate::top::ai_handle_stun(&mut cx!(w), o.raw(), DIRECTION, 3.0);
+        let r = w.ai.actors.get(a).expect("live");
+        assert_eq!((r.o3b8(), r.o3bc(), r.o3c0()), (1, 3.0, fp::FORWARD));
+    }
+
+    /// With the AI off, or an object with no actor, `1c9e10` does nothing and reads nothing, whatever `edi` holds.
+    #[test]
+    fn a_stun_with_the_ai_off_or_no_actor_reads_nothing() {
+        let mut w = World::new();
+        let (a, o) = stunnable(&mut w);
+        w.ai.globals.set_enabled(0);
+        crate::top::ai_handle_stun(&mut cx!(w), o.raw(), DIRECTION, 2.0);
+        w.ai.globals.set_enabled(1);
+        w.set_u32(o, 0x12c, NONE);
+        crate::top::ai_handle_stun(&mut cx!(w), o.raw(), DIRECTION, 2.0);
+        assert_eq!(w.ai.actors.get(a).expect("live").o3b8(), 0);
+        assert!(w.guest.reads.is_empty(), "{:x?}", w.guest.reads);
+        assert!(w.guest.addresses().is_empty());
     }
 
     #[test]

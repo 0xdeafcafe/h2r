@@ -368,6 +368,29 @@ fn entry_of(addr: u32) -> Option<Entry> {
             Box::pin(async move { Ret::eax(sim_ai::top_tail::ai_get_root_vehicle(cx, args.esi())) })
         }));
     }
+    // `1e28b0` and `1c9e10` have no hook: the lifted ones run in the game, and `1c9e10` jumps to `1e28b0` with `edi` and
+    // `xmm0` as its caller left them. The oracle calls the ports with the registers: the actor or object in `eax`, the
+    // direction's address in `edi` (read only when the stun passes its limit) and the amount in `xmm0`.
+    if addr == 0x1e28b0 || addr == 0x1c9e10 {
+        use sim_ai::entry::{Reg, RetKind, Sig};
+        let sig = Sig::new(&[Reg::Eax, Reg::Edi], 0, RetKind::None);
+        return Some(if addr == 0x1e28b0 {
+            Entry::new(addr, sig, |cx, args| {
+                Box::pin(async move {
+                    let amount = f32::from_bits(args.xmm0);
+                    sim_ai::actor_helpers::actor_handle_stun_at(cx, sim_world::Handle::from_raw(args.eax()), args.edi(), amount);
+                    Ret::none()
+                })
+            })
+        } else {
+            Entry::new(addr, sig, |cx, args| {
+                Box::pin(async move {
+                    sim_ai::top::ai_handle_stun(cx, args.eax(), args.edi(), f32::from_bits(args.xmm0));
+                    Ret::none()
+                })
+            })
+        });
+    }
     // `b9dd0` is reached through `x::obj::object_get_origin`, which reads the AI's own table or calls the guest: the object
     // in `eax`, the position written at `esi`.
     if addr == 0xb9dd0 {
