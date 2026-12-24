@@ -22,6 +22,9 @@ pub mod read;
 mod store;
 
 pub use store::TagStore;
+/// The task-specific squad area rules the native AI walk shares with the
+/// guest hooks (docs/games/h1-runtime/ai-control.md, "Task-specific squad areas").
+pub use tags::order_areas;
 
 /// The first word of an engine extension area: the bytes `h2ex` as a
 /// little-endian word (`tags::defs::EXTENSION_SIGNATURE`, checked by a

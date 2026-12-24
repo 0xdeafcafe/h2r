@@ -19,6 +19,7 @@ use crate::cx::AiCx;
 use crate::entry::Port;
 use crate::fp;
 use crate::l2::{self, NONE, rd8, rd16, rd32, rdf, wr_vec, wr8, wr16, wr32, wrf};
+use crate::order_areas;
 use crate::perception::{f25d690, f25d740};
 use crate::top_tail::{f1caae0, f1cab80};
 use crate::x;
@@ -348,6 +349,28 @@ pub async fn f2623a0(cx: &mut AiCx<'_>, query: u32, actor: Handle, position: u32
 // The walk over a squad's positions
 // ---------------------------------------------------------------------------------------------
 
+/// Guest memory as the order area rules read it.
+struct Guest<'a, 'c>(&'a mut AiCx<'c>);
+
+impl order_areas::Read for Guest<'_, '_> {
+    fn read(&mut self, at: u32, out: &mut [u8]) -> Option<()> {
+        self.0.mem_read(at, out);
+        Some(())
+    }
+}
+
+/// The list the actor's task selects when it walks `squad`, with the actor's fields the rules read ([`order_areas`],
+/// which the guest hooks for guest callers share; docs/games/h1-runtime/ai-control.md, "Task-specific squad
+/// areas"). The squad and the actor are the AI's copies, the actor read only for a marked order; the orders and
+/// areas are the scenario's. None (an unmarked or invalid order, a linked walk, explicit or secondary areas, a
+/// command script, a behaviour with no task) keeps retail's walk.
+fn task_areas(cx: &mut AiCx, actor: Handle, squad: u32, scenario: u32) -> Option<(order_areas::Actor, order_areas::Selection)> {
+    let runtime = order_areas::Squad::read(&mut order_areas::Bytes(&l2::squad(cx.ai, squad & 0xffff).bytes[..]), 0)?;
+    order_areas::select(&mut Guest(cx), scenario, squad, &runtime, |g| {
+        order_areas::Actor::read(&mut order_areas::Bytes(&g.0.actor(actor).bytes[..]), 0)
+    })
+}
+
 /// `262180` made on a [`Count`] (see [`f262180`]).
 #[allow(clippy::too_many_arguments)]
 async fn place(
@@ -527,6 +550,9 @@ async fn walk(
             return Box::pin(walk(cx, actor, i32::from(link as i16) as u32, list, count, max, query)).await;
         }
     }
+    // An order with a list for the actor's task walks that list's areas in
+    // the same way ([`task_areas`]); anything else keeps retail's walk.
+    let definition = task_areas(cx, actor, squad, scenario).map_or(definition, |(_, selection)| selection.order);
     let second = rd8(&l2::squad(cx.ai, slot).bytes, 0x60) != 0;
     let (counts, positions) = if second { (0x5c, 0x60) } else { (0x54, 0x58) };
     let counts = definition.wrapping_add(counts);
@@ -587,7 +613,8 @@ async fn walk(
 /// `+0x32`); one without a scenario squad (`+0x2a`) walks the elements of the scenario set its slot names; one whose
 /// scenario squad has flag `0x20` and a link (`+0x4e`) walks the linked squad instead; the rest walk the scenario
 /// squad's blocks of kinds the mask picks (a target (`+0x3f2`) or not, and the query's `+0x69c`), and the mask goes to
-/// the query (`+0x69e`).
+/// the query (`+0x69e`). A marked order with a list for the actor's task walks that list's blocks instead
+/// ([`task_areas`]).
 pub async fn f261ec0(
     cx: &mut AiCx<'_>,
     actor: Handle,
@@ -667,10 +694,18 @@ pub async fn f261d20(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, quer
 /// `262590` (`eax` an actor, stack 0 a word pair, stack 1 a flag byte; `ret 8`): whether the pair is one of the
 /// positions the actor's squad (`+0x30`) may take: the squad's walk (`204ec0` with mode 4 for a flag, else 5, `| 2`
 /// with the actor's `+0x3f2`; and whether the actor has a target) over its positions (`205010`), `262640` of each.
+/// A marked order with a list for the actor's task answers from that list ([`task_areas`]).
 pub async fn f262590(cx: &mut AiCx<'_>, actor: Handle, pair: u32, flag: u8) -> bool {
     let squad = a32(cx, actor, 0x30);
     if squad == NONE {
         return false;
+    }
+    // The list the actor's task selects, the same one its walk takes ([`task_areas`]).
+    let scenario = g32(cx, SCENARIO);
+    if let Some((fields, selection)) = task_areas(cx, actor, squad, scenario)
+        && let Some(found) = selection.contains(&mut Guest(cx), &fields, pair, flag != 0)
+    {
+        return found;
     }
     let mut mode: u32 = if flag != 0 { 4 } else { 5 };
     if a8(cx, actor, 0x3f2) != 0 {
@@ -1206,3 +1241,7 @@ pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle, key: u32) {
     x::cache::f13e270(cx, cache, key, actor.raw()).await;
     wr32(&mut cx.actor_mut(actor).bytes, 0x418, key);
 }
+
+#[cfg(test)]
+#[path = "third_tests.rs"]
+mod tests;

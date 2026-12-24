@@ -717,6 +717,9 @@ pub fn register_core_film(
         .add(&crate::ai_pools::AiPools)
         .map_err(|e| anyhow::anyhow!("ai-pools: {e}"))?;
     features
+        .add(&crate::order_areas::OrderAreas)
+        .map_err(|e| anyhow::anyhow!("AI order areas: {e}"))?;
+    features
         .add(&crate::hs_runtime::HsRuntime)
         .map_err(|e| anyhow::anyhow!("HaloScript runtime: {e}"))?;
     // Halo 1's health model on Halo 1 maps (docs/games/h1-runtime/health.md): no body

@@ -559,6 +559,10 @@ points! { ALL;
     /// One actor's queued behaviors update: walks the 0x40-stride records
     /// at actor +0x90 through the dispatch table at 0x46eeb8.
     AI_UPDATE_BEHAVIORS @ 0x001a_7cc0: [fn(actor: stack 0) ret 4], Hot; "docs/games/h1-runtime/ai-control.md";
+    /// Walk an actor's active squad areas to build its position candidates.
+    AI_ORDER_AREAS @ 0x0026_1ec0: [fn(actor: stack 0, squad: stack 1, list: stack 2, count: stack 3, capacity: stack 4, query: stack 5) -> al ret 24], Hot; "docs/games/h1-runtime/ai-control.md";
+    /// Test whether a held position belongs to an actor's current order.
+    AI_ORDER_CONTAINS @ 0x0026_2590: [fn(actor: eax, position: stack 0, goal: stack 1) -> al ret 8], Hot; "docs/games/h1-runtime/ai-control.md";
     /// Lifecycle slot 55: allocates the recorded-animation array (`[0x4f5724]`, one `0xa0` slot) from the game-state allocator `[0x510c2c]`.
     RECORDINGS_ALLOCATE @ 0x001f_b2f0: [fn() ret 0]; "docs/games/h1-runtime/ai-control.md";
     /// Behaviour 91 (descriptor `0x47ea3c`): a passenger in a vehicle with

@@ -78,6 +78,70 @@ The evaluators of slots 300 (`0x002ab6c0`) and 241 (`0x002a4310`) stay on the gu
 | 300 | `(ai) -> void`, discard evaluator `0x002ab6c0` | A function-head data word starting `0x4831` selects the operation and argument types; an unmarked call gives player awareness. |
 | 305 | `(ai, object) -> void`, `0x002a53b0` | Group-aware object awareness. |
 
+## Task-specific squad areas
+
+The scenario supplies the tactics independently of the character palette.
+Attack and defence each select a native order. Its primary areas are the
+ordinary positions for that posture. Two actors can use different lists
+on the same tick without changing the squad's order or its migration state.
+
+| Active Halo 2 behaviour | Area list |
+|---|---|
+| Guard (5) | Guard for the current posture |
+| Presearch (27, 28), search, uncover, investigate (34–36), postsearch, cover-me investigate (39, 40) | Search for the current posture |
+| Pursuit sync or pursuit (37, 38) | Pursuit for either posture |
+| Other behaviour or no distinct, usable list | Current order |
+
+The behaviour is the top frame at actor `+0x90 + 0x40 × top`, with the
+stack's top the `i16` at `+0x190`, as `world.ai` reads it. The names come
+from the Halo 2 table at `0x0046f0c8`.
+
+An area's flag bit 0 (`+0x20`) must equal whether the actor has a target
+reference (`+0x26c` not none), as `0x00262180` and `0x00262590` test it.
+Nothing more of the bit is known, so the code calls it `flag0`.
+
+`crates/engine/sim-ai/src/order_areas.rs` holds the selection rules once,
+for both places an actor's areas are walked:
+
+| Path | Candidates (`0x00261ec0`) | Held position (`0x00262590`) |
+|---|---|---|
+| Native AI row | `props::third` walk, from `0x002605d0` through `0x00261d20` | `props::third::f262590` |
+| Guest callers | hook `AI_ORDER_AREAS`, reached from `0x001bcfd0` through `0x00261d20` | hook `AI_ORDER_CONTAINS`, reached from `0x001b1f70` |
+
+The guest hooks are the `ai-order-areas` feature
+(`crates/extensions/game-core/src/order_areas.rs`, re-exported in
+`game`). They take the rules through
+`sim_bridge::sim_ai_host::order_areas`.
+
+Natively, the selected order's primary list replaces the current order's
+in the same walk. The guest hook calls `0x00262180` for each selected
+area. Either way Halo 2 still expands each area, checks sectors, scores
+positions and finds routes.
+
+Explicit runtime areas, secondary lists, linked orders and unmarked orders
+keep the ordinary walk. So do a walk of another squad's order, active
+command scripts, behaviours with no task, and any row out of range. The
+rules refuse an unmarked order before they read the actor, so ordinary
+orders cost the native walk no extra actor read. They validate the whole
+selected list before any area is placed.
+
+`crates/formats/tags/src/order_areas.rs` defines the optional fields on
+each 124-byte order (`sim_tags::order_areas` re-exports it). Word `+0x22`
+is `0x5a00` with bits 0, 1 and 2 for search, guard and pursuit. Word
+`+0x2a` indexes the first appended order.
+
+The selected bits name consecutive primary lists in that order. Empty and
+equal lists need no extra row. Unmarked native orders and invalid
+descriptors use the original functions.
+
+The behaviour mapping is an approximation. Halo 1 `0x0015df10` reads
+seven masks at squad `+0x54`. Mode 5 uses pursuit, 4 uses the posture's
+guard mask and 1 uses defending guard. Other requests use the posture
+and the actor's search flag at `+0x98`, with explicit overrides.
+
+Halo 1 `0x00160bbc` can also combine ordinary and search masks and
+prefer one subset. Halo 2 uses its own ranking and retries.
+
 ## Playfight and uncover
 
 | Part | Behaviour |
@@ -216,7 +280,10 @@ Run with `cargo xtask test -p <crate>`: `h1-tags` (`ai_slots`); `h1-campaign`
 (`tests/ai/convert.rs`, `actor_control`, `squad_roster`,
 `ai_control_characters`, the `scripts::aicontrol` tests); `h1-runtime`
 (`h1_ai_control`, `h1_squad_storage`); `engine` (`ai_pools`,
-`points`).
+`points`). Order areas: `tags` (`order_areas`), `sim-ai` (`order_areas`,
+`props::third`) and `game-core` (`order_areas`) cover sparse references,
+independent actors, command priority, the native walk and membership, and
+native area placement from the guest hooks.
 
 Ignored disc tests need `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`:
 

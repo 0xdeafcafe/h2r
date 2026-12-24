@@ -63,6 +63,7 @@ pub mod markers_world;
 pub mod feature_ids;
 pub mod forge_view;
 pub mod ai_pools;
+pub mod order_areas;
 pub mod aim_assist;
 pub mod attract;
 pub mod audio_loop_agent;

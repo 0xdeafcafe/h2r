@@ -17,6 +17,9 @@ use sim_ai::x::{Host, HostFuture, Stores};
 
 use crate::callouts::{Scratch, call};
 pub use engine::ai_update::row::BEHAVIOUR_HELD;
+/// The task-specific squad area rules, for the guest hooks of the game crate
+/// (docs/games/h1-runtime/ai-control.md, "Task-specific squad areas").
+pub use sim_ai::order_areas;
 
 /// The `after` hooks of `265d30` that a Rust caller of the port also runs: `(memory, actor, reference,
 /// score) -> score`. A feature sets it when it builds (`h1_ai_control` adds the Halo 1 preference

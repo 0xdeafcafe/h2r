@@ -47,6 +47,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("lobby_tabs::switch", crate::lobby_tabs::switch::GUEST_CALLS),
     ("map_copy", crate::map_copy::GUEST_CALLS),
     ("map_select", crate::map_select::GUEST_CALLS),
+    ("order_areas", crate::order_areas::GUEST_CALLS),
     ("pause_change_map", crate::pause_change_map::GUEST_CALLS),
     ("pause_change_map::setup", crate::pause_change_map::setup::GUEST_CALLS),
     #[cfg(feature = "rules")]

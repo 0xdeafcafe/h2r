@@ -66,6 +66,7 @@ pub mod props;
 // Lane 4 and 5.
 pub mod command_scripts;
 pub mod dialogue;
+pub mod order_areas;
 pub mod orders;
 pub mod script_commands;
 pub mod squads;
