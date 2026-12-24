@@ -80,8 +80,15 @@ fn world(v: u32) -> Vec<u8> {
         WORLD + 0x1210,
         consumed.wrapping_add(some(10, &[NONE, 0, 2, 5])),
     );
-    put(WORLD + 0x1200, some(11, &[NONE, 0, 4, 0x3_fff0]));
-    put(WORLD + 0x1204, some(12, &[0, BUFFER, BUFFER]));
+    let expected = some(11, &[NONE, 0, 4, 0x3_fff0]);
+    put(WORLD + 0x1200, expected);
+    // A write near the limit still lands in the buffer.
+    let base = if expected == 0x3_fff0 {
+        BUFFER.wrapping_sub(expected)
+    } else {
+        BUFFER
+    };
+    put(WORLD + 0x1204, some(12, &[0, base, base]));
 
     for i in 0..4 {
         let at = view(i);
@@ -217,7 +224,10 @@ fn answer(resume: u32, v: u32, calls: u32, esp: u32, mem: &Guest) -> (u32, Vec<(
     match resume {
         // Iterator loops.
         0x06_900f | 0x06_902a | 0x06_97cb | 0x06_97f9 | 0x06_9842 | 0x06_986e | 0x06_9d7b
-        | 0x06_9dc5 => (u32::from(calls % 5 != 0), vec![(out(), view(calls + v))]),
+        | 0x06_9dc5 => (
+            u32::from(calls % 5 != 0 && calls < 40),
+            vec![(out(), view(calls + v))],
+        ),
         // The first view only.
         0x06_9edd | 0x06_9f3d | 0x06_a00d | 0x06_b0c1 | 0x06_b13b => {
             (bit, vec![(out(), maybe(view(v)))])
