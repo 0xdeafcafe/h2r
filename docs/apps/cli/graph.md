@@ -146,6 +146,12 @@ registers, stack, memory and call order against the original. Rerun
 discovery on the resulting boot plan to measure what actually left the
 image.
 
+Pass the earlier discovery directory as `-baseline DIR` to
+`port-plan`. Both reports must have the same image digest. `changes.tsv`
+lists removed, added and resized entries by guest address. `totals.tsv`
+gives counts and guest bytes for both keep digests. A renamed entry
+counts once and a change of extent only affects the byte total.
+
 ## What is recorded
 
 | Table | Rows | From |

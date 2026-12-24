@@ -110,7 +110,7 @@ func reports(inv *Inventory) map[string][]byte {
 	return map[string][]byte{"modules.tsv": summary.Bytes(), "methods.tsv": methods.Bytes(), "dependencies.tsv": dependencies.Bytes(), "image.txt": []byte(fmt.Sprintf("image_sha256 %s\nkeep_digest %s\nemitted %d\n", inv.Image, inv.Keep, len(inv.Methods)))}
 }
 
-func run(discovery, export, out string) error {
+func run(discovery, export, baseline, out string) error {
 	if discovery == "" || out == "" {
 		return fmt.Errorf("provide -discover DIR and -out NEW_DIR")
 	}
@@ -124,6 +124,16 @@ func run(discovery, export, out string) error {
 		}
 	}
 	files := reports(inv)
+	if baseline != "" {
+		base, err := readInventory(baseline)
+		if err != nil {
+			return fmt.Errorf("baseline: %w", err)
+		}
+		if base.Image != inv.Image {
+			return fmt.Errorf("baseline image %s differs from current image %s", base.Image, inv.Image)
+		}
+		files["changes.tsv"], files["totals.tsv"] = changes(base, inv)
+	}
 	if err := os.Mkdir(out, 0700); err != nil {
 		return err
 	}
@@ -139,9 +149,10 @@ func run(discovery, export, out string) error {
 func main() {
 	d := flag.String("discover", "", "h2 graph discover output")
 	e := flag.String("oxidise", "", "optional 0xidise export for the same image (addresses only)")
+	b := flag.String("baseline", "", "optional previous discovery report for the same image")
 	out := flag.String("out", "", "new private report directory")
 	flag.Parse()
-	if err := run(*d, *e, *out); err != nil {
+	if err := run(*d, *e, *b, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
