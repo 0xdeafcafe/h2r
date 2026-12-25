@@ -2,15 +2,9 @@
 //! Each stage can call guest code, including another destructor in this family.
 //! See docs/recompiler/emit/lift-pruning.md.
 
-use crate::callback_abi::{fnv32, pop, push};
 use anyhow::{Result, ensure};
-use emit::pruned::Root;
-use engine::sim_native::logic_flags;
+use guest_callback::{fnv32, logic_flags, pop, push};
 use runtime::{CpuAbi, Dispatch, Guest, GuestFault, TransferAbi};
-use xbe::Xbe;
-
-pub(crate) const FEATURE: &str = "host:ui_destructor";
-pub(crate) const NAME: &str = "UI screen and list destructor";
 
 const SCREEN_BASE: u32 = 0x1473d0;
 const LIST_BASE: u32 = 0x1474e8;
@@ -193,9 +187,13 @@ impl Site {
     }
 }
 
-pub(crate) fn install(dispatch: &mut Dispatch, image: &Xbe<'_>, roots: &[Root]) -> Result<()> {
-    for root in roots.iter().filter(|r| r.feature == FEATURE) {
-        let entry = root.entry;
+pub(crate) fn install<'a>(
+    dispatch: &mut Dispatch,
+    name: &'static str,
+    bytes: impl Fn(u32, usize) -> Option<&'a [u8]>,
+    selected: impl Iterator<Item = u32>,
+) -> Result<()> {
+    for entry in selected {
         let site = SITES
             .iter()
             .find(|s| s.entry == entry)
@@ -206,10 +204,10 @@ pub(crate) fn install(dispatch: &mut Dispatch, image: &Xbe<'_>, roots: &[Root]) 
             "duplicate UI destructor or resume at {entry:#x}"
         );
         ensure!(
-            fnv32(image.bytes_at(entry, site.len())?) == site.hash,
+            bytes(entry, site.len()).map(fnv32) == Some(site.hash),
             "unexpected UI destructor at {entry:#x}"
         );
-        dispatch.register_override(entry, NAME, move |cpu, ctx, _| {
+        dispatch.register_override(entry, name, move |cpu, ctx, _| {
             site.run(entry, cpu, &mut ctx.memory())
         });
         dispatch.implement_resumes(entry, site.returns(), move |cpu, ctx, pc| {

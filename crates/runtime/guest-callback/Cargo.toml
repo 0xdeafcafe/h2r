@@ -1,0 +1,12 @@
+[package]
+name = "guest-callback"
+description = "Checked guest memory, stack operations and CPU flags for native callbacks"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+runtime.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "screen-bridge"
+description = "Native screen and list callbacks and their guest entry points"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+guest-callback.workspace = true
+runtime.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+# Reuse the same cached, unmodified discovery as the boot comparisons.
+recomp = { path = "../../runtime/recomp", default-features = false }
+lifted = { path = "../../runtime/lifted" }
+analyze.workspace = true
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
+
+[lints]
+workspace = true

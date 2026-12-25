@@ -70,7 +70,7 @@ fn clobber(c: &mut CpuAbi, target: u32) {
 #[test]
 #[ignore = "needs the retail default.xbe in H2_XBE"]
 fn destructors_match_retail_at_every_call_and_return() {
-    let image = crate::callback_abi::image();
+    let image = crate::harness::image();
     let mut code = image.original();
     let mut ram = image.fixture_ram(STACK..STACK + 4096);
     let bytes = STACK as usize..STACK as usize + 4096;
@@ -81,12 +81,9 @@ fn destructors_match_retail_at_every_call_and_return() {
         let mut dispatch = Dispatch::default();
         install(
             &mut dispatch,
-            image.xbe,
-            &[Root {
-                entry,
-                feature: FEATURE.into(),
-                point: NAME.into(),
-            }],
+            "destructor",
+            |at, len| image.xbe.bytes_at(at, len).ok(),
+            std::iter::once(entry),
         )
         .unwrap();
         let mut m = Guest::new();
@@ -135,7 +132,7 @@ fn destructors_match_retail_at_every_call_and_return() {
                         assert_eq!(visits.fetch_add(1, Ordering::Relaxed), index);
                         assert_eq!(*c, expected, "{entry:#x} -> {target:#x}");
                         let m = ctx.memory();
-                        crate::callback_abi::assert_memory(&m, STACK, &stack, "at call");
+                        lifted::memory::assert_memory(&m, STACK, &stack, "at call");
                         clobber(c, target);
                         m.ret(c, pop)
                     });
@@ -150,7 +147,7 @@ fn destructors_match_retail_at_every_call_and_return() {
             );
             assert_eq!(seen.load(Ordering::Relaxed), site.returns().len());
             assert_eq!(cpu, lifted::cpu::from_interp(&oracle), "{entry:#x}");
-            crate::callback_abi::assert_memory(
+            lifted::memory::assert_memory(
                 &rt.memory(),
                 STACK,
                 &ram.bytes[bytes.clone()],

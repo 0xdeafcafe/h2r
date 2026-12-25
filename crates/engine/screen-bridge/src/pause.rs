@@ -6,17 +6,9 @@
 //! EIP is set to the retail instruction before each access, so a fault
 //! reports it.
 
-use anyhow::{Result, ensure};
-use emit::pruned::Root;
-use engine::sim_native::{add_flags, inc_flags, logic_flags, sub_flags};
-use runtime::{CpuAbi, Dispatch, Guest, GuestFault, TransferAbi};
-use xbe::Xbe;
-
-use crate::callback_abi::{fnv64, imul, leave, pop, push};
-
-pub(crate) const FEATURE: &str = "host:pause_screen_methods";
-pub(crate) const NAME: &str = "Pause screen method";
-
+use crate::callback_abi::*;
+use anyhow::Result;
+use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 const ALLOCATE: u32 = 0x1a_47fd;
 const SHOW_SCREEN: u32 = 0x14_7f6d;
 const CONTROLS_CTOR: u32 = 0x23_1df3;
@@ -45,7 +37,7 @@ const BIND_LOADER: u32 = 0x14_9f49;
 const DIFFICULTY: u32 = 0x18_f911;
 
 /// Every fixed callee and the bytes of arguments it pops.
-const CALLEES: [(u32, u32); 26] = [
+pub(crate) const CALLEES: [(u32, u32); 26] = [
     (BUILD_ITEMS, 16),
     (SET_PAUSE, 0),
     (IS_NETWORKED, 0),
@@ -76,36 +68,15 @@ const CALLEES: [(u32, u32); 26] = [
 
 /// Code the bodies hand on as callbacks: list item destructor, row choice,
 /// controls loader and the two dialog answers.
-const REFERENCES: [u32; 5] = [0x23_1e2e, 0x23_1fe3, 0x23_1db5, 0x23_23ab, 0x23_23b7];
+pub(crate) const REFERENCES: [u32; 5] = [0x23_1e2e, 0x23_1fe3, 0x23_1db5, 0x23_23ab, 0x23_23b7];
 
 const PLAYERS: u32 = 0x51_0c54;
 const REVERT: u32 = 0x54_7f6f;
 const RESTART: u32 = 0x54_7f6e;
 const USERS: u32 = 0x54_ed4d;
 
-type Run = fn(u32, &mut CpuAbi, &mut Guest) -> Result<TransferAbi, GuestFault>;
-
-struct Site {
-    entry: u32,
-    /// The retail body's length and fingerprint.
-    len: usize,
-    hash: u64,
-    run: Run,
-    resumes: &'static [u32],
-}
-
-const fn site(entry: u32, len: usize, hash: u64, run: Run, resumes: &'static [u32]) -> Site {
-    Site {
-        entry,
-        len,
-        hash,
-        run,
-        resumes,
-    }
-}
-
 // In address order.
-static SITES: [Site; 13] = [
+pub(crate) static SITES: [Site; 13] = [
     site(
         0x23_1db5,
         62,
@@ -182,65 +153,6 @@ static SITES: [Site; 13] = [
     site(0x23_2371, 58, 0xa0ac40e3284813f7, objectives_string, &[]),
     site(0x23_23b7, 12, 0xf8fbfa5701c70831, confirm_restart, &[]),
 ];
-
-pub(crate) fn entries() -> impl Iterator<Item = u32> {
-    SITES.iter().map(|s| s.entry)
-}
-
-pub(crate) fn targets() -> impl Iterator<Item = u32> {
-    CALLEES
-        .into_iter()
-        .map(|(target, _)| target)
-        .chain(REFERENCES)
-}
-
-fn push_at(cpu: &mut CpuAbi, mem: &mut Guest, pc: u32, value: u32) -> Result<(), GuestFault> {
-    cpu.eip = pc;
-    push(cpu, mem, value)
-}
-
-fn pop_at(cpu: &mut CpuAbi, mem: &Guest, pc: u32) -> Result<u32, GuestFault> {
-    cpu.eip = pc;
-    pop(cpu, mem)
-}
-
-fn read(cpu: &mut CpuAbi, mem: &Guest, pc: u32, at: u32) -> Result<u32, GuestFault> {
-    cpu.eip = pc;
-    mem.u32(at)
-}
-
-fn write(
-    cpu: &mut CpuAbi,
-    mem: &mut Guest,
-    pc: u32,
-    at: u32,
-    value: u32,
-) -> Result<(), GuestFault> {
-    cpu.eip = pc;
-    mem.set_u32(at, value)
-}
-
-/// `[esp + offset]`.
-fn stack(cpu: &mut CpuAbi, mem: &Guest, pc: u32, offset: u32) -> Result<u32, GuestFault> {
-    let at = cpu.esp.wrapping_add(offset);
-    read(cpu, mem, pc, at)
-}
-
-fn call(
-    cpu: &mut CpuAbi,
-    mem: &mut Guest,
-    pc: u32,
-    target: u32,
-    resume: u32,
-) -> Result<TransferAbi, GuestFault> {
-    cpu.eip = pc;
-    mem.call(cpu, target, resume)
-}
-
-fn ret(cpu: &mut CpuAbi, mem: &mut Guest, pc: u32, pops: u32) -> Result<TransferAbi, GuestFault> {
-    cpu.eip = pc;
-    mem.ret(cpu, pops)
-}
 
 /// `xor edx, edx; inc edx; shl edx, cl`: the local player's mask. CF is
 /// clear for every count; OF is defined only for a count of one.
@@ -721,33 +633,6 @@ fn confirm_restart(pc: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Result<Transfe
     mem.set_u8(RESTART, 1)?;
     cpu.eax = cpu.eax & !0xff | 1;
     ret(cpu, mem, 0x23_23c0, 4)
-}
-
-pub(crate) fn install(dispatch: &mut Dispatch, x: &Xbe<'_>, roots: &[Root]) -> Result<()> {
-    for root in roots.iter().filter(|r| r.feature == FEATURE) {
-        let entry = root.entry;
-        let site = SITES
-            .iter()
-            .find(|s| s.entry == entry)
-            .ok_or_else(|| anyhow::anyhow!("unknown pause screen method at {entry:#x}"))?;
-        ensure!(
-            dispatch.override_name(entry).is_none()
-                && !site.resumes.iter().any(|&pc| dispatch.resume_claimed(pc)),
-            "duplicate pause screen method or resume at {entry:#x}"
-        );
-        ensure!(
-            fnv64(x.bytes_at(entry, site.len)?) == site.hash,
-            "unexpected pause screen method at {entry:#x}"
-        );
-        dispatch.register_override(entry, NAME, move |cpu, ctx, _| {
-            (site.run)(entry, cpu, &mut ctx.memory())
-        });
-        dispatch.implement_resumes(entry, site.resumes, move |cpu, ctx, pc| {
-            (site.run)(pc, cpu, &mut ctx.memory())
-        });
-        dispatch.mark_context_only(entry);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

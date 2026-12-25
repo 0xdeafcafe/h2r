@@ -1,20 +1,35 @@
-# crates/engine
+# Engine packages
 
-The rewrites domain holds Rust that replaces a guest subsystem: ported engine functions, the native simulation, FrameScene and the native renderer, and the bridge crates that install each one behind hooks. The pure crates (`sim-core`, `sim-anim`, `sim-collision`, `sim-objects`, `sim-sound`, `sim-state`, `sim-world`, `frame-scene`, `native-render`) take typed values and use no hook and no lifted code; `scene-extract` reads guest offsets to fill a FrameScene. The bridges (`sim-bridge`, `render-bridge`) are the crates here that use `hooking`, and `engine` holds the adapters over guest memory. A crate here may depend on its own domain and on `formats`, `recompiler`, `runtime`, `platform` and `hooking`; `live`, `extensions`, `tools` and `apps` may depend on it. The rules are checked by `cargo xtask crate-graph layers --check` and set out in [crate-structure](../../docs/dev/crate-structure.md).
+The desktop program starts in [main.rs](../apps/cli/src/main.rs).
+[Boot](../apps/boot/src/lib.rs) chooses the profile and connects guest
+entry points to native handlers. Each folder here is a Cargo package.
+The [engine crate](engine/README.md) contains guest-memory adapters
+and ports that still cross subsystems.
 
-| Crate | What it is |
-|---|---|
-| [engine](engine/README.md) | Hand-written Rust replacements for engine functions, over guest memory. |
-| [sim-core](sim-core/README.md) | Shared math, exact SSE-order lanes and float rules for the native simulation. |
-| [sim-anim](sim-anim/README.md) | Native animation sampling. |
-| [sim-collision](sim-collision/README.md) | The native collision world and its queries. |
-| [sim-objects](sim-objects/README.md) | The object update: typed pool views and object kernels. |
-| [sim-script](sim-script/README.md) | HaloScript threads on the world: the scripts section and the per-tick update. |
-| [sim-sound](sim-sound/README.md) | Sound scheduling, listener, environment and mixer parameters. |
-| [sim-world](sim-world/README.md) | The World: salted slot pools, canonical save and restore, hash and RNG. |
-| [sim-state](sim-state/README.md) | Read-only typed views of the simulation for theater, stats, Live and the agent API. |
-| [sim-bridge](sim-bridge/README.md) | The guest side of the native simulation: hook installs and the tick driver. |
-| [frame-scene](frame-scene/README.md) | FrameScene: the owned, typed snapshot of a rendered frame. |
-| [scene-extract](scene-extract/README.md) | Guest memory to FrameScene; the only render code with guest offsets. |
-| [native-render](native-render/README.md) | The native GPU renderer, drawn from a FrameScene. |
-| [render-bridge](render-bridge/README.md) | The guest side of the native renderer: stage hooks and the frame step. |
+## Find a feature
+
+| Feature | Guest interface | Implementation |
+|---|---|---|
+| Menus and dialogs | [Screen families](screen-bridge/src/lib.rs) | [Screen handlers and fixtures](screen-bridge/README.md) |
+| HUD and widgets | [UI primitives](ui-prim/) | [HUD templates and layout](hud-kit-core/) |
+| Game tick | [Simulation bridge](sim-bridge/README.md) | [Tick phases](sim-game/), [world](sim-world/), [save sections](sim-section/) |
+| Actors and players | [Simulation bridge](sim-bridge/README.md) | [AI](sim-ai/), [players](sim-players/), [objects](sim-objects/), [animation](sim-anim/) |
+| Physics | [Collision bridge](sim-collision-bridge/README.md) | [Collision queries](sim-collision/), [Havok](sim-havok/) |
+| Events | [Simulation bridge](sim-bridge/README.md) | [Scripts](sim-script/), [effects](sim-effects/), [sound](sim-sound/) |
+| Replication | [Simulation bridge](sim-bridge/README.md) | [Network views](sim-net/), [read-only state](sim-state/) |
+| Rendering | [Render bridge](render-bridge/README.md), [scene extraction](scene-extract/) | [Frame data](frame-scene/), [GPU renderer](native-render/) |
+
+Shared data packages cover [game capabilities](game-registry/),
+[simulation maths](sim-core/), [tags](sim-tags/), [geometry](level-geo/),
+[lighting](level-light/) and [building a frame from level data](level-frame/).
+
+## Work on one package
+
+For a menu change, start with the handler and its sibling tests in
+[screen-bridge](screen-bridge/README.md). Run
+`scripts/agent-build cargo xtask test --disc -p screen-bridge`.
+This builds the screen tests without compiling the application, the
+renderer or the simulation. Boot tests check the combined entry points.
+
+[Crate structure](../../docs/dev/crate-structure.md) explains the dependency
+rules. Check them with `scripts/agent-build cargo xtask crate-graph layers --check`.

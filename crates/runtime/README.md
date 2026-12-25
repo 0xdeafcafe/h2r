@@ -13,6 +13,7 @@ apps sit above it and use it. See
 | Crate | What |
 |---|---|
 | [background](background/) | Background work: threads below the game's priority, the worker cap for background jobs |
+| [guest-callback](guest-callback/) | Checked memory, stack operations and CPU flags shared by native callbacks |
 | [kernel](kernel/) | The Xbox kernel's services over the runtime |
 | [lifted](lifted/) | The lifted original on the IR interpreter, the oracle for ports |
 | [recomp](recomp/) | Build and load: lift, emit, compile, load, and the interpreter fallback |

@@ -7,5 +7,6 @@
 pub mod code;
 pub mod cpu;
 pub mod image;
+pub mod memory;
 
 pub use code::{Assembled, Code, Original, StepError};

@@ -14,7 +14,7 @@ The guest adapters for [sim-collision](../sim-collision/README.md) gather argume
 | `src/mopp/` | Box and ray walks, callbacks, entries F and I |
 | `src/queries/` | Instance trace, whole query, sphere pretest and wrappers, entries E and J |
 | `src/clusters.rs`, `src/clusters/` | Flood, visit, lists, watches and BSP switch, entries G and H |
-| `src/glue.rs`, `src/preflight.rs`, `src/replay.rs` | Checked bus, alias checks, flags and floating-point replay |
+| `src/glue.rs`, `src/preflight.rs`, `src/replay.rs` | [Guest memory and flags](../../runtime/guest-callback/README.md), alias checks and floating-point replay |
 | `src/sources.rs`, `src/source_audit.rs` | Source versions and fingerprints |
 
 ## Features

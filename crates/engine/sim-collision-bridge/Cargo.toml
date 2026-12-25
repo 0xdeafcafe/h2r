@@ -9,6 +9,7 @@ description = "Guest ABI adapters, memory watches and write-back for the collisi
 doc = ["engine/sim-collision/collision-queries.md"]
 
 [dependencies]
+guest-callback.workspace = true
 sim-collision.workspace = true
 # The neutral collision writer (`wide_twin::Writer`) implements
 # `level_geo::entry::CollisionWriter`.

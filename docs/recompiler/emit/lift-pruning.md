@@ -391,11 +391,11 @@ from the image's resume table, so a return enters the body without running the e
 Unit simulation and impact callbacks share `simulation_abi.rs`. A waiting x87 instruction reports a pending
 exception before reading its operand. An unmodelled conversion preserves the destination word.
 
-| Family | Native action | Implementation under `crates/apps/boot/src/` |
+| Family | Native action | Implementation in `crates/apps/boot/src/` unless specified |
 |---|---|---|
 | Tail jumps and C++ adjustors | Jump through dispatch with the caller's stack. A subtraction adjusts ECX and sets the arithmetic flags. | `direct_tails.rs`, `adjustor_thunks.rs` |
 | Havok callbacks | Set up and release level physics. Keep exception frames around constructors and preserve member arguments and return sites. | `physics_environment_methods.rs`, `cinfo_create.rs`, `cinfo_methods.rs`, `cinfo_thunks.rs` |
-| Screens and lists | Construct embedded lists and destroy their items through the original array helper and element callback. | `ui_constructors.rs`, `ui_lists.rs`, `ui_destructors.rs` |
+| Screens and lists | Construct embedded lists and destroy their items through the original array helper and element callback. | `ui_constructors.rs`, `ui_lists.rs`, `screen-bridge/src/destructors.rs` |
 | Player widget, controllers and screens | Read player fields, handle controller state and preserve calls into the screen manager. | `player_widget.rs`, `ui_controller.rs`, `screen_queries.rs` |
 | Session and player data | Read membership and player state, update records and copy save data in the direction selected by DF. | `session_members.rs`, `session_interface.rs`, `player_queries.rs`, `result_records.rs`, `save_queries.rs` |
 | AI, objects and physics | Read and update guest records, including the original scratch registers at calls and returns. | `behavior_queries.rs`, `clump_queries.rs`, `object_queries.rs`, `unit_queries.rs`, `havok_queries.rs` |
@@ -405,7 +405,7 @@ exception before reading its operand. An unmodelled conversion preserves the des
 | AI and simulation | Walk the squad, actor, behaviour, biped, object and Havok component records. | `squad_queries.rs`, `actor_methods.rs`, `behavior_methods.rs`, `biped_queries.rs`, `object_methods.rs`, `havok_component.rs` |
 | Presentation and rules | Look up animation records, update effects and run interface and game engine methods. | `animation_definitions.rs`, `effect_queries.rs`, `interface_methods.rs`, `game_engine_queries.rs`, `gameplay_state.rs` |
 | Scalar results and field access | Preserve register widths, flags, memory access order and stack cleanup. | `scalar_returns.rs`, `simple_methods.rs`, `field_setters.rs` |
-| Menu, profile and lobby | Dispatch pause actions and preserve UI handlers, including the save slot completion at `0x2acde0`. | `pause_screen_methods.rs`, `profile_menu_methods.rs`, `save_slot_methods.rs`, `lobby_screen_methods.rs` |
+| Menus, dialogs, lists and messages | Dispatch screen actions and preserve UI handlers, including the save slot completion at `0x2acde0`. | `screen-bridge/src/lib.rs`, `profile_menu_methods.rs`, `save_slot_methods.rs`, `lobby_screen_methods.rs` |
 | Simulation actions and views | Read event descriptions, check join progress and deliver floating-point exceptions at the original instruction. | `simulation_abi.rs`, `simulation_unit_methods.rs`, `simulation_weapon_methods.rs`, `simulation_view_methods.rs` |
 | Render passes | Retain particle methods reached through both object tables. | `render_pass_methods.rs` |
 
@@ -413,7 +413,7 @@ The shift handler owns the completion buttons' return at `0x238bdb`. The cursor 
 `ai_swarm_methods::usb_tree` owns USB callbacks. Voice requests use `voice_dispatch_methods` and completions call `voice_participant_methods`.
 
 Boot owns the lift plan and passes selected addresses and a byte reader to the bridge, which handles SIMD and x87.
-Adapters use `callback_abi.rs` to check fingerprints and preserve the last completed stack access on a fault.
+Boot reads `screen_bridge::FAMILIES` for screen entries and targets. Adapters share fingerprint and stack checks through `guest-callback`.
 `Dispatch::resume_claimed` checks image selectors and native continuations before binding a return site.
 
 The image test `only_the_table_callbacks_leave_the_shared_image` restores each family in reverse order. It compares

@@ -12,7 +12,7 @@ For a fixture with a contiguous scratch area above the XBE, use
 the image extent and copies RAM through `end`. Map the same range in
 the native guest so both paths fault at the same boundary.
 
-Boot’s `callback_abi::image` and the simulation bridge’s
+Boot’s `callback_abi::image`, the screen bridge’s `harness::image` and the simulation bridge’s
 `lifted_diff::original_image` share raw instruction discovery across test
 processes through the [boot cache](../boot.md). Each test runs the original
 instructions against its own copy of memory. Render-specific entry points
@@ -26,3 +26,4 @@ prunes it. See [lift pruning](../../recompiler/emit/lift-pruning.md#differential
 | `image` | Loads, verifies and analyses the retail XBE once per test binary. The tests use `H2_XBE` or `disc/default.xbe` and skip without an image. `Rng` supplies seeded fixtures. |
 | `code` | `Original` lifts functions on demand. `Assembled` lowers x86 for synthetic tests. `step`, `segment` and `run_until` drive the interpreter. `segment_with_tails` also stops at jumps to callees selected by the fixture. |
 | `cpu` | Converts between the runtime and interpreter register files and reports register differences. |
+| `memory` | Captures guest regions at call boundaries and compares them with the original writes. |

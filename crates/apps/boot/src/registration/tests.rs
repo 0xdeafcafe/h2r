@@ -1944,10 +1944,15 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::ai_script_runtime::FEATURE, 7, 1788),
         (crate::multiplayer_math::FEATURE, 14, 5510),
         (crate::simulation_view_methods::FEATURE, 10, 890),
-        (crate::ui_destructors::FEATURE, 46, 1593),
         (crate::voice_dispatch_methods::FEATURE, 13, 581),
         (crate::physics_environment_methods::FEATURE, 10, 737),
-        (crate::pause_screen_methods::FEATURE, 13, 756),
+        ("host:ui_destructor", 46, 1593),
+        ("host:pause_screen_methods", 13, 756),
+        ("host:screen_dialog_methods", 42, 2499),
+        ("host:list_panes", 7, 239),
+        ("host:screen_browser", 34, 2413),
+        ("host:main_menu", 29, 1994),
+        ("host:message_screens", 38, 2459),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {

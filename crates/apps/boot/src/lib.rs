@@ -35,12 +35,27 @@ pub mod store_status;
 mod callback_abi;
 mod simulation_abi;
 
+type Installer = dyn Fn(&mut runtime::Dispatch, &xbe::Xbe<'_>, &[emit::pruned::Root]) -> anyhow::Result<()> + Send + Sync;
+
 struct CallbackFamily {
     name: &'static str,
     feature: &'static str,
     entries: Box<[u32]>,
     targets: Box<[u32]>,
-    install: fn(&mut runtime::Dispatch, &xbe::Xbe<'_>, &[emit::pruned::Root]) -> anyhow::Result<()>,
+    install: Box<Installer>,
+}
+
+fn screens(family: &'static screen_bridge::Family) -> CallbackFamily {
+    CallbackFamily {
+        name: family.name,
+        feature: family.feature,
+        entries: family.entries(),
+        targets: family.targets(),
+        install: Box::new(move |dispatch, image, roots| {
+            let selected = roots.iter().filter(|r| r.feature == family.feature).map(|r| r.entry);
+            family.install(dispatch, |at, len| image.bytes_at(at, len).ok(), selected)
+        }),
+    }
 }
 
 // Bridge implementations receive only the selected addresses and a byte
@@ -69,15 +84,15 @@ macro_rules! callback_families {
     ($($module:ident $(=> $path:path)?),+ $(,)?) => {
         $(callback_module!($module $(, $path)?);)+
         static CALLBACK_FAMILIES: std::sync::LazyLock<Box<[CallbackFamily]>> =
-            std::sync::LazyLock::new(|| Box::new([$(
+            std::sync::LazyLock::new(|| [$(
                 CallbackFamily {
                     name: $module::NAME,
                     feature: $module::FEATURE,
                     entries: $module::entries().collect(),
                     targets: $module::targets().collect(),
-                    install: $module::install,
+                    install: Box::new($module::install),
                 },
-            )+]));
+            )+].into_iter().chain(screen_bridge::FAMILIES.iter().map(screens)).collect());
     };
 }
 
@@ -240,10 +255,8 @@ callback_families!(
     ai_script_runtime,
     multiplayer_math => sim_bridge::multiplayer_math,
     simulation_view_methods,
-    ui_destructors,
     voice_dispatch_methods,
     physics_environment_methods,
-    pause_screen_methods,
 );
 
 mod constant_getters;
