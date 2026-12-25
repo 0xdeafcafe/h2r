@@ -1962,6 +1962,10 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:havok_simulation_island", 20, 3385),
         ("host:havok_world_listeners", 12, 1397),
         ("host:havok_stream_reader", 13, 991),
+        ("host:havok_collections", 42, 3128),
+        ("host:havok_constraints", 50, 5970),
+        ("host:havok_shapes", 35, 6585),
+        ("host:havok_world_objects", 28, 4311),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {

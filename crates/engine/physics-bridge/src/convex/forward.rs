@@ -1,7 +1,7 @@
 //! Wrapper shapes forward their queries to an inner shape; the sweep shape
 //! keeps it at `+30h` and the welder shape at `+0Ch`.
 
-use super::machine::{M, R, Step};
+use crate::shape_math::{M, R, Step};
 
 /// Where a wrapper keeps its inner shape.
 pub(super) const SWEEP_CHILD: u32 = 0x30;

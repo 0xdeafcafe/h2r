@@ -9,6 +9,10 @@ and the state it advances live in [sim-havok](../sim-havok/).
 | `islands` | Track simulation island membership, sizes and broad phase pairs |
 | `convex` | Convex shape queries and swept shapes |
 | `streams` | Buffered reads, skips, marks, seeks and position |
+| `world` | World membership, properties and island merges |
+| `shapes` | Primitive shape bounds, support points and ray casts |
+| `collections` | Class metadata, pointer maps, collision filters and shape lists |
+| `constraints` | Ragdoll constraints, contacts and rigid body deactivation |
 
 Each module declares the entries it owns, their return addresses and its
 external targets. [Boot](../../apps/boot/) selects them by profile.

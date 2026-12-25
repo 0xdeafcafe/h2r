@@ -4,7 +4,7 @@
 use x87::abi::arith_op;
 
 use super::forward::{SWEEP_CHILD, base_record_call};
-use super::machine::{M, R, Step};
+use crate::shape_math::{M, R, Step};
 
 const VTABLE: u32 = 0x41_22f0;
 const BASE_VTABLE: u32 = 0x45_53c8;

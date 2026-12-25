@@ -9,7 +9,6 @@ use crate::callback_abi::{Site, site};
 
 mod construct;
 mod forward;
-mod machine;
 mod shape;
 mod sweep;
 mod vertices;
@@ -20,7 +19,7 @@ mod tests;
 /// A site body behind the adapter's function signature.
 macro_rules! body {
     ($body:path) => {
-        |pc, cpu, mem| machine::run($body, pc, cpu, mem)
+        |pc, cpu, mem| crate::shape_math::run($body, pc, cpu, mem)
     };
 }
 

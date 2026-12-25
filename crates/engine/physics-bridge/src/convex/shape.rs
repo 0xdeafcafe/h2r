@@ -2,8 +2,8 @@
 
 use x87::abi::arith_op;
 
-use super::machine::{M, Step};
 use super::sweep::sum3;
+use crate::shape_math::{M, Step};
 
 /// The support vertex's projection on a direction, plus the radius, in ST0.
 pub(super) fn maximum_projection(m: &mut M, pc: u32) -> Step {

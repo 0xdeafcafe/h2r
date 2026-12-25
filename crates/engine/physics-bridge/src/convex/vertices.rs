@@ -5,7 +5,7 @@
 
 use x87::abi::arith_op;
 
-use super::machine::{M, R, Step};
+use crate::shape_math::{M, R, Step};
 
 /// The bytes of one block, and of one lane within it.
 const BLOCK: u32 = 0x30;

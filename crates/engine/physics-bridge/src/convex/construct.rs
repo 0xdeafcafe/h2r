@@ -3,7 +3,7 @@
 
 use x87::abi::arith_op;
 
-use super::machine::{M, R, Step};
+use crate::shape_math::{M, R, Step};
 
 const ALLOCATOR: u32 = 0x48_0118;
 const RESERVE: u32 = 0x2d_9160;

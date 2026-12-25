@@ -1,8 +1,13 @@
 //! Havok callbacks that are still invoked through the guest calling convention.
+mod collections;
+mod constraints;
 mod convex;
 mod islands;
 mod listeners;
+mod shape_math;
+mod shapes;
 mod streams;
+mod world;
 
 #[cfg(test)]
 use callback_tests as harness;
@@ -36,5 +41,33 @@ pub static FAMILIES: &[Family] = &[
         sites: &streams::SITES,
         callees: &streams::CALLEES,
         references: &streams::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_collections",
+        name: "Havok collections and collision filters",
+        sites: &collections::SITES,
+        callees: &collections::CALLEES,
+        references: &collections::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_constraints",
+        name: "Havok constraints and contacts",
+        sites: &constraints::SITES,
+        callees: &constraints::CALLEES,
+        references: &constraints::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_shapes",
+        name: "Havok primitive shapes",
+        sites: &shapes::SITES,
+        callees: &shapes::CALLEES,
+        references: &shapes::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_world_objects",
+        name: "Havok world objects",
+        sites: &world::SITES,
+        callees: &world::CALLEES,
+        references: &world::REFERENCES,
     },
 ];
