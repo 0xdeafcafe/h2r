@@ -45,15 +45,16 @@ struct CallbackFamily {
     install: Box<Installer>,
 }
 
-fn screens(family: &'static screen_bridge::Family) -> CallbackFamily {
+fn native_callbacks(family: &'static guest_callback::site::Family) -> CallbackFamily {
     CallbackFamily {
         name: family.name,
         feature: family.feature,
-        entries: family.entries(),
-        targets: family.targets(),
+        entries: family.entries().collect(),
+        targets: family.targets().collect(),
         install: Box::new(move |dispatch, image, roots| {
             let selected = roots.iter().filter(|r| r.feature == family.feature).map(|r| r.entry);
             family.install(dispatch, |at, len| image.bytes_at(at, len).ok(), selected)
+                .map_err(anyhow::Error::msg)
         }),
     }
 }
@@ -92,11 +93,15 @@ macro_rules! callback_families {
                     targets: $module::targets().collect(),
                     install: Box::new($module::install),
                 },
-            )+].into_iter().chain(screen_bridge::FAMILIES.iter().map(screens)).collect());
+            )+].into_iter()
+                .chain(screen_bridge::FAMILIES.iter().map(native_callbacks))
+                .chain(physics_bridge::FAMILIES.iter().map(native_callbacks))
+                .collect());
     };
 }
 
 callback_families!(
+    ui_destructors => screen_bridge::destructors,
     adjustor_thunks,
     cinfo_create,
     cinfo_thunks,

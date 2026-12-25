@@ -1953,6 +1953,15 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:screen_browser", 34, 2413),
         ("host:main_menu", 29, 1994),
         ("host:message_screens", 38, 2459),
+        ("host:message_views", 36, 5301),
+        ("host:screen_preferences", 37, 3229),
+        ("host:screen_progress", 25, 5285),
+        ("host:saved_game_screens", 37, 2685),
+        ("host:screen_widgets", 32, 3368),
+        ("host:havok_convex_shape", 28, 3861),
+        ("host:havok_simulation_island", 20, 3385),
+        ("host:havok_world_listeners", 12, 1397),
+        ("host:havok_stream_reader", 13, 991),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {

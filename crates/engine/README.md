@@ -16,7 +16,7 @@ and ports that still cross subsystems.
 | HUD and widgets | [UI primitives](ui-prim/) | [HUD templates and layout](hud-kit-core/) |
 | Game tick | [Simulation bridge](sim-bridge/README.md) | [Tick phases](sim-game/), [world](sim-world/), [save sections](sim-section/) |
 | Actors and players | [Simulation bridge](sim-bridge/README.md) | [AI](sim-ai/), [players](sim-players/), [objects](sim-objects/), [animation](sim-anim/) |
-| Physics | [Collision bridge](sim-collision-bridge/README.md) | [Collision queries](sim-collision/), [Havok](sim-havok/) |
+| Physics | [Havok callbacks](physics-bridge/README.md), [Collision bridge](sim-collision-bridge/README.md) | [Collision queries](sim-collision/), [Havok](sim-havok/) |
 | Events | [Simulation bridge](sim-bridge/README.md) | [Scripts](sim-script/), [effects](sim-effects/), [sound](sim-sound/) |
 | Replication | [Simulation bridge](sim-bridge/README.md) | [Network views](sim-net/), [read-only state](sim-state/) |
 | Rendering | [Render bridge](render-bridge/README.md), [scene extraction](scene-extract/) | [Frame data](frame-scene/), [GPU renderer](native-render/) |

@@ -8,14 +8,13 @@ license.workspace = true
 [dependencies]
 guest-callback.workspace = true
 runtime.workspace = true
+simd.workspace = true
+x87.workspace = true
 anyhow.workspace = true
 
 [dev-dependencies]
-# Reuse the same cached, unmodified discovery as the boot comparisons.
-recomp = { path = "../../runtime/recomp", default-features = false }
+callback-tests.workspace = true
 lifted = { path = "../../runtime/lifted" }
-analyze.workspace = true
-iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
 
 [lints]
 workspace = true

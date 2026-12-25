@@ -6,6 +6,9 @@ use anyhow::{Result, ensure};
 use guest_callback::{fnv32, logic_flags, pop, push};
 use runtime::{CpuAbi, Dispatch, Guest, GuestFault, TransferAbi};
 
+pub const NAME: &str = "UI screen and list destructor";
+pub const FEATURE: &str = "host:ui_destructor";
+
 const SCREEN_BASE: u32 = 0x1473d0;
 const LIST_BASE: u32 = 0x1474e8;
 const UNLINK: u32 = 0x22f092;
@@ -106,11 +109,11 @@ const SITES: &[Site] = &[
     screen(0x2c8b50, 0xb6e659ff, 0x7f8, 0x1474b2),
 ];
 
-pub(crate) fn entries() -> impl Iterator<Item = u32> {
+pub fn entries() -> impl Iterator<Item = u32> {
     SITES.iter().map(|s| s.entry)
 }
 
-pub(crate) fn targets() -> impl Iterator<Item = u32> {
+pub fn targets() -> impl Iterator<Item = u32> {
     // The array helper invokes the supplied element destructor indirectly.
     SITES
         .iter()
@@ -187,12 +190,12 @@ impl Site {
     }
 }
 
-pub(crate) fn install<'a>(
+pub fn install<'a>(
     dispatch: &mut Dispatch,
-    name: &'static str,
     bytes: impl Fn(u32, usize) -> Option<&'a [u8]>,
     selected: impl Iterator<Item = u32>,
 ) -> Result<()> {
+    let name = NAME;
     for entry in selected {
         let site = SITES
             .iter()

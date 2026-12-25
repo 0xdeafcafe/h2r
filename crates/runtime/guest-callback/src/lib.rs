@@ -1,4 +1,6 @@
 //! The guest calling convention shared by native adapters and test doubles.
+pub mod site;
+
 use runtime::guest::Access;
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi, events::GuestException};
 

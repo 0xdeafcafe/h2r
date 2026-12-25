@@ -413,7 +413,7 @@ The shift handler owns the completion buttons' return at `0x238bdb`. The cursor 
 `ai_swarm_methods::usb_tree` owns USB callbacks. Voice requests use `voice_dispatch_methods` and completions call `voice_participant_methods`.
 
 Boot owns the lift plan and passes selected addresses and a byte reader to the bridge, which handles SIMD and x87.
-Boot reads `screen_bridge::FAMILIES` for screen entries and targets. Adapters share fingerprint and stack checks through `guest-callback`.
+Boot reads `screen_bridge::FAMILIES` and `physics_bridge::FAMILIES` for entries and targets. The `guest-callback` installer checks fingerprints and return sites before binding a family.
 `Dispatch::resume_claimed` checks image selectors and native continuations before binding a return site.
 
 The image test `only_the_table_callbacks_leave_the_shared_image` restores each family in reverse order. It compares

@@ -993,6 +993,7 @@ dependencies = [
  "movies",
  "native-render",
  "perf",
+ "physics-bridge",
  "png 0.18.1",
  "recomp",
  "render-bridge",
@@ -1132,6 +1133,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca79160522b4aed4a69bab673bee78d3884d44240c78c96cb04b7557d532b4dc"
 dependencies = [
  "bytes",
+]
+
+[[package]]
+name = "callback-tests"
+version = "0.1.0"
+dependencies = [
+ "analyze",
+ "guest-callback",
+ "iced-x86",
+ "lifted",
+ "recomp",
+ "runtime",
 ]
 
 [[package]]
@@ -8393,6 +8406,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "physics-bridge"
+version = "0.1.0"
+dependencies = [
+ "callback-tests",
+ "guest-callback",
+ "runtime",
+ "simd",
+ "x87",
+]
+
+[[package]]
 name = "pico-args"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9742,13 +9766,13 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 name = "screen-bridge"
 version = "0.1.0"
 dependencies = [
- "analyze",
  "anyhow",
+ "callback-tests",
  "guest-callback",
- "iced-x86",
  "lifted",
- "recomp",
  "runtime",
+ "simd",
+ "x87",
 ]
 
 [[package]]

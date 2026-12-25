@@ -1,0 +1,17 @@
+[package]
+name = "callback-tests"
+description = "Retail call, return and memory comparisons for native callback packages"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+guest-callback.workspace = true
+runtime.workspace = true
+recomp = { path = "../recomp", default-features = false }
+lifted = { path = "../lifted" }
+analyze.workspace = true
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
+
+[lints]
+workspace = true

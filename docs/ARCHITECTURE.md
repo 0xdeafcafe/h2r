@@ -203,6 +203,7 @@ the workspace checks are in
 | `wasmgen-abi` | recompiler | The import, memory and section contract between wasmgen's modules and the browser runtime (docs/recompiler/wasmgen/wasm-tier.md) | [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) |  |
 | `x87` | recompiler | Exact software x87 (ext80) helpers that lifted x87 code calls ([FLOAT-ABI.md](recompiler/x87/float-abi.md)) † | [FLOAT-ABI.md](recompiler/x87/float-abi.md) | done |
 | `background` | runtime | Background work in the game process: named threads below the game's own priority, and the worker cap for background jobs (docs/runtime/background/background-work.md) | [background-work.md](runtime/background/background-work.md) |  |
+| `callback-tests` | runtime | Retail call, return and memory comparisons for native callback packages |  |  |
 | `guest-callback` | runtime | Checked guest memory, stack operations and CPU flags for native callbacks |  |  |
 | `kernel` | runtime | Xbox kernel HLE: threads, scheduling on a logical clock, sync, memory, files ([kernel-imports.md](runtime/kernel/kernel-imports.md), [kernel README](../crates/runtime/kernel/README.md)) † | [kernel-imports.md](runtime/kernel/kernel-imports.md), [kernel README](../crates/runtime/kernel/README.md) | in progress: covers the boot to the menu and the first level |
 | `lifted` | runtime | The lifted original on the IR interpreter: the oracle for port differential tests (docs/runtime/lifted/shadow-exec.md) | [shadow-exec.md](runtime/lifted/shadow-exec.md) |  |
@@ -243,6 +244,7 @@ the workspace checks are in
 | `level-geo` | engine | Level geometry with no guest and no GPU: typed 32-bit ids, the retail limits and the widened render sections a structure holds (docs/engine/wide-geometry.md); the renderer and the sim crates both read it | [wide-geometry.md](engine/wide-geometry.md) |  |
 | `level-light` | engine | Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, Studio's bake progress and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it | [crate-structure.md](dev/crate-structure.md) |  |
 | `native-render` | engine | Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/engine/native-render/native-renderer.md) | [native-renderer.md](engine/native-render/native-renderer.md) |  |
+| `physics-bridge` | engine | Native physics callbacks and their guest entry points |  |  |
 | `render-bridge` | engine | The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/engine/frame-scene/frame-scene.md) | [native-renderer.md](engine/native-render/native-renderer.md), [frame-scene.md](engine/frame-scene/frame-scene.md) | in progress |
 | `scene-extract` | engine | Guest record readers and simulation frame extraction for FrameScene (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
 | `screen-bridge` | engine | Native screen and list callbacks and their guest entry points |  |  |

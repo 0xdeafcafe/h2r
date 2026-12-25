@@ -63,6 +63,7 @@ vr-grip = { path = "crates/formats/vr-grip" }
 analyze = { path = "crates/recompiler/analyze" }
 symbols = { path = "crates/recompiler/symbols" }
 runtime = { path = "crates/runtime/runtime" }
+callback-tests = { path = "crates/runtime/callback-tests" }
 guest-callback = { path = "crates/runtime/guest-callback" }
 ir = { path = "crates/recompiler/ir" }
 opt = { path = "crates/recompiler/opt" }

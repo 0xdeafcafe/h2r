@@ -81,7 +81,6 @@ fn destructors_match_retail_at_every_call_and_return() {
         let mut dispatch = Dispatch::default();
         install(
             &mut dispatch,
-            "destructor",
             |at, len| image.xbe.bytes_at(at, len).ok(),
             std::iter::once(entry),
         )

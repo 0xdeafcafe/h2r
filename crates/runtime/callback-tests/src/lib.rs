@@ -1,6 +1,6 @@
 //! Compare complete call and return boundaries with the original. Each
 //! fixture supplies only its world, callee semantics and input variants.
-use crate::callback_abi::Site;
+use guest_callback::site::{Site, install};
 use lifted::memory::{assert_memory, check_snapshot, snapshot};
 use runtime::{
     CpuAbi, Dispatch, Event, ExecCtx, Guest, Runner, Runtime, guest::Permissions,
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 type World = fn(u32, u32, &mut CpuAbi, &mut dyn FnMut(u32, u32));
 type Answer = fn(u32, u32, &mut CpuAbi) -> Option<(u32, u32)>;
-pub(crate) struct Fixture {
+pub struct Fixture {
     pub virtuals: &'static [(u32, u32)],
     pub regions: &'static [(u32, usize)],
     pub sp: u32,
@@ -20,7 +20,7 @@ pub(crate) struct Fixture {
     pub answer: Answer,
 }
 
-pub(crate) fn compare(
+pub fn compare(
     sites: &'static [Site],
     callees: &[(u32, u32)],
     references: &[u32],
@@ -34,7 +34,7 @@ pub(crate) fn compare(
         world,
         answer,
     } = fixture;
-    let image = crate::harness::image();
+    let image = image();
     let mut code = image.original();
     let &(base, len) = regions
         .iter()
@@ -105,9 +105,9 @@ pub(crate) fn compare(
         let case_number = Arc::new(Mutex::new(0));
         let expected = Arc::new(Mutex::new(VecDeque::<(CpuAbi, Vec<u8>)>::new()));
         let mut dispatch = Dispatch::default();
-        crate::install(
+        install(
             &mut dispatch,
-            "screen",
+            "test callback",
             sites,
             |at, len| image.xbe.bytes_at(at, len).ok(),
             std::iter::once(entry),
@@ -118,7 +118,12 @@ pub(crate) fn compare(
             dispatch.register_override(target, "test callee", move |c, ctx, _| {
                 let mut memory = ctx.memory();
                 let (want, bytes) = expected.lock().unwrap().pop_front().expect("extra call");
-                assert_eq!(*c, want, "call to {target:#x}");
+                assert_eq!(
+                    *c,
+                    want,
+                    "{entry:#x} case {} call to {target:#x}",
+                    *case_number.lock().unwrap()
+                );
                 check_snapshot(regions, &memory, &bytes, "at a call");
                 if let Some((at, value)) = answer(target, *case_number.lock().unwrap(), c) {
                     memory.set_u32(at, value)?;
@@ -170,7 +175,8 @@ pub(crate) fn compare(
             let mut oracle = lifted::cpu::to_interp(&cpu);
             for n in 0.. {
                 assert!(n <= 128, "{case} did not return");
-                lifted::code::run_until(&mut code, &mut oracle, &mut ram, 1_000, |c| {
+                // Scanning a full 256-unit message needs about 1,800 instructions.
+                lifted::code::run_until(&mut code, &mut oracle, &mut ram, 4_096, |c| {
                     c.eip == HARNESS_EXIT || stubs.iter().any(|&(t, _)| t == c.eip)
                 })
                 .unwrap_or_else(|error| panic!("{case}: {error}"));
@@ -183,15 +189,15 @@ pub(crate) fn compare(
                     .unwrap()
                     .push_back((at.clone(), snapshot(regions, &ram.bytes)));
                 let (target, pops) = *stubs.iter().find(|&&(t, _)| t == at.eip).unwrap();
+                if let Some((to, value)) = answer(target, k, &mut at) {
+                    assert!(ram.load(to, &value.to_le_bytes()));
+                }
                 let back = ram.read_u32(at.esp).unwrap();
                 if back != HARNESS_EXIT {
                     resumed.insert(back);
                 }
                 at.eip = back;
                 at.esp = at.esp.wrapping_add(4 + pops);
-                if let Some((to, value)) = answer(target, k, &mut at) {
-                    assert!(ram.load(to, &value.to_le_bytes()));
-                }
                 oracle = lifted::cpu::to_interp(&at);
             }
             let result = Runner { max_transfers: 512 }.run(&mut cpu, &mut ctx, entry);
@@ -216,7 +222,7 @@ pub(crate) fn compare(
     }
 }
 
-pub(crate) fn image() -> &'static lifted::image::Image {
+pub fn image() -> &'static lifted::image::Image {
     lifted::image::Image::get_with(|x| recomp::discover_original(x).unwrap())
         .expect("set H2_XBE to the private base image")
 }

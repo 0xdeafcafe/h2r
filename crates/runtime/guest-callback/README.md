@@ -5,7 +5,7 @@ dependency is [runtime](../runtime/).
 
 ## Where it sits
 
-Screen, collision and boot adapters use the same checked operations.
+Screen, physics, collision and boot adapters use the same checked operations.
 The adapters own the guest addresses and select instructions. This
 package has no knowledge of the executable or application profiles.
 
@@ -20,3 +20,11 @@ same interface to record writes or model aliases.
 
 Run `scripts/agent-build cargo xtask test -p guest-callback`. For comparisons
 with the original instructions, run the tests in the consuming package.
+
+## Entry points
+
+`src/site.rs` defines a `Family` of handlers and their guest targets.
+Installation checks the whole selection before publishing any entries.
+`Site::invoke` releases the guest memory borrow before reporting a divide
+error, a protection fault, an SSE or x87 exception, or an unmodelled stop.
+The [comparison harness](../callback-tests/) uses the same installer.

@@ -19,6 +19,7 @@ h3-render = { path = "../../games/h3-render", optional = true }
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../engine/render-bridge", default-features = false }
 sim-bridge = { path = "../../engine/sim-bridge" }
+physics-bridge = { path = "../../engine/physics-bridge" }
 screen-bridge = { path = "../../engine/screen-bridge" }
 # Halo 3's movement step, registered at startup (docs/dev/multi-game.md).
 h3-sim = { path = "../../games/h3-sim" }

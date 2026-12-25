@@ -210,17 +210,19 @@ implementations live with the `h2` binary in `crates/apps/cli`.
 | Responsibility | Start here |
 |---|---|
 | Read the desktop command | `crates/apps/cli/src/main.rs` |
-| Select the profile and install callbacks | `crates/apps/boot/src/lib.rs`, in `run` and `screens` |
+| Select the profile and install callbacks | `crates/apps/boot/src/lib.rs`, in `run` and `native_callbacks` |
 | Find the screen and its entry points | `crates/engine/screen-bridge/src/lib.rs`, in `FAMILIES` |
 | Follow a handler and its fixtures | `screen-bridge/src/pause.rs` and `screen-bridge/src/pause/tests.rs` |
+| Find Havok callbacks | `crates/engine/physics-bridge/src/lib.rs`, in `FAMILIES` |
+| Compare guest and Rust results | `crates/runtime/callback-tests/src/lib.rs` |
 | Check guest stack and flag semantics | `crates/runtime/guest-callback/src/lib.rs` |
 
-Each screen family lists its entries and the targets it keeps callable.
+Each screen or physics family lists its entries and the targets it keeps callable.
 Boot passes the selected addresses, a byte reader and a dispatch table to
 `Family::install`. The screen package has no dependency on boot, the
 renderer or the simulation.
 
-Run `scripts/agent-build cargo xtask test --disc -p screen-bridge` to compare
+Run `scripts/agent-build cargo xtask test --disc -p screen-bridge -p physics-bridge` to compare
 the handlers with the original code. The boot registration tests check
 the combined profiles and the exact functions removed from the image.
 
