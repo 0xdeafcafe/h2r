@@ -1,13 +1,36 @@
 //! Compare complete call and return boundaries with the original. Each
 //! fixture supplies only its world, callee semantics and input variants.
 use guest_callback::site::{Site, install};
+use ir::interp::{Cpu, Memory};
 use lifted::memory::{assert_memory, check_snapshot, snapshot};
+use lifted::{Code, StepError};
 use runtime::{
-    CpuAbi, Dispatch, Event, ExecCtx, Guest, Runner, Runtime, guest::Permissions,
-    runner::HARNESS_EXIT,
+    CpuAbi, Dispatch, Event, ExecCtx, Guest, Runner, Runtime, TransferAbi, guest::Permissions,
+    runner::HARNESS_EXIT, tsc::Tsc,
 };
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
+
+#[cfg(test)]
+mod tests;
+
+/// Where each case's time-stamp counter starts: its second read carries
+/// into EDX.
+fn tsc_base(case: u32) -> u64 {
+    (u64::from(case) << 32) + 0x1_ffff_ff80
+}
+
+/// Step the oracle over the `rdtsc` at `cpu.eip`, reading what the runtime's
+/// counter reads. The interpreter's own counts by one.
+fn step_tsc<M: Memory>(
+    code: &mut (impl Code + ?Sized),
+    cpu: &mut Cpu,
+    mem: &mut M,
+    clock: &Tsc,
+) -> Result<(), StepError> {
+    cpu.tsc = clock.read();
+    lifted::code::step(code, cpu, mem).map(drop)
+}
 
 type World = fn(u32, u32, &mut CpuAbi, &mut dyn FnMut(u32, u32));
 type Answer = fn(u32, u32, &mut CpuAbi) -> Option<(u32, u32)>;
@@ -25,6 +48,38 @@ pub fn compare(
     callees: &[(u32, u32)],
     references: &[u32],
     fixture: Fixture,
+) {
+    compare_cases(sites, callees, references, fixture, None);
+}
+
+/// Compare all ordinary cases, then enter one otherwise unreachable return
+/// directly with its saved frame. Normal execution must reach every other
+/// return, and must never reach this one.
+pub fn compare_with_resume(
+    sites: &'static [Site],
+    callees: &[(u32, u32)],
+    references: &[u32],
+    fixture: Fixture,
+    resume: u32,
+    resume_world: World,
+) {
+    assert_eq!(sites.len(), 1);
+    assert!(sites[0].resumes.contains(&resume));
+    compare_cases(
+        sites,
+        callees,
+        references,
+        fixture,
+        Some((resume, resume_world)),
+    );
+}
+
+fn compare_cases(
+    sites: &'static [Site],
+    callees: &[(u32, u32)],
+    references: &[u32],
+    fixture: Fixture,
+    direct: Option<(u32, World)>,
 ) {
     let Fixture {
         virtuals,
@@ -80,13 +135,21 @@ pub fn compare(
             assert!(targets.contains(&pc), "{entry:#x} lost target {pc:#x}");
         }
         let body = image.xbe.bytes_at(entry, s.len).unwrap();
-        let returns: Vec<_> =
+        let instructions: Vec<_> =
             iced_x86::Decoder::with_ip(32, body, entry.into(), iced_x86::DecoderOptions::NONE)
                 .into_iter()
-                .filter(|ins| ins.mnemonic() == iced_x86::Mnemonic::Call)
-                .map(|ins| ins.next_ip32())
                 .collect();
+        let returns: Vec<_> = instructions
+            .iter()
+            .filter(|ins| ins.mnemonic() == iced_x86::Mnemonic::Call)
+            .map(|ins| ins.next_ip32())
+            .collect();
         assert_eq!(returns.as_slice(), s.resumes, "{entry:#x}");
+        let timers: BTreeSet<u32> = instructions
+            .iter()
+            .filter(|ins| ins.mnemonic() == iced_x86::Mnemonic::Rdtsc)
+            .map(|ins| ins.ip32())
+            .collect();
 
         // The entry under test keeps its native body even when another
         // body calls it.
@@ -134,15 +197,27 @@ pub fn compare(
         let rt = Runtime::new(mem, dispatch);
         let mut ctx = ExecCtx::new(rt.clone(), 1);
         let mut resumed = BTreeSet::new();
-        for k in 0..cases {
-            let case = format!("{entry:#x} case {k}");
+        let mut timed = BTreeSet::new();
+        let mut expected_returns: BTreeSet<_> = s.resumes.iter().copied().collect();
+        if let Some((resume, _)) = direct {
+            assert!(expected_returns.remove(&resume));
+        }
+        let ordinary = (0..cases).map(|k| (entry, world, k));
+        let continuations = direct
+            .into_iter()
+            .flat_map(|(pc, setup)| (0..cases).map(move |k| (pc, setup, k)));
+        for (start_pc, setup, k) in ordinary.chain(continuations) {
+            let case = format!("{entry:#x} from {start_pc:#x} case {k}");
+            if start_pc != entry && k == 0 {
+                assert_eq!(resumed, expected_returns, "{entry:#x} ordinary returns");
+            }
             *case_number.lock().unwrap() = k;
             for (&(start, len), bytes) in regions.iter().zip(&seeds[k as usize]) {
                 assert_eq!(len, bytes.len());
                 assert!(ram.load(start, bytes));
             }
             let mut cpu = CpuAbi {
-                eip: entry,
+                eip: start_pc,
                 esp: sp,
                 ebp: sp + 0x100,
                 eax: k,
@@ -157,7 +232,7 @@ pub fn compare(
                 ..CpuAbi::default()
             };
             cpu.x87.tag = 0xffff;
-            world(entry, k, &mut cpu, &mut |at, value| {
+            setup(entry, k, &mut cpu, &mut |at, value| {
                 assert!(
                     regions
                         .iter()
@@ -166,22 +241,35 @@ pub fn compare(
                 );
                 assert!(ram.load(at, &value.to_le_bytes()));
             });
+            assert_eq!(cpu.eip, start_pc, "{case} fixture PC");
             for &(start, len) in regions {
                 rt.memory()
                     .write_bytes(start, &ram.bytes[start as usize..][..len], 1)
                     .unwrap();
             }
 
+            // No guest clock is installed, so both counters only step.
+            rt.restore_tsc_last(tsc_base(k));
+            let clock = Tsc::default();
+            clock.restore_last(tsc_base(k));
             let mut oracle = lifted::cpu::to_interp(&cpu);
             for n in 0.. {
                 assert!(n <= 128, "{case} did not return");
                 // Scanning a full 256-unit message needs about 1,800 instructions.
                 lifted::code::run_until(&mut code, &mut oracle, &mut ram, 4_096, |c| {
-                    c.eip == HARNESS_EXIT || stubs.iter().any(|&(t, _)| t == c.eip)
+                    c.eip == HARNESS_EXIT
+                        || timers.contains(&c.eip)
+                        || stubs.iter().any(|&(t, _)| t == c.eip)
                 })
                 .unwrap_or_else(|error| panic!("{case}: {error}"));
                 if oracle.eip == HARNESS_EXIT {
                     break;
+                }
+                if timers.contains(&oracle.eip) {
+                    timed.insert(oracle.eip);
+                    step_tsc(&mut code, &mut oracle, &mut ram, &clock)
+                        .unwrap_or_else(|error| panic!("{case}: {error}"));
+                    continue;
                 }
                 let mut at = lifted::cpu::from_interp(&oracle);
                 expected
@@ -200,7 +288,12 @@ pub fn compare(
                 at.esp = at.esp.wrapping_add(4 + pops);
                 oracle = lifted::cpu::to_interp(&at);
             }
-            let result = Runner { max_transfers: 512 }.run(&mut cpu, &mut ctx, entry);
+            let transfer = if start_pc == entry {
+                TransferAbi::jump(entry)
+            } else {
+                TransferAbi::resume(start_pc)
+            };
+            let result = Runner { max_transfers: 512 }.run_from(&mut cpu, &mut ctx, transfer);
             assert!(
                 matches!(ctx.event(result.event_id), Some(Event::HarnessExit)),
                 "{case}: {result:?} {:?} at {:#x}",
@@ -208,17 +301,15 @@ pub fn compare(
                 cpu.eip
             );
             assert!(expected.lock().unwrap().is_empty(), "{case} missed a call");
+            assert_eq!(rt.tsc_last(), clock.last(), "{case} clock reads");
             assert_eq!(cpu, lifted::cpu::from_interp(&oracle), "{case}");
             for &(start, len) in regions {
                 let retail = &ram.bytes[start as usize..][..len];
                 assert_memory(&rt.memory(), start, retail, &case);
             }
         }
-        assert_eq!(
-            resumed,
-            s.resumes.iter().copied().collect::<BTreeSet<_>>(),
-            "{entry:#x}"
-        );
+        assert_eq!(resumed, expected_returns, "{entry:#x} call returns");
+        assert_eq!(timed, timers, "{entry:#x} rdtsc not reached");
     }
 }
 

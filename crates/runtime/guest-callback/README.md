@@ -27,4 +27,6 @@ with the original instructions, run the tests in the consuming package.
 Installation checks the whole selection before publishing any entries.
 `Site::invoke` releases the guest memory borrow before reporting a divide
 error, a protection fault, an SSE or x87 exception, or an unmodelled stop.
+For `rdtsc` a handler returns `READ_TSC`; the adapter reads the counter
+with memory released and continues the handler after the instruction.
 The [comparison harness](../callback-tests/) uses the same installer.

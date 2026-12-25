@@ -2,7 +2,10 @@ use super::*;
 use runtime::{
     Dispatch, Event, ExecCtx, Runtime,
     events::{GuestException, StopReason},
+    tsc::{GUEST_CLOCK_HZ, TSC_HZ, TSC_MIN_STEP},
 };
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 fn trap(pc: u32, cpu: &mut CpuAbi, _: &mut Guest) -> crate::Result {
     cpu.eip = pc + 1;
@@ -77,4 +80,48 @@ fn a_bad_second_selection_does_not_leave_the_first_installed() {
         assert!(dispatch.override_name(10).is_none());
         assert!(!dispatch.resume_claimed(20));
     }
+}
+
+/// `rdtsc` at 16 and at 24, keeping the first value in ECX:EBX.
+fn two_reads(pc: u32, cpu: &mut CpuAbi, _: &mut Guest) -> crate::Result {
+    Ok(match pc {
+        10 => {
+            cpu.eip = 16;
+            READ_TSC
+        }
+        18 => {
+            (cpu.ebx, cpu.ecx) = (cpu.eax, cpu.edx);
+            cpu.eip = 24;
+            READ_TSC
+        }
+        26 => TransferAbi::jump(0x40),
+        _ => unreachable!("continued at {pc}"),
+    })
+}
+
+#[test]
+fn each_rdtsc_reads_the_clock_with_guest_memory_released() {
+    let runtime = Runtime::new(Guest::new(), Dispatch::default());
+    let weak = Arc::downgrade(&runtime);
+    runtime.set_guest_clock(Some(Arc::new(move || {
+        let runtime = weak.upgrade()?;
+        let (locked, taken) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(runtime.memory());
+            let _ = locked.send(());
+        });
+        // A handler still holding memory leaves the clock unreadable.
+        taken.recv_timeout(Duration::from_secs(10)).ok()?;
+        Some(8 * GUEST_CLOCK_HZ)
+    })));
+    let mut ctx = ExecCtx::new(runtime.clone(), 1);
+    let mut cpu = CpuAbi::default();
+    let handler = site(10, 20, 0, two_reads, &[]);
+    let transfer = handler.invoke(10, &mut cpu, &mut ctx).unwrap();
+    assert_eq!(transfer, TransferAbi::jump(0x40));
+    let wide = |low: u32, high: u32| u64::from(high) << 32 | u64::from(low);
+    let first = 8 * TSC_HZ;
+    assert_eq!(wide(cpu.ebx, cpu.ecx), first);
+    assert_eq!(wide(cpu.eax, cpu.edx), first + TSC_MIN_STEP);
+    assert_eq!(runtime.tsc_last(), first + TSC_MIN_STEP);
 }

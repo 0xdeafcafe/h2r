@@ -1142,6 +1142,7 @@ dependencies = [
  "analyze",
  "guest-callback",
  "iced-x86",
+ "ir",
  "lifted",
  "recomp",
  "runtime",

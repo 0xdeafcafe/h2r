@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//crates/recompiler/analyze:analyze",
+        "//crates/recompiler/ir:ir",
         "//crates/runtime/guest-callback:guest-callback",
         "//crates/runtime/lifted:lifted",
         "//crates/runtime/recomp:recomp",
@@ -61,6 +62,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//crates/recompiler/analyze:analyze",
+        "//crates/recompiler/ir:ir",
         "//crates/runtime/guest-callback:guest-callback",
         "//crates/runtime/lifted:lifted",
         "//crates/runtime/recomp:recomp",

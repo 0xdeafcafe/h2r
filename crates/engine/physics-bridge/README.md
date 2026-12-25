@@ -15,6 +15,9 @@ and the state it advances live in [sim-havok](../sim-havok/).
 | `constraints` | Ragdoll constraints, contacts and rigid body deactivation |
 | `sphere_contacts` | Create and release sphere and welded contact agents and dispatch their queries |
 | `world_queries` | Query transformed shapes, bounding volumes and MOPP trees |
+| `sphere_geometry` | Sphere contacts, closest points and penetration tests |
+| `world_setup` | World construction and removing proxies from the broad phase |
+| `havok_io` | Stream output, buffered writes, serializable objects and monitor records |
 
 Each module declares the entries it owns, their return addresses and its
 external targets. [Boot](../../apps/boot/) selects them by profile.

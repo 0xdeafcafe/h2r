@@ -2,14 +2,17 @@
 mod collections;
 mod constraints;
 mod convex;
+mod havok_io;
 mod islands;
 mod listeners;
 mod shape_math;
 mod shapes;
 mod sphere_contacts;
+mod sphere_geometry;
 mod streams;
 mod world;
 mod world_queries;
+mod world_setup;
 
 #[cfg(test)]
 use callback_tests as harness;
@@ -85,5 +88,26 @@ pub static FAMILIES: &[Family] = &[
         sites: &world_queries::SITES,
         callees: &world_queries::CALLEES,
         references: &world_queries::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_sphere_geometry",
+        name: "Havok sphere geometry",
+        sites: &sphere_geometry::SITES,
+        callees: &sphere_geometry::CALLEES,
+        references: &sphere_geometry::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_world_setup",
+        name: "Havok world setup",
+        sites: &world_setup::SITES,
+        callees: &world_setup::CALLEES,
+        references: &world_setup::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_io",
+        name: "Havok output and monitor streams",
+        sites: &havok_io::SITES,
+        callees: &havok_io::CALLEES,
+        references: &havok_io::REFERENCES,
     },
 ];

@@ -1968,6 +1968,9 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:havok_world_objects", 28, 4311),
         ("host:havok_sphere_contacts", 55, 6073),
         ("host:havok_shape_queries", 24, 2107),
+        ("host:havok_sphere_geometry", 13, 6780),
+        ("host:havok_world_setup", 2, 2226),
+        ("host:havok_io", 31, 2282),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {

@@ -20,6 +20,11 @@ pub const DIVIDE_ERROR: TransferAbi = TransferAbi::fault(ShimEvent::DIVIDE_ERROR
 pub const SIMD_EXCEPTION: TransferAbi = TransferAbi::fault(ShimEvent::SIMD_EXCEPTION);
 pub const X87_EXCEPTION: TransferAbi = TransferAbi::fault(ShimEvent::FP_ERROR);
 pub const X87_UNMODELLED: TransferAbi = TransferAbi::stop(ShimEvent::UNMODELLED);
+/// `rdtsc`: a handler sets `eip` to the instruction and returns this. The
+/// adapter reads the counter into EDX:EAX with guest memory released, as
+/// the clock takes the kernel lock, which comes first. It then runs the
+/// handler again at `eip + 2`. This marker stays inside the adapter.
+pub const READ_TSC: TransferAbi = TransferAbi::new(u32::MAX, 0, 0, 0, 0);
 
 impl Site {
     pub fn invoke(
@@ -31,7 +36,14 @@ impl Site {
         use runtime::Event;
         use runtime::events::{GuestException, StopReason};
 
-        let transfer = (self.run)(pc, cpu, &mut ctx.memory())?;
+        // Each memory guard drops at the end of its statement.
+        let mut transfer = (self.run)(pc, cpu, &mut ctx.memory())?;
+        while transfer == READ_TSC {
+            let now = ctx.runtime().read_tsc();
+            (cpu.eax, cpu.edx) = (now as u32, (now >> 32) as u32);
+            let next = cpu.eip.wrapping_add(2);
+            transfer = (self.run)(next, cpu, &mut ctx.memory())?;
+        }
         let pc = cpu.eip;
         let exception = match transfer {
             GENERAL_PROTECTION => GuestException::GeneralProtection,

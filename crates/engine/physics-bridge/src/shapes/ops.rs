@@ -11,7 +11,7 @@ fn compare_le(mxcsr: &mut u32, a: u128, b: u128) -> Result<u128, simd::Xm> {
 impl M<'_> {
     // ---- SSE ----
 
-    pub(super) fn minps(&mut self, pc: u32, to: usize, from: usize) -> R {
+    pub(crate) fn minps(&mut self, pc: u32, to: usize, from: usize) -> R {
         self.packed(pc, simd::minps, to, self.x(from))
     }
 
@@ -28,11 +28,11 @@ impl M<'_> {
         self.packed(pc, compare_le, to, self.x(from))
     }
 
-    pub(super) fn xorps(&mut self, to: usize, operand: u128) {
+    pub(crate) fn xorps(&mut self, to: usize, operand: u128) {
         self.set_x(to, self.x(to) ^ operand);
     }
 
-    pub(super) fn andps(&mut self, to: usize, operand: u128) {
+    pub(crate) fn andps(&mut self, to: usize, operand: u128) {
         self.set_x(to, self.x(to) & operand);
     }
 
@@ -42,7 +42,7 @@ impl M<'_> {
     }
 
     /// `movaps to, from; shufps to, from, order`.
-    pub(super) fn pick(&mut self, to: usize, from: usize, order: u8) {
+    pub(crate) fn pick(&mut self, to: usize, from: usize, order: u8) {
         self.movaps(to, from);
         self.shufps(to, from, order);
     }
@@ -58,7 +58,7 @@ impl M<'_> {
     }
 
     /// `mov dword [at], value; movss register, [at]`.
-    pub(super) fn constant_ss(&mut self, pc: [u32; 2], register: usize, at: u32, value: f32) -> R {
+    pub(crate) fn constant_ss(&mut self, pc: [u32; 2], register: usize, at: u32, value: f32) -> R {
         self.w32(pc[0], at, value.to_bits())?;
         self.load_ss(pc[1], register, at)
     }
@@ -66,7 +66,7 @@ impl M<'_> {
     // ---- x87 ----
 
     /// `fld dword [at]` of a constant in the image, `D9 05`.
-    pub(super) fn fld_abs(&mut self, pc: u32, at: u32) -> R {
+    pub(crate) fn fld_abs(&mut self, pc: u32, at: u32) -> R {
         self.fld(pc, 0x105, at)
     }
 
@@ -90,14 +90,14 @@ impl M<'_> {
     }
 
     /// `fnstsw ax; test ah, mask`, whose parity the jump then takes.
-    pub(super) fn status_parity(&mut self, mask: u8) -> bool {
+    pub(crate) fn status_parity(&mut self, mask: u8) -> bool {
         self.fnstsw();
         self.test_ah(mask);
         self.parity()
     }
 
     /// `fnstsw ax; test ah, mask`: whether any masked bit is set.
-    pub(super) fn status_any(&mut self, mask: u8) -> bool {
+    pub(crate) fn status_any(&mut self, mask: u8) -> bool {
         self.fnstsw();
         self.test_ah(mask)
     }
