@@ -1,5 +1,7 @@
 # Engine packages
 
+[Native game architecture](../../docs/engine/native-architecture.md) maps the target design to these packages.
+
 The desktop program starts in [main.rs](../apps/cli/src/main.rs).
 [Boot](../apps/boot/src/lib.rs) chooses the profile and connects guest
 entry points to native handlers. Each folder here is a Cargo package.

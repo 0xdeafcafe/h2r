@@ -18,6 +18,7 @@ pub mod results;
 pub mod rounds;
 pub mod rows;
 pub mod save_policy;
+pub mod schedule;
 pub mod time;
 pub mod timers;
 

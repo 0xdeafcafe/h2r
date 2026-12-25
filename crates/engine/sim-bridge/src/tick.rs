@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::points;
 use engine::sim_tick::{self, Ledger};
+use sim_game::schedule::Phase;
 use hooks::{BuildError, Builder, EntryFuture, Feature, Manifest, SnapshotPolicy};
 
 pub const ID: &str = "sim-tick";
@@ -313,7 +314,7 @@ impl sim_tick::Seam for WorldSeam {
             // The object functions that step every tick, read or not
             // (docs/engine/sim-objects/object-functions-native.md).
             engine::sim_objects::functions::library::tick(&*m);
-        } else if row.entry == sim_tick::EFFECTS {
+        } else if row.step == Some(Phase::Effects) {
             // First-person slot notifications (168896 -> 166992) install
             // reload and switch clips in the arena during the object
             // walks, including the final pass over new objects. Take
@@ -335,7 +336,7 @@ impl sim_tick::Seam for WorldSeam {
     ) -> Result<(), guest_layout::memory::MemFault> {
         engine::players_seam::leave(row, world, m)?;
         engine::ai_update::row::leave(row, world, m)?;
-        if row.entry == engine::players_phases::FIRST_PERSON {
+        if row.step == Some(Phase::FirstPerson) {
             world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }
         // The game records a row changed go out, and a row that writes the
@@ -573,6 +574,9 @@ impl Feature for TickDriver {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod differential;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -1244,7 +1248,7 @@ pub(crate) mod tests {
             let n = sim_tick::callout_rows(SYSTEMS, store) + sim_tick::callout_rows(sim_tick::ENVELOPE_TABLE, store);
             counted.insert(("callout_rows".to_owned(), store.name().to_owned()), n);
         }
-        let port = |r: &Run| matches!(r, Run::Port);
+        let port = |r: &Run| matches!(r, Run::Port(_));
         let guest = |r: &Run| matches!(r, Run::Guest);
         for store in StoreId::ALL {
             for (table, is_kind) in [("port_rows", &port as &dyn Fn(&Run) -> bool), ("guest_rows", &guest)] {

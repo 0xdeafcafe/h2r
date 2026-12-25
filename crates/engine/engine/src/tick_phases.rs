@@ -7,11 +7,9 @@
 //! A callee owned by another subsystem stays a guest call, named in the
 //! module's `GUEST_CALLS`. A path no port covers yet panics by name.
 //!
-//! The driver calls [`run`] for a `Port` row whose entry [`owns`] returns
-//! true; the row is [`crate::sim_tick::Owner::Rust`]. The screen shake is a
-//! `World` row ([`screen_shake::ROW`]): the driver runs it as one, and
-//! [`run`] runs it alone, for the differential tests. The object walks
-//! are `World` rows too ([`object_walks::rows`]).
+//! The driver binds each remaining memory-backed phase to a concrete
+//! handler in [`MemoryPhase`]. Screen shake and the object walks use
+//! world rows instead.
 
 use guest_layout::entry::{Cx, EntryError};
 
@@ -24,33 +22,29 @@ pub mod screen_shake;
 pub mod sound_classes;
 pub mod sound_history;
 
-/// Every phase entry this module runs.
-pub const ENTRIES: &[u32] = &[
-    screen_shake::ENTRY,
-    physics_activity::ENTRY,
-    sound_history::ENTRY,
-    recording_playback::ENTRY,
-    cluster_visibility::ENTRY,
-    crate::game_shared::ENTRY,
-];
-
-/// Whether `entry` is a phase this module runs.
-pub fn owns(entry: u32) -> bool {
-    ENTRIES.contains(&entry)
+/// Tick implementations that still read the guest's data layout directly.
+/// Every variant has a Rust body. The guest entry is only used for comparison
+/// and for tracing calls across the boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MemoryPhase {
+    RecordedAnimations,
+    SoundHistory,
+    MatchRules,
+    Scripts,
+    ClusterVisibility,
+    PhysicsActivity,
 }
 
-/// Runs phase `entry`. `reserve` is the stack the driver keeps below its
-/// entry `esp`; `record` is the update record (`EBX` in every phase after
-/// the first).
-pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), EntryError> {
-    match entry {
-        screen_shake::ENTRY => screen_shake::run(cx, reserve, record).await,
-        physics_activity::ENTRY => physics_activity::run(cx, reserve, record).await,
-        sound_history::ENTRY => sound_history::run(cx, reserve, record).await,
-        recording_playback::ENTRY => recording_playback::run(cx, reserve, record).await,
-        cluster_visibility::ENTRY => cluster_visibility::run(cx, reserve, record).await,
-        crate::game_shared::ENTRY => crate::game_shared::run(cx, reserve).await,
-        _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
+impl MemoryPhase {
+    pub async fn run(self, cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+        match self {
+            Self::RecordedAnimations => recording_playback::run(cx, reserve).await,
+            Self::SoundHistory => sound_history::run(cx).await,
+            Self::MatchRules => crate::game_shared::run(cx, reserve).await,
+            Self::Scripts => crate::hs_update::run(cx, reserve).await,
+            Self::ClusterVisibility => cluster_visibility::run(cx, reserve).await,
+            Self::PhysicsActivity => physics_activity::run(cx, reserve).await,
+        }
     }
 }
 

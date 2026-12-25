@@ -278,7 +278,7 @@ pub fn restore_unit_flags(m: &mut dyn GuestMemory, unit: u32, flag: bool) -> Res
 
 /// The phase in the driver: each live entry in slot order, with the
 /// typed pool imported before each stage a guest call may change.
-pub async fn run(cx: &Cx, reserve: u32, _record: u32) -> Result<(), EntryError> {
+pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let below = reserve.wrapping_add(FRAME);
     let call = |target: u32| GuestCall::new(target).reserve(below);
     let mut pb = cx.read(|m| import(m))?;
@@ -404,7 +404,7 @@ pub(crate) mod tests {
     fn walk(g: FakeGuest, decoded: u32) -> entry::testing::Run {
         let f = |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                run(&cx, 0x40, 0).await?;
+                run(&cx, 0x40).await?;
                 Ok(Ret::new(0, 0))
             })
         };

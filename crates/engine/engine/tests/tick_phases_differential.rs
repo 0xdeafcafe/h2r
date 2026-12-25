@@ -126,8 +126,14 @@ fn ours(entry: u32, mem: &FlatMemory) -> (Vec<u32>, FakeGuest) {
         Box::pin(async move {
             if engine::frame_services::PHASES.iter().any(|p| p.0 == entry) {
                 engine::frame_services::run_entry(&cx, 0x40, entry).await?;
+            } else if entry == engine::tick_phases::screen_shake::ENTRY {
+                engine::tick_phases::screen_shake::run(&cx, 0x40, RECORD).await?;
             } else {
-                engine::tick_phases::run(&cx, 0x40, RECORD, entry).await?;
+                let row = engine::sim_tick::SYSTEMS.iter().find(|row| row.entry == entry).unwrap();
+                let engine::sim_tick::Run::Port(body) = row.run else {
+                    panic!("expected a memory phase at {entry:#x}");
+                };
+                body.run(&cx, 0x40).await?;
             }
             Ok(entry::Ret::new(0, 0))
         })

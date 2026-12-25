@@ -329,7 +329,7 @@ async fn tell(
 }
 
 /// The phase. `reserve` is the stack the driver keeps below its entry.
-pub async fn run(cx: &Cx, reserve: u32, _record: u32) -> Result<(), EntryError> {
+pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let below = reserve.wrapping_add(FRAME);
     let frame = cx.entry().esp.wrapping_sub(below);
     let (bsp, mut state) = cx.write(|m| -> Result<(u32, State), MemFault> {
@@ -450,7 +450,7 @@ pub(crate) mod tests {
     fn tick(g: FakeGuest, ai: u32) -> entry::testing::Run {
         let f = |cx: Cx| -> EntryFuture {
             Box::pin(async move {
-                run(&cx, 0x40, 0).await?;
+                run(&cx, 0x40).await?;
                 Ok(Ret::new(0, 0))
             })
         };

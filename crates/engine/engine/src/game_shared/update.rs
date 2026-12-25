@@ -54,7 +54,7 @@ pub const PENDING_STATE_FLAGS: u32 = 0x0015_ed60;
 const FADE_START: u32 = 0x0043_ff08;
 const FADE_STEP: u32 = 0x0045_dbd4;
 
-/// Row 6's body, as the driver runs a `Port` row ([`crate::tick_phases::run`]).
+/// The match rules phase ([`crate::tick_phases::MemoryPhase::MatchRules`]).
 pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     update(Rt { cx, reserve }).await
 }

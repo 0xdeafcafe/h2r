@@ -5,6 +5,14 @@
 
 use sim_world::{Reader, Record, RestoreError, Tick, Writer};
 
+/// Default simulation frequency. Replay and host clocks can supply their own rate.
+pub const TICK_RATE_HZ: u32 = 30;
+
+/// Seconds per simulation step, rounded once at single precision.
+pub fn tick_length(rate_hz: u32) -> f32 {
+    1.0 / rate_hz as f32
+}
+
 /// The tick count and the rate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Clock {

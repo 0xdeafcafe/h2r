@@ -281,7 +281,7 @@ pub fn scatter_ranks(m: &mut dyn GuestMemory, array: u32, a: &Activity) -> Resul
 
 /// The phase in the driver. `reserve` is the stack the driver keeps below
 /// its entry; `EBX` (the record) is not read.
-pub async fn run(cx: &Cx, reserve: u32, _record: u32) -> Result<(), EntryError> {
+pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let mut a = std::mem::take(&mut *activity::lock(&ACTIVITY));
     let r = drive(cx, reserve, &mut a).await;
     *activity::lock(&ACTIVITY) = a;
@@ -557,7 +557,7 @@ pub(crate) mod tests {
         let mut g = guest();
         let e = put_entry(&mut g, 0, 0x1234);
         let f = |cx: guest_layout::entry::Cx| -> EntryFuture {
-            Box::pin(async move { run(&cx, 0, 0).await.map(|_| Ret::new(0, 0)) })
+            Box::pin(async move { run(&cx, 0).await.map(|_| Ret::new(0, 0)) })
         };
         let regs = Regs {
             esp: STACK,

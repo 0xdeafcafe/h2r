@@ -12,7 +12,7 @@
 | Automate play and editing | [Game API](extensions/agent/agent-api.md) · [Studio API](apps/studio/agent-api/agent-api.md) · [Lab](apps/cli/lab.md) |
 | Follow the executable | [Xbox x86 to C11](recompiler/README.md) · [Runtime](runtime/boot.md) · [Rust simulation](engine/sim-rewrite.md) |
 | Follow the data | [Map format](formats/map/map-format.md) · [Input](platform/input/input.md) · [Audio](platform/audio/audio.md) · [Rendering](engine/native-render/native-renderer.md) |
-| Work on the code | [Crates](dev/crate-structure.md) · [Performance](tools/perf/README.md) · [Reviews](#reviews) · [Writing docs](meta/docs-style.md) |
+| Work on the code | [Native game architecture](engine/native-architecture.md) · [Crates](dev/crate-structure.md) · [Performance](tools/perf/README.md) · [Reviews](#reviews) · [Writing docs](meta/docs-style.md) |
 
 Each guide gives its implementation status. Dated notes record tests and measurements for specific builds.
 ## Lifter: analysis, lifting and CPU semantics (`lifter/`)

@@ -6,8 +6,8 @@
 //! `sim-bridge` holds the number that may only fall.
 //!
 //! Pure data and one async body over [`Cx`]: the installer is
-//! `sim_bridge::tick`, the differential proof is
-//! `tests/sim_tick_differential.rs`.
+//! `sim_bridge::tick`, the driver comparison lives in
+//! `sim-bridge/src/tick/differential.rs`.
 
 use std::sync::Mutex;
 // The host clock: std's `Instant` natively, the page's on wasm32.
@@ -18,8 +18,12 @@ use std::pin::Pin;
 
 use guest_layout::entry::{Cx, EntryError, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_game::schedule::Phase;
+#[cfg(test)]
 use sim_world::StoreId as S;
 use sim_world::{Access, StoreId, StoreSet, Tick, World};
+
+mod bindings;
 
 /// Who runs a phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,7 +59,7 @@ pub enum Run {
     /// row's own seam ([`Seam::bracket_before`]).
     World(WorldRow),
     /// Rust that still addresses guest memory: a seam.
-    Port,
+    Port(crate::tick_phases::MemoryPhase),
     /// The lifted body: a seam. The row's [`Form`] says how it is called.
     Guest,
 }
@@ -93,6 +97,7 @@ impl Callee {
     /// `Guest` row with its own sets.
     const fn as_row(&self) -> System {
         System {
+            step: None,
             entry: self.entry,
             name: self.name,
             reads: self.reads,
@@ -423,6 +428,8 @@ impl WorldLend for GameWorld {
 /// One phase of the tick.
 #[derive(Clone, Copy, Debug)]
 pub struct System {
+    /// The scheduled step, absent on the envelope and nested calls.
+    pub step: Option<Phase>,
     /// The guest function (a phase's guest entry is kept after a Rust body
     /// takes it over: it names the phase and is what the differential test
     /// compares against).
@@ -442,7 +449,7 @@ impl System {
     pub const fn owner(&self) -> Owner {
         match self.run {
             Run::Guest => Owner::Guest,
-            Run::World(_) | Run::Port => Owner::Rust,
+            Run::World(_) | Run::Port(_) => Owner::Rust,
         }
     }
 
@@ -455,7 +462,7 @@ impl System {
     pub const fn callees(&self) -> &'static [Callee] {
         match self.run {
             Run::World(row) => row.callees,
-            Run::Port | Run::Guest => &[],
+            Run::Port(_) | Run::Guest => &[],
         }
     }
 
@@ -465,27 +472,11 @@ impl System {
     }
 }
 
-const fn rust(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
-    System { entry, name, reads, writes, run: Run::Port, form: Form::EbxRecord }
-}
-
-const fn world(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet, row: WorldRow) -> System {
-    System { entry, name, reads, writes, run: Run::World(row), form: Form::EbxRecord }
-}
-
-/// A `World` row whose guest entry takes the record as its first row does
-/// ([`Form::StackRecordEcx`]): the form names how the lifted body is called,
-/// which the differential tests still do.
-const fn world_first(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet, row: WorldRow) -> System {
-    System { entry, name, reads, writes, run: Run::World(row), form: Form::StackRecordEcx }
-}
-
-/// The store sets of the table's rows, spelled once.
+#[cfg(test)]
 const fn set(ids: &[StoreId]) -> StoreSet {
     StoreSet::of(ids)
 }
 
-const NONE: StoreSet = StoreSet::EMPTY;
 /// The stores no seam carries: the world's typed input ([`StoreId::Input`],
 /// set by the envelope), the anim, scripts and ext stores, and the sound table
 /// (`sim_sound::instances::Sounds`, reached through its entries), which have no
@@ -495,157 +486,9 @@ pub const RUST_OWNED: StoreSet = StoreSet::of(&[StoreId::Anim, StoreId::Scripts,
 /// Every store a seam can carry: what a row whose sets are still unmapped declares.
 pub const EVERY: StoreSet = StoreSet::EVERY.without(RUST_OWNED);
 
-/// The row phases 24 and 25 run before: `first_person`.
-const FIRST_PERSON: u32 = 0x0016_5dc1;
-
-/// The phases in the order `game_tick` calls them
-/// (docs/reviews/2026-11-20-sim.md, section 2.1), less phases 24 and 25
-/// (`0x123430`, `0x225730`), which the frame's services run
-/// ([`crate::frame_services`]), which `run_table` runs before row 26. Phase 1 takes the record as a stack argument
-/// with `ECX` = record; the rest take no argument and see `EBX` = record
-/// ([`Form`]). `first_person` (`0x165dc1`) and `hud` (`0x1917b2`) are odd
-/// addresses; the differential test checks the table, with those two
-/// services, against the lifted body.
-///
-/// Each row's `reads` and `writes` are the stores of
-/// docs/engine/sim-world/sim-world-design.md, "End-state rows". A row whose sets the
-/// design leaves open declares every store, so its seam copies all of them;
-/// the slice that ports it narrows them. Rows 10 and 12 also write the
-/// physics store: their callees still wake and move Havok bodies in the
-/// heap.
-pub const SYSTEMS: &[System] = &[
-    // A World row, crate::players_seam::rows: the spawn scans and the
-    // per-player records, sim_players::system::before, and its callees.
-    world_first(
-        0x0014_d3a0,
-        "players_before",
-        set(&[S::Game, S::Objects, S::Input, S::Players]),
-        set(&[S::Players, S::Objects, S::Rng]),
-        crate::players_seam::rows::BEFORE,
-    ),
-    // A World row, crate::players_seam::rows; its system is sim_players::input_random.
-    world(0x0013_8db0, "input_random", set(&[S::Input]), set(&[S::Rng]), crate::players_seam::rows::RANDOM),
-    // The AI update, a World row (crate::ai_update::row): sim_ai::update::ai_update over the
-    // AI store; the systems and callees sim-ai has not ported are the row's declared callees.
-    world(
-        0x001c_83c0,
-        "ai",
-        set(&[S::Objects, S::Players, S::Game]),
-        // The free tree `b8460` (`obj_b8460`) ends the object's effects and deletes its lights.
-        set(&[S::Ai, S::Objects, S::Rng, S::Effects, S::Lights]),
-        crate::ai_update::row::ROW,
-    ),
-    // crate::tick_phases::recording_playback.
-    rust(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
-    // crate::tick_phases::sound_history: the history cells are its own typed
-    // store (sim_sound::history::HISTORY), imported and scattered by the phase.
-    rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), NONE),
-    // The engine's update, a Port row (crate::game_shared): the shared steps in Rust over
-    // guest memory, the rules host's rules beside them; the engine object's virtuals and the
-    // steps no module owns yet are its guest calls.
-    rust(
-        0x0015_c150,
-        "game_engine",
-        set(&[S::Players, S::Objects, S::Game]),
-        set(&[S::Game, S::Players, S::Objects]),
-    ),
-    // The post-game results, a World row (crate::game_seam::results): the
-    // CRT time and the engine's standings are its callees.
-    world(0x0019_5ed0, "stats_update", set(&[S::Players, S::Game]), set(&[S::Game]), crate::game_seam::rows::RESULTS),
-    // The HaloScript scheduler, crate::hs_update; its threads stay guest.
-    rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
-    // crate::tick_phases::cluster_visibility.
-    rust(0x0013_8c10, "cluster_visibility", NONE, set(&[S::Players])),
-    // The object walks, rows 10, 12 and 13, are World rows
-    // (crate::tick_phases::object_walks::rows): the walks and the per-object
-    // updates `bc470` and `bc820` are Rust; the walks' leaves, the updates'
-    // callees and the type slots are their callees.
-    world(
-        crate::tick_phases::object_walks::PRE,
-        "objects_before_physics",
-        set(&[S::Physics]),
-        set(&[S::Objects, S::Physics]),
-        crate::tick_phases::object_walks::PRE_ROW,
-    ),
-    // The Havok step's shell, a World row (crate::havok_shell,
-    // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
-    // the glue and the walk's leaves are its callees.
-    world(HAVOK_STEP, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
-    world(
-        crate::tick_phases::object_walks::POST,
-        "objects_after_physics",
-        set(&[S::Physics, S::Players, S::Game]),
-        set(&[S::Objects, S::Effects, S::Lights, S::Rng, S::Physics]),
-        crate::tick_phases::object_walks::POST_ROW,
-    ),
-    // The delete's tree pass `b8460` runs `bee60` on each object: its attachment table's
-    // effects are asked to end (`177610`, which marks, detaches or frees them in the
-    // guest's array) and its lights deleted (`c3260`), so the seam imports both.
-    world(
-        crate::tick_phases::object_walks::FINALIZE,
-        "objects_final",
-        NONE,
-        set(&[S::Objects, S::Effects, S::Lights]),
-        crate::tick_phases::object_walks::FINAL_ROW,
-    ),
-    // crate::tick_phases::physics_activity.
-    rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
-    // The effect walk, a World row (crate::effects_seam, docs/engine/sim-effects/effects-parts.md):
-    // the alive test, the cull and the delete are Rust; the guest functions
-    // they call and the event clock (0x1792b0) are its callees. It reads the
-    // players' first-person block, which the update places births from.
-    // The event clock's light parts make lights, so the row writes them too.
-    world(0x0017_6e40, "effects", set(&[S::Objects, S::Players]), set(&[S::Effects, S::Objects, S::Rng, S::Lights]), crate::effects_seam::rows::EFFECTS_ROW),
-    // The light walk, a World row (crate::lights_seam): the record update,
-    // the link and the list removal are its callouts.
-    world(0x000c_1400, "lights", set(&[S::Objects]), set(&[S::Objects, S::Lights]), crate::lights_seam::rows::WALK),
-    // The game engine's round countdown and end, a World row
-    // (crate::game_seam::rounds): the round's leaves and the engine's state
-    // virtual are its callees.
-    world(
-        0x0015_ca10,
-        "post_game",
-        set(&[S::Game, S::Players, S::Objects]),
-        // The round reset `157ae0` frees every object (`159e20` -> `b8460` -> `bee60`).
-        set(&[S::Game, S::Players, S::Objects, S::Effects, S::Lights]),
-        crate::game_seam::rows::POST_GAME,
-    ),
-    // A World row, crate::players_seam::rows: the players' counters, replies
-    // and records, sim_players::system::after, and its callees.
-    world(
-        0x0014_d8b0,
-        "players_after",
-        set(&[S::Objects, S::Game, S::Input, S::Players]),
-        set(&[S::Players, S::Objects, S::Rng]),
-        crate::players_seam::rows::AFTER,
-    ),
-    // The timers, a World row (crate::game_seam::rows): the AI's notice
-    // (0x1c9830) is its callee after each timer that fires.
-    world(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai]), crate::game_seam::rows::TIMERS),
-    // The game-over check, a World row.
-    world(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game]), crate::game_seam::rows::CHECK),
-    // The after-game countdown, a World row. The end fade (0x188cd0, the sound
-    // classes' targets in guest memory) is Rust, tick_phases::sound_classes.
-    world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game]), crate::game_seam::rows::FADE),
-    // The checkpoint policy, a World row (crate::game_seam::policy): the AI's
-    // blocker, the safety queries and retail's save are its callees.
-    world(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game]), crate::game_seam::rows::SAVE),
-    // The timed block, a World row.
-    world(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game]), crate::game_seam::rows::CLOCK),
-    // The first-person block's per-user refresh, crate::players_phases. The
-    // block is still in the players store, so the row writes it too.
-    world(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats]), crate::players_phases::row::ROW),
-    // The screen shake, a World row (crate::tick_phases::screen_shake): no
-    // callee; it reads the user map and the game time, and writes the
-    // seats' screen records.
-    world(0x0015_3950, "screen_shake_players", set(&[S::Players, S::Game]), set(&[S::Seats]), crate::tick_phases::screen_shake::ROW),
-    // The HUD update, a World row (crate::players_phases::hud): its four
-    // callees are the guest's.
-    world(0x0019_17b2, "hud", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats]), crate::players_phases::hud::ROW),
-    // The countdown requests, a World row (crate::countdown_requests): no
-    // callee; the render's countdown block is the seats'.
-    world(0x0016_f200, "countdown_requests", set(&[S::Game]), set(&[S::Seats]), crate::countdown_requests::ROW),
-];
+/// The game's tick order with the current implementations, guest call
+/// targets and synchronisation requirements attached to each step.
+pub const SYSTEMS: &[System] = &bindings::systems();
 
 const HAVOK_STEP: u32 = 0x001c_3d30;
 
@@ -751,18 +594,7 @@ impl Seam for NoSeam {
     }
 }
 
-/// The tick rate, in ticks per second. The rate is a parameter of the
-/// driver's clock, not a literal in a system: [`tick_length`] is the one
-/// place it becomes a step in seconds. 30 for now (the owner's call), and
-/// the game-time record's length field (`TIME_LENGTH`) is where retail
-/// keeps the same number.
-pub const TICK_RATE_HZ: u32 = 30;
-
-/// One tick's length in seconds at `rate_hz`, as the f32 the game-time
-/// record holds.
-pub fn tick_length(rate_hz: u32) -> f32 {
-    1.0 / rate_hz as f32
-}
+pub use sim_game::time::{TICK_RATE_HZ, tick_length};
 
 /// The callouts of `table`'s `World` rows that read or write `store`: what
 /// `seam-ledger.toml`'s `callout_rows` counts, one per callee per row.
@@ -992,6 +824,7 @@ pub const ENVELOPE_CLOSE: WorldRow = crate::envelope::CLOSE;
 /// apply's callees read the players and objects and write them and the game,
 /// and the save table reads the Havok state.
 pub const ENVELOPE: System = System {
+    step: None,
     entry: RECORD_BUILD,
     name: "envelope",
     reads: StoreSet::of(&[StoreId::Objects, StoreId::Players, StoreId::Physics, StoreId::Game]),
@@ -1004,6 +837,7 @@ pub const ENVELOPE: System = System {
 /// (`sim_bridge::tick::WorldSeam::enter` reads the stores again at the open, and at the close
 /// only when the guest wrote them since).
 pub const ENVELOPE_CLOSE_ROW: System = System {
+    step: None,
     entry: RECORD_AFTER,
     name: "envelope",
     reads: ENVELOPE.reads,
@@ -1088,10 +922,6 @@ pub struct Bodies {
 impl Bodies {
     pub const NONE: Bodies = Bodies { rust: false };
     pub const ALL: Bodies = Bodies { rust: true };
-
-    fn runs(self, phase: &System) -> bool {
-        phase.owner() == Owner::Rust && self.rust
-    }
 }
 
 /// The effects phase's entry.
@@ -1203,7 +1033,7 @@ pub fn unisolated() -> u64 {
 /// The first-person, HUD and countdown-requests phases
 /// ([`crate::countdown_requests`]).
 pub fn is_presentation(phase: usize) -> bool {
-    matches!(SYSTEMS[phase].entry, 0x0016_5dc1 | 0x0019_17b2 | 0x0016_f200)
+    sim_game::schedule::TICK[phase].is_local()
 }
 
 /// The players' globals pointer; `+0xc` holds four local users' player
@@ -1412,10 +1242,11 @@ pub async fn run_table(
             // so the first-person walk's cache requests stamp the frame
             // the cache's tick has just stepped. The lifted reference
             // keeps them in its own table.
-            if phase.entry == FIRST_PERSON && bodies.rust {
+            if phase.step == Some(Phase::FirstPerson) && bodies.rust {
                 crate::frame_services::step(&cx, GUEST_RESERVE).await.inspect_err(|e| eprintln!("tick: the frame services before row {i} failed: {e}"))?;
             }
-            if views == 0 && is_presentation(i) {
+            let local = phase.step.is_some_and(Phase::is_local);
+            if views == 0 && local {
                 if let Some(answer) = (rows.after)(phase.name) {
                     return answer(cx.clone()).await;
                 }
@@ -1430,23 +1261,9 @@ pub async fn run_table(
                     return run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(tick_number(), rows.rate_hz)).await;
                 }
                 cx.write(|m| rows.seam.before(phase, m))?;
-                let guest = !bodies.runs(phase)
-                    || match phase.entry {
-                        crate::ai_update::ENTRY => {
-                            crate::ai_update::run(&cx, GUEST_RESERVE).await?;
-                            false
-                        }
-                        crate::hs_update::ENTRY => {
-                            crate::hs_update::run(&cx, GUEST_RESERVE).await?;
-                            false
-                        }
-                        entry if crate::tick_phases::owns(entry) => {
-                            crate::tick_phases::run(&cx, GUEST_RESERVE, record, entry).await?;
-                            false
-                        }
-                        _ => true,
-                    };
-                if guest {
+                if let (Run::Port(body), true) = (phase.run, bodies.rust) {
+                    body.run(&cx, GUEST_RESERVE).await?;
+                } else {
                     ledger.lock().unwrap_or_else(|e| e.into_inner()).record(i);
                     let c = call(phase.entry);
                     let c = match phase.form {
@@ -1458,7 +1275,7 @@ pub async fn run_table(
                 cx.write(|m| rows.seam.after(phase, m))?;
                 Ok(())
             };
-            let done = if present == Present::LocalOnly && is_presentation(i) {
+            let done = if present == Present::LocalOnly && local {
                 PRESENT_SEEDS.run(&cx, row).await
             } else {
                 row.await
@@ -1912,6 +1729,7 @@ mod tests {
     }
 
     static WORLD_TABLE: &[System] = &[System {
+        step: None,
         entry: 0x0010_0001,
         name: "test_world_row",
         reads: set(&[S::Objects]),
@@ -2046,6 +1864,7 @@ mod tests {
             })
         }
         static TABLE: &[System] = &[System {
+            step: None,
             entry: 0x0010_0001,
             name: "sequence",
             reads: set(&[S::Objects]),
@@ -2072,6 +1891,7 @@ mod tests {
             })
         }
         static TABLE: &[System] = &[System {
+            step: None,
             entry: 0x0010_0001,
             name: "sequence",
             reads: set(&[S::Objects]),

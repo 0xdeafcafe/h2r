@@ -3,7 +3,17 @@
 Status: Built. There is no switch.
 Code: `crates/engine/engine/src/sim_tick.rs` (`engine::sim_tick::run`), `crates/engine/sim-bridge/src/tick.rs` (`TickDriver`, `LEDGER`). Tests: `crates/engine/engine/tests/sim_tick_differential.rs`, `crates/engine/sim-bridge/src/tick.rs`.
 
-The game tick runs from Rust, in the original's order. The flow is the diagram under "The tick driver" in [sim-rewrite.md](../sim-rewrite.md).
+The [game session](../native-architecture.md) advances the world in the order
+defined by `sim_game::schedule::TICK`. The 27 phases and their local view
+policy live in `crates/engine/sim-game/src/schedule.rs`. The default tick
+rate and the conversion from ticks to seconds live in the same package in
+`src/time.rs`.
+
+`crates/engine/engine/src/sim_tick/bindings.rs` binds each phase to its
+implementation, store access, timing label and guest entry point. The
+driver inserts the two frame services before the first-person phase.
+The diagram under "The tick driver" in [sim-rewrite.md](../sim-rewrite.md)
+shows how the driver fits into the simulation.
 
 `GAME_TICK` (`0x00137fe0`) runs from Rust: `engine::sim_tick::run`, installed
 by `sim_bridge::tick::TickDriver` as the body of the point with
@@ -23,7 +33,7 @@ original's order:
 3. the run flag, the byte at record `+4` (`RUN_FLAG`). When it is clear the
    phases and the clock step are skipped;
 4. the 27 phases (retail's 29, less the two frame services) of [the sim review](../../reviews/2026-11-20-sim.md) section 2.1
-   (`engine::sim_tick::SYSTEMS`, one ordered table, every row named). Phase 1 (`0x0014d3a0`) takes the record as
+   (`engine::sim_tick::SYSTEMS`, the bindings in schedule order). Phase 1 (`0x0014d3a0`) takes the record as
    its one stack argument (`ret 4`) with `ECX` = record; phases 2-29 take no
    argument and see `EBX` = record (`Form`; `0x00138db0` reads it);
 5. the clock step (`0x001380b4`), inside the run branch: `[*TICK_CLOCK + 0x14]`
@@ -47,16 +57,22 @@ walk: `pool_walk_4f5724`, `state_4f55ec_update`, `time_clock_13c680`,
 **The rate.** `TICK_RATE_HZ` is 30 and `tick_length(rate)` is the one place
 a rate becomes a step; no row holds a literal 30.
 
-Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
-with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Twenty-two phases are Rust; the other 7 are guest calls,
-and `tick-ledger.toml` counts them.
+All 27 scheduled phases have Rust bodies. Twenty-one use world rows and
+six use `tick_phases::MemoryPhase`. The latter read guest data directly
+for recorded animations, sound history, match rules, scripts, cluster
+visibility and physics activity.
 
-The small phases are systems over typed World stores ([sim-world.md](../sim-world/sim-world.md), "The phase stores"):
-the state and the system live in the owning crate, and the module under
-`engine/src/tick_phases/` (`tick_phases::owns`, `tick_phases::run`) is the
-import from retail's layout, the scatter back and the seams. A callee owned
-by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
+The driver selects a Rust handler by name.
+Only the comparison tests request the original entry for a memory phase.
+
+A world row can still call the guest, and the object walks still need
+memory synchronisation. `tick-ledger.toml` counts whole guest phases.
+The per-store counts in `seam-ledger.toml` track memory access separately.
+
+The smaller systems own their [typed records](../sim-world/sim-world.md)
+in the corresponding simulation package. The adapters under
+`engine/src/tick_phases/` import and write back the retail layout.
+Each adapter lists the guest functions it can call in `GUEST_CALLS`.
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
@@ -65,7 +81,7 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
 | 4 `pool_walk_4f5724` `0x1fb510` | `engine/src/tick_phases/recording_playback.rs` | the recording reader and the unit and end-step functions named in the module's `GUEST_CALLS` |
 | 5 `periodic_sound_walk` `0x20b660` | `engine/src/tick_phases/sound_history.rs` | nothing; a zero period (the guest's divide fault) panics by name |
-| 6 `game_engine` `0x15c150` | `game_seam::rows::ENGINE`, a `World` row; seam in `engine/src/game_seam/engine.rs` | the engine's shared steps `0x15c150`, the row's one callee (netgame items, announcer, trait and speed steps, the local players' fade); the game's rules are the rules host's, and the row stops by name on a retail engine index (`engine::game_seam::engine::SCRIPT_INDEX`) |
+| 6 `game_engine` `0x15c150` | `game_shared::update` | The rules host owns the rules. `game_shared` handles the shared steps, including netgame items, announcer, player traits and fade. A retail engine index stops the update. |
 | 7 `stats_update` `0x195ed0` | `sim_game::rows::results_*` under `game_seam::rows::RESULTS`, a `World` row; seam in `engine/src/game_seam/results.rs` | the CRT `time` `0x321aae` when the block opens; the engine's standings `0x23f3e0` (the game engine's sort), read back from the frame |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
 | 9 `cluster_visibility` `0x138c10` | `engine/src/tick_phases/cluster_visibility.rs` | the cluster listeners (68 rows at `0x440df4`) and the BSP row reads, named seams |
@@ -158,7 +174,9 @@ the bodies to the lifted functions with the guest callees stubbed. The in-place
 call that avoids the unwind per phase is a later speed-up, not a
 prerequisite.
 
-**Presentation phases.** Phases 26 (first person `0x165dc1`, in Rust: `engine/src/players_phases.rs`, a `World` row, `players_phases::row::ROW`), 28 (HUD
+**Presentation phases.** `Phase::is_local` selects the three phases that need a local view. Screen shake still advances on a host without a view.
+
+Phases 26 (first person `0x165dc1`, in Rust: `engine/src/players_phases.rs`, a `World` row, `players_phases::row::ROW`), 28 (HUD
 `0x1917b2`, in Rust: `engine/src/players_phases/hud.rs`) and 29 (the countdown requests `0x16f200`, in Rust: `engine/src/countdown_requests.rs`) are the seats'
 views (`impl.sim.present`, on; `Present::LocalOnly`). Rows 26 to 29 are `World` rows: they declare the seats' store (`StoreId::Seats`, which the World does not hold yet) and reach its guest memory through the row's callout handle; the HUD's four callees and first person's 15 are declared callouts:
 
@@ -234,12 +252,12 @@ physics, because their guest bodies move Havok bodies in the heap.
 is called before and after each such row, in table order. A store at 0 in
 both tables has no import, no scatter and no memory view.
 
-**Proof.** `tests/sim_tick_differential.rs` (engine, `differential`) runs the
+**Proof.** `sim-bridge/src/tick/differential.rs` runs the
 lifted body on the IR interpreter: `phases_run_in_retail_order` compares its
 calls with `SYSTEMS` (the odd entries `0x00165dc1` and `0x001917b2` are the
 targets the body reaches), and `tick_matches_lifted` compares the
-envelope's registers and stack arguments (the control word's mask included),
-the phases' `ECX`, `EBX` and stack argument, and the game-time page, which
+control word arguments, the registers passed to the remaining guest
+calls and the game-time page, which
 holds the clock step's writes. Both runs set the run flag at the before step.
 `sim-bridge/src/tick.rs` covers a clear flag (no phases, the close still
 runs, the tick holds) and a close that clears it.

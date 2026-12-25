@@ -218,7 +218,7 @@ pub fn step(m: &mut dyn GuestMemory, h: &mut History) -> Result<(), MemFault> {
 }
 
 /// The phase in the driver.
-pub async fn run(cx: &Cx, _reserve: u32, _record: u32) -> Result<(), EntryError> {
+pub async fn run(cx: &Cx) -> Result<(), EntryError> {
     let mut h = std::mem::take(&mut *history::lock(&HISTORY));
     let r = cx.write(|m| step(m, &mut h));
     *history::lock(&HISTORY) = h;
