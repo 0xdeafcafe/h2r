@@ -2002,6 +2002,10 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:havok_broadphase", 2, 67),
         ("host:havok_prismatic", 7, 1462),
         ("host:havok_limited_hinge", 7, 1737),
+        ("host:havok_clock", 4, 456),
+        ("host:havok_stdio", 4, 556),
+        ("host:havok_console", 2, 304),
+        ("host:havok_debug_writer", 3, 155),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {

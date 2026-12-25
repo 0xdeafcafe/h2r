@@ -25,6 +25,10 @@ and the state it advances live in [sim-havok](../sim-havok/).
 | `havok_broadphase` | Typed handler setup and embedded null listener lifetime |
 | `havok_prismatic` | Sliding joint frames, limits and Jacobian rows |
 | `havok_limited_hinge` | Hinge angle limits, friction and Jacobian rows |
+| `havok_clock` | Counter reads and system clock calibration |
+| `havok_stdio` | Standard I/O factories and stream destruction |
+| `havok_console` | Default console lifetime and borrowed streams |
+| `havok_debug_writer` | Debug messages and their continuations |
 
 Each module declares the entries it owns, their return addresses and its
 external targets. [Boot](../../apps/boot/) selects them by profile.

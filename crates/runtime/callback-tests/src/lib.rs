@@ -34,6 +34,8 @@ fn step_tsc<M: Memory>(
 
 type World = fn(u32, u32, &mut CpuAbi, &mut dyn FnMut(u32, u32));
 type Answer = fn(u32, u32, &mut CpuAbi) -> Option<(u32, u32)>;
+const INSTRUCTION_LIMIT: u64 = 4_096;
+
 pub struct Fixture {
     pub virtuals: &'static [(u32, u32)],
     pub regions: &'static [(u32, usize)],
@@ -49,7 +51,18 @@ pub fn compare(
     references: &[u32],
     fixture: Fixture,
 ) {
-    compare_cases(sites, callees, references, fixture, None);
+    compare_with_budget(sites, callees, references, fixture, INSTRUCTION_LIMIT);
+}
+
+/// Compare callbacks whose native loop runs between guest calls.
+pub fn compare_with_budget(
+    sites: &'static [Site],
+    callees: &[(u32, u32)],
+    references: &[u32],
+    fixture: Fixture,
+    instruction_limit: u64,
+) {
+    compare_cases(sites, callees, references, fixture, None, instruction_limit);
 }
 
 /// Compare leaf callbacks at a fault on an unmapped address. Both executions
@@ -114,6 +127,7 @@ pub fn compare_with_resume(
         references,
         fixture,
         Some((resume, resume_world)),
+        INSTRUCTION_LIMIT,
     );
 }
 
@@ -123,6 +137,7 @@ fn compare_cases(
     references: &[u32],
     fixture: Fixture,
     direct: Option<(u32, World)>,
+    instruction_limit: u64,
 ) {
     let Fixture {
         virtuals,
@@ -298,8 +313,7 @@ fn compare_cases(
             let mut oracle = lifted::cpu::to_interp(&cpu);
             for n in 0.. {
                 assert!(n <= 128, "{case} did not return");
-                // Scanning a full 256-unit message needs about 1,800 instructions.
-                lifted::code::run_until(&mut code, &mut oracle, &mut ram, 4_096, |c| {
+                lifted::code::run_until(&mut code, &mut oracle, &mut ram, instruction_limit, |c| {
                     c.eip == HARNESS_EXIT
                         || timers.contains(&c.eip)
                         || stubs.iter().any(|&(t, _)| t == c.eip)

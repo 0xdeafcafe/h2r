@@ -96,7 +96,7 @@ pub(crate) static SITES: [Site; 31] = [
 impl M<'_> {
     /// The five instructions at `entry` that link an unwind frame: state -1,
     /// the handler and `fs:[0]`.
-    fn link_unwind(&mut self, entry: u32, handler: u32) -> R {
+    pub(super) fn link_unwind(&mut self, entry: u32, handler: u32) -> R {
         self.push(entry, u32::MAX)?;
         self.push(entry + 2, handler)?;
         self.c.eax = self.r32(entry + 7, self.c.fs_base)?;
@@ -105,7 +105,7 @@ impl M<'_> {
     }
 
     /// `inc word [at]` and `dec word [at]`, returning nothing but flags.
-    fn step_word(&mut self, pc: u32, at: u32, up: bool) -> R {
+    pub(super) fn step_word(&mut self, pc: u32, at: u32, up: bool) -> R {
         let old = self.r16(pc, at)?;
         let new = self.step16(old, up);
         self.w16(pc, at, new)

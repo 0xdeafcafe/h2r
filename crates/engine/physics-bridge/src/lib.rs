@@ -3,12 +3,16 @@ mod collections;
 mod constraints;
 mod convex;
 mod havok_broadphase;
+mod havok_clock;
+mod havok_console;
+mod havok_debug_writer;
 mod havok_hinge;
 mod havok_io;
 mod havok_limited_hinge;
 mod havok_math;
 mod havok_memory;
 mod havok_prismatic;
+mod havok_stdio;
 mod havok_stiff_spring;
 mod islands;
 mod joint_frames;
@@ -166,5 +170,33 @@ pub static FAMILIES: &[Family] = &[
         sites: &havok_limited_hinge::SITES,
         callees: &havok_limited_hinge::CALLEES,
         references: &havok_limited_hinge::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_clock",
+        name: "Havok system clock",
+        sites: &havok_clock::SITES,
+        callees: &havok_clock::CALLEES,
+        references: &havok_clock::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_stdio",
+        name: "Havok standard I/O",
+        sites: &havok_stdio::SITES,
+        callees: &havok_stdio::CALLEES,
+        references: &havok_stdio::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_console",
+        name: "Havok default console",
+        sites: &havok_console::SITES,
+        callees: &havok_console::CALLEES,
+        references: &havok_console::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_debug_writer",
+        name: "Havok debug writer",
+        sites: &havok_debug_writer::SITES,
+        callees: &havok_debug_writer::CALLEES,
+        references: &havok_debug_writer::REFERENCES,
     },
 ];
