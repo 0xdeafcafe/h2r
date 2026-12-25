@@ -780,6 +780,7 @@ mod enabled {
             &mut features,
             game::plan::Host {
                 games: GAMES,
+                level_water: Some(browser_water(served)),
                 rt,
                 vfs: k.vfs(),
                 settings: Some(settings.clone()),
@@ -1282,6 +1283,15 @@ mod enabled {
     }
 
 
+    fn browser_water(root: &std::path::Path) -> game::registration::LevelWater {
+        let root = (!root.as_os_str().is_empty()).then(|| root.to_owned());
+        game::registration::LevelWater::new(move |bsp| {
+            root.as_deref().map_or_else(Default::default, |root| {
+                h3_game::level_water::load(root, bsp.index, bsp.checksum)
+            })
+        })
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -1351,6 +1361,7 @@ mod enabled {
                 &mut features,
                 Host {
                     games: GAMES,
+                    level_water: Some(browser_water(nowhere)),
                     rt: &rt,
                     vfs: None,
                     settings: Some(memory_settings()),
@@ -1382,6 +1393,7 @@ mod enabled {
                 &mut features,
                 Host {
                     games: GAMES,
+                    level_water: Some(browser_water(nowhere)),
                     rt: &rt,
                     vfs: None,
                     settings: Some(memory_settings()),
@@ -1401,7 +1413,7 @@ mod enabled {
             assert!(game.late.agent.is_some(), "the agent is in the plan");
             let plan = features.build(&hooks::Base).map_err(|c| format!("{c:?}")).unwrap();
             assert!(plan.is_on("agent"), "the tick observer is planned");
-            for id in ["h1-recordings", "campaign-squad-pools", "h1-ai-control", "h1-hud-text", "h1-scope-zoom"] {
+            for id in ["h1-recordings", "campaign-squad-pools", "h1-ai-control", "h1-hud-text", "h1-scope-zoom", "level-water"] {
                 assert!(plan.is_on(id), "missing browser feature {id}");
             }
         }

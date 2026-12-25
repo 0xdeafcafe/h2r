@@ -914,6 +914,7 @@ fn registry_over(
         &mut features,
         LateInputs {
             games: super::GAMES,
+            level_water: Some(game::registration::LevelWater::new(|_| Default::default())),
             #[cfg(feature = "gpu")]
             output: windowed.then(|| std::sync::Arc::new(|| crate::setting_defs::GUEST_FRAME) as crate::run_opts::NativeSize),
             #[cfg(feature = "gpu")]

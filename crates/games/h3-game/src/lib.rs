@@ -4,6 +4,8 @@
 
 use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre, Store};
 
+pub mod level_water;
+
 /// Halo 3, model word `halo3`.
 pub struct Halo3;
 

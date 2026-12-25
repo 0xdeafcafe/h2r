@@ -217,6 +217,7 @@ pub fn with_all_stores(
     effects: SharedEffects,
 ) -> World {
     let mut w = World::new(1);
+    w.hold_derived(Arc::new(crate::level_water::State::default()));
     w.hold_derived(Arc::new(Mutex::new(GraphNames::default())));
     w.hold_derived(Arc::new(Mutex::new(EventPayloads::default())));
     w.hold_derived(Arc::new(Mutex::new(ResourceState::default())));
@@ -269,6 +270,9 @@ pub static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| {
 /// them then, and a reader of them panics by name ([`with_players`]).
 pub fn placeholder(real: &World) -> World {
     let mut w = World::new(1);
+    if let Some(waves) = real.derived::<Arc<crate::level_water::State>>() {
+        w.hold_derived(Arc::clone(waves));
+    }
     if let Some(resources) = real.derived::<Arc<Mutex<ResourceState>>>() {
         w.hold_derived(Arc::clone(resources));
     }
@@ -321,11 +325,17 @@ pub fn with_players<R>(f: impl FnOnce(&PlayersState) -> R) -> R {
 /// `World::save`, loaded with `World::restore_into`.
 pub struct SimWorld {
     world: &'static Mutex<World>,
+    level_water: Option<crate::level_water::Install>,
 }
 
 impl SimWorld {
     pub fn process() -> Self {
-        Self { world: &WORLD }
+        Self { world: &WORLD, level_water: None }
+    }
+
+    pub fn with_level_water(mut self, install: Option<crate::level_water::Install>) -> Self {
+        self.level_water = install;
+        self
     }
 }
 
@@ -338,9 +348,16 @@ impl Feature for SimWorld {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         let (save, load) = (self.world, self.world);
+        let level_water = self.level_water.clone();
         b.snapshot(SnapshotPolicy::section(
             move || lock(save).save(),
-            move |bytes, _| lock(load).restore_into(bytes).map_err(|e| format!("sim world: {e}")),
+            move |bytes, rt| {
+                lock(load).restore_into(bytes).map_err(|e| format!("sim world: {e}"))?;
+                if let Some(install) = &level_water {
+                    install.restore(rt);
+                }
+                Ok(())
+            },
         ));
         Ok(())
     }

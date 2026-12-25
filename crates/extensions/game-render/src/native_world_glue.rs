@@ -96,6 +96,8 @@ pub struct Ready {
     /// (docs/engine/native-render/water.md, "Drawing"), drawn by
     /// `native_layers_glue::h3::H3WaterStage`.
     pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
+    /// The identity used to read the current waves at draw time.
+    pub(super) wave_structure: Option<sim_bridge::level_water::Structure>,
     pub(super) inlets: Option<crate::native_water_authored::inlets::Inlets>,
     pub(super) freshwater: Option<crate::native_water_authored::interaction::Interactions>,
     /// The draw must use the adapter that installed the water lighting
@@ -492,8 +494,9 @@ impl Host for Glue {
         let palettes = scene_load_palettes(mem);
         crate::native_objects_glue::install_function_tables(mem);
         let relight_requested = self.relight_requested;
+        let wave_structure = sim_bridge::level_water::Structure::read(mem);
         let launched = background::spawn_load("native-world load", move || {
-            let loaded = load_ready(&key, device, palettes, relight_requested, &finished);
+            let loaded = load_ready(&key, device, palettes, relight_requested, wave_structure, &finished);
             report_load(&key, &finished, loaded);
         });
         if let Err(error) = launched {
@@ -1865,7 +1868,7 @@ fn report_load(key: &BspKey, finished: &mpsc::Sender<StageReady>, loaded: Result
 
 fn load_ready(
     key: &BspKey, (device, queue): (wgpu::Device, wgpu::Queue), palettes: StagePalettes,
-    relight_requested: bool, finished: &mpsc::Sender<StageReady>,
+    relight_requested: bool, wave_structure: Option<sim_bridge::level_water::Structure>, finished: &mpsc::Sender<StageReady>,
 ) -> Result<(), load::Error> {
     use timeline::setup::Stage as Setup;
     let Some(_load) = crate::native_map::begin_load(Setup::World, || key.current()) else {
@@ -2191,9 +2194,6 @@ fn load_ready(
         let water_atmosphere = h3_render::water::level_atmosphere(&h3_looks, h3_fog);
         let bc = h3_render::world::takes_bc(&device);
         h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), None, h3_fog, &reflections);
-        // The level's waves are simulation state: the bodies of the last
-        // level go, and this one's are registered for the sim's depth test.
-        native_render::water::sim::bodies().clear();
         // The packages' placed water joins the level's own water in either
         // game's pack (`native_water_authored`, docs/engine/native-render/water.md,
         // "Placed water").
@@ -2201,15 +2201,6 @@ fn load_ready(
         uses_h3_water_pack = imported_water.is_some();
         if let Some(mut water) = imported_water {
             let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
-            match maps.as_deref() {
-                Some(textures) => {
-                    let skipped = native_render::water::sim::register(&water, textures);
-                    if skipped > 0 {
-                        logging::info!(target: "native_world", "{} BSP {}: {skipped} water surfaces have no displacement map and give the simulation no waves", key.map, key.index);
-                    }
-                }
-                None => logging::info!(target: "native_world", "{} BSP {}: no texture pack, so the water gives the simulation no waves", key.map, key.index),
-            }
             let (_, extra) = crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look);
             let combined = crate::native_water_authored::water_maps(&water, maps.as_deref(), extra);
             h3_render::water::install(&mut set, &device, &queue, &water, combined.as_ref().or(maps.as_deref()), h3_bundle.as_deref(), &water_atmosphere);
@@ -2405,6 +2396,7 @@ fn load_ready(
         part_bounds,
         h3_transparents,
         h3_water,
+        wave_structure: wave_structure.filter(|structure| structure.checksum == checksum),
         inlets,
         freshwater,
         uses_h3_water_pack,
@@ -2694,34 +2686,20 @@ fn halo3_import(key: &BspKey, checksum: u32) -> Option<level_packs::lightmap_bun
 /// pack for another structure is read. `None`, logged, when there is none:
 /// the materials draw their family's default maps.
 fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pack::Pack> {
-    use level_packs::texture_pack::{self as tp, Index, Pack};
-    let root = crate::native_map::data_root()?.join(tp::DIRECTORY);
-    let suffix = format!("-bsp{}", key.index);
-    let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|d| d.file_name().to_string_lossy().ends_with(&suffix))
-        .map(|d| d.path().join(tp::FILE))
-        .filter(|p| p.is_file())
-        .collect();
-    found.sort();
-    for path in found {
-        let read = Index::open(&path).and_then(|i| match i.structure_checksum() == checksum {
-            true => Pack::read(&path).map(Some),
-            false => Ok(None),
-        });
-        match read {
-            Ok(Some(p)) => {
-                logging::info!(target: "native_world", "{} BSP {}: halo 3 maps from {} ({} maps)", key.map, key.index, path.display(), p.textures.len());
-                return Some(p);
-            }
-            Ok(None) => {}
-            Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
+    use level_packs::{imported_structure, texture_pack::DIRECTORY};
+    let root = crate::native_map::data_root()?;
+    match imported_structure::textures(&root, key.index, checksum, None, |path, error| {
+        logging::info!(target: "native_world", "{}: {error}", path.display());
+    }) {
+        Some((path, pack)) => {
+            logging::info!(target: "native_world", "{} BSP {}: halo 3 maps from {} ({} maps)", key.map, key.index, path.display(), pack.textures.len());
+            Some(pack)
+        }
+        None => {
+            logging::info!(target: "native_world", "{} BSP {}: no halo 3 texture pack for structure {checksum:#010x} under {}; halo 3 materials draw their default maps", key.map, key.index, root.join(DIRECTORY).display());
+            None
         }
     }
-    logging::info!(target: "native_world", "{} BSP {}: no halo 3 texture pack for structure {checksum:#010x} under {}; halo 3 materials draw their default maps", key.map, key.index, root.display());
-    None
 }
 
 /// The water pack of the BSP whose structure checksum is `checksum`: the
@@ -2730,29 +2708,12 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pa
 /// pack"). `None` when there is none (a BSP with no water); one that
 /// does not read is logged.
 fn halo3_water(key: &BspKey, checksum: u32) -> Option<level_packs::water_pack::Pack> {
-    use level_packs::water_pack::{FILE, Pack};
-    let root = crate::native_map::data_root()?.join(level_packs::texture_pack::DIRECTORY);
-    let suffix = format!("-bsp{}", key.index);
-    let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|d| d.file_name().to_string_lossy().ends_with(&suffix))
-        .map(|d| d.path().join(FILE))
-        .filter(|p| p.is_file())
-        .collect();
-    found.sort();
-    for path in found {
-        match Pack::read(&path) {
-            Ok(p) if p.structure_checksum == checksum => {
-                logging::info!(target: "native_world", "{} BSP {}: water from {} ({} looks, {} surfaces)", key.map, key.index, path.display(), p.looks.len(), p.surfaces.len());
-                return Some(p);
-            }
-            Ok(_) => {}
-            Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
-        }
-    }
-    None
+    let root = crate::native_map::data_root()?;
+    let (path, pack) = level_packs::imported_structure::water(&root, key.index, checksum, |path, error| {
+        logging::info!(target: "native_world", "{}: {error}", path.display());
+    })?;
+    logging::info!(target: "native_world", "{} BSP {}: water from {} ({} looks, {} surfaces)", key.map, key.index, path.display(), pack.looks.len(), pack.surfaces.len());
+    Some(pack)
 }
 
 /// The world's layer-3 programs, the parts that supply their inputs

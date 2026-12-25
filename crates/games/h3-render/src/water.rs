@@ -327,6 +327,7 @@ pub fn draw(
     view: &ViewInputs,
     time: f32,
     mode: native_render::water::Mode,
+    underwater: bool,
     visible: &dyn Fn(&native_render::world::Aabb) -> bool,
 ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
     let water = gpu.level_water()?;
@@ -337,7 +338,11 @@ pub fn draw(
     // surface seen from below and the full-screen stage fog with the
     // level's underwater setting. Above water the blocks are unchanged.
     let daylight = native_render::water::Daylight::now();
-    let mut active = native_render::water::under::active(native_render::water::sim::bodies(), water.underwater(), eye, native_render::sun_live::noted_tick());
+    let mut active = if underwater {
+        native_render::water::under::select(water.underwater())
+    } else {
+        None
+    };
     if let (Some(_), Some(a)) = (daylight, &mut active) {
         // Both sides of the surface must use the same underwater fog.
         a.fog = native_render::atmosphere::fog_colour(a.fog);

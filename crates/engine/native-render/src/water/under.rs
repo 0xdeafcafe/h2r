@@ -3,8 +3,8 @@
 //! water surface, and the values the water shader fogs its own surface
 //! with when seen from below.
 //!
-//! - [`active`] says whether the eye is under water at a game tick (the
-//!   wave query, `sim_core::water`) and which setting applies.
+//! - [`select`] chooses the fog setting when the view adapter reports the
+//!   eye is under water.
 //! - [`Pass`] is the full-screen stage, run after the water: every pixel
 //!   becomes `fog + 0.5 T (scene - fog)`, `T = exp(-murkiness * distance)`
 //!   ([`fogged`]), the distance from the eye to the point the depth holds
@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex};
 
 use gfx::external::ExternalAttachments;
 use level_packs::water_pack::Underwater;
-use sim_core::water::Bodies;
 use wgpu::util::DeviceExt as _;
 
 use super::LOOK_FLOATS;
@@ -52,19 +51,6 @@ pub struct Active {
 /// settings that differ at all differ once, so the first is used.
 pub fn select(settings: &[Underwater]) -> Option<Active> {
     settings.first().map(|u| Active { murkiness: u.murkiness, fog: u.fog_color })
-}
-
-/// The eye is under water when a surface holds its x and y and lies above
-/// its z at game tick `tick`.
-pub fn eye_is_under(bodies: &Bodies, eye: [f32; 3], tick: u32) -> bool {
-    bodies.depth(eye, tick).is_some_and(|d| d > 0.0)
-}
-
-/// The setting in force for an eye at `eye` at `tick`: `None` with the eye
-/// above water, in no water's reach, or a level with no setting.
-pub fn active(bodies: &Bodies, settings: &[Underwater], eye: [f32; 3], tick: u32) -> Option<Active> {
-    let a = select(settings)?;
-    eye_is_under(bodies, eye, tick).then_some(a)
 }
 
 /// The share of the scene that is left after `distance`: `exp(-murkiness *

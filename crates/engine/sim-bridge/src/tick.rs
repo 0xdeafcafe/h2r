@@ -147,7 +147,9 @@ async fn body(
     {
         let _t = time(Step::Buoyancy);
         let _water = timeline::sim_loop::work("water");
-        crate::sim_vehicle::water::phase(&cx).await?;
+        if let Some(waves) = crate::level_water::current() {
+            crate::sim_vehicle::water::phase(&cx, &waves).await?;
+        }
     }
     {
         let _t = time(Step::TickPoses);

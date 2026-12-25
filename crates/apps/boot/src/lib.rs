@@ -2000,10 +2000,15 @@ fn run_configured(
     {
         plan_inputs.drawing = output_size.is_some();
     }
+    let water_root = opts.data_root.clone();
+    let level_water = registration::LevelWater::new(move |bsp| {
+        h3_game::level_water::load(&water_root, bsp.index, bsp.checksum)
+    });
     let late = registration::register_late_for_profile(
         &mut features,
         registration::LateInputs {
             games: registration::GAMES,
+            level_water: Some(level_water),
             #[cfg(feature = "gpu")]
             output: output_size.clone(),
             #[cfg(feature = "gpu")]

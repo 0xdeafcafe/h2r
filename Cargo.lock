@@ -5064,6 +5064,9 @@ name = "h3-game"
 version = "0.1.0"
 dependencies = [
  "game-registry",
+ "level-packs",
+ "logging",
+ "sim-core",
 ]
 
 [[package]]

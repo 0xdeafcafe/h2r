@@ -1095,6 +1095,30 @@ fn native_subsystems_install_on_every_profile() {
 }
 
 #[test]
+fn level_water_follows_the_map_lifecycle_in_every_profile() {
+    use guest_layout::points::{
+        GAME_DISPOSE_MAP, GAME_STATE_RESTORE, GAME_STATE_REVERT, STRUCTURE_BSP_ACTIVATE,
+        STRUCTURE_BSP_DEACTIVATE,
+    };
+
+    for (profile, case) in super::profiles::profile_cases() {
+        let plan = plan(&case).unwrap();
+        for point in [
+            &STRUCTURE_BSP_ACTIVATE,
+            &STRUCTURE_BSP_DEACTIVATE,
+            &GAME_DISPOSE_MAP,
+            &GAME_STATE_REVERT,
+            &GAME_STATE_RESTORE,
+        ] {
+            let observed = plan.chains.get(&point.base).is_some_and(|chain| {
+                chain.observe_after.iter().any(|hook| hook.feature == "level-water")
+            });
+            assert!(observed, "{profile}: missing water observer at {}", point.name);
+        }
+    }
+}
+
+#[test]
 fn viewer_skips_follow_the_light_profile_and_independent_switches() {
     use guest_layout::points::PREDICT_RESOURCES;
     // The seats' prediction walk owns the point (sim-bridge/src/sim_seats.rs):

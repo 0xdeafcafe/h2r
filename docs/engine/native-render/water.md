@@ -285,11 +285,16 @@ Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap pag
 - The local lights draw unshadowed. The sun uses separate cascades. A look whose `Options::no_dynamic_lights` is set (pack options byte 6; the look block's `curves.w`) skips the lights loop in the shader and its surfaces' bounds do not count towards the light list. **G**: the converter does not decode the tag's `no_dynamic_lights` (a bit of the postprocess `boolean_constants` by the template's register) yet, so every converted look takes the lights.
 - The light list is bounded: `h3_render::lights::for_water` keeps the lights whose falloff reaches the nearest drawn (visible, lit) surface box (`Falloff::reach_squared`) and at most `WATER_MAX_LIGHTS` (8, **S**) of them, nearest a box first, once per frame in `h3_render::water::draw`. The water shades every pixel of a large surface, so the loop is a per-pixel cost: a cave with dozens of lights draws the same eight at most. `h3_light` returns at once when its distance term is 0, before the cone's `exp2`/`log2`. `h3_render::water::stats::last()` gives (lights offered, lights kept) of the last draw.
 - Surfaces draw when their bounds pass the view's `visible` test (`Water::encode`).
-- The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
+- The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::game_seconds`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
 
 ## Underwater
 
-`native-render/src/water/under.rs` (neutral; the adapter gives the settings from its pack, `Water::underwater`). Each frame `h3_render::water::draw` asks `under::active`: the eye is under water when the wave query (`sim_core::water::bodies()`, at the frame's noted tick, the clock the waves draw at) holds a surface over its x and y whose height is above its z.
+`native-render/src/water/under.rs` applies the settings from the pack
+(`Water::underwater`). The frame adapter queries the active BSP's waves
+at the frame's noted tick with `sim_bridge::level_water::is_underwater`.
+
+The eye is under water when a wave above the eye's z holds its x and y.
+The adapter passes that result to `h3_render::water::draw`.
 The setting is `under::select`'s: the first of the level's (which of Valhalla's fourteen the camera reads is in no tag, **G**; the thirteen of one colour differ from the first only in colour). With the eye above water, or a level with no setting, nothing changes: the look blocks keep the flag at 0 and no stage is encoded.
 
 Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkiness * distance)` (`under::fogged`, the CPU copy), per [the evidence](../../games/h3/notes/2026-12-09-h3-water-ripple-underwater.md):
@@ -464,13 +469,19 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 
 | Piece | Where |
 |---|---|
-| The clock: `game_seconds(tick)` (30 ticks a second) | `sim-core/src/water.rs`; `water::sim::time_at` is what the water stage reads |
+| The clock: `game_seconds(tick)` (30 ticks a second) | `sim-core/src/water.rs`; the water stage reads the same function |
 | The wave maths: `signed`, `displacement_texel`, `Wave`, `displace` (the vertex stage's, one source; `water::reference` re-exports it) | `sim-core/src/water.rs` |
 | A look's wave values and a displacement array read on the CPU (`WaveLook`, `Texels`: bilinear within a slice, two slices mixed, as `water_array`) | `sim-core/src/water.rs` |
 | The query: `WaveSurfaces::sample(position, tick)` gives the surface height and normal; `sample_under` the same only for a point under the surface, returning before the normal's four extra height taps for a dry point (with several bodies held it filters the full sample, so the nearest body is chosen as `sample` chooses it); `Bodies::depth` how far a point is under it | `sim-core/src/water.rs` |
-| The seam: `sim_core::water::bodies()`, the level's bodies; a game's loader registers, a map change clears | `native_render::water::sim::register` builds a body from a water pack and its texture pack; `native_world_glue` calls it beside `h3_render::water::install` |
+| The active BSP's wave data | `h3_game::level_water` reads the imported water pack with its displacement and painted shape textures. `sim_bridge::level_water` publishes that data in the simulation's World and shares it with the BSP's underwater render pass. |
 
-Registration consumes the body through `WaveBody::indexed`, which indexes each
+The CPU lifecycle loads the wave data when the structure BSP activates.
+It drops the data on deactivation and rebuilds it for a restored BSP.
+Sidecar packs are selected in path order by BSP index and structure
+checksum. Dry BSPs and surfaces missing displacement data contribute no
+waves. Placed and authored water contributes only to presentation.
+
+Loading consumes the body through `WaveBody::indexed`, which indexes each
 sheet (`Index` in `sim-core/src/water/grid.rs`). Every sheet keeps its corners' XY
 bounds, widened by a thousandth of the span plus 0.01 world units: a point
 off them has no candidate, far enough out that no weight can meet the edge
@@ -492,9 +503,9 @@ The values come from the object's own definition through `sim_objects::object_fl
 
 A biped, and a definition with no physics model, mass or volume, takes the named neutral default (vehicle density 0.5, crate 0.7, biped 1000 so it takes drag and no lift; box the cube in the bounding sphere), logged once. Halo 1's density is its `phys` density over `water_density` and Halo 3's the material's class value, each a body's density against water's 1, as this one is. A level plays definitions of any game under any sandbox, so the definition's format picks the source, not the sandbox.
 
-`sim_bridge::sim_vehicle::water::phase` runs once at the end of each tick over every parentless biped, vehicle and crate with a physics body (and every item, scenery and machine whose claiming source lists it in `FloaterSource::kinds`, Halo 1's lists item and scenery, Halo 3's all three), through `sim_core::water::bodies()`. Nothing changes for a level with no registered body (`step_in` returns the motion as it came) and Halo 2's sim has no water test to route: no Rust sim crate (`sim-havok`, `sim-objects`, `sim-world`, `sim-bridge`) read a water plane, volume or medium before it, the original Ghidra survey found no water, buoyancy or liquid routine, `h3_convert` emits water only as the render pack's surfaces, and the phase returns before touching the object table. Halo 1's `sim-collision` `queries::liquid` is a flat-plane test on Halo 1's structure, not reachable from a Halo 2 level.
+`sim_bridge::sim_vehicle::water::phase` runs once at the end of each tick over every parentless biped, vehicle and crate with a physics body (and every item, scenery and machine whose claiming source lists it in `FloaterSource::kinds`, Halo 1's lists item and scenery, Halo 3's all three), from the active BSP's World snapshot. Nothing changes for a level with no registered body (`step_in` returns the motion as it came) and Halo 2's sim has no water test to route: no Rust sim crate (`sim-havok`, `sim-objects`, `sim-world`, `sim-bridge`) read a water plane, volume or medium before it, the original Ghidra survey found no water, buoyancy or liquid routine, `h3_convert` emits water only as the render pack's surfaces, and the phase returns before touching the object table. Halo 1's `sim-collision` `queries::liquid` is a flat-plane test on Halo 1's structure, not reachable from a Halo 2 level.
 
-Tests: `sim-core` `water::tests` (the clock, the array's slice mixing, the height and its tick dependence, the registry), `native_render::water::sim::tests` (the query against `reference` at fixed ticks, the clock, a missing map, the registry's depth), `sim-objects` `buoyancy::tests` (a body under the surface is pushed up and tilted by a slope, out of water none, the normal, the drag, the tick and no registered body) `phmo_floats::tests` (shape volumes and bounds, a hull's volume from any origin, the reader over a synthetic `phmo` with a MOPP, list and shared four-vector blocks, the walk from a definition, the density floor, and a Halo 2 crate lifted by `g / 0.2295` where the neutral crate gets `g / 0.7`), the disc test `sim-bridge` `phmo_floats_disc` (the table of the note and a sweep of every `phmo` on the disc), `object_floats::tests` (`a_claimed_definition_with_no_values_has_no_lift`: a vehicle, crate and biped of a claimed definition with no values lift 2000 times less than the neutral vehicle and still take drag; a vehicle and a crate float, a biped stands on the bottom, a Halo 2 Warthog rises on a wave body and is untouched with none, a claiming source's values, a floating biped), `h3-sim` `the_halo_3_floater_source_reads_each_kinds_own_area` and `water_tests` and `h1-sim` `floats::tests`.
+Tests: `sim-core` `water::tests` (the clock, the array's slice mixing, the height and its tick dependence, the registry), `h3-game` `level_water::tests` (animated queries, sorted sidecar selection and missing maps), `sim-bridge` `level_water::tests` (BSP reload, independent World snapshots and wet impulse), `sim-objects` `buoyancy::tests` (a body under the surface is pushed up and tilted by a slope, out of water none, the normal, the drag, the tick and no registered body) `phmo_floats::tests` (shape volumes and bounds, a hull's volume from any origin, the reader over a synthetic `phmo` with a MOPP, list and shared four-vector blocks, the walk from a definition, the density floor, and a Halo 2 crate lifted by `g / 0.2295` where the neutral crate gets `g / 0.7`), the disc test `sim-bridge` `phmo_floats_disc` (the table of the note and a sweep of every `phmo` on the disc), `object_floats::tests` (`a_claimed_definition_with_no_values_has_no_lift`: a vehicle, crate and biped of a claimed definition with no values lift 2000 times less than the neutral vehicle and still take drag; a vehicle and a crate float, a biped stands on the bottom, a Halo 2 Warthog rises on a wave body and is untouched with none, a claiming source's values, a floating biped), `h3-sim` `the_halo_3_floater_source_reads_each_kinds_own_area` and `water_tests` and `h1-sim` `floats::tests`.
 
 ## Evidence
 

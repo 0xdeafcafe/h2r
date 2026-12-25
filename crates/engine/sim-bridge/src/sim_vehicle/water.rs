@@ -17,8 +17,11 @@
 //! registered the phase returns before it touches the table, so a level
 //! without waves is bit-identical.
 
+use std::sync::Mutex;
+
 use guest_layout::entry::{Cx, EntryError};
-use sim_objects::ObjectCore;
+use sim_core::water::Bodies;
+use sim_objects::{ObjectCore, ObjectTable};
 use sim_objects::defs::GuestTags;
 use sim_objects::object_floats::{self, Definition, FloaterSources, ObjectKind};
 use sim_objects::vehicle::VehicleHost;
@@ -26,12 +29,11 @@ use sim_objects::vehicle_behaviour::Motion;
 use sim_objects::vehicle_leaves::{self, ImpulseHost, VecRef};
 
 use super::{GRAVITY, K_WAKE, NONE, VECTOR, VehicleCalls};
+use crate::object_writes::ObjectReads;
 
 /// The objects the phase works on: handle and kind.
-fn candidates(sources: &FloaterSources) -> Vec<(u32, ObjectKind)> {
-    let objects = crate::world::objects();
-    let table = sim_objects::store::lock_objects(&objects);
-    table
+fn candidates(objects: &Mutex<ObjectTable>, sources: &FloaterSources) -> Vec<(u32, ObjectKind)> {
+    sim_objects::store::lock_objects(objects)
         .iter()
         .filter_map(|(handle, record)| {
             let kind = ObjectKind::of_header(record.kind).or_else(|| {
@@ -51,17 +53,26 @@ fn candidates(sources: &FloaterSources) -> Vec<(u32, ObjectKind)> {
 }
 
 /// One tick of the water phase: how many objects it moved.
-pub async fn phase(cx: &Cx) -> Result<usize, EntryError> {
-    if sim_core::water::bodies().is_empty() {
+pub async fn phase(cx: &Cx, waves: &Bodies) -> Result<usize, EntryError> {
+    phase_in(cx, waves, &crate::world::objects(), &crate::world::WORLD_READS).await
+}
+
+/// The phase with the object table and its read watch supplied by its caller.
+pub(super) async fn phase_in(
+    cx: &Cx,
+    waves: &Bodies,
+    objects: &Mutex<ObjectTable>,
+    object_reads: &Mutex<ObjectReads>,
+) -> Result<usize, EntryError> {
+    if waves.is_empty() {
         return Ok(0);
     }
     let sources = object_floats::registered();
-    let found = candidates(&sources);
+    let found = candidates(objects, &sources);
     if found.is_empty() {
         return Ok(0);
     }
-    let objects = crate::world::objects();
-    cx.write(|m| crate::world::scatter_object_table(m, &objects))?;
+    cx.write(|m| crate::world::scatter_object_table(m, objects))?;
     let mut moved = 0;
     for (handle, kind) in found {
         let (body_addr, mut body) = VehicleCalls::record(cx, handle);
@@ -84,7 +95,7 @@ pub async fn phase(cx: &Cx) -> Result<usize, EntryError> {
         };
         let clock = host.clock();
         let after = sim_objects::buoyancy::step_in(
-            sim_core::water::bodies(),
+            waves,
             clock.tick,
             &resolved.floater,
             body.field(ObjectCore::POSITION),
@@ -102,6 +113,9 @@ pub async fn phase(cx: &Cx) -> Result<usize, EntryError> {
         host.flush(&body);
         moved += 1;
     }
-    cx.write(|m| crate::world::import_object_table_watched(m, &objects));
+    cx.write(|m| {
+        let mut reads = object_reads.lock().unwrap_or_else(|e| e.into_inner());
+        reads.sync(m, &mut sim_objects::store::lock_objects(objects));
+    });
     Ok(moved)
 }

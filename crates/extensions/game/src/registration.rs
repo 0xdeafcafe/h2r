@@ -895,9 +895,13 @@ pub enum AgentSource {
     Relayed,
 }
 
+/// A game's CPU provider for the waves of its loaded structure.
+pub use sim_bridge::level_water::Install as LevelWater;
+
 /// What [`register_late`] needs: the registrations after the host's
 /// render, audio and input are in.
 pub struct LateInputs<'a> {
+    pub level_water: Option<LevelWater>,
     pub games: &'a [&'a dyn crate::GameFeatures],
     /// The renderer's output size now, when one draws this run.
     #[cfg(feature = "gpu")]
@@ -1071,12 +1075,15 @@ pub fn register_late_for_profile(
         .map_err(|e| anyhow::anyhow!("sound table: {e}"))?;
     // The World that holds the table's sounds: the snapshot's sim section
     // (docs/engine/sim-world/sim-world.md). Every run.
-    features.add(&sim_bridge::world::SimWorld::process())
+    features.add(&sim_bridge::world::SimWorld::process().with_level_water(i.level_water.clone()))
         .map_err(|e| anyhow::anyhow!("sim world: {e}"))?;
     // The effects phase in Rust (docs/engine/sim-effects/effects-parts.md): the part arm
     // here, the effect walk in the tick driver below.
     features.add(&sim_bridge::sim_effects_parts::SimEffectsParts)
         .map_err(|e| anyhow::anyhow!("effect parts: {e}"))?;
+    if let Some(level_water) = &i.level_water {
+        features.add(level_water).map_err(|e| anyhow::anyhow!("imported level water: {e}"))?;
+    }
     // The tick itself, from Rust; every hook on GAME_TICK stays around it.
     features
         .add(&sim_bridge::tick::TickDriver)

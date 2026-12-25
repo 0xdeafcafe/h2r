@@ -40,6 +40,9 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//crates/engine/game-registry:game-registry",
+        "//crates/engine/sim-core:sim-core",
+        "//crates/formats/level-packs:level-packs",
+        "//crates/runtime/logging:logging",
     ],
 )
 
@@ -55,5 +58,8 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/engine/game-registry:game-registry",
+        "//crates/engine/sim-core:sim-core",
+        "//crates/formats/level-packs:level-packs",
+        "//crates/runtime/logging:logging",
     ],
 )

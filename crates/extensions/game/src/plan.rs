@@ -79,6 +79,8 @@ pub struct Host<'a> {
     /// Our data directory and the content packages under it (files); an
     /// empty path where the host has none.
     pub data_root: &'a Path,
+    /// A game's loader for the active structure's simulation waves.
+    pub level_water: Option<crate::registration::LevelWater>,
     pub packages: &'a Path,
     pub disc: &'a Path,
     /// Campaign records allocated against the mounted disc's main menu.
@@ -206,6 +208,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
         vfs,
         settings,
         data_root,
+        level_water,
         packages,
         disc,
         campaigns,
@@ -245,6 +248,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
         features,
         LateInputs {
             games,
+            level_water,
             #[cfg(feature = "gpu")]
             output: None,
             #[cfg(feature = "gpu")]

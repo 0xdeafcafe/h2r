@@ -11,6 +11,10 @@ doc = ["dev/game-capabilities.md"]
 
 [dependencies]
 game-registry.workspace = true
+# The imported level's wave data, before presentation.
+level-packs.workspace = true
+logging.workspace = true
+sim-core.workspace = true
 
 [lints]
 workspace = true

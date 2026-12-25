@@ -107,6 +107,7 @@ pub mod sim_sound;
 pub mod sim_ext;
 pub mod tag_names;
 pub mod tag_store;
+pub mod level_water;
 pub mod lifecycle;
 pub mod netgame_equipment;
 pub mod sim_physics;

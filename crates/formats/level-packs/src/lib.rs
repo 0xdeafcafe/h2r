@@ -16,6 +16,7 @@
 //!
 //! Nothing here holds game data: the tests use synthetic levels.
 pub mod frame;
+pub mod imported_structure;
 pub mod lightmap_bundle;
 pub mod lightmap_recipe;
 pub mod relight;

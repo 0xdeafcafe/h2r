@@ -253,8 +253,7 @@ fn paired_normal_maps_scroll_independently_without_changing_array_looks() {
     }
 }
 
-/// An array look's main wave scrolls by its own displacement scroll, and
-/// the sim's main transform moves the same.
+/// An array look's main wave scrolls by its own displacement scroll.
 #[test]
 fn an_array_look_s_displacement_offset_scrolls() {
     let mut l = look();
@@ -262,7 +261,6 @@ fn an_array_look_s_displacement_offset_scrolls() {
     l.params[param::DISPLACEMENT_SCROLL..param::DISPLACEMENT_SCROLL + 2].copy_from_slice(&[1.0 / 30.0, -1.0 / 40.0]);
     let block = look_block(&l, 15.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
     assert_eq!(&block[4..8], &[1.0, 3.0, 0.5, 0.875]);
-    assert_eq!(super::sim::wave_look(&l).main_xform(15.0), [1.0, 3.0, 0.5, 0.875]);
 }
 
 /// The block steps the animation: the slices' positions are the time over

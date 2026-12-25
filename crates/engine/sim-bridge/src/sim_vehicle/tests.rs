@@ -384,3 +384,122 @@ fn a_material_pair_skids_when_as_many_skid_as_roll() {
     assert_ne!(pair_key(5, 48) & 0xffff_ff00, 0, "past every mass point's key");
     assert_ne!(pair_key(5, 48), pair_key(5, 69));
 }
+
+/// Exercise the same phase as the native tick with an imported object
+/// table and the entry harness's guest callouts.
+#[test]
+fn the_water_phase_writes_a_wet_vehicle_impulse_and_preserves_a_dry_vehicle() {
+    use crate::object_writes::ObjectReads;
+    use guest_layout::{DatumArray, object::Object};
+    use sim_core::water::{Bodies, Sample, WaveSurfaces};
+    use sim_objects::ObjectTable;
+    use std::sync::{Arc, Mutex};
+
+    struct Sheet(f32);
+
+    impl WaveSurfaces for Sheet {
+        fn sample(&self, _position: [f32; 3], tick: u32) -> Option<Sample> {
+            assert_eq!(tick, 90);
+            Some(Sample { height: self.0, normal: [0.0, 0.0, 1.0] })
+        }
+    }
+
+    fn set_vector(mem: &mut dyn GuestMemory, at: u32, xyz: [f32; 3]) {
+        for (i, value) in xyz.into_iter().enumerate() {
+            mem.set_u32(at + i as u32 * 4, value.to_bits()).unwrap();
+        }
+    }
+
+    fn copy_vector(mem: &mut dyn GuestMemory, from: u32, to: u32) {
+        let mut bytes = [0; 12];
+        mem.read(from, &mut bytes).unwrap();
+        mem.write(to, &bytes).unwrap();
+    }
+
+    const BITMAP: u32 = DATA_AT + 0x100;
+    const VELOCITY: u32 = BODY + Object::VELOCITY.offset;
+    const SPIN: u32 = BODY + Object::ANGULAR_VELOCITY.offset;
+
+    for (surface, want_calls) in [
+        (None, &[][..]),
+        (Some(0.0), &[ROOT_VELOCITY][..]),
+        (Some(10.0), &[ROOT_VELOCITY, OBJECT_SET_VELOCITIES_INTERNAL, HAVOK_OBJECT_SET_VELOCITIES][..]),
+    ] {
+        let mut guest = image(0, 0);
+        let array = DatumArray::at(ARRAY);
+        array.set(&mut guest, DatumArray::MAXIMUM_COUNT, 2).unwrap();
+        array.set(&mut guest, DatumArray::ELEMENT_SIZE, 12).unwrap();
+        array.set(&mut guest, DatumArray::HIGH_WATER, 2).unwrap();
+        array.set(&mut guest, DatumArray::ACTIVE_COUNT, 1).unwrap();
+        array.set(&mut guest, DatumArray::BITMAP, BITMAP).unwrap();
+        guest
+            .put_u16(ARRAY + 0x40, 0x8002)
+            .put_u16(DATA_AT + 12, 0x8001)
+            .put_u32(BITMAP, 2)
+            .put_u32(BODY + ObjectCore::PHYSICS.offset, 1)
+            .put_f32(DEF + 4, 0.5)
+            .put_f32(K_WAKE, 1000.0);
+        let clock = guest.u32(points::GAME_TIME.base).unwrap();
+        guest.put_f32(clock + 4, 1.0 / 30.0).put_u32(clock + 8, 90);
+        set_vector(&mut guest, BODY + ObjectCore::POSITION.offset, [3.0, 2.0, 5.0]);
+        set_vector(&mut guest, BODY + ObjectCore::FORWARD.offset, [1.0, 0.0, 0.0]);
+        set_vector(&mut guest, BODY + ObjectCore::UP.offset, [0.0, 0.0, 1.0]);
+
+        let mut original = [0; BODY_SIZE as usize];
+        guest.read(BODY, &mut original).unwrap();
+        let objects = Arc::new(Mutex::new(ObjectTable::import(&guest).unwrap().unwrap()));
+        let reads = Arc::new(Mutex::new(ObjectReads::new("water phase fixture")));
+        let waves = Arc::new(Bodies::default());
+        if let Some(height) = surface {
+            waves.register(Arc::new(Sheet(height)));
+        }
+
+        let phase_objects = Arc::clone(&objects);
+        let entry = move |cx: Cx| -> EntryFuture {
+            let objects = Arc::clone(&phase_objects);
+            let reads = Arc::clone(&reads);
+            let waves = Arc::clone(&waves);
+            Box::pin(async move {
+                let moved = super::water::phase_in(&cx, &waves, &objects, &reads).await?;
+                Ok(Ret::new(moved as u32, 0))
+            })
+        };
+        let run = testing::run(&entry, guest, Regs { esp: STACK, ..Default::default() }, |call, mem| {
+            assert_eq!(call.eax, Some(OBJECT));
+            match call.target {
+                ROOT_VELOCITY => {
+                    copy_vector(mem, VELOCITY, call.ecx.unwrap());
+                    copy_vector(mem, SPIN, call.args[0]);
+                }
+                OBJECT_SET_VELOCITIES_INTERNAL => {
+                    assert_eq!(call.args, [0]);
+                    copy_vector(mem, call.ecx.unwrap(), VELOCITY);
+                    copy_vector(mem, call.edi.unwrap(), SPIN);
+                }
+                HAVOK_OBJECT_SET_VELOCITIES => {
+                    assert_eq!(call.args[1], 1);
+                    assert_eq!(mem.u32(call.ebx.unwrap() + 8).unwrap(), mem.u32(VELOCITY + 8).unwrap());
+                    assert!(f32::from_bits(mem.u32(VELOCITY + 8).unwrap()) > 0.0);
+                }
+                pc => panic!("unexpected water-phase call {pc:#010x}"),
+            }
+            Regs::default()
+        });
+
+        let calls: Vec<_> = run.calls.iter().map(|call| call.target).collect();
+        assert_eq!(calls, want_calls);
+        let mut body = [0; BODY_SIZE as usize];
+        run.guest.read(BODY, &mut body).unwrap();
+        let wet = surface == Some(10.0);
+        assert_eq!(run.result, Ok(Ret::new(u32::from(wet), 0)));
+        if wet {
+            let velocity_z = f32::from_bits(run.guest.u32(VELOCITY + 8).unwrap());
+            assert!(velocity_z > 0.0 && velocity_z.is_finite(), "{velocity_z}");
+            let table = sim_objects::store::lock_objects(&objects);
+            let record = table.get(sim_world::Handle::from_raw(OBJECT)).unwrap();
+            assert_eq!(record.body.as_slice(), body.as_slice());
+        } else {
+            assert_eq!(body, original);
+        }
+    }
+}

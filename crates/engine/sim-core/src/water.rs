@@ -10,11 +10,11 @@
 //! shader's maths and the simulation's have one source.
 //!
 //! The seam: a game's loader builds a [`WaveBody`] from its water and
-//! registers it in [`bodies`]; anything in the simulation asks
+//! publishes its level's [`Bodies`]; anything in the simulation asks
 //! [`Bodies::sample`] (or [`Bodies::depth`]) for the surface at a point
 //! and a tick. Nothing here names a game.
 
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, RwLock};
 
 mod grid;
 use grid::{EDGE, Index, barycentric};
@@ -444,12 +444,6 @@ impl Bodies {
     pub fn depth(&self, position: [f32; 3], tick: u32) -> Option<f32> {
         self.sample(position, tick).map(|s| s.height - position[2])
     }
-}
-
-/// The process's bodies of water: the set for the level that is loaded.
-pub fn bodies() -> &'static Bodies {
-    static BODIES: OnceLock<Bodies> = OnceLock::new();
-    BODIES.get_or_init(Bodies::default)
 }
 
 #[cfg(test)]

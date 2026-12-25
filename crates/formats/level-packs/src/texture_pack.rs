@@ -24,7 +24,7 @@
 use hostfs as fs;
 use hostfs::PathExt as _;
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -211,6 +211,13 @@ impl Texture {
     /// Level `m`'s width and height.
     pub fn level_size(&self, m: usize) -> (u32, u32) {
         ((self.width >> m).max(1), (self.height >> m).max(1))
+    }
+
+    /// One level as RGBA8 rows, as stored (no curve applied).
+    pub fn rgba_level(&self, mip: usize) -> Option<Vec<u8>> {
+        let pixels = self.levels.get(mip)?;
+        let (width, height) = self.level_size(mip);
+        Some(decode(self.format, width, height, pixels))
     }
 
     /// Every level as RGBA8 rows, as stored (no curve applied).
@@ -472,11 +479,35 @@ impl Pack {
     pub fn read(path: &Path) -> Result<Self, PackError> {
         let raws = raws_of(path)?;
         let (structure_checksum, entries) = parse_index(&read_index(path)?)?;
-        let mut textures = Vec::with_capacity(entries.len());
-        for e in &entries {
-            let raw = raw_path(&raws, &e.hash);
-            let pixels = fs::read(&raw).map_err(|err| PackError::Io(io::Error::new(err.kind(), format!("{}: {err}", raw.display()))))?;
-            textures.push(e.texture(&pixels)?);
+        Self::read_textures(&raws, structure_checksum, entries, None)
+    }
+
+    /// Read a matching pack, optionally fetching only the requested textures.
+    /// The other raw files must still open and have the expected lengths, so
+    /// selective readers skip the same incomplete sidecar packs.
+    pub(crate) fn read_structure(path: &Path, checksum: u32, keys: Option<&BTreeSet<u64>>) -> Result<Option<Self>, PackError> {
+        let raws = raws_of(path)?;
+        let (structure_checksum, entries) = parse_index(&read_index(path)?)?;
+        if structure_checksum != checksum {
+            return Ok(None);
+        }
+        Self::read_textures(&raws, structure_checksum, entries, keys).map(Some)
+    }
+
+    fn read_textures(raws: &Path, structure_checksum: u32, entries: Vec<Entry>, keys: Option<&BTreeSet<u64>>) -> Result<Self, PackError> {
+        let mut textures = Vec::with_capacity(keys.map_or(entries.len(), BTreeSet::len));
+        for entry in &entries {
+            let raw = raw_path(raws, &entry.hash);
+            let raw_error = |err: io::Error| PackError::Io(io::Error::new(err.kind(), format!("{}: {err}", raw.display())));
+            if keys.is_none_or(|keys| keys.contains(&entry.key)) {
+                let pixels = fs::read(&raw).map_err(raw_error)?;
+                textures.push(entry.texture(&pixels)?);
+            } else {
+                let metadata = fs::File::open(&raw).and_then(|file| file.metadata()).map_err(raw_error)?;
+                if !metadata.is_file() || metadata.len() != entry.pixel_len() as u64 {
+                    return Err(invalid(format!("{}: raw file is not {} bytes", raw.display(), entry.pixel_len())));
+                }
+            }
         }
         Ok(Self { structure_checksum, textures })
     }

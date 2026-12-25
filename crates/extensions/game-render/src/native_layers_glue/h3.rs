@@ -97,15 +97,6 @@ pub(crate) struct H3WaterStage {
     pub inlets: Option<crate::native_water_authored::inlets::Mask>,
 }
 
-/// The water's animation clock: game time, the tick the frame noted
-/// (`sun_live::note_tick`, set from `SceneId::tick`), so a pause holds the
-/// waves and a replay or another peer reads the same height the simulation
-/// does (`native_render::water::sim`, docs/engine/native-render/water.md,
-/// "Waves as simulation state").
-fn water_time() -> f32 {
-    native_render::water::sim::time_at(native_render::sun_live::noted_tick())
-}
-
 impl Stage for H3WaterStage {
     fn name(&self) -> &'static str {
         "h3 water"
@@ -150,13 +141,21 @@ impl Stage for H3WaterStage {
         if !native_render::passes::drawn(native_render::passes::Pass::Water) {
             return nothing();
         }
+        // Draw and sample the waves at the same sealed frame tick.
+        let tick = native_render::sun_live::noted_tick();
+        let time = native_render::water::sim::game_seconds(tick);
+        let underwater = self.ready.uses_h3_water_pack
+            && self.ready.wave_structure.is_some_and(|structure| {
+                let [x, y, z, _] = h3_render::world::eye_of(view);
+                sim_bridge::level_water::is_underwater(structure, [x, y, z], tick)
+            });
         let guard = self.ready.gpu();
         let Some(gpu) = guard.as_ref() else { return nothing() };
         let mode = native_render::water::Mode::of(native_render::options::reflections());
         // The preset can change the waves and reflections on any map.
         // The installed pack determines the frame's light buffer layout.
         let drawn = if self.ready.uses_h3_water_pack {
-            h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true)
+            h3_render::water::draw(gpu, t, view, time, mode, underwater, &|_| true)
         } else {
             let contacts = native_render::water::ripple::take_contacts();
             if let (Some(fresh), Some(water)) = (&self.ready.freshwater, gpu.level_water()) {
@@ -165,7 +164,7 @@ impl Stage for H3WaterStage {
             if let (Some(inlets), Some(mask), Some(water)) = (&self.ready.inlets, self.inlets, gpu.level_water()) {
                 inlets.effects.draw(inlets.generated(mask), native_render::sun_live::noted_tick(), water.ripples());
             }
-            crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|b| {
+            crate::native_water_h2::draw(gpu, t, view, time, mode, &|b| {
                 self.inlets.is_none_or(|mask| crate::native_water_authored::inlets::visible(mask, b))
             })
         };
