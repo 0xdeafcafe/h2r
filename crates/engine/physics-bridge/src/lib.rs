@@ -6,8 +6,10 @@ mod islands;
 mod listeners;
 mod shape_math;
 mod shapes;
+mod sphere_contacts;
 mod streams;
 mod world;
+mod world_queries;
 
 #[cfg(test)]
 use callback_tests as harness;
@@ -69,5 +71,19 @@ pub static FAMILIES: &[Family] = &[
         sites: &world::SITES,
         callees: &world::CALLEES,
         references: &world::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_sphere_contacts",
+        name: "Havok sphere and welded contacts",
+        sites: &sphere_contacts::SITES,
+        callees: &sphere_contacts::CALLEES,
+        references: &sphere_contacts::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_shape_queries",
+        name: "Havok shape queries",
+        sites: &world_queries::SITES,
+        callees: &world_queries::CALLEES,
+        references: &world_queries::REFERENCES,
     },
 ];

@@ -13,6 +13,8 @@ and the state it advances live in [sim-havok](../sim-havok/).
 | `shapes` | Primitive shape bounds, support points and ray casts |
 | `collections` | Class metadata, pointer maps, collision filters and shape lists |
 | `constraints` | Ragdoll constraints, contacts and rigid body deactivation |
+| `sphere_contacts` | Create and release sphere and welded contact agents and dispatch their queries |
+| `world_queries` | Query transformed shapes, bounding volumes and MOPP trees |
 
 Each module declares the entries it owns, their return addresses and its
 external targets. [Boot](../../apps/boot/) selects them by profile.

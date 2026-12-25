@@ -2,7 +2,7 @@
 
 use x87::abi::arith_op;
 
-use super::machine::{M, R, Step};
+use crate::shape_math::{M, R, Step};
 
 /// One rest check: the sample it compares against and the limit on the
 /// orientation change.
@@ -52,37 +52,38 @@ fn should_deactivate(m: &mut M, check: Check) -> Step {
     m.c.eax = m.r32(at(0x0f), m.c.edx.wrapping_add(0x3c))?;
     m.fld_st(at(0x12), 0)?;
     m.load_ps(at(0x14), 1, m.c.eax.wrapping_add(0xb0))?;
-    m.fmul_st(at(0x1b), 1)?;
+    m.fmul_next(at(0x1b))?;
     m.load_ps(at(0x1d), 0, body.wrapping_add(check.position))?;
-    m.packed(at(0x21), simd::subps, 0, 1)?;
-    m.packed(at(0x24), simd::mulps, 0, 0)?;
+    m.subps(at(0x21), 0, 1)?;
+    m.mulps(at(0x24), 0, 0)?;
     // The three squared components summed into xmm2.
     m.movaps(1, 0);
     m.shufps(1, 0, 0x55);
-    m.scalar(at(0x2e), simd::addss, 1, 0)?;
+    m.addss(at(0x2e), 1, 0)?;
     m.movaps(2, 0);
     m.shufps(2, 0, 0xaa);
-    m.scalar(at(0x39), simd::addss, 2, 1)?;
+    m.addss(at(0x39), 2, 1)?;
     m.load_ps(at(0x3d), 1, body.wrapping_add(check.rotation))?;
     m.push(at(0x41), m.c.esi)?;
     m.c.esi = m.sp(8);
     m.store_ss(at(0x46), 2, m.c.esi)?;
     m.fld(at(0x4a), 0x144, m.sp(8))?;
     m.load_ps(at(0x4e), 2, m.c.eax.wrapping_add(0x30))?;
-    m.fcompp(at(0x52), false)?;
+    m.fcompp(at(0x52))?;
     // The squared change of the four rotation components, in every lane.
-    m.packed(at(0x54), simd::subps, 1, 2)?;
-    m.packed(at(0x57), simd::mulps, 1, 1)?;
+    m.subps(at(0x54), 1, 2)?;
+    m.mulps(at(0x57), 1, 1)?;
     m.movaps(0, 1);
     m.shufps(0, 1, 0x4e);
     m.fdrop(at(0x61))?;
-    m.packed(at(0x63), simd::addps, 0, 1)?;
+    m.addps(at(0x63), 0, 1)?;
     m.movaps(1, 0);
     m.c.eax = m.sp(0xc);
     m.shufps(1, 0, 0xb1);
-    m.packed(at(0x71), simd::addps, 0, 1)?;
+    m.addps(at(0x71), 0, 1)?;
     m.store_ss(at(0x74), 0, m.c.eax)?;
-    m.fnstsw_test(5);
+    m.fnstsw();
+    m.test_ah(5);
     if !m.parity() && rotation_rests(m, &check)? {
         m.c.eax = m.arg(at(0x98), 8)?;
         m.w8(at(0x9b), m.c.eax, 1)?;
@@ -106,10 +107,11 @@ fn rotation_rests(m: &mut M, check: &Check) -> R<bool> {
     m.fld(at(0x82), 0x144, m.sp(0xc))?;
     m.farith(at(0x86), 0x049, arith_op::MUL, body.wrapping_add(8))?;
     m.fld_st(at(0x89), 1)?;
-    m.fmul_st(at(0x8b), 2)?;
-    m.fcompp(at(0x8d), false)?;
-    m.fnstsw_test(0x41);
-    let rests = m.equal();
+    m.freg(at(0x8b), 0x0ca, arith_op::MUL, 0, 2)?;
+    m.fcompp(at(0x8d))?;
+    m.fnstsw();
+    m.test_ah(0x41);
+    let rests = m.zero_flag();
     // The flags of the test survive the pop.
     m.fdrop(at(0x91))?;
     Ok(rests)
@@ -139,22 +141,22 @@ pub(super) fn set_radius_sqrd(m: &mut M, pc: u32) -> Step {
     }
     m.load_ps(0x31_4674, 1, m.sp(0x10))?;
     m.load_ps(0x31_4679, 2, m.sp(0x20))?;
-    m.packed(0x31_467e, simd::subps, 2, 1)?;
+    m.subps(0x31_467e, 2, 1)?;
     let scratch = m.sp(0xc);
     m.w32(0x31_4681, scratch, 0x3f00_0000)?;
     m.load_ss(0x31_4689, 0, scratch)?;
     m.movaps(1, 0);
     m.shufps(1, 0, 0);
     m.movaps(0, 1);
-    m.packed(0x31_4699, simd::mulps, 0, 2)?;
-    m.packed(0x31_469c, simd::mulps, 0, 0)?;
+    m.mulps(0x31_4699, 0, 2)?;
+    m.mulps(0x31_469c, 0, 0)?;
     m.movaps(1, 0);
     m.shufps(1, 0, 0x55);
     m.movaps(2, 0);
-    m.scalar(0x31_46a9, simd::addss, 1, 0)?;
+    m.addss(0x31_46a9, 1, 0)?;
     m.shufps(2, 0, 0xaa);
     m.c.eax = scratch;
-    m.scalar(0x31_46b5, simd::addss, 2, 1)?;
+    m.addss(0x31_46b5, 2, 1)?;
     m.store_ss(0x31_46b9, 2, m.c.eax)?;
     m.c.ecx = m.r32(0x31_46bd, scratch)?;
     m.w32(0x31_46c1, m.c.esi.wrapping_add(8), m.c.ecx)?;

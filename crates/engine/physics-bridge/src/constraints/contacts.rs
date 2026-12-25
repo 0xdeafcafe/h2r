@@ -1,12 +1,12 @@
 //! `hkSimpleConstraintContactMgr` and the contact points of the simple
 //! contact constraint. Point ids index a byte table of slots, `0xff` free.
 
-use super::machine::{M, R, Step};
 use super::{
     BUILD_CONTACT_JACOBIAN, FIRE_POINT_PROCESSED, FIRE_POINT_REMOVED, FREE_CONTACT_POINT,
     GET_ALL_USED_IDS, INIT_PROCESS_EVENT, INIT_REMOVAL_EVENT, NEW_ID, RESERVE, RESERVE_MORE,
     WORLD_REMOVE_CONSTRAINT,
 };
+use crate::shape_math::{M, R, Step};
 
 const FREE_SLOT: u8 = 0xff;
 /// A contact point's properties are seven words.
@@ -59,12 +59,12 @@ pub(super) fn get_all_used_ids(m: &mut M, pc: u32) -> Step {
         m.c.eax = m.r32(0x31_8f62, m.c.ebx)?;
         let slot = m.r8(0x31_8f64, m.c.edi.wrapping_add(m.c.eax))?;
         m.cmp8(slot, FREE_SLOT);
-        if !m.equal() {
+        if !m.zero_flag() {
             m.c.ecx = m.r32(0x31_8f6a, m.c.esi.wrapping_add(8))?;
             m.c.eax = m.r32(0x31_8f6d, m.c.esi.wrapping_add(4))?;
             m.c.ecx = m.and(m.c.ecx, CAPACITY);
             m.cmp(m.c.eax, m.c.ecx);
-            if m.equal() {
+            if m.zero_flag() {
                 m.push(0x31_8f7a, 2)?;
                 m.push(0x31_8f7c, m.c.esi)?;
                 return m.call(0x31_8f7d, RESERVE_MORE, 0x31_8f82);
@@ -261,12 +261,12 @@ fn collect(m: &mut M) -> Step {
     m.push(0x31_8fbf, m.c.ebx)?;
     m.push(0x31_8fc0, m.c.esi)?;
     m.push(0x31_8fc1, m.c.edi)?;
-    if !m.negative() {
+    if !m.sign_flag() {
         m.c.esi = m.c.eax.wrapping_add(1);
         // As many points as the result holds.
         loop {
             copy_point(m)?;
-            if m.equal() {
+            if m.zero_flag() {
                 break;
             }
         }
@@ -275,7 +275,7 @@ fn collect(m: &mut M) -> Step {
     let value = m.r32(0x31_8ff7, pending)?;
     let left = m.dec(value);
     m.w32(0x31_8ff7, pending, left)?;
-    if !m.equal() {
+    if !m.zero_flag() {
         return processed_return(m);
     }
     m.c.edi = m.stack(0x31_8ffc, 0x24)?;
@@ -353,7 +353,7 @@ pub(super) fn free_contact_point(m: &mut M, pc: u32) -> Step {
     m.c.eax = 0;
     m.test(0);
     m.cmp(m.c.ebp, 2);
-    let two = m.equal();
+    let two = m.zero_flag();
     m.w32(0x31_bcb3, m.sp(0x20), m.c.esi)?;
     for (pc, offset) in [
         (0x31_bcb7, 0xc),
@@ -418,7 +418,7 @@ fn close_gap(m: &mut M) -> R {
         m.c.eax = m.add(m.c.eax, PROPERTIES);
         m.c.edx = m.dec(m.c.edx);
         m.rep_movsd(0x31_bd05)?;
-        if m.equal() {
+        if m.zero_flag() {
             break;
         }
     }
@@ -434,16 +434,16 @@ fn renumber(m: &mut M) -> R {
     m.c.eax = m.r32(0x31_bd29, m.c.ebx.wrapping_add(0x24))?;
     m.c.eax = m.dec(m.c.eax);
     // As many ids as the table holds.
-    while !m.negative() {
+    while !m.sign_flag() {
         m.c.edx = m.r32(0x31_bd30, m.c.ebx.wrapping_add(0x20))?;
         let slot = m.r8(0x31_bd33, m.c.edx.wrapping_add(m.c.eax))?;
         m.c.ecx = m.c.ecx & !0xff | u32::from(slot);
         m.c.edx = m.add(m.c.edx, m.c.eax);
         m.cmp8(slot, FREE_SLOT);
-        if !m.equal() {
+        if !m.zero_flag() {
             m.c.ecx = slot.into();
             m.cmp(m.c.ecx, m.c.esi);
-            if !m.equal() && !m.less() {
+            if !m.zero_flag() && !m.less() {
                 let value = m.r8(0x31_bd44, m.c.edx)?;
                 m.w8(0x31_bd44, m.c.edx, value.wrapping_sub(1))?;
             }
@@ -527,11 +527,11 @@ pub(super) fn new_id(m: &mut M, pc: u32) -> Step {
             loop {
                 let slot = m.r8(0x31_be30, m.c.ecx.wrapping_add(m.c.eax))?;
                 m.cmp8(slot, FREE_SLOT);
-                if m.equal() {
+                if m.zero_flag() {
                     return reuse_id(m);
                 }
                 m.c.eax = m.dec(m.c.eax);
-                if m.negative() {
+                if m.sign_flag() {
                     break;
                 }
             }
@@ -539,7 +539,7 @@ pub(super) fn new_id(m: &mut M, pc: u32) -> Step {
         m.c.eax = m.r32(0x31_be39, m.c.esi.wrapping_add(8))?;
         m.c.eax = m.and(m.c.eax, CAPACITY);
         m.cmp(m.c.edx, m.c.eax);
-        if m.equal() {
+        if m.zero_flag() {
             m.push(0x31_be45, 1)?;
             m.push(0x31_be47, m.c.esi)?;
             return m.call(0x31_be48, RESERVE_MORE, 0x31_be4d);
@@ -609,7 +609,7 @@ fn resize_constraint(m: &mut M) -> Step {
     m.c.edi = m.add(m.c.edi, 0xb0);
     (m.c.edx, m.c.ecx, m.c.esi) = (0, 0, 0);
     m.cmp(m.c.eax, 1);
-    let second = m.equal();
+    let second = m.zero_flag();
     m.w32(0x31_bea4, m.sp(0x24), m.c.edi)?;
     if second {
         (m.c.ecx, m.c.edx, m.c.esi) = (4, 0x20, m.c.eax);
@@ -697,7 +697,7 @@ fn insert_properties(m: &mut M) -> Step {
     m.c.esi = m.stack(0x31_bf69, 0x18)?;
     m.c.esi = m.dec(m.c.esi);
     m.w32(0x31_bf6e, m.sp(0x1c), m.c.eax)?;
-    if !m.negative() {
+    if !m.sign_flag() {
         shift_up(m)?;
     }
     m.w32(0x31_bfb2, m.c.ebp.wrapping_add(4), m.c.ecx)?;
@@ -706,14 +706,14 @@ fn insert_properties(m: &mut M) -> Step {
     m.c.eax = 0;
     m.test(0);
     m.cmp(m.c.edx, 0);
-    let first = m.equal() || m.less();
+    let first = m.zero_flag() || m.less();
     m.w32(0x31_bfbe, m.c.ebp, 0)?;
     m.w32(0x31_bfc1, m.c.ebp.wrapping_add(4), 0)?;
     m.w16(0x31_bfc4, m.c.ebp.wrapping_add(0x18), 0)?;
     if !first {
         let previous = m.r16(0x31_bfca, m.c.ebp.wrapping_sub(4))?;
         m.cmp16(previous, 0);
-        if m.equal() {
+        if m.zero_flag() {
             m.w16(0x31_bfd0, m.c.ebp.wrapping_add(0x18), 1)?;
         }
     }
@@ -747,7 +747,7 @@ fn shift_up(m: &mut M) -> R {
         m.c.eax = m.sub(m.c.eax, PROPERTIES);
         m.c.ecx = m.dec(m.c.ecx);
         m.w32(0x31_bfa4, m.sp(0x10), m.c.ecx)?;
-        if m.equal() {
+        if m.zero_flag() {
             break;
         }
         m.c.edi = m.stack(0x31_bf8b, 0x18)?;

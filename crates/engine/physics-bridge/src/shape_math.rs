@@ -1,12 +1,13 @@
-//! The guest state for collision shape calculations, one method per instruction
-//! effect. EIP is set to the retail instruction before each access, SSE
-//! rounds through the guest's MXCSR and x87 runs on the guest's stack.
+//! The guest state for collision shape and constraint calculations, one method
+//! per instruction effect. EIP is set to the retail instruction before each
+//! access, SSE rounds through the guest's MXCSR and x87 runs on the guest's
+//! stack.
 
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use x87::abi::{self as fp, src_kind, status};
 
 use crate::callback_abi::{
-    GENERAL_PROTECTION, SIMD_EXCEPTION, X87_EXCEPTION, X87_UNMODELLED, add_flags, inc_flags,
+    GENERAL_PROTECTION, SIMD_EXCEPTION, X87_EXCEPTION, X87_UNMODELLED, add_flags, imul, inc_flags,
     logic_flags, sub_flags,
 };
 
@@ -15,6 +16,7 @@ const PF: u32 = 1 << 2;
 const AF: u32 = 1 << 4;
 const ZF: u32 = 1 << 6;
 const SF: u32 = 1 << 7;
+const DF: u32 = 1 << 10;
 const OF: u32 = 1 << 11;
 
 /// Why a body stopped early.
@@ -170,6 +172,12 @@ impl M<'_> {
         Ok(self.g.call(self.c, target, resume)?)
     }
 
+    /// `call dword ptr [table + slot]`.
+    pub fn call_slot(&mut self, pc: u32, table: u32, slot: u32, resume: u32) -> Step {
+        let target = self.r32(pc, table.wrapping_add(slot))?;
+        self.call(pc, target, resume)
+    }
+
     pub fn jump(&mut self, pc: u32, target: u32) -> Step {
         self.c.eip = pc;
         Ok(TransferAbi::jump(target))
@@ -253,6 +261,28 @@ impl M<'_> {
         self.c.eflags = self.c.eflags & !CF | carry;
         self.c.eflags_defined = self.c.eflags_defined & !CF | valid;
         value.wrapping_sub(1)
+    }
+
+    pub fn imul(&mut self, a: u32, b: u32) -> u32 {
+        imul(self.c, a, b)
+    }
+
+    /// `rep movsd`, one dword at a time so a fault leaves the registers as
+    /// far as it got.
+    pub fn rep_movsd(&mut self, pc: u32) -> R {
+        let step = if self.c.eflags & DF != 0 {
+            4u32.wrapping_neg()
+        } else {
+            4
+        };
+        while self.c.ecx != 0 {
+            let value = self.r32(pc, self.c.esi)?;
+            self.w32(pc, self.c.edi, value)?;
+            self.c.esi = self.c.esi.wrapping_add(step);
+            self.c.edi = self.c.edi.wrapping_add(step);
+            self.c.ecx -= 1;
+        }
+        Ok(())
     }
 
     /// `inc word` and `dec word`: CF is preserved.
@@ -386,6 +416,36 @@ impl M<'_> {
         Ok(())
     }
 
+    pub fn mulps(&mut self, pc: u32, to: usize, from: usize) -> R {
+        self.packed(pc, simd::mulps, to, self.x(from))
+    }
+
+    pub fn addps(&mut self, pc: u32, to: usize, from: usize) -> R {
+        self.packed(pc, simd::addps, to, self.x(from))
+    }
+
+    pub fn subps(&mut self, pc: u32, to: usize, from: usize) -> R {
+        self.packed(pc, simd::subps, to, self.x(from))
+    }
+
+    pub fn addss(&mut self, pc: u32, to: usize, from: usize) -> R {
+        self.scalar(pc, simd::addss, to, from)
+    }
+
+    pub fn subss(&mut self, pc: u32, to: usize, from: usize) -> R {
+        self.scalar(pc, simd::subss, to, from)
+    }
+
+    pub fn mulss(&mut self, pc: u32, to: usize, from: usize) -> R {
+        self.scalar(pc, simd::mulss, to, from)
+    }
+
+    /// `rsqrtss to, from`, the approximation, which raises nothing.
+    pub fn rsqrtss(&mut self, to: usize, from: usize) {
+        let value = simd::rsqrtss(self.x(to), self.x(from) as u32);
+        self.set_x(to, value);
+    }
+
     /// `cmpltps register, source`.
     pub fn cmpltps(&mut self, pc: u32, register: usize, source: usize) -> R {
         let (a, b) = (self.x(register), self.x(source));
@@ -445,6 +505,24 @@ impl M<'_> {
         self.mark(pc, 0x0c9, None, code)
     }
 
+    /// `fld st(i)`.
+    pub fn fld_st(&mut self, pc: u32, i: u32) -> R {
+        let code = fp::ld_st(&mut self.c.x87, i);
+        self.mark(pc, 0x1c0 + i as u16, None, code)
+    }
+
+    /// A register-to-register arithmetic instruction.
+    pub fn freg(&mut self, pc: u32, fop: u16, operation: u32, to: u32, from: u32) -> R {
+        let code = fp::arith(&mut self.c.x87, operation, to, src_kind::ST, from.into());
+        self.mark(pc, fop, None, code)
+    }
+
+    /// `fchs`, `fabs` or `fsqrt`.
+    pub fn funary(&mut self, pc: u32, fop: u16, operation: u32) -> R {
+        let code = fp::unary(&mut self.c.x87, operation);
+        self.mark(pc, fop, None, code)
+    }
+
     /// `fadd`, `fsub`, `fmul` and their reversed forms with a dword operand.
     pub fn farith(&mut self, pc: u32, fop: u16, operation: u32, at: u32) -> R {
         let bits = self.operand(pc, at)?;
@@ -484,6 +562,18 @@ impl M<'_> {
     pub fn fcomp_next(&mut self, pc: u32) -> R {
         let code = fp::cmp(&mut self.c.x87, 0, src_kind::ST, 1, 1, false);
         self.mark(pc, 0x0d9, None, code)
+    }
+
+    /// `fcompp`.
+    pub fn fcompp(&mut self, pc: u32) -> R {
+        let code = fp::cmp(&mut self.c.x87, 0, src_kind::ST, 1, 2, false);
+        self.mark(pc, 0x6d9, None, code)
+    }
+
+    /// `fucompp`.
+    pub fn fucompp(&mut self, pc: u32) -> R {
+        let code = fp::cmp(&mut self.c.x87, 1, src_kind::ST, 1, 2, false);
+        self.mark(pc, 0x2e9, None, code)
     }
 
     /// `fnstsw ax`.

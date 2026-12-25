@@ -11,18 +11,6 @@ fn compare_le(mxcsr: &mut u32, a: u128, b: u128) -> Result<u128, simd::Xm> {
 impl M<'_> {
     // ---- SSE ----
 
-    pub(super) fn mulps(&mut self, pc: u32, to: usize, from: usize) -> R {
-        self.packed(pc, simd::mulps, to, self.x(from))
-    }
-
-    pub(super) fn addps(&mut self, pc: u32, to: usize, from: usize) -> R {
-        self.packed(pc, simd::addps, to, self.x(from))
-    }
-
-    pub(super) fn subps(&mut self, pc: u32, to: usize, from: usize) -> R {
-        self.packed(pc, simd::subps, to, self.x(from))
-    }
-
     pub(super) fn minps(&mut self, pc: u32, to: usize, from: usize) -> R {
         self.packed(pc, simd::minps, to, self.x(from))
     }
@@ -31,26 +19,8 @@ impl M<'_> {
         self.packed(pc, simd::maxps, to, self.x(from))
     }
 
-    pub(super) fn addss(&mut self, pc: u32, to: usize, from: usize) -> R {
-        self.scalar(pc, simd::addss, to, from)
-    }
-
-    pub(super) fn subss(&mut self, pc: u32, to: usize, from: usize) -> R {
-        self.scalar(pc, simd::subss, to, from)
-    }
-
-    pub(super) fn mulss(&mut self, pc: u32, to: usize, from: usize) -> R {
-        self.scalar(pc, simd::mulss, to, from)
-    }
-
     pub(super) fn sqrtss(&mut self, pc: u32, register: usize) -> R {
         self.scalar(pc, simd::sqrtss, register, register)
-    }
-
-    /// `rsqrtss to, from`, the approximation, which raises nothing.
-    pub(super) fn rsqrtss(&mut self, to: usize, from: usize) {
-        let value = simd::rsqrtss(self.x(to), self.x(from) as u32);
-        self.set_x(to, value);
     }
 
     /// `cmpleps to, from`.
@@ -100,24 +70,6 @@ impl M<'_> {
         self.fld(pc, 0x105, at)
     }
 
-    /// `fld st(i)`.
-    pub(super) fn fld_st(&mut self, pc: u32, i: u32) -> R {
-        let code = fp::ld_st(&mut self.c.x87, i);
-        self.mark(pc, 0x1c0 + i as u16, None, code)
-    }
-
-    /// A register-to-register arithmetic instruction.
-    pub(super) fn freg(&mut self, pc: u32, fop: u16, operation: u32, to: u32, from: u32) -> R {
-        let code = fp::arith(&mut self.c.x87, operation, to, src_kind::ST, from.into());
-        self.mark(pc, fop, None, code)
-    }
-
-    /// `fchs`, `fabs` or `fsqrt`.
-    pub(super) fn funary(&mut self, pc: u32, fop: u16, operation: u32) -> R {
-        let code = fp::unary(&mut self.c.x87, operation);
-        self.mark(pc, fop, None, code)
-    }
-
     /// `fxch st(1)`.
     pub(super) fn fxch(&mut self, pc: u32) -> R {
         let code = fp::xch(&mut self.c.x87, 1);
@@ -135,18 +87,6 @@ impl M<'_> {
         let bits = self.operand(pc, at)?;
         let code = fp::cmp(&mut self.c.x87, 0, src_kind::F32, bits.into(), 0, false);
         self.mark(pc, fop, Some(at), code)
-    }
-
-    /// `fcompp`.
-    pub(super) fn fcompp(&mut self, pc: u32) -> R {
-        let code = fp::cmp(&mut self.c.x87, 0, src_kind::ST, 1, 2, false);
-        self.mark(pc, 0x6d9, None, code)
-    }
-
-    /// `fucompp`.
-    pub(super) fn fucompp(&mut self, pc: u32) -> R {
-        let code = fp::cmp(&mut self.c.x87, 1, src_kind::ST, 1, 2, false);
-        self.mark(pc, 0x2e9, None, code)
     }
 
     /// `fnstsw ax; test ah, mask`, whose parity the jump then takes.

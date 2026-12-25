@@ -11,7 +11,6 @@ mod constraint;
 mod contacts;
 mod deactivator;
 mod lifetime;
-mod machine;
 mod ragdoll;
 mod records;
 
@@ -21,7 +20,7 @@ mod tests;
 /// A site body behind the adapter's function signature.
 macro_rules! body {
     ($body:path) => {
-        |pc, cpu, mem| machine::run($body, pc, cpu, mem)
+        |pc, cpu, mem| crate::shape_math::run($body, pc, cpu, mem)
     };
 }
 

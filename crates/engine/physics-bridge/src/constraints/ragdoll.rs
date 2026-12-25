@@ -2,11 +2,11 @@
 
 use x87::abi::{arith_op, unary_op};
 
-use super::machine::{M, R, Step};
 use super::{
     ATAN2, BUILD_ANGULAR_SCHEMA, BUILD_FRICTION_SCHEMA, BUILD_LIMIT_SCHEMA, BUILD_LIMITS,
     BUILD_SHARED_SCHEMA,
 };
+use crate::shape_math::{M, R, Step};
 
 const ONE: u32 = 0x45_dbc0;
 const UNIT_TOLERANCE: u32 = 0x41_22dc;
@@ -86,7 +86,7 @@ const UNIT_CHECKS: [UnitCheck; 4] = [
 /// Whether the frame vector's squared length is within tolerance of one.
 fn is_unit(m: &mut M, check: &UnitCheck) -> R<bool> {
     m.load_ps(check.load, 0, m.c.ecx.wrapping_add(check.vector))?;
-    m.packed(check.mulps, simd::mulps, 0, 0)?;
+    m.mulps(check.mulps, 0, 0)?;
     m.movaps(1, 0);
     m.shufps(1, 0, 0x55);
     m.movaps(2, 0);
@@ -101,16 +101,17 @@ fn is_unit(m: &mut M, check: &UnitCheck) -> R<bool> {
     if check.early_lea {
         lea(m);
     }
-    m.scalar(check.addss[0], simd::addss, 1, 0)?;
+    m.addss(check.addss[0], 1, 0)?;
     m.shufps(2, 0, 0xaa);
     lea(m);
-    m.scalar(check.addss[1], simd::addss, 2, 1)?;
+    m.addss(check.addss[1], 2, 1)?;
     m.store_ss(check.store, 2, slot)?;
     m.fld(check.fld, 0x144, slot)?;
     m.farith(check.fsub, 0x025, arith_op::SUB, ONE)?;
     m.funary(check.fabs, 0x1e1, unary_op::ABS)?;
     m.fcomp(check.fcomp, 0x01d, UNIT_TOLERANCE)?;
-    m.fnstsw_test(5);
+    m.fnstsw();
+    m.test_ah(5);
     Ok(!m.parity())
 }
 
@@ -128,21 +129,24 @@ pub(super) fn is_valid(m: &mut M, _: u32) -> Step {
     m.fld(0x31_2cf9, 0x181, body.wrapping_add(0x80))?;
     m.funary(0x31_2cff, 0x1e1, unary_op::ABS)?;
     m.fcomp(0x31_2d01, 0x01d, ONE)?;
-    m.fnstsw_test(0x41);
-    if m.equal() {
+    m.fnstsw();
+    m.test_ah(0x41);
+    if m.zero_flag() {
         return reject(m);
     }
     m.fld(0x31_2d0e, 0x181, body.wrapping_add(0x84))?;
     m.fcomp(0x31_2d14, 0x099, body.wrapping_add(0x88))?;
-    m.fnstsw_test(0x41);
-    if m.equal() {
+    m.fnstsw();
+    m.test_ah(0x41);
+    if m.zero_flag() {
         return reject(m);
     }
     m.fld(0x31_2d2d, 0x181, body.wrapping_add(0x8c))?;
     m.fcomp(0x31_2d33, 0x099, body.wrapping_add(0x90))?;
-    m.fnstsw_test(0x41);
+    m.fnstsw();
+    m.test_ah(0x41);
     m.c.eax = m.arg(0x31_2d3e, 8)?;
-    if m.equal() {
+    if m.zero_flag() {
         return answer(m, false);
     }
     answer(m, true)
@@ -195,34 +199,34 @@ fn cross(m: &mut M, cone: &Cone) -> R {
     m.shufps(1, 2, 0xc9);
     m.movaps(3, 0);
     m.shufps(3, 0, 0xd2);
-    m.packed(at + 0x0e, simd::mulps, 3, 1)?;
+    m.mulps(at + 0x0e, 3, 1)?;
     m.movaps(1, 3);
     m.movaps(3, 2);
     m.shufps(3, 2, 0xd2);
     m.movaps(4, 0);
     m.shufps(4, 0, 0xc9);
-    m.packed(at + 0x22, simd::mulps, 4, 3)?;
+    m.mulps(at + 0x22, 4, 3)?;
     m.movaps(3, 4);
-    m.packed(at + 0x28, simd::subps, 3, 1)?;
+    m.subps(at + 0x28, 3, 1)?;
     m.movaps(1, 3);
-    m.packed(at + 0x2e, simd::mulps, 1, 3)?;
+    m.mulps(at + 0x2e, 1, 3)?;
     m.movaps(4, 1);
     m.shufps(4, 1, 0x55);
     m.movaps(5, 1);
-    m.scalar(cone.sum, simd::addss, 4, 1)?;
+    m.addss(cone.sum, 4, 1)?;
     m.shufps(5, 1, 0xaa);
-    m.scalar(at + 0x47, simd::addss, 5, 4)
+    m.addss(at + 0x47, 5, 4)
 }
 
 /// `a . b` in `xmm2` from `a` in `xmm0` and `b` in `xmm2`.
 fn dot(m: &mut M, at: u32) -> R {
-    m.packed(at, simd::mulps, 0, 2)?;
+    m.mulps(at, 0, 2)?;
     m.movaps(1, 0);
     m.shufps(1, 0, 0x55);
-    m.scalar(at + 0x0a, simd::addss, 1, 0)?;
+    m.addss(at + 0x0a, 1, 0)?;
     m.movaps(2, 0);
     m.shufps(2, 0, 0xaa);
-    m.scalar(at + 0x15, simd::addss, 2, 1)
+    m.addss(at + 0x15, 2, 1)
 }
 
 /// The reciprocal of the cross product's length, through `[esp + slot]`,
@@ -231,11 +235,11 @@ fn normalised_axis(m: &mut M, pcs: [u32; 4], slot: u32) -> R {
     let [fdivr, fstp, movss, mulps] = pcs;
     m.farith(fdivr, 0x03d, arith_op::DIVR, ONE)?;
     let at = m.sp(slot);
-    m.fstp(fstp, 0x15c, at)?;
+    m.fst(fstp, 0x15c, at, true)?;
     m.load_ss(movss, 0, at)?;
     m.movaps(1, 0);
     m.shufps(1, 0, 0);
-    m.packed(mulps, simd::mulps, 1, 3)
+    m.mulps(mulps, 1, 3)
 }
 
 /// `buildLimits(a, b, c, in, out)`: for each pair of axes that are not
@@ -274,7 +278,8 @@ fn first_limit(m: &mut M) -> Step {
     m.fcomp(0x31_2e6f, 0x01d, 0x41_46e4)?;
     m.push(0x31_2e75, m.c.edi)?;
     m.c.edi = m.arg(0x31_2e76, 0x18)?;
-    m.fnstsw_test(5);
+    m.fnstsw();
+    m.test_ah(5);
     if !m.parity() {
         return second_limit(m);
     }
@@ -311,7 +316,8 @@ fn second_limit(m: &mut M) -> Step {
     m.store_ss(0x31_2f46, 5, m.c.eax)?;
     m.fld(0x31_2f4a, 0x144, m.sp(0x14))?;
     m.fcomp(0x31_2f4e, 0x01d, 0x41_46e4)?;
-    m.fnstsw_test(5);
+    m.fnstsw();
+    m.test_ah(5);
     if !m.parity() {
         return limits_return(m);
     }
@@ -351,16 +357,16 @@ fn rotate_axes(m: &mut M, top: u32) -> R {
         m.load_ps(top + 7, 3, m.c.eax.wrapping_add(0x10))?;
         m.movaps(1, 0);
         m.shufps(1, 0, 0xaa);
-        m.packed(top + 0x12, simd::mulps, 2, 1)?;
+        m.mulps(top + 0x12, 2, 1)?;
         m.movaps(1, 0);
         m.shufps(1, 0, 0x55);
-        m.packed(top + 0x1c, simd::mulps, 3, 1)?;
+        m.mulps(top + 0x1c, 3, 1)?;
         m.movaps(1, 0);
         m.shufps(1, 0, 0);
         m.load_ps(top + 0x26, 0, m.c.eax)?;
-        m.packed(top + 0x29, simd::mulps, 0, 1)?;
-        m.packed(top + 0x2c, simd::addps, 0, 3)?;
-        m.packed(top + 0x2f, simd::addps, 0, 2)?;
+        m.mulps(top + 0x29, 0, 1)?;
+        m.addps(top + 0x2c, 0, 3)?;
+        m.addps(top + 0x2f, 0, 2)?;
         m.store_ps(top + 0x32, 0, m.c.edx.wrapping_add(m.c.ecx))?;
         m.c.ecx = m.add(m.c.ecx, 0x10);
         m.c.ebx = m.dec(m.c.ebx);
@@ -418,7 +424,7 @@ fn limit_schemas(m: &mut M) -> Step {
     m.load_ps(0x31_306f, 0, m.c.eax.wrapping_add(0xb0))?;
     m.load_ps(0x31_3076, 1, m.sp(0x80))?;
     m.c.eax = m.r32(0x31_307e, m.c.esi.wrapping_add(0x10))?;
-    m.packed(0x31_3081, simd::addps, 1, 0)?;
+    m.addps(0x31_3081, 1, 0)?;
     m.store_ps(0x31_3084, 1, m.sp(0x80))?;
     m.c.eax = m.r32(0x31_308c, m.c.eax.wrapping_add(0x3c))?;
     m.c.ecx = m.c.esi.wrapping_add(0x50);
@@ -441,7 +447,7 @@ fn limit_schemas(m: &mut M) -> Step {
     m.c.ecx = m.sp(0x7c);
     m.push(0x31_3101, m.c.ecx)?;
     m.c.edx = m.sp(0xb0);
-    m.packed(0x31_3109, simd::addps, 1, 0)?;
+    m.addps(0x31_3109, 1, 0)?;
     m.push(0x31_310c, m.c.edx)?;
     m.c.ecx = m.c.esi;
     m.store_ps(0x31_310f, 1, m.sp(0x64))?;
@@ -453,38 +459,38 @@ fn limit_schemas(m: &mut M) -> Step {
 fn twist_axis(m: &mut M) -> Step {
     m.load_ps(0x31_3119, 0, m.sp(0xa0))?;
     m.load_ps(0x31_3121, 1, m.sp(0x70))?;
-    m.packed(0x31_3126, simd::addps, 1, 0)?;
+    m.addps(0x31_3126, 1, 0)?;
     m.store_ps(0x31_3129, 0, m.sp(0x30))?;
     m.movaps(0, 1);
-    m.packed(0x31_3131, simd::mulps, 0, 1)?;
+    m.mulps(0x31_3131, 0, 1)?;
     m.movaps(2, 0);
     m.shufps(2, 0, 0x55);
-    m.scalar(0x31_313b, simd::addss, 2, 0)?;
+    m.addss(0x31_313b, 2, 0)?;
     m.movaps(3, 0);
     m.shufps(3, 0, 0xaa);
     m.movaps(0, 3);
-    m.scalar(0x31_3149, simd::addss, 0, 2)?;
+    m.addss(0x31_3149, 0, 2)?;
     m.store_ps(0x31_314d, 0, m.sp(0x10))?;
     m.rsqrtss(2, 0);
     m.store_ss(0x31_3156, 2, m.sp(0x10))?;
     // One Newton step: 0.5 * y * (3 - x * y * y).
     m.load_ps(0x31_315c, 2, m.sp(0x10))?;
-    m.scalar(0x31_3161, simd::mulss, 0, 2)?;
-    m.scalar(0x31_3165, simd::mulss, 0, 2)?;
+    m.mulss(0x31_3161, 0, 2)?;
+    m.mulss(0x31_3165, 0, 2)?;
     m.c.eax = m.r32(0x31_3169, m.c.esi.wrapping_add(0x8c))?;
     m.c.ecx = m.r32(0x31_316f, m.c.esi.wrapping_add(0x90))?;
     let scratch = m.sp(0xc);
     m.w32(0x31_3175, scratch, 0x4040_0000)?;
     m.load_ss(0x31_317d, 3, scratch)?;
-    m.scalar(0x31_3183, simd::subss, 3, 0)?;
+    m.subss(0x31_3183, 3, 0)?;
     m.w32(0x31_3187, scratch, 0x3f00_0000)?;
     m.load_ss(0x31_318f, 0, scratch)?;
-    m.scalar(0x31_3195, simd::mulss, 0, 2)?;
-    m.scalar(0x31_3199, simd::mulss, 0, 3)?;
+    m.mulss(0x31_3195, 0, 2)?;
+    m.mulss(0x31_3199, 0, 3)?;
     m.movaps(2, 0);
     m.shufps(2, 0, 0);
     m.movaps(0, 2);
-    m.packed(0x31_31a7, simd::mulps, 0, 1)?;
+    m.mulps(0x31_31a7, 0, 1)?;
     m.movaps(1, 0);
     m.shufps(1, 0, 0xd2);
     m.movaps(2, 0);
@@ -494,41 +500,41 @@ fn twist_axis(m: &mut M) -> Step {
     m.movaps(3, 0);
     m.shufps(3, 0, 0xc9);
     m.movaps(4, 1);
-    m.packed(0x31_31cc, simd::mulps, 4, 3)?;
+    m.mulps(0x31_31cc, 4, 3)?;
     m.movaps(3, 0);
     m.shufps(3, 0, 0xd2);
     m.movaps(0, 2);
-    m.packed(0x31_31d9, simd::mulps, 0, 3)?;
-    m.packed(0x31_31dc, simd::subps, 0, 4)?;
+    m.mulps(0x31_31d9, 0, 3)?;
+    m.subps(0x31_31dc, 0, 4)?;
     m.movaps(3, 0);
     m.shufps(3, 0, 0xd2);
-    m.packed(0x31_31e6, simd::mulps, 3, 2)?;
+    m.mulps(0x31_31e6, 3, 2)?;
     m.movaps(2, 0);
     m.shufps(2, 0, 0xc9);
-    m.packed(0x31_31f0, simd::mulps, 2, 1)?;
+    m.mulps(0x31_31f0, 2, 1)?;
     m.movaps(1, 2);
     m.load_ps(0x31_31f6, 2, m.sp(0x90))?;
-    m.packed(0x31_31fe, simd::mulps, 0, 2)?;
-    m.packed(0x31_3201, simd::subps, 1, 3)?;
+    m.mulps(0x31_31fe, 0, 2)?;
+    m.subps(0x31_3201, 1, 3)?;
     m.movaps(3, 0);
     m.shufps(3, 0, 0x55);
     m.w32(0x31_320b, m.sp(0x40), m.c.eax)?;
     m.w32(0x31_320f, m.sp(0x44), m.c.ecx)?;
-    m.scalar(0x31_3213, simd::addss, 3, 0)?;
+    m.addss(0x31_3213, 3, 0)?;
     m.movaps(4, 0);
-    m.packed(0x31_321a, simd::mulps, 1, 2)?;
+    m.mulps(0x31_321a, 1, 2)?;
     m.shufps(4, 0, 0xaa);
     m.movaps(0, 1);
     m.shufps(0, 1, 0x55);
     m.movaps(2, 1);
-    m.scalar(0x31_322b, simd::addss, 0, 1)?;
+    m.addss(0x31_322b, 0, 1)?;
     m.shufps(2, 1, 0xaa);
     m.c.eax = m.sp(0xc);
-    m.scalar(0x31_3237, simd::addss, 2, 0)?;
+    m.addss(0x31_3237, 2, 0)?;
     m.c.edx = m.sp(0x2c);
     m.store_ss(0x31_323f, 2, m.c.eax)?;
     m.c.ecx = m.stack(0x31_3243, 0xc)?;
-    m.scalar(0x31_3247, simd::addss, 4, 3)?;
+    m.addss(0x31_3247, 4, 3)?;
     m.store_ss(0x31_324b, 4, m.c.edx)?;
     m.c.edx = m.stack(0x31_324f, 0x2c)?;
     m.push(0x31_3253, m.c.ecx)?;
@@ -537,7 +543,7 @@ fn twist_axis(m: &mut M) -> Step {
 }
 
 fn twist_schema(m: &mut M) -> Step {
-    m.fstp(0x31_325a, 0x15c, m.sp(0x50))?;
+    m.fst(0x31_325a, 0x15c, m.sp(0x50), true)?;
     m.c.eax = m.arg(0x31_325e, 8)?;
     m.load_ps(0x31_3261, 0, m.sp(0x18))?;
     m.push(0x31_3266, m.c.ebx)?;
@@ -564,8 +570,9 @@ fn friction_schema(m: &mut M) -> Step {
     m.fld(0x31_328e, 0x186, m.c.esi.wrapping_add(0x94))?;
     m.fcomp(0x31_3294, 0x01d, 0x45_dbd8)?;
     m.c.esp = m.add(m.c.esp, 0x24);
-    m.fnstsw_test(0x41);
-    if !m.equal() {
+    m.fnstsw();
+    m.test_ah(0x41);
+    if !m.zero_flag() {
         return jacobian_return(m);
     }
     m.c.edx = m.r32(0x31_32a4, m.c.esi.wrapping_add(0x94))?;

@@ -1,7 +1,7 @@
 //! `hkConstraint`: its entities and friction torque.
 
-use super::machine::{M, Step};
 use super::{ENTITY_ADD_CONSTRAINT, ENTITY_REMOVE_CONSTRAINT, KEEP_CONSTRAINT};
+use crate::shape_math::{M, Step};
 
 /// `entityRemovedCallback`: the constraint's listener base tail calls its
 /// owner.
@@ -76,7 +76,7 @@ fn set_entity(m: &mut M, pc: u32, side: Entity) -> Step {
             m.w16(at(0x29), count, value)?;
             let left = m.r16(at(0x2d), count)?;
             m.cmp16(left, 0);
-            if !m.equal() {
+            if !m.zero_flag() {
                 return store(m, &side);
             }
             m.push(at(0x34), m.c.esi)?;

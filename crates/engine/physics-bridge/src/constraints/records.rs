@@ -1,10 +1,10 @@
 //! The `Cinfo` records and the small routines that fill memory and return.
 
-use super::machine::{M, R, Step};
 use super::{
     BASE_CINFO_CTOR, CONSTRAINT_GET_CINFO, CONSTRAINT_UPDATE, DEACTIVATOR_CINFO_BASE,
     RAGDOLL_UPDATE,
 };
+use crate::shape_math::{M, R, Step};
 
 /// `[to + offset] = [from + offset]` through `edx`, the load at `pc`.
 fn through_edx(m: &mut M, from: (u32, u32), to: (u32, u32)) -> R {
@@ -262,8 +262,9 @@ pub(super) fn constraint_info(m: &mut M, _: u32) -> Step {
     m.w32(0x31_2b47, out.wrapping_add(4), 0xf0)?;
     m.w32(0x31_2b4e, out.wrapping_add(0xc), 6)?;
     m.fld(0x31_2b55, 0x181, m.c.ecx.wrapping_add(0x94))?;
-    m.fcompp(0x31_2b5b, true)?;
-    m.fnstsw_test(0x44);
+    m.fucompp(0x31_2b5b)?;
+    m.fnstsw();
+    m.test_ah(0x44);
     if m.parity() {
         m.w32(0x31_2b64, out.wrapping_add(8), 0x6c)?;
         m.w32(0x31_2b6b, out.wrapping_add(4), 0x150)?;

@@ -1,6 +1,5 @@
 //! Constructors and destructors, with their unwind frames.
 
-use super::machine::{M, R, Step};
 use super::{
     CINFO_UNWIND, CONSTRAINT_CTOR, CONSTRAINT_DTOR, CONTACT_CONSTRAINT_CTOR,
     CONTACT_CONSTRAINT_DTOR, CONTACT_MGR_CTOR, CREATE_UNWIND, CTOR_UNWIND, DTOR_UNWIND,
@@ -8,6 +7,7 @@ use super::{
     RAGDOLL_DTOR, RAGDOLL_UPDATE, REFERENCED_OBJECT_DTOR, SET_ENTITY_A, SET_ENTITY_B,
     SET_RADIUS_SQRD, WORLD_REMOVE_CONSTRAINT,
 };
+use crate::shape_math::{M, R, Step};
 
 const BASE_VTABLE: u32 = 0x41_5340;
 const CONSTRAINT_VTABLE: u32 = 0x41_5360;
@@ -153,7 +153,7 @@ fn drop_reference(m: &mut M, side: &Release) -> R<Option<Step>> {
     m.w16(pc + 3, count, value)?;
     let left = m.r16(pc + 7, count)?;
     m.cmp16(left, 0);
-    if !m.equal() {
+    if !m.zero_flag() {
         return Ok(None);
     }
     m.push(pc + 0xe, m.c.edi)?;
@@ -684,7 +684,7 @@ pub(super) fn unwind_member(m: &mut M, _: u32) -> Step {
     let held = m.arg(0x37_5e68, 0xffff_fff0)?;
     m.cmp(held, 0);
     let slot = m.c.ebp.wrapping_sub(0x14);
-    if m.equal() {
+    if m.zero_flag() {
         m.w32(0x37_5e80, slot, 0)?;
     } else {
         m.c.eax = m.arg(0x37_5e72, 0xffff_fff0)?;
