@@ -5,6 +5,19 @@
 use runtime::CpuAbi;
 use runtime::cpu::X87Abi;
 
+#[test]
+fn rust_helpers_borrow_the_runtime_registers_directly() {
+    let mut cpu = CpuAbi::default();
+    let state = &mut cpu.x87;
+    assert_eq!((state.control, state.status, state.tag), (0x037f, 0, 0xffff));
+    assert_eq!(x87::abi::ld_int(state, 42), x87::abi::status::OK);
+    let (status, store) = x87::abi::st_f32(state, 0);
+    assert_eq!(status, x87::abi::status::OK);
+    assert_eq!(store.value, 42_f32.to_bits());
+    x87::abi::store_commit(state, store.status, true);
+    assert_eq!(cpu.x87.tag, 0xffff);
+}
+
 unsafe extern "C" {
     fn h2x87_v1_ld_const(s: *mut X87Abi, which: u32) -> u32;
     fn h2x87_v1_arith(s: *mut X87Abi, op: u32, dst_i: u32, src_kind: u32, src: u64) -> u32;

@@ -359,27 +359,6 @@ impl Op<'_> {
 
     // x87.
 
-    /// Runs `body` on the x87 state as the helpers hold it.
-    fn x87<T>(&mut self, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-        let r = &mut self.c.x87;
-        let mut x = fp::X87Abi {
-            st: r.st,
-            control: r.control,
-            status: r.status,
-            tag: r.tag,
-            opcode: r.opcode,
-            instruction_pointer: r.instruction_pointer,
-            data_pointer: r.data_pointer,
-            instruction_selector: r.instruction_selector,
-            data_selector: r.data_selector,
-        };
-        let result = body(&mut x);
-        (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-        (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-        (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-        result
-    }
-
     /// The last-instruction pointers (`ir::x87`): FIP, FCS and FOP, and FDP
     /// and FDS for a memory operand.
     fn mark(&mut self, pc: u32, fop: u16, address: Option<u32>) {
@@ -512,7 +491,7 @@ impl Op<'_> {
     ) -> Fault {
         self.wait(pc)?;
         let bits = self.r32(address)?;
-        let code = self.x87(|x| body(x, bits));
+        let code = body(&mut self.c.x87, bits);
         if code != status::OK {
             return Err(Self::refused(code, pc));
         }
@@ -534,7 +513,7 @@ impl Op<'_> {
 
     /// An x87 instruction on the stack registers alone.
     fn x87_reg(&mut self, pc: u32, fop: u16, body: impl FnOnce(&mut fp::X87Abi) -> u32) -> Fault {
-        let code = self.x87(body);
+        let code = body(&mut self.c.x87);
         if code != status::OK {
             return Err(Self::refused(code, pc));
         }
@@ -559,7 +538,7 @@ impl Op<'_> {
     /// `fcomip st,st(1)`. A compare an unmasked exception suppresses keeps
     /// ZF, PF and CF and goes on.
     pub fn fcomip(&mut self, pc: u32) -> Fault {
-        let result = self.x87(|x| fp::cmp(x, 0, src_kind::ST, 1, 1, true));
+        let result = fp::cmp(&mut self.c.x87, 0, src_kind::ST, 1, 1, true);
         let set = match result & status::MASK {
             status::OK => result,
             status::SUPPRESS => self.c.eflags & (ZF | PF | CF),
@@ -574,21 +553,19 @@ impl Op<'_> {
     /// write leaves the x87 state untouched.
     fn x87_store(&mut self, pc: u32, fop: u16, address: u32, integer: bool) -> Fault {
         self.wait(pc)?;
-        let (code, value, word) = self.x87(|x| {
-            if integer {
-                let (code, store) = fp::st_i32(x, 0);
-                (code, store.value as u32, store.status)
-            } else {
-                let (code, store) = fp::st_f32(x, 0);
-                (code, store.value, store.status)
-            }
-        });
+        let (code, value, word) = if integer {
+            let (code, store) = fp::st_i32(&self.c.x87, 0);
+            (code, store.value as u32, store.status)
+        } else {
+            let (code, store) = fp::st_f32(&self.c.x87, 0);
+            (code, store.value, store.status)
+        };
         match code {
             status::OK => {
                 self.w32(address, value)?;
-                self.x87(|x| fp::store_commit(x, word, true));
+                fp::store_commit(&mut self.c.x87, word, true);
             }
-            status::SUPPRESS => self.x87(|x| fp::store_commit(x, word, false)),
+            status::SUPPRESS => fp::store_commit(&mut self.c.x87, word, false),
             _ => return Err(Self::refused(code, pc)),
         }
         self.mark(pc, fop, Some(address));

@@ -282,27 +282,6 @@ pub(super) fn ucomiss(c: &mut CpuAbi, r: usize, source: u32) -> Fault {
 
 // ---- x87 ----
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
-}
-
 /// A pending unmasked exception (`#MF`) or an unmodelled one faults.
 fn done(code: u32) -> Fault {
     if code == status::OK {
@@ -337,7 +316,7 @@ fn step(
     operand: Option<u32>,
     body: impl FnOnce(&mut fp::X87Abi) -> u32,
 ) -> Fault {
-    done(x87(c, body))?;
+    done(body(&mut c.x87))?;
     mark(c, site, operand);
     Ok(())
 }
@@ -392,7 +371,7 @@ pub(super) fn fdrop(c: &mut CpuAbi, site: Site) -> Fault {
 
 /// `fcompi st, st(1)`.
 pub(super) fn fcompi(c: &mut CpuAbi, site: Site) -> Fault {
-    let bits = x87(c, |x| fp::cmp(x, 0, src_kind::ST, 1, 1, true));
+    let bits = fp::cmp(&mut c.x87, 0, src_kind::ST, 1, 1, true);
     if bits & status::MASK != 0 {
         return Err(exception());
     }
@@ -404,16 +383,13 @@ pub(super) fn fcompi(c: &mut CpuAbi, site: Site) -> Fault {
 /// Convert ST(0), write it, then commit: a faulting write leaves the x87
 /// state untouched.
 fn store(c: &mut CpuAbi, g: &mut Guest, site: Site, addr: u32, pop: bool) -> Fault {
-    let (code, value, word) = x87(c, |x| {
-        let (code, store) = fp::st_f32(x, 0);
-        (code, store.value, store.status)
-    });
+    let (code, store) = fp::st_f32(&c.x87, 0);
     match code {
         status::OK => {
-            g.set_u32(addr, value)?;
-            x87(c, |x| fp::store_commit(x, word, pop));
+            g.set_u32(addr, store.value)?;
+            fp::store_commit(&mut c.x87, store.status, pop);
         }
-        status::SUPPRESS => x87(c, |x| fp::store_commit(x, word, false)),
+        status::SUPPRESS => fp::store_commit(&mut c.x87, store.status, false),
         _ => return Err(exception()),
     }
     mark(c, site, Some(addr));

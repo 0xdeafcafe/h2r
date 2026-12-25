@@ -360,27 +360,6 @@ pub(crate) fn comiss(c: &mut CpuAbi, pc: u32, r: usize, source: u32) -> Fault {
 //
 // Each takes the instruction's address and FOP.
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn with_x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
-}
-
 /// A pending or unmodelled exception stops at `pc`; a suppressed result does
 /// not.
 fn check(c: &mut CpuAbi, pc: u32, code: u32) -> Fault {
@@ -416,7 +395,7 @@ fn mark(c: &mut CpuAbi, pc: u32, fop: u16, operand: Option<u32>) {
 
 /// An instruction on registers only.
 fn run(c: &mut CpuAbi, pc: u32, fop: u16, body: impl FnOnce(&mut fp::X87Abi) -> u32) -> Fault {
-    let code = with_x87(c, body);
+    let code = body(&mut c.x87);
     check(c, pc, code)?;
     mark(c, pc, fop, None);
     Ok(())
@@ -432,7 +411,7 @@ fn read(
 ) -> Fault {
     wait(c, pc)?;
     let bits = g.u32(addr)?;
-    let code = with_x87(c, |x| body(x, bits));
+    let code = body(&mut c.x87, bits);
     check(c, pc, code)?;
     mark(c, pc, fop, Some(addr));
     Ok(())
@@ -446,7 +425,7 @@ pub(crate) fn fld64(c: &mut CpuAbi, g: &Guest, pc: u32, fop: u16, addr: u32) -> 
     wait(c, pc)?;
     let low = u64::from(g.u32(addr)?);
     let bits = low | u64::from(g.u32(at(addr, 4))?) << 32;
-    let code = with_x87(c, |x| fp::ld_f64(x, bits));
+    let code = fp::ld_f64(&mut c.x87, bits);
     check(c, pc, code)?;
     mark(c, pc, fop, Some(addr));
     Ok(())
@@ -523,7 +502,7 @@ pub(crate) fn fxch(c: &mut CpuAbi, pc: u32, fop: u16) -> Fault {
 /// `fcomip st, st(1)`. A suppressed compare leaves ZF, PF and CF; OF, SF and
 /// AF clear either way, and all six are defined.
 pub(crate) fn fcomip(c: &mut CpuAbi, pc: u32, fop: u16) -> Fault {
-    let bits = with_x87(c, |x| fp::cmp(x, 0, src_kind::ST, 1, 1, true));
+    let bits = fp::cmp(&mut c.x87, 0, src_kind::ST, 1, 1, true);
     check(c, pc, bits)?;
     let compared = if bits & status::MASK == status::SUPPRESS {
         0
@@ -546,13 +525,13 @@ fn store(
     pop: bool,
     convert: impl FnOnce(&fp::X87Abi) -> (u32, u32, u16),
 ) -> Fault {
-    let (code, value, word) = with_x87(c, |x| convert(x));
+    let (code, value, word) = convert(&c.x87);
     check(c, pc, code)?;
     let write = code & status::MASK != status::SUPPRESS;
     if write {
         g.set_u32(addr, value)?;
     }
-    with_x87(c, |x| fp::store_commit(x, word, pop && write));
+    fp::store_commit(&mut c.x87, word, pop && write);
     mark(c, pc, fop, Some(addr));
     Ok(())
 }

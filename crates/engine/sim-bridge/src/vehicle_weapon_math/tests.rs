@@ -255,21 +255,7 @@ fn apply(cpu: &mut CpuAbi, target: u32, effect: &Effect) {
     }
     // `ftol` and `pow` each leave the x87 stack one shallower.
     if target == 0x32_2b0c || target == 0x37_2d48 {
-        let mut x = x87::abi::X87Abi {
-            st: cpu.x87.st,
-            control: cpu.x87.control,
-            status: cpu.x87.status,
-            tag: cpu.x87.tag,
-            opcode: cpu.x87.opcode,
-            instruction_pointer: cpu.x87.instruction_pointer,
-            data_pointer: cpu.x87.data_pointer,
-            instruction_selector: cpu.x87.instruction_selector,
-            data_selector: cpu.x87.data_selector,
-        };
-        x87::abi::st_st(&mut x, 0, true);
-        cpu.x87.st = x.st;
-        cpu.x87.status = x.status;
-        cpu.x87.tag = x.tag;
+        x87::abi::st_st(&mut cpu.x87, 0, true);
     }
 }
 

@@ -5,37 +5,13 @@ use x87::abi::{self as fp, status};
 
 use super::cpu::*;
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn with_x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
-}
-
 /// `fistp m32`: ST(0) to memory, then pop.
 fn store_pop(c: &mut CpuAbi, m: &mut Guest, at: u32) -> Result<(), GuestFault> {
-    let (code, value, word) = with_x87(c, |x| {
-        let (code, store) = fp::st_i32(x, 0);
-        (code, store.value as u32, store.status)
-    });
+    let (code, store) = fp::st_i32(&c.x87, 0);
     if code == status::OK {
-        m.set_u32(at, value)?;
+        m.set_u32(at, store.value as u32)?;
     }
-    with_x87(c, |x| fp::store_commit(x, word, code == status::OK));
+    fp::store_commit(&mut c.x87, store.status, code == status::OK);
     Ok(())
 }
 
@@ -75,7 +51,7 @@ pub(super) fn quantize_cone_angle(c: &mut CpuAbi, m: &mut Guest) -> Result<Trans
     let scaled = low_ss(c, 0);
     m.set_u32(c.esp, scaled)?;
     let bits = m.u32(c.esp)?;
-    with_x87(c, |x| fp::ld_f32(x, bits));
+    fp::ld_f32(&mut c.x87, bits);
     last_x87(c, 0x0018_87b8, 0x104, c.esp);
     store_pop(c, m, c.esp.wrapping_add(4))?;
     last_x87(c, 0x0018_87bb, 0x35c, c.esp.wrapping_add(4));

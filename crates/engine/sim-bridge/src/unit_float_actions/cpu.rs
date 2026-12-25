@@ -334,27 +334,6 @@ fn operand(c: &CpuAbi, m: &Guest, base: u32, off: u32, at: At) -> Fault<(u32, u3
     Ok((m.u32(address)?, address))
 }
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
-}
-
 /// What the helper status `code` of the instruction at `pc` raises.
 fn refused(code: u32, pc: u32) -> GuestFault {
     let reason = if code & status::MASK == status::MF {
@@ -376,7 +355,7 @@ fn done(code: u32, at: At) -> Fault {
 /// `fld dword ptr`.
 pub(super) fn fld(c: &mut CpuAbi, m: &Guest, base: u32, off: u32, at: At) -> Fault {
     let (bits, address) = operand(c, m, base, off, at)?;
-    done(x87(c, |x| fp::ld_f32(x, bits)), at)?;
+    done(fp::ld_f32(&mut c.x87, bits), at)?;
     mark(c, at, Some(address));
     Ok(())
 }
@@ -384,16 +363,13 @@ pub(super) fn fld(c: &mut CpuAbi, m: &Guest, base: u32, off: u32, at: At) -> Fau
 /// `fild dword ptr`.
 pub(super) fn fild(c: &mut CpuAbi, m: &Guest, base: u32, off: u32, at: At) -> Fault {
     let (value, address) = operand(c, m, base, off, at)?;
-    done(x87(c, |x| fp::ld_int(x, i64::from(value as i32))), at)?;
+    done(fp::ld_int(&mut c.x87, i64::from(value as i32)), at)?;
     mark(c, at, Some(address));
     Ok(())
 }
 
 fn arith(c: &mut CpuAbi, op: u32, to: u32, kind: u32, source: u32, at: At) -> Fault {
-    done(
-        x87(c, |x| fp::arith(x, op, to, kind, u64::from(source))),
-        at,
-    )
+    done(fp::arith(&mut c.x87, op, to, kind, u64::from(source)), at)
 }
 
 /// An arithmetic instruction on two stack registers.
@@ -437,20 +413,20 @@ pub(super) fn fmulp(c: &mut CpuAbi, at: At) -> Fault {
 }
 
 pub(super) fn fchs(c: &mut CpuAbi, at: At) -> Fault {
-    done(x87(c, |x| fp::unary(x, unary_op::CHS)), at)?;
+    done(fp::unary(&mut c.x87, unary_op::CHS), at)?;
     mark(c, at, None);
     Ok(())
 }
 
 pub(super) fn fpatan(c: &mut CpuAbi, at: At) -> Fault {
-    done(x87(c, |x| fp::unary(x, unary_op::PATAN)), at)?;
+    done(fp::unary(&mut c.x87, unary_op::PATAN), at)?;
     mark(c, at, None);
     Ok(())
 }
 
 /// `fstp st(0)`.
 pub(super) fn fdrop(c: &mut CpuAbi, at: At) -> Fault {
-    done(x87(c, |x| fp::st_st(x, 0, true)), at)?;
+    done(fp::st_st(&mut c.x87, 0, true), at)?;
     mark(c, at, None);
     Ok(())
 }
@@ -458,7 +434,7 @@ pub(super) fn fdrop(c: &mut CpuAbi, at: At) -> Fault {
 /// `fcomip st, st(1)`. A compare an unmasked exception suppresses keeps ZF,
 /// PF and CF and goes on.
 pub(super) fn fcomip(c: &mut CpuAbi, at: At) -> Fault {
-    let result = x87(c, |x| fp::cmp(x, 0, src_kind::ST, 1, 1, true));
+    let result = fp::cmp(&mut c.x87, 0, src_kind::ST, 1, 1, true);
     let flags = match result & status::MASK {
         status::OK => result,
         status::SUPPRESS => c.eflags & (ZF | PF | CF),
@@ -472,21 +448,19 @@ pub(super) fn fcomip(c: &mut CpuAbi, at: At) -> Fault {
 /// Convert ST(0), write it, then commit and pop: a faulting write leaves the
 /// x87 state untouched.
 fn store(c: &mut CpuAbi, m: &mut Guest, address: u32, integer: bool, at: At) -> Fault {
-    let (code, value, word) = x87(c, |x| {
-        if integer {
-            let (code, store) = fp::st_i32(x, 0);
-            (code, store.value as u32, store.status)
-        } else {
-            let (code, store) = fp::st_f32(x, 0);
-            (code, store.value, store.status)
-        }
-    });
+    let (code, value, word) = if integer {
+        let (code, store) = fp::st_i32(&c.x87, 0);
+        (code, store.value as u32, store.status)
+    } else {
+        let (code, store) = fp::st_f32(&c.x87, 0);
+        (code, store.value, store.status)
+    };
     match code {
         status::OK => {
             m.set_u32(address, value)?;
-            x87(c, |x| fp::store_commit(x, word, true));
+            fp::store_commit(&mut c.x87, word, true);
         }
-        status::SUPPRESS => x87(c, |x| fp::store_commit(x, word, false)),
+        status::SUPPRESS => fp::store_commit(&mut c.x87, word, false),
         _ => return Err(refused(code, at.pc)),
     }
     mark(c, at, Some(address));

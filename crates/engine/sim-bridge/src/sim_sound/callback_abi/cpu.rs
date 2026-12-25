@@ -214,27 +214,6 @@ pub(in crate::sim_sound) fn comiss(c: &mut CpuAbi, pc: u32, a: u32, b: u32) -> O
     Some(value & 0x41 == 0)
 }
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn with_x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
-}
-
 /// A body's transfer for #MF at EIP: a waiting instruction found an unmasked
 /// x87 exception pending.
 pub(in crate::sim_sound) fn x87_pending() -> TransferAbi {
@@ -261,7 +240,7 @@ fn last_x87(c: &mut CpuAbi, pc: u32, opcode: u16, operand: u32) {
 /// body's to return.
 #[must_use]
 pub(in crate::sim_sound) fn fld(c: &mut CpuAbi, pc: u32, opcode: u16, at: u32, value: u32) -> Option<TransferAbi> {
-    if with_x87(c, |x| fp::ld_f32(x, value)) == status::MF {
+    if fp::ld_f32(&mut c.x87, value) == status::MF {
         c.eip = pc;
         return Some(x87_pending());
     }
@@ -278,7 +257,7 @@ pub(in crate::sim_sound) fn fistp(
     opcode: u16,
     at: u32,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    let (code, store) = with_x87(c, |x| fp::st_i32(x, 0));
+    let (code, store) = fp::st_i32(&c.x87, 0);
     let transfer = match code {
         status::MF => Some(x87_pending()),
         status::UNMODELLED => Some(x87_unmodelled()),
@@ -292,9 +271,7 @@ pub(in crate::sim_sound) fn fistp(
     if code == status::OK {
         m.set_u32(at, store.value as u32)?;
     }
-    with_x87(c, |x| {
-        fp::store_commit(x, store.status, code == status::OK);
-    });
+    fp::store_commit(&mut c.x87, store.status, code == status::OK);
     last_x87(c, pc, opcode, at);
     Ok(None)
 }

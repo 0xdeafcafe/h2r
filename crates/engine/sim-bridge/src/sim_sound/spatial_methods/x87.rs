@@ -16,25 +16,6 @@ pub(super) type Site = (u32, u16);
 const ST: u32 = 0;
 const M32: u32 = 1;
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn with<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag) = (x.st, x.control, x.status, x.tag);
-    result
-}
-
 fn pending(c: &mut CpuAbi, pc: u32) -> Stop {
     c.eip = pc;
     Stop::Transfer(x87_pending())
@@ -77,7 +58,7 @@ fn run(
     operand: Option<u32>,
     body: impl FnOnce(&mut fp::X87Abi) -> u32,
 ) -> Result<(), Stop> {
-    let code = with(c, body);
+    let code = body(&mut c.x87);
     check(c, site.0, code)?;
     mark(c, site, operand);
     Ok(())
@@ -119,15 +100,13 @@ pub(super) fn fstp_st(c: &mut CpuAbi, site: Site, dst: u32) -> Result<(), Stop> 
 /// `fst`/`fstp dword [at]`. A suppressed store writes nothing and keeps the
 /// stack.
 pub(super) fn fst(c: &mut CpuAbi, m: &mut Guest, site: Site, at: u32, pop: bool) -> Result<(), Stop> {
-    let (code, store) = with(c, |x| fp::st_f32(x, 0));
+    let (code, store) = fp::st_f32(&c.x87, 0);
     check(c, site.0, code)?;
     let written = code == status::OK;
     if written {
         m.set_u32(at, store.value)?;
     }
-    with(c, |x| {
-        fp::store_commit(x, store.status, pop && written);
-    });
+    fp::store_commit(&mut c.x87, store.status, pop && written);
     mark(c, site, Some(at));
     Ok(())
 }
@@ -136,7 +115,7 @@ pub(super) fn fst(c: &mut CpuAbi, m: &mut Guest, site: Site, at: u32, pop: bool)
 /// was suppressed, and OF, SF and AF clear.
 pub(super) fn fcomip(c: &mut CpuAbi, site: Site) -> Result<(), Stop> {
     const COMPARED: u32 = fp::EFL_ZF | fp::EFL_PF | fp::EFL_CF;
-    let code = with(c, |x| fp::cmp(x, 0, ST, 1, 1, true));
+    let code = fp::cmp(&mut c.x87, 0, ST, 1, 1, true);
     check(c, site.0, code)?;
     if code & status::MASK != status::SUPPRESS {
         c.eflags = (c.eflags & !COMPARED) | (code & COMPARED);

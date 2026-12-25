@@ -399,26 +399,6 @@ impl<'a> M<'a> {
 
     // ---- x87 ----
 
-    fn x87<T>(&mut self, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-        let r = &mut self.c.x87;
-        let mut x = fp::X87Abi {
-            st: r.st,
-            control: r.control,
-            status: r.status,
-            tag: r.tag,
-            opcode: r.opcode,
-            instruction_pointer: r.instruction_pointer,
-            data_pointer: r.data_pointer,
-            instruction_selector: r.instruction_selector,
-            data_selector: r.data_selector,
-        };
-        let result = body(&mut x);
-        (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-        (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-        (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-        result
-    }
-
     /// The wait on a memory-source instruction precedes its load.
     fn operand(&self, site: Site, a: u32) -> Fault<u32> {
         if self.c.x87.status & 0x80 != 0 {
@@ -430,13 +410,13 @@ impl<'a> M<'a> {
     /// `fld dword ptr [a]`.
     pub fn fld(&mut self, site: Site, a: u32) -> Fault {
         let bits = self.operand(site, a)?;
-        let code = self.x87(|x| fp::ld_f32(x, bits));
+        let code = fp::ld_f32(&mut self.c.x87, bits);
         mark(self.c, site, Some(a), code)
     }
 
     fn arith(&mut self, site: Site, op: u32, a: u32) -> Fault {
         let bits = u64::from(self.operand(site, a)?);
-        let code = self.x87(|x| fp::arith(x, op, 0, src_kind::F32, bits));
+        let code = fp::arith(&mut self.c.x87, op, 0, src_kind::F32, bits);
         mark(self.c, site, Some(a), code)
     }
 
@@ -454,22 +434,19 @@ impl<'a> M<'a> {
 
     /// `fstp st(0)`.
     pub fn fdrop(&mut self, site: Site) -> Fault {
-        let code = self.x87(|x| fp::st_st(x, 0, true));
+        let code = fp::st_st(&mut self.c.x87, 0, true);
         mark(self.c, site, None, code)
     }
 
     /// `fstp dword ptr [a]`: a faulting write leaves the x87 state untouched.
     pub fn fstp(&mut self, site: Site, a: u32) -> Fault {
-        let (code, value, word) = self.x87(|x| {
-            let (code, store) = fp::st_f32(x, 0);
-            (code, store.value, store.status)
-        });
+        let (code, store) = fp::st_f32(&self.c.x87, 0);
         match code {
             status::OK => {
-                self.w32(a, value)?;
-                self.x87(|x| fp::store_commit(x, word, true));
+                self.w32(a, store.value)?;
+                fp::store_commit(&mut self.c.x87, store.status, true);
             }
-            status::SUPPRESS => self.x87(|x| fp::store_commit(x, word, false)),
+            status::SUPPRESS => fp::store_commit(&mut self.c.x87, store.status, false),
             _ => {}
         }
         mark(self.c, site, Some(a), code)

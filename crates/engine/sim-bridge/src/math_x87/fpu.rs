@@ -24,25 +24,6 @@ fn checked(result: u32) -> Done {
 }
 
 impl Op<'_> {
-    /// Run `f` on the x87 state.
-    fn x87<R>(&mut self, f: impl FnOnce(&mut X87Abi) -> R) -> R {
-        let x = &mut self.c.x87;
-        let mut s = X87Abi {
-            st: x.st,
-            control: x.control,
-            status: x.status,
-            tag: x.tag,
-            opcode: x.opcode,
-            instruction_pointer: x.instruction_pointer,
-            data_pointer: x.data_pointer,
-            instruction_selector: x.instruction_selector,
-            data_selector: x.data_selector,
-        };
-        let result = f(&mut s);
-        (x.st, x.status, x.tag, x.control) = (s.st, s.status, s.tag, s.control);
-        result
-    }
-
     /// `ModRM` and the low opcode bits of the instruction at `pc`.
     fn fop(&self, pc: u32) -> Result<u16, GuestFault> {
         let [first, modrm] = self.m.read::<2>(pc)?;
@@ -60,7 +41,7 @@ impl Op<'_> {
     /// An instruction on registers only.
     fn run(&mut self, pc: u32, f: impl FnOnce(&mut X87Abi) -> u32) -> Done {
         let fop = self.fop(pc)?;
-        checked(self.x87(f))?;
+        checked(f(&mut self.c.x87))?;
         self.mark(pc, fop, None);
         Ok(())
     }
@@ -75,7 +56,7 @@ impl Op<'_> {
         let fop = self.fop(pc)?;
         let at = base.wrapping_add(off);
         let bits = self.word(at, 0)?;
-        checked(self.x87(|s| f(s, bits)))?;
+        checked(f(&mut self.c.x87, bits))?;
         self.mark(pc, fop, Some(at));
         Ok(())
     }
@@ -124,13 +105,13 @@ impl Op<'_> {
     ) -> Done {
         let fop = self.fop(pc)?;
         let at = base.wrapping_add(off);
-        let (code, bits, word) = self.x87(|s| convert(s));
+        let (code, bits, word) = convert(&self.c.x87);
         match code & status::MASK {
             status::OK => {
                 self.set(at, 0, bits)?;
-                self.x87(|s| abi::store_commit(s, word, pop));
+                abi::store_commit(&mut self.c.x87, word, pop);
             }
-            status::SUPPRESS => self.x87(|s| abi::store_commit(s, word, false)),
+            status::SUPPRESS => abi::store_commit(&mut self.c.x87, word, false),
             _ => return Err(super::unsupported()),
         }
         self.mark(pc, fop, Some(at));
@@ -163,7 +144,7 @@ impl Op<'_> {
     /// clear.
     pub fn fcomip(&mut self, pc: u32) -> Done {
         let fop = self.fop(pc)?;
-        let result = self.x87(|s| abi::cmp(s, 0, src_kind::ST, 1, 1, true));
+        let result = abi::cmp(&mut self.c.x87, 0, src_kind::ST, 1, 1, true);
         checked(result)?;
         let zpc = abi::EFL_ZF | abi::EFL_PF | abi::EFL_CF;
         let mut written = (1 << 4) | (1 << 7) | (1 << 11);

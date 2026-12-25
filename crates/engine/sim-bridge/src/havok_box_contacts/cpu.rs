@@ -466,41 +466,21 @@ impl<'a> M<'a> {
 
     // ---- x87 ----
 
-    fn x87<T>(&mut self, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-        let r = &mut self.c.x87;
-        let mut x = fp::X87Abi {
-            st: r.st,
-            control: r.control,
-            status: r.status,
-            tag: r.tag,
-            opcode: r.opcode,
-            instruction_pointer: r.instruction_pointer,
-            data_pointer: r.data_pointer,
-            instruction_selector: r.instruction_selector,
-            data_selector: r.data_selector,
-        };
-        let result = body(&mut x);
-        (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-        (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-        (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-        result
-    }
-
     /// `fld dword ptr [a]`.
     pub fn fld(&mut self, site: Site, a: u32) -> Fault {
         let bits = operand(self.c, self.g, site, a)?;
-        let code = self.x87(|x| fp::ld_f32(x, bits));
+        let code = fp::ld_f32(&mut self.c.x87, bits);
         mark(self.c, site, Some(a), code)
     }
 
     pub fn fld_st(&mut self, site: Site, i: u32) -> Fault {
-        let code = self.x87(|x| fp::ld_st(x, i));
+        let code = fp::ld_st(&mut self.c.x87, i);
         mark(self.c, site, None, code)
     }
 
     fn arith_m(&mut self, site: Site, op: u32, a: u32) -> Fault {
         let bits = u64::from(operand(self.c, self.g, site, a)?);
-        let code = self.x87(|x| fp::arith(x, op, 0, src_kind::F32, bits));
+        let code = fp::arith(&mut self.c.x87, op, 0, src_kind::F32, bits);
         mark(self.c, site, Some(a), code)
     }
 
@@ -525,7 +505,7 @@ impl<'a> M<'a> {
     }
 
     fn arith_st(&mut self, site: Site, op: u32, to: u32, from: u64) -> Fault {
-        let code = self.x87(|x| fp::arith(x, op, to, src_kind::ST, from));
+        let code = fp::arith(&mut self.c.x87, op, to, src_kind::ST, from);
         mark(self.c, site, None, code)
     }
 
@@ -548,7 +528,7 @@ impl<'a> M<'a> {
     }
 
     fn unary(&mut self, site: Site, op: u32) -> Fault {
-        let code = self.x87(|x| fp::unary(x, op));
+        let code = fp::unary(&mut self.c.x87, op);
         mark(self.c, site, None, code)
     }
 
@@ -565,25 +545,25 @@ impl<'a> M<'a> {
     }
 
     pub fn fxch(&mut self, site: Site) -> Fault {
-        let code = self.x87(|x| fp::xch(x, 1));
+        let code = fp::xch(&mut self.c.x87, 1);
         mark(self.c, site, None, code)
     }
 
     /// `fstp st(0)`.
     pub fn fdrop(&mut self, site: Site) -> Fault {
-        let code = self.x87(|x| fp::st_st(x, 0, true));
+        let code = fp::st_st(&mut self.c.x87, 0, true);
         mark(self.c, site, None, code)
     }
 
     /// `fcom`/`fcomp dword ptr [a]`.
     pub fn fcom(&mut self, site: Site, a: u32, pops: u32) -> Fault {
         let bits = u64::from(operand(self.c, self.g, site, a)?);
-        let code = self.x87(|x| fp::cmp(x, 0, src_kind::F32, bits, pops, false));
+        let code = fp::cmp(&mut self.c.x87, 0, src_kind::F32, bits, pops, false);
         mark(self.c, site, Some(a), code)
     }
 
     pub fn fcompp(&mut self, site: Site) -> Fault {
-        let code = self.x87(|x| fp::cmp(x, 0, src_kind::ST, 1, 2, false));
+        let code = fp::cmp(&mut self.c.x87, 0, src_kind::ST, 1, 2, false);
         mark(self.c, site, None, code)
     }
 
@@ -596,16 +576,13 @@ impl<'a> M<'a> {
     /// Convert ST(0), write it, then commit: a faulting write leaves the x87
     /// state untouched.
     fn store_st(&mut self, site: Site, a: u32, pop: bool) -> Fault {
-        let (code, value, word) = self.x87(|x| {
-            let (code, store) = fp::st_f32(x, 0);
-            (code, store.value, store.status)
-        });
+        let (code, store) = fp::st_f32(&self.c.x87, 0);
         match code {
             status::OK => {
-                self.w32(a, value)?;
-                self.x87(|x| fp::store_commit(x, word, pop));
+                self.w32(a, store.value)?;
+                fp::store_commit(&mut self.c.x87, store.status, pop);
             }
-            status::SUPPRESS => self.x87(|x| fp::store_commit(x, word, false)),
+            status::SUPPRESS => fp::store_commit(&mut self.c.x87, store.status, false),
             _ => {}
         }
         mark(self.c, site, Some(a), code)

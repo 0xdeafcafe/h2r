@@ -32,27 +32,6 @@ pub(super) fn cvtsi2ss(c: &mut CpuAbi, pc: u32, r: usize, source: u32) -> Fault 
 
 // ---- x87 ----
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
-}
-
 /// Instruction address and low eleven opcode bits for the x87 environment.
 type Site = (u32, u16);
 
@@ -73,7 +52,7 @@ fn mark(c: &mut CpuAbi, (pc, opcode): Site, operand: Option<u32>) {
 }
 
 fn register(c: &mut CpuAbi, site: Site, op: impl FnOnce(&mut fp::X87Abi) -> u32) -> Fault {
-    check(site.0, x87(c, op))?;
+    check(site.0, op(&mut c.x87))?;
     mark(c, site, None);
     Ok(())
 }
@@ -90,7 +69,7 @@ fn read(
         return Err(Trap::Pending(site.0));
     }
     let bits = g.u32(addr)?;
-    check(site.0, x87(c, |x| op(x, bits)))?;
+    check(site.0, op(&mut c.x87, bits))?;
     mark(c, site, Some(addr));
     Ok(())
 }
@@ -176,7 +155,7 @@ pub(super) fn fdrop(c: &mut CpuAbi, site: Site) -> Fault {
 }
 
 pub(super) fn fcompi(c: &mut CpuAbi, site: Site) -> Fault {
-    let bits = x87(c, |x| fp::cmp(x, 0, src_kind::ST, 1, 1, true));
+    let bits = fp::cmp(&mut c.x87, 0, src_kind::ST, 1, 1, true);
     check(site.0, bits)?;
     // A suppressed comparison preserves the three comparison flags.
     const COMPARED: u32 = 0x45; // ZF, PF, CF
@@ -193,13 +172,13 @@ pub(super) fn fcompi(c: &mut CpuAbi, site: Site) -> Fault {
 
 /// A failed store changes neither the x87 environment nor the stack.
 fn store(c: &mut CpuAbi, g: &mut Guest, site: Site, addr: u32, pop: bool) -> Fault {
-    let (code, out) = x87(c, |x| fp::st_f32(x, 0));
+    let (code, out) = fp::st_f32(&c.x87, 0);
     check(site.0, code)?;
     let write = code & status::MASK != status::SUPPRESS;
     if write {
         g.set_u32(addr, out.value)?;
     }
-    x87(c, |x| fp::store_commit(x, out.status, pop && write));
+    fp::store_commit(&mut c.x87, out.status, pop && write);
     mark(c, site, Some(addr));
     Ok(())
 }

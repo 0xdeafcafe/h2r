@@ -82,40 +82,15 @@ fn last_x87(c: &mut CpuAbi, pc: u32, opcode: u16, data: u32) {
 /// `fld dword [from]; fistp dword [to]`.
 fn round(c: &mut CpuAbi, m: &mut Guest, from: u32, to: u32) -> Result<(), GuestFault> {
     let bits = m.u32(from)?;
-    with_x87(c, |x| {
-        fp::ld_f32(x, bits);
-    });
+    fp::ld_f32(&mut c.x87, bits);
     last_x87(c, 0x0018_a69b, 0x144, from);
-    let (code, store) = with_x87(c, |x| fp::st_i32(x, 0));
+    let (code, store) = fp::st_i32(&c.x87, 0);
     if code == fp::status::OK {
         m.set_u32(to, store.value as u32)?;
     }
-    with_x87(c, |x| {
-        fp::store_commit(x, store.status, code == fp::status::OK);
-    });
+    fp::store_commit(&mut c.x87, store.status, code == fp::status::OK);
     last_x87(c, 0x0018_a69f, 0x35c, to);
     Ok(())
-}
-
-/// Run `body` on the x87 state as the helpers hold it.
-fn with_x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
 }
 
 pub(super) fn music_start_resume(c: &mut CpuAbi, m: &mut Guest, _: u32) -> Result<TransferAbi, GuestFault> {

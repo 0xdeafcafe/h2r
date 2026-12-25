@@ -103,11 +103,11 @@ fn run_phase(t: &Shared, g: FakeGuest) -> entry::testing::Run {
 /// The addresses in the first column of the doc's "Entries" table.
 fn doc_entries() -> Vec<u32> {
     let doc = include_str!("../../../../../../docs/engine/sim-sound/sound-instances.md");
-    let start = doc.find("\n## Entries").expect("the Entries section");
-    let section = &doc[start..];
-    let end = section.find("\nTag readers").expect("the end of the table");
+    let section = doc.split_once("\n## Entries\n").expect("the Entries section").1;
+    let rows = section.lines().skip_while(|line| !line.starts_with("| Entry |"))
+        .take_while(|line| line.starts_with('|'));
     let mut out = Vec::new();
-    for row in section[..end].lines().filter(|l| l.starts_with("| `0x")) {
+    for row in rows.filter(|line| line.starts_with("| `0x")) {
         let first = row.split('|').nth(1).unwrap();
         for word in first.split('`').filter(|w| w.starts_with("0x")) {
             // An address, then maybe its argument list: `0x1264c0(flags)`.

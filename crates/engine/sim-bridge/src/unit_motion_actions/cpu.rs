@@ -189,27 +189,6 @@ pub(super) fn ss(c: &mut CpuAbi, pc: u32, op: Scalar, r: usize, source: u32) -> 
 
 // ---- x87 ----
 
-/// Run `body` on the x87 state as the helpers hold it.
-fn x87<T>(c: &mut CpuAbi, body: impl FnOnce(&mut fp::X87Abi) -> T) -> T {
-    let r = &mut c.x87;
-    let mut x = fp::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    };
-    let result = body(&mut x);
-    (r.st, r.control, r.status, r.tag, r.opcode) = (x.st, x.control, x.status, x.tag, x.opcode);
-    (r.instruction_pointer, r.data_pointer) = (x.instruction_pointer, x.data_pointer);
-    (r.instruction_selector, r.data_selector) = (x.instruction_selector, x.data_selector);
-    result
-}
-
 /// Retail instruction address and the low eleven opcode bits (FOP).
 type Site = (u32, u16);
 
@@ -250,7 +229,7 @@ fn mark(c: &mut CpuAbi, (pc, opcode): Site, at: Option<u32>, code: u32) -> Fault
 pub(super) fn fld(c: &mut CpuAbi, site: Site, m: &Guest, base: u32, off: u32) -> Fault {
     let at = base.wrapping_add(off);
     let bits = operand(c, m, site, at)?;
-    let code = x87(c, |x| fp::ld_f32(x, bits));
+    let code = fp::ld_f32(&mut c.x87, bits);
     mark(c, site, Some(at), code)
 }
 
@@ -258,7 +237,7 @@ pub(super) fn fld(c: &mut CpuAbi, site: Site, m: &Guest, base: u32, off: u32) ->
 pub(super) fn fild(c: &mut CpuAbi, site: Site, m: &Guest, base: u32, off: u32) -> Fault {
     let at = base.wrapping_add(off);
     let value = operand(c, m, site, at)? as i32;
-    let code = x87(c, |x| fp::ld_int(x, i64::from(value)));
+    let code = fp::ld_int(&mut c.x87, i64::from(value));
     mark(c, site, Some(at), code)
 }
 
@@ -271,7 +250,7 @@ fn arith(
     kind: u32,
     source: u32,
 ) -> Fault {
-    let code = x87(c, |x| fp::arith(x, op, to, kind, u64::from(source)));
+    let code = fp::arith(&mut c.x87, op, to, kind, u64::from(source));
     mark(c, site, at, code)
 }
 
@@ -291,7 +270,7 @@ pub(super) fn fmul_m(c: &mut CpuAbi, site: Site, m: &Guest, base: u32, off: u32)
 
 /// `fcomip st, st(1)`.
 pub(super) fn fcomip(c: &mut CpuAbi, site: Site) -> Fault {
-    let bits = x87(c, |x| fp::cmp(x, 0, src_kind::ST, 1, 1, true));
+    let bits = fp::cmp(&mut c.x87, 0, src_kind::ST, 1, 1, true);
     mark(c, site, None, bits)?;
     let flags = if bits & status::MASK == status::SUPPRESS {
         c.eflags & (ZF | PF | CF)
@@ -305,21 +284,19 @@ pub(super) fn fcomip(c: &mut CpuAbi, site: Site) -> Fault {
 /// Convert ST(0), write it, then commit and maybe pop: a faulting write leaves the
 /// x87 state untouched.
 fn store(c: &mut CpuAbi, site: Site, m: &mut Guest, at: u32, integer: bool, pop: bool) -> Fault {
-    let (code, value, word) = x87(c, |x| {
-        if integer {
-            let (code, store) = fp::st_i32(x, 0);
-            (code, store.value as u32, store.status)
-        } else {
-            let (code, store) = fp::st_f32(x, 0);
-            (code, store.value, store.status)
-        }
-    });
+    let (code, value, word) = if integer {
+        let (code, store) = fp::st_i32(&c.x87, 0);
+        (code, store.value as u32, store.status)
+    } else {
+        let (code, store) = fp::st_f32(&c.x87, 0);
+        (code, store.value, store.status)
+    };
     match code {
         status::OK => {
             m.set_u32(at, value)?;
-            x87(c, |x| fp::store_commit(x, word, pop));
+            fp::store_commit(&mut c.x87, word, pop);
         }
-        status::SUPPRESS => x87(c, |x| fp::store_commit(x, word, false)),
+        status::SUPPRESS => fp::store_commit(&mut c.x87, word, false),
         _ => {}
     }
     mark(c, site, Some(at), code)
@@ -332,7 +309,7 @@ pub(super) fn fstp(c: &mut CpuAbi, site: Site, m: &mut Guest, base: u32, off: u3
 
 /// `fld st(i)`.
 pub(super) fn fld_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
-    let code = x87(c, |x| fp::ld_st(x, i));
+    let code = fp::ld_st(&mut c.x87, i);
     mark(c, site, None, code)
 }
 
@@ -366,24 +343,24 @@ pub(super) fn faddp(c: &mut CpuAbi, site: Site) -> Fault {
 }
 
 pub(super) fn fsqrt(c: &mut CpuAbi, site: Site) -> Fault {
-    let code = x87(c, |x| fp::unary(x, unary_op::SQRT));
+    let code = fp::unary(&mut c.x87, unary_op::SQRT);
     mark(c, site, None, code)
 }
 
 pub(super) fn fabs(c: &mut CpuAbi, site: Site) -> Fault {
-    let code = x87(c, |x| fp::unary(x, unary_op::ABS));
+    let code = fp::unary(&mut c.x87, unary_op::ABS);
     mark(c, site, None, code)
 }
 
 /// `fxch st(1)`.
 pub(super) fn fxch(c: &mut CpuAbi, site: Site) -> Fault {
-    let code = x87(c, |x| fp::xch(x, 1));
+    let code = fp::xch(&mut c.x87, 1);
     mark(c, site, None, code)
 }
 
 /// `fstp st(i)`.
 pub(super) fn fstp_st(c: &mut CpuAbi, site: Site, i: u32) -> Fault {
-    let code = x87(c, |x| fp::st_st(x, i, true));
+    let code = fp::st_st(&mut c.x87, i, true);
     mark(c, site, None, code)
 }
 

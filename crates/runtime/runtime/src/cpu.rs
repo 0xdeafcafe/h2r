@@ -9,36 +9,8 @@
 /// (`emit::compile::ram_size_flag`), so a module built for another RAM is rebuilt.
 pub const ABI_VERSION: u32 = 4;
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct X87Abi {
-    /// Little-endian 64-bit significand followed by sign/exponent.
-    pub st: [[u8; 10]; 8],
-    pub control: u16,
-    pub status: u16,
-    pub tag: u16,
-    pub opcode: u16,
-    pub instruction_pointer: u32,
-    pub data_pointer: u32,
-    pub instruction_selector: u16,
-    pub data_selector: u16,
-}
-
-impl Default for X87Abi {
-    fn default() -> Self {
-        Self {
-            st: [[0; 10]; 8],
-            control: 0x037f,
-            status: 0,
-            tag: 0xffff,
-            opcode: 0,
-            instruction_pointer: 0,
-            data_pointer: 0,
-            instruction_selector: 0,
-            data_selector: 0,
-        }
-    }
-}
+/// The runtime and arithmetic helpers operate on the same register file.
+pub use x87::abi::X87Abi;
 
 /// ABI v1: 288 bytes, alignment 4, with no implicit padding or host pointers.
 #[repr(C)]

@@ -100,20 +100,6 @@ pub fn tally() -> Vec<(u32, u32, u64)> {
     parts().tally()
 }
 
-fn to_x87(r: &runtime::cpu::X87Abi) -> x87::abi::X87Abi {
-    x87::abi::X87Abi {
-        st: r.st,
-        control: r.control,
-        status: r.status,
-        tag: r.tag,
-        opcode: r.opcode,
-        instruction_pointer: r.instruction_pointer,
-        data_pointer: r.data_pointer,
-        instruction_selector: r.instruction_selector,
-        data_selector: r.data_selector,
-    }
-}
-
 /// The registers, tag, status and control of `x` over `cpu`'s
 /// last-instruction pointers, which the helpers leave to generated code.
 fn set_x87(cpu: &mut CpuAbi, x: &x87::abi::X87Abi) {
@@ -240,7 +226,7 @@ fn decode(g: &Guest, cpu: &CpuAbi) -> Result<(Part, Option<Inputs>), GuestFault>
                 lo: g.u32(record.wrapping_add(0x28))?,
                 hi: g.u32(record.wrapping_add(0x2c))?,
                 scale: g.u32(random::SCALE)?,
-                fpu: to_x87(&cpu.x87),
+                fpu: cpu.x87,
             })
         }
         PartClass::Decal => {
@@ -265,7 +251,7 @@ fn decode(g: &Guest, cpu: &CpuAbi) -> Result<(Part, Option<Inputs>), GuestFault>
                 scale: g.u32(random::SCALE)?,
                 limit: g.u32(decal::LIMIT)?,
                 radius: g.u32(decal::RADIUS)?,
-                fpu: to_x87(&cpu.x87),
+                fpu: cpu.x87,
             })
         }
         PartClass::Light => {

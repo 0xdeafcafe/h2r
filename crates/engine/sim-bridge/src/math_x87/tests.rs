@@ -3,7 +3,7 @@ use runtime::guest::Permissions;
 use runtime::{CpuAbi, Event, ExecCtx, Guest, Runner, Runtime, runner::HARNESS_EXIT};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
-use x87::abi::{self, X87Abi};
+use x87::abi;
 
 /// The scratch operands and stack.
 const WORLD: (u32, u32) = (0x60_0000, 0x61_0000);
@@ -42,24 +42,6 @@ impl Random {
             _ => (((self.next() % 4001) as f32 - 2000.0) / 512.0).to_bits(),
         }
     }
-}
-
-fn x87_of(x: &runtime::cpu::X87Abi) -> X87Abi {
-    X87Abi {
-        st: x.st,
-        control: x.control,
-        status: x.status,
-        tag: x.tag,
-        opcode: x.opcode,
-        instruction_pointer: x.instruction_pointer,
-        data_pointer: x.data_pointer,
-        instruction_selector: x.instruction_selector,
-        data_selector: x.data_selector,
-    }
-}
-
-fn set_x87(cpu: &mut CpuAbi, s: &X87Abi) {
-    (cpu.x87.st, cpu.x87.control, cpu.x87.status, cpu.x87.tag) = (s.st, s.control, s.status, s.tag);
 }
 
 /// The registers and memory of one case. Operand pointers come from a small
@@ -109,17 +91,15 @@ fn case(entry: u32, seed: u32) -> (CpuAbi, Vec<u32>) {
     };
     // Rounding and precision, rarely an unmasked invalid operation, over a
     // stack that is sometimes nearly full.
-    let mut x = x87_of(&cpu.x87);
-    x.control = [0x027f, 0x037f, 0x0c7f, 0x007f][r.next() as usize % 4];
+    cpu.x87.control = [0x027f, 0x037f, 0x0c7f, 0x007f][r.next() as usize % 4];
     if seed % 32 == 5 {
-        x.control &= !1;
+        cpu.x87.control &= !1;
     }
     if seed % 8 == 3 {
         for _ in 0..r.next() % 8 {
-            abi::ld_f32(&mut x, r.real());
+            abi::ld_f32(&mut cpu.x87, r.real());
         }
     }
-    set_x87(&mut cpu, &x);
 
     let mut args = [out, r.real(), r.real()];
     match entry {
@@ -176,10 +156,8 @@ fn clobber(target: u32, cpu: &mut CpuAbi) {
         }
         // The CRT's truncation pops `st(0)` into `eax`.
         0x32_2b0c => {
-            let mut x = x87_of(&cpu.x87);
-            let top = x.st[((x.status >> 11) & 7) as usize];
-            abi::st_st(&mut x, 0, true);
-            set_x87(cpu, &x);
+            let top = cpu.x87.st[((cpu.x87.status >> 11) & 7) as usize];
+            abi::st_st(&mut cpu.x87, 0, true);
             cpu.eax = [0, 0xff, u32::from(top[7]), u32::from(top[6])][usize::from(top[5] % 4)];
         }
         // `acos` answers in `st(0)`.
@@ -364,9 +342,7 @@ fn the_uncalled_normal_angle_continuation_matches_retail() {
         // Above the scratch slot `push ecx` made lies the return address.
         let top = ((SP - WORLD.0) / 4) as usize;
         words[top + 1] = HARNESS_EXIT;
-        let mut x = x87_of(&cpu.x87);
-        abi::ld_f32(&mut x, Random(seed + 1).real());
-        set_x87(&mut cpu, &x);
+        abi::ld_f32(&mut cpu.x87, Random(seed + 1).real());
 
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         assert!(ram.load(WORLD.0, &bytes));
