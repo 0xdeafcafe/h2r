@@ -4,8 +4,13 @@
 
 ### 3.1 Keep the engine, emulate the communicator
 
-The title's XHV engine (section 1.1) and the XDK voice codec it calls run
-from the game image, with four complex transforms implemented in Rust.
+The title's XHV engine (section 1.1) uses the XDK voice codec from the game
+image, with four complex transforms implemented in Rust.
+In pruned images, `crates/apps/boot/src/voice_dispatch_methods.rs` handles remote talker
+registration, packet submission and talking queries. It calls the selected
+processing mode through the guest vtable. Device changes, local talker
+removal and mode shutdown also keep their original call boundaries.
+
 The host emulates the communicator, a USB headset that XPP exposes as two
 media objects (XMOs). [playstation-audio.md](../audio/playstation-audio.md)
 covers the same ground from the audio side. XPP calls the native

@@ -1943,6 +1943,11 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::ai_spatial_methods::FEATURE, 53, 28387),
         (crate::ai_script_runtime::FEATURE, 7, 1788),
         (crate::multiplayer_math::FEATURE, 14, 5510),
+        (crate::simulation_view_methods::FEATURE, 10, 890),
+        (crate::ui_destructors::FEATURE, 46, 1593),
+        (crate::voice_dispatch_methods::FEATURE, 13, 581),
+        (crate::physics_environment_methods::FEATURE, 10, 737),
+        (crate::pause_screen_methods::FEATURE, 13, 756),
     ];
     assert_eq!(expected.len(), crate::CALLBACK_FAMILIES.len());
     for (feature, count, bytes) in expected {

@@ -239,6 +239,11 @@ callback_families!(
     ai_spatial_methods,
     ai_script_runtime,
     multiplayer_math => sim_bridge::multiplayer_math,
+    simulation_view_methods,
+    ui_destructors,
+    voice_dispatch_methods,
+    physics_environment_methods,
+    pause_screen_methods,
 );
 
 mod constant_getters;
