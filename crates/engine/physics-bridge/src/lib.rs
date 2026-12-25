@@ -5,8 +5,10 @@ mod convex;
 mod havok_broadphase;
 mod havok_hinge;
 mod havok_io;
+mod havok_limited_hinge;
 mod havok_math;
 mod havok_memory;
+mod havok_prismatic;
 mod havok_stiff_spring;
 mod islands;
 mod joint_frames;
@@ -150,5 +152,19 @@ pub static FAMILIES: &[Family] = &[
         sites: &havok_broadphase::SITES,
         callees: &[],
         references: &[],
+    },
+    Family {
+        feature: "host:havok_prismatic",
+        name: "Havok prismatic joints",
+        sites: &havok_prismatic::SITES,
+        callees: &havok_prismatic::CALLEES,
+        references: &havok_prismatic::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_limited_hinge",
+        name: "Havok limited hinge joints",
+        sites: &havok_limited_hinge::SITES,
+        callees: &havok_limited_hinge::CALLEES,
+        references: &havok_limited_hinge::REFERENCES,
     },
 ];

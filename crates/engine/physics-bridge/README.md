@@ -23,6 +23,8 @@ and the state it advances live in [sim-havok](../sim-havok/).
 | `havok_stiff_spring` | Stiff spring parameters and Jacobian rows |
 | `havok_hinge` | Hinge frames, validation and Jacobian rows |
 | `havok_broadphase` | Typed handler setup and embedded null listener lifetime |
+| `havok_prismatic` | Sliding joint frames, limits and Jacobian rows |
+| `havok_limited_hinge` | Hinge angle limits, friction and Jacobian rows |
 
 Each module declares the entries it owns, their return addresses and its
 external targets. [Boot](../../apps/boot/) selects them by profile.
