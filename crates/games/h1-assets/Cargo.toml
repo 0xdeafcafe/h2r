@@ -9,7 +9,7 @@ license.workspace = true
 h1-map = { path = "../h1-map" }
 h1-store = { path = "../h1-store" }
 assets.workspace = true
-gfx = { path = "../../platform/gfx" }
+gfx = { path = "../../platform/gfx", default-features = false }
 tags.workspace = true
 tag-repo-build.workspace = true
 tag-writers.workspace = true

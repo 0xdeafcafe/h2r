@@ -8,7 +8,6 @@ license.workspace = true
 [dependencies]
 # The additive decal layer the native renderer reads (src/effects.rs decal_layer).
 frame-scene = { path = "../../engine/frame-scene" }
-h3-render = { path = "../h3-render" }
 h3-map = { path = "../h3-map" }
 h3-tags.workspace = true
 # The Halo 2 structure writer, collision walk checks and point queries the
@@ -46,6 +45,8 @@ collision-build = { path = "../../tools/collision-build" }
 weapon-glyph.workspace = true
 
 [dev-dependencies]
+# The lighting and offline render tests compare converted data with the renderer.
+h3-render = { path = "../h3-render" }
 # Check lowered campaign expressions against the H2 compiler on invented tables.
 hs = { workspace = true, features = ["fixture"] }
 # Validate the campaign startup against the player’s Xbox executable in the disc test.

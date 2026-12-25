@@ -20,7 +20,7 @@ dev-texture = { path = "../../formats/dev-texture" }
 # The block-out definitions, their shells and hulls.
 forge-shapes = { path = "../../formats/forge-shapes" }
 # The lightmap page's Xbox swizzle.
-gfx = { path = "../../platform/gfx" }
+gfx = { path = "../../platform/gfx", default-features = false }
 h1-assets = { path = "../../games/h1-assets" }
 h1-convert = { path = "../../games/h1-convert" }
 h1-map = { path = "../../games/h1-map" }

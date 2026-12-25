@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = ["native-preview"]
 # The Studio viewport and its material/model preview.
-native-preview = ["dep:native-render", "dep:frame-scene", "dep:shaders", "dep:scene-extract", "dep:xbe", "dep:level-light", "level-light/gpu"]
+native-preview = ["dep:native-render", "dep:frame-scene", "dep:shaders", "dep:scene-extract", "dep:xbe", "dep:level-light", "level-light/gpu", "dep:wgpu", "gfx/gpu"]
 
 [dependencies]
 timeline = { path = "../../runtime/timeline" }
@@ -27,7 +27,7 @@ serde.workspace = true
 serde_json.workspace = true
 # Test-map recipes (recipe.rs, recipes/*.toml).
 toml = { workspace = true }
-wgpu = "30"
+wgpu = { version = "30", optional = true }
 bytemuck = { version = "1", features = ["derive"] }
 xbe = { workspace = true, optional = true }
 xiso.workspace = true
@@ -42,9 +42,8 @@ level-light = { path = "../../engine/level-light", default-features = false, opt
 # The screen fog pass's ported setup over the view's words
 # (scene_extract::fog_screen, render.rs).
 scene-extract = { path = "../../engine/scene-extract", optional = true }
-# The native world's upload ring (native_view.rs) and the tests' wgpu
-# instance, with the backends per host (gfx::GpuHost).
-gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"] }
+# Decode pass state on the CPU. Only the viewport needs the GPU backend.
+gfx = { path = "../../platform/gfx", default-features = false }
 # The layered test map's invented pixel and vertex shaders (fixture.rs).
 shaders = { path = "../../formats/shaders", optional = true }
 # The textured level fixture's compiled room and its MOPP (fixture.rs).

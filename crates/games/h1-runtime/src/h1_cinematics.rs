@@ -1,5 +1,6 @@
 //! Halo 1 cinematic controls on Halo 2's render path.
 use engine::hs_pool;
+#[cfg(feature = "gpu")]
 use game_render::cinematic_pass::{self, ReflectionTint};
 use guest_layout::{datum::{DatumArray, layout}, memory::{GuestMemory, MemFault}, points};
 use h1_contract::cinematics::{Field, MARKER};
@@ -253,8 +254,10 @@ impl Frame {
 
 /// The Halo 1 script's reflection tint and the converted shaders it applies to,
 /// as `game-render`'s `cinematic_pass` reads them.
+#[cfg(feature = "gpu")]
 struct Reflection;
 
+#[cfg(feature = "gpu")]
 impl ReflectionTint for Reflection {
     fn tint(&self, m: &dyn GuestMemory) -> Option<[f32; 4]> {
         reflection_tint(m)
@@ -302,8 +305,13 @@ pub fn hooks(b: &mut hooks::Builder) {
         })
         .after_feature("campaign-squad-pools")
         .context_only();
-    cinematic_pass::install_reflection(&Reflection);
     #[cfg(feature = "gpu")]
+    register_render_pass();
+}
+
+#[cfg(feature = "gpu")]
+fn register_render_pass() {
+    cinematic_pass::install_reflection(&Reflection);
     render_bridge::late_seam::before_screen_effects(
         FEATURE,
         std::sync::Arc::new(|m: &mut dyn GuestMemory| {

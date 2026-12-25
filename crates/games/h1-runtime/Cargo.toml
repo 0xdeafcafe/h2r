@@ -19,7 +19,7 @@ h1-tags.workspace = true
 # build without it, so `-p h1-runtime` alone asks for it too.
 game-core = { path = "../../extensions/game-core", default-features = false, features = ["rules"] }
 # The cinematic seam the screen effect and the reflection tint plug into (h1_cinematics -> game_render::cinematic_pass).
-game-render = { path = "../../extensions/game-render", default-features = false }
+game-render = { path = "../../extensions/game-render", default-features = false, optional = true }
 bots = { path = "../../live/bots" }
 coop = { path = "../../live/coop" }
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
@@ -49,8 +49,8 @@ native-render = { path = "../../engine/native-render", optional = true }
 # runs. `web-runtime` and `boot` take this crate with default-features = false and
 # pass their own.
 default = ["gpu"]
-desktop-runtime = ["game-core/desktop-runtime", "game-render/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "game-render/gpu", "desktop-runtime", "dep:native-render"]
+desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "dep:game-render", "game-render/gpu", "desktop-runtime", "dep:native-render"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true

@@ -230,30 +230,25 @@ pub fn template_emits(template: &str) -> bool {
     lower.rsplit('\\').next() == Some("illum")
 }
 
-/// A blend state (`gfx::pass_state`, the pass's own
-/// `ALPHABLENDENABLE`, `SRCBLEND` and `DESTBLEND` as the native renderer
-/// reads them) as the viewport's [`Blend`]; `None` for factors it does not
-/// draw. The pairs are the Live site's (`cli::live_models::blend_of_pass`).
-pub fn blend_of_state(state: &wgpu::BlendState) -> Option<Blend> {
-    use wgpu::BlendFactor as F;
-    let c = state.color;
-    if c.operation != wgpu::BlendOperation::Add {
+/// Classify the Xbox pass before the optional viewport translates it to wgpu.
+/// The renderer treats signed addition as ordinary addition.
+pub fn blend_of_state(state: &gfx::state::RenderState) -> Option<Blend> {
+    use gfx::state::{BlendFactor as F, BlendOp};
+
+    if !state.blend_enable || !matches!(state.blend_op, BlendOp::Add | BlendOp::AddSigned) {
         return None;
     }
-    match (c.src_factor, c.dst_factor) {
-        (F::Dst, F::Src) | (F::Src, F::Dst) => Some(Blend::Double),
-        (F::Dst, F::Zero) | (F::Zero, F::Src) => Some(Blend::Multiply),
+    match (state.src_blend, state.dst_blend) {
+        (F::DestColor, F::SrcColor) | (F::SrcColor, F::DestColor) => Some(Blend::Double),
+        (F::DestColor, F::Zero) | (F::Zero, F::SrcColor) => Some(Blend::Multiply),
         (F::One | F::SrcAlpha, F::One) => Some(Blend::Additive),
-        (F::SrcAlpha, F::OneMinusSrcAlpha) => Some(Blend::Alpha),
+        (F::SrcAlpha, F::InvSrcAlpha) => Some(Blend::Alpha),
         _ => None,
     }
 }
 
-/// How a resolved material composites: the first pass of its first level
-/// of detail that blends in a way [`blend_of_state`] knows, read through
-/// the renderer's shared render-state decoder
-/// (`gfx::pass_state::decode`, each pass's first
-/// implementation). `None` when no pass says.
+/// Use the first recognised blend from the first implementation of each
+/// pass at the highest level of detail.
 pub fn material_blend(material: &tags_material::Material) -> Option<Blend> {
     material
         .layers
@@ -265,11 +260,7 @@ pub fn material_blend(material: &tags_material::Material) -> Option<Blend> {
             let words = imp.render_states.iter().map(|s| (s.state, s.value));
             gfx::pass_state::decode(words, gfx::pass_state::Source::Implementation).ok()
         })
-        .find_map(|state| {
-            gfx::translate::blend_state(&state.render)
-                .as_ref()
-                .and_then(blend_of_state)
-        })
+        .find_map(|state| blend_of_state(&state.render))
 }
 
 /// Whether a bitmap is an engine one (the `rasterizer` and
@@ -2738,35 +2729,118 @@ mod tests {
         }
     }
 
-    /// The native renderer's blend factors read as the viewport's blends;
-    /// factors it does not draw are none.
     #[test]
     fn blend_states_map_to_blends() {
-        use wgpu::{BlendComponent, BlendFactor as F, BlendOperation, BlendState};
-        let state = |src, dst| BlendState {
-            color: BlendComponent {
-                src_factor: src,
-                dst_factor: dst,
-                operation: BlendOperation::Add,
-            },
-            alpha: BlendComponent::REPLACE,
+        use gfx::state::{BlendFactor as F, BlendOp, RenderState};
+        let state = |src, dst| RenderState {
+            blend_enable: true,
+            src_blend: src,
+            dst_blend: dst,
+            blend_op: BlendOp::Add,
+            ..Default::default()
         };
-        assert_eq!(blend_of_state(&state(F::One, F::One)), Some(Blend::Additive));
-        assert_eq!(blend_of_state(&state(F::SrcAlpha, F::One)), Some(Blend::Additive));
         assert_eq!(
-            blend_of_state(&state(F::SrcAlpha, F::OneMinusSrcAlpha)),
+            blend_of_state(&state(F::One, F::One)),
+            Some(Blend::Additive)
+        );
+        assert_eq!(
+            blend_of_state(&state(F::SrcAlpha, F::One)),
+            Some(Blend::Additive)
+        );
+        assert_eq!(
+            blend_of_state(&state(F::SrcAlpha, F::InvSrcAlpha)),
             Some(Blend::Alpha)
         );
-        assert_eq!(blend_of_state(&state(F::Dst, F::Zero)), Some(Blend::Multiply));
-        assert_eq!(blend_of_state(&state(F::Zero, F::Src)), Some(Blend::Multiply));
-        assert_eq!(blend_of_state(&state(F::Dst, F::Src)), Some(Blend::Double));
+        assert_eq!(
+            blend_of_state(&state(F::DestColor, F::Zero)),
+            Some(Blend::Multiply)
+        );
+        assert_eq!(
+            blend_of_state(&state(F::Zero, F::SrcColor)),
+            Some(Blend::Multiply)
+        );
+        assert_eq!(
+            blend_of_state(&state(F::DestColor, F::SrcColor)),
+            Some(Blend::Double)
+        );
         assert_eq!(blend_of_state(&state(F::One, F::Zero)), None);
         let mut sub = state(F::One, F::One);
-        sub.color.operation = BlendOperation::ReverseSubtract;
+        sub.blend_op = BlendOp::AddSigned;
+        assert_eq!(blend_of_state(&sub), Some(Blend::Additive));
+        sub.blend_enable = false;
+        assert_eq!(blend_of_state(&sub), None);
+        sub.blend_enable = true;
+        sub.blend_op = BlendOp::ReverseSubtract;
         assert_eq!(blend_of_state(&sub), None);
         assert!(Blend::Additive.see_through() && !Blend::Mask.see_through());
         assert_eq!(Blend::ALL.len(), 7);
         assert!(Blend::ALL.windows(2).all(|w| w[0] < w[1]), "draw order");
+    }
+
+    #[cfg(feature = "native-preview")]
+    #[test]
+    fn cpu_blends_match_the_viewport_translation() {
+        use gfx::state::{BlendFactor::*, BlendOp::*, RenderState};
+
+        fn preview_blend(state: &wgpu::BlendState) -> Option<Blend> {
+            use wgpu::BlendFactor as F;
+            let c = state.color;
+            if c.operation != wgpu::BlendOperation::Add {
+                return None;
+            }
+            match (c.src_factor, c.dst_factor) {
+                (F::Dst, F::Src) | (F::Src, F::Dst) => Some(Blend::Double),
+                (F::Dst, F::Zero) | (F::Zero, F::Src) => Some(Blend::Multiply),
+                (F::One | F::SrcAlpha, F::One) => Some(Blend::Additive),
+                (F::SrcAlpha, F::OneMinusSrcAlpha) => Some(Blend::Alpha),
+                _ => None,
+            }
+        }
+
+        let factors = [
+            Zero,
+            One,
+            SrcColor,
+            InvSrcColor,
+            SrcAlpha,
+            InvSrcAlpha,
+            DestAlpha,
+            InvDestAlpha,
+            DestColor,
+            InvDestColor,
+            SrcAlphaSat,
+            ConstantColor,
+            InvConstantColor,
+            ConstantAlpha,
+            InvConstantAlpha,
+        ];
+        for blend_op in [
+            Add,
+            AddSigned,
+            Subtract,
+            ReverseSubtract,
+            ReverseSubtractSigned,
+            Min,
+            Max,
+        ] {
+            for src_blend in factors {
+                for dst_blend in factors {
+                    let state = RenderState {
+                        blend_enable: true,
+                        blend_op,
+                        src_blend,
+                        dst_blend,
+                        ..Default::default()
+                    };
+                    let gpu = gfx::translate::blend_state(&state);
+                    assert_eq!(
+                        blend_of_state(&state),
+                        gpu.as_ref().and_then(preview_blend),
+                        "{blend_op:?} {src_blend:?} {dst_blend:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

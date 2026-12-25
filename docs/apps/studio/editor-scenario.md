@@ -960,9 +960,9 @@ scene reads.
   `overlay` decals and part kind 4 are drawn see-through after everything
   else and are neither framed nor picked; `alpha_test` templates are cut
   out. A see-through shader composites as its material's first blended
-  pass says (`scene::material_blend`: the pass's render states through
-  the native renderer's decoder, `native_render::pass_state::pass_state`,
-  read by `scene::blend_of_state`), else as its template's name says
+  pass says (`scene::material_blend` uses `gfx::pass_state::decode` and
+  `scene::blend_of_state` reads the Xbox blend factors directly), else
+  as its template's name says
   (`scene::template_blend`: the word `add` or `additive` adds, `mult` multiplies,
   `alpha` blends by the picture's alpha): **additive** (lights, light
   shafts, glows; without a picture it adds nothing), **alpha** (clouds,
