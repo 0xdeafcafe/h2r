@@ -18,6 +18,10 @@ and the state it advances live in [sim-havok](../sim-havok/).
 | `sphere_geometry` | Sphere contacts, closest points and penetration tests |
 | `world_setup` | World construction and removing proxies from the broad phase |
 | `havok_io` | Stream output, buffered writes, serializable objects and monitor records |
+| `havok_math` | Matrices, rotations and point transforms |
+| `havok_memory` | Allocator references, expandable stack areas and sized deletes |
+| `havok_stiff_spring` | Stiff spring parameters and Jacobian rows |
+| `havok_hinge` | Hinge frames, validation and Jacobian rows |
 
 Each module declares the entries it owns, their return addresses and its
 external targets. [Boot](../../apps/boot/) selects them by profile.

@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::DatumHandle;
+use guest_layout::ui::WidgetHeader;
 use input::gamepad::{AnalogButton, Buttons, Gamepad};
-use scene_extract::GuestRead;
 use xapi::tap::{InputTap, PACKET};
 
 use crate::ui_audit::{self, BUTTON, ITEM, LIST, TABS, Widget};
@@ -181,14 +181,6 @@ pub struct Under {
     pub rect: [f32; 4],
 }
 
-struct Mem<'a>(&'a dyn GuestMemory);
-
-impl GuestRead for Mem<'_> {
-    fn read_u32(&self, addr: u32) -> Option<u32> {
-        self.0.u32(addr).ok()
-    }
-}
-
 /// A frame position (0 to 1, top-left) on the 640x480 canvas, undoing the
 /// window's uniform fit.
 pub fn frame_to_canvas(pos: [f32; 2], output: (u32, u32)) -> [f32; 2] {
@@ -253,8 +245,8 @@ fn collect(m: &dyn GuestMemory, w: &Widget, parent: u32, out: &mut Vec<Cand>) {
 }
 
 fn rect_of(m: &dyn GuestMemory, widget: u32) -> Option<[f32; 4]> {
-    let h = scene_extract::ui::read_header(&Mem(m), widget, 0.0).ok()?;
-    Some(scene_extract::ui::widget_rect(&h))
+    let header = WidgetHeader::read(widget, |at| m.u32(at).ok())?;
+    Some(header.canvas_rect())
 }
 
 /// The widget of the menu that takes the pad, under `pos` (normalised to

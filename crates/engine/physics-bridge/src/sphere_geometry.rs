@@ -1,8 +1,9 @@
 //! The narrow-phase bodies of the sphere agents: `hkSphereCapsuleAgent`,
 //! `hkSphereTriangleAgent` and `hkSphereBoxAgent`, with their contact
 //! processing, closest points and penetration queries. The geometric
-//! callees (`0x308830`, `0x308910`, `0x308d90`, `0x2da660`) stay guest
-//! calls, as do the collector and contact manager virtuals.
+//! callees (`0x308830`, `0x308910`, `0x308d90`) and the collector and
+//! contact manager virtuals use guest calls. The inverse transform at
+//! `0x2da660` dispatches through the same ABI to the native math family.
 //!
 //! While the monitor stream is on (`[0x480154]` below `[0x480158]`) each
 //! body records the time on the way in and out. It stores the record's label,

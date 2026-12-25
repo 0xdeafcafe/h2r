@@ -83,8 +83,8 @@ assets = { path = "../../platform/assets" }
 native-render = { path = "../../engine/native-render", optional = true }
 # The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
 frame-scene = { path = "../../engine/frame-scene" }
-# Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).
-scene-extract = { path = "../../engine/scene-extract" }
+# Desktop HUD and GPU world readers.
+scene-extract = { path = "../../engine/scene-extract", optional = true }
 shaders = { path = "../../formats/shaders", optional = true }
 serde.workspace = true
 # Screens' presentation in YAML (ui_kit::data).
@@ -148,7 +148,7 @@ testing = []
 # Invented UI map templates for the package parity tests.
 ui-fixture = []
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime"]
+desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime", "dep:scene-extract"]
 gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "level-light/gpu"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The

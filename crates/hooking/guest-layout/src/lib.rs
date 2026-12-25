@@ -70,6 +70,7 @@ pub mod object;
 pub mod player;
 pub mod sound;
 pub mod tag;
+pub mod ui;
 pub mod unit;
 
 pub use field::{Datum, Field, FieldInfo, MAX_FIELD, Off, Span, View};

@@ -2,8 +2,13 @@
 mod collections;
 mod constraints;
 mod convex;
+mod havok_hinge;
 mod havok_io;
+mod havok_math;
+mod havok_memory;
+mod havok_stiff_spring;
 mod islands;
+mod joint_frames;
 mod listeners;
 mod shape_math;
 mod shapes;
@@ -109,5 +114,33 @@ pub static FAMILIES: &[Family] = &[
         sites: &havok_io::SITES,
         callees: &havok_io::CALLEES,
         references: &havok_io::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_math",
+        name: "Havok transform and rotation math",
+        sites: &havok_math::SITES,
+        callees: &havok_math::CALLEES,
+        references: &havok_math::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_memory",
+        name: "Havok allocator and stack areas",
+        sites: &havok_memory::SITES,
+        callees: &havok_memory::CALLEES,
+        references: &havok_memory::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_stiff_spring",
+        name: "Havok stiff spring joints",
+        sites: &havok_stiff_spring::SITES,
+        callees: &havok_stiff_spring::CALLEES,
+        references: &havok_stiff_spring::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_hinge",
+        name: "Havok hinge joints",
+        sites: &havok_hinge::SITES,
+        callees: &havok_hinge::CALLEES,
+        references: &havok_hinge::REFERENCES,
     },
 ];

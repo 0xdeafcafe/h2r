@@ -25,6 +25,7 @@
 pub use sim_core::crt_qsort;
 
 use crate::GuestRead;
+use guest_layout::ui::{WidgetHeader, canvas_rect};
 use frame_scene::{
     ClipRect, Combiner, Overlay, OverlayBlend, OverlayBlur, OverlayError, OverlayGlyph,
     OverlayMaterial, OverlayModelView, OverlayTexture, OverlayVertex, Program, Sampler,
@@ -32,7 +33,7 @@ use frame_scene::{
 
 /// The UI's canvas, guest pixels: its rectangles are a 640 by 480 frame
 /// about the centre (docs/formats/tags/ui.md, "Coordinates").
-pub const CANVAS: [u32; 2] = [640, 480];
+pub use guest_layout::ui::CANVAS;
 
 /// How a text block sits in its rectangle.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -550,16 +551,7 @@ pub mod draws {
     pub const BUTTON: u32 = 0x0025_3ea8;
 }
 
-/// The widget header (`0x0022e27b`, docs/formats/tags/ui.md).
-mod header {
-    pub const KIND: u32 = 0x04;
-    pub const RECT: u32 = 0x20;
-    pub const OFFSET: u32 = 0x58;
-    pub const ALPHA: u32 = 0x64;
-    /// The `i16` at `+0x6a`, the high half of the word at `+0x68`.
-    pub const BIAS_WORD: u32 = 0x68;
-    pub const DRAW_SLOT: u32 = 0x10;
-}
+const DRAW_SLOT: u32 = 0x10;
 
 /// Why [`read_widget`] does not list a widget: its draw is not read into
 /// a [`UiContent`] yet, or its header did not read.
@@ -619,47 +611,21 @@ pub fn read_widget_header(mem: &dyn GuestRead, widget: u32, depth: f32, content:
 /// The draw the vtable of the widget at `widget` names (its `+0x10`
 /// slot, [`draws`]).
 pub fn draw_of(mem: &dyn GuestRead, widget: u32) -> Option<u32> {
-    mem.read_u32(mem.read_u32(widget)?.checked_add(header::DRAW_SLOT)?)
+    mem.read_u32(mem.read_u32(widget)?.checked_add(DRAW_SLOT)?)
 }
 
 /// The header of the widget at `widget` (`depth` is the list entry's),
 /// with no content.
 pub fn read_header(mem: &dyn GuestRead, widget: u32, depth: f32) -> Result<UiWidget, Unread> {
-    let word = |offset: u32| {
-        widget
-            .checked_add(offset)
-            .and_then(|a| mem.read_u32(a))
-            .ok_or(Unread::Unreadable)
-    };
-    let halves = |w: u32| [w as u16 as i16, (w >> 16) as u16 as i16];
-    let [top, left] = halves(word(header::RECT)?);
-    let [bottom, right] = halves(word(header::RECT + 4)?);
-    Ok(UiWidget {
-        kind: word(header::KIND)?,
-        depth,
-        bias: halves(word(header::BIAS_WORD)?)[1],
-        rect: [top, left, bottom, right],
-        offset: [
-            f32::from_bits(word(header::OFFSET)?),
-            f32::from_bits(word(header::OFFSET + 4)?),
-        ],
-        alpha: f32::from_bits(word(header::ALPHA)?),
-        content: UiContent::None,
-    })
+    let WidgetHeader { kind, bias, rect, offset, alpha } =
+        WidgetHeader::read(widget, |at| mem.read_u32(at)).ok_or(Unread::Unreadable)?;
+    Ok(UiWidget { kind, depth, bias, rect, offset, alpha, content: UiContent::None })
 }
 
 /// A widget's rectangle in guest pixels, `[x0, y0, x1, y1]`, moved by its
 /// animated offset.
 pub fn widget_rect(w: &UiWidget) -> [f32; 4] {
-    let [top, left, bottom, right] = w.rect.map(f32::from);
-    let (cx, cy) = (CANVAS[0] as f32 / 2.0, CANVAS[1] as f32 / 2.0);
-    let [dx, dy] = w.offset;
-    [
-        left + cx + dx,
-        cy - top - dy,
-        right + cx + dx,
-        cy - bottom - dy,
-    ]
+    canvas_rect(w.rect, w.offset)
 }
 
 /// The pixels a rectangle touches, as a clip.

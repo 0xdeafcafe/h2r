@@ -32,6 +32,9 @@ still adds by hand), a getter per field generic over any `Mem`
 (`unit.player(m)?`), `get`/`set` with an `Off`, and `FIELDS`, which the
 crate's tests check for overlaps and bounds.
 
+The menu pointer and the scene reader share the guest widget header and
+canvas coordinates in `crates/hooking/guest-layout/src/ui.rs`.
+
 `layout!` is for runtime structures: objects, players, globals. A tag
 definition is not a view: the simulation reads tags through the typed
 store, whose structs are generated from the definition files
