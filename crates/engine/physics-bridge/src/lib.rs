@@ -2,6 +2,7 @@
 mod collections;
 mod constraints;
 mod convex;
+mod havok_broadphase;
 mod havok_hinge;
 mod havok_io;
 mod havok_math;
@@ -142,5 +143,12 @@ pub static FAMILIES: &[Family] = &[
         sites: &havok_hinge::SITES,
         callees: &havok_hinge::CALLEES,
         references: &havok_hinge::REFERENCES,
+    },
+    Family {
+        feature: "host:havok_broadphase",
+        name: "Havok broad-phase handler lifetime",
+        sites: &havok_broadphase::SITES,
+        callees: &[],
+        references: &[],
     },
 ];

@@ -52,6 +52,49 @@ pub fn compare(
     compare_cases(sites, callees, references, fixture, None);
 }
 
+/// Compare leaf callbacks at a fault on an unmapped address. Both executions
+/// get one writable region and the same registers and bytes.
+pub fn compare_leaf_faults(site: &Site, base: u32, bytes: &[u8], cases: &[CpuAbi]) {
+    use ir::interp::{Exit, FlatMemory};
+    use runtime::guest::{Access, FaultReason};
+
+    assert!(site.resumes.is_empty());
+    let mut code = image().original();
+    for (index, initial) in cases.iter().enumerate() {
+        let label = format!("{:#010x} fault case {index}", site.entry);
+        assert_eq!(initial.eip, site.entry, "{label}");
+        let mut ram = FlatMemory {
+            base,
+            bytes: bytes.to_vec(),
+        };
+        let mut oracle = lifted::cpu::to_interp(initial);
+        let oracle_fault = lifted::code::segment(&mut code, &mut oracle, &mut ram, 4096);
+        let Err(StepError::Exit(Exit::Memory { pc, fault })) = oracle_fault else {
+            panic!("{label}: expected an oracle memory fault, got {oracle_fault:?}");
+        };
+        let mut guest = Guest::new();
+        guest
+            .map_zeroed(base, bytes.len().try_into().unwrap(), Permissions::RW)
+            .unwrap();
+        guest.write_bytes(base, bytes, 1).unwrap();
+        let mut native = initial.clone();
+        let actual = (site.run)(site.entry, &mut native, &mut guest).unwrap_err();
+        let access = if fault.write {
+            Access::Write
+        } else {
+            Access::Read
+        };
+        assert_eq!(
+            (actual.addr, actual.access, actual.reason),
+            (fault.addr, access, FaultReason::Unmapped),
+            "{label}"
+        );
+        assert_eq!(native.eip, pc, "{label}");
+        assert_eq!(native, lifted::cpu::from_interp(&oracle), "{label}");
+        assert_memory(&guest, base, &ram.bytes, &label);
+    }
+}
+
 /// Compare all ordinary cases, then enter one otherwise unreachable return
 /// directly with its saved frame. Normal execution must reach every other
 /// return, and must never reach this one.
