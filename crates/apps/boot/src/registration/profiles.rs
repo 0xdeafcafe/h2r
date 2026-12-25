@@ -53,12 +53,13 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
             (entry, root)
         })
         .collect();
-    // The stream container and the original XHV engine still run. Unlike
-    // whole-library answers, audio overrides replace each entry even when
-    // its library stays. Boot checks that the audio layer is installed.
-    let (audio, declared): (BTreeMap<_, _>, _) =
-        host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
-    entries.extend(audio);
+    // Audio overrides also cover individual entries in retained libraries.
+    // XNet's link query lives in .text, outside the XNET section. Boot
+    // installs the same override for network, offline and film playback.
+    let (individual, declared): (BTreeMap<_, _>, _) = host_answers().into_iter().partition(|(_, root)| {
+        root.feature == "host:dsound" || (root.feature == "host:live" && root.entry == XNET_LINK_STATUS)
+    });
+    entries.extend(individual);
     use crate::{constant_getters as getters, deleting, exception_callbacks as eh, static_initializers as statics};
     use crate::{static_lifetime as crt, table_outputs as outputs};
 
@@ -110,6 +111,8 @@ pub(super) fn profile_calls(plans: &[hooks::Plan]) -> BTreeSet<u32> {
 // voice::hle::register resolves this original before installing its wrapper.
 // The voice crate is optional on hosts without local devices.
 const XHV_DPC: u32 = 0x0033_2f4c;
+
+pub(super) const XNET_LINK_STATUS: u32 = 0x0036_c47d;
 
 // Retail only. The transform drivers at 355708/3559f8 call the four
 // kernels 35fba0/360710/3612c0/361e30 directly. Their only computed

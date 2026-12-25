@@ -340,8 +340,8 @@ flowchart TD
   `live_hle::register` does. With Live off, or a film played from its start, `boot` calls
   `live_glue::install_offline`, which installs the same overrides over a disabled `Hle`
   (`live_hle::register_entries`): no account, no service and no socket, so `XOnlineGetUsers` lists no user, logon is
-  refused, and `XNetGetEthernetLinkStatus` reads the cable as out, as a console with no network answers. Nothing in
-  XOnline or XNet runs in any boot.
+  refused, and `XNetGetEthernetLinkStatus` reports a disconnected cable. Its entry at `0x36c47d` sits in
+  `.text`, so desktop boot registers it separately as a `host:live` replacement in `registration/profiles.rs`.
 - The `XON_RD` section holds XOnline's own message and handler tables. Its words cannot be the section's own
   (`Library::data`) because 51 `.data` words point into it; those lie in `0x4653c0..0x466d50`, which only XOnline
   names. The 21 code pointers in it are declared (`XON_RD_WORDS`) instead.

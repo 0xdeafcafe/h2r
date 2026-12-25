@@ -1986,6 +1986,19 @@ fn only_the_table_callbacks_leave_the_shared_image() {
     // stored pointers once, then rerun the reachability walk for each plan.
     let mut graph = analyze::prune::Graph::build(&xbe, &analysis);
     let mut after = plan.keep_graph(&xbe, &graph).keep;
+    // Restore only the section-based treatment of the link query. Its
+    // callers and the other XNet roots must be identical in both images.
+    {
+        let link = super::profiles::XNET_LINK_STATUS;
+        let mut baseline = plan.clone();
+        let root = baseline.entries.remove(&link).unwrap();
+        assert_eq!(root.feature, "host:live");
+        assert!(baseline.declared.insert(link, root).is_none());
+        let mut old = lifted(&baseline.keep_graph(&xbe, &graph).keep);
+        assert!(old.remove(&link));
+        assert_eq!(old, lifted(&after));
+        assert_eq!(after.dropped[&link].bytes, 72);
+    }
     // The ping query returns control to the Firefight Ghost gate. The
     // hook may select its fall-through even outside campaign.
     for entry in [0x000c_9869, 0x000c_986b] {
@@ -2444,6 +2457,27 @@ fn the_host_answers_name_their_layer() {
         .to_string();
     assert!(err.contains("DirectSoundCreate") && err.contains("WmaCreateDecoder") && err.contains("--no-dsound"), "{err}");
     super::check_pruned(&roots, &plan(&Case::full("")).unwrap()).unwrap();
+}
+
+#[test]
+fn xnet_link_status_is_installed_with_and_without_live() {
+    let link = super::profiles::XNET_LINK_STATUS;
+    let lift = super::lift_replaced();
+    assert_eq!(lift.entries[&link].point, "XNetGetEthernetLinkStatus");
+    assert!(!lift.declared.contains_key(&link));
+    let expected = Some("live_hle::XNetGetEthernetLinkStatus");
+    let offline = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
+    crate::live_glue::install_offline(&offline).unwrap();
+    offline.edit_dispatch(|dispatch| assert_eq!(dispatch.override_name(link), expected));
+
+    let live = live_hle::Hle::new(live_hle::LiveConfig {
+        enabled: true,
+        server_url: Some("https://live.example".into()),
+        ..Default::default()
+    }).unwrap();
+    let mut dispatch = runtime::Dispatch::default();
+    live_hle::register(&mut dispatch, &live).unwrap();
+    assert_eq!(dispatch.override_name(link), expected);
 }
 
 #[test]
