@@ -32,6 +32,7 @@ cargo xtask features-match            # h2 and h2studio resolve one feature set
 | `--base <rev>` | compare against the merge base with `<rev>` (default `origin/master`) |
 | `-p`, `--package <p>` | these packages instead of the affected ones; repeatable, or `a,b` |
 | `--all` | every package |
+| `--lib` | Run library unit tests only. With `--disc`, include ignored library tests. Skip doctests, separate disc steps and the package ledger. |
 | `--disc` | `test`: the ignored tests with the disc files from `disc/`, the lift oracle and the differentials |
 | `--web` | `test`: `bun test` and `bun run typecheck` in `web/` beside the Rust tests; automatic when `web/` changed |
 | `--no-ledger` | `test`: run every package, record no pass |

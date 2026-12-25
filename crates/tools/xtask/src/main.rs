@@ -76,6 +76,8 @@ Options:
   -p, --package <p>  these packages instead of the affected ones (repeatable, or a,b)
   --all              every package in the workspace
   --disc             test: also the disc tier (ignored tests, the oracle, the differentials)
+  --lib              test: library unit tests only, including ignored ones with --disc
+                     (no doctests, package disc steps or ledger)
   --web              test: also the web app's tests and typecheck (automatic when web/ changed)
   --no-ledger        test: run every package, and record no pass
   --why              affected: say on stderr which file put each package in the set
@@ -96,6 +98,7 @@ struct Opts {
     packages: Vec<String>,
     all: bool,
     disc: bool,
+    lib: bool,
     web: bool,
     no_ledger: bool,
     why: bool,
@@ -117,6 +120,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         packages: Vec::new(),
         all: false,
         disc: false,
+        lib: false,
         web: false,
         no_ledger: false,
         why: false,
@@ -147,6 +151,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             }
             "--all" | "--workspace" => o.all = true,
             "--disc" => o.disc = true,
+            "--lib" if inline.is_none() => o.lib = true,
             "--web" => o.web = true,
             "--no-ledger" => o.no_ledger = true,
             "--why" => o.why = true,
@@ -169,6 +174,12 @@ fn parse_args(args: &[String]) -> Result<Opts> {
     }
     if o.compact && (o.command != "prune" || o.builds) {
         bail!("--compact requires prune on a single target");
+    }
+    if o.lib && (o.command != "test" || o.failed) {
+        bail!("--lib requires test and cannot narrow a --failed rerun");
+    }
+    if o.lib {
+        o.no_ledger = true;
     }
     Ok(o)
 }
@@ -420,7 +431,8 @@ fn studio_test_stamp(c: &mut Command, packages: &BTreeSet<String>, has: impl Fn(
     }
 }
 
-fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list: bool, filter: Option<&str>) -> Command {
+fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list: bool, o: &Opts) -> Command {
+    let filter = o.filter.as_deref();
     let mut c = proc::cargo(&ws.root);
     if tier == Tier::Normal {
         studio_test_stamp(&mut c, packages, |key| std::env::var_os(key).is_some());
@@ -439,6 +451,11 @@ fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list
         if filter.is_some() {
             c.args(["--status-level", "pass", "--final-status-level", "pass"]);
         }
+    }
+    // Apply the target selection to the cleanup list too. A test name
+    // filter alone still builds examples and integration binaries.
+    if o.lib {
+        c.arg("--lib");
     }
     // nextest ORs repeated `-E`s, so the disc tier's filter is one
     // expression: the caller's filter and not the benches.
@@ -598,14 +615,14 @@ fn list_for_cleanup() -> bool {
 /// `drop` deletes the run's own executables after it (`prune::drop_ran`);
 /// a run another tier follows keeps them for it.
 fn run_nextest(
-    ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, env: &BTreeMap<String, String>, filter: Option<&str>, drop: bool,
+    ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, env: &BTreeMap<String, String>, o: &Opts, drop: bool,
 ) -> Result<NextestRun> {
     // The xtask profile's JUnit report (.config/nextest.toml). nextest's
     // store is `target/nextest` under the workspace root whatever
     // CARGO_TARGET_DIR says.
     let junit = ws.root.join("target/nextest/xtask/junit.xml");
     let _ = std::fs::remove_file(&junit);
-    let mut c = nextest_command(ws, packages, tier, false, filter);
+    let mut c = nextest_command(ws, packages, tier, false, o);
     c.envs(env);
     let ok = proc::run(&mut c)?;
     let cases = match std::fs::read_to_string(&junit) {
@@ -616,7 +633,7 @@ fn run_nextest(
     let mut pruned = (0, 0);
     let mut dropped = superseded::Outcome::default();
     if cases.is_some() && list_for_cleanup() {
-        let mut l = nextest_command(ws, packages, tier, true, filter);
+        let mut l = nextest_command(ws, packages, tier, true, o);
         l.envs(env);
         if let Ok((true, out)) = proc::output(&mut l)
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(&out)
@@ -739,7 +756,6 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         o.no_ledger = true;
     }
     let o = &o;
-    let filter = o.filter.as_deref();
     let sel = select(ws, o)?;
     describe(ws, o, &sel);
     let web = o.web || sel.files.iter().any(|f| f.starts_with("web/"));
@@ -770,12 +786,12 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     if sel.packages.contains("studio") {
         checks.push(studio_web_check(ws));
     }
-    let docs = if filter.is_some() { BTreeSet::new() } else { doc_packages(ws, &to_run) };
+    let docs = if o.lib || o.filter.is_some() { BTreeSet::new() } else { doc_packages(ws, &to_run) };
     let disc_dir = git::disc_dir(&ws.root);
     let fixtures = oracle_fixtures(disc_dir.as_deref());
     let disc_vars = disc_env(disc_dir.as_deref(), |v| std::env::var(v).ok(), Path::exists, &fixtures);
     let have = |var: &str| std::env::var_os(var).is_some() || disc_vars.contains_key(var);
-    let disc_steps: Vec<_> = DISC_STEPS.iter().filter(|s| o.disc && sel.packages.contains(s.1)).collect();
+    let disc_steps: Vec<_> = DISC_STEPS.iter().filter(|s| o.disc && !o.lib && sel.packages.contains(s.1)).collect();
     let webs = if web { web_commands(ws) } else { Vec::new() };
 
     if o.dry_run {
@@ -788,16 +804,16 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
             println!("  {}", proc::show(c));
         }
         if !to_run.is_empty() {
-            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, false, filter)));
+            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, false, o)));
             if list_for_cleanup() {
-                println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true, filter)));
+                println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true, o)));
             }
         }
         if !docs.is_empty() {
             println!("  {}", proc::show(&doc_command(ws, &docs)));
         }
         if o.disc && !sel.packages.is_empty() {
-            let mut c = nextest_command(ws, &sel.packages, Tier::Disc, false, filter);
+            let mut c = nextest_command(ws, &sel.packages, Tier::Disc, false, o);
             c.envs(&disc_vars);
             println!("  {}", proc::show(&c));
             for (_, _, args, env) in &disc_steps {
@@ -853,7 +869,7 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         // With --disc the normal tier gets the disc too: its differentials
         // read `H2_XBE` and pass vacuously without it.
         let normal_env = if o.disc { disc_vars.clone() } else { BTreeMap::new() };
-        let r = run_nextest(ws, &to_run, Tier::Normal, &normal_env, filter, !o.disc)?;
+        let r = run_nextest(ws, &to_run, Tier::Normal, &normal_env, o, !o.disc)?;
         if r.pruned.0 > 0 {
             let (n, b) = r.pruned;
             steps.note("prune", "DONE", format!("{n} test executables and debug leftovers, {} MiB", b >> 20));
@@ -911,7 +927,7 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     }
 
     if o.disc {
-        disc_tier(ws, &sel.packages, &disc_vars, &disc_steps, &have, filter, &mut steps)?;
+        disc_tier(ws, &sel.packages, &disc_vars, &disc_steps, &have, o, &mut steps)?;
     }
 
     if let Some(t) = web_thread {
@@ -948,9 +964,10 @@ fn disc_tier(
     disc_vars: &BTreeMap<String, String>,
     disc_steps: &[&DiscStep],
     have: &dyn Fn(&str) -> bool,
-    filter: Option<&str>,
+    o: &Opts,
     steps: &mut Steps,
 ) -> Result<()> {
+    let filter = o.filter.as_deref();
     // An empty package list would be the whole workspace to nextest.
     if packages.is_empty() {
         steps.note("disc tier", "NOT NEEDED", "no package to test");
@@ -961,7 +978,7 @@ fn disc_tier(
         return Ok(());
     }
     let mut summary = Summary::new();
-    let r = run_nextest(ws, packages, Tier::Disc, disc_vars, filter, true)?;
+    let r = run_nextest(ws, packages, Tier::Disc, disc_vars, o, true)?;
     match &r.cases {
         Some(cases) if !cases.is_empty() => {
             add_cases(&mut summary, cases, r.skipped.as_ref());
@@ -1121,6 +1138,25 @@ mod tests {
         assert_eq!(parse_args(&[]).unwrap().command, "help");
         assert!(parse_args(&args("test --frobnicate")).is_err());
         assert!(parse_args(&args("test --base")).is_err());
+    }
+
+    #[test]
+    fn library_selection_applies_to_both_tiers_and_cleanup() {
+        let ws = Workspace::from_metadata(r#"{"workspace_root":"/w","packages":[]}"#).unwrap();
+        let packages = BTreeSet::from(["boot".to_owned()]);
+        let selected = parse_args(&args("test --lib --disc -E test(profile)")).unwrap();
+        let default = parse_args(&args("test --disc -E test(profile)")).unwrap();
+        assert!(selected.lib && selected.no_ledger);
+        assert!(parse_args(&args("test --failed --lib")).is_err());
+        assert!(parse_args(&args("check --lib")).is_err());
+        for tier in [Tier::Normal, Tier::Disc] {
+            for list in [true, false] {
+                let command = |o| nextest_command(&ws, &packages, tier, list, o);
+                let lib = command(&selected);
+                assert_eq!(lib.get_args().filter(|a| *a == "--lib").count(), 1);
+                assert!(lib.get_args().filter(|a| *a != "--lib").eq(command(&default).get_args()));
+            }
+        }
     }
 
     #[test]

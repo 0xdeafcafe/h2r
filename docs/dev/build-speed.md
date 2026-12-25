@@ -132,6 +132,15 @@ cargo xtask test -p live-server -E 'test(/^relay::/)'
 cargo xtask test -p kernel -E 'test(/^scheduler::/)'
 ```
 
+For a test in a library module, `--lib` keeps nextest from linking examples
+and integration binaries. The selection applies to both tiers and the
+cleanup list. It skips doctests, separate package disc steps and the test
+ledger. Use the full package run for integration coverage.
+
+```sh
+cargo xtask test --lib --disc -p boot -E 'test(boot_hooks_wrap_the_native_callbacks_in_every_profile)'
+```
+
 ### Dependency edges
 
 `live-telemetry` names `engine` only for `engine::objectives`, which
