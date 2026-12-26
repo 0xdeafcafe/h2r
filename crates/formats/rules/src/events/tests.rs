@@ -160,6 +160,9 @@ fn every_action() -> Vec<Action> {
         Action::Objective { team: None, text: "Take the base".into() },
         Action::Remove { what: "Core".into() },
         Action::Remove { what: "Wardens".into() },
+        Action::Title { text: "The Silent \"Yard\"".into() },
+        Action::Checkpoint,
+        Action::Damage { object: "Core".into(), percent: 50 },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(-1.0) },
         Action::ResetTimeOfDay,
         Action::Script { lines: "// mind the gap".into() },
@@ -238,21 +241,42 @@ fn sounds_and_a_players_message_go_to_source_and_back() {
 fn what_the_language_cannot_do_is_kept_as_a_comment_and_refused() {
     let missing = vec![
         Action::DropShip { squad: placing(4) },
-        Action::Title { text: "The Silent \"Yard\"".into() },
-        Action::Checkpoint,
-        Action::Damage { object: "Core".into(), percent: 50 },
         Action::Cinematic { name: "c01_intro".into() },
     ];
     let events = list(vec![Event::new("Later", Trigger::RoundStart, missing)]);
     let src = round_trips(&events);
-    assert!(src.contains("    // not yet: checkpoint\n"), "{src}");
+    assert!(src.contains("    // not yet: cinematic \"c01_intro\"\n"), "{src}");
     let found = errors(BASE, &events);
-    assert_eq!(found.len(), 5, "{}", shown(&found));
+    assert_eq!(found.len(), 2, "{}", shown(&found));
     for (i, f) in found.iter().enumerate() {
         assert_eq!((f.event, f.part), (Some(0), Part::Action(i)));
         assert!(matches!(f.problem, Problem::Missing(_)), "{f}");
     }
     assert!(build(BASE, &events, &level()).is_err());
+}
+
+/// Every percent is a part of its own, a part between two is the script a
+/// person wrote, and a title longer than the game's line holds is refused.
+#[test]
+fn damage_is_a_whole_percent_and_a_title_one_short_line() {
+    for percent in 1..=100 {
+        let hit = Action::Damage { object: "Core".into(), percent };
+        round_trips(&list(vec![Event::new("Hit", Trigger::RoundStart, vec![hit])]));
+    }
+    let hit = Action::Damage { object: "Core".into(), percent: 50 };
+    let src = round_trips(&list(vec![Event::new("Hit", Trigger::RoundStart, vec![hit])]));
+    assert!(src.contains(", 0.5)"), "{src}");
+    let back = read(&src.replace(", 0.5)", ", 0.505)")).unwrap().list;
+    assert!(matches!(&back.events[0].actions[..], [Action::Script { lines }] if lines.contains("0.505")), "{back:?}");
+    for (action, n) in [
+        (Action::Title { text: "x".repeat(62) }, 0),
+        (Action::Title { text: "x".repeat(63) }, 1),
+        (Action::Damage { object: "Core".into(), percent: 0 }, 1),
+        (Action::Damage { object: "Nothing".into(), percent: 10 }, 1),
+    ] {
+        let found = errors(BASE, &list(vec![Event::new("One", Trigger::RoundStart, vec![action])]));
+        assert_eq!(found.len(), n, "{}", shown(&found));
+    }
 }
 
 #[test]
@@ -493,17 +517,25 @@ fn a_compilers_error_is_at_the_line_that_has_it() {
 }
 
 #[test]
-fn what_only_a_game_refuses_is_said_and_is_no_error() {
-    let e = Event::new("Press", Trigger::Pressed { switch: "Lever".into(), team: None }, vec![message("x")]);
-    let found = check(BASE, &list(vec![e.clone()]), &level());
-    assert_eq!(found.len(), 1, "{}", shown(&found));
-    assert!(!found[0].is_error());
-    assert_eq!(found[0].part, Part::Trigger);
-    assert!(build(BASE, &list(vec![e]), &level()).is_ok());
+fn a_press_and_a_squad_removed_have_nothing_against_them() {
+    let press = Event::new("Press", Trigger::Pressed { switch: "Lever".into(), team: None }, vec![message("x")]);
     let remove = |what: &str| Event::new("Gone", Trigger::RoundStart, vec![Action::Remove { what: what.into() }]);
-    let squad = check(BASE, &list(vec![remove("Wardens")]), &level());
-    assert!(matches!(squad[..], [Finding { problem: Problem::NotInGame(_), .. }]), "{}", shown(&squad));
-    assert!(check(BASE, &list(vec![remove("Core")]), &level()).is_empty());
+    for e in [press, remove("Wardens"), remove("Core")] {
+        let found = check(BASE, &list(vec![e]), &level());
+        assert!(found.is_empty(), "{}", shown(&found));
+    }
+}
+
+#[test]
+fn a_wave_of_more_than_a_match_holds_is_refused() {
+    let wave = |counts: &[u32]| {
+        let squads = counts.iter().map(|&n| placing(n)).collect();
+        let e = Event::new("Wave", Trigger::RoundStart, vec![Action::Spawn { squads }]);
+        errors(BASE, &list(vec![e]))
+    };
+    assert!(wave(&[16, 16]).is_empty());
+    assert!(matches!(wave(&[16, 17])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
+    assert!(matches!(wave(&[33])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
 }
 
 #[test]

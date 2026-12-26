@@ -231,7 +231,7 @@ pub enum Action {
         at: Option<String>,
     },
     Message { to: Audience, text: String },
-    /// Big text over the middle of the screen.
+    /// A line across everyone's screen for three seconds.
     Title { text: String },
     /// The objective line, for one team or for every team.
     Objective {
@@ -239,8 +239,9 @@ pub enum Action {
         team: Option<u8>,
         text: String,
     },
+    /// Players spawn near where they stand now, until the next one.
     Checkpoint,
-    /// Takes `percent` of an object's health.
+    /// Takes `percent` of a full body from an object's health.
     Damage { object: String, percent: u8 },
     /// Removes an object, or every member of a squad.
     Remove { what: String },
@@ -265,14 +266,17 @@ pub enum Support {
     Missing(&'static str),
 }
 
-const SQUADS: &str = "a match has no squads of a script's own: only Firefight's director places them";
+/// The most actors a match holds at once: what the host sends its players
+/// (`actor_net::wire::MAX_ACTORS`).
+const ACTORS: i64 = 32;
 
 impl Trigger {
     pub fn support(&self) -> Support {
         match self {
-            Trigger::SquadDown { .. } | Trigger::SquadBelow { .. } => Support::NotInGame(SQUADS),
-            Trigger::Pressed { .. } => Support::NotInGame("a game does not tell a script of a press yet"),
-            Trigger::Enters { .. }
+            Trigger::SquadDown { .. }
+            | Trigger::SquadBelow { .. }
+            | Trigger::Pressed { .. }
+            | Trigger::Enters { .. }
             | Trigger::Leaves { .. }
             | Trigger::Destroyed { .. }
             | Trigger::Timer { .. }
@@ -293,27 +297,16 @@ impl Trigger {
 
 impl Condition {
     pub fn support(&self) -> Support {
-        match self {
-            Condition::SquadBelow { .. } | Condition::SquadAtLeast { .. } => Support::NotInGame(SQUADS),
-            _ => Support::Runs,
-        }
+        Support::Runs
     }
 }
 
 impl Action {
-    /// Removing a squad is the one part this cannot tell from the action
-    /// alone: [`write`] finds it by the level's names.
     pub fn support(&self) -> Support {
         match self {
-            Action::Spawn { .. } => Support::NotInGame(SQUADS),
             Action::DropShip { .. } => {
                 Support::Missing("drop ships fly for Firefight's director alone, and a script has no call for one")
             }
-            Action::Title { .. } => {
-                Support::Missing("a script has no big text of its own: a message is the nearest it has")
-            }
-            Action::Checkpoint => Support::Missing("a script cannot save the game"),
-            Action::Damage { .. } => Support::Missing("a script reads damage but cannot do any"),
             Action::Cinematic { .. } => Support::Missing("a script cannot play a cinematic"),
             _ => Support::Runs,
         }

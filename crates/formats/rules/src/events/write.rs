@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words, otherwise, used};
 use super::read::{BLOCK_END, BLOCK_START, EVENT, NOT_YET, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
-    Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing, Problem,
-    Repeat, Resolver, SQUADS, Support, Ticks, Trigger, Who,
+    ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
+    Problem, Repeat, Resolver, Support, Ticks, Trigger, Who,
 };
 use crate::caps::{self, TICKS_PER_SECOND};
 use crate::ide::scan::words;
@@ -307,19 +307,15 @@ impl Book {
                 }
                 Action::PlaySound { at: Some(at), .. } => wanted.push((part, at, Wants::Spot)),
                 Action::Remove { what } => wanted.push((part, what, Wants::Removable)),
-                // A drop ship and damage name things too, but are comments
-                // for now: the level need not have them.
+                Action::Damage { object, .. } => wanted.push((part, object, Wants::Object)),
+                // A drop ship names things too, but is a comment for now:
+                // the level need not have them.
                 _ => {}
             }
         }
         for (part, name, wants) in wanted {
             if let Err(problem) = self.thing(name, wants, level) {
                 found.push((part, problem));
-            } else if matches!(wants, Wants::Removable)
-                && matches!(self.names.thing(name), Some(Named { kind: Kind::Squad(_), .. }))
-            {
-                // Only the level says that it is a squad an event removes.
-                found.push((part, Problem::NotInGame(SQUADS)));
             }
         }
         for door in locks {
@@ -512,7 +508,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
         Trigger::Enters { who: Who::Team(t), .. }
         | Trigger::Leaves { who: Who::Team(t), .. }
         | Trigger::Pressed { team: Some(t), .. } => team(*t),
-        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, 64),
+        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, ACTORS),
         Trigger::Timer { after } => range("the time", after.0, 1, i64::from(i32::MAX)),
         Trigger::ObjectiveSet { text: objective } => {
             text(objective)?;
@@ -537,7 +533,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
 fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Problem> {
     match c {
         Condition::SquadBelow { count, .. } | Condition::SquadAtLeast { count, .. } => {
-            range("the count", *count, 1, 64)
+            range("the count", *count, 1, ACTORS)
         }
         Condition::PlayersIn { at_least, .. } => range("the count", *at_least, 1, 16),
         Condition::Chance { percent } => range("the chance", *percent, 1, 99),
@@ -569,7 +565,8 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
             if squads.is_empty() {
                 return Err(Problem::Text("a wave needs a squad"));
             }
-            squads.iter().try_for_each(placing)
+            squads.iter().try_for_each(placing)?;
+            range("the wave's count", squads.iter().map(|p| i64::from(p.count)).sum::<i64>(), 1, ACTORS)
         }
         Action::DropShip { squad } => {
             one_line(&squad.squad)?;
@@ -586,15 +583,18 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
                 _ => Ok(()),
             }
         }
-        Action::Title { text: t } => text(t),
+        Action::Title { text: t } => {
+            text(t)?;
+            if t.encode_utf16().count() > crate::show::TITLE_UNITS {
+                return Err(Problem::Text("a title is at most 62 characters"));
+            }
+            Ok(())
+        }
         Action::Objective { team: to, text: t } => {
             text(t)?;
             to.map_or(Ok(()), team)
         }
-        Action::Damage { object, percent } => {
-            one_line(object)?;
-            range("the damage", *percent, 1, 100)
-        }
+        Action::Damage { percent, .. } => range("the damage", *percent, 1, 100),
         Action::Cinematic { name } => one_line(name),
         Action::TimeOfDay { hour, pace } => {
             range("the hour", hour.0 / fixed::ONE, 0, 24)?;
@@ -618,7 +618,7 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
 
 fn placing(p: &Placing) -> Result<(), Problem> {
     path(&p.class)?;
-    range("the count", p.count, 1, 64)
+    range("the count", p.count, 1, ACTORS)
 }
 
 fn script(lines: &str) -> Result<(), Problem> {
@@ -990,7 +990,7 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
             };
             format!("message({to}, {})", quote(text))
         }
-        Action::Title { text } => format!("{NOT_YET} title {}", quote(text)),
+        Action::Title { text } => format!("title({})", quote(text)),
         Action::Objective { team, text } => {
             let q = quote(text);
             let say = match team {
@@ -1002,8 +1002,10 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
                 None => say,
             }
         }
-        Action::Checkpoint => format!("{NOT_YET} checkpoint"),
-        Action::Damage { object, percent } => format!("{NOT_YET} damage {} {percent}", quote(object)),
+        Action::Checkpoint => "set_checkpoint()".into(),
+        Action::Damage { object, percent } => {
+            format!("damage({}, {})", word(object), decimal(Decimal::from(f64::from(*percent) / 100.0)))
+        }
         Action::Remove { what } => match names.thing(what) {
             Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),
             _ => format!("delete({})", word(what)),

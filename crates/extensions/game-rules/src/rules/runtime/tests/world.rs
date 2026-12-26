@@ -9,26 +9,26 @@ use guest_layout::view::objects::{Body, Header};
 use super::*;
 use crate::rules::world::loadout;
 
-const SCNR: u32 = 0x1006_0000;
+pub(super) const SCNR: u32 = 0x1006_0000;
 const FLAGS_AT: u32 = SCNR + 0x400;
-const OBJECTS: u32 = 0x1007_0000;
-const BODIES: u32 = 0x1008_0000;
-const SCRATCH: u32 = 0x1009_0000;
-const TERRITORY: u16 = engine::objectives::kind::TERRITORY;
+pub(super) const OBJECTS: u32 = 0x1007_0000;
+pub(super) const BODIES: u32 = 0x1008_0000;
+pub(super) const SCRATCH: u32 = 0x1009_0000;
+pub(super) const TERRITORY: u16 = engine::objectives::kind::TERRITORY;
 const BR: &str = "objects/weapons/rifle/battle_rifle/battle_rifle";
 const MAGNUM: &str = "objects/weapons/pistol/magnum/magnum";
 /// The body depleted bit (`Body::damage_flags`).
 const DEPLETED: u16 = 1 << 2;
 
 /// Player `i`'s unit body.
-fn body_of(i: usize) -> Body {
+pub(super) fn body_of(i: usize) -> Body {
     Body::at(BODIES + i as u32 * 0x400)
 }
 
 /// [`guest`] whose record names `ir`, with a scenario of `flags`
 /// (position, type, team) and players 0 and 1 (teams 0 and 1) in living
 /// units at `at`. Returns the guest, the runtime and the units' datums.
-fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) -> (FakeGuest, Arc<Shared>, [u32; 2]) {
+pub(super) fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) -> (FakeGuest, Arc<Shared>, [u32; 2]) {
     let store = Local::default();
     let blob = ir.encode();
     let s = shared(&store, Box::new(move |_: [u8; 8]| Ok::<_, String>(blob.clone())));
@@ -66,14 +66,14 @@ fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) -> (FakeGue
 }
 
 /// One game tick `n` after the start: the boundary, then the tick's end.
-fn tick(s: &Arc<Shared>, m: &mut FakeGuest, n: u32) -> Option<Work> {
+pub(super) fn tick(s: &Arc<Shared>, m: &mut FakeGuest, n: u32) -> Option<Work> {
     m.put_u32(GAME_TIME + 8, TICK + n);
     let work = s.lock().pre_tick(m);
     s.lock().post_tick(m, &[]);
     work
 }
 
-fn global(s: &Arc<Shared>, name: &str) -> i32 {
+pub(super) fn global(s: &Arc<Shared>, name: &str) -> i32 {
     s.lock().running().unwrap().vm.global(name).unwrap()
 }
 
@@ -284,7 +284,7 @@ fn answer(c: &GuestCall, added: bool) -> Regs {
     }
 }
 
-fn run(s: &Arc<Shared>, m: &FakeGuest, work: Work, added: bool) -> Vec<GuestCall> {
+pub(super) fn run(s: &Arc<Shared>, m: &FakeGuest, work: Work, added: bool) -> Vec<GuestCall> {
     let shared = Arc::clone(s);
     let entry = move |cx: Cx| -> EntryFuture { Box::pin(run_work(cx, Arc::clone(&shared), work.clone(), SCRATCH)) };
     let run = testing::run(&entry, m.clone(), Regs::default(), |c, _| answer(c, added));
@@ -591,6 +591,61 @@ fn a_teams_spawn_rule_keeps_its_spawns_to_the_nearest_locations() {
     assert_eq!(s.lock().spawn_filter(&m, 0), None, "team 0 has no rule");
 }
 
+const TREK: &str = r#"
+rules "Trek" 1
+type slayer
+requires player.spawn, objects.damage, hud.message
+global var phase: int = 0
+on tick {
+    phase = phase + 1
+    if phase == 1 { set_checkpoint() }
+    if phase == 1 { title("Onwards") }
+    if phase == 2 { for each players p { if let u = p.unit { damage(u, 0.25) } } }
+}
+"#;
+
+/// `set_checkpoint` keeps each player's own spawns to the four starting
+/// locations nearest where they stood; one who came later, with nobody on
+/// their side, has the engine's pick. `damage` lowers the two units and tells
+/// the clients through the units' entities. The title and the checkpoint make
+/// no engine call.
+#[test]
+fn a_checkpoint_keeps_a_players_spawns_near_where_they_stood_and_damage_is_the_engines() {
+    use crate::rules::world::damage::Blow;
+    use guest_layout::Object;
+    use std::collections::BTreeSet;
+    const STARTS_AT: u32 = SCNR + 0x800;
+    let ir = ::rules::compile(TREK).unwrap();
+    assert_eq!(host_refusal(&ir), None);
+    let (mut m, s, units) = world(&ir, &[], [[0.0; 3], [9.0, 0.0, 0.0]]);
+    for i in 0..2 {
+        body_of(i).set_parent(&mut m, None).unwrap();
+        m.put_f32(body_of(i).addr + Object::MAX_HEALTH.offset, 45.0)
+            .put_f32(body_of(i).addr + Object::HEALTH.offset, 1.0)
+            .put_u32(body_of(i).addr + Object::ENTITY.offset, 0x0001_0000 + i as u32);
+    }
+    let starts = map::scenario_layout::block(forge_doc::BlockKind::StartingLocations);
+    m.put_u32(SCNR + starts.offset, 6).put_u32(SCNR + starts.offset + 4, STARTS_AT);
+    for i in 0..6 {
+        m.put_f32(STARTS_AT + i * starts.stride, i as f32 * 2.0);
+    }
+    s.lock().start(&m, false);
+    assert!(s.lock().state().running);
+    let work = tick(&s, &mut m, 1).expect("the authority");
+    run(&s, &m, work, true);
+    let near = |player| s.lock().spawn_filter(&m, player).expect("the checkpoint").live;
+    assert_eq!(near(0), BTreeSet::from([0, 1, 2, 3]));
+    assert_eq!(near(1), BTreeSet::from([2, 3, 4, 5]));
+
+    let work = tick(&s, &mut m, 2);
+    assert_eq!(work, None, "the title and the checkpoint are lines, not engine calls");
+    let work = tick(&s, &mut m, 3).expect("the damage");
+    assert_eq!(work.calls, units.map(|object| Call::Damage(Blow { object, part: 1 << 14 })));
+    let calls = run(&s, &m, work, true);
+    let told: Vec<_> = calls.iter().filter(|c| c.target == 0x000b_58c0).map(|c| c.args.clone()).collect();
+    assert_eq!(told, [vec![0x0001_0000, 0x40], vec![0x0001_0001, 0x40]]);
+}
+
 /// A Slayer pick must not count a nearby Oddball initial location.
 #[test]
 fn a_spawn_uses_the_scripts_mode_and_the_players_first_spawn_flag() {
@@ -815,20 +870,96 @@ fn a_stopped_script_takes_its_shows_off_the_host_and_the_clients() {
     assert!(r.marker_cue.is_none(), "the clients were told");
     drop(r);
 
-    assert!(parting_cues(false, false, false, false, &[]).is_empty(), "nothing sent is nothing to say");
+    assert!(parting_cues(false, false, false, false, &[], &[]).is_empty(), "nothing sent is nothing to say");
     let offer = PickOffer { slot: 1, title: 2, rows: vec![3] };
-    let cues = parting_cues(true, true, true, true, &[offer]);
-    assert_eq!(cues.len(), 4 + MARKER_PARTS);
+    let cues = parting_cues(true, true, true, true, &[2], &[offer]);
+    assert_eq!(cues.len(), 5 + MARKER_PARTS);
     for cue in cues {
         let empty = match &cue {
             Cue::Walls(shown) | Cue::Markers { shown, .. } => shown.is_empty(),
             Cue::Music(music) => music.is_none(),
             Cue::Sun(sun) => sun.is_none(),
+            Cue::Objective(said) => said.team == 2 && said.shown.is_empty() && said.left.is_none(),
             Cue::Pick(offer) => offer.slot == 1 && offer.rows.is_empty(),
             _ => false,
         };
         assert!(empty, "{cue:?}");
     }
+}
+
+const GOALS: &str = r#"
+rules "Goals" 1
+type slayer
+teams 2
+requires hud.objective
+label site: zones = "territory"
+global var phase: int = 0
+on tick {
+    phase = phase + 1
+    if phase == 1 {
+        objective(team 1, "Take the site")
+        for each site s { objective_mark(team 1, s, 1) }
+        countdown(team 1, 900)
+    }
+    if phase >= 2 { meter(team 1, phase, 100) }
+}
+"#;
+
+/// A team's objective is sent when it is set and again as it stands, and a
+/// client's HUD has the host's line, mark, gauge and seconds from the cue.
+#[test]
+fn a_teams_objective_reaches_the_clients() {
+    use crate::objective_hud::view_of;
+    use ::rules::show::{Cue, ObjectiveCue};
+    let ir = ::rules::compile(GOALS).unwrap();
+    assert_eq!(host_refusal(&ir), None);
+    let (mut m, s, _) = world(&ir, &[([9.0, 0.0, 0.0], TERRITORY, 8)], [[0.0; 3], [5.0, 0.0, 0.0]]);
+    s.lock().start(&m, false);
+    let work = tick(&s, &mut m, 1).expect("the authority");
+    assert!(s.lock().objective_cues.iter().all(Option::is_none), "nothing before the authority answers");
+    run(&s, &m, work, true);
+    tick(&s, &mut m, 2);
+    let (host, at) = s.lock().objective_cues[1].expect("sent");
+    assert_eq!(at, TICK + 2);
+    assert_eq!(s.lock().objective_cues[0], None, "team 0 has nothing to say");
+    let cue = Cue::Objective(ObjectiveCue::of(1, &host, at));
+    let Cue::Objective(heard) = Cue::decode(cue.kind(), &cue.encode().unwrap(), &ir.strings).unwrap() else {
+        panic!("an objective cue")
+    };
+    let far = |_: u32| Some(12);
+    let view = view_of(&heard.at(5000), &ir.strings, 5000, &far);
+    assert_eq!(view, view_of(&host, &ir.strings, at, &far), "a client on another clock");
+    assert_eq!((view.text.as_deref(), view.meter, view.marks.len()), (Some("Take the site"), Some((2, 100)), 1));
+    // The gauge moves each tick and is sent every METER_STEP.
+    tick(&s, &mut m, 3);
+    assert_eq!(s.lock().objective_cues[1].unwrap().1, TICK + 2);
+    for n in 4..=2 + ::rules::show::METER_STEP {
+        tick(&s, &mut m, n);
+    }
+    assert_eq!(s.lock().objective_cues[1].unwrap().1, TICK + 2 + ::rules::show::METER_STEP);
+    // The script goes: the client is told.
+    s.lock().clear_viewers();
+    assert!(s.lock().objective_cues.iter().all(Option::is_none));
+}
+
+#[test]
+fn the_authority_sends_an_objective_when_it_changes_and_repeats_it() {
+    use ::rules::show::{METER_STEP, OBJECTIVE_REPEAT};
+    use ::rules::vm::Objective;
+    let hold = Objective { text: Some(1), meter: Some((1, 9)), ends: Some(700), ..Objective::default() };
+    let none = Objective::default();
+    assert!(!objective_due(None, &none, 5), "nothing sent and nothing to say");
+    assert!(objective_due(None, &hold, 5));
+    let sent = Some((hold, 5));
+    assert!(objective_due(sent, &Objective { text: Some(2), ..hold }, 6));
+    for moved in [Objective { meter: Some((2, 9)), ..hold }, Objective { ends: Some(701), ..hold }] {
+        assert!(!objective_due(sent, &moved, 5 + METER_STEP - 1));
+        assert!(objective_due(sent, &moved, 5 + METER_STEP));
+    }
+    assert!(!objective_due(sent, &hold, 5 + OBJECTIVE_REPEAT - 1));
+    assert!(objective_due(sent, &hold, 5 + OBJECTIVE_REPEAT), "for one who joined");
+    assert!(objective_due(sent, &none, 6));
+    assert!(objective_due(Some((none, 6)), &none, 6 + OBJECTIVE_REPEAT), "for one who missed it");
 }
 
 #[test]

@@ -407,6 +407,11 @@ pub struct RulesExt {
     /// map, in charge. The host moves the sun by it on every machine; it
     /// ends at the round's end.
     pub sun: Option<Sun>,
+    /// Where each player stood at the last `set_checkpoint`, in 16.16 world
+    /// units, by roster slot: none for one who was down or not there. The
+    /// host's spawn hook reads it ([`Vm::spawn_rule_for`]); it ends at the
+    /// round's end, and a slot's at its player's quit.
+    pub checkpoint: [Option<[i32; 3]>; MAX_PLAYERS],
     /// The script's HUD widgets and waypoints (`hud_*`, `mark`): the show
     /// state every machine that runs the VM draws from
     /// ([`crate::show::view`]) and a film's keyframe restores.
@@ -637,6 +642,11 @@ impl Objective {
 /// The most starting locations `spawn_near` keeps.
 pub const MAX_SPAWN_NEAR: i32 = u8::MAX as i32;
 
+/// How many starting locations a checkpoint keeps a player's spawns to:
+/// more than one, so a player standing on the nearest does not hold up the
+/// next.
+pub const CHECKPOINT_SPAWNS: u8 = 4;
+
 /// A team's spawn rule with its label resolved, as a host reads it
 /// ([`Vm::spawn_rule`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -645,6 +655,9 @@ pub enum SpawnRule<'a> {
     Areas { label: &'a str, number: i32 },
     /// The `count` starting locations nearest the zone object `zone`.
     Near { zone: u32, count: u8 },
+    /// The `count` starting locations nearest a point, in 16.16 world units:
+    /// where the player stood at the last checkpoint.
+    At { at: [i32; 3], count: u8 },
 }
 
 /// State bytes that do not decode, or do not fit the blob.
@@ -663,8 +676,9 @@ const STATE_MAGIC: [u8; 4] = *b"H2RX";
 /// bodies; 4 the script role mask and the shown areas; 5 the show state;
 /// 6 the movers; 7 the sight table; 8 the open barriers; 9 the pickers and
 /// what each player picked; 10 the loadout windows; 11 the shown markers; 12
-/// the music; 13 the writes made against their caps; 14 the script's clock.
-const STATE_VERSION: u8 = 14;
+/// the music; 13 the writes made against their caps; 14 the script's clock;
+/// 15 the checkpoint.
+const STATE_VERSION: u8 = 15;
 
 /// No music, in the state's bytes.
 const NO_MUSIC: u16 = u16::MAX;
@@ -861,6 +875,11 @@ impl RulesExt {
                 w.extend_from_slice(&s.speed.to_le_bytes());
                 w.extend_from_slice(&s.since.to_le_bytes());
             }
+        }
+        let held = (0..MAX_PLAYERS).filter(|&p| self.checkpoint[p].is_some());
+        w.extend_from_slice(&held.fold(0u16, |mask, p| mask | 1 << p).to_le_bytes());
+        for v in self.checkpoint.iter().flatten().flatten() {
+            w.extend_from_slice(&v.to_le_bytes());
         }
         w
     }
@@ -1155,6 +1174,13 @@ impl RulesExt {
             1 => Some(Sun { hour: r.i32()?, speed: r.i32()?, since: r.u32()? }),
             _ => return Err(StateError::Malformed(at)),
         };
+        let stood = r.u16()?;
+        let mut checkpoint = [None; MAX_PLAYERS];
+        for (p, place) in checkpoint.iter_mut().enumerate() {
+            if stood & 1 << p != 0 {
+                *place = Some([r.i32()?, r.i32()?, r.i32()?]);
+            }
+        }
         if r.at != bytes.len() {
             return Err(StateError::Malformed(r.at));
         }
@@ -1179,6 +1205,7 @@ impl RulesExt {
             markers,
             music,
             sun,
+            checkpoint,
             show,
             movers,
             sight,
@@ -1388,6 +1415,7 @@ impl Vm {
             markers: Vec::new(),
             music: None,
             sun: None,
+            checkpoint: [None; MAX_PLAYERS],
             show: crate::show::State::default(),
             movers: Vec::new(),
             sight: Vec::new(),
@@ -1826,15 +1854,16 @@ impl Vm {
     }
 
     /// Grants end at the player's quit and at the round's end; the
-    /// `ticks_held` counters, the spawn rules, the bodies, the shown areas,
-    /// the music and the script's clock end at the round's end, and each open
-    /// barrier closes.
+    /// `ticks_held` counters, the spawn rules, the checkpoint, the bodies, the
+    /// shown areas, the music and the script's clock end at the round's end,
+    /// and each open barrier closes.
     fn after(&mut self, game: &mut dyn Game, input: &Input) {
         match *input {
             Input::Quit(p) => {
                 self.ext.grants.retain(|g| g.player != p);
                 if p < MAX_PLAYERS as u8 {
                     self.ext.role_mask &= !(1 << p);
+                    self.ext.checkpoint[usize::from(p)] = None;
                 }
             }
             Input::RoundEnd => {
@@ -1848,6 +1877,7 @@ impl Vm {
                 self.ext.markers.clear();
                 self.ext.music = None;
                 self.ext.sun = None;
+                self.ext.checkpoint = [None; MAX_PLAYERS];
                 self.ext.show = crate::show::State::default();
                 self.ext.movers.clear();
                 self.ext.sight.clear();
@@ -1875,6 +1905,22 @@ impl Vm {
             }),
             Spawns::Near { zone, count } => Some(SpawnRule::Near { zone, count }),
         }
+    }
+
+    /// The spawn rule of player `player` on `team`: the team's own, else the
+    /// last checkpoint: where the player stood, or for one who was not
+    /// standing then, where the first of `mates` who was did. `None`: the
+    /// engine's own pick.
+    pub fn spawn_rule_for(&self, player: u8, team: u8, mates: &[u8]) -> Option<SpawnRule<'_>> {
+        let stood = |p: u8| self.ext.checkpoint.get(usize::from(p)).copied().flatten();
+        self.spawn_rule(team).or_else(|| {
+            let at = stood(player).or_else(|| {
+                let mut mates = mates.to_vec();
+                mates.sort_unstable();
+                mates.into_iter().find_map(stood)
+            })?;
+            Some(SpawnRule::At { at, count: CHECKPOINT_SPAWNS })
+        })
     }
 
     /// The movers running (`move_to`), in the order started.
@@ -2586,6 +2632,7 @@ impl<'a> Run<'a> {
                         self.gate(game, e.id, &raw)?;
                         self.pick(e.id, &raw)?;
                         self.offer(e.id, &raw)?;
+                        self.checkpoint(game, e.id);
                         self.stand(game, e.id, &raw)?;
                         // A call that leaves these as they were is no write.
                         if show.is_some_and(|before| before != self.ext.show) {
@@ -2643,6 +2690,7 @@ impl<'a> Run<'a> {
             caps::id::TELEPORT => (Write::Teleport, 0),
             caps::id::MOVE_TO => (Write::Move, 0),
             caps::id::PUSH => (Write::Push, 0),
+            caps::id::DAMAGE => (Write::Damage, 0),
             caps::id::HUNT => (Write::Squad, 0),
             caps::id::SEAT | caps::id::EJECT | caps::id::UNLOAD | caps::id::PLACE_SQUAD_IN => (Write::Seat, 0),
             caps::id::BOT_GO
@@ -2652,14 +2700,18 @@ impl<'a> Run<'a> {
             | caps::id::BOT_FREE => (Write::Bot, one(raw[0])),
             caps::id::MESSAGE => (Write::Cue, one(raw[0])),
             caps::id::MESSAGE_TEAM => (Write::Cue, team(raw[0])),
-            caps::id::MESSAGE_ALL | caps::id::SAY | caps::id::ANNOUNCE => (Write::Cue, EVERYONE),
+            caps::id::MESSAGE_ALL | caps::id::TITLE | caps::id::SET_CHECKPOINT | caps::id::SAY | caps::id::ANNOUNCE => {
+                (Write::Cue, EVERYONE)
+            }
             caps::id::SOUND_TO => (Write::Sound, one(raw[1])),
             caps::id::SOUND_TO_TEAM => (Write::Sound, team(raw[1])),
             caps::id::SOUND_TO_ALL | caps::id::SOUND_AT => (Write::Sound, EVERYONE),
             _ => return Ok(()),
         };
-        // A move of no object is no write.
-        if matches!(write, Write::Teleport | Write::Move | Write::Push) && object_id(raw[0]).is_none() {
+        // A move of no object is no write, nor is damage to none.
+        if matches!(write, Write::Teleport | Write::Move | Write::Push | Write::Damage)
+            && object_id(raw[0]).is_none()
+        {
             return Ok(());
         }
         // One teleport an object and one order a squad a tick: the queue
@@ -2755,6 +2807,36 @@ impl<'a> Run<'a> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// `set_checkpoint`: notes where each living player stands, in place of
+    /// the checkpoint before, and lifts the teams' spawn rules, as the last
+    /// call about a spawn is the one that stands. With nobody alive it
+    /// changes nothing.
+    fn checkpoint(&mut self, game: &mut dyn Game, entry: u16) {
+        if entry != caps::id::SET_CHECKPOINT {
+            return;
+        }
+        let ask = |game: &mut dyn Game, id: u16, args: Vec<Arg>| {
+            game.read(&Call { entry: &caps::ENTRIES[usize::from(id)], args })
+        };
+        let mut places = [None; MAX_PLAYERS];
+        for p in game.players() {
+            let Some(place) = places.get_mut(usize::from(p)) else { continue };
+            if ask(game, caps::id::ALIVE, vec![Arg::Player(Some(p))]) == 0 {
+                continue;
+            }
+            let unit = ask(game, caps::id::UNIT_OF, vec![Arg::Player(Some(p))]);
+            if let Some(unit) = object_id(unit) {
+                *place = Some([0, 1, 2].map(|axis| {
+                    ask(game, caps::id::OBJECT_POS, vec![Arg::Object(Some(unit)), Arg::Int(axis)])
+                }));
+            }
+        }
+        if places.iter().any(Option::is_some) {
+            self.ext.checkpoint = places;
+            self.ext.spawns = [None; MAX_TEAMS];
+        }
     }
 
     /// `offer(p, picker, count)`: opens the first `count` rows of `picker`
@@ -3121,10 +3203,13 @@ mod tests {
             }
             g.script_error.map(|e| (e.tick, e.kind))
         };
-        let caps = "hud.widgets, objects.move, audio.play";
+        let caps = "hud.widgets, objects.move, objects.damage, audio.play";
         let over = |write, tick| Some((tick, ErrorKind::Writes(write)));
         assert_eq!(run(caps, "for each crate c { push(c, vec(0.0, 0.0, 1.0)) }", 1), over(Write::Push, 0));
         assert_eq!(run(caps, "for each crate c { move_to(c, vec(0.0, 0.0, 1.0), 9t) }", 1), over(Write::Move, 0));
+        // Twenty crates hurt a tick: the thirteenth tick is past the second.
+        assert_eq!(run(caps, "for each crate c { damage(c, 0.01) }", 12), None);
+        assert_eq!(run(caps, "for each crate c { damage(c, 0.01) }", 13), over(Write::Damage, 12));
         // Two sounds a tick are within the tick's cap, and the fifth tick is
         // past a player's second.
         let two = "sound_to_all(\"sound/a\")\nsound_to_all(\"sound/b\")";
@@ -3288,6 +3373,7 @@ mod tests {
             markers: vec![(0x4001_0004, None), (0x4001_0003, Some(7))],
             music: Some(3),
             sun: Some(Sun { hour: 7 << 16, speed: -(1 << 15), since: 4 }),
+            checkpoint: std::array::from_fn(|p| [0, 3, 15].contains(&p).then_some([p as i32, -7, 1 << 16])),
             show: {
                 let mut show = crate::show::State::default();
                 show.widgets[2] = Some(crate::show::Widget {
@@ -3442,6 +3528,58 @@ mod tests {
         assert!(vm.spawn_rule(0).is_some());
         vm.fire(&mut g, Input::RoundEnd);
         assert_eq!(vm.spawn_rule(0), None);
+    }
+
+    /// A checkpoint keeps where each living player stood: theirs to spawn
+    /// at, and their side's for one who was down or joins later. A team's
+    /// spawn rule and a checkpoint take each other's place, and a quit and
+    /// the round's end drop what they should.
+    #[test]
+    fn a_checkpoint_is_where_each_living_player_stood() {
+        let src = "rules \"Trek\" 1\ntype slayer\nteams 2\nrequires player.spawn\n\
+                   label goal: zone\nglobal var phase: int = 0\n\
+                   on tick { phase = phase + 1\n if phase == 1 or phase >= 3 { set_checkpoint() }\n\
+                   if phase == 2 { spawn_near(team 0, goal, 3) } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(4);
+        g.label("goal", 0x4001_0002, 0, 2);
+        for p in 0..4u8 {
+            let unit = 0x100 + u32::from(p);
+            g.players.get_mut(&p).unwrap().team = p % 2;
+            g.units.insert(unit, p);
+            g.object_positions.insert(unit, [i32::from(p) << 16, 0, 0]);
+        }
+        g.players.get_mut(&3).unwrap().alive = false;
+        let at = |p: i32| Some(SpawnRule::At { at: [p << 16, 0, 0], count: CHECKPOINT_SPAWNS });
+        vm.begin_tick(1);
+        vm.update(&mut g);
+        assert_eq!((vm.spawn_rule_for(0, 0, &[0, 2]), vm.spawn_rule_for(2, 0, &[0, 2])), (at(0), at(2)));
+        assert_eq!(vm.spawn_rule_for(3, 1, &[3, 1]), at(1), "who was down spawns where a mate stood");
+        assert_eq!(vm.spawn_rule_for(9, 1, &[1, 3, 9]), at(1), "so does one who joined since");
+        assert_eq!(vm.spawn_rule_for(9, 2, &[]), None, "a side with nobody there has the engine's pick");
+        let ext = RulesExt::decode(&vm.ext().encode()).unwrap();
+        assert_eq!(Vm::resume(vm.ir().clone(), 0, ext).unwrap().spawn_rule_for(2, 0, &[]), at(2));
+        vm.begin_tick(2);
+        vm.update(&mut g);
+        assert_eq!(vm.spawn_rule_for(0, 0, &[2]), Some(SpawnRule::Near { zone: 0x4001_0002, count: 3 }));
+        assert_eq!(vm.spawn_rule_for(1, 1, &[3]), at(1), "the other side's stands");
+        g.object_positions.insert(0x100, [9 << 16, 0, 0]);
+        vm.begin_tick(3);
+        vm.update(&mut g);
+        assert_eq!((vm.spawn_rule(0), vm.spawn_rule_for(0, 0, &[2])), (None, at(9)));
+        // Nobody left standing: the last one holds.
+        for p in g.players.values_mut() {
+            p.alive = false;
+        }
+        let kept = vm.ext().checkpoint;
+        vm.begin_tick(4);
+        vm.update(&mut g);
+        assert_eq!((vm.global("phase"), vm.ext().checkpoint), (Some(4), kept));
+        vm.fire(&mut g, Input::Quit(1));
+        assert_eq!(vm.spawn_rule_for(1, 1, &[3]), None);
+        vm.fire(&mut g, Input::RoundEnd);
+        assert_eq!(vm.spawn_rule_for(0, 0, &[2]), None);
     }
 
     /// The spawn rule is in the record: a checkpoint revert puts an earlier
@@ -3891,6 +4029,7 @@ mod tests {
             markers: (0..MAX_SHOWN_MARKERS as u32).map(|z| (z, Some(7))).collect(),
             music: Some(u16::MAX - 1),
             sun: Some(Sun { hour: i32::MAX, speed: i32::MIN, since: u32::MAX }),
+            checkpoint: [Some([i32::MIN; 3]); MAX_PLAYERS],
             spent: Spent::decode(&[u8::MAX; Spent::BYTES]),
         };
         let bytes = e.encode();

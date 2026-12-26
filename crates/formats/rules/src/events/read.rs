@@ -235,9 +235,10 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
         }
         for a in &e.actions {
             match a {
-                Action::Door { door: n, .. } | Action::Remove { what: n } | Action::PlaySound { at: Some(n), .. } => {
-                    thing(n);
-                }
+                Action::Door { door: n, .. }
+                | Action::Remove { what: n }
+                | Action::Damage { object: n, .. }
+                | Action::PlaySound { at: Some(n), .. } => thing(n),
                 Action::Move { object, to, .. } => {
                     thing(object);
                     thing(to);
@@ -719,11 +720,6 @@ fn row(line: &str, names: &Names) -> Option<Action> {
                 let squad = Placing { squad: string(squad)?, class: string(class)?, count, at: string(at)? };
                 Some(Action::DropShip { squad })
             }
-            ["title", text] => Some(Action::Title { text: string(text)? }),
-            ["checkpoint"] => Some(Action::Checkpoint),
-            ["damage", object, percent] => {
-                Some(Action::Damage { object: string(object)?, percent: percent.parse().ok()? })
-            }
             ["cinematic", name] => Some(Action::Cinematic { name: string(name)? }),
             _ => None,
         };
@@ -762,6 +758,14 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         }
         ["erase_squad", "(", "squad", "(", w, ")", ")"] | ["delete", "(", w, ")"] => {
             Some(Action::Remove { what: thing(w)? })
+        }
+        ["title", "(", text, ")"] => Some(Action::Title { text: string(text)? }),
+        ["set_checkpoint", "(", ")"] => Some(Action::Checkpoint),
+        ["damage", "(", object, ",", part, ")"] => {
+            // The nearest whole percent: a part between two stays a script.
+            let raw = i64::from(number(&[part])?.0);
+            let one = i64::from(fixed::ONE);
+            Some(Action::Damage { object: thing(object)?, percent: u8::try_from((raw * 100 + one / 2) / one).ok()? })
         }
         ["set_time_of_day", "(", ref clock @ .., ")"] => {
             let comma = clock.iter().position(|t| *t == ",")?;

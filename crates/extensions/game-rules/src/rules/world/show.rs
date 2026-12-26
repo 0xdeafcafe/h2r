@@ -18,10 +18,12 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ::rules::limits::{Spent, Write};
-use ::rules::show::{self, Audience, Cue, HoleValue, Message, State, To};
+use ::rules::caps::TICKS_PER_SECOND;
+use ::rules::show::{self, Audience, Cue, HoleValue, Message, ObjectiveCue, State, To};
 use ::rules::sun::Sun;
+use ::rules::ty::MAX_TEAMS;
 use ::rules::types::{StartLine, Type};
-use ::rules::vm::Arg;
+use ::rules::vm::{Arg, Objective};
 use ::rules::{Ir, caps};
 use guest_layout::GuestMemory;
 use guest_layout::entry::Cx;
@@ -74,6 +76,74 @@ pub fn outgoing(call: &::rules::vm::Call) -> Option<Outgoing> {
         template: template.clone(),
         values: call.args[own..].to_vec(),
     })
+}
+
+/// A line of its own for everyone, waiting for the tick boundary (the
+/// runtime's `Call::Line`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// `title`: on the game's timed centred line.
+    Title(String),
+    /// `set_checkpoint`: a line in the feed.
+    Checkpoint,
+}
+
+/// The line of a `title` or a `set_checkpoint` call.
+pub fn line(call: &::rules::vm::Call) -> Option<Line> {
+    match (call.entry.id, call.args.first()) {
+        (caps::id::TITLE, Some(Arg::Text(text))) => Some(Line::Title(text.clone())),
+        (caps::id::SET_CHECKPOINT, _) => Some(Line::Checkpoint),
+        _ => None,
+    }
+}
+
+const _: () = assert!(show::TITLE_UNITS == hud_kit_core::model::BANNER_UNITS);
+
+/// Shows a line to each of this machine's local users.
+fn show_line(roster: &[Roster], line: &Line) {
+    for user in roster.iter().filter_map(|p| p.user) {
+        match line {
+            Line::Title(text) => crate::hud_kit::title(user, text),
+            Line::Checkpoint => crate::hud_kit::notify(user, show::CHECKPOINT_LINE),
+        };
+    }
+}
+
+/// The lines the VM made since the last boundary, at `tick`: each shown to
+/// this machine's local users and queued for the channel.
+pub fn publish_lines(m: &dyn GuestMemory, ir: &Ir, tick: u32, lines: Vec<Line>) {
+    if lines.is_empty() {
+        return;
+    }
+    let roster = roster(m);
+    for line in lines {
+        show_line(&roster, &line);
+        if let Some(cue) = line_cue(ir, &line) {
+            push(tick, cue);
+        }
+    }
+}
+
+/// The cue that says a line on the clients.
+fn line_cue(ir: &Ir, line: &Line) -> Option<Cue> {
+    match line {
+        Line::Title(text) => text_index(ir, text).map(Cue::Title),
+        Line::Checkpoint => Some(Cue::Checkpoint),
+    }
+}
+
+/// The line a decoded cue says, from the blob's strings.
+fn cue_line(strings: &[String], cue: &Cue) -> Option<Line> {
+    match cue {
+        Cue::Title(text) => strings.get(usize::from(*text)).cloned().map(Line::Title),
+        Cue::Checkpoint => Some(Line::Checkpoint),
+        _ => None,
+    }
+}
+
+/// A text's place in the blob's string table.
+fn text_index(ir: &Ir, text: &str) -> Option<u16> {
+    ir.strings.iter().position(|t| t == text).and_then(|i| u16::try_from(i).ok())
 }
 
 struct Channel {
@@ -225,11 +295,19 @@ fn clear_sun() {
     }
 }
 
-/// Forgets the held state and hides the HUDs it fed, and forgets the music
-/// and the script's clock: a new match, a machine that left its session or a
-/// lost game starts it empty.
+/// Forgets the host script's objectives and hides the HUD they fed.
+fn clear_objectives() {
+    if std::mem::replace(&mut *lock(&OBJECTIVES), NO_OBJECTIVES) != NO_OBJECTIVES {
+        crate::objective_hud::clear();
+    }
+}
+
+/// Forgets the held state and hides the HUDs it fed, and forgets the music,
+/// the objectives and the script's clock: a new match, a machine that left
+/// its session or a lost game starts it empty.
 pub fn clear_held() {
     clear_sun();
+    clear_objectives();
     *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
     *lock(&HEARD) = None;
     retract_held();
@@ -467,14 +545,8 @@ fn arg_line(template: &str, values: &[Arg], name: &dyn Fn(u8) -> String) -> Stri
 /// index of the blob's string table, so a record names only what the
 /// verified blob holds.
 fn cue_of(ir: &Ir, audience: Audience, template: &str, values: &[Arg]) -> Option<Cue> {
-    let index = |s: &str| {
-        ir.strings
-            .iter()
-            .position(|t| t == s)
-            .and_then(|i| u16::try_from(i).ok())
-    };
     let holes = caps::holes(template)?;
-    let text = index(template)?;
+    let text = text_index(ir, template)?;
     let mut out = Vec::with_capacity(values.len());
     for (value, hole) in values.iter().zip(
         holes
@@ -488,7 +560,7 @@ fn cue_of(ir: &Ir, audience: Audience, template: &str, values: &[Arg]) -> Option
             (Arg::Team(t), _) => HoleValue::Team(*t),
             (Arg::Int(n), Some(caps::Hole::Time)) => HoleValue::Time(*n),
             (Arg::Int(n), _) => HoleValue::Int(*n),
-            (Arg::Text(name), _) => HoleValue::Enum(index(name)?),
+            (Arg::Text(name), _) => HoleValue::Enum(text_index(ir, name)?),
             _ => return None,
         });
     }
@@ -618,12 +690,15 @@ impl Heard {
 fn writes_of(cue: &Cue) -> Vec<(Write, Audience)> {
     match cue {
         Cue::Message(message) => vec![(Write::Cue, message.audience)],
-        Cue::StartClip(_) => vec![(Write::Cue, show::EVERYONE)],
+        Cue::StartClip(_) | Cue::Title(_) | Cue::Checkpoint => vec![(Write::Cue, show::EVERYONE)],
         Cue::Sound(sound) => vec![(Write::Sound, sound.audience), (Write::Cue, sound.audience)],
         Cue::Placed(_) => vec![(Write::Sound, show::EVERYONE), (Write::Cue, show::EVERYONE)],
-        Cue::Walls(_) | Cue::Markers { .. } | Cue::Pick(_) | Cue::Music(_) | Cue::Sun(_) => {
-            vec![(Write::Standing, 0)]
-        }
+        Cue::Walls(_)
+        | Cue::Markers { .. }
+        | Cue::Pick(_)
+        | Cue::Music(_)
+        | Cue::Sun(_)
+        | Cue::Objective(_) => vec![(Write::Standing, 0)],
     }
 }
 
@@ -706,6 +781,57 @@ fn present_sun(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     let now = cx.read(::bots::guest::game_tick).unwrap_or(0);
     crate::match_sun::set_script(heard_sun(crate::match_sun::script(), told, now));
     Ok(())
+}
+
+/// Each team's objective as the host last said it: the newest cue, as (tick,
+/// sequence), and the state on this machine's clock. None until a team's
+/// first; the HUD goes once every team said is empty.
+type Objectives = [Option<((u32, u8), Objective)>; MAX_TEAMS];
+const NO_OBJECTIVES: Objectives = [None; MAX_TEAMS];
+static OBJECTIVES: Mutex<Objectives> = Mutex::new(NO_OBJECTIVES);
+
+/// How far a repeat's clock may be from the one a client counts before the
+/// client takes it: a third of a second, so the seconds do not twitch with
+/// the channel's delay.
+const CLOCK_SLACK: u32 = TICKS_PER_SECOND as u32 / 3;
+
+/// Takes a team's objective said at `key`, at this machine's tick `now`; a
+/// late cue changes nothing.
+fn take_objective(held: &mut Objectives, key: (u32, u8), said: &ObjectiveCue, now: u32) {
+    let Some(slot) = held.get_mut(usize::from(said.team)) else { return };
+    let mut next = said.at(now);
+    if let Some((at, last)) = slot {
+        if key <= *at {
+            return;
+        }
+        if let (Some(ends), Some(told)) = (last.ends, next.ends)
+            && ends.abs_diff(told) <= CLOCK_SLACK
+        {
+            next.ends = Some(ends);
+        }
+    }
+    *slot = Some((key, next));
+}
+
+/// Draws the host's objectives for this machine's local users, each tick, as
+/// the host draws its own (`crate::objective_hud`). Hidden once when every
+/// team's is empty.
+pub fn draw_objectives(cx: &Cx) {
+    let held = *lock(&OBJECTIVES);
+    if held == NO_OBJECTIVES {
+        return;
+    }
+    let objectives = held.map(|h| h.map_or(Objective::default(), |(_, o)| o));
+    let Some(ir) = cx.read(script_ir) else { return };
+    let fed = cx.read(|m| {
+        let things = census::things(m).unwrap_or_default();
+        let zones = Zones::read(m, &Table::of_census(&things));
+        let now = ::bots::guest::game_tick(m).unwrap_or(0);
+        crate::objective_hud::publish(m, &ir, &objectives, now, &zones)
+    });
+    if !fed {
+        crate::objective_hud::clear();
+    }
 }
 
 /// The newest markers cue of each part a client acted on.
@@ -856,6 +982,16 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
                 None => Ok(()),
             };
         }
+        cue @ (Cue::Title(_) | Cue::Checkpoint) => {
+            let line = cue_line(&strings, &cue).ok_or("the title is not in the blob")?;
+            show_line(&cx.read(roster), &line);
+            return Ok(());
+        }
+        Cue::Objective(said) => {
+            let now = cx.read(::bots::guest::game_tick).unwrap_or(0);
+            take_objective(&mut lock(&OBJECTIVES), (cue.tick, cue.sequence), &said, now);
+            return Ok(());
+        }
         Cue::Message(message) => message,
         Cue::Walls(_) => return Err("a walls cue is read before the blob".into()),
         Cue::Markers { .. } => return Err("a markers cue is read before the blob".into()),
@@ -888,6 +1024,28 @@ mod tests {
              on tick { message(all, \"Wave {n}\") }\n",
         )
         .unwrap()
+    }
+
+    /// A title and a checkpoint read the same on a client as on the host, off
+    /// the wire and the client's own copy of the blob.
+    #[test]
+    fn a_client_says_the_hosts_title_and_checkpoint() {
+        let ir = ::rules::compile(
+            "rules \"M\" 1\ntype slayer\nrequires hud.message, player.spawn\n\
+             on round_start { title(\"The gate is open\")\n set_checkpoint() }\n",
+        )
+        .unwrap();
+        let title = Line::Title("The gate is open".into());
+        assert_eq!(line(&message_call(id::TITLE, vec![Arg::Text("The gate is open".into())])), Some(title.clone()));
+        assert_eq!(line(&message_call(id::SET_CHECKPOINT, Vec::new())), Some(Line::Checkpoint));
+        for host in [title, Line::Checkpoint] {
+            let cue = line_cue(&ir, &host).unwrap();
+            let bytes = cue.encode().unwrap();
+            let heard = Cue::decode(cue.kind(), &bytes, &ir.strings).unwrap();
+            assert_eq!(writes_of(&heard), vec![(Write::Cue, show::EVERYONE)]);
+            assert_eq!(cue_line(&ir.strings, &heard), Some(host));
+        }
+        assert_eq!(line_cue(&ir, &Line::Title("not in the blob".into())), None);
     }
 
     fn message_call(entry: u16, args: Vec<Arg>) -> ::rules::vm::Call {
@@ -962,6 +1120,30 @@ mod tests {
         let late = Sun::new(24 * H - 1, 0, 0);
         assert_eq!(heard_sun(late, Some((1, 0)), 50), late);
         assert_eq!(heard_sun(first, None, 200), None);
+    }
+
+    /// A client has the host's objective, its clock on its own ticks: a
+    /// repeat leaves the seconds alone, a new clock and an emptied objective
+    /// are taken, and a late cue says nothing.
+    #[test]
+    fn a_client_holds_each_teams_objective_and_counts_its_clock() {
+        let host = Objective { text: Some(0), meter: Some((1, 4)), ends: Some(900), ..Objective::default() };
+        let said = |o: &Objective, tick| ObjectiveCue::of(1, o, tick);
+        let mut held = NO_OBJECTIVES;
+        // The client's own clock runs 50 ticks ahead of the host's.
+        take_objective(&mut held, (600, 0), &said(&host, 600), 650);
+        assert_eq!(held[1].unwrap().1, Objective { ends: Some(950), ..host });
+        assert_eq!(held[0], None, "the other team has none");
+        let more = Objective { meter: Some((2, 4)), ..host };
+        take_objective(&mut held, (690, 0), &said(&more, 690), 743);
+        assert_eq!(held[1].unwrap().1, Objective { ends: Some(950), ..more }, "three ticks late");
+        take_objective(&mut held, (640, 0), &said(&host, 640), 744);
+        assert_eq!(held[1].unwrap().1.meter, Some((2, 4)), "a late cue");
+        let longer = Objective { ends: Some(1500), ..more };
+        take_objective(&mut held, (700, 0), &said(&longer, 700), 750);
+        assert_eq!(held[1].unwrap().1.ends, Some(1550), "a new clock");
+        take_objective(&mut held, (710, 0), &said(&Objective::default(), 710), 760);
+        assert!(held[1].unwrap().1.is_empty());
     }
 
     /// The authority takes its state back when its script goes, in a record

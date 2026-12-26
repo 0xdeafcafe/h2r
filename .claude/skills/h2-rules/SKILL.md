@@ -140,7 +140,7 @@ own powers.
 The fixed list (`h2 rules caps`): `game.traits`, `player.traits`,
 `player.team`, `player.spawn`, `player.weapons`, `player.disguise`,
 `player.camera`, `player.pick`, `objects.create`, `objects.delete`, `objects.move`,
-`ai.squads`, `vehicles.drive`, `sky.time`, `hud.message`, `game.rounds`, `firefight.director`, and the four
+`objects.damage`, `ai.squads`, `vehicles.drive`, `sky.time`, `hud.message`, `game.rounds`, `firefight.director`, and the four
 **grantable** `forge.move`, `forge.delete`, `forge.place`, `forge.scale`.
 
 - Only a `forge.*` capability can be given to a player:
@@ -454,13 +454,16 @@ a game plays of it:
   `set_velocity` have no entry; `push` moves objects. `check` lists these as unhostable. The host runtime
   also delivers only `init`, `round_start`, `kill`, `quit`, `timer`,
   `tick`, `bounce`, `bounced`, `touchdown`, `launch`, `grounded`, `spawn`,
-  `death`, `enter`, `leave`, `arrive`, `damage`, `pickup` and `drop`;
+  `death`, `enter`, `leave`, `arrive`, `damage`, `pickup`, `drop`, `press` and `squad_dead`;
   reads only scores, kills, deaths, `alive`, `team_of`, `lives`,
   `round_time_left`, `is_objective`, `carrier_of`, the label reads,
-  `inside`, `player_of`, `object_pos`, `object_vel` and the three biped reads; makes only `score`, `end_round`, `next_round`, `set_lives`,
+  `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive` and the three biped reads; makes only `place_squad`, `hunt` and `erase_squad` (on a map with a Firefight kit, 32 actors alive at most), `score`, `end_round`, `next_round`, `set_lives`,
   `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `sound_at` (one at a point), `music` and `music_stop` (one looping sound for everyone), `set_time_of_day` and `reset_time_of_day` (the sun's hour on every machine), `say` (an AI unit's own line), `announce` (one of the game's own events about a player), `set_loadout` (the
   multiplayer weapon list's tags only), `spawn_areas` and `spawn_near`
-  (a team's spawn rule, read at each spawn), `set_body` (a team's body,
+  (a team's spawn rule, read at each spawn), `set_checkpoint` (each player
+  spawns near where they stood; nothing else is saved), `title` (one line of
+  at most 62 characters for everyone), `damage` (a part of a full body, 0 to
+  1, off an object's health), `set_body` (a team's body,
   Spartan or Elite, at each spawn), `show_area` and `hide_area` (a zone's
   boundary drawn in play, at most eight), `teleport` (an object put at a
   `vec` or at another object's place; a position outside the world is a
