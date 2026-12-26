@@ -585,7 +585,9 @@ impl Studio {
         app.sync_bench();
         self.library.follow(app);
         app.frame.library.window = ui.main_viewport().work_size()[0];
-        if !app.frame.library.narrow() && self.library_beside(app) {
+        // A document's screen has the library in a pane of its own.
+        let own = self.shell.has(app, app.front_page()) && app.library_beside();
+        if own || !app.frame.library.narrow() && self.library_beside(app) {
             // Over a page it does not stand beside, the library stays until
             // it is folded. Elsewhere a wide window has it docked or folded.
             app.frame.library.overlay = false;
@@ -1396,8 +1398,7 @@ impl Studio {
     }
 
     /// A tag's Changes lens (`tags::changes`): the account of what
-    /// differs, every column, with **Show beside the form** for a wide
-    /// page; under it, folded, the write target's package patches
+    /// differs, every column; under it, folded, the write target's package patches
     /// (`patches::section`), each a column of a change.
     fn changes_lens(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let Some(id) = app.shown_tags().selected else {
@@ -1405,12 +1406,6 @@ impl Studio {
             return;
         };
         let st = &mut self.tags;
-        if app.tag_views.live.changes_beside == Some(false) {
-            if controls::ghost(ui, "Show beside the form", "changes-beside-show") {
-                app.tag_views.live.changes_beside = Some(true);
-            }
-            ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Tag data form");
-        }
         super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, actions);
         theme::section_gap(ui);
         if theme::fold(ui, "Package patches##changes-patches", false) {
@@ -1477,7 +1472,7 @@ impl Studio {
             if lost_tag(ui, app) {
                 return;
             }
-            super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
+            super::tags::fields(ui, app, &mut self.tags, self.dialogs, gpu, &mut self.map_list, actions);
         });
         drop(pad);
     }

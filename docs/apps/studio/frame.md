@@ -26,7 +26,7 @@ The words, one each across the window and the guide:
 | Documents | open pages and editors | one row with **Home** first, then **World**, Scripts and Cinematics with a level open, followed by other pages and documents. The page in front is raised with an accent rule. The tag library is not a tab: it is the sidebar at the window's left ([The tag library sidebar](#the-tag-library-sidebar)). The Scenarios picker is in the bar's Maps menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the page in front | the scenario viewport, or the page the strip lights; the tag library sidebar stands beside the document's pages and the tag tools |
-| Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the tabs, the toolbar and its search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
+| Bench | one asset | the active editor. A tag's form is a [screen](screens.md) of its own, and the editor of its kind the whole Bench: the head's write chip and **Save**, the tabs, then the editor and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer | work waiting or running | Jobs (background tasks and logs), Game sync (what the running game has and waits for, and one line to the [Changes page](changes-page.md) while anything is unsaved; generation), Problems, Console, Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
 ## The window

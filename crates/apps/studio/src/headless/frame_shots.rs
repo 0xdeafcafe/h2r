@@ -454,24 +454,15 @@ fn the_frame_screens_render_with_one_shape() {
     let share = here_share(&h, "viewport", "side-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // A tag keeps the World beside it, at the form's 50 / 50 share, so an
-    // edit is seen in the game as it is made. World beside off parks it.
+    // A tag is a document of its own: the library at its left, its panes at
+    // its right.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
-    shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
+    shot(&mut h, &mut app, &dir, "3-tag-data");
     h.scene.find("Weapon section###section-").expect("the kind's own section");
     assert_eq!(app.frame.chain.links.len(), 3);
-    assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
-    app.frame.world_beside = Some(false);
-    h.frames(&mut app, 3).unwrap();
-    assert!(rect(&h, "viewport").is_none(), "World beside off parks the World");
-    app.frame.world_beside = None;
-    h.frames(&mut app, 3).unwrap();
-    // The Bench holds the tag's page alone: no Scenario tags column.
-    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
-    let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
-    let bench = head[2] - head[0];
-    let share = (here[2] - here[0]) / (here[2] - here[0] + bench);
-    assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
+    assert!(rect(&h, "viewport").is_none(), "the form has the document");
+    let (library, page) = (rect(&h, "pane-tag-library").unwrap(), rect(&h, "screen-tag").unwrap());
+    assert!(library[2] <= page[0] + 0.5, "{library:?} {page:?}");
 
     // Bitmap: an Editor, so the bench has the room: Here at 20 %, 288 pt
     // of this 1440 pt window, over the 260 pt floor (`bench_share::widths`

@@ -197,12 +197,11 @@ fn the_status_bar_says_the_selection_problems_and_live() {
     let (mut app, ..) = crate::app::tag_tests::app(&dir);
     h.frames(&mut app, 4).unwrap();
     open(&mut h, &mut app, slot2(), "data");
-    // The bar is the page's last band, its full width, 24 high.
-    let (bar, _) = h.scene.find("win:##bench-status").expect("the status bar");
-    assert!((bar[3] - bar[1] - crate::ui::tags::grid::STATUS_H).abs() < 0.5, "24 high: {bar:?}");
-    if let Ok((form, _)) = h.scene.find("win:bench-head") {
-        assert!(bar[1] >= form[3] - 0.5, "under the head: {bar:?} {form:?}");
-    }
+    // The bar is under the form, the window's full width.
+    let (bar, _) = h.scene.find("win:###status-tag").expect("the status bar");
+    assert!((bar[3] - bar[1] - crate::ui::kit::tokens::size::STATUS).abs() < 0.5, "{bar:?}");
+    let (page, _) = h.scene.find("win:###screen-tag").expect("the form");
+    assert!(bar[1] >= page[3] - 0.5, "under the form: {bar:?} {page:?}");
     h.screenshot(&mut app, 4, &shots().join("tag-status-bar.png")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
