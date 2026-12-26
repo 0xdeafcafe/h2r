@@ -1,6 +1,6 @@
 # The level without the game
 
-Status: Partly built. Slices 1, 2 and 4 are built; what is not is marked **Design** in [the slices](#slices).
+Status: Partly built. Slices 1, 2, 4 and 6 are built; what is not is marked **Design** in [the slices](#slices).
 Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/apps/level-view` (`read.rs` reads the level, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
@@ -223,12 +223,25 @@ last camera move. It is the test for closing each gap above.
 
 ### Rebuilding the renderer
 
-**Design.** `game.rebuild {target}`:
+`game.rebuild {target}` (`play/rebuild/renderer.rs`):
 
 | `target` | Builds | Restarts | Keeps |
 |---|---|---|---|
-| `renderer` | `-p level-view` | `level-view` | the game, the edits, the camera |
+| `renderer` | `-p level-view` | `level-view` | the game, the edits, the camera, the selection |
 | `game` (default) | `-p cli --bin h2` | the game | the edits, the camera ([engine-loop.md](engine-loop.md)) |
+
+The build, its errors and its answer are the game's. The process that runs
+draws on until the build has worked. It then gives its last picture, ends,
+and the new one opens the same level. Where the game's picture is on show it
+stays there: `before` and `after` are the renderer's own pictures.
+
+A new process that ends, cannot open the level or draws nothing in 300 s is
+replaced by the binary from before the build (`level-view-before`), and the
+answer has the reason. `after` is taken once the whole level is up and has
+settled, or 120 s after the first picture.
+
+`level-view` is built where the running one came from. One that was never
+built goes beside the `h2` in use.
 
 A `native-render` edit rebuilds five crates of the process:
 
@@ -273,7 +286,7 @@ and answers one JSON-RPC line per request.
 | 3 | `HostSky` and `HostObjects` in a crate below `game-core` | Design |
 | 4 | Tag, bitmap and geometry edits reach the process | Built |
 | 5 | The process draws in Edit whether or not a game is at rest; the comparison | Design |
-| 6 | `game.rebuild {target: "renderer"}` | Design |
+| 6 | `game.rebuild {target: "renderer"}` | Built |
 
 ## Rules and limits
 
@@ -307,6 +320,7 @@ and answers one JSON-RPC line per request.
 - How much longer a game takes to boot in the background state.
 - The memory both processes hold with one level open.
 - The time from an edit to its picture.
+- A real build of the renderer by `game.rebuild`.
 
 ## Related
 
