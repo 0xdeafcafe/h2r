@@ -58,9 +58,16 @@ A picture never waits for what it can do without.
 
 Pictures 1 to 5 are **sketches** (`scenario_edit::native_view::sketch`):
 base map times lightmap, through the pass the Flat look uses. They need no
-material program and nothing traced. The placements, the map's camera, the
-fog and the collision come from a thread of their own and join the picture
-when they are read. What is in view, and the nearest of it, is read first.
+material program and nothing traced. What is in view, and the nearest of it,
+is read first.
+
+Two threads read what is no picture, and each part joins the picture that is
+on show:
+
+| Thread | Reads | Waited for by |
+|---|---|---|
+| facts | the placements, the sun and the fog, from the scenario and its sky (`sketch::Placed`) | the objects |
+| survey, after it | the structure once more, then the opening camera (`session::opening_camera`), then the collision with what is drawn over it | a client that gave no camera; the collision look |
 
 - Textures, materials and models are read on every core but two, at most
   eight (`sketch::Readers`: the map open once a thread).
@@ -77,7 +84,7 @@ when they are read. What is in view, and the nearest of it, is read first.
   the objects' models are, and join the picture that is on show when they
   are ready.
 - An edited copy shows no sketch: the picture before it stays until the
-  whole copy is ready, its sky and its objects with it.
+  whole copy is ready, its sky, its objects and its collision with it.
 - The last two levels read stay in the process, decoded and compiled.
   Opening one of them again costs its upload and the trace. A map file that
   changed is read again.
@@ -261,7 +268,8 @@ It answers at once. `view.compare_renderers.status` has the rest:
 The PNGs go to `view/compare` under Studio's output directory; the last five
 comparisons' are kept. It is refused while the game plays, draws from its
 player's view or is on another level: `game.pause` or stopping Play holds
-the game's picture still. Both draw the Lighting row Studio shows, but not
+the game's picture still. A game that has just come up is waited for until
+it draws from the editor's camera. Both draw the Lighting row Studio shows, but not
 on one clock, so water and moving clouds differ. To see what a change alone
 does, compare before and after it: the gaps are the same in both.
 
