@@ -94,6 +94,9 @@ pub struct FakeGame {
     /// The music playing (`music`), by its tag path; none for silence
     /// (`vm::RulesExt::music`).
     pub music: Option<String>,
+    /// The clock a script put the sun on (`set_time_of_day`); none for the
+    /// game type's settings or the map's own (`vm::RulesExt::sun`).
+    pub sun: Option<crate::sun::Sun>,
     /// Game events announced, in call order: the event as the script names
     /// it and the player it is about.
     pub announced: Vec<(String, u8)>,
@@ -787,6 +790,7 @@ impl FakeGame {
             self.shown.clear();
             self.markers.clear();
             self.music = None;
+            self.sun = None;
             self.object_velocities.clear();
         }
         if let Input::Quit(p) = *input {
@@ -1027,7 +1031,19 @@ impl Game for FakeGame {
             }
             return;
         }
+        if let (id::SET_TIME_OF_DAY, [Arg::Fixed(hour), Arg::Fixed(speed)]) = (call.entry.id, call.args.as_slice()) {
+            if let Some(next) = crate::sun::Sun::new(*hour, *speed, self.tick)
+                && self.sun.is_none_or(|s| s.from(self.tick) != next)
+            {
+                self.sun = Some(next);
+            }
+            return;
+        }
         match (call.entry.id, call.args.first()) {
+            (id::RESET_TIME_OF_DAY, _) => {
+                self.sun = None;
+                return;
+            }
             (id::MUSIC, Some(Arg::Tag(Some(path)))) => {
                 self.music = Some(path.clone());
                 return;

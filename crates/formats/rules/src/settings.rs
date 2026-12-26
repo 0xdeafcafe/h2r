@@ -92,6 +92,10 @@ pub enum ExtField {
     Speed,
     UnlimitedGrenades,
     DayNight,
+    /// The hour the sun stands at, or starts from (0 the map's own).
+    TimeOfDay,
+    /// Minutes a whole day takes while the sun moves (0 the map's own).
+    DayLength,
 }
 
 /// Where a row's value is stored.
@@ -323,6 +327,28 @@ const RESPAWN_MODIFIERS: &[Named] = &[
     n("cycling", "Cycling", 1),
     n("none", "None", 2),
 ];
+
+/// Time of day (the `hx` block): a clock hour, 1 to 24, 24 being midnight.
+/// 0 keeps the map's own light. Any other whole hour is written as a
+/// number (`time_of_day = 17`).
+const HOURS: &[Named] = &[
+    n("map_default", "As the Map", 0),
+    n("dawn", "Dawn", 6),
+    n("noon", "Noon", 12),
+    n("dusk", "Dusk", 19),
+    n("night", "Night", 22),
+    n("midnight", "Midnight", 24),
+];
+
+/// The latest hour [`HOURS`] takes: midnight.
+pub const LAST_HOUR: i32 = 24;
+
+/// Day length (the `hx` block): the minutes of play a whole day takes
+/// while the sun moves. 0 is the map's own pace.
+const DAY_LENGTHS: &[Named] = &[n("map_default", "As the Map", 0)];
+
+/// The longest day, in minutes.
+pub const LONGEST_DAY: i32 = 240;
 
 /// Juggernaut movement and ball speed (settings 96 and 45).
 const SPEEDS: &[Named] = &[
@@ -752,6 +778,10 @@ pub const TABLE: &[Row] = &[
     ),
     // Append only: compiled scripts name these rows by index.
     row("day_night", "Day-night cycle", Kind::Bool, Store::Ext(ExtField::DayNight), ALL),
+    // The light the match plays under. Seen with Lighting set to Dynamic:
+    // Retail lighting keeps the light baked into the level.
+    row("time_of_day", "Time of Day", choice(LAST_HOUR, HOURS), Store::Ext(ExtField::TimeOfDay), ALL),
+    row("day_length", "Day Length", choice(LONGEST_DAY, DAY_LENGTHS), Store::Ext(ExtField::DayLength), ALL),
 ];
 
 /// The row at `index`.
@@ -784,7 +814,7 @@ pub fn nearest(name: &str) -> Option<&'static str> {
 }
 
 /// The text of a row's value: "On", "None", a choice's label, "5 minutes",
-/// "50%", or the number.
+/// "50%", "17:00", or the number.
 pub fn value_label(index: u16, value: i32) -> String {
     let Some(r) = row_at(index) else {
         return value.to_string();
@@ -799,7 +829,14 @@ pub fn value_label(index: u16, value: i32) -> String {
         Kind::Choice { names, .. } => names
             .iter()
             .find(|c| c.value == value)
-            .map_or_else(|| value.to_string(), |c| c.label.to_string()),
+            .map_or_else(
+                || match r.store {
+                    Store::Ext(ExtField::TimeOfDay) => format!("{value}:00"),
+                    Store::Ext(ExtField::DayLength) => duration(value * 60),
+                    _ => value.to_string(),
+                },
+                |c| c.label.to_string(),
+            ),
         Kind::Percent { .. } => format!("{value}%"),
     }
 }
@@ -939,6 +976,22 @@ mod tests {
         assert!(!applies(TABLE.len() as u16, 2));
     }
 
+    /// The two rows of the match's light, after `day_night`: a compiled
+    /// script names them by index.
+    #[test]
+    fn the_time_of_day_rows_come_after_day_night_and_name_the_hours() {
+        let (day_night, _) = named("day_night").unwrap();
+        let (hour, time) = named("time_of_day").unwrap();
+        let (length, day) = named("day_length").unwrap();
+        assert_eq!((hour, length), (day_night + 1, day_night + 2));
+        for (name, at) in [("map_default", 0), ("dawn", 6), ("noon", 12), ("dusk", 19), ("night", 22), ("midnight", 24)] {
+            assert_eq!(time.choice(name), Some(at), "{name}");
+        }
+        assert!(time.in_range(17) && !time.in_range(25) && !time.in_range(-1));
+        assert!(day.in_range(LONGEST_DAY) && !day.in_range(LONGEST_DAY + 1));
+        assert!(time.applies(2) && time.applies(crate::SCRIPT_INDEX) && !time.is_record());
+    }
+
     #[test]
     fn values_have_labels_and_none_where_the_row_says() {
         let at = |name| named(name).unwrap().0;
@@ -960,6 +1013,12 @@ mod tests {
         assert_eq!(value_label(at("weapon_respawn"), 0), "Map Default");
         assert_eq!(value_label(at("weapon_respawn"), 2), "Half Time");
         assert_eq!(named("lives").unwrap().1.none_value(), None);
+        assert_eq!(value_label(at("time_of_day"), 0), "As the Map");
+        assert_eq!(value_label(at("time_of_day"), 6), "Dawn");
+        assert_eq!(value_label(at("time_of_day"), 17), "17:00");
+        assert_eq!(value_label(at("day_length"), 0), "As the Map");
+        assert_eq!(value_label(at("day_length"), 24), "24 minutes");
+        assert_eq!(value_label(at("day_length"), 120), "2 hours");
         assert_eq!(nearest("score_limt"), Some("score_limit"));
         assert_eq!(nearest("zzzz"), None);
     }

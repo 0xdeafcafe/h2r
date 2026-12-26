@@ -4,6 +4,7 @@
 //! Each is sent when it changes, or again on its repeat, and nothing is
 //! copied or encoded on a tick that leaves it as it was.
 
+use ::rules::sun::Sun;
 use guest_layout::GuestMemory;
 
 use super::{Runtime, Status};
@@ -70,12 +71,22 @@ pub fn music_due(last: Option<(Option<u16>, u32)>, music: Option<u16>, tick: u32
     }
 }
 
+/// Whether the authority sends the clock cue now, as [`walls_due`] says of a
+/// list: no clock is the empty one.
+pub fn sun_due(last: Option<(Option<Sun>, u32)>, sun: Option<Sun>, tick: u32) -> bool {
+    match last {
+        None => sun.is_some(),
+        Some((sent, at)) => sent != sun || tick.wrapping_sub(at) >= ::rules::show::SUN_REPEAT,
+    }
+}
+
 /// The cues that take a script's shows off the clients when it goes, for the
 /// kinds it sent any of, and each of the pickers `picks` it last offered.
 pub fn parting_cues(
     walls: bool,
     markers: bool,
     music: bool,
+    sun: bool,
     picks: &[::rules::vm::PickOffer],
 ) -> Vec<::rules::show::Cue> {
     use ::rules::show::{Cue, marker_cues};
@@ -88,6 +99,9 @@ pub fn parting_cues(
     }
     if music {
         out.push(Cue::Music(None));
+    }
+    if sun {
+        out.push(Cue::Sun(None));
     }
     out.extend(picks.iter().map(|old| {
         Cue::Pick(::rules::vm::PickOffer {
@@ -181,15 +195,42 @@ impl Runtime {
         }
     }
 
+    /// Sends the script's clock to the clients (`::rules::show::Cue::Sun`),
+    /// as [`Runtime::send_walls`] sends its areas: the hour it reads now and
+    /// its speed, which they count on from their own tick.
+    pub fn send_sun(&mut self, tick: u32) {
+        let sun = match &self.status {
+            Status::Running(r) if r.authority == Some(true) && !self.film => r.vm.sun(),
+            _ => return,
+        };
+        if sun_due(self.sun_cue, sun, tick) {
+            let cue = ::rules::show::Cue::Sun(sun.map(|s| (s.at(tick), s.speed)));
+            crate::rules::world::show::push(tick, cue);
+            self.sun_cue = Some((sun, tick));
+        }
+    }
+
+    /// Hands the script's clock to this machine's sun
+    /// (`crate::match_sun`), and once more with none when the script gave it
+    /// back or went.
+    pub fn publish_sun(&mut self) {
+        let sun = self.running().and_then(|r| r.vm.sun());
+        if sun.is_some() || self.sunned {
+            self.sunned = sun.is_some();
+            crate::match_sun::set_script(sun);
+        }
+    }
+
     /// Before the running script goes: the clients hear that its walls,
-    /// markers, music and pickers went, which no later tick would send.
+    /// markers, music, clock and pickers went, which no later tick would send.
     pub fn clear_viewers(&mut self) {
         let walls = self.wall_cue.take().is_some();
         let markers = self.marker_cue.take().is_some();
         let music = self.music_cue.take().is_some();
+        let sun = self.sun_cue.take().is_some();
         let picks = self.pick_cue.take().map_or(Vec::new(), |(offers, _)| offers);
         let Status::Running(r) = &self.status else { return };
-        for cue in parting_cues(walls, markers, music, &picks) {
+        for cue in parting_cues(walls, markers, music, sun, &picks) {
             crate::rules::world::show::push(r.vm.ext().tick, cue);
         }
     }

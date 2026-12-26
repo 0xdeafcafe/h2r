@@ -198,6 +198,12 @@ pub enum Cue {
     /// music on, silence included, so a machine that joins late or misses one
     /// has it.
     Music(Option<u16>),
+    /// The script's clock (`set_time_of_day`; `vm::RulesExt::sun`): the hour
+    /// it reads as the cue is sent and its speed, both 16.16; none when the
+    /// script has none, and the game type's settings hold again. Sent when it
+    /// changes and every [`SUN_REPEAT`] ticks from the first clock on, as the
+    /// music is; the machine told counts it from its own tick.
+    Sun(Option<(i32, i32)>),
 }
 
 /// Whether `music` is an entry of `tags` of the music group: a cue names
@@ -253,6 +259,11 @@ pub const MUSIC: u8 = 7;
 /// How often the authority repeats the music cue, in ticks:
 /// [`WALLS_REPEAT`], for the same reason.
 pub const MUSIC_REPEAT: u32 = WALLS_REPEAT;
+/// The script's clock's kind byte.
+pub const SUN: u8 = 8;
+/// How often the authority repeats the clock cue, in ticks:
+/// [`WALLS_REPEAT`], for the same reason.
+pub const SUN_REPEAT: u32 = WALLS_REPEAT;
 
 impl Cue {
     /// The kind byte of the `Cue` record's payload.
@@ -266,6 +277,7 @@ impl Cue {
             Cue::Markers { .. } => MARKERS,
             Cue::Placed(_) => PLACED,
             Cue::Music(_) => MUSIC,
+            Cue::Sun(_) => SUN,
         }
     }
 
@@ -294,6 +306,13 @@ impl Cue {
             Cue::Pick(offer) => offer.encode(),
             Cue::Placed(sound) => Ok(sound.encode()),
             Cue::Music(music) => Ok(music.map_or(Vec::new(), |m| m.to_le_bytes().to_vec())),
+            Cue::Sun(None) => Ok(Vec::new()),
+            Cue::Sun(Some((hour, speed))) => {
+                if !(crate::sun::Sun { hour: *hour, speed: *speed, since: 0 }).fits() {
+                    return Err(CueError::BadSun);
+                }
+                Ok([hour.to_le_bytes(), speed.to_le_bytes()].concat())
+            }
         }
     }
 
@@ -341,6 +360,19 @@ impl Cue {
                 [] => Ok(Cue::Music(None)),
                 [low, high] => Ok(Cue::Music(Some(u16::from_le_bytes([low, high])))),
                 [_] => Err(CueError::Truncated),
+                _ => Err(CueError::TrailingBytes),
+            },
+            SUN => match *bytes {
+                [] => Ok(Cue::Sun(None)),
+                [a, b, c, d, e, f, g, h] => {
+                    let (hour, speed) = (i32::from_le_bytes([a, b, c, d]), i32::from_le_bytes([e, f, g, h]));
+                    if (crate::sun::Sun { hour, speed, since: 0 }).fits() {
+                        Ok(Cue::Sun(Some((hour, speed))))
+                    } else {
+                        Err(CueError::BadSun)
+                    }
+                }
+                _ if bytes.len() < 8 => Err(CueError::Truncated),
                 _ => Err(CueError::TrailingBytes),
             },
             kind => Err(CueError::UnknownKind(kind)),
@@ -401,6 +433,8 @@ pub enum CueError {
     UnknownKind(u8),
     /// The type byte names no custom round-start clip.
     NoStartClip(u8),
+    /// The hour is outside the day, or the speed over the fastest.
+    BadSun,
     /// The payload is over [`MAX_CUE_BYTES`].
     TooLong(usize),
     /// The payload ends inside a field.
@@ -1104,6 +1138,18 @@ mod tests {
         assert_eq!(check_music(3, &tags), Err(CueError::BadSound(3)));
     }
 
+    #[test]
+    fn a_clock_cue_round_trips_and_holds_the_hour_to_the_day() {
+        for sun in [None, Some((0, 0)), Some((19 << 16, -(1 << 16)))] {
+            let cue = Cue::Sun(sun);
+            assert_eq!(Cue::decode(cue.kind(), &cue.encode().unwrap(), &[]), Ok(cue));
+        }
+        assert_eq!(Cue::Sun(Some((24 << 16, 0))).encode(), Err(CueError::BadSun));
+        assert_eq!(Cue::decode(SUN, &[0xff; 8], &[]), Err(CueError::BadSun));
+        assert_eq!(Cue::decode(SUN, &[0; 5], &[]), Err(CueError::Truncated));
+        assert_eq!(Cue::decode(SUN, &[0; 9], &[]), Err(CueError::TrailingBytes));
+    }
+
     /// The codec on arbitrary bytes: decoding never panics, and what
     /// decodes encodes back to the bytes it came from. A fixed seed makes
     /// the run the same each time.
@@ -1120,7 +1166,7 @@ mod tests {
         for _ in 0..4000 {
             let len = (next() % (MAX_CUE_BYTES as u64 + 4)) as usize;
             let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
-            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, (next() % 256) as u8] {
+            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, SUN, (next() % 256) as u8] {
                 if let Ok(cue) = Cue::decode(kind, &bytes, &strings) {
                     assert_eq!(cue.kind(), kind);
                     assert_eq!(cue.encode().as_deref(), Ok(bytes.as_slice()));

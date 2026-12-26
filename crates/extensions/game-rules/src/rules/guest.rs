@@ -51,7 +51,8 @@ pub const SCORE_CLAMP: i32 = 30_000;
 /// The variant fields the runtime reads, and where. A script that reads
 /// any other [`::rules::caps::VARIANT_FIELDS`] name is refused at load:
 /// its offset is not traced.
-pub const VARIANT_FIELDS_READ: &[&str] = &["team_play", "score_limit", "time_limit", "lives"];
+pub const VARIANT_FIELDS_READ: &[&str] =
+    &["team_play", "score_limit", "time_limit", "lives", "time_of_day", "day_night", "day_length"];
 
 fn globals(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     Ok(Some(m.u32(points::GAME_GLOBALS.base)?).filter(|&g| g != 0))
@@ -138,6 +139,15 @@ pub fn variant(m: &dyn GuestMemory, field: &str) -> Result<i32, MemFault> {
         "score_limit" => m.i32(v + VARIANT_SCORE_LIMIT)?,
         "time_limit" => m.i32(v + VARIANT_TIME_LIMIT)?,
         "lives" => m.i32(g + ff::GLOBALS_LIVES)?,
+        // The match's light is our block's, not the record's own.
+        "time_of_day" | "day_night" | "day_length" => {
+            let e = block(m)?.map_or(variants::ext::Ext::RETAIL, |b| variants::ext::Ext::in_effect(&b));
+            match field {
+                "time_of_day" => i32::from(e.time_of_day),
+                "day_length" => i32::from(e.day_length),
+                _ => i32::from(e.day_night),
+            }
+        }
         _ => 0,
     })
 }
