@@ -75,7 +75,7 @@ impl Provider for Encounters {
     }
 }
 
-fn refusal(r: Refusal) -> RpcError {
+pub(super) fn refusal(r: Refusal) -> RpcError {
     match r {
         Refusal::Params(why) => err(code::INVALID_PARAMS, why),
         Refusal::Refused(why) => err(code::REFUSED, why),

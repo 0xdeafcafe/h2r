@@ -1,0 +1,273 @@
+//! The events of an invented level whose trigger volume is named `yard`.
+use ::rules::events::{Action as Does, Audience, Condition, Door, Event, Repeat, Ticks, Trigger, Who};
+use agent_proto::rules::{ReloadResult, Reloaded};
+use scenario_edit::{BlockKind, Command, Value, fixture};
+
+use super::*;
+use crate::app::shell_tests::Temp;
+use crate::app::{Action, ToolKind};
+
+fn app(t: &Temp) -> App {
+    let map = t.0.join("arena.map");
+    std::fs::write(&map, fixture::fixture_with_named_volumes()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(map));
+    assert!(app.session.is_open());
+    app
+}
+
+/// With a script started.
+fn started(t: &Temp) -> App {
+    let mut app = app(t);
+    app.event_apply(EventAction::Start).unwrap();
+    app
+}
+
+fn says(text: &str) -> Does {
+    Does::Message { to: Audience::All, text: text.into() }
+}
+
+fn enters(name: &str) -> Event {
+    Event::new(name, Trigger::Enters { area: "yard".into(), who: Who::Players }, vec![says("in")])
+}
+
+fn add(app: &mut App, event: Event) -> usize {
+    app.event_apply(EventAction::Add { name: None, event: Some(Box::new(event)) }).unwrap().unwrap()
+}
+
+fn names(app: &mut App) -> Vec<String> {
+    app.events_now().list.events.iter().map(|e| e.name.clone()).collect()
+}
+
+fn paired(app: &mut App) {
+    app.pairing.published = Some(serde_json::json!({"state": "connected", "socket": "/tmp/none.sock"}));
+}
+
+#[test]
+fn a_level_with_no_script_says_so_and_starts_one() {
+    let t = Temp::new("events-start");
+    let mut app = app(&t);
+    assert_eq!(app.events_now().reading, Reading::NoScript);
+    let add = EventAction::Add { name: None, event: None };
+    let why = app.event_apply(add.clone()).unwrap_err();
+    assert!(why.message().contains("Start a script"), "{}", why.message());
+    assert_eq!(app.events.refused.as_deref(), Some(why.message()));
+
+    let front = app.front_doc();
+    app.event_apply(EventAction::Start).unwrap();
+    assert_eq!(app.front_doc(), front, "the level stays in front");
+    assert!(!app.rules.show && !app.rules.dirty());
+    assert!(app.rules.text.starts_with("rules \"arena\" 1\n"), "{}", app.rules.text);
+    assert_eq!(app.events_now().reading, Reading::Ready);
+    app.event_apply(add).unwrap();
+    assert_eq!(names(&mut app), ["event_1"]);
+    assert!(app.events_now().findings.is_empty());
+    assert!(app.event_apply(EventAction::Start).is_err(), "there is a script");
+}
+
+#[test]
+fn a_script_that_plays_a_built_in_game_holds_none() {
+    let t = Temp::new("events-uses");
+    let mut app = started(&t);
+    app.rules.set_text("rules \"Mine\" 1\ntype slayer\nuses slayer\n".into());
+    assert_eq!(app.events_now().reading, Reading::BuiltIn("slayer".into()));
+    assert!(app.event_apply(EventAction::Add { name: None, event: None }).is_err());
+    // It has edits nobody saved, so the script is asked about first.
+    assert!(app.event_apply(EventAction::Start).unwrap_err().message().contains("unsaved"));
+    assert_eq!(app.rules.replacing, Some(Replacement::Named("arena".into())));
+}
+
+#[test]
+fn the_list_and_the_script_are_one() {
+    let t = Temp::new("events-one");
+    let mut app = started(&t);
+    let i = add(&mut app, enters("ambush"));
+    assert_eq!((i, app.events.selected), (0, Some(0)));
+    assert!(app.rules.text.contains("on enter(yard"), "{}", app.rules.text);
+    assert!(app.rules.dirty(), "Save has something to write");
+    // An edit of the text is in the list.
+    let text = app.rules.text.replace("\"in\"", "\"inside\"");
+    app.rules.set_text(text);
+    assert_eq!(app.events_now().list.events[0].actions, [says("inside")]);
+    // One the list cannot show is said, and nothing is written over it.
+    let broken = app.rules.text.replace("// ---- end of events ----", "");
+    app.rules.set_text(broken.clone());
+    assert_eq!(app.events_now().reading, Reading::Unread);
+    assert!(!app.events_now().findings.is_empty());
+    assert!(app.event_apply(EventAction::Remove(0)).is_err());
+    assert_eq!(app.rules.text, broken);
+}
+
+#[test]
+fn an_edit_the_script_cannot_hold_changes_nothing() {
+    let t = Temp::new("events-refused");
+    let mut app = started(&t);
+    add(&mut app, enters("ambush"));
+    let before = app.rules.text.clone();
+    let door = Does::Door { door: "gate".into(), to: Door::Open };
+    let to = Box::new(Event { actions: vec![door], ..enters("ambush") });
+    let why = app.event_apply(EventAction::Set { event: 0, to }).unwrap_err();
+    assert!(why.message().contains("nothing named \"gate\""), "{}", why.message());
+    assert_eq!(app.rules.text, before);
+    // It is not an undo step either: Undo takes the event itself.
+    app.dispatch(Action::UndoIn(ToolKind::Scenario));
+    assert!(names(&mut app).is_empty());
+    assert!(matches!(app.event_apply(EventAction::Remove(3)), Err(Refusal::Params(_))));
+}
+
+#[test]
+fn a_new_name_is_taken_by_the_events_that_ask_about_it() {
+    let t = Temp::new("events-rename");
+    let mut app = started(&t);
+    add(&mut app, enters("ambush"));
+    let asks = vec![Condition::Happened { event: "ambush".into() }];
+    add(&mut app, Event { conditions: asks, ..enters("reward") });
+    let to = Box::new(enters("trap"));
+    app.event_apply(EventAction::Set { event: 0, to }).unwrap();
+    let now = app.events_now();
+    assert_eq!(now.list.events[1].conditions, [Condition::Happened { event: "trap".into() }]);
+    // One that is asked about stays, and the reason names who asks.
+    let why = app.event_apply(EventAction::Remove(0)).unwrap_err();
+    assert!(why.message().contains("reward"), "{}", why.message());
+    app.event_apply(EventAction::Duplicate(1)).unwrap();
+    assert_eq!(names(&mut app), ["trap", "reward", "reward_2"]);
+    app.event_apply(EventAction::Move { from: 2, to: 0 }).unwrap();
+    assert_eq!(names(&mut app), ["reward_2", "trap", "reward"]);
+    assert_eq!(app.events.selected, Some(0));
+}
+
+#[test]
+fn a_drag_is_one_step_and_the_map_undoes_events_in_the_order_made() {
+    let t = Temp::new("events-undo");
+    let mut app = started(&t);
+    let flag = |app: &App| {
+        app.session.scenario().unwrap().get(BlockKind::NetgameFlags, 0, "position").unwrap().as_vec3().unwrap()[0]
+    };
+    let was = flag(&app);
+    add(&mut app, enters("ambush"));
+    let to = Value::Vec3([10.0, 3.0, 3.0]);
+    app.session.apply(Command::set(BlockKind::NetgameFlags, 0, "position", to)).unwrap();
+    for ticks in [30, 60, 90] {
+        let to = Box::new(Event { delay: Ticks(ticks), ..enters("ambush") });
+        app.event_apply(EventAction::Gesture { event: 0, to }).unwrap();
+        assert_eq!(app.events_now().list.events[0].delay, Ticks(ticks));
+    }
+    app.event_apply(EventAction::EndGesture).unwrap();
+
+    app.dispatch(Action::UndoIn(ToolKind::Scenario));
+    assert_eq!(app.events_now().list.events[0].delay, Ticks(0), "the whole drag");
+    assert_eq!(flag(&app), 10.0);
+    app.dispatch(Action::UndoIn(ToolKind::Scenario));
+    assert_eq!((flag(&app), names(&mut app).len()), (was, 1));
+    app.dispatch(Action::UndoIn(ToolKind::Scenario));
+    assert!(names(&mut app).is_empty());
+    assert_eq!(app.events.selected, None);
+    for _ in 0..3 {
+        app.dispatch(Action::RedoIn(ToolKind::Scenario));
+    }
+    assert_eq!((flag(&app), app.events_now().list.events[0].delay), (10.0, Ticks(90)));
+
+    // A script changed by hand since keeps what was typed.
+    let typed = format!("// mine\n{}", app.rules.text);
+    app.rules.set_text(typed.clone());
+    app.dispatch(Action::UndoIn(ToolKind::Scenario));
+    assert_eq!((flag(&app), app.rules.text == typed), (was, true));
+}
+
+#[test]
+fn a_name_the_level_loses_is_a_problem_and_the_event_can_still_be_edited() {
+    let t = Temp::new("events-lost");
+    let mut app = started(&t);
+    add(&mut app, enters("ambush"));
+    app.dispatch(Action::NameVolume { index: 0, name: None });
+    let now = app.events_now();
+    assert!(!now.names(make::Take::Area).contains(&"yard".to_owned()));
+    assert!(now.problems(0).any(|f| f.problem.to_string().contains("yard")), "{:?}", now.findings);
+    let to = Box::new(Event { delay: Ticks::seconds(2), ..enters("ambush") });
+    app.event_apply(EventAction::Set { event: 0, to }).unwrap();
+    assert_eq!(app.events_now().list.events[0].delay, Ticks::seconds(2));
+}
+
+#[test]
+fn an_event_is_tried_alone_and_the_script_put_back() {
+    let t = Temp::new("events-try");
+    let mut app = started(&t);
+    let never = vec![Condition::Chance { percent: 1 }];
+    add(&mut app, Event { conditions: never, delay: Ticks(300), ..enters("ambush") });
+    let told = Does::Message { to: Audience::Player, text: "you".into() };
+    add(&mut app, Event { repeat: Repeat::Always, actions: vec![told], ..enters("greeting") });
+    let text = app.rules.text.clone();
+    assert!(app.event_apply(EventAction::Try(0)).is_err(), "no game is paired");
+    assert!(app.rules.outbox.is_none());
+
+    paired(&mut app);
+    app.event_apply(EventAction::Try(0)).unwrap();
+    assert_eq!(app.rules.text, text, "the script open here is as it was");
+    assert_eq!(app.rules.outbox.as_ref().unwrap()["mode"], "restart");
+    let tried = app.events_tried().unwrap().clone();
+    assert_eq!((tried.name.as_str(), &tried.waits), ("ambush", &None));
+    // One that speaks to who set it off waits for somebody to.
+    app.event_apply(EventAction::Try(1)).unwrap();
+    assert_eq!(app.events_tried().unwrap().waits.as_deref(), Some("a player enters yard"));
+
+    let done = |hash: &str| {
+        ReloadState::Done(ReloadResult { hash: hash.into(), mode: Reloaded::Restarted, reasons: vec![], tick: 1 })
+    };
+    let hash = app.events_tried().unwrap().hash.clone();
+    app.rules.reload = done(&hash);
+    assert!(app.events_tried().is_some(), "the game plays it");
+    app.rules.reload = done("another");
+    assert!(app.events_tried().is_none(), "a reload since took its place");
+    app.event_apply(EventAction::Try(0)).unwrap();
+    app.event_apply(EventAction::PutBack).unwrap();
+    assert!(app.events_tried().is_none() && app.rules.outbox.is_some());
+}
+
+#[test]
+fn every_new_row_can_be_written_or_says_what_is_missing() {
+    let t = Temp::new("events-rows");
+    let mut app = started(&t);
+    let i = app.event_apply(EventAction::Add { name: Some("one".into()), event: None }).unwrap().unwrap();
+    add(&mut app, enters("two"));
+    let now = app.events_now();
+    let base = now.list.events[i].clone();
+    let mut held = 0;
+    let mut try_one = |event: Event| {
+        app.event_apply(EventAction::Set { event: i, to: Box::new(event) }).unwrap();
+        let found = app.events_now().findings.clone();
+        assert!(found.is_empty(), "{found:?}");
+        held += 1;
+    };
+    for kind in 0..make::TRIGGERS.len() {
+        match make::trigger(kind, &base.when, &now) {
+            Ok(when) => {
+                assert_eq!(make::trigger_kind(&when), kind);
+                try_one(Event { when, ..base.clone() });
+            }
+            Err(why) => assert!(!why.is_empty()),
+        }
+    }
+    for kind in 0..make::CONDITIONS.len() {
+        match make::condition(kind, i, &now) {
+            Ok(c) => {
+                assert_eq!(make::condition_kind(&c), kind);
+                try_one(Event { conditions: vec![c], ..base.clone() });
+            }
+            Err(why) => assert!(!why.is_empty()),
+        }
+    }
+    for kind in 0..make::ACTIONS.len() {
+        match make::action(kind, i, &now) {
+            Ok(a) => {
+                assert_eq!(make::action_kind(&a), kind);
+                try_one(Event { actions: vec![a], ..base.clone() });
+            }
+            Err(why) => assert!(!why.is_empty()),
+        }
+    }
+    // The level has a named area and nothing to spawn or open.
+    assert!(held >= 14, "{held}");
+    assert!(make::action(5, i, &now).unwrap_err().contains("Firefight"));
+}

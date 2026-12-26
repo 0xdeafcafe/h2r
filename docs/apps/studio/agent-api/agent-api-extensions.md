@@ -166,6 +166,11 @@ the window and the API stay one path.
   viewport's clicks and its gizmo, and one undo step of the map.
   `check` reads the cached findings of `App::encounter_findings`;
   `live` reads the paired game on its own thread, never the window's.
+- **Events.** `api/events.rs` registers `Events` for `events.list`,
+  `select`, `edit` and `try`, over `app/events.rs`
+  ([events.md](../events.md), "Interfaces"). The events are a block of the
+  script `rules.get` answers with, so an edit shows in both. Every edit is
+  one undo step of the map; `try` is `REFUSED` without a paired game.
 - **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
   `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
   `undo`, over `app/cinematics.rs`

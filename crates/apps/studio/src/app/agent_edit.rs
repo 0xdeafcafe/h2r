@@ -256,6 +256,7 @@ fn inspection(method: &str) -> bool {
         | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
+        | m::EVENTS_LIST | m::EVENTS_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
 }
 

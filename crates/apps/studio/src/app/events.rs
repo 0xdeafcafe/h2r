@@ -1,0 +1,565 @@
+//! The events of the open level (docs/apps/studio/events.md): what is
+//! picked, the edits and their undo, and trying one in the paired game. The
+//! Event tool, the Events pane and `events.*` share it.
+//!
+//! The events are a block of the open game type script
+//! ([`crate::app::rules_edit::RulesEditor`]), and nothing else holds them:
+//! the list is read from the text and an edit writes the text, so the list
+//! and the script never say two things. An edit the script cannot hold is
+//! refused with the reason, and changes nothing.
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use ::rules::events::{
+    self as doc, Condition, Event, EventList, Finding, Known, Repeat, Thing, Ticks, Trigger, check, read, write,
+};
+use agent_proto::rules::ReloadMode;
+use scenario_edit::event_names::LevelNames;
+
+use super::encounters::Refusal;
+use super::rules_edit::{ReloadState, Replacement};
+use super::shell::Doc;
+use super::App;
+
+pub mod make;
+pub mod words;
+
+/// The most steps kept.
+const STEPS: usize = 200;
+
+/// What the Events pane shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EventsView {
+    #[default]
+    List,
+    Script,
+}
+
+/// Whether the open script gives a list of events.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Reading {
+    /// No script is open.
+    #[default]
+    NoScript,
+    /// The script plays a built-in game (its `uses`), and holds no events.
+    BuiltIn(String),
+    /// The events in the script have a line the list has no row for.
+    Unread,
+    Ready,
+}
+
+impl Reading {
+    pub const fn word(&self) -> &'static str {
+        match self {
+            Reading::NoScript => "no_script",
+            Reading::BuiltIn(_) => "built_in",
+            Reading::Unread => "unread",
+            Reading::Ready => "ready",
+        }
+    }
+
+    /// Why no event can be made, and what to do about it.
+    pub fn why(&self) -> Option<String> {
+        Some(match self {
+            Reading::Ready => return None,
+            Reading::NoScript => "No game type script is open, and events are part of one. Start a script".into(),
+            Reading::BuiltIn(game) => {
+                format!("This script plays the built-in game {game}, which holds no events. Start a script")
+            }
+            Reading::Unread => "The events in the script were changed in a way the list cannot show. \
+                                Fix the lines the problems name"
+                .into(),
+        })
+    }
+}
+
+/// What the level has for an event to name.
+#[derive(Clone, Debug, Default)]
+pub struct Level {
+    pub names: LevelNames,
+    /// The tags of its music and its sounds, by path.
+    pub music: Vec<String>,
+    pub sounds: Vec<String>,
+    /// Its scripts that play a cinematic and have one that ends it.
+    pub cinematics: Vec<String>,
+}
+
+/// The events as the script has them, and what is wrong with them.
+#[derive(Clone, Debug, Default)]
+pub struct EventsNow {
+    pub reading: Reading,
+    pub list: EventList,
+    /// The script without its events.
+    base: String,
+    things: BTreeMap<String, Thing>,
+    pub findings: Vec<Finding>,
+    pub level: Arc<Level>,
+}
+
+impl EventsNow {
+    /// What is wrong with event `i`.
+    pub fn problems(&self, i: usize) -> impl Iterator<Item = &Finding> {
+        self.findings.iter().filter(move |f| f.event == Some(i))
+    }
+
+    fn written(&self, list: &EventList) -> Result<String, Vec<Finding>> {
+        let known = Known { level: &self.level.names, script: &self.things };
+        write(&self.base, list, &known).map(|w| w.source)
+    }
+}
+
+/// What a reading was made of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Key {
+    /// The map, and how many tags it has.
+    level: (u64, usize),
+    placed: u64,
+    text: Option<String>,
+    /// Whether the findings are for this text. A drag leaves them until it
+    /// ends.
+    checked: bool,
+}
+
+/// One edit, for Undo.
+#[derive(Clone, Debug)]
+struct Step {
+    serial: u64,
+    label: &'static str,
+    /// The script before and after it.
+    before: String,
+    after: String,
+    /// The event picked before and after it.
+    picked: (Option<usize>, Option<usize>),
+}
+
+/// The event last sent to the game to be tried.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tried {
+    pub name: String,
+    /// The hash of the script sent.
+    hash: String,
+    /// What sets it off, when it does not go by itself.
+    pub waits: Option<String>,
+}
+
+#[derive(Default)]
+pub struct EventsTool {
+    pub selected: Option<usize>,
+    /// The Do row picked in the selected event.
+    pub action: Option<usize>,
+    pub view: EventsView,
+    pub search: String,
+    /// Why the last edit was refused, until one is taken.
+    pub refused: Option<String>,
+    cache: Option<(Key, Arc<EventsNow>)>,
+    steps: Vec<Step>,
+    undone: Vec<Step>,
+    /// The step a drag goes on in.
+    gesture: Option<u64>,
+    /// The map the picks and the steps are for.
+    world: Option<u64>,
+    tried: Option<Tried>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EventAction {
+    /// A script for the level's events, in place of the open one.
+    Start,
+    Select(Option<usize>),
+    /// Pick a Do row of the selected event.
+    Pick(Option<usize>),
+    /// A new event after the picked one: this one, or one that is ready to
+    /// be told what to do, by this name or the next free one.
+    Add { name: Option<String>, event: Option<Box<Event>> },
+    /// An event as it should be. A new name is taken by the events that ask
+    /// about it.
+    Set { event: usize, to: Box<Event> },
+    /// One frame of a drag, which is one step with the rest of it.
+    Gesture { event: usize, to: Box<Event> },
+    EndGesture,
+    Duplicate(usize),
+    Remove(usize),
+    /// `to` is its place once it is moved.
+    Move { from: usize, to: usize },
+    View(EventsView),
+    /// Send the game the script with this event alone, which goes a second
+    /// into the round.
+    Try(usize),
+    /// Send the game the whole script again.
+    PutBack,
+}
+
+fn no_event(i: usize) -> Refusal {
+    Refusal::Params(format!("there is no event {i}"))
+}
+
+fn said(findings: &[Finding]) -> Refusal {
+    Refusal::Refused(findings.first().map_or_else(|| "the script does not hold it".into(), ToString::to_string))
+}
+
+/// The built-in game a script plays.
+fn plays(base: &str) -> Option<&str> {
+    base.lines().find_map(|l| l.trim().strip_prefix("uses ")).map(str::trim)
+}
+
+/// `names` once each, in order.
+fn sorted(names: impl Iterator<Item = String>) -> Vec<String> {
+    let set: std::collections::BTreeSet<String> = names.collect();
+    set.into_iter().collect()
+}
+
+impl App {
+    fn events_key(&self) -> Key {
+        Key {
+            level: (self.session.world_rev(), self.tags.tags().len()),
+            placed: self.session.placement_rev(),
+            text: self.rules.opened.then(|| self.rules.text.clone()),
+            checked: self.events.gesture.is_none(),
+        }
+    }
+
+    /// The events as they are, read again when the script or the level's
+    /// placements changed.
+    pub fn events_now(&mut self) -> Arc<EventsNow> {
+        if self.events.world != Some(self.session.world_rev()) {
+            let (view, tried) = (self.events.view, self.events.tried.take());
+            self.events = EventsTool { world: Some(self.session.world_rev()), view, tried, ..EventsTool::default() };
+        }
+        self.sync_tags();
+        let key = self.events_key();
+        let old = self.events.cache.take();
+        let level = match &old {
+            Some((k, now)) if (k.level, k.placed) == (key.level, key.placed) => now.level.clone(),
+            // An object that is dragged about keeps the names there are.
+            Some((k, now)) if k.level == key.level => {
+                let names = self.session.scenario().map(LevelNames::of).unwrap_or_default();
+                if names == now.level.names {
+                    now.level.clone()
+                } else {
+                    Arc::new(Level { names, ..Level::clone(&now.level) })
+                }
+            }
+            _ => Arc::new(self.events_level()),
+        };
+        if let Some((k, now)) = &old
+            && Arc::ptr_eq(&level, &now.level)
+            && k.text == key.text
+            && (k.checked || !key.checked)
+        {
+            let now = now.clone();
+            self.events.cache = Some((Key { checked: k.checked, ..key }, now.clone()));
+            return now;
+        }
+        let mut now = EventsNow { level, ..EventsNow::default() };
+        if let Some(text) = &key.text {
+            match read(text) {
+                Ok(script) => {
+                    now.reading = match plays(&script.base) {
+                        Some(game) => Reading::BuiltIn(game.to_owned()),
+                        None => Reading::Ready,
+                    };
+                    now.findings = match old {
+                        Some((_, old)) if !key.checked => old.findings.clone(),
+                        _ if script.list.events.is_empty() => Vec::new(),
+                        // The level alone, so a name it has lost is said.
+                        _ => check(&script.base, &script.list, &now.level.names),
+                    };
+                    now.list = script.list;
+                    now.base = script.base;
+                    now.things = script.things;
+                }
+                Err(findings) => {
+                    now.reading = Reading::Unread;
+                    now.findings = findings;
+                }
+            }
+        }
+        let count = now.list.events.len();
+        self.events.selected = self.events.selected.filter(|i| *i < count);
+        let rows = self.events.selected.map_or(0, |i| now.list.events[i].actions.len());
+        self.events.action = self.events.action.filter(|i| *i < rows);
+        let now = Arc::new(now);
+        self.events.cache = Some((key, now.clone()));
+        now
+    }
+
+    fn events_level(&mut self) -> Level {
+        self.sync_scripts();
+        let of_group = |group: &str| {
+            let tags = self.tags.tags().iter().filter(|t| tags::defs::fourcc_text(t.group) == group);
+            sorted(tags.map(|t| t.name.replace('\\', "/")))
+        };
+        let (music, sounds) = (of_group("lsnd"), of_group("snd!"));
+        let cinematics = match &self.scripts.state {
+            Some(Ok(scripts)) => {
+                let can = |name: &str| {
+                    scripts.entries.iter().any(|e| e.kind == "static" && e.source.name.eq_ignore_ascii_case(name))
+                };
+                let plays = |name: &String| can(&::rules::show::cinematic_end(name));
+                sorted(scripts.entries.iter().filter(|e| e.kind == "static").map(|e| e.source.name.clone()).filter(plays))
+            }
+            _ => Vec::new(),
+        };
+        Level { names: self.session.scenario().map(LevelNames::of).unwrap_or_default(), music, sounds, cinematics }
+    }
+
+    /// What the game was last sent to try, while it plays it.
+    pub fn events_tried(&self) -> Option<&Tried> {
+        let on = match &self.rules.reload {
+            ReloadState::Sending(hash) => hash,
+            ReloadState::Done(r) => &r.hash,
+            ReloadState::Idle | ReloadState::Refused(_) => return None,
+        };
+        self.events.tried.as_ref().filter(|t| t.hash == *on)
+    }
+
+    pub(crate) fn run_event(&mut self, action: EventAction) {
+        if let Err(r) = self.event_apply(action) {
+            self.error(format!("Events: {}", r.message()));
+        }
+    }
+
+    /// Run `action`. Answers the event it made, changed or picked.
+    pub fn event_apply(&mut self, action: EventAction) -> Result<Option<usize>, Refusal> {
+        let done = self.event_do(action);
+        self.events.refused = done.as_ref().err().map(|r| r.message().to_owned());
+        done
+    }
+
+    fn event_do(&mut self, action: EventAction) -> Result<Option<usize>, Refusal> {
+        if self.session.scenario().is_none() {
+            return Err(Refusal::Refused("open a level to make its events".into()));
+        }
+        if !matches!(action, EventAction::Gesture { .. }) {
+            self.events.gesture = None;
+        }
+        let now = self.events_now();
+        let there = |i: usize| now.list.events.get(i).ok_or_else(|| no_event(i));
+        match action {
+            EventAction::EndGesture => return Ok(self.events.selected),
+            EventAction::View(view) => {
+                self.events.view = view;
+                return Ok(self.events.selected);
+            }
+            EventAction::Start => return self.events_start(&now).map(|()| None),
+            _ => {}
+        }
+        if let Some(why) = now.reading.why() {
+            return Err(Refusal::Refused(why));
+        }
+        let mut list = now.list.clone();
+        match action {
+            EventAction::Select(i) => {
+                i.map(there).transpose()?;
+                if self.events.selected != i {
+                    self.events.selected = i;
+                    self.events.action = None;
+                }
+                Ok(i)
+            }
+            EventAction::Pick(row) => {
+                let picked = self.events.selected.ok_or_else(|| Refusal::Params("pick an event first".into()))?;
+                if let Some(row) = row
+                    && row >= there(picked)?.actions.len()
+                {
+                    return Err(Refusal::Params(format!("the event has no action {row}")));
+                }
+                self.events.action = row;
+                Ok(Some(picked))
+            }
+            EventAction::Add { name, event } => {
+                let name = name.unwrap_or_else(|| make::free_name("event_1", &list));
+                let event = event.map_or_else(|| make::event(&name), |e| *e);
+                let at = self.events.selected.map_or(list.events.len(), |i| i + 1);
+                list.events.insert(at, event);
+                self.event_write(&now, &list, "add event", Some(at), false)
+            }
+            EventAction::Set { event, to } => {
+                there(event)?;
+                set(&mut list, event, *to);
+                self.event_write(&now, &list, "edit event", Some(event), false)
+            }
+            EventAction::Gesture { event, to } => {
+                there(event)?;
+                set(&mut list, event, *to);
+                self.event_write(&now, &list, "edit event", Some(event), true)
+            }
+            EventAction::Duplicate(i) => {
+                let from = there(i)?;
+                let copy = Event { name: make::free_name(&from.name, &list), ..from.clone() };
+                list.events.insert(i + 1, copy);
+                self.event_write(&now, &list, "duplicate event", Some(i + 1), false)
+            }
+            EventAction::Remove(i) => {
+                there(i)?;
+                list.events.remove(i);
+                let left = list.events.len();
+                let next = (left > 0).then(|| i.min(left.saturating_sub(1)));
+                self.event_write(&now, &list, "remove event", next, false)
+            }
+            EventAction::Move { from, to } => {
+                there(from)?;
+                there(to)?;
+                let event = list.events.remove(from);
+                list.events.insert(to, event);
+                self.event_write(&now, &list, "move event", Some(to), false)
+            }
+            EventAction::Try(i) => {
+                there(i)?;
+                self.event_try(&now, i)?;
+                Ok(Some(i))
+            }
+            EventAction::PutBack => {
+                self.events_paired()?;
+                self.rules.queue_text(None, ReloadMode::Restart).map_err(Refusal::Refused)?;
+                self.events.tried = None;
+                Ok(self.events.selected)
+            }
+            EventAction::Start | EventAction::EndGesture | EventAction::View(_) => unreachable!("done above"),
+        }
+    }
+
+    fn events_start(&mut self, now: &EventsNow) -> Result<(), Refusal> {
+        if now.reading == Reading::Ready {
+            return Err(Refusal::Refused("the open script holds the level's events".into()));
+        }
+        // The question the script's page asks: its words are not the
+        // events', so nothing is lost by starting another.
+        let named = Replacement::Named(self.doc_title(Doc::Map));
+        if !self.rules_replace(named).map_err(Refusal::Refused)? {
+            return Err(Refusal::Refused("the open script has unsaved edits: save it or let it go first".into()));
+        }
+        self.sync_tool_tabs(false);
+        // The level stays in front.
+        self.rules.show = false;
+        Ok(())
+    }
+
+    /// Writes `list` into the script as one step, or `now`'s script stays.
+    fn event_write(
+        &mut self,
+        now: &EventsNow,
+        list: &EventList,
+        label: &'static str,
+        picked: Option<usize>,
+        drag: bool,
+    ) -> Result<Option<usize>, Refusal> {
+        let after = now.written(list).map_err(|f| said(&f))?;
+        let before = std::mem::take(&mut self.rules.text);
+        let was = self.events.selected;
+        let same = after == before;
+        let on = self.events.steps.last_mut().filter(|s| drag && self.events.gesture == Some(s.serial));
+        if same {
+            self.rules.text = before;
+        } else if let Some(step) = on {
+            step.after.clone_from(&after);
+            step.picked.1 = picked;
+            self.rules.set_text(after);
+        } else {
+            // On the map's one count, so Undo takes them in the order made.
+            let serial = self.tags.next_step();
+            let step = Step { serial, label, before, after: after.clone(), picked: (was, picked) };
+            self.rules.set_text(after);
+            self.events.steps.push(step);
+            if self.events.steps.len() > STEPS {
+                self.events.steps.remove(0);
+            }
+            self.events.undone.clear();
+            self.events.gesture = drag.then_some(serial);
+        }
+        if was != picked {
+            self.events.action = None;
+        }
+        self.events.selected = picked;
+        self.events_now();
+        Ok(picked)
+    }
+
+    fn events_paired(&self) -> Result<(), Refusal> {
+        super::encounters_live::paired_endpoint(self.pairing.published.as_ref()).map(|_| ()).map_err(Refusal::Refused)
+    }
+
+    fn event_try(&mut self, now: &EventsNow, i: usize) -> Result<(), Refusal> {
+        self.events_paired()?;
+        let (source, waits) = alone(now, i).map_err(|f| said(&f))?;
+        let hash = self.rules.queue_text(Some(&source), ReloadMode::Restart).map_err(Refusal::Refused)?;
+        self.events.tried = Some(Tried { name: now.list.events[i].name.clone(), hash, waits });
+        Ok(())
+    }
+
+    /// The number of the step Undo takes. A script changed since by hand is
+    /// not undone from here: its own page has those steps.
+    pub(super) fn events_newest(&self) -> Option<u64> {
+        let step = self.events.steps.last()?;
+        (self.events_hold() && step.after == self.rules.text).then_some(step.serial)
+    }
+
+    pub(super) fn events_undone(&self, floor: u64) -> Option<u64> {
+        let step = self.events.undone.last()?;
+        (self.events_hold() && step.before == self.rules.text && step.serial > floor).then_some(step.serial)
+    }
+
+    fn events_hold(&self) -> bool {
+        self.rules.opened && self.events.world == Some(self.session.world_rev())
+    }
+
+    /// The step [`Self::events_newest`] or [`Self::events_undone`] gave;
+    /// its label.
+    pub(super) fn events_step(&mut self, undo: bool) -> Option<&'static str> {
+        self.events.gesture = None;
+        let step = if undo { self.events.steps.pop() } else { self.events.undone.pop() }?;
+        self.rules.set_text(if undo { step.before.clone() } else { step.after.clone() });
+        self.events.selected = if undo { step.picked.0 } else { step.picked.1 };
+        self.events.action = None;
+        self.events.refused = None;
+        let label = step.label;
+        if undo { self.events.undone.push(step) } else { self.events.steps.push(step) }
+        self.events_now();
+        Some(label)
+    }
+}
+
+/// `to` in place of event `i`, with the others' conditions on its name.
+fn set(list: &mut EventList, i: usize, to: Event) {
+    let was = std::mem::replace(&mut list.events[i], to).name;
+    let name = list.events[i].name.clone();
+    if was == name {
+        return;
+    }
+    for c in list.events.iter_mut().flat_map(|e| &mut e.conditions) {
+        if let Condition::Happened { event } | Condition::NotHappened { event } = c
+            && *event == was
+        {
+            event.clone_from(&name);
+        }
+    }
+}
+
+/// The script with event `i` alone, which goes once, a second into the
+/// round and whatever its conditions. One that needs the player who sets it
+/// off keeps its own trigger, given in words.
+fn alone(now: &EventsNow, i: usize) -> Result<(String, Option<String>), Vec<Finding>> {
+    let event = &now.list.events[i];
+    let soon = Event {
+        when: Trigger::Timer { after: Ticks::seconds(1) },
+        conditions: Vec::new(),
+        delay: Ticks(0),
+        repeat: Repeat::Once,
+        ..event.clone()
+    };
+    let own = Event { when: event.when.clone(), ..soon.clone() };
+    let known = Known { level: &now.level.names, script: &now.things };
+    let built = |e: Event| {
+        let list = EventList { events: vec![e] };
+        doc::build(&now.base, &list, &known)?;
+        now.written(&list)
+    };
+    match built(soon) {
+        Ok(source) => Ok((source, None)),
+        // What is wrong with its own trigger is what a person can fix.
+        Err(_) => Ok((built(own)?, Some(words::when(&event.when)))),
+    }
+}
+
+#[cfg(test)]
+mod tests;

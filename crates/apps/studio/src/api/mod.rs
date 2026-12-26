@@ -153,6 +153,7 @@ pub(crate) mod cinematic_marks;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
+pub(crate) mod events;
 pub(crate) mod recordings;
 pub(crate) mod scripts;
 pub mod scope;

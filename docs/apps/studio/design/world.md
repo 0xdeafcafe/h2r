@@ -204,10 +204,10 @@ Xbox, or the level is over it.
 | Geometry | `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.mesh.sealed` |
 | Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
-| Events | `EventList`, `read`, `write` and `check` in `crates/formats/rules/src/events` |
+| Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | In the game | `game.play`, `game.possession` |
 
 ## Not verified
 
-- Ground, building and events have no Studio calls. The crates named above do
-  the work; the app's side is to be made with the screens.
+- Ground and building have no Studio calls. The crates named above do the
+  work; the app's side is to be made with the screens.

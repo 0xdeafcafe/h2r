@@ -1,0 +1,111 @@
+# A level's events
+
+Status: Partly built. The events, their undo, the try in a paired game and the socket's calls are built. The World's Event tool and Events pane are not, and no event has been tried in a running game.
+Code: `crates/apps/studio/src/app/events.rs` (`App::events_now`, `App::event_apply`), `app/events/make.rs` (a new row of each kind), `app/events/words.rs` (an event in words), `app/map_undo.rs`, `api/events.rs`; the document is `rules::events` ([rules-events.md](../../formats/rules/rules-events.md)). Tests: `app/events/tests.rs`, `api/tests/events_tests.rs`.
+Switch: none.
+
+An event is "when this, do that" in a match on the open level. Studio
+holds no list of its own: the events are a block of the open game type
+script, the list is read from its text and an edit writes its text. The
+rule that must hold: the list and the script never say two things.
+
+```text
+ Event tool, Events pane, events.*
+              |  EventAction
+              v
+ App::event_apply --- write ---> the open script's text ---> Save, Problems
+              ^                          |
+              |                        read
+              +------ EventsNow <--------+----- LevelNames (the open level)
+                      list, findings, names
+```
+
+## How it works
+
+| `events.list` state | When | What can be done |
+|---|---|---|
+| `no_script` | no game type script is open | start one: blank, named after the level. The level stays in front |
+| `built_in` | the script plays a built-in game (`uses`) | start one |
+| `unread` | a line of the block was changed in a way the list cannot show | fix the line in the script; nothing is written over it |
+| `ready` | any other script | every edit |
+
+### Edits
+
+| Edit | What it does |
+|---|---|
+| Add | After the picked event. A new one says its name when a round starts, until it is told what to do |
+| Set | A new name is taken by the events that ask whether it has happened |
+| Drag of a number | One step until it ends. The findings wait for the end |
+| Duplicate, Remove, Move | One event |
+
+- An edit the script cannot hold is refused with the reason and changes
+  nothing: a name the level does not have, a second event of one name, an
+  event that asks about one that is not there.
+- An event may name a thing the level has lost since. The finding says so,
+  and the event and the others can still be edited (`rules::events::Known`).
+- A new row is filled in with what the level has (`make::trigger`,
+  `condition`, `action`). A kind the level has nothing for says what is
+  missing.
+
+### Undo
+
+An edit is a step of the map's one timeline
+([click-to-edit.md](click-to-edit.md), "Undo, save and live apply"), next
+to the placements and the tags. A step is taken only while the script's
+text is as the step left it: what was typed on the script's page since is
+that page's to undo.
+
+### Try
+
+`EventAction::Try` sends the paired game the open script with one event
+alone and starts the match again. The script open in Studio does not
+change.
+
+| Part of the event | In the try |
+|---|---|
+| Trigger | a second into the round. An event that speaks to the player who set it off keeps its own, and the answer says what to wait for |
+| Conditions, delay | none |
+| How often | once |
+| Actions | all |
+
+`EventAction::PutBack` sends the whole script again, and so does any reload
+of the script.
+
+## Interfaces
+
+| Call | What it does |
+|---|---|
+| `events.list {search?}` | the state, the events as values and in words, the findings, and the names an event can use |
+| `events.select {event, action?}` | picks an event and a thing it does |
+| `events.edit {op, event?, name?, value?, to?}` | `start`, `add`, `set`, `duplicate`, `remove`, `move`: one step |
+| `events.try {event?, back?}` | tries one, or puts the script back. `REFUSED` with no paired game |
+
+A `value` is `rules::events::Event` as JSON:
+
+```json
+{"name": "ambush", "when": {"enters": {"area": "yard", "who": "players"}},
+ "delay": 60, "repeat": "once",
+ "actions": [{"spawn": {"squads": [{"squad": "ff_slot_00", "class": "elite", "count": 4, "at": "yard"}]}}, "checkpoint"]}
+```
+
+## Rules and limits
+
+- One script is open at a time, so a level's events are those of the script
+  that is open, and opening another level keeps the script.
+- Squads are the Firefight kit's sixteen, `ff_slot_00` to `ff_slot_15`. The
+  level's own squads cannot be spawned by an event.
+- A cinematic is offered when the level's scripts read and it has a script
+  that ends it. One that changes the world is refused by the game as the
+  match starts.
+- 200 steps are kept, and none for a level that was closed.
+
+## Not verified
+
+- A try in a running game.
+- The time `App::events_now` takes on a retail level with many names.
+
+## Related
+
+- [rules-events.md](../../formats/rules/rules-events.md): the document, its source form and its checks
+- [design/world.md](design/world.md): the World screen and its Event tool
+- [encounters.md](encounters.md): the level's own squads
