@@ -1180,7 +1180,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Agent panel, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Agent panel. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
+        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Chat, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Chat. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
         r#"{"text":"string"}"#,
         r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{session,short,new,queued,panel}"}"#,
         r#"{"text":"Which tags does this level use most?"}"#,

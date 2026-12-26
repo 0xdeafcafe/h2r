@@ -1,21 +1,17 @@
 //! The window's own panes, at the foot of every page
 //! (docs/apps/studio/frame-content.md, "The panes at the foot"): what is
 //! wrong, what ran, what waits for the game, what waits for a verdict, the
-//! Console and the Chat. `Frame::drawer` says which is open. Each still
-//! draws in windows of its own, over the rectangle the frame gives it.
+//! Console and the Chat. `Frame::drawer` says which is open. The dock
+//! (`super::docks`) draws the title and the tabs, and gives each its room.
 
-use dear_imgui_rs::{Ui, WindowFlags};
-
-use super::{Pane, Place, Rect};
+use super::{Cx, Pane, Place};
+use crate::app::App;
 use crate::app::frame::Drawer;
-use crate::app::{Action, App};
 use crate::ui::controls::drawer;
-use crate::ui::frame::{next, pinned, side_panel};
 use crate::ui::kit::icon::Icon;
-use crate::ui::{Studio, console, image_gen};
-use crate::viewport::Gpu;
+use crate::ui::{Studio, problems, review};
 
-/// One of them. The Chat is a view of the Console's.
+/// One of them. The Chat shares the Console's drawer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WindowPane {
     Of(Drawer),
@@ -83,11 +79,11 @@ impl Studio {
         }
     }
 
-    /// Give the Console the view `pane` is of.
+    /// The Console and the Chat are one drawer: show the one `pane` is.
     pub(super) fn turn_console(&mut self, pane: WindowPane) {
         match pane {
             WindowPane::Chat => self.console.open_chat(),
-            WindowPane::Of(Drawer::Console) if self.console.chat_open() => self.console.close_chat(),
+            WindowPane::Of(Drawer::Console) => self.console.leave_chat(),
             WindowPane::Of(_) => {}
         }
     }
@@ -107,50 +103,32 @@ impl Studio {
             WindowPane::Chat => None,
         }
     }
+}
 
-    pub(super) fn draw_window_pane(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pane: WindowPane, r: Rect, actions: &mut Vec<Action>) {
-        let _t = crate::perf::span("ui.drawer");
-        match pane {
-            WindowPane::Of(Drawer::Problems) => {
-                next(r);
-                self.problems_window(ui, app, actions);
-            }
-            WindowPane::Of(Drawer::Jobs) => {
-                next(r);
-                self.console.jobs_window(ui, app, &self.fonts);
-            }
-            WindowPane::Of(Drawer::Patches) => {
-                // The pictures' pane is there only while one is picked; what
-                // waits for the game has the whole of it else.
-                let picked = app.image_panel.slot.is_some();
-                let (waiting, generate) = if picked { r.split_x(r.size[0] * 0.5) } else { (r, r) };
-                next(waiting);
-                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
-                if picked {
-                    let dialogs = self.dialogs;
-                    let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
-                    side_panel(ui, window, || image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
-                }
-            }
-            WindowPane::Of(Drawer::Review) => {
-                next(r);
-                self.review_window(ui, app, actions, gpu);
-            }
-            WindowPane::Of(Drawer::Console) => {
-                // The Console shows the newest error: it is seen.
-                app.error_seen();
-                let (log, rest) = r.split_x((r.size[0] * 0.30).min(420.0));
-                next(log);
-                self.log_window(ui, app);
-                self.console_window(ui, app, rest);
-            }
-            WindowPane::Chat => self.console_window(ui, app, r),
+/// `pane`'s body at the cursor, in `cx.room`: its dock draws the title.
+pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
+    let _t = crate::perf::span("ui.drawer");
+    let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
+    match pane {
+        WindowPane::Of(Drawer::Problems) => {
+            let mut st = std::mem::take(&mut cx.studio.problems);
+            problems::draw(cx, &mut st);
+            cx.studio.problems = st;
         }
-    }
-
-    fn console_window(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        next(r);
-        let key = console::key(self.scope).clone();
-        self.console.window(ui, app, self.scope, &key, &self.fonts);
+        WindowPane::Of(Drawer::Jobs) => cx.studio.console.output(ui, cx.app, room, focused),
+        WindowPane::Of(Drawer::Patches) => cx.studio.play.waiting(ui, cx.app, room, focused),
+        WindowPane::Of(Drawer::Review) => {
+            let mut st = std::mem::take(&mut cx.studio.review);
+            review::draw(cx, &mut st);
+            cx.studio.review = st;
+        }
+        WindowPane::Of(Drawer::Console) => {
+            let studio = &mut *cx.studio;
+            studio.console.console(ui, cx.app, &studio.fonts, room, focused);
+        }
+        WindowPane::Chat => {
+            let studio = &mut *cx.studio;
+            studio.console.chat(ui, cx.app, &studio.fonts, room);
+        }
     }
 }

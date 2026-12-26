@@ -179,12 +179,12 @@ for the corresponding agent methods.
 
 | State | Mark | Means |
 |---|---|---|
-| Pending | eye | the agent's work is ready for your verdict |
-| Changes asked | alert | you commented; the agent sends its work again |
+| Pending | clock | the agent's work is ready for your verdict |
+| Changes asked | warning | you commented; the agent sends its work again |
 | Accepted | tick | kept |
 | Discarded | cross | dropped |
 
-The **Review** panel lists what agents left for you: a picture for a
+The **Review** pane lists what agents left for you: a picture for a
 bitmap, a screen, a tag, or a sketch read, each with a title and the
 agent's note. It is
 the **Review** pane at the foot of every page, beside
@@ -194,15 +194,15 @@ as **Review**. Agents add to it
 with `review.add` and `image.generate`'s `review`
 ([Reviews](../agent-api/agent-api-media.md#reviews)).
 
-1. Open **Review**. The buttons over the list narrow it to one state;
+1. Open **Review**. The menu over the list narrows it to one state;
    the newest item is first.
 2. Click an item. Its target opens: a picture's image in the Textures
    tool, a screen in the UI Screens tool, a tag in its editor, a sketch
    read in the World's Plan layer, the marks drawn over your sketch. The
-   panel shows the note beside the list.
+   pane shows the note beside the list.
 3. Look at the work. A picture shows what the slot holds on the left and
    the agent's candidate on the right; the candidate is not in the map
-   yet. A screen is drawn in the panel as the UI Screens tool draws it.
+   yet. A screen is drawn in the pane as the UI Screens tool draws it.
 4. Give the verdict:
    - **Accept** keeps the work. A picture's candidate goes into its slot
      as one undo step and is written when you save the map. A sketch
@@ -211,9 +211,9 @@ with `review.add` and `image.generate`'s `review`
      your approval again. Only you can approve a read.
    - **Discard** drops it. A candidate never reaches its slot. For a
      screen or a tag the agent takes its edits out.
-   - **Comment**: write what to change and press **Comment**. The item
+   - **Ask for changes**: write what to change and press **Send**. The item
      becomes **Changes asked** and the agent reads your words.
-   - **Regenerate** (pictures): edit the prompt and press it. A new
+   - **Make it again** (pictures): edit the words and press it. A new
      candidate is generated from this one and the item is pending again.
 5. Save the map to write accepted pictures (**File > Save**).
 
@@ -229,8 +229,8 @@ methods, so it can do anything you can from the menus, except your
 verdicts: Accept, Key, Settle, resolving a review, approving or
 exporting. Those it puts in **Review** and tells you what to open.
 
-1. Open **View > Chat** (or **Chat** in the command pane). It opens in the
-   Console at the bottom.
+1. Open **View > Chat** (or **Chat** in the command pane). It opens at the
+   window's foot.
 2. The first time, the Chat shows **Sign in to Claude or Codex in Rush**.
    Press **Sign in to Claude** or **Sign in to Codex** and finish the
    sign-in in the pane; the Chat opens when it is done. Studio keeps no
