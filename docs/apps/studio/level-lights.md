@@ -117,6 +117,7 @@ the wave repeats:
 | `pulse` | a cosine |
 | `blink` | a cosine cut off at both ends: on, then off |
 | `spark` | noise, mostly off |
+| `drift` | slow noise, as a glow |
 
 The noise waves are tables of the game's executable: Studio does not draw
 them.

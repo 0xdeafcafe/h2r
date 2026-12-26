@@ -279,7 +279,7 @@ fn new(app: &mut App, p: &P) -> Reply {
     if let Some(reach) = length(p, "reach")? {
         // A shorter light fades from as far along as it did.
         if reach < spec.falloff && spec.reach > 0.0 {
-            spec.falloff *= reach / spec.reach;
+            spec.falloff = (spec.falloff * reach / spec.reach).min(reach);
         }
         spec.reach = reach;
     }

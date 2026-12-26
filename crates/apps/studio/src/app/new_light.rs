@@ -52,13 +52,14 @@ pub struct Style {
     ends: [f32; 2],
 }
 
-/// The waves by number: 2 is the cosine, 8 and 11 are noise tables of the
+/// The waves by number: 2 is the cosine, 8, 10 and 11 are noise tables of the
 /// executable (docs/formats/tags/effects.md).
 pub const STYLES: &[Style] = &[
     Style { name: "flutter", label: "Uneven, as a failing tube", wave: 8, ends: [-1.0, 1.0] },
     Style { name: "pulse", label: "Slowly up and down", wave: 2, ends: [0.0, 1.0] },
     Style { name: "blink", label: "On, then off", wave: 2, ends: [2.0, -2.0] },
     Style { name: "spark", label: "Short flashes, mostly off", wave: 11, ends: [1.0, -2.0] },
+    Style { name: "drift", label: "Slow and uneven, as a glow", wave: 10, ends: [0.0, 1.53] },
 ];
 
 pub fn style(name: &str) -> Option<&'static Style> {
@@ -265,7 +266,7 @@ pub const PRESETS: &[Preset] = &[
         name: "covenant_panel",
         label: "Covenant panel",
         place: "In front of a lit violet panel",
-        spec: Spec { colour: [0.45, 0.45, 0.95], reach: 1.0, falloff: 1.0, cone: 1.0, near: 1.0, ..CONE },
+        spec: Spec { colour: [0.45, 0.45, 0.95], reach: 1.0, falloff: 1.0, cone: 1.0, near: 1.0, flicker: flicker(4, 0.2, 1.2, 2.0), ..CONE },
     },
     Preset {
         name: "forerunner_wall",
@@ -283,7 +284,7 @@ pub const PRESETS: &[Preset] = &[
         name: "warning_beacon",
         label: "Warning beacon",
         place: "A red light on human equipment",
-        spec: Spec { colour: [1.0, 0.0, 0.0], reach: 2.0, flicker: flicker(2, 0.5, 0.0, 0.8), ..BALL },
+        spec: Spec { colour: [1.0, 0.0, 0.0], brightness: 0.8, reach: 2.0, flicker: flicker(2, 0.5, 0.0, 0.8), ..BALL },
     },
     Preset {
         name: "sparking_cable",
@@ -295,7 +296,7 @@ pub const PRESETS: &[Preset] = &[
         name: "fire",
         label: "Fire",
         place: "Beside flames",
-        spec: Spec { colour: [0.98, 0.61, 0.2], reach: 3.0, ..BALL },
+        spec: Spec { colour: [0.98, 0.61, 0.2], brightness: 2.0, reach: 3.0, ..BALL },
     },
     Preset {
         name: "embers",
@@ -307,13 +308,13 @@ pub const PRESETS: &[Preset] = &[
         name: "blue_base",
         label: "Blue base",
         place: "A multiplayer base's blue side",
-        spec: Spec { colour: [0.8, 0.8, 0.91], reach: 8.0, ..BALL },
+        spec: Spec { colour: [0.8, 0.8, 0.91], brightness: 1.2, reach: 8.0, ..BALL },
     },
     Preset {
         name: "red_base",
         label: "Red base",
         place: "A multiplayer base's red side",
-        spec: Spec { colour: [0.99, 0.65, 0.69], reach: 8.0, ..BALL },
+        spec: Spec { colour: [0.99, 0.65, 0.69], brightness: 1.2, reach: 8.0, ..BALL },
     },
     Preset {
         name: "torch",

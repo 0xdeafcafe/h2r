@@ -39,21 +39,22 @@ width, falloff / reach`.
 | `work_light` | 01b | 1 0.94 0.85 | 0.8 | 20° × 2.5, 8, 18 / 25 |
 | `yard_flood` | headlong | 0.83 0.83 0.83 | 0.5 | 60° × 1, 2, 12 / 20 |
 | `temple` | 05a, 27 placements | 0.79 0.77 0.55 | 0.6 | sphere 5 |
-| `underwater` | the Delta levels | 0.32 0.53 0.63 | 1 | 20° × 1, 4, 8 / 10 |
-| `covenant_floodlight` | the floodlight scenery | 0.82 0.84 0.91 | 1 | 60° × 1, 1, 1 / 5 |
+| `underwater` | 05b, 6 placements | 0.32 0.53 0.63 | 1 | 20° × 1, 4, 8 / 10 |
+| `covenant_floodlight` | 05a, on the floodlight scenery | 0.82 0.84 0.91 | 1 | 60° × 1, 1, 1 / 5 |
 | `covenant_panel` | 07a's stained glass, 2 placements | 0.45 0.45 0.95 | 1 | 1° × 1, 1, 1 / 1 |
-| `forerunner_wall` | a wall fixture | 0.62 0.64 0.76 | 1.2 | 50° × 1, 1, 3 / 4 |
-| `forerunner_emergency` | an emergency fixture | 0.83 0.71 0.45 | 0.9 | 45° × 1, 0.2, 3 / 4 |
-| `warning_beacon` | the emergency light scenery | 1 0 0 | 0 to 0.8 | sphere 2 |
-| `sparking_cable` | 03a, 2 placements | 0.76 0.76 1 | 1.5 | sphere 4 |
+| `forerunner_wall` | 04a and 04b, on a wall fixture | 0.62 0.64 0.76 | 1.2 | 50° × 1, 1, 3 / 4 |
+| `forerunner_emergency` | 04b, on an emergency fixture | 0.83 0.71 0.45 | 0.9 | 45° × 1, 0.2, 3 / 4 |
+| `warning_beacon` | 08b, on the emergency light scenery | 1 0 0 | 0 to 0.8 | sphere 2 |
+| `sparking_cable` | 01b, on the sparks scenery | 0.91 0.90 1 | 0 to 1 | sphere 2 |
 | `fire` | 01b, 14 placements | 0.98 0.61 0.20 | 1 to 2 | sphere 3 |
 | `embers` | 06b, 23 placements | 0.80 0.49 0.04 | 0.5 | sphere 6 |
-| `blue_base` | multiplayer, 10 placements | 0.80 0.80 0.91 | 0.9 to 1.2 | sphere 8 |
-| `red_base` | multiplayer, 4 placements | 0.99 0.65 0.69 | 0.9 to 1.2 | sphere 8 |
+| `blue_base` | coagulation, 10 placements | 0.80 0.80 0.91 | 0.9 to 1.2 | sphere 8 |
+| `red_base` | coagulation, 4 placements | 0.99 0.65 0.69 | 0.9 to 1.2 | sphere 8 |
 | `torch` | the hand torch | 0.72 0.74 0.91 | 1 | 50° × 1, 0.1, 2 / 6 |
 
 A placement can have a shape of its own over its tag's. The table is the
-tags' own.
+tags' own. A brightness of two numbers is the tag's pair: a light with no
+object to drive it uses the second (`sim_objects::lights::record::update`).
 
 ## Flicker
 
@@ -62,12 +63,19 @@ frequency is hertz, and its output is mapped onto the header's range.
 
 | Light | Wave | Hertz | Ends | Range |
 |---|---:|---:|---|---|
-| failing tube | 8 | 1 | -1 to 1 | 0 to 1 |
-| blue flicker | 8 | 1 | 0.5 to 1.5 | 0.5 to 1 |
-| gentle | 8 | 0.5 | | 0.8 to 1 |
-| emergency pulse | 2 | 1.5 | 0 to 1 | 0 to 1 |
-| beacon | 2 | 0.5 | 2 to -2 | 0 to 0.8 |
-| spark | 11 | 4 | 1 to -2 | 0 to 0.8 |
+| failing tube, 03a | 8 | 1 | -1 to 1 | 0 to 1 |
+| flickering blue, 05a | 8 | 1 | 0.5 to 1.5 | 0.5 to 1 |
+| branding iron, 01b | 8 | 0.5 | 0 to 1 | 0.8 to 1 |
+| Forerunner wall fixture, 04b | 2 | 4 | 0 to 1 | 1 to 1.2 |
+| Forerunner emergency fixture, 04b | 2 | 1.5 | 0 to 1 | 0 to 2 |
+| Sentinel wall alarm, 06b | 2 | 1 | 0 to 1 | 0.3 to 1 |
+| sparks, 01b | 11 | 4 | 1 to -2 | 0 to 0.8 |
+| stained glass, 07a | 10 | 0.2 | 0 to 1.53 | 1.2 to 2 |
+| emergency light scenery, 08b | 2 | 0.5 | 2 to -1 | 0 to 0.8 |
+| flashing red | 2 | 0.5 | 2 to -2 | 0 to 0.8 |
+
+The tag's brightness is multiplied by the function's output, so the stained
+glass is lit at 1.2 to 2.
 
 ## Beams
 
