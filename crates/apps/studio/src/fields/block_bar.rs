@@ -385,7 +385,7 @@ impl Cx<'_, '_> {
         if self.form {
             let mut view = self.st.settings.form.table(self.tag, &r.path);
             let row = MenuRow::new("list-table", "Show as a table").does("Shows the entries' fields as columns, to sort, filter and type over");
-            if row.check(view.table).off(empty).show(ui) {
+            if row.mark(view.table).off(empty).show(ui) {
                 view.table = !view.table;
                 self.st.settings.form.set_table(self.tag, &r.path, view);
                 self.st.settings_changed = true;
