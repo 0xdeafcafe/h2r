@@ -236,9 +236,11 @@ as one zone, `Area::of_corners`: the convex hull of their positions
 across the floor; else the default area of the flag's marker around
 it (`zones::default_area`): `Area::plate()` for a flag return, a bomb
 goal and a siege goal, the capture plate their marker draws, and
-`Area::default`, an upright cylinder, for any other. `rules.zones` reports each zone's source (`area`, `corners`
+`Area::default`, an upright cylinder, for any other. A race checkpoint
+is Halo 1's touch test round its flag
+([race.md](../../games/h1/multiplayer/race.md#the-touch-test)). `rules.zones` reports each zone's source (`area`, `corners`
 or `default`). The default's sizes are ours ("Not verified"). A body is a living
-player's unit; the event order and the 64 zone events a tick are the
+player's unit, at its position, or at its vehicle's while it rides one; the event order and the 64 zone events a tick are the
 host runtime's ([rules-engine.md](rules-engine.md#the-host-runtime)).
 
 | Script | Entry | Engine | Status | Synced by |
@@ -249,6 +251,7 @@ host runtime's ([rules-engine.md](rules-engine.md#the-host-runtime)).
 | `ticks_held(zone, team)` | `ticks_held`, a VM read | the VM's own counters over `Game::zone_holder`: the one team whose living players alone are inside, `none` when the zone is empty or contested | named | the state blob |
 | `on enter(zone, o)`, `on leave(zone, o)`; `on spawn(p)`, `on death(p)` | VM events | the roster's and the zones' changes since the last tick (`world::zones::events`), in the order the host runtime tells them | named | the state blob |
 | `show_area(zone, team)`, `hide_area(zone)` | `show_area`, `hide_area` | no engine call: the zone is kept in the VM's state (`RulesExt::shown`, at most eight, in the order first shown; a ninth is a script error; `none` for the team is neutral; the round's end clears them), and the runtime hands the zones' shapes to the world-line source after each tick (`world/walls.rs`), which draws each wall alone in the team's colour ([gametype-markers.md](../game-markers/gametype-markers.md), "When a marker shows"). No capability: it is a display | named | the state blob; a machine that runs the VM draws it, a film's re-run included. A client that does not run the script draws it from a walls cue ([the show channel](rules-world-api.md#the-show-channel)) |
+| `show_marker(zone, team)`, `hide_marker(zone)` | `show_marker`, `hide_marker` | no engine call: as `show_area`, in a list of its own (`RulesExt::markers`, at most sixteen; a seventeenth is a script error). The runtime hands each flag's marker in its play form to the world-line source after each tick (`world/walls.rs`, `markers`; [gametype-marker-forms.md](../game-markers/gametype-marker-forms.md), "When a form shows"); a flag whose label has no marker or no play form draws nothing | named | the state blob, as `show_area`. A client that does not run the script draws it from the markers cues |
 
 ### Loadouts
 
@@ -372,7 +375,7 @@ Capability `audio.play` ("plays sounds, dialogue and music").
 |---|---|---|---|---|
 | `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a sound in the ears of a player, a team or everyone | `sound_to`, `sound_to_team`, `sound_to_all` | the game's own sound start at each audience player's living unit, at its head marker: `SOUND_START_AT_MARKER` (`0x1891d0`), the call a replicated dialogue line and `audio.play` make (**Code**, `crates/extensions/game-rules/src/rules/world/audio.rs`, `crates/extensions/game-rules/src/actor_net/client/guest.rs`). The one-shot allocator (`SOUND_IMPULSE_ALLOCATE`, `0x126000`) is the game's own behind it; `sound_impulse_start`'s body (`0x2a9e00`) is not used | named | a sound cue (`rules::show::SoundCue`, kind 2) with the audience mask and the sound's index in the blob's tag table, which a `Viewer` checks is a sound-group entry before it plays it at its own players |
 | `say(u, line)`: a unit speaks a line of its own voice | `say` | the unit's voice bank resolves the vocalisation (`0x1144a0`), `SOUND_START_AT_MARKER`, `BIPED_DIALOGUE_LIP_SYNC` (`0x109220`): the path a client plays a replicated line with (**Code**, `actor_net/client.rs`) | not built: no table of a map's dialogue names gives the `line` type its checked index | the actor channel's `Line` record, which exists |
-| `sound_at(s, at)`: a sound at a point, or where an object or a zone is | `sound_at` | the game's own sound start at a point, `SOUND_START_AT_POINT` (`0x1895f0`), the one a breaking pane makes, with the point's place in the structure BSP from `COLLISION_LOCATION` (`0x11bed0`) (`rules/world/audio.rs::play_placed`) | named | a placed sound cue (`rules::show::PlacedCue`, kind 5): the sound's index and the point, which every machine plays for itself |
+| `sound_at(s, at)`: a sound at a point, or where an object or a zone is | `sound_at` | the game's own sound start at a point, `SOUND_START_AT_POINT` (`0x1895f0`), the one a breaking pane makes, with the point's place in the structure BSP from `COLLISION_LOCATION` (`0x11bed0`) (`rules/world/audio.rs::play_placed`) | named | a placed sound cue (`rules::show::PlacedCue`, kind 6): the sound's index and the point, which every machine plays for itself |
 | `music(s)`, `music_stop()` | `music`, `music_stop` | a looping sound's start and stop: not traced (R5) | untraced | the show state's music slot, so a late machine starts it at the right offset |
 | `announce("flavor.killing_spree", p)`: one of the game's own events about a player, with its retail line and announcer sound | `announce` | an event record with the event's type and index and the player and their team as its cause, built by `GAME_EVENT_NEW` (`0x19ebb0`) and posted by `GAME_EVENT_POST` (`0x19eb90`) (`rules/start_line.rs::announce`) | named | the game engine event (type 7), on System Link too |
 

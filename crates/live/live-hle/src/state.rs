@@ -870,6 +870,13 @@ impl State {
         self.sessions
             .set_forge(on, self.service.as_ref(), session.as_ref());
     }
+    /// Marks this console's sessions as a lobby's in FORGE
+    /// ([`Sessions::set_forge_lobby`]).
+    pub fn set_forge_lobby(&mut self, on: bool) {
+        let session = self.session();
+        self.sessions
+            .set_forge_lobby(on, self.service.as_ref(), session.as_ref());
+    }
     /// Takes this console's unanswered ask for `session`'s co-op relay, if
     /// it is the session asked ([`State::ask_relay`]). The caller waits on
     /// the returned [`Pending`] with no state lock held.
@@ -1136,6 +1143,14 @@ impl State {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         seen.get(&id)?.advertisement.skulls.clone()
+    }
+    /// Whether the joined session, as last read, is a Forge lobby's.
+    pub fn cached_host_forge(&self, keys: &[[u8; 8]]) -> bool {
+        let (Some(id), Some(service)) = (self.joined_session(keys), &self.service) else {
+            return false;
+        };
+        let seen = service.seen.lock().unwrap_or_else(|e| e.into_inner());
+        seen.get(&id).is_some_and(|s| s.advertisement.is_forge())
     }
     /// The playlist and session (hex) of the game about to start: the
     /// registered dedicated match, this console's advertisement, or the

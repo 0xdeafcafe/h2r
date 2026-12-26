@@ -172,6 +172,15 @@ pub enum Cue {
     /// empty, so a machine that joins late has it within a few seconds; an
     /// empty list takes every wall off.
     Walls(Vec<(u32, Option<u8>)>),
+    /// The markers the script shows in play (`show_marker`;
+    /// `vm::RulesExt::markers`), as [`Cue::Walls`] carries the areas. The
+    /// whole list is over a cue's bound, so it goes in [`MARKER_PARTS`]
+    /// cues of [`MARKERS_A_PART`], every part each time; an empty part
+    /// takes its markers off.
+    Markers {
+        part: u8,
+        shown: Vec<(u32, Option<u8>)>,
+    },
     Sound(SoundCue),
     /// A picker's offer (`offer_pick`, `pick_row`), whole: the picker's
     /// number, its title as an index of the blob's string table and its
@@ -207,8 +216,23 @@ pub const SOUND: u8 = 3;
 pub const PICK_REPEAT: u32 = WALLS_REPEAT;
 /// The offer cue's kind byte.
 pub const PICK: u8 = 4;
+/// The shown markers' kind byte.
+pub const MARKERS: u8 = 5;
+/// The markers one cue holds.
+pub const MARKERS_A_PART: usize = 8;
+/// The cues that hold every marker the VM may show.
+pub const MARKER_PARTS: usize = crate::vm::MAX_SHOWN_MARKERS.div_ceil(MARKERS_A_PART);
+
+/// The markers cues of the whole list `shown`: one a part, in order.
+pub fn marker_cues(shown: &[(u32, Option<u8>)]) -> impl Iterator<Item = Cue> + '_ {
+    (0..MARKER_PARTS).map(move |part| Cue::Markers {
+        part: part as u8,
+        shown: shown.iter().skip(part * MARKERS_A_PART).take(MARKERS_A_PART).copied().collect(),
+    })
+}
+
 /// A placed sound's kind byte.
-pub const PLACED: u8 = 5;
+pub const PLACED: u8 = 6;
 
 impl Cue {
     /// The kind byte of the `Cue` record's payload.
@@ -219,6 +243,7 @@ impl Cue {
             Cue::Walls(_) => WALLS,
             Cue::Sound(_) => SOUND,
             Cue::Pick(_) => PICK,
+            Cue::Markers { .. } => MARKERS,
             Cue::Placed(_) => PLACED,
         }
     }
@@ -230,7 +255,21 @@ impl Cue {
             Cue::Sound(sound) => Ok(sound.encode()),
             Cue::StartClip(ty) if ty.row().start == StartLine::Ours => Ok(vec![ty.code()]),
             Cue::StartClip(ty) => Err(CueError::NoStartClip(ty.code())),
-            Cue::Walls(walls) => encode_walls(walls),
+            Cue::Walls(walls) => {
+                if walls.len() > MAX_WALLS {
+                    return Err(CueError::TooManyWalls(walls.len()));
+                }
+                encode_shown(walls.len() as u8, walls)
+            }
+            Cue::Markers { part, shown } => {
+                if usize::from(*part) >= MARKER_PARTS {
+                    return Err(CueError::BadPart(*part));
+                }
+                if shown.len() > MARKERS_A_PART {
+                    return Err(CueError::TooManyMarkers(shown.len()));
+                }
+                encode_shown((*part << 4) | shown.len() as u8, shown)
+            }
             Cue::Pick(offer) => offer.encode(),
             Cue::Placed(sound) => Ok(sound.encode()),
         }
@@ -254,7 +293,26 @@ impl Cue {
                 [] => Err(CueError::Truncated),
                 _ => Err(CueError::TrailingBytes),
             },
-            WALLS => decode_walls(bytes).map(Cue::Walls),
+            WALLS => {
+                let mut r = Reader(bytes);
+                let count = usize::from(r.u8()?);
+                if count > MAX_WALLS {
+                    return Err(CueError::TooManyWalls(count));
+                }
+                decode_shown(r, count).map(Cue::Walls)
+            }
+            MARKERS => {
+                let mut r = Reader(bytes);
+                let head = r.u8()?;
+                let (part, count) = (head >> 4, usize::from(head & 0xf));
+                if usize::from(part) >= MARKER_PARTS {
+                    return Err(CueError::BadPart(part));
+                }
+                if count > MARKERS_A_PART {
+                    return Err(CueError::TooManyMarkers(count));
+                }
+                decode_shown(r, count).map(|shown| Cue::Markers { part, shown })
+            }
             PICK => crate::vm::PickOffer::decode(bytes, strings).map(Cue::Pick),
             PLACED => PlacedCue::decode(bytes).map(Cue::Placed),
             kind => Err(CueError::UnknownKind(kind)),
@@ -262,13 +320,12 @@ impl Cue {
     }
 }
 
-/// A walls cue's payload: the count, then a `u16` for each wall, the flag's
-/// index in the low 12 bits and the team (`0xf` for neutral) above.
-fn encode_walls(walls: &[(u32, Option<u8>)]) -> Result<Vec<u8>, CueError> {
-    if walls.len() > MAX_WALLS {
-        return Err(CueError::TooManyWalls(walls.len()));
-    }
-    let mut out = vec![walls.len() as u8];
+/// A walls or markers cue's payload: its head byte (a walls cue's count; a
+/// markers cue's part in the high half and count in the low), then a `u16`
+/// for each, the flag's index in the low 12 bits and the team (`0xf` for
+/// neutral) above.
+fn encode_shown(head: u8, walls: &[(u32, Option<u8>)]) -> Result<Vec<u8>, CueError> {
+    let mut out = vec![head];
     for (n, &(zone, team)) in walls.iter().enumerate() {
         let index = zone.wrapping_sub(ZONE_BASE);
         if zone & !0xffff != ZONE_BASE || index >= 0x1000 {
@@ -287,12 +344,8 @@ fn encode_walls(walls: &[(u32, Option<u8>)]) -> Result<Vec<u8>, CueError> {
     Ok(out)
 }
 
-fn decode_walls(bytes: &[u8]) -> Result<Vec<(u32, Option<u8>)>, CueError> {
-    let mut r = Reader(bytes);
-    let count = usize::from(r.u8()?);
-    if count > MAX_WALLS {
-        return Err(CueError::TooManyWalls(count));
-    }
+/// Reads the `count` rows after the head byte, and nothing past them.
+fn decode_shown(mut r: Reader<'_>, count: usize) -> Result<Vec<(u32, Option<u8>)>, CueError> {
     let mut walls: Vec<(u32, Option<u8>)> = Vec::with_capacity(count);
     for _ in 0..count {
         let word = r.u16()?;
@@ -346,8 +399,12 @@ pub enum CueError {
     BadZone(u32),
     /// More than [`MAX_WALLS`] walls.
     TooManyWalls(usize),
-    /// A zone twice in one walls cue.
+    /// A zone twice in one walls or markers cue.
     DuplicateWall(u32),
+    /// A markers cue's part past [`MARKER_PARTS`].
+    BadPart(u8),
+    /// More than [`MARKERS_A_PART`] markers in one cue.
+    TooManyMarkers(usize),
     /// A sound that is no sound-group entry of the blob's tag table.
     BadSound(u16),
     /// A picker number past the two a script may offer.
@@ -814,6 +871,38 @@ mod tests {
         let mut twice = good.clone();
         twice[3..5].copy_from_slice(&good[1..3]);
         assert_eq!(Cue::decode(WALLS, &twice, &[]), Err(CueError::DuplicateWall(zone)));
+    }
+
+    /// Sixteen shown markers are two cues that fit the bound and give the
+    /// list back; every part goes each time, so none shown empties both.
+    #[test]
+    fn the_markers_cues_carry_sixteen_in_two_parts() {
+        let shown: Vec<(u32, Option<u8>)> = (0..crate::vm::MAX_SHOWN_MARKERS as u32)
+            .map(|n| (ZONE_BASE | (n * 5 + 1), if n % 4 == 0 { None } else { Some(n as u8 % 8) }))
+            .collect();
+        let mut back = Vec::new();
+        for (n, cue) in marker_cues(&shown).enumerate() {
+            let bytes = cue.encode().unwrap();
+            assert!(bytes.len() <= MAX_CUE_BYTES, "{} bytes", bytes.len());
+            assert_eq!(cue.kind(), MARKERS);
+            let got = Cue::decode(MARKERS, &bytes, &[]).unwrap();
+            assert_eq!(got, cue);
+            let Cue::Markers { part, shown } = got else { panic!("a markers cue") };
+            assert_eq!(usize::from(part), n);
+            back.extend(shown);
+        }
+        assert_eq!(back, shown);
+        let none: Vec<Cue> = marker_cues(&[]).collect();
+        assert_eq!(none.len(), MARKER_PARTS);
+        assert!(none.iter().all(|c| matches!(c, Cue::Markers { shown, .. } if shown.is_empty())));
+
+        let row = vec![(ZONE_BASE | 5, None)];
+        assert_eq!(Cue::Markers { part: 2, shown: row.clone() }.encode(), Err(CueError::BadPart(2)));
+        assert_eq!(Cue::Markers { part: 0, shown: vec![row[0]; 9] }.encode(), Err(CueError::TooManyMarkers(9)));
+        assert_eq!(Cue::decode(MARKERS, &[0x20], &[]), Err(CueError::BadPart(2)));
+        assert_eq!(Cue::decode(MARKERS, &[0x09], &[]), Err(CueError::TooManyMarkers(9)));
+        assert_eq!(Cue::decode(MARKERS, &[0x11, 5], &[]), Err(CueError::Truncated));
+        assert_eq!(Cue::decode(MARKERS, &[0x10, 5], &[]), Err(CueError::TrailingBytes));
     }
 
     #[test]

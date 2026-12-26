@@ -127,6 +127,14 @@ pub fn walls(tick: u32, shown: Vec<(u32, Option<u8>)>) {
     push(tick, Cue::Walls(shown));
 }
 
+/// The authority's markers cues at `tick`: the whole list of the markers
+/// the script shows (`::rules::show::marker_cues`).
+pub fn markers(tick: u32, shown: &[(u32, Option<u8>)]) {
+    for cue in show::marker_cues(shown) {
+        push(tick, cue);
+    }
+}
+
 /// The authority's pickers' offer cue at `tick`: one picker's offer,
 /// whole (`::rules::show::Cue::Pick`; an empty one takes the picker's
 /// offer away on the clients, where a player picks and the pick goes
@@ -164,7 +172,9 @@ pub fn take_records() -> Vec<::actor_net::Record> {
 /// match or a snapshot restore starts it empty.
 pub fn clear_cues() {
     *lock(&WALLS_SEEN) = None;
+    *lock(&MARKERS_SEEN) = NO_MARKERS;
     crate::markers_world::publish_walls(Vec::new());
+    crate::markers_world::publish_script(Vec::new());
     *lock(&CHANNEL) = Channel {
         cues: Vec::new(),
         tick: None,
@@ -558,7 +568,47 @@ pub async fn present(cx: &Cx, cues: &[ReceivedCue]) {
 /// The newest walls cue a client acted on, as (tick, sequence), and the
 /// list it showed: a repeat of the same list, or an older cue arriving
 /// late, changes nothing.
-static WALLS_SEEN: Mutex<Option<((u32, u8), Vec<(u32, Option<u8>)>)>> = Mutex::new(None);
+static WALLS_SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+/// A cue a client acted on, as (tick, sequence), and the list it showed.
+type Seen = ((u32, u8), Vec<(u32, Option<u8>)>);
+
+/// The newest markers cue of each part a client acted on.
+type MarkersSeen = [Option<Seen>; show::MARKER_PARTS];
+const NO_MARKERS: MarkersSeen = [const { None }; show::MARKER_PARTS];
+static MARKERS_SEEN: Mutex<MarkersSeen> = Mutex::new(NO_MARKERS);
+
+/// Takes `part` of the shown markers at `key`: the whole list as it now
+/// stands, or none when the cue is late or says nothing new.
+fn take_markers(
+    seen: &mut MarkersSeen,
+    key: (u32, u8),
+    part: u8,
+    shown: Vec<(u32, Option<u8>)>,
+) -> Option<Vec<(u32, Option<u8>)>> {
+    let held = seen.get_mut(usize::from(part))?;
+    if let Some((at, last)) = held
+        && (key <= *at || *last == shown)
+    {
+        return None;
+    }
+    *held = Some((key, shown));
+    Some(seen.iter().flatten().flat_map(|(_, rows)| rows.iter().copied()).collect())
+}
+
+/// A markers cue on a client: the host's shown markers, drawn from this
+/// machine's own copy of the map (`super::walls::client_markers`).
+fn present_markers(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
+    let Cue::Markers { part, shown } = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())? else {
+        return Err("not a markers cue".into());
+    };
+    let shown = take_markers(&mut lock(&MARKERS_SEEN), (cue.tick, cue.sequence), part, shown);
+    if let Some(shown) = shown {
+        let markers = cx.read(|m| super::walls::client_markers(m, &shown));
+        crate::markers_world::publish_script(markers);
+    }
+    Ok(())
+}
 
 /// A walls cue on a client: the host's shown areas, drawn from this
 /// machine's own copy of the map (`super::walls::client`).
@@ -612,6 +662,9 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     if cue.kind == show::WALLS {
         return present_walls(cx, cue);
     }
+    if cue.kind == show::MARKERS {
+        return present_markers(cx, cue);
+    }
     if cue.kind == show::PICK {
         return present_pick(cx, cue);
     }
@@ -642,6 +695,7 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
         }
         Cue::Message(message) => message,
         Cue::Walls(_) => return Err("a walls cue is read before the blob".into()),
+        Cue::Markers { .. } => return Err("a markers cue is read before the blob".into()),
         Cue::Pick(_) => return Err("an offer cue is read before the blob".into()),
     };
     let roster = cx.read(roster);
@@ -677,6 +731,20 @@ mod tests {
             entry: caps::entry(entry, caps::API_VERSION).unwrap(),
             args,
         }
+    }
+
+    /// Each part of the markers stands until a newer cue of that part
+    /// changes it: a late cue and a repeat say nothing.
+    #[test]
+    fn a_client_joins_the_two_parts_of_the_shown_markers() {
+        let mut seen = NO_MARKERS;
+        let row = |n: u32| (show::ZONE_BASE | n, None);
+        assert_eq!(take_markers(&mut seen, (9, 0), 0, vec![row(1), row(2)]), Some(vec![row(1), row(2)]));
+        assert_eq!(take_markers(&mut seen, (9, 1), 1, vec![row(3)]), Some(vec![row(1), row(2), row(3)]));
+        assert_eq!(take_markers(&mut seen, (99, 0), 0, vec![row(1), row(2)]), None, "a repeat");
+        assert_eq!(take_markers(&mut seen, (8, 0), 0, vec![]), None, "late");
+        assert_eq!(take_markers(&mut seen, (120, 0), 0, vec![]), Some(vec![row(3)]));
+        assert_eq!(take_markers(&mut seen, (120, 1), 1, vec![]), Some(vec![]));
     }
 
     #[test]

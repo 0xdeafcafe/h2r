@@ -379,6 +379,8 @@ pub mod id {
     pub const BOT_GOAL_HOLD: u16 = 151;
     pub const BOT_GOAL_CLEAR: u16 = 152;
     pub const UNIT_OF: u16 = 153;
+    pub const SHOW_MARKER: u16 = 154;
+    pub const HIDE_MARKER: u16 = 155;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -773,6 +775,12 @@ pub const ENTRIES: &[Entry] = &[
     // where the victim fell: the place Headhunter drops its skulls at
     // (`spawn_objective(tag, victim_unit, team)`).
     read(id::UNIT_OF, "unit_of", &[Player], Object, Named),
+    // A flag's marker drawn in play in its play form, in a team's colour
+    // (`none`: neutral), and taken off: at most sixteen at once, kept in the
+    // VM's state (`vm::RulesExt::markers`) as the shown areas are
+    // (`game::rules::world::walls`). A display only, so no capability.
+    act(id::SHOW_MARKER, "show_marker", &[Object, Team], None, Now, Named),
+    act(id::HIDE_MARKER, "hide_marker", &[Object], None, Now, Named),
 ];
 
 /// The word `message(to, text)` takes for everyone.

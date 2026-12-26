@@ -120,8 +120,8 @@ area.
 |---|---|
 | Studio's viewport and `view.snapshot` | every marker of a visible layer |
 | Forge, monitor on | every marker of the game type the tool shows (`forge.show`: `this_game_type` or `all_game_types`); the others faded when all are shown |
-| Forge, playing in the session (D-pad Up) | none, but for the boundary below |
-| A game | none, but for the boundary below |
+| Forge, playing in the session (D-pad Up) | the play forms shown in play and the boundary below |
+| A game | the play forms shown in play ([gametype-marker-forms.md](gametype-marker-forms.md), "When a form shows") and the boundary below |
 
 **The boundary in play.** A script asks for an area's wall to draw in
 play, as Halo 3 draws its hill (**C**): `show_area(zone, team)`

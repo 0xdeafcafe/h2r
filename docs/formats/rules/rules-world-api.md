@@ -129,7 +129,7 @@ engine does not replicate, is one of two things:
   Firefight or Siege round-start line (the declared type byte), a sound
   (tag-table index, an entity or a point or an audience) and a
   medal line. A cue is not state: a machine that joins later does not
-  get it. Two cues are the exceptions, since they carry state. The walls
+  get it. Three cues are the exceptions, since they carry state. The walls
   cue (`rules::show::Cue::Walls`, kind 2) holds the whole list of areas
   the script shows (`show_area`; at most 8, each a netgame flag's index
   in 12 bits and a team in 4, 17 bytes at most). The authority sends it
@@ -140,6 +140,11 @@ engine does not replicate, is one of two things:
   draws the walls through the markers' world-line source and takes an
   older or repeated cue for nothing
   (`crates/extensions/game-rules/src/rules/world/show.rs`, `present_walls`).
+  The markers cue (`rules::show::Cue::Markers`, kind 5) holds the markers
+  the script shows (`show_marker`) in the same rows. Sixteen do not fit one
+  cue, so each cue is one of two parts of 8 (the part in the head byte's
+  high half, the count in its low), both are sent each time, and the client
+  joins the newest of each (`present_markers`).
   The pickers' offer cue (`rules::show::Cue::Pick`, kind 4) holds each
   picker's offer the same way, for the players a client would ask
   ([Pickers](#pickers)).

@@ -192,10 +192,13 @@ pub(crate) struct Sessions {
     /// The co-op campaign the host set up on its co-op screen, for new and
     /// updated advertisements.
     coop: Option<live_proto::session::Campaign>,
-    /// The lobby is in Forge mode, for new and updated advertisements
+    /// A shared Forge session runs, for new and updated advertisements
     /// ([`Sessions::set_forge`]); a co-op campaign armed with
     /// [`Sessions::set_coop`] wins over it.
     forge: bool,
+    /// The lobby is in FORGE ([`Sessions::set_forge_lobby`]), advertised as
+    /// `forge` is.
+    forge_lobby: bool,
     /// The host's campaign skulls for that campaign; they replace the
     /// multiplayer ones while a co-op campaign is armed.
     coop_skulls: Option<Vec<u8>>,
@@ -564,6 +567,7 @@ impl Sessions {
         let coop = self.coop.clone();
         let coop_browser = (coop.is_some() && self.browser_probe.is_some()).then(coop_browser_metadata);
         let skulls = self.advertised_skulls();
+        let flags = self.plain_flags();
         for (id, record) in &mut self.records {
             let want = coop_visibility(visibility, coop.is_some());
             let drop_ping = coop.is_none() && record.session.ping_ms.is_some();
@@ -588,13 +592,7 @@ impl Sessions {
                 let request = MatchRequest::Update {
                     id: live_proto::sign::hex(id),
                     update: live_proto::session::Update {
-                        flags: coop.is_none().then(|| {
-                            if self.forge {
-                                live_proto::session::FORGE.to_owned()
-                            } else {
-                                "custom".to_owned()
-                            }
-                        }),
+                        flags: coop.is_none().then(|| flags.to_owned()),
                         campaign: coop.clone(),
                         visibility: (record.session.visibility != want).then_some(want),
                         skulls: (record.session.skulls != skulls)
@@ -630,19 +628,48 @@ impl Sessions {
     /// advertised while Forge is on is updated here, since the lobby itself
     /// advertises as a custom game.
     pub fn set_forge(&mut self, on: bool, service: Option<&Service>, connection: Option<&Session>) {
-        if self.forge == on {
+        let was = self.plain_flags();
+        self.forge = on;
+        self.flags_changed(was, service, connection);
+    }
+    /// The same mark for a lobby in FORGE, which its members read
+    /// (docs/extensions/game/party-lobby.md, "Other machines"). It and the
+    /// shared session's stand apart: a session's end does not unmark a lobby
+    /// still in FORGE.
+    pub fn set_forge_lobby(
+        &mut self,
+        on: bool,
+        service: Option<&Service>,
+        connection: Option<&Session>,
+    ) {
+        let was = self.plain_flags();
+        self.forge_lobby = on;
+        self.flags_changed(was, service, connection);
+    }
+    /// The flags of an advertisement with no co-op campaign.
+    fn plain_flags(&self) -> &'static str {
+        if self.forge || self.forge_lobby {
+            live_proto::session::FORGE
+        } else {
+            "custom"
+        }
+    }
+    /// Updates the open advertisements when [`Sessions::plain_flags`] is no
+    /// longer `was`.
+    fn flags_changed(
+        &mut self,
+        was: &str,
+        service: Option<&Service>,
+        connection: Option<&Session>,
+    ) {
+        let flags = self.plain_flags();
+        if flags == was {
             return;
         }
-        self.forge = on;
         self.background.retain(|p| p.take().is_none());
         if self.coop.is_some() {
             return;
         }
-        let flags = if on {
-            live_proto::session::FORGE
-        } else {
-            "custom"
-        };
         for id in self.records.keys() {
             if let (Some(service), Some(connection)) = (service, connection) {
                 let request = MatchRequest::Update {
@@ -1225,7 +1252,7 @@ impl Sessions {
                 }
                 let h = storage.alloc(m, 8).ok_or(Failure::Hr(OUT_OF_MEMORY))?;
                 if let (Some(service), Some(connection)) = (service, connection) {
-                    let data = advertisement(&session);
+                    let data = advertisement(&session, self.plain_flags());
                     let assignment = self
                         .pending_assignment()
                         .filter(|lease| {
@@ -1260,7 +1287,7 @@ impl Sessions {
                                     .then_some(session.visibility),
                                 // Only a change, as for visibility.
                                 flags: (was_coop.is_some() && session.campaign.is_none())
-                                    .then(|| "custom".to_owned()),
+                                    .then(|| self.plain_flags().to_owned()),
                                 campaign: session
                                     .campaign
                                     .clone()
@@ -1883,7 +1910,9 @@ fn coop_browser_metadata() -> BrowserMetadata {
     BrowserMetadata { clankers: Some(false), ..Default::default() }
 }
 
-fn advertisement(s: &LocalSession) -> live_proto::session::NewSession {
+/// The advertisement of `s`, with `flags` for one that is not a co-op
+/// campaign's.
+fn advertisement(s: &LocalSession, flags: &str) -> live_proto::session::NewSession {
     live_proto::session::NewSession {
         addr: Some(std::net::Ipv4Addr::new(
             s.host_address[0],
@@ -1898,7 +1927,7 @@ fn advertisement(s: &LocalSession) -> live_proto::session::NewSession {
         flags: if s.campaign.is_some() {
             live_proto::session::COOP
         } else {
-            "custom"
+            flags
         }
         .into(),
         hopper_id: None,

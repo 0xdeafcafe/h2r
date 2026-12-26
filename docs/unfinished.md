@@ -37,7 +37,6 @@ picking one up. Finished features are in [features.md](features.md).
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
 | [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, a message for a set's strengths in co-op, a settings check on System Link, Studio's own play button sending the settings | M | game |
 | [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size (stored, not enforced), slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character | L | game |
-| [Party lobby](extensions/game/party-lobby.md) | the GAME MODE picker, the prompt line and its tag edit | the host's mode on Xbox Live (T6: the session record has no mode field) | S | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |
 | [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | applying `map-variant` packs (M), Serenity deltas (refused by name, L) | L | |
 | [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed (S); running the title update is [its own design](formats/map/title-updates.md) | S | game |
@@ -54,11 +53,11 @@ picking one up. Finished features are in [features.md](features.md).
 | [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground, joining on a variant, Live upload and listing, playlist entries, the site's pages, Studio's side | a member's refusal at the host, a matchmade game loading its entry's variant, a check in a running game | M | game |
 | [Map variant screens](extensions/forge/forge-map-variants-ui.md) | most of the Forge screens | goal game types in the map picker | S | |
 | [Forge block-out pieces](extensions/forge/forge-blockout.md) | shapes, natural pieces, dev textures, barrier rows | tag slots and live writes (BO10), the barrier's enable input, collision group options | L | game |
-| [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime, stats, skulls, two player teams | the 16-player playlist (FF13, waits on a CPU probe) | S | hardware, game |
+| [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime, stats, skulls, two player teams | the 16-player playlist (FF13): no cap to publish until probe P5 passes with 16 seats on the chosen host class, and a 16-player match with no actors is already at the host's CPU target. The playlist itself is then S | L | hardware, game, owner |
 | [Rules engine](formats/rules/rules-engine.md) | the language, the VM, the workbench, the host runtime | its page records the host runtime as run on invented memory only | S | game |
 | [Rules world API](formats/rules/rules-world-api.md) | messages, script HUD, moving objects, events, bot orders, modules | `say` and `music`, generic AI orders, skull writes, `push` and `attach`, held weapon and tag values | L | game |
 | [Rules without carriers](formats/rules/game-types-without-carriers.md) | Slayer scripts, zones, the flag, bomb and ball as objects, AI ground with the reload in Forge | the `points` label on the game's own scoreboard (GT6) | M | game |
-| [Game type markers](formats/game-markers/gametype-markers.md) | drawing in Studio, Forge and play, areas in a saved map, walls on every client | a script showing a marker (MK15), a spawn's use (MK16) | S | owner |
+| [Game type markers](formats/game-markers/gametype-markers.md) | drawing in Studio, Forge and play, areas in a saved map, walls on every client, markers a script shows | a spawn's use (MK16) | S | owner |
 
 ### Live, theater and bots
 
@@ -84,7 +83,6 @@ picking one up. Finished features are in [features.md](features.md).
 |---|---|---|---|---|
 | [Halo 1 campaign](games/h1/campaign/campaign.md) | all ten levels convert | behaviour checks past a30 ([parity](games/h1-runtime/parity.md)) | L | game |
 | [Halo 1 physics](games/h1/physics.md) | slices 1 to 17 and 19 | slice 17's render check, slice 18, gravity on Havok bodies, dropping a deleted object's state (`H1Store::remove` has no caller) | M | game |
-| [Halo 1 Race](games/h1/multiplayer/race.md) | checkpoints and the three race types | vehicle reach, the height test, best-lap times | S | |
 | [Halo 1 sounds](games/h1/assets/global-sounds.md) | water, grenades, falling, announcer, alarms | flashlight, melee material and co-op teleport sounds | M | owner |
 | [Halo 1 shaders](engine/native-render/h1-shaders.md) | the base, layouts and `spla`; the other groups convert to Halo 2 shaders | the other groups drawn natively | L | game |
 | [Halo 1 live reflections](engine/native-render/h1-live-reflections.md) | slices 1 to 4 | first person, the world and glass, the Halo 1 family, mirrors, budgets (slices 5 to 10) | L | game |
@@ -162,6 +160,8 @@ tables; this page does not copy them.
 |---|---|---|---|
 | [Halo 3 equipment](games/h3/equipment.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, hear and see them in a game | S | game |
 | [Halo 3 vehicles](games/h3/vehicles.md) | drive them in a game | M | game |
+| [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |
+| [Party lobby](extensions/game/party-lobby.md) | join an Xbox Live lobby in FORGE from a second console and see it named FORGE there | S | game |
 | [Forge Firefight](extensions/forge/forge-firefight.md) | every slice is built; play a variant with its own waves | S | game |
 | [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |

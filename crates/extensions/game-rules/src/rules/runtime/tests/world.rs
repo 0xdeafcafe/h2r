@@ -116,6 +116,37 @@ on tick { crouched = count(players p where p.crouching) }
     assert_eq!(step(&mut m, 5), 0);
 }
 
+/// A unit in a vehicle holds its position relative to the seat, so its zone
+/// body is the vehicle's: its place, its middle and that it is ridden.
+#[test]
+fn a_riders_body_is_its_vehicles() {
+    use guest_layout::Object;
+    use guest_layout::view::objects::VEHICLE;
+
+    let ir = ::rules::compile("rules \"T\" 1\ntype slayer\non tick { }\n").unwrap();
+    let (mut m, _, units) = world(&ir, &[], [[0.1, 0.2, 0.3], [5.0, 0.0, 0.0]]);
+    let (vehicle, header) = fake::push(&mut m, &Datums::<Header>::at(OBJECTS));
+    header.set_kind(&mut m, VEHICLE).unwrap();
+    header.set_body(&mut m, body_of(2).addr).unwrap();
+    m.map(body_of(2).addr, 0x400);
+    body_of(2).set_parent(&mut m, None).unwrap();
+    body_of(2).set_position(&mut m, [40.0, 50.0, 6.0]).unwrap();
+    for (i, x) in [40.5, 50.5, 7.0].into_iter().enumerate() {
+        m.put_f32(body_of(2).addr + Object::BOUND_CENTER.offset + 4 * i as u32, x);
+    }
+    body_of(0).set_parent(&mut m, Some(vehicle)).unwrap();
+    body_of(1).set_parent(&mut m, None).unwrap();
+
+    let bodies = crate::rules::world::zones::bodies(&m);
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0].unit, units[0], "the unit, not the vehicle");
+    assert_eq!(bodies[0].at, [40.0, 50.0, 6.0]);
+    assert_eq!(bodies[0].middle, [40.5, 50.5, 7.0]);
+    assert!(bodies[0].riding);
+    assert_eq!(bodies[1].at, [5.0, 0.0, 0.0]);
+    assert!(!bodies[1].riding);
+}
+
 #[test]
 fn a_biped_read_names_its_missing_superbounce_requirement_at_start() {
     for name in ["airborne", "crouching", "primed"] {
@@ -700,6 +731,63 @@ fn a_client_reads_the_hosts_shown_areas_into_the_same_walls() {
     assert!(walls::client(&m, &[(::rules::show::ZONE_BASE | 9, None)]).is_empty());
     // The whole list, none shown included, takes the walls off.
     assert!(walls::client(&m, &[]).is_empty());
+}
+
+const PLATES: &str = r#"
+rules "Plates" 1
+type slayer
+teams 2
+label goal: zones at least 1 = "ctf_flag_return"
+global var phase: int = 0
+on tick {
+    phase = phase + 1
+    if phase == 1 { for each goal z { show_marker(z, team 1) } }
+    if phase == 2 { for each goal z { hide_marker(z) } }
+}
+"#;
+
+/// A script's `show_marker` hands the window the flag return's play form at
+/// its flag in the team's colour, not a wall; a client that runs no script
+/// has the same marker from the cues; and `hide_marker` takes it off both.
+#[test]
+fn a_shown_marker_is_the_flags_play_form_on_the_host_and_a_client() {
+    use crate::rules::world::walls;
+    use ::rules::show::{Cue, MARKERS, marker_cues};
+    use game_markers::{Area, Form, Kind};
+    let over_the_wire = |shown: &[(u32, Option<u8>)]| {
+        let mut back = Vec::new();
+        for cue in marker_cues(shown) {
+            let bytes = cue.encode().unwrap();
+            let Cue::Markers { shown, .. } = Cue::decode(MARKERS, &bytes, &[]).unwrap() else {
+                panic!("a markers cue")
+            };
+            back.extend(shown);
+        }
+        back
+    };
+    let ir = ::rules::compile(PLATES).unwrap();
+    assert_eq!(host_refusal(&ir), None);
+    let flags = [([4.0, 5.0, 0.0], engine::objectives::kind::CTF_RETURN, 0)];
+    let (mut m, s, _) = world(&ir, &flags, [[0.2, 0.0, 0.5], [10.0, 0.0, 0.0]]);
+    s.lock().start(&m, false);
+    assert!(s.lock().state().running);
+    assert!(s.lock().markers().is_empty());
+
+    tick(&s, &mut m, 1);
+    let host = s.lock().markers();
+    assert_eq!(host.len(), 1);
+    assert_eq!(host[0].marker.kind, Kind::FlagReturn(Area::plate()));
+    assert_eq!(host[0].marker.team, Some(1), "the script's colour, not the flag's team");
+    assert_eq!(host[0].place.at, [4.0, 5.0, 0.0]);
+    assert_eq!(host[0].form, Form::Play);
+    assert!(s.lock().walls().is_empty());
+    let shown = s.lock().running().unwrap().vm.shown_markers().to_vec();
+    assert_eq!(walls::client_markers(&m, &over_the_wire(&shown)), host);
+
+    tick(&s, &mut m, 2);
+    assert!(s.lock().markers().is_empty(), "hidden");
+    let shown = s.lock().running().unwrap().vm.shown_markers().to_vec();
+    assert!(walls::client_markers(&m, &over_the_wire(&shown)).is_empty());
 }
 
 #[test]
