@@ -1334,7 +1334,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00262a30, 0, 0, ECX | EDX), // sim-native, sim-tick
     (0x00262ba0, EAX | EBX, EAX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x00263810, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
-    (0x00263d30, EAX, EAX, EAX), // sim-native, sim-tick
     (0x00264210, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x00265d30, EAX, EAX, EAX), // sim-native, sim-tick
     (0x00266640, EAX | EBX, EAX | EBX | EDI, EAX | EBX | EDI), // sim-native, sim-tick
@@ -1353,7 +1352,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0026b290, 0, 0, EBX | ESI | EDI), // sim-tick
     (0x0026ba40, ECX, ECX, ECX), // sim-native, sim-tick
     (0x0026ba60, EAX, EAX, EAX), // sim-native, sim-tick
-    (0x0026bf10, ECX, ECX, ECX), // sim-native, sim-tick
     (0x0026bfa0, ECX | EBX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0026c120, EAX, EAX, EAX), // sim-native, sim-tick
     (0x0026c240, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native, sim-tick

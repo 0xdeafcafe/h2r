@@ -20,7 +20,8 @@ use crate::firing_positions::{eval, sets};
 use crate::fp;
 use crate::l2::{self, NONE, rd8, rd16, rd_vec, rdf, wr16, wrf};
 use crate::perception::{self, Eye};
-use crate::records::Track;
+use crate::perception_knowledge::{PerceptionLevels, perception_knowledge};
+use crate::records::{Actor, Track};
 use crate::seats;
 use crate::x;
 
@@ -202,15 +203,22 @@ pub async fn firing_position_get_landing_point(cx: &mut AiCx<'_>, position: u32,
 // Levels and timers
 // ---------------------------------------------------------------------------------------------
 
-/// `263d30` (`eax` an actor): 2 when the actor's word `+0x86` is 3 or more, else 1 when its word `+0x84` is 4 or
-/// more, else 0.
-pub fn actor_get_perception_knowledge(cx: &AiCx, actor: Handle) -> i16 {
-    let a = cx.actor(actor);
-    if a.level2() >= 3 {
-        2
-    } else {
-        i16::from(a.update_level() >= 4)
+impl PerceptionLevels for &Actor {
+    type Error = std::convert::Infallible;
+
+    fn awareness(&mut self) -> Result<i16, Self::Error> {
+        Ok(self.level2())
     }
+
+    fn update_level(&mut self) -> Result<i16, Self::Error> {
+        Ok(Actor::update_level(self))
+    }
+}
+
+/// `263d30` (`eax` an actor): 2 when the actor's word `+0x86` is 3 or more, else 1 when its word `+0x84` is 4 or
+/// more, else 0 (`perception_knowledge`).
+pub fn actor_get_perception_knowledge(cx: &AiCx, actor: Handle) -> i16 {
+    perception_knowledge(&mut cx.actor(actor)).unwrap() as i16
 }
 
 /// `2631f0` (stack 0 and 1 two entries of `263210`'s list, eight bytes each with the level at `+4`): `qsort`'s

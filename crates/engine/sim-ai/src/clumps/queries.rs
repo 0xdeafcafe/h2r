@@ -10,6 +10,7 @@ use sim_world::Handle;
 
 use crate::cx::AiCx;
 use crate::entry::{Entry, Port};
+use crate::immediate_pathfinding::{PathfindingObjects, has_immediate_place};
 use crate::l2::{self, NONE};
 use crate::path::gm::r32;
 use crate::x;
@@ -299,22 +300,47 @@ pub fn biped_pathfinding_available(cx: &AiCx, object: u32) -> bool {
     if l2::body_u8(cx, object, 0x3dc) == 1 { l2::body_u8(cx, object, 0x348) & 1 == 0 } else { true }
 }
 
+/// The object store as `immediate_pathfinding` asks it. A none object stops by name.
+struct StoredObjects<'a, 'b>(&'a AiCx<'b>);
+
+impl PathfindingObjects for StoredObjects<'_, '_> {
+    type Error = std::convert::Infallible;
+
+    fn carrier(&mut self, object: u32) -> Result<u32, Self::Error> {
+        Ok(l2::body_u32(self.0, object, 0x14))
+    }
+
+    fn kind(&mut self, root: u32) -> Result<i8, Self::Error> {
+        Ok(l2::body_u8(self.0, root, 0xaa) as i8)
+    }
+
+    fn biped_location(&mut self, root: u32) -> Result<u32, Self::Error> {
+        Ok(l2::body_u32(self.0, root, 0x354))
+    }
+
+    fn biped_stamp(&mut self, root: u32) -> Result<u32, Self::Error> {
+        Ok(l2::body_u32(self.0, root, 0x350))
+    }
+
+    fn tick(&mut self) -> Result<u32, Self::Error> {
+        Ok(self.0.tick.tick)
+    }
+
+    fn vehicle_state(&mut self, root: u32) -> Result<u8, Self::Error> {
+        Ok(l2::body_u8(self.0, root, 0x17c))
+    }
+
+    fn vehicle_flags(&mut self, root: u32) -> Result<u8, Self::Error> {
+        Ok(l2::body_u8(self.0, root, 0x12c))
+    }
+}
+
 /// `26bf10` (`ecx` an object; `al`): whether the object, taken at the root of its carrier chain (`+0x14` until none),
 /// takes part in the firing positions: a biped (kind 0) does when `+0x354` is set or its `+0x350` is the tick, a vehicle
 /// (kind 0xc) when `+0x17c` is not 1 or the high bit of `+0x12c` is clear; any other kind does not. A none object stops by
 /// name (retail indexes slot `0xffff`).
 pub fn object_pathfinding_immediate(cx: &AiCx, object: u32) -> bool {
-    let mut root = NONE;
-    let mut at = object;
-    while at != NONE {
-        root = at;
-        at = l2::body_u32(cx, at, 0x14);
-    }
-    match l2::body_u8(cx, root, 0xaa) as i8 {
-        0 => l2::body_u32(cx, root, 0x354) != NONE || l2::body_u32(cx, root, 0x350) == cx.tick.tick,
-        0xc => l2::body_u8(cx, root, 0x17c) != 1 || l2::body_u8(cx, root, 0x12c) >> 7 == 0,
-        _ => false,
-    }
+    has_immediate_place(&mut StoredObjects(cx), object).unwrap()
 }
 
 /// `26bfa0` (`ecx` an object, stack 0 a pointer to the word out, stack 1 a pointer to the point out of four words; the
