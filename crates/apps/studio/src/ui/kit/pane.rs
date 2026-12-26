@@ -8,7 +8,7 @@ use super::drag::{self, Cargo, Carried};
 use super::icon::Icon;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, text, tight, touch, wash};
+use super::touch::{end_at, fill, label, line, mid, text, tight, touch, wash};
 use crate::theme;
 
 /// What was done to a pane's title.
@@ -53,7 +53,9 @@ impl Title<'_> {
         let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
         let end = x + space::EDGE + text(ui, &dl, x + space::EDGE, y, size::PANE_TITLE, width - tools - space::EDGE, ink, self.words);
         let dots = if self.focused { t::GRIP_FOCUSED } else { t::GRIP };
-        grip(&dl, [end + space::EDGE, y + 8.0], [b[0] - tools - space::EDGE, y + 13.0], dots);
+        const DOTS: f32 = 5.0;
+        let top = mid(y, size::PANE_TITLE, DOTS);
+        grip(&dl, [end + space::EDGE, top], [b[0] - tools - space::EDGE, top + DOTS], dots);
         on.ring(ui, &dl, self.focused);
         let mut hit = on.clicked.then_some(PaneHit::Focus);
         if self.moves {
@@ -76,7 +78,7 @@ impl Title<'_> {
         ];
         let mut left = b[0] - tools;
         for (icon, name, does, answer) in all.into_iter().take(count as usize) {
-            ui.set_cursor_screen_pos([left, y + 2.0]);
+            ui.set_cursor_screen_pos([left, mid(y, size::PANE_TITLE, size::FIELD)]);
             if Tool::new(&format!("{}-{name}", self.id), icon, name, does).side(size::FIELD).over_accent(self.focused).show(ui) {
                 hit = Some(answer);
             }

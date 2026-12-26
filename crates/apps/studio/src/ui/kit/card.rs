@@ -6,7 +6,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, fill, label, line, text, touch};
+use super::touch::{Touch, fill, label, line, mid, text, touch};
 use crate::theme;
 
 /// A card, or a row with a picture.
@@ -25,7 +25,7 @@ pub(crate) struct Card<'a> {
 }
 
 /// A card's picture and the words under it.
-pub(crate) const CARD: [f32; 2] = [132.0, 118.0];
+pub(crate) const CARD: [f32; 2] = [132.0, 120.0];
 const CARD_PICTURE_H: f32 = 78.0;
 /// A picture row, and the picture in it.
 pub(crate) const PICTURE_ROW: f32 = 60.0;
@@ -78,8 +78,9 @@ impl Card<'_> {
         let x = b[0] + 12.0;
         let room = on.max[0] - x - space::WORD;
         let ink = on.ease(t::TEXT, t::ACCENT_HOVER, t::LINK);
-        text(ui, &dl, x, on.min[1] + 11.0, size::ROW, room, ink, self.tip.name);
-        text(ui, &dl, x, on.min[1] + 11.0 + size::ROW, size::ROW, room, t::DIM, self.note);
+        let y = mid(on.min[1], PICTURE_ROW, 2.0 * size::ROW);
+        text(ui, &dl, x, y, size::ROW, room, ink, self.tip.name);
+        text(ui, &dl, x, y + size::ROW, size::ROW, room, t::DIM, self.note);
         on.ring(ui, &dl, false);
         drop(off);
         on

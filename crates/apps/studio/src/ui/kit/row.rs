@@ -5,7 +5,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::{Bound, Tip};
-use super::touch::{Touch, fill, label, line, text, tight, touch};
+use super::touch::{Touch, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// What a row's fill says: selected, in a pane that has the keyboard or
@@ -132,9 +132,10 @@ impl<'a> Row<'a> {
         };
         let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
         let mut at = x + space::ICON + self.depth as f32 * size::INDENT;
+        let icon_y = mid(y, size::ROW, size::ICON);
         if !self.list {
             if let Some(open) = self.open {
-                icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at, y + 1.0]);
+                icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at, icon_y]);
                 let mouse = ui.io().mouse_pos();
                 if on.clicked && !on.focused && mouse[0] < at + size::ICON {
                     hit.fold = Some(!open);
@@ -150,7 +151,7 @@ impl<'a> Row<'a> {
         }
         if let Some(icon) = self.icon {
             let faint = if self.dim && !lit { 0.5 } else { 1.0 };
-            icon::draw_at(ui, icon, [at, y + 1.0], size::ICON, faint);
+            icon::draw_at(ui, icon, [at, icon_y], size::ICON, faint);
             at += size::ICON + space::ICON;
         }
         let end = x + w - trail - space::ICON;
@@ -167,7 +168,7 @@ impl<'a> Row<'a> {
         if let Some((icon, name, does)) = self.trail {
             ui.same_line_with_spacing(0.0, 0.0);
             let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW], &Tip::new(name, does)));
-            icon::draw(ui, icon, [side.min[0] + 1.0, y + 1.0]);
+            icon::draw(ui, icon, [mid(side.min[0], size::ROW, size::ICON), icon_y]);
             side.ring(ui, &dl, lit);
             hit.trail = side.clicked;
         }
@@ -216,7 +217,7 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
         fill(&dl, [on.max[0] - 1.0, y + 3.0], [on.max[0], on.max[1] - 3.0], t::LINE);
         if let Some((_, down)) = sorted.filter(|(by, _)| *by == n) {
             let mark = if down { Icon::Down } else { Icon::Opened };
-            icon::draw_at(ui, mark, [on.max[0] - 15.0, y + 4.0], 12.0, 1.0);
+            icon::draw_at(ui, mark, [on.max[0] - 15.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
         }
         on.ring(ui, &dl, false);
         if on.clicked {

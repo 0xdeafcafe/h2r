@@ -149,6 +149,12 @@ pub(crate) fn text(ui: &Ui, dl: &Paint, x: f32, y: f32, h: f32, room: f32, colou
     ui.calc_text_size(&shown)[0]
 }
 
+/// Where a part `part` tall starts, to stand centred in a row `row` tall
+/// that starts at `y`.
+pub(crate) fn mid(y: f32, row: f32, part: f32) -> f32 {
+    y + ((row - part) * 0.5).floor()
+}
+
 /// A label whose id does not move with its words.
 pub(crate) fn label(words: &str, id: &str) -> String {
     format!("{words}###{id}")

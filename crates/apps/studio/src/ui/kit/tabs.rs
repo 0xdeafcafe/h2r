@@ -8,7 +8,7 @@ use super::button::Tool;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
-use super::touch::{end_at, fill, label, over, text, tight, touch, wash};
+use super::touch::{end_at, fill, label, mid, over, text, tight, touch, wash};
 use crate::theme;
 
 /// What was done to a [`DocTab`].
@@ -38,14 +38,16 @@ pub(crate) struct DocTab<'a> {
     pub tip: &'a str,
 }
 
+/// A tab's pin and its cross.
+const TAB_TOOL: f32 = 16.0;
+
 impl DocTab<'_> {
     fn shown(&self) -> String {
         if self.dirty { format!("{}*", self.words) } else { self.words.to_owned() }
     }
 
     fn tools(&self) -> f32 {
-        const SIDE: f32 = 16.0;
-        SIDE * (f32::from(u8::from(self.pinned.is_some())) + f32::from(u8::from(self.closes)))
+        TAB_TOOL * (f32::from(u8::from(self.pinned.is_some())) + f32::from(u8::from(self.closes)))
     }
 
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
@@ -72,7 +74,7 @@ impl DocTab<'_> {
         let lit = accent || (hot && !self.on);
         let mut at = x + space::TAB;
         if let Some(icon) = self.icon {
-            icon::draw(ui, icon, [at, y + 2.0]);
+            icon::draw(ui, icon, [at, mid(y, size::TAB, size::ICON)]);
             at += size::ICON + space::ICON;
         }
         let end = b[0] - tools - 2.0;
@@ -94,11 +96,11 @@ impl DocTab<'_> {
             let pin = self.pinned.map(|p| (Icon::Pin, if p { "Unpin" } else { "Pin" }, "Keeps it open and first in the strip", TabHit::Pin));
             let close = self.closes.then_some((Icon::Close, "Close", "Closes the tab. A middle click does too", TabHit::Close));
             for (icon, name, says, does) in pin.into_iter().chain(close) {
-                ui.set_cursor_screen_pos([left, y + 2.0]);
-                if Tool::new(&format!("{}-{name}", self.id), icon, name, says).side(16.0).over_accent(lit).show(ui) {
+                ui.set_cursor_screen_pos([left, mid(y, size::TAB, TAB_TOOL)]);
+                if Tool::new(&format!("{}-{name}", self.id), icon, name, says).side(TAB_TOOL).over_accent(lit).show(ui) {
                     hit = Some(does);
                 }
-                left += 16.0;
+                left += TAB_TOOL;
             }
         }
         end_at(ui, [b[0], y]);
@@ -202,11 +204,11 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
 /// over a bar, as its id and its words. Pressing one slides it out; `on`
 /// is the one that is.
 pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: Option<usize>) -> Option<usize> {
-    const BAR: f32 = 5.0;
+    const BAR: f32 = 4.0;
     let mut hit = None;
     for (n, (key, word)) in words.iter().enumerate() {
         if n > 0 {
-            ui.same_line_with_spacing(0.0, 2.0 * space::EDGE);
+            ui.same_line_with_spacing(0.0, 12.0);
         }
         let w = ui.calc_text_size(word)[0].ceil();
         let h = size::BUTTON + BAR;
