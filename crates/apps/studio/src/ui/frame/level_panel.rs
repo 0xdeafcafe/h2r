@@ -82,7 +82,7 @@ impl Studio {
         match tab {
             LevelTab::Outliner => self.scenario_window(ui, app, gpu, body, actions),
             LevelTab::Scripts => self.scripts_bench(ui, app, body, actions),
-            LevelTab::Cinematics => self.cinematics_tool(ui, app, body, actions),
+            LevelTab::Cinematics => self.cinematics_tool(ui, app, body),
             _ => {
                 let key = match tab {
                     LevelTab::Environment => Some(self.keys.light.clone()),

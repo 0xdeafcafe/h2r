@@ -97,12 +97,8 @@ mod play_setup;
 pub(crate) use play::vr_shots;
 mod playlists;
 mod cinematic_drafts;
-pub mod cinematic_curves;
-pub mod cinematic_frame;
-pub mod cinematic_lanes;
-pub mod cinematic_marks;
-pub mod cinematic_timeline;
-pub mod cinematics;
+/// The menu over a camera point or a mark of a cinematic in the picture.
+pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 mod encounters;
 pub mod playtest;
 pub mod simulation;
@@ -866,6 +862,9 @@ impl Studio {
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
         let map = app.surface().is_map() && level_shown;
+        if screens::cinematic::has_keys(app) {
+            return Context::Cinematic;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -1318,6 +1317,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
+            && context != Context::Cinematic
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

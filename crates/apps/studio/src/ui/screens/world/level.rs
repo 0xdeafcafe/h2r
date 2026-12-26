@@ -62,7 +62,7 @@ fn address((kind, index): Entry) -> String {
 }
 
 /// The placement an [`address`] names.
-pub(super) fn entry_of(thing: &str) -> Option<Entry> {
+pub(in crate::ui::screens) fn entry_of(thing: &str) -> Option<Entry> {
     let (kind, index) = thing.strip_prefix("place:")?.split_once(':')?;
     Some((BlockKind::from_name(kind)?, index.parse().ok()?))
 }
@@ -760,7 +760,7 @@ impl SharedPane for Level {
     }
 
     fn beside(&self, app: &App, page: Page) -> bool {
-        page == Page::World && app.session.is_open()
+        matches!(page, Page::World | Page::Cinematics) && app.session.is_open()
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {

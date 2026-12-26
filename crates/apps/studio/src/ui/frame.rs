@@ -554,6 +554,11 @@ impl Studio {
                 self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
             }
         }
+        // The Cinematic looks through a shot with the level's own camera: it
+        // goes back before anything else is seen with it.
+        if page != Page::Cinematics {
+            super::screens::cinematic::rest(app, &mut self.viewport.camera);
+        }
         // The match is the pages that have no screen yet.
         let screen = self.screen(ui, app, gpu, page, body_main, actions);
         match shown {

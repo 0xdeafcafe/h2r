@@ -1656,6 +1656,11 @@ impl ApplicationHandler for Runner {
                     self.app.dispatch(action);
                 } else if let Some(import) = self.app.textures.png_drop(&path) {
                     self.app.dispatch(Action::Bitmap(import));
+                } else if let Some(shot) = self.app.cinematic_file_drop(&path) {
+                    // A camera animation is a shot of the cinematic in front.
+                    for action in shot {
+                        self.app.dispatch(action);
+                    }
                 } else {
                     let package = match self.app.frame.chain.current().map(|l| &l.address) {
                         Some(studio::app::graph::Address::Other { kind, rest }) if kind == "pkg" => Some(rest.clone()),

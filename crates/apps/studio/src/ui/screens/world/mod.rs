@@ -6,15 +6,15 @@
 mod arrange;
 mod ground;
 mod hand;
-mod land;
-mod level;
+pub(super) mod land;
+pub(super) mod level;
 mod nature;
 mod old;
 mod paint;
-mod parts;
+pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
-mod view;
+pub(super) mod view;
 
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;

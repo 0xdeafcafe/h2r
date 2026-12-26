@@ -21,7 +21,7 @@ use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
 use crate::play::select::{self, Hit};
 use crate::viewport::StageAction;
-use crate::ui::{camera_track, cinematics, forge_palette, path_tool};
+use crate::ui::{camera_track, forge_palette, path_tool};
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::mirror::Scene;
 use crate::viewport::stage::{Live, LiveScene, MapFiles, Sky, Stage};
@@ -133,7 +133,7 @@ impl Stage for App {
     }
 
     fn authored_menu(&mut self, ui: &Ui, id: &str) {
-        cinematics::authored::world_menu(ui, self, id);
+        crate::ui::cinematic_menu(ui, self, id);
     }
 }
 

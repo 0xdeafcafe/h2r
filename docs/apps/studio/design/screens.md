@@ -160,7 +160,7 @@ and the file of the same name.
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
 | Rig | `pose/*`, `anim/skeleton.rs`, `vr_grip.rs` |
 | Animation graph, Clip | `anim.rs`, `anim/edit.rs`, `anim/pose.rs`, `anim/checks.rs`, `camera_track.rs` |
-| Cinematic | `cinematics.rs`, `cinematic_authored.rs`, `cinematic_curves.rs`, `cinematic_drafts.rs`, `cinematic_frame.rs`, `cinematic_lanes.rs`, `cinematic_marks.rs`, `cinematic_timeline.rs` |
+| Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
 | Voice | `voices/*` |
 | Script | `game_script.rs`, `rules_slot.rs`, `scripts.rs`, `script_ai.rs` |
