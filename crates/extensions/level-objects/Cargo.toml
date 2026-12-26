@@ -11,6 +11,7 @@ publish = false
 # no game draws the same objects.
 [dependencies]
 assets.workspace = true
+background.workspace = true
 # The object lighting's and the object functions' kernels.
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 frame-scene = { path = "../../engine/frame-scene" }

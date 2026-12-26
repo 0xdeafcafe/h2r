@@ -6330,6 +6330,7 @@ name = "level-objects"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "background",
  "engine",
  "frame-scene",
  "frame-types",
