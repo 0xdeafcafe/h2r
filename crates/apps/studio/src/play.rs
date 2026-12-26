@@ -1633,8 +1633,10 @@ impl Play {
     /// Once a frame: while the World shows the Spartan's view (the game's
     /// picture on Player) his eye is kept; the frame it stops (Stop,
     /// Free or Editor picked) the editor camera is put in his
-    /// eye with his lens and flies out behind him (`play::fly_out`).
-    fn drive_fly_out(&mut self, app: &mut App) {
+    /// eye with his lens and flies out behind him (`play::fly_out`). The
+    /// flight goes on here, with a window or without one, until it lands or
+    /// something else moves the camera.
+    fn drive_fly_out(&mut self, app: &mut App, now: Instant) {
         let shows = self.is_paired()
             && app.frame.world.asked == crate::app::world::Source::Game
             && app.pairing.view.mode() == camera::Mode::Player;
@@ -1642,12 +1644,23 @@ impl Play {
             if let Some(eye) = spartan_eye(app) {
                 self.spartan = Some(eye);
             }
+            app.pairing.flight = None;
             return;
         }
-        let Some(from) = self.spartan.take() else { return };
+        let Some(from) = self.spartan.take() else {
+            // One that has landed stays for this frame's viewport, which
+            // would glide to a camera moved from outside.
+            let flight = app.pairing.flight.filter(|f| !f.arrived() && f.holds(app.session.camera()));
+            app.pairing.flight = flight.map(|mut flight| {
+                flight.step(now);
+                *app.session.camera_mut() = flight.camera();
+                flight
+            });
+            return;
+        };
         let fov = app.camera_fov();
         let to = fly_out::third_person(from.eye, from.yaw, fov, |ray| app.session.surface_hit(ray));
-        let flight = fly_out::Flight::new(from, to);
+        let flight = fly_out::Flight::new(from, to, now);
         *app.session.camera_mut() = flight.camera();
         app.pairing.flight = Some(flight);
     }
@@ -2122,7 +2135,7 @@ impl Play {
         if app.pairing.held && !app.pairing.input.captured() {
             app.pairing.view.editor_at_rest(app.pairing.play_state);
         }
-        self.drive_fly_out(app);
+        self.drive_fly_out(app, now);
         app.apply_camera_lens();
         self.drive_rest(app, now);
         self.drive_camera(app);

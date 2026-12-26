@@ -484,7 +484,7 @@ pub struct Bridge {
     /// own after an exit.
     pub restarts: u32,
     /// The editor camera's flight out of the Spartan's head
-    /// (`play::fly_out`), stepped by the World's camera input.
+    /// (`play::fly_out`), stepped by `Play::drive_fly_out`.
     pub flight: Option<super::fly_out::Flight>,
     pub pending: super::issues::Pending,
     pub journal: Vec<Value>,

@@ -703,12 +703,10 @@ fn walk_here_with_superbounce_forces_the_mode_on_and_stop_gives_it_back() {
     assert_eq!(game.calls(SUPERBOUNCE_SET)[1], json!({"on": null}));
 }
 
-/// Leaving the Spartan's view puts the editor camera in his eye
-/// with his lens on that very frame, and the flight out of his head
-/// starts there (`play::fly_out`).
-#[test]
-fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
-    let (_t, _game, mut app, mut play) = paired("fly-out", "example", SessionKind::Local);
+/// The World leaves the Spartan's view at `now`: his eye at (10, -4, 2.5)
+/// looking along +y with a 78 degree lens.
+fn out_of_his_head(tag: &str, now: Instant) -> (super::testing::Temp, Game, App, Play) {
+    let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
     app.frame.world.asked = crate::app::world::Source::Game;
     app.pairing.view.choose(camera::Mode::Player, None);
     let lens = 78.0;
@@ -722,10 +720,20 @@ fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
         ..Default::default()
     }];
     app.pairing.shown = Some(sample);
-    play.drive_fly_out(&mut app);
+    play.drive_fly_out(&mut app, now);
     assert!(app.pairing.flight.is_none(), "still in his head");
     app.pairing.view.choose(camera::Mode::Editor, None);
-    play.drive_fly_out(&mut app);
+    play.drive_fly_out(&mut app, now);
+    (t, game, app, play)
+}
+
+/// Leaving the Spartan's view puts the editor camera in his eye
+/// with his lens on that very frame, and the flight out of his head
+/// starts there (`play::fly_out`).
+#[test]
+fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
+    let lens = 78.0;
+    let (_t, _game, mut app, _play) = out_of_his_head("fly-out", Instant::now());
     let flight = app.pairing.flight.expect("the flight out");
     assert_eq!(flight.t, 0.0);
     let cam = app.session.camera();
@@ -738,6 +746,36 @@ fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
     app.apply_camera_lens();
     assert!((crate::camera::lens_of(app.session.camera().fov_y) - lens).abs() < 1e-3);
     assert_eq!(flight.to.fov, app.camera_fov(), "it ends on the editor's lens");
+}
+
+/// The game draws the frozen Spartan and his gun, so an editor camera left
+/// in his head has the gun across the picture. The flight lands with no
+/// viewport to step it (`h2studio --serve`), and gives the lens back.
+#[test]
+fn the_flight_out_of_his_head_lands_with_no_window() {
+    let now = Instant::now();
+    let (_t, _game, mut app, mut play) = out_of_his_head("fly-out-served", now);
+    let to = app.pairing.flight.expect("the flight out").to;
+    play.drive_fly_out(&mut app, now + Duration::from_secs(1));
+    play.drive_fly_out(&mut app, now + Duration::from_secs(2));
+    assert!(app.pairing.flight.is_none(), "landed");
+    let eye = app.session.camera().eye();
+    assert!(eye.iter().zip(to.eye).all(|(a, b)| (a - b).abs() < 1e-3), "{eye:?}, not {:?}", to.eye);
+    app.set_camera_fov(60.0);
+    assert!((crate::camera::lens_of(app.session.camera().fov_y) - 60.0).abs() < 1e-3, "the editor's lens");
+}
+
+/// `view.camera` during the flight is where the camera stays.
+#[test]
+fn a_camera_an_agent_places_ends_the_flight() {
+    let now = Instant::now();
+    let (_t, _game, mut app, mut play) = out_of_his_head("fly-out-placed", now);
+    let mut api = crate::api::Api::new();
+    api.call(&mut app, studio_proto::method::VIEW_CAMERA, json!({"target": [1.0, 2.0, 3.0], "distance": 4.0})).unwrap();
+    assert!(app.pairing.flight.is_none());
+    let placed = *app.session.camera();
+    play.drive_fly_out(&mut app, now + Duration::from_secs(1));
+    assert_eq!(*app.session.camera(), placed);
 }
 
 /// One editor camera: the game at rest is sent the pose Studio's own

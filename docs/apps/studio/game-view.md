@@ -515,9 +515,20 @@ first surface between (`play::fly_out`, `Play::drive_fly_out`):
 | 0 to 1 over 0.6 s, eased | straight back and up, only away from him | blended |
 | 1 | behind and above, looking at him | the editor's (70 by default) |
 
-Any camera input ends the flight where it is. The camera ends there, so
-the Draft and the game at rest both start from it; the flight back into his eye is not
-drawn.
+The game goes on drawing the frozen Spartan with his gun
+([editor-play.md](editor-play.md), "The Spartan stays"), so the camera is
+never left in his head, where the gun is across the whole picture:
+
+- The flight is stepped by Studio's update, not by the viewport, so it
+  lands under `h2studio --serve` too.
+- Camera input ends the flight where it is, or 1.1 m out of him
+  (`fly_out::OUT`) when it is nearer.
+- With a wall at his back the spot is beside him or before him.
+- A camera placed by something else (`view.camera`, a framing) ends the
+  flight and stays.
+
+The camera ends there, so the Draft and the game at rest both start from
+it; the flight back into his eye is not drawn.
 - `free`: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
   eye, or at the `eye` `game.camera` gives, or at a cinematic's camera
