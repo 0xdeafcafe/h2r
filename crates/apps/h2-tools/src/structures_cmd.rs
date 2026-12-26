@@ -197,7 +197,7 @@ fn rows<'a>(recipes: &'a Recipes, o: &Opts) -> Result<Vec<&'a LevelRow>> {
 }
 
 /// `job` for each of `0..count`, a few at once, in order.
-fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub(super) fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let next = AtomicUsize::new(0);
     let done: Vec<Mutex<Option<T>>> = (0..count).map(|_| Mutex::new(None)).collect();
