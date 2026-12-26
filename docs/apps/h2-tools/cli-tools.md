@@ -62,6 +62,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `building make` | `building_make.rs` (new buildings from a style's own structures, over `building-chunks`; [building-tool.md](../studio/building-tool.md), "Making from the disc") |
 | `structures find\|show` | `structures_cmd.rs`, `structures_sheet.rs`, `structures_look.rs` (over `structure-pack` and `level-read`; [structure-pack.md](../studio/structure-pack.md), "Finding structures") |
 | `playspace slopes` | `playspace_slopes.rs` (each level's outdoor ground by kind and slope, numbers only; [ground.md](../studio/ground.md), "Looks") |
+| `playspace grounds` | `playspace_grounds.rs` (the materials Studio's ground is made of, at the size they have on their own levels; [ground.md](../studio/ground.md), "What it is made of") |
 | `palettes list` | `palettes_cmd.rs` (over `level_read::palettes` and `level-palettes`; [level-palettes.md](../studio/level-palettes.md), "The command") |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |
 | `object`, `strings`, `effect`, `lights`, `shader`, `hs` | `object.rs`, `strings.rs`, `effects.rs`, `lights.rs`, `shader.rs`, `scripts.rs` |

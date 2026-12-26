@@ -77,7 +77,9 @@ impl Default for Paint {
 const fn look(look: Look) -> &'static str {
     match look {
         Look::GrassAndRock => "Grass and rock",
-        Look::Sand => "Sand",
+        Look::Island => "Delta Halo",
+        Look::Sand => "Beach",
+        Look::Desert => "Desert",
         Look::Snow => "Snow",
         Look::ForerunnerFloor => "Forerunner floor",
     }
@@ -304,7 +306,7 @@ impl Paint {
             let words: Vec<String> = offers.iter().map(|n| material_words(n)).collect();
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
             let on = offers.iter().position(|n| *n == coat.materials[picked].name).unwrap_or(offers.len());
-            let tip = Tip::new("Material", "What the layer is made of, from the materials of this level");
+            let tip = Tip::new("Material", "What the layer is made of: the ground and cliffs of the disc's levels");
             let off = offers.is_empty().then_some("This level has no materials of its own to paint with");
             let mut to = None;
             land::property(ui, "paint-material", tip, None, |w| {
@@ -358,7 +360,7 @@ impl Paint {
             }
         });
         let looks = Look::ALL.map(look);
-        let tip = Tip::new("Start from", "Lays layers for a kind of land, from this level's materials. Strokes stay");
+        let tip = Tip::new("Start from", "Lays layers for a kind of land. Strokes stay");
         let mut to = None;
         land::property(ui, "paint-look", tip, None, |w| {
             to = Combo::new("paint-look", tip, "Pick a look", w).off(offers.is_empty().then_some("This level has no other materials to paint with")).choose(ui, &looks, looks.len());
@@ -366,7 +368,7 @@ impl Paint {
         if let Some(n) = to {
             self.rule = Draft::default();
             match cx.app.coat_look(Look::ALL[n]) {
-                Ok(missing) if !missing.is_empty() => cx.app.info(format!("{}: this level has no {}", looks[n], missing.join(" or "))),
+                Ok(missing) if !missing.is_empty() => cx.app.info(format!("{}: there is no {}", looks[n], missing.join(" or "))),
                 Ok(_) => {}
                 Err(why) => asked = Err(why),
             }
