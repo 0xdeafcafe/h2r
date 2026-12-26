@@ -658,11 +658,22 @@ impl Locator {
             .find(|h| h.name.eq_ignore_ascii_case(name))
             .ok_or_else(|| format!("{name} is not a map of the source"))?;
         let map = open_reader(file_reader(&home.path)?, home.bounds, &home.name)?;
+        Ok((map, self.raw_files(name)?))
+    }
+
+    /// The files map `name`'s raw pointers select, for a reader that needs
+    /// a second set of them.
+    pub(crate) fn raw_files(&self, name: &str) -> Result<assets::ResourceFiles, String> {
+        let home = self
+            .homes
+            .iter()
+            .find(|h| h.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| format!("{name} is not a map of the source"))?;
         let mut files = assets::ResourceFiles::new();
         for (file, path, base, length) in &home.raw {
             let _ = files.set(*file, assets::Region { path: path.clone(), base: *base, length: *length });
         }
-        Ok((map, files))
+        Ok(files)
     }
 
     /// [`Self::open`] with the name of the map that held the tag.
