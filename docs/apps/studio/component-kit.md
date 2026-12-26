@@ -34,7 +34,7 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Part | Points |
 |---|---|
 | Title, menu, toolbar | 28, 24, 28 |
-| Document tab | 22 and a 2 line under the row |
+| Document tab | 22 and a 2 line under the row; as wide as its name, the one in front with its pin and cross after it |
 | Options bar, pane tools | 28 |
 | Pane title, pane tabs, search, status bar | 24 |
 | Section bar, menu row, table head | 24 |

@@ -50,9 +50,14 @@ impl DocTab<'_> {
         TAB_TOOL * (f32::from(u8::from(self.pinned.is_some())) + f32::from(u8::from(self.closes)))
     }
 
+    /// As wide as its name. Only the one in front has room for its pin and
+    /// its cross: under the pointer they lie over the end of another's
+    /// name, so no tab moves as the pointer goes along the strip.
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
         let icon = if self.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
-        (2.0 * space::TAB + icon + ui.calc_text_size(self.shown())[0] + self.tools()).ceil()
+        let name = ui.calc_text_size(self.shown())[0];
+        let rest = if self.on { name + self.tools() } else { name.max(self.tools()) };
+        (2.0 * space::TAB + icon + rest).ceil()
     }
 
     /// Draw it `width` wide. A middle click closes it, and a double click
@@ -61,7 +66,7 @@ impl DocTab<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + width, y + size::TAB]);
         let hot = over(ui, a, b);
-        let tools = self.tools();
+        let tools = if self.on || hot { self.tools() } else { 0.0 };
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::TAB], &Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"))));
         let dl = theme::paint();
         let accent = self.on && self.focused;
@@ -77,7 +82,8 @@ impl DocTab<'_> {
             icon::draw(ui, icon, [at, mid(y, size::TAB, size::ICON)]);
             at += size::ICON + space::ICON;
         }
-        let end = b[0] - tools - 2.0;
+        // Past its name a tab with no tools shown has only its own inset.
+        let end = if tools > 0.0 { b[0] - tools - 2.0 } else { b[0] - space::TAB + 1.0 };
         text(ui, &dl, at, y, size::TAB, end - at, if lit { t::ON_SELECTED } else { t::TEXT }, &self.shown());
         on.ring(ui, &dl, lit);
         let mut hit = on.clicked.then_some(TabHit::Show);
