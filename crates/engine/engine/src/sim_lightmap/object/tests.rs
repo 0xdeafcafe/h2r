@@ -611,8 +611,10 @@ fn an_object_hit_off_its_triangles_or_without_a_section_resolves_nothing() {
 
 #[test]
 fn the_vertex_fetch_by_its_blocks_kind() {
+    use sim_collision_bridge::clusters::model_hit::geometry_section_vertex;
+
     let mut m = world();
-    let (section, block, verts, bounds, out, node) = (0x20_0000, 0x20_0100, 0x20_0200, 0x20_0300, 0x20_0400, 0x20_0410);
+    let (section, block, verts, bounds) = (0x20_0000, 0x20_0100, 0x20_0200, 0x20_0300);
     m.w(section + 0x3c, block);
     m.w(block + 8, verts - 0x10);
     m.w(block + 0xc, 0x10);
@@ -624,8 +626,6 @@ fn the_vertex_fetch_by_its_blocks_kind() {
     }
     m.w(0x0046_8788, 0x20_0500);
     m.vec(0x20_0500, [7.0, 8.0, 9.0]);
-    let store = Store::empty();
-    let s = Rc::new(RefCell::new(Script::default()));
     // Kind 2 (vertex 1 of 6 bytes) and kind 4 (vertex 1 of 8, node byte
     // 5): (2, 0, -2) in the bounds; another kind: the default.
     for (kind, stride, want, n) in [(2u8, 6, [3.0, 1.0, -1.0], 0), (4, 8, [3.0, 1.0, -1.0], 5), (9, 8, [7.0, 8.0, 9.0], 0)] {
@@ -634,11 +634,10 @@ fn the_vertex_fetch_by_its_blocks_kind() {
             m.h(verts + stride + 2 * i as u32, c as u16);
         }
         m.set_u8(verts + stride + 6, 5).unwrap();
-        m.w(node, 7);
-        let mut r = Run::new(&mut m, &store, FPU, scripted(&s));
-        model_hit::vertex(&mut r, section, bounds, out, node, 1).unwrap();
-        assert_eq!([m.fv(out), m.fv(out + 4), m.fv(out + 8)], want, "kind {kind}");
-        assert_eq!(m.u32(node).unwrap(), n, "kind {kind}");
+        let mut mxcsr = FPU.mxcsr;
+        let (position, node) = geometry_section_vertex(&m, &mut mxcsr, section, bounds, 1).unwrap();
+        assert_eq!(position.map(f32::from_bits), want, "kind {kind}");
+        assert_eq!(node, n, "kind {kind}");
     }
 }
 
