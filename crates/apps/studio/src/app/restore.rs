@@ -246,6 +246,7 @@ impl App {
             "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.id()))).collect::<serde_json::Map<_, _>>(),
             "panel": self.frame.panel.snapshot(),
             "dock": self.frame.dock.snapshot(),
+            "panes": self.frame.panes.snapshot(),
             "library": self.frame.library.snapshot(),
             "widths": self.frame.widths.snapshot(),
             "tags_home": {
@@ -614,6 +615,7 @@ impl App {
         // A layout kept before the regions were fixed (a tree of splits
         // and floating panels) gives the default (`Dock::restore`).
         self.frame.dock = super::dock::Dock::restore(kept("dock", "docks"));
+        self.frame.panes = super::panes::Panes::restore(&snap["panes"]);
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
         let home = &snap["tags_home"];
         self.frame.tags_home = super::frame::TagsHome {
@@ -713,6 +715,7 @@ mod tests {
         app.frame.dock.mirror_main();
         app.frame.dock.side_hidden = true;
         app.frame.dock.set_side_width(410.0);
+        app.frame.panes.edit("tag").dock("links", crate::app::panes::Place::Right, crate::app::panes::Place::Below);
         app.frame.panel.browser_on_right = true;
         app.frame.panel.locked = true;
         app.frame.widths.map_panel = Some(372.0);
@@ -731,6 +734,7 @@ mod tests {
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
         assert_eq!(next.frame.panel, app.frame.panel);
         assert_eq!(next.frame.dock, app.frame.dock);
+        assert_eq!(next.frame.panes, app.frame.panes);
         assert_eq!(next.frame.library, app.frame.library);
         assert_eq!(next.frame.widths, app.frame.widths);
         assert_eq!(next.frame.level_tabs, app.frame.level_tabs);

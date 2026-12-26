@@ -49,12 +49,9 @@ impl Studio {
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
-            // The layout is the panels' of the page in front: Home and the
-            // full-width editors have none.
-            LockLayout | SidePanel | DockSide | ResetLayout
-                if app.home_front() || frame::full_width_editor(app) =>
-            {
-                Some("The page in front has no panels to lay out")
+            // The side panel is the old World's (`app::dock`).
+            SidePanel | DockSide if frame::full_width_editor(app) || self.shell.has(app, app.front_page()) => {
+                Some("The page in front has no side panel")
             }
             LockLayout => None,
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
@@ -82,8 +79,8 @@ impl Studio {
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
             Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
-            Chat => self.console.chat_open(),
-            LockLayout => !app.home_front() && app.frame.panel.locked,
+            Chat => self.chat_shown(app),
+            LockLayout => app.frame.panel.locked,
             SidePanel => !app.home_front() && app.frame.dock.side_open(),
             _ => false,
         }
@@ -155,7 +152,7 @@ impl Studio {
                 app.leave_home();
                 app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
             }
-            Chat => self.toggle_chat(),
+            Chat => self.toggle_chat(app),
             CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.

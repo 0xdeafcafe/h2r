@@ -704,7 +704,8 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
-        if !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
+        let docked = matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs));
+        if !docked && !["console", "chat", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
             self.console.hidden();
         }
         // A popup can have closed on Escape before the frame starts.
@@ -1024,6 +1025,27 @@ impl Studio {
             }
             _ => None,
         });
+        // The keys that move between the page's panes, from a terminal and
+        // a text field too.
+        let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+        if !popup && !self.palette.is_open(ui) {
+            let go = interact::pressed(ui).into_iter().find_map(|chord| shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of));
+            if let Some(go) = go {
+                self.shell.go(go);
+                return;
+            }
+            // Escape gives the keyboard back to the document, unless the
+            // pointer is over the level: there it is the tool's.
+            if ui.is_key_pressed_with_repeat(Key::Escape, false)
+                && !self.popup_was_open
+                && !ui.io().want_text_input()
+                && !self.console.keyboard_active()
+                && context != Context::Viewport
+                && self.shell.step_out()
+            {
+                return;
+            }
+        }
         // Edit mode has Cmd+R (loop cut): the console's command form
         // stands down while a mesh is open.
         let console = if context == Context::MeshEdit {
@@ -1036,7 +1058,6 @@ impl Studio {
         }
         let io = ui.io();
         let typing = io.want_text_input();
-        let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         let map = app.surface().is_map();
         // Mouse buttons 4 and 5: Back and Forward through what the Bench
         // showed (`frame::step`), as the tag head's two buttons. Not under
@@ -1266,6 +1287,8 @@ impl Studio {
                         }
                     }
                 }
+                // Run above, before a terminal's and a text field's keys.
+                C::Pane(_) | C::Document | C::NextPart | C::PreviousPart => {}
                 C::Tool(id) => {
                     if map {
                         let keyed = toolbar::keyed(app, &mut self.viewport, actions, &mut self.more_asked, id);
@@ -2182,10 +2205,16 @@ impl Studio {
         self.show_drawer = Some(crate::app::frame::Drawer::Console);
     }
 
-    /// View > Chat: open the Chat in the Console drawer, or close its view
-    /// (the Rush session keeps running).
-    fn toggle_chat(&mut self) {
-        if self.console.chat_open() {
+    /// The Chat is in view, docked or slid out.
+    fn chat_shown(&self, app: &App) -> bool {
+        let docked = app.frame.drawer == Some(crate::app::frame::Drawer::Console);
+        self.console.chat_open() && (docked || self.shell.slid_out("chat"))
+    }
+
+    /// View > Chat: open the Chat at the foot, or close its view (the Rush
+    /// session keeps running).
+    fn toggle_chat(&mut self, app: &App) {
+        if self.chat_shown(app) {
             self.console.close_chat();
         } else {
             self.console.open_chat();

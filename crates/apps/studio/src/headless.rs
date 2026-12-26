@@ -1204,10 +1204,10 @@ mod tests {
         assert_eq!(app.loaded_map(), Some("invented"));
     }
 
-    /// An item opened for review shows the Review tab of the drawer, under
-    /// the World: it never floats over the page's columns.
+    /// An item opened for review docks the Review pane under the World: it
+    /// never floats over the page's columns.
     #[test]
-    fn a_review_opens_in_the_drawer_under_the_world() {
+    fn a_review_docks_under_the_world() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("review-drawer");
         let path = source.0.join("invented.map");
@@ -1991,7 +1991,7 @@ mod tests {
     }
 
     #[test]
-    fn run_job_opens_the_jobs_drawer_even_with_no_previous_jobs() {
+    fn run_job_docks_the_output_pane_even_with_no_previous_jobs() {
         use crate::app::frame::Drawer;
         use dear_imgui_rs::Key;
 
@@ -3510,7 +3510,6 @@ mod tests {
         use crate::api::checks::Severity;
         use crate::app::problems::{Problem, Problems, SOURCES};
         use crate::script::{Button, Step};
-        // Tall enough for the drawer under the bar's three rows to show a row.
         let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else { return };
         let t = crate::app::map_cards_tests::Temp::new("problems-panel");
         let data = t.0.join("data");
@@ -3546,6 +3545,8 @@ mod tests {
             &SOURCES,
         );
         app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
+        // Tall enough to show a row.
+        app.frame.widths.drawer = Some(360.0);
         h.studio.problems.focus = 4;
         h.frames(&mut app, 6).unwrap();
         assert_eq!(h.studio.problems.shown, [0, 1]);

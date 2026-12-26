@@ -314,7 +314,7 @@ pub(super) fn height(link: &frame::Link, width: f32) -> f32 {
 pub(crate) fn delivery(target: Target, issue: Option<crate::play::issues::Kind>) -> (&'static str, &'static str) {
     use crate::play::issues::Kind;
     match (target, issue) {
-        (_, Some(Kind::Mismatch | Kind::Refused)) => ("Blocked", "The game refused an edit. See Game sync for details."),
+        (_, Some(Kind::Mismatch | Kind::Refused)) => ("Blocked", "The game refused an edit. See Changes, at the foot of the window, for details."),
         (_, Some(Kind::Reload)) => ("Reload needed", "The game needs a map reload to apply this edit."),
         (Target::Off, _) => ("Draft", "Local preview only. Open the same map in the game to see live edits."),
         (Target::Attached { edit: false }, _) => ("View only", "Sending edits to the attached game is off."),

@@ -1,6 +1,6 @@
 //! The bottom Console shares the PTY, job selection and form across scopes.
 //! Each scope docks its own window. See docs/apps/studio/studio-console.md.
-//! Terminal, Agent (docs/apps/studio/studio-chat.md) and the Jobs drawer keep
+//! Terminal, Agent (docs/apps/studio/studio-chat.md) and the Output pane keep
 //! their state independently. Only the selected view receives input.
 
 mod ask;
@@ -272,7 +272,7 @@ impl ConsoleUi {
         }
     }
 
-    /// The Jobs drawer: its head (the mark, what runs and failed, **Run
+    /// The Output pane: its head (the mark, what runs and failed, **Run
     /// job…**), the jobs as rows and the picked job's output beside them,
     /// or under a job picker where the drawer is narrow.
     fn output(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
@@ -288,7 +288,7 @@ impl ConsoleUi {
         if self.task.as_ref().is_some_and(|k| !studio.iter().any(|t| &t.key == k)) {
             self.task = None;
         }
-        let mut head = drawer::head(ui, "Jobs", Some(&mark));
+        let mut head = drawer::head(ui, "Output", Some(&mark));
         if !rows.is_empty() || !tasks.is_empty() {
             let failed = rows.iter().filter(|job| job["state"] == "failed").count();
             let mut parts = vec![(format!("{} total", rows.len()), theme::FAINT)];

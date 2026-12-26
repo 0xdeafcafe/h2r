@@ -249,6 +249,7 @@ pub mod dock;
 pub mod frame;
 pub mod level_tab;
 pub mod map_tags;
+pub mod panes;
 pub mod places;
 pub mod props;
 pub mod world;

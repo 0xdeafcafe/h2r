@@ -1,0 +1,108 @@
+//! Which part of the page has the keyboard, and giving it to another. A
+//! part may be several windows (an old page draws its own), so it is known
+//! by where it is: the window with the keyboard belongs to the part its
+//! middle is in.
+
+use std::ffi::CStr;
+
+use dear_imgui_rs::{Ui, sys};
+
+use super::{Place, Rect};
+
+/// A part of the page the keyboard goes to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Part {
+    #[default]
+    Document,
+    Pane(Place),
+    /// The pane slid out over the page.
+    Out,
+}
+
+/// The window with the keyboard, or the one a menu of it stands on.
+pub(super) enum Holder {
+    Nothing,
+    /// The middle of a window of the frame.
+    At([f32; 2]),
+    /// A dialog, or something else that floats.
+    Other,
+}
+
+/// Every window of the frame is held in place; what floats is not.
+fn pinned(w: &sys::ImGuiWindow) -> bool {
+    w.Flags & sys::ImGuiWindowFlags_NoMove != 0
+}
+
+fn middle(w: &sys::ImGuiWindow) -> [f32; 2] {
+    [w.Pos.x + w.Size.x * 0.5, w.Pos.y + w.Size.y * 0.5]
+}
+
+fn inside(at: [f32; 2], r: Rect) -> bool {
+    (0..2).all(|i| at[i] >= r.pos[i] && at[i] < r.pos[i] + r.size[i])
+}
+
+pub(super) fn holder() -> Holder {
+    // SAFETY: reads the UI thread's context and the live windows it lists.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() || (*ctx).NavWindow.is_null() {
+            return Holder::Nothing;
+        }
+        let root = (*(*ctx).NavWindow).RootWindowPopupTree;
+        match root.as_ref() {
+            Some(w) if pinned(w) => Holder::At(middle(w)),
+            _ => Holder::Other,
+        }
+    }
+}
+
+/// The part `at` is in: the one drawn last, which lies over the others.
+pub(super) fn part_at(parts: &[(Part, Rect)], at: [f32; 2]) -> Option<Part> {
+    parts.iter().rev().find(|(_, r)| inside(at, *r)).map(|(part, _)| *part)
+}
+
+/// Give the keyboard to the biggest window drawn in `r` last frame.
+/// Whether there was one.
+pub(super) fn take(ui: &Ui, r: Rect) -> bool {
+    let mut best: Option<(f32, String)> = None;
+    // SAFETY: as [`holder`]; a window's name lives as long as it does.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return false;
+        }
+        let list = &(*ctx).Windows;
+        for i in 0..list.Size.max(0) as usize {
+            let Some(w) = (*list.Data.add(i)).as_ref() else { continue };
+            let child = w.Flags & sys::ImGuiWindowFlags_ChildWindow != 0;
+            if !(w.WasActive || w.Active) || child || !pinned(w) || w.Name.is_null() || !inside(middle(w), r) {
+                continue;
+            }
+            let area = w.Size.x * w.Size.y;
+            if best.as_ref().is_none_or(|(least, _)| area > *least) {
+                best = Some((area, CStr::from_ptr(w.Name).to_string_lossy().into_owned()));
+            }
+        }
+    }
+    let Some((_, name)) = best else { return false };
+    ui.set_window_focus(Some(&name));
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pane_that_slid_out_lies_over_the_document() {
+        let parts = [
+            (Part::Pane(Place::Left), Rect::new(0.0, 0.0, 200.0, 600.0)),
+            (Part::Document, Rect::new(204.0, 0.0, 800.0, 600.0)),
+            (Part::Out, Rect::new(204.0, 400.0, 800.0, 200.0)),
+        ];
+        assert_eq!(part_at(&parts, [100.0, 100.0]), Some(Part::Pane(Place::Left)));
+        assert_eq!(part_at(&parts, [600.0, 300.0]), Some(Part::Document));
+        assert_eq!(part_at(&parts, [600.0, 500.0]), Some(Part::Out));
+        assert_eq!(part_at(&parts, [202.0, 10.0]), None, "the splitter is nobody's");
+    }
+}
