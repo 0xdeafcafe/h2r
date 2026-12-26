@@ -821,7 +821,7 @@ section above has no controls for the rest: `place.scatter` reaches it.
 | `slope` | The least and most slope of the ground, in degrees from flat |
 | `height` | The lowest and highest the ground may be |
 | `walls` | Nothing past a wall from where the brush was held, and nothing standing in one. A wall is a surface steeper than 60 degrees that rises over 0.6 units |
-| `water` | Nothing under water the Water tool placed |
+| `water` | Nothing under water: the level's own ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md#the-levels-own-water)), and what the Water tool placed. A place with something solid between it and the water over it (a room under a pool) is dry |
 | `keep_clear` | How far to keep from every spawn, flag and netgame weapon, and from every path of the Path tool |
 
 `walls`, `water` and `keep_clear` (1.5 units) are on for `items` and for a
@@ -829,8 +829,6 @@ stroke unless turned off, and off for one `item` over an area. Under a roof
 or a walkway a stroke lands on the floor it was drawn on. What was turned away
 is counted by reason (`steep`, `outside`, `walled`, `wet`, `kept`).
 
-A level's own water is not kept out of: the editor does not read its
-surfaces. `height` does that job where the shore is level.
 
 ### From another map
 

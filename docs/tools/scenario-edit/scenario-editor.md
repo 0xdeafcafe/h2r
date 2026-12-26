@@ -420,6 +420,17 @@ The BSP walk repeats `cli::live_geometry::bsp_triangles` in a few lines
 (the CLI crate is a binary with many dependencies). Object models come
 from `tags::object` (editor.md, "What the viewport shows").
 
+### The level's own water
+
+`Session::water` is the water the open map came with
+(`scenario_core::water`), read with its structure. Water the editor lays
+([water.md](../../apps/studio/water.md)) is not in it.
+
+| Water | In the map | Read as |
+|---|---|---|
+| Open water | A BSP's first water definition (`sbsp +0x214`): its height `+0x84`. The game draws it round the camera at that height, and not at all with the angle `+0x7c` zero or no shader ([display.md](../../engine/render-bridge/display.md), "The water end") | That height over the whole floor the BSP covers |
+| Pools, lakes | Drawn parts whose shader's template is in a `water` folder | Their triangles, but for those steeper than 45 degrees: a waterfall is no surface |
+
 ### Tool options
 
 Open **Options** on the World toolbar. One set, held by the
