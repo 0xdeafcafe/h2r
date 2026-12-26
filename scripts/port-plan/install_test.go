@@ -13,7 +13,7 @@ func TestEntryABI(t *testing.T) {
 	if err != nil || got != "let input = *h.cpu; (h.cpu.eax,h.cpu.edi) = oxidised::table::lookup(input.ecx,input.esp,&mut *h)?;" {
 		t.Fatal(got, err)
 	}
-	for _, bad := range []string{"xmm0", "esp", "eax", "edi,edi", ""} {
+	for _, bad := range []string{"xmm0", "eax", "edi,edi", ""} {
 		if _, err := invocation("lookup", bad, src); err == nil {
 			t.Errorf("accepted result %q", bad)
 		}
@@ -83,7 +83,7 @@ func TestInstallOverlay(t *testing.T) {
 	for path, fragments := range map[string][]string{
 		filepath.Join(out, "bindings.tsv"):               {"00001000\tinstalled", "00002000\tretained"},
 		filepath.Join(boot, "Cargo.toml"):                {"oxidised = ", "callback-tests = "},
-		filepath.Join(boot, "src/oxidised_boundary.rs"):  {"targets = &[(0x00004000,8),]", "game::lookup(&mut *h,input.ecx)?", "Ok(4)", "site(0x00001000,10,0x123456789abcdef0,run,&[])"},
+		filepath.Join(boot, "src/oxidised_boundary.rs"):  {"references:&[0x00002000,0x00002004,]", "targets = &[(0x00004000,8),]", "game::lookup(&mut *h,input.ecx)?", "Ok(4)", "site(0x00001000,10,0x123456789abcdef0,run,&[])"},
 		filepath.Join(boot, "src/lib.rs"):                {"native_callbacks(&oxidised_boundary::FAMILY)", "mod oxidised_boundary;"},
 		filepath.Join(boot, "src/registration/tests.rs"): {"(\"host:oxidised\", 1, 10)"},
 	} {

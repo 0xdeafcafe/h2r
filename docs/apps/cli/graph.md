@@ -312,9 +312,13 @@ signature or an unknown return contract stays lifted. Discovery lists
 synchronous callbacks without hooks in any profile in `native-hosts.tsv`.
 The `hooked.tsv` list covers hook chains and replacements in every desktop
 profile. Direct calls must preserve those entry points.
-The generator follows linked Rust callees and joins `bridges.tsv` against
-that list. An indirect or unresolved host call retains the entire caller.
-The runtime checks each target and cleanup pair before dispatch.
+The generator resolves linked Rust callees and the targets in `bridges.tsv`.
+A generated target needs an unhooked entry, a matching stack cleanup and
+results for all seven word registers. Each callee gets its own target list.
+Cycles and unresolved host calls keep the caller lifted. The runtime checks
+each target and cleanup pair before dispatch. Held and table references
+keep their exact callback addresses, including interior targets.
+The install log groups candidates by export status and retention reason.
 
 These experimental bindings project integer results and guest memory.
 They do not establish parity for flags, fault PCs, vector state or x87.

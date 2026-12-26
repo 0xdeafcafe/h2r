@@ -1,4 +1,7 @@
-use guest_callback::site::{DIVIDE_ERROR, Family, GENERAL_PROTECTION, Site, X87_UNMODELLED, site};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use guest_callback::site::{DIVIDE_ERROR, Family, GENERAL_PROTECTION, Run, Site, X87_UNMODELLED, site};
 use oxidised::{Memory, WordHost};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
@@ -95,13 +98,51 @@ impl oxidised::Host for Bridge<'_> {
     }
 }
 
-// A synchronous export already borrows memory. Only call explicitly
-// permitted synchronous sites on that borrow. Never re-enter ExecCtx.
+type Routes = HashMap<u32, Option<Run>>;
+
+fn index_sites(sites: impl Iterator<Item = &'static Site>) -> Routes {
+    let mut routes = Routes::new();
+    for s in sites {
+        // An ambiguous entry must never silently select a different owner.
+        routes
+            .entry(s.entry)
+            .and_modify(|route| *route = None)
+            .or_insert(s.resumes.is_empty().then_some(s.run));
+    }
+    routes
+}
+
+fn routes() -> &'static Routes {
+    static ROUTES: OnceLock<Routes> = OnceLock::new();
+    ROUTES.get_or_init(|| {
+        index_sites(
+            screen_bridge::FAMILIES
+                .iter()
+                .chain(physics_bridge::FAMILIES)
+                .chain([&sim_bridge::boundary::FAMILY, &FAMILY])
+                .flat_map(|family| family.sites),
+        )
+    })
+}
+
+// Keep the existing memory borrow. Each generated callee enters run with
+// its own target list, leaving the caller's permissions intact.
 impl WordHost for Bridge<'_> {
     fn dispatch_words<const N: usize>(
         &mut self,
         target: u32,
         args: &[u32],
+    ) -> Result<[u32; N], Failure> {
+        self.dispatch_frame(target, args, routes())
+    }
+}
+
+impl Bridge<'_> {
+    fn dispatch_frame<const N: usize>(
+        &mut self,
+        target: u32,
+        args: &[u32],
+        routes: &Routes,
     ) -> Result<[u32; N], Failure> {
         let &[
             eax,
@@ -123,19 +164,16 @@ impl WordHost for Bridge<'_> {
         if N != 7
             || tail.len() > 2
             || mask & !(1 << 5) != 0
-            || pop > 65535
+            || pop > u16::MAX as u32
+            // Only the generator's hook-free edges authorize a direct call.
             || !self.targets.contains(&(target, pop))
         {
             return Err(UNSUPPORTED);
         }
-        let callee = screen_bridge::FAMILIES
-            .iter()
-            .chain(physics_bridge::FAMILIES.iter())
-            .chain(std::iter::once(&sim_bridge::boundary::FAMILY))
-            .flat_map(|f| f.sites.iter())
-            .find(|s| s.entry == target && s.resumes.is_empty())
-            .ok_or(UNSUPPORTED)?;
-        let mut c = CpuAbi {
+        let callee = routes.get(&target).copied().flatten().ok_or(UNSUPPORTED)?;
+        let before = *self.cpu;
+        let c = &mut *self.cpu;
+        *c = CpuAbi {
             eax,
             ecx,
             edx,
@@ -145,12 +183,20 @@ impl WordHost for Bridge<'_> {
             esi,
             edi,
             eip: target,
-            ..*self.cpu
+            ..before
         };
-        let result = (callee.run)(target, &mut c, self.ram);
-        let before = *self.cpu;
-        *self.cpu = c;
-        let transfer = result.map_err(Failure::Memory)?;
+        // The export stages the return word before dispatch. Reject a
+        // mismatch before guest writes, but keep the frame on a read fault.
+        if self.ram.u32(esp).map_err(Failure::Memory)? != ret {
+            *c = before;
+            return Err(UNSUPPORTED);
+        }
+        // Keep the innermost CPU on failure. Site::invoke publishes the
+        // original exception once the outer memory guard has dropped.
+        let transfer = callee(target, c, self.ram).map_err(Failure::Memory)?;
+        if matches!(transfer.kind, runtime::abi::FAULT | runtime::abi::STOP) {
+            return Err(Failure::Exit(transfer));
+        }
         if transfer != TransferAbi::ret(ret)
             || c.esp != esp.wrapping_add(4 + pop)
             || c.eflags & 0x400 != 0
@@ -162,8 +208,8 @@ impl WordHost for Bridge<'_> {
         {
             return Err(UNSUPPORTED);
         }
-        self.cpu.esp = before.esp;
-        self.cpu.eip = before.eip;
+        c.esp = before.esp;
+        c.eip = before.eip;
         let result = [c.eax, c.ecx, c.edx, c.ebx, c.ebp, c.esi, c.edi];
         Ok(std::array::from_fn(|i| result[i]))
     }
@@ -190,6 +236,100 @@ mod tests {
     use super::*;
     use oxidised::WideMemory;
     use runtime::guest::Permissions;
+
+    const FRAME: [u32; 12] = [1, 2, 3, 4, 0x10000, 5, 6, 7, 0x1234, 8, 1 << 5, 0x122f];
+
+    #[test]
+    fn generated_sites_have_unique_routes() {
+        let index = routes();
+        for s in FAMILY.sites {
+            assert!(matches!(index.get(&s.entry), Some(Some(_))), "{:#x}", s.entry);
+        }
+    }
+
+    fn fixture(cpu: &mut CpuAbi, ram: &mut Guest) -> Routes {
+        static SITES: &[Site] = &[
+            site(1, 1, 0, |_, c, m| {
+                c.eax = c.ecx;
+                m.ret(c, 8)
+            }, &[]),
+            site(2, 1, 0, |_, c, _| {
+                c.eip += 1;
+                c.esp -= 4;
+                Ok(DIVIDE_ERROR)
+            }, &[]),
+            site(3, 1, 0, |_, c, m| {
+                c.eip += 2;
+                c.esp -= 4;
+                m.ret(c, 8)
+            }, &[]),
+            site(4, 1, 0, run, &[5]),
+            site(6, 1, 0, run, &[]),
+            site(6, 1, 0, run, &[]),
+        ];
+        ram.map_zeroed(FRAME[4], 4096, Permissions::RW).unwrap();
+        ram.set_u32(FRAME[4], FRAME[8]).unwrap();
+        cpu.eip = 0x1200;
+        cpu.esp = 0x10040;
+        index_sites(SITES.iter())
+    }
+
+    #[test]
+    fn indexed_calls_restore_the_caller_only_on_return() {
+        let mut cpu = CpuAbi::default();
+        let mut ram = Guest::new();
+        let routes = fixture(&mut cpu, &mut ram);
+        let mut h = Bridge {
+            ram: &mut ram,
+            cpu: &mut cpu,
+            targets: &[(1, 8), (2, 8), (3, 8)],
+        };
+        assert!(matches!(
+            h.dispatch_frame::<7>(1, &FRAME, &routes),
+            Ok([2, 2, 3, 4, 5, 6, 7])
+        ));
+        assert_eq!((h.cpu.eip, h.cpu.esp), (0x1200, 0x10040));
+        assert!(matches!(
+            h.dispatch_frame::<7>(2, &FRAME, &routes),
+            Err(Failure::Exit(DIVIDE_ERROR))
+        ));
+        assert_eq!((h.cpu.eip, h.cpu.esp), (3, 0xfffc));
+        assert!(matches!(
+            h.dispatch_frame::<7>(3, &FRAME, &routes),
+            Err(Failure::Memory(fault)) if fault.addr == 0xfffc
+        ));
+        assert_eq!((h.cpu.eip, h.cpu.esp), (5, 0xfffc));
+    }
+
+    #[test]
+    fn invalid_frames_and_unapproved_routes_never_enter_a_site() {
+        let mut cpu = CpuAbi::default();
+        let mut ram = Guest::new();
+        let routes = fixture(&mut cpu, &mut ram);
+        let before = cpu;
+        let mut h = Bridge {
+            ram: &mut ram,
+            cpu: &mut cpu,
+            targets: &[(1, 8), (4, 8), (6, 8), (7, 8)],
+        };
+        for target in [2, 4, 6, 7] {
+            assert!(matches!(
+                h.dispatch_frame::<7>(target, &FRAME, &routes),
+                Err(Failure::Exit(X87_UNMODELLED))
+            ));
+        }
+        assert!(h.dispatch_frame::<8>(1, &FRAME, &routes).is_err());
+        assert!(h.dispatch_frame::<7>(1, &FRAME[..9], &routes).is_err());
+        let mut long = [0; 13];
+        long[..12].copy_from_slice(&FRAME);
+        assert!(h.dispatch_frame::<7>(1, &long, &routes).is_err());
+        for (index, word) in [(8, 0), (9, 4), (9, 65536), (10, 1)] {
+            let mut bad = FRAME;
+            bad[index] = word;
+            assert!(h.dispatch_frame::<7>(1, &bad, &routes).is_err());
+        }
+        assert_eq!(*h.cpu, before);
+    }
 
     #[test]
     fn oxidised_memory_preserves_fault_boundaries() {

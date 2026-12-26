@@ -16,64 +16,14 @@ import (
 //go:embed templates/host.rs
 var host string
 
-var symbolPath = regexp.MustCompile("^[A-Za-z_][A-Za-z_0-9]*(::[A-Za-z_][A-Za-z_0-9]*)*$")
-var signature = regexp.MustCompile("^pub fn ([A-Za-z_0-9]+)(<[^({]*>)? *[(]([^()]*)[)] *-> *([^{]+)[{]")
-var register = regexp.MustCompile("^(eax|ebx|ecx|edx|esi|edi|ebp)$")
-var memoryArg = regexp.MustCompile("^(memory|host):&mutimpl(Memory|WordHost|WideMemory|Host)([+]WideMemory)?<Error=E>$")
+//go:embed templates/dispatch_tests.rs
+var dispatchTests string
+
 var fingerprint = regexp.MustCompile("^[0-9a-f]{16}$")
 
-func compact(s string) string { return strings.Join(strings.Fields(s), "") }
-
-// Only generate calls whose entire input and result types are understood.
-// In particular an XMM value is not a scalar register of the same width.
-func invocation(name, extra, source string) (string, error) {
-	source = strings.ReplaceAll(source, "(impl WordHost<Error = E> + WideMemory)", "impl WordHost<Error = E> + WideMemory")
-	sig := signature.FindStringSubmatch(source)
-	if !symbolPath.MatchString(name) || sig == nil || !(name == sig[1] || strings.HasSuffix(name, "::"+sig[1])) {
-		return "", fmt.Errorf("unknown declaration")
-	}
-	args := []string{}
-	for _, field := range strings.Split(sig[3], ",") {
-		field = compact(field)
-		if field == "" {
-			continue
-		}
-		if memoryArg.MatchString(field) || field == "host:&mutimplWordHost<Error=E>+WideMemory" {
-			args = append(args, "&mut *h")
-			continue
-		}
-		key, typ, _ := strings.Cut(field, ":")
-		if typ != "u32" || (!register.MatchString(key) && key != "stack" && key != "fs_base") {
-			return "", fmt.Errorf("unknown argument")
-		}
-		if key == "stack" {
-			key = "esp"
-		}
-		args = append(args, "input."+key)
-	}
-	lhs, typ := "h.cpu.eax", "u32"
-	if extra != "" {
-		seen := map[string]bool{"eax": true}
-		for _, r := range strings.Split(extra, ",") {
-			if (!register.MatchString(r) && !(r == "esp" && strings.HasSuffix(","+extra, ",esp"))) || seen[r] {
-				return "", fmt.Errorf("unknown result register")
-			}
-			seen[r] = true
-			lhs += ",h.cpu." + r
-			typ += ",u32"
-		}
-		lhs = "(" + lhs + ")"
-		typ = "(" + typ + ")"
-	}
-	call := "oxidised::" + name + "(" + strings.Join(args, ",") + ")"
-	switch compact(sig[4]) {
-	case typ:
-	case "Result<" + typ + ",E>":
-		call += "?"
-	default:
-		return "", fmt.Errorf("unknown return type")
-	}
-	return "let input = *h.cpu; " + lhs + " = " + call + ";", nil
+type bindingCandidate struct {
+	call string
+	pop  uint64
 }
 
 func generate(discovery, export, tree, out string) error {
@@ -115,39 +65,29 @@ func generate(discovery, export, tree, out string) error {
 		return err
 	}
 	defer root.Close()
-	targets, err := hostTargets(discovery, export, entries)
-	if err != nil {
-		return err
-	}
 	var arms, sites, ledger bytes.Buffer
+	installed := map[string]bool{}
 	fmt.Fprintln(&ledger, "entry\tstatus\tsymbol\treason")
 	cache := map[string][]string{}
-	count, total := 0, 0
-	for _, va := range slices.Sorted(maps.Keys(inv.Methods)) {
+	candidates := map[string]bindingCandidate{}
+	retained := map[string]string{}
+	order := slices.Sorted(maps.Keys(inv.Methods))
+	for _, va := range order {
 		m, row, idx, contract := inv.Methods[va], entries[va], index[va], contracts[va]
 		if row == nil || row[1] == "skipped" {
 			continue
 		}
-		skip := func(reason string) { fmt.Fprintf(&ledger, "%s\tretained\t%s\t%s\n", va, row[2], reason) }
 		if idx == nil || row[2] != idx[1] {
-			skip("missing or inconsistent index")
+			retained[va] = "missing or inconsistent index"
 			continue
 		}
 		if contract == nil || m.Bytes <= 0 || len(m.Interior) > 0 {
-			skip("no isolated return contract")
+			retained[va] = "no isolated return contract"
 			continue
 		}
 		pop, err := strconv.ParseUint(contract[1], 10, 16)
 		if err != nil || !fingerprint.MatchString(contract[2]) {
 			return fmt.Errorf("bad return contract at %s", va)
-		}
-		binding := ""
-		if row[1] == "bridged" {
-			if targets[va] == "" {
-				skip("unresolved host call")
-				continue
-			}
-			binding = "h.targets = &[" + targets[va] + "];"
 		}
 		lines, ok := cache[m.File]
 		if !ok {
@@ -170,7 +110,7 @@ func generate(discovery, export, tree, out string) error {
 		}
 		call, err := invocation(idx[1], row[7], strings.Join(lines[line-1:min(len(lines), line-1+32)], " "))
 		if err != nil {
-			skip(err.Error())
+			retained[va] = err.Error()
 			continue
 		}
 		// An inner entry returns ESP after RET. Point back to the actual
@@ -178,11 +118,39 @@ func generate(discovery, export, tree, out string) error {
 		if strings.HasSuffix(","+row[7], ",esp") {
 			call += fmt.Sprintf(" h.cpu.esp = h.cpu.esp.wrapping_sub(%d);", 4+pop)
 		}
-		fmt.Fprintf(&arms, "0x%s => { %s %s Ok(%d) },\n", va, binding, call, pop)
-		fmt.Fprintf(&sites, "site(0x%s,%d,0x%s,run,&[]),\n", va, m.Bytes, contract[2])
-		fmt.Fprintf(&ledger, "%s\tinstalled\t%s\t\n", va, idx[1])
+		candidates[va] = bindingCandidate{call: call, pop: pop}
+	}
+	targets, err := resolveHostTargets(discovery, export, entries, candidates)
+	if err != nil {
+		return err
+	}
+	count, total := 0, 0
+	for _, va := range order {
+		row := entries[va]
+		if row == nil || row[1] == "skipped" {
+			continue
+		}
+		reason := retained[va]
+		binding := ""
+		if reason == "" && row[1] == "bridged" {
+			if targets[va] == "" {
+				reason = "unresolved host call"
+			} else {
+				binding = "h.targets = &[" + targets[va] + "];"
+			}
+		}
+		if reason != "" {
+			fmt.Fprintf(&ledger, "%s\tretained\t%s\t%s\n", va, row[2], reason)
+			continue
+		}
+		candidate := candidates[va]
+		size := inv.Methods[va].Bytes
+		fmt.Fprintf(&arms, "0x%s => { %s %s Ok(%d) },\n", va, binding, candidate.call, candidate.pop)
+		fmt.Fprintf(&sites, "site(0x%s,%d,0x%s,run,&[]),\n", va, size, contracts[va][2])
+		fmt.Fprintf(&ledger, "%s\tinstalled\t%s\t\n", va, row[2])
+		installed[va] = true
 		count++
-		total += m.Bytes
+		total += size
 	}
 	if err = os.Mkdir(out, 0700); err != nil {
 		return err
@@ -190,34 +158,130 @@ func generate(discovery, export, tree, out string) error {
 	if err = os.WriteFile(filepath.Join(out, "bindings.tsv"), ledger.Bytes(), 0600); err != nil {
 		return err
 	}
+	if err := printCoverage(entries, ledger.Bytes()); err != nil {
+		return err
+	}
 	if count == 0 {
 		return fmt.Errorf("no compatible entries")
 	}
-	code := host + "\nfn converted(pc:u32,h:&mut Bridge<'_>)->Result<u32,Failure>{match pc {\n" + arms.String() + "_=>Err(UNSUPPORTED)}}\n" +
-		"pub(super) static FAMILY:Family=Family{feature:\"host:oxidised\",name:\"0xidise\",sites:&[\n" + sites.String() + "],callees:&[],references:&[]};\n"
+	code := host + "\n" + dispatchTests + "\nfn converted(pc:u32,h:&mut Bridge<'_>)->Result<u32,Failure>{match pc {\n" + arms.String() + "_=>Err(UNSUPPORTED)}}\n" +
+		"pub(super) static FAMILY:Family=Family{feature:\"host:oxidised\",name:\"0xidise\",sites:&[\n" + sites.String() + "],callees:&[],references:&[" + callbackReferences(inv, installed) + "]};\n"
 	return wire(filepath.Join(tree, "crates/apps/boot"), export, code, count, total)
 }
 
 func wire(dir, export, code string, count, total int) error {
 	const chain = ".chain(std::iter::once(native_callbacks(&sim_bridge::boundary::FAMILY)))"
-	files := map[string]string{"src/oxidised_boundary.rs": code}
-	for _, edit := range [][3]string{
+	const tests = "src/registration/tests.rs"
+	const audio = "src/registration/prune_check.rs"
+	const module = "src/oxidised_boundary.rs"
+	if _, err := os.Lstat(filepath.Join(dir, module)); err == nil {
+		return fmt.Errorf("unexpected boot source %s", module)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	files := map[string]string{module: code}
+	edits := [][3]string{
 		{"Cargo.toml", "[dependencies]\n", "[dependencies]\noxidised = { path = " + strconv.Quote(export) + " }\n"},
 		{"Cargo.toml", "[dev-dependencies]\n", "[dev-dependencies]\ncallback-tests = { path = \"../../runtime/callback-tests\" }\n"},
 		{"src/lib.rs", chain, chain + "\n                .chain(std::iter::once(native_callbacks(&oxidised_boundary::FAMILY)))"},
-		{"src/registration/tests.rs", "        (\"host:simulation_boundary\",", fmt.Sprintf("        (\"host:oxidised\", %d, %d),\n        (\"host:simulation_boundary\",", count, total)},
-	} {
-		b, err := os.ReadFile(filepath.Join(dir, edit[0]))
-		if err != nil {
-			return err
+		{tests, "        (\"host:simulation_boundary\",", fmt.Sprintf("        (\"host:oxidised\", %d, %d),\n        (\"host:simulation_boundary\",", count, total)},
+	}
+	// Undo the generated family before the fixed retail graph replays. Rebuild
+	// the original call roots too: an existing family may target a new site,
+	// and a generated reference may also be rooted by another family.
+	const restore = `
+pub(super) fn restore_oxidised(plan: &mut emit::pruned::Replaced) {
+    use crate::{deleting, exception_callbacks as eh, static_lifetime as crt};
+    let generated = &crate::oxidised_boundary::FAMILY;
+    for pc in generated.entries() {
+        assert_eq!(plan.entries.remove(&pc).unwrap().feature, generated.feature);
+    }
+    plan.calls = super::profiles::profile_calls(&super::profiles::profile_plans());
+    let targets = eh::targets().chain(eh::cleanups::targets()).chain(crt::targets())
+        .chain(deleting::targets()).chain(crate::CALLBACK_FAMILIES.iter()
+            .filter(|f| f.feature != generated.feature).flat_map(|f| f.targets.iter().copied()));
+    plan.calls.extend(targets.filter(|pc| !plan.entries.contains_key(pc)));
+}
+`
+	const after = "    let mut after = plan.keep_graph(&xbe, &graph).keep;"
+	const replay = `
+    // Measure the overlay against the unmodified desktop plan, before
+    // any evaluator or callback is restored by the individual replays.
+    {
+        for (feature, _, _, targets, _) in &families {
+            for &pc in targets {
+                assert!(after.kept.contains(&pc) || plan.entries.contains_key(&pc)
+                    || (graph.jump_targets.contains(&pc)
+                        && graph.interior.get(&pc).is_some_and(|owner| after.kept.contains(owner))),
+                    "{feature} lost target {pc:#x} in the installed image");
+            }
+        }
+        let index = families.iter().position(|f| f.0 == "host:oxidised").unwrap();
+        let (_, name, addresses, _, bytes) = families.remove(index);
+        for &pc in &addresses {
+            assert_eq!(dispatch.override_name(pc), Some(name));
+            assert!(dispatch.is_context_only(pc));
+        }
+        restore_oxidised(&mut plan);
+        let before = plan.keep_graph(&xbe, &graph).keep;
+        let (old, new) = (lifted(&before), lifted(&after));
+        assert!(new.is_subset(&old));
+        let removed: BTreeSet<_> = old.difference(&new).copied().collect();
+        assert_eq!(removed, addresses.into_iter().collect());
+        assert_eq!(removed.iter().map(|pc| after.dropped[pc].bytes).sum::<u32>(), bytes);
+        after = before;
+    }`
+	const numbers = "    let mut numbers = analyze::prune::NOT_CODE_REFS.to_vec();\n    let all = numbers.len();"
+	const audioTest = "fn the_audio_cut_keeps_the_container_and_voice_callbacks() {\n    let Some(c) = ctx() else { return };"
+	const audioEntries = `
+    // The audio audit names specific live entries. Each must still be
+    // lifted or have its exact, byte-checked generated replacement.
+    let mut available = c.keep.kept.clone();
+    for pc in crate::oxidised_boundary::FAMILY.entries() {
+        assert_eq!(c.replaced.entries[&pc].feature, "host:oxidised");
+        assert!(c.keep.dropped.contains_key(&pc) && available.insert(pc));
+    }
+    let mut baseline = c.replaced.clone();
+    super::tests::restore_oxidised(&mut baseline);
+    assert_eq!(available, baseline.keep_graph(c.x, &c.graph).keep.kept);`
+	registration, err := os.ReadFile(filepath.Join(dir, tests))
+	if err != nil {
+		return err
+	}
+	files[tests] = string(registration)
+	// A standalone expected-family row has no graph replays.
+	if bytes.Contains(bytes.TrimSpace(registration), []byte("\n")) {
+		edits = append(edits, [][3]string{
+			{tests, after, after + replay},
+			{tests, numbers, "    restore_oxidised(&mut plan);\n" + numbers},
+			{audio, audioTest, audioTest + audioEntries},
+			{audio, `c.keep.kept.contains(&entry), "missing guest audio code`, `available.contains(&entry), "missing guest audio code`},
+			{audio, "c.keep.kept.contains(&0x366465)", "available.contains(&0x366465)"},
+			{audio, "c.keep.kept.contains(&next)", "available.contains(&next)"},
+			{audio, "if c.keep.kept.contains(&target) {", "if available.contains(&target) {"},
+		}...)
+		files[tests] += restore
+	}
+	if bytes.Contains(registration, []byte("host:oxidised")) || bytes.Contains(registration, []byte("oxidised_boundary")) {
+		return fmt.Errorf("unexpected boot source %s", tests)
+	}
+	for _, edit := range edits {
+		rel, from, to := edit[0], edit[1], edit[2]
+		source, ok := files[rel]
+		if !ok {
+			b, err := os.ReadFile(filepath.Join(dir, rel))
+			if err != nil {
+				return err
+			}
+			source = string(b)
+			if strings.Contains(source, "oxidised_boundary") || strings.Contains(source, "host:oxidised") {
+				return fmt.Errorf("unexpected boot source %s", rel)
+			}
 		}
-		if prior, ok := files[edit[0]]; ok {
-			b = []byte(prior)
+		if strings.Count(source, from) != 1 {
+			return fmt.Errorf("unexpected boot source %s: expected one %q", rel, from)
 		}
-		if strings.Count(string(b), edit[1]) != 1 || bytes.Contains(b, []byte("oxidised_boundary")) {
-			return fmt.Errorf("unexpected boot source %s", edit[0])
-		}
-		files[edit[0]] = strings.Replace(string(b), edit[1], edit[2], 1)
+		files[rel] = strings.Replace(source, from, to, 1)
 	}
 	files["src/lib.rs"] += "\nmod oxidised_boundary;\n"
 	for _, rel := range slices.Sorted(maps.Keys(files)) {
@@ -228,9 +292,13 @@ func wire(dir, export, code string, count, total int) error {
 	return nil
 }
 
-// bridges.tsv describes local host calls. The root must also be allowed
-// to make calls in linked Rust callees. Never bind a partially resolved set.
 func hostTargets(discovery, export string, entries map[string][]string) (map[string]string, error) {
+	return resolveHostTargets(discovery, export, entries, nil)
+}
+
+// Linked Rust calls share the current bridge allowlist. A WordHost call to a
+// generated entry instead uses that entry's own allowlist through FAMILY.sites.
+func resolveHostTargets(discovery, export string, entries map[string][]string, candidates map[string]bindingCandidate) (map[string]string, error) {
 	allowed, err := oxTable(discovery, "native-hosts.tsv", "entry")
 	if err != nil {
 		return nil, err
@@ -242,11 +310,30 @@ func hostTargets(discovery, export string, entries map[string][]string) (map[str
 	if err != nil {
 		return nil, err
 	}
+	generated := map[string]uint64{}
+	if len(candidates) != 0 {
+		hooked, err := oxTable(discovery, "hooked.tsv", "entry")
+		// Older discovery exports cannot prove that a generated target is unhooked.
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		if err == nil {
+			for va, candidate := range candidates {
+				if hooked[va] == nil && completeWordResults(entries[va][7]) {
+					generated[va] = candidate.pop
+				}
+			}
+		}
+	}
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	if lines[0] != "caller\ttarget\tcleanup_bytes\treason" {
 		return nil, fmt.Errorf("unknown bridges.tsv schema")
 	}
-	edges := map[string][]string{}
+	type edge struct {
+		target string
+		pop    uint64
+	}
+	edges := map[string][]edge{}
 	blocked := map[string]bool{}
 	for _, line := range lines[1:] {
 		fields := strings.Split(line, "\t")
@@ -255,38 +342,72 @@ func hostTargets(discovery, export string, entries map[string][]string) (map[str
 		}
 		from, to := fields[0], fields[1]
 		pop, err := strconv.ParseUint(fields[2], 10, 16)
-		if err != nil || allowed[to] == nil {
+		if err != nil || !oxAddress(to) {
 			blocked[from] = true
 			continue
 		}
-		edges[from] = append(edges[from], fmt.Sprintf("(0x%s,%d),", to, pop))
+		edges[from] = append(edges[from], edge{target: to, pop: pop})
+	}
+
+	type resolution struct {
+		calls []string
+		ok    bool
+	}
+	resolved := map[string]resolution{}
+	var visit func(string) resolution
+	visit = func(at string) resolution {
+		if found, ok := resolved[at]; ok {
+			return found
+		}
+		// An entry under evaluation also rejects any path back to itself.
+		rejected := resolution{}
+		resolved[at] = rejected
+		row := entries[at]
+		if blocked[at] || row == nil || row[1] == "skipped" {
+			return rejected
+		}
+		var calls []string
+		for _, edge := range edges[at] {
+			if allowed[edge.target] == nil {
+				pop, ok := generated[edge.target]
+				if !ok || pop != edge.pop || !visit(edge.target).ok {
+					return rejected
+				}
+			}
+			calls = append(calls, fmt.Sprintf("(0x%s,%d),", edge.target, edge.pop))
+		}
+		if list := row[6]; list != "" {
+			for linked := range strings.SplitSeq(list, ",") {
+				child := visit(linked)
+				if !child.ok {
+					return rejected
+				}
+				calls = append(calls, child.calls...)
+			}
+		}
+		if (row[1] == "bridged") != (len(calls) != 0) {
+			return rejected
+		}
+		slices.Sort(calls)
+		found := resolution{calls: slices.Compact(calls), ok: true}
+		resolved[at] = found
+		return found
 	}
 	result := map[string]string{}
 	for va, row := range entries {
-		if row[1] != "bridged" {
-			continue
+		if row[1] == "bridged" {
+			result[va] = strings.Join(visit(va).calls, "")
 		}
-		seen := map[string]bool{}
-		pending := []string{va}
-		var calls []string
-		for len(pending) > 0 {
-			at := pending[len(pending)-1]
-			pending = pending[:len(pending)-1]
-			if seen[at] {
-				continue
-			}
-			seen[at] = true
-			if blocked[at] || entries[at] == nil || entries[at][1] == "skipped" {
-				calls = nil
-				break
-			}
-			calls = append(calls, edges[at]...)
-			if list := entries[at][6]; list != "" {
-				pending = append(pending, strings.Split(list, ",")...)
-			}
-		}
-		slices.Sort(calls)
-		result[va] = strings.Join(slices.Compact(calls), "")
 	}
 	return result, nil
+}
+
+func completeWordResults(extra string) bool {
+	results := strings.Split(extra, ",")
+	for _, reg := range [...]string{"ecx", "edx", "ebx", "ebp", "esi", "edi"} {
+		if !slices.Contains(results, reg) {
+			return false
+		}
+	}
+	return true
 }
