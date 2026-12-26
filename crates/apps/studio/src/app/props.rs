@@ -4,7 +4,7 @@
 //! and swatches, netgame flag types by game type, and what a flag's
 //! identifier means. `scenario.group` answers with the same words.
 use scenario_edit::geometry::flag_type_name;
-use scenario_edit::layout::{FieldDef, Role};
+use scenario_edit::layout::{FieldDef, FieldType, Role};
 use scenario_edit::marker_view::game_markers::look;
 use scenario_edit::{BlockKind, Scenario, Value};
 
@@ -42,6 +42,24 @@ pub fn team_choices(kind: BlockKind) -> Vec<i64> {
         out.push(NEUTRAL_TEAM);
     }
     out
+}
+
+/// The flags values a flag's picker offers: every mix of the three bits.
+pub const FLAG_RULES: std::ops::Range<i64> = 0..8;
+
+/// What a netgame flag's flags say it plays with, in words
+/// (`layout::flag_rules`).
+pub fn flag_rules_label(flags: i64) -> String {
+    use scenario_edit::layout::flag_rules::{EACH_TEAM, NEUTRAL, ONE};
+    if !FLAG_RULES.contains(&flags) {
+        return format!("Flags {flags:#x}");
+    }
+    let named: Vec<&str> = [(EACH_TEAM, "One each"), (ONE, "Single"), (NEUTRAL, "Neutral")]
+        .into_iter()
+        .filter(|(bit, _)| flags & i64::from(*bit) != 0)
+        .map(|(_, name)| name)
+        .collect();
+    if named.is_empty() { "None".to_owned() } else { named.join(", ") }
 }
 
 /// The game mode a netgame flag type serves, for the type picker's
@@ -118,9 +136,32 @@ pub fn unit(f: &FieldDef) -> &'static str {
     match f.role {
         Role::Position => "wu",
         Role::Rotation | Role::Facing => "°",
+        _ if is_half_turn(f) => "°",
         _ if f.name == "respawn time" || f.name == "abandon limit" => "s",
         _ => "",
     }
+}
+
+/// Whether `f` is an angle kept in one signed byte, 127 for half a turn: a
+/// decal's yaw and pitch. The panel shows it in degrees and stores the byte.
+pub fn is_half_turn(f: &FieldDef) -> bool {
+    f.ty == FieldType::U8 && matches!(f.name, "yaw" | "pitch")
+}
+
+/// The degrees byte `raw` of an [`is_half_turn`] field is.
+pub fn half_turn_degrees(raw: i64) -> f32 {
+    f32::from(raw as u8 as i8) / 127.0 * 180.0
+}
+
+/// The byte nearest `deg` degrees: [`half_turn_degrees`]' inverse. An angle
+/// past what a byte holds comes round.
+pub fn half_turn_byte(deg: f32) -> i64 {
+    let near = |deg: f32| (deg / 180.0 * 127.0).round();
+    let mut n = near(deg);
+    if !(-128.0..=127.0).contains(&n) {
+        n = near(snap_degrees(deg, 0.0));
+    }
+    i64::from(n as i8 as u8)
 }
 
 /// A field's label in the panel.
@@ -131,6 +172,7 @@ pub fn label(kind: BlockKind, f: &FieldDef, flag_type: Option<i64>) -> String {
         }
         (_, "palette index") => "Object",
         (_, "name index") => "Name",
+        (BlockKind::NetgameFlags, "flags") => "Plays with",
         (BlockKind::NetgameEquipment, "item") => "Item",
         (BlockKind::NetgameEquipment, "type") => "Spawn type",
         (_, name) => name,
@@ -155,12 +197,25 @@ pub fn help(kind: BlockKind, f: &FieldDef, flag_type: Option<i64>) -> String {
             "Which way it faces, degrees counter-clockwise from +X. Drag the dial (it snaps to \
              15°, hold Shift for any angle) or the number."
         }
+        (BlockKind::Decals, _, "yaw") => {
+            "The way the surface it lies on faces, degrees counter-clockwise from +X. The map \
+             keeps it in steps of about 1.4°."
+        }
+        (BlockKind::Decals, _, "pitch") => {
+            "How far up the surface it lies on faces, in degrees: 90 is a floor. The map keeps it \
+             in steps of about 1.4°."
+        }
         (_, Role::Scale, _) => "Its size. 0 in the map reads as 1.",
         (_, Role::PaletteIndex, _) => "The object it places, an entry of the map's palette.",
         (BlockKind::NetgameFlags, _, "type") => {
             "What the flag is for. The list starts with the types the edited game type reads."
         }
         (BlockKind::NetgameFlags, _, "team") => "The team it belongs to. Neutral belongs to none.",
+        (BlockKind::NetgameFlags, _, "flags") => {
+            "The flag or bomb settings of the game type that use it: one for each team, a single one, \
+             or a neutral one. A flag spawn, bomb spawn or goal with none is left out of every game. \
+             It follows the type and team until you choose it."
+        }
         (BlockKind::StartingLocations, _, "team") => "The team that spawns here in team games.",
         (BlockKind::NetgameFlags, _, "identifier") => match flag_type.unwrap_or(-1) {
             7 | 8 => "The teleporter channel: a sender sends to the receivers of its channel.",
@@ -357,10 +412,42 @@ mod tests {
         assert_eq!(unit(f("team")), "");
         assert_eq!(label(BlockKind::NetgameFlags, f("identifier"), Some(7)), "Channel");
         assert_eq!(label(BlockKind::NetgameFlags, f("team"), None), "Team");
+        assert_eq!(label(BlockKind::NetgameFlags, f("flags"), None), "Plays with");
         assert_eq!(label(BlockKind::Weapons, layout::block(BlockKind::Weapons).field("palette index").unwrap(), None), "Object");
         let h = help(BlockKind::NetgameFlags, f("facing"), None);
         assert!(h.starts_with("Which way it faces"), "{h}");
         assert!(h.ends_with(f("facing").evidence), "{h}");
+    }
+
+    /// A decal's angles read in degrees. Each byte's degrees, as the row
+    /// shows them, are that byte again: a value opened and left alone
+    /// changes nothing.
+    #[test]
+    fn a_decals_byte_reads_in_degrees_and_back_to_the_same_byte() {
+        let decal = layout::block(BlockKind::Decals);
+        for name in ["yaw", "pitch"] {
+            let f = decal.field(name).unwrap();
+            assert!(is_half_turn(f));
+            assert_eq!(unit(f), "°");
+        }
+        assert!(layout::BLOCKS.iter().filter(|b| b.kind != BlockKind::Decals).all(|b| !b.fields.iter().any(is_half_turn)));
+        for raw in 0..=255 {
+            let deg = half_turn_degrees(raw);
+            assert_eq!(half_turn_byte(deg), raw);
+            assert_eq!(half_turn_byte(format!("{deg:.1}").parse().unwrap()), raw, "{deg:.1}");
+        }
+        assert_eq!([0, 127, 129].map(half_turn_degrees), [0.0, 180.0, -180.0]);
+        assert_eq!(half_turn_byte(45.0), 32);
+        assert_eq!(half_turn_byte(-45.0), 224);
+        assert_eq!(half_turn_byte(315.0), 224, "past half a turn comes round");
+    }
+
+    #[test]
+    fn a_flags_settings_are_said_in_words() {
+        assert_eq!(flag_rules_label(3), "One each, Single");
+        assert_eq!(flag_rules_label(4), "Neutral");
+        assert_eq!(flag_rules_label(0), "None");
+        assert_eq!(flag_rules_label(0x10), "Flags 0x10");
     }
 
     #[test]

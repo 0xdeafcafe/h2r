@@ -22,12 +22,13 @@ use scenario_edit::geometry::{self, Camera, Vec3};
 use ::workspace::cinematic::Cinematic;
 
 use super::desk::Desk;
+use super::stage::Stage;
 use super::{GizmoOp, StageAction, ViewportView};
 use crate::app::cinematics::authored::{self, Edit, Pick};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 use crate::app::camera_keys::CameraKeys;
 use crate::app::cinematics::{lanes, lens_at, path, pose_at};
-use crate::app::{App, CinematicAction};
+use crate::app::CinematicAction;
 use crate::theme;
 
 /// How far a point's look line reaches, world units.
@@ -412,7 +413,7 @@ impl CameraKeys for AuthoredKey {
         matrix(self.position, self.orientation)
     }
 
-    fn drag(&self, app: &mut App, model: &[f32; 16]) {
+    fn drag(&self, stage: &mut dyn Stage, model: &[f32; 16]) {
         let (position, orientation) = moved(self.op, self.position, self.orientation, model);
         let edit = match self.pick {
             Pick::Point(index) => Edit::PointSet { index, position: Some(position), orientation: Some(orientation) },
@@ -421,18 +422,18 @@ impl CameraKeys for AuthoredKey {
             }
             Pick::Title(_) | Pick::Shot(_) => return,
         };
-        app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorDrag(edit)));
+        stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorDrag(edit)));
     }
 
-    fn dragging(&self, app: &App) -> bool {
-        app.cinematics.author_dragging()
+    fn dragging(&self, stage: &dyn Stage) -> bool {
+        stage.desk().cinematics.author_dragging()
     }
 
-    fn end(&self, app: &mut App) {
-        app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorEnd));
+    fn end(&self, stage: &mut dyn Stage) {
+        stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorEnd));
         let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
         let what = if matches!(self.pick, Pick::Flag(_)) { "flag" } else { "camera point" };
-        app.info(format!("{verb} {what} {}", self.name));
+        stage.desk_mut().info(format!("{verb} {what} {}", self.name));
     }
 }
 
@@ -446,7 +447,7 @@ impl ViewportView {
     pub(super) fn authored_gizmo(
         &mut self,
         ui: &Ui,
-        app: &mut App,
+        stage: &mut dyn Stage,
         camera: &Camera,
         origin: [f32; 2],
         size: [f32; 2],
@@ -454,12 +455,12 @@ impl ViewportView {
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
         ATE_RIGHT.with(|a| a.set(false));
-        if app.cinematics.hide_points {
+        if stage.desk().cinematics.hide_points {
             return None;
         }
-        let i = app.cinematics.shown_authored()?;
-        let doc = app.cinematics.authored.docs[i].clone();
-        let picked = app.cinematics.authored.picked;
+        let i = stage.desk().cinematics.shown_authored()?;
+        let doc = stage.desk().cinematics.authored.docs[i].clone();
+        let picked = stage.desk().cinematics.authored.picked;
         let aspect = size[0] / size[1].max(1.0);
         let mouse = ui.io().mouse_pos();
         let inside = mouse[0] >= origin[0] && mouse[1] >= origin[1] && mouse[0] < origin[0] + size[0] && mouse[1] < origin[1] + size[1];
@@ -483,18 +484,18 @@ impl ViewportView {
         let mut r = (false, false);
         let key = picked.and_then(|p| AuthoredKey::of(&doc, p, self.op));
         if let Some(key) = &key {
-            r = self.camera_key_gizmo(ui, app, key, self.op, origin, size, view, proj);
+            r = self.camera_key_gizmo(ui, stage, key, self.op, origin, size, view, proj);
         }
         let over_handle = near.is_some() && !r.1;
         if over_handle && !r.0 && ui.is_mouse_clicked(MouseButton::Left) {
-            app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(near)));
+            stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(near)));
         }
         if over_handle && ui.is_mouse_clicked(MouseButton::Right) {
-            app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(near)));
+            stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(near)));
             ui.open_popup("##cine-world-menu");
             ATE_RIGHT.with(|a| a.set(true));
         }
-        crate::ui::cinematics::authored::world_menu(ui, app, "##cine-world-menu");
+        stage.authored_menu(ui, "##cine-world-menu");
         let over = r.0 || over_handle;
         (key.is_some() || over).then_some((over, r.1))
     }
@@ -692,20 +693,20 @@ impl CameraKeys for PointKey {
         matrix(self.before.position, self.before.orientation)
     }
 
-    fn drag(&self, app: &mut App, model: &[f32; 16]) {
+    fn drag(&self, stage: &mut dyn Stage, model: &[f32; 16]) {
         let (position, orientation) = moved(self.op, self.before.position, self.before.orientation, model);
         let index = self.index;
-        app.stage_dispatch(StageAction::Cinematic(CinematicAction::Gesture { index, position, orientation }));
+        stage.dispatch(StageAction::Cinematic(CinematicAction::Gesture { index, position, orientation }));
     }
 
-    fn dragging(&self, app: &App) -> bool {
-        app.cinematics.in_gesture()
+    fn dragging(&self, stage: &dyn Stage) -> bool {
+        stage.desk().cinematics.in_gesture()
     }
 
-    fn end(&self, app: &mut App) {
-        app.stage_dispatch(StageAction::Cinematic(CinematicAction::EndGesture));
+    fn end(&self, stage: &mut dyn Stage) {
+        stage.dispatch(StageAction::Cinematic(CinematicAction::EndGesture));
         let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
-        app.info(format!("{verb} camera point {}", self.before.name));
+        stage.desk_mut().info(format!("{verb} camera point {}", self.before.name));
     }
 }
 

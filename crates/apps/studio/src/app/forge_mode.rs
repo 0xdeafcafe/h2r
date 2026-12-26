@@ -112,7 +112,8 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::Duplicate
         | Action::Add(_)
         | Action::DeleteEntry(..)
-        | Action::DuplicateEntry(..) => PLACEMENTS,
+        | Action::DuplicateEntry(..)
+        | Action::FixLeftOutFlags => PLACEMENTS,
         Action::VolumeGesture(_)
         | Action::SetVolumeFrame { .. }
         | Action::AddVolume { .. }
@@ -145,7 +146,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
 pub fn method_refusal(method: &str) -> Option<&'static str> {
     const PLACEMENTS_M: &[&str] = &[
         "scenario.set", "scenario.add", "scenario.move", "scenario.delete", "scenario.duplicate",
-        "scenario.group", "tool.nudge", "tool.drop", "tool.face", "tool.place", "place.scatter",
+        "scenario.group", "scenario.fix_flags", "tool.nudge", "tool.drop", "tool.face", "tool.place", "place.scatter",
         "place.launcher", "place.slide", "place.settle", "place.unbring", "path.add", "path.set", "path.remove", "path.bake",
         "clipboard.cut", "clipboard.paste", "clipboard.duplicate", "names.set",
     ];

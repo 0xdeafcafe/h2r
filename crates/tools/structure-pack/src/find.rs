@@ -1089,6 +1089,7 @@ impl Look<'_> {
             cut: Vec::new(),
             leave: Leave::default(),
             note: String::new(),
+            part_of: None,
         }
     }
 

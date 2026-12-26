@@ -17,7 +17,7 @@ use scenario_edit::geometry::{self, Camera, Vec3};
 
 use super::world_marks::{MARK_WIDTH, Marks, SELECTED_WIDTH};
 use super::{GizmoOp, ViewportView, cinematics};
-use crate::app::App;
+use super::stage::Stage;
 use crate::app::camera_keys::CameraKeys;
 use crate::app::assets::camera_track::{self as track, Anchor};
 use crate::theme;
@@ -76,8 +76,7 @@ fn sweep(anchor: &Anchor, points: &[Point]) -> Vec<Vec3> {
 }
 
 /// The track's marks for the game (or Studio) to draw in world space.
-pub(super) fn world(app: &App, marks: &mut Marks) {
-    let _ = app;
+pub(super) fn world(marks: &mut Marks) {
     let Some((anchor, points, selected, pitch)) = track::shown() else {
         return;
     };
@@ -106,8 +105,7 @@ fn inset_rect(rect: [f32; 4]) -> [f32; 4] {
 
 /// The handles, labels and inset over the picture at `rect` (origin and
 /// size); the lines too when the game does not draw the world marks.
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    let _ = app;
+pub(super) fn overlay(ui: &Ui, cam: &Camera, rect: [f32; 4], by_game: bool) {
     let Some((anchor, points, selected, pitch)) = track::shown() else {
         return;
     };
@@ -212,7 +210,7 @@ impl ViewportView {
     pub(super) fn camera_track_gizmo(
         &mut self,
         ui: &Ui,
-        app: &mut App,
+        stage: &mut dyn Stage,
         camera: &Camera,
         origin: [f32; 2],
         size: [f32; 2],
@@ -221,7 +219,7 @@ impl ViewportView {
     ) -> Option<(bool, bool)> {
         ATE.with(|a| a.set((false, false)));
         let (anchor, points, selected, pitch) = track::shown()?;
-        let asset = app.camera_track_opened()?;
+        let asset = stage.camera_track_opened()?;
         let aspect = size[0] / size[1].max(1.0);
         let mouse = ui.io().mouse_pos();
         let inside = |r: [f32; 4]| mouse[0] >= r[0] && mouse[1] >= r[1] && mouse[0] < r[0] + r[2] && mouse[1] < r[1] + r[3];
@@ -242,7 +240,7 @@ impl ViewportView {
         let mut r = (false, false);
         if let Some(i) = selected.filter(|i| *i < points.len()) {
             let key = TrackKey { anchor, point: points[i].clone(), index: i };
-            r = self.camera_key_gizmo(ui, app, &key, GizmoOp::Translate, origin, size, view, proj);
+            r = self.camera_key_gizmo(ui, stage, &key, GizmoOp::Translate, origin, size, view, proj);
         }
         let over_handle = near.is_some() && !r.1;
         if over_handle && !r.0 && ui.is_mouse_clicked(MouseButton::Left) {
@@ -253,10 +251,10 @@ impl ViewportView {
             ui.open_popup("##ct-world-menu");
             ATE.with(|a| a.set((true, a.get().1)));
         }
-        crate::ui::camera_track::point_menu(ui, app, &asset, "##ct-world-menu");
+        stage.camera_track_menu(ui, &asset, "##ct-world-menu");
         let wheel = ui.io().mouse_wheel();
         if (over_handle || over_inset) && wheel != 0.0 {
-            crate::api::camera_track::scrub_at(pitch + wheel * WHEEL_DEGREES);
+            stage.camera_track_scrub(pitch + wheel * WHEEL_DEGREES);
             ATE.with(|a| a.set((a.get().0, true)));
         }
         let over = r.0 || over_handle || over_inset;
@@ -279,20 +277,20 @@ impl CameraKeys for TrackKey {
         cinematics::matrix(self.anchor.world(self.point.position), [self.anchor.yaw, 0.0, 0.0])
     }
 
-    fn drag(&self, app: &mut App, model: &[f32; 16]) {
-        app.camera_track_gesture(self.index, self.anchor.offset([model[12], model[13], model[14]]));
+    fn drag(&self, stage: &mut dyn Stage, model: &[f32; 16]) {
+        stage.camera_track_gesture(self.index, self.anchor.offset([model[12], model[13], model[14]]));
         GIZMO_DRAG.with(|d| d.set(true));
     }
 
-    fn dragging(&self, _: &App) -> bool {
+    fn dragging(&self, _: &dyn Stage) -> bool {
         GIZMO_DRAG.with(Cell::get)
     }
 
     /// The track written as one undo step, then previewed on the paired
     /// game's loaded track (`tune.apply`) when live preview is on.
-    fn end(&self, app: &mut App) {
+    fn end(&self, stage: &mut dyn Stage) {
         GIZMO_DRAG.with(|d| d.set(false));
-        app.camera_track_end_gesture();
-        app.info(format!("moved camera track point {}", self.index));
+        stage.camera_track_end_gesture();
+        stage.desk_mut().info(format!("moved camera track point {}", self.index));
     }
 }

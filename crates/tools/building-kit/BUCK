@@ -32,7 +32,7 @@ workspace_library(
     name = "building-kit",
     crate = "building_kit",
     crate_root = "crates/tools/building-kit/src/lib.rs",
-    description = "Studio's building tool, UI-free: a level's own geometry cut into pieces with roles and measured open edges, and which pieces close an open edge (docs/apps/studio/building-tool.md)",
+    description = "Studio's building tool, UI-free: a level's own geometry put together into modules with roles and measured joins, which modules close a join, and a floor plan filled with them (docs/apps/studio/building-tool.md)",
     features = [],
     manifest = "crates/tools/building-kit",
     package = "building-kit",
@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:thiserror",
         "//crates/tools/mesh-edit:mesh-edit",
     ],
@@ -49,7 +50,7 @@ workspace_test(
     name = "unit-tests",
     crate = "building_kit",
     crate_root = "crates/tools/building-kit/src/lib.rs",
-    description = "Studio's building tool, UI-free: a level's own geometry cut into pieces with roles and measured open edges, and which pieces close an open edge (docs/apps/studio/building-tool.md)",
+    description = "Studio's building tool, UI-free: a level's own geometry put together into modules with roles and measured joins, which modules close a join, and a floor plan filled with them (docs/apps/studio/building-tool.md)",
     features = [],
     manifest = "crates/tools/building-kit",
     package = "building-kit",
@@ -57,6 +58,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:thiserror",
         "//crates/tools/mesh-edit:mesh-edit",
     ],

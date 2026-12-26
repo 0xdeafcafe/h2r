@@ -515,6 +515,7 @@ fn write_package(dir: &Path, doc: &ForgeDoc) -> MapId {
         file: "materialised.map".into(),
         sha256: Sha256::of(map),
         game: None,
+        build: content::FORGE_BUILD,
     });
     fs::write(dir.join("materialised.map"), map).unwrap();
     fs::write(dir.join("document.h2forge"), doc.canonical_json().unwrap()).unwrap();

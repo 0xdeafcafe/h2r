@@ -12,9 +12,9 @@ use scenario_edit::geometry::{self, Camera, Vec3};
 use scenario_edit::marker_view::game_markers::look;
 
 use super::desk::Desk;
+use super::stage::Stage;
 use super::{GizmoOp, Pointer, Press, StageAction};
 use crate::app::encounters::{EncounterAction, Placing, yaw_from};
-use crate::app::App;
 use crate::theme::{self, icon};
 
 /// How far a spawn's facing line reaches, world units.
@@ -150,23 +150,23 @@ pub fn pick(state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2]
 /// The pointer while the Encounters tab is open: a place tool's click
 /// adds where it meets the level; otherwise a click on a spawn or a
 /// position selects it. Answers whether it took the pointer.
-pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
-    if !app.desk().encounters_open() || app.encounters.hide {
+pub(crate) fn input(stage: &mut dyn Stage, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+    if !stage.desk().encounters_open() || stage.desk().encounters.hide {
         return false;
     }
-    if press.cancel && app.encounters.placing.is_some() {
-        app.stage_dispatch(StageAction::Encounter(EncounterAction::Arm(None)));
+    if press.cancel && stage.desk().encounters.placing.is_some() {
+        stage.dispatch(StageAction::Encounter(EncounterAction::Arm(None)));
         return true;
     }
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
     if !press.pressed || !inside {
         return false;
     }
-    let Some(state) = app.session.encounters() else { return false };
-    let selected = app.desk().encounter_selected();
-    if let Some(placing) = app.encounters.placing {
-        let Some(at) = app.session.surface_hit_visible(&pointer.ray, &app.layers) else {
-            app.error("Encounters: the pointer is off the level: click a surface");
+    let Some(state) = stage.desk().session.encounters() else { return false };
+    let selected = stage.desk().encounter_selected();
+    if let Some(placing) = stage.desk().encounters.placing {
+        let Some(at) = stage.desk().session.surface_hit_visible(&pointer.ray, stage.desk().layers) else {
+            stage.desk_mut().error("Encounters: the pointer is off the level: click a surface");
             return true;
         };
         let action = match placing {
@@ -178,8 +178,8 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
             Placing::Position => area_of(state, selected).map(|(zone, area)| EncounterAction::AddPosition { zone, area, at }),
         };
         match action {
-            Some(a) => app.stage_dispatch(StageAction::Encounter(a)),
-            None => app.error(match placing {
+            Some(a) => stage.dispatch(StageAction::Encounter(a)),
+            None => stage.desk_mut().error(match placing {
                 Placing::Start => "Encounters: select a squad to add a spawn to",
                 Placing::Position => "Encounters: select an area to add a firing position to",
             }),
@@ -189,7 +189,7 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
     let px = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
     match pick(state, &pointer.camera, pointer.aspect, size, px) {
         Some(t) => {
-            app.stage_dispatch(StageAction::Encounter(EncounterAction::Select(Some(t))));
+            stage.dispatch(StageAction::Encounter(EncounterAction::Select(Some(t))));
             true
         }
         None => false,

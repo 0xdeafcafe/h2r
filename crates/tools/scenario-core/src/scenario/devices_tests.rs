@@ -144,6 +144,8 @@ fn a_light_and_a_decal_are_no_objects_and_a_device_is_in_no_group() {
     assert_eq!(light[0x28..0x2c], [0; 4], "no object ID");
     assert_eq!(light[0x2c..0x34], [0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff]);
     assert_eq!(light[0x34..0x38], [0xff; 4], "no groups");
+    let float = |at: usize| f32::from_le_bytes(light[at..at + 4].try_into().unwrap());
+    assert_eq!([0x58, 0x5c, 0x60].map(float), [1.0, 1.0, 1f32.to_radians()], "a shape with a size");
     let decal = s.new_entry(BlockKind::Decals, None, None).unwrap();
     assert_eq!(decal[..4], [0xff, 0xff, 0, 0]);
     for (kind, ty) in [(MACHINES, 7), (BlockKind::Controls, 8)] {

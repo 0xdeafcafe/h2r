@@ -1,7 +1,7 @@
 # Ready-made structures
 
 Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes and the picture sheets are built; collision, the things that come along (doors, lifts, ladders, lights), the split into pieces, the pack itself and the refusals that keep it on the player's machine are not.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -15,7 +15,7 @@ be placed in another map. Four rules hold everywhere:
   open already.
 
 ```
-disc map ─► h2-tools decodes it ─► Level: faces, rooms, portals, every placed object
+disc map ─► level-read decodes it ─► Level: faces, rooms, portals, every placed object
                                      │
              find ─► proposed.toml and picture sheets ─► a person keeps, names, corrects
                                      │
@@ -211,6 +211,18 @@ other is left and listed, with what was there and why nothing fits.
   part. A person cuts those by hand in the file.
 - A material whose name says nothing is taken as built. The level's `ground`
   and `built` words correct it.
+
+## Built from your disc
+
+A pack of structures holds the disc's geometry, so it stays with the player
+who owns the disc. The mark is in the file's own bytes, in the package and in
+any map built with it (`content::disc_mark`), so renaming or copying a file
+does not lose it.
+
+- Allowed: the player's own headset and Xbox, which get the mark with the file.
+- Refused: publish, upload, export, a lobby, cloud saves, the lab and any other
+  machine. The refusal names the structures.
+- A level keeps a structure by its recipe, never by its faces.
 
 ## Not verified
 
