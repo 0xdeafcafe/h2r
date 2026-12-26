@@ -38,5 +38,6 @@
       "class": "flag"
     }
   ],
+  "expect": {"ended": true, "calls": {"spawn_objective": 2}},
   "ticks": [{"events":[{"spawn":0},{"spawn":1}]},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{"events":[{"pickup":{"player":0,"object":16384}},{"spawn":1}]},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{"events":[{"pickup":{"player":0,"object":16385}}]},{"events":[{"enter":{"zone":31,"object":100}}]},{}]
 }

@@ -32,5 +32,6 @@
       "class": "flag"
     }
   ],
+  "expect": {"scores": {"0": 1, "1": 0}, "calls": {"reset_objective": 1}},
   "ticks": [{"events":[{"spawn":0},{"spawn":1}]},{},{"events":[{"pickup":{"player":0,"object":16385}}]},{"events":[{"enter":{"zone":10,"object":100}}]},{},{},{},{},{},{},{},{}]
 }

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::expect::Expect;
 use crate::fake::{FakeGame, FakePlayer};
 use crate::ir::{Event, LabelKind, Scope};
 use crate::labels::{self, Census, Class, Member};
@@ -50,6 +51,10 @@ pub struct Scenario {
     pub sight: Vec<[u32; 2]>,
     #[serde(default)]
     pub ticks: Vec<ScenarioTick>,
+    /// How the run must come out for the scenario to pass
+    /// ([`crate::expect`]). Without it, a run with no script error passes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<Expect>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,8 +408,21 @@ pub struct Stepped {
     /// tick 0, then the tick's events), with what the VM did, and last the
     /// per-tick group as `tick`.
     pub fired: Vec<(&'static str, Fired)>,
+    /// For each of `fired`, the actions its handlers made: the range
+    /// `from..to` in the game's calls.
+    pub made: Vec<(usize, usize)>,
     /// The timers whose handler the per-tick group ran, as `timer(name)`.
     pub timers: Vec<String>,
+}
+
+impl Stepped {
+    /// Reports `input` to the script and notes what it did.
+    fn fire(&mut self, vm: &mut Vm, game: &mut FakeGame, input: &Input) {
+        let from = game.calls.len();
+        let fired = vm.fire(game, input.clone());
+        self.fired.push((input.event().name(), fired));
+        self.made.push((from, game.calls.len()));
+    }
 }
 
 /// Global timers that reach 0 in this tick's update and have a handler.
@@ -456,31 +474,29 @@ pub fn step(vm: &mut Vm, game: &mut FakeGame, tick: u32, start: bool, inputs: &[
     // The engine's round's end and the gap between rounds take six seconds
     // on a host; the fake makes them at this boundary.
     if game.take_round_end() {
-        let fired = vm.fire(game, Input::RoundEnd);
-        out.fired.push((Input::RoundEnd.event().name(), fired));
+        out.fire(vm, game, &Input::RoundEnd);
         game.after(&Input::RoundEnd);
         game.next_round();
-        let fired = vm.fire(game, Input::RoundStart);
-        out.fired.push((Input::RoundStart.event().name(), fired));
+        out.fire(vm, game, &Input::RoundStart);
     }
     if tick == 0 && start {
         for input in [Input::Init, Input::RoundStart] {
-            let fired = vm.fire(game, input.clone());
-            out.fired.push((input.event().name(), fired));
+            out.fire(vm, game, &input);
         }
     }
     for input in inputs {
         if game.apply(input) {
-            let fired = vm.fire(game, input.clone());
-            out.fired.push((input.event().name(), fired));
+            out.fire(vm, game, input);
         }
         game.after(input);
     }
     if vm.ext().stopped.is_none() {
         out.timers = due_timers(vm);
     }
+    let from = game.calls.len();
     let fired = vm.update(game);
     out.fired.push(("tick", fired));
+    out.made.push((from, game.calls.len()));
     // The objectives the script spawned, deleted or returned, as the
     // workbench's runner makes them.
     crate::workbench::world(game, made);
@@ -502,6 +518,10 @@ pub struct TickLog {
     /// scenario's events, then the per-tick group as `tick`), with what the
     /// VM did.
     pub fired: Vec<(&'static str, Fired)>,
+    /// For each of `fired`, the calls its handlers made: the range
+    /// `from..to` in `calls`. A queued call is made between ticks and is in
+    /// none.
+    pub made: Vec<(usize, usize)>,
     /// Actions made in this tick, in call order, queued ones included.
     pub calls: Vec<CallLog>,
 }
@@ -683,6 +703,7 @@ pub fn run(ir: Ir, scenario: &Scenario) -> Result<RunResult, RunError> {
         let mut log = TickLog {
             tick,
             fired: stepped.fired,
+            made: stepped.made.iter().map(|&(a, b)| (a - made, b - made)).collect(),
             calls: Vec::new(),
         };
         for (entry, args) in &game.calls[made..] {

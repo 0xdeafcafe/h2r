@@ -1,6 +1,7 @@
 //! The scripted modes of the built-in list, run over scenarios on the fake
 //! game (`rules::scenario`): what each one does in a whole round. The
-//! JSON files under `scenarios/` are the ones `h2 rules run` takes. The
+//! JSON files under `scenarios/`, here and beside the packages' scripts
+//! (`content/*/rules/scenarios`), are the ones `h2 rules run` takes. The
 //! scripts are the `modes` package's, read through its manifest as a set
 //! of packages gives them (`rules::builtin::package_sources`).
 
@@ -777,7 +778,7 @@ fn siege_draws_at_once_on_a_map_with_nothing_to_take() {
 
 // ---- Gun Game ----
 
-const GUN_GAME_CLIMB: &str = include_str!("scenarios/gun_game_climb.json");
+const GUN_GAME_CLIMB: &str = include_str!("../../../../content/modes/rules/scenarios/gun_game_climb.json");
 
 /// The ladder, bottom to top, as `gun_game.rules` lists it.
 const LADDER: [&str; 12] = [
@@ -881,7 +882,7 @@ fn gun_game_a_team_kill_climbs_nothing() {
 
 // ---- Race ----
 
-const RACE_LAPS: &str = include_str!("scenarios/race_laps.json");
+const RACE_LAPS: &str = include_str!("../../../../content/modes/rules/scenarios/race_laps.json");
 const RACE_ANY_ORDER: &str = include_str!("scenarios/race_any_order.json");
 const RACE_RALLY: &str = include_str!("scenarios/race_rally.json");
 
@@ -1104,7 +1105,7 @@ fn race_needs_a_hills_corners() {
 
 // ---- VIP ----
 
-const VIP_SUCCESSION: &str = include_str!("scenarios/vip_succession.json");
+const VIP_SUCCESSION: &str = include_str!("../../../../content/modes/rules/scenarios/vip_succession.json");
 
 /// Players 0 and 2 start as their teams' VIPs. An enemy VIP's kill is
 /// worth three, the role passes to a living teammate, then to a dead one
@@ -1168,7 +1169,7 @@ fn vip_a_quit_hands_the_role_on_and_a_lone_vip_keeps_it() {
 const HEADHUNTER_DROP_BANK: &str = include_str!("scenarios/headhunter_drop_bank.json");
 const HEADHUNTER_CAP: &str = include_str!("scenarios/headhunter_cap.json");
 const HEADHUNTER_ZONE_MOVES: &str = include_str!("scenarios/headhunter_zone_moves.json");
-const HEADHUNTER_WIN: &str = include_str!("scenarios/headhunter_win.json");
+const HEADHUNTER_WIN: &str = include_str!("../../../../content/modes/rules/scenarios/headhunter_win.json");
 
 const SKULL: &str = "objects/weapons/multiplayer/ball/ball";
 /// The first pile `spawn_objective` makes in a run (`workbench::SPAWNED_BASE`).
@@ -1894,12 +1895,12 @@ fn siege_plays_each_recipe_layouts_phases() {
 
 // ---- The carried objectives and the zone modes, as `h2 rules run` plays them ----
 
-const CTF_CAPTURE: &str = include_str!("scenarios/ctf_capture.json");
-const CTF_FLAG_RETURN: &str = include_str!("scenarios/ctf_flag_return.json");
-const ASSAULT_ARM: &str = include_str!("scenarios/assault_arm.json");
-const ODDBALL_TIME_HELD: &str = include_str!("scenarios/oddball_time_held.json");
-const KOTH_CONTEST: &str = include_str!("scenarios/koth_contest.json");
-const TERRITORIES_CAPTURE: &str = include_str!("scenarios/territories_capture.json");
+const CTF_CAPTURE: &str = include_str!("../../../../content/core/rules/scenarios/ctf_capture.json");
+const CTF_FLAG_RETURN: &str = include_str!("../../../../content/core/rules/scenarios/ctf_flag_return.json");
+const ASSAULT_ARM: &str = include_str!("../../../../content/core/rules/scenarios/assault_arm.json");
+const ODDBALL_TIME_HELD: &str = include_str!("../../../../content/core/rules/scenarios/oddball_time_held.json");
+const KOTH_CONTEST: &str = include_str!("../../../../content/core/rules/scenarios/koth_contest.json");
+const TERRITORIES_CAPTURE: &str = include_str!("../../../../content/core/rules/scenarios/territories_capture.json");
 
 /// The first objective a run spawns; each later spawn is one up.
 const FIRST: u32 = rules::workbench::SPAWNED_BASE;
@@ -1990,8 +1991,8 @@ fn territories_a_taken_territory_scores_each_interval() {
 // the same. `rows_by_first_juggernaut` is Juggernaut's: the role goes to a
 // random player at the round's start, so the rows are by who held it first.
 
-const SLAYER_SCORING: &str = include_str!("scenarios/slayer_scoring.json");
-const JUGGERNAUT_SCORING: &str = include_str!("scenarios/juggernaut_scoring.json");
+const SLAYER_SCORING: &str = include_str!("../../../../content/core/rules/scenarios/slayer_scoring.json");
+const JUGGERNAUT_SCORING: &str = include_str!("../../../../content/core/rules/scenarios/juggernaut_scoring.json");
 
 const ORACLES: [(&str, &str); 7] = [
     ("slayer", include_str!("oracle/slayer.json")),
