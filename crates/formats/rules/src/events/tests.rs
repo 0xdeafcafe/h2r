@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::fake::FakeGame;
-use crate::vm::{Input, Vm};
+use crate::vm::{Arg, Input, Vm};
 
 const BASE: &str = "rules \"Arena\" 1\ntype slayer\n";
 
@@ -68,9 +68,8 @@ fn round_trips(events: &EventList) -> String {
     src
 }
 
-/// What [`check`] says that stops the script.
 fn errors(base: &str, events: &EventList) -> Vec<Finding> {
-    check(base, events, &level()).into_iter().filter(Finding::is_error).collect()
+    check(base, events, &level())
 }
 
 fn compiles(events: &EventList) {
@@ -165,6 +164,7 @@ fn every_action() -> Vec<Action> {
         Action::Remove { what: "Core".into() },
         Action::Remove { what: "Wardens".into() },
         Action::Title { text: "The Silent \"Yard\"".into() },
+        Action::Cinematic { name: "yard-falls_2".into() },
         Action::Checkpoint,
         Action::Damage { object: "Core".into(), percent: 50 },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(-1.0) },
@@ -241,21 +241,25 @@ fn sounds_and_a_players_message_go_to_source_and_back() {
     compiles(&list(vec![e]));
 }
 
+/// A cinematic is one call with its script's name, and a name no script has
+/// is refused at the action.
 #[test]
-fn what_the_language_cannot_do_is_kept_as_a_comment_and_refused() {
-    let missing = vec![
-        Action::Cinematic { name: "c01_intro".into() },
-    ];
-    let events = list(vec![Event::new("Later", Trigger::RoundStart, missing)]);
+fn a_cinematic_is_played_by_its_scripts_name() {
+    let one = |name: &str| {
+        let action = Action::Cinematic { name: name.into() };
+        list(vec![Event::new("Gate falls", Trigger::RoundStart, vec![message("Look"), action])])
+    };
+    let events = one("gate_falls");
     let src = round_trips(&events);
-    assert!(src.contains("    // not yet: cinematic \"c01_intro\"\n"), "{src}");
-    let found = errors(BASE, &events);
-    assert_eq!(found.len(), 1, "{}", shown(&found));
-    for (i, f) in found.iter().enumerate() {
-        assert_eq!((f.event, f.part), (Some(0), Part::Action(i)));
-        assert!(matches!(f.problem, Problem::Missing(_)), "{f}");
+    assert!(src.contains("play_cinematic(\"gate_falls\")\n") && src.contains("requires hud.message"), "{src}");
+    compiles(&events);
+    let (_, g) = game(&events);
+    assert_eq!(g.calls_to("play_cinematic"), [&vec![Arg::Text("gate_falls".into())]]);
+    for bad in ["", "two words", "1st"] {
+        let found = errors(BASE, &one(bad));
+        assert_eq!(found.len(), 1, "{bad:?}: {}", shown(&found));
+        assert_eq!((found[0].event, found[0].part), (Some(0), Part::Action(1)), "{}", shown(&found));
     }
-    assert!(build(BASE, &events, &level()).is_err());
 }
 
 /// Every percent is a part of its own, a part between two is the script a

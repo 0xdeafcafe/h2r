@@ -157,9 +157,12 @@ engine does not replicate, is one of two things:
   most, under the same repeat; a gauge or clock that only moves is sent
   every 10 ticks. A client counts the clock from its own tick and draws the
   HUD the host draws (`take_objective`, `draw_objectives`).
-  Two cues carry an event of their own. A title's (kind 9) is its text's
+  Three cues carry an event of their own. A title's (kind 9) is its text's
   index, and a checkpoint's (kind 10) is empty: the client shows the line,
-  and the spawns are the host's.
+  and the spawns are the host's. A cinematic's (kind 12) is the index of its
+  script's name, which the client plays from its own copy of the map, or
+  empty to end the one that is on
+  ([rules-engine-host.md](rules-engine-host.md), "Cinematics").
   A script that goes, at the game's end or because it stopped in the middle
   of one, sends each of these cues it had sent once more, empty
   (`Runtime::clear_viewers`), so no client keeps drawing or playing for it.

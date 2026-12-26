@@ -210,6 +210,7 @@ pub const ACTIONS: &[u16] = &[
     id::MESSAGE_TEAM,
     id::MESSAGE_ALL,
     id::TITLE,
+    id::PLAY_CINEMATIC,
     // Where the players stood is in the VM's state, which the spawn
     // chooser's hooks read (`super::world::spawns`); its line is a cue.
     id::SET_CHECKPOINT,
@@ -437,6 +438,9 @@ pub enum Call {
     /// `title`, or the line of a `set_checkpoint`: shown and sent at the
     /// boundary, as a message is (`super::world::show::publish_lines`).
     Line(super::world::show::Line),
+    /// `play_cinematic`, or the end of one that is on: sent and done at the
+    /// boundary, on every machine (`super::world::cinematics`).
+    Cinematic(super::world::cinematics::Act),
     /// `sound_to`, `sound_to_team` or `sound_to_all`: a sound cue and a play
     /// for this machine's players, made at the boundary by
     /// [`Runtime::pre_tick`] (`super::world::audio`).
@@ -532,6 +536,7 @@ impl Call {
             Call::Message(_) => "message",
             Call::Line(super::world::show::Line::Title(_)) => "title",
             Call::Line(super::world::show::Line::Checkpoint) => "set_checkpoint",
+            Call::Cinematic(_) => "play_cinematic",
             Call::SoundTo { .. } | Call::Play { .. } => "sound",
             Call::SoundAt { .. } | Call::PlayAt { .. } => "sound_at",
             Call::Say { .. } => "say",
@@ -909,6 +914,10 @@ pub struct Runtime {
     /// The music this machine last started for the script, by tag path. It
     /// plays on past the script unless a boundary stops it.
     music_on: Option<String>,
+    /// Whether the running script has played a cinematic it has not ended:
+    /// one that is on goes with its round and its script. The world of a new
+    /// game has none.
+    cinematic: bool,
     /// The pickers' offers last sent as `Pick` cues on the actor channel,
     /// and the tick they were sent: sent when they change and again every
     /// `::rules::show::PICK_REPEAT` ticks while any stands, so a machine
@@ -1006,6 +1015,7 @@ impl Runtime {
             objective_cues: Default::default(),
             music_cue: None,
             music_on: None,
+            cinematic: false,
             pick_cue: None,
             show_cue: ShowCue::default(),
             bodies: Vec::new(),
@@ -1325,6 +1335,7 @@ impl Runtime {
         super::objectives::forget_made();
         // The game stopped every looping sound with the last map.
         self.music_on = None;
+        self.cinematic = false;
         self.music_cue = None;
         self.sun_cue = None;
         self.objective_cues = Default::default();
@@ -1635,6 +1646,9 @@ impl Runtime {
             if let Some(from) = self.music_on.take() {
                 calls.push(Call::Music { from: Some(from), to: None });
             }
+            if std::mem::take(&mut self.cinematic) {
+                calls.push(Call::Cinematic(super::world::cinematics::Act::End));
+            }
             return (!calls.is_empty()).then_some(Work {
                 tick,
                 ask_authority: false,
@@ -1693,7 +1707,14 @@ impl Runtime {
         let (messages, rest): (Vec<Call>, Vec<Call>) = std::mem::take(&mut r.pending)
             .into_iter()
             .partition(|c| {
-                matches!(c, Call::Message(_) | Call::Line(_) | Call::SoundTo { .. } | Call::SoundAt { .. })
+                matches!(
+                    c,
+                    Call::Message(_)
+                        | Call::Line(_)
+                        | Call::Cinematic(_)
+                        | Call::SoundTo { .. }
+                        | Call::SoundAt { .. }
+                )
             });
         let mut plays = Vec::new();
         let held = match r.authority {
@@ -1702,10 +1723,12 @@ impl Runtime {
                 let mut lines = Vec::new();
                 let mut sounds = Vec::new();
                 let mut placed = Vec::new();
+                let mut cinematics = Vec::new();
                 for c in messages {
                     match c {
                         Call::Message(o) => outgoing.push(o),
                         Call::Line(line) => lines.push(line),
+                        Call::Cinematic(act) => cinematics.push(act),
                         Call::SoundTo { to, path } => sounds.push((to, path)),
                         Call::SoundAt { at, path } => placed.push((at, path)),
                         _ => {}
@@ -1715,6 +1738,10 @@ impl Runtime {
                 super::world::show::publish_lines(m, r.vm.ir(), tick, lines);
                 plays = super::world::audio::publish(m, r.vm.ir(), tick, sounds);
                 plays.extend(super::world::audio::publish_placed(r.vm.ir(), tick, placed));
+                if let Some(last) = cinematics.last() {
+                    self.cinematic = *last != super::world::cinematics::Act::End;
+                }
+                plays.extend(super::world::cinematics::publish(r.vm.ir(), tick, cinematics));
                 Vec::new()
             }
             None => messages,
@@ -1849,6 +1876,11 @@ impl Runtime {
             });
             r.pending.extend(old);
             r.pending.extend(r.ships.take_out());
+            // The last round's cinematic gives the camera back.
+            r.pending.retain(|c| !matches!(c, Call::Cinematic(_)));
+            if self.cinematic {
+                r.pending.push(Call::Cinematic(super::world::cinematics::Act::End));
+            }
             if machines::works(r.vm.ir()) {
                 r.pending.push(Call::FreeMachines { doors: true });
             }
@@ -2179,6 +2211,13 @@ impl Runtime {
             let left = r.squads.take_out();
             r.pending.extend(left);
             r.pending.extend(r.ships.take_out());
+        }
+        // A cinematic plays on under a script that plays them.
+        if !super::world::cinematics::plays(r.vm.ir()) {
+            r.pending.retain(|c| !matches!(c, Call::Cinematic(_)));
+            if self.cinematic {
+                r.pending.push(Call::Cinematic(super::world::cinematics::Act::End));
+            }
         }
         // So do the locks and the doors held open, which a script that has no
         // word for them could never let go.

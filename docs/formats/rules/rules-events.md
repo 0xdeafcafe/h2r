@@ -1,6 +1,6 @@
 # Rules events: "when this, do that" as a list and as source
 
-Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and one action has no words in the language.
+Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and no list has been played in a running game.
 Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`). Tests: `rules::events::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`.
 Switch: none.
 
@@ -37,8 +37,7 @@ change the list cannot show is refused.
 
 ### What runs where
 
-`support()` on `Trigger`, `Condition` and `Action` answers this. "In a
-test" is `h2 rules run`; "in a game" is the host in
+"In a test" is `h2 rules run`; "in a game" is the host in
 `crates/extensions/game-rules`.
 
 | Part | In a test | In a game | Written as |
@@ -62,11 +61,12 @@ test" is `h2 rules run`; "in a game" is the host in
 | title | yes | yes | `title` |
 | checkpoint | yes | yes: each player's own spawns, and nothing else is saved | `set_checkpoint` |
 | damage an object | yes | yes | `damage` |
-| cinematic | no | no | `// not yet: cinematic` |
+| cinematic | yes | yes, when the map has it and it changes only the picture | `play_cinematic` |
 
-A part a game refuses is a `NotInGame` finding and no error, so a scenario
-can test it. A part with no words is a `Missing` finding: the list and the
-source keep it, and `build` refuses the script while it is there.
+Everything a list can hold runs in a match:
+`crates/extensions/game-rules/src/rules/runtime/tests/events.rs` holds the
+host to it. What the loaded map lacks is said at the script's start, or as an
+error of the action in `rules.state`.
 
 ### The block
 
@@ -184,6 +184,7 @@ host alone, so it ends when the host leaves:
 | Drop ship | one that is out stays where it was | is sent where it is | finishes its trip when the script still uses squads, else is parked | is parked, and the squads that wait for it are forgotten |
 | Objective | ends with the script | is sent | carries on | is cleared |
 | Title | ends with the script | one that is over is not shown | has nothing to keep | has nothing to keep |
+| Cinematic | plays to its end on each machine | one that is on is not shown | plays on when the script still plays cinematics, else is ended | is ended as the next one starts |
 | Checkpoint | ends with the script | the player starts near a team-mate's place | carries on | ends |
 
 - When a script stops in the middle of a match its locks come off, its squads
@@ -205,6 +206,11 @@ host alone, so it ends when the host leaves:
   map with no kit, or without a class the list names, does not start the
   script and says which. A match holds 32 actors at once, so a wave is at
   most 32 and one past what is alive is refused in the game's log.
+- A cinematic is named by its script: 1 to 31 letters, digits, `_` and `-`,
+  a letter first. The match goes on under it. Players cannot move while it
+  plays and can be hurt, and every shot in the air is gone as it starts.
+- A cinematic that makes, moves or animates something is refused in a match:
+  each player's game would do it on its own.
 - A drop ship is a Phantom for the Covenant's classes and a Pelican for the
   marines'. The Flood has none. A class with no ship on the map does not start
   the script. The trip in takes 8 seconds, and those the ship has no seat for

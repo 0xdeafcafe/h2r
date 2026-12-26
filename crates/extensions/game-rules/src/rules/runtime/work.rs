@@ -97,6 +97,7 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             Call::Damage(blow) => crate::rules::world::damage::hurt(cx, blow).await,
             Call::Machine(object, ask) => crate::rules::world::machines::work(cx, object, ask).await,
             Call::FreeMachines { doors } => crate::rules::world::machines::release(cx, doors),
+            Call::Cinematic(ref act) => crate::rules::world::cinematics::apply(act),
             Call::OfferPick(ref ask) => crate::rules::world::pick::open(cx, ask).await,
             Call::OfferChoice(ref ask) => crate::rules::world::choice::open(cx, ask).await,
             Call::PlaceSquad(ref squad) => crate::rules::world::squads::place(cx, squad).await,

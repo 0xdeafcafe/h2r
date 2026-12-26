@@ -2754,9 +2754,12 @@ impl<'a> Run<'a> {
             | caps::id::BOT_FREE => (Write::Bot, one(raw[0])),
             caps::id::MESSAGE => (Write::Cue, one(raw[0])),
             caps::id::MESSAGE_TEAM => (Write::Cue, team(raw[0])),
-            caps::id::MESSAGE_ALL | caps::id::TITLE | caps::id::SET_CHECKPOINT | caps::id::SAY | caps::id::ANNOUNCE => {
-                (Write::Cue, EVERYONE)
-            }
+            caps::id::MESSAGE_ALL
+            | caps::id::TITLE
+            | caps::id::PLAY_CINEMATIC
+            | caps::id::SET_CHECKPOINT
+            | caps::id::SAY
+            | caps::id::ANNOUNCE => (Write::Cue, EVERYONE),
             caps::id::SOUND_TO => (Write::Sound, one(raw[1])),
             caps::id::SOUND_TO_TEAM => (Write::Sound, team(raw[1])),
             caps::id::SOUND_TO_ALL | caps::id::SOUND_AT => (Write::Sound, EVERYONE),

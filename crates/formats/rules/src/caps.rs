@@ -393,6 +393,7 @@ pub mod id {
     pub const SET_LOCKED: u16 = 163;
     pub const SET_POSITION: u16 = 164;
     pub const DROP_SQUAD: u16 = 165;
+    pub const PLAY_CINEMATIC: u16 = 166;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -835,6 +836,10 @@ pub const ENTRIES: &[Entry] = &[
     // It flies in, unloads at the place and leaves; a squad for a ship that
     // is out waits for it (`game::rules::world::drop_ships`).
     act(id::DROP_SQUAD, "drop_squad", &[Squad, Class, Int, Label], Some("ai.squads"), Queued, Named),
+    // `play_cinematic(name)`: a cinematic of the map, by its script, on
+    // every machine at once. A show cue, as `title` is; the match plays on
+    // under it (`game::rules::world::cinematics`).
+    act(id::PLAY_CINEMATIC, "play_cinematic", &[Text], Some("hud.message"), Now, Named),
 ];
 
 /// The fastest a `push` is and leaves an object, in world units a second.
@@ -1405,6 +1410,7 @@ mod tests {
     fn the_title_the_checkpoint_and_the_damage_are_gated_and_named() {
         for (name, id, args, cap, order) in [
             ("title", id::TITLE, &[Text][..], "hud.message", Order::Now),
+            ("play_cinematic", id::PLAY_CINEMATIC, &[Text], "hud.message", Order::Now),
             ("set_checkpoint", id::SET_CHECKPOINT, &[], "player.spawn", Order::Now),
             ("damage", id::DAMAGE, &[Object, Fixed], "objects.damage", Order::Queued),
         ] {

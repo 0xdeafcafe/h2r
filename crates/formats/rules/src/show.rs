@@ -217,6 +217,37 @@ pub enum Cue {
     /// team's when it changes and every [`OBJECTIVE_REPEAT`] ticks from the
     /// first one on, an emptied one included, as the areas are.
     Objective(ObjectiveCue),
+    /// A cinematic of the map starts (`play_cinematic`): its script's name,
+    /// an index into the blob's string table. None ends the one that is on,
+    /// which needs no blob to read. Said once: a machine that joins while it
+    /// plays does not see it.
+    Cinematic(Option<u16>),
+}
+
+/// The most characters the name of a cinematic's script has.
+pub const CINEMATIC_NAME: usize = 31;
+/// The most of a cinematic's name that its end script's keeps.
+const CINEMATIC_STEM: usize = 27;
+
+/// Why `name` cannot be a cinematic's script, if it cannot: a letter, then
+/// letters, digits, `_` and `-`.
+pub fn cinematic_fault(name: &str) -> Option<String> {
+    let fits = name.len() <= CINEMATIC_NAME
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    (!fits).then(|| {
+        format!(
+            "a cinematic's name is 1 to {CINEMATIC_NAME} letters, digits, _ and -, and starts with a letter"
+        )
+    })
+}
+
+/// The script that ends the cinematic `name` part of the way: it clears what
+/// the cinematic put on the screen and gives the camera back, twice as well
+/// as once. The one that makes a cinematic makes this beside it.
+pub fn cinematic_end(name: &str) -> String {
+    let stem: String = name.chars().take(CINEMATIC_STEM).collect();
+    format!("{stem}_end")
 }
 
 /// What a player reads when a checkpoint is made.
@@ -304,6 +335,8 @@ pub const TITLE: u8 = 9;
 pub const CHECKPOINT: u8 = 10;
 /// A team's objective's kind byte.
 pub const OBJECTIVE: u8 = 11;
+/// A cinematic's kind byte.
+pub const CINEMATIC: u8 = 12;
 /// How often the authority repeats each team's objective, in ticks:
 /// [`WALLS_REPEAT`], for the same reason.
 pub const OBJECTIVE_REPEAT: u32 = WALLS_REPEAT;
@@ -327,6 +360,7 @@ impl Cue {
             Cue::Title(_) => TITLE,
             Cue::Checkpoint => CHECKPOINT,
             Cue::Objective(_) => OBJECTIVE,
+            Cue::Cinematic(_) => CINEMATIC,
         }
     }
 
@@ -365,6 +399,7 @@ impl Cue {
             Cue::Title(text) => Ok(text.to_le_bytes().to_vec()),
             Cue::Checkpoint => Ok(Vec::new()),
             Cue::Objective(objective) => objective.encode(),
+            Cue::Cinematic(name) => Ok(name.map_or(Vec::new(), |n| n.to_le_bytes().to_vec())),
         }
     }
 
@@ -441,6 +476,18 @@ impl Cue {
             CHECKPOINT if bytes.is_empty() => Ok(Cue::Checkpoint),
             CHECKPOINT => Err(CueError::TrailingBytes),
             OBJECTIVE => ObjectiveCue::decode(bytes, strings).map(Cue::Objective),
+            CINEMATIC => match *bytes {
+                [] => Ok(Cue::Cinematic(None)),
+                [low, high] => {
+                    let name = u16::from_le_bytes([low, high]);
+                    match strings.get(usize::from(name)) {
+                        Some(s) if cinematic_fault(s).is_none() => Ok(Cue::Cinematic(Some(name))),
+                        _ => Err(CueError::BadText(name)),
+                    }
+                }
+                [_] => Err(CueError::Truncated),
+                _ => Err(CueError::TrailingBytes),
+            },
             kind => Err(CueError::UnknownKind(kind)),
         }
     }
@@ -1234,6 +1281,32 @@ mod tests {
         assert!(title_fault("a\nb").is_some() && title_fault(" ").is_some());
     }
 
+    #[test]
+    fn a_cinematic_cue_names_a_script_of_the_blob_or_ends_the_one_that_is_on() {
+        let strings = vec!["Wave {n}".to_string(), "c01-intro_2".to_string()];
+        for cue in [Cue::Cinematic(None), Cue::Cinematic(Some(1))] {
+            assert_eq!(Cue::decode(cue.kind(), &cue.encode().unwrap(), &strings), Ok(cue));
+        }
+        assert_eq!(Cue::decode(CINEMATIC, &[], &[]), Ok(Cue::Cinematic(None)), "the end needs no blob");
+        for n in [0u16, 2] {
+            assert_eq!(Cue::decode(CINEMATIC, &n.to_le_bytes(), &strings), Err(CueError::BadText(n)));
+        }
+        assert_eq!(Cue::decode(CINEMATIC, &[1], &strings), Err(CueError::Truncated));
+        assert_eq!(Cue::decode(CINEMATIC, &[1, 0, 0], &strings), Err(CueError::TrailingBytes));
+    }
+
+    #[test]
+    fn a_cinematics_name_is_a_scripts_and_its_end_has_one_of_its_own() {
+        for good in ["intro", "C01_Intro", "a", &"x".repeat(CINEMATIC_NAME)] {
+            assert_eq!(cinematic_fault(good), None, "{good}");
+        }
+        for bad in ["", "1st", "_a", "two words", "caf\u{e9}", &"x".repeat(CINEMATIC_NAME + 1)] {
+            assert!(cinematic_fault(bad).is_some(), "{bad}");
+        }
+        assert_eq!(cinematic_end("intro"), "intro_end");
+        assert_eq!(cinematic_end(&"x".repeat(CINEMATIC_NAME)), format!("{}_end", "x".repeat(27)));
+    }
+
     /// The codec on arbitrary bytes: decoding never panics, and what
     /// decodes encodes back to the bytes it came from. A fixed seed makes
     /// the run the same each time.
@@ -1251,7 +1324,9 @@ mod tests {
             let len = (next() % (MAX_CUE_BYTES as u64 + 4)) as usize;
             let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
             let any = (next() % 256) as u8;
-            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, SUN, TITLE, CHECKPOINT, OBJECTIVE, any] {
+            for kind in
+                [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, SUN, TITLE, CHECKPOINT, OBJECTIVE, CINEMATIC, any]
+            {
                 if let Ok(cue) = Cue::decode(kind, &bytes, &strings) {
                     assert_eq!(cue.kind(), kind);
                     assert_eq!(cue.encode().as_deref(), Ok(bytes.as_slice()));

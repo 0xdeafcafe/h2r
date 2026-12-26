@@ -1,12 +1,10 @@
-//! The events list says which of its parts a game plays
-//! (`rules::events::Support`), and this host is held to it: a part that runs
-//! is in no script the host refuses, and one that is not in a game yet is.
+//! Everything an events list may hold (`rules::events`) runs in a match:
+//! this host refuses no script for a part of one.
 
 use std::collections::BTreeMap;
 
 use ::rules::events::{
-    Action, Audience, Condition, Decimal, Door, Event, EventList, Kind, Placing, Support, Thing, Ticks, Trigger, Who,
-    build,
+    Action, Audience, Condition, Decimal, Door, Event, EventList, Kind, Placing, Thing, Ticks, Trigger, Who, build,
 };
 
 use super::*;
@@ -32,20 +30,12 @@ fn refusal(e: Event) -> Option<String> {
     host_refusal(&ir)
 }
 
-fn hold(what: &str, support: Support, e: Event) {
-    match support {
-        Support::Runs => assert_eq!(refusal(e), None, "{what} runs"),
-        Support::NotInGame(_) => assert!(refusal(e).is_some(), "{what} runs in a game after all"),
-        Support::Missing(_) => panic!("{what}: a script has no way to say it, so nothing to hold it to"),
-    }
-}
-
 fn hello() -> Vec<Action> {
     vec![Action::Message { to: Audience::All, text: "Hello".into() }]
 }
 
 #[test]
-fn an_events_trigger_and_condition_run_here_when_the_list_says_so() {
+fn every_trigger_and_condition_of_an_event_runs_here() {
     let (gate, yard, wardens) = ("gate".to_string(), "yard".to_string(), "wardens".to_string());
     for when in [
         Trigger::Enters { area: yard.clone(), who: Who::Players },
@@ -58,7 +48,7 @@ fn an_events_trigger_and_condition_run_here_when_the_list_says_so() {
         Trigger::ObjectiveSet { text: "Go".into() },
         Trigger::RoundStart,
     ] {
-        hold(&format!("{when:?}"), when.support(), Event::new("one", when.clone(), hello()));
+        assert_eq!(refusal(Event::new("one", when.clone(), hello())), None, "{when:?}");
     }
     for c in [
         Condition::SquadBelow { squad: wardens.clone(), count: 2 },
@@ -70,14 +60,14 @@ fn an_events_trigger_and_condition_run_here_when_the_list_says_so() {
     ] {
         let mut e = Event::new("one", Trigger::RoundStart, hello());
         e.conditions = vec![c.clone()];
-        hold(&format!("{c:?}"), c.support(), e);
+        assert_eq!(refusal(e), None, "{c:?}");
     }
 }
 
 /// Sounds and music are left out: the host takes them by the loaded map's
 /// own tags (`audio`).
 #[test]
-fn an_events_action_runs_here_when_the_list_says_so() {
+fn every_action_of_an_event_runs_here() {
     let gate = || "gate".to_string();
     let squad = Placing { squad: "wardens".into(), class: "elite".into(), count: 2, at: "drop".into() };
     for a in [
@@ -98,7 +88,8 @@ fn an_events_action_runs_here_when_the_list_says_so() {
         Action::Title { text: "Onwards".into() },
         Action::Checkpoint,
         Action::Damage { object: gate(), percent: 50 },
+        Action::Cinematic { name: "gate_falls".into() },
     ] {
-        hold(&format!("{a:?}"), a.support(), Event::new("one", Trigger::RoundStart, vec![a.clone()]));
+        assert_eq!(refusal(Event::new("one", Trigger::RoundStart, vec![a.clone()])), None, "{a:?}");
     }
 }

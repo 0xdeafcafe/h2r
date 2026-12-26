@@ -407,6 +407,9 @@ impl Game for GuestGame<'_> {
             // (`crate::rules::world::show::publish_lines`). Where each player
             // stood at a checkpoint is the VM's, read by the spawn filter.
             id::TITLE | id::SET_CHECKPOINT => crate::rules::world::show::line(call).map(Call::Line),
+            // Sent and started at the boundary too
+            // (`crate::rules::world::cinematics::publish`).
+            id::PLAY_CINEMATIC => crate::rules::world::cinematics::outgoing(call).map(Call::Cinematic),
             // Played and sent as a sound cue at the boundary
             // (`crate::rules::world::audio::publish`).
             id::SOUND_TO | id::SOUND_TO_TEAM | id::SOUND_TO_ALL => {

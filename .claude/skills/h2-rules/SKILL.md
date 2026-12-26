@@ -462,7 +462,9 @@ a game plays of it:
   multiplayer weapon list's tags only), `spawn_areas` and `spawn_near`
   (a team's spawn rule, read at each spawn), `set_checkpoint` (each player
   spawns near where they stood; nothing else is saved), `title` (one line of
-  at most 62 characters for everyone), `damage` (a part of a full body, 0 to
+  at most 62 characters for everyone), `play_cinematic` (a cinematic of the
+  map by its script's name, for everyone, while the match goes on),
+  `damage` (a part of a full body, 0 to
   1, off an object's health), `set_body` (a team's body,
   Spartan or Elite, at each spawn), `show_area` and `hide_area` (a zone's
   boundary drawn in play, at most eight), `teleport` (an object put at a

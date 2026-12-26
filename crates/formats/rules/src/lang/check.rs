@@ -3696,6 +3696,13 @@ impl<'s> Cx<'s> {
                         self.err("text.long", a.pos, why);
                         ok = false;
                     }
+                    if entry.id == id::PLAY_CINEMATIC
+                        && let ExprKind::Str(name) = &a.kind
+                        && let Some(why) = crate::show::cinematic_fault(name)
+                    {
+                        self.err("cinematic.name", a.pos, why);
+                        ok = false;
+                    }
                     if entry.id == id::DELETE && got.handle() == Some(Handle::Zone) {
                         let x = describe(a);
                         let m = format!(

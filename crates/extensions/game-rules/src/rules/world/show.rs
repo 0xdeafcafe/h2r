@@ -308,6 +308,7 @@ fn clear_objectives() {
 pub fn clear_held() {
     clear_sun();
     clear_objectives();
+    super::cinematics::forget_cues();
     *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
     *lock(&HEARD) = None;
     retract_held();
@@ -690,7 +691,9 @@ impl Heard {
 fn writes_of(cue: &Cue) -> Vec<(Write, Audience)> {
     match cue {
         Cue::Message(message) => vec![(Write::Cue, message.audience)],
-        Cue::StartClip(_) | Cue::Title(_) | Cue::Checkpoint => vec![(Write::Cue, show::EVERYONE)],
+        Cue::StartClip(_) | Cue::Title(_) | Cue::Checkpoint | Cue::Cinematic(Some(_)) => {
+            vec![(Write::Cue, show::EVERYONE)]
+        }
         Cue::Sound(sound) => vec![(Write::Sound, sound.audience), (Write::Cue, sound.audience)],
         Cue::Placed(_) => vec![(Write::Sound, show::EVERYONE), (Write::Cue, show::EVERYONE)],
         Cue::Walls(_)
@@ -698,7 +701,8 @@ fn writes_of(cue: &Cue) -> Vec<(Write, Audience)> {
         | Cue::Pick(_)
         | Cue::Music(_)
         | Cue::Sun(_)
-        | Cue::Objective(_) => vec![(Write::Standing, 0)],
+        | Cue::Objective(_)
+        | Cue::Cinematic(None) => vec![(Write::Standing, 0)],
     }
 }
 
@@ -938,6 +942,12 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     if cue.kind == show::SUN {
         return present_sun(cx, cue);
     }
+    // The end of the cinematic that is on: said as the script goes, and its
+    // blob may be gone with it.
+    if cue.kind == show::CINEMATIC && cue.bytes.is_empty() {
+        hear(cx, cue, &Cue::Cinematic(None))?;
+        return super::cinematics::hear((cue.tick, cue.sequence), &super::cinematics::Act::End);
+    }
     let (ty, strings, tags) = cx
         .read(script_context)
         .ok_or_else(|| "the running script's blob is not on this machine".to_string())?;
@@ -986,6 +996,10 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
             let line = cue_line(&strings, &cue).ok_or("the title is not in the blob")?;
             show_line(&cx.read(roster), &line);
             return Ok(());
+        }
+        named @ Cue::Cinematic(_) => {
+            let act = super::cinematics::act_of(&strings, &named).ok_or("the cinematic is not in the blob")?;
+            return super::cinematics::hear((cue.tick, cue.sequence), &act);
         }
         Cue::Objective(said) => {
             let now = cx.read(::bots::guest::game_tick).unwrap_or(0);

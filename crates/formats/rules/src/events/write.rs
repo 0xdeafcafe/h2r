@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words, otherwise, used};
-use super::read::{BLOCK_END, BLOCK_START, EVENT, NOT_YET, SCRIPT, SCRIPT_END, read_action, split};
+use super::read::{BLOCK_END, BLOCK_START, EVENT, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
     ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
-    Problem, Repeat, Resolver, Support, Ticks, Trigger, Who,
+    Problem, Repeat, Resolver, Ticks, Trigger, Who,
 };
 use crate::caps::{self, TICKS_PER_SECOND};
 use crate::ide::scan::words;
@@ -20,9 +20,6 @@ use crate::ty::fixed;
 #[derive(Clone, Debug)]
 pub struct Written {
     pub source: String,
-    /// What the list asks for that the language or a game's host cannot do
-    /// yet ([`Support`]).
-    pub findings: Vec<Finding>,
     /// Where each line of the block came from, by line.
     places: Vec<(u32, usize, Part)>,
     names: Vec<String>,
@@ -56,9 +53,7 @@ pub(super) struct Line {
 
 /// Writes `list` into the script `base` as its one events block, in place
 /// of the one it has. The block names the level's things by the labels
-/// `level` gives them. An error is something the list itself has wrong; a
-/// part the language cannot say yet is written as a comment and reported in
-/// [`Written::findings`].
+/// `level` gives them. An error is something the list itself has wrong.
 pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Written, Vec<Finding>> {
     let (mut base, old) = split(base);
     // Without its end line there is no telling the block from the script
@@ -67,7 +62,7 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
         return Err(vec![Finding { event: None, name: String::new(), part: Part::Event, problem: Problem::NoEnd }]);
     }
     if list.events.is_empty() {
-        return Ok(Written { source: base, findings: Vec::new(), places: Vec::new(), names: Vec::new() });
+        return Ok(Written { source: base, places: Vec::new(), names: Vec::new() });
     }
     base.truncate(base.trim_end().len());
     let mut book = Book { base: Base::of(&base), words: Words::new(&base), names: Names::default(), decls: Vec::new() };
@@ -94,7 +89,7 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
             problem,
         }));
     }
-    if findings.iter().any(|f| f.is_error() && !matches!(f.problem, Problem::Missing(_))) {
+    if !findings.is_empty() {
         return Err(findings);
     }
     for e in &list.events {
@@ -142,7 +137,6 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
     out.push(BLOCK_END);
     Ok(Written {
         source: out.text,
-        findings,
         places: out.places,
         names: list.events.iter().map(|e| e.name.clone()).collect(),
     })
@@ -453,29 +447,18 @@ fn check_event(e: &Event, list: &EventList, at: usize, found: &mut Found) {
     if e.actions.is_empty() {
         found.push((Part::Event, Problem::NoActions));
     }
-    support(Part::Trigger, e.when.support(), found);
     if let Err(p) = check_trigger(&e.when, list) {
         found.push((Part::Trigger, p));
     }
     for (i, c) in e.conditions.iter().enumerate() {
-        support(Part::Condition(i), c.support(), found);
         if let Err(p) = check_condition(c, e, list) {
             found.push((Part::Condition(i), p));
         }
     }
     for (i, a) in e.actions.iter().enumerate() {
-        support(Part::Action(i), a.support(), found);
         if let Err(p) = check_action(a, e) {
             found.push((Part::Action(i), p));
         }
-    }
-}
-
-fn support(part: Part, s: Support, found: &mut Found) {
-    match s {
-        Support::Runs => {}
-        Support::NotInGame(why) => found.push((part, Problem::NotInGame(why))),
-        Support::Missing(why) => found.push((part, Problem::Missing(why))),
     }
 }
 
@@ -606,7 +589,12 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
             to.map_or(Ok(()), team)
         }
         Action::Damage { percent, .. } => range("the damage", *percent, 1, 100),
-        Action::Cinematic { name } => one_line(name),
+        Action::Cinematic { name } => match crate::show::cinematic_fault(name) {
+            None => Ok(()),
+            Some(_) => Err(Problem::Text(
+                "a cinematic's name is 1 to 31 letters, digits, _ and -, and starts with a letter",
+            )),
+        },
         Action::TimeOfDay { hour, pace } => {
             range("the hour", hour.0 / fixed::ONE, 0, 24)?;
             if hour.0 < 0 || hour.0 > DAY {
@@ -642,9 +630,7 @@ fn script(lines: &str) -> Result<(), Problem> {
     if !balanced(lines) {
         return Err(Problem::Text("the script's braces do not pair up"));
     }
-    let ours = |l: &str| {
-        l.starts_with(EVENT) || l.starts_with(NOT_YET) || [SCRIPT, SCRIPT_END, BLOCK_START, BLOCK_END].contains(&l)
-    };
+    let ours = |l: &str| l.starts_with(EVENT) || [SCRIPT, SCRIPT_END, BLOCK_START, BLOCK_END].contains(&l);
     if lines.lines().any(|l| ours(l.trim())) {
         return Err(Problem::Text("the script has a comment the events block keeps for itself"));
     }
@@ -926,7 +912,7 @@ fn actions(c: &mut Code, e: &Event, x: &str, tracked: bool, names: &Names) {
         // A line that would read back as something else says what it is.
         let plain = match lines[..] {
             [one] => {
-                words(one).first() != Some(&"if") && matches!(read_action(one, names), Some(Action::Script { .. }))
+                words(one).first() != Some(&"if") && matches!(read_action(one, names), Action::Script { .. })
             }
             _ => false,
         };
@@ -1028,7 +1014,7 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
             Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),
             _ => format!("delete({})", word(what)),
         },
-        Action::Cinematic { name } => format!("{NOT_YET} cinematic {}", quote(name)),
+        Action::Cinematic { name } => format!("play_cinematic({})", quote(name)),
         Action::TimeOfDay { hour, pace } => format!("set_time_of_day({}, {})", decimal(*hour), decimal(*pace)),
         Action::ResetTimeOfDay => "reset_time_of_day()".into(),
         Action::Script { lines } => lines.clone(),

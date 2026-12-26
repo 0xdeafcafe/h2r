@@ -393,6 +393,12 @@ fn entry_note(entry: u16) -> Option<&'static str> {
             "Shows a line across the middle of every player's screen for three seconds, at most 62 characters. \
              A later title takes its place."
         }
+        caps::id::PLAY_CINEMATIC => {
+            "Plays a cinematic of the map to every player at once, by its script's name. The match goes on under it: \
+             a player can be shot while they watch. A later one ends it, and so do the next round and the script's end. \
+             A machine that joins while it plays does not see it. \
+             The host refuses one that changes the world and not only the picture."
+        }
         caps::id::SET_CHECKPOINT => {
             "From here on each player spawns at one of the starting locations nearest where they stand now. \
              One who is down, or joins later, spawns near a team-mate's place. Everyone reads `Checkpoint`. \

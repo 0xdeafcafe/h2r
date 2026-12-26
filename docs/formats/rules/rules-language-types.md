@@ -107,6 +107,7 @@ types. A test asserts each front-end signature erases to its entry's
 | `set_position(o, part)` | `object, fixed` (0 to 1, a part of a machine's travel) |
 | `damage(o, part)` | `object, fixed` (0 to 1, a part of a full body) |
 | `title(text)`, `set_checkpoint()` | `text`, one written in the call or a constant; nothing |
+| `play_cinematic(name)` | `text`, a cinematic's script name: 1 to 31 letters, digits, `_` and `-`, a letter first |
 | `offer_pick(n, title)`, `pick_row(n, label)`, `picked(p, n)` | `int, text`; `int, text`; `player, int -> int` |
 | `offer(p, picker, count)`, `choice(p)` | `player, int, int`; `player -> int` |
 | `objective(to, text)`, `objective_mark(to, zone, kind)`, `meter(to, value, of)`, `countdown(to, ticks)` | `team, text`; `team, zone, int` (kind 1 attack, 2 defend, 0 lifts the mark); `team, int, int` (an `of` of 0 or less lifts it; use `ticks(t)` for a time); `team, time` (0 or less lifts it) |

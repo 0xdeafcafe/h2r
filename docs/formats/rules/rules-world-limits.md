@@ -67,7 +67,7 @@ passed at run time is a **script error**, which ends the round.
 | squad orders (`hunt`) | 16 | 64 | one per squad a tick |
 | bot orders | 1 per bot, 16 in all | 4 per bot, 64 in all | a mode goal (`bot_goal_*`) is not counted |
 | `seat`, `eject`, `unload`, `place_squad_in` | 8 | 16 | |
-| cues: messages, titles, checkpoints, sounds, spoken lines, announcements, and changes of the music and the time of day | 32 | 120 | 32 a second to any one player |
+| cues: messages, titles, cinematics, checkpoints, sounds, spoken lines, announcements, and changes of the music and the time of day | 32 | 120 | 32 a second to any one player |
 | sounds | 4 | 8 per player, 120 in all | each is a cue as well; 4 playing per player; one music slot |
 | HUD and waypoint writes | 32 | 240 | a call that changes nothing counts nothing; 16 elements, 8 waypoints, 4 countdowns; a text 32 bytes after its holes |
 | show channel bytes to one client | 1,000 (one packet) | 600 | the state 255 bytes; the tag is inside the cap |

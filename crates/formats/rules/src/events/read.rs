@@ -17,8 +17,6 @@ use crate::ty::fixed;
 /// The first and last lines of the block.
 pub(super) const BLOCK_START: &str = "// ---- events ----";
 pub(super) const BLOCK_END: &str = "// ---- end of events ----";
-/// An action the language cannot do yet, kept as a comment.
-pub(super) const NOT_YET: &str = "// not yet:";
 /// Round the lines of a script action that would read as something else.
 pub(super) const SCRIPT: &str = "// script";
 pub(super) const SCRIPT_END: &str = "// script end";
@@ -596,7 +594,6 @@ impl<'a> Reader<'a> {
 
     /// The next action: a line, or the lines of a statement of several.
     fn action(&mut self) -> Result<Action, u32> {
-        let from = self.line();
         let line = self.next()?;
         if line == SCRIPT {
             let mut held = Vec::new();
@@ -610,7 +607,7 @@ impl<'a> Reader<'a> {
         }
         let mut depth = braces(line).1;
         if depth <= 0 {
-            return read_action(line, self.names).ok_or(from);
+            return Ok(read_action(line, self.names));
         }
         let mut held = vec![line];
         while depth > 0 {
@@ -698,15 +695,12 @@ fn number(toks: &[&str]) -> Option<Decimal> {
 }
 
 /// The action a line of code is: a row of the list where one writes just
-/// this, else the line as a script. None is a "not yet" comment that says
-/// nothing the list knows.
-pub(super) fn read_action(line: &str, names: &Names) -> Option<Action> {
+/// this, else the line as a script.
+pub(super) fn read_action(line: &str, names: &Names) -> Action {
     let line = line.trim();
-    let row = row(line, names).filter(|a| same(line, &action(a, names)));
-    if row.is_none() && line.starts_with(NOT_YET) {
-        return None;
-    }
-    Some(row.unwrap_or_else(|| Action::Script { lines: line.into() }))
+    row(line, names)
+        .filter(|a| same(line, &action(a, names)))
+        .unwrap_or_else(|| Action::Script { lines: line.into() })
 }
 
 /// Whether two lines are the same code and the same comment.
@@ -718,12 +712,6 @@ fn same(a: &str, b: &str) -> bool {
 /// The row a line looks like. [`read_action`] holds it to the line.
 fn row(line: &str, names: &Names) -> Option<Action> {
     let thing = |word: &str| names.thing_at(word).map(|t| t.name.clone());
-    if let Some(rest) = line.strip_prefix(NOT_YET) {
-        return match tokens(rest)[..] {
-            ["cinematic", name] => Some(Action::Cinematic { name: string(name)? }),
-            _ => None,
-        };
-    }
     let door = |word: &str, to: Door| Some(Action::Door { door: thing(word)?, to });
     let say = |to: Audience, text: &str| Some(Action::Message { to, text: string(text)? });
     let toks = tokens(line);
@@ -765,6 +753,7 @@ fn row(line: &str, names: &Names) -> Option<Action> {
             Some(Action::Remove { what: thing(w)? })
         }
         ["title", "(", text, ")"] => Some(Action::Title { text: string(text)? }),
+        ["play_cinematic", "(", name, ")"] => Some(Action::Cinematic { name: string(name)? }),
         ["set_checkpoint", "(", ")"] => Some(Action::Checkpoint),
         ["damage", "(", object, ",", part, ")"] => {
             Some(Action::Damage { object: thing(object)?, percent: percent_of(part)? })

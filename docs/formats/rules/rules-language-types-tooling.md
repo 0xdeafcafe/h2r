@@ -49,6 +49,7 @@ numbered.
 | `const.range`, `const.zero` | "Constants" | none |
 | `text.hole` | "Messages" | none |
 | `text.long` | `a title has at most 62 characters, and this has 70` | none |
+| `cinematic.name` | `a cinematic's name is 1 to 31 letters, digits, _ and -, and starts with a letter` | none |
 | `cap.missing`, `cap.unused` (warning) | "Capabilities" | Add to `requires`; Remove from `requires` |
 | `event.args`, `event.label` | `on enter gives 2 arguments (zone, object); this handler names 3.` `core is an object; on enter takes a zone label.` | none |
 | `setting.unknown` | `no setting named score_limt. Did you mean score_limit?` | Change to `score_limit` |

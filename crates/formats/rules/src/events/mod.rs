@@ -13,8 +13,8 @@
 //! [`Resolver`] says what each name is and which map label it has.
 //!
 //! [`check`] compiles the block with the script around it and puts every
-//! error at its event. [`Support`] says what the rules language or a game's
-//! host cannot do yet.
+//! error at its event. Everything a list may hold runs in a match
+//! (`game-rules`, `runtime::tests::events`).
 
 mod names;
 mod read;
@@ -210,9 +210,7 @@ pub struct Placing {
     pub at: String,
 }
 
-/// What an event does. A [`Support::Missing`] action stays in the list and
-/// in the source as a comment, and [`check`] refuses the script while it is
-/// there.
+/// What an event does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -252,6 +250,8 @@ pub enum Action {
     Damage { object: String, percent: u8 },
     /// Removes an object, or every member of a squad.
     Remove { what: String },
+    /// Plays a cinematic of the map to everyone, by its script's name. The
+    /// match goes on under it.
     Cinematic { name: String },
     /// Puts the match's sun at an hour, 0 to 24, moving `pace` clock hours a
     /// minute of play (0 stands still).
@@ -262,36 +262,11 @@ pub enum Action {
     Script { lines: String },
 }
 
-/// Whether a part of an event can run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Support {
-    Runs,
-    /// The language has it and `h2 rules run` plays it, but the game's host
-    /// refuses a script that uses it. Why.
-    NotInGame(&'static str),
-    /// The language has no way to say it. Why.
-    Missing(&'static str),
-}
-
 /// The most actors a match holds at once: what the host sends its players
 /// (`actor_net::wire::MAX_ACTORS`).
 const ACTORS: i64 = 32;
 
 impl Trigger {
-    pub fn support(&self) -> Support {
-        match self {
-            Trigger::SquadDown { .. }
-            | Trigger::SquadBelow { .. }
-            | Trigger::Pressed { .. }
-            | Trigger::Enters { .. }
-            | Trigger::Leaves { .. }
-            | Trigger::Destroyed { .. }
-            | Trigger::Timer { .. }
-            | Trigger::ObjectiveSet { .. }
-            | Trigger::RoundStart => Support::Runs,
-        }
-    }
-
     /// Whether it names the player who set it off.
     fn gives_player(&self) -> bool {
         match self {
@@ -299,12 +274,6 @@ impl Trigger {
             Trigger::Pressed { .. } => true,
             _ => false,
         }
-    }
-}
-
-impl Condition {
-    pub fn support(&self) -> Support {
-        Support::Runs
     }
 }
 
@@ -318,13 +287,6 @@ impl Action {
             Action::GoTo { machine: name.into(), percent: 100 }
         } else {
             Action::Move { object: name.into(), to: to.into(), over }
-        }
-    }
-
-    pub fn support(&self) -> Support {
-        match self {
-            Action::Cinematic { .. } => Support::Missing("a script cannot play a cinematic"),
-            _ => Support::Runs,
         }
     }
 }
@@ -415,7 +377,7 @@ pub enum Part {
     Action(usize),
 }
 
-/// One thing wrong, or one thing to know, and where.
+/// One thing wrong, and where. The script cannot be built with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     /// The event's place in the list; none for the script round the block.
@@ -424,13 +386,6 @@ pub struct Finding {
     pub name: String,
     pub part: Part,
     pub problem: Problem,
-}
-
-impl Finding {
-    /// Whether the script cannot be built with it.
-    pub fn is_error(&self) -> bool {
-        !matches!(self.problem, Problem::NotInGame(_))
-    }
 }
 
 impl std::fmt::Display for Finding {
@@ -482,10 +437,6 @@ pub enum Problem {
     Itself,
     #[error("no event sets the objective \"{0}\"")]
     NeverSet(String),
-    #[error("not in the rules language yet: {0}")]
-    Missing(&'static str),
-    #[error("a game refuses the script for now: {0}")]
-    NotInGame(&'static str),
     /// The compiler's own message, at a line of the source.
     #[error("line {line}: {message}")]
     Script { line: u32, message: String },
@@ -500,20 +451,17 @@ pub enum Problem {
 /// Everything there is to say about the list in the script `base`: what the
 /// list has wrong, then the compiler's errors at the events they came from.
 pub fn check(base: &str, list: &EventList, level: &dyn Resolver) -> Vec<Finding> {
-    let written = match write(base, list, level) {
-        Ok(w) => w,
-        Err(findings) => return findings,
-    };
-    let mut findings = written.findings.clone();
-    findings.extend(crate::diagnose(&written.source).errors().map(|d| written.finding(d)));
-    findings
+    match write(base, list, level) {
+        Ok(w) => crate::diagnose(&w.source).errors().map(|d| w.finding(d)).collect(),
+        Err(findings) => findings,
+    }
 }
 
 /// The script with its events, compiled and held to the budget as
-/// [`crate::ship`] does; else every finding, an error among them.
+/// [`crate::ship`] does; else every finding.
 pub fn build(base: &str, list: &EventList, level: &dyn Resolver) -> Result<(Ir, Report), Vec<Finding>> {
     let findings = check(base, list, level);
-    if findings.iter().any(Finding::is_error) {
+    if !findings.is_empty() {
         return Err(findings);
     }
     let source = write(base, list, level)?.source;

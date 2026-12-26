@@ -5,6 +5,7 @@ pub mod audio;
 pub mod body;
 pub mod bots;
 pub mod choice;
+pub mod cinematics;
 pub mod hud;
 pub mod damage;
 pub mod data;

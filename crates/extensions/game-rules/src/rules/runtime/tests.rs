@@ -24,6 +24,8 @@ mod gate;
 mod audio;
 /// The script's time of day on the host.
 mod sun;
+/// A script's cinematics, played on every machine.
+mod cinematics;
 /// Which parts of an events list this host plays (`rules::events`).
 mod events;
 /// Zones, the roster's events and loadouts.

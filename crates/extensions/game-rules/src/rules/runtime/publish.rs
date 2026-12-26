@@ -107,6 +107,7 @@ pub fn parting_cues(
     markers: bool,
     music: bool,
     sun: bool,
+    cinematic: bool,
     teams: &[u8],
     picks: &[::rules::vm::PickOffer],
 ) -> Vec<::rules::show::Cue> {
@@ -123,6 +124,9 @@ pub fn parting_cues(
     }
     if sun {
         out.push(Cue::Sun(None));
+    }
+    if cinematic {
+        out.push(Cue::Cinematic(None));
     }
     out.extend(teams.iter().map(|&team| Cue::Objective(ObjectiveCue::of(team, &Objective::default(), 0))));
     out.extend(picks.iter().map(|old| {
@@ -261,8 +265,8 @@ impl Runtime {
     }
 
     /// Before the running script goes: the clients hear that its walls,
-    /// markers, music, clock, objectives and pickers went, which no later tick
-    /// would send.
+    /// markers, music, clock, objectives, pickers and cinematic went, which no
+    /// later tick would send.
     pub fn clear_viewers(&mut self) {
         let walls = self.wall_cue.take().is_some();
         let markers = self.marker_cue.take().is_some();
@@ -272,7 +276,9 @@ impl Runtime {
         let teams: Vec<u8> = (0u8..).zip(sent).filter_map(|(team, last)| last.map(|_| team)).collect();
         let picks = self.pick_cue.take().map_or(Vec::new(), |(offers, _)| offers);
         let Status::Running(r) = &self.status else { return };
-        for cue in parting_cues(walls, markers, music, sun, &teams, &picks) {
+        // This machine's own cinematic is ended at the next boundary
+        // (`pre_tick`), which forgets it.
+        for cue in parting_cues(walls, markers, music, sun, self.cinematic, &teams, &picks) {
             crate::rules::world::show::push(r.vm.ext().tick, cue);
         }
     }

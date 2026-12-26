@@ -57,7 +57,7 @@ kills, deaths, `alive`, `team_of`, `lives`, `round_time_left`,
 `label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive` and
 `time_of_day`; an action other than `place_squad`, `drop_squad`, `hunt`, `erase_squad`, `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
 `role_traits`, `spawn_objective`, `reset_objective`, `delete`, the bot orders, the messages,
-`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_checkpoint`, `title`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `damage`, `move_to`, `stop`, `set_open`, `set_locked` and `set_position`; a variant field other than `team_play`, `score_limit`,
+`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_checkpoint`, `title`, `play_cinematic`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `damage`, `move_to`, `stop`, `set_open`, `set_locked` and `set_position`; a variant field other than `team_play`, `score_limit`,
 `time_limit`, `lives`, `time_of_day`, `day_night` and `day_length`, whose record offsets are not traced; a
 `grant`; a script that calls `set_loadout` and names a weapon off the
 multiplayer weapon list (`rules::weapons`), by the weapon's path; a script
@@ -191,6 +191,40 @@ Not run in a game: a second machine seeing the ship move (R3), the ship's
 physics with riders aboard (R7), and the host leaving with a ship out, which
 stays where it was. A film moved to a point where a ship was out leaves the
 ship there until its next trip.
+
+**Cinematics.** A cinematic is a script of the map, and every machine has
+the map. The host sends the name and each machine plays its own
+(`rules/world/cinematics.rs`, in the map's script VM, `engine::hs_runtime`).
+
+```text
+ host                               client
+  play_cinematic("falls")
+  cue: Cinematic(n)  ------------->  the n-th text of its own blob
+  check, play "falls"                check, play "falls"
+  the next round, or no script
+  cue: Cinematic(none)  ---------->  stop "falls", play "falls_end"
+  stop "falls", play "falls_end"
+```
+
+| Moment | What happens |
+|---|---|
+| `play_cinematic(name)` | each machine checks its own map and plays it from the top. One that is on is ended first |
+| while it plays | the match goes on. The cinematic takes the camera and the players' input, and `cinematic_start` removes every shot in the air. A player can be hurt |
+| its own end | the camera and the input come back |
+| the next round, the script stops, a reload to a script that plays none | it is stopped, and its end script (`<name>_end`, the name cut to 27 characters) gives the camera back |
+| the host leaves | it plays to its own end on each machine |
+| a player joins | one that is on is not shown to them |
+
+A refusal is an error of the call in `rules.state`, and the match goes on:
+the map has no script of the name, it is no `static` script (it starts by
+itself), it has no end script, or it reaches a builtin that does more than
+show (`only_shows`: the camera, fades, sounds, effects, titles and the sun).
+Each machine would make or move the thing on its own, and the players' worlds
+would part. A client makes the same check, whatever the host says.
+
+Not run in a game: whether a multiplayer map's script VM takes a script the
+build adds, and how far apart two machines' pictures are when the cue is
+late.
 
 **Presses.** `on press` comes from `CONTROL_PRESS` (`0x107840`), which the
 host runs for its own players' presses and for the device event a client
