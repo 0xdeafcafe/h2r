@@ -36,7 +36,7 @@ pub mod overlay;
 pub use overlay::{OverlayText, check_overlay, fit_text, overlay_texts, record_overlay, record_overlay_block};
 pub(crate) use overlay::card_keep_out;
 pub mod popup_anchor;
-pub use popup_anchor::{begin_popup_below, context_menu, enter_pressed, next_popup_at, next_popup_size, open_popup_below, open_popup_from};
+pub use popup_anchor::{begin_popup_below, context_menu, enter_pressed, next_popup_at, next_popup_size, next_popup_under_right, open_popup_below, open_popup_from};
 use popup_anchor::next_window_bounds;
 pub mod page_head;
 pub use page_head::{page_head, stat_line};
@@ -500,20 +500,6 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
 /// top of the button it came from.
 fn anchor_below(ui: &Ui, id: &str) {
     popup_anchor::place_next_popup_against(ui, id, popup_anchor::last_item_rect(ui));
-}
-
-/// Put the next popup's top right corner at `at` (screen): for a menu
-/// whose trigger ends a row, so the list opens under it instead of over
-/// it at the mouse. Dear ImGui keeps the popup inside the display.
-pub fn next_popup_under_right(at: [f32; 2]) {
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: at[0], y: at[1] },
-            dear_imgui_rs::sys::ImGuiCond_Always,
-            dear_imgui_rs::sys::ImVec2_c { x: 1.0, y: 0.0 },
-        );
-    }
 }
 
 /// What a [`MenuItem`] marks (an icon control's glyph is a [`Mark`]).

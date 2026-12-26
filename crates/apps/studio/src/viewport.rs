@@ -9,6 +9,8 @@
 pub(crate) mod action;
 pub(crate) mod area;
 pub(crate) mod desk;
+#[cfg(not(feature = "native"))]
+pub(crate) mod edit_picture;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;

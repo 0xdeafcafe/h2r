@@ -107,6 +107,20 @@ pub fn next_over_right(at: [f32; 2]) {
     }
 }
 
+/// Put the next popup's top right corner at `at` (screen): for a menu
+/// whose trigger ends a row, so the list opens under it instead of over
+/// it at the mouse. Dear ImGui keeps the popup inside the display.
+pub fn next_popup_under_right(at: [f32; 2]) {
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        sys::igSetNextWindowPos(
+            sys::ImVec2_c { x: at[0], y: at[1] },
+            sys::ImGuiCond_Always,
+            sys::ImVec2_c { x: 1.0, y: 0.0 },
+        );
+    }
+}
+
 /// Open popup `id` from the last item (its button): the popup opens
 /// under that item, not at the mouse, when begun through
 /// [`begin_popup_below`] or [`place_next_popup`].
