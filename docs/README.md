@@ -281,6 +281,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [animation.md](formats/tags/animation.md): animation graphs (`jmad`) and frame decompression (`h2 anim`)
 - [bitmaps.md](platform/assets/bitmaps.md): bitmap tags to textures and PNG (`crates/platform/assets`, `h2 bitmap`)
 - [collision.md](formats/tags/collision.md): collision and physics model tags (`h2 collision`)
+- [decorator-cache.md](formats/tags/decorator-cache.md): a level's plants (`sbsp +0x234`): the octree, the records and their raw blocks, how a quad and its colour are made, and adding plants (`tags::decorators`). Notes: [2026-12-26-decorator-cache.md](formats/tags/notes/2026-12-26-decorator-cache.md)
 - [effects.md](formats/tags/effects.md): the effects family (`effe`, `prt3`, `pmov` and more; `h2 effect`)
 - [fonts.md](formats/font/fonts.md): packed bitmap fonts and the text rasteriser (`crates/formats/font`, `h2 font`)
 - [key-curves.md](formats/key-curves/key-curves.md): keys on a value over time and the curve between them (`crates/formats/key-curves`)
