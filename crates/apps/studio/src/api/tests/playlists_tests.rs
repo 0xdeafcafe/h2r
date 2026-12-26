@@ -77,7 +77,7 @@ fn params(method: &str) -> Value {
 
 /// Every other way into Playlists refuses or hides for an account that is
 /// not a Live admin: `doc.open`, `shell.open`, `shell.panel`, the
-/// palette's and the command bar's rows and the page route. (`--hopper`
+/// palette's and the command pane's rows and the page route. (`--hopper`
 /// and `--tool playlists` ask the same, in `main.rs`.)
 #[test]
 fn every_way_into_playlists_asks_for_a_live_admin() {
@@ -98,7 +98,7 @@ fn every_way_into_playlists_asks_for_a_live_admin() {
     assert!(!palette.entries.iter().any(|e| e.label == "Open editor: Playlists"), "the palette hides the editor");
     let bar = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query": "playlist"}));
     let ids: Vec<&str> = bar["entries"].as_array().unwrap().iter().filter_map(|e| e["id"].as_str()).collect();
-    assert!(!ids.iter().any(|id| id.starts_with("panel:playlists")), "the command bar hides its panels: {ids:?}");
+    assert!(!ids.iter().any(|id| id.starts_with("panel:playlists")), "the command pane hides its panels: {ids:?}");
     // The page route (a link, the menu's row) asks too.
     app.dispatch(Action::OpenPage("playlists".into()));
     assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Playlists));

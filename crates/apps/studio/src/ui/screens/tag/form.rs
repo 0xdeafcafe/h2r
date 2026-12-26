@@ -238,7 +238,7 @@ pub(in crate::ui::screens) fn missing(cx: &mut Cx<'_, '_>) {
     };
     let act = Some(("Find by name", "Searches every tag for its name"));
     if feedback::empty(ui, "tag-lost-find", Icon::Search, &title, &hint, act, cx.room) {
-        let query = serde_json::json!({ "query": lost_query(&path), "mode": "open" });
+        let query = serde_json::json!({ "query": format!("#{}", lost_query(&path)) });
         if cx.app.dialog_set("command-bar", true, &query, true).is_err() {
             cx.app.error("The search cannot be opened now");
         }

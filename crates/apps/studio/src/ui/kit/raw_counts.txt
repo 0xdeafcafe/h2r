@@ -91,7 +91,6 @@
 4 ui/outliner/tree.rs
 3 ui/package.rs
 3 ui/package_bar.rs
-16 ui/palette.rs
 1 ui/path_tool.rs
 1 ui/pending_edits.rs
 23 ui/pixels.rs
