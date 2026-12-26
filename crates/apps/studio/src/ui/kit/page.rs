@@ -8,7 +8,7 @@ use dear_imgui_rs::{ItemFlags, TableColumnFlags, TableColumnWidth, TableFlags, T
 
 use super::bar::{self, Status};
 use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
-use super::card::Card;
+use super::card::{Card, SMALL};
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
 use super::field::{self, Change, Combo, Known, Number, Shown, Slider, TagField, TextField, Vector};
@@ -638,6 +638,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Card", &mut |state| {
             let tip = Tip::new("warthog_gauss", "A model of 4 variants");
             Card { id: "card", tip, note: "vehicles\\warthog", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.show(ui);
+        });
+        row("Small card", &mut |state| {
+            let tip = Tip::new("minor", "Puts it on the look");
+            Card { id: "small", tip, note: "minor damage", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.small(ui, SMALL[0], "");
         });
     });
     heading(ui, "Document tabs");

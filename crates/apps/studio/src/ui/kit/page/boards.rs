@@ -5,7 +5,9 @@ use dear_imgui_rs::Ui;
 
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::marks::{Health, Over};
 use crate::ui::kit::stage::{Stage, StageHit};
+use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, wire::{COLOUR, NUMBER}};
@@ -114,10 +116,21 @@ impl Boards {
     fn stage(&mut self, ui: &Ui, size: [f32; 2]) {
         let words = format!("Turned {:.2}, {:.2}; {:.0}% as near", self.turn[0], self.turn[1], self.near * 100.0);
         let tip = Tip::new("Stage", "Drag to turn it, wheel to go nearer");
+        let from = ui.cursor_screen_pos();
         let StageHit { turn, nearer, at, .. } = Stage { id: "kit-stage", tip, picture: None, icon: Icon::Material, words: &words, busy: false }.show(ui, size);
         self.turn = [0, 1].map(|i| self.turn[i] + turn[i]);
         self.near *= nearer;
         self.at = at.or(self.at);
+        let over = Over::new(from, size);
+        over.outline(&[vec![[0.62, 0.3], [0.78, 0.36], [0.8, 0.62], [0.66, 0.7]]], false);
+        over.bones(&[([0.2, 0.3], [0.32, 0.5])], &[[0.2, 0.3], [0.32, 0.5]]);
+        over.points(ui, &[("turret".to_owned(), [0.45, 0.24]), ("driver".to_owned(), [0.5, 0.75])], Some("turret"));
+        over.health(ui, &[
+            Health { name: "hull", left: 0.8, points: "100", at: [0.5, 0.45], picked: false },
+            Health { name: "wheel", left: 0.2, points: "6", at: [0.72, 0.5], picked: true },
+        ]);
+        over.hint(ui, "Click a part to hit it");
+        end_at(ui, [from[0], from[1] + size[1]]);
     }
 
     fn time(&mut self, ui: &Ui, size: [f32; 2]) {

@@ -220,6 +220,8 @@ short shows its whole name.
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
+| [Over a picture](#over-a-picture) | | | |
+| Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -243,6 +245,19 @@ changes nothing.
 | Held columns | The first ones stay while the rest go along |
 | Tab | One stop, the cursor's cell. Up from the first row is the headings |
 | Keys | The page leaves its own bare keys alone while `Cells::has_keys` |
+
+## Over a picture
+
+`marks::Over` (`crates/apps/studio/src/ui/kit/marks.rs`) draws on a stage's
+picture, in places from 0 to 1. None of it takes a click: the stage says where
+that was.
+
+| Mark | Is |
+|---|---|
+| `outline` | 2 points of accent round what is picked, 1 of grey round what the pointer is over |
+| `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
+| `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
+| `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
 ## The timeline
 

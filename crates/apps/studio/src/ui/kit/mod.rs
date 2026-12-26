@@ -17,6 +17,7 @@ pub(crate) mod icon;
 mod icon_art;
 pub(crate) mod keys;
 pub(crate) mod list;
+pub(crate) mod marks;
 pub(crate) mod menu;
 pub(crate) mod page;
 pub(crate) mod pane;
