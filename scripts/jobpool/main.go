@@ -291,8 +291,17 @@ func install() error {
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
 	exec.Command("launchctl", "bootout", domain+"/"+label).Run()
 	os.Remove(filepath.Join(dir(), "adaptive.json"))
-	if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
-		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+	// bootout returns before the old service is gone, and bootstrap fails until
+	// it is.
+	for try := 0; ; try++ {
+		out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput()
+		if err == nil {
+			break
+		}
+		if try == 20 {
+			return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	for range 20 {
 		if _, err := readStatus(); err == nil {

@@ -25,6 +25,17 @@ func budget(cores int, playing bool) int {
 	return n
 }
 
+// share is what is left of the budget beside `outside` workers the queue does
+// not run. Those builds never yield to the queue, so with nobody playing it
+// keeps half: giving way entirely left every queued build one worker.
+func share(cores int, l load) int {
+	n := budget(cores, l.playing)
+	if l.playing {
+		return max(1, n-l.outside)
+	}
+	return max(1, n/2, n-l.outside)
+}
+
 // Match the executable and verb, never a shell or agent mentioning a command.
 // A missing process list gets the play budget.
 var game = regexp.MustCompile(`^(?:\S+/)?(?:h2|h2-play)\s+(?:play|run|serve|sim)(?:\s|$)|^/[^\n]*\.app/Contents/MacOS/h2(?:\s+-psn_\S+)?$`)
@@ -258,7 +269,7 @@ func (s *service) scan() error {
 }
 
 func (s *service) update(current load) (snapshot, error) {
-	state := snapshot{Queue: s.queue, Budget: max(1, budget(runtime.NumCPU(), current.playing)-current.outside), Playing: current.playing, Outside: current.outside}
+	state := snapshot{Queue: s.queue, Budget: share(runtime.NumCPU(), current), Playing: current.playing, Outside: current.outside}
 	jobs := make([]*job, 0, len(s.jobs))
 	for _, j := range s.jobs {
 		jobs = append(jobs, j)

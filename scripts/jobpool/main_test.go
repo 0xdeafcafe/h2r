@@ -74,6 +74,9 @@ func TestGameDetection(t *testing.T) {
 	if budget(10, false) != 8 || budget(10, true) != 3 || budget(1, true) != 1 || budget(32, false) != 8 {
 		t.Fatal("headroom")
 	}
+	if share(10, load{outside: 2}) != 6 || share(10, load{outside: 9}) != 4 || share(10, load{playing: true, outside: 9}) != 1 {
+		t.Fatal("share beside other builds")
+	}
 }
 
 func TestExternalLoad(t *testing.T) {

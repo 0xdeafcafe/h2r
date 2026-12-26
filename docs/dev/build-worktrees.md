@@ -508,8 +508,8 @@ single budget across worktrees. It reserves two CPUs where possible,
 with a ceiling of eight workers. During `h2 play`, `run`, `sim`, `serve`
 or a bundled game it caps the budget at three.
 
-Compilers, linkers and
-replays outside the pool reduce that allowance to a minimum of one.
+Compilers, linkers and replays outside the pool reduce that allowance to half,
+or to one worker during play.
 These are job counts. A compiler may use multiple threads.
 
 Each command registers its PID and a private GNU make jobserver FIFO under
