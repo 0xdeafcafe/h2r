@@ -748,6 +748,7 @@ image = "preview.png"
 requires = ["core"]                # must be present and load first
 after = ["superbounce"]            # order only, when present
 features = ["pogo"]                # game features the content needs
+# built_from_disc = true           # holds the disc's geometry: it stays on the player's devices
 
 [credit]                           # live_proto::maps::Credit
 authors = ["Alexander Forbes-Reed"]
@@ -774,6 +775,8 @@ maps = "multiplayer"
 `maps` is `"multiplayer"`, `"campaign"`, `"mainmenu"`, `"shared"`,
 `"all"` (when omitted) or a list of map names. Unknown keys are refused
 (`deny_unknown_fields`, as `content::Manifest`).
+`built_from_disc` keeps a package off Live and out of every export
+([structure-pack.md](structure-pack.md), "Built from your disc").
 
 ### Contents
 
@@ -797,7 +800,8 @@ maps = "multiplayer"
 | `sky-preset` | one 3D sky preset YAML (`content/sky/tags/<name>.skyp.yaml`, `sky_light::preset::SkyPreset`); `maps` names the levels whose own sky it is, each entry `[game:]map[#slot,...]` (`content::package::SkyRoute`: the game `h1`, `h2` or `h3` and the scenario's sky index; a bare name is every game and sky; empty is picker-only) | no tag: the game resolves the map's own preset ([3d-sky note](../../engine/native-render/notes/2026-12-07-3d-sky.md), "Presets"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, texels per metre, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
-| `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | no tag yet: checked by `workspace::cinematic`, it changes no map; Studio compiles it to the cutscene script it times and plays | sim |
+| `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | the map's `scnr`: camera points, cutscene flags, actors and scripts ([cinematics.md](cinematics.md#in-a-built-map)); Studio compiles it to the cutscene script it times and plays | sim |
+| `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record; or, with no source, `preset = "<game type>/<preset name>"`, a preset of a game type the set holds ([rules-presets.md](../../formats/rules/rules-presets.md#preset-references)) | the boot list reads script-based and preset entries in manifest order | sim |
@@ -865,7 +869,7 @@ its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
 `screen-edits`, `skin`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
-`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`, `cinematic`; the other kinds stop the build with "no
+`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`, `cinematic`, `level`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
 base is what is built onto: the result differs from it only in the tags
@@ -1481,7 +1485,10 @@ The source names the graph path, clip name, frame count and nodes.
 `{op: add, mode, class, weapon_type?, action, kind?}`. A channel names
 its `node` index and `channel` (rotation, translation or scale). Each
 key has a `frame`, `value` and optional `interp` and `tangent`.
-Values and tangents use the same coordinates as `anim.read`.
+Values and tangents use the same coordinates as `anim.read`. An optional
+`layers` list holds the clips laid over the channels
+([animation-documents.md](../../tools/anim-edit/animation-documents.md#clips)),
+and the bake plays them.
 
 - **Replace** keeps the existing clip's index, kind, links, checksums
   and events. The builder allocates new raw bytes and changes the
@@ -1521,6 +1528,7 @@ checked on a running game.
 | `anim.pose {tag, animation, frame?, model?, out?}` or `anim.pose {doc, frame?, base?, model?, out?}` | sample a source clip or document, with a model render when available |
 | `anim.read {tag, animation, tolerance?, keys?}` or `anim.read {doc, keys?}` | the source reduction and its document ID, or the document's current keys |
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
+| `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides or feet, and the clips laid over it |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |
 | `anim.check {doc, model?}` | per-node codec quantisation and loop seam, and feet under the model-space ground plane |

@@ -11,6 +11,9 @@ pub mod audit;
 pub mod bans;
 pub mod bots;
 pub mod chunk;
+/// The mark on what is built from a player's own disc, which every upload is
+/// checked for.
+pub use content::disc_mark;
 pub mod film;
 pub mod firefight;
 pub mod game;

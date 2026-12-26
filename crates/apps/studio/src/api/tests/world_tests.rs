@@ -51,28 +51,27 @@ fn the_world_source_follows_where_the_game_is() {
 }
 
 #[test]
-fn a_gizmo_move_is_a_level_scoped_patch() {
+fn a_move_is_one_undo_step_of_the_level_and_writes_no_patch() {
     let t = Temp::new("world-move");
     let (mut app, mut api) = ready(&t);
 
+    app.session.select(Some((scenario_edit::BlockKind::Weapons, 0)));
+    let at = |app: &App| app.session.selected_transform().expect("a placed weapon").position;
+    let was = at(&app);
+
     let v = call(&mut api, &mut app, m::WORLD_MOVE, json!({"address": PLACE, "to": [12.4, -3.1, 0.85]}));
     assert_eq!(v["scope"], json!({"kind": "level", "map": "example"}));
-    assert_eq!(v["path"], "weapons[0].placement.position");
-    assert!(v["tag"].as_str().unwrap().starts_with("scnr:"), "{v}");
-    assert_eq!(v["patch"]["maps"], json!(["example"]), "the patch reaches this level only: {v}");
-    let id = v["patch"]["id"].as_str().unwrap().to_owned();
-
-    // The same placement moved again updates its patch.
-    let again = call(&mut api, &mut app, m::WORLD_MOVE, json!({"address": PLACE, "to": [1.0, 2.0, 3.0]}));
-    assert_eq!(again["patch"]["id"], id.as_str());
+    assert_eq!((v["list"].as_str(), v["index"].as_u64()), (Some("weapons"), Some(0)), "{v}");
+    assert_eq!(at(&app), [12.4, -3.1, 0.85]);
+    call(&mut api, &mut app, m::WORLD_MOVE, json!({"address": PLACE, "to": [1.0, 2.0, 3.0]}));
+    assert_eq!(at(&app), [1.0, 2.0, 3.0]);
     let list = call(&mut api, &mut app, m::PATCHES_LIST, json!({}));
-    let own: Vec<&Value> = list["patches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|p| p["tag"] == v["tag"])
-        .collect();
-    assert_eq!(own.len(), 1, "{list}");
+    let of_level = |p: &Value| p["tag"].as_str().is_some_and(|t| t.starts_with("scnr:"));
+    assert!(!list["patches"].as_array().unwrap().iter().any(of_level), "the level holds the move: {list}");
+    assert!(app.session.undo());
+    assert_eq!(at(&app), [12.4, -3.1, 0.85]);
+    assert!(app.session.undo());
+    assert_eq!(at(&app), was);
 
     // A placement of another level is not moved from this one.
     let other = api.call(&mut app, m::WORLD_MOVE, json!({"address": "place:other/weapons/0", "to": [0, 0, 0]}));
@@ -81,24 +80,6 @@ fn a_gizmo_move_is_a_level_scoped_patch() {
     assert_eq!(code_of(not_place), code::INVALID_PARAMS);
 }
 
-/// The World's drag ends in `App::world_drag_ended`, which calls the same
-/// write `world.move` does for the selected placement.
-#[test]
-fn a_gizmo_drag_that_ends_writes_the_selected_placements_patch() {
-    let t = Temp::new("world-drag");
-    let (mut app, mut api) = ready(&t);
-    app.session.select(Some((scenario_edit::BlockKind::Weapons, 0)));
-    let at = app.session.selected_transform().expect("a placed weapon").position;
-
-    app.world_drag_ended();
-
-    let list = call(&mut api, &mut app, m::PATCHES_LIST, json!({}));
-    let patches = list["patches"].as_array().unwrap();
-    assert!(
-        patches.iter().any(|p| p["maps"] == json!(["example"]) && p["tag"].as_str().is_some_and(|t| t.starts_with("scnr:"))),
-        "a level patch for the moved placement at {at:?}: {list}",
-    );
-}
 
 #[test]
 fn the_engine_bench_reads_the_games_rows_and_leaves_switches_for_the_game() {

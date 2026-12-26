@@ -10,7 +10,7 @@ use building_kit::{Corner, Face, Material, Opening, Part, Structure};
 use editor_core::MapSource;
 use level_geo::store::StructureSections;
 use pathfind::interior::{self, Portal};
-use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
+use scenario_core::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
 use tags::geometry::TagView;
 use tags::structure::{
     InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender,
@@ -25,7 +25,7 @@ const NO_SHADER: &str = "(no shader)";
 
 /// Which placements of an instanced object are read.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum Placements {
+pub enum Placements {
     /// Where it first stands: the same object placed twice is one piece.
     /// `Part::Object` is the object's number, and `Structure::times` says
     /// how often it stands.
@@ -35,7 +35,7 @@ pub(super) enum Placements {
 }
 
 /// A level's structures, and how many of their sections did not decode.
-pub(super) struct Level {
+pub struct Level {
     pub structures: Vec<Structure>,
     /// One for each of `structures`.
     pub rooms: Vec<Rooms>,
@@ -48,7 +48,7 @@ pub(super) struct Level {
 
 /// What a structure says of one of its instanced objects.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) struct Object {
+pub struct Object {
     /// How many times it stands there, a placement with no size left out.
     pub times: u32,
     /// The number of the first placement of those.
@@ -58,20 +58,20 @@ pub(super) struct Object {
 }
 
 /// A structure's rooms and what lies between them.
-pub(super) struct Rooms {
+pub struct Rooms {
     pub clusters: Vec<Cluster>,
     /// Every portal, a door's size or not.
     pub portals: Vec<Portal>,
 }
 
-pub(super) struct Cluster {
+pub struct Cluster {
     /// `[x0, x1, y0, y1, z0, z1]`.
     pub bounds: [f32; 6],
     /// Whether a sky is seen from it.
     pub sky: bool,
 }
 
-pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> Result<Level> {
+pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<Level> {
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
     let ids = scenario_bsps(&mut map)?;

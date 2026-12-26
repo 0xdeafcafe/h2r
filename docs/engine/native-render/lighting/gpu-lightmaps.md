@@ -368,14 +368,12 @@ The sun is the sky tag's light. No scenario light is the sun.
 | Sun direction | `set` on `sky :<path>`: `lights[i].yaw`, `.pitch` | this level by default; the strip names the other maps that hold the sky | live |
 | Sun colour, power | `set`: `lights[i].parameters[0].color`, `.power` | the same | live; no ray is traced, the sun's `k` and its bounce scale |
 | Add or remove a sun | `block` on the sky's `lights` | the same | reload |
-| Move a light | `set` on `scnr`: `light_fixtures[i].position`, which `world.move` writes | the level, fixed | live |
-| Rotate a light | `set` on the fixture's rotation, a field `defs/scnr.txt` does not name yet | the level, fixed | live |
-| Add or remove a light | `block` on `light_fixtures`, and on `light_fixture_palette` for a definition the level lacks | the level, fixed | next tick (`world.placement.edit`) |
+| Move, turn, add or remove a light | none: a row of the open level, which **Save** writes with it ([lighting-editor.md](../../../apps/studio/lighting-editor.md#placements)) | the level, fixed | reload |
 | Colour, intensity, radius, cone | `set` on `ligh:<path>`: `diffuse_colour_lower`, `diffuse_colour_upper`, `brightness`, `radius`, the cone fields | this level by default. **Make unique** is a `new` `ligh` `like` the original, and the fixture's palette entry set to it | live |
 | A light only the bake sees | the same fixture with `placement_flags.not_automatically` set: the game creates no light, the bake reads it (**S**) | the level, fixed | re-bake |
 | Bake settings | the recipe, written with `package.item.set` | the item's maps | re-bake |
 
-Every edit goes to the write target through `patches.add`
+Every other edit goes to the write target through `patches.add`
 ([tag-workspace.md](../../../tools/workspace/tag-workspace.md), "Patches").
 A light the game draws per pixel puts only its bounce in the bundle, as
 live-gi.md rules, so nothing is counted twice. A baked fixture puts its
@@ -426,7 +424,7 @@ picked light is a placement like any other: a hop to its inspector.
 ## Interfaces
 
 Studio's socket ([agent-api.md](../../../apps/studio/agent-api/agent-api.md)).
-A light moves with `world.move`; its fields are `patches.add`.
+A light moves with `light.place`; its tag's fields are `patches.add`.
 
 | Method | Access | Params | Result |
 |---|---|---|---|

@@ -20,6 +20,7 @@ mod check;
 pub mod compile;
 pub mod doc;
 mod edit;
+mod ending;
 mod file;
 mod history;
 pub mod play;

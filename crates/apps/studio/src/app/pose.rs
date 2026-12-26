@@ -26,6 +26,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+pub(super) use anim_edit::mirror::side_of;
+pub use anim_edit::mirror::{mirror_values, opposite, opposite_name, whole_pairs};
+pub(super) use anim_edit::turn::{IDENTITY, conj, rotate, unit};
 use anim_edit::{Gesture, Node};
 use map::TagId;
 use scenario_edit::geometry::Camera;
@@ -38,7 +41,7 @@ use tags::object::Context;
 use super::App;
 use super::anim::{
     AnimError, FacePose, FaceWeight, PoseModel, RangeEdit, channel_value, edit_range, key_values, node_label,
-    parent_of, tracks, tree_order,
+    parent_of, tracks,
 };
 
 /// The name of every pose document.
@@ -524,161 +527,6 @@ fn refused(why: impl Into<String>) -> AnimError {
 
 fn id_text(id: TagId) -> String {
     format!("{:#010x}", id.0)
-}
-
-// ---------------------------------------------------------------------
-// Left and right.
-
-/// Whether `word` names a side, and which: `Some(true)` for left.
-pub(super) fn side_of(word: &str) -> Option<bool> {
-    match word.to_ascii_lowercase().as_str() {
-        "l" | "left" | "lf" => Some(true),
-        "r" | "right" | "rt" => Some(false),
-        _ => None,
-    }
-}
-
-/// `word` for the other side, in the same case.
-fn swap_side(word: &str, left: bool) -> String {
-    let other = match (word.to_ascii_lowercase().as_str(), left) {
-        ("l", _) => "r",
-        ("r", _) => "l",
-        ("lf", _) => "rt",
-        ("rt", _) => "lf",
-        (_, true) => "right",
-        (_, false) => "left",
-    };
-    if word.chars().all(|c| c.is_ascii_uppercase()) {
-        other.to_ascii_uppercase()
-    } else if word.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
-        let mut s = other.to_owned();
-        s[..1].make_ascii_uppercase();
-        s
-    } else {
-        other.to_owned()
-    }
-}
-
-/// The name of the bone on the other side: the first side word of `name`
-/// (words split at spaces, `_`, `-` and `.`) swapped, or a leading
-/// `left`/`right` run into the next word (`LeftArm`). `None` for a bone
-/// with no side.
-pub fn opposite_name(name: &str) -> Option<String> {
-    let mut start = 0;
-    for (i, c) in name.char_indices().chain(std::iter::once((name.len(), ' '))) {
-        if matches!(c, ' ' | '_' | '-' | '.') {
-            let word = &name[start..i];
-            if let Some(left) = side_of(word) {
-                return Some(format!("{}{}{}", &name[..start], swap_side(word, left), &name[i..]));
-            }
-            // A side run into its word: `LeftArm`, `rightHand`.
-            for (prefix, left) in [("left", true), ("right", false)] {
-                if word.len() > prefix.len() && word.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(prefix)) {
-                    let swapped = swap_side(&word[..prefix.len()], left);
-                    return Some(format!("{}{}{}{}", &name[..start], swapped, &word[prefix.len()..], &name[i..]));
-                }
-            }
-            start = i + c.len_utf8();
-        }
-    }
-    None
-}
-
-/// The bone on the other side of `node`: the node named [`opposite_name`]
-/// (any case). `None` for a bone with no side or no partner.
-pub fn opposite(nodes: &[Node], node: usize) -> Option<usize> {
-    let want = opposite_name(nodes.get(node)?.name.as_deref()?)?;
-    nodes
-        .iter()
-        .position(|n| n.name.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&want)))
-        .filter(|&o| o != node)
-}
-
-// ---------------------------------------------------------------------
-// Quaternions, `[x, y, z, w]`, composed as the engine does ([`hamilton`]).
-
-pub(super) const IDENTITY: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-
-pub(super) fn conj([x, y, z, w]: [f32; 4]) -> [f32; 4] {
-    [-x, -y, -z, w]
-}
-
-pub(super) fn unit(q: [f32; 4]) -> [f32; 4] {
-    let l = q.iter().map(|v| v * v).sum::<f32>().sqrt();
-    if l > 1e-12 && l.is_finite() { q.map(|v| v / l) } else { IDENTITY }
-}
-
-/// `v` turned by `q`.
-pub(super) fn rotate(q: [f32; 4], [x, y, z]: [f32; 3]) -> [f32; 3] {
-    let [a, b, c, _] = hamilton(hamilton(q, [x, y, z, 0.0]), conj(q));
-    [a, b, c]
-}
-
-/// The turn `q` seen in a mirror across the y = 0 plane.
-fn reflect([x, y, z, w]: [f32; 4]) -> [f32; 4] {
-    [-x, y, -z, w]
-}
-
-/// Each node's model-space rotation from its local ones, parents first.
-fn world_rotations(nodes: &[Node], local: impl Fn(usize) -> [f32; 4]) -> Vec<[f32; 4]> {
-    let mut world = vec![IDENTITY; nodes.len()];
-    for (i, _) in tree_order(nodes) {
-        world[i] = match parent_of(nodes, i) {
-            Some(p) => unit(hamilton(world[p], local(i))),
-            None => local(i),
-        };
-    }
-    world
-}
-
-/// The keys that mirror a pose: for each `(target, source)` of `pairs`,
-/// the target's rotation and translation so that it is the source's turn
-/// and move from rest, reflected across the model's y = 0 plane, on the
-/// target's own rest. `local` holds every node's current local rotation
-/// and translation; `rest` the model's rest. Nodes are walked parents
-/// first, so a mirrored parent carries its children as they were.
-pub fn mirror_values(
-    nodes: &[Node],
-    rest: &[NodeDefault],
-    local: &[([f32; 4], [f32; 3])],
-    pairs: &[(usize, usize)],
-) -> Vec<(usize, Kind, [f32; 4])> {
-    let n = nodes.len().min(rest.len()).min(local.len());
-    if n < nodes.len() {
-        return Vec::new();
-    }
-    let current = world_rotations(nodes, |i| local[i].0);
-    let at_rest = world_rotations(nodes, |i| rest[i].rotation);
-    let source: HashMap<usize, usize> = pairs.iter().copied().filter(|&(t, s)| t < n && s < n).collect();
-    let mut placed = vec![IDENTITY; n];
-    let mut out = Vec::new();
-    for (i, _) in tree_order(nodes) {
-        let parent = parent_of(nodes, i).map(|p| placed[p]);
-        let Some(&s) = source.get(&i) else {
-            placed[i] = parent.map_or(local[i].0, |p| unit(hamilton(p, local[i].0)));
-            continue;
-        };
-        // The source's turn from rest, in the model frame, reflected.
-        let turn = unit(hamilton(current[s], conj(at_rest[s])));
-        let world = unit(hamilton(reflect(turn), at_rest[i]));
-        let rotation = parent.map_or(world, |p| unit(hamilton(conj(p), world)));
-        // The source's move from rest, in the model frame, reflected, in
-        // the target's new parent frame.
-        let from = parent_of(nodes, s).map_or(IDENTITY, |p| current[p]);
-        let moved = rotate(from, std::array::from_fn(|k| local[s].1[k] - rest[s].translation[k]));
-        let back = rotate(conj(parent.unwrap_or(IDENTITY)), [moved[0], -moved[1], moved[2]]);
-        let t: [f32; 3] = std::array::from_fn(|k| rest[i].translation[k] + back[k]);
-        placed[i] = world;
-        out.push((i, Kind::Rotation, rotation));
-        out.push((i, Kind::Translation, [t[0], t[1], t[2], 0.0]));
-    }
-    out
-}
-
-/// The pairs that mirror a whole pose: every bone takes its opposite's
-/// (a bone with no side, its own).
-pub fn whole_pairs(nodes: &[Node]) -> Vec<(usize, usize)> {
-    (0..nodes.len()).map(|i| (i, opposite(nodes, i).unwrap_or(i))).collect()
 }
 
 // ---------------------------------------------------------------------

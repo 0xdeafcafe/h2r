@@ -69,8 +69,8 @@ impl<'de> Deserialize<'de> for Print {
 /// salted ID. The digest is over the canonical JSON of
 /// `{"block": <name>, "fields": [...]}`.
 ///
-/// Of a machine and a sound scenery it covers the placement head alone
-/// ([`printed_fields`]).
+/// Of a machine and a sound scenery it covers the placement head alone, and
+/// of a netgame flag every field but its flags ([`printed_fields`]).
 pub fn print(block: BlockKind, fields: &[Value]) -> Result<Print> {
     #[derive(Serialize)]
     struct Printed<'a> {
@@ -109,18 +109,23 @@ pub fn print(block: BlockKind, fields: &[Value]) -> Result<Print> {
 }
 
 /// How many of `def`'s fields a print digests. A machine's device fields
-/// and a sound scenery's reach follow the placement head and are left out:
-/// a document's print of either is over the head, and the base map's hash
-/// proves the rest.
+/// and a sound scenery's reach follow the placement head, and a netgame
+/// flag's flags its identifier. They are left out: a document's print of
+/// one is over the fields before them, and the base map's hash proves the
+/// rest.
 fn printed_fields(def: &layout::BlockDef) -> usize {
     match def.kind {
         BlockKind::Machines | BlockKind::SoundScenery => PRINTED_HEAD,
+        BlockKind::NetgameFlags => PRINTED_FLAG,
         _ => def.fields.len(),
     }
 }
 
 /// Palette index, name index, placement flags, position, rotation and scale.
 const PRINTED_HEAD: usize = 6;
+
+/// Position, facing, type, team and identifier.
+const PRINTED_FLAG: usize = 5;
 
 /// The adapter's check before its first write to the base entry at
 /// `(block, index)`: the entry's fields as it holds them must give the

@@ -554,8 +554,8 @@ fn draw_framed(
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
     let mut placements = crate::viewport::placements::Placements::default();
-    placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
-    crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
+    placements.sync(&mut vp, &gpu.device, &gpu.queue, &app.desk(), Some(&*app), &live.linked, &cam, size, None, true);
+    crate::viewport::upload_overlays(&mut vp, &gpu.device, &app.desk(), &halo1_overlay(app));
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
     // The level as the viewport draws it: the game's frame, then the edit
     // view's overlays over it; a map with no native world draws no level.
@@ -583,7 +583,7 @@ fn draw_framed(
         vp.render(&gpu.device, &gpu.queue, &cam, size);
     }
     let picture = level.drawn.clone();
-    placements.record_frame(app, &vp);
+    app.record_placements(&placements, &vp);
     let texture = vp
         .color_texture()
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
@@ -599,6 +599,18 @@ fn draw_framed(
     crate::headless::write_png(out, &rgba, texture.width(), texture.height())
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
     Ok((texture.width(), texture.height(), picture))
+}
+
+/// The Halo 1 source of an open converted map: its triangles and markers.
+fn halo1_overlay(app: &App) -> Vec<scenario_edit::render::Vertex> {
+    use scenario_edit::render;
+    let Some(source) = app.compare().and_then(|c| c.view.as_ref().ok()) else {
+        return Vec::new();
+    };
+    let color = crate::theme::layer_color(LayerId::Halo1);
+    let mut tris = render::overlay_vertices(&crate::app::library_tris(source), color);
+    tris.extend(render::glyph_vertices_styled(&crate::app::library_markers(source), &[], |_| false, |_| (color, None)));
+    tris
 }
 
 /// A scale bar `length` pixels long, 6 high, white with a black edge, 16
@@ -746,7 +758,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             }
             _ => {
                 let mut actions = Vec::new();
-                crate::viewport::pick_click(app, &ray, false, cycle, &empty, None, &mut actions);
+                crate::viewport::pick_click(&app.desk(), Some(&*app), &ray, false, cycle, &empty, None, &mut actions);
                 app.pairing.environment.picked = None;
                 for a in actions {
                     app.stage_dispatch(a);

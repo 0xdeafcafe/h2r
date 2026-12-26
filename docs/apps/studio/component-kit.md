@@ -1,8 +1,9 @@
 # Studio component kit
 
-Status: In progress. Every control in Studio comes from one kit, and this page is
-what each part does under the pointer, the keyboard and a drag. The kit's own
-page is Tools > Component kit.
+Status: In progress. Every control in ick comes from one kit. This page is how
+each part looks, its size, and what it does under the pointer, the keyboard
+and a drag. `tokens.rs` and `theme.rs` do not have these sizes and colours yet.
+The kit's own page is Tools > Component kit.
 Code: `crates/apps/studio/src/ui/kit/`, colours in `crates/apps/studio/src/theme.rs`.
 Switch: none.
 
@@ -12,6 +13,7 @@ Switch: none.
 | [Design standards](design-standards.md) | Pane layout and colour |
 | [Screens](screens.md) | The frame, and writing a screen in it |
 | [Tag fields](tag-fields.md) | What each field type edits |
+| [Screens](design/screens.md) | What is built from the parts, and where each file goes |
 
 ## Rules for every part
 
@@ -27,18 +29,82 @@ Switch: none.
 
 ## Sizes
 
+Everything sits on 4 points. The only 2 is between two rows of one form.
+
 | Part | Points |
 |---|---|
-| Text | 12 |
-| List and tree row | 18 high, 15 indent a level |
-| Property row | 23, with an 18 high field |
-| Tag form row | 20, with an 18 high field |
-| Flag row | 18, two to a line when they fit, and the whole row takes the click |
-| Tag reference | 20, one line like any other field; hover picture 300 wide |
-| Pane title, document tab | 21, 20 |
-| Tool button | 22 square, 16 icon |
-| Smallest click target | 18 high and as wide as its row or column |
-| Gap between panes | 6 |
+| Title, menu, toolbar | 28, 24, 28 |
+| Document tab | 22 and a 2 line under the row |
+| Options bar, pane tools | 28 |
+| Pane title, pane tabs, search, status bar | 24 |
+| Section bar, menu row, table head | 24 |
+| Row of a list, tree or table | 20, indent 16 a level |
+| Form row | 22, with a 20 high field |
+| Field, combo, button | 20 |
+| Dialog button | 24 high, 80 wide or more |
+| Tool button | 24 square, 16 icon |
+| Tool strip | 32 wide |
+| Tick box | 14, and the whole row takes the click |
+| Key plate, tooltip | 14 high text on 11; 8 inside |
+| Tag form | label 208 less 8 for each rail, value 440 |
+| Property pane | label 100, value to the edge, 8 for its mark |
+| Left pane, right pane | 240 (200 to 480), 304 (240 to 560) |
+| Gap between panes | 4 |
+| Inside a field, a word, a pane, a dialog | 4, 8, 8, 16 |
+| Smallest click target | 20 high and as wide as its row or column |
+
+## Type
+
+| Style | Size, line | For |
+|---|---|---|
+| Text | 12, 16 | Everything |
+| Strong | 12, 16 semibold | Section names, the open level |
+| Small | 11, 14 | Second lines, key plates, axis numbers |
+| Heading | 16, 20 semibold | A page's own name, once |
+| Title | 28, 36 light | Start only |
+| Code | 12, 18 JetBrains Mono | Scripts, bytes, console |
+
+Text is Selawik. Its "…" has one dot, so U+2026 comes from Inter.
+
+## Colour
+
+| Role | Colour | Says |
+|---|---|---|
+| Window, pane, document, popup | `2d2d30` `252526` `1e1e1e` `1b1b1c` | Depth, darkest is the work |
+| Field, its line, a line | `333337` `434346` `3f3f46` | You can type here |
+| Text, label, quiet, off | `f1f1f1` `d0d0d0` `a0a0a0` `7a7a7a` | How much it matters |
+| Accent | `007acc` | One thing at a time: the tool in hand, the front tab, the pane with the keyboard, the main button |
+| Selected, selected elsewhere | `2a76c9` `3f3f46` | What a key acts on |
+| Focus, link | `55aaff` | Where the keyboard is; a click goes somewhere |
+| Value | `1f4a6b` | How far along its range a number is |
+| Changed | `4ea6ea` | Differs from the disc, in every level |
+| Gold | `e8c15a` | This level alone; a warning; a key on a timeline |
+| Good, bad | `7cc36e` `e8685c` | A check's answer |
+| Playing, nothing open | `c45000` `68217a` | The status bar only |
+| Rails | `3f7fb5` `5c9a50` `b98a3a` `8a6fc0` | Which section or list a field is in; two that touch never match |
+
+A switch that is on has a dark face and a `55aaff` edge, not a blue face.
+Colour never says a thing alone: there is an icon, a word or a mark with it.
+
+A gradient is allowed on the title, menu, toolbar, pane titles, section bars,
+buttons and the status bar, and never spans more than six steps of grey.
+Glass is for what lies over a picture: its facts line, a brush's label, a
+tooltip. Nothing else blurs, glows or has round corners.
+
+## Motion
+
+| Thing | Time |
+|---|---|
+| Hover on, off | 0, 80 ms |
+| Tooltip | after 400 ms, 80 ms in |
+| Menu, popup | 80 ms |
+| Section folds | 100 ms |
+| Pane docks | 120 ms |
+| Camera to a thing | 250 ms |
+| Progress shows | after 300 ms |
+| Notice | 4 s, stays under the pointer |
+
+With **Reduce motion** on, all of them are 0 except the waits.
 
 ## Pointer
 
@@ -101,7 +167,8 @@ and, for several things, a count.
 ### Hold ⌥ for shortcuts
 
 Holding **⌥** alone for 300 ms puts a small label on every control in view that
-has a shortcut. Letting go, or pressing anything else, hides them. The labels
+has a shortcut. A toolbar's plate is under its icon, a tool strip's and a
+pane title's beside it, and none covers an icon. Letting go, or pressing anything else, hides them. The labels
 come from the shortcut table, so they are right after a key is changed.
 
 ## Tooltips
@@ -148,13 +215,14 @@ short shows its whole name.
 
 ## Tag forms
 
-- One value column. Every field starts and ends at the same place, 400 wide:
+- One value column. Every field starts and ends at the same place, 440 wide:
   numbers, choices, references, flags and colours. Several numbers in one
   field share its width equally.
 - A number's unit sits at the right inside its box: °, ° a second, world
   units, seconds. A field with a known range fills as it rises.
-- A coloured rail down the left shows how deep a field is: the tag, its part,
-  the list, the entry. The path at the top says the same in words (Warthog,
+- A coloured rail down the left holds a section or a list together. A list
+  inside a list has its own rail inside the first, 8 further in, and takes 8
+  off the label, so the values stay in line. The path at the top says the same in words (Warthog,
   Vehicle, Seats, warthog_d), stays while the form scrolls, and each step is
   a click back.
 - Flags are a bordered list, as Guerilla draws them, with the whole row to
@@ -175,7 +243,7 @@ A tag block shows its entries as a list, then the picked entry's fields.
   every picked row, on one entry or many, and between tags of one kind.
 - A row shows the entry's number, its name and the two facts that tell it
   from its neighbours.
-- The first six entries show. A longer list ends in **Show all 312**, a
+- The first few entries show, six at most. A longer list ends in **Show all 23**, a
   search and a box that jumps to a number. Shown in full it scrolls in its own
   frame, twenty rows high, with only the rows in sight drawn. Its height drags
   and is remembered for that list.

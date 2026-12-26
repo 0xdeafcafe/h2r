@@ -59,7 +59,7 @@ impl App {
     ) -> Result<Transfer, AnimError> {
         self.ensure_anim(to)?;
         let destination = self.anim.loaded.as_ref().expect("graph loaded");
-        let to_key = destination.key.clone();
+        let to_key = destination.key.clone().place();
         let target = destination.skeleton();
 
         let (source, kind, source_graph, notes) = match input {

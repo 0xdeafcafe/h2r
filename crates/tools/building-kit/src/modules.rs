@@ -16,7 +16,7 @@ use crate::cut::{Cut, Sets, Settings, Soup};
 use crate::geom::{self, QUARTERS, Transform, Vec2, Vec3, add, cross, length, scale, sub};
 use crate::group::{self, Away, Group, Grouping, Solid};
 use crate::pieces::{self, Light, PieceFace, PieceId};
-use crate::profile::Doorways;
+use crate::profile::{Door, Doorways};
 use crate::role::Role;
 use crate::structure::{Corner, Material, MaterialKind, Part, Structure};
 use crate::style::Style;
@@ -124,6 +124,16 @@ impl Join {
     }
 }
 
+/// The way through a doorway.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Passage {
+    /// The middle of the sill, in the module's space.
+    pub sill: Vec3,
+    /// The way through, level and one long, either way; zero for a hatch.
+    pub through: Vec3,
+    pub size: Door,
+}
+
 /// What a building is made of. Its space is as a [`Piece`](crate::Piece)'s:
 /// +z up, the origin under the middle of its bounds, its front square to an
 /// axis.
@@ -142,6 +152,8 @@ pub struct Module {
     pub bounds: [Vec3; 2],
     pub area: f32,
     pub joins: Vec<Join>,
+    /// The way through, for a doorway.
+    pub door: Option<Passage>,
     pub light: Light,
     /// Faces of glowing strips, by their place in `faces`, with the material
     /// they are built in: the unlit one they touch most.
@@ -348,6 +360,9 @@ pub(crate) fn read(
             n += 1;
             module.id = ModuleId(format!("{name}-{n}"));
         }
+        if g.door {
+            module.door = passage(soup, doorways, g, &module.placed);
+        }
         out.push(module);
         with.push(sides);
     }
@@ -475,6 +490,7 @@ fn module(
         bounds: [sub(turned[0], base), sub(turned[1], base)],
         area: used.iter().map(|u| u.1).sum(),
         joins,
+        door: None,
         light,
         unlit,
         placed,
@@ -482,6 +498,26 @@ fn module(
         kind: 0,
     };
     (module, with)
+}
+
+/// The doorway most of a module's faces go round.
+fn passage(soup: &Soup, doorways: &Doorways, g: &Group, placed: &Transform) -> Option<Passage> {
+    let mut found: BTreeMap<usize, f32> = BTreeMap::new();
+    for e in g.tris.iter().flat_map(|&t| soup.tris[t as usize].edges) {
+        let edge = &soup.edges[e as usize];
+        if let Some(door) = doorways.of(edge.ends.map(|v| soup.positions[v as usize])) {
+            *found.entry(door).or_insert(0.0) += edge.length;
+        }
+    }
+    let (door, _) = found
+        .into_iter()
+        .reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+    let (sill, through, size) = doorways.measure(door);
+    Some(Passage {
+        sill: geom::unturn(placed.turn, sub(sill, placed.offset)),
+        through: geom::unturn(placed.turn, through),
+        size,
+    })
 }
 
 /// What of a module glows, and per triangle of a strip the material to build

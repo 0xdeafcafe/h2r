@@ -202,7 +202,8 @@ and each named source hash. The later geometry and paint slices use
   `content::MapId` gains a `forge` list in its canonical form (manifest
   format 2). Format 2 hashes the base map's SHA-256 and the Forge
   document's identity. Its canonical JSON is
-  `{"base":"<base hash>","forge":["<document hash>"],"format":2}`, with
+  `{"base":"<base hash>","build":2,"forge":["<document hash>"],"format":2}`,
+  where `build` is the materialiser's (`content::FORGE_BUILD`), with
   a `game` member for a document whose objects have game types
   ([maps.md](../../formats/content/maps.md), "Identity: `MapId`").
   Build and load compare `expect.map_id`, when present, with that

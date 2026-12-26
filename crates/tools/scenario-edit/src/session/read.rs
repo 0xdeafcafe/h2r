@@ -162,6 +162,7 @@ pub fn read_map_offering(
     let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
     let world_failed = lit.failed;
     let world = geometry::opaque_triangles(&lit.parts);
+    let water = crate::water::read(&mut map, &lit).map_err(|e| e.to_string());
     stage(ReadStage::Collision)?;
     let collision = crate::collision_view::LevelCollision::read(
         &mut map,
@@ -246,6 +247,7 @@ pub fn read_map_offering(
         saved: Changes::default(),
         world,
         world_failed,
+        water,
         collision,
         objects,
         pathfinding,

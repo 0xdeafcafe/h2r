@@ -26,6 +26,7 @@
 //! - [`object_collision`]: each placed object's `coll` BSPs and `phmo`
 //!   shapes, posed by their nodes, as wire shapes.
 //! - [`nav_view`]: the structure BSPs' pathfinding data.
+//! - [`water`]: the open water and the pools a level comes with.
 //!
 //! Entries are removed in place (swap with the last, lower the count) and
 //! added in place up to the source size; a block that grows past it is
@@ -49,6 +50,7 @@ pub mod scenario;
 pub mod scene;
 pub mod spawn_zones;
 pub mod volumes;
+pub mod water;
 
 pub use edit::{Command, History, SetField};
 pub use layout::{BlockKind, FieldType, Role};

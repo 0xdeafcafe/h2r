@@ -75,6 +75,7 @@ pub fn blank() -> Cinematic {
     line.cast.push(Actor {
         name: "chief".into(),
         object: "chief_object".into(),
+        tag: None,
         position: [1.0, 2.0, 0.0],
         yaw: 0.25,
     });

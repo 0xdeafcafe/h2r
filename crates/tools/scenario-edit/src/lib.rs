@@ -51,7 +51,11 @@ mod data_tests;
 #[cfg(test)]
 mod encounter_tests;
 #[cfg(test)]
+mod flag_rules_tests;
+#[cfg(test)]
 mod ground_tests;
+#[cfg(test)]
+mod tag_trees_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, feature = "native-preview"))]
@@ -63,7 +67,7 @@ mod volume_tests;
 // crate's paths.
 pub use scenario_core::{
     collision_view, edit, encounters, geometry, layers, layout, nav_view, object_collision, save,
-    scenario, scene, spawn_zones, volumes,
+    scenario, scene, spawn_zones, volumes, water,
 };
 pub use scenario_core::{
     BlockKind, BspPatch, Changes, Command, Error, FieldType, FlagLabel, GeometryChanges,

@@ -1008,6 +1008,7 @@ pub(crate) mod tests {
             file: "materialised.map".into(),
             sha256: Sha256::of(BUILT),
             game: None,
+            build: content::FORGE_BUILD,
         }];
         assert_eq!(MapId::of(&m), v.map_id, "the id a session names");
         let dir = maps.join("forge-built");

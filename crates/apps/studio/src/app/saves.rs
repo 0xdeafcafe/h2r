@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
 
+use content::disc_mark::Way;
 use scenario_edit::{SaveJob, Saved};
 
 use super::side_reads::SHOWS;
@@ -139,7 +140,7 @@ impl App {
             return;
         }
         self.push_bitmap_changes();
-        if let Some(why) = self.save_refusal(path) {
+        if let Some(why) = self.save_refusal(path).or_else(|| self.open_map_stays(Way::Export)) {
             return self.error(why);
         }
         let job = self.session.file_save(path);

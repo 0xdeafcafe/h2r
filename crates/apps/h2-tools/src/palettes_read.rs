@@ -10,12 +10,11 @@ use anyhow::{Context as _, Result};
 use editor_core::MapSource;
 use level_palettes::loose::Stands;
 use level_palettes::{Evidence, Kind, Loose, Need, Team, loose};
+use level_read::building::{self, Placements};
 use map::{FourCC, Map, TagId};
 use structure_pack::recipe::LevelRow;
 use tags::object::{Context, Metadata, ResolvedModel};
 use tags::wire::TagReference;
-
-use super::building_read::{self, Placements};
 
 /// `scen +0xbe`: bit 0, the scenery is simulated.
 const SCENERY_FLAGS: u32 = 0xbe;
@@ -63,7 +62,7 @@ pub(super) fn tags(source: &MapSource, name: &str) -> Result<Tags> {
 /// The loose rocks and plants of a level's own geometry, and how many
 /// sections of it did not decode.
 pub(super) fn level(source: &MapSource, row: &LevelRow) -> Result<(Vec<Loose>, usize)> {
-    let read = building_read::level(source, &row.name, Placements::First)?;
+    let read = building::level(source, &row.name, Placements::First)?;
     let words = row.words();
     let mut out = Vec::new();
     for (structure, objects) in read.structures.iter().zip(&read.objects) {

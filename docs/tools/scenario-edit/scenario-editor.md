@@ -113,8 +113,10 @@ target point `+0x4c`, width `+0x58`, height scale `+0x5c`, field of view
 
 **Decals** (`0x10`): palette index `+0x0`, yaw `+0x2` and pitch `+0x3`,
 position `+0x4` (V, C). Yaw and pitch are signed bytes, 127 for half a
-turn (C). The editor shows them as raw bytes and does not work them out
-from the surface.
+turn (C). The Properties panel shows and edits them in degrees
+(`app::props::half_turn_degrees`), in the byte's steps of about 1.4. The
+level document, the package and `scenario.get` and `scenario.set` have the
+byte. The editor does not work them out from the surface.
 
 **Player starting locations** (`0x34`): position `+0x00` (E `0x0023cec7`),
 facing `+0x0c` f32 (E `0x0023cee1`), team `+0x10` i16 (V, C), player type
@@ -132,7 +134,34 @@ kept and not typed.
 facing `+0x0c` (E `0x0019cf65`), type `+0x10` u16, team `+0x12` u16
 (V, C) and identifier `+0x14` i16 (V: the teleporter channel; on every
 retail map with teleporters a source pairs with the destinations of its
-identifier, while the team is 8 or mixed).
+identifier, while the team is 8 or mixed). Flags `+0x16` u16 say which
+flag or bomb setting of the game type uses the entry
+(`map::scenario_layout::flag_rules`):
+
+| Bit | Definition's name | Used when the setting is |
+|---|---|---|
+| 0 (1) | `multi_flag_bomb` | one for each team |
+| 1 (2) | `single_flag_bomb` | a single one |
+| 2 (4) | `neutral_flag_bomb` | a neutral one |
+
+`0x00243b10` tests them for types 0 to 3 alone (flag and bomb spawns and
+goals) and skips an entry that lacks the bit (E). They are not game types:
+the type field says which game uses the entry. All 926 flags of the retail
+multiplayer maps hold the same values (V):
+
+| Type | Team | Flags |
+|---|---|---|
+| 0, 2: flag spawn, bomb spawn | 0 to 3 | 3 |
+| 0, 2 | 8 (neutral) | 4 |
+| 1, 3: flag goal, bomb goal | any | 7 |
+| 4 and up | any | 0 |
+
+A new flag gets the flags of its type and team, and a step that changes
+either changes the flags with it, unless they were chosen by hand
+(`Scenario::with_flag_rules`). Opening a map changes no flag.
+`Scenario::left_out_flags` lists those of types 0 to 3 with no bit their
+kind needs, and `Session::fix_left_out_flags` puts them in play in one
+undo step.
 
 **Netgame equipment** (`0x90`), all read in the spawner `0x0015aad0` and
 its tick `0x0015ae70`:
@@ -268,7 +297,10 @@ in `edit.rs`) follow the placement rules of §6:
   `new_entry(block, like, position)` makes one (a copy of `like`, or
   zeroed with the palette's first entry and name index -1) with its
   position set. A fresh object placement has its header (section 2) with
-  an ID of its own, and a fresh device is in no device group.
+  an ID of its own, and a fresh device is in no device group. A fresh
+  netgame flag has the flags of its kind. Fresh netgame and starting
+  equipment is in every game type (slot 12) with null collection
+  references: the zeros would mean King of the Hill alone and tag 0.
 - `Scenario::palette_slot(tag)` says which palette entry places a tag, or
   which entry placing it adds (`Op::PaletteAdd`, section 6, "Palettes").
 - `Op::ObjectName` and `Op::VolumeName` give a placement or a trigger
@@ -388,6 +420,17 @@ The BSP walk repeats `cli::live_geometry::bsp_triangles` in a few lines
 (the CLI crate is a binary with many dependencies). Object models come
 from `tags::object` (editor.md, "What the viewport shows").
 
+### The level's own water
+
+`Session::water` is the water the open map came with
+(`scenario_core::water`), read with its structure. Water the editor lays
+([water.md](../../apps/studio/water.md)) is not in it.
+
+| Water | In the map | Read as |
+|---|---|---|
+| Open water | A BSP's first water definition (`sbsp +0x214`): its height `+0x84`. The game draws it round the camera at that height, and not at all with the angle `+0x7c` zero or no shader ([display.md](../../engine/render-bridge/display.md), "The water end") | That height over the whole floor the BSP covers |
+| Pools, lakes | Drawn parts whose shader's template is in a `water` folder | Their triangles, but for those steeper than 45 degrees: a waterfall is no surface |
+
 ### Tool options
 
 Open **Options** on the World toolbar. One set, held by the
@@ -422,12 +465,13 @@ A nudge or a placement with an option that turns it is one undo step.
 
 ### In the edit target (the default)
 
-Every change to a base map is an edit line in the edit target, a local
+Every tag change to a base map is an edit line in the edit target, a local
 package under `<data>/packages/` (`app::edit_target`,
 [studio-redesign.md](../../apps/studio/studio-redesign.md), "Editing a disc asset"), where
 `<data>` is the runtime's data root (`h2studio --data`, default
 `~/Library/Application Support/h2recomp/data`, as `h2 play`). **Save**
-writes the package's files. With no package chosen it goes to Unsorted
+writes the package's files, the placements as a level document
+([level-document.md](level-document.md)). With no package chosen it goes to Unsorted
 (`scratch`); nothing asks, and there is no package form. A map package ([maps.md](../../formats/content/maps.md) §1,
 §8) that **Open package...** lists, and that
 `scenario_edit::package` writes, contains

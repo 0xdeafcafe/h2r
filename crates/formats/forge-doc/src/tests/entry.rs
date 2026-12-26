@@ -6,7 +6,7 @@ const FLAGS: BlockKind = BlockKind::NetgameFlags;
 const WEAPONS: BlockKind = BlockKind::Weapons;
 
 /// The print of netgame flag fields `(1, 2, 3)`, facing 0.5, type 11,
-/// team 8, identifier 3.
+/// team 8, identifier 3. Its flags are not in it.
 const FLAG_PRINT: &str = "1373ae4eb8ca684d";
 /// A print no test map gives: documents need no map to validate.
 const OTHER_PRINT: &str = "0123456789abcdef";
@@ -46,6 +46,7 @@ fn flag_fields() -> Vec<Value> {
         Value::Int(11),
         Value::Int(8),
         Value::Int(3),
+        Value::Int(0),
     ]
 }
 
@@ -167,6 +168,16 @@ fn print_golden_vectors() {
     assert_ne!(print(FLAGS, &moved).unwrap(), parse(FLAG_PRINT));
 }
 
+/// A document made on a map keeps its prints whatever the flags hold.
+#[test]
+fn a_print_of_a_flag_leaves_its_flags_out() {
+    let mut fields = flag_fields();
+    fields[5] = Value::Int(7);
+    assert_eq!(print(FLAGS, &fields).unwrap(), parse(FLAG_PRINT));
+    fields[5] = Value::Int(0x10000); // a u16
+    assert!(print(FLAGS, &fields).is_err());
+}
+
 #[test]
 fn a_print_covers_every_typed_field_with_its_type() {
     let mut short = flag_fields();
@@ -175,7 +186,7 @@ fn a_print_covers_every_typed_field_with_its_type() {
         print(FLAGS, &short)
             .unwrap_err()
             .to_string()
-            .contains("covers the layout's 5 fields")
+            .contains("covers the layout's 6 fields")
     );
     let mut wrong = flag_fields();
     wrong[2] = Value::Float(f(11.0));
