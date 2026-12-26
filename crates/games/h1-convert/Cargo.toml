@@ -46,7 +46,7 @@ level-geo = { path = "../../engine/level-geo" }
 # neutral writer (`sim_collision_bridge::wide_twin::Writer`, collision_wide.rs).
 sim-collision-bridge = { path = "../../engine/sim-collision-bridge" }
 # Writing placements into the base scenario. Without its egui panel.
-scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
+scenario-edit = { package = "scenario-core", path = "../../tools/scenario-core" }
 
 # NV2A pixel programs for rebuilt scopes and terrain.
 shaders = { path = "../../formats/shaders" }

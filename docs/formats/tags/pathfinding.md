@@ -21,7 +21,7 @@ Code:
 - `crates/formats/pathfind`: generator (`generate`), comparison metrics
   (`compare`), trimming (`trim`), merging (`merge`), and the `map::build`
   block tree (`build::element`).
-- `crates/tools/scenario-edit/src/nav_view.rs`: the editor's AI
+- `crates/tools/scenario-core/src/nav_view.rs`: the editor's AI
   pathfinding layer, sectors and links drawn over the level
   ([editor.md](../../apps/studio/editor.md), "Navigation").
 

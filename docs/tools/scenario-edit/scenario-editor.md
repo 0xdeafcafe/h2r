@@ -1,6 +1,6 @@
 # Scenario editor (`crates/tools/scenario-edit`)
 
-Status: Built. Code: `crates/tools/scenario-edit/src`. Tests: in-source unit tests.
+Status: Built. Code: `crates/tools/scenario-core/src` (the blocks, edits, geometry and saving), `crates/tools/scenario-edit/src` (the session, packages, recipes and viewport). Tests: in-source unit tests.
 Switch: none.
 
 A Sapien-style placement editor for Halo 2 cache files. It reads the

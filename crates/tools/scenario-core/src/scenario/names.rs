@@ -236,7 +236,7 @@ impl Scenario {
     /// already compiled still find it. A placement with no name takes the
     /// entry that has the text and names nothing, else a new one. Refused
     /// when another placement has the name.
-    pub(crate) fn name_object(
+    pub fn name_object(
         &mut self,
         kind: BlockKind,
         index: usize,
@@ -415,7 +415,7 @@ impl Scenario {
 
     /// Name trigger volume `index`, or take its name off (`None`).
     /// Returns its old bytes. Refused when another volume has the name.
-    pub(crate) fn name_volume(&mut self, index: usize, name: Option<&str>) -> Result<Vec<u8>> {
+    pub fn name_volume(&mut self, index: usize, name: Option<&str>) -> Result<Vec<u8>> {
         if let Some(why) = self.volume_refusal(VolumeKind::Trigger) {
             return Err(Error::Declined(why));
         }
@@ -608,7 +608,7 @@ impl Scenario {
     /// last read them: a volume, a squad or a device group among them is not
     /// removed, none is moved to another index, and no undo or redo does
     /// either.
-    pub(crate) fn set_script_uses(&mut self, uses: &[(NameKind, usize)]) {
+    pub fn set_script_uses(&mut self, uses: &[(NameKind, usize)]) {
         let of = |kind| {
             uses.iter()
                 .filter(move |(k, _)| *k == kind)

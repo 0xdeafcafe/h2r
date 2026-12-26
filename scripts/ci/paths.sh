@@ -9,10 +9,10 @@ while IFS= read -r -d '' path; do
             pages=true
             studio=true ;;
         crates/tools/starter-templates/*|content/new-map/*|content/incursion/*|\
-        .github/workflows/studio.yml|crates/apps/studio-director/*|crates/apps/incursion-live/*|crates/apps/studio-proto/*|crates/engine/native-render/*|\
+        .github/workflows/studio.yml|crates/apps/studio-director/*|crates/apps/incursion-live/*|crates/apps/studio-proto/*|crates/apps/level-view/*|crates/engine/native-render/*|\
         crates/extensions/game-render/*|crates/formats/tags-material/*|crates/runtime/background/*|\
         crates/runtime/timeline/*|crates/tools/hud-kit/*|crates/engine/hud-kit-core/*|\
-        crates/tools/scenario-edit/*|crates/tools/geometry-edit/*)
+        crates/tools/scenario-core/*|crates/tools/scenario-edit/*|crates/tools/geometry-edit/*)
             studio=true ;;
         crates/apps/studio/*)
             studio=true

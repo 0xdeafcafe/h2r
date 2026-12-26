@@ -1,7 +1,7 @@
 # Campaign encounters in the scenario editor
 
 Status: Built. Orders, squad groups and AI triggers are read and their own fields set, and an order's area sets edited; adding or removing orders, groups and triggers is not offered.
-Code: `crates/tools/scenario-edit/src/encounters.rs` (`EncounterState`, `Encounters`), `encounters/fields.rs` (`fields`), `encounters/audit.rs` (`audit`), `Session::edit_encounters` (`session.rs`), `Session::bind_firing_positions` and `audit_encounters` (`session/nav.rs`). Tests: `crates/tools/scenario-edit/src/encounters/tests.rs`, `encounters/audit/tests.rs`, `nav_view/reach.rs`.
+Code: `crates/tools/scenario-core/src/encounters.rs` (`EncounterState`, `Encounters`), `encounters/fields.rs` (`fields`), `encounters/audit.rs` (`audit`), `Session::edit_encounters` (`session.rs`), `Session::bind_firing_positions` and `audit_encounters` (`session/nav.rs`). Tests: `crates/tools/scenario-edit/src/encounter_tests.rs`, `crates/tools/scenario-core/src/encounters/audit/tests.rs`, `nav_view/reach.rs`.
 Switch: none (growth follows Edit > Allow growing full blocks, [scenario-editor.md](scenario-editor.md) §6).
 
 A campaign level's AI lives in the scenario: squad groups, squads with
