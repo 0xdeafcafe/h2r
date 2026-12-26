@@ -380,6 +380,8 @@ pub struct PoseStudio {
     pub said: Option<Result<String, String>>,
     /// Each character's pose document, by map and object.
     docs: HashMap<(Option<String>, TagId), u64>,
+    /// The drafts Save as animation made (`app::pose_clip`).
+    pub(super) clips: super::pose_clip::PoseClips,
     /// Read from the data root on first use.
     presets: Option<Result<Vec<Preset>, String>>,
     /// What a drag on the selected bone's handle does.

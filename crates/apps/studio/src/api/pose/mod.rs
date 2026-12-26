@@ -18,6 +18,7 @@ use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
 use crate::app::pose::{self, Angle};
 use crate::app::pose_stage::Quality;
 
+mod animation;
 mod background;
 mod controls;
 mod lights;
@@ -139,6 +140,7 @@ impl Provider for PoseApi {
             PRESETS,
             PRESET_SAVE,
             PRESET_APPLY,
+            animation::SAVE,
             MOUTH,
             LIPSYNC,
             RENDER,
@@ -157,6 +159,7 @@ impl Provider for PoseApi {
             m::POSE_PRESETS => presets(app),
             m::POSE_PRESET_SAVE => preset_save(app, &p),
             m::POSE_PRESET_APPLY => preset_apply(app, &p),
+            m::POSE_ANIMATION_SAVE => animation::save(app, &p),
             m::POSE_MOUTH => mouth(app, &p),
             m::POSE_LIPSYNC => lipsync(app, &p),
             m::POSE_RENDER => self.render(app, &p),

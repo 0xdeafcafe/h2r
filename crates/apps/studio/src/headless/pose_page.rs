@@ -12,7 +12,7 @@ use dear_imgui_rs::Key;
 
 use super::*;
 use crate::ToolKind;
-use crate::app::pose::{RightTab, Tool};
+use crate::app::pose::{LeftTab, RightTab, Tool};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 
@@ -264,6 +264,12 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     h.ctx.io_mut().add_key_event(Key::ModShift, false);
     shot(h, app, "pose-key-map");
     h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+
+    // The Poses tab: the saved poses over the Save as animation card.
+    app.pose.panels.left = LeftTab::Poses;
+    shot(h, app, "pose-poses-tab");
+    left_column_fits(h, "pose-poses-tab");
+    app.pose.panels.left = LeftTab::Bones;
 
     // The renderer's chip, its tooltip shown.
     h.mouse([r[0] + 40.0, r[3] - 20.0], false);

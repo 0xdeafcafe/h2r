@@ -12,6 +12,7 @@ pub(crate) mod halo2_disc;
 pub mod anim;
 pub mod pose;
 pub mod pose_catalog;
+pub mod pose_clip;
 pub mod pose_ik;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;

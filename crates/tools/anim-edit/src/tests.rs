@@ -42,6 +42,46 @@ fn a_drag_is_one_undo_step_and_different_edits_have_separate_steps() {
 }
 
 #[test]
+fn hold_keeps_one_frame_of_every_keyed_channel_for_the_whole_clip() {
+    let mut clip = doc();
+    clip.set_key(0, Kind::Translation, 0, [1.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    clip.set_key(0, Kind::Translation, 10, [3.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    let held = clip.hold(5.0, "held".into(), 30).unwrap();
+    assert_eq!((held.name(), held.frames()), ("held", 30));
+    assert!(!held.can_undo());
+    for frame in [0.0, 12.0, 29.0] {
+        let node = &held.sample(frame).nodes[0];
+        assert_eq!(node.translation, [2.0, 0.0, 0.0]);
+        assert!(!node.has_rotation, "an unkeyed channel stays unkeyed");
+    }
+    // Every channel is constant, so a base clip holds it once.
+    let baked = encode(&held, ClipKind::Base).unwrap();
+    assert_eq!(baked.animated_size, 0);
+    assert!(clip.hold(0.0, " ".into(), 30).is_err());
+    assert!(clip.hold(0.0, "held".into(), 0).is_err());
+}
+
+#[test]
+fn a_copied_clip_drops_its_history_and_moves_its_revision_on() {
+    let mut held = doc();
+    held.set_key(0, Kind::Scale, 0, [2.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    let mut clip = doc();
+    clip.set_key(0, Kind::Scale, 4, [5.0, 0.0, 0.0, 0.0], None)
+        .unwrap();
+    let before = clip.revision();
+    clip.become_copy_of(&held).unwrap();
+    assert!(clip.revision() > before);
+    assert!(!clip.can_undo() && !clip.can_redo());
+    assert_eq!(clip.sample(9.0).nodes[0].scale, 2.0);
+    let other = AnimDoc::new("other".into(), 1, Vec::new()).unwrap();
+    assert!(clip.become_copy_of(&other).is_err());
+    assert_eq!(clip.sample(9.0).nodes[0].scale, 2.0, "refused, it keeps its keys");
+}
+
+#[test]
 fn a_named_step_keeps_its_name_through_undo_and_redo() {
     let mut clip = doc();
     let before = clip.step_serial();

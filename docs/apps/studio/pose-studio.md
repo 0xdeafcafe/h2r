@@ -1,13 +1,13 @@
 # The Pose page: pose a character and its face
 
-Status: Partly built. No brow sliders, no thumbnails in the picker and no
-save of a pose as an animation; the game's renderer lights the character
-with a lighting record made from the page's light rig, or, standing in
-a level, from the light of the level's floor under it; the Lighting card
+Status: Partly built. No brow sliders and no thumbnails in the picker; the
+game's renderer lights the character with a lighting record made from the
+page's light rig, or, standing in a level, from the light of the level's floor under it; the Lighting card
 has no Level preset (the Level background's **Lit by the level** switch
 stands in), and a level draws its worlds and sky, not its objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
+`crates/apps/studio/src/app/pose_clip.rs` (Save as animation),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
 `crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
 `crates/apps/studio/src/app/stage_light.rs` (the light rig and its presets),
@@ -75,7 +75,7 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 | Region | Width | Holds |
 |---|---|---|
 | Head | | the [page head](design-standards.md#page-head): **Pose**, the character and the map it came from as the subtitle, and no commands (**Change…** is the Character card's, **Reset pose** and **Mirror pose** the Whole pose card's); a failure or a result (a save, a reset) is the stat line under it. Picking a character says nothing there: the head and the card name it |
-| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay or a jaw bone only) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it) |
+| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay or a jaw bone only) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it; a foldable **Save as animation** card, [below](#save-as-animation)) |
 | Stage | the rest, at least 420 | the posed character on the well, its bones, the tool's handle; pinned in its corners: the tool, axes and bones (top left), the views (top right; one **View** menu under 600), the renderer's chip (bottom left), the key map (bottom right) |
 | Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, and **Drag** with the hand or foot's name, the Move tool on it; a **Whole pose** card: **Reset pose**, **Mirror pose**; with nothing selected, those of **Head**, **Left hand** and **Right hand** the skeleton has; while the Look tool is picked, a **Look at** card first: the bones it turns) and **Look** (a **Background** card, [Background](#background); a **Lighting** card, [Lighting](#lighting)). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
 | Under 760 | | the left column is a rail too; its icons open each tab as a 300 wide drawer over the stage, and the stage's left corner bars stand right of it |
@@ -145,6 +145,35 @@ A preset is a named set of bone values, keyed by bone name, saved in
 the posed bones only and is refused with none posed. Applying puts every
 bone back to rest, then sets each preset bone the skeleton has (any case),
 one undo step; the bones it lacks are named.
+
+## Save as animation
+
+The Poses tab's **Save as animation** card writes the pose into a package
+as a new animation of the character's graph (`App::pose_save_animation`,
+`ui::pose::clip`): a base clip that holds the posed bones for its length.
+The bones at rest have no keys, so in the game they stand at the model's
+own rest.
+
+| Field | Value |
+|---|---|
+| **Name** | the clip's name in the graph |
+| **Action** | what the game and scripts play it by; left empty, the name in lower case, its words joined by `_` (`pose_clip::action_for`) |
+| **Length** | 30 frames (a second) until set, 1 to 18,000 |
+| **Plays in** | the graph's mode, weapon class and weapon type; `any` each until set |
+| **Save animation** | the edit target's package, else Unsorted, named under the button; the stat line says what was saved |
+
+```text
+ pose document ── AnimDoc::hold(frame 0, N frames) ─► a draft of the graph ── App::anim_save ─► package
+   (its undo untouched)                                (the Animation window opens it)        animations/<name>-<id>.anim.yaml
+```
+
+- The same name again writes the pose into the same draft and the same
+  package item. Once the draft is edited anywhere else that is refused, so
+  the page never writes over keys made in the Animation window.
+- A name another draft or one of the graph's own animations has is
+  refused.
+- The mouth is not in the clip, as it is an overlay the game plays with
+  the sound; the stat line says so when it is open.
 
 ## Face
 
@@ -499,6 +528,7 @@ from it ([Background](#background)).
 `pose.open`, `pose.characters`, `pose.get`, `pose.set`, `pose.ik`,
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
+`pose.animation.save`,
 `pose.mouth`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
 `pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
@@ -515,8 +545,8 @@ call the functions the page's controls call and share its state.
 - Brows have no slider: brow bones are posed with the dials.
 - Undo and redo are the graph document's (Cmd+Z, Edit > Undo) and
   `pose.undo`; the head has no buttons for them.
-- A pose is kept while Studio runs, per map and object; it is not saved as
-  an animation.
+- A pose is kept while Studio runs, per map and object; a preset or an
+  animation keeps it longer.
 - The list covers the source's maps (disc or maps folder); levels of the
   tag store (`h2 import` levels) are not listed.
 - Showing another map's character changes what the Tags tool shows; the

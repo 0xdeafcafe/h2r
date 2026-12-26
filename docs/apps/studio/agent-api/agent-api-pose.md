@@ -32,6 +32,7 @@ case) or index.
 | `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |
 | `pose.preset.save` | `{name}` | `{name, bones, path}` |
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
+| `pose.animation.save` | `{name, action?, mode?, class?, weapon_type?, frames?, package?}` | `{doc, package, tag, map, source, item, action, frames, bones, mouth_left_out}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
@@ -86,6 +87,15 @@ case) or index.
   the posed bones (`REFUSED` with none); applying starts from rest and
   sets each preset bone by name, one step; `missing` names those the
   skeleton lacks. An unknown preset is `REFUSED`.
+- `pose.animation.save` writes the pose into `package` (else the edit
+  target, else Unsorted) as a base clip held for `frames` frames (30), as
+  the Poses tab's card does
+  ([pose-studio.md](../pose-studio.md#save-as-animation)). `action`
+  defaults to the name in lower case, its words joined by `_`; `mode`,
+  `class` and `weapon_type` to `any`. The same `name` updates the same
+  item. Nothing posed, a name another draft or an animation of the graph
+  has, and a clip edited since the page saved it are `REFUSED`. `doc` is
+  the draft, as `anim.*` numbers it; the save is no undo step of the pose.
 - `pose.mouth`: `weight` is 0 (closed) to 1 (open); outside that is
   `INVALID_PARAMS`. `pose.lipsync` takes the weight from `sound`'s
   lip-sync curve at `at_ms` (`sound.face`'s weight); a tag that is no

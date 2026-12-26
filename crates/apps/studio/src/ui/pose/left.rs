@@ -95,14 +95,19 @@ fn has_face(c: &pose::Character, st: &PoseUi) -> bool {
     c.group == "bipd" && matches!(drive, Some(Drive::Talk | Drive::Overlay | Drive::Jaw(_)))
 }
 
-/// The Poses tab: the saved poses, a card with the name to save under.
+/// The Poses tab: the saved poses, a card with the name to save under,
+/// and under it the card that saves the pose as an animation.
 pub(super) fn poses(ui: &Ui, app: &mut App, st: &mut PoseUi) {
     let saved = app.pose_presets().map_or(0, <[_]>::len);
     let mut head = controls::CardHead::new("Saved poses");
     if saved > 0 {
         head = head.count(saved);
     }
-    controls::card_filling(ui, "##pose-presets-card", head, || presets(ui, app, st));
+    controls::card_filling_above(ui, "##pose-presets-card", head, st.clip_h, || presets(ui, app, st));
+    let mut open = st.clip_open;
+    controls::card(ui, "##pose-clip-card", controls::CardHead::new("Save as animation").fold(&mut open), || clip_form(ui, app, &mut st.clip));
+    st.clip_h = ui.item_rect_size()[1] + controls::card::card_gap();
+    st.clip_open = open;
 }
 
 /// A name and **Save**, then a row per pose that applies it.

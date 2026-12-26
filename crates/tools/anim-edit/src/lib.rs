@@ -156,6 +156,43 @@ impl AnimDoc {
         Ok(doc)
     }
 
+    /// A new document `name` that holds this one's `frame` for `frames`
+    /// frames: each keyed channel one key at frame 0, an unkeyed one left
+    /// unkeyed. It has no undo history.
+    pub fn hold(&self, frame: f32, name: String, frames: usize) -> Result<Self, String> {
+        let mut doc = Self::new(name, frames, self.nodes.clone())?;
+        for (node, kind, keys) in self.channels() {
+            let Some(value) = value_at(kind, keys, frame) else {
+                continue;
+            };
+            let key = Key {
+                frame: 0,
+                value: clean_value(kind, value)?,
+                interp: Interp::default(),
+                tangent: [0.0; 4],
+            };
+            doc.tracks.insert((node, kind), Arc::new(vec![key]));
+        }
+        Ok(doc)
+    }
+
+    /// Take `other`'s length and keys, dropping the undo history: its
+    /// steps were made on the keys replaced. The name, the host's step
+    /// counter and the skeleton stay, and the revision moves on, so what
+    /// was cached of the old keys is not taken for the new. Refused when
+    /// the skeletons differ.
+    pub fn become_copy_of(&mut self, other: &Self) -> Result<(), String> {
+        if self.nodes != other.nodes {
+            return Err("the two animations have different skeletons".to_owned());
+        }
+        self.frames = other.frames;
+        self.tracks = other.tracks.clone();
+        self.undo.clear();
+        self.redo.clear();
+        self.revision += 1;
+        Ok(())
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }

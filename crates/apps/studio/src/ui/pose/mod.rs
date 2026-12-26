@@ -37,6 +37,7 @@ use crate::viewport::Gpu;
 
 mod background;
 mod bone;
+mod clip;
 mod head;
 pub(crate) mod keys;
 mod left;
@@ -45,6 +46,7 @@ mod picker;
 mod stage;
 
 use bone::*;
+use clip::*;
 use head::*;
 use left::*;
 use background::*;
@@ -178,6 +180,11 @@ pub struct PoseUi {
     /// The Face card's height and the gap above it, as last drawn: the
     /// Skeleton card takes the rest of the column.
     face_h: f32,
+    /// The Save as animation card: its fields, whether it is open, and its
+    /// height as last drawn (the Saved poses card takes the rest).
+    clip: ClipForm,
+    clip_open: bool,
+    clip_h: f32,
     /// How much of the stage's left the drawer covers this frame: the
     /// stage's left corner bars stand right of it.
     covered: f32,
@@ -237,6 +244,9 @@ impl Default for PoseUi {
             chose: false,
             revealed: None,
             face_h: 190.0,
+            clip: ClipForm::default(),
+            clip_open: true,
+            clip_h: 220.0,
             covered: 0.0,
             game: Default::default(),
             game_target: None,
