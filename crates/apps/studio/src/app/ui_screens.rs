@@ -25,6 +25,7 @@ pub mod gallery;
 pub use browse::{Browse, Root};
 pub use gallery::Gallery;
 pub mod edit;
+pub mod ingame;
 pub mod menu;
 pub mod scene;
 mod scene_stage;
@@ -34,8 +35,9 @@ mod scene_stage;
 pub enum Pick {
     /// One of our screens ([`screens::NAMES`]) in a named state.
     Native { screen: String, state: String },
-    /// A retail screen of `mainmenu.map`, by tag name, as the disc has it,
-    /// in its plain sample state or the sample variant `sample` names
+    /// A retail screen of `mainmenu.map` or of the in-game map
+    /// ([`ingame`]), by tag name, as the disc has it, in its plain sample
+    /// state or the sample variant `sample` names
     /// (`boot::ui_kit::preview::retail_sample::for_screen_variant`).
     Retail { tag: String, sample: Option<String> },
 }
@@ -138,6 +140,8 @@ pub struct UiScreens {
     menu: Option<menu::Extras>,
     /// The 3D parts of a retail screen's picture.
     pub scene: scene::SceneView,
+    /// The map of the screens a level shows over the game.
+    ingame: ingame::InGame,
 }
 
 impl Default for UiScreens {
@@ -163,6 +167,7 @@ impl Default for UiScreens {
             made: Vec::new(),
             menu: None,
             scene: scene::SceneView::default(),
+            ingame: ingame::InGame::default(),
         }
     }
 }
@@ -209,13 +214,20 @@ impl UiScreens {
         self.package_art = None;
         self.menu = None;
         self.scene.new_disc();
+        self.ingame.new_disc();
         self.gallery.new_disc();
         self.redraw();
     }
 
-    /// The retail screens of the disc's `mainmenu.map` (empty without one).
+    /// The retail screens of the disc's `mainmenu.map` and the ones only
+    /// the in-game map has, sorted (empty without a disc).
     pub fn retail(&mut self) -> Vec<String> {
-        self.disc().map(Disc::retail_screens).unwrap_or_default()
+        let mut all = self.disc().map(Disc::retail_screens).unwrap_or_default();
+        if !all.is_empty() {
+            all.extend(self.ingame_screens());
+            all.sort();
+        }
+        all
     }
 
     /// Whether the pictures come from the disc.
@@ -329,7 +341,7 @@ impl UiScreens {
         let boot::ui_kit::view::Kind::Art { art, .. } = &w.kind else {
             return None;
         };
-        let (name, image) = self.disc()?.art_bitmap(art)?;
+        let (name, image) = self.shown_disc()?.art_bitmap(art)?;
         Some((name, usize::try_from(image).ok()?))
     }
 
@@ -346,7 +358,7 @@ impl UiScreens {
         let Ok(index) = i16::try_from(image) else {
             return false;
         };
-        let Some(disc) = self.disc() else {
+        let Some(disc) = self.shown_disc() else {
             return false;
         };
         let img = rgba.map(|(width, height, rgba)| preview::Image {
@@ -451,7 +463,7 @@ impl UiScreens {
         let rev = self.rev;
         let edits = self.edit.retail_edits(tag);
         let scene = self.scene_pictures();
-        let d = self.disc().context("retail screens need the disc")?;
+        let d = self.disc_of(tag).context("retail screens need the disc")?;
         let r = edit::retail_pick(tag, sample);
         let canvas = match &scene {
             Some(scene) => d.render_retail_scene(&r, &edits, scene)?,

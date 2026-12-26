@@ -213,7 +213,11 @@ impl UiScreens {
             }
             self.gallery.drawn += 1;
             let id = self.gallery.drawn;
-            let thumb = match render_thumb(self.disc(), pick) {
+            let disc = match pick {
+                Pick::Retail { tag, .. } => self.disc_of(tag),
+                Pick::Native { .. } => self.disc(),
+            };
+            let thumb = match render_thumb(disc, pick) {
                 Ok((canvas, found, checked)) => Thumb {
                     id,
                     canvas: Some(canvas),

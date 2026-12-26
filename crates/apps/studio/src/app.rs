@@ -2803,6 +2803,7 @@ impl App {
             _ => None,
         };
         self.ui_screens.set_disc(disc.as_deref());
+        self.sync_ui_level();
     }
 
     /// Read the playlist tool's map list and variant choices for the

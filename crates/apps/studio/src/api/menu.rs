@@ -1,5 +1,6 @@
-//! `menu.read` and `menu.set`: the main menu's screens (the retail `wgit`
-//! screens of `mainmenu.map`) as a list of elements, edited by element
+//! `menu.read` and `menu.set`: the game's own screens (the retail `wgit`
+//! screens of `mainmenu.map`, and the in-game ones of the open level or
+//! `shared.map`) as a list of elements, edited by element
 //! (docs/apps/studio/main-menu.md). Both stand on the UI Screens tool: a
 //! read picks the screen there, and every edit is one of its
 //! [`EditAction`]s, so the window and the agent make the same undo steps
@@ -20,9 +21,9 @@ use crate::app::ui_screens::menu::{Element, MAIN_MENU_TAG};
 
 const READ: MethodDef = def(
     m::MENU_READ,
-    "A main menu screen (a retail wgit screen of the disc's mainmenu.map; default the screen shown, else the main menu) as elements: each widget's id, kind, text, rect, position and size (UI units: 640 by 480, centre origin, Y up), pixels, font, and the bitmap tag and image a picture draws; and what the picture leaves out: the pane's model scenes (scenario objects rendered into a viewport; drawn is rendered with menu.scene on, else outline), preloaded and shader bitmaps, and the game shell background. Picks the screen in the UI Screens tool. render writes the picture (ui.render). REFUSED without a disc image open",
+    "A main menu screen (a retail wgit screen of the disc's mainmenu.map, or an in-game one, such as mp_menu, of the open level, shared.map's with no level open; map says which; default the screen shown, else the main menu) as elements: each widget's id, kind, text, rect, position and size (UI units: 640 by 480, centre origin, Y up), pixels, font, and the bitmap tag and image a picture draws; and what the picture leaves out: the pane's model scenes (scenario objects rendered into a viewport; drawn is rendered with menu.scene on, else outline), preloaded and shader bitmaps, and the game shell background. Picks the screen in the UI Screens tool. render writes the picture (ui.render). REFUSED without a disc image open",
     r#"{"screen?":"string (a retail screen tag)","render?":"string (PNG path)"}"#,
-    r#"{"screen":"string","screens":"[string]","elements":"[{id,kind,text,rect,position,size,pixels,font,bitmap:{tag,image}|null,hidden}]","extras":"{tag,panes,pane_drawn,model_scenes,preload_bitmaps,shader_bitmaps,background}|null","selected":"string|null","dirty":"boolean","render?":"{path,width,height,findings}"}"#,
+    r#"{"screen":"string","map":"string","screens":"[string]","elements":"[{id,kind,text,rect,position,size,pixels,font,bitmap:{tag,image}|null,hidden}]","extras":"{tag,panes,pane_drawn,model_scenes,preload_bitmaps,shader_bitmaps,background}|null","selected":"string|null","dirty":"boolean","render?":"{path,width,height,findings}"}"#,
     r#"{"screen":"ui\\screens\\game_shell\\main_menu_screen\\main_menu"}"#,
 );
 
@@ -36,7 +37,7 @@ const SCENE: MethodDef = def(
 
 const SET: MethodDef = def(
     m::MENU_SET,
-    "Edit one element of a main menu screen (default the screen shown), each change one undo step of the UI Screens tool, in this order: position [left, top] (keeps the size), move [dx, dy], rect, string (a string ID by name; shows is the stand-in text the picture draws for it), text (our screens only: a retail text takes a string), image (the bitmap image a picture draws), hidden true (parks the block off screen). The edits are tag writes of the open mainmenu map, saved with it (ui.save). Answers the element as it is now, the checks' findings and, with render, the picture",
+    "Edit one element of a main menu screen (default the screen shown), each change one undo step of the UI Screens tool, in this order: position [left, top] (keeps the size), move [dx, dy], rect, string (a string ID by name; shows is the stand-in text the picture draws for it), text (our screens only: a retail text takes a string), image (the bitmap image a picture draws), hidden true (parks the block off screen). The edits are tag writes of the map the screen is in, which must be the open one, saved with it (ui.save): mainmenu, or the open level for an in-game screen. Answers the element as it is now, the checks' findings and, with render, the picture",
     r#"{"screen?":"string","id":"string","position?":"[left,top]","move?":"[dx,dy]","rect?":"[top,left,bottom,right]","string?":"string","shows?":"string","text?":"string","image?":"integer","hidden?":"boolean","render?":"string (PNG path)"}"#,
     r#"{"element":"{id,kind,text,rect,position,size,pixels,font,bitmap,hidden}|null","applied":"[string]","findings":"[{text,ids}]","dirty":"boolean","render?":"{path,width,height,findings}"}"#,
     r#"{"id":"text.0","move":[4,-2]}"#,
@@ -95,7 +96,10 @@ fn show(app: &mut App, p: &P) -> Result<(String, Vec<String>), RpcError> {
     let Some(tag) = screens.iter().find(|s| s.eq_ignore_ascii_case(&want)).cloned() else {
         return Err(err(
             code::INVALID_PARAMS,
-            format!("mainmenu.map has no screen {want:?} (menu.read lists them under screens)"),
+            format!(
+                "neither mainmenu.map nor {}.map has a screen {want:?} (menu.read lists them under screens)",
+                app.ui_screens.ingame_map()
+            ),
         ));
     };
     let already = matches!(app.ui_screens.pick.as_ref(), Some(Pick::Retail { tag: t, .. }) if *t == tag);
@@ -147,8 +151,10 @@ fn read(app: &mut App, p: &P) -> Reply {
     app.menu_scene_settle();
     let extras = app.ui_screens.menu_extras().cloned();
     let extras = extras.map_or(Value::Null, |e| e.json(&app.ui_screens.scene));
+    let map = app.ui_screens.map_of(&tag);
     let mut reply = json!({
         "screen": tag,
+        "map": map,
         "screens": screens,
         "elements": elements,
         "extras": extras,
@@ -175,6 +181,12 @@ fn scenes_named(app: &mut App, p: &P) -> Result<Option<Vec<usize>>, RpcError> {
 
 fn scene(app: &mut App, p: &P) -> Reply {
     let (tag, _) = show(app, p)?;
+    if app.ui_screens.menu_extras().is_some_and(|e| e.in_game) {
+        return Err(err(
+            code::REFUSED,
+            format!("{tag} is shown over a level, not over the menu's 3D scene"),
+        ));
+    }
     // Every param read before the first change.
     let on = p.get("on").map(|_| p.bool("on")).transpose()?;
     let tick = p.opt_u64("tick")?.map(|t| u32::try_from(t).unwrap_or(u32::MAX));

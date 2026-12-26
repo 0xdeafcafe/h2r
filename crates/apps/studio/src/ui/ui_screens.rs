@@ -154,6 +154,9 @@ pub fn tree(
         } else {
             walk(ui, &view, Root::Retail, cx, retail_row);
         }
+        if let Some(why) = app.ui_screens.ingame_error() {
+            states::failed(ui, "The in-game screens did not read", why);
+        }
     });
 }
 
@@ -287,6 +290,7 @@ pub fn preview(
     if gallery::pick_crumbs(ui, app) {
         return;
     }
+    app.sync_ui_level();
     // One frame of the 3D scene a frame of ours, while parts are missing.
     let step = app.menu_scene_step();
     if step != Step::Done {
@@ -317,8 +321,15 @@ pub fn preview(
 fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi, step: Step) -> bool {
     let s = &mut app.ui_screens;
     let shown = st.shown.map_or(1.0, |(_, zoom)| zoom);
+    let map = match s.pick.clone() {
+        Some(Pick::Retail { tag, .. }) => Some(s.map_of(&tag)),
+        _ => None,
+    };
+    let menu_screen = s.menu_extras().is_some_and(|e| !e.in_game);
     let source = s.shot().map(|shot| {
-        if shot.from_disc {
+        if let Some(map) = &map {
+            format!("{} from {map}.map", icon::DISC)
+        } else if shot.from_disc {
             format!("{} from the disc", icon::DISC)
         } else {
             format!("{} Synthetic", icon::INFO)
@@ -329,7 +340,7 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi, step: Step) -> bool {
         for (text, on) in [("Rects", &mut s.show_rects), ("Title safe", &mut s.show_safe), ("Reserved", &mut s.show_reserved)] {
             row.item(theme::checkbox_width(row.ui(), text), |ui| theme::checkbox(ui, text, on));
         }
-        if matches!(s.pick, Some(Pick::Retail { .. })) {
+        if menu_screen {
             let mut on = s.scene.on;
             row.item(theme::checkbox_width(row.ui(), "3D scene"), |ui| theme::checkbox(ui, "3D scene", &mut on));
             ui.set_item_tooltip("Draw the main menu's level behind the screen, and its characters");
@@ -344,7 +355,7 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi, step: Step) -> bool {
     });
     if matches!(s.pick.as_ref(), Some(Pick::Native { .. })) {
         transport::bar(ui, s, &mut st.transport);
-    } else if s.scene.on {
+    } else if s.has_scene() {
         scene_bar(ui, s, step);
     }
     if s.shot().is_none() {

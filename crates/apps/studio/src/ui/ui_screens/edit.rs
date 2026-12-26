@@ -584,7 +584,19 @@ pub fn selected(
                 );
             }
         }
-        Sink::Retail => controls::note(ui, "Retail edits are tag edits of mainmenu.map: they save with the map.", None),
+        Sink::Retail => {
+            use crate::app::{Pick, ui_screens::ingame::SHARED_MAP};
+            let map = match app.ui_screens.pick.clone() {
+                Some(Pick::Retail { tag, .. }) => app.ui_screens.map_of(&tag),
+                _ => String::new(),
+            };
+            let text = if map == SHARED_MAP {
+                "An in-game screen, as shared.map has it. Every level has its own copy: open the level to edit that one.".to_owned()
+            } else {
+                format!("Retail edits are tag edits of {map}.map: they save with the map.")
+            };
+            controls::note(ui, &text, None);
+        }
     }
     // A save's refusal leaves its edits in memory; an edit's left nothing.
     if let Some(e) = &app.ui_screens.edit.last_error {
@@ -665,7 +677,7 @@ pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Ac
         ui.text_disabled("No model scenes on this screen.");
     }
     let pane: Vec<_> = extras.shown_scenes().cloned().collect();
-    let on = app.ui_screens.scene.on;
+    let on = app.ui_screens.has_scene();
     for s in &extras.scenes {
         let [top, left, bottom, right] = s.viewport;
         let label = format!("{} scene.{} (pane {})", icon::MOUNTAIN, s.index, s.pane);

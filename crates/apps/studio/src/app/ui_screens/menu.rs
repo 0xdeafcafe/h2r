@@ -1,6 +1,7 @@
 //! The main menu's screens as elements (docs/apps/studio/main-menu.md):
-//! what the UI Screens tool shows of a retail screen of `mainmenu.map`,
-//! listed for the Main menu lens and `menu.read`.
+//! what the UI Screens tool shows of a retail screen of `mainmenu.map`, or
+//! of the in-game map ([`super::ingame`]), listed for the Main menu lens
+//! and `menu.read`.
 //!
 //! - **Elements** are the widgets of the edited view
 //!   ([`UiScreens::edit_view`]): each one's text, rect, position and size
@@ -196,6 +197,8 @@ pub struct Extras {
     pub shader_bitmaps: Vec<(usize, String, [i16; 4])>,
     /// The game shell background's bitmaps: tag, image and top left.
     pub background: Vec<(String, i16, [i16; 2])>,
+    /// An in-game screen: no shell and no 3D scene is under it.
+    pub in_game: bool,
 }
 
 impl Extras {
@@ -231,6 +234,7 @@ impl Extras {
             scenes: scenes(&screen),
             preload: screen.preload_bitmaps.iter().map(|r| name(*r)).collect(),
             shader_bitmaps,
+            in_game: background.is_empty(),
             background,
         })
     }
@@ -254,12 +258,12 @@ impl Extras {
             "model_scenes": self.scenes.iter().map(|s| s.json(drawn(s))).collect::<Vec<_>>(),
             "preload_bitmaps": self.preload,
             "shader_bitmaps": self.shader_bitmaps.iter().map(|(pane, tag, r)| json!({"pane": pane, "bitmap": tag, "rect": r})).collect::<Vec<_>>(),
-            "background": {
+            "background": if self.in_game { Value::Null } else { json!({
                 "screen": preview::BACKGROUND_TAG,
                 "bitmaps": self.background.iter().map(|(tag, image, at)| json!({"bitmap": tag, "image": image, "top_left": at})).collect::<Vec<_>>(),
                 "scenario": MENU_SCENARIO,
                 "scenario_drawn": view.on && view.backdrop().is_some(),
-            },
+            }) },
         })
     }
 }
@@ -271,7 +275,7 @@ impl UiScreens {
         let Some(view) = self.edit_view().cloned() else {
             return Vec::new();
         };
-        let disc = self.disc();
+        let disc = self.shown_disc();
         view.widgets
             .iter()
             .map(|w| {
@@ -292,7 +296,7 @@ impl UiScreens {
             return None;
         };
         if self.menu.as_ref().is_none_or(|e| !e.tag.eq_ignore_ascii_case(&tag)) {
-            let read = self.disc().and_then(|d| Extras::read(d, &tag));
+            let read = self.disc_of(&tag).and_then(|d| Extras::read(d, &tag));
             self.menu = read;
         }
         self.menu.as_ref()

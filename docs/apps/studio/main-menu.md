@@ -1,7 +1,7 @@
 # Main menu editing in Studio
 
-Status: Partly built. Elements of `mainmenu.map`'s screens read and edit, and the 3D scene draws the menu's level and characters; `shared.map`'s screens are not shown.
-Code: `crates/apps/studio/src/app/ui_screens/menu.rs` (`Element`, `Extras`, `UiScreens::menu_elements`), `crates/apps/studio/src/app/ui_screens/scene.rs` (`SceneView`, `App::menu_scene_step`), `crates/apps/studio/src/app/ui_screens/scene_stage.rs` (`Stage`), `crates/extensions/game-core/src/ui_kit/preview/scene.rs` (`Disc::render_retail_scene`), `crates/apps/studio/src/api/menu.rs` (`menu.read`, `menu.set`, `menu.scene`), `crates/apps/studio/src/ui/ui_screens.rs` (`scene_bar`), `crates/apps/studio/src/ui/ui_screens/edit.rs` (`widget_list`). Tests: the `tests` modules of these files.
+Status: Built. Elements of `mainmenu.map`'s screens and of the in-game screens read and edit, and the 3D scene draws the menu's level and characters.
+Code: `crates/apps/studio/src/app/ui_screens/menu.rs` (`Element`, `Extras`, `UiScreens::menu_elements`), `crates/apps/studio/src/app/ui_screens/scene.rs` (`SceneView`, `App::menu_scene_step`), `crates/apps/studio/src/app/ui_screens/scene_stage.rs` (`Stage`), `crates/extensions/game-core/src/ui_kit/preview/scene.rs` (`Disc::render_retail_scene`), `crates/apps/studio/src/app/ui_screens/ingame.rs` (`UiScreens::map_of`, `App::sync_ui_level`), `crates/apps/studio/src/api/menu.rs` (`menu.read`, `menu.set`, `menu.scene`), `crates/apps/studio/src/ui/ui_screens.rs` (`scene_bar`), `crates/apps/studio/src/ui/ui_screens/edit.rs` (`widget_list`). Tests: the `tests` modules of these files.
 Switch: **3D scene** on the UI Screens toolbar, off when Studio opens.
 
 The main menu's screens are `wgit` tags of the disc's `mainmenu.map`. The
@@ -82,16 +82,44 @@ them under `missing`.
 
 Turning the switch off lets the level and its device go.
 
+## In-game screens
+
+The pause menus, the in-game settings and the notices are not in
+`mainmenu.map`. Every level holds its own copy, and `shared.map` holds one
+of each. The tree lists the ones the in-game map has and `mainmenu.map`
+lacks, among the menu's.
+
+| Open map | Screens come from | Edits |
+|---|---|---|
+| a level of the disc | that level | tag writes of the level, saved with it |
+| `mainmenu`, none, or a map the disc lacks | `shared.map` | refused, asking for a level |
+
+`App::sync_ui_level` follows the open map, and the toolbar names the map a
+picture is from. An edit changes one level: the copies differ
+(`mp_menu` is 460 bytes in `shared.map` and 484 in `coagulation.map`), and
+each level holds its own.
+
+| Screen | Levels with it |
+|---|---|
+| `mp_menu`, `change_teams`, `player_settings` | multiplayer |
+| `dialog_pause` | campaign |
+| the in-game controller, button and thumbstick settings, the player list and the notice | both |
+
+They are drawn over black: the game shell and the 3D scene are the menu's.
+A string the game's code fills in has no text until a retail sample gives
+one ([ui-builder.md](../../extensions/game/ui-builder.md)).
+
 ## Interfaces
 
 | Method | Params | Answers |
 |---|---|---|
-| `menu.read` | `{screen?, render?}` | `{screen, screens, elements, extras, selected, dirty, render?}` |
+| `menu.read` | `{screen?, render?}` | `{screen, map, screens, elements, extras, selected, dirty, render?}` |
 | `menu.set` | `{screen?, id, position?, move?, rect?, string?, shows?, text?, image?, hidden?, render?}` | `{element, applied, findings, dirty, render?}` |
 | `menu.scene` | `{screen?, on?, tick?, shown?, render?}` | `{screen, on, error, tick, ticks, camera, backdrop, models, gaps, render?}` |
 
-`screen` is a retail screen tag; without it the retail screen shown is
-used, else the main menu. `menu.set` applies its changes in the order of
+`screen` is a retail screen tag, the menu's or an in-game one (`map` says
+which map it is from); without it the retail screen shown is used, else
+the main menu. `menu.set` applies its changes in the order of
 its params above, each as one undo step: `position` (`[left, top]`, size
 kept, `api::menu::placed`), `move` (`ui.move`), `rect` (`ui.set_rect`),
 `string` and `shows` (`ui.set_string`), `text` (`ui.set_text`), `image`
@@ -110,7 +138,10 @@ and `ui.render` wait for them too while the switch is on.
 | Rule | What happens |
 |---|---|
 | No disc image open | every method is `REFUSED`, naming the disc error when there is one |
-| A screen `mainmenu.map` lacks | `INVALID_PARAMS` |
+| A screen neither `mainmenu.map` nor the in-game map has | `INVALID_PARAMS` |
+| `menu.scene` on an in-game screen | `REFUSED` |
+| An in-game screen with no level open | read and drawn from `shared.map`; an edit is refused |
+| A screen in `mainmenu.map` and in the levels (dialogs, progress) | shown and edited as `mainmenu.map` has it; the levels' copies are edited in the Tags tool |
 | A retail text's words | a retail text takes a string ID (`string`); `text` is refused by the tool with its owner |
 | Model scenes | edited by no method: they are listed and drawn |
 | The 3D scene and edits | it reads the disc's `mainmenu.map`, not the open map's unsaved placements |
@@ -118,7 +149,6 @@ and `ui.render` wait for them too while the switch is on.
 | A dialog over a screen | the backdrop is under both; the screen under the dialog draws no characters |
 | Fog, scripted effects, animation | not drawn; what else a load leaves out is under `gaps` |
 | Pane | the picture draws pane 0; scenes of other panes are listed, not outlined or drawn |
-| `shared.map` screens | not shown: the tool's disc reader opens `mainmenu.map` only |
 
 ## Evidence
 
@@ -129,6 +159,7 @@ and `ui.render` wait for them too while the switch is on.
 | `multiplayer_appearance_settings` names `ui_player1c` and `ui_player1d`, `4way_signin_main` `ui_player1` to `ui_player4` and their `b` pairs, `task_progress_dialog` `halo_ring2` | **V** | `h2-tools map` on the `wgit` tags of `mainmenu.map`; `disc_the_main_menu_draws_its_scene_and_characters` |
 | The scenario places ten characters, bipeds at `scnr +0x60` (stride `0x54`, palette `+0x68`): five Spartans and five Elites 10 units apart at z -50.2 | **V** | the scenario's object names and biped block |
 | No object is named `ui_basic9` or like it, and the light block (`+0xe8`) is empty | **V** | the same scenario |
+| `shared.map` has 43 screens, 9 of them not in `mainmenu.map`; `coagulation.map` has 8 of those and `05a_deltaapproach.map` 6 | **V** | `h2-tools tags MAP wgit`; `disc_the_ingame_screens_draw_from_shared_and_a_level` |
 | The menu's 3D backdrop is the mainmenu scenario | **Code** | `game_core::level_boot` (`scenarios\ui\mainmenu\mainmenu`) |
 
 ## Not verified
@@ -137,6 +168,9 @@ and `ui.render` wait for them too while the switch is on.
   the backdrop's framing, its light, and a character's place in its
   viewport.
 - `camera_set` moves are drawn as straight lines; the game eases them.
+- That a level shows its own copy of an in-game screen, not
+  `shared.map`'s, follows from where the tags are. An edited level has not
+  been run to see it.
 
 ## Related
 

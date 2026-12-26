@@ -209,7 +209,8 @@ the window and the API stay one path.
 - **Main menu.** `api/menu.rs` registers `Menu` for `menu.read`,
   `menu.set` and `menu.scene` over `app/ui_screens/menu.rs` and
   `scene.rs` ([main-menu.md](../main-menu.md), "Interfaces"): a retail
-  screen of `mainmenu.map` as elements, model scenes and background, an
+  screen of `mainmenu.map`, or an in-game one of the open level or
+  `shared.map`, as elements, model scenes and background, an
   element's edits as the UI Screens tool's `Action::UiEdit` steps, and the
   menu's level and characters drawn into the picture. All are `REFUSED`
   without a disc image.

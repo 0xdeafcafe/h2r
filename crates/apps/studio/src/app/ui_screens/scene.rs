@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::menu::Scene;
 use super::scene_stage::{Stage, Subject};
-use super::{Pick, UiScreens};
+use super::UiScreens;
 use crate::App;
 
 /// How long a call that waits sleeps between two looks at the load.
@@ -208,10 +208,16 @@ impl UiScreens {
         self.redraw();
     }
 
+    /// Whether the 3D scene is on and the screen shown is one it is under:
+    /// a retail screen of the menu's.
+    pub fn has_scene(&mut self) -> bool {
+        self.scene.on && self.menu_extras().is_some_and(|e| !e.in_game)
+    }
+
     /// The 3D pictures the retail screen's picture is drawn with; `None`
     /// while the 3D scene is off.
     pub(super) fn scene_pictures(&mut self) -> Option<ScenePictures> {
-        if !self.scene.on {
+        if !self.has_scene() {
             return None;
         }
         let shown = self.scenes_shown();
@@ -276,7 +282,7 @@ impl App {
     /// started when it is new. Draws the screen's picture again when a
     /// part arrived.
     pub(crate) fn menu_scene_step(&mut self) -> Step {
-        if !self.ui_screens.scene.on || !matches!(self.ui_screens.pick, Some(Pick::Retail { .. })) {
+        if !self.ui_screens.has_scene() {
             return Step::Done;
         }
         if self.ui_screens.scene.stage.is_none() {
@@ -305,6 +311,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Pick;
     use super::*;
 
     fn scene(index: usize, object: &str, viewport: [i16; 4]) -> Scene {
