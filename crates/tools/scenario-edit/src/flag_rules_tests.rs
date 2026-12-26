@@ -210,7 +210,7 @@ fn a_saved_flag_left_out_is_found_and_fixed_in_one_step() {
 
 #[test]
 fn the_flags_field_is_the_word_the_game_reads() {
-    let f = block(FLAGS).field(super::flag_rules::FIELD).unwrap();
+    let f = block(FLAGS).field(crate::scenario::flag_rules::FIELD).unwrap();
     assert_eq!((f.offset, f.ty, f.editable), (0x16, crate::layout::FieldType::U16, true));
 }
 

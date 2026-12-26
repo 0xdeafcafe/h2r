@@ -17,8 +17,6 @@ pub mod devices;
 #[cfg(test)]
 mod devices_tests;
 pub mod flag_rules;
-#[cfg(test)]
-mod flag_rules_tests;
 pub mod ground;
 pub mod level;
 #[cfg(test)]

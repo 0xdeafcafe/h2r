@@ -1,7 +1,7 @@
 # The level document
 
 Status: Partly built. Encounters, areas, resized data, recordings, scripts, cinematics, bitmaps and sounds are not in it.
-Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/tools/scenario-edit/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/workspace/src/level_item.rs` (the build), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
+Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/workspace/src/level_item.rs` (the build), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
 Switch: none.
 
 What a level's author changed of its placements, as a file of ours in a
