@@ -479,6 +479,16 @@ pub struct Sound {
     pub volume_db: Keyed<f64>,
 }
 
+impl Sound {
+    /// At its own volume.
+    pub fn new(source: SoundSource) -> Self {
+        Self {
+            source,
+            volume_db: level(),
+        }
+    }
+}
+
 fn level() -> Keyed<f64> {
     Keyed::Fixed(0.0)
 }
@@ -490,7 +500,8 @@ fn is_level(v: &Keyed<f64>) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum SoundSource {
-    /// A sound project of the package, `<name>.mix.yaml` (`sound-edit`).
+    /// A sound project of the package, `<mix>.mix.yaml` (`sound-edit`). The
+    /// build makes a sound of it ([`Mixed`](crate::doc::Mixed)).
     Mix { mix: String },
     /// A `snd!` tag, or a `lsnd` one that is `looped`: it plays until the
     /// clip ends.

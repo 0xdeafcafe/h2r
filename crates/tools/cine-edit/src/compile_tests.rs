@@ -401,7 +401,6 @@ fn what_the_game_cannot_play_is_said() {
         Kind::Face,
         Kind::Weapon,
         Kind::Dialogue,
-        Kind::Sound,
         Kind::Light,
     ];
     assert_eq!(lost, want.into());
@@ -524,4 +523,69 @@ fn the_end_script_puts_back_what_was_on() {
 )
 "#
     );
+}
+
+fn mix(name: &str, volume_db: f64) -> What {
+    What::Sound(Sound {
+        source: SoundSource::Mix { mix: name.into() },
+        volume_db: Keyed::Fixed(volume_db),
+    })
+}
+
+#[test]
+fn a_mix_is_trimmed_and_faded_in_a_sound_of_its_own() {
+    let doc = with(|l| {
+        let clip = add(l, MAIN, 10, 30, mix("sounds/The score", -20.0));
+        clip.from = 45.0;
+        clip.fade_out = Fade {
+            ticks: 10,
+            ease: Ease::Linear,
+        };
+    });
+    has(
+        &doc,
+        10,
+        r#"(sound_impulse_start "cinematics\\test\\the_score" none 1)"#,
+    );
+    let out = doc.compiled();
+    assert!(out.limits.is_empty(), "{:?}", out.limits);
+    assert!(out.world.is_empty(), "{:?}", out.world);
+    let [sound] = &out.sounds[..] else {
+        panic!("{:?}", out.sounds)
+    };
+    assert_eq!(sound.tag, r"cinematics\test\the_score");
+    assert_eq!(sound.file(), "sounds/The score.mix.yaml");
+    assert_eq!(sound.from, 1.5);
+    // A tenth as loud, and gone at the end: a gain for each tick's two ends.
+    assert_eq!(sound.gains.len(), 31);
+    for (i, want) in [(0, 0.1), (20, 0.1), (25, 0.05), (30, 0.0)] {
+        let gain = sound.gains[i];
+        assert!((gain - want).abs() < 1e-9, "{gain} at tick {i}, not {want}");
+    }
+}
+
+#[test]
+fn clips_that_sound_the_same_share_one_sound() {
+    let doc = with(|l| {
+        add(l, MAIN, 0, 30, mix("score", 0.0));
+        add(l, MAIN, 60, 30, mix("score", 0.0));
+        add(l, MAIN, 120, 30, mix("score", -6.0));
+        add(l, MAIN, 180, 30, mix("other/score.mix.yaml", 0.0));
+    });
+    let out = doc.compiled();
+    let tags: Vec<&str> = out.sounds.iter().map(|s| s.tag.as_str()).collect();
+    assert_eq!(
+        tags,
+        [
+            r"cinematics\test\score",
+            r"cinematics\test\score_2",
+            r"cinematics\test\score_3"
+        ]
+    );
+    has(
+        &doc,
+        60,
+        r#"(sound_impulse_start "cinematics\\test\\score" none 1)"#,
+    );
+    assert_eq!(out.sounds[2].file(), "other/score.mix.yaml");
 }

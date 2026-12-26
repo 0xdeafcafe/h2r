@@ -164,8 +164,34 @@ pub struct Compiled {
     /// first leaves on when it is stopped part way, and is safe to run at
     /// any time.
     pub end_source: String,
+    /// The sounds the build makes of the package's sound projects.
+    pub sounds: Vec<Mixed>,
     /// What of the timeline the game doesn't play, or plays another way.
     pub limits: Vec<Limit>,
+}
+
+/// A stretch of a sound project, as a clip plays it. The clip's trim, fades
+/// and volume are in the sound, so the game has only to start it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mixed {
+    /// The path of the `snd!` the script plays.
+    pub tag: String,
+    /// The project, as the clip names it.
+    pub mix: String,
+    /// How far into the project it starts, seconds.
+    pub from: f64,
+    /// How loud it is at each tick from its start to its end, 1 as the
+    /// project has it. It ends at the last.
+    pub gains: Vec<f64>,
+}
+
+impl Mixed {
+    /// The project's file in the package.
+    pub fn file(&self) -> String {
+        const SUFFIX: &str = ".mix.yaml";
+        let name = self.mix.strip_suffix(SUFFIX).unwrap_or(&self.mix);
+        format!("{name}{SUFFIX}")
+    }
 }
 
 impl Shot {
@@ -534,6 +560,7 @@ impl Cinematic {
             shot_of,
             flags: self.flags.clone(),
             titles: self.titles.clone(),
+            sounds: Vec::new(),
             limits: Vec::new(),
         }
     }

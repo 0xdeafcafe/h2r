@@ -3,10 +3,12 @@
 use std::io::Cursor;
 
 use cine_edit::timeline::{
-    Actor, Body, Camera, Clip, Effect, Event, Kind, Line, Spot, Stand, Timeline, Track, What,
+    Actor, Body, Camera, Clip, Effect, Event, Kind, Line, Sound, SoundSource, Spot, Stand,
+    Timeline, Track, What,
 };
 use map::build::{Block, FixupKind, TagPayload, TagSet};
 use map::{CacheType, Map, TagId};
+use sound_edit::{Project, Wave};
 
 use super::*;
 use crate::build::Report;
@@ -113,6 +115,11 @@ fn spark(script: &str) -> What {
 }
 
 fn package(docs: &[&Cinematic]) -> Loaded {
+    package_with(docs, &[])
+}
+
+/// The cinematics, and other files of the package by path.
+fn package_with(docs: &[&Cinematic], extra: &[(&str, Vec<u8>)]) -> Loaded {
     let texts: Vec<(String, String)> = docs
         .iter()
         .map(|d| (d.source_path(), d.to_yaml()))
@@ -120,10 +127,12 @@ fn package(docs: &[&Cinematic]) -> Loaded {
     let items: Vec<_> = texts
         .iter()
         .map(|(path, _)| ("cinematic", path.as_str(), None, "all"))
+        .chain(extra.iter().map(|(path, _)| ("data", *path, None, "all")))
         .collect();
     let files: Vec<_> = texts
         .iter()
         .map(|(path, text)| (path.as_str(), text.as_bytes()))
+        .chain(extra.iter().map(|(path, bytes)| (*path, bytes.as_slice())))
         .collect();
     pkg("scenes", &[], &items, &files)
 }
@@ -407,4 +416,132 @@ fn the_cinematics_of_a_map_are_listed() {
         [("picture", 90, false, false), ("acted", 90, true, true)]
     );
     assert_eq!(listed[0].end_script, "picture_end");
+}
+
+const SCORE: &str = "sounds/score";
+
+/// Two seconds of a tone, one channel at 44,100 Hz.
+fn tone() -> Wave {
+    let step = std::f32::consts::TAU * 440.0 / 44_100.0;
+    let sample = |i: u32| ((i as f32 * step).sin() * 12_000.0) as i16;
+    Wave {
+        channels: 1,
+        rate: 44_100,
+        pcm: (0..88_200).map(sample).collect(),
+    }
+}
+
+/// A sound project that plays the tone, which it calls `file`.
+fn score(file: &str) -> Vec<u8> {
+    let (project, _) = Project::from_sound(file, &tone(), &[]).unwrap();
+    project.to_yaml().into_bytes()
+}
+
+/// A scene that plays a second of the score, from half a second in.
+fn scored() -> Cinematic {
+    let mut doc = scene("scene");
+    let source = SoundSource::Mix { mix: SCORE.into() };
+    put(&mut doc, 10, 30, What::Sound(Sound::new(source)));
+    let line = doc.timeline.as_mut().unwrap();
+    line.main.tracks.last_mut().unwrap().clips[0].from = 15.0;
+    doc
+}
+
+#[test]
+fn a_mix_becomes_a_sound_of_the_map() {
+    let mut set = empty_map();
+    let sidecar = b"class: cinematic_music\n".to_vec();
+    let pkg = package_with(
+        &[&scored()],
+        &[
+            ("sounds/score.mix.yaml", score("tone.wav")),
+            ("sounds/score.mix.sound.yaml", sidecar),
+            ("sounds/tone.wav", tone().to_wav()),
+        ],
+    );
+    let found: Vec<String> = check_package(&pkg).into_iter().map(|f| f.what).collect();
+    assert!(found.is_empty(), "{found:?}");
+    let report = build(&mut set, &[pkg], &target(), None).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+    let id = set.find(cc(b"snd!"), r"cinematics\scene\score").unwrap();
+    let header = tags::sound::SoundHeader::decode(&block(&set, id).bytes).unwrap();
+    assert_eq!(header.class, 38, "the sidecar's");
+    assert_eq!(header.max_play_time, 1000, "as long as the clip");
+
+    let found = scripts(&set);
+    let mut literals = found.nodes().iter().filter(|n| n.atom() && !n.global());
+    let played = literals.find(|n| n.opcode() == 32).unwrap();
+    assert_eq!(played.data(), id.0);
+    assert!(found.references().iter().any(|r| r.id() == id));
+}
+
+#[test]
+fn a_mix_plays_the_stretch_its_clip_has() {
+    let files: Files = [
+        ("sounds/score.mix.yaml".to_owned(), score("sounds/tone.wav")),
+        ("sounds/tone.wav".to_owned(), tone().to_wav()),
+    ]
+    .into();
+    let sound = |from: f64, gains: Vec<f64>| Mixed {
+        tag: "a".into(),
+        mix: SCORE.into(),
+        from,
+        gains,
+    };
+    let (project, pool) = Project::from_sound("tone", &tone(), &[]).unwrap();
+    let output = sound_edit::mixdown::Output::default();
+    let whole = sound_edit::mixdown::mixdown(&project, &pool, None, &output)
+        .unwrap()
+        .wave;
+
+    // Two ticks from half a second in, faded to nothing.
+    let made = mixes::made(&[sound(0.5, vec![1.0, 0.5, 0.0])], &files).unwrap();
+    let clip = &made[0].clip;
+    assert_eq!((clip.channels, clip.rate, clip.frames()), (2, 44_100, 2940));
+    assert!(made[0].note.is_none(), "{:?}", made[0].note);
+    for (i, frame) in clip.pcm.chunks_exact(2).enumerate() {
+        let gain = 1.0 - i as f64 / 2940.0;
+        for (c, &got) in frame.iter().enumerate() {
+            let want = f64::from(whole.pcm[(22_050 + i) * 2 + c]) * gain;
+            let off = (f64::from(got) - want).abs();
+            assert!(off <= 0.51, "frame {i}: {got}, not {want}");
+        }
+    }
+
+    // A clip longer than the mix ends with it.
+    let made = mixes::made(&[sound(1.9, vec![1.0; 31])], &files).unwrap();
+    assert_eq!(made[0].clip.frames(), 88_200 - 83_790);
+    let made = mixes::made(&[sound(0.0, vec![100.0; 31])], &files).unwrap();
+    let note = made[0].note.as_deref().unwrap_or_default();
+    assert!(note.contains("too loud"), "{note:?}");
+    let Err(why) = mixes::made(&[sound(3.0, vec![1.0; 31])], &files) else {
+        panic!("it starts after the mix is over");
+    };
+    assert!(why[0].contains("is over before"), "{why:?}");
+}
+
+#[test]
+fn a_mix_without_its_files_says_which() {
+    let score = score("sounds/tone.wav");
+    let cases: [(Vec<(&str, Vec<u8>)>, &str); 2] = [
+        (Vec::new(), "no sound project \"sounds/score.mix.yaml\""),
+        (
+            vec![("sounds/score.mix.yaml", score)],
+            "no file \"sounds/tone.wav\"",
+        ),
+    ];
+    for (files, says) in cases {
+        let found = check_package(&package_with(&[&scored()], &files));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].what.contains(says), "{}", found[0].what);
+
+        let mut set = empty_map();
+        let before = block(&set, set.scenario).clone();
+        let pkg = package_with(&[&scored()], &files);
+        let why = build(&mut set, &[pkg], &target(), None).unwrap_err().why;
+        assert!(why.contains(says), "{why}");
+        assert_eq!(*block(&set, set.scenario), before);
+        assert!(set.find(cc(b"snd!"), r"cinematics\scene\score").is_none());
+    }
 }

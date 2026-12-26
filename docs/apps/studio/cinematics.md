@@ -459,6 +459,7 @@ map's own scripts teach it the rest.
 | Camera points and cutscene flags | rows of the scenario's blocks. One the map has already, in the same place, is shared |
 | An actor with a `tag` | a palette entry, a placement that isn't made until the script makes it, and an object name |
 | The script and its end script | nodes, strings and script rows added to the map's own |
+| A mix (`<mix>.mix.yaml`) | the stretch each clip plays, as a `snd!` at `cinematics\<script>\<mix>` (`cinematic/mixes.rs`), 44,100 Hz stereo |
 | Sounds, effects and graphs the script names | references from the scenario, so the map loads them |
 
 | `start` | What runs it |
@@ -474,16 +475,25 @@ every one of them at once:
   that adds it goes before the cinematic in the package
 - an object, camera point, flag or recording the script names and the map
   hasn't got
+- a mix the package hasn't got, a sound file the mix plays, or a clip that starts
+  after its mix is over
 - a script, or an actor's object, by a name the map has already
 - a camera point or flag by a name the map has in another place
 - a call the game doesn't have, or one with the wrong values
 
 These are in the build's report as notes, and the cinematic goes in without
-them: a title the map hasn't got, an animation its graph hasn't got, and each
+them: samples of a mix that were too loud, a title the map hasn't got, an animation its graph hasn't got, and each
 clip the game doesn't play (`Compiled::limits`).
 
 `h2 package check` compiles the script with no map, so it finds bad calls and
-values. What a map lacks is found when it is built.
+values, and opens each mix with its sound files. What a map lacks is found
+when it is built.
+
+A mix and its sound files are `data` items of the same package. The mix names
+each file by its path in the package, or from its own folder: a 16-bit WAV or a
+FLAC. Its sound class is `scripted_cinematic_foley`, unless
+`<mix>.mix.sound.yaml` names another (`class: cinematic_music`). Nothing else
+in that file is used.
 
 `workspace::cinematic::list(packages, target)` gives the cinematics of a map:
 title, script, end script, length, whether it changes the world, and whether
@@ -492,6 +502,8 @@ the level starts it. To stop one, end its script and run its end script.
 | Limit | Why |
 |---|---|
 | Not yet played in the game | only the tables have been checked, by tests on made-up maps |
+| A long mix | how the game plays one sound of more than 65 seconds that doesn't loop is not known: one of the sound's length fields stops there |
+| A mix's class | how loud the game plays each class in a cinematic has not been listened to |
 | A multiplayer map's scripts | whether the game runs a script added to one is not known |
 | The player can still move | `cinematic_start` alone may not stop input. The game's own cinematics also call `player_enable_input` and `cinematic_show_letterbox`: add them as script clips |
 | Titles written in the document | the build doesn't add them |

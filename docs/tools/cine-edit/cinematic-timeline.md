@@ -17,7 +17,7 @@ same `cinematics/<map>/<script>.cine.yaml`
                        Player::at(t) ──> Frame: camera, actors, lines, sounds,
                           │                     lights, effects, titles, fades, hour
                           v
-                       compiled() ──> script, end script, points, flags, titles, limits
+                       compiled() ──> script, end script, points, flags, titles, sounds, limits
                           │
                           v
                        install::install ──> the map's scenario
@@ -110,6 +110,12 @@ what is seen and heard. The arguments are the ones the decompiled sources and th
 evaluators use. What the build does with it all is in
 [cinematics.md, "In a built map"](../../apps/studio/cinematics.md#in-a-built-map).
 
+`Compiled::sounds` lists a sound for each clip of a mix: the project, where in
+it the clip starts, and how loud it is at each tick (`doc::Mixed`). The build
+plays the project through and writes that stretch as
+`cinematics\<script>\<mix>`, so the script only starts it. Clips that sound
+the same share one.
+
 `Compiled::end_source` is a second script, `Cinematic::end_script` by name
 (`<script>_end`). Whoever stops the cinematic part way runs it once: it gives
 the camera back, clears the fade, puts the field of view and the focus back,
@@ -125,7 +131,7 @@ placed
 | Face | an expression | keys on the mouth. The line's sound brings its own lip sync |
 | Weapon | nothing | put a weapon in somebody's hands: not written yet |
 | Dialogue | the line, from who says it | subtitles written here, a fade, a start part way in |
-| Sound | sound tags, and a looped one's volume | a sound project, until the build makes a tag of it |
+| Sound | a mix with its trim, fades and keyed volume; a sound tag; a looped tag's volume | another speed. A sound tag that doesn't loop plays whole, at the volume it starts with |
 | Lights | nothing | make or move a light |
 | Effects | at a place, a flag or a marker | move by keys, fade, start part way in |
 | Titles | a title the map has, with its fades | a title written here: the build doesn't put one in a map yet |

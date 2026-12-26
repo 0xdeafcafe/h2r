@@ -3,11 +3,14 @@
 //! cinematics" and "In a built map").
 //!
 //! The builder puts the cinematic into the map it is for: its camera
-//! points, flags and actors, its script, and the script that puts things
-//! back when it is stopped ([`Cinematic::end_script`]). An event starts it
-//! by its script's name, or the level does ([`Start`]). A map without
-//! something it names refuses it, and every such thing is in the error.
+//! points, flags and actors, the sounds its mixes are, its script, and the
+//! script that puts things back when it is stopped
+//! ([`Cinematic::end_script`]). An event starts it by its script's name, or
+//! the level does ([`Start`]). A map without something it names refuses it,
+//! and every such thing is in the error.
 pub use cine_edit::doc::*;
+
+use std::collections::BTreeMap;
 
 use content::package::Kind;
 
@@ -15,9 +18,13 @@ use crate::build::{Cx, Failure, Loaded, Target};
 use crate::builders::Job;
 
 mod install;
+mod mixes;
 
 #[cfg(test)]
 mod tests;
+
+/// The files of a package by path.
+type Files = BTreeMap<String, Vec<u8>>;
 
 fn parse(source: &[u8]) -> Result<Cinematic, String> {
     let text = std::str::from_utf8(source).map_err(|e| format!("not text: {e}"))?;
@@ -40,11 +47,13 @@ fn read(job: &Job<'_>) -> Result<Cinematic, Failure> {
     Ok(doc)
 }
 
-/// The document reads, and its script is one the game could have, whatever
-/// the map holds.
+/// The document reads, its script is one the game could have whatever the
+/// map holds, and the package has the sounds of its mixes.
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
     let doc = read(job)?;
-    Ok(install::check(&doc.compiled())?)
+    let compiled = doc.compiled();
+    install::check(&compiled)?;
+    Ok(mixes::check(&compiled.sounds, job.files)?)
 }
 
 /// Puts the cinematic in the map it is for. An item whose `maps` take more
@@ -54,7 +63,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     if !doc.map.eq_ignore_ascii_case(cx.map) {
         return Ok(());
     }
-    Ok(install::install(cx, &doc)?)
+    Ok(install::install(cx, &doc, job.files)?)
 }
 
 /// A cinematic a built map holds, for whoever starts one.

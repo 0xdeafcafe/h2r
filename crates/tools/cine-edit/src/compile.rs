@@ -22,7 +22,10 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::doc::{Cinematic, Compiled, Flag, NAME_MAX, Point, SAMPLE, Title, end_of, script_of};
+use crate::doc::{
+    Cinematic, Compiled, Flag, Mixed, NAME_MAX, Point, SAMPLE, Title, end_of, script_name,
+    script_of,
+};
 use crate::ending::only_shows;
 use crate::play::{Flat, Player, View};
 use crate::timeline::{Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What};
@@ -72,7 +75,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Sound,
-        "A mix has to be made into a sound tag first, which the build doesn't do yet. A sound that doesn't loop plays whole, at the volume it starts with.",
+        "A mix keeps its trim, its fades and its volume, but plays at its own speed. A sound tag that doesn't loop plays whole, at the volume it starts with.",
     ),
     (
         Kind::Light,
@@ -137,6 +140,7 @@ struct Writer<'a> {
     points: Vec<Point>,
     flags: Vec<Flag>,
     titles: Vec<Title>,
+    sounds: Vec<Mixed>,
     shot_of: Vec<usize>,
     limits: Vec<Limit>,
 }
@@ -154,6 +158,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
                 shot_of: Vec::new(),
                 flags: doc.flags.clone(),
                 titles: Vec::new(),
+                sounds: Vec::new(),
                 limits: vec![Limit {
                     clip: None,
                     kind: None,
@@ -171,6 +176,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         points: doc.points.clone(),
         flags: doc.flags.clone(),
         titles: Vec::new(),
+        sounds: Vec::new(),
         shot_of: Vec::new(),
         limits: Vec::new(),
     };
@@ -206,6 +212,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         shot_of: w.shot_of,
         flags: w.flags,
         titles: w.titles,
+        sounds: w.sounds,
         limits: w.limits,
     }
 }
@@ -552,8 +559,9 @@ impl Writer<'_> {
                 }
             }
             What::Sound(s) => match &s.source {
-                SoundSource::Mix { .. } => {
-                    self.limit(clip, true, "the mix has to be made into a sound tag first");
+                SoundSource::Mix { mix } => {
+                    let level = |t: f64| gain(s.volume_db.at(f.content(t))) * f.weight(t);
+                    self.mix(f, mix, level, from, to);
                 }
                 SoundSource::Tag {
                     sound,
@@ -677,6 +685,57 @@ impl Writer<'_> {
         }
         if f.clip.fade_in.ticks > 0 || f.clip.fade_out.ticks > 0 {
             self.limit(&f.clip, false, "it isn't faded, and plays to its own end");
+        }
+    }
+
+    /// A sound the build makes of a project, as loud as `level` at a main
+    /// time. Clips that sound the same share one.
+    fn mix(&mut self, f: &Flat, mix: &str, level: impl Fn(f64) -> f64, from: u32, to: u32) {
+        if from >= to {
+            return;
+        }
+        let gains = (0..=to - from)
+            .map(|i| level((f.start + f64::from(i)).min(f.end)))
+            .collect();
+        let mut sound = Mixed {
+            tag: String::new(),
+            mix: mix.to_owned(),
+            from: (f.content(f.start) / f64::from(RATE)).max(0.0),
+            gains,
+        };
+        let same =
+            |s: &&Mixed| (&s.mix, s.from, &s.gains) == (&sound.mix, sound.from, &sound.gains);
+        sound.tag = match self.sounds.iter().find(same) {
+            Some(made) => made.tag.clone(),
+            None => self.sound_path(&sound),
+        };
+        let call = format!("(sound_impulse_start {} none 1)", quoted(&sound.tag));
+        self.call(from, Turn::Start, call);
+        if !self.sounds.iter().any(|s| s.tag == sound.tag) {
+            self.sounds.push(sound);
+        }
+        if f.clip.speed != 1.0 || f.scale != 1.0 {
+            self.limit(&f.clip, false, "it plays at its own speed");
+        }
+    }
+
+    /// A path for a new sound: the script's folder, and the project's name.
+    fn sound_path(&self, sound: &Mixed) -> String {
+        let file = sound.file();
+        let leaf = file.rsplit(['/', '\\']).next().unwrap_or(&file);
+        let leaf = script_name(leaf.split('.').next().unwrap_or(leaf));
+        let path = format!("cinematics\\{}\\{leaf}", self.doc.script);
+        let mut n = 1;
+        loop {
+            let path = if n == 1 {
+                path.clone()
+            } else {
+                format!("{path}_{n}")
+            };
+            if !self.sounds.iter().any(|s| s.tag == path) {
+                return path;
+            }
+            n += 1;
         }
     }
 

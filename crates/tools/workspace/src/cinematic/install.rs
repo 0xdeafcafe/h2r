@@ -1,5 +1,6 @@
 //! Writes a compiled cinematic into the map's scenario: its camera points,
-//! cutscene flags, the actors the document brings, and its scripts
+//! cutscene flags, the actors the document brings, and its scripts. The
+//! sounds made of its mixes join the map with it
 //! (docs/apps/studio/cinematics.md, "In a built map").
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -10,10 +11,11 @@ use map::{FourCC, TagId};
 use tags::object::{OBJECT_TYPES, ObjectType};
 use tags::repo::TagKey;
 
-use super::{Cinematic, Compiled, NAME_MAX, Start};
+use super::{Cinematic, Compiled, Files, NAME_MAX, Start, mixes};
 use crate::build::Cx;
 
 const SCNR: FourCC = FourCC(*b"scnr");
+const SND: FourCC = FourCC(*b"snd!");
 const JMAD: FourCC = FourCC(*b"jmad");
 
 /// A block or data reference of the scenario: its place in the root, and
@@ -168,7 +170,7 @@ fn put_floats(row: &mut Block, at: usize, values: &[f32]) {
 /// The tag group a script type names.
 fn group_of(t: u16) -> Option<FourCC> {
     Some(FourCC(match t {
-        ty::SOUND => *b"snd!",
+        ty::SOUND => SND.0,
         ty::EFFECT => *b"effe",
         ty::LOOPING_SOUND => *b"lsnd",
         ty::ANIMATION_GRAPH => JMAD.0,
@@ -225,6 +227,9 @@ struct Names<'a> {
     points: Vec<String>,
     titles: Vec<String>,
     recordings: Vec<String>,
+    /// The sounds this cinematic brings, which join the map once nothing
+    /// stands in the way.
+    coming: BTreeSet<String>,
     /// What was asked for and isn't there, by script type.
     missing: RefCell<BTreeSet<(u16, String)>>,
 }
@@ -255,6 +260,8 @@ impl Names<'_> {
                 .iter()
                 .position(|(n, object)| n.eq_ignore_ascii_case(name) && takes(t, *object))
                 .map(|i| 0xffff_0000 | i as u32),
+            // As a string's: its number is written once it has one.
+            ty::SOUND if self.coming.contains(&Cx::key(SND, name).path) => Some(0),
             _ => self.tag(t, name).map(|id| id.0),
         };
         if found.is_none() && named {
@@ -435,6 +442,7 @@ impl Level {
             points: self.points.names(4),
             titles: self.titles.clone(),
             recordings: self.recordings.clone(),
+            coming: BTreeSet::new(),
             missing: RefCell::default(),
         }
     }
@@ -680,7 +688,7 @@ fn missing_animations(
 
 /// Puts `doc` in the map being built. Everything that stands in the way is
 /// named at once, and then the map is as it was.
-pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic) -> Result<(), String> {
+pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result<(), String> {
     let id = cx.set.scenario;
     let path = (cx.set.slots.iter())
         .find(|s| s.tag.as_ref().is_some_and(|t| t.id == id))
@@ -706,6 +714,17 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic) -> Result<(), String> {
         level.actor(cx.set, actor)?;
     }
 
+    for sound in &compiled.sounds {
+        let key = Cx::key(SND, &sound.tag);
+        if cx.set.find(key.group, &key.path).is_some() {
+            level.problems.push(format!("it has a {key} already"));
+        }
+    }
+    let made = mixes::made(&compiled.sounds, files).unwrap_or_else(|why| {
+        level.problems.extend(why);
+        Vec::new()
+    });
+
     source += &compiled.end_source;
     for name in [&doc.script, &doc.end_script()] {
         if scripts.has(name) {
@@ -726,7 +745,9 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic) -> Result<(), String> {
         Start::Script { .. } => {}
     }
 
-    let names = level.names(cx.set);
+    let mut names = level.names(cx.set);
+    let coming = compiled.sounds.iter();
+    names.coming = coming.map(|s| Cx::key(SND, &s.tag).path).collect();
     let catalog = Catalog::of_map(&scripts.all).map_err(|e| format!("the map's scripts: {e}"))?;
     let find = |t: u16, _: &str, token: &[u8]| names.find(t, token);
     let options = Options {
@@ -750,7 +771,12 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic) -> Result<(), String> {
             .map_err(|e| format!("start: {e}"))?,
         _ => after,
     };
+    drop(names);
 
+    for sound in &made {
+        crate::import::install(cx, &sound.tag, &sound.clip, sound.class)?;
+    }
+    let names = level.names(cx.set);
     let mut notes = missing_animations(cx, &after, scripts.all.scripts().len(), &names);
     let mut root = std::mem::replace(&mut level.root, Block::new(Vec::new()));
     scripts.write(&after, &names, &mut root)?;
@@ -761,6 +787,7 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic) -> Result<(), String> {
     cx.touch(id)?;
     cx.write_block(id, &key, root)?;
 
+    notes.extend(made.into_iter().filter_map(|sound| sound.note));
     notes.extend(lost_titles.iter().map(|t| {
         format!("the title {t:?} isn't shown yet: the build doesn't put titles in a map")
     }));
