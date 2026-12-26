@@ -4909,6 +4909,7 @@ dependencies = [
  "hud-kit",
  "level-geo",
  "level-palettes",
+ "level-read",
  "lsp-server",
  "lsp-types",
  "map",
@@ -6304,6 +6305,20 @@ dependencies = [
  "serde",
  "serde_json",
  "structure-pack",
+]
+
+[[package]]
+name = "level-read"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "building-kit",
+ "editor-core",
+ "level-geo",
+ "map",
+ "pathfind",
+ "scenario-core",
+ "tags",
 ]
 
 [[package]]

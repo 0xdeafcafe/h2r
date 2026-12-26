@@ -19,7 +19,6 @@ use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 mod anim;
 mod anim_usage;
 mod building_cmd;
-mod building_read;
 mod building_sheet;
 mod cache_cmd;
 mod cache_import;

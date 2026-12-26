@@ -13,8 +13,9 @@ use building_kit::report::{self, Pick};
 use building_kit::{Library, Report, Role, Settings, Style, Tries};
 use cli_help::Help;
 use editor_core::MapSource;
+use level_read::building::{self, Placements};
 
-use super::{building_read, building_sheet};
+use super::building_sheet;
 
 /// Disc maps with no level of their own.
 const NOT_LEVELS: [&str; 3] = ["mainmenu", "shared", "single_player_shared"];
@@ -170,9 +171,8 @@ fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T
 fn library(source: &MapSource, style: &Style) -> Result<Library> {
     let mut structures = Vec::new();
     for level in &style.levels {
-        let read =
-            building_read::level(source, level, building_read::Placements::First)
-                .with_context(|| format!("reading {level}"))?;
+        let read = building::level(source, level, Placements::First)
+            .with_context(|| format!("reading {level}"))?;
         if read.failed > 0 {
             eprintln!("{level}: {} sections did not decode", read.failed);
         }
