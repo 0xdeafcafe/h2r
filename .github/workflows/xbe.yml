@@ -113,9 +113,10 @@ jobs:
           mkdir "$RUNNER_TEMP/nextest"
           curl -fLsS https://get.nexte.st/0.9/mac | tar zxf - -C "$RUNNER_TEMP/nextest"
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
-          cargo build --locked --profile play -p cli --bin h2
           mv .converter "$RUNNER_TEMP/oxidise-source"
           cargo build --release --target-dir "$RUNNER_TEMP/converter" --manifest-path "$RUNNER_TEMP/oxidise-source/Cargo.toml"
+      - name: Build h2 for discovery
+        run: cargo build --locked --profile play -p cli --bin h2
       - name: Fetch the retail image
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
