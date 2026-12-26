@@ -102,7 +102,9 @@ form.
 
 ### Place
 
-The Library turns to **Pieces**: palettes at the top, pictures below. The pane
+The Library turns to **Pieces**: palettes at the top, pictures below, and the
+[structures of the player's own pack](../structure-pack.md#in-studios-library),
+which are dragged onto the level. The pane
 says how a piece lands (what it rests on, how far it leans, how deep it
 sinks), how each one differs (turn, size, which piece), what is like it, and
 how much room the level has. **One**, **Along a path** and **Scatter** are in

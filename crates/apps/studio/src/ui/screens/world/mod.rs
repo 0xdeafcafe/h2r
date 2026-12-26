@@ -16,6 +16,7 @@ mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod squads;
+mod structures;
 mod view;
 
 use crate::app::interact::{Payload, Target};
@@ -75,16 +76,19 @@ fn playing(app: &App) -> Option<&'static str> {
 }
 
 /// What a thing carried over the picture is, for `App::drop_check`: a tag
-/// of the Library, or a row of the Level pane.
+/// or a structure of the Library, or a row of the Level pane.
 enum Load {
     Tag(Payload),
     Copy(scenario_edit::BlockKind, usize),
+    /// A structure of the player's own pack, by its key.
+    Structure(String),
 }
 
 fn load(cargo: &Cargo) -> Option<Load> {
     match cargo {
         Cargo::Tag { path, class } => Some(Load::Tag(Payload::Tag(format!("tag:{class}:{path}")))),
         Cargo::Thing(thing) => level::entry_of(thing).map(|(kind, i)| Load::Copy(kind, i)),
+        Cargo::Structure(key) => Some(Load::Structure(key.clone())),
         _ => None,
     }
 }
@@ -194,12 +198,22 @@ impl World {
                     Some(why) => Err(why.to_owned()),
                     None => Ok("Puts a copy here".to_owned()),
                 },
+                Load::Structure(_) => match app.replace_structure_off() {
+                    Some(why) => Err(why.to_owned()),
+                    None => Ok("Stands it here and builds the map again".to_owned()),
+                },
             })
         });
         let (Some(carried), Some(at)) = (dropped, at) else { return };
         cx.actions.extend(match load(&carried.what) {
             Some(Load::Tag(payload)) => Some(Action::Drop { payload, target: Target::Viewport { at } }),
             Some(Load::Copy(kind, i)) => Some(Action::PlaceAt(kind, Some(i), at)),
+            Some(Load::Structure(key)) => {
+                if let Err(why) = cx.app.stand_structure(&key, at) {
+                    cx.app.info(why);
+                }
+                None
+            }
             None => None,
         });
     }

@@ -47,6 +47,7 @@ pub mod window_capture;
 mod favourites;
 mod kept;
 pub(crate) mod palettes;
+pub(crate) mod structure_shelf;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -1126,6 +1127,7 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1481,6 +1483,7 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            structure_shelf: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
