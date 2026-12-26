@@ -414,6 +414,11 @@ pub trait Mem: Send + Sync {
     fn process(&self) -> Option<Arc<dyn Mem>> {
         None
     }
+    /// Logical year, month, day, hour, minute and second, when a kernel is installed.
+    /// Like the counter, read only outside memory closures.
+    fn calendar(&self) -> Option<[u16; 6]> {
+        None
+    }
     /// The next value of the guest's time-stamp counter, the one `rdtsc` reads
     /// (`runtime::tsc`), when this is the process's memory; `None` for a
     /// harness's. Called with no memory closure open: the counter's clock
@@ -436,6 +441,9 @@ impl<M: Mem + ?Sized> Mem for Arc<M> {
     }
     fn process(&self) -> Option<Arc<dyn Mem>> {
         (**self).process()
+    }
+    fn calendar(&self) -> Option<[u16; 6]> {
+        (**self).calendar()
     }
     fn tsc(&self) -> Option<u64> {
         (**self).tsc()
@@ -514,6 +522,10 @@ impl Cx {
     /// The registers at entry (`esp` points at the return address).
     pub fn entry(&self) -> Regs {
         self.0.entry
+    }
+    /// The kernel calendar ([`Mem::calendar`]). Call outside memory closures.
+    pub fn calendar(&self) -> Option<[u16; 6]> {
+        self.0.mem.calendar()
     }
     /// The guest's next `rdtsc` value ([`Mem::tsc`]), or `None` for a context
     /// whose memory has no counter (a harness's). Never call it inside

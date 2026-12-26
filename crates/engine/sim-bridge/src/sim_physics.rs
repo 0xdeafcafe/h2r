@@ -11,7 +11,7 @@ pub struct NativePhysics;
 /// replay the retail frame at their resume sites,
 /// and the kernels they absorb answer every call they cover
 /// (`engine::sim_physics::parity`): the broadphase batch update, the
-/// island integrate, the deactivation test, the convex agent's process
+/// deactivation test, the convex agent's process
 /// call, the closest-feature query, the add-point call and the contact
 /// commit. A call a kernel cannot take is counted by reason. The structure
 /// polygon builder is Rust whole (`engine::sim_physics::structure_polygon`),
@@ -300,27 +300,6 @@ fn install_physics(b: &mut Builder) {
             .context_only()
             .after_feature("sim-submix");
     }
-    // The island integrate: `parity::integrate_enter` answers every call
-    // its model takes. A declined call, counted by reason, runs the
-    // entry's frame replay with its resume sites. Ordered as the other
-    // world entries.
-    let integrate = &engine::sim_physics::ISLAND_INTEGRATE;
-    b.raw()
-        .implement(integrate.point, PHYSICS, move |cpu, ctx, pc| {
-            if pc == integrate.point.base {
-                let step = {
-                    let mut mem = ctx.memory();
-                    parity::integrate_enter(cpu, &mut mem)
-                };
-                if let Step::Answered { target } = step {
-                    return Ok(TransferAbi::ret(target));
-                }
-            }
-            replay(integrate, cpu, ctx, pc)
-        })
-        .resumes(integrate.resumes)
-        .context_only()
-        .after_feature("sim-submix");
     // The structure polygon builder, whole: every call is answered in Rust
     // (one retail has no defined answer for gets the empty shape and a
     // gap), so its lifted body leaves the lift
@@ -574,16 +553,23 @@ mod tests {
                 assert!(hook.continuation_sites().0.is_empty());
             }
         }
-        for port in PHYSICS_PORTS.iter().chain([&engine::sim_physics::ISLAND_INTEGRATE]) {
+        for port in PHYSICS_PORTS {
             let chain = &plan.chains[&port.point.base];
             let hook = chain.implement.as_ref().unwrap();
             assert_eq!(hook.label, PHYSICS);
             assert_eq!(hook.continuation_sites().0, port.resumes);
         }
+        // The shell drives both operations directly, even on a cold solver.
+        for point in [&points::HAVOK_ISLAND_INTEGRATE, &points::HAVOK_ISLAND_SOLVE] {
+            assert!(!plan.chains.contains_key(&point.base), "{}", point.name);
+        }
         // The checkpoint bracket is an async entry, and the step wrapper
         // and the collide phase have no hook: Rust owns both.
         let bracket = plan.chains[&points::HAVOK_CHECKPOINT_BRACKET.base].implement.as_ref().unwrap();
         assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
+        let registration = plan.chains[&points::HAVOK_AGENT_REGISTRATION.base].implement.as_ref().unwrap();
+        assert_eq!(registration.label, PHYSICS);
+        assert!(registration.replaces_guest() && registration.continuation_sites().0.is_empty());
         let rebuild = plan.chains[&points::HAVOK_ISLAND_REBUILD.base].implement.as_ref().unwrap();
         assert!(rebuild.replaces_guest() && rebuild.continuation_sites().0.is_empty());
         // The level-mesh agents are typed entries with no lifted body to
@@ -637,15 +623,15 @@ mod tests {
         assert!(chain.implement.is_none() && chain.before.len() == 1);
         assert_eq!(
             plan.chains.len(),
-            // The world passes; 14 more: the first-person pose, eight
-            // implementations (integrate, polygon, convex, query, add
+            // The world passes; 13 more: the first-person pose, seven
+            // implementations (polygon, convex, query, add
             // point, commit, deactivation, broadphase), three observed
             // chains (two motion methods, MOPP box), the checkpoint
             // bracket and the island rebuild; the weld pass and its
-            // leaves; the six level-mesh agents; the contact listener;
-            // the four lifecycle drivers. The five `replaces_guest_at`
+            // leaves; the six level-mesh agents and their registration;
+            // the contact listener and four lifecycle drivers. The five `replaces_guest_at`
             // bodies add no chain.
-            PHYSICS_PORTS.len() + 1 + 8 + 3 + 2 + 1 + engine::sim_physics::weld_leaves::POINTS.len() + 6 + 1 + 4,
+            PHYSICS_PORTS.len() + 1 + 7 + 3 + 2 + 1 + engine::sim_physics::weld_leaves::POINTS.len() + 6 + 1 + 1 + 4,
             "unexpected extra chains"
         );
     }

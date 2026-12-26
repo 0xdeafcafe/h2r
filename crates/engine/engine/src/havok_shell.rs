@@ -3424,6 +3424,68 @@ mod tests {
         integrate_island(&mut g, island, input);
     }
 
+    #[test]
+    fn cold_hinge_retries_the_same_island_once_after_solver_key() {
+        use sim_havok::{island_solve as solve, joint, motion::SolverClass};
+
+        let mut g = guest(WORLD_OBJECT);
+        let (island, input, world, a, b) = free_island(&mut g);
+        let list = island + 0x1000;
+        let hinge = list + 0x100;
+        let vt = list + 0x200;
+        let buffer = list + 0x300;
+        g.put_u32(island + island_integrate::ISLAND_CONSTRAINTS, list)
+            .put_u32(island + island_integrate::ISLAND_CONSTRAINT_COUNT, 1)
+            .put_u32(list, hinge)
+            .put_u32(hinge, vt)
+            .put_u32(vt + solve::CONSTRAINT_BUILD_SLOT, joint::HINGE_BUILD);
+        let entities = g.u32(island + island_integrate::ISLAND_ENTITIES).unwrap();
+        for (i, body, slot, class) in [
+            (0, a, solve::CONSTRAINT_ENTITY_A, SolverClass::Keyframed),
+            (1, b, solve::CONSTRAINT_ENTITY_B, SolverClass::Sphere),
+        ] {
+            let entity = g.u32(entities + 4 * i).unwrap();
+            let table = g.u32(body).unwrap();
+            let (accumulate, export) = class.slots();
+            g.put_u32(hinge + slot, entity)
+                .put_u32(table + solve::MOTION_ACCUMULATE_SLOT, accumulate)
+                .put_u32(table + solve::MOTION_EXPORT_SLOT, export)
+                .put_u32(body + solve::MOTION_ACCUMULATOR, 0xfeed_0000 + i);
+        }
+        // put_u32 maps the otherwise absent page at 0x00484000.
+        g.put_u32(solve::SOLVER_BUFFER, buffer)
+            .put_u32(buffer + solve::BUFFER_BASE, SPARE)
+            .put_u32(buffer + solve::BUFFER_SIZE, 0x1000)
+            .put_u8(solve::TABLES_READY, 0);
+
+        let mut shell = Shell::new(BLOCK);
+        shell.step_world = world;
+        shell.stage = Stage::IslandIntegrate { island, input };
+        shell.after_int = Stage::Finished;
+        let key = Want::new(C::SolverKey);
+        assert_eq!(key.target, 0x0031_c7d0);
+        assert_eq!(shell.advance(&mut g, 0).unwrap(), Next::Call(key));
+        assert_eq!(shell.stage, Stage::IntegratePairs { island, input });
+
+        // Return without setting the ready byte. A retry of the key call,
+        // a memory fault or any unrelated panic must fail this test.
+        let tables = || solve::fallbacks().0[solve::Fallback::Tables as usize].1;
+        let before = tables();
+        let retry = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| shell.advance(&mut g, 0)));
+        if logging::gap::panics() {
+            let panic = retry.expect_err("expected a cold-table gap on the second advance");
+            let message = panic.downcast_ref::<String>().expect("formatted solver gap");
+            assert!(message.contains("physics.solve: the island solve declined (tables:"), "{message}");
+        } else {
+            assert_eq!(retry.unwrap().unwrap(), Next::Done);
+        }
+        assert!(tables() > before);
+        assert_eq!(g.u32(a + solve::MOTION_ACCUMULATOR).unwrap(), 0xfeed_0000);
+        assert_eq!(g.u32(b + solve::MOTION_ACCUMULATOR).unwrap(), 0xfeed_0001);
+        assert_eq!(g.u8(buffer + solve::BUFFER_BUSY).unwrap(), 0);
+        assert_eq!(g.u8(solve::TABLES_READY).unwrap(), 0);
+    }
+
     /// `0x31c100` is `sim_havok::island_solve`, run inline, with no lifted entry behind it: an
     /// island with pairs that the model declines (here, words it cannot read) is a named stop.
     #[test]

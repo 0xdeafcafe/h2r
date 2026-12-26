@@ -1,5 +1,5 @@
 //! The object delete `0xb8540` for a script builtin: [`sim_objects::object_delete`]
-//! run over the segment's [`Cx`], its callees guest calls
+//! run over the segment's [`Cx`], including the typed script variable clear
 //! (docs/formats/hs/hs_vm.md, "Builtins in Rust").
 //!
 //! A builtin body runs inside one `Cx::write` segment and cannot make a guest
@@ -13,11 +13,11 @@
 use guest_layout::Datum;
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, GuestCall, Regs};
-use guest_layout::memory::MemFault;
+use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
-use sim_objects::object_delete::delete;
+use sim_objects::object_delete::{DeleteHost, delete};
 
 /// The tag instance table: `+8` of a 16-byte entry is the tag's data.
 const TAG_ENTRIES: u32 = 0x004e_3b44;
@@ -69,6 +69,12 @@ impl GuestMem for Rt {
     }
 }
 
+impl DeleteHost for Rt {
+    fn with_memory<T>(&mut self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<T, MemFault>) -> T {
+        self.cx.write(f).expect("script object delete data arrays")
+    }
+}
+
 impl Callout for Rt {
     async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
         let reserve = self.cx.entry().esp.wrapping_sub(self.low);
@@ -92,6 +98,8 @@ pub async fn object(cx: &Cx, reserve: u32, object: u32) {
 fn delete_report_preserves_the_script_drivers_ebx() {
     use guest_layout::entry::{EntryFuture, Ret, testing};
     use guest_layout::testing::FakeGuest;
+    use sim_objects::functions::evaluator::SCRIPT_VARIABLES;
+    use sim_objects::object_delete::function_variables::Table;
     use sim_objects::object_delete::{FRAME_BYTES, callee};
 
     const STACK: u32 = 0x0030_0000;
@@ -99,6 +107,7 @@ fn delete_report_preserves_the_script_drivers_ebx() {
     const ARRAY: u32 = 0x0060_0000;
     const HEADER: u32 = 0x0060_0100;
     const BODY: u32 = 0x0061_0000;
+    const VARIABLES: u32 = 0x0062_0000;
     const OBJECT: u32 = 0xe200_0000;
     let driver = |cx: Cx| -> EntryFuture {
         Box::pin(async move {
@@ -113,16 +122,24 @@ fn delete_report_preserves_the_script_drivers_ebx() {
             .put_u32(ARRAY + DATA, HEADER)
             .put_u16(HEADER, (OBJECT >> 16) as u16)
             .put_u32(HEADER + 8, BODY)
-            .put_u8(BODY + 0xaf, 0xff);
+            .put_u8(BODY + 0xaf, 0xff)
+            .put_u8(BODY + 0xc1, 0x82)
+            .put_u32(SCRIPT_VARIABLES, VARIABLES)
+            .map(VARIABLES, 0x300)
+            .put_u32(VARIABLES + Table::OWNERS, OBJECT)
+            .put_u32(VARIABLES + Table::OWNERS + 4, OBJECT ^ 0x10000);
         let regs = Regs { esp: STACK, ebx, ..Default::default() };
         let run = testing::run(&driver, guest, regs, |call, _| {
             Regs { eax: u32::from(call.target == callee::REPORTED), ..Default::default() }
         });
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(run.guest.u8(BODY + 0xc1).unwrap(), 0x80);
+        assert_eq!(run.guest.u32(VARIABLES + Table::OWNERS).unwrap(), Table::FREE);
+        assert_eq!(run.guest.u32(VARIABLES + Table::OWNERS + 4).unwrap(), OBJECT ^ 0x10000);
         let targets: Vec<_> = run.calls.iter().map(|call| call.target).collect();
         assert_eq!(targets, [
             callee::EXEMPT, callee::REPORTED, callee::REPORT, callee::MARK, callee::BODY,
-            callee::UNLINK, callee::WAKE, callee::CELLS, callee::TAIL,
+            callee::UNLINK, callee::WAKE, callee::CELLS,
         ]);
         let report = &run.calls[2];
         assert_eq!(report.ebx, Some(ebx));
