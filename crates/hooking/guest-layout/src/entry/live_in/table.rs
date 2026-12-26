@@ -1414,7 +1414,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x002775d0, ECX, ECX, ECX), // hs-runtime
     (0x00278300, EDI, EDI, ESI | EDI), // native-simulation-physics
     (0x00278f00, 0, ESI | EDI, ESI | EDI), // native-simulation-physics, sim-native, sim-tick
-    (0x002797a0, ECX, ECX, ECX), // sim-tick
     (0x002798a0, ESI, ESI, ESI), // sim-native
     (0x00279d40, EAX | EDX, EAX | EDX, EAX | EDX), // sim-native
     (0x00279d80, 0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native

@@ -21,7 +21,7 @@
 //! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`crate::havok_pressure::Check`] inline |
 //! | 9 | timer object set: `0x2d8ab0` | the same named panic |
 //! | 10 | walk depth `[0x51ecb0]` += 1; record byte `+0x18` = 0 | the same stores |
-//! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`Callee::Next`], [`Callee::Sync`] |
+//! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`sim_havok::entity_iterator::advance`], [`Callee::Sync`] |
 //! | 12 | walk depth -= 1 | the same store |
 //! | 13 | the pending list `[rec + 8]`, cursor `+0x14`, count `+0xc`: each entry's count `[e + 6]` falls; at 0 `0x279740(e)` keeps it at 1 or its virtual `[[e]](1)` destroys it; (inline) then `0x30bc40(e, &byte)` (inline: the byte is `[[e + 0x44] + 0x29]`, 0 with no component) and, when the byte is 0, `0x1c4a20(e)` | [`Callee::Destroy`], [`Callee::Sync`] |
 //! | 14 | `0x278300` (edi = record): the list's tail, which resets cursor and count (inline, the entries' counts fall as in 13) | [`Callee::Destroy`] |
@@ -82,6 +82,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use sim_havok::deactivation;
+use sim_havok::entity_iterator::{self, Bounds, Cursor, Islands, Selection};
 use sim_havok::island_integrate;
 use sim_havok::island_solve;
 use sim_havok::layout as l;
@@ -156,8 +157,6 @@ pub enum Callee {
     Overflow,
     /// `0x1c4260`: bodies to objects.
     Bodies,
-    /// `0x2797a0`: the body iterator's next (`ecx` = iterator, `al` = more).
-    Next,
     /// `0x1c4a20`: one entity's body to its object (`ecx` = entity).
     Sync,
     /// A pending entry's virtual destructor, `[[e]]` (thiscall, `ret 4`).
@@ -223,7 +222,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 28] = [
+pub const CALLEES: [Declared; 27] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -231,7 +230,6 @@ pub const CALLEES: [Declared; 28] = [
     declared(0x0032_12c5, "clearfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0027_8f00, "physics_overflow", BOTH, BOTH),
     declared(0x001c_4260, "bodies_to_objects", PHYSICS, BOTH),
-    declared(0x0027_97a0, "body_iterator_next", PHYSICS, StoreSet::EMPTY),
     declared(0x001c_4a20, "entity_sync", PHYSICS, OBJECTS),
     // Not a function: the target is the entry's table's, read at the call.
     declared(0, "pending_destroy", BOTH, BOTH),
@@ -280,7 +278,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0032_12c5,
     0x0027_8f00,
     0x001c_4260,
-    0x0027_97a0,
     0x001c_4a20,
     0x0037_28c0,
     0x001c_4040,
@@ -518,10 +515,8 @@ enum Stage {
     Bodies,
     PressureAfter,
     Walk,
-    /// The iterator's next returned.
+    /// Find and sync the next entity in the live world.
     Visit,
-    /// An entity's sync returned: ask for the next.
-    Again,
     WalkDone,
     /// The top of the pending loop, the cursor not yet advanced.
     Entry,
@@ -694,6 +689,88 @@ enum Pass {
     Split(Split),
     /// The agent pass `0x3173f0` run for a removal.
     Agents(Agents),
+}
+
+/// The step's iterator lives in its frame across entity syncs.
+struct BodyCursor<'a> {
+    m: &'a mut dyn GuestMemory,
+    it: u32,
+}
+
+impl BodyCursor<'_> {
+    fn reset(&mut self, island: i32) -> Result<(), MemFault> {
+        self.m.set_u32(self.it.wrapping_add(4), island as u32)?;
+        self.set_slot(0)
+    }
+
+    fn array(&self, list: Islands) -> Result<u32, MemFault> {
+        let world = self.m.u32(self.it.wrapping_add(0xc))?;
+        Ok(world.wrapping_add(match list {
+            Islands::Active => W_ISLANDS,
+            Islands::Inactive => W_INACTIVE,
+        }))
+    }
+}
+
+impl Cursor for BodyCursor<'_> {
+    type Error = MemFault;
+
+    fn rewind(&mut self) -> Result<Selection, MemFault> {
+        let mode = self.selection()?;
+        self.reset(0)?;
+        Ok(mode)
+    }
+
+    fn select_inactive(&mut self) -> Result<(), MemFault> {
+        self.m.set_u8(self.it.wrapping_add(1), 1)
+    }
+
+    fn slot(&mut self) -> Result<i32, MemFault> {
+        Ok(self.m.u32(self.it.wrapping_add(8))? as i32)
+    }
+
+    fn set_slot(&mut self, slot: i32) -> Result<(), MemFault> {
+        self.m.set_u32(self.it.wrapping_add(8), slot as u32)
+    }
+
+    fn inactive(&mut self) -> Result<bool, MemFault> {
+        Ok(self.m.u8(self.it.wrapping_add(1))? != 0)
+    }
+
+    fn switch_and_rewind(&mut self) -> Result<(), MemFault> {
+        self.select_inactive()?;
+        self.reset(0)
+    }
+
+    fn inactive_after_scan(&mut self, _found: bool) -> Result<bool, MemFault> {
+        self.inactive()
+    }
+
+    fn selection(&mut self) -> Result<Selection, MemFault> {
+        Ok(Selection(self.m.u32(self.it.wrapping_add(0x10))?))
+    }
+
+    fn islands(&mut self, list: Islands) -> Result<Bounds, MemFault> {
+        let array = self.array(list)?;
+        let index = self.m.u32(self.it.wrapping_add(4))? as i32;
+        let count = self.m.u32(array.wrapping_add(l::ARRAY_COUNT))? as i32;
+        Ok(Bounds { index, count })
+    }
+
+    fn entities(&mut self, list: Islands) -> Result<(i32, Bounds), MemFault> {
+        let island = self.m.u32(self.it.wrapping_add(4))?;
+        let array = self.array(list)?;
+        let data = self.m.u32(array)?;
+        let body = self.m.u32(data.wrapping_add(island.wrapping_mul(4)))?;
+        let index = self.slot()?;
+        let count = self.m.u32(body.wrapping_add(ISLAND_ENTITY_COUNT))? as i32;
+        Ok((island as i32, Bounds { index, count }))
+    }
+
+    fn move_to_island(&mut self, list: Islands, index: i32) -> Result<Bounds, MemFault> {
+        self.reset(index)?;
+        self.islands(list)
+    }
 }
 
 impl Shell {
@@ -2261,14 +2338,14 @@ impl Shell {
                     m.set_u32(it.wrapping_add(8), u32::MAX)?;
                     m.set_u32(it.wrapping_add(0xc), self.world)?;
                     self.stage = Stage::Visit;
-                    return Ok(Next::Call(Want::new(Callee::Next).ecx(it)));
                 }
                 Stage::Visit => {
-                    if eax & 0xff == 0 {
+                    let it = self.block.wrapping_add(ITERATOR);
+                    let island = m.u32(it.wrapping_add(4))? as i32;
+                    if entity_iterator::advance(&mut BodyCursor { m, it }, island)?.is_none() {
                         self.stage = Stage::WalkDone;
                         continue;
                     }
-                    let it = self.block.wrapping_add(ITERATOR);
                     let second = m.u8(it.wrapping_add(1))? != 0;
                     let index = m.u32(it.wrapping_add(4))?;
                     let slot = m.u32(it.wrapping_add(8))?;
@@ -2277,13 +2354,7 @@ impl Shell {
                     let body = m.u32(bodies.wrapping_add(index.wrapping_mul(4)))?;
                     let entities = m.u32(body.wrapping_add(0x3c))?;
                     let entity = m.u32(entities.wrapping_add(slot.wrapping_mul(4)))?;
-                    self.stage = Stage::Again;
                     return Ok(Next::Call(Want::new(Callee::Sync).ecx(entity)));
-                }
-                Stage::Again => {
-                    self.stage = Stage::Visit;
-                    let it = self.block.wrapping_add(ITERATOR);
-                    return Ok(Next::Call(Want::new(Callee::Next).ecx(it)));
                 }
                 Stage::WalkDone => {
                     let depth = m.u16(WALK_DEPTH)?;
@@ -2944,7 +3015,7 @@ mod tests {
         let mut g = guest(WORLD_OBJECT);
         let calls = run(&mut g, |_, _| 0);
         let order: Vec<_> = calls.iter().map(|w| w.callee).collect();
-        assert_eq!(order, [C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::Next]);
+        assert_eq!(order, [C::Control, C::Clear, C::Control, C::Overflow, C::Bodies]);
         assert_eq!(calls[0].args, CONTROL_BEFORE);
         assert_eq!(calls[2].args, CONTROL_AFTER);
         // With no call between them, the step's `|= 0x1f80` and the clear's `&= !0x3f` ride one call.
@@ -3165,34 +3236,21 @@ mod tests {
     #[test]
     fn the_walk_syncs_each_entity_the_iterator_names() {
         let mut g = guest(WORLD_OBJECT);
-        let (first, second, body_a, body_b, ents_a, ents_b) = (0x0060_3100, 0x0060_3200, 0x0060_3300, 0x0060_3400, 0x0060_3500, 0x0060_3600);
-        g.put_u32(WORLD_OBJECT + 8, first).put_u32(WORLD_OBJECT + 0x14, second);
-        g.put_u32(first + 4, body_a).put_u32(second + 8, body_b);
-        g.put_u32(body_a + 0x3c, ents_a).put_u32(body_b + 0x3c, ents_b);
-        g.put_u32(ents_a + 12, 0xaaaa).put_u32(ents_b + 4, 0xbbbb);
-        // Two hits: the first array's body 1, slot 3; the second array's body 2, slot 1.
-        let it = BLOCK + ITERATOR;
-        let mut nexts = 0;
-        let calls = run(&mut g, |w, g| match w.callee {
-            C::Next => {
-                nexts += 1;
-                match nexts {
-                    1 => {
-                        g.put_u8(it + 1, 0).put_u32(it + 4, 1).put_u32(it + 8, 3);
-                    }
-                    2 => {
-                        g.put_u8(it + 1, 1).put_u32(it + 4, 2).put_u32(it + 8, 1);
-                    }
-                    _ => {}
-                }
-                // Only `al` is the answer.
-                u32::from(nexts <= 2) | 0x1234_5600
+        let (active, empty, body, entities) = (0x0060_3100, 0x0060_3200, 0x0060_3300, 0x0060_3500);
+        let calls = run(&mut g, |w, g| {
+            if w.callee == C::Bodies {
+                // Set up the post-step world. Skip an empty island, then visit both slots.
+                g.put_u32(WORLD_OBJECT + W_ISLANDS, active).put_u32(WORLD_OBJECT + W_ISLAND_COUNT, 2);
+                g.put_u32(active, empty).put_u32(active + 4, body);
+                g.put_u32(body + ISLAND_ENTITIES, entities).put_u32(body + ISLAND_ENTITY_COUNT, 2);
+                g.put_u32(entities, 0xaaaa).put_u32(entities + 4, 0xbbbb);
             }
-            _ => 0,
+            0x1234_5600
         });
         let synced: Vec<_> = calls.iter().filter(|w| w.callee == C::Sync).map(|w| w.ecx.unwrap()).collect();
         assert_eq!(synced, [0xaaaa, 0xbbbb]);
-        assert_eq!(nexts, 3);
+        let it = BLOCK + ITERATOR;
+        assert_eq!((g.u8(it + 1).unwrap(), g.u32(it + 4).unwrap(), g.u32(it + 8).unwrap()), (1, 0, 0));
     }
 
     /// Two awake islands of [`WORLD_OBJECT`] for a merge of `b` into `a`, and their words.
@@ -3659,7 +3717,7 @@ mod tests {
         g.put_u32(MONITOR_TIMER, 0x1234);
         let calls = run(&mut g, |_, _| 0);
         let order: Vec<_> = calls.iter().map(|w| w.callee).collect();
-        assert_eq!(order, [C::MonitorReserve, C::MonitorRewind, C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::MonitorFlush, C::Next]);
+        assert_eq!(order, [C::MonitorReserve, C::MonitorRewind, C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::MonitorFlush]);
         assert_eq!((calls[0].target, calls[0].args.clone()), (MONITOR_RESERVE, vec![MONITOR_BYTES]));
         assert_eq!(calls[1].target, MONITOR_REWIND);
         assert_eq!((calls[7].target, calls[7].ecx), (MONITOR_FLUSH, Some(0x1234)));

@@ -6039,14 +6039,13 @@ fn sh_skip_report(cpu: &mut Cpu, mem: &FlatMemory) -> bool {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 20] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 19] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
-    (0x0027_97a0, ShellCallee::Next, 0, 0),
     (0x001c_4a20, ShellCallee::Sync, 0, 0),
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
     // What the island passes call (they and the agent pass run lifted in the oracle).
@@ -6074,8 +6073,6 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 20] = [
 /// What the stubs answer, drawn once per case so both sides get the same.
 #[derive(Clone)]
 struct ShellScript {
-    /// The iterator's hits: array selector, body index, entity slot.
-    hits: std::collections::VecDeque<(u8, u32, u32)>,
     /// What a merge or a broadphase update adds to the overflow pool's first entry.
     bumps: std::collections::VecDeque<u32>,
     /// How many proxies a broadphase query finds, and how many islands a pair update collects.
@@ -6087,10 +6084,8 @@ struct ShellScript {
     drops: std::collections::VecDeque<bool>,
 }
 
-/// What a stub does: fills the iterator its caller passed, and returns
-/// `eax` (only `al` is read for the iterator).
+/// The side effects and result of a shell callout.
 enum ShellReply {
-    Iterator { it: u32, hit: Option<(u8, u32, u32)> },
     Eax(u32),
     /// Raises the overflow pool's first entry (the callee used overflow stack) and returns.
     Bump(u32),
@@ -6109,7 +6104,10 @@ enum ShellReply {
 
 impl ShellScript {
     fn new(r: &mut Rng) -> Self {
-        let hits = (0..r.below(5)).map(|_| (r.below(2) as u8, r.below(3), r.below(4))).collect();
+        // Preserve the case sequence while the oracle walks real islands.
+        for _ in 0..r.below(5) {
+            let _ = (r.below(2), r.below(3), r.below(4));
+        }
         // Keep the seed sequence for the remaining answers after the
         // 32 keep decisions and 16 deactivator decisions.
         for _ in 0..(32 + 16) {
@@ -6120,14 +6118,13 @@ impl ShellScript {
         let collects = (0..16).map(|_| r.below(4)).collect();
         let evicts = (0..16).map(|_| r.below(3) as u8).collect();
         let drops = (0..8).map(|_| r.below(2) == 1).collect();
-        ShellScript { hits, bumps, queries, collects, evicts, drops }
+        ShellScript { bumps, queries, collects, evicts, drops }
     }
 
-    /// The answer for `callee`, whose first stack argument or `ecx` is `it`.
+    /// The answer for this shell callout.
     fn reply(&mut self, callee: ShellCallee, ecx: u32, args: [u32; 3]) -> ShellReply {
         let arg = args[0];
         match callee {
-            ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
             ShellCallee::LifoTake | ShellCallee::LifoBlock => ShellReply::Take { bytes: arg },
             ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
@@ -6663,14 +6660,6 @@ fn sh_pools(r: &mut Rng, mem: &mut FlatMemory) {
 /// A stub's answer applied to `bytes` (RAM from address 0): the `eax` it returns.
 fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
     match reply {
-        ShellReply::Iterator { it, hit } => {
-            let Some((sel, index, slot)) = hit else { return 0x4321_0000 };
-            let it = it as usize;
-            bytes[it + 1] = sel;
-            bytes[it + 4..it + 8].copy_from_slice(&index.to_le_bytes());
-            bytes[it + 8..it + 12].copy_from_slice(&slot.to_le_bytes());
-            0x4321_0001
-        }
         ShellReply::Eax(v) => v,
         ShellReply::Query { array, n } => {
             let at = array as usize;
@@ -6765,7 +6754,7 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, eax: u32, args: [u32; 3],
         // The island passes' callees: stack-held arrays and frames folded to one value.
         ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
-        ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
+        ShellCallee::Sync => call.ecx = sh_norm(ecx),
         ShellCallee::Destroy => (call.ecx, call.a0) = (ecx, a0),
         _ => {}
     }
@@ -6836,6 +6825,7 @@ fn havok_shell_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
     code.prime(shell::ENTRY);
+    code.prime(0x0027_97a0);
     prime_pressure(&mut code);
     code.prime(0x002e_90a0);
     // The lifted wrapper, collide phase and island collide run for real; only their callees are stubbed.
