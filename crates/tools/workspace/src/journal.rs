@@ -28,6 +28,7 @@
 //! differ by ([`diff_patches`]), the name ([`name_of`]), appending
 //! ([`record`]), renaming ([`rename`]) and a revert's plan
 //! ([`plan_revert`]), which Studio writes as a change of its own.
+use hostfs::PathExt;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -488,7 +489,7 @@ pub fn path(dir: &Path) -> PathBuf {
 /// empty journal. A journal of a later format is refused by what it says.
 pub fn read(dir: &Path) -> Result<Journal, String> {
     let file = path(dir);
-    let text = match std::fs::read_to_string(&file) {
+    let text = match hostfs::read_to_string(&file) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Journal { format: FORMAT, changes: Vec::new() }),
         Err(e) => return Err(format!("{}: {e}", file.display())),
@@ -537,10 +538,10 @@ pub fn keep(dir: &Path, bytes: &[u8]) -> Result<String, String> {
     let sha = Sha256::of(bytes).to_string();
     let folder = dir.join(BLOBS);
     let file = folder.join(&sha);
-    if file.is_file() {
+    if file.fs_is_file() {
         return Ok(sha);
     }
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    hostfs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     content::store::write_atomic(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(sha)
 }
@@ -551,7 +552,7 @@ pub fn blob(dir: &Path, sha: &str) -> Result<Vec<u8>, String> {
         return Err(format!("{sha:?} is not a SHA-256"));
     }
     let file = dir.join(BLOBS).join(sha);
-    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let bytes = hostfs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     if Sha256::of(&bytes).to_string() != sha {
         return Err(format!("{}: the bytes do not match their hash", file.display()));
     }
@@ -772,10 +773,7 @@ pub fn plan_revert(
 
 /// Now in UTC: `2026-12-16T14:02:00Z`.
 pub fn now() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    utc(secs)
+    utc(timeline::host_clock::since_unix_epoch().as_secs())
 }
 
 /// Unix seconds `secs` as `YYYY-MM-DDTHH:MM:SSZ`.

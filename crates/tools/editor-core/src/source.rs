@@ -3,8 +3,8 @@
 //! file, or a folder of `.map` files (an extracted `maps` directory).
 //! Read-only; nothing is copied anywhere.
 
+use hostfs::{File, PathExt};
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -102,7 +102,7 @@ impl MapSource {
     /// Opens `path`: a directory as a folder of maps, a `.map` file as a
     /// loose map, anything else as a disc image.
     pub fn open(path: &Path) -> Result<Self> {
-        if path.is_dir() {
+        if path.fs_is_dir() {
             if folder_maps(path).is_empty() {
                 bail!("no .map files in {}", path.display());
             }
@@ -112,7 +112,7 @@ impl MapSource {
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("map"));
         if is_map {
-            if !path.is_file() {
+            if !path.fs_is_file() {
                 bail!("{} is not a file", path.display());
             }
             // Fail now rather than on first use.
@@ -183,7 +183,7 @@ impl MapSource {
                 let p = self
                     .loose_file(name)
                     .with_context(|| format!("no {name}.map"))?;
-                let len = std::fs::metadata(&p)?.len();
+                let len = hostfs::metadata(&p)?.len();
                 Ok(Map::from_region(BufReader::new(File::open(&p)?), 0, len)?)
             }
         }
@@ -225,15 +225,15 @@ impl MapSource {
         };
         let dirs: Vec<&Path> = dir.into_iter().chain(dir.and_then(Path::parent)).collect();
         for d in &dirs {
-            let found = std::fs::read_dir(d).ok().and_then(|entries| {
+            let found = hostfs::read_dir(d).ok().and_then(|entries| {
                 entries.flatten().map(|e| e.path()).find(|p| {
-                    p.is_file()
+                    p.fs_is_file()
                         && p.file_name()
                             .is_some_and(|n| n.eq_ignore_ascii_case("default.xbe"))
                 })
             });
             if let Some(p) = found {
-                let bytes = std::fs::read(&p).with_context(|| format!("read {}", p.display()))?;
+                let bytes = hostfs::read(&p).with_context(|| format!("read {}", p.display()))?;
                 return Ok((p.display().to_string(), bytes));
             }
         }
@@ -262,7 +262,7 @@ impl MapSource {
             return Some(p.clone());
         }
         let sibling = p.parent()?.join(format!("{want}.map"));
-        sibling.is_file().then_some(sibling)
+        sibling.fs_is_file().then_some(sibling)
     }
 
     /// A raw-resource reader for map `local`: the map itself plus whichever
@@ -284,7 +284,7 @@ impl MapSource {
                 }
                 MapSource::Loose(_) | MapSource::Folder(_) => {
                     if let Some(p) = self.loose_file(name) {
-                        let len = std::fs::metadata(&p)?.len();
+                        let len = hostfs::metadata(&p)?.len();
                         files.push((file, p, 0, len));
                     }
                 }
@@ -344,7 +344,7 @@ pub fn default_disc(explicit: Option<PathBuf>) -> Option<PathBuf> {
         return Some(p.into());
     }
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso");
-    p.exists().then_some(p)
+    p.fs_exists().then_some(p)
 }
 
 /// The stems of the `*.map` files directly in `dir`, sorted
@@ -355,13 +355,13 @@ pub fn folder_maps(dir: &Path) -> Vec<String> {
 
 /// `(stem, path)` of each `*.map` file directly in `dir`, sorted by stem.
 pub fn folder_entries(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
+    let Ok(rd) = hostfs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out: Vec<(String, PathBuf)> = rd
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_file())
+        .filter(|p| p.fs_is_file())
         .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")))
         .filter_map(|p| Some((p.file_stem()?.to_str()?.to_owned(), p)))
         .collect();

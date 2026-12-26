@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::LayerId;
+use crate::{LayerId, NodeId};
 
 /// Why a canvas operation did not happen. Nothing is changed when one is
 /// returned.
@@ -17,6 +17,8 @@ pub enum Error {
     Params(String),
     /// No such layer.
     NoLayer(LayerId),
+    /// No such layer in the picture document.
+    NoNode(NodeId),
     /// The layer is not editable; the text is why.
     ReadOnly(String),
     /// A stroke is in progress.
@@ -32,6 +34,7 @@ impl fmt::Display for Error {
         match self {
             Error::Size(s) | Error::Rect(s) | Error::Params(s) | Error::Png(s) => f.write_str(s),
             Error::NoLayer(id) => write!(f, "no layer {id}"),
+            Error::NoNode(id) => write!(f, "no layer {id}"),
             Error::ReadOnly(why) => write!(f, "read-only: {why}"),
             Error::Busy => f.write_str("a stroke is in progress"),
             Error::NoStroke => f.write_str("no stroke is in progress"),

@@ -11,6 +11,7 @@ default = ["native-preview"]
 native-preview = ["dep:native-render", "dep:frame-scene", "dep:shaders", "dep:scene-extract", "dep:xbe", "dep:level-light", "level-light/gpu", "dep:wgpu", "gfx/gpu"]
 
 [dependencies]
+hostfs.workspace = true
 timeline = { path = "../../runtime/timeline" }
 map.workspace = true
 assets.workspace = true

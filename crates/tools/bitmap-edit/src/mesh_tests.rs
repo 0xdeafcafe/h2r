@@ -1,0 +1,378 @@
+use super::*;
+use std::sync::Arc;
+
+use crate::{BlendMode, Canvas, Combine, Falloff, Ink, Select, Target, Tip};
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const WHITE: [u8; 4] = [255, 255, 255, 255];
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+/// Two faces of a flat piece with four corners, the picture's in pixels of
+/// one `n` across.
+fn quad(p: [[f32; 3]; 4], px: [[f32; 2]; 4], n: f32) -> [MeshFace; 2] {
+    let uv = px.map(|t| t.map(|v| v / n));
+    [[0, 1, 2], [0, 2, 3]].map(|c| MeshFace {
+        corners: c.map(|i| p[i]),
+        uv: c.map(|i| uv[i]),
+    })
+}
+
+/// The place `u` of the way from the first corner of piece `piece` to its
+/// second, and `v` of the way from there to its third.
+fn hit(piece: u32, u: f32, v: f32) -> MeshHit {
+    let (face, bary) = if v <= u {
+        (piece * 2, [1.0 - u, u - v, v])
+    } else {
+        (piece * 2 + 1, [1.0 - v, u, v - u])
+    };
+    MeshHit {
+        face,
+        bary,
+        pressure: 1.0,
+    }
+}
+
+/// A flat strip two units long and one wide, cut across its middle: the
+/// left half 48 pixels to the unit, the right one 32 and a quarter turned,
+/// far from it. For a picture 128 across, or `k` times that.
+fn strip(k: f32) -> Vec<MeshFace> {
+    let at = |t: [[f32; 2]; 4]| t.map(|t| t.map(|v| v * k));
+    let left = quad(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        at([[8.0, 8.0], [56.0, 8.0], [56.0, 56.0], [8.0, 56.0]]),
+        128.0 * k,
+    );
+    let right = quad(
+        [
+            [1.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [2.0, 1.0, 0.0],
+            [1.0, 1.0, 0.0],
+        ],
+        at([[80.0, 104.0], [80.0, 72.0], [112.0, 72.0], [112.0, 104.0]]),
+        128.0 * k,
+    );
+    [left, right].concat()
+}
+
+fn doc(n: u32, c: [u8; 4]) -> (Document, NodeId) {
+    let d = Document::open("skin", Canvas::new(n, n, c).unwrap());
+    let id = d.nodes()[0].id;
+    (d, id)
+}
+
+fn px(d: &Document, id: NodeId, x: u32, y: u32) -> [u8; 4] {
+    d.node(id).unwrap().canvas().unwrap().pixel(x, y)
+}
+
+fn hard(size: f32, colour: [u8; 4]) -> PaintBrush {
+    PaintBrush {
+        size,
+        hardness: 1.0,
+        colour,
+        ..PaintBrush::default()
+    }
+}
+
+fn paint(layer: NodeId, brush: PaintBrush) -> Paint {
+    Paint {
+        layer,
+        target: Target::Pixels,
+        ink: Ink::Colour,
+        brush,
+    }
+}
+
+/// The red of a layer between its pixels, as the game reads it.
+fn between(d: &Document, id: NodeId, x: f32, y: f32) -> f32 {
+    let (x, y) = (x - 0.5, y - 0.5);
+    let (s, t) = (x - x.floor(), y - y.floor());
+    let (i, j) = (x.floor() as u32, y.floor() as u32);
+    let at = |i, j| f32::from(px(d, id, i, j)[0]);
+    let top = at(i, j) * (1.0 - s) + at(i + 1, j) * s;
+    let low = at(i, j + 1) * (1.0 - s) + at(i + 1, j + 1) * s;
+    top * (1.0 - t) + low * t
+}
+
+/// The two pictures of a place on the strip's seam.
+fn both_sides(d: &Document, id: NodeId, y: f32) -> (f32, f32) {
+    (
+        between(d, id, 56.0, 8.0 + 48.0 * y),
+        between(d, id, 80.0 + 32.0 * y, 104.0),
+    )
+}
+
+#[test]
+fn a_stroke_across_a_seam_meets_itself() {
+    let soft = PaintBrush {
+        hardness: 0.0,
+        build: Build::Greatest,
+        falloff: Falloff::Smooth,
+        ..hard(0.5, BLACK)
+    };
+    let across = [hit(0, 0.5, 0.5), hit(1, 0.5, 0.5)];
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, WHITE);
+    assert!(
+        d.stroke_model(&paint(id, soft.clone()), &map, &across)
+            .unwrap()
+            > 0
+    );
+    for i in 0..=40 {
+        let y = i as f32 / 40.0;
+        let (left, right) = both_sides(&d, id, y.clamp(0.02, 0.98));
+        assert!((left - right).abs() <= 10.0, "at {y}: {left} and {right}");
+    }
+    let (left, right) = both_sides(&d, id, 0.5);
+    assert!(left <= 25.0 && right <= 25.0, "painted: {left}, {right}");
+    let (left, right) = both_sides(&d, id, 0.1);
+    assert_eq!((left, right), (255.0, 255.0), "past the brush");
+
+    // Without the padding the seam shows as a light line.
+    let bare = MeshMap::new(&strip(1.0), 128, 128, 0).unwrap();
+    let (mut d, id) = doc(128, WHITE);
+    d.stroke_model(&paint(id, soft), &bare, &across).unwrap();
+    let (left, right) = both_sides(&d, id, 0.5);
+    assert!(left >= 100.0 && right >= 100.0, "{left}, {right}");
+}
+
+#[test]
+fn a_brush_is_as_large_on_the_model_wherever_its_pixels_are() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 0).unwrap();
+    let count = |piece| {
+        let (mut d, id) = doc(128, WHITE);
+        let n = d
+            .stroke_model(&paint(id, hard(0.5, BLACK)), &map, &[hit(piece, 0.5, 0.5)])
+            .unwrap();
+        n as f32
+    };
+    // A circle half a unit across, at 48 and at 32 pixels to the unit.
+    let circle = std::f32::consts::PI * 0.25 * 0.25;
+    assert!((count(0) / (circle * 48.0 * 48.0) - 1.0).abs() < 0.12);
+    assert!((count(1) / (circle * 32.0 * 32.0) - 1.0).abs() < 0.16);
+}
+
+#[test]
+fn opacity_caps_a_stroke_that_crosses_a_seam_and_comes_back() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, WHITE);
+    let half = PaintBrush {
+        opacity: 0.5,
+        ..hard(0.3, BLACK)
+    };
+    let hits = [hit(0, 0.5, 0.5), hit(1, 0.5, 0.5), hit(0, 0.5, 0.5)];
+    d.stroke_model(&paint(id, half), &map, &hits).unwrap();
+    assert_eq!(px(&d, id, 54, 32), [128, 128, 128, 255]);
+    assert_eq!(px(&d, id, 96, 102), [128, 128, 128, 255]);
+    assert_eq!(d.undo_len(), 1);
+    d.undo();
+    assert_eq!(d.composite(), WHITE.repeat(128 * 128));
+}
+
+#[test]
+fn a_stroke_on_a_model_stores_only_the_tiles_it_touched() {
+    let map = MeshMap::new(&strip(4.0), 512, 512, 2).unwrap();
+    let (mut d, id) = doc(512, WHITE);
+    // Not one tile shared with another, so that each is counted.
+    d.write_pixels(id, Rect::new(0, 0, 512, 512), &RED.repeat(512 * 512))
+        .unwrap();
+    let before = d.history_bytes();
+    let hits = [hit(0, 0.5, 0.5), hit(1, 0.5, 0.5)];
+    d.stroke_model(&paint(id, hard(0.2, BLACK)), &map, &hits)
+        .unwrap();
+    assert_eq!(d.history_bytes() - before, 2 * 256 * 256 * 4);
+}
+
+#[test]
+fn a_thin_wall_is_painted_on_one_side() {
+    let front = quad(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        [[8.0, 8.0], [56.0, 8.0], [56.0, 56.0], [8.0, 56.0]],
+        128.0,
+    );
+    let z = -0.01;
+    let back = quad(
+        [[0.0, 0.0, z], [0.0, 1.0, z], [1.0, 1.0, z], [1.0, 0.0, z]],
+        [[72.0, 8.0], [120.0, 8.0], [120.0, 56.0], [72.0, 56.0]],
+        128.0,
+    );
+    let map = MeshMap::new(&[front, back].concat(), 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, WHITE);
+    d.stroke_model(&paint(id, hard(0.5, BLACK)), &map, &[hit(0, 0.5, 0.5)])
+        .unwrap();
+    assert_eq!(px(&d, id, 32, 32), BLACK);
+    assert_eq!(px(&d, id, 96, 32), WHITE);
+}
+
+#[test]
+fn a_brush_goes_round_a_corner() {
+    let top = quad(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        [[8.0, 8.0], [56.0, 8.0], [56.0, 56.0], [8.0, 56.0]],
+        128.0,
+    );
+    let side = quad(
+        [
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0, -1.0],
+            [1.0, 1.0, -1.0],
+            [1.0, 1.0, 0.0],
+        ],
+        [[72.0, 8.0], [120.0, 8.0], [120.0, 56.0], [72.0, 56.0]],
+        128.0,
+    );
+    let map = MeshMap::new(&[top, side].concat(), 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, WHITE);
+    d.stroke_model(&paint(id, hard(0.5, BLACK)), &map, &[hit(0, 0.95, 0.5)])
+        .unwrap();
+    assert_eq!(px(&d, id, 54, 32), BLACK);
+    assert_eq!(px(&d, id, 74, 32), BLACK, "just over the edge");
+    assert_eq!(px(&d, id, 100, 32), WHITE, "further down the side");
+}
+
+#[test]
+fn a_picture_that_tiles_is_painted_where_it_comes_round() {
+    let over = quad(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ],
+        [[120.0, 8.0], [136.0, 8.0], [136.0, 24.0], [120.0, 24.0]],
+        128.0,
+    );
+    let map = MeshMap::new(&over, 128, 128, 1).unwrap();
+    assert!(map.is_inside(127, 16) && map.is_inside(0, 16));
+    assert_eq!(map.home_of(8, 16), Some((7, 16)));
+    let (mut d, id) = doc(128, WHITE);
+    d.stroke_model(&paint(id, hard(0.8, BLACK)), &map, &[hit(0, 0.5, 0.5)])
+        .unwrap();
+    assert_eq!(px(&d, id, 125, 16), BLACK);
+    assert_eq!(px(&d, id, 2, 16), BLACK);
+    assert_eq!(px(&d, id, 60, 16), WHITE);
+}
+
+#[test]
+fn a_face_with_no_pixels_is_left_out_and_a_stroke_passes_over_it() {
+    let bare = quad(
+        [
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [-1.0, 1.0, 0.0],
+        ],
+        [[0.0; 2]; 4],
+        128.0,
+    );
+    let mut faces = strip(1.0);
+    faces.extend(bare);
+    let map = MeshMap::new(&faces, 128, 128, 2).unwrap();
+    assert_eq!(map.left_out(), 2);
+    let (mut d, id) = doc(128, WHITE);
+    d.stroke_model(&paint(id, hard(0.5, BLACK)), &map, &[hit(2, 0.9, 0.5)])
+        .unwrap();
+    assert_eq!(px(&d, id, 9, 32), BLACK, "the nearest place that has some");
+}
+
+#[test]
+fn a_stroke_on_a_model_goes_through_the_selection_and_can_be_dropped() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, WHITE);
+    let rect = Rect::new(0, 0, 32, 128);
+    d.select(&Select::Rectangle { rect }, Combine::Replace, 0.0)
+        .unwrap();
+    d.begin_stroke(&paint(id, hard(0.5, BLACK))).unwrap();
+    let r = d.stroke_on(&map, &hit(0, 0.5, 0.5)).unwrap();
+    assert!(r.contains(31, 32), "{r:?}");
+    assert_eq!(px(&d, id, 31, 32), BLACK);
+    assert_eq!(px(&d, id, 33, 32), WHITE);
+    d.cancel_stroke();
+    assert_eq!(px(&d, id, 31, 32), WHITE);
+}
+
+#[test]
+fn a_model_stroke_refuses_what_it_cannot_do() {
+    let faces = strip(1.0);
+    let map = MeshMap::new(&faces, 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, WHITE);
+    let on = hit(0, 0.5, 0.5);
+    let brush = hard(0.5, BLACK);
+    let tip = Arc::new(Tip::new(1, 1, vec![255]).unwrap());
+    let with_tip = PaintBrush {
+        tip: Some(tip),
+        ..brush.clone()
+    };
+    let clone = Paint {
+        ink: Ink::Clone {
+            from: crate::CopyFrom::Own,
+            at: [1.0, 1.0],
+        },
+        ..paint(id, brush.clone())
+    };
+    let plain = paint(id, brush);
+    let off = MeshHit {
+        bary: [0.5, 0.5, 0.5],
+        ..on
+    };
+    assert!(d.stroke_model(&paint(id, with_tip), &map, &[on]).is_err());
+    assert!(d.stroke_model(&clone, &map, &[on]).is_err());
+    assert!(d.stroke_model(&plain, &map, &[off]).is_err());
+    assert!(d.stroke_model(&plain, &map, &[hit(9, 0.5, 0.5)]).is_err());
+    assert!(d.stroke_model(&plain, &map, &[]).is_err());
+    let other = MeshMap::new(&faces, 64, 64, 2).unwrap();
+    assert!(d.stroke_model(&plain, &other, &[on]).is_err());
+    assert_eq!((d.undo_len(), d.stroke_active()), (0, false));
+
+    let mut nowhere = faces.clone();
+    nowhere[1].corners[2][0] = f32::NAN;
+    assert!(MeshMap::new(&nowhere, 128, 128, 2).is_err());
+    assert!(MeshMap::new(&faces, 128, 128, MAX_PAD + 1).is_err());
+}
+
+#[test]
+fn the_padding_takes_the_colour_of_its_island() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, BLUE);
+    d.write_pixels(id, Rect::new(8, 8, 48, 48), &RED.repeat(48 * 48))
+        .unwrap();
+    assert!(d.pad_islands(id, &map).unwrap() > 0);
+    let row = |d: &Document| [5, 6, 7, 8, 55, 56, 57, 58].map(|x| px(d, id, x, 30));
+    assert_eq!(row(&d), [BLUE, RED, RED, RED, RED, RED, RED, BLUE]);
+    assert_eq!(d.pad_islands(id, &map).unwrap(), 0, "once is enough");
+}
+
+#[test]
+fn a_model_stroke_blends_and_erases_as_a_flat_one_does() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    let (mut d, id) = doc(128, [100, 200, 50, 255]);
+    let brush = PaintBrush {
+        blend: BlendMode::Multiply,
+        ..hard(0.5, [255, 0, 255, 255])
+    };
+    let on = [hit(0, 0.5, 0.5)];
+    d.stroke_model(&paint(id, brush), &map, &on).unwrap();
+    assert_eq!(px(&d, id, 32, 32), [100, 0, 50, 255]);
+    let rub = Paint {
+        ink: Ink::Erase,
+        ..paint(id, hard(0.5, BLACK))
+    };
+    d.stroke_model(&rub, &map, &on).unwrap();
+    assert_eq!(px(&d, id, 32, 32)[3], 0);
+}

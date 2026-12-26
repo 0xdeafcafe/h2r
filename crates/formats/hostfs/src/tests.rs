@@ -188,6 +188,7 @@ fn the_host_facade_is_std_fs() {
         crate::create_dir_all(&dir).unwrap();
         crate::write(dir.join("f"), b"x").unwrap();
         assert!(dir.join("f").fs_is_file() && dir.fs_is_dir() && dir.fs_exists());
+        assert_eq!(dir.fs_canonicalize().unwrap(), dir.canonicalize().unwrap());
         crate::remove_dir_all(&dir).unwrap();
         assert!(!dir.fs_exists());
     }

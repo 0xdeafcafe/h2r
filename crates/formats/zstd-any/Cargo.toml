@@ -1,0 +1,28 @@
+[package]
+name = "zstd-any"
+description = "The zstd crate's calls our formats use: the C library natively, pure Rust in the browser (docs/formats/zstd-any/zstd-any.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["formats/zstd-any/zstd-any.md"]
+
+[features]
+# The C library on wasm32 too, for a build that has a C compiler for it
+# (the browser game, scripts/game-web.sh). Natively it is always the C library.
+c = ["dep:zstd"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zstd = "0.11"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+zstd = { version = "0.11", optional = true }
+ruzstd = "0.9.1"
+
+# Host tests run the browser's code against the C library's frames.
+[dev-dependencies]
+ruzstd = "0.9.1"
+
+[lints]
+workspace = true

@@ -12,6 +12,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use hostfs::PathExt;
 use map::{Map, TagId};
 use scenario_edit::MapSource;
 use scenario_edit::save::MapReader;
@@ -65,7 +66,7 @@ impl HudSession {
         let files = scenario_edit::scene::resource_files(&source);
         let fonts = Fonts::find(&source.path, source.region.is_some()).or_else(|| {
             let shared = source.shared.as_ref()?;
-            if shared.is_dir() {
+            if shared.fs_is_dir() {
                 // Fonts::find reads the sibling fonts/ folder; the shared map
                 // itself need not be opened a second time for that lookup.
                 Fonts::find(&shared.join("shared.map"), false)
@@ -341,7 +342,7 @@ impl HudSession {
     /// checkout: the picture is the disc's art.
     pub fn export_png(&mut self, st: &HudState, path: &Path) -> Result<()> {
         let abs = std::path::absolute(path)?;
-        if let Some(repo) = abs.ancestors().find(|a| a.join(".git").exists()) {
+        if let Some(repo) = abs.ancestors().find(|a| a.join(".git").fs_exists()) {
             bail!(
                 "{} is inside the Git checkout {}; pick a folder outside it",
                 path.display(),
@@ -380,7 +381,7 @@ impl HudSession {
     /// written.
     pub fn save_as(&mut self, out: &Path) -> Result<u64> {
         if self.source.bytes.is_none()
-            && let (Ok(a), Ok(b)) = (self.source.path.canonicalize(), out.canonicalize())
+            && let (Ok(a), Ok(b)) = (self.source.path.fs_canonicalize(), out.fs_canonicalize())
             && a == b
         {
             bail!("refusing to write over the source map");
@@ -394,15 +395,15 @@ impl HudSession {
         name.push(".partial");
         let tmp = out.with_file_name(name);
         let r = (|| -> Result<u64> {
-            let mut w = BufWriter::new(std::fs::File::create(&tmp)?);
+            let mut w = BufWriter::new(hostfs::File::create(&tmp)?);
             let n = editor.write_to(&mut w)?;
             w.flush()?;
             w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-            std::fs::rename(&tmp, out)?;
+            hostfs::rename(&tmp, out)?;
             Ok(n)
         })();
         if r.is_err() {
-            let _ = std::fs::remove_file(&tmp);
+            let _ = hostfs::remove_file(&tmp);
         }
         let n = r?;
         self.saved = self.undo.last().map_or(0, |e| e.serial);

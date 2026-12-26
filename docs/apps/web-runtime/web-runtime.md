@@ -290,7 +290,7 @@ A load that ends with neither its world nor a reason panicked (its own
 The worker takes `h2rt_*`, `memory` and `__indirect_function_table` from the
 glue's init result (`liftedRun.ts`, `functionTable`).
 
-The runtime links zstd's C (through `zstd-sys`, for film and snapshot),
+The runtime links zstd's C (`zstd-any` with its feature `c`, for film and snapshot),
 which takes a clang with the WebAssembly backend and an `llvm-ar` that
 indexes wasm objects. Unless they are set, the script sets
 `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to Homebrew's

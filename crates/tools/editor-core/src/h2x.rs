@@ -5,6 +5,7 @@
 //! disc's maps (docs/formats/tags/tag-repo.md, "h2x maps"). Read-only;
 //! nothing is copied, and map files are never committed.
 
+use hostfs::PathExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -41,14 +42,14 @@ pub fn beside(disc: &Path) -> Option<PathBuf> {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
     };
-    let dirs: Vec<&Path> = if disc.is_dir() {
+    let dirs: Vec<&Path> = if disc.fs_is_dir() {
         vec![disc, parent]
     } else {
         vec![parent]
     };
     dirs.into_iter()
         .map(|d| d.join(DIR_NAME))
-        .find(|d| d.is_dir())
+        .find(|d| d.fs_is_dir())
 }
 
 /// Whether `head` (a map file's first bytes) is a Halo 2 Xbox cache map:
@@ -65,11 +66,11 @@ pub fn is_xbox_cache_head(head: &[u8]) -> bool {
 /// `.map` that is not a version 8 cache is an error naming it.
 pub fn disc_maps(dir: &Path) -> Result<Vec<DiscMap>> {
     use std::io::Read;
-    let rd = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
+    let rd = hostfs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
     let mut out = Vec::new();
     for e in rd.flatten() {
         let path = e.path();
-        if !path.is_file()
+        if !path.fs_is_file()
             || !path
                 .extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("map"))
@@ -87,7 +88,7 @@ pub fn disc_maps(dir: &Path) -> Result<Vec<DiscMap>> {
             continue;
         }
         let mut head = [0u8; 8];
-        let mut f = std::fs::File::open(&path)?;
+        let mut f = hostfs::File::open(&path)?;
         if f.read_exact(&mut head).is_err() || !is_xbox_cache_head(&head) {
             bail!(
                 "{} is not a Halo 2 Xbox cache map (header `daeh`, version 8)",
@@ -96,7 +97,7 @@ pub fn disc_maps(dir: &Path) -> Result<Vec<DiscMap>> {
         }
         out.push(DiscMap {
             stem,
-            len: std::fs::metadata(&path)?.len(),
+            len: hostfs::metadata(&path)?.len(),
             path,
             base: 0,
             set: MapSet::H2x,

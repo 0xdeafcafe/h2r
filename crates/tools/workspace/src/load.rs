@@ -1,5 +1,6 @@
 //! Reading a package from its folder, and `package.check`: what is wrong
 //! with a package or a set of them before any map is built.
+use hostfs::PathExt;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -38,13 +39,13 @@ impl Loaded {
             dir: dir.to_owned(),
             why,
         };
-        let text = std::fs::read_to_string(dir.join(MANIFEST_FILE))
+        let text = hostfs::read_to_string(dir.join(MANIFEST_FILE))
             .map_err(|e| fail(format!("{MANIFEST_FILE}: {e}")))?;
         let manifest = Manifest::from_toml(&text).map_err(|e| fail(e.to_string()))?;
         let mut files = BTreeMap::new();
         let art = crate::bitmap_images::art_files(&manifest);
         for name in manifest.files() {
-            match std::fs::read(dir.join(name)) {
+            match hostfs::read(dir.join(name)) {
                 Ok(bytes) => {
                     files.insert(name.to_owned(), bytes);
                 }
@@ -57,7 +58,7 @@ impl Loaded {
         // The other PNGs of the art directories: they decide whether the
         // art is there at all.
         for sub in &art.dirs {
-            let Ok(read) = std::fs::read_dir(dir.join(sub)) else {
+            let Ok(read) = hostfs::read_dir(dir.join(sub)) else {
                 continue;
             };
             let mut found: Vec<_> = read.flatten().collect();
@@ -67,8 +68,8 @@ impl Loaded {
                     continue;
                 };
                 let name = if sub.is_empty() { file } else { format!("{sub}/{file}") };
-                if e.path().is_file() && crate::bitmap_images::is_png(&name) && !files.contains_key(&name) {
-                    let bytes = std::fs::read(e.path()).map_err(|x| fail(format!("{name}: {x}")))?;
+                if e.path().fs_is_file() && crate::bitmap_images::is_png(&name) && !files.contains_key(&name) {
+                    let bytes = hostfs::read(e.path()).map_err(|x| fail(format!("{name}: {x}")))?;
                     files.insert(name, bytes);
                 }
             }
@@ -84,8 +85,8 @@ impl Loaded {
         // The package's shared assets are not an item: kept apart from the
         // lock, for the tag workspace's project (`maps::SharedSpec`).
         let shared = dir.join(crate::maps::SHARED_FILE);
-        if shared.is_file() {
-            let bytes = std::fs::read(&shared)
+        if shared.fs_is_file() {
+            let bytes = hostfs::read(&shared)
                 .map_err(|e| fail(format!("{}: {e}", crate::maps::SHARED_FILE)))?;
             files.insert(crate::maps::SHARED_FILE.to_owned(), bytes);
         }
@@ -144,7 +145,7 @@ impl Loaded {
 /// The `package.lock` beside the manifest, if there is one.
 pub fn read_lock(dir: &Path) -> Result<Option<Lock>, LoadError> {
     let path = dir.join(LOCK_FILE);
-    match std::fs::read_to_string(&path) {
+    match hostfs::read_to_string(&path) {
         Ok(text) => Lock::from_toml(&text).map(Some).map_err(|e| LoadError {
             dir: dir.to_owned(),
             why: e.to_string(),
@@ -272,7 +273,7 @@ pub fn check_package(loaded: &Loaded) -> Vec<Finding> {
 /// or model weights), whether the manifest names them or not.
 pub fn forbidden_files(dir: &Path) -> Vec<String> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
-        let Ok(read) = std::fs::read_dir(dir) else {
+        let Ok(read) = hostfs::read_dir(dir) else {
             return;
         };
         let mut entries: Vec<_> = read.flatten().collect();
@@ -285,7 +286,7 @@ pub fn forbidden_files(dir: &Path) -> Vec<String> {
                 .to_string_lossy()
                 .replace('\\', "/");
             let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-            if path.is_dir() {
+            if path.fs_is_dir() {
                 if matches!(
                     name.as_str(),
                     "dataset" | "datasets" | "voice-dataset" | "weights"
@@ -345,7 +346,7 @@ pub fn store_findings(store: &Path, loaded: &Loaded) -> Vec<Finding> {
     let mut out = Vec::new();
     for (path, bytes) in &loaded.files {
         let hash = Sha256::of(bytes).to_string();
-        if store.join("raw").join(&hash[..2]).join(&hash).is_file() {
+        if store.join("raw").join(&hash[..2]).join(&hash).fs_is_file() {
             out.push(found(path, &hash, "a raw resource"));
         } else if !bytes.is_empty() {
             by_len
@@ -358,7 +359,7 @@ pub fn store_findings(store: &Path, loaded: &Loaded) -> Vec<Finding> {
     while let Some(dir) = todo.pop()
         && !by_len.is_empty()
     {
-        let Ok(read) = std::fs::read_dir(&dir) else {
+        let Ok(read) = hostfs::read_dir(&dir) else {
             continue;
         };
         for e in read.flatten() {
@@ -370,7 +371,7 @@ pub fn store_findings(store: &Path, loaded: &Loaded) -> Vec<Finding> {
             let Some(want) = e.metadata().ok().and_then(|m| by_len.get_mut(&m.len())) else {
                 continue;
             };
-            let Ok(bytes) = std::fs::read(e.path()) else {
+            let Ok(bytes) = hostfs::read(e.path()) else {
                 continue;
             };
             let hash = Sha256::of(&bytes).to_string();

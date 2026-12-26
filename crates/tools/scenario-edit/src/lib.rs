@@ -73,6 +73,7 @@ pub mod scenario;
 pub mod script;
 pub mod scene;
 pub mod session;
+pub mod spawn_zones;
 pub mod volumes;
 #[cfg(test)]
 mod area_tests;

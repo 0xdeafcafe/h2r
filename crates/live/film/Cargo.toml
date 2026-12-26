@@ -10,7 +10,8 @@ timeline = { path = "../../runtime/timeline" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-zstd = "0.11"
+# The C library natively, pure Rust in the browser (docs/formats/zstd-any/zstd-any.md).
+zstd = { package = "zstd-any", path = "../../formats/zstd-any" }
 sha2 = { workspace = true }
 # HTTP as a host service: ureq natively, the page's fetch in the browser.
 live-net.workspace = true

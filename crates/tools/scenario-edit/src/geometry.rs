@@ -5,6 +5,7 @@
 //! The BSP walk is the same as `cli::live_geometry::bsp_triangles` (clusters
 //! as stored, instanced geometry placed); it is repeated here in a few lines
 //! rather than pulling the CLI's dependencies into the editor.
+use hostfs::PathExt;
 use crate::layout::{BlockKind, Role};
 use crate::save::MapSource;
 use crate::scenario::{Scenario, Value};
@@ -127,7 +128,7 @@ impl<R: Read + Seek> RawSource for RawFiles<R> {
 /// are counted.
 pub fn shared_sources(source: &MapSource) -> Vec<(ResourceFile, MapSource)> {
     if let Some(shared) = &source.shared {
-        return shared_in(shared, shared.is_dir());
+        return shared_in(shared, shared.fs_is_dir());
     }
     match source.region {
         Some(_) => shared_in(&source.path, false),
@@ -148,7 +149,7 @@ fn shared_in(place: &Path, dir: bool) -> Vec<(ResourceFile, MapSource)> {
             .iter()
             .filter_map(|(f, n)| {
                 let p = place.join(format!("{n}.map"));
-                p.is_file().then(|| (*f, MapSource::file(p)))
+                p.fs_is_file().then(|| (*f, MapSource::file(p)))
             })
             .collect();
     }

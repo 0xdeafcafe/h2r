@@ -753,7 +753,7 @@ fn open_override(target: PathBuf) -> std::result::Result<Override, String> {
 }
 
 pub(crate) fn matching_server_copy(
-    file: &mut File,
+    file: &mut impl std::io::Read,
     size: u64,
     original_size: u64,
     original_header: &[u8; 0x800],

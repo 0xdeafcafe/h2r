@@ -1,0 +1,30 @@
+[package]
+name = "ground-edit"
+description = "Studio's ground: a height sheet cut into the game's live patches, with brushes, ramps, clones, mirrors, slices, lakes and joins to mesh pieces, each one invertible operation, and adaptive triangles under a budget for drawing and collision"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/ground.md"]
+status = "in progress"
+
+[dependencies]
+# The polygons the level's collision compiles from, and what it can hold.
+collision-build = { path = "../collision-build" }
+# The seeded noise: integer hashes and plain arithmetic, the same bits on
+# every machine.
+forge-shapes = { path = "../../formats/forge-shapes" }
+# `Falloff`, the brush edge the mesh sculpt tools use.
+mesh-edit = { path = "../mesh-edit" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The game's own patch grid, which a block's patch is checked against.
+sim-collision = { path = "../../engine/sim-collision" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

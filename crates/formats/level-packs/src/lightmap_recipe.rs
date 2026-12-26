@@ -16,6 +16,7 @@
 //! well a state was baked, not a different state: Standard and Final of
 //! one state share the hash and the file, and a lower tier never replaces a
 //! higher one ([`Tier::rank`]).
+use hostfs::PathExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -243,7 +244,7 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
     let map = bare_map(map);
     let mut out = Resolved::default();
     for dir in stack {
-        let manifest = std::fs::read_to_string(dir.join(MANIFEST_FILE))
+        let manifest = hostfs::read_to_string(dir.join(MANIFEST_FILE))
             .map_err(|e| e.to_string())
             .and_then(|text| Manifest::from_toml(&text).map_err(|e| e.to_string()));
         let manifest = match manifest {
@@ -262,7 +263,7 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
                 out.problems.push(format!("{id}: a lightmap item has no source"));
                 continue;
             };
-            let read = std::fs::read_to_string(dir.join(source))
+            let read = hostfs::read_to_string(dir.join(source))
                 .map_err(|e| e.to_string())
                 .and_then(|text| RecipeDoc::parse(&text));
             match read {
@@ -284,7 +285,7 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
 pub fn stack(checkout: &Path, data_root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let built_in = checkout.join(BUILT_IN);
-    if built_in.join(MANIFEST_FILE).is_file() {
+    if built_in.join(MANIFEST_FILE).fs_is_file() {
         out.push(built_in);
     }
     out.extend(packages_under(data_root));
@@ -297,16 +298,16 @@ pub fn stack(checkout: &Path, data_root: &Path) -> Vec<PathBuf> {
 /// items too, `crate::water_authored`).
 pub fn packages_under(data_root: &Path) -> Vec<PathBuf> {
     let root = data_root.join("packages");
-    let set = std::fs::read_to_string(root.join(SET_FILE))
+    let set = hostfs::read_to_string(root.join(SET_FILE))
         .ok()
         .and_then(|t| SetFile::from_toml(&t).ok())
         .unwrap_or_default();
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+    let mut dirs: Vec<PathBuf> = hostfs::read_dir(&root)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join(MANIFEST_FILE).is_file())
+        .filter(|p| p.join(MANIFEST_FILE).fs_is_file())
         .filter(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             !set.off.contains(&name)
