@@ -612,7 +612,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     ui.dummy([1.0, space::EDGE]);
     tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
-    tabs::edge_tabs(ui, "kit-edge", &["Error List", "Output", "Jobs", "Timeline", "Console"], Some(2));
+    tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "Table");
     let columns = [
         Column { title: "Where", width: 260.0, right: false },

@@ -299,13 +299,20 @@ pub(crate) struct TextField<'a> {
     tip: Tip<'a>,
     hint: &'a str,
     width: f32,
+    secret: bool,
     change: Change,
     off: Option<&'a str>,
 }
 
 impl<'a> TextField<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, hint: &'a str, width: f32) -> Self {
-        Self { id, tip, hint, width, change: Change::None, off: None }
+        Self { id, tip, hint, width, secret: false, change: Change::None, off: None }
+    }
+
+    /// What is typed shows as dots.
+    pub(crate) fn secret(mut self) -> Self {
+        self.secret = true;
+        self
     }
 
     pub(crate) fn change(mut self, change: Change) -> Self {
@@ -321,7 +328,7 @@ impl<'a> TextField<'a> {
     /// Whether the text changed.
     pub(crate) fn show(&self, ui: &Ui, value: &mut String) -> bool {
         let _off = theme::off(ui, self.off);
-        let look = Input { id: self.id, tip: self.tip, hint: self.hint, width: self.width, height: size::FIELD, trail: 0.0, change: self.change };
+        let look = Input { id: self.id, tip: self.tip, hint: self.hint, width: self.width, height: size::FIELD, trail: 0.0, secret: self.secret, change: self.change };
         input(ui, &look, value)
     }
 }
@@ -335,6 +342,7 @@ struct Input<'a> {
     width: f32,
     height: f32,
     trail: f32,
+    secret: bool,
     change: Change,
 }
 
@@ -347,7 +355,7 @@ fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
     theme::push_colour(StyleColor::TextDisabled, t::DIM);
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, pad]);
     ui.set_next_item_width((look.width - look.trail).max(1.0));
-    let typed = bare(|| ui.input_text(format!("##{}", look.id), value).hint(look.hint).build());
+    let typed = bare(|| ui.input_text(format!("##{}", look.id), value).hint(look.hint).password(look.secret).build());
     theme::pop_vars(1);
     theme::pop_colours(1);
     tips::offer(ui, &look.tip, [x, y], max);
@@ -375,7 +383,7 @@ pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut
 /// holds something. Escape clears it.
 pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, width: f32) -> bool {
     let at = ui.cursor_screen_pos();
-    let look = Input { id, tip, hint, width, height: size::SEARCH, trail: size::SEARCH, change: Change::None };
+    let look = Input { id, tip, hint, width, height: size::SEARCH, trail: size::SEARCH, secret: false, change: Change::None };
     let mut changed = input(ui, &look, value);
     if ui.is_item_active() && ui.is_key_pressed(Key::Escape) && !value.is_empty() {
         value.clear();
@@ -583,7 +591,7 @@ pub(crate) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], widt
     let name = format!("{} as hex", tip.name);
     let hex_tip = Tip::new(&name, "Type it as #RRGGBB");
     let w = (width - size::FIELD * 1.6 - space::ICON).max(1.0);
-    let look = Input { id: &hex_id, tip: hex_tip, hint: "#RRGGBB", width: w, height: size::FIELD, trail: 0.0, change };
+    let look = Input { id: &hex_id, tip: hex_tip, hint: "#RRGGBB", width: w, height: size::FIELD, trail: 0.0, secret: false, change };
     if input(ui, &look, &mut hex) && let Some(typed) = parse_hex(&hex) {
         *value = typed;
         moved = true;
