@@ -361,8 +361,11 @@ adds camera vectors, LOD scales, 850 render records, particle interfaces,
 tag lookup, primitive lists and the transparent queue. Model sections,
 clusters, instance definitions and placements each have a signed block
 count and a pointer to the element type. A render record holds a model
-tag index. Its low 16 bits select a tag entry whose group determines the
-payload type. Shader and template fields lead to packed 10-byte LOD levels.
+tag index. Its low 16 bits select a render model payload. A template index
+selects a template payload. Neither lookup tests the tag group. Shader
+lookup checks the group first. For `PRTM` and `prt3` it uses the particle
+interface without reading a payload. Other groups use the shader payload.
+Shader and template fields lead to packed 10-byte LOD levels.
 The placement definition uses a signed 16-bit index in the image.
 
 `globals.tsv` maps each fixed image address to an
