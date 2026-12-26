@@ -805,7 +805,7 @@ pub const ENTRIES: &[Entry] = &[
     // The match's clock (`crate::sun`): the script's, else the game type's
     // settings'. The VM keeps a script's in its state (`vm::RulesExt::sun`)
     // and answers the read from it; the host puts the sun there on every
-    // machine (`game_core::match_sun`). Seen with Dynamic lighting; Retail
+    // machine (`game_core::match_sun`). Seen with Evolve lighting; Retail
     // lighting keeps the light baked into the level.
     vm(id::TIME_OF_DAY, "time_of_day", &[], Fixed),
     act(id::SET_TIME_OF_DAY, "set_time_of_day", &[Fixed, Fixed], Some("sky.time"), Now, Named),

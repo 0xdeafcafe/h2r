@@ -236,9 +236,15 @@ fn portrait_reuses_the_gpu_surface_across_ticks_only_for_its_actor() {
     assert!(r.matches(&second, size));
     assert!(!r.matches(&second, [256; 2]));
     assert!(!r.matches(&fresh, size));
+    let mut last = Vec::new();
     for m in [&model, &second] {
         r.render(&gpu.device, &gpu.queue, m, &FaceView::default());
-        let rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, r.texture()).unwrap();
-        assert!(scenario_edit::native_view::preview::covered(&rgba, BACKGROUND) > 0);
+        last = crate::headless::read_texture(&gpu.device, &gpu.queue, r.texture()).unwrap();
+        assert!(scenario_edit::native_view::preview::covered(&last, BACKGROUND) > 0);
     }
+    // Not lit is the same face without its shading.
+    r.set_lit(false);
+    r.render(&gpu.device, &gpu.queue, &second, &FaceView::default());
+    let plain = crate::headless::read_texture(&gpu.device, &gpu.queue, r.texture()).unwrap();
+    assert!(plain != last && scenario_edit::native_view::preview::covered(&plain, BACKGROUND) > 0);
 }

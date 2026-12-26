@@ -313,6 +313,10 @@ impl<R: Read + Seek> Map<R> {
         self.tag(id)?;
         Ok(self.tag_table_offset + id.index() as u64 * 16)
     }
+    /// File offset of the tag index's entry table.
+    pub(crate) fn tag_table_offset(&self) -> u64 {
+        self.tag_table_offset
+    }
     /// Ordinary metadata translation (secondary magic); BSPs have their own
     /// [`TagLocation::space`]. An empty tag index has no metadata anchor.
     pub fn metadata_space(&self) -> Option<AddressSpace> {

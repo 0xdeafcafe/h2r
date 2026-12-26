@@ -3230,10 +3230,17 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
         assert_eq!(set["mode"].as_str(), Some(look));
         assert_eq!(app.lighting, want);
     }
+    // Lit or not is one switch over them all.
+    for (lit, look) in [(false, "flat"), (true, "game")] {
+        let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"lit": lit}));
+        assert_eq!((set["lit"].clone(), set["mode"].clone()), (json!(lit), json!(look)));
+        assert_eq!(app.lit(), lit);
+    }
+    call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "collision"}));
     let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "game"}));
     assert_eq!(code_of(reply), code::INVALID_PARAMS, "no view to choose");
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::Collision);
-    for invalid in [json!({"mode": "bright"}), json!({"mode": 3})] {
+    for invalid in [json!({"mode": "bright"}), json!({"mode": 3}), json!({"lit": "no"}), json!({"lit": true, "mode": "game"})] {
         let reply = api.call(&mut app, m::VIEW_LIGHTING, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }

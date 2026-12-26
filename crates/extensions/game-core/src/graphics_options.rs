@@ -70,12 +70,12 @@ pub static PRESET: Def = row!(
 pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
-    "Retail is the game as it shipped: its own lightmaps, lights and shadows. Dynamic lights the level \
+    "Retail is the game as it shipped: its own lightmaps, lights and shadows. Evolve lights the level \
      live from its sky, the sun with its moving shadow and the lamps, with no baked light, for \
      a small cost a frame.",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(2, "dynamic", "Dynamic")],
+    [choice(0, "retail", "Retail"), choice(2, "dynamic", "Evolve")],
     LIGHTING_ALIASES
 );
 
@@ -523,7 +523,7 @@ mod tests {
         assert_eq!(rows.iter().map(|r| r.def.key).collect::<Vec<_>>(), DEFS.map(|d| d.key));
         let offered = |def: &Def| rows.iter().find(|r| r.def.key == def.key).unwrap().offered;
         assert_eq!(offered(&PRESET), [0, 1, 2], "Retail, Enhanced and Custom");
-        assert_eq!(offered(&LIGHTING), [0, 2], "Retail and Dynamic");
+        assert_eq!(offered(&LIGHTING), [0, 2], "Retail and Evolve");
         assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");

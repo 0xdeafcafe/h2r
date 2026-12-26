@@ -110,6 +110,7 @@ pub mod inspect;
 pub mod level_file;
 mod level_patches;
 pub mod light_inspect;
+mod lit;
 pub mod lighting;
 pub mod light_probe;
 pub mod new_light;

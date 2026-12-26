@@ -8,7 +8,7 @@
 //! the level is saved in, with a light volume beside it for a beam. The open
 //! map does not hold that tag until the package builds, so the level places
 //! it as a tag to come (`Scenario::expect_tag`) and [`Coming`] keeps its
-//! fields for the Lighting tool.
+//! fields for the Lighting tool. A play copy has it built in ([`play`]).
 //!
 //! Lengths are world units here and metres in the calls.
 use std::path::Path;
@@ -27,6 +27,9 @@ use super::assets::{CopyRefusal, write_tag_item};
 use super::extract::WORLD_UNIT_M;
 use super::lighting::{self, Bake, SHAPES, TagLook, f32_of, field, tag_id_of};
 use super::{App, package_doc};
+
+mod play;
+pub use play::InPlay;
 
 const LIGHTS: BlockKind = BlockKind::LightFixtures;
 const LIGH: FourCC = FourCC(*b"ligh");
@@ -546,7 +549,7 @@ fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, Stri
     app.lighting_tool.coming.insert(id, coming);
     wrote.coming = Some(id);
     wrote.notes.push(format!(
-        "its light tag is built with package {}: a game that loads the level from the package has the light, and Studio's own play copy is made without it",
+        "its light tag is built with package {}: a game that loads the level from the package has the light, and so has Studio's own play copy the next time the level loads",
         wrote.package
     ));
     Ok(id)
@@ -882,21 +885,7 @@ impl App {
             }
         }
     }
-
-    /// Says which placements a play copy that was just made leaves out.
-    pub fn say_left_out_of_play(&mut self) {
-        let Some(s) = self.session.scenario() else { return };
-        let n = s.expected_rows().len();
-        if n == 0 {
-            return;
-        }
-        let what = if n == 1 { "1 new light is".to_owned() } else { format!("{n} new lights are") };
-        self.notice(format!(
-            "{what} not in this play copy: a package adds the light tag, and a game has it once it loads the level from the package"
-        ));
-    }
 }
-
 
 #[cfg(test)]
 #[path = "new_light_tests.rs"]

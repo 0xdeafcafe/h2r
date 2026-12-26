@@ -37,6 +37,7 @@ struct ShotKey {
     byte: Option<u8>,
     view: [u32; 3],
     size: [u32; 2],
+    lit: bool,
 }
 
 /// One picture and what it says.
@@ -123,6 +124,7 @@ impl FaceUi {
             self.upload = Some(Upload { id, renderer });
         }
         let upload = self.upload.as_mut().expect("registered above");
+        upload.renderer.set_lit(app.lit());
         upload.renderer.render(gpu.device, gpu.queue, model, &self.view);
         Ok(Shot {
             line: face.talk,
@@ -328,6 +330,7 @@ pub fn face(
             st.view.zoom.to_bits(),
         ],
         size,
+        lit: app.lit(),
     };
     if st.shown.as_ref().is_none_or(|(k, _)| *k != key) {
         let shot = st.draw(app, gpu, actor, w.weight, size);

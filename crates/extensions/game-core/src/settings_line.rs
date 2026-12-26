@@ -3,7 +3,7 @@
 //! short labels, so a screenshot says how it was taken.
 //!
 //! ```text
-//! Gfx Custom · Light Dynamic · LM Filter Bicubic · Refl Retail · AA Edge
+//! Gfx Custom · Light Evolve · LM Filter Bicubic · Refl Retail · AA Edge
 //! ```
 //!
 //! The values are what the run uses now (`Store::get`), labelled as the
@@ -125,7 +125,7 @@ mod tests {
         s.set("graphics.lighting", settings::Value::Int(2)).unwrap();
         let l = line(&s, Bundle::Loaded);
         assert!(l.starts_with("Gfx "), "{l}");
-        assert!(l.contains("Light Dynamic \u{b7} LM Filter Bicubic \u{b7} Refl Retail"), "{l}");
+        assert!(l.contains("Light Evolve \u{b7} LM Filter Bicubic \u{b7} Refl Retail"), "{l}");
         assert!(l.contains("Refl Retail"), "{l}");
         assert!(l.contains("Res Native"), "{l}");
         assert!(l.contains("FOV 70"), "{l}");
@@ -137,10 +137,10 @@ mod tests {
         let s = store();
         assert!(line(&s, Bundle::Stale).contains("Light Retail \u{b7}"), "retail lightmaps: no note");
         s.set("graphics.lighting", settings::Value::Int(2)).unwrap();
-        assert!(line(&s, Bundle::Stale).contains("Light Dynamic (stale) \u{b7}"));
-        assert!(line(&s, Bundle::Missing).contains("Light Dynamic (no bundle) \u{b7}"));
-        assert!(line(&s, Bundle::Partial { have: 2, total: 3 }).contains("Light Dynamic (2/3 bundled) \u{b7}"));
-        assert!(line(&s, Bundle::Refused).contains("Light Dynamic (bundle refused) \u{b7}"));
+        assert!(line(&s, Bundle::Stale).contains("Light Evolve (stale) \u{b7}"));
+        assert!(line(&s, Bundle::Missing).contains("Light Evolve (no bundle) \u{b7}"));
+        assert!(line(&s, Bundle::Partial { have: 2, total: 3 }).contains("Light Evolve (2/3 bundled) \u{b7}"));
+        assert!(line(&s, Bundle::Refused).contains("Light Evolve (bundle refused) \u{b7}"));
     }
 
     #[test]

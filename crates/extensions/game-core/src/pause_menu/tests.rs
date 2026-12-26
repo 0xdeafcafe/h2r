@@ -312,7 +312,7 @@ fn video_walks_into_display_and_back() {
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
     let lighting = || m.line(m.row(video_screen::GRAPHICS_LIST, 1).unwrap());
     assert_eq!(lighting(), "Lighting: Retail");
-    for (value, line) in [("dynamic", "Lighting: Dynamic"), ("retail", "Lighting: Retail")] {
+    for (value, line) in [("dynamic", "Lighting: Evolve"), ("retail", "Lighting: Retail")] {
         assert_eq!(
             stack.step(&mut s, Input::A),
             ListEffect::Stepped(format!("graphics.lighting: {value}"))

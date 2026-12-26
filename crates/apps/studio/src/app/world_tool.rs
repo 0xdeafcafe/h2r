@@ -224,12 +224,10 @@ impl App {
         Ok(())
     }
 
-    /// The light button, and Z: the game's lighting on, or the level plain.
+    /// The light button, and Z: every 3D view lit, or not (`app::lit`). From
+    /// a debug look of the World it goes back to the game's picture.
     pub fn other_light(&self) -> Action {
-        Action::SetLighting(match self.lighting {
-            Lighting::Game => Lighting::Flat,
-            _ => Lighting::Game,
-        })
+        Self::light_action(self.lighting != Lighting::Game)
     }
 }
 
