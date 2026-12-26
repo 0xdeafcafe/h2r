@@ -1587,6 +1587,13 @@ impl HostObjects {
         Some((rest.placed_sphere(&matrix(placement)).0, unit))
     }
 
+    /// The render model of `definition` and its nodes at rest in its own
+    /// space; `None` when it did not load.
+    pub fn skeleton_of(&self, definition: TagId) -> Option<(TagId, Vec<frame_scene::NodeMatrix>)> {
+        let (mode, rest) = self.rest.get(&definition.0)?;
+        Some((*mode, world_nodes(&rest.pose, &Matrix::IDENTITY)))
+    }
+
     /// How many definitions loaded, each with a rest model to place.
     pub fn loaded(&self) -> usize {
         self.rest.len()

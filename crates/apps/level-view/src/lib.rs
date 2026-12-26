@@ -11,6 +11,7 @@
 //! types, so a client reads either one. It has no guest, no simulation and
 //! no game crate.
 
+pub mod carried;
 pub mod draw;
 pub mod fog;
 pub mod level;

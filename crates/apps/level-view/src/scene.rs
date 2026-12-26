@@ -29,6 +29,8 @@ use scenario_edit::native_view::{self, LevelLights, ScenePalette};
 use scenario_edit::render::lock;
 use scenario_edit::{MapSource, object_collision, scene};
 
+use crate::carried::{self, Carried};
+
 /// A layer the reader loaded, or why it did not load.
 pub type Part<T> = Result<Arc<Mutex<T>>, String>;
 
@@ -180,6 +182,9 @@ pub struct Lit {
     /// Each object tag's definition (a collection's first entry), or none
     /// when it does not resolve.
     definitions: HashMap<TagId, Option<TagId>>,
+    carried: Carried,
+    /// The carried objects that have no place on their carrier.
+    unplaced: Vec<String>,
     lights: LevelLights,
     /// The sky's sun, for what stands over no lightmapped floor.
     sun: Option<Light>,
@@ -220,6 +225,7 @@ impl Lit {
         let mut wanted: Vec<TagId> = definitions.values().flatten().copied().collect();
         wanted.sort_unstable_by_key(|tag| tag.0);
         wanted.dedup();
+        let named = carried::named(&catalog, &mut wanted);
         let objects = HostObjects::load(
             map,
             scene::resource_files(source),
@@ -230,9 +236,13 @@ impl Lit {
             &ctx.queue,
             Seams::ALONE,
         )?;
+        let skeleton = |definition| objects.skeleton_of(definition);
+        let (carried, unplaced) = Carried::on_markers(&catalog, named, skeleton);
         Ok(Self {
             objects,
             definitions,
+            carried,
+            unplaced,
             lights,
             sun,
             placements: Vec::new(),
@@ -247,23 +257,29 @@ impl Lit {
     }
 
     /// Puts the objects where `markers` have them, each lit where it stands.
+    /// What one carries is lit as it is.
     pub fn place(&mut self, markers: &[Marker]) {
-        self.placements = markers
-            .iter()
-            .enumerate()
-            .filter_map(|(i, marker)| {
-                let definition = (*self.definitions.get(&marker.object?)?)?;
-                let placement = native_view::placement_matrix(marker);
-                Some(HostPlacement {
-                    key: u32::try_from(i).ok()? + 1,
+        let mut placements = Vec::with_capacity(markers.len());
+        for marker in markers {
+            let tag = marker.object.and_then(|tag| self.definitions.get(&tag));
+            let Some(definition) = tag.copied().flatten() else {
+                continue;
+            };
+            let at = native_view::placement_matrix(marker);
+            let light = self.light(definition, &at);
+            let whole = std::iter::once((definition, at)).chain(self.carried.of(definition, &at));
+            for (definition, placement) in whole {
+                placements.push(HostPlacement {
+                    key: placements.len() as u32 + 1,
                     definition,
                     placement,
-                    light: self.light(definition, &placement),
+                    light,
                     nodes: None,
                     colours: self.objects.change_colours(definition),
-                })
-            })
-            .collect();
+                });
+            }
+        }
+        self.placements = placements;
     }
 
     /// The game's light for an object there, from the floor under it; the
@@ -293,6 +309,7 @@ impl Lit {
             .objects
             .gaps()
             .iter()
+            .chain(&self.unplaced)
             .chain(&self.error)
             .map(|gap| format!("objects: {gap}"))
             .collect();

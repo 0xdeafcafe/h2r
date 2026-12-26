@@ -116,6 +116,7 @@ game (`Seams::ALONE`).
 | Layers | its transparent layer | depth, main, emblems and glass (`HostObjects::stage_sorted`) |
 | Light | its own materials | the game's rule over the floor under each (`host::sampled_light`, `0x000d4080`), else the sky's sun |
 | Moves | with the camera, as the game's | with an edit, at once: its light is looked up where it stands |
+| Carries | nothing | the objects its model's default variant attaches, on their markers and in its light: the Warthog's gun (`carried.rs`) |
 
 The model pass draws the objects until every program of the lit ones is
 compiled, and again while a new one compiles. An object is at rest: the
@@ -272,6 +273,7 @@ picture; they follow in the first copy.
 | Halo 3 parts of a sky model, and the texture packs of Halo 3 objects | the family's sky stage and the player's data folder are the game's | the family's stage in `level-objects`, the folder in `level.open` |
 | A player's emblem on an object | the profile is the game's: the emblem's layer draws with no emblem names answered | a profile in `level.open` |
 | Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | functions at rest values |
+| A vehicle or a weapon as it has settled | the simulation drops each one onto the ground; here it stands where the scenario has it | the settled places in `level.place`, from a game that ran |
 | Animated objects | poses come from the simulation's animation graphs | the idle animation's first frame, or its clock, without a simulation |
 | Cloth | its points are simulated | the rest shape from the model |
 | Effects and particles | spawned by the simulation; `sim-effects` runs on guest state | none planned |

@@ -911,6 +911,11 @@ pub fn marker_frame(piece: &Piece, marker: &ModelMarker) -> NodeMatrix {
         .inverse_binds
         .get(marker.node)
         .map_or(NodeMatrix::IDENTITY, invert);
+    marker_at(&node, marker)
+}
+
+/// Where `marker` sits when its node is at `node`.
+pub fn marker_at(node: &NodeMatrix, marker: &ModelMarker) -> NodeMatrix {
     let [forward, left, up] = axes(marker.rotation);
     node.compose(&NodeMatrix {
         scale: 1.0,
