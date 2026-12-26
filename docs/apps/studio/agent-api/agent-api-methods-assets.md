@@ -331,8 +331,9 @@ code is `api/effect.rs` and `api/shader_graph.rs`, over
   takes.
 - `effect.fire` is planned (`NOT_YET`): the game has no call that plays an
   effect ([What the game needs](../../../tools/effect-edit/effect-documents.md#what-the-game-needs)).
-- Quitting Studio does not ask about a shader graph with unsaved changes.
-  `shader.graph.list` has `changed` for each.
+- An open shader graph is a tab of the window (`material:<number>`). Closing
+  it, or quitting Studio, asks about its unsaved changes; `shader.graph.list`
+  has `changed` for each.
 
 ## `fx.render`
 

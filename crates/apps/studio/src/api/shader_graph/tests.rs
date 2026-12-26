@@ -174,7 +174,7 @@ fn a_graph_is_made_wired_and_undone() {
     );
     assert_eq!(
         (&g["name"], &g["changed"], &g["problem"]),
-        (&json!("Strip"), &json!(true), &Value::Null)
+        (&json!("Strip"), &json!(false), &Value::Null)
     );
     assert_eq!(g["nodes"].as_array().unwrap().len(), 1);
     let id = g["graph"].clone();
@@ -298,6 +298,11 @@ fn a_graph_is_saved_and_opened_again() {
     let graph = json!({"graph": g["graph"]});
     let e = refusal(&mut api, &mut app, m::SHADER_GRAPH_SAVE, graph.clone());
     assert!(e.message.contains("no file yet"), "{e}");
+    let rename = json!([{"op": "rename", "name": "Strip"}]);
+    let edit = json!({"graph": g["graph"], "edits": rename});
+    call(&mut api, &mut app, m::SHADER_GRAPH_EDIT, edit);
+    let g = call(&mut api, &mut app, m::SHADER_GRAPH_READ, graph.clone());
+    assert_eq!(g["changed"], true);
     let e = refusal(&mut api, &mut app, m::SHADER_GRAPH_CLOSE, graph.clone());
     assert_eq!(e.code, code::REFUSED);
 

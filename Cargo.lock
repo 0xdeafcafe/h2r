@@ -13971,6 +13971,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "shader-edit",
  "sky-light",
  "sound-edit",
  "tag-defs-data",

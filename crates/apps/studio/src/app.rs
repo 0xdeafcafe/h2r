@@ -169,6 +169,7 @@ pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub mod material;
 pub mod shader_edit;
 pub mod shader_override;
 pub mod shell;
@@ -855,6 +856,8 @@ pub enum Action {
     /// A game setup edit: a skull set, a campaign, the Firefight or Siege
     /// tool (docs/apps/studio/game-setup.md).
     GameSetup(game_setup::SetupAction),
+    /// A command of the Material screen (`app::material`).
+    Material(material::MaterialAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -932,7 +935,8 @@ impl Action {
             // list (`App::doc_edits`); its text or set stays for the next open.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
-                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_),
+                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_)
+                | Doc::Material(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
@@ -2515,6 +2519,7 @@ impl App {
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
             Action::GameSetup(a) => self.run_game_setup(a),
+            Action::Material(a) => self.run_material(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);

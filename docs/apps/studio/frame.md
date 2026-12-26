@@ -342,6 +342,7 @@ A tab's key stays the same for the tab's whole life (`App::doc_key`):
 | Tab | Key |
 |---|---|
 | The map | `world` |
+| A material of our own | `material:<number>`, its number in `shader.graph.list` |
 | A tool's document | its tool id: `playlists`, `ui`, `hud`, `voice`, `skulls`, `campaigns`, `game-content`, `forge`, `package` |
 | The game type page | `game-type:<game type>` while a game type is open, else `rules` |
 | A tag | `tag:<map>:<group>:<path>`, the map it was opened on |

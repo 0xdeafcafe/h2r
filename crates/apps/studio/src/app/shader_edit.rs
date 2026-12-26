@@ -27,13 +27,39 @@ pub(crate) struct OpenGraph {
     pub id: u64,
     pub path: Option<PathBuf>,
     pub doc: Document,
-    /// As it was last saved or opened.
-    saved: Option<Graph>,
+    /// As it was started, opened or last saved: what Discard goes back to.
+    kept: Graph,
 }
 
 impl OpenGraph {
     pub(crate) fn is_changed(&self) -> bool {
-        self.saved.as_ref() != Some(self.doc.graph())
+        self.kept != *self.doc.graph()
+    }
+
+    /// What its tab says: its name, or its file's when it has none.
+    pub(crate) fn title(&self) -> String {
+        let name = self.doc.graph().name.trim();
+        let file = || {
+            Some(
+                self.path
+                    .as_ref()?
+                    .file_stem()?
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        };
+        if name.is_empty() {
+            file().unwrap_or_else(|| "material".to_owned())
+        } else {
+            name.to_owned()
+        }
+    }
+
+    /// The graph as its file holds it.
+    pub(crate) fn text(&self) -> Result<String, String> {
+        let mut text = serde_json::to_string_pretty(self.doc.graph()).map_err(|e| e.to_string())?;
+        text.push('\n');
+        Ok(text)
     }
 }
 
@@ -67,12 +93,12 @@ impl ShaderGraphs {
 
     fn take(&mut self, doc: Document, path: Option<PathBuf>) -> u64 {
         self.next += 1;
-        let saved = path.is_some().then(|| doc.graph().clone());
+        let kept = doc.graph().clone();
         self.open.push(OpenGraph {
             id: self.next,
             path,
             doc,
-            saved,
+            kept,
         });
         self.next
     }
@@ -137,12 +163,25 @@ impl ShaderGraphs {
                 path.display()
             ));
         }
-        let mut text = serde_json::to_string_pretty(g.doc.graph()).map_err(|e| e.to_string())?;
-        text.push('\n');
-        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
-        g.saved = Some(g.doc.graph().clone());
-        g.path = Some(path.clone());
+        std::fs::write(&path, g.text()?).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.saved(id, &path)?;
         Ok(path)
+    }
+
+    /// Notes that a graph is written at `path`, which is its file.
+    pub(crate) fn saved(&mut self, id: u64, path: &Path) -> Result<(), String> {
+        let g = self.get_mut(id)?;
+        g.kept = g.doc.graph().clone();
+        g.path = Some(path.to_owned());
+        Ok(())
+    }
+
+    /// Drops the changes since a graph was started, opened or saved, and
+    /// their undo steps.
+    pub(crate) fn discard(&mut self, id: u64) -> Result<(), String> {
+        let g = self.get_mut(id)?;
+        g.doc = Document::open(g.kept.clone()).map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     /// Closes a graph. One with changes nobody saved needs `discard`.

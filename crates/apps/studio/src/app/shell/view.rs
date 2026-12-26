@@ -493,6 +493,7 @@ impl App {
                 Some(source) => format!("source:{}", source.id),
                 None => "source:closed".to_owned(),
             },
+            Doc::Material(id) => format!("material:{id}"),
             // The game type page is one tab, keyed by the game type it is on.
             Doc::Rules => match self.game_type_key() {
                 Some(key) => format!("{}:{key}", crate::app::game_setup::game_type::KIND),
