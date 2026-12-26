@@ -96,6 +96,11 @@ func status() error {
 	return nil
 }
 
+// How long a queued command outlasts a missing or late heartbeat. The service
+// writes one every 2 seconds, but `ps` and the disk can hold a tick up for much
+// longer while builds fill the machine, and launchd restarts a dead service.
+var patience = time.Minute
+
 // Register before exec. The PID survives taskpolicy, cargo-after and Cargo,
 // so a signal or a failed exec releases the whole reservation on the next tick.
 func register(s snapshot, limit int) (string, error) {
@@ -114,12 +119,18 @@ func register(s snapshot, limit int) (string, error) {
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
+	seen := time.Now()
 	for {
 		<-ticker.C
 		if _, err := os.Stat(filepath.Join(path, "grant")); err == nil {
 			return fifo, nil
 		}
-		if current, err := readStatus(); err != nil || current.Queue != s.Queue {
+		if current, err := readStatus(); err == nil {
+			if current.Queue != s.Queue {
+				return "", errors.New("the queue moved while waiting")
+			}
+			seen = time.Now()
+		} else if time.Since(seen) > patience {
 			return "", errors.New("service stopped while waiting")
 		}
 		if _, err := os.Stat(path); err != nil {
