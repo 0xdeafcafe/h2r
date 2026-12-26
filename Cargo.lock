@@ -12835,6 +12835,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "water-edit"
+version = "0.1.0"
+dependencies = [
+ "ground-edit",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "wayland-backend"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
