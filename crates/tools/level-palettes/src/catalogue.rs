@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use structure_pack::recipe::{Kind as Build, Leave, LevelRow, State};
 use structure_pack::{Recipe, Style};
 
@@ -70,10 +70,34 @@ pub struct Entry {
     pub recipe: Option<Recipe>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Goes up when `sort` puts things elsewhere or more is read off the disc, so
+/// a kept catalogue of the old rules does not read and is made again.
+const RULES: u32 = 2;
+
+fn these_rules<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    match u32::deserialize(d)? {
+        RULES => Ok(RULES),
+        other => Err(serde::de::Error::custom(format!(
+            "sorted by rules {other}, and these are {RULES}"
+        ))),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Catalogue {
+    #[serde(deserialize_with = "these_rules")]
+    rules: u32,
     /// By place, then kind, then name.
     pub entries: Vec<Entry>,
+}
+
+impl Default for Catalogue {
+    fn default() -> Catalogue {
+        Catalogue {
+            rules: RULES,
+            entries: Vec::new(),
+        }
+    }
 }
 
 impl Catalogue {
@@ -90,7 +114,10 @@ impl Catalogue {
         let mut entries = placed_by_tag(tags, names);
         entries.extend(in_levels(loose, levels));
         entries.sort_by(order);
-        Catalogue { entries }
+        Catalogue {
+            rules: RULES,
+            entries,
+        }
     }
 
     pub fn palette(&self, palette: Palette) -> impl Iterator<Item = &Entry> {

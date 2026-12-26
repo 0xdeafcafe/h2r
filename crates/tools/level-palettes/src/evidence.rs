@@ -19,6 +19,8 @@ pub enum Kind {
     Sound,
     /// A set of small meshes painted over the ground.
     Decorator,
+    /// A picture laid on a surface.
+    Decal,
     /// An object in a level's own geometry. No tag places it.
     Geometry,
 }
@@ -39,6 +41,7 @@ impl Kind {
             "crea" => Kind::Creature,
             "ssce" => Kind::Sound,
             "DECR" => Kind::Decorator,
+            "deca" => Kind::Decal,
             _ => return None,
         })
     }
@@ -55,6 +58,7 @@ impl Kind {
             Kind::Creature => "creature",
             Kind::Sound => "sound",
             Kind::Decorator => "decorator",
+            Kind::Decal => "decal",
             Kind::Geometry => "level geometry",
         }
     }
@@ -113,7 +117,7 @@ pub struct Evidence {
     pub path: String,
     pub map: String,
     /// The shaders its render model draws with, or a decorator set's, by tag
-    /// path, each once.
+    /// path, each once. A decal's bitmap.
     pub materials: Vec<String>,
     /// Whether it has a render model.
     pub model: bool,
