@@ -491,6 +491,8 @@ fn input(
     if !hovered || typing {
         return;
     }
+    // Over the model Tab ends the edit, and does not start the kit's ring.
+    crate::ui::kit::keys::hold_tab();
     let held = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
     if held == (false, false, false) && ui.is_key_pressed_with_repeat(Key::Home, false) {
         st.framed = None;
