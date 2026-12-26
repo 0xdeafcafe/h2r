@@ -69,7 +69,7 @@ mod tests {
                     .filter(|(a, b)| a.abs_diff(**b) > 127)
                     .count();
                 assert!(
-                    differ > 40,
+                    differ > 150,
                     "{} and {} look alike ({differ})",
                     ABOUT[i].name,
                     ABOUT[j].name
