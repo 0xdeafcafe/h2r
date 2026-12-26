@@ -15,6 +15,7 @@ use crate::app::bsp_edit::BspEdit;
 use crate::app::bsp_surgery::Surgery;
 use crate::app::cinematics::CinematicsTool;
 use crate::app::encounters::EncountersTool;
+use crate::app::game_setup::GameSetup;
 use crate::app::level_tab::LevelTab;
 use crate::app::log::Log;
 use crate::app::map_text::MapText;
@@ -65,6 +66,7 @@ pub(crate) struct Desk<'a> {
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
     pub(crate) cinematics: &'a CinematicsTool,
+    pub(crate) game_setup: &'a GameSetup,
     pub(crate) path_tool: &'a PathTool,
 }
 
@@ -122,6 +124,7 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
     pub(crate) cinematics: &'a CinematicsTool,
+    pub(crate) game_setup: &'a GameSetup,
     pub(crate) path_tool: &'a mut PathTool,
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -152,6 +155,7 @@ impl DeskMut<'_> {
             surgery: self.surgery,
             encounters: self.encounters,
             cinematics: self.cinematics,
+            game_setup: self.game_setup,
             path_tool: self.path_tool,
         }
     }

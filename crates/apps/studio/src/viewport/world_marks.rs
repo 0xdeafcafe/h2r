@@ -266,7 +266,7 @@ pub(crate) fn collect(
     super::readiness::world(&desk, &mut marks);
     super::spots_overlay::world(&desk, &mut marks);
     super::encounters::world(&desk, &mut marks);
-    super::game_setup::world(app, &mut marks);
+    super::game_setup::world(&desk, &mut marks);
     super::place_tools::world(&desk, &mut marks);
     super::water_tool::world(&desk, &mut marks);
     super::path_tool::world(&desk, &mut marks);

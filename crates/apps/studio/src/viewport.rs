@@ -665,7 +665,7 @@ impl ViewportView {
             readiness::overlay(ui, &desk, &drawn_by, rect, by_game);
             spots_overlay::overlay(ui, &desk, &drawn_by, rect, by_game);
             encounters::overlay(ui, &desk, &drawn_by, rect, by_game);
-            game_setup::overlay(ui, app, &drawn_by, rect, by_game);
+            game_setup::overlay(ui, &desk, &drawn_by, rect, by_game);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
         // A camera setup's frustum under the pointer: a click goes to its
