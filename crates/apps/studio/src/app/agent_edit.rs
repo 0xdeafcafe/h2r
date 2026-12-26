@@ -280,11 +280,12 @@ fn is_edit(method: &str) -> bool {
 }
 
 /// The edits of a tag as a document: an animation graph's, a model's
-/// markers, an effect's and a shader's.
+/// markers and damage, an effect's and a shader's.
 fn is_document_edit(method: &str) -> bool {
     matches!(
         method,
-        m::ANIM_GRAPH_EDIT | m::RIG_MARKERS | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START | m::SHADER_EDIT
+        m::ANIM_GRAPH_EDIT | m::RIG_MARKERS | m::MODEL_DAMAGE_SET | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START
+            | m::SHADER_EDIT
     )
 }
 

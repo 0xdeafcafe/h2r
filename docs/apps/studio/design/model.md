@@ -134,11 +134,9 @@ the bone it follows. **Make from the shape** builds the skin.
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
 `tag.block.add`.
 
-Damage has no call that writes. A step is written with `tag.set` on the path
-`model.damage.read` gives, and one that hits a part in the picture is needed.

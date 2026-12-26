@@ -30,8 +30,8 @@ pub(super) const SETUP_READ: MethodDef = def(
 
 pub(super) const SETUP_SET: MethodDef = def(
     m::MODEL_SETUP_SET,
-    "One change to the Model tab's setup. variant, pick, show and reset change what is drawn; save, new, copy, chance, delete and rename write the hlmt's variants block through the Tags tool as one undo step (save writes the regions picked over the variant: the pick is drawn every time, and the region's other choices and their damage states stay at no chance; copy keeps every choice, chance, damage state and child object, or is refused with nothing changed; chance weights one permutation among a region's choices, null being the choice that draws nothing). A browsed map and a render model alone are refused for writes",
-    r#"{"tag":"string","variant?":"integer|null (show it; null: the default)","pick?":"{region: string, permutation: string|null (null hides it)}","show?":"{region: string, visible: boolean}","reset?":"boolean (drop the picks)","save?":"integer (variant to write the picks into)","new?":"string (a variant of this name that draws the picture as it is)","copy?":"{index: integer, name: string}","chance?":"{index: integer, region: string, permutation: string|null, probability: number (0 to 1)}","delete?":"integer","rename?":"{index: integer, name: string}"}"#,
+    "One change to the Model tab's setup. variant, pick, show and reset change what is drawn; save, new, copy, keep, wear, chance, delete and rename write the hlmt's variants block through the Tags tool as one undo step (save writes the regions picked over the variant: the pick is drawn every time, and the region's other choices and their damage states stay at no chance; copy keeps every choice, chance, damage state and child object, or is refused with nothing changed; keep copies the variant shown and writes what the picture shows into the copy, picks and damage; wear makes one permutation what a variant always draws for a region; chance weights one permutation among a region's choices, null being the choice that draws nothing). A browsed map and a render model alone are refused for writes",
+    r#"{"tag":"string","variant?":"integer|null (show it; null: the default)","pick?":"{region: string, permutation: string|null (null hides it)}","show?":"{region: string, visible: boolean}","reset?":"boolean (drop the picks)","save?":"integer (variant to write the picks into)","new?":"string (a variant of this name that draws the picture as it is)","copy?":"{index: integer, name: string}","keep?":"string (the new variant's name)","wear?":"{index: integer, region: string, permutation: string|null}","chance?":"{index: integer, region: string, permutation: string|null, probability: number (0 to 1)}","delete?":"integer","rename?":"{index: integer, name: string}"}"#,
     r#"{"said":"string","setup":"{...} (as model.setup.read)"}"#,
     r#"{"tag":"bipd:invented\\stickman","pick":{"region":"one","permutation":"base"}}"#,
 );
@@ -94,7 +94,7 @@ pub(super) fn setup_read(app: &mut App, p: &P) -> Reply {
 
 /// The one change `params` asks of the setup.
 fn setup_edit(params: &Value, p: &P) -> Result<SetupEdit, RpcError> {
-    let named = ["variant", "pick", "show", "reset", "save", "new", "copy", "chance", "delete", "rename"];
+    let named = ["variant", "pick", "show", "reset", "save", "new", "copy", "keep", "wear", "chance", "delete", "rename"];
     let given: Vec<&str> = named
         .iter()
         .copied()
@@ -131,6 +131,16 @@ fn setup_edit(params: &Value, p: &P) -> Result<SetupEdit, RpcError> {
         "reset" => SetupEdit::Reset,
         "save" => SetupEdit::Save { index: p.usize("save")? },
         "new" => SetupEdit::New { name: p.str("new")?.to_owned() },
+        "keep" => SetupEdit::Keep { name: p.str("keep")?.to_owned() },
+        "wear" => SetupEdit::Wear {
+            index: index("expected {index, region, permutation}")?,
+            region: field("region").and_then(Value::as_str).ok_or_else(|| bad("region: a name"))?.to_owned(),
+            permutation: match field("permutation") {
+                Some(Value::Null) => None,
+                Some(Value::String(s)) => Some(s.clone()),
+                _ => return Err(bad("permutation: a name, or null for nothing")),
+            },
+        },
         "delete" => SetupEdit::Delete { index: p.usize("delete")? },
         "copy" => SetupEdit::Copy {
             index: index("expected {index, name}")?,
