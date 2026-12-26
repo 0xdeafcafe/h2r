@@ -316,6 +316,36 @@ fn a_package_of_map_variants_is_no_map_of_the_list() {
     assert_eq!(r.variants.store.refused[0].sentence, "castle is not a map variant.");
 }
 
+/// The maps folder holds a good package, one with a broken manifest and an
+/// `active.toml`: the desktop's game lists them, and the browser's lists what
+/// it does with no maps folder, reading neither the disc nor a package.
+#[test]
+fn the_browser_game_lists_the_same_maps_whatever_the_maps_folder_holds() {
+    let t = Temp::new("browser");
+    let data = &t.0;
+    let browser = || {
+        let mut disc = FakeDisc { untouchable: true, ..Default::default() };
+        install_for(data, &mut disc, true).unwrap()
+    };
+    let before = browser();
+    package(data, "coldsnap-1", "coldsnap", &body(3), "");
+    package(data, "drift", "drift", &body(4), "");
+    std::fs::create_dir_all(data.join("maps/broken")).unwrap();
+    std::fs::write(data.join("maps/broken/manifest.toml"), "not toml").unwrap();
+    std::fs::write(data.join("maps/active.toml"), "coldsnap = \"coldsnap-1\"\n").unwrap();
+    let after = browser();
+    assert_eq!(format!("{before:?}"), format!("{after:?}"));
+    assert!(after.line().is_none() && after.notices.is_empty() && after.mounts.is_empty());
+    assert_eq!(dirs(data), [""; 0], "no offers written");
+
+    let native = install_for(data, &mut disc(), false).unwrap();
+    let names: Vec<_> = native.installed.iter().map(|(map, ..)| map.as_str()).collect();
+    assert_eq!(names, ["coldsnap", "drift"]);
+    assert_eq!(native.mounts.len(), 2);
+    assert_eq!(native.notices.len(), 1, "{:?}", native.notices);
+    assert!(native.notices[0].contains("broken"), "{:?}", native.notices);
+}
+
 #[test]
 fn retail_is_unchanged_without_new_maps() {
     let t = Temp::new("retail");

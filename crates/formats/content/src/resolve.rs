@@ -40,7 +40,6 @@
 //! variants in a package").
 use std::{
     collections::HashMap,
-    fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -49,6 +48,7 @@ use std::{
 
 use crate::{Manifest, ManifestError, MapId, manifest::{MANIFEST_FILE, relative}, patch::{FileSource, Overlay, OverlayView, Patch, PatchError, Source}};
 use content_hash::{Hasher, Sha256};
+use hostfs::{File, PathExt as _};
 
 /// The materialised-map cache, under the maps directory.
 pub const CACHE_DIR: &str = "cache";
@@ -229,6 +229,20 @@ pub struct Library {
 }
 
 impl Library {
+    /// A library that lists nothing and keeps `root` for its cache, whatever
+    /// the directory holds.
+    pub fn empty(root: impl AsRef<Path>) -> Self {
+        Self {
+            root: root.as_ref().to_path_buf(),
+            packages: Vec::new(),
+            active: HashMap::new(),
+            cache_cap: DEFAULT_CACHE_CAP,
+            notices: Vec::new(),
+            disc_hashes: None,
+            sandbox: None,
+        }
+    }
+
     /// Scan `root` (normally `<data>/maps`). A missing directory is an
     /// empty library; packages that cannot be read are skipped with a
     /// notice.
@@ -244,18 +258,13 @@ impl Library {
     pub fn open_with_sandbox(root: impl AsRef<Path>, sandbox: Option<&str>) -> Self {
         let root = root.as_ref();
         let mut lib = Self {
-            root: root.to_path_buf(),
-            packages: Vec::new(),
-            active: HashMap::new(),
-            cache_cap: DEFAULT_CACHE_CAP,
-            notices: Vec::new(),
-            disc_hashes: None,
             sandbox: sandbox.map(str::to_owned),
+            ..Self::empty(root)
         };
-        let Ok(entries) = std::fs::read_dir(root) else {
+        let Ok(entries) = hostfs::read_dir(root) else {
             return lib;
         };
-        if let Ok(root) = root.canonicalize() {
+        if let Ok(root) = root.fs_canonicalize() {
             lib.root = root;
         }
         let mut dirs: Vec<PathBuf> = entries
@@ -266,7 +275,7 @@ impl Library {
                 !name.starts_with('.') && name != CACHE_DIR
             })
             .map(|e| e.path())
-            .filter(|p| p.is_dir())
+            .filter(|p| p.fs_is_dir())
             .collect();
         dirs.sort();
         for dir in dirs {
@@ -283,7 +292,7 @@ impl Library {
 
     fn read_active(&mut self) {
         let path = self.root.join(ACTIVE_FILE);
-        let text = match std::fs::read_to_string(&path) {
+        let text = match hostfs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return,
             Err(e) => {
@@ -437,9 +446,9 @@ impl Library {
 }
 
 fn load(dir: &Path, sandbox: Option<&str>) -> Result<Package, ResolveError> {
-    let dir = dir.canonicalize()?;
+    let dir = dir.fs_canonicalize()?;
     let text =
-        std::fs::read_to_string(dir.join(MANIFEST_FILE)).map_err(|e| ResolveError::File {
+        hostfs::read_to_string(dir.join(MANIFEST_FILE)).map_err(|e| ResolveError::File {
             file: MANIFEST_FILE.into(),
             why: e.to_string(),
         })?;
@@ -466,7 +475,7 @@ fn open_in(dir: &Path, file: &str) -> Result<(PathBuf, File), ResolveError> {
         why,
     };
     let path = dir.join(relative(file)?);
-    let real = path.canonicalize().map_err(|e| bad(e.to_string()))?;
+    let real = path.fs_canonicalize().map_err(|e| bad(e.to_string()))?;
     if !real.starts_with(dir) {
         return Err(bad("leaves the package directory".into()));
     }
@@ -488,7 +497,7 @@ fn load_layer(dir: &Path, layer: &crate::manifest::Layer) -> Result<Loaded, Reso
     let mut head = [0; 5];
     let n = read_up_to(&mut file, &mut head)?;
     if Patch::recognises(&head[..n]) {
-        let bytes = std::fs::read(&path)?;
+        let bytes = hostfs::read(&path)?;
         if Sha256::of(&bytes) != layer.sha256 {
             return Err(ResolveError::Hash {
                 file: layer.file.clone(),
@@ -585,7 +594,7 @@ fn resolve_package(
     let mut packs = Vec::new();
     for l in &m.packs {
         let (path, _) = open_in(&package.dir, &l.file)?;
-        if Sha256::of(&std::fs::read(&path)?) != l.sha256 {
+        if Sha256::of(&hostfs::read(&path)?) != l.sha256 {
             return Err(ResolveError::Hash {
                 file: l.file.clone(),
             });
@@ -854,7 +863,7 @@ fn touch(path: &Path) {
 /// Write `bytes` to `path` atomically (a temporary file, then a rename),
 /// then evict least recently used maps until the cache is within `cap`.
 fn store(cache: &Path, path: &Path, bytes: &[u8], cap: u64) -> io::Result<File> {
-    std::fs::create_dir_all(cache)?;
+    hostfs::create_dir_all(cache)?;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = cache.join(format!(
@@ -866,10 +875,10 @@ fn store(cache: &Path, path: &Path, bytes: &[u8], cap: u64) -> io::Result<File> 
         let mut f = File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        hostfs::rename(&tmp, path)
     })();
     if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = hostfs::remove_file(&tmp);
         return Err(e);
     }
     evict(cache, path, cap)?;
@@ -880,7 +889,7 @@ fn store(cache: &Path, path: &Path, bytes: &[u8], cap: u64) -> io::Result<File> 
 /// until their total size is at most `cap`.
 fn evict(cache: &Path, keep: &Path, cap: u64) -> io::Result<()> {
     let mut maps = Vec::new();
-    for e in std::fs::read_dir(cache)?.flatten() {
+    for e in hostfs::read_dir(cache)?.flatten() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "map")
             && let Ok(m) = e.metadata()
@@ -898,7 +907,7 @@ fn evict(cache: &Path, keep: &Path, cap: u64) -> io::Result<()> {
         if p == keep {
             continue;
         }
-        if std::fs::remove_file(&p).is_ok() {
+        if hostfs::remove_file(&p).is_ok() {
             total -= len;
         }
     }
@@ -1317,6 +1326,9 @@ pub(crate) mod tests {
         // A folder that is not there lists nothing and says nothing.
         let mut absent = Library::open(t.0.join("absent"));
         assert!(absent.packages().is_empty() && absent.take_notices().is_empty());
+        let mut empty = Library::empty(&t.0);
+        assert!(empty.packages().is_empty() && empty.choose("midship").is_none());
+        assert!(empty.take_notices().is_empty());
     }
 
     #[test]

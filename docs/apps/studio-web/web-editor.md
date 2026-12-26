@@ -142,7 +142,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Scenario viewport | native-render and gfx need a device made synchronously, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../web-runtime/wasm32-port.md)) | the Viewport panel says so |
 | HUD editor | its panel is native; `hud-edit` draws its picture on the CPU and builds for wasm32 | the HUD's tags in the fields |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native and nothing opens a map in their documents here ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags in the fields |
-| Packages and projects | `content::Library` reads package folders with `std::fs`, and the page keeps none | the disc's maps |
+| Packages and projects | the page has no way to put a package folder in its files | the disc's maps |
 | Native file dialogs | `rfd` | the browser's file and folder pickers, or a drop |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |

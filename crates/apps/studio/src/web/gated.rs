@@ -33,7 +33,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Packages and projects",
-        why: "packages are read from folders on disk (content::Library), and the page keeps none",
+        why: "the page has no way to put a package folder in its files yet",
         instead: "the disc's maps, opened from File > Open disc image or Open game folder",
     },
     Gated {

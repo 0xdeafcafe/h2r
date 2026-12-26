@@ -48,10 +48,11 @@ flowchart TD
 
 | Part | In the browser |
 |---|---|
-| `content::Library` (`crates/formats/content/src/resolve.rs`, `patch/mod.rs`) | reads `std::fs`, so it finds no package folder. `editor_core::packages::read_map` lists packages through `hostfs` and reads only a map kept whole |
 | `tag_repo_build::compile` | starts no build |
 | `workspace::history` | runs `git`: answers the spawn error |
 | `content_kit::generate` | runs other programs to make pictures and sounds: answers the spawn error |
+
+The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers that serve them) are read through `hostfs`, so a package the page puts there opens in a document. The browser game lists none of them: `new_maps::install` (`game-core`) gives it an empty library, and its maps are the tag store's levels.
 
 ## Blocked by a dependency
 
@@ -136,7 +137,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `extensions/game-theater` | advisory | files 38, threads 5, process 2 |
 | `extensions/game-vr` | advisory | files 17, clock 1, threads 11, process 3, sockets 8 |
 | `extensions/game` | advisory | files 5 |
-| `formats/content` | required | files 40 |
+| `formats/content` | required | files 30 |
 | `formats/host-dirs` | required | files 42, clock 2, threads 1, process 1, process id 1, sockets 1 |
 | `formats/hostfs` | required | files 1, process id 1 |
 | `formats/settings` | required | files 4 |
@@ -173,7 +174,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `runtime/runtime` | required | files 7 |
 | `runtime/snapshot` | required | files 8 |
 | `runtime/timeline` | required | files 4, clock 4, process id 1 |
-| `runtime/vfs` | required | files 118, clock 4, threads 5, mmap 7 |
+| `runtime/vfs` | required | files 115, clock 4, threads 5, mmap 8 |
 | `tools/content-kit` | required | files 9, process 2 |
 | `tools/level-sources` | required | files 5 |
 | `tools/workspace` | required | process 1 |
@@ -300,7 +301,6 @@ Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, a
 
 | Batch | Crates | Work |
 |---|---|---|
-| documents over packages | `content` (`Library`, `patch`), `vfs` | `content::Library`'s public `File` reaches `vfs::content_maps` (`Region`, `Served::new`), `vfs::packages`, `vfs::film_map`, `vfs::disc` and `vfs::map_override`; they change together, and what the browser game finds under `/data/maps` changes with them |
 | new maps and block-outs | `starter-map`, `starter-templates`, `forge-build`, `forge-nav`, `path-array`, `plan-gen`, `blockout-build` | none found: add them to the check |
 | imports | `structure-import`, `hud-kit`, `firefight-kit`, `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
 | the viewport's crates | `level-frame`, `scenario-edit` with `native-preview`, `game-render` | "The viewport" |
