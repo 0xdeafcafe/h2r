@@ -901,7 +901,7 @@ fn placed(p: &Placing, names: &Names) -> String {
 }
 
 /// The one line of an action that is not a script.
-fn action(a: &Action, names: &Names) -> String {
+pub(super) fn action(a: &Action, names: &Names) -> String {
     let word = |name: &str| names.thing(name).map_or("none", |t| t.word.as_str());
     match a {
         Action::Door { door, to } => {
