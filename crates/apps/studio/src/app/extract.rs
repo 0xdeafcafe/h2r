@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Instant;
 
+use content::disc_mark::Way;
 use map::TagId;
 use serde_json::{Value, json};
 
@@ -81,6 +82,11 @@ impl Kind {
 
     pub fn parse(id: &str) -> Option<Kind> {
         Self::ALL.into_iter().find(|k| k.id() == id)
+    }
+
+    /// Whether its files hold a map's geometry.
+    fn is_geometry(self) -> bool {
+        matches!(self, Kind::Structure | Kind::Model)
     }
 
     pub fn label(self) -> &'static str {
@@ -591,6 +597,9 @@ impl App {
         if queue.is_empty() {
             return Err("none of the picked tags is one Extract writes".into());
         }
+        if let Some(why) = self.extract_stays(&queue) {
+            return Err(why);
+        }
         let n = queue.len();
         self.extract.last.clear();
         self.extract.note = None;
@@ -636,7 +645,20 @@ impl App {
 
     /// Run `items` into `out` at once (`extract.run`), the rows written.
     pub fn extract_now(&mut self, items: &[Item], out: &Path, options: &Options) -> Vec<Written> {
-        items.iter().map(|i| self.extract_item(i, out, options)).collect()
+        let stays = self.extract_stays(items);
+        items
+            .iter()
+            .map(|i| match &stays {
+                Some(why) if i.kind.is_geometry() => write_out(i, Err(why.clone())),
+                _ => self.extract_item(i, out, options),
+            })
+            .collect()
+    }
+
+    /// Why the geometry in `items` is not written, when it has any: the map
+    /// in front was built from the player's disc ([`super::disc_mark`]).
+    fn extract_stays(&self, items: &[Item]) -> Option<String> {
+        items.iter().any(|i| i.kind.is_geometry()).then(|| self.shown_map_stays(Way::Export)).flatten()
     }
 
     /// The running job as the footer's activity shows it: done, of, and

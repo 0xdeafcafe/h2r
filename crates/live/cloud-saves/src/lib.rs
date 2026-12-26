@@ -85,6 +85,9 @@ pub struct LocalItem {
     /// the last sync, so the server's copy replaces it; it is never
     /// uploaded, and never deleted on the server.
     pub damaged: bool,
+    /// It holds what was built from the player's own disc
+    /// ([`live_proto::disc_mark`]). Its container takes no part in a sync.
+    pub from_disc: bool,
 }
 
 /// Whether the save item `name` is a meta file and `bytes` are damaged:

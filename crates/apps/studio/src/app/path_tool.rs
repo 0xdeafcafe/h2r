@@ -1,4 +1,4 @@
-or_else(|| self.desk().paths_file(&self.tool_store()))//! The Path tool on an open level (docs/tools/path-array/studio-path-tool.md):
+//! The Path tool on an open level (docs/tools/path-array/studio-path-tool.md):
 //! draw a curve, pick pieces from the level's palettes and repeat them along
 //! it. `path_array` does the maths; this holds the path in hand, turns its
 //! placements into scenario placements and keeps each path's recipe.
@@ -463,7 +463,7 @@ impl App {
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
         // The file it is in, or will be once the write under way lands.
-        let file = self.saved_path().map(paths_file_beside).or_else(|| self.desk().paths_file());
+        let file = self.saved_path().map(paths_file_beside).or_else(|| self.desk().paths_file(&self.tool_store()));
         if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (self.saves.busy() || f.exists())) {
             self.path_tool.baked += 1;
         }

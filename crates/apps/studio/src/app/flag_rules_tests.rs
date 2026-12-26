@@ -44,7 +44,7 @@ fn rows(app: &App) -> Vec<&Problem> {
 }
 
 fn warned(app: &App) -> bool {
-    app.log.iter().any(|l| l.notice && matches!(&l.status, Status::Error(m) if m.contains("left out of every game")))
+    app.log.lines().iter().any(|l| l.notice && matches!(&l.status, Status::Error(m) if m.contains("left out of every game")))
 }
 
 #[test]

@@ -1,8 +1,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
-use crate::app::{TagAction, TagWrite};
+use crate::app::{TagAction, TagWrite, disc_mark};
 use agent_proto::{RpcError, hot::method as hot, sim::SessionView};
+use content::disc_mark::Way;
 use map::TagId;
 use scenario_edit::layout::BLOCKS;
 use tag_sync::{Effect, TagBaseline};
@@ -431,7 +432,17 @@ impl Play {
         {
             return Some("waiting for the current map epoch".into());
         }
-        None
+        self.leaves_with(app)
+    }
+
+    /// Why the open map's edits may not go to this game: the map was built
+    /// from the player's disc and the game is on another machine
+    /// ([`disc_mark`]).
+    fn leaves_with(&self, app: &App) -> Option<String> {
+        if !disc_mark::on_another_machine(self.endpoint()?, &disc_mark::own_consoles()) {
+            return None;
+        }
+        app.open_map_stays(Way::Lab)
     }
 
     pub(super) fn edit_refusal(&self, app: &App) -> Option<String> {
@@ -1481,5 +1492,43 @@ mod reload_what_tests {
         assert_eq!(reload_what(&[block("Weapons"), field.clone(), block("Weapons")]), "weapons placements and w · colors");
         let many = [block("Weapons"), field, block("Scenery"), block("Crates")];
         assert_eq!(reload_what(&many), "weapons placements, w · colors and 2 more");
+    }
+}
+
+#[cfg(test)]
+mod leaves_tests {
+    use agent_proto::{Endpoint, sim::SessionKind};
+
+    use super::*;
+    use crate::app::Action;
+    use crate::play::testing::{Temp, fake};
+
+    /// The refusal of a level's edits with the game at each endpoint.
+    fn refusals(tag: &str, map: &[u8]) -> Vec<Option<String>> {
+        let temp = Temp::new(tag);
+        let game = fake::Game::start(tag, "example", SessionKind::Local);
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        let file = temp.map("example");
+        std::fs::write(&file, map).unwrap();
+        app.dispatch(Action::OpenSource(file));
+        let mut play = Play::new();
+        // On this machine the edits go, marked or not.
+        fake::pair_for_view(&mut play, &mut app, &game);
+        let mut at = |endpoint: &str| {
+            play.link.as_mut().unwrap().endpoint = Endpoint::parse(endpoint).unwrap();
+            play.edit_refusal(&app)
+        };
+        vec![at("tcp://127.0.0.1:4720"), at("tcp://192.0.2.7:4720"), at("lab://host/player?act=1")]
+    }
+
+    #[test]
+    fn a_marked_maps_edits_stay_off_other_machines() {
+        let marked = refusals("marked-link", &crate::app::disc_mark::tests::marked_map());
+        assert_eq!(marked[0], None);
+        for why in &marked[1..] {
+            assert!(why.as_ref().unwrap().starts_with("example is built from your own disc"), "{why:?}");
+        }
+        assert_eq!(refusals("unmarked-link", &scenario_edit::fixture::fixture()), [None, None, None]);
     }
 }
