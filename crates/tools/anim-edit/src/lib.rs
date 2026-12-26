@@ -18,6 +18,7 @@ pub mod graph;
 pub mod ik;
 mod layers;
 pub mod mirror;
+pub mod mouth;
 mod retarget;
 mod rig;
 pub mod skeleton;

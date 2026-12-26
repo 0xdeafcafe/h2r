@@ -218,12 +218,20 @@ pub fn converted(name: &str, class: u8, e: &Encoded) -> ConvertedSound {
 
 /// Write `clip` into the build as the `snd!` at `path`, and its rows into
 /// the map's gestalt (made if the map has none).
-pub fn install(cx: &mut Cx<'_>, path: &str, clip: &Clip, class: u8) -> Result<(), String> {
+/// `mouth` is its mouth curve, none for a sound nobody says.
+pub fn install(
+    cx: &mut Cx<'_>,
+    path: &str,
+    clip: &Clip,
+    class: u8,
+    mouth: Vec<u8>,
+) -> Result<(), String> {
     let key = Cx::key(SND, path);
     cx.check_free(&key)?;
     let encoded = encode(clip)?;
     let leaf = key.path.rsplit('\\').next().unwrap_or(&key.path);
-    let sound = converted(leaf, class, &encoded);
+    let mut sound = converted(leaf, class, &encoded);
+    sound.ranges[0].permutations[0].mouth = mouth;
     // The gestalt this sound joins, as the build first found it.
     let before = SoundGestalt::slot(cx.set).and_then(|slot| {
         let slot = &cx.set.slots[slot];

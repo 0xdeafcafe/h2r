@@ -426,6 +426,33 @@ fn a_replace_sidecar_writes_over_the_maps_sound_in_place() {
     assert!(back.len() >= 900 * 2);
 }
 
+/// A sidecar's mouth keys are the added sound's curve, at its length.
+#[test]
+fn an_added_sound_is_voiced_by_its_mouth_keys() {
+    let said = "invented\\snd\\said";
+    let wav = wav_of(&sines(1, 22_050, 2205));
+    let voiced = |yaml: &str| {
+        let pkg = pkg(
+            "s",
+            &[],
+            &[
+                ("sound", "sounds/a.wav", Some(said), "all"),
+                ("data", "sounds/a.sound.yaml", None, "all"),
+            ],
+            &[
+                ("sounds/a.wav", wav.as_slice()),
+                ("sounds/a.sound.yaml", yaml.as_bytes()),
+            ],
+        );
+        let mut set = base_with_gestalt();
+        build(&mut set, &[pkg], &target(), None).unwrap();
+        header_of(&set, said).extra_info != 0xffff
+    };
+    assert!(voiced("mouth:\n  open: 1\n"));
+    assert!(voiced("mouth: {}\n"), "a closed mouth is still a mouth");
+    assert!(!voiced("edits: []\n"));
+}
+
 /// `replace: true` names a sound the map must have, and a second package
 /// replacing the same sound is refused naming the first.
 #[test]

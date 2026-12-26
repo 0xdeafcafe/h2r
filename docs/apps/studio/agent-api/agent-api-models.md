@@ -407,6 +407,19 @@ and with the tag's unsaved edits.
   `move` and `flatten`. A weight is a number or a curve. `anim.pose`, a
   build and `anim.save` play them. Answers `{doc, revision, changed,
   layers}`.
+- `anim.mouth.shapes {tag, set?}` lists a character's mouth shapes
+  (closed, open, round, teeth, wide): where each comes from, its bones
+  and how far it opens the jaw. `set {shape, doc, frame?, bones?,
+  model?}` keeps what a document shows as one, an overlay clip
+  `mouth_<shape>` of the graph. `anim.mouth.auto {line, gain?,
+  smoothing?, tolerance?}` hears the shapes in a line and answers keys,
+  writing nothing. `anim.mouth.keys {line, mouth?, graph?}` reads or
+  writes a line's keys. `anim.mouth.clip {tag, name, mouth, ticks?}`
+  makes the overlay clip of a line on a character. A line is `tag` with
+  `range?` and `permutation?`, `package` with `source` and
+  `permutation?`, or, for `auto`, a `file`. A sound of the map keeps the
+  jaw's curve alone
+  ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-mouth)).
 - `rig.read {tag?, target?}` gives a render model's bones at rest, its
   markers with their unsaved edits, and how much of the section in edit
   mode (`mesh.open`) follows each bone. `rig.bind {bones?, sharpness?,
@@ -649,6 +662,9 @@ on the invented graph and an invented glTF file.
 `api/anim/graph_tests.rs` covers `anim.graph.*` on the same graph: the
 sets, a lookup that falls back to `any`, a batch as one undo step, a bad
 batch refused whole, and a state added with and without room.
+`api/anim/mouth_tests.rs` covers a shape kept from a pose and a line's
+clip; the lines themselves are in `api/lipsync/tests.rs` and
+`api/tests/sound_edit_tests.rs`.
 `api/geometry/rig_tests.rs` covers `rig.*` on the biped map: the read, a
 bind and a stroke undone a step at a time, a section saved with a bone it
 lacked, and markers edited by name.

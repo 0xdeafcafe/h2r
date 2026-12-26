@@ -567,7 +567,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
             app.audition.headless = true;
         }
-        m::LIPSYNC_READ | m::LIPSYNC_SET | m::LIPSYNC_AUTO => {
+        m::LIPSYNC_READ | m::LIPSYNC_SET | m::LIPSYNC_AUTO | m::ANIM_MOUTH_AUTO | m::ANIM_MOUTH_KEYS => {
             // The voiced sound: permutation 0 has a mouth curve.
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
@@ -1235,6 +1235,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::RIG_MARKERS {
                 call(api, app, m::MESH_OPEN, json!({"tag": "stickman"}));
             }
+        }
+        // The same character, its open mouth posed on a draft.
+        m::ANIM_MOUTH_SHAPES | m::ANIM_MOUTH_CLIP => {
+            let map = t.path("mouth.map");
+            std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            super::anim::mouth_tests::open_shape(api, app);
         }
         // The invented two-bone graph for the animation editor.
         m::ANIM_READ

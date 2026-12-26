@@ -29,6 +29,8 @@ mod rig;
 mod graph;
 #[path = "anim/clip.rs"]
 mod clip;
+#[path = "anim/mouth.rs"]
+mod mouth;
 
 const LIST: MethodDef = def(
     m::ANIM_LIST,
@@ -347,6 +349,10 @@ impl Provider for Anim {
             graph::EDIT,
             clip::EDIT,
             clip::LAYERS,
+            mouth::SHAPES,
+            mouth::AUTO,
+            mouth::KEYS,
+            mouth::CLIP,
             save::SAVE,
             transfer::RETARGET,
             transfer::IMPORT,
@@ -378,6 +384,10 @@ impl Provider for Anim {
             m::ANIM_GRAPH_EDIT => graph::edit(app, &p),
             m::ANIM_CLIP_EDIT => clip::edit(app, &p),
             m::ANIM_CLIP_LAYERS => clip::layers(app, &p),
+            m::ANIM_MOUTH_SHAPES => mouth::shapes(app, &p),
+            m::ANIM_MOUTH_AUTO => mouth::auto(app, &p),
+            m::ANIM_MOUTH_KEYS => mouth::keys(app, &p),
+            m::ANIM_MOUTH_CLIP => mouth::clip(app, &p),
             m::ANIM_SAVE => save::save(app, &p),
             m::ANIM_RETARGET => transfer::retarget(app, &p),
             m::ANIM_IMPORT => transfer::import(app, &p),
@@ -604,6 +614,9 @@ mod graph_tests;
 #[cfg(test)]
 #[path = "anim/clip_tests.rs"]
 mod clip_tests;
+#[cfg(test)]
+#[path = "anim/mouth_tests.rs"]
+pub(super) mod mouth_tests;
 #[cfg(test)]
 #[path = "anim/transfer_tests.rs"]
 pub(super) mod transfer_tests;

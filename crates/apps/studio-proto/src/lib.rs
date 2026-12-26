@@ -1211,6 +1211,11 @@ pub mod method {
     // Time, loop, mirror, foot lock and layers of an open document.
     pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
     pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
+    // Mouth shapes, a line's keys and the clip they make.
+    pub const ANIM_MOUTH_SHAPES: &str = "anim.mouth.shapes";
+    pub const ANIM_MOUTH_AUTO: &str = "anim.mouth.auto";
+    pub const ANIM_MOUTH_KEYS: &str = "anim.mouth.keys";
+    pub const ANIM_MOUTH_CLIP: &str = "anim.mouth.clip";
     // A render model's bones, markers and weights (the same page).
     pub const RIG_READ: &str = "rig.read";
     pub const RIG_BIND: &str = "rig.bind";

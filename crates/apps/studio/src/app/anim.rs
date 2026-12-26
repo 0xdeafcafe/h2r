@@ -56,6 +56,7 @@ pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
+pub use document::mouth::{MouthShapes, ShapeFrom, ShapeRow, shape_action};
 pub use document::rig::{
     DocStatus, KeyedPose, NodeFilter, branch, RangeEdit, SavedMark, SkeletonRow, ValueFrom, channel_value,
     copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks, tree_order,

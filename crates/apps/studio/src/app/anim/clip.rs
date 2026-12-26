@@ -46,7 +46,7 @@ impl App {
         Ok(done)
     }
 
-    fn rest_of(
+    pub(super) fn rest_of(
         &mut self,
         doc: u64,
         model: Option<&str>,

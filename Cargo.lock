@@ -10714,6 +10714,7 @@ name = "sound-edit"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "key-curves",
  "serde",
  "serde_yaml_ng",
 ]

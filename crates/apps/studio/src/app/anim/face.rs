@@ -435,7 +435,7 @@ impl Loaded {
     /// (module docs), else the schematic jaw turn, else nothing. A `talk`
     /// in an inherited graph is not followed here: the mouth stays still
     /// and the label says why.
-    fn mouth(&mut self, reader: &mut dyn tags::sound::ResourceReader) -> Result<(Option<Pose>, String, Drive), AnimError> {
+    pub(super) fn mouth(&mut self, reader: &mut dyn tags::sound::ResourceReader) -> Result<(Option<Pose>, String, Drive), AnimError> {
         match find(&self.tree, LOOKUP, TALK, true).cloned() {
             Some(e) if e.graph_index == -1 => {
                 let index = usize::try_from(e.animation)
