@@ -429,7 +429,9 @@ when the call runs: the VM reads it, so the cue holds a point and no machine
 needs the object. The sound stays there if the object moves on. A player is
 no place; `p.unit` is, inside an `if let`. Every machine plays the
 sound, and the game's own falloff says who hears it, so a sound started far
-from everyone is silent and no error. An `announcer/` clip has no place and
+from everyone is silent and no error. An `announcer/` clip has no place, so
+one that can reach the call, written there or through a variable, a table
+column or a function,
 is a compile error.
 
 `music` and `music_stop` act at once on the VM's state

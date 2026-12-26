@@ -427,6 +427,39 @@ fn a_placed_sound_takes_a_point_or_an_object() {
     assert!(m.contains("has no place"), "{m}");
 }
 
+/// An announcer line that reaches `sound_at` through a variable, a column or a
+/// function is refused as a written one is; a sound of the map that comes the
+/// same way is not, and neither is a line that goes to an audience.
+#[test]
+fn an_announcer_line_in_a_variable_is_refused_a_place() {
+    let on = |cue: &str, body: &str| {
+        script(
+            "audio.play",
+            &format!(
+                "label pad: object\nglobal var cue: sound = {cue:?}\nglobal var line: sound = \"announcer/attack\"\n\
+                 table lines: (n: int, cue: sound) = [\n    (1, {cue:?}),\n]\n\
+                 fn pick() -> sound = cue\nfn play(s: sound) {{ sound_at(s, pad) }}\n\
+                 on spawn(p) {{ sound_to_all(line)\n {body} }}\n"
+            ),
+        )
+    };
+    for body in [
+        "sound_at(cue, pad)",
+        "let s = cue\nsound_at(s, pad)",
+        "sound_at(lines[0].cue, pad)",
+        "let row = lines[0]\nsound_at(row.cue, pad)",
+        "sound_at(pick(), pad)",
+        "play(cue)",
+    ] {
+        compile(&on("sound/a", body)).unwrap_or_else(|e| panic!("{body}: {e:?}"));
+        let m = error(&on("announcer/defend", body), "type.mismatch");
+        assert!(m.contains("may be announcer/defend"), "{body}: {m}");
+    }
+    // What a variable is given later counts as well.
+    let m = error(&on("sound/a", "cue = line\nsound_at(cue, pad)"), "type.mismatch");
+    assert!(m.contains("may be announcer/attack"), "{m}");
+}
+
 #[test]
 fn a_said_line_is_written_in_the_call() {
     let on = |call: &str| script("audio.play", &format!("label elite: object\non spawn(p) {{ {call} }}\n"));
