@@ -18,7 +18,7 @@ use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
     cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab, lighting::Editor, map_text::MapText,
     modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, tag_doc::TagDoc, textures::Textures, water::Water,
+    playtest_static::Readiness, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
 };
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
@@ -60,6 +60,9 @@ pub(crate) struct Desk<'a> {
     pub(crate) forge_mode: bool,
     #[cfg(feature = "native")]
     pub(crate) water: &'a Water,
+    /// Ground and Paint.
+    #[cfg(feature = "native")]
+    pub(crate) terrain: &'a TerrainTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a PlaceTools,
@@ -157,6 +160,10 @@ pub(crate) trait ToolStore {
     fn read_water(&self, package: &str, file: &str) -> Result<Option<String>, String>;
     /// Writes `map`'s water to the package an edit goes to, and answers it.
     fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
+    /// The ground of `map` in `package`; `None` when it has none.
+    fn read_terrain(&self, package: &str, map: &str) -> Result<Option<String>, String>;
+    /// Writes `map`'s ground to the package an edit goes to, and answers it.
+    fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.
     fn level_paths_file(&self, map: &str) -> Option<PathBuf>;
@@ -204,6 +211,9 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) loaded_map: Option<&'a str>,
     #[cfg(feature = "native")]
     pub(crate) water: &'a mut Water,
+    /// Ground and Paint.
+    #[cfg(feature = "native")]
+    pub(crate) terrain: &'a mut TerrainTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a mut PlaceTools,
@@ -271,6 +281,8 @@ impl DeskMut<'_> {
             forge_mode: self.forge_mode,
             #[cfg(feature = "native")]
             water: self.water,
+            #[cfg(feature = "native")]
+            terrain: self.terrain,
             #[cfg(feature = "native")]
             place_tools: self.place_tools,
             #[cfg(feature = "native")]

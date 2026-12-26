@@ -1,0 +1,125 @@
+//! What several tools have in the bar over the picture
+//! (docs/apps/studio/design/world.md, "Tools").
+
+use dear_imgui_rs::Ui;
+use scenario_edit::BlockKind;
+
+use crate::app::shortcuts::Command;
+use crate::app::{Action, App, tag_api};
+use crate::theme;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::outliner;
+use crate::ui::shell::Cx;
+use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
+
+const GRID_W: f32 = 64.0;
+const ANGLE_W: f32 = 56.0;
+const AXES_W: f32 = 76.0;
+
+/// Snap, and the steps it goes in. Picking a step turns it on.
+pub(super) fn snap(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let snap = &mut cx.studio.viewport.snap;
+    let on = snap.grid || snap.angle;
+    let does = "Moves in steps of the grid and turns in steps of the angle. Hold Cmd to do the other for one drag";
+    if Tool::new("world-snap", Icon::Snap, "Snap", does).switch(on).show(ui) {
+        (snap.grid, snap.angle) = (!on, !on);
+    }
+    bar::next(ui);
+    let grids: Vec<String> = GRID_STEPS.iter().map(f32::to_string).collect();
+    let shown = snap.grid_step.to_string();
+    let at = GRID_STEPS.iter().position(|s| *s == snap.grid_step).unwrap_or(0);
+    let words: Vec<&str> = grids.iter().map(String::as_str).collect();
+    let tip = Tip::new("Grid", "How far one step of a move is").note("World units");
+    if let Some(n) = Combo::new("world-grid", tip, &shown, GRID_W).bar().choose(ui, &words, at) {
+        (snap.grid_step, snap.grid) = (GRID_STEPS[n], true);
+    }
+    bar::next(ui);
+    let angles: Vec<String> = ANGLE_STEPS.iter().map(|a| format!("{a}\u{b0}")).collect();
+    let shown = format!("{}\u{b0}", snap.angle_step);
+    let at = ANGLE_STEPS.iter().position(|s| *s == snap.angle_step).unwrap_or(0);
+    let words: Vec<&str> = angles.iter().map(String::as_str).collect();
+    let tip = Tip::new("Angle", "How far one step of a turn is").note("Degrees");
+    if let Some(n) = Combo::new("world-angle", tip, &shown, ANGLE_W).bar().choose(ui, &words, at) {
+        (snap.angle_step, snap.angle) = (ANGLE_STEPS[n], true);
+    }
+}
+
+/// Which way the arrows of the picture point.
+pub(super) fn axes(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    bar::word(ui, "Axes");
+    let local = &mut cx.studio.viewport.local;
+    let words = ["World", "Its own"];
+    let on = usize::from(*local);
+    let tip = Tip::new("Axes", "The arrows follow the world, or the thing").key(Bound::Shell(Command::LocalAxes));
+    if let Some(n) = Combo::new("world-axes", tip, words[on], AXES_W).bar().choose(ui, &words, on) {
+        *local = n == 1;
+    }
+}
+
+/// Drop to the ground and Duplicate, for what is selected.
+pub(super) fn drop_and_copy(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let none = cx.app.session.selected().is_none();
+    let off = none.then_some("Select something first");
+    let does = "Lowers what is selected onto the ground under it";
+    if Tool::new("world-drop", Icon::Drop, "Drop to the ground", does).key(Bound::Shell(Command::SnapToGround)).off(off).show(ui) {
+        cx.actions.push(crate::ui::snap_to_ground_action(cx.app));
+    }
+    bar::next(ui);
+    let off = off.or_else(|| cx.app.session.duplicate_selection_refusal());
+    let does = "Puts a copy of what is selected beside it";
+    if Tool::new("world-duplicate", Icon::Duplicate, "Duplicate", does).key(Bound::Shell(Command::Duplicate)).off(off).show(ui) {
+        cx.actions.push(Action::Duplicate);
+    }
+}
+
+/// What placement `(kind, index)` is called, and what it is: its name in
+/// the scripts or its tag's, then its tag and its place in its list.
+pub(super) fn called(app: &App, kind: BlockKind, index: usize) -> (String, String) {
+    let label = scenario_edit::layout::block(kind).label;
+    let Some(scenario) = app.session.scenario() else { return (label.to_owned(), format!("#{index}")) };
+    let (ty, _) = outliner::instance_columns(scenario, kind, index);
+    let ty = (ty != "\u{2014}").then_some(ty);
+    match (tag_api::placement_name(scenario, kind, index), ty) {
+        (Some(name), Some(ty)) if ty != name => (name.to_owned(), ty),
+        (Some(name), _) => (name.to_owned(), format!("#{index}")),
+        (None, Some(ty)) => (ty, format!("#{index}")),
+        (None, None) => (label.to_owned(), format!("#{index}")),
+    }
+}
+
+/// What is selected, for the chip at the foot of the picture.
+pub(super) fn selected(app: &App) -> Option<(String, String)> {
+    let session = &app.session;
+    if let Some(volume) = session.selected_volume() {
+        let words = session.volumes().map(|v| v.caption(volume)).unwrap_or_default();
+        return Some((words, "Trigger volume".to_owned()));
+    }
+    let all = session.selection();
+    let &[(kind, index)] = all.as_slice() else {
+        return (!all.is_empty()).then(|| (format!("{} selected", all.len()), String::new()));
+    };
+    let (name, what) = called(app, kind, index);
+    Some((name, format!("{what}, {}", scenario_edit::layout::block(kind).label)))
+}
+
+/// How many things are selected.
+pub(super) fn count(app: &App) -> usize {
+    app.session.selection().len().max(usize::from(app.session.selected_volume().is_some()))
+}
+
+/// Controls of the old panels, in a pane of `room` with the inset and the
+/// density they were laid out for.
+pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
+    let _dense = theme::density(ui, theme::Density::Compact);
+    theme::inset_pane(ui, id, room, || {
+        let _face = theme::panel_face(ui);
+        body();
+    });
+}

@@ -657,7 +657,7 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
             }
             // The World's overlay text neither overlaps nor runs off, and
             // no empty kind is listed with Show empty kinds off.
-            let world = h.scene.find("win:viewport").ok().map(|(r, _)| r);
+            let world = h.scene.find("win:screen-world").ok().map(|(r, _)| r);
             let mut more = crate::ui::controls::check_overlay(&h.overlay, world);
             more.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
             for f in more {

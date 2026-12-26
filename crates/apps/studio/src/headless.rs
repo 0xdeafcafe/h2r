@@ -1158,52 +1158,6 @@ mod tests {
         h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
-    #[test]
-    fn the_side_panel_moves_and_hides_the_main_region_stays_and_no_region_has_a_strip() {
-        let Some((_turn, mut h)) = headless() else { return };
-        let source = crate::app::map_cards_tests::Temp::new("workspace-panels");
-        let path = source.0.join("invented.map");
-        std::fs::write(&path, fixture::fixture()).unwrap();
-        let mut app = App::new();
-        app.set_data_root(source.0.join("data"));
-        app.dispatch(Action::OpenSource(path));
-        h.frames(&mut app, 4).unwrap();
-        // No region draws a tab strip of its own (docs/apps/studio/frame.md, "Docking").
-        let no_strips = |h: &Headless| {
-            let strips: Vec<&str> = h.scene.windows.iter().map(|w| w.name.as_str()).filter(|n| n.contains("##dock-strip")).collect();
-            assert!(strips.is_empty(), "{strips:?}");
-        };
-        no_strips(&h);
-        let before = h.scene.find("win:viewport").unwrap().0;
-        // The map's tags are the Map home's own tool, its scenario among them.
-        app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:tag-library").is_ok());
-        no_strips(&h);
-        app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
-        app.frame.dock.mirror_main();
-        h.frames(&mut app, 2).unwrap();
-        let after = h.scene.find("win:viewport").unwrap().0;
-        assert!(after[0] > before[0], "the side panel at the left pushes the World right");
-        // Hidden, the side panel gives the World its width; the World stays.
-        app.frame.dock.side_hidden = true;
-        h.frames(&mut app, 2).unwrap();
-        let wide = h.scene.find("win:viewport").unwrap().0;
-        assert!(wide[2] - wide[0] > after[2] - after[0]);
-        assert!(h.scene.find("win:side-rail").is_err());
-        // Choosing a tool shows it again.
-        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
-        h.frames(&mut app, 2).unwrap();
-        assert!(app.frame.dock.side_open());
-        assert!(h.scene.find("win:side-rail").is_ok());
-        // The Tags home has no Inspector strip over it.
-        app.show_library(Some(crate::app::frame::LibraryScope::Everything));
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:tag-library").is_ok());
-        no_strips(&h);
-        assert_eq!(app.loaded_map(), Some("invented"));
-    }
-
     /// An item opened for review shows the Review tab of the drawer, under
     /// the World: it never floats over the page's columns.
     #[test]
@@ -1220,14 +1174,14 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Review));
         let review = h.scene.find("win:review").expect("the Review panel shows").0;
-        let world = h.scene.find("win:viewport").expect("the World shows").0;
+        let world = h.scene.find("win:screen-world").expect("the World shows").0;
         assert!(review[1] >= world[3], "the Review panel sits under the World: {review:?} {world:?}");
         let tops: Vec<_> = h.scene.windows.iter().filter(|w| w.name.ends_with("review")).collect();
         assert_eq!(tops.len(), 1, "one Review panel, docked, none floating");
     }
 
     #[test]
-    fn laptop_world_keeps_one_transform_row_and_a_reachable_overflow() {
+    fn laptop_world_keeps_its_bar_in_one_row_and_its_right_end_whole() {
         let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };
         let source = crate::app::map_cards_tests::Temp::new("laptop-world");
         let path = source.0.join("invented.map");
@@ -1240,59 +1194,16 @@ mod tests {
         let tabs = ["page-home", "document-Map", "document-scripts", "document-cinematics"]
             .map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
         assert!(tabs.windows(2).all(|pair| pair[0][2] <= pair[1][0]), "{tabs:?}");
-        h.scene.find("##tag-library-open").expect("the library folds to the rail on a laptop");
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
         }
-        let row = ["###launch-level", "###area-objects", "###toolbar-transform-0",
-            "###toolbar-transform-1", "###toolbar-more"].map(|id| h.scene.find(id).unwrap().0);
+        let row = ["##world-snap", "###world-grid", "###world-view", "###world-show", "##world-light", "###world-lighting"]
+            .map(|id| h.scene.find(&format!("tools-world>{id}")).unwrap().0);
+        let bar = h.scene.find("win:tools-world").unwrap().0;
         for pair in row.windows(2) {
-            assert!(pair[0][2] <= pair[1][0] && (pair[0][1] - pair[1][1]).abs() < 2.0, "{row:?}");
+            assert!(pair[0][2] <= pair[1][0], "{row:?}");
         }
-        assert!(h.scene.find("###enable-live-world").is_ok());
-        assert!(h.scene.find("###find-placements").is_err());
-        h.step(&mut app, &Step::Click("###toolbar-more".into(), Button::Left)).unwrap();
-        assert!(h.scene.find("###more-find").is_ok());
-    }
-
-    #[test]
-    fn the_toolbar_has_labelled_tools_and_snap_steps_in_one_popover() {
-        let Some((_turn, mut h)) = headless() else { return };
-        let source = crate::app::map_cards_tests::Temp::new("toolbar");
-        let path = source.0.join("invented.map");
-        std::fs::write(&path, fixture::fixture()).unwrap();
-        let mut app = App::new();
-        app.set_data_root(source.0.join("data"));
-        app.dispatch(Action::OpenSource(path));
-        crate::probe::want(vec!["##Grid step".into(), "##Angle step".into()]);
-        h.frames(&mut app, 4).unwrap();
-        let click = |id: &str| Step::Click(id.into(), Button::Left);
-        h.step(&mut app, &click("###toolbar-transform-1")).unwrap();
-        h.step(&mut app, &click("###toolbar-more")).unwrap();
-        // More gains rows as the viewport narrows. The probe also lists
-        // clipped rows, so scroll the menu before aiming at Snap.
-        let snap = "Snap###Snap";
-        let row = h.scene.items.iter().find(|i| i.label == snap).expect("Snap in More");
-        let menu = h.scene.windows.iter().find(|w| w.name == row.window).unwrap();
-        let [left, top, right, bottom] = menu.inner;
-        if row.rect[3] > bottom {
-            assert!(menu.scrolls(1), "Snap must be reachable in More");
-            let centre = format!("{},{}", (left + right) * 0.5, (top + bottom) * 0.5);
-            h.step(&mut app, &Step::Move(centre)).unwrap();
-            h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
-        }
-        let (row, _) = h.scene.find(snap).unwrap();
-        assert!(row[1] >= top && row[3] <= bottom, "Snap {row:?} outside {top}..{bottom}");
-        h.step(&mut app, &click(snap)).unwrap();
-        let popover = |label: &str| &h.scene.items.iter().find(|i| i.label == label).unwrap().window;
-        assert_eq!(popover("##Grid step"), popover("##Angle step"));
-        for id in ["##Grid step", "Combo>1", "##Angle step", "Combo>45°"] {
-            h.step(&mut app, &click(id)).unwrap();
-        }
-        assert_eq!(h.studio.viewport.op, crate::viewport::GizmoOp::Rotate);
-        let snap = h.studio.viewport.snap;
-        assert!(snap.grid && snap.angle);
-        assert_eq!((snap.grid_step, snap.angle_step), (1.0, 45.0));
+        assert!(row[5][2] <= bar[2], "the right end of the bar is whole: {row:?} {bar:?}");
     }
 
     #[test]
@@ -1592,6 +1503,16 @@ mod tests {
             "##tag-found",
             "##tag-drawer",
             "##pane-library",
+            "##pane-level",
+            "##pane-properties",
+            "##pane-tools",
+            "##pane-sky",
+            "##pane-light",
+            "##level-rows",
+            "##world-properties",
+            "##old-tools",
+            "##old-environment",
+            "##old-lighting",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
@@ -3018,21 +2939,14 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(app.session.selected_volume(), Some(1));
         assert_eq!(app.session.selected(), None);
-        // Find placements opens on demand and shows the picked volume. At
-        // this width the World's strip keeps its tool icons and Find
-        // placements is in More (`toolbar::picker_budget`).
-        h.step(&mut app, &Step::Click("toolbar-more".into(), Button::Left)).unwrap();
-        h.step(&mut app, &Step::Click("more-find".into(), Button::Left)).unwrap();
+        // The Level pane opens the way to it.
         h.frames(&mut app, 2).unwrap();
-        let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
-        assert!(scene.iter().any(|label| *label == "Volumes###block-volumes"), "{scene:?}");
-        assert!(scene.iter().any(|label| label.ends_with("###volume-1")), "{scene:?}");
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        assert!(h.scene.find("pane-world-level>###volume-1").is_ok(), "the picked volume is in view");
         assert!(
             h.scene
                 .items
                 .iter()
-                .any(|i| i.window.contains("bench-scenario") && i.label.ends_with("###volume-frame")),
+                .any(|i| i.window.contains("pane-world-properties") && i.label.ends_with("###volume-frame")),
             "the inspector shows the volume"
         );
         // The right edge, mid-height: the bottom corners hold the Daylight bar.
@@ -3043,7 +2957,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hierarchy_click_selects_and_frames_the_instance_beside_its_properties() {
+    fn a_double_click_in_the_level_pane_selects_and_goes_to_it_beside_its_properties() {
         let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
         let dir = crate::play::testing::Temp::new("hierarchy-selection");
         let mut app = App::new();
@@ -3051,27 +2965,14 @@ mod tests {
         app.dispatch(Action::OpenSource(dir.map("example")));
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("bench-scenario>##position-0").is_err());
-        // The level's facts are the first row of the tree's pane, under the
-        // filter, folded: opening them pushes the placements down in the
-        // same scroll.
-        let details = "placement-hierarchy>##outliner-level-details";
-        let filter = "bench-scenario>##outliner-filter";
-        let row = "placement-hierarchy>###Scenery-0";
-        assert!(h.scene.find(details).unwrap().0[1] >= h.scene.find(filter).unwrap().0[3]);
-        let top = h.scene.find(row).unwrap().0[1];
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find(row).unwrap().0[1] > top + 50.0);
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(h.scene.find(row).unwrap().0[1], top);
-        h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
+        assert!(h.scene.find("pane-world-properties>##position-0").is_err());
+        let row = "pane-world-level>###place:scenery:0";
+        h.step(&mut app, &Step::Click(row.into(), Button::Double)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));
         assert_eq!(app.session.camera().target, app.session.selection_sphere().unwrap().0);
-        assert!(h.scene.find("bench-scenario>##position-0").is_ok());
-        assert!(h.scene.find("win:viewport").is_ok());
+        assert!(h.scene.find("pane-world-properties>##position-0").is_ok());
+        assert!(h.scene.find("win:screen-world").is_ok());
     }
 
     /// The menus stand under the title and its find box. Opening a level

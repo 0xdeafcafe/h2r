@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds only under `native`: block-out, sculpt, paint, the BSP tools, water, paths, encounters, cinematics, lighting, decals, Forge. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds only under `native`: block-out, sculpt, paint, the BSP tools, the ground, water, paths, encounters, cinematics, lighting, decals, Forge. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
@@ -144,6 +144,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `layers` | `viewport.rs`, `area`, `encounters`, `mirror`, `nav`, `path_tool`, `picture_marks`, `place_tools`, `placements`, `playtest`, `spots_overlay`, `tools`, `water_tool` | `set` | nothing: `Layers` is in `theme.rs` |
 | `tool_options` | `viewport.rs`, `tools` | `pointer` | nothing: it is `viewport::placing`'s |
 | `water` | `water_tool`, `bsp_area` | yes | host calls in `app/water.rs` |
+| `terrain` | `terrain_tool` | yes | the file and the materials read in `app/terrain.rs` |
 | `path_tool` | `path_tool`, `bsp_area` | yes | host calls in `app/path_tool.rs` |
 | `place_tools` | `place_tools`, `viewport.rs` | yes | nothing |
 | `blockout`, `plan` | `blockout`, `bsp_area` | yes | `app/blockout.rs`, `blockout_plan.rs`, `plan_marks.rs`, `plan_draft.rs` name `crate::api` and read files |

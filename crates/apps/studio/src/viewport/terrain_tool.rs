@@ -1,0 +1,343 @@
+//! Ground and Paint over the World (docs/apps/studio/ground.md, "In the
+//! editor"): the pointer that draws on the level's height sheet, the ring it
+//! is drawn with, the last hill's arrow, and the line of a ramp, a cut or a
+//! mirror while it is dragged. What a press does is `app::terrain`'s.
+//!
+//! The ground itself is the game's picture (`play::terrain`). With no game
+//! drawing the level, the sheet's own lines are drawn here.
+
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use ground_edit::Op;
+use scenario_edit::geometry::{Camera, Vec3};
+
+use super::desk::{Desk, DeskMut};
+use super::{Pointer, Press};
+use crate::app::blockout::axis_param;
+use crate::app::terrain::{Held, Holding, ShapeTool, TerrainTool};
+use crate::theme;
+use crate::ui::controls;
+
+const SHAPE: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
+const COAT: [f32; 4] = [1.0, 0.62, 0.20, 0.95];
+const FROM: [f32; 4] = theme::ACCENT;
+const ARROW: [f32; 4] = theme::MARK_GREEN;
+const SHEET: [f32; 4] = [0.75, 0.80, 0.85, 0.35];
+const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
+const UP: Vec3 = [0.0, 0.0, 1.0];
+/// How near the arrow the pointer is to take it, pixels.
+const HANDLE_REACH: f32 = 9.0;
+/// The corners of a ring.
+const ROUND: usize = 48;
+/// How far over the ground its marks are, so it does not cut them.
+const OVER: f32 = 0.06;
+/// Between the sheet's lines round the pointer, and how far they go.
+const GRID: f32 = 2.0;
+const GRID_REACH: f32 = 24.0;
+
+/// A mark on the ground.
+struct Line {
+    points: Vec<Vec3>,
+    closed: bool,
+    /// Every other piece is left out.
+    dashed: bool,
+    colour: [f32; 4],
+}
+
+fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// How far `p` is from the line between `a` and `b`.
+fn off(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let len = d[0] * d[0] + d[1] * d[1];
+    let t = if len > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len).clamp(0.0, 1.0) } else { 0.0 };
+    dist(p, [a[0] + d[0] * t, a[1] + d[1] * t])
+}
+
+/// Whether the ground has the pointer: another tool of the World that was
+/// taken over it has it first.
+fn on(desk: &Desk<'_>) -> bool {
+    desk.terrain.holding != Holding::Nothing && !desk.path_tool.on && !desk.water.on
+}
+
+/// A place a little over the ground.
+fn over(tool: &TerrainTool, at: [f32; 2]) -> Option<Vec3> {
+    let p = tool.on_ground(at)?;
+    Some([p[0], p[1], p[2] + OVER])
+}
+
+fn ring(tool: &TerrainTool, at: [f32; 2], radius: f32) -> Vec<Vec3> {
+    (0..ROUND)
+        .filter_map(|k| {
+            let (s, c) = (std::f32::consts::TAU * k as f32 / ROUND as f32).sin_cos();
+            over(tool, [at[0] + radius * c, at[1] + radius * s])
+        })
+        .collect()
+}
+
+/// The straight way from `a` to `b`, over hill and hollow.
+fn along(tool: &TerrainTool, a: [f32; 2], b: [f32; 2]) -> Vec<Vec3> {
+    let n = (dist(a, b) / 1.0).ceil().clamp(1.0, 256.0) as usize;
+    (0..=n)
+        .filter_map(|k| {
+            let t = k as f32 / n as f32;
+            over(tool, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+        })
+        .collect()
+}
+
+/// The last hill's arrow, from its foot to its tip.
+fn arrow(tool: &TerrainTool) -> Option<[Vec3; 2]> {
+    let (top, _) = tool.hill()?;
+    let long = (tool.bristles().size * 0.5).clamp(1.5, 8.0);
+    Some([top, [top[0], top[1], top[2] + long]])
+}
+
+/// What the pointer shows on the ground.
+fn lines(tool: &TerrainTool) -> Vec<Line> {
+    let mut out = Vec::new();
+    let colour = if tool.holding == Holding::Coat { COAT } else { SHAPE };
+    let b = tool.bristles();
+    if let (Some(at), true) = (tool.cursor, tool.rings()) {
+        let at = [at[0], at[1]];
+        let ragged = |points: &Vec<Vec3>| points.len() < ROUND;
+        let outer = ring(tool, at, b.size);
+        out.push(Line { closed: !ragged(&outer), points: outer, dashed: false, colour });
+        let inner = b.size * (1.0 - b.soft);
+        if b.soft > 0.0 && inner > 0.1 {
+            let inner = ring(tool, at, inner);
+            out.push(Line { closed: !ragged(&inner), points: inner, dashed: true, colour });
+        }
+    }
+    if let (Holding::Shape, ShapeTool::Copy, Some(from)) = (tool.holding, tool.tool, tool.source) {
+        out.push(Line { points: ring(tool, from, b.size), closed: true, dashed: true, colour: FROM });
+    }
+    let line = match tool.trial() {
+        Some(Op::Ramp(r)) => r.path.windows(2).flat_map(|w| [w[0], w[1]]).map(|p| [p[0], p[1], p[2] + OVER]).collect(),
+        Some(Op::Slice(s)) => along(tool, s.line[0], s.line[1]),
+        Some(Op::Mirror(m)) => along(tool, m.line[0], m.line[1]),
+        _ => Vec::new(),
+    };
+    if !line.is_empty() {
+        out.push(Line { points: line, closed: false, dashed: false, colour: COAT });
+    }
+    out
+}
+
+/// The pairs of points to join.
+fn pieces(line: &Line) -> impl Iterator<Item = [Vec3; 2]> + '_ {
+    let n = line.points.len();
+    let last = if line.closed { n } else { n.saturating_sub(1) };
+    (0..last).filter(|k| !line.dashed || k % 2 == 0).map(move |k| [line.points[k], line.points[(k + 1) % n]])
+}
+
+/// The sheet's own lines: the edges of its blocks, and a finer grid round the
+/// pointer.
+fn sheet(tool: &TerrainTool) -> Vec<Vec<Vec3>> {
+    let Some(ground) = tool.sheet().map(|s| s.ground()) else { return Vec::new() };
+    let side = ground_edit::sheet::SIZE as f32;
+    let from = ground.at().map(|a| a as f32 * side);
+    let size = ground.size();
+    let mut out = Vec::new();
+    let mut run = |a: [f32; 2], b: [f32; 2], step: f32| {
+        let n = (dist(a, b) / step).ceil().max(1.0) as usize;
+        let at = |k: usize| {
+            let t = k as f32 / n as f32;
+            over(tool, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+        };
+        out.push((0..=n).filter_map(at).collect());
+    };
+    for i in 0..=ground.blocks()[0] {
+        let x = from[0] + i as f32 * side;
+        run([x, from[1]], [x, from[1] + size[1]], 4.0);
+    }
+    for j in 0..=ground.blocks()[1] {
+        let y = from[1] + j as f32 * side;
+        run([from[0], y], [from[0] + size[0], y], 4.0);
+    }
+    if let Some(at) = tool.cursor {
+        let lo = [0, 1].map(|a| ((at[a] - GRID_REACH) / GRID).round() * GRID);
+        let ends = [0, 1].map(|a| [lo[a].max(from[a]), (lo[a] + 2.0 * GRID_REACH).min(from[a] + size[a])]);
+        for k in 0..=(2.0 * GRID_REACH / GRID) as usize {
+            let at = lo.map(|v| v + k as f32 * GRID);
+            if (ends[0][0]..=ends[0][1]).contains(&at[0]) {
+                run([at[0], ends[1][0]], [at[0], ends[1][1]], 1.0);
+            }
+            if (ends[1][0]..=ends[1][1]).contains(&at[1]) {
+                run([ends[0][0], at[1]], [ends[0][1], at[1]], 1.0);
+            }
+        }
+    }
+    out
+}
+
+/// The pointer while Ground or Paint has it. Answers whether it was taken.
+pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+    if !on(&desk.read()) {
+        return false;
+    }
+    let io = ui.io();
+    let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
+    let held = Held { other: press.extend, smooth: io.key_shift(), take: io.key_alt() };
+    desk.terrain.held = held;
+
+    if desk.terrain.dragging() {
+        // The ground comes up under a pointer that is still: only a move of
+        // it draws on.
+        if io.mouse_delta() != [0.0, 0.0] {
+            let to = match desk.terrain.upright() {
+                Some(p) => axis_param(&pointer.ray, p, UP).map(|t| [p[0], p[1], p[2] + t]),
+                None => desk.terrain.hit(&pointer.ray),
+            };
+            if let Some(to) = to {
+                desk.terrain_drag(to);
+                if desk.terrain.upright().is_none() {
+                    desk.terrain.cursor = Some(to);
+                }
+            }
+        }
+        if press.released || !ui.is_mouse_down(MouseButton::Left) {
+            desk.terrain_up();
+        }
+        desk.terrain.look_under();
+        crate::perf::keep_drawing("ground stroke");
+        return true;
+    }
+
+    desk.terrain.cursor = if inside { desk.terrain.hit(&pointer.ray) } else { None };
+    desk.terrain.look_under();
+    if !inside {
+        return false;
+    }
+    if !io.want_text_input() {
+        for (key, up) in [(Key::LeftBracket, false), (Key::RightBracket, true)] {
+            if ui.is_key_pressed(key) {
+                let b = desk.terrain.bristles_mut();
+                if held.smooth { b.press_harder(up) } else { b.resize(up) }
+            }
+        }
+    }
+    if !press.pressed {
+        return false;
+    }
+    let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
+    let place = |p: Vec3| pointer.camera.project(p, pointer.aspect).map(|s| [s[0] * size[0], s[1] * size[1]]);
+    if let Some([foot, tip]) = arrow(desk.terrain)
+        && let (Some(a), Some(b)) = (place(foot), place(tip))
+        && off(here, a, b) <= HANDLE_REACH
+        && let Some(t) = axis_param(&pointer.ray, foot, UP)
+    {
+        desk.terrain_lift(foot[2] + t);
+        return true;
+    }
+    match desk.terrain.cursor {
+        Some(at) => desk.terrain_down(at, held),
+        // A press on no ground says why there is none.
+        None => {
+            if let Err(why) = desk.terrain_ready() {
+                desk.info(why);
+            }
+        }
+    }
+    true
+}
+
+/// The ring and the lines, for the game to draw in its own frame
+/// (`super::world_marks`).
+pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if !on(desk) {
+        return;
+    }
+    for line in lines(desk.terrain) {
+        for [a, b] in pieces(&line) {
+            marks.line(a, b, line.colour, 2.0);
+        }
+    }
+}
+
+/// The arrow and what is said of the ground under the brush, over the picture
+/// `camera` drew; and the ground's lines where no game draws them.
+pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
+    if !on(desk) {
+        return;
+    }
+    let tool = desk.terrain;
+    let aspect = size[0] / size[1].max(1.0);
+    let place = |p: Vec3| {
+        let s = camera.project(p, aspect)?;
+        Some([origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]])
+    };
+    let list = ui.get_window_draw_list();
+    let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
+    let join = |a: Vec3, b: Vec3, colour: [f32; 4], width: f32| {
+        if let (Some(a), Some(b)) = (place(a), place(b)) {
+            list.add_line(a, b, colour).thickness(width).build();
+        }
+    };
+    if !by_game {
+        for run in sheet(tool) {
+            for w in run.windows(2) {
+                join(w[0], w[1], SHEET, 1.0);
+            }
+        }
+        for line in lines(tool) {
+            for [a, b] in pieces(&line) {
+                join(a, b, line.colour, 2.0);
+            }
+        }
+    }
+    if let Some([foot, tip]) = arrow(tool)
+        && let (Some(a), Some(b)) = (place(foot), place(tip))
+    {
+        list.add_line(a, b, ARROW).thickness(3.0).build();
+        // The head, along the arrow as it shows.
+        let long = dist(a, b).max(1.0);
+        let (x, y) = ((b[0] - a[0]) / long, (b[1] - a[1]) / long);
+        let side = |s: f32| [b[0] - x * 10.0 + y * 6.0 * s, b[1] - y * 10.0 - x * 6.0 * s];
+        for s in [-1.0, 1.0] {
+            list.add_line(b, side(s), ARROW).thickness(3.0).build();
+        }
+        controls::record_overlay_block("hill arrow", [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
+    }
+    let (Some(at), Some(under)) = (tool.cursor, tool.under()) else { return };
+    if tool.holding != Holding::Shape || under.shape.is_empty() {
+        return;
+    }
+    // Beside the ring, where the brush does not cover it.
+    let Some(mut p) = place(at) else { return };
+    let edge = place([at[0] + tool.bristles().size, at[1], at[2]]).map_or(0.0, |e| dist(p, e));
+    p[0] = (p[0] + edge.min(size[0] * 0.25) + 14.0).min(origin[0] + size[0] - 180.0);
+    for (words, colour) in [(Some(under.shape.as_str()), CHIP_TEXT), (under.blocks.as_deref(), theme::WARN)] {
+        let Some(words) = words else { continue };
+        let [w, h] = ui.calc_text_size(words);
+        list.add_rect([p[0] - 5.0, p[1] - 3.0], [p[0] + w + 5.0, p[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
+        list.add_text(p, colour, words);
+        controls::record_overlay(words, p, [w, h]);
+        p[1] += h + 6.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dashed_ring_leaves_out_every_other_piece() {
+        let points: Vec<Vec3> = (0..8).map(|k| [k as f32, 0.0, 0.0]).collect();
+        let line = |closed, dashed| Line { points: points.clone(), closed, dashed, colour: SHAPE };
+        assert_eq!(pieces(&line(true, false)).count(), 8);
+        assert_eq!(pieces(&line(false, false)).count(), 7);
+        assert_eq!(pieces(&line(true, true)).count(), 4);
+        assert_eq!(pieces(&line(true, false)).last(), Some([points[7], points[0]]));
+        assert_eq!(pieces(&Line { points: Vec::new(), ..line(true, true) }).count(), 0);
+    }
+
+    #[test]
+    fn the_arrow_is_taken_along_its_whole_length() {
+        assert_eq!(off([5.0, 3.0], [0.0, 0.0], [10.0, 0.0]), 3.0);
+        assert_eq!(off([13.0, 4.0], [0.0, 0.0], [10.0, 0.0]), 5.0);
+        assert_eq!(off([3.0, 4.0], [0.0, 0.0], [0.0, 0.0]), 5.0);
+    }
+}

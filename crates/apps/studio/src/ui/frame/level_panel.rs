@@ -81,39 +81,76 @@ impl Studio {
         let _dense = theme::density(ui, theme::Density::Compact);
         match tab {
             LevelTab::Outliner => self.scenario_window(ui, app, gpu, body, actions),
-            LevelTab::Environment => {
-                let window = pinned(ui.window(&self.keys.light), body, WindowFlags::empty());
-                let light = &mut self.light;
-                let clouds_ui = &mut self.tags.clouds;
-                super::side_panel(ui, window, || super::super::light::draw(ui, app, light, gpu, clouds_ui));
-            }
-            LevelTab::Lighting => {
-                let window = pinned(ui.window("Lighting###level-lighting"), body, WindowFlags::empty());
-                super::side_panel(ui, window, || super::super::lighting::draw(ui, app));
-            }
-            LevelTab::Geometry => {
-                let window = pinned(ui.window("Geometry###level-geometry"), body, WindowFlags::empty());
-                super::side_panel(ui, window, || self.level_bsp(ui, app, gpu, actions));
-            }
-            LevelTab::Encounters => {
-                let window = pinned(ui.window("Encounters###level-encounters"), body, WindowFlags::empty());
-                super::side_panel(ui, window, || self.level_encounters(ui, app, actions));
-            }
-            LevelTab::Firefight => {
-                let window = pinned(ui.window("Firefight###level-firefight"), body, WindowFlags::empty());
-                let gs = &mut self.game_setup;
-                super::side_panel(ui, window, || super::super::game_setup::firefight_panel(ui, app, gs, actions));
-            }
-            LevelTab::Siege => {
-                let window = pinned(ui.window("Siege###level-siege"), body, WindowFlags::empty());
-                super::side_panel(ui, window, || super::super::game_setup::siege_panel(ui, app, actions));
-            }
-            LevelTab::Playtest => {
-                let window = pinned(ui.window(&self.keys.playtest), body, WindowFlags::empty());
-                super::side_panel(ui, window, || super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
-            }
             LevelTab::Scripts => self.scripts_bench(ui, app, body, actions),
             LevelTab::Cinematics => self.cinematics_tool(ui, app, body, actions),
+            _ => {
+                let key = match tab {
+                    LevelTab::Environment => Some(self.keys.light.clone()),
+                    LevelTab::Playtest => Some(self.keys.playtest.clone()),
+                    _ => None,
+                };
+                let name = format!("{}###level-{}", tab.label(), tab.id());
+                let window = match &key {
+                    Some(key) => ui.window(key),
+                    None => ui.window(name.as_str()),
+                };
+                super::side_panel(ui, pinned(window, body, WindowFlags::empty()), || self.level_tool_body(ui, app, gpu, tab, actions));
+            }
+        }
+    }
+
+    /// The content of a tool that is one list of controls, in the window
+    /// being drawn. The others have panels or a page of their own.
+    pub(in crate::ui) fn level_tool_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, tab: LevelTab, actions: &mut Vec<Action>) {
+        match tab {
+            LevelTab::Environment => super::super::light::draw(ui, app, &mut self.light, gpu, &mut self.tags.clouds),
+            LevelTab::Lighting => super::super::lighting::draw(ui, app),
+            LevelTab::Geometry => self.level_bsp(ui, app, gpu, actions),
+            LevelTab::Encounters => self.level_encounters(ui, app, actions),
+            LevelTab::Firefight => super::super::game_setup::firefight_panel(ui, app, &mut self.game_setup, actions),
+            LevelTab::Siege => super::super::game_setup::siege_panel(ui, app, actions),
+            LevelTab::Playtest => super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions),
+            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics => {}
+        }
+    }
+
+    /// Whether the level itself, or a thing of it, is what the chain has in
+    /// front: `ui::screens::world` draws the World then. A tag's fields and
+    /// the tools with a bench of their own are the dock's.
+    pub(in crate::ui) fn world_has(app: &App) -> bool {
+        match bench_of(app) {
+            Bench::Level | Bench::Empty => true,
+            Bench::Link(link) => level_link(&link),
+            Bench::Tool => false,
+        }
+    }
+
+    /// A lens of the scenario that names a tool shows the tool, as
+    /// `dock_sync` does for the dock.
+    pub(in crate::ui) fn world_lens(app: &mut App) {
+        if let Bench::Link(link) = bench_of(app)
+            && scenario_head(&link)
+            && let Some(tool) = LevelTab::of_lens(&link.lens)
+        {
+            app.choose_level_tab(tool);
+        }
+    }
+
+    /// The block-out brush or plan mark in front: its kind, and which.
+    pub(in crate::ui) fn world_blockout(app: &App) -> Option<(String, String)> {
+        let Bench::Link(link) = bench_of(app) else { return None };
+        match link.address {
+            Address::Other { kind, rest } if kind == "brush" || kind == crate::app::plan_marks::KIND => Some((kind, rest)),
+            _ => None,
+        }
+    }
+
+    /// Its settings, in the window being drawn.
+    pub(in crate::ui) fn world_blockout_body(&mut self, ui: &Ui, app: &mut App, kind: &str, rest: &str) {
+        if kind == "brush" {
+            brush_lens::draw(ui, app, rest, &self.fonts);
+        } else {
+            plan_lens::draw(ui, app, rest, &self.fonts, self.dialogs);
         }
     }
 }

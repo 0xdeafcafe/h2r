@@ -111,7 +111,7 @@ naming its window, and a headless frame fails on one
 ([ui-quality-gate.md](ui-quality-gate.md#dear-imgui-errors);
 `headless::frame_shots::a_recoverable_imgui_error_fails_the_frame_naming_the_window`).
 
-**Beside the picture** the [Outliner](frame.md#the-outliner) shares its
+**Beside the picture** the [Level pane](frame.md#the-level-pane) shares its
 height with Properties. With a selection in view, dragging the drawer
 up leaves room for the filter, three tree rows and six rows below the
 Properties heading when the window allows it (`ui/frame/docking.rs`).
