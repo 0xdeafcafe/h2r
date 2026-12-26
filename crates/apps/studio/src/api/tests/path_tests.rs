@@ -336,6 +336,21 @@ fn a_drawing_waits_while_a_placed_path_is_picked() {
 }
 
 #[test]
+fn a_drawing_set_aside_outlives_undoing_the_path_picked_over_it() {
+    let t = Temp::new("path-draft-undo");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::PATH_ADD, line(3));
+    call(&mut api, &mut app, m::PATH_ADD, line(4));
+    call(&mut api, &mut app, m::PATH_TOOL, json!({"on": true, "through": [[0, 5, 0], [1, 5, 0], [2, 6, 0]]}));
+    call(&mut api, &mut app, m::PATH_TOOL, json!({"select": "path-2"}));
+    app.session.undo();
+    app.paths_follow();
+    call(&mut api, &mut app, m::PATH_TOOL, json!({"select": "path-1"}));
+    let back = call(&mut api, &mut app, m::PATH_TOOL, json!({"select": ""}));
+    assert_eq!(back["recipe"]["points"].as_array().unwrap().len(), 3);
+}
+
+#[test]
 fn every_scenery_piece_has_its_own_object_id() {
     let t = Temp::new("path-ids");
     let (mut api, mut app) = level(&t);

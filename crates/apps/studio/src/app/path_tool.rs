@@ -487,7 +487,10 @@ impl App {
             Some(id) => {
                 let p = t.placed.iter().find(|p| p.id == id).ok_or_else(|| format!("no path {id:?} on this level"))?;
                 let doc = t.revisions[p.revision].doc.clone();
-                if t.id.is_none() && !t.doc.recipe.points.is_empty() {
+                // An undone path's curve comes back with Redo: it does not
+                // take the place of a drawing already set aside.
+                let undone = t.was.is_some() && t.draft.is_some();
+                if t.id.is_none() && !t.doc.recipe.points.is_empty() && !undone {
                     t.draft = Some(std::mem::take(&mut t.doc));
                 }
                 doc
