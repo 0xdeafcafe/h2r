@@ -126,9 +126,10 @@ impl Run {
             self.weather.step(&mut self.field, step);
         } else if step < RISES {
             let part = smooth(f64::from(step + 1) / f64::from(RISES));
-            for (&i, [from, to]) in self.field.moving.iter().zip(&self.rises) {
-                let i = i as usize;
-                self.field.put(i, from + (to - from) * part * self.field.gives[i]);
+            for (k, [from, to]) in self.rises.iter().enumerate() {
+                let i = self.field.moving[k] as usize;
+                let height = from + (to - from) * part * self.field.gives[i];
+                self.field.put(i, height);
             }
         } else {
             self.weather.step(&mut self.field, step - RISES);
