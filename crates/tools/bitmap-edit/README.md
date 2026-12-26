@@ -21,6 +21,7 @@ The picture document and the canvas of `h2studio`. The document is layers, group
 - `src/painting.rs`: the document's strokes (brush, eraser, clone, heal; on pixels or a mask), gradient, bucket, text and transform.
 - `src/mesh.rs`: painting on a model: `MeshMap` (faces laid on a picture by their UVs), `MeshHit`, `Document::stroke_on`, `stroke_model` and `pad_islands`.
 - `src/pad.rs`: the gutter round a model's islands and `spread_colour`, the colour under clear pixels.
+- `src/develop.rs`: `Photo`, `Develop` (the settings), `Preset`, `Developing` (settings with undo), `develop_all`: a picture developed from settings, the source never written.
 - `src/heal.rs`, `src/gradient.rs`, `src/text.rs` (`GlyphSource`, the font its owner passes in), `src/warp.rs`: what those use.
 - `src/brush.rs`: the Textures tool's `Brush`, `stamp`, `stamp_with` (a stamp whose colour comes from a sampler: the clone stamp), `Stroke`, `paint`, and the round tip and the spacing both brushes share.
 - `src/fill.rs`: `fill_rect` and `flood` by tolerance, limited to a selection.
@@ -32,7 +33,7 @@ The picture document and the canvas of `h2studio`. The document is layers, group
 
 ## Tests
 
-`cargo xtask test -p bitmap-edit`. All synthetic: stamp, line, clone, fill, channel copy and turn pixels; an undo snapshot sharing the tiles a stroke did not touch; the dirty log; resampling and PNG round trips; every blend mode against its formula, groups, adjustment layers and the tiles an undo step holds; what each selection tool selects, growing, feathering and masks; strokes, healing, gradients, the bucket, text and transforms; a stroke across a seam of a model meeting itself, round a corner and not through a wall; ops through JSON.
+`cargo xtask test -p bitmap-edit`. All synthetic: stamp, line, clone, fill, channel copy and turn pixels; an undo snapshot sharing the tiles a stroke did not touch; the dirty log; resampling and PNG round trips; every blend mode against its formula, groups, adjustment layers and the tiles an undo step holds; what each selection tool selects, growing, feathering and masks; strokes, healing, gradients, the bucket, text and transforms; a stroke across a seam of a model meeting itself, round a corner and not through a wall; developing: the source unchanged, highlights over white brought back, no tone turned round, copy and paste, before and after; ops through JSON.
 
 ## Docs
 

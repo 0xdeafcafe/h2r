@@ -55,6 +55,7 @@ mod blend;
 mod brush;
 mod canvas;
 mod color;
+pub mod develop;
 mod document;
 mod engine;
 mod error;
