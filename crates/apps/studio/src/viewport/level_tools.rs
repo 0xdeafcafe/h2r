@@ -90,7 +90,7 @@ impl ToolView {
         readiness::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
-        self.event.world(marks);
+        self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
         water_tool::world(desk, marks);

@@ -1,5 +1,5 @@
 //! The events of an invented level whose trigger volume is named `yard`.
-use ::rules::events::{Action as Does, Audience, Condition, Door, Event, Repeat, Ticks, Trigger, Who};
+use ::rules::events::{Action as Does, Audience, Condition, Door, Event, Placing, Repeat, Ticks, Trigger, Who};
 use agent_proto::rules::{ReloadResult, Reloaded};
 use scenario_edit::{BlockKind, Command, Value, fixture};
 
@@ -8,8 +8,12 @@ use crate::app::shell_tests::Temp;
 use crate::app::{Action, ToolKind};
 
 fn app(t: &Temp) -> App {
+    app_on(t, fixture::fixture_with_named_volumes())
+}
+
+fn app_on(t: &Temp, bytes: Vec<u8>) -> App {
     let map = t.0.join("arena.map");
-    std::fs::write(&map, fixture::fixture_with_named_volumes()).unwrap();
+    std::fs::write(&map, bytes).unwrap();
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     app.session.build_scenes = false;
@@ -21,6 +25,12 @@ fn app(t: &Temp) -> App {
 /// With a script started.
 fn started(t: &Temp) -> App {
     let mut app = app(t);
+    app.event_apply(EventAction::Start).unwrap();
+    app
+}
+
+fn started_on(t: &Temp, bytes: Vec<u8>) -> App {
+    let mut app = app_on(t, bytes);
     app.event_apply(EventAction::Start).unwrap();
     app
 }
@@ -143,15 +153,15 @@ fn an_event_starts_another_and_is_tried_with_it() {
     let t = Temp::new("events-start");
     let mut app = started(&t);
     let now = app.events_now();
-    assert_eq!(make::action(17, 0, &now), Err(make::NONE_STARTS.to_owned()));
+    assert_eq!(make::action(18, 0, &now), Err(make::NONE_STARTS.to_owned()));
     let mut first = enters("ambush");
     add(&mut app, first.clone());
     let told = vec![Does::Message { to: Audience::All, text: "Well done".into() }];
     let asks = vec![Condition::Chance { percent: 1 }];
     add(&mut app, Event { conditions: asks, ..Event::new("reward", Trigger::Started, told) });
-    let start = make::action(17, 0, &app.events_now()).unwrap();
+    let start = make::action(18, 0, &app.events_now()).unwrap();
     assert_eq!(start, Does::Start { event: "reward".into(), after: Ticks(0) });
-    first.actions.extend([make::action(18, 0, &app.events_now()).unwrap(), start]);
+    first.actions.extend([make::action(19, 0, &app.events_now()).unwrap(), start]);
     app.event_apply(EventAction::Set { event: 0, to: Box::new(first) }).unwrap();
     assert!(app.events_now().findings.is_empty(), "{:?}", app.events_now().findings);
 
@@ -363,6 +373,91 @@ fn an_event_says_what_a_match_makes_of_it() {
     assert_eq!(words::in_a_match(&kept).len(), 1);
     let gone = Event { actions: vec![Does::Remove { what: "ff_slot_03".into() }], ..enters("gone") };
     assert!(words::in_a_match(&gone)[0].contains("Firefight"));
+    let out = Does::SpawnSquad { squad: "hall_elites".into(), order: None };
+    let own = Event { actions: vec![out], ..Event::new("own", Trigger::SquadDown { squad: "hall_grunts".into() }, vec![]) };
+    let notes = words::in_a_match(&own);
+    assert!(notes.len() == 1 && notes[0].contains("Normal count"), "{notes:?}");
+}
+
+/// The squads `grunts` and `elites` of the invented level, with the order
+/// `advance`, and no Firefight kit.
+#[test]
+fn an_event_brings_out_the_levels_own_squads() {
+    let t = Temp::new("events-own-squads");
+    let mut app = started_on(&t, fixture::fixture_with_encounters_at_end());
+    let i = add(&mut app, Event::new("ambush", Trigger::RoundStart, vec![says("in")]));
+    let now = app.events_now();
+    assert_eq!(now.names(make::Take::Squad), ["elites", "grunts"]);
+    assert!(now.names(make::Take::Slot).is_empty());
+    assert_eq!(now.level.names.orders(), ["advance"]);
+    let out = Does::SpawnSquad { squad: "elites".into(), order: None };
+    assert_eq!(make::action(5, i, &now).unwrap(), out);
+    assert!(make::action(6, i, &now).unwrap_err().contains("Firefight"), "a drop ship brings the kit's");
+    assert_eq!(make::action(7, i, &now).unwrap(), Does::Order { squad: "elites".into(), order: "advance".into() });
+
+    // The next one is the squad nothing spawns yet.
+    let spawn = Does::SpawnSquad { squad: "elites".into(), order: Some("advance".into()) };
+    let to = Box::new(Event::new("ambush", Trigger::RoundStart, vec![spawn.clone()]));
+    app.event_apply(EventAction::Set { event: i, to }).unwrap();
+    let now = app.events_now();
+    assert!(now.findings.is_empty(), "{:?}", now.findings);
+    assert_eq!(make::action(5, i, &now).unwrap(), Does::SpawnSquad { squad: "grunts".into(), order: None });
+
+    // A squad that is pressed comes out, or goes by the order that is picked.
+    app.event_apply(EventAction::Aim(make::Put::Squad)).unwrap();
+    app.event_apply(EventAction::Squad(0)).unwrap();
+    let told = Does::Order { squad: "elites".into(), order: "advance".into() };
+    let does = vec![spawn, Does::SpawnSquad { squad: "grunts".into(), order: None }, told];
+    let to = Box::new(Event { actions: does.clone(), ..app.events_now().list.events[i].clone() });
+    assert_eq!(app.events_now().list.events[i].actions, does[..2]);
+    app.event_apply(EventAction::Set { event: i, to }).unwrap();
+    app.event_apply(EventAction::Pick(Some(2))).unwrap();
+    app.event_apply(EventAction::Squad(0)).unwrap();
+    let last = app.events_now().list.events[i].actions.last().cloned();
+    assert_eq!(last, Some(Does::Order { squad: "grunts".into(), order: "advance".into() }));
+    assert!(app.event_apply(EventAction::Squad(9)).is_err());
+
+    // An order the level lacks is refused. One it loses is a problem, and
+    // the event can still be edited.
+    let of = |order: &str| {
+        let told = Does::Order { squad: "grunts".into(), order: order.into() };
+        Box::new(Event::new("ambush", Trigger::RoundStart, vec![told]))
+    };
+    let why = app.event_apply(EventAction::Set { event: i, to: of("retreat") }).unwrap_err();
+    assert!(why.message().contains("retreat"), "{}", why.message());
+    app.event_apply(EventAction::Set { event: i, to: of("advance") }).unwrap();
+    app.rules.set_text(app.rules.text.replace("\"advance\"", "\"retreat\""));
+    assert!(app.events_now().problems(i).any(|f| f.problem.to_string().contains("retreat")));
+    let to = Box::new(Event { delay: Ticks(60), ..*of("retreat") });
+    app.event_apply(EventAction::Set { event: i, to }).unwrap();
+}
+
+/// Picked from the whole list, a squad brings its own kind of spawn.
+#[test]
+fn a_spawn_goes_by_the_kind_of_its_squad() {
+    let t = Temp::new("events-settle");
+    let mut bytes = fixture::fixture_with_encounters_at_end();
+    // The kit's fourth slot in the place of `grunts`.
+    let at = bytes.windows(7).position(|w| w == b"grunts\0").unwrap();
+    bytes[at..at + 10].copy_from_slice(b"ff_slot_03");
+    let mut app = started_on(&t, bytes);
+    let i = add(&mut app, Event::new("ambush", Trigger::RoundStart, vec![says("in")]));
+    let now = app.events_now();
+    let kit = Placing { squad: "ff_slot_03".into(), class: "elite".into(), count: 2, at: "nm".into() };
+    let mut does = Does::Spawn { squads: vec![Placing { squad: "elites".into(), ..kit.clone() }] };
+    make::settle(&mut does, i, &now);
+    assert_eq!(does, Does::SpawnSquad { squad: "elites".into(), order: None });
+    if let Does::SpawnSquad { squad, .. } = &mut does {
+        *squad = kit.squad.clone();
+    }
+    make::settle(&mut does, i, &now);
+    let Does::Spawn { squads } = &does else { panic!("{does:?}") };
+    assert_eq!(squads[0].squad, kit.squad);
+    // Two at once are the kit's, and stay.
+    let mut wave = Does::Spawn { squads: vec![kit.clone(), kit] };
+    let was = wave.clone();
+    make::settle(&mut wave, i, &now);
+    assert_eq!(wave, was);
 }
 
 #[test]
