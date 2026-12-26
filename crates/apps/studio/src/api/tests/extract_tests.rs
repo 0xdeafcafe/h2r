@@ -168,6 +168,21 @@ fn a_sound_extracts_as_wav_and_flac_with_its_sidecar() {
 }
 
 #[test]
+fn a_permutations_import_name_is_in_its_file_name_and_the_sidecar() {
+    let t = Temp::new("extract-sound-names");
+    let (mut api, mut app) = open(&t, crate::api::sound::tests::named_sound_map());
+    let ask = json!({"tags": [SOUND], "out": t.path("out").display().to_string()});
+    let plan = call(&mut api, &mut app, m::EXTRACT_PLAN, ask.clone());
+    // The name's colon is one no file system need take.
+    assert!(plan.to_string().contains("blaster.r0.p0.fire_1.wav"), "{plan}");
+    let files = written(&call(&mut api, &mut app, m::EXTRACT_RUN, ask));
+    ending(&files, "blaster.r0.p0.fire_1.wav");
+    let side: Value = serde_json::from_slice(&std::fs::read(ending(&files, "blaster.sound.json")).unwrap()).unwrap();
+    let row = &side["permutations"][0];
+    assert_eq!((row["range_name"].clone(), row["name"].clone()), (json!("default"), json!("fire:1")));
+}
+
+#[test]
 fn a_bitmap_extracts_as_png_and_dds() {
     let t = Temp::new("extract-bitmap");
     let mut app = app(&t);

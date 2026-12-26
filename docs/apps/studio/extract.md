@@ -49,7 +49,7 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
 
 | Kind | Groups | Read by | Files |
 |---|---|---|---|
-| Sound | `snd!` | the audition's decoder (`App::sound_info`, `App::sound_clip`) | `<stem>.r<range>.p<perm>.wav` (sound-edit's `Wave::to_wav`), `.flac` beside it, `<stem>.sound.json` |
+| Sound | `snd!` | the audition's decoder (`App::sound_info`, `App::sound_clip`) | `<stem>.r<range>.p<perm>.<name>.wav` (sound-edit's `Wave::to_wav`), `.flac` beside it, `<stem>.sound.json` |
 | Model | `mode`, `hlmt`, `bipd`, `vehi`, `weap`, `scen`, `bloc`, `eqip`, `mach`, `ctrl`, `garb`, `ssce` | the Model tab's resolve (`model_view::resolve`), `RenderModelGeometry`, the player's `Chain` | `<stem>.glb`, `.obj` and `.mtl`, `<stem>.textures/*.png`, `<stem>.materials.json`, `.collision.glb`, `.physics.glb` |
 | Bitmap | `bitm` | `tags::DecodedTag`, `assets::decode_image` | `<stem>.png` (or per image), `.dds`, `<stem>.bitmap.json` |
 | Strings | `unic` | the locale tables (`tags::localization`), as `strings.list` | `<stem>.strings.json` or `.strings.csv` |
@@ -62,8 +62,13 @@ and channel count. A FLAC beside it, when asked, holds the same samples
 in verbatim frames: lossless, not compressed (`app/extract/wav.rs`, the
 only FLAC writer in the repository). The JSON sidecar has the header
 (rate, encoding, compression, class, flags), the playback row and each
-permutation's file, frames, length, gain and skip fraction. Permutations
-are named by index: no reader decodes their names yet.
+permutation's file, name, frames, length, gain and skip fraction.
+
+A permutation's import name (`Gestalt::import_name`, the file it was made
+from) follows its numbers in the file name: `blaster.r0.p2.fire_3.wav`.
+The numbers stay, since two permutations can have one name. A character a
+file system refuses is `_` there, and the sidecar has the name as the map
+does, with the pitch range's. A map without the text leaves the name out.
 
 ### Models
 

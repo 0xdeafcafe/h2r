@@ -1326,6 +1326,7 @@ mod tests {
             class,
             playback: None,
             ranges: Vec::new(),
+            range_names: Vec::new(),
         };
         let take = row(&[0; 4]);
         assert!(!is_dialogue(&info(4), std::slice::from_ref(&take)), "weapon_fire");
