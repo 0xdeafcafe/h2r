@@ -751,7 +751,7 @@ impl App {
         }
         let what = format!("accept look {id}");
         let files: Vec<(PathBuf, Vec<u8>)> = p.files.iter().map(|(path, _, bytes)| (path.clone(), bytes.clone())).collect();
-        self.blockout.commit_with(p.plan.candidate.clone(), what.clone(), files)?;
+        self.blockout.commit_with(&self.tool_store(), p.plan.candidate.clone(), what.clone(), files)?;
         let receipt = json!({
             "id": id,
             "map": p.map,

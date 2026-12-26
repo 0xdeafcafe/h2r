@@ -13,7 +13,11 @@ use crate::app::blockout_plan::Plans;
 use crate::app::bsp_areas::BspAreas;
 use crate::app::bsp_edit::BspEdit;
 use crate::app::bsp_surgery::Surgery;
+use crate::app::cinematics::CinematicsTool;
+use crate::app::encounters::EncountersTool;
+use crate::app::game_setup::GameSetup;
 use crate::app::level_tab::LevelTab;
+use crate::app::lighting::Editor;
 use crate::app::log::Log;
 use crate::app::map_text::MapText;
 use crate::app::modeling::Modeling;
@@ -61,6 +65,11 @@ pub(crate) struct Desk<'a> {
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
+    pub(crate) encounters: &'a EncountersTool,
+    pub(crate) cinematics: &'a CinematicsTool,
+    pub(crate) game_setup: &'a GameSetup,
+    /// The Lighting tool: its selection and the drag of a light.
+    pub(crate) lighting_tool: &'a Editor,
     pub(crate) path_tool: &'a PathTool,
 }
 
@@ -84,6 +93,13 @@ pub(crate) trait ToolStore {
     fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
     /// The text of the recipe file `file`; `None` when there is none.
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
+    /// Writes the block-out document `file`, whose folder is there.
+    fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String>;
+    /// The bytes of a package file a block-out step writes; `None` when
+    /// there is none.
+    fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String>;
+    /// Makes it hold `bytes`, or removes it for `None`.
+    fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String>;
 }
 
 /// The same pieces with those the tools change borrowed mutably. The fields
@@ -116,6 +132,11 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
+    pub(crate) encounters: &'a EncountersTool,
+    pub(crate) cinematics: &'a CinematicsTool,
+    pub(crate) game_setup: &'a GameSetup,
+    /// The Lighting tool: its selection and the drag of a light.
+    pub(crate) lighting_tool: &'a mut Editor,
     pub(crate) path_tool: &'a mut PathTool,
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -144,6 +165,10 @@ impl DeskMut<'_> {
             bsp: self.bsp,
             modeling: self.modeling,
             surgery: self.surgery,
+            encounters: self.encounters,
+            cinematics: self.cinematics,
+            game_setup: self.game_setup,
+            lighting_tool: self.lighting_tool,
             path_tool: self.path_tool,
         }
     }

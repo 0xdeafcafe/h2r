@@ -2683,9 +2683,9 @@ impl Studio {
 /// placements do.
 pub(crate) fn snap_to_ground_action(app: &App) -> Action {
     use scenario_edit::encounters::Target;
-    if app.encounters_open()
+    if app.desk().encounters_open()
         && !app.encounters.hide
-        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.encounter_selected()
+        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.desk().encounter_selected()
     {
         return Action::Encounter(crate::app::EncounterAction::Ground(target));
     }

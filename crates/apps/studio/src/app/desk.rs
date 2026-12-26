@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 
 use content::package::{Kind, Maps};
 
-use super::{App, package_doc, sound_replace};
+use super::{App, blockout, package_doc, sound_replace};
 use crate::viewport::desk::{Desk, DeskMut, ToolStore};
 
 /// The packages and files on this machine.
-struct HostStore {
+#[derive(Default)]
+pub(crate) struct HostStore {
     data_root: PathBuf,
     package: String,
 }
@@ -37,9 +38,26 @@ impl ToolStore for HostStore {
             Err(e) => Err(e),
         }
     }
+
+    fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String> {
+        std::fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String> {
+        blockout::read_bytes(file)
+    }
+
+    fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
+        blockout::put_file(file, bytes)
+    }
 }
 
 impl App {
+    /// The packages and files the tools keep their documents in.
+    pub(crate) fn tool_store(&self) -> HostStore {
+        HostStore { data_root: self.data_root(), package: self.patch_package(None) }
+    }
+
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
             session: &self.session,
@@ -62,6 +80,10 @@ impl App {
             bsp: &self.bsp,
             modeling: &self.modeling,
             surgery: &self.surgery,
+            encounters: &self.encounters,
+            cinematics: &self.cinematics,
+            game_setup: &self.game_setup,
+            lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
         }
     }
@@ -71,7 +93,7 @@ impl App {
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
         let level_tab = self.level_tab();
         let forge_mode = self.forge_mode_on();
-        let store = HostStore { data_root: self.data_root(), package: self.patch_package(None) };
+        let store = self.tool_store();
         self.log.front = self.tabs.front();
         DeskMut {
             session: &mut self.session,
@@ -95,6 +117,10 @@ impl App {
             bsp: &mut self.bsp,
             modeling: &self.modeling,
             surgery: &self.surgery,
+            encounters: &self.encounters,
+            cinematics: &self.cinematics,
+            game_setup: &self.game_setup,
+            lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,
