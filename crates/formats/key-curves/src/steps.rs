@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::Problem;
 
 /// A value from a time on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Held<T> {
     pub at: f64,

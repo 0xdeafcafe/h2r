@@ -734,11 +734,7 @@ impl App {
             }
             // The status line that said the mode was on goes; the Log keeps
             // both. The tab closes unless the variant has edits to keep.
-            for line in self.log.iter_mut() {
-                if matches!(&line.status, editor_core::Status::Info(m) if m.starts_with("Forge mode on")) {
-                    line.quiet = true;
-                }
-            }
+            self.log.quieten("Forge mode on");
             self.log_only("Forge mode off");
             if !self.doc_dirty(Doc::Forge) {
                 self.close_doc(Doc::Forge);

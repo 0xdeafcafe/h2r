@@ -657,7 +657,9 @@ fn edit(
         steer: app.pairing.view.mode() == Mode::Editor,
         cancel,
     };
-    viewport.draw(ui, app, gpu, &world, actions);
+    let mut asked = Vec::new();
+    viewport.draw(ui, app, gpu, &world, &mut asked);
+    actions.extend(crate::viewport::action::queued(asked));
     true
 }
 

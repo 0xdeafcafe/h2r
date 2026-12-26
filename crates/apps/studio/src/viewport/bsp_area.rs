@@ -10,12 +10,12 @@ use geometry_edit::Target;
 use geometry_edit::areas::{self, AreaGeom};
 use scenario_edit::geometry::Camera;
 
-use super::{Pointer, Press, ViewportView};
+use super::{Pointer, Press, StageAction, ViewportView};
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
 use crate::app::geometry_kind::GeometryKind;
 use crate::app::level_tab::LevelTab;
-use crate::app::{Action, App};
+use crate::app::App;
 
 /// The Map home's Geometry tool is the one shown: a click in the World
 /// edits the level's geometry.
@@ -84,7 +84,7 @@ impl ViewportView {
     /// One frame of the pointer in the geometry mode with nothing open:
     /// the area under it becomes the hover, and a press selects it (and
     /// opens it for editing); a press on nothing clears the selection.
-    pub(crate) fn area_input(&mut self, app: &mut App, pointer: &Pointer, press: Press, actions: &mut Vec<Action>) {
+    pub(crate) fn area_input(&mut self, app: &mut App, pointer: &Pointer, press: Press, actions: &mut Vec<StageAction>) {
         if !pointer.uv.iter().all(|c| (0.0..=1.0).contains(c)) {
             app.clear_area_hover();
             return;
@@ -96,14 +96,14 @@ impl ViewportView {
         // In the BSP tab one click opens the area and picks its element
         // under the pointer (docs/apps/studio/bsp-editing.md).
         if bsp_tab(app) && hit.is_some() {
-            actions.push(Action::Bsp(BspAction::Pick {
+            actions.push(StageAction::Bsp(BspAction::Pick {
                 origin: pointer.ray.origin,
                 dir: pointer.ray.dir,
                 extend: press.extend,
                 mode: None,
             }));
         } else {
-            actions.push(Action::Area(AreaAction::Select(hit.map(|h| h.0))));
+            actions.push(StageAction::Area(AreaAction::Select(hit.map(|h| h.0))));
         }
     }
 
@@ -209,7 +209,7 @@ impl ViewportView {
     /// ([`super::palette`]). Its exit and Esc do the same
     /// (`App::step_out`, the armed tool first). Returns whether the pointer
     /// is over it.
-    pub(crate) fn status_done(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], actions: &mut Vec<Action>) -> bool {
+    pub(crate) fn status_done(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], actions: &mut Vec<StageAction>) -> bool {
         use super::GizmoOp;
         use super::palette::{Mode, Tool};
         let gizmo = |op: GizmoOp, id, label, icon, key, on: GizmoOp| Tool { id, label, icon, key, active: on == op };
@@ -252,7 +252,7 @@ impl ViewportView {
         match answer.picked {
             Some("select") => {
                 self.disarm();
-                actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
+                actions.push(StageAction::Area(AreaAction::Mode(AreaMode::Objects)));
             }
             Some("move") => self.op = GizmoOp::Translate,
             Some("rotate") => self.op = GizmoOp::Rotate,
@@ -281,7 +281,7 @@ impl ViewportView {
             } else if app.water.on {
                 let _ = app.water_set_tool(false);
             } else if bsp_tab(app) {
-                actions.push(Action::LeaveGeometry);
+                actions.push(StageAction::LeaveGeometry);
             } else if app.blockout.on {
                 let _ = app.blockout_set_mode(false, None);
             } else {

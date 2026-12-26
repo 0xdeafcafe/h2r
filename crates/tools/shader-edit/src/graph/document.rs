@@ -1,0 +1,319 @@
+//! A graph being edited: one operation at a time, each checked and each an
+//! undo step.
+
+use std::collections::BTreeMap;
+use std::mem::discriminant;
+
+use editor_core::UndoStack;
+use serde::{Deserialize, Serialize};
+
+use super::kinds::{Kind, Unwired, Value};
+use super::{End, Graph, Look, MAX_NODES, Node, NodeId, Wire, wrong_value};
+use crate::{Result, refuse};
+
+/// Nodes copied with the wires among them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Clip {
+    pub nodes: Vec<Node>,
+    #[serde(default)]
+    pub wires: Vec<Wire>,
+}
+
+/// One change to a graph.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Op {
+    Add {
+        kind: Kind,
+        at: [f32; 2],
+    },
+    /// Takes nodes out, with their wires. The surface stays.
+    Remove {
+        nodes: Vec<NodeId>,
+    },
+    Move {
+        nodes: Vec<NodeId>,
+        by: [f32; 2],
+    },
+    /// A person's name for a node; empty goes back to the kind's.
+    Name {
+        node: NodeId,
+        name: String,
+    },
+    /// Other settings for a node: another picture, another wave.
+    Settings {
+        node: NodeId,
+        kind: Kind,
+    },
+    Value {
+        node: NodeId,
+        input: String,
+        value: Value,
+    },
+    /// Back to the kind's own value.
+    Reset {
+        node: NodeId,
+        input: String,
+    },
+    /// Wires an output to an input, in place of what was there.
+    Connect {
+        from: End,
+        to: End,
+    },
+    Disconnect {
+        to: End,
+    },
+    Look {
+        look: Look,
+    },
+    Rename {
+        name: String,
+    },
+    /// Puts copied nodes down, moved by `by`.
+    Paste {
+        clip: Clip,
+        by: [f32; 2],
+    },
+}
+
+/// What an operation did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Applied {
+    pub changed: bool,
+    /// Whether the program is another one. Otherwise only
+    /// [`Graph::values`] can be, and nothing compiles.
+    pub program: bool,
+    /// The nodes it made.
+    pub nodes: Vec<NodeId>,
+}
+
+/// A graph with its undo.
+#[derive(Clone, Debug)]
+pub struct Document {
+    graph: Graph,
+    undo: UndoStack<Graph>,
+}
+
+impl Document {
+    /// Opens a graph; one with something wrong is refused with the first
+    /// of [`Graph::problems`].
+    pub fn open(mut graph: Graph) -> Result<Self> {
+        if let Some(p) = graph.problems().into_iter().next() {
+            return refuse(p.why);
+        }
+        let used = graph.nodes.last().map_or(0, |n| n.id.0.saturating_add(1));
+        graph.next = graph.next.max(used);
+        Ok(Self {
+            graph,
+            undo: UndoStack::default(),
+        })
+    }
+
+    pub fn graph(&self) -> &Graph {
+        &self.graph
+    }
+
+    /// Makes one change, one undo step. A refusal changes nothing.
+    pub fn apply(&mut self, op: &Op) -> Result<Applied> {
+        self.change(op, None)
+    }
+
+    /// Makes one change of a drag: a run with the same `run` is one undo
+    /// step.
+    pub fn apply_run(&mut self, op: &Op, run: u64) -> Result<Applied> {
+        self.change(op, Some(run))
+    }
+
+    /// Copies nodes and the wires among them. The surface is left out: a
+    /// shader has one.
+    pub fn copy(&self, nodes: &[NodeId]) -> Clip {
+        let taken: Vec<Node> = self
+            .graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind != Kind::Surface && nodes.contains(&n.id))
+            .cloned()
+            .collect();
+        let has = |id: NodeId| taken.iter().any(|n| n.id == id);
+        let wires = self
+            .graph
+            .wires
+            .iter()
+            .filter(|w| has(w.from.node) && has(w.to.node))
+            .cloned()
+            .collect();
+        Clip {
+            nodes: taken,
+            wires,
+        }
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.undo.undo(&mut self.graph)
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.undo.redo(&mut self.graph)
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.undo.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.undo.can_redo()
+    }
+
+    fn change(&mut self, op: &Op, run: Option<u64>) -> Result<Applied> {
+        let mut after = self.graph.clone();
+        let nodes = after.apply(op)?;
+        if after == self.graph {
+            return Ok(Applied::default());
+        }
+        let program = !self.graph.same_program(&after);
+        let before = std::mem::replace(&mut self.graph, after);
+        match run {
+            Some(run) => self.undo.record_coalesced(before, run),
+            None => self.undo.record(before),
+        }
+        Ok(Applied {
+            changed: true,
+            program,
+            nodes,
+        })
+    }
+}
+
+fn finite(v: [f32; 2]) -> Result<()> {
+    if v.iter().all(|v| v.is_finite()) {
+        Ok(())
+    } else {
+        refuse("that is nowhere on the canvas")
+    }
+}
+
+impl Graph {
+    /// Whether `other` compiles to the same program.
+    fn same_program(&self, other: &Self) -> bool {
+        self.look == other.look
+            && self.wires == other.wires
+            && self.nodes.len() == other.nodes.len()
+            && self
+                .nodes
+                .iter()
+                .zip(&other.nodes)
+                .all(|(a, b)| a.id == b.id && a.kind == b.kind)
+    }
+
+    fn known(&mut self, id: NodeId) -> Result<&mut Node> {
+        self.node_mut(id)
+            .map_or_else(|| refuse("that node is not here"), Ok)
+    }
+
+    fn room(&self, more: usize) -> Result<()> {
+        if self.nodes.len() + more > MAX_NODES || self.next > u32::MAX - MAX_NODES as u32 {
+            return refuse(format!("a shader has at most {MAX_NODES} nodes"));
+        }
+        Ok(())
+    }
+
+    /// Makes one change, answering the nodes it made. After an error the
+    /// graph is half changed: the document drops it.
+    fn apply(&mut self, op: &Op) -> Result<Vec<NodeId>> {
+        match op {
+            Op::Add { kind, at } => {
+                if *kind == Kind::Surface {
+                    return refuse("a shader has one surface");
+                }
+                finite(*at)?;
+                self.room(1)?;
+                return Ok(vec![self.add(kind.clone(), *at)]);
+            }
+            Op::Remove { nodes } => {
+                for id in nodes {
+                    if self.known(*id)?.kind == Kind::Surface {
+                        return refuse("a shader keeps its surface");
+                    }
+                }
+                self.nodes.retain(|n| !nodes.contains(&n.id));
+                self.wires
+                    .retain(|w| !nodes.contains(&w.from.node) && !nodes.contains(&w.to.node));
+            }
+            Op::Move { nodes, by } => {
+                for id in nodes {
+                    let node = self.known(*id)?;
+                    let to = [node.at[0] + by[0], node.at[1] + by[1]];
+                    finite(to)?;
+                    node.at = to;
+                }
+            }
+            Op::Name { node, name } => self.known(*node)?.name = name.trim().to_owned(),
+            Op::Settings { node, kind } => {
+                let node = self.known(*node)?;
+                if discriminant(&node.kind) != discriminant(kind) {
+                    return refuse(format!(
+                        "{} cannot become another kind of node",
+                        node.title()
+                    ));
+                }
+                node.kind = kind.clone();
+            }
+            Op::Value { node, input, value } => {
+                let node = self.known(*node)?;
+                let Some(port) = node.kind.input(input) else {
+                    return refuse(format!("{} takes no `{input}`", node.title()));
+                };
+                if let Some(why) = wrong_value(port, *value) {
+                    return refuse(why);
+                }
+                if port.unwired == Unwired::Value(*value) {
+                    node.values.remove(input);
+                } else {
+                    node.values.insert(input.clone(), *value);
+                }
+            }
+            Op::Reset { node, input } => {
+                self.known(*node)?.values.remove(input);
+            }
+            Op::Connect { from, to } => {
+                if let Some(why) = self.misfit(from, to) {
+                    return refuse(why);
+                }
+                if self.leads_to(to.node, from.node) {
+                    return refuse("that would make these nodes feed each other in a loop");
+                }
+                self.wire(from.clone(), to.clone());
+            }
+            Op::Disconnect { to } => self.wires.retain(|w| w.to != *to),
+            Op::Look { look } => self.look = *look,
+            Op::Rename { name } => self.name = name.trim().to_owned(),
+            Op::Paste { clip, by } => return self.paste(clip, *by),
+        }
+        Ok(Vec::new())
+    }
+
+    fn paste(&mut self, clip: &Clip, by: [f32; 2]) -> Result<Vec<NodeId>> {
+        self.room(clip.nodes.len())?;
+        let mut ids = BTreeMap::new();
+        let mut made = Vec::with_capacity(clip.nodes.len());
+        for n in &clip.nodes {
+            let id = self.add(n.kind.clone(), [n.at[0] + by[0], n.at[1] + by[1]]);
+            let node = self.known(id)?;
+            node.name.clone_from(&n.name);
+            node.values.clone_from(&n.values);
+            ids.insert(n.id, id);
+            made.push(id);
+        }
+        for w in &clip.wires {
+            let (Some(from), Some(to)) = (ids.get(&w.from.node), ids.get(&w.to.node)) else {
+                return refuse("what was copied has a wire to a node that was not");
+            };
+            self.wire(End::new(*from, &w.from.port), End::new(*to, &w.to.port));
+        }
+        // A clip can come from outside the document.
+        match self.problems().into_iter().next() {
+            Some(p) => refuse(p.why),
+            None => Ok(made),
+        }
+    }
+}

@@ -126,7 +126,7 @@ pub enum State {
 }
 
 /// One structure.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     /// Lower-case letters, digits and `-`. It never changes once a map
@@ -162,7 +162,7 @@ pub struct Recipe {
 }
 
 /// A part of a recipe's volume.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Volume {
     /// Upright, over a convex outline, counter-clockwise seen from above.
@@ -183,7 +183,7 @@ pub enum Volume {
 }
 
 /// What stays behind though it is inside the volume.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Leave {
     pub placements: Vec<u32>,

@@ -11,11 +11,11 @@ use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{EdgeId, SelectMode};
 use scenario_edit::geometry::Camera;
 
-use super::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView};
+use super::{GizmoOp, GizmoSurface, Pointer, Press, StageAction, ViewportView};
 use crate::app::bsp_whole::SelectTool;
 use crate::app::mesh_tool::{self, Dispatch, Grab, KEYMAP, ToolKey};
-use crate::app::modeling::{self, ModelAction};
-use crate::app::{Action, App};
+use crate::app::modeling::{self, ModelAction, Modeling};
+use crate::app::App;
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
 /// click.
@@ -50,7 +50,7 @@ fn target_name(app: &App, target: Target) -> String {
 /// (`super::world_marks`): what [`ViewportView::mesh_overlay`] draws over a
 /// picture of its own.
 pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks::Marks) {
-    let Some(target) = mesh_target(app) else {
+    let Some(target) = mesh_target(&app.modeling) else {
         return;
     };
     let Some(mesh) = app.modeling.session.mesh(target) else {
@@ -174,8 +174,8 @@ pub(crate) fn about_pivot(from: &[f32; 16], to: &[f32; 16], pivot: [f32; 3]) -> 
 }
 
 /// The target in edit mode, when its mesh is open.
-pub(crate) fn mesh_target(app: &App) -> Option<Target> {
-    let session = &app.modeling.session;
+pub(crate) fn mesh_target(modeling: &Modeling) -> Option<Target> {
+    let session = &modeling.session;
     session.active.filter(|t| session.mesh(*t).is_some())
 }
 
@@ -219,14 +219,14 @@ impl ViewportView {
 
     /// One command of edit mode on `target`, from a key or a panel
     /// button: its ops as one undo step, or the gizmo's operation.
-    pub(crate) fn mesh_command(&mut self, app: &App, target: Target, key: ToolKey, actions: &mut Vec<Action>) {
+    pub(crate) fn mesh_command(&mut self, app: &App, target: Target, key: ToolKey, actions: &mut Vec<StageAction>) {
         let Some(mesh) = app.modeling.session.mesh(target) else {
             return;
         };
         match mesh_tool::key_ops(key, &app.modeling.tool.params, mesh, self.mesh_hover()) {
             Ok(Dispatch::Ops(ops)) => {
                 self.mesh.hint = None;
-                actions.extend(modeling::step(target, ops));
+                actions.extend(modeling::step(target, ops).map(StageAction::Model));
                 // What an extrude or a copy made is selected: the gizmo
                 // moves it next.
                 if matches!(key, ToolKey::Extrude | ToolKey::Duplicate) {
@@ -248,8 +248,8 @@ impl ViewportView {
     /// The keymap, while a target is in edit mode: each chord pressed
     /// this frame runs its command. Returns whether edit mode has the
     /// keys, so the scenario's own (W, E, R, X, F, Delete) stand down.
-    pub(crate) fn mesh_keys(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-        let Some(target) = mesh_target(app) else {
+    pub(crate) fn mesh_keys(&mut self, ui: &Ui, app: &App, actions: &mut Vec<StageAction>) -> bool {
+        let Some(target) = mesh_target(&app.modeling) else {
             return false;
         };
         if self.looking() {
@@ -258,7 +258,7 @@ impl ViewportView {
         let io = ui.io();
         let held = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
         if held == (false, false, false) && ui.is_key_pressed_with_repeat(Key::Tab, false) {
-            actions.push(Action::Model(ModelAction::Close(target)));
+            actions.push(StageAction::Model(ModelAction::Close(target)));
             return true;
         }
         for (chord, key) in KEYMAP {
@@ -283,7 +283,7 @@ impl ViewportView {
         surface: GizmoSurface,
         pointer: &Pointer,
         press: Press,
-        actions: &mut Vec<Action>,
+        actions: &mut Vec<StageAction>,
     ) {
         let Some(mesh) = app.modeling.session.mesh(target) else {
             return;
@@ -304,7 +304,7 @@ impl ViewportView {
             if let Some((_, edge)) = self.mesh.hover.filter(|(s, _)| *s == surface) {
                 let ops = mesh_tool::loop_ops(mesh, edge, false, press.extend);
                 if !ops.is_empty() {
-                    actions.extend(modeling::step(target, ops));
+                    actions.extend(modeling::step(target, ops).map(StageAction::Model));
                 }
             }
             return;
@@ -332,14 +332,14 @@ impl ViewportView {
             if dragged && !lasso.is_empty() {
                 if lasso.len() >= 3 {
                     let ops = mesh_tool::shape_ops(mesh, &pointer.camera, pointer.aspect, &lasso, press.extend);
-                    actions.extend(modeling::step(target, ops));
+                    actions.extend(modeling::step(target, ops).map(StageAction::Model));
                 }
                 return;
             }
             // In the BSP tab a click may land on another cluster, which
             // it opens (app::bsp_edit, `BspAction::Pick`).
             if !dragged && surface == GizmoSurface::Viewport && super::bsp_area::bsp_tab(app) {
-                actions.push(Action::Bsp(crate::app::bsp_edit::BspAction::Pick {
+                actions.push(StageAction::Bsp(crate::app::bsp_edit::BspAction::Pick {
                     origin: pointer.ray.origin,
                     dir: pointer.ray.dir,
                     extend: press.extend,
@@ -353,7 +353,7 @@ impl ViewportView {
                 mesh_tool::click_ops(mesh, &pointer.ray, press.extend)
             };
             if !ops.is_empty() {
-                actions.extend(modeling::step(target, ops));
+                actions.extend(modeling::step(target, ops).map(StageAction::Model));
             }
         }
     }
@@ -371,7 +371,7 @@ impl ViewportView {
         size: [f32; 2],
         by_game: bool,
     ) {
-        let Some(target) = mesh_target(app) else {
+        let Some(target) = mesh_target(&app.modeling) else {
             return;
         };
         let Some(mesh) = app.modeling.session.mesh(target) else {

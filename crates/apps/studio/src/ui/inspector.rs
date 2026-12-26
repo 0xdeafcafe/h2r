@@ -547,7 +547,7 @@ fn surface(ui: &Ui, app: &mut App) {
 /// what the files say of it.
 fn nav_pick(ui: &Ui, app: &mut App, pick: scenario_edit::nav_view::NavPick) {
     use scenario_edit::nav_view::NavPick;
-    let title = crate::viewport::nav::label(app, pick);
+    let title = crate::viewport::nav::label(&app.session, pick);
     let kind = match pick {
         NavPick::Sector(_) => "AI pathfinding sector",
         NavPick::BotPoly(_) => "bot polygon",

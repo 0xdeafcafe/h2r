@@ -10,9 +10,9 @@ use geometry_edit::Target;
 use geometry_edit::areas;
 use scenario_edit::geometry::Camera;
 
-use super::Pointer;
+use super::{Pointer, StageAction};
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT, screen_points};
-use crate::app::{Action, App};
+use crate::app::App;
 use agent_proto_render::{PickKind, PickRecord};
 
 /// The hovered area's outline keeps this much of its kind's colour.
@@ -78,8 +78,8 @@ pub(super) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
 /// under it. With no answer for the point yet the click is asked of the
 /// game and selected when it answers. A click that picked something of
 /// Studio's lets go of the pick.
-pub(super) fn click(app: &mut App, pointer: &Pointer, skip: usize, actions: &mut Vec<Action>, before: usize) {
-    if !matches!(&actions[before..], [Action::Select(None)]) {
+pub(super) fn click(app: &mut App, pointer: &Pointer, skip: usize, actions: &mut Vec<StageAction>, before: usize) {
+    if !matches!(&actions[before..], [StageAction::Select(None)]) {
         app.drop_world_pick();
         return;
     }

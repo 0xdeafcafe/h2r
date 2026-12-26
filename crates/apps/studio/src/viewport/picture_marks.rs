@@ -43,11 +43,11 @@ use scenario_edit::geometry::{self, Camera, transform};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::Palette;
 
+use super::desk::Desk;
 use super::picture_depth::Depth;
 use super::{gameplay, mirror};
 use agent_proto::editor::PlacementGeometry;
 
-use crate::app::App;
 use crate::play::presence::placements::{self, Placed};
 
 /// What the captions were made for: the placements' revision, the layers,
@@ -225,9 +225,9 @@ impl PictureMarks {
     /// Draws the markers and volumes, then the captions, over the picture
     /// at `rect` (x, y, w, h in points) seen from `camera`, and returns their rectangles for the selection's
     /// label to keep clear of.
-    pub(crate) fn draw(&mut self, ui: &dear_imgui_rs::Ui, app: &App, camera: &Camera, rect: [f32; 4], labelled: bool) -> Vec<[f32; 4]> {
+    pub(crate) fn draw(&mut self, ui: &dear_imgui_rs::Ui, desk: &Desk<'_>, camera: &Camera, rect: [f32; 4], labelled: bool) -> Vec<[f32; 4]> {
         let size = [rect[2].max(1.0) as u32, rect[3].max(1.0) as u32];
-        self.refresh(app, camera, size);
+        self.refresh(desk, camera, size);
         // The game draws them while it holds them: `prims` is then empty.
         draw_prims(ui, rect, &self.prims);
         mirror::draw_labels(ui, camera, rect, &self.labels, labelled)
@@ -277,39 +277,39 @@ impl PictureMarks {
     /// Makes the captions again when the placements, the layers or the
     /// game type changed, and tests them against the level again when the
     /// camera or the picture's `size` (points) changed.
-    pub(crate) fn refresh(&mut self, app: &App, camera: &Camera, size: [u32; 2]) {
-        let session = &app.session;
+    pub(crate) fn refresh(&mut self, desk: &Desk<'_>, camera: &Camera, size: [u32; 2]) {
+        let session = desk.session;
         let source_rev = (session.world_rev(), session.placement_rev());
         let sources_changed = self.source_rev != Some(source_rev);
         if sources_changed {
             self.sources = gameplay::Sources::read(session);
             self.source_rev = Some(source_rev);
         }
-        let palette_changed = self.tags_rev != Some(app.tags.rev());
+        let palette_changed = self.tags_rev != Some(desk.tags.rev());
         if palette_changed {
-            self.palette = gameplay::map_palette(&app.tags);
-            self.tags_rev = Some(app.tags.rev());
+            self.palette = gameplay::map_palette(desk.tags);
+            self.tags_rev = Some(desk.tags.rev());
         }
         // Compared in place: the layers are cloned only when they changed.
         let markers_rev = session.markers_rev();
-        let text = (mirror::edited_game_type(app), app.map_text.rev);
+        let text = (mirror::edited_game_type(), desk.map_text.rev);
         let focus_changed = self.built_focus.0 != self.focus.kinds || self.built_focus.1 != self.focus.volumes;
         let rebuilt = sources_changed
             || focus_changed
-            || !matches!(&self.built, Some((rev, layers, t)) if *rev == markers_rev && *layers == app.layers && *t == text);
+            || !matches!(&self.built, Some((rev, layers, t)) if *rev == markers_rev && *layers == *desk.layers && *t == text);
         if rebuilt {
             // The volumes' row or tool shows their layers while it is up.
             let shown = self.focus.volumes.then(|| {
-                let mut layers = app.layers.clone();
+                let mut layers = desk.layers.clone();
                 for id in LayerId::VOLUMES {
                     layers.set(id, true);
                 }
                 layers
             });
-            self.index = self.sources.index(session.markers(), shown.as_ref().unwrap_or(&app.layers), &BTreeSet::new());
+            self.index = self.sources.index(session.markers(), shown.as_ref().unwrap_or(desk.layers), &BTreeSet::new());
             self.built_focus = (self.focus.kinds.clone(), self.focus.volumes);
-            self.labels = mirror::label_sources(app, &self.index);
-            self.built = Some((markers_rev, app.layers.clone(), text));
+            self.labels = mirror::label_sources(desk, &self.index);
+            self.built = Some((markers_rev, desk.layers.clone(), text));
         }
         // The markers the game draws, in world space: made again only when
         // the placements, the layers, the selection or the palette change,
@@ -319,18 +319,18 @@ impl PictureMarks {
         // A quiet marker under the pointer draws in its hover state; one
         // that is drawn already is left as it is.
         let hover = self.focus.hover.filter(|&h| {
-            self.index.iter().any(|a| a.covers(h) && !self.asked_for(a, &app.layers, &selection))
+            self.index.iter().any(|a| a.covers(h) && !self.asked_for(a, desk.layers, &selection))
         });
         // ImGui's draw list does not bind the map's shader: there a
         // boundary's strip is its plain glow. The game draws the strip.
-        let dress = AreaDress { style: app.layers.area_style, strips: false };
+        let dress = AreaDress { style: desk.layers.area_style, strips: false };
         self.projected.dress = dress;
         let base_stale = rebuilt || palette_changed || selection_changed || self.drawn_hover != hover;
         if base_stale {
             self.drawn = self
                 .index
                 .iter()
-                .filter(|a| self.asked_for(a, &app.layers, &selection) || hover.is_some_and(|h| a.covers(h)))
+                .filter(|a| self.asked_for(a, desk.layers, &selection) || hover.is_some_and(|h| a.covers(h)))
                 .cloned()
                 .collect();
             self.drawn_ids = self.drawn.iter().map(|a| a.target).collect();
@@ -353,7 +353,7 @@ impl PictureMarks {
                 Some(Arc::new(Placed { rev: self.next_rev, geometry: placements::merge(&self.base, &self.extras) }));
             self.extras_dirty = false;
         }
-        let structure = app.layers.visible(LayerId::Structure);
+        let structure = desk.layers.visible(LayerId::Structure);
         let depth_for = (session.world_rev(), structure);
         let moved = self.view != Some((*camera, size));
         // The level's depth is only for the shapes made here: while the game
@@ -386,7 +386,7 @@ impl PictureMarks {
                 &mut self.labels,
                 &self.projected,
                 &self.depth,
-                app.layers.all_labels,
+                desk.layers.all_labels,
                 |t| drawn.contains(&t),
                 hover,
             );

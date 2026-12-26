@@ -989,7 +989,7 @@ impl App {
                 self.open_clip(&row)?;
             }
             _ => {
-                let logged = self.logged;
+                let logged = self.log.mark();
                 match crate::app::assets::AssetId::parse(key) {
                     Ok(_) => self.open_asset(key, None),
                     // A tag tab's key names the map it was opened on.
@@ -1004,8 +1004,8 @@ impl App {
                     }
                 }
                 // The opener says why it refused in the log, as an action does.
-                if self.logged > logged
-                    && let Some(line) = self.log.last()
+                if self.log.mark() > logged
+                    && let Some(line) = self.log.lines().last()
                     && let editor_core::Status::Error(why) = &line.status
                 {
                     return Err(why.clone());

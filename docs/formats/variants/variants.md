@@ -334,7 +334,8 @@ file, so it carries no signature.
   `rules::settings::TABLE` stores it (a record setting through
   `GameVariant::set`, the carrier's own score setting for `score_limit`,
   CTF's or Assault's setting for the paired `ctf_*` rows, an `hx` field
-  for `gravity`, `damage`, `shield`, `health`, `speed` and `unlimited_grenades`).
+  for `gravity`, `damage`, `shield`, `health`, `speed`, `unlimited_grenades`,
+  `day_night`, `time_of_day` and `day_length`).
   The builder writes the script's name and mode-2 reference, the IR
   hash's first eight bytes and the option bits with defaults for
   omitted values. It refuses a setting past the table, on a carrier it does not
