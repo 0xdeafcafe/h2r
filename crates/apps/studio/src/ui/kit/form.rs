@@ -122,7 +122,9 @@ impl Property<'_> {
         });
     }
 
-    fn take_value(&self, ui: &Ui, a: [f32; 2], b: [f32; 2], hit: &mut RowHit) {
+    /// Another row's value dropped on `a`..`b`, for a page that lays its
+    /// rows out itself.
+    pub(crate) fn take_value(&self, ui: &Ui, a: [f32; 2], b: [f32; 2], hit: &mut RowHit) {
         if self.off.is_some() {
             return;
         }

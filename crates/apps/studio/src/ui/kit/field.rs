@@ -662,17 +662,20 @@ pub(crate) struct TagField<'a> {
     pub icon: Icon,
     /// Its path; "" for none.
     pub path: &'a str,
+    /// The level has no such tag: `path` says what it asks for.
+    pub missing: bool,
     /// The classes it takes, as a drop is judged by.
     pub takes: &'a [&'a str],
     pub width: f32,
     pub change: Change,
+    /// Why it cannot be changed. The tag it names still opens.
     pub off: Option<&'a str>,
 }
 
 impl TagField<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Option<TagHit> {
         const TOOLS: f32 = 3.0 * size::FIELD;
-        let _off = theme::off(ui, self.off);
+        let off = theme::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::FIELD];
         let dl = theme::paint();
@@ -696,24 +699,27 @@ impl TagField<'_> {
         // A long path keeps its end, the tag's own name.
         let room = max[0] - TOOLS - left - 2.0;
         let path = theme::fit_middle(ui, shown, room);
-        text(ui, &dl, left, y, size::FIELD, room + 1.0, if none { t::DIM } else { t::TEXT }, &path);
+        let ink = if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
+        text(ui, &dl, left, y, size::FIELD, room + 1.0, ink, &path);
+        drop(off);
         let command = ui.io().key_super() || ui.io().key_ctrl();
         let mut hit = on.clicked.then_some(if command && on.focused { TagHit::Open } else { TagHit::Pick });
-        if !none && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
+        if !none && self.off.is_none() && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
             hit = Some(TagHit::Clear);
         }
         let nothing = none.then_some("It refers to no tag");
+        let gone = nothing.or(self.missing.then_some("The level has no such tag"));
         for (icon, part, name, does, key, why, answer) in [
-            (Icon::FolderOpen, "open", "Open", "Opens the tag in a tab", "Cmd+Return", nothing, TagHit::Open),
-            (Icon::Down, "pick", "Pick", "Finds another tag for it", "Return", None, TagHit::Pick),
-            (Icon::Close, "clear", "Clear", "Leaves it with no tag", "Delete", nothing, TagHit::Clear),
+            (Icon::FolderOpen, "open", "Open", "Opens the tag in a tab", "Cmd+Return", gone, TagHit::Open),
+            (Icon::Down, "pick", "Pick", "Finds another tag for it", "Return", self.off, TagHit::Pick),
+            (Icon::Close, "clear", "Clear", "Leaves it with no tag", "Delete", self.off.or(nothing), TagHit::Clear),
         ] {
             ui.same_line_with_spacing(0.0, 0.0);
             if Tool::new(&format!("{}-{part}", self.id), icon, name, does).key(Bound::Own(key)).side(size::FIELD).off(why).show(ui) {
                 hit = Some(answer);
             }
         }
-        line(&dl, [x, y], max, self.change.edge());
+        line(&dl, [x, y], max, if self.missing { t::ERROR } else { self.change.edge() });
         finish(ui, &dl, [x, y], max, on.focused, false);
         if self.off.is_none()
             && let Some(Carried { what: Cargo::Tag { path, .. }, .. }) = drag::land(ui, [x, y], max, |c| self.judge(c))
@@ -917,6 +923,7 @@ mod tests {
             tip: Tip::new("Model", ""),
             icon: Icon::Crate,
             path: "",
+            missing: false,
             takes: &["hlmt"],
             width: 200.0,
             change: Change::None,
