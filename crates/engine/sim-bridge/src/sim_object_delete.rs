@@ -5,10 +5,11 @@
 //! |---|---|---|---|
 //! | `b83b0` `OBJECT_DELETE_TREE` | stack: object, top; `ret 8` | `eax` none | `object_delete::delete_tree` |
 //! | `b8460` `OBJECT_FREE_TREE` | stack: object, top; `ret 8` | `eax` of `bc300` | `object_delete::free_tree` |
-//! | `b8540` `OBJECT_DELETE` | stack: object; `ret 4` | `eax` of `10ace0` | `object_delete::delete` |
+//! | `b8540` `OBJECT_DELETE` | stack: object; `ret 4` | script variable scan result | `object_delete::delete` |
 //!
 //! Each kernel runs over [`Rt`], guest memory over the entry's context.
-//! The trees call the delete and themselves as Rust; their other callees
+//! Widget deletion and script variable clearing use the live data arrays.
+//! The remaining callees
 //! (`object_delete::{GUEST_CALLS, TREE_GUEST_CALLS, FREE_GUEST_CALLS}`)
 //! are guest calls, each made at the `ESP` retail's call gives it. The
 //! walks' finalize, `object_new` and every port that deletes an object
@@ -16,7 +17,7 @@
 //!
 //! Its row [`TYPED`] is listed in `crate::typed_entries::ALL`.
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
-use guest_layout::{Datum, points};
+use guest_layout::{Datum, GuestMemory, MemFault, points};
 use hooks::Builder;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
@@ -89,6 +90,12 @@ impl GuestMem for Rt {
     }
     fn enter(&mut self, lowest: u32) {
         self.low = lowest;
+    }
+}
+
+impl object_delete::DeleteHost for Rt {
+    fn with_memory<T>(&mut self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<T, MemFault>) -> T {
+        self.cx.write(f).expect("object delete data arrays")
     }
 }
 
