@@ -11,7 +11,7 @@
 //! `tag.elements`, `doc.undo`).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::sync::Arc;
 
 use dear_imgui_rs::{
     DockLayout, DockLayoutApply, DockSplit, Key, ListClipper, StyleColor, TableColumnFlags,
@@ -20,7 +20,8 @@ use dear_imgui_rs::{
 use h2_web::api;
 use h2_web::doc::{Access, WebDoc};
 use h2_web::ranges::{self, Ranges, SentMap};
-use map::{Map, TagId};
+use h2_web::scenario::{self, Session};
+use map::TagId;
 use serde_json::Value;
 
 use super::files::Files;
@@ -83,6 +84,9 @@ pub enum Incoming {
     /// A map's document, as the byte ranges the disc worker's load read
     /// (`h2_web::ranges::Ranges::encode`): its file name and the buffer.
     Opened { file: String, ranges: Vec<u8> },
+    /// The open map's scenario document, as the parts of its files the disc
+    /// worker's read of it touched (`h2_web::scenario::encode`).
+    Scenario { file: String, files: Vec<u8> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
@@ -105,6 +109,8 @@ pub enum Request {
     ContinueLast,
     /// Open the map at this [`DiscMap::path`] of the open disc.
     OpenMap(String),
+    /// Read the scenario document of the map opened last.
+    OpenScenario,
     /// Write the open map with these patches (`h2_web::ranges::encode_patches`)
     /// from the disc and download it as `name`.
     Save { name: String, patches: Vec<u8> },
@@ -130,13 +136,6 @@ pub fn edited_name(file: &str) -> String {
     format!("{stem}.edited.map")
 }
 
-/// The tag document of the map at `path` of the files in scope.
-fn open_doc(path: &Path) -> Result<WebDoc, String> {
-    let file = hostfs::portable::File::open(path).map_err(|e| e.to_string())?;
-    let mut map = Map::from_reader(file).map_err(|e| e.to_string())?;
-    WebDoc::load(&mut map, tags::registry::Registry::builtin()).map_err(|e| e.to_string())
-}
-
 /// How a log line reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -152,6 +151,9 @@ struct Opened {
     doc: WebDoc,
     file: String,
     tree: TagTree,
+    /// The level itself, once asked for. It is read from the disc's bytes,
+    /// so tag edits do not show in it.
+    scenario: Option<Session>,
 }
 
 /// The open disc image or game folder.
@@ -308,6 +310,7 @@ impl WebStudio {
             }
             Incoming::Disc { name, maps } => self.open_disc(name, maps),
             Incoming::Opened { file, ranges } => self.open_ranges(file, ranges),
+            Incoming::Scenario { file, files } => self.open_scenario(file, files),
             Incoming::Saved { name, bytes } => {
                 self.reading = None;
                 self.say(Tone::Good, format!("Saved {name}: {bytes} bytes. Your browser downloads it."));
@@ -342,7 +345,7 @@ impl WebStudio {
         drop(sent);
         let loaded = loaded.and_then(|map| {
             let (files, path) = self.files.with_map(&file, map).map_err(|e| e.to_string())?;
-            let doc = files.scoped(|| open_doc(&path))?;
+            let doc = scenario::load_tags(files.fs(), &path, tags::registry::Registry::builtin())?;
             Ok((files, doc))
         });
         match loaded {
@@ -354,12 +357,57 @@ impl WebStudio {
                     Tone::Good,
                     format!("Opened {file}: {} ({}), {} tags.", doc.name, doc.scenario_path, doc.tags().len()),
                 );
-                self.open = Some(Opened { doc, file, tree });
+                self.open = Some(Opened { doc, file, tree, scenario: None });
                 self.select(None);
                 self.hits = None;
             }
             Err(e) => self.say(Tone::Bad, format!("{file}: {e}")),
         }
+    }
+
+    /// Ask the page for the open map's scenario document.
+    pub fn ask_scenario(&mut self) {
+        if self.open.as_ref().is_some_and(|o| o.scenario.is_none()) && self.reading.is_none() {
+            self.requests.push(Request::OpenScenario);
+        }
+    }
+
+    /// Open the scenario document of the open map from the files the disc
+    /// worker sent, which take the place of the map's file: the tag
+    /// document's bytes are in them too.
+    pub fn open_scenario(&mut self, file: String, sent: Vec<u8>) {
+        self.reading = None;
+        // Another map was opened, or this one closed, while it was read.
+        if self.file() != Some(file.as_str()) {
+            return;
+        }
+        let decoded = scenario::decode(&sent);
+        drop(sent);
+        let loaded = decoded.and_then(|parts| {
+            let maps = parts
+                .into_iter()
+                .map(|(name, r)| Ok((name, SentMap::new(r)?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            let files = self.files.with_files(maps).map_err(|e| e.to_string())?;
+            let level = scenario::open(Arc::clone(files.fs()), &scenario::maps_path(&file))?;
+            Ok((files, level))
+        });
+        match loaded {
+            Ok((files, level)) => {
+                files.install();
+                self.files = files;
+                self.say(Tone::Good, format!("Read the level {file}: {}.", level.status()));
+                if let Some(o) = self.open.as_mut() {
+                    o.scenario = Some(level);
+                }
+            }
+            Err(e) => self.say(Tone::Bad, format!("{file}: its level: {e}")),
+        }
+    }
+
+    /// The open map's scenario document, once it is read.
+    pub fn scenario(&self) -> Option<&Session> {
+        self.open.as_ref()?.scenario.as_ref()
     }
 
     /// Ask the page for the map at `path` of the open disc. With edits to
@@ -377,6 +425,10 @@ impl WebStudio {
             return;
         }
         self.switch_to = None;
+        // The level before goes first: two do not fit beside each other.
+        if let Some(o) = self.open.as_mut() {
+            o.scenario = None;
+        }
         self.requests.push(Request::OpenMap(path.to_owned()));
     }
 
@@ -486,7 +538,7 @@ impl WebStudio {
         }
         if self.shown.viewport {
             let mut shown = true;
-            ui.window(&keys.viewport).opened(&mut shown).build(|| viewport_panel(ui));
+            ui.window(&keys.viewport).opened(&mut shown).build(|| self.viewport_panel(ui));
             self.shown.viewport = shown;
         }
         if self.shown.gated {
@@ -680,6 +732,31 @@ impl WebStudio {
         if let Some(path) = pick {
             self.ask_map(&path);
         }
+    }
+
+    /// What is read of the level, until it can be drawn.
+    fn viewport_panel(&mut self, ui: &Ui) {
+        let mut ask = false;
+        match self.open.as_ref() {
+            None => ui.text_wrapped("Pick a map in the Maps panel to read its level."),
+            Some(o) => match o.scenario.as_ref() {
+                Some(level) => {
+                    ui.text(o.file.as_str());
+                    ui.text_wrapped(level.status());
+                    ui.text_disabled("Read from the disc: edits to its tags do not show here.");
+                }
+                None if self.reading.is_some() => ui.text_disabled("Reading..."),
+                None => {
+                    ask = theme::ButtonKind::Secondary.draw(ui, format!("{} Read the level", icon::MAP));
+                    ui.text_disabled("Its placements and structure, read where they are on the disc.");
+                }
+            },
+        }
+        if ask {
+            self.ask_scenario();
+        }
+        ui.separator();
+        no_viewport(ui);
     }
 
     fn tags_panel(&mut self, ui: &Ui) {
@@ -1022,7 +1099,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
 }
 
 /// The scenario viewport's place: not in the browser yet.
-fn viewport_panel(ui: &Ui) {
+fn no_viewport(ui: &Ui) {
     ui.text("The scenario viewport is not in the browser yet.");
     ui.spacing();
     if let Some(g) = gated::find("Scenario viewport") {

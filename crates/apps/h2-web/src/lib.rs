@@ -19,6 +19,9 @@
 //! document from, and `h2w_doc_save` writes the patched map from the disc
 //! with Studio's edits.
 //!
+//! For a level's scenario document `h2w_scenario_open` does the same with
+//! the map and the shared caches beside it ([`scenario`]).
+//!
 //! The boot load (`boot`, feature `boot`, on by default) runs the game's
 //! asset loads for the main menu over the page's files, one step per
 //! `h2w_boot_step`.
@@ -37,6 +40,8 @@ pub mod movie;
 pub mod music;
 pub mod ranges;
 pub mod report;
+#[cfg(feature = "scenario")]
+pub mod scenario;
 
 use serde::Serialize;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -230,6 +235,66 @@ mod editor {
                 "held": held,
                 "map": len,
             }))
+        })())
+    }
+
+    /// One file of a level: its name, and where it is as `region` takes it.
+    #[cfg(feature = "scenario")]
+    #[derive(serde::Deserialize)]
+    struct LevelFile {
+        name: String,
+        handle: u32,
+        #[serde(default)]
+        inside: String,
+    }
+
+    /// A region of a page file, as a file of its own.
+    #[cfg(feature = "scenario")]
+    struct PageRegion {
+        handle: u32,
+        base: u64,
+        len: u64,
+    }
+
+    #[cfg(feature = "scenario")]
+    impl hostfs::ReadOnly for PageRegion {
+        fn size(&self) -> u64 {
+            self.len
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+            let want = self.len.saturating_sub(offset).min(buf.len() as u64) as usize;
+            if want == 0 {
+                return Ok(0);
+            }
+            page_read(self.handle, self.base + offset, &mut buf[..want]).map(|n| n as usize)
+        }
+    }
+
+    /// Open a level's scenario document for Studio: `files` is a JSON list
+    /// of `{name, handle, inside?}`, the level first and then the shared
+    /// caches of its disc. What was read of each goes in the binary result
+    /// (`scenario::encode`); answers `{placements, triangles, held}`.
+    /// Nothing is kept here.
+    ///
+    /// # Safety
+    /// `files_ptr..+files_len` is from `h2w_alloc`.
+    #[cfg(feature = "scenario")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_scenario_open(files_ptr: *const u8, files_len: u32) -> u32 {
+        // SAFETY: the caller's contract.
+        let files = unsafe { path_arg(files_ptr, files_len) };
+        answer((|| -> Result<scenario::Summary, String> {
+            let files: Vec<LevelFile> = serde_json::from_str(&files).map_err(|e| e.to_string())?;
+            let mut open = Vec::new();
+            for f in files {
+                let (base, len) = region(f.handle, &f.inside)?;
+                let file: std::sync::Arc<dyn hostfs::ReadOnly> =
+                    std::sync::Arc::new(PageRegion { handle: f.handle, base, len });
+                open.push((f.name, file));
+            }
+            let (summary, ranges) = scenario::record(open, registry())?;
+            SAVED.with_borrow_mut(|s| *s = scenario::encode(&ranges));
+            Ok(summary)
         })())
     }
 

@@ -4943,6 +4943,7 @@ dependencies = [
  "infinitier_bik_decoder",
  "level-geo",
  "map",
+ "scenario-edit",
  "serde",
  "serde_json",
  "studio-proto",

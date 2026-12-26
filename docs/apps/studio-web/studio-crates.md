@@ -199,7 +199,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 
 ## Opening a map in a document
 
-Partly built: the open map is the file `/maps/<name>.map`, and the tag document opens it. The other documents take the same path, and wait for the worker to send the bytes they read.
+Partly built: the open map is the file `/maps/<name>.map`, and the tag and scenario documents open it. The other documents take the same path, and wait for the worker to send the bytes they read.
 
 | Step | Where | What | State |
 |---|---|---|---|
@@ -207,8 +207,14 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag document 
 | 2 | `run::start`, `page::install_clock` | the page's `performance.now()` and `Date.now()` are the `host_clock` | built |
 | 3 | `WebStudio::open_ranges`, `web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
 | 4 | `shell::open_doc` | the document opens the path | built for the tag document |
-| 5 | `scenario_edit::Session::open`, `editor_core::MapSource` | open the same path. `h2-web` needs a recorded load for each: the scenario document reads the BSP regions and their raw geometry too | design |
-| 6 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+| 5 | `h2_web::scenario::record`, `h2w_scenario_open` | the worker opens the scenario document (`scenario_edit::Session`) over the map and the disc's shared caches, and sends the 4 KiB blocks of each file that were read | built |
+| 6 | `WebStudio::open_scenario`, `h2_web::scenario::open` | those files replace the map's, the shared caches beside it, and the same function opens the document from them | built |
+| 7 | `editor_core::MapSource` | opens the same path; `h2-web` needs a recorded load for each document over it | design |
+| 8 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+
+The level is read when asked for (the Viewport panel's **Read the level**), because a campaign level's files are many times its tags. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. It is the disc's level: the tag document's edits are not in it. Asking for another map drops it first.
+
+`scenario_edit::MapSource::on` names a file of a file system the caller has, with its shared caches beside it, on every target. The worker, Studio and the host tests all open the level through it.
 
 What the tools write in the `MemFs` stays from one map to the next. The map's own file is read only, and there is one at a time.
 
@@ -284,7 +290,7 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 | Step | What | Shown by |
 |---|---|---|
 | 1 (built) | `Win::new` on `GfxContext`; the shell unchanged on the larger limits | the page draws as before |
-| 2 | a map opened as a `scenario_edit::Session` ("Opening a map in a document") | its placements listed |
+| 2 (built) | a map opened as a `scenario_edit::Session` ("Opening a map in a document") | the Viewport panel's counts |
 | 3 | `viewport.rs` and `viewport/level.rs` built under `web`; what they take of `App` passed in as `Inputs` is | they compile without `native` |
 | 4 | the edit overlays (`scenario_edit::render::Viewport`) with no level | placements and volumes drawn, picked and moved |
 | 5 | the level (`LevelView`) with queued loads and budgeted compiles | a level drawn in the page |
@@ -316,7 +322,8 @@ A level's decoded textures pass through it on the way to the GPU. `NativeLoad::r
 
 - Studio's shell drawing in a browser on `GfxContext`'s device.
 - The step's crates have not been compiled for wasm32 with these layers; the states are read from the manifests, the lock file and the sources.
-- A document opened from `/maps/<name>.map` in a browser; the host tests open the tag document so.
+- A document opened from `/maps/<name>.map` in a browser; the host tests open the tag and scenario documents so, on invented maps.
+- A retail level recorded by the worker, its size and how long it takes.
 - How long a level's pipelines take to build on the page's thread, and how much memory a level's textures and meshes need.
 - `wgpu` 30's limits on the browsers Studio supports: `native-render` asks for more than the WebGPU defaults where the adapter offers it.
 

@@ -118,6 +118,38 @@ mod tests {
         assert!(s.take_requests().is_empty());
     }
 
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_level_is_read_when_asked_and_goes_before_the_next_map() {
+        use std::sync::Arc;
+        let map = scenario_edit::fixture::fixture();
+        let registry = tags::registry::Registry::builtin();
+        let mut s = WebStudio::new();
+        s.ask_scenario();
+        assert!(s.take_requests().is_empty(), "no map is open");
+        s.incoming(Incoming::Opened { file: "level.map".into(), ranges: sent(&map) });
+        s.ask_scenario();
+        assert_eq!(s.take_requests(), [Request::OpenScenario]);
+        let (found, files) =
+            h2_web::scenario::record(vec![("level.map".into(), Arc::new(map))], registry).unwrap();
+        let files = h2_web::scenario::encode(&files);
+        // An answer for a map no longer open is dropped.
+        s.incoming(Incoming::Scenario { file: "other.map".into(), files: files.clone() });
+        assert!(s.scenario().is_none());
+        s.incoming(Incoming::Scenario { file: "level.map".into(), files });
+        let level = s.scenario().expect("the level is read");
+        assert_eq!(level.markers().len(), found.placements);
+        assert!(found.placements > 0);
+        s.ask_scenario();
+        assert!(s.take_requests().is_empty(), "it is there already");
+        // The tag document's file is still the map.
+        let fs = s.files().fs();
+        h2_web::scenario::load_tags(fs, &h2_web::scenario::maps_path("level.map"), registry).unwrap();
+        s.ask_map("/maps/next.map");
+        assert!(s.scenario().is_none());
+        assert_eq!(s.file(), Some("level.map"), "the tags stay until the next map is there");
+    }
+
     #[test]
     fn a_bad_buffer_opens_nothing() {
         let mut s = WebStudio::new();
