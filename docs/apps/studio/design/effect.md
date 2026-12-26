@@ -29,7 +29,7 @@ particle opened alone has one track.
 
 ## Timeline
 
-This is the kit's one [timeline](../component-kit.md#the-parts), the same in
+This is the kit's one [timeline](../component-kit.md#the-timeline), the same in
 Clip, Cinematic and Sound.
 
 | Gesture | Does |

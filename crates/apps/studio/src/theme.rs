@@ -654,7 +654,6 @@ pub(crate) fn team_color(team: i64) -> [u8; 3] {
         .unwrap_or(NEUTRAL_COLOR)
 }
 
-#[cfg(feature = "native")]
 pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>) -> [f32; 3] {
     use scenario_edit::BlockKind::*;
     if let Some(team) = team {
@@ -684,7 +683,6 @@ pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>)
 pub(crate) const LABEL_DISTANCE: f32 = 40.0;
 pub(crate) const LABEL_OFFSET: [f32; 2] = [7.0, -18.0];
 
-#[cfg(feature = "native")]
 /// Colours shared by the viewport's layers and the View legend.
 pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
     use scenario_edit::layers::LayerId;
@@ -716,7 +714,6 @@ pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
     }
 }
 
-#[cfg(feature = "native")]
 /// The playtest layers' colours: heat in red and violet, spawns graded
 /// green to red by the layer itself (this is its base), traffic and flow
 /// in blues, the lines in gold and white.
@@ -761,7 +758,6 @@ pub fn sector_color(flags: u16, floor: bool) -> [f32; 3] {
 /// grey-blue beside the layer's blue.
 pub const BOT_OUT_OF_MAP: [f32; 3] = [0.3, 0.32, 0.42];
 
-#[cfg(feature = "native")]
 /// A bot link's colour by how it is crossed.
 pub fn bot_link_color(kind: scenario_edit::nav_view::BotLinkKind) -> [f32; 3] {
     use scenario_edit::nav_view::BotLinkKind;
@@ -776,7 +772,6 @@ pub fn bot_link_color(kind: scenario_edit::nav_view::BotLinkKind) -> [f32; 3] {
     }
 }
 
-#[cfg(feature = "native")]
 /// A superbounce or crouch spot's colour by what the files say of it.
 pub fn spot_color(state: scenario_edit::nav_view::SpotState) -> [f32; 3] {
     use scenario_edit::nav_view::SpotState;
@@ -790,7 +785,6 @@ pub fn spot_color(state: scenario_edit::nav_view::SpotState) -> [f32; 3] {
     }
 }
 
-#[cfg(feature = "native")]
 /// A trigger volume's colour as each of its kinds: its zone's tint from
 /// the shared marker colours (`game_markers::volume_look::Zone::tint`).
 pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
@@ -5412,7 +5406,6 @@ impl Drop for PopupStyle<'_> {
 }
 
 pub mod motion;
-#[cfg(feature = "native")]
 pub mod type_glyph;
 
 /// Icon glyphs from the bundled Lucide subset (private use area).
@@ -5505,7 +5498,6 @@ pub mod icon {
 }
 
 /// The outliner icon of a placement block.
-#[cfg(feature = "native")]
 pub fn block_icon(kind: scenario_edit::BlockKind) -> &'static str {
     use scenario_edit::BlockKind::*;
     match kind {

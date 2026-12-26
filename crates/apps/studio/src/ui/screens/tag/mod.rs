@@ -54,7 +54,7 @@ pub(in crate::ui) struct Tag {
     curve: bool,
     curve_shown: bool,
     /// The frame and the tag last made ready.
-    ready: Option<(i32, TagId)>,
+    ready: Option<(usize, TagId)>,
 }
 
 impl Tag {
