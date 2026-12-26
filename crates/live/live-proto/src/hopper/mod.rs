@@ -290,23 +290,35 @@ pub fn retain_block_maps(
     mut eligible: impl FnMut(u32) -> bool,
 ) -> Result<bool, HopperError> {
     let count = rotation_count(block)?;
+    Ok(remap_block(block, |id, _| eligible(id).then_some(id))? != count)
+}
+
+/// Gives each record of one descriptor's block the map id `map` answers for
+/// its map id and its slot's bytes, and drops the records it answers `None`
+/// for, keeping the order of the rest. How many records are left.
+pub fn remap_block(
+    block: &mut [u8],
+    mut map: impl FnMut(u32, &[u8]) -> Option<u32>,
+) -> Result<usize, HopperError> {
+    let count = rotation_count(block)?;
     let mut kept = 0;
     for slot in 0..count {
         let from = B_RECORDS + slot * RECORD;
-        if eligible(le32(block, from + R_ID)) {
-            if kept != slot {
-                let to = B_RECORDS + kept * RECORD;
-                block.copy_within(from..from + RECORD, to);
-            }
-            kept += 1;
+        let Some(id) = map(le32(block, from + R_ID), &block[from..from + RECORD]) else {
+            continue;
+        };
+        let to = B_RECORDS + kept * RECORD;
+        if to != from {
+            block.copy_within(from..from + RECORD, to);
         }
+        put_le32(block, to + R_ID, id);
+        kept += 1;
     }
-    if kept == count {
-        return Ok(false);
+    if kept != count {
+        put_le32(block, B_COUNT, kept as u32);
+        block[B_RECORDS + kept * RECORD..B_RECORDS + count * RECORD].fill(0);
     }
-    put_le32(block, B_COUNT, kept as u32);
-    block[B_RECORDS + kept * RECORD..B_RECORDS + count * RECORD].fill(0);
-    Ok(true)
+    Ok(kept)
 }
 
 impl HopperFile {

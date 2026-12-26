@@ -8,14 +8,14 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { plugin } from "bun";
 import {
   changeRows, changesText, deleteMapVariant, fetchMapVariant, fetchMapVariantList, fetchMapVariants, keepMapVariant, mapHref, mapVariantHref,
-  parseMapVariant, parseMapVariants, type MapVariant,
+  parseMapVariant, parseMapVariants, variantLookup, type MapVariant,
 } from "../src/lib/mapVariants";
 import { notFound } from "../src/lib/gameTypes";
 import { CONTENT_WRITE } from "../src/lib/rules";
 import { issueToken } from "../src/admin/token";
 import type { LocalAccount } from "../src/state/account";
 import { parseJws } from "../src/state/verify";
-import { MockMapVariants } from "../mock/mapVariants";
+import { MockMapVariants, mockVariantMap } from "../mock/mapVariants";
 import { World } from "../mock/world";
 
 const RFC = { d: "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", kid: "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k" };
@@ -85,6 +85,16 @@ describe("the calls", () => {
   });
 });
 
+describe("the map a game names", () => {
+  test("is the variant that builds it, unknown when none does, gone when it was deleted", () => {
+    expect(variantLookup(200, CASTLE)).toEqual({ state: "variant", variant: castle });
+    expect(variantLookup(404, { error: "not_found" })).toEqual({ state: "unknown" });
+    expect(variantLookup(410, { error: "gone" })).toEqual({ state: "gone" });
+    expect(variantLookup(200, { name: "Castle" })).toEqual({ state: "error" });
+    expect(variantLookup(500, null)).toEqual({ state: "error" });
+  });
+});
+
 describe("the mock's routes", () => {
   test("a list by map, Download into the caller's own list, Delete by its author alone", async () => {
     const w = new World();
@@ -97,6 +107,8 @@ describe("the mock's routes", () => {
     const list = (path: string) => parseMapVariants(call("GET", path).body).map((v) => v.name);
     expect(list("/v1/map-variants")).toEqual(["Storm Teacup", "Bridge Trouble", "Bare Teacup"]);
     expect(list("/v1/map-variants?map=teacup")).toEqual(["Storm Teacup", "Bare Teacup"]);
+    expect(variantLookup(200, call("GET", `/v1/map-variants/by-map/${mockVariantMap("Storm Teacup")}`).body)).toMatchObject({ state: "variant", variant: { name: "Storm Teacup" } });
+    expect(call("GET", `/v1/map-variants/by-map/${MAP_ID}`).status).toBe(404);
     const id = parseMapVariants(call("GET", "/v1/map-variants?map=orchard").body)[0]!.id;
     expect(call("PUT", `/v1/map-variants/${id}/saved`).status).toBe(401);
     expect(call("PUT", `/v1/map-variants/${id}/saved`, await token(other)).status).toBe(200);

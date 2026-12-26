@@ -586,8 +586,11 @@ pub fn register_core_film(
     }
     if let Some(hle) = i.live.clone() {
         features
-            .add(&crate::live_hopper::MapPackRotation(hle))
+            .add(&crate::live_hopper::MapPackRotation(hle.clone()))
             .map_err(|e| anyhow::anyhow!("matchmaking map pack rotation: {e}"))?;
+        features
+            .add(&crate::map_variant::playlist::PlaylistMaps(hle))
+            .map_err(|e| anyhow::anyhow!("matchmaking map variants: {e}"))?;
     }
     // Its damage, shield and health scales on each damage instance.
     features

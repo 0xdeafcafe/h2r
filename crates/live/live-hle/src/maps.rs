@@ -273,6 +273,7 @@ pub struct MapGate {
     ready: Mutex<Option<Ready>>,
     builder: Mutex<Option<Builder>>,
     documents: Mutex<Option<Documents>>,
+    playlists: crate::playlist_variants::PlaylistVariants,
 }
 
 impl std::fmt::Debug for MapGate {
@@ -284,13 +285,36 @@ impl std::fmt::Debug for MapGate {
 }
 
 fn json<T: serde::de::DeserializeOwned>(f: &dyn Fetch, path: &str) -> Result<Option<T>, Refusal> {
-    match f.get(path, MAX_JSON).map_err(Refusal::Download)? {
+    parsed(path, f.get(path, MAX_JSON).map_err(Refusal::Download)?)
+}
+
+fn parsed<T: serde::de::DeserializeOwned>(path: &str, got: Got) -> Result<Option<T>, Refusal> {
+    match got {
         Got::Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|e| Refusal::Download(format!("{path}: {e}"))),
         Got::NotFound => Ok(None),
         Got::Gone(why) => Err(Refusal::TakenDown(why)),
     }
+}
+
+/// `GET /v1/hoppers/pins`: what a ranked session may play beyond its
+/// playlist's own maps.
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct Pins {
+    pub pins: Vec<HopperPin>,
+    /// The playlist entries' map variants.
+    #[serde(default)]
+    pub variants: Vec<HopperVariant>,
+}
+
+const PINS: &str = "/hoppers/pins";
+
+/// The server's pins, read as the signed-in account so that a private
+/// server answers a search; none from a server without the route.
+pub(crate) fn pins(f: &dyn Fetch) -> Result<Pins, Refusal> {
+    let got = f.get_counted(PINS, MAX_JSON).map_err(Refusal::Download)?;
+    Ok(parsed(PINS, got)?.unwrap_or_default())
 }
 
 impl MapGate {
@@ -310,6 +334,7 @@ impl MapGate {
             ready: Mutex::new(None),
             builder: Mutex::new(None),
             documents: Mutex::new(None),
+            playlists: Default::default(),
         }
     }
 
@@ -350,6 +375,11 @@ impl MapGate {
         self.has_map_pack
     }
 
+    /// The map variants of the playlists this console searches and joins.
+    pub fn playlists(&self) -> &crate::playlist_variants::PlaylistVariants {
+        &self.playlists
+    }
+
     /// The package here that has map `id`, if any (the mod repository's
     /// "Installed").
     pub fn package_of(&self, id: &MapId) -> Option<PathBuf> {
@@ -384,22 +414,13 @@ impl MapGate {
             .and_then(|m| self.retail_id(m))
             .is_some_and(|r| r == id);
         if ranked_flags(&ad.flags) && !retail {
-            #[derive(serde::Deserialize)]
-            struct Pins {
-                pins: Vec<HopperPin>,
-                /// The playlist entries' map variants.
-                #[serde(default)]
-                variants: Vec<HopperVariant>,
-            }
-            let pinned = match (json::<Pins>(f, "/hoppers/pins")?, ad.hopper_id) {
-                (Some(p), Some(h)) => {
-                    p.pins.iter().any(|p| p.hopper_id == h && p.allows(&id))
-                        || p.variants
-                            .iter()
-                            .any(|v| v.hopper_id == h && v.variant.map_id == id)
-                }
-                _ => false,
-            };
+            let p: Pins = json(f, PINS)?.unwrap_or_default();
+            let pinned = ad.hopper_id.is_some_and(|h| {
+                p.pins.iter().any(|p| p.hopper_id == h && p.allows(&id))
+                    || p.variants
+                        .iter()
+                        .any(|v| v.hopper_id == h && v.variant.map_id == id)
+            });
             if !pinned {
                 return Err(Refusal::Ranked(id));
             }
@@ -741,7 +762,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use content::manifest::Layer;
     use live_proto::maps::{BaseInfo, LayerInfo, MapDetail, MapSummary, Who};
@@ -756,9 +777,9 @@ mod tests {
 
     /// A fake server: paths to answers, and every path asked for.
     #[derive(Default)]
-    struct Server {
-        answers: HashMap<String, Got>,
-        asked: Mutex<Vec<String>>,
+    pub(crate) struct Server {
+        pub(crate) answers: HashMap<String, Got>,
+        pub(crate) asked: Mutex<Vec<String>>,
         counted: Mutex<Vec<String>>,
     }
     impl Fetch for Server {
@@ -774,7 +795,7 @@ mod tests {
 
     const BASE: Sha256 = Sha256([0x11; 32]);
 
-    fn dir(name: &str) -> PathBuf {
+    pub(crate) fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!(
             "h2-hle-maps-{name}-{}-{}",
             std::process::id(),
@@ -869,7 +890,7 @@ mod tests {
         }
     }
 
-    fn gate(maps: &Path, disc: bool) -> MapGate {
+    pub(crate) fn gate(maps: &Path, disc: bool) -> MapGate {
         let mut d = HashMap::new();
         if disc {
             d.insert("lockout".to_string(), BASE);
@@ -939,7 +960,7 @@ mod tests {
     const DOCUMENT: &[u8] = b"{\"recipes\":[{\"name\":\"ai_ground\"}],\"invented\":true}";
     const BUILT: &[u8] = b"MAP invented, with the ground built in";
 
-    fn variant(map: &str) -> MapVariant {
+    pub(crate) fn variant(map: &str) -> MapVariant {
         let id = Sha256::of(DOCUMENT);
         MapVariant {
             id: id.to_string(),
@@ -962,7 +983,7 @@ mod tests {
     }
 
     /// A server that has `v` and its document, and no map of its id.
-    fn server_of(v: &MapVariant) -> Server {
+    pub(crate) fn server_of(v: &MapVariant) -> Server {
         let mut s = Server::default();
         s.answers.insert(
             format!("/map-variants/by-map/{}", v.map_id),
@@ -976,7 +997,7 @@ mod tests {
     }
 
     /// Writes `v`'s package under `maps`, as the game's builder does.
-    fn builder(maps: &Path, v: &MapVariant, seen: Arc<Mutex<Vec<Vec<u8>>>>) -> Builder {
+    pub(crate) fn builder(maps: &Path, v: &MapVariant, seen: Arc<Mutex<Vec<Vec<u8>>>>) -> Builder {
         use content::manifest::{FORGE_FORMAT, ForgeLayer};
         let mut m = Manifest::retail(&v.base_map, BASE);
         m.package.format = FORGE_FORMAT;
@@ -1147,7 +1168,7 @@ mod tests {
         assert_eq!(g.check(&s, &ranked), Err(Refusal::Ranked(v.map_id)), "no answer");
         let mut entry = |hopper: u32, map_id: MapId| {
             let pins = serde_json::json!({"pins": [], "variants": [{
-                "hopper_id": hopper, "entry": 0, "map": 50, "map_id": map_id, "id": v.id,
+                "hopper_id": hopper, "entry": 0, "map": 50, "record": BASE, "map_id": map_id, "id": v.id,
                 "name": "Basin", "base_map": "lockout", "available": true,
             }], "position": 1});
             s.answers.insert("/hoppers/pins".into(), Got::Ok(serde_json::to_vec(&pins).unwrap()));

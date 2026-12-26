@@ -107,7 +107,8 @@ pub const MAX_PANEL_LINES: usize = 3;
 /// the panel lines' slots.
 const GATE_SLOT: u32 = PANEL_SLOTS + MAX_PANEL_LINES as u32 + 1;
 /// The status line's text while the lobby's map variant builds or is
-/// refused ([`variant_text_id`]).
+/// refused ([`variant_text_id`]), or a player could not join on it
+/// ([`member_text_id`]).
 const VARIANT_SLOT: u32 = GATE_SLOT + 1;
 const THEATER_HELP_SLOT: u32 = VARIANT_SLOT + 1;
 /// The lobby's game line, "<game> on <map>" ([`title_id`]).
@@ -794,6 +795,15 @@ pub fn variant_text_id(m: &mut dyn GuestMemory) -> Option<u32> {
     Some(id)
 }
 
+/// The status line's text after a player could not join on the lobby's map
+/// variant ([`crate::map_variant::members`]), in the variant's slot: it
+/// holds nothing then.
+pub fn member_text_id(m: &mut dyn GuestMemory) -> Option<u32> {
+    let id = TEXTS.set(VARIANT_SLOT, &crate::map_variant::members::line()?);
+    TEXTS.write(m).ok()?;
+    Some(id)
+}
+
 /// The status line's text while the start gate holds Start Game: the
 /// first problem, with ` (and n more)` ([`gate_text`]), written to its
 /// slot. `None` while the gate does not hold.
@@ -941,8 +951,12 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         let record = crate::pause_change_map::lobby_variant(&*mem);
         crate::map_select::variant_mode(lobby_start::mode(), record.as_ref()) == Mode::Firefight
     };
+    let mut listed = map_variant_list_for(&me.data, lobby_map, game.as_ref());
+    if let (Ok(listed), Some(vfs)) = (&mut listed, &me.vfs) {
+        crate::map_variant::goals::describe(listed, &me.data, lobby_map, vfs);
+    }
     let pick = map_variant_pick_for(
-        map_variant_list_for(&me.data, lobby_map, game.as_ref()),
+        listed,
         current.as_deref(),
         choose_in_lobby(me.data.clone(), lobby_map),
         firefight,

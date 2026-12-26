@@ -467,6 +467,7 @@ struct Command {
 pub(crate) struct Service {
     pub machine: bool,
     pub has_map_pack: bool,
+    maps: Option<Arc<crate::maps::MapGate>>,
     addon_hoppers: Arc<AtomicU32>,
     sender: SyncSender<Command>,
     metrics: Arc<Metrics>,
@@ -571,6 +572,7 @@ impl Service {
         Ok(Self {
             machine,
             has_map_pack,
+            maps: options.maps,
             addon_hoppers,
             sender,
             metrics,
@@ -644,6 +646,10 @@ impl Service {
         if self.next_ping.due(Instant::now()) {
             let _ = self.submit(&Session::new(0), Work::Wake);
         }
+    }
+    /// The map gate this console joins through.
+    pub fn maps(&self) -> Option<&crate::maps::MapGate> {
+        self.maps.as_deref()
     }
     pub fn addon_hopper(&self, hopper: u32) -> bool {
         hopper < live_proto::hopper::HOPPERS as u32
@@ -1421,6 +1427,9 @@ impl Worker {
     ) -> Result<Reply, Error> {
         use crate::matchmaking::{Outcome, QueueAction, Step, queue_action};
 
+        if let Some(step) = self.playlist_step(ticket.hopper) {
+            return Ok(Reply::Matchmaking(Box::new(step)));
+        }
         let put = |body: &str| {
             self.response(
                 self.request("PUT", "/matchmaking/queue", user, lxm::SESSIONS_WRITE)
@@ -1492,6 +1501,45 @@ impl Worker {
             } => self.matchmaking_join(user, ticket.hopper, &session_id, frames_from_host, waiting)?,
         };
         Ok(Reply::Matchmaking(Box::new(step)))
+    }
+    /// What a search of `hopper` does before it queues: waits while the map
+    /// variants of its entries are fetched and built, on a thread of their
+    /// own, and stops with the reason when this console cannot have one.
+    fn playlist_step(&self, hopper: u32) -> Option<crate::matchmaking::Step> {
+        use crate::matchmaking::{Outcome, Step};
+
+        let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
+            return None;
+        };
+        let fetch = crate::maps::HttpFetch { agent: &self.agent, api: &c.api, reader: self.reader() };
+        match gate.playlists().check(gate, &fetch, hopper) {
+            Ok(true) => None,
+            Ok(false) => {
+                crate::playlist_variants::start(gate, &c.api, hopper);
+                Some(Step::PreparingMaps)
+            }
+            Err(why) if crate::playlist_variants::passing(&why) => {
+                eprintln!("live: playlist {}: {why}", hopper + 1);
+                Some(Step::RefreshQueue)
+            }
+            Err(why) => Some(Step::Complete(Outcome::MapUnavailable(why.to_string()))),
+        }
+    }
+    /// Fetches and builds the map variants of `hopper`'s entries; whether
+    /// they are all here now.
+    fn playlist_ready(&self, hopper: u32) -> bool {
+        let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
+            return true;
+        };
+        let agent = crate::maps::download_agent();
+        let fetch = crate::maps::HttpFetch { agent: &agent, api: &c.api, reader: self.reader() };
+        match gate.playlists().ensure(gate, &fetch, hopper) {
+            Ok(()) => true,
+            Err(why) => {
+                eprintln!("live: playlist {}: {why}", hopper + 1);
+                false
+            }
+        }
     }
     fn matchmaking_join(
         &self,
@@ -1691,6 +1739,15 @@ impl Worker {
                 attributes,
                 optimatch,
             } => {
+                // A party searches here, not in the queue. One that cannot
+                // have a map of the playlist joins no one: it hosts, and its
+                // host draws from the entries that are left.
+                if limit != 0
+                    && let Some(hopper) = optimatch.as_ref().and_then(|q| u32::try_from(q.hopper).ok())
+                    && !self.playlist_ready(hopper)
+                {
+                    return Ok(Vec::new());
+                }
                 let attributes = serde_json::to_string(&attributes).map_err(|_| Error::Protocol)?;
                 let search = |optimatch: Option<&str>| {
                     let mut filter = url::form_urlencoded::Serializer::new(String::new());
@@ -1789,7 +1846,9 @@ impl Worker {
     }
     /// Whether a session's map can be had (docs/formats/content/maps.md §5): checked for a
     /// search result, made ready (downloaded) for a join. A refusal is
-    /// printed with its reason and the session is dropped.
+    /// printed with its reason and the session is dropped; a refused join of
+    /// a custom game on a map variant is told to its host
+    /// (`crate::rtc::refusals`).
     fn map_ready(&self, s: &live_proto::session::Session, join: bool) -> bool {
         if s.advertisement.hopper_id.is_some()
             && self.maps.as_ref().is_none_or(|gate| !gate.has_map_pack())
@@ -1808,9 +1867,6 @@ impl Worker {
         let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
             return true;
         };
-        if s.advertisement.map_id.is_none() {
-            return true;
-        }
         // A join may download a layer of tens of MB: not under the worker's
         // whole-request timeout ([`crate::maps::download_agent`]).
         let downloads = join.then(crate::maps::download_agent);
@@ -1820,6 +1876,18 @@ impl Worker {
             // A join that installs the map counts as its download.
             reader: join.then(|| self.reader()).flatten(),
         };
+        // The host of a playlist's session draws the entry after the players
+        // are in: its map variants are made ready now, whichever is drawn.
+        if join
+            && let Some(hopper) = s.advertisement.hopper_id
+            && let Err(why) = gate.playlists().ensure(gate, &fetch, hopper)
+        {
+            eprintln!("live: not joining {}'s game: {why}", s.host_gamertag);
+            return false;
+        }
+        if s.advertisement.map_id.is_none() {
+            return true;
+        }
         let result = if join {
             gate.prepare(&fetch, &s.advertisement).map(|dir| {
                 if let Some(dir) = dir {
@@ -1837,6 +1905,9 @@ impl Worker {
             Ok(()) => true,
             Err(why) => {
                 eprintln!("live: not joining {}'s game: {why}", s.host_gamertag);
+                if join {
+                    crate::rtc::refusals::say(s, &why);
+                }
                 false
             }
         }

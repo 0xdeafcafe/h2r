@@ -160,6 +160,12 @@ pub struct EntryVariant {
     pub available: bool,
 }
 
+/// The hash of the game variant in the record slot `slot`: the whole tail of
+/// the slot, which every reader of the file has byte for byte.
+pub fn record_hash(slot: &[u8]) -> Sha256 {
+    Sha256::of(slot.get(super::VARIANT_AT..super::RECORD).unwrap_or_default())
+}
+
 /// One playable entry variant as `GET /v1/hoppers/pins` serves it, beside
 /// the pins: what lets a ranked session of `hopper_id` take `map_id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +175,10 @@ pub struct HopperVariant {
     pub entry: u32,
     /// The entry's level id.
     pub map: u32,
+    /// The hash of the entry's game variant ([`record_hash`]). With `map`
+    /// it tells the entry in the block the game holds, whatever has moved
+    /// or left it; an entry of another file does not match.
+    pub record: Sha256,
     #[serde(flatten)]
     pub variant: EntryVariant,
 }
@@ -220,11 +230,26 @@ mod tests {
     }
 
     #[test]
+    fn a_record_hash_is_its_game_variants_alone() {
+        let mut slot = vec![7; crate::hopper::RECORD];
+        let hash = record_hash(&slot);
+        // The map, the weight and the rest of the head are not in it.
+        slot[4] = 9;
+        assert_eq!(record_hash(&slot), hash);
+        slot[crate::hopper::VARIANT_AT] = 9;
+        assert_ne!(record_hash(&slot), hash);
+        slot[crate::hopper::VARIANT_AT] = 7;
+        *slot.last_mut().unwrap() = 9;
+        assert_ne!(record_hash(&slot), hash);
+    }
+
+    #[test]
     fn a_served_variant_is_one_flat_object() {
         let v = HopperVariant {
             hopper_id: 2,
             entry: 1,
             map: 50,
+            record: Sha256([3; 32]),
             variant: EntryVariant {
                 map_id: MapId([1; 32]),
                 id: "22".repeat(32),
@@ -236,6 +261,7 @@ mod tests {
         let json = serde_json::to_value(&v).unwrap();
         assert_eq!(json["map_id"], "01".repeat(32));
         assert_eq!(json["map"], 50);
+        assert_eq!(json["record"], "03".repeat(32));
         assert_eq!(serde_json::from_value::<HopperVariant>(json).unwrap(), v);
     }
 }

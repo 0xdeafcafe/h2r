@@ -4,7 +4,9 @@
 //! refusal, `crate::lobby_mode::start_refusal`: a Forge lobby with a member
 //! on another console, a Firefight lobby on a map without the kit), and
 //! the lobby modes' reason line (`crate::lobby_tabs::notice_now`): why a
-//! mode picked in the GAME MODE picker did not switch, for four seconds.
+//! mode picked in the GAME MODE picker did not switch, for four seconds;
+//! and, outside a countdown, who could not join on the lobby's map variant
+//! (`crate::lobby_mode::member_text_id`).
 
 use bots::{lobby, phantom};
 use guest_layout::GuestMemory;
@@ -51,10 +53,12 @@ pub fn custom_game_text(m: &mut dyn GuestMemory, return_pc: u32, id: u32) -> Opt
     if let Some(id) = crate::lobby_mode::variant_text_id(m) {
         return Some(id);
     }
-    let m: &dyn GuestMemory = m;
     if !CUSTOM_COUNTDOWN_IDS.contains(&id) {
-        return None;
+        // Someone could not join on the lobby's map variant: who, and why.
+        // A countdown stays in view.
+        return crate::lobby_mode::member_text_id(m);
     }
+    let m: &dyn GuestMemory = m;
     let s = session::owned_session(m)?;
     // The custom lobby's countdown token reads the squad session.
     if m.u32(lobby::SESSION).ok()? != s {

@@ -11,7 +11,7 @@ use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use live_proto::hopper::{BLOCK, is_base_map, retain_block_maps};
 
 /// Return from the picker's block read, before it sums the entry weights.
-const PICKER_READ_RETURN: u32 = 0x0019_2ed1;
+pub(crate) const PICKER_READ_RETURN: u32 = 0x0019_2ed1;
 
 pub struct MapPackRotation(pub Arc<live_hle::Hle>);
 
@@ -40,7 +40,7 @@ pub fn failures() -> Vec<Failure> {
     FAILURES.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect()
 }
 
-fn failed(hopper: u32, caller: u32, message: String) {
+pub(crate) fn failed(hopper: u32, caller: u32, message: String) {
     logging::info!(target: "live", "playlist {hopper} ({caller:#x}): {message}");
     let slot = hopper.min(live_proto::hopper::HOPPERS as u32);
     FAILURES.lock().unwrap_or_else(|e| e.into_inner())

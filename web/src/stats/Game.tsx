@@ -3,6 +3,7 @@ import { joinHref } from "../lib/join";
 import { useGameJoin } from "../state/sessions";
 import { gameMapTitle, packageLookup } from "../state/maps";
 import { mapGameLabel, mapTitle } from "../state/gameart";
+import { mapVariantHref } from "../lib/mapVariants";
 import { identity } from "../state/identity";
 import { reportMap } from "../admin/content";
 import { For, Show, createMemo, createSignal, createEffect, createResource, on, onCleanup, onMount } from "solid-js";
@@ -216,11 +217,14 @@ function Overview(props: { game: GameState }) {
   );
 }
 
-/** For a game on a custom map: who made it, on which base map, and a way
- *  for a signed-in player to report it to the admins. */
+/** For a game on a custom map: who made it and on which base map, with a
+ *  link to a Forge map variant's page, and a way for a signed-in player to
+ *  report a package to the admins. */
 function CustomMapLine(props: { game: GameState }) {
   const lookup = () => packageLookup(props.game.map_id);
   const pkg = () => { const l = lookup(); return l?.state === "ok" ? l.map : null; };
+  const forge = () => { const l = lookup(); return l?.state === "variant" ? l.variant : null; };
+  const plain = () => lookup()?.state === "gone" ? "Custom map, unavailable" : mapGameLabel(props.game.map) ? `${mapGameLabel(props.game.map)} map` : `Custom map on ${mapTitle(props.game.map)}`;
   const [said, setSaid] = createSignal("");
   async function report(mapId: string) {
     const me = identity.me(), wk = live.wellKnown();
@@ -238,7 +242,11 @@ function CustomMapLine(props: { game: GameState }) {
     <Show when={props.game.map_id}>
       {(id) => (
         <li class="s-custom-map">
-          <Show when={pkg()} fallback={lookup()?.state === "gone" ? "Custom map, unavailable" : mapGameLabel(props.game.map) ? `${mapGameLabel(props.game.map)} map` : `Custom map on ${mapTitle(props.game.map)}`}>
+          <Show when={pkg()} fallback={
+            <Show when={forge()} fallback={plain()}>
+              {(v) => <><A href={mapVariantHref(v().id)}>Map variant</A> by {v().author.gamertag} on {mapTitle(v().base_map)}</>}
+            </Show>
+          }>
             {(m) => <>Custom map by {m().author.gamertag} on {mapTitle(m().base.map)}</>}
           </Show>
           <Show when={identity.me() && pkg() && !said()}>

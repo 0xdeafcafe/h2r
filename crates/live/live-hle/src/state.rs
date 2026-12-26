@@ -1180,6 +1180,9 @@ impl State {
     pub fn has_map_pack(&self) -> bool {
         self.service.as_ref().is_some_and(|service| service.has_map_pack)
     }
+    pub fn playlist_variants(&self, hopper: u32) -> Option<Vec<crate::playlist_variants::Entry>> {
+        self.service.as_ref()?.maps()?.playlists().entries(hopper)
+    }
     pub fn allow_hopper_addons(&self, hopper: u32) -> bool {
         self.has_map_pack() && self.sessions.allow_hopper_addons(hopper)
     }

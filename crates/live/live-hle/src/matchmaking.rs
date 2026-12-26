@@ -24,6 +24,7 @@ use timeline::host_clock::Instant;
 use url::Url;
 
 pub(crate) const BASE_MAPS_LOCAL: &str = "Base maps only. Install the Map Pack.";
+const PREPARING_MAPS: &str = "Preparing this playlist's maps\u{2026}";
 pub(crate) const BASE_MAPS_PARTY: &str = "Base maps only. A player needs the Map Pack.";
 
 pub(crate) fn config() -> Option<Connectivity> {
@@ -47,6 +48,8 @@ pub(crate) fn config() -> Option<Connectivity> {
 pub(crate) enum Outcome {
     Host(Assignment),
     Incompatible(IncompatibleVersion),
+    /// This console cannot have a map the playlist may draw: the reason.
+    MapUnavailable(String),
     Join {
         rows: Vec<session::Session>,
         frames_from_host: bool,
@@ -58,6 +61,8 @@ pub(crate) enum Outcome {
 #[derive(Clone)]
 pub(crate) enum Step {
     RefreshQueue,
+    /// The playlist's map variants are being fetched and built.
+    PreparingMaps,
     Retry(Vec<Sample>),
     WaitingForHost(Assignment),
     RequeueDedicated,
@@ -419,6 +424,12 @@ impl Search {
                 Reply::Matchmaking(step) => match *step {
                     Step::RefreshQueue => {
                         self.after = Instant::now() + Duration::from_secs(1);
+                    }
+                    Step::PreparingMaps => {
+                        // Not in the queue yet: the search's time starts once
+                        // it is.
+                        self.deadline = dedicated_deadline(self.deadline, Instant::now());
+                        self.retry(Vec::new(), Some(PREPARING_MAPS.into()));
                     }
                     Step::Retry(samples) => {
                         self.waiting = None;

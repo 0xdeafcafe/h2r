@@ -309,3 +309,35 @@ fn a_host_reads_its_inbox_only_when_live_says_a_signal_waits() {
     assert!(!host_links.listening());
     drop(server);
 }
+
+/// A player who cannot have the session's map says so to its host, which
+/// learns whose refusal it is and opens no link.
+#[test]
+fn a_refused_players_reason_reaches_the_host() {
+    let server = Server::new();
+    let host = server.account("RtcLobby");
+    let joiner = server.account("RtcRefused");
+    let session = server.session(&host);
+    let (host_links, _rx) = console();
+    host_links.set_signer(Some(server.signer(&host)));
+    host_links.set_hosted(Some(session.clone()));
+    // This test's own maps: the refusals heard are the process's.
+    let map = live_proto::maps::MapId([0x5e; 32]);
+    let other = live_proto::maps::MapId([0x5f; 32]);
+    assert_eq!(member_refusal(&map), None);
+
+    refusals::send(&server.signer(&joiner), &session, map, "variant_base_missing").unwrap();
+    until("the refusal", || {
+        host_links.step();
+        member_refusal(&map).is_some()
+    });
+    let refused = member_refusal(&map).unwrap();
+    assert_eq!((refused.xuid, refused.gamertag.as_str()), (joiner.xuid, "RtcRefused"));
+    assert_eq!(refused.code, "variant_base_missing");
+    assert_eq!(member_refusal(&other), None, "the host's map has changed");
+    assert!(host_links.open_bases().is_empty());
+
+    // Words are not a refusal's name.
+    assert!(refusals::send(&server.signer(&joiner), &session, map, "Words for the host.").is_err());
+    drop(server);
+}
