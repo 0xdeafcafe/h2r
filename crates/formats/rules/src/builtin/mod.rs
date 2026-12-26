@@ -10,6 +10,8 @@
 use crate::types::Type;
 
 mod registry;
+mod scenarios;
+pub use scenarios::{BuiltinScenario, owner, scenarios};
 pub use registry::{EXAMPLE_KEYS, LISTED_FILES, PresetRef, Registry, Role, Script, Source, package_sources};
 
 /// Slayer (engine index 2): kill, suicide and betrayal scoring.

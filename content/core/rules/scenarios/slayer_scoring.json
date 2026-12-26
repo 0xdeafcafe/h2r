@@ -6,6 +6,7 @@
     {"slot": 1, "team": 0},
     {"slot": 2, "team": 1}
   ],
+  "expect": {"scores": {"0": 0, "1": 0, "2": 0}, "calls": {"score": 4}},
   "ticks": [
     {"events": [{"spawn": 0}, {"spawn": 1}, {"spawn": 2}]},
     {"events": [{"kill": {"victim": 2, "killer": 0}}]},

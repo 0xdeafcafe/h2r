@@ -13,5 +13,6 @@
       "team": 1
     }
   ],
+  "expect": {"scores": {"0": 12}, "ended": true},
   "ticks": [{"events":[{"spawn":0},{"spawn":1}]},{},{},{},{},{},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]},{},{},{},{},{"events":[{"kill":{"victim":1,"killer":0}}]},{},{},{},{},{"events":[{"spawn":1}]}]
 }

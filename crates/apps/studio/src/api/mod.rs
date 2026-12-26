@@ -80,6 +80,7 @@ mod forge_variants;
 mod live_account;
 mod game_setup;
 mod game_script;
+mod game_type_script;
 mod geometry;
 mod history;
 mod hud;
