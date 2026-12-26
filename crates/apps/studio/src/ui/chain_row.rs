@@ -1,7 +1,7 @@
 //! The level picker the toolbar's Open tool opens, and the peek card over a
 //! place the editor has been (docs/apps/studio/frame.md, "The chain").
 
-use dear_imgui_rs::{Ui, WindowFlags};
+use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 
 use crate::app::App;
 use crate::app::frame;

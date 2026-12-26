@@ -2436,6 +2436,9 @@ fn every_method_in_methods_has_a_test() {
                         // (play/rebuild/tests.rs builds with an invented one).
                         | m::GAME_REBUILD
                         | m::GAME_REBUILD_CANCEL
+                        // No renderer's process and no game to compare
+                        // (play/level_view/compare_tests.rs invents both).
+                        | m::VIEW_COMPARE_RENDERERS
                         // No game session of Studio's own to stop.
                         | m::STUDIO_RESTART
                         // The chain starts at Here: nothing behind it or

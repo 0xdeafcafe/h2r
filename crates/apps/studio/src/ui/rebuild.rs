@@ -15,7 +15,7 @@ use super::controls;
 use super::map_list::MapListUi;
 use crate::app::App;
 use crate::app::map_pack::Picture;
-use crate::app::rebuild::Phase;
+use crate::app::rebuild::{Part, Phase};
 use crate::theme;
 use crate::viewport::Gpu;
 
@@ -67,7 +67,7 @@ pub(super) fn press(app: &mut App, st: &mut RebuildUi, id: &str) {
         st.open = true;
         return;
     }
-    let done = if app.rebuild.busy() { app.rebuild.cancel() } else { app.start_rebuild(None, false, true) };
+    let done = if app.rebuild.busy() { app.rebuild.cancel() } else { app.start_rebuild(Part::Game, None, false, true) };
     if let Err(why) = done {
         app.error(format!("Rebuild: {why}"));
     }
@@ -79,7 +79,10 @@ fn labels(app: &App) -> [Option<&'static str>; 2] {
         Phase::Idle => None,
         Phase::Building => Some("Stop build"),
         Phase::Cancelling => Some("Stopping build"),
-        Phase::Built | Phase::Restarting | Phase::GoingBack => Some("Starting game"),
+        Phase::Built | Phase::Restarting | Phase::GoingBack => Some(match app.rebuild.part() {
+            Part::Game => "Starting game",
+            Part::Renderer => "Starting renderer",
+        }),
     };
     let both = app.rebuild.last().is_some_and(|o| o.before.is_some() && o.after.is_some());
     [first, (both && !app.rebuild.busy()).then_some("Compare")]

@@ -1929,8 +1929,6 @@ impl Studio {
             .build(|| {
                 let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
-                // The strip's menus act as one: see `controls::Bar`.
-                let strip_menus = controls::Bar::begin();
                 let map_visible = map_is_visible(app);
                 let has_run = app.session.map_name().is_some();
                 self.play.preview_header(ui, app);
@@ -2012,7 +2010,6 @@ impl Studio {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
-                drop(strip_menus);
                 // The strip ends 4 pt under its row; the picture starts flush.
                 let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };

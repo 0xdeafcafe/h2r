@@ -933,7 +933,7 @@ impl Timeline<'_> {
 
     /// The wheel and a pinch zoom on the pointer or go along.
     fn look(&self, ui: &Ui, corner: [f32; 2], room: [f32; 2], across: &Across, span: &mut Span) {
-        if !ui.is_mouse_hovering_rect(corner, [corner[0] + room[0], corner[1] + room[1]]) || !ui.is_window_hovered_with_flags(dear_imgui_rs::HoveredFlags::CHILD_WINDOWS) {
+        if !ui.is_mouse_hovering_rect(corner, [corner[0] + room[0], corner[1] + room[1]]) || !ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS) {
             return;
         }
         let (wheel, aside) = (ui.io().mouse_wheel(), ui.io().mouse_wheel_h());

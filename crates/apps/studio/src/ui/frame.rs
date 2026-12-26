@@ -923,7 +923,7 @@ impl Studio {
             Bench::Link(l) if tag_head(l) && body.size[1] > 3.0 * super::tags::grid::STATUS_H => {
                 let h = super::tags::grid::STATUS_H;
                 let (body, bar) = body.cut_top(body.size[1] - h);
-                self.status_bar(ui, app, l, bar);
+                self.tag_status(ui, app, l, bar);
                 body
             }
             _ => body,
@@ -932,7 +932,7 @@ impl Studio {
     }
 
     /// The tag page's status bar in `r`: `CHROME`, a line on its top.
-    fn status_bar(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
+    fn tag_status(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         // 24 high: under ImGui's least window size (32) without this.
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
