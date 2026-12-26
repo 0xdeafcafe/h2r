@@ -2,7 +2,7 @@
 
 Status: In progress. Every control in ick comes from one kit. This page is how
 each part looks, its size, and what it does under the pointer, the keyboard
-and a drag. `tokens.rs` and `theme.rs` do not have these sizes and colours yet.
+and a drag. Sizes and colours are named in `tokens.rs`: a screen uses the names.
 The kit's own page is Tools > Component kit.
 Code: `crates/apps/studio/src/ui/kit/`, colours in `crates/apps/studio/src/theme.rs`.
 Switch: none.
@@ -83,7 +83,8 @@ Text is Selawik. Its "…" has one dot, so U+2026 comes from Inter.
 | Playing, nothing open | `c45000` `68217a` | The status bar only |
 | Rails | `3f7fb5` `5c9a50` `b98a3a` `8a6fc0` | Which section or list a field is in; two that touch never match |
 
-A switch that is on has a dark face and a `55aaff` edge, not a blue face.
+A switch that is on (`Tool::switch`) has a dark face and a `55aaff` edge, not a
+blue face, which is the tool in hand (`Tool::on`).
 Colour never says a thing alone: there is an icon, a word or a mark with it.
 
 A gradient is allowed on the title, menu, toolbar, pane titles, section bars,
