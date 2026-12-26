@@ -506,6 +506,7 @@ const DISC_STEPS: &[(&str, &str, &[&str], &[(&str, &str)])] = &[
         &[],
     ),
     ("runtime on flat RAM", "runtime", &["test", "--locked", "-p", "runtime"], &[("H2_EMIT_FLAT_RAM", "1"), ("H2_FLAT_RAM", "1")]),
+    // An unmapped access carries on by default (runtime ffi/unmapped.rs); the fault tests expect the stop.
     (
         "emit on flat RAM",
         "emit",
@@ -513,7 +514,7 @@ const DISC_STEPS: &[(&str, &str, &[&str], &[(&str, &str)])] = &[
             "test", "--locked", "-p", "emit", "--test", "fast_copy", "--test", "perf", "--test", "differential", "--test",
             "second_executor",
         ],
-        &[("H2_EMIT_FLAT_RAM", "1")],
+        &[("H2_EMIT_FLAT_RAM", "1"), ("H2_GAPS", "panic")],
     ),
 ];
 
