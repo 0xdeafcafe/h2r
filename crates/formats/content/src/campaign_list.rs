@@ -578,7 +578,7 @@ pub struct BuiltLevel {
 
 /// The settings a campaign gives one of its levels ([`LevelInfo`]), as the
 /// game applies them. Empty, the level plays as it would on its own.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
     /// The difficulty it starts on: an index of [`DIFFICULTIES`], which is
     /// the engine's own number.

@@ -21,6 +21,9 @@ const LAYOUT: ListLayout = ListLayout {
     ..skulls_menu::LIST_LAYOUT
 };
 
+/// The rows of text the description's box holds.
+const ABOUT_ROWS: usize = 5;
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Mission {
     pub game: String,
@@ -28,9 +31,51 @@ pub struct Mission {
     pub difficulty: i16,
     pub picture: Option<u32>,
     pub profiles: Vec<String>,
+    /// What the campaign sets for it.
+    #[serde(default)]
+    pub setup: cl::Setup,
 }
 
 impl Mission {
+    /// The difficulty it is played on: the campaign's, else the one chosen.
+    pub(crate) fn played_on(&self) -> i16 {
+        self.setup.difficulty.and_then(|d| i16::try_from(d).ok()).unwrap_or(self.difficulty)
+    }
+
+    /// Why it does not start with the players signed in: the campaign gives
+    /// it fewer seats.
+    pub(crate) fn refusal(&self) -> Option<String> {
+        let seats = usize::from(self.setup.coop?);
+        let players = self.profiles.len();
+        (players > seats).then(|| {
+            let seats = match seats {
+                1 => "1 player".to_owned(),
+                n => format!("{n} players"),
+            };
+            format!("The campaign makes this mission for {seats}; {players} are signed in.")
+        })
+    }
+
+    /// What the campaign sets, for the review: nothing for most missions.
+    pub(crate) fn set_by_campaign(&self) -> Option<String> {
+        let s = &self.setup;
+        let items: Vec<String> = [
+            s.difficulty.map(|_| "the difficulty".to_owned()),
+            match s.skulls.len() {
+                0 => None,
+                1 => Some("1 skull".into()),
+                n => Some(format!("{n} skulls")),
+            },
+            s.coop.map(|n| if n == 1 { "1 player".into() } else { format!("up to {n} players") }),
+            s.start.map(|_| "the start".to_owned()),
+            s.end.as_ref().map(|_| "the end".to_owned()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!items.is_empty()).then(|| format!("The campaign sets {}.", items.join(", ")))
+    }
+
     /// Read the same names and picture as Select Level, including campaigns
     /// installed in the globals tag. Map IDs are unique across campaigns.
     pub(crate) fn selected(
@@ -105,12 +150,14 @@ impl Mission {
                     .map_or_else(|| "Selected level".into(), |id| format!("Level {id}"))
             });
         let profiles = crate::skulls::profiles_or_default(&crate::layout_glue::ReadGm(m)).0;
+        let setup = map.and_then(crate::campaign_menu::setup_of).unwrap_or_default();
         Self {
             game,
             level,
             difficulty,
             picture,
             profiles,
+            setup,
         }
     }
 
@@ -121,6 +168,7 @@ impl Mission {
             difficulty: 2,
             picture: None,
             profiles: vec!["Chief".into()],
+            setup: cl::Setup::default(),
         }
     }
 }
@@ -169,6 +217,27 @@ impl Start {
         campaign_class(start, flow)
     }
 
+    /// The row's description: why the mission does not start, or what the
+    /// campaign sets for it and the skulls it starts with. The skulls are
+    /// counted where naming them does not leave room for the rest.
+    fn about(&self) -> String {
+        let skulls = self.0.enabled_skulls();
+        let mission = self.0.mission();
+        if let Some(why) = mission.as_ref().and_then(Mission::refusal) {
+            return why;
+        }
+        let Some(set) = mission.as_ref().and_then(Mission::set_by_campaign) else {
+            return skulls;
+        };
+        let whole = format!("{set} {skulls}");
+        let lines = crate::ui_kit::spec::wrap(&whole, text_fit::SUMMARY, &text_fit::width).len();
+        if lines <= ABOUT_ROWS && whole.encode_utf16().count() < 256 {
+            whole
+        } else {
+            format!("{set} {}", skulls.split(':').next().unwrap_or(&skulls))
+        }
+    }
+
     fn fields(&self) -> Vec<String> {
         let mission = self.0.mission();
         let mut fields = vec![
@@ -183,7 +252,7 @@ impl Start {
             "Difficulty".into(),
             mission
                 .as_ref()
-                .map(|m| difficulty_name(m.difficulty))
+                .map(|m| difficulty_name(m.played_on()))
                 .unwrap_or_default()
                 .into(),
         ];
@@ -245,10 +314,9 @@ impl Rows for Start {
         }
     }
     fn press(&self, row: i16) -> Chosen {
-        if row == 0 && self.0.mission().is_some() {
-            Chosen::Act
-        } else {
-            Chosen::Nothing
+        match self.0.mission().filter(|_| row == 0) {
+            Some(m) => m.refusal().map_or(Chosen::Act, Chosen::Stepped),
+            None => Chosen::Nothing,
         }
     }
     fn description(&self, row: i16) -> Option<u32> {
@@ -256,7 +324,7 @@ impl Rows for Start {
     }
     fn text(&self, id: u32) -> Option<String> {
         (id == skulls_menu::START_DESCRIPTION_ID)
-            .then(|| self.0.enabled_skulls())
+            .then(|| self.about())
             .or_else(|| crate::skulls_menu::page_text(id))
     }
     fn focused_panel(&self, row: i16) -> Option<Vec<String>> {
@@ -290,7 +358,7 @@ impl Start {
         s.ids = vec![self.title(), skulls_menu::PLAY_FOOTER_ID];
         s.rows.push(
             RowSpec::action(skulls_menu::PLAY)
-                .describe(&self.0.enabled_skulls())
+                .describe(&self.about())
                 .ids(&[skulls_menu::PLAY_ID, skulls_menu::START_DESCRIPTION_ID]),
         );
         s.rows[0].prompts = Some(s.prompts.clone());
@@ -442,6 +510,51 @@ mod tests {
             start.presented().description_text().unwrap(),
             "3 skulls enabled: Blind, Mythic, Invincible"
         );
+    }
+
+    #[test]
+    fn the_review_says_what_the_campaign_sets_and_fits() {
+        let setup = setup();
+        let mut mission = Mission::sample();
+        mission.setup = cl::Setup {
+            difficulty: Some(3),
+            skulls: vec![1, 16],
+            coop: Some(2),
+            start: Some(1),
+            end: Some("exit".into()),
+        };
+        setup.open_for("Chief".into(), h1_options::CAMPAIGN, Some(mission));
+        let start = Start(Arc::clone(&setup));
+        assert_eq!(start.fields()[3], "Legendary");
+        let about = start.about();
+        assert!(
+            about.starts_with("The campaign sets the difficulty, 2 skulls, up to 2 players, the start, the end. 2 skulls enabled"),
+            "{about}"
+        );
+        assert_eq!(start.press(0), Chosen::Act);
+        // Every skull there is: counted, not named.
+        for i in 0..skulls::TOTAL {
+            skulls::record_pickup(&setup.store(), &["Chief".into()], i);
+        }
+        let about = start.about();
+        assert!(about.ends_with(". 21 skulls enabled"), "{about}");
+        let lines = crate::ui_kit::spec::wrap(&about, text_fit::SUMMARY, &text_fit::width);
+        assert!(lines.len() <= ABOUT_ROWS, "{lines:?}");
+    }
+
+    #[test]
+    fn a_mission_with_fewer_seats_than_players_says_so_and_does_not_start() {
+        let setup = setup();
+        let mut mission = Mission::sample();
+        mission.setup.coop = Some(1);
+        setup.open_for("Chief".into(), h1_options::CAMPAIGN, Some(mission.clone()));
+        let start = Start(Arc::clone(&setup));
+        assert_eq!(start.press(0), Chosen::Act);
+        mission.profiles.push("Arbiter".into());
+        setup.open_for("Chief".into(), h1_options::CAMPAIGN, Some(mission));
+        let Chosen::Stepped(why) = start.press(0) else { panic!("it starts") };
+        assert!(why.contains("1 player") && why.contains("2 are signed in"), "{why}");
+        assert_eq!(start.text(skulls_menu::START_DESCRIPTION_ID).unwrap(), why);
     }
 
     #[test]

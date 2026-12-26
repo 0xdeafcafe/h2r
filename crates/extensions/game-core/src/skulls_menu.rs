@@ -705,15 +705,18 @@ impl SkullsScreen {
     }
 
     /// Campaign start applies the union across signed-in profiles, including
-    /// custom skulls. Keep the same gold-first order as the editable list.
+    /// custom skulls, and those the campaign sets for the mission. Keep the same gold-first order as the editable list.
     pub(crate) fn enabled_skulls(&self) -> String {
-        let profiles = self.mission().map(|m| m.profiles).unwrap_or_default();
+        let (profiles, set) =
+            self.mission().map(|m| (m.profiles, m.setup.skulls)).unwrap_or_default();
         let retail = skulls::selection(&self.store, &profiles).unwrap_or_default();
         let custom = skulls::custom_selection(&self.store, &profiles);
         let labels: Vec<_> = ORDER
             .iter()
             .copied()
-            .filter(|&i| retail.get(i).copied().unwrap_or_else(|| custom.contains(&i)))
+            .filter(|&i| {
+                set.contains(&i) || retail.get(i).copied().unwrap_or_else(|| custom.contains(&i))
+            })
             .map(|i| SKULLS[i].label)
             .collect();
         match labels.len() {
