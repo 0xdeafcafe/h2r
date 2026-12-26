@@ -10,7 +10,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use building_chunks::grow::Miss;
 use building_chunks::stock::CUTTER;
-use building_chunks::{Made, Palette, Source, Stock, Study, Styled, Wish};
+use building_chunks::{Made, Palette, Source, Step, Stock, Study, Styled, Wish};
 use building_kit::picture::Rgb;
 use building_kit::{Library, Style};
 use content_hash::Sha256;
@@ -103,12 +103,57 @@ impl Ready {
         Ok(out)
     }
 
-    /// `tries` seeds from `first` on, on every core: what came of each.
-    pub fn attempts(&self, first: u64, tries: usize, wish: &Wish) -> Vec<Result<Made, Miss>> {
-        side_by_side(usize::MAX, tries, |i| {
+    /// `tries` seeds from `first` on, `at_once` together: what came of each.
+    pub fn attempts(
+        &self,
+        first: u64,
+        tries: usize,
+        wish: &Wish,
+        at_once: usize,
+    ) -> Vec<Result<Made, Miss>> {
+        side_by_side(at_once, tries, |i| {
             self.styled.attempt(first + i as u64, wish)
         })
     }
+
+    /// The same, of buildings like the one `steps` make of the structure
+    /// `base`: every second seed goes on from it, the others begin at `base`
+    /// again.
+    pub fn alike(
+        &self,
+        first: u64,
+        tries: usize,
+        (base, steps): (usize, &[Step]),
+        at_once: usize,
+    ) -> Vec<Result<Made, Miss>> {
+        side_by_side(at_once, tries, |i| {
+            let seed = first + i as u64;
+            let from = if seed % 2 == 0 { steps } else { &[] };
+            self.styled.attempt_from(seed, &Wish::default(), base, from)
+        })
+    }
+}
+
+/// The styles a disc has: one for each level whose structures are known, or
+/// for a few built by the same hands. Each is named for a person.
+pub fn styles(source: &MapSource) -> Result<Vec<Style>> {
+    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))?;
+    let maps = source.map_names();
+    let has = |level: &String| maps.iter().any(|m| m.eq_ignore_ascii_case(level));
+    let mut out: Vec<Style> = Vec::new();
+    for row in &recipes.levels {
+        let mut style = Style::of_level(&row.name);
+        if out.iter().any(|s| s.key == style.key) || !style.levels.iter().all(has) {
+            continue;
+        }
+        if style.key == row.name {
+            style.name.clone_from(&row.title);
+        }
+        out.push(style);
+    }
+    // Those of more than one level first: they are chosen by hand.
+    out.sort_by_key(|s| s.levels.len() < 2);
+    Ok(out)
 }
 
 /// The structures of one level, cut out and closed.
@@ -311,6 +356,27 @@ fn stock(cache: &Path, source: &MapSource, style: &Style, fresh: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_disc_has_the_styles_whose_levels_are_all_on_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for map in [
+            "lockout",
+            "beavercreek",
+            "05a_deltaapproach",
+            "05B_deltatowers",
+        ] {
+            std::fs::write(dir.path().join(format!("{map}.map")), [0u8; 16]).unwrap();
+        }
+        let source = MapSource::Folder(dir.path().to_path_buf());
+        let keys = |s: &[Style]| s.iter().map(|s| s.key.clone()).collect::<Vec<_>>();
+        // Forerunner halls needs Ascension too.
+        assert_eq!(keys(&styles(&source).unwrap()), ["delta-stone"]);
+        std::fs::write(dir.path().join("zanzibar.map"), [0u8; 16]).unwrap();
+        let found = styles(&source).unwrap();
+        assert_eq!(keys(&found), ["delta-stone", "zanzibar"]);
+        assert_eq!(found[1].name, "Zanzibar");
+    }
 
     #[test]
     fn a_disc_names_what_is_kept_of_it_and_the_old_goes() {

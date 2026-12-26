@@ -22,7 +22,8 @@
 //! - [`hold`]: a building in a person's hand: its handles, what else fits,
 //!   and what is wrong with it.
 //! - [`stand`]: a building as a level takes one, and how the ground meets it.
-//! - [`card`]: its picture.
+//! - [`card`]: its picture. [`outline`](mod): its lines, where it does not
+//!   stand yet.
 //! - [`form`]: a building's own file: names and numbers, no geometry.
 //! - [`stock`]: a style's structures as bytes, for a caller's cache.
 //!
@@ -41,6 +42,7 @@ pub mod hold;
 pub mod judge;
 mod luck;
 pub mod mass;
+mod outline;
 pub mod section;
 pub mod source;
 pub mod stairs;
@@ -59,10 +61,11 @@ pub use grow::{Made, Study, Styled, Wish};
 pub use hold::{Check, Fit, Handle, Held, Pulls};
 pub use judge::{Band, Judged, judge};
 pub use mass::{Axis, Mass, Palette, Side, Skin};
+pub use outline::outline;
 pub use section::{Section, sections};
 pub use source::Source;
 pub use stairs::{Stairs, stairs};
-pub use stand::{Footing, Standing, footing};
+pub use stand::{Footing, Frame, Standing, footing};
 pub use step::{Seam, Step, apply};
 pub use stock::Stock;
 pub use wing::{Cuts, Place, Wing};

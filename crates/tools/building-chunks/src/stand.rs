@@ -42,6 +42,28 @@ pub struct Footing {
     pub pads: Vec<Vec<Vec3>>,
 }
 
+/// Where a building's own space lies when it stands: its middle over 0,0 and
+/// its front to +x.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Frame {
+    pub middle: Vec2,
+    /// Level and one long.
+    pub front: Vec2,
+}
+
+impl Frame {
+    /// A direction of the building's.
+    pub fn vector(&self, [x, y, z]: Vec3) -> Vec3 {
+        let [c, s] = self.front;
+        [c * x + s * y, c * y - s * x, z]
+    }
+
+    /// A place of the building's.
+    pub fn point(&self, [x, y, z]: Vec3) -> Vec3 {
+        self.vector([x - self.middle[0], y - self.middle[1], z])
+    }
+}
+
 /// A building ready to stand in a level.
 #[derive(Clone, Debug)]
 pub struct Standing {
@@ -59,6 +81,14 @@ impl Styled {
         out
     }
 
+    pub fn frame(&self, held: &Held) -> Frame {
+        let [low, high] = held.mass.bounds();
+        Frame {
+            middle: [0, 1].map(|k| 0.5 * (low[k] + high[k])),
+            front: self.sources[held.base].front,
+        }
+    }
+
     /// A building as the pack holds a structure: on the ground, its middle
     /// over 0,0 and its front to +x. `key` is its own name in the player's
     /// folder, and `picture` the file each material's picture is in.
@@ -72,10 +102,9 @@ impl Styled {
         let base = &self.sources[held.base];
         let mass = &held.mass;
         let [low, high] = mass.bounds();
-        let middle = [0, 1].map(|k| 0.5 * (low[k] + high[k]));
-        let [c, s] = base.front;
-        let turned = |[x, y, z]: Vec3| [c * x + s * y, c * y - s * x, z];
-        let placed = |[x, y, z]: Vec3| turned([x - middle[0], y - middle[1], z]);
+        let frame = self.frame(held);
+        let turned = |v: Vec3| frame.vector(v);
+        let placed = |p: Vec3| frame.point(p);
 
         let used = self.materials_of(held);
         let number = |id: u16| used.binary_search(&id).unwrap_or(0) as u16;

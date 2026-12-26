@@ -115,7 +115,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     let styled = &ready.styled;
     let opened = start.elapsed().as_secs_f32();
 
-    let tried = ready.attempts(1, o.tries, &wish);
+    let tried = ready.attempts(1, o.tries, &wish, usize::MAX);
     let mut misses: BTreeMap<Miss, usize> = BTreeMap::new();
     let mut good = Vec::new();
     for t in tried {
