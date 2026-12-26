@@ -93,10 +93,13 @@ the variant. Save leaves hidden regions unchanged.
 | Copy | the whole variant under a new name: every choice, chance, damage state and child object (`tag_structure`'s deep copy). Refused, with nothing changed, where the copy has no room |
 | Keep (`model.setup.set {keep}`) | a copy of the variant shown under a new name, with what the picture shows written into it: the picks, and the versions its damage brought |
 | Wear (`model.setup.set {wear}`) | one permutation, or none, as what a variant always draws for a region; its other choices stay at no chance |
+| Dress (`model.setup.set {dress}`) | Wear for several regions and variants at once; what shows it already is left alone |
+| Fit (`model.setup.set {fit}`) | an entry of the variant's `objects`: a tag on a point of the model, or none there. Another variant that fits the same tag gives its `child_marker` |
+| Usual (`model.setup.set {usual}`) | the object's `default_variant`. A `hlmt` alone has none and is refused |
 | Chance (`model.setup.set {chance}`) | one permutation's probability among a region's choices, listing it when it is not; the last choice with a chance cannot lose it |
 | New | a variant that draws exactly the picture: a blank `region_map` (all -1) and the name; then every region's pick, a second step |
-| Delete | removes the variant element |
-| Rename | the variant's `name` string ID |
+| Delete | removes the variant element. The object that starts as it starts as the first one left |
+| Rename | the variant's `name` string ID, and the object's `default_variant` when it names it |
 
 Writes use `tag_api::set_field` and `tag_api::block` through
 `App::tag_step`. A browsed map is refused. A choice is written with its

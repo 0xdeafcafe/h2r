@@ -30,7 +30,7 @@
 //!   ([`raster`]) from the skinned vertices, so they draw on any machine;
 //!   bones and markers are overlays from the posed node matrices.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::Mesh;
@@ -51,6 +51,8 @@ use super::tag_doc::{BlockOp, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 
+pub mod looks;
+pub mod pick;
 pub mod raster;
 
 /// The groups the Model tab is a view of.
@@ -161,6 +163,8 @@ pub struct Orbit {
     pub pitch: f32,
     /// Times the distance that frames the model (1 fits it).
     pub zoom: f32,
+    /// The box to frame in place of the model's: a part's.
+    pub on: Option<([f32; 3], [f32; 3])>,
 }
 
 impl Default for Orbit {
@@ -172,7 +176,7 @@ impl Default for Orbit {
 impl From<Preset> for Orbit {
     fn from(p: Preset) -> Self {
         let (yaw, pitch) = p.angles();
-        Self { yaw, pitch, zoom: 1.0 }
+        Self { yaw, pitch, zoom: 1.0, on: None }
     }
 }
 
@@ -180,6 +184,7 @@ impl Orbit {
     /// The camera for a picture of `size` framing `bounds` (the model's
     /// rest bounds, so a playing animation does not move the camera).
     pub fn camera(&self, bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
+        let bounds = self.on.unwrap_or(bounds);
         let mut camera = preview::framing_fill(bounds, self.yaw, self.pitch.clamp(-1.5, 1.5), size, 0.8);
         camera.distance *= self.zoom.clamp(0.05, 20.0);
         camera
@@ -295,6 +300,18 @@ pub struct Variant {
     pub index: usize,
     pub name: String,
     pub regions: Vec<VariantRegion>,
+    /// What it carries: a turret, a pack, a helmet.
+    pub objects: Vec<Fitted>,
+}
+
+/// An object a variant fits to the model.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fitted {
+    /// The model's point it goes on, and its own that goes there.
+    pub marker: String,
+    pub child_marker: String,
+    /// Its tag as `group:name`; none names nothing.
+    pub object: Option<String>,
 }
 
 impl Variant {
@@ -411,6 +428,21 @@ pub enum SetupEdit {
     /// Variant `index` always draws `permutation` (none: nothing) for
     /// `region`, its other choices kept at no chance. One undo step.
     Wear { index: usize, region: String, permutation: Option<String> },
+    /// [`Self::Wear`] for several at once, one undo step for all.
+    Dress(Vec<Garment>),
+    /// Variant `index` carries `object` (a tag as `group:name`) on the
+    /// point `marker`, or nothing there. One undo step.
+    Fit { index: usize, marker: String, object: Option<String> },
+    /// The object starts as variant `index` (its `default_variant`).
+    Usual { index: usize },
+}
+
+/// What one variant always draws for one region; none draws nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Garment {
+    pub index: usize,
+    pub region: String,
+    pub permutation: Option<String>,
 }
 
 /// The posed model the tab draws.
@@ -440,6 +472,8 @@ struct Source {
     chain: Option<(usize, Result<Chain, String>)>,
     /// The piece last built.
     built: Option<Built>,
+    /// The parts built one by one ([`App::model_parts`]).
+    parts: HashMap<pick::Worn, Result<Arc<Piece>, String>>,
 }
 
 /// A built piece and what it was built from.
@@ -484,7 +518,7 @@ impl ModelView {
                 shading: keep.0,
                 bones: keep.1,
                 markers: keep.2,
-                orbit: keep.3,
+                orbit: Orbit { on: None, ..keep.3 },
                 ..ViewState::default()
             };
         }
@@ -519,6 +553,14 @@ pub(crate) fn read_variants(doc: &TagDoc, hlmt: TagId) -> Result<(Vec<Variant>, 
                         .enumerate()
                         .map(|(pi, p)| VariantPermutation::read(doc, hlmt, p, index, ri, pi))
                         .collect(),
+                })
+                .collect(),
+            objects: rows(&v["objects"])
+                .iter()
+                .map(|o| Fitted {
+                    marker: text(&o["parent_marker"]),
+                    child_marker: text(&o["child_marker"]),
+                    object: o["object"].as_str().map(str::to_owned),
                 })
                 .collect(),
         })
@@ -610,6 +652,7 @@ impl App {
             markers,
             chain: None,
             built: None,
+            parts: HashMap::new(),
         });
         Ok(())
     }
@@ -748,11 +791,16 @@ impl App {
 
     fn read_setup(&self, variant: Option<usize>) -> Result<Setup, String> {
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
-        let target = source.target.clone();
+        let mut target = source.target.clone();
         let (variants, hlmt_regions) = match target.hlmt {
             Some(hlmt) if self.shown_tags().tag(hlmt).is_some() => read_variants(self.shown_tags(), hlmt)?,
             _ => (Vec::new(), Vec::new()),
         };
+        if let Some(name) = looks::usual_name(self.shown_tags(), &target)
+            && let Some(at) = variants.iter().position(|v| v.name == name)
+        {
+            target.default_variant = Some(at);
+        }
         let shown = (!variants.is_empty())
             .then(|| variant.or(target.default_variant).unwrap_or(0).min(variants.len() - 1));
         let regions = source
@@ -802,6 +850,9 @@ impl App {
         let source = self.model_view.source.as_mut().expect("read above");
         let key = source.target.tag;
         let refused = source.pickable.set_edits(&edits);
+        if source.built.as_ref().is_some_and(|b| b.edits != edits) {
+            source.parts.clear();
+        }
         let mut notes = Vec::new();
         if edits.len() > refused.len() {
             notes.push("Showing unsaved geometry edits".to_owned());
@@ -1117,6 +1168,9 @@ impl App {
                 }
                 Ok(said(label, notes))
             }
+            SetupEdit::Dress(garments) => self.dress(&setup, garments),
+            SetupEdit::Fit { index, marker, object } => self.fit(&setup, index, &marker, object),
+            SetupEdit::Usual { index } => self.make_usual(&setup, index),
             SetupEdit::Chance { index, region: name, permutation, probability } => {
                 let hlmt = self.writable_hlmt(&setup)?;
                 let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
@@ -1143,7 +1197,15 @@ impl App {
                 let hlmt = self.writable_hlmt(&setup)?;
                 let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
                 let label = format!("delete variant {}", v.name);
-                self.tag_step(label.clone(), |app| block(app, hlmt, "variants", BlockOp::Remove(index as u32)))?;
+                // An object that starts as a look it has not got is drawn
+                // with no parts: the first one left takes over.
+                let usual = looks::usual_name(self.shown_tags(), &setup.target).is_some_and(|n| n == v.name);
+                let next = setup.variants.iter().find(|o| o.index != index).filter(|_| usual);
+                let object = setup.target.tag;
+                self.tag_step(label.clone(), |app| {
+                    block(app, hlmt, "variants", BlockOp::Remove(index as u32))?;
+                    next.map_or(Ok(()), |next| set(app, object, "default_variant", json!(next.name)))
+                })?;
                 self.model_view.state.variant = None;
                 self.model_view.state.overrides.clear();
                 Ok(label)
@@ -1154,9 +1216,19 @@ impl App {
                 if name.is_empty() {
                     return Err("a variant needs a name".into());
                 }
-                setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                if v.name == name {
+                    return Ok(format!("it is called {name} already"));
+                }
+                let name = free_name(&setup, &name)?;
                 let label = format!("rename variant {index} to {name}");
-                self.tag_step(label.clone(), |app| set(app, hlmt, &format!("variants[{index}].name"), json!(name)))?;
+                // The object names the look it starts as.
+                let usual = looks::usual_name(self.shown_tags(), &setup.target).is_some_and(|n| n == v.name);
+                let object = setup.target.tag;
+                self.tag_step(label.clone(), |app| {
+                    set(app, hlmt, &format!("variants[{index}].name"), json!(name))?;
+                    if usual { set(app, object, "default_variant", json!(name)) } else { Ok(()) }
+                })?;
                 Ok(label)
             }
         }
@@ -1558,6 +1630,7 @@ pub fn setup_json(app: &App, setup: &Setup) -> Value {
                 "region": r.region,
                 "permutations": r.permutations.iter().map(|p| json!({"name": p.name, "probability": p.probability, "hidden": p.hidden})).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
+            "objects": v.objects.iter().map(|o| json!({"marker": o.marker, "object": o.object})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "regions": setup.regions.iter().map(|r| json!({
             "name": r.name,
@@ -1591,6 +1664,7 @@ mod tests {
                         .collect(),
                 })
                 .collect(),
+            objects: Vec::new(),
         }
     }
 

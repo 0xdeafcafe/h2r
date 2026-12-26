@@ -717,3 +717,44 @@ fn a_look_wears_one_version_or_none() {
     });
     assert_eq!(code_of(e), code::REFUSED);
 }
+
+#[test]
+fn several_looks_are_dressed_as_one_step() {
+    let t = Temp::new("dress");
+    let (mut app, mut api) = open(&t);
+    grows(&mut app);
+    change(&mut api, &mut app, json!({"copy": {"index": 0, "name": "troop"}}));
+    let row = |index: u32, permutation: Value| json!({"index": index, "region": "one", "permutation": permutation});
+    let dressed = change(&mut api, &mut app, json!({"dress": [row(0, json!("torso")), row(1, Value::Null)]}));
+    assert_eq!(choices(&dressed["setup"], 0), [pair("torso", 1.0)]);
+    let worn = &dressed["setup"]["variants"][1]["regions"][0]["permutations"][0];
+    assert_eq!(worn["hidden"], true);
+    let same = change(&mut api, &mut app, json!({"dress": [row(0, json!("torso"))]}));
+    assert_eq!(same["said"], "they show that already");
+    assert_eq!(call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}))["done"], true);
+    let back = setup(&mut api, &mut app);
+    assert_eq!((choices(&back, 0), choices(&back, 1)), (vec![pair("base", 1.0)], vec![pair("base", 1.0)]), "one undo for both");
+    let bad = json!({"tag": BIPED, "dress": [{"index": 0, "region": "one"}]});
+    assert_eq!(code_of(api.call(&mut app, m::MODEL_SETUP_SET, bad)), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_look_is_the_usual_one_until_another_is_and_carries_things() {
+    let t = Temp::new("usual");
+    let (mut app, mut api) = open(&t);
+    grows(&mut app);
+    change(&mut api, &mut app, json!({"copy": {"index": 0, "name": "troop"}}));
+    let usual = change(&mut api, &mut app, json!({"usual": 1}));
+    assert_eq!(usual["setup"]["default_variant"], 1);
+    let renamed = change(&mut api, &mut app, json!({"rename": {"index": 1, "name": "guard"}}));
+    assert_eq!(renamed["setup"]["default_variant"], 1, "the object goes on naming it");
+    let fitted = change(&mut api, &mut app, json!({"fit": {"index": 0, "marker": "turret", "object": BIPED}}));
+    assert_eq!(fitted["setup"]["variants"][0]["objects"], json!([{"marker": "turret", "object": BIPED}]));
+    assert_eq!(fitted["setup"]["variants"][1]["objects"], json!([]));
+    let off = change(&mut api, &mut app, json!({"fit": {"index": 0, "marker": "turret", "object": null}}));
+    assert_eq!(off["setup"]["variants"][0]["objects"], json!([]));
+    let left = change(&mut api, &mut app, json!({"delete": 1}));
+    assert_eq!(left["setup"]["default_variant"], 0, "the first one left takes over");
+    let alone = json!({"tag": left["setup"]["hlmt"], "usual": 0});
+    assert_eq!(code_of(api.call(&mut app, m::MODEL_SETUP_SET, alone)), code::REFUSED);
+}
