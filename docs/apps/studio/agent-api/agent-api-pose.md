@@ -230,7 +230,7 @@ case) or index.
 `pose.*` runs its examples in `every_method_in_methods_has_a_test` on the
 invented stickman (`api::anim::tests::anim_map`), opened on the page first;
 `pose.lipsync`'s, `pose.ik`'s and `pose.look`'s examples are refused there, as the
-map has no sound and the stickman no hand, foot or head (`app/pose_ik.rs`
+map has no sound and the stickman no hand, foot or head (`crates/tools/anim-edit/src/ik.rs`
 checks IK and Look on an invented arm and neck).
 `api/tests/pose_tests.rs` checks the picker's list and the page in front,
 the rest pose read back, a turn as one undo step and its redo, a bone and

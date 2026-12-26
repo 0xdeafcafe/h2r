@@ -810,6 +810,7 @@ impl App {
             return Err(e);
         }
         self.note_reach(self.shown_of(), was);
+        self.follow_order(self.shown_of());
         if self.shown_tags().undo_len() > mark + 1 {
             self.shown_tags_mut().squash(mark, label);
         }
@@ -818,6 +819,17 @@ impl App {
             self.push_tag_patches();
         }
         Ok(())
+    }
+
+    /// The form shows the entries it showed after an edit put a list the
+    /// game searches back in order ([`TagDoc::sorted_path`]), in this tab
+    /// and the parked ones. The selected row follows by itself
+    /// (`fields::PanelState::keep_selection`).
+    pub(crate) fn follow_order(&mut self, of: super::edit_target::TagsOf) {
+        for (tag, list, order) in self.tags_of(of).sorted.clone() {
+            self.tag_fields.form.reordered(tag, &list, &order);
+            self.tag_views.reordered(tag, &list, &order);
+        }
     }
 
     pub(crate) fn tag_edit(&mut self, action: TagAction) -> Result<(), String> {
