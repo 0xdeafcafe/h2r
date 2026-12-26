@@ -24,8 +24,11 @@ mod tests {
     /// arguments are all on the stack). Every virtual goes through
     /// `children::vcall`, which sets ecx; a cdecl callee read from the
     /// dispatcher's table (`children::ccall`, an agent's create function)
-    /// sets none, and no create function is a row of the table, so the check
-    /// passes it over.
+    /// sets none. The registrations (`sim_physics::havok_registration`) make
+    /// the dispatcher's functions rows of the table, and the range below
+    /// holds them to ecx too. `0x2ead90` and `0x2ee8b0` save registers below
+    /// an aligned `esp`, where the analysis loses them: the allow-list of
+    /// `guest_layout::entry::live_in` says so, with the instructions.
     #[test]
     fn no_fixed_callee_reads_a_register_the_call_leaves_unset() {
         assert_eq!(missing(super::reversed::WELD, ECX).own, 0);
