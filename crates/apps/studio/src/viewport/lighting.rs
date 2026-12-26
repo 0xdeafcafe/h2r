@@ -5,25 +5,21 @@
 use dear_imgui_rs::Ui;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 
+use super::desk::Desk;
 use super::{GizmoOp, GizmoSurface, ViewportView, gizmo_look, gizmo_snap};
 use crate::app::App;
 use crate::app::level_tab::LevelTab;
 use crate::app::lighting::{self, Edit};
 
-/// The placement the gizmo is on, and where it is now.
-fn target(app: &mut App) -> Option<(String, usize, [f32; 3])> {
-    if !app.lighting_tool.moving || app.level_tab() != Some(LevelTab::Lighting) {
+/// The placement the gizmo is on, and where a drag has it.
+fn picked(desk: &Desk<'_>) -> Option<(String, usize, Option<[f32; 3]>)> {
+    let tool = desk.lighting_tool;
+    if !tool.moving || desk.level_tab != Some(LevelTab::Lighting) {
         return None;
     }
-    let id = app.lighting_tool.selected.clone()?;
+    let id = tool.selected.clone()?;
     let i: usize = id.strip_prefix("placed:")?.parse().ok()?;
-    if let Some((d, p)) = app.lighting_tool.drag
-        && d == i
-    {
-        return Some((id, i, p));
-    }
-    let row = lighting::find(app, &id)?;
-    Some((id, i, row.position?))
+    Some((id, i, tool.drag.filter(|(d, _)| *d == i).map(|(_, p)| p)))
 }
 
 impl ViewportView {
@@ -38,7 +34,11 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
-        let (id, i, at) = target(app)?;
+        let (id, i, held) = picked(&app.desk())?;
+        let at = match held {
+            Some(at) => at,
+            None => lighting::find(app, &id)?.position?,
+        };
         let mut model = crate::app::mesh_tool::gizmo_model(at);
         let gizmo = ui.guizmo();
         gizmo.set_drawlist_window();

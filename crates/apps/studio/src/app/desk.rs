@@ -65,6 +65,7 @@ impl App {
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             game_setup: &self.game_setup,
+            lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
         }
     }
@@ -101,6 +102,7 @@ impl App {
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             game_setup: &self.game_setup,
+            lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,
