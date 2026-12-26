@@ -546,14 +546,16 @@ the overlays agree at any aspect.
 The pose last sent (`Sync::drawn`) is then the whole camera the picture
 was drawn from, which editing in the panel needs.
 
-**Overlays.** In editor mode the game draws the editor's marks into
-its own picture. **Controls → Overlays** in the game picture turns each one off or on.
+**Overlays.** In editor mode the game can draw its debug views into its own
+picture. The picture starts clean, with the selection's marks alone:
+**Controls → Overlays** in the game picture turns each one on or off, and
+[Show](#whose-marks-draw) keeps Studio's own markers and volumes drawn.
 
 | Overlay | Drawn by | On at start |
 |---|---|---|
 | Selection | `editor.marks` (`play::presence`) | yes |
-| Trigger volumes, kill volumes, invisible barriers | `debug.view` | yes |
-| Spawn points, netgame flags, nav | `debug.view` | yes |
+| Trigger volumes, kill volumes, invisible barriers | `debug.view` | no |
+| Spawn points, netgame flags, nav | `debug.view` | no |
 | Geometry edges, collision geometry, hitboxes, traces | `debug.view` | no |
 
 The `debug.view` kinds are the game's world debug views
@@ -1312,7 +1314,7 @@ tool of the World runs there.
 | Part | How |
 |---|---|
 | Camera | `ui::game_view::picture_camera` uses the frame’s own pose, lens and crop to place the gizmo and unproject clicks. On older feeds it reconstructs the camera from the last pose sent. |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **Show** holds whose markers stay drawn. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::gizmo` runs the gizmo with its operation, axes and snapping, and the game draws its handles ([The gizmo is the game's](#the-gizmo-is-the-games)); G, R and S run the modal grab, rotate and scale (`viewport/modal.rs`) |
@@ -1384,7 +1386,7 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 | Mark | Drawn | Depth |
 |---|---|---|
 | Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the game, as an `editor.marks` entry ([The placements' markers are the game's](#the-placements-markers-are-the-games)). Only where the game does not (no paired game, an older game, a host without a window) the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | the game's: depth-tested against the scene, wires faded behind it. The fallback: a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
-| Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | in the fallback, the level hides captions behind it (`picture_depth::Depth`). When the game draws markers, captions stay on top. |
+| Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels, which adds every drawn marker's (`mirror::update_picture_labels`) | in the fallback, the level hides captions behind it (`picture_depth::Depth`). When the game draws markers, captions stay on top. |
 | The layer overlays' marks that stand at a place: the Live layer's crosses (sound scenery and other objects with no model), links, view frustums and recording path; the cinematic cameras, path and actors; decals; readiness findings; Bot spots; encounters; Firefight and Siege; the place tools' area, points and arc | the game, in the placements' entry ([The overlays' marks are the game's](#the-overlays-marks-are-the-games)). Only where the game does not, each overlay's own draw-list code with the picture's camera (`ViewportView::draw`) | the game's: depth-tested against the scene. The fallback: none, over the picture |
 | The overlays' captions, handles and screen-space shapes: names, chips, bars over a player, the players' aim lines, the plan sketch's picture, the face handles, the landing marker and apex handle, the box a pointer drags | each overlay (`ViewportView::draw`), with the picture's camera | none: over the picture |
 | Block-out's grid, the built structure's edges, gauges, cuts, brushes and plan lines | the game, in the placements' entry; `blockout::overlay` draws them only as the fallback | the game's |
@@ -1397,6 +1399,34 @@ The fallback's markers and volumes are made again only when the camera, the
 picture's size or the placements change (`PictureMarks::refresh`), and
 cost no GPU resource: the draw list takes them as points. `WorldView::overlays`
 is true for Render and Edit alike.
+
+#### Whose marks draw
+
+The World opens on the game's own picture. A marker draws only while someone
+asks for it (`PictureMarks::asked_for`):
+
+| Asked for by | Draws |
+|---|---|
+| The selection | its marker, in the selected look |
+| The pointer | the one marker it is over, in the hover look, with its caption |
+| The Outliner | the kind whose group row was picked last, by a click or the arrows, while the group is open; **AI and objectives** counts as the netgame flags, and the **Volumes** row shows all three kinds of volume |
+| An armed tool | the kind it places: Place, a ground label, the Forge palette, Scatter, **Draw trigger volume** |
+| **Show**, beside **View** | each kind that is switched on, whatever else is going on |
+
+Every other kind is quiet (`Layers::marked` is false): no shape, dot, count or
+caption, and nothing of it in the entry the game is sent. A quiet marker is still
+hovered and picked with a click as near as a drawn one is
+(`Projected::keep_targets`, 48 units). A kind hidden by its eye in the Outliner
+or its row in **View** is neither drawn nor picked. Volumes have no quiet
+state: they are hidden until they are shown.
+
+**Show** has a switch for each kind of placement, for the live objects (their
+crosses, links, players' names and views) and for each kind of volume
+(`ui::layers::show_menu`). The presets **Gameplay**, **Function** and
+**Everything** switch every kind on, and the others switch them off. The choice
+is kept in `<data root>/studio/world-show.json` (`app::world_show`) and is
+there at the next start; Solo is not part of it.
+
 
 ### The overlays' marks are the game's
 
@@ -1605,7 +1635,8 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 
 #### Sun
 
-The map's time of day is set first on the level viewport's time-of-day bar
+The map's time of day is set first on the level viewport's time-of-day bar,
+shown with the Lighting and Environment tools,
 and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is
 the game's live sun for a look that is not saved with the map. Under

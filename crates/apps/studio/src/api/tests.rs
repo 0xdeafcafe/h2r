@@ -3163,6 +3163,8 @@ fn view_layers_applies_overrides_atomically_and_shares_the_halo1_menu_switch() {
         json!({"preset": "art", "set": []}),
         json!({"preset": "art", "set": {"fog": true, "unknown": false}}),
         json!({"set": {"fog": "on"}}),
+        json!({"preset": "art", "marks": {"fog": true}}),
+        json!({"marks": {"flags": 1}}),
         json!({"set": {"fog": true}, "xray": 1}),
         json!({"preset": "function", "solo": "fog"}),
         json!({"solo": "flags", "transparent_geometry": "false"}),
@@ -7748,13 +7750,102 @@ fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {
     assert_eq!(marks.labels().len(), edit.len());
 }
 
+/// Whose markers stay drawn is `view.layers`' too: a quiet kind is on, so it
+/// is still picked, and not marked.
+#[test]
+fn view_layers_marks_kinds_as_the_show_menu_does() {
+    let t = Temp::new("view-layers-marks");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let row = |v: &Value, name: &str| {
+        let row = v["layers"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap().clone();
+        (row["on"] == true, row["marked"] == true)
+    };
+    let before = call(&mut api, &mut app, m::VIEW_LAYERS, Value::Null);
+    assert_eq!(row(&before, "spawn_points"), (true, false));
+    assert_eq!(row(&before, "kill_volumes"), (false, false));
+    let after = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"marks": {"spawn_points": true, "kill_volumes": true}}));
+    assert_eq!(row(&after, "spawn_points"), (true, true));
+    assert_eq!(row(&after, "kill_volumes"), (true, true));
+    assert_eq!(row(&after, "flags"), (true, false));
+    let quiet = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"marks": {"spawn_points": false}}));
+    assert_eq!(row(&quiet, "spawn_points"), (true, false));
+}
+
+/// Every kind's markers drawn, as Show turns them on.
+fn show_every_marker(app: &mut App) {
+    for id in scenario_edit::layers::LayerId::markers() {
+        app.layers.set_mark(id, true);
+    }
+}
+
+/// The World opens on the game's own picture: no marker is drawn until it is
+/// selected, under the pointer, of the kind being worked on or turned on in
+/// Show. A quiet one is still there for the pointer.
+#[test]
+fn the_picture_is_clean_until_a_marker_is_asked_for() {
+    use crate::viewport::picture_marks::{Focus, PictureMarks};
+    use scenario_edit::gameplay_view::Target;
+    let t = Temp::new("picture-clean");
+    let mut app = app(&t);
+    let mut marks = PictureMarks::default();
+    let mut camera = *app.session.camera();
+    marks.refresh(&app, &camera, [640, 480]);
+    let first = marks.index().first().expect("the fixture has placements");
+    let (target, anchor) = (first.target, first.anchor());
+    let Target::Placement(kind, i) = target else { panic!("{target:?}") };
+    camera.target = anchor;
+    camera.distance = 8.0;
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(marks.drawn().is_empty() && marks.prims().is_empty());
+    assert!(marks.placed().unwrap().geometry.is_empty(), "nor is any sent to the game");
+    assert_eq!(marks.projected().counts, [0; 3]);
+    assert!(marks.projected().glyph_visible(target), "it is still picked");
+
+    // Under the pointer it draws, alone, and goes with the pointer.
+    marks.set_focus(Focus { hover: Some(target), ..Focus::default() });
+    marks.refresh(&app, &camera, [640, 480]);
+    assert_eq!(marks.drawn().iter().copied().collect::<Vec<_>>(), [target]);
+    assert!(!marks.prims().is_empty() && !marks.placed().unwrap().geometry.is_empty());
+    marks.set_focus(Focus::default());
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(marks.drawn().is_empty() && marks.prims().is_empty());
+
+    // The kind of the Outliner's row, or of the armed tool, and no other.
+    marks.set_focus(Focus { kinds: [kind].into(), ..Focus::default() });
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(marks.drawn().contains(&target));
+    assert!(marks.drawn().iter().all(|t| matches!(t, Target::Placement(k, _) if *k == kind)));
+    marks.set_focus(Focus { volumes: true, ..Focus::default() });
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(!marks.drawn().contains(&target));
+    assert_eq!(marks.drawn().is_empty(), app.session.volumes().is_none_or(|v| v.triggers.is_empty()));
+
+    // Selected.
+    marks.set_focus(Focus::default());
+    app.dispatch(Action::Select(Some((kind, i))));
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(marks.drawn().contains(&target));
+    app.dispatch(Action::Select(None));
+
+    // Turned on in Show, the drawn marker is not drawn twice for the pointer.
+    show_every_marker(&mut app);
+    marks.refresh(&app, &camera, [640, 480]);
+    assert_eq!(marks.drawn().len(), marks.index().len());
+    let shown = marks.placed().unwrap().clone();
+    marks.set_focus(Focus { hover: Some(target), ..Focus::default() });
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &shown));
+}
+
 /// The World draws Studio's markers and volumes over the game's picture, projected on the CPU for the picture's camera: seen from
 /// a placement they are triangles and lines, and a camera that moves
 /// makes them again.
 #[test]
 fn the_pictures_markers_are_made_for_the_pictures_camera() {
     let t = Temp::new("picture-markers");
-    let app = app(&t);
+    let mut app = app(&t);
+    show_every_marker(&mut app);
     let mut marks = crate::viewport::picture_marks::PictureMarks::default();
     let mut camera = *app.session.camera();
     marks.refresh(&app, &camera, [640, 480]);
@@ -7777,6 +7868,7 @@ fn the_pictures_markers_are_made_for_the_pictures_camera() {
 fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     let t = Temp::new("picture-placements");
     let mut app = app(&t);
+    show_every_marker(&mut app);
     let mut marks = crate::viewport::picture_marks::PictureMarks::default();
     let mut camera = *app.session.camera();
     marks.refresh(&app, &camera, [640, 480]);

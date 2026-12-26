@@ -329,7 +329,7 @@ fn the_frame_screens_render_with_one_shape() {
         let view = h.scene.find("View###viewport-overlays").unwrap().0;
         assert!(run[2] <= more[0] && more[2] <= camera[0] && camera[2] <= view[0]);
         assert!((run[1] - view[1]).abs() < 4.0, "the wide viewport uses one tool rail");
-        for (id, name) in [("Camera mode", "Camera"), ("viewport-overlays", "View")] {
+        for (id, name) in [("Camera mode", "Camera"), ("viewport-show", "Show"), ("viewport-overlays", "View")] {
             assert!(h.controls.iter().any(|c| c.kind == crate::ui::controls::Kind::Menu
                 && c.label == format!("{name}###{id}")), "{name} uses the dropdown control");
         }

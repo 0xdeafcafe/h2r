@@ -504,12 +504,16 @@ One game session per Studio instance, launched or connected locally or through a
   Read `game.status.step` for its progress.
 - **Viewport layers.** `view.layers {}` returns `{layers, solo, function, transparent_geometry, xray, all_labels, filter, diff}`. Each layer
   has a stable `name` for calls, a display `label`, a `group`, the visibility
-  switch `on`, a `count` and its legend `color` (RGB, each channel 0 to 1).
+  switch `on`, `marked` (its markers stay drawn over the clean picture), a `count` and its legend `color` (RGB, each channel 0 to 1).
   Counts include hidden entries. For example,
   `view.layers {"preset":"everything","set":{"fog":false},"xray":true}`
   shows every layer except fog and draws occluded overlays at quarter
   strength. Presets are `art`, `gameplay`, `function`, `collision`, `navigation`,
   `playtest` and `everything`.
+  `marks` is the Show menu: `{"marks":{"spawn_points":true}}` keeps a
+  kind's markers drawn, and `false` leaves them quiet, still hovered and
+  picked ([game-view.md](../game-view.md#whose-marks-draw)). It takes the marker
+  and volume rows, and Studio remembers it between runs.
   Individual switches apply after the preset. An invalid name or value
   rejects the entire request. The window and `view.snapshot` share these
   settings. The Function preset exposes available authored details on near

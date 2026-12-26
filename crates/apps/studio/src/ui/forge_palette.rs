@@ -48,6 +48,17 @@ pub(crate) fn armed(app: &App) -> bool {
     })
 }
 
+/// The placement block a click with the armed row adds to. `None` with
+/// nothing armed, and for a prefab or a block-out piece.
+pub(crate) fn armed_block(app: &App) -> Option<scenario_edit::BlockKind> {
+    let (_, row) = app.forge_variants.armed.as_ref().filter(|_| armed(app))?;
+    match row["source"].as_str() {
+        Some("prefab" | "blockout") => None,
+        Some("marker") => crate::app::forge_variants::marker(row["marker"].as_str()?).map(|m| m.block),
+        _ => tag_block(row["group"].as_str()?),
+    }
+}
+
 /// Shared entry point for tools that have picked a point on the level.
 pub(crate) fn place_at_hit(app: &mut App, hit: Option<[f32; 3]>, repeat: bool) {
     if !armed(app) {

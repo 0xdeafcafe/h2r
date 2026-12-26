@@ -941,10 +941,10 @@ impl PlayUi {
                     ui.text_disabled("Waiting for live frames");
                 }
             }
-            let mut live = app.layers.visible(scenario_edit::layers::LayerId::Live);
+            let mut live = app.layers.marked(scenario_edit::layers::LayerId::Live);
             if theme::checkbox(ui, "Show live objects in the viewport", &mut live) {
                 let mut layers = app.layers.clone();
-                layers.set(scenario_edit::layers::LayerId::Live, live);
+                layers.set_mark(scenario_edit::layers::LayerId::Live, live);
                 app.dispatch(crate::app::Action::SetLayers(layers));
             }
             theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest);

@@ -50,7 +50,8 @@ in, Cmd+Z is the text's own.
 
 The map's time of day is a property of the map: saved with it, and the map
 loads at it, in game too. The first place to change it is the bar along the
-foot of the level viewport, shown whenever a level is open:
+foot of the level viewport, shown while the Lighting or the Environment tool
+is open (`daylight::wanted`), as the sun's handle is:
 
 ```text
  ┌ viewport ─────────────────────────────────────────────────────────────────────┐

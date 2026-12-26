@@ -1,5 +1,5 @@
 //! The 3D viewport: the scenario crate's offscreen wgpu renderer
-//! ([`scenario_edit::render::Viewport`]: the sky, the textured structure
+//! ([`scenariofocus.kinds.extend(self.placing_label.is_some().then_some(BlockKind::NetgameFlags));edit::render::Viewport`]: the sky, the textured structure
 //! BSP, the placed objects' models and a glyph per placement without one)
 //! registered with `dear-imgui-wgpu` as an external texture and drawn as
 //! an ImGui image, with picking (Ctrl/Cmd adds to the selection), the
@@ -326,6 +326,13 @@ pub(crate) struct CameraPointer {
     pub height: f32,
 }
 
+/// A group row of the Outliner that has marks in the World.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ListRow {
+    Kind(BlockKind),
+    Volumes,
+}
+
 /// What the GPU side the viewport needs while the UI is built.
 pub struct Gpu<'a> {
     pub device: &'a wgpu::Device,
@@ -441,6 +448,9 @@ pub struct ViewportView {
     selection_chip: Option<([f32; 4], String)>,
     /// The placements' captions over the game's picture.
     picture_marks: picture_marks::PictureMarks,
+    /// The Outliner row whose marks draw, one a tree (`ui::placement_tree`),
+    /// and the frame it was last drawn picked on.
+    listed: [Option<(ListRow, usize)>; 2],
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
     /// Leave the time-of-day bar and the sun's handle out: the Cinematics
@@ -500,6 +510,7 @@ impl ViewportView {
             gizmo_seen: None,
             selection_chip: None,
             picture_marks: Default::default(),
+            listed: [None; 2],
             daylight: Default::default(),
             no_daylight: false,
             world_marks: Default::default(),
@@ -522,6 +533,34 @@ impl ViewportView {
     #[cfg(test)]
     pub(crate) fn project_marks_for_tests(&mut self, app: &App, camera: &geometry::Camera, size: [u32; 2]) {
         self.picture_marks.refresh(app, camera, size);
+    }
+
+    /// The open group row picked in the Outliner's tree `slot` on `frame`:
+    /// its marks draw while the tree says so.
+    pub(crate) fn list(&mut self, slot: usize, row: Option<ListRow>, frame: usize) {
+        self.listed[slot] = row.map(|row| (row, frame));
+    }
+
+    /// The marks being worked on (`picture_marks::Focus`): the Outliner's
+    /// row, what the armed tool places, and what the pointer is over.
+    fn focus(&self, app: &App, frame: usize) -> picture_marks::Focus {
+        let mut focus = picture_marks::Focus { volumes: self.drawing_volume, hover: self.hover, ..Default::default() };
+        // A tree that is not drawn any more says nothing.
+        for (row, _) in self.listed.iter().flatten().filter(|(_, at)| frame.saturating_sub(*at) <= 2) {
+            match row {
+                ListRow::Kind(kind) => {
+                    focus.kinds.insert(*kind);
+                }
+                ListRow::Volumes => focus.volumes = true,
+            }
+        }
+        focus.kinds.extend(self.placing.map(|(kind, _)| kind));
+        focus.kinds.extend(self.placing_label.map(|_| BlockKind::NetgameFlags));
+        focus.kinds.extend(crate::ui::forge_palette::armed_block(app));
+        if app.place_tools.scatter.armed {
+            focus.kinds.insert(app.place_tools.scatter.item.block);
+        }
+        focus
     }
 
     /// Whether the camera has the mouse (keyboard shortcuts then fly).
@@ -613,6 +652,8 @@ impl ViewportView {
             // and handles stay (`world_marks`).
             let by_game = app.pairing.placements.drawn_by_game();
             self.picture_marks.set_game_draws(by_game);
+            let focus = self.focus(app, ui.frame_count());
+            self.picture_marks.set_focus(focus);
             self.picture_marks.set_extras(world_marks::collect(app, &mut self.world_marks, &self.mesh, &live, live_changed, ui.frame_count()));
             live.overlay(ui, &drawn_by, rect, by_game);
             cinematics::overlay(ui, app, &drawn_by, rect, by_game);
@@ -1932,6 +1973,31 @@ pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, app: &Ap
 mod tests {
     use super::*;
     use scenario_edit::{RotationField, Transform};
+
+    /// The kinds being worked on are the Outliner's open row's and what an
+    /// armed tool places; a tree no longer drawn says nothing.
+    #[test]
+    fn the_outliners_row_and_the_armed_tool_ask_for_their_kinds() {
+        let app = App::new();
+        let mut viewport = ViewportView::new();
+        assert_eq!(viewport.focus(&app, 10), picture_marks::Focus::default());
+
+        viewport.list(0, Some(ListRow::Kind(BlockKind::StartingLocations)), 10);
+        viewport.list(1, Some(ListRow::Volumes), 10);
+        let focus = viewport.focus(&app, 11);
+        assert_eq!(focus.kinds, [BlockKind::StartingLocations].into());
+        assert!(focus.volumes);
+        viewport.list(1, None, 11);
+        assert!(!viewport.focus(&app, 11).volumes);
+        assert!(viewport.focus(&app, 20).kinds.is_empty(), "the Outliner is closed");
+
+        viewport.arm_place(BlockKind::Vehicles, None);
+        assert_eq!(viewport.focus(&app, 20).kinds, [BlockKind::Vehicles].into());
+        viewport.arm_volume();
+        assert!(viewport.focus(&app, 20).volumes);
+        viewport.disarm();
+        assert_eq!(viewport.focus(&app, 20), picture_marks::Focus::default());
+    }
 
     #[test]
     fn placing_snaps_x_and_y_to_the_grid_and_keeps_the_surface_height() {

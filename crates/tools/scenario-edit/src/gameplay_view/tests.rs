@@ -554,6 +554,24 @@ mod density {
         }
     }
 
+    /// What is kept under the pointer without being drawn has its glyph for
+    /// picking where a drawn one would, and no dot, count or shape.
+    #[test]
+    fn kept_targets_are_picked_and_never_drawn() {
+        let a = [flag(0, 0.0, 1), flag(1, 0.5, 1)];
+        for (distance, near) in [(18.0, true), (42.0, true), (48.0, false)] {
+            let cam = camera(distance);
+            let mut f = rest(&a[..1], &cam);
+            let drawn = f.clone();
+            f.keep_targets(&a, &cam, SIZE);
+            assert_eq!(f.glyph_visible(a[1].target), near, "{distance}");
+            assert_eq!(f.near_alpha(a[0].target), drawn.near_alpha(a[0].target));
+            assert_eq!(f.near_alpha(a[1].target), 0.0);
+            assert_eq!((f.counts, f.clusters.len()), (drawn.counts, 0));
+            assert_eq!(f.batches.glyphs.len(), drawn.batches.glyphs.len());
+        }
+    }
+
     #[test]
     fn clusters_split_at_forty_pixels_by_kind_and_team() {
         let mut cam = camera(100.0);
