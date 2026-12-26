@@ -5,8 +5,10 @@
 //! step (`TagDoc::restore`). Checkpoints last while the map is open and
 //! are named in the draft's recovery file (`app/edit_target.rs`).
 use map::TagId;
+use serde_json::Value;
 
 use super::edit_lines;
+use super::field_addr::FieldPath;
 use super::tag_doc::TagSnapshot;
 use crate::App;
 
@@ -22,6 +24,39 @@ pub struct Checkpoint {
     /// The draft's changed bytes of the tag then.
     pub changed: usize,
     snap: TagSnapshot,
+    /// What the draft changed then: the field, its saved value and the
+    /// draft's.
+    fields: Vec<(FieldPath, Value, Value)>,
+}
+
+/// A field that a checkpoint has another value of than the draft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Differs {
+    pub path: FieldPath,
+    pub then: Value,
+    pub now: Value,
+}
+
+/// What the draft changes of `tag`: the field, saved and draft.
+fn changed(doc: &super::tag_doc::TagDoc, tag: TagId) -> Vec<(FieldPath, Value, Value)> {
+    edit_lines::of_one(doc, tag).items.into_iter().map(|i| (i.addr.path, i.saved, i.draft)).collect()
+}
+
+/// The fields that differ between two drafts of one saved tag, each a
+/// list of what it changes: `then`'s, then those only `now` changes.
+fn differ(then: &[(FieldPath, Value, Value)], now: &[(FieldPath, Value, Value)]) -> Vec<Differs> {
+    let of = |list: &[(FieldPath, Value, Value)], path: &FieldPath| list.iter().find(|(p, ..)| p == path).map(|(_, _, v)| v.clone());
+    let kept = then.iter().map(|(path, saved, was)| Differs {
+        path: path.clone(),
+        then: was.clone(),
+        now: of(now, path).unwrap_or_else(|| saved.clone()),
+    });
+    let since = now.iter().filter(|(path, ..)| of(then, path).is_none()).map(|(path, saved, is)| Differs {
+        path: path.clone(),
+        then: saved.clone(),
+        now: is.clone(),
+    });
+    kept.chain(since).filter(|d| d.then != d.now).collect()
 }
 
 /// The open map's checkpoints, oldest first.
@@ -49,6 +84,13 @@ impl App {
         if c.rev == self.tags.for_rev { &c.list } else { &[] }
     }
 
+    /// The fields of `tag` that its checkpoint `name` has another value of
+    /// than its draft.
+    pub fn checkpoint_differs(&self, tag: TagId, name: &str) -> Vec<Differs> {
+        let Some(c) = self.checkpoints().iter().find(|c| c.tag == tag && c.name == name) else { return Vec::new() };
+        differ(&c.fields, &changed(&self.tags, tag))
+    }
+
     /// Take a checkpoint of `tag`'s draft named `name` (a name taken
     /// already is that checkpoint taken again).
     pub fn checkpoint_add(&mut self, tag: TagId, name: &str) -> Result<Checkpoint, String> {
@@ -61,7 +103,7 @@ impl App {
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let c = Checkpoint { name: name.to_owned(), tag, tag_ref, at, changed: snap.changed(), snap };
+        let c = Checkpoint { name: name.to_owned(), tag, tag_ref, at, changed: snap.changed(), snap, fields: changed(&self.tags, tag) };
         let rev = self.tags.for_rev;
         let list = self.edits.checkpoints.for_rev(rev);
         list.retain(|x| !(x.tag == tag && x.name == c.name));
@@ -84,5 +126,24 @@ impl App {
             self.push_tag_patches();
         }
         Ok(changed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_field_differs_from_a_checkpoint_whichever_of_the_two_changed_it() {
+        let line = |path: &str, saved: Value, draft: Value| (FieldPath::new(path), saved, draft);
+        let then = [line("speed", json!(1), json!(2)), line("mode", json!("a"), json!("b")), line("same", json!(3), json!(4))];
+        let now = [line("speed", json!(1), json!(5)), line("same", json!(3), json!(4)), line("late", json!(7), json!(8))];
+        let differs = |path: &str, then: Value, now: Value| Differs { path: FieldPath::new(path), then, now };
+        assert_eq!(
+            differ(&then, &now),
+            [differs("speed", json!(2), json!(5)), differs("mode", json!("b"), json!("a")), differs("late", json!(7), json!(8))]
+        );
+        assert!(differ(&then, &then).is_empty());
     }
 }

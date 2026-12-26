@@ -16,7 +16,7 @@
 //!  CharacterLayer: HostPlacement { nodes: the pose, light: the rig's,
 //!        |                  colours: the definition's } -> stage_sorted
 //!        |   Opaque: layer 1 (depth, accumulation), layer 3
-//!        |   AfterLights: layer 2 (the emblem), layer 15
+//!        |   AfterLights: layer 2 (the emblem); Transparents: layer 15
 //!        v
 //!  LevelFrame { scene: [character], look: noon over the background's clear }
 //!        |   Renderer::draw_hosted (the graph, its post)
@@ -173,7 +173,7 @@ impl SceneLayer for CharacterLayer {
 
     /// Layer 1's ops (the accumulation target over the scene's depth),
     /// then layer 3's stage, in the `Opaque` slot; the sorted layer's stage
-    /// in `AfterLights` (`HostObjects::stage_sorted`).
+    /// in `Transparents` (`HostObjects::stage_sorted`).
     fn build_ops(
         &mut self,
         scene: &mut frame_scene::SceneBuilder,

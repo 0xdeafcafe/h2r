@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ::rules::events::{
-    self as doc, Condition, Event, EventList, Finding, Known, Repeat, Thing, Ticks, Trigger, check, read, write,
+    self as doc, Action as Does, Condition, Event, EventList, Finding, Known, Repeat, Thing, Ticks, Trigger, check, read, write,
 };
 use agent_proto::rules::ReloadMode;
 use scenario_edit::NameKind;
@@ -104,7 +104,7 @@ impl EventsNow {
     }
 
     fn written(&self, list: &EventList) -> Result<String, Vec<Finding>> {
-        let known = Known { level: &self.level.names, script: &self.things };
+        let known = Known { level: &self.level.names, script: &self.things, list: &self.list };
         write(&self.base, list, &known).map(|w| w.source)
     }
 }
@@ -178,6 +178,9 @@ pub enum EventAction {
     /// Put the selected thing of the level into the picked event, or into a
     /// new one. An area with no name is given one.
     Here,
+    /// The same with one of the level's squads, by its place in the
+    /// scenario.
+    Squad(usize),
     /// A new event after the picked one: this one, or one that is ready to
     /// be told what to do, by this name or the next free one.
     Add { name: Option<String>, event: Option<Box<Event>> },
@@ -401,6 +404,11 @@ impl App {
                 self.event_write(&now, &list, "edit event", Some(event), true)
             }
             EventAction::Here => self.event_here(),
+            EventAction::Squad(i) => {
+                let squad = self.session.encounters().and_then(|s| s.now.squads.get(i));
+                let name = squad.ok_or_else(|| Refusal::Params(format!("there is no squad {i}")))?.name();
+                self.event_takes(&name)
+            }
             EventAction::Duplicate(i) => {
                 let from = there(i)?;
                 let copy = Event { name: make::free_name(&from.name, &list), ..from.clone() };
@@ -477,7 +485,12 @@ impl App {
             }
             (None, None, None) => return Err(refused("Press an area or a thing of the level")),
         };
-        // A name given just above is there only now.
+        self.event_takes(&name)
+    }
+
+    /// The level's `name` goes into the picked event, or into a new one.
+    fn event_takes(&mut self, name: &str) -> Result<Option<usize>, Refusal> {
+        // An area may have been given its name just before.
         let now = self.events_now();
         let mut list = now.list.clone();
         let at = match self.events.selected {
@@ -488,7 +501,7 @@ impl App {
                 list.events.len() - 1
             }
         };
-        let row = make::put(self.events.put, &name, &mut list.events[at], self.events.action, &now)
+        let row = make::put(self.events.put, name, &mut list.events[at], self.events.action, &now)
             .map_err(Refusal::Refused)?;
         self.event_write(&now, &list, "edit event", Some(at), false)?;
         self.events.action = row;
@@ -615,7 +628,8 @@ impl App {
     }
 }
 
-/// `to` in place of event `i`, with the others' conditions on its name.
+/// `to` in place of event `i`, under its name wherever an event asks about
+/// it or starts it.
 fn set(list: &mut EventList, i: usize, to: Event) {
     let was = std::mem::replace(&mut list.events[i], to).name;
     let name = list.events[i].name.clone();
@@ -629,11 +643,44 @@ fn set(list: &mut EventList, i: usize, to: Event) {
             event.clone_from(&name);
         }
     }
+    for a in list.events.iter_mut().flat_map(|e| &mut e.actions) {
+        if let Does::Start { event, .. } = a
+            && *event == was
+        {
+            event.clone_from(&name);
+        }
+    }
 }
 
-/// The script with event `i` alone, which goes once, a second into the
-/// round and whatever its conditions. One that needs the player who sets it
-/// off keeps its own trigger, given in words.
+/// `first` and every event it starts, those started by them among them,
+/// whatever their conditions. Nothing in it starts the event `first` is
+/// again.
+fn chain(list: &EventList, first: Event) -> EventList {
+    let mut out = vec![first];
+    let mut at = 0;
+    while at < out.len() {
+        let own = out[0].name.clone();
+        out[at].actions.retain(|a| !matches!(a, Does::Start { event, .. } if *event == own));
+        let starts: Vec<String> = out[at]
+            .actions
+            .iter()
+            .filter_map(|a| if let Does::Start { event, .. } = a { Some(event.clone()) } else { None })
+            .collect();
+        for name in starts {
+            if !out.iter().any(|e| e.name == name)
+                && let Some(e) = list.events.iter().find(|e| e.name == name)
+            {
+                out.push(Event { conditions: Vec::new(), ..e.clone() });
+            }
+        }
+        at += 1;
+    }
+    EventList { events: out }
+}
+
+/// The script with event `i` and those it starts alone. It goes once, a
+/// second into the round and whatever its conditions. One that needs the
+/// player who sets it off keeps its own trigger, given in words.
 fn alone(now: &EventsNow, i: usize) -> Result<(String, Option<String>), Vec<Finding>> {
     let event = &now.list.events[i];
     let soon = Event {
@@ -644,9 +691,9 @@ fn alone(now: &EventsNow, i: usize) -> Result<(String, Option<String>), Vec<Find
         ..event.clone()
     };
     let own = Event { when: event.when.clone(), ..soon.clone() };
-    let known = Known { level: &now.level.names, script: &now.things };
+    let known = Known { level: &now.level.names, script: &now.things, list: &now.list };
     let built = |e: Event| {
-        let list = EventList { events: vec![e] };
+        let list = chain(&now.list, e);
         doc::build(&now.base, &list, &known)?;
         now.written(&list)
     };

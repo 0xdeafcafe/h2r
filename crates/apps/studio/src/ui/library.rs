@@ -674,7 +674,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
     }
     let keep = opened.is_some();
     if let Some(address) = opened.or(asked.picked) {
-        pick_tag(app, &address, None, st.level_tags.get(&address).copied(), keep, ui.io().key_alt());
+        pick_tag(app, &address, None, st.level_tags.get(&address).copied(), keep, ui.io().key_alt() || st.show_uses);
         st.selected = Some(address);
     }
 }

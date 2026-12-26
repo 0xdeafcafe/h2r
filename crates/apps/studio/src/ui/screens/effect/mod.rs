@@ -189,6 +189,8 @@ pub(in crate::ui) struct EffectScreen {
     side: Side,
     alone: AloneSide,
     pick: Pick,
+    /// Its changes, its links and its history, as every tag has them.
+    beside: tag::side::Panes,
     ready: Option<(usize, Front)>,
 }
 
@@ -203,11 +205,13 @@ impl EffectScreen {
         self.ready = Some((frame, at));
         let Some(tag) = at.tag() else { return Some(at) };
         if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
-            let st = &mut cx.studio.tags;
-            st.begin(cx.app, &entry);
-            // The old panel's own tab follows the page.
-            st.sheet_tab = None;
-            st.panel.follow_level(cx.app, tag);
+            cx.studio.tags.begin(cx.app, &entry);
+            cx.studio.tags.panel.follow_level(cx.app, tag);
+            // The tab `tag.view` tells of follows the page.
+            if let Some(tab) = frame::kind_tab(entry.group).and_then(|k| k.rich).filter(|tab| cx.app.tag_fields.tab != *tab) {
+                cx.app.tag_fields.tab = tab.to_owned();
+            }
+            self.beside.sync(cx, &entry);
         }
         self.read(cx.app, at, tag);
         if let Some((of, items)) = cx.app.effect_made.take()
@@ -334,6 +338,18 @@ impl Screen for EffectScreen {
         panes
     }
 
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Right => Some("properties"),
+            Place::Foot => Some("timeline"),
+            _ => None,
+        }
+    }
+
+    fn note(&self, _app: &App, id: &str) -> Option<String> {
+        self.beside.note(id)
+    }
+
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
         let Some(tag) = self.ready(cx).and_then(Front::tag) else { return };
         match (pane, &self.shown) {
@@ -353,7 +369,7 @@ impl Screen for EffectScreen {
             ("properties" | "timeline", _) => super::parts::words_in(cx.ui, "It does not open here"),
             _ => {
                 if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
-                    tag::side::draw(pane, cx, &entry);
+                    self.beside.draw(pane, cx, &entry);
                 }
             }
         }

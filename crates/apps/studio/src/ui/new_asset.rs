@@ -1,6 +1,6 @@
 //! The New picture page (docs/apps/studio/new-asset.md; a page of the
 //! strip, docs/apps/studio/frame.md, "Tool pages"): File > New >
-//! New picture... and the command bar open it. Pick what to make, say what it shows, choose a size, an
+//! New picture... and the command pane open it. Pick what to make, say what it shows, choose a size, an
 //! art brief and the package, press **Make picture**; the picture is
 //! previewed (a texture tiled twice over, to see its seams), **Keep** puts
 //! it in a package and **Try again** makes another from the words as edited.

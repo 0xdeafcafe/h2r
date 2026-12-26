@@ -109,6 +109,8 @@ mod path_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod level_sky_tests;
+mod level_water_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;
@@ -329,6 +331,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
+        // A sky of the level's own, and a picture to give it
+        // (api/tests/level_sky_tests.rs).
+        m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
@@ -1831,14 +1836,14 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     // Open alone, as the panel's button does.
     let alone = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[1]"}));
     assert_eq!(alone["path"], "parts[1]");
-    // A weapon's page has its kind tab, then Tag data, Bytes, Live and
-    // Changes (docs/apps/studio/tag-editing.md, "Tabs"), and opens on the
-    // kind tab; another tab or view is refused by name.
+    // A weapon's page opens on Tag data, then has its kind tab, Bytes, Live
+    // and Changes (docs/apps/studio/tag-editing.md, "Tabs"); another tab or
+    // view is refused by name.
     let ids: Vec<&str> = alone["tabs"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["weapon", "data", "bytes", "live", "changes"]);
-    assert_eq!(alone["tabs"][0]["label"], "Weapon");
+    assert_eq!(ids, ["data", "weapon", "bytes", "live", "changes"]);
+    assert_eq!(alone["tabs"][1]["label"], "Weapon");
     assert!(alone["tabs"].as_array().unwrap().iter().all(|t| t["mark"].is_null()), "a clean tag, no game: no marks");
-    assert_eq!(alone["default_tab"], "weapon");
+    assert_eq!(alone["default_tab"], "data");
     assert_eq!(alone["state"], "ready");
     assert!(alone["scope"]["reach"].is_string(), "{}", alone["scope"]);
     let weapon = call(&mut api, &mut app, m::TAG_VIEW, json!({"tab": "weapon"}));
@@ -1849,7 +1854,7 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     assert_eq!(app.tag_fields.tab, "data");
     let refused = api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"})).unwrap_err();
     assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("weapon, data, bytes, live, changes"), "{}", refused.message);
+    assert!(refused.message.contains("data, weapon, bytes, live, changes"), "{}", refused.message);
     assert_eq!(
         code_of(api.call(&mut app, m::TAG_VIEW, json!({"view": "nope"}))),
         code::REFUSED

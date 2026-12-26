@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words, otherwise, used};
+use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, START, THEN, UP, WAIT, WHO, Words, otherwise, used};
 use super::read::{BLOCK_END, BLOCK_START, EVENT, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
     ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
@@ -124,6 +124,14 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
         out.push(&format!("global var {word}{LOCKED}: bool = false"));
         out.push(&format!("on round_start {{ {word}{LOCKED} = false }}"));
     }
+    // Over every event: one that starts another as a round starts does it
+    // after the new round has forgotten what waited.
+    for (e, (_, word)) in list.events.iter().zip(&book.names.events) {
+        if e.when == Trigger::Started {
+            out.push(&format!("global var {word}{START}: timer"));
+            out.push(&format!("on round_start {{ {word}{START} = 0s }}"));
+        }
+    }
     for (i, (lines, (name, word))) in events.iter().zip(&book.names.events).enumerate() {
         out.push("");
         out.places.push((out.line + 1, i, Part::Event));
@@ -214,6 +222,10 @@ enum Wants {
     /// Where a squad stands: a spot, or many things of one label.
     SquadPlace,
     Squad,
+    /// A squad of the kit, which a class and a count are placed in.
+    Slot,
+    /// A squad of the level's own.
+    LevelSquad,
     /// Something to take off the map.
     Removable,
     /// Whatever a line of script does with it.
@@ -228,9 +240,11 @@ impl Wants {
             Wants::Machine => k == Kind::Machine,
             Wants::Area => k == Kind::Area,
             Wants::Spot => matches!(k, Kind::Object | Kind::Machine | Kind::Area),
-            Wants::SquadPlace => !matches!(k, Kind::Squad(_)),
-            Wants::Squad => matches!(k, Kind::Squad(_)),
-            Wants::Removable => matches!(k, Kind::Object | Kind::Machine | Kind::Squad(_)),
+            Wants::SquadPlace => !k.is_squad(),
+            Wants::Squad => k.is_squad(),
+            Wants::Slot => matches!(k, Kind::Squad(_)),
+            Wants::LevelSquad => k == Kind::LevelSquad,
+            Wants::Removable => matches!(k, Kind::Object | Kind::Machine) || k.is_squad(),
             Wants::Any => true,
         }
     }
@@ -243,6 +257,8 @@ impl Wants {
             Wants::Spot => "an object or an area",
             Wants::SquadPlace => "an object, an area or a squad place",
             Wants::Squad => Kind::Squad(0).words(),
+            Wants::Slot => "a squad of the Firefight kit",
+            Wants::LevelSquad => Kind::LevelSquad.words(),
             Wants::Removable => "an object or a squad",
             Wants::Any => "a thing of the level",
         }
@@ -271,7 +287,7 @@ impl Book {
                     self.names.objectives.push((text.clone(), word));
                 }
             }
-            Trigger::Timer { .. } | Trigger::RoundStart => {}
+            Trigger::Timer { .. } | Trigger::RoundStart | Trigger::Started => {}
         }
         for (i, c) in e.conditions.iter().enumerate() {
             let part = Part::Condition(i);
@@ -288,6 +304,7 @@ impl Book {
             }
         }
         let mut locks: Vec<&str> = Vec::new();
+        let mut orders: Vec<(Part, &String)> = Vec::new();
         for (i, a) in e.actions.iter().enumerate() {
             let part = Part::Action(i);
             match a {
@@ -304,13 +321,21 @@ impl Book {
                 }
                 Action::Spawn { squads } => {
                     for s in squads {
-                        wanted.push((part, &s.squad, Wants::Squad));
+                        wanted.push((part, &s.squad, Wants::Slot));
                         wanted.push((part, &s.at, Wants::SquadPlace));
                     }
                 }
                 Action::DropShip { squad: s } => {
-                    wanted.push((part, &s.squad, Wants::Squad));
+                    wanted.push((part, &s.squad, Wants::Slot));
                     wanted.push((part, &s.at, Wants::SquadPlace));
+                }
+                Action::SpawnSquad { squad, order } => {
+                    wanted.push((part, squad, Wants::LevelSquad));
+                    orders.extend(order.as_ref().map(|o| (part, o)));
+                }
+                Action::Order { squad, order } => {
+                    wanted.push((part, squad, Wants::Squad));
+                    orders.push((part, order));
                 }
                 Action::PlaySound { at: Some(at), .. } => wanted.push((part, at, Wants::Spot)),
                 Action::Remove { what } => wanted.push((part, what, Wants::Removable)),
@@ -323,6 +348,9 @@ impl Book {
                 found.push((part, problem));
             }
         }
+        // One that is no name at all is said with the list's own.
+        let lost = |o: &&String| caps::ai_name_fault(o).is_none() && !level.has_order(o);
+        found.extend(orders.into_iter().filter(|(_, o)| lost(o)).map(|(part, o)| (part, Problem::NoOrder(o.clone()))));
         for door in locks {
             if let Some(t) = self.names.thing(door) {
                 self.names.locked.insert(t.word.clone());
@@ -349,7 +377,8 @@ impl Book {
                 if self.names.thing(&name).is_some() {
                     continue;
                 }
-                let Some(thing) = level.find(&name) else { continue };
+                // A line finds a squad of the level's own by itself.
+                let Some(thing) = level.find(&name).filter(|t| t.kind != Kind::LevelSquad) else { continue };
                 let own = self.base.labels.iter().find(|(text, ..)| *text == thing.label).map(|(_, w, _)| w.clone());
                 let word = own.unwrap_or_else(|| self.words.word(&name, otherwise(thing.kind)));
                 if used.contains(word.as_str())
@@ -396,6 +425,11 @@ impl Book {
             let word = self.words.take(name, otherwise(thing.kind));
             let decl = format!("const {word} = {slot} {}", shown(&word));
             (word, decl)
+        } else if thing.kind == Kind::LevelSquad {
+            ai_name(name)?;
+            let word = self.words.take(name, otherwise(thing.kind));
+            let decl = shown(&word);
+            (word, decl)
         } else {
             let label = &thing.label;
             if label.is_empty() || label.len() > ir::MAX_LABEL_BYTES || !label.chars().all(ir::label_char) {
@@ -424,7 +458,7 @@ impl Book {
                 let kind = match thing.kind {
                     Kind::Area => "zone",
                     Kind::SquadPlace => "objects",
-                    Kind::Object | Kind::Machine | Kind::Squad(_) => "object",
+                    Kind::Object | Kind::Machine | Kind::Squad(_) | Kind::LevelSquad => "object",
                 };
                 let decl = format!("label {word}: {kind} = {} {}", quote(label), shown(&word));
                 (word, decl)
@@ -460,7 +494,7 @@ fn check_event(e: &Event, list: &EventList, at: usize, found: &mut Found) {
         }
     }
     for (i, a) in e.actions.iter().enumerate() {
-        if let Err(p) = check_action(a, e) {
+        if let Err(p) = check_action(a, e, list) {
             found.push((Part::Action(i), p));
         }
     }
@@ -481,6 +515,15 @@ fn one_line(s: &str) -> Result<(), Problem> {
         return Err(Problem::Text("a name or a text is one line, with no control characters"));
     }
     Ok(())
+}
+
+/// The name of one of the level's squads or orders, as `level_squad` and
+/// `order_squad` take it.
+fn ai_name(s: &str) -> Result<(), Problem> {
+    match caps::ai_name_fault(s) {
+        None => Ok(()),
+        Some(_) => Err(Problem::Text("the name of a squad or an order is 1 to 31 characters")),
+    }
 }
 
 /// Text a player reads.
@@ -559,8 +602,20 @@ fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Pro
     }
 }
 
-fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
+fn check_action(a: &Action, e: &Event, list: &EventList) -> Result<(), Problem> {
     match a {
+        Action::Start { event, after } => {
+            range("the time", after.0, 0, i64::from(i32::MAX))?;
+            match list.events.iter().find(|o| o.name == *event) {
+                None => Err(Problem::UnknownEvent(event.clone())),
+                Some(o) if o.when != Trigger::Started => Err(Problem::NotStarted(event.clone())),
+                Some(_) if *event == e.name && after.is_zero() => {
+                    Err(Problem::Text("an event that starts itself again needs a time to wait"))
+                }
+                Some(_) => Ok(()),
+            }
+        }
+        Action::Wait { time } => range("the time", time.0, 1, i64::from(i32::MAX)),
         Action::Move { over, .. } => range("the time", over.0, 0, i64::from(i32::MAX)),
         Action::GoTo { percent, .. } => range("the way along", *percent, 0, 100),
         Action::Spawn { squads } => {
@@ -571,6 +626,8 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
             range("the wave's count", squads.iter().map(|p| i64::from(p.count)).sum::<i64>(), 1, ACTORS)
         }
         Action::DropShip { squad } => placing(squad),
+        Action::SpawnSquad { order, .. } => order.as_deref().map_or(Ok(()), ai_name),
+        Action::Order { order, .. } => ai_name(order),
         Action::PlayMusic { track } => path(track),
         Action::PlaySound { sound, .. } => path(sound),
         Action::Message { to, text: t } => {
@@ -716,9 +773,9 @@ pub(super) fn decimal(v: Decimal) -> String {
     format!("{sign}{whole}.{:05}", part * 100_000 / one)
 }
 
-/// Whether an action uses the player who set the event off.
-fn needs_player(e: &Event) -> bool {
-    e.actions.iter().any(|a| match a {
+/// Whether one of `actions` uses the player who set the event off.
+fn needs_player(actions: &[Action]) -> bool {
+    actions.iter().any(|a| match a {
         Action::Message { to, .. } => matches!(to, Audience::Player | Audience::TheirTeam),
         Action::Script { lines } => words(lines).contains(&"p"),
         _ => false,
@@ -756,7 +813,11 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     let once = e.repeat != Repeat::Always;
     let tracked = once || names.asked.contains(&e.name);
     let waits = !e.delay.is_zero();
-    let who = waits && e.when.gives_player() && needs_player(e);
+    let pauses: Vec<usize> = (0..e.actions.len()).filter(|&i| matches!(e.actions[i], Action::Wait { .. })).collect();
+    // What happens in a handler of its own, where the player is only known
+    // by what the event kept.
+    let later = if waits { 0 } else { pauses.first().copied().unwrap_or(e.actions.len()) };
+    let who = e.when.gives_player() && needs_player(&e.actions[later..]);
     let clock = match &e.when {
         Trigger::Timer { after } => Some(*after),
         _ => None,
@@ -764,7 +825,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     // The test a poll makes each tick, for a trigger the game tells no
     // script of.
     let poll = match &e.when {
-        Trigger::SquadBelow { squad, count } => Some(format!("squad_alive(squad({})) >= {count}", word(squad))),
+        Trigger::SquadBelow { squad, count } => Some(format!("squad_alive({}) >= {count}", squad_of(squad, names))),
         Trigger::Destroyed { object } => Some(format!("object_health({}) > 0.0", word(object))),
         _ => None,
     };
@@ -774,6 +835,9 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     }
     if waits {
         c.push(Part::Event, format!("global var {x}{WAIT}: timer"));
+    }
+    for (n, i) in pauses.iter().enumerate() {
+        c.push(Part::Action(*i), format!("global var {x}{THEN}{}: timer", n + 1));
     }
     if who {
         c.push(Part::Event, format!("global var {x}{WHO}: player? = none"));
@@ -791,6 +855,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     if waits {
         round.push(format!("{x}{WAIT} = 0s"));
     }
+    round.extend((1..=pauses.len()).map(|n| format!("{x}{THEN}{n} = 0s")));
     if let Some(after) = clock {
         round.push(format!("{x}{CLOCK} = {}", time(after)));
     }
@@ -816,7 +881,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
         }
         Trigger::SquadDown { squad } => {
             c.open(Part::Trigger, "on squad_dead(s) {");
-            terms.push((Part::Trigger, format!("s == squad({})", word(squad))));
+            terms.push((Part::Trigger, format!("s == {}", squad_of(squad, names))));
         }
         Trigger::Pressed { switch, team } => {
             c.open(Part::Trigger, format!("on press(p, {}) {{", word(switch)));
@@ -834,6 +899,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
             c.open(Part::Trigger, format!("on timer({}{SET}) {{", names.objective(text).unwrap_or("none")));
         }
         Trigger::RoundStart => c.open(Part::Trigger, "on round_start {"),
+        Trigger::Started => c.open(Part::Trigger, format!("on timer({x}{START}) {{")),
         Trigger::SquadBelow { .. } | Trigger::Destroyed { .. } => {
             c.open(Part::Trigger, "on tick {");
             c.open(Part::Trigger, format!("if {} {{", poll.as_deref().unwrap_or("false")));
@@ -849,6 +915,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     if waits {
         terms.push((Part::Event, format!("{x}{WAIT} == 0s")));
     }
+    terms.extend((1..=pauses.len()).map(|n| (Part::Event, format!("{x}{THEN}{n} == 0s"))));
     for (i, condition) in e.conditions.iter().enumerate() {
         terms.push((Part::Condition(i), test(condition, names)));
     }
@@ -878,36 +945,46 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
         c.depth += 1;
     }
 
-    if waits {
-        if who {
-            c.push(Part::Event, format!("{x}{WHO} = p"));
-        }
-        c.push(Part::Event, format!("{x}{WAIT} = {}", time(e.delay)));
-    } else {
-        actions(&mut c, e, x, tracked, names);
+    if who {
+        c.push(Part::Event, format!("{x}{WHO} = p"));
     }
+    if waits {
+        c.push(Part::Event, format!("{x}{WAIT} = {}", time(e.delay)));
+        on_wait(&mut c, Part::Event, x, WAIT, who);
+    }
+    actions(&mut c, e, x, tracked, who, names);
     while c.depth > 0 {
         c.close(Part::Event);
-    }
-    if waits {
-        c.open(Part::Event, format!("on timer({x}{WAIT}) {{"));
-        if who {
-            c.open(Part::Event, format!("if let p = {x}{WHO} {{"));
-        }
-        actions(&mut c, e, x, tracked, names);
-        while c.depth > 0 {
-            c.close(Part::Event);
-        }
     }
     c.lines
 }
 
-fn actions(c: &mut Code, e: &Event, x: &str, tracked: bool, names: &Names) {
+/// Ends the handler, and opens the one that goes on when `x`'s timer
+/// `timer` has run out.
+fn on_wait(c: &mut Code, part: Part, x: &str, timer: &str, who: bool) {
+    while c.depth > 0 {
+        c.close(part);
+    }
+    c.open(part, format!("on timer({x}{timer}) {{"));
+    if who {
+        c.open(part, format!("if let p = {x}{WHO} {{"));
+    }
+}
+
+fn actions(c: &mut Code, e: &Event, x: &str, tracked: bool, who: bool, names: &Names) {
     if tracked {
         c.push(Part::Event, format!("{x}{DONE} = true"));
     }
+    let mut pauses = 0;
     for (i, a) in e.actions.iter().enumerate() {
         let part = Part::Action(i);
+        if let Action::Wait { time: t } = a {
+            pauses += 1;
+            let timer = format!("{THEN}{pauses}");
+            c.push(part, format!("{x}{timer} = {}", time(*t)));
+            on_wait(c, part, x, &timer, who);
+            continue;
+        }
         let Action::Script { lines } = a else {
             c.push(part, action(a, names));
             continue;
@@ -941,8 +1018,8 @@ fn test(c: &Condition, names: &Names) -> String {
     let word = |name: &str| names.thing(name).map_or("none", |t| t.word.as_str());
     let event = |name: &str| names.event(name).unwrap_or("none").to_string();
     match c {
-        Condition::SquadBelow { squad, count } => format!("squad_alive(squad({})) < {count}", word(squad)),
-        Condition::SquadAtLeast { squad, count } => format!("squad_alive(squad({})) >= {count}", word(squad)),
+        Condition::SquadBelow { squad, count } => format!("squad_alive({}) < {count}", squad_of(squad, names)),
+        Condition::SquadAtLeast { squad, count } => format!("squad_alive({}) >= {count}", squad_of(squad, names)),
         Condition::PlayersIn { area, at_least } => {
             format!("count(players one where inside(one, {})) >= {at_least}", word(area))
         }
@@ -951,6 +1028,15 @@ fn test(c: &Condition, names: &Names) -> String {
         Condition::NotHappened { event: e } => format!("not {}{DONE}", event(e)),
         Condition::Chance { percent } => format!("random(100) < {percent}"),
         Condition::Script { test } => format!("({})", test.trim()),
+    }
+}
+
+/// A squad as the language says it: one of the kit's by its slot's word, one
+/// of the level's own by its name.
+fn squad_of(name: &str, names: &Names) -> String {
+    match names.thing(name) {
+        Some(Named { kind: Kind::LevelSquad, .. }) => format!("level_squad({})", quote(name)),
+        t => format!("squad({})", t.map_or("none", |t| t.word.as_str())),
     }
 }
 
@@ -1015,12 +1101,26 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
             format!("damage({}, {})", word(object), part_of(*percent))
         }
         Action::Remove { what } => match names.thing(what) {
-            Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),
+            Some(t) if t.kind.is_squad() => format!("erase_squad({})", squad_of(what, names)),
             _ => format!("delete({})", word(what)),
         },
+        Action::SpawnSquad { squad, order } => {
+            let squad = squad_of(squad, names);
+            match order {
+                Some(o) => format!("spawn_squad({squad}); order_squad({squad}, {})", quote(o)),
+                None => format!("spawn_squad({squad})"),
+            }
+        }
+        Action::Order { squad, order } => format!("order_squad({}, {})", squad_of(squad, names), quote(order)),
         Action::Cinematic { name } => format!("play_cinematic({})", quote(name)),
         Action::TimeOfDay { hour, pace } => format!("set_time_of_day({}, {})", decimal(*hour), decimal(*pace)),
         Action::ResetTimeOfDay => "reset_time_of_day()".into(),
+        Action::Start { event, after } => {
+            let after = if after.is_zero() { Ticks(1) } else { *after };
+            format!("{}{START} = {}", names.event(event).unwrap_or("none"), time(after))
+        }
+        // `actions` writes it: a wait is where a handler ends.
+        Action::Wait { .. } => String::new(),
         Action::Script { lines } => lines.clone(),
     }
 }

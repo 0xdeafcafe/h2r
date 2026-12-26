@@ -90,7 +90,7 @@ impl ToolView {
         readiness::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
-        self.event.world(marks);
+        self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
         water_tool::world(desk, marks);
@@ -259,15 +259,13 @@ impl ViewportView {
         blockout::overlay(ui, &stage.desk(), camera, origin, size, underlay, by_game);
         // Scatter's area and points, and the selected launcher's arc.
         place_tools::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        // The Water tool's outlines and handles, and its look dialog.
+        // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        water_tool::panel(ui, &mut stage.desk_mut(), origin, size);
-        water_tool::looks_popup(ui, &mut stage.desk_mut());
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
-        // The Path tool's curves and points, its panel and its piece picker.
+        // The Path tool's curves and points, and its piece picker.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        stage.path_panel(ui, origin, size);
+        stage.path_pieces(ui);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
@@ -314,7 +312,7 @@ impl ViewportView {
     pub(super) fn hover_marks(&self, ui: &Ui, stage: &mut dyn Stage, over: &Over<'_>, uv: [f32; 2], live: bool) {
         let (origin, size) = (over.origin, over.size);
         if let Some(pick) = self.tools.sky_hover.filter(|_| live)
-            && stage.live().and_then(|live| live.seen_at(uv)).is_none()
+            && !stage.live().is_some_and(|live| live.covered_at(uv))
         {
             let paint = crate::theme::paint();
             paint

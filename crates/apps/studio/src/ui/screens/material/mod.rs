@@ -154,8 +154,6 @@ impl Material {
                 if let Some(entry) = entry {
                     let st = &mut cx.studio.tags;
                     st.begin(cx.app, &entry);
-                    // The old panel's own tab follows the page.
-                    st.sheet_tab = None;
                 }
                 if other && self.curve {
                     cx.studio.tags.panel.close_curve();

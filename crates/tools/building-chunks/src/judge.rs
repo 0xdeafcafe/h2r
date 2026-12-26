@@ -5,13 +5,15 @@
 //! It is seen from eight ways round, far off, in squares a quarter of a
 //! unit wide, and measured on what shows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use building_kit::geom::{Vec3, dot, normalize, scale, sub};
 use building_kit::{Material, MaterialKind};
 use serde::Serialize;
 
+use crate::body::bodies;
 use crate::mass::Mass;
+use crate::source::HIDDEN;
 use crate::stairs::{Stairs, stairs};
 
 /// A square's side.
@@ -41,19 +43,37 @@ const SKYLINE: f32 = 0.3;
 const WAYS: f32 = 0.2;
 /// A way counts when this share of what shows faces it.
 const SHOWN: f32 = 0.005;
-/// Openings are looked for at this height, this much deeper than what is on
-/// both sides, and between these widths.
-const EYES: f32 = 0.7;
-const DEEPER: f32 = 0.7;
-const OPENING: [f32; 2] = [0.5, 9.0];
-/// What an opening may be high.
-const LINTEL: f32 = 6.0;
+/// An opening lies this much deeper than the wall on both sides of it and
+/// over it, or is lit or glazed. It is between these widths, at least so
+/// high, and no wall is looked for further off than the most of each.
+const DEEPER: f32 = 0.4;
+const WIDE: [f32; 2] = [0.5, 9.0];
+const HIGH: [f32; 2] = [0.75, 7.0];
+/// The least share of its box it fills, and of its two sides that is wall.
+const FILLS: f32 = 0.4;
+const FRAMED: f32 = 0.6;
+/// How far before a pane its frame may lie behind it.
+const PANE: f32 = 0.3;
+/// One this near the ground is a way in, the others are windows.
+const SILL: f32 = 0.6;
+/// Openings whose sills are this near in height are in one row.
+const ROW: f32 = 0.5;
 /// The highest flight where a style has none to go by: one storey.
 const STOREY: f32 = 5.0;
 /// How much further out of step than the style's own a flight may be.
 const UNEVEN: f32 = 0.05;
 /// The most squares across a picture.
 const WIDEST: usize = 1200;
+
+/// The most of a building's area that may lie in bodies that stand on
+/// nothing.
+const FLOATING: f32 = 0.01;
+/// The most that may stand apart from the rest: of a building longer than
+/// this, about 120 m, and beyond the style's own.
+const LONG: f32 = 39.4;
+pub(crate) const APART: f32 = 0.02;
+/// A structure with more of its back showing is part of a room.
+const SHELL: f32 = 0.15;
 
 /// What a building measures.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize)]
@@ -70,10 +90,12 @@ pub struct Judged {
     pub ways: usize,
     /// The share of its walls that lean.
     pub leaning: f32,
-    /// Openings at the height of someone's eyes, on its four sides.
+    /// Openings on its four sides: doorways, windows and arches.
     pub openings: usize,
+    /// Those of them on the ground.
+    pub doors: usize,
     /// How evenly they are spaced, 1 for just as far apart, where a side
-    /// has three or more.
+    /// has a row of three or more.
     pub rhythm: Option<f32>,
     /// The share of what shows that is the back of a face: a wall with no
     /// body.
@@ -81,6 +103,12 @@ pub struct Judged {
     /// The length of the holes, and of the foot that hangs over the ground.
     pub holes: f32,
     pub hanging: f32,
+    /// The share of its area that is under the ground.
+    pub under: f32,
+    /// The share of it that is not of its largest body, and that stands on
+    /// nothing.
+    pub apart: f32,
+    pub floating: f32,
     pub stairs: Stairs,
 }
 
@@ -95,6 +123,33 @@ impl Judged {
             ("walls that lean", self.leaning),
             ("openings", self.openings as f32),
         ]
+    }
+
+    /// Whether it is whole: closed, on the ground, with its outside out.
+    /// Only such a structure says how far a style goes.
+    pub fn is_sound(&self) -> bool {
+        self.holes == 0.0
+            && self.hanging == 0.0
+            && self.backs <= SHELL
+            && self.parted(APART).is_none()
+            && self.size[2] > 0.0
+    }
+
+    /// Why it is not one building, in a sentence. `most` is the share that
+    /// may stand apart.
+    pub fn parted(&self, most: f32) -> Option<String> {
+        let share = |x: f32| format!("{:.0}%", 100.0 * x);
+        if self.floating > FLOATING {
+            Some(format!("{} of it stands on nothing", share(self.floating)))
+        } else if self.under > HIDDEN {
+            Some(format!("{} of it is under the ground", share(self.under)))
+        } else if self.apart > most {
+            Some(format!("{} of it stands apart", share(self.apart)))
+        } else if self.size[0].max(self.size[1]) > LONG && self.apart > APART {
+            Some("It is a stretch of a level in more than one body".into())
+        } else {
+            None
+        }
     }
 
     /// What is wrong with its stairs, in a sentence.
@@ -132,14 +187,25 @@ impl Judged {
     }
 }
 
+/// The least a style's own differ by, in each measure, and what being poorer
+/// than its middle counts.
+const LEAST: [f32; 5] = [0.1, 0.5, 3.0, 0.1, 2.0];
+const POORER: f32 = 0.25;
+
 /// How far a style's own structures go, in each of [`Judged::measures`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Band {
     pub low: [f32; 5],
     pub middle: [f32; 5],
     pub high: [f32; 5],
-    /// The most backs that show of any of them.
+    /// How far apart the middle four fifths of them lie.
+    pub spread: [f32; 5],
+    /// Each of them.
+    pub own: Vec<[f32; 5]>,
+    /// The most backs that show of any of them, and the most that stands
+    /// apart.
     pub backs: f32,
+    pub apart: f32,
     /// The most flights of one that lead nowhere, the highest climb and the
     /// flight furthest out of step.
     pub stairs: Stairs,
@@ -158,7 +224,11 @@ impl Band {
             out.low[k] = at(0.0).unwrap_or(0.0);
             out.middle[k] = at(0.5).unwrap_or(0.0);
             out.high[k] = at(1.0).unwrap_or(0.0);
+            let spread = at(0.9).unwrap_or(0.0) - at(0.1).unwrap_or(0.0);
+            out.spread[k] = spread.max(LEAST[k]);
         }
+        out.own = own.iter().map(|j| j.measures().map(|m| m.1)).collect();
+        out.apart = own.iter().map(|j| j.apart).fold(APART, f32::max);
         out.backs = own.iter().map(|j| j.backs).fold(0.0, f32::max);
         let has = own.iter().map(|j| j.stairs).filter(|s| s.flights > 0);
         let none = Stairs {
@@ -170,6 +240,7 @@ impl Band {
             broken: all.broken.max(s.broken),
             rise: all.rise.max(s.rise),
             even: all.even.min(s.even),
+            ramps: all.ramps + s.ramps,
         });
         if out.stairs.flights == 0 {
             out.stairs.rise = STOREY;
@@ -177,16 +248,27 @@ impl Band {
         out
     }
 
-    /// How far outside the style's own range a building is, 0 for inside in
-    /// everything, and a little for being poorer than the middle of it.
+    /// How far a building's numbers are from those of the structure of the
+    /// game they are nearest to, in spreads of the style, and a little for
+    /// being poorer than the middle of it. 0 is just like one.
     pub fn off(&self, judged: &Judged) -> f32 {
-        let of = |(k, (_, x)): (usize, (&str, f32))| {
-            let (low, middle, high) = (self.low[k], self.middle[k], self.high[k]);
-            let whole = middle.abs().max(0.05);
-            let outside = (low - x).max(x - high).max(0.0) / whole;
-            outside + 0.25 * ((middle - x) / whole).clamp(0.0, 1.0)
+        let is = judged.measures().map(|m| m.1);
+        let from = |own: &[f32; 5]| -> f32 {
+            (0..5)
+                .map(|k| (is[k] - own[k]).abs() / self.spread[k].max(LEAST[k]))
+                .fold(0.0, |sum, x| sum + x)
         };
-        judged.measures().into_iter().enumerate().map(of).sum()
+        let nearest = self.own.iter().map(from).fold(f32::INFINITY, f32::min);
+        let poorer = |k: usize| {
+            let middle = self.middle[k];
+            ((middle - is[k]) / middle.abs().max(LEAST[k])).clamp(0.0, 1.0)
+        };
+        let poor: f32 = (0..5).map(poorer).sum();
+        if self.own.is_empty() {
+            0.0
+        } else {
+            nearest + POORER * poor
+        }
     }
 }
 
@@ -196,6 +278,8 @@ struct Seen {
     high: usize,
     /// By square: how near, and into `faces`.
     cells: Vec<Option<(f32, u32)>>,
+    /// By square: how near the nearest glass is.
+    glass: Vec<f32>,
 }
 
 /// A face as one picture has it.
@@ -204,6 +288,7 @@ struct Shown {
     flat: Option<[f32; 3]>,
     normal: Vec3,
     back: bool,
+    lit: bool,
 }
 
 impl Seen {
@@ -243,7 +328,18 @@ fn corners(line: &[f32]) -> usize {
     found
 }
 
-fn see(mass: &Mass, clear: &[bool], from: [f32; 2], top: f32) -> (Seen, Vec<Shown>) {
+/// What a material does to what is seen.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Looks {
+    Solid,
+    Lit,
+    /// Seen through, and there.
+    Glass,
+    /// Not there at all.
+    Nothing,
+}
+
+fn see(mass: &Mass, looks: &[Looks], from: [f32; 2], top: f32) -> (Seen, Vec<Shown>) {
     let eye: Vec3 = [from[0], from[1], 0.0];
     let right: Vec3 = [-from[1], from[0], 0.0];
     // From end to end of what stands above the ground, not of the box round
@@ -261,6 +357,7 @@ fn see(mass: &Mass, clear: &[bool], from: [f32; 2], top: f32) -> (Seen, Vec<Show
         wide,
         high,
         cells: vec![None; wide * high],
+        glass: vec![f32::NEG_INFINITY; wide * high],
     };
     let mut faces = Vec::with_capacity(mass.skins.len());
     for s in &mass.skins {
@@ -271,6 +368,8 @@ fn see(mass: &Mass, clear: &[bool], from: [f32; 2], top: f32) -> (Seen, Vec<Show
             .points()
             .map(|p| [(dot(p, right) - across[0]) / CELL, p[2] / CELL, dot(p, eye)]);
         let number = faces.len() as u32;
+        let looks = looks.get(usize::from(s.material)).copied();
+        let looks = looks.unwrap_or(Looks::Solid);
         let flat = (to_eye.abs() > 0.1).then(|| {
             let across = -dot(normal, right) * CELL / to_eye;
             let up = -normal[2] * CELL / to_eye;
@@ -280,8 +379,9 @@ fn see(mass: &Mass, clear: &[bool], from: [f32; 2], top: f32) -> (Seen, Vec<Show
             flat,
             normal,
             back: to_eye < 0.0,
+            lit: looks == Looks::Lit,
         });
-        if clear.get(usize::from(s.material)).copied().unwrap_or(false) || to_eye.abs() < 1e-4 {
+        if looks == Looks::Nothing || to_eye.abs() < 1e-4 {
             continue;
         }
         let area =
@@ -311,6 +411,11 @@ fn see(mass: &Mass, clear: &[bool], from: [f32; 2], top: f32) -> (Seen, Vec<Show
                     continue;
                 }
                 let near = w[0] * p[0][2] + w[1] * p[1][2] + w[2] * p[2][2];
+                if looks == Looks::Glass {
+                    let glass = &mut seen.glass[y * wide + x];
+                    *glass = glass.max(near);
+                    continue;
+                }
                 let cell = &mut seen.cells[y * wide + x];
                 if cell.is_none_or(|(had, _)| near > had) {
                     *cell = Some((near, number));
@@ -336,30 +441,141 @@ fn has_depth(seen: &Seen, face: &[f32; 3], x: usize, y: usize) -> bool {
     across.clone().any(|x| off(x, y)) || up.clone().any(|y| off(x, y))
 }
 
-/// The middles of the openings along one side, in units.
-fn openings(seen: &Seen) -> Vec<f32> {
-    let y = ((EYES / CELL) as usize).min(seen.high - 1);
-    let near = |x: usize| seen.at(x, y).map_or(f32::NEG_INFINITY, |c| c.0);
+/// The highest of the `reach` values before each, by a queue of those that
+/// may still be it.
+fn before(values: impl Iterator<Item = f32>, reach: usize) -> Vec<f32> {
+    let mut queue: VecDeque<(usize, f32)> = VecDeque::new();
     let mut out = Vec::new();
-    let mut x = 1;
-    while x < seen.wide {
-        let jamb = near(x - 1);
-        if !jamb.is_finite() || near(x) > jamb - DEEPER {
-            x += 1;
-            continue;
+    for (i, x) in values.enumerate() {
+        while queue.front().is_some_and(|(at, _)| at + reach < i) {
+            queue.pop_front();
         }
-        let end = (x..seen.wide).find(|x| near(*x) > jamb - DEEPER);
-        let Some(end) = end else { break };
-        let wide = (end - x) as f32 * CELL;
-        let middle = (x + end) / 2;
-        let above = y + 1..((LINTEL / CELL) as usize).min(seen.high);
-        let mut lintel = above.filter_map(|y| seen.at(middle, y));
-        if wide >= OPENING[0] && wide <= OPENING[1] && lintel.any(|(n, _)| n > jamb - DEEPER) {
-            out.push(0.5 * (x + end) as f32 * CELL);
+        out.push(queue.front().map_or(f32::NEG_INFINITY, |q| q.1));
+        while queue.back().is_some_and(|(_, had)| *had <= x) {
+            queue.pop_back();
         }
-        x = end + 1;
+        queue.push_back((i, x));
     }
     out
+}
+
+/// An opening in one side, in units: its middle along the side, and the
+/// height of its sill.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Opening {
+    middle: f32,
+    sill: f32,
+}
+
+/// The openings of one side: squares with wall nearer than them on both
+/// sides and above, that hang together and are the size of one.
+fn openings(seen: &Seen, faces: &[Shown]) -> Vec<Opening> {
+    let (wide, high) = (seen.wide, seen.high);
+    let near: Vec<f32> = seen
+        .cells
+        .iter()
+        .map(|c| c.map_or(f32::NEG_INFINITY, |c| c.0))
+        .collect();
+    let squares = |x: f32| (x / CELL) as usize;
+    // The nearest wall to the left, to the right and above each.
+    let mut frame = vec![f32::INFINITY; wide * high];
+    let mut hold = |i: usize, x: f32| frame[i] = frame[i].min(x);
+    for y in 0..high {
+        let row = &near[y * wide..(y + 1) * wide];
+        let left = before(row.iter().copied(), squares(WIDE[1]));
+        let right = before(row.iter().rev().copied(), squares(WIDE[1]));
+        for x in 0..wide {
+            hold(y * wide + x, left[x].min(right[wide - 1 - x]));
+        }
+    }
+    for x in 0..wide {
+        let down = (0..high).rev().map(|y| near[y * wide + x]);
+        let above = before(down, squares(HIGH[1]));
+        for y in 0..high {
+            hold(y * wide + x, above[high - 1 - y]);
+        }
+    }
+    let is_open = |i: usize| {
+        let deep = near[i] + DEEPER;
+        let is_lit = seen.cells[i].is_some_and(|(_, n)| faces[n as usize].lit);
+        let glass = seen.glass[i];
+        frame[i].is_finite()
+            && (frame[i] >= deep
+                || (is_lit && frame[i] >= near[i] - PANE)
+                || (glass > near[i] - PANE && frame[i] >= glass - PANE))
+    };
+    let mut left: Vec<bool> = (0..wide * high).map(is_open).collect();
+    let mut out = Vec::new();
+    for first in 0..wide * high {
+        if !left[first] {
+            continue;
+        }
+        left[first] = false;
+        let mut cells = vec![first];
+        let mut next = 0;
+        while next < cells.len() {
+            let i = cells[next];
+            next += 1;
+            let (x, y) = (i % wide, i / wide);
+            let beside = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < wide).then_some(i + 1),
+                (y > 0).then(|| i - wide),
+                (y + 1 < high).then_some(i + wide),
+            ];
+            for j in beside.into_iter().flatten() {
+                if left[j] {
+                    left[j] = false;
+                    cells.push(j);
+                }
+            }
+        }
+        // The ends of each row of it, and whether the wall begins there.
+        let mut rows: BTreeMap<usize, [usize; 2]> = BTreeMap::new();
+        for i in &cells {
+            let row = rows.entry(i / wide).or_insert([wide, 0]);
+            *row = [row[0].min(i % wide), row[1].max(i % wide)];
+        }
+        let (Some((&foot, _)), Some((&head, _))) = (rows.first_key_value(), rows.last_key_value())
+        else {
+            continue;
+        };
+        let from = rows.values().map(|r| r[0]).min().unwrap_or(0);
+        let to = rows.values().map(|r| r[1]).max().unwrap_or(0) + 1;
+        let size = [to - from, head + 1 - foot].map(|n| n as f32 * CELL);
+        let fits = |x: f32, [least, most]: [f32; 2]| x >= least && x <= most;
+        let is_wall = |of: usize, x: Option<usize>, y: usize| {
+            let own = near[y * wide + of].max(seen.glass[y * wide + of]);
+            x.filter(|x| *x < wide)
+                .is_some_and(|x| near[y * wide + x] >= own - PANE && near[y * wide + x].is_finite())
+        };
+        let sides = rows.iter().map(|(y, [a, b])| {
+            usize::from(is_wall(*a, a.checked_sub(1), *y))
+                + usize::from(is_wall(*b, Some(b + 1), *y))
+        });
+        let framed = sides.sum::<usize>() as f32 / (2 * rows.len()) as f32;
+        let fills = cells.len() as f32 * CELL * CELL / (size[0] * size[1]);
+        if fits(size[0], WIDE) && fits(size[1], HIGH) && fills >= FILLS && framed >= FRAMED {
+            out.push(Opening {
+                middle: 0.5 * (from + to) as f32 * CELL,
+                sill: foot as f32 * CELL,
+            });
+        }
+    }
+    out
+}
+
+/// The middles of the longest row of openings, in order.
+fn row(openings: &[Opening]) -> Vec<f32> {
+    let of = |first: &Opening| {
+        let in_it = |o: &&Opening| (0.0..=ROW).contains(&(o.sill - first.sill));
+        let mut middles: Vec<f32> = openings.iter().filter(in_it).map(|o| o.middle).collect();
+        middles.sort_by(f32::total_cmp);
+        middles
+    };
+    let rows = openings.iter().map(of);
+    rows.reduce(|a, b| if b.len() > a.len() { b } else { a })
+        .unwrap_or_default()
 }
 
 /// How evenly three or more places are spaced.
@@ -375,33 +591,41 @@ fn evenly(places: &[f32]) -> Option<f32> {
 
 /// Measures a building. `materials` are its palette's.
 pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
-    let clear: Vec<bool> = materials
+    let looks: Vec<Looks> = materials
         .iter()
-        .map(|m| matches!(m.kind, MaterialKind::Clear | MaterialKind::Dressing))
+        .map(|m| match m.kind {
+            MaterialKind::Dressing => Looks::Nothing,
+            MaterialKind::Clear if m.name.to_ascii_lowercase().contains("glass") => Looks::Glass,
+            MaterialKind::Clear => Looks::Nothing,
+            MaterialKind::Light => Looks::Lit,
+            _ => Looks::Solid,
+        })
         .collect();
-    let bounds = mass.bounds();
     let [holes, hanging] = mass.gaping();
+    let found = bodies(mass);
     let mut out = Judged {
         faces: mass.skins.len(),
         holes,
         hanging,
+        apart: found.apart,
+        floating: found.floating,
+        under: 1.0,
         stairs: stairs(mass),
         ..Judged::default()
     };
-    if mass.skins.is_empty() || bounds[1][2] <= 0.0 {
+    let Some((bounds, area)) = mass.standing() else {
         return out;
-    }
-    out.size = sub(
-        bounds[1],
-        [bounds[0][0], bounds[0][1], bounds[0][2].max(0.0)],
-    );
+    };
+    out.under = (1.0 - area / mass.area()).clamp(0.0, 1.0);
+    out.size = sub(bounds[1], bounds[0]);
+    out.size[2] = bounds[1][2];
     let (mut shown, mut backs) = (0usize, 0usize);
     let (mut upright, mut deep, mut lean) = (0usize, 0usize, 0usize);
     let (mut bends, mut width) = (0usize, 0.0);
     let mut ways: BTreeMap<[i8; 3], usize> = BTreeMap::new();
     let mut even: Vec<f32> = Vec::new();
     for (i, from) in FROM.into_iter().enumerate() {
-        let (seen, faces) = see(mass, &clear, from, bounds[1][2]);
+        let (seen, faces) = see(mass, &looks, from, bounds[1][2]);
         bends += corners(&seen.skyline());
         width += seen.wide as f32 * CELL;
         for y in 0..seen.high {
@@ -425,9 +649,10 @@ pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
             }
         }
         if i < 4 {
-            let places = openings(&seen);
-            out.openings += places.len();
-            even.extend(evenly(&places));
+            let found = openings(&seen, &faces);
+            out.openings += found.len();
+            out.doors += found.iter().filter(|o| o.sill <= SILL).count();
+            even.extend(evenly(&row(&found)));
         }
     }
     let share = |part: usize, all: usize| part as f32 / all.max(1) as f32;
@@ -514,8 +739,61 @@ mod tests {
         }
         front(&mut m, [0.0, 14.0], [0.0, 3.0], 3.0);
         let judged = judge(&m, &stone());
-        assert_eq!(judged.openings, 4, "{judged:?}");
+        assert_eq!((judged.openings, judged.doors), (4, 4), "{judged:?}");
         assert!(judged.rhythm.unwrap() > 0.95);
+    }
+
+    #[test]
+    fn windows_are_counted_whether_set_back_lit_or_glazed() {
+        let materials = ["stone_wall", "window_light", "glass_window"];
+        let materials: Vec<Material> = materials.map(|n| Material::new(n, false)).to_vec();
+        for (material, back) in [(0, 0.5), (1, 0.0), (2, 0.1)] {
+            // A closed box with two windows 2 wide and 1 high in its front.
+            let mut m = Mass::default();
+            let front = |m: &mut Mass, [a, b]: [f32; 2], [c, d]: [f32; 2], y: f32| {
+                quad(m, [[a, y, c], [b, y, c], [b, y, d], [a, y, d]]);
+            };
+            for x in [[0.0, 2.0], [4.0, 6.0], [8.0, 10.0]] {
+                front(&mut m, x, [0.0, 4.0], 0.0);
+            }
+            for x in [[2.0, 4.0], [6.0, 8.0]] {
+                front(&mut m, x, [0.0, 1.5], 0.0);
+                front(&mut m, x, [2.5, 4.0], 0.0);
+                front(&mut m, x, [1.5, 2.5], back);
+                for s in m.skins.iter_mut().rev().take(2) {
+                    s.material = material;
+                }
+            }
+            // A wall behind the glass.
+            front(&mut m, [0.0, 10.0], [0.0, 4.0], 0.6);
+            let judged = judge(&m, &materials);
+            assert_eq!((judged.openings, judged.doors), (2, 0), "{material}");
+        }
+    }
+
+    #[test]
+    fn a_wall_between_two_wings_is_no_opening() {
+        let judged = judge(&crate::fixtures::comb(), &stone());
+        assert_eq!(judged.openings, 0, "{judged:?}");
+    }
+
+    #[test]
+    fn what_is_in_more_than_one_body_is_told() {
+        let mut m = hall(4);
+        m.add(hall(4).along(crate::mass::Axis::X, 40.0));
+        let judged = judge(&m, &stone());
+        assert!(!judged.is_sound() && judge(&hall(4), &stone()).is_sound());
+        let why = |most: f32| judged.parted(most).unwrap();
+        assert!(why(0.02).ends_with("stands apart"));
+        assert!(why(0.6).ends_with("in more than one body"));
+
+        let mut m = hall(4);
+        m.add(hall(1).along(crate::mass::Axis::Z, 6.0));
+        let why = judge(&m, &stone()).parted(1.0).unwrap();
+        assert!(why.ends_with("stands on nothing"), "{why}");
+        let sunk = hall(4).along(crate::mass::Axis::Z, -2.5);
+        let why = judge(&sunk, &stone()).parted(1.0).unwrap();
+        assert!(why.ends_with("under the ground"), "{why}");
     }
 
     #[test]
@@ -548,6 +826,8 @@ mod tests {
         let band = Band::new(&[of(0.4), of(0.6), of(0.5)]);
         assert_eq!((band.low[0], band.middle[0], band.high[0]), (0.4, 0.5, 0.6));
         assert_eq!(band.off(&of(0.5)), 0.0);
+        // Just like one of the game's, but a poor one.
+        assert!(band.off(&of(0.4)) > 0.0 && band.off(&of(0.4)) < band.off(&of(0.45)));
         assert!(band.off(&of(0.1)) > band.off(&of(0.45)));
     }
 }

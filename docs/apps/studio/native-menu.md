@@ -25,7 +25,7 @@ Layout; Game Game types, Start the game, Inspect). Each item is an `Entry`:
 
 The Codex rows are for agents and are in no menu. An off item's
 tooltip in the window's menus says why; on macOS the reason is in the
-command bar and `shell.menus`.
+command pane and `shell.menus`.
 
 What each menu holds is in [frame.md](frame.md#menus). The window's row
 (`window_rows`) leaves out the system's own items and what the signed-in
@@ -36,7 +36,7 @@ File. `shell.capture {menu}` draws one open, by its title.
 
 About ick is a `WindowItem` (`WindowItem::About`), not AppKit's standard
 panel: ick draws its own About window (`src/ui/about.rs`) on every host.
-The item, the command bar and `shell.dialog {id: "about"}` open it; it is
+The item, the command pane and `shell.dialog {id: "about"}` open it; it is
 a window-drawn dialog, so a headless Studio refuses it
 (`app::dialogs::DIALOGS`).
 
@@ -49,7 +49,7 @@ a window-drawn dialog, so a headless Studio refuses it
 |           After H2EK -----------------------------    |  240x480  |  |
 |           the homage, wrapped to the column           |           |  |
 |           Where things are -----------------------    |           |  |
-|           [Cmd+K] Command bar  [Cmd+P] Quick open     +-----------+  |
+|           [Cmd+K] Command pane  [Cmd+/] All shortcuts  +-----------+  |
 |           Credits, the source link                    |  caption  |  |
 |                                                       +-----------+  |
 | [Copy version info]                                           [ OK ] |
@@ -59,7 +59,7 @@ a window-drawn dialog, so a headless Studio refuses it
 | Part | Holds |
 |---|---|
 | Left | ick's [portrait](#icks-mark) at 96 pt, rendered by `app_icon::ick::icon` with an optional [logo override](#the-logo-slot) |
-| Middle, 380 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command bar, Quick open, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
+| Middle, 380 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command pane, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
 | Right | the photo card (`ui::about::photo_card`) |
 | Footer | **Copy version info** at the left puts the build rows on the clipboard (one `label: value` line each, after `ick (h2studio)`) and reads **Copied** for 1.5 s; **OK**, the primary, at the right, carries the Enter ring. Enter, Escape and the close button dismiss the window |
 

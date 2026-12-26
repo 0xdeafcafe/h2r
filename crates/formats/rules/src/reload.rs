@@ -399,6 +399,24 @@ on kill(victim, killer) {
     }
 
     #[test]
+    fn labels_may_join_and_a_spawn_rule_keeps_its_own() {
+        const SPAWNS: &str = "rules \"Labels\" 1\ntype slayer\nteams 2\nrequires player.spawn\nlabel start: spawns\n\
+                              on round_start { spawn_areas(team 0, start, 2) }\n";
+        let old = ir(SPAWNS);
+        // The new one stands before it in the table.
+        let more = SPAWNS.replacen("label start", "label yard: zone\nlabel start", 1) + "on enter(yard, o) { }\n";
+        let new = ir(&more);
+        assert_eq!(compatible(&old, &new), Ok(()));
+        let mut ext = Vm::new(old.clone(), 1, 0).unwrap().ext().clone();
+        ext.spawns[0] = Some(Spawns::Areas { label: 0, number: 2 });
+        carry(&old, &new, &mut ext);
+        assert_eq!(new.labels[1].text, "start");
+        assert_eq!(ext.spawns[0], Some(Spawns::Areas { label: 1, number: 2 }));
+        // One that is gone may be one the state names.
+        assert_eq!(compatible(&new, &old), Err(vec![Reason::Label { text: "yard".into() }]));
+    }
+
+    #[test]
     fn another_engine_is_not() {
         let new = edited("type slayer", "type oddball");
         let why = compatible(&ir(BASE), &new).unwrap_err();

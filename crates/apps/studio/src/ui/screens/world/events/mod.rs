@@ -8,6 +8,8 @@ mod sheet;
 
 use std::sync::Arc;
 
+use ::rules::events::Action as Does;
+
 use super::hand::Hand;
 use crate::app::events::make::Put;
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, words};
@@ -22,7 +24,7 @@ use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 /// The parts of the options bar: what a press puts in.
 const PUTS: [(Put, &str, Icon, &str, &str); 4] = [
     (Put::Area, "event-put-area", Icon::Volume, "Area", "The event happens when a player enters the area you press or draw"),
-    (Put::Squad, "event-put-squad", Icon::Squad, "Squad", "A squad spawns at the area or the thing you press"),
+    (Put::Squad, "event-put-squad", Icon::Squad, "Squad", "The squad you press spawns, or one of the Firefight kit does at the area or the thing you press"),
     (Put::Place, "event-put-place", Icon::Target, "Place", "What is picked under Do happens at the area or the thing you press"),
     (Put::Door, "event-put-door", Icon::Door, "Door", "The event opens the door you press"),
 ];
@@ -161,7 +163,8 @@ impl Events {
         let row = event.zip(app.events.action).and_then(|(e, row)| e.actions.get(row));
         match (app.events.put, row) {
             (Put::Area, _) => "Drag on the ground to draw an area, or press one".into(),
-            (Put::Squad, _) => "Press an area or a thing, and a squad spawns there".into(),
+            (Put::Squad, Some(Does::Order { .. })) => "Press the squad the order is for".into(),
+            (Put::Squad, _) => "Press a squad to spawn it, or an area or a thing for a Firefight squad".into(),
             (Put::Place, Some(row)) => format!("Press where this happens: {}", words::action(row)),
             (Put::Place, None) => "Pick something under Do first, then press where it happens".into(),
             (Put::Door, _) => "Press a door, and the event opens it".into(),

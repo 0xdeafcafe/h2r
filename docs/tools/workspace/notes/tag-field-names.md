@@ -227,7 +227,6 @@ subtree.
 | unit +0xe0, +0xf0 and block_198 +0x4 | Two, three and three words respectively | Angular range and two three-float vectors | These fields cross our word boundaries. |
 | unit block_1a8 +0x4 | Two words | Tag reference | The reference straddles our fields and lacks a matching schema fixup. |
 | vehi block_1c8 +0x24; +0x44, +0x4c, +0x6c, +0x88 | Three words; four pairs of words | Three-float vector; two float ranges and two angular ranges | They straddle our fields. The converter writes the camera angle bounds as individual words. |
-| vehi +0x1ec | Unsigned 32-bit vehicle flags | 32-bit flag set | The vehicle builder uses the existing integer representation. |
 | vehi block_2f8 +0x70, +0x80, +0x90, +0xa0, +0xb0, +0xc0, +0xd0, +0xe0 | Three words at each offset | Three-float sphere positions | These span separate fields. The vehicle builder writes each coordinate by word offset. |
 
 #### Images, shaders and animations

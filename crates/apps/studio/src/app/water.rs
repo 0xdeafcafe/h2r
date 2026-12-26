@@ -109,7 +109,8 @@ struct Step {
 pub struct Water {
     /// The Water tool is in hand.
     pub on: bool,
-    /// The look dialog is open.
+    /// Asked to show the looks: the World's Water pane opens their list and
+    /// clears this.
     pub picker: bool,
     /// The picked placed surface's id. At most one of this and
     /// `builtin_selected` is set.
@@ -118,6 +119,9 @@ pub struct Water {
     pub builtin_selected: Option<String>,
     /// The level's own waters, as the game listed them.
     pub built_in: Vec<BuiltIn>,
+    /// The game has listed them for this level. Until then an empty list
+    /// is not an answer.
+    pub listed: bool,
     /// The pointer's ray of a click that hit no placed water, for
     /// `play::water` to take and ask the game which built-in water it
     /// meets. Another pick, the tool or another map drops it.
@@ -143,15 +147,12 @@ pub struct Water {
     pub pick_serial: u64,
     pub retry_state: Option<std::time::Instant>,
     pub reload: Reload,
-    /// The water panel's corners on screen while it is drawn (the pointer
-    /// over it starts no gesture).
-    pub panel: Option<([f32; 2], [f32; 2])>,
-    /// A height typed in the panel and not yet entered: the surface and the
-    /// value.
-    pub height_draft: Option<(String, f32)>,
     doc: Doc,
     /// The package and map the document was read for.
     key: Option<(String, String)>,
+    /// The open level the document was last followed to
+    /// ([`App::water_keep_up`]).
+    kept_up: Option<String>,
     undo: Vec<Step>,
     redo: Vec<Step>,
 }
@@ -312,6 +313,21 @@ impl App {
         self.water_target().err()
     }
 
+    /// Another level was opened: its water is read, and the game is asked
+    /// for the level's own, whatever tool is in hand. Once a frame.
+    pub fn water_keep_up(&mut self) {
+        let open = self.session.is_open().then(|| self.loaded_map().or_else(|| self.session.map_name()).map(bare)).flatten();
+        if open == self.water.kept_up {
+            return;
+        }
+        self.water.kept_up = open.clone();
+        if open.is_some()
+            && let Err(why) = self.desk_mut().water_follow()
+        {
+            self.info(why);
+        }
+    }
+
     /// [`DeskMut::water_take_state`], for `play::water`.
     pub fn water_take_state(&mut self, state: &serde_json::Value) {
         self.desk_mut().water_take_state(state);
@@ -376,6 +392,7 @@ impl DeskMut<'_> {
             self.water.looks_asked = false;
             self.water.game_looks.clear();
             self.water.built_in.clear();
+            self.water.listed = false;
             self.water.builtin_selected = None;
         }
         let file = wa::file_for(&key.1);
@@ -435,6 +452,7 @@ impl DeskMut<'_> {
         }
         if let Some(list) = state.get("built_in").and_then(|l| l.as_array()) {
             self.water.built_in = list.iter().filter_map(built_in).collect();
+            self.water.listed = true;
             if self.water.builtin_selected.as_ref().is_some_and(|id| !self.water.built_in.iter().any(|b| b.id == *id)) {
                 self.water.builtin_selected = None;
             }

@@ -150,7 +150,11 @@ fn refused(ui: &Ui, why: Option<&str>) {
 
 /// What is wrong with it, and what a match makes of it.
 fn in_a_match(ui: &Ui, now: &EventsNow, i: usize, event: &Event, open: &mut bool) {
-    let notes = words::in_a_match(event);
+    let mut notes = words::in_a_match(event);
+    let starts = |a: &Does| matches!(a, Does::Start { event: name, .. } if *name == event.name);
+    if event.when == Trigger::Started && !now.list.events.iter().flat_map(|e| &e.actions).any(starts) {
+        notes.push("No event starts it yet. Give another one Start another event under Do");
+    }
     let wrong: Vec<String> = now.problems(i).map(ToString::to_string).collect();
     if notes.is_empty() && wrong.is_empty() {
         return;
@@ -485,6 +489,8 @@ const fn action_icon(a: &Does) -> Icon {
         Does::Remove { .. } => Icon::Remove,
         Does::Cinematic { .. } => Icon::Film,
         Does::TimeOfDay { .. } | Does::ResetTimeOfDay => Icon::Sun,
+        Does::Start { .. } => Icon::Event,
+        Does::Wait { .. } => Icon::Clock,
         Does::Script { .. } => Icon::Script,
     }
 }
@@ -553,7 +559,19 @@ fn action_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>, player: boo
     take(s.kind(&kinds, |n| make::action(n, event, now)), at, was);
     match at {
         Does::Door { .. } | Does::GoTo { .. } | Does::Move { .. } | Does::Damage { .. } | Does::Remove { .. } => object_rows(s, at, was),
-        Does::Spawn { .. } | Does::DropShip { .. } => squad_rows(s, at, was),
+        Does::Spawn { .. } | Does::SpawnSquad { .. } | Does::DropShip { .. } => squad_rows(s, at, was),
+        Does::Order { .. } => {
+            s.named((&mut *at, was), ("do-order-squad", "Squad", "The squad that is told"), Take::Squad, |a| match a {
+                Does::Order { squad, .. } => Some(squad),
+                _ => None,
+            });
+            let now = s.now;
+            let says = ("do-order", "Order", "The level's order it goes by from here");
+            s.listed((at, was), says, Icon::Target, now.level.names.orders(), make::NO_ORDER, |a| match a {
+                Does::Order { order, .. } => Some(order),
+                _ => None,
+            });
+        }
         Does::Message { .. } | Does::Title { .. } | Does::Objective { .. } => line_rows(s, at, was, player),
         Does::PlayMusic { .. } | Does::PlaySound { .. } | Does::Cinematic { .. } | Does::TimeOfDay { .. } => show_rows(s, at, was),
         Does::Script { lines } if lines.trim().contains('\n') => {
@@ -572,6 +590,24 @@ fn action_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>, player: boo
         Does::StopMusic => lines(s.ui, Icon::Info, t::DIM, "The music an event plays stops"),
         Does::Checkpoint => lines(s.ui, Icon::Info, t::DIM, "Players spawn near where they stand, until the next one"),
         Does::ResetTimeOfDay => lines(s.ui, Icon::Info, t::DIM, "The game type's hour again, or the level's own light"),
+        Does::Start { .. } => {
+            let others = make::startable(&s.now.list);
+            s.listed((&mut *at, was), ("do-start", "Event", "The event that happens next"), Icon::Event, &others, make::NONE_STARTS, |a| match a {
+                Does::Start { event, .. } => Some(event),
+                _ => None,
+            });
+            seconds(s, (at, was), ("do-start-after", "Waits", "How long from here until it happens. 0 is at once"), |a| match a {
+                Does::Start { after, .. } => Some(after),
+                _ => None,
+            });
+        }
+        Does::Wait { .. } => {
+            let time = Num { ends: [0.1, Num::SECONDS.ends[1]], ..Num::SECONDS };
+            s.number((at, was), ("do-wait", "Waits", "What is under it in Do happens this much later"), time, |v| words::seconds(*v), words::ticks, |a| match a {
+                Does::Wait { time } => Some(time),
+                _ => None,
+            });
+        }
     }
     false
 }
@@ -630,7 +666,7 @@ fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
         names: &ARRIVES,
         on: usize::from(matches!(at, Does::DropShip { .. })),
         was: was.and_then(|w| match w {
-            Does::Spawn { .. } => Some(0),
+            Does::Spawn { .. } | Does::SpawnSquad { .. } => Some(0),
             Does::DropShip { .. } => Some(1),
             _ => None,
         }),
@@ -641,9 +677,13 @@ fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
             [squad] => Ok(Does::DropShip { squad: squad.clone() }),
             _ => Err("A drop ship brings one squad, and this spawns several".into()),
         },
+        (1, Does::SpawnSquad { .. }) => Err("A drop ship brings a squad of the Firefight kit, and this is one of the level's own".into()),
         (_, same) => Ok(same.clone()),
     });
     take(picked, at, was);
+    if let Does::SpawnSquad { .. } = at {
+        return own_squad_rows(s, at, was);
+    }
     let count_of = |a: &Does| if let Does::Spawn { squads } = a { squads.len() } else { 1 };
     let squads = count_of(&*at);
     let classes: Vec<(String, String)> = make::classes().into_iter().map(|c| (c.to_owned(), cap(&c.replace('_', " ")))).collect();
@@ -660,7 +700,15 @@ fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
                 gone = Some(k);
             }
         }
-        s.named((&mut *at, was), ("do-squad", "Squad", "Which of the Firefight kit's squads it is, for other events to ask about"), Take::Squad, |a| placing(a, k).map(|p| &mut p.squad));
+        // One squad at once may be the level's own in its place.
+        let of = if matches!(at, Does::Spawn { .. }) && squads == 1 { Take::Squad } else { Take::Slot };
+        s.named((&mut *at, was), ("do-squad", "Squad", "Which squad it is, for other events to ask about"), of, |a| spawned(a, k));
+        if of == Take::Squad {
+            make::settle(at, s.event, s.now);
+            if let Does::SpawnSquad { .. } = at {
+                return;
+            }
+        }
         s.choice((&mut *at, was), ("do-class", "Who", "What its members are"), None, &classes, NEVER, String::clone, |a| placing(a, k).map(|p| &mut p.class));
         count(s, (&mut *at, was), ("do-count", "How many", "How many members it has"), |a| placing(a, k).map(|p| &mut p.count));
         s.named((&mut *at, was), ("do-at", "Where", "Where it stands. Take Place in the bar and press one"), Take::Place, |a| placing(a, k).map(|p| &mut p.at));
@@ -677,6 +725,31 @@ fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
             squads.extend(made.clone().ok());
         }
         end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    }
+}
+
+/// The squad of a spawn, or of its place `k`, whichever kind it is of.
+fn spawned(a: &mut Does, k: usize) -> Option<&mut String> {
+    match a {
+        Does::SpawnSquad { squad, .. } => Some(squad),
+        a => placing(a, k).map(|p| &mut p.squad),
+    }
+}
+
+/// A squad of the level's own, which says itself who comes and where.
+fn own_squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
+    let now = s.now;
+    s.named((&mut *at, was), ("do-squad", "Squad", "Which squad it is, for other events to ask about"), Take::Squad, |a| spawned(a, 0));
+    make::settle(at, s.event, now);
+    let mut orders = vec![(None, "As the squad has it".to_owned())];
+    orders.extend(now.level.names.orders().iter().map(|o| (Some(o.clone()), o.clone())));
+    let says = ("do-then", "Then", "The level's order it goes by. The Squad tool makes them");
+    s.choice((&mut *at, was), says, None, &orders, NEVER, |o| o.clone().unwrap_or_default(), |a| match a {
+        Does::SpawnSquad { order, .. } => Some(order),
+        _ => None,
+    });
+    if let Does::SpawnSquad { .. } = at {
+        lines(s.ui, Icon::Info, t::DIM, "Who it is, how many there are and where they stand are the squad's own. The Squad tool has them");
     }
 }
 

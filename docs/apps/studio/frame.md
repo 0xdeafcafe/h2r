@@ -42,7 +42,7 @@ The words, one each across the window and the guide:
 
 | Row | Code | Holds |
 |---|---|---|
-| Title | `ui/shell/chrome.rs` | the product's mark, the front document's name (`*` after it while it has unsaved work) and the find box, which opens the [command bar](#command-bar). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
+| Title | `ui/shell/chrome.rs` | the product's mark, the front document's name (`*` after it while it has unsaved work) and the find box, which opens the [command pane](#command-pane). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
 | Menus | `ui/native_menu.rs` | every command ([Menus](#menus)). macOS shows the same menus in the system's menu bar too |
 | Toolbar | `ui/shell/toolbar.rs` | history, files, undo, the game, what waits on you, the package ([The toolbar](#the-toolbar)) |
 | Documents | `ui/shell/doc_tabs.rs` | one tab for each open page and document, over the document and no wider ([Documents](#documents)) |
@@ -159,7 +159,7 @@ key and reason everywhere.
 ```
 catalogue ──► the window's menus, and the system's on macOS
     │     ──► the toolbar's tools
-    │     ──► command bar rows (place · explanation or reason)
+    │     ──► command pane rows (place · explanation or reason)
     └─────► shell.menus / shell.menu
 ```
 
@@ -167,7 +167,7 @@ catalogue ──► the window's menus, and the system's on macOS
 |---|---|
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
-| Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command bar..., Quick open..., the two write rules. Edit follows the panel with the keys |
+| Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
 | View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
 | Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
 | Tag | Tag library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
@@ -412,7 +412,7 @@ as one page of the strip, never as a window over the frame
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
 | Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
-| New picture | `new-asset` | File > New > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
+| New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
 | Component kit | `kit` | Tools > Component kit | none |
 
@@ -560,7 +560,7 @@ The viewport's share follows what is in front of the Bench
 | Class | In front | Here | Bench |
 |---|---|---|---|
 | World | Here, a placement, the level's scenario or structure, a brush, a cinematic | 75 % | 25 %, at least 360 pt |
-| Form | a tag with no editor of its own, a string table, the Tag data, Bytes, Live and Changes lens of any tag | 50 % | 50 % |
+| Form | a tag with no editor of its own, a string table, the Tag data, Bytes and Live lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, at least 260 pt when the World is beside a tag | 80 % |
 
 The backtick key and `chain.layout {here}` set the share for the class in
@@ -804,7 +804,7 @@ Studio saves the last tool for each level in the session
 
 | Part | Rule |
 |---|---|
-| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the tag sheet's aside is folded to its rail, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
+| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the panes beside a tag are put away, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Pane | Holds |
 |---|---|
@@ -1094,9 +1094,9 @@ In [frame-content.md](frame-content.md#peek-and-edit-strip).
 
 In [frame-content.md](frame-content.md#keys).
 
-## Command bar
+## Command pane
 
-In [frame-content.md](frame-content.md#command-bar).
+In [frame-content.md](frame-content.md#command-pane).
 
 ## The test, read-only
 

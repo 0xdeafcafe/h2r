@@ -30,6 +30,7 @@ mod aim;
 pub(crate) mod anim;
 mod areas;
 pub(crate) mod bsp_mesh;
+mod bsp_build;
 mod bsp_whole;
 mod interact;
 mod layout;
@@ -117,6 +118,8 @@ mod sky;
 mod path;
 mod palettes;
 mod place;
+mod level_sky;
+mod level_water;
 mod terrain;
 mod water;
 mod inspect;
@@ -1142,21 +1145,21 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::COMMAND_LIST,
-        "Search ick's command bar. Use open mode for destinations. A prefix selects its own mode.",
-        r#"{"query":"string","mode?":"all|open","limit?":"integer"}"#,
-        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields}]"}"#,
-        r#"{"query":":level"}"#,
+        "What ick's command pane lists for `query`, best first: the open tag's fields, then tags, levels, packages, objects of the open level, commands, settings, keys and the API's methods. The first character narrows it to one kind: # tags, @ objects, : fields of the open tag, = its fields by value alone, > commands, / settings, ? keys. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all there is, every one with no text. A setting's `on` says which way it stands",
+        r#"{"query":"string","in?":"string","limit?":"integer"}"#,
+        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]"}"#,
+        r#"{"query":">level"}"#,
     ),
     def(
         m::COMMAND_RUN,
-        "Run a command.list entry by id in its query and mode. Pass the form fields in params.",
-        r#"{"id":"string","query":"string","mode?":"all|open","params?":"object"}"#,
+        "Run a command.list entry by id, with the query (and `in`) it was listed for. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","in?":"string","params?":"object"}"#,
         r#"{"result":"the target method's reply or the action log"}"#,
         r#"{"id":"method:shell.front","query":">shell.front","params":{"tab":"home"}}"#,
     ),
     def(
         m::SHELL_PANEL,
-        "Focus a dock panel and show its scope. The panel id is listed by the command bar. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
+        "Focus a dock panel and show its scope. The panel id is listed by the command pane. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
         r#"{"panel":"string"}"#,
         r#"{"panel":"string","scope":"string"}"#,
         r#"{"panel":"outliner"}"#,
@@ -1170,14 +1173,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command bar and this list read the same one). `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command pane and this list read the same one). `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
         r#"{"menu?":"string","match?":"string"}"#,
         r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]"}"#,
         r#"{"menu":"file"}"#,
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command bar and press Enter: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text with a > # @ : = prefix) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Agent panel, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Agent panel. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
+        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Agent panel, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Agent panel. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
         r#"{"text":"string"}"#,
         r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{session,short,new,queued,panel}"}"#,
         r#"{"text":"Which tags does this level use most?"}"#,
@@ -1192,7 +1195,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_DIALOG,
         "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, image-editor, model-editor, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
-        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open|agent} for command-bar"}"#,
+        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|agent} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),

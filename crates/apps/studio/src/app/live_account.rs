@@ -608,7 +608,7 @@ impl App {
     /// admin. Every outside way in asks (the Live menu shows its row to an
     /// admin alone): `Action::OpenPage("playlists")`, `shell.open`,
     /// `doc.open`, `shell.panel`, `--hopper` and `--tool playlists`; the
-    /// palette and the command bar hide its rows ([`LiveAccount::is_admin`]).
+    /// palette and the command pane hide its rows ([`LiveAccount::is_admin`]).
     pub fn playlists_refusal(&mut self) -> Option<&'static str> {
         (!self.live_account.admin_now()).then_some(PLAYLISTS_NOT_ADMIN)
     }

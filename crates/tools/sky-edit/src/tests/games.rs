@@ -45,6 +45,8 @@ fn an_author_is_told_what_is_not_drawn() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), ROWS.len());
-    let one = Sky { layers: vec![Layer::new("a", Kind::Stars(Stars::default()))], ..Sky::default() };
-    assert!(one.shows().iter().any(|r| r.part == "stars" && r.shows == Shows::No));
+    let mut one = Sky { layers: vec![Layer::new("a", Kind::Stars(Stars::default()))], ..Sky::default() };
+    one.weather.lightning.often = keyed(&[(1.0, 0.0), (5.0, 0.4)]);
+    let shows = |part: &str| one.shows().iter().find(|r| r.part == part).map(|r| r.shows);
+    assert_eq!(["stars", "lightning"].map(shows), [Some(Shows::Partly), Some(Shows::No)]);
 }

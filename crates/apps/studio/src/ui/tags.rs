@@ -1,29 +1,25 @@
-//! What the pages of a tag share: its form's rows ([`form`]), its links,
-//! its facts and its Bytes lens, and the editors of the kinds that have no
-//! screen yet ([`fields`]). The Tag screen (`ui::screens::tag`) draws the
-//! rest. Actions go through the same navigation and editing commands as
-//! the scene inspector.
-use std::{collections::{HashMap, HashSet}, path::PathBuf};
+//! What the Tag screen (`ui::screens::tag`) draws with: a tag's form rows
+//! ([`form`]), its facts, its bytes ([`hex`]) and the editors of the kinds
+//! that have no screen yet ([`kind_view`]). Actions go through the same
+//! navigation and editing commands as the scene inspector.
+use std::{collections::HashMap, path::PathBuf};
 
-use dear_imgui_rs::{ChildFlags, ListClipper, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{ListClipper, Ui};
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
 use serde_json::Value;
 use tags::repo::TagKey;
 
-use crate::app::tag_bundle::ImportOptions;
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
-use crate::app::frame::{Scope, TabOpen};
+use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
-use crate::app::shell::Dest;
 use crate::app::{Action, App, NavAction, TagAction, tag_api};
 use crate::fields::{self, PanelState};
 use crate::play::issues::IssueIndex;
 use crate::play::pair::Request;
 use super::inspector;
-use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::ui::kit::feedback::{self, Level};
@@ -33,30 +29,24 @@ use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
 #[path = "disc.rs"]
-mod disc;
+pub(in crate::ui) mod disc;
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
-pub(in crate::ui) mod aside;
 pub(crate) mod changes;
 pub(crate) mod class;
-pub(in crate::ui) mod drawer;
 pub(crate) mod grid;
 pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
 pub(in crate::ui) mod receipt;
 
-/// Resources the inspector lists at most.
+/// Resources the bytes list at most.
 const RESOURCES_SHOWN: usize = 200;
-
-/// The rows a Links group shows before **Show all**: beside the form, and
-/// stacked above it.
-const LINK_ROWS: (usize, usize) = (8, 4);
 
 /// The tool's UI-only state.
 #[derive(Default)]
 pub struct TagsUi {
-    browser: disc::Browser,
+    pub(in crate::ui) browser: disc::Browser,
     pub panel: PanelState,
     pub(super) data_active: bool,
     pub(in crate::ui) jump: super::screens::tag::jump::Jump,
@@ -74,32 +64,16 @@ pub struct TagsUi {
     /// The effects family's views' state (rich-editors.md, "Effects,
     /// particles, decals and sky").
     pub fx: fields::fx::FxUi,
-    /// The Model tab's window state (`fields::model_view`).
+    /// The picture a model's Preview pane shows (`fields::model_view`).
     pub model: fields::model_view::ModelUi,
     /// The Clouds editor's state: the `clds` tab's and its window's
     /// (`super::clouds_editor`).
     pub clouds: super::clouds_editor::CloudsEditorUi,
     /// The Bytes lens's state (`super::bytes_view`).
     pub bytes: super::bytes_view::BytesView,
-    visual: preview::Visual,
-    sound: preview::Sound,
-    links: Option<(Address, Option<Value>)>,
-    /// The tag the Links section's choices below are for.
-    links_for: Option<Address>,
-    /// The Links group its chip narrows to; none is All.
-    links_only: Option<&'static str>,
-    /// The Links groups opened past their first rows.
-    links_open: HashSet<&'static str>,
+    pub(in crate::ui) visual: preview::Visual,
+    pub(in crate::ui) sound: preview::Sound,
     scopes: HashMap<(TagKey, String), Scope>,
-    /// The folded lists' facts for the tag in front (`more`).
-    more: Option<MoreFacts>,
-    /// The Bench head drew the page's tabs this frame (`frame::tag_tabs`),
-    /// so the sheet leaves out its own tab bar of tag views. The sheet
-    /// takes it each frame.
-    pub(in crate::ui) in_head: bool,
-    /// The page's place, tab (its lens) and the sheet's tag view as the
-    /// Bench last kept them in step (`frame::sync_sheet_tab`).
-    pub(in crate::ui) sheet_tab: Option<(String, String, String)>,
     /// Where the last frame drew the page's parts.
     pub drawn: SheetDrawn,
     /// Frames left to put a view brought back to the front at its
@@ -107,8 +81,8 @@ pub struct TagsUi {
     restore: u8,
     /// The Changes accounts read this frame (`changes::records`).
     pub(in crate::ui) changes: changes::Cache,
-    /// The Changes lens's and drawer's choices.
-    pub(in crate::ui) changes_view: changes::View,
+    /// What the Changes pane lists.
+    pub(in crate::ui) changes_view: super::screens::tag::changes::View,
     /// What the search of the form found (`screens::tag::find`).
     pub(in crate::ui) found: super::screens::tag::find::Found,
     /// The bands over the form: the receipt closed, the shared answer
@@ -263,229 +237,12 @@ pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<A
     }
 }
 
-/// A vertical grip `h` high at screen `[x, y]` between two panes: a
-/// [`layout::GRIP`] line, its drag target [`layout::GRIP_HIT`] wide and
-/// centred on it, the pointer's x while it is dragged. The target is a
-/// child window of its own, drawn after the panes so it lies over their
-/// edges.
-fn grip(ui: &Ui, id: &str, [x, y]: [f32; 2], h: f32) -> Option<f32> {
-    let mid = (x + layout::GRIP * 0.5).round();
-    let hit = [(mid - layout::GRIP_HIT * 0.5).round(), y];
-    let mut out = None;
-    let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-    theme::placed_pane(ui, id, hit, [layout::GRIP_HIT, h.max(1.0)], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_BACKGROUND, ChildFlags::NONE, || {
-        ui.set_cursor_screen_pos(hit);
-        ui.invisible_button("##grip", [layout::GRIP_HIT, h.max(1.0)]);
-        let active = ui.is_item_active();
-        let hot = active || ui.is_item_hovered();
-        if hot {
-            ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
-        }
-        let draw = ui.get_window_draw_list();
-        theme::splitter_line(&draw, [mid, y], [mid, y + h], hot, active);
-        out = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left)).then(|| ui.io().mouse_pos()[0]);
+/// Open the tag `id` of the document shown.
+pub(in crate::ui) fn go_to_tag(app: &App, id: TagId, actions: &mut Vec<Action>) {
+    actions.push(match app.browsing() {
+        Some(map) => Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: None }),
+        None => Action::Navigate(NavAction::Go { tag: id, path: None, element: None }),
     });
-    out
-}
-
-/// One pane of the page at screen `at`, `size`, scrolling on its own: its
-/// scroll is put back while `restore` and kept in `scroll` otherwise. A
-/// pane has no inset: its first row's top and its text's left stand on
-/// the document grid (`grid`), as every other pane's do.
-fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], restore: bool, scroll: &mut f32, body: impl FnOnce()) {
-    placed_pane(ui, id, at, size, WindowFlags::empty(), restore, scroll, body)
-}
-
-/// [`pane`] with the window's own flags. The form's rows own Tab, Enter
-/// and the arrows (`fields::cursor`), so its pane takes no Dear ImGui
-/// navigation inputs: Dear ImGui's own Tab would move the keys into the
-/// first text box it finds as well.
-#[allow(clippy::too_many_arguments)]
-fn placed_pane(
-    ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], flags: WindowFlags, restore: bool, scroll: &mut f32,
-    body: impl FnOnce(),
-) {
-    theme::placed_pane(ui, id, at, size, flags, ChildFlags::NONE, || {
-        if restore {
-            ui.set_scroll_y(*scroll);
-        }
-        body();
-        if !restore {
-            *scroll = ui.scroll_y();
-        }
-    });
-}
-
-/// The tooltip of the side panel's fold and unfold, with their key.
-const FOLD_TIP: &str = "Fold the side panel to its rail (Alt+Cmd+0)";
-const UNFOLD_TIP: &str = "Show the side panel (Alt+Cmd+0)";
-
-/// The side panel's head at screen `at`, `w` wide, on the grid's top edge
-/// as the outline's head is: its first part's title, a hairline and the
-/// fold at the right (`##tag-aside-fold`). Its height, the row and the gap
-/// under it.
-fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 {
-    let h = theme::control_h();
-    let (at, w) = grid::side_head(at, w, h);
-    let title = if sound { "Sound" } else { "Preview" };
-    let title_w = {
-        let _medium = theme::push_medium(ui);
-        ui.calc_text_size(title)[0]
-    };
-    let place = crate::ui::controls::sheet::HeadPlace::measured(at, w, h, title_w, 0.0, ui.text_line_height());
-    ui.set_cursor_screen_pos(place.title);
-    {
-        let _medium = theme::push_medium(ui);
-        ui.text(title);
-    }
-    let [x0, _, y] = place.rule;
-    let x1 = place.dots[0] - crate::ui::controls::sheet::GAP;
-    if x1 > x0 {
-        ui.get_window_draw_list().add_line([x0, y], [x1, y], theme::RULE).build();
-    }
-    ui.set_cursor_screen_pos(place.dots);
-    if theme::chevron_button(ui, "tag-aside-fold", FOLD_TIP, theme::Chevron::Right) {
-        app.frame.aside_folded = true;
-    }
-    grid::HEAD_H + grid::ASIDE_SECTION_GAP
-}
-
-/// The folded side panel: a rail ([`layout::RAIL`]) at screen `at`, `h`
-/// tall, on the rail's surface with a hairline down its left edge, the
-/// unfold centred in its first tab's place (`##tag-aside-unfold`) and one
-/// tab for each part under it; any of them opens the panel again. The
-/// parts are the aside's (`aside::draw`): the preview (a sound's player),
-/// Links and History.
-fn aside_rail(ui: &Ui, app: &mut App, [x, y]: [f32; 2], w: f32, h: f32, sound: bool) {
-    let dl = ui.get_window_draw_list();
-    dl.add_rect([x, y], [x + w, y + h], theme::RAIL_BG).rounding(theme::PANE_R).filled(true).build();
-    dl.add_line([x + 0.5, y], [x + 0.5, y + h], theme::RULE).build();
-    let left = x + ((w - theme::RAIL_ICON) * 0.5).round();
-    // The chevron is a control: centred where a tab's glyph sits.
-    let fold = (theme::RAIL_ICON - theme::control_h()) * 0.5;
-    ui.set_cursor_screen_pos([(left + fold).round(), y + theme::RAIL_INSET + fold]);
-    let mut open = theme::chevron_button(ui, "tag-aside-unfold", UNFOLD_TIP, theme::Chevron::Left);
-    let preview = if sound { (icon::SOUND, "rail-preview", "Sound: its player") } else { (icon::EYE, "rail-preview", "Preview") };
-    for (i, (glyph, id, tip)) in [preview, (icon::TREE, "rail-links", "Links"), (icon::SCROLL, "rail-history", "History")]
-        .into_iter()
-        .enumerate()
-    {
-        ui.set_cursor_screen_pos([left, y + theme::RAIL_INSET + theme::RAIL_STEP * (i + 1) as f32]);
-        open |= theme::rail_tab(ui, &format!("{glyph}###tag-{id}"), (glyph, theme::TEXT), false);
-        ui.set_item_tooltip(tip);
-    }
-    if open {
-        app.frame.aside_folded = false;
-    }
-}
-
-/// The editor of the selected tag's kind (docs/apps/studio/tag-editing.md,
-/// "The tag sheet"): the group's own view (`fields::rich`), its preview and
-/// links beside it by the page's width (`layout`), in a drawer over its
-/// right edge on a narrow page. The Bench head names the tag and holds the
-/// view switch. The form of every tag, and its panes, are the Tag screen's
-/// (`ui::screens::tag`). Each tab keeps its own view (`TagsUi::show_view`).
-#[allow(clippy::too_many_arguments)]
-pub fn fields(
-    ui: &Ui,
-    app: &mut App,
-    st: &mut TagsUi,
-    dialogs: bool,
-    gpu: &mut Gpu<'_>,
-    pictures: &mut MapListUi,
-    actions: &mut Vec<Action>,
-) {
-    let in_head = std::mem::take(&mut st.in_head);
-    st.drawn.first_row = None;
-    st.data_active = false;
-    let doc = app.shown_tags();
-    let Some(id) = doc.selected else {
-        states::panel(ui, app, Panel::Inspector);
-        if app.browsing().is_none() && doc.is_open() {
-            import_button(ui, None, dialogs, actions);
-        }
-        return;
-    };
-    let Some(t) = doc.tag(id).cloned() else { return };
-    let key = TagKey::new(t.group, &t.name);
-    st.begin(app, &t);
-    let width = ui.content_region_avail()[0];
-    access_band(ui, app, &t);
-    receipt::bands(ui, app, st, &t, actions);
-    let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
-    st.panel.block_keys |= app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel);
-    let restore = st.restoring();
-    let ask = layout::Ask {
-        widths: app.tag_views.live.widths,
-        aside: !app.frame.aside_folded,
-        // An open curve editor takes the drawer on a narrow page.
-        drawer: app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel),
-    };
-    let panes = layout::panes(width, ask);
-    // The curve editor is a panel beside the view (the aside, or the
-    // drawer on a narrow page), never a dialog over it.
-    st.panel.curve_docked = panes.aside.is_some() || panes.class == layout::Class::Narrow;
-    let mut drawn = crate::app::tag_view::PaneRects::default();
-    let [ox, oy] = ui.cursor_screen_pos();
-    let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
-    let rect = |s: layout::Span| [ox + s.x, oy, ox + s.end(), oy + height];
-    let mut scroll = app.tag_views.live.scroll;
-    let f = panes.form;
-    placed_pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], WindowFlags::NO_NAV_INPUTS, restore, &mut scroll.form, || {
-        kind_view(ui, app, st, gpu, pictures, in_head, actions);
-    });
-    st.play_reference(app);
-    drawn.form = Some(rect(f));
-    if let Some(a) = panes.aside {
-        // The head stays put over the aside's scroll, its fold on the
-        // panel's top edge.
-        theme::panel_rect([ox + a.x, oy], [a.w, height]);
-        let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
-        let inset = grid::EDGE;
-        let size = [(a.w - 2.0 * inset).max(1.0), (height - head).max(1.0)];
-        pane(ui, "##tag-aside", [ox + a.x + inset, oy + head], size, restore, &mut scroll.aside, || {
-            fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
-            aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
-        });
-        drawn.aside = Some(rect(a));
-    }
-    if let Some(r) = panes.rail {
-        theme::panel_rect([ox + r.x, oy], [r.w, height]);
-        aside_rail(ui, app, [ox + r.x, oy], r.w, height, sound);
-        drawn.rail = Some(rect(r));
-    }
-    // The grip goes after the panes: its target lies over the panes' edges.
-    if let Some(a) = panes.aside
-        && let Some(x) = grip(ui, "##tag-aside-grip", [ox + a.x - layout::GRIP, oy], height)
-    {
-        let (lo, hi) = layout::ASIDE_RANGE;
-        app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
-    }
-    let curve = fields::curve::is_open(&st.panel);
-    if let Some(d) = panes.drawer
-        && (curve || app.tag_views.live.drawer.is_some())
-    {
-        theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
-            let _face = theme::panel_face(ui);
-            if curve {
-                fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
-            } else if let Some(part) = app.tag_views.live.drawer {
-                drawer::draw(ui, app, st, part, &t, &key, gpu, pictures, sound, actions);
-            }
-        });
-        drawn.drawer = Some(rect(d));
-        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
-            app.tag_views.live.drawer = None;
-        }
-    }
-    let selected = st.selected(app);
-    let view = &mut app.tag_views.live;
-    if !restore {
-        view.scroll = scroll;
-    }
-    view.drawn = drawn;
-    view.class = panes.class.id();
-    view.selected = selected;
 }
 
 /// Why this tag cannot be edited here, whole on a line over the page. A
@@ -557,377 +314,9 @@ pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
     (words.join(" \u{b7} "), dev)
 }
 
-/// What the sheet's folded lists hold for the tag in front.
-struct MoreFacts {
-    key: (TagId, String, Option<String>, std::path::PathBuf, u64),
-    history: aside::TagHistory,
-    resources: bool,
-}
-
-/// History and Resources in the aside, read once per tag and package revision.
-pub(in crate::ui) fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
-    let map = app.shown_map_name().or_else(|| app.session.map_name()).map(str::to_owned);
-    let tag = ::workspace::edits::key_text(&TagKey::new(t.group, t.name.clone()));
-    let key = (t.id, tag.clone(), map, app.data_root(), app.package_sets.rev());
-    if st.more.as_ref().is_none_or(|m| m.key != key) {
-        let history = if t.name.starts_with('#') {
-            aside::TagHistory::default()
-        } else {
-            aside::TagHistory::read(app, &tag)
-        };
-        let resources = tag_api::resources(app.shown_tags(), t.id)
-            .is_ok_and(|res| ["data", "raw"].iter().any(|k| res[*k].as_array().is_some_and(|a| !a.is_empty())));
-        st.more = Some(MoreFacts { key, history, resources });
-    }
-    let Some(facts) = &st.more else { return };
-    if facts.history.is_empty() && !facts.resources {
-        return;
-    }
-    theme::section_gap(ui);
-    if !facts.history.is_empty()
-        && let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty())
-    {
-        facts.history.draw(ui, app, actions);
-    }
-    if facts.resources
-        && let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty())
-    {
-        resource_list(ui, app.shown_tags(), t.id);
-    }
-}
-
-/// Whether a tag's leaf name is only its id (eight hex digits).
-fn is_tag_id(name: &str) -> bool {
-    name.len() == 8 && name.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-/// Where a Links row goes.
-enum LinkTarget {
-    /// A tag of a map the reference graph read, and the field to focus.
-    Disc { map: String, tag: u32, field: Option<String> },
-    /// A node of the Index: a tag, a map, a placement.
-    Node(Address),
-}
-
-/// One Links row: the target's glyph and name, and the field the link
-/// goes through (or the target's type).
-struct LinkRow {
-    glyph: theme::type_glyph::Glyph,
-    name: String,
-    note: Option<String>,
-    tip: String,
-    target: LinkTarget,
-    /// The links this row stands for: the same tag through the same field
-    /// is one row ([`merge_same`]).
-    times: usize,
-}
-
-/// One kind of link, with the count the Index or graph has for it.
-struct LinkGroup {
-    id: &'static str,
-    label: &'static str,
-    count: usize,
-    rows: Vec<LinkRow>,
-}
-
-/// The Index's rows of `edges`, and their count.
-fn index_rows(groups: &[Value], edges: &[&str], doc: &TagDoc) -> (usize, Vec<LinkRow>) {
-    let mut count = 0;
-    let mut rows = Vec::new();
-    for g in groups.iter().filter(|g| g["edge"].as_str().is_some_and(|e| edges.contains(&e))) {
-        count += g["count"].as_u64().unwrap_or(0) as usize;
-        for item in g["items"].as_array().into_iter().flatten() {
-            let Some(target) = item["address"].as_str().and_then(|s| Address::parse(s).ok()) else { continue };
-            let name = crate::app::frame::short_name(&target);
-            let unnamed = is_tag_id(&name);
-            let (glyph, note) = match &target {
-                Address::Tag { key, .. } => (theme::type_glyph::tag(key.group), Some(fields::row::kind_name(doc, key.group))),
-                Address::Map(_) => ((icon::MAP, theme::DIM), None),
-                _ => ((icon::FILE, theme::DIM), None),
-            };
-            rows.push(LinkRow {
-                glyph,
-                name: if unnamed { format!("Unnamed {name}") } else { name },
-                note,
-                tip: target.to_string(),
-                target: LinkTarget::Node(target),
-                times: 1,
-            });
-        }
-    }
-    (count, rows)
-}
-
-/// One row for the links that reach the same tag through the same field
-/// (the same tip): the row counts them instead of repeating its line.
-fn merge_same(rows: Vec<LinkRow>) -> Vec<LinkRow> {
-    let mut out: Vec<LinkRow> = Vec::with_capacity(rows.len());
-    for row in rows {
-        if let Some(same) = out.iter_mut().find(|r| r.tip == row.tip) {
-            same.times += row.times;
-        } else {
-            out.push(row);
-        }
-    }
-    out
-}
-
-/// One row per destination: the links that reach the same tag through
-/// different fields stand on one row, its fields joined under it
-/// (`predicted_resources[1, 5, 9]`, `aside::join_paths`).
-fn by_destination(rows: Vec<LinkRow>) -> Vec<LinkRow> {
-    let key = |t: &LinkTarget| match t {
-        LinkTarget::Disc { map, tag, .. } => format!("{map}#{tag}"),
-        LinkTarget::Node(a) => a.to_string(),
-    };
-    let mut out: Vec<(String, LinkRow, Vec<String>)> = Vec::with_capacity(rows.len());
-    for row in rows {
-        let k = key(&row.target);
-        match out.iter_mut().find(|(at, ..)| *at == k) {
-            Some((_, same, notes)) => {
-                same.times += row.times;
-                notes.extend(row.note);
-            }
-            None => {
-                let notes = row.note.clone().into_iter().collect();
-                out.push((k, row, notes));
-            }
-        }
-    }
-    out.into_iter()
-        .map(|(_, mut row, notes)| {
-            if notes.len() > 1 {
-                let paths: Vec<&str> = notes.iter().map(String::as_str).collect();
-                row.note = Some(aside::join_paths(&paths));
-            }
-            row
-        })
-        .collect()
-}
-
-/// The graph's rows: each target and the field the link goes through. An
-/// incoming link opens its source at that field.
-fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
-    links
-        .iter()
-        .map(|l| LinkRow {
-            glyph: theme::type_glyph::tag(super::library::group_code(&l.group)),
-            name: crate::app::tag_tree::leaf(&l.name).to_owned(),
-            note: Some(l.field.clone()),
-            tip: format!("{} · {} · through {}", l.name, l.group, l.field),
-            target: LinkTarget::Disc {
-                map: l.map.clone(),
-                tag: l.tag,
-                field: if incoming { l.focus.clone() } else { None },
-            },
-            times: 1,
-        })
-        .collect()
-}
-
-/// The one Links section: what the tag uses and what uses it, each row
-/// naming the field it is linked through, then what holds it, its
-/// placements and the maps it is in. Chips narrow to one kind; a long
-/// kind shows `rows` rows until **Show all**. A click previews the target
-/// in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle
-/// click opens it in a tab beside.
-pub(in crate::ui) fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId, rows: usize, actions: &mut Vec<Action>) {
-    theme::section(ui, "Links");
-    if st.links_for.as_ref() != Some(address) {
-        st.links_for = Some(address.clone());
-        st.links_only = None;
-        st.links_open.clear();
-    }
-    if st.links.as_ref().is_none_or(|(at, column)| at != address || column.is_none()) {
-        st.links = Some((address.clone(), crate::api::bench::links_up_to(app, address, 200)));
-    }
-    let index: Vec<Value> = st
-        .links
-        .as_ref()
-        .and_then(|(_, data)| data.as_ref())
-        .and_then(|data| data["groups"].as_array())
-        .cloned()
-        .unwrap_or_default();
-    let doc = app.shown_tags();
-    let mut waiting = None;
-    let (uses, used_by) = match st.browser.links(app, tag) {
-        disc::DiscLinks::Ready { uses, used_by, incomplete } => {
-            if incomplete {
-                waiting = Some("The reference scan of this scenario is incomplete.".to_owned());
-            }
-            ((uses.len(), disc_rows(uses, false)), (used_by.len(), disc_rows(used_by, true)))
-        }
-        other => {
-            waiting = match other {
-                disc::DiscLinks::Scanning(done, total) => Some(format!("Reading fields · {done} of {total} maps")),
-                disc::DiscLinks::Failed(why) => Some(format!("The fields of the links could not be read: {why}")),
-                _ => None,
-            };
-            (index_rows(&index, &["uses"], doc), index_rows(&index, &["used by"], doc))
-        }
-    };
-    let kinds = [
-        ("uses", "Uses", uses),
-        ("used-by", "Used by", used_by),
-        ("holds", "Holds", index_rows(&index, &["holds"], doc)),
-        ("held-by", "Held by", index_rows(&index, &["held by"], doc)),
-        ("placed", "Placements", index_rows(&index, &["placed as"], doc)),
-        ("maps", "In maps", index_rows(&index, &["in maps"], doc)),
-    ];
-    let groups: Vec<LinkGroup> = kinds
-        .into_iter()
-        .filter(|(_, _, (count, rows))| *count > 0 || !rows.is_empty())
-        .map(|(id, label, (count, rows))| {
-            let rows = by_destination(merge_same(rows));
-            let listed = rows.iter().map(|r| r.times).sum::<usize>();
-            LinkGroup { id, label, count: count.max(listed), rows }
-        })
-        .collect();
-    if groups.is_empty() {
-        let none = if st.links.as_ref().is_some_and(|(_, d)| d.is_some()) {
-            "Nothing links to or from this tag."
-        } else {
-            "Links are listed when the tag index is ready."
-        };
-        ui.text_disabled(none);
-        if let Some(line) = waiting {
-            ui.text_disabled(line);
-        }
-        return;
-    }
-    // The chips: All links, then each kind with its count, wrapped to the
-    // width.
-    const GAP: f32 = 4.0;
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    let mut click = None;
-    if super::controls::filter_chip(ui, None, "All links", "tag-links-all", st.links_only.is_none()) {
-        click = Some(None);
-    }
-    for g in &groups {
-        let text = format!("{} {}", g.label, g.count);
-        let w = theme::caption_width(ui, &text) + 2.0 * theme::BADGE_PAD;
-        if ui.item_rect_max()[0] + GAP + w <= right {
-            ui.same_line_with_spacing(0.0, GAP);
-        }
-        if super::controls::filter_chip(ui, None, &text, &format!("tag-links-{}", g.id), st.links_only == Some(g.id)) {
-            click = Some(Some(g.id));
-        }
-    }
-    if let Some(only) = click {
-        st.links_only = if only == st.links_only { None } else { only };
-    }
-    if let Some(line) = &waiting {
-        ui.text_disabled(line);
-    }
-    let mut open = None;
-    for g in groups.iter().filter(|g| st.links_only.is_none_or(|id| id == g.id)) {
-        // The chip above carries the total: the caption names the kind.
-        theme::list_caption(ui, g.label);
-        let all = st.links_only.is_some() || st.links_open.contains(g.id);
-        let shown = if all { g.rows.len() } else { g.rows.len().min(rows) };
-        for (i, row) in g.rows[..shown].iter().enumerate() {
-            let row_id = format!("{}-{i}", g.id);
-            let _id = ui.push_id(row_id.as_str());
-            let label = link_label(row);
-            let tree = theme::TreeRow {
-                depth: 0,
-                open: None,
-                selected: false,
-                icon: Some(row.glyph),
-                label: &label,
-                note: row.note.as_deref(),
-                trailing: None,
-            };
-            if theme::tree_row(ui, &format!("##tag-link-{}-{i}", g.id), tree) {
-                let io = ui.io();
-                let beside = io.key_ctrl() || io.key_super();
-                let keep = ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left);
-                open = Some((i, g.id, beside, keep));
-            }
-            if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle) {
-                open = Some((i, g.id, true, false));
-            }
-            if let LinkTarget::Node(Address::Tag { key, .. }) = &row.target {
-                preview::offer(ui, key, &row.tip);
-            } else if g.id == "maps" {
-                ui.set_item_tooltip(format!("{} · Click opens this scenario with the tag selected", row.tip));
-            } else {
-                ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd or middle-click opens a tab", row.tip));
-            }
-        }
-        if g.rows.len() > shown
-            && super::controls::ghost(ui, &format!("Show all {}", g.rows.len()), &format!("tag-links-more-{}", g.id))
-        {
-            st.links_open.insert(g.id);
-        }
-        let listed = g.rows.iter().map(|r| r.times).sum::<usize>();
-        if all && g.count > listed {
-            ui.text_disabled(format!("{} more not listed", g.count - listed));
-        }
-    }
-    let Some((i, group, beside, keep)) = open else { return };
-    let Some(row) = groups.iter().find(|g| g.id == group).and_then(|g| g.rows.get(i)) else { return };
-    open_link(app, address, &row.target, beside, keep, actions);
-}
-
-/// A Links row's label: the name, with how many links it stands for.
-/// `theme::tree_row` keeps it whole: the field beside it
-/// (`attachments[1].type`) shows where it fits after the whole name, and
-/// the row's tooltip says both where it does not.
-fn link_label(row: &LinkRow) -> String {
-    if row.times > 1 { format!("{} \u{d7}{}", row.name, row.times) } else { row.name.clone() }
-}
-
-/// Open a Links row: in a tab beside the front one, a kept tab, or the
-/// preview tab. An **In maps** row of a tag opens that map's home with the
-/// tag (`from`) in its editor; a scenario's opens the map.
-fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, keep: bool, actions: &mut Vec<Action>) {
-    if let (LinkTarget::Node(Address::Map(map)), Address::Tag { key, .. }) = (target, from)
-        && key.group.0 != *b"scnr"
-    {
-        app.leave_home();
-        app.frame.tab_open = if keep { TabOpen::Keep } else { TabOpen::Preview };
-        actions.push(Action::OpenAsset { asset: from.to_string(), map: Some(map.clone()) });
-        return;
-    }
-    // The open map's own tag, when the row is one.
-    let here = match target {
-        LinkTarget::Disc { map, tag, .. } if app.browsing().is_none() && app.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(map)) => {
-            Some(TagId(*tag))
-        }
-        LinkTarget::Node(Address::Tag { key, .. }) if app.browsing().is_none() => {
-            tag_api::find_tag(&app.tags, &::workspace::edits::key_text(key))
-        }
-        _ => None,
-    };
-    if beside && let Some(id) = here {
-        app.open_tag_beside(id);
-        return;
-    }
-    if let Some(id) = here.filter(|_| keep) {
-        app.pin_doc(crate::app::Doc::Tag(id));
-    }
-    app.frame.tab_open = if keep { TabOpen::Keep } else { TabOpen::Preview };
-    match target {
-        LinkTarget::Disc { map, tag, field } => actions.push(Action::Disc(DiscAction::Open {
-            map: map.clone(),
-            tag: TagId(*tag),
-            field: field.clone(),
-        })),
-        LinkTarget::Node(Address::Map(map)) => actions.push(Action::SelectMap(map.clone())),
-        // A reference or a used-by row goes through the one resolver of
-        // deep links (`App::go`), as every other link does.
-        LinkTarget::Node(target @ Address::Tag { .. }) => actions.push(Action::Go(Dest::Hop {
-            address: target.clone(),
-            lens: super::library::editor_lens(target).to_owned(),
-        })),
-        LinkTarget::Node(target) => actions.push(Action::Go(Dest::Hop { address: target.clone(), lens: "primary".into() })),
-    }
-}
-
 /// Show the tag's kind editor, or nothing: the frame it picks the form the
-/// page moves there (`Studio::sync_sheet_tab`).
-fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, in_head: bool, actions: &mut Vec<Action>) {
+/// page moves there (`screens::tag::views`).
+pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else { return };
     let Some(t) = doc.tag(id) else { return };
@@ -936,18 +325,9 @@ fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, picture
         return;
     }
     st.panel.follow(app);
-    // A group with tag views picks one on the page's tabs (its kind tab);
-    // a sheet with no tag head draws its own tab bar: Tag data, then its views.
     let shown = fields::rich::tab(group, &st.panel.settings.tab);
-    if !in_head && let Some(chosen) = fields::rich::tab_bar(ui, group, shown) {
-        let mut settings = st.panel.settings.clone();
-        settings.tab = chosen.to_owned();
-        st.panel.set_settings(settings);
-    }
     let Some(view) = fields::rich::tag_view(group, shown) else { return };
-    if view.id == fields::model_view::ID {
-        fields::model_view::draw(ui, app, id, gpu, pictures, &mut st.model);
-    } else if view.id == super::clouds_editor::TAB {
+    if view.id == super::clouds_editor::TAB {
         // The Clouds tab draws with the app mutable: it edits the tag.
         super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
     } else {
@@ -1030,30 +410,6 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         app.pairing.requests.push(Request::Apply(action));
     }
     st.panel.store(app);
-}
-
-fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {
-    match tag_api::resources(doc, id) {
-        Ok(res) => {
-            let data = res["data"].as_array();
-            let raw = res["raw"].as_array();
-            if data.is_none_or(|a| a.is_empty()) && raw.is_none_or(|a| a.is_empty()) {
-                ui.text_disabled("No resource descriptors found in this tag's layout.");
-            }
-            for d in data.into_iter().flatten().take(32) {
-                ui.text_wrapped(format!("Data: {} · {} bytes", d["path"].as_str().unwrap_or(""), d["size"]));
-            }
-            for r in raw.into_iter().flatten().take(32) {
-                let size = r["size"].as_u64().map_or_else(|| "size not in the tag".to_owned(), |n| format!("{n} bytes"));
-                ui.text_wrapped(format!("Raw: {} · {} +{:#x} · {size}", r["path"].as_str().unwrap_or(""), r["file"].as_str().unwrap_or(""), r["offset"].as_u64().unwrap_or_default()));
-            }
-            if res["truncated"] == true || data.is_some_and(|a| a.len() > 32) || raw.is_some_and(|a| a.len() > 32) {
-                ui.text_disabled("More resources are not listed here.");
-            }
-        }
-        Err(why) => ui.text_disabled(format!("Resources unavailable: {why}")),
-    }
-
 }
 
 /// The way back from an element shown alone: the tag, then each list it is
@@ -1165,28 +521,6 @@ pub(crate) fn header(app: &App, id: TagId) -> Vec<String> {
         return Vec::new();
     };
     TagHeader::new(app, t).probe_lines()
-}
-
-fn import_button(ui: &Ui, target: Option<TagId>, dialogs: bool, actions: &mut Vec<Action>) {
-    let label = match target {
-        Some(_) => format!("{} Import over this tag...##tag-import", icon::FOLDER_OPEN),
-        None => format!("{} Import tags...##tag-import", icon::FOLDER_OPEN),
-    };
-    if crate::theme::ButtonKind::Secondary.draw(ui, label)
-        && let Some(path) = import_dialog(dialogs)
-    {
-        actions.push(Action::TagImport {
-            path,
-            options: ImportOptions {
-                target,
-                skip_missing: false,
-            },
-        });
-    }
-    ui.set_item_tooltip(match target {
-        Some(_) => "Replace this tag from a bundle",
-        None => "Replace matching tags from a bundle",
-    });
 }
 
 pub(crate) fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {

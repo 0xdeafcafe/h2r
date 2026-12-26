@@ -17,6 +17,7 @@ fn level() -> BTreeMap<String, Thing> {
         thing("yard", Kind::Area),
         thing("drop", Kind::SquadPlace),
         thing("wardens", Kind::Squad(0)),
+        thing("hall_elites", Kind::LevelSquad),
     ])
 }
 
@@ -42,11 +43,14 @@ fn every_trigger_and_condition_of_an_event_runs_here() {
         Trigger::Leaves { area: yard.clone(), who: Who::Object(gate.clone()) },
         Trigger::SquadDown { squad: wardens.clone() },
         Trigger::SquadBelow { squad: wardens.clone(), count: 2 },
+        Trigger::SquadDown { squad: "hall_elites".into() },
+        Trigger::SquadBelow { squad: "hall_elites".into(), count: 2 },
         Trigger::Pressed { switch: gate.clone(), team: None },
         Trigger::Destroyed { object: gate.clone() },
         Trigger::Timer { after: Ticks::seconds(5) },
         Trigger::ObjectiveSet { text: "Go".into() },
         Trigger::RoundStart,
+        Trigger::Started,
     ] {
         assert_eq!(refusal(Event::new("one", when.clone(), hello())), None, "{when:?}");
     }
@@ -83,8 +87,12 @@ fn every_action_of_an_event_runs_here() {
         Action::Objective { team: Some(0), text: "Hold".into() },
         Action::Remove { what: gate() },
         Action::Remove { what: "wardens".into() },
+        Action::Remove { what: "hall_elites".into() },
+        Action::SpawnSquad { squad: "hall_elites".into(), order: Some("hold_hall".into()) },
+        Action::Order { squad: "wardens".into(), order: "hold_hall".into() },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(1.0) },
         Action::ResetTimeOfDay,
+        Action::Wait { time: Ticks::seconds(2) },
         Action::Title { text: "Onwards".into() },
         Action::Checkpoint,
         Action::Damage { object: gate(), percent: 50 },
@@ -92,4 +100,6 @@ fn every_action_of_an_event_runs_here() {
     ] {
         assert_eq!(refusal(Event::new("one", Trigger::RoundStart, vec![a.clone()])), None, "{a:?}");
     }
+    let again = Action::Start { event: "one".into(), after: Ticks::seconds(2) };
+    assert_eq!(refusal(Event::new("one", Trigger::Started, vec![again])), None);
 }

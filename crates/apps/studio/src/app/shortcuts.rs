@@ -211,7 +211,7 @@ const fn shift_ctrl(key: &'static str) -> Chord {
 /// What the shell runs for a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
-    Palette,
+    /// The command pane. Cmd+P opens the same one.
     CommandBar,
     CheatSheet,
     OpenSource,
@@ -277,7 +277,7 @@ pub enum Command {
     PreviewInGame,
     /// The open level's Environment tool (View > Environment).
     LightLens,
-    /// Fold the tag page's side panel to its rail, or show it again
+    /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).
     ToggleAside,
     /// The tag page's tab by its place, 1 the first (its kind tab or Tag
@@ -333,8 +333,8 @@ use Context as X;
 /// Every shortcut but the mesh keymap's ([`all`] adds those).
 pub const TABLE: &[Shortcut] = &[
     // Everywhere.
-    shell(cmd("P"), X::Global, C::Palette, "Quick open"),
-    shell(cmd("K"), X::Global, C::CommandBar, "Command bar: go to anything, run any command"),
+    shell(cmd("K"), X::Global, C::CommandBar, "Command pane: go to anything, run any command"),
+    shell(cmd("P"), X::Global, C::CommandBar, "Command pane"),
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
     shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),

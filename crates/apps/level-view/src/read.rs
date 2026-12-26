@@ -29,6 +29,7 @@ use scenario_edit::native_view::{
 use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, lock};
 use scenario_edit::session::{BakeRoots, FRAME_ASPECT, opening_camera};
 
+use crate::fog::{Fog, Haze};
 use crate::scene::{Light, Lit, Part, Sky, Tables};
 use crate::state::Shared;
 use crate::wire::OpenParams;
@@ -37,7 +38,10 @@ use crate::wire::OpenParams;
 pub struct Facts {
     /// The map's own placements, drawn until a client gives others.
     pub markers: Arc<Vec<Marker>>,
+    /// The fog the materials draw with.
     pub fog: frame_scene::ViewFog,
+    /// The fogs the screen fog is made of.
+    haze: Option<scene_extract::fog_screen::SkyScreen>,
     /// Toward the sky tag's sun.
     pub sun: Option<[f32; 3]>,
     sunlight: Option<Light>,
@@ -73,6 +77,7 @@ pub enum Step {
     /// The game's own world: nothing better comes after it.
     World {
         worlds: SharedWorlds,
+        fog: Part<Fog>,
         gaps: Vec<String>,
     },
     /// The sky model, whenever it is loaded.
@@ -236,6 +241,7 @@ impl Job {
         &self,
         source: &MapSource,
         loads: &mut [NativeLoad],
+        haze: &Haze,
         mut gaps: Vec<String>,
     ) -> Result<(), String> {
         if let Some(bakes) = &self.open.bakes {
@@ -264,8 +270,16 @@ impl Job {
                 .filter_map(NativeWorld::gap)
                 .map(|gap| format!("world: {gap}")),
         );
+        // Every BSP's shaders name the same ramp.
+        let ramp = loads
+            .iter()
+            .map(NativeLoad::fog_ramp)
+            .reduce(Result::or)
+            .unwrap_or_else(|| Err("no world".into()));
+        let fog = Fog::load(&self.ctx, haze, ramp).map(|fog| Arc::new(Mutex::new(fog)));
         self.send(Step::World {
             worlds: Arc::new(Mutex::new(worlds)),
+            fog,
             gaps,
         });
         Ok(())
@@ -313,18 +327,23 @@ impl Job {
                     .collect::<Vec<_>>()
             };
             let (seen, hidden) = sketch::base_maps(&shapes, self.shared.view_from());
+            // The sketches' textures, whose colours light the objects too.
+            let mut coarse = HashMap::new();
             if sketches {
-                let mut images = HashMap::new();
-                self.sketch("the grey picture's upload", &drawn(&images));
+                self.sketch("the grey picture's upload", &drawn(&coarse));
                 for (what, part) in [
                     ("the coarse textures in view", &seen),
                     ("the other coarse textures", &hidden),
                 ] {
                     if !part.is_empty() {
-                        images.extend(self.stage(what, || readers.images(part, sketch::coarse))?);
-                        self.sketch("the coarse picture's upload", &drawn(&images));
+                        coarse.extend(self.stage(what, || readers.images(part, sketch::coarse))?);
+                        self.sketch("the coarse picture's upload", &drawn(&coarse));
                     }
                 }
+            } else {
+                let every = [seen.as_slice(), &hidden].concat();
+                let read = || readers.images(&every, sketch::coarse);
+                coarse = self.stage("the floors' colours", read)?;
             }
 
             let (facts, survey) = joined(facts)?;
@@ -334,6 +353,10 @@ impl Job {
 
             let (palette, tables, missing) = joined(executable);
             gaps.extend(missing);
+            let haze = Haze {
+                image: tables.fog.clone(),
+                sky: facts.haze,
+            };
             let sky = {
                 let tables = tables.clone();
                 threads.spawn(move || {
@@ -342,7 +365,7 @@ impl Job {
                 })
             };
             let lit = {
-                let (facts, floors) = (Arc::clone(&facts), drawn(&HashMap::new()));
+                let (facts, floors) = (Arc::clone(&facts), drawn(&coarse));
                 threads.spawn(move || {
                     let load = || {
                         let lights = LevelLights::of(&floors);
@@ -381,10 +404,10 @@ impl Job {
             let survey = || self.stage("the camera and the collision", || joined(survey))?;
             let (sky, lit, survey) = if self.open.keep {
                 let ((sky, lit), survey) = (layers()?, survey()?);
-                self.world(source, &mut loads, gaps.clone())?;
+                self.world(source, &mut loads, &haze, gaps.clone())?;
                 (sky, lit, survey)
             } else {
-                self.world(source, &mut loads, gaps.clone())?;
+                self.world(source, &mut loads, &haze, gaps.clone())?;
                 let (sky, lit) = layers()?;
                 (sky, lit, survey()?)
             };
@@ -396,6 +419,7 @@ impl Job {
                         models,
                         facts,
                         survey,
+                        haze,
                         gaps,
                         sky,
                         lit,
@@ -418,7 +442,7 @@ impl Job {
         self.objects(&level.models);
         self.send(Step::Sky(level.sky.clone()));
         self.send(Step::Lit(level.lit.clone()));
-        self.world(source, &mut loads, level.gaps.clone())
+        self.world(source, &mut loads, &level.haze, level.gaps.clone())
     }
 
     fn facts(&self, source: &MapSource) -> Result<Arc<Facts>, String> {
@@ -428,12 +452,13 @@ impl Job {
             .timed("the sun and fog", || sketch::atmosphere(source))
             .map_err(|why| gaps.push(format!("the sky's sun and fog: {why}")))
             .ok();
+        let uniforms = atmosphere
+            .as_ref()
+            .map_or(AtmosphereUniforms::NONE, AtmosphereUniforms::of);
         let facts = Arc::new(Facts {
             markers: Arc::new(placed.markers),
-            fog: atmosphere
-                .as_ref()
-                .map_or(AtmosphereUniforms::NONE, AtmosphereUniforms::of)
-                .view_fog,
+            fog: uniforms.view_fog,
+            haze: uniforms.screen_sky,
             sun: atmosphere
                 .as_ref()
                 .and_then(|a| a.sun)
@@ -518,6 +543,7 @@ struct KeptLevel {
     models: Arc<NativeModels>,
     facts: Arc<Facts>,
     survey: Survey,
+    haze: Haze,
     gaps: Vec<String>,
     sky: Part<Sky>,
     lit: Part<Lit>,
@@ -555,12 +581,12 @@ impl Kept {
 /// rest draws without it.
 fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
     let read = executable(open);
-    let xbe = read
-        .as_ref()
-        .map_err(Clone::clone)
-        .and_then(|bytes| xbe::Xbe::parse(bytes).map_err(|e| e.to_string()));
-    let xbe = match xbe {
-        Ok(xbe) => xbe,
+    let parsed = read.as_ref().map_err(Clone::clone).and_then(|bytes| {
+        let xbe = xbe::Xbe::parse(bytes).map_err(|e| e.to_string())?;
+        Ok((bytes, xbe))
+    });
+    let (bytes, xbe) = match parsed {
+        Ok(parsed) => parsed,
         Err(why) => {
             let gap = format!("the executable's tables: {why}");
             return (None, Tables::missing(&why), vec![gap]);
@@ -573,7 +599,7 @@ fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
     let palette = ScenePalette::read(&xbe)
         .map_err(|why| gaps.push(format!("scene palette: {why}")))
         .ok();
-    let tables = Tables::read(&xbe, palette.as_ref());
+    let tables = Tables::read(bytes, &xbe, palette.as_ref());
     (palette, tables, gaps)
 }
 

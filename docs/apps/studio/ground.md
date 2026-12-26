@@ -196,10 +196,19 @@ else the bottom one.
 limits: for each level's visible surfaces under open sky it gives how steep
 each kind of ground is, and the slopes at which a steeper kind is a
 quarter, half and three quarters of the two. Half is a rule's `from`; the
-quarters are about a third of its `soft` apart. A material counts as a kind
-only when its shader's name says so (`Kind::of`). `materials` lists every one
-with its own slopes and the surface the game takes it for, for grounds that
-blend several in one shader (`coag_ground`) and so have no kind.
+quarters are about a third of its `soft` apart.
+
+| Question | Answer |
+|---|---|
+| Which ground counts | within 20 units across of a start, squad, weapon, vehicle or goal, from 10 below it up to 6 above. The rest is `beyond_area` |
+| What kind is a material | its shader's name; when that says none, the names of its pictures; when they say none, the surface the game takes it for (`Said`). `said_by` tells which |
+| A ground that blends kinds in one shader (`coag_ground`) | its area is shared evenly between them |
+| Ground of stone by its surface alone | no kind (`no_kind_area`), and named on the screen |
+| Built materials, and water | left out (`not_ground_area`) |
+
+`materials` lists every one with its own slopes, surface and pictures. A
+kind's limits go into a look only once grass, dirt, sand, snow and rock each
+have ground of their own in the measurement.
 
 ```sh
 h2 playspace slopes --out "$TMPDIR/ground-slopes.json"   # every level on the disc

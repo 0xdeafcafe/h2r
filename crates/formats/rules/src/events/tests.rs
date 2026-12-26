@@ -12,6 +12,8 @@ const YARD: u32 = 0x4001_0001;
 const CORE: u32 = 0x4001_0002;
 /// A player's body.
 const BODY: u32 = 0x4002_0000;
+/// A squad of the level's own, named as a level may and a label may not.
+const HALL: &str = "Hall elites #1";
 
 fn level() -> BTreeMap<String, Thing> {
     let thing = |name: &str, kind: Kind, label: &str| (name.to_string(), Thing { kind, label: label.into() });
@@ -24,6 +26,7 @@ fn level() -> BTreeMap<String, Thing> {
         thing("Upper floor", Kind::Area, "upper"),
         thing("West door", Kind::SquadPlace, "west_door"),
         thing("Wardens", Kind::Squad(3), ""),
+        thing(HALL, Kind::LevelSquad, ""),
     ])
 }
 
@@ -85,6 +88,7 @@ fn game(events: &EventList) -> (Vm, FakeGame) {
     g.label("core", CORE, 0, 3);
     g.units.insert(BODY, 1);
     g.object_positions.insert(GATE, [0; 3]);
+    g.level_squads = ir.level_squads().into_iter().map(str::to_owned).collect();
     let mut vm = Vm::new(ir, 0, 0).unwrap();
     vm.begin_tick(0);
     vm.fire(&mut g, Input::RoundStart);
@@ -119,12 +123,15 @@ fn every_trigger() -> Vec<Trigger> {
         Trigger::Leaves { area: area(), who: Who::Object("Core".into()) },
         Trigger::SquadDown { squad: "Wardens".into() },
         Trigger::SquadBelow { squad: "Wardens".into(), count: 3 },
+        Trigger::SquadDown { squad: HALL.into() },
+        Trigger::SquadBelow { squad: HALL.into(), count: 2 },
         Trigger::Pressed { switch: "Lever".into(), team: None },
         Trigger::Pressed { switch: "Lever".into(), team: Some(1) },
         Trigger::Destroyed { object: "Core".into() },
         Trigger::Timer { after: Ticks::seconds(30) },
         Trigger::ObjectiveSet { text: "Take the base".into() },
         Trigger::RoundStart,
+        Trigger::Started,
     ]
 }
 
@@ -132,6 +139,8 @@ fn every_condition() -> Vec<Condition> {
     vec![
         Condition::SquadBelow { squad: "Wardens".into(), count: 4 },
         Condition::SquadAtLeast { squad: "Wardens".into(), count: 2 },
+        Condition::SquadBelow { squad: HALL.into(), count: 3 },
+        Condition::SquadAtLeast { squad: HALL.into(), count: 1 },
         Condition::PlayersIn { area: "Yard".into(), at_least: 2 },
         Condition::Standing { object: "Core".into() },
         Condition::Happened { event: "Setter".into() },
@@ -163,12 +172,18 @@ fn every_action() -> Vec<Action> {
         Action::Objective { team: None, text: "Take the base".into() },
         Action::Remove { what: "Core".into() },
         Action::Remove { what: "Wardens".into() },
+        Action::Remove { what: HALL.into() },
+        Action::SpawnSquad { squad: HALL.into(), order: None },
+        Action::SpawnSquad { squad: HALL.into(), order: Some("hold the \"hall\"".into()) },
+        Action::Order { squad: HALL.into(), order: "hold_hall".into() },
+        Action::Order { squad: "Wardens".into(), order: "hold_hall".into() },
         Action::Title { text: "The Silent \"Yard\"".into() },
         Action::Cinematic { name: "yard-falls_2".into() },
         Action::Checkpoint,
         Action::Damage { object: "Core".into(), percent: 50 },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(-1.0) },
         Action::ResetTimeOfDay,
+        Action::Wait { time: Ticks::seconds(2) },
         Action::Script { lines: "// mind the gap".into() },
         Action::Script { lines: "for each players one { score(one, 1) }".into() },
         Action::Script { lines: "if count(players) > 1 {\nmusic_stop()\n} else {\nreset_time_of_day()\n}".into() },
@@ -414,6 +429,79 @@ fn a_delay_waits_and_still_knows_the_player() {
     assert_eq!(g.messages[0].audience, crate::show::player(1));
 }
 
+/// What is under a wait comes that much later, to the player who set the
+/// event off, and the event is not heard again before the last of it.
+#[test]
+fn what_is_under_a_wait_comes_later() {
+    let you = |text: &str| Action::Message { to: Audience::Player, text: text.into() };
+    let pause = |n: u32| Action::Wait { time: Ticks(n) };
+    let actions = vec![you("One"), pause(10), message("Two"), pause(5), you("Three")];
+    for repeat in [Repeat::Always, Repeat::OnceARound, Repeat::Once] {
+        for delay in [Ticks(0), Ticks(20)] {
+            let mut e = Event::new("Steps", enters("Yard", Who::Players), actions.clone());
+            (e.repeat, e.delay) = (repeat, delay);
+            let events = list(vec![e]);
+            round_trips(&events);
+            compiles(&events);
+        }
+    }
+    let (mut vm, mut g) = game(&list(vec![Event::new("Steps", enters("Yard", Who::Players), actions)]));
+    let enter = Input::Enter { zone: YARD, object: BODY };
+    vm.fire(&mut g, enter.clone());
+    steps(&mut vm, &mut g, 1, 9);
+    assert_eq!(said(&g), ["One"]);
+    vm.fire(&mut g, enter.clone());
+    steps(&mut vm, &mut g, 10, 12);
+    vm.fire(&mut g, enter.clone());
+    assert_eq!(said(&g), ["One", "Two"]);
+    steps(&mut vm, &mut g, 13, 40);
+    assert_eq!(said(&g), ["One", "Two", "Three"]);
+    assert_eq!(g.messages[2].audience, crate::show::player(1));
+    vm.fire(&mut g, enter);
+    assert_eq!(said(&g).len(), 4);
+}
+
+#[test]
+fn an_event_starts_another_at_once_or_later() {
+    let start = |event: &str, after: u32| Action::Start { event: event.into(), after: Ticks(after) };
+    let waits = |name: &str, actions: Vec<Action>| Event::new(name, Trigger::Started, actions);
+    let mut last = waits("Last", vec![message("Last")]);
+    last.conditions = vec![Condition::Happened { event: "Next".into() }];
+    let events = list(vec![
+        Event::new("First", Trigger::RoundStart, vec![start("Next", 0), start("Last", 20)]),
+        waits("Next", vec![message("Next"), start("Next", 50)]),
+        last,
+    ]);
+    let src = round_trips(&events);
+    assert!(src.contains("next_start = 1t\n") && src.contains("on timer(next_start) {"), "{src}");
+    let forgets = src.find("on round_start { next_start = 0s }").unwrap();
+    assert!(forgets < src.find("// event first").unwrap(), "{src}");
+    compiles(&events);
+    let (mut vm, mut g) = game(&events);
+    assert!(g.messages.is_empty());
+    steps(&mut vm, &mut g, 1, 19);
+    assert_eq!(said(&g), ["Next"]);
+    steps(&mut vm, &mut g, 20, 49);
+    assert_eq!(said(&g), ["Next", "Last"]);
+    steps(&mut vm, &mut g, 50, 60);
+    assert_eq!(said(&g), ["Next", "Last", "Next"]);
+}
+
+#[test]
+fn only_an_event_that_waits_for_it_is_started() {
+    let one = |event: &str, after: u32| {
+        let start = Action::Start { event: event.into(), after: Ticks(after) };
+        let own = Event::new("Again", Trigger::Started, vec![start]);
+        shown(&errors(BASE, &list(vec![own, Event::new("Round", Trigger::RoundStart, vec![message("Go")])])))
+    };
+    assert_eq!(one("Again", 30), "");
+    assert!(one("Again", 0).contains("needs a time to wait"));
+    assert!(one("Round", 0).contains("\"Round\" does not wait for another event to start it"));
+    assert!(one("Nobody", 0).starts_with("event \"Again\", action 1: "));
+    let never = Event::new("Never", Trigger::RoundStart, vec![Action::Wait { time: Ticks(0) }]);
+    assert_eq!(errors(BASE, &list(vec![never])).len(), 1);
+}
+
 #[test]
 fn a_timer_goes_off_once_or_again_and_again() {
     let event = |name: &str, repeat: Repeat| {
@@ -644,6 +732,46 @@ fn a_squad_comes_to_an_object_an_area_or_a_set_of_places() {
     assert_eq!(problem, Problem::WrongKind { name: "Wardens".into(), is: "a squad", wants });
 }
 
+/// The level's own squad comes out as the level has it, with its order, and
+/// is a squad to the rest of the list. It takes no class and no count, and
+/// one of the kit's has nothing of its own to come out with.
+#[test]
+fn a_squad_of_the_level_comes_out_with_its_order_and_is_heard_to_fall() {
+    let out = Action::SpawnSquad { squad: HALL.into(), order: Some("hold_hall".into()) };
+    let events = list(vec![
+        Event::new("Arrive", Trigger::RoundStart, vec![out]),
+        Event::new("Clear", Trigger::SquadDown { squad: HALL.into() }, vec![message("Clear")]),
+    ]);
+    let src = round_trips(&events);
+    assert!(src.contains("// own_squad hall_elites_1 \"Hall elites #1\""), "{src}");
+    let line = "spawn_squad(level_squad(\"Hall elites #1\")); order_squad(level_squad(\"Hall elites #1\"), \"hold_hall\")";
+    assert!(src.contains(line), "{src}");
+    let (mut vm, mut g) = game(&events);
+    assert_eq!(g.calls_to("spawn_squad"), [&vec![Arg::Squad(16)]]);
+    assert_eq!(g.calls_to("order_squad"), [&vec![Arg::Squad(16), Arg::Text("hold_hall".into())]]);
+    vm.begin_tick(1);
+    vm.fire(&mut g, Input::SquadDead(3));
+    assert!(said(&g).is_empty());
+    vm.fire(&mut g, Input::SquadDead(16));
+    assert_eq!(said(&g), ["Clear"]);
+
+    let problem = |a: Action| {
+        errors(BASE, &list(vec![Event::new("One", Trigger::RoundStart, vec![a])])).remove(0).problem.to_string()
+    };
+    let kits = Placing { squad: HALL.into(), ..placing(2) };
+    let why = "\"Hall elites #1\" is a squad of the level's own, and this takes a squad of the Firefight kit";
+    assert_eq!(problem(Action::Spawn { squads: vec![kits.clone()] }), why);
+    assert_eq!(problem(Action::DropShip { squad: kits }), why);
+    assert_eq!(
+        problem(Action::SpawnSquad { squad: "Wardens".into(), order: None }),
+        "\"Wardens\" is a squad, and this takes a squad of the level's own"
+    );
+    for order in ["", &"x".repeat(32)] {
+        let why = "the name of a squad or an order is 1 to 31 characters";
+        assert_eq!(problem(Action::Order { squad: HALL.into(), order: order.into() }), why);
+    }
+}
+
 /// In a loop over things, a name that is a field of the member is the field,
 /// and any other is the label. A label of spawn areas is no place.
 #[test]
@@ -868,7 +996,7 @@ fn a_name_the_level_lost_stays_in_the_script_and_the_check_says_so() {
     assert_eq!(script.things.len(), 4);
 
     let bare: BTreeMap<String, Thing> = BTreeMap::new();
-    let known = Known { level: &bare, script: &script.things };
+    let known = Known { level: &bare, script: &script.things, list: &script.list };
     assert_eq!(write(&script.base, &script.list, &known).unwrap().source, written);
     let lost = check(&script.base, &script.list, &bare);
     assert!(matches!(&lost[0].problem, Problem::Unknown { name, .. } if name == "Yard"), "{}", shown(&lost));
