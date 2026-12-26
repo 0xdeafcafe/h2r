@@ -1,0 +1,140 @@
+//! What a page says back: progress, a message, a toast, and a place with
+//! nothing in it.
+
+use dear_imgui_rs::Ui;
+
+use super::button::{Button, Tone, Tool};
+use super::icon::{self, Icon};
+use super::tips::Bound;
+use super::tokens::{self as t, size, space};
+use super::touch::{end_at, fill, line, text};
+use crate::theme;
+
+/// A line of progress, `width` wide: how far, or with `None` that
+/// something is under way.
+pub(crate) fn progress(ui: &Ui, width: f32, done: Option<f32>) {
+    const H: f32 = 3.0;
+    let [x, y] = ui.cursor_screen_pos();
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + width, y + H], t::LINE);
+    match done {
+        Some(done) => fill(&dl, [x, y], [x + width * done.clamp(0.0, 1.0), y + H], t::ACCENT_HOVER),
+        None => {
+            let along = (ui.time() % 1.6 / 1.6) as f32;
+            let part = width * 0.25;
+            let at = x - part + (width + part) * along;
+            fill(&dl, [at.max(x), y], [(at + part).min(x + width), y + H], t::ACCENT_HOVER);
+            crate::perf::keep_drawing("progress");
+        }
+    }
+    ui.dummy([width, H]);
+}
+
+/// How a message is meant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Level {
+    Info,
+    Done,
+    Warning,
+    Error,
+}
+
+impl Level {
+    pub(crate) const ALL: [Level; 4] = [Level::Info, Level::Done, Level::Warning, Level::Error];
+
+    pub(crate) fn icon(self) -> Icon {
+        match self {
+            Level::Info => Icon::Info,
+            Level::Done => Icon::Done,
+            Level::Warning => Icon::Warning,
+            Level::Error => Icon::Error,
+        }
+    }
+
+    pub(crate) fn colour(self) -> [f32; 4] {
+        match self {
+            Level::Info => t::INFO,
+            Level::Done => t::OK,
+            Level::Warning => t::WARN,
+            Level::Error => t::ERROR,
+        }
+    }
+}
+
+/// A message in the page: its icon and one line.
+pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    icon::draw(ui, level.icon(), [x, y + 1.0]);
+    let at = x + size::ICON + space::ICON;
+    text(ui, &theme::paint(), at, y, size::ROW, x + width - at, t::TEXT, words);
+    ui.dummy([width, size::ROW]);
+}
+
+/// What was pressed of a [`toast`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToastHit {
+    Act,
+    Close,
+}
+
+/// A message that comes and goes over the page, with the one thing there
+/// is to do about it ("" for none).
+pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> Option<ToastHit> {
+    const H: f32 = 30.0;
+    let [x, y] = ui.cursor_screen_pos();
+    let act_id = format!("{id}-act");
+    let button = Button::new(&act_id, act, does).tone(Tone::Link);
+    let act_w = if act.is_empty() { 0.0 } else { button.natural(ui) + space::WORD };
+    let words_w = ui.calc_text_size(words)[0];
+    let w = 3.0 + space::WORD + size::ICON + space::ICON + words_w + space::WORD + act_w + size::FIELD + space::ICON;
+    let b = [x + w, y + H];
+    let dl = theme::paint();
+    fill(&dl, [x, y], b, t::POPUP);
+    line(&dl, [x, y], b, t::BUTTON_LINE);
+    fill(&dl, [x, y], [x + 3.0, b[1]], level.colour());
+    let mut at = x + 3.0 + space::WORD;
+    icon::draw(ui, level.icon(), [at, y + 7.0]);
+    at += size::ICON + space::ICON;
+    text(ui, &dl, at, y, H, words_w + 1.0, t::TEXT, words);
+    at += words_w + space::WORD;
+    let mut hit = None;
+    if !act.is_empty() {
+        ui.set_cursor_screen_pos([at, y + 5.0]);
+        if button.show(ui) {
+            hit = Some(ToastHit::Act);
+        }
+        at += act_w;
+    }
+    ui.set_cursor_screen_pos([at, y + 6.0]);
+    if Tool::new(&format!("{id}-close"), Icon::Close, "Dismiss", "Puts the message away").key(Bound::None).side(size::FIELD).show(ui) {
+        hit = Some(ToastHit::Close);
+    }
+    end_at(ui, [x, b[1] + space::ICON]);
+    hit
+}
+
+/// A place with nothing in it: what it is for, and the button that puts
+/// something there, if there is one. Whether it was pressed.
+pub(crate) fn empty(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act: Option<(&str, &str)>, area: [f32; 2]) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let dl = theme::paint();
+    let tall = 24.0 + space::WORD + 2.0 * size::ROW + if act.is_some() { size::BUTTON + space::WORD } else { 0.0 };
+    let mut at = y + ((area[1] - tall) * 0.5).max(0.0).round();
+    let mid = |w: f32| (x + ((area[0] - w) * 0.5).max(0.0)).round();
+    icon::draw_at(ui, icon, [mid(24.0), at], 24.0, 0.8);
+    at += 24.0 + space::WORD;
+    for (line, ink) in [(words, t::TEXT), (hint, t::DIM)] {
+        let w = ui.calc_text_size(line)[0].min(area[0]);
+        text(ui, &dl, mid(w), at, size::ROW, area[0], ink, line);
+        at += size::ROW;
+    }
+    let mut hit = false;
+    if let Some((words, does)) = act {
+        let button = Button::new(id, words, does);
+        ui.set_cursor_screen_pos([mid(button.natural(ui)), at + space::WORD]);
+        hit = button.show(ui);
+    }
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy(area);
+    hit
+}

@@ -537,7 +537,7 @@ pub fn fields(
     }
     let mut scroll = app.tag_views.live.scroll;
     if let Some(o) = panes.outline {
-        theme::panel_rect([ox + o.x, oy], [o.w, height], false);
+        theme::panel_rect([ox + o.x, oy], [o.w, height]);
         pane(ui, "##tag-outline", [ox + o.x, oy], [o.w, height], restore, &mut scroll.outline, || {
             if !outline::results(ui, app, st, id, actions) {
                 outline::draw(ui, app, st, id, actions);
@@ -556,7 +556,6 @@ pub fn fields(
     }
     let f = panes.form;
     placed_pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], WindowFlags::NO_NAV_INPUTS, restore, &mut scroll.form, || {
-        let _quiet = (!form).then(|| theme::quiet_fields(ui));
         // A narrow page has no outline column: the results stand in the
         // form, under the toolbar's search.
         let find = &app.tag_views.live.find;
@@ -595,7 +594,7 @@ pub fn fields(
     if let Some(a) = panes.aside {
         // The head stays put over the aside's scroll, its fold on the
         // panel's top edge.
-        theme::panel_rect([ox + a.x, oy], [a.w, height], false);
+        theme::panel_rect([ox + a.x, oy], [a.w, height]);
         let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
         let inset = grid::EDGE;
         let size = [(a.w - 2.0 * inset).max(1.0), (height - head).max(1.0)];
@@ -606,7 +605,7 @@ pub fn fields(
         drawn.aside = Some(rect(a));
     }
     if let Some(r) = panes.rail {
-        theme::panel_rect([ox + r.x, oy], [r.w, height], false);
+        theme::panel_rect([ox + r.x, oy], [r.w, height]);
         aside_rail(ui, app, [ox + r.x, oy], r.w, height, sound);
         drawn.rail = Some(rect(r));
     }
@@ -628,7 +627,7 @@ pub fn fields(
         && (curve || app.tag_views.live.drawer.is_some())
     {
         theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
-            let _face = theme::panel_face(ui, true);
+            let _face = theme::panel_face(ui);
             if curve {
                 fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             } else if let Some(part) = app.tag_views.live.drawer {

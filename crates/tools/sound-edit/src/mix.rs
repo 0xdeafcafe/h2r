@@ -2,19 +2,25 @@
 //! caller asks for blocks and hands them to its device; the same document
 //! gives the same samples whatever their length.
 //!
-//! What a clip's effects make is worked out when the document changes and
-//! kept until that clip does, as is a track or mix that has an effect which
-//! must hear the whole signal first ([`crate::fx`]). The rest runs as it
-//! plays. An effect that holds the sound back is fed that much earlier, so
-//! nothing is late.
+//! What a clip's effects make is worked out when they change and kept until
+//! they do again, as is a track or mix that has an effect which must hear the
+//! whole signal first ([`crate::fx`]). Until it has been, the last version is
+//! heard ([`Mixer::work`]). The rest runs as it plays. An effect that holds
+//! the sound back is fed that much earlier, so nothing is late.
+mod voice;
+mod work;
+
 use std::collections::BTreeMap;
 use std::f64::consts::FRAC_PI_2;
 
 use crate::envelope::{Envelope, gain_of};
-use crate::fx::run::{Stream, run, tail};
+use crate::fx::run::{Stream, playable, tail};
 use crate::fx::{Chain, Effect};
 use crate::pool::{Audio, BUS, Pool};
 use crate::project::{Clip, Project, Track};
+use voice::{Recipe, Voiced, Voices};
+pub use work::Behind;
+use work::{Doing, Found, Job, Key, Made};
 
 /// Frames mixed at once.
 const BLOCK: usize = 512;
@@ -44,98 +50,6 @@ fn learned(effects: &[Effect], pool: &Pool) -> Vec<Audio> {
     });
     samples.cloned().collect()
 }
-
-/// Effects with the very samples they learn from: whether two would sound
-/// the same.
-#[derive(Clone)]
-struct Recipe {
-    effects: Vec<Effect>,
-    learned: Vec<Audio>,
-}
-
-impl Recipe {
-    fn new(chain: &Chain, pool: &Pool) -> Self {
-        let effects: Vec<Effect> = chain.active().cloned().collect();
-        let learned = learned(&effects, pool);
-        Recipe { effects, learned }
-    }
-
-    fn same(&self, other: &Recipe) -> bool {
-        self.effects == other.effects
-            && self.learned.len() == other.learned.len()
-            && self
-                .learned
-                .iter()
-                .zip(&other.learned)
-                .all(|(a, b)| a.same(b))
-    }
-
-    /// Where the effects that run as it plays start: after the last that
-    /// needs the whole signal.
-    fn live(&self) -> usize {
-        self.effects
-            .iter()
-            .rposition(Effect::is_whole)
-            .map_or(0, |i| i + 1)
-    }
-}
-
-/// A clip's sound after its effects.
-#[derive(Clone)]
-struct Voiced {
-    audio: Audio,
-    from: u64,
-    len: u64,
-    recipe: Recipe,
-    /// What the effects made, tail and all; the source itself with none.
-    made: Option<Audio>,
-}
-
-impl Voiced {
-    fn new(clip: &Clip, pool: &Pool, rate: u32) -> Result<Self, String> {
-        let audio = pool
-            .get(&clip.source)
-            .ok_or_else(|| format!("{} is not loaded", clip.source))?
-            .clone();
-        let recipe = Recipe::new(&clip.effects, pool);
-        let made = if recipe.effects.is_empty() {
-            None
-        } else {
-            let dry = audio.stereo(clip.from as usize, clip.len as usize);
-            let wet = run(&recipe.effects, dry, rate, pool)
-                .map_err(|e| format!("clip {:?}: {e}", clip.name))?;
-            Some(Audio::new(BUS, rate, wet)?)
-        };
-        Ok(Voiced {
-            audio,
-            from: clip.from,
-            len: clip.len,
-            recipe,
-            made,
-        })
-    }
-
-    /// Whether this is what `clip` sounds like still.
-    fn is(&self, clip: &Clip, pool: &Pool) -> bool {
-        (self.from, self.len) == (clip.from, clip.len)
-            && pool.get(&clip.source).is_some_and(|a| a.same(&self.audio))
-            && self.recipe.same(&Recipe::new(&clip.effects, pool))
-    }
-
-    /// Its length, tail and all.
-    fn frames(&self) -> u64 {
-        self.made.as_ref().map_or(self.len, |m| m.frames() as u64)
-    }
-
-    fn frame(&self, i: u64) -> [f32; 2] {
-        match &self.made {
-            Some(made) => made.frame(i as usize),
-            None => self.audio.frame((self.from + i) as usize),
-        }
-    }
-}
-
-type Voices = BTreeMap<u64, Voiced>;
 
 /// The end of the last sound of `track`, tails and all.
 fn end_of(track: &Track, voices: &Voices) -> u64 {
@@ -190,8 +104,11 @@ fn fade(buf: &mut [f32], from: u64, gain_db: f64, line: &Envelope, pan: f64, gai
 struct Strip {
     recipe: Recipe,
     /// The input through the effects up to the last that needs all of it.
-    made: Option<Audio>,
+    made: Option<Made>,
     stream: Stream,
+    /// What the stream learns from: it may play on after the project has let
+    /// go of that.
+    pool: Pool,
     /// Frames the stream holds back.
     late: u64,
     /// The next frame it is fed.
@@ -201,38 +118,29 @@ struct Strip {
 }
 
 impl Strip {
-    /// `end` is where the input ends; `input` is all of it, asked for only
-    /// if an effect needs it.
-    fn new(
-        recipe: Recipe,
-        end: u64,
-        input: impl FnOnce(usize) -> Result<Vec<f32>, String>,
-        rate: u32,
-        pool: &Pool,
-    ) -> Result<Self, String> {
-        let live = recipe.live();
-        let made = if live == 0 {
-            None
-        } else {
-            let all = run(&recipe.effects[..live], input(end as usize)?, rate, pool)?;
-            Some(Audio::new(BUS, rate, all)?)
-        };
-        let stream = Stream::new(&recipe.effects[live..], rate, pool)?;
-        let mut strip = Strip {
+    /// `made` is there if an effect needs the whole signal.
+    fn new(recipe: Recipe, made: Option<Made>, rate: u32, pool: &Pool) -> Result<Self, String> {
+        let stream = Stream::new(&recipe.effects[recipe.live()..], rate, pool)?;
+        Ok(Strip {
             late: stream.latency() as u64,
             recipe,
             made,
             stream,
+            pool: pool.clone(),
             head: 0,
             end: 0,
-        };
-        strip.end = strip.ends(end, rate);
-        Ok(strip)
+        })
+    }
+
+    /// Whether this is what `recipe` makes of the input `key` names.
+    fn is(&self, recipe: &Recipe, key: Option<&Key>) -> bool {
+        self.recipe.same(recipe)
+            && key.is_none_or(|key| self.made.as_ref().is_some_and(|m| m.key.same(key)))
     }
 
     /// Where the last tail ends when the input ends at `end`.
     fn ends(&self, end: u64, rate: u32) -> u64 {
-        let end = self.made.as_ref().map_or(end, |m| m.frames() as u64);
+        let end = self.made.as_ref().map_or(end, |m| m.audio.frames() as u64);
         let ring = tail(&self.recipe.effects[self.recipe.live()..], rate) as u64;
         if end == 0 { 0 } else { end + ring }
     }
@@ -248,13 +156,13 @@ impl Strip {
 
     /// Start afresh a little before `to`; how many frames to pull and drop
     /// before the one at `to` comes out.
-    fn rewind(&mut self, to: u64, rate: u32, pool: &Pool) -> Result<u64, String> {
+    fn rewind(&mut self, to: u64, rate: u32) -> Result<u64, String> {
         let effects = &self.recipe.effects[self.recipe.live()..];
         if effects.is_empty() {
             self.head = to;
             return Ok(0);
         }
-        self.stream = Stream::new(effects, rate, pool)?;
+        self.stream = Stream::new(effects, rate, &self.pool)?;
         self.head = to.saturating_sub((WARM_S * f64::from(rate)) as u64) / GRID * GRID;
         Ok(to - self.head + self.late)
     }
@@ -264,7 +172,7 @@ impl Strip {
         match &self.made {
             Some(made) => {
                 for (i, frame) in buf.as_chunks_mut::<BUS>().0.iter_mut().enumerate() {
-                    *frame = made.frame(self.head as usize + i);
+                    *frame = made.audio.frame(self.head as usize + i);
                 }
             }
             None => input(self.head, buf),
@@ -307,10 +215,9 @@ impl Row {
         to: u64,
         project: &Project,
         voices: &Voices,
-        pool: &Pool,
         scratch: &mut Scratch,
     ) -> Result<(), String> {
-        let mut left = self.strip.rewind(to, project.rate, pool)?;
+        let mut left = self.strip.rewind(to, project.rate)?;
         while left > 0 {
             let n = left.min(BLOCK as u64);
             scratch.lane.resize(n as usize * BUS, 0.0);
@@ -364,194 +271,262 @@ pub struct Mixer {
     leaving: Vec<f32>,
     left: usize,
     scratch: Scratch,
+    /// The work [`Mixer::work`] is in the middle of.
+    doing: Doing,
+}
+
+/// A project to play in place of the last.
+struct Change<'a> {
+    project: &'a Project,
+    pool: &'a Pool,
+    /// Work it all out before it is heard. If not, what is not worked out is
+    /// heard as it was.
+    now: bool,
+    /// What has been worked out since the last.
+    found: Option<Made>,
+}
+
+impl Change<'_> {
+    /// The voice of `clip`, `was` being those before; `None` for one that is
+    /// not `heard` and has none.
+    fn voice(&self, clip: &Clip, heard: bool, was: &Voices) -> Result<Option<Voiced>, String> {
+        let (pool, rate) = (self.pool, self.project.rate);
+        let right = |v: &&Voiced| v.is(clip, pool);
+        let kept = was.get(&clip.id).filter(right);
+        // A copy shares the samples.
+        if let Some(kept) = kept.or_else(|| was.values().find(right)) {
+            return Ok(Some(kept.clone().whole()));
+        }
+        if !heard {
+            return Ok(None);
+        }
+        if clip.effects.active().next().is_none() {
+            return Voiced::plain(clip, pool).map(Some);
+        }
+        if !self.now {
+            return Voiced::stand_in(clip, pool, was).map(Some);
+        }
+        match Job::clip(clip, rate, pool)?.run()? {
+            Found::Voice(_, voice) => Ok(Some(voice)),
+            Found::Made(_) => Ok(None),
+        }
+    }
+
+    /// What `recipe` runs on as over the input `key` names, `old` being what
+    /// did before; and whether it is a new one.
+    fn strip(
+        &self,
+        old: Option<Strip>,
+        recipe: Recipe,
+        key: Option<Key>,
+        job: impl FnOnce(Key) -> Result<Job, String>,
+    ) -> Result<(Strip, bool), String> {
+        let (pool, rate) = (self.pool, self.project.rate);
+        if let Some(old) = &old
+            && old.is(&recipe, key.as_ref())
+        {
+            return Ok((old.clone(), false));
+        }
+        let mut made = None;
+        if let Some(key) = key {
+            let had = old.as_ref().and_then(|s| s.made.as_ref());
+            let mut had = had.into_iter().chain(&self.found);
+            made = had.find(|m| m.key.same(&key)).cloned();
+            if made.is_some() {
+                // The input and the effects up to there are as they were.
+            } else if !self.now {
+                return match old {
+                    Some(old) => Ok((old, false)),
+                    None => Ok((Strip::new(Recipe::default(), None, rate, pool)?, true)),
+                };
+            } else if let Found::Made(found) = job(key)?.run()? {
+                made = Some(found);
+            }
+        }
+        Ok((Strip::new(recipe, made, rate, pool)?, true))
+    }
 }
 
 impl Mixer {
-    /// `project` at its start. This is where clip effects are worked out, so
-    /// call it off the thread that draws or plays.
+    /// `project` at its start, all of it worked out: its clips' effects, and
+    /// those that need the whole signal. A long sound takes a while, so an
+    /// editor uses [`Mixer::begin`].
     pub fn new(project: &Project, pool: &Pool) -> Result<Self, String> {
-        let mut mixer = Mixer {
-            project: Project::new(project.rate),
-            pool: Pool::new(),
+        let mut mixer = Self::empty(project.rate)?;
+        mixer.update(project, pool)?;
+        Ok(mixer)
+    }
+
+    /// `project` at its start, to be played at once: a clip with effects is
+    /// heard plain until [`Mixer::work`] has worked them out.
+    pub fn begin(project: &Project, pool: &Pool) -> Result<Self, String> {
+        let mut mixer = Self::empty(project.rate)?;
+        mixer.change(project, pool)?;
+        Ok(mixer)
+    }
+
+    fn empty(rate: u32) -> Result<Self, String> {
+        let pool = Pool::new();
+        Ok(Mixer {
+            project: Project::new(rate),
+            master: Strip::new(Recipe::default(), None, rate, &pool)?,
+            pool,
             voices: Voices::new(),
             rows: Vec::new(),
-            master: Strip::new(
-                Recipe::new(&Chain::default(), pool),
-                0,
-                |_| Ok(Vec::new()),
-                project.rate,
-                pool,
-            )?,
             at: 0,
             playing: false,
             leaving: Vec::new(),
             left: 0,
             scratch: Scratch::default(),
-        };
-        mixer.update(project, pool)?;
-        Ok(mixer)
+            doing: Doing::default(),
+        })
     }
 
     /// Play `project` from here on, from the place it has got to. Only what
-    /// changed is worked out again, and what did not keeps ringing. The
-    /// sound before the edit fades into the one after it, so nothing
-    /// clicks, not even a tail the edit cuts short. A project that cannot be
-    /// played leaves the one before playing.
+    /// changed is worked out again, before this returns, and what did not
+    /// keeps ringing. The sound before the edit fades into the one after it,
+    /// so nothing clicks, not even a tail the edit cuts short. A project that
+    /// cannot be played leaves the one before playing.
     pub fn update(&mut self, project: &Project, pool: &Pool) -> Result<(), String> {
+        self.check(project, pool)?;
+        self.switch(project, pool, true, None)
+    }
+
+    /// As [`Mixer::update`], without the wait. A clip whose effects have to
+    /// be worked out is heard as it last was, or plain the first time, and so
+    /// is a track or mix with an effect that must hear all of it.
+    /// [`Mixer::work`] brings them up to date.
+    pub fn change(&mut self, project: &Project, pool: &Pool) -> Result<(), String> {
+        self.check(project, pool)?;
+        self.switch(project, pool, false, None)
+    }
+
+    /// Whether `project` can be played, so that no later work can fail.
+    fn check(&self, project: &Project, pool: &Pool) -> Result<(), String> {
         project.check()?;
         pool.check(project)?;
-        let rate = project.rate;
-        if rate != self.project.rate {
+        if project.rate != self.project.rate {
             return Err("a playing project keeps its rate".into());
         }
-
-        // Nothing of `self` changes until all of it has worked.
-        let heard = |t: &&Track| project.audible(t);
-        let mut fresh = Voices::new();
-        for clip in project.tracks.iter().filter(heard).flat_map(|t| &t.clips) {
-            let kept = self.voices.get(&clip.id).is_some_and(|v| v.is(clip, pool));
-            if !clip.mute && !kept {
-                fresh.insert(clip.id, Voiced::new(clip, pool, rate)?);
+        let can = |chain: &Chain| playable(chain.active(), project.rate);
+        for track in project.tracks.iter().filter(|t| project.audible(t)) {
+            for clip in track.clips.iter().filter(|c| !c.mute) {
+                can(&clip.effects).map_err(|e| format!("clip {:?}: {e}", clip.name))?;
             }
+            can(&track.effects).map_err(|e| format!("track {:?}: {e}", track.name))?;
         }
-        let mut voices = Voices::new();
-        for clip in project.tracks.iter().flat_map(|t| &t.clips) {
-            let voice = match fresh.remove(&clip.id) {
-                Some(voice) => Some(voice),
-                // A copy shares the samples.
-                None => self
-                    .voices
-                    .get(&clip.id)
-                    .filter(|v| v.is(clip, pool))
-                    .cloned(),
-            };
-            voices.extend(voice.map(|v| (clip.id, v)));
+        can(&project.effects).map_err(|e| format!("the mix: {e}"))
+    }
+
+    /// Nothing changes unless all of it works.
+    fn switch(
+        &mut self,
+        project: &Project,
+        pool: &Pool,
+        now: bool,
+        found: Option<Found>,
+    ) -> Result<(), String> {
+        let mut next = self.clone();
+        let found = match found {
+            Some(Found::Voice(id, voice)) => {
+                next.voices.insert(id, voice);
+                None
+            }
+            Some(Found::Made(made)) => Some(made),
+            None => None,
+        };
+        next.take_on(&Change {
+            project,
+            pool,
+            now,
+            found,
+        })?;
+        // What was playing plays on for the length of the fade.
+        if self.playing {
+            let frames = (OVER_S * f64::from(project.rate)).ceil() as usize;
+            next.leaving = vec![0.0; frames * BUS];
+            next.left = 0;
+            self.render(&mut next.leaving);
+        }
+        let doing = std::mem::take(&mut self.doing);
+        next.doing = doing.kept_for(&next);
+        *self = next;
+        Ok(())
+    }
+
+    fn take_on(&mut self, change: &Change) -> Result<(), String> {
+        let Change { project, pool, .. } = *change;
+        let rate = project.rate;
+        self.project = project.clone();
+        self.pool = pool.clone();
+        let was = std::mem::take(&mut self.voices);
+        for track in &project.tracks {
+            let heard = project.audible(track);
+            for clip in &track.clips {
+                let voice = change.voice(clip, heard && !clip.mute, &was)?;
+                self.voices.extend(voice.map(|v| (clip.id, v)));
+            }
         }
 
         // Each track that is heard: its running strip, or a new one.
-        let mut strips = Vec::new();
-        for (track, t) in project
-            .tracks
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| project.audible(t))
-        {
-            let recipe = Recipe::new(&t.effects, pool);
-            let old = self.rows.iter().position(|row| {
-                let was = &self.project.tracks[row.track];
-                row.id == t.id
-                    && row.strip.recipe.same(&recipe)
-                    && (recipe.live() == 0 || (was.clips == t.clips && self.same_voices(was, pool)))
-            });
-            let end = end_of(t, &voices);
-            let new = match old {
-                Some(_) => None,
-                None => {
-                    let all = |frames: usize| -> Result<Vec<f32>, String> {
-                        let mut buf = vec![0.0; frames * BUS];
-                        lay(t, &voices, 0, &mut buf, &mut Vec::new());
-                        Ok(buf)
-                    };
-                    let strip = Strip::new(recipe, end, all, rate, pool);
-                    Some(strip.map_err(|e| format!("track {:?}: {e}", t.name))?)
-                }
-            };
-            strips.push((t.id, track, old, new, end));
-        }
-        let end = |i: usize| {
-            let (_, _, old, new, end) = &strips[i];
-            match (new, old) {
-                (Some(strip), _) => strip.end,
-                (None, Some(row)) => self.rows[*row].strip.ends_from_here(*end, rate),
-                (None, None) => 0,
+        let before = std::mem::take(&mut self.rows).into_iter();
+        let mut before: BTreeMap<u64, Strip> = before.map(|row| (row.id, row.strip)).collect();
+        let mut started = Vec::new();
+        for (track, t) in project.tracks.iter().enumerate() {
+            if !project.audible(t) {
+                continue;
             }
-        };
-        let mix_end = (0..strips.len()).map(end).max().unwrap_or(0);
+            let job = |key: Key| -> Result<Job, String> {
+                Ok(Job::track(key, t, &self.voices, rate, pool))
+            };
+            let recipe = Recipe::new(&t.effects, pool);
+            let (mut strip, new) =
+                change.strip(before.remove(&t.id), recipe, Key::track(t, pool), job)?;
+            let end = end_of(t, &self.voices);
+            strip.end = if new {
+                strip.ends(end, rate)
+            } else {
+                strip.ends_from_here(end, rate)
+            };
+            started.push(new);
+            self.rows.push(Row {
+                id: t.id,
+                track,
+                strip,
+            });
+        }
 
         let recipe = Recipe::new(&project.effects, pool);
-        let same_master = self.master.recipe.same(&recipe)
-            && (recipe.live() == 0
-                || (self.project.tracks == project.tracks && self.same_rows(project, pool)));
-        let master = if same_master {
-            None
-        } else {
-            let all = |frames: usize| -> Result<Vec<f32>, String> {
-                let mut dry = project.clone();
-                dry.effects = Chain::default();
-                dry.gain_db = 0.0;
-                dry.volume = Envelope::default();
-                let mut buf = vec![0.0; frames * BUS];
-                Mixer::new(&dry, pool)?.render(&mut buf);
-                Ok(buf)
-            };
-            Some(
-                Strip::new(recipe, mix_end, all, rate, pool)
-                    .map_err(|e| format!("the mix: {e}"))?,
-            )
-        };
-
-        // It all worked. A copy plays on as it was for the length of the fade.
-        if self.playing {
-            let frames = (OVER_S * f64::from(rate)).ceil() as usize;
-            let mut leaving = vec![0.0; frames * BUS];
-            self.clone().render(&mut leaving);
-            self.leaving = leaving;
-            self.left = 0;
-        }
-        self.project = project.clone();
-        self.pool = pool.clone();
-        self.voices = voices;
-        let mut before: Vec<Option<Row>> = std::mem::take(&mut self.rows)
-            .into_iter()
-            .map(Some)
-            .collect();
-        let mut started = Vec::new();
-        for (id, track, old, new, end) in strips {
-            let kept = old.and_then(|i| before[i].take()).map(|row| row.strip);
-            started.push(new.is_some());
-            let kept = kept.map(|mut strip| {
-                strip.end = strip.ends_from_here(end, rate);
-                strip
-            });
-            if let Some(strip) = new.or(kept) {
-                self.rows.push(Row { id, track, strip });
-            }
-        }
-        if let Some(master) = master {
-            self.master = master;
+        let old = Some(self.master.clone());
+        let job = |key: Key| -> Result<Job, String> { Ok(Job::mix(key, self.dry()?)) };
+        let (strip, new) = change.strip(old, recipe, Key::mix(project, pool), job)?;
+        self.master = strip;
+        if new || !self.playing {
+            // Nothing is ringing that has been heard, so all starts afresh.
             return self.go(self.at);
         }
-        self.master.end = self.master.ends_from_here(mix_end, rate);
+        let end = self.rows.iter().map(|r| r.strip.end).max().unwrap_or(0);
+        self.master.end = self.master.ends_from_here(end, rate);
         // A new track joins where the others have got to.
         let to = self.master.head;
         for (row, new) in self.rows.iter_mut().zip(started) {
             if new {
-                row.seek(
-                    to,
-                    &self.project,
-                    &self.voices,
-                    &self.pool,
-                    &mut self.scratch,
-                )?;
+                row.seek(to, &self.project, &self.voices, &mut self.scratch)?;
             }
         }
         Ok(())
     }
 
-    /// Whether every clip of `track` still sounds as it did, with `pool`.
-    fn same_voices(&self, track: &Track, pool: &Pool) -> bool {
-        let mut clips = track.clips.iter().filter(|c| !c.mute);
-        clips.all(|c| self.voices.get(&c.id).is_some_and(|v| v.is(c, pool)))
-    }
-
-    /// Whether every track of `project` that is heard still sounds as it did.
-    fn same_rows(&self, project: &Project, pool: &Pool) -> bool {
-        let mut heard = project.tracks.iter().filter(|t| project.audible(t));
-        heard.all(|t| {
-            let recipe = Recipe::new(&t.effects, pool);
-            let kept = |r: &Row| r.id == t.id && r.strip.recipe.same(&recipe);
-            self.same_voices(t, pool) && self.rows.iter().any(kept)
-        })
+    /// A copy at its start that plays the tracks alone, without what the
+    /// whole mix goes through.
+    fn dry(&self) -> Result<Mixer, String> {
+        let mut dry = self.clone();
+        dry.project.effects = Chain::default();
+        dry.project.gain_db = 0.0;
+        dry.project.volume = Envelope::default();
+        dry.master = Strip::new(Recipe::default(), None, self.project.rate, &self.pool)?;
+        dry.seek(0)?;
+        Ok(dry)
     }
 
     pub fn project(&self) -> &Project {
@@ -569,9 +544,10 @@ impl Mixer {
     }
 
     /// What a clip sounds like after its effects, tail and all, to be drawn;
-    /// `None` when it has none on, or is not heard.
+    /// `None` when it has none on, or is not heard. While they are worked out
+    /// it is the last version, or `None` if that is not over the same range.
     pub fn clip_sound(&self, clip: u64) -> Option<&Audio> {
-        self.voices.get(&clip)?.made.as_ref()
+        self.voices.get(&clip)?.sound()
     }
 
     /// Go to frame `at`. The effects run up to it from a little before.
@@ -584,13 +560,20 @@ impl Mixer {
 
     fn go(&mut self, at: u64) -> Result<(), String> {
         let rate = self.project.rate;
-        let mut left = self.master.rewind(at, rate, &self.pool)?;
+        // What was ringing is left behind.
+        let mut end = 0;
+        for row in &mut self.rows {
+            let track = &self.project.tracks[row.track];
+            row.strip.end = row.strip.ends(end_of(track, &self.voices), rate);
+            end = end.max(row.strip.end);
+        }
+        self.master.end = self.master.ends(end, rate);
+        let mut left = self.master.rewind(at, rate)?;
         for row in &mut self.rows {
             row.seek(
                 self.master.head,
                 &self.project,
                 &self.voices,
-                &self.pool,
                 &mut self.scratch,
             )?;
         }

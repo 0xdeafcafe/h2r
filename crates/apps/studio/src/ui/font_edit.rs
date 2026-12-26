@@ -379,7 +379,7 @@ fn glyphs(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, w
             clicked = Some(*u);
         }
         let selected = app.font_edit.unit == Some(*u);
-        let fill = if selected { theme::RULE_STRONG } else { theme::INPUT };
+        let fill = if selected { theme::RULE_STRONG } else { theme::WELL };
         dl.add_rect(p, q, fill).filled(true).build();
         if let Some(tex) = tex {
             let (cx, cy) = ((i as u32 % cols) * line, (i as u32 / cols) * line);
@@ -495,7 +495,7 @@ fn glyph(ui: &Ui, app: &mut App, room: f32) {
     let dragging = d_base != 0 || d_home != 0 || d_pen != 0;
     if let Some(p) = app.font_edit.painting.as_ref() {
         let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, [origin[0] + size[0], origin[1] + size[1]], theme::INPUT).filled(true).build();
+        dl.add_rect(origin, [origin[0] + size[0], origin[1] + size[1]], theme::WELL).filled(true).build();
         for y in 0..p.bx.height {
             for x in 0..p.bx.width {
                 let c = p.canvas.pixel(x, y);
@@ -741,7 +741,7 @@ fn sample(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         let size = [pic.width as f32 * s, pic.height as f32 * s];
         ui.dummy(size);
         let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, [origin[0] + size[0], origin[1] + size[1]], theme::INPUT).filled(true).build();
+        dl.add_rect(origin, [origin[0] + size[0], origin[1] + size[1]], theme::WELL).filled(true).build();
         dl.add_image(tex, origin, [origin[0] + size[0], origin[1] + size[1]], [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
     }
     controls::note(ui, "Laid out as the game draws it: offsets, kerning and line height; no markup or icons.", None);

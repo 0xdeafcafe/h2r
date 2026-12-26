@@ -283,6 +283,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [collision.md](formats/tags/collision.md): collision and physics model tags (`h2 collision`)
 - [effects.md](formats/tags/effects.md): the effects family (`effe`, `prt3`, `pmov` and more; `h2 effect`)
 - [fonts.md](formats/font/fonts.md): packed bitmap fonts and the text rasteriser (`crates/formats/font`, `h2 font`)
+- [key-curves.md](formats/key-curves/key-curves.md): keys on a value over time and the curve between them (`crates/formats/key-curves`)
 - [haloscript.md](formats/hs/haloscript.md): HaloScript syntax, builtins and decoding (`crates/formats/hs`, `h2 hs`)
 - [HaloScript builtins](formats/hs/hs-builtins.md) maps evaluators to their implementations and tests.
 - [lighting.md](formats/tags/lighting.md): level lighting, lightmaps and atmosphere
@@ -579,6 +580,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [game-import.md](dev/game-import.md): importing Halo 1 and Halo 3: census, uniques, convert once, export from stored tags; every injection and its fate ([store census note](dev/notes/2026-12-06-game-import-store-census.md))
 - [build-iteration-plan.md](dev/build-iteration-plan.md) covers warm desktop builds, crate dependencies and live shader and Rust reload.
 - [2026-12-03-build-iteration.md](dev/notes/2026-12-03-build-iteration.md) records the two-day desktop build audit and the plan review.
+- [2026-12-26-rebuild-time.md](dev/notes/2026-12-26-rebuild-time.md) times each crate of a `native-render` rebuild and lists what an edit in each engine crate rebuilds.
 
 ## Tools (`tools/`)
 

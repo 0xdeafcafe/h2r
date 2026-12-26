@@ -27,11 +27,12 @@ frames at the project's rate. How it behaves and which calls the editor makes:
 [sound-editor.md](../../../docs/tools/sound-edit/sound-editor.md).
 
 - `project`: [`Project`], its tracks, clips, markers, labels and loop points; cut, copy, paste, split, trim, move, crossfade and ripple; [`History`] (undo and redo); snapping to edges, marks, a grid or beats.
-- `pool`: [`Pool`], the decoded sources at the project's rate, each through its own edit list. A clone shares the samples.
+- `pool`: [`Pool`], the decoded sources at the project's rate, each through its own edit list. A clone shares the samples. [`Loading`] adds or loads one a piece of work at a time.
 - `envelope`: volume lines and fade shapes.
 - `fx`: effects as settings, and the chains of them on a clip, a track and the mix: gain, normalise (peak and loudness), equaliser, high and low pass, compressor, limiter, echo, reverb (the game mixer's own), drive, pitch, speed, reverse and noise removal. `fx::presets` has the radio and helmet voices.
-- `fx::run`: most effects run block by block and give the same samples whatever the blocks. Normalise, pitch, speed and reverse hear the whole signal first.
-- `mix`: [`Mixer`], the project played block by block. `update` takes the edited document, works out only what changed and plays on from the same place, the old sound faded into the new.
+- `fx::run`: most effects run block by block and give the same samples whatever the blocks.
+- `fx::whole`: a whole signal through a chain, a piece of work at a time. Normalise, pitch, speed and reverse hear all of it first.
+- `mix`: [`Mixer`], the project played block by block. `change` takes the edited document and plays on from the same place, the old sound faded into the new; `work` then works out the effects that changed, a piece at a time, and `behind` says which are still heard as they were. `new` and `update` do it all at once.
 - `mixdown`: the mix, a range of it, or a looping sound's start, body and end, as 16-bit PCM at a rate the game has, dithered; `adpcm` for the codec (`audio::adpcm`).
 - `overview`: waveforms at any zoom from summaries, and `Overviews`, one budget for all on show.
 - `spectrogram`: spectrograms at any zoom, in tiles worked out as they come into view and kept.

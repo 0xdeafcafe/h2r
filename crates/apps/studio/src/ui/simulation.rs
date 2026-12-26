@@ -461,7 +461,7 @@ fn replay(ui: &Ui, sim: &mut Sim) {
         let dl = ui.get_window_draw_list();
         let end = [x + width, y + height];
         let _clip = dl.push_clip_rect([x, y], end, true);
-        dl.add_rect([x, y], end, theme::INPUT).filled(true).build();
+        dl.add_rect([x, y], end, theme::WELL).filled(true).build();
         for (label, at) in labels.iter().zip([top, bottom]) {
             dl.add_text(
                 [x + 4.0, at - ui.text_line_height() * 0.5],

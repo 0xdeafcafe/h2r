@@ -13,7 +13,7 @@
 about = "Disc, tag and file formats, ours and the game's: plain data, no guest, no host"
 uses = []
 crates = [
-    "asf", "campaign-cards", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hostfs", "hs", "jma", "level-packs", "level-store", "map", "vista-mcc-map", "mappack-layout", "vista-mcc-tags", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tag-repo-build", "tag-writers", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma", "zstd-any",
+    "asf", "campaign-cards", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hostfs", "hs", "jma", "key-curves", "level-packs", "level-store", "map", "vista-mcc-map", "mappack-layout", "vista-mcc-tags", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tag-repo-build", "tag-writers", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma", "zstd-any",
 ]
 
 [recompiler]

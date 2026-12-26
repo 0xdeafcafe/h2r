@@ -189,6 +189,8 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
             .map_err(super::scenario::refused)?;
     }
     apply_camera(app.session.camera_mut(), p)?;
+    // A pose given here ends the flight out of the Spartan's head.
+    app.pairing.flight = app.pairing.flight.filter(|f| f.holds(app.session.camera()));
     // The level's opening camera does not take the pose back on the
     // next frame drawn.
     app.keep_level_camera();

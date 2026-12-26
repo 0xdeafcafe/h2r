@@ -12,7 +12,8 @@
 //! - a live target: its superseded workspace units go (`superseded.rs`), and
 //!   each `<profile>/incremental.kache-auto` and `<profile>/incremental`
 //!   whose newest file is over six hours old and which no process has open
-//!   goes too.
+//!   goes too (three days for Studio's rebuild profile,
+//!   `incremental.kache-preserved`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -32,8 +33,17 @@ const MAIN: &str = "main";
 const INCREMENTAL_MIN_AGE: Duration = Duration::from_secs(6 * 3600);
 /// A worktree's target with no file newer than this is idle and goes whole.
 const TARGET_MIN_AGE: Duration = Duration::from_secs(12 * 3600);
-/// The incremental directories of a profile directory.
-const INCREMENTAL: [&str; 2] = ["incremental.kache-auto", "incremental"];
+/// The state of Studio's rebuild profile is kept over a night: with none,
+/// the first edit of a day compiles every crate above it from nothing.
+const PRESERVED_MIN_AGE: Duration = Duration::from_secs(3 * 24 * 3600);
+
+/// The incremental directories of a profile directory, and how long each
+/// is kept idle. The last is `KACHE_PRESERVE_INCREMENTAL`'s.
+const INCREMENTAL: [(&str, Duration); 3] = [
+    ("incremental.kache-auto", INCREMENTAL_MIN_AGE),
+    ("incremental", INCREMENTAL_MIN_AGE),
+    ("incremental.kache-preserved", PRESERVED_MIN_AGE),
+];
 
 /// The worktree paths in `git worktree list --porcelain`, main checkout first.
 fn worktrees(porcelain: &str) -> Vec<PathBuf> {
@@ -67,9 +77,9 @@ fn live_names(worktrees: &[PathBuf], root: &Path, read_link: impl Fn(&Path) -> O
 pub(crate) fn prune_incremental(profile: &Path, now: SystemTime, dry_run: bool) -> u64 {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/clean-build-dir");
     let mut inc = 0;
-    for n in INCREMENTAL {
+    for (n, min_age) in INCREMENTAL {
         let i = profile.join(n);
-        if i.is_dir() && stale_and_idle(&i, now, INCREMENTAL_MIN_AGE, is_open) {
+        if i.is_dir() && stale_and_idle(&i, now, min_age, is_open) {
             let (_, freed) = superseded::sizes(&i);
             if dry_run || clean(&script, &i) {
                 inc += freed;
@@ -150,7 +160,7 @@ fn mib(b: u64) -> u64 {
 /// The directories of a target that hold an incremental directory: its
 /// profile directories, including those under a target triple.
 fn incremental_parents(target: &Path) -> Vec<PathBuf> {
-    let has = |p: &Path| INCREMENTAL.iter().any(|n| p.join(n).is_dir());
+    let has = |p: &Path| INCREMENTAL.iter().any(|(n, _)| p.join(n).is_dir());
     let subdirs = |d: &Path| -> Vec<PathBuf> { std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect() };
     let mut v = Vec::new();
     for p in subdirs(target) {
