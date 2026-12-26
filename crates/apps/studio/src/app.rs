@@ -36,6 +36,7 @@ pub mod edit_owner;
 pub mod content_sources;
 pub mod content_library;
 pub mod disc;
+pub(crate) mod disc_mark;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
@@ -993,6 +994,8 @@ pub struct App {
     pub reads: side_reads::SideReads,
     /// The open map's write in flight ([`saves`]).
     pub saves: saves::Saves,
+    /// Whether the open map was built from the disc ([`disc_mark`]).
+    open_map_mark: disc_mark::OpenMap,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, Unsaved)>,
@@ -1383,6 +1386,7 @@ impl App {
             loads: Default::default(),
             reads: Default::default(),
             saves: Default::default(),
+            open_map_mark: Default::default(),
             pending: None,
             data_root: None,
             bot_nav: Default::default(),

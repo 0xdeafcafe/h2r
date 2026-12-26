@@ -478,3 +478,19 @@ async fn an_index_changed_underneath_is_not_overwritten() {
     let names: Vec<_> = listed.items.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(names, ["a", "b", "theirs"], "their write survived");
 }
+
+#[tokio::test]
+async fn a_save_built_from_the_players_disc_is_refused() {
+    let h = saves_harness(StorageLimits::default()).await;
+    let chief = h.create("Chief").await;
+    let name = "0123456789AB/data";
+    let marked = [b"save", &live_proto::disc_mark::seal(b"walls")[..]].concat();
+    let r = put(&h, &chief, name, "0", &marked).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.error());
+    let said = r.json();
+    assert!(said["message"].as_str().unwrap().contains("built from your own disc"));
+    assert_eq!(get(&h, &chief, &chief, name).await.status, StatusCode::NOT_FOUND);
+    // Its own bytes are kept as before.
+    let r = put(&h, &chief, name, "0", b"save").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+}

@@ -180,6 +180,12 @@ The rules, as `crates/live/cloud-saves/src/merge.rs` applies them per item
    skipped" in the summary). The VFS mends what is left when it mounts
    (docs/platform/xapi/xapi.md "Damaged save metadata").
 
+A container that holds a file built from the player's own disc
+([structure-pack.md](../../apps/studio/structure-pack.md), "Built from your
+disc") takes no part in the merge. It stays here whole, the cloud's copy is left
+as it is, and a line and the summary ("kept on this machine only") say so. The
+server refuses such a file too (403).
+
 Two machines that never synced compare as if every item changed on both
 (rule 4 for any difference).
 

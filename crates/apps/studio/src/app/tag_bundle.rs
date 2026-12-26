@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use content::disc_mark::Way;
 use editor_core::tag_bundle::{self as tb, Blob, Bundle, BundleTag, Element, Fixup, Origin};
 use map::{FourCC, RawPointer, ResourceFile, TagId};
 use tags::registry::{Kind, Layout};
@@ -734,6 +735,9 @@ impl App {
                 path.display(),
                 repo.display()
             ));
+        }
+        if let Some(why) = self.shown_map_stays(Way::Export) {
+            return Err(why);
         }
         let build = self
             .open_shown_map()
