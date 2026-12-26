@@ -608,7 +608,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     ui.same_line_with_spacing(0.0, 40.0);
     tabs::strip_tabs(ui, "kit-strip", &[("Drive", "Drives it"), ("Look", "Turns it round"), ("Damage", "Breaks it"), ("Materials", "Its shaders")], 0);
     ui.dummy([1.0, space::EDGE]);
-    tabs::scope_tabs(ui, "kit-scope", &["All tags", "coagulation", "Changed 2"], 1, Some(1), 284.0);
+    tabs::scope_tabs(ui, "kit-scope", &[("All tags", None), ("coagulation", None), ("Changed 2", None)], 1, Some(1), 284.0);
     ui.dummy([1.0, space::EDGE]);
     tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
@@ -658,7 +658,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
         let w = if n == 0 { s.split } else { 520.0 - s.split };
         ui.set_cursor_screen_pos([left, py]);
         let (id, words) = if focused { ("kit-pane-a", "Level Explorer") } else { ("kit-pane-b", "Properties") };
-        Title { id, words, focused, pinned: true, closes: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
+        Title { id, words, focused, pinned: true, closes: true, moves: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
         pane::ground(ui, [w, 100.0], false);
         pane::dock_guide(ui, [left, py + size::PANE_TITLE], [left + w, py + size::PANE_TITLE + 100.0], "dock");
     }

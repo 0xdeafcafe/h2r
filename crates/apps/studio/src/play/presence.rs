@@ -5,12 +5,13 @@ pub(crate) mod gizmo;
 pub(crate) mod placements;
 pub(crate) use camera::{game_view, CameraMode, PlayerMove, SharedCamera};
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use agent_proto::{RpcError, editor};
 use editor::{Mark, MarkBox, MarkGeometry, MarkStyle};
 use scenario_edit::geometry::{Bounds, Marker, glyph_bounds, glyph_of, scale, sub};
 use serde_json::{Value, json};
+use timeline::host_clock::Instant;
 
 use super::{
     LinkState, Play,
@@ -778,7 +779,7 @@ mod tests {
             );
         };
         app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-        select::update(&mut app, now);
+        select::update(&mut app, std::time::Instant::now());
         play.update_presence(&app, now);
         let [Target::Box(before)] = play.presence.sent.as_slice() else {
             panic!("expected the authored placement's box");
@@ -805,8 +806,8 @@ mod tests {
 
         // Aim can pick a loose weapon during a drag. Its definition is the
         // inspector subject, while only its own salted handle is marked.
-        select::apply(
-            &mut app,
+        let picked = select::apply(
+            &app,
             select::Hit {
                 object: 59,
                 placement: None,
@@ -816,6 +817,7 @@ mod tests {
             },
             false,
         );
+        app.stage_dispatch(picked);
         play.update_presence(&app, now);
         assert_eq!(app.selection(), Some(Selection::Tag(tag)));
         assert_eq!(
@@ -832,7 +834,7 @@ mod tests {
             ypr: None,
         });
         app.dispatch(Action::EndGesture);
-        select::update(&mut app, now);
+        select::update(&mut app, std::time::Instant::now());
         assert!(app.session.markers_rev() > markers);
         assert_eq!(selection, app.selection_revision());
         assert_eq!(select::selected_object(&app), Some(59));
@@ -884,7 +886,7 @@ mod tests {
         play.conn = Conn::Connected;
         play.methods = Some([editor::method::MARKS.to_owned()].into_iter().collect());
         app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-        select::update(&mut app, now);
+        select::update(&mut app, std::time::Instant::now());
         let mark = GizmoMark {
             origin: [1., 2., 3.],
             axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
@@ -955,7 +957,7 @@ mod tests {
         play.conn = Conn::Connected;
         play.methods = Some([editor::method::MARKS.to_owned()].into_iter().collect());
         app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-        select::update(&mut app, now);
+        select::update(&mut app, std::time::Instant::now());
         (temp, app, play, now)
     }
 

@@ -670,7 +670,7 @@ impl App {
         if !renames {
             return None;
         }
-        Some(self.encounters()?.now.squads.get(*index)?.name())
+        Some(self.session.encounters()?.now.squads.get(*index)?.name())
     }
 
     /// Makes the Chat's steps of request `id` one undo step.

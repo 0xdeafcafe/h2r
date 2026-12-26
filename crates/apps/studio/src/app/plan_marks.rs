@@ -4,7 +4,7 @@
 //! draft's sketch, and the bench, `plan:<map>`, that lists them.
 //!
 //! Every edit of a mark is an [`Op`], made into the draft's next plan by
-//! [`apply`] and staged through `App::plan_draft_set`, the path
+//! [`apply`] and staged through `Plans::draft_set`, the path
 //! `plan.draft` takes: a gesture (Lineage::Hand) and `plan.place`
 //! (Lineage::Agent) are one code path, and the draft's Undo steps back
 //! through both. Points land on the plan's hundredths of a world unit; the
@@ -28,9 +28,11 @@ use plan_gen::{Mark, Plan, Section};
 use studio_proto::code;
 
 use super::App;
+use super::blockout_plan::Plans;
 use super::graph::Address;
 use super::plan_draft::{Lineage, Status, decode, status};
 use crate::api::err;
+use crate::viewport::desk::DeskMut;
 
 /// The address kind of a package's Plan bench.
 pub const KIND: &str = "plan";
@@ -483,65 +485,65 @@ pub fn scaled(cal: &Calibration, t: &plan_gen::sketch::Transform, a: [f64; 2], b
     Calibration { scale: Scale { from: pixel(a), to: pixel(b), is: length }, origin: cal.origin, turn: cal.turn }
 }
 
-// The App's side.
-
-impl App {
+impl Plans {
     /// Applies `op` to draft `index`'s marks and stages the plan it makes:
     /// an edit by `by`. The mark it edited.
-    pub fn plan_mark(&mut self, index: usize, op: &Op, by: Lineage) -> Result<String, RpcError> {
-        let d = &self.plan.drafts[index];
+    pub fn mark(&mut self, index: usize, op: &Op, by: Lineage) -> Result<String, RpcError> {
+        let d = &self.drafts[index];
         let sketch = d.underlay.as_ref().map(|u| u.transform.corners());
         let (plan, id) = apply(d.plan.as_ref(), &d.map, sketch, op).map_err(|e| err(code::INVALID_PARAMS, e))?;
-        self.plan_draft_set(index, plan, by)?;
+        self.draft_set(index, plan, by)?;
         if matches!(op, Op::Remove { .. }) {
-            if self.plan.tool.picked.as_deref() == Some(id.as_str()) {
-                self.plan.tool.picked = None;
+            if self.tool.picked.as_deref() == Some(id.as_str()) {
+                self.tool.picked = None;
             }
         } else {
-            self.plan.tool.picked = Some(id.clone());
+            self.tool.picked = Some(id.clone());
         }
         Ok(id)
     }
+}
 
+impl DeskMut<'_> {
     /// A gesture's op on the open block-out's draft, drawn by hand. The
     /// mark it edited.
-    pub fn plan_gesture(&mut self, op: &Op) -> Result<String, String> {
-        let i = self.plan_draft_index(None).map_err(|e| e.message)?;
-        self.plan_mark(i, op, Lineage::Hand).map_err(|e| e.message)
+    pub(crate) fn plan_gesture(&mut self, op: &Op) -> Result<String, String> {
+        let i = self.plan.draft_index(self.blockout.map(), None).map_err(|e| e.message)?;
+        self.plan.mark(i, op, Lineage::Hand).map_err(|e| e.message)
     }
 
     /// [`Self::plan_gesture`], its refusal shown.
-    pub fn plan_gesture_shown(&mut self, op: &Op) {
+    pub(crate) fn plan_gesture_shown(&mut self, op: &Op) {
         if let Err(e) = self.plan_gesture(op) {
             self.error(format!("plan: {e}"));
         }
     }
 
     /// The Region tool's drag let go between `a` and `b`.
-    pub fn plan_draw_rect(&mut self, a: [f64; 2], b: [f64; 2]) -> Result<String, String> {
+    pub(crate) fn plan_draw_rect(&mut self, a: [f64; 2], b: [f64; 2]) -> Result<String, String> {
         let tip = self.plan.tool.tip(Section::Regions).to_owned();
         self.plan_gesture(&Op::rect(&tip, a, b))
     }
 
     /// The Path tool's points, ended.
-    pub fn plan_draw_path(&mut self, points: &[[f64; 2]]) -> Result<String, String> {
+    pub(crate) fn plan_draw_path(&mut self, points: &[[f64; 2]]) -> Result<String, String> {
         let tip = self.plan.tool.tip(Section::Paths).to_owned();
         self.plan_gesture(&Op::path(&tip, points))
     }
 
     /// The Point tool's click at `at`.
-    pub fn plan_draw_point(&mut self, at: [f64; 2]) -> Result<String, String> {
+    pub(crate) fn plan_draw_point(&mut self, at: [f64; 2]) -> Result<String, String> {
         let tip = self.plan.tool.tip(Section::Points).to_owned();
         self.plan_gesture(&Op::point(&tip, at))
     }
 
     /// A handle of mark `id` let go at `to`.
-    pub fn plan_drop_handle(&mut self, id: &str, handle: usize, to: [f64; 2]) -> Result<String, String> {
+    pub(crate) fn plan_drop_handle(&mut self, id: &str, handle: usize, to: [f64; 2]) -> Result<String, String> {
         self.plan_gesture(&Op::Move { id: id.to_owned(), handle, to })
     }
 
     /// The path under way, ended: a path of its points when it has two.
-    pub fn plan_end_path(&mut self) {
+    pub(crate) fn plan_end_path(&mut self) {
         let points = std::mem::take(&mut self.plan.tool.path);
         if points.len() >= 2
             && let Err(e) = self.plan_draw_path(&points)
@@ -549,7 +551,11 @@ impl App {
             self.error(format!("plan: {e}"));
         }
     }
+}
 
+// The App's side.
+
+impl App {
     /// Turns the Plan tool to `kind` (none: off). On, it takes the World's
     /// pointer from the brush tools, brings the camera straight down over
     /// the ground and the Plan bench forward.
@@ -590,14 +596,14 @@ impl App {
     pub fn plan_takes_undo(&self) -> bool {
         let Some(map) = self.blockout.map().filter(|_| self.blockout.on) else { return false };
         let front = self.frame.chain.current().is_some_and(|l| l.address == address(map));
-        (self.plan.tool.active() || front) && self.plan_draft_of(map).is_some()
+        (self.plan.tool.active() || front) && self.plan.draft_of(map).is_some()
     }
 
     /// One step of the open block-out's draft marks, by hand.
     pub fn plan_undo_redo(&mut self, undo: bool) {
         let Ok(i) = self.plan_draft_index(None) else { return };
         self.plan.tool.drag = None;
-        if self.plan_draft_step(i, undo, Lineage::Hand) {
+        if self.plan.draft_step(i, undo, Lineage::Hand) {
             let marks = self.plan.drafts[i].plan.as_ref().map_or(0, |p| p.marks().count());
             if let Some(p) = self.plan.tool.picked.clone()
                 && self.plan.drafts[i].plan.as_ref().is_none_or(|plan| plan.mark(&p).is_none())
@@ -649,7 +655,7 @@ impl App {
 
     /// What the Plan bench of `map` shows.
     pub fn plan_bench(&self, map: &str) -> Bench {
-        let d = self.plan_draft_of(map);
+        let d = self.plan.draft_of(map);
         let proposal = d.and_then(|d| {
             let g = self.plan.result(None).filter(|g| g.map == map && g.draft.as_ref().is_some_and(|p| p.draft == d.id))?;
             Some(match &g.outcome {

@@ -21,6 +21,7 @@ use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::{self, Camera, Vec3};
 use ::workspace::cinematic::Cinematic;
 
+use super::desk::Desk;
 use super::{GizmoOp, StageAction, ViewportView};
 use crate::app::cinematics::authored::{self, Edit, Pick};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
@@ -167,15 +168,15 @@ pub fn shot(timeline: &Timeline, points: &[CameraPoint], tick: u32) -> Shot {
 
 /// The shown cutscene's shot over its `points` at the playhead; empty with
 /// no cutscene shown.
-fn shot_shown(app: &App, points: &[CameraPoint]) -> Shot {
-    let tool = &app.cinematics;
+fn shot_shown(desk: &Desk<'_>, points: &[CameraPoint]) -> Shot {
+    let tool = desk.cinematics;
     tool.row().map(|r| shot(&r.timeline, points, tool.shown_tick())).unwrap_or_default()
 }
 
 /// Each actor of the shown set piece that stands somewhere at the
 /// playhead: its name, where, and on what grounds (`flag`, `placement`).
-pub fn actors_at(app: &App) -> Vec<(String, Vec3, &'static str)> {
-    let tool = &app.cinematics;
+pub fn actors_at(desk: &Desk<'_>) -> Vec<(String, Vec3, &'static str)> {
+    let tool = desk.cinematics;
     let Some(piece) = tool.piece() else {
         return Vec::new();
     };
@@ -197,15 +198,15 @@ pub fn actors_at(app: &App) -> Vec<(String, Vec3, &'static str)> {
 /// path between them, the playhead's camera as a green frustum with its
 /// near face ([`shot`]), and the set piece's actors as diamonds. The
 /// names stay Studio's.
-pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    let tool = &app.cinematics;
+pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    let tool = desk.cinematics;
     if tool.hide_points || tool.in_shot {
         return;
     }
-    for (_, position, _) in actors_at(app) {
+    for (_, position, _) in actors_at(desk) {
         marks.diamond(position, ACTOR_RADIUS, theme::WARN, 2.0);
     }
-    let Some(shown) = shown(app) else {
+    let Some(shown) = shown(desk) else {
         return;
     };
     for (j, f) in shown.flags.iter().enumerate() {
@@ -220,7 +221,7 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         .row()
         .map(|r| path(&r.timeline, &shown.points))
         .unwrap_or_default();
-    let shot = shot_shown(app, &shown.points);
+    let shot = shot_shown(desk, &shown.points);
     marks.polyline(&shot.path, false, theme::ACCENT, 2.0);
     for (i, p) in shown.points.iter().enumerate() {
         let picked = shown.point == Some(i);
@@ -234,9 +235,9 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         marks.camera(p.position, p.orientation, LOOK, colour, if picked { SELECTED_WIDTH } else { MARK_WIDTH });
         marks.dot(p.position, if picked { 0.06 } else { 0.04 }, colour);
     }
-    for (k, f) in setup_frustums(app, &shown.points).iter().enumerate() {
+    for (k, f) in setup_frustums(desk, &shown.points).iter().enumerate() {
         let [a, b, c, d] = f.far;
-        marks.pyramid([f.eye, a, b, c, d], setup_colour(app, k), MARK_WIDTH);
+        marks.pyramid([f.eye, a, b, c, d], setup_colour(desk, k), MARK_WIDTH);
     }
     if let Some(f) = shot.frustum {
         let [a, b, c, d] = f.far;
@@ -256,8 +257,8 @@ thread_local! {
 /// Each camera setup of the shown cutscene over `points` as the frustum
 /// its shot sees through, at its lens, in setup order
 /// (`app::cinematics::lanes::setups`).
-fn setup_frustums(app: &App, points: &[CameraPoint]) -> Vec<Frustum> {
-    let Some(row) = app.cinematics.row() else {
+fn setup_frustums(desk: &Desk<'_>, points: &[CameraPoint]) -> Vec<Frustum> {
+    let Some(row) = desk.cinematics.row() else {
         return Vec::new();
     };
     lanes::setups(&row.timeline, points)
@@ -268,8 +269,8 @@ fn setup_frustums(app: &App, points: &[CameraPoint]) -> Vec<Frustum> {
 
 /// Setup `k`'s colour: white under the pointer, green while it is the
 /// shot at the shown tick, else the accent, faded.
-fn setup_colour(app: &App, k: usize) -> [f32; 4] {
-    let tool = &app.cinematics;
+fn setup_colour(desk: &Desk<'_>, k: usize) -> [f32; 4] {
+    let tool = desk.cinematics;
     if SETUP_HOVER.with(Cell::get) == Some(k) {
         return theme::TEXT;
     }
@@ -290,13 +291,13 @@ pub fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
 /// seen by `cam` (while the stage is not in the shot): it lights up, says
 /// its shot, and a click puts the playhead on that shot. Whether the
 /// pointer is on one (the viewport's other clicks then leave it alone).
-pub(super) fn setup_pick(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], hovered: bool, actions: &mut Vec<StageAction>) -> bool {
+pub(super) fn setup_pick(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], hovered: bool, actions: &mut Vec<StageAction>) -> bool {
     SETUP_HOVER.with(|h| h.set(None));
-    let tool = &app.cinematics;
+    let tool = desk.cinematics;
     if tool.hide_points || tool.in_shot || !hovered {
         return false;
     }
-    let (Some(row), Some(shown)) = (tool.row(), shown(app)) else {
+    let (Some(row), Some(shown)) = (tool.row(), shown(desk)) else {
         return false;
     };
     let setups = lanes::setups(&row.timeline, &shown.points);
@@ -365,9 +366,9 @@ pub struct Shown {
 
 /// A package cinematic's own points (as compiled, so an animation shot's
 /// samples too) and flags when one is shown, else the map's camera points.
-pub fn shown(app: &App) -> Option<Shown> {
-    let tool = &app.cinematics;
-    if let Some(i) = app.cinematic_shown_authored() {
+pub fn shown(desk: &Desk<'_>) -> Option<Shown> {
+    let tool = desk.cinematics;
+    if let Some(i) = desk.cinematics.shown_authored() {
         let doc = &tool.authored.docs[i];
         let (point, flag) = match tool.authored.picked {
             Some(Pick::Point(p)) => (Some(p), None),
@@ -424,7 +425,7 @@ impl CameraKeys for AuthoredKey {
     }
 
     fn dragging(&self, app: &App) -> bool {
-        app.cinematic_author_dragging()
+        app.cinematics.author_dragging()
     }
 
     fn end(&self, app: &mut App) {
@@ -456,7 +457,7 @@ impl ViewportView {
         if app.cinematics.hide_points {
             return None;
         }
-        let i = app.cinematic_shown_authored()?;
+        let i = app.cinematics.shown_authored()?;
         let doc = app.cinematics.authored.docs[i].clone();
         let picked = app.cinematics.authored.picked;
         let aspect = size[0] / size[1].max(1.0);
@@ -500,18 +501,18 @@ impl ViewportView {
 }
 
 /// Draw the points over the viewport image at `rect` (origin and size).
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    let tool = &app.cinematics;
+pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    let tool = desk.cinematics;
     if tool.hide_points {
         return;
     }
     // Clear of the card the stage shows over the marks (Live World is off).
     let mut labels = Labels(crate::ui::controls::card_keep_out(ui).into_iter().collect());
-    actors(ui, app, cam, rect, by_game, &mut labels);
+    actors(ui, desk, cam, rect, by_game, &mut labels);
     if tool.in_shot {
         return;
     }
-    let Some(shown) = shown(app) else {
+    let Some(shown) = shown(desk) else {
         return;
     };
     let aspect = rect[2] / rect[3].max(1.0);
@@ -552,7 +553,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         .unwrap_or_default();
     // The path and the playhead's frustum are Studio's lines until the game
     // draws the world marks (`world`).
-    let shot = shot_shown(app, &shown.points);
+    let shot = shot_shown(desk, &shown.points);
     let segment = |a: Vec3, b: Vec3, colour: [f32; 4]| {
         if let (Some(a), Some(b)) = (screen(a), screen(b)) {
             dl.add_line(a, b, colour).thickness(2.0).build();
@@ -562,8 +563,8 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         for w in shot.path.windows(2) {
             segment(w[0], w[1], theme::ACCENT);
         }
-        for (k, f) in setup_frustums(app, &shown.points).iter().enumerate() {
-            let colour = setup_colour(app, k);
+        for (k, f) in setup_frustums(desk, &shown.points).iter().enumerate() {
+            let colour = setup_colour(desk, k);
             for [a, b] in f.edges() {
                 segment(a, b, colour);
             }
@@ -636,8 +637,8 @@ fn spot_label(names: &[(String, String)]) -> String {
 /// The set piece's actors at the playhead, as diamonds with their names.
 /// Actors at one spot (a scene puts them all at its anchor flag) share one
 /// label: `miranda +7 (anchor_flag_intra3)`.
-fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool, labels: &mut Labels) {
-    let stand = actors_at(app);
+fn actors(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool, labels: &mut Labels) {
+    let stand = actors_at(desk);
     if stand.is_empty() {
         return;
     }
@@ -698,7 +699,7 @@ impl CameraKeys for PointKey {
     }
 
     fn dragging(&self, app: &App) -> bool {
-        app.cinematic_in_gesture()
+        app.cinematics.in_gesture()
     }
 
     fn end(&self, app: &mut App) {

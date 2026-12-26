@@ -66,8 +66,10 @@ workspace_library(
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/platform/sky-light:sky-light",
         "//crates/tools/collision-build:collision-build",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -111,8 +113,10 @@ workspace_test(
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/platform/sky-light:sky-light",
         "//crates/tools/collision-build:collision-build",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -156,7 +160,9 @@ workspace_test(
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/platform/sky-light:sky-light",
         "//crates/tools/collision-build:collision-build",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-convert",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )

@@ -125,6 +125,10 @@ impl Soup {
                 skipped.clear += 1;
                 continue;
             }
+            if kind == MaterialKind::Dressing {
+                skipped.dressing += 1;
+                continue;
+            }
             let p = face.corners.map(|c| c.position);
             let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
             let twice = length(n);
@@ -204,7 +208,7 @@ impl Soup {
 
     /// Whether going from `f` to `g` over an edge folds into a valley: the
     /// corner of `g` off the edge stands in front of `f`.
-    fn valley(&self, f: u32, g: u32) -> bool {
+    pub fn valley(&self, f: u32, g: u32) -> bool {
         let (f, g) = (&self.tris[f as usize], &self.tris[g as usize]);
         let on = self.positions[f.v[0] as usize];
         g.v.iter()
@@ -214,14 +218,14 @@ impl Soup {
 }
 
 /// Sets of triangles, each named by its lowest.
-struct Sets(Vec<u32>);
+pub(crate) struct Sets(Vec<u32>);
 
 impl Sets {
-    fn new(n: usize) -> Sets {
+    pub fn new(n: usize) -> Sets {
         Sets((0..n as u32).collect())
     }
 
-    fn of(&mut self, mut x: u32) -> u32 {
+    pub fn of(&mut self, mut x: u32) -> u32 {
         while self.0[x as usize] != x {
             let up = self.0[self.0[x as usize] as usize];
             self.0[x as usize] = up;
@@ -231,7 +235,7 @@ impl Sets {
     }
 
     /// The joined set's name.
-    fn join(&mut self, a: u32, b: u32) -> u32 {
+    pub fn join(&mut self, a: u32, b: u32) -> u32 {
         let (a, b) = (self.of(a), self.of(b));
         let (keep, gone) = (a.min(b), a.max(b));
         self.0[gone as usize] = keep;
@@ -311,6 +315,9 @@ pub struct Joined {
 /// so.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Tees {
+    /// Edges of rooms with one face on them. Without any there can be no
+    /// T-junction: every corner of the level is shared.
+    pub single: usize,
     /// Pairs of edges.
     pub edges: usize,
     pub length: f32,
@@ -573,9 +580,10 @@ fn patches(soup: &Soup, sets: &mut Sets, s: &Settings) -> usize {
 const ON_EDGE: f32 = 0.005;
 const TOGETHER: f32 = 0.02;
 
-/// Counts the T-junctions: of the edges with one face, those of one room
-/// that lie on the same line and overlap. One of the two then has a corner
-/// inside the other, which is what is looked for.
+/// Counts the T-junctions: of the rooms' edges with one face, those that
+/// lie on the same line of the level, within a tolerance, and overlap. One
+/// of the two then has a corner inside the other, which is what is looked
+/// for.
 fn tees(soup: &Soup, owner: &[u32], s: &Settings) -> Tees {
     let cell = |p: Vec3| p.map(|x| x.floor() as i32);
     let face = |e: u32| soup.on(e)[0];
@@ -635,7 +643,7 @@ fn tees(soup: &Soup, owner: &[u32], s: &Settings) -> Tees {
                 let other = if ends[0] == v { ends[1] } else { ends[0] };
                 let (u, off) = place(soup.positions[other as usize]);
                 let together = t.max(u).min(long) - t.min(u).max(0.0);
-                if f != e && off <= ON_EDGE && together > TOGETHER && part(f) == part(e) {
+                if f != e && off <= ON_EDGE && together > TOGETHER {
                     pairs.insert((e.min(f), e.max(f)), together);
                 }
             }
@@ -659,6 +667,7 @@ fn tees(soup: &Soup, owner: &[u32], s: &Settings) -> Tees {
         }
     }
     Tees {
+        single: lonely.len(),
         edges: pairs.len(),
         length: pairs.values().sum(),
         cuts: cuts.len(),

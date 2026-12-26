@@ -1386,16 +1386,20 @@ impl Session {
 
     /// Replace the tag editor's grown blocks (see
     /// [`Scenario::set_tag_grown`]); refused while growth is off.
-    pub fn set_tag_grown(&mut self, grown: Vec<crate::TagGrown>) -> Result<()> {
-        if !grown.is_empty() && !self.allow_growth {
+    pub fn set_tag_grown(
+        &mut self,
+        grown: Vec<crate::TagGrown>,
+        trees: Vec<crate::TreeGrown>,
+    ) -> Result<()> {
+        if !(grown.is_empty() && trees.is_empty()) && !self.allow_growth {
             return Err(Error::Refused(GROWTH_OFF));
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        let before = doc.scenario.tag_grown().to_vec();
-        doc.scenario.set_tag_grown(grown)?;
+        let before = (doc.scenario.tag_grown().to_vec(), doc.scenario.tag_trees().to_vec());
+        doc.scenario.set_tag_grown(grown, trees)?;
         if self.out_of_room() {
             if let Some(doc) = self.doc.as_mut() {
-                let _ = doc.scenario.set_tag_grown(before);
+                let _ = doc.scenario.set_tag_grown(before.0, before.1);
             }
             return Err(Error::Refused(GROWTH_REFUSAL));
         }

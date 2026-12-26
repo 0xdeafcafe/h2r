@@ -80,11 +80,9 @@ clip says which map, tag and list it is from. Entries that name tags or
 string IDs are refused in another map, where those numbers mean other
 things: copy their fields instead.
 
-A list that is full grows into new room when growing is on. Until the map
-is saved and opened again, a list inside an entry in grown room does not
-grow, and a full list does not grow while a list inside one of its entries
-has grown; each is refused with the reason. A duplicate of an entry with
-nested lists therefore needs room in the list as it is.
+A list that is full grows into new room when growing is on, and so does a
+list inside an entry that is itself new. A duplicate of an entry with nested
+lists needs growing on for the copies of them.
 
 ## Numbers that point at entries
 

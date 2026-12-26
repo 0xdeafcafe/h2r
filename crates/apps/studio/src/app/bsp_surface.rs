@@ -96,14 +96,14 @@ impl App {
                 true,
             ));
         };
-        let hit = self.whole_hit(&ray).ok_or("the pointer meets no surface of the level: drop it on the level")?;
+        let hit = self.desk().whole_hit(&ray).ok_or("the pointer meets no surface of the level: drop it on the level")?;
         let slot = w.materials.iter().find(|m| m.shader == Some(shader)).map(|m| m.index);
         let old = w
             .materials
             .iter()
             .find(|m| m.index == hit.material)
             .map_or_else(|| format!("material {}", hit.material), |m| leaf(&m.name).to_owned());
-        let meshes = self.whole_meshes();
+        let meshes = self.desk().whole_meshes();
         let selected = meshes.iter().any(|(t, m)| *t == hit.target && m.selection().has_face(hit.face));
         let (scope, faces): (SurfaceScope, Vec<(GeoTarget, Vec<FaceId>)>) = if selected {
             let faces = meshes
@@ -269,7 +269,7 @@ impl App {
     /// The steps that give `plan`'s faces material `k` and leave every
     /// cluster's selection as it was.
     fn surface_steps(&self, plan: &SurfacePlan, k: u16) -> Steps {
-        let meshes = self.whole_meshes();
+        let meshes = self.desk().whole_meshes();
         let mut steps = Steps::new();
         for (t, faces) in &plan.faces {
             let Some((_, m)) = meshes.iter().find(|(mt, _)| mt == t) else {

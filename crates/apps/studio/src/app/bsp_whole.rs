@@ -31,6 +31,7 @@ use super::bsp_areas::AreaMode;
 use super::mesh_tool::{self, ToolKey};
 use super::side_reads::{Kind, Then, Want};
 use super::textures::BitmapAction;
+use crate::viewport::desk::Desk;
 
 /// The merge key of a live drag's steps (G, R, S, the gizmo): one undo
 /// step, its level rebuilt when it ends.
@@ -257,9 +258,9 @@ fn is_selection_op(op: &MeshOp) -> bool {
         )
 }
 
-impl App {
+impl Desk<'_> {
     /// The whole BSP's open targets, in file order.
-    pub fn whole_targets(&self) -> Vec<Target> {
+    pub(crate) fn whole_targets(&self) -> Vec<Target> {
         let Some(w) = &self.bsp.whole else {
             return Vec::new();
         };
@@ -272,7 +273,7 @@ impl App {
     }
 
     /// The whole BSP's meshes as they are now.
-    pub(super) fn whole_meshes(&self) -> Vec<(Target, Arc<Mesh>)> {
+    pub(crate) fn whole_meshes(&self) -> Vec<(Target, Arc<Mesh>)> {
         self.whole_targets()
             .into_iter()
             .filter_map(|t| Some((t, self.modeling.session.mesh(t)?.clone())))
@@ -281,13 +282,22 @@ impl App {
 
     /// The selected faces' mean normal over the whole BSP (+z with none),
     /// and the selection's centre.
-    pub fn whole_frame(&self) -> ([f32; 3], Option<[f32; 3]>) {
+    pub(crate) fn whole_frame(&self) -> ([f32; 3], Option<[f32; 3]>) {
         let meshes = self.whole_meshes();
         let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
         let w = Whole::new(&refs);
         (w.mean_normal(), w.centre())
     }
 
+    /// The surface under a ray over the whole BSP.
+    pub(crate) fn whole_hit(&self, ray: &Ray) -> Option<SurfaceHit> {
+        let meshes = self.whole_meshes();
+        let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
+        Whole::new(&refs).hit(ray.origin, ray.dir)
+    }
+}
+
+impl App {
     pub(super) fn run_whole(&mut self, a: WholeAction) -> Result<(), String> {
         self.sync_modeling();
         match a {
@@ -365,7 +375,7 @@ impl App {
         self.areas.hover = None;
         let materials = read_materials(&mut map, tag);
         self.bsp.whole = Some(WholeBsp { tag, instances, materials, drag: None, painting: None, last_painted: None });
-        let faces: usize = self.whole_meshes().iter().map(|(_, m)| m.face_count()).sum();
+        let faces: usize = self.desk().whole_meshes().iter().map(|(_, m)| m.face_count()).sum();
         self.info(format!("opened the whole BSP: {} areas, {faces} faces", opened.len()));
         Ok(())
     }
@@ -386,7 +396,7 @@ impl App {
 
     /// [`WholeAction::Pick`].
     fn whole_pick(&mut self, ray: Ray, extend: bool, mode: Option<SelectMode>) -> Result<(), String> {
-        let meshes = self.whole_meshes();
+        let meshes = self.desk().whole_meshes();
         let hit = meshes
             .iter()
             .filter_map(|(t, m)| Some((m.raycast(ray.origin, ray.dir)?.0, *t, m)))
@@ -427,7 +437,7 @@ impl App {
     }
 
     fn whole_select_steps(&self, s: WholeSelect) -> Steps {
-        let meshes = self.whole_meshes();
+        let meshes = self.desk().whole_meshes();
         let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
         let whole = Whole::new(&refs);
         match s {
@@ -467,7 +477,7 @@ impl App {
 
     /// [`WholeAction::Op`].
     pub(super) fn whole_op(&mut self, ops: Vec<MeshOp>, merge: Option<u64>) -> Result<(), String> {
-        let meshes = self.whole_meshes();
+        let meshes = self.desk().whole_meshes();
         let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
         let centre = Whole::new(&refs).centre();
         // A transform about nothing in particular turns about the whole.
@@ -492,7 +502,7 @@ impl App {
 
     /// [`WholeAction::Shape`]'s steps, from the meshes as they are.
     fn whole_shape_steps(&self, shape: WholeShape) -> Result<Steps, String> {
-        let meshes = self.whole_meshes();
+        let meshes = self.desk().whole_meshes();
         let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
         let whole = Whole::new(&refs);
         let needs_selection = !matches!(shape, WholeShape::Dab { .. });
@@ -573,7 +583,7 @@ impl App {
     /// pointer, on its cluster.
     fn whole_key(&mut self, key: ToolKey, ray: Option<Ray>) -> Result<(), String> {
         let params = self.modeling.tool.params.clone();
-        let (normal, centre) = self.whole_frame();
+        let (normal, centre) = self.desk().whole_frame();
         let select = |s| Ok::<_, String>(Some(WholeAction::Select(s)));
         let op = |op: MeshOp| Ok::<_, String>(Some(WholeAction::Op { ops: vec![op], merge: None }));
         let action = match key {
@@ -590,7 +600,7 @@ impl App {
             ToolKey::More => select(WholeSelect::Grow),
             ToolKey::Less => select(WholeSelect::Shrink),
             ToolKey::Extrude => {
-                let meshes = self.whole_meshes();
+                let meshes = self.desk().whole_meshes();
                 let mode = whole_mode(&meshes.iter().map(|(t, m)| (*t, &**m)).collect::<Vec<_>>());
                 let offset = normal.map(|c| c * params.extrude);
                 op(if mode == SelectMode::Face { MeshOp::ExtrudeFaces { offset } } else { MeshOp::ExtrudeEdges { offset } })
@@ -607,7 +617,7 @@ impl App {
             // cluster's edges).
             ToolKey::Fill => op(MeshOp::Fill { verts: None }),
             ToolKey::LoopCut => {
-                let meshes = self.whole_meshes();
+                let meshes = self.desk().whole_meshes();
                 let through = ray.and_then(|ray| {
                     let (_, t, m) = meshes
                         .iter()
@@ -626,7 +636,7 @@ impl App {
                 // The rest are the single area's ops as they are: inset,
                 // bevel, subdivide, delete, dissolve, weld, fill,
                 // duplicate, triangulate, quads, flip, normals.
-                let meshes = self.whole_meshes();
+                let meshes = self.desk().whole_meshes();
                 let (_, m) = meshes
                     .iter()
                     .find(|(_, m)| !m.selection().is_empty())
@@ -643,19 +653,12 @@ impl App {
         }
     }
 
-    /// The surface under a ray over the whole BSP.
-    pub fn whole_hit(&self, ray: &Ray) -> Option<SurfaceHit> {
-        let meshes = self.whole_meshes();
-        let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
-        Whole::new(&refs).hit(ray.origin, ray.dir)
-    }
-
     /// [`WholeAction::Paint`]: the texture coordinate under the ray, on
     /// the base map of its face's shader, painted with the Textures tool's
     /// brush as one stroke. A jump to another bitmap, or across a texture
     /// seam (more than four brush widths), starts a new stroke.
     fn whole_paint(&mut self, ray: Ray) -> Result<(), String> {
-        let Some(hit) = self.whole_hit(&ray) else {
+        let Some(hit) = self.desk().whole_hit(&ray) else {
             return Ok(());
         };
         let w = self.bsp.whole.as_ref().ok_or(NOT_OPEN)?;
@@ -706,7 +709,7 @@ impl App {
     /// How many faces of the whole BSP use each material.
     pub fn whole_material_faces(&self) -> std::collections::BTreeMap<u16, usize> {
         let mut out = std::collections::BTreeMap::new();
-        for (_, m) in self.whole_meshes() {
+        for (_, m) in self.desk().whole_meshes() {
             for f in m.face_ids() {
                 *out.entry(m.face_material(f)).or_default() += 1;
             }
@@ -717,7 +720,7 @@ impl App {
     /// The material of the selected faces, when they share one.
     pub fn whole_selected_material(&self) -> Option<u16> {
         let mut found = None;
-        for (_, m) in self.whole_meshes() {
+        for (_, m) in self.desk().whole_meshes() {
             for f in m.selection().faces().filter(|&f| m.is_face(f)) {
                 let k = m.face_material(f);
                 match found {
@@ -734,7 +737,7 @@ impl App {
     pub fn whole_status(&mut self) -> Option<WholeStatus> {
         self.sync_modeling();
         let w = self.bsp.whole.clone()?;
-        let meshes = self.whole_meshes();
+        let meshes = self.desk().whole_meshes();
         let g = &self.modeling.session;
         let selected_meshes: Vec<&Arc<Mesh>> = meshes.iter().map(|(_, m)| m).filter(|m| !m.selection().is_empty()).collect();
         let first = (!meshes.is_empty()).then(|| whole_mode(&meshes.iter().map(|(t, m)| (*t, &**m)).collect::<Vec<_>>()));

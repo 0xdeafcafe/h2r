@@ -148,17 +148,21 @@ fn both_library_scopes_use_path_and_type() {
         app.dispatch(Action::ShowHome);
         h.frames(&mut app, 4).unwrap();
         for (scope, shot, options) in [
-            (LibraryScope::Everything, "everything", ["Path###library-by-here-0", "Type###library-by-here-1"]),
-            (LibraryScope::Scenario, "scenario", ["Path###sidebar-tags-view-1", "Type###sidebar-tags-view-0"]),
+            (LibraryScope::Everything, "everything", ["###menu-library-by-path", "###menu-library-by-type"]),
+            (LibraryScope::Scenario, "scenario", ["###menu-sidebar-tags-view-1", "###menu-sidebar-tags-view-0"]),
         ] {
             app.show_library(Some(scope));
+            h.frames(&mut app, 3).unwrap();
+            h.step(&mut app, &Step::Click("##tag-explorer-filter".into(), Button::Left)).unwrap();
             let [w, height] = size;
             h.screenshot(&mut app, 6, &dir().join(format!("library-arrangements-{shot}-{w}x{height}.png"))).unwrap();
-            for label in options {
-                if !h.controls.iter().any(|c| c.label == label && c.window.contains("tag-library")) {
-                    missing.push(format!("{shot} at {size:?}: {label}"));
+            for id in options {
+                if h.scene.find(id).is_err() {
+                    missing.push(format!("{shot} at {size:?}: {id}"));
                 }
             }
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+            h.frames(&mut app, 2).unwrap();
         }
     }
     assert!(missing.is_empty(), "{missing:?}");
@@ -527,7 +531,7 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
 }
 
 /// Cmd+L shows the library, switches between search and page keys, and
-/// leaves folding to the chevron. Cmd+W closes pages, never the sidebar.
+/// leaves folding to the pane's title. Cmd+W closes pages, never the sidebar.
 #[test]
 fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
     use crate::app::frame::LibraryScope;
@@ -572,18 +576,20 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
-        h.step(&mut app, &Step::Click("###tag-library-scope-0".into(), Button::Left)).unwrap();
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
+        h.step(&mut app, &Step::Click("###tag-library-scope-1".into(), Button::Left)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::F, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type("test".into())).unwrap();
-        assert_eq!(app.frame.map_tags.text, "test", "Tab from the scope reaches the search");
+        assert_eq!(app.frame.map_tags.text, "test", "Cmd+F in the level's scope reaches the search");
         cmd_l(&mut h, &mut app);
         assert!(app.frame.library.showing() && !app.frame.library.inside);
         assert_eq!(app.front_page(), page);
-        h.step(&mut app, &Step::Click("##tag-library-fold".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("##tag-library-Hide".into(), Button::Left)).unwrap();
         assert!(!app.frame.library.showing());
         h.frames(&mut app, 3).unwrap();
-        snap(&mut h, &mut app, &mut found, "folded-by-chevron");
+        snap(&mut h, &mut app, &mut found, "folded-by-its-title");
 
         // Cmd+W closes pages, never the sidebar.
         app.show_library(None);

@@ -12,7 +12,9 @@ use level_geo::store::StructureSections;
 use pathfind::interior::{self, Portal};
 use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
 use tags::geometry::TagView;
-use tags::structure::{InstancedGeometryInstance, StructureRender};
+use tags::structure::{
+    InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender,
+};
 
 /// `sbsp +0x5c`: portals, `0x24` bytes: back and front cluster (`i16`) at
 /// `+0` and `+2`, the polygon at `+0x1c` (12 bytes a corner).
@@ -25,7 +27,8 @@ const NO_SHADER: &str = "(no shader)";
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum Placements {
     /// Where it first stands: the same object placed twice is one piece.
-    /// `Part::Object` is the object's number.
+    /// `Part::Object` is the object's number, and `Structure::times` says
+    /// how often it stands.
     First,
     /// Everywhere it stands. `Part::Object` is the placement's number.
     Every,
@@ -36,7 +39,22 @@ pub(super) struct Level {
     pub structures: Vec<Structure>,
     /// One for each of `structures`.
     pub rooms: Vec<Rooms>,
+    /// For each of `structures`, what stands in it by instanced object.
+    pub objects: Vec<Vec<Object>>,
+    /// For each of `structures`, the shader of each of its materials.
+    pub shaders: Vec<Vec<map::TagId>>,
     pub failed: usize,
+}
+
+/// What a structure says of one of its instanced objects.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) struct Object {
+    /// How many times it stands there, a placement with no size left out.
+    pub times: u32,
+    /// The number of the first placement of those.
+    pub first: Option<u32>,
+    /// Whether it has a collision BSP.
+    pub collision: bool,
 }
 
 /// A structure's rooms and what lies between them.
@@ -57,7 +75,8 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
     let ids = scenario_bsps(&mut map)?;
-    let (mut structures, mut rooms, mut failed) = (Vec::new(), Vec::new(), 0);
+    let (mut structures, mut rooms, mut objects, mut drawn_with, mut failed) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
     for (bsp, &id) in ids.iter().enumerate() {
         let what = || format!("{name}, structure {bsp}");
         let render = StructureRender::read(&mut map, id).with_context(what)?;
@@ -88,6 +107,10 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
             if stands.is_empty() {
                 continue;
             }
+            if placements == Placements::First {
+                let times = placed(&render.instances, i).count() as u32;
+                builder.structure.times.insert(i as u32, times);
+            }
             match sections.definition(i, &d.geometry, &mut raw, materials) {
                 Ok(None) => {}
                 Ok(Some(s)) => {
@@ -112,11 +135,21 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
         let view = TagView::new(&bytes, address.context("structure without a payload")?);
         let portals = portals(&view).with_context(what)?;
         builder.structure.openings = openings(&portals);
+        drawn_with.push(builder.shaders());
         structures.push(builder.structure);
         let cluster = |c: &tags::structure::Cluster| Cluster {
             bounds: c.bounds,
             sky: c.sky_index >= 0,
         };
+        let object = |(i, d): (usize, &InstancedGeometryDefinition)| {
+            let stands = stands(&render.instances, i, Placements::Every);
+            Object {
+                times: stands.len() as u32,
+                first: stands.first().map(|(number, _)| *number),
+                collision: has_collision(&d.raw),
+            }
+        };
+        objects.push(render.instance_definitions.iter().enumerate().map(object).collect());
         rooms.push(Rooms {
             clusters: render.clusters.iter().map(cluster).collect(),
             portals,
@@ -125,26 +158,50 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
     Ok(Level {
         structures,
         rooms,
+        objects,
+        shaders: drawn_with,
         failed,
     })
 }
 
+/// The placements of the object `definition`, each with its number. One
+/// that is not rigid is left out.
+fn placed(
+    instances: &[InstancedGeometryInstance],
+    definition: usize,
+) -> impl Iterator<Item = (u32, &InstancedGeometryInstance)> {
+    instances
+        .iter()
+        .enumerate()
+        .filter(move |(_, p)| p.definition as usize == definition && p.is_rigid() && p.scale > 0.0)
+        .map(|(number, p)| (number as u32, p))
+}
+
 /// Where the object `definition` stands, each with the number its faces
-/// carry. A placement that is not rigid is left out.
+/// carry.
 fn stands(
     instances: &[InstancedGeometryInstance],
     definition: usize,
     placements: Placements,
 ) -> Vec<(u32, &InstancedGeometryInstance)> {
-    let mut all = instances
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.definition as usize == definition && p.is_rigid() && p.scale > 0.0)
-        .map(|(number, p)| (number as u32, p));
+    let mut all = placed(instances, definition);
     match placements {
-        Placements::First => all.next().map(|(_, p)| (definition as u32, p)).into_iter().collect(),
+        Placements::First => all
+            .next()
+            .map(|(_, p)| (definition as u32, p))
+            .into_iter()
+            .collect(),
         Placements::Every => all.collect(),
     }
+}
+
+/// Whether an instanced object's collision BSP, in its own bytes, has
+/// anything in it: the first of its blocks counts the BSP's nodes.
+fn has_collision(definition: &[u8]) -> bool {
+    let at = InstancedGeometryDefinition::COLLISION;
+    definition
+        .get(at..at + 4)
+        .is_some_and(|b| b.iter().any(|b| *b != 0))
 }
 
 /// Every portal of the structure.
@@ -166,9 +223,8 @@ fn portals(view: &TagView<'_>) -> Result<Vec<Portal>> {
 
 /// The portals that are upright and of a door's size.
 fn openings(portals: &[Portal]) -> Vec<Opening> {
-    let door = |(i, p): &(usize, &Portal)| {
-        interior::socket(*i, p, p.clusters[1], [0.0; 3]).is_some()
-    };
+    let door =
+        |(i, p): &(usize, &Portal)| interior::socket(*i, p, p.clusters[1], [0.0; 3]).is_some();
     portals
         .iter()
         .enumerate()
@@ -196,6 +252,15 @@ impl Builder {
             },
             materials: BTreeMap::new(),
         }
+    }
+
+    /// The shader of each material, in their order.
+    fn shaders(&self) -> Vec<map::TagId> {
+        let mut out = vec![map::TagId::NULL; self.structure.materials.len()];
+        for ((shader, _), material) in &self.materials {
+            out[usize::from(*material)] = map::TagId(*shader);
+        }
+        out
     }
 
     fn add(
@@ -242,7 +307,12 @@ mod tests {
             raw: Vec::new(),
         };
         // Object 1 stands three times, once with no size.
-        let placed = [at(0, 1.0, 1.0), at(1, 2.0, 0.0), at(1, 3.0, 1.0), at(1, 4.0, 1.0)];
+        let placed = [
+            at(0, 1.0, 1.0),
+            at(1, 2.0, 0.0),
+            at(1, 3.0, 1.0),
+            at(1, 4.0, 1.0),
+        ];
         let read = |definition, placements| -> Vec<(u32, f32)> {
             stands(&placed, definition, placements)
                 .into_iter()
@@ -253,6 +323,19 @@ mod tests {
         assert_eq!(read(1, Placements::Every), [(2, 3.0), (3, 4.0)]);
         assert_eq!(read(0, Placements::Every), [(0, 1.0)]);
         assert!(read(2, Placements::First).is_empty());
+        assert_eq!(
+            [0, 1, 2].map(|d| super::placed(&placed, d).count()),
+            [1, 2, 0]
+        );
+    }
+
+    #[test]
+    fn an_object_with_no_collision_nodes_stops_nothing() {
+        let mut bytes = vec![0; InstancedGeometryDefinition::SIZE];
+        assert!(!has_collision(&bytes));
+        bytes[InstancedGeometryDefinition::COLLISION] = 2;
+        assert!(has_collision(&bytes));
+        assert!(!has_collision(&[]));
     }
 
     #[test]
@@ -291,6 +374,7 @@ mod tests {
         assert_eq!((s.bsp, s.materials.len()), (2, 2));
         let used: Vec<u16> = s.faces.iter().map(|f| f.material).collect();
         assert_eq!(used, [0, 1, 0]);
+        assert_eq!(b.shaders(), [map::TagId(7); 2]);
         assert_eq!(s.faces[2].corners[1].position, [1.0, 0.0, 0.0]);
         assert_eq!(s.faces[0].part, Part::Room(4));
     }

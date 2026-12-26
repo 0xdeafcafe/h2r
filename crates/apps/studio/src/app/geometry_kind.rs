@@ -11,6 +11,7 @@ use super::App;
 use crate::theme;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::ui::controls::Mark;
+use crate::viewport::desk::Desk;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GeometryKind {
@@ -192,16 +193,18 @@ impl CollisionView {
     }
 }
 
-impl App {
+impl Desk<'_> {
     /// The kind of `t` as the session stands: a BSP section is both while
     /// its structure keeps collision in step (as the BSP tab's switch
     /// would set it for a target not open yet).
-    pub fn geometry_kind(&self, t: Target) -> GeometryKind {
+    pub(crate) fn geometry_kind(&self, t: Target) -> GeometryKind {
         let session = &self.modeling.session;
         let keeps = if session.is_open(t) { session.keeps_collision(t.tag) } else { self.bsp.keep_collision };
         kind_of(t.kind, keeps)
     }
+}
 
+impl App {
     /// What the World draws of the level's collision: read from the
     /// layer switches, so the Layers list and this toggle never disagree.
     pub fn collision_view(&self) -> CollisionView {

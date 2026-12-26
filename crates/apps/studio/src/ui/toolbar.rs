@@ -442,7 +442,7 @@ fn forge_off(app: &App, tool: Tool) -> Option<&'static str> {
 /// The same refusal applies on the strip and in both overflow lists.
 fn tool_off(app: &App, tool: Tool) -> Option<&'static str> {
     forge_off(app, tool).or_else(|| match tool {
-        Tool::Drop if app.session.selection().is_empty() && app.encounter_selected().is_none() => {
+        Tool::Drop if app.session.selection().is_empty() && app.desk().encounter_selected().is_none() => {
             Some("Select a placement or encounter first")
         }
         Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan if !app.blockout.on => {
@@ -637,7 +637,7 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
             .off(app.session.volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger)),
         Tool::Path => item("more-path", icon::BOXES, "Path", "Draw a curve and repeat pieces along it")
             .switch(app.path_tool.on)
-            .off(app.path_off()),
+            .off(app.desk().path_off()),
         Tool::Delete => item("more-delete", icon::TRASH, "Delete", "Remove the selected placements or volume")
             .shortcut("Del")
             .off((nothing && app.session.selected_volume().is_none()).then_some("Select something first")),
@@ -835,7 +835,7 @@ fn draw_tool_base(
             drop(off);
         }
         Tool::Path => {
-            let off = theme::off(ui, app.path_off());
+            let off = theme::off(ui, app.desk().path_off());
             let tip = "Path · Repeat pieces along a curve (Alt+L)";
             if button(ui, hint, icon::BOXES, "#path-tool", tip, app.path_tool.on) {
                 run_tool(app, viewport, actions, tool);

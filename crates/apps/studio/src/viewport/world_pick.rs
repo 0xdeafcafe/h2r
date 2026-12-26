@@ -27,9 +27,9 @@ pub(super) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
     let outline = |app: &mut App, t: Target, alpha: f32, width: f32| {
-        app.bsp_geoms();
+        app.areas.geoms(&app.session);
         let Some(g) = app.areas.geom(t) else { return };
-        let [r, g2, b, a] = app.geometry_kind(t).outline();
+        let [r, g2, b, a] = app.desk().geometry_kind(t).outline();
         let hull = areas::convex_hull(&screen_points(g, camera, aspect, origin, size));
         for k in 0..hull.len() {
             list.add_line(hull[k], hull[(k + 1) % hull.len()], [r, g2, b, a * alpha]).thickness(width).build();

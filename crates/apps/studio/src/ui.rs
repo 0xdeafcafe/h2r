@@ -10,6 +10,10 @@ mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
+mod screens;
+// What the first screen does not use yet, the next ones do.
+#[allow(dead_code)]
+mod shell;
 mod chain_row;
 mod document_tabs;
 pub(crate) mod console;
@@ -76,6 +80,7 @@ mod modeling;
 mod uv;
 pub(crate) mod outliner;
 mod sidebar_tags;
+mod tag_explorer;
 mod palette;
 mod palette_pane;
 mod menu_commands;
@@ -336,6 +341,8 @@ pub struct Studio {
     pub(crate) workspace: workspace::WorkspaceUi,
     /// View > Performance (`crate::perf`).
     perf: perf_overlay::PerfOverlay,
+    /// The frame round the screens, and the screens (`ui::screens`).
+    shell: shell::Shell,
     /// What moved in the last frame, so the next is drawn at full rate
     /// (`crate::perf::Redraw`).
     busy: Option<&'static str>,
@@ -518,6 +525,7 @@ impl Studio {
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
             perf: Default::default(),
+            shell: shell::Shell::new(),
             busy: None,
         }
     }
@@ -547,6 +555,13 @@ impl Studio {
             }) {
                 return Some("game");
             }
+        }
+        // The renderer's first picture of the level, until it comes: the
+        // World polls for it each frame it draws.
+        if app.pairing.level_view.coming(app.session.world_rev())
+            && app.pairing.level_view.picture().is_none_or(|p| p.is_shown(std::time::Instant::now()))
+        {
+            return Some("level");
         }
         if app.audition.is_playing() {
             return Some("sound");
@@ -651,6 +666,7 @@ impl Studio {
         self.play.update(app);
         self.playtest_ui.service(app, api);
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
+        self.play.level_view.retain_feed(app.pairing.level_view.picture(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
         // The About photo, uploaded once a widget shows it (`ui::about`).
@@ -1280,7 +1296,7 @@ impl Studio {
         // Edit mode has the keys: the Blender preset on the open mesh
         // (docs/tools/mesh-edit/modeling.md, "Keys").
         let mut asked = Vec::new();
-        let taken = self.viewport.mesh_keys(ui, app, &mut asked);
+        let taken = self.viewport.mesh_keys(ui, &app.desk(), &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
         if taken {
             return;
@@ -1288,7 +1304,7 @@ impl Studio {
         // The whole BSP has them while it is open (viewport/bsp_whole.rs).
         let hovered = self.viewport.hovered();
         let mut asked = Vec::new();
-        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, app, hovered, &mut asked);
+        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, &app.desk(), hovered, &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
         if taken {
             return;
@@ -1979,6 +1995,7 @@ impl Studio {
                     picture.poll(now);
                 }
                 let engine_picture = play.show_engine_picture(app);
+                let level_picture = map_visible && play.take_level_picture(app, engine_picture);
                 if map_visible {
                     let can_edit = game_view::editable(
                         app.pairing.input.captured(),
@@ -2024,11 +2041,21 @@ impl Studio {
                     theme::settle_cursor(ui);
                     return;
                 }
-                // Until the game's first frame here, or with no game, the
-                // World shows launch progress or explains why the
-                // game is not there (`PlayUi::overlay`): Studio draws no
-                // picture of the level (docs/apps/studio/frame.md, "One
-                // World"). The footer owns the cancellable read.
+                // Until the game's first frame here, and with no game, the
+                // renderer's own picture of the level
+                // (docs/apps/studio/level-view.md, "Who draws").
+                if level_picture {
+                    let cancel = !self.popup_was_open
+                        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+                        && ui.is_key_pressed(Key::Escape);
+                    play.level_drawn(ui, app, gpu, viewport, &mut self.hint, cancel, actions);
+                    tool_options::footer(ui, app, &self.fonts, r);
+                    theme::settle_cursor(ui);
+                    return;
+                }
+                // With neither, the World shows launch progress or explains
+                // why there is no picture (`PlayUi::overlay`). The footer
+                // owns the cancellable read.
                 viewport.hide_surface();
                 if map_visible {
                     let origin = ui.cursor_screen_pos();
@@ -2663,9 +2690,9 @@ impl Studio {
 /// placements do.
 pub(crate) fn snap_to_ground_action(app: &App) -> Action {
     use scenario_edit::encounters::Target;
-    if app.encounters_open()
+    if app.desk().encounters_open()
         && !app.encounters.hide
-        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.encounter_selected()
+        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.desk().encounter_selected()
     {
         return Action::Encounter(crate::app::EncounterAction::Ground(target));
     }

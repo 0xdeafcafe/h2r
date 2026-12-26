@@ -2,6 +2,7 @@
 //! to 900 parts, on a weapon whose parts hold a nested list, and on the
 //! structure BSP fixture's full list (`app/tag_tests.rs`).
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use map::TagId;
 use scenario_edit::fixture::{META_FILE, put};
@@ -118,14 +119,12 @@ fn nine_hundred(t: &Temp) -> App {
 fn a_list_opens_by_its_count() {
     assert_eq!(Opens::of(0), Opens::Empty);
     assert_eq!(Opens::of(1), Opens::Element);
-    assert_eq!(Opens::of(2), Opens::Chips);
-    assert_eq!(Opens::of(CHIPS_UPTO), Opens::Chips);
-    assert_eq!(Opens::of(CHIPS_UPTO + 1), Opens::Table);
-    assert_eq!(Opens::of(19_365).id(), "table");
+    assert_eq!(Opens::of(2), Opens::List);
+    assert_eq!(Opens::of(19_365).id(), "list");
 }
 
 #[test]
-fn nine_fixed_names_open_as_an_editable_title_column() {
+fn fixed_names_are_an_editable_title_column() {
     let t = Temp::new("nine-names");
     static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
     let registry = R.get_or_init(|| {
@@ -150,7 +149,6 @@ group weap 0x10
     }
     let (list, child, pair) = parts(&app, "parts");
     set(&mut app, "parts[8].behavior_name", json!("007"));
-    assert_eq!(Opens::of(list.count), Opens::Table);
     assert_eq!(default_columns(&child), ["behavior_name"]);
     assert!(name_column(&child, &child.fields));
     assert!(editable(&child.fields[0]));
@@ -161,9 +159,6 @@ group weap 0x10
     assert_eq!(p.lines[0].index, 8);
     assert_eq!(p.lines[0].title, "007");
     assert_eq!(p.lines[0].cells, [json!("007")]);
-    assert!(covers_element(&app.tags, weap(), list.address, &child, &view));
-    let hidden = View { columns: Some(vec![]), ..View::default() };
-    assert!(!covers_element(&app.tags, weap(), list.address, &child, &hidden));
     let p = page(&app.tags, weap(), pair, &list, &child, &View::default(), 0, 1);
     assert_eq!(p.lines[0].title, "0", "index for an empty name");
 }
@@ -492,7 +487,8 @@ group weap 0x10
 }
 
 /// A list's own grown list moves with its entry, and is still written at
-/// the save; the outer list does not grow round it.
+/// the save; the outer list grows round it, and a new entry's own list
+/// grows too: all three are in the saved map.
 #[test]
 fn a_grown_list_inside_an_entry_moves_with_it() {
     let t = Temp::new("grown-moves");
@@ -509,8 +505,40 @@ fn a_grown_list_inside_an_entry_moves_with_it() {
     assert_eq!(app.tags.grown().iter().map(|g| g.root).collect::<Vec<_>>(), [pair(&app, 0)]);
     run(&mut app, Op::Move(vec![1, 0])).unwrap();
     assert_eq!(app.tags.grown().iter().map(|g| g.root).collect::<Vec<_>>(), [pair(&app, 1)]);
-    let full = run(&mut app, Op::Block(BlockOp::Add));
-    assert_eq!(full, Err(tag_doc::HOLDS_GROWTH.to_owned()));
+    let bone = |app: &mut App, path: &str, v: u32| set(app, path, json!(v));
+    bone(&mut app, "parts[1].bones[1].bone", 21);
+    run(&mut app, Op::Block(BlockOp::Add)).unwrap();
+    let more = Command { tag: weap(), path: "parts[2].bones".into(), op: Op::Insert { at: 0, count: 3 } };
+    structure::apply(&mut app.tags, &more).unwrap();
+    bone(&mut app, "parts[2].bones[2].bone", 32);
+    set(&mut app, "parts[2].value", json!(5));
+    // The two lists of bones lie inside the grown list of parts, so the
+    // three are written as one.
+    assert!(app.tags.grown().is_empty());
+    let trees = app.tags.grown_trees();
+    assert_eq!((trees.len(), trees[0].root, trees[0].count, trees[0].rebase.len()), (1, WEAP + 8, 3, 2));
+
+    let out = t.0.join("nested.map");
+    app.dispatch(Action::SaveMapAs(out.clone()));
+    let mut saved = map::Map::from_reader(std::io::Cursor::new(std::fs::read(&out).unwrap())).unwrap();
+    saved.validate_checksum().unwrap();
+    let mut doc = tag_doc::TagDoc::new(nested_registry());
+    doc.load(&mut saved).unwrap();
+    let read = |path: &str| {
+        let (at, _, f) = tag_api::resolve(&doc, weap(), path).unwrap();
+        tag_api::value(&doc, weap(), at, &f)
+    };
+    let count = |i: u32| structure::list(&doc, weap(), &format!("parts[{i}].bones")).unwrap().count;
+    assert_eq!([count(0), count(1), count(2)], [0, 2, 3]);
+    assert_eq!([read("parts[1].bones[1].bone"), read("parts[2].bones[2].bone")], [json!(21), json!(32)]);
+    assert_eq!([read("parts[0].value"), read("parts[1].value"), read("parts[2].value")], [json!(9), json!(7), json!(5)]);
+
+    // Undone, nothing of any of them is left.
+    while app.tags.can_undo() {
+        app.dispatch(Action::Undo);
+    }
+    assert!(app.tags.grown().is_empty() && app.tags.grown_trees().is_empty());
+    assert!(app.tags.patches().is_empty(), "{:x?}", app.tags.patches());
 }
 
 /// A page of a long list reads its own rows; a search stops when the page

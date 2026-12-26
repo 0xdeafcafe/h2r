@@ -29,6 +29,7 @@ use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::level_tab::LevelTab;
 use crate::app::sky_pick;
+use super::desk::Desk;
 use scenario_edit::geometry::Camera;
 use crate::theme::{self, Face, Paint, Press};
 use crate::ui::controls::CHEVRON;
@@ -76,13 +77,13 @@ struct Bar {
 
 /// Whether the open tool is about light: Lighting, or Environment, which
 /// owns the time of day. The other tools keep the picture clear of it.
-pub(crate) fn wanted(app: &App) -> bool {
-    matches!(app.level_tab(), Some(LevelTab::Lighting | LevelTab::Environment))
+pub(crate) fn wanted(desk: &Desk<'_>) -> bool {
+    matches!(desk.level_tab, Some(LevelTab::Lighting | LevelTab::Environment))
 }
 
 /// Whether a picture `size` points across shows the bar (and the handles).
-pub(crate) fn shown(app: &App, size: [f32; 2]) -> bool {
-    wanted(app) && size[0] >= 260.0 && size[1] >= 120.0
+pub(crate) fn shown(desk: &Desk<'_>, size: [f32; 2]) -> bool {
+    wanted(desk) && size[0] >= 260.0 && size[1] >= 120.0
 }
 
 /// How far above a picture's foot the status rows start: the time-of-day
@@ -168,7 +169,7 @@ impl Daylight {
         if level && app.pairing.environment.playing() {
             crate::perf::keep_drawing("time of day");
         }
-        if !level || !shown(app, size) {
+        if !level || !shown(&app.desk(), size) {
             self.drag = None;
             return (false, false);
         }

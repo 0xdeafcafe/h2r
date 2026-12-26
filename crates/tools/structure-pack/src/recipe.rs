@@ -126,7 +126,7 @@ pub enum State {
 }
 
 /// One structure.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     /// Lower-case letters, digits and `-`. It never changes once a map
@@ -134,6 +134,9 @@ pub struct Recipe {
     pub key: String,
     /// What the library shows.
     pub name: String,
+    /// The key of the structure this is a part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_of: Option<String>,
     pub level: String,
     #[serde(default)]
     pub bsp: u32,
@@ -162,7 +165,7 @@ pub struct Recipe {
 }
 
 /// A part of a recipe's volume.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Volume {
     /// Upright, over a convex outline, counter-clockwise seen from above.
@@ -183,7 +186,7 @@ pub enum Volume {
 }
 
 /// What stays behind though it is inside the volume.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Leave {
     pub placements: Vec<u32>,
@@ -239,6 +242,14 @@ impl Recipes {
             }
             if self.level(&s.level).is_none() {
                 say(format!("no level {}", s.level));
+            }
+            if let Some(whole) = &s.part_of {
+                let there = |other: &Recipe| {
+                    other.key == *whole && other.level == s.level && other.bsp == s.bsp
+                };
+                if *whole == s.key || !self.structures.iter().any(there) {
+                    say(format!("no structure {whole} here for it to be part of"));
+                }
             }
             s.problems().into_iter().for_each(&mut say);
         }
@@ -326,6 +337,9 @@ impl Recipe {
             number(self.ground),
             number(self.front),
         );
+        if let Some(whole) = &self.part_of {
+            let _ = writeln!(out, "part_of = {}", quoted(whole));
+        }
         if self.keep_ground {
             out.push_str("keep_ground = true\n");
         }
@@ -402,14 +416,20 @@ impl Volume {
     }
 }
 
-/// To a hundredth, as the file has numbers.
+/// To a hundredth, for a length that only has to be near.
 pub(crate) fn hundredth(x: f32) -> f32 {
     // Adding nothing turns -0 to 0.
     (x * 100.0).round() / 100.0 + 0.0
 }
 
+/// To a tenth of a thousandth: a side that lies on a corner of the level must
+/// still lie on it when the file is read back.
+pub(crate) fn fine(x: f32) -> f32 {
+    (x * 1e4).round() / 1e4 + 0.0
+}
+
 fn number(x: f32) -> String {
-    let text = format!("{:.2}", hundredth(x));
+    let text = format!("{:.4}", fine(x));
     let short = text.trim_end_matches('0');
     if short.ends_with('.') {
         format!("{short}0")
@@ -477,6 +497,21 @@ note = "Two of them."
     }
 
     #[test]
+    fn a_part_names_its_whole_and_a_length_keeps_its_place() {
+        let mut read = Recipes::parse(SAMPLE).unwrap();
+        let mut part = read.structures[0].clone();
+        part.key = "invented-tower-1".into();
+        part.part_of = Some("invented-tower".into());
+        part.cut = vec![Volume::Prism {
+            prism: vec![[0.0, 0.0], [8.0, 0.0], [8.0, 6.5]],
+            from: 0.0,
+            to: 1.2345,
+        }];
+        read.structures.push(part);
+        assert_eq!(Recipes::parse(&read.to_toml()), Ok(read));
+    }
+
+    #[test]
     fn whole_numbers_read_as_numbers() {
         let text = SAMPLE.replace("from = 0.0, to = 9.0", "from = 0, to = 9");
         assert_eq!(
@@ -508,6 +543,7 @@ note = "Two of them."
         refused("size = [4.0", "size = [0.0", "above nothing");
         refused("[\"slide\"]", "[\"Slide\"]", "lower-case word");
         refused("bsp = 2", "bps = 2", "bps");
+        refused("bsp = 2", "bsp = 2\npart_of = \"nothing\"", "part of");
     }
 
     #[test]

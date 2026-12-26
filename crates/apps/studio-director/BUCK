@@ -52,9 +52,11 @@ workspace_library(
         "//crates/formats/map:map",
         "//crates/formats/pathfind:pathfind",
         "//crates/formats/tags:tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/starter-templates:starter-templates",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -79,9 +81,11 @@ workspace_test(
         "//crates/formats/pathfind:pathfind",
         "//crates/formats/tags:tags",
         "//crates/live/bots:bots",
-        "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/starter-templates:starter-templates",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_binary(
@@ -104,10 +108,12 @@ workspace_binary(
         "//crates/formats/map:map",
         "//crates/formats/pathfind:pathfind",
         "//crates/formats/tags:tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/starter-templates:starter-templates",
         ":studio-director",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -132,10 +138,12 @@ workspace_test(
         "//crates/formats/pathfind:pathfind",
         "//crates/formats/tags:tags",
         "//crates/live/bots:bots",
-        "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/starter-templates:starter-templates",
         ":studio-director",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_binary(
@@ -158,10 +166,12 @@ workspace_binary(
         "//crates/formats/map:map",
         "//crates/formats/pathfind:pathfind",
         "//crates/formats/tags:tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/starter-templates:starter-templates",
         ":studio-director",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -186,8 +196,10 @@ workspace_test(
         "//crates/formats/pathfind:pathfind",
         "//crates/formats/tags:tags",
         "//crates/live/bots:bots",
-        "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/starter-templates:starter-templates",
         ":studio-director",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )

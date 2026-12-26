@@ -343,7 +343,7 @@ fn a_group_is_picked_moved_and_removed_as_one_and_each_is_one_undo_step() {
     // The mode lists the groups, and picking one brush picks the group.
     let mode = api.call(&mut app, m::BLOCKOUT_MODE, json!({"select": "platform"})).unwrap();
     assert_eq!(mode["groups"], r["groups"]);
-    assert_eq!(app.blockout_picked(), vec!["ramp".to_owned(), "platform".to_owned()]);
+    assert_eq!(app.blockout.picked(), vec!["ramp".to_owned(), "platform".to_owned()]);
 
     // A move of one is a move of the group, one step.
     let r = api.call(&mut app, m::BLOCKOUT_MOVE, json!({"id": "ramp", "by": [1.0, 0.5, 0.0]})).unwrap();
