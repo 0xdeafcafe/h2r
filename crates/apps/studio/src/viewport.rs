@@ -31,6 +31,7 @@ pub(crate) mod placing;
 pub(crate) mod path_tool;
 pub(crate) mod place_tools;
 pub(crate) mod water_tool;
+pub(crate) mod terrain_tool;
 mod world_pick;
 pub(crate) mod scatter;
 pub(crate) mod brush;
@@ -733,6 +734,8 @@ impl ViewportView {
         water_tool::overlay(ui, &mut stage.desk_mut(), &drawn_by, origin, size, by_game);
         water_tool::panel(ui, &mut stage.desk_mut(), origin, size);
         water_tool::looks_popup(ui, &mut stage.desk_mut());
+        // Ground's and Paint's ring, and the last hill's arrow.
+        terrain_tool::overlay(ui, &stage.desk(), &drawn_by, origin, size, by_game);
         // The Path tool's curves and points, its panel and its piece picker.
         path_tool::overlay(ui, &mut stage.desk_mut(), &drawn_by, origin, size, by_game);
         stage.path_panel(ui, origin, size);
@@ -869,6 +872,11 @@ impl ViewportView {
         // The Water tool takes the pointer while it is in hand
         // (viewport/water_tool.rs).
         if self.placing_text.is_none() && water_tool::input(ui, &mut stage.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
+            return;
+        }
+        // Ground and Paint draw on the level's height sheet
+        // (viewport/terrain_tool.rs).
+        if self.placing_text.is_none() && terrain_tool::input(ui, &mut stage.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // Block-out mode takes the pointer: its tools place, pick and resize

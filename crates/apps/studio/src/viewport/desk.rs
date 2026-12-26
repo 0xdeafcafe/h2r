@@ -29,6 +29,7 @@ use crate::app::place_tools::PlaceTools;
 use crate::app::playtest_shown::Shown;
 use crate::app::playtest_static::Readiness;
 use crate::app::tag_doc::TagDoc;
+use crate::app::terrain::TerrainTool;
 use crate::app::textures::Textures;
 use crate::app::water::Water;
 use crate::app::{NavHistory, NavLocation};
@@ -60,6 +61,8 @@ pub(crate) struct Desk<'a> {
     /// Forge mode is on: its panel places, not the level's tools.
     pub(crate) forge_mode: bool,
     pub(crate) water: &'a Water,
+    /// Ground and Paint.
+    pub(crate) terrain: &'a TerrainTool,
     /// Scatter and the launcher.
     pub(crate) place_tools: &'a PlaceTools,
     pub(crate) blockout: &'a Blockout,
@@ -101,6 +104,10 @@ pub(crate) trait ToolStore {
     fn read_water(&self, package: &str, file: &str) -> Result<Option<String>, String>;
     /// Writes `map`'s water to the package an edit goes to, and answers it.
     fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
+    /// The ground of `map` in `package`; `None` when it has none.
+    fn read_terrain(&self, package: &str, map: &str) -> Result<Option<String>, String>;
+    /// Writes `map`'s ground to the package an edit goes to, and answers it.
+    fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.
     fn level_paths_file(&self, map: &str) -> Option<PathBuf>;
@@ -136,6 +143,8 @@ pub(crate) struct DeskMut<'a> {
     /// The map open in the scenario tool, by the name it was loaded under.
     pub(crate) loaded_map: Option<&'a str>,
     pub(crate) water: &'a mut Water,
+    /// Ground and Paint.
+    pub(crate) terrain: &'a mut TerrainTool,
     /// Scatter and the launcher.
     pub(crate) place_tools: &'a mut PlaceTools,
     pub(crate) blockout: &'a mut Blockout,
@@ -178,6 +187,7 @@ impl DeskMut<'_> {
             level_tab: self.level_tab,
             forge_mode: self.forge_mode,
             water: self.water,
+            terrain: self.terrain,
             place_tools: self.place_tools,
             blockout: self.blockout,
             plan: self.plan,

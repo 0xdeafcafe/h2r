@@ -268,6 +268,7 @@ pub(crate) fn collect(
     super::game_setup::world(desk, &mut marks);
     super::place_tools::world(desk, &mut marks);
     super::water_tool::world(desk, &mut marks);
+    super::terrain_tool::world(desk, &mut marks);
     super::path_tool::world(desk, &mut marks);
     super::blockout::world(desk, &mut marks);
     super::bsp_area::world(desk, frame, &mut marks);

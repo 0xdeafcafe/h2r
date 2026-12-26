@@ -11256,6 +11256,7 @@ dependencies = [
  "game-render",
  "geometry-edit",
  "gfx",
+ "ground-edit",
  "guest-layout",
  "h1-assets",
  "h1-convert",

@@ -28,7 +28,12 @@ impl Patch {
     /// The patch's name in the game. The same block always has the same one,
     /// so a new patch replaces the old.
     pub fn id(&self) -> String {
-        format!("ground/{}/{}", self.at[0], self.at[1])
+        Self::id_at(self.at)
+    }
+
+    /// The name of the patch at a lattice cell.
+    pub fn id_at(at: [i32; 2]) -> String {
+        format!("ground/{}/{}", at[0], at[1])
     }
 
     /// `z0`, in world units.

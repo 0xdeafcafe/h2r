@@ -231,6 +231,7 @@ pub mod sound_import;
 pub mod bitmap_import;
 pub mod tag_tree;
 pub mod tags_side;
+pub mod terrain;
 pub mod textures;
 pub mod texture_editor;
 pub mod ui_screens;
@@ -1106,6 +1107,8 @@ pub struct App {
     pub(crate) palettes: palettes::Palettes,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
+    /// Ground and Paint: the level's height sheet (`app::terrain`).
+    pub terrain: terrain::TerrainTool,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
     /// The tool in hand over the level (`app::world_tool`).
@@ -1455,6 +1458,7 @@ impl App {
             place_bring: Default::default(),
             palettes: Default::default(),
             water: Default::default(),
+            terrain: Default::default(),
             path_tool: Default::default(),
             world: Default::default(),
             level_file: Default::default(),
