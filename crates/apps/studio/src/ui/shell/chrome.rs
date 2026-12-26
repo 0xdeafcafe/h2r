@@ -103,7 +103,7 @@ impl Studio {
             touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::LABEL, &title(app.front_tab_name().as_deref()));
             ui.set_cursor_screen_pos([at, touch::mid(y, h, size::SEARCH)]);
             let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));
-            self.chrome.find |= bar::find(ui, "bar-studio", "Search or run anything", &tip, find);
+            self.chrome.find |= bar::find(ui, "bar-studio", "Search or run anything", &tip, find, self.palette.is_open(ui));
             self.chrome.free = Some([[x, y], [at - space::WORD, y + h]]);
         });
     }

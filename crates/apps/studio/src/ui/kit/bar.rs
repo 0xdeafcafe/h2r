@@ -189,12 +189,13 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
 }
 
 /// The box that opens the command pane: `hint`, its key and the glass.
-/// Whether it was pressed. It is a button: the typing happens in the pane.
-pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32) -> bool {
+/// Whether it was pressed. It is a button: the typing happens in the pane,
+/// and it is lit while that is `open`.
+pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, open: bool) -> bool {
     let on = touch(ui, &label(hint, id), [width, size::SEARCH], tip);
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER));
-    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::ACCENT, t::ACCENT));
+    fill(&dl, on.min, on.max, if open { t::FIELD_HOVER } else { on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER) });
+    line(&dl, on.min, on.max, if open { t::ACCENT } else { on.ease(t::FIELD_LINE, t::ACCENT, t::ACCENT) });
     let glass = mid(on.max[0] - size::SEARCH, size::SEARCH, 14.0);
     icon::draw_at(ui, Icon::Search, [glass, mid(on.min[1], size::SEARCH, 14.0)], 14.0, 1.0);
     let chord = tip.key.chord();
