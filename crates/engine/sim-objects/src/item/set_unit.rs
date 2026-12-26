@@ -1,6 +1,6 @@
 //! `10ca80 (eax item; stack: unit)`, `ret 4`: the item taken by a unit or
 //! dropped, as a kernel over a [`Callout`] host, transcribed from `h2
-//! disasm` (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves").
+//! disasm` (docs/engine/sim-bridge/object-callouts.md, "Biped leaves").
 //! The flag refresh `10ccc0` runs as Rust ([`super::flags::refresh`]);
 //! every other callee is a guest call at retail's `ESP` (`E-1c`) and
 //! registers (`ebx` the objects array, `esi` the item, `edi` its header

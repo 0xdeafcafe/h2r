@@ -1119,7 +1119,7 @@ points! { ALL;
     ANIMATION_VALID @ 0x000b_6780: [fn(record: eax) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Wake what an early mover's sphere touches.
     OBJECT_EARLY_MOVER_WAKE @ 0x0010_9580: [fn(mover: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
-    // The walks' callouts in Rust (docs/engine/sim-objects/object-update.md, "Walk callouts").
+    // The walks' callouts in Rust (docs/engine/sim-objects/object-update-entries.md, "Walk callouts").
     /// The type new dispatch: each ancestry slot `+2c` of the object's descriptor, `(object, a, b)`, the AND of the results.
     OBJECT_TYPE_NEW @ 0x0010_8a90: [fn(object: ebx, a: stack 0, b: stack 1) -> al ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// Delete an object and its children: `OBJECT_DELETE`, the eight delete callbacks at `468664`, then each child.
@@ -1232,7 +1232,7 @@ points! { ALL;
     CREATURE_PROBE_PLACEMENT_NEW @ 0x000b_7930: [fn(placement: esi, definition: stack 0, owner: stack 1, source: stack 2) ret 12], Optional; "docs/live/actor-net/notes/creature-entity.md";
     /// Allocate and place an object from a placement record.
     CREATURE_PROBE_OBJECT_NEW @ 0x000b_7b40: [fn(placement: stack 0) -> eax ret 4], Optional; "docs/live/actor-net/notes/creature-entity.md";
-    // Object creation's callees (docs/engine/sim-bridge/lifted-to-rust-map.md, "Object creation").
+    // Object creation's callees (docs/engine/sim-bridge/object-callouts.md, "Object creation").
     /// The placement's fixup before creation, when its `+18` bit 4 is clear.
     OBJECT_PLACEMENT_FIXUP @ 0x0010_8a40: [fn(placement: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The preparation `b7b40` runs for types 0, 1, 7, 11 and 12 (type in `ecx`, its bit in `edx`, the descriptor in `esi`).
@@ -3956,7 +3956,7 @@ points! { ALL;
     /// or allocation.
     FREE_FAILED @ 0x002d_1d3e: [fn() ret 0]; "docs/engine/render-bridge/guest-entries.md";
     // The walks' callouts' callees (`sim_objects::object_callouts`;
-    // docs/engine/sim-bridge/lifted-to-rust-map.md, "Walk callouts").
+    // docs/engine/sim-bridge/object-callouts.md, "Walk callouts").
     /// The replicated transform of an attached object (`a9570`'s path for `+14` not none).
     OBJECT_REPLICATED_ATTACHED @ 0x000a_9640: [fn(object: edi) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Fill the 40-byte replicated transform record of an object.

@@ -85,22 +85,24 @@ const WIDTHS: [u32; 6] = fastmem::WIDTHS;
 
 #[test]
 fn the_layouts_are_the_runtimes() {
+    // One dirty bit a page of the guest's 96 MiB, 64 to a word.
+    const WORDS: u32 = 384;
+    assert_eq!(fastmem::DIRTY_WORDS, WORDS);
     // The wasm32 runtime's, as the wasm tier's contract states them.
     let w = Layout::WASM32;
     assert_eq!((w.view_memory, w.view_accesses, w.view_budget, w.view_preempt), (0, 8, 16, 24));
     assert_eq!((w.pages, w.ram, w.dirty), (8, 12, 16));
-    assert_eq!((w.dirty_lo, w.dirty_hi, w.watching), (16 + 8 * 288, 16 + 8 * 288 + 4, 16 + 8 * 288 + 8));
+    assert_eq!((w.dirty_lo, w.dirty_hi, w.watching), (16 + 8 * WORDS, 16 + 8 * WORDS + 4, 16 + 8 * WORDS + 8));
     assert!(!w.gated);
     // A 64-bit host's, as h2fastmem.h's H2FastAccess and H2MemoryShared.
     let n = Layout::NATIVE64;
     assert_eq!((n.view_memory, n.view_accesses, n.view_budget, n.view_preempt), (0, 8, 16, 24));
     assert_eq!((n.gate, n.pages, n.ram, n.dirty), (0, 8, 16, 24));
-    assert_eq!((n.dirty_lo, n.dirty_hi, n.watching), (24 + 8 * 288, 24 + 8 * 288 + 4, 24 + 8 * 288 + 8));
+    assert_eq!((n.dirty_lo, n.dirty_hi, n.watching), (24 + 8 * WORDS, 24 + 8 * WORDS + 4, 24 + 8 * WORDS + 8));
     assert!(n.gated);
     for l in LAYOUTS {
         assert_eq!((l.page_physical, l.page_permissions, l.page_size), (0, 4, 8));
     }
-    assert_eq!(fastmem::DIRTY_WORDS, 288);
 }
 
 #[test]

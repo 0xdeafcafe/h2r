@@ -355,7 +355,8 @@ impl Multiplayer {
     }
 
     /// The tags [`Multiplayer::keep`] and [`Multiplayer::roles`] name, the
-    /// kept ones first, each once.
+    /// kept ones first, each once. Not a role's shader that
+    /// [`Multiplayer::import`] brings.
     pub fn kept(&self) -> Result<Vec<TagKey>> {
         let mut out: Vec<TagKey> = Vec::new();
         let imported = self.imported()?.into_iter().flat_map(|(_, keys)| keys).collect::<Vec<_>>();

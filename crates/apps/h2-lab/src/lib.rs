@@ -473,9 +473,15 @@ mod tests {
 
     use super::*;
 
+    /// A host's arguments. `h2` is named: the one beside the tests is there
+    /// only when something else built it.
+    fn host_args() -> Vec<String> {
+        ["--disc", "disc.iso", "--h2", "h2"].map(String::from).to_vec()
+    }
+
     #[test]
     fn host_and_install_accept_only_a_job_cap_of_one() {
-        let mut args = vec!["--disc".into(), "disc.iso".into()];
+        let mut args = host_args();
         assert_eq!(host_config(&args).unwrap().max_jobs, 1);
         assert_eq!(install_config(&args).unwrap().max_jobs, 1);
 
@@ -531,7 +537,7 @@ mod tests {
 
     #[test]
     fn only_install_defaults_to_a_lan_listener() {
-        let mut args = vec!["--disc".into(), "disc.iso".into()];
+        let mut args = host_args();
         assert!(host_config(&args).unwrap().lan.is_none());
         let installed = install_config(&args).unwrap().lan.unwrap();
         assert_eq!(

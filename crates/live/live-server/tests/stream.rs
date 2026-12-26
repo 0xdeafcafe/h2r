@@ -334,9 +334,12 @@ async fn ingest_fans_out_and_records_frames() {
     // Two frames back to back: the second is inside the 15 Hz window.
     ws.send(ingest_frame(&game_id, 30)).await.unwrap();
     ws.send(ingest_frame(&game_id, 31)).await.unwrap();
+    // The window runs from when the server took the first, which it does only
+    // after checking the token: read it before the window is slept out.
+    let first = next(&mut reader).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     ws.send(ingest_frame(&game_id, 33)).await.unwrap();
-    let ticks: Vec<u64> = [next(&mut reader).await, next(&mut reader).await]
+    let ticks: Vec<u64> = [first, next(&mut reader).await]
         .into_iter()
         .map(|m| match m {
             StreamMessage::Frame { frame } => frame.tick,

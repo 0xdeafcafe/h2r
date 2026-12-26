@@ -1,6 +1,9 @@
 //! Queries over sound tags, the sound gestalt and the globals.
 
+use guest_layout::View;
+use guest_layout::tags::entry_layout;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
+use sim_tags::generated::layout::{Lsnd, LsndTracks, Matg, MatgSoundGlobals, Sfx, SfxSoundEffects, Sncl, SnclSoundClasses, Snd, Snmx};
 
 use super::cpu::*;
 
@@ -10,21 +13,22 @@ const GLOBALS: u32 = 0x004e_034c;
 const SCENARIO: u32 = 0x004e_0350;
 const GESTALT: u32 = 0x0051_ebd4;
 
-/// `[[0x4e3b44] + 16 * (index & 0xffff) + 8]`, with the shift's flags.
-/// Returns the masked and shifted index too.
-fn tag_data(c: &mut CpuAbi, m: &Guest, table: u32, index: u32) -> Result<(u32, u32), GuestFault> {
+/// The live view of the tag at `index` in the loaded instance `table`,
+/// `[table + 16 * (index & 0xffff) + 8]`, with the shift's flags. Returns
+/// the masked and shifted index too.
+fn tag<V: View>(c: &mut CpuAbi, m: &Guest, table: u32, index: u32) -> Result<(u32, V), GuestFault> {
     let offset = shl(c, index & 0xffff, 4);
-    Ok((offset, m.u32(table.wrapping_add(offset).wrapping_add(8))?))
+    Ok((offset, V::at(m.u32(entry_layout::data_field(table, index))?)))
 }
 
-/// The globals' sound block: `[0x4e034c]+0xc4` when `+0xc0` counts one.
+/// The globals' sound block: `Matg::SOUND_GLOBALS` when it counts one.
 /// Returns (`eax`, `ecx`) after the branch.
 fn globals_block(c: &mut CpuAbi, m: &Guest) -> Result<(u32, u32), GuestFault> {
     let globals = m.u32(GLOBALS)?;
-    let count = m.u32(globals.wrapping_add(0xc0))?;
+    let count = m.u32(Matg::SOUND_GLOBALS_COUNT.at(globals))?;
     logic_flags(c, count);
     let block = if count != 0 {
-        m.u32(globals.wrapping_add(0xc4))?
+        m.u32(Matg::SOUND_GLOBALS.at(globals))?
     } else {
         0
     };
@@ -35,13 +39,13 @@ fn globals_block(c: &mut CpuAbi, m: &Guest) -> Result<(u32, u32), GuestFault> {
 fn class_row(c: &mut CpuAbi, m: &Guest) -> Result<(), GuestFault> {
     let (block, count) = globals_block(c, m)?;
     c.ecx = count;
-    let index = m.u32(block.wrapping_add(4))?;
+    let index = m.u32(MatgSoundGlobals::SOUND_CLASSES.at(block))?;
     c.ecx = m.u32(TAGS)?;
-    let (_, data) = tag_data(c, m, c.ecx, index)?;
-    c.edx = data;
+    let (_, classes) = tag::<Sncl>(c, m, c.ecx, index)?;
+    c.edx = classes.addr;
     c.eax = sx16(m, c.esp.wrapping_add(4))?;
-    c.ecx = m.u32(c.edx.wrapping_add(4))?;
-    c.eax = imul(c, c.eax, 0x5c);
+    c.ecx = m.u32(Sncl::SOUND_CLASSES.at(c.edx))?;
+    c.eax = imul(c, c.eax, SnclSoundClasses::SIZE);
     add_flags(c, c.eax, c.ecx);
     c.eax = c.eax.wrapping_add(c.ecx);
     Ok(())
@@ -57,20 +61,22 @@ pub(super) fn sound_class(c: &mut CpuAbi, m: &mut Guest) -> Result<TransferAbi, 
 /// say so, else its playback row's.
 pub(super) fn maximum_distance(c: &mut CpuAbi, m: &mut Guest) -> Result<TransferAbi, GuestFault> {
     c.ecx = m.u32(TAGS)?;
-    let (_, sound) = tag_data(c, m, c.ecx, c.eax)?;
-    c.eax = sound;
-    let flags = m.u8(sound.wrapping_add(1))? & 8;
+    let (_, sound) = tag::<Snd>(c, m, c.ecx, c.eax)?;
+    c.eax = sound.addr;
+    // Bit 11, from the high byte.
+    let flags = m.u8(sound.addr_of(Snd::FLAGS).wrapping_add(1))? & 8;
     logic_flags8(c, flags);
     let bits = if flags != 0 {
-        c.edx = (c.edx & !0xffff) | u32::from(sx8(m, sound.wrapping_add(2))? as u16);
+        c.edx = (c.edx & !0xffff) | u32::from(sx8(m, sound.addr_of(Snd::SOUND_CLASS))? as u16);
         let argument = c.edx;
         push(c, m, argument)?;
         push(c, m, 0x0021_8d53)?;
         class_row(c, m)?;
         c.esp = c.esp.wrapping_add(8);
-        m.u32(c.eax.wrapping_add(0x1c))?
+        // The maximum of the two bounds.
+        m.u32(SnclSoundClasses::DISTANCE_BOUNDS.at(c.eax).wrapping_add(4))?
     } else {
-        let row = sx16(m, sound.wrapping_add(6))?;
+        let row = sx16(m, sound.addr_of(Snd::UGH_PLAYBACK_PARAMETER_INDEX))?;
         c.ecx = m.u32(GESTALT)?;
         c.eax = imul(c, row, 0x38);
         c.edx = m.u32(c.ecx.wrapping_add(4))?;
@@ -83,8 +89,8 @@ pub(super) fn maximum_distance(c: &mut CpuAbi, m: &mut Guest) -> Result<Transfer
 /// `0x218c60(eax = tag, range, permutation) -> eax, xmm0`.
 pub(super) fn language_neutral_play_time(c: &mut CpuAbi, m: &mut Guest) -> Result<TransferAbi, GuestFault> {
     let table = m.u32(TAGS)?;
-    let (_, sound) = tag_data(c, m, table, c.eax)?;
-    let index = sx16(m, sound.wrapping_add(8))?.wrapping_add(arg(c, m, 0)?);
+    let (_, sound) = tag::<Snd>(c, m, table, c.eax)?;
+    let index = sx16(m, sound.addr_of(Snd::FIRST_PITCH_RANGE))?.wrapping_add(arg(c, m, 0)?);
     let gestalt = m.u32(GESTALT)?;
     let ranges = m.u32(gestalt.wrapping_add(0x24))?;
     let first = sx16(m, ranges.wrapping_add(index.wrapping_mul(12)).wrapping_add(8))?;
@@ -136,27 +142,27 @@ pub(super) fn looping_is_music(c: &mut CpuAbi, m: &mut Guest) -> Result<Transfer
     let saved = c.ebx;
     push(c, m, saved)?;
     c.ebx = m.u32(TAGS)?;
-    let (offset, data) = tag_data(c, m, c.ebx, c.ecx)?;
+    let (offset, looping) = tag::<Lsnd>(c, m, c.ebx, c.ecx)?;
     c.ecx = offset;
-    c.edx = data;
+    c.edx = looping.addr;
     let saved = c.esi;
     push(c, m, saved)?;
-    c.esi = m.u32(data.wrapping_add(0x1c))?;
+    c.esi = m.u32(looping.addr_of(Lsnd::TRACKS_COUNT))?;
     let saved = c.edi;
     push(c, m, saved)?;
     c.eax &= !0xff;
     c.edi = 0;
     logic_flags(c, c.esi);
     if c.esi as i32 > 0 {
-        c.edx = m.u32(data.wrapping_add(0x20))?;
+        c.edx = m.u32(looping.addr_of(Lsnd::TRACKS))?;
         c.ecx = 0;
         loop {
-            c.ecx = c.ecx.wrapping_mul(0x58).wrapping_add(c.edx);
-            c.ecx = m.u32(c.ecx.wrapping_add(0x20))?;
+            c.ecx = c.ecx.wrapping_mul(LsndTracks::SIZE).wrapping_add(c.edx);
+            c.ecx = m.u32(LsndTracks::SOUND_LOOP.at(c.ecx))?;
             if c.ecx != u32::MAX {
-                let (_, sound) = tag_data(c, m, c.ebx, c.ecx)?;
-                let class = sx8(m, sound.wrapping_add(2))? as u16;
-                c.ecx = (sound & !0xffff) | u32::from(class);
+                let (_, sound) = tag::<Snd>(c, m, c.ebx, c.ecx)?;
+                let class = sx8(m, sound.addr_of(Snd::SOUND_CLASS))? as u16;
+                c.ecx = (sound.addr & !0xffff) | u32::from(class);
                 sub_flags(c, u32::from(class), 0x20, 16);
                 let mut found = class == 0x20;
                 if !found {
@@ -191,17 +197,17 @@ fn playback_index(c: &mut CpuAbi, m: &mut Guest) -> Result<(), GuestFault> {
         return Ok(());
     }
     c.edx = m.u32(TAGS)?;
-    let (_, collection) = tag_data(c, m, c.edx, c.ecx)?;
-    c.ecx = collection;
+    let (_, collection) = tag::<Sfx>(c, m, c.edx, c.ecx)?;
+    c.ecx = collection.addr;
     let saved = c.esi;
     push(c, m, saved)?;
-    c.esi = m.u32(collection)?;
+    c.esi = m.u32(collection.addr_of(Sfx::SOUND_EFFECTS_COUNT))?;
     c.edx = 0;
     logic_flags(c, c.esi);
     if c.esi as i32 > 0 {
-        c.ecx = m.u32(collection.wrapping_add(4))?;
+        c.ecx = m.u32(collection.addr_of(Sfx::SOUND_EFFECTS))?;
         loop {
-            let name = m.u32(c.ecx)?;
+            let name = m.u32(SfxSoundEffects::NAME.at(c.ecx))?;
             sub_flags(c, name, c.edi, 32);
             if name == c.edi {
                 c.eax = c.edx;
@@ -209,7 +215,7 @@ fn playback_index(c: &mut CpuAbi, m: &mut Guest) -> Result<(), GuestFault> {
             }
             // The `inc` and `add` flags give way to the `cmp`.
             c.edx = c.edx.wrapping_add(1);
-            c.ecx = c.ecx.wrapping_add(0x38);
+            c.ecx = c.ecx.wrapping_add(SfxSoundEffects::SIZE);
             sub_flags(c, c.edx, c.esi, 32);
             if (c.edx as i32) >= (c.esi as i32) {
                 break;
@@ -265,13 +271,13 @@ pub(super) fn find_playback_by_label(c: &mut CpuAbi, m: &mut Guest) -> Result<Tr
         sub_flags(c, c.esi, u32::MAX, 32);
         if c.esi == u32::MAX {
             c.eax = m.u32(GLOBALS)?;
-            c.ecx = m.u32(c.eax.wrapping_add(0xc0))?;
+            c.ecx = m.u32(Matg::SOUND_GLOBALS_COUNT.at(c.eax))?;
             logic_flags(c, c.ecx);
             if c.ecx != 0 {
-                c.eax = m.u32(c.eax.wrapping_add(0xc4))?;
+                c.eax = m.u32(Matg::SOUND_GLOBALS.at(c.eax))?;
                 logic_flags(c, c.eax);
                 if c.eax != 0 {
-                    c.ecx = m.u32(c.eax.wrapping_add(0xc))?;
+                    c.ecx = m.u32(MatgSoundGlobals::SOUND_EFFECTS.at(c.eax))?;
                     call_playback_index(c, m, 0x0018_d617)?;
                     sub_flags(c, c.eax, u32::MAX, 32);
                     if c.eax != u32::MAX {
@@ -292,20 +298,20 @@ pub(super) fn find_playback_by_label(c: &mut CpuAbi, m: &mut Guest) -> Result<Tr
     m.ret(c, 0)
 }
 
-/// `0x18d6e0() -> xmm0`: the globals' fade-out tag's seconds, else
+/// `0x18d6e0() -> xmm0`: the globals' sound mix's music fade-out seconds, else
 /// `[0x45dc10]`.
 pub(super) fn fixed_fadeout_time(c: &mut CpuAbi, m: &mut Guest) -> Result<TransferAbi, GuestFault> {
     let (block, count) = globals_block(c, m)?;
     c.ecx = count;
     load_ss(c, 0, m.u32(0x0045_dc10)?);
-    c.eax = m.u32(block.wrapping_add(0x14))?;
+    c.eax = m.u32(MatgSoundGlobals::SOUND_MIX.at(block))?;
     sub_flags(c, c.eax, u32::MAX, 32);
     if c.eax != u32::MAX {
         c.ecx = m.u32(TAGS)?;
-        let (offset, data) = tag_data(c, m, c.ecx, c.eax)?;
+        let (offset, mix) = tag::<Snmx>(c, m, c.ecx, c.eax)?;
         c.eax = offset;
-        c.edx = data;
-        load_ss(c, 0, m.u32(data.wrapping_add(0x54))?);
+        c.edx = mix.addr;
+        load_ss(c, 0, m.u32(mix.addr_of(Snmx::GAME_MUSIC_FADE_OUT_TIME))?);
     }
     m.ret(c, 0)
 }

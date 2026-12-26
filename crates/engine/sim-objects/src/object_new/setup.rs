@@ -1,5 +1,5 @@
 //! `b8166..b8397`: the type new dispatch and the new object's setup
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Object creation").
+//! (docs/engine/sim-bridge/object-callouts.md, "Object creation").
 //!
 //! A refusing type new runs the type delete (`108bf0`), frees the datum and
 //! answers none. Otherwise: body `+4` bit 17 is saved at `F+3` (and

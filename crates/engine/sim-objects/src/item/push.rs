@@ -1,6 +1,6 @@
 //! `10b010 (esi item, xmm6 scale; stack: a, b)`, `ret 8`: the item's push,
 //! as a kernel over a [`Callout`] host, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"). Its
+//! (docs/engine/sim-bridge/object-callouts.md, "Biped leaves"). Its
 //! callees are guest calls with retail's registers and `ESP`: `b7740` and
 //! `1c4b00` at `E-14`, under the pushed `ebx` and `edi`, the last three at
 //! `E-c` once those are popped.

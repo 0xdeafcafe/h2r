@@ -383,7 +383,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_stat_line_with_a_hostile_name_gives_utime_plus_stime() {
-        let line = "42 (a) b (c)) S 1 2 3 4 5 6 7 8 9 10 11 150 25 0 0 20 0 1 0 100 1000 200";
+        let line = "42 (a) b (c)) S 1 2 3 4 5 6 7 8 9 10 150 25 0 0 20 0 1 0 100 1000 200";
         assert_eq!(sys::parse_stat_ticks(line), Some(175));
         assert_eq!(sys::parse_stat_ticks("garbage"), None);
     }

@@ -1,5 +1,5 @@
 //! The weapon update's holder, fire and counter callees as typed entries
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), over
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon update callees"), over
 //! `sim_objects::weapon_fire::{owner, fire}`.
 //!
 //! | Entry | In | Out |

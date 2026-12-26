@@ -1,5 +1,5 @@
 //! The trigger input state machine `1027b0` as a typed kernel
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), read at
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon update callees"), read at
 //! its address with `h2 disasm`.
 //!
 //! `1027b0 (eax: trigger, ecx: object; stack: first, second, third byte

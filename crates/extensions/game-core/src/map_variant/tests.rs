@@ -223,7 +223,10 @@ fn a_pick_on_a_map_not_hashed_yet_opens_on_the_builds_thread() {
     let (dir, file) = ground_store("Basin");
     let before = known::changes();
     let maps = unread(installed());
+    // The maps are held so the hash cannot be read before the pick is made.
+    let held = maps.lock().unwrap();
     let worker = pick(&dir.0, "fixture", Some(7), &file, &maps).expect("a thread reads the hash");
+    drop(held);
     assert!(ground_on(Some(7)), "the list says so already");
     worker.join().unwrap();
     assert!(known::changes() > before, "an open picker looks again");
@@ -235,7 +238,10 @@ fn a_pick_on_a_map_not_hashed_yet_opens_on_the_builds_thread() {
     // One this machine cannot use is refused there too.
     clear();
     let maps = unread(Fake::default());
-    pick(&dir.0, "fixture", Some(7), &file, &maps).unwrap().join().unwrap();
+    let held = maps.lock().unwrap();
+    let worker = pick(&dir.0, "fixture", Some(7), &file, &maps).unwrap();
+    drop(held);
+    worker.join().unwrap();
     assert_eq!(refusal().unwrap().code, "variant_base_missing");
 }
 

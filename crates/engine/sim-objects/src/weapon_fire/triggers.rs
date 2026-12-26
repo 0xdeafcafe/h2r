@@ -1,6 +1,6 @@
 //! The trigger and barrel callees `102d60`, `102e10`, `102f10`, `103dd0`,
 //! `104030`, `103c40` and `1023d0` of the weapon update as typed kernels
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at their
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"), read at their
 //! addresses with `h2 disasm`. A trigger's definition record is a
 //! [`WeapTriggers`] element, its state a [`TriggerState`] in the body; a
 //! barrel's state is a [`BarrelState`], its definition record a

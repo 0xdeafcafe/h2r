@@ -1,6 +1,6 @@
 //! `104480..10494d` and `104937`: one marker of the shot, its point and
 //! direction from the marker record, the unit's shot origin and the aim
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"). `s` is
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"). `s` is
 //! the frame base ([`super::FRAME`] below the entry `esp`), `i` the loop
 //! index; the slots are [`Frame`]'s.
 //!
