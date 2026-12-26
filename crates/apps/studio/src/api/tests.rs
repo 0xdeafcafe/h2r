@@ -59,6 +59,8 @@ mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
 mod tag_range_tests;
+mod string_id_tests;
+mod tag_units_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -592,6 +594,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     m::TAG_BLOCK_REMOVE,
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
+            }
+        }
+        m::STRING_ID_USES | m::STRING_ID_RENAME | m::STRING_ID_MERGE => {
+            // A name the invented weapon uses twice, and another it could be.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::names_registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            for (path, name) in [("label", "other_name"), ("label", "brand_new"), ("marker", "brand_new")] {
+                call(api, app, m::TAG_SET, json!({"tag": "weap", "path": path, "value": name}));
             }
         }
         m::TAG_COPY_CHANGES => {
