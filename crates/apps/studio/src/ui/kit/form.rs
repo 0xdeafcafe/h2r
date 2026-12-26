@@ -14,6 +14,7 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, line, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint};
+use crate::ui::controls::popup_anchor::Rect;
 
 /// What was done to a property's row, beside its field.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -249,7 +250,8 @@ const RAILS: [[f32; 4]; 5] = [t::OK, [0.89, 0.62, 0.29, 1.0], [0.72, 0.52, 0.91,
 /// Object, then Unit, then Vehicle.
 const TOPS: [[f32; 4]; 4] = [t::LINK, t::OK, RAILS[2], t::GOLD];
 
-fn rail(depth: usize) -> [f32; 4] {
+/// The colour of a level of a form.
+pub(crate) fn rail(depth: usize) -> [f32; 4] {
     RAILS[depth % RAILS.len()]
 }
 
@@ -298,6 +300,11 @@ fn inside(sections: &[Section], y: f32) -> Vec<Section> {
         chain.push(s.clone());
     }
     chain
+}
+
+/// The form `id` goes back up to its first row the next time it is drawn.
+pub(crate) fn to_top(id: &str) {
+    FORMS.with(|f| f.borrow_mut().go = Some((id.to_owned(), 0.0)));
 }
 
 /// A tag's form in what is left of the window ([`framed`]), which scrolls.
@@ -361,15 +368,15 @@ pub(crate) fn crumbs(ui: &Ui, id: &str, tag: &str, width: f32) {
     let chain = FORMS.with(|f| f.borrow().inside.iter().find(|(of, _)| of == id).map(|(_, c)| c.clone()).unwrap_or_default());
     let words: Vec<(&str, [f32; 4])> =
         std::iter::once((tag, t::TEXT)).chain(chain.iter().map(|s| (s.words.as_str(), s.ink))).collect();
-    if let Some(n) = crumb_row(ui, id, &words, width) {
+    if let Some((n, _)) = crumb_row(ui, id, &words, width) {
         let to = n.checked_sub(1).and_then(|n| chain.get(n)).map_or(0.0, |s| s.at);
         FORMS.with(|f| f.borrow_mut().go = Some((id.to_owned(), to)));
     }
 }
 
 /// Words that lead one into the next, the last being here. The one
-/// pressed.
-pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f32) -> Option<usize> {
+/// pressed, and where it is, for a list that opens under it.
+pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f32) -> Option<(usize, Rect)> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     let mut at = x;
@@ -389,7 +396,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
                 text(ui, &dl, at + space::ICON, y, size::BUTTON, MORE_W, t::DIM, "\u{2026}");
                 on.ring(ui, &dl, false);
                 if on.clicked {
-                    hit = Some(n);
+                    hit = Some((n, Rect { min: on.min, max: on.max }));
                 }
                 at += MORE_W - NEXT_W;
                 icon::draw_at(ui, Icon::Closed, [at - 1.0, y + 3.0], 14.0, 0.7);
@@ -406,7 +413,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
         text(ui, &dl, at + space::ICON, y, size::BUTTON, w, if here { t::TEXT } else { *ink }, word);
         on.ring(ui, &dl, false);
         if on.clicked {
-            hit = Some(n);
+            hit = Some((n, Rect { min: on.min, max: on.max }));
         }
         at += w;
         if !here {
