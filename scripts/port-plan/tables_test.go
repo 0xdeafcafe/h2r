@@ -210,6 +210,8 @@ func TestRenderOwners(t *testing.T) {
 	owners, fields, globals := read("owners"), read("fields"), read("globals")
 	if strings.Count(owners, "\nc_render_primitive_list\t") != 0 || strings.Count(owners, "\nRenderPrimitiveList\tc_render_primitive_list\t24\t") != 1 ||
 		!strings.Contains(fields, "RenderPrimitiveList\titems\t20\t4\tu32\tRenderPrimitive\t") ||
+		!strings.Contains(globals, "004ba138\t27200\tRenderRecords\trecords\tarray\t32\t850\tRenderRecord\t") ||
+		!strings.Contains(globals, "00485b28\t32\tRenderLodBias\tscales\tarray\t4\t8\tf32\t") ||
 		!strings.Contains(globals, "004c1a48\t72\tRenderPrimitiveLists\theaders\theader_array\t24\t3\tRenderPrimitiveList\t") ||
 		!strings.Contains(globals, "004b6288\t4\tTransparentGeometry\tnodes\tpointer\t\t\tRasterizerTransparentNode\t") {
 		t.Fatal("missing or duplicate render bindings")

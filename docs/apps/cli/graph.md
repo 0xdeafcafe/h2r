@@ -357,7 +357,8 @@ Output stays private under `~/Library/Caches/h2recomp/rewrite-pairs/tables/`.
 The optional third argument selects another private directory.
 
 For the retail render-submit signature at `00041040`, `tables/render.awk`
-adds the camera vectors, particle interfaces, tag lookup, primitive lists
+adds camera vectors, LOD scales, 850 render records, particle interfaces,
+tag lookup, primitive lists
 and transparent queue. `globals.tsv` maps each fixed image address to an
 owner and field with a byte extent, kind, array stride and count, Rust type
 and evidence. A pointer row covers the pointer slot only. The three list

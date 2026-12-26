@@ -107,6 +107,34 @@ END {
     global("position",0,12,"f32","array",4,3)
     global("forward",12,12,"f32","array",4,3)
     global("up",24,12,"f32","array",4,3)
+    proof="crates/engine/scene-extract/src/layout/objects.rs:17-25, " list "473-510, " part "356-358, " bridge "native_scene_lists/records.rs:27"
+    o="RenderRecord";owner(o,"",32,"embedded","",proof)
+    field("flags",0,4,"u32")
+    field("render_model",4,4,"u32",("RenderModelDefinition" in oldkey ? "RenderModelDefinition" : ""))
+    field("node_offset",8,4,"i32")
+    field("packed_section",12,4,"u32")
+    field("subpart_mask",20,4,"u32")
+    field("alpha",26,1,"u8")
+    o="RenderRecords";owner(o,"",32*850,"global","",proof)
+    base=hex("004ba138");global("records",0,32*850,"RenderRecord","array",32,850)
+    proof=light "visible.rs:32, " list "100, 0001bf50"
+    o="RenderScaleConstants";owner(o,"",8,"global","",proof)
+    base=hex("0045dc0c")
+    global("size_factor",0,4,"f32","scalar")
+    global("alpha_scale",4,4,"f32","scalar")
+    proof=list "99,538-567"
+    o="RenderScreenScale";owner(o,"",4,"global","",proof)
+    base=hex("004670e4");global("screen_scale",0,4,"f32","scalar")
+    proof=list "101-122,338-360"
+    o="RenderLodBias";owner(o,"",32,"global","",proof)
+    base=hex("00485b28");global("scales",0,32,"f32","array",4,8)
+    o="RenderLodMode";owner(o,"",1,"global","",proof)
+    base=hex("004ba019");global("double_lod",0,1,"u8","scalar")
+    proof=list "93,510-533"
+    if("StructureBsp" in oldkey){
+        o="RenderStructure";owner(o,"",4,"global","",proof)
+        base=hex("004e0348");global("active_bsp",0,4,"StructureBsp","pointer")
+    }
     proof=particle
     o="ParticleDefinitionInterface";owner(o,"c_particle_definition_interface",12,"embedded","",proof,"sim-effects","simulation")
     field("tag",4,4,"u32")
@@ -122,7 +150,7 @@ END {
     proof="crates/hooking/guest-layout/src/global.rs:117, 00137bd0 signed low 16-bit index"
     o="RenderTagTable";owner(o,"",4,"global","",proof,"sim-tags","simulation")
     base=hex("004e3b44");global("entries",0,4,"TagEntry","pointer")
-    for(t in pointers)if(!(t in definition))fail("unknown pointee " t)
+    for(t in pointers)if(!(t in definition) && !(t in oldkey))fail("unknown pointee " t)
     for(i=1;i<=n;i++){
         t=types[i]
         if(!(t in definition)){print rows[i] > owners;continue}
