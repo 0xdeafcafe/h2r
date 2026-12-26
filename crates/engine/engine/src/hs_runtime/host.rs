@@ -13,6 +13,7 @@ mod campaign;
 pub mod eye;
 mod function_variables;
 mod generated;
+mod hand_calls;
 mod hud_timer;
 mod leaves;
 pub use leaves::try_set_object_function;
@@ -25,6 +26,7 @@ pub(super) use unit_lists::record_prediction;
 use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};
 use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
 use guest_layout::datum::DatumArray;
+use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_script::natives::{
     Fault, HostResult, NONE, ai::{AiHost, Counts}, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
@@ -566,6 +568,10 @@ impl VolumeHost for GuestHost<'_> {
 }
 
 impl UnitHost for GuestHost<'_> {
+    fn unit_riders(&mut self, unit: u32) -> HostResult<u32> {
+        self.at(|m| hand_calls::unit_scripting_unit_riders(m, DatumHandle(unit)))
+            .map(DatumHandle::raw)
+    }
     fn unit_seat(&mut self, unit: u32) -> HostResult<u16> {
         self.at(|m| m.u16(unchecked_body(m, unit)?.wrapping_add(BODY_UNIT_SEAT)))
     }
@@ -761,6 +767,9 @@ impl SoundHost for GuestHost<'_> {
 }
 
 impl WorldHost for GuestHost<'_> {
+    fn set_cinematic_shadow(&mut self, enabled: bool, object: u32, marker: u32, scale: f32) -> HostResult<()> {
+        self.at(|m| hand_calls::render_light_set_cinematic_shadow(m, enabled, DatumHandle(object), marker, scale))
+    }
     fn set_letterbox_shown(&mut self, shown: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, CINEMATIC, 4)?, shown))
     }

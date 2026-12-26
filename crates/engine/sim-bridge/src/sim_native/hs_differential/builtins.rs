@@ -863,7 +863,8 @@ fn compare_evaluators(run: Run) {
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
                 || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)
-                || HAND_CALL_ONLY.contains(&evaluate) || STORE_UNCASED.contains(&evaluate)
+                || HAND_CALL_ONLY.contains(&evaluate) || NATIVE_HAND_CALLS.contains(&evaluate)
+                || STORE_UNCASED.contains(&evaluate)
                 || sim_script::natives::guest_calls::SPECS.iter().any(|s| s.evaluate == evaluate)
                 || sim_script::natives::cs_commands::SPECS.iter().any(|s| s.evaluate == evaluate),
             "{name} has no case"
@@ -898,12 +899,17 @@ const CALL_ONLY: [u32; 25] = [
 /// then makes one guest call this harness's world cannot answer;
 /// `sim_script::natives::tests::hand_calls` checks each branch and call
 /// against the disassembly.
-const HAND_CALL_ONLY: [u32; 29] = [
-    0x002a_2530, 0x002a_3b70, 0x002a_4230, 0x002a_4570, 0x002a_8e30, 0x002a_ae20,
-    0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_2f80, 0x002a_3320, 0x002a_3390, 0x002a_3450, 0x002a_3740,
+const HAND_CALL_ONLY: [u32; 27] = [
+    0x002a_2530, 0x002a_3b70, 0x002a_4570, 0x002a_8e30, 0x002a_ae20,
+    0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_3320, 0x002a_3390, 0x002a_3450, 0x002a_3740,
     0x002a_3f60, 0x002a_5080, 0x002a_54a0, 0x002a_5cf0, 0x002a_5f10, 0x002a_5f60, 0x002a_63e0, 0x002a_6440,
     0x002a_64a0, 0x002a_6530, 0x002a_65a0, 0x002a_a520, 0x002a_b8c0, 0x002a_c2f0,
 ];
+
+/// The rider list and cinematic shadow use typed host functions. Their
+/// original-image differentials live in
+/// `crates/engine/engine/src/hs_runtime/host/hand_calls/tests.rs`.
+const NATIVE_HAND_CALLS: [u32; 2] = [0x002a_4230, 0x002a_2f80];
 
 /// The stores and the one query `sim_script::natives::{camera, world}` gained
 /// for the Halo 1 campaign (the near clip, the help flash, the spawn

@@ -40,6 +40,7 @@ pub(super) struct Mock {
     health: BTreeMap<u32, object::Vitality>,
     shield_max: f32,
     seat: u16,
+    rider_list: Option<u32>,
     action: [u32; 4],
     clock: i32,
     tick_seconds: f32,
@@ -305,6 +306,10 @@ fn slot(word: unit::ActionWord) -> usize {
 }
 
 impl unit::UnitHost for Mock {
+    fn unit_riders(&mut self, unit: u32) -> HostResult<u32> {
+        self.note(format!("unit riders {unit:#x}"));
+        Ok(self.rider_list.unwrap_or(NONE))
+    }
     fn unit_seat(&mut self, _: u32) -> HostResult<u16> {
         Ok(self.seat)
     }
@@ -493,6 +498,10 @@ impl cs::CommandScriptHost for Mock {
 }
 
 impl world::WorldHost for Mock {
+    fn set_cinematic_shadow(&mut self, enabled: bool, object: u32, marker: u32, scale: f32) -> HostResult<()> {
+        self.note(format!("cinematic shadow {enabled} {object:#x} {marker:#x} {:#x}", scale.to_bits()));
+        Ok(())
+    }
     fn set_crossfade(&mut self, seconds: u32) -> HostResult<()> {
         self.note(format!("crossfade {seconds:#x}"));
         Ok(())

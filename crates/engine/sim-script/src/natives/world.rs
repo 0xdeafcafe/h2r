@@ -30,6 +30,8 @@ const FLAVOURS: i32 = 15;
 
 /// Blocks the builtins write.
 pub trait WorldHost {
+    /// Insert or update the object's cinematic shadow, or remove it when disabled.
+    fn set_cinematic_shadow(&mut self, enabled: bool, object: u32, marker: u32, scale: f32) -> HostResult<()>;
     /// The cinematic block's shown byte (`[[0x00510c50] + 4]`).
     fn set_letterbox_shown(&mut self, shown: u8) -> HostResult<()>;
     /// `fade_out`: the fade colour (the player-control block `0x004e8c20`
