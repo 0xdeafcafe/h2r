@@ -92,7 +92,7 @@ The browser build has an `app` and a `ui` of the same names, so the viewport, th
 | `app::Action` | every command | the level's: picking, moving, adding, undo |
 | `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `controls::{overlay, popup_anchor}`, `frame::rect` and `interact::keys`, and a `Studio` of the viewport, the picture and the shell |
 | the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells |
-| the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `web/shell.rs`: the menu bar, then a level's screens (`web/level.rs`) or the docked tag panels |
+| the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `crates/apps/studio/src/web/shell.rs`: the menu bar, then a level's screens (`crates/apps/studio/src/web/level.rs`) or the docked tag panels |
 
 A screen builds in the browser when it names only what these two files have. The compiler lists the rest. It uses `cx.studio.viewport`, not a `ViewportView` of its own, so the camera and the tool in hand outlive a change of page.
 
@@ -108,7 +108,7 @@ What each waits for:
 
 | Part | Waits for |
 |---|---|
-| the shell's rows | the title, the menus, the toolbar, the document tabs and the drawers (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `web/shell.rs`'s |
+| the shell's rows | the title, the menus, the toolbar, the document tabs and the drawers (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s |
 | keys | the browser's `Studio::keys` runs the level's rows of `shortcuts::TABLE`; the nudge keys, copy and paste and the rest are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | World | the screen itself (`ui/screens/world`, which has the `Hand` trait and no tool yet); each pane needs its document (the outliner and the inspector read `TagDoc`, the library reads packages) |

@@ -8,6 +8,7 @@ use crate::along::{Along, along};
 use crate::close::{Closed, close};
 use crate::collide::{Collided, collide};
 use crate::foot::{Foot, foot};
+use crate::joint::{Joint, joints};
 use crate::level::Level;
 use crate::matter::Words;
 use crate::recipe::{Kind, Recipe, Volume, fine};
@@ -24,6 +25,8 @@ pub struct Settled {
     pub edges: Vec<OpenEdge>,
     pub foot: Foot,
     pub closed: Closed,
+    /// The holes another piece can join at, which are not in `closed.left`.
+    pub joints: Vec<Joint>,
     pub collided: Collided,
     pub along: Along,
 }
@@ -35,16 +38,19 @@ pub fn settle(
     words: &Words,
     library: &Library,
 ) -> (Taken, Settled) {
+    let words = &words.of(recipe.kind);
     let taken = take(level, recipe, words);
     let edges = rim(level, &taken, words);
     let foot = foot(level, recipe, &taken, &edges, words);
-    let closed = close(level, &taken, &edges, &foot, library);
+    let mut closed = close(level, &taken, &edges, &foot, library);
+    let joints = joints(level, recipe, &edges, &mut closed);
     let collided = collide(level, recipe, &taken, &closed, words);
     let along = along(level, recipe, &taken, words);
     let settled = Settled {
         edges,
         foot,
         closed,
+        joints,
         collided,
         along,
     };
@@ -54,6 +60,7 @@ pub fn settle(
 /// A proposed recipe with its cut on the level's own edges and its ground
 /// line where ground met it.
 pub fn moved(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
+    let words = &words.of(recipe.kind);
     let mut out = if take(level, recipe, words).cuts.is_empty() {
         recipe.clone()
     } else {

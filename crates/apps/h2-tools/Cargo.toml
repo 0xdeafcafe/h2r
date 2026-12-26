@@ -70,11 +70,15 @@ superbounce = { path = "../../live/superbounce" }
 pathfind = { path = "../../formats/pathfind" }
 # `h2 building` and its picture sheets (docs/apps/studio/building-tool.md).
 building-kit = { path = "../../tools/building-kit" }
+# `h2 building make`.
+building-chunks = { path = "../../tools/building-chunks" }
 # The levels those, `h2 structures` and `h2 palettes` read off the disc.
 level-read = { path = "../../tools/level-read" }
 # `h2 structures` (docs/apps/studio/structure-pack.md).
 structure-pack = { path = "../../tools/structure-pack" }
-# Its pictures: each material's own colour, from its texture.
+# Its pictures: each material's own colour, from its texture, and the
+# pictures its pack keeps (`structure_import::level::shader_picture`).
+structure-import = { path = "../../tools/structure-import" }
 assets.workspace = true
 # `h2 palettes` (docs/apps/studio/level-palettes.md), with the Forge items
 # browser's names.
@@ -100,6 +104,10 @@ agent-proto = { path = "../../extensions/agent-proto" }
 studio-proto = { path = "../studio-proto" }
 # `h2 rules editors install` downloads the extensions' release.
 ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[dev-dependencies]
+# The pack is written to a temporary directory.
+tempfile.workspace = true
 
 [lints]
 workspace = true

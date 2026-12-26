@@ -2,7 +2,7 @@
 
 Status: Planned. A character's bones: posing them, changing them and matching
 another skeleton to them. Drawn with a marine.
-Code: `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_ik.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
+Code: `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
 Switch: none.
 
 ```text

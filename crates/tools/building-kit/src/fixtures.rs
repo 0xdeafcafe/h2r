@@ -3,9 +3,14 @@
 use std::sync::LazyLock;
 
 use crate::Settings;
-use crate::geom::{Vec3, cross, normalize, sub};
+use crate::crowd::walls_of;
+use crate::geom::{Transform, Vec3, cross, normalize, sub};
+use crate::make::Stand;
+use crate::modules::ModuleId;
+use crate::need::{Need, Stood};
 use crate::pieces::Library;
-use crate::plan::Plan;
+use crate::plan::{Placed, Plan};
+use crate::role::Role;
 use crate::structure::{Corner, Face, Material, Opening, Part, Structure};
 use crate::style::Style;
 
@@ -263,4 +268,44 @@ pub fn drawn(draw: impl FnOnce(&mut Sketch)) -> Library {
     let mut sketch = Sketch::new();
     draw(&mut sketch);
     sketch.library()
+}
+
+/// The sides and the top of a box, seen from outside.
+pub fn box_faces(low: Vec3, high: Vec3) -> Vec<Stood> {
+    let ring = [
+        [low[0], low[1]],
+        [high[0], low[1]],
+        [high[0], high[1]],
+        [low[0], high[1]],
+    ];
+    let up = |[x, y]: [f32; 2], z: f32| [x, y, z];
+    let mut quads = vec![ring.map(|p| up(p, high[2]))];
+    for i in 0..4 {
+        let (a, b) = (ring[i], ring[(i + 1) % 4]);
+        quads.push([up(a, low[2]), up(b, low[2]), up(b, high[2]), up(a, high[2])]);
+    }
+    quads
+        .into_iter()
+        .flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]])
+        .collect()
+}
+
+/// A box standing in a building, put there for `closes`.
+pub fn box_stand(needs: &[Need], low: Vec3, high: Vec3, closes: &str) -> Stand {
+    let mut stand = Stand {
+        module: 0,
+        faces: box_faces(low, high),
+        bounds: [low, high],
+        role: Role::Wall,
+        placed: Placed {
+            module: ModuleId("invented.m0".into()),
+            at: Transform::default(),
+            closes: closes.into(),
+            locked: false,
+            lit: false,
+        },
+        on: Vec::new(),
+    };
+    stand.on = walls_of(needs, &stand);
+    stand
 }

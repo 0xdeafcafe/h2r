@@ -218,7 +218,9 @@ impl Play {
         if let Some(restart) = &mut self.restart {
             restart.boot_s.get_or_insert(waited.as_secs_f64());
         }
-        if !self.moment_settled(now) || self.world_cut.waiting() {
+        // What the game offers is known once its method list is in, and its
+        // picture is opened then (`Play::received_methods`).
+        if self.methods.is_none() || !self.moment_settled(now) || self.world_cut.waiting() {
             return;
         }
         let offers = self.has_method(agent_proto::picture::OPEN) || app.pairing.picture.is_some();

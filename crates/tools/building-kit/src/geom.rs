@@ -1,5 +1,7 @@
 //! Placing a piece: quarter turns and a mirror, and the vector helpers.
 
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 pub use mesh_edit::math::{Vec2, Vec3, add, cross, dot, length, normalize, scale, sub};
@@ -92,6 +94,30 @@ pub(crate) fn grow(bounds: &mut [Vec3; 2], p: Vec3) {
 /// A box's size; zero when it holds nothing.
 pub(crate) fn extent(bounds: &[Vec3; 2]) -> Vec3 {
     std::array::from_fn(|a| (bounds[1][a] - bounds[0][a]).max(0.0))
+}
+
+/// The part of a triangle between a box's sides along `axes`; empty when
+/// none of it is.
+pub(crate) fn clipped(face: &[Vec3; 3], room: &[Vec3; 2], axes: Range<usize>) -> Vec<Vec3> {
+    let mut points: Vec<Vec3> = face.to_vec();
+    for k in axes {
+        for (limit, sign) in [(room[0][k], 1.0), (room[1][k], -1.0)] {
+            let inside = |p: Vec3| sign * (p[k] - limit);
+            let mut kept = Vec::with_capacity(points.len() + 1);
+            for (i, &a) in points.iter().enumerate() {
+                let b = points[(i + 1) % points.len()];
+                let (da, db) = (inside(a), inside(b));
+                if da >= 0.0 {
+                    kept.push(a);
+                }
+                if (da >= 0.0) != (db >= 0.0) {
+                    kept.push(add(a, scale(sub(b, a), da / (da - db))));
+                }
+            }
+            points = kept;
+        }
+    }
+    points
 }
 
 /// How far `p` is from the segment `a` to `b`.

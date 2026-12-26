@@ -566,7 +566,6 @@ An unavailable action says why on hover (`fields::reference::buttons`).
 #### The form
 
 The Tags tool draws a tag on one scroll (`fields.rs`, `PanelRoot::Tags`).
-The [summary](tag-fields.md#tag-data-summary) leads the root form.
 Each struct has its own section, with the tag's own fields first by default.
 When the tag has its own fields, inherited sections start folded until a
 click or a jump to a field opens them.

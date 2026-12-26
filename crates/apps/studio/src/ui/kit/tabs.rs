@@ -87,7 +87,7 @@ impl DocTab<'_> {
         if self.pinned == Some(false) && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
             hit = Some(TabHit::Pin);
         }
-        if on.hovered && ui.is_mouse_clicked(MouseButton::Right) || on.key(ui, Key::Menu) || (ui.io().key_shift() && on.key(ui, Key::F10)) {
+        if on.asks_menu(ui) {
             hit = Some(TabHit::Menu);
         }
         // The pin and the cross show on the tab in front and under the pointer.

@@ -88,6 +88,24 @@ pub fn open(file: &[u8]) -> Result<&[u8], Unmarked> {
     file.strip_prefix(&MARK).ok_or(Unmarked)
 }
 
+/// A PNG with the mark in a chunk of its own, which every reader skips: a
+/// picture made from the disc still opens as one. `None` when `png` is not a
+/// PNG.
+pub fn seal_png(png: &[u8]) -> Option<Vec<u8>> {
+    // The signature, then the header chunk: length, name, 13 bytes, CRC.
+    const AFTER_HEADER: usize = 8 + 4 + 4 + 13 + 4;
+    let whole = png.starts_with(b"\x89PNG\r\n\x1a\n") && png.get(12..16) == Some(b"IHDR");
+    if !whole || png.len() < AFTER_HEADER {
+        return None;
+    }
+    // Lower case first: a reader may skip it. The second: it is ours.
+    let chunk = [&b"hdMk"[..], &MARK].concat();
+    let (header, rest) = png.split_at(AFTER_HEADER);
+    let length = (MARK.len() as u32).to_be_bytes();
+    let crc = crate::patch::crc32(&chunk).to_be_bytes();
+    Some([header, &length, &chunk, &crc, rest].concat())
+}
+
 /// Finds the mark in bytes that come a part at a time, and in what a PPF or
 /// an IPS patch writes: a patch cuts long changes into records, so the mark
 /// may lie across two.
@@ -350,6 +368,23 @@ pub fn check_package<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_marked_picture_is_still_a_picture() {
+        let mut plain = Vec::new();
+        let mut encoder = png::Encoder::new(&mut plain, 2, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[1, 2, 3, 4, 5, 6]).unwrap();
+        writer.finish().unwrap();
+        let marked = seal_png(&plain).unwrap();
+        assert!(!holds(&plain) && holds(&marked));
+        let mut read = png::Decoder::new(io::Cursor::new(&marked)).read_info().unwrap();
+        let mut pixels = [0; 6];
+        read.next_frame(&mut pixels).unwrap();
+        assert_eq!(pixels, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(seal_png(b"walls"), None);
+    }
 
     #[test]
     fn a_file_is_read_back_only_with_its_mark() {

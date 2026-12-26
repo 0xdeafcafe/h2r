@@ -26,6 +26,7 @@ use super::touch::{busy, end_at, fill, line, scroll, text};
 use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
 use crate::theme::{self, Fonts, Pose};
+use crate::ui::controls::popup_anchor;
 
 mod boards;
 
@@ -105,6 +106,7 @@ struct Sample {
     seats: Picked,
     sounds: Picked,
     turret: usize,
+    seat: usize,
     wheels: bool,
     lit: usize,
     tab: usize,
@@ -134,6 +136,7 @@ impl Default for Sample {
             seats: Picked::one(0),
             sounds: Picked::one(0),
             turret: 0,
+            seat: 0,
             wheels: true,
             lit: 0,
             tab: 1,
@@ -425,6 +428,23 @@ fn fields(ui: &Ui, s: &mut Sample) {
     if !s.said.is_empty() {
         ui.same_line();
         field::note(ui, &s.said);
+    }
+    heading(ui, "Path");
+    const SEATS: [&str; 3] = ["0 warthog_d", "1 warthog_p", "2 warthog_g"];
+    let path = [("Vehicle", t::TEXT), ("warthog", t::TEXT), ("Seats", form::top_rail(1)), (SEATS[s.seat], form::top_rail(2))];
+    let hit = form::crumb_row(ui, "kit-path", &path, Some("the ones beside it"), size::FORM_W);
+    if let Some(hit) = hit {
+        s.said = format!("{} was {}", path[hit.step].0, if hit.menu { "asked for its menu" } else { "pressed" });
+        if hit.menu && hit.step == 3 {
+            popup_anchor::open_popup_from(ui, "##kit-path-list", hit.at);
+        }
+    }
+    if let Some(_list) = menu::popup(ui, "##kit-path-list") {
+        for (n, words) in SEATS.iter().enumerate() {
+            if MenuRow::new(&n.to_string(), words).does("Goes to this seat").radio(n == s.seat).show(ui) {
+                s.seat = n;
+            }
+        }
     }
 }
 
@@ -851,7 +871,7 @@ mod tests {
     use super::*;
     use crate::app::App;
     use crate::headless::{Headless, ONE_CONTEXT};
-    use crate::script::Step;
+    use crate::script::{Button, Step};
     use crate::ui::kit::touch::roll;
 
     /// Every part of the page draws, each names itself, and Tab reaches
@@ -880,5 +900,22 @@ mod tests {
             let left: Vec<&String> = left.iter().map(|(_, name)| name).collect();
             assert!(left.is_empty(), "{part}: Tab never reaches {left:?}");
         }
+    }
+
+    /// A right click on a step of a path lists what is beside it, and a
+    /// pick there goes to it.
+    #[test]
+    fn a_step_of_a_path_lists_what_is_beside_it() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1500.0, 1400.0], 1.0).unwrap();
+        let mut app = App::new();
+        app.open_page("kit").unwrap();
+        show_part(PARTS.iter().position(|p| *p == "Fields").expect("the fields"));
+        h.step(&mut app, &Step::Wait(3)).unwrap();
+        h.step(&mut app, &Step::Click("0 warthog_d###kit-path-crumb-3".into(), Button::Right)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-2".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        h.scene.find("2 warthog_g###kit-path-crumb-3").expect("the seat picked in the list");
     }
 }
