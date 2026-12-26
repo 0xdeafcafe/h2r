@@ -238,6 +238,28 @@ impl Placed {
         mesh
     }
 
+    /// What a selected area shows over its boundary as in the game, in
+    /// white: the plate on its post, the authored team's pips and a hill's
+    /// corners, upright where the boundary stands. No floor and no wall,
+    /// which the boundary draws.
+    pub(crate) fn sign_mesh(&self, eye: Option<Vec3>) -> Mesh {
+        let place = self.boundary_place();
+        let kind = &self.marker.kind;
+        let number = self.number.and_then(|n| u32::try_from(n).ok());
+        let mut mesh = self.marker.pips(SELECTED).placed(&place);
+        if let Some(at) = kind.plate_at() {
+            let mut post = Mesh::default();
+            let top = [at[0], at[1], at[2] - game_markers::form::PLATE];
+            game_markers::shapes::line(&mut post, [at[0], at[1], game_markers::LIFT], top, SELECTED);
+            mesh.extend(post.placed(&place));
+        }
+        if let Some(plate) = plate_toward(kind, SELECTED, number, &place, eye, Plate::Full) {
+            mesh.extend(plate);
+        }
+        self.push_corners(&mut mesh, SELECTED);
+        mesh
+    }
+
     /// The box round the placed mesh.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
         self.mesh(&Palette::default(), false).bounds()
@@ -301,28 +323,42 @@ fn turned(
 ) -> Mesh {
     let mut mesh = kind.mesh_in(form, colour).placed(place);
     if kind.parts(form).has(Part::Plate)
-        && let (Some(at), Some(plate)) = (kind.plate_at(), kind.plate(number, colour))
+        && let Some(plate) = plate_toward(kind, colour, number, place, eye.into(), policy)
     {
-        let at = place.point(at);
-        let mut face = Place { at, ..*place };
-        let mut size = 1.0;
-        if let Some(eye) = eye.into() {
-            let to = sub(eye, at);
-            if to[0] != 0.0 || to[1] != 0.0 {
-                face = Place::facing(at, to[1].atan2(to[0]));
-            }
-            let d = to.iter().map(|c| c * c).sum::<f32>().sqrt();
-            if d > PLATE_HIDE && policy == Plate::Distance {
-                return mesh;
-            }
-            size = icon_scale(d);
-            if policy != Plate::Full {
-                size = size.min(PLATE_MAX_SCALE);
-            }
-        }
-        mesh.extend(plate.scaled(size).placed(&face));
+        mesh.extend(plate);
     }
     mesh
+}
+
+/// A kind's plate over `place`, turned to `eye` and sized by `policy`;
+/// `None` for a kind with no plate, or one too far for the policy.
+fn plate_toward(
+    kind: &Kind,
+    colour: [f32; 3],
+    number: Option<u32>,
+    place: &Place,
+    eye: Option<Vec3>,
+    policy: Plate,
+) -> Option<Mesh> {
+    let at = place.point(kind.plate_at()?);
+    let plate = kind.plate(number, colour)?;
+    let mut face = Place { at, ..*place };
+    let mut size = 1.0;
+    if let Some(eye) = eye {
+        let to = sub(eye, at);
+        if to[0] != 0.0 || to[1] != 0.0 {
+            face = Place::facing(at, to[1].atan2(to[0]));
+        }
+        let d = to.iter().map(|c| c * c).sum::<f32>().sqrt();
+        if d > PLATE_HIDE && policy == Plate::Distance {
+            return None;
+        }
+        size = icon_scale(d);
+        if policy != Plate::Full {
+            size = size.min(PLATE_MAX_SCALE);
+        }
+    }
+    Some(plate.scaled(size).placed(&face))
 }
 
 /// The marker of a netgame flag's type: the types the game reads

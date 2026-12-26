@@ -61,7 +61,7 @@ fn three_corners_of_a_hill_make_one_outline() {
     assert!(rest.wires.iter().all(|w| w.width() == REST_WIDTH && w.color[3] <= REST_LINE));
     assert!(rest.fills.is_empty() && rest.glyphs.is_empty());
     let hover = Some(Target::Placement(BlockKind::NetgameFlags, 2));
-    let hovered = pack_selection(&index, &Palette::default(), None, &[], None, hover);
+    let hovered = pack_selection_dressed(&index, &Palette::default(), SIMPLE, &[], None, hover);
     let (fringes, outline): (Vec<Wire>, Vec<Wire>) = hovered.wires.iter().partition(|w| is_fringe(w));
     assert!(outline.len() > rest.wires.len(), "hover restores the wall and marker");
     assert!(!hovered.fills.is_empty());
@@ -454,6 +454,52 @@ fn a_hill_as_in_the_game_is_its_strip_its_glow_and_its_edge() {
     assert!(rest.wires.iter().all(|w| w.color[3] == look::BOUNDARY_EDGE[0] && w.width() == REST_WIDTH));
     assert!(rest.fills.iter().all(|v| v.color == palette.neutral && v.alpha <= look::BOUNDARY_GLOW[0][1]));
     assert!(rest.glyphs.is_empty());
+}
+
+/// Pointed at, an area keeps its material in its own colour inside a thin
+/// outline, with no face over the strip and no sign; selected, the outline
+/// is white and the plate, post and corners come with the heights the area
+/// reaches.
+#[test]
+fn a_focused_area_keeps_its_material_under_a_thin_outline() {
+    let index = hill_index();
+    let palette = Palette::default();
+    let lit = |b: &Batches| b.wires.iter().filter(|w| !is_fringe(w)).copied().collect::<Vec<_>>();
+    let hover = pack(&index, &palette, None, |_| State::Hover);
+    assert_eq!(hover.hill.len(), 3 * 6);
+    assert_eq!(hover.fills.len(), 3 * 4 * 3, "the ground glow alone");
+    assert!(hover.fills.iter().all(|v| v.color == palette.neutral && v.position[2] < 1.0 + 0.1));
+    assert!(hover.glyphs.is_empty(), "no plate or corner while only pointed at");
+    let outline = lit(&hover);
+    assert_eq!(outline.len(), 6, "the foot and the strip's top");
+    assert!(outline.iter().all(|w| w.width() == MARKED_WIDTH && w.color[..3] == lift(palette.neutral, HOVER_LIFT)));
+    assert_eq!(hover.wires.len() - outline.len(), 3, "a fringe under the foot alone");
+    assert!(hover.wires[..3].iter().all(is_fringe));
+
+    let selected = pack(&index, &palette, None, |_| State::Selected);
+    assert_eq!(selected.hill, hover.hill, "the material does not turn white");
+    assert!(selected.fills.len() >= hover.fills.len() && selected.fills[..hover.fills.len()] == hover.fills[..]);
+    let white = lit(&selected);
+    assert!(white.iter().all(|w| w.color[..3] == marker_view::SELECTED));
+    assert_eq!(white.iter().filter(|w| w.width() == MARKED_WIDTH).count(), 6);
+    assert_eq!(white.iter().filter(|w| w.width() == REST_WIDTH).count(), 6, "the hill's lowest and highest");
+    assert!(white.iter().any(|w| w.width() == HOVER_WIDTH && w.a[2] != w.b[2]), "the plate's post");
+}
+
+/// A teleporter keeps its arrow in every state, and a simple view its old
+/// edit form.
+#[test]
+fn a_focused_teleporter_keeps_its_arrow() {
+    let m = [marker(BlockKind::NetgameFlags, 0, [0.0; 3])];
+    let index = index(flags(&m, &[(7, 0)]), &[], &Layers::default());
+    let palette = Palette::default();
+    for s in [State::Rest, State::Hover] {
+        let b = pack(&index, &palette, None, |_| s);
+        assert_eq!(b.glyphs.len(), 3, "{s:?}");
+        assert!(!b.hill.is_empty(), "{s:?}");
+    }
+    let simple = pack_dressed(&index, &palette, SIMPLE, None, |_| State::Hover);
+    assert!(simple.hill.is_empty() && simple.wires.iter().any(is_fringe));
 }
 
 /// A view that cannot draw the strips (a map with no hill shader) stands an

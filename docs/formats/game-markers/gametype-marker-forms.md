@@ -179,7 +179,7 @@ default style draws the boundary of "Boundaries as in the game".
 |---|---|---|---|---|
 | Rest | `AREA_REST_EDGE` 0.3, a hairline | none | nothing | Studio's resting overview (`Kind::rest_mesh`) |
 | Filtered | `AREA_FIRM_EDGE` 0.85 | `AREA_BAND_FILTERED` 0.25, 0.2 | nothing | Studio, a row the outliner's filter names |
-| Edit | 1 | `AREA_BAND_EDIT` 0.4, 0.28 | the wall, stake, post and plate | the edit form: Forge's monitor, Studio's hover and selection |
+| Edit | 1 | `AREA_BAND_EDIT` 0.4, 0.28 | the wall, stake, post and plate | the edit form: Forge's monitor, Studio's hover and selection in the simple style |
 | Active | 1 | `AREA_BAND_ACTIVE` 0.6, 0.45 | the wall (with the hill look, the retail strip in its place) | `area_look::live`: a zone a script shows in a running game (`markers_world::draw_walls_with`), and Studio's area live in a paired game, which no paired game reports yet |
 
 A layer turned off draws none of them. A ball draws its floor at its
@@ -402,6 +402,12 @@ one to two pixels at the far tier. The upright glow stands in for the strip
 in a view with none: a map with no hill shader, or the picture of a paired
 game. It is never the plain outline of the simple style. A ball stands on
 its equator's circle.
+
+Hover and selection lay a thin outline round the material and no face over
+it (`Boundary::outline`, `Boundary::reach`;
+[view-gameplay-objects.md](../../apps/studio/view-gameplay-objects.md),
+"Area states"). The plate, the post, the pips and the handles are a selected
+area's alone.
 
 **The goal's size.** `0x00243c00` starts a goal ring at half a unit and
 grows it to the farthest flag, across the floor, of the goal's type (1

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::BlockKind;
 use crate::geometry::{Bounds, Marker, Vec3, add, scale, sub};
 use crate::layers::{LayerId, Layers};
-use crate::marker_view::game_markers::{AreaState, Boundary, Line, Palette, Place, Style, ZoneState, look};
+use crate::marker_view::game_markers::{AreaState, Boundary, Line, Mesh, Palette, Place, Style, ZoneState, look};
 use crate::marker_view::{self, Placed, Vertex};
 use crate::volumes::VolumeKind;
 
@@ -197,13 +197,56 @@ impl GameLook {
     /// throws on the ground and its edge, `width` pixels wide.
     fn push(&self, out: &mut Batches, colour: [f32; 3], state: AreaState, strips: bool, width: f32) {
         self.push_wall(out, colour, state, strips);
+        self.push_glow(out, colour, state);
+        out.wires.extend(self.wires(&self.boundary.edge(colour, state), width));
+    }
+
+    fn push_glow(&self, out: &mut Batches, colour: [f32; 3], state: AreaState) {
         let glow = self.boundary.glow(colour, state).placed(&self.place);
         out.fills.extend(marker_view::face_vertices(&glow));
-        let edge = self.boundary.edge(colour, state).placed(&self.place);
-        out.wires.extend(edge.lines.iter().map(|l| {
+    }
+
+    /// The lines of a mesh in the boundary's space.
+    fn wires(&self, mesh: &Mesh, width: f32) -> Vec<Wire> {
+        let wire = |l: &Line| {
             let [r, g, b, alpha] = l.colour;
-            Wire::new(l.a, l.b, [r, g, b], alpha, width)
-        }));
+            Wire::new(self.place.point(l.a), self.place.point(l.b), [r, g, b], alpha, width)
+        };
+        mesh.lines.iter().map(wire).collect()
+    }
+
+    /// The pointed-at or selected look: the material brighter, still in the
+    /// area's own colour, inside a thin outline whose foot alone has a
+    /// fringe. Selected, the outline is white and the sign stands over it
+    /// (its plate, post, pips and corners) with hairlines at the heights the
+    /// area reaches past the strip. Nothing is laid over the material.
+    fn push_focused(
+        &self,
+        out: &mut Batches,
+        placed: &Placed,
+        palette: &Palette,
+        strips: bool,
+        eye: Option<Vec3>,
+        s: State,
+    ) {
+        let colour = placed.rest_colour(palette);
+        self.push_wall(out, colour, area_state(s), strips);
+        self.push_glow(out, colour, area_state(s));
+        let selected = s == State::Selected;
+        let (line, alpha) = if selected {
+            (marker_view::SELECTED, GLYPH_SELECTED)
+        } else {
+            (lift(colour, HOVER_LIFT), GLYPH_HOVER)
+        };
+        out.glyphs.extend(self.rest.glyphs.iter().map(|v| Vertex { color: line, alpha, ..*v }));
+        let outline = self.wires(&self.boundary.outline(line), MARKED_WIDTH);
+        let foot = self.boundary.area.outline().len();
+        out.wires.extend(outline.iter().take(foot).map(fringe));
+        out.wires.extend(outline);
+        if selected {
+            out.wires.extend(self.wires(&self.boundary.reach(line), REST_WIDTH));
+            push_focus(out, &placed.sign_mesh(eye), s, |_| ());
+        }
     }
 }
 
@@ -581,11 +624,9 @@ fn push_annotation(
     }
     match &a.shape {
         Shape::Marker { placed, model_bounds } => {
-            // Focused, an area keeps its material under the edit form.
             if let Some(look) = a.dressed(dress) {
-                look.push_wall(out, a.rest_colour(palette), area_state(s), dress.strips);
-            }
-            if !push_zone(out, placed, palette, s) {
+                look.push_focused(out, placed, palette, dress.strips, eye, s);
+            } else if !push_zone(out, placed, palette, s) {
                 push_marker(out, placed, palette, eye, s);
             }
             if let Some((marker, local)) = model_bounds {
@@ -731,10 +772,17 @@ fn push_marker(out: &mut Batches, p: &Placed, palette: &Palette, eye: Option<Vec
         }));
         return;
     }
+    let mesh = p.focused_mesh(palette, s == State::Selected, eye);
+    push_focus(out, &mesh, s, |faces| marker_view::soften(p, faces));
+}
+
+/// A hovered or selected mesh: its opaque faces as glyphs lit by how far
+/// they turn up, the others, after `soften`, as fills, and its lines at
+/// [`HOVER_WIDTH`] over their fringes.
+fn push_focus(out: &mut Batches, mesh: &Mesh, s: State, soften: impl Fn(&mut [Vertex])) {
     let selected = s == State::Selected;
-    let mesh = p.focused_mesh(palette, selected, eye);
-    let (mut faces, lines) = marker_view::vertices(&mesh);
-    marker_view::soften(p, &mut faces);
+    let (mut faces, lines) = marker_view::vertices(mesh);
+    soften(&mut faces);
     for tri in faces.chunks_exact(3) {
         let opaque = tri.iter().all(|v| v.alpha >= GLYPH_ALPHA);
         for v in tri {

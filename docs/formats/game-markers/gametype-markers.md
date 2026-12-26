@@ -24,7 +24,7 @@ plus **C**: the retail games as publicly documented.
 |---|---|---|---|
 | Player spawn | a player starting location: position, facing, team ([forge.md](../../extensions/forge/forge.md) 1.2) | its marker, with the monitor on | its `Spawn` marker in the team's colour |
 | Flag stand and return, bomb spawn and goal, ball spawn, territory | a netgame flag by type and team; its built-in label (`forge_doc::builtin_label`) | its marker | the marker of its flag type (`marker_view::flag_kind`) |
-| Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' mean with `Area::of_hill` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` on Halo 2's ring through them (`Area::of_hill`), with a point at each corner when hovered or selected; fewer are a `Hill` with the default area each |
+| Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' mean with `Area::of_hill` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` on Halo 2's ring through them (`Area::of_hill`), with a point at each corner when selected; fewer are a `Hill` with the default area each |
 | Teleporter | netgame flags of the two teleporter types and a channel | its marker; the Links tool lists them | the sender's or receiver's marker (a line between linked ends is not drawn) |
 | Item spawner | a netgame equipment row | its marker, the outline of its class (the item tag's group) | one ring or rectangular vehicle pad at rest, including under a resolved model |
 | Race checkpoint | a netgame flag of type 6, its team field the checkpoint's number | nothing | a `Checkpoint` of radius 1.5 |
@@ -95,8 +95,8 @@ its plate facing the marker's front
   one marker: a hill's only flag is a `Hill` with its area, and three or
   more corners together are one `Hill` with the area `Area::of_hill`
   gives, drawn at the centre it gives. Hovering or selecting any corner
-  lights the whole hill and draws a small point at each corner
-  (`marker_view::CORNER_MARK`); at rest the hill is its outline alone.
+  lights the whole hill, and selecting it draws a small point at each
+  corner (`marker_view::CORNER_MARK`).
 - **Floor.** Capture and plant zones show their full scoring boundary in edit.
   An area's floor is an outline and a glow band inside it, one look a state
   ([gametype-marker-forms.md](gametype-marker-forms.md), "Area states"). A

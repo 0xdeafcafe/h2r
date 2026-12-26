@@ -251,6 +251,32 @@ impl Boundary {
         mesh
     }
 
+    /// The thin outline of a pointed-at or selected boundary: its foot on
+    /// the ground, full, then the strip's top at [`look::BOUNDARY_TOP`] and
+    /// the inner edge at [`look::BOUNDARY_INNER`]. For an outline of k points
+    /// the first k lines are the foot's. It has no face, so the material
+    /// stays clear.
+    pub fn outline(&self, colour: [f32; 3]) -> Mesh {
+        let mut mesh = self.edge(colour, AreaState::Edit);
+        area_look::edge(&mut mesh, &self.area.outline(), self.height, colour, look::BOUNDARY_TOP);
+        mesh
+    }
+
+    /// The heights the area reaches, where the strip does not show them: a
+    /// closed hairline at its highest over the strip's top and one at its
+    /// lowest under the floor.
+    pub fn reach(&self, colour: [f32; 3]) -> Mesh {
+        let mut mesh = Mesh::default();
+        let outline = self.area.outline();
+        if self.area.above > self.height + LIFT {
+            area_look::edge(&mut mesh, &outline, self.area.above, colour, look::BOUNDARY_REACH);
+        }
+        if self.area.below > LIFT {
+            area_look::edge(&mut mesh, &outline, -self.area.below, colour, look::BOUNDARY_REACH);
+        }
+        mesh
+    }
+
     /// The upright glow drawn in the strip's place when no shader is loaded:
     /// the strip's height, brightest at the ground. For an outline of k
     /// points, 2k faces.

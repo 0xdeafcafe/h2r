@@ -316,6 +316,10 @@ pub const BOUNDARY_EDGE: [f32; 4] = [0.6, 0.85, 1.0, 1.0];
 pub const BOUNDARY_INNER: f32 = 0.45;
 /// The ground glow's width inside the outline and its alpha there.
 pub const BOUNDARY_GLOW: [[f32; 2]; 4] = [[0.45, 0.22], [0.5, 0.28], [0.5, 0.3], [0.6, 0.45]];
+/// The alpha of the strip's top in a focused boundary's outline, whose foot
+/// is full, and of the hairlines at the heights a selected area reaches.
+pub const BOUNDARY_TOP: f32 = 0.4;
+pub const BOUNDARY_REACH: f32 = 0.3;
 /// How far the glow reaches outside the outline, over its width inside.
 pub const BOUNDARY_SPILL: f32 = 0.5;
 /// The upright glow's alpha at the ground, drawn where no strip is.

@@ -124,6 +124,34 @@ fn the_wall_covers_what_the_strip_covers() {
     }
 }
 
+/// The focused outline is lines alone: the foot full, the strip's top and a
+/// spawn zone's inner edge faint.
+#[test]
+fn a_focused_outline_is_a_firm_foot_and_a_faint_top() {
+    let b = Kind::Hill(Area::boxed([3.0, 2.0])).boundary().unwrap();
+    let mesh = b.outline(C);
+    assert!(mesh.tris.is_empty(), "nothing over the material");
+    assert_eq!(mesh.lines.len(), 8);
+    assert!(mesh.lines[..4].iter().all(|l| l.colour[3] == 1.0 && l.a[2] == LIFT));
+    assert!(mesh.lines[4..].iter().all(|l| l.colour[3] == look::BOUNDARY_TOP && l.a[2] == b.height));
+    let zone = Kind::SpawnZone(SpawnUse::Respawn, Area::radius(6.0), 2.0).boundary().unwrap();
+    assert_eq!(zone.outline(C).lines.len(), 3 * crate::area::SEGMENTS);
+}
+
+/// A selected area shows the heights it reaches past its strip, and no
+/// line where the strip already shows them.
+#[test]
+fn a_reach_shows_only_what_the_strip_does_not() {
+    let area = |below, above| Area { below, above, ..Area::boxed([3.0, 2.0]) };
+    let lines = |a| Kind::Hill(a).boundary().unwrap().reach(C).lines;
+    let both = lines(area(0.5, 1.5));
+    assert_eq!(both.len(), 8);
+    assert!(both[..4].iter().all(|l| l.a[2] == 1.5) && both[4..].iter().all(|l| l.a[2] == -0.5));
+    assert!(both.iter().all(|l| l.colour[3] == look::BOUNDARY_REACH));
+    assert!(lines(area(0.0, hill_strip::HEIGHT)).is_empty());
+    assert!(lines(Area::sphere(2.0)).is_empty(), "a ball stands as its strip");
+}
+
 #[test]
 fn a_style_is_named_both_ways() {
     for s in Style::ALL {
