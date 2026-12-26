@@ -97,16 +97,16 @@ pub fn cache_path(data: &Path) -> PathBuf {
 /// written is not an error: the rasters are still returned.
 pub fn encoded_in(data: &Path) -> Result<Rasters> {
     let path = cache_path(data);
-    if let Ok(bytes) = std::fs::read(&path)
+    if let Ok(bytes) = hostfs::read(&path)
         && let Some(r) = read_cache(&bytes)
     {
         return Ok(r);
     }
     let rasters = encoded()?.clone();
     if let Some(dir) = path.parent()
-        && std::fs::create_dir_all(dir).is_ok()
+        && hostfs::create_dir_all(dir).is_ok()
     {
-        let _ = std::fs::write(&path, write_cache(&rasters));
+        let _ = hostfs::write(&path, write_cache(&rasters));
     }
     Ok(rasters)
 }

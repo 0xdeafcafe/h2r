@@ -698,8 +698,8 @@ fn the_aim_model_comparison_loads() {
     );
     // Two maps, four skills, five seeds, two legs.
     assert_eq!(b.runs.len(), 80);
-    assert_eq!(b.runs[0].id, "midship-easy-s1");
-    assert_eq!(b.runs[79].id, "lockout-legendary-s5-swapped");
+    assert_eq!(b.runs[0].id, "halo2_midship-easy-s1");
+    assert_eq!(b.runs[79].id, "halo2_lockout-legendary-s5-swapped");
     for r in &b.runs {
         let m = resolve(r.config.clone(), &no_files).unwrap();
         assert_eq!(m.bots.len(), 4);

@@ -1,0 +1,189 @@
+//! Palettes that grow, on the invented map: a weapon the map holds and no
+//! palette lists ([`crate::fixture::fixture_with_spare_weapon`]).
+use std::io::Cursor;
+
+use map::{FourCC, Map};
+
+use super::palette::PaletteSlot;
+use super::*;
+use crate::edit::{Command, History, Op};
+use crate::fixture::*;
+
+const WEAPONS: BlockKind = BlockKind::Weapons;
+
+fn spare() -> TagRef {
+    TagRef {
+        group: FourCC(*b"weap"),
+        id: id(3),
+    }
+}
+
+fn read(bytes: &[u8]) -> Scenario {
+    Scenario::read(&mut Map::from_reader(Cursor::new(bytes.to_vec())).unwrap()).unwrap()
+}
+
+/// The command that places the spare weapon at `at`.
+fn place(s: &Scenario, at: [f32; 3]) -> Command {
+    let slot = s.palette_slot(spare().id).unwrap();
+    let mut entry = s.new_entry(slot.kind, None, Some(at)).unwrap();
+    entry[..2].copy_from_slice(&slot.index.to_le_bytes());
+    let ops = slot
+        .op()
+        .into_iter()
+        .chain([Op::Add {
+            block: slot.kind,
+            entry,
+        }])
+        .collect();
+    Command {
+        label: "place".into(),
+        ops,
+        merge: None,
+    }
+}
+
+#[test]
+fn a_tag_no_palette_lists_gets_an_entry_with_its_placement_in_one_step() {
+    let mut s = read(&fixture_with_spare_weapon());
+    let mut h = History::default();
+    assert_eq!(
+        s.palette_slot(spare().id),
+        Some(PaletteSlot {
+            kind: WEAPONS,
+            index: 1,
+            add: Some(spare())
+        })
+    );
+    let command = place(&s, [1.0, 2.0, 3.0]);
+    h.apply(&mut s, command).unwrap();
+    assert!(s.is_modified());
+    assert_eq!(s.block(WEAPONS).palette.len(), 2);
+    assert_eq!(s.object_tag(WEAPONS, 2), Some(spare()));
+    // Listed from here on: the next placement adds no entry.
+    assert_eq!(
+        s.palette_slot(spare().id),
+        Some(PaletteSlot {
+            kind: WEAPONS,
+            index: 1,
+            add: None
+        })
+    );
+
+    h.undo(&mut s).unwrap();
+    assert!(!s.is_modified() && s.changes().is_empty());
+    assert_eq!(
+        (s.block(WEAPONS).len(), s.block(WEAPONS).palette.len()),
+        (2, 1)
+    );
+    h.redo(&mut s).unwrap();
+    assert_eq!(s.object_tag(WEAPONS, 2), Some(spare()));
+}
+
+#[test]
+fn a_grown_palette_saves_whole_and_reads_back() {
+    let src = fixture_with_spare_weapon();
+    let mut s = read(&src);
+    let command = place(&s, [1.0, 2.0, 3.0]);
+    History::default().apply(&mut s, command).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    crate::save::write_patched(
+        &mut Map::from_reader(Cursor::new(src.clone())).unwrap(),
+        &s,
+        &mut out,
+    )
+    .unwrap();
+    let out = out.into_inner();
+    Map::from_reader(Cursor::new(out.clone()))
+        .unwrap()
+        .validate_checksum()
+        .unwrap();
+
+    let back = read(&out);
+    assert_eq!(
+        back.block(WEAPONS).palette,
+        [
+            TagRef {
+                group: FourCC(*b"weap"),
+                id: id(2)
+            },
+            spare()
+        ]
+    );
+    assert_eq!(
+        back.object_tag(WEAPONS, 0),
+        s.object_tag(WEAPONS, 0),
+        "the source's index holds"
+    );
+    assert_eq!(back.object_tag(WEAPONS, 2), Some(spare()));
+    assert!(!back.is_modified());
+    // The source's entry is copied whole, its unnamed bytes included; the
+    // added one is zero past its reference.
+    let row = &src[sfile(WEAPON_PALETTE_AT)..][..0x28];
+    assert_eq!(back.block(WEAPONS).palette_rows[0], row);
+    assert!(
+        back.block(WEAPONS).palette_rows[1][8..]
+            .iter()
+            .all(|&b| b == 0)
+    );
+}
+
+#[test]
+fn a_palette_takes_only_its_own_kind_and_each_tag_once() {
+    let mut s = read(&fixture_with_spare_weapon());
+    // The scenario and the globals are no objects, and a tag of another
+    // map is not here to place.
+    for other in [id(0), id(1), id(9)] {
+        assert_eq!(s.palette_slot(other), None);
+    }
+    assert!(
+        s.add_palette(BlockKind::Scenery, spare()).is_err(),
+        "a weapon in the scenery palette"
+    );
+    assert!(
+        s.add_palette(BlockKind::NetgameFlags, spare()).is_err(),
+        "a block with no palette"
+    );
+    assert!(
+        s.add_palette(
+            WEAPONS,
+            TagRef {
+                group: FourCC(*b"weap"),
+                id: id(1)
+            }
+        )
+        .is_err(),
+        "not a weapon"
+    );
+    assert!(
+        s.add_palette(
+            WEAPONS,
+            TagRef {
+                group: FourCC(*b"weap"),
+                id: id(9)
+            }
+        )
+        .is_err(),
+        "not in the map"
+    );
+    assert_eq!(s.add_palette(WEAPONS, spare()).unwrap(), 1);
+    assert!(s.add_palette(WEAPONS, spare()).is_err(), "listed already");
+    s.unadd_palette(WEAPONS, spare()).unwrap();
+    let source = s.block(WEAPONS).palette[0];
+    assert!(
+        s.unadd_palette(WEAPONS, source).is_err(),
+        "the source's entries stay"
+    );
+    assert!(!s.is_modified());
+}
+
+#[test]
+fn a_failed_placement_takes_its_palette_entry_back() {
+    let mut s = read(&fixture_with_spare_weapon());
+    let mut command = place(&s, [0.0; 3]);
+    command.ops.push(Op::Remove {
+        block: WEAPONS,
+        index: 99,
+    });
+    assert!(History::default().apply(&mut s, command).is_err());
+    assert!(!s.is_modified());
+}

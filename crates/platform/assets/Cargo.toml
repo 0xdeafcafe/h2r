@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+hostfs.workspace = true
 mem-watch.workspace = true
 gfx = { path = "../gfx", default-features = false }
 tags.workspace = true

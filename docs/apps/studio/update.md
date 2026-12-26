@@ -31,6 +31,9 @@ item dispatches `Action::RestartStudio`; a click on the game item asks the
 launched game to stop and start again on the open document (the same
 requests as Stop and Play).
 
+**Rebuild game**, left of the items, builds the game's `h2` first and
+restarts it only once the build has worked: [engine-loop.md](engine-loop.md).
+
 ## Restarting Studio
 
 On normal launch, Studio restores the last closed workspace from its data

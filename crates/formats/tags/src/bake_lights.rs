@@ -220,16 +220,16 @@ const HEADER_NAME: std::ops::Range<usize> = 0x198..0x1b8;
 pub fn native_map_checksum(data_root: &std::path::Path, map: &str, served: u32) -> u32 {
     let dir = data_root.join("tags").join("maps");
     let word = |h: &[u8]| h.get(HEADER_CHECKSUM..HEADER_CHECKSUM + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
-    if let Some(sum) = std::fs::read(dir.join(format!("{}.header", map.to_ascii_lowercase()))).ok().and_then(|h| word(&h)) {
+    if let Some(sum) = hostfs::read(dir.join(format!("{}.header", map.to_ascii_lowercase()))).ok().and_then(|h| word(&h)) {
         return sum;
     }
     let mut found: Option<u32> = None;
-    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+    for entry in hostfs::read_dir(&dir).into_iter().flatten().flatten() {
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "header") {
             continue;
         }
-        let Ok(h) = std::fs::read(&path) else { continue };
+        let Ok(h) = hostfs::read(&path) else { continue };
         let Some(name) = h.get(HEADER_NAME) else { continue };
         let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
         if !name[..end].eq_ignore_ascii_case(map.as_bytes()) {

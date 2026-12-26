@@ -41,6 +41,7 @@
 //! and [`crate::stage::version()`]: the [`Report::key`] hashes them, and the same
 //! inputs give the same bytes.
 
+use hostfs::PathExt;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -1206,7 +1207,7 @@ struct Tail {
 /// The layer over `src`, the closure, the tag set, the stage's tags and
 /// the map: what [`build_over`] and [`rebuild_over`] share.
 fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) -> Result<Built> {
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     let mut closure_rows: Vec<Timing> = Vec::new();
     let Tail {
         layout,
@@ -1400,7 +1401,7 @@ pub fn git_checkout(path: &Path) -> Option<PathBuf> {
         std::env::current_dir().ok()?.join(path)
     };
     abs.ancestors()
-        .find(|a| a.join(".git").exists())
+        .find(|a| a.join(".git").fs_exists())
         .map(Path::to_path_buf)
 }
 

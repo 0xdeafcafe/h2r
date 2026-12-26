@@ -286,6 +286,40 @@ fn literals_take_their_form_and_names_resolve_through_the_caller() {
 }
 
 #[test]
+fn an_objects_name_is_looked_up_as_it_is_and_carries_the_name_type() {
+    let (s, catalog) = setup();
+    let resolve: Resolve<'_> = &|_, name, token| match (name, token) {
+        ("object_name", b"crate_1") => Some(0xffff_0007),
+        // Another object has the name since the map's scripts were compiled.
+        ("object_name", b"door_a") => Some(0xffff_0002),
+        _ => None,
+    };
+    let options = Options {
+        resolve: Some(resolve),
+        ..Options::default()
+    };
+    let moved = |token: &str| {
+        let src = format!("(script startup lits (invented_move {token} 1.0))");
+        let out = compile(&s, &catalog, &src, &options).unwrap().scenario;
+        let spelled = token.trim_matches('"').as_bytes();
+        out.nodes()
+            .iter()
+            .rev()
+            .find(|n| n.live() && n.atom() && n.value_type() == 50 && out.string_bytes(n.string_offset()).unwrap() == spelled)
+            .map(|n| (n.opcode(), n.data()))
+            .unwrap()
+    };
+    // A literal of an object's name converts to the object when it runs.
+    assert_eq!(moved("crate_1"), (56, 0xffff_0007));
+    // A name the resolver does not have is what the map's scripts say.
+    assert_eq!(moved("\"door b\""), (56, 0x1235));
+    let src = "(script startup lits (invented_move door_a 1.0))";
+    let out = compile(&s, &catalog, src, &options).unwrap().scenario;
+    assert!(out.nodes().iter().any(|n| n.live() && n.opcode() == 56 && n.data() == 0xffff_0002));
+    assert!(compile(&s, &catalog, "(script startup lits (invented_move crate_2 1.0))", &options).is_err());
+}
+
+#[test]
 fn unnamed_builtins_are_called_by_index() {
     let mut t = Tables::new();
     let f = t.call(6, "invented_flag", 5, &[]);

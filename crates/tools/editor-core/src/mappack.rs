@@ -8,7 +8,7 @@
 //! disc, or just its `dlc` directory). Read-only; nothing is copied.
 //! Whether a path is one is decided by its contents, never its name.
 
-use std::fs::File;
+use hostfs::{File, PathExt};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
@@ -44,7 +44,7 @@ impl MapPack {
     /// Opens `path` (an XISO or a folder) as a map pack. Fails, naming why,
     /// for anything whose contents are not the map pack's.
     pub fn open(path: &Path) -> Result<Self> {
-        let maps = if path.is_dir() {
+        let maps = if path.fs_is_dir() {
             folder_maps(path)
         } else {
             iso_maps(path)?
@@ -72,7 +72,7 @@ impl MapPack {
 
     /// Whether the pack is a folder rather than a disc image.
     pub fn is_folder(&self) -> bool {
-        self.path.is_dir()
+        self.path.fs_is_dir()
     }
 
     /// Map names (without `.map`), sorted case-insensitively.
@@ -114,7 +114,7 @@ impl MapPack {
                 Some(r) => r,
                 None => (
                     0,
-                    std::fs::metadata(&path)
+                    hostfs::metadata(&path)
                         .with_context(|| format!("{}", path.display()))?
                         .len(),
                 ),
@@ -136,7 +136,7 @@ impl MapPack {
         Ok(match region {
             Some((base, len)) => Map::from_region(reader, base, len)?,
             None => {
-                let len = std::fs::metadata(&path)?.len();
+                let len = hostfs::metadata(&path)?.len();
                 Map::from_region(reader, 0, len)?
             }
         })
@@ -174,13 +174,13 @@ fn folder_maps(root: &Path) -> Vec<PackedMap> {
 }
 
 fn packages_in(base: &Path) -> Vec<PackedMap> {
-    let Ok(rd) = std::fs::read_dir(base) else {
+    let Ok(rd) = hostfs::read_dir(base) else {
         return Vec::new();
     };
     let mut dirs: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir())
+        .filter(|p| p.fs_is_dir())
         .filter(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
@@ -190,12 +190,12 @@ fn packages_in(base: &Path) -> Vec<PackedMap> {
     dirs.sort();
     let mut out = Vec::new();
     for dir in dirs {
-        let files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        let files: Vec<PathBuf> = hostfs::read_dir(&dir)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_file())
+            .filter(|p| p.fs_is_file())
             .collect();
         let named = |p: &PathBuf| p.file_name().and_then(|n| n.to_str()).map(str::to_owned);
         if !files.iter().filter_map(named).any(|n| {
@@ -221,7 +221,7 @@ fn packages_in(base: &Path) -> Vec<PackedMap> {
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
-    matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+    matches!((a.fs_canonicalize(), b.fs_canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
 /// The map pack beside `disc`: `mappack.iso` (any case), else the first
@@ -234,20 +234,20 @@ pub fn beside(disc: &Path) -> Option<PathBuf> {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
     };
-    let dirs: Vec<&Path> = if disc.is_dir() {
+    let dirs: Vec<&Path> = if disc.fs_is_dir() {
         vec![disc, parent]
     } else {
         vec![parent]
     };
     for dir in dirs {
-        let Ok(rd) = std::fs::read_dir(dir) else {
+        let Ok(rd) = hostfs::read_dir(dir) else {
             continue;
         };
         let mut isos: Vec<PathBuf> = rd
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("iso")))
-            .filter(|p| p.is_file() && !same_file(p, disc))
+            .filter(|p| p.fs_is_file() && !same_file(p, disc))
             .collect();
         isos.sort();
         let named = |p: &PathBuf| {
@@ -318,7 +318,7 @@ fn find(
         return None;
     }
     disc.and_then(beside)
-        .or_else(|| repo.filter(|p| p.is_file()))
+        .or_else(|| repo.filter(|p| p.fs_is_file()))
 }
 
 #[cfg(test)]

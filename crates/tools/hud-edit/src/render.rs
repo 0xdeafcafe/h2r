@@ -61,7 +61,7 @@ impl Canvas {
         true
     }
     pub fn write_png(&self, path: &Path) -> anyhow::Result<()> {
-        let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        let file = std::io::BufWriter::new(hostfs::File::create(path)?);
         let mut enc = png::Encoder::new(file, self.width, self.height);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
@@ -296,7 +296,7 @@ impl Fonts {
     /// folder beside the map.
     pub fn find(map_path: &Path, in_image: bool) -> Option<Fonts> {
         if in_image {
-            let mut x = xiso::Xiso::open(BufReader::new(std::fs::File::open(map_path).ok()?)).ok()?;
+            let mut x = xiso::Xiso::open(BufReader::new(hostfs::File::open(map_path).ok()?)).ok()?;
             let entries = x.entries().ok()?;
             let mut read = |p: &str| {
                 let e = entries.iter().find(|e| e.path.eq_ignore_ascii_case(p))?.clone();
@@ -312,11 +312,11 @@ impl Fonts {
             return Some(Fonts { table, files });
         }
         let dir = map_path.parent()?.join("fonts");
-        let table = Self::table(&std::fs::read(dir.join("font_table.txt")).ok()?);
+        let table = Self::table(&hostfs::read(dir.join("font_table.txt")).ok()?);
         let files = table
             .iter()
             .filter_map(|n| {
-                let b = std::fs::read(dir.join(n)).ok()?;
+                let b = hostfs::read(dir.join(n)).ok()?;
                 Some((n.clone(), Self::as_served(n, b)))
             })
             .collect();

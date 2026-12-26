@@ -1932,14 +1932,17 @@ fn fresh_scenery_is_an_editor_object_not_a_biped() {
 #[test]
 fn new_entries_and_add_limits() {
     let mut s = read(fixture());
-    // Zeroed, with the palette's first item and no name.
+    // The palette's first item, no name, and an object's header: an ID of
+    // its own, type 2 from the editor, and no folder. The rest is zero.
     let e = s
         .new_entry(BlockKind::Weapons, None, Some([1.0, 2.0, 3.0]))
         .unwrap();
     assert_eq!(e.len(), 0x54);
     assert_eq!(&e[..4], &[0, 0, 0xff, 0xff]);
     assert_eq!(f32::from_le_bytes(e[0xc..0x10].try_into().unwrap()), 2.0);
-    assert!(e[0x14..].iter().all(|&b| b == 0));
+    assert_ne!(e[0x28..0x2c], [0; 4]);
+    assert_eq!(e[0x2e..0x34], [2, 1, 0, 0, 0xff, 0xff]);
+    assert!(e[0x14..0x28].iter().chain(&e[0x2c..0x2e]).chain(&e[0x34..]).all(|&b| b == 0));
     // No palette: -1.
     let e = s.new_entry(BlockKind::Vehicles, None, None).unwrap();
     assert_eq!(&e[..2], &[0xff, 0xff]);

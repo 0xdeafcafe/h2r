@@ -12,7 +12,8 @@
 //!   Our runtime leaves that key all zero ([`RUNTIME_KEY`]); **unverified**
 //!   against a save the game wrote.
 
-use std::fs;
+use hostfs as fs;
+use hostfs::PathExt;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -447,7 +448,7 @@ impl SaveStore {
             .ok_or(SaveError::GameType(ty))?;
         let save_name = save_name(label, &v.name());
         let dir = self.root.join(directory_name(&save_name));
-        if dir.join(SAVE_META).exists() {
+        if dir.join(SAVE_META).fs_exists() {
             return Err(SaveError::Exists(save_name));
         }
         fs::create_dir_all(&dir)?;

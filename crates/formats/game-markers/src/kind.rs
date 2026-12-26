@@ -123,6 +123,12 @@ pub enum Kind {
     /// `siege_line`, where a side spawns in a phase: a banner across the
     /// way they face.
     Line,
+    /// A race checkpoint (flag type 6): the ball a racer touches
+    /// ([`crate::area::RACE_CHECKPOINT_RADIUS`]) and its number in the lap.
+    Checkpoint(Area),
+    /// A spawn zone of the scenario: its outer radius as the area, and the
+    /// inner radius its weight is whole within. Drawn by editors only.
+    SpawnZone(SpawnUse, Area, f32),
 }
 
 /// A weapon's outline from its side, as (x, z): a long gun.
@@ -336,6 +342,9 @@ impl Kind {
             Kind::Site(Area::default()),
             Kind::Goal(Area::plate()),
             Kind::Line,
+            Kind::Checkpoint(Area::default()),
+            Kind::SpawnZone(SpawnUse::Respawn, Area::default(), 0.5),
+            Kind::SpawnZone(SpawnUse::Start, Area::default(), 0.5),
         ]);
         out
     }
@@ -366,6 +375,9 @@ impl Kind {
             Kind::Site(_) => "siege_site",
             Kind::Goal(_) => "siege_goal",
             Kind::Line => "siege_line",
+            Kind::Checkpoint(_) => "race_checkpoint",
+            Kind::SpawnZone(SpawnUse::Respawn, ..) => "respawn_zone",
+            Kind::SpawnZone(SpawnUse::Start, ..) => "initial_spawn_zone",
         }
     }
 
@@ -404,18 +416,24 @@ impl Kind {
             | Kind::Hill(area)
             | Kind::Territory(area)
             | Kind::Site(area)
-            | Kind::Goal(area) => Some(area),
+            | Kind::Goal(area)
+            | Kind::Checkpoint(area)
+            | Kind::SpawnZone(_, area, _) => Some(area),
             _ => None,
         }
     }
 
     /// Whether the kind's area belongs to its flag's team: a flag return
-    /// and a bomb goal are a team's base. A hill, a territory and a siege
-    /// zone belong to whoever holds them in a match, so an editor draws
+    /// and a bomb goal are a team's base, and a spawn zone is its team's. A
+    /// hill, a territory, a checkpoint and a siege zone belong to whoever
+    /// holds or takes them in a match, so an editor draws
     /// them without the flag's team colour
     /// (docs/apps/studio/view-gameplay-objects.md, "Area states").
     pub fn area_owned(&self) -> bool {
-        matches!(self, Kind::FlagReturn(_) | Kind::BombGoal(_))
+        matches!(
+            self,
+            Kind::FlagReturn(_) | Kind::BombGoal(_) | Kind::SpawnZone(..)
+        )
     }
 
     /// The kind's area to change, where it has one.
@@ -426,7 +444,9 @@ impl Kind {
             | Kind::Hill(area)
             | Kind::Territory(area)
             | Kind::Site(area)
-            | Kind::Goal(area) => Some(area),
+            | Kind::Goal(area)
+            | Kind::Checkpoint(area)
+            | Kind::SpawnZone(_, area, _) => Some(area),
             _ => None,
         }
     }
@@ -466,6 +486,8 @@ impl Kind {
             | Kind::BallSpawn
             | Kind::Hill(_)
             | Kind::Territory(_)
+            | Kind::Checkpoint(_)
+            | Kind::SpawnZone(..)
             | Kind::Base => Tint::Team,
             Kind::TeleporterSender => Tint::Fixed(palette::SENDER),
             Kind::TeleporterReceiver => Tint::Fixed(palette::RECEIVER),
@@ -486,9 +508,9 @@ impl Kind {
     /// The icon on the kind's plate; a volume has none, and no plate.
     pub fn icon(&self) -> Option<Icon> {
         Some(match self {
-            Kind::Spawn(SpawnUse::Respawn) => Icon::Respawn,
-            Kind::Spawn(SpawnUse::Start) => Icon::Start,
-            Kind::FlagStand | Kind::Territory(_) => Icon::Pennant,
+            Kind::Spawn(SpawnUse::Respawn) | Kind::SpawnZone(SpawnUse::Respawn, ..) => Icon::Respawn,
+            Kind::Spawn(SpawnUse::Start) | Kind::SpawnZone(SpawnUse::Start, ..) => Icon::Start,
+            Kind::FlagStand | Kind::Territory(_) | Kind::Checkpoint(_) => Icon::Pennant,
             Kind::FlagReturn(_) => Icon::FlagReturn,
             Kind::BombSpawn => Icon::Bomb,
             Kind::BombGoal(_) => Icon::Target,
@@ -529,7 +551,10 @@ impl Kind {
 
     /// Whether the kind's plate carries its flag's number.
     pub fn numbered(&self) -> bool {
-        matches!(self, Kind::Hill(_) | Kind::Territory(_) | Kind::Site(_))
+        matches!(
+            self,
+            Kind::Hill(_) | Kind::Territory(_) | Kind::Site(_) | Kind::Checkpoint(_)
+        )
     }
 
     /// The boundary of `area` alone, in the centre marker's own space, in
@@ -601,7 +626,8 @@ impl Kind {
                 shapes::ring(&mut mesh, [0.0, 0.0, LIFT], r, RING / 2, Plane::Floor, colour);
             }
             Self::FlagReturn(area) | Self::BombGoal(area) | Self::Hill(area)
-            | Self::Territory(area) | Self::Site(area) | Self::Goal(area) => {
+            | Self::Territory(area) | Self::Site(area) | Self::Goal(area)
+            | Self::Checkpoint(area) | Self::SpawnZone(_, area, _) => {
                 mesh.extend(area_look::floor(area, AreaState::Rest, colour));
             }
             Self::Volume(_, solid) => {
@@ -642,7 +668,8 @@ impl Kind {
     }
 
     /// The kind's plate and icon in the plate's own space
-    /// ([`icon::plate`]), with `number` on a hill, a territory or a site.
+    /// ([`icon::plate`]), with `number` on a hill, a territory,
+    /// a site or a checkpoint.
     /// A drawer places it at [`Kind::plate_at`], turned about the upright
     /// to face the eye and scaled by [`crate::form::icon_scale`].
     pub fn plate(&self, number: Option<u32>, c: [f32; 3]) -> Option<Mesh> {
@@ -746,13 +773,20 @@ impl Kind {
                     shapes::ball(m, [0.0, 0.0, 0.3], 0.12, 12, c);
                 });
             }
-            Kind::Hill(area) => {
+            Kind::Hill(area) | Kind::Checkpoint(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
                 // Halo 3 Forge's ground marker inside the plasma boundary.
                 b.put(Part::Body, false, shapes::stake);
             }
             Kind::Territory(area) | Kind::Site(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
+                b.put(Part::Body, false, shapes::stake);
+            }
+            Kind::SpawnZone(_, area, inner) => {
+                b.put(Part::Boundary, false, |m, c| {
+                    shapes::wall(m, area, c);
+                    shapes::ring(m, floor, *inner, RING, Plane::Floor, c);
+                });
                 b.put(Part::Body, false, shapes::stake);
             }
             Kind::TeleporterSender => {
@@ -912,13 +946,13 @@ impl Kind {
             && let Some(area) = self.area()
         {
             // The edit form's floor (`area_look`, "Edit"), on the playable
-            // floor at the anchor. A hill, a territory or a site traces its
-            // outline there, since its wall's foot often lies under the
-            // floor; a plate's rim already stands on it. Both take the band.
+            // floor at the anchor. A zone traces its outline there, since its
+            // wall's foot often lies under the floor; a plate's rim already
+            // stands on it. Both take the band.
             let look = AreaState::Edit.look();
             let z = area_look::floor_z(area);
             let outline = area.outline();
-            if matches!(self, Self::Hill(_) | Self::Territory(_) | Self::Site(_))
+            if !matches!(self, Self::FlagReturn(_) | Self::BombGoal(_) | Self::Goal(_))
                 && !matches!(area.shape, crate::Shape::Sphere(_))
             {
                 area_look::edge(&mut b.mesh, &outline, z, c, look.edge);

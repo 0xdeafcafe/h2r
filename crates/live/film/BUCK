@@ -44,11 +44,13 @@ workspace_library(
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:url",
-        "//build/third-party/rust:zstd",
         "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//crates/runtime/timeline:timeline",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )
 
 workspace_test(
@@ -67,9 +69,11 @@ workspace_test(
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:url",
-        "//build/third-party/rust:zstd",
         "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//crates/runtime/timeline:timeline",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )

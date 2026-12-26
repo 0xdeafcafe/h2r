@@ -1,0 +1,72 @@
+//! Every change to a ground, as a value: what an undo step is named after,
+//! what an agent sends and what a recipe stores.
+
+use serde::{Deserialize, Serialize};
+
+use crate::area::Area;
+use crate::brush::{Ramp, Stroke};
+use crate::cut::{Extrude, Slice};
+use crate::edit::Change;
+use crate::join::{self, Join};
+use crate::sheet::{Draft, Ground, units};
+use crate::stamp::{Mirror, Stamp};
+use crate::{Result, within};
+
+/// One change to a ground.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Op {
+    /// A brush along a path.
+    Stroke(Stroke),
+    /// A ramp or a road along a path with heights.
+    Ramp(Ramp),
+    /// Copies one area of ground onto another.
+    Stamp(Stamp),
+    /// Copies one half of the map onto the other.
+    Mirror(Mirror),
+    /// Cuts along a line and moves one side up or down.
+    Slice(Slice),
+    /// Pulls an outlined area up or pushes it down.
+    Extrude(Extrude),
+    /// Locks an area, so no other op moves it, or with `on` false frees it.
+    Lock { area: Area, on: bool },
+    /// Sets the height everything under is water, or takes the water away.
+    /// The ground stays as it is.
+    Water {
+        #[serde(default)]
+        level: Option<f32>,
+    },
+    /// Joins the ground to a mesh piece's open rim.
+    Join(Join),
+    /// Takes a join off again.
+    Unjoin { id: String },
+}
+
+impl Op {
+    fn draft(&self, ground: &Ground) -> Result<Draft> {
+        match self {
+            Op::Stroke(s) => s.draft(ground, 0),
+            Op::Ramp(r) => r.draft(ground),
+            Op::Stamp(s) => s.draft(ground),
+            Op::Mirror(m) => m.draft(ground),
+            Op::Slice(s) => s.draft(ground),
+            Op::Extrude(e) => e.draft(ground),
+            Op::Lock { area, on } => area.lock(ground, *on),
+            Op::Water { level } => {
+                let level = level.map(|z| within("water level", z, -4_096.0, 4_096.0)).transpose()?;
+                Ok(Draft { water: Some(level.map(units)), ..Draft::default() })
+            }
+            Op::Join(j) => j.draft(ground),
+            Op::Unjoin { id } => join::unjoin(ground, id),
+        }
+    }
+}
+
+impl Ground {
+    /// Does an op. The same op on the same ground always gives the same
+    /// ground; when it is refused, nothing has changed.
+    pub fn apply(&mut self, op: &Op) -> Result<Change> {
+        let draft = op.draft(self)?;
+        self.commit(draft)
+    }
+}

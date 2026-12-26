@@ -8,8 +8,8 @@
 //! tags also come from the tree's converted stores
 //! ([`crate::app::cross_game`]), which the Halo 2 manifests do not list.
 //! Each hit says whether the open level holds it, the palette entry that
-//! places it (which `place.scatter {item: {tag}}` uses) and whether it can
-//! be used, with the reason.
+//! places it, whether `place.scatter {item: {tag}}` can place it and
+//! whether it can be used, with the reason.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,9 +60,9 @@ const STOP: &[&str] = &[
 
 const SEARCH: MethodDef = def(
     m::TAG_SEARCH,
-    "Find tags by plain words across every game ick holds: the open level's tags, every mounted map's and the tags tree with its imported Halo 1 (halo1\\) and Halo 3 (halo3\\) tags and every converted level's, best first. `query` is words: game words (`halo 3`, `h3`, `halo 1`, `ce`, `halo 2`) pick the game, type words (biped, weapon, vehicle, scenery, equipment, machine, sound, bitmap, shader, model, effect) the group, and the rest must each match the tag's name or path (a plural matches its singular; numbers and words like place, some, around are ignored). `game` and `type` (a group such as bipd, or a type word) say the same as params. `placeable` keeps only tags the open level places now. Each hit: `tag` (tag:<group>:<path>, what place.scatter's item.tag, drop.apply and doc.open take), `game`, `maps` holding it (`here`: the open level does), and `palette` ({block, index}: the palette entry that places it here; null: this level cannot place it yet), `availability` (in_scenario, available: a Halo 2 map holds it and tag.take's preflight counts what it brings, check_required: a converted level holds it, blocked) with its `reason`, and `provenance` ({game, map, source, variant, converter}) of the converted levels holding it. A converted tag cannot be written into a Halo 2 package yet. Reads only",
+    "Find tags by plain words across every game ick holds: the open level's tags, every mounted map's and the tags tree with its imported Halo 1 (halo1\\) and Halo 3 (halo3\\) tags and every converted level's, best first. `query` is words: game words (`halo 3`, `h3`, `halo 1`, `ce`, `halo 2`) pick the game, type words (biped, weapon, vehicle, scenery, equipment, machine, sound, bitmap, shader, model, effect) the group, and the rest must each match the tag's name or path (a plural matches its singular; numbers and words like place, some, around are ignored). `game` and `type` (a group such as bipd, or a type word) say the same as params. `placeable` keeps only tags the open level can place. Each hit: `tag` (tag:<group>:<path>, what place.scatter's item.tag, drop.apply and doc.open take), `game`, `maps` holding it (`here`: the open level does), `palette` ({block, index}: the palette entry that places it here; null: no palette lists it) and `placeable` (the open level can place it: a palette lists it, or takes it as a new entry in the same undo step), `availability` (in_scenario, available: a Halo 2 map holds it and tag.take's preflight counts what it brings, check_required: a converted level holds it, blocked) with its `reason`, and `provenance` ({game, map, source, variant, converter}) of the converted levels holding it. A converted tag cannot be written into a Halo 2 package yet. Reads only",
     r#"{"query":"string","game?":"halo1|halo2|halo3","type?":"string","placeable?":"boolean","limit?":"integer (default 10, at most 50)"}"#,
-    r#"{"query":"string","game":"string|null","types":"[string]","terms":"[string]","total":"integer","hits":"[{tag,group,path,name,game,maps:[string],map_count,here,palette:{block,index}|null,availability,reason,provenance:[{game,map,source,variant,converter}],score}]","problems":"[string]"}"#,
+    r#"{"query":"string","game":"string|null","types":"[string]","terms":"[string]","total":"integer","hits":"[{tag,group,path,name,game,maps:[string],map_count,here,palette:{block,index}|null,placeable,availability,reason,provenance:[{game,map,source,variant,converter}],score}]","problems":"[string]"}"#,
     r#"{"query":"blaster"}"#,
 );
 
@@ -319,8 +319,8 @@ fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
         .into_iter()
         .filter_map(|((group, path), f)| {
             let mut s = score(w, &group, &path)?;
-            let palette = ids.get(&(group.clone(), path.clone())).and_then(|id| app.palette_slot(*id));
-            if palette.is_some() {
+            let slot = ids.get(&(group.clone(), path.clone())).and_then(|id| app.palette_slot(*id));
+            if slot.is_some() {
                 s += 100;
             } else if placeable {
                 return None;
@@ -333,7 +333,7 @@ fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
                 game: game_of(&path),
                 maps: f.maps,
                 here: f.here,
-                palette,
+                slot,
                 provenance,
                 availability,
                 reason,
@@ -377,10 +377,11 @@ fn hit_json(c: &Candidate) -> Value {
         "maps": c.maps.iter().take(5).collect::<Vec<_>>(),
         "map_count": c.maps.len(),
         "here": c.here,
-        "palette": c.palette.map(|(kind, index)| json!({
-            "block": super::params::block_name(kind),
-            "index": index,
+        "palette": c.slot.filter(|slot| slot.add.is_none()).map(|slot| json!({
+            "block": super::params::block_name(slot.kind),
+            "index": slot.index,
         })),
+        "placeable": c.slot.is_some(),
         "availability": c.availability.id(),
         "reason": c.reason,
         "provenance": c.provenance.iter().take(5).map(|p| p.json()).collect::<Vec<_>>(),
