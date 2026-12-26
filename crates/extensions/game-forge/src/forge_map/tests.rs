@@ -257,6 +257,7 @@ fn a_palette_entry_must_be_a_visible_object_of_its_own_group() {
     let refusal = |block, group, def: &[u8]| placeable(block, group, def).unwrap_err();
     assert!(refusal(BlockKind::SoundScenery, FourCC(*b"ssce"), &def).contains("sound scenery"));
     for (block, group, name) in [
+        (BlockKind::DeviceGroups, b"mach", "a device group"),
         (BlockKind::Controls, b"ctrl", "a control"),
         (BlockKind::LightFixtures, b"ligh", "a light"),
         (BlockKind::Decals, b"deca", "a decal"),

@@ -104,7 +104,8 @@ Endpoint::Added (OpId)
 - The field list a print covers is the layout's typed fields
   (`scenario_layout::BlockDef::fields`), and of a machine and a sound
   scenery the placement head alone (`forge_doc::entry::printed_fields`):
-  the base hash proves the device and reach fields after it. A layout that
+  the base hash proves the device and reach fields after it. A netgame
+  flag's `flags` are left out in the same way (`PRINTED_FLAG`). A layout that
   types another field inside a print takes the next builder number, which a
   machine with another number already refuses by name.
 - **The check.** An adapter computes the print of the entry at
@@ -272,6 +273,7 @@ between it and a row.
 | Starting point | weight | none in the entry (**C**); the engine's weight is its position's, with a random term, so a property is a bias added to it | **E** for the routine (notes/2026-11-26-forge-loose-ends.md) | a Forge property, built (D5) |
 | Goal | role: the netgame flag's type | `type` | **V**, **C**; the roles traced are in `forge_doc::builtin_label` | nothing |
 | Goal | team | `team` | **V**, **C** | nothing |
+| Goal | flag or bomb settings | `flags`, following the type and team | **E** (scenario-editor.md section 2) | nothing |
 | Goal | order: the hill corner or territory number | the type for a hill corner, `identifier` otherwise | **V** for the identifier; **Code** for the corner (`builtin_label`) | nothing |
 | Teleporter | channel | `identifier`, through a link | **V**; built for the map's own flags and the flags a kit session adds (F6) | nothing |
 

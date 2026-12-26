@@ -1,7 +1,7 @@
 # Ready-made structures
 
-Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes and the picture sheets are built; collision, the things that come along (doors, lifts, ladders, lights), the split into pieces, the pack itself and the refusals that keep it on the player's machine are not.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
+Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes and the picture sheets are built; collision, the things that come along (doors, lifts, ladders, lights), the split into pieces, the pack itself, placing a structure in a level by its key and marking a map built with one are not. The refusals that keep the pack on the player's machine are built.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -202,6 +202,44 @@ A proposal's `ground` is the middle height of the line.
 fits them. A hole counts as closed only when nothing is open round it. Any
 other is left and listed, with what was there and why nothing fits.
 
+## Built from your disc
+
+A pack of structures is the disc's own geometry, so it stays with the player
+who built it. Each file of it begins with a mark, 48 bytes that no other file
+has (`content::disc_mark::MARK`), and the package's manifest says
+`built_from_disc = true`. The mark is in the bytes, so a copy, a new name or
+another package keeps it: a package with one marked file in it is refused as
+the pack itself is. A map built with a structure in it holds the mark too.
+
+| Way out | A marked file or map | Code |
+|---|---|---|
+| Live: publish a package or a map | Refused by the client before anything is sent, and by the server | `live_proto::packages`, `cmd-live/src/live_maps.rs` |
+| Live: any file sent to its store | Refused by the server as it arrives | `live-server/src/content.rs` |
+| A lobby: the mods a joining player downloads | Left out of the list, and the host is told | `cmd-live/src/live_mods.rs` |
+| Cloud saves | Left out, and the player is told; the server refuses it too | `cloud-saves`, `live-server/src/cloud_saves.rs` |
+| Studio: export a package | Refused | `package_doc::exportable`, `package_doc/archive.rs` |
+| Studio: Export map, `structure.export`, `tag.export` | Refused for the whole map | `studio/src/app/disc_mark.rs` |
+| Studio: Extract | Structures and models are refused; sounds, bitmaps and text are written | `App::extract_stays` |
+| Studio: live edits to a game on another machine | Refused, over the lab and over `tcp://` | `Play::map_refusal` |
+| `h2 lab put` | Refused | `h2-lab/src/client.rs` |
+| `h2 lab sync` | Refused when a file in any commit it would send is marked | `transfer::check_marks` |
+| The player's own headset or Xbox | Allowed, with the mark | `Way::OwnDevice` |
+| Save and Save as on this machine | Allowed, with the mark | `App::save_map_as` |
+
+A `tcp://` game counts as the player's own when it is on this machine (a
+headset over USB is) or at the address in `H2_XBOX`. A map that can't be read
+to look for the mark is not sent. The mark is found in the middle of a file,
+and in a PPF or IPS patch that cuts it into records.
+
+**What a player can share** is the recipe: which structure, and where it
+stands. A level stores a placed structure by its `key` and its place, never as
+a copy, so the level can be published as it is. Whoever opens it builds the
+structure from their own disc.
+
+**What the mark does not stop.** It stops accidents and normal use. It does
+not stop someone who edits the bytes on purpose, packs a file into a zip first
+or sends one by a program of their own. A `git push` is not looked at.
+
 ## Rules and limits
 
 - The crate reads no file and starts no thread, and builds for wasm32.
@@ -211,6 +249,18 @@ other is left and listed, with what was there and why nothing fits.
   part. A person cuts those by hand in the file.
 - A material whose name says nothing is taken as built. The level's `ground`
   and `built` words correct it.
+
+## Built from your disc
+
+A pack of structures holds the disc's geometry, so it stays with the player
+who owns the disc. The mark is in the file's own bytes, in the package and in
+any map built with it (`content::disc_mark`), so renaming or copying a file
+does not lose it.
+
+- Allowed: the player's own headset and Xbox, which get the mark with the file.
+- Refused: publish, upload, export, a lobby, cloud saves, the lab and any other
+  machine. The refusal names the structures.
+- A level keeps a structure by its recipe, never by its faces.
 
 ## Not verified
 

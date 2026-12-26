@@ -18,6 +18,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use live_proto::disc_mark;
 use live_proto::storage::{MAX_SEGMENTS, valid_name};
 use serde_json::Value as Json;
 
@@ -180,6 +181,7 @@ impl Local {
                     size: bytes.len() as u64,
                     modified,
                     damaged: false,
+                    from_disc: false,
                 },
             );
         }
@@ -284,6 +286,7 @@ impl Local {
             size: bytes.len() as u64,
             modified,
             damaged: key.kind == KIND_SAVE && meta_damaged(&key.name, &bytes),
+            from_disc: disc_mark::holds(&bytes),
         }))
     }
 

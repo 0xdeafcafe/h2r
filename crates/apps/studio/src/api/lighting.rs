@@ -1,9 +1,9 @@
 //! `light.list`, `light.edit` and `light.place` (docs/apps/studio/lighting-editor.md):
 //! the Lighting tool as socket calls, the same functions its rows call
 //! (`app::lighting`). A look edit is a tag edit, live in the paired game; a
-//! placement's move, bake and own shape, and an add, duplicate or delete,
-//! are level patches in the write target. Solo and mute go to the game at
-//! the next frames (`waiting` until the light's number is read).
+//! placement's move, bake and own shape, and an add, duplicate or delete, are
+//! edits of the open level, one undo step each. Solo and mute go to the game
+//! at the next frames (`waiting` until the light's number is read).
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use crate::app::lighting::{self, Bake, Edit, LightKind, Switch};
 
 const LIST: MethodDef = def(
     m::LIGHT_LIST,
-    "Every light of the open level, as the Lighting tool lists it (docs/apps/studio/lighting-editor.md): `rows` in groups `placed` (the scenario's light_fixtures, with the patches this tool wrote laid over), `tag` (the map's ligh tags), `emitter` (the paired game's structure and object glow lights, from sim.lights) and `sun` (each scenario sky's lights). Each row `{id, kind, name, source, tag, placement, colour, intensity, radius, falloff, cone, shape, gel, flicker, position, bake: baked|dynamic|both, live, in_view, bsp, placed, own_shape, read_only}`; `live` names the inspector's rows (light.inspect) of the game's lights of it. `kind` and `in_view` filter the answer, as the tool's chips do. `tool` is the tool's state: the selection, its filters, solo and mute",
+    "Every light of the open level, as the Lighting tool lists it (docs/apps/studio/lighting-editor.md): `rows` in groups `placed` (the open level's light_fixtures), `tag` (the map's ligh tags), `emitter` (the paired game's structure and object glow lights, from sim.lights) and `sun` (each scenario sky's lights). Each row `{id, kind, name, source, tag, placement, colour, intensity, radius, falloff, cone, shape, gel, flicker, position, bake: baked|dynamic|both, live, in_view, bsp, placed, own_shape, read_only}`; `live` names the inspector's rows (light.inspect) of the game's lights of it. `kind` and `in_view` filter the answer, as the tool's chips do. `tool` is the tool's state: the selection, its filters, solo and mute",
     r#"{"kind?":"placed|tag|emitter|sun","in_view?":"boolean"}"#,
     r#"{"level":"string|null","paired":"boolean","rows":"[row]","groups":"[{kind,label,count}]","tool":"{selected,hidden,in_view,moving,solo,muted,waiting,said}"}"#,
     "{}",
@@ -23,15 +23,15 @@ const LIST: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::LIGHT_EDIT,
-    "Edit one light (`id` from light.list), as the Lighting tool's selected light does: `colour` [r,g,b] 0 to 1, `intensity`, `radius` (a sphere's, else a cone's reach), `falloff`, `cone` (degrees, a cone only), `gel` (a bitm tag, null to take it off), `flicker: false` (takes the brightness and colour animation off), `bake` (dynamic|both|baked) and `position` (a placement). A light tag's look is its tag's fields (live in the game); a placement's look is its tag's, shared by every placement of that tag (`placed`), and its move, bake and own shape (with custom_geometry) are level patches; the sun takes colour and intensity on its sky tag. Also `select`, `frame` (the World's camera round to it), `switch` (`solo`: every other light of the game off; `mute`: this one off; `all_on`) and `rebake` (its BSP through the bake queue, a custom map only). REFUSED for an emitter's look, a light the level lacks, and what a kind does not take, each saying why; solo and mute need a paired game",
+    "Edit one light (`id` from light.list), as the Lighting tool's selected light does: `colour` [r,g,b] 0 to 1, `intensity`, `radius` (a sphere's, else a cone's reach), `falloff`, `cone` (degrees, a cone only), `gel` (a bitm tag, null to take it off), `flicker: false` (takes the brightness and colour animation off), `bake` (dynamic|both|baked) and `position` (a placement). A light tag's look is its tag's fields (live in the game); a placement's look is its tag's, shared by every placement of that tag (`placed`), and its move, bake and own shape (own_shape) are edits of the open level, one undo step a call; the sun takes colour and intensity on its sky tag. Also `select`, `frame` (the World's camera round to it), `switch` (`solo`: every other light of the game off; `mute`: this one off; `all_on`) and `rebake` (its BSP through the bake queue, a custom map only). REFUSED for an emitter's look, a light the level lacks, and what a kind does not take, each saying why; solo and mute need a paired game",
     r#"{"id":"string","colour?":"[r,g,b]","intensity?":"number","radius?":"number","falloff?":"number","cone?":"number","gel?":"string|null","flicker?":"false","bake?":"dynamic|both|baked","position?":"[x,y,z]","select?":"boolean","frame?":"boolean","switch?":"solo|mute|all_on","rebake?":"boolean"}"#,
-    r#"{"id":"string","wrote":"[{to:tag|patch,path,value,id?}]","light":"row|null","tool":"object","rebake?":"string"}"#,
+    r#"{"id":"string","wrote":"[{to:tag|level,path,value}]","light":"row|null","tool":"object","rebake?":"string"}"#,
     r#"{"id":"placed:0","intensity":2.5}"#,
 );
 
 const PLACE: MethodDef = def(
     m::LIGHT_PLACE,
-    "Add, duplicate, delete or move a scenario light placement, as the Lighting tool's buttons and its World gizmo do: `action` `add {tag, at?}` (a light of ligh tag `tag` at `at`, default the camera's focus: a copy of one of its placements, else a new row with its palette entry), `duplicate {id}` (a copy half a unit beside it), `delete {id}` (the rows after it move up one) or `move {id, to}`. Each is a level patch in the write target (block patches for add and delete, a set patch for the position), shown in light.list at once and in the game when the level loads again. REFUSED with no level open, for a placement the level lacks and a tag that is not a light tag of the map",
+    "Add, duplicate, delete or move a scenario light placement, as the Lighting tool's buttons and its World gizmo do: `action` `add {tag, at?}` (a light of ligh tag `tag` at `at`, default the camera's focus: a copy of one of its placements, else a new row with its palette entry), `duplicate {id}` (a copy half a unit beside it), `delete {id}` (the last row takes its place in the list) or `move {id, to}`. Each is an edit of the open level and one undo step, in light.list at once, saved with the level and in the game when the level loads again. REFUSED with no level open, for a placement the level lacks, a tag that is not a light tag of the map and a level with no room for another light",
     r#"{"action":"add|duplicate|delete|move","id?":"string (placed:<i>)","tag?":"string (ligh:<path>)","at?":"[x,y,z]","to?":"[x,y,z]"}"#,
     r#"{"id":"string|null (the placement now)","rows":"integer (placed lights now)","tool":"object"}"#,
     r#"{"action":"duplicate","id":"placed:0"}"#,
@@ -170,7 +170,7 @@ fn placement(app: &mut App, p: &P) -> Result<usize, agent_proto::RpcError> {
         .strip_prefix("placed:")
         .and_then(|i| i.parse::<usize>().ok())
         .ok_or_else(|| err(code::INVALID_PARAMS, format!("id is a placed light, placed:<i>, not {id:?}")))?;
-    let n = lighting::fixtures(app).map_or(0, |f| f.rows.len());
+    let n = lighting::placed(app).len();
     if i >= n {
         return Err(refused(format!("the level has {n} placed lights: no placed:{i}")));
     }
@@ -211,7 +211,7 @@ fn place(app: &mut App, p: &P) -> Reply {
     }
     Ok(json!({
         "id": id,
-        "rows": lighting::fixtures(app).map_or(0, |f| f.rows.len()),
+        "rows": lighting::placed(app).len(),
         "tool": app.lighting_tool.json(),
     }))
 }

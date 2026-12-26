@@ -11,6 +11,8 @@ pub(super) mod save;
 pub(super) mod transfer;
 #[path = "rig.rs"]
 pub(super) mod rig;
+#[path = "clip.rs"]
+pub(super) mod clip;
 
 use super::{
     Anim, AnimError, AnimRead, AnimSummary, App, GraphKey, Loaded, PoseAnswer, Raw, model_defaults,
@@ -133,7 +135,7 @@ impl App {
     /// Editing keys is independent of navigation; posing needs this map.
     pub fn anim_doc_tag(&self, doc: u64) -> Result<TagId, AnimError> {
         let graph = &self.anim_document(doc)?.graph;
-        if self.anim_graph_key(graph.tag) != *graph {
+        if self.anim_graph_place(graph.tag) != *graph {
             return Err(AnimError::Refused(format!(
                 "animation document {doc} belongs to {}, which the Tags tool is not showing",
                 graph.map.as_deref().unwrap_or("another map"),
@@ -160,7 +162,7 @@ impl App {
                 if !(status.edited || (!status.source_clip && status.saved.is_none())) {
                     return None;
                 }
-                let page = (self.anim_graph_key(doc.graph.tag) == doc.graph)
+                let page = (self.anim_graph_place(doc.graph.tag) == doc.graph)
                     .then(|| self.shown_tags().tag(doc.graph.tag))
                     .flatten()
                     .map(|t| format!("tag:{}:{}", ::tags::defs::fourcc_text(t.group), t.name));
@@ -177,7 +179,7 @@ impl App {
         let id = self.anim.review?;
         let doc = self.anim.docs.get(doc_index(id).ok()?)?;
         let retail = doc.retail_index;
-        if doc.graph != self.anim_graph_key(tag) {
+        if doc.graph != self.anim_graph_place(tag) {
             return None;
         }
         self.anim.review = None;
@@ -186,7 +188,7 @@ impl App {
 
     /// Authored documents for this graph, in creation order.
     pub fn anim_docs(&self, id: TagId) -> Vec<u64> {
-        let graph = self.anim_graph_key(id);
+        let graph = self.anim_graph_place(id);
         self.anim
             .docs
             .iter()
@@ -199,7 +201,7 @@ impl App {
 
     /// The canonical document ID, if the animation has been opened.
     pub fn anim_opened(&self, id: TagId, animation: usize) -> Option<u64> {
-        self.anim.retail_doc(&self.anim_graph_key(id), animation)
+        self.anim.retail_doc(&self.anim_graph_place(id), animation)
     }
 
     /// Open the canonical edit document for a retail animation.
@@ -216,7 +218,7 @@ impl App {
         if read.keys.tolerance != Tolerance::DEFAULT {
             return self.anim_open(id, read.animation.index);
         }
-        let graph = self.anim_graph_key(id);
+        let graph = self.anim_graph_place(id);
         let index = read.animation.index;
         if let Some(doc) = self.anim.retail_doc(&graph, index) {
             return Ok(doc);
@@ -253,7 +255,7 @@ impl App {
         let loaded = self.anim.loaded.as_ref().expect("loaded");
         let clip =
             AnimDoc::new(name.to_owned(), frames, loaded.skeleton()).map_err(AnimError::Refused)?;
-        let graph = loaded.key.clone();
+        let graph = loaded.key.clone().place();
         Ok(self.anim_add(AnimationDocument {
             graph,
             summary: AnimSummary {
@@ -289,7 +291,7 @@ impl App {
     ) -> Result<u64, AnimError> {
         let read = self.anim_read(id, animation, Tolerance::DEFAULT)?;
         let clip = document_from_read(&read, name.to_owned())?;
-        let graph = self.anim_graph_key(id);
+        let graph = self.anim_graph_place(id);
         Ok(self.anim_add(AnimationDocument {
             graph,
             summary: authored_summary(read.animation, &clip),
@@ -358,7 +360,7 @@ impl App {
     /// steps of a graph's tab are undone in the order of these numbers
     /// (`App::anim_add`).
     pub(crate) fn anim_step_serial(&self, tag: TagId) -> Option<u64> {
-        let graph = self.anim_graph_key(tag);
+        let graph = self.anim_graph_place(tag);
         self.anim
             .docs
             .iter()
@@ -372,7 +374,7 @@ impl App {
     /// that is newer than `floor`, the tab's newest step not undone. An
     /// undone step at or below it was made wrong by a later step.
     pub(crate) fn anim_redo_serial(&self, tag: TagId, floor: u64) -> Option<u64> {
-        let graph = self.anim_graph_key(tag);
+        let graph = self.anim_graph_place(tag);
         self.anim
             .docs
             .iter()
@@ -384,19 +386,23 @@ impl App {
 
     /// Undo the newest step of `tag`'s documents; whether one moved.
     pub(crate) fn anim_undo_in(&mut self, tag: TagId) -> bool {
-        let graph = self.anim_graph_key(tag);
+        let graph = self.anim_graph_place(tag);
         self.anim
             .docs
             .iter_mut()
             .filter(|doc| doc.graph == graph)
             .filter_map(|doc| doc.clip.step_serial().map(|serial| (serial, doc)))
             .max_by_key(|(serial, _)| *serial)
-            .is_some_and(|(_, doc)| doc.clip.undo())
+            .is_some_and(|(_, doc)| {
+                let moved = doc.clip.undo();
+                doc.summary.frames = doc.clip.frames();
+                moved
+            })
     }
 
     /// Redo the step [`Self::anim_redo_serial`] names; whether one moved.
     pub(crate) fn anim_redo_in(&mut self, tag: TagId, floor: u64) -> bool {
-        let graph = self.anim_graph_key(tag);
+        let graph = self.anim_graph_place(tag);
         self.anim
             .docs
             .iter_mut()
@@ -408,7 +414,11 @@ impl App {
                     .map(|serial| (serial, doc))
             })
             .min_by_key(|(serial, _)| *serial)
-            .is_some_and(|(_, doc)| doc.clip.redo())
+            .is_some_and(|(_, doc)| {
+                let moved = doc.clip.redo();
+                doc.summary.frames = doc.clip.frames();
+                moved
+            })
     }
 
     /// Every session document made from scratch, any map: its id, name,

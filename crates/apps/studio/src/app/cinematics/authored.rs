@@ -510,11 +510,6 @@ impl App {
         }
     }
 
-    /// Whether the shown cutscene is a package cinematic, and its index.
-    pub fn cinematic_shown_authored(&self) -> Option<usize> {
-        self.cinematics.authored.index(self.cinematics.selected.as_deref()?)
-    }
-
     /// Apply `edit` to the document `name` names (else the shown one) as one
     /// undo step: the index of what it added or changed.
     pub fn cinematic_author(&mut self, name: Option<&str>, edit: Edit) -> Result<usize, Refusal> {
@@ -565,11 +560,6 @@ impl App {
                 true
             }
         }
-    }
-
-    /// Whether a drag in a document runs.
-    pub fn cinematic_author_dragging(&self) -> bool {
-        self.cinematics.authored.keys.dragging()
     }
 
     /// Undo (or, with `redo`, redo) the last document edit; `false` when

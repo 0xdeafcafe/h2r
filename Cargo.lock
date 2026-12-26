@@ -278,6 +278,7 @@ name = "anim-edit"
 version = "0.1.0"
 dependencies = [
  "hostfs",
+ "key-curves",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -1073,6 +1074,7 @@ version = "0.1.0"
 dependencies = [
  "mesh-edit",
  "serde",
+ "serde_yaml_ng",
  "thiserror 2.0.21",
 ]
 
@@ -1392,6 +1394,17 @@ dependencies = [
  "serde",
  "wasm-bindgen",
  "windows-link",
+]
+
+[[package]]
+name = "cine-edit"
+version = "0.1.0"
+dependencies = [
+ "key-curves",
+ "libm",
+ "path-array",
+ "serde",
+ "serde_yaml_ng",
 ]
 
 [[package]]
@@ -3136,6 +3149,20 @@ dependencies = [
  "variants",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "effect-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "key-curves",
+ "map",
+ "serde",
+ "serde_json",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6308,6 +6335,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-picture"
+version = "0.1.0"
+dependencies = [
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "level-frame",
+ "native-render",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "sky-clouds",
+ "wgpu",
+]
+
+[[package]]
 name = "level-read"
 version = "0.1.0"
 dependencies = [
@@ -6359,13 +6402,13 @@ dependencies = [
  "frame-types",
  "gfx",
  "level-frame",
+ "level-picture",
  "libc",
  "map",
  "native-render",
  "scenario-edit",
  "serde",
  "serde_json",
- "sky-clouds",
  "tags",
  "wgpu",
  "xbe",
@@ -10142,10 +10185,19 @@ dependencies = [
  "naga",
  "serde",
  "serde_json",
+ "shader-program",
  "shaders",
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "shader-program"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -11227,6 +11279,7 @@ dependencies = [
  "level-light",
  "level-packs",
  "level-palettes",
+ "level-picture",
  "level-read",
  "level-sources",
  "level-view",
@@ -13872,6 +13925,7 @@ dependencies = [
  "bitmap-edit",
  "campaign-cards",
  "campaign-evolved-game",
+ "cine-edit",
  "content",
  "content-hash",
  "content-kit",
@@ -13888,6 +13942,7 @@ dependencies = [
  "h2-game",
  "h3-game",
  "hostfs",
+ "hs",
  "hud-kit-core",
  "indexmap",
  "level-packs",

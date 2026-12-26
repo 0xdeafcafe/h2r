@@ -280,7 +280,10 @@ A run (and `h2 lab build`) names what to build:
 - **`--current`**: no build: the host's own `h2` and image as they are.
 
 `h2 lab sync [--branch NAME]...` transfers branches without starting a
-run. It can import a branch while a game job runs.
+run. It can import a branch while a game job runs. A branch with a file
+built from the player's disc in any commit it would send is refused, and so
+is such a file given to `h2 lab put`
+([Built from your disc](../studio/structure-pack.md#built-from-your-disc)).
 
 For a commit, the host switches its detached `src/current/` worktree to
 the requested revision. Cargo and the image compiler run at nice level

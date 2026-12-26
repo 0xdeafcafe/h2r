@@ -27,7 +27,8 @@ const NO_SHADER: &str = "(no shader)";
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Placements {
     /// Where it first stands: the same object placed twice is one piece.
-    /// `Part::Object` is the object's number.
+    /// `Part::Object` is the object's number, and `Structure::times` says
+    /// how often it stands.
     First,
     /// Everywhere it stands. `Part::Object` is the placement's number.
     Every,
@@ -106,6 +107,10 @@ pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<L
             if stands.is_empty() {
                 continue;
             }
+            if placements == Placements::First {
+                let times = placed(&render.instances, i).count() as u32;
+                builder.structure.times.insert(i as u32, times);
+            }
             match sections.definition(i, &d.geometry, &mut raw, materials) {
                 Ok(None) => {}
                 Ok(Some(s)) => {
@@ -159,20 +164,33 @@ pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<L
     })
 }
 
+/// The placements of the object `definition`, each with its number. One
+/// that is not rigid is left out.
+fn placed(
+    instances: &[InstancedGeometryInstance],
+    definition: usize,
+) -> impl Iterator<Item = (u32, &InstancedGeometryInstance)> {
+    instances
+        .iter()
+        .enumerate()
+        .filter(move |(_, p)| p.definition as usize == definition && p.is_rigid() && p.scale > 0.0)
+        .map(|(number, p)| (number as u32, p))
+}
+
 /// Where the object `definition` stands, each with the number its faces
-/// carry. A placement that is not rigid is left out.
+/// carry.
 fn stands(
     instances: &[InstancedGeometryInstance],
     definition: usize,
     placements: Placements,
 ) -> Vec<(u32, &InstancedGeometryInstance)> {
-    let mut all = instances
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.definition as usize == definition && p.is_rigid() && p.scale > 0.0)
-        .map(|(number, p)| (number as u32, p));
+    let mut all = placed(instances, definition);
     match placements {
-        Placements::First => all.next().map(|(_, p)| (definition as u32, p)).into_iter().collect(),
+        Placements::First => all
+            .next()
+            .map(|(_, p)| (definition as u32, p))
+            .into_iter()
+            .collect(),
         Placements::Every => all.collect(),
     }
 }
@@ -205,9 +223,8 @@ fn portals(view: &TagView<'_>) -> Result<Vec<Portal>> {
 
 /// The portals that are upright and of a door's size.
 fn openings(portals: &[Portal]) -> Vec<Opening> {
-    let door = |(i, p): &(usize, &Portal)| {
-        interior::socket(*i, p, p.clusters[1], [0.0; 3]).is_some()
-    };
+    let door =
+        |(i, p): &(usize, &Portal)| interior::socket(*i, p, p.clusters[1], [0.0; 3]).is_some();
     portals
         .iter()
         .enumerate()
@@ -290,7 +307,12 @@ mod tests {
             raw: Vec::new(),
         };
         // Object 1 stands three times, once with no size.
-        let placed = [at(0, 1.0, 1.0), at(1, 2.0, 0.0), at(1, 3.0, 1.0), at(1, 4.0, 1.0)];
+        let placed = [
+            at(0, 1.0, 1.0),
+            at(1, 2.0, 0.0),
+            at(1, 3.0, 1.0),
+            at(1, 4.0, 1.0),
+        ];
         let read = |definition, placements| -> Vec<(u32, f32)> {
             stands(&placed, definition, placements)
                 .into_iter()
@@ -301,6 +323,10 @@ mod tests {
         assert_eq!(read(1, Placements::Every), [(2, 3.0), (3, 4.0)]);
         assert_eq!(read(0, Placements::Every), [(0, 1.0)]);
         assert!(read(2, Placements::First).is_empty());
+        assert_eq!(
+            [0, 1, 2].map(|d| super::placed(&placed, d).count()),
+            [1, 2, 0]
+        );
     }
 
     #[test]

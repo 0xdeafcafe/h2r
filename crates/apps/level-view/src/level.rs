@@ -1,12 +1,12 @@
 //! One level: read on a thread of its own, then drawn by
-//! `native_render::Renderer` through [`level_frame::LevelFrame`], as
-//! Studio's World viewport draws it (docs/apps/studio/level-view.md).
+//! [`level_picture`], as Studio's World viewport draws it
+//! (docs/apps/studio/level-view.md).
 //!
 //! ```text
 //!  OpenParams ─> reader thread: read_map ─> native worlds, models ─> Loaded
 //!                                                                      │
-//!  look, placements, pose, size ───────────────> LevelFrame <──────────┘
-//!                                                    │ Renderer::draw_hosted
+//!  look, placements, pose, size ───────────────> LevelPicture <────────┘
+//!                                                    │ a hosted frame
 //!                                                    v
 //!                                     Frame (own texture, alpha 1)
 //! ```
@@ -15,8 +15,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 
 use agent_proto::picture::PictureCamera;
-use level_frame::{LevelFrame, Look, Sun};
-use native_render::{RenderOptions, Renderer};
+use level_picture::layers::NO_COLLISION_GAP;
+use level_picture::{GAPS, LevelLook, LevelPicture};
+use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::{
     self, Lighting as View, NativeModels, NativeObjects, NativeWorld,
@@ -25,26 +26,15 @@ use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, Vie
 use scenario_edit::session::{BakeRoots, ReadStage, read_map};
 use scenario_edit::{MapSource, Session};
 
-use crate::layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
 use crate::picture::Frame;
 use crate::state::{Pose, Shared, Wanted};
-use crate::wire::{LookParams, OpenParams, State, SunAt};
+use crate::wire::{OpenParams, State};
 
 /// The clip planes of a pose's picture, the ones Studio unprojects a pick
 /// with (`studio::play::camera`).
 pub const NEAR: f32 = 0.05;
 pub const FAR: f32 = 4000.0;
 
-/// What a level always lacks here, each with its cause: the page's table
-/// (docs/apps/studio/level-view.md, "What the renderer alone does not
-/// draw").
-pub const GAPS: &[&str] = &[
-    "sky model: its stage is in a game crate",
-    "lit objects and their shadows: their stage is in a game crate; the model pass draws the objects",
-    "animated objects and cloth: the simulation poses them",
-    "effects, particles and weather: the simulation spawns them",
-    "dynamic lights, decals, decorators and water: read from the game's memory",
-];
 
 /// A level read and uploaded, ready to draw.
 struct Loaded {
@@ -57,7 +47,7 @@ struct Loaded {
     fog: frame_scene::ViewFog,
     /// Toward the sky tag's sun.
     sun: Option<[f32; 3]>,
-    collision: Vec<[[f32; 3]; 3]>,
+    collision: LevelCollision,
     gaps: Vec<String>,
 }
 
@@ -65,14 +55,12 @@ struct Loaded {
 pub struct Level {
     ctx: gfx::GfxContext,
     shared: Arc<Shared>,
-    renderer: Option<Renderer>,
+    picture: LevelPicture,
     serial: u64,
     reading: Option<mpsc::Receiver<Result<Loaded, String>>>,
     loaded: Option<Loaded>,
-    collision: Option<level_frame::Shared>,
     /// The placements [`NativeObjects::place`] was last given.
     placed: Option<Arc<Vec<Marker>>>,
-    tick: u32,
     drawn: u64,
     /// The newest picture's texture, drawn over by the next of its size.
     target: Option<(wgpu::Texture, (u32, u32))>,
@@ -83,13 +71,11 @@ impl Level {
         Self {
             ctx,
             shared,
-            renderer: None,
+            picture: LevelPicture::default(),
             serial: 0,
             reading: None,
             loaded: None,
-            collision: None,
             placed: None,
-            tick: 0,
             drawn: 0,
             target: None,
         }
@@ -101,7 +87,7 @@ impl Level {
         if wanted.serial != self.serial {
             self.serial = wanted.serial;
             self.loaded = None;
-            self.collision = None;
+            self.picture.level_changed();
             self.placed = None;
             self.reading = wanted.open.clone().map(|open| {
                 read(
@@ -157,9 +143,11 @@ impl Level {
     /// Draws the level as `wanted` has it.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
         let loaded = self.loaded.as_ref()?;
-        let look = &wanted.look;
-        let view = View::from_id(&look.view).unwrap_or_default();
-        let size = (wanted.size.0.clamp(1, 8192), wanted.size.1.clamp(1, 8192));
+        let look = LevelLook {
+            tag_sun: wanted.look.tag_sun.or(loaded.sun),
+            ..wanted.look.clone()
+        };
+        let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
 
         let placements = wanted.placements.as_ref().unwrap_or(&loaded.markers);
         if self
@@ -172,50 +160,19 @@ impl Level {
             }
             self.placed = Some(Arc::clone(placements));
         }
-        for world in lock(&loaded.worlds).iter_mut() {
-            world.set_transparent_geometry(look.transparent);
-            world.set_lighting(view);
-        }
-
-        let (mut opaque, mut after_lights) = (Vec::new(), Vec::new());
-        if look.world {
-            if view.draws_world() {
-                let (world, after) = world_layers(&loaded.worlds);
-                opaque.push(world);
-                after_lights.push(after);
-            } else {
-                let stage = self.collision.get_or_insert_with(|| {
-                    level_frame::share(level_frame::collision::CollisionStage::new(
-                        loaded.collision.clone(),
-                    ))
-                });
-                opaque.push(Arc::clone(stage));
-            }
-        }
-        if look.objects {
-            opaque.push(object_layer(&loaded.objects));
-        }
-
         let camera = match wanted.pose {
-            Some(pose) => pose_camera(&pose, size),
-            None => {
-                let mut camera = native_view::render_camera(&loaded.camera, [size.0, size.1]);
-                camera.viewport = [0, 0, 480, 640];
-                camera
-            }
+            Some(pose) => pose_camera(&pose, (size[0], size[1])),
+            None => level_picture::camera(&loaded.camera, size),
         };
-        let frame = LevelFrame {
+        let level = level_picture::Level {
+            worlds: &loaded.worlds,
+            objects: Some(&loaded.objects),
+            collision: Some(&loaded.collision),
+            fog: loaded.fog,
             camera,
-            opaque,
-            after_lights,
             scene: Vec::new(),
-            look: frame_look(look, view, loaded),
         };
-        let renderer = self.renderer.get_or_insert_with(|| {
-            Renderer::with_options(self.ctx.clone(), size, RenderOptions::default())
-        });
-        self.tick = self.tick.wrapping_add(1);
-        let hosted = frame.draw(renderer, size, self.tick);
+        let hosted = self.picture.draw(&self.ctx, level, &look, size).frame;
         let texture = self.keep(&hosted.colour, hosted.size);
         self.drawn += 1;
         Some(Frame {
@@ -300,26 +257,6 @@ pub fn pose_camera(pose: &Pose, size: (u32, u32)) -> frame_types::RenderCamera {
     }
 }
 
-fn frame_look(look: &LookParams, view: View, loaded: &Loaded) -> Look {
-    Look {
-        sun: match look.sun {
-            SunAt::Own => Sun::Own,
-            SunAt::Hour(h) => Sun::Hour(h),
-            SunAt::Angles(a) => Sun::Angles(a),
-        },
-        sun_scale: look.sun_scale,
-        tag_sun: look.tag_sun.or(loaded.sun),
-        clouds: look.clouds,
-        fog: look.fog.then_some(loaded.fog),
-        sky: Viewport::background(),
-        lighting: if look.dynamic {
-            native_render::Lighting::Dynamic
-        } else {
-            native_render::Lighting::Retail
-        },
-        debug: view.debug_mode(),
-    }
-}
 
 /// Reads and uploads open `serial` on a thread of its own. A newer open
 /// stops it at its next stage.
@@ -435,11 +372,8 @@ fn load(
             .map(|gap| format!("world: {gap}")),
     );
     let objects = NativeObjects::new(&ctx.device, &ctx.queue, &models);
-    let collision = session
-        .collision()
-        .map(collision_triangles)
-        .unwrap_or_default();
-    if collision.is_empty() {
+    let collision = session.collision().cloned().unwrap_or_default();
+    if collision.surfaces.is_empty() {
         gaps.push(NO_COLLISION_GAP.to_owned());
     }
     let atmosphere = session.scene().map(|s| &s.atmosphere);
@@ -572,12 +506,5 @@ mod tests {
         );
         assert_eq!(executable_of(&dir.join("disc")).unwrap(), b"xbe");
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn the_look_defaults_to_the_maps_own_sun_and_fog() {
-        let look = LookParams::default();
-        assert_eq!(look.sun, SunAt::Own);
-        assert_eq!(View::from_id(&look.view), Some(View::Game));
     }
 }

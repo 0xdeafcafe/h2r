@@ -46,6 +46,7 @@ use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, Pose};
 use tags::object::Context;
 use tags::sound::ResourceReader;
 
+use super::tag_doc::DraftSpace;
 use super::{App, tag_browse};
 
 mod document;
@@ -290,12 +291,23 @@ pub struct AnimRead {
     pub notes: Vec<String>,
 }
 
-/// A graph's identity even while the Tags tool shows another map.
+/// A graph's identity even while the Tags tool shows another map, and
+/// which draft of it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct GraphKey {
     source: Option<PathBuf>,
     map: Option<String>,
     tag: TagId,
+    /// What its unsaved edits make of it ([`super::tag_doc::TagDoc::draft_mark`]):
+    /// what was read of the graph is read again when it moves.
+    draft: u64,
+}
+
+impl GraphKey {
+    /// The graph whatever its edits: what its documents belong to.
+    fn place(self) -> Self {
+        Self { draft: 0, ..self }
+    }
 }
 
 /// What was read for one graph, kept between calls.
@@ -730,7 +742,41 @@ impl App {
             source,
             map: self.shown_map_name().map(str::to_owned),
             tag: id,
+            draft: self.shown_tags().draft_mark(id),
         }
+    }
+
+    fn anim_graph_place(&self, id: TagId) -> GraphKey {
+        self.anim_graph_key(id).place()
+    }
+
+    /// The shown map's metadata and strings with their unsaved edits: what
+    /// a graph is read from.
+    fn anim_space(&self, map: &tag_browse::AnyMap, ctx: &Context) -> DraftSpace {
+        self.shown_tags().draft_space().unwrap_or_else(|| DraftSpace {
+            bytes: ctx.meta.bytes.to_vec(),
+            base: ctx.meta.base,
+            strings: map.strings().to_vec(),
+        })
+    }
+
+    /// The loaded graph as its unsaved edits have it by now, its models
+    /// kept. Whether it is the one `key` asks for.
+    fn anim_reread(&mut self, key: &GraphKey) -> Result<bool, AnimError> {
+        let ours = |l: &Loaded| l.portrait.is_none() && l.key.clone().place() == key.clone().place();
+        if !self.anim.loaded.as_ref().is_some_and(ours) {
+            return Ok(false);
+        }
+        let tags = self.shown_tags();
+        let Some((address, space)) = tags.tag(key.tag).map(|t| t.address).zip(tags.draft_space()) else {
+            return Ok(false);
+        };
+        let Some(old) = self.anim.loaded.take() else {
+            return Ok(false);
+        };
+        let fresh = graph_in(&space, key.clone(), old.name, address)?;
+        self.anim.loaded = Some(Loaded { models: old.models, ..fresh });
+        Ok(true)
     }
 
     /// Reads the graph of `id` from the map the Tags tool shows, unless it
@@ -885,6 +931,9 @@ impl App {
         if self.anim.loaded.as_ref().is_some_and(|l| l.key == key && l.portrait == portrait) {
             return Ok(());
         }
+        if portrait.is_none() && self.anim_reread(&key)? {
+            return Ok(());
+        }
         let mut map = self
             .open_shown_map()
             .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;
@@ -892,7 +941,8 @@ impl App {
         check_graph(&map, id)?;
         let ctx = Context::read(&mut map)
             .map_err(|e| AnimError::Failed(format!("the map's tags: {e}")))?;
-        let mut loaded = read_graph(&map, &ctx, key.clone())?;
+        let space = self.anim_space(&map, &ctx);
+        let mut loaded = read_graph(&map, &space, key.clone())?;
         let users = users_of(&ctx, id);
         let mut files = self
             .shown_raw_files()
@@ -906,7 +956,7 @@ impl App {
             loaded.inherited_talk = Some((|| {
                 let parent = loaded.graph.inheritance.get(talk.graph_index as usize)
                     .ok_or_else(|| AnimError::Refused(format!("{} has no inherited graph {}", loaded.name, talk.graph_index)))?;
-                let mut source = read_graph(&map, &ctx, self.anim_graph_key(parent.graph.id))?;
+                let mut source = read_graph(&map, &space, self.anim_graph_key(parent.graph.id))?;
                 let index = usize::try_from(talk.animation)
                     .map_err(|_| AnimError::Refused(format!("{} has no animation", talk.path())))?;
                 let pose = source.sample_clip(index, 0.0, &mut Raw(&mut files))?;
@@ -929,7 +979,7 @@ impl App {
         // A single portrait is not the full set of graph users.
         if portrait.is_none() {
             self.anim.graph_rests.insert(
-                key,
+                key.place(),
                 GraphRest {
                     name: loaded.name.clone(),
                     models: models
@@ -961,11 +1011,12 @@ fn check_graph(map: &tag_browse::AnyMap, id: TagId) -> Result<(), AnimError> {
     Ok(())
 }
 
-/// The graph `key.tag` of `map` read for posing: its blocks, names and
-/// mode tree, with no clip built and no model ([`Loaded::models`] empty).
-/// The Animation window's graph ([`App::ensure_anim`]) and the Model
-/// tab's graph chain ([`player`]) both read through here.
-fn read_graph(map: &tag_browse::AnyMap, ctx: &Context, key: GraphKey) -> Result<Loaded, AnimError> {
+/// The graph `key.tag` of `map` read for posing with its unsaved edits
+/// (`space`): its blocks, names and mode tree, with no clip built and no
+/// model ([`Loaded::models`] empty). The Animation window's graph
+/// ([`App::ensure_anim`]) and the Model tab's graph chain ([`player`])
+/// both read through here.
+fn read_graph(map: &tag_browse::AnyMap, space: &DraftSpace, key: GraphKey) -> Result<Loaded, AnimError> {
     let id = key.tag;
     check_graph(map, id)?;
     let entry = map.tag(id).map_err(|e| AnimError::Failed(e.to_string()))?;
@@ -976,15 +1027,20 @@ fn read_graph(map: &tag_browse::AnyMap, ctx: &Context, key: GraphKey) -> Result<
     if (loc.size as usize) < tags::anim::HEADER_SIZE {
         return Err(AnimError::Failed(format!("{graph_name}: truncated graph header")));
     }
+    graph_in(space, key, graph_name, loc.address)
+}
+
+/// The graph at `address` of `space`, for [`read_graph`].
+fn graph_in(space: &DraftSpace, key: GraphKey, graph_name: String, address: u32) -> Result<Loaded, AnimError> {
     // Repository-built maps can share graph blocks outside the tag's own range.
-    let graph = AnimationGraph::decode_in(&ctx.meta.bytes, ctx.meta.base, loc.address)
+    let graph = AnimationGraph::decode_in(&space.bytes, space.base, address)
         .map_err(|e| AnimError::Failed(format!("{graph_name}: {e}")))?;
     let node_names = graph
         .nodes
         .iter()
         .map(|n| {
             n.name
-                .resolve(map.strings())
+                .resolve(&space.strings)
                 .ok()
                 .flatten()
                 .map(str::to_owned)
@@ -996,14 +1052,14 @@ fn read_graph(map: &tag_browse::AnyMap, ctx: &Context, key: GraphKey) -> Result<
         .enumerate()
         .map(|(i, a)| {
             a.name
-                .resolve(map.strings())
+                .resolve(&space.strings)
                 .ok()
                 .flatten()
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("animation {i}"))
         })
         .collect();
-    let tree = face::tree(&graph, map.strings());
+    let tree = face::tree(&graph, &space.strings);
     Ok(Loaded {
         key,
         name: graph_name,

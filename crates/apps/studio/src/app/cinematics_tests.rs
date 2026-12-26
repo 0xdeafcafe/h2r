@@ -516,10 +516,10 @@ fn a_drag_is_one_undo_step() {
             position: [x, 0.0, 0.0],
             orientation: [0.5, 0.0, 0.0],
         }));
-        assert!(app.cinematic_in_gesture());
+        assert!(app.cinematics.in_gesture());
     }
     app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
-    assert!(!app.cinematic_in_gesture());
+    assert!(!app.cinematics.in_gesture());
     let l = app.cinematics.level().unwrap();
     assert_eq!(
         (l.points[0].position, l.points[0].orientation),

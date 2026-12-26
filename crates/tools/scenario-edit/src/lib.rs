@@ -51,7 +51,11 @@ mod data_tests;
 #[cfg(test)]
 mod encounter_tests;
 #[cfg(test)]
+mod flag_rules_tests;
+#[cfg(test)]
 mod ground_tests;
+#[cfg(test)]
+mod tag_trees_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, feature = "native-preview"))]

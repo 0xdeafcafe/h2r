@@ -13,6 +13,7 @@ pub use content::package::{IdError, Kind, Lock, Manifest, PackageId};
 
 use crate::maps::{Credit, Sha256, Who};
 use crate::Xuid;
+use crate::disc_mark::{Refused, Way};
 
 /// `PackagePublished`: a package's manifest and lock, signed by its
 /// author on [`stream`]. Data: [`PackageDocument`].
@@ -136,6 +137,8 @@ pub enum Refusal {
         "model_uploads_not_approved: item {index} is a `{kind}` item, and this account is not approved for custom models"
     )]
     ModelUploads { index: usize, kind: String },
+    #[error(transparent)]
+    FromDisc(Refused),
     #[error("{file} ({sha256}) is a retail file: it is never shared")]
     Retail { file: String, sha256: Sha256 },
     #[error("an admin took down {file} ({sha256})")]
@@ -150,7 +153,10 @@ impl Refusal {
         use crate::ErrorCode::*;
         match self {
             Self::Manifest(_) | Self::Lock(_) | Self::Credit(_) | Self::Stream { .. } => Invalid,
-            Self::FirstParty { .. } | Self::ModelUploads { .. } | Self::Retail { .. } => Forbidden,
+            Self::FirstParty { .. }
+            | Self::ModelUploads { .. }
+            | Self::FromDisc(_)
+            | Self::Retail { .. } => Forbidden,
             Self::TakenDown { .. } => Gone,
             Self::Missing(_) => Conflict,
         }
@@ -166,9 +172,11 @@ fn kind_word(k: Kind) -> String {
 
 /// The upload check, the same in both homes: the manifest validates; the
 /// lock names exactly the manifest's files; the document's id is the
-/// stream's; no first-party item; a model item only from an approved
-/// account; every locked hash off the retail list, not taken down and
-/// stored. The signature is checked before this, by the caller.
+/// stream's; not built from the publisher's own disc; no first-party item; a
+/// model item only from an approved account; every locked hash off the retail
+/// list, not taken down and stored. A file that holds the disc mark is never
+/// stored, so a lock that names one is refused for want of it. The signature
+/// is checked before this, by the caller.
 pub fn check(
     doc: &PackageDocument,
     stream_name: &str,
@@ -212,6 +220,12 @@ pub fn check(
     }
     if let Some(c) = doc.manifest_credit() {
         c.validate().map_err(Refusal::Credit)?;
+    }
+    if m.package.built_from_disc {
+        return Err(Refusal::FromDisc(Refused {
+            name: m.package.name.clone(),
+            way: Way::Publish,
+        }));
     }
     for (index, item) in m.items.iter().enumerate() {
         if FIRST_PARTY_KINDS.contains(&item.kind) {
@@ -533,6 +547,17 @@ mod tests {
             f.approved = true;
             assert!(run(&d, &f).is_ok());
         }
+    }
+
+    #[test]
+    fn a_package_built_from_the_disc_is_refused() {
+        let mut d = doc("tag");
+        d.manifest.package.built_from_disc = true;
+        let mut f = all_stored();
+        f.approved = true;
+        let r = run(&d, &f).unwrap_err();
+        assert!(r.to_string().starts_with("Mine is built from your own disc, so it can't be published."));
+        assert_eq!(r.code(), crate::ErrorCode::Forbidden);
     }
 
     #[test]

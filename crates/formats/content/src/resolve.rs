@@ -773,7 +773,7 @@ fn resolve_forge(
             why: "document hash or base differs from the manifest".into(),
         });
     }
-    let id = MapId::forge_game(want, header.id, layer.game);
+    let id = MapId::forge_built(want, header.id, layer.game, layer.build);
     if let Some(expected) = header.expect
         && expected.map_id != id
     {

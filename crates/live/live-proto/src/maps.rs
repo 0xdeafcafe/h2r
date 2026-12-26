@@ -722,6 +722,7 @@ mod tests {
             file: "materialised.map".into(),
             sha256: Sha256([3; 32]),
             game: None,
+            build: content::FORGE_BUILD,
         });
         manifest.validate().unwrap();
         assert_eq!(

@@ -121,6 +121,8 @@ impl Studio {
                                     camera: *app.session.camera(),
                                     steer: !shot,
                                     cancel: false,
+                                    marks_by_game: false,
+                                    gizmo_by_game: false,
                                 };
                                 let mut asked = Vec::new();
                                 self.viewport.draw(ui, app, gpu, &world, &mut asked);

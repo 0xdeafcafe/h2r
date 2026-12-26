@@ -1,0 +1,143 @@
+# The cinematic timeline
+
+Status: Partly built. Built: the document, its picture at any time, its edits, its file, the scripts it compiles to (`cine-edit`), and putting them in a built map (`workspace`). Design: Studio's panels over it, its agent API, and its titles in a built map. Not yet played in the game.
+Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`, `ending.rs` (the script for a stop). In a map: `crates/tools/workspace/src/cinematic/install.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
+Switch: none.
+
+A package cinematic holds camera, actors, dialogue, sound, lights, effects,
+titles, fades, the time of day and script calls on one timeline. It is the
+same `cinematics/<map>/<script>.cine.yaml`
+([cinematics.md](../../apps/studio/cinematics.md#package-cinematics)), with a
+`timeline` in place of its `shots` and `titles`.
+
+```
+ .cine.yaml ── File ── Cinematic ── History (undo) ── Timeline::edit ── Edit
+                          │ to_timeline
+                          v
+                       Player::at(t) ──> Frame: camera, actors, lines, sounds,
+                          │                     lights, effects, titles, fades, hour
+                          v
+                       compiled() ──> script, end script, points, flags, titles, sounds, limits
+                          │
+                          v
+                       install::install ──> the map's scenario
+```
+
+## The document
+
+| Thing | Rule |
+|---|---|
+| Cast | who acts: a name, the scenario object that plays it, and where it stands until a move takes it somewhere. With a `tag` (`bipd:objects\characters\...`) the build places that object. The script makes it at the first tick and takes it away at the last |
+| Start | `event` (left out of the file): a rules event or a script runs it by name. `level`: it runs when the level loads. `script`: it runs at the end of the named level script |
+| Sequence | tracks, marks, a work area and an optional length. The cinematic plays `main`. The others are played by clips |
+| Track | one kind of clip. It mutes, solos and locks, and so does a folder for all that is in it. An actor's tracks sit in a folder that names the actor |
+| Clip | `at` and `len` in whole ticks (30 a second), `from` and `speed` into its content, a fade in and out, a group, and takes |
+| Take | another go at the same clip. `Clip::choose_take` swaps it with the one in use |
+| Key | in content time, so moving, trimming, splitting or slowing a clip leaves its keys as they are |
+
+| Track | A clip holds |
+|---|---|
+| `camera` | where it stands (a camera point, keys, a path, or a recorded key a tick), what it looks at (an actor, a flag or a place), roll, field of view, focus and blur, shake |
+| `body` | an animation of a graph, or a recording |
+| `move` | a path, how far along it to be, and the way to face |
+| `face` | the mouth, and an expression |
+| `weapon` | a weapon, or empty hands |
+| `dialogue` | a sound, who says it, and the subtitle |
+| `sound` | a sound project (`<name>.mix.yaml`, [sound-editor.md](../sound-edit/sound-editor.md)) or a sound tag, and its volume |
+| `light` | where, colour, brightness and reach |
+| `effect` | an effect, at a place, a flag or an actor's marker |
+| `title` | a cutscene title and its text |
+| `fade` | a colour over the picture, and how much of it |
+| `time_of_day` | the hour |
+| `event` | a script call |
+| `sequence` | another sequence |
+
+A path's shape and its speed are separate. `along` is a keyed number from 0
+at the path's start to 1 at its end, by length, so an ease on it slows the
+camera without moving the path.
+
+## The picture at a time
+
+`Player::new` lays every nested sequence out on the main one's time.
+`Player::at(t)` then takes any time, whole or not, in any order. Nothing
+carries over from one call to the next, so scrubbing back shows what playing
+showed.
+
+| Rule | Code |
+|---|---|
+| Of two camera tracks the upper one shows. On one track the later shot does, and the earlier one comes back after it | `Player::shot_at` |
+| A camera's fade in is its move from the shot before, from wherever that had got to | `Player::shot` |
+| After its last clip the camera stays, an actor stands where it walked to, and the hour holds | `Kind::stays` |
+| A shake is noise made from the time and a seed | `shake::noise` |
+| Script calls aren't part of the picture. `Player::events(from, to)` gives the ones playing passes | `Player::events` |
+| Angles use `libm`, and the rest adds, multiplies, divides and takes square roots, so a browser and a Mac agree | `play::angles` |
+
+## Edits
+
+`Timeline::edit(sequence)` opens a sequence. `History` makes each edit one
+step, a drag one step, and refuses one that leaves a document that can't
+play.
+
+| Edit | Code |
+|---|---|
+| Move, trim, split, slip, change speed, crossfade, remove | `Edit::move_clips`, `trim`, `split`, `slip`, `set_speed`, `crossfade`, `remove` |
+| Cut, copy and paste a range of some tracks | `Edit::cut`, `copy`, `paste` |
+| Ripple: off, the edited tracks, or all of them with the marks | `Ripple` |
+| Close a gap | `Edit::close_gap` |
+| Group and let go | `Edit::group`, `ungroup` |
+| Add, remove and move tracks and folders | `Edit::add_track`, `remove_track`, `move_track` |
+| Snap to clips, keys, marks or a grid | `Snap` |
+| Keys of any value by name | `What::props`, `What::props_mut`, then `key_curves::Curve` |
+
+A clip isn't split inside its fades. A pasted title gets a name of its own.
+A locked track refuses an edit and doesn't move when others ripple.
+
+## The file
+
+`File::save` gives back the text the file had when the document is the one it
+was read from, comments and layout included. The first timeline edit of a
+document of shots turns them into clips (`History::edit_timeline`), and undo
+turns them back. `Cinematic::parse` refuses a document with a timeline and
+shots both.
+
+## What it compiles to
+
+`Cinematic::compiled` writes the script and lists the camera points, flags
+and titles it needs. What moves is sampled every 5 ticks (`doc::SAMPLE`).
+`Compiled::limits` names each clip the game doesn't play, or plays another
+way, and `Compiled::world` each call that changes the world and not only
+what is seen and heard. The arguments are the ones the decompiled sources and the native
+evaluators use. What the build does with it all is in
+[cinematics.md, "In a built map"](../../apps/studio/cinematics.md#in-a-built-map).
+
+`Compiled::sounds` lists a sound for each clip of a mix: the project, where in
+it the clip starts, and how loud it is at each tick (`doc::Mixed`). The build
+plays the project through and writes that stretch as
+`cinematics\<script>\<mix>`, so the script only starts it. Clips that sound
+the same share one.
+
+`Compiled::end_source` is a second script, `Cinematic::end_script` by name
+(`<script>_end`). Whoever stops the cinematic part way runs it once: it gives
+the camera back, clears the fade, puts the field of view and the focus back,
+stops the sounds and animations it started and takes away the actors the build
+placed
+(`ending::undoing`).
+
+| Track | What the game does today | What it can't do yet |
+|---|---|---|
+| Camera | shots, moves, field of view, depth of field | it eases each 5-tick step, so a fast path is less even than the editor's |
+| Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
+| Movement | puts the actor at the path's start | walk the path. Record the walk, or use an animation that moves |
+| Face | an expression | keys on the mouth. The line's sound brings its own lip sync |
+| Weapon | nothing | put a weapon in somebody's hands: not written yet |
+| Dialogue | the line, from who says it | subtitles written here, a fade, a start part way in |
+| Sound | a mix with its trim, fades and keyed volume; a sound tag; a looped tag's volume | another speed. A sound tag that doesn't loop plays whole, at the volume it starts with |
+| Lights | nothing | make or move a light |
+| Effects | at a place, a flag or a marker | move by keys, fade, start part way in |
+| Titles | a title the map has, with its fades | a title written here: the build doesn't put one in a map yet |
+| Fade | to a colour and back | stop part way, or a keyed amount |
+| Time of day | the hour, every 5 ticks | |
+| Script | the call | a call that waits holds up what follows |
+| Sequences | laid out in the one script | |
+
+`cine_edit::LIMITS` holds the last column for the editor to show.

@@ -1,6 +1,6 @@
 //! `h2 building report [MAP...] --out DIR`: cuts the disc's levels into
-//! building pieces and says how well that went, a text file, a JSON file
-//! and a picture sheet a style (docs/apps/studio/building-tool.md, "The
+//! building modules and says how well that went, a text file, a JSON file
+//! and two picture sheets a style (docs/apps/studio/building-tool.md, "The
 //! disc report"). The sheets are the game's own geometry, so the folder
 //! must be outside the Git checkout.
 use std::path::{Path, PathBuf};
@@ -15,27 +15,34 @@ use cli_help::Help;
 use editor_core::MapSource;
 use level_read::building::{self, Placements};
 
-use super::building_sheet;
+use super::{building_make, building_sheet};
 
 /// Disc maps with no level of their own.
 const NOT_LEVELS: [&str; 3] = ["mainmenu", "shared", "single_player_shared"];
-/// Edges tried in each style unless `--edges` says otherwise.
+/// Joins tried in each style unless `--edges` says otherwise.
 const EDGES: usize = 100;
-/// Edges tried in one go.
+/// Joins tried in one go.
 const BATCH: usize = 4;
-/// Pieces on a sheet.
-const SHOWN: usize = 40;
+/// Modules on a sheet.
+const SHOWN: usize = 24;
 
 pub(crate) static HELP: Help = Help {
     name: "h2 building",
     usage: &[
         "h2 building report [MAP...] --out <DIR> [--style <KEY>] [--edges <N>] [--no-pictures] [--disc <ISO>]",
+        "h2 building make <PLAN> --out <DIR> [--vary <N>] [--no-pictures] [--disc <ISO>]",
     ],
-    summary: "Cut the disc's levels into building pieces and report how well that went.",
-    commands: &[(
-        "report [MAP...]",
-        "each style's pieces, sizes, open edges and guesses as text and JSON, and a sheet of about 40 pieces (default: every level)",
-    )],
+    summary: "Cut the disc's levels into building modules, and fill a drawn plan with them.",
+    commands: &[
+        (
+            "report [MAP...]",
+            "each style's modules, sizes, repeats and joins as text and JSON, and two sheets of 24 modules: one of each size and role, one of the most repeated (default: every level)",
+        ),
+        (
+            "make <PLAN>",
+            "a building.yaml filled with its style's modules: the plan with its pieces, a list of the gaps and why, and a picture",
+        ),
+    ],
     options: &[
         (
             "--out <DIR>",
@@ -47,7 +54,11 @@ pub(crate) static HELP: Help = Help {
         ),
         (
             "--edges <N>",
-            "how many edges a style to look for the level's own neighbour at (default 100)",
+            "how many joins a style to look for the level's own neighbour at (default 100)",
+        ),
+        (
+            "--vary <N>",
+            "with make: also N other buildings for the plan, each with its own seed",
         ),
         ("--no-pictures", "leave the sheets out"),
         (
@@ -59,6 +70,7 @@ pub(crate) static HELP: Help = Help {
     examples: &[
         "h2 building report --out ~/building",
         "h2 building report --style delta-stone --edges 1000 --out ~/building",
+        "h2 building make temple.yaml --vary 3 --out ~/building",
     ],
     see: &["docs/apps/studio/building-tool.md"],
 };
@@ -113,15 +125,23 @@ pub(super) fn run(mut args: Vec<String>) -> Result<()> {
             args.remove(0);
             make_report(parse(args)?)
         }
+        Some("make") => {
+            args.remove(0);
+            building_make::run(args)
+        }
         Some("-h" | "--help") => HELP.exit(),
         Some(other) => Err(HELP.error(format!("no command `{other}`"))),
-        None => Err(HELP.error("say what to do: report")),
+        None => Err(HELP.error("say what to do: report or make")),
     }
 }
 
 /// The styles asked for, by the levels on the disc: `maps`' styles, `style`
 /// alone, or every level's.
-fn styles(on_disc: &[String], maps: &[String], style: Option<&str>) -> Result<Vec<Style>> {
+pub(super) fn styles(
+    on_disc: &[String],
+    maps: &[String],
+    style: Option<&str>,
+) -> Result<Vec<Style>> {
     let has = |level: &str| on_disc.iter().any(|m| m == level);
     if let Some(key) = style {
         let named = Style::named(key).or_else(|| has(key).then(|| Style::of_level(key)));
@@ -168,7 +188,20 @@ fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T
     done.into_iter().map(|d| d.1).collect()
 }
 
-fn library(source: &MapSource, style: &Style) -> Result<Library> {
+/// The disc, and the levels on it.
+pub(super) fn open(disc: Option<PathBuf>) -> Result<(MapSource, Vec<String>)> {
+    let disc = disc.map(Ok).unwrap_or_else(super::default_disc)?;
+    let source = MapSource::open(&disc)?;
+    let levels = source
+        .map_names()
+        .iter()
+        .map(|n| n.to_ascii_lowercase())
+        .filter(|n| !NOT_LEVELS.contains(&n.as_str()))
+        .collect();
+    Ok((source, levels))
+}
+
+pub(super) fn library(source: &MapSource, style: &Style) -> Result<Library> {
     let mut structures = Vec::new();
     for level in &style.levels {
         let read = building::level(source, level, Placements::First)
@@ -183,14 +216,7 @@ fn library(source: &MapSource, style: &Style) -> Result<Library> {
 
 fn make_report(o: Opts) -> Result<()> {
     hud_kit::preview::guard(&o.out)?;
-    let disc = o.disc.map(Ok).unwrap_or_else(super::default_disc)?;
-    let source = MapSource::open(&disc)?;
-    let on_disc: Vec<String> = source
-        .map_names()
-        .iter()
-        .map(|n| n.to_ascii_lowercase())
-        .filter(|n| !NOT_LEVELS.contains(&n.as_str()))
-        .collect();
+    let (source, on_disc) = open(o.disc)?;
     let styles = styles(&on_disc, &o.maps, o.style.as_deref())?;
     std::fs::create_dir_all(&o.out).with_context(|| format!("create {}", o.out.display()))?;
 
@@ -219,7 +245,7 @@ fn make_report(o: Opts) -> Result<()> {
         .collect();
     let parts = side_by_side(batches.len(), |b| {
         let (i, picks) = batches[b];
-        report::try_edges(&libraries[i], picks)
+        report::try_joins(&libraries[i], picks)
     });
     let mut tries = vec![Tries::default(); libraries.len()];
     for (&(i, _), part) in batches.iter().zip(&parts) {
@@ -256,8 +282,11 @@ fn write(out: &Path, library: &Library, tries: &Tries, pictures: bool) -> Result
     std::fs::write(file("txt"), report.to_string())?;
     std::fs::write(file("json"), serde_json::to_vec_pretty(&report)?)?;
     if pictures {
-        let shown = report::typical(library, SHOWN);
-        building_sheet::draw(library, &shown).write(&file("png"))?;
+        let typical = report::typical(library, SHOWN);
+        building_sheet::draw(library, &typical, "by role and size").write(&file("png"))?;
+        let repeated = report::most_repeated(library, SHOWN);
+        let sheet = building_sheet::draw(library, &repeated, "the most repeated first");
+        sheet.write(&out.join(format!("{}-repeats.png", library.style.key)))?;
     }
     Ok(report)
 }
@@ -265,30 +294,44 @@ fn write(out: &Path, library: &Library, tries: &Tries, pictures: bool) -> Result
 /// A line a style: what to look at first.
 fn table(reports: &[Report]) -> String {
     let mut out = format!(
-        "{:<24}{:>7}{:>7}  {:<20}{:>7}{:>7}{:>7}{:>9}{:>7}\n",
-        "style", "pieces", "walls", "middle wall", "known", "first", "top 5", "refused", "T cuts"
+        "{:<24}{:>8}{:>7}  {:<20}{:>7}{:>9}{:>7}{:>7}{:>9}\n",
+        "style",
+        "modules",
+        "walls",
+        "middle wall",
+        "solid",
+        "repeated",
+        "first",
+        "top 5",
+        "refused"
     );
     for r in reports {
         let wall = r.roles.iter().find(|row| row.role == Role::Wall);
         let [w, d, h] = wall.map_or([0.0; 3], |row| row.middle);
-        let e = &r.edges;
         let of = |part: usize, whole: usize| {
             format!("{:.0}%", 100.0 * part as f32 / whole.max(1) as f32)
         };
+        let solid: f32 = r
+            .solids
+            .iter()
+            .filter(|row| row.solid.has_body())
+            .map(|row| 100.0 * row.area)
+            .sum();
         let t = &r.tries;
         out += &format!(
-            "{:<24}{:>7}{:>7}  {:<20}{:>7}{:>7}{:>7}{:>9}{:>7}\n",
+            "{:<24}{:>8}{:>7}  {:<20}{:>7}{:>9}{:>7}{:>7}{:>9}\n",
             r.style,
-            r.pieces,
+            r.modules,
             wall.map_or(0, |row| row.count),
             format!("{w:.1} x {d:.1} x {h:.1}"),
-            of(e.known, e.known + e.left_out + e.open),
+            format!("{solid:.0}%"),
+            of(r.repeats.modules, r.modules),
             of(t.first, t.asked),
             of(t.first + t.top_five, t.asked),
             of(t.refused.values().sum(), t.asked),
-            r.tees.cuts,
         );
     }
+    out += "solid: the share of area in modules with a body\n";
     out
 }
 

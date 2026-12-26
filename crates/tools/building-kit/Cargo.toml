@@ -1,6 +1,6 @@
 [package]
 name = "building-kit"
-description = "Studio's building tool, UI-free: a level's own geometry cut into pieces with roles and measured open edges, and which pieces close an open edge (docs/apps/studio/building-tool.md)"
+description = "Studio's building tool, UI-free: a level's own geometry put together into modules with roles and measured joins, which modules close a join, and a floor plan filled with them (docs/apps/studio/building-tool.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -16,6 +16,8 @@ status = "in progress"
 # The vector helpers the geometry tools share.
 mesh-edit = { path = "../mesh-edit" }
 serde.workspace = true
+# `building.yaml`.
+serde_yaml_ng.workspace = true
 thiserror.workspace = true
 
 [lints]

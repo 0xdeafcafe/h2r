@@ -357,6 +357,10 @@ fn objectives_become_netgame_flags() {
         assert_eq!(z, 5.0);
     }
     assert_eq!((u16_at(f(7), 0x10), u16_at(f(7), 0x14)), (flag_type::TERRITORY, 3));
+    // A team's stand is in play with a flag each and with one; no other
+    // type here has flags.
+    let flags: Vec<u16> = (0..8).map(|k| u16_at(f(k), 0x16)).collect();
+    assert_eq!(flags, [3, 3, 3, 0, 0, 0, 0, 0]);
 }
 
 #[test]

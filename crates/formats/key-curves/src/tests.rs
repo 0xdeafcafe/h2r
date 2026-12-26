@@ -53,6 +53,7 @@ fn each_ease_has_its_own_formula() {
         (Ease::Free, 0.25),
     ] {
         near(ease.name(), two(ease).at(12.5), 2.0 + 4.0 * part, 1e-12);
+        near("as a fade", ease.of(0.25), part, 0.0);
     }
 }
 

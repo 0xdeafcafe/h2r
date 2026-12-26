@@ -1235,6 +1235,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::ANIM_NODES
         | m::ANIM_KEY_POSE
         | m::ANIM_KEYS
+        | m::ANIM_CLIP_EDIT
+        | m::ANIM_CLIP_LAYERS
+        | m::ANIM_GRAPH
+        | m::ANIM_GRAPH_FIND
+        | m::ANIM_GRAPH_CLIP
+        | m::ANIM_GRAPH_EDIT
         | m::ANIM_SAVE => {
             let map = t.path("timeline.map");
             std::fs::write(&map, super::anim::read_tests::read_map()).unwrap();
@@ -1249,6 +1255,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     | m::ANIM_NODES
                     | m::ANIM_KEY_POSE
                     | m::ANIM_KEYS
+                    | m::ANIM_CLIP_EDIT
+                    | m::ANIM_CLIP_LAYERS
                     | m::ANIM_SAVE
             ) {
                 let opened = call(
@@ -2419,7 +2427,7 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/pose_tests.rs drives the mouth by weight).
                         | m::POSE_LIPSYNC
                         // The stickman has no hand, foot or head for IK or the
-                        // Look tool (app/pose_ik.rs tests them on an invented arm).
+                        // Look tool (anim-edit/src/ik.rs tests them on an invented arm).
                         | m::POSE_IK
                         | m::POSE_LOOK
                         // A time of day needs a level or a game (api/tests/env_tests.rs).

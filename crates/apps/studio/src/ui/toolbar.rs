@@ -442,7 +442,7 @@ fn forge_off(app: &App, tool: Tool) -> Option<&'static str> {
 /// The same refusal applies on the strip and in both overflow lists.
 fn tool_off(app: &App, tool: Tool) -> Option<&'static str> {
     forge_off(app, tool).or_else(|| match tool {
-        Tool::Drop if app.session.selection().is_empty() && app.encounter_selected().is_none() => {
+        Tool::Drop if app.session.selection().is_empty() && app.desk().encounter_selected().is_none() => {
             Some("Select a placement or encounter first")
         }
         Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan if !app.blockout.on => {
