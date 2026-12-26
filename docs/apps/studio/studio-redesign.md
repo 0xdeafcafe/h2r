@@ -748,6 +748,7 @@ image = "preview.png"
 requires = ["core"]                # must be present and load first
 after = ["superbounce"]            # order only, when present
 features = ["pogo"]                # game features the content needs
+# built_from_disc = true           # holds the disc's geometry: it stays on the player's devices
 
 [credit]                           # live_proto::maps::Credit
 authors = ["Alexander Forbes-Reed"]
@@ -774,6 +775,8 @@ maps = "multiplayer"
 `maps` is `"multiplayer"`, `"campaign"`, `"mainmenu"`, `"shared"`,
 `"all"` (when omitted) or a list of map names. Unknown keys are refused
 (`deny_unknown_fields`, as `content::Manifest`).
+`built_from_disc` keeps a package off Live and out of every export
+([structure-pack.md](structure-pack.md), "Built from your disc").
 
 ### Contents
 

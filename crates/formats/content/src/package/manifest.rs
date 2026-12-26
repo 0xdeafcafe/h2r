@@ -47,6 +47,10 @@ pub struct Package {
     /// Game features the content needs (`pogo`, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    /// It holds what was built from the player's own disc, so it stays on
+    /// their devices ([`crate::disc_mark`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_from_disc: bool,
 }
 
 /// The `[credit]` table: the original authors, as the release credits them.

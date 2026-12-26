@@ -798,6 +798,7 @@ fn new_with_item(data: &Path, id: &str, name: &str, first: Option<(Item, &[u8])>
             requires: Vec::new(),
             after: Vec::new(),
             features: Vec::new(),
+            built_from_disc: false,
         },
         credit: Credit::default(),
         items: first.iter().map(|(item, _)| item.clone()).collect(),

@@ -20,6 +20,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use cli_help::Help;
+use content::disc_mark;
 use content::manifest::{MANIFEST_FILE, relative};
 use content::{Manifest, MapId};
 use content_hash::Sha256;
@@ -763,6 +764,17 @@ pub fn publish_member(
     if let Some(image) = &manifest.package.image {
         files.push((image, None));
     }
+    // Nothing is sent when any of it is built from the player's own disc.
+    for (file, _) in &files {
+        let p = dir.join(relative(file)?);
+        let held = std::fs::File::open(&p).and_then(disc_mark::read_holds);
+        if held.with_context(|| format!("reading {}", p.display()))? {
+            bail!(disc_mark::Refused {
+                name: format!("{file} in {}", manifest.display_name()),
+                way: disc_mark::Way::Publish,
+            });
+        }
+    }
     let mut image_hash = None;
     for (file, want) in files {
         let p = dir.join(relative(file)?);
@@ -905,6 +917,22 @@ mod tests {
         std::fs::write(pkg.join("snipers.ips"), b"PATCH changed").unwrap();
         let err = publish(&client, &accounts, None, &pkg, None, None).unwrap_err();
         assert!(format!("{err:#}").contains("SHA-256"), "{err:#}");
+
+        // Nor is one built from the maker's own disc, nor any file with it.
+        let marked = [&b"PATCH "[..], &disc_mark::seal(b"walls")].concat();
+        std::fs::write(pkg.join("walls.ips"), &marked).unwrap();
+        m.patches[0].sha256 = Sha256::of(b"PATCH changed");
+        m.patches.push(Layer {
+            file: "walls.ips".into(),
+            sha256: Sha256::of(&marked),
+        });
+        std::fs::write(pkg.join(MANIFEST_FILE), m.to_toml()).unwrap();
+        let err = publish(&client, &accounts, None, &pkg, None, None).unwrap_err();
+        let says = "walls.ips in Lockout Snipers is built from your own disc, so it can't be published.";
+        assert!(err.to_string().starts_with(says), "{err:#}");
+        let first = Sha256::of(b"PATCH changed");
+        let url = client.url(&format!("/content/{first}"));
+        assert!(client.agent.get(&url).call().is_err(), "nothing was sent");
         drop(server);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -729,3 +729,18 @@ fn a_sky_preset_route_names_a_game_and_a_sky_slot() {
     let bad = format!("{head}[[item]]\nkind = \"sky-preset\"\nsource = \"tags/a.skyp.yaml\"\nmaps = [\"h9:x\"]\n");
     assert!(Manifest::from_toml(&bad).is_err());
 }
+
+#[test]
+fn a_package_built_from_the_disc_says_so_and_no_other_changes() {
+    let plain = pogo();
+    assert!(!plain.package.built_from_disc);
+    assert!(!plain.to_toml().contains("built_from_disc"));
+    let mut marked = plain.clone();
+    marked.package.built_from_disc = true;
+    assert_eq!(Manifest::from_toml(&marked.to_toml()).unwrap(), marked);
+    // Taking the words out makes it another package.
+    assert_ne!(
+        PackageId::of(&marked, &pogo_lock()).unwrap(),
+        PackageId::of(&plain, &pogo_lock()).unwrap()
+    );
+}

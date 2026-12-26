@@ -63,6 +63,9 @@ deleted (413 over it). Uploads and publishes are rate limited per account
 
 A hash on the operator's
 retail list is refused (403), and so is a hash an admin blocked (410). A
+file that holds the mark of what is built from a player's own disc is refused
+(403) as it arrives, whatever it is called and wherever in it the mark is: in a
+map, or in what a patch writes. A
 server with no data directory stores nothing (503).
 
 A package is published as an event the author signs with their own key,
@@ -366,6 +369,7 @@ homes call over their store's `Holdings`), after the signature:
 | The manifest validates (`content::package::Manifest::validate`) | 400 |
 | The lock names exactly the manifest's files, at most 4096 | 400 |
 | `PackageId::of(manifest, lock)` is the stream's | 400 |
+| `built_from_disc` is not set ([structure-pack.md](../../../apps/studio/structure-pack.md), "Built from your disc") | 403 |
 | No `kit` item (first-party packages only) | 403 |
 | A `model` or `animation` item: the uploader's `model_uploads` is on and its uploads are on | 403 `model_uploads_not_approved: ...` |
 | No locked hash is on the retail list | 403 |
