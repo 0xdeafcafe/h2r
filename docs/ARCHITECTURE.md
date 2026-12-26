@@ -171,6 +171,7 @@ the workspace checks are in
 | `pogo` | formats | The Pogo Stick's looks, rig and placed weapon tags, shared by the kit and the game |  |  |
 | `rules` | formats | Scripted game types: the rules language, verified IR, capabilities and VM |  |  |
 | `settings` | formats | Our host settings as a schema: definitions, one store, atomic handles, one writer for settings.toml | [feature-engine.md](hooking/hooks/feature-engine.md) | done |
+| `shader-program` | formats | A compiled shader of our own as plain data: its WGSL, pictures, values and look, and the object block it reads, shared by the editor that writes one and the renderer that draws it | [shader-program.md](formats/shader-program/shader-program.md) | in progress |
 | `shaders` | formats | Xbox (NV2A) vertex microcode and register-combiner translation to WGSL | [shaders.md](formats/shaders/shaders.md) | done |
 | `tag-defs-data` | formats | The checked-in tag definition files, which binaries install into `tags` at startup | [tag-definitions.md](formats/tags/tag-definitions.md) | done |
 | `tag-names` | formats | Developer comparison of retail plugin layouts against the checked-in tag definitions |  |  |
@@ -310,6 +311,7 @@ the workspace checks are in
 | `collision-build` | tools | Compiles convex polygons to a Halo 2 collision BSP (planes, 3D and 2D trees, leaves, surfaces, winged edges, vertices), opens coll BSPs as editable meshes, rebuilds their BSP physics slots, makes collision from render faces, and adds solids to a structure's level collision with its per-leaf block and MOPP (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md), [modeling-targets.md](tools/mesh-edit/modeling-targets.md) | in progress |
 | `content-kit` (bin `content-gen`) | tools | The content kit: one tool that builds an item's content/<item>/ (parametric YAML sources, atlases, a kit.yaml manifest) into tags; the Pogo Stick, the Flood pod, the content stage and the Forge block-out pieces are its items | [content-stage.md](apps/studio/content-stage.md), [forge-blockout.md](extensions/forge/forge-blockout.md) | in progress |
 | `editor-core` | tools | UI-free parts of h2studio shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from | [editor.md](apps/studio/editor.md) | in progress |
+| `effect-edit` | tools | The effect documents of h2studio: an effe tag as events, items and curves on a timeline, with undo, copy and paste and templates, that writes back the same bytes when unchanged (docs/tools/effect-edit/effect-documents.md) | [effect-documents.md](tools/effect-edit/effect-documents.md), [effects.md](formats/tags/effects.md) | in progress |
 | `firefight-kit` | tools | Offline Firefight map kit |  |  |
 | `forge-build` | tools | Deterministic local Forge map materialisation over the user's Halo 2 maps |  |  |
 | `forge-nav` | tools | Generate nav for a Forge map: the bots' nav mesh over the structure BSP with the map's solid objects merged in, the teleporters linked, and its problems (docs/extensions/forge/forge-design.md, F9) | [forge-nav.md](tools/forge-nav/forge-nav.md) | in progress |

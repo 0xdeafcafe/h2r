@@ -513,6 +513,8 @@ pub struct Scenario {
     bsp_patches: Vec<BspPatch>,
     /// Other tags' grown blocks. See [`Self::set_tag_grown`].
     tag_grown: Vec<TagGrown>,
+    /// Those that hold grown blocks of their own.
+    tag_trees: Vec<TreeGrown>,
     /// New string IDs. See [`Self::set_tag_strings`].
     tag_strings: Vec<String>,
     /// The recordings block's writes. See [`Self::set_recording_changes`].
@@ -779,6 +781,7 @@ impl Scenario {
             tag_patches: Vec::new(),
             bsp_patches: Vec::new(),
             tag_grown: Vec::new(),
+            tag_trees: Vec::new(),
             tag_strings: Vec::new(),
             recording_patches: Vec::new(),
             recording_grown: Vec::new(),
@@ -1153,6 +1156,7 @@ impl Scenario {
             patches: self.tag_patches.clone(),
             bsp_patches: self.bsp_patches.clone(),
             tag_grown: self.tag_grown.clone(),
+            tree_grown: self.tag_trees.clone(),
             strings: self.tag_strings.clone(),
             raw_patches: self.geometry.raw_patches.clone(),
             raw_appends: self.geometry.raw_appends.clone(),
@@ -1492,15 +1496,17 @@ impl Scenario {
         &self.cinematic_patches
     }
 
-    /// Replace the other tags' grown blocks (all of them, not a delta).
+    /// Replace the other tags' grown blocks (all of them, not a delta):
+    /// `trees` are the ones that hold grown blocks of their own.
     /// Refused when a block's pair lies in this scenario's payload, or a
     /// patch from [`Self::set_tag_patches`] covers it (the pair is written
     /// at save, once the copy has its address).
-    pub fn set_tag_grown(&mut self, grown: Vec<TagGrown>) -> Result<()> {
+    pub fn set_tag_grown(&mut self, grown: Vec<TagGrown>, trees: Vec<TreeGrown>) -> Result<()> {
         let (lo, hi) = (self.address, self.address.saturating_add(self.size));
-        for g in &grown {
-            let end = g.root.saturating_add(8);
-            if g.root < hi && lo < end {
+        let whole = trees.iter().map(|g| (g.root, g.count, g.bytes.is_empty()));
+        for (root, count, empty) in grown.iter().map(|g| (g.root, g.count, g.bytes.is_empty())).chain(whole) {
+            let end = root.saturating_add(8);
+            if root < hi && lo < end {
                 return Err(Error::Refused(
                     "the scenario tag's bytes belong to the Scenario tool",
                 ));
@@ -1508,20 +1514,25 @@ impl Scenario {
             if self
                 .tag_patches
                 .iter()
-                .any(|(a, b)| *a < end && g.root < a.saturating_add(b.len() as u32))
+                .any(|(a, b)| *a < end && root < a.saturating_add(b.len() as u32))
             {
                 return Err(Error::Refused("a grown block's pair is also patched"));
             }
-            if g.bytes.is_empty() || g.count == 0 {
+            if empty || count == 0 {
                 return Err(Error::Refused("a grown block has no elements"));
             }
         }
         self.tag_grown = grown;
+        self.tag_trees = trees;
         Ok(())
     }
     /// The other tags' grown blocks.
     pub fn tag_grown(&self) -> &[TagGrown] {
         &self.tag_grown
+    }
+    /// The other tags' grown blocks that hold grown blocks of their own.
+    pub fn tag_trees(&self) -> &[TreeGrown] {
+        &self.tag_trees
     }
 
     /// Replace the string IDs to add (all of them, in order: the first

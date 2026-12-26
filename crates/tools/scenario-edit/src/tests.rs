@@ -2027,17 +2027,17 @@ fn another_tags_grown_block_is_appended_and_repointed() {
     };
     // Its pair may not also be patched, and the scenario's bytes are its own.
     s.set_tag_patches(vec![(pair + 4, vec![1])]).unwrap();
-    assert!(s.set_tag_grown(vec![g.clone()]).is_err());
+    assert!(s.set_tag_grown(vec![g.clone()], Vec::new()).is_err());
     s.set_tag_patches(vec![(pair + 0x20, vec![9])]).unwrap();
     let scnr = crate::TagGrown {
         root: META + SCNR as u32 + 0x10,
         ..g.clone()
     };
     assert!(matches!(
-        s.set_tag_grown(vec![scnr]),
+        s.set_tag_grown(vec![scnr], Vec::new()),
         Err(Error::Refused(_))
     ));
-    s.set_tag_grown(vec![g]).unwrap();
+    s.set_tag_grown(vec![g], Vec::new()).unwrap();
     assert_eq!(s.changes().tag_grown.len(), 1);
     let out = write(&src, &s);
     assert_eq!(out.len(), src.len() + 0x1000);

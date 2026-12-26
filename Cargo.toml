@@ -104,6 +104,7 @@ boot = { path = "crates/apps/boot" }
 campaign-cards = { path = "crates/formats/campaign-cards" }
 content = { path = "crates/formats/content" }
 key-curves = { path = "crates/formats/key-curves" }
+shader-program = { path = "crates/formats/shader-program" }
 content-hash = { path = "crates/formats/content-hash" }
 level-packs = { path = "crates/formats/level-packs" }
 level-store = { path = "crates/formats/level-store" }
