@@ -24,8 +24,10 @@ use crate::blend::{BlendMode, bytes, composite, fractions};
 use crate::canvas::{Canvas, check_size};
 use crate::error::Error;
 use crate::mask::Mask;
+use crate::painting::Painting;
 use crate::rect::Rect;
 use crate::resample::resample;
+use crate::text::Text;
 
 /// Undo steps kept (the oldest drop first).
 pub const HISTORY_LIMIT: usize = 256;
@@ -77,6 +79,9 @@ pub struct Node {
     pub lock_alpha: bool,
     /// What of it shows, on top of its opacity.
     pub mask: Option<LayerMask>,
+    /// What a text layer says. Painting on the layer drops it and keeps the
+    /// pixels.
+    pub text: Option<Text>,
     pub content: Content,
 }
 
@@ -98,6 +103,7 @@ impl Node {
             blend: BlendMode::Normal,
             lock_alpha: false,
             mask: None,
+            text: None,
             content,
         }
     }
@@ -440,6 +446,7 @@ pub struct Document {
     next: u32,
     rev: u64,
     dirty: Rect,
+    pub(crate) active: Option<Box<Painting>>,
 }
 
 impl Document {
@@ -460,6 +467,7 @@ impl Document {
             next: 1,
             rev: 0,
             dirty: Rect::default(),
+            active: None,
         })
     }
 
@@ -480,6 +488,7 @@ impl Document {
             next: 2,
             rev: 0,
             dirty: Rect::default(),
+            active: None,
         }
     }
 
@@ -570,6 +579,14 @@ impl Document {
         self.saved = None;
     }
 
+    /// Forgets every undo and redo step: the state now is the one opened.
+    pub fn forget_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.saved = Some(0);
+        self.rev = 0;
+    }
+
     /// Where the picture changed since the last call: what a view draws
     /// again.
     pub fn take_dirty(&mut self) -> Rect {
@@ -619,6 +636,9 @@ impl Document {
         kind: StepKind,
         f: impl FnOnce(&mut State) -> Result<Option<T>, Error>,
     ) -> Result<Option<T>, Error> {
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
         let mut next = self.state.clone();
         let Some(out) = f(&mut next)? else {
             return Ok(None);
@@ -630,8 +650,12 @@ impl Document {
         Ok(Some(out))
     }
 
-    /// Undoes the last step; what it was, or `None` with nothing to undo.
+    /// Undoes the last step; what it was, or `None` with nothing to undo or
+    /// a stroke in progress.
     pub fn undo(&mut self) -> Option<StepKind> {
+        if self.active.is_some() {
+            return None;
+        }
         let step = self.undo.pop()?;
         let (kind, state) = (step.kind, self.put_back(step.state));
         self.redo.push(Step { kind, state });
@@ -639,6 +663,9 @@ impl Document {
     }
 
     pub fn redo(&mut self) -> Option<StepKind> {
+        if self.active.is_some() {
+            return None;
+        }
         let step = self.redo.pop()?;
         let (kind, state) = (step.kind, self.put_back(step.state));
         self.undo.push(Step { kind, state });
@@ -665,8 +692,20 @@ impl Document {
         content: Content,
         place: Place,
     ) -> Result<NodeId, Error> {
+        self.add_with(name, content, None, place)
+    }
+
+    pub(crate) fn add_with(
+        &mut self,
+        name: &str,
+        content: Content,
+        text: Option<Text>,
+        place: Place,
+    ) -> Result<NodeId, Error> {
         let id = self.fresh();
-        let node = Arc::new(Node::new(id, name, content));
+        let mut node = Node::new(id, name, content);
+        node.text = text;
+        let node = Arc::new(node);
         self.edit(StepKind::Structure, |s| {
             insert(&mut s.nodes, place, node)?;
             Ok(Some(()))
@@ -884,6 +923,7 @@ impl Document {
             under.blend = blend;
             under.opacity = 1.0;
             under.mask = None;
+            under.text = None;
             under.visible = true;
             drop(list.splice(i - 1..=i, [Arc::new(under)]));
             Ok(Some(()))
@@ -989,6 +1029,7 @@ impl Document {
             let before = c.clone();
             f(c)?;
             let changed = c.changed_pixels(&before);
+            n.text = None;
             Ok((changed > 0).then_some(changed))
         })?;
         Ok(done.unwrap_or(0))
@@ -1012,6 +1053,7 @@ fn scale(
     if let Some(m) = &mut n.mask {
         m.cover = m.cover.resized(width, height)?;
     }
+    n.text = None;
     match &mut n.content {
         Content::Pixels(c) => {
             *c = match put {

@@ -1,6 +1,6 @@
 # bitmap-edit
 
-The Textures tool's canvas in `h2studio`: an RGBA8 image in shared tiles, a brush and eraser, a clone stamp, fill, levels, hue and invert, channel copy, flips and quarter turns, resampling and PNG in and out, with undo and a dirty-rectangle log. The edits are `BitmapOp` values, so the window's tools and the `bitmap.*` agent methods perform the same thing.
+The picture document and the canvas of `h2studio`. The document is layers, groups, adjustments, masks and a selection, painted with one brush engine; the Pixels bench (`workspace::pixels`) is a flat one. The Textures tool's canvas is an RGBA8 image in shared tiles, a brush and eraser, a clone stamp, fill, levels, hue and invert, channel copy, flips and quarter turns, resampling and PNG in and out, with undo and a dirty-rectangle log. The edits are `BitmapOp` values, so the window's tools and the `bitmap.*` agent methods perform the same thing.
 
 ## Where it sits
 
@@ -17,7 +17,10 @@ The Textures tool's canvas in `h2studio`: an RGBA8 image in shared tiles, a brus
 - `src/blend.rs`: `BlendMode`, the 25 layer modes of Photoshop CS4, and the composite of a pixel.
 - `src/adjustment.rs`: `Adjustment`, the adjustment layers (levels, curves, hue and saturation, brightness and contrast, colour balance, invert), and `Curve`.
 - `src/bitmap.rs`: `Bitmap` (layers per image face or slice, undo, stroke in progress, dirty log), `BitmapOp`, `Applied`, `LayerId`.
-- `src/brush.rs`: `Brush`, `stamp`, `stamp_with` (a stamp whose colour comes from a sampler: the clone stamp), `Stroke` (spacing carried across calls), `paint`.
+- `src/engine.rs`: `PaintBrush` and `BrushStroke`, a stroke as a sheet of coverage: size, hardness, opacity, flow, spacing, roundness, angle, tip picture and pressure.
+- `src/painting.rs`: the document's strokes (brush, eraser, clone, heal; on pixels or a mask), gradient, bucket, text and transform.
+- `src/heal.rs`, `src/gradient.rs`, `src/text.rs` (`GlyphSource`, the font its owner passes in), `src/warp.rs`: what those use.
+- `src/brush.rs`: the Textures tool's `Brush`, `stamp`, `stamp_with` (a stamp whose colour comes from a sampler: the clone stamp), `Stroke`, `paint`, and the round tip and the spacing both brushes share.
 - `src/fill.rs`: `fill_rect` and `flood` by tolerance, limited to a selection.
 - `src/adjust.rs`: `Adjust` (invert, levels, hsv) over a rectangle and channels.
 - `src/transform.rs`: `copy_channel` (a channel or the Rec. 601 luma into other channels) and `turn` (a flip or a quarter turn of a rectangle).
@@ -27,7 +30,7 @@ The Textures tool's canvas in `h2studio`: an RGBA8 image in shared tiles, a brus
 
 ## Tests
 
-`cargo xtask test -p bitmap-edit`. All synthetic: stamp, line, clone, fill, channel copy and turn pixels; an undo snapshot sharing the tiles a stroke did not touch; the dirty log; resampling and PNG round trips; every blend mode against its formula, groups, adjustment layers and the tiles an undo step holds; what each selection tool selects, growing, feathering and masks; ops through JSON.
+`cargo xtask test -p bitmap-edit`. All synthetic: stamp, line, clone, fill, channel copy and turn pixels; an undo snapshot sharing the tiles a stroke did not touch; the dirty log; resampling and PNG round trips; every blend mode against its formula, groups, adjustment layers and the tiles an undo step holds; what each selection tool selects, growing, feathering and masks; strokes, healing, gradients, the bucket, text and transforms; ops through JSON.
 
 ## Docs
 
