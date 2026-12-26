@@ -8,8 +8,9 @@ use map::TagId;
 use scenario_edit::geometry::{
     self, Bounds, Camera, Gameplay, Vec3, add, cross, dot, normalize, scale, sub, transform,
 };
-use scenario_edit::gameplay_view::{Annotation, Projected, Target};
+use scenario_edit::gameplay_view::{Annotation, Projected, Shape, Target};
 use scenario_edit::layers::LayerId;
+use scenario_edit::marker_view::game_markers::{Source, SpawnUse};
 use scenario_edit::render::{Instance, object_light};
 use scenario_edit::{BlockKind, Session};
 
@@ -507,6 +508,25 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 label.base = false;
                 label
             }
+            Target::SpawnZone(i) => {
+                let zones = app.session.scenario().map(|s| s.spawn_zones());
+                let Some(zone) = zones.and_then(|z| z.zones.get(i)) else {
+                    continue;
+                };
+                let title = match zone.spawn {
+                    SpawnUse::Respawn => "Respawn zone",
+                    SpawnUse::Start => "Initial spawn zone",
+                };
+                let text = match &zone.name {
+                    Some(name) => format!("{title} · {name}"),
+                    None => title.to_owned(),
+                };
+                let colour = theme::placement_color(BlockKind::StartingLocations, zone.team().map(i64::from));
+                let mut label = Label::new(at, text, colour.map(|c| (255.0 * c).round() as u8));
+                label.detail = format!("weight {}", zone.weight);
+                label.base = false;
+                label
+            }
             Target::Placement(block, i) => {
                 let Some(marker) = markers.get(&(block, i)) else {
                     continue;
@@ -523,6 +543,10 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 label.detail = game.detail().unwrap_or_default();
                 label.selected = a.members.iter().any(|m| selection.contains(m));
                 label.base = relevant(&game, ty);
+                if label.selected && let Some(material) = borrowed_material(app, a) {
+                    let gap = if label.detail.is_empty() { "" } else { " · " };
+                    label.detail = format!("{}{gap}{material}", label.detail);
+                }
                 label
             }
         };
@@ -534,6 +558,17 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
         labels.push(label);
     }
     labels
+}
+
+/// What a selected area's caption says of its boundary when it is not the
+/// game's own for that marker, or the open map has no shader for it.
+fn borrowed_material(app: &App, a: &Annotation) -> Option<&'static str> {
+    let Shape::Marker { placed, .. } = &a.shape else { return None };
+    let boundary = placed.boundary()?;
+    if super::gameplay::hill_shader(&app.tags).is_none() {
+        return Some("no hill shader in this map, drawn as a plain glow");
+    }
+    (boundary.source == Source::Nearest).then_some("drawn with the hill's boundary")
 }
 
 #[cfg(test)]
