@@ -1,23 +1,24 @@
 # World pick: hover and click anything drawn
 
 Status: Partly built. Clusters, instances, water, objects, lights, lens flares, decals and the sky are picked through the game's CPU pick; the GPU pick target is not built (see "Rules and limits"). Not run against a game yet.
-Code: `crates/apps/studio/src/app/world_pick.rs` (`WorldPicks`, `App::world_pick_source`, `App::select_world_pick`), `play/world_pick.rs` (the pump), `viewport/world_pick.rs` (`overlay`, `click`), `ui/world_pick.rs` (the Inspector head, the Outliner rows), `api/world_pick.rs` (`world.pick`); the game's `crates/extensions/game-render/src/world_pick_agent.rs` and `crates/extensions/agent-proto-render/src/world_pick.rs` (`PickId`, `PickRecord`, `compose_picks`). Tests: `studio::api::tests::world_pick_tests`, `studio::app::world_pick::tests`, `agent_proto_render::world_pick::tests`.
+Code: `crates/apps/studio/src/app/world_pick.rs` (`WorldPicks`, `App::world_pick_source`, `App::select_world_pick`), `play/world_pick.rs` (the pump), `viewport/world_pick.rs` (`overlay`, `click`), `ui/screens/world/properties.rs` (the pane), `ui/world_pick.rs` (the old page's head and rows), `api/world_pick.rs` (`world.pick`); the game's `crates/extensions/game-render/src/world_pick_agent.rs` and `crates/extensions/agent-proto-render/src/world_pick.rs` (`PickId`, `PickRecord`, `compose_picks`). Tests: `studio::api::tests::world_pick_tests`, `studio::app::world_pick::tests`, `agent_proto_render::world_pick::tests`.
 Switch: none.
 
 In the objects mode with no tool armed, whatever the game drew under the
 pointer has a hover and a click, as placements do. Studio's own pick
 (placements, live objects, markers, volumes) answers first; the paired
 game's `world.pick` answers the rest. A click opens the thing's source in
-the side Inspector beside the World, editable in place
-([editor-tags.md](editor-tags.md#the-side-inspector)), with no page or tool
-change.
+Properties beside the World, with no page or tool change. Objects come before
+anything else, and the structure (the ground, walls, roofs and built-in pieces)
+is picked only while it is what is worked on: **Structure** in the Level pane,
+`world.tool {structure: true}`. A press on the ground otherwise selects nothing.
 
 | Under the pointer | Hover label | A click selects |
 |---|---|---|
-| a cluster's part | `Cluster 14 · bsp_02` | the cluster as the area, its shader in the Inspector |
-| an instanced-geometry placement | `Instance 3 · definition 12 (×12) · bsp_02` | the definition as the area, its shader |
+| a cluster's part | `Cluster 14 · bsp_02` | the cluster as the area, its shader in Properties; only while the structure is worked on |
+| an instanced-geometry placement | `Instance 3 · definition 12 (×12) · bsp_02` | the definition as the area, its shader; only while the structure is worked on |
 | a part the water renderer draws | `Water · lake_water shader` | its shader (the cluster or instance as the area) |
-| a light, within 12 pixels of its origin | `Light · temple_beam (placed light 3)` | its `ligh`; the head names what made it: the placement, the object or the effect's marker |
+| a light, within 12 pixels of its origin | `Light · temple_beam (placed light 3)` | its `ligh`; Properties names what lit it and the object it is on |
 | a lens flare's point | `Lens flare · sun` | its lens |
 | a decal quad | `Decal · bitmap name` | its bitmap |
 | an object's sphere (when Studio's own pick has none) | `Object · column` | its definition |
@@ -36,19 +37,18 @@ sequenceDiagram
   P->>G: world.pick {x, y, unit: fraction}
   G-->>P: {hit, under}
   P->>W: answered: the hover, or a click's answer
-  V->>W: click: seen_at(uv), or ask and select on the answer
-  W->>W: select_world_pick: area, tag, Inspector
+  V->>W: click: taken_at(uv), or ask and select on the answer
+  W->>W: select_world_pick: area, tag, Properties
 ```
 
 | Step | Rule | Where |
 |---|---|---|
 | Ask | Only while the pointer is over the picture, free, in the objects mode with nothing of Studio's under it. Studio keeps the point in pane coordinates and sends fractions of the full frame, including the overscan margin. One call is in flight at a time. A call unanswered after 1.5 s is given up | `WorldPicks::next_call_in` |
 | Hover | The answer is shown while the pointer is within 0.6 % of the picture of its point: the area's outline, or a ring at a light, flare, object or decal, and a chip with the label at the cursor | `viewport/world_pick.rs` `overlay` |
-| Click | A click Studio's pick answers with `Select(None)` takes the hover's record instead; the same spot again takes the next record under it. With no answer yet the click is asked and selected when it answers | `viewport/world_pick.rs` `click` |
+| Click | A click Studio's pick answers with `Select(None)` takes the first of the hover's records `taken` lists: those seen, objects first, the structure only while it is worked on. The same spot again takes the next. With none, nothing is selected. With no answer yet the click is asked; the answer's ray goes through Studio's own pick first, so a placement or a live object wins over the ground the game drew behind it | `viewport/world_pick.rs` `click`, `taken`, `App::land_world_click` |
 | Source | The record's shader or definition is found by name in the open map, of its group (`shad`, `ligh`, `lens`, `bitm`); a cluster by its index in the BSP's list, an instance's definition from the BSP's placements (`StructureRender::instances`) | `App::world_pick_source` |
 | Select | The area becomes `areas.selected` without framing; the tag is selected (`NavAction::SelectTag`); a record with no tag clears the selection | `App::select_world_pick` |
-| Inspector | **Picked in the World**: the label, kind, shader or tag, definition, part, what made a light, its placement, object and marker, the pick ID; **Edit geometry** and **Frame** for an area; then the tag's chain | `ui/world_pick.rs` `inspector_head` |
-| Outliner | **In the World**: the pick and what is under it, a row each; a row's click selects it | `ui/world_pick.rs` `outliner_rows` |
+| Properties | What it is and its number, and the BSP; its material, light, glare, picture or object tag as a tag field that opens it in a tab; how often a built-in piece stands; what lit a light and the object it is on; where the press landed. **Go to it**, **Edit its shape** for an area, **Style this water** for the level's own water. **Under the pointer too**: what is under it, a row each; a press selects it | `ui/screens/world/properties.rs` |
 
 Moving the camera clears the hover even when the pointer stays still.
 A late hover reply from the old pose is ignored. A click stays pending
@@ -88,6 +88,6 @@ holds (`agent_proto_render::PickId`):
 
 ## Not verified
 
-- A hover and click on a running game: the pick on Studio's own game at rest, an instance's shader and a light's `ligh` opening in the Inspector.
+- A hover and click on a running game: the pick on Studio's own game at rest, an instance's shader and a light's `ligh` shown in Properties.
 - The pick's time per call on a large level (Delta Halo's BSPs).
 - Whether a light's origin sits where a lamp's glow is drawn, for the 12-pixel radius.

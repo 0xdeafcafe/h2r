@@ -1288,6 +1288,9 @@ pub struct App {
     /// The adaptive Director and the ordinary listener's request queue.
     pub incursion: crate::director::live::Handle,
     pub incursion_door: Option<crate::api::server::IncursionDoor>,
+    /// Studio runs with no window (`--serve`, `--screenshot`): how fast the
+    /// picture comes says nothing of the game then.
+    pub no_window: bool,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
@@ -1540,6 +1543,7 @@ impl App {
             expedition: Default::default(),
             incursion: Default::default(),
             incursion_door: None,
+            no_window: false,
             image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),

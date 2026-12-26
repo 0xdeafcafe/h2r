@@ -192,3 +192,81 @@ fn every_tool_says_what_the_next_press_does() {
         assert!(!hand.does().is_empty() && !hand.does().ends_with('.'), "{}", hand.name());
     }
 }
+
+/// A thing the game says is under the pointer, with no tag behind it that
+/// the invented level holds.
+fn drawn(kind: &str, more: serde_json::Value) -> agent_proto_render::PickRecord {
+    let mut v = serde_json::json!({
+        "id": [1, 2], "key": format!("{kind}:1:2"), "kind": kind, "label": kind, "distance": 3.0, "point": [1.0, 2.0, 0.5],
+    });
+    v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn properties_is_the_level_until_something_is_picked() {
+    world("world-properties-level", |h, app| {
+        for part in ["###level-itself", "###level-size", "###level-faces", "###level-game-types", "###level-file"] {
+            assert!(h.scene.find(&format!("pane-world-properties>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-properties>###level-file");
+        assert!(h.scene.find("pane-world-properties>###level-scenario").is_ok(), "the file opens");
+        app.dispatch(Action::Select(Some((BlockKind::Scenery, 0))));
+        frames(h, app, 3);
+        assert!(h.scene.find("pane-world-properties>###level-itself").is_err());
+    });
+}
+
+#[test]
+fn a_picked_piece_says_what_it_is_its_material_and_what_is_under_it() {
+    world("world-properties-piece", |h, app| {
+        let light = drawn("light", serde_json::json!({"definition": "objects\\lamp", "source": "effect"}));
+        let decal = drawn("decal", serde_json::json!({"definition": "decals\\scorch"}));
+        app.select_world_pick(decal, vec![light]);
+        frames(h, app, 3);
+        for part in ["###piece", "###piece-kind", "###piece-tag", "###piece-go"] {
+            assert!(h.scene.find(&format!("pane-world-properties>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-properties>###piece-geometry").is_err(), "a decal has no shape to change");
+        press(h, app, "pane-world-properties>###piece-under-0");
+        let picked = app.world_picked().expect("the one under it is picked");
+        assert_eq!(picked.record.kind, "light");
+        assert_eq!(picked.under.len(), 1, "and the first is under it");
+        assert!(h.scene.find("pane-world-properties>###piece-made-by").is_ok());
+        press(h, app, "pane-world-properties>###piece-go");
+        assert_eq!(app.session.camera().target, [1.0, 2.0, 0.5]);
+    });
+}
+
+#[test]
+fn the_structure_is_worked_on_from_its_row_and_left_from_the_status_bar() {
+    world("world-structure", |h, app| {
+        press(h, app, "pane-world-level>###level-structure");
+        assert!(app.world.structure);
+        press(h, app, "##status-row>###world-structure");
+        assert!(!app.world.structure);
+        assert!(h.scene.find("##status-row>###world-structure").is_err());
+    });
+}
+
+#[test]
+fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
+    world("world-water", |h, app| {
+        press(h, app, "strip-world>##water");
+        assert!(h.scene.find("win:pane-world-water").is_ok());
+        assert!(h.scene.find("tools-world>###water-new-style").is_ok());
+        assert!(h.scene.find("pane-world-water>###water-look").is_ok(), "the next sheet's look");
+        app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.5, None, None).unwrap();
+        frames(h, app, 2);
+        press(h, app, "pane-world-water>###waters-water-1");
+        assert_eq!(app.water.selected.as_deref(), Some("water-1"));
+        for part in ["###water-height", "###water-go", "###water-remove"] {
+            assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-water>###water-remove");
+        assert!(app.water.doc().surfaces.is_empty());
+        press(h, app, "strip-world>##path");
+        assert!(h.scene.find("win:pane-world-path").is_ok());
+        assert!(h.scene.find("win:pane-world-water").is_err(), "the pane goes with its tool");
+    });
+}

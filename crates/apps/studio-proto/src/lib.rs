@@ -270,6 +270,10 @@ pub mod method {
     pub const WORLD_GET: &str = "world.get";
     pub const WORLD_SOURCE: &str = "world.source";
     pub const WORLD_MOVE: &str = "world.move";
+    // The tool in hand over the level, what Place puts down and whether the
+    // structure is worked on (api/world.rs; docs/apps/studio/screens.md,
+    // "The World's tools").
+    pub const WORLD_TOOL: &str = "world.tool";
     // The lighting of Studio's own game (api/world.rs; docs/apps/studio/game-view.md, "Lighting").
     pub const WORLD_LIGHTING: &str = "world.lighting";
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
