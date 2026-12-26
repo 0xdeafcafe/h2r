@@ -1,7 +1,7 @@
 //! The sound editor, UI-free: waveform edits as a list over a source WAV
 //! that is never rewritten (docs/apps/studio/studio-redesign.md, "The sound
-//! editor"), and a many-track document of clips over such sources. See the
-//! README.
+//! editor"), and a many-track document of clips over such sources
+//! (docs/tools/sound-edit/sound-editor.md). See the README.
 mod doc;
 mod edit;
 pub mod envelope;
@@ -12,8 +12,10 @@ pub mod lipsync;
 pub mod loops;
 pub mod mix;
 pub mod mixdown;
+pub mod overview;
 pub mod pool;
 pub mod project;
+pub mod spectrogram;
 pub mod take;
 pub mod tempo;
 mod wave;
