@@ -68,52 +68,64 @@ pub const fn dot(cx: f32, cy: f32, radius: f32) -> Stroke {
     }
 }
 
-/// Envy (active camouflage): a ring whose right half has faded to dots.
+/// Envy (active camouflage): a head and shoulders whose right half has
+/// faded to dots.
 const ENVY: &[Stroke] = &[
-    arc(0.0, 0.0, 0.6, 90.0, 270.0),
-    dot(0.3, 0.52, 0.08),
-    dot(0.6, 0.0, 0.08),
-    dot(0.3, -0.52, 0.08),
+    arc(0.0, 0.46, 0.3, 80.0, 280.0),
+    arc(0.0, -0.74, 0.62, 88.0, 180.0),
+    l(-0.62, -0.74, 0.0, -0.74),
+    dot(0.28, 0.62, 0.08),
+    dot(0.3, 0.32, 0.08),
+    dot(0.31, -0.2, 0.08),
+    dot(0.54, -0.43, 0.08),
+    dot(0.62, -0.74, 0.08),
+    dot(0.31, -0.74, 0.08),
 ];
 
-/// Grunt Birthday Party (confetti): a burst of eight rays round a ring.
+/// Grunt Birthday Party (confetti): a party popper going off.
 const GRUNT_BIRTHDAY_PARTY: &[Stroke] = &[
-    ring(0.0, 0.0, 0.18),
-    l(0.38, 0.0, 0.72, 0.0),
-    l(0.269, 0.269, 0.509, 0.509),
-    l(0.0, 0.38, 0.0, 0.72),
-    l(-0.269, 0.269, -0.509, 0.509),
-    l(-0.38, 0.0, -0.72, 0.0),
-    l(-0.269, -0.269, -0.509, -0.509),
-    l(0.0, -0.38, 0.0, -0.72),
-    l(0.269, -0.269, 0.509, -0.509),
+    l(-0.74, -0.74, -0.42, 0.14),
+    l(-0.74, -0.74, 0.14, -0.42),
+    l(-0.42, 0.14, 0.14, -0.42),
+    l(0.1, 0.1, 0.48, 0.48),
+    l(-0.12, 0.34, -0.02, 0.72),
+    l(0.34, -0.12, 0.72, -0.02),
+    dot(0.3, 0.78, 0.08),
+    dot(0.78, 0.3, 0.08),
 ];
 
-/// Assassins (enemies cloaked): a diamond with its corners missing round a
-/// point.
+/// Assassins (enemies cloaked): a dagger, point down.
 const ASSASSINS: &[Stroke] = &[
-    l(0.18, 0.54, 0.54, 0.18),
-    l(0.54, -0.18, 0.18, -0.54),
-    l(-0.18, -0.54, -0.54, -0.18),
-    l(-0.54, 0.18, -0.18, 0.54),
-    dot(0.0, 0.0, 0.1),
+    l(-0.17, 0.24, -0.17, -0.42),
+    l(-0.17, -0.42, 0.0, -0.78),
+    l(0.17, 0.24, 0.17, -0.42),
+    l(0.17, -0.42, 0.0, -0.78),
+    l(-0.46, 0.24, 0.46, 0.24),
+    l(0.0, 0.24, 0.0, 0.66),
+    dot(0.0, 0.72, 0.12),
 ];
 
-/// Thunderstorm (enemies promoted): two rank chevrons under a star point.
+/// Thunderstorm (enemies promoted): a cloud and its lightning.
 const THUNDERSTORM: &[Stroke] = &[
-    l(-0.6, -0.05, 0.0, 0.45),
-    l(0.0, 0.45, 0.6, -0.05),
-    l(-0.6, -0.55, 0.0, -0.05),
-    l(0.0, -0.05, 0.6, -0.55),
-    dot(0.0, 0.72, 0.09),
+    arc(-0.44, 0.2, 0.26, 90.0, 270.0),
+    arc(0.0, 0.36, 0.4, 15.0, 165.0),
+    arc(0.44, 0.2, 0.26, 270.0, 450.0),
+    l(-0.44, -0.06, -0.3, -0.06),
+    l(0.44, -0.06, 0.36, -0.06),
+    l(0.12, 0.12, -0.16, -0.3),
+    l(-0.16, -0.3, 0.16, -0.3),
+    l(0.16, -0.3, -0.12, -0.78),
 ];
 
-/// Famine (dropped weapons half empty): a ring with only its lower part
-/// filled.
+/// Famine (dropped weapons half empty): a curved magazine with two rounds
+/// left in the bottom of it.
 const FAMINE: &[Stroke] = &[
-    ring(0.0, 0.0, 0.65),
-    l(-0.5, -0.25, 0.5, -0.25),
-    l(-0.36, -0.45, 0.36, -0.45),
+    arc(-1.4, 0.55, 1.3, -38.0, 8.0),
+    arc(-1.4, 0.55, 1.92, -38.0, 8.0),
+    l(-0.113, 0.731, 0.501, 0.817),
+    l(-0.454, -0.189, 0.192, -0.694),
+    l(-0.155, -0.169, 0.079, -0.305),
+    l(0.013, 0.09, 0.27, 0.007),
 ];
 
 /// I Would Have Been Your Daddy (rare lines): a speech ring with three dots
@@ -133,26 +145,46 @@ const BLIND: &[Stroke] = &[
     l(-0.55, -0.55, 0.55, 0.55),
 ];
 
-/// Ghost (no flinching): a plumb line hanging dead still.
+/// Ghost (no flinching): a ghost.
 const GHOST: &[Stroke] = &[
-    l(-0.4, 0.7, 0.4, 0.7),
-    l(0.0, 0.7, 0.0, -0.25),
-    dot(0.0, -0.45, 0.2),
+    arc(0.0, 0.22, 0.54, 0.0, 180.0),
+    l(-0.54, 0.22, -0.54, -0.72),
+    l(0.54, 0.22, 0.54, -0.72),
+    l(-0.54, -0.72, -0.27, -0.5),
+    l(-0.27, -0.5, 0.0, -0.72),
+    l(0.0, -0.72, 0.27, -0.5),
+    l(0.27, -0.5, 0.54, -0.72),
+    dot(-0.2, 0.2, 0.1),
+    dot(0.2, 0.2, 0.1),
 ];
 
-/// Black Eye (melee recharges the shield): a shield's arc over a blow.
+/// Black Eye (melee recharges the shield): a fist.
 const BLACK_EYE: &[Stroke] = &[
-    arc(0.0, -0.1, 0.7, 20.0, 160.0),
-    l(-0.25, -0.35, 0.25, 0.15),
-    l(-0.25, 0.15, 0.25, -0.35),
+    arc(-0.48, 0.38, 0.16, 0.0, 180.0),
+    arc(-0.16, 0.46, 0.16, 0.0, 180.0),
+    arc(0.16, 0.46, 0.16, 0.0, 180.0),
+    arc(0.48, 0.38, 0.16, 0.0, 180.0),
+    l(-0.32, 0.42, -0.32, 0.06),
+    l(0.0, 0.46, 0.0, 0.06),
+    l(0.32, 0.42, 0.32, 0.06),
+    l(-0.64, 0.38, -0.64, -0.24),
+    l(0.64, 0.38, 0.64, -0.24),
+    l(-0.64, -0.24, -0.38, -0.5),
+    l(0.64, -0.24, 0.38, -0.5),
+    l(-0.38, -0.5, -0.38, -0.78),
+    l(0.38, -0.5, 0.38, -0.78),
+    l(-0.32, -0.22, 0.24, -0.22),
 ];
 
-/// Catch (more grenades thrown): a dashed throw landing.
+/// Catch (more grenades thrown): a grenade on its way through the air.
 const CATCH: &[Stroke] = &[
-    arc(0.0, -0.55, 0.95, 40.0, 60.0),
-    arc(0.0, -0.55, 0.95, 75.0, 105.0),
-    arc(0.0, -0.55, 0.95, 120.0, 140.0),
-    dot(0.7, -0.4, 0.11),
+    ring(0.3, -0.2, 0.36),
+    l(0.18, 0.14, 0.08, 0.44),
+    l(-0.06, 0.4, 0.34, 0.54),
+    l(0.34, 0.54, 0.66, 0.28),
+    dot(-0.3, -0.06, 0.1),
+    dot(-0.55, -0.27, 0.09),
+    dot(-0.73, -0.56, 0.08),
 ];
 
 /// Sputnik (things fly far): a body with an orbit and its satellite.
@@ -162,49 +194,86 @@ const SPUTNIK: &[Stroke] = &[
     dot(0.657, 0.176, 0.1),
 ];
 
-/// Iron (co-op restarts on a death): a loop that comes round to its
-/// start.
+/// Iron (co-op restarts on a death): an anvil.
 const IRON: &[Stroke] = &[
-    arc(0.0, 0.0, 0.6, 60.0, 360.0),
-    l(0.6, 0.12, 0.38, -0.12),
-    l(0.6, 0.12, 0.8, -0.12),
+    l(-0.76, 0.46, 0.7, 0.46),
+    l(0.7, 0.46, 0.7, 0.2),
+    l(0.7, 0.2, 0.26, -0.02),
+    l(0.26, -0.02, 0.26, -0.26),
+    l(0.26, -0.26, 0.54, -0.56),
+    l(0.54, -0.56, -0.5, -0.56),
+    l(-0.5, -0.56, -0.22, -0.26),
+    l(-0.22, -0.26, -0.22, -0.02),
+    l(-0.22, -0.02, -0.52, 0.12),
+    l(-0.52, 0.12, -0.76, 0.46),
 ];
 
-/// Mythic (enemies tougher): nested rings.
+/// Mythic (enemies tougher): a horned helm.
 const MYTHIC: &[Stroke] = &[
-    ring(0.0, 0.0, 0.68),
-    ring(0.0, 0.0, 0.42),
-    ring(0.0, 0.0, 0.16),
+    arc(0.0, 0.1, 0.42, 0.0, 180.0),
+    l(-0.42, 0.1, -0.42, -0.42),
+    l(0.42, 0.1, 0.42, -0.42),
+    l(-0.42, -0.42, -0.16, -0.78),
+    l(0.42, -0.42, 0.16, -0.78),
+    l(-0.16, -0.78, 0.16, -0.78),
+    l(-0.12, 0.04, 0.12, 0.04),
+    l(0.0, 0.04, 0.0, -0.4),
+    arc(-0.36, 0.72, 0.42, 180.0, 262.0),
+    arc(0.36, 0.72, 0.42, 278.0, 360.0),
 ];
 
-/// Angry (enemies fire faster): three chevrons pressing forward.
+/// Angry (enemies fire faster): a flame with a scowl.
 const ANGRY: &[Stroke] = &[
-    l(-0.55, 0.45, -0.25, 0.0),
-    l(-0.25, 0.0, -0.55, -0.45),
-    l(-0.1, 0.45, 0.2, 0.0),
-    l(0.2, 0.0, -0.1, -0.45),
-    l(0.35, 0.45, 0.65, 0.0),
-    l(0.65, 0.0, 0.35, -0.45),
+    arc(0.0, -0.22, 0.56, 180.0, 360.0),
+    l(-0.56, -0.22, -0.46, 0.4),
+    l(-0.46, 0.4, -0.2, 0.18),
+    l(-0.2, 0.18, 0.06, 0.8),
+    l(0.06, 0.8, 0.46, 0.26),
+    l(0.46, 0.26, 0.56, -0.22),
+    l(-0.3, -0.16, -0.13, -0.27),
+    l(0.3, -0.16, 0.13, -0.27),
 ];
 
-/// Bandana (endless ammunition): two rings joined, an endless line.
-const BANDANA: &[Stroke] = &[ring(-0.36, 0.0, 0.32), ring(0.36, 0.0, 0.32)];
+/// Bandana (endless ammunition): a face under a knotted headband.
+const BANDANA: &[Stroke] = &[
+    ring(-0.22, 0.0, 0.58),
+    l(-0.73, 0.28, 0.29, 0.28),
+    l(-0.79, -0.04, 0.35, -0.04),
+    l(0.34, 0.12, 0.8, 0.4),
+    l(0.34, 0.12, 0.78, -0.14),
+    dot(-0.4, -0.27, 0.08),
+    dot(-0.04, -0.27, 0.08),
+];
 
-/// Acrophobia (flight): an arrow rising on two wings.
+/// Acrophobia (flight): a pair of wings and the way up.
 const ACROPHOBIA: &[Stroke] = &[
-    l(0.0, -0.6, 0.0, 0.65),
-    l(0.0, 0.65, -0.28, 0.37),
-    l(0.0, 0.65, 0.28, 0.37),
-    l(-0.6, -0.1, -0.2, 0.1),
-    l(0.6, -0.1, 0.2, 0.1),
+    l(-0.17, 0.0, -0.8, 0.4),
+    l(-0.8, 0.4, -0.72, 0.0),
+    l(-0.72, 0.0, -0.5, -0.04),
+    l(-0.5, -0.04, -0.44, -0.34),
+    l(-0.44, -0.34, -0.17, -0.44),
+    l(-0.17, 0.0, -0.17, -0.44),
+    l(0.17, 0.0, 0.8, 0.4),
+    l(0.8, 0.4, 0.72, 0.0),
+    l(0.72, 0.0, 0.5, -0.04),
+    l(0.5, -0.04, 0.44, -0.34),
+    l(0.44, -0.34, 0.17, -0.44),
+    l(0.17, 0.0, 0.17, -0.44),
+    l(0.0, 0.62, -0.24, 0.36),
+    l(0.0, 0.62, 0.24, 0.36),
 ];
 
-/// Low Gravity: a ball floating above the ground.
+/// Low Gravity: a boot, and the lift under it.
 const LOW_GRAVITY: &[Stroke] = &[
-    ring(0.0, 0.3, 0.32),
-    l(-0.7, -0.6, 0.7, -0.6),
-    l(-0.25, -0.42, -0.25, -0.22),
-    l(0.25, -0.42, 0.25, -0.22),
+    l(-0.4, 0.78, 0.08, 0.78),
+    l(-0.4, 0.78, -0.4, 0.04),
+    l(0.08, 0.78, 0.08, 0.44),
+    l(0.08, 0.44, 0.36, 0.36),
+    arc(0.36, 0.2, 0.16, -90.0, 90.0),
+    l(-0.4, 0.04, 0.36, 0.04),
+    l(0.0, -0.26, 0.0, -0.78),
+    l(0.0, -0.26, -0.24, -0.5),
+    l(0.0, -0.26, 0.24, -0.5),
 ];
 
 /// Fall Damage: an arrow striking the ground and cracking it.
@@ -228,12 +297,15 @@ const UNLIMITED_AMMO: &[Stroke] = &[
     l(-0.65, -0.62, 0.65, -0.62),
 ];
 
-/// Unlimited Grenades: a banded sphere with its pin.
+/// Unlimited Grenades: a grenade, in a loop that comes back to its start.
 const UNLIMITED_GRENADES: &[Stroke] = &[
-    ring(0.0, -0.15, 0.5),
-    l(-0.35, -0.15, 0.35, -0.15),
-    l(0.0, 0.35, 0.0, 0.6),
-    l(-0.25, 0.6, 0.25, 0.6),
+    arc(0.0, 0.0, 0.72, 50.0, 360.0),
+    l(0.72, 0.08, 0.5, -0.14),
+    l(0.72, 0.08, 0.82, -0.2),
+    ring(-0.04, -0.14, 0.25),
+    l(-0.04, 0.11, -0.04, 0.34),
+    l(-0.12, 0.34, 0.16, 0.34),
+    l(0.16, 0.34, 0.3, 0.16),
 ];
 
 /// Invincible: a shield with a spine.
