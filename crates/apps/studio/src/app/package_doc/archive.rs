@@ -13,6 +13,7 @@ use std::path::Path;
 
 use ::workspace::patches::{self, Patch};
 use ::workspace::{Loaded, forbidden_files, h2pkg, lock_findings, read_lock};
+use content::disc_mark::{self, Way};
 use content::package::{LOCK_FILE, Lock, MANIFEST_FILE, valid_slug};
 use serde_json::{Value, json};
 
@@ -31,6 +32,7 @@ pub fn pack(data: &Path, store: &Path, id: &str) -> Res<Vec<u8>> {
     files.insert(LOCK_FILE.to_owned(), loaded.package.lock.to_toml().into_bytes());
     match std::fs::read(dir.join(patches::FILE)) {
         Ok(bytes) if !bytes.is_empty() => {
+            disc_mark::check(patches::FILE, &bytes, Way::Export).map_err(|e| Refused(e.to_string()))?;
             files.insert(patches::FILE.to_owned(), bytes);
         }
         Ok(_) => {}

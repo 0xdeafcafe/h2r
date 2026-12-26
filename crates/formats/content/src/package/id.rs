@@ -163,7 +163,7 @@ impl PackageId {
             }
             items.push(Value::Object(o));
         }
-        let value = json!({
+        let mut value = json!({
             "format": p.format,
             "id": p.id,
             "requires": set(&p.requires),
@@ -171,6 +171,9 @@ impl PackageId {
             "features": set(&p.features),
             "item": items,
         });
+        if p.built_from_disc {
+            value["built_from_disc"] = json!(true);
+        }
         Ok(crate::canonical::canonicalize(&value).expect("identity holds no floats"))
     }
 }

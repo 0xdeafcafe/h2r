@@ -275,3 +275,38 @@ fn what_an_archive_requires_and_is_missing_is_listed() {
     let view = taker.import_bytes(file, &wants).unwrap();
     assert_eq!(view["requires_missing"], json!(["not-here"]));
 }
+
+#[test]
+fn what_is_built_from_the_disc_is_not_exported() {
+    use content::disc_mark;
+    let t = Temp::new("stack-disc");
+    let mut app = person(&t, "a", names(&["lockout"]));
+    let dir = app.data_root().join("packages/br");
+    let manifest = dir.join(content::package::MANIFEST_FILE);
+    let plain = std::fs::read_to_string(&manifest).unwrap();
+    let (file, folder) = (t.path("br.h2pkg"), t.path("folder"));
+    let refused = |app: &mut App| {
+        let why = app.export_h2pkg("br", Some(&file)).unwrap_err();
+        assert!(why.contains("built from your own disc"), "{why}");
+        let (data, store) = (app.data_root(), app.data_root().join("store"));
+        assert!(package_doc::export(&data, &store, "br", &folder).is_err());
+        assert!(!file.exists() && !folder.exists());
+    };
+
+    // The package says so.
+    let mut marked = content::package::Manifest::from_toml(&plain).unwrap();
+    marked.package.built_from_disc = true;
+    std::fs::write(&manifest, marked.to_toml()).unwrap();
+    refused(&mut app);
+
+    // A marked file put into a package that says nothing.
+    std::fs::write(&manifest, &plain).unwrap();
+    let (loaded, _) = package_doc::loaded_local(&app.data_root(), "br").unwrap();
+    let (name, bytes) = loaded.files.first_key_value().expect("the package's patch");
+    std::fs::write(dir.join(name), [&bytes[..], &disc_mark::MARK].concat()).unwrap();
+    refused(&mut app);
+
+    std::fs::write(dir.join(name), bytes).unwrap();
+    app.export_h2pkg("br", Some(&file)).unwrap();
+    assert!(file.is_file());
+}
