@@ -2084,6 +2084,8 @@ fn model_source<R: Read + Seek>(
 mod lod_auto;
 #[path = "bsp_step.rs"]
 pub mod bsp_step;
+#[path = "health.rs"]
+pub mod health;
 #[path = "surgery.rs"]
 pub mod surgery;
 #[path = "rig.rs"]

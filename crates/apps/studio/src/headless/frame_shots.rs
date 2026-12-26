@@ -755,21 +755,13 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
         Some("tag:weap:objects\\test\\blaster")
     );
     assert!(app.shown_tags().selected.is_some(), "the middle column reads the tag's fields");
-    // The fields and references share a form beside the tree.
-    let head = rect(&h, "bench-head").expect("the form's header");
-    assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
-    assert!(rect(&h, "bench-links").is_none());
-    // Links is an aside part (tag-editing.md): beside the form where the page
-    // has an aside, else behind its drawer button on the tab row. One
-    // Links section with its chips, and the path row's copy button.
-    if h.scene.find("tag-drawer-links").is_ok() {
-        h.step(&mut app, &Step::Click("tag-drawer-links".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-    }
-    h.scene.find("###tag-links-all").expect("the Links part is in the aside or the drawer");
-    h.scene.find("In maps 1###tag-links-maps").expect("the link names its relationship to the map");
-    h.scene.find("##tag-path-copy").expect("the path row has a copy button");
-    assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
+    let page = rect(&h, "screen-tag").expect("the form");
+    assert!(tree[2] <= page[0] + 1.0, "the tree is left of the fields: {tree:?} {page:?}");
+    // The levels it is in stand over the tags in the Used by pane.
+    h.step(&mut app, &Step::Click("###tag-below-1".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(rect(&h, "pane-tag-used-by").is_some(), "its tab brings Used by in front");
+    h.scene.find("Levels###tag-links-in maps").expect("the levels it is in");
     drop(turn);
 }
 
@@ -1498,11 +1490,11 @@ fn the_vr_workspace_shots() {
     drop(turn);
 }
 
-/// The command bar's preview pane and its actions, by kind
-/// (frame.md, "Command bar"): a bitmap's picture, a weapon's facts, a
-/// voice, a command; each with its action row.
+/// The command pane's side, by kind (frame.md, "Command pane"): a
+/// bitmap's picture, a weapon's facts, a voice, a command; each with what
+/// the keys do to it. Then inside a tag.
 #[test]
-fn the_command_bar_previews_the_selected_row_with_its_actions() {
+fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
     use dear_imgui_rs::Key;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
@@ -1534,14 +1526,15 @@ fn the_command_bar_previews_the_selected_row_with_its_actions() {
     // A bitmap: the picture, then the actions of a tag.
     open(&mut h, &mut app, "#pixels");
     shot(&mut h, &mut app, &dir, "palette-1-bitmap");
-    for id in ["palette-open", "palette-beside", "palette-reveal", "palette-copy"] {
-        h.scene.find(&format!("###{id}")).unwrap_or_else(|e| panic!("{id}: {e}"));
+    // Open, beside, in the Library, inside, copy.
+    for n in 0..5 {
+        h.scene.find(&format!("###command-pane-go-{n}")).unwrap_or_else(|e| panic!("{n}: {e}"));
     }
-    h.step(&mut app, &click("###palette-copy")).unwrap();
+    h.step(&mut app, &click("###command-pane-go-4")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    assert!(h.scene.find("win:###palette").is_ok(), "Copy path keeps the bar open");
-    // Reveal in Tags closes the bar and shows the tag in the Tags home.
-    h.step(&mut app, &click("###palette-reveal")).unwrap();
+    assert!(h.scene.find("win:###palette").is_ok(), "copying a path keeps the pane open");
+    // Shown in the Library, the pane closes.
+    h.step(&mut app, &click("###command-pane-go-2")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert!(h.scene.find("win:###palette").is_err());
     shot(&mut h, &mut app, &dir, "palette-2-revealed-in-tags");
@@ -1549,12 +1542,23 @@ fn the_command_bar_previews_the_selected_row_with_its_actions() {
     // A weapon tag: no picture, its facts and users.
     open(&mut h, &mut app, "#blaster");
     shot(&mut h, &mut app, &dir, "palette-3-weapon");
+    // Tab searches inside it, Backspace with nothing typed comes back out,
+    // and Escape closes.
+    h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
+    h.frames(&mut app, 30).unwrap();
+    shot(&mut h, &mut app, &dir, "palette-3b-inside-the-weapon");
+    assert!(h.scene.find("###command-pane-kind-0").is_err(), "no kinds inside a tag");
+    h.step(&mut app, &Step::Key(Key::Backspace, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    h.scene.find("###command-pane-kind-0").expect("everything again");
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find("win:###palette").is_err());
 
     // A voice with no dataset: its state, and Set up voice.
     open(&mut h, &mut app, "guilty");
     shot(&mut h, &mut app, &dir, "palette-4-voice");
-    h.scene.find("###palette-open").unwrap();
+    h.scene.find("###command-pane-go-0").unwrap();
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
 
     // A command: its description, and Run.
@@ -1719,7 +1723,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
     h.studio.open_chat();
     settle(&mut h, &mut app);
     shot(&mut h, &mut app, &dir, "00-no-session-panel-1440");
-    assert!(has(&h, "Ask in the command bar###agent-bar"), "the start view has the bar's button");
+    assert!(has(&h, "Ask in the command pane###agent-bar"), "the start view has the bar's button");
     assert!(!has(&h, "##agent-draft"), "no text box of its own");
 
     let sentence = "make the grunts on the bridge more aggressive";
@@ -1728,7 +1732,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
         // A command that matches: it runs on Enter, the Ask row under it.
         open(&mut h, &mut app, "scene outliner");
         shot(&mut h, &mut app, &dir, &format!("01-command-match-{tag}"));
-        assert!(has(&h, "##palette-ask-"), "the Ask row is offered");
+        assert!(has(&h, "Ask the agent###command-pane-"), "the agent's row is offered");
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         // A sentence nothing matches: the Ask row first.
         open(&mut h, &mut app, sentence);

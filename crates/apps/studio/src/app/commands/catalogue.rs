@@ -1,11 +1,11 @@
 //! The command catalogue (docs/apps/studio/frame.md, "Menus"): every
-//! command a menu, the command bar or a key runs, once, with its id, its
+//! command a menu, the command pane or a key runs, once, with its id, its
 //! one label, its one-line explanation, its key, when it applies (and why
 //! not, in the editor's words) and its one place.
 //!
 //! Everything that shows a command reads this table: the menu bar
 //! (`ui::native_menu`, in the window and, on macOS, the system's too), the
-//! toolbar (`ui::shell::toolbar`), the command bar
+//! toolbar (`ui::shell::toolbar`), the command pane
 //! (`menu_bar::entries`) and `shell.menus` (`menu_bar::listing`). A key
 //! is never written here: [`Bind`] names a row of the one shortcut table
 //! (`app::shortcuts`), so the hint a menu shows is the chord the keyboard
@@ -162,7 +162,7 @@ pub(crate) enum Run {
 #[derive(Clone, Copy)]
 pub(crate) struct Def {
     pub id: &'static str,
-    /// Its one label, in every menu, the command bar and `shell.menus`.
+    /// Its one label, in every menu, the command pane and `shell.menus`.
     pub label: &'static str,
     /// What it does, in one line of 60 characters or fewer.
     pub explain: &'static str,
@@ -174,7 +174,7 @@ pub(crate) struct Def {
     pub run: Run,
     /// Why it is off now, beyond what [`Run`] says; `None` when it applies.
     pub when: fn(&App) -> Option<String>,
-    /// Whether the window's menus and the command bar show it to this editor
+    /// Whether the window's menus and the command pane show it to this editor
     /// (Playlists: a Live admin's alone); `shell.menus` lists it either
     /// way, off with [`Def::when`]'s reason.
     pub shown: fn(&App) -> bool,
@@ -216,7 +216,14 @@ impl Def {
         }
     }
 
-    /// Shown in menus and found by the command bar and `shell.menus`.
+    /// Whether it turns something on and off, or picks one of a few: the
+    /// command pane lists it as a setting, with which way it stands.
+    pub fn switch(&self) -> bool {
+        matches!(self.group, "Write rules" | "Snapping" | "Switches" | "Start the game")
+            || matches!(self.id, "overlay" | "lock-layout" | "side-panel" | "local-axes")
+    }
+
+    /// Shown in menus and found by the command pane and `shell.menus`.
     /// Cut, Copy, Paste and the system's items are the menu bar's only.
     pub fn listed(&self) -> bool {
         !matches!(self.run, Run::Clip(_) | Run::System(_))
@@ -426,8 +433,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("duplicate", M::Edit, "Selection", i::COPY, "Duplicate", "Copy the selected placements in place", R::Command(MenuCommand::Duplicate)).key(K::Duplicate),
     def("delete", M::Edit, "Selection", i::TRASH, "Delete", "Delete the selected placements", R::Command(MenuCommand::Delete)).key(K::Delete),
     def("snap-to-ground", M::Edit, "Selection", i::MOVE, "Snap to ground", "Put the selection on the surface below it", R::Command(MenuCommand::SnapToGround)).key(K::SnapToGround),
-    def("command-bar", M::Edit, "Find", i::COMMAND, "Command bar...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
-    def("quick-open", M::Edit, "Find", i::SEARCH, "Quick open...", "Open a level, tag, package or voice by name", R::Window(W::QuickOpen)).key(K::Palette),
+    def("command-bar", M::Edit, "Find", i::COMMAND, "Command pane...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
     def("allow-growth", M::Edit, "Write rules", i::SHIELD, "Allow growing full blocks", "Let a full block grow past what the map had", R::Command(MenuCommand::AllowGrowth)),
     def("allow-unverified-geometry", M::Edit, "Write rules", i::SHIELD, "Allow unverified geometry writes", "Write geometry no check has passed yet", R::Command(MenuCommand::AllowUnverifiedGeometry)),
     // View: where it looks, and what it shows.
@@ -535,6 +541,8 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     // Game variants and Clips only led into Game types and Captures.
     ("game-variants", "game-content"),
     ("clips", "films"),
+    // One pane goes to things and runs commands.
+    ("quick-open", "command-bar"),
 ];
 
 /// The command `id` names: its id or an id it had before.
@@ -602,6 +610,22 @@ pub(crate) fn off(app: &App, d: &Def) -> Option<String> {
         Run::Row(row) => row.needs_scenario().filter(|_| !app.session.is_open()).map(str::to_owned),
         Run::Tool(tool) => app.world_tool_off(tool),
         Run::Page(_) | Run::Act(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) => None,
+    }
+}
+
+/// Whether the switch `d` flips is on; `None` for a command that is no
+/// switch. A window item's mark is the one the window published last
+/// frame (`Studio::service_window_menu`).
+pub(crate) fn on(app: &App, d: &Def) -> Option<bool> {
+    if !d.switch() {
+        return None;
+    }
+    match d.run {
+        Run::Command(MenuCommand::AllowGrowth) => Some(app.session.allow_growth()),
+        Run::Command(MenuCommand::AllowUnverifiedGeometry) => Some(app.modeling.allow_unverified),
+        Run::Command(MenuCommand::Overlay) => Some(app.overlay_shown()),
+        Run::Window(item) => Some(app.window_menus.checked.contains(&item)),
+        _ => None,
     }
 }
 

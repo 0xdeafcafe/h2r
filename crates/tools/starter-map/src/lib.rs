@@ -56,7 +56,7 @@ pub mod template;
 
 pub use build::{
     BLOCKOUT_FILE, Built, Mesh, RESTRUCTURED, Request, Written, build, build_over_with, build_with,
-    load_mesh, open, package_map, place_structures, restructure, shader_of, write, write_again,
+    load_mesh, open, own_eye, package_map, place_structures, restructure, shader_of, write, write_again,
 };
 pub use coverage::Census;
 pub use placed::load_placed;

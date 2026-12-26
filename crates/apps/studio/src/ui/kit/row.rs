@@ -3,6 +3,7 @@
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::button::Tool;
+use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::{Bound, Tip};
@@ -16,6 +17,16 @@ fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
         (true, true) => on.ease(t::SELECTED, theme::SELECT_HOVER, theme::SELECT_PRESS),
         (true, false) => t::SELECTED_IDLE,
         _ => on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS),
+    }
+}
+
+/// The colours of a row's words and of its note.
+fn inks(lit: bool, dim: bool, change: Change) -> [[f32; 4]; 2] {
+    match (lit, dim, change) {
+        (true, ..) => [t::ON_SELECTED, t::ON_SELECTED_NOTE],
+        (_, true, _) => [t::DIM; 2],
+        (_, _, Change::Level) => [t::GOLD; 2],
+        _ => [t::TEXT, t::DIM],
     }
 }
 
@@ -48,6 +59,7 @@ pub(crate) struct Row<'a> {
     selected: bool,
     focused: bool,
     changed: bool,
+    change: Change,
     dim: bool,
     trail: Option<(Icon, &'a str, &'a str)>,
     trail_waits: bool,
@@ -101,6 +113,13 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// It is a value set for the open level alone: its words are gold, as
+    /// the field's edge is ([`legend`]).
+    pub(crate) fn change(mut self, change: Change) -> Self {
+        self.change = change;
+        self
+    }
+
     /// Hidden in the picture, or not of this level: its words are dim.
     pub(crate) fn dim(mut self, dim: bool) -> Self {
         self.dim = dim;
@@ -140,11 +159,7 @@ impl<'a> Row<'a> {
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, y + size::ROW], row_fill(&on, self.selected, self.focused));
         let lit = self.selected && self.focused;
-        let ink = match (lit, self.dim) {
-            (true, _) => t::ON_SELECTED,
-            (_, true) => t::DIM,
-            _ => t::TEXT,
-        };
+        let [ink, note_ink] = inks(lit, self.dim, self.change);
         let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
         let mut at = x + space::ICON + self.depth as f32 * size::INDENT;
         let icon_y = mid(y, size::ROW, size::ICON);
@@ -177,10 +192,9 @@ impl<'a> Row<'a> {
         let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
         let name_w = text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
-        let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
         let of_at = at + name_w + space::WORD;
         if !self.of.is_empty() && of_at < end - note_w {
-            text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, note_ink, self.of);
+            text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.of);
         }
         text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, &note);
         on.ring(ui, &dl, lit);
@@ -197,6 +211,19 @@ impl<'a> Row<'a> {
         }
         hit
     }
+}
+
+/// What a bar of `change`'s colour means, under a list of changes.
+pub(crate) fn legend(ui: &Ui, change: Change, words: &str) {
+    const BAR: [f32; 2] = [3.0, 12.0];
+    let Some(colour) = change.colour() else { return };
+    let [x, y] = ui.cursor_screen_pos();
+    let dl = theme::paint();
+    let bar = [x + space::EDGE, mid(y, size::ROW, BAR[1])];
+    fill(&dl, bar, [bar[0] + BAR[0], bar[1] + BAR[1]], colour);
+    let at = bar[0] + BAR[0] + space::WORD;
+    text(ui, &dl, at, y, size::ROW, x + ui.content_region_avail()[0] - at, t::DIM, words);
+    end_at(ui, [x, y + size::ROW]);
 }
 
 /// The name of a group over its rows.
@@ -337,6 +364,14 @@ pub(crate) fn table_row_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_of_one_level_is_gold_until_its_row_is_selected() {
+        assert_eq!(inks(false, false, Change::Level), [t::GOLD; 2]);
+        assert_eq!(inks(false, false, Change::Everywhere), [t::TEXT, t::DIM]);
+        assert_eq!(inks(false, true, Change::Level), [t::DIM; 2]);
+        assert_eq!(inks(true, false, Change::Level)[0], t::ON_SELECTED);
+    }
 
     #[test]
     fn a_column_with_no_width_takes_what_is_left() {

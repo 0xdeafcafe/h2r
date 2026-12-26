@@ -119,6 +119,10 @@ impl App {
             }
         }
         let data = self.data_root();
+        // A map that is built again is built under the sky its package has,
+        // as it is now.
+        super::environment::level_docs::flush(self);
+        let sources = content::store::maps_dir(&data).join(&req.name).join("sources").join(&req.name);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let disc = |stem: &str| -> Result<Vec<u8>, String> {
@@ -130,7 +134,8 @@ impl App {
                     .read_base()
                     .map_err(|e| format!("reading {stem}: {e}"))
             };
-            let r = starter_map::build_with(&template, &req, &disc, mesh.as_ref())
+            let r = starter_map::sky::from_package(&sources, template.eye(kind))
+                .and_then(|worn| starter_map::build_with(&template.with_sky(worn), &req, &disc, mesh.as_ref()))
                 .and_then(|built| {
                     if again {
                         starter_map::write_again(&built, &data, &disc)
@@ -208,6 +213,7 @@ impl App {
             }
         }
         let data = self.data_root();
+        super::environment::level_docs::flush(self);
         let package = name.to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -318,6 +324,7 @@ impl App {
                     w.dir.display()
                 ));
                 self.refresh_packages();
+                super::environment::level_docs::read_again(self);
                 let key = w
                     .dir
                     .file_name()

@@ -17,8 +17,7 @@ use crate::app::path_tool::{Drag, Grip, PathDoc, is_smooth};
 use crate::theme::{ACCENT, DIM, WARN, faded};
 use crate::ui::controls;
 
-const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
+const POINT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// How near a point, a handle or a curve the pointer is to take it, pixels.
 const REACH: f32 = 9.0;
 /// How far the pointer goes before a press on a point is a drag, pixels.
@@ -139,11 +138,6 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
             }
         }
         crate::perf::keep_drawing("path gesture");
-        return true;
-    }
-    // The panel is the tool's: a click on it draws nothing.
-    let mouse = ui.io().mouse_pos();
-    if desk.path_tool.panel.is_some_and(|(a, b)| (0..2).all(|k| mouse[k] >= a[k] && mouse[k] <= b[k])) {
         return true;
     }
     if press.cancel || !hovered || !pointer.uv.iter().all(|c| (0.0..=1.0).contains(c)) {
@@ -283,7 +277,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     }
     for (i, point) in t.doc.recipe.points.iter().enumerate() {
         let Some(p) = s.at(small(point.position)) else { continue };
-        let (r, colour) = if t.point == Some(i) { (6.0, ACCENT) } else { (4.5, CHIP_TEXT) };
+        let (r, colour) = if t.point == Some(i) { (6.0, ACCENT) } else { (4.5, POINT) };
         // Round where the curve runs through, square at a corner.
         if is_smooth(point) {
             list.add_circle(p, r, colour).filled(true).build();
@@ -292,32 +286,23 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         }
         controls::record_overlay_block("path point", [p[0] - r, p[1] - r], [2.0 * r, 2.0 * r]);
     }
-    // Along the top between the tool strip and the panel, as Water's.
-    let left = 10.0 + super::palette::WIDTH + 10.0;
-    let right = if t.panel.is_some() { crate::ui::path_tool::PANEL_WIDTH + 20.0 } else { 10.0 };
-    let shown = controls::fit_text(ui, &hint(&desk.read()), (size[0] - left - right).max(40.0));
-    let [tw, th] = ui.calc_text_size(&shown);
-    let at = [origin[0] + left, origin[1] + 10.0];
-    list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + tw + 5.0, at[1] + th + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
-    list.add_text(at, CHIP_TEXT, &shown);
-    controls::record_overlay(&shown, at, [tw, th]);
 }
 
-/// What the next click or key does.
-fn hint(desk: &Desk<'_>) -> String {
+/// What the next click or key does, for the status bar.
+pub(crate) fn hint(desk: &Desk<'_>) -> String {
     let t = &desk.path_tool;
     let n = t.doc.recipe.points.len();
     if t.drag.is_some() {
         return "Hold Shift to move it up or down, Esc puts it back".into();
     }
     if let Some(id) = &t.id {
-        return format!("{id}: drag a point, Ctrl or Cmd and a click adds one, Delete removes the picked one");
+        return format!("{id}: drag a point. Cmd and a click adds one, Delete takes the picked one away");
     }
     match (n, t.preview_made().map(|p| (p.off(), &p.layout))) {
-        (0, _) => "Path: click the ground to start one (Esc puts the tool away)".into(),
+        (0, _) => "Click the ground to start a path. Esc puts the tool away".into(),
         (1, _) => "Click again to draw the curve".into(),
         (_, Some((Some(why), _))) => why.to_owned(),
-        (_, Some((None, Ok(l)))) => format!("{} pieces on {:.1} wu. Enter places them, a click adds a point", l.placements.len(), l.length),
+        (_, Some((None, Ok(l)))) => format!("{} pieces on {:.1} units. Return places them, a click adds a point", l.placements.len(), l.length),
         _ => String::new(),
     }
 }

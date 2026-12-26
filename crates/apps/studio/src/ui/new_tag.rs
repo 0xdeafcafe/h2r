@@ -104,7 +104,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let enter = ui.input_text("##create-tag-path", &mut draft.path)
         .hint("Tag path")
         .enter_returns_true(true)
-        .callback(super::palette::keys::CaretEnd(&mut draft.caret_end))
+        .callback(super::kit::field::CaretEnd(&mut draft.caret_end))
         .callback_flags(InputTextCallback::ALWAYS)
         .build();
     draft.destination.draw(ui, app, width, &mut draft.package);

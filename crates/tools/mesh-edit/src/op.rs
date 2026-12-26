@@ -128,6 +128,15 @@ pub enum MeshOp {
         #[serde(default)]
         offset: [f32; 3],
     },
+    /// `ExtrudeFaces` of a region that goes on in another mesh past its
+    /// `seam` edges: no side is made there. What a whole-BSP extrude hands
+    /// each cluster, so no wall is left inside along a cluster seam.
+    ExtrudeAcross {
+        #[serde(default)]
+        offset: [f32; 3],
+        #[serde(default)]
+        seam: Vec<EdgeId>,
+    },
     /// The selected boundary or wire edges; the copies move by `offset`.
     ExtrudeEdges {
         #[serde(default)]
@@ -159,6 +168,31 @@ pub enum MeshOp {
     Subdivide {
         #[serde(default = "one")]
         cuts: u32,
+    },
+    /// The selected faces cut in two by the plane through `point` across
+    /// `normal` (`ops/slice.rs`): both halves kept with the front one
+    /// selected, or one half, its cut capped with `fill`.
+    Slice {
+        point: [f32; 3],
+        normal: [f32; 3],
+        #[serde(default)]
+        keep: crate::ops::SliceKeep,
+        #[serde(default)]
+        fill: bool,
+    },
+    /// Corners put on an edge at these points, exactly there: what closes a
+    /// seam whose copy in the mesh next door was cut.
+    SplitEdge {
+        edge: EdgeId,
+        points: Vec<[f32; 3]>,
+    },
+    /// The selection turned over the plane, or with `copy` a mirrored copy
+    /// of the selected faces, joined to them along the plane.
+    Mirror {
+        point: [f32; 3],
+        normal: [f32; 3],
+        #[serde(default)]
+        copy: bool,
     },
     /// One face from an ordered vert cycle, or (`verts` absent) from the
     /// closed chain of selected edges.
@@ -370,7 +404,11 @@ impl Mesh {
                 self.move_verts(&verts, &xf);
             }
             MeshOp::MoveVerts { moves } => self.set_vert_positions(moves)?,
-            MeshOp::ExtrudeFaces { offset } => self.extrude_faces(*offset)?,
+            MeshOp::ExtrudeFaces { offset } => self.extrude_faces(*offset, &[])?,
+            MeshOp::ExtrudeAcross { offset, seam } => self.extrude_faces(*offset, seam)?,
+            MeshOp::Slice { point, normal, keep, fill } => self.slice(*point, *normal, *keep, *fill)?,
+            MeshOp::SplitEdge { edge, points } => self.split_edge_at(*edge, points)?,
+            MeshOp::Mirror { point, normal, copy } => self.mirror(*point, *normal, *copy)?,
             MeshOp::ExtrudeEdges { offset } => self.extrude_edges(*offset)?,
             MeshOp::Duplicate { offset } => self.duplicate(*offset)?,
             MeshOp::Delete { what } => self.delete(*what)?,

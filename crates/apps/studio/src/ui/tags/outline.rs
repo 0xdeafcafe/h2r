@@ -3,7 +3,7 @@
 //! Item, Object) with their field counts, then each block with its
 //! element count, then the element the form shows and its child blocks,
 //! built one level per open node. The type's own section comes first
-//! (**Its own fields first**, per tab, on by default), or they stand in
+//! (**Its own fields first**, per tab, off by default), or they stand in
 //! storage order. [`nodes`] is the model, pure over the document: what
 //! `tag.outline` answers and **Jump to** lists.
 

@@ -212,6 +212,12 @@ impl Default for Span {
 }
 
 impl Span {
+    /// For a timeline whose tracks have no names beside them: one curve, in
+    /// a pane.
+    pub(crate) fn bare() -> Self {
+        Self { names: 0.0, ..Self::default() }
+    }
+
     /// Show all of it.
     pub(crate) fn fit(&mut self) {
         (self.from, self.wide) = (0.0, 0.0);
@@ -425,16 +431,18 @@ impl Timeline<'_> {
         let dl = theme::paint();
         fill(&dl, corner, [x + wide, foot], t::PANE);
         // The names' column, whose edge drags.
-        ui.set_cursor_screen_pos([x + names - 3.0, y]);
-        let edge = aside(ui, || touch(ui, &format!("##{}-names", self.id), [6.0, size::RULER], &Tip::new("Names", "Drag to make the names wider. Double click puts them back")));
-        if edge.hovered || edge.held {
-            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-        }
-        if live && edge.pressed {
-            span.hand = Hand::Names;
-        }
-        if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            span.names = NAMES[0];
+        if names > 0.0 {
+            ui.set_cursor_screen_pos([x + names - 3.0, y]);
+            let edge = aside(ui, || touch(ui, &format!("##{}-names", self.id), [6.0, size::RULER], &Tip::new("Names", "Drag to make the names wider. Double click puts them back")));
+            if edge.hovered || edge.held {
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+            }
+            if live && edge.pressed {
+                span.hand = Hand::Names;
+            }
+            if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+                span.names = NAMES[0];
+            }
         }
         ui.set_cursor_screen_pos([x + names, y]);
         let tip = Tip::new("Ruler", "Click to go there, drag to play under the pointer. Shift and a drag sets the part that repeats").key(Bound::Own("Space"));
@@ -470,7 +478,9 @@ impl Timeline<'_> {
             Clock::Seconds => format!("{:.3} of {:.2} s", span.head, self.length),
             Clock::Frames(rate) => format!("{} of {} frames", (span.head * rate).round(), (self.length * rate).round()),
         };
-        text(ui, &dl, x + space::EDGE, y, size::RULER, names - 2.0 * space::EDGE, t::DIM, &now);
+        if names > 0.0 {
+            text(ui, &dl, x + space::EDGE, y, size::RULER, names - 2.0 * space::EDGE, t::DIM, &now);
+        }
         on.ring(ui, &dl, false);
         if !live {
             return;
@@ -529,7 +539,7 @@ impl Timeline<'_> {
         // the pointer has it.
         let mut drawn: Vec<Drawn> = Vec::new();
         for (n, row) in rows.iter().enumerate() {
-            if row.top + row.high < sight || row.top > sight + room[1] {
+            if names > 0.0 && (row.top + row.high < sight || row.top > sight + room[1]) {
                 // Out of sight: only its name, for Tab to reach it.
                 let track = &self.tracks[row.track];
                 ui.set_cursor_screen_pos([x, row.top]);
@@ -540,7 +550,7 @@ impl Timeline<'_> {
                 continue;
             }
             let (keys, clips) = self.touch_lane(ui, row, names, width, across, live, span, hits);
-            let name = self.name(ui, x, names, row, live, span, hits);
+            let name = if names <= 0.0 { Touch::default() } else { self.name(ui, x, names, row, live, span, hits) };
             drawn.push(Drawn { row: n, name, keys, clips });
         }
         ui.set_cursor_screen_pos([x, top]);
@@ -1101,37 +1111,9 @@ impl Timeline<'_> {
         fill(dl, a, [lane[0], b[1]], face);
         fill(dl, [a[0], b[1] - 1.0], b, theme::faded(t::LINE, 0.6));
 
-        let line_h = row.high.min(size::TRACK);
-        let tick = [x + 2.0, mid(row.top, line_h, size::CHECK)];
-        let pointed = ui.is_mouse_hovering_rect(a, [lane[0], b[1]]) && ui.is_window_hovered();
-        if let Some(muted) = track.muted
-            && (muted || pointed)
-        {
-            fill(dl, tick, [tick[0] + size::CHECK, tick[1] + size::CHECK], t::FIELD);
-            line(dl, tick, [tick[0] + size::CHECK, tick[1] + size::CHECK], t::FIELD_LINE);
-            if !muted {
-                icon::draw_at(ui, Icon::Done, [tick[0] + 1.0, tick[1] + 1.0], size::CHECK - 2.0, 1.0);
-            }
+        if names > 0.0 {
+            self.paint_name(ui, dl, row, x, lane[0], name, picked);
         }
-        let mut at = x + TICK_W + f32::from(track.depth) * size::INDENT;
-        if let Some(open) = track.folds {
-            icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at + 1.0, mid(row.top, line_h, size::ICON)]);
-        }
-        at += size::ARROW;
-        if let Some(i) = track.icon {
-            icon::draw_at(ui, i, [at, mid(row.top, line_h, size::ICON)], size::ICON, faint);
-            at += size::ICON + space::ICON;
-        }
-        let (words, dim) = match (track.wrong.is_some(), picked) {
-            (true, false) => (t::ERROR, t::ERROR),
-            (_, true) => (t::ON_SELECTED, t::ON_SELECTED_NOTE),
-            _ => (t::TEXT, t::DIM),
-        };
-        let note = track.wrong.unwrap_or(track.note);
-        let note_w = ui.calc_text_size(note)[0].min((lane[0] - at) * 0.5);
-        text(ui, dl, at, row.top, line_h, lane[0] - at - note_w - 2.0 * space::EDGE, theme::faded(words, faint), track.name);
-        text(ui, dl, lane[0] - note_w - space::EDGE, row.top, line_h, note_w + 1.0, theme::faded(dim, faint), note);
-        finish(ui, dl, a, [lane[0], b[1]], name.focused, picked);
 
         let _in = dl.clip(lane, b);
         if let Some([top, foot]) = track.ends.filter(|_| row.high >= 2.0 * size::TRACK) {
@@ -1156,6 +1138,45 @@ impl Timeline<'_> {
             }
             finish(ui, dl, on.min, on.max, on.focused, false);
         }
+    }
+
+    /// A track's name with its tick, its arrow and its note, up to `right`.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_name(&self, ui: &Ui, dl: &Paint, row: &Row, x: f32, right: f32, name: &Touch, picked: bool) {
+        let track = &self.tracks[row.track];
+        let faint = if track.muted == Some(true) { 0.4 } else { 1.0 };
+        let (a, b) = ([x, row.top], [right, row.top + row.high]);
+        let line_h = row.high.min(size::TRACK);
+        let tick = [x + 2.0, mid(row.top, line_h, size::CHECK)];
+        let pointed = ui.is_mouse_hovering_rect(a, b) && ui.is_window_hovered();
+        if let Some(muted) = track.muted
+            && (muted || pointed)
+        {
+            fill(dl, tick, [tick[0] + size::CHECK, tick[1] + size::CHECK], t::FIELD);
+            line(dl, tick, [tick[0] + size::CHECK, tick[1] + size::CHECK], t::FIELD_LINE);
+            if !muted {
+                icon::draw_at(ui, Icon::Done, [tick[0] + 1.0, tick[1] + 1.0], size::CHECK - 2.0, 1.0);
+            }
+        }
+        let mut at = x + TICK_W + f32::from(track.depth) * size::INDENT;
+        if let Some(open) = track.folds {
+            icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at + 1.0, mid(row.top, line_h, size::ICON)]);
+        }
+        at += size::ARROW;
+        if let Some(i) = track.icon {
+            icon::draw_at(ui, i, [at, mid(row.top, line_h, size::ICON)], size::ICON, faint);
+            at += size::ICON + space::ICON;
+        }
+        let (words, dim) = match (track.wrong.is_some(), picked) {
+            (true, false) => (t::ERROR, t::ERROR),
+            (_, true) => (t::ON_SELECTED, t::ON_SELECTED_NOTE),
+            _ => (t::TEXT, t::DIM),
+        };
+        let note = track.wrong.unwrap_or(track.note);
+        let note_w = ui.calc_text_size(note)[0].min((right - at) * 0.5);
+        text(ui, dl, at, row.top, line_h, right - at - note_w - 2.0 * space::EDGE, theme::faded(words, faint), track.name);
+        text(ui, dl, right - note_w - space::EDGE, row.top, line_h, note_w + 1.0, theme::faded(dim, faint), note);
+        finish(ui, dl, a, b, name.focused, picked);
     }
 
     #[allow(clippy::too_many_arguments)]

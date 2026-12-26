@@ -1,0 +1,123 @@
+use sky_edit::presets;
+
+use super::*;
+
+fn own(sky: Sky, worn: Option<built::Worn>) -> Own {
+    let mut own = Own::default();
+    own.sky.doc = Some(sky);
+    own.made = Some(Made { eye: [0.0, 0.0, 0.62], worn });
+    own
+}
+
+fn worn(sky: &Sky) -> built::Worn {
+    let hour = sky.day.hour(0.0);
+    let (lamp, _) = built::lamp(sky, hour, sky_edit::Pictures::default()).expect("a light");
+    built::Worn { key: "k".into(), hour, lamp }
+}
+
+#[test]
+fn a_map_built_under_its_sky_has_nothing_set_over_it() {
+    let sky = presets::named("golden evening").expect("a preset");
+    let built_now = Light::of(&own(sky.clone(), Some(worn(&sky)))).0;
+    assert_eq!((built_now.sun, built_now.hour, built_now.kind), (None, None, CycleKind::Static));
+    assert!((built_now.strength - 1.0).abs() < 1e-4);
+
+    // An hour later the map is still lit as it was built: the sun is set.
+    let Clock::Still { hour } = sky.day.clock else { panic!("an evening stands still") };
+    let mut later = sky.clone();
+    later.apply(&Op::Day { day: Day { clock: Clock::Still { hour: hour - 1.0 }, ..sky.day } }).unwrap();
+    let moved = Light::of(&own(later.clone(), Some(worn(&sky)))).0;
+    let [yaw, pitch] = sky_edit::angles(later.day.sun(hour - 1.0));
+    let sun = moved.sun.expect("it moved");
+    assert!((sun[0] - yaw.rem_euclid(360.0)).abs() < 0.01 && (sun[1] - pitch).abs() < 0.01, "{sun:?}");
+    assert!(moved.strength != 1.0);
+
+    // One that was never built under a sky of its own has the tag's sun.
+    assert!(Light::of(&own(sky, None)).0.sun.is_some());
+}
+
+#[test]
+fn the_light_goes_over_what_else_is_saved() {
+    let saved = EnvDoc {
+        hour: Some(3.0),
+        sun: None,
+        period_minutes: 48.0,
+        preset: Some("delta_halo".into()),
+        ..EnvDoc::default()
+    };
+    let sky = presets::named("clear day").expect("a preset");
+    let doc = Light::of(&own(sky, None)).over(&saved);
+    assert_eq!((doc.hour, doc.preset.as_deref(), doc.period_minutes), (None, Some("delta_halo"), 48.0));
+    let running = Light::of(&own(presets::named("a day that runs").expect("a preset"), None)).over(&saved);
+    assert_eq!(running.kind, CycleKind::Cycle);
+    assert_ne!(running.period_minutes, 48.0, "its own day");
+    assert!(running.check().is_ok() && doc.check().is_ok(), "the game reads it");
+    let none = Light::default().over(&doc);
+    assert_eq!((none.sun, none.hour, none.strength), (None, None, 1.0));
+}
+
+#[test]
+fn a_map_made_here_shows_the_dome_a_build_would_give_it() {
+    let sky = presets::named("clear day").expect("a preset");
+    let loaded = built::Loaded::default();
+    let eye = [0.0, 0.0, 0.62];
+    let drawn = draw(&sky, &loaded, Some(eye), false).expect("it draws");
+    let dome = drawn.dome.expect("a dome");
+    assert_eq!((dome.width as usize, dome.height as usize), (2 * ROWS_DRAGGED, ROWS_DRAGGED));
+    let would = built::dress(&sky, &loaded, eye, ROWS_DRAGGED).expect("it dresses");
+    assert!(dome.rgba == would.dome.picture.pixels, "the picture is the build's");
+    assert_eq!(drawn.key, None, "a rough one says nothing of what is built");
+    assert!(drawn.on_level[1] > 0.2, "{:?} at midday", drawn.on_level);
+    let disc = draw(&sky, &loaded, None, true).expect("it draws");
+    assert!(disc.dome.is_none() && disc.fog.is_none(), "another level keeps its sky");
+    assert_eq!(disc.on_level, drawn.on_level);
+}
+
+#[test]
+fn a_cube_has_the_way_each_texel_looks() {
+    let side = 8;
+    let faces = faces(side, |to| to);
+    assert_eq!(faces.len(), 6 * 64);
+    let middle = |face: usize| {
+        let at = |i: usize| faces[face * 64 + i];
+        let four = [at(27), at(28), at(35), at(36)];
+        let sum: [f32; 3] = std::array::from_fn(|a| four.iter().map(|v| v[a]).sum::<f32>() / 4.0);
+        sum.map(f32::round)
+    };
+    let ways =
+        [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
+    for (face, way) in ways.into_iter().enumerate() {
+        let got = middle(face);
+        assert!((0..3).all(|a| (got[a] - way[a]).abs() < 1e-6), "face {face}: {got:?}");
+    }
+}
+
+#[test]
+fn a_drag_of_one_control_is_one_step_and_adding_a_layer_is_its_own() {
+    let sky = Sky::default();
+    let number = |name: &str| Op::Number { name: name.into(), value: 1.0.into() };
+    assert_eq!(control(&sky, &number("sun.size")), control(&sky, &number("sun.size")));
+    assert_ne!(control(&sky, &number("sun.size")), control(&sky, &number("sun.glow")));
+    let clouds = sky.layer("clouds").expect("the plain sky has clouds").clone();
+    assert!(control(&sky, &Op::PutLayer { layer: clouds.clone(), at: None }).is_some());
+    let new = sky_edit::doc::Layer { id: "more".into(), ..clouds };
+    assert_eq!(control(&sky, &Op::PutLayer { layer: new, at: None }), None);
+    let step = |control: Option<&str>| Before {
+        sky: None,
+        draft: Box::default(),
+        hour: 0.0,
+        control: control.map(str::to_owned),
+    };
+    assert!(step(Some("a")).joins(&step(Some("a"))) && !step(Some("a")).joins(&step(Some("b"))));
+    assert!(!step(None).joins(&step(None)), "two that stand alone stay two");
+}
+
+#[test]
+fn a_file_s_name_becomes_one_a_document_can_have() {
+    let got: Vec<String> = names("Sunset (2).final").take(2).collect();
+    assert_eq!(got, ["Sunset -2--final", "Sunset -2--final-2"]);
+    assert_eq!(names("").next().as_deref(), Some("picture"));
+    for name in names(&"x".repeat(300)) {
+        assert!(built::picture_file(Path::new("."), &name).is_ok(), "{name}");
+    }
+}

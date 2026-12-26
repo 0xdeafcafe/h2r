@@ -1,7 +1,7 @@
 //! `ui.*`: the UI Screens tool. Our screens drawn offline (from the disc
 //! when one is open, else the synthetic source), stepped by pad presses,
 //! their widgets' rects, and a PNG of the screen (CPU drawn: no GPU).
-//! Also `ui.palette`, the window's Go to anything search and actions.
+//! Also `ui.palette`, the window's the command pane search and actions.
 
 use std::path::PathBuf;
 

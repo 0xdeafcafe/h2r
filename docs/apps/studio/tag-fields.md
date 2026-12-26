@@ -211,6 +211,9 @@ range above limits a value.
 | `seconds` | `seconds` |
 | `fraction`, `percent` | `percent`; a fraction is shown times 100 (`scale`) |
 
+The form's box is shorter: `units` for world units, `%` for a percent, and a
+fraction as it is stored (`row::suffix`).
+
 `tag.data` gives a row's guide as `drag`, and `tag.units {group, query?}`
 lists a whole kind's with no map open. A drag in the form moves by the
 guide's step.
@@ -218,7 +221,9 @@ guide's step.
 An angle is stored in radians and shown in degrees to four places in the
 API and two in the form. Setting it to the degrees shown keeps the stored
 single bit for bit, each number of a pair by itself
-(`row::radians_keeping`).
+(`row::radians_keeping`). A few are stored in degrees, as a vehicle's
+**Maximum left turn** and **Turn rate**: `Entry::in_degrees` marks them, and
+they are shown and set as they stand.
 
 Tests: `app/field_units.rs` and `api/tests/tag_units_tests.rs`.
 
@@ -359,7 +364,7 @@ with `tag.choices`. Each edit is one undo step.
 ## Number runs
 
 A number fills the value column, its unit in words inside the field's right
-edge (`2.50 world units a second`, `1.00 °`). A field whose range is known
+edge (`2.50 units a second`, `1.00 °`). A field whose range is known
 fills behind the number by how far along it is. Zero and default values use
 `DIM`. Other numbers use `TEXT`. At rest a decimal trims
 trailing zeros to two places, with zero and large integers shown as
@@ -474,7 +479,7 @@ with no such entry, or with those values, is left as it is.
 its `pattern`, first `path`, `lists` and `elements`), `values` or `refs`
 from a cursor (`from`, `budget`; answers `searched`, `total` and `next`,
 null past the last element) and `changed`. Without `mode` it answers the
-panel walk `tag.view` and the command bar use: every element of every list
+panel walk `tag.view` and the command pane use: every element of every list
 from the element shown, to depth 12 and 5,000 elements, cut with `Search
 stopped after 5,000 list items. Open a list and search there.`
 
@@ -498,8 +503,8 @@ Two facts, kept apart everywhere:
 - **Saved** is about the packages. An edit changes the tag's draft and is
   an undo step ([editor-tags.md](editor-tags.md), "The document"); Save
   (Cmd+S) writes the draft to the package chip's package and reads the
-  package's build receipt back. The head's **3 unsaved**, the Changes tab's
-  mark and the Changes pane count the tag's changes the draft holds that
+  package's build receipt back. The bar's **Save**, the
+  head's **3 unsaved** and the Changes tab's mark count the tag's changes the draft holds that
   no package does (`● 3 unsaved`): one number, `Counts::not_clean` of the
   tag's change records (`ui/tags/changes.rs`, `changes::unsaved`).
 - **Sent** is about a running game. It needs a game connected on the same
@@ -509,7 +514,7 @@ Two facts, kept apart everywhere:
 
 Bands under the head, each until it is answered or closed
 (`ui/tags/receipt.rs`; drawn in `headless/glyph_shots.rs`, with the
-inspector's shared-data ask, a checkpoint on the Changes tab and a sorted
+inspector's shared-data ask, a kept point in the History pane and a sorted
 element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 
 | Band | Says | Offers |
@@ -530,29 +535,33 @@ tag shows no receipt.
 
 ### Changes
 
-The tag's **Changes** lens (the `changes` tab id) and the Changes pane
-beside the form are one account (`ui/tags/changes.rs`): the change records
-of `App::tag_records`, never a walk of the form. A row is a field, a list
+The Changes pane beside the form (`ui/screens/tag/changes.rs`) and the
+Changes page's **Now** are one account (`ui/tags/changes.rs`): the change
+records of `App::tag_records`, never a walk of the form. The `changes` tab
+of a tag is its form with this pane in front. A row is a field, a list
 element or a data payload.
 
 ```text
- [This tag 3]  All tags   Unsaved 2  Saved 1  Skipped 1      Checkpoint…  Copy to…
- ◆ before recoil pass · 5 min ago · 24 bytes changed · Restore
- Field                       Disc     Saved    Draft    State              Where
- ▌ Object › Bounding radius  0.1500   0.1500   0.2100   Unsaved            → tag-a
- ▌ Object › Effect size …    Small    Medium   Medium   Saved p-0001       tag-a
- ▌ ⧉ Parameters 0 › … · also banshee_oil_cab.shad   #FF8000  Unsaved      → tag-a
+ [<-] [copy v] [filter v]
+ v warthog                                    3
+ |   Bounding radius               0.15 -> 0.21
+ |   Seats 0, Flags           Driver -> none
+ :   Friction                      0.4 -> 0.6
+ | Changed for every level
+ : Changed for coagulation only
 ```
 
 | Part | Does |
 |---|---|
-| Scope | **This tag**, or **All tags** grouped by tag, each heading opening its tag |
-| State chips | **Unsaved** (with failed), **Saved** (with off), **Skipped**, **Needs export**, each with its count; a chip keeps that state |
-| Columns | Field, Disc, Saved, Draft, State, Where in the lens and the pane; Field, Draft, State in the drawer, a row opening to its three values. The mark is amber for unsaved, the accent for saved, red for one a package could not take |
-| A row | takes the form to the field |
-| **Checkpoint…** | names the tag's draft as it is now (`App::checkpoint_add`); the strip's **Restore** puts it back in one undo step |
-| **Copy to…** | writes the tag's saved changes from one package to another, verified (`App::copy_changes`), then offers **Remove from …** |
-| Package patches | folded under the lens: the write target's patches ([frame-content.md](frame-content.md#scoped-patches)) |
+| A row | Its field, the old value and the new one. A blue mark is a change for every level, a gold one for the open level alone. Where it stands (not saved, saved in a package, turned off, left out here and why) is in its tooltip. A click takes the form to the field |
+| Put it back | On the row under the pointer, over the list for the picked row, and in the row's menu: an unsaved value to the saved one, a saved one to the disc's, a level's own to what it is everywhere |
+| **On in** a package | In the menu of a saved row: off, the package keeps the change and no level takes it (`patches.toggle`) |
+| **Copy to another package** | Writes the tag's saved changes from one package to another, verified (`App::copy_changes`), then offers to take them out of the first |
+| **Show** | This tag or every changed tag, and which changes: not saved, saved, left out here, only in an exported level, each with its count |
+
+Where a tag's saved changes apply is the receipt's **Applies to** and
+`patches.rescope`; what a package holds in full is
+[the Changes page](changes-page.md).
 
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and
 sync". The Pending tab's headings are the effect sentences, and each row

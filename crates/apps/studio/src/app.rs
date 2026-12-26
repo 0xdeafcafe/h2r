@@ -47,6 +47,7 @@ pub mod window_capture;
 mod favourites;
 mod kept;
 pub(crate) mod palettes;
+pub(crate) mod structure_shelf;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -98,6 +99,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
+pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surface;
 pub mod bsp_whole;
@@ -1012,7 +1014,7 @@ pub struct App {
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
     chat_outbox: Vec<String>,
     /// Where the Chat stands and how the last message to it went, as the
-    /// command bar shows them (`app::chat_session::ChatLink`, `ChatSend`).
+    /// command pane shows them (`app::chat_session::ChatLink`, `ChatSend`).
     pub(crate) chat_link: chat_session::ChatLink,
     pub(crate) chat_sent: Option<chat_session::ChatSend>,
     /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
@@ -1126,6 +1128,7 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1288,6 +1291,9 @@ pub struct App {
     /// The adaptive Director and the ordinary listener's request queue.
     pub incursion: crate::director::live::Handle,
     pub incursion_door: Option<crate::api::server::IncursionDoor>,
+    /// Studio runs with no window (`--serve`, `--screenshot`): how fast the
+    /// picture comes says nothing of the game then.
+    pub no_window: bool,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
@@ -1481,6 +1487,7 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            structure_shelf: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -1540,6 +1547,7 @@ impl App {
             expedition: Default::default(),
             incursion: Default::default(),
             incursion_door: None,
+            no_window: false,
             image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),

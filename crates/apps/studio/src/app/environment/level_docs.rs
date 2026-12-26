@@ -1,0 +1,456 @@
+//! The sky and the water a level has of its own
+//! (docs/apps/studio/water-and-sky.md): where the two documents are kept, when
+//! they are written, and what Studio's picture and the game get of them.
+//!
+//! ```text
+//!  a pane, level_sky.*, level_water.* ─> level_sky, level_water ─> Kept
+//!                                                                    │
+//!   sources/<map>/sky.json, water.json <── written ──────────────────┤
+//!   what the map wears in Studio (level_inputs) <── a thread ────────┤
+//!   water/<map>-document.water.yaml, for the game <── when still ────┘
+//! ```
+//!
+//! A map made here is opened as a package of its own and has its documents in
+//! it, where a build looks for them (`starter_map::sky`). Another level's are
+//! in the package edits go to, as its placed water is.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use ground_edit::Ground;
+use level_picture::dress::Dressing;
+use sky_edit::Sky;
+use timeline::host_clock::Instant;
+use water_edit::Waters;
+
+use super::super::environment_undo::MERGE;
+use super::super::{package_doc, sound_replace};
+use super::{level_sky, level_water};
+use crate::app::{App, light_sets};
+use crate::viewport::level::Worn;
+
+/// How long a document is left alone before it is drawn finely and the game
+/// gets it.
+const STILL: Duration = Duration::from_millis(300);
+
+/// The package a level's documents are in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Home {
+    /// The map package that is open, by its folder.
+    Map(String),
+    /// The package edits go to.
+    Edits(String),
+}
+
+/// Whose documents are held.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Key {
+    map: String,
+    home: Home,
+}
+
+impl Key {
+    /// Where the documents are; `None` while their package is not there.
+    fn sources(&self, data: &Path) -> Option<PathBuf> {
+        match &self.home {
+            Home::Map(name) => Some(content::store::maps_dir(data).join(name).join("sources").join(name)),
+            Home::Edits(id) => Some(package_doc::local_dir(data, id).ok()?.join("sources").join(&self.map)),
+        }
+    }
+
+    /// [`Self::sources`] to write to: the first edit makes Unsorted.
+    fn sources_made(&self, data: &Path) -> Result<PathBuf, String> {
+        if let Home::Edits(id) = &self.home {
+            sound_replace::package_dir_in(data, id)?;
+        }
+        self.sources(data).ok_or_else(|| "the package of this level's sky and water is gone".to_owned())
+    }
+}
+
+/// One document, and how far it is written.
+#[derive(Debug)]
+pub(super) struct Kept<T> {
+    pub doc: Option<T>,
+    /// Why its file did not read. Nothing is written over such a file.
+    pub unread: Option<String>,
+    /// Goes up with every change: what is made of it is made again.
+    pub rev: u64,
+    edited: Option<Instant>,
+    unwritten: bool,
+}
+
+impl<T> Default for Kept<T> {
+    fn default() -> Self {
+        Kept { doc: None, unread: None, rev: 0, edited: None, unwritten: false }
+    }
+}
+
+impl<T> Kept<T> {
+    fn read(read: Result<Option<T>, String>) -> Self {
+        match read {
+            Ok(doc) => Kept { doc, ..Kept::default() },
+            Err(why) => Kept { unread: Some(why), ..Kept::default() },
+        }
+    }
+
+    pub fn put(&mut self, doc: Option<T>) {
+        self.doc = doc;
+        self.edited = Some(Instant::now());
+        self.unwritten = true;
+        self.rev += 1;
+    }
+
+    /// Nothing changed it for so long.
+    fn rests(&self, now: Instant, long: Duration) -> bool {
+        self.edited.is_none_or(|at| now.saturating_duration_since(at) >= long)
+    }
+
+    /// The document, or why it cannot be changed.
+    pub fn open(&self) -> Result<Option<&T>, String> {
+        match &self.unread {
+            Some(why) => Err(format!("{why}. Mend the file or take it away, then open the level again")),
+            None => Ok(self.doc.as_ref()),
+        }
+    }
+}
+
+/// Which ground it is: the sheet's revision, where and how high it was laid,
+/// and its blocks. One laid in place of another counts from the start again.
+type Lay = (u64, [i32; 2], u32, [usize; 2]);
+
+/// What a picture was made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Of {
+    /// The document's revision, and the ground's.
+    pub rev: [u64; 2],
+    /// As the map is built, not as it is shown under a drag.
+    pub fine: bool,
+}
+
+/// Something made on a thread of its own, one at a time: what changes while
+/// one is made is in the next.
+#[derive(Debug)]
+pub(super) struct Bake<T> {
+    pub made: Option<T>,
+    /// What was last tried, whether or not it came to anything.
+    of: Option<Of>,
+    out: Option<(Of, mpsc::Receiver<Result<T, String>>)>,
+    pub failed: Option<String>,
+}
+
+impl<T> Default for Bake<T> {
+    fn default() -> Self {
+        Bake { made: None, of: None, out: None, failed: None }
+    }
+}
+
+impl<T: Send + 'static> Bake<T> {
+    /// Takes what is ready. Answers whether anything is.
+    fn poll(&mut self) -> bool {
+        let Some((of, rx)) = &self.out else { return false };
+        let done = match rx.try_recv() {
+            Ok(done) => done,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => Err("drawing it stopped".into()),
+        };
+        (self.of, self.out) = (Some(*of), None);
+        match done {
+            Ok(made) => (self.made, self.failed) = (Some(made), None),
+            // The last one that could be drawn stays.
+            Err(why) => self.failed = Some(why),
+        }
+        true
+    }
+
+    fn wants(&self, of: Of) -> bool {
+        self.out.is_none() && self.of != Some(of)
+    }
+
+    fn start(&mut self, of: Of, work: impl FnOnce() -> Result<T, String> + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+        self.out = Some((of, rx));
+    }
+
+    /// Whether there was anything to clear.
+    fn clear(&mut self) -> bool {
+        let had = self.made.is_some();
+        *self = Bake::default();
+        had
+    }
+}
+
+/// The open level's documents, and what is made of them.
+#[derive(Debug, Default)]
+pub struct Own {
+    key: Option<Key>,
+    pub(super) sky: Kept<Sky>,
+    pub(super) water: Kept<Waters>,
+    /// The pictures the sky names.
+    pub(super) loaded: Arc<starter_map::sky::Loaded>,
+    /// The map is one made here, which a build puts under its own sky.
+    pub(super) made: Option<level_sky::Made>,
+    pub(super) sky_drawn: Bake<level_sky::Drawn>,
+    pub(super) water_drawn: Bake<level_water::Drawn>,
+    ground: Option<(Lay, Arc<Ground>)>,
+    /// Goes up with every other ground.
+    grounds: u64,
+    dressing: Worn,
+    /// The game's own copy of the water is older than what is drawn.
+    to_game: bool,
+    /// Why the last write went wrong.
+    problem: Option<String>,
+    /// The World screen's Sky or Water pane is in front, so Undo is theirs.
+    pub in_front: bool,
+}
+
+impl Own {
+    /// What the map wears in Studio's picture.
+    pub(crate) fn dressing(&self) -> Worn {
+        self.dressing.clone()
+    }
+
+    /// The level's own map, which a build puts under its own sky.
+    pub fn made_here(&self) -> bool {
+        self.made.is_some()
+    }
+
+    /// Something of the documents is still being drawn.
+    pub fn drawing(&self) -> bool {
+        self.sky_drawn.out.is_some() || self.water_drawn.out.is_some()
+    }
+
+    /// What could not be written or drawn.
+    pub fn problem(&self) -> Option<&str> {
+        [&self.problem, &self.sky_drawn.failed, &self.water_drawn.failed].into_iter().find_map(|p| p.as_deref())
+    }
+
+    pub(super) fn sky_moved(&mut self) {
+        // The water mirrors it, and has its light.
+        self.to_game |= self.water_drawn.made.is_some();
+    }
+
+    pub(super) fn water_moved(&mut self) {
+        self.to_game = true;
+    }
+}
+
+/// The folder of the level's documents, made when it is not there.
+pub(super) fn folder(app: &mut App) -> Result<PathBuf, String> {
+    follow(app)?;
+    let key = app.pairing.environment.own.key.clone().ok_or(NO_LEVEL)?;
+    key.sources_made(&app.data_root())
+}
+
+/// Why nothing can be done with no level.
+const NO_LEVEL: &str = "Open a level first: its sky and its water are its own";
+
+/// The documents are the open level's: read again when another opens, or when
+/// the package edits go to is another. What was not written yet is written
+/// where it came from.
+pub(super) fn follow(app: &mut App) -> Result<(), String> {
+    let key = light_sets::map_of(app).filter(|_| app.session.is_open()).map(|map| Key {
+        home: match app.opened_package() {
+            Some(name) => Home::Map(name.to_owned()),
+            None => Home::Edits(app.write_target_name()),
+        },
+        map,
+    });
+    if app.pairing.environment.own.key == key {
+        return if key.is_some() { Ok(()) } else { Err(NO_LEVEL.to_owned()) };
+    }
+    flush(app);
+    let in_front = app.pairing.environment.own.in_front;
+    app.pairing.environment.history.forget_level_docs();
+    app.pairing.environment.own = Own { in_front, key: key.clone(), ..Own::default() };
+    let Some(key) = key else { return Err(NO_LEVEL.to_owned()) };
+    // The light the sky sets goes over what is saved for this map.
+    super::ensure(app)?;
+    let sources = key.sources(&app.data_root());
+    let own = &mut app.pairing.environment.own;
+    if let Some(sources) = &sources {
+        own.sky = Kept::read(starter_map::sky::read(sources).map_err(|e| e.to_string()));
+        own.water = Kept::read(level_water::read(sources));
+        if let Home::Map(name) = &key.home {
+            own.made = level_sky::Made::of(sources, name);
+        }
+    }
+    level_sky::opened(app, sources.as_deref());
+    Ok(())
+}
+
+/// The next frame reads the documents again: a build wrote what the map wears.
+pub(crate) fn read_again(app: &mut App) {
+    flush(app);
+    app.pairing.environment.own.key = None;
+}
+
+/// Writes what is not written yet: before a build, a save, and another level.
+pub(crate) fn flush(app: &mut App) {
+    if let Err(why) = write(app) {
+        app.error(format!("The level's sky and water: {why}"));
+        app.pairing.environment.own.problem = Some(why);
+    }
+}
+
+fn write(app: &mut App) -> Result<(), String> {
+    let data = app.data_root();
+    let own = &mut app.pairing.environment.own;
+    let (sky, water) = (std::mem::take(&mut own.sky.unwritten), std::mem::take(&mut own.water.unwritten));
+    if !sky && !water {
+        return Ok(());
+    }
+    own.problem = None;
+    let key = own.key.as_ref().ok_or(NO_LEVEL)?;
+    let sources = key.sources_made(&data)?;
+    if water {
+        write_doc(&sources.join(level_water::FILE), own.water.doc.as_ref())?;
+    }
+    if sky {
+        write_doc(&sources.join(starter_map::sky::FILE), own.sky.doc.as_ref())?;
+        let map = key.map.clone();
+        level_sky::keep_light(app, &map)?;
+    }
+    Ok(())
+}
+
+/// `doc` in the file `at`, or no such file.
+fn write_doc<T: serde::Serialize>(at: &Path, doc: Option<&T>) -> Result<(), String> {
+    let done = match doc {
+        Some(doc) => serde_json::to_vec_pretty(doc)
+            .map_err(std::io::Error::other)
+            .and_then(|text| content::store::write_atomic(at, &text)),
+        None => match std::fs::remove_file(at) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    };
+    done.map_err(|e| format!("{}: {e}", at.display()))
+}
+
+/// Each frame: a drag's last state is written, what the map wears is drawn
+/// again when anything of it changed, and the game gets the water once it
+/// rests.
+pub(crate) fn tick(app: &mut App, now: Instant) {
+    if follow(app).is_err() {
+        return;
+    }
+    let own = &app.pairing.environment.own;
+    if (own.sky.unwritten || own.water.unwritten) && own.sky.rests(now, MERGE) && own.water.rests(now, MERGE) {
+        flush(app);
+    }
+    follow_ground(app);
+    let own = &mut app.pairing.environment.own;
+    let mut new = own.sky_drawn.poll() | own.water_drawn.poll();
+    let sky_rests = own.sky.rests(now, STILL);
+    let water_rests = own.water.rests(now, STILL);
+
+    if let Some(sky) = &own.sky.doc {
+        let of = Of { rev: [own.sky.rev, 0], fine: sky_rests };
+        if own.sky_drawn.wants(of) {
+            let (sky, loaded, eye) = (sky.clone(), Arc::clone(&own.loaded), own.made.as_ref().map(|m| m.eye));
+            own.sky_drawn.start(of, move || level_sky::draw(&sky, &loaded, eye, of.fine));
+        }
+    } else if own.sky_drawn.out.is_some() || own.sky_drawn.of.is_some() {
+        new |= own.sky_drawn.clear();
+    }
+
+    let ground = own.ground.as_ref().map(|(_, g)| g);
+    let waters = own.water.doc.as_ref();
+    if waters.is_some_and(|w| !w.bodies.is_empty()) || ground.is_some_and(|g| g.water().is_some()) {
+        let of = Of { rev: [own.water.rev, own.grounds], fine: water_rests };
+        if own.water_drawn.wants(of) {
+            let (waters, ground) = (waters.cloned().unwrap_or_default(), ground.cloned());
+            own.water_drawn.start(of, move || level_water::draw(&waters, ground, of.fine));
+        }
+    } else if own.water_drawn.out.is_some() || own.water_drawn.of.is_some() {
+        new |= own.water_drawn.clear();
+    }
+
+    let busy = own.drawing();
+    if new {
+        own.dressing = dress(own.sky_drawn.made.as_ref(), own.water_drawn.made.as_ref());
+    }
+    if busy || !sky_rests || !water_rests || own.sky.unwritten || own.water.unwritten {
+        crate::perf::keep_drawing("the level's sky and water");
+    } else if own.to_game && own.water_drawn.failed.is_none() {
+        app.pairing.environment.own.to_game = false;
+        if let Err(why) = give_game(app) {
+            app.error(format!("The level's water did not reach the game: {why}"));
+            app.pairing.environment.own.problem = Some(why);
+        }
+    }
+}
+
+/// The ground water lies on: the level's height sheet, once it is whole.
+fn follow_ground(app: &mut App) {
+    if app.terrain.opening().is_some() {
+        return;
+    }
+    let own = &mut app.pairing.environment.own;
+    let sheet = app.terrain.sheet();
+    let lay = sheet.map(|s| (s.rev(), s.recipe().at, s.recipe().z.to_bits(), s.ground().blocks()));
+    if lay == own.ground.as_ref().map(|(lay, _)| *lay) {
+        return;
+    }
+    // The first is the level's as it was saved, which the game has.
+    own.to_game |= own.ground.is_some();
+    own.grounds += 1;
+    own.ground = lay.zip(sheet).map(|(lay, s)| (lay, Arc::new(s.ground().clone())));
+}
+
+/// The ground the level's water lies on; `None` where it has no height sheet.
+pub(super) fn ground(app: &mut App) -> Option<Arc<Ground>> {
+    follow_ground(app);
+    app.pairing.environment.own.ground.as_ref().map(|(_, g)| Arc::clone(g))
+}
+
+fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>) -> Worn {
+    let light = sky.map(|s| s.on_level);
+    let dressing = Dressing {
+        sky: sky.and_then(|s| s.dome.clone()),
+        fog: sky.and_then(|s| s.fog),
+        water: water.map(|w| w.pools(light)).unwrap_or_default(),
+    };
+    Worn((!dressing.is_empty()).then(|| Arc::new(dressing)))
+}
+
+/// Writes the water as the game's water stage reads it: an item of the
+/// package edits go to, beside the one placed rectangles are in.
+fn give_game(app: &mut App) -> Result<(), String> {
+    let own = &app.pairing.environment.own;
+    let Some(key) = &own.key else { return Ok(()) };
+    let map = key.map.clone();
+    let doc = own.water_drawn.made.as_ref().map(|w| w.doc(own.sky_drawn.made.as_ref())).unwrap_or_default();
+    let text = if doc.sheets.is_empty() {
+        String::new()
+    } else {
+        doc.check()?;
+        doc.to_yaml()?
+    };
+    let (data, package) = (app.data_root(), app.patch_package(None));
+    if text.is_empty() && package_doc::local_dir(&data, &package).is_err() {
+        return Ok(());
+    }
+    sound_replace::package_dir_in(&data, &package)?;
+    let maps = content::package::Maps::Names(vec![map.clone()]);
+    let changed = package_doc::put_item_file(
+        &data,
+        &package,
+        content::package::Kind::Water,
+        &level_water::item_file(&map),
+        maps,
+        &text,
+    )
+    .map_err(|e| e.to_string())?;
+    // A paired game loads its world again, as it does for placed water.
+    app.water.reload_outbox |= changed;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "level_docs_tests.rs"]
+mod tests;
