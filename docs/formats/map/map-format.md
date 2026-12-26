@@ -560,6 +560,31 @@ campaign's bound leaves the pool retail's worst case
 ([note](../../games/h3/notes/2026-12-09-snowbound-halo3-tag-memory.md)). [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6 has the details and
 the open question.
 
+### Adding a tag
+
+`add_tag(group, name, block)` lays a tag out at the end of the metadata and
+gives it the next index slot. Its id is the one a rebuild gives that slot
+(`build::new_tag_id`), so tags built against the map name each other rightly.
+On write:
+
+- the entry table, with the new entries, goes to the end of the metadata,
+  and the index header's `+8` and `+0x18` say where it is and how long. A
+  rebuild places a table that outgrew its index there too
+  ([map-builder.md](map-builder.md), "Adding tags to a pinned map"). The old
+  table stays as dead data;
+- a group table that an earlier build put in the metadata goes back right
+  after the index header, over the old entries, because the reader finds the
+  index by the table there;
+- the rebuilt name and string tables go before the index as raw data
+  (below), so the metadata still ends the file and `TagSet::from_map` and
+  another edit take the result.
+
+A tag's block may name string IDs (new ones are added), tags of the map and
+tags added before it. A group the map does not declare and a name its group
+has are refused. Studio's play copies use it for the tags a package has yet
+to add ([level-lights.md](../../apps/studio/level-lights.md), "New lights").
+Test: offline, on invented maps; no game has loaded such a copy.
+
 ### Inserting raw data
 
 `append_raw(bytes, align)` (`crates/formats/map/src/writer.rs`) queues new

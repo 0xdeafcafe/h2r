@@ -1,14 +1,12 @@
 //! `building.yaml` (docs/apps/studio/building-tool.md, "The plan"): what a
 //! person draws. Rooms are polygons on a grid, a storey at a time, with the
-//! doorways and stairs between them. The pieces placed are kept with it, by
-//! name: nothing of the disc is.
+//! doorways and stairs between them. Nothing of the disc is kept with it.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::geom::{Transform, Vec2, Vec3};
-use crate::modules::ModuleId;
+use crate::geom::{Vec2, Vec3};
 use crate::{Error, Result};
 
 /// The document's version.
@@ -33,6 +31,10 @@ pub struct Plan {
     /// From a ceiling to the floor over it.
     #[serde(default = "half")]
     pub slab: f32,
+    /// Where its own 0, 0 stands in the level. Everything else is
+    /// measured from there.
+    #[serde(default, skip_serializing_if = "is_here")]
+    pub at: Vec3,
     /// Whether it is seen from outside. Off for rooms cut into rock.
     #[serde(default = "yes")]
     pub outside: bool,
@@ -42,10 +44,6 @@ pub struct Plan {
     pub doorways: Vec<Doorway>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stairs: Vec<Stairs>,
-    #[serde(default)]
-    pub weathering: Weathering,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pieces: Vec<Placed>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -108,35 +106,6 @@ pub struct Stairs {
     pub toward: Vec2,
 }
 
-/// Which pieces are liked, both from 0 to 1. Nothing is ever broken or
-/// dirtied: the levels have pieces that are.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Weathering {
-    /// Moss and dirt.
-    #[serde(default)]
-    pub weathered: f32,
-    /// Broken edges.
-    #[serde(default)]
-    pub collapsed: f32,
-}
-
-/// A module standing in a building.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Placed {
-    pub module: ModuleId,
-    pub at: Transform,
-    /// What it was put there to close.
-    pub closes: String,
-    /// Stays when the building is made again.
-    #[serde(default, skip_serializing_if = "is_off")]
-    pub locked: bool,
-    /// Its glowing strips are on. They are built unlit otherwise.
-    #[serde(default, skip_serializing_if = "is_off")]
-    pub lit: bool,
-}
-
 fn half() -> f32 {
     0.5
 }
@@ -145,8 +114,8 @@ fn yes() -> bool {
     true
 }
 
-fn is_off(on: &bool) -> bool {
-    !on
+fn is_here(at: &Vec3) -> bool {
+    *at == [0.0; 3]
 }
 
 /// Twice the area of a polygon, above zero when it runs counter-clockwise.
@@ -159,7 +128,7 @@ fn twice_area(ring: &[Vec2]) -> f32 {
 }
 
 /// Whether a point lies in a polygon.
-pub(crate) fn holds(ring: &[Vec2], p: Vec2) -> bool {
+fn holds(ring: &[Vec2], p: Vec2) -> bool {
     let next = ring.iter().cycle().skip(1);
     let crossed = ring
         .iter()
@@ -189,7 +158,7 @@ fn cross(a: [Vec2; 2], b: [Vec2; 2]) -> bool {
 
 /// One wall of a room: a side of its outline, the room on the left.
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub(crate) struct Side {
+struct Side {
     pub from: Vec2,
     /// Level and one long.
     pub along: Vec2,
@@ -208,22 +177,11 @@ impl Side {
         let [along, off] = self.place(p);
         off.abs() <= ON_LINE && along > 0.0 && along < self.length
     }
-
-    /// The stretch of it that `other`, the wall of a room on the other
-    /// side, runs back along.
-    pub fn shared(&self, other: &Side) -> Option<[f32; 2]> {
-        let back = self.along[0] * other.along[0] + self.along[1] * other.along[1];
-        let to = [0, 1].map(|k| other.from[k] + other.along[k] * other.length);
-        let ([a, off], [b, far]) = (self.place(to), self.place(other.from));
-        let (low, high) = (a.max(0.0), b.min(self.length));
-        let line = back < -0.999 && off.abs() < 0.01 && far.abs() < 0.01;
-        (line && high - low > 0.01).then_some([low, high])
-    }
 }
 
 impl Room {
     /// Its corners counter-clockwise.
-    pub(crate) fn ring(&self) -> Vec<Vec2> {
+    fn ring(&self) -> Vec<Vec2> {
         let mut ring = self.outline.clone();
         if twice_area(&ring) < 0.0 {
             ring.reverse();
@@ -231,7 +189,7 @@ impl Room {
         ring
     }
 
-    pub(crate) fn sides(&self) -> Vec<Side> {
+    fn sides(&self) -> Vec<Side> {
         let ring = self.ring();
         let next = ring.iter().cycle().skip(1);
         ring.iter()
@@ -289,10 +247,8 @@ impl Plan {
         if !(self.grid > 0.0 && self.grid <= 16.0) || !(0.0..=4.0).contains(&self.slab) {
             return wrong("The grid must be over 0 and the slab 0 to 4 units.".into());
         }
-        let share = 0.0..=1.0;
-        let w = &self.weathering;
-        if !share.contains(&w.weathered) || !share.contains(&w.collapsed) {
-            return wrong("Weathered and collapsed go from 0 to 1.".into());
+        if self.at.iter().any(|x| !x.is_finite()) {
+            return wrong("The place it stands at must be three numbers.".into());
         }
         if self.floors.iter().all(|f| f.rooms.is_empty()) {
             return wrong("The plan has no room.".into());
@@ -393,9 +349,68 @@ impl Plan {
         Ok(())
     }
 
+    /// The plan with one wall of a room moved out by `by` units, inwards
+    /// when that is less than zero. Everything on the same line that touches
+    /// it goes with it: the walls of the rooms behind it, and the doorways.
+    /// Refused, in a sentence, when that is no plan.
+    pub fn move_wall(&self, floor: usize, room: usize, wall: usize, by: f32) -> Result<Plan> {
+        let walls: Vec<Vec<Side>> = match self.floors.get(floor) {
+            Some(f) => f.rooms.iter().map(Room::sides).collect(),
+            None => return wrong("There is no such storey.".into()),
+        };
+        let Some(first) = walls.get(room).and_then(|w| w.get(wall)) else {
+            return wrong("There is no such wall.".into());
+        };
+        // Each wall that goes, as its room and side, and its reach along the
+        // first one.
+        let mut goes: Vec<([usize; 2], [f32; 2])> = vec![([room, wall], [0.0, first.length])];
+        let mut next = 0;
+        while next < goes.len() {
+            let (_, [low, high]) = goes[next];
+            next += 1;
+            for (r, sides) in walls.iter().enumerate() {
+                for (s, side) in sides.iter().enumerate() {
+                    let end = [0, 1].map(|k| side.from[k] + side.along[k] * side.length);
+                    let ([a, off], [b, far]) = (first.place(side.from), first.place(end));
+                    let reach = [a.min(b), a.max(b)];
+                    let on_line = off.abs() < 0.01 && far.abs() < 0.01;
+                    let touches = reach[0] < high - 0.01 && reach[1] > low + 0.01;
+                    if on_line && touches && goes.iter().all(|g| g.0 != [r, s]) {
+                        goes.push(([r, s], reach));
+                    }
+                }
+            }
+        }
+        // A room lies on the left of its walls.
+        let out = [first.along[1] * by, -first.along[0] * by];
+        let mut plan = self.clone();
+        for ([r, s], _) in &goes {
+            let ring = plan.floors[floor].rooms[*r].ring();
+            let count = ring.len();
+            let mut moved = ring;
+            for corner in [*s, (*s + 1) % count] {
+                for k in 0..2 {
+                    moved[corner][k] += out[k];
+                }
+            }
+            plan.floors[floor].rooms[*r].outline = moved;
+        }
+        for d in plan.doorways.iter_mut().filter(|d| d.floor == floor) {
+            let [along, off] = first.place(d.at);
+            let on = |g: &([usize; 2], [f32; 2])| along > g.1[0] && along < g.1[1];
+            if off.abs() <= ON_LINE && goes.iter().any(on) {
+                for k in 0..2 {
+                    d.at[k] += out[k];
+                }
+            }
+        }
+        plan.check()?;
+        Ok(plan)
+    }
+
     /// The room and the wall of it a doorway is in. The wall is the other
     /// room's too, or no room's when the doorway leads out.
-    pub(crate) fn wall_of(&self, d: &Doorway) -> Option<(usize, usize)> {
+    fn wall_of(&self, d: &Doorway) -> Option<(usize, usize)> {
         let rooms = &self.floors.get(d.floor)?.rooms;
         let on = |name: &String| {
             let room = rooms.iter().position(|r| r.name == *name)?;

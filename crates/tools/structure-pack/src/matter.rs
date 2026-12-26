@@ -7,6 +7,8 @@
 
 use building_kit::{Material, MaterialKind};
 
+use crate::recipe::Kind;
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Matter {
     Built,
@@ -46,6 +48,21 @@ impl Matter {
 pub struct Words {
     pub ground: Vec<String>,
     pub built: Vec<String>,
+    /// Natural rock that stands by itself, an arch or a spire: a structure
+    /// of its own kind, and ground to every other.
+    pub rock: Vec<String>,
+    /// Whether it is a rock that is looked for, and not what someone built.
+    pub rocks: bool,
+}
+
+impl Words {
+    /// These words as a structure of `kind` is read with them.
+    pub fn of(&self, kind: Kind) -> Words {
+        Words {
+            rocks: kind == Kind::Rock,
+            ..self.clone()
+        }
+    }
 }
 
 /// Folders of plants.
@@ -75,8 +92,14 @@ const WATERS: &[&str] = &[
 /// The start of a word of what someone made, though the name has "ground"
 /// or "sand" in it as well.
 const MADE: &[&str] = &[
-    "concrete", "metal", "steel", "plate", "street", "highway", "pier", "seawall",
+    "concrete", "metal", "steel", "plate", "highway", "pier", "seawall",
 ];
+/// Whole words of what runs between buildings and joins none of them.
+const STREETS: &[&str] = &[
+    "street", "streets", "road", "roads", "sidewalk", "pavement", "asphalt", "kerb", "curb",
+];
+/// Whole words of light drawn in the air.
+const BEAMS: &[&str] = &["volume", "volumetric", "lightshaft", "godray", "godrays"];
 /// The start of a word of rock and ground `MaterialKind` has no word for.
 const GROUNDS: &[&str] = &["stalag", "grotto", "mounds", "excavation", "reef"];
 /// Nature whatever else the name says.
@@ -84,6 +107,23 @@ const ROCKS: &[&str] = &["cliff", "rock", "boulder", "terrain"];
 
 /// What `material` is.
 pub fn matter(material: &Material, words: &Words) -> Matter {
+    let path = material.name.to_ascii_lowercase().replace('/', "\\");
+    let name = path.rsplit('\\').next().unwrap_or(&path);
+    if words.rock.iter().any(|w| name.contains(w.as_str())) {
+        return if words.rocks {
+            Matter::Built
+        } else {
+            Matter::Ground
+        };
+    }
+    match read(material, words) {
+        // What someone built is nothing to a rock.
+        is if words.rocks && is.belongs() => Matter::Unseen,
+        is => is,
+    }
+}
+
+fn read(material: &Material, words: &Words) -> Matter {
     let path = material.name.to_ascii_lowercase().replace('/', "\\");
     let name = path.rsplit('\\').next().unwrap_or(&path);
     let parts: Vec<&str> = name.split('_').filter(|p| !p.is_empty()).collect();
@@ -95,6 +135,9 @@ pub fn matter(material: &Material, words: &Words) -> Matter {
     }
     if says(&words.ground) {
         return Matter::Ground;
+    }
+    if parts.iter().any(|p| BEAMS.contains(p)) {
+        return Matter::Unseen;
     }
     let sky = parts
         .iter()
@@ -116,6 +159,9 @@ pub fn matter(material: &Material, words: &Words) -> Matter {
     }
     if starts(MADE) {
         return Matter::Built;
+    }
+    if parts.iter().any(|p| STREETS.contains(p)) {
+        return Matter::Ground;
     }
     if ground {
         return Matter::Ground;
@@ -156,7 +202,9 @@ mod tests {
         for (name, want) in [
             (r"shaders\base\wall_panel", Built),
             (r"shaders\base\ground_concrete", Built),
-            (r"shaders\base\street_straight", Built),
+            (r"shaders\base\street_straight", Ground),
+            (r"shaders\base\street_metal_grate", Built),
+            (r"shaders\base\sunlight_volume", Unseen),
             (r"shaders\base\block_snow", Built),
             (r"shaders\base\chamber_wall_underwater", Built),
             (r"shaders\base\light_strip", Glow),
@@ -188,10 +236,24 @@ mod tests {
     }
 
     #[test]
+    fn a_standing_rock_is_ground_to_all_but_itself() {
+        let words = Words {
+            rock: vec!["arch".into()],
+            ..Words::default()
+        };
+        let read = |name: &str, kind| matter(&Material::new(name, false), &words.of(kind));
+        assert_eq!(read("red_arch", Kind::Building), Matter::Ground);
+        assert_eq!(read("red_arch", Kind::Rock), Matter::Built);
+        assert_eq!(read("wall_panel", Kind::Rock), Matter::Unseen);
+        assert_eq!(read("cliff_wall", Kind::Rock), Matter::Ground);
+    }
+
+    #[test]
     fn a_levels_own_words_come_first() {
         let words = Words {
             ground: vec!["slide".into()],
             built: vec!["cliff_house".into()],
+            ..Words::default()
         };
         let read = |name: &str| matter(&Material::new(name, false), &words);
         assert_eq!(read("red_slide"), Matter::Ground);

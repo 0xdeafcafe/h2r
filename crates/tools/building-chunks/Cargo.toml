@@ -1,0 +1,24 @@
+[package]
+name = "building-chunks"
+description = "New buildings from the game's own whole ones, file-free: a structure cut across where its section comes back, and its bays, storeys, wings and tops repeated, left out, mirrored or swapped (docs/apps/studio/building-tool.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/building-tool.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads or native libraries here. The
+# caller hands in the structures `structure-pack` cut out of a level.
+[dependencies]
+building-kit = { path = "../building-kit" }
+serde.workspace = true
+# A building's own file.
+serde_yaml_ng.workspace = true
+structure-pack = { path = "../structure-pack" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -518,7 +518,8 @@ Notes on some:
   `highlight: false` clears them. `tag.chain`'s nodes carry the count as
   `uses: {placements, tags}`.
 - **Disc catalogue.** `disc.search` applies a fuzzy query and grouping to the
-  Disc browser. `disc.values` searches the decoded fields of all source maps.
+  Disc browser. `disc.values` searches the decoded fields of all source maps; `field:name`
+  in its query keeps to a field, and with no words lists every tag that sets it.
   Both return map-qualified tags for `disc.open`. `disc.references` returns
   incoming and outgoing links. `disc.unreferenced` scans for tags without
   known incoming links. `disc.favourite` pins or unpins a tag, and

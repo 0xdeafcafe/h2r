@@ -233,8 +233,9 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
         (view[1] * scale[1]).round().max(1.0) as u32,
     ];
     let state = app.model_view.state.clone();
+    let lit = app.lit();
     let key = format!(
-        "{tag:?}|{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{}|{}|{size:?}",
+        "{tag:?}|{}|{}|{lit}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{}|{}|{size:?}",
         app.shown_tags().rev(),
         app.model_view_revision(),
         state.variant,
@@ -250,7 +251,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
     );
     if st.shown.as_ref().map(|(k, _)| k) != Some(&key) {
         st.forget(gpu, pictures);
-        let drawn = app.model_view_pose(tag).map(|posed| render(gpu, &posed, &state, size));
+        let drawn = app.model_view_pose(tag).map(|posed| render(gpu, &posed, &state, size, lit));
         st.shown = Some((key, drawn));
     }
     let origin = ui.cursor_screen_pos();
@@ -315,13 +316,13 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and
 /// Wireframe on the CPU (`model_view::raster`).
-fn render(gpu: &mut Gpu<'_>, posed: &Posed, state: &model_view::ViewState, size: [u32; 2]) -> Drawn {
+fn render(gpu: &mut Gpu<'_>, posed: &Posed, state: &model_view::ViewState, size: [u32; 2], lit: bool) -> Drawn {
     let camera = model_view::camera_for(posed, &state.orbit, size);
     let aspect = size[0] as f32 / size[1].max(1) as f32;
     let mut notes = posed.notes.clone();
     let texture = match state.shading {
         Shading::Textured => {
-            let texture = model_view::textured(gpu.device, gpu.queue, posed, &camera, size);
+            let texture = model_view::textured(gpu.device, gpu.queue, posed, &camera, size, lit);
             let view = texture.create_view(&Default::default());
             match gpu.renderer.register_external_texture(&view) {
                 Ok(id) => Texture::Gpu { id, _texture: texture },
@@ -389,7 +390,7 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(if edited {
-                "Write the picks into this variant (one undo step). Regions you did not pick keep their choices"
+                "Write the picks into this variant. Regions you did not pick keep their choices"
             } else {
                 "Nothing is picked over this variant"
             });

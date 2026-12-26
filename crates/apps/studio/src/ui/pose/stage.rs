@@ -113,7 +113,8 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    let drawn = Drawn { key, view: shown, size, background: app.pose.background, sky: 0, level: 0, light: app.pose.light.rig, game: true };
+    let (light, background) = app.stage_lit(app.pose.light.rig, app.pose.background);
+    let drawn = Drawn { key, view: shown, size, background, sky: 0, level: 0, light, lit: app.lit(), game: true };
     let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
         Some(id) => id,
         None => {
@@ -137,7 +138,8 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
             }
             let stage = st.stage.as_mut().expect("made above");
             if st.drawn != Some(drawn) {
-                let key_light = app.pose.light.rig.main_toward(&camera);
+                let key_light = light.main_toward(&camera);
+                stage.portrait.set_lit(drawn.lit);
                 stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.background.clear_f64());
                 st.drawn = Some(drawn);
             }
@@ -241,7 +243,7 @@ fn game_picture(
     if matches!(st.notice, Notice::Preview(_)) && st.drawn == Some(Drawn { game: false, ..drawn }) {
         return None;
     }
-    let drew = match st.game.draw(ctx, &layer, model, camera, drawn.background, app.pose.light.rig, drawn.size) {
+    let drew = match st.game.draw(ctx, &layer, model, camera, drawn.background, drawn.light, drawn.size) {
         Ok(drew) => drew,
         Err(why) => {
             st.notice = Notice::Preview(why);
@@ -265,7 +267,7 @@ fn game_picture(
     // The first finished picture of a load and a size is read back: one
     // that holds none of the character is not the game's quality.
     if !drew.warming
-        && let Err(why) = st.game.check(ctx, &layer, model, camera, drawn.background, app.pose.light.rig, drawn.size)
+        && let Err(why) = st.game.check(ctx, &layer, model, camera, drawn.background, drawn.light, drawn.size)
     {
         st.notice = Notice::Preview(why);
         return None;

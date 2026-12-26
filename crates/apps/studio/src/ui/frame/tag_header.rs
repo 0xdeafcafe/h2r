@@ -6,7 +6,7 @@
 //! crumbs under them with Copy; at the right, laid out from the right
 //! edge leftwards, **Save**, **Tag actions**, **Ask Agent**, a divider and
 //! Back and Forward, all on the title line's centre. How edits reach a
-//! game is the Live tab's and the status bar's, not the head's.
+//! game is the Live tab's, not the head's.
 use super::*;
 use crate::app::frame::Scope;
 use crate::app::live::Target;
@@ -138,7 +138,7 @@ pub(crate) fn scope_json(app: &mut App, id: map::TagId) -> serde_json::Value {
 }
 
 /// The game a tag of the open map is for, as the kind chip's badge and
-/// the status bar say it; none for Halo 2's own.
+/// the tag's menu say it; none for Halo 2's own.
 pub(crate) fn foreign_game(app: &App) -> Option<&'static str> {
     app.loaded_halo1().map(|_| "Halo 1")
 }
@@ -685,12 +685,10 @@ impl Studio {
         // The tab row under the head (band B).
         self.tag_view_row(ui, app, l, key, id, [EDGE, head.height], width - 2.0 * EDGE, unsaved);
 
-        // The scope menu, hung from the chip, and the actions' dialogs.
+        // The scope menu, hung from the chip.
         if editable {
             self.scope_menu(ui, app, &package_id);
         }
-        crate::ui::bring::dialog(ui, app);
-        self.tag_action_dialogs(ui, app, entry.as_ref(), actions);
         self.tags.drawn.top = sy;
         self.tags.drawn.bottom = sy + head.height;
     }

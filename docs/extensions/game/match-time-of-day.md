@@ -19,7 +19,7 @@ the map's environment ── last                                    (keeps what
 
 | Video → Graphics → Lighting | The level | The 3D sky |
 |---|---|---|
-| Dynamic | lit for the hour, shadows included | follows the hour |
+| Evolve | lit for the hour, shadows included | follows the hour |
 | Retail | keeps the light baked into it | follows the hour |
 
 Each player's lighting is their own setting, and the match leaves it alone.

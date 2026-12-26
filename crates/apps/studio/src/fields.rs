@@ -52,7 +52,6 @@ pub mod row;
 mod rows;
 pub mod shader;
 mod string_id;
-mod summary;
 pub mod table;
 pub mod titles;
 pub mod view_as;
@@ -372,10 +371,21 @@ pub struct Element {
     pub layout: Arc<Layout>,
 }
 
+/// Fields on their way to other tags (**Copy to other tags**): `names` of
+/// the element at `element` of `tag`.
+#[derive(Clone, Debug)]
+pub(crate) struct CopyTo {
+    pub tag: TagId,
+    pub element: String,
+    pub names: Vec<String>,
+    /// The words in the dialog's search, and the tags ticked.
+    pub find: String,
+    pub to: std::collections::BTreeSet<TagId>,
+}
+
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
-    summary: summary::State,
     cursor: cursor::Cursor,
     pub(crate) block_keys: bool,
     pub(crate) play_reference: Option<TagId>,
@@ -393,6 +403,10 @@ pub struct PanelState {
     /// **Show bytes** was pressed: the Bytes section opens once (taken
     /// by the window that draws it).
     pub open_bytes: std::cell::Cell<bool>,
+    /// **Copy to other tags**, while its dialog is open.
+    pub(crate) copy_to: Option<CopyTo>,
+    /// **Find who else sets it**: what to look for in every tag.
+    pub(crate) find_others: Option<String>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits
     /// for [`PanelState::store`].
     pub settings: Settings,
@@ -1080,9 +1094,6 @@ impl Cx<'_, '_> {
         }
         // Keep definition order within the two runs of each section.
         named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
-        if root && self.prefix.is_empty() {
-            self.summary(at, layout, &named);
-        }
         let own = named.iter().any(|r| r.field.section.is_empty());
         let mut n = 0;
         for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {

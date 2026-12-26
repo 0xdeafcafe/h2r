@@ -20,7 +20,7 @@ env:
   # Tested on a Mac runner (`macos`), and by Studio's workflow. The Linux
   # test jobs run every other package.
   MAC_PACKAGES: "app,app-icon,audio,emit,game-vr,gfx,h1-render,h3-render,hostfault,input,level-frame,level-light,light-bake,perf,reference-kit,render-bridge,runtime,shaders,simd,sse-oracle"
-  STUDIO_PACKAGES: "studio,studio-director,studio-proto,level-view,incursion-live,native-render,game-render,tags-material,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,level-picture,background,timeline"
+  STUDIO_PACKAGES: "studio,studio-director,studio-proto,level-view,incursion-live,native-render,game-render,level-objects,tags-material,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,level-picture,background,timeline"
 
 # Each long job queues on its own (its `concurrency`, here or in the workflow
 # it calls): a started one finishes and only the newest push waits behind it.
@@ -261,6 +261,7 @@ jobs:
           cargo check --locked --target wasm32-unknown-unknown
           -p sim-core -p sim-world -p frame-scene -p assets -p font
           -p h2-web -p studio-web -p building-kit -p structure-pack
+          -p building-chunks
           -p level-palettes
           -p wasmgen-abi -p wasmgen -p lift-web
           -p gfx -p native-render -p scene-extract

@@ -20,12 +20,14 @@ use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
 use super::tabs::{self, DocTab};
+use super::tile::{Layer, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, scroll, text};
 use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
 use crate::theme::{self, Fonts, Pose};
+use crate::ui::controls::popup_anchor;
 
 mod boards;
 pub(super) mod cells;
@@ -106,6 +108,7 @@ struct Sample {
     seats: Picked,
     sounds: Picked,
     turret: usize,
+    seat: usize,
     wheels: bool,
     lit: usize,
     tab: usize,
@@ -136,6 +139,7 @@ impl Default for Sample {
             seats: Picked::one(0),
             sounds: Picked::one(0),
             turret: 0,
+            seat: 0,
             wheels: true,
             lit: 0,
             tab: 1,
@@ -310,6 +314,10 @@ fn buttons(ui: &Ui, s: &mut Sample) {
                 });
             }
         });
+        row("Tile of a grid", &mut |state| {
+            let tip = Tip::new("Raise", "Raises the ground under the pointer");
+            Tile { id: "tile", icon: Icon::Raise, tip, on: state.on(), off: state.off() }.show(ui, 64.0);
+        });
         row("Split button", &mut |state| {
             button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.on(), state.off());
         });
@@ -434,6 +442,23 @@ fn fields(ui: &Ui, s: &mut Sample) {
     if !s.said.is_empty() {
         ui.same_line();
         field::note(ui, &s.said);
+    }
+    heading(ui, "Path");
+    const SEATS: [&str; 3] = ["0 warthog_d", "1 warthog_p", "2 warthog_g"];
+    let path = [("Vehicle", t::TEXT), ("warthog", t::TEXT), ("Seats", form::top_rail(1)), (SEATS[s.seat], form::top_rail(2))];
+    let hit = form::crumb_row(ui, "kit-path", &path, Some("the ones beside it"), size::FORM_W);
+    if let Some(hit) = hit {
+        s.said = format!("{} was {}", path[hit.step].0, if hit.menu { "asked for its menu" } else { "pressed" });
+        if hit.menu && hit.step == 3 {
+            popup_anchor::open_popup_from(ui, "##kit-path-list", hit.at);
+        }
+    }
+    if let Some(_list) = menu::popup(ui, "##kit-path-list") {
+        for (n, words) in SEATS.iter().enumerate() {
+            if MenuRow::new(&n.to_string(), words).does("Goes to this seat").radio(n == s.seat).show(ui) {
+                s.seat = n;
+            }
+        }
     }
 }
 
@@ -595,6 +620,17 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("With an eye", &mut |state| {
             Row::new("eye", "Spawns").icon(Icon::Players).list().does("A layer of the level").trail(Icon::Show, "Hide", "Hides the layer in the 3D view").dim(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("Whose it is", &mut |state| {
+            Row::new("of", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").changed(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
+        });
+        row("An eye on hover", &mut |state| {
+            Row::new("eye-waits", "Crates").icon(Icon::Crate).note("61").list().does("A group of the level").trail_on_hover(Icon::Show, "Hide", "Hides them in the 3D view").selected(state.on(), true).off(state.off()).show(ui);
+        });
+        row("Layer", &mut |state| {
+            let tip = Tip::new("Dirt", "The layer a stroke paints");
+            let shown = Some(state != State::Changed);
+            Layer { id: "layer", tip, note: "Painted by hand", share: "18%", picture: None, icon: Icon::Material, selected: state.on(), focused: true, shown }.show(ui);
+        });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");
             Card { id: "level", tip, note: "multiplayer", picture: None, icon: Icon::Level, selected: state.on(), off: state.off() }.row(ui, COLUMN - 8.0);
@@ -630,6 +666,13 @@ fn rows(ui: &Ui, s: &mut Sample) {
     tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
+    heading(ui, "What a search found");
+    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 3.0 * size::ROW], || {
+        row::found(ui, "kit-found-close", "2 fields with", "spread");
+        row::group(ui, "Barrels");
+        Row::new("kit-found-0", "Minimum error").of("primary").note("0\u{b0}").list().does("Goes to the field").show(ui);
+        Row::new("kit-found-1", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").selected(true, true).show(ui);
+    });
     heading(ui, "Table");
     let columns = [
         Column { title: "Where", width: 260.0, right: false },
@@ -670,6 +713,19 @@ fn panes(ui: &Ui, s: &mut Sample) {
         s.choice = n;
     }
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    heading(ui, "Options of the tool in hand");
+    let from = ui.cursor_screen_pos();
+    bar::ground(ui, 900.0, size::TOOLBAR);
+    bar::ends(ui, 900.0, size::TOOL, |end| match end {
+        bar::End::Left => {
+            bar::word(ui, "Axes");
+            Combo::new("kit-axes", Tip::new("Axes", "The arrows follow the world, or the thing"), "World", 68.0).bar().choose(ui, &["World", "Its own"], 0);
+        }
+        bar::End::Right => {
+            Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);
+        }
+    });
+    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();
     for (n, focused) in [true, false].into_iter().enumerate() {
@@ -686,7 +742,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::EDGE]);
     heading(ui, "Over the 3D view");
     let [gx, gy] = ui.cursor_screen_pos();
-    theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], [0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]);
+    theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW[0], t::SAMPLE_VIEW[1]);
     // Parts that take each other's place are one choice; one that comes and
     // goes has a tick.
     ui.set_cursor_screen_pos([gx + 10.0, gy + 10.0]);
@@ -706,6 +762,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     }
     ui.set_cursor_screen_pos([gx + 10.0, gy + 84.0]);
     bar::steer_note(ui, "Camera");
+    bar::facts(ui, [gx + 400.0, gy + 108.0], 280.0, "warthog", "4.6 × 2.9 × 2.4 units");
     end_at(ui, [gx, gy + 120.0 + space::EDGE]);
     heading(ui, "Status bar");
     for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {
@@ -862,7 +919,7 @@ mod tests {
     use super::*;
     use crate::app::App;
     use crate::headless::{Headless, ONE_CONTEXT};
-    use crate::script::Step;
+    use crate::script::{Button, Step};
     use crate::ui::kit::touch::roll;
 
     /// Every part of the page draws, each names itself, and Tab reaches
@@ -891,5 +948,22 @@ mod tests {
             let left: Vec<&String> = left.iter().map(|(_, name)| name).collect();
             assert!(left.is_empty(), "{part}: Tab never reaches {left:?}");
         }
+    }
+
+    /// A right click on a step of a path lists what is beside it, and a
+    /// pick there goes to it.
+    #[test]
+    fn a_step_of_a_path_lists_what_is_beside_it() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1500.0, 1400.0], 1.0).unwrap();
+        let mut app = App::new();
+        app.open_page("kit").unwrap();
+        show_part(PARTS.iter().position(|p| *p == "Fields").expect("the fields"));
+        h.step(&mut app, &Step::Wait(3)).unwrap();
+        h.step(&mut app, &Step::Click("0 warthog_d###kit-path-crumb-3".into(), Button::Right)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-2".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        h.scene.find("2 warthog_g###kit-path-crumb-3").expect("the seat picked in the list");
     }
 }

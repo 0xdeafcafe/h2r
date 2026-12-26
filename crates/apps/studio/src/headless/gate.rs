@@ -657,7 +657,7 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
             }
             // The World's overlay text neither overlaps nor runs off, and
             // no empty kind is listed with Show empty kinds off.
-            let world = h.scene.find("win:viewport").ok().map(|(r, _)| r);
+            let world = h.scene.find("win:screen-world").ok().map(|(r, _)| r);
             let mut more = crate::ui::controls::check_overlay(&h.overlay, world);
             more.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
             for f in more {
@@ -669,8 +669,9 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
 }
 
 /// Exercise the convention even for dialogs the workspace fixtures do
-/// not open. Raw primitives in the probe's deliberately broken fixtures
-/// and in the theme are outside this scan.
+/// not open. Raw primitives in the probe's deliberately broken fixtures,
+/// in the theme and in the list of them `kit/raw.rs` counts are outside
+/// this scan.
 #[test]
 fn studio_commands_use_the_shared_controls() {
     use std::path::Path;
@@ -682,7 +683,7 @@ fn studio_commands_use_the_shared_controls() {
                     check(&entry.path(), found);
                 }
             }
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
+        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("ui/kit/raw.rs") {
             for (i, line) in std::fs::read_to_string(path).unwrap().lines().enumerate() {
                 let code = line.split("//").next().unwrap_or_default();
                 if ["ui.button(", "ui.small_button(", "ui.button_with_size(", "ui.checkbox("]
@@ -698,5 +699,5 @@ fn studio_commands_use_the_shared_controls() {
     for part in ["fields.rs", "fields", "ui.rs", "ui", "web/shell.rs"] {
         check(&src.join(part), &mut found);
     }
-    assert!(found.is_empty(), "Use theme or controls for commands and toggles: {found:?}");
+    assert!(found.is_empty(), "Use ui::kit for commands and toggles: {found:?}");
 }

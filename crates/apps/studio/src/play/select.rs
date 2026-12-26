@@ -337,7 +337,8 @@ pub(crate) fn apply_loose(hit: Hit) -> StageAction {
     StageAction::SelectLive { object: hit.object, tag: hit.tag.map(TagId) }
 }
 
-/// The click that picks what `hit` is on.
+/// The click that picks what `hit` is on, for [`App::stage_dispatch`].
+#[must_use]
 pub(crate) fn apply(app: &App, hit: Hit, extend: bool) -> StageAction {
     placement_action(app, hit, extend).unwrap_or_else(|| apply_loose(hit))
 }
@@ -429,7 +430,8 @@ pub(crate) fn update(app: &mut App, now: Instant) {
     if state.dwell.observe(hit.map(|h| h.object), now)
         && let Some(hit) = hit
     {
-        apply(app, hit, false);
+        let picked = apply(app, hit, false);
+        app.stage_dispatch(picked);
     }
 }
 

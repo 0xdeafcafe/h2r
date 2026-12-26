@@ -44,6 +44,8 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Dialog button | 24 high, 80 wide or more |
 | Tool button | 24 square, 16 icon |
 | Tool strip | 32 wide |
+| Tile of a pane's grid of tools | 50 high, four across, 20 icon over its name |
+| Layer | 42 high: its eye, a 32 picture, its name over what lays it, its share |
 | Tick box | 14, and the whole row takes the click |
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
@@ -204,7 +206,10 @@ short shows its whole name.
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
 | Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
 | Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
-| Tree and list row | Selects. The triangle only folds | Moves or carries | Arrows, Space, Return, F2 |
+| Tile | Takes the tool | | Space |
+| Layer | Selects. The eye only hides it | | Space |
+| Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
+| What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
@@ -214,6 +219,7 @@ short shows its whole name.
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
+| Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -322,7 +328,8 @@ Clip. The game runs 30 a second and everything lands on one of them.
   inside a list has its own rail inside the first, 8 further in, and takes 8
   off the label, so the values stay in line. The path at the top says the same in words (Warthog,
   Vehicle, Seats, warthog_d), stays while the form scrolls, and each step is
-  a click back.
+  a click back. A right click on a step, or the menu key or ⇧F10 on it, lists
+  the ones beside it, where the screen gives it a list (`form::crumb_row`).
 - Flags are a bordered list, as Guerilla draws them, with the whole row to
   click. Unnamed bits stay folded at the end.
 - A reference is one line: its kind's icon, its path, open, pick and clear.

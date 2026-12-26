@@ -434,6 +434,7 @@ impl PoseApi {
             Some(l) => app.pose_light_named(l).map_err(|e| err(code::INVALID_PARAMS, e))?.0,
             None => app.pose.light.rig,
         };
+        let (light, background) = app.stage_lit(light, background);
         let size = size(p)?;
         let want_game = match p.opt_str("renderer")? {
             None | Some("game") => true,
@@ -509,7 +510,7 @@ impl PoseApi {
             Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}}), drew.covered),
             None => {
                 let (rgba, w, h) =
-                    pose::draw(&gpu.device, &gpu.queue, model, &camera, &background, light, size).map_err(|e| err(code::FAILED, e))?;
+                    pose::draw(&gpu.device, &gpu.queue, model, &camera, &background, light, app.lit(), size).map_err(|e| err(code::FAILED, e))?;
                 // The preview draws no backdrop pass: its picture is the clear
                 // where the character is not (alpha 0 for Transparent).
                 let covered = if background.kind == crate::app::pose_background::Kind::Transparent {

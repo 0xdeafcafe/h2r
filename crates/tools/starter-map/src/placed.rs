@@ -1,0 +1,579 @@
+//! Structures of the player's pack stood in a map
+//! (docs/apps/studio/structure-pack.md, "In a level").
+//!
+//! A map keeps which structure and where (`sources/<map>/placed.toml`) and
+//! never the geometry. [`place_structures`] reads it from the pack and builds
+//! the map's structure again with it, and the built map gets the mark of what
+//! was made from the player's disc.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use content::disc_mark;
+use map::Map;
+use scenario_edit::edit::Op;
+use scenario_edit::{BlockKind, Command, Role, Scenario, Session, SetField, Value};
+use serde::Serialize;
+use structure_import::join::{Corner, collision_of, join, mesh_of, solid_name};
+use structure_import::{Options, Scene};
+use structure_pack::along::{CHANNEL, FLAG_TYPE, GROUPS};
+use structure_pack::pack::{FOLDER, INDEX, file_of, picture_of};
+use structure_pack::placed::{Brought, FILE};
+use structure_pack::{Field, Index, Packed, Stand, Thing, ThingKind};
+
+use crate::{Error, Result};
+
+pub use structure_pack::placed::{Add, Change, Move, Placements};
+
+/// What stands in a map and what of it did not come, for `report.json`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Report {
+    pub structures: usize,
+    pub triangles: usize,
+    /// Doors, lights and the like put in the map.
+    pub things: usize,
+    /// What was left out, and why, a line each.
+    pub left_out: Vec<String>,
+}
+
+/// The player's pack.
+pub struct Pack {
+    dir: PathBuf,
+    pub index: Index,
+}
+
+fn unread(at: &Path, why: impl std::fmt::Display) -> Error {
+    Error::Structure(format!("{}: {why}", at.display()))
+}
+
+impl Pack {
+    /// Whether the player has built one.
+    pub fn is_there(data_root: &Path) -> bool {
+        data_root.join(FOLDER).join(INDEX).is_file()
+    }
+
+    pub fn open(data_root: &Path) -> Result<Pack> {
+        let dir = data_root.join(FOLDER);
+        let at = dir.join(INDEX);
+        let file = match hostfs::read(&at) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::Structure(
+                    "there is no pack of structures; `h2 structures pack` builds it from your disc"
+                        .into(),
+                ));
+            }
+            Err(e) => return Err(unread(&at, e)),
+        };
+        let words = disc_mark::open(&file).map_err(|e| unread(&at, e))?;
+        let index = Index::decode(words).map_err(|e| unread(&at, e))?;
+        Ok(Pack { dir, index })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// What someone standing before structure `key` sees.
+    pub fn picture_at(&self, key: &str) -> PathBuf {
+        self.dir.join(picture_of(key))
+    }
+
+    pub fn read(&self, key: &str) -> Result<Packed> {
+        if self.index.get(key).is_none() {
+            return Err(Error::Structure(format!(
+                "the pack has no structure {key}; `h2 structures pack` builds it from your disc"
+            )));
+        }
+        let at = self.dir.join(file_of(key));
+        let file = hostfs::read(&at).map_err(|e| unread(&at, e))?;
+        let words = disc_mark::open(&file).map_err(|e| unread(&at, e))?;
+        Packed::decode(words).map_err(|e| unread(&at, e))
+    }
+
+    fn picture(&self, file: &str) -> Result<structure_import::Picture> {
+        let at = content::manifest::relative(file).map_err(|e| unread(Path::new(file), e))?;
+        let at = self.dir.join(at);
+        let bytes = hostfs::read(&at).map_err(|e| unread(&at, e))?;
+        structure_import::picture::decode(&bytes, file).map_err(|e| unread(&at, e))
+    }
+}
+
+/// Where the map `name` of a package keeps its placed structures.
+pub fn file_in(package_dir: &Path, name: &str) -> PathBuf {
+    package_dir.join("sources").join(name).join(FILE)
+}
+
+/// The structures placed in map `name` of a package; none when it has no
+/// such file.
+pub fn load_placed(package_dir: &Path, name: &str) -> Result<Placements> {
+    let at = file_in(package_dir, name);
+    match hostfs::read_to_string(&at) {
+        Ok(text) => Placements::parse(&text).map_err(|e| unread(&at, e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Placements::default()),
+        Err(e) => Err(unread(&at, e)),
+    }
+}
+
+pub(crate) fn keep_placed(package_dir: &Path, name: &str, placed: &Placements) -> Result<()> {
+    let at = file_in(package_dir, name);
+    if placed.placed.is_empty() {
+        return match hostfs::remove_file(&at) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(unread(&at, e)),
+            _ => Ok(()),
+        };
+    }
+    content::store::write_atomic(&at, placed.to_toml().as_bytes()).map_err(|e| unread(&at, e))
+}
+
+/// Whether the player's pack has every structure of `placed`, cut as the map
+/// has it, so that a build can say so before it begins.
+pub fn in_the_pack(data_root: &Path, placed: &Placements) -> Result<()> {
+    read_all(data_root, placed).map(drop)
+}
+
+/// The structures of `placed` as the pack has them, one for each placed.
+/// One that the pack cut another way is refused: the map would not be the
+/// one its maker built.
+pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Packed>> {
+    if placed.placed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pack = Pack::open(data_root)?;
+    let mut read: BTreeMap<&str, Packed> = BTreeMap::new();
+    for p in &placed.placed {
+        if read.contains_key(p.key.as_str()) {
+            continue;
+        }
+        let packed = pack.read(&p.key)?;
+        let recipe = placed.recipes.iter().find(|r| r.key == p.key);
+        if !recipe.is_some_and(|r| r.cuts_as(&packed.summary.recipe)) {
+            return Err(Error::Structure(format!(
+                "the pack has {} cut another way than this map has it: `h2 structures pack --only {}` brings the pack up to date, and structure.place with `renew` takes the pack's cut",
+                p.key, p.key
+            )));
+        }
+        read.insert(&p.key, packed);
+    }
+    Ok(placed
+        .placed
+        .iter()
+        .map(|p| read[p.key.as_str()].clone())
+        .collect())
+}
+
+/// `base` with every structure in it.
+pub(crate) fn stand_in(
+    data_root: &Path,
+    base: Scene,
+    options: &Options,
+    placed: &Placements,
+    structures: &[Packed],
+) -> Result<Scene> {
+    let pack = Pack::open(data_root)?;
+    let mut pictures = BTreeMap::new();
+    for file in structures
+        .iter()
+        .flat_map(|s| &s.materials)
+        .filter_map(|m| m.picture.as_ref())
+    {
+        if !pictures.contains_key(file) {
+            pictures.insert(file.clone(), pack.picture(file)?);
+        }
+    }
+    let mut out = base;
+    for (p, packed) in placed.placed.iter().zip(structures) {
+        let scene = scene_of(packed, &p.stand(), &|file| pictures.get(file).cloned());
+        out =
+            join(&out, options, &scene).map_err(|e| Error::Structure(format!("{}: {e}", p.key)))?;
+    }
+    Ok(out)
+}
+
+/// A structure where it stands, in the game's axes and units: what is drawn,
+/// and what is solid as the level had it.
+fn scene_of(
+    packed: &Packed,
+    stand: &Stand,
+    picture: &dyn Fn(&str) -> Option<structure_import::Picture>,
+) -> Scene {
+    let named = |name: String, picture| structure_import::Material {
+        name,
+        colour: [1.0; 4],
+        picture,
+        two_sided: false,
+    };
+    let mut materials: Vec<structure_import::Material> = packed
+        .materials
+        .iter()
+        .map(|m| named(m.shader.clone(), m.picture.as_deref().and_then(picture)))
+        .collect();
+    let faces = packed.faces.iter().map(|f| {
+        let corners: [Corner; 3] = f
+            .corners
+            .map(|c| (stand.point(c.position), stand.vector(c.normal), c.uv));
+        (corners, u32::from(f.material))
+    });
+    let drawn = mesh_of(&format!("structure {}", packed.summary.recipe.key), faces);
+
+    let mut solid: BTreeMap<String, u32> = BTreeMap::new();
+    let rings: Vec<(Vec<[f32; 3]>, u32)> = packed
+        .collision
+        .solids
+        .iter()
+        .map(|s| {
+            let shader = s
+                .material
+                .map(|m| packed.collision.materials[usize::from(m)].as_str());
+            let material = *solid
+                .entry(solid_name(shader, s.flags))
+                .or_insert_with_key(|name| {
+                    materials.push(named(name.clone(), None));
+                    materials.len() as u32 - 1
+                });
+            (s.ring.iter().map(|p| stand.point(*p)).collect(), material)
+        })
+        .collect();
+    let mut meshes = vec![drawn];
+    if !rings.is_empty() {
+        meshes.push(collision_of(
+            rings.iter().map(|(ring, m)| (ring.as_slice(), *m)),
+        ));
+    }
+    Scene {
+        up: structure_import::Up::Z,
+        metres: Some(structure_import::level::METRES_PER_UNIT),
+        materials,
+        meshes,
+        notes: Vec::new(),
+    }
+}
+
+/// The map `bytes` with the mark in it. A map that has no room for it is
+/// refused: it is never written without.
+pub(crate) fn marked(bytes: &[u8]) -> Result<Vec<u8>> {
+    let unmarked = |e: &dyn std::fmt::Display| {
+        Error::Structure(format!(
+            "the map can't be marked as built from your disc: {e}"
+        ))
+    };
+    let mut map = Map::from_reader(std::io::Cursor::new(bytes)).map_err(|e| unmarked(&e))?;
+    let mut out = std::io::Cursor::new(Vec::with_capacity(bytes.len() + 4096));
+    let mut editor = map.edit();
+    editor
+        .append_raw(&disc_mark::MARK, 16)
+        .map_err(|e| unmarked(&e))?;
+    editor.write_to(&mut out).map_err(|e| unmarked(&e))?;
+    let out = out.into_inner();
+    if !disc_mark::holds(&out) {
+        return Err(unmarked(&"the mark is not in it"));
+    }
+    Ok(out)
+}
+
+/// Where a kind of thing is in a scenario.
+fn block_of(kind: ThingKind) -> BlockKind {
+    match kind {
+        ThingKind::Scenery => BlockKind::Scenery,
+        ThingKind::Machine => BlockKind::Machines,
+        ThingKind::Control => BlockKind::Controls,
+        ThingKind::Crate => BlockKind::Crates,
+        ThingKind::Sound => BlockKind::SoundScenery,
+        ThingKind::Light => BlockKind::LightFixtures,
+        ThingKind::Decal => BlockKind::Decals,
+        ThingKind::Teleporter => BlockKind::NetgameFlags,
+    }
+}
+
+/// Puts the things of each structure in the open map, moves those of one that
+/// was moved, and takes away those of one that is gone. `had` is what stood
+/// there before. Anything the map maker has moved or deleted since is theirs,
+/// and is left as it is.
+pub(crate) fn bring(
+    session: &mut Session,
+    had: &Placements,
+    placed: &mut Placements,
+    structures: &[Packed],
+    report: &mut Report,
+) -> Result<()> {
+    for gone in had
+        .placed
+        .iter()
+        .filter(|p| placed.placed.iter().all(|q| q.id != p.id))
+    {
+        for thing in &gone.things {
+            let block = block_of(thing.kind);
+            let row = scenario(session)?;
+            if let Some(index) = there(row, block, thing.at) {
+                apply(
+                    session,
+                    "Take a structure's thing away",
+                    vec![Op::Remove { block, index }],
+                )?;
+            }
+        }
+    }
+    for (p, packed) in placed.placed.iter_mut().zip(structures) {
+        let stand = p.stand();
+        let Some(before) = had.placed.iter().find(|q| q.id == p.id) else {
+            p.things = add(session, packed, &stand, report)?;
+            continue;
+        };
+        p.things.clear();
+        for thing in &before.things {
+            let row = scenario(session)?;
+            let index = there(row, block_of(thing.kind), thing.at);
+            let own = packed
+                .things
+                .iter()
+                .find(|t| (t.kind, t.index) == (thing.kind, thing.index));
+            let (Some(index), Some(own)) = (index, own) else {
+                continue;
+            };
+            let own = own.stood(&stand);
+            if before.stand() != stand {
+                let ops = stood(row, &own, index);
+                apply(session, "Move a structure's thing", ops)?;
+            }
+            p.things.push(Brought {
+                at: own.at,
+                ..*thing
+            });
+        }
+    }
+    report.things = placed.placed.iter().map(|p| p.things.len()).sum();
+    Ok(())
+}
+
+fn scenario(session: &Session) -> Result<&Scenario> {
+    session
+        .scenario()
+        .ok_or_else(|| Error::Place("the rebuilt map has no scenario".into()))
+}
+
+fn apply(session: &mut Session, label: &str, ops: Vec<Op>) -> Result<()> {
+    let command = Command {
+        label: label.into(),
+        ops,
+        merge: None,
+    };
+    session
+        .apply(command)
+        .map_err(|e| Error::Place(format!("{label}: {e}")))
+}
+
+/// The row of `block` that is just at `at`.
+fn there(scenario: &Scenario, block: BlockKind, at: [f32; 3]) -> Option<usize> {
+    let rows = scenario.block(block);
+    let field = rows.def.role(Role::Position)?.name;
+    (0..rows.len()).find(|i| {
+        let place = scenario.get(block, *i, field).ok().and_then(Value::as_vec3);
+        place.is_some_and(|p| (0..3).all(|k| (p[k] - at[k]).abs() < 1e-3))
+    })
+}
+
+fn set(block: BlockKind, index: usize, field: &'static str, value: Value) -> Op {
+    Op::Set(SetField {
+        block,
+        index,
+        field,
+        value,
+    })
+}
+
+/// What gives row `index` the place and the turn of `thing`, and all else of
+/// it that goes with where it stands.
+fn stood(scenario: &Scenario, thing: &Thing, index: usize) -> Vec<Op> {
+    let block = block_of(thing.kind);
+    let def = scenario.block(block).def;
+    let mut ops = Vec::new();
+    if let Some(f) = def.role(Role::Position) {
+        ops.push(set(block, index, f.name, Value::Vec3(thing.at)));
+    }
+    if let Some(f) = def.role(Role::Rotation) {
+        ops.push(set(block, index, f.name, Value::Vec3(thing.turn)));
+    } else if let Some(f) = def.role(Role::Facing) {
+        ops.push(set(block, index, f.name, Value::Float(thing.turn[0])));
+    }
+    for (name, value) in &thing.fields {
+        let turns =
+            matches!(value, Field::Place(_)) || (thing.kind == ThingKind::Decal && name == "yaw");
+        if let Some(f) = def.field(name).filter(|f| turns && f.editable) {
+            ops.push(set(block, index, f.name, value_of(*value)));
+        }
+    }
+    ops
+}
+
+fn value_of(field: Field) -> Value {
+    match field {
+        Field::Whole(n) => Value::Int(n),
+        Field::Real(x) => Value::Float(x),
+        Field::Place(p) => Value::Vec3(p),
+    }
+}
+
+/// Adds a structure's things. One whose tag the map does not hold stays out
+/// and is said.
+fn add(
+    session: &mut Session,
+    packed: &Packed,
+    stand: &Stand,
+    report: &mut Report,
+) -> Result<Vec<Brought>> {
+    let name = &packed.summary.recipe.name;
+    let mut out = Vec::new();
+    let mut numbers = Numbers::default();
+    let mut missing: BTreeMap<String, usize> = BTreeMap::new();
+    for thing in &packed.things {
+        let thing = thing.stood(stand);
+        let mut numbers_now = numbers.clone();
+        let ops = match row(scenario(session)?, &thing, &mut numbers_now) {
+            Ok(ops) => ops,
+            Err(why) => {
+                *missing.entry(why).or_default() += 1;
+                continue;
+            }
+        };
+        match apply(session, "Bring a structure's thing", ops) {
+            Ok(()) => {
+                numbers = numbers_now;
+                out.push(Brought {
+                    kind: thing.kind,
+                    index: thing.index,
+                    at: thing.at,
+                });
+            }
+            Err(e) => *missing.entry(e.to_string()).or_default() += 1,
+        }
+    }
+    report
+        .left_out
+        .extend(missing.into_iter().map(|(why, n)| match n {
+            1 => format!("{name}: {why}"),
+            n => format!("{name}: {why} ({n} of them)"),
+        }));
+    Ok(out)
+}
+
+/// The numbers a structure's things share with each other, as this map has
+/// them: device groups, and the two ends of a teleporter.
+#[derive(Clone, Default)]
+struct Numbers {
+    groups: BTreeMap<i64, usize>,
+    channels: BTreeMap<i64, i64>,
+}
+
+/// The operations that put `thing` in the scenario, or why it can't be.
+fn row(
+    scenario: &Scenario,
+    thing: &Thing,
+    numbers: &mut Numbers,
+) -> std::result::Result<Vec<Op>, String> {
+    let block = block_of(thing.kind);
+    let rows = scenario.block(block);
+    let (def, index) = (rows.def, rows.len());
+    let mut ops = Vec::new();
+    let mut fields: Vec<(&'static str, Value)> = Vec::new();
+    if !thing.tag.is_empty() {
+        let takes = |group: [u8; 4]| {
+            def.palette
+                .as_ref()
+                .is_some_and(|p| p.groups.contains(&group))
+        };
+        let held = scenario.tags.iter().find(|(_, t)| {
+            takes(t.group.0)
+                && t.name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&thing.tag))
+        });
+        let slot = held.and_then(|(id, _)| scenario.palette_slot(*id));
+        let leaf = thing.tag.rsplit('\\').next().unwrap_or_default();
+        let slot = slot
+            .filter(|s| s.kind == block)
+            .ok_or_else(|| format!("the map does not have the {} {leaf}", thing.kind.name()))?;
+        ops.extend(slot.op());
+        if let Some(f) = def.role(Role::PaletteIndex) {
+            fields.push((f.name, Value::Int(i64::from(slot.index))));
+        }
+    }
+    let entry = scenario
+        .new_entry(block, None, Some(thing.at))
+        .map_err(|e| e.to_string())?;
+    if let Some(f) = def.role(Role::Scale) {
+        fields.push((f.name, Value::Float(thing.scale)));
+    }
+    for (name, value) in &thing.fields {
+        let Some(f) = def.field(name).filter(|f| f.editable) else {
+            continue;
+        };
+        let value = match *value {
+            Field::Whole(n) if GROUPS.contains(&name.as_str()) && n >= 0 => {
+                let fresh = scenario.block(BlockKind::DeviceGroups).len() + groups_added(&ops);
+                let group = *numbers.groups.entry(n).or_insert(fresh);
+                if group == fresh {
+                    // What it is in has power, and stands shut.
+                    let on = if name == GROUPS[0] { 1.0f32 } else { 0.0 };
+                    let mut entry = (scenario.new_entry(BlockKind::DeviceGroups, None, None))
+                        .map_err(|e| e.to_string())?;
+                    let groups = scenario.block(BlockKind::DeviceGroups).def;
+                    if let Some(f) = groups.field("initial value") {
+                        let at = f.offset as usize;
+                        entry[at..at + 4].copy_from_slice(&on.to_le_bytes());
+                    }
+                    ops.push(Op::Add {
+                        block: BlockKind::DeviceGroups,
+                        entry,
+                    });
+                }
+                Value::Int(group as i64)
+            }
+            Field::Whole(n) if thing.kind == ThingKind::Teleporter && name == CHANNEL => {
+                let free = free_channel(scenario, numbers);
+                Value::Int(*numbers.channels.entry(n).or_insert(free))
+            }
+            other => value_of(other),
+        };
+        fields.push((f.name, value));
+    }
+    ops.push(Op::Add { block, entry });
+    ops.extend(stood(scenario, thing, index));
+    ops.extend(
+        fields
+            .into_iter()
+            .map(|(field, value)| set(block, index, field, value)),
+    );
+    Ok(ops)
+}
+
+fn groups_added(ops: &[Op]) -> usize {
+    let is_group = |op: &&Op| {
+        matches!(
+            op,
+            Op::Add {
+                block: BlockKind::DeviceGroups,
+                ..
+            }
+        )
+    };
+    ops.iter().filter(is_group).count()
+}
+
+/// The lowest teleporter channel nothing in the map or the structure has.
+fn free_channel(scenario: &Scenario, numbers: &Numbers) -> i64 {
+    let block = BlockKind::NetgameFlags;
+    let whole = |i: usize, field: &str| scenario.get(block, i, field).ok().and_then(Value::as_int);
+    let used: Vec<i64> = (0..scenario.block(block).len())
+        .filter(|i| {
+            let is = whole(*i, FLAG_TYPE);
+            is.is_some_and(|t| structure_pack::along::TELEPORTER.contains(&t))
+        })
+        .filter_map(|i| whole(i, CHANNEL))
+        .chain(numbers.channels.values().copied())
+        .collect();
+    (0..).find(|n| !used.contains(n)).unwrap_or_default()
+}
+
+#[cfg(test)]
+#[path = "placed_tests.rs"]
+mod tests;

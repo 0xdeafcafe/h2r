@@ -465,7 +465,7 @@ impl Anim {
         // says why it is not there.
         let mut notes = answer.notes.clone();
         let picture = match &answer.model {
-            Some(m) => match self.picture(m, &out, size) {
+            Some(m) => match self.picture(m, &out, size, app.lit()) {
                 Ok((width, height, covered)) => {
                     (json!(out.display().to_string()), width, height, covered)
                 }
@@ -554,7 +554,7 @@ impl Anim {
         };
         let mut answer = face.pose;
         let picture = match &answer.model {
-            Some(m) => match self.picture(m, &png, size) {
+            Some(m) => match self.picture(m, &png, size, app.lit()) {
                 Ok((w, h, covered)) => (json!(png.display().to_string()), w, h, covered),
                 Err(e) => {
                     answer.notes.push(e);
@@ -580,6 +580,7 @@ impl Anim {
         model: &crate::app::anim::PoseModel,
         out: &std::path::Path,
         size: [u32; 2],
+        lit: bool,
     ) -> Result<(u32, u32, usize), String> {
         let gpu = self
             .gpu
@@ -589,7 +590,7 @@ impl Anim {
             Err(e) => return Err(format!("no renderer here: {e}")),
         };
         super::docs::outside_git(out).map_err(|e| e.to_string())?;
-        let (rgba, width, height) = crate::app::anim::draw(&gpu.device, &gpu.queue, model, size)?;
+        let (rgba, width, height) = crate::app::anim::draw(&gpu.device, &gpu.queue, model, size, lit)?;
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }

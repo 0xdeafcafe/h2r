@@ -1,7 +1,7 @@
 # Studio screens
 
-Status: Partly built. The trait, its panes and the first screen (Keyboard
-shortcuts) are in; pages without a screen still draw their old panels.
+Status: Partly built. The trait, its panes and the screens of the World, a tag and
+Keyboard shortcuts are in; pages without a screen still draw their old panels.
 Code: `crates/apps/studio/src/ui/shell/` (`Screen`, `Studio::screen`), screens in
 `crates/apps/studio/src/ui/screens/`.
 Switch: none.
@@ -88,6 +88,32 @@ narrows it, a tool, a status line and its tests.
    `ui/kit/raw_counts.txt`. Move its tests to the screen.
 4. Correct the docs that describe the page.
 
+## The World's tools
+
+The World (`ui/screens/world/`) has one tool in hand (`App::world_tool`). Each
+is a `Hand` in `hand.rs`; the strip shows those of `hand::all()` in the order
+of `WorldTool::ALL`, so a tool that is not written has no button.
+
+| Method | Gives | Left out |
+|---|---|---|
+| `tool`, `icon`, `name`, `does` | which `WorldTool` it is, and its button and tooltip | needed |
+| `options` | its part of the bar over the picture, up to `cx.room[0]` | an empty bar |
+| `panes`, `pane` | its panes. The first at the right is in front when it is taken | Properties |
+| `facts` | the chip at the picture's foot: a name, and what is said of it | no chip |
+| `status`, `pressed` | what the next press does, and cells | needed; nothing |
+| `has_others`, `others` | the fly-out behind the corner mark, as `MenuRow`s | none |
+| `taken`, `put_away`, `frame` | what the picture keeps: arm it, put it down, each frame before the picture | nothing |
+
+1. Write `ui/screens/world/<tool>.rs` with a struct and `impl Hand`, and add it
+   to `hand::all()`.
+2. Its key is the `Command::Take` row in `app/shortcuts.rs`.
+3. Whether it can be taken, and why not, is `App::world_tool_off`.
+4. Take it out of `old.rs`, the pane **More tools**, if it was there.
+
+What Place puts down is `app.world.piece`: `tag:<class>:<path>`, or
+`kind:<block>` for a new entry of a block (`world_tool::block_piece`). The
+list of pieces is `world::pieces::draw`.
+
 ## Rules and limits
 
 - Everything is drawn with `ui::kit` ([component-kit.md](component-kit.md)).
@@ -98,7 +124,8 @@ narrows it, a tool, a status line and its tests.
 - A pane that has nothing to do with what is open is left out of `panes`. One
   that is only empty stays, and says what it is for (`feedback::empty`).
 - A pane's content scrolls by itself when it is taller than the pane. One with
-  a fixed head draws its own `touch::scroll` under it, `cx.room` less the head.
+  a fixed head draws its own `touch::scroll` under it, `cx.room` less the head
+  (`touch::still` for a sheet that pans in its own way).
 - A document narrower than 320 points or lower than 160 is never made: the
   panes give way first.
 - Tests find a screen's parts by window: `screen-<id>` is the document,

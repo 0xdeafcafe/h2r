@@ -8,19 +8,25 @@
 
 use std::path::PathBuf;
 
+use scenario_edit::native_view::preview::{self, Shape};
 use serde_json::{Value, json};
-use shader_edit::graph::{self, End, Graph, Kind, Loose, NodeId, Op, Template, Type};
+use shader_edit::graph::{self, End, Graph, Kind, Loose, NodeId, ObjectBlock, Op, Template, Type};
 use shader_edit::instance::{Edit, choices, curve_words};
 use studio_proto::{code, method as m};
 
 use super::effect::typed;
-use super::{MethodDef, P, Provider, Reply, def, err, tag_fields};
+use super::view::Gpu;
+use super::{MethodDef, P, Provider, Reply, def, err, shader, tag_fields};
 use crate::App;
+use crate::app::graph_picture::{BACKGROUND, Mesh, Painter, Shown, Target};
 use crate::app::shader_edit::OpenGraph;
 
-/// The provider.
+/// The provider, with the device `shader.graph.render` draws on once it
+/// has been asked to.
 #[derive(Default)]
-pub struct ShaderGraph;
+pub struct ShaderGraph {
+    gpu: Option<Result<(Gpu, Painter), String>>,
+}
 
 const VIEW: MethodDef = def(
     m::SHADER_VIEW,
@@ -42,8 +48,8 @@ const STATE: &str = r#"{"graph":"integer","name":"string","path":"string|null","
 
 const NEW: MethodDef = def(
     m::SHADER_GRAPH_NEW,
-    "Start a shader of our own, from a template or as a surface alone. It is open until it is closed, and has no file until it is saved. Answers it as shader.graph.read does",
-    r#"{"template?":"glow_strip|metal|glass|energy_shield|hologram|water|skin","name?":"string"}"#,
+    "Start a shader of our own, from a template, from a shader tag of the open map (with left, what of it no node stands for) or as a surface alone. It is open until it is closed, and has no file until it is saved. Answers it as shader.graph.read does",
+    r#"{"template?":"glow_strip|metal|glass|energy_shield|hologram|water|skin","tag?":"shad tag","name?":"string"}"#,
     STATE,
     r#"{"template":"hologram"}"#,
 );
@@ -74,7 +80,7 @@ const READ: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::SHADER_GRAPH_EDIT,
-    "Edit a shader graph, as one undo step: every edit or none. Each has op: add {kind, at}; remove {nodes}; move {nodes, by}; arrange {places: [{node, at}]}; name {node, name}; settings {node, kind}; value {node, input, value}; reset {node, input}; connect {from, to}; disconnect {to}; look {look}; rename {name}; paste {clip, by}. A kind is as shader.graph.kinds gives it, an end is {node, port}, a value is {number}, {uv} or {colour}. An edit names nodes by the number they get, one more each time. A drag's edits have the same run and are one undo step. program says whether the shader has to be compiled again; otherwise only its values changed",
+    "Edit a shader graph, as one undo step: every edit or none. Each has op: start {template} (null for a surface alone; the name stays); add {kind, at}; remove {nodes}; take_out {nodes} (what fed each goes to what it gave); off {nodes, off}; replace {node, kind}; group {nodes, name} (no name ungroups); bend {to, bends}; move {nodes, by}; arrange {places: [{node, at}]}; name {node, name}; settings {node, kind}; value {node, input, value}; reset {node, input}; connect {from, to}; disconnect {to}; look {look}; rename {name}; paste {clip, by}. A kind is as shader.graph.kinds gives it, an end is {node, port}, a value is {number}, {uv} or {colour}. An edit names nodes by the number they get, one more each time. A drag's edits have the same run and are one undo step. program says whether the shader has to be compiled again; otherwise only its values changed",
     r#"{"graph":"integer","edits":"[{op,...}]","run?":"integer"}"#,
     r#"{"graph":"integer","done":"[string]","changed":"boolean","program":"boolean","nodes":"[integer] (those it made)","problem":"string|null"}"#,
     r#"{"graph":1,"edits":[{"op":"add","kind":{"pulse":{"wave":"smooth"}},"at":[-400,300]}]}"#,
@@ -118,6 +124,14 @@ const COMPILE: MethodDef = def(
     r#"{"graph":"integer","show?":"{node,port}"}"#,
     r#"{"graph":"integer","wgsl":"string","pictures":"[{path,repeat}]","functions":"[string]","values":"[[number,number,number,number]]","glows":"boolean","look":"{cover,two_sided}"}"#,
     r#"{"graph":1}"#,
+);
+
+const RENDER: MethodDef = def(
+    m::SHADER_GRAPH_RENDER,
+    "A shader graph drawn on a shape as a PNG: a sphere, a square or an object of the open map, with its unsaved changes. On an object, material is the one of its materials the graph goes on (the answer's materials lists them, with the shader each has now), and without it every one; the others keep their own look. With show, one output of a node alone, as the node's small picture has it. yaw and pitch turn the camera, in degrees. The light and the sky it reflects are a plain room, not a level's. missing is the pictures the open map does not have, which draw grey",
+    r#"{"graph":"integer","show?":"{node,port}","shape?":"sphere|quad|object (default sphere)","object?":"string","material?":"integer","size?":"[integer,integer] (each 16 to 2048, default 320 by 240)","time?":"number (seconds)","yaw?":"number","pitch?":"number","out?":"string"}"#,
+    r#"{"graph":"integer","png":"string|null","width":"integer","height":"integer","covered":"integer (pixels that are not the background)","shape":"string","time":"number","materials":"[{material,shader}]","missing":"[string]","notes":"[string]"}"#,
+    r#"{"graph":1,"size":[96,96],"out":"$OUT/hologram.png"}"#,
 );
 
 const SAVE: MethodDef = def(
@@ -282,11 +296,21 @@ fn new(app: &mut App, p: &P) -> Reply {
     } else {
         None
     };
-    let id = app
-        .shader_graphs
-        .start(template, p.opt_str("name")?)
-        .map_err(refused)?;
-    read(app, id)
+    if !p.has("tag") {
+        let made = app.shader_graphs.start(template, p.opt_str("name")?);
+        return read(app, made.map_err(refused)?);
+    }
+    if template.is_some() || p.has("name") {
+        return Err(err(
+            code::INVALID_PARAMS,
+            "tag: a graph made from a shader has its name and its nodes",
+        ));
+    }
+    let tag = tag_fields::resolve(app, p)?;
+    let id = app.graph_of(tag).map_err(refused)?;
+    let mut answer = read(app, id)?;
+    answer["left"] = json!(app.shader_graphs.get(id).map_err(refused)?.left);
+    Ok(answer)
 }
 
 fn open(app: &mut App, p: &P) -> Reply {
@@ -374,16 +398,20 @@ fn kinds(p: &P) -> Reply {
     Ok(json!({"kinds": out, "templates": templates}))
 }
 
+/// The graph a call names, or with `show` one output of a node of it.
+fn shown(app: &App, p: &P) -> Result<Graph, agent_proto::RpcError> {
+    let open = app.shader_graphs.get(p.u64("graph")?).map_err(refused)?;
+    let g = open.doc.graph();
+    if p.has("show") {
+        g.showing(&typed::<End>(p, "show")?).map_err(refused)
+    } else {
+        Ok(g.clone())
+    }
+}
+
 fn compile(app: &App, p: &P) -> Reply {
     let id = p.u64("graph")?;
-    let g = app.shader_graphs.get(id).map_err(refused)?.doc.graph();
-    let shown;
-    let g = if p.has("show") {
-        shown = g.showing(&typed::<End>(p, "show")?).map_err(refused)?;
-        &shown
-    } else {
-        g
-    };
+    let g = shown(app, p)?;
     let program = g.compile().map_err(refused)?;
     Ok(json!({
         "graph": id,
@@ -394,6 +422,104 @@ fn compile(app: &App, p: &P) -> Reply {
         "glows": g.glows(),
         "look": program.look,
     }))
+}
+
+/// An angle in degrees, as radians.
+fn angle(p: &P, name: &str, or: f32) -> Result<f32, agent_proto::RpcError> {
+    Ok(p.opt_f32(name)?.map_or(or, f32::to_radians))
+}
+
+impl ShaderGraph {
+    fn render(&mut self, app: &mut App, p: &P) -> Reply {
+        let id = p.u64("graph")?;
+        let g = shown(app, p)?;
+        let program = g.compile().map_err(refused)?;
+        let shape = shader::shape_of(app, p)?;
+        let size = shader::size(p)?;
+        let time = shader::clock(p)?;
+        let on = match p.opt_u64("material")? {
+            Some(m) => Some(u16::try_from(m).map_err(|_| {
+                err(
+                    code::INVALID_PARAMS,
+                    "material is an object's material number",
+                )
+            })?),
+            None => None,
+        };
+        let mesh = match shape {
+            Shape::Sphere => Mesh::ball(),
+            Shape::Quad => Mesh::sheet(),
+            Shape::Object(object) => app.graph_mesh(object).map_err(refused)?,
+        };
+        if on.is_some_and(|m| mesh.parts.iter().all(|part| part.material != m)) {
+            return Err(refused(
+                "no part of this shape has that material: materials lists those it has",
+            ));
+        }
+        let (yaw, pitch) = shape.view();
+        let (yaw, pitch) = (angle(p, "yaw", yaw)?, angle(p, "pitch", pitch)?);
+        let out = match p.opt_str("out")? {
+            Some(o) => PathBuf::from(o),
+            None => studio_proto::output_dir()
+                .join("shader")
+                .join(format!("graph_{id}_{}.png", shape.id())),
+        };
+        super::docs::outside_git(&out)?;
+        let materials: Vec<Value> = mesh
+            .shaders
+            .iter()
+            .map(|(m, shader)| json!({"material": m, "shader": shader}))
+            .collect();
+        let mut answer = json!({
+            "graph": id, "png": null, "width": 0, "height": 0, "covered": 0,
+            "shape": shape.id(), "time": time, "materials": materials, "missing": [], "notes": [],
+        });
+        let made = self.gpu.get_or_insert_with(|| {
+            let gpu = Gpu::new().map_err(|e| format!("{e:#}"))?;
+            let painter = Painter::new(&gpu.device, &gpu.queue);
+            Ok((gpu, painter))
+        });
+        let (gpu, painter) = match made {
+            Ok(made) => made,
+            Err(e) => {
+                answer["notes"] = json!([format!("no renderer here: {e}")]);
+                return Ok(answer);
+            }
+        };
+        // Another map can have been opened, or a picture changed, since.
+        painter.forget_pictures();
+        let mut notes = Vec::new();
+        for (path, image) in app.graph_images(&painter.wants(&program)) {
+            painter.take(&path, image.as_ref().ok());
+            notes.extend(image.err());
+        }
+        let on_gpu = painter.shape(&mesh);
+        let camera = preview::framing_fill(mesh.bounds, yaw, pitch, size, 0.86);
+        let target = Target::new(&gpu.device, size);
+        let block = ObjectBlock {
+            seconds: time as f32,
+            ..ObjectBlock::default()
+        };
+        let values = g.values();
+        let shown = Shown {
+            program: &program,
+            values: &values,
+            on,
+        };
+        painter.draw(&target, &on_gpu, Some(shown), &camera, &block, BACKGROUND);
+        let failed = |e: String| err(code::FAILED, format!("{}: {e}", out.display()));
+        let rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, target.colour())
+            .map_err(|e| failed(format!("{e:#}")))?;
+        crate::headless::write_png(&out, &rgba, size[0], size[1])
+            .map_err(|e| failed(format!("{e:#}")))?;
+        answer["png"] = json!(out);
+        answer["width"] = json!(size[0]);
+        answer["height"] = json!(size[1]);
+        answer["covered"] = json!(preview::covered(&rgba, BACKGROUND));
+        answer["missing"] = json!(painter.lacks(&program));
+        answer["notes"] = json!(notes);
+        Ok(answer)
+    }
 }
 
 fn save(app: &mut App, p: &P) -> Reply {
@@ -426,6 +552,7 @@ impl Provider for ShaderGraph {
             COPY,
             KINDS,
             COMPILE,
+            RENDER,
             SAVE,
             CLOSE,
         ]
@@ -446,6 +573,7 @@ impl Provider for ShaderGraph {
             m::SHADER_GRAPH_COPY => copy(app, &p),
             m::SHADER_GRAPH_KINDS => kinds(&p),
             m::SHADER_GRAPH_COMPILE => compile(app, &p),
+            m::SHADER_GRAPH_RENDER => self.render(app, &p),
             m::SHADER_GRAPH_SAVE => save(app, &p),
             m::SHADER_GRAPH_CLOSE => close(app, &p),
             _ => return None,

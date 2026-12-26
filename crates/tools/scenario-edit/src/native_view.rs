@@ -331,6 +331,25 @@ pub struct NativeLoad {
     sketch: bool,
 }
 
+/// The light on a level's floors ([`NativeLoad::level_light`]), kept
+/// without the images and the materials the loads hold.
+#[derive(Clone, Debug, Default)]
+pub struct LevelLights(Vec<NativeLoad>);
+
+impl LevelLights {
+    /// The lights of `loads`, indexed here so no later sample waits for it.
+    pub fn of(loads: &[NativeLoad]) -> Self {
+        let lights = Self(loads.iter().map(NativeLoad::floors).collect());
+        lights.at([0.0; 3]);
+        lights
+    }
+
+    /// The light under `p` and the way it comes from.
+    pub fn at(&self, p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
+        NativeLoad::level_light(&self.0, p)
+    }
+}
+
 /// A texel of a retail lightmap page ([`NativeLoad::page_at`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageAt {
@@ -663,6 +682,19 @@ impl NativeLoad {
     /// `None` with no lightmapped floor under `p`.
     pub fn light_at(&self, p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
         self.floor_light(p).map(|(_, light)| light)
+    }
+
+    /// What [`Self::floor_light`] reads of the load.
+    fn floors(&self) -> Self {
+        let world = self.drawn();
+        let mut floors = Self::new(self.bsp, World::default(), HashMap::new(), self.pages.clone());
+        floors.world = World {
+            vertices: world.vertices.clone(),
+            indices: world.indices.clone(),
+            draws: world.draws.clone(),
+            ..World::default()
+        };
+        floors
     }
 
     /// The light on the highest floor across adjoining or overlapping BSPs.

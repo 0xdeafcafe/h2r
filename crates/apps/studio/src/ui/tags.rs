@@ -45,8 +45,6 @@ pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
 pub(in crate::ui) mod receipt;
-pub(crate) mod search;
-pub(crate) mod status;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -61,10 +59,9 @@ pub struct TagsUi {
     browser: disc::Browser,
     pub panel: PanelState,
     pub(super) data_active: bool,
-    pub(in crate::ui) shortcut_sheet: bool,
-    pub(in crate::ui) jump: super::screens::tag::bar::Jump,
-    /// The crumb whose list's entries are open to pick from.
-    pub(in crate::ui) picking: Option<usize>,
+    pub(in crate::ui) jump: super::screens::tag::jump::Jump,
+    /// The list a step of the bar's path opened.
+    pub(in crate::ui) beside: super::screens::tag::path::Beside,
     reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
@@ -115,8 +112,8 @@ pub struct TagsUi {
     pub(in crate::ui) changes: changes::Cache,
     /// The Changes lens's and drawer's choices.
     pub(in crate::ui) changes_view: changes::View,
-    /// Where the field search drew its results (`search::Drawn`).
-    pub search_drawn: search::Drawn,
+    /// What the search of the form found (`screens::tag::find`).
+    pub(in crate::ui) found: super::screens::tag::find::Found,
     /// The bands over the form: the receipt closed, the shared answer
     /// asked (`receipt`).
     pub(in crate::ui) bands: receipt::Bands,
@@ -194,15 +191,13 @@ const RESTORE_FRAMES: u8 = 3;
 
 impl TagsUi {
     /// The tag `t` is in front of a page: its view comes back with it, the
-    /// scope it was given before, and its facts for `tag.view`. How many of
-    /// its changes no package has.
-    pub(in crate::ui) fn begin(&mut self, app: &mut App, t: &TagEntry) -> usize {
+    /// scope it was given before, and its facts for `tag.view`.
+    pub(in crate::ui) fn begin(&mut self, app: &mut App, t: &TagEntry) {
         let mut heading = TagHeader::new(app, t);
-        let mut changed = 0;
         let editable = app.browsing().is_none() && t.access == Access::Edit;
         if editable {
             // The count is the Changes account's.
-            changed = changes::unsaved(app, &mut self.changes, t.id);
+            let changed = changes::unsaved(app, &mut self.changes, t.id);
             heading.unsaved = fields::row::unsaved_words(Some(changed));
         }
         self.header = heading.probe_lines();
@@ -211,7 +206,6 @@ impl TagsUi {
         if editable {
             self.keep_scope(app, &key);
         }
-        changed
     }
 
     /// Whether this frame puts the view's panes at the scroll they were
@@ -1071,11 +1065,11 @@ fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {
 fn crumbs(ui: &Ui, doc: &TagDoc, id: TagId, steps: &[tag_api::ElementStep], actions: &mut Vec<Action>) {
     let mut all = fields::row::breadcrumbs(doc, id, steps);
     let words: Vec<(&str, [f32; 4])> = all.iter().map(|(words, _)| (words.as_str(), theme::TEXT)).collect();
-    let hit = kit_form::crumb_row(ui, "tag-element-path", &words, ui.content_region_avail()[0]);
-    if let Some((n, _)) = hit
-        && n + 1 < all.len()
+    let hit = kit_form::crumb_row(ui, "tag-element-path", &words, None, ui.content_region_avail()[0]);
+    if let Some(hit) = hit
+        && hit.step + 1 < all.len()
     {
-        let (_, element) = all.swap_remove(n);
+        let (_, element) = all.swap_remove(hit.step);
         actions.push(Action::Navigate(NavAction::Go { tag: id, path: None, element }));
     }
 }
@@ -1165,7 +1159,7 @@ pub(crate) fn coverage(doc: &TagDoc, id: TagId) -> Option<String> {
 /// The words of the bar's crumbs for the row at `path` of `tag`.
 #[cfg(test)]
 pub(crate) fn path_bar_trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<String> {
-    super::screens::tag::bar::trail(doc, tag, path, selected).into_iter().map(|c| c.text).collect()
+    super::screens::tag::path::trail(doc, tag, path, selected).into_iter().map(|c| c.text).collect()
 }
 
 /// The header's facts for `tag.view`.

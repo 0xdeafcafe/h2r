@@ -1477,8 +1477,9 @@ pub fn camera_for(posed: &Posed, orbit: &Orbit, size: [u32; 2]) -> Camera {
     orbit.camera(posed.bounds, size)
 }
 
-/// Textured: the posed model by the native object renderer.
-pub fn textured(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camera: &Camera, size: [u32; 2]) -> wgpu::Texture {
+/// Textured: the posed model by the native object renderer, with light or
+/// not `lit`.
+pub fn textured(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camera: &Camera, size: [u32; 2], lit: bool) -> wgpu::Texture {
     preview::render_posed(
         device,
         queue,
@@ -1490,23 +1491,26 @@ pub fn textured(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camer
         camera,
         size,
         BACKGROUND,
+        lit,
     )
 }
 
 /// The picture of `posed` as `state` shows it, as RGBA (`anim.sample`,
 /// the window's Shaded and Wireframe): Textured on `gpu` when there is one
-/// (else Shaded, and a note says so), the overlays drawn in.
+/// (else Shaded, and a note says so), the overlays drawn in. Not `lit`,
+/// Textured has no light; Shaded's shading is the model's shape and stays.
 pub fn picture(
     posed: &Posed,
     state: &ViewState,
     size: [u32; 2],
+    lit: bool,
     gpu: Option<(&wgpu::Device, &wgpu::Queue)>,
     notes: &mut Vec<String>,
 ) -> raster::Canvas {
     let camera = camera_for(posed, &state.orbit, size);
     let mut canvas = match (state.shading, gpu) {
         (Shading::Textured, Some((device, queue))) => {
-            let texture = textured(device, queue, posed, &camera, size);
+            let texture = textured(device, queue, posed, &camera, size, lit);
             match crate::headless::read_texture(device, queue, &texture) {
                 Ok(rgba) => raster::Canvas::over([texture.width(), texture.height()], rgba),
                 Err(e) => {

@@ -138,7 +138,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("tool", "history") => icon::DIFF,
         ("tool", "clouds") => icon::MOUNTAIN,
         ("tool", "shortcuts") => icon::COMMAND,
-        ("tool", "kit") => icon::PALETTE,
+        ("tool", "kit") => icon::TREE,
         ("tool", "new-asset") => icon::PALETTE,
         ("tool", "generate-lightmaps") => icon::SLIDERS,
         ("pose", _) => icon::RUN,

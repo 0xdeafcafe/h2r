@@ -1,11 +1,16 @@
 //! A tag open as a document (docs/apps/studio/design/tags.md): its bar
-//! ([`bar`]) and its form ([`form`]), with its preview, its changes, its
+//! ([`bar`], [`path`]), its form ([`form`]) and what its search found
+//! ([`find`]), with its preview, its changes, its
 //! links and its history in the panes beside it ([`side`]). An editor of a
 //! tag's kind that has no screen yet stays the old panel's; the switch in
 //! the bar goes there and back.
 
-pub(in crate::ui) mod bar;
+mod bar;
+mod copy_to;
+pub(in crate::ui) mod find;
 mod form;
+pub(in crate::ui) mod jump;
+pub(in crate::ui) mod path;
 mod side;
 
 use map::TagId;
@@ -53,9 +58,8 @@ pub(in crate::ui) struct Tag {
     /// A curve is open beside the form, and its pane was brought in front.
     curve: bool,
     curve_shown: bool,
-    /// The frame and the tag last made ready, and how many of its changes
-    /// no package has.
-    ready: Option<(usize, TagId, usize)>,
+    /// The frame and the tag last made ready.
+    ready: Option<(usize, TagId)>,
 }
 
 impl Tag {
@@ -64,11 +68,12 @@ impl Tag {
     fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<TagEntry> {
         let t = entry(cx.app)?.clone();
         let frame = cx.ui.frame_count();
-        if self.ready.is_some_and(|(at, id, _)| (at, id) == (frame, t.id)) {
+        if self.ready == Some((frame, t.id)) {
             return Some(t);
         }
         let st = &mut cx.studio.tags;
-        self.ready = Some((frame, t.id, st.begin(cx.app, &t)));
+        self.ready = Some((frame, t.id));
+        st.begin(cx.app, &t);
         // The old panel's own tab follows the page, and nothing here moves it.
         st.sheet_tab = None;
         if cx.app.tag_fields.tab != rich::DATA_TAB {
@@ -133,9 +138,6 @@ fn cells(app: &App, id: TagId) -> Vec<Cell> {
     }
     let (words, does) = game(app.live.target(), crate::ui::frame::issue_of(app, id));
     cells.push(Cell { id: "live", words: words.to_owned(), does, acts: true });
-    if app.live.target() != Target::Off {
-        cells.push(Cell { id: "game", words: "Game running".to_owned(), does: "A game is linked to ick", acts: false });
-    }
     cells
 }
 
@@ -180,10 +182,17 @@ impl Screen for Tag {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         self.help.clear();
         let Some(t) = self.ready(cx) else { return form::missing(cx) };
-        form::draw(cx, &t, self.ready.map_or(0, |(.., unsaved)| unsaved));
+        form::draw(cx, &t);
         let panel = &cx.studio.tags.panel;
-        self.help.push_str(&panel.help_line);
-        let curve = fields::curve::is_open(panel);
+        // While the keys walk what the search found, that is the hint.
+        self.help.push_str(cx.studio.tags.found.said.as_deref().unwrap_or(&panel.help_line));
+        // The Library's **What uses it** opened the tag.
+        let uses = std::mem::take(&mut cx.studio.library.show_uses);
+        let curve = fields::curve::is_open(&cx.studio.tags.panel);
+        if uses {
+            cx.app.frame.aside_folded = false;
+            cx.show_pane("links");
+        }
         // Its pane is there from the frame after it opens.
         if curve && self.curve && !self.curve_shown {
             cx.app.frame.aside_folded = false;

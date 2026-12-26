@@ -341,7 +341,7 @@ fn render_dome(app: &App, model_tag: TagId, background: [f64; 3], gpu: &mut crat
     let piece = model::render_model(&mut map, &mut files, model_tag)?;
     let bounds = piece.bounds().ok_or("the dome has no visible bounds")?;
     let camera = model::framing_fill(bounds, 0.8, 0.35, DOME, 0.9);
-    let texture = model::render(gpu.device, gpu.queue, &[(&piece, Matrix::IDENTITY)], &camera, DOME, background);
+    let texture = model::render(gpu.device, gpu.queue, &[(&piece, Matrix::IDENTITY)], &camera, DOME, background, true);
     let view = texture.create_view(&Default::default());
     let id = gpu
         .renderer

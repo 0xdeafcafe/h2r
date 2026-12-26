@@ -326,6 +326,10 @@ fn siege(_: &App) -> Action {
     Action::GameSetup(SetupAction::OpenMode(MapMode::Siege))
 }
 
+fn new_material(_: &App) -> Action {
+    Action::Material(crate::app::material::MaterialAction::New(None))
+}
+
 fn new_cinematic(_: &App) -> Action {
     Action::OpenCinematicDrafts { create: true }
 }
@@ -381,6 +385,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("new-map", M::File, "New", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
+    def("new-material", M::File, "New", i::PALETTE, "New material", "Build a material by joining parts", R::Act(new_material)),
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),

@@ -1069,6 +1069,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "building-chunks"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "serde",
+ "serde_yaml_ng",
+ "structure-pack",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "building-kit"
 version = "0.1.0"
 dependencies = [
@@ -4030,6 +4041,7 @@ dependencies = [
  "input",
  "kernel",
  "level-light",
+ "level-objects",
  "level-packs",
  "live-proto",
  "logging",
@@ -4914,6 +4926,7 @@ dependencies = [
  "asf",
  "assets",
  "audio",
+ "building-chunks",
  "building-kit",
  "campaign-evolved-game",
  "cli-common",
@@ -6313,6 +6326,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-objects"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "engine",
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "h1-render",
+ "h3-render",
+ "level-light",
+ "logging",
+ "map",
+ "mem-watch",
+ "native-render",
+ "scene-extract",
+ "shaders",
+ "sky-clouds",
+ "sky-light",
+ "tags",
+ "tags-material",
+ "timeline",
+ "wgpu",
+]
+
+[[package]]
 name = "level-packs"
 version = "0.1.0"
 dependencies = [
@@ -6405,6 +6444,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "level-frame",
+ "level-objects",
  "level-picture",
  "libc",
  "map",
@@ -11004,6 +11044,7 @@ name = "starter-map"
 version = "0.1.0"
 dependencies = [
  "blockout-build",
+ "building-kit",
  "collision-build",
  "content",
  "content-kit",
@@ -11020,6 +11061,7 @@ dependencies = [
  "serde_yaml_ng",
  "starter-templates",
  "structure-import",
+ "structure-pack",
  "tag-defs-data",
  "tag-repo-build",
  "tags",
@@ -11274,6 +11316,7 @@ dependencies = [
  "game-render",
  "geometry-edit",
  "gfx",
+ "ground-edit",
  "guest-layout",
  "h1-assets",
  "h1-convert",
@@ -13989,6 +14032,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "shader-edit",
  "sky-light",
  "sound-edit",
  "tag-defs-data",

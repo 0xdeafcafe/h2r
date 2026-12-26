@@ -4,7 +4,7 @@
 //! changes").
 //!
 //! The owner of a direction is the first of the front chain
-//! ([`App::edit_chain`]: the document in front, Water, Environment, then
+//! ([`App::edit_chain`]: the document in front, Water, the ground, Environment, then
 //! the active tool) that has a step to take. When none has and the map is
 //! dirty, the stacks the map's unsaved mark counts (the scenario session,
 //! tags, bitmaps, scripts) and the other dirty tools follow
@@ -34,6 +34,8 @@ pub enum EditOwner {
     Doc(Doc),
     /// The Water tool's.
     Water,
+    /// Ground's and Paint's, on the level's height sheet.
+    Terrain,
     /// The Environment tab's history.
     Environment,
     /// The open font's own stack, while the Fonts page is in front: the
@@ -90,6 +92,9 @@ impl App {
         if self.water.takes_undo() {
             chain.push(EditOwner::Water);
         }
+        if self.terrain.takes_undo() {
+            chain.push(EditOwner::Terrain);
+        }
         if self.environment_takes_undo() {
             chain.push(EditOwner::Environment);
         }
@@ -128,6 +133,7 @@ impl App {
         match owner {
             EditOwner::Doc(doc) => self.doc_can(doc),
             EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
+            EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
@@ -225,6 +231,7 @@ impl App {
             }
             EditOwner::Doc(doc) => self.doc_title(doc),
             EditOwner::Water => "Water".into(),
+            EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
@@ -252,6 +259,7 @@ impl App {
             Some(EditOwner::Water) => {
                 self.desk_mut().water_undo_redo(undo);
             }
+            Some(EditOwner::Terrain) => self.desk_mut().terrain_undo_redo(undo),
             Some(EditOwner::Environment) => {
                 self.environment_undo_redo(undo);
             }
@@ -270,7 +278,7 @@ impl App {
     fn bring_owner_forward(&mut self, owner: EditOwner) {
         match owner {
             EditOwner::Doc(doc) => self.focus_tab(doc),
-            EditOwner::Water => self.bring_tool_forward(ToolKind::Scenario),
+            EditOwner::Water | EditOwner::Terrain => self.bring_tool_forward(ToolKind::Scenario),
             EditOwner::Environment => {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }

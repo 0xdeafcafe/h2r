@@ -18,7 +18,7 @@ use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, camera_track,
     cinematics, daylight, decals, encounters, game_setup, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
-    picture_marks, place_tools, readiness, sculpt, spots_overlay, volume_gizmo_operation, water_tool, world_pick,
+    picture_marks, place_tools, readiness, sculpt, spots_overlay, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
@@ -79,6 +79,7 @@ impl ToolView {
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
         water_tool::world(desk, marks);
+        terrain_tool::world(desk, marks);
         path_tool::world(desk, marks);
         blockout::world(desk, marks);
         bsp_area::world(desk, frame, marks);
@@ -247,6 +248,8 @@ impl ViewportView {
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         water_tool::panel(ui, &mut stage.desk_mut(), origin, size);
         water_tool::looks_popup(ui, &mut stage.desk_mut());
+        // Ground's and Paint's ring, and the last hill's arrow.
+        terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Path tool's curves and points, its panel and its piece picker.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         stage.path_panel(ui, origin, size);
@@ -322,6 +325,11 @@ impl ViewportView {
         }
         // (viewport/water_tool.rs)
         if water_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+            return true;
+        }
+        // Ground and Paint draw on the level's height sheet
+        // (viewport/terrain_tool.rs).
+        if terrain_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
             return true;
         }
         // Block-out's tools place, pick and resize brushes
