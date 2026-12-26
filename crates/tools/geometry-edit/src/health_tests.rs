@@ -63,3 +63,18 @@ fn what_there_is_too_much_of_is_said_with_the_most_the_game_holds() {
     assert!(!h.is_well());
     assert!(Fill { used: 9, most: 10 }.share() > 0.89);
 }
+
+#[test]
+fn the_surface_has_a_key_that_a_selection_leaves_and_an_edit_changes() {
+    let (mut s, t) = session();
+    let file = s.surface_key(t.tag);
+    s.apply(t, &[MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll], None).unwrap();
+    assert_eq!(s.surface_key(t.tag), file);
+    s.apply(t, &[MeshOp::Inset { thickness: 1.0, depth: 0.0, individual: false }], None).unwrap();
+    let inset = s.surface_key(t.tag);
+    assert_ne!(inset, file);
+    s.apply(t, &[MeshOp::SelectNone], None).unwrap();
+    assert_eq!(s.surface_key(t.tag), inset);
+    assert!(s.undo() && s.undo());
+    assert_eq!(s.surface_key(t.tag), file);
+}

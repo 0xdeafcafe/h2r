@@ -14,20 +14,24 @@
 //! proportional edit reads the surface as it was when the drag began),
 //! box, lasso and paint selection, retexturing from the BSP's materials
 //! and painting onto a face's base map through its texture coordinates.
+//! The operations that build (a pull, a slice, a mirror) are
+//! `app::bsp_build`'s.
 //!
 //! The window and the agent API (`bsp.whole.*`, `api/bsp_whole.rs`) both
 //! go through [`WholeAction`].
 
 use std::sync::Arc;
 
-use geometry_edit::mesh_edit::{Affine, EdgeId, Falloff, MergeAt, Mesh, MeshOp, SelectHow, SelectMode};
-use geometry_edit::whole::{Dab, Steps, SurfaceHit, Whole};
+use geometry_edit::mesh_edit::math;
+use geometry_edit::mesh_edit::{Affine, Falloff, MergeAt, Mesh, MeshOp, SelectHow, SelectMode};
+use geometry_edit::whole::{Dab, Pull, Steps, SurfaceHit, Whole};
 use geometry_edit::{CollisionState, Target, TargetKind, changes_surface};
 use map::TagId;
 use scenario_edit::geometry::{Camera, Ray, RawFiles};
 
 use super::App;
 use super::bsp_areas::AreaMode;
+use super::bsp_build::{BuildOp, BuildTools, Trying};
 use super::mesh_tool::{self, ToolKey};
 use super::side_reads::{Kind, Then, Want};
 use super::textures::BitmapAction;
@@ -53,6 +57,8 @@ pub struct WholeBsp {
     /// next frame takes it back first. Anything else that changed the
     /// session since (an undo) starts the drag over from there.
     pub drag: Option<u64>,
+    /// An operation being tried (`app::bsp_build`), its last frame `drag`'s.
+    pub trying: Option<Trying>,
     /// A paint stroke on a base map: the bitmap and the last pixel.
     pub painting: Option<(TagId, [f32; 2])>,
     /// The bitmap painted last, which the strip offers to save.
@@ -187,7 +193,17 @@ pub enum WholeAction {
     /// A click in the World: the element under the ray, on whichever
     /// cluster it meets.
     Pick { origin: [f32; 3], dir: [f32; 3], extend: bool, mode: Option<SelectMode> },
+    /// A click that takes the whole piece it meets: every face joined to
+    /// the one under the ray, over seams, as far as the surgery settings
+    /// go (`app::bsp_surgery::Surgery::connected`).
+    PickPiece { origin: [f32; 3], dir: [f32; 3], extend: bool },
     Select(WholeSelect),
+    /// An operation of the Geometry tool with these numbers, as one undo
+    /// step. `ray` is the pointer's, which a cut goes through.
+    Build { op: BuildOp, tools: BuildTools, ray: Option<([f32; 3], [f32; 3])> },
+    /// The same, tried: each `Try` takes the last back, until
+    /// [`WholeAction::DragEnd`] keeps it or puts it back.
+    Try { op: BuildOp, tools: BuildTools, ray: Option<([f32; 3], [f32; 3])> },
     /// MeshOps on every cluster with a selection (selection ops on every
     /// cluster), as ONE undo step; a transform without a pivot turns
     /// about the whole selection's centre.
@@ -202,9 +218,8 @@ pub enum WholeAction {
     /// The drag ends: kept (its level rebuilt) or, with `cancel`, taken
     /// back with nothing to redo.
     DragEnd { cancel: bool },
-    /// A command of the keymap or the tool panel on the whole selection,
-    /// with the panel's parameters. `ray` is the pointer's, which a loop
-    /// cut goes through.
+    /// A command of the keymap on the whole selection, with the tool's
+    /// numbers. `ray` is the pointer's, which a loop cut goes through.
     Key { key: ToolKey, ray: Option<([f32; 3], [f32; 3])> },
     /// Paint at the ray onto the base map of the face it meets, with the
     /// Textures tool's brush and colour (one stroke until `PaintEnd`). A
@@ -234,6 +249,8 @@ pub struct WholeStatus {
     pub keep_collision: bool,
     pub lightmap_stale: usize,
     pub can_undo: bool,
+    /// The operation being tried, and why its numbers cannot be done.
+    pub trying: Option<(BuildOp, Option<String>)>,
 }
 
 /// Why no whole BSP is open.
@@ -304,8 +321,11 @@ impl App {
             WholeAction::Open { tag, instances } => self.whole_open(tag, instances),
             WholeAction::Close => {
                 self.reads.forget(Kind::Model);
+                let ended = self.whole_try_end(false);
                 self.whole_paint_end();
                 self.bsp.whole = None;
+                self.bsp.health = None;
+                ended?;
                 self.info("left the whole BSP: edited clusters stay open and still save");
                 Ok(())
             }
@@ -313,8 +333,19 @@ impl App {
                 if self.bsp.whole.is_none() {
                     return Err(NOT_OPEN.into());
                 }
+                // Anything but its next frame keeps what is being tried.
+                if !matches!(other, WholeAction::Try { .. } | WholeAction::DragEnd { .. }) {
+                    self.whole_try_end(false)?;
+                }
                 match other {
                     WholeAction::Pick { origin, dir, extend, mode } => self.whole_pick(Ray { origin, dir }, extend, mode),
+                    WholeAction::PickPiece { origin, dir, extend } => self.whole_pick_piece(Ray { origin, dir }, extend),
+                    WholeAction::Build { op, tools, ray } => {
+                        self.whole_build(op, tools, ray.map(|(origin, dir)| Ray { origin, dir }))
+                    }
+                    WholeAction::Try { op, tools, ray } => {
+                        self.whole_try(op, tools, ray.map(|(origin, dir)| Ray { origin, dir }))
+                    }
                     WholeAction::Select(s) => self.whole_select(s),
                     WholeAction::Op { ops, merge } => self.whole_op(ops, merge),
                     WholeAction::Shape(s) => {
@@ -374,7 +405,9 @@ impl App {
         self.areas.mode = AreaMode::Geometry;
         self.areas.hover = None;
         let materials = read_materials(&mut map, tag);
-        self.bsp.whole = Some(WholeBsp { tag, instances, materials, drag: None, painting: None, last_painted: None });
+        self.bsp.health = None;
+        self.bsp.whole =
+            Some(WholeBsp { tag, instances, materials, drag: None, trying: None, painting: None, last_painted: None });
         let faces: usize = self.desk().whole_meshes().iter().map(|(_, m)| m.face_count()).sum();
         self.info(format!("opened the whole BSP: {} areas, {faces} faces", opened.len()));
         Ok(())
@@ -479,7 +512,17 @@ impl App {
     pub(super) fn whole_op(&mut self, ops: Vec<MeshOp>, merge: Option<u64>) -> Result<(), String> {
         let meshes = self.desk().whole_meshes();
         let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
-        let centre = Whole::new(&refs).centre();
+        let whole = Whole::new(&refs);
+        // One extrude of faces goes over the seams between areas, where a
+        // wall on each side would be left inside.
+        if let [MeshOp::ExtrudeFaces { offset }] = ops[..]
+            && offset != [0.0; 3]
+            && whole.selected_face_count() > 0
+        {
+            let steps = whole.pull(Pull { distance: math::length(offset), taper: 0.0, axis: Some(offset), alone: false });
+            return self.whole_apply(steps, merge);
+        }
+        let centre = whole.centre();
         // A transform about nothing in particular turns about the whole.
         let ops: Vec<MeshOp> = ops
             .into_iter()
@@ -497,6 +540,7 @@ impl App {
         if steps.is_empty() {
             return Err("nothing is selected in the whole BSP".into());
         }
+        let steps = self.whole_stitched(steps);
         self.whole_apply(steps, merge)
     }
 
@@ -541,12 +585,7 @@ impl App {
     /// from the surface the drag began on, merged into one step whose
     /// level is rebuilt when it ends.
     fn whole_drag(&mut self, shape: WholeShape) -> Result<(), String> {
-        let rev = self.modeling.session.rev();
-        if let Some(w) = &mut self.bsp.whole
-            && w.drag.take() == Some(rev)
-        {
-            self.modeling.session.take_back();
-        }
+        self.whole_take_frame_back();
         let steps = self.whole_shape_steps(shape)?;
         if steps.is_empty() {
             return Ok(());
@@ -561,6 +600,10 @@ impl App {
 
     /// [`WholeAction::DragEnd`].
     fn whole_drag_end(&mut self, cancel: bool) -> Result<(), String> {
+        if let Some(why) = self.desk().whole_trying().map(|t| t.error.clone()) {
+            self.whole_try_end(cancel)?;
+            return why.filter(|_| !cancel).map_or(Ok(()), Err);
+        }
         let rev = self.modeling.session.rev();
         let live = self.bsp.whole.as_mut().and_then(|w| w.drag.take()) == Some(rev);
         if cancel {
@@ -579,11 +622,14 @@ impl App {
     /// [`WholeAction::Key`]: a key of the Blender keymap on the whole
     /// selection. Selections reach every cluster over the seams; an op
     /// runs on every cluster that has a selection, with one pivot and one
-    /// normal for all of them; a loop cut goes through the edge under the
-    /// pointer, on its cluster.
+    /// normal for all of them; the ones the Geometry tool has are its
+    /// operations, with its numbers.
     fn whole_key(&mut self, key: ToolKey, ray: Option<Ray>) -> Result<(), String> {
         let params = self.modeling.tool.params.clone();
-        let (normal, centre) = self.desk().whole_frame();
+        let centre = self.desk().whole_frame().1;
+        let tools = self.bsp.build;
+        let ray = ray.map(|r| (r.origin, r.dir));
+        let build = |op| Ok::<_, String>(Some(WholeAction::Build { op, tools, ray }));
         let select = |s| Ok::<_, String>(Some(WholeAction::Select(s)));
         let op = |op: MeshOp| Ok::<_, String>(Some(WholeAction::Op { ops: vec![op], merge: None }));
         let action = match key {
@@ -599,12 +645,19 @@ impl App {
             ToolKey::Linked => select(WholeSelect::Linked),
             ToolKey::More => select(WholeSelect::Grow),
             ToolKey::Less => select(WholeSelect::Shrink),
-            ToolKey::Extrude => {
-                let meshes = self.desk().whole_meshes();
-                let mode = whole_mode(&meshes.iter().map(|(t, m)| (*t, &**m)).collect::<Vec<_>>());
-                let offset = normal.map(|c| c * params.extrude);
-                op(if mode == SelectMode::Face { MeshOp::ExtrudeFaces { offset } } else { MeshOp::ExtrudeEdges { offset } })
-            }
+            ToolKey::Extrude => build(BuildOp::Pull),
+            ToolKey::Inset => build(BuildOp::Inset),
+            ToolKey::Bevel => build(BuildOp::Bevel),
+            ToolKey::LoopCut => build(BuildOp::Cut),
+            ToolKey::Subdivide => build(BuildOp::Divide),
+            ToolKey::Weld => build(BuildOp::Weld),
+            ToolKey::Delete => build(BuildOp::Delete),
+            // Two open loops in one area are joined, anything else filled.
+            ToolKey::Fill => build(if self.desk().whole_meshes().iter().any(|(_, m)| mesh_tool::bridge_pair(m).is_some()) {
+                BuildOp::Bridge
+            } else {
+                BuildOp::Fill
+            }),
             ToolKey::Merge => op(MeshOp::Merge {
                 at: match (params.merge_at, centre) {
                     // Every cluster's part goes to the one centre, so the
@@ -613,29 +666,9 @@ impl App {
                     (other, _) => other,
                 },
             }),
-            // Fill each cluster's own selection (a bridge names one
-            // cluster's edges).
-            ToolKey::Fill => op(MeshOp::Fill { verts: None }),
-            ToolKey::LoopCut => {
-                let meshes = self.desk().whole_meshes();
-                let through = ray.and_then(|ray| {
-                    let (_, t, m) = meshes
-                        .iter()
-                        .filter_map(|(t, m)| Some((m.raycast(ray.origin, ray.dir)?.0, *t, m)))
-                        .min_by(|a, b| a.0.total_cmp(&b.0))?;
-                    Some((t, EdgeId(mesh_tool::pick(m, SelectMode::Edge, &ray)?)))
-                });
-                let through = through.or_else(|| {
-                    meshes.iter().find_map(|(t, m)| Some((*t, m.selection().edges().filter(|&e| m.is_edge(e)).min()?)))
-                });
-                let (t, edge) = through.ok_or("loop cut: point at an edge of the level, or select one")?;
-                let cut = MeshOp::LoopCut { edge, cuts: params.cuts.max(1), factor: params.cut_factor };
-                return self.modeling.session.apply_many(&[(t, vec![cut])], None).map(|_| ()).map_err(|e| e.to_string());
-            }
             other => {
-                // The rest are the single area's ops as they are: inset,
-                // bevel, subdivide, delete, dissolve, weld, fill,
-                // duplicate, triangulate, quads, flip, normals.
+                // The rest are the single area's ops as they are:
+                // dissolve, duplicate, triangulate, quads, flip, normals.
                 let meshes = self.desk().whole_meshes();
                 let (_, m) = meshes
                     .iter()
@@ -768,6 +801,7 @@ impl App {
             keep_collision: g.keeps_collision(w.tag),
             lightmap_stale: meshes.iter().map(|(t, _)| g.lightmap_stale_faces(*t).len()).sum(),
             can_undo: g.can_undo(),
+            trying: self.desk().whole_trying().map(|t| (t.op, t.error.clone())),
         };
         let label = self.bsp_name(w.tag);
         Some(WholeStatus { label: geometry_edit::areas::short_name(&label).to_owned(), ..status })

@@ -480,7 +480,7 @@ the window and the API stay one path.
 - **Whole BSP.** `api/bsp_whole.rs`: every cluster of a structure as one
   mesh. `bsp.whole.open {bsp?, instances?}`, `bsp.whole.close`,
   `bsp.whole.state`; `bsp.whole.pick {origin, dir, mode?, extend?}` clicks
-  across clusters; `bsp.whole.select` takes `all`, `none`, `invert`,
+  across clusters (`mode` `piece` takes the whole piece); `bsp.whole.select` takes `all`, `none`, `invert`,
   `linked`, `grow`, `shrink`, `normal {dir?, angle?, linked?}`,
   `sphere {centre, radius, add?, remove?}`, `box {lo, hi, op?, mode?}` or
   `screen {shape, aspect?, op?, mode?, facing?}` (a box or lasso on the
@@ -489,6 +489,12 @@ the window and the API stay one path.
   shader}`) on every selected cluster as one undo step;
   `bsp.whole.key {key, origin?, dir?}` is the Blender keymap (extrude,
   inset, bevel, loop cut, merge...) on the whole selection;
+  `bsp.whole.build {op, ...}` is one of the Geometry tool's operations
+  (`pull`, `inset`, `bevel`, `cut`, `divide`, `slice`, `bridge`, `fill`,
+  `mirror`, `copy_half`, `weld`, `delete`) with its numbers, one undo step,
+  or with `try` one frame of a live try that `bsp.whole.drag_end` ends;
+  `bsp.whole.check` says whether the game takes the level as edited (edges
+  opened, limits, refusals);
   `bsp.whole.shape {kind}` is `soft`, `raise`, `smooth`, `round_off`, `dab`
   or `transform {matrix}` with `radius?` and `falloff?`;
   `bsp.whole.drag` takes the same params as one frame of a live drag

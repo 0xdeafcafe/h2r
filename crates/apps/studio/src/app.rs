@@ -98,6 +98,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
+pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surface;
 pub mod bsp_whole;
