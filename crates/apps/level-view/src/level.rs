@@ -50,13 +50,10 @@ struct Loaded {
     collision: Option<Arc<LevelCollision>>,
     sky: Option<Part<Sky>>,
     lit: Option<Part<Lit>>,
-<<<<<<< HEAD
     /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
     own_sky: bool,
-=======
     /// The screen fog, which comes with the game's own worlds.
     fog: Option<Part<Fog>>,
->>>>>>> worktree-agent-a4da49c3dd43cb638
     /// What the read could not bring.
     gaps: Vec<String>,
     /// The images drawn into the worlds' textures, and how many took each.
