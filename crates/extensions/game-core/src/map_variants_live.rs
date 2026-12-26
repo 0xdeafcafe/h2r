@@ -189,29 +189,34 @@ pub fn share_pick() {
         };
         let Some(id) = pick.id else { return };
         {
-            let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-            if shared.as_ref().is_some_and(|s| s.id == id && s.again.is_none_or(|at| Instant::now() < at)) {
+            let mut held = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+            if !Shared::claim(&mut held, id, Instant::now()) {
                 return;
             }
-            // The line of a try that failed stands until the next one ends.
-            let line = shared.take().filter(|s| s.id == id).and_then(|s| s.line);
-            *shared = Some(Shared { id, again: None, line });
         }
-        let _ = std::thread::Builder::new()
+        let name = pick.name.clone();
+        let started = std::thread::Builder::new()
             .name("h2-map-variant-share".into())
             .spawn(move || {
                 let send = |id: &str, text: &str| hle.share_map_variant(id, text, UPLOAD_WAIT);
-                let ended = share_with(&pick, send);
-                match &ended {
-                    Ok(()) => logging::info!(target: "map_variants", "{} is on Live for the lobby", pick.name),
-                    Err(e) => logging::warn!(target: "map_variants", "{} is not on Live for the lobby: {}", pick.name, e.why),
-                }
-                let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(s) = shared.as_mut().filter(|s| s.id == id) {
-                    s.again = ended.as_ref().err().filter(|e| e.again).map(|_| Instant::now() + SHARE_AGAIN);
-                    s.line = ended.err().and_then(|e| e.line);
-                }
+                shared(id, &pick.name, share_with(&pick, send));
             });
+        if let Err(e) = started {
+            shared(id, &name, Err(NotShared::here(e)));
+        }
+    }
+}
+
+/// The try to share the pick that builds `id` ended.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn shared(id: content::MapId, name: &str, ended: Result<(), NotShared>) {
+    match &ended {
+        Ok(()) => logging::info!(target: "map_variants", "{name} is on Live for the lobby"),
+        Err(e) => logging::warn!(target: "map_variants", "{name} is not on Live for the lobby: {}", e.why),
+    }
+    let mut held = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = held.as_mut().filter(|s| s.id == id) {
+        s.end(ended, Instant::now());
     }
 }
 
@@ -223,6 +228,27 @@ struct Shared {
     again: Option<Instant>,
     /// What the lobby says of a failure.
     line: Option<String>,
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+impl Shared {
+    /// Whether a try to share `id` starts at `now`: not while one runs, nor
+    /// after one that worked, nor before a failed one is due again.
+    fn claim(held: &mut Option<Shared>, id: content::MapId, now: Instant) -> bool {
+        if held.as_ref().is_some_and(|s| s.id == id && s.again.is_none_or(|at| now < at)) {
+            return false;
+        }
+        // The line of a try that failed stands until the next one ends.
+        let line = held.take().filter(|s| s.id == id).and_then(|s| s.line);
+        *held = Some(Shared { id, again: None, line });
+        true
+    }
+
+    /// The try ended at `now`.
+    fn end(&mut self, ended: Result<(), NotShared>, now: Instant) {
+        self.again = ended.as_ref().err().filter(|e| e.again).map(|_| now + SHARE_AGAIN);
+        self.line = ended.err().and_then(|e| e.line);
+    }
 }
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -380,6 +406,28 @@ mod tests {
         let e = NotShared::live("Castle", FetchError::Server("Castle was taken down by an admin".into()));
         assert_eq!((e.again, e.line.as_deref()), (true, Some("Castle is not on Live: Castle was taken down by an admin.")));
         assert_eq!(NotShared::live("Castle", FetchError::Offline).line, None);
+    }
+
+    /// A pick is shared once. A try that fails, one whose thread did not
+    /// start included, is due again later, and a refusal for good never is.
+    #[test]
+    fn a_failed_share_is_tried_again_later() {
+        let (id, now) = (content::MapId([7; 32]), Instant::now());
+        let later = now + SHARE_AGAIN;
+        let mut held = None;
+        assert!(Shared::claim(&mut held, id, now));
+        assert!(!Shared::claim(&mut held, id, later), "one runs");
+        held.as_mut().unwrap().end(Err(NotShared::here("no thread")), now);
+        assert!(!Shared::claim(&mut held, id, now));
+        assert!(Shared::claim(&mut held, id, later));
+        held.as_mut().unwrap().end(Err(NotShared::live("Castle", FetchError::Listed(None))), now);
+        assert!(!Shared::claim(&mut held, id, later));
+        assert!(held.as_ref().unwrap().line.is_some());
+        // Another pick starts afresh.
+        assert!(Shared::claim(&mut held, content::MapId([8; 32]), now));
+        assert_eq!(held.as_ref().unwrap().line, None);
+        held.as_mut().unwrap().end(Ok(()), now);
+        assert!(!Shared::claim(&mut held, content::MapId([8; 32]), later));
     }
 
     #[test]
