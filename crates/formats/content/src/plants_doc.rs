@@ -97,11 +97,19 @@ impl PlantRow {
 
 /// The plants of one decorator set. Sets nothing was laid of since share
 /// their rows with an earlier copy.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Stand {
     /// The set, `DECR:<tag path>`.
     pub set: String,
     pub plants: Arc<Vec<PlantRow>>,
+}
+
+impl PartialEq for Stand {
+    /// Shared rows are the same with no look at them: the editor asks every
+    /// frame whether the level's plants are the saved ones.
+    fn eq(&self, other: &Self) -> bool {
+        self.set == other.set && (Arc::ptr_eq(&self.plants, &other.plants) || self.plants == other.plants)
+    }
 }
 
 /// Every plant laid in a level, a set at a time.
