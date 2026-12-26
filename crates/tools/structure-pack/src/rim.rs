@@ -62,7 +62,7 @@ impl OpenEdge {
 
 /// Edges by where they are.
 #[derive(Default)]
-struct Stretches {
+pub(crate) struct Stretches {
     /// Each with the face it is of.
     list: Vec<([Vec3; 2], u32)>,
     cells: BTreeMap<[i32; 3], Vec<u32>>,
@@ -90,7 +90,7 @@ impl Stretches {
         })
     }
 
-    fn add(&mut self, ends: [Vec3; 2], face: u32, within: &[Vec3; 2]) {
+    pub fn add(&mut self, ends: [Vec3; 2], face: u32, within: &[Vec3; 2]) {
         let index = self.list.len() as u32;
         for cell in Stretches::cells(ends, within) {
             self.cells.entry(cell).or_default().push(index);
@@ -100,7 +100,7 @@ impl Stretches {
 
     /// The stretches of `ends`, in units along it, that edges of faces other
     /// than `but` run along.
-    fn along(&self, ends: [Vec3; 2], within: &[Vec3; 2], but: u32) -> Vec<([f32; 2], u32)> {
+    pub fn along(&self, ends: [Vec3; 2], within: &[Vec3; 2], but: u32) -> Vec<([f32; 2], u32)> {
         let near: BTreeSet<u32> = Stretches::cells(ends, within)
             .filter_map(|c| self.cells.get(&c))
             .flatten()
