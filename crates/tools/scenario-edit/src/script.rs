@@ -26,7 +26,7 @@ use crate::layout::{self, BlockKind, FieldType};
 use crate::{Command, Error, MapSource, Result, Session, Value};
 
 /// Every placement block, with its script name.
-pub const BLOCKS: [(&str, BlockKind); 11] = [
+pub const BLOCKS: [(&str, BlockKind); 15] = [
     (BlockKind::Scenery.name(), BlockKind::Scenery),
     (BlockKind::Vehicles.name(), BlockKind::Vehicles),
     (BlockKind::Equipment.name(), BlockKind::Equipment),
@@ -47,6 +47,10 @@ pub const BLOCKS: [(&str, BlockKind); 11] = [
         BlockKind::StartingEquipment.name(),
         BlockKind::StartingEquipment,
     ),
+    (BlockKind::DeviceGroups.name(), BlockKind::DeviceGroups),
+    (BlockKind::Controls.name(), BlockKind::Controls),
+    (BlockKind::LightFixtures.name(), BlockKind::LightFixtures),
+    (BlockKind::Decals.name(), BlockKind::Decals),
 ];
 
 fn kind(name: &str) -> Result<BlockKind> {

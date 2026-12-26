@@ -18,22 +18,22 @@ pub struct Gated {
 pub const GATED: &[Gated] = &[
     Gated {
         name: "Scenario viewport",
-        why: "draws through native-render and gfx, which need a device made synchronously, compile and render threads and a pipeline cache on disk (docs/apps/web-runtime/wasm32-port.md)",
+        why: "draws through native-render and gfx, which need a device made synchronously, compile and render threads and a pipeline cache on disk (docs/apps/studio-web/studio-crates.md, \"The viewport\")",
         instead: "the Viewport panel says so; tags and fields work without it",
     },
     Gated {
         name: "HUD editor",
-        why: "hud-edit draws its preview through wgpu and native-render",
+        why: "its panel is part of the native editor; hud-edit itself builds for the browser",
         instead: "the HUD's tags open in Tag data",
     },
     Gated {
         name: "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
-        why: "their documents live in editor-core, scenario-edit, workspace and the format crates around them, which do not build for wasm32 yet",
+        why: "their panels are part of the native editor, and the open map's file has only the bytes the tag document reads (docs/apps/studio-web/studio-crates.md, \"Opening a map in a document\")",
         instead: "their tags open in Tag data",
     },
     Gated {
         name: "Packages and projects",
-        why: "they are built by the workspace crate, which does not build for wasm32 yet (zstd, live-proto)",
+        why: "the page has no way to put a package folder in its files yet",
         instead: "the disc's maps, opened from File > Open disc image or Open game folder",
     },
     Gated {

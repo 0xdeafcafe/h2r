@@ -63,6 +63,10 @@ fn every_kind_has_its_lines_faces_and_bounds() {
         ("siege_site", 109, 132, hill, 69, 64),
         ("siege_goal", 207, 256, plate, 134, 64),
         ("siege_line", 9, 2, ([0.0, -1.0, LIFT], [0.5, 1.0, post]), 0, 0),
+        ("race_checkpoint", 109, 132, hill, 68, 64),
+        // A territory's edit form with the inner radius's ring.
+        ("respawn_zone", 141, 132, hill, 0, 0),
+        ("initial_spawn_zone", 141, 132, hill, 0, 0),
     ];
     let samples = Kind::samples();
     assert_eq!(samples.len(), expected.len());
@@ -98,7 +102,7 @@ fn every_kind_has_its_lines_faces_and_bounds() {
             Kind::Item(Item::Vehicle) | Kind::Volume(_, Solid::Box { .. }) => (4, 0),
             Kind::Volume(_, Solid::Sphere { .. } | Solid::Cylinder { .. }) => (32, 0),
             Kind::FlagReturn(_) | Kind::BombGoal(_) | Kind::Hill(_) | Kind::Territory(_)
-            | Kind::Site(_) | Kind::Goal(_) => (32, 0),
+            | Kind::Site(_) | Kind::Goal(_) | Kind::Checkpoint(_) | Kind::SpawnZone(..) => (32, 0),
         };
         let colour = Palette::default().teams[3];
         let rest = kind.rest_mesh(colour);
@@ -202,6 +206,8 @@ fn a_kind_with_no_play_form_gives_an_empty_mesh() {
             "ff_base",
             "ff_cover",
             "siege_line",
+            "respawn_zone",
+            "initial_spawn_zone",
         ]
     );
     // The parts each form shows, by the forms page's table.

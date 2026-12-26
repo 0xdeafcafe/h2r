@@ -589,13 +589,13 @@ One game session per Studio instance, launched or connected locally or through a
   block growth setting. The three blocks are the editor's own list (`scenario_edit::volumes::VolumeBlock`),
   not `map::scenario_layout` blocks, so `scenario.*` does not list them.
 - **Names scripts use.** `names.list {kind?, query?}` returns `names`:
-  each object name, trigger volume, squad and squad group that has a name,
+  each object name, trigger volume, squad, squad group and device group that has a name,
   as `{kind, index, name, of, script_value}`. `of` is the placement an
   object name names (`{block, index}`, null when it names nothing), and
   `script_value` the data word a compiled script holds for it, in hex.
   `names.set {kind, index, name}` names or renames one as one undo step
   and returns its row; an `object` takes `block` too, and its `index` is
-  the placement's. `"name": null` takes an object's or a volume's name
+  the placement's. `"name": null` takes an object's, a volume's or a device group's name
   off (a squad always has one); leaving `name` out is `INVALID_PARAMS`. A
   name another thing of the kind has is `REFUSED`
   ([scenario-editor.md](../../../tools/scenario-edit/scenario-editor.md),
@@ -815,10 +815,10 @@ One game session per Studio instance, launched or connected locally or through a
   start and opaque distance; `fallback_rgb`). `halo1` lists Halo 1's nine shader
   groups: each one's `tags` in the shown map and its family look (`family`,
   `placeholder`, `slot`, `sort`, `blend`, `fade`, `depth_write`), with the `tags` total and
-  those `on_placeholder`. `hill_look` is the hills' retail strip
+  those `on_placeholder`. `hill_look` is the areas' retail strip
   ([gametype-marker-forms.md](../../../formats/game-markers/gametype-marker-forms.md),
-  "The retail hill strip"): the `map` it was read for, `loaded`, the
-  `shader` tag, the `error` that left the hills in plain colour, and the
+  "Boundaries as in the game"): the `map` it was read for, `loaded`, the
+  `shader` tag, the `error` that left the areas in plain glow, and the
   `strip_vertices` of the last upload; null before the viewport first
   reads it. `{"scene": false}` while
   the viewport shows the grey world (no art built). `native` is the

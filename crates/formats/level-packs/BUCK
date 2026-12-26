@@ -43,11 +43,13 @@ workspace_library(
         "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:thiserror",
         "//build/third-party/rust:toml",
-        "//build/third-party/rust:zstd",
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hostfs:hostfs",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )
 
 workspace_test(
@@ -65,9 +67,11 @@ workspace_test(
         "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:thiserror",
         "//build/third-party/rust:toml",
-        "//build/third-party/rust:zstd",
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hostfs:hostfs",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )

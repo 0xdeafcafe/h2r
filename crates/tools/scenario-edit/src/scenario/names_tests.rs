@@ -311,3 +311,56 @@ fn what_a_script_names_is_neither_removed_nor_moved() {
     s.set_script_uses(&[(NameKind::Squad, 1)]);
     s.encounters().check(&less).unwrap();
 }
+
+#[test]
+fn an_undo_waits_for_the_script_that_names_what_it_takes() {
+    let mut s = read(&fixture_with_named_volumes());
+    let mut h = History::default();
+    let entry = s
+        .volume_block(VolumeKind::Trigger)
+        .entry(0)
+        .unwrap()
+        .to_vec();
+    let add = Op::VolumeAdd {
+        kind: VolumeKind::Trigger,
+        entry,
+    };
+    run(&mut h, &mut s, add).unwrap();
+    let last = s.volumes.triggers.len() - 1;
+    s.set_script_uses(&[(NameKind::Volume, last)]);
+    assert!(h.step_refusal(&s, true).is_some());
+    let e = h.undo(&mut s).unwrap_err();
+    assert!(e.to_string().contains("compiled script"), "{e}");
+    assert_eq!(
+        s.volumes.triggers.len(),
+        last + 1,
+        "a refused undo changes nothing"
+    );
+    s.set_script_uses(&[]);
+    h.undo(&mut s).unwrap();
+    assert_eq!(s.volumes.triggers.len(), last);
+
+    // An object's name, given in this session.
+    let mut s = read(&fixture());
+    let new = unnamed(&mut s);
+    let mut h = History::default();
+    run(&mut h, &mut s, object(new, Some("turret"))).unwrap();
+    s.set_script_uses(&[(NameKind::Object, 3)]);
+    assert!(h.undo(&mut s).is_err());
+    // A rename keeps the index a script holds: it can be undone.
+    run(&mut h, &mut s, object(new, Some("turret_b"))).unwrap();
+    h.undo(&mut s).unwrap();
+    assert_eq!(s.names.name(3), Some("turret"));
+
+    // A squad.
+    let mut s = read(&fixture_with_encounters());
+    let mut h = History::default();
+    let mut with = s.encounters().now.clone();
+    with.add_squad("first").unwrap();
+    run(&mut h, &mut s, Op::Encounters(Box::new(with))).unwrap();
+    s.set_script_uses(&[(NameKind::Squad, 2)]);
+    assert!(h.undo(&mut s).is_err());
+    s.set_script_uses(&[(NameKind::Squad, 0)]);
+    h.undo(&mut s).unwrap();
+    assert_eq!(s.encounters().now.squads.len(), 2);
+}

@@ -1,7 +1,7 @@
 //! Wall time of the stages of a build, as the reports carry it
 //! (docs/apps/studio/structure-import.md, "Timings").
 
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 /// How long one stage of a build took.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]

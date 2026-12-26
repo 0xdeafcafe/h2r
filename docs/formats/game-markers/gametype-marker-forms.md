@@ -1,7 +1,7 @@
 # Game type markers: icons, the edit form and the play form
 
 Status: Partly built. Shown in play from the document is built (MK14). The forms, the parts, the icons and stroke digits, the wall and the areas of the three kinds that gain one exist in `game_markers` (MK10); the box and the sphere as areas exist in `game_markers::area`, `record` and `forge_doc::Area` (MK11); Studio draws both forms, turns the plates to the camera and edits a box and a sphere with handles (MK12); the game's drawer draws the edit form with the monitor on, its plates turned to the eye and scaled, and Forge's **Edit area** edits the four shapes on every kind with an area (MK13). What shows in a match is built from the document (MK14), and a script shows one with `show_marker` (MK15); a spawn's use is design (MK16). It extends the built marker set of [gametype-markers.md](gametype-markers.md) (MK1 to MK9).
-Code: `crates/formats/game-markers/src/{form,icon,digits}.rs` (the forms and icons), `crates/formats/game-markers/src/area.rs` (the box and the sphere), `crates/formats/game-markers/src/area_look.rs` (an area's look in each state), `crates/formats/game-markers/src/hill_strip.rs` and `crates/engine/native-render/src/markers_hill.rs` (the retail hill strip), `crates/tools/scenario-edit/src/marker_view.rs` (`mesh_turned`, plates turned to an eye) and `area_edit.rs` (the handles), `crates/apps/studio/src/api/markers.rs` (Studio's side), `crates/extensions/game-core/src/markers_world.rs` (the game's drawer), `crates/extensions/game-forge/src/forge_glue/editing/area.rs` (Forge's Edit area), `forge_doc::{EntryOp::Show, ForgeDoc::shown_flags}` and `crates/tools/forge-build/src/areas.rs` (shown in play). Tests: named per slice under "Slices".
+Code: `crates/formats/game-markers/src/{form,icon,digits}.rs` (the forms and icons), `crates/formats/game-markers/src/area.rs` (the box and the sphere), `crates/formats/game-markers/src/area_look.rs` (an area's look in each state), `crates/formats/game-markers/src/hill_strip.rs` and `crates/engine/native-render/src/markers_hill.rs` (the retail hill strip), `crates/formats/game-markers/src/boundary.rs` (an area's boundary as in the game), `crates/tools/scenario-edit/src/marker_view.rs` (`mesh_turned`, plates turned to an eye) and `area_edit.rs` (the handles), `crates/apps/studio/src/api/markers.rs` (Studio's side), `crates/extensions/game-core/src/markers_world.rs` (the game's drawer), `crates/extensions/game-forge/src/forge_glue/editing/area.rs` (Forge's Edit area), `forge_doc::{EntryOp::Show, ForgeDoc::shown_flags}` and `crates/tools/forge-build/src/areas.rs` (shown in play). Tests: named per slice under "Slices".
 Switch: none.
 
 The marker set of gametype-markers.md is one hologram a kind, drawn
@@ -88,6 +88,8 @@ marker scales.
 | `Drop` | an arrow down onto a bar | as it is, with post and plate | none |
 | `Base` | a house | as it is, with post and plate | none |
 | `Cover` | a shield | as it is, with post and plate | none |
+| `Checkpoint(Area)` | a pennant, with the checkpoint's number | the boundary, the edit floor (outline and band), a centre stake, post and plate | none |
+| `SpawnZone(use, Area, inner)` | the `Spawn` icon of its use | the boundary at its outer radius, the edit floor, a centre stake, post and plate | none |
 | `Site(Area)` | a pennant in a ring, with the site's number | a territory's edit form in reddish purple | a territory's play form |
 | `Goal(Area)` | a target with a diamond | plant target and full zone boundary in reddish purple, the edit floor's band, post and plate | the plant zone's play form |
 | `Line` | a banner | as it is, with post and plate | none |
@@ -169,13 +171,15 @@ gives it. The floor is an outline and a glow band inside it: a ribbon
 (`area_look::band`) whose alpha falls from the outline to nothing at its
 inner edge, so an area reads as lit ground, not as a wire ring or a solid
 disc. The band keeps to `look::AREA_BAND_MAX` (0.3) of the radius of the
-circle with the area's floor, so a small area keeps an open middle.
+circle with the area's floor, so a small area keeps an open middle. These
+are the game's own drawer's looks and Studio's simple style; Studio's
+default style draws the boundary of "Boundaries as in the game".
 
 | State | Outline alpha | Band (width, alpha at the outline) | Over it | Where |
 |---|---|---|---|---|
 | Rest | `AREA_REST_EDGE` 0.3, a hairline | none | nothing | Studio's resting overview (`Kind::rest_mesh`) |
 | Filtered | `AREA_FIRM_EDGE` 0.85 | `AREA_BAND_FILTERED` 0.25, 0.2 | nothing | Studio, a row the outliner's filter names |
-| Edit | 1 | `AREA_BAND_EDIT` 0.4, 0.28 | the wall, stake, post and plate | the edit form: Forge's monitor, Studio's hover and selection |
+| Edit | 1 | `AREA_BAND_EDIT` 0.4, 0.28 | the wall, stake, post and plate | the edit form: Forge's monitor, Studio's hover and selection in the simple style |
 | Active | 1 | `AREA_BAND_ACTIVE` 0.6, 0.45 | the wall (with the hill look, the retail strip in its place) | `area_look::live`: a zone a script shows in a running game (`markers_world::draw_walls_with`), and Studio's area live in a paired game, which no paired game reports yet |
 
 A layer turned off draws none of them. A ball draws its floor at its
@@ -190,15 +194,10 @@ in the neutral colour or the siege colour whatever their flag's team
 field holds (`marker_view::Placed::drawn_team`). The edit form's team
 pips still show the authored team.
 
-**The hill's strip.** A hill (`Kind::Hill`) also draws Halo 2's own
-boundary, the retail hill strip (next section), in every state, its
-vertices' alpha scaled by the state's intensity
-(`hill_strip::intensity`): Rest `HILL_STRIP_REST` 0.35, Filtered
-`HILL_STRIP_FILTERED` 0.6, Edit (Studio's hover and selection)
-`HILL_STRIP_EDIT` 0.85, Active 1, the retail strip. The state's own look
-draws over it unchanged. Without the hill look (no disc map, or a map
-with no hill shader) no strip draws and every state looks as the table
-says.
+**The strip.** `hill_strip::intensity` scales a hill's strip by the same
+states (`HILL_STRIP_REST` 0.35, `HILL_STRIP_FILTERED` 0.6,
+`HILL_STRIP_EDIT` 0.85, 1 active) for a drawer that lays it over these
+looks.
 
 ## Zone states
 
@@ -349,17 +348,80 @@ How ours draws it (`native_render::markers_hill`):
   file (`hill_look`). A ball keeps its plain wall. With no look (no
   disc, no hill shader, a refused pass) every wall is the plain wall and
   the active floor, logged once.
-- Studio (`marker_view::Placed::hill_strip`, `gameplay_view::Batches::hill`,
-  `Viewport::set_hill_look`): each hill's strip in its state's intensity,
-  every column whole (no eye fade), scrolling by the viewport's clock;
-  the look is read from the shown map when it changes or opens. Without
-  one, no strip draws, and `view.stats` `hill_look` says why:
-  `{map, loaded, shader, error, strip_vertices}`, `strip_vertices` the
-  strip's vertices in the last upload.
+- Studio (`gameplay_view::Batches::hill`, `Viewport::set_hill_look`):
+  every area's strip ("Boundaries as in the game"), every column whole
+  (no eye fade), scrolling by the viewport's clock; the look is read from
+  the shown map when it changes or opens. `view.stats` `hill_look` says
+  what was read: `{map, loaded, shader, error, strip_vertices}`,
+  `strip_vertices` the strips' vertices in the last upload.
 
-The shared CTF and Assault code has a strip of its own (`0x00244470`,
-`0x00244610`, through the same writer) whose material is not read. No
-plant-area or territory shader is in the map's tags.
+## Boundaries as in the game
+
+Studio's level view draws every area with the game's material
+(`game_markers::boundary`, `Style::InGame`). `Kind::boundary` gives each
+kind its outline, its strip's height, a source and a note:
+
+| Kind | Strip height | Source | What Halo 2 draws there |
+|---|---|---|---|
+| Hill | 0.8 | `game` | the hill strip, in the holder's colour |
+| Bomb goal | `GOAL_HEIGHT` 0.4 | `game` | the goal ring, in white, at each goal but the viewer's own team's |
+| Flag return | 0.4 | `nearest` | nothing: the ring is made and not drawn |
+| Territory | 0.8 | `nearest` | the flag object alone |
+| Race checkpoint | 0.6 | `nearest` | nothing: the disc ships no Race game |
+| Teleporter | 0.8 | `nearest` | its object's own plasma, `teleporter_plasma` |
+| Spawn zone | 0.8 | `nearest` | nothing |
+| Siege site, siege goal | 0.8, 0.4 | `nearest` | not a Halo 2 game |
+
+Headhunter banks at the hills, so its areas are the hills' boundaries.
+
+**The material.** Both retail strips take their shader from the
+multiplayer globals: the `hill_shader` tag reference at `+0xc0`
+(`SHADER_FIELD`) of the multiplayer constants, which the runtime block
+(`mulg +0x8`) holds at `+0x530`. The hill's queue reads it at
+`0x002be670` and the goal ring's at `0x00244630`, and those two are the only
+callers of the strip writer `0x0019F680`. `viewport::gameplay::hill_shader`
+follows the same fields in the open map. Every area takes the same shader,
+and the marker's info says so where Halo 2 draws none itself
+(`Boundary::note`; `material` in `markers.list`; the caption of a selected
+area). A strip tiles by its own height, `max(2, round(perimeter / (height x
+1.2)))`.
+
+**The look.** Four parts, in the area's colour, with the values of
+`look::BOUNDARY_*`:
+
+| Part | Rest | Filtered | Hover, selected | Active |
+|---|---|---|---|---|
+| Strip, alpha | 0.75 | 0.85 | 0.9 | 1 |
+| Ground glow, width inside and alpha at the outline | 0.45, 0.22 | 0.5, 0.28 | 0.5, 0.3 | 0.6, 0.45 |
+| Ground edge, alpha | 0.6 | 0.85 | 1 | 1 |
+| Upright glow, alpha at the ground | 0.22 | 0.26 | 0.28 | 0.34 |
+
+The glow also spills half its width outside the outline
+(`BOUNDARY_SPILL`). The edge keeps its shape at any distance, growing from
+one to two pixels at the far tier. The upright glow stands in for the strip
+in a view with none: a map with no hill shader, or the picture of a paired
+game. It is never the plain outline of the simple style. A ball stands on
+its equator's circle.
+
+Hover and selection lay a thin outline round the material and no face over
+it (`Boundary::outline`, `Boundary::reach`;
+[view-gameplay-objects.md](../../apps/studio/view-gameplay-objects.md),
+"Area states"). The plate, the post, the pips and the handles are a selected
+area's alone.
+
+**The goal's size.** `0x00243c00` starts a goal ring at half a unit and
+grows it to the farthest flag, across the floor, of the goal's type (1
+Capture the Flag, 3 Assault) and team with identifier 1, of at most eight;
+its heights reach 0.1 under the lowest of them and 0.9 over the highest
+(`Area::of_goal`). `marker_view` applies it to flags of identifier 0, and
+draws a size flag as a pennant.
+
+**Spawn zones** come from the scenario's spawn data (`scnr +0x318`, one
+element of 0x60; `scenario_edit::spawn_zones`): respawn zones at `+0x50` and
+initial zones at `+0x58`, 0x30 a row, with the position at `+0x10`, heights
+at `+0x1c` and `+0x20`, the inner and outer radii at `+0x24` and `+0x28` and
+the weight at `+0x2c`. The reader is `0x0023b170`. A zone draws a second,
+fainter edge at its inner radius and is read only.
 
 ## When a form shows
 
@@ -514,9 +576,7 @@ follows MK14.
 
 ## Not verified
 
-- The hill strip: which tag field
-  of the multiplayer globals holds the shader (ours finds it by name);
-  what `transparent_simple_world` does to the colour and the coordinate
+- The hill strip: what `transparent_simple_world` does to the colour and the coordinate
   (ours passes them through); the alpha test's reference, which the pass
   does not set (ours uses 0); what the colour's team-game test and the
   player byte `+0x88` are (ours draws the script's team colour); and
@@ -530,8 +590,10 @@ follows MK14.
   heights. The strip's eye fade takes the ring's mean and farthest point,
   where Halo 2 takes the flags'. The bots' own hill test
   (`bots::objective::zones::first_hill`) still uses the flags' hull.
-- What material the CTF/Assault strip binds, and whether Territories
-  draws one.
+- That engine type 9, the one the goal ring draws for (`0x002417a0`), is
+  Assault: read from the code round it, not seen in play. How a second
+  goal's flags (identifier 2) pick its marker. That the spawn data's
+  `+0x4` is the zones' shared upper height.
 
 - The radius within which the retail engines score a flag capture and
   arm a bomb. Until it is read from the image, a capture plate and a

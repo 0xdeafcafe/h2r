@@ -124,6 +124,7 @@ pub mod h2pkg;
 pub mod patch_layers;
 pub mod patches;
 pub mod journal;
+pub mod picture_output;
 pub mod pixels;
 pub mod reach;
 pub mod pogo_kit;

@@ -24,9 +24,11 @@ plus **C**: the retail games as publicly documented.
 |---|---|---|---|
 | Player spawn | a player starting location: position, facing, team ([forge.md](../../extensions/forge/forge.md) 1.2) | its marker, with the monitor on | its `Spawn` marker in the team's colour |
 | Flag stand and return, bomb spawn and goal, ball spawn, territory | a netgame flag by type and team; its built-in label (`forge_doc::builtin_label`) | its marker | the marker of its flag type (`marker_view::flag_kind`) |
-| Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' mean with `Area::of_hill` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` on Halo 2's ring through them (`Area::of_hill`), with a point at each corner when hovered or selected; fewer are a `Hill` with the default area each |
+| Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' mean with `Area::of_hill` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` on Halo 2's ring through them (`Area::of_hill`), with a point at each corner when selected; fewer are a `Hill` with the default area each |
 | Teleporter | netgame flags of the two teleporter types and a channel | its marker; the Links tool lists them | the sender's or receiver's marker (a line between linked ends is not drawn) |
 | Item spawner | a netgame equipment row | its marker, the outline of its class (the item tag's group) | one ring or rectangular vehicle pad at rest, including under a resolved model |
+| Race checkpoint | a netgame flag of type 6, its team field the checkpoint's number | nothing | a `Checkpoint` of radius 1.5 |
+| Spawn zone | the scenario's spawn data ([gametype-marker-forms.md](gametype-marker-forms.md), "Boundaries as in the game") | nothing | a `SpawnZone`, read only |
 | Trigger volume, kill trigger, BSP switch | the scenario's trigger volumes and the blocks that name them (`scenario_edit::volumes`) | nothing | one ground outline by kind (`LayerId::Volume`), expanding to the box on hover or selection |
 | Script label | a label op on a netgame flag (`forge_doc::GroundLabel`; [rules-engine.md](../rules/rules-engine.md#forge-labels)) | the label's marker (`ff_drop`, `siege_site`, ...), in orange when the last ground build could not honour it | not drawn |
 
@@ -62,6 +64,8 @@ its plate facing the marker's front
 | `BallSpawn` | `oddball_spawn` | a pad and a ball of three rings over it (ours) | none | team |
 | `Hill(Area)` | a hill | the area's wall (Halo 3's plasma boundary) and a small stake at the centre marker | the area | team |
 | `Territory(Area)` | `territory` | the area's wall, the stake, and the post and plate | the area | team |
+| `Checkpoint(Area)` | a race checkpoint | a hill's | the area | neutral |
+| `SpawnZone(SpawnUse, Area, f32)` | a respawn or initial spawn zone | a hill's | the use, the area at its outer radius, its inner radius | team |
 | `TeleporterSender` | `teleporter_sender` | the portal (a ring on the floor and an upright hoop), a column and an arrow up | none | amber (ours) |
 | `TeleporterReceiver` | `teleporter_receiver` | the portal, a column, an arrow down and an arrow out the way a player leaves | none | sky blue (ours) |
 | `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a netgame equipment row | a pad, Halo 3 Forge's small start-location cone at its centre (kept under a modelled item) and the outline of what it makes: a long gun, a wedge with a cab (on a wider pad, with a facing arrow), a diamond | the class | team, else orange (weapon, equipment) or blue (vehicle) |
@@ -91,8 +95,8 @@ its plate facing the marker's front
   one marker: a hill's only flag is a `Hill` with its area, and three or
   more corners together are one `Hill` with the area `Area::of_hill`
   gives, drawn at the centre it gives. Hovering or selecting any corner
-  lights the whole hill and draws a small point at each corner
-  (`marker_view::CORNER_MARK`); at rest the hill is its outline alone.
+  lights the whole hill, and selecting it draws a small point at each
+  corner (`marker_view::CORNER_MARK`).
 - **Floor.** Capture and plant zones show their full scoring boundary in edit.
   An area's floor is an outline and a glow band inside it, one look a state
   ([gametype-marker-forms.md](gametype-marker-forms.md), "Area states"). A
@@ -179,6 +183,8 @@ pub struct Area { pub shape: Shape, pub below: f32, pub above: f32 }
 - **A path** is a custom area: the points joined in the order they were
   dropped and closed back to the first. It may be concave and may not
   cross itself.
+- **`Area::of_goal`** is a goal's as Halo 2 sizes it: half a unit, grown to
+  the farthest of the goal's size flags (its type and team, identifier 1).
 - **`Area::validate`** refuses what a tool must not store, each with a
   sentence (`AreaError`): a number that is not finite; a radius outside
   0.25 to 64 (a sphere's too); a box's half length outside 0.25 to 64

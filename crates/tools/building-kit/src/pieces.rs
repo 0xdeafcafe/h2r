@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cut::{Cut, Settings, Soup, Tri, cut};
+use crate::cut::{Cut, Joined, Settings, Soup, Tees, Tri, cut};
 use crate::geom::{self, EMPTY, QUARTERS, Transform, Vec3, length, unturn};
 use crate::profile::{self, Beyond, Doorways, Half, OpenEdge, Run};
 use crate::role::{Measure, Role, is_rubble};
@@ -82,7 +82,7 @@ impl Piece {
 }
 
 /// What was read and is not a piece, in faces unless it says otherwise.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Skipped {
     /// Glass, water and sky.
     pub clear: usize,
@@ -103,13 +103,27 @@ pub struct Library {
     /// By level, structure and first face.
     pub pieces: Vec<Piece>,
     pub skipped: Skipped,
+    pub joined: Joined,
+    pub tees: Tees,
+    /// The levels' materials with the area of each, the largest first.
+    pub materials: Vec<(Material, f32)>,
     by_id: BTreeMap<PieceId, usize>,
+}
+
+/// What a read counts beside the pieces.
+#[derive(Default)]
+struct Tally {
+    skipped: Skipped,
+    joined: Joined,
+    tees: Tees,
+    /// By name.
+    areas: BTreeMap<String, (Material, f32)>,
 }
 
 impl Library {
     /// The pieces of `structures`, all of them of the style's levels.
     pub fn read(style: &Style, structures: &[Structure], settings: &Settings) -> Result<Library> {
-        let (mut pieces, mut skipped) = (Vec::new(), Skipped::default());
+        let (mut pieces, mut tally) = (Vec::new(), Tally::default());
         for structure in structures {
             if !style.has_level(&structure.level) {
                 return Err(Error::OtherLevel {
@@ -131,11 +145,11 @@ impl Library {
                     count,
                 });
             }
-            for piece in read(structure, settings, &mut skipped) {
+            for piece in read(structure, settings, &mut tally) {
                 if style.has_material(&piece.materials[0].name) {
                     pieces.push(piece);
                 } else {
-                    skipped.other_style += 1;
+                    tally.skipped.other_style += 1;
                 }
             }
         }
@@ -150,10 +164,15 @@ impl Library {
             }
             by_id.insert(piece.id.clone(), i);
         }
+        let mut materials: Vec<(Material, f32)> = tally.areas.into_values().collect();
+        materials.sort_by(|a, b| b.1.total_cmp(&a.1));
         Ok(Library {
             style: style.clone(),
             pieces,
-            skipped,
+            skipped: tally.skipped,
+            joined: tally.joined,
+            tees: tally.tees,
+            materials,
             by_id,
         })
     }
@@ -172,9 +191,27 @@ impl Library {
     }
 }
 
-fn read(structure: &Structure, s: &Settings, skipped: &mut Skipped) -> Vec<Piece> {
-    let soup = Soup::new(structure, skipped);
+fn read(structure: &Structure, s: &Settings, tally: &mut Tally) -> Vec<Piece> {
+    let soup = Soup::new(structure, &mut tally.skipped);
     let cut = cut(&soup, s);
+    tally.joined.steps += cut.joined.steps;
+    tally.joined.niches += cut.joined.niches;
+    tally.joined.small += cut.joined.small;
+    tally.tees.edges += cut.tees.edges;
+    tally.tees.length += cut.tees.length;
+    tally.tees.cuts += cut.tees.cuts;
+    tally.tees.cut_length += cut.tees.cut_length;
+    for t in &soup.tris {
+        let material = &structure.materials[usize::from(t.material)];
+        match tally.areas.get_mut(&material.name) {
+            Some(had) => had.1 += t.area,
+            None => {
+                let new = (material.clone(), t.area);
+                tally.areas.insert(material.name.clone(), new);
+            }
+        }
+    }
+    let skipped = &mut tally.skipped;
     let doorways = Doorways::new(&structure.openings, s);
     let mut members: Vec<Vec<u32>> = vec![Vec::new(); cut.count];
     for (t, &o) in cut.owner.iter().enumerate() {

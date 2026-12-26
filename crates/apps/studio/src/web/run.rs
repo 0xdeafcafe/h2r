@@ -295,6 +295,7 @@ pub fn start() {
         web_sys::console::error_1(&message.as_str().into());
         page::status(Some(&message));
     }));
+    page::install_clock();
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
         Err(e) => {

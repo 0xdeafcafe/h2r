@@ -9,7 +9,7 @@
 //! (`World::kit_add`, `World::kit_drop`). A map without the kit has no
 //! spare row, so those adds are refused by name ([`no_kit`]).
 use forge_doc::{BlockKind, TagKey, Value};
-use map::scenario_layout::{self as layout, FieldDef, FieldType, Role};
+use map::scenario_layout::{self as layout, FieldDef, FieldType, POSITION_GROUP_FIELD, POWER_GROUP_FIELD, Role};
 
 /// The blocks a kit session adds entries to.
 pub const BLOCKS: [BlockKind; 3] = [
@@ -80,8 +80,12 @@ pub fn room(block: BlockKind, count: u32, mut read: impl FnMut(u32) -> Option<Ve
 }
 
 /// The value a field has in a zeroed row: what the materialiser's new
-/// entry holds until an add or a set writes it.
+/// entry holds until an add or a set writes it. A new device is in no
+/// device group, which is -1.
 pub(crate) fn zero(field: &FieldDef) -> Value {
+    if matches!(field.name, POWER_GROUP_FIELD | POSITION_GROUP_FIELD) {
+        return Value::Int(-1);
+    }
     match field.ty {
         FieldType::U8 | FieldType::I16 | FieldType::U16 | FieldType::U32 => Value::Int(0),
         FieldType::F32 => Value::Float(forge_doc::F32::new(0.0).expect("zero is finite")),

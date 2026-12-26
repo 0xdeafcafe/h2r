@@ -16,7 +16,8 @@ serde.workspace = true
 serde_yaml_ng.workspace = true
 thiserror.workspace = true
 toml = { workspace = true }
-zstd = "0.11"
+# The C library natively, pure Rust in the browser (docs/formats/zstd-any/zstd-any.md).
+zstd = { package = "zstd-any", path = "../zstd-any" }
 
 [lints]
 workspace = true

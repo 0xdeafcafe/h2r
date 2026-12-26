@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces and fitting are built; the plan, `building.yaml`, the checks, the disc command and Studio's page are not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`. Tests: `building_kit::pieces::tests`, `building_kit::fit::tests`, and each module's own.
+Status: Partly built. Pieces, fitting and the disc report are built; the plan, `building.yaml`, the checks and Studio's page are not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::fit::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into pieces, each with its open edges measured,
@@ -114,6 +114,34 @@ The score, lowest first, adds up:
 
 Equal scores go by name, edge and place, so the order is always the same.
 
+### The disc report
+
+`h2 building report --out DIR` cuts every level of the disc, many at once,
+and writes three files a style. `--style delta-stone`, or a level's name,
+does one.
+
+| File | Holds |
+|---|---|
+| `<style>.txt`, `<style>.json` | the numbers below |
+| `<style>.png` | about 40 pieces, spread over the roles and sizes, drawn from the real faces |
+
+| Number | Read it as |
+|---|---|
+| Sizes by role, and the size half the area is in | walls cut too small show here first |
+| Patches joined back and left out | what the cut threw together or away |
+| Open edges with a known neighbour, one left out, none | what fitting has to go by |
+| The level's own neighbour: first, second to fifth, worse, refused and why | whether `fits` finds what the artists did, over 100 edges spread through the level (`--edges`) |
+| T-junctions, and the pairs of patches only one cuts apart | how much a cut that split long edges would join |
+| Materials whose stone or rock was a guess | names with no word for either, or words for both |
+
+On the sheet each piece is drawn twice from the same side: alone, with
+lines a unit apart and its open edges coloured, and in orange where it
+stood. The folder must be outside the Git checkout, since the sheets are
+the disc's geometry.
+
+A level with no named style is a style of its own name with all of its
+materials (`Style::of_level`).
+
 ## Interfaces
 
 | Call | Gives |
@@ -122,9 +150,11 @@ Equal scores go by name, edge and place, so the order is always the same.
 | `Target::of(piece, edge, at)` | an open edge of a standing piece |
 | `fit(target, piece, style, ask)` | every way that piece closes it, or a `Refusal` |
 | `fits(target, library, ask)` | the library ranked, the refusals counted, the nearest reason |
+| `Report::new(library, tries)` | the disc report's numbers; `try_edges` gives the `Tries` |
 
-The caller turns a disc map into a `Structure`. `Structure::openings` takes
-only door-size upright portals (`pathfind::interior::socket`).
+The caller turns a disc map into a `Structure`, as `building_read.rs` does.
+`Structure::openings` takes only door-size upright portals
+(`pathfind::interior::socket`).
 
 `Refusal` prints as a sentence for the window: "Its edge is 2.00 units too
 long."
@@ -136,15 +166,18 @@ long."
 - A piece stands upright. Only its turn about +z changes.
 - Whether a piece runs into others already standing is not checked by a
   fit.
-- The style is one level so far: Delta stone, `05a_deltaapproach`.
+- One style has a name: Delta stone, `05a_deltaapproach`.
+- A level's own neighbour cannot go back where it stood when its edge is
+  longer than the one it stands against, or when it stood at no quarter
+  turn. The report counts the first as "too long", or as "fits elsewhere
+  only" when another of its edges fits, and the second as an odd angle.
 
 ## Not verified
 
-- No disc level has been cut. The settings, the roles' limits and the words
-  that tell stone from rock are set by reasoning and need the disc's counts.
-- How often a retail edge has a T-junction, where a corner of one face
-  stands in the middle of another's edge. Such an edge cuts, and has
-  nothing in `beyond`.
+- The settings, the roles' limits and the words that tell stone from rock
+  are set by reasoning. The disc report is there to judge them by.
+- Whether T-junctions cut many retail walls. Such an edge has nothing in
+  `beyond`, and `Tees` counts them.
 
 ## Related
 

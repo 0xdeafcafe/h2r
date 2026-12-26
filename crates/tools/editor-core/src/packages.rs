@@ -156,7 +156,7 @@ impl PackageEntry {
 /// converted Halo 1 maps, each by label. A directory whose manifest is
 /// missing or unreadable is left out.
 pub fn list(maps: &Path) -> Vec<PackageEntry> {
-    let Ok(dirs) = std::fs::read_dir(maps) else {
+    let Ok(dirs) = hostfs::read_dir(maps) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -167,7 +167,7 @@ pub fn list(maps: &Path) -> Vec<PackageEntry> {
         if !store::is_dir_name(&dir) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(d.path().join(MANIFEST_FILE)) else {
+        let Ok(text) = hostfs::read_to_string(d.path().join(MANIFEST_FILE)) else {
             continue;
         };
         let Ok(table) = text.parse::<toml::Table>() else {
@@ -191,7 +191,7 @@ pub fn list(maps: &Path) -> Vec<PackageEntry> {
         let (description, image) = (get("package", "description"), get("package", "image"));
         let studio_made = get("package", "tool").as_deref() == Some(content::manifest::STUDIO_TOOL);
         let author = get("package", "author");
-        let modified = std::fs::metadata(d.path().join(MANIFEST_FILE))
+        let modified = hostfs::metadata(d.path().join(MANIFEST_FILE))
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -246,7 +246,7 @@ pub fn read_map(maps: &Path, entry: &PackageEntry, base: Option<&[u8]>) -> Resul
     }
     // Not accepted by this build's resolver: only a new map with a single
     // whole-file layer can be read without it.
-    let text = std::fs::read_to_string(dir.join(MANIFEST_FILE))?;
+    let text = hostfs::read_to_string(dir.join(MANIFEST_FILE))?;
     let table: toml::Table = text.parse()?;
     let layers: Vec<&str> = table
         .get("patch")
@@ -274,7 +274,7 @@ fn read_inside(dir: &Path, file: &str) -> Result<Vec<u8>> {
         bail!("{file:?} is not a path inside the package");
     }
     let p = dir.join(rel);
-    std::fs::read(&p).with_context(|| format!("read {}", p.display()))
+    hostfs::read(&p).with_context(|| format!("read {}", p.display()))
 }
 
 #[cfg(test)]

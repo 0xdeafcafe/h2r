@@ -894,6 +894,13 @@ impl EncounterState {
         Ok(())
     }
 
+    /// Whether going to `next`, a state before or after this one, takes a
+    /// squad a compiled script names or moves it to another index.
+    pub(crate) fn moves_script_squad(&self, next: &Encounters) -> bool {
+        next.squads.len() != self.now.squads.len()
+            && self.script_squads.iter().any(|&i| next.squads.get(i) != self.now.squads.get(i))
+    }
+
     /// Whether writing `next` needs room the source blocks do not have.
     pub fn grows(&self, next: &Encounters) -> bool {
         let src = &self.source;

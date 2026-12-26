@@ -15,6 +15,7 @@ The core of Studio's building tool, with no UI: a level's own geometry cut into 
 - `src/role.rs`: `Role`, decided from measurements.
 - `src/pieces.rs`: `Piece`, `PieceId` and `Library::read`.
 - `src/fit.rs`: `Target`, `fit`, `fits`, the grades and the refusals.
+- `src/report.rs`: `Report`, a library in numbers, and the pieces a picture sheet shows. `h2 building report` prints it for the disc.
 - `src/fixtures.rs`: invented meshes for the tests.
 
 ## Tests

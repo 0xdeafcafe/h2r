@@ -1,6 +1,6 @@
 //! Naming what scripts name (docs/tools/scenario-edit/scenario-editor.md,
-//! "Names"): objects and trigger volumes, each one undo step. Squads and
-//! squad groups are named through [`Session::edit_encounters`].
+//! "Names"): objects, device groups and trigger volumes, each one undo
+//! step. Squads and squad groups are named through [`Session::edit_encounters`].
 use super::*;
 use crate::edit::Op;
 use crate::scenario::names::NameKind;
@@ -14,22 +14,21 @@ impl Session {
         })
     }
 
-    /// Name placement `index` of `kind` for scripts, or take its name off
-    /// (`None`), as one undo step. Naming it what it is called already is
-    /// no step. Refused when another placement has the name, and for a
-    /// name the block has no room for while growth is off.
+    /// Name placement or device group `index` of `kind` for scripts, or
+    /// take its name off (`None`), as one undo step. Naming it what it is
+    /// called already is no step. Refused when another one has the name,
+    /// and for a name the block has no room for while growth is off.
     pub fn name_object(&mut self, kind: BlockKind, index: usize, name: Option<&str>) -> Result<()> {
         let s = self.scenario().ok_or(Error::Save("no map is open"))?;
         if s.block(kind).entry(index).is_none() {
             return Err(Error::NoEntry(kind, index));
         }
-        let now = s
-            .object_name(kind, index)
-            .map(|n| s.names.name(n).unwrap_or_default());
-        if now == name {
+        if s.script_name(kind, index) == name {
             return Ok(());
         }
+        // A device group's name is part of its row and needs no room.
         if let Some(text) = name
+            && kind != BlockKind::DeviceGroups
             && s.naming_grows(kind, index, text)
             && let Some(why) = self.block_growth_refusal(
                 s.names.len() + 1,
@@ -78,8 +77,9 @@ impl Session {
         )
     }
 
-    /// The things the map's compiled scripts name, by index: a volume or a
-    /// squad among them is neither removed nor moved to another index.
+    /// The things the map's compiled scripts name, by index: a volume, a
+    /// squad or a device group among them is neither removed nor moved to
+    /// another index.
     pub fn set_script_uses(&mut self, uses: &[(NameKind, usize)]) {
         if let Some(doc) = self.doc.as_mut() {
             doc.scenario.set_script_uses(uses);
