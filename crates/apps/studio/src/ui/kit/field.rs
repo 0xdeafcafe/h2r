@@ -202,6 +202,20 @@ impl<'a> Combo<'a> {
         on
     }
 
+    /// Its list drawn by the caller, as [`MenuRow`]s: groups, rules and
+    /// menus of their own.
+    pub(crate) fn list(&self, ui: &Ui, rows: impl FnOnce()) {
+        let at = self.face(ui);
+        let list = format!("##{}-list", self.id);
+        let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
+        if self.off.is_none() && asked && !ui.is_popup_open(&list) {
+            menu::open_below(ui, &list, at.pressed);
+        }
+        if let Some(_list) = menu::popup(ui, &list) {
+            rows();
+        }
+    }
+
     /// Pick one of `options`. The list opens with the choice in effect
     /// under the pointer, a press dragged into it picks where it is let
     /// go, the arrows step the choice, and letters jump to a name. A long

@@ -696,7 +696,9 @@ fn panes(ui: &Ui, s: &mut Sample) {
         &[
             Status { id: "kit-at", words: "12.4, -3.1, 0.8", ..Status::default() },
             Status { id: "kit-fps", words: "60 fps", ..Status::default() },
-            Status { id: "kit-live", words: "LIVE", does: "The game follows your edits", acts: true },
+            Status { id: "kit-work", words: "Baking light, 42%", does: "Shows the job", acts: true, work: Some(Some(0.42)), ..Status::default() },
+            Status { id: "kit-wrong", words: "warthog did not save", does: "Shows it in the Console", acts: true, icon: Some(Icon::Error), ..Status::default() },
+            Status { id: "kit-live", words: "LIVE", does: "The game follows your edits", acts: true, ..Status::default() },
         ],
     );
     ui.set_cursor_screen_pos([x + 940.0, y]);
@@ -747,11 +749,19 @@ fn found() -> Vec<Found> {
 fn floats(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
     heading(ui, "Menu");
-    menu::bar(ui, "kit-menu", &["&File", "&Edit", "&View"], |ui, n| {
+    menu::bar(ui, "kit-menu", &["&File", "&Edit", "&View"], None, |ui, n| {
         for (id, words, does) in [("a", "&New", "Makes a new one"), ("b", "&Open", "Opens one"), ("c", "&Save", "Saves it")] {
             MenuRow::new(&format!("{n}-{id}"), words).does(does).show(ui);
         }
+        menu::rule(ui);
+        menu::sub(ui, &format!("{n}-recent"), "Recent", "What was open last", None, || {
+            for name in ["coagulation", "warthog.vehicle"] {
+                MenuRow::new(name, name).does("Opens it again").show(ui);
+            }
+        });
     });
+    ui.dummy([1.0, space::EDGE]);
+    bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0);
     ui.dummy([1.0, space::EDGE]);
     {
         let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));

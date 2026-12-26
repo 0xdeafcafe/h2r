@@ -66,7 +66,14 @@ pub(crate) struct Status<'a> {
     pub does: &'a str,
     /// Pressing it goes somewhere.
     pub acts: bool,
+    pub icon: Option<Icon>,
+    /// Work under way: how much is done, or `Some(None)` for work that
+    /// cannot say.
+    pub work: Option<Option<f32>>,
 }
+
+/// The room a [`Status`]'s work takes for its bar.
+const WORK_W: f32 = 48.0;
 
 /// The status bar, `width` wide: what the pointer would do at the left,
 /// then `right` from the window's edge in. The one pressed.
@@ -77,11 +84,13 @@ pub(crate) fn status(ui: &Ui, width: f32, hint: &str, right: &[Status<'_>]) -> O
     let mut end = x + width;
     let mut hit = None;
     for (n, part) in right.iter().enumerate().rev() {
-        let w = (ui.calc_text_size(part.words)[0] + 2.0 * space::WORD).ceil();
-        end -= w;
-        if end < x + 120.0 {
-            break;
+        let icon_w = if part.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
+        let work_w = if part.work.is_some() { WORK_W + space::WORD } else { 0.0 };
+        let w = (ui.calc_text_size(part.words)[0] + icon_w + work_w + 2.0 * space::WORD).ceil();
+        if end - w < x + 120.0 {
+            continue;
         }
+        end -= w;
         ui.set_cursor_screen_pos([end, y]);
         if part.acts {
             let on = tight(ui, || touch(ui, &label(part.words, part.id), [w, size::STATUS], &Tip::new(part.words, part.does)));
@@ -91,11 +100,55 @@ pub(crate) fn status(ui: &Ui, width: f32, hint: &str, right: &[Status<'_>]) -> O
                 hit = Some(n);
             }
         }
-        text(ui, &dl, end + space::WORD, y, size::STATUS, w, t::ON_SELECTED, part.words);
+        let mut at = end + space::WORD;
+        if let Some(icon) = part.icon {
+            icon::draw(ui, icon, [at, y + ((size::STATUS - size::ICON) * 0.5).floor()]);
+            at += icon_w;
+        }
+        if let Some(done) = part.work {
+            let mid = (y + size::STATUS * 0.5).round();
+            let (a, b) = ([at, mid - 2.0], [at + WORK_W, mid + 2.0]);
+            fill(&dl, a, b, t::ACCENT_PRESS);
+            let (from, to) = match done {
+                Some(done) => (0.0, done.clamp(0.0, 1.0)),
+                None => {
+                    crate::perf::keep_drawing("status work");
+                    let on = (ui.time() % 1.4 / 1.4) as f32 * 1.3;
+                    ((on - 0.3).max(0.0), on.min(1.0))
+                }
+            };
+            fill(&dl, [a[0] + WORK_W * from, a[1]], [a[0] + WORK_W * to, b[1]], t::ON_SELECTED);
+            at += work_w;
+        }
+        text(ui, &dl, at, y, size::STATUS, w, t::ON_SELECTED, part.words);
     }
     text(ui, &dl, x + space::EDGE, y, size::STATUS, end - x - space::WORD, t::ON_SELECTED, hint);
     end_at(ui, [x, y + size::STATUS]);
     hit
+}
+
+/// The box that opens the command pane: `hint`, its key and the glass.
+/// Whether it was pressed. It is a button: the typing happens in the pane.
+pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32) -> bool {
+    let on = touch(ui, &label(hint, id), [width, size::SEARCH], tip);
+    let dl = theme::paint();
+    fill(&dl, on.min, on.max, on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER));
+    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::ACCENT, t::ACCENT));
+    let glass = on.max[0] - size::SEARCH + 4.0;
+    icon::draw_at(ui, Icon::Search, [glass, on.min[1] + 4.0], 14.0, 1.0);
+    let chord = tip.key.chord();
+    let cap = ui.calc_text_size(&chord)[0] + 2.0 * space::ICON;
+    let mut end = glass - space::ICON;
+    if !chord.is_empty() && width > 140.0 {
+        let a = [end - cap, on.min[1] + 3.0];
+        let b = [end, on.max[1] - 3.0];
+        fill(&dl, a, b, t::BUTTON);
+        text(ui, &dl, a[0] + space::ICON, a[1], b[1] - a[1], cap, t::LABEL, &chord);
+        end = a[0] - space::ICON;
+    }
+    text(ui, &dl, on.min[0] + space::FIELD + 1.0, on.min[1], size::SEARCH, end - on.min[0], t::DIM, hint);
+    on.ring(ui, &dl, false);
+    on.clicked
 }
 
 /// A panel that floats over the 3D view, `size` big at the cursor: seen
