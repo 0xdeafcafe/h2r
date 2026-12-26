@@ -137,12 +137,6 @@ pub fn can_upload() -> bool {
     live().is_some_and(|hle| hle.can_upload())
 }
 
-/// Whether the signed-in player's list has the document `id` of a variant
-/// of `map`, as fetched into `live/` or uploaded from here.
-pub fn on_live(map: &str, id: &str) -> bool {
-    DATA.get().is_some_and(|data| variants::has_live(data, map, id))
-}
-
 /// Publishes a saved variant in the signed-in player's list and keeps the
 /// copy a sign-in would have fetched, so it reads as on Live. Waits up to
 /// [`UPLOAD_WAIT`]: call it off the game thread.

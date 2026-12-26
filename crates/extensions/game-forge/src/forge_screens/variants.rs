@@ -18,18 +18,16 @@
 //!   [`LOAD_QUESTION`] before it loads.
 //! - **Map variants** ([`list_sheet`]) lists every variant of the map, and
 //!   A on one opens its dialog ([`variant_sheet`]): **Load**, **Rename**,
-//!   **Duplicate** and **Delete**, each present
-//!   only when it can act ([`Row::loadable`], [`Row::usable`], [`Row::saved`]
-//!   and the open variant's own name). Rename and Duplicate type the name
+//!   **Duplicate**, **Upload to Xbox Live** and **Delete**, each present
+//!   only when it can act ([`Row::loadable`], [`Row::usable`], [`Row::saved`],
+//!   [`Row::upload`] and the open variant's own name). Rename and Duplicate type the name
 //!   on the game's keyboard; Delete asks [`delete_question`]. Each ends in
-//!   a notice ([`renamed`], [`duplicated`], [`deleted`]) or the store's
+//!   a notice ([`renamed`], [`duplicated`], [`uploaded`], [`deleted`]) or the store's
 //!   sentence, and writes nothing on a refusal.
 //! - Every flow ends in a notice: [`saved`], [`loaded`], [`NOT_SAVED`],
 //!   [`NOT_LOADED`], or the store's own sentence for a refusal.
 
-use forge::files::variants::Listed;
-#[cfg(test)]
-use forge::files::variants::Source;
+use forge::files::variants::{Listed, Source};
 
 use super::sheet::{Act, Choice, Kind, NumberField, Sheet, SheetRow, TypeSpec};
 
@@ -69,6 +67,16 @@ pub fn duplicated(name: &str) -> String {
     format!("Copied as {name}.")
 }
 
+/// The notice after an upload.
+pub fn uploaded(name: &str) -> String {
+    format!("Uploaded {name} to Xbox Live.")
+}
+
+/// The notice when an upload is refused, or Live does not answer.
+pub fn not_uploaded(name: &str, why: &str) -> String {
+    format!("{name} was not uploaded: {why}.")
+}
+
 /// The notice after a delete.
 pub fn deleted(name: &str) -> String {
     format!("Deleted {name}.")
@@ -105,6 +113,9 @@ pub struct Row {
     pub saved: bool,
     /// Why it cannot be used, if it cannot.
     pub sentence: Option<String>,
+    /// It can go to Xbox Live: a player is signed in there, and their
+    /// list has no copy of it ([`rows`]).
+    pub upload: bool,
 }
 
 impl Row {
@@ -114,6 +125,7 @@ impl Row {
             name: listed.name.clone(),
             saved: listed.source.loads(),
             sentence: listed.sentence.clone(),
+            upload: false,
         }
     }
 
@@ -138,9 +150,19 @@ impl Row {
     }
 }
 
-/// The rows of a store listing, in its order.
-pub fn rows(listed: &[Listed]) -> Vec<Row> {
-    listed.iter().map(Row::of).collect()
+/// The rows of a store listing, in its order. `signed_in` says a player is
+/// signed in to a Live that takes an upload; the listing's fetched copies
+/// say which of the variants that player's list has.
+pub fn rows(listed: &[Listed], signed_in: bool) -> Vec<Row> {
+    let on_live = |id| listed.iter().any(|l| l.source == Source::Live && l.id == Some(id));
+    listed
+        .iter()
+        .map(|l| {
+            let row = Row::of(l);
+            let upload = signed_in && row.loadable() && l.id.is_some_and(|id| !on_live(id));
+            Row { upload, ..row }
+        })
+        .collect()
 }
 
 /// The rows Load offers.
@@ -253,9 +275,8 @@ pub fn list_sheet(rows: &[Row], open: Option<&str>) -> Sheet {
     }
 }
 
-/// A variant's dialog: **Load**, **Rename**, **Duplicate** and **Delete**,
-/// each only when it can act (**Upload to Xbox Live** joins when the game
-/// has a Live client for it). The open variant cannot be deleted: an info
+/// A variant's dialog: **Load**, **Rename**, **Duplicate**, **Upload to
+/// Xbox Live** and **Delete**, each only when it can act. The open variant cannot be deleted: an info
 /// row says so in place of Delete. A variant that fails a check can be
 /// renamed and deleted, not loaded.
 pub fn variant_sheet(row: &Row, open: Option<&str>) -> Sheet {
@@ -291,6 +312,12 @@ pub fn variant_sheet(row: &Row, open: Option<&str>) -> Sheet {
             .describe(&format!("Copy {} under a new name.", row.name)),
         );
     }
+    if row.upload {
+        rows.push(
+            SheetRow::new(UPLOAD, Act::Choose(Choice::UploadVariant(row.file.clone())))
+                .describe(&format!("Put {} in your list on Xbox Live, where anyone can get it.", row.name)),
+        );
+    }
     if is_open {
         rows.push(SheetRow::new("Open now", Act::Info).describe(OPEN_CANNOT_DELETE));
     } else {
@@ -307,6 +334,9 @@ pub fn variant_sheet(row: &Row, open: Option<&str>) -> Sheet {
         focus: 0,
     }
 }
+
+/// The row that publishes a variant.
+pub const UPLOAD: &str = "Upload to Xbox Live";
 
 /// Why the open variant has no Delete row.
 pub const OPEN_CANNOT_DELETE: &str = "The open map variant cannot be deleted.";
