@@ -949,6 +949,34 @@ h2 studio game.preview '{}'
 
 The tests are `api/preview/tests.rs` on the invented game.
 
+## Trying a tag in the game
+
+`preview.try` drives a vehicle, fires a weapon or shoots at a thing, on a
+stage over the open level in Studio's own game (`play/try_it.rs`,
+`api/try_it.rs`; what is laid, and what comes back, is in
+[tags.md](../design/tags.md#trying-it-in-the-game)).
+
+| Call | Does |
+|---|---|
+| `preview.try {tag, as?, seat?}` | Starts it. `as` is `drive`, `fire` or `damage`; the default is the first the tag's kind has. Another one being tried is put away first |
+| `preview.do {do, seat?, weapon?}` | `start_over`; for `drive` `upright`, `seat`, `start`, `ramp`, `slope`, `drop`; for the others `hold` with a `weapon` |
+| `preview.stop` | Puts the level back |
+| `preview.state` | `on`, `as`, `tag`, `ready`, `busy`, `stage`, `thing`, `seats`, `seat`, `holds`, `keys`, `why` |
+
+Each answers at once with the state. A call is done when `ready` is true, or
+when `on` is false and `why` says what stopped it. Started by a call, it stays
+until `preview.stop`; started in the pane, or once the pane has shown it, it
+ends when the pane goes. The calls take no keys: `input.pad` on the game's own
+socket drives.
+
+```sh
+h2 studio preview.try '{"tag": "vehi:objects\vehicles\warthog\warthog"}'
+h2 studio preview.do '{"do": "ramp"}'
+h2 studio preview.stop
+```
+
+The tests are `play/try_it/tests.rs` on the invented game.
+
 ## Previewing content in the session's game
 
 `game.preview` puts content into the paired game and reads it back, so a
