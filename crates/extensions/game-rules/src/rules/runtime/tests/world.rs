@@ -899,7 +899,7 @@ on tick {
     if phase == 1 {
         objective(team 1, "Take the site")
         for each site s { objective_mark(team 1, s, 1) }
-        countdown(team 1, 900)
+        countdown(team 1, 900t)
     }
     if phase >= 2 { meter(team 1, phase, 100) }
 }

@@ -3522,6 +3522,20 @@ mod tests {
         }
     }
 
+    /// A state of an earlier layout, or of one this build does not know, is
+    /// refused and never read at the wrong places.
+    #[test]
+    fn state_of_another_version_is_refused() {
+        let bytes = ext().encode();
+        let at = STATE_MAGIC.len();
+        assert_eq!(bytes[at], STATE_VERSION);
+        for version in (0..STATE_VERSION).chain([STATE_VERSION + 1, u8::MAX]) {
+            let mut other = bytes.clone();
+            other[at] = version;
+            assert_eq!(RulesExt::decode(&other), Err(StateError::Malformed(0)), "version {version}");
+        }
+    }
+
     #[test]
     fn state_refuses_a_spawn_rule_it_does_not_know() {
         let bytes = ext().encode();
@@ -3529,7 +3543,7 @@ mod tests {
         // is the first of them.
         // After the spawn rules and bodies come the held counters, the
         // shown zones, the show state, the movers (36 bytes each) and the rest
-        // up to the shown markers, the music and the clock.
+        // up to the shown markers, the music, the clock and the checkpoint.
         let e = ext();
         let held = 1 + 2 * (4 + 4 * MAX_TEAMS)
             + (1 + 2 * (4 + 1))
@@ -3550,7 +3564,8 @@ mod tests {
                 .sum::<usize>()
             + (1 + 5 * e.markers.len())
             + 2
-            + (1 + 12);
+            + (1 + 12)
+            + (2 + 12 * e.checkpoint.iter().flatten().count());
         let rules = (1 + 2 + 4) + (MAX_TEAMS - 2) + (1 + 4 + 1);
         let first = bytes.len() - held - MAX_TEAMS - rules;
         assert_eq!(bytes[first], 1, "team 0 has an Areas rule");
