@@ -8,7 +8,7 @@ mod scene;
 mod solve;
 
 pub(in crate::lighting) use input::ClusterLookup;
-pub(in crate::lighting) use scene::{BspSkies, GiGeometry, SkyRecord, bsp_sky_lights, gi_geometry, opaque_vertices, receiver_to_sky, structure_sections};
+pub(in crate::lighting) use scene::{BspSkies, GiGeometry, GiTri, SkyRecord, bsp_sky_lights, gi_geometry, opaque_vertices, receiver_to_sky, structure_sections};
 
 use anyhow::{Context, Result, ensure};
 use assets::ResourceFiles;
@@ -33,7 +33,7 @@ impl RawSource for Raw<'_> {
 
 // Scenery and lamps share the scenario object placement header. A manual
 // BSP mask can select a different set than the identifier's origin BSP.
-fn placement_in_bsp(row: &[u8], bsp: usize) -> Result<bool> {
+pub(in crate::lighting) fn placement_in_bsp(row: &[u8], bsp: usize) -> Result<bool> {
     ensure!(row.len() > 0x30, "truncated scenario placement");
     let origin = i16::from_le_bytes([row[0x2c], row[0x2d]]);
     let mask = u16::from_le_bytes([row[0x26], row[0x27]]);

@@ -46,9 +46,10 @@ every thing of the loaded map, not only those its document added
 | Goal | netgame flags of the flag, bomb, ball, hill and territory types | the engine's goal object where it makes one, else a world mark |
 | Teleporter | netgame flags of the two teleporter types | a world mark; the map's own scenery beside it is a separate object |
 
-Sound scenery, lights, decals, device groups, controls and starting
+Sound scenery, lights, decals, device groups, controls, creatures and starting
 equipment are listed by the editor and are not things. The first four
-have no body, a control is placed in Studio (`forge_map::placeable` names
+have no body, a control and a creature are placed in Studio
+(`forge_map::placeable` names
 each), and starting equipment has no decoded field worth a row
 (scenario-editor.md section 2).
 

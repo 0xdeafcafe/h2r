@@ -146,7 +146,9 @@ Then, on offsets still free:
    **V:** 27 maps, 854 scenery palette entries, 5,445 placements, every
    entry a tag reference at `+0` of a `0x28` element
    (`h1-convert/tests/h2_scenario.rs`).
-   `apply_engine_strides` takes four scenario blocks from the definition.
+   `apply_engine_strides` takes five scenario blocks from the definition.
+   Creatures (`+0x368`) are placed on no map, so inference sees none; the
+   object type table gives their block and its `0x34` stride.
    Scenery (`+0x50`) carries a variant string ID at `+0x34` and an array
    of four-byte pathfinding references at `+0x50`. Syntax nodes (`+0x238`)
    carry a sibling link and a typed payload. Stripped resource handles

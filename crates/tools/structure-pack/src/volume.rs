@@ -70,7 +70,14 @@ impl Convex {
     }
 
     pub fn holds(&self, p: Vec3) -> bool {
-        self.sides.iter().all(|(out, far)| dot(*out, p) <= far + ON)
+        self.nearly_holds(p, ON)
+    }
+
+    /// Whether `p` is inside or no more than `slack` past a side.
+    pub fn nearly_holds(&self, p: Vec3, slack: f32) -> bool {
+        self.sides
+            .iter()
+            .all(|(out, far)| dot(*out, p) <= far + slack)
     }
 
     fn may_meet(&self, polygon: &[Node]) -> bool {
@@ -123,6 +130,17 @@ pub(crate) fn whole(p: [Vec3; 3]) -> Vec<Node> {
             cut: None,
         })
         .collect()
+}
+
+/// A polygon that is no face of the level's picture: its corners are no
+/// share of any face's.
+pub(crate) fn ring(points: &[Vec3]) -> Vec<Node> {
+    let node = |p: &Vec3| Node {
+        of: [0.0; 3],
+        at: *p,
+        cut: None,
+    };
+    points.iter().map(node).collect()
 }
 
 /// A convex polygon on both sides of a plane. One that lies in the plane is

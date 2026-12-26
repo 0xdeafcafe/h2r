@@ -60,11 +60,17 @@ pub fn plan(m: &dyn GuestMemory, table: Option<&Table>, call: &VmCall) -> Option
 /// its label's members' positions (a zone of one flag is the flag), and
 /// the farthest member from the centre, at least [`HOLD_RADIUS`]. `None`
 /// for a thing the table has not, or one a host reads no position of
-/// (only netgame flags have one).
+/// (only zones have one). A trigger volume is its place and the reach of
+/// its box.
 fn zone(m: &dyn GuestMemory, table: Option<&Table>, handle: u32) -> Option<(Vec3, f32)> {
     let table = table?;
     let thing = table.get(handle)?;
-    if thing.block != BlockKind::NetgameFlags {
+    if thing.block.is_none() {
+        let v = super::zones::volume(m, thing.index)?;
+        let radius = v.size.iter().map(|len| (len / 2.0).powi(2)).sum::<f32>().sqrt();
+        return Some((super::zones::volume_place(&v), radius.max(HOLD_RADIUS)));
+    }
+    if thing.block != Some(BlockKind::NetgameFlags) {
         return None;
     }
     let flags = engine::objectives::netgame_flags(m).ok()?;

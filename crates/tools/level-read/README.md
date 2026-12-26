@@ -9,11 +9,14 @@ The game's own levels off the owner's disc, for the tools that build with them (
 ## Layout
 
 - `src/building.rs`: `level`, a level's structures with their materials, rooms, doorways and placed objects.
+- `src/palettes.rs`: `read`, everything the maps place and the levels' loose rocks and plants, as `level_palettes::Catalogue`, telling its caller how far it is.
+- `src/side_by_side.rs`: several maps read at once, as many as the caller says.
 
 ## Tests
 
-`cargo xtask test -p level-read`. All on invented placements and faces; no disc.
+`cargo xtask test -p level-read`. All on invented placements, faces and bytes; no disc.
 
 ## Docs
 
 - [apps/studio/building-tool.md](../../../docs/apps/studio/building-tool.md)
+- [apps/studio/level-palettes.md](../../../docs/apps/studio/level-palettes.md)

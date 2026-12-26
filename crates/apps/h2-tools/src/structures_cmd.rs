@@ -13,13 +13,11 @@ use anyhow::{Context, Result, anyhow, bail};
 use building_kit::{Library, Style};
 use cli_help::Help;
 use editor_core::MapSource;
-use level_read::building::{self, Placements};
-use scenario_edit::BlockKind;
-use scenario_edit::geometry::markers;
-use scenario_edit::scenario::Scenario;
+use level_read::structures;
+use structure_pack::pieces::{loose, pieces};
 use structure_pack::recipe::{FORMAT, LevelRow};
 use structure_pack::{
-    Cluster, Found, Level, Proposal, Recipes, Settings, choose, find, number, take,
+    Found, Level, Proposal, Recipes, Settings, Taken, choose, find, number, take,
 };
 
 use super::structures_look::Looks;
@@ -235,51 +233,10 @@ struct Done {
     materials: String,
 }
 
-/// Where players start, and where what they pick up, drive and use is.
-fn played(source: &MapSource, level: &str) -> Result<Vec<[f32; 3]>> {
-    let scenario = Scenario::read(&mut source.open_map(level)?)?;
-    let used = |block: BlockKind| {
-        matches!(
-            block,
-            BlockKind::StartingLocations
-                | BlockKind::NetgameFlags
-                | BlockKind::NetgameEquipment
-                | BlockKind::Vehicles
-                | BlockKind::Equipment
-                | BlockKind::Weapons
-                | BlockKind::Controls
-        )
-    };
-    let placed = markers(&scenario).into_iter();
-    Ok(placed
-        .filter(|m| used(m.block))
-        .map(|m| m.position)
-        .collect())
-}
-
 fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Result<Done> {
     let start = Instant::now();
-    let read = building::level(source, &row.name, Placements::Every)?;
-    let played = played(source, &row.name).context("where players start")?;
-    let levels: Vec<Level> = read
-        .structures
-        .into_iter()
-        .zip(read.rooms)
-        .map(|(structure, rooms)| Level {
-            structure,
-            clusters: rooms
-                .clusters
-                .iter()
-                .map(|c| Cluster {
-                    bounds: c.bounds,
-                    sky: c.sky,
-                })
-                .collect(),
-            portals: rooms.portals,
-            lightmap: Vec::new(),
-            played: played.clone(),
-        })
-        .collect();
+    let read = structures::level(source, &row.name, false)?;
+    let levels = read.levels;
     let mut looks = Looks::open(source, &row.name)?;
     let read_in = start.elapsed().as_secs_f32();
     let words = row.words();
@@ -331,6 +288,10 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         );
     }
 
+    for note in &read.notes {
+        let _ = write!(report, ", {note}");
+    }
+
     let found_in = start.elapsed().as_secs_f32();
     let mut pictures = String::new();
     let mut done: Vec<Proposal> = Vec::with_capacity(proposals.len());
@@ -352,8 +313,10 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
             } else {
                 p.close(level, &words, &library);
             }
-            p
+            let split = made_of(level, &p.taken);
+            (p, split)
         });
+        let (here, splits): (Vec<Proposal>, Vec<String>) = here.into_iter().unzip();
         let drawn = Drawn {
             level,
             words: &words,
@@ -368,7 +331,7 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         drawn
             .sheet(&title, &here.iter().collect::<Vec<_>>())
             .write(&sheet_file(&o.out, &row.name, bsp))?;
-        for p in &here {
+        for (p, split) in here.iter().zip(&splits) {
             let picture = drawn.single(p);
             picture.write(&o.out.join("each").join(format!("{}.png", p.recipe.key)))?;
             let [name, size, note] = structures_sheet::about(p);
@@ -379,6 +342,9 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
                     "     left behind, partly inside: objects {:?}",
                     p.taken.straddling
                 );
+            }
+            for line in brought(level, p).iter().chain([split]) {
+                let _ = writeln!(pictures, "     {line}");
             }
             open(&mut holes, p);
         }
@@ -413,6 +379,92 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         holes,
         materials,
     })
+}
+
+/// What came with a structure, and what is wrong with it, a line each.
+fn brought(level: &Level, p: &Proposal) -> Vec<String> {
+    let c = &p.settled.collided;
+    let mut out = Vec::new();
+    if !c.collision.solids.is_empty() || c.open > 0.0 {
+        let mut line = format!(
+            "collision: {}, {} split",
+            counted(c.collision.solids.len(), "solid face"),
+            c.split
+        );
+        for (n, what) in [(c.ladders, "of a ladder"), (c.breakable, "can break")] {
+            if n > 0 {
+                let _ = write!(line, ", {n} {what}");
+            }
+        }
+        out.push(line);
+    }
+    if c.open >= 1.0 {
+        let all = 100.0 * c.open / p.taken.area.max(1.0);
+        out.push(format!(
+            "collision: {:.0} square units drawn can be walked through, {all:.0}% of it",
+            c.open
+        ));
+    }
+    if !c.open_objects.is_empty() {
+        out.push(format!(
+            "collision: objects not solid: {:?}",
+            c.open_objects
+        ));
+    }
+    if !c.apart.is_empty() {
+        let hidden = c.apart.iter().filter(|a| a.invisible).count();
+        out.push(format!(
+            "collision: left behind, nothing of it near: {}, {hidden} of them invisible",
+            counted(c.apart.len(), "solid face")
+        ));
+    }
+    let along = &p.settled.along;
+    let counts: Vec<String> = along
+        .counts(level)
+        .into_iter()
+        .map(|(kind, n)| format!("{n} {}", kind.name()))
+        .collect();
+    if !counts.is_empty() {
+        out.push(format!("comes along: {}", counts.join(", ")));
+    }
+    let named = |list: &[u32]| {
+        let things = list.iter().map(|i| &level.things[*i as usize]);
+        let name = |t: &structure_pack::Thing| {
+            let tag = t.tag.rsplit('\\').next().unwrap_or_default();
+            format!("{} {} {tag}", t.kind.name(), t.index)
+                .trim_end()
+                .to_string()
+        };
+        things.map(name).collect::<Vec<_>>().join(", ")
+    };
+    for (list, what) in [
+        (&along.nature, "left with the ground"),
+        (&along.one_ended, "the other end is elsewhere"),
+        (&along.parted, "works with one that is left behind"),
+    ] {
+        if !list.is_empty() {
+            out.push(format!("{what}: {}", named(list)));
+        }
+    }
+    out
+}
+
+/// The pieces a structure splits into, by what each is.
+fn made_of(level: &Level, taken: &Taken) -> String {
+    let library = match pieces(level, taken) {
+        Ok(library) => library,
+        Err(e) => return format!("pieces: none: {e}"),
+    };
+    let counts = library.counts().into_iter().filter(|(_, n)| *n > 0);
+    let counts: Vec<String> = counts
+        .map(|(role, n)| format!("{n} {}", role.name()))
+        .collect();
+    format!(
+        "pieces: {} ({}), {} in none",
+        library.pieces.len(),
+        counts.join(", "),
+        counted(loose(&library, taken), "triangle")
+    )
 }
 
 /// Each hole of a structure still open, the longest way round first.

@@ -392,6 +392,7 @@ impl Client {
             if !shows.is_empty() {
                 crate::rules::world::show::receive(cx, &shows).await;
             }
+            crate::rules::world::show::draw_objectives(cx);
             crate::rules::world::pick::client_tick(cx, local_tick).await;
         }
         #[cfg(not(feature = "rules"))]

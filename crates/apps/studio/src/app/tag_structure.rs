@@ -341,43 +341,13 @@ pub fn is_full(doc: &TagDoc, tag: TagId, list: &List) -> bool {
 
 /// What a copy of element `i` copies besides its own bytes, or why it
 /// cannot be copied. An element with no nested elements or data is copied
-/// as it is. One with them needs growing on for the nested room, and
-/// nested elements with no lists or data of their own: a copy goes one
-/// level deep.
+/// as it is. One with them needs growing on for the nested room.
 pub fn copy_plan(doc: &TagDoc, tag: TagId, list: &List, i: u32) -> Result<Copied, String> {
     if i >= list.count {
         return Err("no such element".into());
     }
-    let size = list.child.size;
-    let at = list.address + i * size;
     let mut plan = Copied::default();
-    for f in &list.child.fields {
-        match &f.kind {
-            Kind::Block(child) => {
-                let (n, a) = doc
-                    .block(tag, at + f.offset, child)
-                    .ok_or_else(|| format!("{}: its elements are outside the tag's address space", f.name))?;
-                if n == 0 {
-                    continue;
-                }
-                if let Some(j) = (0..n).find(|&j| has_children(doc, tag, a + j * child.size, child)) {
-                    return Err(format!(
-                        "{} {j} has lists or data of its own: a copy goes one level deep",
-                        crate::fields::row::label(f)
-                    ));
-                }
-                plan.lists += 1;
-                plan.elements += n;
-            }
-            Kind::Data => {
-                let (len, _) = doc.pair(tag, at + f.offset).unwrap_or((0, 0));
-                if len > 0 {
-                    plan.data += 1;
-                }
-            }
-            _ => {}
-        }
-    }
+    count_children(doc, tag, list.address + i * list.child.size, &list.child, 0, &mut plan)?;
     if plan.is_empty() {
         return Ok(plan);
     }
@@ -402,13 +372,43 @@ pub fn copies_plan(doc: &TagDoc, tag: TagId, list: &List, indices: &[u32]) -> Re
     Ok(all)
 }
 
-/// Whether the element at `at` has a nested list with elements or data
-/// with bytes.
-fn has_children(doc: &TagDoc, tag: TagId, at: u32, layout: &Layout) -> bool {
-    layout.fields.iter().any(|f| {
-        matches!(f.kind, Kind::Block(_) | Kind::Data)
-            && doc.pair(tag, at + f.offset).is_none_or(|(n, _)| n != 0)
-    })
+/// Add up the lists, elements and data under the element at `at`.
+fn count_children(
+    doc: &TagDoc,
+    tag: TagId,
+    at: u32,
+    layout: &Layout,
+    depth: u32,
+    plan: &mut Copied,
+) -> Result<(), String> {
+    if depth >= 16 {
+        return Err(format!("{}: its lists go too deep to copy", layout.name));
+    }
+    for f in &layout.fields {
+        match &f.kind {
+            Kind::Block(child) => {
+                let (n, a) = doc
+                    .block(tag, at + f.offset, child)
+                    .ok_or_else(|| format!("{}: its elements are outside the tag's address space", f.name))?;
+                if n == 0 {
+                    continue;
+                }
+                plan.lists += 1;
+                plan.elements += n;
+                for j in 0..n {
+                    count_children(doc, tag, a + j * child.size, child, depth + 1, plan)?;
+                }
+            }
+            Kind::Data => {
+                let (len, _) = doc.pair(tag, at + f.offset).unwrap_or((0, 0));
+                if len > 0 {
+                    plan.data += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Copy element `i` to `i + 1`, its nested lists and data to new room.
@@ -423,8 +423,8 @@ fn duplicate(doc: &mut TagDoc, tag: TagId, list: &List, i: u32, plan: Copied) ->
 }
 
 /// Copy the element at `from` over the blank one at `to`: its own bytes
-/// (not its `(count, address)` pairs), then, `deep`, each nested list's
-/// elements and each data's bytes into new room of the copy's.
+/// (not its `(count, address)` pairs), then, `deep`, everything under it
+/// into new room of the copy's.
 fn copy_element(doc: &mut TagDoc, tag: TagId, from: u32, to: u32, layout: &Layout, deep: bool) -> Result<(), String> {
     let src = doc.read(tag, from, layout.size).ok_or("the element is outside the tag")?;
     let pairs: Vec<(u32, u32)> = layout
@@ -470,7 +470,7 @@ fn copy_element(doc: &mut TagDoc, tag: TagId, from: u32, to: u32, layout: &Layou
                 let (_, sa) = doc.block(tag, from + f.offset, child).ok_or("the nested list moved")?;
                 let (_, da) = doc.block(tag, to + f.offset, child).ok_or("the copy's nested list moved")?;
                 for j in 0..n {
-                    copy_element(doc, tag, sa + j * child.size, da + j * child.size, child, false)?;
+                    copy_element(doc, tag, sa + j * child.size, da + j * child.size, child, true)?;
                 }
             }
             Kind::Data => {

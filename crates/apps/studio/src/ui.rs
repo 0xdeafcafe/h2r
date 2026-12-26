@@ -598,6 +598,7 @@ impl Studio {
         app.poll_voice_batch();
         app.poll_new_lines();
         app.poll_bot_nav();
+        app.poll_light_probe();
         app.poll_ground();
         app.poll_disc_values();
         app.poll_workspace();
@@ -647,6 +648,7 @@ impl Studio {
         app.poll_voice_batch();
         app.poll_new_lines();
         app.poll_bot_nav();
+        app.poll_light_probe();
         app.poll_ground();
         app.poll_disc_values();
         // The workspace's background extraction, before the status bar

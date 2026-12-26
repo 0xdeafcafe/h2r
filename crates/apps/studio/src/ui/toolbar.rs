@@ -1020,6 +1020,7 @@ pub(super) fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
         Scenery => "Rocks, trees and props that stay put",
         Machines => "Doors, lifts and other moving devices",
         Crates => "Props that can be knocked around",
+        Creatures => "Animals and other living things no squad leads",
         _ => "An entry of this block",
     }
 }

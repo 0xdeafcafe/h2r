@@ -4,7 +4,7 @@
 
 use rules::fake::FakeGame;
 use rules::ty::fixed;
-use rules::vm::{ErrorKind, GATE_DROP, Gate, Input, MAX_GATES, MAX_MOVERS, Mover, RulesExt};
+use rules::vm::{ErrorKind, GATE_DROP, Gate, Input, MAX_GATES, MAX_MOVERS, Mover, RulesExt, Travel};
 use rules::{Severity, Vm, compile, diagnose};
 
 const PLATFORM: u32 = 0x4001_0000;
@@ -625,6 +625,71 @@ fn the_rounds_end_closes_every_open_barrier() {
     assert!(vm.gates().is_empty());
     assert_eq!(g.object_positions[&PLATFORM], at(0, 5, 2), "back where it closed");
     assert_eq!(g.object_positions[&(PLATFORM + 1)], at(1, 5, 2));
+}
+
+/// A machine of the map is worked and never moved: it is no barrier the VM
+/// holds. A locked one takes nothing until it is let go, and the round's end
+/// leaves it to the game.
+#[test]
+fn a_door_of_the_map_is_worked_by_its_own_machine() {
+    let src = "rules \"Doors\" 1
+type slayer
+requires objects.move
+label door: object
+label lift: object
+label crate: object
+global var step: int = 0
+on tick {
+    step = step + 1
+    if step == 1 { set_open(door, true); set_open(crate, true); set_locked(crate, true) }
+    if step == 2 { set_locked(door, true); set_open(door, false); set_position(door, 0.5) }
+    if step == 3 { set_locked(door, false); set_open(door, false); set_position(lift, 0.25) }
+    if step == 4 { set_position(lift, 7.0); set_position(crate, 0.5) }
+}
+";
+    let (door, lift, barrier) = (PLATFORM, PLATFORM + 1, PLATFORM + 2);
+    let mut g = FakeGame::with_players(1);
+    for (i, (label, object)) in [("door", door), ("lift", lift), ("crate", barrier)].into_iter().enumerate() {
+        g.label(label, object, 0, i as u32 + 1);
+        g.object_positions.insert(object, at(1, 2, 3));
+    }
+    g.machines.insert(door, Travel::default());
+    g.machines.insert(lift, Travel::default());
+    let mut vm = Vm::new(compile(src).unwrap(), 0, 0).unwrap();
+    run_to(&mut vm, &mut g, 0, 0);
+    assert_eq!(g.machines[&door], Travel { to: fixed::ONE, stays: true, locked: false });
+    assert_eq!(vm.gates().iter().map(|g| g.object).collect::<Vec<_>>(), [barrier], "only the crate is a barrier");
+    assert_eq!(g.steps.len(), 1, "the door was not moved");
+    run_to(&mut vm, &mut g, 1, 1);
+    assert_eq!(g.machines[&door], Travel { to: fixed::ONE, stays: true, locked: true });
+    run_to(&mut vm, &mut g, 2, 2);
+    assert_eq!(g.machines[&door], Travel::default());
+    assert_eq!(g.machines[&lift], Travel { to: fixed::ONE / 4, stays: true, locked: false });
+    assert!(g.refused.is_empty());
+    run_to(&mut vm, &mut g, 3, 3);
+    assert_eq!(g.machines[&lift].to, fixed::ONE, "no further than its end");
+    assert_eq!(g.refused.len(), 1, "{:?}", g.refused);
+    assert_eq!((g.steps.len(), g.script_error), (1, None));
+}
+
+/// Asking a door for what it is already, every tick, is no write.
+#[test]
+fn a_door_asked_again_and_again_is_worked_once() {
+    let src = "rules \"Doors\" 1
+type slayer
+requires objects.move
+label door: objects
+on tick { for each door d { set_open(d, true) } }
+";
+    let mut g = FakeGame::with_players(1);
+    for i in 0..20 {
+        g.label("door", PLATFORM + i, 0, 1 + i);
+        g.machines.insert(PLATFORM + i, Travel::default());
+    }
+    let mut vm = Vm::new(compile(src).unwrap(), 0, 0).unwrap();
+    run_to(&mut vm, &mut g, 0, 60);
+    assert_eq!(g.script_error, None, "more than the barriers a script holds, and no more than a second's changes");
+    assert!(g.machines.values().all(|m| m.to == fixed::ONE));
 }
 
 /// The put that opens a barrier is refused by the world (a place outside

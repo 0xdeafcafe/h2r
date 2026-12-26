@@ -112,7 +112,7 @@ on it:
 | R8 | The kit's stage 2 transplant of a drop ship and its tag headroom on each map | W8 |
 | R9 | How a client's own predicted biped takes a host-set position or velocity | W3, W4 |
 | R10 | A datagram of ours between System Link peers through the HLE's sockets | W11 |
-| R11 | `objects_attach` (its address, its arguments and whether a client is told of the parent), the device setters and an order's follow target | `attach`, devices and `follow`, which no slice above needs |
+| R11 | `objects_attach` (its address, its arguments and whether a client is told of the parent) and an order's follow target | `attach` and `follow`, which no slice above needs |
 
 ## Not verified
 

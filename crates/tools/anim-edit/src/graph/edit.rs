@@ -849,12 +849,6 @@ fn copy_set<H: Host + ?Sized>(
         host.set(&format!("{}[{i}].name", at.list), Value::Name(&to.kind))?;
         return Ok(words);
     }
-    if !kind.damage.is_empty() {
-        return Err(format!(
-            "{set} holds damage clips, which are copied within {}:{} alone",
-            set.mode, set.class
-        ));
-    }
     let path = ensure_set(host, to)?;
     for overlay in [false, true] {
         for p in kind.plays(overlay) {
@@ -873,6 +867,19 @@ fn copy_set<H: Host + ?Sized>(
                 clip: d.clip,
             };
             add_way(host, &row, &way)?;
+        }
+    }
+    let list = format!("{path}.death_and_damage");
+    for d in &kind.damage {
+        let at = format!("{list}[{}]", host.add(&list)?);
+        host.set(&format!("{at}.label"), Value::Name(&d.name))?;
+        for parts in &d.hits {
+            let sides = format!("{at}.directions");
+            let regions = format!("{sides}[{}].regions", host.add(&sides)?);
+            for &clip in parts {
+                let i = host.add(&regions)?;
+                set_clip(host, &format!("{regions}[{i}]"), clip)?;
+            }
         }
     }
     Ok(words)

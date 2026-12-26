@@ -6,6 +6,9 @@
 //!  programs still compiling ────────┼─> someone reads? ─> draw ─> publish
 //!  the settle time after a change ──┘        no: sleep
 //! ```
+//!
+//! A sketch is drawn as soon as it is read; the whole level is drawn out of
+//! sight first ([`Level::warm`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -81,11 +84,12 @@ fn sooner(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
 
 /// Draws until [`Shared::end`].
 pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
+    background::raise_current();
     let mut level = Level::new(ctx.clone(), Arc::clone(shared));
     let mut settling = Settling::default();
     let mut frame: Option<Frame> = None;
     let mut captures: Vec<(Capture, Instant)> = Vec::new();
-    let (mut rev, mut serial, mut drawn) = (0, 0, 0);
+    let (mut rev, mut base, mut drawn) = (0, 0, 0);
     let mut said: Option<String> = None;
     let mut until: Option<Instant> = None;
     loop {
@@ -99,10 +103,11 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             rev = wanted.rev;
             settling.change(now);
         }
-        if wanted.serial != serial {
+        if wanted.base != base {
             // The last level's picture is not the new one's.
-            serial = wanted.serial;
+            base = wanted.base;
             (frame, drawn) = (None, 0);
+            pictures.wait_for(base);
             answer(&mut captures, || {
                 Err(RpcError::new(
                     code::UNAVAILABLE,
@@ -114,21 +119,34 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         if level.follow(&wanted) {
             settling.change(now);
         }
+        level.paint(&wanted);
 
         let readers = pictures.readers(now);
-        if level.is_ready()
-            && settling.due(now)
-            && (readers == Readers::Awake || !captures.is_empty())
-        {
-            if let Some(new) = level.draw(&wanted) {
-                settling.drew(Instant::now(), gfx::compile::Compiler::global().queued());
-                frame = Some(new);
-                drawn += 1;
-            }
+        let seen = readers == Readers::Awake || !captures.is_empty();
+        if seen && level.warm(&wanted) {
+            settling.change(now);
         }
-        let settled = level.is_ready() && settling.is_settled();
-        shared.say(serial, |s| {
+        if seen
+            && settling.due(now)
+            && let Some(new) = level.draw(&wanted)
+        {
+            // A sketch does not change with the programs the level out of
+            // sight waits for.
+            let queued = if level.is_warming() {
+                0
+            } else {
+                gfx::compile::Compiler::global().queued()
+            };
+            settling.drew(Instant::now(), queued);
+            frame = Some(new);
+            drawn += 1;
+        }
+        // A level being read is about to change its picture.
+        let ready = level.is_ready(&wanted);
+        let settled = ready && !level.is_reading() && settling.is_settled();
+        shared.say(wanted.serial, |s| {
             s.settled = settled;
+            s.shown = level.shown();
             s.size = [wanted.size.0, wanted.size.1];
             s.frames = drawn;
         });
@@ -136,7 +154,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         // A capture is of the settled picture, or of what there is once its
         // wait is over.
         let mut again = None;
-        if !level.is_ready() && !level.is_reading() {
+        if !ready && !level.is_reading() {
             let why = shared
                 .status()
                 .why
@@ -170,8 +188,11 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             }
         }
         until = sooner(again, captures.iter().map(|(_, t)| *t).min());
-        if level.is_ready() && (readers == Readers::Awake || !captures.is_empty()) {
+        if seen && ready {
             until = sooner(until, settling.wake());
+        }
+        if seen && level.is_warming() {
+            until = sooner(until, Some(now + SETTLE_FRAME));
         }
         if readers == Readers::Asleep {
             until = sooner(until, Some(now + ASLEEP));

@@ -9,6 +9,7 @@ use cine_edit::timeline::{
 use map::build::{Block, FixupKind, TagPayload, TagSet};
 use map::{CacheType, Map, TagId};
 use sound_edit::{Project, Wave};
+use tags::localization::{Language, Localization, StringId};
 
 use super::*;
 use crate::build::Report;
@@ -19,6 +20,7 @@ const HERO: &str = "invented\\hero\\hero";
 const LINE: &str = "invented\\snd\\line";
 const SPARK: &str = "invented\\fx\\spark";
 const GRAPH: &str = "invented\\hero\\moves";
+const GUN: &str = "invented\\gun\\gun";
 
 fn add(set: &mut TagSet, group: &[u8; 4], name: &str, block: Block) -> TagId {
     set.add_group(cc(group), None, None);
@@ -37,8 +39,15 @@ fn empty_map() -> TagSet {
     add(&mut set, b"effe", SPARK, Block::zeroed(0x40));
     let mut animation = Block::zeroed(0x6c);
     animation.string_id(0, "walk");
+    let mut nodes = Block::zeroed(0x40);
+    nodes.string_id(0, "hips").string_id(0x20, "leg");
+    // Parents: none, and the first.
+    nodes.put_u16(8, u16::MAX).put_u16(0x28, 0);
     let mut graph = Block::zeroed(0xbc);
-    graph.block(0x2c, 1, animation);
+    graph
+        .tag_ref(0, TagId::NULL)
+        .block(0x0c, 2, nodes)
+        .block(0x2c, 1, animation);
     add(&mut set, b"jmad", GRAPH, graph);
     set
 }
@@ -81,7 +90,10 @@ fn put(doc: &mut Cinematic, at: u32, len: u32, what: What) {
     let line = doc.timeline.as_mut().unwrap();
     let kind = what.kind();
     let mut track = Track::new(line.new_id(), kind.name(), kind);
-    if matches!(kind, Kind::Body | Kind::Dialogue) {
+    if matches!(
+        kind,
+        Kind::Body | Kind::Dialogue | Kind::Move | Kind::Weapon
+    ) {
         track.actor = Some("hero".into());
     }
     let clip = Clip::new(line.new_id(), kind.name(), at, len, what);
@@ -363,7 +375,7 @@ fn what_is_not_played_is_said() {
     put(&mut doc, 0, 40, walk("run"));
     let title = cine_edit::timeline::TitleCard {
         title: "chapter".into(),
-        text: "One".into(),
+        text: String::new(),
     };
     put(&mut doc, 30, 40, What::Title(title));
     let report = put_in(&mut set, &[&doc]).unwrap();
@@ -544,4 +556,283 @@ fn a_mix_without_its_files_says_which() {
         assert_eq!(*block(&set, set.scenario), before);
         assert!(set.find(cc(b"snd!"), r"cinematics\scene\score").is_none());
     }
+}
+
+/// A scene with a title and a line, each with its own words.
+fn worded(script: &str) -> Cinematic {
+    let mut doc = scene(script);
+    let title = cine_edit::timeline::TitleCard {
+        title: "chapter".into(),
+        text: format!("{script}, a chapter"),
+    };
+    put(&mut doc, 30, 90, What::Title(title));
+    let line = doc.timeline.as_mut().unwrap();
+    let clip = &mut line.main.tracks.last_mut().unwrap().clips[0];
+    clip.fade_in.ticks = 15;
+    clip.fade_out.ticks = 30;
+    let line = Line {
+        sound: LINE.into(),
+        speaker: None,
+        subtitle: format!("{script} says so."),
+    };
+    put(&mut doc, 10, 45, What::Dialogue(line));
+    doc
+}
+
+#[test]
+fn titles_and_subtitles_are_words_of_the_map() {
+    let mut set = empty_map();
+    let report = put_in(&mut set, &[&worded("one"), &worded("two")]).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+    let (count, titles) = rows(&set, 0x1f0);
+    assert_eq!(count, 2);
+    for row in titles.bytes.chunks_exact(0x24) {
+        // Fades in over half a second, starts to go at two, for one more.
+        assert_eq!(floats::<3>(row, 0x18), [0.5f32, 2.0, 1.0]);
+        assert_eq!(row[4..12], [0; 8], "the game's own place");
+        assert_eq!((row[0xc], row[0xe]), (1, 9));
+    }
+    let list = |at: u32| {
+        let root = block(&set, set.scenario);
+        let found = root.fixups.iter().find(|f| f.offset == at).unwrap();
+        match found.kind {
+            FixupKind::TagRef(id) => id,
+            _ => panic!("no list at {at:#x}"),
+        }
+    };
+    let lists = [list(0x200), list(0x358)];
+    let found = scripts(&set);
+    let literals = |t: u16| -> Vec<u32> {
+        let nodes = found.nodes().iter();
+        nodes
+            .filter(|n| n.live() && n.atom() && !n.global() && n.opcode() == t)
+            .map(|n| n.data())
+            .collect()
+    };
+    assert_eq!(literals(16), [0, 1], "each its own title");
+
+    let bytes = set.build().unwrap().0;
+    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let locales = Localization::read(&mut map).unwrap();
+    let [titles, subtitles] = lists.map(|id| locales.unic(&mut map, id).unwrap());
+    for script in ["one", "two"] {
+        let mut text = |list, name: String| {
+            let id = StringId(set.intern(&name).unwrap());
+            (id, locales.text_in(list, id, Language::English).unwrap())
+        };
+        let (_, title) = text(&titles, format!("{script}_chapter"));
+        assert_eq!(title, Some(format!("{script}, a chapter")));
+        let (id, said) = text(&subtitles, format!("{script}_line_1"));
+        assert_eq!(said, Some(format!("{script} says so.")));
+        assert!(literals(11).contains(&id.0), "the script names it");
+    }
+}
+
+/// Goes four along y from tick 0 to 20.
+fn go() -> What {
+    let text = r#"{"travel": {
+        "path": [
+            {"position": [2.0, 1.0, 0.0], "handle_out": [0.0, 1.3333333, 0.0]},
+            {"position": [2.0, 5.0, 0.0], "handle_in": [0.0, -1.3333333, 0.0]}
+        ],
+        "along": {"keys": [{"at": 0, "value": 0}, {"at": 20, "value": 1}]}
+    }}"#;
+    What::Move(serde_json::from_str(text).unwrap())
+}
+
+/// The animation "stride" for the hero's graph: 11 frames in place, hips
+/// half up, and a leg that swings a tenth a frame.
+fn stride() -> (String, Vec<u8>) {
+    use anim_edit::{AnimDoc, ClipKind, Node, Operation, Source};
+    use tags::anim_keys::Kind;
+    let node = |name: &str, parent| Node {
+        name: Some(name.into()),
+        parent,
+    };
+    let nodes = vec![node("hips", -1), node("leg", 0)];
+    let mut doc = AnimDoc::new("stride".into(), 11, nodes).unwrap();
+    for (node, kind, frame, value) in [
+        (0, Kind::Rotation, 0, [0.0, 0.0, 0.0, 1.0]),
+        (0, Kind::Translation, 0, [0.0, 0.0, 0.5, 0.0]),
+        (1, Kind::Translation, 0, [0.0; 4]),
+        (1, Kind::Translation, 10, [1.0, 0.0, 0.0, 0.0]),
+    ] {
+        doc.set_key(node, kind, frame, value, None).unwrap();
+    }
+    let operation = Operation::Add {
+        mode: "combat".into(),
+        class: "any".into(),
+        weapon_type: "any".into(),
+        action: "stride".into(),
+        kind: ClipKind::Base,
+    };
+    let source = Source::from_doc(GRAPH.to_owned(), operation, &doc);
+    let yaml = source.to_yaml().unwrap();
+    ("stride.anim.yaml".to_owned(), yaml.into_bytes())
+}
+
+/// A package that brings "stride", and then a scene.
+fn striding(doc: &Cinematic) -> Loaded {
+    let (path, stride) = stride();
+    let (source, text) = (doc.source_path(), doc.to_yaml());
+    pkg(
+        "scenes",
+        &[],
+        &[
+            ("animation", &path, Some(GRAPH), "all"),
+            ("cinematic", &source, None, "all"),
+        ],
+        &[(&path, &stride), (&source, text.as_bytes())],
+    )
+}
+
+#[test]
+fn an_actor_goes_its_way_in_an_animation_of_the_map() {
+    use tags::anim::AnimationGraph;
+
+    let mut doc = scene("scene");
+    let stride = What::Body(Body::Animation {
+        graph: GRAPH.into(),
+        animation: "stride".into(),
+        looped: true,
+    });
+    put(&mut doc, 0, 60, stride);
+    put(&mut doc, 10, 20, go());
+    let mut set = empty_map();
+    let report = build(&mut set, &[striding(&doc)], &target(), None).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+    let id = set
+        .find(cc(b"jmad"), r"cinematics\scene\hero_walk")
+        .expect("the walk's own graph");
+    let named = scripts(&set)
+        .nodes()
+        .iter()
+        .any(|n| n.live() && n.opcode() == hs::type_names::ANIMATION_GRAPH && n.data() == id.0);
+    assert!(named, "the script plays it");
+
+    let mut map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
+    let graph = AnimationGraph::read(&mut map, id).unwrap();
+    assert_eq!((graph.nodes.len(), graph.animations.len()), (2, 1));
+    assert!(graph.modes.is_empty() && graph.inheritance.is_empty());
+    let resource = &graph.resources[0];
+    let offset = resource.pointer.unwrap().offset;
+    let data = map
+        .read_file_range(offset.into(), resource.size.into())
+        .unwrap();
+    assert_eq!(graph.engine_problems(0, &data), Vec::<String>::new());
+    let clip = graph.clip_from_resource(0, &data).unwrap();
+    // The way's 21 places, and two more so that the script ends it.
+    assert_eq!(clip.frame_count(), 23);
+    // It starts at the scene's tick 10, so the leg is ten frames in, and
+    // starts over a frame later. It faces y, the way it goes.
+    for (frame, along, leg) in [
+        (0, 0.0, 1.0),
+        (1, 0.2, 0.0),
+        (5, 1.0, 0.4),
+        (20, 4.0, 0.8),
+        (22, 4.0, 0.8),
+    ] {
+        let pose = clip.sample_frame(frame).unwrap();
+        for (node, want) in [[along, 0.0, 0.5], [leg, 0.0, 0.0]].iter().enumerate() {
+            let made = pose.nodes[node].translation;
+            let off = made
+                .iter()
+                .zip(want)
+                .map(|(a, b): (&f32, &f32)| (a - b).abs());
+            let off = off.fold(0.0, f32::max);
+            assert!(
+                off <= 0.003,
+                "frame {frame} node {node}: {made:?}, want {want:?} within 0.003"
+            );
+        }
+        let turn = pose.nodes[0].rotation[3].abs();
+        assert!(turn > 0.999, "frame {frame}: turned, w {turn}");
+    }
+}
+
+#[test]
+fn a_way_needs_its_animations() {
+    let mut doc = scene("scene");
+    put(&mut doc, 0, 15, walk("nope"));
+    let lost = What::Body(Body::Animation {
+        graph: r"invented\none".into(),
+        animation: "walk".into(),
+        looped: false,
+    });
+    put(&mut doc, 15, 15, lost);
+    put(&mut doc, 0, 20, go());
+    let mut set = empty_map();
+    let before = block(&set, set.scenario).clone();
+    let why = put_in(&mut set, &[&doc]).unwrap_err();
+    for says in [
+        format!("no animation \"nope\" in {GRAPH}"),
+        format!("no animation graph {:?}", r"invented\none"),
+    ] {
+        assert_eq!(why.matches(&says).count(), 1, "{says}, once, in {why}");
+    }
+    assert_eq!(*block(&set, set.scenario), before);
+    assert!(
+        set.find(cc(b"jmad"), r"cinematics\scene\hero_walk")
+            .is_none()
+    );
+}
+
+fn hold(weapon: &str) -> What {
+    What::Weapon(cine_edit::timeline::Weapon {
+        weapon: Some(weapon.into()),
+    })
+}
+
+#[test]
+fn a_weapon_is_placed_and_goes_in_the_hand_its_holder_has() {
+    for (named_hand, want) in [
+        (None, "right_hand"),
+        (Some("right_hand_elite"), "right_hand_elite"),
+    ] {
+        let mut set = empty_map();
+        let gun = add(&mut set, b"weap", GUN, Block::zeroed(0x31c));
+        if let Some(name) = named_hand {
+            let hero = set.find(cc(b"bipd"), HERO).unwrap();
+            let TagPayload::Built(hero) = &mut set.tag_mut(hero).unwrap().payload else {
+                panic!("not built");
+            };
+            hero.string_id(0x158, name);
+        }
+        let mut doc = scene("scene");
+        put(&mut doc, 10, 20, hold(GUN));
+        let report = put_in(&mut set, &[&doc]).unwrap();
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+        let (count, palette) = rows(&set, 0x98);
+        assert_eq!(count, 1);
+        assert_eq!(palette.fixups[0].kind, FixupKind::TagRef(gun));
+        let (count, placed) = rows(&set, 0x90);
+        assert_eq!(count, 1);
+        let u32_at = tags::bytes::u32_at;
+        assert_eq!(u32_at(&placed.bytes, 4), 1, "not there by itself");
+        assert_eq!(placed.bytes[0x2e], 2, "a weapon");
+        let (count, objects) = rows(&set, 0x48);
+        assert_eq!(count, 2);
+        assert!(named(&objects.bytes[0x24..], 0, "scene_held"));
+
+        let found = scripts(&set);
+        let hands = found
+            .nodes()
+            .iter()
+            .filter(|n| n.live() && n.atom() && n.opcode() == hs::type_names::STRING_ID)
+            .map(|n| found.string(n.string_offset()).unwrap())
+            .filter(|s| !s.is_empty());
+        assert_eq!(hands.collect::<Vec<_>>(), [want]);
+    }
+}
+
+#[test]
+fn a_weapon_the_map_has_not_got_is_named() {
+    let mut set = empty_map();
+    let mut doc = scene("scene");
+    put(&mut doc, 10, 20, hold(GUN));
+    let why = put_in(&mut set, &[&doc]).unwrap_err();
+    assert!(why.contains(&format!("no tag {GUN}.weap")), "{why}");
 }
