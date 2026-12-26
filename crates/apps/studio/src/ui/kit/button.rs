@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, label, line, text, tight, touch};
+use super::touch::{Touch, end_at, fill, finish, label, line, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// What a [`Button`] is for.
@@ -382,21 +382,39 @@ thread_local! {
     static UNNAMED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
+/// How many flags a line of a list `width` wide holds: two when the longest
+/// name of `list` fits half of it.
+pub(crate) fn flags_across(ui: &Ui, list: &[Flag<'_>], width: f32) -> usize {
+    let widest = list.iter().map(|f| ui.calc_text_size(f.name)[0]).fold(0.0, f32::max);
+    1 + usize::from(widest + 6.0 + size::CHECK + 2.0 * space::TAB <= (width - 2.0) * 0.5)
+}
+
+/// Whether the bits with no name show in the list `id`, and open them.
+pub(crate) fn unnamed_open(id: &str) -> bool {
+    UNNAMED.with(|u| u.borrow().iter().any(|l| l == id))
+}
+
+pub(crate) fn open_unnamed(id: &str) {
+    if !unnamed_open(id) {
+        UNNAMED.with(|u| u.borrow_mut().push(id.to_owned()));
+    }
+}
+
 /// Flags as a bordered list `width` wide, two to a line when their names
 /// fit. The whole row takes
 /// the press, and a press dragged down the list sets each row it passes to
 /// the same. Bits with no name stay folded at its end. Whether `value`
-/// changed; `was` is what the game shipped.
-pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: &[Flag<'_>], width: f32, off: Option<&str>) -> bool {
+/// changed; `was` is what the game shipped. `here` is the bit a page's own
+/// row cursor is on.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: &[Flag<'_>], width: f32, here: Option<u32>, off: Option<&str>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let open = UNNAMED.with(|u| u.borrow().iter().any(|l| l == id));
+    let open = unnamed_open(id);
     let named = list.iter().filter(|f| !f.name.is_empty());
     let unnamed: Vec<&Flag<'_>> = list.iter().filter(|f| f.name.is_empty()).collect();
     let fold = usize::from(!unnamed.is_empty());
     let shown: Vec<&Flag<'_>> = named.chain(unnamed.iter().copied().filter(|_| open)).collect();
-    // Two to a line when the longest name fits half the list.
-    let widest = shown.iter().map(|f| ui.calc_text_size(f.name)[0]).fold(0.0, f32::max);
-    let across = if widest + 6.0 + size::CHECK + 2.0 * space::TAB <= (width - 2.0) * 0.5 { 2 } else { 1 };
+    let across = flags_across(ui, list, width);
     let cell = ((width - 2.0) / across as f32).floor();
     let height = (shown.len().div_ceil(across) + fold) as f32 * size::FLAG + 2.0;
     let b = [x + width, y + height];
@@ -419,7 +437,7 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         let changed = was.is_some_and(|w| (w ^ *value) & mask != 0);
         box_face(&dl, [left + 5.0, top + 2.0], Mark::Tick, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
         text(ui, &dl, left + 5.0 + size::CHECK + space::TAB, top, size::FLAG, cell - 30.0, t::TEXT, name);
-        at.ring(ui, &dl, false);
+        finish(ui, &dl, at.min, at.max, at.focused || here == Some(flag.bit), false);
         if painted(ui, id, &at, on, off.is_some()) {
             *value ^= mask;
         }
@@ -437,10 +455,11 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         text(ui, &dl, x + 6.0 + size::CHECK + space::TAB, top, size::FLAG, width - 32.0, t::DIM, &words);
         at.ring(ui, &dl, false);
         if at.clicked {
-            UNNAMED.with(|u| {
-                let mut u = u.borrow_mut();
-                if open { u.retain(|l| l != id) } else { u.push(id.to_owned()) }
-            });
+            if open {
+                UNNAMED.with(|u| u.borrow_mut().retain(|l| l != id));
+            } else {
+                open_unnamed(id);
+            }
         }
     }
     end_at(ui, [x, b[1]]);

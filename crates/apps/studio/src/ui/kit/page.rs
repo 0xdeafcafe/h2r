@@ -11,7 +11,7 @@ use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
 use super::card::Card;
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
-use super::field::{self, Change, Combo, Known, Number, Slider, TagField, TextField, Vector};
+use super::field::{self, Change, Combo, Known, Number, Shown, Slider, TagField, TextField, Vector};
 use super::find::{self, CommandPane, Found, Kind};
 use super::form::{self, Property};
 use super::icon::{self, Icon};
@@ -379,6 +379,10 @@ fn fields(ui: &Ui, s: &mut Sample) {
                 s.string = new;
             }
         });
+        row("Shown value", &mut |state| {
+            let tip = Tip::new("Function", "A value that opens what holds it");
+            Shown { change: state.change(), off: state.off(), ..Shown::new("shown", tip, "20 bytes", W) }.show(ui);
+        });
         row("Tag reference", &mut |state| {
             TagField {
                 id: "tag",
@@ -473,7 +477,7 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
     ];
     let tip = Tip::new("Flags", "What the vehicle does of its own accord");
     Property { id: "flags", tip, ..Property::default() }.form(ui, |w, _| {
-        button::flags(ui, "kit-flags", &mut s.flags, Some(0b10_0101), &flags, w, None);
+        button::flags(ui, "kit-flags", &mut s.flags, Some(0b10_0101), &flags, w, None, None);
     });
     let tip = Tip::new("Maximum forward speed", "How fast it goes");
     Property { id: "speed", tip, change: Change::Level, was: "7.0", value: "7.5", ..Property::default() }.form(ui, |w, _| {

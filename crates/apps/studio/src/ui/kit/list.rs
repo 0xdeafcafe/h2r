@@ -178,8 +178,10 @@ pub(crate) struct BlockList<'a> {
     pub entry: &'a dyn Fn(usize) -> Entry,
     /// Goes up when an entry's name or facts may have changed.
     pub rev: u64,
-    /// Why nothing can be pasted, and why nothing can be changed.
+    /// Why nothing can be pasted, why it can take no more, and why nothing
+    /// can be changed.
     pub paste_off: Option<&'a str>,
+    pub grow_off: Option<&'a str>,
     pub off: Option<&'a str>,
     /// Words after its name, in place of how many entries it has.
     pub note: &'a str,
@@ -195,7 +197,7 @@ pub(crate) struct BlockList<'a> {
 
 impl<'a> BlockList<'a> {
     pub(crate) fn new(id: &'a str, words: &'a str, count: usize, entry: &'a dyn Fn(usize) -> Entry) -> Self {
-        Self { id, words, count, entry, rev: 0, paste_off: None, off: None, note: "", here: [false; 2], keyed: false, head: None, menu: None }
+        Self { id, words, count, entry, rev: 0, paste_off: None, grow_off: None, off: None, note: "", here: [false; 2], keyed: false, head: None, menu: None }
     }
 
     /// Draw the block as a section of the form: its header with the tools,
@@ -239,8 +241,9 @@ impl<'a> BlockList<'a> {
         let empty = (self.count == 0).then_some("The block has no entries");
         match command {
             COPY | ALL => empty,
-            PASTE => self.off.or(self.paste_off),
-            ADD | ABOVE | BELOW => self.off,
+            PASTE => self.off.or(self.grow_off).or(self.paste_off),
+            ADD | ABOVE | BELOW => self.off.or(self.grow_off),
+            DUPLICATE => self.off.or(empty).or(self.grow_off),
             _ => self.off.or(empty),
         }
     }

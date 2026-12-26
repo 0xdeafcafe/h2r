@@ -850,6 +850,40 @@ pub(crate) fn string_id(
     hit
 }
 
+/// A value that is only shown, or that opens what holds it: raw bytes, a
+/// curve, a block of data. It has a field's face and is pressed whole.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shown<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub words: &'a str,
+    pub width: f32,
+    pub change: Change,
+    pub ink: [f32; 4],
+    /// Room kept clear at its left for a picture the page draws.
+    pub lead: f32,
+    pub off: Option<&'a str>,
+}
+
+impl<'a> Shown<'a> {
+    pub(crate) fn new(id: &'a str, tip: Tip<'a>, words: &'a str, width: f32) -> Self {
+        Self { id, tip, words, width, change: Change::None, ink: t::TEXT, lead: 0.0, off: None }
+    }
+
+    pub(crate) fn show(&self, ui: &Ui) -> Touch {
+        let _off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.words, self.id), [self.width, size::FIELD], &self.tip);
+        let dl = theme::paint();
+        let (face, edge) = well(&on, self.change);
+        fill(&dl, on.min, on.max, face);
+        line(&dl, on.min, on.max, edge);
+        let x = on.min[0] + self.lead + space::FIELD;
+        text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - space::FIELD - x, self.ink, self.words);
+        on.ring(ui, &dl, false);
+        on
+    }
+}
+
 /// Words after a field, dim: a note, what it was.
 pub(crate) fn note(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();

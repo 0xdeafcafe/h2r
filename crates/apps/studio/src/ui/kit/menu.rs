@@ -46,7 +46,7 @@ thread_local! {
 
 /// Open the list `id` under the last item; `held` when the press that
 /// opened it is still down.
-pub(super) fn open_below(ui: &Ui, id: &str, held: bool) {
+pub(crate) fn open_below(ui: &Ui, id: &str, held: bool) {
     controls::open_popup_below(ui, id);
     if held {
         PRESS.set(Some((ui.time(), ui.io().mouse_pos())));
@@ -68,7 +68,7 @@ fn let_go(ui: &Ui) -> bool {
 }
 
 /// The list `id`, while it is open, under the part that opened it.
-pub(super) fn popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+pub(crate) fn popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     let style = theme::popup_style(ui);
     let open = controls::begin_popup_below(ui, id);
     drop(style);
