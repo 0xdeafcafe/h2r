@@ -429,7 +429,7 @@ The native form of the web admin's playlist builder (docs/live/live-server/admin
 server's copy. Playlists are a Live admin's tool: the page opens from the bar's
 **Live** menu, whose **Playlists...** row only a signed-in Live admin sees
 (`LiveAccount::is_admin`, `ui/bar.rs`), or by its key
-(`shell.open {page: "playlists"}`). For anyone else the command bar hides
+(`shell.open {page: "playlists"}`). For anyone else the command pane hides
 `Open editor: Playlists` and its panels, and every way in refuses with
 `why: not_admin` (`App::playlists_refusal`): every `playlist.*` call,
 `shell.open`, `doc.open` and `shell.panel`, and `--hopper` at launch
@@ -451,7 +451,7 @@ menu row opens it.
   the file it was opened from, the pane says which (`Save: <file> in
   <package>`, or `Save copy to:` for a file read from elsewhere), from the
   same reading the save makes (`App::playlist_save_place`,
-  `package_doc::document_place`). The command bar's **Export playlist file...**
+  `package_doc::document_place`). The command pane's **Export playlist file...**
   writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
   keep its built-in playlists). With no file open the entries pane asks

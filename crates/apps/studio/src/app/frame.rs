@@ -789,7 +789,7 @@ pub struct Frame {
     pub aside_folded: bool,
     /// How the Tag Explorer arranges and narrows its tags (`ui/library.rs`).
     pub tags_home: TagsHome,
-    /// The command bar's Clear tag filters asked the Tags home to show
+    /// The command pane's Clear tag filters asked the Tags home to show
     /// everything: its next draw clears the search, type, origin and map
     /// filters (and the Art bible mode) once.
     pub tags_show_all: bool,

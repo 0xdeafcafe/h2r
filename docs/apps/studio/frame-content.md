@@ -404,45 +404,45 @@ the full chain.
 | Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move. On Tag data an outlined row takes Space first ([Keys](tag-editing.md#keys)); with no row outlined Space peeks |
 | Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
 
-## Command bar
+## Command pane
 
-Cmd/Ctrl+K opens Go to anything (`ui::palette`; its rows come from
-`command.list`, see [studio-redesign.md](studio-redesign.md)): a
-modal panel centred a little above the middle of the window, no title bar,
-at most 980 by 540 points. The search field and close button share a row.
-Commands with arguments open a shorter form when the fields fit. **Run**
-submits the command. **Back** returns to the same query and selection.
-It is also Studio's one place to type to the agent: what it does not run
-goes to the Agent panel's conversation
+Cmd/Ctrl+K, Cmd/Ctrl+P and the title's find box open one search over
+everything (`ui/palette.rs`, the kit's
+[command pane](component-kit.md#command-pane) on the rows of
+`command.list`). It is also Studio's one place to type to the agent: what
+it does not run goes to the Agent panel's conversation
 ([studio-chat.md](studio-chat.md#one-bar)).
 
 ```
-+----------------------------------------------------------+
-| (search) big field                                    [x]|
-| All  > Commands  # Tags  @ Objects ...      map › tab    |
-+------------------------------+---------------------------+
-| TAGS                      3  | [Open] [New tab] [Reveal] |
-| [g] name  …\folder  [Shader] | [glyph] name              |
-| COMMANDS                  2  | Shader · shad             |
-| [g] name  detail      [Cmd+S]| full\path\of\the\tag      |
-|                              | Map, Size, Used by        |
-|                              | [ picture / waveform ]    |
-+------------------------------+---------------------------+
-| Enter open  Cmd+Enter new tab  ...  Tab section  Esc     |
-+----------------------------------------------------------+
++---------------------------------------------------------------+
+| (search) warthog                                   34 matches |
+| Everything  Tags #  In this level @  Fields :  Commands >  .. |
++---------------------------------------+-----------------------+
+| Tags                               12 |                       |
+| [i] warthog.vehicle   objects\..   ⏎  |       picture         |
+| [i] warthog.model     objects\..      |                       |
+|     9 more                            | warthog.vehicle       |
+| In this level                       2 | objects\vehicles\..   |
+| [i] Warthog, Blue base   (1, 2, 3)    | Vehicle · vehi · 4 KB |
+| Commands                            1 | Used by 14 tags       |
+| [i] Drive the Warthog           ⌘D    | ⏎   Open              |
+|                                       | ⌘⏎  Open beside       |
+|                                       | ⇥   Search inside it  |
++---------------------------------------+-----------------------+
+| ↑↓ move   ⇥ go inside   esc closes      ⌘K or ⌘P from anywhere |
++---------------------------------------------------------------+
 ```
 
 | Part | Is |
 |---|---|
-| Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab, with the caret at the end so typing adds to the query (`keys::CaretEnd`). Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. For a tag, Cmd/Ctrl+Enter opens it in a new tab, Cmd/Ctrl+Shift+E reveals it in Tags, Cmd/Ctrl+Shift+C copies its path and, for a sound, Cmd/Ctrl+Y plays or stops it (`keys::shortcut`). `verdict` and `Focus` hold the rules |
-| Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`; `palette::row_glyph`, the same in the preview and on the document's tab, a Recent row's its document's), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name from `kinds::group_label`, keeping the table's initialisms such as **AI dialogue globals** and **Structure BSP**, else the lower-case code; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
-| Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). Chips wrap as needed. Spare space on the right shows the open map and front tab |
-| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row, the rest of that count. With more than one word, a row other than a field or a tag lists only when each word starts a word of its label, detail or shortcut (`app::commands::bar::starts_words`). When `command.list` stops at its limit, one line under the list says so (`palette::cut_note`), unless the Ask row is there; no section count claims more than it lists |
-| Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
-| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with `Open the tag to preview it` (opening it shows one of its maps) |
-| Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
-| Ask row | **Ask the agent** with the query dim after it and an `Agent` chip (`Needs you`, off, while the agent waits on a question in Rush view), under its own **Agent** header, in All mode with a query (Go to has none). It comes first, so Enter sends, when the first row does not name the query or the bar was opened from the Agent panel; else it follows the results (`palette::ask_at` over `api::command::route`, [studio-chat.md](studio-chat.md#one-bar)). Its preview says where the text goes (the session's short id, or a new session) and what stands in the way (no sign-in, no Rush, the Agent panel's failure); its one action, **Send to agent** (`palette-ask`), sits at the preview's foot, under the heading and the text. With the Ask row first, the API's methods wait behind one **Show N API methods** row |
-| Sending | After the Ask row sends (`App::send_to_agent`), the bar, sized to fit (`palette::sending_height`), shows the message (the first 280 bytes), how its send stands (`palette::send_line`: starting the session, sending, waiting for a sign-in, or not sent with Rush's words) and that the reply opens in the Agent panel, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |
+| Rows | `palette/rows.rs` turns each row of `command.list` into the kit's result: a tag by its file name (`battle_rifle.weapon`), its folder after it, with its level first when that is not the one shown; a field by its lists and its label, its value after it; a command with its place and its keys. One that is off says where it is and why |
+| Keys | Return opens or runs. A tag also takes ⌘Return (beside the front one, `Action::OpenTagBeside`), ⌥Return (shown in the Library, `take_reveal`), Tab (its fields alone, `command.list`'s `in`), ⇧⌘C (its path) and, for a sound, ⌘Y. One of another level opens, but not beside, and cannot be searched inside |
+| Out | Escape goes back from a form, then from inside a tag, then closes; Backspace with nothing typed also leaves a tag, and what was typed before is put back; ⌘K or ⌘P again, or a click outside, closes (`palette::verdict`) |
+| Cut | `command.list` is asked for 200 rows a time. When it stops there the count says **The best 200** |
+| Side | The picked result's picture and facts (`palette/wells.rs`), read once it has held 0.15 s so typing and arrowing never wait on one. A tag: its type and size, the levels it is in, how many tags use it (`Index::reach`, `Index::users`) and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture, an effect's birth or the sound's waveform. A voice: its state, what is left to set up, and a few lines of its dataset. A package's picture item: the picture. A level: its card's picture and description |
+| Form | A method with arguments opens a page with a field for each (`palette/form.rs`): Return runs it, **Back** or Escape returns to the same words and pick |
+| Agent | **Ask the agent**, with what is typed. It comes first, so Return sends, when the first row does not name the text or the pane was opened from the Agent panel; else last (`palette/ask.rs` `place` over `api::command::route`). Its side says where the text goes and what stands in the way. Off while the agent waits on a question in Rush view |
+| Sending | After it sends (`App::send_to_agent`) the pane shows the message (its first 280 bytes) and how the send stands, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |
 
 ## The test, read-only
 

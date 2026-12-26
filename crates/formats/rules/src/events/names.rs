@@ -15,7 +15,10 @@ pub(super) const UP: &str = "_up";
 pub(super) const CLOCK: &str = "_clock";
 pub(super) const SET: &str = "_set";
 pub(super) const LOCKED: &str = "_locked";
-const SUFFIXES: [&str; 7] = [DONE, WAIT, WHO, UP, CLOCK, SET, LOCKED];
+pub(super) const START: &str = "_start";
+/// The timer of an event's first [`super::Action::Wait`] is `_then1`.
+pub(super) const THEN: &str = "_then";
+const SUFFIXES: [&str; 8] = [DONE, WAIT, WHO, UP, CLOCK, SET, LOCKED, START];
 
 /// Words the language reads by their place, its built-in functions and the
 /// names the block's own handlers use.
@@ -47,6 +50,9 @@ pub(super) struct Names {
     pub events: Vec<(String, String)>,
     /// The words of the doors some event locks.
     pub locked: BTreeSet<String>,
+    /// The timers of the events another one starts, as the block declares
+    /// them.
+    pub started: BTreeSet<String>,
     /// The events some condition asks about, by name.
     pub asked: BTreeSet<String>,
 }
@@ -143,7 +149,10 @@ impl Words {
     }
 
     fn free(&self, word: &str) -> bool {
+        let then = |w: &str| w.trim_end_matches(|c: char| c.is_ascii_digit()).ends_with(THEN);
         !self.taken.contains(word)
+            && !then(word)
+            && !self.taken.iter().any(|t| then(t) && t.starts_with(&format!("{word}{THEN}")))
             && !SUFFIXES.iter().any(|s| word.ends_with(s) || self.taken.contains(&format!("{word}{s}")))
     }
 }

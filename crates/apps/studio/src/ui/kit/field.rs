@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{Key, MouseCursor, StyleColor, Ui};
+use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, MouseCursor, StyleColor, TextCallbackData, Ui};
 
 use super::button::{Button, Tool};
 use super::drag::{self, Cargo, Carried};
@@ -365,14 +365,33 @@ fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
     typed
 }
 
+/// Puts the caret at the end, unselected, the first frame a field is typed
+/// in after the keyboard was sent to it: that selects all, so the next
+/// letter would replace what is there.
+pub(crate) struct CaretEnd<'a>(pub &'a mut bool);
+
+impl InputTextCallbackHandler for CaretEnd<'_> {
+    fn on_always(&mut self, mut data: TextCallbackData<'_>) {
+        if std::mem::take(self.0) {
+            let end = data.str().len();
+            data.set_cursor_pos(end);
+            data.set_selection_start(end);
+            data.set_selection_end(end);
+        }
+    }
+}
+
 /// Text typed straight onto a bar, with no box of its own: the command
-/// pane's search. Whether it changed, and whether it is typed in.
-pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, [w, h]: [f32; 2]) -> (bool, bool) {
+/// pane's search. `caret` puts the caret at the end, once, when it is next
+/// typed in. Whether it changed, and whether it is typed in.
+pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, caret: &mut bool, [w, h]: [f32; 2]) -> (bool, bool) {
     let [x, y] = ui.cursor_screen_pos();
     theme::push_colour(StyleColor::TextDisabled, t::DIM);
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [0.0, ((h - theme::FONT_SIZE) * 0.5).max(0.0)]);
     ui.set_next_item_width(w.max(1.0));
-    let typed = bare(|| ui.input_text(format!("##{id}"), value).hint(hint).build());
+    let typed = bare(|| {
+        ui.input_text(format!("##{id}"), value).hint(hint).callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build()
+    });
     theme::pop_vars(1);
     theme::pop_colours(1);
     let typing = ui.is_item_active();

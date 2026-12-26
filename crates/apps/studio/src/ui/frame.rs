@@ -946,7 +946,7 @@ impl Studio {
                 match pressed {
                     Some(EmptyBench::OpenScenario) => {
                         use crate::app::commands::menu_bar::WindowItem;
-                        self.run_window_item(WindowItem::QuickOpen, app, actions);
+                        self.run_window_item(WindowItem::CommandBar, app, actions);
                     }
                     Some(EmptyBench::SetUpTags) => {
                         self.workspace.set_up_tags();

@@ -19,7 +19,8 @@ use map::TagId;
 use structure_pack::pieces::{loose, pieces};
 use structure_pack::recipe::{FORMAT, LevelRow};
 use structure_pack::{
-    Found, Level, Proposal, Recipes, Settings, Taken, choose, find, number, stand_alone, take,
+    Found, Level, Proposal, Recipe, Recipes, Settings, Taken, choose, find, number, stand_alone,
+    take,
 };
 
 use super::structures_look::Looks;
@@ -36,7 +37,7 @@ pub(crate) static HELP: Help = Help {
     name: "h2 structures",
     usage: &[
         "h2 structures find [LEVEL...] --out <DIR> [--most <N>] [--no-pictures] [--recipes <FILE>] [--disc <ISO>]",
-        "h2 structures show [LEVEL...] --out <DIR> [--no-pictures] [--recipes <FILE>] [--disc <ISO>]",
+        "h2 structures show [LEVEL...] --out <DIR> [--move] [--no-pictures] [--recipes <FILE>] [--disc <ISO>]",
         "h2 structures pack [LEVEL...] [--only <KEY>] [--recipes <FILE>] [--data <DIR>] [--disc <ISO>]",
     ],
     summary: "Cut whole structures from your disc's levels: propose them, draw them, and build your pack.",
@@ -72,6 +73,10 @@ pub(crate) static HELP: Help = Help {
             "find: proposals a level, and parts of each, the largest first (default 24)",
         ),
         (
+            "--move",
+            "show: move each cut to the level's own edges first, and write the rows to moved.toml",
+        ),
+        (
             "--no-pictures",
             "find, show: write the lists only, which is much quicker",
         ),
@@ -100,6 +105,8 @@ struct Opts {
     out: PathBuf,
     most: usize,
     pictures: bool,
+    /// The recipe file's cuts are moved as a proposal's are.
+    moved: bool,
     recipes: Option<PathBuf>,
     disc: Option<PathBuf>,
 }
@@ -113,7 +120,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         Some(other) => return Err(HELP.error(format!("no command `{other}`"))),
         None => return Err(HELP.error("say what to do: find, show or pack")),
     };
-    let mut pictures = true;
+    let (mut pictures, mut moved) = (true, false);
     let (mut levels, mut out, mut most, mut recipes, mut disc) =
         (Vec::new(), None, MOST, None, None);
     while let Some(a) = args.next() {
@@ -121,6 +128,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
             "-h" | "--help" => HELP.exit(),
             "--out" => out = Some(PathBuf::from(args.next().context("--out needs DIR")?)),
             "--no-pictures" => pictures = false,
+            "--move" => moved = true,
             "--recipes" => {
                 recipes = Some(PathBuf::from(args.next().context("--recipes needs FILE")?))
             }
@@ -137,12 +145,16 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         }
     }
     let out = out.ok_or_else(|| HELP.error("it needs --out DIR"))?;
+    if find && moved {
+        return Err(HELP.error("--move is for show: find moves its cuts already"));
+    }
     Ok(Opts {
         find,
         levels,
         out,
         most,
         pictures,
+        moved,
         recipes,
         disc,
     })
@@ -176,12 +188,13 @@ pub(super) fn run(mut args: Vec<String>) -> Result<()> {
 
     let start = Instant::now();
     let done = side_by_side(rows.len(), |i| one(&source, rows[i], &recipes, &o));
-    let (mut structures, mut failed) = (Vec::new(), Vec::new());
+    let (mut structures, mut parts, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     let (mut report, mut holes, mut materials) = (String::new(), String::new(), String::new());
     for (row, level) in rows.iter().zip(done) {
         match level {
             Ok(level) => {
                 structures.extend(level.proposals.into_iter().map(|p| p.recipe));
+                parts.extend(level.merged);
                 report += &level.report;
                 holes += &level.holes;
                 materials += &level.materials;
@@ -197,6 +210,15 @@ pub(super) fn run(mut args: Vec<String>) -> Result<()> {
     std::fs::write(o.out.join("holes.txt"), &holes)?;
     if o.find {
         std::fs::write(o.out.join("materials.txt"), &materials)?;
+    }
+    let mut files = Vec::new();
+    if o.find {
+        files.push(("proposed.toml", "proposal", structures));
+        files.push(("parts.toml", "part", parts));
+    } else if o.moved {
+        files.push(("moved.toml", "structure", structures));
+    }
+    for (name, what, structures) in files {
         let count = structures.len();
         let levels = rows.iter().map(|r| (*r).clone()).collect();
         let file = Recipes {
@@ -204,12 +226,9 @@ pub(super) fn run(mut args: Vec<String>) -> Result<()> {
             levels,
             structures,
         };
-        std::fs::write(o.out.join("proposed.toml"), file.to_toml())?;
-        println!(
-            "{} in {}",
-            counted(count, "proposal"),
-            o.out.join("proposed.toml").display()
-        );
+        let path = o.out.join(name);
+        std::fs::write(&path, file.to_toml())?;
+        println!("{} in {}", counted(count, what), path.display());
     }
     println!("Written to {}", o.out.display());
     eprintln!("{:.1} s", start.elapsed().as_secs_f32());
@@ -257,6 +276,8 @@ pub(super) fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Syn
 /// What one level gave.
 struct Done {
     proposals: Vec<Proposal>,
+    /// The parts offered only in the whole, as rows to cut by hand from.
+    merged: Vec<Recipe>,
     report: String,
     /// Each hole left open, and why.
     holes: String,
@@ -313,7 +334,7 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
     }
 
     let found_in = start.elapsed().as_secs_f32();
-    proposals = cut(&levels, row, proposals, o.find)?;
+    proposals = cut(&levels, row, proposals, o.find || o.moved)?;
     if o.find {
         merged = stand_alone(&mut proposals);
         number(&mut proposals, row);
@@ -371,8 +392,19 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         let part = if p.of.is_some() { ", a part" } else { "" };
         let _ = writeln!(report, "  {}; left out{part}", placed(p));
     }
+    let merged = merged.iter().enumerate().map(|(i, (p, why))| {
+        let mut recipe = p.recipe.clone();
+        let n = i + 1;
+        recipe.key = format!("{}-part-{n}", row.name.replace('_', "-"));
+        recipe.name = format!("{} part {n}", row.title);
+        recipe.note = format!("Only in the whole: {why}.");
+        recipe.part_of = None;
+        recipe
+    });
+    let merged = merged.collect();
     Ok(Done {
         proposals,
+        merged,
         report,
         holes,
         materials,
@@ -384,13 +416,13 @@ fn in_bsp<'a>(levels: &'a [Level], p: &Proposal) -> Option<&'a Level> {
     levels.iter().find(|l| l.structure.bsp == p.recipe.bsp)
 }
 
-/// Each structure cut and closed: a proposal's cut is moved to the level's
-/// own edges first, a recipe's is kept as it is.
+/// Each structure cut and closed, with its cut moved to the level's own edges
+/// first if `moved`.
 fn cut(
     levels: &[Level],
     row: &LevelRow,
     proposals: Vec<Proposal>,
-    proposed: bool,
+    moved: bool,
 ) -> Result<Vec<Proposal>> {
     let words = row.words();
     let style = Style::of_level(&row.name);
@@ -409,7 +441,7 @@ fn cut(
         let mut own = levels.iter().zip(&libraries);
         let own = own.find(|(l, _)| l.structure.bsp == p.recipe.bsp);
         if let Some((level, Some(library))) = own {
-            if proposed {
+            if moved {
                 p.settle(level, &words, library);
             } else {
                 p.close(level, &words, library);
@@ -651,6 +683,14 @@ mod tests {
         assert!(parse(words(&["find", "--out", "x"])).unwrap().pictures);
         let o = parse(words(&["show", "--no-pictures", "--out", "x"])).unwrap();
         assert!(!o.pictures && !o.find);
+    }
+
+    #[test]
+    fn only_the_recipe_files_own_cuts_are_moved_on_request() {
+        let args = |what| parse(words(&[what, "--move", "--out", "x"]));
+        assert!(args("show").unwrap().moved);
+        assert!(args("find").is_err());
+        assert!(!parse(words(&["show", "--out", "x"])).unwrap().moved);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! the panes beside it ([`side`]). The switch in the bar goes to the tag's
 //! other views ([`views`]) and back.
 
-mod bar;
+pub(in crate::ui::screens) mod bar;
 pub(in crate::ui) mod changes;
 mod copy_to;
 pub(in crate::ui) mod find;

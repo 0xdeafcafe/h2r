@@ -1,5 +1,5 @@
 //! The Level pane: what the open level holds, as one tree
-//! (docs/apps/studio/design/world.md, "The Level pane"). It stands beside
+//! (docs/apps/studio/design/world.md, "Level pane"). It stands beside
 //! the World and the pages of the level's tags.
 
 use std::collections::BTreeSet;

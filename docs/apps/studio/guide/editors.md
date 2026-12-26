@@ -29,7 +29,7 @@ Keep Simulation open to retain the sample history.
    look for `c03_intro_scene_01`. Select a shot in the left outline. The
    centre stage shows the paired game and the inspector describes the selection.
 2. To inspect an example dialogue take from this map, search for
-   `c03_1030_jon` in the command bar. Open the sound and line up the waveform,
+   `c03_1030_jon` in the command pane. Open the sound and line up the waveform,
    mouth curve and keys. Only takes with mouth ticks show the actor and face.
    Choose the speaker by name or path in **Actor**. Drag to orbit, scroll
    to zoom and double-click the portrait to return to the front.

@@ -1,4 +1,4 @@
-//! Bitmap, model and sound previews shared by the tag form, the command bar
+//! Bitmap, model and sound previews shared by the tag form, the command pane
 //! and the hover card ([`Card`]) every tag list and reference row offers to
 //! (docs/apps/studio/frame.md, "Tag hover card").
 use std::cell::RefCell;
@@ -505,7 +505,7 @@ impl Sound {
         }
     }
 
-    /// The player with its waveform (the command bar's preview).
+    /// The player with its waveform (the command pane's preview).
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
         // The read runs on a worker (`App::sound_read`), shared with the
         // Wave tab: while it runs this says so rather than wait on it.

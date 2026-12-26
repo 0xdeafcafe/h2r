@@ -49,7 +49,7 @@ full resolution so their text reads. Section 13 says how they are made.
 ## Document header and links
 
 1. Double-click an asset in the **Browser**, or find it with the
-   **command bar** (Cmd/Ctrl+K). Search covers tags across the tree, package
+   **command pane** (Cmd/Ctrl+K). Search covers tags across the tree, package
    items, voices and commands. A Problems row can also take you to an
    asset or a line in a script. [Code](../../../../crates/apps/studio/src/app/commands.rs)
 2. Use Alt+Left and Alt+Right to step through document history, and
@@ -249,7 +249,7 @@ The window is made of panels that dock together:
   a tab for **Close page**, or middle-click it. World stays: **File > Close
   scenario** closes the scenario. **Documents ▾** lists
   every open document when the strip overflows. Open a document from the
-  Browser, command bar, a link or a Problems row. The **game session** menu
+  Browser, command pane, a link or a Problems row. The **game session** menu
   is at the right of the global bar.
   Play, Stop, Pause, Step, Resume and the Edit switch appear beside it
   as available.
@@ -273,7 +273,7 @@ The window is made of panels that dock together:
   names the agent API's socket, and the frame rate.
 
 The **File** menu holds **Save**, **Export map...**, open, packages and quit, and the three mesh items ([structure-import.md](../structure-import.md#in-the-window)).
-**Edit** holds **Command bar...**, **Quick open...**, **Undo**, **Redo**, **Duplicate**,
+**Edit** holds **Command pane...**, **Undo**, **Redo**, **Duplicate**,
 **Delete**, **Allow growing full blocks** and **Allow unverified geometry
 writes**. **View** holds **Frame scenario**, **Focus selection**, the gizmo mode
 and **Reset layout**. **Game** holds play, pair and game controls.
@@ -324,8 +324,7 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Cmd+O | Open a disc image or map |
 | Cmd+S | Save the front document |
 | Shift+Cmd+S | Export the open map |
-| Cmd+K | Open the command bar |
-| Cmd+P | Quick open in the command bar |
+| Cmd+K or Cmd+P | Open the command pane |
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |
 | Cmd+C, Cmd+X, Cmd+V | Copy, cut and paste: placements in a level (pasted at the cursor), a field or a list element in a field panel (Cmd-click and Shift-click rows to copy several fields, then a review before they paste), the selected tag's path in the Browser |
@@ -333,10 +332,10 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Cmd+/ | Show every shortcut |
 | Cmd+Q | Quit |
 
-Use **Edit > Command bar...** to find levels, projects, tags and objects,
-or to run a command. **Quick open...** starts with navigation results.
-Type `#` for tags, `@` for objects in the level, `:` for scopes and
-panels, or `>` for commands.
+Use **Edit > Command pane...** to find levels, projects, tags and objects,
+or to run a command. Type `#` for tags, `@` for objects in the level, `:`
+for the open tag's fields, `>` for commands, `/` for settings or `?` for
+keys. Tab on a tag searches inside it.
 
 Use Up and Down to preview a result and
 Enter to open it. Tab opens the selected command's argument form and
