@@ -4,6 +4,7 @@
 use dear_imgui_rs::Ui;
 use scenario_edit::BlockKind;
 
+use crate::app::shell::Doc;
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, tag_api};
 use crate::theme;
@@ -107,6 +108,22 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
     };
     let (name, what) = called(app, kind, index);
     Some((name, format!("{what}, {}", scenario_edit::layout::block(kind).label)))
+}
+
+/// Bring `at` to the middle of the picture, with `across` units of the level
+/// round it in sight.
+pub(super) fn go_to(app: &mut App, at: [f32; 3], across: f32) {
+    let camera = app.session.camera_mut();
+    camera.exact = None;
+    (camera.target, camera.distance) = (at, (across * 1.2).max(5.0));
+}
+
+/// Open the tag `name` of the open level in a tab, or say why not.
+pub(super) fn open_tag(cx: &mut Cx<'_, '_>, name: &str, class: Option<[u8; 4]>) {
+    match cx.app.tag_named(name, class) {
+        Some(tag) => cx.actions.push(Action::OpenDoc(Doc::Tag(tag))),
+        None => cx.app.info(format!("{name} is not a tag of this level: a shared map holds it")),
+    }
 }
 
 /// How many things are selected.

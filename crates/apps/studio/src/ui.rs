@@ -9,6 +9,8 @@ mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
 mod screens;
+#[cfg(feature = "native")]
+pub(crate) use screens::world_tools;
 // What the first screen does not use yet, the next ones do.
 #[allow(dead_code)]
 mod shell;

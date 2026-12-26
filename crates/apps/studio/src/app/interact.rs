@@ -1933,6 +1933,9 @@ impl App {
             let _ = self.blockout_set_mode(false, None);
             return;
         }
+        if std::mem::take(&mut self.world.structure) {
+            return;
+        }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);
     }

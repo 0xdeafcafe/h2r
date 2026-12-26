@@ -1,0 +1,428 @@
+//! Properties: what is selected, or the level itself while nothing is
+//! (docs/apps/studio/design/world.md, "Properties"). A piece of the level
+//! picked in the picture says what it is, what it is made of and what can
+//! be done with it. A placement and what else has an inspector of its own
+//! keep that one.
+
+use agent_proto_render::{PickKind, PickRecord, short_tag_name};
+
+use super::{land, parts};
+use crate::app::bsp_areas::{AreaAction, AreaMode};
+use crate::app::world_pick::Picked;
+use crate::app::world_tool::WorldTool;
+use crate::app::{Action, App, MapFacts, Selection};
+use crate::theme;
+use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::{Change, Combo, Shown, TagField, TagHit};
+use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{DIM, space};
+use crate::ui::kit::touch::scroll;
+use crate::ui::shell::Cx;
+use crate::ui::{inspector, interact};
+
+/// What the pane is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum About {
+    /// No level is open.
+    Nothing,
+    /// Nothing is selected: the level itself.
+    Level,
+    /// A piece of the level picked in the picture.
+    Piece,
+    /// A placement, and what else the old inspector is for.
+    Old,
+}
+
+pub(super) fn about(app: &App) -> About {
+    if !app.session.is_open() {
+        return About::Nothing;
+    }
+    // The corners and faces of a mesh are worked on from the old panel.
+    if app.areas.mode == AreaMode::Geometry || app.modeling.session.active.is_some() {
+        return About::Old;
+    }
+    let session = &app.session;
+    let own = app.pairing.environment.picked.is_some() || session.selected_volume().is_some() || session.selected_surface().is_some() || session.selected_nav().is_some();
+    if !own && app.world_picked().is_some() {
+        return About::Piece;
+    }
+    let tag = matches!(app.nav_location().selection(), Some(Selection::Tag(_)));
+    if tag || inspector::has_scene_pick(app) { About::Old } else { About::Level }
+}
+
+/// What a picked thing is, in one or two words, and what that means.
+fn kind_words(r: &PickRecord) -> (&str, &'static str) {
+    match r.pick_kind() {
+        Some(PickKind::Cluster) => ("Structure", "One stretch of the level's ground, walls and roofs. The game calls it a cluster, and draws and lights it as one"),
+        Some(PickKind::Instance) => ("Built-in piece", "A piece built into the structure, which can stand in many places. The game calls it instanced geometry"),
+        Some(PickKind::Water) => ("Water", "Water the level came with"),
+        Some(PickKind::Object) => ("Object", "A thing the game has put in the level"),
+        Some(PickKind::Light) => ("Light", "A light that is lit now"),
+        Some(PickKind::Flare) => ("Lens flare", "The glare of a light in the eye"),
+        Some(PickKind::Decal) => ("Decal", "A picture laid on a surface: a scorch, a sign or a mark"),
+        Some(PickKind::Sky) => ("Sky", "What is behind everything"),
+        None => (r.kind.as_str(), "The game names it so"),
+    }
+}
+
+fn icon_of(r: &PickRecord) -> Icon {
+    match r.pick_kind() {
+        Some(PickKind::Water) => Icon::Water,
+        Some(PickKind::Light | PickKind::Flare) => Icon::Light,
+        Some(PickKind::Sky) => Icon::Sky,
+        Some(PickKind::Decal) => Icon::Material,
+        _ => Icon::Mesh,
+    }
+}
+
+/// `Structure 14`: what it is and its number, where it has one.
+pub(super) fn piece_words(r: &PickRecord) -> String {
+    let (kind, _) = kind_words(r);
+    match r.cluster.or(r.instance) {
+        Some(n) => format!("{kind} {n}"),
+        None => match r.definition.as_deref() {
+            Some(tag) => format!("{kind}: {}", short_tag_name(tag)),
+            None => kind.to_owned(),
+        },
+    }
+}
+
+/// The tag behind a picked thing: what the row is called, what it is for,
+/// its whole name and its class.
+fn tag_of(r: &PickRecord) -> Option<(&'static str, &'static str, &str, &'static str)> {
+    let own = |name, does, class| r.definition.as_deref().map(|d| (name, does, d, class));
+    match r.pick_kind()? {
+        PickKind::Cluster | PickKind::Instance | PickKind::Water => {
+            r.shader.as_deref().map(|s| ("Material", "What the part of it that was pressed is drawn with", s, "shad"))
+        }
+        PickKind::Light => own("Light", "The light's own tag: its colour, reach and flicker", "ligh"),
+        PickKind::Flare => own("Lens flare", "What the glare looks like", "lens"),
+        PickKind::Decal => own("Picture", "What is laid on the surface", "bitm"),
+        PickKind::Object => own("Tag", "What the object is made of", ""),
+        PickKind::Sky => None,
+    }
+}
+
+/// Who lit a light, for a person.
+fn made_by(source: &str) -> &str {
+    match source {
+        "placed" => "Placed in the level",
+        "object" => "The thing it is on",
+        "effect" => "An effect",
+        other => other,
+    }
+}
+
+fn shown(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, words: &str) {
+    land::property(cx.ui, id, tip, None, |w| {
+        Shown::new(id, tip, words, w).show(cx.ui);
+    });
+}
+
+/// A value of the level that may not be read yet: it is dim, and says why.
+fn fact(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, value: Result<String, &str>) {
+    match value {
+        Ok(words) => shown(cx, id, tip, &words),
+        Err(why) => {
+            land::property(cx.ui, id, tip, None, |w| {
+                Shown { ink: DIM, ..Shown::new(id, tip.note(why), "Not read", w) }.show(cx.ui);
+            });
+        }
+    }
+}
+
+pub(super) struct Properties {
+    open: [bool; 4],
+    /// The open map's header, for the level and the revision it was read at.
+    facts: Option<(String, u64, Option<MapFacts>)>,
+}
+
+impl Default for Properties {
+    fn default() -> Self {
+        Self { open: [true, true, true, false], facts: None }
+    }
+}
+
+impl Properties {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        interact::panel(ui, interact::Panel::TagData);
+        match about(cx.app) {
+            About::Nothing => {
+                feedback::empty(ui, "properties-none", Icon::Level, "No level is open", "Open one to work on it", None, room);
+            }
+            About::Level => scroll(ui, "##world-properties-level", room, || self.level(cx)),
+            About::Piece => scroll(ui, "##world-properties-piece", room, || {
+                if let Some(picked) = cx.app.world_picked().cloned() {
+                    self.piece(cx, &picked);
+                }
+            }),
+            About::Old => parts::old(ui, "##world-properties", room, || {
+                if let Some(c) = cx.app.compare() {
+                    crate::ui::compare_banner(ui, c);
+                }
+                let studio = &mut *cx.studio;
+                inspector::draw(ui, &studio.fonts, cx.app, &mut studio.inspector);
+                crate::ui::modeling::section(ui, cx.app, &mut studio.modeling, cx.gpu, &mut studio.map_list, cx.actions);
+            }),
+        }
+    }
+
+    fn piece(&mut self, cx: &mut Cx<'_, '_>, picked: &Picked) {
+        let ui = cx.ui;
+        let r = &picked.record;
+        let groups = cx.app.bsp_groups();
+        let bsp = r.bsp.and_then(|n| groups.get(usize::from(n))).map(|g| short_tag_name(&g.name).to_owned()).unwrap_or_default();
+        form::band(ui, "piece", &piece_words(r), &bsp, &mut self.open[0]);
+        if self.open[0] {
+            self.about_piece(cx, picked);
+        }
+        if picked.under.is_empty() {
+            return;
+        }
+        form::band(ui, "piece-under", "Under the pointer too", &picked.under.len().to_string(), &mut self.open[1]);
+        if !self.open[1] {
+            return;
+        }
+        let mut chosen = None;
+        for (n, under) in picked.under.iter().enumerate() {
+            let note = under.shader.as_deref().or(under.definition.as_deref()).map(short_tag_name).unwrap_or_default();
+            let does = if under.hidden { "Behind what is seen there. Press to select it" } else { "Press to select it" };
+            let row = Row::new(&format!("piece-under-{n}"), &piece_words(under)).icon(icon_of(under)).note(note).list().dim(under.hidden).does(does);
+            if row.show(ui).clicked {
+                chosen = Some(n);
+            }
+        }
+        if let Some(n) = chosen {
+            let mut rest = picked.under.clone();
+            let record = std::mem::replace(&mut rest[n], r.clone());
+            rest.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+            cx.app.select_world_pick(record, rest);
+        }
+    }
+
+    fn about_piece(&self, cx: &mut Cx<'_, '_>, picked: &Picked) {
+        let ui = cx.ui;
+        let (r, source) = (&picked.record, &picked.source);
+        let (kind, means) = kind_words(r);
+        shown(cx, "piece-kind", Tip::new("What it is", means), kind);
+        if let Some((name, does, path, class)) = tag_of(r) {
+            let mut hit = None;
+            let tip = Tip::new(name, does).note(path);
+            let missing = source.tag.is_none();
+            let off = match missing {
+                true => "The level does not hold this tag itself: a shared map does",
+                false => "It is changed in its own tab",
+            };
+            land::property(ui, "piece-tag", tip, None, |width| {
+                let field = TagField { id: "piece-tag", tip, icon: Icon::Material, path, class, missing: false, takes: &[], width, change: Change::None, off: Some(off) };
+                hit = field.show(ui);
+            });
+            if hit == Some(TagHit::Open) {
+                let class = <[u8; 4]>::try_from(class.as_bytes()).ok();
+                parts::open_tag(cx, path, class);
+            }
+        }
+        if let Some((n, times)) = source.definition {
+            let words = if times == 1 { "Once".to_owned() } else { format!("{times} times") };
+            let note = format!("Shape {n} of this part of the level");
+            shown(
+                cx,
+                "piece-uses",
+                Tip::new("Stands", "How often this piece stands in this part of the level. A change of its shape changes them all").note(&note),
+                &words,
+            );
+        }
+        if let Some(by) = &r.source {
+            shown(cx, "piece-made-by", Tip::new("Lit by", "What the light comes from"), made_by(by));
+        }
+        if let Some(on) = &r.owner {
+            shown(cx, "piece-owner", Tip::new("On", "The object it is on, as the running game counts them"), on);
+        }
+        if r.transparent {
+            shown(cx, "piece-drawn", Tip::new("Drawn", "It is drawn after what is solid, so what is behind it shows"), "See-through");
+        }
+        let [x, y, z] = r.point;
+        shown(cx, "piece-at", Tip::new("Pressed at", "Where on it the press landed, in world units"), &format!("{x:.2}, {y:.2}, {z:.2}"));
+        self.piece_acts(cx, picked);
+    }
+
+    fn piece_acts(&self, cx: &mut Cx<'_, '_>, picked: &Picked) {
+        let ui = cx.ui;
+        let (r, area) = (&picked.record, picked.source.area);
+        let water = (r.pick_kind() == Some(PickKind::Water))
+            .then(|| cx.app.water.built_in.iter().find(|b| r.shader.as_deref() == Some(b.look.as_str())).map(|b| b.id.clone()))
+            .flatten();
+        let shared = area.is_some_and(|t| {
+            let groups = cx.app.bsp_groups();
+            groups.iter().flat_map(|g| g.clusters.iter().chain(&g.instances)).any(|row| row.target == t && !row.local)
+        });
+        let two = area.is_some() || water.is_some();
+        land::acts(ui, |w| {
+            let half = if two { ((w - space::WORD) * 0.5).floor() } else { w };
+            if Button::new("piece-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
+                match area {
+                    Some(t) => {
+                        cx.app.frame_area(t);
+                    }
+                    None => parts::go_to(cx.app, r.point, 0.0),
+                }
+            }
+            if two {
+                ui.same_line_with_spacing(0.0, space::WORD);
+            }
+            if let Some(t) = area {
+                let off = shared.then_some("A shared map holds this part of the level, so it cannot be saved here");
+                let does = "Changes its corners and faces";
+                if Button::new("piece-geometry", "Edit its shape", does).tone(Tone::Primary).width(half).off(off).show(ui) {
+                    cx.actions.push(Action::Area(AreaAction::Edit(t)));
+                }
+            } else if let Some(id) = &water
+                && Button::new("piece-water", "Style this water", "Takes the Water tool with this water picked").tone(Tone::Primary).width(half).show(ui)
+                && let Err(why) = cx.app.take_world_tool(WorldTool::Water).and_then(|()| cx.app.water_select_builtin(id))
+            {
+                cx.app.info(why);
+            }
+        });
+    }
+
+    /// The level itself.
+    fn level(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(map) = cx.app.loaded_map().map(str::to_owned) else {
+            land::say(ui, Level::Info, "This level has no map file yet");
+            return;
+        };
+        let rev = cx.app.session.world_rev();
+        if self.facts.as_ref().is_none_or(|(m, r, _)| *m != map || *r != rev) {
+            self.facts = Some((map.clone(), rev, cx.app.map_facts()));
+        }
+        let name = cx.app.level_card().map_or_else(|| land::level(cx.app), |card| card.name.clone());
+        form::band(ui, "level-itself", &name, if name == map { "" } else { &map }, &mut self.open[2]);
+        if self.open[2] {
+            self.level_facts(cx);
+        }
+        form::band(ui, "level-file", "File", "", &mut self.open[3]);
+        if self.open[3] {
+            self.file(cx);
+        }
+    }
+
+    fn level_facts(&self, cx: &mut Cx<'_, '_>) {
+        const NO_SHAPE: &str = "The level's shape has not been read yet";
+        let counts = cx.app.level_counts();
+        fact(cx, "level-size", Tip::new("Reaches", "How far it goes along X, Y and Z, in world units"), counts.size.map(|_| counts.size_words()).ok_or(NO_SHAPE));
+        fact(cx, "level-bsps", Tip::new("Parts", "The BSPs the level is cut into. The game holds one at a time"), Ok(counts.bsps.to_string()));
+        fact(cx, "level-faces", Tip::new("Faces", "The triangles of its ground, walls and built-in pieces"), Ok(theme::thousands(counts.faces)));
+        let scripts = counts.scripts.map(|_| counts.scripts_words()).ok_or("The level's scripts did not read");
+        fact(cx, "level-scripts", Tip::new("Scripts", "What the level does by itself"), scripts);
+        let scenes = counts.cinematics.map(|_| counts.cinematics_words()).ok_or("The level's cinematics did not read");
+        fact(cx, "level-cinematics", Tip::new("Cinematics", "The scenes its scripts play"), scenes);
+        let types = self.facts.as_ref().and_then(|(_, _, f)| f.as_ref()).map(|f| match f.game_types.as_slice() {
+            [] => "None".to_owned(),
+            types => types.join(", "),
+        });
+        let tip = Tip::new("Game types", "Those whose starts, flags, hills or balls are placed in it");
+        fact(cx, "level-game-types", tip, types.ok_or("The map file did not open"));
+        Self::drawn(cx);
+    }
+
+    /// Which part of a level of several the game draws.
+    fn drawn(cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let list = cx.app.scenario_bsps();
+        if list.len() < 2 {
+            return;
+        }
+        let r = &cx.app.areas.rendered;
+        let says = r.status_line();
+        let off = r.refusal().map(|why| format!("The game cannot change it: {why}"));
+        let on = r.shown().and_then(|i| list.iter().position(|b| b.index == i));
+        let words: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
+        let is = match (r.switch.is_some(), on) {
+            (true, _) => "Loading",
+            (false, Some(n)) => words[n],
+            (false, None) => "Every part",
+        };
+        let mut follow = r.follow;
+        let mut picked = None;
+        let tip = Tip::new("The game draws", "Which part of the level the running game holds and draws").note(&says);
+        land::property(ui, "level-drawn", tip, None, |w| {
+            picked = Combo::new("level-drawn", tip, is, w).off(off.as_deref()).choose(ui, &words, on.unwrap_or(usize::MAX));
+        });
+        if let Some(n) = picked {
+            cx.actions.push(Action::Area(AreaAction::Render(list[n].index)));
+        }
+        let tip = Tip::new("Follow the camera", "While the game is held, it draws the part the camera goes into");
+        land::property(ui, "level-follow", tip, None, |_| {
+            if button::toggle(ui, "level-follow", &tip, &mut follow, false, None) {
+                cx.actions.push(Action::Area(AreaAction::Follow(follow)));
+            }
+        });
+    }
+
+    fn file(&self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(facts) = self.facts.as_ref().and_then(|(_, _, f)| f.as_ref()) else {
+            land::say(ui, Level::Warning, "The map file did not open");
+            return;
+        };
+        let (size, sum, path) = (format!("{} MB", facts.megabytes()), facts.checksum_hex(), facts.scenario_path.clone());
+        shown(cx, "level-file-size", Tip::new("Size", "How big the map file says it is"), &size);
+        shown(cx, "level-file-sum", Tip::new("Checksum", "The number the map file carries to say it is whole"), &sum);
+        let tip = Tip::new("Scenario", "The tag that everything placed in the level is in").note(&path);
+        let mut open = false;
+        land::property(ui, "level-scenario", tip, None, |width| {
+            let field = TagField {
+                id: "level-scenario",
+                tip,
+                icon: Icon::Level,
+                path: &path,
+                class: "scnr",
+                missing: false,
+                takes: &[],
+                width,
+                change: Change::None,
+                off: Some("A level has one scenario, its own"),
+            };
+            open = field.show(ui) == Some(TagHit::Open);
+        });
+        if open {
+            parts::open_tag(cx, &path, Some(*b"scnr"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(kind: &str, more: serde_json::Value) -> PickRecord {
+        let mut v = serde_json::json!({
+            "id": [1, 2], "key": "1:2", "kind": kind, "label": "", "distance": 1.0, "point": [0.0, 0.0, 0.0],
+        });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn a_piece_is_called_by_what_it_is_and_its_number() {
+        let ground = record("cluster", serde_json::json!({"cluster": 14, "shader": "levels\\a\\shaders\\rock"}));
+        assert_eq!(piece_words(&ground), "Structure 14");
+        assert_eq!(tag_of(&ground).map(|(name, _, path, class)| (name, path, class)), Some(("Material", "levels\\a\\shaders\\rock", "shad")));
+        let hog = record("object", serde_json::json!({"definition": "objects\\vehicles\\warthog\\warthog"}));
+        assert_eq!(piece_words(&hog), "Object: warthog");
+        assert_eq!(tag_of(&hog).map(|t| t.0), Some("Tag"));
+        assert!(tag_of(&record("decal", serde_json::json!({}))).is_none(), "nothing stands behind it");
+        assert_eq!(made_by("effect"), "An effect");
+    }
+
+    #[test]
+    fn with_no_level_there_is_nothing_to_say() {
+        assert_eq!(about(&App::new()), About::Nothing);
+    }
+}
