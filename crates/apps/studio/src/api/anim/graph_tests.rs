@@ -234,14 +234,47 @@ fn a_state_is_added_where_there_is_room() {
     let more = json!([{"do": "add_state", "set": SET, "name": "crawl", "clip": 1}]);
     call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(more));
     assert_eq!(states(&mut api, &mut app).len(), 3);
-    // A new set needs lists in room that is itself new.
+    // A new set's lists grow inside the ones that grew for it.
     let new = json!([{"do": "add_state", "set": "sprint:any:any", "name": "idle", "clip": 0}]);
-    refused(api.call(&mut app, m::ANIM_GRAPH_EDIT, edit(new)));
-    let sets = call(&mut api, &mut app, m::ANIM_GRAPH, json!({"tag": GRAPH}))["sets"].clone();
-    assert!(
-        !sets.to_string().contains("sprint"),
-        "nothing of it is left: {sets}"
-    );
+    call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(new));
+    let sets = |api: &mut Api, app: &mut App| {
+        call(api, app, m::ANIM_GRAPH, json!({"tag": GRAPH}))["sets"].to_string()
+    };
+    assert!(sets(&mut api, &mut app).contains("sprint"));
+    assert_eq!(app.shown_tags().grown_trees().len(), 1, "saved in one piece");
+    app.dispatch(Action::Undo);
+    assert!(!sets(&mut api, &mut app).contains("sprint"));
+}
+
+/// A set with a transition, whose arrivals are a list in a list, is copied
+/// beside itself and into a mode the graph did not have. The copies are
+/// their own.
+#[test]
+fn a_set_is_copied_with_its_transitions() {
+    let t = Temp::new("graph-copy-set");
+    let (mut app, mut api) = open(&t);
+    app.dispatch(Action::SetAllowGrowth(true));
+    let steps = json!([
+        {"do": "add_transition", "set": SET, "from": "idle", "to": "combat:arm_over", "clip": ARM_OVER},
+        {"do": "copy_set", "set": SET, "to": "combat:any:br"},
+        {"do": "copy_set", "set": SET, "to": "crouch:any:br"},
+    ]);
+    call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(steps));
+    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let set = |app: &App, name: &str| {
+        let g = app.anim_graph(tag).unwrap();
+        let mut set = g.set(&name.parse().unwrap()).unwrap_or_else(|| panic!("no {name}")).1.clone();
+        set.name = String::new();
+        set
+    };
+    let source = set(&app, SET);
+    assert_eq!(source.transitions[0].to.len(), 1);
+    assert_eq!(set(&app, "combat:any:br"), source);
+    assert_eq!(set(&app, "crouch:any:br"), source);
+    let away = json!([{"do": "remove", "at": {"set": "combat:any:br", "state": "idle", "to": "combat:arm_over"}}]);
+    call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(away));
+    assert_ne!(set(&app, "combat:any:br"), source);
+    assert_eq!(set(&app, SET), source, "the set it was copied from keeps its own");
 }
 
 /// `anim.read` and the window behind it show the draft, not the map as it

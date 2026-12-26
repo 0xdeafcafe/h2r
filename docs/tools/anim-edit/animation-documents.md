@@ -99,11 +99,7 @@ undo step, all or none.
 `GraphDoc` writes in place where it can. A list that grows goes to the end
 of the tag's bytes and the old one is left, so nothing else moves.
 
-**Limits in Studio.**
-
-- A list grows only with map growth on, and a new set's own lists cannot
-  grow until the map has been saved with it. The refusal says so.
-- A copied set must hold no damage or transitions, for the same reason.
+In Studio a list grows only with map growth on. The refusal says so.
 
 `anim.list`, `anim.read`, `anim.pose`, the Animation window and the Model
 tab's player read the draft (`TagDoc::draft_space`), and read it again
