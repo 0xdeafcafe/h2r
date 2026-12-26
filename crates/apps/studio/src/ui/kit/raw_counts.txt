@@ -18,7 +18,6 @@
 18 ui/anim/edit.rs
 4 ui/anim/pose.rs
 1 ui/asset_maker.rs
-1 ui/bring.rs
 2 ui/bsp_edit.rs
 45 ui/bytes_view.rs
 22 ui/camera_track.rs
@@ -54,7 +53,6 @@
 3 ui/frame/docking.rs
 1 ui/frame/plan_lens.rs
 2 ui/frame/sidebar.rs
-1 ui/frame/tag_actions.rs
 17 ui/frame/tag_header.rs
 6 ui/frame/tag_tabs.rs
 9 ui/game_content.rs
@@ -126,7 +124,6 @@
 10 ui/tag_preview.rs
 4 ui/tags.rs
 3 ui/tags/changes.rs
-6 ui/tags/search.rs
 18 ui/text.rs
 73 ui/textures.rs
 1 ui/toolbar.rs

@@ -43,6 +43,7 @@ use native_render::load::{self, LoadedWorld};
 pub use native_render::load::{decode_first, decode_lightmap};
 pub use crate::world_read::decode_image;
 pub use native_render::world::keep_draws;
+pub(crate) use level_objects::view_token;
 // The stage decoder moved to native-render, so the editor decodes stage
 // images the same way (docs/apps/studio/editor.md).
 pub use native_render::stage_images::{StageDecoder, StageImages, StagePalettes};
@@ -1280,14 +1281,6 @@ struct WorldPass {
     /// The materials' clock the view's selection was animated at, which a
     /// mirror's selection takes too ([`WorldPass::mirror_selection`]).
     time: Option<f64>,
-}
-
-/// A game view in one frame, for the pyramid its layer 3 builds
-/// (`GpuWorld::culled_selection_draws`) and its later layers read
-/// (`GpuWorld::culled_layer_draws`): the frame's run and the guest's view
-/// index.
-pub(crate) fn view_token(run: u64, view: u32) -> u64 {
-    (run << 32) | u64::from(view)
 }
 
 /// `CULLMODE` and `FRONTFACE` as a pipeline takes them

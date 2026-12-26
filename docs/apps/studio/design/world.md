@@ -1,8 +1,8 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Water, Sky and Light are in; the panes of Water, Sky and
-Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
+Place, Path, Volume, Ground, Paint, Water, Sky and Light are in; Water has no
+pane yet, and those of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -201,7 +201,7 @@ Xbox, or the level is over it.
 |---|---|
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
-| Ground, paint | `Ground`, `Op` and `Drag` in `crates/tools/ground-edit`; `world.patch.set` for the game |
+| Ground, paint | `terrain.state`, `terrain.do`, `terrain.look`, `terrain.tool`; `palettes.list` and `place.scatter` for things |
 | Water | `water.tool`, `water.add`, `water.set`, `water.looks` |
 | Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
@@ -216,5 +216,5 @@ Xbox, or the level is over it.
 - Not built: the box drag on nothing, the pictures' ghost of a carried piece,
   Group and Mirror, a row of a group's own, One, Along a path and Scatter in
   Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
-- Ground and building have no Studio calls. The crates named above do the
+- Building has no Studio calls. The crates named above do the
   work; the app's side is to be made with the screens.

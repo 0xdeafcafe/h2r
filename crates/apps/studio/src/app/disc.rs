@@ -59,6 +59,7 @@ impl App {
             DiscAction::Values => {
                 self.disc.values = None;
                 self.disc.value_job = None;
+                self.disc.error = None;
                 self.disc.value_job = Some(disc_values::Job::start(
                     self,
                     &self.disc.query,

@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use boot::ui_kit::preview::Image;
+use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, ObjectLight};
 use hs::cinematic::Timeline;
 use hs::cinematic::level::CameraPoint;
@@ -280,7 +281,7 @@ fn load(app: &App, ctx: &gfx::GfxContext) -> Result<impl FnOnce() -> Result<Load
             .find_map(|id| map::sky::Sky::read_from_map(&mut read, id).ok())
             .and_then(|sky| scenario_edit::scene::atmosphere_of(&sky, "").sun);
         let wanted: Vec<TagId> = rows.iter().map(|o| o.definition).collect();
-        let objects = HostObjects::load(host, files, palettes, formats, &wanted, &device, &queue)?;
+        let objects = HostObjects::load(host, files, palettes, formats, &wanted, &device, &queue, SEAMS)?;
         let mut gaps = level.gaps.clone();
         gaps.extend(objects.gaps().iter().map(|g| format!("objects: {g}")));
         if let Some(sky) = &level.sky {

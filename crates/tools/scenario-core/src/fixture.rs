@@ -234,6 +234,19 @@ pub fn fixture_with_spare(class: [u8; 4]) -> Vec<u8> {
     at_end(bytes)
 }
 
+/// `bytes` with its tag index loaded right before the metadata, as the
+/// header of a retail map has it: where a reader looks for an entry table
+/// that left the index.
+pub fn index_before_metadata(mut bytes: Vec<u8>) -> Vec<u8> {
+    let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let (size, groups, total) = (word(&bytes, 0x14), word(&bytes, INDEX + 4), word(&bytes, 0x1c));
+    let table = META - size + 32;
+    put(&mut bytes, INDEX, table);
+    put(&mut bytes, INDEX + 8, table + 12 * groups);
+    put(&mut bytes, 0x1c, total + size);
+    bytes
+}
+
 /// An available character outside the encounter palette. The spare kit
 /// tag stands in for a map-local character with the same path.
 pub fn fixture_with_spare_character() -> Vec<u8> {

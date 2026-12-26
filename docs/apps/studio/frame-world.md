@@ -149,7 +149,7 @@ move it: after Stop the World is where the camera was before Play.
 | Control | Its one home |
 |---|---|
 | Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
-| Bake, Lightmaps..., Lighting (Retail, Dynamic) and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
+| Bake, Lightmaps..., Lighting (Retail, Evolve) and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
@@ -201,7 +201,7 @@ the later layers (5, 8, 20, 7, 15) in AfterLights, then the sky model, and
 the graph's sun, clouds, sky bodies, shadows and post around them.
 
 The sky model is the game's sky stage with no game
-(game-render `native_objects_glue::host::HostSky`, a
+(`level_objects::host::HostSky`, a
 `level_frame::SceneLayer`): the scenario's first sky, loaded once per map
 with the game's loader and planned by its planner, its rows made from the
 tags and the executable's constants in place of guest memory

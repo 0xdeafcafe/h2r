@@ -428,41 +428,47 @@ The popover (`Cx::math_popover`) holds a working copy of the run
 
 ## Finding a field
 
-**Find a field** stands at the right of the line over the form
-([The path bar](tag-editing.md#the-path-bar)), 180 wide or 30% of the page
-if that is less. The menu beside it says what the form shows
-(`bar::view_menu`): **Changed fields only**, **Fields with no name**,
-what each value is set beside ([Compare](#compare)), and **Open every list**
-or **Fold every list**. Its button stays lit while any of them is on.
+**Find a field** stands at the right of the tag's bar
+([The path bar](tag-editing.md#the-path-bar)). The menu beside it says what
+the search looks in and what the form shows (`bar::view_menu`): **Names and
+values**, **Values** or **References**; **Changed fields only**, **Fields
+with no name**, what each value is set beside ([Compare](#compare)), and
+**Open every list** or **Fold every list**. Its button stays lit while any of
+them is on.
 
-While it holds a query (or **Changed** is on) the results stand beside the
-form, at its left (`ui/tags/search.rs`); on a narrow page, in the form's
+While it holds words (or **Changed fields only** is on) what was found stands
+at the form's left (`ui/screens/tag/find.rs`); under 560 pt in the form's
 place. The form keeps its rows and scrolls to a hit.
 
 ```text
-RESULTS, searching                       FORM (unchanged, scrolls to the hit)
- [Names] Values  Changed  Refs
- In: Whole tag v
- FIELDS . 1
- Strip index          19,365 elements    one hit for a field 19,365
- Collision BSP > Leaves > Triangles      elements hold
- VALUES . 0
- Searched 5,000 of 19,365 . Triangles . 0 hits
- [ Continue ]  Search all
+ 9 fields with spread                 x   FORM (unchanged, scrolls to the hit)
+ Barrels
+  Error angle        2 entries            one row for a field that several
+  Damage spread      primary     0.2°     entries hold
+ 5,000 of 19,365 entries  Continue  Search all
+ Search every tag
 ```
 
 | Part | Does |
 |---|---|
-| **Names** | the schema (`fields::find::Schema`): every field of every layout once, with the lists it lives in and how many elements hold it. Complete and instant on any tag; built once per tag revision and scope. Then the values, as **Values** |
-| **Values** | the value walk (`fields::find::ValueWalk`): each element's value text (a number, a choice, the switches on, the referenced tag's name). A query starting `=` asks for values only (`=auto`, `=0.5`) |
-| **Changed** | the tag's change records (`fields::find::changed` over `App::tag_records`), not a walk: complete on a structure BSP. The form menu's **Changed fields only** is the same switch |
-| **Refs** | the values of references |
-| **In:** | **Whole tag**, or **This element**: the element the form shows, its lists included. A search begun inside a list element starts there |
-| Frontier | the walk runs 4 ms a frame, shows hits as found and prints `Searched 5,000 of 19,365 . Triangles . 0 hits`. At 5,000 list items it waits for **Continue** (5,000 more) or **Search all**; it never stops on its own short of the last element |
-| A result | two lines: the label and the value on the first, each cut to its own column with an 8 pt gutter between (`search::columns`), so a value never stands over its label; the lists or crumbs on the second, folded in the middle; the whole text on hover |
-| Picking one | a click or Enter takes the form there (a name hit to its first element) and selects it; the list stays. Up and Down step the list, Cmd+G and Shift+Cmd+G step it from anywhere on the page, Escape puts the results away with the query kept |
-| Nothing found | `No field matches "xyz" in Whole tag` with **Clear** and **Search values instead** |
-| Per tab | the query, chips, scope, results and selection are the tab's (`TagView::find`); another tab starts empty. A new keystroke, scope, chip or tag revision drops the older walk |
+| Names and values | The schema (`fields::find::Schema`): every field of every layout once, with the lists it lives in and how many entries hold it. Complete and instant on any tag; built once per tag revision and scope. Then the values, as **Values** |
+| Values | The value walk (`fields::find::ValueWalk`): each entry's value text (a number, an angle in degrees, a choice, the switches on, the referenced tag's name). Words that start with `=` ask for values only (`=auto`, `=0.5`) |
+| References | The values of references |
+| Changed | The tag's change records (`fields::find::changed` over `App::tag_records`), not a walk: complete on a structure BSP |
+| Where it looks | The whole tag, or the entry the form shows with its lists. A search begun inside an entry starts there, and **Search the whole tag** under the list leaves it |
+| How far | The values are walked 4 ms a frame and shown as found. After 5,000 entries the walk waits for **Continue** (5,000 more) or **Search all**; it never stops on its own short of the last entry |
+| A row | Under its section or its lists: the field, the entry it is in, dim, and its value at the right. The field's name is cut before the value is |
+| Picking one | A click takes the form there (a field several entries hold, to its first) and selects it; the words and the list stay. Where the list has the form's place, the form comes back in it |
+| Keys | Up and Down walk the list from the search box and the form follows; Cmd+G and Shift+Cmd+G walk it from anywhere on the page. Return goes to the form, Escape puts the list away |
+| Search every tag | The same words in the values of every tag of every level (`app::disc_values`), 200 at the most. A value that is the same in several levels is one row. `group:weap` keeps to a class, `in:lockout` to a level and `field:error_angle` to a field; a field with no words lists every tag that sets it |
+| Nothing found | "No field with that word", and **Search every tag** |
+| Per tab | The words, what the search looks in, the list and the selection are the tab's (`TagView::find`); another tab starts empty. New words or a new tag revision drop the older walk |
+
+A field's right-click menu has **Find who else sets it**: the search of every
+tag for that field, in tags of its class. **Copy to other tags** beside it
+sets the picked fields in the tags ticked in a dialog
+(`ui/screens/tag/copy_to.rs`, `ClipAction::Spread`), as one undo step; a tag
+with no such entry, or with those values, is left as it is.
 
 `tag.find` answers the same three with `mode`: `names` (`fields`, each with
 its `pattern`, first `path`, `lists` and `elements`), `values` or `refs`

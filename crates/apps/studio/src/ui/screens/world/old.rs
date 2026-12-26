@@ -15,7 +15,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::{Cx, Pane, Place};
-use crate::ui::{Studio, areas, controls, modeling, toolbar};
+use crate::ui::{Studio, areas, modeling, toolbar};
 use crate::viewport::mesh_tool::mesh_target;
 
 pub(super) const ID: &str = "tools";
@@ -67,12 +67,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
 fn picture_tools(cx: &mut Cx<'_, '_>, right: f32) {
     let ui = cx.ui;
     let studio = &mut *cx.studio;
-    {
-        let _menus = controls::Bar::begin();
-        studio.more_asked = toolbar::draw(ui, cx.app, &mut studio.viewport, cx.actions, &mut studio.hint, right, true);
-        if !cx.app.blockout.on {
-            modeling::viewport_tools(ui, cx.app, &mut studio.viewport, cx.actions);
-        }
+    studio.more_asked = toolbar::draw(ui, cx.app, &mut studio.viewport, cx.actions, &mut studio.hint, right, true);
+    if !cx.app.blockout.on {
+        modeling::viewport_tools(ui, cx.app, &mut studio.viewport, cx.actions);
     }
     let list = "##old-areas";
     let pressed = Button::new("old-areas-open", "Areas drawn", "Picks which parts of the level the picture draws").show(ui);

@@ -94,6 +94,9 @@ const fn rig(key: Lamp, fill: Lamp, rim: Lamp, ambient: ([f32; 3], [f32; 3]), st
     Rig { key, fill, rim, ambient: Ambient { sky: ambient.0, ground: ambient.1, strength }, follow_camera, exposure: 0.0 }
 }
 
+/// Ambient alone, white all round: no shading.
+const FLAT: Rig = rig(OFF, OFF, OFF, (WHITE, WHITE), 1.0, true);
+
 /// The fixed rigs, Studio first (the stage's default).
 pub const PRESETS: [Preset; 10] = [
     Preset {
@@ -154,7 +157,7 @@ pub const PRESETS: [Preset; 10] = [
         id: "flat",
         label: "Flat",
         tip: "Ambient alone: the base maps with no shading, a reference",
-        rig: rig(OFF, OFF, OFF, (WHITE, WHITE), 1.0, true),
+        rig: FLAT,
     },
 ];
 
@@ -245,6 +248,12 @@ impl Rig {
             .max_by(|a, b| luma(a.light()).total_cmp(&luma(b.light())))
             .filter(|l| luma(l.light()) > 0.0)
             .map_or([0.0, 0.0, 1.0], |l| l.toward(x, y))
+    }
+
+    /// The rig that shows base maps with no shading: the Flat preset's, and
+    /// every stage's when the 3D views are not lit (`App::stage_lit`).
+    pub fn flat() -> Self {
+        FLAT
     }
 
     /// The lighting record of the rig at `camera` (`HostPlacement::light`).

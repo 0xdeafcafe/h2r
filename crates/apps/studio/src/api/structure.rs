@@ -1,6 +1,8 @@
 //! `structure.import`, `.get` and `.export` (docs/apps/studio/structure-import.md): a
 //! mesh file read as a new map's structure, the import a package was built
-//! from, and a structure BSP of the open map written as a GLB.
+//! from, and a structure BSP of the open map written as a GLB. `.pack`,
+//! `.placed` and `.place` (docs/apps/studio/structure-pack.md, "In a level"):
+//! the player's pack of structures, and which of them stand in a map.
 //!
 //! An import is a build as `blockout.build` is one: `starter_map::build_with`
 //! over the template with the scene as the level's structure. The package
@@ -12,6 +14,7 @@ use std::path::PathBuf;
 use agent_proto::RpcError;
 use content_kit::stage::timing::{self, Timing};
 use serde_json::{Value, json};
+use starter_map::placed::Change;
 use structure_import::level::ExportOptions;
 use structure_import::{Options, Up};
 use studio_proto::{code, method as m};
@@ -23,8 +26,7 @@ use crate::app::structure::{ImportBake, StructureError, read_report};
 /// The package's record of the mesh it was built from.
 const STRUCTURE_FILE: &str = "structure.yaml";
 
-/// The `structure.*` methods that bring a mesh file in and send a structure
-/// out.
+/// The `structure.*` methods.
 pub struct Structure;
 
 impl Provider for Structure {
@@ -51,6 +53,27 @@ impl Provider for Structure {
                 r#"{"file":"string","bsp":"string (the structure's tag path)","meshes":"number","triangles":"number (drawn and collision)","drawn_triangles":"number","collision_triangles":"number","portals":"number","materials":"number","pictures":"number","bytes":"number","notes":"[string]","seconds":"number","timings":"[{stage,seconds,count}]"}"#,
                 r#"{"file":"$OUT/level.glb"}"#,
             ),
+            def(
+                m::STRUCTURE_PACK,
+                "The structures of the player's own pack, cut from the levels of their disc by `h2 structures pack`: each with its `key` (what structure.place takes), name, the level it is `from`, style and kind, `size` (width, depth and height in world units, facing +x), triangles, holes the cut left, the things that come along by kind, materials with no picture, and a picture. A `state` of proposed is one the finder found and nobody has named. Needs no disc. NO_DOCUMENT when there is no pack; FAILED when it can't be read",
+                "{}",
+                r#"{"dir":"string","structures":"[{key,name,from,part_of?,style,kind,state,size,triangles,holes_left,joints,things:[{kind,count}],missing:[string],picture}]"}"#,
+                "{}",
+            ),
+            def(
+                m::STRUCTURE_PLACED,
+                "The structures of the pack that stand in package `map` (default the open one): `id` (its number in this map, which never changes), `key`, name, `at` (world units, the middle of it at the height of the ground), `turn` (degrees from +x towards +y its front faces) and how many things it brought. `built` is what the last build said of them, with what was left out and why. The package keeps the recipe and the place in `sources/<map>/placed.toml`, never the geometry. NO_DOCUMENT when no package is open",
+                r#"{"map?":"string (a package; default the open one)"}"#,
+                r#"{"map":"string","path":"string","structures":"[{id,key,name,at,turn,things}]","built":"{structures,triangles,things,left_out}|null"}"#,
+                "{}",
+            ),
+            def(
+                m::STRUCTURE_PLACE,
+                "Changes which structures of the pack stand in package `map` (default the open one; a map made by map.new) and builds its structure again with them, all in one build: `add`, `move` and `remove` are lists, and nothing is changed when one entry is wrong. A place is in world units, the middle of the structure at the height of the ground; `turn` is in degrees from +x towards +y. The map keeps its own brushes or mesh and its scenario; a structure brings its doors, lights and the like, takes them along when it moves and away when it goes, and leaves alone what the map maker has moved. `renew` takes the pack's cut of every structure that stands there. The built map is marked as built from the player's disc, so it can't be published, exported or sent to another player; the recipe can (`structure.placed`). The level is lit flat; with `bake` (default true) the GPU bake starts as after structure.import. Waits for the build. INVALID_PARAMS for a key or a number that is not there; NO_DOCUMENT when no package is open or there is no pack; REFUSED when the open package has unsaved edits, the pack has a structure cut another way than the map, no source is open or a build is running; FAILED when the build fails",
+                r#"{"map?":"string (a package; default the open one)","add?":"[{key,at:[x,y,z],turn?}]","move?":"[{id,at?,turn?}]","remove?":"[id]","renew?":"boolean (default false)","bake?":"boolean (default true)"}"#,
+                r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"{materials,problems,...}","added":"[id]","built":"{structures,triangles,things,left_out}","bake":"{job} | {skipped: string}","seconds":"number","timings":"[{stage,seconds,count}]"}"#,
+                r#"{"add":[{"key":"example-1","at":[0,0,0],"turn":90}]}"#,
+            ),
         ]
     }
 
@@ -60,6 +83,9 @@ impl Provider for Structure {
             m::STRUCTURE_IMPORT => Some(import(app, &p)),
             m::STRUCTURE_GET => Some(get(app, &p)),
             m::STRUCTURE_EXPORT => Some(export(app, &p)),
+            m::STRUCTURE_PACK => Some(pack(app)),
+            m::STRUCTURE_PLACED => Some(placed(app, &p)),
+            m::STRUCTURE_PLACE => Some(place(app, &p)),
             _ => None,
         }
     }
@@ -237,6 +263,85 @@ fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
     p.get(k)
         .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is true or false"))))
         .transpose()
+}
+
+fn pack(app: &App) -> Reply {
+    let pack = app.structures_pack().map_err(rpc)?;
+    let rows = pack.index.structures.iter().map(|row| {
+        let (s, r) = (&row.summary, &row.summary.recipe);
+        let things: Vec<Value> = s.things.iter().map(|(kind, n)| json!({"kind": kind, "count": n})).collect();
+        json!({
+            "key": r.key,
+            "name": r.name,
+            "from": s.from,
+            "part_of": r.part_of,
+            "style": r.style,
+            "kind": r.kind,
+            "state": r.state,
+            "size": s.size,
+            "triangles": s.triangles,
+            "holes_left": s.holes_left,
+            "joints": s.joints,
+            "things": things,
+            "missing": s.missing,
+            "picture": pack.picture_at(&r.key).display().to_string(),
+        })
+    });
+    Ok(json!({
+        "dir": pack.dir().display().to_string(),
+        "structures": rows.collect::<Vec<Value>>(),
+    }))
+}
+
+fn placed(app: &App, p: &P) -> Reply {
+    let (name, dir) = package(app, p.opt_str("map")?)?;
+    let placed = app.structures_placed(&name).map_err(rpc)?;
+    let rows = placed.placed.iter().map(|s| {
+        json!({
+            "id": s.id,
+            "key": s.key,
+            "name": placed.recipes.iter().find(|r| r.key == s.key).map(|r| &r.name),
+            "at": s.at,
+            "turn": s.turn,
+            "things": s.things.len(),
+        })
+    });
+    Ok(json!({
+        "map": name,
+        "path": starter_map::placed::file_in(&dir, &name).display().to_string(),
+        "structures": rows.collect::<Vec<Value>>(),
+        "built": read_report(&dir)["placed_structures"],
+    }))
+}
+
+/// The list `k` of a call, empty when absent.
+fn list<T: serde::de::DeserializeOwned>(p: &P, k: &str) -> Result<Vec<T>, RpcError> {
+    match p.get(k) {
+        None => Ok(Vec::new()),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| invalid(format!("{k}: {e}"))),
+    }
+}
+
+fn place(app: &mut App, p: &P) -> Reply {
+    let change = Change {
+        remove: list(p, "remove")?,
+        moves: list(p, "move")?,
+        add: list(p, "add")?,
+        renew: opt_bool(p, "renew")?.unwrap_or(false),
+    };
+    if change == Change::default() {
+        return Err(invalid("give add, move, remove or renew"));
+    }
+    let bake = opt_bool(p, "bake")?.unwrap_or(true);
+    let (name, dir) = package(app, p.opt_str("map")?)?;
+    let added = app.place_structures(&name, &change).map_err(rpc)?;
+    let mut out = built(app)?;
+    out["added"] = json!(added);
+    out["built"] = read_report(&dir)["placed_structures"].clone();
+    if let Some(w) = app.new_map_written().cloned() {
+        out["bake"] = import_bake(app, &w, bake);
+    }
+    Ok(out)
 }
 
 fn export(app: &mut App, p: &P) -> Reply {

@@ -110,6 +110,7 @@ pub mod inspect;
 pub mod level_file;
 mod level_patches;
 pub mod light_inspect;
+mod lit;
 pub mod lighting;
 pub mod light_probe;
 pub mod new_light;
@@ -169,7 +170,11 @@ pub mod font_edit;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
+pub mod graph_picture;
+pub(crate) mod art_reads;
+pub mod material;
 pub mod shader_edit;
+pub(crate) mod shader_users;
 pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
@@ -232,6 +237,7 @@ pub mod sound_import;
 pub mod bitmap_import;
 pub mod tag_tree;
 pub mod tags_side;
+pub mod terrain;
 pub mod textures;
 pub mod texture_editor;
 pub mod ui_screens;
@@ -859,6 +865,8 @@ pub enum Action {
     /// A game setup edit: a skull set, a campaign, the Firefight or Siege
     /// tool (docs/apps/studio/game-setup.md).
     GameSetup(game_setup::SetupAction),
+    /// A command of the Material screen (`app::material`).
+    Material(material::MaterialAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -936,7 +944,8 @@ impl Action {
             // list (`App::doc_edits`); its text or set stays for the next open.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
-                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_),
+                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_)
+                | Doc::Material(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
@@ -1111,6 +1120,8 @@ pub struct App {
     pub(crate) palettes: palettes::Palettes,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
+    /// Ground and Paint: the level's height sheet (`app::terrain`).
+    pub terrain: terrain::TerrainTool,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
     /// The tool in hand over the level (`app::world_tool`).
@@ -1161,6 +1172,8 @@ pub struct App {
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// Pictures and models the art screens are waiting for.
+    pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1461,6 +1474,7 @@ impl App {
             place_bring: Default::default(),
             palettes: Default::default(),
             water: Default::default(),
+            terrain: Default::default(),
             path_tool: Default::default(),
             world: Default::default(),
             level_file: Default::default(),
@@ -1484,6 +1498,7 @@ impl App {
             tag_run: None,
             effect_clip: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             events: EventsTool::default(),
@@ -2417,6 +2432,7 @@ impl App {
             Action::Encounter(a) => self.run_encounter(a),
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
+            Action::Material(a) => self.run_material(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);

@@ -369,6 +369,12 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
     shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
     shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),
+    shell(key("T"), X::Scene, C::Take(T::Ground), "Ground: raise, dig, smooth and cut the land"),
+    shell(key("B"), X::Scene, C::Take(T::Paint), "Paint: rocks, plants, animals and what the ground is made of"),
+    panel(key("["), X::Scene, "A smaller brush"),
+    panel(key("]"), X::Scene, "A larger brush"),
+    panel(shift("["), X::Scene, "A weaker brush"),
+    panel(shift("]"), X::Scene, "A stronger brush"),
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
@@ -453,7 +459,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Backspace"), X::TagData, "Delete the element"),
     panel(alt("Up"), X::TagData, "Move the element up"),
     panel(alt("Down"), X::TagData, "Move the element down"),
-    panel(shift("/"), X::TagData, "Tag data shortcuts"),
+    panel(shift("/"), X::TagData, "Every key"),
     // The Browser.
     shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
     // A field being typed in (Dear ImGui's own).

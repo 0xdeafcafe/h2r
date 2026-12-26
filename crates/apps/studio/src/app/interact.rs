@@ -26,6 +26,7 @@ use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
 use super::tag_structure::{self as structure, PasteFrom};
+use super::world_tool::WorldTool;
 use super::{Action, App, ToolKind, string_ids, tag_api, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
@@ -368,6 +369,10 @@ pub enum ClipAction {
     /// Remove list elements without copying them: one, or a chunk, as one
     /// undo step. The clipboard is not changed.
     Delete(Source),
+    /// Set these fields (their names) of the element at `element` of `from`
+    /// in the same place of the tags `to`, as one undo step. The clipboard
+    /// is not changed.
+    Spread { from: TagId, element: String, names: Vec<String>, to: Vec<TagId> },
     Clear,
 }
 
@@ -1284,6 +1289,36 @@ impl App {
         ))
     }
 
+    /// [`ClipAction::Spread`]. A tag that cannot take a field keeps its
+    /// own, and what is said names how many did not.
+    fn spread_fields(&mut self, from: TagId, element: &str, names: &[String], to: &[TagId]) -> Result<String, String> {
+        self.sync_tags();
+        let doc = self.shown_tags();
+        let clip = field_clip::copy(doc, from, element, names)?;
+        let mut edits = Vec::new();
+        let (mut set, mut why_not) = (0usize, Vec::new());
+        for &tag in to {
+            let plan = field_clip::plan(doc, tag, element, &clip);
+            match plan {
+                Ok(plan) if plan.changes.is_empty() => why_not.push(plan.nothing()),
+                Ok(plan) => {
+                    set += 1;
+                    for c in &plan.changes {
+                        edits.push(tag_api::set_field(doc, tag, &c.to, &c.new)?);
+                    }
+                }
+                Err(why) => why_not.push(why),
+            }
+        }
+        if edits.is_empty() {
+            return Err(why_not.into_iter().next().unwrap_or_else(|| "Pick a tag to copy to".to_owned()));
+        }
+        let count = |n: usize| crate::app::frame::plural(n, "tag", "tags");
+        self.tag_step(format!("copy fields to {}", count(set)), |app| edits.into_iter().try_for_each(|e| app.tag_edit(e)))?;
+        let left = if why_not.is_empty() { String::new() } else { format!(", {} left as they were", count(why_not.len())) };
+        Ok(format!("Copied to {}{left}", count(set)))
+    }
+
     fn paste_value(&mut self, tag: TagId, path: &str, value: &Value) -> Result<String, String> {
         self.sync_tags();
         let set = tag_api::set_field(self.shown_tags(), tag, path, value)?;
@@ -1412,6 +1447,7 @@ impl App {
             ClipAction::Paste { to, system } => self.clip_paste(&to, system.as_deref()),
             ClipAction::Duplicate(source) => self.clip_duplicate(&source),
             ClipAction::Delete(source) => self.clip_delete(&source),
+            ClipAction::Spread { from, element, names, to } => self.spread_fields(from, &element, &names, &to),
             ClipAction::Clear => {
                 self.interact.clear();
                 Ok("cleared the clipboard".to_owned())
@@ -1870,6 +1906,22 @@ impl App {
             }
             return;
         }
+        // Ground and Paint: the stroke, then the weather that runs, then the
+        // tool.
+        if matches!(self.world_tool(), WorldTool::Ground | WorldTool::Paint) {
+            let brush = &mut self.place_tools.scatter.brush;
+            if brush.painting() {
+                return brush.put_away();
+            }
+            let ended = {
+                let mut desk = self.desk_mut();
+                desk.terrain_drop() || desk.terrain_stop()
+            };
+            if !ended {
+                let _ = self.take_world_tool(WorldTool::Select);
+            }
+            return;
+        }
         if let Some(target) = self.modeling.session.active {
             return self.run(Action::Model(super::modeling::ModelAction::Close(target)));
         }
@@ -1900,7 +1952,7 @@ impl App {
             return;
         }
         // Nothing picked and nothing open: the tool itself goes.
-        let _ = self.take_world_tool(super::world_tool::WorldTool::Select);
+        let _ = self.take_world_tool(WorldTool::Select);
     }
 
     /// The row of the Scene list `step` rows from the primary selection,

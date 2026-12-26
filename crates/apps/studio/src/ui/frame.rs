@@ -36,6 +36,7 @@ pub(crate) mod plan_lens;
 pub(crate) mod rect;
 pub(crate) mod stage_lens;
 mod tag_actions;
+pub(in crate::ui) use tag_actions::ask_export;
 mod tag_header;
 mod tag_tabs;
 pub(crate) use rect::{PANE, Rect, next, pane, pinned};

@@ -1,7 +1,7 @@
 # Bake in the background: the level's lighting kept current
 
-Status: Built. Tested with a fake bake job and a fake runner; not yet run on a real level.
-Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/app/light_bake/gate.rs` (`verdict`, `custom_manifest`, `App::light_bake_verdict`), `crates/apps/studio/src/app/light_bake.rs` (`Phases`, `LightBake::reload_refusal`), `crates/apps/studio/src/app/jobs/task.rs` (`ChildJob::started_line`), `crates/apps/studio/src/play/light_reload.rs` (`send_lighting_reload`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `app::light_bake::gate::tests`, `app::light_bake::tests` (`a_panicked_bake_keeps_start_first_panic_and_cleanup_apart`, `a_bakes_reload_only_applies_to_its_own_map`), `light_bake` bundle tests in `level_packs`.
+Status: Built. Tested with a fake bake job, a fake runner and invented pages; not yet run on a real level, so how long a light's pages take is not measured.
+Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (`Surfaces`, `LightAreas`), `crates/apps/studio/src/app/light_bake_auto/kept.rs` (`Kept`), `crates/apps/cmd-live/src/lighting/pages.rs` (`Pages`, `lit_by`), `crates/apps/studio/src/app/light_bake/gate.rs` (`verdict`, `custom_manifest`, `App::light_bake_verdict`), `crates/apps/studio/src/app/light_bake.rs` (`Phases`, `LightBake::reload_refusal`), `crates/apps/studio/src/app/jobs/task.rs` (`ChildJob::started_line`), `crates/apps/studio/src/play/light_reload.rs` (`send_lighting_reload`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`, `Bundle::refile`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `cmd_live::lighting::pages::tests`, `app::light_bake::gate::tests`, `app::light_bake::tests` (`a_panicked_bake_keeps_start_first_panic_and_cleanup_apart`, `a_bakes_reload_only_applies_to_its_own_map`), `light_bake` bundle tests in `level_packs`.
 Switch: none (`lighting.bake.auto {enabled: true}` opts in to baking by itself; off by default).
 
 Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
@@ -56,7 +56,7 @@ the World shows a "Lighting out of date · Bake ✕" chip, and nothing starts
 until **Bake** is pressed (below, "Asking, not baking"). A bundle is drawn
 where Lightmaps is Rebaked
 ([graphics-options.md](../../engine/native-render/post/graphics-options.md),
-"Lighting"): Retail keeps the map's own lighting and Dynamic binds no baked
+"Lighting"): Retail keeps the map's own lighting and Evolve binds no baked
 layer. Each piece that finishes reloads the paired game's lighting as a bake
 from the lens does. The Environment tool's foot line says where it stands, in
 the editor's words.
@@ -69,6 +69,7 @@ the editor's words.
 | `Updating lighting for 3 areas… 40%` | a piece is baking; the count is the dirty areas, a dirty whole BSP as one |
 | `Lighting out of date · updates when you save` | a level too big to chase every edit (below) |
 | `Lighting could not update: <why>` | the last bake failed; the next edit tries again |
+| `Lighting up to date where you edited · the rest is out of date` | a light's edit is baked on the pages it falls on alone (below, "The rest") |
 
 ```text
 scan (the session, the package set or the recipe changed)  ──> Inputs { recipe, structure checksums, light state, materials }
@@ -86,10 +87,18 @@ hook to forget:
 |---|---|---|
 | the recipe (sun disc, sky gain, shade density, density, texels per metre) | the map | each BSP, from its caches (no retrace) |
 | a sky and its sun | the map | each BSP, from its caches |
-| a `ligh` definition, or a light fixture placed, moved or removed | the areas it reaches, old place and new | those areas' pages when the page seam resolves them, else the BSPs |
+| a `ligh` definition, or a light fixture placed, moved or removed | the pages it falls on, old place and new | those pages; the BSPs while the pages are not read or for a light in more than one BSP |
+| the same of a light drawn live only, or one the bake does not model | nothing | none |
 | a BSP's structure | that BSP | the whole BSP and its retrace |
 | a material's look | the BSPs it appears in | the whole BSP (see below) |
 | no bundle, or one of another state at open | each such BSP | the BSP |
+
+**What an edit leaves alone.** A bundle is named by a hash of every light of
+the scenario, so any light's edit names a new file for every BSP. A BSP the
+edit does not reach keeps its bundle: Studio files it under the new name
+(`Bundle::refile`, `light_bake_auto/kept.rs`), on a thread, while no bake
+runs. One that cannot be filed is marked out of date, with the reason in
+`scan_error`.
 
 ## Asking, not baking
 
@@ -141,15 +150,34 @@ rest from the BSP's newest bundle of another state (`Bundle::carry_pages_from`),
 when that bundle has the same suns and density and the receivers' cache is
 written.
 
-What is missing for Studio to use it is a table from area (cluster) to
-lightmap pages. The bake knows a page's triangles and a cluster lookup, but
-no stage writes the pairing, so `Areas::pages_of` answers none and a local
-edit bakes its BSP (`page_seam` in `lighting.bake.status` is false). A
-moved light is also not bounded to the areas by its range yet
-(`Areas::fixture_reach`). Materials are not in the state hash, so a material
-edit does not by itself name a new bundle or retrace; the model marks the
-BSPs dirty and the baker needs the materials' look in the hash and the
-transport's key before that mends anything.
+**A light's pages.** Studio reads the triangles on each lightmap page once
+the level's first scan is in, on a thread (`light_bake_auto/reach.rs`,
+`Surfaces`), and again when a BSP's structure changes. An area is a page
+here: `cmd_live::lighting::pages::lit_by` takes the light as the bake does and
+answers the pages with a triangle its shape touches, a sphere by the
+triangle's box, a frustum by its six sides. Facing and walls are not asked,
+so the pages are never too few. An edit saved while the pages are being read
+is taken in once they are; `lighting.bake.status` says so (`page_seam`,
+`page_seam_why`).
+
+**The rest.** The pages baked hold the light's direct light and every bounce
+of the level as it is. The others are carried, so what bounces from the
+edit onto them is missing. The bundle names them (`Manifest::carried`), so
+the mark outlasts a reopen:
+
+```text
+bake --pages A ──> bundle { A: this state, the rest: carried } ──> phase "rest", rest [{bsp, pages}]
+lighting.bake.auto {ask: "bake"}, Bake lightmaps, Generate lightmaps ──> the BSP whole ──> up to date
+enabled: true, no edit for 30 s ─────────────────────────────────────> the same
+```
+
+The chip stays down for the rest. A bundle with carried pages never stands
+for a whole bake of its state (`h2 lighting lightmaps`, whatever its tier).
+
+Materials are not in the state hash, so a material edit does not by itself
+name a new bundle or retrace; the model marks the BSPs dirty and the baker
+needs the materials' look in the hash and the transport's key before that
+mends anything.
 
 ## A bake's phases
 

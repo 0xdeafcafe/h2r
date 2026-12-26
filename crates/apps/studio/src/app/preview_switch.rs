@@ -141,6 +141,7 @@ impl App {
             Doc::Forge => Err(
                 "a map variant plays in ick's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
             ),
+            Doc::Material(_) => Err("the game does not draw a material of our own yet: it shows in the Material screen's Preview".into()),
             Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Playlists => Err(
                 "a playlist file has no preview in the game: Playtests and Simulations runs it".into(),

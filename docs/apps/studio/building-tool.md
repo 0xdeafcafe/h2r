@@ -1,14 +1,14 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces, modules, fitting, the disc report, chunks and making buildings of them are built. Filling a plan's rooms is a library call no command runs, and Studio's page is not built.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/check.rs` (`check`), `crates/tools/building-kit/src/walk.rs`, `crates/tools/building-kit/src/crowd.rs`, `crates/tools/building-kit/src/open.rs` (`gaps`, `choices`), `crates/tools/building-kit/src/report.rs`, `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::check::tests`, `building_kit::walk::tests`, `building_kit::crowd::tests`, `building_kit::open::tests`, `building_kit::report::tests`, `building_chunks::grow::tests`, `building_chunks::step::tests`, and each module's own.
+Status: Partly built. Pieces, modules, fitting, the disc report, chunks and making buildings of them are built. Studio's page is not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/report.rs`, `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::report::tests`, `building_chunks::grow::tests`, `building_chunks::step::tests`, `building_chunks::wing::tests`, `building_chunks::stairs::tests`, and each module's own.
 Switch: none.
 
-There are two ways to build. Chunks start from a whole structure of the game
-and repeat, drop, mirror or swap its bays, storeys, ends and tops
-("Chunks"). Modules are single things, such as a stretch of wall with its
-trim and its back, and close what is open in a room or at a joint
-("Modules"). Four rules hold for both:
+Buildings are made of chunks: a whole structure of the game, its bays,
+storeys, wings, ends and tops repeated, left out, mirrored or swapped
+("Chunks"). A level is cut into modules as well: single things, such as a
+stretch of wall with its trim and its back ("Modules"). Four rules hold for
+both:
 
 - Only the game's own faces. No box, slab or cap is ever made up; a join
   nothing fits stays marked as a gap.
@@ -29,8 +29,6 @@ disc map ─► the caller decodes it ─► Structure: triangles, materials, ro
                                        │
    a join where it stands (Target) ─► fits ─► ranked: module, place, grade
                                           └─► refused: counts, and the nearest reason
-                                       │
-   building.yaml ─► needs (sheets of cells) ─► generate ─► Building: placed, gaps, seams
 ```
 
 ### Chunks
@@ -68,10 +66,49 @@ the ground does not count.
 | `Drop` | a bay or storey is left out |
 | `Mirror` | one end is the other's mirror image, where nearly nothing leans into the cut |
 | `Join` | an end, a wing or a top is another structure's of the style, turned by quarters or mirrored |
+| `Attach` | another structure stands against this one where both are open at a joint |
 
 A chunk keeps its thickness, trim, base and top, since the cut goes through
 all of it. A placed object under 2 units along the cut is not cut, and goes
 to the side its middle is on.
+
+#### One wing
+
+A cut can go through one wing or one tower and leave the rest alone. The
+building is seen from above in squares of 0.25 units, each with how high it
+reaches (`Plots`). What hangs together beyond a cut is one wing, so there
+are two or more wherever the outline narrows.
+
+```
+  above, cut across y            above, cut level
+  ┌──┐                           ┌──────────────┐
+  │ A│   ┌──┐                    │ ┌─┐      ┌─┐ │
+ ─┼──┼───┼──┼─ cut               │ │A│      │B│ │  A and B reach higher
+  │  └───┘ B│                    │ └─┘      └─┘ │  than the cut
+  └─────────┘                    └──────────────┘
+```
+
+A `Place` is one side of a cut: all of it, or the wing over a point. Every
+step but `Mirror` and `Attach` takes one, and only faces of that wing are
+cut. A wing reaches 1 unit out of its cut or more, with 3 units of line in
+it. A step that runs it into another wing is refused (`Error::Crowded`).
+
+#### Joints
+
+A structure cut out of something larger is open where it was parted
+([Structures](structure-pack.md), "Joints"). That counts as open until
+another structure with a joint of the same kind and size, within 0.03
+units, stands against it edge to edge. Away from the joint the two may not
+stand on the same ground.
+
+#### Stairs
+
+`stairs` finds level faces up to 1 unit deep that climb one after the other
+by 0.04 to 0.45 units, three or more. A flight is measured by its climb, by
+its least step over its greatest, and by whether something level lies at its
+foot and its head.
+
+#### What is refused
 
 `step::unmet` measures each seam on the faces themselves, whatever the
 sections said. A try is thrown away when:
@@ -80,10 +117,15 @@ sections said. A try is thrown away when:
 - some of its foot is over 0.3 units above the ground
 - more of what shows is the back of a face than on any closed structure of
   the style: a wall with no body
+- a flight of stairs climbs higher than the style's highest, or 5 units
+  where it has none; is further out of step than the style's worst; or leads
+  nowhere where no structure of the style has as many that do
 - it has over 32,767 triangles, is under 3 units wide, or is over 1.6 times
   the style's largest
 - it is within 3% in area and 0.4 units in every side of a structure the
   game has
+
+#### Numbers
 
 `judge` measures the game's structures and the made ones the same way, seen
 from eight ways round. The best are those inside the style's own range
@@ -96,6 +138,7 @@ from eight ways round. The best are those inside the style's own range
 | Ways | how many directions its outside faces |
 | Leaning | the share of its walls that lean |
 | Doors, evenly | openings at eye height on its four sides, and how evenly they are spaced |
+| Stairs | its flights, and the climb of the highest |
 | Backs | the share of what shows that is the back of a face |
 | Open, hanging | the length of its holes, and of its foot over the ground |
 
@@ -107,7 +150,7 @@ keeps 12 (`--count`).
 
 | File | Holds |
 |---|---|
-| `<style>-made.txt` | each structure with its numbers, bays and storeys; why tries came to nothing; each building under the numbers of the structure it began as |
+| `<style>-made.txt` | each structure with its numbers, bays, storeys, wings and joints; why tries came to nothing; each building under the numbers of the structure it began as |
 | `<style>-game.png` | the game's own structures on level ground |
 | `<style>-made.png` | the buildings, drawn the same way |
 | `each/<style>-<seed>.png` | one building, large |
@@ -277,8 +320,7 @@ glowing strip.
 
 ### The plan
 
-`building.yaml` is what a person draws and what the maker fills
-(`Plan::parse`, `Plan::to_yaml`):
+`building.yaml` is what a person draws (`Plan::parse`, `Plan::to_yaml`):
 
 ```yaml
 version: 1
@@ -296,7 +338,6 @@ floors:
 doorways:
   - {floor: 0, between: [Entrance, Great hall], at: [6, 2.5], width: 2, height: 2.5}
   - {floor: 0, between: [Entrance, outside], at: [3, 0], width: 2, height: 2.5}
-weathering: {weathered: 0.65, collapsed: 0.2}
 ```
 
 | Key | Means |
@@ -307,103 +348,12 @@ weathering: {weathered: 0.65, collapsed: 0.2}
 | `outside` (true) | the building is seen from outside; off for rooms cut into rock |
 | `roof` | `gap` leaves the middle 40% of the width and depth open for light |
 | `stairs` | `floor`, `from`, `to`, the middle of the foot `at`, and the way `toward` they climb |
-| `weathering` | which pieces are liked, 0 to 1: mossy and dirty ones, and ones with broken edges. Nothing is broken or dirtied |
-| `pieces` | what stands there: `module` by name, `at`, what it `closes`, `locked`, `lit` |
 
 A plan that cannot be built is refused in a sentence: "Entrance and Great
-hall overlap." A locked piece stays when the building is made again, and
-`lit` turns a piece's glowing strips back on.
-
-### Filling
-
-`generate` turns the plan into flat sheets of cells a quarter of a unit
-wide: each wall from the room it belongs to and, where no room is behind
-it, from outside; each floor; each ceiling; each top. A face closes the
-cells it covers when it looks out of the sheet from nearby, whatever it was
-put there for. So a wall's back closes the next room's wall, and a slab's
-underside the ceiling below.
-
-| Order | What | How |
-|---|---|---|
-| 1 | Locked pieces | as they stand |
-| 2 | Doorways | the doorway module nearest the size asked for, never smaller |
-| 3 | Stairs | up to 3 flights in a row that climb the storey within 0.25; no floor is needed under them, and nothing is laid within 1 unit over the treads |
-| 4 | Walls, inside before outside, largest first | the cheapest row of modules for the largest open block |
-| 5 | Floors, then ceilings | the module that closes the most of the largest open block, a corner in its corner |
-| 6 | Piers | stood over what is still open in a wall |
-
-A row goes on with the modules `fit` finds for the last one's own joins,
-or with a wall set beside it that has nothing in common with it. The second
-costs more, and is reported as a `Seam`, as is a joint that needs trim. A
-large piece costs less than two small ones, and the same piece twice running
-costs extra.
-
-No piece is stood in front of a doorway in another wall. One that runs into
-what stands out of another wall is a last choice: it costs three units, and
-a unit of wall left open costs four. A pier over an opening is not stood
-there at all.
-
-When the rooms are full each is walked, as the checks do. A piece that cuts
-one up is barred from its place, and the building is begun again without it,
-up to six times. Locked pieces and stairs are never barred.
-
-What no module closes is a `Gap`: where, how large, and why ("This is 2.0
-by 3.0, and the narrowest wall of Delta stone is 2.5."). Nothing is
-stretched, cut or made up to close it.
-
-The seed decides between modules that do about as well. The same plan, seed
-and library give the same building, and `vary` gives others, each with the
-seed that makes it.
-
-Modules are too small to give a building its architecture: walls filled this
-way are plain boxes. So no command fills a plan, and whole buildings come
-from chunks.
-
-### Open edges
-
-`gaps` gives what is open in a building as it stands, so a piece taken away
-by hand leaves one. `choices` gives the pieces for one of them: those `fits`
-finds for the joins that run along the gap, up to six, and those that only
-stand in it, at either end and in the middle. Each is held against the gap's
-cells, and one that closes less than a tenth of it, or lies more over what
-stands than in the gap, is left out.
-
-The best comes first: the share of the gap it closes, how it lies to what
-stands beside it, and whether it runs into the next wall. A piece that joins
-nothing there needs trim. The nearest piece that does not join says why
-("Its edge is 2.00 units too long.").
+hall overlap."
 
 `Plan::move_wall` moves a wall of a room with what is on the same line: the
 walls of the rooms behind it and the doorways in it.
-
-### Checks
-
-`check` judges the pieces that stand, however they came to, so a building a
-person moved a piece of is checked the same way. A `Finding` has a place, a
-kind (`Trouble`) and a sentence.
-
-| Finding | When |
-|---|---|
-| Gap | nothing closes a place of two cells or more |
-| Doorway | no piece with a way through stands there, or the way measured through everything standing within 1 unit of the wall is less than a person needs, or than the plan asks for |
-| Stairs | none start where the plan has them, they end over 0.3 from the storey or outside its room, or something is less than a person's height over a step |
-| Blocked | something stands between a way in and the most of its room, or cuts a room into parts of which none is half of it; the piece that would open it is named |
-| Crowded | what two pieces stand out of two walls of a room share more than 0.5 units both ways |
-| Unreachable | no clear doorway or stairs lead to a room from outside, or from the first room when no doorway leads out |
-| Other style | a piece is not in the style's library |
-| Faces | the building has more triangles than `Limits::faces` |
-
-`Limits` holds the sizes: a person 0.6 wide and 0.95 high, as a site's
-doors ([director.md](director.md)), who gets onto what is 0.6 high, and
-32,767 faces, the most a level's collision numbers
-(`Limits::STRUCTURE`, `crates/tools/collision-build`). A caller with a base
-map open gives the player's own size instead ([Block-out](blockout.md),
-"Gauges").
-
-A room is walked on cells an eighth of a unit wide. A cell is taken when
-anything from 0.6 up to a person's height is within half a person's width of
-its middle, and none is over a stairwell. The parts that hang together are
-the places a person gets to (`walk.rs`).
 
 ### The disc report
 
@@ -448,13 +398,10 @@ materials (`Style::of_level`).
 | `fit(target, module, style, turns, ask)` | every way that module closes it, or a `Refusal` |
 | `fits(target, library, ask)` | the library ranked, the refusals counted, the nearest reason |
 | `Plan::parse(yaml)`, `to_yaml`, `check` | the plan, its text, or what is wrong with it in a sentence |
-| `generate(plan, library)` | a `Building`: `placed`, `gaps` and `seams` |
-| `vary(plan, library, count)` | up to `count` other buildings, no two alike, each with its seed |
-| `check(plan, library, limits)` | every `Finding`, sorted by kind |
-| `gaps(plan, library)`, `choices(plan, library, gap, ask)` | what is open as the pieces stand, and what closes one of them, ranked |
-| `counts(plan, library)` | its pieces and their faces |
 | `Plan::move_wall(floor, room, wall, by)` | the plan with a wall moved, or why it cannot be |
 | `Source::new(level, proposal, words, palette)` | a structure ready to build from |
+| `Cuts::new(mass)`, `chunks(cuts)` | every cut of a building, right across and through single wings, and what lies between two that are the same |
+| `apply(mass, step, sources)` | the building after a step, with its seams measured |
 | `Styled::new(sources, materials)` | a style's structures cut and measured; `studied` takes that work done side by side |
 | `Styled::attempt(seed, wish)` | the `Made` building of a seed, or the `Miss` |
 | `Styled::best(made, count)` | the best, no two alike, spread over what they began as |
@@ -477,14 +424,7 @@ long."
 - A module stands upright. Only its turn about +z changes.
 - Whether a module runs into others already standing is not checked by a
   fit.
-- A room is walked level: what a person climbs onto to get further is not
-  followed, and what hangs over the way is seen only up to a person's height
-  from the floor.
-- A niche that reaches back into the next room is not seen as running into
-  what stands there.
-- A row is chosen from one module of each kind, the one that met the most
-  others in the level.
-- Buildings are upright: every wall is square to the floor, and rooms on one
+- A plan is upright: every wall is square to the floor, and rooms on one
   storey share one floor height.
 - A wall is not cut where that would split a triangle, so a bay whose
   faces run on into the next stays with it.
@@ -492,11 +432,15 @@ long."
   `05b_deltatowers`, the two levels built from the Delta temple's materials;
   `08a_deltacliffs` and `08b_deltacontrol` use a handful of them. Forerunner
   halls is `lockout`, `ascension` and `beavercreek`.
-- A cut goes across the whole building. A wing cannot change alone where the
-  rest differs at the same place.
-- Whether a person can walk through a made building, and climb its stairs,
-  is not checked.
+- A wing is what is apart seen from above. A bridge over a floor is not
+  apart from it.
+- Cuts are square to the axes. A wing that stands askew is not cut on its
+  own.
+- Stairs that stand askew are not seen. Whether a person can walk through a
+  made building is not checked.
 - Writing on a mirrored end reads backwards.
+- A structure keeps its own glowing strips in a made building. Only modules
+  have them built unlit.
 - T-junctions cut patches apart in `03a_oldmombasa` and
   `03b_newmombasa` only. Edges are compared at their place in the level,
   within 0.005 units, across rooms.
@@ -506,11 +450,9 @@ long."
 - The settings, the limits in `group.rs`, the roles' limits and the words
   that tell materials apart are set by reasoning. The disc report is there
   to judge them by.
-- The limits at the top of `section.rs`, `chunk.rs`, `judge.rs` and
-  `grow.rs` are set by reasoning. `<style>-made.txt` is there to judge them
+- The limits at the top of `section.rs`, `wing.rs`, `chunk.rs`,
+  `stairs.rs`, `judge.rs` and `grow.rs` are set by reasoning. `<style>-made.txt` is there to judge them
   by.
-- The costs and limits at the top of `make.rs` and `check.rs` are set by
-  reasoning too, and tested on invented meshes only.
 
 ## Related
 

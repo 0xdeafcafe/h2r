@@ -313,6 +313,19 @@ fn word_problem(word: &str) -> Option<String> {
 }
 
 impl Recipe {
+    /// Whether the two cut the same faces out of the same level. What a
+    /// person wrote about it may differ.
+    pub fn cuts_as(&self, other: &Recipe) -> bool {
+        let bare = |r: &Recipe| Recipe {
+            name: String::new(),
+            note: String::new(),
+            state: State::default(),
+            part_of: None,
+            ..r.clone()
+        };
+        bare(self) == bare(other)
+    }
+
     pub(crate) fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
         let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';

@@ -110,14 +110,6 @@ pub(super) fn narrowed(ui: &Ui, words: &str) -> bool {
     hit
 }
 
-/// A heading among the rows, as high as one.
-pub(super) fn heading(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - space::EDGE;
-    text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, room, t::DIM, words);
-    end_at(ui, [x, y + size::ROW]);
-}
-
 /// The height a list has, `foot` left under it.
 pub(super) fn list_height(ui: &Ui, foot: f32) -> f32 {
     (ui.content_region_avail()[1] - foot).floor().max(size::ROW)

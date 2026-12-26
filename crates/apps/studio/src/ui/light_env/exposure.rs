@@ -25,7 +25,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     }
     theme::group_header(ui, "Adaptive exposure");
     ui.text_wrapped(
-        "Dynamic adjusts brightness within these limits. Retail keeps the original lighting.",
+        "Evolve adjusts brightness within these limits. Retail keeps the original lighting.",
     );
     let current = app.pairing.environment.draft.exposure;
     let mut next = current;

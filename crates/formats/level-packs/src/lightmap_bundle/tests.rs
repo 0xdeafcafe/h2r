@@ -932,7 +932,31 @@ fn a_bake_of_some_pages_takes_the_rest_from_the_bundle_before() {
     assert_eq!(now.pages[0], before.pages[0], "page 0 is carried whole, shade included");
     assert_ne!(now.pages[1], before.pages[1], "page 3 is the new bake's");
     assert_eq!(now.pages.iter().map(|p| p.index).collect::<Vec<_>>(), [0, 3]);
-    now.to_bytes().expect("the carried bundle writes");
+    let back = Bundle::from_bytes(&now.to_bytes().expect("the carried bundle writes")).unwrap();
+    assert_eq!(back.manifest.carried, [0], "and says which pages are the earlier state's");
+    assert!(before.manifest.carried.is_empty(), "a whole bake carries none");
+}
+
+#[test]
+fn a_bundle_is_refiled_under_a_state_that_left_its_lighting_alone() {
+    let dir = tmp("refile");
+    let bundle = halo2_sample();
+    let (was, is) = (bundle.manifest.state_hash, Sha256::of(b"a light of another BSP moved"));
+    let [from, to] = [was, is].map(|s| path_for(&dir, "bloodgulch", 1, &s));
+    bundle.write(&from).unwrap();
+    Bundle::refile(&from, &to, &is).unwrap();
+    let back = Bundle::read(&to).unwrap();
+    assert_eq!(back.manifest.state_hash, is);
+    assert_eq!(back.pages, bundle.pages);
+    assert!(!from.exists(), "one bundle a BSP");
+    // A bake of the state that got there first is the one kept.
+    let mut baked = halo2_sample();
+    baked.manifest.tier = "final".into();
+    baked.write(&from).unwrap();
+    Bundle::refile(&to, &from, &was).unwrap();
+    assert_eq!(Bundle::read_manifest(&from).unwrap().tier, "final");
+    assert!(!to.exists());
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
