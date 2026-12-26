@@ -1,6 +1,6 @@
 # World teardown and rebuild in Rust
 
-Status: Partly built. The four lifecycle drivers walk `engine::lifecycle::TABLE`. Row 27 and row 57's new-map callback run in Rust and the other populated slots use the guest dispatcher. The pool reset, `Lifecycle`, map epoch and `drop_derived` are built (L2). `havok_teardown::Teardown` and `Rebuild` are the physics teardown's and rebuild's stage machines. The pressure loop still makes three guest calls. `sim_havok::mem` holds the memory system's init and quit (T6).
+Status: Partly built. The four lifecycle drivers walk `engine::lifecycle::TABLE`. Rows 25 and 27, the kill volume row and row 57's new-map callback run in Rust and the other populated slots use the guest dispatcher. The pool reset, `Lifecycle`, map epoch and `drop_derived` are built (L2). `havok_teardown::Teardown` and `Rebuild` are the physics teardown's and rebuild's stage machines. The pressure loop still makes three guest calls. `sim_havok::mem` holds the memory system's init and quit (T6).
 Code: `crates/engine/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/engine/engine/src/havok_teardown.rs` (`Teardown` and `Rebuild` built), `crates/engine/engine/src/lifecycle.rs` (new). Tests: `crates/engine/engine/tests/sim_havok_differential.rs`, `crates/engine/engine/tests/lifecycle_differential.rs` (new).
 Switch: none.
 
@@ -72,6 +72,12 @@ Row 57's new-map slot is also `Slot::Native`. It stores
 `[0x4e0324]`, so `0xd4e60` does not skip the next structure. The original
 at `0xd4e20` has one pointer word, `0x4415e4`; a lifted driver reaches the
 same owner through `sim-bridge/src/boundary/mixed07.rs`.
+
+Row 25's new-map slot (`0x1eb5f0`) and both kill volume slots (`0x1ec480`,
+`0x1ec4b0`) are `Slot::Native` too, over `sim_game::physics_constants` and
+`sim_game::kill_volumes`. Their pointer words are `0x441164`, `0x441218` and
+`0x44121c`; a lifted driver reaches the same owners through
+`sim-bridge/src/boundary/mixed24.rs`.
 
 The nested calls listed in
 `sim_objects::table::lifecycle::GUEST_CALLS` and the callbacks read from

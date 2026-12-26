@@ -8,7 +8,8 @@
 //! [`Slot::Guest`], a guest call the driver makes in retail's place and
 //! order; [`Slot::Native`] is a Rust body over the driver's `Cx` that stands
 //! for retail's callback at its `entry` (the objects row,
-//! [`crate::lifecycle_objects`], and the object placements' new-map slot);
+//! [`crate::lifecycle_objects`], the object placements' new-map slot, and the
+//! physics constants and kill volume slots over `sim_game`);
 //! [`Slot::None`] is a null word or the shared no-op `0x175f40`. The
 //! walk is [`Walk`], a stage machine in the shape of
 //! [`crate::havok_bracket::Bracket`]: `advance(m, eax)` does what retail does
@@ -37,6 +38,8 @@ use std::pin::Pin;
 
 use guest_layout::entry::{Cx, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_game::kill_volumes::{self, KillVolumes};
+use sim_game::physics_constants::{self, Constants};
 use sim_objects::placement_state::PlacementState;
 use sim_world::Access;
 
@@ -206,6 +209,103 @@ const fn row(name: &'static str, new_map: Slot, dispose_map: Slot, activate_bsp:
     Row { name, new_map, dispose_map, activate_bsp, deactivate_bsp }
 }
 
+/// The physics block's pointer.
+pub(crate) const PHYSICS: u32 = 0x0051_e9c4;
+/// The kill volume block's pointer.
+const KILL_VOLUMES: u32 = 0x0051_e9c8;
+/// Standard gravity and the two physics constants beside it, in the image.
+pub(crate) const GRAVITY: u32 = 0x0044_55d8;
+pub(crate) const SECOND_SCALAR: u32 = 0x0045_dbc0;
+pub(crate) const THIRD_SCALAR: u32 = 0x0044_55e0;
+/// The pointer to the default velocity frame.
+pub(crate) const VELOCITY: u32 = 0x0046_87a4;
+
+/// The physics block in guest memory.
+struct PhysicsBlock<'a> {
+    m: &'a mut dyn GuestMemory,
+    at: u32,
+    velocity: u32,
+    /// Loaded ahead of the velocity pointer, as retail does.
+    gravity: u32,
+}
+
+impl Constants for PhysicsBlock<'_> {
+    type Error = MemFault;
+
+    fn scalar_default(&mut self, index: usize) -> Result<u32, MemFault> {
+        match index {
+            0 => Ok(self.gravity),
+            _ => self.m.u32([SECOND_SCALAR, THIRD_SCALAR][index - 1]),
+        }
+    }
+
+    fn velocity_default(&mut self, axis: usize) -> Result<u32, MemFault> {
+        self.m.u32(self.velocity.wrapping_add(4 * axis as u32))
+    }
+
+    fn set(&mut self, offset: u32, bits: u32) -> Result<(), MemFault> {
+        self.m.set_u32(self.at.wrapping_add(offset), bits)
+    }
+}
+
+/// Puts the loaded physics constants back to their defaults.
+pub(crate) fn reset_physics_constants(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let at = m.u32(PHYSICS)?;
+    let gravity = m.u32(GRAVITY)?;
+    let velocity = m.u32(VELOCITY)?;
+    physics_constants::reset(&mut PhysicsBlock { m, at, velocity, gravity })
+}
+
+/// The kill volume block in guest memory.
+struct KillVolumeBlock<'a> {
+    m: &'a mut dyn GuestMemory,
+    at: u32,
+}
+
+impl KillVolumes for KillVolumeBlock<'_> {
+    type Error = MemFault;
+
+    fn set_disabled_word(&mut self, index: u32, bits: u32) -> Result<(), MemFault> {
+        self.m.set_u32(self.at.wrapping_add(4 * index), bits)
+    }
+
+    fn set_live(&mut self, live: bool) -> Result<(), MemFault> {
+        self.m.set_u8(self.at.wrapping_add(kill_volumes::LIVE), live.into())
+    }
+}
+
+fn kill_volume_block(m: &mut dyn GuestMemory) -> Result<KillVolumeBlock<'_>, MemFault> {
+    let at = m.u32(KILL_VOLUMES)?;
+    Ok(KillVolumeBlock { m, at })
+}
+
+/// The physics row's first callback, `0x1eb5f0`.
+fn new_map_physics_constants(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        if let Err(fault) = cx.write(|m| reset_physics_constants(m)) {
+            panic!("lifecycle physics constants: {fault:?}");
+        }
+    })
+}
+
+/// `0x1ec480`.
+fn new_map_kill_volumes(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        if let Err(fault) = cx.write(|m| -> Result<(), MemFault> { kill_volumes::start_map(&mut kill_volume_block(m)?) }) {
+            panic!("lifecycle kill volumes, new map: {fault:?}");
+        }
+    })
+}
+
+/// `0x1ec4b0`.
+fn dispose_map_kill_volumes(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        if let Err(fault) = cx.write(|m| -> Result<(), MemFault> { kill_volumes::end_map(&mut kill_volume_block(m)?) }) {
+            panic!("lifecycle kill volumes, dispose map: {fault:?}");
+        }
+    })
+}
+
 /// The lifecycle table, rows 0 to 67 of `0x440dd8`, every callback retail's.
 /// Names come from the globals a row's callbacks touch
 /// (docs/engine/engine/world-teardown.md, "The table"); a row with no known system
@@ -236,7 +336,7 @@ pub const TABLE: &[Row] = &[
     row("game engine", g(0x0015_74c0), g(0x0015_7bb0), N, N),
     row("simulation, network", g(0x0006_7ee0), g(0x0006_7f60), N, N),
     row("row 24", g(0x0011_be20), g(0x0011_be40), N, N),
-    row("row 25", g(0x001e_b5f0), N, N, N),
+    row("row 25", native(0x001e_b5f0, new_map_physics_constants), N, N, N),
     row("row 26", N, N, N, N),
     row(
         "objects",
@@ -247,7 +347,13 @@ pub const TABLE: &[Row] = &[
     ),
     row("object globals 0", g(0x0010_9360), g(0x0010_9380), N, N),
     row("object globals 1", g(0x0010_a9e0), g(0x0010_aab0), N, N),
-    row("kill volumes", g(0x001e_c480), g(0x001e_c4b0), N, N),
+    row(
+        "kill volumes",
+        native(0x001e_c480, new_map_kill_volumes),
+        native(0x001e_c4b0, dispose_map_kill_volumes),
+        N,
+        N,
+    ),
     row("rasteriser", g(0x0002_2590), g(0x0002_26c0), g(0x0002_26a0), g(0x0002_26b0)),
     row("object render cache", g(0x0002_b540), g(0x0002_b5a0), N, N),
     row("row 33", N, N, N, N),
@@ -581,6 +687,33 @@ mod tests {
     use guest_layout::testing::FakeGuest;
 
     const BLOCK: u32 = 0x0060_0000;
+
+    #[test]
+    fn the_physics_reset_reads_gravity_before_the_velocity_pointer() {
+        let mut g = FakeGuest::new();
+        g.put_u32(PHYSICS, BLOCK);
+        let fault = |g: &mut FakeGuest| format!("{:?}", reset_physics_constants(g).unwrap_err());
+        let at = |g: &FakeGuest, addr| format!("{:?}", g.u32(addr).unwrap_err());
+        // Neither is mapped: gravity faults first.
+        assert_eq!(fault(&mut g), at(&g, GRAVITY));
+        g.put_u32(GRAVITY, 1);
+        assert_eq!(fault(&mut g), at(&g, VELOCITY));
+    }
+
+    #[test]
+    fn the_kill_volume_slots_write_the_loaded_block() {
+        let mut g = FakeGuest::new();
+        g.put_u32(KILL_VOLUMES, BLOCK).put(BLOCK, &[0xaa; 0x24]);
+        kill_volumes::start_map(&mut kill_volume_block(&mut g).unwrap()).unwrap();
+        for i in 0..kill_volumes::DISABLED_WORDS {
+            assert_eq!(g.u32(BLOCK + 4 * i).unwrap(), 0);
+        }
+        assert_eq!(g.u32(BLOCK + kill_volumes::LIVE).unwrap(), 0xaaaa_aa01);
+        g.put_u32(BLOCK, 5);
+        kill_volumes::end_map(&mut kill_volume_block(&mut g).unwrap()).unwrap();
+        assert_eq!(g.u32(BLOCK + kill_volumes::LIVE).unwrap(), 0xaaaa_aa00);
+        assert_eq!(g.u32(BLOCK).unwrap(), 5, "the bitmap is left alone");
+    }
 
     fn guest() -> FakeGuest {
         let mut g = FakeGuest::new();

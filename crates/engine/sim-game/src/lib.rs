@@ -8,6 +8,8 @@
 //! module, in the order of its fields.
 #![deny(clippy::disallowed_methods)]
 
+pub mod physics_constants;
+pub mod kill_volumes;
 pub mod allegiance_flags;
 pub mod campaign_exit;
 pub mod campaign_preferences;

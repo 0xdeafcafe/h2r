@@ -45,13 +45,6 @@ const INPUT_FEEDBACK_SUPPRESSED: u32 = 0x004e_61ba;
 const GHOST_EFFECTS: u32 = 0x0051_07ee;
 /// Two bytes: the dynamic reflection state.
 const DYNAMIC_REFLECT: u32 = 0x004b_72b0;
-const PHYSICS: u32 = 0x0051_e9c4;
-/// Standard gravity and the two physics constants beside it, in the image.
-const GRAVITY: u32 = 0x0044_55d8;
-const ONE: u32 = 0x0045_dbc0;
-const PHYSICS_THIRD: u32 = 0x0044_55e0;
-/// The pointer to the global up vector.
-const UP: u32 = 0x0046_87a4;
 
 type Body = fn(&mut dyn GuestMemory, &[Cell]) -> Result<Cell, MemFault>;
 
@@ -528,17 +521,7 @@ fn evaluate_at_time_delta(m: &mut dyn GuestMemory, a: &[Cell]) -> Result<Cell, M
 // ---- globals ----
 
 fn physics_constants_reset(m: &mut dyn GuestMemory, _: &[Cell]) -> Result<Cell, MemFault> {
-    let physics = m.u32(PHYSICS)?;
-    let up = m.u32(UP)?;
-    for (offset, source) in [(0, GRAVITY), (4, ONE), (8, PHYSICS_THIRD)] {
-        let value = m.u32(source)?;
-        m.set_u32(physics.wrapping_add(offset), value)?;
-    }
-    m.set_u32(physics.wrapping_add(0x18), 0)?;
-    for axis in 0..3 {
-        let value = m.u32(up.wrapping_add(4 * axis))?;
-        m.set_u32(physics.wrapping_add(0xc + 4 * axis), value)?;
-    }
+    crate::lifecycle::reset_physics_constants(m)?;
     Ok(Cell::ZERO)
 }
 
@@ -785,10 +768,11 @@ mod tests {
 
     #[test]
     fn a_reset_writes_the_physics_constants() {
+        use crate::lifecycle::{GRAVITY, PHYSICS, SECOND_SCALAR, THIRD_SCALAR, VELOCITY};
         let mut m = world();
         m.set_u32(PHYSICS, BLOCK).unwrap();
-        m.set_u32(UP, VECTOR).unwrap();
-        for (i, at) in [GRAVITY, ONE, PHYSICS_THIRD, VECTOR, VECTOR + 4, VECTOR + 8]
+        m.set_u32(VELOCITY, VECTOR).unwrap();
+        for (i, at) in [GRAVITY, SECOND_SCALAR, THIRD_SCALAR, VECTOR, VECTOR + 4, VECTOR + 8]
             .into_iter()
             .enumerate()
         {
@@ -799,6 +783,16 @@ mod tests {
         let block = [0, 4, 8, 0xc, 0x10, 0x14].map(|o| float(&m, BLOCK + o).unwrap());
         assert_eq!(block, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
         assert_eq!(m.u32(BLOCK + 0x18).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_reset_reads_gravity_before_the_velocity_pointer() {
+        use crate::lifecycle::{GRAVITY, PHYSICS};
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.put_u32(PHYSICS, BLOCK);
+        // Neither gravity nor the pointer is mapped.
+        let fault = physics_constants_reset(&mut m, &[]).map(drop).unwrap_err();
+        assert_eq!(format!("{fault:?}"), format!("{:?}", m.u32(GRAVITY).unwrap_err()));
     }
 
     #[test]
