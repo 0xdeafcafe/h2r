@@ -274,7 +274,7 @@ export function applyEvent(s: LiveState, ev: WireEvent): boolean {
     case "InviteGrantSet":
     case "InviteGrantRevoked": {
       const { xuid, gamertag, open_cap } = ev.data as { xuid: Xuid; gamertag: string; open_cap?: number | null };
-      if (!ev.author.startsWith("server:") || ev.stream !== `account-${xuid}`) break;
+      if (!ev.author?.startsWith("server:") || ev.stream !== `account-${xuid}`) break;
       const a = ensureAccount(s, xuid, ev.at);
       if (a.gamertag === xuid) a.gamertag = gamertag;
       a.invite_grant = ev.type === "InviteGrantSet" ? { open_cap: open_cap ?? null } : null;
