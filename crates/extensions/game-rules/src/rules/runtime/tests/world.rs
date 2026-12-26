@@ -845,9 +845,10 @@ fn the_authority_sends_the_walls_when_they_change_and_repeats_them() {
     let repeat = ::rules::show::WALLS_REPEAT;
     assert!(!walls_due(sent(&shown, 5).as_ref(), &shown, 5 + repeat - 1));
     assert!(walls_due(sent(&shown, 5).as_ref(), &shown, 5 + repeat));
-    // An emptied list goes once, then stays quiet.
+    // An emptied list goes at once, and again for a client that missed it.
     assert!(walls_due(sent(&shown, 5).as_ref(), &none, 6));
-    assert!(!walls_due(sent(&none, 6).as_ref(), &none, 6 + repeat * 3));
+    assert!(!walls_due(sent(&none, 6).as_ref(), &none, 6 + repeat - 1));
+    assert!(walls_due(sent(&none, 6).as_ref(), &none, 6 + repeat));
 }
 
 const DAMAGE: &str = r#"

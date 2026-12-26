@@ -820,8 +820,8 @@ pub struct Runtime {
     objective_on: bool,
     /// The walls cue last sent on the actor channel, and the tick it was
     /// sent: the list is sent when it changes and again every
-    /// `::rules::show::WALLS_REPEAT` ticks while it is not empty, so a
-    /// machine that joins late has it (`super::world::show::walls`).
+    /// `::rules::show::WALLS_REPEAT` ticks, so a machine that joins late or
+    /// misses one has it (`super::world::show::walls`).
     wall_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,
     /// The same for the shown markers (`super::world::show::markers`).
     marker_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,

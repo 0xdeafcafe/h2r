@@ -42,9 +42,10 @@ impl ShowCue {
 }
 
 /// Whether the authority sends the walls cue, or the markers cues, now: the
-/// list changed since the last one (an emptied list included), or it is not empty and the
-/// last one is `WALLS_REPEAT` ticks old. Nothing shown and nothing sent is
-/// nothing to say.
+/// list changed since the last one, or the last one is `WALLS_REPEAT` ticks
+/// old. An emptied list repeats too: the channel can drop a cue, and a client
+/// that missed the only empty one would draw the last list for good. Nothing
+/// shown and nothing sent is nothing to say.
 pub fn walls_due(
     last: Option<&(Vec<(u32, Option<u8>)>, u32)>,
     shown: &[(u32, Option<u8>)],
@@ -53,8 +54,7 @@ pub fn walls_due(
     match last {
         None => !shown.is_empty(),
         Some((sent, at)) => {
-            sent != shown
-                || (!shown.is_empty() && tick.wrapping_sub(*at) >= ::rules::show::WALLS_REPEAT)
+            sent != shown || tick.wrapping_sub(*at) >= ::rules::show::WALLS_REPEAT
         }
     }
 }
@@ -65,7 +65,7 @@ pub fn music_due(last: Option<(Option<u16>, u32)>, music: Option<u16>, tick: u32
     match last {
         None => music.is_some(),
         Some((sent, at)) => {
-            sent != music || (music.is_some() && tick.wrapping_sub(at) >= ::rules::show::MUSIC_REPEAT)
+            sent != music || tick.wrapping_sub(at) >= ::rules::show::MUSIC_REPEAT
         }
     }
 }

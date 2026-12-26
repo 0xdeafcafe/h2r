@@ -133,8 +133,8 @@ engine does not replicate, is one of two things:
   cue (`rules::show::Cue::Walls`, kind 2) holds the whole list of areas
   the script shows (`show_area`; at most 8, each a netgame flag's index
   in 12 bits and a team in 4, 17 bytes at most). The authority sends it
-  when the list changes, an emptied list included, and again every 90
-  ticks while the list is not empty, so a machine that joins late has it
+  when the list changes and again every 90 ticks from the first list on, an
+  emptied list included, so a machine that joins late or misses a cue has it
   within a second or two. A client that gets it reads each zone's shape
   from its own copy of the map (`rules/world/walls.rs`, `client`),
   draws the walls through the markers' world-line source and takes an
