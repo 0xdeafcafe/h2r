@@ -3,12 +3,15 @@
 //! save would be refused (docs/apps/studio/bsp-editing.md, "Whether the
 //! game takes it").
 
+use std::hash::{Hash, Hasher};
+
 use collision_build::Limits;
 use map::TagId;
 use mesh_edit::Mesh;
 use mesh_edit::seal::{Seal, seal};
 
 use super::GeometrySession;
+use super::bsp_step::changes_surface;
 use crate::grow::SECTION_MAX;
 use crate::target::{Target, TargetKind};
 
@@ -72,6 +75,31 @@ impl Health {
 }
 
 impl GeometrySession {
+    /// Which surface structure `tag` has: the same number until an edit, an
+    /// undo or a redo changes a face of it. A selection does not. What a
+    /// caller keeps [`Self::health`]'s answer by.
+    pub fn surface_key(&self, tag: TagId) -> u64 {
+        let mut h = std::hash::DefaultHasher::new();
+        for (t, mesh, ops) in &self.state.edits {
+            if t.tag != tag || !ops.iter().any(changes_surface) {
+                continue;
+            }
+            (t.kind as u8, t.index).hash(&mut h);
+            for v in mesh.vert_ids() {
+                (v.0, mesh.position(v).map(f32::to_bits)).hash(&mut h);
+            }
+            for f in mesh.face_ids() {
+                (f.0, mesh.face_material(f)).hash(&mut h);
+                for v in mesh.face_verts(f) {
+                    v.0.hash(&mut h);
+                }
+            }
+        }
+        self.state.snipped.len().hash(&mut h);
+        self.level_change(tag).is_some().hash(&mut h);
+        h.finish()
+    }
+
     /// How structure `tag` stands, over its open areas. It exports every
     /// changed area, so a caller keeps the answer until the session's
     /// revision moves.
