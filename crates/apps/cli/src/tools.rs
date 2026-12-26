@@ -43,6 +43,7 @@ pub(crate) const TOOLS: &[&str] = &[
     "superbounce",
     "playspace",
     "building",
+    "structures",
     "siege",
     "hud",
     "object",
