@@ -11,6 +11,8 @@ Switch: `H2_STUDIO` (the socket path).
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |
 | `fx` | `read {tag}`: an `effe`, `prt3`, `deca`, `sky `, `lens` or `ligh` as its Studio tab shows it, each value with its `tag.set` path (an effect's events with `start` and `end`, parts, systems and emitters; a particle's curves and sprites; a sky's fog and lights with their direction), or a scenario's placed decals ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky)) |
+| `effect` | `timeline {tag}`, `item {tag, item}`, `edit {tag, edits, run?}`, `copy {tag, items}`, `paste {tag, at, template?}`, `start {tag, template}`, `fit {tag, at, shape}`, `kinds`; planned: `fire {tag, loop?, at?}`: an `effe` as items on a line of time with their curves ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
+| `shader` | the slots of a `shad`: `read`, `set`, `preview`, `code`, `override`, `push`, `revert` (below); as nodes and wires: `view {tag, lod?}`, `edit {tag, edits, run?}`; shaders of our own: `graph.new {template?, name?}`, `graph.open {path}`, `graph.list`, `graph.read {graph}`, `graph.edit {graph, edits, run?}`, `graph.undo {graph, redo?}`, `graph.tidy {graph, nodes?}`, `graph.copy {graph, nodes}`, `graph.kinds {words?, gives?, takes?}`, `graph.compile {graph, show?}`, `graph.save {graph, path?}`, `graph.close {graph, discard?}` ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
 | `font` | `list {disc?, path?}`, `read {font?, units?, text?, out?}`, `glyph.set {unit, pixels? \| png?, advance?, x_offset?, y_offset?, kerning?}`, `import {ttf?, size?, range?, italic?}`, `save {out}`: Halo 2's packed fonts (files under `maps/fonts`, not tags), a glyph's pixels and metrics, the kerning table, a TTF or OTF import and the italic slant ([fonts.md](../fonts.md)) |
 | `strings` | `list {tag?, language?, query?, limit?, offset?}`: every `unic` string of the open map by name and language, with the write target's overrides laid over; `set {id, language, text, package?}`, `reset {id, language, package?}`: override a string in a package's `strings` item, or take the override out ([rich-editors.md](../rich-editors.md#strings)) |
 | `hud` | `list {map \| package}`, `read {hud, state}`, `set {hud, widget, field, value, merge}`, `move {hud, widget, x, y, mode, merge}`, `render {hud, state, out}`, `check {hud, state}`, `save_as {path}` |
@@ -281,6 +283,49 @@ Notes on some:
   writes the remix to a package: `raw` patches of the swapped pieces'
   sounds and `set` patches of the changed fields (rich-editors.md,
   "Music: looping sounds").
+
+## Effects and shaders as documents
+
+These calls read and edit an `effe`, a `shad` or a shader of our own whole,
+as the documents of `effect-edit` and `shader-edit`
+([effect-documents.md](../../../tools/effect-edit/effect-documents.md),
+[shader-documents.md](../../../tools/shader-edit/shader-documents.md)). The
+code is `api/effect.rs` and `api/shader_graph.rs`, over
+`app/effect_edit.rs`, `app/shader_edit.rs` and `app/tag_record.rs`.
+
+| What | Read | Edit | Undo |
+|---|---|---|---|
+| an effect tag | `effect.timeline`, `effect.item` | `effect.edit`, `effect.paste`, `effect.start` | the tag's own: `doc.undo` |
+| a shader tag | `shader.view` | `shader.edit` | the tag's own |
+| a shader of our own, a `.h2shader` file | `shader.graph.read` | `shader.graph.edit`, `shader.graph.tidy` | `shader.graph.undo` |
+
+- **A batch is all or none**, and one undo step. A refusal names the edit:
+  `edit 1: the effect has no event 9` (`REFUSED`, counted from 0). An edit
+  that is not of a known form is `INVALID_PARAMS`.
+- **A drag** sends `run`, a number of the caller's. Edits in a row with the
+  same `run` are one undo step. Each `effect.edit` and `shader.edit` of a
+  run starts from the tag as it was before the first, so it sends the whole
+  move, not the last bit of it.
+- **Only what differs is written** to the tag's draft, so the tag form, Save,
+  the package and the paired game take these edits as they take `tag.set`. A
+  list or a curve that needs more room needs map growth on. One that the map
+  keeps once for several tags gets room of its own, which needs it too.
+- **A tag an edit names has to be in the map.** Bring it in first with
+  `tag.import`. `effect.timeline` lists the tags an effect names in `needs`.
+- **Pictures.** `row` of an effect's item, and `rect`, `at` and `line` of a
+  shader's nodes, ports and wires, are where to draw them, so a page and an
+  agent see one layout. A wire's `line` is a list of curves of four points,
+  one more than it has `bends`. `effect.item`'s `line` is the game's own
+  curve.
+- `effect.start` makes an effect over from a template. For a new one, copy
+  an effect with `tag.new_from` first.
+- `effect.copy` keeps its items until the next copy, for `effect.paste` in
+  any effect. `shader.graph.copy` answers the clip, which the `paste` edit
+  takes.
+- `effect.fire` is planned (`NOT_YET`): the game has no call that plays an
+  effect ([What the game needs](../../../tools/effect-edit/effect-documents.md#what-the-game-needs)).
+- Quitting Studio does not ask about a shader graph with unsaved changes.
+  `shader.graph.list` has `changed` for each.
 
 ## `fx.render`
 

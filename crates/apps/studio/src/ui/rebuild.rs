@@ -2,10 +2,9 @@
 //! **Rebuild game**, and the World's picture before and after the build
 //! with a wipe between them.
 //!
-//! Both are functions a bar or a panel places: [`button`] ([`width`] is its
-//! room, 0 when the running game is no checkout's build) and [`compare`],
-//! once a frame. The progress is the footer's (`app::activity`), the
-//! errors the Error List's.
+//! The toolbar shows what [`offers`] lists and runs it with [`press`];
+//! [`compare`] is drawn once a frame. The progress is the status bar's
+//! (`app::activity`), the errors the Problems pane's.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,11 +15,12 @@ use super::controls;
 use super::map_list::MapListUi;
 use crate::app::App;
 use crate::app::map_pack::Picture;
-use crate::app::rebuild::Phase;
+use crate::app::rebuild::{Part, Phase};
 use crate::theme;
 use crate::viewport::Gpu;
 
 const POPUP: &str = "Before and after###rebuild-compare";
+const REBUILD: &str = "rebuild-game";
 /// The pictures' width: the World's own is halved at most on a laptop.
 const WIDTH: f32 = 960.0;
 
@@ -35,56 +35,57 @@ pub struct RebuildUi {
     read: Vec<(PathBuf, Option<Arc<Picture>>)>,
 }
 
+/// One of the loop's two commands, for the toolbar (`shell::toolbar`).
+pub(super) struct Offer {
+    pub id: &'static str,
+    pub words: &'static str,
+    pub does: String,
+    pub off: Option<&'static str>,
+}
+
+/// **Rebuild game**, which is **Stop build** while it builds, and
+/// **Compare** once there is a before and an after: none when the running
+/// game is no checkout's build.
+pub(super) fn offers(app: &App) -> Vec<Offer> {
+    let [first, compare] = labels(app);
+    let first = first.map(|words| {
+        let (does, off) = match app.rebuild.phase() {
+            Phase::Idle => ("Build h2 from your source, then start the game again right here".to_owned(), None),
+            Phase::Building => (format!("Building {}. The game runs on until it is done", app.rebuild.step()), None),
+            _ => (String::new(), Some("The build is over: wait for the game")),
+        };
+        Offer { id: REBUILD, words, does, off }
+    });
+    let compare = compare.map(|words| Offer { id: "rebuild-compare", words, does: "The picture before and after the last build".to_owned(), off: None });
+    first.into_iter().chain(compare).collect()
+}
+
+/// Run the offer `id`: the same call as `game.rebuild`, or the compare
+/// dialog opened.
+pub(super) fn press(app: &mut App, st: &mut RebuildUi, id: &str) {
+    if id != REBUILD {
+        st.open = true;
+        return;
+    }
+    let done = if app.rebuild.busy() { app.rebuild.cancel() } else { app.start_rebuild(Part::Game, None, false, true) };
+    if let Err(why) = done {
+        app.error(format!("Rebuild: {why}"));
+    }
+}
+
 fn labels(app: &App) -> [Option<&'static str>; 2] {
     let first = match app.rebuild.phase() {
         Phase::Idle if app.rebuild.offered() => Some("Rebuild game"),
         Phase::Idle => None,
         Phase::Building => Some("Stop build"),
         Phase::Cancelling => Some("Stopping build"),
-        Phase::Built | Phase::Restarting | Phase::GoingBack => Some("Starting game"),
+        Phase::Built | Phase::Restarting | Phase::GoingBack => Some(match app.rebuild.part() {
+            Part::Game => "Starting game",
+            Part::Renderer => "Starting renderer",
+        }),
     };
     let both = app.rebuild.last().is_some_and(|o| o.before.is_some() && o.after.is_some());
     [first, (both && !app.rebuild.busy()).then_some("Compare")]
-}
-
-/// The room [`button`] takes; 0 when it draws nothing.
-pub(super) fn width(ui: &Ui, app: &App) -> f32 {
-    labels(app).into_iter().flatten().map(|label| controls::button_width(ui, label)).sum()
-}
-
-/// **Rebuild game**, which is **Stop build** while it builds, and
-/// **Compare** once there is a before and an after. The same call as
-/// `game.rebuild`. Drawn at the cursor, on one row.
-pub(super) fn button(ui: &Ui, app: &mut App, st: &mut RebuildUi) {
-    let [first, compare] = labels(app);
-    let [x, y] = ui.cursor_pos();
-    if let Some(label) = first {
-        let off = match app.rebuild.phase() {
-            Phase::Idle | Phase::Building => None,
-            _ => Some("The build is over: wait for the game"),
-        };
-        if controls::action_off(ui, label, "rebuild-game", off) {
-            let done = if app.rebuild.busy() { app.rebuild.cancel() } else { app.start_rebuild(None, false, true) };
-            if let Err(why) = done {
-                app.error(format!("Rebuild: {why}"));
-            }
-        }
-        if off.is_none() {
-            let tip = match app.rebuild.phase() {
-                Phase::Building => format!("Building {}. The game runs on until it is done", app.rebuild.step()),
-                _ => "Build h2 from your source, then start the game again right here".to_owned(),
-            };
-            ui.set_item_tooltip(controls::tooltip(&tip));
-        }
-    }
-    if let Some(label) = compare {
-        let x = x + first.map_or(0.0, |label| controls::button_width(ui, label));
-        ui.set_cursor_pos([x, y]);
-        if controls::ghost(ui, label, "rebuild-compare") {
-            st.open = true;
-        }
-        ui.set_item_tooltip("The picture before and after the last build");
-    }
 }
 
 /// The before and after of the last rebuild, over the window while it is

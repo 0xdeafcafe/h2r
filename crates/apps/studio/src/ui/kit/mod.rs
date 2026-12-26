@@ -11,6 +11,7 @@ pub(crate) mod feedback;
 pub(crate) mod field;
 pub(crate) mod find;
 pub(crate) mod form;
+pub(crate) mod graph;
 pub(crate) mod icon;
 mod icon_art;
 pub(crate) mod keys;
@@ -24,6 +25,7 @@ pub(crate) mod row;
 pub(crate) mod tabs;
 pub(crate) mod tips;
 pub(crate) mod tokens;
+pub(crate) mod timeline;
 pub(crate) mod touch;
 pub(crate) mod words;
 

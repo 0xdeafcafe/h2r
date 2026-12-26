@@ -1,8 +1,8 @@
 # Effect documents
 
-Status: Partly built. The document, its timeline and its templates are built. Studio has no page over them, and the game has no method that plays an effect ([What the game needs](#what-the-game-needs)); Studio's Effect tab writes tag fields directly ([rich-editors.md](../../apps/studio/rich-editors.md#effects-particles-decals-and-sky)).
-Code: `crates/tools/effect-edit/src/tag.rs` (`EffectTag`), `view.rs` (`Timeline`, `Item`, `EmitterView`), `edit.rs` (`Edit`), `place.rs` (`Place`), `clip.rs` (`Clip`), `curve.rs` (`Shape`), `drive.rs` (`Drive`, `CurveName`), `fields.rs` (`Field`, `Plain`), `templates.rs` (`Template`).
-Tests: `crates/tools/effect-edit/tests/effect.rs`.
+Status: Partly built. The document, its timeline, its templates and Studio's calls over them are built. Studio has no page over them, and the game has no method that plays an effect ([What the game needs](#what-the-game-needs)); Studio's Effect tab writes tag fields directly ([rich-editors.md](../../apps/studio/rich-editors.md#effects-particles-decals-and-sky)).
+Code: `crates/tools/effect-edit/src/tag.rs` (`EffectTag`), `view.rs` (`Timeline`, `Item`, `EmitterView`), `edit.rs` (`Edit`), `place.rs` (`Place`), `clip.rs` (`Clip`), `curve.rs` (`Shape`), `drive.rs` (`Drive`, `CurveName`), `fields.rs` (`Field`, `Plain`), `templates.rs` (`Template`); `crates/apps/studio/src/app/effect_edit.rs`, `app/tag_record.rs`, `api/effect.rs` (`effect.*`).
+Tests: `crates/tools/effect-edit/tests/effect.rs`; `api/effect/tests.rs` and `app/tag_record_tests.rs` in Studio.
 Switch: none.
 
 `effect-edit` holds an effect tag (`effe`) while a person changes it,
@@ -32,6 +32,9 @@ A wait and a length are each drawn between a least and a most, and the
 timeline is drawn at the middle. An event with a chance under 1 is
 sometimes skipped with its wait and its length, so what follows comes
 early.
+
+`Item::row` is the row to draw an item on: the items of a row are of one
+kind and none covers another, and the rows of a kind are together.
 
 ### Dropping an item at a time
 
@@ -89,7 +92,8 @@ so a curve editor can draw the game's own line beside the keys. A jump is
 a slope a sixteen-thousandth of the input long. Transitions, exponents and
 the second spline type read as the nearest keys, within 0.004 of their
 height and the 256 steps of the game's own table; `CurveView::off` says how
-near.
+near. `EffectTag::line` gives the game's values along a curve, or its
+colours, for drawing.
 
 `Drive` is what moves the curve: one of `INPUTS` along it, one between its
 two values, and one added or multiplied in. `edit::feed` keeps two masks of
@@ -109,6 +113,16 @@ items with nothing chosen, which don't play.
 
 A particle's picture and its own curves are in its `prt3`, which this
 document only names.
+
+## In Studio
+
+`effect.*` of Studio's agent API reads and edits an effect of the open map
+through this document
+([Effects and shaders as documents](../../apps/studio/agent-api/agent-api-methods-assets.md#effects-and-shaders-as-documents)).
+`app/tag_record.rs` reads the tag from the draft as a loose tag, with its
+unsaved edits, and writes back the fields that differ as one undo step of
+the tag. The length of a decal is read from its tag; a sound's is not, so
+`Item::length` is left out for one.
 
 ## What the game needs
 

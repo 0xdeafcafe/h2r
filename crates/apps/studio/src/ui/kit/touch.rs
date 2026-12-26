@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{Key, MouseButton, StyleStackToken, StyleVar, Ui, sys};
+use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, sys};
 
 use super::tips::{self, Tip};
 use super::tokens as t;
@@ -168,6 +168,20 @@ pub(crate) fn end_at(ui: &Ui, at: [f32; 2]) {
     ui.dummy([0.0, 0.0]);
 }
 
+/// Parts the keyboard does not stop at: the pieces of a larger part that
+/// has its own keys for them, such as a node's dots.
+pub(crate) fn aside<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
+    let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));
+    let was = ASIDE.replace(true);
+    let out = body();
+    ASIDE.set(was);
+    out
+}
+
+thread_local! {
+    static ASIDE: Cell<bool> = const { Cell::new(false) };
+}
+
 /// Items one under another with no gap: rows.
 pub(crate) fn tight<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
@@ -209,10 +223,12 @@ pub(crate) mod roll {
         ROLL.with(|r| r.borrow_mut().take()).unwrap_or_default()
     }
 
-    /// Part `id` was drawn. One that is off, or held in a state, is not on
-    /// Tab's way.
+    /// Part `id` was drawn. One that is off, held in a state or [`aside`]
+    /// is not on Tab's way.
+    ///
+    /// [`aside`]: super::aside
     pub(in crate::ui::kit) fn call(id: u32, name: &str) {
-        if crate::theme::posed().is_some() || crate::theme::off_now().is_some() {
+        if super::ASIDE.get() || crate::theme::posed().is_some() || crate::theme::off_now().is_some() {
             return;
         }
         ROLL.with(|r| {

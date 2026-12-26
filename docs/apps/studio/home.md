@@ -9,7 +9,7 @@ Switch: `H2_DISC` names the disc folder (its folder when it names a file), else 
 Home is pinned first in the strip (`LinkPage::Home`, key `home`).
 It opens in front on an ordinary launch and when the last other page
 closes. Cmd+W, Close others and middle-click leave Home in the strip.
-**Go → Home** (Cmd+1) brings it forward without closing any work.
+**View → Home** (Cmd+1) brings it forward without closing any work.
 
 The [tag library sidebar](frame.md#the-tag-library-sidebar) does not stand
 beside Home: the page has the whole width, and Cmd+L opens the sidebar over
@@ -136,13 +136,13 @@ page with `get_started.read` and run Continue with `get_started.continue`
 ([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
 The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).
 
-**Go → Home** (Cmd+1) brings Home back while the map and its edits
+**View → Home** (Cmd+1) brings Home back while the map and its edits
 stay open. Imported levels reopen from their tag store, using the disc
 only for shared data. A loose map of the same name keeps its own source.
 
 ### Device builds
 
-**Devices** in the global bar opens the Devices page from anywhere in
+**Tools > Devices** opens the Devices page from anywhere in
 Studio: a page of the strip of its own, one of it, over whatever was in
 front ([frame.md](frame.md#pages-and-focus)). You can also use **Home →
 Devices**, **File → Device builds**, **Quest builds** in VR status
@@ -196,7 +196,7 @@ step's button starts a job. On macOS Studio uses Homebrew to install
 `just` if needed.
 
 While a job runs, its row says **Running 1:23** with a
-**Cancel** button and the footer's activity shows it
+**Cancel** button and the status bar shows it
 ([activity.md](activity.md)); every other button is off with why. You can
 pick another device meanwhile.
 
@@ -379,7 +379,7 @@ Choose **Reload screen**, then reopen that screen in the game. Xbox
 requires a running [agent](../uwp-host/xbox.md#remote-control) with
 `agent-on` enabled on a trusted network.
 
-The Devices badge and the footer's activity show job status while you
+The status bar shows job status while you
 edit. The running step's details show the elapsed time, **Copy log** with
 its command and last 200 lines, and the log; **Cancel** is on its row.
 **Reveal build** shows the local output after a successful Build or

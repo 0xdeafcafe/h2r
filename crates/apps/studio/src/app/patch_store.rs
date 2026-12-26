@@ -29,7 +29,7 @@ pub const SCRATCH: &str = "scratch";
 /// What a page calls [`SCRATCH`]: **Unsorted**, the package a save joins
 /// when no package is chosen. What is in it is saved and applied to builds;
 /// it cannot be released or exported until its changes are moved into a
-/// package (docs/apps/studio/frame.md, "The package chip").
+/// package (docs/apps/studio/frame.md, "Saves to").
 pub const SCRATCH_LABEL: &str = "Unsorted";
 
 /// Why Unsorted cannot be exported or released.

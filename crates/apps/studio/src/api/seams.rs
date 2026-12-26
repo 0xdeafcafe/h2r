@@ -29,6 +29,9 @@
 //!   `shader.set` (`tag.set` at the slot's path), `shader.preview` and
 //!   `shader.code` (a pass's programs as text, slice S4), `shader.override`, `shader.push` and `shader.revert` (slice S5)
 //!   ([`super::shader`]).
+//! - **effects and shaders as documents**: `effect.*` ([`super::effect`],
+//!   over `app::effect_edit`), `shader.view`, `shader.edit` and
+//!   `shader.graph.*` ([`super::shader_graph`], over `app::shader_edit`).
 //! - **tag browsing and bundles**: `tag.list` over the document the Tags
 //!   tool shows, `tag.browse`, `tag.resources`, `tag.export` and
 //!   `tag.import` through `Action::BrowseTags`, `Action::TagExport` and
@@ -129,6 +132,11 @@ pub fn register(api: &mut Api) {
     // The effects family's tabs (rich editors, "Effects, particles,
     // decals and sky"): what each shows, and a level's placed decals.
     api.register(Box::new(super::fx::Fx));
+    // An effect as a timeline, and shaders as nodes and wires, read and
+    // edited as documents (agent-api-methods-assets.md, "Effects and
+    // shaders as documents").
+    api.register(Box::new(super::effect::Effect));
+    api.register(Box::new(super::shader_graph::ShaderGraph));
     // The Shader tab (rich editors S1): a shad's slots read and written
     // through tag.set, and the material drawn alone (app::shader).
     api.register(Box::new(super::shader::Shader::default()));
@@ -188,6 +196,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::update::Update));
     // game.rebuild: the engine edit loop (app::rebuild, play::rebuild).
     api.register(Box::new(super::rebuild::Rebuild));
+    // view.compare_renderers: the level drawn alone against the game's
+    // picture (play::level_view::compare).
+    api.register(Box::new(super::compare_renderers::CompareRenderers));
     // ground.status and ground.build: the open map's AI ground
     // (app::ground).
     api.register(Box::new(super::ground::Ground));

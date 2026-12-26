@@ -5,6 +5,7 @@
 //! read never holds the window: it takes the newest of each thing Studio
 //! wants ([`Wanted`]) and keeps the process's last answers ([`Said`]).
 
+pub(crate) mod compare;
 mod edits;
 
 use std::collections::BTreeMap;
@@ -22,6 +23,7 @@ use scenario_edit::geometry::Camera;
 
 use serde_json::{Value, json};
 
+use self::compare::Comparison;
 use self::edits::{Edits, Painting};
 use super::camera::{DEFAULT_ASPECT, Pose};
 use super::launch::{self, OwnedChild};
@@ -31,6 +33,7 @@ use super::playtest::Waiting;
 use super::warm::PlayState;
 use super::{MapMatch, Play};
 use crate::app::App;
+use crate::app::rebuild::Part;
 
 /// How long the process has to open its socket.
 const CONNECT_FOR: Duration = Duration::from_secs(20);
@@ -459,12 +462,17 @@ pub struct LevelView {
     /// Why no process runs, and the level (`world_rev`) nothing more is
     /// tried on.
     gave_up: Option<(u64, String)>,
-    starts: u32,
+    /// Processes started: each has a socket and a log of its own.
+    pub(super) starts: u32,
     /// No window draws the World (`h2studio --serve`): the picture is read
     /// here for the calls.
     pub unwatched: bool,
     /// When the World last had the picture's place on screen.
     placed: Option<Instant>,
+    /// Why the last process ended on its own, since [`Self::restart`].
+    last_end: Option<String>,
+    /// `view.compare_renderers`.
+    pub(crate) compare: Comparison,
 }
 
 impl Default for LevelView {
@@ -482,6 +490,8 @@ impl Default for LevelView {
             starts: 0,
             unwatched: false,
             placed: None,
+            last_end: None,
+            compare: Comparison::default(),
         }
     }
 }
@@ -522,9 +532,10 @@ impl LevelView {
     /// alone, and the World reads only what it shows: with no reader a level
     /// opened behind another tool, or in a run with no window, would never
     /// be drawn. Once the whole of it is there the World is the only reader,
-    /// so a camera that moves behind the game's picture draws nothing.
+    /// so a camera that moves behind the game's picture draws nothing. A
+    /// comparison with the game's picture is a reader too.
     fn reads_picture(&self, world: u64) -> bool {
-        self.unwatched || !self.shows(world) || self.reading(world)
+        self.unwatched || self.compare.view().is_some() || !self.shows(world) || self.reading(world)
     }
 
     /// The frame in hand is of the level that opened at `world`, with its
@@ -625,7 +636,8 @@ impl LevelView {
             return;
         }
         let aspect = self.sent.size.filter(|[_, h]| *h > 0).map_or(DEFAULT_ASPECT, |[w, h]| w as f32 / h as f32);
-        let Some(pose) = Pose::of(camera, aspect).filter(|p| self.sent.pose != Some(*p)) else { return };
+        let pose = self.compare.view().map(|(pose, _)| pose).or_else(|| Pose::of(camera, aspect));
+        let Some(pose) = pose.filter(|p| self.sent.pose != Some(*p)) else { return };
         let Some(process) = &mut self.process else { return };
         self.sent.pose = Some(pose);
         process.control.put(Wanted { pose: Some(pose.params()), ..Default::default() });
@@ -641,6 +653,28 @@ impl LevelView {
         self.edits = Edits::default();
         self.said = Said::default();
         self.sizing = None;
+    }
+
+    /// Ends the process, and starts it again in the next turn from the
+    /// binary the rebuild names, for the same level, camera and edits.
+    pub fn restart(&mut self) {
+        self.stop();
+        (self.gave_up, self.ends, self.due, self.last_end) = (None, 0, None, None);
+    }
+
+    /// Whether the process has answered on its socket.
+    pub fn is_connected(&self) -> bool {
+        self.process.is_some() && self.said.connected
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.process.is_some()
+    }
+
+    /// Why the process started by [`Self::restart`] has no picture to give:
+    /// it ended, or the level did not open in it.
+    pub fn restart_failure(&self) -> Option<&str> {
+        self.last_end.as_deref().or(self.failure())
     }
 
     /// Once a frame: the process follows the open level. `size` is the
@@ -667,10 +701,13 @@ impl LevelView {
                 return;
             }
             let exe = std::env::current_exe().ok();
-            let started = find_beside(exe.as_deref(), h2().as_deref())
+            let rebuilt = app.rebuild.run_instead(Part::Renderer).filter(|p| p.is_file()).map(Path::to_path_buf);
+            let started = rebuilt
+                .or_else(|| find_beside(exe.as_deref(), h2().as_deref()))
                 .ok_or_else(|| format!("no {} beside ick or the h2 in use", ::level_view::BIN))
                 .and_then(|program| {
                     self.starts += 1;
+                    app.rebuild.launched_from(Part::Renderer, &program);
                     Process::start(&program, &app.data_root(), self.starts)
                 });
             match started {
@@ -684,7 +721,7 @@ impl LevelView {
             self.due = None;
         }
         self.said = self.process.as_ref().map(|p| p.control.said().clone()).unwrap_or_default();
-        self.tell(app, world, size, now);
+        self.tell(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
         if self.said.connected
             && let Some(process) = &mut self.process
         {
@@ -707,6 +744,7 @@ impl LevelView {
         self.stop();
         self.ends = if steady { 1 } else { self.ends + 1 };
         let line = format!("The level's renderer ended ({why}); its log: {log}");
+        self.last_end = Some(line.clone());
         if self.ends >= MAX_ENDS {
             app.log_only(format!("{line}. Left alone until another level opens"));
             self.gave_up = Some((world, format!("the renderer ended {} times: {why}", self.ends)));
@@ -771,6 +809,7 @@ impl Play {
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         app.pairing.level_view = view;
+        compare::drive(app, now);
 
         let start = Start {
             idle: app.pairing.held && app.pairing.play_state == PlayState::Idle,
