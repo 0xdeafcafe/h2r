@@ -80,7 +80,9 @@ narrows it, a tool, a status line and its tests.
 
 1. Write `ui/screens/<name>.rs` with a struct that holds the screen's own
    state, and `impl Screen` for it.
-2. Add it to `all()` in `ui/screens/mod.rs`.
+2. Add it to `all()` in `ui/screens/mod.rs`, to the browser build's too when
+   it names only what that build has
+   ([viewport-desk.md](../studio-web/viewport-desk.md#the-shell)).
 3. Delete the old panel: its file, its field on `Studio`, its arm in
    `ui/frame.rs` or `ui/tool_pages.rs`, and its line in
    `ui/kit/raw_counts.txt`. Move its tests to the screen.
