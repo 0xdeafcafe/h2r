@@ -1590,6 +1590,17 @@ impl Off<'_> {
     pub fn end(self) {}
 }
 
+thread_local! {
+    /// The kit's own tooltip (`ui::kit::tips`) has the open scope's reason.
+    static OFF_TOLD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Inside an [`off`] scope: the control's own tooltip says the reason, so
+/// the scope shows none.
+pub(crate) fn off_told() {
+    OFF_TOLD.set(true);
+}
+
 impl Drop for Off<'_> {
     fn drop(&mut self) {
         let Some(why) = self.why.take() else { return };
@@ -1598,6 +1609,9 @@ impl Drop for Off<'_> {
         drop(self.token.take());
         let ui = self.ui;
         let asked = OFF_TIP.with(|t| t.borrow_mut().take());
+        if OFF_TOLD.take() {
+            return;
+        }
         if let Some(asked) = asked {
             ui.tooltip_text(asked);
             return;
@@ -3909,8 +3923,8 @@ struct NumberBox<'a> {
 
 /// A number field (docs/apps/studio/frame.md, "Surfaces and controls"): a click puts the caret in it with the
 /// value selected, ready to type; a press dragged sideways past
-/// [`SCRUB_SLOP`] scrubs the value instead (Shift ten times faster, Alt a
-/// tenth), Escape during the drag putting back the value it started
+/// [`SCRUB_SLOP`] scrubs the value instead (Shift a tenth as fast, Alt ten
+/// times), Escape during the drag putting back the value it started
 /// from. Enter, Tab or a click away commits what was typed; Escape puts
 /// the value back. Up and Down step it by one (Shift: ten). The wheel
 /// does nothing to it. `letter` names a run's component faint inside the
@@ -3941,7 +3955,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         }
         if held && let Some((at, start, travel, mode)) = state {
             let io = ui.io();
-            let rate = if io.key_shift() { 10.0 } else if io.key_alt() { 0.1 } else { 1.0 };
+            let rate = if io.key_shift() { 0.1 } else if io.key_alt() { 10.0 } else { 1.0 };
             let travel = travel + io.mouse_delta()[0] * rate;
             let mode = match mode {
                 Scrub::Press if travel.abs() > SCRUB_SLOP => Scrub::Moving,
@@ -4078,12 +4092,85 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     changed
 }
 
-/// A number as typed: decimal, or hexadecimal after `0x`.
+/// A number as typed: decimal, hexadecimal after `0x`, or a sum
+/// (`12*3`, `(1+2)/4`).
 fn parse_number(text: &str) -> Option<f64> {
     let t = text.trim();
     match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         Some(hex) => u64::from_str_radix(hex, 16).ok().map(|v| v as f64),
-        None => t.parse::<f64>().ok().filter(|v| v.is_finite()),
+        None => t.parse::<f64>().ok().or_else(|| sum(t)).filter(|v| v.is_finite()),
+    }
+}
+
+/// `+ - * /` and brackets over decimal numbers, with the usual order.
+fn sum(text: &str) -> Option<f64> {
+    fn terms(s: &mut &str, depth: u32) -> Option<f64> {
+        let mut v = factors(s, depth)?;
+        loop {
+            *s = s.trim_start();
+            if let Some(rest) = s.strip_prefix('+') {
+                *s = rest;
+                v += factors(s, depth)?;
+            } else if let Some(rest) = s.strip_prefix('-') {
+                *s = rest;
+                v -= factors(s, depth)?;
+            } else {
+                return Some(v);
+            }
+        }
+    }
+    fn factors(s: &mut &str, depth: u32) -> Option<f64> {
+        let mut v = one(s, depth)?;
+        loop {
+            *s = s.trim_start();
+            if let Some(rest) = s.strip_prefix('*') {
+                *s = rest;
+                v *= one(s, depth)?;
+            } else if let Some(rest) = s.strip_prefix('/') {
+                *s = rest;
+                v /= one(s, depth)?;
+            } else {
+                return Some(v);
+            }
+        }
+    }
+    fn one(s: &mut &str, depth: u32) -> Option<f64> {
+        if depth > 16 {
+            return None;
+        }
+        *s = s.trim_start();
+        if let Some(rest) = s.strip_prefix('-') {
+            *s = rest;
+            return one(s, depth + 1).map(|v| -v);
+        }
+        if let Some(rest) = s.strip_prefix('(') {
+            *s = rest;
+            let v = terms(s, depth + 1)?;
+            *s = s.trim_start().strip_prefix(')')?;
+            return Some(v);
+        }
+        let end = s.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(s.len());
+        let (digits, rest) = s.split_at(end);
+        *s = rest;
+        digits.parse().ok()
+    }
+    let mut left = text;
+    let v = terms(&mut left, 0)?;
+    left.trim().is_empty().then_some(v)
+}
+
+#[cfg(test)]
+mod sum_tests {
+    use super::parse_number;
+
+    #[test]
+    fn a_number_box_takes_a_sum() {
+        for (typed, v) in [("12*3", 36.0), ("1 + 2*3", 7.0), ("(1+2)/4", 0.75), ("-2*-3", 6.0), ("7.5", 7.5), ("0x10", 16.0)] {
+            assert_eq!(parse_number(typed), Some(v), "{typed}");
+        }
+        for typed in ["", "1+", "2 3", "(1", "1/0", "warthog"] {
+            assert_eq!(parse_number(typed), None, "{typed}");
+        }
     }
 }
 

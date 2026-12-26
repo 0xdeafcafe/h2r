@@ -177,4 +177,14 @@ icons! {
         r##"<path fill='#d0d0d0' d='M8 1a7 7 0 1 1-.1 0z'/><path fill='#2d2d30' d='M8 2.800a5.200 5.200 0 1 1-.1 0z'/><path fill='none' stroke='#4ea6ea' stroke-width='1.7' d='M8 4.500V8.300l2.800 1.600'/>"##
     Colour "Colour."
         r##"<path fill='#d0d0d0' d='M8 1c4 0 7 2.500 7 6 0 3-2.500 3-4 3s-1.500 1.500-1 2.500S9.500 15 8 15a7 7 0 0 1 0-14z'/><path fill='#e8685c' d='M5 4a1.400 1.400 0 1 1-.1 0z'/><path fill='#e8c15a' d='M9.500 3a1.400 1.400 0 1 1-.1 0z'/><path fill='#4ea6ea' d='M4 8a1.400 1.400 0 1 1-.1 0z'/><path fill='#7cc36e' d='M12.300 5.300a1.300 1.300 0 1 1-.1 0z'/>"##
+    Insert "Insert after."
+        r##"<path fill='#d0d0d0' d='M1 2h14v3H1zM1 11h14v3H1z'/><path fill='#7cc36e' d='M1 7h14v2H1z'/>"##
+    Paste "Paste."
+        r##"<path fill='#d0d0d0' d='M2 2h2.500V.8h5V2H12v3.500H7V15H2z'/><path fill='#2d2d30' d='M5.500 2h3v1.300h-3z'/><path fill='#4ea6ea' d='M8 6.500h7V15H8z'/><path fill='#2d2d30' d='M9.300 8.500h4.400v1H9.300zM9.300 10.500h4.400v1H9.300zM9.300 12.500h3v1h-3z'/>"##
+    Duplicate "Duplicate."
+        r##"<path fill='#d0d0d0' d='M1 1h9v4H5v5H1z'/><path fill='#4ea6ea' d='M6 6h9v9H6z'/><path fill='#2d2d30' d='M9.800 7.800h1.400v2h2v1.400h-2v2H9.800v-2h-2V9.800h2z'/>"##
+    Label "A name the game matches by."
+        r##"<path fill='#b98ae0' d='M1 3h9l5 5-5 5H1z'/><path fill='#2d2d30' d='M3 5.500h5v1.300H3zM3 8.800h6.500v1.300H3z'/>"##
+    Steer "Steer in the 3D view."
+        r##"<path fill='none' stroke='#e8c15a' stroke-width='1.700' d='M8 3a6.500 2.600 0 1 0 .01 0z' transform='translate(0 2.400)'/><path fill='#d0d0d0' d='M7.200 0h1.600v5H7.200zM7.200 11h1.600v5H7.200z'/><path fill='#e8c15a' d='M8 6.500a1.500 1.500 0 1 0 .01 0z'/>"##
 }

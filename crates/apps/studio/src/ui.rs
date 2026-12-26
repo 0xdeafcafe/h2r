@@ -9,6 +9,7 @@ mod bar;
 mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
+pub(crate) mod kit;
 mod chain_row;
 mod document_tabs;
 pub(crate) mod console;
@@ -650,6 +651,9 @@ impl Studio {
         self.grip_view.service(app, api, gpu, paired);
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
+        // The kit's icons, once.
+        kit::icon::upload(gpu, &mut self.map_list);
+        kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
@@ -770,6 +774,7 @@ impl Studio {
         self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
+        kit::end_frame(ui);
         // Finish the square edges of popups and tooltips.
         theme::float_edges();
         // The text field being typed in keeps one steady outline.

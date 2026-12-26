@@ -4,6 +4,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
+use super::tips::{Bound, Tip};
 use super::touch::{Touch, fill, label, line, text, tight, touch};
 use crate::theme;
 
@@ -27,6 +28,8 @@ pub(crate) struct RowHit {
     pub fold: Option<bool>,
     /// The square at its right was pressed (hide, lock).
     pub trail: bool,
+    /// F2, or a click on the name of one already selected: rename it.
+    pub rename: bool,
     pub at: Touch,
 }
 
@@ -44,7 +47,8 @@ pub(crate) struct Row<'a> {
     focused: bool,
     changed: bool,
     dim: bool,
-    trail: Option<(Icon, &'a str)>,
+    trail: Option<(Icon, &'a str, &'a str)>,
+    does: &'a str,
     off: Option<&'a str>,
 }
 
@@ -94,9 +98,15 @@ impl<'a> Row<'a> {
         self
     }
 
-    /// An icon at its right that is pressed, and what it does.
-    pub(crate) fn trail(mut self, icon: Icon, does: &'a str) -> Self {
-        self.trail = Some((icon, does));
+    /// What it is, for its tooltip.
+    pub(crate) fn does(mut self, does: &'a str) -> Self {
+        self.does = does;
+        self
+    }
+
+    /// An icon at its right that is pressed: its name and what it does.
+    pub(crate) fn trail(mut self, icon: Icon, name: &'a str, does: &'a str) -> Self {
+        self.trail = Some((icon, name, does));
         self
     }
 
@@ -111,7 +121,7 @@ impl<'a> Row<'a> {
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0].max(size::ROW);
         let trail = if self.trail.is_some() { size::ROW } else { 0.0 };
-        let on = tight(ui, || touch(ui, &label(self.words, self.id), [w - trail, size::ROW]));
+        let on = tight(ui, || touch(ui, &label(self.words, self.id), [w - trail, size::ROW], &Tip::new(self.words, self.does).note(self.note)));
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, y + size::ROW], row_fill(&on, self.selected, self.focused));
         let lit = self.selected && self.focused;
@@ -149,14 +159,14 @@ impl<'a> Row<'a> {
         text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
         text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, self.note);
-        on.ring(&dl, lit);
+        on.ring(ui, &dl, lit);
         hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && hit.fold.is_none()) || on.key(ui, Key::Enter);
-        if let Some((icon, does)) = self.trail {
+        hit.rename = on.key(ui, Key::F2);
+        if let Some((icon, name, does)) = self.trail {
             ui.same_line_with_spacing(0.0, 0.0);
-            let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW]));
+            let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW], &Tip::new(name, does)));
             icon::draw(ui, icon, [side.min[0] + 1.0, y + 1.0]);
-            side.ring(&dl, lit);
-            super::menu::tip(ui, does, "");
+            side.ring(ui, &dl, lit);
             hit.trail = side.clicked;
         }
         hit
@@ -198,7 +208,7 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
     for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
         ui.set_cursor_screen_pos([x + cx, y]);
-        let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND]));
+        let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
         fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS));
         cell(ui, c, [on.min[0], y], cw, size::BAND, t::LABEL, c.title);
         fill(&dl, [on.max[0] - 1.0, y + 3.0], [on.max[0], on.max[1] - 3.0], t::LINE);
@@ -206,7 +216,7 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
             let mark = if down { Icon::Down } else { Icon::Opened };
             icon::draw_at(ui, mark, [on.max[0] - 15.0, y + 4.0], 12.0, 1.0);
         }
-        on.ring(&dl, false);
+        on.ring(ui, &dl, false);
         if on.clicked {
             hit = Some(n);
         }
@@ -228,7 +238,7 @@ pub(crate) fn table_row(ui: &Ui, id: &str, columns: &[Column<'_>], cells: &[&str
     let _off = theme::off(ui, off);
     let w = ui.content_region_avail()[0];
     let words = cells.first().copied().unwrap_or("");
-    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW]));
+    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Own("Return"))));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     let lit = selected && focused;
@@ -243,7 +253,7 @@ pub(crate) fn table_row(ui: &Ui, id: &str, columns: &[Column<'_>], cells: &[&str
     if !lit {
         line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
     }
-    on.ring(&dl, lit);
+    on.ring(ui, &dl, lit);
     on
 }
 

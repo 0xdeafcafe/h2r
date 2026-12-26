@@ -21,6 +21,16 @@ pub(crate) const GRIP: [f32; 4] = [0.275, 0.275, 0.29, 1.0];
 pub(crate) const GRIP_FOCUSED: [f32; 4] = [0.35, 0.66, 0.87, 1.0];
 /// A tool under the pointer on the accent: a tab's pin and cross.
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
+/// A selected card, under its picture.
+pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
+/// The ground of a list inside a form.
+pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
+/// How far a number with known ends goes, behind its digits.
+pub(crate) const VALUE: [f32; 4] = [0.03, 0.36, 0.58, 1.0];
+/// The entries picked in a list.
+pub(crate) const PICKED: [f32; 4] = [0.145, 0.322, 0.502, 1.0];
+/// A value set for one level alone.
+pub(crate) const GOLD: [f32; 4] = WARN;
 /// A category band's top edge.
 pub(crate) const BAND_EDGE: [f32; 4] = [0.29, 0.29, 0.31, 1.0];
 /// A track of the timeline that belongs to the one over it.
@@ -74,6 +84,14 @@ pub(crate) mod size {
     /// A category band, and a tag block's header.
     pub(crate) const BAND: f32 = 20.0;
     pub(crate) const BLOCK: f32 = 22.0;
+    /// A flag's row.
+    pub(crate) const FLAG: f32 = 18.0;
+    /// A tag form: its row, its label column and its one value column.
+    pub(crate) const FORM_ROW: f32 = 20.0;
+    pub(crate) const FORM_LABEL_W: f32 = 180.0;
+    pub(crate) const FORM_W: f32 = 400.0;
+    /// A form's section, and the room after its fields for what they were.
+    pub(crate) const SECTION_W: f32 = 724.0;
     /// A button, a tool, a toolbar's combo.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const TOOL: f32 = 22.0;
