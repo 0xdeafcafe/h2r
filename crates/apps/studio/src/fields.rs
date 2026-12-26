@@ -42,6 +42,7 @@ pub mod find;
 mod flags;
 pub mod form;
 pub mod fx;
+mod level;
 pub mod model_view;
 mod paste;
 pub mod picker;
@@ -410,9 +411,8 @@ pub struct PanelState {
     /// address, and the data fields open as hex.
     unnamed_open: HashSet<(TagId, u32)>,
     data_open: HashSet<(TagId, u32)>,
-    /// Edits apply to the open level alone, so a changed row's mark is
-    /// that level's.
-    pub level_only: bool,
+    /// The values the open level has of its own ([`level`]).
+    level: level::Values,
     /// The elements whose empty lists are shown (**Show empty (n)**), by
     /// element address.
     show_empty: HashSet<(TagId, u32)>,

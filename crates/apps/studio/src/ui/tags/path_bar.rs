@@ -13,6 +13,7 @@ use tags::repo::TagKey;
 
 use crate::app::frame::Scope;
 use crate::app::graph::Address;
+use crate::app::level_values::Reach;
 use crate::app::tag_doc::{Access, TagDoc};
 use crate::app::{Action, App, tag_api};
 use crate::fields::form::Expand;
@@ -255,15 +256,16 @@ fn reach(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f32) 
         names.push(format!("Only {}", app.halo2_card(map).map_or(map.as_str(), |card| card.name.as_str())));
     }
     let options: Vec<&str> = names.iter().map(String::as_str).collect();
-    let only = matches!(scope, Scope::Level(_));
-    let on = usize::from(only && level.is_some());
+    // The last choice made for the level holds for every tag of it.
+    let tag = crate::app::edit_lines::tag_ref(app.shown_tags(), id).unwrap_or_default();
+    let only = level.is_some() && app.reach_in_force(app.shown_of(), &tag) == Reach::Level;
+    let on = usize::from(only);
     let off = match &access {
         Access::Read(why) | Access::None(why) => Some(&**why),
         Access::Edit if browsed.is_some() => Some("A tag of a level that is not open is kept for that level alone"),
         Access::Edit if level.is_none() => Some("Open a level to keep an edit to it alone"),
         Access::Edit => None,
     };
-    st.panel.level_only = only;
     let tip = Tip::new(REACH_WORDS, "Which levels the edits you save to this tag change");
     let picked = Combo::new("tag-reach", tip, options[on], width)
         .bar()
@@ -271,14 +273,14 @@ fn reach(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f32) 
         .change(if only { Change::Level } else { Change::None })
         .off(off)
         .choose(ui, &options, on);
-    let to = match picked {
-        Some(0) => Scope::Everywhere,
-        Some(_) => match level {
-            Some(map) => Scope::Level(map),
-            None => return,
-        },
-        None => return,
+    let (reach, to) = match (picked, level) {
+        (Some(0), _) => (Reach::Everywhere, Scope::Everywhere),
+        (Some(_), Some(map)) => (Reach::Level, Scope::Level(map)),
+        _ => return,
     };
+    if let Err(why) = app.set_reach(reach) {
+        st.panel.problem = Some(why);
+    }
     if to != scope {
         st.set_scope(app, &key, to);
     }

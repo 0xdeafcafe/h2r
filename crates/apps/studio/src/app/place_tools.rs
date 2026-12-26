@@ -486,7 +486,7 @@ impl App {
     /// spawn, flag and netgame weapon, and beside every path of the Path
     /// tool.
     pub fn brush_keeps(&mut self, clear: f32) -> Vec<Keep> {
-        self.paths_follow();
+        self.desk_mut().paths_follow();
         let kept = |kind: BlockKind| {
             matches!(kind, BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::NetgameEquipment)
         };
@@ -503,13 +503,13 @@ impl App {
         if self.water_off().is_some() {
             return Ok(Vec::new());
         }
-        self.water_follow()?;
+        self.desk_mut().water_follow()?;
         Ok(self.water.doc().surfaces.iter().map(|s| Pool { rect: s.rect, height: s.height }).collect())
     }
 
     /// The points `brush` makes over `region` on the open level.
     pub fn brush_points(&self, spec: &Spec, brush: &Brush, region: &Region) -> Scatter {
-        brush::lay(spec, brush, region, self.session.world().0, &self.placement_points())
+        brush::lay(spec, brush, region, self.session.world().0, &self.desk().placement_points())
     }
 
     /// How far across the floor `item` reaches from where it is placed, at
