@@ -12,6 +12,7 @@ use building_kit::{Material, MaterialKind};
 use serde::Serialize;
 
 use crate::mass::Mass;
+use crate::stairs::{Stairs, stairs};
 
 /// A square's side.
 const CELL: f32 = 0.25;
@@ -47,6 +48,10 @@ const DEEPER: f32 = 0.7;
 const OPENING: [f32; 2] = [0.5, 9.0];
 /// What an opening may be high.
 const LINTEL: f32 = 6.0;
+/// The highest flight where a style has none to go by: one storey.
+const STOREY: f32 = 5.0;
+/// How much further out of step than the style's own a flight may be.
+const UNEVEN: f32 = 0.05;
 /// The most squares across a picture.
 const WIDEST: usize = 1200;
 
@@ -76,6 +81,7 @@ pub struct Judged {
     /// The length of the holes, and of the foot that hangs over the ground.
     pub holes: f32,
     pub hanging: f32,
+    pub stairs: Stairs,
 }
 
 impl Judged {
@@ -89,6 +95,24 @@ impl Judged {
             ("walls that lean", self.leaning),
             ("openings", self.openings as f32),
         ]
+    }
+
+    /// What is wrong with its stairs, in a sentence.
+    pub fn missteps(&self, band: &Band) -> Option<String> {
+        let (own, most) = (&self.stairs, &band.stairs);
+        if own.flights == 0 {
+            None
+        } else if own.broken > most.broken {
+            let says = "of its flights of stairs lead nowhere";
+            Some(format!("{} {says}", own.broken))
+        } else if own.rise > 1.02 * most.rise {
+            let says = "units in one go, over a storey";
+            Some(format!("Its stairs climb {:.1} {says}", own.rise))
+        } else if own.even < most.even - UNEVEN {
+            Some("The steps of its stairs are not alike".into())
+        } else {
+            None
+        }
     }
 
     /// What must never be, in a sentence.
@@ -116,6 +140,9 @@ pub struct Band {
     pub high: [f32; 5],
     /// The most backs that show of any of them.
     pub backs: f32,
+    /// The most flights of one that lead nowhere, the highest climb and the
+    /// flight furthest out of step.
+    pub stairs: Stairs,
 }
 
 impl Band {
@@ -133,6 +160,20 @@ impl Band {
             out.high[k] = at(1.0).unwrap_or(0.0);
         }
         out.backs = own.iter().map(|j| j.backs).fold(0.0, f32::max);
+        let has = own.iter().map(|j| j.stairs).filter(|s| s.flights > 0);
+        let none = Stairs {
+            even: 1.0,
+            ..Stairs::default()
+        };
+        out.stairs = has.fold(none, |all, s| Stairs {
+            flights: all.flights + s.flights,
+            broken: all.broken.max(s.broken),
+            rise: all.rise.max(s.rise),
+            even: all.even.min(s.even),
+        });
+        if out.stairs.flights == 0 {
+            out.stairs.rise = STOREY;
+        }
         out
     }
 
@@ -344,6 +385,7 @@ pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
         faces: mass.skins.len(),
         holes,
         hanging,
+        stairs: stairs(mass),
         ..Judged::default()
     };
     if mass.skins.is_empty() || bounds[1][2] <= 0.0 {
@@ -483,6 +525,17 @@ mod tests {
         assert_eq!(corners(&line), 4);
         assert_eq!(corners(&[2.0; 30]), 0);
         assert_eq!(corners(&[]), 0);
+    }
+
+    #[test]
+    fn stairs_are_held_to_the_styles_own() {
+        let of = |rises: &[f32], landing| judge(&crate::fixtures::flight(rises, landing), &stone());
+        let band = Band::new(&[of(&[0.2; 8], true)]);
+        assert_eq!(of(&[0.2; 6], true).missteps(&band), None);
+        let why = |j: Judged| j.missteps(&band).unwrap();
+        assert!(why(of(&[0.2; 6], false)).ends_with("lead nowhere"));
+        assert!(why(of(&[0.2; 16], true)).ends_with("over a storey"));
+        assert!(why(of(&[0.2, 0.2, 0.1, 0.2, 0.2], true)).ends_with("not alike"));
     }
 
     #[test]

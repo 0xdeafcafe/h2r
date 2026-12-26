@@ -79,6 +79,73 @@ pub fn hall(bays: usize) -> Mass {
     m
 }
 
+/// A closed body 10 by 4 and 3 high from the origin, with two wings 3 wide on
+/// its far side: one at x 0 that ends at y 12, one at x 7 that ends at 9.
+pub fn comb() -> Mass {
+    let mut m = Mass::default();
+    let ring = [
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 9.0],
+        [7.0, 9.0],
+        [7.0, 4.0],
+        [3.0, 4.0],
+        [3.0, 12.0],
+        [0.0, 12.0],
+    ];
+    let high = 3.0;
+    for i in 0..ring.len() {
+        let ([a, b], [c, d]) = (ring[i], ring[(i + 1) % ring.len()]);
+        quad(
+            &mut m,
+            [[a, b, 0.0], [c, d, 0.0], [c, d, high], [a, b, high]],
+        );
+    }
+    for ([a, b], [c, d]) in [
+        ([0.0, 0.0], [10.0, 4.0]),
+        ([0.0, 4.0], [3.0, 12.0]),
+        ([7.0, 4.0], [10.0, 9.0]),
+    ] {
+        quad(
+            &mut m,
+            [[a, b, high], [c, b, high], [c, d, high], [a, d, high]],
+        );
+    }
+    m
+}
+
+/// Steps up along x, each as high as `rises` says, 0.3 deep and 2 wide. The
+/// last leads to a landing 3 deep when there is one.
+pub fn flight(rises: &[f32], landing: bool) -> Mass {
+    let mut m = Mass::default();
+    let mut z = 0.0;
+    for (i, rise) in rises.iter().enumerate() {
+        let x = 0.3 * i as f32;
+        let top = z + rise;
+        quad(
+            &mut m,
+            [[x, 2.0, z], [x, 0.0, z], [x, 0.0, top], [x, 2.0, top]],
+        );
+        let deep = if landing && i + 1 == rises.len() {
+            3.0
+        } else {
+            0.3
+        };
+        let far = x + deep;
+        quad(
+            &mut m,
+            [
+                [x, 0.0, top],
+                [far, 0.0, top],
+                [far, 2.0, top],
+                [x, 2.0, top],
+            ],
+        );
+        z = top;
+    }
+    m
+}
+
 /// A building as if it had been cut off a level.
 pub fn source(key: &str, mass: Mass) -> Source {
     let recipe = Recipe {
