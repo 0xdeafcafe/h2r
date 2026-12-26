@@ -150,7 +150,7 @@ A game draws it with or without a Forge session. A machine that
 runs the VM draws it, and so does a film's re-run. A client that does not
 run the script draws it from a walls cue ([rules-world-api.md](../rules/rules-world-api.md),
 "The show channel"): the authority sends the whole shown list when it
-changes and every 90 ticks while it is not empty, and the client reads each
+changes and every 90 ticks from the first one on, and the client reads each
 zone's shape from its own copy of the map. It is on in the built-in scripts, and a
 script that never calls it draws nothing.
 

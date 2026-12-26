@@ -116,6 +116,11 @@ saved and a packaged variant and false of a fetched one.
 | `load`, `duplicate` | as a saved one; the copy is a saved file |
 | `rename`, `delete` | refused, `variant_packaged`: "That map variant belongs to the package <id>. Duplicate it to change it." |
 
+A map package under `<data>/maps` holds map variants too, as `[[pack]]`
+layers ([maps.md](../../formats/content/maps.md#map-variants-in-a-package)).
+They are packaged variants with the handle `map:<directory>.<stem>`, given
+to the store by `variants::install_map_packages`.
+
 `list_with`, `load_with` and `suggestable_with` take the packaged
 variants as an argument in place of the installed ones; Studio and the
 tests call them. A package that is off takes its variants out of every
@@ -249,7 +254,8 @@ Every machine builds the map from its own disc; no built byte travels
 - **Getting the document.** From this machine's store by id
   (`MapGate::on_document`, `variants::by_id`: saved, fetched or packaged);
   else from Live. A host in a Live lobby whose pick is not on Live
-  uploads the document unlisted when the lobby's session names it
+  uploads the document its package was built from, unlisted, when the
+  lobby's session names it
   (`map_variants_live::share_pick`, tried again after 30 seconds when it
   fails), so it answers by id and is in no list. In a System Link
   game without Live a member must have the file; a member who does not

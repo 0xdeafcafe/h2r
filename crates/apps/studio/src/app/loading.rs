@@ -304,6 +304,12 @@ impl Loads {
         }
     }
 
+    /// Whether the reads beside a level's go to a worker too
+    /// ([`super::side_reads`]).
+    pub(super) fn reads_aside(&self) -> bool {
+        self.background && !self.replaying
+    }
+
     /// Changes whenever an open starts.
     pub fn generation(&self) -> u64 {
         self.generation
@@ -491,6 +497,7 @@ impl App {
         }
         self.loads.supersede(scenario_edit::session::SUPERSEDED);
         self.loads.generation += 1;
+        self.reads.forget_all();
         // The level is what the window shows from here.
         self.leave_home();
         let cache_key = match &open {
@@ -579,8 +586,16 @@ impl App {
     }
 
     /// Take the open in flight's result, if it is in, and make it the
-    /// open level. The window calls this between frames.
+    /// open level; take the reads beside it that are in
+    /// ([`super::side_reads`]) and the save that is written
+    /// ([`super::saves`]). The window calls this between frames.
     pub fn poll_loads(&mut self) -> bool {
+        let level = self.poll_level();
+        let saved = self.poll_saves();
+        self.poll_reads() || saved || level
+    }
+
+    fn poll_level(&mut self) -> bool {
         let Some(p) = self.loads.pending.as_ref() else {
             return false;
         };
@@ -603,9 +618,10 @@ impl App {
         true
     }
 
-    /// Wait for the open in flight (tests, `--screenshot`).
+    /// Wait for the open in flight, and the reads and the save beside it
+    /// (tests, `--screenshot`).
     pub fn wait_loads(&mut self) {
-        while self.loads.busy() {
+        while self.loads.busy() || self.reads.busy() || self.saves.busy() {
             if !self.poll_loads() {
                 std::thread::sleep(Duration::from_millis(2));
             }
@@ -651,10 +667,7 @@ impl App {
                 if let Open::Map { name } = &open {
                     // Its tags may still read: show them in the Tags tool.
                     if !self.is_mappack_map(name) && self.source.is_some() {
-                        self.browse_tags(Some(name));
-                        if self.browsing().is_some() {
-                            self.tool = ToolKind::Tags;
-                        }
+                        self.show_browse(name, false);
                     }
                 }
                 Err(msg)

@@ -480,6 +480,16 @@ level's `LevelId` nor its image.
   Once every member is installed and has a slot, **Use pack** selects
   its versions for the lobby's base-map choices. **Use original maps**
   clears the selection. B returns to the parent row.
+- **Map variants.** A package whose layers are all content packs
+  (`ModEntry::variant`) carries map variants of its base and no map
+  ([maps.md](maps.md#map-variants-in-a-package)). Its description says "A
+  map variant", its page's first fact is **Variant of** with the base map,
+  and once it is here the hint is "Installed. Change Map > Lockout." One
+  that cannot be used on this machine reads "Can't use" on its row, with
+  the reason in its description and as the page's body, and can still be
+  removed. The reason is asked for on the `h2-mods` thread
+  (`Repo::check_variants`), since it may hash the base map. A release's
+  variants take no part in **Use pack**.
 - **Installing.** Download runs `MapGate::install` on a thread of its own
   (`h2-live-mod`): the join's own checks and path (the manifest from
   `/v1/maps/{id}`, the base checked against the disc, each layer from

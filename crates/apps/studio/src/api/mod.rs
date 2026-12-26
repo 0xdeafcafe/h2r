@@ -1504,7 +1504,15 @@ impl Api {
 
     /// Runs one call: checks its params against the method's shape, then
     /// asks the providers, then the built-in methods.
+    ///
+    /// What it reads from the disc it reads inline, for its answer needs
+    /// it; `tag.browse` from the socket is held while a worker reads
+    /// (docs/apps/studio/loading.md, "The agent API").
     pub fn call(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
+        app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params))
+    }
+
+    fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
         let _scope = mem_watch::scope("agent.request");
         let methods = self.method_table();
         let Some(d) = methods.get(method) else {
@@ -1837,7 +1845,8 @@ impl Api {
             // While a level loads, calls wait their turn: each one after
             // the call that started it sees the level in
             // (docs/apps/studio/loading.md, "The agent API").
-            if app.loads.busy() {
+            let read = app.reads.busy() && self.held.front().is_some_and(|(_, replay)| *replay);
+            if app.loads.busy() || read {
                 while let Ok(inc) = rx.try_recv() {
                     self.held.push_back((inc, false));
                 }
@@ -1861,15 +1870,18 @@ impl Api {
         n
     }
 
-    /// How many calls wait on a level loading.
+    /// How many calls wait on a level loading or a map's tags being read.
     pub fn held(&self) -> usize {
         self.held.len()
     }
 
-    /// Whether the call just run started a level loading on its worker
-    /// since `generation`: it is held, to run again once the level is in.
-    fn hold_for_load(&mut self, app: &App, generation: u64, inc: server::Incoming) -> Option<server::Incoming> {
-        if app.loads.generation() != generation && app.loads.busy() {
+    /// Whether the call just run started a level loading on its worker, or
+    /// waits on a map's tags there, since `(opens, asked)`: it is held, to
+    /// run again once they are in.
+    fn hold_for_load(&mut self, app: &App, (opens, asked): (u64, u64), inc: server::Incoming) -> Option<server::Incoming> {
+        let level = app.loads.generation() != opens && app.loads.busy();
+        let read = app.reads.asked() != asked && app.reads.busy();
+        if level || read {
             self.held.push_front((inc, true));
             return None;
         }
@@ -1881,10 +1893,16 @@ impl Api {
     /// answered here: it is parked, so the window stays live
     /// ([`Self::settle_waits`]).
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
+        app.reads.socket = true;
+        self.take_one(app, inc);
+        app.reads.socket = false;
+    }
+
+    fn take_one(&mut self, app: &mut App, inc: server::Incoming) {
         // An agent connection's call: the scope, before anything else
         // (review.wait and game.wait_frame are not on its list, so are
         // never parked for it).
-        let generation = app.loads.generation();
+        let generation = (app.loads.generation(), app.reads.asked());
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
             let id = inc.request.id.clone();

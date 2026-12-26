@@ -554,6 +554,12 @@ impl Studio {
         if app.loads.busy() {
             return Some("loading");
         }
+        if app.reads.busy() {
+            return Some("reading");
+        }
+        if app.saves.busy() {
+            return Some("saving");
+        }
         None
     }
 
@@ -631,7 +637,7 @@ impl Studio {
         app.films_tick();
         // The disc folder's sources and an install's end, for Home.
         app.poll_content();
-        // The Extract tool's run: one tag a frame.
+        // The Extract tool's run: one tag a frame, a structure on a thread.
         app.extract_tick();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.

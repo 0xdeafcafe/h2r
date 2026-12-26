@@ -258,6 +258,9 @@ pub enum Request {
     /// (docs/apps/studio/game-view.md, "The game at rest").
     StartAtRest,
     StartWalkthrough,
+    /// `campaign.play`: the own game on the open map, played as this
+    /// campaign mission with its settings.
+    StartMission(Box<content::campaign_list::LevelInfo>),
     /// `game.settings {game_audio}`: the own game opens its audio device or not.
     GameAudio(bool),
     /// Rebuild a held editor game only when its own document changed setup.
@@ -355,7 +358,7 @@ impl Request {
             Self::WalkHere(_) | Self::Simulate | Self::Mode { .. } if !link.paired || link.own.is_none() => {
                 Some("wait until the live view of the level is ready")
             }
-            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge
+            Self::StartOwn | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
             | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
@@ -453,6 +456,8 @@ pub struct Bridge {
     /// `--serve`; off in tests; `game.settings {live_world}` sets it.
     pub live_world: bool,
     pub walkthrough: bool,
+    /// The campaign mission the own game plays, for a relaunch of its map.
+    pub mission: Option<Box<content::campaign_list::LevelInfo>>,
     /// The own game plays its sound (the Game menu's "Game audio"; default
     /// off, `--no-audio`). Saved with the layout ([`game_audio_ini`]).
     pub game_audio: bool,
@@ -589,6 +594,7 @@ impl Default for Bridge {
             figure: None,
             live_world: !cfg!(test),
             walkthrough: false,
+            mission: None,
             game_audio: false,
             start_failure: None,
             exited: None,

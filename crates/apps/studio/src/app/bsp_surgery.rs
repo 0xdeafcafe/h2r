@@ -15,12 +15,17 @@ use geometry_edit::mesh_edit::{MeshOp, SelectHow, SelectMode};
 use geometry_edit::{Snip, SnipKind, Target, TargetKind};
 
 use super::App;
+use super::bsp_whole::SelectTool;
 
 /// The Geometry tool's surgery settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Surgery {
     /// Where Select connected stops.
     pub connected: Connected,
+    /// What a left drag in the World draws round the piece: a box or a
+    /// lasso (`viewport/mesh_tool.rs`). The two of the whole BSP's tools
+    /// one area has.
+    pub drag: SelectTool,
     /// Draw the structure's open and non-manifold edges in the World.
     pub show_open_edges: bool,
     /// The numeric move and turn (degrees about up) Move and Copy use.
@@ -33,7 +38,14 @@ pub struct Surgery {
 
 impl Default for Surgery {
     fn default() -> Self {
-        Surgery { connected: Connected::default(), show_open_edges: false, translate: [0.0; 3], rotate: 0.0, instance: None }
+        Surgery {
+            connected: Connected::default(),
+            drag: SelectTool::Box,
+            show_open_edges: false,
+            translate: [0.0; 3],
+            rotate: 0.0,
+            instance: None,
+        }
     }
 }
 
@@ -43,7 +55,8 @@ pub enum SurgeryAction {
     /// The selected faces grown to the connected piece, stopped where
     /// [`Surgery::connected`] says.
     SelectConnected,
-    /// The faces inside a lasso drawn in the World, seen from `eye`.
+    /// The faces inside a lasso given in the world, seen from `eye`
+    /// (`bsp.mesh.select`).
     SelectLasso { eye: [f32; 3], points: Vec<[f32; 3]>, how: SelectHow },
     /// Snip the selected piece: to an instance, or within the structure
     /// (moved, or with `copy`, copied), by `matrix`.
@@ -57,6 +70,8 @@ pub enum SurgeryAction {
     /// selection).
     PickInstance(Option<(usize, usize)>),
     ShowOpenEdges(bool),
+    /// What a left drag in the World draws ([`Surgery::drag`]).
+    Drag(SelectTool),
 }
 
 /// The structure's seal for the tool and `bsp.mesh.sealed`.
@@ -129,6 +144,10 @@ impl App {
             }
             SurgeryAction::ShowOpenEdges(on) => {
                 self.surgery.show_open_edges = on;
+                Ok(())
+            }
+            SurgeryAction::Drag(tool) => {
+                self.surgery.drag = tool;
                 Ok(())
             }
         }

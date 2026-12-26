@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use geometry_edit::Target;
+use geometry_edit::whole::in_shape;
 use geometry_edit::mesh_edit::math::{self, Vec3};
 use geometry_edit::mesh_edit::{DeleteWhat, EdgeId, FaceId, MergeAt, Mesh, MeshOp, SelectHow, SelectMode};
 use scenario_edit::geometry::{Camera, Ray};
@@ -481,10 +482,7 @@ pub fn click_ops(mesh: &Mesh, ray: &Ray, extend: bool) -> Vec<MeshOp> {
     }
 }
 
-/// The elements of `mode`'s kind inside the rectangle between `a` and
-/// `b` of a picture `project` draws (0..1, x right, y down): a vertex by
-/// where it is drawn, an edge with both ends inside, a face with every
-/// corner inside. A vertex behind the camera is outside.
+/// [`shape_ids`] of the rectangle between `a` and `b`.
 pub fn box_ids(
     mesh: &Mesh,
     mode: SelectMode,
@@ -492,13 +490,23 @@ pub fn box_ids(
     a: [f32; 2],
     b: [f32; 2],
 ) -> Vec<u32> {
-    let lo = [a[0].min(b[0]), a[1].min(b[1])];
-    let hi = [a[0].max(b[0]), a[1].max(b[1])];
+    shape_ids(mesh, mode, project, &[a, b])
+}
+
+/// The elements of `mode`'s kind inside `shape`, two corners of a box or
+/// the points of a lasso ([`in_shape`]), on a picture `project` draws
+/// (0..1, x right, y down): a vertex by where it is drawn, an edge with
+/// both ends inside, a face with every corner inside. A vertex behind the
+/// camera is outside.
+pub fn shape_ids(
+    mesh: &Mesh,
+    mode: SelectMode,
+    project: impl Fn(Vec3) -> Option<[f32; 2]>,
+    shape: &[[f32; 2]],
+) -> Vec<u32> {
     let inside: BTreeSet<u32> = mesh
         .vert_ids()
-        .filter(|&v| {
-            project(mesh.position(v)).is_some_and(|p| (0..2).all(|k| p[k] >= lo[k] && p[k] <= hi[k]))
-        })
+        .filter(|&v| project(mesh.position(v)).is_some_and(|p| in_shape(p, shape)))
         .map(|v| v.0)
         .collect();
     match mode {
@@ -519,7 +527,12 @@ pub fn box_ids(
 /// A box drag from `a` to `b` on a picture `camera` drew at `aspect`:
 /// what is inside becomes the selection, or with `extend` joins it.
 pub fn box_ops(mesh: &Mesh, camera: &Camera, aspect: f32, a: [f32; 2], b: [f32; 2], extend: bool) -> Vec<MeshOp> {
-    let ids = box_ids(mesh, mesh.selection().mode(), |p| camera.project(p, aspect), a, b);
+    shape_ops(mesh, camera, aspect, &[a, b], extend)
+}
+
+/// [`box_ops`] for a `shape` drawn: a box's two corners, or a lasso.
+pub fn shape_ops(mesh: &Mesh, camera: &Camera, aspect: f32, shape: &[[f32; 2]], extend: bool) -> Vec<MeshOp> {
+    let ids = shape_ids(mesh, mesh.selection().mode(), |p| camera.project(p, aspect), shape);
     vec![MeshOp::Select {
         ids,
         how: if extend { SelectHow::Add } else { SelectHow::Set },

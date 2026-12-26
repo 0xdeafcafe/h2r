@@ -3,6 +3,7 @@ use map::TagId;
 
 use super::disc_search::Grouping;
 use super::disc_values;
+use super::side_reads::Then;
 use super::{App, NavAction, TagAction, tag_api, tag_doc::TagDoc};
 
 #[derive(Default)]
@@ -97,6 +98,12 @@ impl App {
         let local = self.session.is_open()
             && open_map_name(self).is_some_and(|m| m.eq_ignore_ascii_case(map));
         let current = self.browsing().is_some_and(|m| m.eq_ignore_ascii_case(map));
+        if !local && !current {
+            let again = DiscAction::Open { map: map.to_owned(), tag, field: field.clone() };
+            if self.browse_waits(map, Some(Then::Run(super::Action::Disc(again)))) {
+                return Ok(());
+            }
+        }
         // Validate the destination before replacing the inspected map. The same
         // datum in two levels commonly names two different tags.
         let next = if local || current {

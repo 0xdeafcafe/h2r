@@ -19,7 +19,7 @@
 //! file = "snipers.ppf"
 //! sha256 = "..."
 //!
-//! [[pack]]                   # content packs, applied in memory later
+//! [[pack]]                   # map variants of the base, `.h2mapvariant`
 //! file = "spawns.toml"
 //! sha256 = "..."
 //!
@@ -69,7 +69,8 @@ pub struct Manifest {
     /// File layers, applied to the base in order.
     #[serde(default, rename = "patch", skip_serializing_if = "Vec::is_empty")]
     pub patches: Vec<Layer>,
-    /// Content packs (`map-variant`), applied in memory after the load.
+    /// Content packs: map variants of the base (`.h2mapvariant`), each
+    /// listed and built as a saved one is. They change no byte of the map.
     #[serde(default, rename = "pack", skip_serializing_if = "Vec::is_empty")]
     pub packs: Vec<Layer>,
     /// Format 2 has exactly one local Forge layer.
@@ -387,6 +388,17 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    /// Whether the package holds map variants of its base and no map of its
+    /// own: its bytes are the base's, so it is not listed as a map.
+    pub fn only_packs(&self) -> bool {
+        !self.packs.is_empty() && !self.changes_map()
+    }
+
+    /// Whether the package's map differs from the disc's map of its name.
+    pub fn changes_map(&self) -> bool {
+        self.base.derived || !self.patches.is_empty() || !self.forge.is_empty() || !self.variants.is_empty()
+    }
+
     /// The name every screen shows: the package's, or for a mode's variant
     /// of its base map, the mode then the map (`Firefight · Lockout`,
     /// [`variant_name`]).

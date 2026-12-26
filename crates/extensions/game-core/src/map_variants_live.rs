@@ -180,9 +180,7 @@ pub fn share_pick() {
         use timeline::host_clock::Instant;
         /// The pick shared last, and when to try again if that failed.
         static SHARED: Mutex<Option<(content::MapId, Option<Instant>)>> = Mutex::new(None);
-        let (Some(hle), Some(data)) = (live(), DATA.get().cloned()) else {
-            return;
-        };
+        let Some(hle) = live() else { return };
         let Some(pick) = crate::map_variant::picked() else {
             return;
         };
@@ -198,9 +196,7 @@ pub fn share_pick() {
             .name("h2-map-variant-share".into())
             .spawn(move || {
                 let send = |text: &str| hle.upload_map_variant(text, true, UPLOAD_WAIT);
-                // Off the game thread: a build holds the installed maps.
-                let installed = crate::map_variant::installed(&pick.map);
-                match share_with(&data, &pick, installed.as_ref(), send) {
+                match share_with(&pick, send) {
                     Ok(()) => logging::info!(target: "map_variants", "{} is on Live for the lobby", pick.name),
                     Err(why) => {
                         logging::warn!(target: "map_variants", "{} is not on Live for the lobby: {why}", pick.name);
@@ -214,14 +210,19 @@ pub fn share_pick() {
     }
 }
 
-/// [`share_pick`]'s body over any Live client.
+/// [`share_pick`]'s body over any Live client. The document is the one in
+/// the pick's package, which the session names: the store's file may have
+/// been saved again since the pick.
 pub fn share_with(
-    data: &std::path::Path,
     pick: &crate::map_variant::Picked,
-    installed: Option<&content_hash::Sha256>,
     send: impl Fn(&str) -> Result<LiveMapVariant, FetchError>,
 ) -> Result<(), String> {
-    let doc = variants::load(data, &pick.map, &pick.file, installed).map_err(|e| e.to_string())?;
+    let crate::map_variant::Prep::Ready(dir) = &pick.prep else {
+        return Err("it is not built".into());
+    };
+    let doc = crate::map_variant::document_in(dir)
+        .map_err(|e| e.sentence)?
+        .ok_or("its package holds no document")?;
     let text = doc.canonical_json().map_err(|e| e.to_string())?;
     send(&text).map(|_| ()).map_err(|e| e.to_string())
 }
@@ -292,45 +293,6 @@ mod tests {
         };
         assert_eq!(upload_with(&d, Some(&data), send), Ok(()));
         assert!(variants::has_live(&data, "fixture", &id));
-        let _ = std::fs::remove_dir_all(&data);
-    }
-
-    /// The lobby's pick is sent by what the store holds; one it lost is
-    /// named, and nothing is sent.
-    #[test]
-    fn the_lobbys_pick_is_shared_from_the_store() {
-        use crate::map_variant::{Picked, Prep};
-        let data = temp("share");
-        let d = doc("Castle");
-        let file = variants::save(&data, &d, false).unwrap();
-        let text = d.canonical_json().unwrap();
-        let mut pick = Picked {
-            map: "fixture".into(),
-            lobby_map: Some(7),
-            file,
-            name: "Castle".into(),
-            id: Some(content::MapId::forge(d.base.sha256, d.id().unwrap())),
-            prep: Prep::Building,
-            kit: false,
-            ground: false,
-            waves: None,
-        };
-        let row = LiveMapVariant {
-            id: d.id().unwrap().to_string(),
-            name: "Castle".into(),
-            base_map: "fixture".into(),
-        };
-        let sent = std::sync::Mutex::new(0);
-        let send = |got: &str| {
-            assert_eq!(got, text);
-            *sent.lock().unwrap() += 1;
-            Ok(row.clone())
-        };
-        assert_eq!(share_with(&data, &pick, Some(&d.base.sha256), send), Ok(()));
-        assert_eq!(*sent.lock().unwrap(), 1);
-        pick.file = "gone".into();
-        assert!(share_with(&data, &pick, Some(&d.base.sha256), send).is_err());
-        assert_eq!(*sent.lock().unwrap(), 1);
         let _ = std::fs::remove_dir_all(&data);
     }
 

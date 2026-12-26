@@ -101,9 +101,10 @@ fn the_authority_sends_the_music_when_it_changes_and_repeats_it() {
     assert!(music_due(Some((Some(1), 5)), Some(2), 6));
     assert!(!music_due(Some((Some(1), 5)), Some(1), 5 + repeat - 1));
     assert!(music_due(Some((Some(1), 5)), Some(1), 5 + repeat));
-    // Silence goes once.
+    // Silence goes at once, and again for a client that missed it.
     assert!(music_due(Some((Some(1), 5)), None, 6));
-    assert!(!music_due(Some((None, 6)), None, 6 + repeat * 3));
+    assert!(!music_due(Some((None, 6)), None, 6 + repeat - 1));
+    assert!(music_due(Some((None, 6)), None, 6 + repeat));
 }
 
 /// `announce` makes the game's own event of the type and index the name

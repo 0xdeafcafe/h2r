@@ -165,10 +165,9 @@ fn paint_row(ui: &Ui, texture: Option<dear_imgui_rs::TextureId>, glyph: theme::t
 /// The glyph that stands in for a picture not drawn yet, points.
 const GLYPH: f32 = 20.0;
 
-/// Put a picked character on the page. The head and the Character card
-/// name it, so the stat line keeps only a failure.
+/// Put a picked character on the page.
 pub(super) fn pick_character(app: &mut App, map: &str, object: TagId) {
-    app.pose.said = app.pose_pick(map, object).err().map(|e| Err(e.to_string()));
+    app.pose_show(map, object);
 }
 
 /// The picker: a search, then every map's posable objects by map

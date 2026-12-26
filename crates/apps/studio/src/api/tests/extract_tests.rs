@@ -168,6 +168,21 @@ fn a_sound_extracts_as_wav_and_flac_with_its_sidecar() {
 }
 
 #[test]
+fn a_permutations_import_name_is_in_its_file_name_and_the_sidecar() {
+    let t = Temp::new("extract-sound-names");
+    let (mut api, mut app) = open(&t, crate::api::sound::tests::named_sound_map());
+    let ask = json!({"tags": [SOUND], "out": t.path("out").display().to_string()});
+    let plan = call(&mut api, &mut app, m::EXTRACT_PLAN, ask.clone());
+    // The name's colon is one no file system need take.
+    assert!(plan.to_string().contains("blaster.r0.p0.fire_1.wav"), "{plan}");
+    let files = written(&call(&mut api, &mut app, m::EXTRACT_RUN, ask));
+    ending(&files, "blaster.r0.p0.fire_1.wav");
+    let side: Value = serde_json::from_slice(&std::fs::read(ending(&files, "blaster.sound.json")).unwrap()).unwrap();
+    let row = &side["permutations"][0];
+    assert_eq!((row["range_name"].clone(), row["name"].clone()), (json!("default"), json!("fire:1")));
+}
+
+#[test]
 fn a_bitmap_extracts_as_png_and_dds() {
     let t = Temp::new("extract-bitmap");
     let mut app = app(&t);
@@ -193,6 +208,69 @@ fn a_bitmap_extracts_as_png_and_dds() {
     // BGRA: blue first.
     assert_eq!(&dds[128..132], &[20, 60, 200, 255]);
     ending(&files, "floor.bitmap.json");
+}
+
+/// The invented textured level's floor is 4 by 4 world units.
+#[test]
+fn a_structure_extracts_as_a_glb_with_its_collision_and_an_obj() {
+    let t = Temp::new("extract-structure");
+    let (mut api, mut app) = open(&t, scenario_edit::fixture::fixture_with_textured_level());
+    let out = t.path("out").display().to_string();
+    let ask = |options: Value| json!({"kinds": ["structure"], "out": out, "options": options});
+    let options = json!({"obj": true, "collision": true, "up": "z", "units": "world"});
+    let plan = call(&mut api, &mut app, m::EXTRACT_PLAN, ask(options.clone()));
+    assert_eq!(plan["files"], 3, "{plan}");
+    assert!(!t.path("out").exists(), "a plan writes nothing");
+    let r = call(&mut api, &mut app, m::EXTRACT_RUN, ask(options));
+    assert_eq!((&r["failed"], &r["files"]), (&json!(0), &json!(3)), "{r}");
+    let files = written(&r);
+    let read = |path: PathBuf| structure_import::gltf::read(&std::fs::read(path).unwrap(), None).unwrap();
+    let scene = read(ending(&files, ".glb"));
+    let floor = scene.meshes.iter().find(|m| m.name == "cluster_0").expect("the cluster's mesh");
+    assert_eq!(floor.triangles.len(), 2);
+    assert!(floor.positions.contains(&[4.0, 4.0, 0.0]), "{:?}", floor.positions);
+    assert!(scene.meshes.iter().any(|m| m.name == "collision"), "the collision asked for");
+    let obj = std::fs::read_to_string(ending(&files, ".obj")).unwrap();
+    assert_eq!(obj.lines().filter(|l| l.starts_with("f ")).count(), scene.triangles());
+    assert!(obj.contains("o cluster_0") && obj.contains("v 4 4 0"), "{obj}");
+    ending(&files, ".mtl");
+
+    // glTF's own frame and metres, the drawn meshes alone, no pictures.
+    let r = call(&mut api, &mut app, m::EXTRACT_RUN, ask(json!({"materials": false})));
+    let files = written(&r);
+    let glb = ending(&files, ".glb");
+    assert_eq!(files.len(), 1);
+    assert!(glb_json(&std::fs::read(&glb).unwrap()).get("images").is_none(), "no pictures asked for");
+    let scene = read(glb);
+    assert!(scene.meshes.iter().all(|m| m.name != "collision" && m.name != "portals"));
+    let far = scene.meshes.iter().flat_map(|m| &m.positions).map(|p| p[2]).fold(f32::MAX, f32::min);
+    assert!((far + 4.0 * 3.048).abs() < 1e-3, "the game's +Y is glTF's -Z: {far}");
+}
+
+/// The window's run: the frame that starts a structure does not wait for
+/// it, and its row is there once the thread is done.
+#[test]
+fn a_structure_is_written_off_the_frame() {
+    let t = Temp::new("extract-structure-thread");
+    let (_, mut app) = open(&t, scenario_edit::fixture::fixture_with_textured_bsp());
+    let tags: Vec<_> = app
+        .extract_candidates()
+        .into_iter()
+        .filter(|i| i.kind == crate::app::extract::Kind::Structure)
+        .map(|i| i.tag)
+        .collect();
+    assert_eq!(app.extract_start(&tags, t.path("out"), Default::default()), Ok(1));
+    app.extract_tick();
+    assert!(app.extract.job.as_ref().is_some_and(|j| j.results.is_empty()), "the frame did not wait");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while app.extract.job.is_some() {
+        assert!(std::time::Instant::now() < until, "the structure never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        app.extract_tick();
+    }
+    let row = &app.extract.last[0];
+    assert_eq!((row.error.as_deref(), row.files.len()), (None, 1));
+    assert!(row.files[0].is_file());
 }
 
 #[test]

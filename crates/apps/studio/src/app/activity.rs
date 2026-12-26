@@ -118,6 +118,12 @@ impl App {
                 Amount::Steps { done: p.step as u64, of: p.of as u64 },
             ));
         }
+        if let Some(what) = self.saves.running() {
+            out.push(Task::new("save", what, "", Amount::Unknown));
+        }
+        if let Some(what) = self.reads.running() {
+            out.push(Task::new("read", what, "", Amount::Unknown));
+        }
         if let Some((done, total, last)) = self.workspace.extraction() {
             let amount = if total == 0 {
                 Amount::Unknown

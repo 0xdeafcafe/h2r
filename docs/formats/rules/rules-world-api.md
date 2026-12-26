@@ -133,8 +133,8 @@ engine does not replicate, is one of two things:
   cue (`rules::show::Cue::Walls`, kind 2) holds the whole list of areas
   the script shows (`show_area`; at most 8, each a netgame flag's index
   in 12 bits and a team in 4, 17 bytes at most). The authority sends it
-  when the list changes, an emptied list included, and again every 90
-  ticks while the list is not empty, so a machine that joins late has it
+  when the list changes and again every 90 ticks from the first list on, an
+  emptied list included, so a machine that joins late or misses a cue has it
   within a second or two. A client that gets it reads each zone's shape
   from its own copy of the map (`rules/world/walls.rs`, `client`),
   draws the walls through the markers' world-line source and takes an
@@ -148,6 +148,9 @@ engine does not replicate, is one of two things:
   The pickers' offer cue (`rules::show::Cue::Pick`, kind 4) holds each
   picker's offer the same way, for the players a client would ask
   ([Pickers](#pickers)).
+  A script that goes, at the game's end or because it stopped in the middle
+  of one, sends each of these cues it had sent once more, empty
+  (`Runtime::clear_viewers`), so no client keeps drawing or playing for it.
 
 An audience is a 16-bit mask of player slots. A text is an index into
 the blob's string table and a sound an index into its tag table, so a
@@ -167,7 +170,8 @@ The `Show` record is built (**Code**, `crates/live/actor-net/src/wire.rs`,
 offers the state it holds after each tick
 (`rules/world/show.rs::offer_state`), the budget coalesces the offers to
 at most 5 a second and one rides every key whole, an empty record
-retracts the last state, and the digest beside the actor set's carries
+retracts the last state and hides the HUDs it fed (the music stays until its
+own cue stops it, `retract_held`), and the digest beside the actor set's carries
 the hash of the state the peer was last offered, whose mismatch asks for
 a `Key` (**Code**, `rules::show::State` is at most 244 bytes; a `Viewer`
 holds the newest record that answers its blob and draws the HUDs from

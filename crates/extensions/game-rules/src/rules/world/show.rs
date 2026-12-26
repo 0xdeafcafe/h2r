@@ -220,6 +220,13 @@ pub fn held_bytes() -> Option<Vec<u8>> {
 /// empty.
 pub fn clear_held() {
     *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
+    retract_held();
+}
+
+/// Forgets the held state alone, which the authority took back, and hides the
+/// HUDs it fed. The music is not the state's: it plays until its own cue stops
+/// it, which has to know what plays.
+fn retract_held() {
     let held = lock(&HELD).take();
     if held.is_some() {
         hud::clear();
@@ -261,7 +268,7 @@ fn script_ir(m: &dyn GuestMemory) -> Option<Arc<Ir>> {
 pub async fn receive(cx: &Cx, shows: &[Vec<u8>]) {
     for bytes in shows {
         if bytes.is_empty() {
-            clear_held();
+            retract_held();
             continue;
         }
         if let Err(why) = receive_one(cx, bytes) {
@@ -802,6 +809,23 @@ mod tests {
         assert_eq!(held.take((40, 0), None), None, "late");
         assert_eq!(held.take((120, 0), None), Some((calm(), None)));
         assert_eq!(held.take((130, 0), None), None);
+    }
+
+    /// The authority takes its state back when its script goes, in a record
+    /// that can come before the cue that stops the music: the client still
+    /// knows what plays, so that cue stops it. A new match forgets both.
+    #[test]
+    fn a_retracted_state_leaves_the_music_to_its_own_cue() {
+        let calm = || Some("sound/calm".to_string());
+        *lock(&MUSIC_HELD) = MusicHeld { seen: Some((9, 0)), on: calm() };
+        *lock(&HELD) = Some(vec![1]);
+        retract_held();
+        assert_eq!(held_bytes(), None);
+        assert_eq!(lock(&MUSIC_HELD).take((10, 0), None), Some((calm(), None)));
+
+        *lock(&MUSIC_HELD) = MusicHeld { seen: Some((9, 0)), on: calm() };
+        clear_held();
+        assert_eq!(lock(&MUSIC_HELD).on, None);
     }
 
     #[test]

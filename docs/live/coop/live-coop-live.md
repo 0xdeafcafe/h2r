@@ -98,7 +98,9 @@ host's campaign start applies it as for any campaign. A co-op guest's
 campaign start applies exactly the host's skulls instead of its own
 profiles': the engine's into the array (`skulls::coop_start`), and our own
 (from 15, `coop_live::ours_of`) to `skulls_custom`, which acts on them as on
-the host. The host advertises both (`coop_live::host_campaign_skulls`).
+the host. The host advertises both (`coop_live::host_campaign_skulls`), and
+again within a ping round (2 s) when it picks other skulls or another skull
+set with the lobby open (`coop_live::Lobby::sync_retail`).
 
 ### 10.2 Session plumbing
 

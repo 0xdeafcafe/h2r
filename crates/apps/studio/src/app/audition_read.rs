@@ -217,7 +217,7 @@ fn held_of(done: &Done) -> HeldSound {
             },
         })
         .collect();
-    HeldSound { map: done.map.clone(), info: info_of(&l.header, &l.gestalt, &l.sound), takes }
+    HeldSound { map: done.map.clone(), info: info_of(&l.header, &l.gestalt, &l.sound, |_| None), takes }
 }
 
 fn ms_since(t: Instant) -> u64 {

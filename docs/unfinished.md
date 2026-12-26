@@ -35,10 +35,10 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
-| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, Studio's own play button sending the settings | M | game |
+| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, from the campaign picker and from Studio | M | game |
 | [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, team size, extra weapons, every weapon slot in the game's editor, lobby texts | names with any character | L | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |
-| [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | applying `map-variant` packs (M), Serenity deltas (refused by name, L) | L | |
+| [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens, `map-variant` packs as the lobby's map variants | a pack played in a running game, Serenity deltas (refused by name, L) | L | game |
 | [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed (S); running the title update is [its own design](formats/map/title-updates.md) | S | game |
 | [Pogo Stick](live/superbounce/pogo-stick.md) | the weapon and its tricks | the Elite's own pose set | M | owner, game |
 | [Scripted HUDs](tools/hud-kit/hud-kit.md) | the kit, prompts, banners, navpoints, the Superbounce and Firefight HUDs, the scripts' objective HUDs | the colour hook and flash, the pointer's turn, the game's `hud.kit` method | M | game |
@@ -102,7 +102,7 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
-| [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying | saving a snipped instance (slice 6), its lasso in the World (slice 5) | M | |
+| [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6), with its collision, physics and lightmap tables | L | game |
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
 | [Model editor](apps/studio/model-editor.md) | one render section at a time | full materials; no game has loaded a saved patch | M | game |
 | [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings, curves, shaders, effects | shader template parameter names (S3), re-recording from input (K4), writing Xbox shader programs (S6) | L | game |
@@ -116,13 +116,13 @@ picking one up. Finished features are in [features.md](features.md).
 | [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, starts with bots and in Forge from the Launch dialog and `game.start` | a normal round, not a Forge session, in a map variant (`h2 play` refuses `--map-variant` without `--forge`), the picture of a game over `tcp://` | M | window |
 | [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, drawing its marks, the concept board, the look and lighting | depth and normal passes, a scoped agent session, a picked sky, props | L | owner |
 | [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Why, Layers, Values, Mind, Targets and Sim lenses, the ring (I2 to I7, I9) | L | game |
-| [Click to edit](apps/studio/click-to-edit.md) | C1 to C3 | one undo timeline (C4), clicking a live object (C5), a unique copy of a tag chain (C6) | M | |
+| [Click to edit](apps/studio/click-to-edit.md) | C1 to C5 | a unique copy of a tag chain (C6): new tags in the document, a save that rebuilds the map | L | game |
 | [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | start and item previews, links, motion and flight previews (GO4 to GO11) | L | |
 | [Path tool](tools/path-array/studio-path-tool.md) | drawing a curve, repeating pieces along it on a level, `path.*` | Forge variants, which have no field for a recipe | M | |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
 | [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener or issues a grant, the Agent panel | M | owner |
-| [Extract](apps/studio/extract.md) | `h2 studio extract` and the page: sounds, models, bitmaps, strings, placements | BSP geometry, sound permutation names | M | |
-| [Loading](apps/studio/loading.md) | levels on a worker | a browsed map's tags, bitmaps, models and saves still block the UI | M | |
+| [Extract](apps/studio/extract.md) | `h2 studio extract` and the page: sounds, models, bitmaps, structures, strings, placements | a structure's lightmap UVs | S | |
+| [Loading](apps/studio/loading.md) | levels, another map's tags, bitmaps, meshes and the open map's saves on a worker | opening a source, the preview of a hovered tag, a check run and a save of several documents at once still block the UI | M | |
 | [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
 | [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |
 

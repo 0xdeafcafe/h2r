@@ -1,6 +1,6 @@
 # Maps: new, edited, patched and shared
 
-Status: Partly built. The package loader, the editor's package tools, the multiplayer slots, Live sharing and the in-game Mods screens are built; SPPF imports convert to standard patch layers. Applying `map-variant` content packs and decoding Serenity deltas remain open.
+Status: Partly built. The package loader, the editor's package tools, the multiplayer slots, Live sharing and the in-game Mods screens are built; SPPF imports convert to standard patch layers. Decoding Serenity deltas remains open.
 Code: `crates/formats/content` (manifest, `MapId`, patch readers, resolver), `crates/runtime/vfs/src/packages.rs`, `crates/extensions/game-core/src/new_maps.rs`, `crates/live/live-hle/src/maps.rs`, `crates/extensions/game-core/src/mods_screen.rs`. Tests: `crates/formats/content`, `crates/runtime/vfs/tests/packages.rs`, `crates/extensions/game-core/src/new_maps/tests.rs`.
 Switch: `H2_MAP_DIR` (developer override for `\maps\<name>.map`), listed in [switches.md](../../runtime/switches.md).
 
@@ -10,8 +10,8 @@ Retail and Map Pack slots keep their original paths. The VFS resolves the
 package and applies its file patches when the game opens the mod path.
 See [multiplayer map selection](../../extensions/game/map-select.md) for the menu.
 
-The editor saves edited `.map` files. The resolver validates and lists
-map-variant packs; applying those packs at load is design only.
+The editor saves edited `.map` files. A package's map variants are listed
+under its base map in the lobby ("Map variants in a package").
 [Scenario editor](../../tools/scenario-edit/scenario-editor.md) ·
 [Storage](../../runtime/vfs/storage.md#map-overrides) ·
 [Feature engine](../../hooking/hooks/feature-engine.md)
@@ -33,10 +33,9 @@ Every map the game loads is resolved from:
   checked by SHA-256; or a whole user-made `.map` (no retail base);
 - zero or more **file patches**, applied in order to the base's bytes:
   PPF, IPS or BPS, including those converted from SPPF or VCDIFF at import;
-- zero or more **content packs** of kind `map-variant`
-  ([feature-engine.md](../../hooking/hooks/feature-engine.md)): field-level edits such
-  as spawn or weapon placement. Packages list and validate these layers.
-  Applying them to loaded tag data is planned.
+- zero or more **content packs**, each a map variant of the base: the
+  `.h2mapvariant` document a player saves in Forge ("Map variants in a
+  package"). They change no byte of the map.
 
 A **map package** is the manifest that lists those, plus display data:
 
@@ -58,8 +57,8 @@ sha256 = "…"                 # of the user's disc map; never committed
 file = "snipers.ppf"
 sha256 = "…"
 
-[[pack]]                     # tag layer, in order
-file = "spawns.toml"
+[[pack]]                     # a map variant of the base
+file = "castle.h2mapvariant"
 sha256 = "…"
 
 [result]
@@ -123,6 +122,37 @@ display data, not part of the `MapId`; its layers are, as for any package.
 "The kit"); the map picker lists one under its original map
 ([map-select.md](../../extensions/game/map-select.md)). The manifest
 refuses a mode that is not a lower-case word and a derived base.
+
+### Map variants in a package
+
+A `[[pack]]` is a `.h2mapvariant` file
+([forge-map-variants-files.md](../../extensions/forge/forge-map-variants-files.md)).
+When the map list is installed, `map_variant::map_packages::read` checks
+each one and gives it to the map variant store
+(`forge::files::variants::install_map_packages`). From there it is a
+variant like any other: Change Map and the Map Variant picker list it
+under its base map, and picking it builds it from the disc's map. Its
+handle is `map:<directory>.<file stem>`.
+
+A package with packs and no `[[patch]]` is not a map of its own
+(`Manifest::only_packs`), since its map is the disc's, and takes no slot in
+the map list.
+
+One that cannot be used is listed in the picker with the reason, and
+logged; nothing plays in its place:
+
+| Why | The sentence |
+|---|---|
+| the disc lacks the base map | "Castle needs lockout, which is not installed." |
+| the disc's map, or the hash the document names, is another | "Castle was made for another version of lockout." |
+| the document is of another map than `[base]` | "Castle was made for midship, not lockout." |
+| the package also patches the map: a variant builds from the disc's map, so the patch would be lost | "Castle is a variant of lockout, which its package changes." |
+| the file's SHA-256 is not the manifest's | "castle is not the file its package names." |
+| the file is no Forge document, such as a `.toml` | "castle is not a map variant." |
+
+A package downloaded, removed or written while the game runs changes the
+lists at once, as a map does (section 3). A Live lobby that picks such a
+variant shares its document as it does a saved one's.
 
 ### Identity: `MapId`
 
@@ -234,8 +264,8 @@ against the retail base or the package's whole-map layer on first open
   on each use), never the one just built.
 - For an aliased mod, the VFS serves the alias in the header's short-name
   field, outside the checksum. The original layer files stay intact.
-- Content packs are hash-checked and listed (`Resolved::packs`) for the
-  feature engine; nothing applies them.
+- Content packs are hash-checked and listed (`Resolved::packs`); the map's
+  bytes do not hold them.
 - A wrong base or damaged layer raises a load error at the mod path.
 
 In the VFS the registered map resolves over the read-only disc region or

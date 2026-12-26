@@ -165,8 +165,8 @@ Notes on some:
 - **Sounds.** `sound.read` lists a `snd!` tag of the map the Tags tool
   shows: its header (`flags`, `class`, `class_name`, and `fields`: the
   playback row's `gain_db`, `gain_range_db`, `pitch_cents` and `distance`,
-  null when the gestalt has none), every pitch range with its permutations
-  (`encoded_bytes`, `chunks`, `gain_db`, `skip_fraction`), and for the permutation asked for (range 0,
+  null when the gestalt has none), every pitch range with its import `name`
+  and its permutations (`name`, null when the map has no text for it, `encoded_bytes`, `chunks`, `gain_db`, `skip_fraction`), and for the permutation asked for (range 0,
   permutation 0 by default) its decoded `channels`, `rate`, `frames`,
   `duration_ms` and `bins` waveform columns of `[low, high]` 16-bit
   peaks, and its `mouth` curve. A permutation that cannot be decoded

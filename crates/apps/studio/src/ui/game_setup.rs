@@ -860,8 +860,8 @@ pub fn campaign_inspector(ui: &Ui, app: &App, st: &GameSetupUi, actions: &mut Ve
     let set = |actions: &mut Vec<Action>, v: serde_json::Value| campaign(actions, CampaignEdit::Set { index: i, set: v });
     theme::section(ui, &m.name);
     controls::readout(ui, &format!("{} · {}", game_label(m.game.as_deref().unwrap_or("halo2")), m.map), None);
-    // The game's start takes none of the settings below from Studio: the
-    // button says what it does, Open level or Start level with defaults.
+    // The button says what it does: Open level, or Start mission, which
+    // sends the settings below.
     // A mission whose level does not open (missing, or its source not
     // imported) offers no Open: one line says why, with the action that
     // fixes it. They come first, so the settings never push them out of
@@ -875,13 +875,13 @@ pub fn campaign_inspector(ui: &Ui, app: &App, st: &GameSetupUi, actions: &mut Ve
         ui.set_item_tooltip(controls::tooltip(why));
     }
     controls::action_group(ui, |row| {
-        let label = if open { "Start level with defaults" } else { "Open level" };
+        let label = if open { "Start mission" } else { "Open level" };
         if row.primary_action_off(&format!("{} {label}", icon::PLAY), "mission-play", why.as_deref()) {
             send(actions, SetupAction::PlayMission(i));
         }
-        let does = if open { "Start the editor's game on this level" } else { "Open this mission's level; then this starts the editor's game on it" };
+        let does = if open { "Start the editor's game on this mission" } else { "Open this mission's level; then this starts the editor's game on it" };
         if why.is_none() {
-            row.ui().set_item_tooltip(controls::tooltip(&format!("{does}. {}", camp::MISSION_SETTINGS_NOT_SENT)));
+            row.ui().set_item_tooltip(controls::tooltip(&format!("{does}. {}", camp::MISSION_SETTINGS_SENT)));
         }
         match &state {
             LevelState::NeedsImport => {

@@ -168,9 +168,9 @@ pub enum Cue {
     /// The areas the script shows in play (`show_area`;
     /// `vm::RulesExt::shown`), whole: each zone object and the team of
     /// its wall's colour (`None` for neutral). The authority sends it when
-    /// the list changes and every [`WALLS_REPEAT`] ticks while it is not
-    /// empty, so a machine that joins late has it within a few seconds; an
-    /// empty list takes every wall off.
+    /// the list changes and every [`WALLS_REPEAT`] ticks from the first one
+    /// on, so a machine that joins late or misses one has it within a few
+    /// seconds; an empty list takes every wall off.
     Walls(Vec<(u32, Option<u8>)>),
     /// The markers the script shows in play (`show_marker`;
     /// `vm::RulesExt::markers`), as [`Cue::Walls`] carries the areas. The
@@ -194,8 +194,9 @@ pub enum Cue {
     Placed(PlacedCue),
     /// The music the script plays (`music`; `vm::RulesExt::music`), as an
     /// index of the blob's tag table; none for silence. The authority sends
-    /// it when it changes and every [`MUSIC_REPEAT`] ticks while music
-    /// plays, so a machine that joins late has it.
+    /// it when it changes and every [`MUSIC_REPEAT`] ticks from the first
+    /// music on, silence included, so a machine that joins late or misses one
+    /// has it.
     Music(Option<u16>),
 }
 
@@ -220,7 +221,7 @@ pub const WALLS: u8 = 2;
 pub const ZONE_BASE: u32 = 0x4008_0000;
 /// The most walls a cue holds: the VM's shown areas.
 pub const MAX_WALLS: usize = crate::vm::MAX_SHOWN_AREAS;
-/// How often the authority repeats a non-empty walls cue, in ticks.
+/// How often the authority repeats the walls cue, in ticks.
 pub const WALLS_REPEAT: u32 = 90;
 /// A wall's team on the wire when it is neutral.
 const NEUTRAL: u16 = 0xf;
@@ -249,8 +250,8 @@ pub fn marker_cues(shown: &[(u32, Option<u8>)]) -> impl Iterator<Item = Cue> + '
 pub const PLACED: u8 = 6;
 /// The music's kind byte.
 pub const MUSIC: u8 = 7;
-/// How often the authority repeats the music cue while music plays, in
-/// ticks: [`WALLS_REPEAT`], for the same reason.
+/// How often the authority repeats the music cue, in ticks:
+/// [`WALLS_REPEAT`], for the same reason.
 pub const MUSIC_REPEAT: u32 = WALLS_REPEAT;
 
 impl Cue {
