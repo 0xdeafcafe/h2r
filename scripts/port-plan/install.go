@@ -55,7 +55,7 @@ func invocation(name, extra, source string) (string, error) {
 	if extra != "" {
 		seen := map[string]bool{"eax": true}
 		for _, r := range strings.Split(extra, ",") {
-			if !register.MatchString(r) || seen[r] {
+			if (!register.MatchString(r) && !(r == "esp" && strings.HasSuffix(","+extra, ",esp"))) || seen[r] {
 				return "", fmt.Errorf("unknown result register")
 			}
 			seen[r] = true
@@ -172,6 +172,11 @@ func generate(discovery, export, tree, out string) error {
 		if err != nil {
 			skip(err.Error())
 			continue
+		}
+		// An inner entry returns ESP after RET. Point back to the actual
+		// return word so Guest.ret reads it and advances exactly once.
+		if strings.HasSuffix(","+row[7], ",esp") {
+			call += fmt.Sprintf(" h.cpu.esp = h.cpu.esp.wrapping_sub(%d);", 4+pop)
 		}
 		fmt.Fprintf(&arms, "0x%s => { %s %s Ok(%d) },\n", va, binding, call, pop)
 		fmt.Fprintf(&sites, "site(0x%s,%d,0x%s,run,&[]),\n", va, m.Bytes, contract[2])

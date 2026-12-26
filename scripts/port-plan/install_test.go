@@ -103,3 +103,16 @@ func TestCoverageWideHost(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestInnerFrameResult(t *testing.T) {
+	src := "pub fn inner(stack: u32) -> (u32, u32, u32) {"
+	got, err := invocation("inner", "edi,esp", src)
+	if err != nil || !strings.Contains(got, "(h.cpu.eax,h.cpu.edi,h.cpu.esp)") {
+		t.Fatal(got, err)
+	}
+	for _, invalid := range []string{"esp,edi", "esp,esp"} {
+		if _, err := invocation("inner", invalid, src); err == nil {
+			t.Fatalf("invalid result order %q", invalid)
+		}
+	}
+}
