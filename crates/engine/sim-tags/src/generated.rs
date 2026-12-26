@@ -8547,6 +8547,64 @@ pub mod layout {
     }
 
     guest_layout::layout! {
+        /// `Lsnd` as guest memory holds it.
+        pub struct Lsnd: 0x2c {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u32,
+            /// `+0x4`
+            MUSIC_TIME music_time @ 0x4: [f32; 2],
+            /// `+0xc`
+            DISTANCE_BOUNDS distance_bounds @ 0xc: [f32; 2],
+            /// `+0x18`
+            CONTINUOUS_DAMAGE continuous_damage @ 0x18: Datum,
+            /// `+0x1c`: The element count of [`Self::TRACKS`].
+            TRACKS_COUNT tracks_count @ 0x1c: i32,
+            /// `+0x20`: The address of the first element ([`LsndTracks`], `LsndTracks::SIZE` apart)
+            TRACKS tracks @ 0x20: u32,
+            /// `+0x24`: The element count of [`Self::DETAIL_SOUNDS`].
+            DETAIL_SOUNDS_COUNT detail_sounds_count @ 0x24: i32,
+            /// `+0x28`: The address of the first element
+            DETAIL_SOUNDS detail_sounds @ 0x28: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `LsndTracks` as guest memory holds it.
+        pub struct LsndTracks: 0x58 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0x4`
+            FLAGS flags @ 0x4: u32,
+            /// `+0x8`
+            GAIN gain @ 0x8: f32,
+            /// `+0xc`
+            FADE_IN fade_in @ 0xc: f32,
+            /// `+0x10`
+            FADE_OUT fade_out @ 0x10: f32,
+            /// `+0x18`
+            SOUND_IN sound_in @ 0x18: Datum,
+            /// `+0x20`
+            SOUND_LOOP sound_loop @ 0x20: Datum,
+            /// `+0x28`
+            SOUND_OUT sound_out @ 0x28: Datum,
+            /// `+0x30`
+            SOUND_ALTERNATE_LOOP sound_alternate_loop @ 0x30: Datum,
+            /// `+0x38`
+            SOUND_ALTERNATE_OUT sound_alternate_out @ 0x38: Datum,
+            /// `+0x3c`
+            OUTPUT_EFFECT output_effect @ 0x3c: u32,
+            /// `+0x44`
+            SOUND_ALTERNATE_TRANSITION_IN sound_alternate_transition_in @ 0x44: Datum,
+            /// `+0x4c`
+            SOUND_ALTERNATE_TRANSITION_OUT sound_alternate_transition_out @ 0x4c: Datum,
+            /// `+0x50`
+            ALTERNATE_CROSSFADE alternate_crossfade @ 0x50: f32,
+            /// `+0x54`
+            ALTERNATE_FADE_OUT alternate_fade_out @ 0x54: f32,
+        }
+    }
+
+    guest_layout::layout! {
         /// `Matg` as guest memory holds it.
         pub struct Matg: 0x284 {
             /// `+0xac`
@@ -8561,7 +8619,7 @@ pub mod layout {
             COLLISION_DAMAGE collision_damage @ 0xbc: u32,
             /// `+0xc0`: The element count of [`Self::SOUND_GLOBALS`].
             SOUND_GLOBALS_COUNT sound_globals_count @ 0xc0: i32,
-            /// `+0xc4`: The address of the first element
+            /// `+0xc4`: The address of the first element ([`MatgSoundGlobals`], `MatgSoundGlobals::SIZE` apart)
             SOUND_GLOBALS sound_globals @ 0xc4: u32,
             /// `+0xc8`: The element count of [`Self::AI_GLOBALS`].
             AI_GLOBALS_COUNT ai_globals_count @ 0xc8: i32,
@@ -8951,6 +9009,22 @@ pub mod layout {
             HYPER_STEALTH_DISTANCE_FALLOFF hyper_stealth_distance_falloff @ 0xf0: f32,
             /// `+0xf4`
             HYPER_STEALTH_TINT_COLOR hyper_stealth_tint_color @ 0xf4: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `MatgSoundGlobals` as guest memory holds it.
+        pub struct MatgSoundGlobals: 0x24 {
+            /// `+0x4`
+            SOUND_CLASSES sound_classes @ 0x4: Datum,
+            /// `+0xc`
+            SOUND_EFFECTS sound_effects @ 0xc: Datum,
+            /// `+0x14`
+            SOUND_MIX sound_mix @ 0x14: Datum,
+            /// `+0x1c`
+            SOUND_COMBAT_DIALOGUE_CONSTANTS sound_combat_dialogue_constants @ 0x1c: Datum,
+            /// `+0x20`
+            SOUND_GESTALT sound_gestalt @ 0x20: Datum,
         }
     }
 
@@ -10921,6 +10995,42 @@ pub mod layout {
     }
 
     guest_layout::layout! {
+        /// `Sfx` as guest memory holds it.
+        pub struct Sfx: 0x8 {
+            /// `+0x0`: The element count of [`Self::SOUND_EFFECTS`].
+            SOUND_EFFECTS_COUNT sound_effects_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element ([`SfxSoundEffects`], `SfxSoundEffects::SIZE` apart)
+            SOUND_EFFECTS sound_effects @ 0x4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SfxSoundEffects` as guest memory holds it.
+        pub struct SfxSoundEffects: 0x38 {
+            /// `+0x0`
+            NAME name @ 0x0: u32,
+            /// `+0xc`
+            FLAGS flags @ 0xc: u32,
+            /// `+0x18`: The element count of [`Self::FILTER`].
+            FILTER_COUNT filter_count @ 0x18: i32,
+            /// `+0x1c`: The address of the first element
+            FILTER filter @ 0x1c: u32,
+            /// `+0x20`: The element count of [`Self::PITCH_LFO`].
+            PITCH_LFO_COUNT pitch_lfo_count @ 0x20: i32,
+            /// `+0x24`: The address of the first element
+            PITCH_LFO pitch_lfo @ 0x24: u32,
+            /// `+0x28`: The element count of [`Self::FILTER_LFO`].
+            FILTER_LFO_COUNT filter_lfo_count @ 0x28: i32,
+            /// `+0x2c`: The address of the first element
+            FILTER_LFO filter_lfo @ 0x2c: u32,
+            /// `+0x30`: The element count of [`Self::SOUND_EFFECT`].
+            SOUND_EFFECT_COUNT sound_effect_count @ 0x30: i32,
+            /// `+0x34`: The address of the first element
+            SOUND_EFFECT sound_effect @ 0x34: u32,
+        }
+    }
+
+    guest_layout::layout! {
         /// [`super::Shad`] as guest memory holds it.
         pub struct Shad: 0x54 {
             /// `+0x4`: Identifies the template that supplies the draw layout.
@@ -11257,6 +11367,152 @@ pub mod layout {
             ROTATION rotation @ 0x80: f32,
             /// `+0xa0`
             CLEAR_COLOR clear_color @ 0xa0: [f32; 3],
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Sncl` as guest memory holds it.
+        pub struct Sncl: 0x8 {
+            /// `+0x0`: The element count of [`Self::SOUND_CLASSES`].
+            SOUND_CLASSES_COUNT sound_classes_count @ 0x0: i32,
+            /// `+0x4`: The address of the first element ([`SnclSoundClasses`], `SnclSoundClasses::SIZE` apart)
+            SOUND_CLASSES sound_classes @ 0x4: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `SnclSoundClasses` as guest memory holds it.
+        pub struct SnclSoundClasses: 0x5c {
+            /// `+0x0`
+            MAXIMUM_SOUNDS_PER_TAG maximum_sounds_per_tag @ 0x0: i16,
+            /// `+0x2`
+            MAXIMUM_SOUNDS_PER_OBJECT maximum_sounds_per_object @ 0x2: i16,
+            /// `+0x4`
+            PREEMPTION_TIME preemption_time @ 0x4: i32,
+            /// `+0x8`
+            INTERNAL_FLAGS internal_flags @ 0x8: u16,
+            /// `+0xa`
+            FLAGS flags @ 0xa: u16,
+            /// `+0xc`
+            PRIORITY priority @ 0xc: i16,
+            /// `+0xe`
+            CACHE_MISS_MODE cache_miss_mode @ 0xe: u16,
+            /// `+0x10`
+            REVERB_GAIN reverb_gain @ 0x10: f32,
+            /// `+0x14`
+            OVERRIDE_SPEAKER_GAIN override_speaker_gain @ 0x14: f32,
+            /// `+0x18`
+            DISTANCE_BOUNDS distance_bounds @ 0x18: [f32; 2],
+            /// `+0x20`
+            GAIN_BOUNDS gain_bounds @ 0x20: [f32; 2],
+            /// `+0x28`
+            CUTSCENE_DUCKING cutscene_ducking @ 0x28: f32,
+            /// `+0x2c`
+            CUTSCENE_DUCKING_FADE_IN_TIME cutscene_ducking_fade_in_time @ 0x2c: f32,
+            /// `+0x30`
+            CUTSCENE_DUCKING_SUSTAIN_TIME cutscene_ducking_sustain_time @ 0x30: f32,
+            /// `+0x34`
+            CUTSCENE_DUCKING_FADE_OUT_TIME cutscene_ducking_fade_out_time @ 0x34: f32,
+            /// `+0x38`
+            SCRIPTED_DIALOG_DUCKING scripted_dialog_ducking @ 0x38: f32,
+            /// `+0x3c`
+            SCRIPTED_DIALOG_DUCKING_FADE_IN_TIME scripted_dialog_ducking_fade_in_time @ 0x3c: f32,
+            /// `+0x40`
+            SCRIPTED_DIALOG_DUCKING_SUSTAIN_TIME scripted_dialog_ducking_sustain_time @ 0x40: f32,
+            /// `+0x44`
+            SCRIPTED_DIALOG_DUCKING_FADE_OUT_TIME scripted_dialog_ducking_fade_out_time @ 0x44: f32,
+            /// `+0x48`
+            DOPPLER_FACTOR doppler_factor @ 0x48: f32,
+            /// `+0x4c`
+            STEREO_PLAYBACK_TYPE stereo_playback_type @ 0x4c: u8,
+            /// `+0x50`
+            TRANSMISSION_MULTIPLIER transmission_multiplier @ 0x50: f32,
+            /// `+0x54`
+            OBSTRUCTION_MAXIMUM_BEND obstruction_maximum_bend @ 0x54: f32,
+            /// `+0x58`
+            OCCLUSION_MAXIMUM_BEND occlusion_maximum_bend @ 0x58: f32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Snd` as guest memory holds it.
+        pub struct Snd: 0x14 {
+            /// `+0x0`
+            FLAGS flags @ 0x0: u16,
+            /// `+0x2`
+            SOUND_CLASS sound_class @ 0x2: u8,
+            /// `+0x3`
+            SAMPLE_RATE sample_rate @ 0x3: u8,
+            /// `+0x4`
+            ENCODING encoding @ 0x4: u8,
+            /// `+0x5`
+            COMPRESSION compression @ 0x5: u8,
+            /// `+0x6`
+            UGH_PLAYBACK_PARAMETER_INDEX ugh_playback_parameter_index @ 0x6: i16,
+            /// `+0x8`
+            FIRST_PITCH_RANGE first_pitch_range @ 0x8: u16,
+            /// `+0xa`
+            PITCH_RANGE_COUNT pitch_range_count @ 0xa: u8,
+            /// `+0xb`
+            UGH_SCALE_INDEX ugh_scale_index @ 0xb: i8,
+            /// `+0xc`
+            UGH_PROMOTION_INDEX ugh_promotion_index @ 0xc: i8,
+            /// `+0xd`
+            UGH_CUSTOM_PLAYBACK_INDEX ugh_custom_playback_index @ 0xd: i8,
+            /// `+0xe`
+            EXTRA_INFO extra_info @ 0xe: u16,
+            /// `+0x10`
+            MAX_PLAY_TIME max_play_time @ 0x10: u32,
+        }
+    }
+
+    guest_layout::layout! {
+        /// `Snmx` as guest memory holds it.
+        pub struct Snmx: 0x58 {
+            /// `+0x0`
+            FIRST_PERSON_LEFT_SIDE_MIX_LEFT_STEREO_GAIN first_person_left_side_mix_left_stereo_gain @ 0x0: f32,
+            /// `+0x4`
+            FIRST_PERSON_LEFT_SIDE_MIX_RIGHT_STEREO_GAIN first_person_left_side_mix_right_stereo_gain @ 0x4: f32,
+            /// `+0x8`
+            FIRST_PERSON_MIDDLE_MIX_LEFT_STEREO_GAIN first_person_middle_mix_left_stereo_gain @ 0x8: f32,
+            /// `+0xc`
+            FIRST_PERSON_MIDDLE_MIX_RIGHT_STEREO_GAIN first_person_middle_mix_right_stereo_gain @ 0xc: f32,
+            /// `+0x10`
+            FIRST_PERSON_RIGHT_SIDE_MIX_LEFT_STEREO_GAIN first_person_right_side_mix_left_stereo_gain @ 0x10: f32,
+            /// `+0x14`
+            FIRST_PERSON_RIGHT_SIDE_MIX_RIGHT_STEREO_GAIN first_person_right_side_mix_right_stereo_gain @ 0x14: f32,
+            /// `+0x18`
+            FIRST_PERSON_STEREO_MIX_FRONT_SPEAKER_GAIN first_person_stereo_mix_front_speaker_gain @ 0x18: f32,
+            /// `+0x1c`
+            FIRST_PERSON_STEREO_MIX_REAR_SPEAKER_GAIN first_person_stereo_mix_rear_speaker_gain @ 0x1c: f32,
+            /// `+0x20`
+            AMBIENT_STEREO_MIX_FRONT_SPEAKER_GAIN ambient_stereo_mix_front_speaker_gain @ 0x20: f32,
+            /// `+0x24`
+            AMBIENT_STEREO_MIX_REAR_SPEAKER_GAIN ambient_stereo_mix_rear_speaker_gain @ 0x24: f32,
+            /// `+0x28`
+            MONO_UNSPATIALIZED_GAIN mono_unspatialized_gain @ 0x28: f32,
+            /// `+0x2c`
+            STEREO_TO_3D_GAIN stereo_to_3d_gain @ 0x2c: f32,
+            /// `+0x30`
+            REAR_SURROUND_TO_FRONT_STEREO_GAIN rear_surround_to_front_stereo_gain @ 0x30: f32,
+            /// `+0x34`
+            SURROUND_CENTER_MIX_FRONT_SPEAKER_GAIN surround_center_mix_front_speaker_gain @ 0x34: f32,
+            /// `+0x38`
+            SURROUND_CENTER_MIX_CENTER_SPEAKER_GAIN surround_center_mix_center_speaker_gain @ 0x38: f32,
+            /// `+0x3c`
+            STEREO_CENTER_MIX_FRONT_SPEAKER_GAIN stereo_center_mix_front_speaker_gain @ 0x3c: f32,
+            /// `+0x40`
+            STEREO_CENTER_MIX_CENTER_SPEAKER_GAIN stereo_center_mix_center_speaker_gain @ 0x40: f32,
+            /// `+0x44`
+            STEREO_UNSPATIALIZED_GAIN stereo_unspatialized_gain @ 0x44: f32,
+            /// `+0x48`
+            SOLO_PLAYER_FADE_OUT_DELAY solo_player_fade_out_delay @ 0x48: f32,
+            /// `+0x4c`
+            SOLO_PLAYER_FADE_OUT_TIME solo_player_fade_out_time @ 0x4c: f32,
+            /// `+0x50`
+            SOLO_PLAYER_FADE_IN_TIME solo_player_fade_in_time @ 0x50: f32,
+            /// `+0x54`
+            GAME_MUSIC_FADE_OUT_TIME game_music_fade_out_time @ 0x54: f32,
         }
     }
 

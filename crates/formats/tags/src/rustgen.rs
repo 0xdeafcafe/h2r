@@ -50,8 +50,9 @@ pub const SIM_LAYERS: &[&str] = &["item", "obje", "unit"];
 /// Live tag views used by kernels that only read individual fields.
 /// Groups and shared layers here have no decoder or store dispatch.
 pub const GUEST_VIEWS: &[&str] = &[
-    "bitm", "bsdt", "crea", "deca", "devi", "effe", "fpch", "jmad", "matg", "nhdt", "PRTM", "prt3",
-    "sbsp", "scnr", "sky ", "spas", "stem", "unic", "vrtx", "wgtz", "wigl",
+    "bitm", "bsdt", "crea", "deca", "devi", "effe", "fpch", "jmad", "lsnd", "matg", "nhdt", "PRTM",
+    "prt3", "sbsp", "scnr", "sfx+", "sky ", "sncl", "snd!", "snmx", "spas", "stem", "unic", "vrtx",
+    "wgtz", "wigl",
 ];
 
 /// Only these blocks of the live views need their own element accessors.
@@ -78,12 +79,14 @@ const GUEST_BLOCKS: &[&str] = &[
     "JmadModesClassesTypesPreloadedResourcesA",
     "JmadNodes",
     "JmadSoundReferences",
+    "LsndTracks",
     "MatgFallingDamage",
     "MatgInterface",
     "MatgPlayerInformation",
     "MatgPlayerRepresentations",
     "MatgProfileColors",
     "MatgRasterizerData",
+    "MatgSoundGlobals",
     "SbspClusters",
     "SbspCollisionBsp",
     "SbspCollisionBspSurfaces",
@@ -91,6 +94,8 @@ const GUEST_BLOCKS: &[&str] = &[
     "SbspInstancedGeometryDefinitionsBspPhysics",
     "SbspInstancedGeometryInstances",
     "ScnrSkies",
+    "SfxSoundEffects",
+    "SnclSoundClasses",
     "SpasPostprocess",
     "SpasPostprocessImplementations",
     "StemPostprocess",
