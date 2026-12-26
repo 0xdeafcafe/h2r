@@ -127,7 +127,7 @@ invented pack metadata and member artwork.
 |---|---|
 | `/games/halo2/map-variants` | every map's listed variants, newest first |
 | `/games/halo2/maps/:map` | one map's variants (`GET /v1/map-variants?map=`) |
-| `/games/halo2/map-variants/:id` | a variant: its picture, map, author, date, description, what it adds and edits by kind, the document's link, **Download**, and **Delete** for its author |
+| `/games/halo2/map-variants/:id` | a variant: its picture, map, author, date, description, what it adds and edits by kind, **Download**, and **Delete** for the author of a listed one |
 
 The Mods tab links to the first. Download puts the variant in the
 signed-in account's list (`PUT /v1/map-variants/{id}/saved`), which the
