@@ -242,7 +242,7 @@ impl Game for GuestGame<'_> {
             id::INSIDE => match (p, call.args.get(1), self.zones) {
                 (Some(p), Some(Arg::Object(Some(zone))), Some(z)) => zones::bodies(m)
                     .iter()
-                    .any(|b| b.slot == p && z.contains(*zone, b.at))
+                    .any(|b| b.slot == p && z.holds(*zone, b))
                     as i32,
                 _ => 0,
             },

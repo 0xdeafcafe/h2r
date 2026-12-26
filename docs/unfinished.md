@@ -84,7 +84,6 @@ picking one up. Finished features are in [features.md](features.md).
 |---|---|---|---|---|
 | [Halo 1 campaign](games/h1/campaign/campaign.md) | all ten levels convert | behaviour checks past a30 ([parity](games/h1-runtime/parity.md)) | L | game |
 | [Halo 1 physics](games/h1/physics.md) | slices 1 to 17 and 19 | slice 17's render check, slice 18, gravity on Havok bodies, dropping a deleted object's state (`H1Store::remove` has no caller) | M | game |
-| [Halo 1 Race](games/h1/multiplayer/race.md) | checkpoints and the three race types | vehicle reach, the height test, best-lap times | S | |
 | [Halo 1 sounds](games/h1/assets/global-sounds.md) | water, grenades, falling, announcer, alarms | flashlight, melee material and co-op teleport sounds | M | owner |
 | [Halo 1 shaders](engine/native-render/h1-shaders.md) | the base, layouts and `spla`; the other groups convert to Halo 2 shaders | the other groups drawn natively | L | game |
 | [Halo 1 live reflections](engine/native-render/h1-live-reflections.md) | slices 1 to 4 | first person, the world and glass, the Halo 1 family, mirrors, budgets (slices 5 to 10) | L | game |
@@ -162,6 +161,7 @@ tables; this page does not copy them.
 |---|---|---|---|
 | [Halo 3 equipment](games/h3/equipment.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, hear and see them in a game | S | game |
 | [Halo 3 vehicles](games/h3/vehicles.md) | drive them in a game | M | game |
+| [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |
 | [Forge Firefight](extensions/forge/forge-firefight.md) | every slice is built; play a variant with its own waves | S | game |
 | [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |

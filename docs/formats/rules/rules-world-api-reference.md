@@ -236,9 +236,11 @@ as one zone, `Area::of_corners`: the convex hull of their positions
 across the floor; else the default area of the flag's marker around
 it (`zones::default_area`): `Area::plate()` for a flag return, a bomb
 goal and a siege goal, the capture plate their marker draws, and
-`Area::default`, an upright cylinder, for any other. `rules.zones` reports each zone's source (`area`, `corners`
+`Area::default`, an upright cylinder, for any other. A race checkpoint
+is Halo 1's touch test round its flag
+([race.md](../../games/h1/multiplayer/race.md#the-touch-test)). `rules.zones` reports each zone's source (`area`, `corners`
 or `default`). The default's sizes are ours ("Not verified"). A body is a living
-player's unit; the event order and the 64 zone events a tick are the
+player's unit, at its position, or at its vehicle's while it rides one; the event order and the 64 zone events a tick are the
 host runtime's ([rules-engine.md](rules-engine.md#the-host-runtime)).
 
 | Script | Entry | Engine | Status | Synced by |
