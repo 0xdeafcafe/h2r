@@ -665,18 +665,15 @@ fn panes(ui: &Ui, s: &mut Sample) {
     heading(ui, "Options of the tool in hand");
     let from = ui.cursor_screen_pos();
     bar::ground(ui, 900.0, size::TOOLBAR);
-    bar::ends(
-        ui,
-        900.0,
-        size::TOOL,
-        || {
+    bar::ends(ui, 900.0, size::TOOL, |end| match end {
+        bar::End::Left => {
             bar::word(ui, "Axes");
             Combo::new("kit-axes", Tip::new("Axes", "The arrows follow the world, or the thing"), "World", 68.0).bar().choose(ui, &["World", "Its own"], 0);
-        },
-        || {
+        }
+        bar::End::Right => {
             Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);
-        },
-    );
+        }
+    });
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();

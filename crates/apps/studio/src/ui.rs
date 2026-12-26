@@ -224,6 +224,8 @@ pub struct Studio {
     popup_was_open: bool,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
+    /// The Library's list of pieces (`screens::world::pieces`).
+    pieces: screens::world::pieces::Pieces,
     /// The menus are the system menu bar's, not the window's (macOS).
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
@@ -458,6 +460,7 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             more_asked: toolbar::Asked::default(),
+            pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
             fonts,

@@ -7,10 +7,10 @@ pub(super) mod world;
 use super::shell::{Screen, SharedPane};
 
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(shortcuts::Shortcuts::default())]
+    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default())]
 }
 
 /// The panes several screens have, in the order of their tabs.
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    Vec::new()
+    vec![Box::new(world::Level::default())]
 }

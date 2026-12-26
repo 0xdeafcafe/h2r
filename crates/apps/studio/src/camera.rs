@@ -323,6 +323,22 @@ pub fn blend(a: &Camera, b: &Camera, t: f32) -> Camera {
     }
 }
 
+/// The way a view along `axis` faces, as the camera's yaw and pitch
+/// (radians): the direction the camera looks along. `top` looks down with
+/// image up toward +y and right toward +x; the side axes keep +z up.
+pub fn axis_pose(axis: &str) -> Option<(f32, f32)> {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    Some(match axis {
+        "+x" => (PI, 0.0),
+        "-x" => (0.0, 0.0),
+        "+y" => (-FRAC_PI_2, 0.0),
+        "-y" => (FRAC_PI_2, 0.0),
+        // Not 90 degrees: the camera's right is from the world's up.
+        "top" => (-FRAC_PI_2, 1.57),
+        _ => return None,
+    })
+}
+
 /// Turn the view from where the eye is (yaw `dx`, pitch `dy` radians):
 /// the eye stays, the focus point swings round it.
 pub fn look(cam: &mut Camera, dx: f32, dy: f32) {

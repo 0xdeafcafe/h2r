@@ -243,16 +243,24 @@ pub(crate) fn word(ui: &Ui, words: &str) {
     ui.same_line_with_spacing(0.0, 0.0);
 }
 
-/// The two ends of a bar `width` wide, after its [`ground`]: `left` from
-/// its start, and `right`, `right_w` wide, against its end. `right` is
-/// always whole; `left` is cut off where it would run under it.
-pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, left: impl FnOnce(), right: impl FnOnce()) {
+/// An end of a bar ([`ends`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum End {
+    Left,
+    Right,
+}
+
+/// The two ends of a bar `width` wide, after its [`ground`]: `draw` draws
+/// the left one from its start, then the right one, `right_w` wide, against
+/// its end. The right one is always whole; the left one is cut off where it
+/// would run under it.
+pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, mut draw: impl FnMut(End)) {
     let [x, y] = ui.cursor_screen_pos();
     let end = x + width - 2.0 * space::ICON;
     let from = (end - right_w).max(x);
-    ui.with_clip_rect([x, y - space::ICON], [(from - space::WORD).max(x), y + size::TOOL + space::ICON], true, left);
+    ui.with_clip_rect([x, y - space::ICON], [(from - space::WORD).max(x), y + size::TOOL + space::ICON], true, || draw(End::Left));
     ui.set_cursor_screen_pos([from, y]);
-    right();
+    draw(End::Right);
 }
 
 /// The room a gap between two groups of a bar takes ([`gap`]).

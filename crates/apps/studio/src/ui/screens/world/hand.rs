@@ -85,5 +85,16 @@ pub(crate) trait Hand {
 
 /// Every tool there is. The strip orders them by `WorldTool::ALL`.
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
-    Vec::new()
+    use super::{arrange, nature, place};
+    let mut all: Vec<Box<dyn Hand>> = Vec::new();
+    for tool in arrange::all() {
+        all.push(Box::new(tool));
+    }
+    all.push(Box::new(place::Place::default()));
+    all.push(Box::new(place::Path));
+    all.push(Box::new(place::Volume));
+    all.push(Box::new(nature::Water));
+    all.push(Box::new(nature::Sky));
+    all.push(Box::new(nature::Light));
+    all
 }

@@ -69,22 +69,6 @@ fn camera_json(c: &Camera) -> Value {
 /// change to what the viewport draws for a fixed camera.
 pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+go3");
 
-/// `axis` of an orthographic snapshot as the camera's yaw and pitch
-/// (radians): the direction the camera looks along. `top` looks down with
-/// image up toward +y and right toward +x; the side axes keep +z up.
-fn axis_pose(axis: &str) -> Option<(f32, f32)> {
-    use std::f32::consts::{FRAC_PI_2, PI};
-    Some(match axis {
-        "+x" => (PI, 0.0),
-        "-x" => (0.0, 0.0),
-        "+y" => (-FRAC_PI_2, 0.0),
-        "-y" => (FRAC_PI_2, 0.0),
-        // Not 90 degrees: the camera's right is from the world's up.
-        "top" => (-FRAC_PI_2, 1.57),
-        _ => return None,
-    })
-}
-
 /// A scale bar's length in world units: `scale_bar` as a number, or for
 /// `true` the largest 1, 2 or 5 times a power of ten that is at most a
 /// quarter of `span`.
@@ -115,7 +99,7 @@ fn bar_length(p: &P, span: f32) -> Result<Option<f32>, agent_proto::RpcError> {
 /// span).
 fn ortho_camera(cam: &mut Camera, p: &P) -> Result<Ortho, agent_proto::RpcError> {
     let axis = p.opt_str("axis")?.unwrap_or("top");
-    let (yaw, pitch) = axis_pose(axis).ok_or_else(|| {
+    let (yaw, pitch) = crate::camera::axis_pose(axis).ok_or_else(|| {
         err(code::INVALID_PARAMS, format!("axis: +x, -x, +y, -y or top, not {axis:?}"))
     })?;
     let span = p
