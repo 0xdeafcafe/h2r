@@ -1,0 +1,218 @@
+//! The Events pane: every event of the level as a row, or the script they
+//! are written in. Both are one text (docs/apps/studio/events.md).
+
+use dear_imgui_rs::{Key, Ui};
+
+use super::{ask, no_list, try_tools};
+use crate::app::events::{EventAction, EventsNow, EventsView, Reading, make, words};
+use crate::app::{Action, Doc};
+use crate::ui::game_script;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::{self, TextField};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::{self, Column};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{Touch, end_at, mid, scroll};
+use crate::ui::kit::{bar, feedback, find, tabs};
+use crate::ui::shell::Cx;
+
+const VIEWS: [(&str, &str); 2] = [("List", "Every event as a row"), ("Script", "The same events as text. An edit in either shows in the other")];
+
+const SEARCH_W: f32 = 180.0;
+
+#[derive(Default)]
+pub(super) struct List {
+    /// The column sorted by, and whether from the top down. With none the
+    /// events are in the script's order, which is the order they run in.
+    sorted: Option<(usize, bool)>,
+    /// What is typed in the last line.
+    typed: String,
+}
+
+impl List {
+    pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow) {
+        let [w, h] = cx.room;
+        self.tools(cx, now, w);
+        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+        if cx.app.events.view == EventsView::Script && now.reading != Reading::NoScript {
+            let fonts = cx.studio.fonts();
+            game_script::text(cx.ui, cx.app, &fonts, room[1]);
+        } else if now.reading == Reading::Ready {
+            self.rows(cx, now, room);
+        } else {
+            no_list(cx, now, "events-none", room);
+        }
+        ask(cx);
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, w: f32) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
+        let why = now.reading.why();
+        let picked = cx.app.events.selected;
+        let none = why.as_deref().or(picked.is_none().then_some("Pick an event first"));
+        let add = Tool::new("events-add", Icon::Add, "Add an event", "Adds an event after the picked one").off(why.as_deref());
+        if add.show(ui) {
+            cx.actions.push(Action::Event(EventAction::Add { name: None, event: None }));
+        }
+        bar::next(ui);
+        let copy = Tool::new("events-copy", Icon::Duplicate, "Duplicate", "Adds a copy of the picked event after it").off(none);
+        if let Some(i) = picked.filter(|_| copy.show(ui)) {
+            cx.actions.push(Action::Event(EventAction::Duplicate(i)));
+        }
+        bar::next(ui);
+        let delete = Tool::new("events-delete", Icon::Delete, "Delete", "Takes the picked event out").key(Bound::Own("Delete")).off(none);
+        if let Some(i) = picked.filter(|_| delete.show(ui)) {
+            cx.actions.push(Action::Event(EventAction::Remove(i)));
+        }
+        bar::gap(ui);
+        try_tools(cx, "events");
+        bar::gap(ui);
+        let closed = (now.reading == Reading::NoScript).then_some("No game type script is open");
+        if Tool::new("events-page", Icon::Script, "Open the script", "Shows the whole script on its own page").off(closed).show(ui) {
+            cx.actions.push(Action::FocusDoc(Doc::Rules));
+        }
+        bar::next(ui);
+        let on = usize::from(cx.app.events.view == EventsView::Script);
+        if let Some(n) = tabs::switch(ui, "events-view", &VIEWS, on) {
+            let view = if n == 0 { EventsView::List } else { EventsView::Script };
+            cx.actions.push(Action::Event(EventAction::View(view)));
+        }
+        // The search goes with the list, and where there is room for it.
+        let from = x + w - space::ICON - SEARCH_W;
+        if on == 0 && now.reading == Reading::Ready && ui.item_rect_max()[0] + space::WORD < from {
+            ui.set_cursor_screen_pos([from, mid(y, size::PANE_TOOLS, size::SEARCH)]);
+            let tip = Tip::new("Search events", "Finds an event by its name, what sets it off or what it does");
+            field::search(ui, "events-find", tip, "Search events", &mut cx.app.events.search, SEARCH_W);
+        }
+        end_at(ui, [x, y + size::PANE_TOOLS]);
+    }
+
+    fn rows(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, [w, h]: [f32; 2]) {
+        let ui = cx.ui;
+        let columns = [("Name", 160.0), ("When", 0.0), ("If", 0.0), ("After", 56.0), ("How often", 96.0), ("Do", 0.0)]
+            .map(|(title, width)| Column { title, width, right: false });
+        if let Some(by) = row::table_head(ui, "events", &columns, self.sorted) {
+            // A third press gives the script's order back.
+            self.sorted = match self.sorted {
+                Some((was, true)) if was == by => Some((by, false)),
+                Some((was, false)) if was == by => None,
+                _ => Some((by, true)),
+            };
+        }
+        let found = self.found(now, &cx.app.events.search);
+        let searched = !cx.app.events.search.trim().is_empty();
+        let room = [w, (h - size::BAND).max(1.0)];
+        if found.is_empty() && searched {
+            let act = Some(("Show all", "Empties the search"));
+            if feedback::empty(ui, "events-no-match", Icon::Search, "No events match", "Try a name, an area or a squad", act, room) {
+                cx.app.events.search.clear();
+            }
+            return;
+        }
+        // Moved by hand only in the order they run in, with every one shown.
+        let ordered = self.sorted.is_none() && !searched;
+        let (picked, focused, try_off) = (cx.app.events.selected, cx.focused, cx.app.event_try_off());
+        let mut acts = Vec::new();
+        scroll(ui, "##event-rows", room, || {
+            for i in found {
+                let cells = cells(now, i);
+                let cells: [&str; 6] = std::array::from_fn(|n| cells[n].as_str());
+                let icon = if now.problems(i).next().is_some() { Icon::Warning } else { Icon::Event };
+                let id = format!("event-{i}");
+                let on = row::table_row_with(ui, &id, Some(icon), &columns, &cells, picked == Some(i), focused, None);
+                if on.clicked {
+                    acts.push(EventAction::Select(Some(i)));
+                }
+                acts.extend(keys(ui, &on, i, now.list.events.len(), ordered));
+                if let Some(_menu) = menu::context(ui, &id, &on) {
+                    acts.extend(menu_rows(ui, i, now.list.events.len(), ordered, try_off.as_deref()));
+                }
+            }
+            let tip = Tip::new("New event", "Type its name and press Return");
+            TextField::new("event-new", tip, "Type here to add an event", w).show(ui, &mut self.typed);
+            if ui.is_item_deactivated_after_edit() {
+                let name = std::mem::take(&mut self.typed);
+                if !name.trim().is_empty() {
+                    // At the end, where the line is.
+                    acts.push(EventAction::Select(None));
+                    acts.push(EventAction::Add { name: Some(make::free_name(name.trim(), &now.list)), event: None });
+                }
+            }
+        });
+        cx.actions.extend(acts.into_iter().map(Action::Event));
+    }
+
+    /// The events with every word typed, sorted.
+    fn found(&self, now: &EventsNow, typed: &str) -> Vec<usize> {
+        let typed = typed.trim();
+        let fits = |i: &usize| typed.is_empty() || find::fits(&words::all(&now.list.events[*i]), typed).is_some();
+        let mut found: Vec<usize> = (0..now.list.events.len()).filter(fits).collect();
+        if let Some((by, down)) = self.sorted {
+            if by == 3 {
+                found.sort_by_key(|i| now.list.events[*i].delay.0);
+            } else {
+                found.sort_by_key(|i| cells(now, *i)[by].to_lowercase());
+            }
+            if !down {
+                found.reverse();
+            }
+        }
+        found
+    }
+}
+
+/// Event `i` in the table's columns.
+fn cells(now: &EventsNow, i: usize) -> [String; 6] {
+    let e = &now.list.events[i];
+    [
+        e.name.clone(),
+        words::when(&e.when),
+        words::only_if(&e.conditions),
+        words::time(e.delay),
+        words::repeat(e.repeat).to_owned(),
+        words::does(e),
+    ]
+}
+
+/// The keys of a row with the ring.
+fn keys(ui: &Ui, on: &Touch, i: usize, count: usize, ordered: bool) -> Option<EventAction> {
+    if on.key(ui, Key::Delete) || on.key(ui, Key::Backspace) {
+        return Some(EventAction::Remove(i));
+    }
+    if !ordered || !ui.io().key_alt() {
+        return None;
+    }
+    if i > 0 && on.key(ui, Key::UpArrow) {
+        return Some(EventAction::Move { from: i, to: i - 1 });
+    }
+    (i + 1 < count && on.key(ui, Key::DownArrow)).then_some(EventAction::Move { from: i, to: i + 1 })
+}
+
+fn menu_rows(ui: &Ui, i: usize, count: usize, ordered: bool, try_off: Option<&str>) -> Option<EventAction> {
+    let sorted = (!ordered).then_some("Show the events in the script's order first: press the sorted column again, or empty the search");
+    let up = sorted.or((i == 0).then_some("It is the first"));
+    let down = sorted.or((i + 1 == count).then_some("It is the last"));
+    let mut act = None;
+    if MenuRow::new("event-try", "Try this event").does("Starts the match again with this event alone").icon(Icon::Play).off(try_off).show(ui) {
+        act = Some(EventAction::Try(i));
+    }
+    if MenuRow::new("event-copy", "Duplicate").does("Adds a copy after it").icon(Icon::Duplicate).show(ui) {
+        act = Some(EventAction::Duplicate(i));
+    }
+    menu::rule(ui);
+    if MenuRow::new("event-up", "Move up").does("It runs before the one over it").key(Bound::Own("Alt+Up")).off(up).show(ui) {
+        act = Some(EventAction::Move { from: i, to: i.saturating_sub(1) });
+    }
+    if MenuRow::new("event-down", "Move down").does("It runs after the one under it").key(Bound::Own("Alt+Down")).off(down).show(ui) {
+        act = Some(EventAction::Move { from: i, to: i + 1 });
+    }
+    menu::rule(ui);
+    if MenuRow::new("event-delete", "Delete").does("Takes the event out").icon(Icon::Delete).key(Bound::Own("Delete")).danger().show(ui) {
+        act = Some(EventAction::Remove(i));
+    }
+    act
+}

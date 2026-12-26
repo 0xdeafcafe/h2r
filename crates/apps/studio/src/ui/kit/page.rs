@@ -737,9 +737,9 @@ fn panes(ui: &Ui, s: &mut Sample) {
         let w = if n == 0 { s.split } else { 520.0 - s.split };
         ui.set_cursor_screen_pos([left, py]);
         let (id, words) = if focused { ("kit-pane-a", "Level Explorer") } else { ("kit-pane-b", "Properties") };
-        Title { id, words, focused, pinned: true, closes: true, moves: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
+        Title { id, words, focused, pinned: true, closes: true, moves: true, fills: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
         pane::ground(ui, [w, 100.0], false);
-        pane::dock_guide(ui, [left, py + size::PANE_TITLE], [left + w, py + size::PANE_TITLE + 100.0], "dock");
+        pane::dock_guide(ui, [left, py + size::PANE_TITLE], [left + w, py + size::PANE_TITLE + 100.0], "dock", |_| true);
     }
     ui.set_cursor_screen_pos([px + s.split, py]);
     Splitter { id: "kit-splitter", upright: true, length: 100.0 + size::PANE_TITLE, after: false, usual: &[200.0, 260.0], ends: [120.0, 400.0] }.show(ui, &mut s.split);

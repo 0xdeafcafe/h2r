@@ -2,7 +2,7 @@
 //! headless over an invented tree and map, one PNG each, in
 //! `<temp>/studio-frame-shots/`. Each screen is also checked for its shape:
 //! the global bar and document strip, Here and the Bench either side of
-//! the divider at the share asked, and the drawer row at the foot.
+//! the divider at the share asked, and the status bar at the foot.
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -71,10 +71,7 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
-    {
-        let id = "drawer-row";
-        assert!(rect(h, id).is_some(), "{name}: {id}");
-    }
+    assert!(rect(h, "status-row").is_some(), "{name}: no status bar");
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
     found.extend(crate::ui::controls::check_chips(&h.chips));
@@ -158,7 +155,8 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Outliner => "pane-world-properties",
             LevelTab::Environment => "pane-world-sky",
             LevelTab::Lighting => "pane-world-light",
-            LevelTab::Geometry | LevelTab::Encounters | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
+            LevelTab::Encounters => "pane-world-squad",
+            LevelTab::Geometry | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
             LevelTab::Scripts => "scripts",
             LevelTab::Cinematics => "##cine-document",
         };
@@ -365,21 +363,20 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.frame.chain.cursor, Some(2));
 
     // The Tags home: every tag of every map in Here's place, the level
-    // still open behind it; no drawer lists tags.
+    // still open behind it; no pane at the foot lists tags.
     let kept = app.frame.chain.cursor;
     app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
     assert!(rect(&h, "tag-library").is_some());
-    assert!(rect(&h, "drawer-library").is_none() && rect(&h, "drawer-map-tags").is_none());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
-        .filter(|i| i.window == "##drawer-row")
+        .filter(|i| i.window == "##edge-row")
         .map(|i| crate::ui::controls::visible(&i.label).to_owned())
         .collect();
     assert!(
-        foot.iter().all(|label| ["Console", "Problems", "Jobs", "Game sync", "Review", "Chat"].iter().any(|tab| label.starts_with(tab))),
-        "the edge tabs are the drawers and the chat: {foot:?}"
+        foot.len() == 6 && foot.iter().all(|label| ["Console", "Problems", "Output", "Changes", "Review", "Chat"].iter().any(|tab| label.starts_with(tab))),
+        "the window's own panes are put away along its edge: {foot:?}"
     );
     app.frame.chain.restore(kept);
 
@@ -420,7 +417,7 @@ fn the_frame_screens_render_with_one_shape() {
     // An Engine page draws its own page, not the bench (9cb94ebf53).
     assert!(rect(&h, "page-body-session").is_some());
 
-    // The Game sync drawer, at Here on the level: the edits waiting for the
+    // The Changes pane, at Here on the level: the edits waiting for the
     // game take it whole; the generation pane stands beside them only
     // while an image is picked.
     app.frame.chain.restore(None);

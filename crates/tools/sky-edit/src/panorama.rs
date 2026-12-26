@@ -61,7 +61,7 @@ fn luma(c: Vec3) -> f32 {
     dot(c, [0.2126, 0.7152, 0.0722])
 }
 
-fn linear(v: u8) -> f32 {
+pub(crate) fn linear(v: u8) -> f32 {
     let v = f32::from(v) / 255.0;
     if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 }

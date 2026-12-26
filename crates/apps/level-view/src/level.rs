@@ -4,7 +4,7 @@
 //!
 //! ```text
 //!  Sketch, Objects, Facts ─> on show at once
-//!  World ─> drawn out of sight until its programs are compiled ─> on show
+//!  World, its programs compiled ─> drawn out of sight once ─> on show
 //!  Camera, Collision, Sky, Lit ─> in the picture they come to: a sketch,
 //!  the world, or both
 //!
@@ -12,7 +12,7 @@
 //! ```
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use agent_proto::picture::PictureCamera;
@@ -49,6 +49,8 @@ struct Loaded {
     collision: Option<Arc<LevelCollision>>,
     sky: Option<Part<Sky>>,
     lit: Option<Part<Lit>>,
+    /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
+    own_sky: bool,
     /// What the read could not bring.
     gaps: Vec<String>,
     /// The images drawn into the worlds' textures, and how many took each.
@@ -96,6 +98,8 @@ impl Loaded {
             gaps.push(NO_COLLISION_GAP.to_owned());
         }
         match &self.sky {
+            // What the map wears stands in for it.
+            _ if self.own_sky => {}
             Some(sky) => gaps.extend(scene::gaps(sky, "sky model", Sky::gaps)),
             None => gaps.push(NO_SKY_GAP.to_owned()),
         }
@@ -107,25 +111,42 @@ impl Loaded {
         gaps
     }
 
+    /// The lit objects, when `look` draws them: the debug views' objects are
+    /// the model pass's.
+    fn lit_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Lit>>> {
+        let lit = self.lit.as_ref()?.as_ref().ok()?;
+        (look.objects && look.view == Lighting::Game).then_some(lit)
+    }
+
+    /// The sky model, when `look` draws it. A sky the map wears stands in for
+    /// it in the game's light.
+    fn sky_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Sky>>> {
+        let sky = self.sky.as_ref()?.as_ref().ok()?;
+        let worn = self.own_sky && look.view == Lighting::Game;
+        (look.sky && !worn).then_some(sky)
+    }
+
     /// The layers of the frame's scene in `look`, and whether the lit
     /// objects are among them with nothing of them missing.
     fn layers(&self, look: &LevelLook) -> (Vec<SharedScene>, bool) {
         let mut layers: Vec<SharedScene> = Vec::new();
         let mut whole = false;
-        // The debug views' objects are the model pass's.
-        if look.objects
-            && look.view == Lighting::Game
-            && let Some(Ok(lit)) = &self.lit
-        {
+        if let Some(lit) = self.lit_in(look) {
             whole = lock(lit).is_whole();
             layers.push(Arc::clone(lit) as SharedScene);
         }
-        if look.sky
-            && let Some(Ok(sky)) = &self.sky
-        {
+        if let Some(sky) = self.sky_in(look) {
             layers.push(Arc::clone(sky) as SharedScene);
         }
         (layers, whole)
+    }
+
+    /// How many of the layers left something out of the last frame for a
+    /// program still compiling: they draw it in a later one.
+    fn compiling(&self, look: &LevelLook) -> usize {
+        let lit = self.lit_in(look).is_some_and(|l| lock(l).is_compiling());
+        let sky = self.sky_in(look).is_some_and(|s| lock(s).is_compiling());
+        usize::from(lit) + usize::from(sky)
     }
 
     /// Draws each new image into the textures of the worlds made from its
@@ -223,6 +244,7 @@ impl Loaded {
         let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
         let camera = self.camera(wanted, size)?;
         self.place(wanted.placements.as_ref());
+        self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
         let facts = self.facts.as_deref();
         let look = LevelLook {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
@@ -241,6 +263,7 @@ impl Loaded {
             collision: self.collision.as_deref(),
             fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
             camera,
+            dressing: wanted.dressing.clone(),
             scene,
         };
         Some((picture.draw(ctx, level, &look, size).frame, camera))
@@ -500,9 +523,11 @@ impl Level {
         });
     }
 
-    /// Draws the whole level out of sight, and puts it on show once its
-    /// programs are compiled: the picture before it stays until then, so no
-    /// frame has holes. Returns true when it went on show.
+    /// Draws the whole level out of sight, and puts it on show once nothing
+    /// of the frame waits to compile: the picture before it stays until then,
+    /// so no frame has holes. The reader compiled the world's own programs
+    /// (`NativeWorld::compile`), so this holds the draw loop for a frame, not
+    /// for them. Returns true when it went on show.
     pub fn warm(&mut self, wanted: &Wanted) -> bool {
         let Some((loaded, warming)) = &mut self.next else {
             return false;
@@ -528,12 +553,22 @@ impl Level {
             return false;
         }
         let since = warming.since.unwrap_or(started);
-        read::log(&self.shared, &self.name, "its programs", since);
+        read::log(
+            &self.shared,
+            &self.name,
+            "the frame's other programs",
+            since,
+        );
         if let Some((loaded, _)) = self.next.take() {
             self.show(loaded);
         }
         self.finished();
         true
+    }
+
+    /// How many layers of the picture on show wait for a program.
+    pub fn compiling(&self, wanted: &Wanted) -> usize {
+        self.loaded.compiling(&wanted.look)
     }
 
     /// Whether the whole level is being drawn out of sight.

@@ -15,6 +15,8 @@
 //!   inside, and its row `v` the elevation `90 - 180 v`.
 //! - [`tag`]: the Halo 2 `sky ` tag naming the model, the day bay's sun as
 //!   its one light, and the sky fill's mean as its fallback colour.
+//! - A map's own sky (`Layout::dome`) has its picture, its colour over the
+//!   horizon as the fallback colour, and its fog as the tag's `fog_a`.
 //! - [`name_sky`]: the scenario's skies block made one element naming it.
 
 use h1_assets::models::h1::{
@@ -106,6 +108,9 @@ fn letter(img: &mut Image, rows: &[u8; 7], cx: i64, cy: i64, scale: u32) {
 
 /// The sky's picture (module docs).
 pub fn picture(layout: &Layout) -> Image {
+    if let Some(dome) = &layout.dome {
+        return Image::clone(&dome.picture);
+    }
     let sun = layout.lights.sun.direction();
     let mut img = Image::new(sky_data().width, sky_data().height, [0, 0, 0, 0xff]);
     for y in 0..sky_data().height {
@@ -271,7 +276,7 @@ pub fn convert(shader: TagId) -> Result<h1_assets::models::Converted> {
 
 /// The Halo 2 `sky ` tag: the model at `model`, scale 1 (the dome is past
 /// the stage already), the day bay's sun as its one light, and the mean of
-/// the sky fill as its fallback colour.
+/// the sky fill as its fallback colour, or a map's own sky's colour and fog.
 pub fn tag(layout: &Layout, model: TagId) -> Result<h1_assets::models::Converted> {
     use tags::defs::{self, Val};
     let fail =
@@ -283,7 +288,17 @@ pub fn tag(layout: &Layout, model: TagId) -> Result<h1_assets::models::Converted
     set(&mut r, "model", Val::tag(FourCC(*b"mode"), model))?;
     set(&mut r, "model_scale", Val::Float(1.0))?;
     set(&mut r, "camera_translation_scale", Val::Float(1.0))?;
-    set(&mut r, "fallback_color", Val::floats(&layout.lights.fill))?;
+    let fallback = layout.dome.as_ref().map_or(layout.lights.fill, |d| d.haze);
+    set(&mut r, "fallback_color", Val::floats(&fallback))?;
+    if let Some(fog) = layout.dome.as_ref().and_then(|d| d.fog) {
+        let fdef = def.child("fog_a").ok_or_else(|| fail("fog_a", &"no such block"))?;
+        let mut f = defs::default_record(fdef);
+        set(&mut f, "color", Val::floats(&fog.colour))?;
+        set(&mut f, "max_density", Val::Float(fog.thickest))?;
+        set(&mut f, "start_distance", Val::Float(fog.starts))?;
+        set(&mut f, "opaque_distance", Val::Float(fog.full))?;
+        set(&mut r, "fog_a", Val::Block(vec![f]))?;
+    }
     let ldef = def
         .child("lights")
         .ok_or_else(|| fail("lights", &"no such block"))?;

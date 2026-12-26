@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
-    self, Bakes, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+    self, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
@@ -34,6 +34,7 @@ use super::warm::PlayState;
 use super::{MapMatch, Play};
 use crate::app::App;
 use crate::app::rebuild::Part;
+use crate::viewport::level::Worn;
 
 /// How long the process has to open its socket.
 const CONNECT_FOR: Duration = Duration::from_secs(20);
@@ -120,6 +121,8 @@ struct Wanted {
     place: Option<(u64, Vec<Placement>)>,
     /// The open level's bitmaps being painted, by tag; none lets one go.
     images: BTreeMap<u32, Option<Painting>>,
+    /// What the level that opened at this `world_rev` wears.
+    dress: Option<(u64, Worn)>,
     pose: Option<Value>,
     closed: bool,
 }
@@ -132,7 +135,7 @@ impl Wanted {
     /// Something other than a camera on the move, which the picture itself
     /// answers.
     fn tells(&self) -> bool {
-        self.open.is_some() || self.look.is_some() || self.size.is_some() || self.place.is_some() || !self.images.is_empty()
+        self.open.is_some() || self.look.is_some() || self.size.is_some() || self.place.is_some() || self.dress.is_some() || !self.images.is_empty()
     }
 
     /// Takes in `newer`. An open leaves nothing of the level before it,
@@ -140,7 +143,7 @@ impl Wanted {
     fn merge(&mut self, mut newer: Wanted) {
         if let Some(open) = newer.open {
             if !open.1.params.keep {
-                (self.place, self.pose) = (None, None);
+                (self.place, self.dress, self.pose) = (None, None, None);
                 self.images.clear();
             }
             self.open = Some(open);
@@ -149,6 +152,7 @@ impl Wanted {
         self.look = newer.look.or(self.look.take());
         self.size = newer.size.or(self.size.take());
         self.place = newer.place.or(self.place.take());
+        self.dress = newer.dress.or(self.dress.take());
         self.pose = newer.pose.or(self.pose.take());
     }
 }
@@ -296,6 +300,16 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
         {
             let _ = call(&mut client, control, wire::method::PLACE, json!(PlaceParams { serial, placements }))?;
         }
+        if let Some((world, worn)) = wanted.dress
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            match dress(files, serial, &worn) {
+                Ok(params) => {
+                    let _ = call(&mut client, control, wire::method::DRESS, json!(params))?;
+                }
+                Err(why) => control.said().refused = Some(why),
+            }
+        }
         if let Some((_, serial)) = on {
             for (tag, painting) in wanted.images {
                 let pixels = match painting.map(|p| store(files, tag, &p)).transpose() {
@@ -327,6 +341,26 @@ fn store(files: &Path, tag: u32, painting: &Painting) -> Result<Pixels, String> 
     let file = files.join(format!("{tag:08x}.rgba"));
     std::fs::write(&file, &painting.rgba).map_err(|e| format!("writing {}: {e}", file.display()))?;
     Ok(Pixels { width: painting.width, height: painting.height, file })
+}
+
+/// What the map wears, its sky and its water in files the process has read
+/// when it answers.
+fn dress(files: &Path, serial: u64, worn: &Worn) -> Result<DressParams, String> {
+    let Some(dressing) = &worn.0 else { return Ok(DressParams { serial, ..Default::default() }) };
+    let write = |name: &str, bytes: &[u8]| {
+        let file = files.join(name);
+        std::fs::write(&file, bytes).map_err(|e| format!("writing {}: {e}", file.display()))?;
+        Ok::<_, String>(file)
+    };
+    let sky = match &dressing.sky {
+        Some(sky) => Some(Pixels { width: sky.width, height: sky.height, file: write("sky.rgba", &sky.rgba)? }),
+        None => None,
+    };
+    let water = match dressing.water.as_slice() {
+        [] => None,
+        pools => Some(write("water.json", &serde_json::to_vec(pools).map_err(|e| e.to_string())?)?),
+    };
+    Ok(DressParams { serial, sky, fog: dressing.fog, water })
 }
 
 /// The running process and its picture. Dropping it ends both.
@@ -439,6 +473,7 @@ struct Sent {
     world: Option<u64>,
     placements: Option<u64>,
     look: Option<LevelLook>,
+    dress: Worn,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
 }
@@ -759,16 +794,22 @@ impl LevelView {
         let mut wanted = Wanted::default();
         if self.sent.world != Some(world) {
             let Some(job) = Job::of(app) else { return };
-            // The open clears the process's camera, placements and images.
-            (self.sent.placements, self.sent.pose) = (None, None);
+            // The open clears the process's camera, placements, images and
+            // what the level wears.
+            (self.sent.placements, self.sent.pose, self.sent.dress) = (None, None, Worn::default());
             self.edits = Edits::default();
             self.sent.world = Some(world);
             wanted.open = Some((world, job));
         }
-        let look = crate::app::environment::level_inputs(app, timeline::host_clock::Instant::now()).with_layers(&app.layers);
+        let inputs = crate::app::environment::level_inputs(app, timeline::host_clock::Instant::now());
+        let look = inputs.with_layers(&app.layers);
         if self.sent.look.as_ref() != Some(&look) {
             wanted.look = Some(look.clone());
             self.sent.look = Some(look);
+        }
+        if self.sent.dress != inputs.dressing {
+            self.sent.dress = inputs.dressing.clone();
+            wanted.dress = Some((world, inputs.dressing));
         }
         let revision = app.session.placement_rev();
         if self.sent.placements != Some(revision) {

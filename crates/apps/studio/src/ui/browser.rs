@@ -34,7 +34,7 @@ pub mod controls {
 /// A part of the window.
 pub(crate) mod frame {
     pub(crate) mod rect;
-    pub(crate) use rect::{Rect, pinned};
+    pub(crate) use rect::{PANE, Rect, pinned, raised};
 }
 
 pub(crate) mod interact {
@@ -88,16 +88,22 @@ impl Studio {
         let mut actions = Vec::new();
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
-        let (page_at, foot) = r.cut_top(r.size[1] - shell::chrome::FOOT);
-        if !self.screen(ui, app, gpu, page, page_at, &mut actions) {
-            // Every page the browser opens has a screen: go back to one.
-            app.show_page(Page::World);
-        }
-        self.status_bar(ui, foot);
+        self.page_frame(ui, app, gpu, page, r, &mut actions);
         kit::end_frame(ui);
         for action in actions {
             app.dispatch(action);
         }
+    }
+
+    /// The panes round the page in front for the page's own Window menu
+    /// (`web/shell.rs`): the key of each, its name and whether it shows.
+    pub(crate) fn panes(&self, app: &App) -> Vec<(&'static str, &'static str, bool)> {
+        app.frame.panes.seen.iter().map(|p| (p.id, p.words, p.rect.is_some())).collect()
+    }
+
+    /// Show the pane `id`, or close it while it shows.
+    pub(crate) fn pick_pane(&mut self, id: &'static str) {
+        self.shell.pick(id);
     }
 
     /// The level's keys, from the one table (`app::shortcuts`), as the
@@ -111,11 +117,24 @@ impl Studio {
             app.release_world_tool(ui.time());
         }
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
-        if self.viewport.modal_active() || ui.io().want_text_input() || popup {
+        if self.viewport.modal_active() || popup {
             return;
         }
+        let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
         for chord in interact::pressed(ui) {
+            let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
+            if let Some(go) = go {
+                self.shell.go(go);
+                continue;
+            }
+            if typing {
+                continue;
+            }
+            // A pane gives the keyboard back before the level's own Escape.
+            if chord.key == "Escape" && !(world && self.viewport.hovered()) && self.shell.step_out() {
+                continue;
+            }
             // The right button is held: W, A, S, D, Q and E fly the camera.
             if self.viewport.looking() && shortcuts::flies(chord) {
                 continue;

@@ -888,6 +888,9 @@ pub mod method {
     pub const PLACE_BRUSH: &str = "place.brush";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
+    // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
+    pub const PLACE_PLANTS: &str = "place.plants";
+    pub const PLACE_UNPLANT: &str = "place.unplant";
     // Strokes of another map's things (app/place_bring.rs).
     pub const PLACE_WAITING: &str = "place.waiting";
     pub const PLACE_SETTLE: &str = "place.settle";
@@ -1165,6 +1168,11 @@ pub mod method {
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
     pub const ENCOUNTERS_CHECK: &str = "encounters.check";
     pub const ENCOUNTERS_LIVE: &str = "encounters.live";
+    // The Event tool (docs/apps/studio/events.md).
+    pub const EVENTS_LIST: &str = "events.list";
+    pub const EVENTS_SELECT: &str = "events.select";
+    pub const EVENTS_EDIT: &str = "events.edit";
+    pub const EVENTS_TRY: &str = "events.try";
     // Set pieces: a cutscene as shots, actors, lines and calls
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";

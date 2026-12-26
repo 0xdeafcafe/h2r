@@ -29,7 +29,7 @@ Switch: `H2_STUDIO` (the socket path).
 
 Notes on some:
 
-- **Shaders.** `shader.read {tag, time?}` reads a `shad` as the Shader tab shows
+- **Shaders.** `shader.read {tag, time?}` reads a `shad` as the Material screen shows
   it ([rich-editors.md](../rich-editors.md), "Shaders"; `api/shader.rs`):
   the template, the level of detail shown (0) and how many there are, the
   bitmap, colour and vector slots of the compiled postprocess (each with
@@ -81,7 +81,7 @@ Notes on some:
   world pass, and a group still on the placeholder is one `refusals` row
   ([h1-shaders.md](../../../engine/native-render/h1-shaders.md#checks)).
   `shader.code {tag, pass?, implementation?}` reads one pass's programs
-  as text (`native_view::code`, the Shader tab's Code section): `pass`
+  as text (`native_view::code`, the Material screen's Code pane): `pass`
   counts the passes across the layers of the first level of detail in
   layer order (default 0), `implementation` picks one of the pass's
   (default 0). The answer gives `passes`, `layer`, `pass_in_layer`,

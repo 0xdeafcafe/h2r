@@ -96,6 +96,9 @@ pub enum Op {
     /// Make the campaign encounters these ([`crate::encounters`]). In a
     /// merge run (one drag) the newest replaces the last.
     Encounters(Box<crate::encounters::Encounters>),
+    /// Make the plants laid on the level these ([`Scenario::plants`]). The
+    /// sets that did not change share their rows with the ones before.
+    Plants(content::plants_doc::Plants),
 }
 
 impl Op {
@@ -239,6 +242,8 @@ enum Undo {
     },
     /// The encounters before.
     Encounters(Box<crate::encounters::Encounters>),
+    /// The plants before.
+    Plants(content::plants_doc::Plants),
 }
 
 #[derive(Clone, Debug)]
@@ -529,6 +534,7 @@ fn apply_all(
             Op::Encounters(next) => scenario
                 .set_encounters((**next).clone())
                 .map(|old| Undo::Encounters(Box::new(old))),
+            Op::Plants(next) => scenario.set_plants(next.clone()).map(Undo::Plants),
             Op::BspLink(link) => scenario.add_bsp_link(*link).map(|entry| Undo::VolumeAdded {
                 kind: VolumeKind::BspSwitch,
                 entry,
@@ -580,6 +586,9 @@ fn revert(scenario: &mut Scenario, before: &[Undo]) -> Result<()> {
             Undo::Data { pair, bytes } => scenario.write_data(*pair, bytes.clone()),
             Undo::Encounters(old) => {
                 scenario.set_encounters((**old).clone())?;
+            }
+            Undo::Plants(old) => {
+                scenario.set_plants(old.clone())?;
             }
         }
     }

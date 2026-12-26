@@ -255,6 +255,9 @@ pub(crate) struct State {
     /// The package whose level document each scenario has
     /// ([`crate::level_item`]).
     pub(crate) levels: BTreeMap<TagKey, String>,
+    /// The package whose plants document each scenario has
+    /// ([`crate::plants_item`]).
+    pub(crate) plants: BTreeMap<TagKey, String>,
 }
 
 impl State {
@@ -394,6 +397,32 @@ impl Cx<'_> {
             self.state.report.changed.insert(key.clone());
         }
         Ok(())
+    }
+
+    /// `len` bytes at `offset` of the file prefix a decomposed map keeps
+    /// (raw data, BSP regions): from the set, or from its source when the
+    /// map is streamed.
+    pub(crate) fn read_prefix(&self, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+        const HEADER: u64 = 0x800;
+        let pin = self.set.pinned.as_ref().ok_or("the map keeps no file")?;
+        let short = || "the map's file ends before its data".to_owned();
+        if pin.file_in_source == 0 {
+            let from = offset.checked_sub(HEADER).ok_or_else(short)? as usize;
+            let bytes = from.checked_add(len).and_then(|to| pin.file.get(from..to));
+            return bytes.map(<[u8]>::to_vec).ok_or_else(short);
+        }
+        let mut base = self.base.ok_or("the map's source was not given")?;
+        let mut out = vec![0; len];
+        let read = match &self.state.snapshot_over {
+            Some(overlay) => content::patch::OverlayView {
+                overlay,
+                base: &mut base,
+            }
+            .read_exact_at(offset, &mut out),
+            None => base.read_exact_at(offset, &mut out),
+        };
+        read.map_err(|e| format!("reading the map: {e}"))?;
+        Ok(out)
     }
 
     /// Note that this package set a field; an earlier package's value is
@@ -785,10 +814,15 @@ fn run(
         let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
         // A level places the tags its package adds, wherever they are in the
-        // manifest: it runs after them.
-        let level = |(_, item): &(usize, &Item)| item.kind == Kind::Level;
-        let items = manifest.items.iter().enumerate();
-        for (index, item) in items.clone().filter(|i| !level(i)).chain(items.filter(level)) {
+        // manifest: it runs after them, and its plants after it.
+        let order = |(_, item): &(usize, &Item)| match item.kind {
+            Kind::Level => 1,
+            Kind::Plants => 2,
+            _ => 0,
+        };
+        let mut items: Vec<_> = manifest.items.iter().enumerate().collect();
+        items.sort_by_key(order);
+        for (index, item) in items {
             if !target.takes(&item.maps) || held.skip(item) {
                 continue;
             }

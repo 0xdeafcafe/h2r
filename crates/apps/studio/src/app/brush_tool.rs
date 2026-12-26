@@ -13,7 +13,7 @@ use scenario_edit::geometry::Vec3;
 use super::place_tools::Item;
 use crate::viewport::brush::{Brush, Painting, Piece, Pool};
 use crate::viewport::desk::DeskMut;
-use crate::viewport::scatter::{MAX_POINTS, Scatter, Spec, reroll};
+use crate::viewport::scatter::{Spec, reroll};
 
 /// How far a brush keeps from spawns and paths unless told, world units.
 pub const KEEP_CLEAR: f32 = 1.5;
@@ -31,6 +31,10 @@ pub struct BrushTool {
     pub pieces: Vec<(Item, Piece)>,
     pub slope: Option<[f32; 2]>,
     pub height: Option<[f32; 2]>,
+    /// A drag takes laid plants off, and lays nothing (`super::plants`).
+    pub erase: bool,
+    /// Where the eraser has been since the button went down.
+    rubbed: Vec<Vec3>,
     /// Where the pointer meets the level, between strokes.
     hover: Option<Vec3>,
     /// What would be laid at `hover`.
@@ -46,6 +50,8 @@ impl Default for BrushTool {
             pieces: Vec::new(),
             slope: None,
             height: None,
+            erase: false,
+            rubbed: Vec::new(),
             hover: None,
             resting: None,
             stroke: None,
@@ -91,9 +97,29 @@ struct Stroke {
 }
 
 impl BrushTool {
-    /// Whether a stroke is being drawn.
+    /// Whether a stroke is being drawn, of the eraser too.
     pub fn painting(&self) -> bool {
-        self.stroke.is_some()
+        self.stroke.is_some() || !self.rubbed.is_empty()
+    }
+
+    /// Where it is on the level, in a stroke or between two.
+    pub fn at(&self) -> Option<Vec3> {
+        self.rubbed.last().copied().or(self.stroke.as_ref().map(|s| s.end)).or(self.hover)
+    }
+
+    /// Where the eraser has been in the stroke being drawn.
+    pub(crate) fn rubbed(&self) -> &[Vec3] {
+        &self.rubbed
+    }
+
+    /// The eraser is down at `at`, or drawn on to it. A move of a tenth of
+    /// its size waits for a longer one.
+    pub(crate) fn rub(&mut self, at: Vec3) {
+        let near = |p: &Vec3| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f32>() < (self.radius / 10.0).powi(2);
+        if !self.rubbed.last().is_some_and(near) {
+            self.rubbed.push(at);
+        }
+        self.hover = None;
     }
 
     /// The stroke so far, or what the first touch would lay, as last made
@@ -111,15 +137,16 @@ impl BrushTool {
     /// Drop the stroke and what shows under the pointer: nothing is placed.
     pub fn put_away(&mut self) {
         (self.stroke, self.hover, self.resting) = (None, None, None);
+        self.rubbed.clear();
     }
 }
 
 /// What the viewport says of a stroke over its picture.
-pub fn said(laid: &Scatter, painting: bool) -> String {
-    let n = laid.points.len();
-    match (painting, laid.short()) {
+pub fn said(stroke: &Painting, painting: bool) -> String {
+    let n = stroke.laid().points.len();
+    match (painting, stroke.laid().short()) {
         (false, _) => format!("Brush: {n} at a touch (drag to paint)"),
-        (true, _) if n >= MAX_POINTS => format!("Brush: {n}, the most one stroke lays"),
+        (true, _) if stroke.full() => format!("Brush: {n}, the most one stroke lays"),
         (true, Some(short)) => format!("Brush: {short}"),
         (true, None) => format!("Brush: {n} (Esc drops the stroke)"),
     }
@@ -165,7 +192,8 @@ impl DeskMut<'_> {
         }
         let [slope, height] = key.limits;
         let water = self.brush_water()?;
-        let brush = Brush { pieces, slope, height, walls: true, keep: self.brush_keeps(KEEP_CLEAR), water };
+        let plants = items.iter().all(|item| self.read().plant_set(item).is_some());
+        let brush = Brush { pieces, slope, height, walls: true, keep: self.brush_keeps(KEEP_CLEAR), water, plants };
         match brush.problem() {
             Some(why) => Err(why),
             None => Ok(Laying { items, brush, others: self.read().placement_points() }),

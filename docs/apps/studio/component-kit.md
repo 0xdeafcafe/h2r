@@ -159,7 +159,9 @@ and, for several things, a count.
   2 point ring.
 - **Tab** and **⇧Tab** move between parts. Arrows move inside one: rows, tabs,
   a grid, the choices of a combo.
-- **⌃Tab** moves between open documents. **⌥1** to **⌥9** go to a pane.
+- **⌃Tab** moves between open documents. **⌥1** to **⌥4** go to the panes at
+  the left, the right, below that and the foot, **⌥0** to the document and
+  **⌥F6** to the next of them.
 - **Space** switches or selects. **Return** opens or commits. **Escape** backs
   out one step: the drag, the edit, the popup, the selection.
 - Typing in a list jumps to the name. **F2** renames.
@@ -205,12 +207,12 @@ short shows its whole name.
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
 | Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
-| Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
+| Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
 | Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
-| Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |

@@ -66,5 +66,7 @@ impl Screens {
 
     pub fn frame(&mut self, _ui: &Ui, _gpu: &mut Gpu<'_>, _level: &mut Level, _pos: [f32; 2], _size: [f32; 2]) {}
 
+    pub fn window_menu(&mut self, _ui: &Ui, _level: &mut Level) {}
+
     pub fn close(&mut self, _gpu: &mut Gpu<'_>) {}
 }

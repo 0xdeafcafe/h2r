@@ -1,6 +1,6 @@
-//! The rows over every screen, top to bottom: the title row, the menus,
-//! the toolbar (`toolbar`) and the open documents (`doc_tabs`). The foot of
-//! the window is `foot`.
+//! The rows over every screen, top to bottom: the title row, the menus and
+//! the toolbar (`toolbar`). The page under them is `docks`, and the foot of
+//! the window `foot`.
 
 use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
@@ -20,7 +20,8 @@ use crate::viewport::Gpu;
 /// tall as a macOS title bar, so they sit in its middle.
 const LIGHTS: f32 = 80.0;
 const MARK: f32 = 20.0;
-/// The rows together: the page starts this far down.
+/// The rows and the open documents' tabs together: what floats over the
+/// page starts this far down.
 pub(in crate::ui) const HEIGHT: f32 = size::TITLE + size::MENU_BAR + size::TOOLBAR + super::doc_tabs::HEIGHT;
 const FIND: f32 = 292.0;
 
@@ -71,7 +72,6 @@ impl Studio {
         let (title, rest) = all.cut_top(size::TITLE);
         let (menus, rest) = rest.cut_top(size::MENU_BAR);
         let (tools, rest) = rest.cut_top(size::TOOLBAR);
-        let (tabs, rest) = rest.cut_top(super::doc_tabs::HEIGHT);
         self.title_row(ui, app, title);
         let ask = self.want_menu.take();
         row(ui, "##menu-row", menus, || {
@@ -79,7 +79,6 @@ impl Studio {
             self.menu_row(ui, app, ask, actions);
         });
         self.toolbar(ui, app, gpu, tools, actions);
-        super::doc_tabs::draw(ui, app, tabs, actions);
         rest.pos[1] - all.pos[1]
     }
 

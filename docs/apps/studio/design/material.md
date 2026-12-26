@@ -1,8 +1,10 @@
 # Material
 
-Status: Planned. One material as a graph of nodes or as a form, on the real
-model beside it. Drawn whole and with a picture missing.
-Code: `crates/apps/studio/src/fields/shader.rs`, `crates/tools/shader-edit/src/graph.rs` (`Graph`), `crates/tools/shader-edit/src/graph/kinds.rs` (`Kind`).
+Status: Built, in the desktop window. One material as a graph of nodes or as a
+form, on the real model beside it. The game draws no graph of ours, so the
+preview is Studio's own.
+Code: `crates/apps/studio/src/ui/screens/material/` (`Material`), `crates/apps/studio/src/ui/kit/graph.rs` (`Canvas`), `crates/tools/shader-edit/src/graph.rs` (`Graph`), `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`).
+Tests: `ui::screens::material`, `ui::kit::graph`, `crates/tools/shader-edit/tests/`.
 Switch: none.
 
 ```text
@@ -16,8 +18,10 @@ Switch: none.
 ```
 
 **Graph** is for our own materials. A material from the disc opens as a
-**Form** with its pictures, colours and numbers by name. **Make it a graph**
-builds the nodes that match it and says what it can't match.
+**Form** with its pictures, colours and numbers by name, or as nodes to read.
+**Make it a graph** builds the nodes that match it and says what it can't
+match. **Edits apply to** is on a disc material only: one of our own has one
+place to go.
 
 | Size | Points |
 |---|---|
@@ -69,7 +73,7 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 |---|---|
 | On | The model, a ball, a flat sheet, or the thing that is picked in the World |
 | Drag, wheel | Turns, zooms |
-| Click a part | Goes to that part's material |
+| Click a part | A graph goes on that part alone; again, on all of it |
 | Play | Runs the things that move. Off to start, on when a moving node is picked |
 
 ## States
@@ -81,7 +85,7 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 | Something is missing | The node's edge is red with what to do beside it. The model and the game keep the last one that worked, and the facts line says how old it is |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
 | At a limit | Add is grey: "A material holds 8 pictures" |
-| A disc material with a part nobody knows | Its fields show by number under **Not known** |
+| A disc material with a part nobody knows | **Not known** lists what did not read, and why |
 
 | Limit | Most |
 |---|---|

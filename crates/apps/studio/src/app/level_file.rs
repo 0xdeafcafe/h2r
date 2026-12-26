@@ -33,6 +33,8 @@ pub struct LevelFile {
     /// The placement patches read into the level and still in their
     /// packages: each package, and its patches' ids with their text then.
     pub patches: Vec<(String, BTreeMap<String, String>)>,
+    /// Where its plants are kept ([`super::plants`]).
+    pub plants: super::plants::PlantsFile,
 }
 
 impl LevelFile {
@@ -71,7 +73,7 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if self.level_goes_to_package() {
-            "tag edits, placements and level geometry only"
+            "tag edits, placements, plants and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -81,6 +83,13 @@ impl App {
     /// load order: each one's package, and the document or why it does not
     /// read.
     fn level_docs(&self, map: &str) -> Vec<(String, Result<LevelDoc, String>)> {
+        let items = self.level_items(map, Kind::Level).into_iter();
+        items.map(|(pkg, text)| (pkg, text.and_then(|t| LevelDoc::parse(&t)))).collect()
+    }
+
+    /// The text of each item of `kind` the enabled local packages have for
+    /// `map`, in load order, with its package.
+    pub(super) fn level_items(&self, map: &str, kind: Kind) -> Vec<(String, Result<String, String>)> {
         let data = self.data_root();
         let mut out = Vec::new();
         for pkg in self.stack_packages() {
@@ -89,17 +98,16 @@ impl App {
                 continue;
             };
             for item in &loaded.package.manifest.items {
-                if item.kind != Kind::Level || !item.maps.takes(map) {
+                if item.kind != kind || !item.maps.takes(map) {
                     continue;
                 }
                 let source = item.source.as_deref().unwrap_or_default();
-                let doc = loaded
+                let text = loaded
                     .files
                     .get(source)
                     .ok_or_else(|| format!("{source} is not in the package"))
-                    .and_then(|b| std::str::from_utf8(b).map_err(|e| e.to_string()))
-                    .and_then(LevelDoc::parse);
-                out.push((pkg.clone(), doc));
+                    .and_then(|b| std::str::from_utf8(b).map(str::to_owned).map_err(|e| e.to_string()));
+                out.push((pkg.clone(), text));
             }
         }
         out
@@ -121,6 +129,7 @@ impl App {
             self.expect_package_lights(&map);
         }
         self.open_level_item();
+        self.open_plants_item();
         let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");
         self.read_level_patches(keep);
     }
@@ -221,7 +230,7 @@ impl App {
         self.level_file = LevelFile {
             package: Some(pkg.clone()),
             unread: read.err(),
-            patches: Vec::new(),
+            ..LevelFile::default()
         };
         for (other, _) in docs {
             self.notice(format!(

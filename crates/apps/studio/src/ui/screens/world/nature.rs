@@ -129,6 +129,7 @@ pub(super) fn tab_of(tool: WorldTool) -> LevelTab {
     match tool {
         WorldTool::Sky => LevelTab::Environment,
         WorldTool::Light => LevelTab::Lighting,
+        WorldTool::Squad => LevelTab::Encounters,
         _ => LevelTab::Outliner,
     }
 }

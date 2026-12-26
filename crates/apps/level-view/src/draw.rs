@@ -135,7 +135,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             let queued = if level.is_warming() {
                 0
             } else {
-                gfx::compile::Compiler::global().queued()
+                gfx::compile::Compiler::global().queued() + level.compiling(&wanted)
             };
             settling.drew(Instant::now(), queued);
             frame = Some(new);

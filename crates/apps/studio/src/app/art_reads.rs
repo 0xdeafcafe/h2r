@@ -60,7 +60,13 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
             return Some(got);
         }
         if aside && self.pending.len() >= AT_ONCE {
-            return None;
+            // One that is in and that nobody came for makes room: what
+            // asked for it is gone.
+            let left = |(_, rx): &(K, mpsc::Receiver<Got<V>>)| {
+                !matches!(rx.try_recv(), Err(TryRecvError::Empty))
+            };
+            let i = self.pending.iter().position(left)?;
+            self.pending.remove(i);
         }
         let job = match job() {
             Ok(job) => job,
@@ -257,5 +263,11 @@ mod tests {
         }
         assert_eq!(reads.pending.len(), AT_ONCE);
         drop(hold);
+        // Those are in and nobody comes for them: another one still starts.
+        let start = std::time::Instant::now();
+        while read(&mut reads, 99, true).is_none() {
+            assert!(start.elapsed().as_secs() < 10, "it lands");
+            std::thread::yield_now();
+        }
     }
 }

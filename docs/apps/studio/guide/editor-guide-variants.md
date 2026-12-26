@@ -11,8 +11,8 @@ the rules language, and the game runs the script on top of the engine.
 Studio's workspace for it opens from **Game > Game types**
 (**Rules script**), from **Game Types** on Home, or from a script item in the
 Browser's **Game types** kind. A level only picks the mode its game
-starts in: **Launch**'s game type, or the start mode in the Jobs
-drawer's **Game** fold.
+starts in: **Launch**'s game type, or the start mode in the Changes
+pane's **Game** fold.
 
 A game type script is a `.rules` file in the
 [rules language](../../../formats/rules/rules-engine.md#the-language): the game type's
@@ -98,7 +98,7 @@ text for the next open.
   The notes sit at the line's end rather than between its words, so the
   text stays where the cursor puts it.
 - Under the text, a segmented control switches the pane: **Issues** (the
-  script's own problems; the drawer's **Problems** is the workspace's),
+  script's own problems; the **Problems** pane is the workspace's),
   **Check** and, when the script names settings or Quick Options,
   **Settings**. With no problems the Issues pane folds to its tabs and
   the code takes the room; the status row's **No problems** says it once.

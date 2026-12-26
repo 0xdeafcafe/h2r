@@ -216,7 +216,7 @@ impl Scenario {
     }
 
     /// The scenario tag as a document names it.
-    fn level_tag(&self) -> Result<String> {
+    pub(super) fn level_tag(&self) -> Result<String> {
         self.tags
             .get(&self.tag)
             .and_then(|t| t.name.as_ref())
