@@ -846,6 +846,7 @@ impl Play {
     /// Once a frame: the renderer's process follows the open level, and the
     /// game starting behind its picture is kept out of the way.
     pub(crate) fn drive_level_view(&mut self, app: &mut App, now: Instant) {
+        crate::app::environment::level_docs::tick(app, timeline::host_clock::Instant::now());
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);

@@ -1,0 +1,120 @@
+use std::path::PathBuf;
+
+use sky_edit::Op;
+
+use super::*;
+use crate::app::Action;
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(tag: &str) -> Temp {
+        let dir = std::env::temp_dir().join(format!("h2s-level-docs-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Temp(dir)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn app(t: &Temp) -> App {
+    let map = t.0.join("example.map");
+    std::fs::write(&map, scenario_edit::fixture::fixture()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    assert!(app.session.is_open());
+    app
+}
+
+/// A map made here, as far as its package says so.
+fn made(t: &Temp, app: &mut App, name: &str) -> PathBuf {
+    let dir = content::store::maps_dir(&t.0.join("data")).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind": "multiplayer", "template": "courtyard"}"#).unwrap();
+    app.opened_package = Some(name.to_owned());
+    dir.join("sources").join(name)
+}
+
+fn draw_all(app: &mut App) {
+    let later = Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(240);
+    loop {
+        tick(app, later);
+        if !app.pairing.environment.own.drawing() {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "it was never drawn");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own() {
+    let t = Temp::new("write");
+    let mut app = app(&t);
+    app.level_sky_start(None).unwrap();
+    let edits = t.0.join("data/packages/scratch/sources/example/sky.json");
+    tick(&mut app, Instant::now());
+    assert!(!edits.exists(), "a drag writes nothing yet");
+    tick(&mut app, Instant::now() + MERGE);
+    assert!(edits.exists());
+
+    // Another level opens before the last change was written.
+    app.level_sky_edit(&Op::Turn { degrees: 30.0 }).unwrap();
+    let there = made(&t, &mut app, "mine");
+    tick(&mut app, Instant::now());
+    let kept = starter_map::sky::read(edits.parent().unwrap()).unwrap().expect("it is kept");
+    assert_eq!(kept.turn, 30.0, "written where it came from");
+    assert!(app.level_sky().is_none() && !there.exists());
+    assert!(!app.pairing.environment.history.can_undo(), "the other level's steps are not this one's");
+    app.level_sky_start(Some("storm")).unwrap();
+    flush(&mut app);
+    assert!(there.join("sky.json").exists(), "a map made here has them in its own package, where a build looks");
+}
+
+#[test]
+fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
+    let t = Temp::new("made");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    app.level_sky_start(Some("clear day")).unwrap();
+    assert_eq!(app.level_sky_built(), level_sky::Built::No, "it was built under none");
+    draw_all(&mut app);
+    let inputs = super::super::level_inputs(&mut app, Instant::now());
+    let worn = inputs.dressing.0.expect("Studio's picture has it");
+    assert!(worn.sky.is_some() && worn.fog.is_some());
+    assert_eq!(worn.check(), Ok(()));
+
+    // As a build writes it down.
+    let eye = starter_map::own_eye(sources.parent().unwrap().parent().unwrap(), "mine").expect("it was made here");
+    let sky = starter_map::sky::read(&sources).unwrap().expect("a sky");
+    let loaded = starter_map::sky::load(&sources, &sky);
+    let dressed = starter_map::sky::dress(&sky, &loaded, eye, level_sky::ROWS_AT_REST).unwrap();
+    std::fs::write(sources.join("sky-worn.json"), serde_json::to_vec(&dressed.worn).unwrap()).unwrap();
+    read_again(&mut app);
+    draw_all(&mut app);
+    assert_eq!(app.level_sky_built(), level_sky::Built::Yes);
+    assert_eq!(app.pairing.environment.draft.sun, None, "its light is in the map");
+    app.level_sky_edit(&Op::Number { name: "sun.strength".into(), value: 0.5.into() }).unwrap();
+    draw_all(&mut app);
+    assert_eq!(app.level_sky_built(), level_sky::Built::No);
+    assert!(app.pairing.environment.draft.strength < 1.0, "Dynamic lighting shows it before a build does");
+}
+
+#[test]
+fn undo_is_the_sky_s_while_its_pane_is_in_front() {
+    let t = Temp::new("undo");
+    let mut app = app(&t);
+    app.level_sky_start(None).unwrap();
+    app.level_docs_in_front(true);
+    app.dispatch(Action::Undo);
+    assert!(app.level_sky().is_none());
+    app.dispatch(Action::Redo);
+    assert!(app.level_sky().is_some());
+}

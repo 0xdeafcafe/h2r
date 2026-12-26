@@ -17,6 +17,9 @@
 //! the game advances on its own ticks; a dragged sun as the Sun strip's
 //! yaw and pitch; a scripted map leaves the sun to its script.
 pub mod clusters;
+pub(crate) mod level_docs;
+pub(crate) mod level_sky;
+pub(crate) mod level_water;
 pub mod shadows;
 pub mod night;
 
@@ -234,6 +237,8 @@ pub struct EnvState {
     /// The sky tag's sun as last read, by the tag document's and the
     /// world's revisions ([`tag_sun`]).
     pub tag_sun: Option<((u64, u64), Option<([f32; 3], [f32; 3])>)>,
+    /// The sky and the water the level has of its own.
+    pub own: level_docs::Own,
 }
 
 /// What of the sky a click in the viewport picked.
@@ -541,7 +546,8 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     } else {
         (sun, 1.0)
     };
-    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing: Default::default() }
+    let dressing = app.pairing.environment.own.dressing();
+    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing }
 }
 
 /// The sun's direction for `at` on `world` with the tag's sun `tag`.
@@ -728,6 +734,9 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
         // survey yet, the bodies stay as the map's load put them.
         let _ = super::sky3d::materialize(app);
     }
+    // The level's own sky decides its light; a level with no document open
+    // here has none.
+    let _ = level_docs::follow(app);
     Ok(map)
 }
 
@@ -896,6 +905,8 @@ pub fn reset_to_game(app: &mut App) {
     doc.exposure = Default::default();
     env.take(doc);
     env.said = Some("Reset to the game's own light".into());
+    // A sky of the level's own is its light, not a setting over it.
+    level_sky::settle(app, false);
     sync_world(app);
 }
 
@@ -905,6 +916,9 @@ pub fn reset_to_game(app: &mut App) {
 /// scripted map, whose sun is its script's.
 pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     let hour = hour.clamp(0.0, 24.0);
+    if level_sky::decides(app) {
+        return level_sky::stand_at(app, hour);
+    }
     if app.pairing.environment.draft.kind != CycleKind::Scripted {
         super::environment_undo::note_draft(app);
     }
@@ -941,6 +955,13 @@ fn follow_hour(e: &mut crate::play::engine::Engine, hour: f32) {
 
 /// The cycle type, kept in the draft and put on the game.
 pub fn set_kind(app: &mut App, kind: CycleKind) -> Result<Option<Sent>, String> {
+    if level_sky::decides(app) {
+        return match kind {
+            CycleKind::Static => level_sky::run(app, false),
+            CycleKind::Cycle => level_sky::run(app, true),
+            CycleKind::Scripted => Err("this level has a sky of its own: its clock stands or runs, and no script moves its sun".into()),
+        };
+    }
     super::environment_undo::note_draft(app);
     let env = &mut app.pairing.environment;
     env.draft.kind = kind;
@@ -973,6 +994,9 @@ pub fn set_sun(app: &mut App, yaw: f32, pitch: f32) -> Result<Dragged, String> {
         return Err("yaw and pitch are degrees".into());
     }
     let pitch = pitch.clamp(-90.0, 90.0);
+    if level_sky::decides(app) {
+        return level_sky::drag(app, [yaw, pitch]);
+    }
     super::environment_undo::note_draft(app);
     let dir = dir_of([yaw, pitch]);
     let w = world(app);
@@ -1001,6 +1025,9 @@ pub fn set_sun(app: &mut App, yaw: f32, pitch: f32) -> Result<Dragged, String> {
 
 /// Drops a custom sun: the sun goes back to the time bar's hour.
 pub fn reset_sun(app: &mut App) -> Result<Option<Sent>, String> {
+    if level_sky::decides(app) {
+        return level_sky::let_go(app);
+    }
     let env = &mut app.pairing.environment;
     env.draft.sun = None;
     let hour = env.hour;
@@ -1013,6 +1040,9 @@ pub fn reset_sun(app: &mut App) -> Result<Option<Sent>, String> {
 /// The bar's Play and Pause: Play runs the day from the hour the bar
 /// stands at (cycle), Pause holds it where it is (static at that hour).
 pub fn set_playing(app: &mut App, on: bool) -> Result<Option<Sent>, String> {
+    if level_sky::decides(app) {
+        return level_sky::run(app, on);
+    }
     let env = &mut app.pairing.environment;
     if env.draft.kind == CycleKind::Scripted {
         return Err("this scenario's sun is its script's (cycle scripted)".into());
@@ -1036,6 +1066,9 @@ pub fn set_speed(app: &mut App, minutes: f32) -> Result<Option<Sent>, String> {
     if !(minutes.is_finite() && minutes > 0.0 && minutes <= PERIOD_MAX) {
         return Err(format!("a day takes above 0 and at most {PERIOD_MAX} minutes"));
     }
+    if level_sky::decides(app) {
+        return level_sky::take(app, minutes);
+    }
     let env = &mut app.pairing.environment;
     let running = env.draft.kind == CycleKind::Cycle;
     let hour = env.hour_now(Instant::now());
@@ -1057,6 +1090,9 @@ pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String
     let most = crate::play::sun::SCALE_MAX;
     if !(strength.is_finite() && (0.0..=most).contains(&strength)) {
         return Err(format!("the sun's strength is 0 to {most}"));
+    }
+    if level_sky::decides(app) {
+        return Err("this level has a sky of its own, which has the sun's strength: change that (sun.strength)".into());
     }
     super::environment_undo::note_draft(app);
     app.pairing.environment.draft.strength = strength;

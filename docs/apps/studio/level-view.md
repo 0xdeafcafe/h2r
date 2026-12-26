@@ -37,6 +37,7 @@ process and no game crate, and builds for wasm32.
 |---|---|
 | `Level`: the worlds, the objects for the model pass, the collision, the fog, the camera | the caller's reading of the map |
 | `Level::scene`: layers of the caller's own | Studio's viewport and the process add the sky model and the lit objects (`level-objects`, which does not build for wasm32) |
+| `Level::dressing`: a sky, a fog and water the map does not have yet, drawn over it in the Game look (`dress.rs`; [water and sky](water-and-sky.md#in-studios-picture)) | `level_inputs` in Studio, `level.dress` in the process |
 | `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects, the fog and the sky model are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
 
 Out come the renderer's frame, the names of its stages and what they could
@@ -329,6 +330,7 @@ and answers one JSON-RPC line per request.
 | `level.status` | the level, `opening`, `ready` (there is a picture) or `failed` with the reason; `reading`, more of the level is on its way, and `stage`, what is being read; frames drawn, whether the whole level is up and has settled, the gaps; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without |
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
+| `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, `fog`, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |
