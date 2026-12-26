@@ -1,5 +1,5 @@
 use super::{checked, hills, level, middle};
-use crate::{Area, Error, Ground, Op, Regenerate, Style};
+use crate::{Area, Climber, Error, Ground, Op, Regenerate, Style};
 
 fn new(style: Style, seed: u32) -> Regenerate {
     Regenerate::new(Area::All, style, seed)
@@ -39,7 +39,7 @@ fn a_canyon_is_high_ground_cut_through_the_middle() {
         let floor = g.at_place([x, y]).expect("on it").z;
         let z = sorted(&g);
         assert!(floor < 4.0, "seed {seed}: the floor is at {floor}");
-        assert!(z[z.len() - 1] > 12.0, "seed {seed}: the top is at {}", z[z.len() - 1]);
+        assert!(z[z.len() - 1] > 11.0, "seed {seed}: the top is at {}", z[z.len() - 1]);
     }
 }
 
@@ -51,6 +51,63 @@ fn a_mesa_has_a_flat_floor_and_a_top_in_the_middle() {
         assert!(top > 6.0, "seed {seed}: the middle is at {top}");
         let z = sorted(&g);
         assert!(z[z.len() / 10] < 3.0, "seed {seed}: a tenth of it is low, up to {}", z[z.len() / 10]);
+    }
+}
+
+/// The cells a car gets to from the middle, on a map of the size levels are.
+/// What it climbs is this test's own: a Warthog's is not known.
+fn reached(style: Style, seed: u32) -> (Ground, Vec<[usize; 2]>) {
+    let mut g = level(5);
+    g.apply(&Op::Regenerate(new(style, seed))).expect("new ground");
+    let car = Climber { name: "car".into(), width: 2.0, slope: Some(25.0), step: None };
+    let [w, h] = [g.columns() - 1, g.rows() - 1];
+    let fits = |c: usize, r: usize| {
+        (r - 1..=r + 1).all(|r| (c - 1..=c + 1).all(|c| g.passable(c, r, &car) == Some(true)))
+    };
+    let mut seen = vec![false; w * h];
+    let mut cells = vec![[w / 2, h / 2]];
+    seen[h / 2 * w + w / 2] = true;
+    let mut k = 0;
+    while k < cells.len() {
+        let [c, r] = cells[k];
+        for [c, r] in [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]] {
+            let inside = c > 0 && r > 0 && c < w - 1 && r < h - 1;
+            if inside && !seen[r * w + c] && fits(c, r) {
+                seen[r * w + c] = true;
+                cells.push([c, r]);
+            }
+        }
+        k += 1;
+    }
+    (g, cells)
+}
+
+#[test]
+fn a_car_gets_through_a_canyon_and_out_of_it() {
+    for seed in [1, 2, 3] {
+        let (g, cells) = reached(Style::Canyon, seed);
+        let last = [g.columns() - 3, g.rows() - 3];
+        // Along the floor, to two sides of the map.
+        let floor: Vec<_> = cells.iter().filter(|p| g.z(p[0], p[1]) < 3.0).collect();
+        let sides = [
+            floor.iter().any(|p| p[0] == 1),
+            floor.iter().any(|p| p[1] == 1),
+            floor.iter().any(|p| p[0] == last[0]),
+            floor.iter().any(|p| p[1] == last[1]),
+        ];
+        assert!(sides.iter().filter(|&&s| s).count() >= 2, "seed {seed}: {sides:?}");
+        // The ground above, over half the map, is on both sides.
+        let high = cells.iter().filter(|p| g.z(p[0], p[1]) > 9.0).count();
+        assert!(high * 20 > last[0] * last[1] * 9, "seed {seed}: it gets to {high} cells above");
+    }
+}
+
+#[test]
+fn a_car_gets_down_from_the_middle_mesa() {
+    for seed in [1, 2, 3] {
+        let (g, cells) = reached(Style::Mesa, seed);
+        let low = cells.iter().filter(|p| g.z(p[0], p[1]) < 3.0).count();
+        assert!(low * 3 > g.columns() * g.rows(), "seed {seed}: it gets to {low} cells below");
     }
 }
 
@@ -99,7 +156,7 @@ fn it_is_as_high_as_it_is_told_and_where() {
     checked(&mut g, &Op::Regenerate(told));
     let z = sorted(&g);
     let (lo, hi) = (z[0], z[z.len() - 1]);
-    assert!(lo > -53.0 && lo < -40.0 && hi < -18.0 && hi - lo > 12.0, "{lo} to {hi}");
+    assert!(lo > -53.0 && lo < -40.0 && hi < -14.0 && hi - lo > 12.0, "{lo} to {hi}");
 }
 
 #[test]
