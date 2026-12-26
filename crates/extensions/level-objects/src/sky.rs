@@ -472,7 +472,7 @@ pub fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &
     // object pass under the sky model's id.
     cpu.h3.retain(|p| drawn_h3.contains(&(p.section, p.part)));
     if !cpu.h3.is_empty() {
-        if let Err(why) = upload_h3(h3, device, queue, mode, std::mem::take(&mut cpu.h3)) {
+        if let Err(why) = upload_h3(h3, device, queue, mode, std::mem::take(&mut cpu.h3), &opened.seams) {
             logging::warn!(target: "native_objects", "sky model {:#010x}: its halo 3 parts draw nothing: {why}", mode.0);
             for s in &mut sections { s.h3.clear(); }
             sections.retain(|s| !s.parts.is_empty());
