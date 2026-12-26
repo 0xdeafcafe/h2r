@@ -300,7 +300,7 @@ impl State<'_> {
         }
         let dir = self.dir.ok_or_else(|| format!("{name:?} has no folder to read from"))?;
         let path = dir.join(relative);
-        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        hostfs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     fn mtllib(&mut self, name: &str) {

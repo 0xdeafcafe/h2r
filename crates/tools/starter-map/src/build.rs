@@ -205,7 +205,7 @@ fn keep_mesh(sources: &Path, mesh: &Mesh, source: &[u8], io: &dyn Fn(std::io::Er
 }
 
 fn remove_if_there(at: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(at) {
+    match hostfs::remove_file(at) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
@@ -250,7 +250,7 @@ pub fn build_with(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     let common = template.common(req.kind);
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
@@ -368,7 +368,7 @@ pub fn build_over_with(
     base: &Base,
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     let kind = req.kind;
     let common = template.common(kind);
     if map_name(&req.name)? != req.name {
@@ -909,7 +909,7 @@ pub fn restructure(
     mesh: &Mesh,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     if let Some(repo) = git_checkout(data_root) {
         return Err(Error::Package(format!(
             "{} is in the Git checkout {}; new maps go to the user's data directory",
@@ -933,7 +933,7 @@ pub fn restructure(
         )));
     }
     let report_at = package.dir.join("report.json");
-    let mut report: serde_json::Value = std::fs::read(&report_at)
+    let mut report: serde_json::Value = hostfs::read(&report_at)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .filter(serde_json::Value::is_object)
@@ -946,7 +946,7 @@ pub fn restructure(
     let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
     let mut template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
     let blockout_at = package.dir.join("sources").join(name).join(BLOCKOUT_FILE);
-    if let Ok(text) = std::fs::read_to_string(&blockout_at) {
+    if let Ok(text) = hostfs::read_to_string(&blockout_at) {
         let doc = blockout_build::Document::parse(&text)
             .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
         template = template.with_structure(doc);
@@ -1057,7 +1057,7 @@ pub fn restructure(
 fn run_timings(
     imported: Option<&structure_import::Report>,
     stage: &StageReport,
-    started: std::time::Instant,
+    started: timeline::host_clock::Instant,
 ) -> Vec<Timing> {
     let mut rows: Vec<Timing> = imported.map(|r| r.timings.clone()).unwrap_or_default();
     rows.extend(stage.timings.iter().cloned());
@@ -1120,7 +1120,7 @@ fn shader_among(base: &Base, name: &str, hidden: &HashSet<TagKey>) -> Option<Tag
 pub fn load_mesh(package_dir: &Path, name: &str) -> Result<Option<Mesh>> {
     let dir = package_dir.join("sources").join(name);
     let yaml_at = dir.join(structure_import::doc::FILE);
-    let yaml = match std::fs::read_to_string(&yaml_at) {
+    let yaml = match hostfs::read_to_string(&yaml_at) {
         Ok(y) => y,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(Error::Structure(format!("{}: {e}", yaml_at.display()))),
@@ -1129,7 +1129,7 @@ pub fn load_mesh(package_dir: &Path, name: &str) -> Result<Option<Mesh>> {
     let doc = structure_import::doc::Document::parse(&yaml).map_err(|e| fail(&yaml_at, &e))?;
     let options = doc.options().map_err(|e| fail(&yaml_at, &e))?;
     let mesh_at = dir.join(&doc.file);
-    let bytes = std::fs::read(&mesh_at).map_err(|e| fail(&mesh_at, &e))?;
+    let bytes = hostfs::read(&mesh_at).map_err(|e| fail(&mesh_at, &e))?;
     let (scene, alone) = structure_import::gltf::read_whole(&bytes, Some(&dir)).map_err(|e| fail(&mesh_at, &e))?;
     Ok(Some(Mesh {
         scene,

@@ -8,10 +8,12 @@ Studio's native build links 216 crates of this workspace. This page says which o
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 141 | in the graph of a CI step that must pass |
-| advisory | 29 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
-| none | 38 | no check compiles it for wasm32, and no dependency is known to stop it |
+| required | 151 | in the graph of a CI step that must pass |
+| advisory | 27 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
+| none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
+
+The required check also names `building-kit`, which Studio does not link.
 
 ## What a document stands on
 
@@ -100,17 +102,9 @@ The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers 
 | `games/h3-sim` | none |
 | `platform/voice` | threads 1 |
 | `runtime/lifted` | files 1 |
-| `tools/firefight-kit` | files 3 |
-| `tools/forge-build` | none |
-| `tools/forge-nav` | none |
 | `tools/hud-kit` | files 3 |
 | `tools/light-bake` | files 8, clock 87, threads 8 |
-| `tools/path-array` | none |
-| `tools/plan-gen` | none |
 | `tools/reference-kit` | files 8 |
-| `tools/starter-map` | none |
-| `tools/starter-templates` | none |
-| `tools/structure-import` | files 3 |
 
 `light-bake` needs the GPU without a wait as the viewport does ("The viewport"). `boot`, `lifted`, `incursion-live`, `live-mirror` and `studio-director` run or watch a game on this machine; the browser has its own game in `web-runtime`.
 
@@ -146,7 +140,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `formats/ui-raster` | required | files 1 |
 | `games/h1-assets` | required | files 1 |
 | `games/h1-import` | advisory | threads 6 |
-| `games/h3-convert` | advisory | files 1 |
+| `games/h3-convert` | advisory | files 3 |
 | `games/h3-map` | advisory | files 5 |
 | `games/h3-render` | advisory | files 1 |
 | `hooking/guest-layout` | required | files 1 |
@@ -187,22 +181,21 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | engine | `engine`, `frame-scene`, `game-registry`, `hud-kit-core`, `level-geo`, `scene-extract`, `sim-ai`, `sim-anim`, `sim-collision-bridge`, `sim-core`, `sim-effects`, `sim-game`, `sim-havok`, `sim-net`, `sim-objects`, `sim-players`, `sim-script`, `sim-section`, `sim-sound`, `sim-state`, `sim-tags`, `sim-world`, `ui-prim` |
 | extensions | `debug-menu`, `hot-tags`, `lockstep` |
 | formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shaders`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
-| games | `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
+| games | `h1-campaign`, `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
 | hooking | `hooks` |
 | live | `actor-net`, `live-net`, `superbounce` |
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
-| tools | `anim-edit`, `bitmap-edit`, `collision-build`, `editor-core`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `scenario-edit`, `sound-edit`, `weapon-glyph` |
+| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
 
 | Group | Advisory |
 |---|---|
 | extensions | `agent-proto-vr` |
 | formats | `host-log`, `mappack-layout`, `xenos-ucode`, `xma` |
-| games | `campaign-evolved-game`, `h1-campaign`, `h1-game`, `h1-render`, `h1-runtime`, `h2-game`, `h3-assets`, `h3-game`, `h3-import` |
+| games | `campaign-evolved-game`, `h1-game`, `h1-render`, `h1-runtime`, `h2-game`, `h3-assets`, `h3-game`, `h3-import` |
 | live | `theater-state` |
 | platform | `xr-projection` |
-| tools | `blockout-build` |
 
 ## Opening a map in a document
 
@@ -301,8 +294,7 @@ Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, a
 
 | Batch | Crates | Work |
 |---|---|---|
-| new maps and block-outs | `starter-map`, `starter-templates`, `forge-build`, `forge-nav`, `path-array`, `plan-gen`, `blockout-build` | none found: add them to the check |
-| imports | `structure-import`, `hud-kit`, `firefight-kit`, `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
+| imports | `hud-kit`, `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
 | the viewport's crates | `level-frame`, `scenario-edit` with `native-preview`, `game-render` | "The viewport" |
 
 ## Not verified

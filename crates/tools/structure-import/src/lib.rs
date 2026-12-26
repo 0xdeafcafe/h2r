@@ -87,7 +87,7 @@ pub fn read_kept(path: &Path) -> Result<(Scene, Option<Vec<u8>>)> {
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    let bytes = std::fs::read(path).map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
+    let bytes = hostfs::read(path).map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
     let dir = path.parent();
     let named = |e: Error| match e {
         Error::NoTriangles { left_out, unit, .. } => Error::NoTriangles {

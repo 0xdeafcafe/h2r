@@ -3410,6 +3410,7 @@ dependencies = [
  "firefight",
  "h1-campaign",
  "h1-convert",
+ "hostfs",
  "hs",
  "libm",
  "map",
@@ -3566,6 +3567,7 @@ dependencies = [
  "forge-doc",
  "forge-shapes",
  "game-markers",
+ "hostfs",
  "map",
  "scenario-edit",
  "tag-defs-data",
@@ -10820,6 +10822,7 @@ dependencies = [
  "forge-doc",
  "forge-shapes",
  "h1-convert",
+ "hostfs",
  "map",
  "pathfind",
  "scenario-edit",
@@ -10833,6 +10836,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "timeline",
  "xiso",
 ]
 
@@ -10981,6 +10985,7 @@ dependencies = [
  "collision-build",
  "content",
  "content-kit",
+ "hostfs",
  "level-geo",
  "map",
  "mesh-edit",
@@ -10991,6 +10996,7 @@ dependencies = [
  "serde_yaml_ng",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
 ]
 
 [[package]]
