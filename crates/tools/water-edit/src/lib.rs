@@ -26,11 +26,11 @@ pub mod query;
 pub mod rects;
 pub mod river;
 
-pub use doc::{Bend, Body, Level, Op, Shape, Waters};
+pub use doc::{Bend, Body, Level, Op, Shape, Under, Waters};
 pub use lay::{LEVEL, Laid, Note, Pools};
 pub use look::{Foam, Look, Waves};
 pub use mesh::{Sheet, Vertex};
-pub use query::{Ford, How, Parts, Sunk, Thing, Wader, Wet};
+pub use query::{Extent, Ford, How, Parts, Sunk, Thing, Wader, Wet};
 pub use rects::Rect;
 
 /// Why an edit or a body was refused. Nothing has changed when one is

@@ -10,6 +10,9 @@
 //! group's typed definition (`tags::defs`) gives a field path its offset
 //! ([`super::data::resolve`]), and [`read`] reads the field from the tag's
 //! data in guest memory, through the entry the datum names.
+//!
+//! The map's strings are only in the file too, so the index keeps them for
+//! the names the scenario gives by string ID ([`TagIndex::string`]).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -28,10 +31,11 @@ pub fn canonical(path: &str) -> String {
 }
 
 /// The paths of the loaded map's tags, each with its group and full salted
-/// datum.
+/// datum, and the map's strings.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TagIndex {
     by_path: BTreeMap<String, Vec<(FourCC, u32)>>,
+    strings: Vec<Option<String>>,
 }
 
 impl TagIndex {
@@ -45,7 +49,18 @@ impl TagIndex {
                 by_path.entry(path).or_default().push((group, datum));
             }
         }
-        Self { by_path }
+        Self { by_path, strings: Vec::new() }
+    }
+
+    /// The same index with the map's `strings`, by a string ID's low 24 bits.
+    pub fn with_strings(mut self, strings: Vec<Option<String>>) -> Self {
+        self.strings = strings;
+        self
+    }
+
+    /// The text of the string at `index` of the map's strings.
+    pub fn string(&self, index: usize) -> Option<&str> {
+        self.strings.get(index)?.as_deref()
     }
 
     /// The index of an open map file.
@@ -55,6 +70,7 @@ impl TagIndex {
                 .iter()
                 .filter_map(|t| Some((t.name.clone()?, t.group, t.id.0))),
         )
+        .with_strings(map.strings().to_vec())
     }
 
     /// No tag path is known: the map was not read, or holds none.

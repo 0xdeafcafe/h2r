@@ -47,8 +47,9 @@ pub const FEATURE: &str = "variant-quick";
 /// (`lobby_options`'s `PANEL_ROWS`, `rules::ir::MAX_QUICK`).
 pub const ROWS: usize = ::rules::ir::MAX_QUICK;
 
-/// The dialog's rows at most: the settings dialog's
+/// The rows the dialog shows at once: the settings dialog's
 /// (docs/extensions/game/ui-builder-settings-dialog.md, "The settings dialog").
+/// Longer lists take turns ([`page::Dialog`]).
 pub const DIALOG_ROWS: usize = 8;
 
 /// The most values a row's picker lists: a wider range is offered as a
@@ -179,10 +180,11 @@ fn marked_rows(
 /// [`DIALOG_ROWS`]. Siege marks five of its rows and has two options more
 /// (the overtime and the rounds), so its dialog is its whole options page.
 /// If the unmarked options would overflow, they stay in More Options.
-/// Append the clock when a slot remains, and the hour after it. Incursion
-/// has no hour row: its expedition starts in the afternoon and runs into
-/// the night (`game_render::sky_light_package`), and an hour picked here
-/// would take that clock's place. An unmarked script has no rows.
+/// The clock and the hour come after them, on a second page when the first
+/// is full. Incursion has no hour row: its expedition starts in the
+/// afternoon and runs into the night (`game_render::sky_light_package`), and
+/// an hour picked here would take that clock's place. An unmarked script has
+/// no rows.
 pub fn dialog_rows_with(
     record: &GameVariant,
     ir: &Ir,
@@ -205,21 +207,19 @@ pub fn dialog_rows_with(
     if rows.len() + rest.len() <= DIALOG_ROWS {
         rows.extend(rest);
     }
-    // Never displace a setting the author marked or a complete set of
-    // options. The five-line pregame panel still shows just the marks.
-    if rows.len() < DIALOG_ROWS {
-        let enabled = ext.day_night;
-        rows.push(QuickRow {
-            mark: Mark::DayNight,
-            name: "day_night".into(),
-            label: "Day-night cycle".into(),
-            value: i32::from(enabled),
-            text: if enabled { "On" } else { "Map default" }.into(),
-            help: Some("Run the map clock for this match. Use Dynamic lighting to see the sky change.".into()),
-            values: vec![(0, "Map default".into()), (1, "On".into())],
-        });
-    }
-    if rows.len() < DIALOG_ROWS && ir.header.game_type != ::rules::types::Type::Incursion {
+    // After every row of the script's own. The five-line pregame panel
+    // still shows just the marks.
+    let enabled = ext.day_night;
+    rows.push(QuickRow {
+        mark: Mark::DayNight,
+        name: "day_night".into(),
+        label: "Day-night cycle".into(),
+        value: i32::from(enabled),
+        text: if enabled { "On" } else { "Map default" }.into(),
+        help: Some("Run the map clock for this match. Use Dynamic lighting to see the sky change.".into()),
+        values: vec![(0, "Map default".into()), (1, "On".into())],
+    });
+    if ir.header.game_type != ::rules::types::Type::Incursion {
         rows.push(time_of_day_row(ext.time_of_day));
     }
     rows
@@ -573,7 +573,17 @@ mod tests {
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
             names,
-            ["respawn_time", "wave_time", "phase_time", "capture_time", "sites", "overtime_time", "round_count", "day_night"]
+            [
+                "respawn_time",
+                "wave_time",
+                "phase_time",
+                "capture_time",
+                "sites",
+                "overtime_time",
+                "round_count",
+                "day_night",
+                "time_of_day"
+            ]
         );
         assert_eq!(rows_with(&record, &ir, None).len(), 5);
         assert_eq!(lines(&record).unwrap().len(), 5);

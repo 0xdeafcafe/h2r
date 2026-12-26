@@ -174,8 +174,29 @@ pub enum Edit {
     },
 }
 
+impl Edit {
+    /// What it does, in a few words for an undo list.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Bitmap { .. } => "change a picture".to_owned(),
+            Self::Image { .. } => "change which image draws".to_owned(),
+            Self::Softness { .. } => "change a picture's softness".to_owned(),
+            Self::Colour { .. } => "change a colour".to_owned(),
+            Self::Vector { .. } => "change numbers".to_owned(),
+            Self::Curve { .. } => "change a curve".to_owned(),
+            Self::Drive { .. } => "change what moves a curve".to_owned(),
+            Self::Animate { part, .. } => format!("animate the {}", part.label()),
+            Self::Stop { .. } => "stop an animation".to_owned(),
+            Self::Setting { path, .. } => {
+                let row = SETTINGS.iter().find(|r| r.path == path);
+                format!("set {}", row.map_or(path.as_str(), |r| r.label))
+            }
+        }
+    }
+}
+
 /// One of the shader's own settings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Setting {
     pub path: &'static str,
     pub label: &'static str,
@@ -853,7 +874,6 @@ fn register(kind: usize, word: u16) -> u16 {
 }
 
 /// How an animation writes `part` where `u` reads the slot: the kind of
-
 /// write, its word and its third byte. `None` where that reader does not
 /// take the part.
 fn write_for(kind: SlotKind, part: Part, u: &Use) -> Option<(usize, u16, u8)> {
@@ -981,7 +1001,6 @@ pub fn choices(path: &str) -> &'static [String] {
 }
 
 /// A plain field as a setting's value.
-
 fn plain(v: &Val) -> Option<Plain> {
     Some(match v {
         Val::Float(f) => Plain::Number(*f),

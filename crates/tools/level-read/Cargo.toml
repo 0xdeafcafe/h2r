@@ -23,7 +23,8 @@ map.workspace = true
 # Which portals are doorways (`pathfind::interior`).
 pathfind = { path = "../../formats/pathfind" }
 scenario-core = { path = "../scenario-core" }
-# The levels by name, and what a material is made of.
+# The levels by name, what a material is made of, and the level as a
+# structure is cut from it.
 structure-pack = { path = "../structure-pack" }
 tags.workspace = true
 

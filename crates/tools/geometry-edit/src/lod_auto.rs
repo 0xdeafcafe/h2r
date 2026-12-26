@@ -125,6 +125,7 @@ impl GeometrySession {
             return Err(Error::NotOpen(t.id()));
         };
         let (model, section) = (model.clone(), *section);
+        let weighted = self.ops(t).iter().any(MeshOp::writes_weights);
         let high = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
         let mut made = Vec::with_capacity(lower.len());
         for (rank, &x) in lower.iter().enumerate() {
@@ -142,15 +143,35 @@ impl GeometrySession {
             let none: &[u8] = &[];
             let from = model.node_maps.get(section).map_or(none, Vec::as_slice);
             let to = model.node_maps.get(x.index as usize).map_or(none, Vec::as_slice);
+            // Weights edited here name bones the lower section may lack:
+            // its save writes it a map with them.
+            let (from, to) = if weighted {
+                let (from, mut to) = (self.section_bones(t)?.to_vec(), self.section_bones(x)?.to_vec());
+                let used = simple.vert_ids().filter_map(|v| simple.skin(v)).flat_map(|s| s.nodes);
+                for bone in used.filter_map(|n| from.get(usize::from(n)).copied()) {
+                    if !to.contains(&bone) {
+                        to.push(bone);
+                    }
+                }
+                (from, to)
+            } else {
+                (from.to_vec(), to.to_vec())
+            };
             let lod = current
-                .with_geometry_of(&simple, |n| node_between(from, to, n))
+                .with_geometry_of(&simple, |n| node_between(&from, &to, n))
                 .map_err(|e| refused(e.to_string()))?;
-            made.push((x, ratio, lod));
+            if weighted {
+                self.check_bones_of(x, &lod, &to)?;
+            }
+            made.push((x, ratio, lod, to));
         }
         let before = self.state.clone();
         self.undo.record(before);
         let mut out = Vec::with_capacity(made.len());
-        for (x, ratio, lod) in made {
+        for (x, ratio, lod, to) in made {
+            if weighted {
+                self.put_bones(x, to);
+            }
             let mut log = self.ops(t).to_vec();
             log.extend(simplify_ops(ratio));
             let faces = lod.face_count();

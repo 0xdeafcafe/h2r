@@ -22,6 +22,10 @@ content.workspace = true
 # The game type markers' shapes, palette and areas (src/marker_view.rs).
 game-markers = { path = "../../formats/game-markers" }
 tags.workspace = true
+# The names a list of events may use, by the census the host reads a map
+# with (src/event_names.rs).
+rules.workspace = true
+forge-doc.workspace = true
 # A wide twin's `wgeo` tag in a package (src/package.rs).
 level-geo = { path = "../../engine/level-geo" }
 tags-material.workspace = true

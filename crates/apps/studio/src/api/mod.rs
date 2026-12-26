@@ -62,9 +62,11 @@ mod campaign_evolved_import;
 mod sandbox_preview;
 pub(crate) mod command_methods;
 mod shader;
+mod shader_graph;
 mod h1_look;
 mod h1_shaders;
 mod curves;
+pub(crate) mod effect;
 mod fx;
 mod fonts;
 mod films;
@@ -885,8 +887,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, menu opens a command ribbon in this capture only. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"maps|modes|assets","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -1165,7 +1167,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command bar and this list read the same one). `group` is a menu bar menu's submenu or section (File > Sources, Game > Inspect); the ribbons Maps, Modes and Assets have none. `menu` keeps one menu (a word of its name: File, View, Game, Maps, Modes, Assets, Account), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command bar and this list read the same one). `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
         r#"{"menu?":"string","match?":"string"}"#,
         r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]"}"#,
         r#"{"menu":"file"}"#,
@@ -1320,6 +1322,12 @@ pub const METHODS: &[MethodDef] = &[
     ),
     // Planned namespaces: designed seams with no provider yet. `model.list`,
     // `read`, `render` and `check` are the models provider's (api/models.rs).
+    planned(
+        m::EFFECT_FIRE,
+        "Play an effect in the running game. The game has no call for it yet: docs/tools/effect-edit/effect-documents.md, \"What the game needs\"",
+        r#"{"tag":"string","loop?":"boolean","at?":"[x,y,z]"}"#,
+        "the game's effect.play",
+    ),
     planned(
         m::MODEL_COLORS,
         "A player's primary, secondary, detail and emblem colours",
@@ -1801,9 +1809,11 @@ impl Api {
             Err(RecvTimeoutError::Timeout) => self.settle_waits(app),
             Err(RecvTimeoutError::Disconnected) => return false,
         }
+        app.pairing.level_view.unwatched = true;
         play.update(app);
         app.poll_simulation();
         app.poll_bot_nav();
+        app.poll_light_probe();
         app.poll_ground();
         // The workspace's background extraction, as the window polls it
         // each frame.

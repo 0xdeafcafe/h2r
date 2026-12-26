@@ -346,7 +346,7 @@ same height on each page.
 ## Drawer panels
 
 Console, Problems, Jobs, Game sync and Review use `ui/controls/drawer.rs`.
-A hairline separates the drawer from the page above it and from the footer
+A hairline separates the drawer from the page above it and from the edge tabs
 below. Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
 
@@ -366,7 +366,7 @@ page and [Outliner](frame.md#the-outliner) share these rows.
 | Part | Call | Rule |
 |---|---|---|
 | Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The footer tab and the head both read it, so they never disagree |
-| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, the count in the footer's pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
+| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, its count in a pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
 | Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
 | Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
 | Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
@@ -394,9 +394,8 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
 | A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
 
-The footer's tab for an open panel has the accent glyph, the Medium label
-and the accent underline; its count is the head's pill. Code:
-`ui/frame/footer.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
+An open panel's edge tab is lit, and its name ends in the head's count. Code:
+`ui/shell/foot.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
 `ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
 `ui/play.rs` (`patches_window`), `ui/imports_page.rs`, `ui.rs`
 (`log_window`).
@@ -499,7 +498,7 @@ and live. Keep pane edges and title bands neutral.
 
 | Surface | Token | sRGB | Regions |
 |---|---|---|---|
-| Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip, footer and the rails (`RAIL_BG`) |
+| Chrome | `CHROME` | `#10141A` | The rows over the page, the foot and the rails (`RAIL_BG`) |
 | Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
 | Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
 | Control | `RAISED` | `#303A49` | Buttons and raised controls |
@@ -508,7 +507,7 @@ The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
 the pane and control faces. Give each pane and dialog a 1 pt
 bevel with `LINE_STRONG` along the top and left and `CHROME` along the
 bottom and right. Use a 1 pt hairline between regions, including below
-each bar and above the footer. The bevel follows the [corners](#corners).
+each bar and above the foot. The bevel follows the [corners](#corners).
 
 The [frame controls](frame-content.md#surfaces-and-controls) use the
 same layout at each density. Tag data uses 24 pt lined wells

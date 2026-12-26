@@ -269,16 +269,21 @@ only (above). Rewriting bucket streams is deferred.
   UV box (`19`) or `f32` (`18`), the frame packed (`1b`). A vert carries
   its nodes and weights; copies and cuts copy or interpolate them, and
   a result with more influences than the section's vertex type holds
-  keeps the largest, renormalised to 255. Markers (the groups at
-  `+0x58`) are points with a rotation, moved with the gizmo in their
-  node's space.
-- **Write, in place.** Requantised positions and coordinates. A vertex
+  keeps the largest, renormalised to 255. The weight ops write a row
+  wide enough instead
+  ([the rig](../anim-edit/animation-documents.md#weights)). Markers (the
+  groups at `+0x58`) are points with a rotation in their node's space,
+  edited through the tag (`rig.markers`).
+- **Write, in place.** Requantised positions and coordinates, and weights
+  whose bones the section's node map and row type hold. A vertex
   outside the compression box grows the box (`ModeCompression`, patched)
   and then every section of the model is requantised, each still its own
-  size. A marker is a fixed patch of its `0x24` element.
+  size.
 - **Write, grown.** The section through `encode_section`, keeping the
   node map and the uninterpreted blocks (`10`, `44`, `54`, `5c`) from
-  the source; the section record's counts and block info; parts as
+  the source, the map longer where the weights need another bone
+  (`geometry-edit/src/skin.rs`); the section record's counts and block
+  info; parts as
   triangle lists (flag `0x8`) with one subpart each, as
   `h1_assets::models::mode` writes them. A part that was a strip becomes
   a list, except in a sky's model, which is refused (the sky draw draws

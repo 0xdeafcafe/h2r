@@ -79,6 +79,56 @@ fn a_tag_no_palette_lists_gets_an_entry_with_its_placement_in_one_step() {
     assert_eq!(s.object_tag(WEAPONS, 2), Some(spare()));
 }
 
+/// A tag a package adds places, undoes and goes through the level document
+/// by its path. A map is refused with it in, and a play copy leaves it out.
+#[test]
+fn a_tag_to_come_places_and_saves_in_the_level_but_not_in_a_map() {
+    let src = fixture_with_spare_weapon();
+    let mut s = read(&src);
+    let weap = FourCC(*b"weap");
+    assert_eq!(s.expect_tag(weap, s.tags[&spare().id].name.clone().unwrap().as_str()), spare().id, "the map's own");
+    let new = s.expect_tag(weap, "objects\\test\\new");
+    assert_eq!(s.expect_tag(weap, "Objects\\Test\\New"), new);
+    assert!(s.is_expected(new) && !s.is_modified() && s.changes().is_empty());
+
+    let step = |s: &Scenario, at: [f32; 3], tag: TagId| {
+        let slot = s.palette_slot(tag).unwrap();
+        let mut entry = s.new_entry(slot.kind, None, Some(at)).unwrap();
+        entry[..2].copy_from_slice(&slot.index.to_le_bytes());
+        let ops = slot.op().into_iter().chain([Op::Add { block: slot.kind, entry }]).collect();
+        Command { label: "place".into(), ops, merge: None }
+    };
+    let mut h = History::default();
+    let command = step(&s, [1.0, 2.0, 3.0], new);
+    h.apply(&mut s, command).unwrap();
+    let command = step(&s, [4.0, 5.0, 6.0], spare().id);
+    h.apply(&mut s, command).unwrap();
+    assert_eq!(s.expected_rows(), [(WEAPONS, 2)]);
+    assert!(s.changes().level_refusal.is_some_and(|why| why.contains("weap:objects\\test\\new")));
+
+    // The map refuses it; the play copy has the other new weapon only.
+    let mut map = Map::from_reader(Cursor::new(src.clone())).unwrap();
+    assert!(crate::save::write_patched(&mut map, &s, &mut Cursor::new(Vec::new())).is_err());
+    let play = s.playable().unwrap().unwrap();
+    let mut out = Cursor::new(Vec::new());
+    crate::save::write_patched(&mut map, &play, &mut out).unwrap();
+    let copy = read(&out.into_inner());
+    assert_eq!(copy.block(WEAPONS).len(), 3);
+    assert_eq!(copy.object_tag(WEAPONS, 2), Some(spare()));
+
+    // The level document names it, and opens where the tag is expected.
+    let doc = s.level_doc("example").unwrap().unwrap();
+    let mut again = read(&src);
+    assert!(again.load_level(&doc).is_err());
+    again.expect_tag(weap, "objects\\test\\new");
+    again.load_level(&doc).unwrap();
+    assert_eq!(again.expected_rows(), [(WEAPONS, 2)]);
+
+    h.undo(&mut s).unwrap();
+    h.undo(&mut s).unwrap();
+    assert!(!s.is_modified() && s.changes().is_empty() && s.playable().unwrap().is_none());
+}
+
 #[test]
 fn a_grown_palette_saves_whole_and_reads_back() {
     let src = fixture_with_spare_weapon();

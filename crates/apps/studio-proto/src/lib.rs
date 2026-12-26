@@ -321,6 +321,12 @@ pub mod method {
     pub const LIGHT_LIST: &str = "light.list";
     pub const LIGHT_EDIT: &str = "light.edit";
     pub const LIGHT_PLACE: &str = "light.place";
+    // A new light of any kind the game has, and settings for one by place
+    // (docs/apps/studio/level-lights.md, "New lights").
+    pub const LIGHT_NEW: &str = "light.new";
+    pub const LIGHT_PRESETS: &str = "light.presets";
+    // What lights one spot (docs/apps/studio/level-lights.md).
+    pub const LIGHTING_AT: &str = "lighting.at";
     // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
@@ -484,6 +490,37 @@ pub mod method {
     pub const SHADER_OVERRIDE: &str = "shader.override";
     pub const SHADER_PUSH: &str = "shader.push";
     pub const SHADER_REVERT: &str = "shader.revert";
+
+    // An effect as a timeline of items with their curves (api/effect.rs;
+    // docs/tools/effect-edit/effect-documents.md).
+    pub const EFFECT_TIMELINE: &str = "effect.timeline";
+    pub const EFFECT_ITEM: &str = "effect.item";
+    pub const EFFECT_EDIT: &str = "effect.edit";
+    pub const EFFECT_COPY: &str = "effect.copy";
+    pub const EFFECT_PASTE: &str = "effect.paste";
+    pub const EFFECT_START: &str = "effect.start";
+    pub const EFFECT_FIT: &str = "effect.fit";
+    pub const EFFECT_KINDS: &str = "effect.kinds";
+    // Planned: needs the game's `effect.play`.
+    pub const EFFECT_FIRE: &str = "effect.fire";
+
+    // Shaders as nodes and wires (api/shader_graph.rs;
+    // docs/tools/shader-edit/shader-documents.md): a shad on its draft, and
+    // graphs of our own, which are files.
+    pub const SHADER_VIEW: &str = "shader.view";
+    pub const SHADER_EDIT: &str = "shader.edit";
+    pub const SHADER_GRAPH_NEW: &str = "shader.graph.new";
+    pub const SHADER_GRAPH_OPEN: &str = "shader.graph.open";
+    pub const SHADER_GRAPH_LIST: &str = "shader.graph.list";
+    pub const SHADER_GRAPH_READ: &str = "shader.graph.read";
+    pub const SHADER_GRAPH_EDIT: &str = "shader.graph.edit";
+    pub const SHADER_GRAPH_UNDO: &str = "shader.graph.undo";
+    pub const SHADER_GRAPH_TIDY: &str = "shader.graph.tidy";
+    pub const SHADER_GRAPH_COPY: &str = "shader.graph.copy";
+    pub const SHADER_GRAPH_KINDS: &str = "shader.graph.kinds";
+    pub const SHADER_GRAPH_COMPILE: &str = "shader.graph.compile";
+    pub const SHADER_GRAPH_SAVE: &str = "shader.graph.save";
+    pub const SHADER_GRAPH_CLOSE: &str = "shader.graph.close";
 
     pub const SOUND_READ: &str = "sound.read";
     pub const SOUND_PLAY: &str = "sound.play";
@@ -1205,6 +1242,12 @@ pub mod method {
     // Time, loop, mirror, foot lock and layers of an open document.
     pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
     pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
+    // A render model's bones, markers and weights (the same page).
+    pub const RIG_READ: &str = "rig.read";
+    pub const RIG_BIND: &str = "rig.bind";
+    pub const RIG_PAINT: &str = "rig.paint";
+    pub const RIG_WEIGHTS: &str = "rig.weights";
+    pub const RIG_MARKERS: &str = "rig.markers";
     // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
     // character of the map posed bone by bone, its mouth by hand or by a
     // sound, presets, mirror, and the stage drawn.

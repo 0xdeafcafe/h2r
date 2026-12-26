@@ -57,7 +57,7 @@ the compiler cannot disagree.
 | `time` | a duration or a tick count, in ticks | `Int` |
 | `player`, `team`, `squad` | handles | `Player`, `Team`, `Squad` |
 | `object` | anything placed or made that has a handle | `Object` |
-| `zone` | an `object` with a volume: a Forge trigger volume, or a netgame flag with its capture volume | `Object` |
+| `zone` | an `object` with a volume: a trigger volume of the map, or a netgame flag with its capture volume | `Object` |
 | `tag` | a tag path of any object definition | `Tag` |
 | `weapon` | a `tag` that must be a weapon | `Tag` |
 | `sound` | a `tag` that must be a sound (`snd!`); a string in a `sound` place is interned with the sound group, and the start gate blocks a map whose tag index lacks it, by name | `Tag` |
@@ -103,7 +103,11 @@ types. A test asserts each front-end signature erases to its entry's
 | `mark(wp, z)`, `mark(wp, z, to)`, `unmark(wp)` | `int` (a waypoint's number, the name of its `waypoint` declaration), then `zone`; the audience form's `to` a `player`, a `team` or `all` (everyone, the two-argument form) |
 | `side_of(p)`, `slot_of(p)` | `player -> int`: the player's team index in a game with teams and 16 and its roster slot in one without; the roster slot |
 | `teleport(o, at)`, `push(o, v)`, `move_to(o, at, t)`, `object_pos`, `object_vel` | `object, vec`; `object, vec`; `object, vec, time`; `object, int -> fixed` (a `vec` is three `fixed` registers in the IR, `Type::width`; `at` may also be an object, and `teleport(o, at, offset)` an object and a `vec`) |
-| `set_open(o, open)` | `object, bool` |
+| `set_open(o, open)`, `set_locked(o, locked)` | `object, bool` |
+| `set_position(o, part)` | `object, fixed` (0 to 1, a part of a machine's travel) |
+| `damage(o, part)` | `object, fixed` (0 to 1, a part of a full body) |
+| `title(text)`, `set_checkpoint()` | `text`, one written in the call or a constant; nothing |
+| `play_cinematic(name)` | `text`, a cinematic's script name: 1 to 31 letters, digits, `_` and `-`, a letter first |
 | `offer_pick(n, title)`, `pick_row(n, label)`, `picked(p, n)` | `int, text`; `int, text`; `player, int -> int` |
 | `offer(p, picker, count)`, `choice(p)` | `player, int, int`; `player -> int` |
 | `objective(to, text)`, `objective_mark(to, zone, kind)`, `meter(to, value, of)`, `countdown(to, ticks)` | `team, text`; `team, zone, int` (kind 1 attack, 2 defend, 0 lifts the mark); `team, int, int` (an `of` of 0 or less lifts it; use `ticks(t)` for a time); `team, time` (0 or less lifts it) |
@@ -112,7 +116,7 @@ types. A test asserts each front-end signature erases to its entry's
 | `on touchdown(p, down, up)` | `player, fixed, fixed` |
 | `on launch(p, spot, speed)`, `on grounded(p)` | `player, zone?, fixed`; `player` |
 | `airborne(p)`, `crouching(p)`, `primed(p)` (`p.airborne`, `p.crouching`, `p.primed`), `sees(a, b)` | `player -> bool`; `object, object -> bool` |
-| `place_squad(s, c, n, at)` | `squad, class, int, objects` |
+| `place_squad(s, c, n, at)`, `drop_squad(s, c, n, at)` | `squad, class, int, objects` |
 | `fly(v, p, t)` | `object, path, time`; the vehicle is an `object` the host checks, since `vehicle` is not a front-end type ([rules-world-api.md](rules-world-api.md#vehicles-and-drop-ships)) |
 | `round_time_left()`, `now()`, `seconds(n)` | `-> time`; `int -> time` |
 | `on kill(victim, killer)` | `player, player?` |
@@ -175,7 +179,7 @@ decides and the label does not store:
 |---|---|---|
 | object | a placement in an object block (scenery, crates, vehicles, weapons, equipment, machines, netgame equipment), a kit barrier | `object` |
 | flag | a netgame flag, with its own label or the built-in one for its type (`forge_doc::builtin_label`) | `object`, `zone` |
-| volume | a Forge trigger volume | `object`, `zone` |
+| volume | a trigger volume of the map | `object`, `zone` |
 | spawn | a starting location | `spawns` |
 | object, flag or volume, numbered | a point of a flight | `path` |
 
@@ -193,6 +197,7 @@ act on one; the kind byte has room.
 | `flag_spawn[t]`, `t` a `team`, on any set of objects or zones | `zone?` | `ForEach` with `object_team(m) == t`, keeping the first |
 | `x is goal`, `x is barrier` | `bool`; in the true branch a `let`, parameter or loop member `x` has the label's member type | `label_of(x)` compared with the label's index |
 | `spawn_areas(team 0, attack, n)`, `place_squad(s, c, n, drops)` | a set argument | the label's index, as a `Label` constant |
+| `place_squad(s, c, n, goal)`, `drop_squad(s, c, n, bonus)` | the place may be a label of one `object` or `zone` too | the same constant |
 | `on enter(goal, o) { }`, `on enter(capture z, o) { }` | a handler for that label's zones only; `z` is the member | below |
 
 **One loop form, one zone test.** A loop is `for each <set> <name>`, for

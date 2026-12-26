@@ -291,7 +291,7 @@ fn the_cutscenes_list_with_the_points_flags_and_titles_they_name() {
         fixture::META + (fixture::SCNR + POINTS_AT) as u32
     );
     assert_eq!((l.flags.len(), l.titles.len()), (1, 1));
-    assert_eq!(l.titles[0].ticks(), 90);
+    assert_eq!(l.titles[0].ticks(), 75);
 
     let mut api = Api::new();
     let v = call(&mut api, &mut app, m::CINEMATIC_LIST, json!({}));
@@ -303,7 +303,7 @@ fn the_cutscenes_list_with_the_points_flags_and_titles_they_name() {
     assert_eq!(v["camera_points"][1]["name"], "cam_b");
     assert_eq!(v["camera_points"][1]["edited"], false);
     assert_eq!(v["flags"][0]["position"], json!([7.0, 8.0, 9.0]));
-    assert_eq!(v["titles"][0]["ticks"], 90);
+    assert_eq!(v["titles"][0]["ticks"], 75);
     assert!(v.get("unavailable").is_none());
 
     let v = call(

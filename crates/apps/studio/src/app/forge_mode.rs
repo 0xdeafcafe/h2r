@@ -174,7 +174,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
         || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
-        || method == "anim.graph.edit"
+        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.markers" | "shader.edit")
     {
         return Some(HIDDEN[2].1);
     }
@@ -706,7 +706,7 @@ impl App {
         forge_build::base_print(&map, scenario, block, index).map_err(|e| e.to_string())
     }
 
-    /// Maps > Forge: the mode on for the open scenario (its variant
+    /// Level > Forge: the mode on for the open scenario (its variant
     /// document in front), or just the document when the mode is on.
     pub fn open_forge(&mut self) {
         if self.forge_mode_on() {

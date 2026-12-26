@@ -243,6 +243,10 @@ impl hooks::Feature for Rules {
         b.calls_guest_slice(crate::rules::runtime::work::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::objectives::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::guest::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::squads::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::drop_ships::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::damage::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::machines::GUEST_CALLS);
         use std::sync::atomic::Ordering;
         // The placement `set_loadout` builds each weapon in
         // (`super::world::loadout`).
@@ -251,6 +255,13 @@ impl hooks::Feature for Rules {
             ::runtime::guest::Permissions::RW,
         )?;
         super::world::loadout::set_scratch(scratch);
+        // The ground casts `place_squad` stands a squad on
+        // (`super::world::squads`).
+        let ground = b.guest_alloc(
+            super::world::squads::SCRATCH_SIZE,
+            ::runtime::guest::Permissions::RW,
+        )?;
+        super::world::squads::set_scratch(ground);
         let sight_scratch = b.guest_alloc(
             super::world::physics::SIGHT_SCRATCH_SIZE,
             ::runtime::guest::Permissions::RW,
@@ -407,6 +418,26 @@ impl hooks::Feature for Rules {
                 };
                 if let Some(player) = super::objectives::player_of_unit(m, unit) {
                     s.lock().drop_objective(m, player, object);
+                }
+            },
+        );
+        // A control pressed. The host works every control: its own player's
+        // press reaches this routine from the interact button, and a
+        // client's from the device event the client sends, so each press is
+        // told once, on the host.
+        let s = Arc::clone(&self.shared);
+        b.raw().observe_before(
+            &guest_layout::points::CONTROL_PRESS,
+            "rules: on press",
+            move |o| {
+                let (object, esp) = (o.cpu.eax, o.cpu.esp);
+                let mem = o.guest();
+                let m: &dyn GuestMemory = &*mem;
+                let Ok(unit) = m.u32(esp.wrapping_add(4)) else {
+                    return;
+                };
+                if let Some(player) = super::objectives::player_of_unit(m, unit) {
+                    s.lock().press(m, player, object);
                 }
             },
         );

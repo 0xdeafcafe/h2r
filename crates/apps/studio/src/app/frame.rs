@@ -506,6 +506,13 @@ impl Chain {
         Ok(())
     }
 
+    /// Forget where the editor has been: only the link in front stays.
+    pub fn clear(&mut self) {
+        let current = self.current().cloned();
+        self.cursor = current.as_ref().map(|_| 0);
+        self.links = current.into_iter().collect();
+    }
+
     /// Go to link `i` (a click on a chain link), keeping the others.
     pub fn restore(&mut self, i: Option<usize>) {
         self.cursor = i.filter(|i| *i < self.links.len());

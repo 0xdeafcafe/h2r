@@ -214,6 +214,19 @@ pub const OBJECT_NAME_TYPE: usize = 0x20;
 /// Offset of the placement index in an object name element.
 pub const OBJECT_NAME_PLACEMENT: usize = 0x22;
 
+/// Trigger volumes: `(count, address)` at `scnr+0x108`, stride
+/// [`cluster_switch::SIZE`] (E: the scripts' volume test `0x0011c470`). An
+/// element starts with its name's string ID.
+pub const TRIGGER_VOLUMES: u32 = 0x108;
+/// Offset of the object name (`i16`, -1 for none) whose object a trigger
+/// volume moves with.
+pub const TRIGGER_VOLUME_OBJECT: usize = 4;
+/// Offset of a trigger volume's frame: its forward, then its up at `+0x18`,
+/// its corner at `+0x24` and its size along forward, left and up at `+0x30`.
+pub const TRIGGER_VOLUME_FORWARD: usize = 0xc;
+/// Offset of a trigger volume's size.
+pub const TRIGGER_VOLUME_SIZE: usize = 0x30;
+
 /// Width of the name an element of the device groups block starts with:
 /// text up to the first NUL.
 pub const DEVICE_GROUP_NAME: usize = 0x20;

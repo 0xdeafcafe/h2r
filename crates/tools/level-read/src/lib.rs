@@ -3,6 +3,8 @@
 //!
 //! - [`building`]: a level's structures as `building_kit` is handed them,
 //!   with their rooms, doorways and placed objects.
+//! - [`structures`]: a level as `structure_pack` cuts structures from it, with
+//!   its collision and what is placed in it.
 //! - [`palettes`]: everything the maps place, and the loose rocks and plants
 //!   in the levels' own geometry, sorted into `level_palettes::Catalogue`.
 //!
@@ -13,5 +15,6 @@
 pub mod building;
 pub mod palettes;
 mod side_by_side;
+pub mod structures;
 
 pub use side_by_side::side_by_side;

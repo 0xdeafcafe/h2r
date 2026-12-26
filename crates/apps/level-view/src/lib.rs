@@ -3,8 +3,8 @@
 //!
 //! ```text
 //!  socket ─> server ─> state ─> draw loop ─> level (native-render) ─> picture
-//!            one thread         the main thread                       surface or ring
-//!            a connection
+//!            one thread    ^    the main thread  ^                    surface or ring
+//!            a connection  └────── read ─────────┘ a thread an open
 //! ```
 //!
 //! It answers the picture and camera calls the game answers, with the same
@@ -14,6 +14,7 @@
 pub mod draw;
 pub mod level;
 pub mod picture;
+pub mod read;
 pub mod server;
 pub mod state;
 pub mod wire;

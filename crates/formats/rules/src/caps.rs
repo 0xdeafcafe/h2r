@@ -58,6 +58,7 @@ pub const CAPABILITIES: &[Capability] = &[
     cap("objects.create", "makes objects", false),
     cap("objects.delete", "removes objects", false),
     cap("objects.move", "moves objects", false),
+    cap("objects.damage", "hurts players, vehicles and objects", false),
     cap("ai.squads", "places and commands AI", false),
     cap("vehicles.drive", "flies and loads vehicles", false),
     cap("bots.orders", "gives bots orders", false),
@@ -386,6 +387,13 @@ pub mod id {
     pub const TIME_OF_DAY: u16 = 157;
     pub const SET_TIME_OF_DAY: u16 = 158;
     pub const RESET_TIME_OF_DAY: u16 = 159;
+    pub const TITLE: u16 = 160;
+    pub const SET_CHECKPOINT: u16 = 161;
+    pub const DAMAGE: u16 = 162;
+    pub const SET_LOCKED: u16 = 163;
+    pub const SET_POSITION: u16 = 164;
+    pub const DROP_SQUAD: u16 = 165;
+    pub const PLAY_CINEMATIC: u16 = 166;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -676,13 +684,15 @@ pub const ENTRIES: &[Entry] = &[
     // traced by the host at the next tick boundary, and
     // answers from then on, false until its first trace.
     Entry { status: Named, ..vm(id::SEES, "sees", &[Object, Object], Bool) },
-    // `set_open(o, open)`: a barrier opened or closed. The VM keeps each
+    // `set_open(o, open)`: a machine of the map (a door) worked by its own
+    // position (`vm::Game::work_machine`), as its switch works it. Any other
+    // object is a barrier, opened or closed by moving it. The VM keeps each
     // open barrier's closed place (`vm::RulesExt::gates`, at most
     // `vm::MAX_GATES`) and, when it opens one, steps it to the place
     // `vm::GATE_DROP` below that, which is the engine's own
     // `OBJECT_SET_TRANSFORM` put a `teleport` makes; closing steps it back.
     // A barrier already in the state asked for does nothing. The host adds
-    // no call of its own.
+    // no call of its own for a barrier.
     act(id::SET_OPEN, "set_open", &[Object, Bool], Some("objects.move"), Now, Named),
     // `mark(wp, at, p)` and `mark(wp, at, t)`: the waypoint's audience,
     // the player's slot's bit or the bits of the team's seated players,
@@ -800,6 +810,36 @@ pub const ENTRIES: &[Entry] = &[
     vm(id::TIME_OF_DAY, "time_of_day", &[], Fixed),
     act(id::SET_TIME_OF_DAY, "set_time_of_day", &[Fixed, Fixed], Some("sky.time"), Now, Named),
     act(id::RESET_TIME_OF_DAY, "reset_time_of_day", &[], Some("sky.time"), Now, Named),
+    // `title(text)`: the game's timed centred line, for everyone, three
+    // seconds (`game_core::hud_kit::title`). A show cue, as `message` is.
+    act(id::TITLE, "title", &[Text], Some("hud.message"), Now, Named),
+    // `set_checkpoint()`: where each living player stands is kept in the
+    // VM's state (`vm::RulesExt::checkpoint`), and the spawn chooser's hooks
+    // keep their spawns to the starting locations nearest it. The match
+    // plays on: the engine's own save is of the whole world, which a
+    // networked match cannot put back.
+    act(id::SET_CHECKPOINT, "set_checkpoint", &[], Some("player.spawn"), Now, Named),
+    // `damage(o, part)`: `part` of a full body taken from the object's
+    // health, shields or not, queued to the tick boundary
+    // (`game::rules::world::damage`). At nothing left the object goes the
+    // way the engine kills one.
+    act(id::DAMAGE, "damage", &[Object, Fixed], Some("objects.damage"), Queued, Named),
+    // `set_locked(o, locked)`: a machine of the map that nothing works,
+    // until it is let go or the round ends: no switch, nobody who walks up
+    // to it, and no `set_open` or `set_position`. Any other object has
+    // nobody but the script to move it, and is left alone.
+    act(id::SET_LOCKED, "set_locked", &[Object, Bool], Some("objects.move"), Now, Named),
+    // `set_position(o, part)`: a machine of the map (a lift) sent to a part
+    // of the way along its own travel, 0 to 1.
+    act(id::SET_POSITION, "set_position", &[Object, Fixed], Some("objects.move"), Now, Named),
+    // `drop_squad(s, class, n, at)`: `place_squad` by the class's drop ship.
+    // It flies in, unloads at the place and leaves; a squad for a ship that
+    // is out waits for it (`game::rules::world::drop_ships`).
+    act(id::DROP_SQUAD, "drop_squad", &[Squad, Class, Int, Label], Some("ai.squads"), Queued, Named),
+    // `play_cinematic(name)`: a cinematic of the map, by its script, on
+    // every machine at once. A show cue, as `title` is; the match plays on
+    // under it (`game::rules::world::cinematics`).
+    act(id::PLAY_CINEMATIC, "play_cinematic", &[Text], Some("hud.message"), Now, Named),
 ];
 
 /// The fastest a `push` is and leaves an object, in world units a second.
@@ -822,6 +862,12 @@ pub fn pushed(now: [i32; 3], by: [i32; 3]) -> Result<[i32; 3], String> {
         return Ok(sum);
     }
     Ok(sum.map(|v| (i64::from(v) * i64::from(limit) / i64::from(speed)) as i32))
+}
+
+/// An object's health after a `damage` of `part`, both 16.16 of a full
+/// body: never above what it was, and none below zero.
+pub fn hurt(health: i32, part: i32) -> i32 {
+    health.max(0).saturating_sub(part.clamp(0, fixed::ONE)).max(0)
 }
 
 /// The word `message(to, text)` takes for everyone.
@@ -1361,6 +1407,24 @@ mod tests {
     }
 
     #[test]
+    fn the_title_the_checkpoint_and_the_damage_are_gated_and_named() {
+        for (name, id, args, cap, order) in [
+            ("title", id::TITLE, &[Text][..], "hud.message", Order::Now),
+            ("play_cinematic", id::PLAY_CINEMATIC, &[Text], "hud.message", Order::Now),
+            ("set_checkpoint", id::SET_CHECKPOINT, &[], "player.spawn", Order::Now),
+            ("damage", id::DAMAGE, &[Object, Fixed], "objects.damage", Order::Queued),
+        ] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.id, e.args, e.cap, e.order), (id, args, Some(cap), order), "{name}");
+            assert!(e.status.hostable() && e.hosts.is_none(), "{name}");
+            assert!(!capability(cap, API_VERSION).unwrap().grantable, "{name}");
+        }
+        const HALF: i32 = fixed::ONE / 2;
+        assert_eq!((hurt(fixed::ONE, HALF), hurt(HALF, fixed::ONE)), (HALF, 0));
+        assert_eq!((hurt(HALF, -HALF), hurt(HALF, 0), hurt(-1, HALF)), (HALF, HALF, 0), "it does not heal");
+    }
+
+    #[test]
     fn next_round_is_gated_by_game_rounds_and_named() {
         let e = entry_named("next_round").unwrap();
         assert_eq!(e.id, id::NEXT_ROUND);
@@ -1380,7 +1444,7 @@ mod tests {
 
     #[test]
     fn objects_in_motion_are_gated_by_objects_move() {
-        for name in ["teleport", "move_to", "stop", "set_open", "push"] {
+        for name in ["teleport", "move_to", "stop", "set_open", "set_locked", "set_position", "push"] {
             let e = entry_named(name).unwrap();
             assert_eq!(e.kind, Kind::Action, "{name}");
             assert_eq!(e.cap, Some("objects.move"), "{name}");
@@ -1391,7 +1455,14 @@ mod tests {
         assert_eq!(entry(id::PUSH, API_VERSION).unwrap().args, &[Object, Fixed, Fixed, Fixed]);
         assert_eq!(entry_named("move_to").unwrap().order, Order::Now);
         assert_eq!(entry_named("set_open").unwrap().order, Order::Now);
-        assert_eq!(entry(id::SET_OPEN, API_VERSION).unwrap().args, &[Object, Bool]);
+        for (name, id, args) in [
+            ("set_open", id::SET_OPEN, &[Object, Bool]),
+            ("set_locked", id::SET_LOCKED, &[Object, Bool]),
+            ("set_position", id::SET_POSITION, &[Object, Fixed]),
+        ] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.id, e.args, e.order), (id, &args[..], Order::Now), "{name}");
+        }
         assert_eq!(entry(id::TELEPORT, API_VERSION).unwrap().args, &[Object, Fixed, Fixed, Fixed]);
         assert_eq!(entry(id::MOVE_TO, API_VERSION).unwrap().args, &[Object, Fixed, Fixed, Fixed, Int]);
         for name in ["object_pos", "object_vel"] {

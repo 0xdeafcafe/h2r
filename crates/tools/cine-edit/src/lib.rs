@@ -7,6 +7,7 @@
 //! | [`timeline`] | tracks, clips and what they hold |
 //! | [`play`] | the picture at any time |
 //! | [`compile`] | the timeline as a script, and what the game can't play of it |
+//! | [`walk`] | an actor on a path, as an animation |
 //!
 //! [`History`] holds a document with its undo steps, [`Timeline::edit`]
 //! opens a sequence for edits, [`Snap`] says where a drag lands, and
@@ -28,6 +29,7 @@ mod shake;
 mod snap;
 pub mod timeline;
 mod upgrade;
+pub mod walk;
 
 #[cfg(test)]
 mod compile_tests;
@@ -41,6 +43,8 @@ mod file_tests;
 mod play_tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod walk_tests;
 
 pub use compile::{LIMITS, Limit};
 pub use doc::Cinematic;
