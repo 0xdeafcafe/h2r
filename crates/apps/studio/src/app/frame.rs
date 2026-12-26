@@ -783,9 +783,9 @@ pub struct Frame {
     /// The widths the user dragged (the Map home's tool panel, the tag
     /// sheet's Links), kept by the session.
     pub widths: Widths,
-    /// The tag page's side panel (the preview, a sound's player, Links
-    /// and History) is folded to its rail (`ui/tags.rs`, `aside_rail`):
-    /// the user's, saved in the layout's file ([`aside_ini`]), not per tag.
+    /// The panes beside a tag (its preview, its changes, its links and its
+    /// history) are put away (`screens::tag`): the user's, saved in the
+    /// layout's file ([`aside_ini`]), not per tag.
     pub aside_folded: bool,
     /// How the Tag Explorer arranges and narrows its tags (`ui/library.rs`).
     pub tags_home: TagsHome,
@@ -873,13 +873,13 @@ impl Widths {
 const FRAME_INI_SECTION: &str = "[Studio][Frame]";
 
 /// The frame's settings as an ini section: `AsideFolded=1` while the tag
-/// page's side panel is folded to its rail ([`Frame::aside_folded`]).
+/// page's panes are put away ([`Frame::aside_folded`]).
 pub fn aside_ini(folded: bool) -> String {
     format!("{FRAME_INI_SECTION}\nAsideFolded={}\n", u8::from(folded))
 }
 
-/// Whether an ini text keeps the tag page's side panel folded (open where
-/// it says nothing).
+/// Whether an ini text keeps the tag page's panes put away (not, where it
+/// says nothing).
 pub fn aside_from_ini(text: &str) -> bool {
     let mut inside = false;
     for line in text.lines().map(str::trim) {

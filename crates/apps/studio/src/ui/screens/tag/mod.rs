@@ -1,16 +1,20 @@
 //! A tag open as a document (docs/apps/studio/design/tags.md): its bar
 //! ([`bar`], [`path`]), its form ([`form`]) and what its search found
-//! ([`find`]), with its preview, its changes, its
-//! links and its history in the panes beside it ([`side`]). The switch in
-//! the bar goes to the tag's other views ([`views`]) and back.
+//! ([`find`]), with its preview, its changes, its links and its history in
+//! the panes beside it ([`side`]). The switch in the bar goes to the tag's
+//! other views ([`views`]) and back.
 
 mod bar;
+pub(in crate::ui) mod changes;
 mod copy_to;
 pub(in crate::ui) mod find;
 mod form;
+mod history;
 pub(in crate::ui) mod jump;
+mod links;
 pub(in crate::ui) mod path;
-mod side;
+mod preview;
+pub(in crate::ui) mod side;
 mod views;
 
 pub(super) use form::missing;
@@ -61,6 +65,7 @@ impl View {
 pub(in crate::ui) struct Tag {
     /// What the row the keys are on is, and how it is typed.
     help: String,
+    panes: side::Panes,
     /// A curve is open beside the form, and its pane was brought in front.
     curve: bool,
     curve_shown: bool,
@@ -86,6 +91,7 @@ impl Tag {
         if cx.app.tag_fields.tab != tab {
             cx.app.tag_fields.tab = tab.to_owned();
         }
+        self.panes.sync(cx, &t);
         Some(t)
     }
 }
@@ -107,7 +113,8 @@ fn view_of(app: &App) -> Option<View> {
     match link.lens.as_str() {
         "bytes" => Some(View::Bytes),
         "live" => Some(View::Live),
-        "changes" => None,
+        // Its Changes pane, beside the form.
+        "changes" => Some(View::Form),
         "vr" => Some(View::Grips),
         lens if frame::tab_of(&link.address, lens) == "data" => Some(View::Form),
         // The level's own page shows it, but in the Library.
@@ -185,8 +192,12 @@ impl Screen for Tag {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if let Some(t) = self.ready(cx) {
-            side::draw(id, cx, &t);
+            self.panes.draw(id, cx, &t);
         }
+    }
+
+    fn note(&self, _app: &App, id: &str) -> Option<String> {
+        self.panes.note(id)
     }
 
     fn bars(&self, _app: &App) -> Bars {
@@ -204,20 +215,26 @@ impl Screen for Tag {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         self.help.clear();
         let Some(t) = self.ready(cx) else { return form::missing(cx) };
-        if let Some(view) = view_of(cx.app).filter(|v| *v != View::Form) {
-            return views::draw(cx, &t, view);
-        }
-        form::draw(cx, &t);
-        let panel = &cx.studio.tags.panel;
-        // While the keys walk what the search found, that is the hint.
-        self.help.push_str(cx.studio.tags.found.said.as_deref().unwrap_or(&panel.help_line));
-        // The Library's **What uses it** opened the tag.
-        let uses = std::mem::take(&mut cx.studio.library.show_uses);
-        let curve = fields::curve::is_open(&cx.studio.tags.panel);
-        if uses {
+        if front(cx.app).is_some_and(|(link, _)| link.lens == "changes") {
+            show(cx.app, View::Form.id());
             cx.app.frame.aside_folded = false;
-            cx.show_pane("links");
+            cx.show_pane("changes");
         }
+        match view_of(cx.app).unwrap_or(View::Form) {
+            View::Form => {
+                form::draw(cx, &t);
+                // While the keys walk what the search found, that is the hint.
+                let st = &cx.studio.tags;
+                self.help.push_str(st.found.said.as_deref().unwrap_or(&st.panel.help_line));
+            }
+            view => views::draw(cx, &t, view),
+        }
+        // The Library's **What uses it** opened the tag.
+        if std::mem::take(&mut cx.studio.library.show_uses) {
+            cx.app.frame.aside_folded = false;
+            cx.show_pane("used-by");
+        }
+        let curve = fields::curve::is_open(&cx.studio.tags.panel);
         // Its pane is there from the frame after it opens.
         if curve && self.curve && !self.curve_shown {
             cx.app.frame.aside_folded = false;

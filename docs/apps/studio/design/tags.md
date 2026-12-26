@@ -1,9 +1,9 @@
 # Tags
 
-Status: Partly built. The bar, the form, the search, the menus and the Library
-are; the panes beside the form and the bytes are drawn by the older panels
-until their slices. The tag document: a form with one value column, its search, its bytes,
-and the panes beside it.
+Status: Partly built. The bytes are drawn by the older panel until their
+slice. The preview has no **Drive**, **Fire** or **Damage**: they need a
+place in the running game to try a tag in. The tag document: a form with one
+value column, its search, its bytes, and the panes beside it.
 Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/ui/bytes_view.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
@@ -68,10 +68,10 @@ alone, and the grey words after the field say what it is everywhere else.
 
 | Pane | Holds |
 |---|---|
-| Preview | The tag in the running game. Its tabs depend on the kind: **Drive**, **Fire**, **Look**, **Damage**, **Materials**, **Play** |
-| Changes | What differs, with the old and the new value. Click goes to the field, the arrow puts it back |
-| Used by, Uses | Tags and levels, grouped. Double click opens |
-| History | Kept points; a click compares, **Put back** restores |
+| Preview | A model turned by a drag, a sound, a picture, an effect. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
+| Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. Right click: the same, and **On in** the package that holds it |
+| Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
+| History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
 **Turret** and the like stand over the preview when the model takes parts. A
 click in the picture drives or fires. Escape gives the pointer back.

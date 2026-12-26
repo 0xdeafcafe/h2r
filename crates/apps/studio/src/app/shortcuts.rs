@@ -277,7 +277,7 @@ pub enum Command {
     PreviewInGame,
     /// The open level's Environment tool (View > Environment).
     LightLens,
-    /// Fold the tag page's side panel to its rail, or show it again
+    /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).
     ToggleAside,
     /// The tag page's tab by its place, 1 the first (its kind tab or Tag

@@ -623,6 +623,9 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Whose it is", &mut |state| {
             Row::new("of", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").changed(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("A change of one level", &mut |state| {
+            Row::new("one-level", "Maximum forward speed").note("7.0 \u{2192} 7.5").tree(1, None).does("Goes to the field").trail_on_hover(Icon::Undo, "Put it back", "The value it is everywhere").change(Change::Level).selected(state.on(), true).off(state.off()).show(ui);
+        });
         row("An eye on hover", &mut |state| {
             Row::new("eye-waits", "Crates").icon(Icon::Crate).note("61").list().does("A group of the level").trail_on_hover(Icon::Show, "Hide", "Hides them in the 3D view").selected(state.on(), true).off(state.off()).show(ui);
         });
@@ -671,11 +674,13 @@ fn rows(ui: &Ui, s: &mut Sample) {
     ui.dummy([1.0, space::EDGE]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "What a search found");
-    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 3.0 * size::ROW], || {
+    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::ROW], || {
         row::found(ui, "kit-found-close", "2 fields with", "spread");
         row::group(ui, "Barrels");
         Row::new("kit-found-0", "Minimum error").of("primary").note("0\u{b0}").list().does("Goes to the field").show(ui);
         Row::new("kit-found-1", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").selected(true, true).show(ui);
+        row::legend(ui, Change::Everywhere, "Changed for every level");
+        row::legend(ui, Change::Level, "Changed for coagulation only");
     });
     heading(ui, "Table");
     let columns = [

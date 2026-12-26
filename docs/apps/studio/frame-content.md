@@ -487,13 +487,9 @@ The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
 every map that has the tag; one made from a level, to that level, marked with a leading dot.
 
-The Patches list (`ui/patches.rs`) lists the write
-target's patches with an on box, the op, the effect, the count over the
-maps, a maps picker that shows the counts of each scope before one is
-chosen, and Revert. It is in the Changes pane, the `changes` tab of a
-package or place, and, folded, the foot of a tag's **Changes** lens: a
-tag's `changes` tab is its Changes account, where a patch is a column of
-a change ([tag-editing.md](tag-editing.md#changes)). The patch model is in
+A package's patches are rows of [the Changes page](changes-page.md). A tag's
+Changes pane has each patch as the change it makes, and turns it on and off
+([tag-fields.md](tag-fields.md#changes)). The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
 
 ## The package stack

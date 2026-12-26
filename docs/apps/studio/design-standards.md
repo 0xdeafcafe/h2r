@@ -148,31 +148,18 @@ The foot opens unnamed, reserved and padding rows.
 
 ### The tag document grid
 
-The page of a tag kind's own editor, and of its Live and Changes, stands on one
-grid; its form is the [Tag screen](design/tags.md) (`ui/tags/grid.rs`, its
-constants public for a tab's own content to fit to): three docked bands,
-one left edge, one row height, one gap scale, the Sheet row's label and
-value rules, and the aside's one width.
+The page of a tag kind's own editor (a sound, a picture, a level) stands on
+one grid; the other tags are the [Tag screen](design/tags.md)'s
+(`ui/tags/grid.rs`, its constants public for a tab's own content to fit to):
+three bands, one left edge, one row height, one gap scale, and the Sheet
+row's label and value rules.
 
 ```text
  EDGE 12                                                              EDGE 12
 A│▣ sound_name  snd!  (● Package: Unsorted · Lockout only ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
  │  sound › weapons › … › sound_name ⎘                                                            │
-B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
-D├──────────────────── the kind's editor ───────────────────┬1┬──── aside 320 ────┐  one top edge
- │                                                          │ │Preview ────────── ⟩│
- │                                                          │ │ well, Links        │
-```
-
-Folded, the aside is a rail 40 wide (`layout::RAIL`) at the right edge.
-
-```text
-├───────────────────────── the kind's editor ──────────────────────────┬1┬40┐
-│                                                                      │ │ ⟨│  unfold
-│                                                                      │ │ ◉│  preview (a sound: its player)
-│                                                                      │ │ ⋔│  Links
-│                                                                      │ │ ≡│  History
-└──────────────────────────────────────────────────────────────────────┴─┴──┘
+B│Wave   Tag data   Bytes   Live ●   Changes ● 3                                                 │ TABS_H 32
+D│ the kind's editor                                                                              │
 ```
 
 | Measure | Value | Name |
@@ -180,18 +167,14 @@ Folded, the aside is a rail 40 wide (`layout::RAIL`) at the right edge.
 | The edge, left and right | 12 | `grid::EDGE` |
 | Head, one row of commands | 56 (+34 for a second row under 572 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
 | Tabs | 32 | `TABS_H` |
-| A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
 | Form gaps | 8 in a row, 2 between rows, 8 between sections | `GAP`, `ROW_GAP`, `SECTION_GAP` |
-| Aside gaps | 4 between rows, 8 below the head | `ASIDE_ROW_GAP`, `ASIDE_SECTION_GAP` |
-| Aside, folded | 320 (400 wide), rail 40 | `ASIDE`, `RAIL_W` |
 
 | Band | Rule |
 |---|---|
 | Edge | The head's kind tile, first tab, and leftmost pane start at `grid::EDGE`. |
 | A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 912 wide Ask and Tag actions are icons; under 732 the path drops its middle crumbs and the kind chip drops; under 572 the commands take a second row |
-| B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
-| D, body | The panes share one top edge, with a 1 pt grip and a 7 pt drag target between them. The editor takes what the aside leaves |
-| Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 40 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a 36 pt step between icons; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
+| B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). Changes is the tag's form with the [Changes pane](tag-fields.md#changes) in front |
+| D, body | The kind's editor, whole |
 | Rows | [Sheet rows](#the-sheet-row) are 20 apart in Tag data with fields 18 high |
 
 Section counts sit on the section head.
@@ -285,7 +268,7 @@ and right edges.
 | Part | Rule |
 |---|---|
 | Column | `dock::column` uses a 12 × 8 pt inset. Align the 56 pt head with its neighbours. When the body scrolls, reserve a 28 pt gutter below it and show a down chevron while more remains below |
-| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 36 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), `docking::dock_rail` holds the World's tools, the tag library's strip (`LibraryState::STRIP`) and the tag page's folded aside (`tags::layout::RAIL`) are it too |
+| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 36 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), `docking::dock_rail` holds the World's tools, and the tag library's strip (`LibraryState::STRIP`) are it too |
 | Corner bar | `dock::corner` places controls on the lighter front face 8 pt from the stage corner. Grow away from the corner and keep clicks inside its rectangle off the picture |
 
 ## Scrub bar
@@ -389,7 +372,7 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 
 A panel's tab and its word at the window's edge end in the head's count. Code:
 `ui/shell/window_panes.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
-`ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
+`ui/console/jobs.rs`, `ui/console/log.rs`,
 `ui/play.rs` (`patches_window`), `ui/imports_page.rs`, `ui.rs`
 (`log_window`).
 

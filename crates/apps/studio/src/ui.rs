@@ -87,7 +87,6 @@ mod package;
 pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
-mod patches;
 mod pending_edits;
 mod perf_overlay;
 mod pixels;
