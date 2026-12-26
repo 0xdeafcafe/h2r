@@ -47,3 +47,51 @@ func TestHostTargetsIncludeLinkedCalls(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestInstallOverlay(t *testing.T) {
+	files := discoveryFixture()
+	files["returns.tsv"] = "entry\tcleanup_bytes\tfnv64\n00001000\t4\t123456789abcdef0\n00002000\t0\t123456789abcdef0\n"
+	files["native-hosts.tsv"] = "entry\n00004000\n"
+	discovery := discoveryWrite(t, files)
+	export := discoveryWrite(t, map[string]string{
+		"image.sha256": strings.Repeat("ab", 32),
+		"entries.tsv": oxEntriesHeader + "\n" +
+			oxRow(oxEntriesHeader, map[int]string{0: "00001000", 1: "bridged", 2: "game::lookup"}) + "\n" +
+			oxRow(oxEntriesHeader, map[int]string{0: "00002000", 1: "emitted", 2: "other"}) + "\n",
+		"index.tsv":   oxIndexHeader + "\n00001000\tgame::lookup\tgame\tgame.rs\t1\t\n00002000\tother\tgame\tgame.rs\t2\t\n",
+		"bridges.tsv": "caller\ttarget\tcleanup_bytes\treason\n00001000\t00004000\t8\tcycle\n",
+		"game.rs":     "pub fn lookup<E>(host: &mut impl WordHost<Error=E>, ecx: u32) -> Result<u32, E> {\npub fn other() -> u32 {",
+	})
+	tree := t.TempDir()
+	boot := filepath.Join(tree, "crates/apps/boot")
+	if err := os.MkdirAll(filepath.Join(boot, "src/registration"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, contents := range map[string]string{
+		"Cargo.toml":                "[dependencies]\n[dev-dependencies]\n",
+		"src/lib.rs":                ".chain(std::iter::once(native_callbacks(&sim_bridge::boundary::FAMILY)))",
+		"src/registration/tests.rs": "        (\"host:simulation_boundary\", 1, 2),",
+	} {
+		if err := os.WriteFile(filepath.Join(boot, path), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(tree, "report")
+	if err := generate(discovery, export, tree, out); err != nil {
+		t.Fatal(err)
+	}
+	for path, fragments := range map[string][]string{
+		filepath.Join(out, "bindings.tsv"):               {"00001000\tinstalled", "00002000\tretained"},
+		filepath.Join(boot, "Cargo.toml"):                {"oxidised = ", "callback-tests = "},
+		filepath.Join(boot, "src/oxidised_boundary.rs"):  {"targets = &[(0x00004000,8),]", "game::lookup(&mut *h,input.ecx)?", "Ok(4)", "site(0x00001000,10,0x123456789abcdef0,run,&[])"},
+		filepath.Join(boot, "src/lib.rs"):                {"native_callbacks(&oxidised_boundary::FAMILY)", "mod oxidised_boundary;"},
+		filepath.Join(boot, "src/registration/tests.rs"): {"(\"host:oxidised\", 1, 10)"},
+	} {
+		b, err := os.ReadFile(path)
+		for _, fragment := range fragments {
+			if err != nil || !strings.Contains(string(b), fragment) {
+				t.Errorf("%s missing %q (%v)", path, fragment, err)
+			}
+		}
+	}
+}

@@ -64,3 +64,13 @@ with the object cache under the runner's temp directory.
 ## Related
 
 [build-speed.md](build-speed.md) ("CI"), [build-cache.md](../recompiler/emit/build-cache.md).
+
+## 0xidise runtime
+
+Manual dispatch also builds the pinned converter and runs
+[port-plan](../apps/cli/graph.md) against the same image as discovery.
+The generated Rust workspace and its boot registrations exist only in
+the runner checkout. The job builds the game with those registrations
+and runs the boot and simulation bridge differential suites. A separate
+comparison runs generated integer returns against the original image
+and fails if no matching entry runs. This job requires the R2 secrets.
