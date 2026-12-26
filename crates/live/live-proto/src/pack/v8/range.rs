@@ -2,6 +2,8 @@
 use super::*;
 const SCALE: u32 = 4096;
 const K: usize = 16;
+/// Every version 8 context, then version 9's.
+const CONTEXTS: usize = META + 256 + extras::CONTEXTS;
 
 #[derive(Clone)]
 struct Distribution {
@@ -79,8 +81,8 @@ pub(super) struct Tables {
 impl Default for Tables {
     fn default() -> Self {
         Self {
-            binary: vec![2048; META + 256],
-            ints: vec![Distribution::default(); (META + 256) / 32],
+            binary: vec![2048; CONTEXTS],
+            ints: vec![Distribution::default(); CONTEXTS / 32],
         }
     }
 }

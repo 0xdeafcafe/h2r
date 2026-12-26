@@ -215,7 +215,8 @@ impl ChunkWriter {
             game_id: frame.game_id.clone(),
             // One keyframe at the chunk's head; the encoder sends another
             // only when a delta cannot go (its string table is full).
-            encoder: pack::Encoder::new(0, u64::MAX),
+            encoder: pack::Encoder::with_version(0, u64::MAX, pack::LIVE_VERSION)
+                .expect("supported live version"),
             container: Vec::new(),
             from_tick: frame.tick,
             to_tick: frame.tick,
@@ -451,7 +452,7 @@ mod tests {
         for c in &got {
             assert_eq!(c.meta.bytes, c.bytes.len() as u64);
             assert_eq!(c.meta.sha256, crate::sign::hex(&Sha256::digest(&c.bytes)));
-            assert_eq!(c.meta.versions, vec![pack::VERSION as u8]);
+            assert_eq!(c.meta.versions, vec![pack::LIVE_VERSION]);
             assert_eq!(c.meta.players, (0..16).collect::<Vec<u32>>());
             let (h, _) = header(&c.bytes).unwrap();
             assert_eq!((h.from_tick, h.to_tick), (c.meta.from_tick, c.meta.to_tick));
@@ -514,41 +515,17 @@ mod tests {
         assert_eq!(frames(&bytes).unwrap(), quantized(&src));
     }
 
-    /// The golden chunk `web/test/fixtures/pack/v7-chunk.bin`: the TypeScript
-    /// reader must read it into `chunk.json`'s frames.
-    /// `H2_UPDATE_GOLDEN=1` writes them.
+    /// Chunks as they were recorded: the TypeScript tests read the same files.
     #[test]
-    fn golden_chunk_matches_the_writer() {
+    fn chunks_of_older_versions_still_decode() {
         let dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/test/fixtures/pack");
-        let got = chunks(&samples::multiplayer(20)).remove(0);
-        assert_eq!(got.meta.codec, Codec::Deflate);
-        let json = serde_json::to_string_pretty(&frames(&got.bytes).unwrap()).unwrap() + "\n";
-        if std::env::var_os("H2_UPDATE_GOLDEN").is_some() {
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("v7-chunk.bin"), &got.bytes).unwrap();
-            std::fs::write(dir.join("v7-chunk.json"), &json).unwrap();
+        for name in ["v6-chunk", "v7-chunk"] {
+            let bin = std::fs::read(dir.join(format!("{name}.bin"))).unwrap();
+            let json = std::fs::read(dir.join(format!("{name}.json"))).unwrap();
+            let expected: Vec<Frame> = serde_json::from_slice(&json).unwrap();
+            assert_eq!(frames(&bin).unwrap(), expected, "{name}");
         }
-        assert_eq!(
-            std::fs::read(dir.join("v7-chunk.bin")).ok().as_deref(),
-            Some(&got.bytes[..]),
-            "chunk.bin is stale: run with H2_UPDATE_GOLDEN=1"
-        );
-        assert_eq!(
-            std::fs::read_to_string(dir.join("v7-chunk.json")).ok(),
-            Some(json),
-            "chunk.json is stale"
-        );
-    }
-
-    #[test]
-    fn version_six_chunks_still_decode() {
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/test/fixtures/pack");
-        let bin = std::fs::read(dir.join("v6-chunk.bin")).unwrap();
-        let expected: Vec<Frame> =
-            serde_json::from_slice(&std::fs::read(dir.join("v6-chunk.json")).unwrap()).unwrap();
-        assert_eq!(frames(&bin).unwrap(), expected);
     }
 
     /// Bytes a minute of play stored as chunks, per mode, against the

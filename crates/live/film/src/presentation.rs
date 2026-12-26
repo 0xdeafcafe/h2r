@@ -557,6 +557,8 @@ impl Encoder {
                 return false;
             }
             supplement!(p, p.alive.then(|| players.get(&p.index).copied()).flatten());
+            // A film's poses are the game's own, every tick.
+            p.mid = None;
             true
         });
         f.actors.retain_mut(|a| {

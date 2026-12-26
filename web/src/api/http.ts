@@ -6,7 +6,7 @@ import type { ServerTarget } from "./server";
 import { formatSkullsParam } from "../lib/skulls";
 import { sessionFiltersParam, sessionVariant, type SessionFilters } from "../lib/sessionFilters";
 import { openHostFilm } from "./host-film";
-import { decodeKeyframes } from "./pack";
+import { LIVE_VERSION, decodeKeyframes } from "./pack";
 import { CHUNK_TYPE, chunkFrames, chunkIndex, chunksIn, type ChunkIndex, type RecordingChunk } from "./chunk";
 
 export class ApiError extends Error {
@@ -319,7 +319,7 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
     /** The reader stream, resuming after `from` (exclusive), without the 1 Hz GameFrame events. */
     /** `auth`: the first message will be a `read` token (`?auth=1`). */
     streamUrl: (from: number | null, auth = false, game?: string) => u("/stream", {
-      from: from ?? 0, exclude: "GameFrame", frames: "packed", frame_version: 8, auth: auth ? 1 : undefined,
+      from: from ?? 0, exclude: "GameFrame", frames: "packed", frame_version: LIVE_VERSION, auth: auth ? 1 : undefined,
       games: game, stream: game ? "game-" + game : undefined,
     }),
     /** The reader's token now, for a stream's auth message. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { decodeArchive } from "../src/api/archive";
@@ -18,6 +18,14 @@ describe("finished replay archive", () => {
     expect(frames.at(-1)?.tick).toBe(9898);
     expect(() => decodeArchive(bytes.subarray(0, -1))).toThrow(PackError);
     expect(() => decodeArchive(Buffer.concat([bytes, Buffer.from([0])]))).toThrow(PackError);
+  });
+
+  // Written by the Rust archive tests with H2_UPDATE_GOLDEN=1.
+  const mids = join(fixtures, "archive/mids.br");
+  test.skipIf(!existsSync(mids))("players' in-between samples come back from their steps", () => {
+    const frames = decodeArchive(brotliDecompressSync(readFileSync(mids)));
+    expect(frames).toEqual(JSON.parse(readFileSync(join(fixtures, "archive/mids.json"), "utf8")));
+    expect(frames[1]!.players.every(p => p.mid?.aim)).toBe(true);
   });
 
   test("preserves unsigned 64-bit ticks and the sign bit of raw binary64 values", () => {

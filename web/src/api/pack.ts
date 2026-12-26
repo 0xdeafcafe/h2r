@@ -19,6 +19,9 @@ import type { Frame, FrameActor, FrameHit, FrameItem, FrameMachine, FrameObject,
  *  and action ticks, hits' ticks and the frame's cut; versions 1 (vehicles
  *  without a parent and aim) to 5 still read. */
 export const PACK_VERSION = 7;
+/** The version the live stream is asked for: version 8 with one more
+ *  section (pack-extras.ts). Older recordings hold version 8 too. */
+export const LIVE_VERSION = 9;
 /** Version 4's frames (ordinary frames before version 6). */
 export const V4 = 4;
 /** A cinematic frame's version before version 6: version 4 with the
@@ -723,7 +726,8 @@ export class FrameDecoder {
   }
 
   private read(bytes: Uint8Array, start: number, end: number, r: BitReader): Frame {
-    if (start === end || (bytes[start]! & 15) !== 8) {
+    const version = start === end ? 0 : bytes[start]! & 15;
+    if (version !== 8 && version !== LIVE_VERSION) {
       const frame = this.legacy(r);
       if (r.keyframe) this.v8.delete(r.sid);
       return frame;
@@ -736,19 +740,25 @@ export class FrameDecoder {
     if (r.keyframe) {
       if (!this.v8.has(sid) && !this.streams.has(sid) && this.v8.size + this.streams.size >= 256)
         throw new PackError("too many packed streams");
-      if (cursor.at === end || (bytes[cursor.at]! & 31) !== 0x17) throw new PackError("expected embedded v7 key");
+      // A version 9 key says where its v7 key ends: its section follows.
+      const n = version === LIVE_VERSION ? cursor.uint() : end - cursor.at;
+      if (n > end - cursor.at) throw new PackError("packed frame ends early");
+      if (n === 0 || (bytes[cursor.at]! & 31) !== 0x17) throw new PackError("expected embedded v7 key");
       const inner = new BitReader(bytes);
-      inner.record(cursor.at, end);
+      inner.record(cursor.at, cursor.at + n);
       let lists: Entity[][] = [], hits: Entity[] = [];
       const frame = new FrameDecoder().legacy(inner, (l, h) => { lists = l; hits = h; });
       if (inner.sid !== 0 || inner.seq !== 0) throw new PackError("invalid embedded key header");
-      this.v8.set(sid, new V8Stream(frame, lists, hits, seq));
+      const stream = new V8Stream(frame, lists, hits, seq, version);
+      const full = version === LIVE_VERSION ? stream.key(bytes, cursor.at + n, end) : frame;
+      markMachineBaseline(full);
+      this.v8.set(sid, stream);
       this.streams.delete(sid);
-      return frame;
+      return full;
     }
     const state = this.v8.get(sid);
     try {
-      if (!state || (typeof seq === "number" ? seq - 1 !== state.seq : seq - 1n !== BigInt(state.seq))) throw new PackError("v8 delta needs its preceding frame", true);
+      if (!state?.isVersion(version) || (typeof seq === "number" ? seq - 1 !== state.seq : seq - 1n !== BigInt(state.seq))) throw new PackError("v8 delta needs its preceding frame", true);
       const dt = cursor.uint();
       return state.delta(bytes, cursor.at, end, dt, seq);
     } catch (e) {

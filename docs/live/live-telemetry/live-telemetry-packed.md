@@ -2,19 +2,22 @@
 
 ## Packed frames
 
-### Version 8 live wire
+### The live wire
 
 The game reads discovery when it opens or reconnects its ingest socket.
-It selects v8 if the server advertises `ingest_frame_versions: [8]` and
-falls back to v7 otherwise. Native and Worker servers both advertise v8.
+It selects v9 if the server advertises `ingest_frame_versions: [9]` and
+falls back to v7 otherwise. Native and Worker servers both advertise v9.
 
-The viewer requests `frames=packed&frame_version=8`. Subscribers that
-omit the version keep receiving v7. Readers dispatch on each record's
-version nibble, including when a replay contains records from different
-versions.
+The viewer requests `frames=packed&frame_version=9`. Subscribers that
+omit the version receive v7, which leaves out what v9 adds. Readers
+dispatch on each record's version nibble, including when a replay contains
+records from different versions.
 
-The current H2CK writer and standalone frame pages still use v7.
+The H2CK writer uses v9 records. Standalone frame pages and films use v7
+and v8.
 [Discovery and stream API](../live-server/api/live-api-social.md#streams-websocket)
+
+V9 is v8 with one more section ([below](#what-version-9-adds)).
 
 V8 keeps the length-prefixed container and v7 field grids. Each key
 embeds a complete v7 key including the known machine travel. Between
@@ -40,6 +43,34 @@ payload. Each stream maintains independent prediction and probability
 state.
 
 A successful key supersedes earlier versions for that stream ID.
+
+### What version 9 adds
+
+A v9 record's first byte is `9 | (key << 4) | (min(sid, 7) << 5)`. Its key
+puts a ULEB length before the v7 key and one terminated range payload with
+the section after it. Its delta codes the section after the frame's lists on
+the same range stream. The writer is
+`crates/live/live-proto/src/pack/v8/extras.rs`, the reader in the browser
+`web/src/api/pack-extras.ts`.
+
+The section holds each player's `mid`, the sample from the tick before the
+frame's, in the order of the player list:
+
+| value | code |
+|---|---|
+| present | one bit, modelled by whether the player's last frame had one |
+| position x, y, z | signed error from the guess, 1/1024 unit |
+| yaw | signed error the short way round, 1/16384 turn |
+| aim present | one bit |
+| aim | two signed errors in the oct grid |
+
+With the previous frame two ticks back and the same player on the same row,
+the guess is the middle of the Hermite curve between the two frames:
+`round_half_away((15 (a + b) + 2 (va - vb)) / 30)` an axis, with positions
+in 1/1024 unit and velocities in 1/128 unit a second, and the middle of the
+two yaws and aims. Otherwise it is the frame's own place less one tick of
+its velocity, with the frame's yaw and aim. A player on a smooth path codes
+zeros.
 
 Frames travel bit-packed: game to server (`/v1/ingest`, binary messages),
 server to readers (`/v1/stream?frames=packed`), recorded frames at rest

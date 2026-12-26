@@ -1,11 +1,18 @@
-//! Negotiated live records. Every key is a complete v7 key, which seeds the
-//! prediction columns. Probability tables always start from the same priors.
+//! Negotiated live records, versions 8 and 9. Every key holds a complete v7
+//! key, which seeds the prediction columns. Probability tables always start
+//! from the same priors.
+//!
+//! Version 9 is version 8 with one more section after a frame's lists
+//! ([`extras`]): a key puts its v7 key's length before it and the section
+//! after it, a delta carries the section on its own range stream.
 use super::*;
 mod columns;
+mod extras;
 mod literals;
 mod projection;
 mod range;
 use columns::{History, META, Symbols};
+use extras::Extras;
 use literals::*;
 use range::{ByteReader, ByteWriter, Tables, Tape};
 
@@ -13,6 +20,8 @@ use range::{ByteReader, ByteWriter, Tables, Tape};
 pub(super) struct Stream {
     history: History,
     tables: Tables,
+    /// The version 9 section's state; a version 8 stream has none.
+    extras: Option<extras::State>,
 }
 struct Seed;
 impl Symbols for Seed {
@@ -29,22 +38,49 @@ impl Symbols for Seed {
 }
 
 impl Stream {
-    fn seed(&mut self, frame: &Frame, seq: u64) -> Result<()> {
-        self.history
-            .write_frame(&mut Seed, frame, &Lists::of(frame)?, 0)?;
+    fn new(version: u8) -> Self {
+        Self {
+            extras: (version == LIVE_VERSION).then(Default::default),
+            ..Self::default()
+        }
+    }
+
+    /// Starts from a key's v7 frame, whose lists it gives back.
+    fn seed(&mut self, frame: &Frame, seq: u64) -> Result<Lists> {
+        let lists = Lists::of(frame)?;
+        self.history.write_frame(&mut Seed, frame, &lists, 0)?;
         self.history.tick = frame.tick;
         self.history.seq = seq + 1;
-        Ok(())
+        Ok(lists)
     }
 }
 
-#[derive(Default)]
+/// `frame` as version 9 carries it, given its version 7 form.
+pub(super) fn quantize_extras(frame: &Frame, quantized: &mut Frame) -> Result<()> {
+    Extras::of(frame)?.put(quantized);
+    Ok(())
+}
+
 pub(super) struct Writer {
+    version: u8,
     stream: Stream,
     projection: projection::Projection,
 }
 
 impl Writer {
+    pub(super) fn new(version: u8) -> Self {
+        Self {
+            version,
+            stream: Stream::new(version),
+            projection: Default::default(),
+        }
+    }
+
+    /// As new, for the same version.
+    pub(super) fn reset(&mut self) {
+        *self = Self::new(self.version);
+    }
+
     pub(super) fn encode(
         &mut self,
         f: &Frame,
@@ -60,8 +96,9 @@ impl Writer {
             || f.tick < h.tick
             || f.game_id != h.meta.0
             || h.strings.len() >= MAX_STRINGS;
+        let extras = Extras::of(f)?;
         let mut bytes = Vec::with_capacity(128);
-        bytes.push(8 | (u8::from(key) << 4) | ((sid.min(7) as u8) << 5));
+        bytes.push(self.version | (u8::from(key) << 4) | ((sid.min(7) as u8) << 5));
         if sid >= 7 {
             put(&mut bytes, sid - 7);
         }
@@ -69,11 +106,22 @@ impl Writer {
         if key {
             let (key_bytes, _) = Encoder::new(0, 1).encode_with_machine_baseline(f, baseline)?;
             let canonical = decode_keyframe(&key_bytes)?;
-            let mut stream = Stream::default();
-            stream.seed(&canonical, seq)?;
+            let mut stream = Stream::new(self.version);
+            let lists = stream.seed(&canonical, seq)?;
             self.projection.get(f)?;
-            self.stream = stream;
+            if stream.extras.is_some() {
+                put(&mut bytes, key_bytes.len() as u64);
+            }
             bytes.extend_from_slice(&key_bytes);
+            if let Some(state) = &mut stream.extras {
+                let mut r = Tape {
+                    engine: ByteWriter::new(&mut bytes),
+                    t: &mut stream.tables,
+                };
+                state.code(&mut r, &lists.lists, 0, Some(&extras))?;
+                r.engine.finish();
+            }
+            self.stream = stream;
         } else {
             let dt = f.tick - h.tick;
             put(&mut bytes, dt);
@@ -85,6 +133,9 @@ impl Writer {
                 t: &mut self.stream.tables,
             };
             h.write_frame(&mut r, f, src, dt)?;
+            if let Some(state) = &mut self.stream.extras {
+                state.code(&mut r, &src.lists, dt, Some(&extras))?;
+            }
             r.engine.finish();
             h.seq = seq + 1;
             h.tick = f.tick;
@@ -96,6 +147,7 @@ impl Writer {
 pub(super) fn decode(decoder: &mut Decoder, mut data: &[u8]) -> Result<Decoded> {
     let (&head, rest) = data.split_first().ok_or(PackError::Short)?;
     data = rest;
+    let version = head & 15;
     let key = head & 16 != 0;
     let sid = match head >> 5 {
         7 => take(&mut data)?
@@ -115,22 +167,35 @@ pub(super) fn decode(decoder: &mut Decoder, mut data: &[u8]) -> Result<Decoded> 
         return Err(PackError::Bad("too many streams"));
     }
     let (frame, state) = if key {
+        let mut section: &[u8] = &[];
+        if version == LIVE_VERSION {
+            let n = bounded(take(&mut data)?, data.len())?;
+            (data, section) = data.split_at_checked(n).ok_or(PackError::Short)?;
+        }
         if data.first().map(|b| b & 31) != Some(0x17) {
             return Err(PackError::Bad("expected embedded v7 key"));
         }
-        let d = Decoder::new().decode(data)?;
+        let mut d = Decoder::new().decode(data)?;
         if d.sid != 0 || d.seq != 0 {
             return Err(PackError::Bad("invalid embedded key header"));
         }
-        let mut state = Stream::default();
-        state.seed(&d.frame, seq)?;
+        let mut state = Stream::new(version);
+        let lists = state.seed(&d.frame, seq)?;
+        if let Some(extras) = &mut state.extras {
+            let mut r = Tape {
+                engine: ByteReader::new(section)?,
+                t: &mut state.tables,
+            };
+            extras.code(&mut r, &lists.lists, 0, None)?.put(&mut d.frame);
+            r.engine.finished()?;
+        }
         (d.frame, state)
     } else {
         let mut state = decoder
             .causal
             .remove(&sid)
             .ok_or(PackError::Gap { sid, seq })?;
-        if state.history.seq != seq {
+        if state.history.seq != seq || state.extras.is_some() != (version == LIVE_VERSION) {
             return Err(PackError::Gap { sid, seq });
         }
         let dt = take(&mut data)?;
@@ -138,7 +203,10 @@ pub(super) fn decode(decoder: &mut Decoder, mut data: &[u8]) -> Result<Decoded> 
             engine: ByteReader::new(data)?,
             t: &mut state.tables,
         };
-        let f = state.history.read_frame(&mut r, dt, seq)?;
+        let (mut f, lists) = state.history.read_frame(&mut r, dt, seq)?;
+        if let Some(extras) = &mut state.extras {
+            extras.code(&mut r, &lists, dt, None)?.put(&mut f);
+        }
         r.engine.finished()?;
         (f, state)
     };

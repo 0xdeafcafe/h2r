@@ -610,6 +610,22 @@ pub struct FramePlayer {
     /// The animation it plays and where in it (version 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anim: Option<FrameAnim>,
+    /// Where they were a tick before the frame's (packed version 9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mid: Option<FrameMid>,
+}
+
+/// A player's sample from the tick before a frame's, between it and the
+/// frame before: with it a player on foot moves at 30 Hz. Left out for a
+/// vehicle's crew (they sit in it), and when that tick was not the same
+/// life, was not sampled, or lies across a cut.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FrameMid {
+    pub pos: [f64; 3],
+    pub yaw: f64,
+    /// Where the unit aimed, unit length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<[f64; 3]>,
 }
 
 fn no_shots(shots: &Option<u32>) -> bool {
@@ -1463,6 +1479,14 @@ pub fn validate_frame_player(p: &FramePlayer) -> Result<(), String> {
     {
         return Err("aim must be a finite, non-zero vector".into());
     }
+    if let Some(m) = &p.mid
+        && (!m.pos.iter().all(|c| c.is_finite())
+            || !m.yaw.is_finite()
+            || m.aim
+                .is_some_and(|a| !a.iter().all(|c| c.is_finite()) || length(a) < 1e-6))
+    {
+        return Err("mid must have a finite pos and yaw and a non-zero aim".into());
+    }
     let ids = [&p.species, &p.weapon];
     if ids.into_iter().flatten().any(|id| !valid_model_id(id)) {
         return Err("species and weapon must be [a-z0-9_]{1,32}".into());
@@ -2082,12 +2106,8 @@ pub fn normalize_frame(frame: &mut Frame) {
         if p.actions.as_ref().is_some_and(Vec::is_empty) {
             p.actions = None;
         }
-        if let Some(aim) = &mut p.aim {
-            let len = length(*aim);
-            if len > 0.0 {
-                aim.iter_mut().for_each(|c| *c /= len);
-            }
-        }
+        let mid = p.mid.as_mut().and_then(|m| m.aim.as_mut());
+        p.aim.iter_mut().chain(mid).for_each(unit);
         if p.shots == Some(0) {
             p.shots = None;
         }
@@ -2757,13 +2777,45 @@ mod tests {
             assert!(validate_frame(&with(bad.clone())).is_err(), "{bad:?}");
         }
 
+        let mid = FrameMid {
+            pos: [1.0, 2.0, 3.0],
+            yaw: 0.5,
+            aim: Some([0.0, 3.0, 0.0]),
+        };
+        for bad in [
+            FrameMid {
+                pos: [f64::NAN, 0.0, 0.0],
+                ..mid.clone()
+            },
+            FrameMid {
+                yaw: f64::INFINITY,
+                ..mid.clone()
+            },
+            FrameMid {
+                aim: Some([0.0; 3]),
+                ..mid.clone()
+            },
+        ] {
+            let p = FramePlayer {
+                mid: Some(bad.clone()),
+                ..ok.clone()
+            };
+            assert!(validate_frame(&with(p)).is_err(), "{bad:?}");
+        }
+
         // Stored frames have unit aim and no zero shot count.
         let mut frame = with(FramePlayer {
             shots: Some(0),
+            mid: Some(mid),
             ..ok
         });
+        assert_eq!(validate_frame(&frame), Ok(()));
         normalize_frame(&mut frame);
         assert_eq!(frame.players[0].aim, Some([0.0, 0.0, 1.0]));
+        assert_eq!(
+            frame.players[0].mid.as_ref().unwrap().aim,
+            Some([0.0, 1.0, 0.0])
+        );
         assert_eq!(frame.players[0].shots, None);
     }
 

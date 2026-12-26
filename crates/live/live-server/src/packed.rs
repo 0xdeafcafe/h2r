@@ -132,10 +132,10 @@ impl Default for Hub {
 }
 
 impl Hub {
-    pub(crate) fn reader(&self, games: &[String], v8: bool, joining: bool) {
+    pub(crate) fn reader(&self, games: &[String], causal: bool, joining: bool) {
         let mut demand = self.demand.lock().unwrap();
         let change = |counts: &mut [usize; 2]| {
-            let n = &mut counts[usize::from(v8)];
+            let n = &mut counts[usize::from(causal)];
             if joining { *n += 1 } else { *n -= 1 }
         };
         if games.is_empty() {

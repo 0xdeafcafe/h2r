@@ -96,7 +96,7 @@ Moved to [Live telemetry: frame species, cinematics and appearance](live-telemet
 
 Moved to [Live telemetry: frame species, cinematics and appearance](live-telemetry-frames.md#velocity-seat-vitality-and-fire).
 
-### Rate: 15 Hz, players included
+### Rate: frames at 15 Hz, players at 30 Hz
 
 ### Bandwidth (estimates, until the bench runs)
 
@@ -418,7 +418,9 @@ stream sends only the ones that changed.
 
 Moved to [Live telemetry: packed frames](live-telemetry-packed.md#packed-frames).
 
-### Version 8 live wire
+### The live wire
+
+### What version 9 adds
 
 ### Bits and numbers (v1–v7)
 

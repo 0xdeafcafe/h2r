@@ -489,19 +489,19 @@ the token's expiry closes only explicitly scoped [sim streams](live-api-theater-
 Without `auth`, a public stream is anonymous and leaves those events out.
 
 Legacy subscribers request `?frames=packed` for v7. The viewer requests
-`?frames=packed&frame_version=8` and recognises the version in each binary
+`?frames=packed&frame_version=9` and recognises the version in each binary
 record, including v7 from older servers. Both homes batch each game's
 length-prefixed records for up to 100 ms.
 
 Readers of the same version
 share its encoder and batches. Events and `caught_up` use JSON text.
 
-A new v8 stream starts with an independent key. A reader joining an
+A new v9 stream starts with an independent key. A reader joining an
 existing stream receives the key and all subsequent records through the
 latest published frame. That suffix restores the adaptive model used by
 the next delta.
 
-A v8 key interval spans at most 150 samples. The server
+A v9 key interval spans at most 150 samples. The server
 also uses this history to catch up a slow reader and suppresses records
 that it has already sent. A hibernated Worker socket retains its requested
 version across wake-up.

@@ -1,6 +1,9 @@
 //! Reversible field transforms. Use a grid only when its inverse gives back
 //! every original bit. Historic axes, arbitrary JSON floats and -0 survive.
-use crate::{game::Frame, pack};
+use crate::{
+    game::{Frame, FrameMid, FramePlayer},
+    pack,
+};
 use serde_json::{Value, json};
 
 use super::{Error, Result};
@@ -28,6 +31,57 @@ fn yaw(q: i64) -> f64 {
     use std::f64::consts::{PI, TAU};
     let a = q as f64 * TAU / 16384.0;
     if a > PI { a - TAU } else { a }
+}
+
+/// A yaw as the packed formats step it.
+fn yaw_step(h: f64) -> i64 {
+    ((h / std::f64::consts::TAU * 16384.0).round() as i64).rem_euclid(16384)
+}
+
+/// A player's in-between sample as steps from the frame's own: position,
+/// yaw and, when it has one, aim. Undone by [`mid`].
+fn mid_steps(p: &FramePlayer, m: &FrameMid) -> Option<Vec<i64>> {
+    let mut q: Vec<i64> = (0..3)
+        .map(|k| ((m.pos[k] - p.pos[k]) * pack::POS_SCALE).round() as i64)
+        .collect();
+    q.push(yaw_step(m.yaw) - yaw_step(p.yaw));
+    if let Some(aim) = m.aim {
+        let (a, b) = (pack::oct(aim).ok()?, pack::oct(p.aim?).ok()?);
+        q.extend((0..2).map(|k| i64::from(a[k]) - i64::from(b[k])));
+    }
+    let same = |a: f64, b: f64| a.to_bits() == b.to_bits();
+    let back = mid(p.pos, p.yaw, p.aim, &q)?;
+    let exact = same(back.yaw, m.yaw)
+        && (0..3).all(|k| same(back.pos[k], m.pos[k]))
+        && match (back.aim, m.aim) {
+            (Some(a), Some(b)) => (0..3).all(|k| same(a[k], b[k])),
+            (None, None) => true,
+            _ => false,
+        };
+    exact.then_some(q)
+}
+
+/// The sample `q` steps from a player's own `pos`, `heading` and `aim`.
+fn mid(pos: [f64; 3], heading: f64, aim: Option<[f64; 3]>, q: &[i64]) -> Option<FrameMid> {
+    let aim = match q.len() {
+        4 => None,
+        6 => {
+            let base = pack::oct(aim?).ok()?;
+            let at = |k: usize| {
+                q[4 + k]
+                    .checked_add(i64::from(base[k]))
+                    .filter(|n| (0..=16382).contains(n))
+                    .map(|n| n as u32)
+            };
+            Some(pack::unoct([at(0)?, at(1)?]))
+        }
+        _ => return None,
+    };
+    Some(FrameMid {
+        pos: std::array::from_fn(|k| (pos[k] * pack::POS_SCALE + q[k] as f64) / pack::POS_SCALE),
+        yaw: yaw(yaw_step(heading).checked_add(q[3])?.rem_euclid(16384)),
+        aim,
+    })
 }
 
 fn vec3(v: &Value) -> Option<[f64; 3]> {
@@ -78,7 +132,12 @@ pub(super) fn prepare(frame: &Frame) -> Result<Value> {
                 }};
             }
             if name == "players" {
-                restore!(&frame.players[i]);
+                let p = &frame.players[i];
+                restore!(p);
+                if let Some(q) = p.mid.as_ref().and_then(|m| mid_steps(p, m)) {
+                    obj.remove("mid");
+                    obj.insert("$m".into(), json!(q));
+                }
             }
             if name == "actors" {
                 restore!(&frame.actors[i]);
@@ -96,7 +155,7 @@ pub(super) fn prepare(frame: &Frame) -> Result<Value> {
             }
             let heading = obj.get("yaw").and_then(Value::as_f64);
             if let Some(h) = heading {
-                let q = ((h / std::f64::consts::TAU * 16384.0).round() as i64).rem_euclid(16384);
+                let q = yaw_step(h);
                 if yaw(q).to_bits() == h.to_bits() {
                     obj.remove("yaw");
                     obj.insert("$y".into(), json!(q));
@@ -179,6 +238,16 @@ pub(super) fn restore(mut row: Value) -> Result<Frame> {
                     reference = heading.map(|h| (v, h));
                 }
                 obj.insert(k.into(), json!(v));
+            }
+            if let Some(q) = obj.remove("$m") {
+                let q = serde_json::from_value::<Vec<i64>>(q)?;
+                let pos = obj.get("pos").and_then(vec3);
+                let heading = obj.get("yaw").and_then(Value::as_f64);
+                let m = pos
+                    .zip(heading)
+                    .and_then(|(pos, h)| mid(pos, h, obj.get("aim").and_then(vec3), &q))
+                    .ok_or(Error::Invalid)?;
+                obj.insert("mid".into(), serde_json::to_value(m)?);
             }
         }
     }

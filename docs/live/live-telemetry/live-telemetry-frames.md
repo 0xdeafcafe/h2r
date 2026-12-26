@@ -279,34 +279,30 @@ of the retail XBE.
 
 `actions_ago` and hits' `ago` are not filled yet.
 
-### Rate: 15 Hz, players included
+### Rate: frames at 15 Hz, players at 30 Hz
 
-Frames stay on even ticks (15 Hz) for everything, players included. A
-players-only frame on odd ticks does not fit the current protocol: a
-frame's lists are complete, so an odd frame without actors, vehicles and
-machines says they are gone. The viewer would drop them for a tick, and the
-packed delta of the next even frame would carry every actor again whole
-(no previous entity to match), a keyframe's worth of bytes 15 times a
-second.
+Frames go out on even ticks (15 Hz). Players move at 30 Hz inside them:
+each player on foot carries `mid`, where it was on the odd tick before the
+frame (`FrameMid`: place, yaw and aim).
 
-Sending everything every tick doubles the world scan's game-thread
-cost (it runs on frame ticks only, `pipeline.rs`) and the bytes, while the
-server forwards at most 15 frames a second (`FRAME_INTERVAL`, 66 ms,
-`crates/live/live-server/src/games.rs`) and records the first frame of each
-wall-clock second, so the extra frames would be dropped or folded before
-anyone saw them. With `vel` and `fire` filled, the viewer can place each
-shot on its tick and interpolate between 15 Hz samples with the velocity
-(Hermite) at no extra rate.
+- The game thread reads every player's object each tick already, so this
+  adds no read. The worker keeps the odd tick's places
+  (`crates/live/live-telemetry/src/mids.rs`) and puts them on the next
+  frame.
+- A rider has none: it goes where its vehicle does. Neither has a body, or a
+  new life's first frame.
+- A cut or a cutscene drops the kept tick. When the worker falls behind and
+  folds an odd tick into the next one, that frame has no samples and plays
+  at 15 Hz.
+- Everything else stays at 15 Hz. A frame of players alone on odd ticks
+  would say that the lists it lacks are empty, and doubling the world scan
+  doubles its game-thread cost.
 
-What 30 Hz players would need: a frame flag (packed version 5, JSON
-`partial: true`) meaning "these lists are unchanged since the last full
-frame", so an odd frame carries players only and the delta encoder matches
-against the last full frame's other lists; the session building one each
-odd tick (the snapshot already reads players every tick); the server's
-throttle letting players-only frames through (or the chunk recorder of
-step 5 taking every frame); and the 15-delta keyframe interval and `seq`
-counting the odd frames too. `tick_offset` staying even keeps full frames
-on even ticks either way.
+The server forwards at most 15 frames a second (`FRAME_INTERVAL`,
+`crates/live/live-server/src/games.rs`), and `mid` goes through it with its
+frame. The viewer puts each sample on its own tick between the frames
+(`web/src/state/mid.ts`), then interpolates between neighbours with the
+velocity (Hermite) and places each shot by `fire`.
 
 ### Bandwidth (estimates, until the bench runs)
 

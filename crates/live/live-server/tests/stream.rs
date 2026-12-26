@@ -927,7 +927,7 @@ async fn packed_frames_ingest_stream_and_record() {
     .await;
     let mut causal_reader = connect(
         addr,
-        &format!("?games={game_id}&exclude=GameFrame&frames=packed&frame_version=8"),
+        &format!("?games={game_id}&exclude=GameFrame&frames=packed&frame_version=9"),
     ).await;
     for r in [&mut json_reader, &mut packed_reader, &mut causal_reader] {
         assert!(matches!(next(r).await, StreamMessage::CaughtUp { .. }));
@@ -952,7 +952,7 @@ async fn packed_frames_ingest_stream_and_record() {
     .await
     .unwrap();
     // The game's stream: a keyframe, then deltas, two frames a message.
-    let mut encoder = pack::Encoder::with_version(0, 150, 8).unwrap();
+    let mut encoder = pack::Encoder::with_version(0, 150, pack::LIVE_VERSION).unwrap();
     let mut causal_decoder = pack::Decoder::new();
     let mut causal_seen = Vec::new();
     let mut d = pack::Decoder::new();
@@ -971,7 +971,7 @@ async fn packed_frames_ingest_stream_and_record() {
         assert_eq!(frame.tick, pair[0].tick);
         sent.push(*frame);
         seen.extend(next_packed(&mut packed_reader, &mut d, 7).await);
-        causal_seen.extend(next_packed(&mut causal_reader, &mut causal_decoder, 8).await);
+        causal_seen.extend(next_packed(&mut causal_reader, &mut causal_decoder, 9).await);
         tokio::time::sleep(Duration::from_millis(80)).await;
     }
     // What JSON readers get (throttled frames' shots and hits carried
@@ -987,7 +987,7 @@ async fn packed_frames_ingest_stream_and_record() {
     // A reader that joins now starts from the game's last keyframe.
     let mut late = connect(
         addr,
-        &format!("?games={game_id}&exclude=GameFrame&frames=packed&frame_version=8"),
+        &format!("?games={game_id}&exclude=GameFrame&frames=packed&frame_version=9"),
     )
     .await;
     assert!(matches!(
@@ -995,8 +995,8 @@ async fn packed_frames_ingest_stream_and_record() {
         StreamMessage::CaughtUp { .. }
     ));
     let mut late_d = pack::Decoder::new();
-    let caught = next_packed(&mut late, &mut late_d, 8).await;
-    assert_eq!(caught, expect, "late v8 join gets the trained stream from its key");
+    let caught = next_packed(&mut late, &mut late_d, 9).await;
+    assert_eq!(caught, expect, "late live-version join gets the trained stream from its key");
 
     // The game goes on: the reader that joined mid-game and the one there
     // from the start each get every new frame once, in order (a repeated
@@ -1013,8 +1013,8 @@ async fn packed_frames_ingest_stream_and_record() {
         };
         sent.push(pack::quantize(&frame).unwrap());
         seen.extend(next_packed(&mut packed_reader, &mut d, 7).await);
-        causal_seen.extend(next_packed(&mut causal_reader, &mut causal_decoder, 8).await);
-        late_seen.extend(next_packed(&mut late, &mut late_d, 8).await);
+        causal_seen.extend(next_packed(&mut causal_reader, &mut causal_decoder, 9).await);
+        late_seen.extend(next_packed(&mut late, &mut late_d, 9).await);
         tokio::time::sleep(Duration::from_millis(80)).await;
     }
     assert_eq!(seen, sent);
@@ -1022,7 +1022,7 @@ async fn packed_frames_ingest_stream_and_record() {
     assert_eq!(causal_seen, sent);
 
     // A delta without its base is refused; the socket stays open.
-    let mut skip = pack::Encoder::with_version(0, 150, 8).unwrap();
+    let mut skip = pack::Encoder::with_version(0, 150, pack::LIVE_VERSION).unwrap();
     skip.encode(&frames[0]).unwrap();
     let mut message = Vec::new();
     pack::push_record(&mut message, &skip.encode(&frames[1]).unwrap().0);
@@ -1135,6 +1135,6 @@ async fn packed_frames_ingest_stream_and_record() {
     assert!(
         index[0]
             .versions
-            .contains(&(live_proto::pack::VERSION as u8))
+            .contains(&live_proto::pack::LIVE_VERSION)
     );
 }

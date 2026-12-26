@@ -163,6 +163,19 @@ animation they play:
 `name` is the animation's name in the unit's graph, `[a-z0-9_:-]{1,64}`;
 `frame` the frame in it, 0 to 32767, kept to a sixteenth.
 
+From senders on packed format version 9, a player may carry `mid`, its
+sample from the tick before the frame's, so players move at 30 Hz while
+frames come at 15:
+
+```json
+"mid": { "pos": [12.4, -3.25, 4.0], "yaw": 1.55, "aim": [0.7, 0.7, 0.1] }
+```
+
+`mid` has the player's `pos` and `yaw`, and its `aim` when known, under the
+same rules. It is left out for a dead player, for one not on foot, and when
+the tick was not sampled. A subscriber of an earlier packed version does not
+get it.
+
 A frame may also carry `hits`, `bsp`, `machines` and `machine_positions`:
 
 ```json
@@ -199,7 +212,7 @@ end). Entries are sorted by index, at most 255, one per index. A
 machine-aware packed keyframe is a complete baseline, including at a
 chunk start.
 
-V8 keys carry that baseline in their embedded v7 key.
+V8 and v9 keys carry that baseline in their embedded v7 key.
 An omitted index on a keyframe has unknown travel. An omitted index on a
 delta holds the last value.
 

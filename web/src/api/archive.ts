@@ -1,7 +1,7 @@
 // H2AR v1, the post-HTTP-decompression bytes of a finished replay segment.
 // The Rust writer and its exact integer predictors live in live-proto/archive.
-import { rotatedOct, sin } from "./pack-math";
-import { PackError, unoct } from "./pack";
+import { oct, rotatedOct, sin } from "./pack-math";
+import { PackError, dyaw, unoct } from "./pack";
 import type { Frame } from "./types";
 
 type Int = number | bigint;
@@ -177,6 +177,27 @@ function row(v: Value | undefined): Row {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? v : bad();
 }
 
+/** A player's in-between sample from its steps off the frame's own values
+ *  (motion.rs `mid`). */
+function middle(e: Row, steps: Value): Row {
+  const p = e.pos;
+  if (!Array.isArray(steps) || (steps.length !== 4 && steps.length !== 6) || !Array.isArray(p) || p.length !== 3 ||
+      typeof e.yaw !== "number" || ![...steps, ...p].every(v => typeof v === "number")) bad();
+  const q = steps as number[];
+  const out: Row = {
+    pos: (p as number[]).map((v, k) => (v * 1024 + q[k]!) / 1024),
+    yaw: dyaw((((Math.round(e.yaw / TAU * 16384) + q[3]!) % 16384) + 16384) % 16384),
+  };
+  if (q.length === 6) {
+    if (!Array.isArray(e.aim)) bad();
+    const [x, y, z] = e.aim as number[], base = oct(x!, y!, z!);
+    const ax = base[0] + q[4]!, ay = base[1] + q[5]!;
+    if (!Number.isInteger(ax) || !Number.isInteger(ay) || ax < 0 || ax > DIR_MAX || ay < 0 || ay > DIR_MAX) bad();
+    out.aim = unoct(ax, ay, DIR_MAX);
+  }
+  return out;
+}
+
 function restore(f: Row): ExactArchiveFrame {
   if (typeof f.game_id !== "string" || !Array.isArray(f.players) ||
       !(typeof f.tick === "bigint" || typeof f.tick === "number")) bad();
@@ -209,6 +230,10 @@ function restore(f: Row): ExactArchiveFrame {
         if (!i && (name === "players" || name === "actors") && k === "aim" && typeof e.yaw === "number") {
           ref = v; heading = e.yaw;
         }
+      }
+      if (e.$m !== undefined) {
+        e.mid = middle(e, e.$m);
+        delete e.$m;
       }
     }
   }

@@ -4,8 +4,8 @@
 //! game would send them at 15 Hz (every second tick). Deterministic.
 
 use crate::game::{
-    Frame, FrameActor, FrameAnim, FrameHit, FrameItem, FrameMachine, FrameObject, FramePlayer,
-    FrameProjectile, FrameVehicle, ObjectKind,
+    Frame, FrameActor, FrameAnim, FrameHit, FrameItem, FrameMachine, FrameMid, FrameObject,
+    FramePlayer, FrameProjectile, FrameVehicle, ObjectKind,
 };
 
 /// A small deterministic generator (xorshift).
@@ -156,6 +156,7 @@ fn player(index: u32, m: &Mover, t: f64, tick: u64, rng: &mut Rng) -> FramePlaye
             ),
             frame: (tick % 30) as f64,
         }),
+        mid: None,
     }
 }
 
@@ -332,6 +333,31 @@ pub fn multiplayer(frames: usize) -> Vec<Frame> {
             }
         })
         .collect()
+}
+
+/// [`multiplayer`] as a version 9 sender records it: each player's sample
+/// from the tick before each frame, off the same paths. A path this smooth
+/// says nothing a frame's ends do not, so `jitter` adds what a real player
+/// would: a uniform error of up to that many world units on each axis, and
+/// of as many radians on the aim.
+pub fn multiplayer_30hz(frames: usize, jitter: f64) -> Vec<Frame> {
+    let mut rng = Rng(0x5eed_0016);
+    let movers: Vec<Mover> = (0..16).map(|_| Mover::new(&mut rng, 40.0)).collect();
+    let mut noise = Rng(0x5eed_0030);
+    let mut out = multiplayer(frames);
+    for (n, f) in out.iter_mut().enumerate().skip(1) {
+        let t = (2 * n - 1) as f64 / 30.0;
+        for (p, m) in f.players.iter_mut().zip(&movers) {
+            let p0 = player(p.index, m, t, f.tick - 1, &mut Rng(1));
+            let mut off = |v: f64| round(v + noise.range(-jitter, jitter));
+            p.mid = Some(FrameMid {
+                pos: p0.pos.map(&mut off),
+                yaw: off(p0.yaw),
+                aim: p0.aim.map(|a| a.map(&mut off)),
+            });
+        }
+    }
+    out
 }
 
 const SPECIES: [&str; 6] = ["grunt", "jackal", "elite", "marine", "hunter", "brute"];

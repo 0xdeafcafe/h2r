@@ -1,6 +1,6 @@
 # Replay fidelity: the spectator track
 
-Status: Partly built. The chunk container, recording, the index and the reads are built (codec 1); so are the denser fields; players at 30 Hz, powerups and codec 2 are design.
+Status: Partly built. The chunk container, recording, the index and the reads are built (codec 1); so are the denser fields and players at 30 Hz; powerups and codec 2 are design.
 
 The spectator track is the Viewer's record of a game: sampled state by game tick, in keyframe-and-delta chunks, small enough for a browser. It is the low-fidelity form of the film's state track that Theater plays ([theater-design.md](../theater-state/theater-design.md#the-state-track)); both use the game clock and seek by keyframe, then forward ([replay-fidelity.md](replay-fidelity.md#viewer-and-theater)).
 
@@ -49,16 +49,17 @@ and a velocity, sent like vehicles. Fast bullets stay synthesized from
 
 | entity | rate | notes |
 |---|---|---|
-| players | 30 Hz (every tick) | today 15 Hz live, 1 Hz recorded |
+| players | 30 Hz (every tick) | built, on foot: each 15 Hz frame carries the tick before it (`mid`) |
 | vehicles | 15 Hz, 30 Hz when a player is in one | |
 | actors within 30 units of a player | 15 Hz | |
 | actors further away | 5 Hz | the existing nearest-first order picks who's near |
 | projectiles | 30 Hz while they exist | a few at once |
 | machines, scenery | when they change | the original recorder repeated them every recorded second |
 
-The game reads every tick already. Sending players every tick means
-building a frame every tick (about 15–60 µs on the worker today, under
-0.2% of a core at 30 Hz) rather than every second tick.
+The game reads every tick already, so players at 30 Hz cost the game thread
+nothing: the frame carries the odd tick's places with it, and no second
+frame is built, sent or throttled
+([Rate](../live-telemetry/live-telemetry-frames.md#rate-frames-at-15-hz-players-at-30-hz)).
 
 ### Recording: chunks in the blob store
 

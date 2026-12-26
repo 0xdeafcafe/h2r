@@ -78,6 +78,15 @@ export interface FramePlayer {
   actions_ago?: number[] | null;
   /** The animation it plays (version 4). */
   anim?: FrameAnim | null;
+  /** Where they were a tick before the frame's (packed version 9). */
+  mid?: FrameMid | null;
+}
+
+/** A player's sample from the tick before a frame's, between it and the frame before. */
+export interface FrameMid {
+  pos: [number, number, number];
+  yaw: number;
+  aim?: [number, number, number] | null;
 }
 
 /** A vehicle anywhere in the world. A player's or actor's `vehicle` is its `id`. */
