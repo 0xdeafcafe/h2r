@@ -43,6 +43,10 @@ pub mod report;
 #[cfg(feature = "scenario")]
 pub mod scenario;
 
+// The page calls the module's own installer; a test binary needs one too.
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 use serde::Serialize;
 use std::io::{self, Read, Seek, SeekFrom};
 
