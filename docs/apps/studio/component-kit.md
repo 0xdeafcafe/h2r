@@ -240,7 +240,7 @@ changes nothing.
 |---|---|
 | Answer | One for the whole box: the page stores it on every cell of `Cells::picked` in one undo step |
 | Cell | Words, a dim note at its right, a mark at its edge. It takes words, one of a list, or nothing |
-| List | Opens under the cell with a search; Return picks the first that fits. In a cell with a number, a number typed there is stored |
+| List | Opens under the cell with a search; Return picks the first that fits. In a cell with a number, or that takes one, a number typed there is stored |
 | Number | Dragged, from end to end in 200 points, Shift ten times finer; answered once, when let go |
 | `ON_NOW` | The fill of a cell that says what the picture shows |
 | Gold edge | Something is wrong with the cell; its tooltip says what |

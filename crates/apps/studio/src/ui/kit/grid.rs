@@ -87,8 +87,17 @@ pub(crate) struct Cell {
     pub takes: Takes,
     /// Its number, which is its note, or its words when it has no note.
     pub slides: Option<Slide>,
+    /// It has no number yet and takes one: typing it is answered as in a
+    /// cell with one.
+    pub numbers: bool,
     /// Why it can't be changed.
     pub off: Option<String>,
+}
+
+impl Cell {
+    fn counts(&self) -> bool {
+        self.slides.is_some() || self.numbers
+    }
 }
 
 /// A column's heading.
@@ -1117,9 +1126,10 @@ impl Grid<'_> {
         let number = typed
             .as_ref()
             .is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == '-'));
+        let number = number && cell.counts();
         match cell.takes {
-            Takes::Nothing => {}
-            Takes::Choice if !(number && cell.slides.is_some()) => {
+            Takes::Nothing if !number => {}
+            Takes::Choice if !number => {
                 state.list = Some(Typing::new("", typed))
             }
             _ => state.typing = Some(Typing::new(&cell.words, typed)),
@@ -1290,7 +1300,8 @@ impl Grid<'_> {
     ) -> Option<Option<GridHit>> {
         let opening = !find.drawn;
         let cell = (self.cell)(state.at);
-        let (on, numbers) = (cell.words, cell.slides.is_some());
+        let numbers = cell.counts();
+        let on = cell.words;
         let tip = Tip::new("Find a choice", "Shows only the choices with these words");
         let enter =
             !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
