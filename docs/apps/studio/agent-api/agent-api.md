@@ -306,7 +306,7 @@ Each tab has its own undo stack:
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor. `tab` names the same as `doc`, as in `shell.front` and `shell.close` |
 | `shell.close {doc?, tab?, page?, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits. Closing the front tab brings forward the most recently used tab left open, then World, then Home; a tab behind the front, or any tab while Home is in front, closes without moving the front. `home` and `world` return `REFUSED` because both are pinned. The scenario closes as `map`. `tab` names the same as `doc`. An unpinned link page's key (`session`, `devices`, `films`, ...) as `doc`, `tab` or `page` takes the page out of the strip, as its **Close page** does, and the page under it shows again; the answer is `closed`, `page` (the key in front) and `frame` |
 
-A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-content`), `voice:<id>`, `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game content`).
+A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-content`), `voice:<id>`, `material:<number>` (`shader.graph.list`), `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game content`).
 
 On a private serve session, `shell.capture {"components":"compact","size":[900,640]}`
 draws a sample of the native controls without opening a document. Use

@@ -22,6 +22,7 @@ pub(crate) mod pane;
 #[cfg(test)]
 mod raw;
 pub(crate) mod row;
+pub(crate) mod stage;
 pub(crate) mod tabs;
 pub(crate) mod tile;
 pub(crate) mod tips;

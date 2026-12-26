@@ -302,7 +302,7 @@ impl Doc {
             Doc::Hud => ToolKind::Hud,
             // The script editor draws over the Engine scope's surface.
             Doc::Rules => ToolKind::Playlists,
-            Doc::SourceAsset(_) => ToolKind::Tags,
+            Doc::SourceAsset(_) | Doc::Material(_) => ToolKind::Tags,
             // The voice document draws over the field panel's surface,
             // as the sound editor does (`ui::voices::window`).
             Doc::Voice => ToolKind::Tags,
@@ -329,6 +329,7 @@ impl Doc {
             Doc::GameContent => super::game_setup::game_content::KIND,
             Doc::Forge => "forge",
             Doc::SourceAsset(_) => "item",
+            Doc::Material(_) => "material",
             Doc::Package => "package",
             Doc::Tag(_) => return None,
         })
@@ -631,6 +632,7 @@ impl App {
                 None => format!("{:#010x}", id.0),
             },
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
+            Doc::Material(id) => format!("material:{id}"),
             Doc::Voice => format!("voice:{}", self.voices.doc.as_deref().unwrap_or_default()),
             Doc::Forge => self
                 .forge_variants
@@ -658,6 +660,7 @@ impl App {
     pub fn doc_title(&self, doc: Doc) -> String {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
+            Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
             // The page's name until a file is open: no document yet.
             Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
@@ -726,6 +729,7 @@ impl App {
             // The game type page: its script, its variant and its map setup.
             Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
             Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
+            Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
@@ -751,7 +755,7 @@ impl App {
     pub fn doc_edits(&self, doc: Doc) -> Vec<super::game_setup::game_type::Lens> {
         use super::game_setup::game_type::Lens;
         let own = match doc {
-            Doc::Skulls | Doc::Campaigns => self.doc_dirty(doc),
+            Doc::Skulls | Doc::Campaigns | Doc::Material(_) => self.doc_dirty(doc),
             Doc::Rules => self.game_type_dirty(Lens::Presets),
             _ => return Vec::new(),
         };
@@ -800,6 +804,9 @@ impl App {
                 }
                 self.presets_discard();
             }
+            Doc::Material(id) => {
+                let _ = self.shader_graphs.discard(id);
+            }
             _ => {}
         }
     }
@@ -840,6 +847,10 @@ impl App {
                 Some(asset) => self.camera_track_can(&asset),
                 None => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
             },
+            Doc::Material(id) => self
+                .shader_graphs
+                .get(id)
+                .map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo())),
             // The skull set's and the campaign's own histories.
             Doc::Skulls => {
                 let s = &self.game_setup.skulls.steps;
@@ -883,7 +894,7 @@ impl App {
             Doc::Forge => self.forge_variants.open.is_some(),
             Doc::Package => self.package_document.id().is_some(),
             Doc::Tag(_) => false,
-            Doc::SourceAsset(_) => false,
+            Doc::SourceAsset(_) | Doc::Material(_) => false,
         }
     }
 
@@ -926,6 +937,11 @@ impl App {
                 self.tabs.remove(doc);
             }
         }
+        // Each open material has its tab, wherever it was opened from.
+        let materials: Vec<Doc> = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id)).collect();
+        for &doc in &materials {
+            self.tabs.add(Tab { doc, map: None, item: None, item_path: None, bench: None, preview: false });
+        }
         // A script tab's item id answers only its own file.
         if self.tabs.item(Doc::Rules).is_some() {
             let path = self
@@ -951,7 +967,11 @@ impl App {
             .tabs
             .list()
             .iter()
-            .filter(|t| matches!(t.doc, Doc::Tag(_)) && t.map != loaded)
+            .filter(|t| match t.doc {
+                Doc::Tag(_) => t.map != loaded,
+                Doc::Material(_) => !materials.contains(&t.doc),
+                _ => false,
+            })
             .map(|t| t.doc)
             .collect();
         for doc in stale {
@@ -1444,6 +1464,10 @@ impl App {
                 self.tabs.closed.push(id);
             }
             Doc::SourceAsset(index) => self.source_assets[index] = None,
+            // The guard has asked about its changes.
+            Doc::Material(id) => {
+                let _ = self.shader_graphs.close(id, true);
+            }
             Doc::Map => {
                 self.close_tool(ToolKind::Scenario);
                 self.close_tool(ToolKind::Textures);
@@ -1621,6 +1645,14 @@ impl App {
         if matches!(doc, Doc::SourceAsset(_)) {
             if let Some(grip) = self.vr_grip_mut(doc) {
                 grip.undo_redo(undo);
+            }
+            return;
+        }
+        if let Doc::Material(id) = doc {
+            match self.shader_graphs.step(id, !undo) {
+                Ok(true) => {}
+                Ok(false) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
             }
             return;
         }

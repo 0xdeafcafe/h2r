@@ -1298,7 +1298,7 @@ impl Shape {
 
     /// The camera's turn and tilt (radians): the square is seen from
     /// above, the others from a little above.
-    fn view(self) -> (f32, f32) {
+    pub fn view(self) -> (f32, f32) {
         match self {
             Self::Quad => (0.6, 1.0),
             _ => (0.8, 0.35),

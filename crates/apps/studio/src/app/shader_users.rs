@@ -1,5 +1,5 @@
-//! The Shader tab's **In use** (docs/apps/studio/rich-editors.md,
-//! "Shaders"): the objects of the shown map whose model draws the shader,
+//! What a material of the disc is on (docs/apps/studio/design/material.md,
+//! "Used by"): the objects of the shown map whose model draws the shader,
 //! read through the same reference chain as the Pixels bench's users
 //! (`app::bitmap_preview`): the render models (`mode`) with a material of
 //! the shader (`tags::model::material_shaders`), then the objects whose
@@ -12,7 +12,9 @@ use std::collections::{HashMap, HashSet};
 use map::{FourCC, TagId};
 use tags::object::Context;
 
-use crate::App;
+use super::App;
+use super::art_reads::ArtReads;
+use super::tag_browse::AnyMap;
 
 /// The most users listed.
 pub const MAX_USERS: usize = 64;
@@ -69,37 +71,74 @@ pub fn users_of(shader: TagId, graph: &Graph) -> Vec<User> {
         .filter_map(|(object, mode)| {
             Some(User {
                 object: *object,
-                name: graph.names.get(object).cloned().unwrap_or_else(|| format!("{:#010x}", object.0)),
+                name: graph
+                    .names
+                    .get(object)
+                    .cloned()
+                    .unwrap_or_else(|| format!("{:#010x}", object.0)),
                 materials: materials.get(mode)?.clone(),
                 in_scenario: graph.in_scenario.contains(object),
             })
         })
         .collect();
-    out.sort_by(|a, b| b.in_scenario.cmp(&a.in_scenario).then_with(|| a.name.cmp(&b.name)));
+    out.sort_by(|a, b| {
+        b.in_scenario
+            .cmp(&a.in_scenario)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     out.dedup_by(|a, b| a.object == b.object);
     out.truncate(MAX_USERS);
     out
 }
 
-/// The shown map's reference chain, read once per map: every render
-/// model's materials and every object's render model. No open map is an
-/// error.
-pub fn graph(app: &App) -> Result<Graph, String> {
-    let mut map = app.open_shown_map()?;
-    let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-    let mut graph = Graph::default();
-    // A browsed map is not the scenario's: its ids do not compare.
-    if app.browsing().is_none()
-        && let Some(s) = app.session.scenario()
-    {
-        graph.in_scenario = s.blocks.iter().flat_map(|b| b.palette.iter().map(|r| r.id)).collect();
+impl App {
+    /// The shown map's reference chain once it is read, for [`users_of`].
+    pub(crate) fn art_users(&mut self) -> Option<Result<Graph, String>> {
+        // A browsed map is not the scenario's: its ids do not compare.
+        let placed = self
+            .session
+            .scenario()
+            .filter(|_| self.browsing().is_none());
+        let placed: HashSet<TagId> = placed
+            .map(|s| {
+                s.blocks
+                    .iter()
+                    .flat_map(|b| b.palette.iter().map(|r| r.id))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.art_read(
+            &(),
+            |art: &mut ArtReads| &mut art.users,
+            |app| {
+                let map = app.shown_map()?;
+                Ok(move || graph(&mut map.open()?.0, placed))
+            },
+        )
     }
-    let all: Vec<(TagId, FourCC, Option<String>)> =
-        ctx.catalog.tags.values().map(|t| (t.id, t.group, t.name.clone())).collect();
+}
+
+/// The reference chain of `map`: every render model's materials and every
+/// object's render model.
+pub(crate) fn graph(map: &mut AnyMap, in_scenario: HashSet<TagId>) -> Result<Graph, String> {
+    let ctx = Context::read(map).map_err(|e| format!("the map's tags: {e}"))?;
+    let mut graph = Graph {
+        in_scenario,
+        ..Graph::default()
+    };
+    let all: Vec<(TagId, FourCC, Option<String>)> = ctx
+        .catalog
+        .tags
+        .values()
+        .map(|t| (t.id, t.group, t.name.clone()))
+        .collect();
     for (id, group, name) in &all {
-        graph.names.insert(*id, name.clone().unwrap_or_else(|| format!("{:#010x}", id.0)));
+        graph.names.insert(
+            *id,
+            name.clone().unwrap_or_else(|| format!("{:#010x}", id.0)),
+        );
         if group.0 == *b"mode"
-            && let Ok(shaders) = tags::model::material_shaders(&mut map, *id, Some(&ctx.meta))
+            && let Ok(shaders) = tags::model::material_shaders(map, *id, Some(&ctx.meta))
         {
             graph.modes.push((*id, shaders));
         }
@@ -131,15 +170,27 @@ mod tests {
         let (rock, tree, gun) = (TagId(0xe100_0001), TagId(0xe100_0002), TagId(0xe100_0003));
         let (rock_m, tree_m, gun_m) = (TagId(0xe200_0001), TagId(0xe200_0002), TagId(0xe200_0003));
         let mut g = Graph::default();
-        for (id, name) in [(rock, "scenery\\rocks\\rock"), (tree, "scenery\\trees\\tree"), (gun, "objects\\weapons\\gun")] {
+        for (id, name) in [
+            (rock, "scenery\\rocks\\rock"),
+            (tree, "scenery\\trees\\tree"),
+            (gun, "objects\\weapons\\gun"),
+        ] {
             g.names.insert(id, name.to_owned());
         }
-        g.modes = vec![(rock_m, vec![OTHER, SHADER, SHADER]), (tree_m, vec![SHADER]), (gun_m, vec![OTHER])];
+        g.modes = vec![
+            (rock_m, vec![OTHER, SHADER, SHADER]),
+            (tree_m, vec![SHADER]),
+            (gun_m, vec![OTHER]),
+        ];
         g.objects = vec![(rock, rock_m), (tree, tree_m), (gun, gun_m)];
         g.in_scenario.insert(tree);
         let users = users_of(SHADER, &g);
         let names: Vec<&str> = users.iter().map(User::label).collect();
-        assert_eq!(names, ["tree", "rock"], "the scenario's first, then by path; the gun draws another");
+        assert_eq!(
+            names,
+            ["tree", "rock"],
+            "the scenario's first, then by path; the gun draws another"
+        );
         assert_eq!(users[1].materials, [1, 2]);
         assert!(users[0].in_scenario);
         assert!(users_of(TagId(0xe000_0009), &g).is_empty());

@@ -691,6 +691,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SHADER_GRAPH_TIDY
         | m::SHADER_GRAPH_COPY
         | m::SHADER_GRAPH_COMPILE
+        | m::SHADER_GRAPH_RENDER
         | m::SHADER_GRAPH_SAVE
         | m::SHADER_GRAPH_CLOSE => {
             std::fs::create_dir_all(t.path("out")).unwrap();

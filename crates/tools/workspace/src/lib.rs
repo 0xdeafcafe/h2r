@@ -134,6 +134,7 @@ mod primitives;
 pub mod vr_grip;
 pub mod vr_tuning;
 pub mod sky_light;
+pub mod material;
 pub mod material_look;
 pub mod lightmap;
 pub mod water;
