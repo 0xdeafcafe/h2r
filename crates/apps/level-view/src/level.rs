@@ -49,6 +49,8 @@ struct Loaded {
     collision: Option<Arc<LevelCollision>>,
     sky: Option<Part<Sky>>,
     lit: Option<Part<Lit>>,
+    /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
+    own_sky: bool,
     /// What the read could not bring.
     gaps: Vec<String>,
     /// The images drawn into the worlds' textures, and how many took each.
@@ -96,6 +98,8 @@ impl Loaded {
             gaps.push(NO_COLLISION_GAP.to_owned());
         }
         match &self.sky {
+            // What the map wears stands in for it.
+            _ if self.own_sky => {}
             Some(sky) => gaps.extend(scene::gaps(sky, "sky model", Sky::gaps)),
             None => gaps.push(NO_SKY_GAP.to_owned()),
         }
@@ -114,10 +118,12 @@ impl Loaded {
         (look.objects && look.view == Lighting::Game).then_some(lit)
     }
 
-    /// The sky model, when `look` draws it.
+    /// The sky model, when `look` draws it. A sky the map wears stands in for
+    /// it in the game's light.
     fn sky_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Sky>>> {
         let sky = self.sky.as_ref()?.as_ref().ok()?;
-        look.sky.then_some(sky)
+        let worn = self.own_sky && look.view == Lighting::Game;
+        (look.sky && !worn).then_some(sky)
     }
 
     /// The layers of the frame's scene in `look`, and whether the lit
@@ -238,6 +244,7 @@ impl Loaded {
         let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
         let camera = self.camera(wanted, size)?;
         self.place(wanted.placements.as_ref());
+        self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
         let facts = self.facts.as_deref();
         let look = LevelLook {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
@@ -256,6 +263,7 @@ impl Loaded {
             collision: self.collision.as_deref(),
             fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
             camera,
+            dressing: wanted.dressing.clone(),
             scene,
         };
         Some((picture.draw(ctx, level, &look, size).frame, camera))

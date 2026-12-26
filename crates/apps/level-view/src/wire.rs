@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 pub use level_picture::LevelLook;
+pub use level_picture::dress::{Haze, Pool};
 use serde::{Deserialize, Serialize};
 
 pub mod method {
@@ -18,6 +19,9 @@ pub mod method {
     pub const PLACE: &str = "level.place";
     /// A bitmap's pixels as they are being painted, or none any more.
     pub const IMAGE: &str = "level.image";
+    /// What the map wears over its own picture: a sky, a fog and water, all
+    /// of it each call ([`level_picture::dress`]).
+    pub const DRESS: &str = "level.dress";
 
     /// Every method the process answers.
     pub const ALL: &[&str] = &[
@@ -26,6 +30,7 @@ pub mod method {
         LOOK,
         PLACE,
         IMAGE,
+        DRESS,
         agent_proto::method::STATUS,
         agent_proto::method::METHODS,
         agent_proto::picture::OPEN,
@@ -194,6 +199,24 @@ pub struct Pixels {
     pub height: u32,
     /// `width * height` pixels, four bytes each: red, green, blue, alpha.
     pub file: PathBuf,
+}
+
+/// `level.dress`' params. With nothing in them the level is drawn as the map
+/// has it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DressParams {
+    /// The open they are of; refused for another.
+    pub serial: u64,
+    /// The sky as one picture, twice as wide as high ([`level_picture::dress::Dome`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<Pixels>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fog: Option<Haze>,
+    /// A file with a JSON list of [`Pool`]s, read before the call is
+    /// answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water: Option<PathBuf>,
 }
 
 impl Placement {

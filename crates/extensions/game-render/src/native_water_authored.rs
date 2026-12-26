@@ -9,6 +9,10 @@
 //! level's own water does, under its looks, and a load with no `water`
 //! item is the level as it was.
 //!
+//! Water with a mesh of its own (`level_packs::water_sheets`) is laid after
+//! the rectangles ([`sheets`]), each body under a look made from its
+//! document's numbers.
+//!
 //! `water.reload` rereads nothing itself: the load does, so asking for one
 //! is a reload of the active BSP's world that keeps the old world drawing
 //! until the new one is ready (`native_map_work::reload_bsp_swap`). It
@@ -17,6 +21,7 @@
 //! and what it left out.
 #[cfg(test)]
 mod reflection_tests;
+mod sheets;
 mod styles;
 mod surfaces;
 pub(crate) mod inlets;
@@ -97,7 +102,7 @@ fn lay_with_mesh(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> (Appen
         map: level_packs::lightmap_recipe::bare_map(map),
         looks,
         built_in: Arc::clone(&built_in),
-        placed: found.doc.surfaces.len(),
+        placed: found.doc.surfaces.len() + found.doc.sheets.len(),
         added: done.added,
         skipped: done.skipped.clone(),
         from: found.from,
@@ -114,7 +119,7 @@ pub fn none(map: &str) {
         map: level_packs::lightmap_recipe::bare_map(map),
         looks: Vec::new(),
         built_in: Arc::default(),
-        placed: found.doc.surfaces.len(),
+        placed: found.doc.surfaces.len() + found.doc.sheets.len(),
         added: 0,
         skipped: Vec::new(),
         from: found.from,

@@ -1,4 +1,4 @@
-//! How a level looks: the eleven values a client gives and a frame is drawn
+//! How a level looks: the values a client gives and a frame is drawn
 //! by. Its JSON is `level.look`'s params (docs/apps/studio/level-view.md).
 
 use level_frame::Sun;
@@ -29,7 +29,8 @@ pub struct LevelLook {
     pub transparent: bool,
     pub objects: bool,
     pub fog: bool,
-    /// The sky model, for a caller that has it among its layers.
+    /// The sky model, for a caller that has it among its layers, and the sky
+    /// a dressing has ([`crate::dress`]).
     #[serde(skip_serializing_if = "Clone::clone")]
     pub sky: bool,
 }

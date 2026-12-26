@@ -1,7 +1,11 @@
 //! Panoramas.
 
+use std::collections::BTreeMap;
+
 use super::{bright, near, plain, same_way};
-use crate::{Backdrop, Panorama, Picture, Stroke, angles, apart, smooth, way};
+use crate::{
+    Art, Backdrop, Kind, Layer, Orb, Panorama, Picture, Pictures, Place, Ring, Stroke, angles, apart, smooth, way,
+};
 
 fn of(height: usize, colour: impl Fn(usize, usize) -> [f32; 3]) -> Panorama {
     let pixels = (0..height * height * 2).map(|i| colour(i % (height * 2), i / (height * 2))).collect();
@@ -108,6 +112,53 @@ fn a_picture_is_the_sky_turned_and_lit() {
     let p = of(90, |c, r| [0.1 + 0.3 * smooth(1.0 - (c as f32 - 89.5).hypot(r as f32 - 44.5) / 12.0), 0.1, 0.1]);
     let now = sky.at(12.0, 0.0, Some(&p)).expect("a sky");
     assert!(now.colour(way(90.0, 2.0))[0] > 0.6 && now.colour(way(0.0, 2.0))[0] < 0.25);
+}
+
+/// Four plain corners: red, green, blue and a hole, from the top left.
+fn corners() -> Art {
+    let quarter = |x: usize, y: usize| match (x < 16, y < 16) {
+        (true, true) => [255, 0, 0, 255],
+        (false, true) => [0, 255, 0, 255],
+        (true, false) => [0, 0, 255, 255],
+        (false, false) => [255, 255, 255, 0],
+    };
+    let bytes: Vec<u8> = (0..32 * 32).flat_map(|i| quarter(i % 32, i / 32)).collect();
+    Art::from_rgba8(32, 32, &bytes).expect("a picture")
+}
+
+#[test]
+fn a_body_and_a_ring_wear_their_pictures() {
+    let mut sky = plain([0.0; 3]);
+    sky.sun.size = 0.0.into();
+    let face = Orb {
+        place: Place::At { azimuth: 0.0.into(), up: 40.0.into() },
+        size: 20.0.into(),
+        roll: 0.0.into(),
+        lit: false,
+        art: Some("face".into()),
+    };
+    let band = Ring { azimuth: 90.0, tilt: 0.0, width: 10.0, art: Some("band".into()) };
+    sky.layers = vec![Layer::new("moon", Kind::Planet(face)), Layer::new("ring", Kind::Ring(band))];
+    let wants = sky.wants();
+    assert!(wants.backdrop.is_none() && wants.art == ["face", "band"]);
+    let art = BTreeMap::from([("face".to_owned(), corners()), ("band".to_owned(), corners())]);
+    let now = sky.drawn(12.0, 0.0, Pictures { backdrop: None, art: Some(&art) }).expect("a sky");
+    // Facing north, west is left.
+    let up_left = now.colour(way(4.0, 44.0));
+    assert!(near(up_left, [1.0, 0.0, 0.0], 0.02), "{up_left:?}");
+    let up_right = now.colour(way(-4.0, 44.0));
+    assert!(near(up_right, [0.0, 1.0, 0.0], 0.02), "{up_right:?}");
+    assert!(bright(now.colour(way(-4.0, 36.0))) < 0.02, "a hole shows the sky");
+    // The ring's near end, left of its middle as one faces it, is the
+    // picture's lower left; past overhead is its top.
+    let near_left = now.colour(way(92.0, 30.0));
+    assert!(near_left[2] > 0.02 && near_left[0] < near_left[2] / 4.0, "{near_left:?}");
+    let far_left = now.colour(way(-92.0, 60.0));
+    assert!(far_left[0] > 0.02 && far_left[2] < far_left[0] / 4.0, "{far_left:?}");
+    // Without their pictures both are plain.
+    let plain = sky.at(12.0, 0.0, None).expect("a sky");
+    assert!(near(plain.colour(way(4.0, 44.0)), [1.0; 3], 0.02));
+    assert!(Art::from_rgba8(4, 4, &[0; 60]).is_err() && Art::from_rgba8(0, 4, &[]).is_err());
 }
 
 #[test]

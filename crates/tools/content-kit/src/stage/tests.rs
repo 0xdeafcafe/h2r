@@ -994,6 +994,33 @@ fn the_sky_picture_marks_up_north_and_the_sun() {
 }
 
 #[test]
+fn a_map_s_own_sky_is_on_the_dome_and_in_the_tag() {
+    use crate::stage::layout::{Dome, DomeFog};
+    use crate::stage::sky;
+    let mut l = layout();
+    let plain = sky::tag(&l, map::TagId(0xe174_0001)).expect("a sky");
+    let mut own = crate::stage::texture::Image::new(16, 8, [10, 20, 30, 0xff]);
+    own.set(3, 2, [200, 100, 50, 0xff]);
+    let fog = DomeFog { colour: [0.5, 0.25, 0.125], thickest: 0.75, starts: 12.0, full: 480.0 };
+    l.dome = Some(Dome { picture: std::sync::Arc::new(own.clone()), haze: [0.375, 0.5, 0.625], fog: Some(fog) });
+    assert_eq!(sky::picture(&l), own, "no compass and no disc of the stage's are drawn over it");
+    let tag = sky::tag(&l, map::TagId(0xe174_0001)).expect("a sky");
+    // A fog block more than the stage's sky has, with its four numbers.
+    let blocks = |r: &::map::build::Block| {
+        r.fixups.iter().filter(|f| matches!(f.kind, ::map::build::FixupKind::Block { .. })).count()
+    };
+    assert_eq!(blocks(&tag.root), blocks(&plain.root) + 1);
+    let held = |b: &::map::build::Block, v: f32| b.bytes.windows(4).any(|w| w == v.to_le_bytes());
+    let child = tag.root.fixups.iter().find_map(|f| match &f.kind {
+        ::map::build::FixupKind::Block { child, .. } if held(child, 480.0) => Some(child),
+        _ => None,
+    });
+    let child = child.expect("the fog's block");
+    assert!([0.5, 0.25, 0.125, 0.75, 12.0].into_iter().all(|v| held(child, v)));
+    assert!(held(&tag.root, 0.625) && !held(&plain.root, 0.625), "the fallback colour is its haze");
+}
+
+#[test]
 fn the_scenario_names_the_sky() {
     use ::map::build::{Block, FixupKind};
     let mut root = Block::zeroed(0x40);

@@ -2,12 +2,13 @@
 //!
 //! It is the picture the light, the fog and a baked panorama are made from,
 //! and what a small preview shows. A view that draws the sky with its own
-//! programs takes the document's numbers instead. Named pictures on bodies
-//! and rings, and models, are for such a view: here a body is plain, and a
-//! model is not there.
+//! programs takes the document's numbers instead. A body or a ring wears its
+//! picture when it is given ([`Pictures`]) and is plain when it is not.
+//! Models are for such a view: here one is not there.
 
 use forge_shapes::noise::{fbm, hash, unit as part};
 
+use crate::art::{Art, Pictures};
 use crate::doc::{Backdrop, Clouds, Far, Gradient, Kind, Orb, Place, Ring, Sky, Stars};
 use crate::{
     Number, Panorama, Result, Vec3, angles, apart, bad, cross, day, dot, mix, mix3, plus, scaled, smooth, times, unit,
@@ -59,7 +60,7 @@ pub struct Now<'a> {
     horizon: bool,
     /// The cosine and sine of the sky's turn.
     turn: [f32; 2],
-    layers: Vec<Drawn>,
+    layers: Vec<Drawn<'a>>,
 }
 
 enum Behind<'a> {
@@ -68,16 +69,16 @@ enum Behind<'a> {
 }
 
 /// A layer with its numbers worked out.
-struct Drawn {
+struct Drawn<'a> {
     /// Its tint and strength.
     colour: Vec3,
-    what: What,
+    what: What<'a>,
 }
 
-enum What {
+enum What<'a> {
     Stars(Field),
-    Orb(Disc),
-    Ring(Band),
+    Orb(Disc, Option<&'a Art>),
+    Ring(Band, Option<&'a Art>),
     Clouds(Cover),
     Far(Hills),
 }
@@ -135,8 +136,14 @@ const EDGE: f32 = 0.3;
 
 impl Sky {
     /// The sky at an hour, `seconds` into play. `picture` is the panorama
-    /// its backdrop names; refused without it when it names one.
+    /// its backdrop names; refused without it when it names one. Bodies and
+    /// rings are plain.
     pub fn at<'a>(&'a self, hour: f32, seconds: f64, picture: Option<&'a Panorama>) -> Result<Now<'a>> {
+        self.drawn(hour, seconds, Pictures { backdrop: picture, art: None })
+    }
+
+    /// [`Sky::at`] with the pictures its bodies and its ring name.
+    pub fn drawn<'a>(&'a self, hour: f32, seconds: f64, pictures: Pictures<'a>) -> Result<Now<'a>> {
         let of = |n: &Number| day::at(n, hour);
         let sun = self.day.sun(hour);
         let sun_up = angles(sun)[1];
@@ -147,7 +154,8 @@ impl Sky {
         let behind = match &self.backdrop {
             Backdrop::Gradient(g) => gradient(g, hour, day),
             Backdrop::Picture(p) => {
-                let picture = picture.ok_or_else(|| bad("sky's picture", format!("{:?} is not loaded", p.name)))?;
+                let picture =
+                    pictures.backdrop.ok_or_else(|| bad("sky's picture", format!("{:?} is not loaded", p.name)))?;
                 let times = scaled(day::at(&p.tint, hour), of(&p.strength));
                 Behind::Picture { picture, turn: of(&p.turn) + self.turn, times }
             }
@@ -164,8 +172,10 @@ impl Sky {
                 Kind::Stars(stars) => {
                     Field::new(stars, hour, if self.horizon { 1.0 - day } else { 1.0 }).map(What::Stars)
                 }
-                Kind::Moon(orb) | Kind::Planet(orb) => Some(What::Orb(self.disc(orb, hour))),
-                Kind::Ring(ring) => Some(What::Ring(Band::new(ring, self.turn))),
+                Kind::Moon(orb) | Kind::Planet(orb) => {
+                    Some(What::Orb(self.disc(orb, hour), pictures.art(orb.art.as_ref())))
+                }
+                Kind::Ring(ring) => Some(What::Ring(Band::new(ring, self.turn), pictures.art(ring.art.as_ref()))),
                 Kind::Clouds(clouds) => {
                     let cover = Cover::new(clouds, hour, self.blown(&clouds.drift, seconds));
                     // Gaps let the sun through until most of the sky is cloud.
@@ -327,15 +337,19 @@ impl Now<'_> {
                     let low = if self.horizon { smooth(up / 14.0) } else { 1.0 };
                     plus(c, times(tint, scaled(field.at(still), field.shown * low)))
                 }
-                What::Orb(disc) => match disc.at(to, self.sun) {
+                What::Orb(disc, art) => match disc.at(to, self.sun) {
                     // It is behind the air: its dark side is sky.
-                    Some((bright, on)) => mix3(c, plus(air, scaled(tint, bright)), on * above),
+                    Some((bright, on)) => {
+                        let (paint, cover) = art.map_or(([1.0; 3], 1.0), |a| disc.paint(a, to));
+                        mix3(c, plus(air, scaled(times(tint, paint), bright)), on * cover * above)
+                    }
                     None => c,
                 },
-                What::Ring(band) => match band.at(to, self.sun) {
+                What::Ring(band, art) => match band.at(to, self.sun, art.is_none()) {
                     Some((bright, on)) => {
                         let low = if self.horizon { smooth(up / 12.0) } else { 1.0 };
-                        mix3(c, plus(air, scaled(tint, bright)), on * low)
+                        let (paint, cover) = art.map_or(([1.0; 3], 1.0), |a| band.paint(a, to));
+                        mix3(c, plus(air, scaled(times(tint, paint), bright)), on * cover * low)
                     }
                     None => c,
                 },
@@ -437,6 +451,12 @@ impl Disc {
         Some((bright, smooth((1.0 - off / self.half) / 0.03 + 0.5)))
     }
 
+    /// The picture on it that way: a square one, its face filling it.
+    fn paint(&self, art: &Art, to: Vec3) -> (Vec3, f32) {
+        let wide = 2.0 * self.half.to_radians().sin();
+        art.sample(0.5 + dot(to, self.right) / wide, 0.5 - dot(to, self.up) / wide)
+    }
+
     /// The share of the side one sees that the sun lights: 1 for a full moon.
     pub(crate) fn full(&self, sun: Vec3) -> f32 {
         if self.lit { (1.0 - dot(self.way, sun)) / 2.0 } else { 1.0 }
@@ -454,8 +474,8 @@ impl Band {
 
     /// One stands on its inside, so it is far overhead and near at both
     /// feet: a place on it at `up` degrees along it is `sin(up)` of the way
-    /// across the ring.
-    fn at(&self, to: Vec3, sun: Vec3) -> Option<(f32, f32)> {
+    /// across the ring. `land` puts land of its own on it.
+    fn at(&self, to: Vec3, sun: Vec3, land: bool) -> Option<(f32, f32)> {
         let (a, b, c) = (dot(to, self.along), dot(to, self.over), dot(to, self.across));
         if b <= 1e-4 {
             return None;
@@ -469,8 +489,20 @@ impl Band {
         // The way out of the ground there: towards the ring's middle.
         let round = 2.0 * b.atan2(a);
         let out = plus(scaled(self.over, round.cos()), scaled(self.along, -round.sin()));
-        let land = 0.8 + 0.35 * fbm(41, [round * 9.0, c / half.max(1e-4) * flat * 0.8, 0.0], 4);
+        let own = || 0.8 + 0.35 * fbm(41, [round * 9.0, c / half.max(1e-4) * flat * 0.8, 0.0], 4);
+        let land = if land { own() } else { 1.0 };
         Some(((0.06 + 0.94 * dot(out, sun).max(0.0)) * land, smooth((1.0 - off / half) / 0.06)))
+    }
+
+    /// The picture on it that way: a strip whose bottom is the near end,
+    /// whose top is the far one, and whose left is the left of one who faces
+    /// the near end.
+    fn paint(&self, art: &Art, to: Vec3) -> (Vec3, f32) {
+        let (a, b, c) = (dot(to, self.along), dot(to, self.over), dot(to, self.across));
+        let flat = (a * a + b * b).sqrt();
+        let half = (self.half * flat / b).max(1e-4);
+        // `across` is to the right as one faces the near end.
+        art.sample(0.5 + c / flat / half / 2.0, 1.0 - b.atan2(a) / std::f32::consts::PI)
     }
 }
 
