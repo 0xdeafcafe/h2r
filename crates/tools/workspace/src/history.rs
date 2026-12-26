@@ -22,6 +22,7 @@
 //! | [`Repo::fork`] | `git branch --no-track <name> <commit>`, then [`Repo::switch`] when asked |
 //! | [`Repo::switch`] | `git switch --no-guess <name>`, never `--force` or `--discard-changes`, after the safety checks |
 //! | [`Repo::expect`] | none: the [`Status::state`] read before an edit must still hold |
+use hostfs::PathExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -102,7 +103,7 @@ fn resolved(p: &Path) -> PathBuf {
     let mut tail = Vec::new();
     let mut at = abs.as_path();
     loop {
-        if let Ok(real) = at.canonicalize() {
+        if let Ok(real) = at.fs_canonicalize() {
             return tail.iter().rev().fold(real, |acc, c| acc.join(c));
         }
         match (at.parent(), at.file_name()) {
@@ -148,7 +149,7 @@ pub fn init(root: &Path) -> Result<Repo, Error> {
             )
         }));
     }
-    std::fs::create_dir_all(root).map_err(|e| Error::Io(root.to_path_buf(), e.to_string()))?;
+    hostfs::create_dir_all(root).map_err(|e| Error::Io(root.to_path_buf(), e.to_string()))?;
     run(root, &["init", "-q"])?;
     let repo = Repo::open(root)?;
     repo.write_rules()?;
@@ -375,7 +376,7 @@ fn checked(path: &str) -> Result<&str, Error> {
 impl Repo {
     /// The repository `dir` is in (its top, even when `dir` is below it).
     pub fn open(dir: &Path) -> Result<Self, Error> {
-        if !dir.is_dir() {
+        if !dir.fs_is_dir() {
             return Err(refused(format!("{} is not a folder", dir.display())));
         }
         let top = run(dir, &["rev-parse", "--show-toplevel"]).map_err(|e| match e {
@@ -399,7 +400,7 @@ impl Repo {
     fn write_rules(&self) -> Result<(), Error> {
         for (name, rules) in [(".gitignore", IGNORE), (".gitattributes", ATTRIBUTES)] {
             let path = self.root.join(name);
-            let had = std::fs::read_to_string(&path).unwrap_or_default();
+            let had = hostfs::read_to_string(&path).unwrap_or_default();
             let missing: Vec<&str> = rules
                 .lines()
                 .filter(|l| !l.starts_with('#') && !l.is_empty())
@@ -420,7 +421,7 @@ impl Repo {
                 out.push_str(l);
                 out.push('\n');
             }
-            std::fs::write(&path, out).map_err(|e| Error::Io(path.clone(), e.to_string()))?;
+            hostfs::write(&path, out).map_err(|e| Error::Io(path.clone(), e.to_string()))?;
         }
         Ok(())
     }
@@ -509,7 +510,7 @@ impl Repo {
             let line = format!("\n{}|{:?}|{:?}|{:?}", e.path, e.from, e.staged, e.unstaged);
             h = fnv(line.as_bytes(), h);
             // A file edited again after it was read changes the state too.
-            if let Ok(meta) = std::fs::metadata(self.root.join(&e.path)) {
+            if let Ok(meta) = hostfs::metadata(self.root.join(&e.path)) {
                 let at = meta
                     .modified()
                     .ok()
@@ -672,7 +673,7 @@ impl Repo {
         for marker in ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
             let rel = run(&self.root, &["rev-parse", "--git-path", marker])
                 .map(|o| text(o).trim().to_owned())?;
-            if self.root.join(rel).exists() {
+            if self.root.join(rel).fs_exists() {
                 return Err(refused(
                     "a merge, rebase, cherry-pick or revert is under way: finish or abort it in Git first",
                 ));

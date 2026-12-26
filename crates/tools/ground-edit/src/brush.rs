@@ -10,6 +10,7 @@ use forge_shapes::noise;
 use mesh_edit::Falloff;
 use serde::{Deserialize, Serialize};
 
+use crate::paint::toward;
 use crate::sheet::{CELL, Draft, Ground, Z_UNITS, units};
 use crate::swath::{Near, Swath};
 use crate::{Result, bad, within};
@@ -115,6 +116,16 @@ pub enum Brush {
         #[serde(default)]
         fill: bool,
     },
+    /// Lays hand paint, over whatever the rules say.
+    Paint {
+        /// Its place in [`crate::Paint::materials`]. With none, hand paint
+        /// comes off and the rules show again.
+        #[serde(default)]
+        material: Option<usize>,
+        /// How much of what is there one stroke covers, 0 to 1.
+        #[serde(default = "one")]
+        strength: f32,
+    },
 }
 
 /// One brush stroke.
@@ -179,6 +190,7 @@ impl Stroke {
                 Ok(())
             }
             Brush::Hole { .. } => Ok(()),
+            Brush::Paint { strength, .. } => within("paint strength", strength, 0.0, 1.0).map(drop),
         }
     }
 
@@ -190,12 +202,24 @@ impl Stroke {
         let start = base.blend_at(base.onto(path[0])).unwrap_or(0.0);
         let swath = Swath::new(path, f64::from(self.radius));
         let mut out = Draft::default();
+        let middle = base.origin().map(|v| v + CELL / 2.0);
         if let Brush::Hole { fill } = self.brush {
-            let middle = base.origin().map(|v| v + CELL / 2.0);
             swath.scan(first, middle, CELL, base.cells(), |c, r, p| {
                 out.visited += 1;
                 if swath.near(p).distance <= f64::from(self.radius) {
                     out.holes.push((base.cell_index(c, r) as u32, !fill));
+                }
+            });
+            return Ok(out);
+        }
+        if let Brush::Paint { material, strength } = self.brush {
+            let full = base.only(material)?;
+            swath.scan(first, middle, CELL, base.cells(), |c, r, p| {
+                out.visited += 1;
+                let w = f64::from(self.weight(swath.near(p).distance as f32)) * f64::from(strength);
+                if w > 0.0 {
+                    let i = base.cell_index(c, r);
+                    out.hand.push((i as u32, toward(base.coat().hand[i], full, w)));
                 }
             });
             return Ok(out);
@@ -242,7 +266,7 @@ impl Stroke {
                 }
                 h + f64::from(by) * Z_UNITS * w * (left / f64::from(wall)).max(0.0).min(1.0)
             }
-            Brush::Hole { .. } => h,
+            Brush::Hole { .. } | Brush::Paint { .. } => h,
         }
     }
 }

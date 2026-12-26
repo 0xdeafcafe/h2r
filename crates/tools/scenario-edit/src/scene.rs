@@ -1452,7 +1452,7 @@ pub fn set_resource_files(files: &mut ResourceFiles, source: &MapSource) -> asse
     let region = |s: &MapSource| -> Option<Region> {
         let (base, length) = match s.region {
             Some(r) => r,
-            None => (0, std::fs::metadata(&s.path).ok()?.len()),
+            None => (0, hostfs::metadata(&s.path).ok()?.len()),
         };
         Some(Region {
             path: s.path.clone(),

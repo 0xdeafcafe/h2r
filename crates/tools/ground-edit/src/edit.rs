@@ -1,26 +1,29 @@
 //! What an op did, and how to undo it.
 //!
-//! An [`Edit`] holds each changed sample's height before and after, and each
-//! flipped cell and lock, sorted by place. Its inverse is the same list
+//! An [`Edit`] holds each changed sample's height and each changed cell's hand
+//! paint before and after, and each flipped cell and lock, sorted by place. Its inverse is the same list
 //! turned round, so undo gives back the exact ground, and two edits in a row
 //! join into one ([`Edit::then`]).
 
 use crate::Result;
 use crate::join::Join;
+use crate::paint::{Paint, Weights};
 use crate::sheet::{BlockId, Ground};
 
-/// One sample's height before and after, in height units.
+/// One sample's height, in height units, or one cell's hand paint, before and
+/// after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct HeightEdit {
+pub(crate) struct Was<T> {
     pub at: u32,
-    pub before: i32,
-    pub after: i32,
+    pub before: T,
+    pub after: T,
 }
 
 /// The difference between two states of one ground.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edit {
-    pub(crate) heights: Vec<HeightEdit>,
+    pub(crate) heights: Vec<Was<i32>>,
+    pub(crate) hand: Vec<Was<Weights>>,
     /// Cells and whether each is a hole after; it was the other way before.
     pub(crate) holes: Vec<(u32, bool)>,
     /// Samples and whether each is locked after.
@@ -29,26 +32,32 @@ pub struct Edit {
     pub(crate) joins: Option<(Vec<Join>, Vec<Join>)>,
     /// The water level before and after, in height units.
     pub(crate) water: Option<(Option<i32>, Option<i32>)>,
+    /// The materials and rules before and after.
+    pub(crate) paint: Option<(Paint, Paint)>,
 }
 
 impl Edit {
     pub fn is_empty(&self) -> bool {
         self.heights.is_empty()
+            && self.hand.is_empty()
             && self.holes.is_empty()
             && self.locks.is_empty()
             && self.joins.is_none()
             && self.water.is_none()
+            && self.paint.is_none()
     }
 
     /// The edit that takes this one back.
     pub fn inverse(&self) -> Edit {
         let back = |v: &[(u32, bool)]| v.iter().map(|&(i, on)| (i, !on)).collect();
         Edit {
-            heights: self.heights.iter().map(|h| HeightEdit { at: h.at, before: h.after, after: h.before }).collect(),
+            heights: turned(&self.heights),
+            hand: turned(&self.hand),
             holes: back(&self.holes),
             locks: back(&self.locks),
             joins: self.joins.clone().map(|(before, after)| (after, before)),
             water: self.water.map(|(before, after)| (after, before)),
+            paint: self.paint.clone().map(|(before, after)| (after, before)),
         }
     }
 
@@ -57,18 +66,24 @@ impl Edit {
         // A bit flipped twice is where it was.
         let flips = |a: &[(u32, bool)], b: &[(u32, bool)]| merge(a, b, |v| v.0, |_, _| None);
         Edit {
-            heights: merge(
-                &self.heights,
-                &next.heights,
-                |h| h.at,
-                |a, b| (a.before != b.after).then_some(HeightEdit { at: a.at, before: a.before, after: b.after }),
-            ),
+            heights: follow(&self.heights, &next.heights),
+            hand: follow(&self.hand, &next.hand),
             holes: flips(&self.holes, &next.holes),
             locks: flips(&self.locks, &next.locks),
             joins: chain(&self.joins, &next.joins),
             water: chain(&self.water, &next.water),
+            paint: chain(&self.paint, &next.paint),
         }
     }
+}
+
+fn turned<T: Copy>(v: &[Was<T>]) -> Vec<Was<T>> {
+    v.iter().map(|h| Was { at: h.at, before: h.after, after: h.before }).collect()
+}
+
+fn follow<T: Copy + PartialEq>(a: &[Was<T>], b: &[Was<T>]) -> Vec<Was<T>> {
+    let both = |a: &Was<T>, b: &Was<T>| (a.before != b.after).then_some(Was { at: a.at, before: a.before, after: b.after });
+    merge(a, b, |h| h.at, both)
 }
 
 /// Two changes of one value in a row, as one; `None` when it ends as it began.
@@ -114,6 +129,11 @@ pub struct Work {
     pub samples: usize,
     /// Cells it opened or closed.
     pub cells: usize,
+    /// Cells it painted by hand.
+    pub hand: usize,
+    /// Cells whose weights were worked out again, and those looked through
+    /// for the water's edge.
+    pub painted: usize,
 }
 
 /// What an op, an undo or a step of a drag did.

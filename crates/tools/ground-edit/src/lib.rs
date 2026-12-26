@@ -16,6 +16,9 @@
 //! - [`stamp`]: ground copied elsewhere, or onto the other half of the map.
 //!   [`cut`]: slices and raised areas. [`area`]: the shapes they work in, and
 //!   locks. [`water`]: the lakes a water level makes.
+//! - [`paint`]: up to four materials, blended: rules lay them by themselves
+//!   ([`rules`]), and hand paint lies over the rules. [`look`]: materials and
+//!   rules to start from, in one go.
 //! - [`patch`]: a block as `world.patch.set` takes it.
 //! - [`triangles`]: the whole ground as few triangles as its shape allows,
 //!   the same for drawing and collision. [`join`]: where it meets a cave or a
@@ -35,10 +38,13 @@ pub mod cut;
 pub mod drag;
 pub mod edit;
 pub mod join;
+pub mod look;
 pub mod op;
 mod outline;
+pub mod paint;
 pub mod patch;
 pub mod query;
+pub mod rules;
 pub mod sheet;
 pub mod stamp;
 mod swath;
@@ -51,10 +57,13 @@ pub use cut::{Extrude, Slice};
 pub use drag::Drag;
 pub use edit::{Change, Edit, History, Work};
 pub use join::{Join, Strip};
+pub use look::{Dress, Kind, Look, Offer};
 pub use mesh_edit::Falloff;
 pub use op::Op;
+pub use paint::{Fill, Material, Paint, Repaint, Weights};
 pub use patch::Patch;
 pub use query::{Climb, Climber, Point, Relief};
+pub use rules::{By, Rule, When};
 pub use sheet::{BlockId, Ground};
 pub use stamp::{Level, Mirror, Stamp, Symmetry};
 pub use triangles::{BlockMesh, Budget, Built, MOST_TRIANGLES};

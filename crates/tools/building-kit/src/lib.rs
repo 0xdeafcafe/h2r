@@ -8,6 +8,7 @@
 //!   its role and its open edges measured.
 //! - [`fit`]: which pieces close an open edge, where they go, and why the
 //!   others do not.
+//! - [`report`]: a library in numbers, to judge a cut by.
 //!
 //! No face is ever made up: a piece is faces of the level, moved.
 //!
@@ -20,6 +21,7 @@ pub mod fit;
 pub mod geom;
 pub mod pieces;
 mod profile;
+pub mod report;
 mod role;
 pub mod structure;
 pub mod style;
@@ -27,11 +29,12 @@ pub mod style;
 #[cfg(test)]
 mod fixtures;
 
-pub use cut::Settings;
+pub use cut::{Joined, Settings, Tees};
 pub use fit::{Ask, Fit, Fits, Grade, Had, Refusal, Target, Want, fit, fits};
 pub use geom::Transform;
 pub use pieces::{Library, Light, Piece, PieceFace, PieceId, Skipped};
 pub use profile::{Beyond, Door, OpenEdge};
+pub use report::{Report, Tries};
 pub use role::Role;
 pub use structure::{Corner, Face, Material, MaterialKind, Opening, Part, Structure};
 pub use style::Style;

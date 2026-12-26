@@ -5,8 +5,9 @@
 //! (`FileReaderSync` is a worker's only). So the worker loads the
 //! document over a [`Recorder`], which keeps every byte range the load
 //! read, and sends those ranges as one buffer ([`Ranges::encode`]). Studio
-//! loads the same document over a [`Replay`] of them: the same reads, the
-//! same answers, and a read outside them is an error, not a stall. Only
+//! gives them a path in its file system as a [`SentMap`] and loads the same
+//! document from it: the same reads, the same answers, and a read outside
+//! them is an error, not a stall. Only
 //! the map's header, index, strings and metadata cross, not the map.
 //!
 //! The save goes the other way: Studio sends the document's edits as
@@ -190,41 +191,36 @@ impl<R: Seek> Seek for Recorder<R> {
     }
 }
 
-/// A reader over recorded [`Ranges`]: a read outside them is an error.
-pub struct Replay<'a> {
-    ranges: &'a Ranges,
-    pos: u64,
-}
+/// A map as a file made of the [`Ranges`] a load read: offset zero is the
+/// map's first byte, the size is the map's, and a read outside the ranges
+/// is an error.
+pub struct SentMap(Ranges);
 
-impl<'a> Replay<'a> {
-    pub fn new(ranges: &'a Ranges) -> Self {
-        Self { ranges, pos: 0 }
+impl SentMap {
+    /// Refused when the map does not fit the container the ranges name.
+    pub fn new(ranges: Ranges) -> Result<Self, String> {
+        match ranges.base.checked_add(ranges.len) {
+            Some(end) if end <= ranges.end => Ok(Self(ranges)),
+            _ => Err(format!("a map of {} bytes does not fit its container's {}", ranges.len, ranges.end)),
+        }
     }
 }
 
-impl Read for Replay<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if buf.is_empty() || self.pos >= self.ranges.end {
+impl hostfs::ReadOnly for SentMap {
+    fn size(&self) -> u64 {
+        self.0.len
+    }
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.0.len.saturating_sub(offset);
+        let want = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        if want == 0 {
             return Ok(0);
         }
-        let got = self.ranges.at(self.pos, buf.len()).ok_or_else(|| {
-            io::Error::other(format!("{:#x}: not among the bytes the disc worker sent", self.pos))
+        let got = self.0.at(self.0.base + offset, want).ok_or_else(|| {
+            io::Error::other(format!("{offset:#x}: not among the bytes the disc worker sent"))
         })?;
         buf[..got.len()].copy_from_slice(got);
-        self.pos += got.len() as u64;
         Ok(got.len())
-    }
-}
-
-impl Seek for Replay<'_> {
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let next = match to {
-            SeekFrom::Start(n) => Some(n),
-            SeekFrom::End(d) => self.ranges.end.checked_add_signed(d),
-            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
-        };
-        self.pos = next.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before the start"))?;
-        Ok(self.pos)
     }
 }
 
@@ -243,12 +239,6 @@ pub fn record<R: Read + Seek>(
     drop(map);
     let ranges = Rc::try_unwrap(ranges).map(RefCell::into_inner).unwrap_or_else(|rc| rc.borrow().clone());
     Ok((doc, ranges))
-}
-
-/// The document [`record`] loaded, from its ranges alone.
-pub fn replay(ranges: &Ranges, registry: &'static Registry) -> Result<WebDoc, String> {
-    let mut map = Map::from_region(Replay::new(ranges), ranges.base, ranges.len).map_err(|e| e.to_string())?;
-    WebDoc::load(&mut map, registry).map_err(|e| e.to_string())
 }
 
 /// Patches as one buffer: `"H2RP"`, the count, then each patch's
