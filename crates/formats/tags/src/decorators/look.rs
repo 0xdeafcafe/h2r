@@ -1,5 +1,7 @@
 //! What a decorator set (`DECR`) lays, read from the block trees of the
 //! set, its shaders and their bitmaps ([`read_look`]).
+use std::collections::HashSet;
+
 use map::TagId;
 use map::build::{Block, FixupKind};
 
@@ -45,18 +47,21 @@ fn array<'a>(block: &'a Block, from: usize, at: u32, stride: usize) -> Result<(u
     }
 }
 
-/// The tags a tree names: a block's own before those of its arrays.
+/// What may be a tag in a tree, a block's own before those of its arrays:
+/// its references, and each word of its bytes, since the tree of a
+/// decomposed map's own tag keeps its datums there.
 fn names(block: &Block, out: &mut Vec<TagId>) {
     let mut fixups: Vec<_> = block.fixups.iter().collect();
     fixups.sort_by_key(|f| f.offset);
-    for f in &fixups {
-        if let FixupKind::TagRef(id) | FixupKind::TagId(id) = &f.kind
-            && *id != TagId::NULL
-            && !out.contains(id)
-        {
-            out.push(*id);
-        }
-    }
+    let own = fixups.iter().filter_map(|f| match f.kind {
+        FixupKind::TagRef(id) | FixupKind::TagId(id) => Some((f.offset, id)),
+        _ => None,
+    });
+    let words = block.bytes.chunks_exact(4).enumerate();
+    let words = words.map(|(i, w)| (i as u32 * 4, TagId(u32_at(w, 0))));
+    let mut found: Vec<_> = own.chain(words).filter(|(_, id)| id.0 != 0 && *id != TagId::NULL).collect();
+    found.sort_by_key(|(at, _)| *at);
+    out.extend(found.into_iter().map(|(_, id)| id));
     for f in fixups {
         if let FixupKind::Block { child, .. } = &f.kind {
             names(child, out);
@@ -91,7 +96,8 @@ fn sheet(bitmap: &Block) -> Result<Vec<Vec<PlantSprite>>> {
 }
 
 /// Read what the set `set` lays. `tree` gives the block tree of a shader or
-/// a bitmap by its datum, and `None` for a tag that is neither.
+/// a bitmap by its datum, and `None` for anything else, a word that is no
+/// tag's datum among them.
 ///
 /// A variant shows the sprites of its own sequence in the first bitmap of
 /// its shader that has any.
@@ -102,18 +108,14 @@ pub fn read_look(
     let (count, shaders) = array(set, 0, SHADERS, SHADER)?;
     let mut sheets = Vec::with_capacity(count);
     for i in 0..count {
-        let span = i * SHADER..(i + 1) * SHADER;
-        let shader = shaders.fixups.iter().find_map(|f| match &f.kind {
-            FixupKind::TagRef(id) if span.contains(&(f.offset as usize)) => Some(*id),
-            _ => None,
-        });
         let mut found = Vec::new();
-        if let Some(shader) = shader.filter(|id| *id != TagId::NULL)
+        if let Some(shader) = shaders.tag_at((i * SHADER) as u32)
             && let Some(shader) = tree(shader)?
         {
             let mut named = Vec::new();
             names(&shader, &mut named);
-            for id in named {
+            let mut asked = HashSet::new();
+            for id in named.into_iter().filter(|id| asked.insert(*id)) {
                 let Some(bitmap) = tree(id)? else { continue };
                 if bitmap.bytes.len() < IMAGES as usize + 8 {
                     continue;
@@ -247,6 +249,30 @@ mod tests {
         assert_eq!(v.sprites[0].registration, [0.25, 0.0]);
         assert!(grass.variants[1].sprites.is_empty(), "it names no shader");
         assert!(model.variants[0].sprites.is_empty(), "a model has no picture");
+    }
+
+    /// `block` as a decomposed map's own tag has it: its references are
+    /// datums in its bytes.
+    fn plain(mut block: Block) -> Block {
+        for f in std::mem::take(&mut block.fixups) {
+            match f.kind {
+                FixupKind::TagRef(id) => {
+                    block.put_u32(f.offset as usize + 4, id.0);
+                }
+                FixupKind::Block { count, child } => {
+                    block.block(f.offset, count, plain(child));
+                }
+                _ => panic!("no other in these"),
+            }
+        }
+        block
+    }
+
+    #[test]
+    fn references_kept_as_datums_are_followed_too() {
+        let mut datums = |id| Ok(tree(id)?.map(plain));
+        let look = read_look(&plain(set()), &mut datums).unwrap();
+        assert_eq!(look, read_look(&set(), &mut tree).unwrap());
     }
 
     #[test]

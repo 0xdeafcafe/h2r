@@ -152,6 +152,7 @@ mod sandbox_health_meter;
 mod sandbox_weapon_icon;
 pub mod sandbox_source;
 mod level_item;
+mod plants_item;
 pub mod level_sandbox;
 mod rewrite;
 mod sound;

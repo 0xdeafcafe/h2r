@@ -226,6 +226,11 @@ pub enum Kind {
     /// (docs/tools/scenario-edit/level-document.md). The build writes them
     /// into the map's scenario.
     Level,
+    /// The plants laid in a level: a plants document
+    /// (`levels/<map>.plants.toml`, [`crate::plants_doc`]), scoped to its
+    /// map (docs/tools/scenario-edit/plants-document.md). The build writes
+    /// them into the BSPs' decorator caches.
+    Plants,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -247,6 +252,8 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox | Cinematic | Level => ItemScope::Sim,
+            // Nothing in the simulation reads a plant.
+            Plants => ItemScope::Client,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
