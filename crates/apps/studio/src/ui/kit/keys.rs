@@ -34,6 +34,8 @@ struct Keys {
     up: bool,
     labels: Vec<Label>,
     typed: (String, f64),
+    /// Tab was a form's last frame ([`hold_tab`]).
+    tab_held: bool,
 }
 
 thread_local! {
@@ -73,17 +75,32 @@ fn steer(on: bool) {
     }
 }
 
+/// Give the keyboard to the menu a page's own key is opening, so the
+/// arrows and Return are its rows'.
+pub(super) fn take() {
+    if !steering() {
+        steer(true);
+    }
+}
+
+/// A form with a row cursor of its own is being drawn: Tab moves that, and
+/// does not begin steering. Said each frame.
+pub(crate) fn hold_tab() {
+    KEYS.with(|k| k.borrow_mut().tab_held = true);
+}
+
 /// Take the keyboard's ring as the window begins, before its parts draw.
 pub(super) fn begin(ui: &Ui) {
     let io = ui.io();
     let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_clicked(b));
     let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
     let mods = io.key_ctrl() || io.key_super() || io.key_alt();
+    let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup;
     if steering() {
         if clicked || (ui.is_key_pressed(Key::Escape) && !popup && !io.want_text_input()) {
             steer(false);
         }
-    } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup) {
+    } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup, tab_held) {
         steer(true);
         // Dear ImGui read this press before it was steering: the press is
         // sent again, so the first Tab already lands on a part.
@@ -102,8 +119,8 @@ pub(super) fn begin(ui: &Ui) {
 }
 
 /// The press that begins steering: Tab anywhere, an arrow in an open menu.
-fn start_key(ui: &Ui, popup: bool) -> bool {
-    ui.is_key_pressed(Key::Tab) || (popup && [Key::DownArrow, Key::UpArrow].into_iter().any(|k| ui.is_key_pressed(k)))
+fn start_key(ui: &Ui, popup: bool, tab_held: bool) -> bool {
+    (!tab_held && ui.is_key_pressed(Key::Tab)) || (popup && [Key::DownArrow, Key::UpArrow].into_iter().any(|k| ui.is_key_pressed(k)))
 }
 
 /// Option held alone.

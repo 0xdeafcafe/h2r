@@ -866,7 +866,7 @@ pub const CONTROL_H_COMPACT: f32 = 18.0;
 /// [`CONTROL_H`] plus 4 of spacing. [`row_h`] is the current density's.
 pub const ROW_H: f32 = 18.0;
 /// A field row's pitch in a form: a 22 pt well and 6 of spacing.
-pub const FORM_ROW_H: f32 = 23.0;
+pub const FORM_ROW_H: f32 = 20.0;
 /// A row in the compact density: form rows are 22 plus 4 of spacing.
 pub const ROW_H_COMPACT: f32 = 18.0;
 /// The viewport's tool strip and the bench's head rows.
@@ -1516,9 +1516,26 @@ pub(crate) fn editing_input(ui: &Ui, id: &str) -> bool {
     active == ui.get_id(id).raw()
 }
 
+thread_local! {
+    /// The box under the input being drawn is the kit's.
+    static BOXED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While it lives an input draws no box of its own ([`field_input`]): the
+/// kit draws one round it (`ui::kit::field`).
+pub(crate) fn boxed() -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BOXED.set(self.0);
+        }
+    }
+    Restore(BOXED.replace(true))
+}
+
 /// Scope the well to the input, leaving its popup and nearby commands alone.
 pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
-    if current_density() != Density::Form {
+    if current_density() != Density::Form || BOXED.get() {
         return draw();
     }
     let [x, y] = ui.cursor_screen_pos();
@@ -3878,8 +3895,9 @@ thread_local! {
     static SHEET_NUMBERS: Cell<Option<SheetNumbers>> = const { Cell::new(None) };
 }
 
-/// Only sheet wells use the mono face and an inset unit. The input
-/// keeps the full value, so display rounding never changes an edit.
+/// Numbers in a tag's form: the value cut to the places that say
+/// something, and the unit in words at the box's right. The input keeps
+/// the full value, so display rounding never changes an edit.
 pub(crate) fn sheet_numbers(unit: Option<&'static str>, default: Option<f64>) -> impl Drop {
     struct Restore(Option<SheetNumbers>);
     impl Drop for Restore {
@@ -3898,7 +3916,7 @@ fn sheet_float(v: f32) -> String {
         return v.to_string();
     }
     let mut text = format!("{v:.4}");
-    while text.ends_with('0') && text.len() > text.find('.').unwrap() + 3 {
+    while text.ends_with('0') && text.len() > text.find('.').unwrap() + 2 {
         text.pop();
     }
     text
@@ -4007,13 +4025,13 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
         .unwrap_or_else(|| n.rest.clone());
     let sheet = SHEET_NUMBERS.get();
-    let _code = sheet.and_then(|_| push_code(ui));
     let inset = match letter {
         Some(l) if !l.is_empty() => ui.calc_text_size(l)[0] + 4.0,
         _ => 0.0,
     };
     let pad_y = if sheet.is_some() { (h - ui.text_line_height()) * 0.5 } else { ui.clone_style().frame_padding()[1] };
-    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [GAP + inset, pad_y]);
+    let pad_x = if sheet.is_some() { TIGHT + 1.0 } else { GAP };
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [pad_x + inset, pad_y]);
     let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
     let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
     ui.set_next_item_width(w);
@@ -4023,27 +4041,27 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     if let Some(style) = sheet && !editing {
         let dl = paint();
         let top = text_top(ui, y, h);
-        let mut right = x + w - GAP;
-        let left = x + GAP + inset;
+        let mut right = x + w - pad_x;
+        let left = x + pad_x + inset;
         if let Some(unit) = style.unit {
             let width = ui.calc_text_size(unit)[0];
-            if right - left >= width + 12.0 {
+            if right - left >= width + 48.0 {
                 right -= width;
-                dl.add_text([right, top], ink(FAINT), unit);
+                dl.add_text([right, top], ink(DIM), unit);
                 right -= 4.0;
             }
         }
         let value = if n.whole { n.rest.clone() } else { sheet_float(n.value as f32) };
         let shown = fit(ui, &value, (right - left).max(0.0));
         let colour = if n.value == 0.0 || style.default == Some(n.value) { unset_ink() } else { TEXT };
-        dl.add_text([right - ui.calc_text_size(&shown)[0], top], ink(colour), &shown);
+        dl.add_text([left, top], ink(colour), &shown);
         if shown != value && ui.is_item_hovered() {
             ui.set_item_tooltip(&n.rest);
         }
     }
     if let Some(l) = letter.filter(|l| !l.is_empty()) {
         let [x0, y0] = ui.item_rect_min();
-        paint().add_text([x0 + GAP, text_top(ui, y0, h)], ink(FAINT), l);
+        paint().add_text([x0 + pad_x, text_top(ui, y0, h)], ink(FAINT), l);
     }
     let active = ui.is_item_active();
     if active {
@@ -5995,12 +6013,12 @@ mod tests {
         }
     }
 
-    /// Display precision keeps significant small fractions and two
-    /// decimals on ordinary values without a column of trailing zeros.
+    /// Display precision keeps significant small fractions and one
+    /// decimal on ordinary values without a column of trailing zeros.
     #[test]
     fn tag_data_numbers_trim_only_display_zeros() {
-        for (v, text) in [(0.0, "0"), (-0.0, "0"), (1.0, "1.00"), (0.38, "0.38"),
-            (1.5, "1.50"), (0.001, "0.001"), (0.00001, "0.00001"), (10000.0, "10000")] {
+        for (v, text) in [(0.0, "0"), (-0.0, "0"), (1.0, "1.0"), (0.38, "0.38"),
+            (1.5, "1.5"), (0.001, "0.001"), (0.00001, "0.00001"), (10000.0, "10000")] {
             assert_eq!(sheet_float(v), text);
         }
     }

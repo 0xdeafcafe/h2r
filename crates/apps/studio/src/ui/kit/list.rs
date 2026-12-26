@@ -13,13 +13,13 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::button::{Button, Tone, Tool};
 use super::drag::{self, Cargo, Carried};
 use super::field::TextField;
-use super::form;
+use super::form::{self, Head};
 use super::icon::Icon;
 use super::menu::{self, MenuRow};
 use super::pane::Splitter;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, label, scroll, text, tight, touch};
+use super::touch::{Touch, end_at, fill, finish, label, scroll, text, tight, touch};
 use crate::theme;
 
 /// The rows a long list shows at first, and in full before it scrolls.
@@ -68,6 +68,17 @@ impl Picked {
             self.from = n;
         }
         self.on = n;
+    }
+
+    /// Follow a page that keeps the entry shown and the picked itself.
+    pub(crate) fn follow(&mut self, on: usize, all: impl IntoIterator<Item = usize>) {
+        if on != self.on {
+            self.full |= on >= FEW;
+            self.go = Some(on);
+            self.from = on;
+        }
+        self.on = on;
+        self.all = all.into_iter().chain([on]).collect();
     }
 
     /// Keep to a list of `count` entries.
@@ -154,7 +165,7 @@ pub(crate) struct Entry {
 
 thread_local! {
     /// The entries the search of an open list finds, for the words typed.
-    static FOUND: RefCell<Option<(String, String, usize, Vec<usize>)>> = const { RefCell::new(None) };
+    static FOUND: RefCell<Option<(String, String, (usize, u64), Vec<usize>)>> = const { RefCell::new(None) };
 }
 
 /// A block of a tag.
@@ -165,12 +176,28 @@ pub(crate) struct BlockList<'a> {
     pub count: usize,
     /// Entry `n`'s row, asked for only when it is in sight or searched.
     pub entry: &'a dyn Fn(usize) -> Entry,
+    /// Goes up when an entry's name or facts may have changed.
+    pub rev: u64,
     /// Why nothing can be pasted, and why nothing can be changed.
     pub paste_off: Option<&'a str>,
     pub off: Option<&'a str>,
+    /// Words after its name, in place of how many entries it has.
+    pub note: &'a str,
+    /// The page's own row cursor is on its header, and on its entries.
+    pub here: [bool; 2],
+    /// The page answers the keys itself.
+    pub keyed: bool,
+    /// Runs with the header's part the last item: its menu, a drop.
+    pub head: Option<&'a dyn Fn(&Touch)>,
+    /// More rows in the menu of entry `.0`, after the list's own.
+    pub menu: Option<&'a dyn Fn(usize)>,
 }
 
-impl BlockList<'_> {
+impl<'a> BlockList<'a> {
+    pub(crate) fn new(id: &'a str, words: &'a str, count: usize, entry: &'a dyn Fn(usize) -> Entry) -> Self {
+        Self { id, words, count, entry, rev: 0, paste_off: None, off: None, note: "", here: [false; 2], keyed: false, head: None, menu: None }
+    }
+
     /// Draw the block as a section of the form: its header with the tools,
     /// its rows, then `body` with the fields of the entry picked.
     pub(crate) fn show(&self, ui: &Ui, picked: &mut Picked, open: &mut bool, body: impl FnOnce()) -> Option<ListHit> {
@@ -180,13 +207,17 @@ impl BlockList<'_> {
         let words_w = if some > 1 { ui.calc_text_size(&words)[0] + space::EDGE } else { 0.0 };
         let tools_w = 6.0 * size::BLOCK + words_w + space::ICON;
         let state = RefCell::new((picked, None));
-        form::section_with(
+        let count = theme::thousands(self.count);
+        let note = if self.note.is_empty() { count.as_str() } else { self.note };
+        let head = Head { id: self.id, words: self.words, note, ink: None, here: self.here[0], tools_w };
+        head.show(
             ui,
-            self.id,
-            self.words,
-            &theme::thousands(self.count),
             open,
-            tools_w,
+            |on| {
+                if let Some(head) = self.head {
+                    head(on);
+                }
+            },
             || {
                 let (picked, hit) = &mut *state.borrow_mut();
                 *hit = self.tools(ui, picked);
@@ -249,6 +280,9 @@ impl BlockList<'_> {
         });
         end_at(ui, [x, y + h]);
         let b = [x + w, y + h];
+        if self.here[1] {
+            finish(ui, &theme::paint(), [x, y], b, true, false);
+        }
         if ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right) {
             picked.keys = ui.is_mouse_hovering_rect([x, y], b);
         }
@@ -263,7 +297,7 @@ impl BlockList<'_> {
         if long {
             self.foot(ui, picked, w);
         }
-        if hit.is_none() && picked.keys && !ui.io().want_text_input() && theme::posed().is_none() {
+        if hit.is_none() && picked.keys && !self.keyed && !ui.io().want_text_input() && theme::posed().is_none() {
             hit = self.keyed(ui, picked);
         }
         end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
@@ -278,7 +312,7 @@ impl BlockList<'_> {
         }
         FOUND.with(|f| {
             let mut f = f.borrow_mut();
-            let fresh = f.as_ref().is_some_and(|(id, words, count, _)| id == self.id && words == typed && *count == self.count);
+            let fresh = f.as_ref().is_some_and(|(id, words, count, _)| id == self.id && words == typed && *count == (self.count, self.rev));
             if !fresh {
                 let all = (0..self.count)
                     .filter(|n| {
@@ -286,7 +320,7 @@ impl BlockList<'_> {
                         super::find::fits(&format!("{} {}", e.name, e.facts), typed).is_some()
                     })
                     .collect();
-                *f = Some((self.id.to_owned(), typed.to_owned(), self.count, all));
+                *f = Some((self.id.to_owned(), typed.to_owned(), (self.count, self.rev), all));
             }
             f.as_ref().map(|(.., all)| all.clone())
         })
@@ -365,6 +399,10 @@ impl BlockList<'_> {
         }
         if let Some(_menu) = menu::context(ui, &format!("{}-{n}", self.id), on) {
             hit = self.commands(ui, picked).or(hit);
+            if let Some(more) = self.menu {
+                menu::rule(ui);
+                more(n);
+            }
         }
         hit
     }

@@ -490,7 +490,7 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
     let on = s.seats.on;
     let mut picked = std::mem::take(&mut s.seats);
     let seats = |n: usize| Entry { name: SEATS[n].0.into(), facts: SEATS[n].1.into() };
-    let list = BlockList { id: "kit-seats", words: "Seats", count: SEATS.len(), entry: &seats, paste_off: Some("Nothing is copied"), off: None };
+    let list = BlockList { paste_off: Some("Nothing is copied"), ..BlockList::new("kit-seats", "Seats", SEATS.len(), &seats) };
     list.show(ui, &mut picked, seats_open, || {
         let name = SEATS.get(on).map_or("Seat", |s| s.0);
         form::section(ui, "kit-seat", name, "", seat_open, || {
@@ -512,7 +512,7 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
         name: format!("{}_{n}", ["engine_idle", "engine_low", "engine_high", "tyre_dirt", "tyre_grass", "horn"][n % 6]),
         facts: ["Looping", "Once"][usize::from(n % 6 == 5)].into(),
     };
-    let list = BlockList { id: "kit-sounds", words: "Sounds", count: 128, entry: &sounds, paste_off: None, off: None };
+    let list = BlockList::new("kit-sounds", "Sounds", 128, &sounds);
     list.show(ui, &mut s.sounds, sounds_open, || ());
 }
 

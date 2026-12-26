@@ -12,7 +12,7 @@ use super::field::Change;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, label, line, scroll, text, tight, touch, wash};
+use super::touch::{Touch, end_at, fill, finish, label, line, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint};
 
 /// What was done to a property's row, beside its field.
@@ -46,6 +46,55 @@ pub(crate) struct Property<'a> {
 }
 
 impl Property<'_> {
+    /// The mark of a changed value: a bar at the row's far left, `h` tall.
+    fn bar(&self, x: f32, y: f32, h: f32) {
+        if let Some(ink) = self.change.colour() {
+            fill(&theme::paint(), [x, y + 2.0], [x + BAR_W, y + h - 2.0], ink);
+        }
+    }
+
+    /// The start of a form's row, for a page that lays its rows out itself:
+    /// the mark's bar and the name, `w` wide with the bar's room, at the
+    /// cursor. The mark is dragged by the name.
+    pub(crate) fn lead(&self, ui: &Ui, w: f32, hit: &mut RowHit) -> Touch {
+        let [x, y] = ui.cursor_screen_pos();
+        self.bar(x, y, size::FORM_ROW);
+        ui.set_cursor_screen_pos([x + LEAD, y]);
+        let on = self.name(ui, x + LEAD, (w - LEAD).max(1.0), size::FORM_ROW, false, hit);
+        if self.change != Change::None {
+            self.carry_value(ui, &on);
+        }
+        on
+    }
+
+    /// The end of a form's row: what the value was, at the cursor in
+    /// `room` points, and a press on it puts it back; the note when it is
+    /// not changed.
+    pub(crate) fn trail(&self, ui: &Ui, room: f32, hit: &mut RowHit) {
+        let [x, y] = ui.cursor_screen_pos();
+        let dl = theme::paint();
+        let was = match self.change {
+            Change::None => None,
+            Change::Everywhere => Some((format!("was {}", self.was), "Puts it back")),
+            Change::Level => Some((format!("{} everywhere else", self.was), "Takes this level's own value away")),
+        };
+        match was {
+            Some((words, does)) if room > 24.0 && !self.was.is_empty() => {
+                let shown = theme::fit(ui, &words, room);
+                let w = ui.calc_text_size(&shown)[0].ceil();
+                let off = theme::off(ui, self.off);
+                let on = touch(ui, &label(&words, &format!("{}-was", self.id)), [w, size::FIELD], &Tip::new(&words, does));
+                text(ui, &dl, x, y, size::FIELD, w + 1.0, on.ease(t::DIM, t::LINK, t::ACCENT_PRESS), &shown);
+                on.ring(ui, &dl, false);
+                drop(off);
+                hit.reset = on.clicked;
+            }
+            _ => {
+                text(ui, &dl, x, y, size::FIELD, room, t::DIM, self.note);
+            }
+        }
+    }
+
     /// The name's part: pressed to select the row, dragged on a vector.
     fn name(&self, ui: &Ui, x: f32, w: f32, h: f32, right: bool, hit: &mut RowHit) -> Touch {
         let on = tight(ui, || touch(ui, &label(self.tip.name, &format!("{}-name", self.id)), [w, h], &self.tip));
@@ -127,19 +176,14 @@ impl Property<'_> {
         hit
     }
 
-    /// Draw it as a tag's form does: the name at the left, a bar in the
-    /// change's colour, the field in the one value column, then what it
-    /// was. The column keeps its place at every depth.
+    /// Draw it as a tag's form does: a bar in the change's colour, the
+    /// name, the field in the one value column, then what it was. The
+    /// column keeps its place at every depth.
     pub(crate) fn form(&self, ui: &Ui, field: impl FnOnce(f32, &Touch)) -> RowHit {
         let [x, y] = ui.cursor_screen_pos();
         let mut hit = RowHit::default();
         let label_w = size::FORM_LABEL_W - depth() as f32 * RAIL;
-        let name = self.name(ui, x, label_w - 12.0, size::FORM_ROW, false, &mut hit);
-        let dl = theme::paint();
-        if let Some(ink) = self.change.colour() {
-            fill(&dl, [x + label_w - 10.0, y + 3.0], [x + label_w - 7.0, y + size::FORM_ROW - 3.0], ink);
-            self.carry_value(ui, &name);
-        }
+        let name = self.lead(ui, label_w - space::ICON, &mut hit);
         ui.set_cursor_screen_pos([x + label_w, y + 1.0]);
         // Narrower than the column's usual width, a field takes what there
         // is and the words after it go.
@@ -148,28 +192,8 @@ impl Property<'_> {
         ui.group(|| field(w, &name));
         let foot = (ui.item_rect_max()[1] + 1.0).max(y + size::FORM_ROW);
         let after = x + label_w + w + 8.0;
-        let left = room - w - 8.0;
         ui.set_cursor_screen_pos([after, y + 1.0]);
-        let was = match self.change {
-            Change::None => None,
-            Change::Everywhere => Some((format!("was {}", self.was), "Puts back what the game shipped")),
-            Change::Level => Some((format!("{} everywhere else", self.was), "Takes this level's own value away")),
-        };
-        match was {
-            Some((words, does)) if left > 24.0 && !self.was.is_empty() => {
-                let shown = theme::fit(ui, &words, left);
-                let ww = ui.calc_text_size(&shown)[0].ceil();
-                let off = theme::off(ui, self.off);
-                let on = touch(ui, &label(&words, &format!("{}-was", self.id)), [ww, size::FIELD], &Tip::new(&words, does));
-                text(ui, &dl, after, y + 1.0, size::FIELD, ww + 1.0, on.ease(t::DIM, t::LINK, t::ACCENT_PRESS), &shown);
-                on.ring(ui, &dl, false);
-                drop(off);
-                hit.reset = on.clicked;
-            }
-            _ => {
-                text(ui, &dl, after, y + 1.0, size::FIELD, left, t::DIM, self.note);
-            }
-        }
+        self.trail(ui, room - w - 8.0, &mut hit);
         self.take_value(ui, [x, y], [x + label_w + w, foot], &mut hit);
         end_at(ui, [x, foot]);
         hit
@@ -212,13 +236,24 @@ fn folded(ui: &Ui, on: &Touch, open: &mut bool) -> bool {
 }
 
 /// How far a level of a form is set in, and its rail's width.
-const RAIL: f32 = 8.0;
+pub(crate) const RAIL: f32 = 8.0;
 const RAIL_W: f32 = 3.0;
+/// The room before a row's name, and the bar in it that marks a change.
+pub(crate) const LEAD: f32 = 8.0;
+const BAR_W: f32 = 3.0;
 /// A rail's colour, by level.
 const RAILS: [[f32; 4]; 5] = [t::OK, [0.89, 0.62, 0.29, 1.0], [0.72, 0.52, 0.91, 1.0], t::GOLD, t::ACCENT];
+/// The outermost sections' colours, where a form has several side by side:
+/// Object, then Unit, then Vehicle.
+const TOPS: [[f32; 4]; 4] = [t::LINK, t::OK, RAILS[2], t::GOLD];
 
 fn rail(depth: usize) -> [f32; 4] {
     RAILS[depth % RAILS.len()]
+}
+
+/// The colour of the `n`th of a form's outermost sections.
+pub(crate) fn top_rail(n: usize) -> [f32; 4] {
+    TOPS[n % TOPS.len()]
 }
 
 /// A section of the form being drawn, and where it lies on the screen.
@@ -226,6 +261,7 @@ fn rail(depth: usize) -> [f32; 4] {
 struct Section {
     words: String,
     depth: usize,
+    ink: [f32; 4],
     top: f32,
     foot: f32,
     /// How far down the form it begins.
@@ -262,55 +298,58 @@ fn inside(sections: &[Section], y: f32) -> Vec<Section> {
     chain
 }
 
-/// A tag's form in what is left of the window: `body` draws its sections
-/// and rows. Once a section's own header has scrolled off, it stays at the
-/// form's top, and a press on it goes back up to it.
+/// A tag's form in what is left of the window ([`framed`]), which scrolls.
 pub(crate) fn form(ui: &Ui, id: &str, body: impl FnOnce()) {
+    scroll(ui, &format!("##{id}"), [0.0, 0.0], || framed(ui, id, body));
+}
+
+/// A tag's form in the window being drawn, which scrolls it: `body` draws
+/// its sections and rows. Once a section's own header has scrolled off, it
+/// stays at the form's top, and a press on it goes back up to it.
+pub(crate) fn framed(ui: &Ui, id: &str, body: impl FnOnce()) {
     FORMS.with(|f| {
         let mut f = f.borrow_mut();
         f.depth = 0;
         f.sections.clear();
     });
-    scroll(ui, &format!("##{id}"), [0.0, 0.0], || {
-        if let Some((_, to)) = FORMS.with(|f| f.borrow_mut().go.take_if(|(of, _)| of == id)) {
-            ui.set_scroll_y(to);
-        }
-        body();
-        let end = ui.cursor_screen_pos();
-        let [x, top] = ui.window_pos();
-        let w = ui.window_size()[0];
-        let sections = FORMS.with(|f| std::mem::take(&mut f.borrow_mut().sections));
-        let chain = inside(&sections, top + size::BLOCK);
-        if let Some(last) = chain.last().filter(|s| s.top < top) {
-            let words = chain.iter().map(|s| s.words.as_str()).collect::<Vec<_>>().join("  \u{203a}  ");
-            let to = last.at;
-            let ink = rail(last.depth);
+    if let Some((_, to)) = FORMS.with(|f| f.borrow_mut().go.take_if(|(of, _)| of == id)) {
+        ui.set_scroll_y(to);
+    }
+    body();
+    let end = ui.cursor_screen_pos();
+    let [x, top] = ui.window_pos();
+    let w = ui.window_size()[0];
+    let sections = FORMS.with(|f| std::mem::take(&mut f.borrow_mut().sections));
+    let chain = inside(&sections, top + size::BLOCK);
+    if let Some(last) = chain.last().filter(|s| s.top < top) {
+        let words = chain.iter().map(|s| s.words.as_str()).collect::<Vec<_>>().join("  \u{203a}  ");
+        let to = last.at;
+        let ink = last.ink;
+        ui.set_cursor_screen_pos([x, top]);
+        let mut up = false;
+        scroll(ui, &format!("##{id}-top"), [w, size::BLOCK], || {
             ui.set_cursor_screen_pos([x, top]);
-            let mut up = false;
-            scroll(ui, &format!("##{id}-top"), [w, size::BLOCK], || {
-                ui.set_cursor_screen_pos([x, top]);
-                let tip = Tip::new(&last.words, "Goes back up to where the section begins");
-                let on = tight(ui, || touch(ui, &label(&words, &format!("{id}-sticky")), [w, size::BLOCK], &tip));
-                let dl = theme::paint();
-                wash(&dl, on.min, on.max, on.ease(t::BAND, t::BUTTON_HOVER, t::BUTTON_PRESS));
-                fill(&dl, [on.min[0], on.max[1] - 1.0], on.max, t::LINE);
-                fill(&dl, on.min, [on.min[0] + RAIL_W + 1.0, on.max[1]], ink);
-                text(ui, &dl, on.min[0] + 12.0, on.min[1], size::BLOCK, w - 24.0, t::TEXT, &words);
-                on.ring(ui, &dl, false);
-                up = on.clicked;
-            });
-            end_at(ui, end);
-            if up {
-                ui.set_scroll_y(to.max(0.0));
-            }
-        }
-        FORMS.with(|f| {
-            let mut f = f.borrow_mut();
-            f.inside.retain(|(of, _)| of != id);
-            f.inside.push((id.to_owned(), chain));
+            let tip = Tip::new(&last.words, "Goes back up to where the section begins");
+            let on = tight(ui, || touch(ui, &label(&words, &format!("{id}-sticky")), [w, size::BLOCK], &tip));
+            let dl = theme::paint();
+            wash(&dl, on.min, on.max, on.ease(t::BAND, t::BUTTON_HOVER, t::BUTTON_PRESS));
+            fill(&dl, [on.min[0], on.max[1] - 1.0], on.max, t::LINE);
+            fill(&dl, on.min, [on.min[0] + RAIL_W + 1.0, on.max[1]], ink);
+            text(ui, &dl, on.min[0] + 12.0, on.min[1], size::BLOCK, w - 24.0, t::TEXT, &words);
+            on.ring(ui, &dl, false);
+            up = on.clicked;
         });
-        drag::scroll_near_edge(ui);
+        end_at(ui, end);
+        if up {
+            ui.set_scroll_y(to.max(0.0));
+        }
+    }
+    FORMS.with(|f| {
+        let mut f = f.borrow_mut();
+        f.inside.retain(|(of, _)| of != id);
+        f.inside.push((id.to_owned(), chain));
     });
+    drag::scroll_near_edge(ui);
 }
 
 /// Where form `id` is at its top, as crumbs after the tag's own name:
@@ -319,7 +358,7 @@ pub(crate) fn form(ui: &Ui, id: &str, body: impl FnOnce()) {
 pub(crate) fn crumbs(ui: &Ui, id: &str, tag: &str, width: f32) {
     let chain = FORMS.with(|f| f.borrow().inside.iter().find(|(of, _)| of == id).map(|(_, c)| c.clone()).unwrap_or_default());
     let words: Vec<(&str, [f32; 4])> =
-        std::iter::once((tag, t::TEXT)).chain(chain.iter().map(|s| (s.words.as_str(), rail(s.depth)))).collect();
+        std::iter::once((tag, t::TEXT)).chain(chain.iter().map(|s| (s.words.as_str(), s.ink))).collect();
     if let Some(n) = crumb_row(ui, id, &words, width) {
         let to = n.checked_sub(1).and_then(|n| chain.get(n)).map_or(0.0, |s| s.at);
         FORMS.with(|f| f.borrow_mut().go = Some((id.to_owned(), to)));
@@ -333,12 +372,30 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
     let dl = theme::paint();
     let mut at = x;
     let mut hit = None;
+    let widths: Vec<f32> = words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * space::ICON).ceil()).collect();
+    let gone = left_out(&widths, width);
     for (n, (word, ink)) in words.iter().enumerate() {
-        let w = (ui.calc_text_size(word)[0] + 2.0 * space::ICON).ceil();
-        if at + w > x + width {
-            text(ui, &dl, at, y, size::BUTTON, x + width - at, t::DIM, "\u{2026}");
-            break;
+        let w = widths[n];
+        if gone.contains(&n) {
+            // One mark for them all: it goes to the last level left out.
+            if n + 1 == gone.end {
+                ui.set_cursor_screen_pos([at, y]);
+                let all = words[gone.clone()].iter().map(|(w, _)| *w).collect::<Vec<_>>().join("  \u{203a}  ");
+                let tip = Tip::new(&all, "The levels there is no room for; a press goes to the last of them");
+                let on = tight(ui, || touch(ui, &label("\u{2026}", &format!("{id}-crumb-more")), [MORE_W - NEXT_W, size::BUTTON], &tip));
+                fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
+                text(ui, &dl, at + space::ICON, y, size::BUTTON, MORE_W, t::DIM, "\u{2026}");
+                on.ring(ui, &dl, false);
+                if on.clicked {
+                    hit = Some(n);
+                }
+                at += MORE_W - NEXT_W;
+                icon::draw_at(ui, Icon::Closed, [at - 1.0, y + 3.0], 14.0, 0.7);
+                at += NEXT_W;
+            }
+            continue;
         }
+        let w = w.min((x + width - at).max(1.0));
         let here = n + 1 == words.len();
         ui.set_cursor_screen_pos([at, y]);
         let does = if here { "You are here" } else { "Goes to this level" };
@@ -352,18 +409,38 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
         at += w;
         if !here {
             icon::draw_at(ui, Icon::Closed, [at - 1.0, y + 3.0], 14.0, 0.7);
-            at += 12.0;
+            at += NEXT_W;
         }
     }
     end_at(ui, [x, y + size::BUTTON]);
     hit
 }
 
+/// The arrow between two crumbs, and the mark for those with no room.
+const NEXT_W: f32 = 12.0;
+const MORE_W: f32 = 32.0;
+
+/// The crumbs of `widths` left out of `room`: from the second on, as few as
+/// let the first and the last ones stand.
+fn left_out(widths: &[f32], room: f32) -> std::ops::Range<usize> {
+    let whole: f32 = widths.iter().sum::<f32>() + NEXT_W * widths.len().saturating_sub(1) as f32;
+    if whole <= room || widths.len() < 3 {
+        return 0..0;
+    }
+    let mut left = whole + MORE_W;
+    let mut to = 1;
+    while to + 1 < widths.len() && left > room {
+        left -= widths[to] + NEXT_W;
+        to += 1;
+    }
+    1..to
+}
+
 /// A section of a form: its header folds it, Left and Right too, and
 /// `body` draws what is in it beside its rail. `note` is a count after its
 /// name.
 pub(crate) fn section(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, body: impl FnOnce()) {
-    section_with(ui, id, words, note, open, 0.0, || (), body);
+    Head { id, words, note, ..Head::default() }.show(ui, open, |_| (), || (), body);
 }
 
 /// How wide a section `deep` levels in is, in the form being drawn.
@@ -371,24 +448,58 @@ pub(super) fn section_width(ui: &Ui, deep: usize) -> f32 {
     (size::SECTION_W - deep as f32 * RAIL).min(ui.content_region_avail()[0]).max(120.0)
 }
 
-/// [`section`] with `tools` drawn in the last `tools_w` points of its
-/// header: a block's.
+/// A section's header.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Head<'a> {
+    pub id: &'a str,
+    pub words: &'a str,
+    /// A count after its name.
+    pub note: &'a str,
+    /// Its rail's colour; its level's when `None`.
+    pub ink: Option<[f32; 4]>,
+    /// The page's own row cursor is on it.
+    pub here: bool,
+    /// The room its tools take at its right.
+    pub tools_w: f32,
+}
+
+impl Head<'_> {
+    /// Draw the section: `on` runs with the header's part the last item (a
+    /// menu, a drop), `tools` in the last [`Head::tools_w`] points of the
+    /// header, `body` under it while it is open.
+    pub(crate) fn show(&self, ui: &Ui, open: &mut bool, on_head: impl FnOnce(&Touch), tools: impl FnOnce(), body: impl FnOnce()) {
+        let Head { id, words, note, tools_w, .. } = *self;
+        section_with(ui, self, [id, words, note], open, tools_w, on_head, tools, body);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(super) fn section_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, tools_w: f32, tools: impl FnOnce(), body: impl FnOnce()) {
+fn section_with(
+    ui: &Ui,
+    head: &Head<'_>,
+    [id, words, note]: [&str; 3],
+    open: &mut bool,
+    tools_w: f32,
+    on_head: impl FnOnce(&Touch),
+    tools: impl FnOnce(),
+    body: impl FnOnce(),
+) {
     let [x, y] = ui.cursor_screen_pos();
     let deep = depth();
     let w = section_width(ui, deep);
+    let ink = head.ink.unwrap_or_else(|| rail(deep));
     let dl = theme::paint();
     wash(&dl, [x, y], [x + w, y + size::BLOCK], t::BAND);
     let tip = Tip::new(words, "Folds and opens the section").key(Bound::Own("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, theme::faded(t::BUTTON_HOVER, 0.5), t::BUTTON_PRESS));
     line(&dl, [x, y], [x + w, y + size::BLOCK], t::BAND_EDGE);
-    fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], rail(deep));
+    fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
     let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::EDGE;
     text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
-    on.ring(ui, &dl, false);
+    finish(ui, &dl, [x, y], [x + w, y + size::BLOCK], on.focused || head.here, false);
     folded(ui, &on, open);
+    on_head(&on);
     if tools_w > 0.0 {
         ui.set_cursor_screen_pos([x + w - tools_w, y + 2.0]);
         tools();
@@ -396,7 +507,7 @@ pub(super) fn section_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mu
     end_at(ui, [x, y + size::BLOCK + 2.0]);
     let at = FORMS.with(|f| {
         let mut f = f.borrow_mut();
-        f.sections.push(Section { words: words.to_owned(), depth: deep, top: y, foot: y + size::BLOCK, at: y - ui.window_pos()[1] + ui.scroll_y() });
+        f.sections.push(Section { words: words.to_owned(), depth: deep, ink, top: y, foot: y + size::BLOCK, at: y - ui.window_pos()[1] + ui.scroll_y() });
         f.sections.len() - 1
     });
     if *open {
@@ -406,7 +517,7 @@ pub(super) fn section_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mu
         ui.unindent_by(RAIL);
         FORMS.with(|f| f.borrow_mut().depth = deep);
         let foot = ui.cursor_screen_pos()[1];
-        fill(&dl, [x, y + size::BLOCK], [x + RAIL_W, foot], rail(deep));
+        fill(&dl, [x, y + size::BLOCK], [x + RAIL_W, foot], ink);
         FORMS.with(|f| {
             if let Some(s) = f.borrow_mut().sections.get_mut(at) {
                 s.foot = foot;
@@ -422,7 +533,7 @@ mod tests {
 
     #[test]
     fn a_line_is_inside_each_section_around_it() {
-        let s = |words: &str, depth, top, foot| Section { words: words.into(), depth, top, foot, at: top };
+        let s = |words: &str, depth, top, foot| Section { words: words.into(), depth, ink: rail(depth), top, foot, at: top };
         let all = [
             s("Object", 0, 0.0, 100.0),
             s("Vehicle", 0, 100.0, 400.0),
@@ -435,5 +546,14 @@ mod tests {
         assert_eq!(at(200.0), ["Vehicle", "Seats", "Driver"]);
         assert_eq!(at(320.0), ["Vehicle", "Suspension"]);
         assert!(at(500.0).is_empty());
+    }
+
+    #[test]
+    fn crumbs_leave_out_the_middle() {
+        let widths = [60.0, 60.0, 60.0, 60.0];
+        assert!(left_out(&widths, 280.0).is_empty());
+        assert_eq!(left_out(&widths, 250.0), 1..2);
+        assert_eq!(left_out(&widths, 10.0), 1..3, "where it is stays");
+        assert!(left_out(&widths[..2], 10.0).is_empty());
     }
 }

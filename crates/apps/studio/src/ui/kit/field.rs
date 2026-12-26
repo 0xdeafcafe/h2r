@@ -12,7 +12,7 @@ use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, over, text, touch};
+use super::touch::{Touch, end_at, fill, finish, label, line, over, scroll, text, touch};
 use crate::theme::{self, Pose};
 use crate::ui::controls;
 
@@ -49,6 +49,7 @@ fn well(on: &Touch, change: Change) -> ([f32; 4], [f32; 4]) {
 
 /// Dear ImGui's own frame drawn clear: the box under it is the kit's.
 fn bare<T>(draw: impl FnOnce() -> T) -> T {
+    let _boxed = theme::boxed();
     const FRAME: [StyleColor; 4] = [StyleColor::FrameBg, StyleColor::FrameBgHovered, StyleColor::FrameBgActive, StyleColor::Border];
     for c in FRAME {
         theme::push_colour(c, theme::FLAT_BUTTON);
@@ -56,6 +57,64 @@ fn bare<T>(draw: impl FnOnce() -> T) -> T {
     let out = draw();
     theme::pop_colours(FRAME.len() as i32);
     out
+}
+
+/// The kit's box round a part of Dear ImGui's that the page drives itself:
+/// a number it checks before it is stored, text it stores on Return.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Boxed<'a> {
+    pub tip: Tip<'a>,
+    pub width: f32,
+    pub icon: Option<Icon>,
+    /// How far its value is between its known ends, 0 to 1.
+    pub along: Option<f32>,
+    /// The colour of the axis it holds, at its left.
+    pub axis: Option<[f32; 4]>,
+    pub change: Change,
+}
+
+impl Boxed<'_> {
+    /// `draw` draws the part, in the width it is given. The part stays the
+    /// last item.
+    pub(crate) fn show<T>(&self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
+        let [x, y] = ui.cursor_screen_pos();
+        let max = [x + self.width, y + size::FIELD];
+        let dl = theme::paint();
+        fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
+        if let Some(along) = self.along {
+            let end = x + self.width * along.clamp(0.0, 1.0);
+            fill(&dl, [x, y], [end, max[1]], t::VALUE);
+            fill(&dl, [end - 1.0, y], [end, max[1]], t::ACCENT);
+        }
+        let mut lead = 0.0;
+        if let Some(icon) = self.icon {
+            icon::draw_at(ui, icon, [x + space::FIELD - 1.0, y + 2.0], 14.0, 1.0);
+            lead = 14.0 + space::ICON;
+        }
+        if lead > 0.0 {
+            ui.set_cursor_screen_pos([x + lead, y]);
+        }
+        let out = bare(|| draw((self.width - lead).max(1.0)));
+        tips::offer(ui, &self.tip, [x, y], max);
+        if let Some(ink) = self.axis {
+            fill(&dl, [x, y], [x + theme::AXIS_EDGE, max[1]], ink);
+        }
+        line(&dl, [x, y], max, self.change.edge());
+        finish(ui, &dl, [x, y], max, item_focused(ui), false);
+        out
+    }
+}
+
+/// The text of a [`Boxed`], `width` wide. Whether Return stored it: the
+/// page reads the item for every other way out.
+pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32) -> bool {
+    theme::push_colour(StyleColor::TextDisabled, t::DIM);
+    theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, ((size::FIELD - theme::FONT_SIZE) * 0.5).max(0.0)]);
+    ui.set_next_item_width(width);
+    let entered = ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true).build();
+    theme::pop_vars(1);
+    theme::pop_colours(1);
+    entered
 }
 
 /// Whether the item just drawn has the keyboard: typed in, or ringed.
@@ -76,12 +135,17 @@ pub(crate) struct Combo<'a> {
     width: f32,
     height: f32,
     change: Change,
+    open: bool,
+    ink: [f32; 4],
     off: Option<&'a str>,
 }
 
+/// A list longer than this has a search at its top.
+const LONG: usize = 14;
+
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, tip, shown, width, height: size::FIELD, icon: None, change: Change::None, off: None }
+        Self { id, tip, shown, width, height: size::FIELD, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
     }
 
     /// A toolbar's combo is taller than a field's.
@@ -97,6 +161,18 @@ impl<'a> Combo<'a> {
 
     pub(crate) fn change(mut self, change: Change) -> Self {
         self.change = change;
+        self
+    }
+
+    /// Open its list this frame: a key of the page's own asked for it.
+    pub(crate) fn open(mut self, now: bool) -> Self {
+        self.open = now;
+        self
+    }
+
+    /// The colour of a value that is not one of the choices.
+    pub(crate) fn ink(mut self, ink: [f32; 4]) -> Self {
+        self.ink = ink;
         self
     }
 
@@ -120,7 +196,7 @@ impl<'a> Combo<'a> {
             x += side + space::ICON;
         }
         let arrow = on.max[0] - 16.0;
-        text(ui, &dl, x, on.min[1], self.height, arrow - x, t::TEXT, self.shown);
+        text(ui, &dl, x, on.min[1], self.height, arrow - x, self.ink, self.shown);
         icon::draw_at(ui, Icon::Down, [arrow, y], side, 1.0);
         on.ring(ui, &dl, false);
         on
@@ -128,19 +204,31 @@ impl<'a> Combo<'a> {
 
     /// Pick one of `options`. The list opens with the choice in effect
     /// under the pointer, a press dragged into it picks where it is let
-    /// go, the arrows step the choice, and letters jump to a name.
+    /// go, the arrows step the choice, and letters jump to a name. A long
+    /// list opens under the field with a search. `on` past the end is no
+    /// choice in effect.
     pub(crate) fn choose(&self, ui: &Ui, options: &[&str], on: usize) -> Option<usize> {
         let at = self.face(ui);
         let list = format!("##{}-list", self.id);
         let field = controls::popup_anchor::Rect { min: at.min, max: at.max };
-        if self.off.is_none() && (at.pressed || (at.clicked && at.focused)) {
-            menu::open_below(ui, &list, at.pressed);
+        let long = options.len() > LONG;
+        if self.off.is_none() && (at.pressed || self.open || (at.clicked && at.focused)) {
+            if self.open && !at.pressed {
+                super::keys::take();
+            }
+            if long {
+                TYPED.set(None);
+            }
+            menu::open_below(ui, &list, at.pressed && !long);
         }
         let step = i32::from(at.key(ui, Key::DownArrow)) - i32::from(at.key(ui, Key::UpArrow));
         let stepped = on.saturating_add_signed(step as isize).min(options.len().saturating_sub(1));
         let mut picked = (step != 0 && stepped != on).then_some(stepped);
         if at.focused && theme::posed().is_none() && !ui.is_popup_open(&list) {
             picked = picked.or_else(|| super::keys::jump(ui, options.iter().copied(), Some(on)));
+        }
+        if long {
+            return self.found(ui, &list, options, on).or(picked).filter(|_| self.off.is_none());
         }
         if let Some(_list) = menu::popup_over(ui, &list, field, on, options.len()) {
             for (n, words) in options.iter().enumerate() {
@@ -150,6 +238,43 @@ impl<'a> Combo<'a> {
             }
         }
         picked.filter(|_| self.off.is_none())
+    }
+
+    /// The open list of many choices, those with the words typed. Return
+    /// picks the first.
+    fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize) -> Option<usize> {
+        let _list = menu::popup(ui, list)?;
+        let w = self.width.max(200.0);
+        let (mut typed, _) = TYPED.take().unwrap_or_default();
+        let opening = ui.is_window_appearing();
+        if opening {
+            ui.set_keyboard_focus_here();
+        }
+        search(ui, &format!("{}-find", self.id), Tip::new("Find a choice", "Shows only the choices with these words"), "Find a choice", &mut typed, w);
+        let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+        let hits: Vec<usize> =
+            (0..options.len()).filter(|n| typed.trim().is_empty() || super::find::fits(options[*n], typed.trim()).is_some()).collect();
+        let mut picked = None;
+        let h = hits.len().clamp(1, 16) as f32 * size::MENU_ROW;
+        scroll(ui, &format!("##{}-found", self.id), [w, h], || {
+            if hits.is_empty() {
+                note(ui, "None by that name");
+            }
+            for (at, n) in hits.iter().enumerate() {
+                let row = MenuRow::new(&format!("{}-{n}", self.id), options[*n]).radio(*n == on).show(ui);
+                if opening && *n == on {
+                    ui.set_scroll_here_y(0.5);
+                }
+                if row || (enter && at == 0 && !typed.trim().is_empty()) {
+                    picked = Some(*n);
+                }
+            }
+        });
+        if picked.is_some() {
+            ui.close_current_popup();
+        }
+        TYPED.set(Some((typed, false)));
+        picked
     }
 }
 
