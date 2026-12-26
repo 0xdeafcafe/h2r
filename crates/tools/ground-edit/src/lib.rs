@@ -1,0 +1,74 @@
+//! Studio's ground (docs/apps/studio/ground.md): one height sheet over the
+//! level, cut into blocks.
+//!
+//! - [`sheet`]: [`Ground`], the heights, holes and locks. A block is one of
+//!   the running game's live patches: 32 world units, 64 x 64 cells, heights
+//!   in 1/512 of a unit. Neighbouring blocks share their edge samples, so
+//!   there is no seam to keep in step.
+//! - [`op`]: [`Op`], everything that changes a ground, as a value. An op
+//!   reads the ground, drafts new values and commits them in one go, so it
+//!   either happens whole or not at all.
+//! - [`edit`]: [`Change`], what an op did: the blocks whose patch differs,
+//!   and the [`Edit`] that undoes or repeats it exactly. [`History`] keeps
+//!   them.
+//! - [`brush`]: strokes and ramps. [`drag`]: a stroke while the mouse is
+//!   down, which ends as the same ground the whole stroke would give.
+//! - [`patch`]: a block as `world.patch.set` takes it.
+//!
+//! Heights are whole numbers and every sum is plain arithmetic (`+ - * /`,
+//! `sqrt`, `floor`, `round`), so the same op on the same ground gives the
+//! same bits on every machine and in the browser. Nothing here opens a file,
+//! starts a thread or reads a clock.
+#![forbid(unsafe_code)]
+
+pub mod brush;
+pub mod drag;
+pub mod edit;
+pub mod op;
+pub mod patch;
+pub mod sheet;
+mod swath;
+
+pub use brush::{Brush, Ramp, Side, Stroke};
+pub use drag::Drag;
+pub use edit::{Change, Edit, History, Work};
+pub use mesh_edit::Falloff;
+pub use op::Op;
+pub use patch::Patch;
+pub use sheet::{BlockId, Ground};
+
+/// Why an op or a ground was refused. Nothing has changed when one is
+/// returned.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum Error {
+    /// The sheet's place, size or samples.
+    #[error("ground: {0}")]
+    Sheet(String),
+    /// A value the op cannot take.
+    #[error("{what}: {why}")]
+    Bad { what: &'static str, why: String },
+    /// A block's heights would not fit the game's patch.
+    #[error("block {block:?} would be {rise:.1} units from its lowest to its highest point, and the game holds {max:.1}")]
+    TooTall { block: BlockId, rise: f32, max: f32 },
+    /// An edit made on another state of the ground.
+    #[error("this edit was made on a different state of the ground")]
+    Stale,
+}
+
+pub(crate) fn bad(what: &'static str, why: impl Into<String>) -> Error {
+    Error::Bad { what, why: why.into() }
+}
+
+/// `v` as a `f64`, refused unless it is finite and in `lo..=hi`.
+pub(crate) fn within(what: &'static str, v: f32, lo: f32, hi: f32) -> Result<f64> {
+    if v.is_finite() && v >= lo && v <= hi {
+        Ok(f64::from(v))
+    } else {
+        Err(bad(what, format!("{v} is not between {lo} and {hi}")))
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests;
