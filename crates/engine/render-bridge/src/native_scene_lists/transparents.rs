@@ -105,7 +105,7 @@ fn entry_depth(m: &dyn GuestMemory, position: [f32; 3], radius: Option<f32>) -> 
     Ok(depth)
 }
 
-fn geometry_class(flags: u8) -> u32 { [3, 1, 2, 0][usize::from(flags & 3)] }
+fn geometry_class(flags: u8) -> u32 { frame_scene::layer_sort::geometry_class(flags) as u32 }
 
 fn full(m: &dyn GuestMemory, eax: u32) -> Result<Output> {
     let mut out = Output {

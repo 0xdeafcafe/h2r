@@ -42,6 +42,7 @@ workspace_library(
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-world:sim-world",
         "//crates/formats/rules:rules",
+        "//crates/formats/variants:variants",
         "//crates/recompiler/simd:simd",
     ],
 )
@@ -60,6 +61,7 @@ workspace_test(
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-world:sim-world",
         "//crates/formats/rules:rules",
+        "//crates/formats/variants:variants",
         "//crates/recompiler/simd:simd",
     ],
 )

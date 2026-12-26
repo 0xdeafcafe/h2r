@@ -577,10 +577,11 @@ pub fn record_items_with(
         if receiver && caster {
             lists[1].append(&mut out, shader, level, layers, argument);
         }
-        if receiver {
-            lists[0].append(&mut out, shader, level, layers, argument);
-        } else if caster {
-            lists[1].append(&mut out, shader, level, layers, argument);
+        match frame_scene::layer_sort::primitive_list_index(kind, receiver, caster) {
+            1 => lists[0].append(&mut out, shader, level, layers, argument),
+            2 => lists[1].append(&mut out, shader, level, layers, argument),
+            -1 => {}
+            _ => return Err(Refusal::Unsupported),
         }
     }
     Ok(out)

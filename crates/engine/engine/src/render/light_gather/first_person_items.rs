@@ -389,12 +389,7 @@ fn material(m: &dyn GuestMemory, record: u32, definition: Mode, part: Part, kind
 /// The sorted entry's class, `0x00040e10` on the shader's flags `+0x16`
 /// (DL bit 0, CL bit 1, `0x000413cd`..`0x000413d8`).
 fn sorted_class(flags: u8) -> u32 {
-    match (flags & 1 != 0, flags & 2 != 0) {
-        (false, false) => 3,
-        (false, true) => 2,
-        (true, false) => 1,
-        (true, true) => 0,
-    }
+    frame_scene::layer_sort::geometry_class(flags) as u32
 }
 
 /// The prologue's writes (`0x0003fdf0`..`0x0003fe3d`): the sorted list's

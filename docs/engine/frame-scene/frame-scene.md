@@ -65,7 +65,7 @@ The guest thread becomes the sim thread. It never waits for the GPU. The render 
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `frame-scene` | draw records, transparent ordering, the builder, the two-scene history and the blend | `frame-types`, `timeline`, `bytemuck`, `serde` |
+| `frame-scene` | draw records, primitive list selection and transparent ordering (both in `layer_sort`), the builder, the two-scene history and the blend | `frame-types`, `timeline`, `bytemuck`, `serde` |
 | `scene-extract` | guest records and the simulation's view builders | `frame-scene`, typed simulation readers, plus `engine` with the default `frame-step` feature |
 | `native-render` | `FrameScene` to wgpu and the remaining render hooks | `frame-scene`, `scene-extract` without default features, `gfx`, `shaders`, `tags`, `map`, `wgpu` |
 | `gfx` | the data types both sides need: `ResolvedDraw` and its parts, `PixelRect`, the packet and target types (`ExternalTarget`, `ExternalDraws`, `ExternalBundles`, `TargetCopy`), and the NV2A pipeline key (`d3d::nv2a`'s `NativeDrawKey`, `NativeDrawMaterial`, `NativeDrawProgram`, `w_buffered`, `d3d_fog`) | as before |

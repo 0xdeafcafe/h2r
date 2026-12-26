@@ -89,7 +89,7 @@ jobs:
       # so one push reports every break.
       - name: Run synthetic unit tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p ir -p runtime -p asf -p xiso -p snapshot -p host-dirs --lib
+        run: cargo test --locked -p ir -p runtime -p asf -p xiso -p snapshot -p host-dirs -p frame-scene --lib
       - name: Check the guest C ABI
         if: ${{ !cancelled() }}
         run: cargo test --locked -p runtime --test layout
