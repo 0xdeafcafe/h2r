@@ -117,7 +117,6 @@ mod place;
 mod water;
 mod inspect;
 mod world_pick;
-pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 mod model_damage;
@@ -1008,6 +1007,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"block":"netgame_flags","index":"integer","select?":"boolean"}"#,
         r#"{"type":"integer","identifier":"integer","meaning":"string","members":"[integer]","position":"integer|null","next_free":"integer","selected":"integer"}"#,
         r#"{"block":"netgame_flags","index":0,"select":true}"#,
+    ),
+    def(
+        m::SCENARIO_FIX_FLAGS,
+        "Put every netgame flag the game leaves out in play, in one undo step: a flag spawn, bomb spawn or goal gets the flags its type and team need (problems.list lists them, area flags). `fixed` is empty when there was none",
+        "{}",
+        r#"{"fixed":"[integer]"}"#,
+        "{}",
     ),
     def(
         m::VOLUME_LIST,

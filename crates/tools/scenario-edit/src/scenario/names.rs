@@ -448,7 +448,7 @@ impl Scenario {
 
     /// The string ID of `text`: the map's own when its table has it, else
     /// a provisional one a save replaces ([`Self::volume_rows`]).
-    fn volume_string(&mut self, text: &str) -> Result<u32> {
+    pub(super) fn volume_string(&mut self, text: &str) -> Result<u32> {
         let table = self.strings.as_ref().ok_or(Error::Refused(
             "the scenario was read without its map's string table",
         ))?;

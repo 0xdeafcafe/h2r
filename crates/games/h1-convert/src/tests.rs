@@ -260,8 +260,37 @@ fn a_plan_replaces_the_base_scenarios_spawns_and_flags_and_empties_its_items() {
         Value::Int(3),
         "the channel Halo 2 pairs by"
     );
+    // A teleporter is in play whatever the flag count; it has no flags.
+    assert_eq!(back.get(f, 0, "flags").unwrap(), Value::Int(0));
     let e = BlockKind::NetgameEquipment;
     assert!(back.block(e).is_empty());
     assert!(back.block(BlockKind::Weapons).is_empty());
+}
+
+/// Every flag of a Halo 1 map is one the game takes: Halo 1 has no flags on
+/// its netgame flags, and Halo 2 skips a stand without them.
+#[test]
+fn a_written_flag_is_in_play() {
+    use crate::apply::apply;
+    use crate::placements::{Flag, H2Flag, Plan};
+    use scenario_edit::layout::flag_rules::{in_play, needed};
+    use scenario_edit::{BlockKind, Scenario};
+    let bytes = scenario_edit::fixture::fixture_at_end();
+    let mut base = map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let mut s = Scenario::read(&mut base).unwrap();
+    let kinds = [H2Flag::CtfFlagSpawn, H2Flag::CtfFlagReturn, H2Flag::OddballSpawn];
+    let plan = Plan {
+        flags: kinds
+            .map(|kind| Flag { position: [1.0; 3], facing: 0.0, kind, team: 1 })
+            .to_vec(),
+        ..Default::default()
+    };
+    apply(&mut s, &plan).unwrap();
+    let flags = |i| s.get(BlockKind::NetgameFlags, i, "flags").unwrap().as_int().unwrap() as u16;
+    for (i, kind) in kinds.into_iter().enumerate() {
+        assert_eq!(flags(i), needed(kind.raw(), 1), "{kind:?}");
+    }
+    assert!(in_play(flags(0), 0) && in_play(flags(0), 1), "a team's stand");
+    assert!((0..3).all(|n| in_play(flags(1), n)), "a goal");
 }
 

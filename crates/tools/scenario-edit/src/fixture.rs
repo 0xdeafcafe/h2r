@@ -142,7 +142,8 @@ pub fn fixture() -> Vec<u8> {
     for k in 0..4 {
         putf(&mut b, e + 4 * k, 3.0);
     }
-    b[e + 0x10..e + 0x14].copy_from_slice(&[2, 0, 1, 0]);
+    // A bomb spawn of team 1, in play as retail's are.
+    b[e + 0x10..e + 0x18].copy_from_slice(&[2, 0, 1, 0, 0, 0, 3, 0]);
     block(&mut b, 0x120, 1, NETGAME_AT);
     let e = sfile(NETGAME_AT);
     b[e + 0xe..e + 0x10].copy_from_slice(&30i16.to_le_bytes());
