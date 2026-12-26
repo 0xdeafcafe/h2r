@@ -55,7 +55,8 @@ pub fn of(e: &Entry) -> Option<Sig> {
         id::TELEPORT => given(&[O, Type::Vec], None),
         id::MOVE_TO => given(&[O, Type::Vec, Type::Time], None),
         id::SHOW_AREA => given(&[Z, T_], None),
-        id::SOUND_AT => given(&[Type::SOUND, O], None),
+        // The place may be an object, as `teleport`'s may.
+        id::SOUND_AT => given(&[Type::SOUND, Type::Vec], None),
         id::SOUND_TO => given(&[Type::SOUND, P], None),
         id::SOUND_TO_TEAM => given(&[Type::SOUND, T], None),
         id::SOUND_TO_ALL | id::MUSIC => given(&[Type::SOUND], None),

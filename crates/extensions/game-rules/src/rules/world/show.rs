@@ -633,6 +633,13 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string());
         }
+        Cue::Placed(sound) => {
+            sound.check(&tags).map_err(|e| e.to_string())?;
+            let path = &tags[usize::from(sound.sound)].path;
+            return super::audio::play_placed(cx, sound.at, path)
+                .await
+                .map_err(|e| e.to_string());
+        }
         Cue::Message(message) => message,
         Cue::Walls(_) => return Err("a walls cue is read before the blob".into()),
         Cue::Pick(_) => return Err("an offer cue is read before the blob".into()),

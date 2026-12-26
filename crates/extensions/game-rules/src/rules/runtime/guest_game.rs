@@ -342,6 +342,12 @@ impl Game for GuestGame<'_> {
                 crate::rules::world::audio::outgoing(call)
                     .map(|(to, path)| Call::SoundTo { to, path })
             }
+            id::SOUND_AT => match call.args.as_slice() {
+                [Arg::Tag(Some(path)), Arg::Fixed(x), Arg::Fixed(y), Arg::Fixed(z)] => {
+                    Some(Call::SoundAt { at: [*x, *y, *z], path: path.clone() })
+                }
+                _ => None,
+            },
             // The verifier holds the name to the game's own events.
             id::ANNOUNCE => match call.args.as_slice() {
                 [Arg::Text(name), Arg::Player(Some(player))] => ::rules::voice::event(name)

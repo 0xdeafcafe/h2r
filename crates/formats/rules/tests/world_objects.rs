@@ -271,6 +271,31 @@ on tick {
 }
 
 #[test]
+fn a_placed_sound_plays_at_a_point_or_where_an_object_is() {
+    let src = "rules \"Horn\" 1
+type slayer
+requires audio.play
+label pad: object
+on kill(victim, killer) {
+    sound_at(\"sound/horn\", vec(1.0, -2.0, 3.0))
+    sound_at(\"sound/horn\", pad)
+}
+";
+    let ir = compile(src).unwrap();
+    let mut g = FakeGame::with_players(1);
+    g.label("pad", PLATFORM, 0, 1);
+    g.object_positions.insert(PLATFORM, at(30, 40, 5));
+    let mut vm = Vm::new(ir, 0, 0).unwrap();
+    vm.begin_tick(1);
+    vm.fire(&mut g, Input::Kill { victim: 0, killer: None });
+    assert!(g.placed_sounds.is_empty(), "a queued call is made at the next boundary");
+    vm.begin_tick(2);
+    vm.flush_queue(&mut g);
+    let horn = || "sound/horn".to_string();
+    assert_eq!(g.placed_sounds, [(horn(), at(1, -2, 3)), (horn(), at(30, 40, 5))]);
+}
+
+#[test]
 fn vec_arithmetic_reads_and_a_let() {
     let src = "rules \"Math\" 1
 type slayer

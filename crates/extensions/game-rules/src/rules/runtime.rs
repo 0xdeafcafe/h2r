@@ -205,6 +205,8 @@ pub const ACTIONS: &[u16] = &[
     id::SOUND_TO,
     id::SOUND_TO_TEAM,
     id::SOUND_TO_ALL,
+    // Played at a point on every machine, and sent as a cue.
+    id::SOUND_AT,
     // A game event posted at the boundary (`super::start_line::announce`).
     id::ANNOUNCE,
     // Kept in the VM's state; the spawn chooser's hooks read it
@@ -395,6 +397,11 @@ pub enum Call {
     /// for this machine's players, made at the boundary by
     /// [`Runtime::pre_tick`] (`super::world::audio`).
     SoundTo { to: ::rules::show::To, path: String },
+    /// `sound_at`: a cue and a play at a point, in 16.16 world units, made
+    /// at the boundary by [`Runtime::pre_tick`] (`super::world::audio`).
+    SoundAt { at: [i32; 3], path: String },
+    /// The play of a placed sound the boundary published, on this machine.
+    PlayAt { at: [i32; 3], path: String },
     /// `announce`: a game event with the player as its cause
     /// (`super::start_line::announce`).
     Announce { event: ::rules::voice::GameEvent, player: u8 },
@@ -449,6 +456,7 @@ impl Call {
             Call::NextRound => "next_round",
             Call::Message(_) => "message",
             Call::SoundTo { .. } | Call::Play { .. } => "sound",
+            Call::SoundAt { .. } | Call::PlayAt { .. } => "sound_at",
             Call::Announce { .. } => "announce",
             Call::SetLoadout { .. } => "set_loadout",
             Call::Put(_) => "put_object",
@@ -1515,21 +1523,24 @@ impl Runtime {
         // machine that is not the authority shows none.
         let (messages, rest): (Vec<Call>, Vec<Call>) = std::mem::take(&mut r.pending)
             .into_iter()
-            .partition(|c| matches!(c, Call::Message(_) | Call::SoundTo { .. }));
+            .partition(|c| matches!(c, Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. }));
         let mut plays = Vec::new();
         let held = match r.authority {
             Some(true) => {
                 let mut outgoing = Vec::new();
                 let mut sounds = Vec::new();
+                let mut placed = Vec::new();
                 for c in messages {
                     match c {
                         Call::Message(o) => outgoing.push(o),
                         Call::SoundTo { to, path } => sounds.push((to, path)),
+                        Call::SoundAt { at, path } => placed.push((at, path)),
                         _ => {}
                     }
                 }
                 super::world::show::publish(m, r.vm.ir(), tick, outgoing);
                 plays = super::world::audio::publish(m, r.vm.ir(), tick, sounds);
+                plays.extend(super::world::audio::publish_placed(r.vm.ir(), tick, placed));
                 Vec::new()
             }
             None => messages,

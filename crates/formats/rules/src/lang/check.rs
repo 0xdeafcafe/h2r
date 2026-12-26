@@ -3549,8 +3549,17 @@ impl<'s> Cx<'s> {
         let mut ok = true;
         for (k, (a, &want)) in args.iter().zip(&wants).enumerate() {
             // The object moved and the place it goes to.
-            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2 {
+            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2 || entry.id == id::SOUND_AT && k == 1 {
                 ok &= self.moved_arg(a, want, k, offset_form, name).is_some();
+                continue;
+            }
+            if entry.id == id::SOUND_AT
+                && let ExprKind::Str(path) = &a.kind
+                && path.starts_with(crate::labels::ANNOUNCER)
+            {
+                let m = format!("{path} is the announcer's, which has no place: play it with sound_to, sound_to_team or sound_to_all");
+                self.err("type.mismatch", a.pos, m);
+                ok = false;
                 continue;
             }
             match self.expect(a, want, Some(name)) {
@@ -3617,6 +3626,7 @@ impl<'s> Cx<'s> {
     /// name: how the player's own machine takes a position the host sets is
     /// not researched) and the place it goes to: a `vec`, or an object,
     /// whose position it is (with an offset after it, only an object).
+    /// `sound_at`'s place is checked the same way.
     fn moved_arg(&mut self, a: &'s Expr, want: Type, k: usize, offset_form: bool, name: &'s str) -> Option<Type> {
         let saved = self.arg_of;
         self.arg_of = Some(name);

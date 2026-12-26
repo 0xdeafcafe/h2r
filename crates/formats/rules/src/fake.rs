@@ -86,6 +86,9 @@ pub struct FakeGame {
     pub messages: Vec<FakeMessage>,
     /// Sounds played, in call order (each is in [`FakeGame::calls`] too).
     pub sounds: Vec<FakeSound>,
+    /// Sounds played at a point, in call order: the sound's tag path and the
+    /// point in 16.16 world units.
+    pub placed_sounds: Vec<(String, [i32; 3])>,
     /// Game events announced, in call order: the event as the script names
     /// it and the player it is about.
     pub announced: Vec<(String, u8)>,
@@ -1005,6 +1008,12 @@ impl Game for FakeGame {
                         audience,
                     });
                 }
+            }
+            return;
+        }
+        if call.entry.id == id::SOUND_AT {
+            if let [Arg::Tag(Some(path)), Arg::Fixed(x), Arg::Fixed(y), Arg::Fixed(z)] = call.args.as_slice() {
+                self.placed_sounds.push((path.clone(), [*x, *y, *z]));
             }
             return;
         }

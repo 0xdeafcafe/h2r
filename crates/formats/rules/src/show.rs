@@ -120,6 +120,46 @@ impl SoundCue {
     }
 }
 
+/// A placed sound's cue: a sound of the blob's tag table, played at a point
+/// of the world on every machine (`sound_at`). Who hears it is the game's own
+/// falloff from each player's view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlacedCue {
+    /// The sound, an index into the blob's tag table; its entry must be of
+    /// the sound group ([`SoundCue::check`]).
+    pub sound: u16,
+    /// The point, in 16.16 world units.
+    pub at: [i32; 3],
+}
+
+impl PlacedCue {
+    /// The payload: the sound, then the point.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = self.sound.to_le_bytes().to_vec();
+        for v in self.at {
+            out.extend(v.to_le_bytes());
+        }
+        out
+    }
+
+    /// Reads a payload: exactly the sound and the point.
+    pub fn decode(bytes: &[u8]) -> Result<PlacedCue, CueError> {
+        let mut r = Reader(bytes);
+        let sound = r.u16()?;
+        let at = [r.i32()?, r.i32()?, r.i32()?];
+        if !r.0.is_empty() {
+            return Err(CueError::TrailingBytes);
+        }
+        Ok(PlacedCue { sound, at })
+    }
+
+    /// As [`SoundCue::check`].
+    pub fn check(&self, tags: &[crate::ir::TagDef]) -> Result<(), CueError> {
+        let PlacedCue { sound, .. } = *self;
+        SoundCue { audience: EVERYONE, sound }.check(tags)
+    }
+}
+
 /// A one-shot show event. The host names custom round-start audio by script type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cue {
@@ -142,6 +182,7 @@ pub enum Cue {
     /// picks go back up the channel (docs/formats/rules/rules-world-api.md,
     /// "Pickers").
     Pick(crate::vm::PickOffer),
+    Placed(PlacedCue),
 }
 
 /// The kind byte of a message cue in the `Cue` record's payload.
@@ -166,6 +207,8 @@ pub const SOUND: u8 = 3;
 pub const PICK_REPEAT: u32 = WALLS_REPEAT;
 /// The offer cue's kind byte.
 pub const PICK: u8 = 4;
+/// A placed sound's kind byte.
+pub const PLACED: u8 = 5;
 
 impl Cue {
     /// The kind byte of the `Cue` record's payload.
@@ -176,6 +219,7 @@ impl Cue {
             Cue::Walls(_) => WALLS,
             Cue::Sound(_) => SOUND,
             Cue::Pick(_) => PICK,
+            Cue::Placed(_) => PLACED,
         }
     }
 
@@ -188,6 +232,7 @@ impl Cue {
             Cue::StartClip(ty) => Err(CueError::NoStartClip(ty.code())),
             Cue::Walls(walls) => encode_walls(walls),
             Cue::Pick(offer) => offer.encode(),
+            Cue::Placed(sound) => Ok(sound.encode()),
         }
     }
 
@@ -211,6 +256,7 @@ impl Cue {
             },
             WALLS => decode_walls(bytes).map(Cue::Walls),
             PICK => crate::vm::PickOffer::decode(bytes, strings).map(Cue::Pick),
+            PLACED => PlacedCue::decode(bytes).map(Cue::Placed),
             kind => Err(CueError::UnknownKind(kind)),
         }
     }
@@ -907,6 +953,24 @@ mod tests {
         assert_eq!(Cue::decode(SOUND, &long, &[]), Err(CueError::TrailingBytes));
     }
 
+    #[test]
+    fn a_placed_sound_cue_round_trips_and_names_only_a_sound_of_the_blob() {
+        let sound = PlacedCue {
+            sound: 1,
+            at: [i32::MIN, -1, 0x7_8000],
+        };
+        let cue = Cue::Placed(sound);
+        let bytes = cue.encode().unwrap();
+        assert!(bytes.len() <= MAX_CUE_BYTES);
+        assert_eq!(Cue::decode(cue.kind(), &bytes, &[]), Ok(cue));
+        assert_eq!(sound.check(&tags()), Ok(()));
+        assert_eq!(PlacedCue { sound: 0, ..sound }.check(&tags()), Err(CueError::BadSound(0)));
+        assert_eq!(Cue::decode(PLACED, &bytes[..13], &[]), Err(CueError::Truncated));
+        let mut long = bytes.clone();
+        long.push(0);
+        assert_eq!(Cue::decode(PLACED, &long, &[]), Err(CueError::TrailingBytes));
+    }
+
     /// The codec on arbitrary bytes: decoding never panics, and what
     /// decodes encodes back to the bytes it came from. A fixed seed makes
     /// the run the same each time.
@@ -923,7 +987,7 @@ mod tests {
         for _ in 0..4000 {
             let len = (next() % (MAX_CUE_BYTES as u64 + 4)) as usize;
             let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
-            for kind in [MESSAGE, START_CLIP, SOUND, PICK, (next() % 256) as u8] {
+            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, (next() % 256) as u8] {
                 if let Ok(cue) = Cue::decode(kind, &bytes, &strings) {
                     assert_eq!(cue.kind(), kind);
                     assert_eq!(cue.encode().as_deref(), Ok(bytes.as_slice()));

@@ -1,5 +1,6 @@
 //! `sound_to`, `sound_to_team` and `sound_to_all` (docs/formats/rules/rules-world-api.md,
-//! "Audio"): a sound of the map, played in the ears of an audience.
+//! "Audio"): a sound of the map, played in the ears of an audience. And
+//! `sound_at`: one played at a point of the world.
 //!
 //! On the authority, [`publish`] turns each sound the VM made since the last
 //! boundary into a sound cue for the show channel (`super::show`) and a
@@ -8,12 +9,16 @@
 //! (`super::show::present`). A sound is started at each audience player's
 //! living unit by the game's own sound start at the unit's head marker
 //! (`SOUND_START_AT_MARKER`, `0x1891d0`), the call a replicated dialogue line
-//! and the agent's `audio.play` make; no positioned or unpositioned
-//! `sound_impulse_start` is read for it (research row R4).
+//! and the agent's `audio.play` make.
+//!
+//! A placed sound is the same sound on every machine: [`publish_placed`]
+//! turns it into a cue that holds the point, and [`play_placed`] starts it
+//! there by the game's own start at a point (`SOUND_START_AT_POINT`,
+//! `0x1895f0`), the one a breaking pane makes. No machine needs the
+//! object the script named.
 //!
 //! The entries the research rows R4 and R5 leave open are listed by
-//! `rules::caps` and refused by name: `say`, `sound_at`, `music`,
-//! `music_stop` and `announce`.
+//! `rules::caps` and refused by name: `say`, `music` and `music_stop`.
 //!
 //! A script names a sound by its tag path, and the running game holds no
 //! tag paths. The loaded map's file does: its tag index names each `snd!`
@@ -30,11 +35,11 @@ use std::sync::{Mutex, MutexGuard};
 use ::rules::caps::id;
 use ::rules::ir::{Ir, Op, TagGroup};
 use ::rules::labels::ANNOUNCER;
-use ::rules::show::{self as cue, Audience, Cue, SoundCue, To};
+use ::rules::show::{self as cue, Audience, Cue, PlacedCue, SoundCue, To};
 use ::rules::vm::{Arg, Call as VmCall};
 use agent::sim::calls::addr;
-use guest_layout::GuestMemory;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::{GuestMemory, MemFault, points};
 
 use super::super::runtime::Call;
 use super::show;
@@ -43,7 +48,20 @@ use crate::firefight::runtime::read_players;
 /// A host's lookup of a sound tag's datum by its path.
 pub type Resolver = Box<dyn Fn(&str) -> Option<u32> + Send + Sync>;
 
-pub const GUEST_CALLS: &[u32] = &[addr::SOUND_START_AT_MARKER];
+pub const GUEST_CALLS: &[u32] = &[
+    addr::SOUND_START_AT_MARKER,
+    PACK_DIRECTION,
+    points::COLLISION_LOCATION.base,
+    points::SOUND_START_AT_POINT.base,
+];
+
+/// Packs a direction vector (EAX its address) into the word a sound's
+/// record holds.
+const PACK_DIRECTION: u32 = 0x0018_8dd0;
+/// Pointers to the direction and the velocity the game gives a sound that
+/// has none of its own, as a breaking pane's start reads them.
+const NO_DIRECTION: u32 = 0x0046_87a8;
+const NO_VELOCITY: u32 = 0x0046_87a4;
 
 static RESOLVER: Mutex<Option<Resolver>> = Mutex::new(None);
 
@@ -133,7 +151,7 @@ pub fn refusal(ir: &Ir) -> Option<String> {
     }
     let plays = ir.handlers.iter().flat_map(|h| &h.code).any(|op| {
         matches!(op, Op::Call { entry, .. }
-            if matches!(*entry, id::SOUND_TO | id::SOUND_TO_TEAM | id::SOUND_TO_ALL))
+            if matches!(*entry, id::SOUND_TO | id::SOUND_TO_TEAM | id::SOUND_TO_ALL | id::SOUND_AT))
     });
     if !plays {
         return None;
@@ -214,6 +232,90 @@ pub fn publish(m: &dyn GuestMemory, ir: &Ir, tick: u32, sounds: Vec<(To, String)
         show::push(tick, c);
     }
     plays
+}
+
+/// The placed sounds the VM made since the last boundary, at `tick`, on the
+/// authority: each queued for the channel, and played on this machine. One
+/// the blob's tag table does not hold as a sound is nothing.
+pub fn publish_placed(ir: &Ir, tick: u32, placed: Vec<([i32; 3], String)>) -> Vec<Call> {
+    let (cues, plays) = plan_placed(ir, placed);
+    for c in cues {
+        show::push(tick, c);
+    }
+    plays
+}
+
+fn plan_placed(ir: &Ir, placed: Vec<([i32; 3], String)>) -> (Vec<Cue>, Vec<Call>) {
+    let mut cues = Vec::new();
+    let mut plays = Vec::new();
+    for (at, path) in placed {
+        let tag = ir.tags.iter().position(|t| t.group == TagGroup::Sound && t.path == path);
+        let Some(sound) = tag.and_then(|i| u16::try_from(i).ok()) else {
+            continue;
+        };
+        cues.push(Cue::Placed(PlacedCue { sound, at }));
+        plays.push(Call::PlayAt { at, path });
+    }
+    (cues, plays)
+}
+
+/// Starts the sound `path` at a point of the world, in 16.16 units. The
+/// game starts none for a place nobody on this machine can hear, which is no
+/// error.
+pub async fn play_placed(cx: &Cx, at: [i32; 3], path: &str) -> anyhow::Result<()> {
+    // The point, its packed direction, a velocity and the point's place in
+    // the structure BSP (a leaf, then a cluster and BSP), below the tick's
+    // frame and above every callee's.
+    const RECORD: u32 = 0x24;
+    const DIRECTION: u32 = 0x0c;
+    const LOCATION: u32 = 0x1c;
+    let sound = resolve(path).ok_or_else(|| anyhow::anyhow!("no sound tag {path} found on this machine"))?;
+    let record = cx
+        .entry()
+        .esp
+        .checked_sub(RECORD)
+        .ok_or_else(|| anyhow::anyhow!("no stack space for a placed sound"))?;
+    let (direction, velocity) = cx
+        .read(|m| {
+            let still = m.u32(NO_VELOCITY)?;
+            let velocity = [m.u32(still)?, m.u32(still + 4)?, m.u32(still + 8)?];
+            Ok::<_, MemFault>((m.u32(NO_DIRECTION)?, velocity))
+        })
+        .map_err(guest)?;
+    let packed = cx
+        .call(GuestCall::new(PACK_DIRECTION).eax(direction).reserve(RECORD))
+        .await
+        .map_err(guest)?
+        .eax;
+    cx.write(|m| {
+        for (k, v) in at.into_iter().enumerate() {
+            m.set_f32(record + 4 * k as u32, super::objects::from_fixed(v))?;
+        }
+        m.set_u32(record + DIRECTION, packed)?;
+        for (k, v) in velocity.into_iter().enumerate() {
+            m.set_u32(record + DIRECTION + 4 + 4 * k as u32, v)?;
+        }
+        Ok::<_, MemFault>(())
+    })
+    .map_err(guest)?;
+    cx.call(
+        GuestCall::new(points::COLLISION_LOCATION.base)
+            .edx(record)
+            .esi(record + LOCATION)
+            .reserve(RECORD),
+    )
+    .await
+    .map_err(guest)?;
+    cx.call(
+        GuestCall::new(points::SOUND_START_AT_POINT.base)
+            .edx(record)
+            .xmm0(u128::from(1.0f32.to_bits()))
+            .args([sound])
+            .reserve(RECORD),
+    )
+    .await
+    .map_err(guest)?;
+    Ok(())
 }
 
 /// The living units of this machine's own players in `audience`.
@@ -493,6 +595,76 @@ mod tests {
         };
         assert!(matches!(entry::poll(&mut f, &cx), Step::Done(Ok(_))));
         set_resolver(None);
+    }
+
+    /// A placed sound: one record holds the point, the still direction and
+    /// velocity and the point's place in the BSP, and the start takes it.
+    #[test]
+    fn a_placed_sound_starts_at_its_point_by_the_maps_datum() {
+        use guest_layout::entry::{EntryFuture, Regs, Ret, testing};
+        let _g = serial();
+        let datum = install_invented();
+        const SP: u32 = 0x3400_0100;
+        const VECTORS: u32 = 0x3500_0000;
+        let record = SP - 0x24;
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.map(SP - 0x100, 0x100);
+        m.map(VECTORS, 0x20);
+        m.put_u32(NO_DIRECTION, VECTORS + 0x10).put_u32(NO_VELOCITY, VECTORS);
+        let entry = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                play_placed(&cx, [0x1_8000, -0x2_0000, 0], STINGER)
+                    .await
+                    .map_err(|e| EntryError::IsolatedCall(e.to_string()))?;
+                Ok(Ret::new(0, 0))
+            })
+        };
+        let mut started = [0u32; 9];
+        let run = testing::run(&entry, m, Regs { esp: SP, ..Regs::default() }, |c, m| {
+            if c.target == PACK_DIRECTION {
+                return Regs { eax: 0x7f7f_7f7f, ..Regs::default() };
+            }
+            if c.target == points::COLLISION_LOCATION.base {
+                m.set_u32(record + 0x1c, 7).unwrap();
+                m.set_u32(record + 0x20, 3).unwrap();
+            } else {
+                for (k, word) in started.iter_mut().enumerate() {
+                    *word = m.u32(record + 4 * k as u32).unwrap();
+                }
+            }
+            // The game answers none: nobody here is near enough.
+            Regs { eax: u32::MAX, ..Regs::default() }
+        });
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(
+            run.calls,
+            [
+                GuestCall::new(PACK_DIRECTION).eax(VECTORS + 0x10).reserve(0x24),
+                GuestCall::new(points::COLLISION_LOCATION.base).edx(record).esi(record + 0x1c).reserve(0x24),
+                GuestCall::new(points::SOUND_START_AT_POINT.base)
+                    .edx(record)
+                    .xmm0(u128::from(1.0f32.to_bits()))
+                    .args([datum])
+                    .reserve(0x24),
+            ]
+        );
+        assert_eq!(
+            started,
+            [1.5f32.to_bits(), (-2.0f32).to_bits(), 0, 0x7f7f_7f7f, 0, 0, 0, 7, 3]
+        );
+        set_resolver(None);
+    }
+
+    /// Each placed sound is played here and sent as a cue every machine
+    /// plays; one the blob does not name as a sound is nothing.
+    #[test]
+    fn a_placed_sound_is_played_here_and_sent_to_every_machine() {
+        let ir = ir();
+        let at = [0x1_0000, 0, -0x8000];
+        let (cues, plays) = plan_placed(&ir, vec![(at, STINGER.into()), (at, "sound/other".into())]);
+        assert_eq!(plays, [Call::PlayAt { at, path: STINGER.into() }]);
+        let sound = ir.tags.iter().position(|t| t.path == STINGER).unwrap() as u16;
+        assert_eq!(cues, [Cue::Placed(PlacedCue { sound, at })]);
     }
 
     /// A script plays an announcer line by `announcer/<clip>`: one of ours

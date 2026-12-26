@@ -412,6 +412,22 @@ fn a_sound_is_a_tag_of_the_sound_group() {
 }
 
 #[test]
+fn a_placed_sound_takes_a_point_or_an_object() {
+    let on = |call: &str| script("audio.play", &format!("label pad: object\non spawn(p) {{ {call} }}\n"));
+    for call in [
+        "sound_at(\"sound/a\", pad)",
+        "sound_at(\"sound/a\", pad.position)",
+        "sound_at(\"sound/a\", vec(1.0, 2.0, 0.5))",
+    ] {
+        let ir = compile(&on(call)).unwrap_or_else(|e| panic!("{call}: {e:?}"));
+        assert!(ir.tags.iter().all(|t| t.group == TagGroup::Sound), "{call}");
+    }
+    error(&on("sound_at(\"sound/a\", p)"), "type.mismatch");
+    let m = error(&on("sound_at(\"announcer/attack\", pad)"), "type.mismatch");
+    assert!(m.contains("has no place"), "{m}");
+}
+
+#[test]
 fn an_announced_event_is_one_the_game_has() {
     let kill = |call: &str| script("audio.play", &format!("on spawn(p) {{ {call} }}\n"));
     let ok = kill("announce(\"ctf.flag_taken\", p)");

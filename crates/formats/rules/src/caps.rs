@@ -553,15 +553,16 @@ pub const ENTRIES: &[Entry] = &[
     // tag of the map; a `sound_to*` plays it at each audience player's own
     // unit, by the game's own sound start at the unit's head marker (the
     // path a replicated dialogue line takes), and rides the show channel as
-    // a sound cue to every machine (`game::rules::world::audio`). The
-    // entries the research rows R4 and R5 leave open are listed so a script
-    // naming one is refused by its name: `say` needs a table of a map's
-    // dialogue names (no `line` type yet), `sound_at` the body of
-    // `sound_impulse_start` (R4), and `music` and `music_stop` the start and
-    // stop of a looping sound (R5). `announce` names a retail game event
+    // a sound cue to every machine (`game::rules::world::audio`). `sound_at`
+    // plays one at a point of the world, three `fixed` values, to whoever is
+    // near enough to hear it. The entries the research rows R4 and R5 leave
+    // open are listed so a script naming one is refused by its name: `say`
+    // needs a table of a map's dialogue names (no `line` type yet), and
+    // `music` and `music_stop` the start and stop of a looping sound (R5).
+    // `announce` names a retail game event
     // (`voice::EVENTS`), which the host posts with the player as its cause.
     act(id::SAY, "say", &[Object, Text], Some("audio.play"), Queued, Status::NotBuilt),
-    act(id::SOUND_AT, "sound_at", &[Tag, Object], Some("audio.play"), Queued, Traced),
+    act(id::SOUND_AT, "sound_at", &[Tag, Fixed, Fixed, Fixed], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO, "sound_to", &[Tag, Player], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO_TEAM, "sound_to_team", &[Tag, Team], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO_ALL, "sound_to_all", &[Tag], Some("audio.play"), Queued, Named),
@@ -1246,11 +1247,14 @@ mod tests {
         assert_eq!(entry(id::SOUND_TO, API_VERSION).unwrap().args, &[Tag, Player]);
         assert_eq!(entry(id::SOUND_TO_TEAM, API_VERSION).unwrap().args, &[Tag, Team]);
         assert_eq!(entry(id::SOUND_TO_ALL, API_VERSION).unwrap().args, &[Tag]);
+        let e = entry_named("sound_at").unwrap();
+        assert_eq!((e.id, e.order, e.args), (id::SOUND_AT, Order::Queued, &[Tag, Fixed, Fixed, Fixed][..]));
+        assert!(e.status.hostable());
         let e = entry_named("announce").unwrap();
         assert_eq!((e.id, e.order, e.args), (id::ANNOUNCE, Order::Queued, &[Text, Player][..]));
         assert!(e.status.hostable());
         // Each open entry is listed and no host makes it.
-        for name in ["say", "sound_at", "music", "music_stop"] {
+        for name in ["say", "music", "music_stop"] {
             let e = entry_named(name).unwrap();
             assert_eq!(e.cap, Some("audio.play"), "{name}");
             assert!(!e.hostable_on(0), "{name}");

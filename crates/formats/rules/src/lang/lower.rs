@@ -1432,8 +1432,8 @@ impl<'s> Cx<'s> {
         }
     }
 
-    /// The place `teleport` and `move_to` go to: a `vec`, or an object's
-    /// position, plus an offset.
+    /// The place `teleport` and `move_to` go to and `sound_at` plays at: a
+    /// `vec`, or an object's position, plus an offset.
     fn place(&mut self, f: &mut Fun, at: &'s Expr, offset: Option<&'s Expr>, pos: Pos) -> R<[Reg; 3]> {
         if self.ty_of(at)? == Type::Vec {
             return self.vec_expr(f, at);
@@ -1620,6 +1620,17 @@ impl<'s> Cx<'s> {
                 f.emit(Op::Call {
                     entry: entry.id,
                     args: regs,
+                    dst: None,
+                });
+                return Ok(None);
+            }
+            // `sound_at(s, at)`: the place as `teleport` takes one.
+            "sound_at" if !self.fns.contains_key(name) => {
+                let (sound, _) = self.expr(f, &args[0])?;
+                let [x, y, z] = self.place(f, &args[1], None, pos)?;
+                f.emit(Op::Call {
+                    entry: caps::id::SOUND_AT,
+                    args: vec![sound, x, y, z],
                     dst: None,
                 });
                 return Ok(None);

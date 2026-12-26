@@ -372,7 +372,7 @@ Capability `audio.play` ("plays sounds, dialogue and music").
 |---|---|---|---|---|
 | `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a sound in the ears of a player, a team or everyone | `sound_to`, `sound_to_team`, `sound_to_all` | the game's own sound start at each audience player's living unit, at its head marker: `SOUND_START_AT_MARKER` (`0x1891d0`), the call a replicated dialogue line and `audio.play` make (**Code**, `crates/extensions/game-rules/src/rules/world/audio.rs`, `crates/extensions/game-rules/src/actor_net/client/guest.rs`). The one-shot allocator (`SOUND_IMPULSE_ALLOCATE`, `0x126000`) is the game's own behind it; `sound_impulse_start`'s body (`0x2a9e00`) is not used | named | a sound cue (`rules::show::SoundCue`, kind 2) with the audience mask and the sound's index in the blob's tag table, which a `Viewer` checks is a sound-group entry before it plays it at its own players |
 | `say(u, line)`: a unit speaks a line of its own voice | `say` | the unit's voice bank resolves the vocalisation (`0x1144a0`), `SOUND_START_AT_MARKER`, `BIPED_DIALOGUE_LIP_SYNC` (`0x109220`): the path a client plays a replicated line with (**Code**, `actor_net/client.rs`) | not built: no table of a map's dialogue names gives the `line` type its checked index | the actor channel's `Line` record, which exists |
-| `sound_at(s, o)`: a sound at an object or a point | `sound_at` | `SOUND_IMPULSE_ALLOCATE` admits a one-shot; the scripts' `sound_impulse_start` evaluator is `0x2a9e00`; its body is not read (R4) | traced | a `Cue` with the object's entity or the point |
+| `sound_at(s, at)`: a sound at a point, or where an object or a zone is | `sound_at` | the game's own sound start at a point, `SOUND_START_AT_POINT` (`0x1895f0`), the one a breaking pane makes, with the point's place in the structure BSP from `COLLISION_LOCATION` (`0x11bed0`) (`rules/world/audio.rs::play_placed`) | named | a placed sound cue (`rules::show::PlacedCue`, kind 5): the sound's index and the point, which every machine plays for itself |
 | `music(s)`, `music_stop()` | `music`, `music_stop` | a looping sound's start and stop: not traced (R5) | untraced | the show state's music slot, so a late machine starts it at the right offset |
 | `announce("flavor.killing_spree", p)`: one of the game's own events about a player, with its retail line and announcer sound | `announce` | an event record with the event's type and index and the player and their team as its cause, built by `GAME_EVENT_NEW` (`0x19ebb0`) and posted by `GAME_EVENT_POST` (`0x19eb90`) (`rules/start_line.rs::announce`) | named | the game engine event (type 7), on System Link too |
 
@@ -420,11 +420,17 @@ the player it is about, the player's team, or everyone
 such as a kill's victim, says nothing, since the record names none. Nothing
 is scored and no medal is counted.
 
-A script that names `say`, `sound_at`, `music` or `music_stop`
+`sound_at`'s place is a `vec`, or an object or a zone, whose position it is
+when the call runs: the VM reads it, so the cue holds a point and no machine
+needs the object. The sound stays there if the object moves on. A player is
+no place; `p.unit` is, inside an `if let`. Every machine plays the
+sound, and the game's own falloff says who hears it, so a sound started far
+from everyone is silent and no error. An `announcer/` clip has no place and
+is a compile error.
+
+A script that names `say`, `music` or `music_stop`
 is refused at the start by the entry's name: R4 and R5 have not settled
-what each does on the host. `sound_at` waits on R4: the body of
-`sound_impulse_start` (`0x2a9e00`) is not read, so a positioned one-shot has
-no traced call to make.
+what each does on the host.
 
 ### HUD
 

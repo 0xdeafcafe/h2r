@@ -339,6 +339,10 @@ pub(crate) fn entry_doc(e: &Entry) -> String {
 /// What an entry's signature does not say about its arguments.
 fn entry_note(entry: u16) -> Option<&'static str> {
     Some(match entry {
+        caps::id::SOUND_AT => {
+            "The place is a `vec`, or an object or a zone, whose position it is when the call runs. \
+             Every machine plays it there, and the players near enough hear it."
+        }
         caps::id::ANNOUNCE => {
             "Posts one of the game's own events with the player as its cause: \
              every machine shows its line and plays its announcer sound to whom the game says it to. \

@@ -67,7 +67,8 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             // Messages are made at the boundary by `Runtime::pre_tick`
             // (`crate::rules::world::show::publish`); one reaching this far makes
             // no engine call.
-            Call::Message(_) | Call::SoundTo { .. } => Ok(()),
+            Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. } => Ok(()),
+            Call::PlayAt { at, ref path } => crate::rules::world::audio::play_placed(cx, at, path).await,
             Call::Play { audience, ref path } => {
                 crate::rules::world::audio::play(cx, audience, path).await
             }
