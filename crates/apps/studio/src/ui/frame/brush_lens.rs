@@ -36,40 +36,42 @@ enum Edit {
 
 /// The bench of brush `rest` (`<map>/<id>`) in `r`.
 pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str, fonts: &Fonts) {
-    let window = pinned(ui.window("Brush###bench-brush"), r, WindowFlags::empty());
-    window.build(|| {
-        let Some((package, id)) = blockout_bench::parse(rest) else {
-            controls::readout(ui, &format!("{rest}: not a brush address"), None);
-            return;
-        };
-        let Some(s) = app.blockout.settings(id).filter(|_| app.blockout.map() == Some(package)) else {
-            {
-                let _title = ui.push_font(fonts.title);
-                ui.text_wrapped(id);
-            }
-            ui.text_colored(theme::WARN, "Brush unavailable");
-            return;
-        };
-        let play_off = blockout_bench::play_here_off(app);
-        let live = app.blockout.live.line();
-        match body(ui, &s, play_off, live.as_deref(), fonts) {
-            Some(Edit::Form(f)) => app.blockout_set_form(id, f),
-            Some(Edit::Material(m)) => app.blockout_set_material(id, &m),
-            Some(Edit::FaceMaterial(role, m)) => app.blockout_set_face_material(id, &role, &m),
-            Some(Edit::Size(axis, units)) => app.blockout_set_size(id, axis, units),
-            Some(Edit::Group(g)) => app.blockout_set_group(id, g.as_deref()),
-            Some(Edit::NewGroup) => app.blockout_new_group(id),
-            Some(Edit::FaceSnap(on)) => app.blockout.snaps.face = on,
-            Some(Edit::GaugeSnap(on)) => app.blockout.snaps.gauge = on,
-            Some(Edit::PlayHere) => {
-                if let Err(why) = app.blockout_play_here() {
-                    app.error(why);
-                }
-            }
-            None => {}
+    pinned(ui.window("Brush###bench-brush"), r, WindowFlags::empty()).build(|| draw(ui, app, rest, fonts));
+}
+
+/// The content of [`window`], in the window being drawn.
+pub(super) fn draw(ui: &Ui, app: &mut App, rest: &str, fonts: &Fonts) {
+    let Some((package, id)) = blockout_bench::parse(rest) else {
+        controls::readout(ui, &format!("{rest}: not a brush address"), None);
+        return;
+    };
+    let Some(s) = app.blockout.settings(id).filter(|_| app.blockout.map() == Some(package)) else {
+        {
+            let _title = ui.push_font(fonts.title);
+            ui.text_wrapped(id);
         }
-        crate::ui::reference::style_aside(ui, app, "brush", &[s.kind.as_str()], true);
-    });
+        ui.text_colored(theme::WARN, "Brush unavailable");
+        return;
+    };
+    let play_off = blockout_bench::play_here_off(app);
+    let live = app.blockout.live.line();
+    match body(ui, &s, play_off, live.as_deref(), fonts) {
+        Some(Edit::Form(f)) => app.blockout_set_form(id, f),
+        Some(Edit::Material(m)) => app.blockout_set_material(id, &m),
+        Some(Edit::FaceMaterial(role, m)) => app.blockout_set_face_material(id, &role, &m),
+        Some(Edit::Size(axis, units)) => app.blockout_set_size(id, axis, units),
+        Some(Edit::Group(g)) => app.blockout_set_group(id, g.as_deref()),
+        Some(Edit::NewGroup) => app.blockout_new_group(id),
+        Some(Edit::FaceSnap(on)) => app.blockout.snaps.face = on,
+        Some(Edit::GaugeSnap(on)) => app.blockout.snaps.gauge = on,
+        Some(Edit::PlayHere) => {
+            if let Err(why) = app.blockout_play_here() {
+                app.error(why);
+            }
+        }
+        None => {}
+    }
+    crate::ui::reference::style_aside(ui, app, "brush", &[s.kind.as_str()], true);
 }
 
 /// A lens section's title: a little space, then bold text (the Brush and

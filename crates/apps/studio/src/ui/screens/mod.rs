@@ -2,7 +2,7 @@
 //! new one to [`all`] and take its page out of the old panels.
 
 mod shortcuts;
-mod world;
+pub(super) mod world;
 
 use super::shell::{Screen, SharedPane};
 
