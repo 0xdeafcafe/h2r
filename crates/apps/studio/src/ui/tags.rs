@@ -64,7 +64,7 @@ pub struct TagsUi {
     /// The effects family's views' state (rich-editors.md, "Effects,
     /// particles, decals and sky").
     pub fx: fields::fx::FxUi,
-    /// The Model tab's window state (`fields::model_view`).
+    /// The picture a model's Preview pane shows (`fields::model_view`).
     pub model: fields::model_view::ModelUi,
     /// The Clouds editor's state: the `clds` tab's and its window's
     /// (`super::clouds_editor`).
@@ -319,9 +319,7 @@ pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mu
     st.panel.follow(app);
     let shown = fields::rich::tab(group, &st.panel.settings.tab);
     let Some(view) = fields::rich::tag_view(group, shown) else { return };
-    if view.id == fields::model_view::ID {
-        fields::model_view::draw(ui, app, id, gpu, pictures, &mut st.model);
-    } else if view.id == super::clouds_editor::TAB {
+    if view.id == super::clouds_editor::TAB {
         // The Clouds tab draws with the app mutable: it edits the tag.
         super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
     } else {
