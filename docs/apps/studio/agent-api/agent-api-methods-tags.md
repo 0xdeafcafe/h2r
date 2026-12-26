@@ -8,6 +8,7 @@ Switch: `H2_STUDIO` (the socket path).
 | Namespace | Methods |
 |---|---|
 | `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
+| `string_id` | `list {query, from, used, sort, offset, limit}`, `uses {name}`, `new {name}`, `rename {from, to, tag, path, preview}`, `merge {from, into, preview}`: the names that join tags |
 
 Notes on some:
 
@@ -370,6 +371,19 @@ Notes on some:
   `{text, value}` when `tag.set` would add it, or `{text, refused}` with
   why it cannot (docs/apps/studio/string-ids.md). Any
   other field is refused with `INVALID_PARAMS`.
+- **Names.** `string_id.*` (`api/string_ids.rs`) is about the string IDs
+  that join tags to each other; `strings.*` is the text players read.
+  `string_id.list {query?, from?, used?, sort?, offset?, limit?}` answers
+  `{game, yours, matched, names: [{name, value, from, uses}], truncated}`.
+  `string_id.uses {name}` answers each field that holds it (`tag`, `path`,
+  the `place` in words, `read_only` with why) and `joins`, the kinds of
+  field it ties together. `string_id.new {name}` adds one.
+  `string_id.rename {from, to, tag?, path?, preview?}` and
+  `string_id.merge {from: [name], into, preview?}` change every use in one
+  undo step and answer `{changed, tags, added, uses, kept, sorted,
+  warnings, unread}`; a rename to a name the map has is `REFUSED`, and so
+  is a merge into one it lacks
+  ([string-ids.md](../string-ids.md#every-name-and-what-uses-it)).
 - **Scenario tree.** `tag.tree {"root":"scenario","depth":2}` reads the
   open scenario and returns `{root, unreachable, incomplete, truncated}`.
   The root's children are Structure (BSPs with their lightmaps), Skies,

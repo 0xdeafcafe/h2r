@@ -405,6 +405,13 @@ pub mod method {
     pub const STRINGS_DRAFT_LIST: &str = "strings.draft.list";
     pub const STRINGS_DRAFT_SAVE: &str = "strings.draft.save";
     pub const STRINGS_DRAFT_DISCARD: &str = "strings.draft.discard";
+    // The map's names, which join tags to each other (api/string_ids.rs;
+    // docs/apps/studio/string-ids.md); strings.* is the text players read.
+    pub const STRING_ID_LIST: &str = "string_id.list";
+    pub const STRING_ID_USES: &str = "string_id.uses";
+    pub const STRING_ID_NEW: &str = "string_id.new";
+    pub const STRING_ID_RENAME: &str = "string_id.rename";
+    pub const STRING_ID_MERGE: &str = "string_id.merge";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";

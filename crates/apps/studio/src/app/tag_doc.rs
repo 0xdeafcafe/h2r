@@ -537,6 +537,8 @@ pub struct TagDoc {
     /// The reverse reference index over the map's tags, as built for
     /// `rev` ([`Self::reverse_index`], read by `tag_api::uses`).
     pub(super) uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::tag_api::UsesIndex>)>,
+    /// Every use of every name, by [`Self::rev`] (`app::string_ids`).
+    pub(super) string_uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::string_ids::Index>)>,
     /// Writes not yet taken by the fan-out ([`Self::take_changes`]).
     changes: Vec<Change>,
     /// The latest block operations, oldest first, each with the shape
@@ -597,6 +599,7 @@ impl TagDoc {
             steps: Arc::new(AtomicU64::new(0)),
             homes_cache: Default::default(),
             uses_cache: Default::default(),
+            string_uses_cache: Default::default(),
             changes: Vec::new(),
             block_ops: std::collections::VecDeque::new(),
             origins: BTreeMap::new(),
@@ -1056,6 +1059,17 @@ impl TagDoc {
     /// are in. A write it allows into data another tag holds (the tab
     /// answered **Edit both**) is noted as `tag`'s too.
     fn check(&mut self, tag: TagId, address: u32, len: u32) -> Result<Region, String> {
+        let (region, noted) = self.writable(tag, address, len, self.shared_ok.contains(&tag))?;
+        if noted {
+            self.shared_writes.entry(tag).or_default().insert((address, len));
+        }
+        Ok(region)
+    }
+
+    /// [`Self::check`] with nothing noted: the region of a write `tag` may
+    /// make, and whether it lands past the tag's own payload. `both`
+    /// allows data another tag holds as well.
+    fn writable(&self, tag: TagId, address: u32, len: u32, both: bool) -> Result<(Region, bool), String> {
         if let Some(why) = self.refusal(tag) {
             return Err(why.into());
         }
@@ -1068,12 +1082,7 @@ impl TagDoc {
         if l.src_range(region, address, len).is_none() {
             return Err(format!("{address:#x} is outside the tag's address space"));
         }
-        if entry.group.0 == *b"shad"
-            && !self.is_grown_room(address)
-            && !address
-                .checked_sub(entry.address)
-                .is_some_and(|offset| u64::from(offset) + u64::from(len) <= u64::from(entry.size))
-        {
+        if entry.group.0 == *b"shad" && !self.is_grown_room(address) && !own {
             return Err(
                 "shader field is stored outside this tag's payload; use asset.fork with the field path"
                     .into(),
@@ -1088,7 +1097,7 @@ impl TagDoc {
                     return Err(SCENARIO_OWNED.into());
                 }
                 let others: Vec<&TagEntry> = self.sharers(tag, address, len);
-                if !others.is_empty() && !self.shared_ok.contains(&tag) {
+                if !others.is_empty() && !both {
                     let names: Vec<&str> = others.iter().map(|t| t.name.as_str()).collect();
                     return Err(format!(
                         "{SHARED_PREFIX} {address:#x} is in data this tag shares with {}: an edit here changes {} too. Answer Edit both for this tab (tag.set shared: \"both\") to edit them together",
@@ -1096,21 +1105,28 @@ impl TagDoc {
                         if names.len() == 1 { "it" } else { "them" }
                     ));
                 }
-                let shared = !others.is_empty();
-                drop(others);
                 // Past its own payload: data another tag holds, or a list
                 // its fields reach that no tag's payload holds (a grown
                 // list is the tag's through its pair, `grown`).
-                if shared || (!own && !self.is_grown_room(address)) {
-                    self.shared_writes.entry(tag).or_default().insert((address, len));
-                }
+                let noted = !others.is_empty() || (!own && !self.is_grown_room(address));
+                Ok((region, noted))
             }
             Region::Bsp(space) if address - space.virtual_base < 16 => {
-                return Err("the BSP region header is read-only".into());
+                Err("the BSP region header is read-only".into())
             }
-            Region::Bsp(_) => {}
+            Region::Bsp(_) => Ok((region, false)),
         }
-        Ok(region)
+    }
+
+    /// Why `tag` may not write `len` bytes at `address`, with nothing
+    /// changed; `both` allows data another tag holds as well.
+    pub(crate) fn write_refusal(&self, tag: TagId, address: u32, len: u32, both: bool) -> Option<String> {
+        self.writable(tag, address, len, both || self.shared_ok.contains(&tag)).err()
+    }
+
+    /// Whether two tags' fields are the same bytes of the map.
+    pub(crate) fn same_place(&self, a: (TagId, u32), b: (TagId, u32)) -> bool {
+        a.1 == b.1 && self.tag(a.0).map(TagEntry::region) == self.tag(b.0).map(TagEntry::region)
     }
 
     /// The other tags whose own payload holds bytes of
@@ -1218,6 +1234,18 @@ impl TagDoc {
         self.forget_redo_against_last();
         self.sealed = w.merge.is_none();
         Ok(())
+    }
+
+    /// [`Self::write`] into data another tag holds too, for an edit that
+    /// means every tag it is in; the tab's own answer stays as it was.
+    pub(crate) fn write_all(&mut self, w: TagWrite) -> Result<(), String> {
+        let tag = w.tag;
+        let asked = self.shared_ok.insert(tag);
+        let done = self.write(w);
+        if asked {
+            self.shared_ok.remove(&tag);
+        }
+        done
     }
 
     /// Apply disjoint, fixed-size words as a single tag edit.
@@ -1857,6 +1885,9 @@ impl TagDoc {
             let keep = l.new_strings.len().saturating_sub(step.strings.len());
             l.new_strings.truncate(keep);
         }
+        if !step.strings.is_empty() {
+            self.rev += 1;
+        }
         let label = step.label.clone();
         self.redo.push(step);
         self.sealed = true;
@@ -1881,6 +1912,9 @@ impl TagDoc {
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
             l.new_strings.extend(step.strings.iter().cloned());
+        }
+        if !step.strings.is_empty() {
+            self.rev += 1;
         }
         let label = step.label.clone();
         self.undo.push(step);
@@ -2584,6 +2618,25 @@ impl TagDoc {
         }
         let index = l.strings.len() + l.new_strings.len();
         map::build::string_id(index, text).map_err(|e| e.to_string())
+    }
+
+    /// Add `text` to the map's strings with no field using it yet, as one
+    /// undo step of no tag's.
+    pub(crate) fn add_string(&mut self, text: &str) -> Result<u32, String> {
+        let value = self.check_new_string(text)?;
+        self.loaded.as_mut().ok_or("no scenario is open")?.new_strings.push(text.to_owned());
+        self.rev += 1;
+        let step = Step {
+            label: format!("new name {text:?}"),
+            strings: vec![text.to_owned()],
+            serial: self.next_step(),
+            ..Step::default()
+        };
+        self.changed_step(&step);
+        self.undo.push(step);
+        self.forget_redo_against_last();
+        self.sealed = true;
+        Ok(value)
     }
 
     /// Set the string ID field at `address` to `text`, as one undo step.
