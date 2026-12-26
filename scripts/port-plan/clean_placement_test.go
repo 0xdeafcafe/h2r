@@ -1,0 +1,66 @@
+package main
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func placementFixture(t *testing.T, signatures, modules, native string) (map[string]cleanPlace, error) {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(name, data string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	return cleanPlacements(
+		write("signatures.tsv", "entry\tmodule\tmangled\tsignature\n"+signatures),
+		write("modules.tsv", "module\tcrate\tside\tevidence\tfolder\n"+modules),
+		write("native.tsv", "entry\tcrate\trust_path\tevidence\n"+native),
+	)
+}
+
+func TestCleanPlacements(t *testing.T) {
+	got, err := placementFixture(t,
+		"0000000a\tlib:actor\tm\tf()\n0000000b\tactor\tn\tg()\n0000000c\tother:actor\to\th()\n",
+		"actor\tsim-core\tsimulation\tfact\t\nlib:actor\tsim-ai\tsimulation\tfact\tactor\n",
+		"0000000a\tsim-game\tsim_game::old::f\tunproved ledger\n0000000d\tboot\tboot::start\tproved case\n")
+	want := map[string]cleanPlace{
+		"0000000a": {Crate: "sim-ai", Folder: "actor", Existing: "sim_game::old::f"},
+		"0000000b": {Crate: "sim-core"},
+		"0000000c": {},
+		"0000000d": {Existing: "boot::start"},
+	}
+	if err != nil || !maps.Equal(got, want) {
+		t.Fatalf("got %#v, %v, want %#v", got, err, want)
+	}
+}
+
+func TestCleanPlacementsRejectInvalidInput(t *testing.T) {
+	const sig = "0000000a\tactor\tm\tf()\n"
+	const module = "actor\tsim-ai\tsimulation\tfact\tactor\n"
+	const owner = "0000000a\tsim-ai\tsim_ai::f\tunproved ledger\n"
+	for _, tc := range []struct{ name, signatures, modules, native string }{
+		{"duplicate signature", sig + sig, module, owner},
+		{"duplicate module", sig, module + module, owner},
+		{"duplicate owner", sig, module, owner + owner},
+		{"uppercase address", "0000000A\tactor\tm\tf()\n", module, owner},
+		{"unsafe module", "0000000a\t../actor\tm\tf()\n", module, owner},
+		{"unsafe crate", sig, "actor\t../sim-ai\tsimulation\tfact\tactor\n", owner},
+		{"unsafe folder", sig, "actor\tsim-ai\tsimulation\tfact\t..\\escape\n", owner},
+		{"unsafe owner", sig, module, "0000000a\tsim-ai\tsim_ai::../f\tunproved\n"},
+		{"wrong crate", sig, module, "0000000a\tsim-ai\tboot::f\tunproved\n"},
+		{"missing folder column", sig, "actor\tsim-ai\tsimulation\tfact\n", owner},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := placementFixture(t, tc.signatures, tc.modules, tc.native); err == nil || got != nil {
+				t.Fatalf("got %#v, %v", got, err)
+			}
+		})
+	}
+}

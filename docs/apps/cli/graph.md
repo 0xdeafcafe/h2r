@@ -448,3 +448,30 @@ reviewed proof attestations as TSV with header `entry`, `crate`,
 name the current full checkout revision, have status `proved` and cite
 the accepted evidence. Approve only callable paths with replay coverage
 for the required behaviour. Regenerate after changing revisions.
+
+### Stage replayed Rust for review
+
+Use the Port plan workflow's `port-plan-darwin-arm64` binary on a private
+export. Keep the output and all image-derived inputs outside the repository.
+
+```sh
+port-plan -clean "$EXPORT" -tables "$TABLES" -signatures "$SIGNATURES" -targets "$TARGETS" -out "$NEW_DIRECTORY"
+```
+
+`README.tsv` has the columns `entry`, `name`, `signature`, `file`,
+`replay_cases`, and `paths_covered`. Entries are sorted eight-digit lowercase
+hex target addresses. Each relative Rust file supplies one public function.
+Both fractions use decimal counts with a positive denominator. All replay
+cases must pass. The converter keeps rejected entries in a separate file.
+
+`DIGEST` is the lowercase SHA-256 of the concatenated entry, tab, lowercase
+file SHA-256 and LF for each row in order. Both files end in LF. This binds
+addresses to source bytes. Replay metadata and signatures still require a
+trusted producer.
+
+The command joins raw signatures to `modules.tsv` and checks `native.tsv`.
+It records every decision in `intake.tsv`. Existing claims, incomplete path
+coverage, missing placements, destination collisions and lexical screening
+failures stay out of the candidate tree. Review each candidate's types,
+callees and live callers before integrating it. Staging changes no game
+sources and counts as zero replacements.

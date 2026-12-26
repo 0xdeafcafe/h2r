@@ -23,3 +23,16 @@ jobs:
           go-version-file: scripts/port-plan/go.mod
           cache: false
       - run: go -C scripts/port-plan test ./...
+      - name: Package private intake tool for Apple Silicon
+        env:
+          CGO_ENABLED: '0'
+          GOOS: darwin
+          GOARCH: arm64
+        run: |
+          go -C scripts/port-plan build -trimpath -o "$RUNNER_TEMP/port-plan" .
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/port-plan.tar.gz" port-plan
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: port-plan-darwin-arm64
+          path: ${{ runner.temp }}/port-plan.tar.gz
+          if-no-files-found: error

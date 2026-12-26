@@ -1,0 +1,86 @@
+package main
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+type cleanPlace struct {
+	Crate, Folder, Existing string
+}
+
+var (
+	placementModule = regexp.MustCompile(`^[A-Za-z0-9_]+(:[A-Za-z0-9_]+)*$`)
+	placementCrate  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	placementFolder = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	placementOwner  = regexp.MustCompile(`^[a-z][a-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)+$`)
+)
+
+// cleanPlacements joins raw symbol signatures to the exact module key, including
+// its library prefix. An empty folder means the crate root only if Crate is set.
+func cleanPlacements(signatures, modules, native string) (map[string]cleanPlace, error) {
+	byModule, err := cleanModulePlaces(modules)
+	if err != nil {
+		return nil, err
+	}
+	symbols, err := oxTable(filepath.Dir(signatures), filepath.Base(signatures), "entry\tmodule\tmangled\tsignature")
+	if err != nil {
+		return nil, err
+	}
+	owners, err := oxTable(filepath.Dir(native), filepath.Base(native), "entry\tcrate\trust_path\tevidence")
+	if err != nil {
+		return nil, err
+	}
+
+	places := make(map[string]cleanPlace, len(symbols))
+	for _, entry := range slices.Sorted(maps.Keys(symbols)) {
+		module := symbols[entry][1]
+		if module != "" && !placementModule.MatchString(module) {
+			return nil, fmt.Errorf("%s: %s: invalid module %q", signatures, entry, module)
+		}
+		places[entry] = byModule[module]
+	}
+	// A ledger claim blocks duplicate work even without proof or a signature.
+	// Keep it separate from the suggested destination, which may disagree.
+	for _, entry := range slices.Sorted(maps.Keys(owners)) {
+		row := owners[entry]
+		crate, owner := row[1], row[2]
+		if !placementCrate.MatchString(crate) || !placementOwner.MatchString(owner) ||
+			!strings.HasPrefix(owner, strings.ReplaceAll(crate, "-", "_")+"::") {
+			return nil, fmt.Errorf("%s: %s: invalid native owner %q for %q", native, entry, owner, crate)
+		}
+		p := places[entry]
+		p.Existing = owner
+		places[entry] = p
+	}
+	return places, nil
+}
+
+func cleanModulePlaces(path string) (map[string]cleanPlace, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if lines[0] != "module\tcrate\tside\tevidence\tfolder" {
+		return nil, fmt.Errorf("%s: unexpected module header %q", path, lines[0])
+	}
+	places := make(map[string]cleanPlace, len(lines)-1)
+	for i, line := range lines[1:] {
+		row := strings.Split(line, "\t")
+		if len(row) != 5 || !placementModule.MatchString(row[0]) || !placementCrate.MatchString(row[1]) ||
+			(row[4] != "" && !placementFolder.MatchString(row[4])) {
+			return nil, fmt.Errorf("%s:%d: invalid module placement", path, i+2)
+		}
+		if _, exists := places[row[0]]; exists {
+			return nil, fmt.Errorf("%s:%d: duplicate module %q", path, i+2, row[0])
+		}
+		places[row[0]] = cleanPlace{Crate: row[1], Folder: row[4]}
+	}
+	return places, nil
+}

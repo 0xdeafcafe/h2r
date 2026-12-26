@@ -153,7 +153,22 @@ func main() {
 	out := flag.String("out", "", "new private report directory")
 	install := flag.String("install", "", "wire a trusted export into a disposable game checkout")
 	verify := flag.String("verify-bindings", "", "check generated bindings.tsv against -baseline and -discover")
+	clean := flag.String("clean", "", "replayed one-function-per-file Rust export")
+	tables := flag.String("tables", "", "private ownership tables")
+	signatures := flag.String("signatures", "", "raw symbol signatures")
+	targets := flag.String("targets", "", "target entry list")
 	flag.Parse()
+	if *clean != "" || *tables != "" || *signatures != "" || *targets != "" {
+		if *clean == "" || *tables == "" || *signatures == "" || *targets == "" || *out == "" || *d != "" || *e != "" || *b != "" || *install != "" || *verify != "" || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "clean intake requires only -clean DIR -tables DIR -signatures FILE -targets FILE -out NEW_DIR")
+			os.Exit(2)
+		}
+		if err := cleanIntake(*clean, *tables, *signatures, *targets, *out); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *verify != "" {
 		if *b == "" || *d == "" || *install != "" || *out != "" || *e != "" {
 			fmt.Fprintln(os.Stderr, "-verify-bindings needs only -baseline BEFORE and -discover AFTER")
