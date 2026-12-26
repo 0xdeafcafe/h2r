@@ -4,7 +4,9 @@
 
 use super::*;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
-use guest_layout::View;
+use guest_layout::{DatumArray, ObjectHeader, View};
+use sim_objects::anim_channels::{OverlayField::{Action, PoseFlags}, Playback, running_damage_overlay};
+use sim_objects::{UnitPart, fields::kind_part, unit_slots::Pose, unit_update::anim_leaves::AnimationChannel};
 use sim_tags::generated::layout::{Hlmt, Jmad, Mode, Obje};
 
 pub const GUEST_CALLS: &[u32] = &[
@@ -12,7 +14,6 @@ pub const GUEST_CALLS: &[u32] = &[
     SELECT,
     0x1cc150,
     0xc8fc0,
-    0x10f890,
     RESOLVE,
     0x1c7200,
     0xb9fc0,
@@ -23,6 +24,7 @@ const SELECT: u32 = 0x1c6470;
 const RESOLVE: u32 = 0x1cb490;
 const ZERO: u32 = 0x45dbd8;
 const FINAL_LAYERS: u32 = 0x112c5e;
+const ACTION_WEIGHT_RETURN: u32 = 0x112203;
 
 fn initialize(c: &mut CpuAbi, g: &mut impl Memory) -> std::result::Result<(), GuestFault> {
     c.esp = c.esp.wrapping_sub(0xd4);
@@ -130,11 +132,10 @@ fn full_weight_args(
     push_weight(c, g, operand)
 }
 
-fn action_layer(c: &mut CpuAbi, g: &mut impl Memory) -> Segment {
-    let active = c.eax as u8;
-    test_byte(c, active);
+fn action_layer(c: &mut CpuAbi, g: &mut impl Memory, active: bool) -> Segment {
+    test_byte(c, u8::from(active));
     let mut weighted = false;
-    if active != 0 {
+    if active {
         logic_flags(c, c.ebx);
         if c.ebx != 0 {
             let weight = g.u32(at(c.ebx, 0x1c))?;
@@ -247,10 +248,30 @@ pub(super) fn run(c: &mut CpuAbi, g: &mut impl Memory, mut pc: u32) -> Segment {
             }
             0x1121f5 => {
                 c.ebx = c.eax;
-                c.eax = g.u32(at(c.esp, 0xe8))?;
-                return invoke(c, g, 0x10f890, 0x112203);
+                // Keep both writes to the pose frame, including aliases
+                // with the action tag. The evaluator overwrites them later.
+                let unit = g.u32(at(c.esp, 0xe8))?;
+                push(c, g, ACTION_WEIGHT_RETURN)?;
+                let objects = g.u32(OBJECTS.base)?;
+                let slots = g.u32(DatumArray::DATA.at(objects))?;
+                let body = g.u32(ObjectHeader::BODY.at(at(slots, object_slot(unit))))?;
+                let offset = g.u16(UnitPart::CHANNELS_OFFSET.at(kind_part(body)))? as i16;
+                let pose = body.wrapping_add_signed(i32::from(offset));
+                push(c, g, c.esi)?;
+                let action = Pose::ACTION.at(pose);
+                let tag = g.u32(action)?;
+                c.esi = pop(c, g)?;
+                let active = running_damage_overlay(tag, |field| {
+                    Ok::<_, GuestFault>(match field {
+                        Action(Playback::Index) => g.u16(AnimationChannel::INDEX.at(action))?.into(),
+                        Action(Playback::Playing) => g.u8(AnimationChannel::PLAYING.at(action))?.into(),
+                        Action(Playback::State) => g.u8(AnimationChannel::STATE.at(action))?.into(),
+                        PoseFlags => g.u8(Pose::FLAGS.at(pose))?.into(),
+                    })
+                })?;
+                let _ = pop(c, g)?;
+                return action_layer(c, g, active);
             }
-            0x112203 => return action_layer(c, g),
             0x11225f | 0x112262 | 0x1122b5 | 0x1122b8 => {
                 if matches!(pc, 0x11225f | 0x1122b5) {
                     set_none(c);

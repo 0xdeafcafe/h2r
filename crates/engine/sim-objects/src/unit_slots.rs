@@ -12,7 +12,7 @@
 //!
 //! | Kernel | Retail | Guest calls | In Rust |
 //! |---|---|---|---|
-//! | [`unit_pose`] | `(unit, s0, s1, s2)`; `ret 10` | `apply_weighted_node_orientations` `1c6f60`, `c8fc0`, `10f890`, `set_animation` `1c6470`, `1cc150`, `1cb490`, `apply_weighted_node_orientations_at_fractional_time` `1c7200`, `b9fc0`, `precache_animation` `1dd9d0`, `apply_weighted_blend_screen_node_orientations` `1c7100`, `1cb410` | `get_ratio` `1d9370` and `set_status` `1d9240` ([`interpolation`]), the channel reset `1c62f0`, `euler_angles2d_from_vector3d` `11df30` ([`angles`]), `10ee20` ([`block_done`]), the track lookups `1daf30`, `111590` and `get_animation` `1daea0` ([`tracks`]; the preload `1dd9d0` it makes only while `[510c20]` and `[510c21]` are set) |
+//! | [`unit_pose`] | `(unit, s0, s1, s2)`; `ret 10` | `apply_weighted_node_orientations` `1c6f60`, `c8fc0`, `set_animation` `1c6470`, `1cc150`, `1cb490`, `apply_weighted_node_orientations_at_fractional_time` `1c7200`, `b9fc0`, `precache_animation` `1dd9d0`, `apply_weighted_blend_screen_node_orientations` `1c7100`, `1cb410` | `running_damage_overlay`, `get_ratio` `1d9370` and `set_status` `1d9240` ([`interpolation`]), the channel reset `1c62f0`, `euler_angles2d_from_vector3d` `11df30` ([`angles`]), `10ee20` ([`block_done`]), the track lookups `1daf30`, `111590` and `get_animation` `1daea0` ([`tracks`]; the preload `1dd9d0` it makes only while `[510c20]` and `[510c21]` are set) |
 //! | [`unit_after_root`] | `(unit, matrix)`; `ret 8` | `badc0(eax parent; -1)` | `142a60` ([`SlotHost::compose`]) |
 //!
 //! `112070` in order: the unit part `U` (body `+ [body+33e]`); the scratch
@@ -47,7 +47,8 @@ use crate::poses_crate::{CHANNEL_EVALUATE, LOOKUP, SlotHost};
 use crate::scenery::{AnimationBlock, block_tail};
 use crate::sse::Sse;
 use crate::unit_part::UnitPart;
-use crate::unit_update::anim_leaves::block_done;
+use crate::anim_channels::{OverlayField::{Action as ActionField, PoseFlags}, Playback, running_damage_overlay};
+use crate::unit_update::anim_leaves::{AnimationChannel, block_done};
 
 pub mod angles;
 pub mod interpolation;
@@ -291,8 +292,6 @@ pub const UNIT_AFTER_ROOT_FRAME: u32 = 8;
 /// `c8fc0 (ecx unit) -> eax`: the unit's action animation record (`+1c`
 /// its weight), or 0.
 pub const ACTION_ANIMATION: u32 = points::UNIT_ACTION_ANIMATION.base;
-/// `10f890 (eax unit) -> al`: whether the action takes its record's weight.
-pub const ACTION_WEIGHTED: u32 = points::UNIT_ACTION_WEIGHTED.base;
 /// `1c6470 (eax channel, edx mask; handle, -1, -1, -1, -1) -> al`; `ret 14`.
 pub const CHANNEL_BIND: u32 = points::ANIMATION_CHANNEL_BIND.base;
 /// `1cc150 (eax block, esi out)`: the block's scale animation.
@@ -316,10 +315,9 @@ pub const CHANNEL_AIM: u32 = points::ANIMATION_CHANNEL_AIM.base;
 pub const CHANNEL_SET_FLAGS: u32 = points::ANIMATION_CHANNEL_SET_FLAGS.base;
 
 /// Every guest function the two kernels call.
-pub const GUEST_CALLS: [u32; 12] = [
+pub const GUEST_CALLS: [u32; 11] = [
     CHANNEL_EVALUATE,
     ACTION_ANIMATION,
-    ACTION_WEIGHTED,
     CHANNEL_BIND,
     BLOCK_SCALE,
     CHANNEL_SET,
@@ -527,8 +525,17 @@ pub async fn unit_pose<H: Callout>(h: &mut H, entry: u32, unit: u32, s: [u32; 3]
     if h.field(u, Pose::ACTION) != NONE && h.field(u, Pose::ACTION_INDEX) != 0xffff {
         let c = GuestCall::new(ACTION_ANIMATION).ecx(unit).ebx(NONE).esi(esi).edi(edi);
         let record = h.call("unit pose action animation c8fc0", c).await.eax;
-        let c = GuestCall::new(ACTION_WEIGHTED).eax(unit).ebx(record).esi(esi).edi(edi);
-        let weighted = h.call("unit pose action weighted 10f890", c).await.eax as u8 != 0;
+        // The record lookup may have changed the unit or its channels.
+        let pose = channels_of(h, slot_body(h, scaled));
+        let action = Pose::ACTION.at(pose);
+        let Ok(weighted) = running_damage_overlay(h.field(pose, Pose::ACTION), |field| {
+            Ok::<_, std::convert::Infallible>(match field {
+                ActionField(Playback::Index) => h.field(action, AnimationChannel::INDEX).into(),
+                ActionField(Playback::Playing) => h.field(action, AnimationChannel::PLAYING).into(),
+                ActionField(Playback::State) => h.field(action, AnimationChannel::STATE).into(),
+                PoseFlags => h.field(pose, Pose::FLAGS).into(),
+            })
+        });
         let at = u.wrapping_add(Pose::ACTION.offset);
         let c = if weighted && record != 0 && x.above(h.field(record, Action::WEIGHT), h.f32_at(ZERO)) {
             let w = h.field(record, Action::WEIGHT).to_bits();

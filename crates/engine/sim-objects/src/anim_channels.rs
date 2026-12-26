@@ -43,6 +43,41 @@ pub mod block {
 /// state update steps, as offsets from the block.
 pub const LIMITS_CHANNELS: [usize; 3] = [0xdc, 0x9c, 0xbc];
 
+/// Fields consulted after the channel's graph tag. Inactive channels can
+/// have an absent tail, so callers supply the fields on demand.
+#[derive(Clone, Copy)]
+pub enum Playback {
+    Index,
+    Playing,
+    State,
+}
+
+pub const PLAYING: u8 = 1;
+pub const STOPPED_OR_ENDED: u8 = 1 | 8;
+
+fn plays<E>(tag: u32, mut read: impl FnMut(Playback) -> Result<u32, E>) -> Result<bool, E> {
+    Ok(tag != NONE
+        && read(Playback::Index)? != u32::from(u16::MAX)
+        && read(Playback::Playing)? as u8 & PLAYING != 0
+        && read(Playback::State)? as u8 & STOPPED_OR_ENDED == 0)
+}
+
+/// The action channel belongs to the pose. Its started bit is
+/// meaningful only when the channel itself is playing.
+#[derive(Clone, Copy)]
+pub enum OverlayField {
+    Action(Playback),
+    PoseFlags,
+}
+
+pub fn running_damage_overlay<E>(
+    action_tag: u32,
+    mut read: impl FnMut(OverlayField) -> Result<u32, E>,
+) -> Result<bool, E> {
+    Ok(plays(action_tag, |field| read(OverlayField::Action(field)))?
+        && read(OverlayField::PoseFlags)? & 0x80 != 0)
+}
+
 /// One channel: the body offset of its first byte. Offsets inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Channel(pub usize);
@@ -91,7 +126,12 @@ impl Channel {
     /// named, live (`+0x12` bit 0), and not held back (`+0x11 & 9 == 0`).
     /// Reads in retail's order, stopping where it stops.
     pub fn plays(self, r: &ObjectRecord) -> bool {
-        self.named(r) && r.body_u8(self.0 + 0x12) & 1 != 0 && r.body_u8(self.0 + 0x11) & 9 == 0
+        let Ok(active) = plays(self.name(r), |field| Ok::<_, std::convert::Infallible>(match field {
+            Playback::Index => self.word6(r).into(),
+            Playback::Playing => self.live_byte(r).into(),
+            Playback::State => self.flags_a(r).into(),
+        }));
+        active
     }
 }
 

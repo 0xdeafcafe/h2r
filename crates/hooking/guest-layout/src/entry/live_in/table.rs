@@ -421,7 +421,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0010f5f0, EAX, EAX, EAX), // sim-native, sim-tick
     (0x0010f690, EAX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0010f720, EAX | ECX | ESI, EAX | ECX | EBX | ESI, EAX | ECX | EBX | ESI), // sim-native
-    (0x0010f890, EAX, EAX, EAX), // sim-native
     (0x0010f9b0, ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0010fd40, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime
     (0x00111590, EAX | EBX | ESI, EAX | EBX | ESI, EAX | EBX | ESI), // sim-native

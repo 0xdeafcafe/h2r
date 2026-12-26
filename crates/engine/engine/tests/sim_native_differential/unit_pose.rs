@@ -59,7 +59,9 @@ fn fixture(m: &mut Ram<'_>, case: usize) {
         _ => rng.u32(),
     };
     m.word(ANIMATION + 0x7c, animation_name);
-    m.store(MANAGER, &[if case == 5 { 0 } else { 2 }]);
+    let flags = if case == 5 { 0 } else { 2 };
+    m.store(MANAGER, &[flags | if case % 4 != 3 { 0x80 } else { 0 }]);
+    m.store(MANAGER + 0xed, &[0, 1]);
     m.store(MANAGER + 0x36, &u16::MAX.to_le_bytes());
     m.word(OBJECT + 0x208, 0.8f32.to_bits());
     m.word(OBJECT + 0x13c, if case == 9 { u32::MAX } else { HANDLE });
@@ -133,7 +135,7 @@ fn answer(c: &mut CpuAbi, m: &mut Ram<'_>, transfer: TransferAbi, case: usize) {
             result = if case % 2 == 0 { LIMITS } else { 0 };
             0
         }
-        0x10f890 | 0x10ee20 => {
+        0x10ee20 => {
             result = u32::from(case % 4 != 3);
             0
         }
@@ -269,8 +271,20 @@ fn unit_pose_segments() {
             let actual = unit::run(&mut native, &mut native_mem, pc)
                 .unwrap()
                 .unwrap_or_else(|| panic!("native segment declined {label}"));
-            let expected = lifted::code::segment(&mut code, &mut guest, &mut guest_mem, 1000)
+            let mut expected = lifted::code::segment(&mut code, &mut guest, &mut guest_mem, 1000)
                 .unwrap_or_else(|e| panic!("original {label}: {e}"));
+            // Execute the inlined predicate in the original, retaining its
+            // two stack writes and the complete CPU for the next comparison.
+            if expected.target_pc == points::UNIT_ACTION_WEIGHTED.base {
+                assert_eq!(expected, TransferAbi::call(points::UNIT_ACTION_WEIGHTED.base, 0x112203));
+                let returned = lifted::code::segment(
+                    &mut code, &mut guest, &mut guest_mem, 64,
+                ).unwrap();
+                assert_eq!(returned, TransferAbi::ret(expected.resume_pc));
+                expected = lifted::code::segment(
+                    &mut code, &mut guest, &mut guest_mem, 1000,
+                ).unwrap();
+            }
             assert_eq!(actual, expected, "transfer {label}");
             native.eip = actual.target_pc;
             assert_eq!(native, from_interp(&guest), "CPU {label}");
