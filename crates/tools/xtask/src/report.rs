@@ -53,6 +53,9 @@ pub fn junit_cases(doc: &Element) -> Vec<Case> {
     for suite in suites {
         let package = package_of_binary(suite.attr("name").unwrap_or("?")).to_owned();
         for case in suite.children_named("testcase") {
+            if case.children.iter().any(|c| c.name == "skipped") {
+                continue;
+            }
             let failures: Vec<&Element> =
                 case.children.iter().filter(|c| c.name == "failure" || c.name == "error").collect();
             let mut output = String::new();
@@ -286,6 +289,12 @@ assertion `left == right` failed
         </testcase>
     </testsuite>
 </testsuites>"#;
+
+    #[test]
+    fn skipped_junit_cases_do_not_count_as_executed() {
+        let doc = crate::xml::parse(r#"<testsuite name="tags"><testcase name="x"><skipped/></testcase></testsuite>"#).unwrap();
+        assert!(junit_cases(&doc).is_empty());
+    }
 
     #[test]
     fn reads_a_junit_report() {

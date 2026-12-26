@@ -255,7 +255,8 @@ dependencies), and binaries hand them to `tags` at startup
 [Build speed](build-speed.md) describes its inputs, test tiers and
 shared ledger. CI jobs are defined in
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml): the `repo checks`
-job runs `cargo xtask crate-graph layers --check`, `cargo xtask crate-table --check` and
+job runs `cargo xtask crate-graph layers --check`, `cargo xtask crate-graph game-split --check`,
+`cargo xtask crate-table --check` and
 `cargo xtask docs-check` (xtask builds alone, without the workspace), and the macOS job, every six hours and on pull
 requests, runs clippy and the workspace's tests (`cargo xtask test --all
 --no-ledger`, over nextest as agents run them) on the pinned compiler from
@@ -264,6 +265,14 @@ exercise path selection and the Live gate with `scripts/tests/ci.sh`.
 CI calls [linux.yml](../../.github/workflows/linux.yml) to run clippy over the
 workspace and its tests on Linux on every push. Clippy reports warnings
 without failing on them.
+
+`cargo xtask host-no-wgpu` resolves `-p cli --no-default-features --features
+host` for Apple and Linux (`crates/tools/xtask/src/host_no_wgpu.rs`) and
+fails with the dependency path when it reaches `wgpu`, `wgpu-core`,
+`wgpu-hal`, `native-render`, `h1-render` or `h3-render`. The desktop build
+must reach all six, so a renamed crate cannot pass unseen. It reads normal
+edges only and runs in the macOS features job. The host build still uses
+`gfx`, `naga`, `game-render` and `scene-extract` for CPU work.
 
 The pre-commit hook keeps the generated files with the manifests:
 

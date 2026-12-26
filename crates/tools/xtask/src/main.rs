@@ -11,6 +11,7 @@ mod docs_move;
 mod features_match;
 mod generators;
 mod git;
+mod host_no_wgpu;
 mod ledger;
 mod manifests;
 mod probe;
@@ -65,6 +66,8 @@ Commands:
              fail when a crate in h2's build (`-p cli`) resolves other features
              beside h2studio (`-p cli -p studio`), so the two never compile
              it twice (docs/dev/build-speed.md, One feature set)
+  host-no-wgpu  fail when h2's host build reaches wgpu or a renderer crate on
+             Apple or Linux (docs/dev/crate-structure.md, Gates)
   gen        run a generator for checked-in data (`cargo xtask gen` lists them)
   census-slots  the instructions in the retail image that hard-code the object
              pool or physics component counts beside their globals, as TSV
@@ -155,7 +158,12 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             "--web" => o.web = true,
             "--no-ledger" => o.no_ledger = true,
             "--why" => o.why = true,
-            "-E" | "--filter" => o.filter = Some(value("--filter")?),
+            "-E" | "--filter" => {
+                if o.filter.is_some() {
+                    bail!("use a single filter, combining test names with |");
+                }
+                o.filter = Some(value("--filter")?);
+            }
             "--failed" => o.failed = true,
             "--check" => o.check = true,
             "--dry-run" | "-n" => o.dry_run = true,
@@ -178,7 +186,9 @@ fn parse_args(args: &[String]) -> Result<Opts> {
     if o.lib && (o.command != "test" || o.failed) {
         bail!("--lib requires test and cannot narrow a --failed rerun");
     }
-    if o.lib {
+    // The normal tier also gets the resolved disc under --disc. A cached
+    // pass may have run without it, and the ledger does not key on its contents.
+    if o.lib || o.disc {
         o.no_ledger = true;
     }
     Ok(o)
@@ -223,7 +233,7 @@ fn main() {
 }
 
 /// The repository commands (`crate-graph`, `crate-table`, `docs-check`,
-/// `docs-move`, `census-slots`, `features-match`) take their own flags and read the tree or the
+/// `docs-move`, `census-slots`, `features-match`, `host-no-wgpu`) take their own flags and read the tree or the
 /// image directly, so they run before the test runner's option parsing and
 /// its `cargo metadata`. The exit
 /// code, or `None` when `args` name another command.
@@ -236,6 +246,7 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "docs-move" => docs_move::run,
         "census-slots" => census_slots::run,
         "features-match" => features_match::run,
+        "host-no-wgpu" => host_no_wgpu::run,
         _ => return None,
     };
     let code = match docs_check::repo_root().and_then(|root| handler(&root, rest)) {
@@ -621,12 +632,32 @@ fn run_nextest(
     // store is `target/nextest` under the workspace root whatever
     // CARGO_TARGET_DIR says.
     let junit = ws.root.join("target/nextest/xtask/junit.xml");
-    let _ = std::fs::remove_file(&junit);
+    let clear = |path: &Path| -> Result<()> {
+        match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e).with_context(|| format!("clearing {}", path.display())),
+        }
+    };
+    clear(&junit)?;
+    if tier == Tier::Normal {
+        clear(&junit.with_file_name("normal.xml"))?;
+        clear(&junit.with_file_name("disc.xml"))?;
+    }
     let mut c = nextest_command(ws, packages, tier, false, o);
     c.envs(env);
     let ok = proc::run(&mut c)?;
     let cases = match std::fs::read_to_string(&junit) {
-        Ok(text) => Some(report::junit_cases(&xml::parse(&text).with_context(|| format!("reading {}", junit.display()))?)),
+        Ok(text) => {
+            if o.disc {
+                // Both tiers write junit.xml. Keep the binary identities and
+                // failure details from each for the publication check.
+                let name = if tier == Tier::Normal { "normal.xml" } else { "disc.xml" };
+                std::fs::write(junit.with_file_name(name), &text)?;
+            }
+            Some(report::junit_cases(&xml::parse(&text).with_context(|| format!("reading {}", junit.display()))?))
+        }
+        Err(e) if ok => return Err(e).with_context(|| format!("nextest succeeded without a readable {}", junit.display())),
         Err(_) => None,
     };
     let mut skipped = None;
@@ -862,6 +893,8 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     let mut summary = Summary::new();
     // Whether every failure of the runs is a failed test the summary names
     // (not a build error): only then are the other packages' passes real.
+    let mut executed = 0;
+    let mut missing = requested_names(o.filter.as_deref());
     let mut explained = true;
     if to_run.is_empty() {
         steps.note("tests", if ledgered.is_empty() { "NOT NEEDED" } else { "LEDGER" }, "no package to run");
@@ -880,6 +913,8 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         }
         match &r.cases {
             Some(cases) => {
+                executed += cases.len();
+                missing.retain(|name| !cases.iter().any(|case| case.name.contains(*name)));
                 add_cases(&mut summary, cases, r.skipped.as_ref());
                 let failed = cases.iter().filter(|c| c.failed).count();
                 explained = r.ok || failed > 0;
@@ -927,7 +962,11 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     }
 
     if o.disc {
-        disc_tier(ws, &sel.packages, &disc_vars, &disc_steps, &have, o, &mut steps)?;
+        executed += disc_tier(ws, &sel.packages, &disc_vars, &disc_steps, &have, o, &mut steps, &mut missing)?;
+    }
+    check_selection(o, executed, &mut steps);
+    if steps.ok() && !missing.is_empty() {
+        steps.add("selection", false, format!("no test ran for {}", missing.join(", ")));
     }
 
     if let Some(t) = web_thread {
@@ -950,6 +989,41 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     Ok(steps.ok())
 }
 
+// In a union of plain test(name) selections each name requests at least
+// one match. Let nextest interpret regexes and other filter expressions.
+fn requested_names(filter: Option<&str>) -> Vec<&str> {
+    let Some(mut filter) = filter else { return Vec::new() };
+    let mut names = Vec::new();
+    loop {
+        let Some((term, rest)) = filter.split_once(')') else { return Vec::new() };
+        let Some(name) = single_test_name(&filter[..=term.len()]) else { return Vec::new() };
+        names.push(name);
+        let rest = rest.trim_start();
+        if rest.is_empty() {
+            return if names.len() > 1 { names } else { Vec::new() };
+        }
+        let Some(next) = rest.strip_prefix(['|', '+']).or_else(|| rest.strip_prefix("or ")) else {
+            return Vec::new();
+        };
+        filter = next.trim_start();
+    }
+}
+
+// Either tier can be empty, especially when selecting an ignored differential.
+fn check_selection(o: &Opts, executed: usize, steps: &mut Steps) {
+    let explicit = o.filter.is_some() || (o.lib && !o.packages.is_empty());
+    if explicit && executed == 0 && steps.ok() {
+        let mut hint = String::from("no tests ran. Check the filter and package");
+        if !o.disc {
+            hint.push_str(", use --disc for ignored tests");
+        }
+        if o.lib {
+            hint.push_str(", drop --lib for integration tests or separate disc steps");
+        }
+        steps.add("selection", false, hint);
+    }
+}
+
 type DiscStep = (&'static str, &'static str, &'static [&'static str], &'static [(&'static str, &'static str)]);
 
 /// Whether every package has a disc step of its own, so a nextest run of
@@ -966,21 +1040,24 @@ fn disc_tier(
     have: &dyn Fn(&str) -> bool,
     o: &Opts,
     steps: &mut Steps,
-) -> Result<()> {
+    missing: &mut Vec<&str>,
+) -> Result<usize> {
     let filter = o.filter.as_deref();
     // An empty package list would be the whole workspace to nextest.
     if packages.is_empty() {
         steps.note("disc tier", "NOT NEEDED", "no package to test");
-        return Ok(());
+        return Ok(0);
     }
     if !have("H2_XBE") {
         steps.add("disc tier", false, "no disc: put default.xbe (and the ISOs) in disc/, or set H2_XBE");
-        return Ok(());
+        return Ok(0);
     }
     let mut summary = Summary::new();
     let r = run_nextest(ws, packages, Tier::Disc, disc_vars, o, true)?;
+    let mut executed = r.cases.as_ref().map_or(0, Vec::len);
     match &r.cases {
         Some(cases) if !cases.is_empty() => {
+            missing.retain(|name| !cases.iter().any(|case| case.name.contains(*name)));
             add_cases(&mut summary, cases, r.skipped.as_ref());
             let failed = cases.iter().filter(|c| c.failed).count();
             steps.add("disc tests", r.ok && failed == 0, format!("{} tests, {failed} failed", cases.len()));
@@ -1005,7 +1082,7 @@ fn disc_tier(
         if !disc_steps.is_empty() {
             steps.note("disc steps", "SKIPPED", "a filtered run; run without -E (or with one test(name)) for them");
         }
-        return Ok(());
+        return Ok(executed);
     }
     for (label, package, args, env) in disc_steps {
         if name.is_some() && *package == "lift" {
@@ -1023,6 +1100,7 @@ fn disc_tier(
         let (ok, out) = proc::run_merged(c, true)?;
         let blocks = report::parse_libtest(&out);
         let ran: usize = blocks.iter().map(|b| b.passed + b.failed).sum();
+        executed += ran;
         add_libtest(&mut summary, &blocks, &format!("{label}: "), |_| (*package).to_owned());
         if ran == 0 {
             steps.add(*label, false, "ran no tests");
@@ -1031,7 +1109,7 @@ fn disc_tier(
         }
     }
     print!("{}", report::render("disc tier, per package", &summary, &[]));
-    Ok(())
+    Ok(executed)
 }
 
 /// The name in a filterset that is exactly `test(name)` (a plain name, no
@@ -1156,6 +1234,51 @@ mod tests {
                 assert_eq!(lib.get_args().filter(|a| *a == "--lib").count(), 1);
                 assert!(lib.get_args().filter(|a| *a != "--lib").eq(command(&default).get_args()));
             }
+        }
+    }
+
+    #[test]
+    fn only_plain_unions_require_each_name() {
+        assert_eq!(requested_names(Some("test(a::b) | test(c)")), ["a::b", "c"]);
+        assert_eq!(requested_names(Some("test(a) or test(b) + test(c)")), ["a", "b", "c"]);
+        assert!(parse_args(&args("test -E test(missing) --filter test(a)")).is_err());
+        for filter in ["test(a)", "test(/a|b/)", "test(a) | package(x)", "test(a) | test(c) & test(d)"] {
+            assert!(requested_names(Some(filter)).is_empty(), "{filter}");
+        }
+    }
+
+    #[test]
+    fn disc_runs_bypass_normal_passes_in_both_directions() {
+        assert!(!parse_args(&args("test -p engine")).unwrap().no_ledger);
+        for cmd in ["test --disc", "test --disc -p engine", "test --all --disc"] {
+            assert!(parse_args(&args(cmd)).unwrap().no_ledger, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn explicit_selection_needs_a_test_across_the_requested_tiers() {
+        for cmd in [
+            "test -E test(missing)",
+            "test --disc -E test(missing)",
+            "test --lib --disc -p boot -E test(missing)",
+            "test --lib -p boot",
+        ] {
+            let o = parse_args(&args(cmd)).unwrap();
+            let mut steps = Steps(Vec::new());
+            check_selection(&o, 1, &mut steps);
+            assert!(steps.ok(), "{cmd}");
+            check_selection(&o, 0, &mut steps);
+            assert!(!steps.ok(), "{cmd}");
+            let hint = &steps.0[0].2;
+            assert_eq!(hint.contains("--disc"), !o.disc);
+            assert_eq!(hint.contains("--lib"), o.lib);
+            check_selection(&o, 0, &mut steps);
+            assert_eq!(steps.0.len(), 1);
+        }
+        for cmd in ["test", "test --lib", "test -p boot"] {
+            let mut steps = Steps(Vec::new());
+            check_selection(&parse_args(&args(cmd)).unwrap(), 0, &mut steps);
+            assert!(steps.ok(), "{cmd}");
         }
     }
 

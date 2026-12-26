@@ -25,6 +25,7 @@ cargo xtask docs-move --only graphics/ [--apply]   # move pages, repoint citatio
 cargo xtask census-slots [--pruned DIR] [--md PATH]   # hard-coded object and physics counts in the image
 cargo xtask census-slots --limit-sites                # the object pool's limit sites and their status
 cargo xtask features-match            # h2 and h2studio resolve one feature set
+cargo xtask host-no-wgpu              # h2's host build reaches no GPU renderer
 ```
 
 | Option | Meaning |
@@ -33,12 +34,16 @@ cargo xtask features-match            # h2 and h2studio resolve one feature set
 | `-p`, `--package <p>` | these packages instead of the affected ones; repeatable, or `a,b` |
 | `--all` | every package |
 | `--lib` | Run library unit tests only. With `--disc`, include ignored library tests. Skip doctests, separate disc steps and the package ledger. |
-| `--disc` | `test`: the ignored tests with the disc files from `disc/`, the lift oracle and the differentials |
+| `--disc` | Include ignored disc tests, the lift oracle and the differentials. Both tiers bypass the ledger. |
 | `--web` | `test`: `bun test` and `bun run typecheck` in `web/` beside the Rust tests; automatic when `web/` changed |
 | `--no-ledger` | `test`: run every package, record no pass |
 | `--why` | `affected`: which file put each package in the set, on stderr |
 | `--dry-run` | print the plan, run nothing |
 | `--compact` | `prune` on one target only. Keep the newest library per profile, target, flags and output kind, libraries built in the last 48 hours and all retained dependencies. Returning to another feature set can require a rebuild. |
+
+A filter or an explicit package with `--lib` must run at least one test
+across the selected tiers. A disc-only match counts. In a union of plain
+`test(name)` terms, every name must match.
 
 The modules:
 

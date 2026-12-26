@@ -86,6 +86,10 @@ jobs:
       # claims and a stale exception.
       - name: Crate layers
         run: cargo run --locked -q -p xtask -- crate-graph layers --check
+      # Check module placement and the game split's recorded exceptions.
+      - name: Game split
+        if: ${{ !cancelled() }}
+        run: cargo run --locked -q -p xtask -- crate-graph game-split --check
       - name: Crate table
         if: ${{ !cancelled() }}
         run: cargo run --locked -q -p xtask -- crate-table --check
@@ -112,6 +116,9 @@ jobs:
           cache-on-failure: true
       - name: h2 and h2studio features
         run: cargo run --locked -q -p xtask -- features-match
+      - name: Dedicated host dependencies
+        if: ${{ !cancelled() }}
+        run: cargo run --locked -q -p xtask -- host-no-wgpu
 
   # Clippy and the workspace's tests. macOS only: the `emit` tests compile
   # Apple targets and invoke Apple's `libtool`; linux.yml covers Linux.

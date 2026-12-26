@@ -137,6 +137,11 @@ and integration binaries. The selection applies to both tiers and the
 cleanup list. It skips doctests, separate package disc steps and the test
 ledger. Use the full package run for integration coverage.
 
+A filter or an explicit package with `--lib` must run at least one test
+across the selected tiers. A disc-only match counts. In a union of plain
+`test(name)` terms, every name must match. For more complex expressions,
+check the individual matches in the output.
+
 ```sh
 cargo xtask test --lib --disc -p boot -E 'test(boot_hooks_wrap_the_native_callbacks_in_every_profile)'
 ```
@@ -294,6 +299,10 @@ After a fix, rerun only what failed rather than the whole package:
 package; `-E` passes a nextest filterset. A filtered run skips doctests
 and records nothing in the ledger, since it proves only some tests.
 
+With `--disc`, xtask also keeps the two nextest reports as `normal.xml`
+and `disc.xml` beside `junit.xml` until the next normal run. Separate
+package disc steps report their own totals in the terminal.
+
 ### 4. The test ledger
 
 The ledger reads file and directory IDs together with one
@@ -330,8 +339,10 @@ does an integration branch for the lanes it merged. Only passes are
 recorded, and only when every failure of the run is a test the summary
 names: after a build error nothing is recorded. A package with
 uncommitted changes anywhere in its inputs has no key and always runs.
-`--no-ledger` runs everything and records nothing. The disc tier never
-uses the ledger.
+
+`--no-ledger` runs everything and records nothing. With `--disc`, both tiers
+bypass the ledger. The normal tier also gets the disc, and the ledger key
+does not identify the resolved image.
 
 The key is deliberately coarse in one place: any `Cargo.lock` change
 invalidates every package. Narrowing that to each package's own
