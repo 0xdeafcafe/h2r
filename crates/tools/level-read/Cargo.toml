@@ -17,7 +17,9 @@ anyhow.workspace = true
 assets.workspace = true
 building-chunks = { path = "../building-chunks" }
 building-kit = { path = "../building-kit" }
-# Names what is kept in the cache folder.
+# The mark on what comes from the disc.
+content.workspace = true
+# Names what is kept.
 content-hash.workspace = true
 # The disc, and the maps and shared caches on it.
 editor-core = { path = "../editor-core" }

@@ -2,6 +2,7 @@
 //! closed, as `building_chunks` builds with them. Finding them takes about a
 //! hundred seconds for a large style, so they are kept in a cache folder.
 //! What is kept there is the game's own geometry.
+use std::collections::BTreeMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -16,7 +17,7 @@ use content_hash::Sha256;
 use editor_core::MapSource;
 use structure_pack::{Kind, Proposal, Recipes, Settings, choose, find, number};
 
-use crate::looks::Looks;
+use crate::looks::{self, Looks};
 use crate::{side_by_side, structures};
 
 /// The folder in the caller's cache folder that these are kept in.
@@ -72,6 +73,34 @@ impl Ready {
             colours,
             notes,
         }
+    }
+
+    /// Writes the picture of each of `materials` under `dir`, and gives the
+    /// file of each that has one. Every level of the style is looked in
+    /// until all are found.
+    pub fn textures(
+        &self,
+        source: &MapSource,
+        dir: &Path,
+        materials: &[u16],
+    ) -> Result<BTreeMap<u16, String>> {
+        let mut out = BTreeMap::new();
+        for level in &self.style.levels {
+            let left = |m: &&u16| !out.contains_key(*m);
+            let left: Vec<u16> = materials.iter().filter(left).copied().collect();
+            if left.is_empty() {
+                break;
+            }
+            let mut looks = Looks::open(source, level)?;
+            for m in left {
+                let name = &self.styled.materials[usize::from(m)].name;
+                let shader = looks.shader(name);
+                if let Some(picture) = shader.and_then(|s| looks.picture(s, name)) {
+                    out.insert(m, looks::keep(dir, &picture)?);
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// `tries` seeds from `first` on, on every core: what came of each.

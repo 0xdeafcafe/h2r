@@ -13,11 +13,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use building_kit::{Library, Style};
 use content::disc_mark;
 use content::store::write_atomic;
-use content_hash::Hasher;
 use editor_core::MapSource;
-use level_read::looks::Looks;
+use level_read::looks::{self, Looks, TEXTURES};
 use level_read::structures;
-use structure_import::Picture;
 use structure_pack::pack::{FOLDER, INDEX, PACKAGE, Row, Summary, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Packed, Placements, Proposal, Recipes, placed, take};
@@ -36,8 +34,6 @@ built_from_disc = true
 kind = \"data\"
 source = \"structures.h2s\"
 ";
-/// Where the materials' pictures are.
-const TEXTURES: &str = "textures";
 
 #[derive(Debug, Default, PartialEq)]
 struct Opts {
@@ -236,7 +232,7 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &[&Recipe], dir: &Path) -> R
                 pictures.push((material, picture));
             }
         }
-        let files = side_by_side(pictures.len(), |i| texture(dir, &pictures[i].1));
+        let files = side_by_side(pictures.len(), |i| looks::keep(dir, &pictures[i].1));
         let mut textures = BTreeMap::new();
         for ((material, _), file) in pictures.iter().zip(files) {
             textures.insert(*material, file?);
@@ -261,22 +257,6 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &[&Recipe], dir: &Path) -> R
         }
     }
     Ok(rows.into_iter().flatten().collect())
-}
-
-/// Writes a material's picture, named by what is in it: levels share most
-/// of theirs, and one that is there already is the same.
-fn texture(dir: &Path, picture: &Picture) -> Result<String> {
-    let mut hash = Hasher::default();
-    hash.update(&picture.width.to_le_bytes());
-    hash.update(&picture.height.to_le_bytes());
-    hash.update(&picture.rgba);
-    let name = format!("{TEXTURES}/{}.png", hash.finish());
-    let file = dir.join(&name);
-    if !file.is_file() {
-        let png = structure_import::picture::encode_png(picture)?;
-        write_atomic(&file, &marked(&png)?)?;
-    }
-    Ok(name)
 }
 
 fn marked(png: &[u8]) -> Result<Vec<u8>> {
@@ -548,26 +528,5 @@ mod tests {
         ] {
             assert!(said.contains(part), "{part}\n{said}");
         }
-    }
-
-    #[test]
-    fn a_picture_is_written_once_and_marked() {
-        let t = tempfile::tempdir().unwrap();
-        let picture = Picture {
-            name: "wall".into(),
-            width: 1,
-            height: 1,
-            rgba: vec![1, 2, 3, 255],
-        };
-        let name = texture(t.path(), &picture).unwrap();
-        let renamed = Picture {
-            name: "other".into(),
-            ..picture
-        };
-        assert_eq!(texture(t.path(), &renamed).unwrap(), name);
-        let file = std::fs::read(t.path().join(&name)).unwrap();
-        assert!(disc_mark::holds(&file));
-        let read = structure_import::picture::decode(&file, "wall").unwrap();
-        assert_eq!(read.rgba, renamed.rgba);
     }
 }

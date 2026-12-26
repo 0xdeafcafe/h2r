@@ -76,8 +76,6 @@ building-chunks = { path = "../../tools/building-chunks" }
 level-read = { path = "../../tools/level-read" }
 # `h2 structures` (docs/apps/studio/structure-pack.md).
 structure-pack = { path = "../../tools/structure-pack" }
-# The pictures its pack keeps (`structure_import::picture`).
-structure-import = { path = "../../tools/structure-import" }
 # `h2 palettes` (docs/apps/studio/level-palettes.md), with the Forge items
 # browser's names.
 level-palettes = { path = "../../tools/level-palettes" }
