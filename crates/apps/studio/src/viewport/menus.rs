@@ -6,7 +6,7 @@
 use super::placing::Hit;
 use super::tools::Pointer;
 use super::ViewportView;
-use crate::app::App;
+use super::stage::Stage;
 
 /// A menu to open at the cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,8 +65,8 @@ impl ViewportView {
     /// Ask for `ask` to open at the cursor `at`, noting where the cursor
     /// meets the level now (snapped to the grid when it is on) for the
     /// menu's placements.
-    pub fn ask_menu(&mut self, app: &App, ask: Ask, at: [f32; 2]) {
-        self.menus.hit = self.menus.pointer.and_then(|p| self.level_hit(app, &p));
+    pub(crate) fn ask_menu(&mut self, stage: &dyn Stage, ask: Ask, at: [f32; 2]) {
+        self.menus.hit = self.menus.pointer.and_then(|p| self.level_hit(stage, &p));
         self.menus.at = at;
         self.menus.reopen(ask);
     }

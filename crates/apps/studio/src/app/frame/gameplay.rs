@@ -1,10 +1,11 @@
 //! Gameplay counts belong to the camera and filters that produced a frame.
 //! The API can read them without making another renderer or redoing the projection.
 
-use scenario_edit::{gameplay_view::GameplayStats, geometry::Camera, layers::Layers};
+use scenario_edit::{gameplay_view::GameplayStats, geometry::Camera, layers::Layers, render::Viewport};
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::viewport::placements::Placements;
 
 #[derive(Default)]
 pub(super) struct LastFrame {
@@ -81,6 +82,17 @@ impl App {
     /// or why the hills draw in plain colour.
     pub(crate) fn record_hill_look(&self, map: Option<String>, read: Result<String, String>) {
         self.frame.gameplay.borrow_mut().hill = Some(HillLook { map, read, vertices: 0 });
+    }
+
+    /// Note what a frame's marks were drawn with, and from which camera.
+    pub(crate) fn record_placements(&self, p: &Placements, vp: &Viewport) {
+        if let Some((map, read)) = p.hill_read() {
+            self.record_hill_look(map, read);
+        }
+        if let (Some((camera, size)), Some(p)) = (p.view(), &p.projected) {
+            self.record_gameplay_frame(camera, size, p.counts, p.clusters.len(), vp.gameplay_stats());
+        }
+        self.record_hill_vertices(vp.hill_vertices());
     }
 
     /// Note how many strip vertices the last gameplay upload holds.

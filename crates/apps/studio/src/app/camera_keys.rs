@@ -11,6 +11,8 @@
 //! makes its own write and its own live write to the paired game when the
 //! drag ends.
 
+use crate::viewport::stage::Stage;
+
 /// The keys before each edit, newest last, and before the drag in
 /// progress. At most `CAP` steps are kept each way, the newest.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,17 +108,17 @@ fn push<P>(stack: &mut Vec<Vec<P>>, keys: Vec<P>, cap: usize) {
 /// (`viewport::camera_keys`). The camera track's backend writes the track's
 /// source and previews it with `tune.apply`; the Cinematics panel's hands
 /// the points to the scenario session and writes `cinematic.point.set`.
-pub trait CameraKeys {
+pub(crate) trait CameraKeys {
     /// The key's gizmo matrix (column-major) before the drag's frame.
     fn model(&self) -> [f32; 16];
     /// One frame of the drag: the key where the gizmo's matrix `model`
     /// puts it, the keys before the drag kept as its step.
-    fn drag(&self, app: &mut super::App, model: &[f32; 16]);
+    fn drag(&self, stage: &mut dyn Stage, model: &[f32; 16]);
     /// Whether this editor's drag runs.
-    fn dragging(&self, app: &super::App) -> bool;
+    fn dragging(&self, stage: &dyn Stage) -> bool;
     /// Close the drag as one undo step, write it, and write the keys live
     /// to the paired game.
-    fn end(&self, app: &mut super::App);
+    fn end(&self, stage: &mut dyn Stage);
 }
 
 #[cfg(test)]

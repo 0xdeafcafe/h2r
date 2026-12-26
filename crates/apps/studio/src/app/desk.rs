@@ -68,6 +68,7 @@ impl App {
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
             session: &self.session,
+            highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
             playtest: &self.playtest,
@@ -91,6 +92,8 @@ impl App {
             cinematics: &self.cinematics,
             game_setup: &self.game_setup,
             lighting_tool: &self.lighting_tool,
+            tool_options: &self.tool_options,
+            physics_lab: &self.physics_lab,
             path_tool: &self.path_tool,
         }
     }
@@ -104,6 +107,7 @@ impl App {
         self.log.front = self.tabs.front();
         DeskMut {
             session: &mut self.session,
+            highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
             playtest: &self.playtest,
@@ -128,6 +132,8 @@ impl App {
             cinematics: &self.cinematics,
             game_setup: &self.game_setup,
             lighting_tool: &mut self.lighting_tool,
+            tool_options: &mut self.tool_options,
+            physics_lab: &self.physics_lab,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,
