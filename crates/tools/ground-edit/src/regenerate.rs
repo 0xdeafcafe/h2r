@@ -22,21 +22,23 @@ pub const RISES: u32 = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
-    /// Round hills and open ground, with crags that run out here and there.
+    /// Hills either side of a winding valley, one clearly the highest, with
+    /// open ground between and rock where they are steep.
     Hills,
     /// High ground cut by a winding floor, its walls in two cliffs with a
     /// shelf between. The floor passes through the middle of the area and
     /// right across it, and roads climb out of it on both sides.
     Canyon,
-    /// Sea on one side and hills on the other, with beach between, wide in
-    /// some places and in others under a bluff. The shore passes near the
-    /// middle, the way the seed turns it.
+    /// Sea on one side and hills on the other. Headlands stand out in cliffs
+    /// over a strip of beach, some with stacks off them, and the coves
+    /// between have wide beaches. The shore passes near the middle, the way
+    /// the seed turns it.
     Coast,
     /// A flat floor with flat-topped, steep-sided hills, one of them in the
     /// middle, each with a ramp to its top.
     Mesa,
-    /// Sharp ridges, long one way, with passes through them and drifts
-    /// between.
+    /// One great ridge with a summit and a pass, arms and spurs down from it,
+    /// and smaller ridges apart from it, with drifts between.
     SnowRidges,
 }
 
@@ -79,9 +81,9 @@ impl Style {
     /// How high and how large it is, in world units, when not told.
     fn size(self) -> (f32, f32) {
         match self {
-            Style::Hills => (10.0, 56.0),
+            Style::Hills => (16.0, 56.0),
             Style::Canyon => (12.0, 64.0),
-            Style::Coast => (8.0, 64.0),
+            Style::Coast => (12.0, 64.0),
             Style::Mesa => (11.0, 52.0),
             Style::SnowRidges => (15.0, 64.0),
         }
@@ -90,11 +92,11 @@ impl Style {
     /// The weather that wears it in, and for how many steps.
     fn weather(self, seed: u32) -> (Weather, u32) {
         let (rain, settle, rest, steps) = match self {
-            Style::Hills => (0.15, 0.3, 48.0, 10),
-            Style::Canyon => (0.12, 0.3, 55.0, 8),
-            Style::Coast => (0.12, 0.4, 48.0, 10),
-            Style::Mesa => (0.06, 0.3, 55.0, 8),
-            Style::SnowRidges => (0.4, 0.4, 45.0, 14),
+            Style::Hills => (0.35, 0.3, 58.0, 24),
+            Style::Canyon => (0.4, 0.3, 64.0, 20),
+            Style::Coast => (0.4, 0.3, 64.0, 24),
+            Style::Mesa => (0.4, 0.3, 64.0, 20),
+            Style::SnowRidges => (0.9, 0.4, 50.0, 40),
         };
         (Weather { rain, settle, rest: steepness(rest), seed: hash(seed, 0x7a11, 0, 0) }, steps)
     }

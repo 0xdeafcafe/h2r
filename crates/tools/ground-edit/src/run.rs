@@ -123,7 +123,7 @@ impl Run {
 
     fn advance(&mut self, step: u32) {
         if self.rises.is_empty() {
-            self.weather.step(&mut self.field, step);
+            self.weather.step(&mut self.field);
         } else if step < RISES {
             let part = smooth(f64::from(step + 1) / f64::from(RISES));
             for (k, [from, to]) in self.rises.iter().enumerate() {
@@ -132,7 +132,7 @@ impl Run {
                 self.field.put(i, height);
             }
         } else {
-            self.weather.step(&mut self.field, step - RISES);
+            self.weather.step(&mut self.field);
         }
     }
 }
