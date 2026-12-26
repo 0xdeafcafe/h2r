@@ -525,7 +525,7 @@ mod tests {
     fn the_part_that_matched_is_marked() {
         assert_eq!(matched("Place a Warthog", "wart"), [8..12]);
         assert_eq!(matched("warthog", "hog wart"), [0..7], "parts that touch are one");
-        assert_eq!(matched("warthog", ""), []);
+        assert!(matched("warthog", "").is_empty());
     }
 
     #[test]

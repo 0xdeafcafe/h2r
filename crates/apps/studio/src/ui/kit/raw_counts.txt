@@ -130,6 +130,7 @@
 3 ui/pose/picker.rs
 11 ui/pose/stage.rs
 14 ui/props.rs
+4 ui/rebuild.rs
 1 ui/script_ai.rs
 13 ui/scripts.rs
 10 ui/simulation.rs

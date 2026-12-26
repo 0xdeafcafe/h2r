@@ -218,7 +218,8 @@ impl BlockList<'_> {
         let mut hit = None;
         for n in [ADD, BELOW, COPY, PASTE, DUPLICATE, DELETE] {
             let (words, does, icon, keys, _) = COMMANDS[n];
-            let tool = Tool::new(&format!("{}-tool-{n}", self.id), icon, words, does).key(Bound::Own(keys)).side(size::FIELD).off(self.why(n));
+            let id = format!("{}-tool-{n}", self.id);
+            let tool = Tool::new(&id, icon, words, does).key(Bound::Own(keys)).side(size::FIELD).off(self.why(n));
             if tool.show(ui) {
                 hit = Some(answer(n, picked, self.count));
             }
@@ -374,7 +375,7 @@ impl BlockList<'_> {
             if n == COPY || n == DELETE {
                 menu::rule(ui);
             }
-            let row = MenuRow::new(words, words).does(does).icon(*icon).key(Bound::Own(keys)).off(self.why(n));
+            let row = MenuRow::new(words, words).does(does).icon(*icon).key(Bound::Own(*keys)).off(self.why(n));
             if (if n == DELETE { row.danger() } else { row }).show(ui) {
                 hit = Some(answer(n, picked, self.count));
             }

@@ -492,7 +492,7 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
     let seats = |n: usize| Entry { name: SEATS[n].0.into(), facts: SEATS[n].1.into() };
     let list = BlockList { id: "kit-seats", words: "Seats", count: SEATS.len(), entry: &seats, paste_off: Some("Nothing is copied"), off: None };
     list.show(ui, &mut picked, seats_open, || {
-        let name = SEATS.get(on).map_or("Seat", |(name, _)| name);
+        let name = SEATS.get(on).map_or("Seat", |s| s.0);
         form::section(ui, "kit-seat", name, "", seat_open, || {
             let tip = Tip::new("Camera", "Where the camera looks from");
             let camera = Vector { id: "seat-camera", tip, width: 0.0, speed: 0.01, decimals: 2, unit: "", steers: true, change: Change::None, off: None };
@@ -510,7 +510,7 @@ fn vehicle(ui: &Ui, s: &mut Sample, folds: &mut [bool]) {
     s.seats = picked;
     let sounds = |n: usize| Entry {
         name: format!("{}_{n}", ["engine_idle", "engine_low", "engine_high", "tyre_dirt", "tyre_grass", "horn"][n % 6]),
-        facts: if n % 6 == 5 { "Once" } else { "Looping" }.into(),
+        facts: ["Looping", "Once"][usize::from(n % 6 == 5)].into(),
     };
     let list = BlockList { id: "kit-sounds", words: "Sounds", count: 128, entry: &sounds, paste_off: None, off: None };
     list.show(ui, &mut s.sounds, sounds_open, || ());
