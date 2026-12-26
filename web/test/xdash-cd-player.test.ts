@@ -5,10 +5,10 @@ import { CD_MASKS, CD_PLAYER_LEVEL, CD_PLAYER_SCENE, type CdNode, knobX, KNOB, T
 import { CD_PLAYER_PARTS } from "../src/xdash/cdPlayerParts";
 import { MASK_POINTS } from "../src/xdash/filesMasks";
 import { partGeometry } from "../src/xdash/parts";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the layout matters here.
-const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 function* walk(nodes: readonly CdNode[]): Generator<CdNode> {
   for (const n of nodes) {

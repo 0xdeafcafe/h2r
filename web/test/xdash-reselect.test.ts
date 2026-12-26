@@ -6,10 +6,10 @@ import { accountRows, createAccountsScreen, keptRow } from "../src/xdash/account
 import { DISC, gridPlace, type GamesItem, type GamesModel } from "../src/xdash/games";
 import { createXdashScene } from "../src/xdash/scene";
 import { keptItem, menuFor, MENU_WORDS } from "../src/dash/menu";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the layout matters here.
-const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 const kept = (...tags: string[]) => tags.map((t) => ({ xuid: `x-${t}`, gamertag: t }));
 

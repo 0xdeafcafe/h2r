@@ -10,10 +10,10 @@ import { glide } from "../../src/halo2/roomState";
 import { VIEW_KEYS, playStation, portReports, viewButtons, type PadLike } from "../../src/halo2/pageInput";
 import { ASPECT, ASPECT_WIDE, MAIN_MENU, WIDE_FROM, createXdashScene, type Box } from "../../src/xdash/scene";
 import layout from "../../src/halo2/roomLayout.json";
+import { fakeDocument } from "../fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only where they land matters here.
-const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => {}), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 const pad = (id: string, pressed: number[] = []): PadLike => ({
   id,
