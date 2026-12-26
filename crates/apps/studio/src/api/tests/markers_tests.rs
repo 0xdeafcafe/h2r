@@ -143,6 +143,39 @@ fn make_hill(api: &mut Api, app: &mut App, corners: bool) {
     }
 }
 
+/// A paired game is sent a hill's strip to draw in its own map's shader;
+/// the picture's fallback has no strip, and the simple style sends the
+/// outline alone.
+#[test]
+fn a_paired_game_is_sent_a_hills_strip_and_a_simple_one_is_not() {
+    use scenario_edit::marker_view::game_markers::{Style, hill_strip::HEIGHT};
+    let t = Temp::new("markers-hill-strip");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    open_map(&mut api, &mut app, &t, "strip.map", fixture::fixture_at_end());
+    app.session.set_allow_growth(true);
+    make_hill(&mut api, &mut app, true);
+    app.layers.set_mark(scenario_edit::layers::LayerId::Flags, true);
+    let camera = *app.session.camera();
+    let mut marks = crate::viewport::picture_marks::PictureMarks::default();
+    marks.refresh(&app, &camera, [640, 480]);
+    let sent = marks.placed().expect("the hill is packed").clone();
+    assert!(sent.geometry.check().is_ok());
+    let [strip] = &sent.geometry.strips[..] else { panic!("one hill, one strip: {:?}", sent.geometry.strips) };
+    assert_eq!(strip.vertices.len(), 2 * (3 + 1), "three corners and the first again, floor and top");
+    assert_eq!((strip.color, strip.alpha), ([0.5; 3], 1.0), "the game's grey, at its full strength");
+    let (floor, top) = (strip.vertices[0], strip.vertices[1]);
+    assert!((top[2] - floor[2] - HEIGHT).abs() < 1e-4);
+    assert_eq!((floor[4], top[4]), (1.0, 0.0));
+    assert!(marks.projected().batches.hill.is_empty(), "the picture's own drawing binds no shader");
+
+    app.layers.area_style = Style::Simple;
+    marks.refresh(&app, &camera, [640, 480]);
+    let simple = marks.placed().unwrap();
+    assert_ne!(simple.rev, sent.rev);
+    assert!(simple.geometry.strips.is_empty() && !simple.geometry.wires.is_empty());
+}
+
 #[test]
 fn markers_area_set_stores_clears_and_refuses_by_name() {
     let t = Temp::new("markers-area-set");

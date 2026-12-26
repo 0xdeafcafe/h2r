@@ -329,6 +329,9 @@ pub const BOUNDARY_REACH: f32 = 0.3;
 pub const BOUNDARY_SPILL: f32 = 0.5;
 /// The upright glow's alpha at the ground, drawn where no strip is.
 pub const BOUNDARY_WALL: [f32; 4] = [0.22, 0.26, 0.28, 0.34];
+/// The same glow made from a strip's own vertices
+/// (`hill_strip::glow_colour`): its alpha at the ground over the strip's.
+pub const BOUNDARY_WALL_OF_STRIP: f32 = 0.3;
 
 /// Keep square cells on both axes. Small zones have at least four cells on their longer
 /// side, and a full-map trigger costs no more lines than a room-sized one.

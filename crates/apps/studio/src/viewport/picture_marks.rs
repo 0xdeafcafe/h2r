@@ -321,8 +321,8 @@ impl PictureMarks {
         let hover = self.focus.hover.filter(|&h| {
             self.index.iter().any(|a| a.covers(h) && !self.asked_for(a, &app.layers, &selection))
         });
-        // Neither the game's overlay nor ImGui's draw list binds the map's
-        // shader: a boundary's strip is its plain glow over the picture.
+        // ImGui's draw list does not bind the map's shader: there a
+        // boundary's strip is its plain glow. The game draws the strip.
         let dress = AreaDress { style: app.layers.area_style, strips: false };
         self.projected.dress = dress;
         let base_stale = rebuilt || palette_changed || selection_changed || self.drawn_hover != hover;
@@ -338,7 +338,7 @@ impl PictureMarks {
             let batches = pack_selection_dressed(
                 &self.drawn,
                 &self.palette,
-                dress,
+                AreaDress { strips: true, ..dress },
                 &selection.0,
                 selection.1,
                 hover,

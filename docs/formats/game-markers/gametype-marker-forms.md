@@ -347,7 +347,9 @@ How ours draws it (`native_render::markers_hill`):
   team colour; the look is read once a map load from the running map's
   file (`hill_look`). A ball keeps its plain wall. With no look (no
   disc, no hill shader, a refused pass) every wall is the plain wall and
-  the active floor, logged once.
+  the active floor, logged once. The strips an editor sends
+  (`editor_glue`, `publish_editor_strips`) draw with the walls' in the same
+  look.
 - Studio (`gameplay_view::Batches::hill`, `Viewport::set_hill_look`):
   every area's strip ("Boundaries as in the game"), every column whole
   (no eye fade), scrolling by the viewport's clock; the look is read from
@@ -405,9 +407,11 @@ white goal still says whose it is.
 The glow also spills half its width outside the outline
 (`BOUNDARY_SPILL`). The edge keeps its shape at any distance, growing from
 one to two pixels at the far tier. The upright glow stands in for the strip
-in a view with none: a map with no hill shader, or the picture of a paired
-game. It is never the plain outline of the simple style. A ball stands on
-its equator's circle.
+where no shader draws it: a map with no hill shader, or Studio's own shapes
+over the picture of a game that is not drawing the marks. A paired game is
+sent the strip and draws it with its own map's shader; with none, it makes the
+glow from the strip's vertices (`hill_strip::glow_colour`). It is never the
+plain outline of the simple style. A ball stands on its equator's circle.
 
 Hover and selection lay a thin outline round the material and no face over
 it (`Boundary::outline`, `Boundary::reach`;
