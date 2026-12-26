@@ -30,6 +30,7 @@ mod nav;
 mod props;
 mod read;
 mod slide;
+pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
 pub use multi::FieldEdit;
@@ -323,6 +324,10 @@ pub struct Session {
     /// The selected pathfinding sector, bot polygon, bot link or spot.
     /// Cleared as the surface is.
     nav: Option<crate::nav_view::NavPick>,
+    /// The ready-made structures that stand in the level ([`stood`]).
+    stood: Vec<stood::Stood>,
+    /// The number of the one selected. Cleared as the volume is.
+    stood_selected: Option<u32>,
     camera: Camera,
     markers: Vec<Marker>,
     /// Bumped whenever the markers or the selection change, so a viewport
@@ -383,6 +388,8 @@ impl Session {
             volume: None,
             surface: None,
             nav: None,
+            stood: Vec::new(),
+            stood_selected: None,
             camera: Camera::default(),
             markers: Vec::new(),
             markers_rev: 0,
@@ -671,6 +678,8 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood.clear();
+        self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
         self.camera = Camera::frame(&frame_bounds(&reference.world, &reference.markers));
@@ -709,6 +718,8 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood.clear();
+        self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
         self.world_rev += 1;
@@ -1012,6 +1023,7 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood_selected = None;
         if selection != self.selected
             && let Some(doc) = self.doc.as_mut()
         {
@@ -1755,6 +1767,12 @@ impl Session {
     /// has one, its rotation as yaw/pitch/roll (a facing-only block gives
     /// `[yaw, 0, 0]`).
     pub fn selected_transform(&self) -> Option<Transform> {
+        if let Some(s) = self.selected_stood() {
+            return Some(Transform {
+                position: s.position,
+                rotation: Some(RotationField::Facing(s.yaw)),
+            });
+        }
         let (kind, index) = self.selected?;
         let s = self.scenario()?;
         let def = crate::layout::block(kind);
@@ -1790,6 +1808,10 @@ impl Session {
     /// that changed are written.
     pub fn gesture_set(&mut self, position: Vec3, ypr: Vec3) -> Result<()> {
         self.begin_gesture();
+        if self.stood_selected.is_some() {
+            self.move_stood(position, ypr[0]);
+            return Ok(());
+        }
         let key = self.gesture.expect("just begun");
         let (kind, index) = self.selected.ok_or(Error::Save("nothing is selected"))?;
         let before = self

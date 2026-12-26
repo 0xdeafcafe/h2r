@@ -264,6 +264,27 @@ impl Placements {
         Ok(ids)
     }
 
+    pub fn get(&self, id: u32) -> Option<&Placed> {
+        self.placed.iter().find(|p| p.id == id)
+    }
+
+    /// What the level says of structure `key`.
+    pub fn recipe(&self, key: &str) -> Option<&Recipe> {
+        self.recipes.iter().find(|r| r.key == key)
+    }
+
+    /// Whether the two stand the same structures in the same places, so that
+    /// a level built with one needs no building for the other. What the
+    /// structures brought along is not looked at.
+    pub fn stands_as(&self, other: &Placements) -> bool {
+        self.placed.len() == other.placed.len()
+            && self.placed.iter().all(|p| {
+                let same = |q: &Placed| q.key == p.key && q.stand() == p.stand();
+                let cut = self.recipe(&p.key).zip(other.recipe(&p.key));
+                other.get(p.id).is_some_and(same) && cut.is_some_and(|(a, b)| a.cuts_as(b))
+            })
+    }
+
     pub fn get_mut(&mut self, id: u32) -> Option<&mut Placed> {
         self.placed.iter_mut().find(|p| p.id == id)
     }
@@ -469,6 +490,34 @@ mod tests {
             p.change(&nothing, &renew).is_err(),
             "the pack has none to take"
         );
+    }
+
+    #[test]
+    fn two_that_stand_alike_need_no_building() {
+        let stand = Stand {
+            at: [1.0, 2.0, 0.0],
+            turn: 90.0,
+        };
+        let mut one = Placements::default();
+        let ids = ["tower", "bridge"].map(|key| one.add(&tower(key), stand));
+        let mut other = one.clone();
+        other.placed.reverse();
+        other.placed[0].things.push(Brought {
+            kind: ThingKind::Machine,
+            index: 4,
+            at: [1.0, 0.0, 3.0],
+        });
+        other.recipes[0].name = "Gate".into();
+        assert!(one.stands_as(&other) && other.stands_as(&one));
+        other.get_mut(ids[1]).unwrap().turn = 180.0;
+        assert!(!one.stands_as(&other));
+        let mut cut = one.clone();
+        cut.recipes[0].ground += 1.0;
+        assert!(!one.stands_as(&cut));
+        let mut fewer = one.clone();
+        fewer.remove(ids[0]).unwrap();
+        assert!(!one.stands_as(&fewer) && !fewer.stands_as(&one));
+        assert!(Placements::default().stands_as(&Placements::default()));
     }
 
     #[test]
