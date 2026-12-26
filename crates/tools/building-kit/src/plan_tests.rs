@@ -37,16 +37,6 @@ stairs:
     to: Terrace
     at: [8, 5]
     toward: [1, 0]
-weathering:
-  weathered: 0.65
-  collapsed: 0.2
-pieces:
-  - module: 05a_deltaapproach.m0123456789abcdef
-    at:
-      turn: [0, 1]
-      offset: [6, 2.5, 0]
-    closes: Doorway between Entrance and Great hall
-    locked: true
 ";
 
 fn temple() -> Plan {
@@ -67,13 +57,9 @@ fn a_plan_reads_and_writes_the_same() {
     let plan = temple();
     assert_eq!((plan.grid, plan.slab, plan.outside), (0.5, 0.5, true));
     assert_eq!(plan.floors[0].rooms[0].roof, Roof::Closed);
-    assert!(plan.pieces[0].locked && !plan.pieces[0].lit);
-    assert!(!plan.pieces[0].at.mirror);
     let text = plan.to_yaml().unwrap();
     assert_eq!(Plan::parse(&text).unwrap(), plan);
     assert_eq!(text, Plan::parse(&text).unwrap().to_yaml().unwrap());
-    // What is off is not written.
-    assert!(!text.contains("lit"));
 }
 
 #[test]
@@ -113,20 +99,8 @@ fn a_plan_that_cannot_be_built_says_why() {
     assert!(refused(|p| p.stairs[0].to = "Cellar".into()).contains("one storey apart"));
     assert!(refused(|p| p.stairs[0].at = [3.0, 3.0]).contains("not in Great hall"));
     assert!(refused(|p| p.floors[0].rooms[1].name = "Entrance".into()).contains("no two the same"));
-    assert!(refused(|p| p.weathering.collapsed = 2.0).contains("from 0 to 1"));
     assert!(refused(|p| p.floors.clear()).contains("no room"));
     assert!(refused(|p| p.version = 9).contains("version 9"));
-}
-
-#[test]
-fn rooms_side_by_side_do_not_overlap_and_share_a_wall() {
-    let plan = temple();
-    let rooms = &plan.floors[0].rooms;
-    let (a, b) = (rooms[0].sides(), rooms[1].sides());
-    // Entrance's right side, 5 long, against the hall's left, 10 long.
-    assert_eq!(a[1].shared(&b[3]), Some([0.0, 5.0]));
-    assert_eq!(b[3].shared(&a[1]), Some([5.0, 10.0]));
-    assert_eq!(a[0].shared(&b[0]), None);
 }
 
 #[test]

@@ -113,7 +113,7 @@ pub struct Meeting {
 }
 
 impl Section {
-    fn new(axis: Axis, at: f32, lines: Vec<Line>) -> Section {
+    pub(crate) fn new(axis: Axis, at: f32, lines: Vec<Line>) -> Section {
         let mut out = Section {
             axis,
             at,
