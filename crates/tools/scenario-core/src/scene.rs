@@ -1261,7 +1261,7 @@ pub struct SkyPart {
     /// The bitmap tag its picture is read from: the first bitmap of the
     /// shader that is no engine stand-in (`default_additive`,
     /// `default_bitmaps`), as the game's own load picks its picture stage
-    /// (`game-render` `native_objects_glue::sky::choose_picture`), by its tag
+    /// (`level_objects::sky::choose_picture`), by its tag
     /// name. `None` when the shader's bitmaps do not read.
     pub bitmap: Option<String>,
 }

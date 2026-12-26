@@ -54,42 +54,47 @@ use sky_light::far::{FarItem, FarKind, Silhouette};
 
 /// What a far model's load made: the running map's object, loaded by the
 /// game's loader for a host with no game.
-pub(super) struct Loaded {
-    objects: host::HostObjects,
-    definition: TagId,
+pub struct Loaded {
+    pub objects: host::HostObjects,
+    pub definition: TagId,
     /// The rest model's bounding sphere, in model units.
-    sphere: ([f32; 3], f32),
+    pub sphere: ([f32; 3], f32),
     /// What it shows broadside, for the fit to its painted silhouette: half
     /// its box along its forward (x) and up (z) axes.
-    silhouette: Silhouette,
+    pub silhouette: Silhouette,
 }
 
 /// One far item that loaded: the sky model it was resolved for, its
 /// resolved item and the model it draws.
-pub(super) struct FarModel {
+pub struct FarModel {
     /// The sky model (its render model's datum) whose survey placed the
     /// item: only that sky draws it.
-    sky: u32,
-    item: FarItem,
+    pub sky: u32,
+    pub item: FarItem,
     /// Its roll about the line of sight: the fit of its silhouette to the
     /// painted part's anchors ([`FarItem::fitted`]).
-    roll: f32,
-    loaded: Arc<Loaded>,
+    pub roll: f32,
+    pub loaded: Arc<Loaded>,
 }
 
+/// How a map is opened by its name.
+pub type OpenMap<'a> = dyn Fn(&str) -> Result<OpenedMap, load::Error> + 'a;
+
 /// The scene instance keys of far models: well clear of the objects'.
-const KEY_BASE: u32 = 0xfa00_0000;
+pub const KEY_BASE: u32 = 0xfa00_0000;
 
 /// Loads the far items the sky presets of this map load resolved
 /// (`sky_far::wanted`) from the map that runs (`map`, already resolved by
 /// the level's load) with the game's loader on `device`, and builds their
 /// pipelines. An item whose tag is not found or does not load is one named
-/// gap in the log. `palettes` and `formats` are the map load's.
+/// gap in the log. `palettes`, `formats` and `seams` are the map load's;
+/// `open` opens a map by its name.
 ///
 /// The cache that shares one source between two items is this load's own:
 /// nothing outlives the device or the map it was made for.
-pub(super) fn load_wanted(
+pub fn load_wanted(
     map: &str, palettes: &StagePalettes, formats: &Option<StreamFormats>, device: &wgpu::Device, queue: &wgpu::Queue,
+    open: &OpenMap<'_>, seams: Seams,
 ) -> Vec<FarModel> {
     let mut cache: FarCache<Loaded> = FarCache::new(MODEL_BUDGET);
     let mut out = Vec::new();
@@ -101,7 +106,7 @@ pub(super) fn load_wanted(
         }
     }
     for (sky, item) in sky_far::wanted() {
-        match load_one(&mut cache, &item, map, palettes, formats, device, queue) {
+        match load_one(&mut cache, &item, map, palettes, formats, device, queue, open, seams) {
             Ok(loaded) => match item.fitted(loaded.silhouette) {
                 Ok(fitted) => {
                     logging::info!(target: "native_objects", "3D sky: far {} stands in the sky, rolled {:.1} degrees to its painted silhouette", item.kind.key(), fitted.roll);
@@ -126,9 +131,9 @@ pub(super) fn load_wanted(
     out
 }
 
-fn load_one(
+pub fn load_one(
     cache: &mut FarCache<Loaded>, item: &FarItem, map: &str, palettes: &StagePalettes, formats: &Option<StreamFormats>,
-    device: &wgpu::Device, queue: &wgpu::Queue,
+    device: &wgpu::Device, queue: &wgpu::Queue, open: &OpenMap<'_>, seams: Seams,
 ) -> Result<Arc<Loaded>, String> {
     let FarKind::Model { path, .. } = &item.kind else {
         return Err(format!("far structure {}: a second structure drawn in the sky is not built", item.kind.key()));
@@ -137,14 +142,14 @@ fn load_one(
     if let Some(hit) = cache.get(&key) {
         return Ok(hit);
     }
-    let (native, files) = native_map::open(map).map_err(|e| format!("far model {path}: {map} does not open ({e})"))?;
+    let (native, files) = open(map).map_err(|e| format!("far model {path}: {map} does not open ({e})"))?;
     let definition = native
         .tags()
         .iter()
         .find(|t| tags::object::is_object_group(t.group) && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(path)))
         .map(|t| t.id)
         .ok_or_else(|| format!("far model {path}: {map} has no object tag of that name (Studio copies it into a map that lacks it)"))?;
-    let objects = host::HostObjects::load(native, files, palettes.clone(), formats.clone(), &[definition], device, queue)
+    let objects = host::HostObjects::load(native, files, palettes.clone(), formats.clone(), &[definition], device, queue, seams)
         .map_err(|e| format!("far model {path}: {e}"))?;
     if objects.loaded() == 0 {
         let why = if objects.gaps().is_empty() { "it has no render model".to_owned() } else { objects.gaps().join("; ") };
@@ -167,7 +172,7 @@ fn load_one(
 /// The material inputs a far model draws with: the defaults and the render
 /// time of the frame's inputs (`LayerInputs`, read as the sky's own layer
 /// reads them). `Err` says which the frame lacks.
-fn plan_inputs(inputs: &frame_scene::LayerInputs) -> Result<(frame_scene::Defaults, f64), String> {
+pub fn plan_inputs(inputs: &frame_scene::LayerInputs) -> Result<(frame_scene::Defaults, f64), String> {
     let defaults = inputs.defaults.ok_or("the inputs' defaults do not read, so its materials have none")?;
     let time = inputs.time.ok_or("the render time does not read, so its materials have no clock")?;
     Ok((defaults, time))
@@ -176,7 +181,7 @@ fn plan_inputs(inputs: &frame_scene::LayerInputs) -> Result<(frame_scene::Defaul
 /// The sky's sun as the record an object's lighting is made from
 /// ([`host::HostPlacement::light`]): colours at half range (0.5 draws the
 /// base map whole), the way the light travels, the dome as the ambient.
-fn sky_light_of(sun: &sky_far::SkySun) -> engine::render::level_light::ObjectLight {
+pub fn sky_light_of(sun: &sky_far::SkySun) -> engine::render::level_light::ObjectLight {
     let travels = sun.to_sun.map(|c| -c);
     engine::render::level_light::ObjectLight {
         ambient: sun.dome.map(|c| c * 0.2),
@@ -192,8 +197,9 @@ fn sky_light_of(sun: &sky_far::SkySun) -> engine::render::level_light::ObjectLig
 /// sight ([`sky_far::pose`]) about the view's eye, planned with the frame's
 /// `inputs`. Nothing under the original sky (`sky_far::items_for`), and
 /// nothing of another sky model's items. A model with no draw or a frame
-/// with no inputs is one named gap.
-pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInputs, builder: &mut SceneBuilder) {
+/// with no inputs is one named gap. `target` is the device and the formats
+/// the pipelines are made for, asked for only when a model draws.
+pub fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInputs, builder: &mut SceneBuilder, target: impl Fn() -> Target) {
     if far.is_empty() {
         return;
     }
@@ -205,14 +211,14 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
     // Lit by the sky's sun, as the sky's tint and air are: the level's
     // gameplay light and cascades do not reach a far model.
     let Some(sun) = sky_far::sky_sun() else {
-        render_bridge::gap::once(format_args!("one_frame: 3D sky: far models: no sky sun is noted for this map, so they have no light"));
+        gap::once(format_args!("one_frame: 3D sky: far models: no sky sun is noted for this map, so they have no light"));
         return;
     };
     let light = Some(sky_light_of(&sun));
     let (defaults, time) = match plan_inputs(inputs) {
         Ok(planned) => planned,
         Err(why) => {
-            render_bridge::gap::once(format_args!("one_frame: 3D sky: far models: {why}"));
+            gap::once(format_args!("one_frame: 3D sky: far models: {why}"));
             return;
         }
     };
@@ -221,7 +227,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
         let mut item = fm.item.clone();
         item.roll = fm.roll;
         let Some(pose) = sky_far::pose(&item, eye, far_plane, centre, radius) else {
-            render_bridge::gap::once(format_args!("one_frame: 3D sky: far {} has no size, the eye is inside it or the view has no depth", fm.item.kind.key()));
+            gap::once(format_args!("one_frame: 3D sky: far {} has no size, the eye is inside it or the view has no depth", fm.item.kind.key()));
             continue;
         };
         let placement = host::HostPlacement {
@@ -232,7 +238,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
             nodes: None,
             colours: None,
         };
-        match fm.loaded.objects.stage_as(builder, &[placement], Some(defaults), Some(time), crate::native_world_glue::pipeline_target(), true) {
+        match fm.loaded.objects.stage_as(builder, &[placement], Some(defaults), Some(time), target(), true) {
             Ok(drawn) => match drawn.stage {
                 Some(stage) => {
                     native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
@@ -241,7 +247,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
                     });
                 }
                 None => {
-                    render_bridge::gap::once(format_args!(
+                    gap::once(format_args!(
                         "one_frame: 3D sky: far {} has no draw this frame ({})",
                         fm.item.kind.key(),
                         if drawn.placed.left_out.is_empty() { "no part planned".to_owned() } else { drawn.placed.left_out.join("; ") }
@@ -249,7 +255,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
                 }
             },
             Err(why) => {
-                render_bridge::gap::once(format_args!("one_frame: 3D sky: far {}: {why}", fm.item.kind.key()));
+                gap::once(format_args!("one_frame: 3D sky: far {}: {why}", fm.item.kind.key()));
             }
         }
     }
@@ -282,87 +288,5 @@ mod tests {
         inputs.time = Some(12.5);
         let (defaults, time) = plan_inputs(&inputs).unwrap();
         assert_eq!((defaults.colour[0], time), (1.0f32.to_bits(), 12.5));
-    }
-
-    /// Carrier of Delta Halo: the disc's 05a_deltaapproach holds the
-    /// object; loaded with the map's loader, its pipelines built by the
-    /// load, a frame's plan with the inputs' defaults and time records a
-    /// draw packet for it (the stage holds draws, no part is left out and
-    /// nothing is warming).
-    #[test]
-    #[ignore = "needs H2_DISC, H2_XBE and a GPU"]
-    fn the_carrier_reaches_a_recorded_draw_packet() {
-        let Ok(ctx) = gfx::GfxContext::headless() else { return };
-        let disc = std::env::var_os("H2_DISC").expect("H2_DISC");
-        let mut vfs = vfs::Vfs::new();
-        vfs.mount(vfs::CDROM_DEVICE, vfs::open_disc(disc).unwrap()).unwrap();
-        let map = "05a_deltaapproach";
-        let (native, files) = native_map::open_from_vfs(&std::sync::Mutex::new(vfs), map)
-            .expect("05a_deltaapproach on disc");
-        let path = r"scenarios\objects\covenant\military\capital_ship\capital_ship";
-        let definition = native
-            .tags()
-            .iter()
-            .find(|t| tags::object::is_object_group(t.group) && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(path)))
-            .map(|t| t.id)
-            .expect("05a holds the capital ship");
-        use native_render::object_streams::{STREAM_FORMATS, STREAM_FORMAT_SIZE, STREAM_TYPES};
-        let image = std::fs::read(std::env::var_os("H2_XBE").expect("H2_XBE")).unwrap();
-        let xbe = xbe::Xbe::parse(&image).unwrap();
-        let table = xbe.bytes_at(STREAM_FORMATS, STREAM_TYPES * STREAM_FORMAT_SIZE).unwrap();
-        let formats = StreamFormats::from_bytes(table);
-        // Scene reset binds the XBE palette on stages 0..2. Stage 3 belongs to the lightmap.
-        let palette = tags::lighting::scene_palette(|va, len| xbe.bytes_at(va, len).ok())
-            .expect("the rasterizer's default scene palette");
-        let palettes = [Some(palette.to_vec()), Some(palette.to_vec()), Some(palette.to_vec()), None];
-        let objects = host::HostObjects::load(
-            native, files, palettes, Some(formats), &[definition], &ctx.device, &ctx.queue,
-        ).expect("the ship loads");
-        assert_eq!(objects.loaded(), 1, "{:?}", objects.gaps());
-        use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
-        let target = (ctx.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
-        let defaults = frame_scene::Defaults { vector: [0; 3], colour: [1.0f32.to_bits(); 3] };
-        let parts = objects.prewarm(definition, defaults, Some(0.0), target.clone()).expect("its pipelines build at the load");
-        assert!(parts > 0, "the ship has layer-3 parts");
-        // A frame: the same plan with the frame's own inputs gets a stage of
-        // draws, none warming, none left out.
-        let mut scene = SceneBuilder::default();
-        scene.begin(frame_scene::SceneId { map_epoch: 1, frame: 1, tick: 1 });
-        let camera = frame_scene::Camera {
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fov: 1.2,
-            projection_xy: None,
-            viewport: [0, 0, 480, 640],
-            near: 0.0625,
-            far: 1024.0,
-        };
-        scene.open_view(frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
-        let (centre, radius) = objects.sphere_of(definition).unwrap();
-        let item = FarItem {
-            index: 0,
-            kind: FarKind::Model { path: path.to_owned(), map: map.to_owned() },
-            replaces: vec![],
-            yaw: 0.0,
-            pitch: 10.0,
-            roll: 0.0,
-            distance: sky_light::far::FarDistance::Subtends(0.05),
-            scale: 1.0,
-            lod: 0,
-            anchors: None,
-        };
-        let pose = sky_far::pose(&item, camera.position, camera.far, centre, radius).expect("it has a pose");
-        let placement = host::HostPlacement {
-            key: KEY_BASE,
-            definition,
-            placement: frame_scene::NodeMatrix { scale: pose.scale, forward: pose.forward, left: pose.left, up: pose.up, position: pose.position },
-            light: None,
-            nodes: None,
-            colours: None,
-        };
-        let drawn = objects.stage_as(&mut scene, &[placement], Some(defaults), Some(1.0), target, true).unwrap();
-        assert!(!drawn.warming && drawn.stage.is_some(), "left out: {:?}", drawn.placed.left_out);
-        assert!(drawn.placed.parts > 0);
     }
 }

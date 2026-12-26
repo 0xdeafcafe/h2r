@@ -26,6 +26,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
 use level_frame::{SceneLayer, SharedScene, Sun};
 use level_picture::{Level, LevelLook, LevelPicture};
@@ -119,7 +120,7 @@ pub(crate) struct LevelView {
 }
 
 /// The placed objects as the game's object stage draws them (game-render
-/// `native_objects_glue::host::HostObjects`): each placement at rest in
+/// `level_objects::host::HostObjects`): each placement at rest in
 /// the frame's scene, its layer-3 parts planned by the game's planner and
 /// drawn by its objects stage in the `Opaque` slot, after the world.
 pub(crate) struct ObjectsLayer {
@@ -268,7 +269,7 @@ fn objects_load(
         }
         let wanted: Vec<map::TagId> = definitions.values().flatten().copied().collect();
         let files = scenario_edit::scene::resource_files(&source);
-        let objects = HostObjects::load(map, files, palettes, formats, &wanted, &device, &queue)?;
+        let objects = HostObjects::load(map, files, palettes, formats, &wanted, &device, &queue, SEAMS)?;
         Ok(ObjectsLayer {
             objects,
             definitions,
@@ -320,7 +321,7 @@ impl<T: Send + 'static> Loading<T> {
 }
 
 /// The scenario's sky model as the game's sky stage draws it
-/// (game-render `native_objects_glue::host::HostSky`): its layer-15 parts
+/// (`level_objects::host::HostSky`): its layer-15 parts
 /// in the frame's scene, drawn by the objects' late run in the
 /// `AfterLights` slot, after the world's layers.
 pub(crate) struct SkyLayer {
@@ -397,7 +398,7 @@ fn sky_load(
         let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
         let sky = *scenario_edit::scene::scenario_skies(&mut map).first().ok_or("the scenario names no sky")?;
         let files = scenario_edit::scene::resource_files(&source);
-        let sky = HostSky::load(map, files, palettes, formats, sky, constants, &device, &queue)?;
+        let sky = HostSky::load(map, files, palettes, formats, sky, constants, &device, &queue, SEAMS)?;
         Ok(SkyLayer::new(sky, &device, defaults))
     })
 }
@@ -660,6 +661,7 @@ mod tests {
             scenario_edit::native_view::sky_constants(&xbe).unwrap(),
             &ctx.device,
             &ctx.queue,
+            SEAMS,
         )
         .unwrap();
         assert!(host.gaps().is_empty(), "{:?}", host.gaps());

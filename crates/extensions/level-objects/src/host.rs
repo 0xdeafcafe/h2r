@@ -15,7 +15,7 @@
 //! ```
 use super::*;
 use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagPose};
-pub use crate::native_map::{MapReader, NativeMap};
+pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
 pub use engine::sim_objects::functions::library::{BodyEmblem, HostEmblem};
 
@@ -23,35 +23,35 @@ pub use engine::sim_objects::functions::library::{BodyEmblem, HostEmblem};
 /// share of the camera's position it follows (`+0x18`) and its turn about
 /// up (`+0x80`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Placement {
-    scale: f32,
-    translation: f32,
-    angle: f32,
+pub struct Placement {
+    pub scale: f32,
+    pub translation: f32,
+    pub angle: f32,
 }
 
 /// One sky model, loaded and drawn as the game's walk draws it.
 pub struct HostSky {
-    models: Arc<Models>,
-    mode: TagId,
-    sections: Vec<sky::Section>,
+    pub models: Arc<Models>,
+    pub mode: TagId,
+    pub sections: Vec<sky::Section>,
     /// Each drawn section's rigid node (`section +0x2c`), by section index.
-    nodes: HashMap<u16, i16>,
+    pub nodes: HashMap<u16, i16>,
     /// The model's nodes and blend rows; [`TagPose::matrix`] is made per
     /// frame from the camera.
-    pose: TagPose,
-    placement: Placement,
-    constants: SkyConstants,
+    pub pose: TagPose,
+    pub placement: Placement,
+    pub constants: SkyConstants,
     /// What of the sky does not draw here, each named.
-    gaps: Vec<String>,
+    pub gaps: Vec<String>,
     /// The farthest the model's positions lie from its origin, in model
     /// units: its compression box's farthest corner (`mode +0x14`'s
     /// position bounds), `None` when the model keeps no box.
-    extent: Option<f32>,
+    pub extent: Option<f32>,
     /// The drawn parts' corners in model space, each with its section
     /// ([`HostSky::survey`]).
-    points: Vec<(u16, [f32; 3])>,
+    pub points: Vec<(u16, [f32; 3])>,
     /// The sky's horizon colour ([`sky_horizon`]).
-    horizon: Option<[f32; 3]>,
+    pub horizon: Option<[f32; 3]>,
 }
 
 impl HostSky {
@@ -59,13 +59,14 @@ impl HostSky {
     /// `device`: its render model's layer-15 parts, their programs and
     /// textures. `files` are the map's resource files, `palettes` the
     /// stage palettes the scene binds and `formats` the game's stream
-    /// formats (both from the executable).
+    /// formats (both from the executable). `seams` is what the process
+    /// answers for the load.
     #[allow(clippy::too_many_arguments)]
     pub fn load(
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>, sky: TagId,
-        constants: SkyConstants, device: &wgpu::Device, queue: &wgpu::Queue,
+        constants: SkyConstants, device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
     ) -> Result<Self, String> {
-        let mut o = opened(map, files, palettes, formats, false).map_err(|e| e.to_string())?;
+        let mut o = opened(map, files, palettes, formats, false, seams).map_err(|e| e.to_string())?;
         let word = tag_word;
         let mode = TagId(word(&o, sky, 4)?);
         if mode == TagId::NULL {
@@ -125,6 +126,7 @@ impl HostSky {
         }
         let mut models = Models::default();
         models.lit = Arc::new(Mutex::new(lit));
+        models.seams = seams;
         let models = Arc::new(models);
         Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps, extent, points, horizon })
     }
@@ -194,7 +196,7 @@ impl HostSky {
     /// The drawn parts' corners in the world for an eye at `eye`, each put
     /// through the rows the stage gives its section (a palette section's
     /// first matrix), and how many have no rows.
-    fn world_points(&self, eye: [f32; 3]) -> (Vec<[f32; 3]>, usize) {
+    pub fn world_points(&self, eye: [f32; 3]) -> (Vec<[f32; 3]>, usize) {
         let p = self.placement;
         let c = self.constants;
         let pose = TagPose { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, eye), ..self.pose.clone() };
@@ -270,7 +272,7 @@ impl HostSky {
     /// the pipelines are made for. An error names the gap.
     pub fn stage(
         &self, scene: &mut frame_scene::SceneBuilder, camera: [f32; 3], inputs: frame_scene::LayerInputs,
-        target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+        target: Target,
     ) -> Result<HostStage, String> {
         let p = self.placement;
         let c = self.constants;
@@ -279,7 +281,7 @@ impl HostSky {
             let node = self.nodes.get(&section.index).copied().unwrap_or(-1);
             pose.rows(node, &section.node_map).map_err(str::to_owned)
         };
-        Ok(match sky::plan(&self.models, self.mode, &self.sections, inputs, scene, target, rows)? {
+        Ok(match sky::plan(&self.models, self.mode, &self.sections, inputs, scene, target, 0, rows)? {
             sky::Planned::Pass(passes) => HostStage::Draw(passes.into_stages()),
             sky::Planned::Nothing => HostStage::Nothing,
             sky::Planned::Held => HostStage::Warming,
@@ -338,7 +340,7 @@ pub enum HostStage {
 }
 
 /// Each node's inverse bind (`mode` node `+0x28`), in node order.
-fn inverse_binds(geo: &RenderModelGeometry) -> Vec<Matrix> {
+pub fn inverse_binds(geo: &RenderModelGeometry) -> Vec<Matrix> {
     geo.nodes.iter().map(|n| {
         let w = &n.wire.unknown_028;
         Matrix::from_words(&std::array::from_fn(|i| w[i]))
@@ -351,25 +353,25 @@ fn inverse_binds(geo: &RenderModelGeometry) -> Vec<Matrix> {
 /// (`native_render::model_load::default_model`, the sun caster model's)
 /// and the pose their node rows are made from under the placement.
 #[derive(Debug)]
-pub(super) struct RestModel {
+pub struct RestModel {
     /// Each drawn section and its rigid node (`section +0x2c`; -1 for a
     /// palette section, whose node map the model's coverage holds).
-    sections: Vec<(u16, i16)>,
+    pub sections: Vec<(u16, i16)>,
     /// The nodes at rest (each the inverse of its inverse bind) and the
     /// drawn level's compound rows, under the identity.
-    pose: TagPose,
+    pub pose: TagPose,
     /// The model's bounding sphere in model space: its box's centre and
     /// half diagonal (none drawn: the origin, 0).
-    sphere: ([f32; 3], f32),
+    pub sphere: ([f32; 3], f32),
     /// Half the model's bounding box along its x, y and z axes (none
     /// drawn: 0), what a far model's silhouette is fitted by.
-    half: [f32; 3],
+    pub half: [f32; 3],
 }
 
 impl RestModel {
     /// The rest model of the definition whose default model `built` was
     /// made from render model `geo`.
-    pub(super) fn of(geo: &RenderModelGeometry, built: &native_render::model_load::DefaultModel) -> Self {
+    pub fn of(geo: &RenderModelGeometry, built: &native_render::model_load::DefaultModel) -> Self {
         let inverse_binds = inverse_binds(geo);
         let pose = TagPose {
             matrix: Matrix::IDENTITY,
@@ -396,7 +398,7 @@ impl RestModel {
     /// The world node matrices of the model at rest under `placement`:
     /// each node's the placement after its rest matrix.
     #[cfg(test)]
-    fn nodes(&self, placement: &Matrix) -> Vec<frame_scene::NodeMatrix> {
+    pub fn nodes(&self, placement: &Matrix) -> Vec<frame_scene::NodeMatrix> {
         world_nodes(&self.pose, placement)
     }
 
@@ -405,7 +407,7 @@ impl RestModel {
     /// node's rows are the placement after the posed node after its
     /// inverse bind, as the game's are after its animation; with none, the
     /// rest pose. `Err` names posed nodes that are not one per model node.
-    fn posed(&self, nodes: Option<&[frame_scene::NodeMatrix]>) -> Result<TagPose, String> {
+    pub fn posed(&self, nodes: Option<&[frame_scene::NodeMatrix]>) -> Result<TagPose, String> {
         let Some(nodes) = nodes else { return Ok(self.pose.clone()) };
         if nodes.len() != self.pose.rest.len() {
             return Err(format!("{} posed nodes for a model of {}", nodes.len(), self.pose.rest.len()));
@@ -414,7 +416,7 @@ impl RestModel {
     }
 
     /// The bounding sphere under `placement`.
-    fn placed_sphere(&self, placement: &Matrix) -> ([f32; 3], f32) {
+    pub fn placed_sphere(&self, placement: &Matrix) -> ([f32; 3], f32) {
         let (centre, radius) = self.sphere;
         let point = placement.times(&Matrix { position: centre, ..Matrix::IDENTITY }).position;
         (point, radius * placement.scale.abs())
@@ -425,7 +427,7 @@ impl RestModel {
 /// colour (`sky +0x48`, the block the view's fog blends, `0x00131030`),
 /// else its fallback object-lighting colour (`+0x34`), when either is
 /// not black or near it (a channel over 0.05). `None` when neither reads.
-fn sky_horizon(o: &Opened, sky: TagId) -> Option<[f32; 3]> {
+pub fn sky_horizon(o: &Opened, sky: TagId) -> Option<[f32; 3]> {
     let colour = |address: u32| -> Option<[f32; 3]> {
         let bytes = o.ctx.meta.slice(address, 12).ok()?;
         let c: [f32; 3] = std::array::from_fn(|i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().expect("four bytes")));
@@ -437,7 +439,7 @@ fn sky_horizon(o: &Opened, sky: TagId) -> Option<[f32; 3]> {
 }
 
 /// The word at `offset` of `tag`'s root in the map's metadata.
-fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
+pub fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
     let root = o.map.tags().iter().find(|t| t.id == tag).and_then(|t| t.location).ok_or_else(|| format!("tag {:#010x} has no data", tag.0))?;
     let bytes = o.ctx.meta.slice(root.address + offset, 4).map_err(|e| format!("tag {:#010x} +{offset:#x}: {e}", tag.0))?;
     Ok(u32::from_le_bytes(bytes.try_into().expect("four bytes")))
@@ -449,14 +451,14 @@ fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
 /// and its model's last LOD distance (`hlmt +0x28`, the count at `+0x4c`,
 /// `0x0004baf0`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ShadowTags {
-    object_type: u8,
-    policy: i16,
-    last_lod: f32,
+pub struct ShadowTags {
+    pub object_type: u8,
+    pub policy: i16,
+    pub last_lod: f32,
 }
 
 impl ShadowTags {
-    fn read(o: &Opened, definition: TagId) -> Result<Self, String> {
+    pub fn read(o: &Opened, definition: TagId) -> Result<Self, String> {
         let head = tag_word(o, definition, 0)?;
         let policy = tag_word(o, definition, 0x18)? as u16 as i16;
         let model = TagId(tag_word(o, definition, 0x38)?);
@@ -474,7 +476,7 @@ impl ShadowTags {
     /// The facts the eligibility weighs for an object of these tags at
     /// rest: alive, unhidden, uncamouflaged (its detail is made at the
     /// camera's distance, `nearby_casters::host_casters`).
-    fn facts(&self) -> scene_extract::layout::nearby_casters::Facts {
+    pub fn facts(&self) -> scene_extract::layout::nearby_casters::Facts {
         scene_extract::layout::nearby_casters::Facts {
             policy: self.policy,
             body_kind: self.object_type as i8,
@@ -490,7 +492,7 @@ impl ShadowTags {
 /// as the level light build writes them (`level_words`). With no light,
 /// the build's own fallback (a light of nothing): straight down at
 /// strength 1.
-fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -> Option<([f32; 3], f32)> {
+pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -> Option<([f32; 3], f32)> {
     let none = engine::render::level_light::ObjectLight {
         ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
     };
@@ -504,7 +506,7 @@ fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -> Op
 
 /// A placement as a root of the shadow list: at rest under its placement
 /// (`rest`'s nodes and sphere), its tags' facts, its light's sample.
-fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scene_extract::layout::nearby_casters::HostRoot {
+pub fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scene_extract::layout::nearby_casters::HostRoot {
     let at = matrix(&p.placement);
     let pose = rest.posed(p.nodes.as_deref()).unwrap_or_else(|_| rest.pose.clone());
     scene_extract::layout::nearby_casters::HostRoot {
@@ -520,22 +522,22 @@ fn host_root(p: &HostPlacement, rest: &RestModel, tags: &ShadowTags) -> scene_ex
 
 /// The world node matrices of `pose` under `placement`: each node's the
 /// placement after its model-space matrix.
-fn world_nodes(pose: &TagPose, placement: &Matrix) -> Vec<frame_scene::NodeMatrix> {
+pub fn world_nodes(pose: &TagPose, placement: &Matrix) -> Vec<frame_scene::NodeMatrix> {
     pose.rest.iter().map(|node| node_matrix(placement.times(node))).collect()
 }
 
-fn node_matrix(m: Matrix) -> frame_scene::NodeMatrix {
+pub fn node_matrix(m: Matrix) -> frame_scene::NodeMatrix {
     frame_scene::NodeMatrix { scale: m.scale, forward: m.forward, left: m.left, up: m.up, position: m.position }
 }
 
-fn matrix(m: &frame_scene::NodeMatrix) -> Matrix {
+pub fn matrix(m: &frame_scene::NodeMatrix) -> Matrix {
     Matrix { scale: m.scale, forward: m.forward, left: m.left, up: m.up, position: m.position }
 }
 
 /// The light record's offset in an object's lighting copy: the light
 /// build's fields start at lighting `+0x10`
 /// (`scene_extract::layout::object_lighting`).
-const LIGHT_IN_LIGHTING: u32 = 0x10;
+pub const LIGHT_IN_LIGHTING: u32 = 0x10;
 
 /// An object's lighting copy holding the level's light `light` as the
 /// game's record would after `object_lighting::light::write_level`, no
@@ -608,7 +610,7 @@ pub fn lighting_record(
 /// asks the lighting callback, as the frame's setup reads them
 /// (`render_bridge::native_scene_lists::setup::functions::names`). A shader
 /// whose blocks do not read names none.
-fn shader_function_names(o: &Opened, shader: u32, out: &mut Vec<u32>) {
+pub fn shader_function_names(o: &Opened, shader: u32, out: &mut Vec<u32>) {
     let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let mut read = || -> Option<()> {
         let root = o.map.tags().iter().find(|t| t.id.0 == shader).and_then(|t| t.location)?.address;
@@ -636,7 +638,7 @@ fn shader_function_names(o: &Opened, shader: u32, out: &mut Vec<u32>) {
 /// The names `definition`'s functions block exports (`obje +0x64`, `0x20`
 /// bytes each, the output name at `+8`): `bab40` evaluates these from the
 /// definition before any level answers them.
-fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
+pub fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
     let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let (Ok(count), Ok(block)) = (tag_word(o, definition, 0x64), tag_word(o, definition, 0x68)) else { return Vec::new() };
     (0..(count as i32).clamp(0, 0x100) as u32).filter_map(|i| word(block.wrapping_add(i * 0x20 + 8))).filter(|&n| n != 0).collect()
@@ -656,7 +658,7 @@ fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
 /// bit clear and two channels: olive armour and a darker green. The game
 /// picks a permutation by weight and a point between the bounds at random;
 /// the stage takes the middle, so a picture is the same each time.
-fn change_colours_of(o: &Opened, definition: TagId) -> Option<[[f32; 3]; 4]> {
+pub fn change_colours_of(o: &Opened, definition: TagId) -> Option<[[f32; 3]; 4]> {
     let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let count = tag_word(o, definition, 0xac).ok()? as i32;
     if count <= 0 {
@@ -707,28 +709,28 @@ pub struct Placed {
 /// A placed part a layer besides 3 draws (layer 1, the sorted layer 15):
 /// its object, its section's rows under the placement's pose and how many
 /// passes its shader has in the layer.
-struct ItemPart {
-    key: u32,
-    model: u32,
-    section: u16,
-    part: u8,
-    shader: u32,
-    passes: u8,
-    flags: PartFlags,
-    rows: Vec<frame_scene::Row>,
+pub struct ItemPart {
+    pub key: u32,
+    pub model: u32,
+    pub section: u16,
+    pub part: u8,
+    pub shader: u32,
+    pub passes: u8,
+    pub flags: PartFlags,
+    pub rows: Vec<frame_scene::Row>,
     /// Its object's lighting copy, as its layer-3 parts' instance has it.
-    lighting: Option<frame_scene::Lighting>,
+    pub lighting: Option<frame_scene::Lighting>,
 }
 
 /// The parts [`HostObjects::place_parts`] found for the layers besides 3.
 #[derive(Default)]
-struct Items {
+pub struct Items {
     /// Layer 1's, in the placements' order.
-    first: Vec<ItemPart>,
+    pub first: Vec<ItemPart>,
     /// Layer 2's (drawn after the lights), in the placements' order.
-    overlay: Vec<ItemPart>,
+    pub overlay: Vec<ItemPart>,
     /// The sorted layer's, in the placements' order.
-    sorted: Vec<ItemPart>,
+    pub sorted: Vec<ItemPart>,
 }
 
 impl HostObjects {
@@ -760,7 +762,7 @@ impl HostObjects {
     /// [`Self::place`]'s pushes, and the parts it found for layer 1 (each
     /// layer-3 part whose shader has a layer-1 pass in the model's
     /// programs) and the sorted layer, in the placements' order.
-    fn place_parts(
+    pub fn place_parts(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
     ) -> (Placed, Items) {
         let mut items = Items::default();
@@ -932,7 +934,7 @@ impl HostObjects {
     /// `target` is the device and formats the pipelines are made for.
     pub fn stage(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
-        time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+        time: Option<f64>, target: Target,
     ) -> Result<ObjectsDraw, String> {
         self.stage_as(scene, placements, defaults, time, target, false)
     }
@@ -944,7 +946,7 @@ impl HostObjects {
     /// as the sky's runs do ([`ObjectsPass::sky`]).
     pub fn stage_as(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
-        time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat), sky: bool,
+        time: Option<f64>, target: Target, sky: bool,
     ) -> Result<ObjectsDraw, String> {
         let placed = self.place(scene, placements, defaults);
         self.stage_placed(scene, placements, placed, time, target, sky)
@@ -958,7 +960,7 @@ impl HostObjects {
     ///   whose shader has a layer-1 pass lays the depth its layer-3 passes
     ///   test equal against and fills the accumulation target they sample,
     ///   drawn into that target over the scene's depth
-    ///   (`native_layers_glue::object_layer_ops`);
+    ///   (`level_objects::layers::object_layer_ops`);
     /// - after it and the lights, layer 2 ([`ObjectsDraw::after`]): each
     ///   part whose shader has a layer-2 pass, one with no layer 3 too (Chief's
     ///   emblem), `c[18]` carried on from layer 1;
@@ -971,7 +973,7 @@ impl HostObjects {
     /// to keep the target bindings around these stages.
     pub fn stage_sorted(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
-        time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+        time: Option<f64>, target: Target,
     ) -> Result<ObjectsDraw, String> {
         let (placed, mut items) = self.place_parts(scene, placements, defaults);
         let eye = scene.open().map_or([0.0; 3], |(_, view)| view.camera.position);
@@ -984,8 +986,8 @@ impl HostObjects {
         items.sorted.sort_by(|a, b| far(b.key).total_cmp(&far(a.key)));
         let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
         let frame = scene.scene().map_or(0, |s| s.id.frame);
-        let token = crate::native_world_glue::view_token(frame, 0);
-        let layer_models = || -> Arc<dyn crate::native_layers_glue::LayerModels> { Arc::<Models>::clone(&self.models) };
+        let token = view_token(frame, 0);
+        let layer_models = || -> Arc<dyn LayerModels> { Arc::<Models>::clone(&self.models) };
         // No guest's material bank: `c[18]` starts at zero on the device and
         // in the bank, with no upload pending (layers 1 and 17 refuse a
         // pending one: `MaterialConstant18::apply`); each item layer carries
@@ -1010,7 +1012,7 @@ impl HostObjects {
             }
             if !first.draws.is_empty() {
                 let texaccum = frame_accumulation(&first.draws);
-                out.before = crate::native_layers_glue::object_layer_ops(0, token, ONE, layer_models(), first.draws, texaccum);
+                out.before = layers::object_layer_ops(0, token, ONE, layer_models(), first.draws, texaccum);
             }
         }
         if !out.before.is_empty() || out.stage.is_some() {
@@ -1031,7 +1033,7 @@ impl HostObjects {
             if !overlay.warming && !overlay.draws.is_empty() {
                 out.issued[1] += overlay.draws.len();
                 let texaccum = frame_accumulation(&overlay.draws);
-                out.after = crate::native_layers_glue::object_layer_ops(0, token, OVERLAY, layer_models(), overlay.draws, texaccum);
+                out.after = layers::object_layer_ops(0, token, OVERLAY, layer_models(), overlay.draws, texaccum);
             }
         }
         if items.sorted.is_empty() {
@@ -1055,9 +1057,9 @@ impl HostObjects {
 
     /// The casters, the plan and the opaque stage of `placed`
     /// ([`Self::stage_as`]).
-    fn stage_placed(
+    pub fn stage_placed(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], placed: Placed, time: Option<f64>,
-        target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat), sky: bool,
+        target: Target, sky: bool,
     ) -> Result<ObjectsDraw, String> {
         // The view's object shadows: the Dynamic cascades cast them
         // (`Stage::set_casters` hands them to the world's sun frame).
@@ -1147,16 +1149,16 @@ impl ObjectsDraw {
 }
 
 /// What [`plan_items`] made of a layer's parts.
-struct ItemsPlanned {
-    draws: Vec<(u32, PlannedDraw)>,
+pub struct ItemsPlanned {
+    pub draws: Vec<(u32, PlannedDraw)>,
     /// The parts planned.
-    parts: usize,
+    pub parts: usize,
     /// Each part pass the planner refused, named.
-    refused: Vec<String>,
+    pub refused: Vec<String>,
     /// A pipeline of the draws is still compiling: none is drawn.
-    warming: bool,
+    pub warming: bool,
     /// The material bank's `c[18]` after the draws, for the next layer.
-    c18: native_render::object_program_gpu::MaterialConstant18,
+    pub c18: native_render::object_program_gpu::MaterialConstant18,
 }
 
 /// `layer`'s items of `parts` in the open view of `scene`, planned as the
@@ -1170,9 +1172,9 @@ struct ItemsPlanned {
 /// colour); the sorted layer's is the sky's. A part pass that does not
 /// plan is named and left out; a pipeline still compiling marks the whole
 /// set warming.
-fn plan_items(
+pub fn plan_items(
     models: &Arc<Models>, scene: &mut frame_scene::SceneBuilder, layer: u8, parts: &[ItemPart], inputs: frame_scene::LayerInputs,
-    target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat), c18: native_render::object_program_gpu::MaterialConstant18,
+    target: Target, c18: native_render::object_program_gpu::MaterialConstant18,
 ) -> Result<ItemsPlanned, String> {
     use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
     use native_render::object_program_gpu::ObjectLayerEntry;
@@ -1230,7 +1232,7 @@ fn plan_items(
 
 /// The accumulation target (`Game(1)`) cleared to zero, as the game's frame
 /// clears it before layer 1 (`native_layers_glue::frame`).
-fn accumulation_clear() -> native_render::stage::FrameOp {
+pub fn accumulation_clear() -> native_render::stage::FrameOp {
     native_render::stage::FrameOp::Clear {
         colour: frame_types::TargetRef::Game(1),
         depth: frame_types::TargetRef::None,
@@ -1240,18 +1242,18 @@ fn accumulation_clear() -> native_render::stage::FrameOp {
 
 /// Layer 1: the depth and the texture accumulation an object's layer 3
 /// draws over (`frame.rs`'s `ITEM_LAYERS`, drawn before layer 3).
-const ONE: u8 = 1;
+pub const ONE: u8 = 1;
 
 /// The sorted layer ([`frame`]'s `SORTED_LAYER`).
-const SORTED: u8 = 15;
+pub const SORTED: u8 = 15;
 
-/// Layer 2: an object's parts drawn after the lights (`native_layers_glue::layer_slot`).
-const OVERLAY: u8 = native_render::layer_pass::OVERLAY_LAYER;
+/// Layer 2: an object's parts drawn after the lights (`level_objects::layers::layer_slot`).
+pub const OVERLAY: u8 = native_render::layer_pass::OVERLAY_LAYER;
 
 /// The layer-3 implementation a placed object draws: the light class of
 /// a record with no lightmap placement under an active lightmap group
 /// (`render_bridge::native_scene_lists::records::light_class`).
-const IMPLEMENTATION: usize = 2;
+pub const IMPLEMENTATION: usize = 2;
 
 /// Placed objects' definitions loaded by the game's loader for a host
 /// with no game (Studio's Edit view;
@@ -1260,45 +1262,45 @@ const IMPLEMENTATION: usize = 2;
 /// ([`load_definition`], as the map load makes them), its sun caster
 /// model and its rest model.
 pub struct HostObjects {
-    models: Arc<Models>,
+    pub models: Arc<Models>,
     /// Per definition datum, its render model and rest model.
-    rest: HashMap<u32, (TagId, Arc<RestModel>)>,
+    pub rest: HashMap<u32, (TagId, Arc<RestModel>)>,
     /// Per definition datum, what its tags give its object shadow.
-    shadow: HashMap<u32, ShadowTags>,
+    pub shadow: HashMap<u32, ShadowTags>,
     /// Per definition datum, the change colours a new object of it takes
     /// ([`change_colours_of`]); none for one with no change colours block.
-    colours: HashMap<u32, [[f32; 3]; 4]>,
+    pub colours: HashMap<u32, [[f32; 3]; 4]>,
     /// Per definition datum, the names its model's shaders' animated
     /// properties read ([`shader_function_names`]) and the names it exports
     /// ([`export_names`]).
-    names: HashMap<u32, (Vec<u32>, Vec<u32>)>,
+    pub names: HashMap<u32, (Vec<u32>, Vec<u32>)>,
     /// The scenario is not a solo one (`[scenario + 0x10]` non-zero), what
     /// the emblem callout tests.
-    multiplayer: bool,
+    pub multiplayer: bool,
     /// What the objects' emblem names answer ([`Self::set_emblem`]); `None`
     /// gives no function values.
-    emblem: Option<HostEmblem>,
+    pub emblem: Option<HostEmblem>,
     /// The view's object-shadow history across frames.
-    ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
+    pub ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
     /// Per definition datum, the definitions with no render model to
     /// draw ([`load_definition`]'s `None`): placed, they draw nothing, as
     /// in the game.
-    drawless: HashSet<u32>,
+    pub drawless: HashSet<u32>,
     /// What of the objects does not draw here, each named.
-    gaps: Vec<String>,
+    pub gaps: Vec<String>,
 }
 
 impl HostObjects {
     /// Loads `definitions` (object tags of `map`) with the game's loader
-    /// on `device`. `files`, `palettes` and `formats` are as for
+    /// on `device`. `files`, `palettes`, `formats` and `seams` are as for
     /// [`HostSky::load`]. A definition that does not load is a named gap;
     /// the others draw.
     #[allow(clippy::too_many_arguments)]
     pub fn load(
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
-        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
     ) -> Result<Self, String> {
-        let mut o = opened(map, files, palettes, formats, false).map_err(|e| e.to_string())?;
+        let mut o = opened(map, files, palettes, formats, false, seams).map_err(|e| e.to_string())?;
         let mut loaded = Loaded::default();
         loaded.casters.rest = Some(HashMap::new());
         let mut index = HashMap::new();
@@ -1337,6 +1339,7 @@ impl HostObjects {
         let kept = casters.rest.take().unwrap_or_default();
         let rest = index.iter().filter_map(|(&d, &mode)| Some((d, (mode, Arc::clone(kept.get(&d)?))))).collect();
         let mut models = Models::default();
+        models.seams = seams;
         models.lit = lit;
         models.h1 = h1;
         models.h3 = h3;
@@ -1385,7 +1388,7 @@ impl HostObjects {
 
     /// The function values a placement of `definition` draws with
     /// ([`Self::set_emblem`]); empty with no emblem.
-    fn functions_of(&self, definition: u32) -> frame_scene::FunctionValues {
+    pub fn functions_of(&self, definition: u32) -> frame_scene::FunctionValues {
         let mut values = frame_scene::FunctionValues::default();
         let (Some(emblem), Some((names, exports))) = (self.emblem, self.names.get(&definition)) else { return values };
         for &name in names {
@@ -1449,7 +1452,7 @@ impl HostObjects {
     /// not the game's scene. `Err` names why nothing would draw.
     pub fn prewarm(
         &self, definition: TagId, defaults: frame_scene::Defaults, time: Option<f64>,
-        target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+        target: Target,
     ) -> Result<usize, String> {
         let mut scene = frame_scene::SceneBuilder::default();
         scene.begin(frame_scene::SceneId { map_epoch: 0, frame: 0, tick: 0 });

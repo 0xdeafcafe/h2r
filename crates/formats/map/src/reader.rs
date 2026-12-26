@@ -4,6 +4,14 @@ use hostfs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
+/// Any stream a map reads from, on any thread.
+pub trait MapReader: Read + Seek + Send {}
+impl<R: Read + Seek + Send> MapReader for R {}
+
+/// A map over whichever stream its opener chose: a file, a region of a disc
+/// or the game's live overlay.
+pub type NativeMap = Map<Box<dyn MapReader>>;
+
 const HEADER_SIZE: u64 = 0x800;
 // Retail tables are much smaller. Bound attacker-controlled eager allocations.
 const MAX_TABLE_BYTES: u64 = 64 * 1024 * 1024;

@@ -6,28 +6,28 @@
 use super::*;
 use native_render::object_program_gpu::HOLOGRAM_LAYER;
 
-pub(super) const MAP: &str = "00a_introduction";
-const SHADER: &str = r"objects\characters\prophet\shaders\regret_holo";
+pub const MAP: &str = "00a_introduction";
+pub const SHADER: &str = r"objects\characters\prophet\shaders\regret_holo";
 
-type VertexProgram = (Vec<u8>, Vec<u16>);
+pub type VertexProgram = (Vec<u8>, Vec<u16>);
 
-pub(super) struct Source {
-    material: HashMap<u16, LitMaterial>,
-    programs: HashMap<TagId, Vec<Option<VertexProgram>>>,
-    map: NativeMap,
-    files: assets::ResourceFiles,
-    decoder: StageDecoder,
-    images: StageImages,
+pub struct Source {
+    pub material: HashMap<u16, LitMaterial>,
+    pub programs: HashMap<TagId, Vec<Option<VertexProgram>>>,
+    pub map: NativeMap,
+    pub files: assets::ResourceFiles,
+    pub decoder: StageDecoder,
+    pub images: StageImages,
     /// Cube and volume stage bitmaps, decoded whole
     /// (`native_render::stage_images::MapStageSource`).
-    layered: LayeredImages,
+    pub layered: LayeredImages,
 }
 
 impl Source {
-    pub(super) fn read(palettes: StagePalettes) -> Result<Self, load::Error> {
+    pub fn read(palettes: StagePalettes, seams: &Seams) -> Result<Self, load::Error> {
         // Never resolved here: the main menu asks for it ahead
         // (`native_map::ask`), and a load that comes first draws without it.
-        let (mut map, files) = native_map::open_ready(MAP)?.ok_or(
+        let (mut map, files) = (seams.ready_map)(MAP)?.ok_or(
             "its level is not resolved yet (asked for, off the VFS lock); this load draws Forge projections without it",
         )?;
         let shader = map.tag(map::TagQuery::NameInGroup(SHADER, SHAD))?.id;
@@ -81,7 +81,7 @@ impl Source {
         })
     }
 
-    pub(super) fn compile(
+    pub fn compile(
         &mut self,
         sections: &[LitSection<'_>],
         formats: &StreamFormats,
