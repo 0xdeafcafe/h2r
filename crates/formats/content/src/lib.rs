@@ -13,6 +13,8 @@
 //! - [`package`]: Studio's packages: manifest, lock, id and the load order
 //!   (docs/apps/studio/studio-redesign.md).
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
+//! - [`level_doc`]: a level's changed placements, what a `level` item holds
+//!   (docs/tools/scenario-edit/level-document.md).
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
 //! - [`disc_mark`]: the mark on what is built from the player's own disc,
@@ -28,6 +30,7 @@ mod canonical;
 pub mod disc_mark;
 pub mod forge;
 mod id;
+pub mod level_doc;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;
@@ -43,7 +46,7 @@ mod resolve;
 pub mod store;
 
 pub use canonical::{NotInteger, canonicalize};
-pub use id::{BuiltInputs, LEVEL_FORMAT, LevelId, LevelInputs, MapId};
+pub use id::{BuiltInputs, FORGE_BUILD, LEVEL_FORMAT, LevelId, LevelInputs, MapId};
 /// Cache map types used when resolving and validating package contents.
 pub use map;
 pub use manifest::{HudSwap, LevelHud, Manifest, ManifestError, Origin, Swap, Variant};

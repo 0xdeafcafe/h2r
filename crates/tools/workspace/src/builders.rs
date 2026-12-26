@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 34] = [
+static REGISTRY: [Builder; 35] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -235,6 +235,12 @@ static REGISTRY: [Builder; 34] = [
         name: "cinematic",
         apply: crate::cinematic::apply,
         check: crate::cinematic::check,
+    },
+    Builder {
+        kind: Kind::Level,
+        name: "level",
+        apply: crate::level_item::apply,
+        check: crate::level_item::check,
     },
 ];
 

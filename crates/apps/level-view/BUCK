@@ -54,8 +54,8 @@ workspace_library(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
-        "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/editor-core:editor-core",
+        "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
     ] + select({
         "config//os:linux": [
@@ -93,8 +93,8 @@ workspace_test(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
-        "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/editor-core:editor-core",
+        "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
     ] + select({
         "config//os:linux": [
@@ -132,8 +132,8 @@ workspace_binary(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
-        "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/editor-core:editor-core",
+        "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
         ":level-view",
     ] + select({
@@ -172,8 +172,8 @@ workspace_test(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
-        "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/editor-core:editor-core",
+        "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
         ":level-view",
     ] + select({
@@ -215,8 +215,8 @@ workspace_test(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
-        "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/editor-core:editor-core",
+        "//crates/tools/level-picture:level-picture",
         "//crates/tools/scenario-edit:scenario-edit",
         ":level-view",
     ] + select({

@@ -19,17 +19,19 @@
 //!  HostedFrame (colour, depth) -> Viewport::render_over -> edit overlays, SMAA
 //! ```
 //!
-//! What the game's renderer cannot draw here is a named gap ([`gaps`]),
-//! shown over the picture and in `view.stats`.
+//! The frame is [`level_picture`]'s, which the renderer's own process and
+//! the browser draw too; the sky model and the lit objects are this
+//! module's layers of its scene. What the game's renderer cannot draw here
+//! is a named gap, shown over the picture and in `view.stats`.
 
 use std::sync::{Arc, Mutex};
 
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
-use level_frame::{LevelFrame, Look, SceneLayer, Shared, SharedScene, Sun, share};
-use level_view::layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
-use native_render::{HostedFrame, RenderOptions, Renderer};
+use level_frame::{SceneLayer, SharedScene, Sun};
+use level_picture::{Level, LevelLook, LevelPicture};
+use native_render::HostedFrame;
 use scenario_edit::layers::{LayerId, Layers};
-use scenario_edit::native_view::{Lighting as WorldLook, NativeWorld};
+use scenario_edit::native_view::Lighting as WorldLook;
 use scenario_edit::render::{Viewport, lock};
 use timeline::host_clock::Instant;
 
@@ -54,6 +56,25 @@ impl Default for Inputs {
     }
 }
 
+impl Inputs {
+    /// How the level looks with `layers` shown: what this viewport draws by
+    /// and what the renderer's own process is told.
+    pub(crate) fn with_layers(&self, layers: &Layers) -> LevelLook {
+        LevelLook {
+            sun: self.sun,
+            sun_scale: self.sun_scale,
+            tag_sun: self.tag_sun,
+            clouds: self.clouds,
+            dynamic: self.lighting == native_render::Lighting::Dynamic,
+            view: self.look,
+            world: layers.visible(LayerId::Structure),
+            transparent: layers.transparent_geometry,
+            objects: layers.visible(LayerId::Objects),
+            fog: layers.visible(LayerId::Fog),
+        }
+    }
+}
+
 /// What the last frame drew, for `view.stats`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Drawn {
@@ -69,8 +90,7 @@ pub(crate) struct Drawn {
     /// (`level_world::GameWorldDraw`).
     pub game_world: bool,
     /// The gaps: what the game's renderer could not draw and nothing stood
-    /// in for ([`gaps`]), each named; shown over the picture and in
-    /// `view.stats`.
+    /// in for, each named; shown over the picture and in `view.stats`.
     pub gaps: Vec<String>,
     /// The Lighting look the frame drew.
     pub look: WorldLook,
@@ -83,14 +103,10 @@ pub(crate) const WARM_FRAMES: usize = 1500;
 /// The renderer and the stages Studio's level feeds it.
 #[derive(Default)]
 pub(crate) struct LevelView {
-    renderer: Option<Renderer>,
-    tick: u32,
+    picture: LevelPicture,
     pub(crate) drawn: Option<Drawn>,
     /// The base the last frame left for the viewport (kept alive here).
     frame: Option<HostedFrame>,
-    /// The collision stage, kept while the level's collision is the same
-    /// (its triangle count and its address) so its upload is made once.
-    collision: Option<((usize, Option<usize>), Shared)>,
     /// The scenario's sky model, loaded once per map ([`sky_key`]), or why
     /// it did not load.
     sky: Option<(String, Loading<SkyLayer>)>,
@@ -431,6 +447,7 @@ impl SkyLayer {
     }
 }
 
+
 /// What the game's renderer draws nothing of in `look`, nothing standing
 /// in: each BSP the game's world cannot draw (`bsp_gaps`, in the Game
 /// look). The sky model's and the objects' are their own
@@ -467,76 +484,42 @@ impl LevelView {
     ) -> Option<&HostedFrame> {
         let started = Instant::now();
         let size = Viewport::target_size(size);
-        let renderer = self
-            .renderer
-            .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
         let (worlds, objects) = vp.native_shared();
-        let mut world_gaps = Vec::new();
-        for world in lock(&worlds).iter_mut() {
-            world.set_transparent_geometry(layers.transparent_geometry);
-            world.set_lighting(inputs.look);
-            world_gaps.extend(world.gap().map(|g| format!("world: {g}")));
-        }
-        // Each world named its own gap for the look (`NativeWorld::gap`).
-        let mut gaps = gaps(WorldLook::Game, world_gaps);
-
-        let mut opaque: Vec<Shared> = Vec::new();
-        let mut after_lights: Vec<Shared> = Vec::new();
-        if layers.visible(LayerId::Structure) {
-            if inputs.look == WorldLook::Collision {
-                // The collision BSP in place of the world, by the game's
-                // model pass (`level_frame::collision`).
-                let triangles = collision.map(collision_triangles).unwrap_or_default();
-                if triangles.is_empty() {
-                    gaps.push(NO_COLLISION_GAP.to_owned());
-                }
-                let key = (triangles.len(), collision.map(|c| c as *const _ as usize));
-                if self.collision.as_ref().is_none_or(|(k, _)| *k != key) {
-                    self.collision = Some((key, share(level_frame::collision::CollisionStage::new(triangles))));
-                }
-                if let Some((_, stage)) = &self.collision {
-                    opaque.push(Arc::clone(stage));
-                }
-            } else {
-                let (world, after) = world_layers(&worlds);
-                opaque.push(world);
-                after_lights.push(after);
-            }
-        }
+        let look = inputs.with_layers(layers);
+        // The layers' own gaps, after the level's.
+        let mut gaps = Vec::new();
         // The sky model and the objects fill the frame's scene.
         let mut scene: Vec<SharedScene> = Vec::new();
         let mut placed = None;
         // The sky or the objects are still loading off the UI thread.
         let mut loading = false;
-        if layers.visible(LayerId::Objects) {
-            if inputs.look == WorldLook::Game {
-                // The game's object stage: lit object programs, the sun's
-                // cascades cast into and received.
-                let key = objects_key(session);
-                if self.objects.as_ref().is_none_or(|(k, _)| *k != key) {
-                    let load = objects_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
-                    self.objects = Some((key, load));
-                }
-                let objects = self.objects.as_mut().map(|(_, o)| o.poll());
-                loading |= matches!(objects, Some(None));
-                match objects.flatten() {
-                    Some(Ok(layer)) => {
-                        let mut l = lock(layer);
-                        l.place(session);
-                        gaps.extend(l.objects.gaps().iter().map(|g| format!("objects: {g}")));
-                        let unlit = l.placements.iter().filter(|p| p.light.is_none()).count();
-                        if unlit != 0 {
-                            gaps.push(format!("object lighting: {unlit} placements have no lightmapped floor or sky sun"));
-                        }
-                        drop(l);
-                        scene.push(Arc::clone(layer) as SharedScene);
-                        placed = Some(Arc::clone(layer));
+        // The game's object stage: lit object programs, the sun's cascades
+        // cast into and received. The debug views' objects are the model
+        // pass's.
+        let lit_objects = look.view == WorldLook::Game;
+        if look.objects && lit_objects {
+            let key = objects_key(session);
+            if self.objects.as_ref().is_none_or(|(k, _)| *k != key) {
+                let load = objects_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
+                self.objects = Some((key, load));
+            }
+            let objects = self.objects.as_mut().map(|(_, o)| o.poll());
+            loading |= matches!(objects, Some(None));
+            match objects.flatten() {
+                Some(Ok(layer)) => {
+                    let mut l = lock(layer);
+                    l.place(session);
+                    gaps.extend(l.objects.gaps().iter().map(|g| format!("objects: {g}")));
+                    let unlit = l.placements.iter().filter(|p| p.light.is_none()).count();
+                    if unlit != 0 {
+                        gaps.push(format!("object lighting: {unlit} placements have no lightmapped floor or sky sun"));
                     }
-                    Some(Err(why)) => gaps.push(format!("objects: {why}")),
-                    None => {}
+                    drop(l);
+                    scene.push(Arc::clone(layer) as SharedScene);
+                    placed = Some(Arc::clone(layer));
                 }
-            } else {
-                opaque.push(object_layer(&objects));
+                Some(Err(why)) => gaps.push(format!("objects: {why}")),
+                None => {}
             }
         }
 
@@ -561,25 +544,17 @@ impl LevelView {
             }
         }
 
-        let fog = layers.visible(LayerId::Fog).then(|| vp.atmosphere().view_fog);
-        let look = Look {
-            sun: inputs.sun,
-            sun_scale: inputs.sun_scale,
-            tag_sun: inputs.tag_sun,
-            fog,
-            clouds: inputs.clouds,
-            sky: Viewport::background(),
-            lighting: inputs.lighting,
-            debug: inputs.look.debug_mode(),
+        let level = Level {
+            worlds: &worlds,
+            objects: (!lit_objects).then_some(&objects),
+            collision,
+            fog: vp.atmosphere().view_fog,
+            camera: level_picture::camera(camera, size),
+            scene,
         };
-        let mut view = scenario_edit::native_view::render_camera(camera, size);
-        view.viewport = [0, 0, 480, 640];
-        let mut names: Vec<&'static str> = opaque.iter().chain(&after_lights).map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()).collect();
-        names.extend(scene.iter().map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()));
-        let game_world = lock(&worlds).iter().any(NativeWorld::draws_game_world);
-        let frame = LevelFrame { camera: view, opaque, after_lights, scene, look };
-        self.tick = self.tick.wrapping_add(1);
-        let hosted = frame.draw(renderer, (size[0], size[1]), self.tick);
+        let level_picture::Drawn { frame: hosted, names, game_world, gaps: mut all } = self.picture.draw(ctx, level, &look, size);
+        all.append(&mut gaps);
+        let mut gaps = all;
         if let Some(why) = sky.as_ref().and_then(|l| lock(l).error.clone()) {
             gaps.push(format!("sky model: {why}"));
         }
@@ -615,6 +590,9 @@ impl LevelView {
 
 #[cfg(test)]
 mod tests {
+    use level_frame::{LevelFrame, Look};
+    use native_render::Renderer;
+
     use super::*;
 
     /// The frame's inputs default to the game's picture.
@@ -640,6 +618,18 @@ mod tests {
         let bsp = || ["BSP 0x7: no material".to_owned()];
         assert_eq!(gaps(WorldLook::Game, bsp()), vec![bsp()[0].clone()]);
         assert!(gaps(WorldLook::Flat, bsp()).is_empty());
+    }
+
+    #[test]
+    fn a_hidden_layer_and_the_lighting_reach_the_look() {
+        let mut layers = Layers::default();
+        let look = Inputs::default().with_layers(&layers);
+        assert_eq!((look.dynamic, look.view), (true, WorldLook::Game));
+        assert_eq!(look.objects, layers.visible(LayerId::Objects));
+        layers.set(LayerId::Objects, !look.objects);
+        let inputs = Inputs { lighting: native_render::Lighting::Retail, ..Default::default() };
+        let hidden = inputs.with_layers(&layers);
+        assert_eq!((hidden.dynamic, hidden.objects), (false, !look.objects));
     }
 
     /// Coagulation's sky model, loaded and planned by the game's sky stage

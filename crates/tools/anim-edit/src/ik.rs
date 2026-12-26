@@ -1,5 +1,5 @@
-//! Limb IK and look-at for the Pose page (docs/apps/studio/pose-studio.md,
-//! "IK and look"): pure functions over a skeleton's local rotations and
+//! Limb IK and look-at, for the Pose page (docs/apps/studio/pose-studio.md,
+//! "IK and look") and a clip's foot lock: pure functions over a skeleton's local rotations and
 //! translations, in model space, returning the local rotations to key.
 //!
 //! ```text
@@ -10,11 +10,9 @@
 //!   then the lower turns the moved c onto t.
 //! ```
 
-use anim_edit::Node;
-use tags::anim_sample::hamilton;
-
-use super::anim::{parent_of, tree_order};
-use super::pose::{IDENTITY, conj, rotate, unit};
+use crate::Node;
+use crate::skeleton::{parent_of, tree_order};
+use crate::turn::{IDENTITY, conj, hamilton, rotate, unit};
 
 /// A two-bone limb a hand or a foot ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,15 +163,15 @@ fn any_normal(v: [f32; 3]) -> [f32; 3] {
     norm(cross(v, other)).unwrap_or([0.0, 0.0, 1.0])
 }
 
-fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn scale(a: [f32; 3], k: f32) -> [f32; 3] {
+pub(crate) fn scale(a: [f32; 3], k: f32) -> [f32; 3] {
     [a[0] * k, a[1] * k, a[2] * k]
 }
 
@@ -185,7 +183,7 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn len(a: [f32; 3]) -> f32 {
+pub(crate) fn len(a: [f32; 3]) -> f32 {
     dot(a, a).sqrt()
 }
 

@@ -184,6 +184,8 @@ pub(crate) fn rows() -> Vec<BaseRow> {
                 Value::Int(ty),
                 Value::Int(team),
                 Value::Int(identifier),
+                // As a retail map's flag of this type and team.
+                Value::Int(map::scenario_layout::flag_rules::needed(ty as u16, team as u16).into()),
             ],
         )
     };

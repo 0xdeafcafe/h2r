@@ -343,6 +343,11 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }))
         }
         m::SCENARIO_GROUP => group(app, p),
+        m::SCENARIO_FIX_FLAGS => {
+            let fixed = open(app)?.left_out_flags();
+            perform(app, Action::FixLeftOutFlags)?;
+            Ok(json!({"fixed": fixed}))
+        }
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
 }

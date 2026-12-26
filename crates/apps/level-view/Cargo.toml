@@ -25,13 +25,16 @@ editor-core = { path = "../../tools/editor-core" }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx" }
+# The clip planes and axes of a pose's camera.
 level-frame = { path = "../../engine/level-frame" }
+# The level's frame and its look, which Studio and the browser draw too.
+level-picture = { path = "../../tools/level-picture" }
 map.workspace = true
 native-render = { path = "../../engine/native-render" }
-scenario-edit = { path = "../../tools/scenario-edit" }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
 serde.workspace = true
 serde_json.workspace = true
-sky-clouds = { path = "../../platform/sky-clouds" }
+
 # A level the tag store serves (`tags::repo::StoreFile`).
 tags.workspace = true
 wgpu = "30"

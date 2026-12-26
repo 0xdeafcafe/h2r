@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use content::package::{Kind, Maps};
 
-use super::{App, blockout, package_doc, sound_replace};
+use super::{App, blockout, package_doc, path_tool, sound_replace};
 use crate::viewport::desk::{Desk, DeskMut, ToolStore};
 
 /// The packages and files on this machine.
@@ -12,6 +12,8 @@ use crate::viewport::desk::{Desk, DeskMut, ToolStore};
 pub(crate) struct HostStore {
     data_root: PathBuf,
     package: String,
+    /// The package that has the open level's document.
+    level: Option<String>,
 }
 
 impl ToolStore for HostStore {
@@ -29,6 +31,11 @@ impl ToolStore for HostStore {
         package_doc::put_item_file(&self.data_root, &self.package, Kind::Water, &file, Maps::Names(vec![map.to_owned()]), text)
             .map_err(|e| e.to_string())?;
         Ok(self.package.clone())
+    }
+
+    fn level_paths_file(&self, map: &str) -> Option<PathBuf> {
+        let (_, dir) = package_doc::loaded_local(&self.data_root, self.level.as_deref()?).ok()?;
+        Some(path_tool::paths_file_beside(&dir.join("levels").join(map.to_ascii_lowercase())))
     }
 
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>> {
@@ -55,12 +62,13 @@ impl ToolStore for HostStore {
 impl App {
     /// The packages and files the tools keep their documents in.
     pub(crate) fn tool_store(&self) -> HostStore {
-        HostStore { data_root: self.data_root(), package: self.patch_package(None) }
+        HostStore { data_root: self.data_root(), package: self.patch_package(None), level: self.level_file.package.clone() }
     }
 
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
             session: &self.session,
+            highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
             playtest: &self.playtest,
@@ -84,6 +92,8 @@ impl App {
             cinematics: &self.cinematics,
             game_setup: &self.game_setup,
             lighting_tool: &self.lighting_tool,
+            tool_options: &self.tool_options,
+            physics_lab: &self.physics_lab,
             path_tool: &self.path_tool,
         }
     }
@@ -97,6 +107,7 @@ impl App {
         self.log.front = self.tabs.front();
         DeskMut {
             session: &mut self.session,
+            highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
             playtest: &self.playtest,
@@ -121,6 +132,8 @@ impl App {
             cinematics: &self.cinematics,
             game_setup: &self.game_setup,
             lighting_tool: &mut self.lighting_tool,
+            tool_options: &mut self.tool_options,
+            physics_lab: &self.physics_lab,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,

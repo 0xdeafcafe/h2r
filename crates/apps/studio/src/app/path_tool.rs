@@ -1,4 +1,4 @@
-//! The Path tool on an open level (docs/tools/path-array/studio-path-tool.md):
+or_else(|| self.desk().paths_file(&self.tool_store()))//! The Path tool on an open level (docs/tools/path-array/studio-path-tool.md):
 //! draw a curve, pick pieces from the level's palettes and repeat them along
 //! it. `path_array` does the maths; this holds the path in hand, turns its
 //! placements into scenario placements and keeps each path's recipe.
@@ -31,7 +31,7 @@ use scenario_edit::{BlockKind, Role};
 use serde::{Deserialize, Serialize};
 
 use super::App;
-use crate::viewport::desk::{Desk, DeskMut};
+use crate::viewport::desk::{Desk, DeskMut, ToolStore};
 
 /// The recipes' file in a map package's `sources/<map>/`. Beside a map file
 /// it is the map's name with this as its extension.
@@ -503,10 +503,15 @@ impl App {
 
     /// What of the open map only a save of the whole map keeps: the
     /// scenario's own ([`scenario_edit::Session::edits_beyond_lines`]) and
-    /// its paths' recipes.
+    /// its paths' recipes, less what the level document holds
+    /// ([`super::level_file`]).
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
-        beyond.extend(self.paths_unsaved().then_some("paths"));
+        if self.level_goes_to_package() {
+            beyond.retain(|kind| *kind != "placements");
+        } else {
+            beyond.extend(self.paths_unsaved().then_some("paths"));
+        }
         beyond
     }
 
@@ -726,11 +731,15 @@ impl Desk<'_> {
         Ok(ops)
     }
 
-    /// The recipe file of the open map: its package's, else the one beside
-    /// its map file. `None` for a level of the game's own.
-    fn paths_file(&self) -> Option<PathBuf> {
+    /// The recipe file of the open map: its map package's, else the one
+    /// beside its level document, else the one beside its map file. `None`
+    /// for a level of the game's own nobody saved.
+    fn paths_file(&self, store: &dyn ToolStore) -> Option<PathBuf> {
         if let Some(dir) = self.session.package_dir() {
             return Some(paths_file_in(self.session, &self.session.maps_dir().join(dir)));
+        }
+        if let Some(file) = self.session.map_name().and_then(|map| store.level_paths_file(map)) {
+            return Some(file);
         }
         let source = self.session.source()?;
         (source.region.is_none() && !source.is_store()).then(|| paths_file_beside(&source.path))
@@ -1044,7 +1053,7 @@ impl DeskMut<'_> {
         if self.session.scenario().is_none() {
             return;
         }
-        let Some(file) = self.read().paths_file() else { return };
+        let Some(file) = self.read().paths_file(&*self.store) else { return };
         let text = match self.store.read_paths(&file) {
             Ok(Some(text)) => text,
             Ok(None) => return,

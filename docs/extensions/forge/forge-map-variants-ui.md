@@ -113,9 +113,10 @@ nudge and nothing else.
   object and a spawner (`forge_map`'s palette names), and the role
   for a starting point, a goal or a teleporter ("Starting point",
   "Hill 2 corner 3").
-- **Teams** in a picker are the game's own team names, read from the
-  map's strings (**S**: which string list holds them), with the row
-  the engine reads as no team.
+- **Teams** in a starting point's or a goal's picker are the eight teams in
+  the game's order (Red, Blue, Yellow, Green, Purple, Orange, Brown, Pink),
+  then Neutral: the row picked is the field's value, and Neutral is 8, as on
+  every retail flag and starting point of no team.
 - **A picker's values** are in the doc, so a designer changes the
   ladder of seconds without code. A value the map already has that is
   not in the ladder is listed first, as it is.

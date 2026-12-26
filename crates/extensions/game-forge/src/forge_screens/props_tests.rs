@@ -117,19 +117,19 @@ fn rows_show_what_the_thing_holds_and_send_their_index() {
     let rows = rows(&doc(), &goal, 90.0);
     assert!(matches!(rows[0].act, Act::Open(Kind::Coordinates)));
     assert_eq!(rows[1].value.as_deref(), Some("90 degrees"));
-    assert_eq!(rows[2].value.as_deref(), Some("Green"));
+    assert_eq!(rows[2].value.as_deref(), Some("Yellow"));
     assert_eq!(rows[3].value.as_deref(), Some("Hill 2"));
     assert_eq!(rows[4].value.as_deref(), Some("5"));
     let Act::Pick(p) = &rows[2].act else {
         panic!("a picker")
     };
-    assert_eq!(p.choices[p.current], Choice::Set(Prop::Team, 3));
-    assert_eq!(p.values.len(), 10);
+    assert_eq!(p.choices[p.current], Choice::Set(Prop::Team, 2));
+    assert_eq!(p.values.len(), 9);
     assert_eq!(
         rows[2].description.as_deref(),
         Some("Which team this goal belongs to.")
     );
-    // The engine's no-team value is the last choice.
+    // A team the game does not have is shown as none, the last choice.
     let neutral = thing(
         BlockKind::NetgameFlags,
         ThingKind::Goal,
@@ -139,6 +139,27 @@ fn rows_show_what_the_thing_holds_and_send_their_index() {
         super::rows(&doc(), &neutral, 0.0)[2].value.as_deref(),
         Some("Neutral")
     );
+    // Each choice sets the team it names, on a goal and on a starting
+    // point: the row picked is the field's value.
+    let start = |team| thing(BlockKind::StartingLocations, ThingKind::StartingPoint, &[("team", team)]);
+    let flag = |team| {
+        thing(
+            BlockKind::NetgameFlags,
+            ThingKind::Goal,
+            &[("type", 0), ("team", team), ("identifier", 0)],
+        )
+    };
+    for team in 0..=8 {
+        for thing in [start(team), flag(team)] {
+            let rows = super::rows(&doc(), &thing, 0.0);
+            let Act::Pick(p) = &rows[2].act else {
+                panic!("a picker")
+            };
+            let name = super::super::sheet::TEAMS.get(team as usize).copied().unwrap_or("Neutral");
+            assert_eq!(p.values[p.current], name);
+            assert_eq!(p.choices[p.current], Choice::Set(Prop::Team, team as usize));
+        }
+    }
     let spawner = thing(
         BlockKind::NetgameEquipment,
         ThingKind::ItemSpawner,

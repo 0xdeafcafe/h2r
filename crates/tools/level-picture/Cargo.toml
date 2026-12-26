@@ -1,0 +1,26 @@
+[package]
+name = "level-picture"
+description = "One frame of an open level drawn by the renderer with no game: its stages, how it looks and what the picture lacks, for Studio, the level-view process and the browser (docs/apps/studio/level-view.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No socket, no process and no game crate: the browser editor draws with it
+# (docs/apps/studio-web/viewport-desk.md).
+[dependencies]
+frame-scene = { path = "../../engine/frame-scene" }
+frame-types = { path = "../../platform/frame-types" }
+gfx = { path = "../../platform/gfx" }
+level-frame = { path = "../../engine/level-frame" }
+native-render = { path = "../../engine/native-render" }
+scenario-edit = { path = "../scenario-edit", default-features = false, features = ["native-preview"] }
+serde.workspace = true
+sky-clouds = { path = "../../platform/sky-clouds" }
+wgpu = "30"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

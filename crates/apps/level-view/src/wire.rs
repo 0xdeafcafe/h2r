@@ -4,14 +4,15 @@
 
 use std::path::PathBuf;
 
+pub use level_picture::LevelLook;
 use serde::{Deserialize, Serialize};
-use sky_clouds::SkyClouds;
 
 pub mod method {
     /// Reads a map in the background and draws it; a newer open replaces
     /// one still reading.
     pub const OPEN: &str = "level.open";
     pub const STATUS: &str = "level.status";
+    /// How the level looks: a whole [`level_picture::LevelLook`] each call.
     pub const LOOK: &str = "level.look";
     /// The placements to draw, all of them.
     pub const PLACE: &str = "level.place";
@@ -118,58 +119,6 @@ pub struct Status {
     pub gaps: Vec<String>,
 }
 
-/// Where the sun stands (`level_frame::Sun`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SunAt {
-    /// The sky tag's own.
-    #[default]
-    Own,
-    /// The map's clock, noon 12.
-    Hour(f32),
-    /// `[yaw, pitch]` in degrees.
-    Angles([f32; 2]),
-}
-
-/// How the level looks. Each call gives all of it: a field left out is its
-/// default.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct LookParams {
-    pub sun: SunAt,
-    pub sun_scale: f32,
-    /// Toward an edited sky tag's sun; the open map's without it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tag_sun: Option<[f32; 3]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub clouds: Option<SkyClouds>,
-    /// The Lighting row: Dynamic, or Retail.
-    pub dynamic: bool,
-    /// The Lighting look, an id of `scenario_edit::native_view::Lighting`.
-    pub view: String,
-    /// The layers drawn.
-    pub world: bool,
-    pub transparent: bool,
-    pub objects: bool,
-    pub fog: bool,
-}
-
-impl Default for LookParams {
-    fn default() -> Self {
-        Self {
-            sun: SunAt::Own,
-            sun_scale: 1.0,
-            tag_sun: None,
-            clouds: None,
-            dynamic: true,
-            view: "game".into(),
-            world: true,
-            transparent: true,
-            objects: true,
-            fog: true,
-        }
-    }
-}
 
 /// One placed object (`scenario_edit::geometry::Marker`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -236,20 +185,6 @@ impl Placement {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_look_left_out_is_the_games_picture_with_every_layer() {
-        let look: LookParams = serde_json::from_str("{}").unwrap();
-        assert_eq!(look, LookParams::default());
-        assert!(look.world && look.objects && look.dynamic);
-        let look: LookParams =
-            serde_json::from_str(r#"{"sun":{"hour":6.5},"objects":false}"#).unwrap();
-        assert_eq!(look.sun, SunAt::Hour(6.5));
-        assert!(!look.objects && look.world);
-        assert!(
-            serde_json::from_str::<LookParams>(r#"{"suns":1}"#).is_err(),
-            "a misspelt field is refused"
-        );
-    }
 
     #[test]
     fn a_placement_crosses_the_wire_whole() {

@@ -14,7 +14,7 @@ use scenario_edit::geometry::{self, Ray, Vec3};
 
 use super::tools::Pointer;
 use super::{StageAction, ViewportView};
-use crate::app::App;
+use super::stage::Stage;
 
 /// What the modal does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,13 +200,13 @@ impl ViewportView {
     /// Begin a grab, rotate or scale of the selection's primary. Refused,
     /// with the reason in the log, when nothing is selected or the
     /// placement has no scale.
-    pub fn begin_modal(&mut self, ui: &Ui, app: &mut App, kind: Kind) {
-        let Some(transform) = app.session.selected_transform() else {
-            return app.info("select a placement first");
+    pub(crate) fn begin_modal(&mut self, ui: &Ui, stage: &mut dyn Stage, kind: Kind) {
+        let Some(transform) = stage.desk().session.selected_transform() else {
+            return stage.desk_mut().info("select a placement first");
         };
-        let scale = app.session.selected_scale();
+        let scale = stage.desk().session.selected_scale();
         if kind == Kind::Scale && scale.is_none() {
-            return app.info("this placement has no scale");
+            return stage.desk_mut().info("this placement has no scale");
         }
         self.disarm();
         self.modal = Some(Modal {
@@ -224,12 +224,12 @@ impl ViewportView {
     /// One frame of a run, over the picture `pointer` reads: keys, then
     /// the gizmo's actions for where the mouse is. Whether it ran (the
     /// frame's other pointer work stands down).
-    pub(super) fn modal_input(&mut self, ui: &Ui, app: &mut App, pointer: &Pointer, actions: &mut Vec<StageAction>) -> bool {
+    pub(super) fn modal_input(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, actions: &mut Vec<StageAction>) -> bool {
         let Some(mut run) = self.modal.take() else {
             return false;
         };
         let io = ui.io();
-        if app.session.selected_transform().is_none() {
+        if stage.desk().session.selected_transform().is_none() {
             // The selection went away under it (an undo, a deleted entry).
             actions.push(StageAction::EndGesture);
             return true;
@@ -266,13 +266,12 @@ impl ViewportView {
             run.typed.pop();
         }
         let start = run.start;
-        let moved = |app: &App| {
-            app.session.selected_transform().is_some_and(|t| t.position != start.position || t.ypr() != start.ypr)
-                || app.session.selected_scale() != start.scale
-        };
         if cancel {
+            let session = stage.desk().session;
+            let moved = session.selected_transform().is_some_and(|t| t.position != start.position || t.ypr() != start.ypr)
+                || session.selected_scale() != start.scale;
             actions.push(StageAction::EndGesture);
-            if moved(app) {
+            if moved {
                 actions.push(StageAction::Undo);
             }
             if run.duplicated {

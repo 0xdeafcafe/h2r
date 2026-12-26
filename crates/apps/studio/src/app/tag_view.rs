@@ -284,6 +284,14 @@ impl TagViews {
         Some(parts)
     }
 
+    /// The parked forms follow a new order of a list, as the one in front
+    /// does (`form::Shown::reordered`).
+    pub fn reordered(&mut self, tag: TagId, list: &str, order: &[u32]) {
+        for v in self.parked.values_mut() {
+            v.settings.form.reordered(tag, list, order);
+        }
+    }
+
     /// A parked view, by its tag's address.
     pub fn parked(&self, address: &str) -> Option<&TagView> {
         self.parked.get(address)

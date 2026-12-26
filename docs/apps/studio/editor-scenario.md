@@ -14,9 +14,10 @@ shown while no map is open) opens it, unless the open map has unsaved edits
 (the guard asks). **File > Export map...** asks for the path of a whole
 `.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
-(tag edits and level geometry; placements and a tag change no edit line
-says, such as a curve's data bytes, are not, so Save names them as not
-saved, keeps the map unsaved and opens Export map, `App::save_to_edit_target`) and **Open package...** lists the local packages (each opens as its package
+(tag edits, level geometry, and the placements as a level document,
+[level-document.md](../../tools/scenario-edit/level-document.md); encounters
+and a tag change no edit line says, such as a curve's data bytes, are not,
+so Save names them as not saved, keeps the map unsaved and opens Export map, `App::save_to_edit_target`) and **Open package...** lists the local packages (each opens as its package
 document, as search opens it) and, with a scenario open, the map packages
 made for it in `<data>/maps` (scenario-editor.md §5,
 [maps.md](../../formats/content/maps.md) §8).
@@ -48,6 +49,7 @@ its words and titles `app/props.rs`.
 | Position | Position and rotation reserve an 18 pt gutter for each axis stripe and letter. Each number has its own well with the fill along the foot, below the digits. The three bars share a span centred on zero that widens fourfold as needed, starting at 60 half nudge steps each side. Double-click to type a value within the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
 | Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
+| A decal's yaw and pitch | A bar in degrees each, over the half turn either way the map's signed byte holds. The value moves in the byte's steps (about 1.4°), and the tooltip gives the byte. Opening a value and leaving it writes nothing |
 | Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
 | Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
 | Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
@@ -58,6 +60,13 @@ its words and titles `app/props.rs`.
 
 Rows keep their place: a field's row never moves when its value
 changes, and field issues are listed under the row they belong to.
+A netgame flag's **Plays with** row picks the flag or bomb settings that
+use it (one each, single, neutral). It follows the type and team until you
+choose it. A flag spawn, bomb spawn or goal with none is left out of every
+game: opening a map that holds one says so, Problems lists each (source
+Checks), and **Fix all flags** there puts them in play in one undo step
+(`app/flag_rules.rs`, `scenario.fix_flags`).
+
 The agent API covers the same commands: `tool.drop` (Snap to ground),
 `tool.face` (Face camera), `scenario.group` (Select all, Next free) and
 `scenario.get`'s `shipped` (the map's values the reset square restores).
@@ -812,7 +821,7 @@ section above has no controls for the rest: `place.scatter` reaches it.
 | `slope` | The least and most slope of the ground, in degrees from flat |
 | `height` | The lowest and highest the ground may be |
 | `walls` | Nothing past a wall from where the brush was held, and nothing standing in one. A wall is a surface steeper than 60 degrees that rises over 0.6 units |
-| `water` | Nothing under water the Water tool placed |
+| `water` | Nothing under water: the level's own ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md#the-levels-own-water)), and what the Water tool placed. A place with something solid between it and the water over it (a room under a pool) is dry |
 | `keep_clear` | How far to keep from every spawn, flag and netgame weapon, and from every path of the Path tool |
 
 `walls`, `water` and `keep_clear` (1.5 units) are on for `items` and for a
@@ -820,8 +829,6 @@ stroke unless turned off, and off for one `item` over an area. Under a roof
 or a walkway a stroke lands on the floor it was drawn on. What was turned away
 is counted by reason (`steep`, `outside`, `walled`, `wet`, `kept`).
 
-A level's own water is not kept out of: the editor does not read its
-surfaces. `height` does that job where the shore is level.
 
 ### From another map
 

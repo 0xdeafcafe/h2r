@@ -464,7 +464,7 @@ pub(crate) fn soften(p: &Placed, faces: &mut [Vertex]) {
 /// second goal (`0x002401b3`, `0x002401c9`). `0x00243c00` sizes the first by
 /// the flags with identifier 1 and the second by those with identifier 2,
 /// the rule admitting each. The rule is the variant's, so a flag takes its
-/// part in the first rule that uses it.
+/// part in the first rule that uses it (`layout::flag_rules`).
 #[derive(Default)]
 struct Goals {
     /// Each goal's size flags' positions, in block order.

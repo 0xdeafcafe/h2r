@@ -1,22 +1,21 @@
 //! `world.*` and `bench.engine` (docs/apps/studio/frame.md, "One World" and
-//! "The game"): what the World draws and a gizmo move written as a
-//! level-scoped patch, and the Engine bench's pass switches and timing rows
-//! from the paired game.
+//! "The game"): what the World draws, a placement moved, and the Engine
+//! bench's pass switches and timing rows from the paired game.
 //!
-//! A move goes through `patches.add` (the edit strip's write), so the
-//! World's gizmo, the strip and the API make the same patch. The Engine
-//! rows are the game's own answers (`render.passes`, `profile.capture`),
+//! A move is an edit of the open level, as the World's gizmo makes. The
+//! Engine rows are the game's own answers (`render.passes`, `profile.capture`),
 //! read by `play::engine`, never measured here.
+use scenario_edit::layout::{self, Role};
+use scenario_edit::{Command, Value as Field};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
-use super::nodes::index_of;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::{clouds, sky_tags};
-use crate::app::world::{self, Source};
+use crate::app::world::Source;
 use crate::play::engine::{Ask, CLOUDS_PREFIX, Engine, Lighting, PROJECTIONS, projection_of};
 use crate::play::look;
 use agent_proto::RpcError;
@@ -39,9 +38,9 @@ const SOURCE: MethodDef = def(
 
 const MOVE: MethodDef = def(
     m::WORLD_MOVE,
-    "A gizmo move of a placement of the level Here: writes `<list>[<index>].position` of the level's scenario as a `set` patch over that level only, in the write target (else `scratch`), through the edit strip's `patches.add`. Moving the same placement again updates its patch. REFUSED for a placement of another level or one the level lacks. Needs the Index (NOT_YET while it builds)",
-    r#"{"address":"string (a place: address)","to":"[x, y, z]","package?":"string"}"#,
-    r#"{"address":"string","tag":"string","path":"string","scope":"{kind:level,map}","package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+    "Move a placement of the level Here, as the World's gizmo does: its position in the open level, one undo step, saved with the level. It writes no patch. REFUSED for a placement of another level and one the level lacks",
+    r#"{"address":"string (a place: address)","to":"[x, y, z]"}"#,
+    r#"{"address":"string","list":"string","index":"integer","position":"[x, y, z]","scope":"{kind:level,map}"}"#,
     r#"{"address":"place:alpha/weapons/0","to":[12.4,-3.1,0.85]}"#,
 );
 
@@ -199,47 +198,22 @@ fn place_move(app: &mut App, p: &P) -> Reply {
     let to = p.vec3("to")?;
     let place = places::find(app, &rest)
         .map_err(|e| err(code::INVALID_PARAMS, e))?
-        .ok_or_else(|| err(code::REFUSED, format!("the level has no placement {text}")))?;
-    if places::here_map(app).as_deref() != Some(place.map.as_str()) {
-        return Err(err(
-            code::REFUSED,
-            format!("{text} is not on the level Here: a gizmo moves a placement of the level shown"),
-        ));
-    }
-    let ix = index_of(app)?;
-    let scenario = ix
-        .maps
-        .get(&place.map)
-        .and_then(|m| m.scenario.as_ref())
-        .ok_or_else(|| err(code::REFUSED, format!("the Index has no scenario for {}", place.map)))?;
-    let tag = ::workspace::edits::key_text(scenario);
-    let path = world::position_path(&place)
+        .ok_or_else(|| err(code::REFUSED, format!("the level Here has no placement {text}")))?;
+    let field = layout::block(place.kind)
+        .role(Role::Position)
         .ok_or_else(|| err(code::REFUSED, format!("{text} has no position to move")))?;
-    let mut write = json!({
-        "tag": tag,
-        "path": path,
-        "value": to,
-        "maps": [place.map],
-        "label": format!("Move {} #{}", place.list, place.index),
-    });
-    if let Some(package) = p.opt_str("package")? {
-        write["package"] = json!(package);
-    }
-    let mut answer = super::patches::call(app, m::PATCHES_ADD, &P(&write))?;
-    let o = answer
-        .as_object_mut()
-        .ok_or_else(|| err(code::FAILED, "patches.add answered no object"))?;
-    o.insert("address".into(), json!(a.to_string()));
-    o.insert("tag".into(), json!(tag));
-    o.insert("path".into(), json!(path));
-    o.insert("scope".into(), json!({"kind": "level", "map": place.map}));
-    Ok(answer)
-}
-
-/// A gizmo move of the placement at `address` to `to`, as `world.move`
-/// writes it: the World's drag ends here (`App::world_drag_ended`).
-pub(crate) fn move_place(app: &mut App, address: &str, to: [f32; 3]) -> Reply {
-    place_move(app, &P(&json!({"address": address, "to": to})))
+    let mut command = Command::set(place.kind, place.index, field.name, Field::Vec3(to));
+    command.label = format!("Move {} #{}", place.list, place.index);
+    app.session
+        .apply(command)
+        .map_err(|e| err(code::REFUSED, format!("{text}: {e}")))?;
+    Ok(json!({
+        "address": a.to_string(),
+        "list": place.list,
+        "index": place.index,
+        "position": to,
+        "scope": {"kind": "level", "map": place.map},
+    }))
 }
 
 /// `inspect.mode`: the World's view mode (`render.mode` on the paired game,
