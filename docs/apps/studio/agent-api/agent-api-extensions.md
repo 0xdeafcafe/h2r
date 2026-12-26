@@ -889,6 +889,24 @@ The World's Water tool on any open level ([water.md](../water.md)): the pointer 
 
 No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, a look, surface or built-in water the level lacks, a selected style with nothing picked, or a bulk style with no listed built-in surfaces, is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
 
+### Path
+
+The World's Path tool on any open level ([studio-path-tool.md](../../../tools/path-array/studio-path-tool.md)): the pointer, the panel and these calls are the same functions (`app::path_tool`). Provider `api/path.rs`; tests `api/tests/path_tests.rs`.
+
+| Method | Does |
+|---|---|
+| `path.tool {on?, select?, point?, picker?, through?, smooth?, recipe?, pieces?}` | `on` takes the tool or puts it away, `select` picks a placed path by id (`""` picks none), `point` picks a control point, `picker` opens or closes the piece picker. `through`, `recipe` and `pieces` change the path in hand: a new one waits for **Place**, a picked one is written at once as one undo step. Returns the state, with `off` saying why the path cannot be placed. |
+| `path.list {}` | `paths`: each path's `id`, `recipe`, `pieces`, `placed` (`{block, index}`, in order along the curve) and `missing` (pieces deleted by hand) |
+| `path.preview {id?, through?, smooth?, recipe?, pieces?}` | fits a path and writes nothing: `count`, `length`, `placements`, `budget` a block and `off` |
+| `path.add {id?, through?, smooth?, recipe?, pieces}` | places the pieces along the curve, one undo step |
+| `path.set {id, through?, smooth?, recipe?, pieces?}` | changes the fields given and places the pieces again, one undo step |
+| `path.remove {id}` | removes the path and its pieces, one undo step |
+| `path.bake {id}` | forgets the recipe and keeps the pieces. The scenario does not change, so Undo does not bring the recipe back |
+
+`through` is `[[x, y, z]]`, a smooth curve through the points (`smooth: false` for straight lines); `recipe.points` gives the handles, tilt and scale as well, and the two are not given together. A piece is `{block, palette?, length?}` or `{tag, block?, length?}`, an item of the level's palettes; `length` defaults to the model's.
+
+No level open is `NO_DOCUMENT`. A recipe that cannot be fitted, an unknown field, path, point or piece, and a taken id are `INVALID_PARAMS`. A write is `REFUSED` in Forge mode, when nothing fits on the path, or when a block cannot grow or hold as many; the level and the path stay as they were.
+
 ### Plan
 
 A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibrated sketch and marks staged over it, [concepts.md](../concepts.md#flow-1-sketch-to-block-out)), and the proposals the generator makes of either ([blockout.md](../blockout.md#the-first-cut)). Provider `api/plan.rs` (state `app/blockout_plan.rs` and `app/plan_draft.rs`, generator and calibration `plan_gen`); tests `api/tests/plan_tests.rs` and `api/tests/plan_draft_tests.rs`.

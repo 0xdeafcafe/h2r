@@ -19,7 +19,6 @@ before picking a row up. Finished features are in [features.md](features.md).
 | Feature | What exists | What it needs |
 |---|---|---|
 | [Show channel on System Link](formats/rules/rules-world-api-limits.md) | `crates/live/show-lan`, the LAN carrier and its tests | wiring into System Link, which waits on research item R10 |
-| [Studio curve tool](tools/path-array/studio-path-tool.md) | `crates/tools/path-array`, the path maths | the `[path]` tool, the `path.*` API, the Level and Forge targets |
 | [Incursion regions](apps/studio-director/incursion-regions.md) | regions built, measured and fitted to retail archetypes offline | something that places them in a run |
 | [Incursion retail interiors](apps/studio-director/retail-interiors.md) | chunks and joins cut offline | the Director laying them |
 | [Studio campaigns, skull sets](apps/studio/game-setup.md) | Studio edits and saves them | the game reading skull sets and per-mission settings, and listing packaged campaigns |
@@ -114,6 +113,7 @@ before picking a row up. Finished features are in [features.md](features.md).
 | [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Targets lens |
 | [Click to edit](apps/studio/click-to-edit.md) | C1 to C3 | the later slices |
 | [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | links, motion and flight previews |
+| [Path tool](tools/path-array/studio-path-tool.md) | drawing a curve, repeating pieces along it on a level, `path.*` | Forge variants |
 | [Changes page](apps/studio/changes-page.md) | Now, History, Stack | Against disc |
 | [Package journal](tools/workspace/package-journal.md) | writes, renames, reverts over the API | the History tab, `change.move`, the other writers |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | the multi-document editor, scoped agent edits |
