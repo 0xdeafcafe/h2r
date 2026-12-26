@@ -42,7 +42,6 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
 
 pub(crate) mod brush_lens;
 pub(crate) mod docking;
-mod footer;
 mod sidebar;
 mod level_panel;
 pub(crate) mod plan_lens;
@@ -164,7 +163,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let vp = ui.main_viewport();
     let (pos, size) = (vp.work_pos(), vp.work_size());
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
-    let row_h = theme::DRAWER_ROW;
+    let row_h = super::shell::foot::HEIGHT;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
@@ -356,7 +355,7 @@ pub(super) fn show_map(app: &mut App) {
     }
 }
 
-/// The tag library sidebar shown on the open level's tags (Modes > Scenario
+/// The tag library sidebar shown on the open level's tags (View > Scenario
 /// tags), its search focused.
 pub(super) fn show_map_tags(app: &mut App) {
     app.show_library(Some(frame::LibraryScope::Scenario));
@@ -924,7 +923,7 @@ impl Studio {
             Bench::Link(l) if tag_head(l) && body.size[1] > 3.0 * super::tags::grid::STATUS_H => {
                 let h = super::tags::grid::STATUS_H;
                 let (body, bar) = body.cut_top(body.size[1] - h);
-                self.status_bar(ui, app, l, bar);
+                self.tag_status(ui, app, l, bar);
                 body
             }
             _ => body,
@@ -933,7 +932,7 @@ impl Studio {
     }
 
     /// The tag page's status bar in `r`: `CHROME`, a line on its top.
-    fn status_bar(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
+    fn tag_status(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         // 24 high: under ImGui's least window size (32) without this.
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
@@ -1632,7 +1631,7 @@ impl Studio {
         body: Option<Rect>,
         actions: &mut Vec<Action>,
     ) {
-        self.footer(ui, app, row);
+        self.foot(ui, app, row);
         let (Some(r), Some(d)) = (body, active_drawer(app)) else {
             return;
         };

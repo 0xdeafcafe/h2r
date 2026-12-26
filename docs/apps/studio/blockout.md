@@ -307,11 +307,11 @@ builds.
 
 The sun, the fill and the sky are the template's `lights` block with the
 document's `mood` over it (above, "Mood"). A baked page that is stale against
-the brushes is named in the global bar beside the reload count.
+the brushes is named on the toolbar beside the reload count.
 
 ### Into the running game
 
-The loop has two speeds. The game is the one game of the global bar;
+The loop has two speeds. The game is the one game of the status bar;
 Studio never reloads a game it did not start.
 
 An edit shows at once as a **live instance** (**Code**, slice 4): the

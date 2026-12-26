@@ -22,7 +22,7 @@ Switch: none.
 
 The Pose page puts one character on a stage: pick a biped, vehicle or any
 object whose model names an animation graph, turn its bones, open its mouth
-by hand or by a sound's lip-sync curve, and see it drawn. **Assets > Pose**
+by hand or by a sound's lip-sync curve, and see it drawn. **Animate > Pose**
 opens it, a full-width page of the strip (`page:pose`). The pose is a
 one-frame animation document on the graph's skeleton (`App::anim_new_pose`),
 so every edit is one undo step of it and the Animation window's code poses,
@@ -35,7 +35,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 ## How it works
 
 ```
- Assets > Pose ─► page:pose ─► every map's characters (body, or the dialog)
+ Animate > Pose ─► page:pose ─► every map's characters (body, or the dialog)
                                    │ pose_pick(map, object): map shown read only
                                    │ pose_open(object)
                                    ▼
@@ -579,4 +579,4 @@ call the functions the page's controls call and share its state.
 - [animation-editor.md](animation-editor.md): the skeleton panel and pose
   code the page reuses.
 - [model-tab.md](model-tab.md): the Model tab's picture of the same models.
-- [frame.md](frame.md): pages, the strip and the Assets ribbon.
+- [frame.md](frame.md): pages, the strip and the menus.

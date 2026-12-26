@@ -175,7 +175,11 @@ impl App {
                 _ => Amount::Unknown,
             };
             let step = format!("{} \u{b7} {:.0} s", rebuild.step(), rebuild.elapsed_s());
-            out.push(Task::new("rebuild", "Rebuilding the game", step.trim_start_matches(" \u{b7} "), amount));
+            let title = match rebuild.part() {
+                super::rebuild::Part::Game => "Rebuilding the game",
+                super::rebuild::Part::Renderer => "Rebuilding the renderer",
+            };
+            out.push(Task::new("rebuild", title, step.trim_start_matches(" \u{b7} "), amount));
         }
         let device = &self.device_build;
         if matches!(device.state, crate::device_build::State::Running | crate::device_build::State::Cancelling) {

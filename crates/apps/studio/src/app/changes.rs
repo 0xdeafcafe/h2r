@@ -1,5 +1,5 @@
 //! What the local packages hold, as the package chip and the Changes page
-//! count it (docs/apps/studio/frame.md, "The package chip"): each local
+//! count it (docs/apps/studio/frame.md, "Saves to"): each local
 //! package's display name, its changes (each patch and each item no patch
 //! lowers to), whether it is on, its last release, and when it was last
 //! written. Read once per package set (`App::package_set`), so the bar can

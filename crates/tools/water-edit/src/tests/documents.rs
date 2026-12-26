@@ -1,5 +1,5 @@
 use super::{body, lake, river};
-use crate::{Error, Level, Look, Op, Shape, Waters};
+use crate::{Error, Level, Look, Op, Shape, Under, Waters};
 
 fn some() -> Waters {
     let own = Look { name: "tar".into(), ..Look::presets().remove(0) };
@@ -60,6 +60,7 @@ fn water_that_cannot_be_is_refused_and_changes_nothing() {
         Op::Remove { id: "none such".into() },
         Op::RemoveLook { name: "lake".into() },
         Op::Level { level: Level { look: "none such".into(), ..Level::default() } },
+        Op::Level { level: Level { under: Under { fog: 0.0, ..Under::default() }, ..Level::default() } },
         Op::PutLook { look: Look { clarity: 0.0, ..Look::presets().remove(1) }, at: None },
     ] {
         let mut waters = some();

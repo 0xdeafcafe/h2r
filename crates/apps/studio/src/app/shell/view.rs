@@ -1,7 +1,7 @@
 //! One description of the frame (docs/apps/studio/frame.md, "Pages and
 //! focus"): the page in front, the pages the strip offers, and the body the
 //! front page draws, all read from the app's state. `ui::frame` draws the
-//! body this names and `ui::document_tabs` lights the page this names, so
+//! body this names and `ui::shell::doc_tabs` lights the page this names, so
 //! the strip, the body and `shell.tabs` (under `frame`) say the same.
 //! Each frame still records the body it drew ([`Frame::body_drawn`]) and
 //! keeps any disagreement ([`App::check_body`]).
@@ -1027,7 +1027,7 @@ impl App {
         }
     }
 
-    /// The tag library sidebar shown and its search focused (Assets > Tag
+    /// The tag library sidebar shown and its search focused (Tag > Tag
     /// library, Cmd+L, `shell.open {page: "tags"}`): docked open in a wide
     /// window, over the page in a narrow one or on a page it does not
     /// stand beside. The page in front stays.

@@ -37,7 +37,7 @@ use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
 
-pub(super) const LINK_POPUP: &str = "##game-link-popup";
+const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LAUNCH_POPUP: &str = "Launch";
 /// The footer's hint over the World with no tool armed.
@@ -316,10 +316,9 @@ impl PlayUi {
         }
     }
 
-    pub fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
-        // Under the pill, right edges level: the pill ends the bar, and a
-        // popup at the mouse would cover it.
-        let anchor = [ui.item_rect_max()[0], ui.item_rect_max()[1] + 2.0];
+    /// The game's menu, over the status bar with its lower right corner at
+    /// `anchor`, and the question a playtest asks.
+    pub(super) fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
         let clicked = clicked || std::mem::take(&mut self.open_link_menu);
         self.link_popup(ui, app, view, clicked, anchor);
         const ASK: &str = "Playtest";
@@ -357,12 +356,11 @@ impl PlayUi {
     }
 
     fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
-        // The session menu opens here in the global bar’s ID scope.
         if clicked {
             ui.open_popup(LINK_POPUP);
         }
         if ui.is_popup_open(LINK_POPUP) {
-            super::controls::next_popup_under_right(anchor);
+            super::controls::popup_anchor::next_over_right(anchor);
         }
         let Some(_popup) = super::controls::popup_anchor::begin_placed(ui, LINK_POPUP) else {
             return;
@@ -555,6 +553,31 @@ impl PlayUi {
         self.launch_as(app, Request::Launch(variant));
     }
 
+    /// Whether the open level is a campaign mission.
+    pub(super) fn campaign(&mut self, app: &App) -> bool {
+        let revision = app.session.world_rev();
+        if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
+            let kind = app.session.source().and_then(|source| source.open().ok())
+                .map_or(map::CacheType::Unknown(u32::MAX), |source| source.header().cache_type);
+            self.preview_kind = Some((revision, kind));
+        }
+        self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign)
+    }
+
+    /// **Launch** from the toolbar: a mission from its start, any other
+    /// level in the game type picked beside Play.
+    pub(super) fn launch_chosen(&mut self, app: &mut App) {
+        let Some(document) = app.session.map_name().map(str::to_owned) else { return };
+        if self.campaign(app) {
+            self.launch(app, None);
+            return;
+        }
+        match app.pairing.modes.launch_mode(&document).variant_text() {
+            Ok(text) => self.launch(app, text),
+            Err(why) => app.error(format!("Launch: {why}")),
+        }
+    }
+
     /// The World shows the level's game, and `start` is asked for.
     fn launch_as(&mut self, app: &mut App, start: Request) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -635,18 +658,12 @@ impl PlayUi {
             super::play_setup::button(ui, app);
         }
         super::controls::same_line_if_fits(ui, "Play");
-        let revision = app.session.world_rev();
-        if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
-            let kind = app.session.source().and_then(|source| source.open().ok())
-                .map_or(map::CacheType::Unknown(u32::MAX), |source| source.header().cache_type);
-            self.preview_kind = Some((revision, kind));
-        }
+        let campaign = self.campaign(app);
         let view = self.play.displayed_link(app);
         let on_scenario = matches!(app.game_at(), crate::app::world::GameAt::Here);
         let held = app.pairing.held && on_scenario && view.paired;
         let running = !held && on_scenario && view.can_stop
             && view.own.as_ref().is_some_and(|own| own.running);
-        let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
         if running {
             // One button: Edit while the Spartan plays, Play while he is
             // frozen (Shift+click: Spartan to camera).
