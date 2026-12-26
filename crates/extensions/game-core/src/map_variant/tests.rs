@@ -459,9 +459,10 @@ fn the_lobbys_pick_is_shared_from_its_package() {
         waves: None,
     };
     let sent = std::cell::RefCell::new(Vec::new());
-    let send = |text: &str| {
+    let send = |id: &str, text: &str| {
+        assert_eq!(id, d.id().unwrap().to_string());
         sent.borrow_mut().push(text.to_owned());
-        Ok(LiveMapVariant { id: String::new(), name: "Basin".into(), base_map: "fixture".into() })
+        Ok(LiveMapVariant { id: String::new(), name: "Basin".into(), base_map: "fixture".into(), unlisted: true })
     };
     assert_eq!(crate::map_variants_live::share_with(&pick, send), Ok(()));
     assert_eq!(*sent.borrow(), [d.canonical_json().unwrap()]);

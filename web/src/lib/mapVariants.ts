@@ -30,7 +30,7 @@ export interface MapVariant {
   created: string;
   /** A path on the server, or null without a preview picture. */
   preview_url: string | null;
-  /** Kept for a lobby's members, and in no list. */
+  /** Kept for a lobby's members, and in no list but its author's own. */
   unlisted: boolean;
 }
 
@@ -119,9 +119,11 @@ export async function fetchMapVariant(api: string, id: string, fetchFn: typeof f
 }
 
 /** `GET /v1/accounts/{who}/map-variants`: an account's list, what the game
- *  fetches at sign-in: its own variants and the ones it downloaded. */
-export async function fetchMapVariantList(api: string, who: string, fetchFn: typeof fetch = fetch): Promise<MapVariant[]> {
-  return parseMapVariants(await getJson(fetchFn, `${api}/accounts/${encodeURIComponent(who)}/map-variants`));
+ *  fetches at sign-in: its own variants and the ones it downloaded. Its
+ *  unlisted ones too when `bearer` is its own `read` token. */
+export async function fetchMapVariantList(api: string, who: string, bearer: string | null, fetchFn: typeof fetch = fetch): Promise<MapVariant[]> {
+  const headers: Record<string, string> = { accept: "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) };
+  return parseMapVariants(await (await requireOk(await fetchFn(`${api}/accounts/${encodeURIComponent(who)}/map-variants`, { headers }))).json());
 }
 
 const write = async (fetchFn: typeof fetch, method: "PUT" | "DELETE", url: string, aud: string, me: LocalAccount): Promise<void> => {

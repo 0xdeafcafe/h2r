@@ -2,7 +2,8 @@
 // variants"): a map's page with its variants, every map's variants on one
 // page, and a variant's page with what it changes, Download (into the
 // signed-in account's list, which the game fetches at sign-in) and Delete
-// for its author. The pure half is ../lib/mapVariants.ts.
+// for its author. The signed-in account's unlisted ones, which its lobbies
+// put there, are beside the list. The pure half is ../lib/mapVariants.ts.
 
 import { For, Show, createResource, createSignal, type JSX } from "solid-js";
 import { A, useNavigate, useParams } from "@solidjs/router";
@@ -10,6 +11,7 @@ import { live } from "../state/live";
 import { identity } from "../state/identity";
 import { mapTitle } from "../state/gameart";
 import { HOME_CRUMB } from "./modes";
+import { issueToken } from "../admin/token";
 import { Crumbs, Panel, Title, playerHref } from "./Layout";
 import { dotDate, longDate } from "./fmt";
 import ModPicture from "../components/ModPicture";
@@ -61,6 +63,31 @@ export function VariantRow(props: { variant: MapVariant; showMap: boolean }) {
   );
 }
 
+/** The signed-in account's list, read with its token, so its unlisted
+ *  variants are in it. */
+function createMine() {
+  return createResource(
+    () => { const me = identity.me(), wk = live.wellKnown(); return me ? { api: live.server().api, me, aud: wk?.id ?? null } : null; },
+    async ({ api, me, aud }) => fetchMapVariantList(api, me.xuid, aud ? await issueToken(me, aud, "read") : null),
+  );
+}
+
+/** The account's own unlisted variants, each a link to the page that
+ *  deletes it; nothing when it has none. */
+export function UnlistedPanel(props: { items: readonly MapVariant[] }) {
+  const items = () => props.items.filter((v) => v.unlisted);
+  return (
+    <Show when={items().length}>
+      <Panel title="Your Unlisted Variants" sub="only you see these here">
+        <p class="s-pad s-mod-note">The game puts a variant here when your lobby plays on it, so the others can fetch it. Open one to delete it.</p>
+        <ul class="s-mini-list">
+          <For each={items()}>{(v) => <li><A href={mapVariantHref(v.id)}>{v.name}</A><span class="s-dim">{mapTitle(v.base_map)} · {dotDate(v.created)}</span></li>}</For>
+        </ul>
+      </Panel>
+    </Show>
+  );
+}
+
 /** The listed variants of `map`, or of every map. */
 export function VariantList(props: { map: string | null; items: readonly MapVariant[] }) {
   return (
@@ -79,12 +106,13 @@ export default function MapVariants() {
     () => ({ api: live.server().api, map: map() }),
     ({ api, map }) => fetchMapVariants(api, map),
   );
+  const [mine] = createMine();
   const title = () => { const m = map(); return m ? mapTitle(m) : "Map Variants"; };
   return (
     <>
       <Crumbs trail={map() ? [HOME_CRUMB, CRUMB, [title()]] : [HOME_CRUMB, [CRUMB[0]]]} />
       <div class="s-cols">
-        <Side />
+        <Side><UnlistedPanel items={mine.error ? [] : mine() ?? []} /></Side>
         <div class="s-right">
           <Title class="s-title--cap" back={map() ? ["All maps", mapVariantsHref()] : undefined}>{title()}</Title>
           <div class="s-matte s-mods-wrap">
@@ -101,11 +129,12 @@ export default function MapVariants() {
 }
 
 /** Where a variant stands with the reader's list. */
-export type Kept = "signed-out" | "unlisted" | "mine" | "in" | "out";
+export type Kept = "signed-out" | "unlisted" | "mine-unlisted" | "mine" | "in" | "out";
 
 const KEPT_NOTE: Readonly<Record<Kept, string>> = {
   "signed-out": "Sign in to put it in your list.",
   unlisted: "Unlisted: kept for the lobby it was played in, so it can't be downloaded.",
+  "mine-unlisted": "It's yours, and unlisted: only players in a lobby on it can fetch it. A lobby that plays on it again puts it back.",
   mine: "It's yours, so it is in your list.",
   in: "In your list: the game fetches it when you next sign in.",
   out: "Puts it in your list, for the game to fetch when you next sign in.",
@@ -134,7 +163,7 @@ export function VariantDetail(props: { variant: MapVariant; kept: Kept; busy: bo
             }>
               <button class="s-btn" onClick={() => props.onKeep(false)} disabled={props.busy}>Remove from my list</button>
             </Show>
-            <Show when={props.kept === "mine"}>
+            <Show when={props.kept === "mine" || props.kept === "mine-unlisted"}>
               <button class="s-btn" onClick={() => props.onDelete()} disabled={props.busy}>Delete</button>
             </Show>
             <span class="s-rules-muted" role="status">{KEPT_NOTE[props.kept]}</span>
@@ -161,16 +190,13 @@ export function MapVariantPage() {
     () => ({ id: params.id ?? "", api: live.server().api }),
     ({ id, api }) => fetchMapVariant(api, id),
   );
-  const [mine, { refetch }] = createResource(
-    () => { const me = identity.me(); return me ? { api: live.server().api, xuid: me.xuid } : null; },
-    ({ api, xuid }) => fetchMapVariantList(api, xuid),
-  );
+  const [mine, { refetch }] = createMine();
   const loaded = () => (!variant.error && !variant.loading ? variant() ?? null : null);
   const kept = (v: MapVariant): Kept => {
     const me = identity.me();
     if (!me) return "signed-out";
+    if (v.author.xuid === me.xuid) return v.unlisted ? "mine-unlisted" : "mine";
     if (v.unlisted) return "unlisted";
-    if (v.author.xuid === me.xuid) return "mine";
     return !mine.error && mine()?.some((x) => x.id === v.id) ? "in" : "out";
   };
 

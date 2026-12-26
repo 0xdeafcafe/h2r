@@ -302,7 +302,7 @@ these routes (`crates/live/live-server/src/map_variants.rs`, wire types in
 | `GET /v1/map-variants/by-map/{map_id}` | a read | the `MapVariant` that builds that `MapId`, listed or not: how a session's or a playlist entry's map is looked up. 404 when none is published here, 410 "<name> is not available." when it was deleted |
 | `GET /v1/map-variants/{id}` | a read | `MapVariant` |
 | `GET /v1/map-variants/{id}/document` | a read | the canonical document (`application/json`) |
-| `GET /v1/accounts/{who}/map-variants` | a read | `{items: [MapVariant]}` of an account (a gamertag or a 16-digit XUID), its own newest first, then the ones it saved, the last saved first: the list the game fetches into `live/` at sign-in |
+| `GET /v1/accounts/{who}/map-variants` | a read | `{items: [MapVariant]}` of an account (a gamertag or a 16-digit XUID), its own newest first, then the ones it saved, the last saved first: the list the game fetches into `live/` at sign-in. Its unlisted ones are there only for its own `read` token |
 | `PUT /v1/map-variants/{id}/saved` | `content.write` | puts another account's listed variant in the caller's list (the site's **Download**); at most 200 (409 past it) |
 | `DELETE /v1/map-variants/{id}/saved` | `content.write` | takes it out of the list |
 | `DELETE /v1/map-variants/{id}` | `content.write`, its author or an admin | `{ok: true, id}` |
@@ -318,7 +318,8 @@ these routes (`crates/live/live-server/src/map_variants.rs`, wire types in
   characters) and no link. The preview is stored content, a PNG or JPEG
   of at most 512 KB.
 - An `unlisted` variant is one a host uploads so that its lobby's members
-  can fetch it: it answers by id and by `MapId` and is in no list. Published
+  can fetch it: it answers by id and by `MapId` and is in no list but its
+  author's own, read with their token, which is where they delete it. Published
   again without `unlisted`, it is listed; a listed one stays listed.
 - `MapVariant` is `{id, map_id, name, description, author: {xuid, gamertag},
   base_map, base, tier, counts, created, document_url, preview_url?,

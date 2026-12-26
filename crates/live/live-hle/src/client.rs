@@ -452,7 +452,12 @@ enum Work {
     /// `GET /v1/map-variants/{id}/document`, as the first account signed in.
     MapVariantDoc(String),
     /// `POST /v1/map-variants` with this body, as the first account signed in.
-    UploadMapVariant(String),
+    UploadMapVariant {
+        body: String,
+        /// The document's id, for one its lobby's members alone get
+        /// (`map_variants::share`).
+        private: Option<String>,
+    },
     /// The co-op relay of a session (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// the WebSocket URL and a `sessions.relay` token for its upgrade,
     /// both made locally; nothing is sent to the server.
@@ -793,9 +798,10 @@ impl Service {
         self.submit(s, Work::MapVariantDoc(id))
     }
     /// Publishes a map variant (`map_variants::upload_body`), as the first
-    /// account signed in.
-    pub fn upload_map_variant(&self, s: &Session, body: String) -> Result<Pending, u32> {
-        self.submit(s, Work::UploadMapVariant(body))
+    /// account signed in: `private`, its document's id, for a lobby's
+    /// members alone.
+    pub fn upload_map_variant(&self, s: &Session, body: String, private: Option<String>) -> Result<Pending, u32> {
+        self.submit(s, Work::UploadMapVariant { body, private })
     }
     /// A page of the mod repository; `then` gets it on the worker.
     pub fn mods(
@@ -2846,33 +2852,41 @@ impl Worker {
                     },
                 ))
             }
-            Work::UploadMapVariant(body) => {
+            Work::UploadMapVariant { body, private } => {
                 use crate::game_variants::FetchError;
-                use crate::map_variants::{LiveMapVariant, MAX_LIST, UPLOAD_PATH};
+                use crate::map_variants::{LiveMapVariant, MAX_LIST, UPLOAD_PATH, share};
                 let active = self
                     .active
                     .as_ref()
                     .filter(|a| a.session.id == c.session.id)
                     .ok_or(NO_SESSION)?;
                 let user = active.users.values().next().ok_or(NO_USER)?;
-                let send = || {
-                    self.request("POST", UPLOAD_PATH, user, lxm::CONTENT_WRITE)
-                        .set("content-type", "application/json")
-                };
-                Ok(Reply::MapVariantUploaded(
-                    match self.retried(send, Some(body.as_str()), MAX_LIST) {
-                        Ok(bytes) => serde_json::from_slice::<LiveMapVariant>(&bytes)
-                            .map_err(|_| FetchError::Server(Error::Protocol.describe())),
-                        // The server's own sentence, when it gave one.
-                        Err(e) => {
-                            let said = self.last_message.borrow().clone();
-                            Err(FetchError::Server(match e {
-                                Error::Status(_) if !said.is_empty() => said,
-                                e => e.describe(),
-                            }))
+                let ask = |method: &str, path: &str, body: Option<&str>| {
+                    let scope = if method == "GET" { lxm::READ } else { lxm::CONTENT_WRITE };
+                    let send = || {
+                        let request = self.request(method, path, user, scope);
+                        match body {
+                            Some(_) => request.set("content-type", "application/json"),
+                            None => request,
                         }
-                    },
-                ))
+                    };
+                    self.retried(send, body, MAX_LIST).map_err(|e| {
+                        // The server's own sentence, when it gave one.
+                        let said = self.last_message.borrow().clone();
+                        match e {
+                            Error::Status(404) if method != "POST" => FetchError::NotFound,
+                            Error::Status(_) if !said.is_empty() => FetchError::Server(said),
+                            e => FetchError::Server(e.describe()),
+                        }
+                    })
+                };
+                Ok(Reply::MapVariantUploaded(match private {
+                    Some(id) => share(id, body, Xuid(user.xuid), ask),
+                    None => ask("POST", UPLOAD_PATH, Some(body.as_str())).and_then(|bytes| {
+                        serde_json::from_slice::<LiveMapVariant>(&bytes)
+                            .map_err(|_| FetchError::Server(Error::Protocol.describe()))
+                    }),
+                }))
             }
             Work::ContentApi => {
                 self.active

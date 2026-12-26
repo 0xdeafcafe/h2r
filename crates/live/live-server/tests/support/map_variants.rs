@@ -267,10 +267,20 @@ pub async fn unlisted(live: Arc<Live>) {
     let (status, back) = get(format!("/v1/map-variants/{id}/document")).await;
     assert_eq!((status, back["title"].as_str()), (200, Some("Draft")));
 
-    // No list has it, and nobody can keep it.
+    // No list has it but its author's own, and nobody can keep it.
     let (_, list) = get(format!("/v1/map-variants?base={BASE}")).await;
     assert!(names(&list).is_empty(), "{list}");
     let (_, list) = get("/v1/accounts/Host/map-variants".into()).await;
+    assert!(names(&list).is_empty(), "{list}");
+    let host_list = |key: &KeyPair, issuer: &str| {
+        let live = live.clone();
+        let token = issue_token(key, issuer, "live.test", lxm::READ, now());
+        async move { call(&live, "GET", "/v1/accounts/Host/map-variants", Some(token), vec![]).await }
+    };
+    let (status, list) = host_list(&host, &host_id).await;
+    assert_eq!((status, names(&list)), (200, vec!["Draft"]));
+    assert_eq!(list["items"][0]["unlisted"], true, "{list}");
+    let (_, list) = host_list(&player, &player_id).await;
     assert!(names(&list).is_empty(), "{list}");
     let token = issue_token(&player, &player_id, "live.test", lxm::CONTENT_WRITE, now());
     let (status, _) = call(&live, "PUT", &format!("/v1/map-variants/{id}/saved"), Some(token), vec![]).await;
@@ -293,6 +303,15 @@ pub async fn unlisted(live: Arc<Live>) {
     let (_, list) = get("/v1/accounts/Player/map-variants".into()).await;
     assert_eq!(names(&list), ["Draft"]);
     let (_, list) = get("/v1/accounts/Host/map-variants".into()).await;
+    assert!(names(&list).is_empty(), "{list}");
+
+    // Its author deletes an unlisted one from that list.
+    let (status, v) = publish(json!({"document": document("Sketch", ""), "unlisted": true}), &host, &host_id).await;
+    assert_eq!(status, 201, "{v}");
+    let one = format!("/v1/map-variants/{}", v["id"].as_str().unwrap());
+    let token = issue_token(&host, &host_id, "live.test", lxm::CONTENT_WRITE, now());
+    assert_eq!(call(&live, "DELETE", &one, Some(token), vec![]).await.0, 200);
+    let (_, list) = host_list(&host, &host_id).await;
     assert!(names(&list).is_empty(), "{list}");
 }
 

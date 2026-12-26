@@ -15,7 +15,8 @@
 //! A host whose lobby picks a variant Live lacks uploads it unlisted: it
 //! answers by id and by the map it builds
 //! (`GET /v1/map-variants/by-map/{map_id}`, how a joiner turns a session's
-//! `MapId` into a document) and is in no list until someone lists it. An
+//! `MapId` into a document) and is in no list but its author's own, read
+//! with their token, until someone lists it. An
 //! account keeps others' listed variants in its own list with
 //! `PUT /v1/map-variants/{id}/saved` (the site's Download).
 
@@ -425,8 +426,9 @@ impl Live {
 
     /// `GET /v1/accounts/{who}/map-variants`: an account's list, its own
     /// variants newest first, then the ones it saved, the last saved first.
-    /// `who` is a gamertag or a 16-digit XUID.
-    pub fn map_variants_by(&self, who: &str) -> ApiResult<MapVariantList> {
+    /// `who` is a gamertag or a 16-digit XUID. Its unlisted ones are there
+    /// only when `caller` is that account, which can delete them.
+    pub fn map_variants_by(&self, who: &str, caller: Option<Xuid>) -> ApiResult<MapVariantList> {
         let xuid = match Xuid::parse(who) {
             Ok(x) if who.len() == 16 => x,
             _ => {
@@ -448,7 +450,8 @@ impl Live {
             .iter()
             .cloned()
             .chain(saved)
-            .filter_map(|id| s.listed(&id))
+            .filter_map(|id| s.live(&id))
+            .filter(|k| !k.published.unlisted || (caller == Some(xuid) && k.published.author == xuid))
             .map(|k| self.map_variant_view(k))
             .collect();
         Ok(MapVariantList { items })
@@ -688,8 +691,8 @@ async fn get_account_list(
     headers: HeaderMap,
     Path(gamertag): Path<String>,
 ) -> ApiResult<Response> {
-    live.authorize_read(bearer(&headers))?;
-    Ok(crate::http::json(StatusCode::OK, &live.map_variants_by(gamertag.trim())?))
+    let caller = live.read_caller(bearer(&headers))?;
+    Ok(crate::http::json(StatusCode::OK, &live.map_variants_by(gamertag.trim(), caller)?))
 }
 
 /// The map variant routes, with their own body cap.

@@ -1437,16 +1437,19 @@ impl State {
     pub fn online(&self) -> bool {
         self.service.is_some() && self.session().is_some()
     }
-    /// Publishes a map variant ([`crate::Hle::upload_map_variant`]). Never waits.
+    /// Publishes a map variant ([`crate::Hle::upload_map_variant`]), or with
+    /// its id in `private` shares it ([`crate::Hle::share_map_variant`]).
+    /// Never waits.
     pub fn upload_map_variant(
         &self,
         body: &str,
+        private: Option<&str>,
     ) -> std::result::Result<crate::client::Pending, crate::game_variants::FetchError> {
         use crate::game_variants::FetchError;
         let service = self.service.as_ref().ok_or(FetchError::Offline)?;
         let session = self.session().ok_or(FetchError::NotSignedIn)?;
         service
-            .upload_map_variant(&session, body.to_owned())
+            .upload_map_variant(&session, body.to_owned(), private.map(str::to_owned))
             .map_err(|_| FetchError::Busy)
     }
     pub fn read_presence(&self) -> Option<crate::client::Pending> {

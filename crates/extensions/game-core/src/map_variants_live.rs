@@ -8,7 +8,8 @@
 //!
 //! **The other way.** A Live lobby whose leader picks a variant names it in
 //! its session, so its members must be able to fetch it: [`share_pick`]
-//! uploads it unlisted, unless Live has it. [`upload`] puts one in the
+//! uploads it unlisted, unless Live has it; a server that lists it all the
+//! same has it deleted, and the lobby says so ([`share_line`]). [`upload`] puts one in the
 //! player's list (Forge's **Upload to Xbox Live**). [`document`] gives a
 //! member's `MapGate` the document from this machine's store first.
 
@@ -21,6 +22,8 @@ use std::time::Duration;
 use forge::files::variants;
 use live_hle::game_variants::FetchError;
 use live_hle::map_variants::LiveMapVariant;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+use timeline::host_clock::Instant;
 
 /// How long the list may take.
 pub const LIST_WAIT: Duration = Duration::from_secs(5);
@@ -110,7 +113,9 @@ pub fn refresh_from(
     };
     let mut added = 0;
     for v in &listed {
-        if variants::has_live(data, &v.base_map, &v.id) {
+        // One of the player's own a lobby was played on: the file is here
+        // already, and the site is where it is deleted.
+        if v.unlisted || variants::has_live(data, &v.base_map, &v.id) {
             continue;
         }
         let kept = fetch(&v.id, DOCUMENT_WAIT)
@@ -143,7 +148,7 @@ pub fn can_upload() -> bool {
 pub fn upload(doc: &forge_doc::ForgeDoc) -> Result<(), FetchError> {
     let hle = live().ok_or(FetchError::Offline)?;
     upload_with(doc, DATA.get().map(PathBuf::as_path), |text| {
-        hle.upload_map_variant(text, false, UPLOAD_WAIT)
+        hle.upload_map_variant(text, UPLOAD_WAIT)
     })
 }
 
@@ -174,12 +179,10 @@ pub fn document(v: &live_proto::map_variants::MapVariant) -> Option<Vec<u8>> {
 /// The lobby's Live session is about to name the pick: uploads it unlisted
 /// on a thread of its own, once a pick. A failure is logged and tried
 /// again while the session stands; until then a member is refused by name.
+/// One the server listed for everyone is not tried again.
 pub fn share_pick() {
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
-        use timeline::host_clock::Instant;
-        /// The pick shared last, and when to try again if that failed.
-        static SHARED: Mutex<Option<(content::MapId, Option<Instant>)>> = Mutex::new(None);
         let Some(hle) = live() else { return };
         let Some(pick) = crate::map_variant::picked() else {
             return;
@@ -187,26 +190,83 @@ pub fn share_pick() {
         let Some(id) = pick.id else { return };
         {
             let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-            if shared.is_some_and(|(held, again)| held == id && again.is_none_or(|at| Instant::now() < at)) {
+            if shared.as_ref().is_some_and(|s| s.id == id && s.again.is_none_or(|at| Instant::now() < at)) {
                 return;
             }
-            *shared = Some((id, None));
+            // The line of a try that failed stands until the next one ends.
+            let line = shared.take().filter(|s| s.id == id).and_then(|s| s.line);
+            *shared = Some(Shared { id, again: None, line });
         }
         let _ = std::thread::Builder::new()
             .name("h2-map-variant-share".into())
             .spawn(move || {
-                let send = |text: &str| hle.upload_map_variant(text, true, UPLOAD_WAIT);
-                match share_with(&pick, send) {
+                let send = |id: &str, text: &str| hle.share_map_variant(id, text, UPLOAD_WAIT);
+                let ended = share_with(&pick, send);
+                match &ended {
                     Ok(()) => logging::info!(target: "map_variants", "{} is on Live for the lobby", pick.name),
-                    Err(why) => {
-                        logging::warn!(target: "map_variants", "{} is not on Live for the lobby: {why}", pick.name);
-                        let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-                        if shared.is_some_and(|(held, _)| held == id) {
-                            *shared = Some((id, Some(Instant::now() + SHARE_AGAIN)));
-                        }
-                    }
+                    Err(e) => logging::warn!(target: "map_variants", "{} is not on Live for the lobby: {}", pick.name, e.why),
+                }
+                let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(s) = shared.as_mut().filter(|s| s.id == id) {
+                    s.again = ended.as_ref().err().filter(|e| e.again).map(|_| Instant::now() + SHARE_AGAIN);
+                    s.line = ended.err().and_then(|e| e.line);
                 }
             });
+    }
+}
+
+/// The pick shared last.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+struct Shared {
+    id: content::MapId,
+    /// When to try again, if that failed.
+    again: Option<Instant>,
+    /// What the lobby says of a failure.
+    line: Option<String>,
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
+
+/// Why the pick that builds `id` is not on Live for the lobby's members, for
+/// the lobby's status line.
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(unused_variables))]
+pub fn share_line(id: &content::MapId) -> Option<String> {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        let shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        shared.as_ref().filter(|s| s.id == *id)?.line.clone()
+    }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        None
+    }
+}
+
+/// Why a pick is not on Live for its lobby.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotShared {
+    /// For the log.
+    pub why: String,
+    /// The lobby's sentence, when the server refused it.
+    pub line: Option<String>,
+    /// Another try could end otherwise.
+    pub again: bool,
+}
+
+impl NotShared {
+    fn here(why: impl ToString) -> NotShared {
+        NotShared { why: why.to_string(), line: None, again: true }
+    }
+
+    fn live(name: &str, e: FetchError) -> NotShared {
+        let line = match &e {
+            FetchError::Listed(None) => Some(format!("Live would not keep {name} private, so it was deleted there.")),
+            FetchError::Listed(Some(_)) => Some(format!("Live listed {name} for everyone. Delete it on the Live site.")),
+            FetchError::Server(said) => Some(format!("{name} is not on Live: {}.", said.trim_end_matches('.'))),
+            _ => None,
+        };
+        NotShared { why: e.to_string(), line, again: !matches!(e, FetchError::Listed(_)) }
     }
 }
 
@@ -215,16 +275,17 @@ pub fn share_pick() {
 /// been saved again since the pick.
 pub fn share_with(
     pick: &crate::map_variant::Picked,
-    send: impl Fn(&str) -> Result<LiveMapVariant, FetchError>,
-) -> Result<(), String> {
+    send: impl Fn(&str, &str) -> Result<LiveMapVariant, FetchError>,
+) -> Result<(), NotShared> {
     let crate::map_variant::Prep::Ready(dir) = &pick.prep else {
-        return Err("it is not built".into());
+        return Err(NotShared::here("it is not built"));
     };
     let doc = crate::map_variant::document_in(dir)
-        .map_err(|e| e.sentence)?
-        .ok_or("its package holds no document")?;
-    let text = doc.canonical_json().map_err(|e| e.to_string())?;
-    send(&text).map(|_| ()).map_err(|e| e.to_string())
+        .map_err(|e| NotShared::here(e.sentence))?
+        .ok_or_else(|| NotShared::here("its package holds no document"))?;
+    let id = doc.id().map_err(NotShared::here)?.to_string();
+    let text = doc.canonical_json().map_err(NotShared::here)?;
+    send(&id, &text).map(|_| ()).map_err(|e| NotShared::live(&pick.name, e))
 }
 
 #[cfg(test)]
@@ -261,7 +322,7 @@ mod tests {
         let data = temp("fetch");
         let d = doc("Castle");
         let (id, text) = (d.id().unwrap().to_string(), d.canonical_json().unwrap());
-        let row = LiveMapVariant { id: id.clone(), name: "Castle".into(), base_map: "fixture".into() };
+        let row = LiveMapVariant { id: id.clone(), name: "Castle".into(), base_map: "fixture".into(), unlisted: false };
         let asked = std::sync::Mutex::new(0);
         let list = |_| Ok(vec![row.clone()]);
         let fetch = |got: &str, _| {
@@ -284,7 +345,7 @@ mod tests {
         let data = temp("upload");
         let d = doc("Castle");
         let (id, text) = (d.id().unwrap().to_string(), d.canonical_json().unwrap());
-        let row = LiveMapVariant { id: id.clone(), name: "Castle".into(), base_map: "fixture".into() };
+        let row = LiveMapVariant { id: id.clone(), name: "Castle".into(), base_map: "fixture".into(), unlisted: false };
         assert_eq!(upload_with(&d, Some(&data), |_| Err(FetchError::Offline)), Err(FetchError::Offline));
         assert!(!variants::has_live(&data, "fixture", &id));
         let send = |sent: &str| {
@@ -296,6 +357,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    /// The player's own variant that a lobby was played on is in their list,
+    /// to delete on the site, and is not fetched back beside the file it is.
+    #[test]
+    fn an_unlisted_variant_is_not_fetched() {
+        let data = temp("unlisted");
+        let row = LiveMapVariant { id: "ab".repeat(32), name: "Castle".into(), base_map: "fixture".into(), unlisted: true };
+        let fetch = |_: &str, _| -> Result<Vec<u8>, FetchError> { panic!("asked for an unlisted variant") };
+        assert_eq!(refresh_from(&data, |_| Ok(vec![row.clone()]), fetch), 0);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A server that lists a private upload is not asked again, and the lobby
+    /// says what became of it. One out of reach is, and the lobby says nothing.
+    #[test]
+    fn a_refused_share_says_why_and_whether_it_is_tried_again() {
+        let e = NotShared::live("Castle", FetchError::Listed(None));
+        assert!(!e.again);
+        assert_eq!(e.line.as_deref(), Some("Live would not keep Castle private, so it was deleted there."));
+        let e = NotShared::live("Castle", FetchError::Listed(Some("busy".into())));
+        assert_eq!((e.again, e.line.as_deref()), (false, Some("Live listed Castle for everyone. Delete it on the Live site.")));
+        let e = NotShared::live("Castle", FetchError::Server("Castle was taken down by an admin".into()));
+        assert_eq!((e.again, e.line.as_deref()), (true, Some("Castle is not on Live: Castle was taken down by an admin.")));
+        assert_eq!(NotShared::live("Castle", FetchError::Offline).line, None);
+    }
+
     #[test]
     fn offline_or_a_wrong_document_keeps_nothing() {
         let data = temp("offline");
@@ -303,7 +389,7 @@ mod tests {
         assert_eq!(refresh_from(&data, list, |_, _| Err(FetchError::Offline)), 0);
         let d = doc("Castle");
         let id = d.id().unwrap().to_string();
-        let row = LiveMapVariant { id: id.clone(), name: "Castle".into(), base_map: "fixture".into() };
+        let row = LiveMapVariant { id: id.clone(), name: "Castle".into(), base_map: "fixture".into(), unlisted: false };
         // Another document than the one asked for is not kept.
         let other = doc("Keep").canonical_json().unwrap().into_bytes();
         assert_eq!(refresh_from(&data, |_| Ok(vec![row.clone()]), |_, _| Ok(other.clone())), 0);

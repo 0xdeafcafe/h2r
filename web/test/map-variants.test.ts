@@ -68,9 +68,11 @@ describe("the calls", () => {
     const { f, calls } = recorder((url) => json(url.endsWith(ID) ? CASTLE : { items: [CASTLE] }));
     expect((await fetchMapVariants("/v1", "orchard", f))[0]).toEqual(castle);
     await fetchMapVariants("/v1", null, f);
-    await fetchMapVariantList("/v1", "Sneaky Pete", f);
+    await fetchMapVariantList("/v1", "Sneaky Pete", null, f);
+    await fetchMapVariantList("/v1", "Sneaky Pete", "tok", f);
     expect(await fetchMapVariant("/v1", ID, f)).toEqual(castle);
-    expect(calls.map((c) => c.url)).toEqual(["/v1/map-variants?map=orchard", "/v1/map-variants", "/v1/accounts/Sneaky%20Pete/map-variants", `/v1/map-variants/${ID}`]);
+    expect(calls.map((c) => c.url)).toEqual(["/v1/map-variants?map=orchard", "/v1/map-variants", "/v1/accounts/Sneaky%20Pete/map-variants", "/v1/accounts/Sneaky%20Pete/map-variants", `/v1/map-variants/${ID}`]);
+    expect(calls.map((c) => (c.init.headers as Record<string, string>).authorization)).toEqual([undefined, undefined, undefined, "Bearer tok", undefined]);
     const gone = recorder(() => json({ error: "not_found", message: "no such map variant" }, 404));
     expect(notFound(await fetchMapVariant("/v1", ID, gone.f).catch((e: unknown) => e))).toBe(true);
   });
@@ -103,10 +105,16 @@ describe("the mock's routes", () => {
     const pete = w.accountByTag("Sneaky Pete")!, other = [...w.accounts.values()].find((a) => a.xuid !== pete.xuid)!;
     const call = (method: string, path: string, token?: string) =>
       m.handle(new Request(`http://m${path}`, { method, headers: token ? { authorization: `Bearer ${token}` } : {} }), new URL(`http://m${path}`))!;
-    const token = (a: { xuid: string; gamertag: string }) => issueToken(account(a.xuid, a.gamertag), "localhost", CONTENT_WRITE);
+    const token = (a: { xuid: string; gamertag: string }, scope = CONTENT_WRITE) => issueToken(account(a.xuid, a.gamertag), "localhost", scope);
     const list = (path: string) => parseMapVariants(call("GET", path).body).map((v) => v.name);
     expect(list("/v1/map-variants")).toEqual(["Storm Teacup", "Bridge Trouble", "Bare Teacup"]);
     expect(list("/v1/map-variants?map=teacup")).toEqual(["Storm Teacup", "Bare Teacup"]);
+    // An unlisted one is in its author's own list alone, read as the author.
+    const petes = `/v1/accounts/${pete.xuid}/map-variants`;
+    const read = async (a: { xuid: string; gamertag: string }) => parseMapVariants(call("GET", petes, await token(a, "read")).body).map((v) => v.name);
+    expect(list(petes)).not.toContain("Teacup Draft");
+    expect(await read(other)).not.toContain("Teacup Draft");
+    expect(await read(pete)).toContain("Teacup Draft");
     expect(variantLookup(200, call("GET", `/v1/map-variants/by-map/${mockVariantMap("Storm Teacup")}`).body)).toMatchObject({ state: "variant", variant: { name: "Storm Teacup" } });
     expect(call("GET", `/v1/map-variants/by-map/${MAP_ID}`).status).toBe(404);
     const id = parseMapVariants(call("GET", "/v1/map-variants?map=orchard").body)[0]!.id;
@@ -124,6 +132,7 @@ describe("the mock's routes", () => {
 
 const ROUTER = `${import.meta.dir}/../node_modules/@solidjs/router/dist/index.jsx`;
 let list: (map: string | null, items: MapVariant[]) => string;
+let unlisted: (items: MapVariant[]) => string;
 let detail: (v: MapVariant, kept: string, message?: string) => string;
 
 beforeAll(async () => {
@@ -151,6 +160,7 @@ beforeAll(async () => {
     get children() { return createComponent(Route, { path: "/v", component }); },
   }));
   list = (map, items) => page(() => createComponent(pages.VariantList, { map, items }));
+  unlisted = (items) => page(() => createComponent(pages.UnlistedPanel, { items }));
   detail = (variant, kept, message) => page(() => createComponent(pages.VariantDetail, {
     variant, kept: kept as Parameters<typeof pages.VariantDetail>[0]["kept"], busy: false, message, onKeep() {}, onDelete() {},
   }));
@@ -175,6 +185,13 @@ describe("a map's page", () => {
   });
 });
 
+test("the account's unlisted variants are beside the list, each a link to its page", () => {
+  const html = unlisted([castle, parseMapVariant({ ...KEEP, unlisted: true })!]);
+  expect(html).toContain(`href="${mapVariantHref(KEEP.id)}"`);
+  expect(html).not.toContain(`href="${mapVariantHref(ID)}"`);
+  expect(unlisted([castle])).not.toContain("Your Unlisted Variants");
+});
+
 describe("a variant's page", () => {
   const button = (html: string, label: string) => new RegExp(`<button[^>]*>${label}</button>`).exec(html)?.[0] ?? null;
 
@@ -194,6 +211,8 @@ describe("a variant's page", () => {
     expect(button(detail(castle, "in"), "Download")).toBeNull();
     expect(button(detail(castle, "mine"), "Delete")).not.toBeNull();
     expect(button(detail(castle, "unlisted"), "Download")).toContain("disabled");
+    expect(button(detail(castle, "unlisted"), "Delete")).toBeNull();
+    expect(button(detail(castle, "mine-unlisted"), "Delete")).not.toBeNull();
     expect(detail(castle, "out", "couldn't download it: too many")).toContain("couldn't download it: too many");
   });
 });

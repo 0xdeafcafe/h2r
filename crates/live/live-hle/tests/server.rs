@@ -857,23 +857,30 @@ fn a_signed_in_player_uploads_a_map_variant_unlisted_then_shared() {
         .to_string()
     };
     let castle = document("Castle");
+    let id = "ab".repeat(32);
     assert!(!w.hle.can_upload(), "signed out");
     assert_eq!(
-        w.hle.upload_map_variant(&castle, true, wait),
+        w.hle.share_map_variant(&id, &castle, wait),
         Err(live_hle::game_variants::FetchError::NotSignedIn)
     );
     w.logon();
     assert!(w.hle.can_upload());
-    // For the lobby's members: in no list, and its document is there.
-    let v = w.hle.upload_map_variant(&castle, true, wait).unwrap();
+    // For the lobby's members: in their own list alone, and its document is
+    // there. Live has no variant of the id asked about, so it is uploaded.
+    let v = w.hle.share_map_variant(&id, &castle, wait).unwrap();
     assert_eq!((v.name.as_str(), v.base_map.as_str()), ("Castle", "fixture"));
-    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![]));
+    assert!(v.unlisted);
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![v.clone()]));
     assert!(w.hle.fetch_map_variant(&v.id, wait).is_ok());
     // Shared: in the player's list.
-    assert_eq!(w.hle.upload_map_variant(&castle, false, wait), Ok(v.clone()));
-    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![v]));
+    let listed = live_hle::map_variants::LiveMapVariant { unlisted: false, ..v.clone() };
+    assert_eq!(w.hle.upload_map_variant(&castle, wait), Ok(listed.clone()));
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![listed.clone()]));
+    // Another lobby on it finds it there, and it stays listed.
+    assert_eq!(w.hle.share_map_variant(&v.id, &castle, wait), Ok(listed.clone()));
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![listed]));
     // A refusal is the server's sentence.
-    let why = w.hle.upload_map_variant(&document(""), false, wait).unwrap_err();
+    let why = w.hle.upload_map_variant(&document(""), wait).unwrap_err();
     assert!(why.to_string().contains("must have a name"), "{why}");
 }
 #[test]

@@ -981,22 +981,43 @@ impl Hle {
             None => Err(FetchError::Timeout(wait.as_millis())),
         }
     }
-    /// Publishes the map variant whose canonical document is `document` as
-    /// the first signed-in account (`POST /v1/map-variants`): in its list,
-    /// or `unlisted` for the members of its lobby. One Live already has
-    /// answers as it is. Waits as [`Hle::my_map_variants`] does.
+    /// Publishes the map variant whose canonical document is `document` in
+    /// the first signed-in account's list (`POST /v1/map-variants`). One Live
+    /// already lists answers as it is. Waits as [`Hle::my_map_variants`] does.
     pub fn upload_map_variant(
         &self,
         document: &str,
-        unlisted: bool,
+        wait: std::time::Duration,
+    ) -> Result<map_variants::LiveMapVariant, game_variants::FetchError> {
+        self.publish_map_variant(document, None, wait)
+    }
+    /// Publishes the document `id` for the members of the player's lobby, in
+    /// nobody else's list. One Live already has is left as it is. A server
+    /// that lists it all the same is told to delete it, and the answer is
+    /// `FetchError::Listed`. Waits as [`Hle::my_map_variants`] does.
+    pub fn share_map_variant(
+        &self,
+        id: &str,
+        document: &str,
+        wait: std::time::Duration,
+    ) -> Result<map_variants::LiveMapVariant, game_variants::FetchError> {
+        if !game_variants::valid_hash(id) {
+            return Err(game_variants::FetchError::BadHash(id.to_owned()));
+        }
+        self.publish_map_variant(document, Some(id), wait)
+    }
+    fn publish_map_variant(
+        &self,
+        document: &str,
+        private: Option<&str>,
         wait: std::time::Duration,
     ) -> Result<map_variants::LiveMapVariant, game_variants::FetchError> {
         use game_variants::FetchError;
-        let body = map_variants::upload_body(document, unlisted);
+        let body = map_variants::upload_body(document, private.is_some());
         let answer = self
             .asks
             .map_variant_upload
-            .answer(body.clone(), wait, || self.lock().upload_map_variant(&body))?;
+            .answer(body.clone(), wait, || self.lock().upload_map_variant(&body, private))?;
         match answer {
             Some(Ok(client::Reply::MapVariantUploaded(r))) => r,
             Some(Ok(_)) => Err(FetchError::Server("not a map variant".into())),

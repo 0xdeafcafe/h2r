@@ -6,7 +6,8 @@
 //! (`live_hle::rtc::refusals`); the sentence is written here, for the
 //! variant this lobby holds. The lobby's status line shows it for a while
 //! ([`crate::lobby_status`]). Start Game is not held: that player never
-//! joined.
+//! joined. While the variant could not be put on Live for the members at
+//! all, the line says that instead.
 
 use forge::files::variants::Problem;
 
@@ -37,11 +38,16 @@ fn refusal(code: &str, name: &str, map: &str) -> Refusal {
 }
 
 /// The player who last could not join on the lobby's variant, and why, for
-/// a while after they tried. `None` on Original, and while the pick is not
+/// a while after they tried; or why Live has no copy for any of them
+/// ([`crate::map_variants_live::share_line`]). `None` on Original, and while the pick is not
 /// built.
 pub fn line() -> Option<String> {
     let pick = picked().filter(|p| !p.kit && matches!(p.prep, Prep::Ready(_)))?;
-    let who = live_hle::rtc::member_refusal(&pick.id?)?;
+    let id = pick.id?;
+    if let Some(why) = crate::map_variants_live::share_line(&id) {
+        return Some(why);
+    }
+    let who = live_hle::rtc::member_refusal(&id)?;
     Some(Refusal::member(&who.gamertag, &refusal(&who.code, &pick.name, &pick.map)).sentence)
 }
 

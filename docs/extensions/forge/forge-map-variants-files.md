@@ -257,7 +257,11 @@ Every machine builds the map from its own disc; no built byte travels
   uploads the document its package was built from, unlisted, when the
   lobby's session names it
   (`map_variants_live::share_pick`, tried again after 30 seconds when it
-  fails), so it answers by id and is in no list. In a System Link
+  fails), so it answers by id and is in no list but the host's own on the
+  site. When the server's answer says it listed the upload for everyone,
+  the game deletes it there, does not try again, and the lobby's status
+  line says so (`live_hle::map_variants::share`). One that was on Live
+  before is left as it is. In a System Link
   game without Live a member must have the file; a member who does not
   is named in the host's refusal. The Forge session channel of slice
   F5 carries a document to a joiner and replaces that refusal.
@@ -300,7 +304,7 @@ Every machine builds the map from its own disc; no built byte travels
   **Download** puts it in the signed-in player's list (`ForgeSaved`),
   which the game fetches into `live/` at sign-in as it does game
   variants: the list from `GET /v1/accounts/{who}/map-variants`, then each
-  document the store lacks from `GET /v1/map-variants/{id}/document`, kept
+  listed document the store lacks from `GET /v1/map-variants/{id}/document`, kept
   only when its id and variant tier check
   (`game-core/src/map_variants_live.rs`, `forge::files::variants::put_live`).
   Offline or signed out the fetch logs why and keeps the files it had; the
