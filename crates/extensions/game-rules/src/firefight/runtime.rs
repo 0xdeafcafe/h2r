@@ -291,12 +291,14 @@ pub const OPTIONS_VARIANT_FLAGS: u32 = bots::guest::VARIANT_FLAGS;
 
 /// Whether `ai_initialize_for_new_map` takes the campaign's path on this
 /// multiplayer map (`guest_layout::points::ai_gates`): the loaded scenario
-/// carries the Firefight kit. Retail leaves a multiplayer map's AI
+/// has squads, the Firefight kit's or its own, which a script brings out
+/// (`crate::rules::world::squads`). Retail leaves a multiplayer map's AI
 /// uninitialised, so the engine would place no actor. Every machine and a
 /// film's playback answer the same: each applies the host's placements.
-/// With Firefight off the AI is initialised and idle.
+/// With Firefight off, and until a script places a squad, the AI is
+/// initialised and idle.
 pub fn initialises_ai(m: &dyn GuestMemory) -> bool {
-    guest::read_kit(m).ok().flatten().is_some()
+    guest::has_squads(m).unwrap_or(false)
 }
 
 /// The options block's variant lives setting (`options + 0x134 + 0x7c`,

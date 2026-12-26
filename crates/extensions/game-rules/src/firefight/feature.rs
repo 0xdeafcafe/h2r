@@ -141,23 +141,23 @@ impl hooks::Feature for Firefight {
         // The two points of a line-of-sight test, or one ground cast's
         // vectors and record (`guest::GROUND_SCRATCH`).
         let scratch = b.guest_alloc(crate::firefight::guest::GROUND_SCRATCH, ::runtime::guest::Permissions::RW)?;
-        // AI on a Firefight map: retail's `ai_initialize_for_new_map`
+        // AI on a map with squads: retail's `ai_initialize_for_new_map`
         // leaves the AI uninitialised in every multiplayer game, and then
-        // the engine places no actor. A kit map takes the campaign's path
+        // the engine places no actor. Such a map takes the campaign's path
         // past the multiplayer return (`guest_layout::points::ai_gates`,
         // `runtime::initialises_ai`). Optional: an image built without the
         // gate's entries drops it with a note.
         b.raw()
             .before(
                 &guest_layout::points::ai_gates::AI_NEW_MAP_MULTIPLAYER,
-                "firefight: a Firefight map initialises its AI",
+                "firefight: a map with squads initialises its AI",
                 move |c| {
                     let rt = Arc::clone(c.ctx.runtime());
-                    let kit = {
+                    let squads = {
                         let mem = rt.memory();
                         runtime::initialises_ai(&*mem)
                     };
-                    if !kit {
+                    if !squads {
                         return Ok(Flow::Continue);
                     }
                     let to = guest_layout::points::ai_gates::AI_NEW_MAP_INITIALISE;

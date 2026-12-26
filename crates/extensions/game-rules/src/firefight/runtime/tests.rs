@@ -987,15 +987,19 @@ fn two_teams_turn_team_play_on_before_the_game_starts() {
     assert_eq!(it.lock().state().director.unwrap().teams, 2);
 }
 
-/// A map that carries the kit initialises its AI past retail's
-/// multiplayer return, so the engine can place a squad; any other
+/// A map with squads, the kit's or its own, initialises its AI past
+/// retail's multiplayer return, so the engine can place one; any other
 /// multiplayer map keeps retail's uninitialised AI.
 #[test]
-fn only_a_kit_map_initialises_its_ai() {
+fn only_a_map_with_squads_initialises_its_ai() {
     let (m, _) = guest(true, 1);
     assert!(initialises_ai(&m));
-    let (m, _) = guest(false, 1);
+    let (mut m, _) = guest(false, 1);
     assert!(!initialises_ai(&m));
+    pair(&mut m, SCNR + 0x160, 1, SQUADS);
+    m.map(SQUADS, 0x74);
+    named(&mut m, SQUADS, "hall_elites");
+    assert!(initialises_ai(&m));
 }
 
 /// Firefight on a kit map sets the variant's lives to 1 before the game

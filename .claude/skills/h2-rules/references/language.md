@@ -262,6 +262,7 @@ a host refuse the script) or `vm`.
 | `round_time_left()` | -> time | named |
 | `is_objective(o)` | object -> bool | named |
 | `squad_alive(s)` | squad -> int | named |
+| `level_squad(name)` | text -> squad | named (a squad of the level's own by its name, written in the call; a map without it refuses the script; 16 at most) |
 | `carrier_of(o)` | object -> player | named |
 | `zone_seen(o)`, `zone_distance(o)`, `zone_has_role(o, mask)` | object -> bool, int, bool | named (Firefight's `ff_drop` zones) |
 | `object_team(o)` | object -> team | named |
@@ -353,6 +354,8 @@ outline and folding. A name is the declaration's number, a `const`.
 | `place_squad` | squad, Class, int, label | `ai.squads` | queued | named (the label is of objects or zones, or of one object or zone) |
 | `drop_squad` | squad, Class, int, label | `ai.squads` | queued | named (`place_squad` by the class's drop ship: a Phantom or a Pelican the map's Firefight kit parks; about 8 seconds in, and a squad waits while the ship is out) |
 | `place_squad_at` | squad, Class, int, int, int | `ai.squads` | queued | named |
+| `spawn_squad` | squad | `ai.squads` | queued | named (one of the level's own squads, `level_squad("hall_elites")`, as the level places it) |
+| `order_squad` | squad, text | `ai.squads` | queued | named (an order of the level by its name, for any squad; the next order or `hunt` takes its place) |
 | `hunt`, `erase_squad` | squad | `ai.squads` | queued | named |
 | `fly` | object, path label, time | `vehicles.drive` | queued | not built (a vehicle flown along a `path` label in the stated ticks, facing its tangent; the host refuses it, by name) |
 | `hover` | object, bool | `vehicles.drive` | queued | untraced |

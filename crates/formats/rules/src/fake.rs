@@ -43,7 +43,10 @@ pub struct FakeGame {
     /// round state asked for the round's end. [`FakeGame::take_round_end`]
     /// takes it.
     pub round_ending: bool,
-    pub squad_alive: [i32; 16],
+    /// Living actors by squad value: the kit's sixteen, then the level's own.
+    pub squad_alive: [i32; crate::ty::SQUADS],
+    /// The level's own squads, in the order `level_squad` numbers them.
+    pub level_squads: Vec<String>,
     /// Whether each kit squad is fighting, and its strength as a raw
     /// `fixed` fraction of its full count (`squad_fighting`,
     /// `squad_strength`).
@@ -977,6 +980,13 @@ impl Game for FakeGame {
             id::SQUAD_ALIVE => match call.args.first() {
                 Some(Arg::Squad(s)) => self.squad_alive.get(*s as usize).copied().unwrap_or(0),
                 _ => 0,
+            },
+            id::LEVEL_SQUAD => match call.args.first() {
+                Some(Arg::Text(name)) => {
+                    let at = self.level_squads.iter().position(|s| s == name);
+                    at.map_or(-1, |i| (crate::ty::MAX_SQUADS + i) as i32)
+                }
+                _ => -1,
             },
             id::SQUAD_FIGHTING => match call.args.first() {
                 Some(Arg::Squad(s)) => self.squad_fighting.get(*s as usize).copied().unwrap_or(false) as i32,
