@@ -1172,6 +1172,7 @@ pub mod method {
     pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
     pub const POSE_ANIMATION_SAVE: &str = "pose.animation.save";
     pub const POSE_MOUTH: &str = "pose.mouth";
+    pub const POSE_BROW: &str = "pose.brow";
     pub const POSE_LIPSYNC: &str = "pose.lipsync";
     pub const POSE_RENDER: &str = "pose.render";
     pub const POSE_CHARACTERS: &str = "pose.characters";

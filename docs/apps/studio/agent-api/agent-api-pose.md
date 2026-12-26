@@ -35,6 +35,7 @@ case) or index.
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
 | `pose.animation.save` | `{name, action?, mode?, class?, weapon_type?, frames?, package?}` | `{doc, package, tag, map, source, item, action, frames, bones, mouth_left_out}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
+| `pose.brow` | `{weight?, side?, part?}` | `{brows: [{node, name, side, part, weight}]}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
@@ -105,6 +106,11 @@ case) or index.
   `INVALID_PARAMS`. `pose.lipsync` takes the weight from `sound`'s
   lip-sync curve at `at_ms` (`sound.face`'s weight); a tag that is no
   sound is `REFUSED`.
+- `pose.brow` sets the brow bones of `side` (`left`, `right`, `both`) and
+  `part` (`inner`, `outer`, `both`) to `weight`, -1 lowered to 1 raised,
+  one step (`Undo Set brows`); without `weight` it only answers. A
+  skeleton with no brow bones is `REFUSED`, a weight outside -1 to 1
+  `INVALID_PARAMS`.
 - `pose.render` draws the stage's picture to a PNG outside Git (default
   `<out>/pose/<name>.png`) as the stage does: through the game's renderer
   once the character's pipelines are made, else through the native preview

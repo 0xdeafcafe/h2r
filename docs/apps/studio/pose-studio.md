@@ -1,14 +1,14 @@
 # The Pose page: pose a character and its face
 
-Status: Partly built. No brow sliders; the game's renderer lights the
-character with a lighting record made from the page's light rig, or,
-standing in a level, from the light of the level's floor under it; the
-Lighting card has no Level preset (the Level background's **Lit by the
+Status: Partly built. The game's renderer lights the character with a
+lighting record made from the page's light rig, or, standing in a level,
+from the light of the level's floor under it; the Lighting card has no Level preset (the Level background's **Lit by the
 level** switch stands in), and a level draws its worlds and sky, not its
 objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
 `crates/apps/studio/src/app/pose_clip.rs` (Save as animation),
+`crates/apps/studio/src/app/pose_brow.rs` (the brows),
 `crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
 `crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
@@ -78,7 +78,7 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 | Region | Width | Holds |
 |---|---|---|
 | Head | | the [page head](design-standards.md#page-head): **Pose**, the character and the map it came from as the subtitle, and no commands (**Change…** is the Character card's, **Reset pose** and **Mirror pose** the Whole pose card's); a failure or a result (a save, a reset) is the stat line under it. Picking a character says nothing there: the head and the card name it |
-| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay or a jaw bone only) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it; a foldable **Save as animation** card, [below](#save-as-animation)) |
+| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay, a jaw bone or brow bones) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it; a foldable **Save as animation** card, [below](#save-as-animation)) |
 | Stage | the rest, at least 420 | the posed character on the well, its bones, the tool's handle; pinned in its corners: the tool, axes and bones (top left), the views (top right; one **View** menu under 600), the renderer's chip (bottom left), the key map (bottom right) |
 | Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, and **Drag** with the hand or foot's name, the Move tool on it; a **Whole pose** card: **Reset pose**, **Mirror pose**; with nothing selected, those of **Head**, **Left hand** and **Right hand** the skeleton has; while the Look tool is picked, a **Look at** card first: the bones it turns) and **Look** (a **Background** card, [Background](#background); a **Lighting** card, [Lighting](#lighting)). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
 | Under 760 | | the left column is a rail too; its icons open each tab as a 300 wide drawer over the stage, and the stage's left corner bars stand right of it |
@@ -190,6 +190,20 @@ The weight is the **Mouth** bar (0 closed, 1 open), or a sound's lip-sync
 curve at **At**: the byte of its 30 Hz tick over 255, as the game reads it
 (`App::face_weight`, the weight `sound.face` answers). **Play** plays the
 sound through Studio's audio and moves **At** with it.
+
+The brows are bones: the game's human faces have an inner and an outer one
+a side (`f_l_brow_inner`, `f_l_brow_outer`, `f_r_...`), found by a side, a
+`brow` and an end in the name (`pose_brow::brows`). A skeleton without a
+whole brow has no brow sliders.
+
+| Control | Does |
+|---|---|
+| **Brow inner**, **Brow outer** | the bones' weight, -1 lowered to 1 raised: a move of the bone's translation key up the face, 1 being 0.35 of the brow's length (`pose_brow::REACH`, Studio's own measure, not the game's). One drag is one step (**Undo Set brows**) |
+| **Brows together** | on, each slider moves both sides and shows their mean; off, each side has its own two |
+
+A slider reads its weight off the bone's key, so the dials, a mirror, a
+preset and an undo move it too, and a preset or a saved animation carries
+the brows.
 
 ## Renderer
 
@@ -532,7 +546,7 @@ from it ([Background](#background)).
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
 `pose.animation.save`,
-`pose.mouth`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
+`pose.mouth`, `pose.brow`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
 `pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
 call the functions the page's controls call and share its state.
@@ -545,7 +559,6 @@ call the functions the page's controls call and share its state.
 - A talk overlay the graph inherits is not followed: the drive is none,
   with a note naming the inherited graph.
 - Lip sync reads the sound's first permutation of its first pitch range.
-- Brows have no slider: brow bones are posed with the dials.
 - Undo and redo are the graph document's (Cmd+Z, Edit > Undo) and
   `pose.undo`; the head has no buttons for them.
 - A pose is kept while Studio runs, per map and object; a preset or an
@@ -558,6 +571,8 @@ call the functions the page's controls call and share its state.
 ## Not verified
 
 - Lip sync against a retail sound and a graph with a talk overlay.
+- The brows' reach on a drawn human face.
+- A saved pose played by a running game.
 
 ## Related
 

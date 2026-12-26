@@ -530,7 +530,7 @@ fn id_text(id: TagId) -> String {
 // Left and right.
 
 /// Whether `word` names a side, and which: `Some(true)` for left.
-fn side_of(word: &str) -> Option<bool> {
+pub(super) fn side_of(word: &str) -> Option<bool> {
     match word.to_ascii_lowercase().as_str() {
         "l" | "left" | "lf" => Some(true),
         "r" | "right" | "rt" => Some(false),
@@ -1271,7 +1271,7 @@ impl App {
 
     /// The gesture `gesture` names, else a new one: every write of one
     /// edit (a limb's two bones, the pins it holds) is one step.
-    fn pose_gesture(&mut self, gesture: Option<Gesture>) -> Result<Gesture, AnimError> {
+    pub(super) fn pose_gesture(&mut self, gesture: Option<Gesture>) -> Result<Gesture, AnimError> {
         let doc = self.pose_character()?.doc;
         Ok(match gesture {
             Some(g) => g,

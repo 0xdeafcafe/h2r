@@ -228,6 +228,23 @@ fn pose_animation_save_refuses_a_name_taken_and_a_clip_edited_since() {
     refused(&mut app, &mut api, json!({"name": "wave", "package": "mine"}), code::REFUSED, "was edited");
 }
 
+#[test]
+fn pose_brow_is_refused_for_a_skeleton_without_brow_bones() {
+    let (_t, mut app, mut api) = open("pose-brow");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    for params in [json!({}), json!({"weight": 0.5})] {
+        let e = api.call(&mut app, m::POSE_BROW, params).unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{e}");
+        assert!(e.message.contains("brow"), "{e}");
+    }
+    for params in [json!({"weight": 1.5}), json!({"weight": 0.5, "side": "top"})] {
+        let e = api.call(&mut app, m::POSE_BROW, params).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    }
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(got["can_undo"], false, "no step was made: {got}");
+}
+
 /// The picker's picture of a character, drawn on the worker from the
 /// source's map, no character opened for it.
 #[test]

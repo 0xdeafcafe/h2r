@@ -20,6 +20,7 @@ use crate::app::pose_stage::Quality;
 
 mod animation;
 mod background;
+mod brow;
 mod controls;
 mod lights;
 mod thumbnail;
@@ -144,6 +145,7 @@ impl Provider for PoseApi {
             PRESET_APPLY,
             animation::SAVE,
             MOUTH,
+            brow::BROW,
             LIPSYNC,
             RENDER,
         ]
@@ -163,6 +165,7 @@ impl Provider for PoseApi {
             m::POSE_PRESET_APPLY => preset_apply(app, &p),
             m::POSE_ANIMATION_SAVE => animation::save(app, &p),
             m::POSE_MOUTH => mouth(app, &p),
+            m::POSE_BROW => brow::brow(app, &p),
             m::POSE_LIPSYNC => lipsync(app, &p),
             m::POSE_RENDER => self.render(app, &p),
             m::POSE_CHARACTERS => controls::characters(app, &p),

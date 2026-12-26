@@ -164,6 +164,8 @@ pub struct PoseUi {
     drag: Option<Drag>,
     /// Whether the Face card is open.
     face_open: bool,
+    /// Each brow slider moves both sides.
+    brows_paired: bool,
     /// A left press on the stage: where, and whether it became a drag.
     press: Option<([f32; 2], bool)>,
     /// The bone under the pointer.
@@ -240,6 +242,7 @@ impl Default for PoseUi {
             gizmo: None,
             drag: None,
             face_open: true,
+            brows_paired: true,
             press: None,
             hover: None,
             keymap: false,

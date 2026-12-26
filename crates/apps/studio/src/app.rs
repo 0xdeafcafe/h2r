@@ -11,6 +11,7 @@ pub mod announcer;
 pub(crate) mod halo2_disc;
 pub mod anim;
 pub mod pose;
+pub mod pose_brow;
 pub mod pose_catalog;
 pub mod pose_clip;
 pub mod pose_ik;
