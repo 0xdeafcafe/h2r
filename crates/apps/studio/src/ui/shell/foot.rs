@@ -13,8 +13,9 @@ use crate::theme;
 use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode, Status};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::lines;
 use crate::ui::kit::tokens::space;
-use crate::ui::{Studio, console};
+use crate::ui::Studio;
 
 /// The widest the work's words and an error's are drawn.
 const WORDS_MAX: f32 = 320.0;
@@ -88,7 +89,7 @@ fn error_cells(error: Option<&str>) -> Vec<Cell> {
 }
 
 fn one_line(text: &str) -> String {
-    console::short_paths(text).replace(['\n', '\r', '\t'], " ")
+    lines::short_paths(text).replace(['\n', '\r', '\t'], " ")
 }
 
 impl Studio {
@@ -149,7 +150,8 @@ impl Studio {
             }
             Some(Does::Cancel) => app.cancel_load(),
             Some(Does::Error) => {
-                app.frame.drawer = Some(Drawer::Console);
+                self.console.open_log();
+                self.show_drawer = Some(Drawer::Console);
                 app.error_seen();
             }
             Some(Does::Dismiss) => app.error_seen(),

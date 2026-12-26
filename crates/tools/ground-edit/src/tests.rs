@@ -6,6 +6,7 @@ use crate::rules::Stale;
 use crate::sheet::CELLS;
 use crate::{BlockId, Change, Ground, Op, Paint, Repaint, Rule};
 
+mod built;
 mod climbing;
 mod copies;
 mod cuts;

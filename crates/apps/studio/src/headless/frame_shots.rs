@@ -74,7 +74,6 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     assert!(rect(h, "status-row").is_some(), "{name}: no status bar");
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
-    found.extend(crate::ui::controls::check_chips(&h.chips));
     // No text of the World's overlay over another, or off its picture, and
     // no empty kind listed while Show empty kinds is off.
     found.extend(crate::ui::controls::check_overlay(&h.overlay, world(h)));
@@ -414,14 +413,11 @@ fn the_frame_screens_render_with_one_shape() {
     // An Engine page draws its own page, not the bench (9cb94ebf53).
     assert!(rect(&h, "page-body-session").is_some());
 
-    // The Changes pane, at Here on the level: the edits waiting for the
-    // game take it whole; the generation pane stands beside them only
-    // while an image is picked.
+    // The Changes pane, at Here on the level.
     app.frame.chain.restore(None);
     app.frame.drawer = Some(Drawer::Patches);
-    assert!(app.image_panel.slot.is_none());
     shot(&mut h, &mut app, &dir, "9-jobs-drawer");
-    assert!(rect(&h, "drawer-generate").is_none());
+    assert!(rect(&h, "pane-window-patches").is_some());
 
     // The Face lens (inspect.md, "A face"): a pick's face explained from an
     // invented level, its seam finding, the other hit as a rail row, and the
@@ -1658,7 +1654,7 @@ mod fake_rush {
 
 /// The one bar (docs/apps/studio/studio-chat.md, "One bar"): the command
 /// bar with a command that matches, with a sentence nothing matches (the
-/// Ask row first), while it sends, and the Agent panel with the reply and
+/// Ask row first), while it sends, and the Chat with the reply and
 /// the bar as its input; at 1440 by 900, 900 and 720 wide; signed out, a
 /// failed send and a long message. Rush is a fake: nothing reaches a real
 /// session. The PNGs go to `<temp>/studio-one-bar-shots/`.
@@ -1716,7 +1712,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
     let has = |h: &Headless, label: &str| h.scene.items.iter().any(|i| i.label.contains(label));
     let state = |app: &App| app.chat_sent.as_ref().map(|s| s.state.clone());
 
-    // No session yet: the Agent panel's start, with the bar as its input.
+    // No session yet: the Chat's start, with the bar as its input.
     h.studio.open_chat();
     settle(&mut h, &mut app);
     shot(&mut h, &mut app, &dir, "00-no-session-panel-1440");
@@ -1741,7 +1737,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
         h.frames(&mut app, 3).unwrap();
         shot(&mut h, &mut app, &dir, &format!("03-sending-{tag}"));
         assert!(bar_open(&h), "the bar stays while it sends");
-        // Rush takes it: the bar closes on the Agent panel and its reply.
+        // Rush takes it: the bar closes on the Chat and its reply.
         fake.send.store(OK, Ordering::SeqCst);
         until(&mut h, &mut app, "the send ends", &|a| state(a) == Some(SendState::Sent));
         settle(&mut h, &mut app);

@@ -28,6 +28,8 @@ use crate::theme::ButtonKind;
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
 use crate::theme::{self, Fonts, icon};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::icon::Icon;
 
 /// A state a window drew this frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -440,6 +442,35 @@ pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
         Some(_) => press(also),
         None => {}
     }
+}
+
+/// `state` as a pane of the window shows it, over `room`. Whether the
+/// pane's content follows it: a state beside the content is one line over
+/// it.
+pub(crate) fn pane(ui: &Ui, state: &State, id: &str, icon: Icon, room: [f32; 2]) -> bool {
+    let act = state.fix().map(|fix| (fix.label(), "Does this first"));
+    let line = |level, words: &str| {
+        feedback::message(ui, level, words, room[0]);
+        true
+    };
+    if state.kind() != Kind::Ready {
+        record(state.kind(), state.text());
+    }
+    let pressed = match state {
+        State::Ready => return true,
+        State::Loading(l) => return line(Level::Info, &l.step),
+        State::Stale(s) => return line(Level::Warning, &s.what),
+        State::Empty(e) if e.quiet => return false,
+        State::Empty(e) => {
+            let (title, hint) = split_what(&e.what);
+            feedback::empty(ui, id, icon, title, &hint, act, room)
+        }
+        State::Error(f) => feedback::empty(ui, id, Icon::Error, &f.what, &f.why, act, room),
+    };
+    if pressed && let Some(fix) = state.fix() {
+        press(fix);
+    }
+    false
 }
 
 /// A docked panel's own state ([`App::panel_state`]), drawn. Whether the

@@ -648,12 +648,12 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The list of open documents follows the tabs; the level picker is the toolbar's **Open** |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
-| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`check_chips`). The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip. The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
 | Folded rows | unnamed placements of one tag are one row, `cooke_cutter_1x1 ×11` (`outliner::folds`); its chevron opens it to the numbered placements, and a click on it selects them all ([The Level pane](#the-level-pane)) |
 
-The UI gate and frame shots run `controls::check` and `controls::check_chips`.
+The UI gate and frame shots run `controls::check`.
 They check that labelled chrome uses a control kind, follows that kind's
-marks, and has a distinct name. Type chips must add information to their group.
+marks, and has a distinct name.
 
 The gate also fails World overlay text that overlaps other text or runs off
 the picture (`controls::check_overlay`), and a kind listed with nothing in

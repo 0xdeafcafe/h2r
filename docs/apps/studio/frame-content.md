@@ -108,24 +108,25 @@ Six panes are the window's own (`ui/shell/window_panes.rs`): they dock under
 the document of every page, one in front and the rest its tabs, each with its
 count after its name. Put away, their names are words at the window's edge,
 and a press slides one out over the page ([Docking](frame.md#docking)).
-**Chat** is the Console on its Chat view. Running work, errors and messages
+The Console and the **Chat** share a drawer: the one picked last is what
+`Frame::drawer` shows. Running work, errors and messages
 are the [status bar](frame.md#the-status-bar)'s.
 
-Every panel has the same head, rows and empty state
-([Drawer panels](design-standards.md#drawer-panels)); its tab and its head
-show the same count.
+The dock draws each pane's title and tabs. Under the title every pane has one
+row of tools (`kit::bar::pane_tools`), its lists and an empty state that says
+what fills it ([Foot panes](design-standards.md#foot-panes)).
 
-| Panel | Head | Body |
+| Pane | Tools | Body |
 |---|---|---|
-| Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
-| Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
-| Output | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
-| Changes | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
-| Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
-| Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
+| Console | the views **Log**, **Terminal** and **Director**; for the Log, **Debug** and one Copy at the right | the app log's lines, a terminal, or the [Director](director.md)'s run |
+| Problems | errors, warnings and notes as switches with their counts, the source, a search, **Check** | findings as rows, a repeated one folded under one row with its occurrences; what a row is about at its end as a link, **Copy**, **Copy path** and **Reveal in Finder** in its menu |
+| Output | **Run a job…**, and for the picked job **Stop**, one Copy and **Log file** | the work running in Studio under **Running in ick**, then the jobs; the picked one's output beside them |
+| Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](changes-page.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
+| Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |
+| Chat | **History**, **New chat**, what the agent asks | the conversation, or how to sign in; **Ask in the command pane** ([studio-chat.md](studio-chat.md)) |
 
-The panel groups repeated problems by source, check and severity. Expand
-a group to open an individual location. The panel totals and
+Problems groups what repeats by source, check and severity. Expand
+a group to open an individual location. The totals and
 `problems.list` include every occurrence.
 
 ### Tag browser
@@ -408,7 +409,7 @@ Cmd/Ctrl+K, Cmd/Ctrl+P and the title's find box open one search over
 everything (`ui/palette.rs`, the kit's
 [command pane](component-kit.md#command-pane) on the rows of
 `command.list`). It is also Studio's one place to type to the agent: what
-it does not run goes to the Agent panel's conversation
+it does not run goes to the Chat's conversation
 ([studio-chat.md](studio-chat.md#one-bar)).
 
 ```
@@ -439,8 +440,8 @@ it does not run goes to the Agent panel's conversation
 | Cut | `command.list` is asked for 200 rows a time. When it stops there the count says **The best 200** |
 | Side | The picked result's picture and facts (`palette/wells.rs`), read once it has held 0.15 s so typing and arrowing never wait on one. A tag: its type and size, the levels it is in, how many tags use it (`Index::reach`, `Index::users`) and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture, an effect's birth or the sound's waveform. A voice: its state, what is left to set up, and a few lines of its dataset. A package's picture item: the picture. A level: its card's picture and description |
 | Form | A method with arguments opens a page with a field for each (`palette/form.rs`): Return runs it, **Back** or Escape returns to the same words and pick |
-| Agent | **Ask the agent**, with what is typed. It comes first, so Return sends, when the first row does not name the text or the pane was opened from the Agent panel; else last (`palette/ask.rs` `place` over `api::command::route`). Its side says where the text goes and what stands in the way. Off while the agent waits on a question in Rush view |
-| Sending | After it sends (`App::send_to_agent`) the pane shows the message (its first 280 bytes) and how the send stands, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |
+| Agent | **Ask the agent**, with what is typed. It comes first, so Return sends, when the first row does not name the text or the pane was opened from the Chat; else last (`palette/ask.rs` `place` over `api::command::route`). Its side says where the text goes and what stands in the way. Off while the agent waits on a question in Rush view |
+| Sending | After it sends (`App::send_to_agent`) the pane shows the message (its first 280 bytes) and how the send stands, with **Open the Chat** and **Close**. It closes itself once Rush takes the message |
 
 ## The test, read-only
 

@@ -135,66 +135,6 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
     Head { ui, left: x, right, end: Some(x + w), bottom: y + h }
 }
 
-/// A tab's inset either side of its word in [`head_tabs`].
-const TAB_PAD: f32 = theme::GAP;
-
-/// Start the head of a pane that shows one of several views (Console's
-/// Terminal, Agent and Director): `glyph` in the accent where a head's mark
-/// goes, then the views' names as its title, the current one in the Medium
-/// face with the 2 pt accent underline, the others dim, each a tab. The
-/// first name sits where a [`head`]'s title does, so two heads side by
-/// side line up. Each tab keeps the id `{id}-{i}`. The index picked, never
-/// the current one's.
-pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], selected: usize) -> (Head<'ui>, Option<usize>) {
-    grid::head_row(ui);
-    let [x, y] = ui.cursor_screen_pos();
-    let right = x + ui.content_region_avail()[0];
-    let h = theme::control_h();
-    ui.dummy([GLYPH, h]);
-    let ty = text_y(ui, y, h);
-    let gw = ui.calc_text_size(glyph)[0];
-    theme::paint().add_text([(x + (GLYPH - gw) * 0.5).round(), ty], theme::ACCENT_BRIGHT, glyph);
-    let mut end = x + GLYPH;
-    let mut picked = None;
-    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, theme::space().item_spacing[1]]));
-    for (i, name) in names.iter().enumerate() {
-        let on = i == selected;
-        // Measured in the Medium face whether picked or not, so a tab keeps
-        // its place when it is picked.
-        let tw = {
-            let _medium = theme::push_medium(ui);
-            ui.calc_text_size(name)[0]
-        };
-        let w = tw + 2.0 * TAB_PAD;
-        let at = if i == 0 { x + GLYPH + theme::TIGHT - TAB_PAD } else { end };
-        ui.same_line_with_spacing(0.0, 0.0);
-        ui.set_cursor_screen_pos([at, y]);
-        let label = format!("{name}###{id}-{i}");
-        let (clicked, hovered, held) = theme::press_box(ui, &label, [w, h]);
-        record(Kind::Tab, &label);
-        let dl = theme::paint();
-        if let Some(fill) = theme::eased_fill(None, (!on).then_some(theme::HOVER), (!on).then_some(theme::PRESS), hovered, held) {
-            dl.add_rect([at, y + 2.0], [at + w, y + h - 2.0], fill).rounding(theme::CONTROL_R).filled(true).build();
-        }
-        let medium = on.then(|| theme::push_medium(ui)).flatten();
-        let shown_w = ui.calc_text_size(name)[0];
-        let ink = if on { theme::TEXT } else { theme::eased_ink(theme::DIM, theme::TEXT, hovered, held) };
-        dl.add_text([(at + (w - shown_w) * 0.5).round(), ty], ink, name);
-        drop(medium);
-        if on {
-            let key = ui.get_id(&format!("##{id}-underline")).raw();
-            let (l, r) = theme::slid_span(ui, key, at + TAB_PAD, at + w - TAB_PAD);
-            dl.add_rect([l, y + h - 2.0], [r, y + h], theme::ACCENT).filled(true).build();
-        }
-        theme::nav_ring(ui);
-        if clicked && !on {
-            picked = Some(i);
-        }
-        end = at + w;
-    }
-    (Head { ui, left: x, right, end: Some(end), bottom: y + h }, picked)
-}
-
 /// A segment of a [`Head::filter`]: its word and, when known, how many
 /// rows it holds.
 pub type Segment<'a> = (&'a str, Option<usize>);

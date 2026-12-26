@@ -34,7 +34,7 @@ pub mod controls {
 /// A part of the window.
 pub(crate) mod frame {
     pub(crate) mod rect;
-    pub(crate) use rect::{PANE, Rect, pinned, raised};
+    pub(crate) use rect::{PANE, Rect, pinned};
 }
 
 pub(crate) mod interact {

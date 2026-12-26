@@ -104,7 +104,7 @@ pub(super) struct PaletteUi {
     /// The text sent to the agent: the pane says how it goes until Rush
     /// takes it, then closes.
     sent: Option<String>,
-    /// Opened from the Agent panel: its row comes first.
+    /// Opened from the Chat: its row comes first.
     agent: bool,
     wells: Wells,
     /// The hover card every tag list offers to, drawn here because the pane
