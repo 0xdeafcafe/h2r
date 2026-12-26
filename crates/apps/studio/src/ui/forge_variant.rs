@@ -256,7 +256,7 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 }
 
 /// The variant's upload to Live, under the header. Who is signed in, and
-/// the sign-in itself, are the bar's Live menu ([`crate::ui::bar`]); signed
+/// the sign-in itself, are **Tools > Live account** (`ui::shell::account`); signed
 /// out this says so and opens it ([`crate::app::live_account`]).
 fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let off = app.live_account.busy().then_some("Live is busy with the last request");

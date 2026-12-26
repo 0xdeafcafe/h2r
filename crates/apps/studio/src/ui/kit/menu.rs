@@ -322,7 +322,11 @@ pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut row
     let list = |n: usize| format!("##{id}-{n}");
     let open = (0..heads.len()).find(|n| ui.is_popup_open(list(*n)));
     let first = open.is_none() && ui.is_key_pressed(Key::F10) && !ui.io().key_shift();
-    let mut want = if first { Some(0) } else { ask };
+    let by_letter = || {
+        let c = super::keys::option_letter(ui)?;
+        heads.iter().position(|head| mnemonic(head).1.is_some_and(|(_, l)| l == c))
+    };
+    let mut want = if first { Some(0) } else { ask.or_else(by_letter) };
     if let Some(on) = open.filter(|_| !INSIDE.get()[1]) {
         let step = i32::from(ui.is_key_pressed(Key::RightArrow)) - i32::from(ui.is_key_pressed(Key::LeftArrow));
         if step != 0 {

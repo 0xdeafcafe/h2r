@@ -61,7 +61,7 @@ recipe and lists the keys it takes.
 
 ### Device actions
 
-In Studio, open **Devices** in the global bar
+In Studio, open **Tools > Devices**
 ([device builds](../studio/agent-api/agent-api-workspace.md#device-builds)).
 Choose a target and action, then check the command before starting.
 The panel and the terminal use the same recipes. The job log stays in

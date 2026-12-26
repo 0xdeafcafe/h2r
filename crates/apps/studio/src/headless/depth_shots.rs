@@ -61,8 +61,8 @@ impl Shots {
         if let Err(e) = h.frames(&mut level, 3) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
-        self.step(h, &mut level, Step::Click("##studio-bar>###bar-menu-modes".into(), Button::Left));
-        self.save(h, &mut level, "popover", &["###bar-skulls"]);
+        self.step(h, &mut level, Step::Click("##menu-row>###menus-head-3".into(), Button::Left));
+        self.save(h, &mut level, "popover", &["###menu-maps"]);
     }
 
     fn changes(&mut self, h: &mut Headless, t: &Temp) {

@@ -4,7 +4,7 @@ Status: Built. A structure's lightmap UVs are not written.
 Code: `crates/apps/studio/src/app/extract.rs` (`Options`, `App::extract_*`), `app/extract/{sound,wav,model,bitmap,structure,data}.rs` (a kind each), `ui/extract_page.rs` (the page), `api/extract.rs` (`extract.plan`, `extract.run`), `crates/apps/studio-proto/src/extract.rs` and `crates/apps/studio/src/extract_cli.rs` (`h2 studio extract`), `crates/apps/cmd-live/src/live_models.rs` (`write_glb`, `pieces`, `pose_mesh`). Tests: `app/extract_tests.rs`, `app/extract/wav.rs`, `api/tests/extract_tests.rs`, `crates/apps/studio-proto/src/extract.rs`.
 Switch: none.
 
-**Assets > Extract** opens a page of the strip that writes tags of the map
+**Tag > Extract** opens a page of the strip that writes tags of the map
 in front (the open level, or the map the Tags tool browses) out as
 standard files: WAV and FLAC, glTF 2.0 and OBJ, PNG and DDS, JSON and CSV.
 It reads the user's own disc and maps through the readers Studio already
@@ -42,7 +42,7 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    `App::extract_tick` writes one tag a frame, called from the frame loop
    in `ui.rs`. A structure takes seconds, so a thread reads and writes it
    (`App::extract_away`) and the next tag starts once its row is in. The
-   footer's activity element shows the run
+   status bar shows the run
    (`App::extract_progress`, [activity.md](activity.md)), and a click on it
    opens this page. Each tag's row lists its files, or its error, with
    **Reveal**.
@@ -242,5 +242,5 @@ copies the disc's own files.
 
 - [Model tab](model-tab.md): the resolve, picks and player Extract reads through.
 - [live-art-models.md](../../live/live-server/art/live-art-models.md): Live's glb writer.
-- [activity.md](activity.md): the footer's activity element.
+- [activity.md](activity.md): the status bar's work.
 - [frame.md](frame.md#pages-and-focus): pages of the strip.

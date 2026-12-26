@@ -998,7 +998,7 @@ mod tests {
                 h.scene
                     .items
                     .iter()
-                    .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No live view") }),
+                    .any(|i| { i.window == "##status-row" && i.label.starts_with("No live view") }),
                 "game link missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
@@ -1023,10 +1023,10 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| { i.window == "##studio-bar" && i.label.starts_with("Viewing") }),
+                .any(|i| { i.window == "##status-row" && i.label.starts_with("Viewing") }),
         );
-        // The edit switch is in the pill's menu.
-        h.step(&mut app, &Step::Click("##studio-bar>###link-pill".into(), Button::Left))
+        // The edit switch is in the game's menu.
+        h.step(&mut app, &Step::Click("##status-row>###link-pill".into(), Button::Left))
             .unwrap();
         h.step(&mut app, &Step::Click("Send edits to game###edit-switch".into(), Button::Left))
             .unwrap();
@@ -1052,7 +1052,7 @@ mod tests {
         fake::until(play, &mut app, "both games", |p, _| p.finder.running().len() == 2);
         h.frames(&mut app, 3).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        h.step(&mut app, &click("##studio-bar>###link-pill")).unwrap();
+        h.step(&mut app, &click("##status-row>###link-pill")).unwrap();
         h.step(&mut app, &click("###local-rescan")).unwrap();
         assert!(h.scene.find("###lab-pair").is_ok());
         assert!(h.studio.play.play.endpoint().is_none());
@@ -1064,36 +1064,45 @@ mod tests {
         assert!(!play.link_view(&app).can_stop);
     }
 
-    /// The bar's menus act as one menu bar: with one open the pointer over
-    /// a sibling opens that one instead, Left and Right step to the
-    /// neighbour, and with none open a hover shows what the menu holds.
+    /// The menus act as one menu bar: with one open the pointer over a
+    /// sibling opens that one instead, Left and Right step to the
+    /// neighbour, and with none open a hover opens nothing. F10 opens the
+    /// first.
     #[test]
-    fn the_bars_menus_switch_on_hover_and_arrow_keys() {
+    fn the_menus_switch_on_hover_and_arrow_keys() {
         use dear_imgui_rs::Key;
         let Some((_turn, mut h)) = headless() else { return };
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.ends_with(id));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        // With none open, a hover shows a tooltip and opens nothing.
-        h.step(&mut app, &Step::Hover("##studio-bar>###bar-menu-modes".into())).unwrap();
-        assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "no tooltip on hover");
-        assert!(!has(&h, "###bar-skulls"));
+        let (view, level) = ("##menu-row>###menus-head-2", "##menu-row>###menus-head-3");
+        // With none open, a hover opens nothing.
+        h.step(&mut app, &Step::Hover(level.into())).unwrap();
+        assert!(!has(&h, "###menu-maps"));
         // Open one; the pointer over the next opens it and closes the first.
-        h.step(&mut app, &click("##studio-bar>###bar-menu-maps")).unwrap();
-        assert!(has(&h, "###bar-new-map") && !has(&h, "###bar-skulls"));
-        h.step(&mut app, &Step::Move("##studio-bar>###bar-menu-modes".into())).unwrap();
-        assert!(has(&h, "###bar-skulls"), "the hovered menu did not open");
-        assert!(!has(&h, "###bar-new-map"), "the first menu stayed open");
+        h.step(&mut app, &click(view)).unwrap();
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
+        h.step(&mut app, &Step::Move(level.into())).unwrap();
+        assert!(has(&h, "###menu-maps"), "the hovered menu did not open");
+        assert!(!has(&h, "###menu-back"), "the first menu stayed open");
         // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-new-map") && has(&h, "###bar-forge"));
-        assert!(!has(&h, "###bar-skulls"));
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-skulls") && !has(&h, "###bar-new-map"));
+        assert!(has(&h, "###menu-maps") && !has(&h, "###menu-back"));
+        h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
+        assert!(!has(&h, "###menu-maps"), "Escape puts the menu away");
+        h.step(&mut app, &Step::Key(Key::F10, 1)).unwrap();
+        assert!(has(&h, "###menu-save"), "F10 opens File");
+        h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModAlt, true);
+        h.step(&mut app, &Step::Key(Key::L, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModAlt, false);
+        assert!(has(&h, "###menu-maps"), "Option and its letter open Level");
     }
 
-    /// Modes > Game types (`game-content`) opens a page, not the Browse
+    /// Game > Game types (`game-content`) opens a page, not the Browse
     /// rules dialog it replaced
     /// (docs/apps/studio/game-setup.md, "Game content").
     #[test]
@@ -1102,7 +1111,7 @@ mod tests {
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let rows = crate::app::commands::menu_bar::entries(&app);
-        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game types"), "the Modes ribbon names Game types");
+        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game types"), "the Game menu names Game types");
         app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
         h.frames(&mut app, 4).unwrap();
         assert!(app.game_setup.hub);
@@ -1649,10 +1658,6 @@ mod tests {
         let mut names: Vec<&str> = row.iter().map(|i| i.label.as_str()).collect();
         names.sort_unstable();
         assert!(names.windows(2).all(|w| w[0] != w[1]), "an item is listed twice: {names:?}");
-        assert!(
-            h.scene.items.iter().filter(|i| i.window == "##studio-bar").all(|i| !i.label.contains("chain-link")),
-            "the bar holds menus only"
-        );
         for doc in docs.iter().copied() {
             app.dispatch(Action::FocusDoc(doc));
             h.frames(&mut app, 4).unwrap();
@@ -2779,9 +2784,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Maps > Scenarios works from the bar before there is a map on the strip.
+        // The toolbar's Open works before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###bar-menu-maps", "###bar-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>##bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -3088,8 +3093,8 @@ mod tests {
         assert!(h.scene.find("win:viewport").is_ok());
     }
 
-    /// The global menus lead into the command picker. Opening a level adds
-    /// its tab beside the level menu in the strip immediately below the bar.
+    /// The menus stand under the title and its find box. Opening a level
+    /// adds its tab to the strip immediately below the toolbar.
     #[test]
     fn opening_a_level_adds_a_tab_to_the_document_strip() {
         let Some((_turn, mut h)) = headless() else { return };
@@ -3097,22 +3102,16 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
         let check = |h: &Headless| {
-            let mut bar: Vec<_> =
-                h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
-            bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
-            let search = bar.iter().find(|i| i.label.ends_with("##bar-studio")).expect("command picker");
-            let content = bar.iter().find(|i| i.label.ends_with("###bar-menu-maps")).expect("maps menu");
-            assert!(
-                search.rect[0] >= content.rect[2] && search.rect[2] > search.rect[0],
-                "{:?}",
-                bar.iter().map(|i| &i.label).collect::<Vec<_>>()
-            );
+            let (search, _) = h.scene.find("##title-row>###bar-studio").expect("the find box");
+            let (menu, _) = h.scene.find("##menu-row>###menus-head-0").expect("File");
+            let (tool, _) = h.scene.find("##studio-bar>##bar-maps").expect("Open a level");
+            assert!(search[2] > search[0] && search[3] <= menu[1] && menu[3] <= tool[1], "{search:?} {menu:?} {tool:?}");
         };
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        // The Maps menu (with Scenarios) is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###bar-menu-maps";
+        // Open is on the toolbar; the strip under it has the homes.
+        let opener = "##studio-bar>##bar-maps";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());
