@@ -11,9 +11,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
-use ::level_view::wire::{self, Bakes, LookParams, OpenParams, PlaceParams, Placement, State, Status, StoreAt, SunAt};
+use ::level_view::wire::{self, Bakes, LevelLook, OpenParams, PlaceParams, Placement, State, Status, StoreAt};
 use scenario_edit::geometry::Camera;
-use scenario_edit::layers::LayerId;
+
 use serde_json::{Value, json};
 
 use super::camera::{DEFAULT_ASPECT, Pose};
@@ -96,7 +96,7 @@ impl Job {
 #[derive(Default)]
 struct Wanted {
     open: Option<(u64, Job)>,
-    look: Option<LookParams>,
+    look: Option<LevelLook>,
     size: Option<[u32; 2]>,
     /// The placements of the level that opened at this `world_rev`.
     place: Option<(u64, Vec<Placement>)>,
@@ -365,7 +365,7 @@ struct Sent {
     /// `Session::world_rev`: another level opened.
     world: Option<u64>,
     placements: Option<u64>,
-    look: Option<LookParams>,
+    look: Option<LevelLook>,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
 }
@@ -570,7 +570,7 @@ impl LevelView {
             self.sent.world = Some(world);
             wanted.open = Some((world, job));
         }
-        let look = look_of(app, now);
+        let look = crate::app::environment::level_inputs(app, now).with_layers(&app.layers);
         if self.sent.look.as_ref() != Some(&look) {
             wanted.look = Some(look.clone());
             self.sent.look = Some(look);
@@ -599,27 +599,6 @@ impl LevelView {
     }
 }
 
-/// How the World looks, in the process's words: the sun, clouds and
-/// Lighting the viewport reads, and the layers shown.
-fn look_of(app: &mut App, now: Instant) -> LookParams {
-    let inputs = crate::app::environment::level_inputs(app, now);
-    LookParams {
-        sun: match inputs.sun {
-            level_frame::Sun::Own => SunAt::Own,
-            level_frame::Sun::Hour(h) => SunAt::Hour(h),
-            level_frame::Sun::Angles(a) => SunAt::Angles(a),
-        },
-        sun_scale: inputs.sun_scale,
-        tag_sun: inputs.tag_sun,
-        clouds: inputs.clouds,
-        dynamic: inputs.lighting == native_render::Lighting::Dynamic,
-        view: inputs.look.id().into(),
-        world: app.layers.visible(LayerId::Structure),
-        transparent: app.layers.transparent_geometry,
-        objects: app.layers.visible(LayerId::Objects),
-        fog: app.layers.visible(LayerId::Fog),
-    }
-}
 
 impl Play {
     /// Once a frame: the renderer's process follows the open level, and the

@@ -24,6 +24,7 @@ on:
       - 'crates/engine/hud-kit-core/**'
       - 'crates/tools/scenario-core/**'
       - 'crates/tools/scenario-edit/**'
+      - 'crates/tools/level-picture/**'
       - 'crates/tools/geometry-edit/**'
       - 'Cargo.lock'
       - '.github/workflows/studio.yml'
@@ -185,7 +186,7 @@ jobs:
           - name: Map loading
             packages: -p native-render -p game-render -p tags-material
           - name: Content tools
-            packages: -p hud-kit -p hud-kit-core -p scenario-core -p scenario-edit -p geometry-edit
+            packages: -p hud-kit -p hud-kit-core -p scenario-core -p scenario-edit -p geometry-edit -p level-picture
             scheduling: true
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
