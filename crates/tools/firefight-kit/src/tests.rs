@@ -21,7 +21,7 @@ fn fixture() -> Vec<u8> {
 }
 
 /// [`KIT_VERSION`] and the digest of the fixture's kit at that version.
-const VERSIONED_BUILD: (u32, &str) = (7, "cd0dacff26e9de38f0c7c29452977e280f53e66fcf7e7cba75c29df80c9d1a13");
+const VERSIONED_BUILD: (u32, &str) = (8, "read this digest from the failing assertion");
 
 /// Every cache of a built kit keys on [`KIT_VERSION`] (the built-in kits'
 /// stamps, a map item's ground, a Forge ground), so the bytes a build
