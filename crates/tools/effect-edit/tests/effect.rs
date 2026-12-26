@@ -1299,3 +1299,73 @@ fn edits_come_from_json() {
     assert!(serde_json::from_str::<Edit>(r#"{"edit": "remove", "item": 1}"#).is_err());
     serde_json::to_string(&time(&e)).expect("a timeline goes out as text");
 }
+
+#[test]
+fn items_lie_on_rows_that_nothing_shares_at_once() {
+    let mut e = open();
+    let rows = |e: &EffectTag| -> Vec<(Kind, usize)> {
+        time(e).items.iter().map(|i| (i.kind, i.row)).collect()
+    };
+    assert_eq!(
+        rows(&e),
+        [
+            (Kind::Sound, 0),
+            (Kind::Decal, 1),
+            (Kind::Particles, 2),
+            (Kind::Light, 3),
+        ]
+    );
+    // A second sound at the same time needs a row, next to the first; a
+    // later one goes on the first again.
+    for event in [0, 2] {
+        e.apply(&Edit::Add {
+            kind: Kind::Sound,
+            reference: None,
+            marker: None,
+            at: Place::Event(event),
+        })
+        .expect("a sound");
+    }
+    assert_eq!(
+        rows(&e),
+        [
+            (Kind::Sound, 0),
+            (Kind::Decal, 2),
+            (Kind::Sound, 1),
+            (Kind::Particles, 3),
+            (Kind::Light, 4),
+            (Kind::Sound, 0),
+        ]
+    );
+}
+
+#[test]
+fn a_curve_gives_the_games_own_line_to_draw() {
+    let e = open();
+    let size = e.line(curve(CurveName::Size), 5).expect("a line");
+    all_close(&size.values, &[0.1, 0.325, 0.55, 0.775, 1.0]);
+    assert!(size.to.is_empty() && size.colours.is_empty());
+    let life = e.line(curve(CurveName::Lifespan), 2).expect("a line");
+    all_close(&life.values, &[1.0; 2]);
+    all_close(&life.to, &[2.0; 2]);
+    let tint = e.line(curve(CurveName::Tint), 2).expect("a strip");
+    assert!(tint.values.is_empty());
+    all_close(&tint.colours[1], &[0.2, 0.4, 0.6, 1.0]);
+}
+
+#[test]
+fn an_edit_says_what_it_does() {
+    let words = |text: &str| serde_json::from_str::<Edit>(text).expect("an edit").label();
+    assert_eq!(
+        words(r#"{"edit": "add", "kind": "light_volume", "at": {"time": 1.0}}"#),
+        "add light volume"
+    );
+    assert_eq!(
+        words(r#"{"edit": "remove", "items": []}"#),
+        "remove 0 items"
+    );
+    assert_eq!(
+        words(r#"{"edit": "effect_field", "field": "damage_radius", "value": {"number": 2.0}}"#),
+        "set damage radius"
+    );
+}

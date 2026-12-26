@@ -48,7 +48,7 @@ App::land -> Session::install / install_package / install_derived / open_referen
    (`Session::read_options`: whether scenes are built, the disc's scene
    palette, the cached scenes) and starts the worker. The old level
    closes at once. The side panels stay quiet while the read runs. After
-   750 ms the footer offers **Cancel** on every bench.
+   750 ms the status bar offers **Cancel** on every bench.
 3. The worker runs `work`: for a package, `session::package_source`
    resolves the patch over the disc's map (the disc's map alone, with
    the reason, when it does not resolve); for a new map,
@@ -164,8 +164,7 @@ file can be missing during open.
 ### The World while a level loads
 
 For the first 750 ms of a scenario read the editor stays quiet. On longer
-reads the right end of the footer shows the level and **Cancel**. On a
-narrow window a close icon offers the same action with a tooltip.
+reads the status bar shows the level and **Cancel**.
 The read leaves the Tags inspector and World clear. After the read,
 `PlayUi::world_note` draws one dim line in the World until the renderer's
 own process has drawn the level ([level-view.md](level-view.md)). Its
@@ -291,7 +290,7 @@ each, and an agent's call. It waits for a write in flight first.
 |---|---|
 | `main.rs` | sets `app.loads.background` for the window; adds `"loading"`, `"reading"` and `"saving"` to the redraw's busy reasons; polls between frames |
 | `ui.rs` | `Studio::frame` polls and `Studio::moving` keeps frames coming |
-| `ui/frame/footer.rs` | `draw_slot` draws the read as the activity element (`Opening <level> · <stage>`, its bar filled by the stages read) with **Cancel** ([activity.md](activity.md)) |
+| `ui/shell/foot.rs` | `work_cells` makes the read a cell of the status bar (`Opening <level> · <stage>`, its bar filled by the stages read) with **Cancel** ([activity.md](activity.md)) |
 | `ui/play/loading.rs` | `draw` paints the World's waiting line |
 | `App::loading()` | the open in flight as a `Progress` (label, stage, step of total, elapsed) |
 | `App::wait_loads()` | blocks until the open in flight, the reads and the save beside it land (tests) |

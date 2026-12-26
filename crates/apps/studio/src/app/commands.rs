@@ -23,6 +23,7 @@ mod quick_open;
 pub(crate) use quick_open::QuickTags;
 
 use super::assets::{self, Query, Root};
+use super::editing::refusal_text;
 use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 
 /// Commands that the menus and the palette can dispatch directly. Each is
@@ -968,19 +969,6 @@ impl App {
         }
     }
 
-    /// [`Action::SetArea`]: a refusal's sentence goes to the status line
-    /// and the document stays as it was.
-    pub(super) fn set_area(
-        &mut self,
-        index: usize,
-        area: Option<scenario_edit::marker_view::game_markers::Area>,
-        merge: Option<u64>,
-    ) {
-        if let Err(e) = self.session.set_area(index, area, merge) {
-            self.error(refusal_text(&e));
-        }
-    }
-
     /// [`Action::ConvertHill`].
     pub(super) fn convert_hill(&mut self, index: usize) {
         match self.session.convert_hill(index) {
@@ -1095,13 +1083,4 @@ pub fn playlist_change(before: &[EditHopper], after: &[EditHopper]) -> Option<(u
         "change to"
     };
     Some((i, format!("{what} {name}")))
-}
-
-/// An edit's refusal as the status line says it: a refusal that names
-/// itself is the sentence alone.
-fn refusal_text(e: &scenario_edit::Error) -> String {
-    match e {
-        scenario_edit::Error::Declined(why) => why.clone(),
-        other => other.to_string(),
-    }
 }

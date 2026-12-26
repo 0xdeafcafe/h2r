@@ -152,3 +152,46 @@ fn a_point_is_in_a_polygon_or_not() {
     assert!(holds(&l, [1.0, 3.0]) && holds(&l, [3.0, 1.0]));
     assert!(!holds(&l, [3.0, 3.0]) && !holds(&l, [5.0, 1.0]));
 }
+
+/// A hall and a store beside it, a doorway between them.
+fn hall_and_store() -> Plan {
+    let mut plan = crate::fixtures::one_room(10.0, 7.5);
+    plan.floors[0].rooms.push(Room {
+        name: "Store".into(),
+        outline: vec![[10.0, 0.0], [15.0, 0.0], [15.0, 7.5], [10.0, 7.5]],
+        roof: Roof::Closed,
+    });
+    plan.doorways.push(Doorway {
+        floor: 0,
+        between: ["Hall".into(), "Store".into()],
+        at: [10.0, 3.0],
+        width: 1.5,
+        height: 2.0,
+    });
+    plan
+}
+
+#[test]
+fn a_wall_moves_with_the_room_behind_it_and_its_doorway() {
+    let plan = hall_and_store();
+    let moved = plan.move_wall(0, 0, 1, 2.0).unwrap();
+    assert_eq!(
+        moved.floors[0].rooms[0].outline,
+        [[0.0, 0.0], [12.0, 0.0], [12.0, 7.5], [0.0, 7.5]]
+    );
+    assert_eq!(
+        moved.floors[0].rooms[1].outline,
+        [[12.0, 0.0], [15.0, 0.0], [15.0, 7.5], [12.0, 7.5]]
+    );
+    assert_eq!(moved.doorways[0].at, [12.0, 3.0]);
+    assert_eq!(moved.move_wall(0, 0, 1, -2.0).unwrap(), plan);
+
+    // The far wall is the hall's alone.
+    let taller = plan.move_wall(0, 0, 2, 1.0).unwrap();
+    assert_eq!(taller.floors[0].rooms[0].outline[2], [10.0, 8.5]);
+    assert_eq!(taller.floors[0].rooms[1], plan.floors[0].rooms[1]);
+    // Off the grid, and through the wall behind it.
+    assert!(plan.move_wall(0, 0, 1, 0.3).is_err());
+    assert!(plan.move_wall(0, 0, 1, 6.0).is_err());
+    assert!(plan.move_wall(0, 0, 9, 1.0).is_err() && plan.move_wall(3, 0, 0, 1.0).is_err());
+}

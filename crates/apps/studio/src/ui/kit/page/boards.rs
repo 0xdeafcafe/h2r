@@ -1,0 +1,268 @@
+//! The page's node graph and timeline, small ones that can be tried: they
+//! do what the parts answer, as a screen does.
+
+use dear_imgui_rs::Ui;
+
+use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
+use crate::ui::kit::tokens::{self as t, wire::{COLOUR, NUMBER}};
+
+/// What the two hold.
+pub(super) struct Boards {
+    view: View,
+    /// The nodes: a number, their name and their place.
+    nodes: Vec<(u32, String, [f32; 2])>,
+    wires: Vec<(End, End, Vec<[i32; 2]>)>,
+    amount: f32,
+    span: Span,
+    clips: Vec<(u32, [f32; 2])>,
+    keys: Vec<Key>,
+    open: bool,
+    muted: bool,
+    high: f32,
+    range: Option<[f32; 2]>,
+}
+
+const fn end(node: u32, row: usize, gives: bool) -> End {
+    End { node, row, gives }
+}
+
+impl Default for Boards {
+    fn default() -> Self {
+        let node = |id, name: &str, at| (id, name.to_owned(), at);
+        Self {
+            view: View::default(),
+            nodes: vec![node(1, "Paint", [0.0, 0.0]), node(2, "Scratches", [208.0, 56.0]), node(3, "Surface", [416.0, 24.0])],
+            wires: vec![(end(1, 0, true), end(2, 0, false), Vec::new())],
+            amount: 0.7,
+            span: Span::default(),
+            clips: vec![(1, [0.0, 0.6]), (2, [0.1, 0.9]), (3, [0.0, 0.3])],
+            keys: vec![Key { id: 1, at: 0.0, value: Some(0.2) }, Key { id: 2, at: 0.2, value: Some(0.9) }, Key { id: 3, at: 0.8, value: Some(0.1) }],
+            open: true,
+            muted: false,
+            high: 60.0,
+            range: None,
+        }
+    }
+}
+
+impl Boards {
+    fn canvas(&mut self, ui: &Ui, size: [f32; 2]) {
+        let joined = |e: End| self.wires.iter().any(|w| w.0 == e || w.1 == e);
+        let dot = |node, row, gives, name: &'static str, colour, now| Dot { name, does: "What it carries, and its value now", colour, joined: joined(end(node, row, gives)), now };
+        let nodes: Vec<Node<'_>> = self
+            .nodes
+            .iter()
+            .map(|(id, name, at)| {
+                let (takes, gives) = match id {
+                    1 => (vec![], vec![dot(1, 0, true, "Colour", COLOUR, Now::Nothing), dot(1, 1, true, "Alpha", NUMBER, Now::Nothing)]),
+                    2 => (
+                        vec![dot(2, 0, false, "Colour", COLOUR, Now::Colour([0.5; 3])), dot(2, 1, false, "Amount", NUMBER, Now::Number { value: self.amount, step: 0.01 })],
+                        vec![dot(2, 0, true, "Colour", COLOUR, Now::Nothing)],
+                    ),
+                    _ => (vec![dot(3, 0, false, "Colour", COLOUR, Now::Colour([0.6, 0.5, 0.3])), dot(3, 1, false, "Gloss", NUMBER, Now::Words("0.50"))], vec![]),
+                };
+                let wrong = (*id == 3 && !joined(end(3, 0, false))).then_some("Nothing gives it a colour. Join one");
+                let icon = [Icon::Picture, Icon::Paint, Icon::Colour][(*id as usize - 1).min(2)];
+                Node { id: *id, at: *at, icon, name, does: "One of the page's nodes", picture: (*id == 1).then_some(None), takes, gives, wrong, off: false }
+            })
+            .collect();
+        let wires: Vec<Wire<'_>> = self.wires.iter().map(|w| Wire { from: w.0, to: w.1, bends: &w.2 }).collect();
+        let colour = |e: End| nodes.iter().find(|n| n.id == e.node).and_then(|n| if e.gives { n.gives.get(e.row) } else { n.takes.get(e.row) }).map(|d| d.colour);
+        let joins = |a: End, b: End| if a.node == b.node || colour(a) != colour(b) { Err("Those two do not go together".to_owned()) } else { Ok(()) };
+        let hits = Canvas { id: "kit-graph", nodes: &nodes, wires: &wires, groups: &[], joins: &joins, off: None }.show(ui, size, &mut self.view);
+        for hit in hits {
+            match hit {
+                graph::Hit::Moved { places, .. } => {
+                    for (id, at) in places {
+                        if let Some(n) = self.nodes.iter_mut().find(|n| n.0 == id) {
+                            n.2 = at;
+                        }
+                    }
+                }
+                graph::Hit::Join { from, to, was } => {
+                    self.wires.retain(|w| w.1 != to && Some(w.1) != was);
+                    self.wires.push((from, to, Vec::new()));
+                }
+                graph::Hit::Cut(to) => self.wires.retain(|w| w.1 != to),
+                graph::Hit::Bend { to, bends, .. } => {
+                    if let Some(w) = self.wires.iter_mut().find(|w| w.1 == to) {
+                        w.2 = bends;
+                    }
+                }
+                graph::Hit::Number { value, .. } => self.amount = value.clamp(0.0, 1.0),
+                graph::Hit::Name { node, name } => {
+                    if let Some(n) = self.nodes.iter_mut().find(|n| n.0 == node).filter(|_| !name.is_empty()) {
+                        n.1 = name;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn time(&mut self, ui: &Ui, size: [f32; 2]) {
+        let clip = |id: u32, name: &'static str, colour| {
+            let [from, to] = self.clips.iter().find(|c| c.0 == id).map_or([0.0; 2], |c| c.1);
+            Clip { id, from, to, name, does: "One of the page's bars", colour, moves: true, trims: [true; 2], fades: (id == 1).then_some([0.0, 0.1]), spread: (id == 2).then_some([from - 0.05, from + 0.05]) }
+        };
+        let mut tracks = vec![
+            Track { id: 1, icon: Some(Icon::Sound), name: "fire_burst", does: "A sound", note: "whole", clips: vec![clip(1, "fire_burst", ink::SOUND)], wave: &[0.1, 0.8, 0.6, 0.4, 0.3, 0.2, 0.1], ..Track::default() },
+            Track { id: 2, icon: Some(Icon::Fog), name: "smoke", does: "Particles", note: "at the trigger", folds: Some(self.open), muted: Some(self.muted), clips: vec![clip(2, "smoke", ink::PARTICLE)], ..Track::default() },
+        ];
+        if self.open {
+            let line = self.keys.iter().map(|k| [k.at, k.value.unwrap_or(0.0)]).collect();
+            tracks.push(Track { id: 3, depth: 1, icon: Some(Icon::Curve), name: "How big", does: "Its size over its life", high: self.high, keys: self.keys.clone(), lines: vec![line], ends: Some(["0.40", "0"]), ..Track::default() });
+        }
+        tracks.push(Track { id: 4, icon: Some(Icon::Decal), name: "scorch", does: "A decal", clips: vec![clip(3, "scorch", ink::PICTURE)], wrong: Some("Not in this level"), ..Track::default() });
+        let line = Timeline { id: "kit-time", length: 1.0, clock: Clock::Seconds, step: 1.0 / 30.0, tracks: &tracks, marks: &[], range: self.range, snap: true, takes: None, off: None };
+        for hit in line.show(ui, size, &mut self.span) {
+            match hit {
+                timeline::Hit::Moved { clips, .. } => {
+                    for (id, from) in clips {
+                        if let Some(c) = self.clips.iter_mut().find(|c| c.0 == id) {
+                            c.1 = [from, from + c.1[1] - c.1[0]];
+                        }
+                    }
+                }
+                timeline::Hit::Trimmed { clip, from, to, .. } => {
+                    if let Some(c) = self.clips.iter_mut().find(|c| c.0 == clip) {
+                        c.1 = [from, to];
+                    }
+                }
+                timeline::Hit::KeysMoved { keys, .. } => {
+                    for k in keys {
+                        if let Some(own) = self.keys.iter_mut().find(|o| o.id == k.id) {
+                            *own = k;
+                        }
+                    }
+                }
+                timeline::Hit::Folded(_) => self.open = !self.open,
+                timeline::Hit::Muted(_) => self.muted = !self.muted,
+                timeline::Hit::High { high, .. } => self.high = high,
+                timeline::Hit::Range(range) => self.range = range,
+                _ => {}
+            }
+        }
+    }
+}
+
+pub(super) fn draw(ui: &Ui, b: &mut Boards) {
+    ui.text_colored(t::LABEL, "Node graph: drag from a dot to join, drag nodes, wheel to zoom, F to fit");
+    b.canvas(ui, [900.0, 300.0]);
+    ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Timeline: drag a bar, its ends or its corners, drag keys, Shift on the ruler sets what repeats");
+    b.time(ui, [900.0, 200.0]);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::app::App;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+    use crate::ui::kit::page::{SAMPLE, show_part};
+
+    fn page() -> (Headless, App) {
+        let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
+        let mut app = App::new();
+        app.open_page("kit").unwrap();
+        show_part(7);
+        SAMPLE.with(|s| s.borrow_mut().boards = Boards::default());
+        h.step(&mut app, &Step::Wait(3)).unwrap();
+        (h, app)
+    }
+
+    fn picked(b: &Boards) -> BTreeSet<u32> {
+        b.view.picked.clone()
+    }
+
+    fn see<T>(read: impl FnOnce(&Boards) -> T) -> T {
+        SAMPLE.with(|s| read(&s.borrow().boards))
+    }
+
+    /// Press on `from`, go to `to` and let go.
+    fn drag(h: &mut Headless, app: &mut App, from: &str, to: &str) {
+        for step in [Step::Hover(from.into()), Step::Down, Step::Move(to.into()), Step::Up, Step::Wait(2)] {
+            h.step(app, &step).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_line_is_dragged_to_a_dot_moved_and_dropped() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        drag(&mut h, &mut app, "##kit-graph-out-2-0", "##kit-graph-in-3-0");
+        let ends = |b: &Boards| b.wires.iter().map(|w| (w.0, w.1)).collect::<Vec<_>>();
+        assert!(see(ends).contains(&(end(2, 0, true), end(3, 0, false))));
+        // Two kinds that do not go together stay apart.
+        drag(&mut h, &mut app, "##kit-graph-out-1-1", "##kit-graph-in-3-0");
+        assert_eq!(see(ends).len(), 2);
+        // A joined dot gives up its wire: onto another it moves, onto
+        // nothing it goes.
+        drag(&mut h, &mut app, "##kit-graph-in-2-0", "##kit-graph-in-3-0");
+        assert_eq!(see(ends), [(end(1, 0, true), end(3, 0, false))]);
+        drag(&mut h, &mut app, "##kit-graph-in-3-0", "##kit-graph@20,280");
+        assert!(see(ends).is_empty());
+    }
+
+    #[test]
+    fn nodes_are_picked_moved_and_named() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        let node = "###kit-graph-node-2";
+        let was = see(|b| b.nodes[1].2);
+        let ([x, y, ..], _) = h.scene.find(node).unwrap();
+        drag(&mut h, &mut app, &format!("{node}@60,10"), &format!("{},{}", x + 60.0 + 41.0, y + 10.0 + 24.0));
+        assert_eq!(see(picked), BTreeSet::from([2]));
+        assert_eq!(see(|b| b.nodes[1].2), [was[0] + 40.0, was[1] + 24.0], "on the grid");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::LeftArrow, 1)).unwrap();
+        assert_eq!(see(|b| b.nodes[1].2), [was[0] + 32.0, was[1] + 24.0]);
+
+        h.step(&mut app, &Step::Click(format!("{node}@60,10"), Button::Double)).unwrap();
+        for step in [Step::Wait(2), Step::Type(" too".into()), Step::Key(dear_imgui_rs::Key::Enter, 1), Step::Wait(2)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert!(see(|b| b.nodes[1].1.contains("too")), "{}", see(|b| b.nodes[1].1.clone()));
+
+        drag(&mut h, &mut app, "##kit-graph@4,4", "##kit-graph@880,290");
+        assert_eq!(see(picked).len(), 3, "a box picks what it touches");
+        drag(&mut h, &mut app, "##kit-graph-value-2-1", "##kit-graph-value-2-1@60,10");
+        assert!(see(|b| b.amount) > 0.7);
+    }
+
+    #[test]
+    fn bars_and_keys_are_dragged_and_tracks_fold() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        let bar = |b: &Boards, id: u32| b.clips.iter().find(|c| c.0 == id).unwrap().1;
+        let long = |v: [f32; 2]| v[1] - v[0];
+        let was = see(|b| bar(b, 2));
+        let ([x, y, x1, _], _) = h.scene.find("###kit-time-clip-2").unwrap();
+        drag(&mut h, &mut app, "###kit-time-clip-2", &format!("{},{}", (x + x1) * 0.5 + 60.0, y + 8.0));
+        let now = see(|b| bar(b, 2));
+        assert!(now[0] > was[0] + 0.05 && (long(now) - long(was)).abs() < 1e-4, "{was:?} {now:?}");
+        // Its end alone.
+        let ([_, y, x1, _], _) = h.scene.find("###kit-time-clip-2").unwrap();
+        drag(&mut h, &mut app, &format!("{},{}", x1 - 2.0, y + 8.0), &format!("{},{}", x1 - 80.0, y + 8.0));
+        let cut = see(|b| bar(b, 2));
+        assert_eq!(cut[0], now[0]);
+        assert!(long(cut) < long(now) - 0.05, "{now:?} {cut:?}");
+
+        let ([x, y, ..], _) = h.scene.find("##kit-time-key-2").unwrap();
+        drag(&mut h, &mut app, "##kit-time-key-2", &format!("{},{}", x + 60.0, y + 20.0));
+        let key = see(|b| b.keys[1]);
+        assert!(key.at > 0.2 && key.value.unwrap() < 0.9, "{key:?}");
+
+        h.step(&mut app, &Step::Click("##kit-time-ruler".into(), Button::Left)).unwrap();
+        assert!(see(|b| b.span.head) > 0.3);
+        h.step(&mut app, &Step::Click("##kit-time-fold-2".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(h.scene.find("##kit-time-key-2").is_err(), "its curve is folded away");
+        h.step(&mut app, &Step::Click("##kit-time-mute-2".into(), Button::Left)).unwrap();
+        assert!(see(|b| b.muted));
+    }
+}

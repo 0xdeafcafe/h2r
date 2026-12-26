@@ -1,11 +1,157 @@
-//! The scenario tool's edits of many placements at once and the camera
-//! commands: delete and duplicate a multi-selection, place a new entry
-//! where the cursor met the level, frame the selection.
-use scenario_edit::BlockKind;
+//! The scenario tool's edits of the level that need nothing but the level:
+//! what a click selects, a drag's steps, volumes and areas, delete and
+//! duplicate a multi-selection, place a new entry where the cursor met the
+//! level, frame the selection. The browser build runs the same ones
+//! (docs/apps/studio-web/viewport-desk.md, "The shell"); what a build keeps
+//! round a selection is its `App::picking`.
+use scenario_edit::marker_view::game_markers::Area;
+use scenario_edit::nav_view::NavPick;
+use scenario_edit::volumes::{Frame, VolumeKind};
+use scenario_edit::{BlockKind, LabelKind, Session};
 
 use super::App;
 
+/// An edit's refusal as the status line says it: a refusal that names
+/// itself is the sentence alone.
+pub(super) fn refusal_text(e: &scenario_edit::Error) -> String {
+    match e {
+        scenario_edit::Error::Declined(why) => why.clone(),
+        other => other.to_string(),
+    }
+}
+
 impl App {
+    /// Select one entry, or nothing. A click on open sky selects nothing
+    /// and keeps its pick.
+    pub(super) fn pick_entry(&mut self, entry: Option<(BlockKind, usize)>) {
+        self.picking(entry.is_some(), |s| {
+            s.select(entry);
+            Ok(())
+        });
+        self.set_highlighted_uses(Vec::new());
+    }
+
+    pub(super) fn toggle_entry(&mut self, entry: (BlockKind, usize)) {
+        self.picking(true, |s| {
+            s.toggle_select(entry);
+            Ok(())
+        });
+    }
+
+    pub(super) fn pick_volume(&mut self, index: Option<usize>) {
+        let count = self.session.volumes().map_or(0, |v| v.triggers.len());
+        if let Some(i) = index.filter(|&i| i >= count) {
+            return self.error(format!("no trigger volume {i} (the map has {count})"));
+        }
+        self.picking(index.is_some(), |s| {
+            s.select_volume(index);
+            Ok(())
+        });
+    }
+
+    pub(super) fn pick_surface(&mut self, index: Option<usize>) {
+        let count = self.session.collision().map_or(0, |c| c.surfaces.len());
+        if let Some(i) = index.filter(|&i| i >= count) {
+            return self.error(format!("no collision surface {i} (the map has {count})"));
+        }
+        self.picking(index.is_some(), |s| {
+            s.select_surface(index);
+            Ok(())
+        });
+    }
+
+    pub(super) fn pick_nav(&mut self, pick: Option<NavPick>) {
+        if let Some(p) = pick.filter(|&p| !self.session.has_nav(p)) {
+            return self.error(format!("no {} {} on this scenario", p.kind(), p.index()));
+        }
+        self.picking(pick.is_some(), |s| {
+            s.select_nav(pick);
+            Ok(())
+        });
+    }
+
+    /// One frame of a drag, or an error line.
+    pub(super) fn gesture<T>(&mut self, step: impl FnOnce(&mut Session) -> scenario_edit::Result<T>) {
+        let r = step(&mut self.session);
+        self.ok_or_log(r);
+    }
+
+    /// Add a trigger volume over `frame`, or where the camera looks;
+    /// `kill` makes it one that kills.
+    pub(super) fn add_volume(&mut self, frame: Option<Frame>, kill: bool) {
+        let made = self.picking(false, |s| if kill { s.make_kill_volume(frame) } else { s.add_volume(frame) });
+        if let Some(i) = made {
+            let what = if kill { "kill volume" } else { "trigger volume" };
+            self.info(format!("added {what} {i}"));
+        }
+    }
+
+    /// Set a netgame flag's area: a refusal's sentence goes to the status
+    /// line and the document stays as it was.
+    pub(super) fn set_area(&mut self, index: usize, area: Option<Area>, merge: Option<u64>) {
+        if let Err(e) = self.session.set_area(index, area, merge) {
+            self.error(refusal_text(&e));
+        }
+    }
+
+    /// Place a ground label at `at`, facing `facing`.
+    pub(super) fn place_label_at(&mut self, kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16) {
+        let r = self.session.add_label_at(kind, at, facing, team, phase);
+        if let Some(n) = self.ok_or_log(r) {
+            self.info(format!(
+                "placed {} on netgame flag {n} at {:.2}, {:.2}, {:.2}",
+                kind.text(),
+                at[0],
+                at[1],
+                at[2]
+            ));
+        }
+    }
+
+    /// Delete what is selected: the placements, else the trigger volume.
+    pub(super) fn delete_picked(&mut self) {
+        if self.session.selection().len() > 1 {
+            return self.delete_selection();
+        }
+        match (self.session.selected(), self.session.selected_volume()) {
+            (Some((kind, i)), _) => self.delete_entry(kind, i),
+            (None, Some(i)) => self.remove_volume(VolumeKind::Trigger, i),
+            (None, None) => self.error("select a placement to delete"),
+        }
+    }
+
+    /// Copy what is selected in place.
+    pub(super) fn duplicate_picked(&mut self) {
+        if self.session.selection().len() > 1 {
+            return self.duplicate_selection();
+        }
+        match self.session.selected() {
+            Some((kind, i)) => self.duplicate_entry(kind, i),
+            None => self.error("select a placement to duplicate"),
+        }
+    }
+
+    pub(super) fn delete_entry(&mut self, kind: BlockKind, i: usize) {
+        let r = self.session.remove_entry(kind, i);
+        if self.ok_or_log(r).is_some() {
+            self.info(format!("deleted {kind:?} {i}"));
+        }
+    }
+
+    pub(super) fn duplicate_entry(&mut self, kind: BlockKind, i: usize) {
+        let r = self.session.add_entry(kind, Some(i));
+        if let Some(n) = self.ok_or_log(r) {
+            self.info(format!("duplicated {kind:?} {i} as {n}"));
+        }
+    }
+
+    pub(super) fn remove_volume(&mut self, kind: VolumeKind, i: usize) {
+        let r = self.session.remove_volume(kind, i);
+        if self.ok_or_log(r).is_some() {
+            self.info(format!("removed {} {i}", kind.noun()));
+        }
+    }
+
     /// Delete every selected placement as one undo step.
     pub(super) fn delete_selection(&mut self) {
         let r = self.session.remove_selection();

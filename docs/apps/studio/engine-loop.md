@@ -1,7 +1,7 @@
 # The engine edit loop
 
 Status: Built. The game goes on from the same moment where a machine snapshot can hold it, and says why where it cannot ([The moment](#the-moment)).
-Code: `crates/apps/studio/src/app/rebuild.rs` (the build, `Rebuild`), `src/app/rebuild/state_code.rs` (whether the code that saves state changed), `src/play/rebuild.rs` (the restart, `Play::drive_rebuild`), `src/play/rebuild/moment.rs` (the moment), `src/api/rebuild.rs` (`game.rebuild`), `src/ui/rebuild.rs` (the button and the wipe). Tests: `src/app/rebuild/tests.rs`, `src/play/rebuild/tests.rs`, `src/play/rebuild/moment_tests.rs`.
+Code: `crates/apps/studio/src/app/rebuild.rs` (the build, `Rebuild`), `src/app/rebuild/state_code.rs` (whether the code that saves state changed), `src/play/rebuild.rs` (the restart, `Play::drive_rebuild`), `src/play/rebuild/moment.rs` (the moment), `src/play/rebuild/renderer.rs` (the renderer's restart), `src/api/rebuild.rs` (`game.rebuild`), `src/ui/rebuild.rs` (the button and the wipe). Tests: `src/app/rebuild/tests.rs`, `src/play/rebuild/tests.rs`, `src/play/rebuild/moment_tests.rs`, `src/play/rebuild/renderer_tests.rs`.
 Switch: none.
 
 Edit an engine crate, press **Rebuild game**, and the open World shows the
@@ -30,7 +30,7 @@ Rebuild game ─> cargo build ─┬─ errors ──> Error List           the 
 2. **The old binary** is what starts again if the new one does not. Where
    cargo is about to write over it, it is copied to `h2-before` beside it
    first.
-3. **Progress** is the footer's line: the crate cargo is on, units done of
+3. **Progress** is the status bar's line: the crate cargo is on, units done of
    all, and the time. The units are cargo's own count, from its progress
    line and its JSON messages (`Output`).
 4. **Errors** are rows of the Error List with their file and line. Opening
@@ -129,12 +129,12 @@ What a rebuild spends its time on, crate by crate:
 
 | Method | Does |
 |---|---|
-| `game.rebuild {profile?, check?}` | starts it and answers its status at once. `profile` is a cargo profile (`dev`, `release`, `play`), or [`engine-loop`](#the-builds-profile) if left out. `check: true` runs `cargo check` and restarts nothing. Refused while one runs |
-| `game.rebuild.status` | `{id, state, build, progress, errors, warnings, log, result}` |
+| `game.rebuild {target?, profile?, check?}` | starts it and answers its status at once. `target` is `game`, or `renderer` for [the process that draws the level without a game](level-view.md#rebuilding-the-renderer). `profile` is a cargo profile (`dev`, `release`, `play`), or [`engine-loop`](#the-builds-profile) if left out. `check: true` runs `cargo check` and restarts nothing. Refused while one runs |
+| `game.rebuild.status` | `{id, target, state, build, progress, errors, warnings, log, result}` |
 | `game.rebuild.cancel` | stops the build. Refused once the new game is starting: `game.stop` ends that |
 
-`build` is `{h2, profile, target, root, check, first}`; `first` is true when
-nothing was built in that profile there before. `state` is `building`, `cancelling`, `restarting` or `going_back` while it
+`build` is `{binary, profile, target, root, check, first}`; its `target` is
+cargo's target directory, and `first` is true when nothing was built in that profile there before. `state` is `building`, `cancelling`, `restarting` or `going_back` while it
 runs, then `done`, `failed` or `cancelled`. `progress` is
 `{crate, step, done, total, elapsed_s}`. `errors` rows are
 `{file, line, col, message, crate, code}`; an error of no file (the
@@ -143,9 +143,9 @@ linker's, cargo's own) has nulls. `result` is:
 | Field | Is |
 |---|---|
 | `state`, `stage`, `why` | how it ended; for `failed`, `build` or `start`, and the reason |
-| `game` | which game runs: `new`, `old` or `none` |
+| `running` | which build of the target runs: `new`, `old` or `none` |
 | `build_s` | the build |
-| `boot_s`, `first_picture_s` | from the old game's stop to the new one in its level, and to its first picture |
+| `boot_s`, `first_picture_s` | from the old game's stop to the new one in its level (for the renderer, to its first answer), and to its first picture |
 | `crates` | the crates compiled |
 | `before`, `after` | the two pictures, PNG files under Studio's output directory (`game/rebuild`); the last five rebuilds' are kept |
 | `moment` | `{held, tick, why}`: whether the game went on from where the old one was, the tick, and why not; null when no game was started again |
@@ -153,11 +153,18 @@ linker's, cargo's own) has nulls. `result` is:
 ```sh
 h2 studio game.rebuild '{"check":true}'
 h2 studio game.rebuild
+h2 studio game.rebuild '{"target":"renderer"}'
 h2 studio game.rebuild.status
+h2 studio view.compare_renderers          # after a renderer rebuild
+h2 studio view.compare_renderers.status
 ```
 
-**Rebuild game** is in the global bar while the last game's `h2` is in a
-cargo target directory (`ui::rebuild::button`). It is **Stop build** while
+With only the renderer rebuilt, the game still draws with the old code:
+[`view.compare_renderers`](level-view.md#the-same-picture-checked) gives how
+far the two pictures are apart, as numbers and a picture.
+
+**Rebuild game** is on the toolbar while the last game's `h2` is in a
+cargo target directory (`ui::rebuild::offers`). It is **Stop build** while
 it builds.
 
 ## Rules and limits

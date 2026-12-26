@@ -21,13 +21,13 @@ pub mod shadows;
 pub mod night;
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use level_frame::Sun;
 use native_render::day_cycle::{self, Night, World};
 use native_render::sun_cycle::{self, Pose};
 use serde_json::{Value, json};
 pub use sky_light::environment::{CycleKind, EnvDoc, PERIOD_MAX, speed_of};
+use timeline::host_clock::Instant;
 
 use crate::app::App;
 use crate::app::light_sets;
@@ -1156,7 +1156,7 @@ pub fn compare(app: &mut App, retail: bool) {
 pub fn json(app: &mut App, now: Instant) -> Value {
     let map = ensure(app).ok();
     let place = map.as_deref().map(|m| store(app).place(m));
-    app.pairing.engine.refresh(now);
+    app.pairing.engine.refresh(std::time::Instant::now());
     let params = app.pairing.engine.params.clone().unwrap_or_default();
     let panels: Vec<Value> = PANELS
         .iter()

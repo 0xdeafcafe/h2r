@@ -158,15 +158,15 @@ impl Out {
 }
 
 /// What the script round the block already has.
-struct Base {
+pub(super) struct Base {
     requires: BTreeSet<String>,
     /// Its one-object and one-zone labels: the map's text, the word and the
     /// kind.
-    labels: Vec<(String, String, Kind)>,
+    pub labels: Vec<(String, String, Kind)>,
 }
 
 impl Base {
-    fn of(src: &str) -> Base {
+    pub fn of(src: &str) -> Base {
         let (tokens, _) = lex::lex_tolerant(src);
         let (script, _) = parse::parse_recovering(&tokens);
         let labels = script.items.iter().filter_map(|item| {
@@ -431,7 +431,7 @@ impl Book {
             }
         };
         self.decls.push(decl);
-        self.names.things.push(Named { name: name.into(), word, kind: thing.kind });
+        self.names.things.push(Named { name: name.into(), word, kind: thing.kind, label: thing.label });
         Ok(())
     }
 }

@@ -506,6 +506,13 @@ impl Chain {
         Ok(())
     }
 
+    /// Forget where the editor has been: only the link in front stays.
+    pub fn clear(&mut self) {
+        let current = self.current().cloned();
+        self.cursor = current.as_ref().map(|_| 0);
+        self.links = current.into_iter().collect();
+    }
+
     /// Go to link `i` (a click on a chain link), keeping the others.
     pub fn restore(&mut self, i: Option<usize>) {
         self.cursor = i.filter(|i| *i < self.links.len());
@@ -513,7 +520,7 @@ impl Chain {
 }
 
 /// The tag library sidebar's scope: the open level's tags, every tag
-/// across the maps and packages, or the changed ones.
+/// across the maps and packages, the changed ones or the favourites.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LibraryScope {
     /// The open level's tags.
@@ -523,6 +530,8 @@ pub enum LibraryScope {
     Everything,
     /// The tags a package or an edit of the open level changes (**Changed**).
     Changed,
+    /// The open level's tags the user marked (**Favourites**).
+    Favourites,
 }
 
 impl LibraryScope {
@@ -532,6 +541,7 @@ impl LibraryScope {
             LibraryScope::Scenario => "scenario",
             LibraryScope::Everything => "all",
             LibraryScope::Changed => "changed",
+            LibraryScope::Favourites => "favourites",
         }
     }
 
@@ -540,6 +550,7 @@ impl LibraryScope {
             "scenario" => Some(LibraryScope::Scenario),
             "all" | "everything" => Some(LibraryScope::Everything),
             "changed" => Some(LibraryScope::Changed),
+            "favourites" => Some(LibraryScope::Favourites),
             _ => None,
         }
     }

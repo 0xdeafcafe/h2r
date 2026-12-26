@@ -170,7 +170,7 @@ pub(super) fn draw(ui: &Ui) {
     for l in labels {
         let [w, h] = ui.calc_text_size(&l.chord);
         let (a, b) = place(l.min, l.max, [w + 8.0, h + 2.0], screen, &placed);
-        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] + 1.0, b[1] + 2.0], [0.0, 0.0, 0.0, 0.5]).filled(true).build();
+        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] + 1.0, b[1] + 2.0], t::LABEL_SHADE).filled(true).build();
         dl.add_rect(a, b, t::TEXT).filled(true).build();
         dl.add_text([a[0] + 4.0, a[1] + 1.0], t::DOCUMENT, &l.chord);
         placed.push((a, b));
@@ -207,8 +207,17 @@ const LETTERS: [(Key, char); 36] = [
 
 /// The letter pressed this frame, with no modifier.
 pub(super) fn letter(ui: &Ui) -> Option<char> {
+    if ui.io().key_alt() { None } else { bare_letter(ui) }
+}
+
+/// The letter pressed this frame with Option held and nothing else.
+pub(super) fn option_letter(ui: &Ui) -> Option<char> {
+    if ui.io().key_alt() { bare_letter(ui) } else { None }
+}
+
+fn bare_letter(ui: &Ui) -> Option<char> {
     let io = ui.io();
-    if io.key_ctrl() || io.key_super() || io.key_alt() || io.want_text_input() {
+    if io.key_ctrl() || io.key_super() || io.want_text_input() {
         return None;
     }
     LETTERS.iter().find(|(k, _)| ui.is_key_pressed(*k)).map(|(_, c)| *c)

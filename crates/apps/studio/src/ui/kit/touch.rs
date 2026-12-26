@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{Key, MouseButton, StyleStackToken, StyleVar, Ui, sys};
+use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, WindowFlags, sys};
 
 use super::tips::{self, Tip};
 use super::tokens as t;
@@ -65,6 +65,13 @@ impl Touch {
         // SAFETY: names the key's owner on the UI thread's context.
         unsafe { sys::igSetKeyOwner(key as sys::ImGuiKey, self.id, 0) };
         ui.is_key_pressed(key)
+    }
+
+    /// Its menu is asked for: a right click on it, or the menu key or
+    /// Shift+F10 while it has the keyboard.
+    pub(crate) fn asks_menu(&self, ui: &Ui) -> bool {
+        let clicked = self.hovered && theme::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right);
+        clicked || self.key(ui, Key::Menu) || (ui.io().key_shift() && self.key(ui, Key::F10))
     }
 
     /// The keyboard's ring inside its edge (white on the accent), and the
@@ -168,6 +175,20 @@ pub(crate) fn end_at(ui: &Ui, at: [f32; 2]) {
     ui.dummy([0.0, 0.0]);
 }
 
+/// Parts the keyboard does not stop at: the pieces of a larger part that
+/// has its own keys for them, such as a node's dots.
+pub(crate) fn aside<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
+    let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));
+    let was = ASIDE.replace(true);
+    let out = body();
+    ASIDE.set(was);
+    out
+}
+
+thread_local! {
+    static ASIDE: Cell<bool> = const { Cell::new(false) };
+}
+
 /// Items one under another with no gap: rows.
 pub(crate) fn tight<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
@@ -186,7 +207,28 @@ pub(crate) fn over(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
 /// A child window of `size` whose parts are part of the window's own
 /// keyboard order: Tab goes in and out of it.
 pub(crate) fn scroll(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).build(ui, body);
+    child(ui, id, size, WindowFlags::empty(), body);
+}
+
+/// [`scroll`] for a sheet that moves in its own way: no bars, and the
+/// wheel is its own.
+pub(crate) fn still(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    child(ui, id, size, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, body);
+}
+
+fn child(ui: &Ui, id: &str, size: [f32; 2], flags: WindowFlags, body: impl FnOnce()) {
+    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).flags(flags).build(ui, body);
+}
+
+/// The part just drawn shows `shown`, its words cut to fit: what the tests
+/// measure is what is on the screen.
+pub(crate) fn cut_to(words: &str, shown: &str) {
+    #[cfg(feature = "native")]
+    if words != shown {
+        crate::probe::shown_last_item(shown);
+    }
+    #[cfg(not(feature = "native"))]
+    let _ = (words, shown);
 }
 
 /// The parts drawn in one frame that the keyboard should reach, for the
@@ -209,10 +251,12 @@ pub(crate) mod roll {
         ROLL.with(|r| r.borrow_mut().take()).unwrap_or_default()
     }
 
-    /// Part `id` was drawn. One that is off, or held in a state, is not on
-    /// Tab's way.
+    /// Part `id` was drawn. One that is off, held in a state or [`aside`]
+    /// is not on Tab's way.
+    ///
+    /// [`aside`]: super::aside
     pub(in crate::ui::kit) fn call(id: u32, name: &str) {
-        if crate::theme::posed().is_some() || crate::theme::off_now().is_some() {
+        if super::ASIDE.get() || crate::theme::posed().is_some() || crate::theme::off_now().is_some() {
             return;
         }
         ROLL.with(|r| {

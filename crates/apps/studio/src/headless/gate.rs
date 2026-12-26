@@ -382,10 +382,10 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     );
                     let at = format!("{scenario:?}/{name}/{size_name}@{scale}x");
                     let openers: Vec<_> = h.scene.items.iter()
-                        .filter(|item| item.label.ends_with("###bar-menu-maps"))
+                        .filter(|item| item.label.ends_with("##bar-maps"))
                         .map(|item| item.window.as_str())
                         .collect();
-                    assert_eq!(openers, ["##studio-bar"], "{at}: Maps menu location");
+                    assert_eq!(openers, ["##studio-bar"], "{at}: where Open a level is");
                     check_level_tabs(&h, &at);
                     for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
                         found
@@ -669,8 +669,9 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
 }
 
 /// Exercise the convention even for dialogs the workspace fixtures do
-/// not open. Raw primitives in the probe's deliberately broken fixtures
-/// and in the theme are outside this scan.
+/// not open. Raw primitives in the probe's deliberately broken fixtures,
+/// in the theme and in the list of them `kit/raw.rs` counts are outside
+/// this scan.
 #[test]
 fn studio_commands_use_the_shared_controls() {
     use std::path::Path;
@@ -682,7 +683,7 @@ fn studio_commands_use_the_shared_controls() {
                     check(&entry.path(), found);
                 }
             }
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
+        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("ui/kit/raw.rs") {
             for (i, line) in std::fs::read_to_string(path).unwrap().lines().enumerate() {
                 let code = line.split("//").next().unwrap_or_default();
                 if ["ui.button(", "ui.small_button(", "ui.button_with_size(", "ui.checkbox("]
@@ -698,5 +699,5 @@ fn studio_commands_use_the_shared_controls() {
     for part in ["fields.rs", "fields", "ui.rs", "ui", "web/shell.rs"] {
         check(&src.join(part), &mut found);
     }
-    assert!(found.is_empty(), "Use theme or controls for commands and toggles: {found:?}");
+    assert!(found.is_empty(), "Use ui::kit for commands and toggles: {found:?}");
 }

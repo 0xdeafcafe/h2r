@@ -8,6 +8,8 @@
 //! are the Scenario tool's (`scenario.*`, `tag.set` paths
 //! `<block>[<i>].<field>`), and the Tags tool reads it only.
 
+use std::collections::BTreeMap;
+
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -68,13 +70,16 @@ fn fields(app: &mut App, p: &P) -> Reply {
     let (at, layout) = tag_api::field_element(doc, tag, path)
         .map_err(|reason| err(code::REFUSED, reason))?;
     let (mut shown, _) = rows(app, tag, path, at, &layout, unnamed);
-    // The gold bar and its grey words: a value of this level's own.
-    let levels = super::level_values::of_rows(app, tag);
-    for row in &mut shown {
+    mark_level(&super::level_values::of_rows(app, tag), &mut shown);
+    Ok(json!({ "fields": shown }))
+}
+
+/// The gold bar of `rows` and its grey words: a value of this level's own.
+fn mark_level(levels: &BTreeMap<String, Value>, rows: &mut [Value]) {
+    for row in rows {
         let of = row["path"].as_str().and_then(|p| levels.get(p));
         row["level"] = of.map_or(Value::Null, |v| json!({ "everywhere": v["everywhere"], "text": v["text"], "why": v["why"], "unsaved": v["unsaved"] }));
     }
-    Ok(json!({ "fields": shown }))
 }
 
 /// Which of an element's unnamed rows [`rows`] gives.
@@ -142,7 +147,7 @@ const VIEW: MethodDef = def(
     m::TAG_VIEW,
     "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `compare` sets the toolbar's Compare (`off`, `saved`, `disc`: a row whose value differs shows the other with a Revert), answered as `compare`; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `tabs` are the page's tabs in order, Changes marked `unsaved` with the head's count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the head's scope chip (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
     r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","compare":"off|saved|disc","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","compare":"off|saved|disc","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,found,form,aside,rail,drawer}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -245,6 +250,7 @@ fn view(app: &mut App, p: &P) -> Reply {
             "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
         }));
     };
+    let levels = super::level_values::of_rows(app, tag);
     let doc = app.shown_tags();
     let (field, element) = match app.browsing() {
         None => {
@@ -269,7 +275,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     };
     let element = steps.last().map_or(String::new(), |s| s.path.clone());
     let filtering = !app.tag_fields.search.is_empty() || app.tag_fields.changed;
-    let (shown, unnamed_hidden, budget) = if filtering {
+    let (mut shown, unnamed_hidden, budget) = if filtering {
         // The hit list replaces the rows.
         let (link, issues) = linked(app);
         let mut walked = steps.clone();
@@ -289,6 +295,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         let (shown, hidden) = rows(app, tag, &element, at, &layout, Unnamed::AsShown { focus });
         (shown, hidden, None)
     };
+    mark_level(&levels, &mut shown);
     let crumbs: Vec<String> = panel::row::breadcrumbs(doc, tag, &steps)
         .into_iter()
         .map(|(text, _)| text)

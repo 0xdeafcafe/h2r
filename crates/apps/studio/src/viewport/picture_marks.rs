@@ -48,7 +48,7 @@ use super::picture_depth::Depth;
 use super::{gameplay, mirror};
 use agent_proto::editor::PlacementGeometry;
 
-use crate::play::presence::placements::{self, Placed};
+use super::placed::{self, Placed};
 
 /// What the captions were made for: the placements' revision, the layers,
 /// and the game type and map text they name.
@@ -285,14 +285,14 @@ impl PictureMarks {
             self.sources = gameplay::Sources::read(session);
             self.source_rev = Some(source_rev);
         }
-        let palette_changed = self.tags_rev != Some(desk.tags.rev());
+        let palette_changed = self.tags_rev != Some(desk.tags_rev());
         if palette_changed {
-            self.palette = gameplay::map_palette(desk.tags);
-            self.tags_rev = Some(desk.tags.rev());
+            self.palette = desk.palette();
+            self.tags_rev = Some(desk.tags_rev());
         }
         // Compared in place: the layers are cloned only when they changed.
         let markers_rev = session.markers_rev();
-        let text = (mirror::edited_game_type(), desk.map_text.rev);
+        let text = (mirror::edited_game_type(), desk.text_rev());
         let focus_changed = self.built_focus.0 != self.focus.kinds || self.built_focus.1 != self.focus.volumes;
         let rebuilt = sources_changed
             || focus_changed
@@ -343,14 +343,14 @@ impl PictureMarks {
                 selection.1,
                 hover,
             );
-            self.base = placements::pack(&batches);
+            self.base = placed::pack(&batches);
         }
         // The overlays' marks ride in the same entry: a new revision only
         // when they or the placements' geometry changed.
         if base_stale || self.extras_dirty || self.placed.is_none() {
             self.next_rev += 1;
             self.placed =
-                Some(Arc::new(Placed { rev: self.next_rev, geometry: placements::merge(&self.base, &self.extras) }));
+                Some(Arc::new(Placed { rev: self.next_rev, geometry: placed::merge(&self.base, &self.extras) }));
             self.extras_dirty = false;
         }
         let structure = desk.layers.visible(LayerId::Structure);
@@ -430,7 +430,7 @@ impl PictureMarks {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use scenario_edit::gameplay_view::Wire;
     use scenario_edit::marker_view::Vertex;

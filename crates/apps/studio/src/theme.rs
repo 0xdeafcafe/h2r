@@ -55,9 +55,6 @@ pub const TERMINAL_SIZE: f32 = 12.0;
 /// icon button and a toast.
 pub const ICON_BUTTON_SIZE: f32 = 16.0;
 
-/// The command palette's preferred width.
-pub const PALETTE_WIDTH: f32 = 744.0;
-
 /// Selawik 1.01, the interface's text face (SIL OFL 1.1,
 /// `assets/fonts/Selawik-LICENSE.txt`), with Inter behind it for the
 /// characters it has not got.
@@ -125,7 +122,7 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
 pub const TIGHT: f32 = 4.0;
 pub const GAP: f32 = 8.0;
 pub const EDGE: f32 = 12.0;
-pub const GROUP_GAP: f32 = 15.0;
+pub const GROUP_GAP: f32 = 16.0;
 pub const PAGE_MARGIN: f32 = 24.0;
 /// The pane grid shared by all densities, dialogs and the tag sheet.
 pub const WINDOW_PADDING: [f32; 2] = [EDGE, GAP];
@@ -343,7 +340,7 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
 
 /// The swapchain clear and the empty dock space.
 pub const BG: [f32; 4] = CHROME;
-/// The menu bar, global bar, document strip and footer.
+/// The rows over the page and its foot.
 pub const CHROME: [f32; 4] = rgb(45, 45, 48);
 /// A document's view strip below its title.
 pub const HEADER: [f32; 4] = CHROME;
@@ -388,7 +385,6 @@ pub const RAISED_HOVER: [f32; 4] = rgb(74, 74, 82);
 pub const RAISED_PRESS: [f32; 4] = rgb(51, 51, 55);
 pub const CONTROL: [f32; 4] = RAISED;
 pub const CONTROL_HOVER: [f32; 4] = RAISED_HOVER;
-pub const CONTROL_PRESS: [f32; 4] = RAISED_PRESS;
 /// The pane's primary verb ([`ButtonKind::Primary`]), a switch or a
 /// checkbox on, a slider's fill: the accent's filled step, its hover and
 /// its press.
@@ -430,13 +426,14 @@ pub const TEXT: [f32; 4] = rgb(241, 241, 241);
 pub const FAINT: [f32; 4] = DIM;
 /// Text that is permanently unavailable (exempt from AA).
 pub const DISABLED: [f32; 4] = rgb(122, 122, 122);
-/// Selection, the same on every surface: a whole row or tool in a dark
-/// step of the accent, its text in [`SELECT_INK`] ([`on_select`]).
+/// Selection, the same on every surface: a whole row in a dark step of
+/// the accent, its text in [`SELECT_INK`] ([`on_select`]). A tool or a
+/// switch that is on is the accent itself ([`PRIMARY`]).
 pub const SELECT: [f32; 4] = rgb(42, 118, 201);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
 pub const SELECT_HOVER: [f32; 4] = rgb(48, 125, 209);
-/// A selected tool or tab while it is held.
+/// A selected row while it is held.
 pub const SELECT_PRESS: [f32; 4] = rgb(34, 102, 180);
 /// A hovered row, a ghost button under the pointer, where no [`surface`]
 /// guard says otherwise: [`Surface::Canvas`]'s.
@@ -658,7 +655,6 @@ pub(crate) fn team_color(team: i64) -> [u8; 3] {
         .unwrap_or(NEUTRAL_COLOR)
 }
 
-#[cfg(feature = "native")]
 pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>) -> [f32; 3] {
     use scenario_edit::BlockKind::*;
     if let Some(team) = team {
@@ -688,7 +684,6 @@ pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>)
 pub(crate) const LABEL_DISTANCE: f32 = 40.0;
 pub(crate) const LABEL_OFFSET: [f32; 2] = [7.0, -18.0];
 
-#[cfg(feature = "native")]
 /// Colours shared by the viewport's layers and the View legend.
 pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
     use scenario_edit::layers::LayerId;
@@ -720,7 +715,6 @@ pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
     }
 }
 
-#[cfg(feature = "native")]
 /// The playtest layers' colours: heat in red and violet, spawns graded
 /// green to red by the layer itself (this is its base), traffic and flow
 /// in blues, the lines in gold and white.
@@ -765,7 +759,6 @@ pub fn sector_color(flags: u16, floor: bool) -> [f32; 3] {
 /// grey-blue beside the layer's blue.
 pub const BOT_OUT_OF_MAP: [f32; 3] = [0.3, 0.32, 0.42];
 
-#[cfg(feature = "native")]
 /// A bot link's colour by how it is crossed.
 pub fn bot_link_color(kind: scenario_edit::nav_view::BotLinkKind) -> [f32; 3] {
     use scenario_edit::nav_view::BotLinkKind;
@@ -780,7 +773,6 @@ pub fn bot_link_color(kind: scenario_edit::nav_view::BotLinkKind) -> [f32; 3] {
     }
 }
 
-#[cfg(feature = "native")]
 /// A superbounce or crouch spot's colour by what the files say of it.
 pub fn spot_color(state: scenario_edit::nav_view::SpotState) -> [f32; 3] {
     use scenario_edit::nav_view::SpotState;
@@ -794,7 +786,6 @@ pub fn spot_color(state: scenario_edit::nav_view::SpotState) -> [f32; 3] {
     }
 }
 
-#[cfg(feature = "native")]
 /// A trigger volume's colour as each of its kinds: its zone's tint from
 /// the shared marker colours (`game_markers::volume_look::Zone::tint`).
 pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
@@ -849,28 +840,19 @@ pub const ACTIVITY_SOFT: [f32; 4] = rgb(30, 50, 63);
 pub const DANGER_FILL: [f32; 4] = rgb(201, 59, 48);
 pub const DANGER_FILL_HOVER: [f32; 4] = rgb(207, 65, 54);
 pub const DANGER_FILL_PRESS: [f32; 4] = rgb(168, 47, 38);
-/// A danger button held: under its [`ERROR_SOFT`] hover.
-pub const DANGER_PRESS: [f32; 4] = rgb(48, 34, 33);
-/// The bar row under the menu (the global bar and the chain row).
-pub const BAR: f32 = 26.0;
 pub const SEARCH_SCOPE: &str = "Search tags, maps, fields and commands";
 pub const BAR_BG: [f32; 4] = CHROME;
-/// The drawer row at the foot of the frame.
-pub const DRAWER_ROW: f32 = 23.0;
-/// The bar's, the chain row's and the drawer row's padding at their left
-/// and right ends.
-pub const BAR_PAD_X: f32 = EDGE;
 /// A control's height in the comfortable density: a button, an input, a
 /// combo. [`control_h`] is the current density's.
 pub const CONTROL_H: f32 = 22.0;
 /// A control's height in the compact density (data surfaces).
 pub const CONTROL_H_COMPACT: f32 = 18.0;
-/// A list, tree or menu row in the comfortable density. Form rows are
-/// [`CONTROL_H`] plus 4 of spacing. [`row_h`] is the current density's.
+/// A list, tree or menu row in the comfortable density. [`row_h`] is the
+/// current density's.
 pub const ROW_H: f32 = 18.0;
 /// A field row's pitch in a form: a 22 pt well and 6 of spacing.
 pub const FORM_ROW_H: f32 = 20.0;
-/// A row in the compact density: form rows are 22 plus 4 of spacing.
+/// A row in the compact density.
 pub const ROW_H_COMPACT: f32 = 18.0;
 /// The viewport's tool strip and the bench's head rows.
 pub const STRIP_H: f32 = 26.0;
@@ -1050,12 +1032,14 @@ pub fn space() -> Space {
     current_density().space()
 }
 
-/// A control's height in the current density (26, 24 or 22).
+/// A control's height in the current density ([`CONTROL_H`] or
+/// [`CONTROL_H_COMPACT`]).
 pub fn control_h() -> f32 {
     space().control_h
 }
 
-/// A list or tree row's height in the current density (26, 24 or 22).
+/// A list or tree row's height in the current density ([`ROW_H`] or
+/// [`ROW_H_COMPACT`]).
 pub fn row_h() -> f32 {
     space().row_h
 }
@@ -1891,11 +1875,6 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
     inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, Inset::Body, body);
 }
 
-/// A short list fits its contents, up to the caller's next-window size constraints.
-pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
-    ui.child_window(id).child_flags(ChildFlags::AUTO_RESIZE_Y).build(ui, body);
-}
-
 /// A pane of a fixed `size` at screen position `at`, laid out by the
 /// caller (the Films page's grid and inspector), with window `flags` and
 /// child `child_flags`.
@@ -2063,12 +2042,6 @@ pub(crate) fn panel_face(ui: &Ui) -> PanelFace<'_> {
         sys::ImDrawList_PopClipRect(dl.0);
     }
     PanelFace { _tips: tip_rounding(ui), _surface: surface(ui, Surface::Sidebar) }
-}
-
-pub(crate) fn chrome_rule(ui: &Ui) {
-    let [x, y] = ui.window_pos();
-    let [w, h] = ui.window_size();
-    paint().add_rect([x, y + h - PANE_GAP], [x + w, y + h], LINE_STRONG).filled(true).build();
 }
 
 /// The current window's [`Paint`]. Take it after any popup or child the
@@ -2809,8 +2782,8 @@ fn button_ink(kind: ButtonKind, hovered: bool, held: bool) -> [f32; 4] {
 }
 
 /// A bare control's one surface for the current interaction (clear at
-/// rest): the [`current_surface`]'s hover and press, the selection fills
-/// on every surface.
+/// rest): the [`current_surface`]'s hover and press, and the accent on
+/// every surface for one that is on.
 fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
     let on = current_surface();
     match (selected, hovered, held) {
@@ -2930,11 +2903,6 @@ fn search_button_parts(ui: &Ui) -> (f32, f32) {
     (GAP + glyph + TIGHT + cap + TIGHT, cap)
 }
 
-/// The width of a [`search_button`].
-pub fn search_button_width(ui: &Ui) -> f32 {
-    search_button_parts(ui).0
-}
-
 /// The command launcher expands to name the searchable content when
 /// the window has room. The compact form retains the same hit target.
 pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
@@ -3000,17 +2968,6 @@ fn bare_square(ui: &Ui, id: &str, tip: &str, size: f32, mark: impl FnOnce(&Paint
         ui.set_item_tooltip(tip);
     }
     clicked
-}
-
-/// An icon button, `control_h` square, whose glyph is two stacked chevrons (the
-/// Lucide subset has none): `expand` points them apart (open everything),
-/// else together (fold everything).
-pub fn chevrons_button(ui: &Ui, id: &str, tip: &str, expand: bool) -> bool {
-    let (top, bottom) = if expand { (Chevron::Up, Chevron::Down) } else { (Chevron::Down, Chevron::Up) };
-    bare_square(ui, id, tip, control_h(), |dl, c, colour| {
-        chevron_on(dl, [c[0], c[1] - 3.5], top, 6.0, colour);
-        chevron_on(dl, [c[0], c[1] + 3.5], bottom, 6.0, colour);
-    })
 }
 
 /// A group of view tabs. Each segment keeps its stable `{id}-{index}` ID.
@@ -3116,73 +3073,10 @@ fn tab_filled(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Optio
     clicked
 }
 
-/// A document tab with a type glyph and a caption chip after its name (a
-/// tag's edit scope, `This map` or `All maps`). A preview tab's name is
-/// faint until it is kept (docs/apps/studio/design-standards.md,
-/// "Toolbar controls").
-pub(crate) fn document_tab_marked(
-    ui: &Ui,
-    label: &str,
-    selected: bool,
-    glyph: Option<(&str, [f32; 4])>,
-    chip: Option<&str>,
-    preview: bool,
-) -> bool {
-    let text = shown(label);
-    let width = document_tab_marked_width(ui, text, glyph, chip);
-    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    let [x, y] = ui.item_rect_min();
-    let colour = tab_face(ui, selected, hovered, held);
-    let dl = paint();
-    let colour = if preview && !selected { FAINT } else { colour };
-    let mut at = x + space().bar_control_pad;
-    if let Some((shape, ink_colour)) = glyph {
-        dl.add_text([at, text_top(ui, y, control_h())], ink(ink_colour), shape);
-        at += ui.calc_text_size(shape)[0] + glyph_gap(text);
-    }
-    let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
-    dl.add_text([at, text_top(ui, y, control_h())], ink(colour), text);
-    let name_w = ui.calc_text_size(text)[0];
-    drop(_medium);
-    if preview {
-        // A dotted rule under the name: the tab is a preview.
-        let base = y + control_h() - 5.0;
-        let mut dot = at;
-        while dot < at + name_w {
-            dl.add_rect([dot, base], [dot + 1.0, base + 1.0], ink(colour)).filled(true).build();
-            dot += 3.0;
-        }
-    }
-    if let Some(chip) = chip {
-        let left = at + name_w + TIGHT;
-        let w = caption_width(ui, chip) + 2.0 * BADGE_PAD;
-        let top = y + ((control_h() - 16.0) * 0.5).round();
-        dl.add_rect([left, top], [left + w, top + 16.0], ink(colour))
-            .rounding(pill_r(16.0))
-            .build();
-        caption_text(ui, &dl, [left + BADGE_PAD, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
-    }
-    if selected && keyboard_focus(ui) {
-        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).rounding(CONTROL_R).build();
-    } else {
-        nav_ring(ui);
-    }
-    clicked
-}
-
 /// The gap between a document tab's glyph and its name: none for a glyph
 /// alone, so a strip of glyphs packs as tight as its padding.
 fn glyph_gap(text: &str) -> f32 {
     if text.is_empty() { 0.0 } else { 4.0 }
-}
-
-/// The width [`document_tab_marked`] takes, without the spacing after it.
-pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
-    let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + glyph_gap(text));
-    let chip_w = chip.map_or(0.0, |c| caption_width(ui, c) + 2.0 * BADGE_PAD + TIGHT);
-    // Measured in the selected face, so a tab keeps its width when picked.
-    let _medium = MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f));
-    ui.calc_text_size(text)[0] + glyph_w + chip_w + 2.0 * space().bar_control_pad
 }
 
 /// `text` cut in the middle to fit `max` points of the current font, so
@@ -5515,7 +5409,6 @@ impl Drop for PopupStyle<'_> {
 }
 
 pub mod motion;
-#[cfg(feature = "native")]
 pub mod type_glyph;
 
 /// Icon glyphs from the bundled Lucide subset (private use area).
@@ -5608,7 +5501,6 @@ pub mod icon {
 }
 
 /// The outliner icon of a placement block.
-#[cfg(feature = "native")]
 pub fn block_icon(kind: scenario_edit::BlockKind) -> &'static str {
     use scenario_edit::BlockKind::*;
     match kind {
@@ -5736,7 +5628,7 @@ mod tests {
         // The guard needs no frame: it only swaps the thread-local.
         let restore = SurfaceGuard { prev: SURFACE.with(|c| c.replace(Surface::Sidebar)) };
         assert_eq!(control_fill(false, true, false), Surface::Sidebar.hover());
-        assert_eq!(control_fill(true, true, false), SELECT_HOVER, "selection is the same everywhere");
+        assert_eq!(control_fill(true, true, false), PRIMARY_HOVER, "a control that is on is the accent everywhere");
         drop(restore);
         assert_eq!(current_surface(), Surface::Canvas);
     }
@@ -6051,10 +5943,10 @@ mod tests {
                 empty_state_action(ui, icon::FILE, "No tag open", "Pick a tag in the Library to open it here.", "Open a tag");
                 {
                     let _dense = density(ui, Density::Compact);
-                    assert_eq!((control_h(), row_h()), (22.0, 22.0));
-                    assert_eq!(ui.frame_height(), 22.0);
+                    assert_eq!((control_h(), row_h()), (CONTROL_H_COMPACT, ROW_H_COMPACT));
+                    assert_eq!(ui.frame_height(), CONTROL_H_COMPACT);
                     button(ui, "Apply###t-compact", ButtonKind::Secondary);
-                    assert_eq!(ui.item_rect_size()[1], 22.0);
+                    assert_eq!(ui.item_rect_size()[1], CONTROL_H_COMPACT);
                 }
                 assert_eq!(control_h(), CONTROL_H);
                 assert_eq!(ui.frame_height(), CONTROL_H);
@@ -6913,10 +6805,11 @@ mod off_tests {
         assert!(bare.is_empty(), "every disabled control says why:\n{}", bare.join("\n"));
     }
 
-    /// Every menu row is the shared one ([`super::MenuEntry`]: icon, title,
-    /// the table's chord, the off reason) and every right-click menu opens
-    /// beside its item (`controls::context_menu`): nothing outside
-    /// `theme.rs` draws Dear ImGui's own menu items or context popups.
+    /// Every menu row is the kit's (`ui::kit::menu::MenuRow`: icon, title,
+    /// the table's chord, what it does, the off reason) and every
+    /// right-click menu opens beside its item (`kit::menu::context`):
+    /// nothing outside `theme.rs` draws Dear ImGui's own menu items or
+    /// context popups. `kit/raw.rs` names them to count them.
     #[test]
     fn every_menu_row_is_the_shared_one() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -6925,7 +6818,7 @@ mod off_tests {
         let mut raw = Vec::new();
         for path in files {
             let rel = path.strip_prefix(&root).unwrap().display().to_string();
-            if rel == "theme.rs" {
+            if matches!(rel.as_str(), "theme.rs" | "ui/kit/raw.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
@@ -6939,7 +6832,7 @@ mod off_tests {
                     "begin_popup_context_item",
                 ] {
                     if line.contains(call) {
-                        raw.push(format!("{rel}:{}: {call}: use theme::MenuEntry / controls::context_menu", n + 1));
+                        raw.push(format!("{rel}:{}: {call}: use kit::menu::MenuRow / kit::menu::context", n + 1));
                     }
                 }
             }
