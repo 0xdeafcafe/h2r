@@ -230,7 +230,7 @@ pub fn place_next_popup_against(ui: &Ui, id: &str, anchor: Rect) {
 }
 
 fn place_against(ui: &Ui, popup: sys::ImGuiID, anchor: Rect) {
-    super::NEXT_POPUP_W.with(|w| w.set(0.0));
+    NEXT_POPUP_W.with(|w| w.set(0.0));
     // SAFETY: reads and sets the next window's data and reads the popup's
     // window from last frame, all on the UI thread's context.
     unsafe {
@@ -299,7 +299,76 @@ unsafe fn window_size(popup: sys::ImGuiID) -> [f32; 2] {
     }
 }
 
-#[cfg(test)]
+thread_local! {
+    /// The width [`next_popup_size`] asked of the next popup, so it opens
+    /// clear of the window's right edge.
+    static NEXT_POPUP_W: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+}
+
+/// The right-click menu of the last item (a tab, a row, a tree item, a
+/// field): opened against that item, never over it
+/// ([`place`]), with the menus' look and padding. Its rows
+/// are [`crate::theme::MenuEntry`]s. `id` names the menu, one per item.
+pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+    let list = format!("##{id}-context");
+    if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+        open_popup_below(ui, &list);
+    }
+    place_next_popup(ui, &list);
+    let style = crate::theme::popup_style(ui);
+    let popup = begin_placed(ui, &list);
+    drop(style);
+    popup
+}
+
+/// Put the next popup at `at` (screen), its x kept inside the window as
+/// a popup under its button does: for a popup a menu's row opens, which has no
+/// button of its own to sit under.
+pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
+    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
+    let room = ui.io().display_size()[0] - wide;
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        sys::igSetNextWindowPos(
+            sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
+            sys::ImGuiCond_Always,
+            sys::ImVec2_c { x: 0.0, y: 0.0 },
+        );
+    }
+}
+
+/// Bound the size of the next popup (the one a menu button opens next): at
+/// least `min` and at most `max` wide and tall, scrolling past `max`.
+pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
+    NEXT_POPUP_W.with(|w| w.set(min[0]));
+    next_window_bounds(min, max);
+}
+
+pub(super) fn next_window_bounds(min: [f32; 2], max: [f32; 2]) {
+    // SAFETY: sets the next window's constraint on the UI thread's context.
+    unsafe {
+        sys::igSetNextWindowSizeConstraints(
+            sys::ImVec2_c { x: min[0], y: min[1] },
+            sys::ImVec2_c { x: max[0], y: max[1] },
+            None,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+/// Enter (the main key or the keypad's), alone, while no text field has
+/// the keys: a dialog's default action, the button
+/// [`crate::theme::enter_ring`] marks. Escape stays Cancel.
+pub fn enter_pressed(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.want_text_input()
+        && !io.key_super()
+        && !io.key_ctrl()
+        && !io.key_alt()
+        && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
+}
+
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 
