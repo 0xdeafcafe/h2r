@@ -1067,11 +1067,11 @@ fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {
 fn crumbs(ui: &Ui, doc: &TagDoc, id: TagId, steps: &[tag_api::ElementStep], actions: &mut Vec<Action>) {
     let mut all = fields::row::breadcrumbs(doc, id, steps);
     let words: Vec<(&str, [f32; 4])> = all.iter().map(|(words, _)| (words.as_str(), theme::TEXT)).collect();
-    let hit = kit_form::crumb_row(ui, "tag-element-path", &words, ui.content_region_avail()[0]);
-    if let Some((n, _)) = hit
-        && n + 1 < all.len()
+    let hit = kit_form::crumb_row(ui, "tag-element-path", &words, None, ui.content_region_avail()[0]);
+    if let Some(hit) = hit
+        && hit.step + 1 < all.len()
     {
-        let (_, element) = all.swap_remove(n);
+        let (_, element) = all.swap_remove(hit.step);
         actions.push(Action::Navigate(NavAction::Go { tag: id, path: None, element }));
     }
 }
