@@ -62,7 +62,7 @@ impl Counts {
                 Definition::Pending => out.pending += 1,
                 Definition::NoModel => out.no_model += 1,
                 Definition::Failed => out.failed += 1,
-                Definition::Model { gpu, all_parts } => match gpu.0.load(Ordering::Acquire) {
+                Definition::Model { gpu, all_parts } => match gpu.state() {
                     PENDING => out.pending += 1,
                     RESIDENT if *all_parts => out.resident += 1,
                     RESIDENT => out.partial += 1,

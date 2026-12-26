@@ -5,7 +5,8 @@
 //! ```text
 //!  Sketch, Objects, Facts ─> on show at once
 //!  World ─> drawn out of sight until its programs are compiled ─> on show
-//!  Sky, Lit ─> in the picture they come to: a sketch, the world, or both
+//!  Camera, Collision, Sky, Lit ─> in the picture they come to: a sketch,
+//!  the world, or both
 //!
 //!  look, placements, pose, size ─> LevelPicture ─> Frame (own texture, alpha 1)
 //! ```
@@ -16,9 +17,11 @@ use std::time::{Duration, Instant};
 
 use agent_proto::picture::PictureCamera;
 use level_frame::SharedScene;
+use level_picture::layers::NO_COLLISION_GAP;
 use level_picture::{GAPS, LevelLook, LevelPicture, NO_OBJECTS_GAP, NO_SKY_GAP};
 use native_render::HostedFrame;
-use scenario_edit::geometry::Marker;
+use scenario_edit::collision_view::LevelCollision;
+use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
@@ -41,6 +44,9 @@ struct Loaded {
     whole: bool,
     objects: Option<Objects>,
     facts: Option<Arc<Facts>>,
+    /// The view the level opens on.
+    camera: Option<Camera>,
+    collision: Option<Arc<LevelCollision>>,
     sky: Option<Part<Sky>>,
     lit: Option<Part<Lit>>,
     /// What the read could not bring.
@@ -63,9 +69,11 @@ impl Loaded {
         self.told = false;
     }
 
-    /// Takes in a layer. Any other step is given back.
+    /// Takes in what may come after the world. Any other step is given back.
     fn layer(&mut self, step: Step) -> Result<(), Step> {
         match step {
+            Step::Camera(camera) => self.camera = Some(camera),
+            Step::Collision(collision) => self.collision = Some(collision),
             Step::Sky(sky) => self.sky = Some(sky),
             Step::Lit(lit) => {
                 self.lit = Some(lit);
@@ -80,6 +88,13 @@ impl Loaded {
     fn gaps(&self) -> Vec<String> {
         let mut gaps = self.gaps.clone();
         gaps.extend(self.facts.iter().flat_map(|facts| facts.gaps.clone()));
+        if self
+            .collision
+            .as_ref()
+            .is_some_and(|c| c.surfaces.is_empty())
+        {
+            gaps.push(NO_COLLISION_GAP.to_owned());
+        }
         match &self.sky {
             Some(sky) => gaps.extend(scene::gaps(sky, "sky model", Sky::gaps)),
             None => gaps.push(NO_SKY_GAP.to_owned()),
@@ -189,11 +204,11 @@ impl Loaded {
         self.told = false;
     }
 
-    /// The camera `wanted` looks from: the map's own needs the map's facts.
+    /// The camera `wanted` looks from, else the one the level opens on.
     fn camera(&self, wanted: &Wanted, size: [u32; 2]) -> Option<frame_types::RenderCamera> {
-        match (wanted.pose, &self.facts) {
+        match (wanted.pose, &self.camera) {
             (Some(pose), _) => Some(pose_camera(&pose, (size[0], size[1]))),
-            (None, Some(facts)) => Some(level_picture::camera(&facts.camera, size)),
+            (None, Some(camera)) => Some(level_picture::camera(camera, size)),
             (None, None) => None,
         }
     }
@@ -223,7 +238,7 @@ impl Loaded {
                 .as_ref()
                 .filter(|_| !whole)
                 .map(|o| &o.uploaded),
-            collision: facts.map(|f| &f.collision),
+            collision: self.collision.as_deref(),
             fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
             camera,
             scene,
@@ -394,7 +409,7 @@ impl Level {
             Err(step) => step,
         };
         match step {
-            Step::Sky(_) | Step::Lit(_) => {}
+            Step::Camera(_) | Step::Collision(_) | Step::Sky(_) | Step::Lit(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
             Step::Sketch(worlds) => self.coming.put(worlds, false),
@@ -429,13 +444,13 @@ impl Level {
     }
 
     fn show(&mut self, loaded: Loaded) {
-        let same = |a: &Option<Arc<Facts>>, b: &Option<Arc<Facts>>| match (a, b) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-        if !same(&self.loaded.facts, &loaded.facts) {
-            // The collision drawn is the last facts'.
+        // A collision not drawn yet is a new one to the picture by itself.
+        if let Some(drawn) = &self.loaded.collision
+            && !loaded
+                .collision
+                .as_ref()
+                .is_some_and(|new| Arc::ptr_eq(new, drawn))
+        {
             self.picture.level_changed();
         }
         self.fresh |= match (&self.loaded.worlds, &loaded.worlds) {
@@ -495,8 +510,11 @@ impl Level {
         let started = Instant::now();
         let first = warming.since.is_none();
         loaded.paint(&self.ctx.queue, &wanted.images);
-        let drawn = loaded.draw(&self.ctx, &mut self.picture, wanted).is_some();
-        let queued = if drawn && wanted.look.view.draws_world() {
+        if loaded.draw(&self.ctx, &mut self.picture, wanted).is_none() {
+            // The level's own view is still worked out.
+            return false;
+        }
+        let queued = if wanted.look.view.draws_world() {
             gfx::compile::Compiler::global().queued()
         } else {
             0
@@ -545,7 +563,7 @@ impl Level {
 
     /// Whether there is a picture to draw for `wanted`.
     pub fn is_ready(&self, wanted: &Wanted) -> bool {
-        self.loaded.worlds.is_some() && (wanted.pose.is_some() || self.loaded.facts.is_some())
+        self.loaded.worlds.is_some() && (wanted.pose.is_some() || self.loaded.camera.is_some())
     }
 
     /// The open the picture is of, once there is one.
@@ -736,6 +754,22 @@ mod tests {
         assert!(!level.loaded.gaps().iter().any(|gap| gap == NO_SKY_GAP));
         let gap = "sky model: the scenario names no sky";
         assert!(level.loaded.gaps().iter().any(|g| g == gap));
+
+        // The level's own view is waited for only by a client that gave none.
+        let mut own = wanted.clone();
+        own.pose = None;
+        assert!(level.is_ready(&wanted) && !level.is_ready(&own));
+        let none_read = || level.loaded.gaps().iter().any(|g| g == NO_COLLISION_GAP);
+        assert!(!none_read(), "it is not read yet");
+        for step in [
+            Step::Camera(Camera::default()),
+            Step::Collision(Arc::default()),
+        ] {
+            assert!(level.loaded.layer(step).is_ok());
+        }
+        assert!(level.is_ready(&own));
+        let none_read = level.loaded.gaps().iter().any(|g| g == NO_COLLISION_GAP);
+        assert!(none_read, "it read, and there is none");
         std::fs::remove_file(&map).unwrap();
     }
 

@@ -461,7 +461,7 @@ impl Anim {
                                 .join("anim")
                                 .join(format!("port_{}_{frame}.png", port.clips[0].name.replace(['\\', '/', ':'], "_"))),
                         };
-                        match self.picture(model, &out, size) {
+                        match self.picture(model, &out, size, app.lit()) {
                             Ok((w, h, covered)) => picture = (json!(out.display().to_string()), w, h, covered),
                             Err(e) => notes.push(e),
                         }

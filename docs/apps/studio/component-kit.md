@@ -208,7 +208,8 @@ short shows its whole name.
 | Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
-| Tree and list row | Selects. The triangle only folds | Moves or carries | Arrows, Space, Return, F2 |
+| Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
+| What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |

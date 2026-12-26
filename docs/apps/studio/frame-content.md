@@ -461,11 +461,11 @@ The Links column's edges are the table in the agent API's "The test,
 read-only" ([agent-api-workspace.md](agent-api/agent-api-workspace.md#the-test-read-only)).
 `library.list` offers `place` on a row the open level holds and `bring` on one
 it lacks; neither acts yet. A tag's Bench head offers **New from this** and
-**Bring into** (`ui/bring.rs`), two buttons that each open a popover: a path or
+**Bring into** (`ui/bring.rs`), two buttons that each open a dialog: a path or
 a donor map, **Count**, which counts the closure each map would get and what
 blocks it, and **Write**, offered only when nothing blocks it (`tag.new_from`,
-`tag.take`). The count reads as one status line (**Ready to write**, or the
-first blocker), the whole count on hover; a write's result is a status-bar
+`tag.take`). The count reads as **Ready to write** over its first lines, or as
+what blocks it, a line each; a write's result is a status-bar
 line. The head keeps its two rows. The Live
 lens has no acts either, and names what the stream lacks (an AI state, a
 bitmap's binding, a sound's instances) as a method the game's agent API would
