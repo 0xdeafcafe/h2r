@@ -458,6 +458,7 @@ map's own scripts teach it the rest.
 |---|---|
 | Camera points and cutscene flags | rows of the scenario's blocks. One the map has already, in the same place, is shared |
 | An actor with a `tag` | a palette entry, a placement that isn't made until the script makes it, and an object name |
+| A weapon an actor holds | a placement of the `weap`, as an actor's is, by the name `<script>_held`. The script makes it, ties it to the hand (`objects_attach`) and takes it away. The hand is the marker the actor's tag names (`+0x158`): `right_hand` for most, `right_hand_elite` for an elite |
 | The script and its end script | nodes, strings and script rows added to the map's own |
 | A mix (`<mix>.mix.yaml`) | the stretch each clip plays, as a `snd!` at `cinematics\<script>\<mix>` (`cinematic/mixes.rs`), 44,100 Hz stereo |
 | A title with words | a row of the scenario's titles, set as the game's own chapter titles are, and a string `<script>_<title>` in its title list |
@@ -474,7 +475,7 @@ map's own scripts teach it the rest.
 A cinematic goes in whole or not at all. These stop it, and the error names
 every one of them at once:
 
-- a sound, effect, animation graph or actor's tag the map hasn't got. An item
+- a sound, effect, animation graph, weapon or actor's tag the map hasn't got. An item
   that adds it goes before the cinematic in the package
 - an object, camera point, flag or recording the script names and the map
   hasn't got
@@ -508,6 +509,7 @@ the level starts it. To stop one, end its script and run its end script.
 |---|---|
 | Not yet played in the game | only the tables have been checked, by tests on made-up maps |
 | An actor's way | the clip has been read back by our own reader, not played in the game. The ground isn't looked at: the actor is at the height of the path |
+| A weapon in a hand | not seen in the game. Its own scenes tie scenery that looks like a weapon to the hand, and not the weapon itself, so whether a real one falls, or can be picked up, is not known |
 | A long mix | how the game plays one sound of more than 65 seconds that doesn't loop is not known: one of the sound's length fields stops there |
 | A mix's class | how loud the game plays each class in a cinematic has not been listened to |
 | A multiplayer map's scripts | whether the game runs a script added to one is not known |

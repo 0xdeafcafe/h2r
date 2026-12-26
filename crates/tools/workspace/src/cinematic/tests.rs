@@ -20,6 +20,7 @@ const HERO: &str = "invented\\hero\\hero";
 const LINE: &str = "invented\\snd\\line";
 const SPARK: &str = "invented\\fx\\spark";
 const GRAPH: &str = "invented\\hero\\moves";
+const GUN: &str = "invented\\gun\\gun";
 
 fn add(set: &mut TagSet, group: &[u8; 4], name: &str, block: Block) -> TagId {
     set.add_group(cc(group), None, None);
@@ -776,4 +777,62 @@ fn a_way_needs_its_animations() {
         set.find(cc(b"jmad"), r"cinematics\scene\hero_walk")
             .is_none()
     );
+}
+
+fn hold(weapon: &str) -> What {
+    What::Weapon(cine_edit::timeline::Weapon {
+        weapon: Some(weapon.into()),
+    })
+}
+
+#[test]
+fn a_weapon_is_placed_and_goes_in_the_hand_its_holder_has() {
+    for (named_hand, want) in [
+        (None, "right_hand"),
+        (Some("right_hand_elite"), "right_hand_elite"),
+    ] {
+        let mut set = empty_map();
+        let gun = add(&mut set, b"weap", GUN, Block::zeroed(0x31c));
+        if let Some(name) = named_hand {
+            let hero = set.find(cc(b"bipd"), HERO).unwrap();
+            let TagPayload::Built(hero) = &mut set.tag_mut(hero).unwrap().payload else {
+                panic!("not built");
+            };
+            hero.string_id(0x158, name);
+        }
+        let mut doc = scene("scene");
+        put(&mut doc, 10, 20, hold(GUN));
+        let report = put_in(&mut set, &[&doc]).unwrap();
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+        let (count, palette) = rows(&set, 0x98);
+        assert_eq!(count, 1);
+        assert_eq!(palette.fixups[0].kind, FixupKind::TagRef(gun));
+        let (count, placed) = rows(&set, 0x90);
+        assert_eq!(count, 1);
+        let u32_at = tags::bytes::u32_at;
+        assert_eq!(u32_at(&placed.bytes, 4), 1, "not there by itself");
+        assert_eq!(placed.bytes[0x2e], 2, "a weapon");
+        let (count, objects) = rows(&set, 0x48);
+        assert_eq!(count, 2);
+        assert!(named(&objects.bytes[0x24..], 0, "scene_held"));
+
+        let found = scripts(&set);
+        let hands = found
+            .nodes()
+            .iter()
+            .filter(|n| n.live() && n.atom() && n.opcode() == hs::type_names::STRING_ID)
+            .map(|n| found.string(n.string_offset()).unwrap())
+            .filter(|s| !s.is_empty());
+        assert_eq!(hands.collect::<Vec<_>>(), [want]);
+    }
+}
+
+#[test]
+fn a_weapon_the_map_has_not_got_is_named() {
+    let mut set = empty_map();
+    let mut doc = scene("scene");
+    put(&mut doc, 10, 20, hold(GUN));
+    let why = put_in(&mut set, &[&doc]).unwrap_err();
+    assert!(why.contains(&format!("no tag {GUN}.weap")), "{why}");
 }

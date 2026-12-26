@@ -414,7 +414,7 @@ fn what_the_game_cannot_play_is_said() {
         .filter(|l| l.lost)
         .filter_map(|l| l.kind)
         .collect();
-    let want = [Kind::Face, Kind::Weapon, Kind::Light];
+    let want = [Kind::Face, Kind::Light];
     assert_eq!(lost, want.into());
     let text = out.limits_text();
     assert!(
@@ -637,4 +637,60 @@ fn a_line_shows_its_subtitle_for_as_long_as_its_clip() {
     let line = doc.timeline.as_mut().unwrap();
     add(line, MAIN, 0, 45, say(&"a".repeat(256)));
     assert!(doc.check().unwrap_err().contains("at most 255"));
+}
+
+#[test]
+fn a_weapon_is_made_put_in_the_hand_and_taken_away() {
+    let smg = r"objects\weapons\smg";
+    let hold = |weapon: Option<&str>| {
+        What::Weapon(Weapon {
+            weapon: weapon.map(str::to_owned),
+        })
+    };
+    let doc = with(|l| {
+        add(l, MAIN, 0, 20, hold(Some(smg)));
+        add(l, MAIN, 20, 10, hold(Some(&format!("weap:{smg}"))));
+        // Over the end of the one before, and then nothing, and then the
+        // first again.
+        add(l, MAIN, 25, 10, hold(Some(r"objects\weapons\pistol")));
+        add(l, MAIN, 35, 10, hold(None));
+        add(l, MAIN, 45, 15, hold(Some(smg)));
+    });
+    let held: Vec<(u32, String)> = calls(&doc)
+        .into_iter()
+        .filter(|(_, c)| c.contains("_held"))
+        .collect();
+    let smg_on = [
+        "(object_create test_held)",
+        r#"(objects_attach chief_object "right_hand" test_held "")"#,
+    ];
+    let pistol_on = [
+        "(object_create test_held_2)",
+        r#"(objects_attach chief_object "right_hand" test_held_2 "")"#,
+    ];
+    let want = [
+        (0, smg_on[0]),
+        (0, smg_on[1]),
+        (25, "(object_destroy test_held)"),
+        (25, pistol_on[0]),
+        (25, pistol_on[1]),
+        (35, "(object_destroy test_held_2)"),
+        (45, smg_on[0]),
+        (45, smg_on[1]),
+        (60, "(object_destroy test_held)"),
+    ];
+    let want: Vec<(u32, String)> = want.iter().map(|(t, c)| (*t, (*c).to_owned())).collect();
+    assert_eq!(held, want);
+
+    let out = doc.compiled();
+    assert_eq!(out.held.len(), 2);
+    assert_eq!(out.held[0].weapon, smg);
+    assert_eq!(out.held[0].by, "chief_object");
+    for held in &out.held {
+        let gone = format!("(object_destroy {})", held.object);
+        assert!(out.end_source.contains(&gone), "{}", out.end_source);
+    }
+    let said: Vec<&Limit> = out.limits.iter().collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(!said[0].lost && said[0].kind == Some(Kind::Weapon));
 }

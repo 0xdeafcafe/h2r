@@ -123,12 +123,14 @@ where it is, how it has turned, and which poses of which animations it has
 `cinematics\<script>\<actor>_walk`, which the script plays in place of what the
 Body track has there. A way ends early when the actor's next one starts.
 
+`Compiled::held` lists the weapons the build places. An actor uses the same
+object each time it holds the same weapon.
+
 `Compiled::end_source` is a second script, `Cinematic::end_script` by name
 (`<script>_end`). Whoever stops the cinematic part way runs it once: it gives
 the camera back, clears the fade, puts the field of view and the focus back,
-stops the sounds and animations it started and takes away the actors the build
-placed
-(`ending::undoing`).
+stops the sounds and animations it started and takes away the actors and
+weapons the build placed (`ending::undoing`).
 
 | Track | What the game does today | What it can't do yet |
 |---|---|---|
@@ -136,7 +138,7 @@ placed
 | Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
 | Movement | along the path, doing what the Body track plays | fit the feet to the speed. With nothing on the Body track the actor is only put at the start and then at the end |
 | Face | an expression | keys on the mouth. The line's sound brings its own lip sync |
-| Weapon | nothing | put a weapon in somebody's hands: not written yet |
+| Weapon | a weapon of the map in the right hand, for as long as the clip | fire or reload it. Empty hands: whoever has a weapon of its own in the map keeps it |
 | Dialogue | the line, from who says it, with its subtitle for as long as the clip | a fade, a start part way in, two subtitles at once |
 | Sound | a mix with its trim, fades and keyed volume; a sound tag; a looped tag's volume | another speed. A sound tag that doesn't loop plays whole, at the volume it starts with |
 | Lights | nothing | make or move a light |

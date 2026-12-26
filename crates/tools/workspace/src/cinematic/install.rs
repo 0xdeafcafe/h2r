@@ -11,7 +11,7 @@ use map::{FourCC, TagId};
 use tags::object::{OBJECT_TYPES, ObjectType};
 use tags::repo::TagKey;
 
-use super::{Cinematic, Compiled, Files, NAME_MAX, Start, Title, mixes, walks};
+use super::{Cinematic, Compiled, Files, Held, NAME_MAX, Start, Title, mixes, walks};
 use crate::animation::alone;
 use crate::build::Cx;
 use crate::strings::extend_list;
@@ -54,6 +54,9 @@ const PALETTE: usize = 0x28;
 const NODE_DATA: u32 = 0x10;
 /// The most rows a 16-bit index reaches.
 const ROWS_MAX: usize = i16::MAX as usize;
+
+/// A unit's name for the marker of its right hand.
+const RIGHT_HAND: u32 = 0x158;
 
 /// The script calls that play an animation: the actor, the graph, the
 /// animation.
@@ -462,6 +465,29 @@ impl Level {
         Ok(())
     }
 
+    /// The tag of a biped or vehicle the scenario places, by its name.
+    fn unit(&self, object: &str) -> Option<TagId> {
+        let names = self.objects.names(0);
+        let named = names.iter().position(|n| n.eq_ignore_ascii_case(object))?;
+        let row = self.objects.row(named);
+        let kind = tags::bytes::u16_at(row, 0x20);
+        let kind = OBJECT_TYPES
+            .iter()
+            .find(|t| t.index == kind && t.index <= 1)?;
+        let (at, palette, stride) = kind.placement?;
+        let placed = Table::read(&self.root, place(at.into(), stride.into())).ok()?;
+        let index = usize::from(tags::bytes::u16_at(row, 0x22));
+        if index >= placed.len() {
+            return None;
+        }
+        let choice = usize::from(tags::bytes::u16_at(placed.row(index), 0));
+        let choices = Table::read(&self.root, place(palette.into(), PALETTE)).ok()?;
+        choices.rows.fixups.iter().find_map(|f| match f.kind {
+            FixupKind::TagRef(id) if f.offset as usize == choice * PALETTE => Some(id),
+            _ => None,
+        })
+    }
+
     /// The lowest object number no placement has: the engine tells them
     /// apart by it.
     fn free_id(&self) -> Result<u32, String> {
@@ -643,6 +669,16 @@ fn string_names(table: &Table) -> Vec<String> {
     names
 }
 
+/// The marker of the hand `object` holds a weapon in, by its tag. An elite's
+/// is not called what a person's is.
+fn hand(cx: &Cx<'_>, level: &Level, object: &str) -> Option<String> {
+    let unit = cx.read_block(level.unit(object)?).ok()?;
+    unit.fixups.into_iter().find_map(|f| match f.kind {
+        FixupKind::StringId(name) if f.offset == RIGHT_HAND && !name.is_empty() => Some(name),
+        _ => None,
+    })
+}
+
 fn has_words(title: &Title) -> bool {
     !title.text.trim().is_empty()
 }
@@ -808,6 +844,19 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     }
     for actor in doc.timeline.iter().flat_map(|t| &t.cast) {
         level.actor(cx.set, actor)?;
+    }
+    for held in &compiled.held {
+        let weapon = cine_edit::timeline::Actor {
+            name: held.object.clone(),
+            object: held.object.clone(),
+            tag: Some(format!("weap:{}", held.weapon)),
+            position: held.position,
+            yaw: 0.0,
+        };
+        level.actor(cx.set, &weapon)?;
+        if let Some(hand) = hand(cx, &level, &held.by) {
+            source = source.replace(&held.attach(Held::HAND), &held.attach(&hand));
+        }
     }
 
     let sounds = compiled.sounds.iter().map(|s| Cx::key(SND, &s.tag));
