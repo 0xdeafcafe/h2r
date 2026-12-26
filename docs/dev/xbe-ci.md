@@ -74,3 +74,8 @@ the runner checkout. The job builds the game with those registrations
 and runs the boot and simulation bridge differential suites. A separate
 comparison runs generated integer returns against the original image
 and fails if no matching entry runs. This job requires the R2 secrets.
+
+The job derives `target.txt` from the entry column of the checkout’s
+desktop discovery. It passes that file to `--entries` with
+`scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
+The list follows the build’s remaining functions as typed ports land.

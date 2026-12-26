@@ -1,0 +1,9 @@
+[analysis]
+bridge_calls = true
+callback_immediates = true
+isolated_pointers = true
+structural_recovery = true
+learned_cleanup = true
+frame_blocks = false
+max_expanded_instructions = 65536
+max_call_depth = 64

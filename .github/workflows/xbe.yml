@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: 0xdeafcafe/0xidise
-          ref: fc7cf3ef21a314dfecb17208be8bbf1a076cec66
+          ref: 833b7dc0ab3f43e81c5bdf13e2bcfa0cdf52433a
           path: .converter
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
@@ -112,8 +112,9 @@ jobs:
         run: |
           export_dir="$RUNNER_TEMP/oxidised"
           target/play/h2 graph discover disc/default.xbe "$RUNNER_TEMP/discovery"
-          printf '[analysis]\nbridge_calls = true\n' > "$RUNNER_TEMP/bridge.toml"
-          "$RUNNER_TEMP/converter/release/oxidise" binary disc/default.xbe --profile "$RUNNER_TEMP/bridge.toml" --out "$export_dir"
+          tail -n +2 "$RUNNER_TEMP/discovery/functions.tsv" | cut -f1 > "$RUNNER_TEMP/target.txt"
+          test -s "$RUNNER_TEMP/target.txt"
+          "$RUNNER_TEMP/converter/release/oxidise" binary disc/default.xbe --entries "$RUNNER_TEMP/target.txt" --profile scripts/port-plan/max-budget.toml --hooks --learned-reconstruction --out "$export_dir"
           shasum -a 256 disc/default.xbe | cut -d' ' -f1 > "$export_dir/image.sha256"
           go -C scripts/port-plan run . -discover "$RUNNER_TEMP/discovery" -oxidise "$export_dir" -install "$GITHUB_WORKSPACE" -out "$RUNNER_TEMP/bindings"
           cargo build --profile play -p cli --bin h2
