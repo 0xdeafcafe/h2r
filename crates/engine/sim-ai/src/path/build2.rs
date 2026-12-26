@@ -16,6 +16,7 @@
 //! | `2715a0` | [`path_state_find`] | the search of one request: first record, loop, and the retry counter |
 //! | `271630` | [`path_state_traverse`] | the search loop: the cheapest record, its edges, and the records they make |
 //! | `272700` | [`super::state::path_node_from_hash_table`] | the state's record at a sector, from the hash |
+//! | `272740` | [`closest_point_to_attractor`] | the point of a way the extra goal is measured from |
 //!
 //! `2715a0`, `271630` and `270750` are entries that replace the guest's bodies (`replaces_guest`): their lifted
 //! callers (`2715a0`: `1adff0`, `1b3fd0`, `1b99d0`, `1c0b80`, `1c2130`, `1f8a70`; `270750`: `1b3fd0`, `1b99d0`,
@@ -46,6 +47,7 @@ pub const PORTS: &[Port] = &[
     (0x2715a0, "path::build2::path_state_find"),
     (0x271630, "path::build2::path_state_traverse"),
     (0x272700, "path::state::path_node_from_hash_table"),
+    (0x272740, "path::build2::closest_point_to_attractor"),
 ];
 
 type EntryFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
@@ -117,6 +119,23 @@ fn vec3_of(p: [u32; 4]) -> [f32; 3] {
     [f32::from_bits(p[0]), f32::from_bits(p[1]), f32::from_bits(p[2])]
 }
 
+/// `272740`: the point of the segment from `start` to `end` that `270750` measures the extra goal `near` from. Its place
+/// along the segment is `(start - near) . way / |way|^2`, retail's sign. A place outside the segment, on either side, is
+/// `end`, and a segment with no length is its start.
+pub fn closest_point_to_attractor(start: [f32; 3], end: [f32; 3], near: [f32; 3]) -> [f32; 3] {
+    let way = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+    let length2 = (way[0] * way[0] + way[1] * way[1]) + way[2] * way[2];
+    if !(length2 > 0.0) {
+        return start;
+    }
+    let dot = ((start[1] - near[1]) * way[1] + (start[2] - near[2]) * way[2]) + (start[0] - near[0]) * way[0];
+    let t = dot / length2;
+    if 0.0 > t || t > ONE {
+        return end;
+    }
+    [way[0] * t + start[0], way[1] * t + start[1], way[2] * t + start[2]]
+}
+
 /// `270750` (`eax` a point `p`, `edx` a key, `ecx` the path state `b`; stack: `out_cost`, `out_near`, `out_dir`, each
 /// a pointer, the last two optional; `ret 0xc`): finds the state's record for the key (`272700`). With none, `out_near`
 /// and `out_cost` are the largest float, `out_dir` is the zero vector, and the answer is false. Otherwise `out_cost` is
@@ -151,8 +170,8 @@ pub async fn path_state_estimated_distance(cx: &mut AiCx<'_>, p: u32, key: u32, 
         let pb = point_at(cx, p);
         let from = x::game::ai_point_get_position(cx, pa).await;
         let to = x::game::ai_point_get_position(cx, pb).await;
-        let q = xb::closest_point_to_attractor(cx, from, to, b + 0x2c).await;
         let c = rv3(cx, b + 0x2c);
+        let q = closest_point_to_attractor(from, to, c);
         let mut x = Fx::new();
         x.fld(q[0]);
         x.fsub(c[0]);
