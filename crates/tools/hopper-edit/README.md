@@ -12,6 +12,9 @@ by `h2studio`'s playlist tool (`crates/apps/studio`):
   play), saves and `.h2variant` files. A hopper plays scripted variants
   and built-in Firefight sets only (`model::needs_script`), so the disc's
   built-ins are listed but never usable.
+- `map_variants`: the Forge map variant an entry plays its map as, which the
+  file has no room for: a table saved beside it
+  (`live_proto::hopper::map_variants`).
 - `presets`: historical Xbox Live lineups, resolved against the disc.
 - `session`: `HopperSession`, the open file with undo, the map list and
   the picker's sources, reading and writing both forms of the file.

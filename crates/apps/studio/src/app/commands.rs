@@ -7,6 +7,7 @@
 //! API ([`crate::api`]) turns JSON calls into the same actions and
 //! [`App::perform`]s them. Both reach [`App::run`], so nothing the window
 //! edits is out of the API's reach.
+use hopper_edit::map_variants::MapVariantChoice;
 use hopper_edit::model::{self, EditHopper, MAX_WEIGHT};
 use live_proto::hopper::defaults;
 use live_proto::hopper::{MAX_DESCRIPTION, MAX_RECORDS, MAX_TITLE};
@@ -614,6 +615,13 @@ pub enum PlaylistEdit {
         playlist: usize,
         entry: usize,
     },
+    /// The Forge map variant an entry plays its map as
+    /// (`app/playlist_variants.rs`); `None` for the map plain.
+    MapVariant {
+        playlist: usize,
+        entry: usize,
+        variant: Option<MapVariantChoice>,
+    },
     /// Add an entry (a copy of the last one).
     Add {
         playlist: usize,
@@ -645,6 +653,7 @@ impl PlaylistEdit {
             | PlaylistEdit::Move { playlist, .. }
             | PlaylistEdit::Duplicate { playlist, .. }
             | PlaylistEdit::Remove { playlist, .. }
+            | PlaylistEdit::MapVariant { playlist, .. }
             | PlaylistEdit::Add { playlist }
             | PlaylistEdit::Kind { playlist, .. }
             | PlaylistEdit::Clear { playlist }
@@ -663,6 +672,12 @@ impl PlaylistEdit {
             PlaylistEdit::Move { entry, to, .. } => format!("entry {} moved to row {}", entry + 1, to + 1),
             PlaylistEdit::Duplicate { entry, .. } => format!("entry {} copied", entry + 1),
             PlaylistEdit::Remove { entry, .. } => format!("entry {} removed", entry + 1),
+            PlaylistEdit::MapVariant { entry, variant: Some(v), .. } => {
+                format!("entry {} plays the map variant {}", entry + 1, v.name)
+            }
+            PlaylistEdit::MapVariant { entry, variant: None, .. } => {
+                format!("entry {} plays its map with no map variant", entry + 1)
+            }
             PlaylistEdit::Add { .. } => "entry added".to_owned(),
             PlaylistEdit::Kind { .. } => "kind set".to_owned(),
             PlaylistEdit::Clear { .. } => {
@@ -738,6 +753,12 @@ impl PlaylistEdit {
             PlaylistEdit::Remove { entry, .. } => {
                 entry_ok(*entry)?;
                 model::remove_record(h, *entry)
+            }
+            PlaylistEdit::MapVariant { entry, variant, .. } => {
+                entry_ok(*entry)?;
+                hopper_edit::map_variants::set(&mut h.records[*entry], variant.as_ref())
+                    .map_err(|why| format!("entry {}: {why}", entry + 1))?;
+                true
             }
             PlaylistEdit::Add { .. } => {
                 if len >= MAX_RECORDS {

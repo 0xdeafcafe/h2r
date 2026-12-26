@@ -67,6 +67,36 @@ pub const MAP_PACK_MAPS: [(u32, &str); 9] = [
     (1080, "Gemini"),
 ];
 
+/// The base disc maps' file stems, by map id: what a Forge document's
+/// `base.map` names.
+const MAP_FILES: [(u32, &str); 12] = [
+    (10, "cyclotron"),
+    (20, "midship"),
+    (30, "zanzibar"),
+    (40, "waterworks"),
+    (50, "lockout"),
+    (60, "burial_mounds"),
+    (70, "colossus"),
+    (80, "ascension"),
+    (100, "beavercreek"),
+    (110, "coagulation"),
+    (120, "foundation"),
+    (800, "headlong"),
+];
+
+/// The file stem of the retail map with map id `id` (`lockout` for 50),
+/// base disc or Map Pack.
+pub fn map_file(id: u32) -> Option<&'static str> {
+    if let Some((_, file)) = MAP_FILES.iter().find(|(map, _)| *map == id) {
+        return Some(*file);
+    }
+    let (_, title) = MAP_PACK_MAPS.iter().find(|(map, _)| *map == id)?;
+    content::map_pack::MAPS
+        .iter()
+        .find(|(_, name)| name == title)
+        .map(|(file, _)| *file)
+}
+
 pub const IVORY_TOWER: u32 = 10;
 pub const MIDSHIP: u32 = 20;
 pub const ZANZIBAR: u32 = 30;
@@ -775,6 +805,16 @@ mod tests {
     use super::super::variant as v;
     use super::super::{BLOCK, BLOCKS_AT, DESCRIPTOR, HOPPERS, MAX_FILE};
     use super::*;
+
+    #[test]
+    fn every_retail_map_has_its_file() {
+        for id in retail_map_ids() {
+            assert!(map_file(id).is_some(), "map {id}");
+        }
+        assert_eq!(map_file(LOCKOUT), Some("lockout"));
+        assert_eq!(map_file(RELIC), Some("dune"));
+        assert_eq!(map_file(7), None);
+    }
 
     #[test]
     fn the_default_set_passes_every_check_the_game_makes() {

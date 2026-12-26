@@ -488,6 +488,49 @@ fn a_member_builds_the_document_through_the_installed_maps() {
     assert_eq!(builds.load(Ordering::SeqCst), 1, "an unreadable document builds nothing");
 }
 
+/// The refusal a member is shown keeps the table's name and sentence.
+#[test]
+fn a_members_build_is_refused_by_name() {
+    install(Box::new(Fake {
+        fail: Some(Refusal::new("variant_print", "Basin does not match this map (vehicles 3).")),
+        ..installed()
+    }));
+    let refused = |doc: &ForgeDoc| build_document(doc.canonical_json().unwrap().as_bytes()).unwrap_err();
+    let mut d = doc("Basin");
+    let print = refused(&d);
+    assert_eq!(print.code, "variant_print");
+    assert_eq!(print.sentence, "Basin does not match this map (vehicles 3).");
+    d.builder.forge_build += 1;
+    let builder = refused(&d);
+    assert_eq!(builder.code, "variant_builder");
+    assert_eq!(builder.sentence, "Basin was made with another version of Forge.");
+    assert_eq!(build_document(b"not a document").unwrap_err().code, "variant_unreadable");
+}
+
+/// A built variant is what its lobby's session names and what a game there
+/// loads; a Forge session loads its kit start, which it does not name.
+#[test]
+fn a_built_pick_is_the_map_its_lobby_plays() {
+    use crate::lobby_start::Mode;
+    clear();
+    let (dir, file) = store("Castle");
+    let maps = library(installed());
+    assert_eq!(playing(7), None);
+    pick(&dir.0, "fixture", Some(7), &file, &maps).unwrap().join().unwrap();
+    let held = picked().unwrap();
+    assert_eq!(playing(7), held.id);
+    assert!(held.id.is_some());
+    assert_eq!(playing(8), None, "another map's lobby");
+    assert!(loads(&held, Mode::Multiplayer) && loads(&held, Mode::Firefight));
+    assert!(!loads(&held, Mode::Forge));
+    let kit = Picked { kit: true, ..held.clone() };
+    assert!(loads(&kit, Mode::Forge) && !loads(&kit, Mode::Multiplayer));
+    assert!(!loads(&Picked { prep: Prep::Building, ..held }, Mode::Multiplayer));
+    pick_kit("fixture", Some(7), "Editor", &maps).unwrap().join().unwrap();
+    assert_eq!(playing(7), None);
+    clear();
+}
+
 #[test]
 fn a_queued_kit_replaces_both_fields_only_on_the_matching_base() {
     let slot = crate::map_select::Map {

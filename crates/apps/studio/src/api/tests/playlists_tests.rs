@@ -112,3 +112,100 @@ fn every_way_into_playlists_asks_for_a_live_admin() {
     assert!(app.hoppers.is_open());
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "playlists"}));
 }
+
+/// An entry round-trips with its Forge map variant: given by the asset
+/// `forge.variant.list` answers, saved beside the exported file, back with
+/// it, and taken off again. A variant of another map is refused by name.
+#[test]
+fn an_entry_round_trips_with_its_map_variant() {
+    use live_proto::hopper::defaults;
+    let t = Temp::new("playlists-map-variant");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.live_account = admin();
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": "default"}));
+
+    // The first entry whose map has a file, and one of another map.
+    let hs = app.hoppers.hoppers().unwrap();
+    let (playlist, entry, map) = hs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, h)| h.records.iter().enumerate().map(move |(j, r)| (i, j, r.id)))
+        .find_map(|(i, j, id)| defaults::map_file(id).map(|map| (i, j, map)))
+        .unwrap();
+    let (far, other) = hs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, h)| h.records.iter().enumerate().map(move |(j, r)| ((i, j), r.id)))
+        .find(|(_, id)| defaults::map_file(*id).is_some_and(|m| m != map))
+        .unwrap();
+    let other = defaults::map_file(other).unwrap();
+
+    // `Castle`, as a variant of that map, in the package `mine`.
+    super::forge_tests::castle_package(&mut api, &mut app);
+    let mut doc = super::forge_tests::castle();
+    doc.base.map = map.into();
+    let source = app.data_root().join("packages/mine/map-variants/fixture/castle.h2mapvariant");
+    std::fs::write(source, doc.canonical_json().unwrap()).unwrap();
+    app.packages_changed();
+    let listed = call(&mut api, &mut app, m::FORGE_VARIANT_LIST, json!({}));
+    let asset = listed["rows"][0]["asset"].as_str().unwrap().to_owned();
+    let id = content::MapId::forge(doc.base.sha256, doc.id().unwrap()).to_string();
+
+    let give = json!({"playlist": playlist, "op": "map_variant", "entry": entry, "map_variant": asset});
+    call(&mut api, &mut app, m::PLAYLIST_ENTRY, give);
+    let read = |api: &mut Api, app: &mut App| {
+        call(api, app, m::PLAYLIST_GET, json!({ "playlist": playlist }))["entries"][entry]["map_variant"].clone()
+    };
+    let want = json!({"id": id, "name": "Castle", "asset": asset});
+    assert_eq!(read(&mut api, &mut app), want);
+
+    // Another map's entry refuses it, and so does a name there is not.
+    let e = api
+        .call(
+            &mut app,
+            m::PLAYLIST_ENTRY,
+            json!({"playlist": far.0, "op": "map_variant", "entry": far.1, "map_variant": asset}),
+        )
+        .unwrap_err();
+    let why = format!("Castle is a variant of {map}, and the entry's map is {other}");
+    assert!(e.message.contains(&why), "{e}");
+    let e = api
+        .call(
+            &mut app,
+            m::PLAYLIST_ENTRY,
+            json!({"playlist": playlist, "op": "map_variant", "entry": entry, "map_variant": "item:mine:9"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+
+    // The default lineup can hold like entries, which must agree: they are
+    // given the same one.
+    let hs = app.hoppers.hoppers().unwrap();
+    let base = app.hoppers.base().unwrap();
+    let game = |r| hopper_edit::model::slot_bytes(base, r).unwrap()[live_proto::hopper::VARIANT_AT..].to_vec();
+    let drawn = &hs[playlist].records[entry];
+    let like: Vec<usize> = (0..hs[playlist].records.len())
+        .filter(|&j| {
+            let r = &hs[playlist].records[j];
+            j != entry && r.id == drawn.id && game(r) == game(drawn)
+        })
+        .collect();
+    for j in like {
+        // By the id playlist.get answers this time.
+        let give = json!({"playlist": playlist, "op": "map_variant", "entry": j, "map_variant": id});
+        call(&mut api, &mut app, m::PLAYLIST_ENTRY, give);
+    }
+
+    // Saved beside the exported file, and back with it.
+    let out = t.path("lineup.dat");
+    app.perform(crate::app::Action::ExportPlaylist(out.clone()), false).unwrap();
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": "blank", "discard": true}));
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": out.display().to_string(), "discard": true}));
+    assert_eq!(read(&mut api, &mut app), want);
+    assert_eq!(call(&mut api, &mut app, m::PLAYLIST_LIST, json!({}))["dirty"], false);
+
+    // And off again.
+    call(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": playlist, "op": "map_variant", "entry": entry}));
+    assert_eq!(read(&mut api, &mut app), Value::Null);
+}

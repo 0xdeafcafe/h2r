@@ -18,7 +18,7 @@ import {
 import {
   HOPPER_COUNT, MAX_DESCRIPTION, MAX_RECORDS, MAX_TITLE, MAX_WEIGHT,
   buildPatch, builtinEntry, clearPlaylist, createPlaylist, editErrors,
-  isUnused, sameHopper, toEditable, variantChoices, withVariant,
+  isUnused, sameHopper, toEditable, variantChoices, withMap, withVariant,
   type BuiltinVariant, type EditHopper, type EditRecord, type PlaylistTemplate, type RetailMap,
 } from "./validate";
 
@@ -180,7 +180,7 @@ export default function HopperBuilder() {
 
   function editRecord(slot: number, fields: Partial<EditRecord>): void {
     const h = current();
-    if (h) edit({ records: h.records.map((r, i) => i === slot ? { ...r, ...fields } : r) });
+    if (h) edit({ records: h.records.map((r, i) => i === slot ? { ...withMap(r, fields.id ?? r.id), ...fields } : r) });
   }
 
   function moveRecord(slot: number, by: -1 | 1): void {
@@ -214,7 +214,7 @@ export default function HopperBuilder() {
     const variant = scripted.find((b) => b.key === defaultKey) ?? scripted.find((b) => b.team === (h.type >= 3)) ?? scripted[0];
     // The last entry is copied only when it runs a script: a hopper plays
     // scripted variants only.
-    const r = source?.variant?.scripted ? { ...source, id } : variant ? builtinEntry(id, variant) : null;
+    const r = source?.variant?.scripted ? withMap(source, id) : variant ? builtinEntry(id, variant) : null;
     if (!r) return;
     edit({ records: [...h.records, r] });
   }
@@ -439,7 +439,12 @@ export default function HopperBuilder() {
                                   aria-label={`Change map for ${label()}`}
                                   onClick={() => showDialog({ kind: "map", slot: slot() })}>
                                   <MapArt map={mapAt(record().id)} />
-                                  <span>{label()}</span>
+                                  <span>
+                                    {label()}
+                                    <Show when={record().map_variant}>{(v) => (
+                                      <small>{v().name || "Unknown map variant"}{v().available ? "" : " (not available)"}</small>
+                                    )}</Show>
+                                  </span>
                                 </button>
                                 <div class="adm-map-weight">
                                   <div class="adm-weight-value">
@@ -461,6 +466,10 @@ export default function HopperBuilder() {
                                 <div class="adm-map-actions">
                                   <button class="adm-link" disabled={!choices().length} aria-label={`Change variant for ${label()}`}
                                     onClick={() => showDialog({ kind: "variant", slot: slot() })}>Change variant</button>
+                                  <Show when={record().map_variant}>
+                                    <button class="adm-link" aria-label={`Play ${label()} without its map variant`}
+                                      onClick={() => editRecord(slot(), { map_variant: null })}>Remove map variant</button>
+                                  </Show>
                                   <button class="adm-link" disabled={!canAddMap()} aria-label={`Copy ${label()}`} onClick={() => copyRecord(slot())}>Copy map</button>
                                   <button class="adm-link" disabled={h().records.length <= 1} aria-label={`Remove ${label()}`} onClick={() => removeRecord(slot())}>Remove map</button>
                                 </div>

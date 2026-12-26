@@ -341,6 +341,7 @@ pub fn sample_variants() -> Vec<super::variants::Row> {
         file: file.into(),
         name: name.into(),
         saved,
+        upload: saved && sentence.is_none(),
         sentence,
     };
     vec![

@@ -1082,9 +1082,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_GET,
-        "One playlist (0..15): its text and entries",
+        "One playlist (0..15): its text and entries. `map_variant` is the Forge map variant an entry plays its map as ({id, name, asset}, the last two null for one this Studio does not have), null for the map plain",
         r#"{"playlist":"integer"}"#,
-        r#"{"playlist":"integer","title":"string","description":"string","entries":"[{entry,map,weight,chance,variant}]"}"#,
+        r#"{"playlist":"integer","title":"string","description":"string","entries":"[{entry,map,weight,chance,variant,map_variant}]"}"#,
         r#"{"playlist":0}"#,
     ),
     def(
@@ -1096,8 +1096,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_ENTRY,
-        "Edit a playlist's entries: add, duplicate, remove, move (to) or weight (1..1000). One undo step",
-        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight","entry?":"integer","to?":"integer","weight?":"integer"}"#,
+        "Edit a playlist's entries: add, duplicate, remove, move (to), weight (1..1000) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
+        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map_variant?":"string"}"#,
         r#"{"entries":"integer"}"#,
         r#"{"playlist":0,"op":"weight","entry":0,"weight":7}"#,
     ),

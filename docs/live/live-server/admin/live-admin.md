@@ -65,6 +65,8 @@ Moved to [Live admin: the admin API](live-admin-api.md#2-the-admin-api).
 
 ### `PUT /v1/titles/{title}/hopper`
 
+### Map variants on entries
+
 ### Importing the base image
 
 ## 3. The web admin area

@@ -5,6 +5,12 @@
 //! document the store lacks. The fetch runs on a thread of its own, one at
 //! a time; offline or signed out it logs why and the store keeps what it
 //! had. The browser keeps no map variant files, so it fetches nothing.
+//!
+//! **The other way.** A Live lobby whose leader picks a variant names it in
+//! its session, so its members must be able to fetch it: [`share_pick`]
+//! uploads it unlisted, unless Live has it. [`upload`] puts one in the
+//! player's list (Forge's **Upload to Xbox Live**). [`document`] gives a
+//! member's `MapGate` the document from this machine's store first.
 
 use std::path::PathBuf;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -20,6 +26,12 @@ use live_hle::map_variants::LiveMapVariant;
 pub const LIST_WAIT: Duration = Duration::from_secs(5);
 /// How long one document may take.
 pub const DOCUMENT_WAIT: Duration = Duration::from_secs(5);
+
+/// How long an upload may take.
+pub const UPLOAD_WAIT: Duration = Duration::from_secs(15);
+/// How long after a failed upload the lobby's pick is tried again.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+const SHARE_AGAIN: Duration = Duration::from_secs(30);
 
 static LIVE: Mutex<Option<Arc<live_hle::Hle>>> = Mutex::new(None);
 static DATA: OnceLock<PathBuf> = OnceLock::new();
@@ -116,6 +128,104 @@ pub fn refresh_from(
     added
 }
 
+fn live() -> Option<Arc<live_hle::Hle>> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Whether a player is signed in to a Live that can take an upload.
+pub fn can_upload() -> bool {
+    live().is_some_and(|hle| hle.can_upload())
+}
+
+/// Publishes a saved variant in the signed-in player's list and keeps the
+/// copy a sign-in would have fetched, so it reads as on Live. Waits up to
+/// [`UPLOAD_WAIT`]: call it off the game thread.
+pub fn upload(doc: &forge_doc::ForgeDoc) -> Result<(), FetchError> {
+    let hle = live().ok_or(FetchError::Offline)?;
+    upload_with(doc, DATA.get().map(PathBuf::as_path), |text| {
+        hle.upload_map_variant(text, false, UPLOAD_WAIT)
+    })
+}
+
+/// [`upload`]'s body over any Live client (tests pass a fake).
+pub fn upload_with(
+    doc: &forge_doc::ForgeDoc,
+    data: Option<&std::path::Path>,
+    send: impl Fn(&str) -> Result<LiveMapVariant, FetchError>,
+) -> Result<(), FetchError> {
+    let text = doc.canonical_json().map_err(|e| FetchError::Server(e.to_string()))?;
+    let v = send(&text)?;
+    if let Some(data) = data
+        && let Err(e) = variants::put_live(data, text.as_bytes(), Some(&v.id))
+    {
+        logging::warn!(target: "map_variants", "{} is on Live, but its copy here was not kept: {e}", v.name);
+    }
+    Ok(())
+}
+
+/// The document a session's variant is built from, when this machine's
+/// store has it (`live_hle::maps::MapGate::on_document`).
+pub fn document(v: &live_proto::map_variants::MapVariant) -> Option<Vec<u8>> {
+    let id = v.id.parse().ok()?;
+    let doc = variants::by_id(DATA.get()?, &v.base_map, &id)?;
+    doc.canonical_json().ok().map(String::into_bytes)
+}
+
+/// The lobby's Live session is about to name the pick: uploads it unlisted
+/// on a thread of its own, once a pick. A failure is logged and tried
+/// again while the session stands; until then a member is refused by name.
+pub fn share_pick() {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        use timeline::host_clock::Instant;
+        /// The pick shared last, and when to try again if that failed.
+        static SHARED: Mutex<Option<(content::MapId, Option<Instant>)>> = Mutex::new(None);
+        let (Some(hle), Some(data)) = (live(), DATA.get().cloned()) else {
+            return;
+        };
+        let Some(pick) = crate::map_variant::picked() else {
+            return;
+        };
+        let Some(id) = pick.id else { return };
+        {
+            let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+            if shared.is_some_and(|(held, again)| held == id && again.is_none_or(|at| Instant::now() < at)) {
+                return;
+            }
+            *shared = Some((id, None));
+        }
+        let _ = std::thread::Builder::new()
+            .name("h2-map-variant-share".into())
+            .spawn(move || {
+                let send = |text: &str| hle.upload_map_variant(text, true, UPLOAD_WAIT);
+                // Off the game thread: a build holds the installed maps.
+                let installed = crate::map_variant::installed(&pick.map);
+                match share_with(&data, &pick, installed.as_ref(), send) {
+                    Ok(()) => logging::info!(target: "map_variants", "{} is on Live for the lobby", pick.name),
+                    Err(why) => {
+                        logging::warn!(target: "map_variants", "{} is not on Live for the lobby: {why}", pick.name);
+                        let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+                        if shared.is_some_and(|(held, _)| held == id) {
+                            *shared = Some((id, Some(Instant::now() + SHARE_AGAIN)));
+                        }
+                    }
+                }
+            });
+    }
+}
+
+/// [`share_pick`]'s body over any Live client.
+pub fn share_with(
+    data: &std::path::Path,
+    pick: &crate::map_variant::Picked,
+    installed: Option<&content_hash::Sha256>,
+    send: impl Fn(&str) -> Result<LiveMapVariant, FetchError>,
+) -> Result<(), String> {
+    let doc = variants::load(data, &pick.map, &pick.file, installed).map_err(|e| e.to_string())?;
+    let text = doc.canonical_json().map_err(|e| e.to_string())?;
+    send(&text).map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +273,64 @@ mod tests {
         // The next sign-in finds it there and asks for nothing.
         assert_eq!(refresh_from(&data, list, fetch), 0);
         assert_eq!(*asked.lock().unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Upload to Xbox Live sends the document itself and leaves it as the
+    /// next sign-in would have.
+    #[test]
+    fn an_upload_is_kept_as_a_live_copy() {
+        let data = temp("upload");
+        let d = doc("Castle");
+        let (id, text) = (d.id().unwrap().to_string(), d.canonical_json().unwrap());
+        let row = LiveMapVariant { id: id.clone(), name: "Castle".into(), base_map: "fixture".into() };
+        assert_eq!(upload_with(&d, Some(&data), |_| Err(FetchError::Offline)), Err(FetchError::Offline));
+        assert!(!variants::has_live(&data, "fixture", &id));
+        let send = |sent: &str| {
+            assert_eq!(sent, text);
+            Ok(row.clone())
+        };
+        assert_eq!(upload_with(&d, Some(&data), send), Ok(()));
+        assert!(variants::has_live(&data, "fixture", &id));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// The lobby's pick is sent by what the store holds; one it lost is
+    /// named, and nothing is sent.
+    #[test]
+    fn the_lobbys_pick_is_shared_from_the_store() {
+        use crate::map_variant::{Picked, Prep};
+        let data = temp("share");
+        let d = doc("Castle");
+        let file = variants::save(&data, &d, false).unwrap();
+        let text = d.canonical_json().unwrap();
+        let mut pick = Picked {
+            map: "fixture".into(),
+            lobby_map: Some(7),
+            file,
+            name: "Castle".into(),
+            id: Some(content::MapId::forge(d.base.sha256, d.id().unwrap())),
+            prep: Prep::Building,
+            kit: false,
+            ground: false,
+            waves: None,
+        };
+        let row = LiveMapVariant {
+            id: d.id().unwrap().to_string(),
+            name: "Castle".into(),
+            base_map: "fixture".into(),
+        };
+        let sent = std::sync::Mutex::new(0);
+        let send = |got: &str| {
+            assert_eq!(got, text);
+            *sent.lock().unwrap() += 1;
+            Ok(row.clone())
+        };
+        assert_eq!(share_with(&data, &pick, Some(&d.base.sha256), send), Ok(()));
+        assert_eq!(*sent.lock().unwrap(), 1);
+        pick.file = "gone".into();
+        assert!(share_with(&data, &pick, Some(&d.base.sha256), send).is_err());
+        assert_eq!(*sent.lock().unwrap(), 1);
         let _ = std::fs::remove_dir_all(&data);
     }
 

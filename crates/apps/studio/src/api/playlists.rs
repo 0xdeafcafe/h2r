@@ -15,7 +15,7 @@ use studio_proto::{code, method as m};
 use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
-use crate::app::{Action, PlaylistEdit};
+use crate::app::{Action, PlaylistEdit, playlist_variants};
 
 fn playlist(app: &App, p: &P) -> Result<usize, RpcError> {
     if !app.hoppers.is_open() {
@@ -84,6 +84,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::PLAYLIST_GET => {
             let i = playlist(app, p)?;
+            app.refresh_playlist_map_variants();
             let h = &app.hoppers.hoppers().expect("open")[i];
             let chances = model::chances(h);
             Ok(json!({
@@ -98,6 +99,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "weight": r.dwords[0],
                     "chance": chances.get(j),
                     "variant": r.variant.as_ref().map(|v| json!({"name": v.name, "engine": v.engine, "team": v.team})),
+                    "map_variant": playlist_variants::json_of(app.hoppers.map_variants(), r),
                 })).collect::<Vec<_>>(),
                 "errors": model::hopper_errors(h),
             }))
@@ -175,10 +177,19 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     entry: entry()?,
                     weight: u32::try_from(p.u64("weight")?).unwrap_or(u32::MAX),
                 },
+                "map_variant" => {
+                    app.refresh_playlist_map_variants();
+                    let variant = p
+                        .opt_str("map_variant")?
+                        .map(|name| app.playlist_map_variant(name))
+                        .transpose()
+                        .map_err(|why| err(code::INVALID_PARAMS, why))?;
+                    PlaylistEdit::MapVariant { playlist, entry: entry()?, variant }
+                }
                 other => {
                     return Err(err(
                         code::INVALID_PARAMS,
-                        format!("op: add, duplicate, remove, move or weight, not {other:?}"),
+                        format!("op: add, duplicate, remove, move, weight or map_variant, not {other:?}"),
                     ));
                 }
             };

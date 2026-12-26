@@ -27,7 +27,7 @@ fn opens_a_path_and_saves_a_raw_image_byte_for_byte() {
     let path = scratch("raw.dat");
     std::fs::write(&path, f.image()).unwrap();
     let mut s = HopperSession::new();
-    assert_eq!(s.open_path(&path).unwrap(), Format::Image);
+    assert_eq!(s.open_path(&path).unwrap(), (Format::Image, None));
     assert_eq!(s.path(), Some(path.as_path()));
     assert!(!s.is_dirty());
     let out = scratch("raw-out.dat");
@@ -162,4 +162,38 @@ fn an_entry_keeps_its_key_through_moves_and_saves() {
     s.save_to(&out).unwrap();
     assert_eq!(s.hoppers().unwrap()[1].records[1].key, first, "saved, still the same entry");
     assert!(!s.is_dirty());
+}
+
+/// An entry's map variant is saved beside the file and comes back with it;
+/// one kept for another version of the file is left out, and said so.
+#[test]
+fn a_map_variant_is_saved_beside_the_file() {
+    use live_proto::hopper::map_variants::beside;
+    use live_proto::maps::MapId;
+    let path = scratch("map-variants.dat");
+    let mut s = HopperSession::new();
+    s.open_bytes(sample().image(), None).unwrap();
+    s.edit(|hs| hs[2].records[0].map_variant = Some(MapId([1; 32])));
+    assert!(s.is_dirty());
+    s.save_to(&path).unwrap();
+    assert!(!s.is_dirty(), "saved with the file");
+
+    let mut again = HopperSession::new();
+    assert_eq!(again.open_path(&path).unwrap(), (Format::Image, None));
+    assert_eq!(again.hoppers(), s.hoppers());
+    assert!(!again.is_dirty() && !again.can_undo());
+
+    // The file changed under it: the table's rows are not for this one.
+    let mut other = sample();
+    other.image_mut()[0x6140 + 0x48 + 0x248] ^= 1;
+    std::fs::write(&path, other.image()).unwrap();
+    let (_, left_out) = again.open_path(&path).unwrap();
+    assert!(left_out.unwrap().contains("another version of the playlist file"));
+    assert_eq!(again.hoppers().unwrap()[2].records[0].map_variant, None);
+
+    // Taking the last one off takes the file beside it away.
+    s.edit(|hs| hs[2].records[0].map_variant = None);
+    assert!(s.is_dirty());
+    s.save_to(&path).unwrap();
+    assert!(!beside(&path).exists());
 }

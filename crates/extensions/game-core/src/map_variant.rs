@@ -30,8 +30,10 @@
 //! `crate::lobby_mode::start_refused` and `crate::lobby_status` use. Every
 //! refusal is named; none falls back to the original map.
 //!
-//! **At load.** [`package`] is the built package the session selects for
-//! the lobby's map; it is `None` for Original.
+//! **At load.** [`queue_pick`] gives the started game the built package's
+//! slot in place of the lobby's map; Original leaves the map as it is.
+//! [`playing`] is the map the lobby's Live session names, which is how a
+//! member learns the pick.
 //!
 //! **Other machines.** A member that joins on a variant builds it from the
 //! document Live names, ground and all ([`build_document`], which
@@ -69,10 +71,30 @@ impl Refusal {
         }
     }
 
+    /// The refusal of a document this build could not read.
+    fn unread(e: &forge_doc::Refusal) -> Refusal {
+        let (code, sentence) = match e {
+            forge_doc::Refusal::Format(_) => (
+                "variant_format",
+                "This game's map variant was made with another version of Forge.",
+            ),
+            _ => ("variant_unreadable", "This game's map variant cannot be read."),
+        };
+        logging::warn!(target: "map_variants", "{sentence} {e}");
+        Refusal::new(code, sentence)
+    }
+
     /// A member's refusal, the host's sentence naming whose it is
     /// (`variant_member`).
     pub fn member(gamertag: &str, inner: &Refusal) -> Refusal {
         Refusal::new("variant_member", format!("{gamertag}: {}", inner.sentence))
+    }
+}
+
+/// What `MapGate` tells a member whose build was refused.
+impl From<Refusal> for live_hle::maps::VariantRefusal {
+    fn from(r: Refusal) -> Self {
+        Self::new(r.code, r.sentence)
     }
 }
 
@@ -335,11 +357,20 @@ fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
 /// Build the package of the document `bytes` with the installed [`Maps`]
 /// (`live_hle::maps::MapGate::on_build`): a member's own build of the
 /// variant a host named. The package's directory.
-pub fn build_document(bytes: &[u8]) -> Result<PathBuf, String> {
-    let maps = with_maps(|m| m.clone()).ok_or("this game cannot build a map variant")?;
-    let doc = ForgeDoc::from_bytes(bytes, &forge_doc::Limits::default()).map_err(|e| e.to_string())?;
+pub fn build_document(bytes: &[u8]) -> Result<PathBuf, live_hle::maps::VariantRefusal> {
+    let maps = with_maps(|m| m.clone())
+        .ok_or_else(|| Refusal::new("variant_build", "This game cannot build a map variant."))?;
+    let doc = ForgeDoc::from_bytes(bytes, &forge_doc::Limits::default())
+        .map_err(|e| Refusal::unread(&e))?;
+    if doc.builder != forge_doc::BuilderVersions::CURRENT {
+        return Err(Refusal::new(
+            "variant_builder",
+            format!("{} was made with another version of Forge.", doc.title),
+        )
+        .into());
+    }
     let built = maps.lock().unwrap_or_else(|e| e.into_inner()).build(&doc);
-    built.map_err(|r| r.sentence)
+    Ok(built?)
 }
 
 /// The pick the running game was built from ([`begin_run`]); `None` for
@@ -611,14 +642,29 @@ pub fn package() -> Option<(MapId, PathBuf)> {
     })
 }
 
+/// The map a game started on the lobby's map `lobby_map` is played on, when
+/// the pick there is a built variant: what the lobby's Live session names.
+/// The kit start of a Forge session is no variant anyone can fetch.
+pub fn playing(lobby_map: u32) -> Option<MapId> {
+    with_pick(|p| {
+        let p = p.as_ref().filter(|p| !p.kit && p.lobby_map == Some(lobby_map))?;
+        matches!(p.prep, Prep::Ready(_)).then_some(p.id).flatten()
+    })
+}
+
+/// Whether a start in `mode` loads the pick's package: a Forge session its
+/// kit start, any other game the variant picked.
+fn loads(pick: &Picked, mode: crate::lobby_start::Mode) -> bool {
+    matches!(pick.prep, Prep::Ready(_)) && pick.kit == (mode == crate::lobby_start::Mode::Forge)
+}
+
 /// The lobby keeps the base map selected. Only the matching multiplayer
-/// start takes the kit's installed offer, leaving later play copies alone.
-pub fn queue_kit<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
+/// start takes the pick's installed offer, leaving later play copies alone.
+pub fn queue_pick<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
     use crate::level_boot::{MODE_MULTIPLAYER, OPT_MAP, OPT_MODE, OPT_PATH, OPT_PATH_LEN};
-    let Some(pick) = picked().filter(|p| p.kit && matches!(p.prep, Prep::Ready(_))) else { return };
+    let Some(pick) = picked().filter(|p| loads(p, crate::lobby_start::mode())) else { return };
     let Some(base) = pick.lobby_map else { return }; // direct boots have their own request
-    if crate::lobby_start::mode() != crate::lobby_start::Mode::Forge
-        || options.checked_add(OPT_PATH + OPT_PATH_LEN).is_none()
+    if options.checked_add(OPT_PATH + OPT_PATH_LEN).is_none()
         || memory.u32(options + OPT_MODE) != Some(MODE_MULTIPLAYER)
         || memory.u32(options + OPT_MAP) != Some(base)
     {
@@ -634,7 +680,7 @@ pub fn queue_kit<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
     if let Some(next) = kit_options(base, &path[..end], &pick.map, map) {
         // Write the id and its scenario together.
         if !memory.wr(options + OPT_MAP, &next) {
-            logging::warn!(target: "forge", "could not queue the Forge kit for {}", pick.map);
+            logging::warn!(target: "forge", "could not queue {} on {}", pick.name, pick.map);
         }
     }
 }

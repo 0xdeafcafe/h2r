@@ -125,6 +125,7 @@ impl App {
             &self.data_root(), target, Kind::Playlist, self.playlist_origin(),
             PLAYLIST_SOURCE, &bytes,
         )?;
+        self.hoppers.save_map_variants(&path, &bytes).map_err(|e| Refusal::Refused(e.to_string()))?;
         self.hoppers.mark_saved(&path, file);
         Ok(path)
     }

@@ -121,6 +121,21 @@ The mock serves
 invented pack metadata and member artwork.
 [Admin screenshot review](../live-server/admin/live-admin-moderation.md#screenshot-review)
 
+### Forge map variants
+
+| Page | Shows |
+|---|---|
+| `/games/halo2/map-variants` | every map's listed variants, newest first |
+| `/games/halo2/maps/:map` | one map's variants (`GET /v1/map-variants?map=`) |
+| `/games/halo2/map-variants/:id` | a variant: its picture, map, author, date, description, what it adds and edits by kind, **Download**, and **Delete** for the author of a listed one |
+
+The Mods tab links to the first. Download puts the variant in the
+signed-in account's list (`PUT /v1/map-variants/{id}/saved`), which the
+game fetches at its next sign-in; on one the account has, the page offers
+to take it out. The pages are `web/src/stats/MapVariants.tsx`, the pure
+half `web/src/lib/mapVariants.ts`, the mock `web/mock/mapVariants.ts`, and
+the routes [live-api-rules.md, "Map variants"](../live-server/api/live-api-rules.md#map-variants).
+
 ### Game types
 
 A player's page lists the game types they've published, the public

@@ -11,6 +11,13 @@
 //! (`PUT /v1/content/{sha256}`, PNG or JPEG, at most 512 KB) the event
 //! names by hash. The projection below is rebuilt from the log on both
 //! homes.
+//!
+//! A host whose lobby picks a variant Live lacks uploads it unlisted: it
+//! answers by id and by the map it builds
+//! (`GET /v1/map-variants/by-map/{map_id}`, how a joiner turns a session's
+//! `MapId` into a document) and is in no list until someone lists it. An
+//! account keeps others' listed variants in its own list with
+//! `PUT /v1/map-variants/{id}/saved` (the site's Download).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
@@ -21,17 +28,19 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use forge_doc::{Edit, ForgeDoc, Limits, Placement, Refusal};
 use live_proto::map_variants::{
     self as wire, Author as WireAuthor, DELETED, Deleted, KINDS, MAX_DOCUMENT, MAX_PER_AUTHOR,
-    MAX_PREVIEW, MapVariant, MapVariantList, PUBLISHED, Published,
+    MAX_PREVIEW, MAX_SAVED, MapVariant, MapVariantList, PUBLISHED, Published, SAVED, Saved, UNSAVED,
 };
+use live_proto::maps::MapId;
 use live_proto::{Author, ErrorCode, Gamertag, Xuid, lxm, maps};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::app::{ApiError, Live, conflict, forbidden, invalid, not_found};
+use crate::content::gone;
 use crate::dispatch::Subscriber;
 use crate::http::{bearer, body_bytes};
 use crate::store::{RecordedEvent, StoreError};
@@ -60,8 +69,13 @@ pub struct MapVariantsState {
     versions: HashMap<String, u64>,
     /// Each author's ids, by publish, oldest first.
     by_author: HashMap<Xuid, Vec<String>>,
-    /// The ids of each base map (its retail SHA-256), oldest first.
-    by_base: HashMap<String, Vec<String>>,
+    /// Every id, by publish, oldest first.
+    order: Vec<String>,
+    /// The id of the variant that builds each map.
+    by_map: HashMap<MapId, String>,
+    /// The ids each account keeps in its list of others' variants, by
+    /// save, oldest first.
+    saved: HashMap<Xuid, Vec<String>>,
 }
 
 impl MapVariantsState {
@@ -73,6 +87,16 @@ impl MapVariantsState {
             .flatten()
             .filter(|id| self.by_id.get(*id).is_some_and(|k| !k.deleted))
             .count()
+    }
+
+    /// A variant that is up, listed or not.
+    fn live(&self, id: &str) -> Option<&Kept> {
+        self.by_id.get(id).filter(|k| !k.deleted)
+    }
+
+    /// A variant the lists and the saves may have.
+    fn listed(&self, id: &str) -> Option<&Kept> {
+        self.live(id).filter(|k| !k.published.unlisted)
     }
 
     fn next_version(&self, id: &str) -> u64 {
@@ -88,15 +112,25 @@ impl MapVariantsState {
             let Ok(p) = serde_json::from_value::<Published>(e.body.data.clone()) else {
                 return;
             };
-            if self.by_id.get(&p.id).is_some_and(|k| !k.deleted) {
-                return;
+            // An unlisted variant may be published again, listed, by
+            // whoever shares it.
+            if let Some(k) = self.live(&p.id) {
+                if !k.published.unlisted || p.unlisted {
+                    return;
+                }
+                let before = k.published.author;
+                if let Some(ids) = self.by_author.get_mut(&before) {
+                    ids.retain(|i| *i != p.id);
+                }
+            }
+            if let Some(map) = wire::map_id(&p.base, &p.id) {
+                self.by_map.insert(map, p.id.clone());
             }
             let ids = self.by_author.entry(p.author).or_default();
             ids.retain(|i| *i != p.id);
             ids.push(p.id.clone());
-            let ids = self.by_base.entry(p.base.clone()).or_default();
-            ids.retain(|i| *i != p.id);
-            ids.push(p.id.clone());
+            self.order.retain(|i| *i != p.id);
+            self.order.push(p.id.clone());
             self.by_id.insert(
                 p.id.clone(),
                 Kept {
@@ -111,6 +145,15 @@ impl MapVariantsState {
             };
             if let Some(k) = self.by_id.get_mut(&d.id) {
                 k.deleted = true;
+            }
+        } else if e.body.kind == SAVED || e.body.kind == UNSAVED {
+            let Ok(d) = serde_json::from_value::<Saved>(e.body.data.clone()) else {
+                return;
+            };
+            let ids = self.saved.entry(d.by).or_default();
+            ids.retain(|i| *i != d.id);
+            if e.body.kind == SAVED {
+                ids.push(d.id);
             }
         }
     }
@@ -222,14 +265,16 @@ impl Live {
         }
     }
 
-    /// Publishes a document as `xuid`. Returns the variant and whether
-    /// this request published it (a document already published is
-    /// returned as it is).
+    /// Publishes a document as `xuid`, `unlisted` for a lobby's members
+    /// alone. Returns the variant and whether this request published it: a
+    /// document already published is returned as it is, unless it is
+    /// unlisted and this lists it.
     pub async fn publish_map_variant(
         &self,
         xuid: Xuid,
         document: &[u8],
         preview: Option<&str>,
+        unlisted: bool,
     ) -> ApiResult<(MapVariant, bool)> {
         if document.len() > MAX_DOCUMENT {
             return Err(ApiError::new(
@@ -256,12 +301,16 @@ impl Live {
             self.check_preview(p).await?;
         }
         let _guard = self.map_variant_writes.lock().await;
-        if let Some(v) = self.published_map_variant(&id) {
+        if let Some(v) = self.published_map_variant(&id)
+            && (!v.unlisted || unlisted)
+        {
             return Ok((v, false));
         }
         let expect = {
             let s = self.map_variants.read();
-            if s.count_by(xuid) >= MAX_PER_AUTHOR {
+            // Listing one's own unlisted variant adds none.
+            let own = s.live(&id).is_some_and(|k| k.published.author == xuid);
+            if !own && s.count_by(xuid) >= MAX_PER_AUTHOR {
                 return Err(conflict(format!(
                     "an account publishes at most {MAX_PER_AUTHOR} map variants"
                 )));
@@ -279,6 +328,7 @@ impl Live {
             counts: counts(&doc),
             document: text,
             preview: preview.map(str::to_owned),
+            unlisted,
         };
         let stream = wire::stream(&id);
         let event = self.server_event(
@@ -299,8 +349,11 @@ impl Live {
 
     fn map_variant_view(&self, k: &Kept) -> MapVariant {
         let p = &k.published;
+        let base = p.base.parse().unwrap_or(maps::Sha256([0; 32]));
+        let id = p.id.parse().unwrap_or(maps::Sha256([0; 32]));
         MapVariant {
             id: p.id.clone(),
+            map_id: MapId::forge(base, id),
             name: p.name.clone(),
             description: p.description.clone(),
             author: WireAuthor {
@@ -314,41 +367,54 @@ impl Live {
             created: k.created.clone(),
             document_url: format!("/v1/map-variants/{}/document", p.id),
             preview_url: p.preview.as_ref().map(|h| format!("/v1/content/{h}")),
+            unlisted: p.unlisted,
         }
     }
 
     /// `GET /v1/map-variants/{id}`: a variant that is not deleted.
     pub fn published_map_variant(&self, id: &str) -> Option<MapVariant> {
         let s = self.map_variants.read();
-        let k = s.by_id.get(id).filter(|k| !k.deleted)?;
-        Some(self.map_variant_view(k))
+        Some(self.map_variant_view(s.live(id)?))
+    }
+
+    /// `GET /v1/map-variants/by-map/{map_id}`: the variant that builds the
+    /// map a session or a playlist entry names, listed or not.
+    pub fn map_variant_of(&self, map: &MapId) -> Option<MapVariant> {
+        let s = self.map_variants.read();
+        Some(self.map_variant_view(s.live(s.by_map.get(map)?)?))
+    }
+
+    /// The name of the variant that built `map` and was taken down.
+    fn taken_down(&self, map: &MapId) -> Option<String> {
+        let s = self.map_variants.read();
+        let k = s.by_id.get(s.by_map.get(map)?)?;
+        k.deleted.then(|| k.published.name.clone())
     }
 
     /// The canonical document of a variant that is not deleted.
     pub fn map_variant_document(&self, id: &str) -> Option<String> {
         let s = self.map_variants.read();
-        let k = s.by_id.get(id).filter(|k| !k.deleted)?;
-        Some(k.published.document.clone())
+        Some(s.live(id)?.published.document.clone())
     }
 
-    /// `GET /v1/map-variants?base=`: a base map's variants, newest first.
-    pub fn map_variants_of(&self, base: &str) -> MapVariantList {
+    /// `GET /v1/map-variants`: the listed variants `of` picks, newest first.
+    pub fn map_variants_of(&self, of: &ListQuery) -> MapVariantList {
         let s = self.map_variants.read();
         let items = s
-            .by_base
-            .get(base)
-            .into_iter()
-            .flatten()
+            .order
+            .iter()
             .rev()
-            .filter_map(|id| s.by_id.get(id))
-            .filter(|k| !k.deleted)
+            .filter_map(|id| s.listed(id))
+            .filter(|k| of.takes(&k.published))
+            .take(MAX_LISTED)
             .map(|k| self.map_variant_view(k))
             .collect();
         MapVariantList { items }
     }
 
-    /// `GET /v1/accounts/{who}/map-variants`: an account's variants,
-    /// newest first. `who` is a gamertag or a 16-digit XUID.
+    /// `GET /v1/accounts/{who}/map-variants`: an account's list, its own
+    /// variants newest first, then the ones it saved, the last saved first.
+    /// `who` is a gamertag or a 16-digit XUID.
     pub fn map_variants_by(&self, who: &str) -> ApiResult<MapVariantList> {
         let xuid = match Xuid::parse(who) {
             Ok(x) if who.len() == 16 => x,
@@ -362,17 +428,63 @@ impl Live {
             }
         };
         let s = self.map_variants.read();
-        let items = s
-            .by_author
-            .get(&xuid)
-            .into_iter()
-            .flatten()
-            .rev()
-            .filter_map(|id| s.by_id.get(id))
-            .filter(|k| !k.deleted)
+        let newest = |ids: &HashMap<Xuid, Vec<String>>| -> Vec<String> {
+            ids.get(&xuid).into_iter().flatten().rev().cloned().collect()
+        };
+        let own = newest(&s.by_author);
+        let saved = newest(&s.saved).into_iter().filter(|id| !own.contains(id));
+        let items = own
+            .iter()
+            .cloned()
+            .chain(saved)
+            .filter_map(|id| s.listed(&id))
             .map(|k| self.map_variant_view(k))
             .collect();
         Ok(MapVariantList { items })
+    }
+
+    /// `PUT` and `DELETE /v1/map-variants/{id}/saved`: puts a listed
+    /// variant in the account's own list, or takes it out. The author's own
+    /// is in its list already, so saving it writes nothing.
+    pub async fn save_map_variant(&self, bearer: Option<&str>, id: &str, save: bool) -> ApiResult<()> {
+        let (_, xuid) = self.map_variant_author(bearer)?;
+        let _guard = self.map_variant_writes.lock().await;
+        let expect = {
+            let s = self.map_variants.read();
+            let kept = s.saved.get(&xuid).is_some_and(|ids| ids.iter().any(|i| i == id));
+            if save {
+                let k = s
+                    .listed(id)
+                    .ok_or_else(|| not_found("no such map variant"))?;
+                if kept || k.published.author == xuid {
+                    return Ok(());
+                }
+                let up = |ids: &Vec<String>| ids.iter().filter(|i| s.listed(i).is_some()).count();
+                if s.saved.get(&xuid).map_or(0, up) >= MAX_SAVED {
+                    return Err(conflict(format!(
+                        "an account keeps at most {MAX_SAVED} map variants of others"
+                    )));
+                }
+            } else if !kept {
+                return Ok(());
+            }
+            s.next_version(id)
+        };
+        let stream = wire::stream(id);
+        let event = self.server_event(
+            stream.clone(),
+            if save { SAVED } else { UNSAVED },
+            serde_json::to_value(Saved {
+                id: id.to_string(),
+                by: xuid,
+            })
+            .expect("serializes"),
+        );
+        match self.store.append(vec![event], &[(stream, expect)]).await {
+            Ok(recorded) => self.wait_applied(recorded[0].position).await,
+            Err(StoreError::Conflict { .. }) => Err(conflict("the map variant changed; try again")),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// `DELETE /v1/map-variants/{id}`: its author, or an admin, takes it
@@ -383,9 +495,7 @@ impl Live {
         let expect = {
             let s = self.map_variants.read();
             let k = s
-                .by_id
-                .get(id)
-                .filter(|k| !k.deleted)
+                .live(id)
                 .ok_or_else(|| not_found("no such map variant"))?;
             if k.published.author != xuid && crate::admin::require_admin(self, &author).is_err() {
                 return Err(forbidden("only its author deletes a map variant"));
@@ -421,6 +531,9 @@ struct PublishBody {
     /// The content hash of a preview picture already uploaded.
     #[serde(default)]
     preview: Option<String>,
+    /// Kept for a lobby's members, in no list.
+    #[serde(default)]
+    unlisted: bool,
 }
 
 async fn post_publish(
@@ -437,15 +550,32 @@ async fn post_publish(
         other => other.to_string(),
     };
     let (v, new) = live
-        .publish_map_variant(xuid, text.as_bytes(), b.preview.as_deref())
+        .publish_map_variant(xuid, text.as_bytes(), b.preview.as_deref(), b.unlisted)
         .await?;
     let status = if new { StatusCode::CREATED } else { StatusCode::OK };
     Ok(crate::http::json(status, &v))
 }
 
-#[derive(Debug, Deserialize)]
-struct ListQuery {
+/// The most variants `GET /v1/map-variants` answers.
+pub const MAX_LISTED: usize = 500;
+
+/// `GET /v1/map-variants`'s filters: every map's variants without one.
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQuery {
+    /// The base map's SHA-256: the variants an installed map can build.
     base: Option<String>,
+    /// The base map's name (`lockout`), of any release of it.
+    map: Option<String>,
+}
+
+impl ListQuery {
+    fn takes(&self, p: &Published) -> bool {
+        self.base.as_ref().is_none_or(|b| *b == p.base)
+            && self
+                .map
+                .as_ref()
+                .is_none_or(|m| m.eq_ignore_ascii_case(&p.base_map))
+    }
 }
 
 async fn get_list(
@@ -454,11 +584,10 @@ async fn get_list(
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Response> {
     live.authorize_read(bearer(&headers))?;
-    let base = q
-        .base
-        .filter(|b| wire::valid_id(b))
-        .ok_or_else(|| invalid("?base= (the base map's SHA-256, lowercase hex) is required"))?;
-    Ok(crate::http::json(StatusCode::OK, &live.map_variants_of(&base)))
+    if q.base.as_ref().is_some_and(|b| !wire::valid_id(b)) {
+        return Err(invalid("?base= is the base map's SHA-256, lowercase hex"));
+    }
+    Ok(crate::http::json(StatusCode::OK, &live.map_variants_of(&q)))
 }
 
 fn id_param(id: &str) -> ApiResult<&str> {
@@ -479,6 +608,40 @@ async fn get_one(
         .published_map_variant(id_param(&id)?)
         .ok_or_else(|| not_found("no such map variant"))?;
     Ok(crate::http::json(StatusCode::OK, &v))
+}
+
+async fn get_by_map(
+    State(live): Shared,
+    headers: HeaderMap,
+    Path(map): Path<String>,
+) -> ApiResult<Response> {
+    live.authorize_read(bearer(&headers))?;
+    let unknown = || not_found("no map variant builds that map");
+    let map = map.parse::<MapId>().map_err(|_| unknown())?;
+    let v = live.map_variant_of(&map).ok_or_else(|| match live.taken_down(&map) {
+        // What a member is told: `variant_missing`.
+        Some(name) => gone(format!("{name} is not available.")),
+        None => unknown(),
+    })?;
+    Ok(crate::http::json(StatusCode::OK, &v))
+}
+
+async fn put_saved(
+    State(live): Shared,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    live.save_map_variant(bearer(&headers), id_param(&id)?, true).await?;
+    Ok(crate::http::json(StatusCode::OK, &json!({"saved": true, "id": id})))
+}
+
+async fn delete_saved(
+    State(live): Shared,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    live.save_map_variant(bearer(&headers), id_param(&id)?, false).await?;
+    Ok(crate::http::json(StatusCode::OK, &json!({"saved": false, "id": id})))
 }
 
 /// The document: the canonical bytes its id hashes (without `expect`).
@@ -523,7 +686,9 @@ pub(crate) fn routes() -> Router<Arc<Live>> {
     Router::new()
         .route("/v1/map-variants", get(get_list).post(post_publish))
         .route("/v1/map-variants/{id}", get(get_one).delete(delete_one))
+        .route("/v1/map-variants/by-map/{map_id}", get(get_by_map))
         .route("/v1/map-variants/{id}/document", get(get_document))
+        .route("/v1/map-variants/{id}/saved", put(put_saved).delete(delete_saved))
         .route("/v1/accounts/{gamertag}/map-variants", get(get_account_list))
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }

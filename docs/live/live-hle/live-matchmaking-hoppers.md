@@ -276,16 +276,18 @@ session setup (`0x00192e60`/`0x00192eb0`) picks an entry and loads
 `maps\<base>.map`. A pin permits a custom content ID in the session
 advertisement. Custom games pick the package's separate slot under Mods.
 
-For a
-playlist entry to choose a custom map, three pieces are missing:
+An entry can name a **Forge map variant** of its map: the server keeps the
+binding beside the file (`HopperVariantsSet`,
+[live-admin-api.md](../live-server/admin/live-admin-api.md#map-variants-on-entries))
+and serves it with the pins, and a ranked session on it is accepted. The
+builder names the variant on its entry and can take it off; Studio's
+playlist editor and `hopper import` give one. For a matchmade game to load
+it, or for an entry to choose a mod, two pieces are missing:
 
-1. **Data:** a per-entry binding kept by the server beside the file (for
-   example pins extended to `(hopper_id, entry index) -> MapId`, signed
-   and replayed like `HopperPinsSet`), served with the pins.
-2. **Runtime:** a hook at the host's entry pick (after `0x00192eb0`
+1. **Runtime:** a hook at the host's entry pick (after `0x00192eb0`
    chooses the entry, before the map load) that reads the binding, makes
    the package ready through `MapGate` (download, base check) and selects
    its content offer for that game.
-3. **Fallback:** what a host that cannot get the package does (play the
+2. **Fallback:** what a host that cannot get the package does (play the
    base, or skip to another entry), and that every peer agrees before the
    load, since lockstep diverges on any byte.

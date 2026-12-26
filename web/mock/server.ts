@@ -49,6 +49,7 @@ import { Content, customFor } from "./content";
 import { Reports } from "./reports";
 import { Bans } from "./bans";
 import { Mutes } from "./mutes";
+import { MockMapVariants } from "./mapVariants";
 import { MockRules } from "./rules";
 import { CloudSaves } from "./cloudsaves";
 import { hasAllSkulls, parseSkullsParam } from "../src/lib/skulls";
@@ -170,6 +171,8 @@ const bans = new Bans(world, admin, reports);
 const mutes = new Mutes(world, admin);
 // The rules workbench and the published game types (mock/rules.ts, mock/gameTypes.ts).
 const rulesBench = new MockRules(world, process.env.H2_MOCK_RULES !== "0");
+// The published Forge map variants (mock/mapVariants.ts).
+const mapVariants = new MockMapVariants(world);
 // Cloud saves (mock/cloudsaves.ts).
 const cloudSaves = new CloudSaves(world);
 if (admin.everyoneAdmin) console.log("[mock] H2_MOCK_ADMIN: accounts signed up in the browser are admins");
@@ -283,6 +286,8 @@ async function handle(req: Request, server: Bun.Server<WsData>): Promise<Respons
   if (mut) return json(mut.body, mut.status);
   const rul = await rulesBench.handle(req, u);
   if (rul) return json(rul.body, rul.status, rul.headers);
+  const mv = mapVariants.handle(req, u);
+  if (mv) return json(mv.body, mv.status);
   const cs = cloudSaves.handle(req, u);
   if (cs) return cs instanceof Response ? cs : json(cs.body, cs.status);
   const con = await content.handle(req, u, (bytes) => new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/png", "cache-control": "max-age=3600", ...CORS } }));

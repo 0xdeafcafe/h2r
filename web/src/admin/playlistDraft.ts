@@ -84,7 +84,8 @@ interface PlaylistDiff { index: number; title: string; action: "Added" | "Remove
 
 function entryText(record: EditRecord, mapName: (id: number) => string): string {
   const variant = record.variant ? variantLabel(record.variant, ENGINES) : "Unknown variant";
-  return `${mapName(record.id)} · ${variant} · Weight ${record.dwords[0]}`;
+  const map = record.map_variant ? `${record.map_variant.name || "Unknown map variant"} (${mapName(record.id)})` : mapName(record.id);
+  return `${map} · ${variant} · Weight ${record.dwords[0]}`;
 }
 
 function entrySource(record: EditRecord, hopper: number, slot: number): string {

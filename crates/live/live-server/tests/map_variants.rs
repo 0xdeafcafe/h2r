@@ -5,7 +5,7 @@
 //! requests on the Worker's SQL store (`live-worker`, `worker_map_variants`).
 use crate::common::*;
 #[path = "support/map_variants.rs"]
-mod parity;
+pub(crate) mod parity;
 use axum::{body::Body, http::Method, http::StatusCode};
 use content_hash::Sha256;
 use live_proto::lxm;
@@ -18,6 +18,18 @@ use std::sync::Arc;
 async fn native_map_variants() {
     let h = harness().await;
     parity::exercise(h.live.clone()).await;
+}
+
+#[tokio::test]
+async fn native_unlisted_map_variants() {
+    let h = harness().await;
+    parity::unlisted(h.live.clone()).await;
+}
+
+#[tokio::test]
+async fn native_saved_map_variants() {
+    let h = harness().await;
+    parity::saved(h.live.clone()).await;
 }
 
 fn message(r: &Resp) -> String {

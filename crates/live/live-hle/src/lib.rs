@@ -328,6 +328,8 @@ struct Asks {
     map_variants: client::Asked<()>,
     /// The document's id.
     map_variant_doc: client::Asked<String>,
+    /// The upload's body.
+    map_variant_upload: client::Asked<String>,
     presence: client::Asked<()>,
     /// When [`Hle::tick`] last read the joined session ([`JOINED_FRESH`]).
     joined_read: Mutex<Option<timeline::host_clock::Instant>>,
@@ -971,6 +973,34 @@ impl Hle {
             Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
             None => Err(FetchError::Timeout(wait.as_millis())),
         }
+    }
+    /// Publishes the map variant whose canonical document is `document` as
+    /// the first signed-in account (`POST /v1/map-variants`): in its list,
+    /// or `unlisted` for the members of its lobby. One Live already has
+    /// answers as it is. Waits as [`Hle::my_map_variants`] does.
+    pub fn upload_map_variant(
+        &self,
+        document: &str,
+        unlisted: bool,
+        wait: std::time::Duration,
+    ) -> Result<map_variants::LiveMapVariant, game_variants::FetchError> {
+        use game_variants::FetchError;
+        let body = map_variants::upload_body(document, unlisted);
+        let answer = self
+            .asks
+            .map_variant_upload
+            .answer(body.clone(), wait, || self.lock().upload_map_variant(&body))?;
+        match answer {
+            Some(Ok(client::Reply::MapVariantUploaded(r))) => r,
+            Some(Ok(_)) => Err(FetchError::Server("not a map variant".into())),
+            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
+            None => Err(FetchError::Timeout(wait.as_millis())),
+        }
+    }
+    /// Whether a player is signed in to a Live server that can take an
+    /// upload.
+    pub fn can_upload(&self) -> bool {
+        self.lock().online()
     }
     /// What the host of the session this console joined advertised as the
     /// SHA-256 of its rules IR blob: [`Hle::joined`]'s answer.

@@ -245,6 +245,20 @@ fn duplicate_copies_under_a_new_name_and_a_taken_one_copies_nothing() {
     assert_eq!(names(&e), ["Arena", "Arena 2", "Keep"]);
 }
 
+/// An upload with no Live to take it says why and leaves the store as it is.
+#[test]
+fn an_upload_without_live_is_refused_by_name() {
+    let dir = Dir::new();
+    let mut e = editor_in(&dir.0);
+    saved_two(&mut e);
+    let arena = file_of(&e, "Arena");
+    e.choose(3, Choice::UploadVariant(arena)).unwrap();
+    settle(&mut e, 4);
+    let said = notice(&e).unwrap();
+    assert!(said.starts_with("Arena was not uploaded: "), "{said}");
+    assert_eq!(names(&e), ["Arena", "Keep"]);
+}
+
 #[test]
 fn delete_asks_with_no_focused_and_yes_removes_the_file() {
     let dir = Dir::new();

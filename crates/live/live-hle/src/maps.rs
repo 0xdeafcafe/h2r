@@ -5,6 +5,13 @@
 //! `<data>/maps`. A join that cannot be had (no disc map for the base, the
 //! content taken down, a ranked session on an unpinned map) is refused
 //! with a reason before any map load.
+//!
+//! A Forge map variant is no package on the server: `/maps/{id}` does not
+//! know it, so its document is asked for by the map it builds
+//! (`/map-variants/by-map/{id}`), the installed base is checked against the
+//! document's, and the map is built here (docs/extensions/forge/forge-map-variants-files.md,
+//! "Materialising for a match"). Its refusals are the rules table's
+//! ([`VariantRefusal`]).
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -13,6 +20,8 @@ use std::sync::{Arc, Mutex};
 use content::manifest::{MANIFEST_FILE, relative};
 use content::{Library, Manifest, MapId};
 use content_hash::Sha256;
+use live_proto::hopper::map_variants::HopperVariant;
+use live_proto::map_variants::MapVariant;
 use live_proto::maps::{HopperPin, MapAnswer, ranked_flags};
 use live_proto::session::NewSession;
 
@@ -179,6 +188,27 @@ impl HttpFetch<'_> {
     }
 }
 
+/// Why a map variant cannot be played here: a row of the rules table
+/// (docs/extensions/forge/forge-map-variants.md, "Rules and limits"), by its
+/// name, and the sentence the player is shown.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{sentence}")]
+pub struct VariantRefusal {
+    pub code: &'static str,
+    pub sentence: String,
+}
+
+impl VariantRefusal {
+    pub fn new(code: &'static str, sentence: impl Into<String>) -> Self {
+        VariantRefusal { code, sentence: sentence.into() }
+    }
+
+    /// On neither this machine nor Live, or taken down there.
+    fn missing(name: &str) -> Refusal {
+        Refusal::Variant(Self::new("variant_missing", format!("{name} is not available.")))
+    }
+}
+
 /// Why a join on a session's map is refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
@@ -200,10 +230,10 @@ pub enum Refusal {
     Download(String),
     #[error("{0}")]
     Unavailable(String),
-    /// The map variant's document was fetched and this machine could not
-    /// build it.
-    #[error("building this game's map variant failed: {0}")]
-    Build(String),
+    /// The session is on a Forge map variant this machine cannot have or
+    /// build.
+    #[error(transparent)]
+    Variant(VariantRefusal),
 }
 
 /// What a join needs.
@@ -222,17 +252,7 @@ pub enum Need {
     /// no built byte travels (docs/extensions/forge/forge-map-variants.md,
     /// "Materialising for a match"). The document's AI ground, when it has
     /// a recipe, is built with it.
-    Build(Variant),
-}
-
-/// What a join on a variant of a Forge document needs, when its package is
-/// not here.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Variant {
-    /// The server's answer: the manifest names the one Forge layer.
-    pub answer: Box<MapAnswer>,
-    /// The document's hash (`ForgeLayer::document`), the blob to fetch.
-    pub document: Sha256,
+    Build(Box<MapVariant>),
 }
 
 /// Told the package directory after an install or removal.
@@ -240,7 +260,9 @@ pub type Installed = Box<dyn Fn(&Path) + Send + Sync>;
 pub type Ready = Box<dyn Fn(MapId) -> Result<(), String> + Send + Sync>;
 /// Builds the package of a Forge document, given its bytes, from this
 /// machine's own maps; the package's directory under the maps directory.
-pub type Builder = Box<dyn Fn(&[u8]) -> Result<PathBuf, String> + Send + Sync>;
+pub type Builder = Box<dyn Fn(&[u8]) -> Result<PathBuf, VariantRefusal> + Send + Sync>;
+/// A map variant's document from this machine's own store, if it is there.
+pub type Documents = Box<dyn Fn(&MapVariant) -> Option<Vec<u8>> + Send + Sync>;
 
 /// The join-time map check and download, for one maps directory.
 pub struct MapGate {
@@ -250,6 +272,7 @@ pub struct MapGate {
     installed: Mutex<Option<Installed>>,
     ready: Mutex<Option<Ready>>,
     builder: Mutex<Option<Builder>>,
+    documents: Mutex<Option<Documents>>,
 }
 
 impl std::fmt::Debug for MapGate {
@@ -286,14 +309,20 @@ impl MapGate {
             installed: Mutex::new(None),
             ready: Mutex::new(None),
             builder: Mutex::new(None),
+            documents: Mutex::new(None),
         }
     }
 
     /// Build a Forge document's package on this machine. Without a
     /// builder a join on a map variant is refused by name
-    /// ([`Refusal::Unavailable`]).
+    /// (`variant_build`).
     pub fn on_build(&self, f: Builder) {
         *self.builder.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// Look for a map variant's document with `f` before asking Live.
+    pub fn on_document(&self, f: Documents) {
+        *self.documents.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
     /// Call `f` after a download or removal so the boot updates its offers.
@@ -358,12 +387,18 @@ impl MapGate {
             #[derive(serde::Deserialize)]
             struct Pins {
                 pins: Vec<HopperPin>,
+                /// The playlist entries' map variants.
+                #[serde(default)]
+                variants: Vec<HopperVariant>,
             }
-            let pinned = match json::<Pins>(f, "/hoppers/pins")? {
-                Some(p) => ad
-                    .hopper_id
-                    .is_some_and(|h| p.pins.iter().any(|p| p.hopper_id == h && p.allows(&id))),
-                None => false,
+            let pinned = match (json::<Pins>(f, "/hoppers/pins")?, ad.hopper_id) {
+                (Some(p), Some(h)) => {
+                    p.pins.iter().any(|p| p.hopper_id == h && p.allows(&id))
+                        || p.variants
+                            .iter()
+                            .any(|v| v.hopper_id == h && v.variant.map_id == id)
+                }
+                _ => false,
             };
             if !pinned {
                 return Err(Refusal::Ranked(id));
@@ -383,7 +418,7 @@ impl MapGate {
             }
             return match self.local(&id) {
                 Some(dir) => Ok(Need::Local(dir)),
-                None => Err(Refusal::Unpublished(id)),
+                None => self.check_variant(f, id),
             };
         };
         let m = &answer.map.manifest;
@@ -405,12 +440,6 @@ impl MapGate {
         if let Some(dir) = self.local(&id) {
             return Ok(Need::Local(dir));
         }
-        if let [layer] = m.forge.as_slice() {
-            return Ok(Need::Build(Variant {
-                document: layer.document,
-                answer: Box::new(answer),
-            }));
-        }
         let dir = self.package_dir(&id);
         let bytes = answer
             .map
@@ -425,6 +454,39 @@ impl MapGate {
             answer: Box::new(answer),
             bytes,
         })
+    }
+
+    /// What having the map `id` needs when it is no published package: the
+    /// Forge map variant that builds it, on this machine's own copy of the
+    /// variant's base map.
+    fn check_variant(&self, f: &dyn Fetch, id: MapId) -> Result<Need, Refusal> {
+        let path = format!("/map-variants/by-map/{id}");
+        let v = match f.get(&path, MAX_JSON).map_err(Refusal::Download)? {
+            Got::Ok(bytes) => serde_json::from_slice::<MapVariant>(&bytes)
+                .map_err(|e| Refusal::Download(format!("{path}: {e}")))?,
+            Got::NotFound => return Err(Refusal::Unpublished(id)),
+            // Taken down: the server's sentence names it.
+            Got::Gone(why) => {
+                return Err(Refusal::Variant(VariantRefusal::new("variant_missing", why)));
+            }
+        };
+        if live_proto::map_variants::map_id(&v.base, &v.id) != Some(id) {
+            return Err(Refusal::Download(format!(
+                "the server's map variant for {id} is another map's"
+            )));
+        }
+        let (name, map) = (&v.name, &v.base_map);
+        match self.bases.disc_hash(map) {
+            None => Err(Refusal::Variant(VariantRefusal::new(
+                "variant_base_missing",
+                format!("{name} needs {map}, which is not installed."),
+            ))),
+            Some(have) if have.to_string() != v.base => Err(Refusal::Variant(VariantRefusal::new(
+                "variant_base_hash",
+                format!("{name} was made for another version of {map}."),
+            ))),
+            Some(_) => Ok(Need::Build(Box::new(v))),
+        }
     }
 
     /// Where the package for `id` is written.
@@ -511,7 +573,7 @@ impl MapGate {
             Need::Nothing => return Ok(None),
             Need::Local(dir) => return Ok(Some(dir)),
             Need::Download { answer, bytes } => (answer, bytes),
-            Need::Build(variant) => return self.build(f, variant, map_id).map(Some),
+            Need::Build(variant) => return self.build(f, &variant).map(Some),
         };
         let mut done = 0u64;
         progress(done, total);
@@ -577,40 +639,47 @@ impl MapGate {
         Ok(Some(dir))
     }
 
-    /// Fetch the document of `variant` and build its package here: the
-    /// document's own ground comes with it. The package must resolve to
-    /// the id the server named, or nothing is kept.
-    fn build(&self, f: &dyn Fetch, variant: Variant, map_id: Option<MapId>) -> Result<PathBuf, Refusal> {
-        let id = MapId::of(&variant.answer.map.manifest);
+    /// Build the package of `variant` here from its document, this
+    /// machine's copy or else Live's: the document's own ground comes with
+    /// it. The package must resolve to the id the session named.
+    fn build(&self, f: &dyn Fetch, variant: &MapVariant) -> Result<PathBuf, Refusal> {
+        let refused = |sentence: String| {
+            Refusal::Variant(VariantRefusal::new("variant_build", sentence))
+        };
         let guard = self.builder.lock().unwrap_or_else(|e| e.into_inner());
         let Some(build) = guard.as_ref() else {
-            return Err(Refusal::Unavailable(
-                "this game cannot build a map variant".into(),
-            ));
+            return Err(refused(format!("{} cannot be built in this game.", variant.name)));
         };
-        let document = match f
-            .get(&format!("/content/{}", variant.document), MAX_JSON)
-            .map_err(Refusal::Download)?
-        {
-            Got::Ok(bytes) => bytes,
-            Got::NotFound => {
-                return Err(Refusal::Download(format!(
-                    "the server no longer has the document {}",
-                    variant.document
-                )));
-            }
-            Got::Gone(why) => return Err(Refusal::TakenDown(why)),
+        let here = self
+            .documents
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|find| find(variant));
+        let document = match here {
+            Some(bytes) => bytes,
+            None => match f
+                .get(&crate::map_variants::document_path(&variant.id), MAX_JSON)
+                .map_err(Refusal::Download)?
+            {
+                Got::Ok(bytes) => bytes,
+                Got::NotFound | Got::Gone(_) => return Err(VariantRefusal::missing(&variant.name)),
+            },
         };
-        let dir = build(&document).map_err(Refusal::Build)?;
+        let dir = build(&document).map_err(Refusal::Variant)?;
         drop(guard);
-        let Some(built) = self.local(&id) else {
-            return Err(Refusal::Build(format!(
-                "the package built in {} is not map {id}",
-                dir.display()
+        let Some(built) = self.local(&variant.map_id) else {
+            eprintln!(
+                "live: the package built in {} is not map {}",
+                dir.display(),
+                variant.map_id
+            );
+            return Err(Refusal::Variant(VariantRefusal::new(
+                "variant_expect",
+                format!("{} did not build to the map its author saved.", variant.name),
             )));
         };
         self.installed(&built);
-        self.count(f, map_id);
         Ok(built)
     }
 
@@ -865,90 +934,228 @@ mod tests {
         std::fs::remove_dir_all(&maps).unwrap();
     }
 
-    /// A Forge variant's manifest: one layer naming `document`.
-    fn variant_manifest(document: Sha256, map: &[u8]) -> Manifest {
+    /// The document every variant case is about, and the variant it is on
+    /// the server: invented bytes, whose id is taken as the server's word.
+    const DOCUMENT: &[u8] = b"{\"recipes\":[{\"name\":\"ai_ground\"}],\"invented\":true}";
+    const BUILT: &[u8] = b"MAP invented, with the ground built in";
+
+    fn variant(map: &str) -> MapVariant {
+        let id = Sha256::of(DOCUMENT);
+        MapVariant {
+            id: id.to_string(),
+            map_id: MapId::forge(BASE, id),
+            name: "Basin".into(),
+            description: String::new(),
+            author: live_proto::map_variants::Author {
+                xuid: live_proto::Xuid(9),
+                gamertag: "Maker".into(),
+            },
+            base_map: map.into(),
+            base: BASE.to_string(),
+            tier: "variant".into(),
+            counts: BTreeMap::new(),
+            created: "2026-12-26T00:00:00Z".into(),
+            document_url: String::new(),
+            preview_url: None,
+            unlisted: true,
+        }
+    }
+
+    /// A server that has `v` and its document, and no map of its id.
+    fn server_of(v: &MapVariant) -> Server {
+        let mut s = Server::default();
+        s.answers.insert(
+            format!("/map-variants/by-map/{}", v.map_id),
+            Got::Ok(serde_json::to_vec(v).unwrap()),
+        );
+        s.answers.insert(
+            format!("/map-variants/{}/document", v.id),
+            Got::Ok(DOCUMENT.to_vec()),
+        );
+        s
+    }
+
+    /// Writes `v`'s package under `maps`, as the game's builder does.
+    fn builder(maps: &Path, v: &MapVariant, seen: Arc<Mutex<Vec<Vec<u8>>>>) -> Builder {
         use content::manifest::{FORGE_FORMAT, ForgeLayer};
-        let mut m = Manifest::retail("lockout", BASE);
+        let mut m = Manifest::retail(&v.base_map, BASE);
         m.package.format = FORGE_FORMAT;
-        m.package.name = "Invented Basin".into();
+        m.package.name = v.name.clone();
         m.forge = vec![ForgeLayer {
-            document,
+            document: v.id.parse().unwrap(),
             document_file: "document.h2forge".into(),
             file: "materialised.map".into(),
-            sha256: Sha256::of(map),
+            sha256: Sha256::of(BUILT),
             game: None,
         }];
-        m
+        assert_eq!(MapId::of(&m), v.map_id, "the id a session names");
+        let dir = maps.join("forge-built");
+        Box::new(move |bytes| {
+            seen.lock().unwrap().push(bytes.to_vec());
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("materialised.map"), BUILT).unwrap();
+            std::fs::write(dir.join("document.h2forge"), bytes).unwrap();
+            std::fs::write(dir.join(MANIFEST_FILE), m.to_toml()).unwrap();
+            Ok(dir.clone())
+        })
+    }
+
+    fn code(r: Result<Option<PathBuf>, Refusal>) -> (&'static str, String) {
+        match r {
+            Err(Refusal::Variant(v)) => (v.code, v.sentence),
+            other => panic!("{other:?}"),
+        }
     }
 
     /// A member that has not the variant's package fetches its document
     /// (the one with the AI ground recipe) and builds it from its own disc:
-    /// it holds the package the host's id names, and no built byte came
-    /// from the server. Refused by name without a builder, with a document
-    /// the server lacks, and when the build is another map.
+    /// it holds the package the session names, and no built byte came from
+    /// the server.
     #[test]
-    fn a_member_builds_the_ground_the_variant_names() {
+    fn a_member_builds_the_variant_the_session_names() {
         let maps = dir("variant");
-        let document = b"{\"recipes\":[{\"name\":\"ai_ground\"}],\"invented\":true}".to_vec();
-        let map = b"MAP invented, with the ground built in";
-        let layer_hash = Sha256::of(b"canonical document without expect");
-        let m = variant_manifest(layer_hash, map);
-        let id = MapId::of(&m);
-        let mut s = Server::default();
-        let mut a = answer(&modded(b"x"), 0);
-        a.map.summary.map_id = id;
-        a.map.summary.layers.clear();
-        a.map.manifest = m.clone();
-        s.answers.insert(format!("/maps/{id}"), Got::Ok(serde_json::to_vec(&a).unwrap()));
-        s.answers.insert(format!("/content/{layer_hash}"), Got::Ok(document.clone()));
-        let ad = ad("custom", Some(id));
+        let v = variant("lockout");
+        let s = server_of(&v);
+        let ad = ad("custom", Some(v.map_id));
         let g = gate(&maps, true);
-        // Nothing is here: the check says the document is built, nothing
-        // is fetched but the answer, and a join without a builder is refused.
-        assert!(matches!(g.check(&s, &ad).unwrap(), Need::Build(v) if v.document == layer_hash));
-        assert!(!s.asked.lock().unwrap().iter().any(|p| p.starts_with("/content/")));
+        // A check fetches no document, and a join without a builder is
+        // refused.
+        assert_eq!(g.check(&s, &ad).unwrap(), Need::Build(Box::new(v.clone())));
+        assert!(!s.asked.lock().unwrap().iter().any(|p| p.ends_with("/document")));
         assert_eq!(
-            g.prepare(&s, &ad).unwrap_err(),
-            Refusal::Unavailable("this game cannot build a map variant".into())
+            code(g.prepare(&s, &ad)),
+            ("variant_build", "Basin cannot be built in this game.".into())
         );
-        // The builder is handed the fetched document, and writes the package.
         let seen: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        g.on_build(builder(&maps, &v, Arc::clone(&seen)));
         let told: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
-        let (sink, root, manifest) = (Arc::clone(&seen), maps.clone(), m.clone());
-        g.on_build(Box::new(move |bytes| {
-            sink.lock().unwrap().push(bytes.to_vec());
-            let dir = root.join("forge-built");
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join("materialised.map"), map).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join("document.h2forge"), bytes).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join(MANIFEST_FILE), manifest.to_toml()).map_err(|e| e.to_string())?;
-            Ok(dir)
-        }));
         let sink = Arc::clone(&told);
         g.on_installed(Box::new(move |d| sink.lock().unwrap().push(d.to_owned())));
         let built = g.prepare(&s, &ad).unwrap().unwrap();
-        assert_eq!(*seen.lock().unwrap(), std::slice::from_ref(&document), "the document the server holds");
-        assert_eq!(g.package_of(&id), Some(built.clone()));
+        assert_eq!(*seen.lock().unwrap(), [DOCUMENT.to_vec()], "the document the server holds");
+        assert_eq!(g.package_of(&v.map_id), Some(built.clone()));
         assert_eq!(*told.lock().unwrap(), std::slice::from_ref(&built), "the boot is told");
-        assert_eq!(*s.counted.lock().unwrap(), [format!("/maps/{id}")]);
         // Built now: the next join needs nothing.
         assert_eq!(g.check(&s, &ad).unwrap(), Need::Local(built));
         std::fs::remove_dir_all(&maps).unwrap();
+    }
 
-        // A document the server no longer has, and a build of another map.
-        let maps = dir("variant-refused");
+    #[test]
+    fn a_document_on_this_machine_is_not_fetched() {
+        let maps = dir("variant-here");
+        let v = variant("lockout");
+        let mut s = server_of(&v);
+        s.answers.remove(&format!("/map-variants/{}/document", v.id));
         let g = gate(&maps, true);
-        g.on_build(Box::new(|_| Err("the document names a tag this disc lacks".into())));
-        s.answers.remove(&format!("/content/{layer_hash}"));
-        assert!(matches!(g.prepare(&s, &ad), Err(Refusal::Download(why)) if why.contains("no longer has")));
-        s.answers.insert(format!("/content/{layer_hash}"), Got::Ok(document));
+        let seen: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        g.on_build(builder(&maps, &v, Arc::clone(&seen)));
+        let id = v.id.clone();
+        g.on_document(Box::new(move |v| (v.id == id).then(|| DOCUMENT.to_vec())));
+        g.prepare(&s, &ad("custom", Some(v.map_id))).unwrap().unwrap();
+        assert_eq!(*seen.lock().unwrap(), [DOCUMENT.to_vec()]);
+        assert!(!s.asked.lock().unwrap().iter().any(|p| p.ends_with("/document")));
+        std::fs::remove_dir_all(&maps).unwrap();
+    }
+
+    /// The base map is checked before the document is fetched, so before
+    /// any build or load.
+    #[test]
+    fn a_joiner_without_the_variants_base_is_refused_before_the_load() {
+        let maps = dir("variant-base");
+        let v = variant("lockout");
+        let s = server_of(&v);
+        let ad = ad("custom", Some(v.map_id));
+        let unbuilt = |g: &MapGate| g.on_build(Box::new(|_| panic!("nothing is built")));
+        let g = gate(&maps, false);
+        unbuilt(&g);
         assert_eq!(
-            g.prepare(&s, &ad).unwrap_err(),
-            Refusal::Build("the document names a tag this disc lacks".into())
+            code(g.prepare(&s, &ad)),
+            ("variant_base_missing", "Basin needs lockout, which is not installed.".into())
+        );
+        let other = HashMap::from([("lockout".to_string(), Sha256([0x22; 32]))]);
+        let g = MapGate::new(&maps, Arc::new(Disc(other)));
+        unbuilt(&g);
+        assert_eq!(
+            code(g.prepare(&s, &ad)),
+            ("variant_base_hash", "Basin was made for another version of lockout.".into())
+        );
+        assert!(!s.asked.lock().unwrap().iter().any(|p| p.ends_with("/document")));
+        std::fs::remove_dir_all(&maps).unwrap();
+    }
+
+    #[test]
+    fn a_hidden_document_is_variant_missing() {
+        let maps = dir("variant-hidden");
+        let v = variant("lockout");
+        let ad = ad("custom", Some(v.map_id));
+        let want = ("variant_missing", "Basin is not available.".to_string());
+        let g = gate(&maps, true);
+        g.on_build(Box::new(|_| panic!("nothing is built")));
+        // Taken down before the join asked.
+        let mut s = server_of(&v);
+        s.answers.insert(
+            format!("/map-variants/by-map/{}", v.map_id),
+            Got::Gone("Basin is not available.".into()),
+        );
+        assert_eq!(code(g.prepare(&s, &ad)), want);
+        // And between the join's two asks.
+        let mut s = server_of(&v);
+        s.answers.remove(&format!("/map-variants/{}/document", v.id));
+        assert_eq!(code(g.prepare(&s, &ad)), want);
+        std::fs::remove_dir_all(&maps).unwrap();
+    }
+
+    /// The build's own sentence is the member's, and a package of another
+    /// map is not taken for the session's.
+    #[test]
+    fn a_variant_that_does_not_build_says_why() {
+        let maps = dir("variant-unbuilt");
+        let v = variant("lockout");
+        let s = server_of(&v);
+        let ad = ad("custom", Some(v.map_id));
+        let g = gate(&maps, true);
+        g.on_build(Box::new(|_| {
+            Err(VariantRefusal::new("variant_print", "Basin does not match this map (vehicles 3)."))
+        }));
+        assert_eq!(
+            code(g.prepare(&s, &ad)),
+            ("variant_print", "Basin does not match this map (vehicles 3).".into())
         );
         let root = maps.clone();
         g.on_build(Box::new(move |_| Ok(root.join("nothing-here"))));
-        assert!(matches!(g.prepare(&s, &ad), Err(Refusal::Build(why)) if why.contains("is not map")));
+        assert_eq!(code(g.prepare(&s, &ad)).0, "variant_expect");
+        // An answer that is another map's is not believed.
+        let mut s = server_of(&v);
+        let mut wrong = v.clone();
+        wrong.id = "7".repeat(64);
+        s.answers.insert(
+            format!("/map-variants/by-map/{}", v.map_id),
+            Got::Ok(serde_json::to_vec(&wrong).unwrap()),
+        );
+        assert!(matches!(g.check(&s, &ad), Err(Refusal::Download(why)) if why.contains("another map's")));
+        std::fs::remove_dir_all(&maps).unwrap();
+    }
+
+    #[test]
+    fn a_ranked_session_takes_only_its_playlists_variant() {
+        let maps = dir("variant-ranked");
+        let v = variant("lockout");
+        let mut s = server_of(&v);
+        let g = gate(&maps, true);
+        // `ad` is on hopper 2.
+        let ranked = ad("ranked", Some(v.map_id));
+        assert_eq!(g.check(&s, &ranked), Err(Refusal::Ranked(v.map_id)), "no answer");
+        let mut entry = |hopper: u32, map_id: MapId| {
+            let pins = serde_json::json!({"pins": [], "variants": [{
+                "hopper_id": hopper, "entry": 0, "map": 50, "map_id": map_id, "id": v.id,
+                "name": "Basin", "base_map": "lockout", "available": true,
+            }], "position": 1});
+            s.answers.insert("/hoppers/pins".into(), Got::Ok(serde_json::to_vec(&pins).unwrap()));
+            g.check(&s, &ranked)
+        };
+        assert_eq!(entry(3, v.map_id), Err(Refusal::Ranked(v.map_id)), "another playlist's");
+        assert_eq!(entry(2, MapId([7; 32])), Err(Refusal::Ranked(v.map_id)), "another map's");
+        assert_eq!(entry(2, v.map_id), Ok(Need::Build(Box::new(v.clone()))));
         std::fs::remove_dir_all(&maps).unwrap();
     }
 

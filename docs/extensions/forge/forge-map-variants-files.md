@@ -131,15 +131,15 @@ names it, and the format 2 `MapId`.
 | Who picks | Holds the variant as | Where |
 |---|---|---|
 | The custom-game lobby | `lobby_start::map_variant() -> Option<MapId>`, beside the lobby's map; the pick's name and build in `map_variant::picked()` | `crates/extensions/game/src/{lobby_start.rs, map_variant.rs}` |
-| A Live session | `NewSession.map_id`, which exists; `map` stays the base map's name | `crates/live/live-proto/src/session.rs` |
-| A playlist entry | `map_variant: <MapId>` on a record of the hopper JSON. The retail record has no room for a hash, so the server keeps it in a table by hopper and record position, re-keyed by the patch's `from` as the other bytes are ([live-admin.md](../../live/live-server/admin/live-admin.md), "`PUT /v1/titles/{title}/hopper`"), published as `HopperVariantsSet` and served with the pins | `crates/live/live-server/src/admin.rs` |
+| A Live session | `NewSession.map_id`; `map` stays the base map's name. The lobby's session names the pick once it is built (`map_override::lobby_map_id`, `map_variant::playing`) | `crates/live/live-proto/src/session.rs`, `crates/extensions/game-core/src/map_override.rs` |
+| A playlist entry | `map_variant: <MapId>` on a record of the hopper JSON. The retail record has no room for a hash, so the server keeps it in a table by hopper and record position, moved by the patch's `from` as the other bytes are ([live-admin-api.md, "Map variants on entries"](../../live/live-server/admin/live-admin-api.md#map-variants-on-entries)), published as `HopperVariantsSet` and served with the pins. The playlist editor keeps the same table in a file beside its `.dat` | `crates/live/live-server/src/hopper_variants.rs`, `crates/live/live-proto/src/hopper/map_variants.rs`, `crates/tools/hopper-edit/src/map_variants.rs` |
 | A game variant | `maps: [{base, variant, name}]` in the `.h2variant` bundle: map variants its author made it for. The `0x130` record is untouched | `variants::portable::Bundle` |
 
 - **A playlist entry is a pair.** The record's level id must be the
   variant's base map, and the server checks it at publish, with the
-  document published, not hidden and of the variant tier. Publishing
-  an entry with a variant pins that `MapId` on its hopper, which is
-  what lets a ranked session take it
+  document published, listed and of the variant tier. An entry's
+  variant is allowed in its hopper's ranked sessions as a pinned map is,
+  for as long as the entry has it
   ([maps.md](../../formats/content/maps.md) section 5). Two records of one hopper with the
   same level id and the same variant record must name the same map
   variant, so the host can tell which record matchmaking drew from the
@@ -200,7 +200,10 @@ the map variant the session opens.
    session open on it and reads its spare rows into the session's kit
    ([forge-editing.md](forge-editing.md), "The object menu").
    Without a builder in the game (`game::map_variant::install`) a pick
-   is `variant_build`. `variant_member` is `Refusal::member`; V3 sends it.
+   is `variant_build`. A member whose machine refuses the variant prints
+   the sentence there (`live_hle::client`, `map_ready`) and does not join;
+   nothing carries it to the host, so `variant_member`
+   (`Refusal::member`) is not shown.
 
 The row is absent when the `forge` feature is off. Only the party
 leader picks, as for the map.
@@ -216,28 +219,36 @@ Every machine builds the map from its own disc; no built byte travels
   are there (`boot/src/forge_maps.rs`, `DiscMaps`, over the `Maps` trait
   of `map_variant.rs`).
 - **A member** learns the pick from the session's `map_id`.
-  `live_hle::maps::MapGate` treats a format 2 id as a package to make
-  ready: get the document, check it, build it, compare with `expect`.
-  A member is ready when its package resolves.
-- **Getting the document.** From this machine's store by id; else from
-  Live's content store by hash. A host in a Live lobby whose pick is
-  not on Live uploads the document unlisted when it picks (a blob with
-  no `ForgePublished` event, so it is in no list). In a System Link
+  `live_hle::maps::MapGate` asks Live which map package has the id, then
+  which variant builds it (`GET /v1/map-variants/by-map/{map_id}`). It
+  checks this machine's copy of the base map against the variant's
+  (`variant_base_missing`, `variant_base_hash`) before it fetches
+  anything, gets the document, builds it
+  (`map_variant::build_document`) and holds the result to the id the
+  session named (`variant_expect`). The join goes on when its package
+  resolves, and is refused with the rule's sentence before any map load
+  otherwise.
+- **Getting the document.** From this machine's store by id
+  (`MapGate::on_document`, `variants::by_id`: saved, fetched or packaged);
+  else from Live. A host in a Live lobby whose pick is not on Live
+  uploads the document unlisted when the lobby's session names it
+  (`map_variants_live::share_pick`, tried again after 30 seconds when it
+  fails), so it answers by id and is in no list. In a System Link
   game without Live a member must have the file; a member who does not
   is named in the host's refusal. The Forge session channel of slice
   F5 carries a document to a joiner and replaces that refusal.
 - **Editing a disc map.** The Forge lobby keeps the base selected.
   The kit worker publishes the built package before reporting ready.
-  `map_variant::queue_kit` matches the multiplayer map id and scenario
+  `map_variant::queue_pick` matches the multiplayer map id and scenario
   at `OPTIONS_QUEUE` and writes the installed kit slot and alias together.
   Direct editor starts prepare it before map installation and resolve it
   afterward (`boot/src/forge_maps.rs`). The document keeps the disc
   name and hash so saves and rebuilds use the same base.
-- **At load for play.** The lobby's map stays the base's level id. The session
-  selects the package for that map's path
-  (`content::Library::resolve_package`, which Forge packages need an
-  explicit selection for), so the game loads the built file where it
-  would load the disc's. The selection ends with the session.
+- **At load for play.** The lobby's map stays the base's level id. In a
+  custom game `map_variant::queue_pick` gives the start the variant's own
+  slot and alias, as it gives a Forge start the kit's, so the game loads
+  the built file where it would load the disc's. The options of one start
+  are changed and nothing else, so the next start on Original loads the disc's map.
 - **A dedicated host** does the same from its host data, and refuses a
   session whose variant it cannot build before it accepts players
   ([dedicated-host.md](../../live/live-server/dedicated-host/dedicated-host.md)).
@@ -249,8 +260,9 @@ Every machine builds the map from its own disc; no built byte travels
   variant tier have passed it ([forge-design.md](forge-design.md),
   "Saving and sharing on Live"). The event's projection keeps the tier,
   the base's map name and hash, the name, the author and the counts by
-  kind, so `GET /v1/map-variants?base=<sha256>` lists a map's variants and
-  `GET /v1/map-variants/{id}` gives one
+  kind, so `GET /v1/map-variants?base=<sha256>` lists a map's variants,
+  `GET /v1/map-variants/{id}` gives one and
+  `GET /v1/map-variants/by-map/{map_id}` the one that builds a map
   ([live-api-rules.md, "Map variants"](../../live/live-server/api/live-api-rules.md#map-variants)).
   A preview picture is a content blob under the map packages' rule
   (512 KB, PNG or JPEG) that the event names by hash.
@@ -260,7 +272,8 @@ Every machine builds the map from its own disc; no built byte travels
   picture (**Preview** renders the World camera's view) to the signed-in account's list
   ([agent-api.md](../../apps/studio/agent-api/agent-api.md#live-account)).
 - **Sharing.** The Live site has a page a map with its variants and a
-  page a variant; **Download** puts it in the signed-in player's list,
+  page a variant ([web-app-pages.md](../../live/web/web-app-pages.md#forge-map-variants));
+  **Download** puts it in the signed-in player's list (`ForgeSaved`),
   which the game fetches into `live/` at sign-in as it does game
   variants: the list from `GET /v1/accounts/{who}/map-variants`, then each
   document the store lacks from `GET /v1/map-variants/{id}/document`, kept
@@ -268,7 +281,7 @@ Every machine builds the map from its own disc; no built byte travels
   (`game-core/src/map_variants_live.rs`, `forge::files::variants::put_live`).
   Offline or signed out the fetch logs why and keeps the files it had; the
   browser keeps none. In the game, **Upload to Xbox Live** is a row of a
-  variant's actions ([forge-map-variants-ui.md](forge-map-variants-ui.md)).
+  variant's actions (`map_variants_live::upload`, [forge-map-variants-ui.md](forge-map-variants-ui.md)).
 - **Limits.** A variant is refused over 1 MiB and over the document's
   op cap; the account quota and moderation are the map packages'
   ([live-admin.md](../../live/live-server/admin/live-admin.md), section 7). The name and
