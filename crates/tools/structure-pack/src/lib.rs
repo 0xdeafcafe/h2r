@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod along;
+mod cap;
 pub mod close;
 pub mod collide;
 pub mod find;
@@ -59,7 +60,7 @@ pub use level::{Cluster, Level, Light};
 pub use matter::{Matter, Words, matter};
 pub use pack::{Index, Packed, Stand};
 pub use placed::{Placed, Placements};
-pub use recipe::{Kind, Recipe, Recipes, State, Style, Volume};
+pub use recipe::{Close, Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
 pub use settle::Settled;
 pub use snap::snap;

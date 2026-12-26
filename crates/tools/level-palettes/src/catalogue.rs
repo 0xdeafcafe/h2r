@@ -331,6 +331,9 @@ fn one_piece(l: &Loose, style: Style) -> Option<Recipe> {
         placements: Some(vec![l.first?]),
         cut: Vec::new(),
         leave: Leave::default(),
+        tags: Vec::new(),
+        capped: false,
+        close: Vec::new(),
         note: String::new(),
     })
 }

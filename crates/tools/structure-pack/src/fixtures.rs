@@ -105,6 +105,9 @@ pub fn recipe(cut: Vec<Volume>) -> Recipe {
         placements: None,
         cut,
         leave: Leave::default(),
+        tags: Vec::new(),
+        capped: false,
+        close: Vec::new(),
         note: String::new(),
     }
 }

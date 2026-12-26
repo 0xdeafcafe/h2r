@@ -29,6 +29,9 @@ fn recipe(key: &str) -> Recipe {
         placements: None,
         cut: vec![Volume::Rooms { rooms: vec![0] }],
         leave: Default::default(),
+        tags: Vec::new(),
+        capped: false,
+        close: Vec::new(),
         note: String::new(),
     }
 }
