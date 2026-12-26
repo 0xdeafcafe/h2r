@@ -254,9 +254,9 @@ impl ViewportView {
         // (viewport/bsp_area.rs).
         if !self.tool_armed()
             && surface == GizmoSurface::Viewport
-            && (app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry || super::bsp_area::bsp_tab(app))
+            && (app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry || super::bsp_area::bsp_tab(&app.desk()))
         {
-            self.area_input(app, pointer, press, actions);
+            self.area_input(&mut app.desk_mut(), pointer, press, actions);
             return;
         }
         if !press.pressed {
@@ -307,7 +307,7 @@ impl ViewportView {
         if press.double
             && !press.extend
             && matches!(&actions[before..], [StageAction::Select(None)])
-            && let Some((target, _)) = app.hover_area(pointer.ray.origin, pointer.ray.dir)
+            && let Some((target, _)) = app.areas.hover_at(&app.session, pointer.ray.origin, pointer.ray.dir)
         {
             actions.truncate(before);
             actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));

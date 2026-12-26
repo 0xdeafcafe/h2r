@@ -697,7 +697,7 @@ impl ViewportView {
         let by_game = app.pairing.placements.drawn_by_game();
         self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
-        self.area_overlay(ui, app, &drawn_by, origin, size, by_game);
+        self.area_overlay(ui, &app.desk(), &drawn_by, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.
         let underlay = self.blockout_underlay.sync(gpu, &app.desk());
         blockout::overlay(ui, &app.desk(), &drawn_by, origin, size, underlay, by_game);
@@ -715,7 +715,7 @@ impl ViewportView {
         let (over_day, using_day) =
             if self.no_daylight { (false, false) } else { self.daylight.run(ui, app, origin, size, &drawn_by) };
         // The editing mode's floating palette: its tools, Done and Esc.
-        let over_done = self.status_done(ui, app, origin, size, actions);
+        let over_done = self.status_done(ui, &mut app.desk_mut(), origin, size, actions);
         let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush || over_day || over_setup,
@@ -755,7 +755,7 @@ impl ViewportView {
             // objects mode with no tool armed (docs/apps/studio/light-lens.md,
             // "Sky, clouds and sun in the viewport").
             let selects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects
-                && !bsp_area::bsp_tab(app)
+                && !bsp_area::bsp_tab(&app.desk())
                 && !self.tool_armed()
                 && !crate::ui::forge_palette::armed(app)
                 && mesh_tool::mesh_target(&app.modeling).is_none()
@@ -939,7 +939,7 @@ impl ViewportView {
                 } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
                     actions.push(StageAction::SelectNav(Some(pick)));
                     actions.push(StageAction::FocusSelected);
-                } else if let Some((target, _)) = app.hover_area(ray.origin, ray.dir) {
+                } else if let Some((target, _)) = app.areas.hover_at(&app.session, ray.origin, ray.dir) {
                     actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
                 } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
                     actions.push(StageAction::SelectSurface(Some(surface)));
@@ -1153,7 +1153,7 @@ impl ViewportView {
                 // surgery's copy. The mesh stays; the release places the
                 // copy where the gizmo was left (docs/apps/studio/bsp-surgery.md).
                 let starts = changed && !self.mesh.dragging && self.mesh.copy_drag.is_none();
-                if starts && ui.io().key_alt() && bsp_area::bsp_tab(app) {
+                if starts && ui.io().key_alt() && bsp_area::bsp_tab(&app.desk()) {
                     self.mesh.copy_drag = Some((before, model));
                 } else if changed && let Some((_, to)) = self.mesh.copy_drag.as_mut() {
                     *to = model;

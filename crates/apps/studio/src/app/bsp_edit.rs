@@ -295,7 +295,7 @@ impl App {
         self.reads.forget(super::side_reads::Kind::Model);
         let open = self.modeling.session.active.filter(|t| self.modeling.session.mesh(*t).is_some());
         let on_open = open.and_then(|t| self.modeling.session.mesh(t)?.raycast(ray.origin, ray.dir));
-        let area = self.hover_area(ray.origin, ray.dir);
+        let area = self.areas.hover_at(&self.session, ray.origin, ray.dir);
         self.areas.hover = None;
         let mode = mode.unwrap_or_else(|| {
             open.and_then(|t| self.modeling.session.mesh(t))

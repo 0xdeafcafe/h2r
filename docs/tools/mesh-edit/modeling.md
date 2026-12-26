@@ -967,7 +967,7 @@ settings form: an operation is applied, then adjusted by dragging
 | Part | What it is | Code |
 |---|---|---|
 | Mode | Vertex, edge, face as one icon switch (1, 2, 3) | `tools::mode_switch` |
-| Kind | The geometry's kind as a badge: Visual, Collision, or Visual + collision | `tools::kind_badge`, `App::geometry_kind` |
+| Kind | The geometry's kind as a badge: Visual, Collision, or Visual + collision | `tools::kind_badge`, `Desk::geometry_kind` |
 | Toolbars | Every key of the keymap as an icon, grouped: select, reach, build, join, remove, faces, clean up. A tool that needs a selection is greyed with the reason | `tools::edit_groups`, `tools::item`, `tools::run` |
 | Overlays | Wire and normals as icon toggles; the normals' length as a bar while they show | `MeshTool::overlays` |
 | Last operation | A card with the operation's glyph and name and its values as bars, dials, toggles and segments. A change applies the operation again in its place (`ModelAction::RedoLast`): at once, or when the drag ends for Retopo, Simplify and Unwrap (`mesh_tool::applies_on_release`). It shows only while the mesh is as the operation left it | `tools::last_op_body` |

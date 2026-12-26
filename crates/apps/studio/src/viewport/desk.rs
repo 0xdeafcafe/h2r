@@ -10,9 +10,12 @@ use scenario_edit::layers::Layers;
 
 use crate::app::blockout::Blockout;
 use crate::app::blockout_plan::Plans;
+use crate::app::bsp_areas::BspAreas;
+use crate::app::bsp_edit::BspEdit;
 use crate::app::level_tab::LevelTab;
 use crate::app::log::Log;
 use crate::app::map_text::MapText;
+use crate::app::modeling::Modeling;
 use crate::app::path_tool::PathTool;
 use crate::app::place_tools::PlaceTools;
 use crate::app::playtest_shown::Shown;
@@ -51,6 +54,10 @@ pub(crate) struct Desk<'a> {
     pub(crate) blockout: &'a Blockout,
     /// Block-out's plan layer and its drafts.
     pub(crate) plan: &'a Plans,
+    pub(crate) areas: &'a BspAreas,
+    pub(crate) bsp: &'a BspEdit,
+    /// The geometry session.
+    pub(crate) modeling: &'a Modeling,
     pub(crate) path_tool: &'a PathTool,
 }
 
@@ -100,6 +107,10 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) blockout: &'a mut Blockout,
     /// Block-out's plan layer and its drafts.
     pub(crate) plan: &'a mut Plans,
+    pub(crate) areas: &'a mut BspAreas,
+    pub(crate) bsp: &'a mut BspEdit,
+    /// The geometry session.
+    pub(crate) modeling: &'a Modeling,
     pub(crate) path_tool: &'a mut PathTool,
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -124,6 +135,9 @@ impl DeskMut<'_> {
             place_tools: self.place_tools,
             blockout: self.blockout,
             plan: self.plan,
+            areas: self.areas,
+            bsp: self.bsp,
+            modeling: self.modeling,
             path_tool: self.path_tool,
         }
     }

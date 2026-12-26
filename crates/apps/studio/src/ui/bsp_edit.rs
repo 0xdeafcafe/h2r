@@ -94,7 +94,7 @@ fn collision_view(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 
 /// An area picked but not in edit mode: the verb that opens it.
 pub fn closed(ui: &Ui, app: &App, t: Target, local: bool, actions: &mut Vec<Action>) {
-    kind_row(ui, app, app.geometry_kind(t), actions);
+    kind_row(ui, app, app.desk().geometry_kind(t), actions);
     if controls::primary_action_off(ui, "Edit geometry", "bsp-edit-open", None) {
         actions.push(Action::Bsp(BspAction::Open(t)));
     }

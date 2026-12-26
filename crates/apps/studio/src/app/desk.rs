@@ -58,6 +58,9 @@ impl App {
             place_tools: &self.place_tools,
             blockout: &self.blockout,
             plan: &self.plan,
+            areas: &self.areas,
+            bsp: &self.bsp,
+            modeling: &self.modeling,
             path_tool: &self.path_tool,
         }
     }
@@ -87,6 +90,9 @@ impl App {
             place_tools: &mut self.place_tools,
             blockout: &mut self.blockout,
             plan: &mut self.plan,
+            areas: &mut self.areas,
+            bsp: &mut self.bsp,
+            modeling: &self.modeling,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,

@@ -56,7 +56,7 @@ pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks
     let Some(mesh) = app.modeling.session.mesh(target) else {
         return;
     };
-    let kind = app.geometry_kind(target);
+    let kind = app.desk().geometry_kind(target);
     let (outline, face_fill) = (kind.outline(), kind.face());
     let o = mesh_tool::overlay(mesh, &app.modeling.tool.overlays);
     for [a, b] in &o.wire {
@@ -338,7 +338,7 @@ impl ViewportView {
             }
             // In the BSP tab a click may land on another cluster, which
             // it opens (app::bsp_edit, `BspAction::Pick`).
-            if !dragged && surface == GizmoSurface::Viewport && super::bsp_area::bsp_tab(app) {
+            if !dragged && surface == GizmoSurface::Viewport && super::bsp_area::bsp_tab(&app.desk()) {
                 actions.push(StageAction::Bsp(crate::app::bsp_edit::BspAction::Pick {
                     origin: pointer.ray.origin,
                     dir: pointer.ray.dir,
@@ -379,7 +379,7 @@ impl ViewportView {
         };
         let aspect = size[0] / size[1].max(1.0);
         // The selection wears its geometry kind's look (`app::geometry_kind`).
-        let kind = app.geometry_kind(target);
+        let kind = app.desk().geometry_kind(target);
         let (outline, face_fill) = (kind.outline(), kind.face());
         // The game draws the wire and the selection in its own frame
         // (`world`): only the box, the hint and the label stay here.

@@ -82,7 +82,7 @@ A function takes the least it needs:
 | `place_tools` | `place_tools`, `viewport.rs` | yes | nothing |
 | `blockout`, `plan` | `blockout`, `bsp_area` | yes | `app/blockout.rs`, `blockout_plan.rs`, `plan_marks.rs`, `plan_draft.rs` name `crate::api` and read files |
 | `modeling` | `viewport.rs`, `mesh_tool`, `bsp_whole`, `sculpt` | no | host calls in `app/modeling.rs` |
-| `areas` | `viewport.rs`, `bsp_area`, `mesh_tool`, `tools`, `world_pick` | no | nothing |
+| `areas` | `viewport.rs`, `bsp_area`, `mesh_tool`, `tools`, `world_pick` | `hover` | nothing |
 | `bsp` | `viewport.rs`, `bsp_whole` | `whole_tools` | `app/bsp_whole.rs` names `crate::api` |
 | `surgery` | `mesh_tool` | no | nothing |
 | `textures` (`fg`, `brush`, the painted pictures) | `bsp_whole`, `paint` | no | host calls in `app/textures.rs`; the paint state alone is enough |
@@ -117,7 +117,7 @@ Followed through the `App` methods they call, these reach only the desk's fields
 | `place_tools.rs` (built) | `scatter_preview`; on `Desk`, `scatter_points` and `launcher_plan`; on `ScatterTool`, `preview_made`. The writes stay on `App` |
 | `blockout.rs`, `blockout_tools.rs` (built) | none: each needs the mode's state alone, so it is on `Blockout`: `edit`, `place`, `group`, `move_by`, `picked`, `apply_brush`, `remove_selected`, `turn_off`. Turning the mode on (`blockout_set_mode`) stays on `App` |
 | `plan_marks.rs`, `plan_draft.rs` (built) | `plan_gesture`, `plan_gesture_shown`, `plan_draw_rect`, `plan_draw_path`, `plan_draw_point`, `plan_drop_handle`, `plan_end_path`. On `Plans`: `draft`, `draft_of`, `draft_index`, `draft_set`, `draft_step`, `mark` |
-| `bsp_areas.rs`, `geometry_kind.rs` | `hover_area`, `clear_area_hover`, `bsp_geoms`, `geometry_kind` |
+| `bsp_areas.rs`, `geometry_kind.rs` (built) | on `Desk`, `geometry_kind`. What needs the picker's state and the open level is on `BspAreas` and takes the `Session`: `groups`, `geoms`, `hover_at` |
 | `bsp_whole.rs`, `bsp_surgery.rs` | `whole_targets`, `whole_frame`, `whole_hit`, `seal_status` |
 | `encounters.rs` | `encounters`, `encounters_open`, `encounter_selected`, `encounter_in_gesture`, `encounter_findings_current` |
 | `cinematics.rs`, `cinematics/authored.rs` | `cinematic_in_gesture`, `cinematic_shown_authored`, `cinematic_author_dragging` |
@@ -255,7 +255,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 2 (built) | the outside callers above; `Log` as a struct | `app::log::tests` |
 | 3 (built) | `StageAction` with `From`, and the viewport's action lists on it | `viewport::action::tests`, the pick and picture tests |
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
-| 5 (built for `water`, `path_tool`, `place_tools` and `blockout` with `plan`) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
+| 5 (built for `water`, `path_tool`, `place_tools` and `blockout` with `plan`, and `bsp_area`) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
 | 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not |
 | 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |
