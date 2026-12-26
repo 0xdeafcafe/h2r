@@ -275,7 +275,7 @@ jobs:
           -p hostfs -p zstd-any -p map -p content -p variants
           -p level-packs -p live-proto
           -p anim-edit -p sound-edit -p bitmap-edit -p geometry-edit
-          -p hopper-edit -p hud-edit -p content-kit
+          -p hopper-edit -p hud-edit -p content-kit -p shader-edit
           -p editor-core -p scenario-edit -p workspace
           -p starter-map -p starter-templates -p forge-build -p forge-nav
           -p path-array -p plan-gen -p blockout-build -p building-kit

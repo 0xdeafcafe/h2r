@@ -482,7 +482,7 @@ fn built(doc: &TagDoc, index: &Index, from: &[String]) -> Option<Warning> {
 
 /// Markers the game's code asks for by a name written in it.
 fn asked_by_code(doc: &TagDoc, change: &[Use], from: &[String], to: &str) -> Option<Warning> {
-    from.iter().filter(|n| h1_assets::models::mode::ENGINE_MARKERS.contains(&n.as_str())).find_map(|name| {
+    from.iter().filter(|n| tags::engine_markers::ENGINE_MARKERS.contains(&n.as_str())).find_map(|name| {
         let markers: Vec<Use> = change
             .iter()
             .filter(|u| doc.tag(u.tag).is_some_and(|t| t.group.0 == *b"mode") && place(&u.path) == "marker_groups.name")

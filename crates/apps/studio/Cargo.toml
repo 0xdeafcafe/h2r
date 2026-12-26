@@ -40,7 +40,7 @@ native = [
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
+    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film", "dep:timeline",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -58,6 +58,7 @@ web = [
     "dep:web-sys",
     "dep:js-sys",
     "dep:timeline",
+    "dep:gfx",
 ]
 
 [dependencies]
@@ -73,6 +74,9 @@ dear-imguizmo = { version = "0.23", default-features = false, optional = true }
 wgpu = "30"
 # The wgpu instance, with the backends per host (gfx::GpuHost).
 gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"], optional = true }
+# The host clock: the viewport's and the documents'; the web build sets it
+# from the page's.
+timeline = { path = "../../runtime/timeline", optional = true }
 winit = "0.30"
 pollster = { version = "1", optional = true }
 png = { workspace = true, optional = true }
@@ -277,8 +281,9 @@ studio-director = { path = "../studio-director", optional = true }
 # The live Incursion Director (src/director/live.rs supplies its Rush brain).
 incursion-live = { path = "../incursion-live", optional = true }
 # The web build's tag document and its agent API methods (`WebDoc`,
-# `api::call`; src/web.rs), without the h2-web module's page imports.
-h2-web = { path = "../h2-web", default-features = false }
+# `api::call`; src/web.rs) and its scenario document, without the h2-web
+# module's page imports.
+h2-web = { path = "../h2-web", default-features = false, features = ["scenario"] }
 # The open map as a file its documents open (src/web/files.rs).
 hostfs.workspace = true
 
@@ -287,8 +292,6 @@ hostfs.workspace = true
 wasm-bindgen = { version = "0.2.130", optional = true }
 wasm-bindgen-futures = { version = "0.4.80", optional = true }
 js-sys = { version = "0.3.107", optional = true }
-# The host clock the documents read, set from the page's.
-timeline = { path = "../../runtime/timeline", optional = true }
 web-sys = { version = "0.3.107", optional = true, features = [
     "console",
     "CssStyleDeclaration",

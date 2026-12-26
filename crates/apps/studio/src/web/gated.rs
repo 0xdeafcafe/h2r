@@ -18,7 +18,7 @@ pub struct Gated {
 pub const GATED: &[Gated] = &[
     Gated {
         name: "Scenario viewport",
-        why: "draws through native-render and gfx, which need a device made synchronously, compile and render threads and a pipeline cache on disk (docs/apps/studio-web/studio-crates.md, \"The viewport\")",
+        why: "draws through native-render and gfx, which need the native window's app, compile and render threads and a pipeline cache on disk (docs/apps/studio-web/studio-crates.md, \"The viewport\")",
         instead: "the Viewport panel says so; tags and fields work without it",
     },
     Gated {
@@ -28,7 +28,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
-        why: "their panels are part of the native editor, and the open map's file has only the bytes the tag document reads (docs/apps/studio-web/studio-crates.md, \"Opening a map in a document\")",
+        why: "their panels are part of the native editor, and the open map's file has only the bytes the tag and scenario documents read (docs/apps/studio-web/studio-crates.md, \"Opening a map in a document\")",
         instead: "their tags open in Tag data",
     },
     Gated {

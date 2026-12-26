@@ -129,7 +129,7 @@ pub struct NavHistory {
 }
 
 impl NavHistory {
-    fn at(&self, session: &Session) -> Option<&NavLocation> {
+    pub(crate) fn at(&self, session: &Session) -> Option<&NavLocation> {
         let entry = self.entries.get(self.cursor)?;
         (self.world_rev == session.world_rev() && entry.placements == session.selection())
             .then_some(entry)

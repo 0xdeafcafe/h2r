@@ -110,15 +110,8 @@ impl BrushSettings {
 /// `ops` on `target` as one undo step of its own: the run before it
 /// sealed, then the ops applied. What a key, a panel button and a click
 /// in the viewport dispatch.
-pub fn step(target: Target, ops: Vec<MeshOp>) -> [super::Action; 2] {
-    [
-        super::Action::Model(ModelAction::Seal),
-        super::Action::Model(ModelAction::Apply {
-            target,
-            ops,
-            merge: None,
-        }),
-    ]
+pub fn step(target: Target, ops: Vec<MeshOp>) -> [ModelAction; 2] {
+    [ModelAction::Seal, ModelAction::Apply { target, ops, merge: None }]
 }
 
 /// One Modeling command.

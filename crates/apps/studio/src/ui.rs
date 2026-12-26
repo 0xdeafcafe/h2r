@@ -857,7 +857,7 @@ impl Studio {
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
         let map = app.surface().is_map() && level_shown;
-        if map && (crate::viewport::mesh_tool::mesh_target(app).is_some() || app.bsp.whole.is_some()) {
+        if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
         if map && self.viewport.hovered() {
@@ -1279,12 +1279,18 @@ impl Studio {
         }
         // Edit mode has the keys: the Blender preset on the open mesh
         // (docs/tools/mesh-edit/modeling.md, "Keys").
-        if self.viewport.mesh_keys(ui, app, actions) {
+        let mut asked = Vec::new();
+        let taken = self.viewport.mesh_keys(ui, app, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
+        if taken {
             return;
         }
         // The whole BSP has them while it is open (viewport/bsp_whole.rs).
         let hovered = self.viewport.hovered();
-        if !self.viewport.looking() && self.viewport.whole.keys(ui, app, hovered, actions) {
+        let mut asked = Vec::new();
+        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, app, hovered, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
+        if taken {
             return;
         }
         // The nudge keys, under the mouse.
@@ -2437,8 +2443,9 @@ fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool 
 /// Dispatch the window's frame queue in order, including the placement
 /// inspector switch: a pick in the viewport goes through the one resolver
 /// ([`App::go`]), World in front on the placement tool.
-pub(crate) fn dispatch_actions(app: &mut App, actions: Vec<Action>) {
+pub(crate) fn dispatch_actions<A: Into<Action>>(app: &mut App, actions: Vec<A>) {
     for a in actions {
+        let a = a.into();
         if app.surface() == Surface::Tags
             && matches!(
                 a,

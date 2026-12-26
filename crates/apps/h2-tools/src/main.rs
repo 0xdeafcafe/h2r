@@ -43,6 +43,7 @@ mod palettes_cmd;
 mod palettes_read;
 mod playspace_cmd;
 mod playspace_interiors;
+mod playspace_slopes;
 mod playspace_terrain;
 mod rules_cmd;
 mod rules_editors;

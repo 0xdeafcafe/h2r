@@ -12,10 +12,10 @@
 // download.
 
 import { ask, open, type Opened } from "../disc";
-import type { DocOpened, DocSaved } from "../protocol";
+import type { DocOpened, DocSaved, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
-import { hostEvents, routeDrop, type HostEvent } from "./model";
+import { fileName, hostEvents, levelFiles, routeDrop, type HostEvent } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -52,11 +52,23 @@ async function openFiles(files: File[], name: string) {
 async function openMap(path: string) {
   const m = maps.find((x) => x.path === path);
   if (!opened || !m) throw new Error(`${path} is not a map of the open disc.`);
-  const file = path.split("/").pop() ?? path;
+  const file = fileName(path);
   push({ kind: "reading", name: file });
   const r = await ask<DocOpened>({ op: "doc.open", ...opened.where(m) });
   current = m;
   push({ kind: "opened", file, ranges: new Uint8Array(r.ranges) });
+}
+
+/** Read the open map's level: its placements and structure. */
+async function openScenario() {
+  const disc = opened;
+  const m = current;
+  if (!disc || !m) throw new Error("No map is open.");
+  const file = fileName(m.path);
+  push({ kind: "reading", name: `the level ${file}` });
+  const files = levelFiles(maps, m).map(({ name, map }) => ({ name, ...disc.where(map) }));
+  const r = await ask<ScenarioOpened>({ op: "scenario.open", files });
+  push({ kind: "scenario", file, files: new Uint8Array(r.files) });
 }
 
 async function save(name: string, patches: Uint8Array) {
@@ -117,6 +129,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "openMap":
       await openMap(text);
+      break;
+    case "openScenario":
+      await openScenario();
       break;
     case "save":
       await save(text, bytes ?? new Uint8Array());

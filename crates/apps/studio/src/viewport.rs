@@ -1,17 +1,19 @@
 //! The 3D viewport: the scenario crate's offscreen wgpu renderer
-//! ([`scenariofocus.kinds.extend(self.placing_label.is_some().then_some(BlockKind::NetgameFlags));edit::render::Viewport`]: the sky, the textured structure
+//! ([`scenario_edit::render::Viewport`]: the sky, the textured structure
 //! BSP, the placed objects' models and a glyph per placement without one)
 //! registered with `dear-imgui-wgpu` as an external texture and drawn as
 //! an ImGui image, with picking (Ctrl/Cmd adds to the selection), the
 //! game-editor camera of [`crate::camera`], an ImGuizmo move, rotate or
 //! scale gizmo on the selection with grid and angle snapping, and placing
 //! a new entry where the cursor meets the level.
+pub(crate) mod action;
 pub(crate) mod area;
 pub(crate) mod camera_keys;
 pub(crate) mod camera_track;
 pub(crate) mod cinematics;
 pub(crate) mod daylight;
 mod decals;
+pub(crate) mod desk;
 pub(crate) mod encounters;
 mod game_setup;
 mod lighting;
@@ -48,6 +50,7 @@ pub(crate) mod level;
 pub(crate) mod status_rows;
 pub(crate) mod palette;
 
+pub use action::StageAction;
 pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
@@ -67,8 +70,8 @@ use crate::play::select;
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
 /// live viewport does (`view.snapshot` builds its own): how many textures
 /// were written (docs/apps/studio/realtime-edits.md, R15).
-pub(crate) fn follow_paint(vp: &mut Viewport, queue: &wgpu::Queue, app: &App) -> usize {
-    paint::Painted::default().sync(vp, queue, app).written
+pub(crate) fn follow_paint(vp: &mut Viewport, queue: &wgpu::Queue, desk: &desk::Desk<'_>) -> usize {
+    paint::Painted::default().sync(vp, queue, desk).written
 }
 
 /// The gizmo's operation.
@@ -164,10 +167,10 @@ pub fn gizmo_operation(op: GizmoOp, t: &scenario_edit::Transform, scalable: bool
 /// ImGuizmo moved, `operation` what it operated ([`gizmo_operation`]),
 /// `t` the placement's transform before. A move never touches the
 /// rotation and a turn never the position.
-pub fn gizmo_action(op: GizmoOp, t: &scenario_edit::Transform, operation: Operation, model: &[f32; 16]) -> Action {
+pub fn gizmo_action(op: GizmoOp, t: &scenario_edit::Transform, operation: Operation, model: &[f32; 16]) -> StageAction {
     if operation == Operation::SCALE_UNIFORM {
         let x = [model[0], model[1], model[2]];
-        return Action::GestureScale(geometry::dot(x, x).sqrt());
+        return StageAction::GestureScale(geometry::dot(x, x).sqrt());
     }
     let (pos, ypr) = geometry::decompose(model);
     let ypr = match t.rotation {
@@ -176,7 +179,7 @@ pub fn gizmo_action(op: GizmoOp, t: &scenario_edit::Transform, operation: Operat
         None => [0.0; 3],
     };
     let position = if op == GizmoOp::Rotate { t.position } else { pos };
-    Action::GestureSet { position, ypr }
+    StageAction::GestureSet { position, ypr }
 }
 
 /// The merge key of a component gizmo drag's steps
@@ -264,7 +267,7 @@ pub(crate) fn open_sky(
     projected: Option<&Projected>,
 ) -> bool {
     select::viewport_pick(app, ray).is_none()
-        && matches!(pick_action(&app.session, ray, false, &app.layers, linked, projected), Some(Action::Select(None)))
+        && matches!(pick_action(&app.session, ray, false, &app.layers, linked, projected), Some(StageAction::Select(None)))
         && app.session.surface_hit_visible(ray, &app.layers).is_none()
 }
 
@@ -280,7 +283,7 @@ pub(crate) fn pick_click(
     skip: usize,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
-    actions: &mut Vec<Action>,
+    actions: &mut Vec<StageAction>,
 ) {
     if extend || skip == 0 {
         if select_live_at(app, ray, linked, projected, extend, actions).is_some() {
@@ -296,13 +299,13 @@ pub(crate) fn pick_click(
     let stack = pick_stack(&app.session, ray, &app.layers, linked, projected);
     let n = usize::from(live.is_some()) + stack.len();
     if n == 0 {
-        actions.push(Action::Select(None));
+        actions.push(StageAction::Select(None));
         return;
     }
     let mut at = skip % n;
     if let Some(hit) = live {
         if at == 0 {
-            if let Some(action) = select::placement_action(app, hit, false) {
+            if let Some(action) = placement_action(app, hit, false) {
                 actions.push(action);
             } else {
                 select::apply_loose(app, hit);
@@ -533,7 +536,7 @@ impl ViewportView {
     /// is drawn (`tool_input`'s `projected`).
     #[cfg(test)]
     pub(crate) fn project_marks_for_tests(&mut self, app: &App, camera: &geometry::Camera, size: [u32; 2]) {
-        self.picture_marks.refresh(app, camera, size);
+        self.picture_marks.refresh(&app.desk(), camera, size);
     }
 
     /// The open group row picked in the Outliner's tree `slot` on `frame`:
@@ -582,7 +585,7 @@ impl ViewportView {
     /// at `world.origin`, `world.size`; this draws the editor's overlays
     /// over it with the camera the game drew it from, and runs every tool's
     /// input on it. The actions it asks for go to `actions`.
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, world: &World, actions: &mut Vec<Action>) {
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, world: &World, actions: &mut Vec<StageAction>) {
         app.sync_map_text();
         let World { origin, size, camera: drawn_by, steer, cancel } = *world;
         let hovered = ui.is_item_hovered();
@@ -602,7 +605,7 @@ impl ViewportView {
         let linked = BTreeSet::new();
         // A tag dragged from the Browser is placed where the cursor meets
         // the level (`app::interact`); off the level it has nowhere to go.
-        let dropped = crate::ui::interact::drop_target(
+        let dropped = crate::ui::interact::dropped(
             ui,
             |p| {
                 if !matches!(p, crate::app::interact::Payload::Tag(_)) {
@@ -634,13 +637,11 @@ impl ViewportView {
             },
         );
         // Off the level nothing is placed and nothing is logged.
-        actions.extend(dropped.filter(|a| {
-            !matches!(
-                a,
-                Action::Drop { target: crate::app::interact::Target::Viewport { at }, .. }
-                    if at[0].is_nan()
-            )
-        }));
+        actions.extend(
+            dropped
+                .filter(|(_, t)| !matches!(t, crate::app::interact::Target::Viewport { at } if at[0].is_nan()))
+                .map(|(payload, target)| StageAction::Drop { payload, target }),
+        );
         let labelled = labels_selection(app);
         // The layer overlays, then the placements' marks and captions,
         // hidden behind the level (`picture_marks`, `picture_depth`).
@@ -659,12 +660,13 @@ impl ViewportView {
             live.overlay(ui, &drawn_by, rect, by_game);
             cinematics::overlay(ui, app, &drawn_by, rect, by_game);
             camera_track::overlay(ui, app, &drawn_by, rect, by_game);
-            decals::overlay(ui, app, &drawn_by, rect, by_game);
-            readiness::overlay(ui, app, &drawn_by, rect, by_game);
-            spots_overlay::overlay(ui, app, &drawn_by, rect, by_game);
+            let desk = app.desk();
+            decals::overlay(ui, &desk, &drawn_by, rect, by_game);
+            readiness::overlay(ui, &desk, &drawn_by, rect, by_game);
+            spots_overlay::overlay(ui, &desk, &drawn_by, rect, by_game);
             encounters::overlay(ui, app, &drawn_by, rect, by_game);
             game_setup::overlay(ui, app, &drawn_by, rect, by_game);
-            self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
+            self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
         // A camera setup's frustum under the pointer: a click goes to its
         // shot (`cinematics::setup_pick`).
@@ -757,7 +759,7 @@ impl ViewportView {
                 && !bsp_area::bsp_tab(app)
                 && !self.tool_armed()
                 && !crate::ui::forge_palette::armed(app)
-                && mesh_tool::mesh_target(app).is_none()
+                && mesh_tool::mesh_target(&app.modeling).is_none()
                 && self.placing_text.is_none();
             let sky = pointer_at
                 .filter(|_| selects && target.is_none() && cluster.is_none())
@@ -856,7 +858,7 @@ impl ViewportView {
         }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
-        let editing_mesh = mesh_tool::mesh_target(app).is_some();
+        let editing_mesh = mesh_tool::mesh_target(&app.modeling).is_some();
         // Double-click focuses what is under the cursor: a live object or a
         // placement, else the surface. An armed tool takes the click
         // instead.
@@ -874,15 +876,15 @@ impl ViewportView {
             if let Some(target) = dot {
                 use scenario_edit::gameplay_view::Target;
                 let action = match target {
-                    Target::Placement(b, i) if cmd => Action::ToggleSelect((b, i)),
-                    Target::Placement(b, i) => Action::Select(Some((b, i))),
-                    Target::Volume(i) => Action::SelectVolume(Some(i)),
+                    Target::Placement(b, i) if cmd => StageAction::ToggleSelect((b, i)),
+                    Target::Placement(b, i) => StageAction::Select(Some((b, i))),
+                    Target::Volume(i) => StageAction::SelectVolume(Some(i)),
                     // Read only: it is hovered, not selected.
                     Target::SpawnZone(_) => return,
                 };
                 actions.push(action);
                 if double && !cmd {
-                    actions.push(Action::FocusSelected);
+                    actions.push(StageAction::FocusSelected);
                 }
                 return;
             }
@@ -917,7 +919,7 @@ impl ViewportView {
         app: &mut App,
         ray: &geometry::Ray,
         linked: &BTreeSet<(BlockKind, usize)>,
-        actions: &mut Vec<Action>,
+        actions: &mut Vec<StageAction>,
     ) {
         let ray = *ray;
         let projected = Some(self.picture_marks.projected());
@@ -928,21 +930,21 @@ impl ViewportView {
         }
         match gameplay::pick(&app.session, &ray, &app.layers, linked, projected) {
             Some(hit) => {
-                actions.push(Action::Select(Some(hit)));
-                actions.push(Action::FocusSelected);
+                actions.push(StageAction::Select(Some(hit)));
+                actions.push(StageAction::FocusSelected);
             }
             None => {
                 if let Some(volume) = gameplay::pick_volume(&app.session, &ray, &app.layers, projected) {
-                    actions.push(Action::SelectVolume(Some(volume)));
-                    actions.push(Action::FocusSelected);
+                    actions.push(StageAction::SelectVolume(Some(volume)));
+                    actions.push(StageAction::FocusSelected);
                 } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
-                    actions.push(Action::SelectNav(Some(pick)));
-                    actions.push(Action::FocusSelected);
+                    actions.push(StageAction::SelectNav(Some(pick)));
+                    actions.push(StageAction::FocusSelected);
                 } else if let Some((target, _)) = app.hover_area(ray.origin, ray.dir) {
-                    actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
+                    actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
                 } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
-                    actions.push(Action::SelectSurface(Some(surface)));
-                    actions.push(Action::FocusSelected);
+                    actions.push(StageAction::SelectSurface(Some(surface)));
+                    actions.push(StageAction::FocusSelected);
                 } else if let Some(p) = app.session.surface_hit_visible(&ray, &app.layers) {
                     let to = camera::focus_point(app.session.camera(), p, 30.0);
                     self.camera.go_to(app.session.camera_mut(), to);
@@ -1102,7 +1104,7 @@ impl ViewportView {
     /// The Bot superbounce spots layer alone over the Spartan's view, where
     /// the World has no camera of its own to draw from.
     pub fn picture_spots(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
-        spots_overlay::overlay(ui, app, camera, [origin[0], origin[1], size[0], size[1]], false);
+        spots_overlay::overlay(ui, &app.desk(), camera, [origin[0], origin[1], size[0], size[1]], false);
     }
 
     /// The selection's gizmo (a shown volume's, and the placement's when
@@ -1127,7 +1129,7 @@ impl ViewportView {
         // drag keeps its matrix on its surface, and each frame's change of
         // it is one `MeshOp::Transform` of a merged step, sealed when no
         // surface holds the drag.
-        if let Some(target) = mesh_tool::mesh_target(app) {
+        if let Some(target) = mesh_tool::mesh_target(&app.modeling) {
             let centre = app
                 .modeling
                 .session
@@ -1157,7 +1159,7 @@ impl ViewportView {
                 } else if changed && let Some((_, to)) = self.mesh.copy_drag.as_mut() {
                     *to = model;
                 } else if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
-                    app.dispatch(Action::Model(crate::app::modeling::ModelAction::Apply {
+                    app.stage_dispatch(StageAction::Model(crate::app::modeling::ModelAction::Apply {
                         target,
                         ops: vec![crate::app::mesh_tool::transform_op(delta)],
                         merge: Some(MESH_GIZMO_MERGE),
@@ -1174,7 +1176,7 @@ impl ViewportView {
             }
             if !self.holds.any() && self.mesh.dragging {
                 self.mesh.dragging = false;
-                app.dispatch(Action::Model(crate::app::modeling::ModelAction::Seal));
+                app.stage_dispatch(StageAction::Model(crate::app::modeling::ModelAction::Seal));
             }
             if !self.holds.any()
                 && let Some((from, to)) = self.mesh.copy_drag.take()
@@ -1182,7 +1184,7 @@ impl ViewportView {
                 let pivot = app.modeling.session.mesh(target).and_then(|m| m.snip_pivot().ok());
                 if let Some(matrix) = pivot.and_then(|c| mesh_tool::about_pivot(&from, &to, c)) {
                     use crate::app::bsp_surgery::SurgeryAction;
-                    app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Surgery(SurgeryAction::Snip {
+                    app.stage_dispatch(StageAction::Bsp(crate::app::bsp_edit::BspAction::Surgery(SurgeryAction::Snip {
                         to: geometry_edit::SnipKind::Structure { copy: true },
                         matrix,
                         role: None,
@@ -1227,11 +1229,11 @@ impl ViewportView {
                         radius: tools.drag_radius(),
                         falloff: tools.falloff,
                     };
-                    app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::Drag(shape))));
+                    app.stage_dispatch(StageAction::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::Drag(shape))));
                 }
             }
             if !using && self.whole.gizmo.take().is_some() {
-                app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::DragEnd { cancel: false })));
+                app.stage_dispatch(StageAction::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::DragEnd { cancel: false })));
             }
             self.holds.set(at.surface, using);
             if !using {
@@ -1265,7 +1267,7 @@ impl ViewportView {
             self.decorate(ui, &gizmo, at, &start, &model, volume_gizmo_operation(self.op), &snap);
             if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
                 // Through the command layer, as the agent API's edits.
-                app.dispatch(Action::VolumeGesture(frame));
+                app.stage_dispatch(StageAction::VolumeGesture(frame));
             }
         }
         if shown && let Some(t) = app.session.selected_transform() {
@@ -1303,7 +1305,7 @@ impl ViewportView {
                 self.slide_drag[at.surface.index()] = None;
                 if changed {
                     // Through the command layer, as the agent API's edits.
-                    app.dispatch(gizmo_action(self.op, &t, op, &model));
+                    app.stage_dispatch(gizmo_action(self.op, &t, op, &model));
                 }
             }
         }
@@ -1315,7 +1317,7 @@ impl ViewportView {
         // A grab, rotate or scale run from the keys (`viewport::modal`) holds
         // the gesture until it is kept or cancelled: one undo step.
         if !self.holds.any() && app.session.in_gesture() && !self.modal_active() {
-            app.dispatch(Action::EndGesture);
+            app.stage_dispatch(StageAction::EndGesture);
             let what = selection_label(app);
             let verb = match self.op {
                 GizmoOp::Translate => "moved",
@@ -1344,7 +1346,7 @@ impl ViewportView {
     }
 
     /// One frame of a slide drag: the pointer's ray slides the selection
-    /// over the surface it meets ([`Action::GestureSlide`]), holding the
+    /// over the surface it meets ([`StageAction::GestureSlide`]), holding the
     /// object where the drag took it and the toolbar's grid and angle
     /// snaps, tilting to the surface with the ground-align option.
     fn slide_step(&mut self, ui: &Ui, app: &mut App, at: &GizmoAt, snap: &Snap) {
@@ -1368,7 +1370,7 @@ impl ViewportView {
             grid: snap.grid.then_some(snap.grid_step),
             angle: snap.angle.then_some(snap.angle_step),
         };
-        app.dispatch(Action::GestureSlide { ray, grab: drag.grab, offsets: drag.offsets.clone(), opts });
+        app.stage_dispatch(StageAction::GestureSlide { ray, grab: drag.grab, offsets: drag.offsets.clone(), opts });
         self.slide_drag[slot] = Some(drag);
     }
 
@@ -1606,10 +1608,10 @@ impl ViewportView {
             } else {
                 vec![("position".to_owned(), Val::Vec3(at))]
             };
-            app.dispatch(Action::Encounter(EncounterAction::Gesture { target, fields }));
+            app.stage_dispatch(StageAction::Encounter(EncounterAction::Gesture { target, fields }));
         }
         if !r.1 && app.encounter_in_gesture() {
-            app.dispatch(Action::Encounter(EncounterAction::EndGesture));
+            app.stage_dispatch(StageAction::Encounter(EncounterAction::EndGesture));
         }
         Some(r)
     }
@@ -1622,15 +1624,26 @@ fn select_live_at(
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
     extend: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Vec<StageAction>,
 ) -> Option<geometry::Vec3> {
     let hit = clicked_live(app, ray, linked, projected)?;
-    if let Some(action) = select::placement_action(app, hit, extend) {
+    if let Some(action) = placement_action(app, hit, extend) {
         actions.push(action);
     } else {
         select::apply_loose(app, hit);
     }
     Some(hit.point)
+}
+
+/// The placement a live hit stands for, as the click that picks it
+/// (`play::select::placement_action`, which selects or toggles and makes
+/// nothing else).
+fn placement_action(app: &App, hit: select::Hit, extend: bool) -> Option<StageAction> {
+    match select::placement_action(app, hit, extend)? {
+        Action::Select(entry) => Some(StageAction::Select(entry)),
+        Action::ToggleSelect(entry) => Some(StageAction::ToggleSelect(entry)),
+        other => unreachable!("a live hit selects or toggles: {other:?}"),
+    }
 }
 
 /// A foreground authoring glyph or static mesh can cover a live object.
@@ -1692,9 +1705,9 @@ pub(crate) fn pick_action(
     layers: &Layers,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
-) -> Option<Action> {
+) -> Option<StageAction> {
     if extend {
-        return gameplay::pick(session, ray, layers, linked, projected).map(Action::ToggleSelect);
+        return gameplay::pick(session, ray, layers, linked, projected).map(StageAction::ToggleSelect);
     }
     Some(pick_action_at(session, ray, layers, linked, projected, 0))
 }
@@ -1722,7 +1735,7 @@ pub(crate) fn pick_stack(
     layers: &Layers,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
-) -> Vec<Action> {
+) -> Vec<StageAction> {
     let mut stack = Vec::new();
     let mut offset = 0.0_f32;
     while stack.len() < CYCLE_DEPTH {
@@ -1741,19 +1754,19 @@ fn pick_nearest(
     layers: &Layers,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
-) -> Option<(f32, Action)> {
+) -> Option<(f32, StageAction)> {
     if let Some((t, row)) = gameplay::pick_t(session, ray, layers, linked, projected) {
-        return Some((t, Action::Select(Some(row))));
+        return Some((t, StageAction::Select(Some(row))));
     }
     if let Some((t, volume)) = gameplay::pick_volume_t(session, ray, layers, projected) {
-        return Some((t, Action::SelectVolume(Some(volume))));
+        return Some((t, StageAction::SelectVolume(Some(volume))));
     }
     if let Some((t, pick)) = session.nav_hit(ray, |id| layers.visible(id))
         && gameplay::in_front(session, ray, layers, t)
     {
-        return Some((t, Action::SelectNav(Some(pick))));
+        return Some((t, StageAction::SelectNav(Some(pick))));
     }
-    session.pick_surface_t(ray, layers).map(|(t, surface)| (t, Action::SelectSurface(Some(surface))))
+    session.pick_surface_t(ray, layers).map(|(t, surface)| (t, StageAction::SelectSurface(Some(surface))))
 }
 
 /// The `skip`th of [`pick_stack`] (wrapping), or a click on nothing.
@@ -1764,10 +1777,10 @@ pub(crate) fn pick_action_at(
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
     skip: usize,
-) -> Action {
+) -> StageAction {
     let stack = pick_stack(session, ray, layers, linked, projected);
     if stack.is_empty() {
-        Action::Select(None)
+        StageAction::Select(None)
     } else {
         stack[skip % stack.len()].clone()
     }
@@ -1778,7 +1791,7 @@ pub(crate) fn pick_action_at(
 /// edit mode and with no camera point picked.
 fn labels_selection(app: &App) -> bool {
     app.areas.mode == crate::app::bsp_areas::AreaMode::Objects
-        && mesh_tool::mesh_target(app).is_none()
+        && mesh_tool::mesh_target(&app.modeling).is_none()
         && app.cinematics.point.is_none()
         && app.session.selected().is_some()
 }
@@ -1792,7 +1805,7 @@ fn selection_label(app: &App) -> String {
         return surface_label(s);
     }
     if let Some(pick) = app.session.selected_nav() {
-        return nav::label(app, pick);
+        return nav::label(&app.session, pick);
     }
     match (app.session.selected(), app.session.scenario()) {
         _ if n > 1 => format!("{n} placements"),
@@ -2142,7 +2155,7 @@ mod live_click_tests {
         let mut actions = Vec::new();
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
         assert!(select_live_at(&mut app, &ray, &live.linked, None, false, &mut actions).is_some());
-        assert_eq!(actions, [Action::Select(Some((BlockKind::Weapons, 0)))]);
+        assert_eq!(actions, [StageAction::Select(Some((BlockKind::Weapons, 0)))]);
         assert_eq!(app.tool, crate::app::ToolKind::Tags);
         assert_eq!(app.session.selected(), None);
         crate::ui::dispatch_actions(&mut app, actions);
@@ -2154,7 +2167,7 @@ mod live_click_tests {
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
         let mut actions = Vec::new();
         assert!(select_live_at(&mut app, &ray, &live.linked, None, true, &mut actions).is_some());
-        assert_eq!(actions, [Action::ToggleSelect((BlockKind::Weapons, 0))]);
+        assert_eq!(actions, [StageAction::ToggleSelect((BlockKind::Weapons, 0))]);
         crate::ui::dispatch_actions(&mut app, actions);
         assert_eq!(app.tool, crate::app::ToolKind::Scenario);
         assert_eq!(app.session.selected(), None);

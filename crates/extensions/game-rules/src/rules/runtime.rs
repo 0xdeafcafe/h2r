@@ -214,6 +214,10 @@ pub const ACTIONS: &[u16] = &[
     // (`super::world::audio::change_music`) and every machine is sent it.
     id::MUSIC,
     id::MUSIC_STOP,
+    // Kept in the VM's state; each machine's sun goes by it
+    // (`crate::match_sun`) and every machine is sent it.
+    id::SET_TIME_OF_DAY,
+    id::RESET_TIME_OF_DAY,
     // A game event posted at the boundary (`super::start_line::announce`).
     id::ANNOUNCE,
     // Kept in the VM's state; the spawn chooser's hooks read it
@@ -825,6 +829,11 @@ pub struct Runtime {
     wall_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,
     /// The same for the shown markers (`super::world::show::markers`).
     marker_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,
+    /// The last tick handed this machine's sun a script's clock: the next
+    /// with none takes it back.
+    sunned: bool,
+    /// The clock last sent as a cue and the tick it was sent, as `wall_cue`.
+    sun_cue: Option<(Option<::rules::sun::Sun>, u32)>,
     /// The music last sent as a cue and the tick it was sent, as `wall_cue`.
     music_cue: Option<(Option<u16>, u32)>,
     /// The music this machine last started for the script, by tag path. It
@@ -917,6 +926,8 @@ impl Runtime {
             objective_on: false,
             wall_cue: None,
             marker_cue: None,
+            sunned: false,
+            sun_cue: None,
             music_cue: None,
             music_on: None,
             pick_cue: None,
@@ -1228,6 +1239,7 @@ impl Runtime {
         // The game stopped every looping sound with the last map.
         self.music_on = None;
         self.music_cue = None;
+        self.sun_cue = None;
         if bots::guest::game_mode(m) != Some(MODE_MULTIPLAYER) {
             self.status = Status::Idle("not a multiplayer game");
             return "rules: idle: not a multiplayer game".into();
@@ -1494,6 +1506,7 @@ impl Runtime {
         self.show_cue.forget();
         self.publish_walls();
         self.publish_markers();
+        self.publish_sun();
     }
 
     /// Before the game tick: the VM's tick begins and its queued calls join
@@ -1848,11 +1861,13 @@ impl Runtime {
         }
         self.publish_walls();
         self.publish_markers();
+        self.publish_sun();
         self.publish_hud(Some(m));
         self.send_show();
         self.send_walls(tick);
         self.send_markers(tick);
         self.send_music(tick);
+        self.send_sun(tick);
         self.send_picks(tick);
     }
 
@@ -1887,6 +1902,7 @@ impl Runtime {
                     "this machine is not the game engine's authority; the host runs the script",
                 );
                 self.show_cue.forget();
+                self.publish_sun();
                 logging::info!(target: "rules", "idle: this machine is not the game engine's authority");
             }
             None => {}
@@ -1928,6 +1944,7 @@ impl Runtime {
         self.show_cue.forget();
         self.publish_walls();
         self.publish_markers();
+        self.publish_sun();
         self.publish_hud(None);
     }
 

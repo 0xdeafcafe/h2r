@@ -69,6 +69,12 @@ pub fn options(e: &Ext) -> Vec<String> {
     if e.day_night {
         v.push("Day-Night Cycle: On".into());
     }
+    if e.time_of_day != 0 {
+        v.push(format!("Time of Day: {}", crate::variant_page::time_choice(e.time_of_day)));
+    }
+    if e.day_length != 0 {
+        v.push(format!("Day Length: {} min", e.day_length));
+    }
     if e.team_size != 0 {
         v.push(format!("Team Size: {}", e.team_size));
     }
@@ -367,13 +373,20 @@ mod tests {
             speed: 150,
             unlimited_grenades: true,
             day_night: true,
+            time_of_day: 24,
+            day_length: 240,
             primary: 1,
             secondary: 2,
             team_size: 16,
             ..Ext::default()
         };
-        assert_eq!(options(&all).len(), 10);
-        assert_eq!(lines(&all, Part::Alone, 0).options, ["More Options: 10 on"]);
+        assert_eq!(options(&all).len(), 12);
+        assert_eq!(lines(&all, Part::Alone, 0).options, ["More Options: 12 on"]);
+        let dusk = Ext {
+            time_of_day: 19,
+            ..Ext::default()
+        };
+        assert_eq!(options(&dusk), ["Time of Day: Dusk"]);
         // The panel's width, by the bound `lobby_options` tests with.
         let mut every = options(&all);
         for part in [Part::SystemLink, Part::LiveHost] {

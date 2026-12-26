@@ -23,14 +23,16 @@ pub(super) mod physics;
 pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
-    let Some(target) = crate::viewport::mesh_tool::mesh_target(app) else {
+    let Some(target) = crate::viewport::mesh_tool::mesh_target(&app.modeling) else {
         return;
     };
     let Some(mesh) = app.modeling.session.mesh(target) else {
         return;
     };
     if let Some(key) = tools::viewport_row(ui, mesh, app.geometry_kind(target)) {
-        viewport.mesh_command(app, target, key, actions);
+        let mut asked = Vec::new();
+        viewport.mesh_command(app, target, key, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
     }
 }
 
