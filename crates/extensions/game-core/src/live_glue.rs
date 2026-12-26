@@ -46,6 +46,10 @@ pub fn install_configured(
         Some(network) => network,
         None => live_hle::NetworkConfig::from_env().map_err(anyhow::Error::msg)?,
     };
+    if let Some(gate) = &maps {
+        // A map variant this machine has is not fetched to be built.
+        gate.on_document(Box::new(crate::map_variants_live::document));
+    }
     let options = ServerOptions {
         publisher,
         maps,

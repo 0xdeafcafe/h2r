@@ -81,6 +81,26 @@ fn list(dir: &Dir) -> Vec<variants::Listed> {
     variants::list(&dir.0, "fixture", Some(&hash())).unwrap()
 }
 
+/// A session names a variant by its id, wherever this machine keeps it.
+#[test]
+fn a_variant_is_found_by_its_id_saved_fetched_or_packaged() {
+    let dir = Dir::new();
+    let (saved, fetched, packed) = (doc("Saved"), doc("Fetched"), doc("Packed"));
+    variants::save(&dir.0, &saved, false).unwrap();
+    variants::put_live(&dir.0, fetched.canonical_json().unwrap().as_bytes(), None).unwrap();
+    let packaged = [variants::Packaged {
+        package: "pack".into(),
+        file: variants::handle("pack", "packed"),
+        doc: packed.clone(),
+    }];
+    let find = |id: Sha256| variants::by_id_with(&dir.0, "fixture", &id, &packaged).map(|d| d.title);
+    for d in [&saved, &fetched, &packed] {
+        assert_eq!(find(d.id().unwrap()), Some(d.title.clone()));
+    }
+    assert_eq!(find(doc("Elsewhere").id().unwrap()), None);
+    assert!(variants::by_id_with(&dir.0, "other", &saved.id().unwrap(), &packaged).is_none());
+}
+
 #[test]
 fn a_variant_from_live_is_kept_once_and_listed_as_fetched() {
     let dir = Dir::new();

@@ -660,6 +660,29 @@ pub mod variants {
         Ok(true)
     }
 
+    /// The document `id` of a variant of `map` on this machine, saved,
+    /// fetched or packaged; what a session or Live names is an id, not a
+    /// file. Its checks are the reader's.
+    pub fn by_id(data: &Path, map: &str, id: &Sha256) -> Option<ForgeDoc> {
+        by_id_with(data, map, id, &packaged())
+    }
+
+    /// [`by_id`] with the packaged variants given, not the installed ones.
+    pub fn by_id_with(data: &Path, map: &str, id: &Sha256, packaged: &[Packaged]) -> Option<ForgeDoc> {
+        let is_it = |doc: &ForgeDoc| doc.id().is_ok_and(|have| have == *id);
+        let dir = map_dir(data, map).ok()?;
+        let limits = Limits::default();
+        [dir.clone(), dir.join(LIVE_DIR)]
+            .iter()
+            .flat_map(|dir| {
+                let files = stems(dir).unwrap_or_default();
+                files.into_iter().map(move |file| path_of(dir, &file))
+            })
+            .filter_map(|path| read_doc(&path, &limits).ok())
+            .chain(packaged.iter().map(|p| p.doc.clone()))
+            .find(is_it)
+    }
+
     /// Read a saved or packaged variant of `map` and run the table's
     /// checks.
     pub fn load(
