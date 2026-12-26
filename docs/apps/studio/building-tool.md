@@ -250,6 +250,15 @@ costs more, and is reported as a `Seam`, as is a joint that needs trim. A
 large piece costs less than two small ones, and the same piece twice running
 costs extra.
 
+No piece is stood in front of a doorway in another wall. One that runs into
+what stands out of another wall is a last choice: it costs three units, and
+a unit of wall left open costs four. A pier over an opening is not stood
+there at all.
+
+When the rooms are full each is walked, as the checks do. A piece that cuts
+one up is barred from its place, and the building is begun again without it,
+up to six times. Locked pieces and stairs are never barred.
+
 What no module closes is a `Gap`: where, how large, and why ("This is 2.0
 by 3.0, and the narrowest wall of Delta stone is 2.5."). Nothing is
 stretched, cut or made up to close it.
@@ -276,15 +285,23 @@ kind (`Trouble`) and a sentence.
 | Gap | nothing closes a place of two cells or more |
 | Doorway | no piece with a way through stands there, or the way measured through everything standing within 1 unit of the wall is less than a person needs, or than the plan asks for |
 | Stairs | none start where the plan has them, they end over 0.3 from the storey or outside its room, or something is less than a person's height over a step |
+| Blocked | something stands between a way in and the most of its room, or cuts a room into parts of which none is half of it; the piece that would open it is named |
+| Crowded | what two pieces stand out of two walls of a room share more than 0.5 units both ways |
 | Unreachable | no clear doorway or stairs lead to a room from outside, or from the first room when no doorway leads out |
 | Other style | a piece is not in the style's library |
 | Faces | the building has more triangles than `Limits::faces` |
 
 `Limits` holds the sizes: a person 0.6 wide and 0.95 high, as a site's
-doors ([director.md](director.md)), and 40,000 faces. A level numbers its
-collision edges in 16 bits, and two triangles share three edges. A caller
-with a base map open gives the player's own size instead
-([Block-out](blockout.md), "Gauges").
+doors ([director.md](director.md)), who gets onto what is 0.6 high, and
+32,767 faces, the most a level's collision numbers
+(`Limits::STRUCTURE`, `crates/tools/collision-build`). A caller with a base
+map open gives the player's own size instead ([Block-out](blockout.md),
+"Gauges").
+
+A room is walked on cells an eighth of a unit wide. A cell is taken when
+anything from 0.6 up to a person's height is within half a person's width of
+its middle, and none is over a stairwell. The parts that hang together are
+the places a person gets to (`walk.rs`).
 
 ### The disc report
 
@@ -350,11 +367,11 @@ long."
 - A module stands upright. Only its turn about +z changes.
 - Whether a module runs into others already standing is not checked by a
   fit.
-- A room is taken to be open from wall to wall: a piece standing in the
-  middle of one is not seen by the checks.
-- Neither the maker nor the checks look for pieces that run into each other
-  at a corner, and the maker lays walls out from their main plane, so a pier stands into the
-  room.
+- A room is walked level: what a person climbs onto to get further is not
+  followed, and what hangs over the way is seen only up to a person's height
+  from the floor.
+- A niche that reaches back into the next room is not seen as running into
+  what stands there.
 - A row is chosen from one module of each kind, the one that met the most
   others in the level.
 - Buildings are upright: every wall is square to the floor, and rooms on one

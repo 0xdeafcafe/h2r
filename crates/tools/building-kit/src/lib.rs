@@ -27,6 +27,7 @@
 
 mod cells;
 pub mod check;
+mod crowd;
 mod cut;
 pub mod edge;
 pub mod fit;
@@ -43,6 +44,7 @@ pub mod report;
 mod role;
 pub mod structure;
 pub mod style;
+mod walk;
 
 #[cfg(test)]
 mod fixtures;

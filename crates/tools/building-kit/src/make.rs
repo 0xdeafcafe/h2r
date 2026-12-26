@@ -12,14 +12,19 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::cells::{Block, CELL, Cells};
+use crate::check::{DEEP, Limits, STEP};
+use crate::crowd::{meet, walls_of};
 use crate::fit::{Ask, Grade, Target, fit};
 use crate::form::{Flat, Flight, Form, Forms, faces, right, turned, xy};
-use crate::geom::{EMPTY, QUARTERS, Transform, Vec2, Vec3, add, grow, length, normalize, sub};
+use crate::geom::{
+    EMPTY, QUARTERS, Transform, Vec2, Vec3, add, clipped, grow, length, normalize, sub,
+};
 use crate::need::{Need, Stood, What, clear_stairs, needs, open_ways};
 use crate::pieces::Library;
 use crate::plan::{Doorway, Placed, Plan, Stairs, holds};
 use crate::profile::Door;
 use crate::role::Role;
+use crate::walk::{Entry, climbs, cuts, grounds, through};
 use crate::{Error, Result};
 
 /// What a piece costs. A run of wall is the cheapest row of pieces, so a
@@ -41,6 +46,9 @@ const BACKED: f32 = -0.3;
 /// How much moss and dirt, or a broken edge, count against what was asked.
 const WORN: f32 = 0.3;
 const BROKEN: f32 = 0.6;
+/// Running into what stands out of the next wall. Less than the wall left
+/// open would cost, since a person may move it.
+const CROWDED: f32 = 3.0;
 /// What the seed decides.
 const LUCK: f32 = 0.4;
 
@@ -69,6 +77,8 @@ const PROUD: f32 = 1.5;
 const SMALLEST: usize = 2;
 /// How many flights may follow each other between two storeys.
 const FLIGHTS: usize = 3;
+/// How often a building is begun again without a piece that cuts a room up.
+const AGAINS: usize = 6;
 
 /// A place nothing closes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -197,6 +207,8 @@ pub(crate) struct Stand {
     pub bounds: [Vec3; 2],
     pub role: Role,
     pub placed: Placed,
+    /// The walls it is part of, by their place in the needs.
+    pub on: Vec<usize>,
 }
 
 impl Stand {
@@ -213,6 +225,7 @@ impl Stand {
             bounds,
             role: m.role,
             placed,
+            on: Vec::new(),
         }
     }
 }
@@ -344,6 +357,17 @@ struct Maker<'k, 'l> {
     stands: Vec<Stand>,
     gaps: Vec<Gap>,
     seams: Vec<Seam>,
+    /// The ways into the rooms.
+    entries: Vec<Entry>,
+    barred: &'k [Barred],
+}
+
+/// A kind of module that may not stand in a place, since it cut a room up
+/// there.
+#[derive(Clone, Debug, PartialEq)]
+struct Barred {
+    closes: String,
+    kind: usize,
 }
 
 /// `plan` filled with the modules of `library`. Its locked pieces stay, the
@@ -373,7 +397,25 @@ pub fn vary(plan: &Plan, library: &Library, count: usize) -> Result<Vec<(u64, Bu
     Ok(out)
 }
 
+/// Fills the plan, and again without the piece that keeps a person from part
+/// of a room for as long as there is one.
 fn make(plan: &Plan, kit: &mut Kit, seed: u64) -> Result<Building> {
+    let mut barred: Vec<Barred> = Vec::new();
+    loop {
+        let maker = fill(plan, kit, seed, &barred)?;
+        match maker.in_the_way() {
+            Some(next) if barred.len() < AGAINS => barred.push(next),
+            _ => return Ok(maker.done()),
+        }
+    }
+}
+
+fn fill<'k, 'l>(
+    plan: &'k Plan,
+    kit: &'k mut Kit<'l>,
+    seed: u64,
+    barred: &'k [Barred],
+) -> Result<Maker<'k, 'l>> {
     let library = kit.library;
     agree(plan, library)?;
     let mut maker = Maker {
@@ -384,6 +426,8 @@ fn make(plan: &Plan, kit: &mut Kit, seed: u64) -> Result<Building> {
         stands: Vec::new(),
         gaps: Vec::new(),
         seams: Vec::new(),
+        entries: Vec::new(),
+        barred,
     };
     for p in plan.pieces.iter().filter(|p| p.locked) {
         let index = library.modules.iter().position(|m| m.id == p.module);
@@ -413,7 +457,7 @@ fn make(plan: &Plan, kit: &mut Kit, seed: u64) -> Result<Building> {
     for need in maker.order(What::Wall) {
         maker.cover_gaps(need);
     }
-    Ok(maker.done())
+    Ok(maker)
 }
 
 impl<'l> Maker<'_, 'l> {
@@ -433,8 +477,71 @@ impl<'l> Maker<'_, 'l> {
 
     /// Stands a module in the building.
     fn stand(&mut self, module: usize, placed: Placed) {
-        let stand = Stand::new(self.library(), module, placed);
+        let mut stand = Stand::new(self.library(), module, placed);
+        stand.on = walls_of(&self.needs, &stand);
         self.stands.push(stand);
+    }
+
+    fn is_barred(&self, closes: &str, module: usize) -> bool {
+        let kind = self.library().modules[module].kind;
+        self.barred
+            .iter()
+            .any(|b| b.kind == kind && b.closes == closes)
+    }
+
+    /// A module as it would stand on wall `n`.
+    fn tried(&self, n: usize, module: usize, at: &Transform) -> Stand {
+        let placed = Placed {
+            module: self.library().modules[module].id.clone(),
+            at: *at,
+            closes: String::new(),
+            locked: false,
+            lit: false,
+        };
+        let mut stand = Stand::new(self.library(), module, placed);
+        stand.on = vec![n];
+        stand
+    }
+
+    /// Whether a piece runs into what stands out of another wall.
+    fn runs_into(&self, stand: &Stand) -> bool {
+        self.stands
+            .iter()
+            .any(|s| meet(&self.needs, stand, s).is_some())
+    }
+
+    /// Whether a piece on wall `n` stands in front of a doorway in another.
+    /// A piece may touch a doorway's sides.
+    fn blocks_way(&self, n: usize, stand: &Stand) -> bool {
+        self.needs.iter().enumerate().any(|(m, need)| {
+            m != n
+                && need.ways.iter().any(|[low, high]| {
+                    let front = [
+                        [low[0] + 0.06, low[1] + STEP, 0.02],
+                        [high[0] - 0.06, high[1] - 0.06, DEEP],
+                    ];
+                    stand
+                        .faces
+                        .iter()
+                        .any(|f| !clipped(&f.map(|p| need.place(p)), &front, 0..3).is_empty())
+                })
+        })
+    }
+
+    /// The piece to do without, when one keeps a person from part of a room.
+    /// A locked piece and stairs stay.
+    fn in_the_way(&self) -> Option<Barred> {
+        let limits = Limits::default();
+        let grounds = grounds(self.plan, &self.needs, &self.stands, &self.entries, &limits);
+        let by = cuts(&grounds, &self.entries)
+            .into_iter()
+            .filter_map(|c| c.by);
+        by.map(|k| &self.stands[k])
+            .find(|s| !s.placed.locked && s.role != Role::Stairs)
+            .map(|s| Barred {
+                closes: s.placed.closes.clone(),
+                kind: self.library().modules[s.module].kind,
+            })
     }
 
     fn put(&mut self, module: usize, at: Transform, closes: String) {
@@ -494,6 +601,7 @@ impl<'l> Maker<'_, 'l> {
         // A locked doorway is the doorway.
         if let Some((at, size)) = way_at(library, &self.stands, here) {
             open_ways(&mut self.needs, here, at, size);
+            self.enter(through(self.plan, d, at));
             return;
         }
 
@@ -505,6 +613,9 @@ impl<'l> Maker<'_, 'l> {
             let [wide, high] = [way.size.width, way.size.height];
             if wide * high > widest[0] * widest[1] {
                 widest = [wide, high];
+            }
+            if self.is_barred(&closes, form.module) {
+                continue;
             }
             if wide < d.width - 0.05 || high < d.height - 0.05 || way.sill[2].abs() > 0.3 {
                 continue;
@@ -543,6 +654,7 @@ impl<'l> Maker<'_, 'l> {
                 height: d.height,
             };
             open_ways(&mut self.needs, here, here, size);
+            self.enter(through(self.plan, d, here));
             self.gap(closes, outline, why);
             return;
         };
@@ -551,7 +663,12 @@ impl<'l> Maker<'_, 'l> {
         if let Some(way) = library.modules[module].door {
             let at = at.point(way.sill);
             open_ways(&mut self.needs, here, at, way.size);
+            self.enter(through(self.plan, d, at));
         }
+    }
+
+    fn enter(&mut self, ends: [Option<Entry>; 2]) {
+        self.entries.extend(ends.into_iter().flatten());
     }
 
     // Stairs.
@@ -662,6 +779,7 @@ impl<'l> Maker<'_, 'l> {
             start = add(start, [toward[0] * f.run, toward[1] * f.run, f.rise]);
         }
         clear_stairs(&mut self.needs, &treads, [foot, rise], self.plan.slab);
+        self.enter(climbs(self.plan, s, [s.at[0], s.at[1], foot], start));
     }
 
     // Walls.
@@ -815,7 +933,8 @@ impl<'l> Maker<'_, 'l> {
                 && to > row.at + SPARE
                 && form.height >= LEAST
                 && form.height <= s.tallest
-                && form.fill >= FULL;
+                && form.fill >= FULL
+                && !self.is_barred(&need.name, form.module);
             if !suits || need.is_in_way([from, s.base], [to, s.base + form.height]) {
                 return;
             }
@@ -882,14 +1001,29 @@ impl<'l> Maker<'_, 'l> {
             }
         }
         let worth = |(cost, step): &(f32, Step)| cost - PIECE * (step.to - row.at);
-        out.sort_by(|a, b| {
+        let best_first = |a: &(f32, Step), b: &(f32, Step)| {
             worth(a)
                 .total_cmp(&worth(b))
                 .then(a.1.module.cmp(&b.1.module))
                 .then(a.1.at.mirror.cmp(&b.1.at.mirror))
-        });
-        out.truncate(WAYS);
-        out
+        };
+        out.sort_by(best_first);
+        // Only the best are held against what stands, which takes a while.
+        let mut kept: Vec<(f32, Step)> = Vec::new();
+        for (cost, step) in out {
+            if kept.len() == 3 * WAYS {
+                break;
+            }
+            let stand = self.tried(n, step.module, &step.at);
+            if self.blocks_way(n, &stand) {
+                continue;
+            }
+            let crowded = if self.runs_into(&stand) { CROWDED } else { 0.0 };
+            kept.push((cost + crowded, step));
+        }
+        kept.sort_by(best_first);
+        kept.truncate(WAYS);
+        kept
     }
 
     /// Stands a pier or a buttress over what is still open. A stretch of
@@ -936,6 +1070,13 @@ impl<'l> Maker<'_, 'l> {
             found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             for (_, i, at) in found.into_iter().take(WAYS) {
                 let module = self.kit.forms.walls[i].module;
+                let stand = self.tried(n, module, &at);
+                let bad = self.is_barred(&need.name, module)
+                    || self.blocks_way(n, &stand)
+                    || self.runs_into(&stand);
+                if bad {
+                    continue;
+                }
                 self.put(module, at, need.name.clone());
                 let open = still_open(&need, &self.stands);
                 let still = part.iter().filter(|[i, j]| open.get(*i, *j)).count();
@@ -1029,7 +1170,8 @@ impl<'l> Maker<'_, 'l> {
             } else {
                 (above, below)
             };
-            if shows > KERB || hides > need.over {
+            let is_barred = self.is_barred(&need.name, flat.module);
+            if is_barred || shows > KERB || hides > need.over {
                 continue;
             }
             for (q, turn) in QUARTERS.into_iter().enumerate() {
