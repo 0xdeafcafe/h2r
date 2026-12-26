@@ -3,8 +3,13 @@
 
 mod shortcuts;
 
-use super::shell::Screen;
+use super::shell::{Screen, SharedPane};
 
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![Box::new(shortcuts::Shortcuts::default())]
+}
+
+/// The panes several screens have, in the order of their tabs.
+pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
+    Vec::new()
 }
