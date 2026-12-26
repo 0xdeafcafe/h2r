@@ -843,6 +843,40 @@ fn a_sign_in_hooks_fetch_on_a_thread_of_its_own_finds_the_players_session() {
     assert_eq!(maps, Ok(0), "nor map variants");
 }
 #[test]
+fn a_signed_in_player_uploads_a_map_variant_unlisted_then_shared() {
+    let server = Server::new();
+    let account = server.account("Builder");
+    let mut w = World::new(&server.embedded.url, &[&account]);
+    let wait = Duration::from_secs(5);
+    let document = |title: &str| {
+        serde_json::json!({
+            "author": "Builder", "base": {"map": "fixture", "sha256": "1".repeat(64)},
+            "builder": {"bots": 3, "forge_build": 1, "pathfind": 2}, "description": "",
+            "format": 1, "imports": [], "ops": [], "recipes": [], "sources": [], "title": title,
+        })
+        .to_string()
+    };
+    let castle = document("Castle");
+    assert!(!w.hle.can_upload(), "signed out");
+    assert_eq!(
+        w.hle.upload_map_variant(&castle, true, wait),
+        Err(live_hle::game_variants::FetchError::NotSignedIn)
+    );
+    w.logon();
+    assert!(w.hle.can_upload());
+    // For the lobby's members: in no list, and its document is there.
+    let v = w.hle.upload_map_variant(&castle, true, wait).unwrap();
+    assert_eq!((v.name.as_str(), v.base_map.as_str()), ("Castle", "fixture"));
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![]));
+    assert!(w.hle.fetch_map_variant(&v.id, wait).is_ok());
+    // Shared: in the player's list.
+    assert_eq!(w.hle.upload_map_variant(&castle, false, wait), Ok(v.clone()));
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![v]));
+    // A refusal is the server's sentence.
+    let why = w.hle.upload_map_variant(&document(""), false, wait).unwrap_err();
+    assert!(why.to_string().contains("must have a name"), "{why}");
+}
+#[test]
 fn signout_cleanup_and_user_change_remove_only_the_selected_accounts() {
     let server = Server::new();
     let a = server.account("First");

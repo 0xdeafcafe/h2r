@@ -40,6 +40,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::app::{ApiError, Live, conflict, forbidden, invalid, not_found};
+use crate::content::gone;
 use crate::dispatch::Subscriber;
 use crate::http::{bearer, body_bytes};
 use crate::store::{RecordedEvent, StoreError};
@@ -384,6 +385,13 @@ impl Live {
         Some(self.map_variant_view(s.live(s.by_map.get(map)?)?))
     }
 
+    /// The name of the variant that built `map` and was taken down.
+    fn taken_down(&self, map: &MapId) -> Option<String> {
+        let s = self.map_variants.read();
+        let k = s.by_id.get(s.by_map.get(map)?)?;
+        k.deleted.then(|| k.published.name.clone())
+    }
+
     /// The canonical document of a variant that is not deleted.
     pub fn map_variant_document(&self, id: &str) -> Option<String> {
         let s = self.map_variants.read();
@@ -593,11 +601,13 @@ async fn get_by_map(
     Path(map): Path<String>,
 ) -> ApiResult<Response> {
     live.authorize_read(bearer(&headers))?;
-    let v = map
-        .parse::<MapId>()
-        .ok()
-        .and_then(|map| live.map_variant_of(&map))
-        .ok_or_else(|| not_found("no map variant builds that map"))?;
+    let unknown = || not_found("no map variant builds that map");
+    let map = map.parse::<MapId>().map_err(|_| unknown())?;
+    let v = live.map_variant_of(&map).ok_or_else(|| match live.taken_down(&map) {
+        // What a member is told: `variant_missing`.
+        Some(name) => gone(format!("{name} is not available.")),
+        None => unknown(),
+    })?;
     Ok(crate::http::json(StatusCode::OK, &v))
 }
 

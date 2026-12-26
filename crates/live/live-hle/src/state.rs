@@ -1412,6 +1412,22 @@ impl State {
             .map_variant_doc(&session, id.to_owned())
             .map_err(|_| FetchError::Busy)
     }
+    /// Whether an account is signed in to a Live service.
+    pub fn online(&self) -> bool {
+        self.service.is_some() && self.session().is_some()
+    }
+    /// Publishes a map variant ([`crate::Hle::upload_map_variant`]). Never waits.
+    pub fn upload_map_variant(
+        &self,
+        body: &str,
+    ) -> std::result::Result<crate::client::Pending, crate::game_variants::FetchError> {
+        use crate::game_variants::FetchError;
+        let service = self.service.as_ref().ok_or(FetchError::Offline)?;
+        let session = self.session().ok_or(FetchError::NotSignedIn)?;
+        service
+            .upload_map_variant(&session, body.to_owned())
+            .map_err(|_| FetchError::Busy)
+    }
     pub fn read_presence(&self) -> Option<crate::client::Pending> {
         let service = self.service.as_ref()?;
         let session = self.session()?;

@@ -225,6 +225,10 @@ pub async fn exercise(live: Arc<Live>) {
     assert_eq!(status, 200, "{gone}");
     let (status, _) = call(&live, "GET", &format!("/v1/map-variants/{id}"), None, vec![]).await;
     assert_eq!(status, 404);
+    // A session still on it is told so by name.
+    let (status, e) = by_map(map_id(&id)).await;
+    assert_eq!(status, 410, "{e}");
+    assert_eq!(e["message"], "Castle is not available.");
     let (_, list) = call(&live, "GET", "/v1/accounts/Maker/map-variants", None, vec![]).await;
     assert_eq!(list["items"].as_array().unwrap().len(), 1);
 }

@@ -141,6 +141,8 @@ pub(crate) enum Reply {
     MapVariants(Vec<crate::map_variants::LiveMapVariant>),
     /// One map variant's document as the server sent it, or why there is none.
     MapVariantDoc(Result<Vec<u8>, crate::game_variants::FetchError>),
+    /// The map variant an upload published, or why Live refused it.
+    MapVariantUploaded(Result<crate::map_variants::LiveMapVariant, crate::game_variants::FetchError>),
     /// Where content is fetched from (the API base) and the map gate that
     /// installs it, for a download on a thread of its own.
     Content {
@@ -445,6 +447,8 @@ enum Work {
     MapVariants,
     /// `GET /v1/map-variants/{id}/document`, as the first account signed in.
     MapVariantDoc(String),
+    /// `POST /v1/map-variants` with this body, as the first account signed in.
+    UploadMapVariant(String),
     /// The co-op relay of a session (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// the WebSocket URL and a `sessions.relay` token for its upgrade,
     /// both made locally; nothing is sent to the server.
@@ -777,6 +781,11 @@ impl Service {
     /// One map variant's document, as the first account signed in.
     pub fn map_variant_doc(&self, s: &Session, id: String) -> Result<Pending, u32> {
         self.submit(s, Work::MapVariantDoc(id))
+    }
+    /// Publishes a map variant (`map_variants::upload_body`), as the first
+    /// account signed in.
+    pub fn upload_map_variant(&self, s: &Session, body: String) -> Result<Pending, u32> {
+        self.submit(s, Work::UploadMapVariant(body))
     }
     /// A page of the mod repository; `then` gets it on the worker.
     pub fn mods(
@@ -2729,6 +2738,34 @@ impl Worker {
                         Ok(bytes) => Ok(bytes),
                         Err(Error::Status(404)) => Err(FetchError::NotFound),
                         Err(e) => Err(FetchError::Server(e.describe())),
+                    },
+                ))
+            }
+            Work::UploadMapVariant(body) => {
+                use crate::game_variants::FetchError;
+                use crate::map_variants::{LiveMapVariant, MAX_LIST, UPLOAD_PATH};
+                let active = self
+                    .active
+                    .as_ref()
+                    .filter(|a| a.session.id == c.session.id)
+                    .ok_or(NO_SESSION)?;
+                let user = active.users.values().next().ok_or(NO_USER)?;
+                let send = || {
+                    self.request("POST", UPLOAD_PATH, user, lxm::CONTENT_WRITE)
+                        .set("content-type", "application/json")
+                };
+                Ok(Reply::MapVariantUploaded(
+                    match self.retried(send, Some(body.as_str()), MAX_LIST) {
+                        Ok(bytes) => serde_json::from_slice::<LiveMapVariant>(&bytes)
+                            .map_err(|_| FetchError::Server(Error::Protocol.describe())),
+                        // The server's own sentence, when it gave one.
+                        Err(e) => {
+                            let said = self.last_message.borrow().clone();
+                            Err(FetchError::Server(match e {
+                                Error::Status(_) if !said.is_empty() => said,
+                                e => e.describe(),
+                            }))
+                        }
                     },
                 ))
             }
