@@ -7,21 +7,21 @@ BEGIN {
     bsp=root "wide_bsp.rs:"
     lit=root "lit.rs:"
     split("tag_sbsp_clusters tag_sbsp_instanced_geometry_definitions tag_ltmp_groups_cluster_geometry tag_ltmp_groups_instance_geometry",base," ")
-    alias("WidePart","geometry_part",72,"renderer",render 30)
+    alias("GeometryPart","geometry_part",72,"renderer",render 30)
     for (i in base) {
         b=base[i] "_embedded_section_"
-        alias("WidePart",b "parts",72,"renderer",render 30)
+        alias("GeometryPart",b "parts",72,"renderer",render 30)
         alias("WideSubpart",b "subparts",8,"renderer",render 57)
         alias("WideSectionIndex",b "indices",2,"renderer",render 72)
     }
-    alias("WideSection","geometry_section_info","","renderer",render 67)
-    field("WideSection","vertex_count",0,2,render 69)
-    field("WideSection","opaque_vertices",12,2,render 82)
+    alias("GeometrySectionInfo","geometry_section_info","","renderer",render 67)
+    field("GeometrySectionInfo","vertex_count",0,2,render 69)
+    field("GeometrySectionInfo","opaque_vertices",12,2,render 82)
     field("WideSectionIndex","index",0,2,render 72)
-    field("WidePart","first_index",6,2,render 35)
-    field("WidePart","index_count",8,2,render 36)
-    field("WidePart","first_subpart",10,2,render 37)
-    field("WidePart","subpart_count",12,2,render 38)
+    field("GeometryPart","first_index",6,2,render 35)
+    field("GeometryPart","index_count",8,2,render 36)
+    field("GeometryPart","first_subpart",10,2,render 37)
+    field("GeometryPart","subpart_count",12,2,render 38)
     field("WideSubpart","first_index",0,2,render 58)
     field("WideSubpart","index_count",2,2,render 59)
     field("WideSubpart","part",6,2,render 62)
@@ -66,6 +66,9 @@ function field(t,f,o,w,src,ty,    k,i){
     fields[k]=t OFS f OFS o OFS w OFS (ty?ty:"u32") OFS "" OFS "override:widen " src OFS "level-geo" OFS "GeometryLimits::Index"
     for(i=o;i<o+w;i++) occupied[t,i]=1
 }
+# Upgrade old table copies without changing the retail symbol join key.
+function canonical(t){return t=="WidePart"?"GeometryPart":t=="WideSection"?"GeometrySectionInfo":t}
+FNR>1 { $1=canonical($1) }
 FILENAME==ARGV[1] {
     if(FNR==1){print > (out "/owner");next}
     if($2 in keys) {
@@ -81,6 +84,7 @@ FNR==1 {
 }
 FNR>1 {
     if(NF==7){$8="";$9=""}
+    $6=canonical($6)
     for(i=$3;i<$3+$4;i++) if(($1,i) in occupied) next
 }
 {print > (out "/field")}

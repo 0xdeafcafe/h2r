@@ -380,6 +380,8 @@ unbound. Conflicting field evidence stops generation.
 - `fields.tsv` gives decimal offsets and byte widths. Conversion requires
   both to match. An unmatched access remains unresolved. Extraction
   conflicts appear in `extraction-rejects.tsv`.
+  `geometry_part` and `geometry_section_info` retain the symbol names
+  `GeometryPart` and `GeometrySectionInfo`. Widening is an extension policy.
   For `override:widen` rows, the original byte span identifies the source
   field. The core retains retail widths. The `extension` column names the
   provider of the wider `rust_type`, and `param` names the associated type

@@ -175,12 +175,12 @@ func TestPreserveWideGeometry(t *testing.T) {
 		}
 	}
 	data, err := os.ReadFile(fields)
-	if err != nil || strings.Count(string(data), "\tlevel-geo\tGeometryLimits::Index\n") != 26 || strings.Count(string(data), "WidePart\tfirst_index\t6\t2\tu32\t\toverride:widen ") != 1 || strings.Contains(string(data), "\told\t") || !strings.Contains(string(data), "\tmaterial\t4\t2\tu16") {
+	if err != nil || strings.Count(string(data), "\tlevel-geo\tGeometryLimits::Index\n") != 26 || strings.Count(string(data), "GeometryPart\tfirst_index\t6\t2\tu32\t\toverride:widen ") != 1 || strings.Contains(string(data), "\told\t") || !strings.Contains(string(data), "\tmaterial\t4\t2\tu16") {
 		t.Fatalf("%v: %s", err, data)
 	}
 	sites := write("sites", "entry\tinstruction\tregion\tview\toffset\twidth\taccess\ttarget\n01\t02\tobject\tgeometry_part\t6\t4\tr\t1\n01\t03\tobject\tgeometry_part\t4\t2\tw\t1\n")
 	b, err := exec.Command("awk", "-f", "tables/width-sites.awk", owners, fields, sites).CombinedOutput()
-	if err != nil || strings.Count(string(b), "01\t02\tWidePart") != 2 || strings.Contains(string(b), "01\t03") {
+	if err != nil || strings.Count(string(b), "01\t02\tGeometryPart") != 2 || strings.Contains(string(b), "01\t03") {
 		t.Fatalf("%v: %s", err, b)
 	}
 }
