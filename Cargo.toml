@@ -102,6 +102,7 @@ background = { path = "crates/runtime/background" }
 boot = { path = "crates/apps/boot" }
 campaign-cards = { path = "crates/formats/campaign-cards" }
 content = { path = "crates/formats/content" }
+key-curves = { path = "crates/formats/key-curves" }
 content-hash = { path = "crates/formats/content-hash" }
 level-packs = { path = "crates/formats/level-packs" }
 level-store = { path = "crates/formats/level-store" }
