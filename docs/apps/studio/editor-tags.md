@@ -172,6 +172,11 @@ real address (`scenario_edit::TagGrown`, `Changes::tag_grown`); the old
 elements stay as dead bytes, and the elements' own child blocks keep pointing
 where they did.
 
+A block written whole with the blocks inside it, at any depth, is a
+`scenario_edit::TreeGrown` (`Session::set_tag_trees`): the save puts the copy
+at the end of the metadata and adds its address to each nested pair. One pair
+is written by a tree or by a grown block, never by both.
+
 A block inside grown elements does not grow until the map is saved and
 reopened. Growth needs the metadata to end the file (as on retail maps) and
 the engine's size limits to hold; the save refuses otherwise. An element with

@@ -1404,6 +1404,25 @@ impl Session {
         Ok(())
     }
 
+    /// Replace the tag editor's grown blocks that hold blocks (see
+    /// [`Scenario::set_tag_trees`]); refused while growth is off. With no
+    /// room for them the ones before stay.
+    pub fn set_tag_trees(&mut self, trees: Vec<crate::TreeGrown>) -> Result<()> {
+        if !trees.is_empty() && !self.allow_growth {
+            return Err(Error::Refused(GROWTH_OFF));
+        }
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        let before = doc.scenario.tag_trees().to_vec();
+        doc.scenario.set_tag_trees(trees)?;
+        if self.out_of_room() {
+            if let Some(doc) = self.doc.as_mut() {
+                let _ = doc.scenario.set_tag_trees(before);
+            }
+            return Err(Error::Refused(GROWTH_REFUSAL));
+        }
+        Ok(())
+    }
+
     /// Replace the recordings block's writes (see
     /// [`Scenario::set_recording_changes`]), which save with the map and
     /// count toward [`Self::is_dirty`]. A grown stream is refused while
