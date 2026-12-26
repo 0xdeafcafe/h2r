@@ -741,8 +741,8 @@ pub fn diff(
             name: &base.name,
             scope,
         };
-        match bytes.and_then(|b| build_map_settled(&b, &packages, &target, &BTreeSet::new(), None))
-        {
+        let mut takes = ::workspace::assets::Takes(::content::store::tags_root(data));
+        match bytes.and_then(|b| build_map_settled(&b, &packages, &target, &BTreeSet::new(), Some(&mut takes))) {
             Ok(b) => {
                 built = true;
                 conflicts = conflicts_of(&base.name, &b.report);

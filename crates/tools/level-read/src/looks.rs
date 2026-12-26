@@ -1,6 +1,6 @@
 //! The colour each of a level's materials has on the whole: its own
-//! texture's average, so a picture `h2 structures` draws can be recognised
-//! (docs/apps/studio/structure-pack.md, "Finding structures").
+//! texture's average, and the picture it is drawn with
+//! (docs/apps/studio/structure-pack.md, "Finding structures" and "The pack").
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufReader;
@@ -9,15 +9,16 @@ use anyhow::Result;
 use assets::{Region, ResourceFiles};
 use editor_core::MapSource;
 use map::{Map, ResourceFile, TagId};
-use scenario_edit::geometry::SHARED_CACHES;
-use scenario_edit::scene::{self, BitmapRole, Image};
+use scenario_core::geometry::SHARED_CACHES;
+use scenario_core::scene::{self, BitmapRole, Image};
 use structure_import::Picture;
 use structure_import::level::shader_picture;
 
-use super::building_sheet::Rgb;
+/// Red, green and blue.
+pub type Rgb = [u8; 3];
 
 /// A level open for its materials' textures.
-pub(super) struct Looks {
+pub struct Looks {
     map: Map<BufReader<File>>,
     files: ResourceFiles,
     /// By shader: the structure BSPs of a level share most of theirs.
@@ -27,7 +28,7 @@ pub(super) struct Looks {
 }
 
 impl Looks {
-    pub(super) fn open(source: &MapSource, level: &str) -> Result<Looks> {
+    pub fn open(source: &MapSource, level: &str) -> Result<Looks> {
         let mut files = ResourceFiles::new();
         let own = [(ResourceFile::Local, level)];
         for (file, name) in own.into_iter().chain(SHARED_CACHES) {
@@ -51,7 +52,7 @@ impl Looks {
 
     /// The colour of each shader. `None` for one with no texture of its own
     /// that can be read.
-    pub(super) fn colours(&mut self, shaders: &[TagId]) -> Vec<Option<Rgb>> {
+    pub fn colours(&mut self, shaders: &[TagId]) -> Vec<Option<Rgb>> {
         let mut out = Vec::with_capacity(shaders.len());
         for shader in shaders {
             let colour = match self.read.get(&shader.0) {
@@ -66,7 +67,7 @@ impl Looks {
 
     /// The whole picture a shader is drawn with, if it has one that can be
     /// read.
-    pub(super) fn picture(&mut self, shader: TagId, name: &str) -> Option<Picture> {
+    pub fn picture(&mut self, shader: TagId, name: &str) -> Option<Picture> {
         let (map, files) = (&mut self.map, &mut self.files);
         shader_picture(
             map,

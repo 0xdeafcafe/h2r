@@ -7,12 +7,16 @@
 //!   its collision and what is placed in it.
 //! - [`palettes`]: everything the maps place, and the loose rocks and plants
 //!   in the levels' own geometry, sorted into `level_palettes::Catalogue`.
+//! - [`pack`]: the player's pack of structures, written to their data
+//!   directory; [`looks`]: what a level's materials are drawn with.
 //!
 //! The crates these are read for hold no file code, so they also run in the
 //! browser. Everything here opens the disc.
 #![forbid(unsafe_code)]
 
 pub mod building;
+pub mod looks;
+pub mod pack;
 pub mod palettes;
 mod side_by_side;
 pub mod structures;

@@ -43,6 +43,7 @@ use sky_light::preset::SkyPreset;
 use sky_light::sky3d::SurveyPart;
 
 use super::super::package_doc;
+use super::super::place_bring::play::build_over;
 use super::bring::Preview;
 use crate::App;
 
@@ -288,17 +289,11 @@ impl App {
                 l.package.manifest.items = sky_items(&items, &sky);
             }
         }
-        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let scope = ::workspace::scope_of_bytes(&bytes).ok_or_else(|| format!("{}: the header does not read", file.display()))?;
-        let target = ::workspace::Target { name: map, scope };
         let strict = BTreeSet::from([pkg.clone()]);
-        let built = ::workspace::build_map_settled(&bytes, &packages, &target, &strict, None)
+        let report = build_over(file, map, &packages, &strict, &self.tags_root())
             .map_err(|e| format!("the 3D sky's tags are not applied to the play copy: {e}"))?;
-        if built.report.added.is_empty() {
-            return Ok(None);
-        }
-        std::fs::write(file, &built.bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-        Ok(Some(format!("3D sky: {} tags added to the play copy", built.report.added.len())))
+        let n = report.added.len();
+        Ok((n > 0).then(|| format!("3D sky: {n} tags added to the play copy")))
     }
 
     /// The store launch's side of [`Self::sky_takes_into`]: a level the

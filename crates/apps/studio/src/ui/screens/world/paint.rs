@@ -42,12 +42,14 @@ struct Thing {
     size: String,
     does: String,
     /// Why the brush cannot lay it, if it cannot.
-    off: Option<String>,
+    off: Option<&'static str>,
 }
 
 /// What a list of things was made from.
 #[derive(Clone, PartialEq)]
 struct Key {
+    /// Why this level takes no rocks.
+    rocks: Option<&'static str>,
     palette: Option<usize>,
     find: String,
     level: (u64, usize),
@@ -77,7 +79,9 @@ impl Default for Paint {
 const fn look(look: Look) -> &'static str {
     match look {
         Look::GrassAndRock => "Grass and rock",
-        Look::Sand => "Sand",
+        Look::Island => "Delta Halo",
+        Look::Sand => "Beach",
+        Look::Desert => "Desert",
         Look::Snow => "Snow",
         Look::ForerunnerFloor => "Forerunner floor",
     }
@@ -217,16 +221,17 @@ fn own(ui: &Ui, rule: &mut Option<Rule>) -> bool {
 }
 
 /// Why the brush cannot lay a thing whose way into the level is `route`.
-fn cannot(route: &Route<'_>, maps: &[String]) -> Option<String> {
+/// One of another level comes in as it is picked. `rocks` is why a rock of
+/// another level's ground cannot.
+fn cannot(route: &Route<'_>, rocks: Option<&'static str>) -> Option<&'static str> {
     match route {
-        Route::Here { .. } => None,
-        Route::Bring { .. } => Some(format!("It is not in this level yet. {} has it", maps.first().map_or("No level", String::as_str))),
-        Route::Structure(_) => Some("It is part of another level's ground: it goes in as a building, not with the brush".into()),
-        Route::No(why) => Some((*why).to_owned()),
+        Route::Here { .. } | Route::Bring { .. } => None,
+        Route::Structure(_) => rocks,
+        Route::No(why) => Some(why),
     }
 }
 
-fn thing(entry: &Entry, held: &HashSet<(FourCC, &str)>) -> Thing {
+fn thing(entry: &Entry, held: &HashSet<(FourCC, &str)>, rocks: Option<&'static str>) -> Thing {
     let holds = |group: &str, path: &str| tags::defs::parse_fourcc(group).is_some_and(|g| held.contains(&(g, path)));
     let path = match &entry.source {
         Source::Tag { path, .. } => path.as_str(),
@@ -237,7 +242,7 @@ fn thing(entry: &Entry, held: &HashSet<(FourCC, &str)>) -> Thing {
         name: entry.name.clone(),
         size: entry.extents.map_or_else(String::new, |[x, y, z]| format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}")),
         does: format!("{path}. In {}", entry.maps.join(", ")),
-        off: cannot(&entry.route(holds), &entry.maps),
+        off: cannot(&entry.route(holds), rocks),
     }
 }
 
@@ -304,7 +309,7 @@ impl Paint {
             let words: Vec<String> = offers.iter().map(|n| material_words(n)).collect();
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
             let on = offers.iter().position(|n| *n == coat.materials[picked].name).unwrap_or(offers.len());
-            let tip = Tip::new("Material", "What the layer is made of, from the materials of this level");
+            let tip = Tip::new("Material", "What the layer is made of: the ground and cliffs of the disc's levels");
             let off = offers.is_empty().then_some("This level has no materials of its own to paint with");
             let mut to = None;
             land::property(ui, "paint-material", tip, None, |w| {
@@ -358,7 +363,7 @@ impl Paint {
             }
         });
         let looks = Look::ALL.map(look);
-        let tip = Tip::new("Start from", "Lays layers for a kind of land, from this level's materials. Strokes stay");
+        let tip = Tip::new("Start from", "Lays layers for a kind of land. Strokes stay");
         let mut to = None;
         land::property(ui, "paint-look", tip, None, |w| {
             to = Combo::new("paint-look", tip, "Pick a look", w).off(offers.is_empty().then_some("This level has no other materials to paint with")).choose(ui, &looks, looks.len());
@@ -366,7 +371,7 @@ impl Paint {
         if let Some(n) = to {
             self.rule = Draft::default();
             match cx.app.coat_look(Look::ALL[n]) {
-                Ok(missing) if !missing.is_empty() => cx.app.info(format!("{}: this level has no {}", looks[n], missing.join(" or "))),
+                Ok(missing) if !missing.is_empty() => cx.app.info(format!("{}: there is no {}", looks[n], missing.join(" or "))),
                 Ok(_) => {}
                 Err(why) => asked = Err(why),
             }
@@ -391,6 +396,7 @@ impl Paint {
                 }
             }
         }
+        rocks(ui, cx.app);
         form::band(ui, "paint-how", "How they lie", "", &mut self.open[5]);
         if self.open[5] {
             lie(ui, cx.app);
@@ -433,7 +439,7 @@ impl Paint {
         let mut asked = None;
         for thing in &things[..shown] {
             let on = picked.contains(&thing.id);
-            let off = thing.off.as_deref().or((picked.len() >= THINGS && !on).then_some(full.as_str()));
+            let off = thing.off.or((picked.len() >= THINGS && !on).then_some(full.as_str()));
             let icon = if on { Icon::Done } else { Icon::Scenery };
             let row = Row::new(&thing.id, &thing.name).icon(icon).note(&thing.size).list().selected(on, cx.focused).does(&thing.does).off(off).show(ui);
             if row.clicked {
@@ -481,19 +487,53 @@ impl Paint {
     /// the brush can lay come first.
     fn list(&mut self, app: &mut App) {
         app.sync_tags();
+        let rocks = app.rocks_refusal();
         let Some(catalogue) = app.palettes.known() else { return };
         let level = (app.session.world_rev(), app.tags.tags().len());
-        let key = Key { palette: self.palette, find: self.find.trim().to_owned(), level, entries: catalogue.entries.len() };
+        let key = Key { rocks, palette: self.palette, find: self.find.trim().to_owned(), level, entries: catalogue.entries.len() };
         if self.listed.as_ref().is_some_and(|(was, _)| *was == key) {
             return;
         }
         let within = self.palette.map_or(Within::Palettes, |n| Within::One(Palette::ALL[n]));
         let filter = Filter { within, text: key.find.clone(), ..Filter::default() };
         let held: HashSet<(FourCC, &str)> = app.tags.tags().iter().map(|t| (t.group, t.name.as_str())).collect();
-        let mut things: Vec<Thing> = catalogue.entries.iter().filter(|e| filter.takes(e)).map(|e| thing(e, &held)).collect();
+        let mut things: Vec<Thing> = catalogue.entries.iter().filter(|e| filter.takes(e)).map(|e| thing(e, &held, rocks)).collect();
         things.sort_by_key(|t| t.off.is_some());
         self.listed = Some((key, things));
     }
+}
+
+/// The rocks laid that are not in the ground yet, and what puts them there.
+fn rocks(ui: &Ui, app: &mut App) {
+    let waiting = app.place_tools.rocks.waiting();
+    if app.place_tools.rocks.building() {
+        land::say(ui, Level::Info, "Building the rocks into the ground. The level opens again when they are in");
+        land::progress(ui, None);
+        crate::perf::keep_drawing("rocks");
+        return;
+    }
+    if waiting == 0 {
+        return;
+    }
+    let words = match waiting {
+        1 => "A rock is laid and not in the ground yet".to_owned(),
+        n => format!("{n} rocks are laid and not in the ground yet"),
+    };
+    land::say(ui, Level::Info, &words);
+    land::acts(ui, |room| {
+        let half = ((room - space::WORD) * 0.5).floor();
+        let build = Button::new("paint-rocks-build", "Build them in", "Saves the level, builds the rocks into its ground and opens it again as you see it");
+        if build.width(half).beside_field().show(ui)
+            && let Err(why) = app.rocks_build()
+        {
+            app.info(why);
+        }
+        ui.same_line_with_spacing(0.0, space::WORD);
+        let back = Button::new("paint-rocks-back", "Take back", "Takes up every rock that is not in the ground yet");
+        if back.width(half).beside_field().show(ui) {
+            app.place_tools.rocks.clear();
+        }
+    });
 }
 
 /// How the things of a stroke lie: how thick, how far apart, where.
@@ -699,10 +739,9 @@ mod tests {
     }
 
     #[test]
-    fn a_thing_of_another_level_says_who_has_it() {
-        let maps = ["headlong".to_owned()];
-        assert_eq!(cannot(&Route::Here { group: "scen", path: "a" }, &maps), None);
-        assert!(cannot(&Route::Bring { group: "scen", path: "a" }, &maps).unwrap().contains("headlong"));
-        assert_eq!(cannot(&Route::No("why not"), &maps).as_deref(), Some("why not"));
+    fn a_thing_of_another_level_can_be_picked() {
+        assert_eq!(cannot(&Route::Here { group: "scen", path: "a" }, Some("no rocks")), None);
+        assert_eq!(cannot(&Route::Bring { group: "scen", path: "a" }, Some("no rocks")), None);
+        assert_eq!(cannot(&Route::No("why not"), None), Some("why not"));
     }
 }

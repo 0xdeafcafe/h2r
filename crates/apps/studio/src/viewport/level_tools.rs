@@ -74,7 +74,7 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.squad.dragging()
+        self.event.drawing() || self.squad.dragging() || self.whole.under_way()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -90,7 +90,7 @@ impl ToolView {
         readiness::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
-        self.event.world(marks);
+        self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
         water_tool::world(desk, marks);
@@ -518,7 +518,8 @@ impl ViewportView {
         // drag is a live one (`WholeAction::Drag`): each frame sends the
         // whole change since it began, the surround following by the
         // proportional falloff, and the release keeps it.
-        if stage.desk().bsp.whole.is_some() && at.surface == GizmoSurface::Viewport {
+        // An operation being tried has the pointer, so there is none then.
+        if stage.desk().bsp.whole.is_some() && stage.desk().whole_trying().is_none() && at.surface == GizmoSurface::Viewport {
             let (mut over, mut using) = (false, false);
             let centre = match self.tools.whole.gizmo {
                 Some((_, now)) => Some([now[12], now[13], now[14]]),

@@ -12,6 +12,8 @@ const YARD: u32 = 0x4001_0001;
 const CORE: u32 = 0x4001_0002;
 /// A player's body.
 const BODY: u32 = 0x4002_0000;
+/// A squad of the level's own, named as a level may and a label may not.
+const HALL: &str = "Hall elites #1";
 
 fn level() -> BTreeMap<String, Thing> {
     let thing = |name: &str, kind: Kind, label: &str| (name.to_string(), Thing { kind, label: label.into() });
@@ -24,6 +26,7 @@ fn level() -> BTreeMap<String, Thing> {
         thing("Upper floor", Kind::Area, "upper"),
         thing("West door", Kind::SquadPlace, "west_door"),
         thing("Wardens", Kind::Squad(3), ""),
+        thing(HALL, Kind::LevelSquad, ""),
     ])
 }
 
@@ -85,6 +88,7 @@ fn game(events: &EventList) -> (Vm, FakeGame) {
     g.label("core", CORE, 0, 3);
     g.units.insert(BODY, 1);
     g.object_positions.insert(GATE, [0; 3]);
+    g.level_squads = ir.level_squads().into_iter().map(str::to_owned).collect();
     let mut vm = Vm::new(ir, 0, 0).unwrap();
     vm.begin_tick(0);
     vm.fire(&mut g, Input::RoundStart);
@@ -119,6 +123,8 @@ fn every_trigger() -> Vec<Trigger> {
         Trigger::Leaves { area: area(), who: Who::Object("Core".into()) },
         Trigger::SquadDown { squad: "Wardens".into() },
         Trigger::SquadBelow { squad: "Wardens".into(), count: 3 },
+        Trigger::SquadDown { squad: HALL.into() },
+        Trigger::SquadBelow { squad: HALL.into(), count: 2 },
         Trigger::Pressed { switch: "Lever".into(), team: None },
         Trigger::Pressed { switch: "Lever".into(), team: Some(1) },
         Trigger::Destroyed { object: "Core".into() },
@@ -133,6 +139,8 @@ fn every_condition() -> Vec<Condition> {
     vec![
         Condition::SquadBelow { squad: "Wardens".into(), count: 4 },
         Condition::SquadAtLeast { squad: "Wardens".into(), count: 2 },
+        Condition::SquadBelow { squad: HALL.into(), count: 3 },
+        Condition::SquadAtLeast { squad: HALL.into(), count: 1 },
         Condition::PlayersIn { area: "Yard".into(), at_least: 2 },
         Condition::Standing { object: "Core".into() },
         Condition::Happened { event: "Setter".into() },
@@ -164,6 +172,11 @@ fn every_action() -> Vec<Action> {
         Action::Objective { team: None, text: "Take the base".into() },
         Action::Remove { what: "Core".into() },
         Action::Remove { what: "Wardens".into() },
+        Action::Remove { what: HALL.into() },
+        Action::SpawnSquad { squad: HALL.into(), order: None },
+        Action::SpawnSquad { squad: HALL.into(), order: Some("hold the \"hall\"".into()) },
+        Action::Order { squad: HALL.into(), order: "hold_hall".into() },
+        Action::Order { squad: "Wardens".into(), order: "hold_hall".into() },
         Action::Title { text: "The Silent \"Yard\"".into() },
         Action::Cinematic { name: "yard-falls_2".into() },
         Action::Checkpoint,
@@ -719,6 +732,46 @@ fn a_squad_comes_to_an_object_an_area_or_a_set_of_places() {
     assert_eq!(problem, Problem::WrongKind { name: "Wardens".into(), is: "a squad", wants });
 }
 
+/// The level's own squad comes out as the level has it, with its order, and
+/// is a squad to the rest of the list. It takes no class and no count, and
+/// one of the kit's has nothing of its own to come out with.
+#[test]
+fn a_squad_of_the_level_comes_out_with_its_order_and_is_heard_to_fall() {
+    let out = Action::SpawnSquad { squad: HALL.into(), order: Some("hold_hall".into()) };
+    let events = list(vec![
+        Event::new("Arrive", Trigger::RoundStart, vec![out]),
+        Event::new("Clear", Trigger::SquadDown { squad: HALL.into() }, vec![message("Clear")]),
+    ]);
+    let src = round_trips(&events);
+    assert!(src.contains("// own_squad hall_elites_1 \"Hall elites #1\""), "{src}");
+    let line = "spawn_squad(level_squad(\"Hall elites #1\")); order_squad(level_squad(\"Hall elites #1\"), \"hold_hall\")";
+    assert!(src.contains(line), "{src}");
+    let (mut vm, mut g) = game(&events);
+    assert_eq!(g.calls_to("spawn_squad"), [&vec![Arg::Squad(16)]]);
+    assert_eq!(g.calls_to("order_squad"), [&vec![Arg::Squad(16), Arg::Text("hold_hall".into())]]);
+    vm.begin_tick(1);
+    vm.fire(&mut g, Input::SquadDead(3));
+    assert!(said(&g).is_empty());
+    vm.fire(&mut g, Input::SquadDead(16));
+    assert_eq!(said(&g), ["Clear"]);
+
+    let problem = |a: Action| {
+        errors(BASE, &list(vec![Event::new("One", Trigger::RoundStart, vec![a])])).remove(0).problem.to_string()
+    };
+    let kits = Placing { squad: HALL.into(), ..placing(2) };
+    let why = "\"Hall elites #1\" is a squad of the level's own, and this takes a squad of the Firefight kit";
+    assert_eq!(problem(Action::Spawn { squads: vec![kits.clone()] }), why);
+    assert_eq!(problem(Action::DropShip { squad: kits }), why);
+    assert_eq!(
+        problem(Action::SpawnSquad { squad: "Wardens".into(), order: None }),
+        "\"Wardens\" is a squad, and this takes a squad of the level's own"
+    );
+    for order in ["", &"x".repeat(32)] {
+        let why = "the name of a squad or an order is 1 to 31 characters";
+        assert_eq!(problem(Action::Order { squad: HALL.into(), order: order.into() }), why);
+    }
+}
+
 /// In a loop over things, a name that is a field of the member is the field,
 /// and any other is the label. A label of spawn areas is no place.
 #[test]
@@ -943,7 +996,7 @@ fn a_name_the_level_lost_stays_in_the_script_and_the_check_says_so() {
     assert_eq!(script.things.len(), 4);
 
     let bare: BTreeMap<String, Thing> = BTreeMap::new();
-    let known = Known { level: &bare, script: &script.things };
+    let known = Known { level: &bare, script: &script.things, list: &script.list };
     assert_eq!(write(&script.base, &script.list, &known).unwrap().source, written);
     let lost = check(&script.base, &script.list, &bare);
     assert!(matches!(&lost[0].problem, Problem::Unknown { name, .. } if name == "Yard"), "{}", shown(&lost));

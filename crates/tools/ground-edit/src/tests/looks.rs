@@ -116,3 +116,23 @@ fn changing_the_look_keeps_hand_paint() {
     let rock = find(&g, Kind::Rock).expect("rock");
     assert_eq!((g.hand_paint(32, 32)[rock], g.hand_paint(96, 32)[0]), (255, 255));
 }
+
+#[test]
+fn a_look_is_made_of_its_own_country_s_ground() {
+    for (look, ids) in [
+        (Look::GrassAndRock, &["coagulation_grass", "coagulation_dirt", "beaver_creek_sand", "coagulation_cliff"][..]),
+        (Look::Island, &["delta_grass", "delta_dirt", "delta_beach", "delta_cliff"][..]),
+        (Look::Sand, &["zanzibar_sand", "zanzibar_dirt", "zanzibar_cliff"][..]),
+        (Look::Desert, &["burial_mounds_sand", "burial_mounds_dirt", "burial_mounds_cliff"][..]),
+        // Its own country has no dirt: the list's first stands in.
+        (Look::Snow, &["sentinel_snow", "coagulation_dirt", "sentinel_rock"][..]),
+    ] {
+        let mut g = hills(2);
+        assert!(dressed(&mut g, look, &look.offers()).is_empty(), "{look:?}");
+        let names: Vec<_> = g.paint().materials.iter().map(|m| m.name.clone()).collect();
+        assert_eq!(names, ids.iter().map(|id| format!("ground/{id}")).collect::<Vec<_>>(), "{look:?}");
+    }
+    let mut g = hills(2);
+    assert!(dressed(&mut g, Look::ForerunnerFloor, &Look::ForerunnerFloor.offers()).is_empty());
+    assert_eq!(g.paint().materials[0].name, "starter/forerunner_floor");
+}

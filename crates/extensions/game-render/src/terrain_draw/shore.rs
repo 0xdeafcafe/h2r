@@ -1,7 +1,7 @@
 //! An island can see the underside of the mainland heightfield, including
 //! other slots along the horizon. Close the exposed cuts in the draw only.
 //! The collision grid, shore crossing and the patch's index prefix stay intact.
-use super::{Aabb, CELLS, Grid, ModelSectionInput, Patch, UNITS_PER_REPEAT, instance_draw};
+use super::{Aabb, CELLS, Grid, ModelSectionInput, Patch, instance_draw};
 use agent_proto::hot::{BEACH_SAND, COAST_BOUNDS, SEA_LEVEL, SHOAL_Z};
 use native_render::level_world::sky_view::Occluders;
 use sim_collision::patches::SIZE;
@@ -93,6 +93,7 @@ pub(super) fn append(
     p: &Patch,
     exposed: [bool; 4],
     section: &mut ModelSectionInput,
+    repeat: f32,
 ) -> (Aabb, Option<Arc<Occluders>>) {
     let mut bounds = Aabb::EMPTY;
     let Some(part) = section.parts.first_mut() else {
@@ -113,10 +114,7 @@ pub(super) fn append(
         section.normals.push(normal);
         // The terrain shader supplies mesh Z itself. Give all three
         // projections the same XY coordinates as the adjoining lattice.
-        section.uvs.push([
-            position[0] / UNITS_PER_REPEAT,
-            -position[1] / UNITS_PER_REPEAT,
-        ]);
+        section.uvs.push([position[0] / repeat, -position[1] / repeat]);
         section.node_indices.push([0; 4]);
         section.node_weights.push(weights);
         (section.positions.len() - 1) as u16

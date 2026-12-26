@@ -1,6 +1,6 @@
 # Palettes for filling a level
 
-Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built, and the World's Paint lists it ([ground.md](ground.md#paints-two-sides)); the full panel is not. The editor cannot place a level's own rocks.
+Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built, and the World's Paint lists it ([ground.md](ground.md#paints-two-sides)); the full panel is not.
 Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/tools/level-read/src/palettes.rs` (`read`), `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
 Switch: none.
 
@@ -19,7 +19,8 @@ disc levels ─► their own geometry ─► Structure ─► loose ─┘
 | Palette | Word | What is in it |
 |---|---|---|
 | Rocks | `rocks` | Boulders and stalagmites, and loose rocks from the levels' geometry |
-| Trees and plants | `plants` | Trees, bushes, vines, grass, and plants from the levels' geometry |
+| Trees and plants | `plants` | Trees, bushes, vines, and plants from the levels' geometry |
+| Grass and ground cover | `cover` | Decorator sets: the grass, pebbles and litter the game strews over the ground as sprites. Nothing stands on them |
 | Animals | `animals` | Wild creatures |
 | Human, Covenant, Forerunner, Flood | `human`, `covenant`, `forerunner`, `flood` | Everything else someone made, by who made it |
 | Vehicles | `vehicles` | Every vehicle and fixed gun |
@@ -43,7 +44,7 @@ reason (`Entry::why`).
    a decal goes by its tag group. A creature goes by its own side, so an
    infection form is Flood and a Sentinel is Forerunner. A decorator set with
    a mark among its materials (tracks, scorches, blood, stains, decals) is a
-   decal, whatever it is a picture of.
+   decal, and any other is ground cover, whatever it is a picture of.
 2. **Whether it draws anything.** A model with only hidden materials is what it
    carries: a light, an effect or a sound.
 3. **What it is for.** The game's folders for its flags, balls and teleporters
@@ -56,6 +57,8 @@ reason (`Entry::why`).
 5. **Its path**, for a thing whose materials say nothing.
 
 A thing nothing speaks for is unsorted, and the reason names its materials.
+A material named for a street is ground under a building and no rock: a road
+cone is Human, and a length of street in a level's geometry is left out.
 
 `maker` reads a path in three steps: a folder that names who made it, then a
 word in a name, then the level the folder is named after.
@@ -114,7 +117,7 @@ style is that of the level it is from, as a recipe has no style for nature.
 | `source` | The tag, or every level, structure and object number |
 | `recipe` | For a level's rock or plant, how the structure pack builds it |
 | `extents`, `radius` | The model's own bounds. With no model, only the radius its tag gives |
-| `maps` | Every map that has it |
+| `maps` | Every map that has it. `Catalogue::from` says it for a person: "Waterworks and 3 more" |
 | `moves` | Still, animated, works (a machine), can be pushed, driven or alive |
 | `collision`, `physics` | Whether it has a collision model, and a physics body |
 | `materials` | Its shaders' tag paths |
@@ -157,7 +160,7 @@ id. An id the disc's catalogue lacks is named, not dropped.
 |---|---|
 | `here` | The level holds the tag |
 | `bring` | Another map holds it: it comes in with everything it reaches |
-| `structure` | A level's own geometry: the structure pack builds its recipe |
+| `structure` | A level's own rock: it is built into the ground from its recipe ([editor-scenario.md](editor-scenario.md#rocks)) |
 | `no` | A decal, which has to face out of its surface, or a piece of a level's ground |
 
 A decorator set is laid as [plants](editor-scenario.md#plants).
@@ -167,8 +170,10 @@ A decorator set is laid as [plants](editor-scenario.md#plants).
 The editor makes the catalogue itself (`App::palettes_stand`). The first call
 that wants it reads the disc on a thread of its own, three maps at a time so
 that the editor stays smooth, and keeps what it finds in
-`<data>/studio/palettes.json`. Every window reads that file, and reads it
-again when it changes; two that want it together read the disc once.
+`<cache>/studio/palettes/<disc>.json`. Every window reads that file, and reads
+it again when it changes; two that want it together read the disc once. The
+disc's name there goes by its maps' names, sizes and headers, so a disc is read
+once wherever it is moved to, and another disc has a file of its own.
 
 | While | The calls |
 |---|---|

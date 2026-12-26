@@ -57,10 +57,6 @@ struct Of {
     wide: bool,
 }
 
-fn row(ui: &Ui, wide: bool, p: &Property<'_>, field: impl FnOnce(f32)) -> RowHit {
-    if wide { p.form(ui, |w, _| field(w)) } else { p.show(ui, |w, _| field(w)) }
-}
-
 /// Where a slot's part is, as `tag.set` names it.
 fn path(slot: Slot, part: &str) -> String {
     let list = match slot.kind {
