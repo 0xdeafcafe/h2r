@@ -49,6 +49,8 @@ for file in owners fields modules extraction-rejects layouts layout-fields ranke
     { head -n 1 "$stage/$file"; tail -n +2 "$stage/$file" | sort -t "$(printf '\t')" "${keys[@]}"; } > "$stage/$file.tsv"
 done
 (cd "$export_dir" && cksum index.tsv view_fields.tsv) > "$stage/export.cksum"
+awk -f "$dir/folders.awk" "$dir/folders.tsv" "$stage/modules.tsv" > "$stage/placed"
+mv "$stage/placed" "$stage/modules.tsv"
 mv "$stage/owners.tsv" "$stage/all-owners"
 awk -f "$dir/storage.awk" crates/engine/sim-ai/src/limits.rs "$stage/all-owners" > "$stage/owners.tsv"
 rm "$stage/all-owners"

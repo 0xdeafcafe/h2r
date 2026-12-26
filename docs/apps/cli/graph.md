@@ -359,6 +359,9 @@ The optional third argument selects another private directory.
 - `modules.tsv` assigns original object-file modules by the ordered rules
   in `scripts/port-plan/tables/modules.tsv`. An empty placement needs
   evidence. Generated crate names do not decide renderer or simulation ownership.
+  The fifth column, `folder`, comes from the first matching rule for that
+  crate in `scripts/port-plan/tables/folders.tsv`. Rules match the module
+  without its library prefix. A blank folder leaves placement undecided.
 - `owners.tsv` uses exact symbol names and recovered record names as keys.
   A view needs a traced base and at least one matching field. The minimum
   of four possible target accesses applies across the owner. Layouts
@@ -411,3 +414,26 @@ in known subsystems with guest type or mapping references. This lexical
 screen can miss aliases, wrappers and multiline calls or count shadowed
 names. Each candidate still needs a matching owner, all its readers and
 writers migrated together, and replay evidence for identity and order.
+
+### Existing native owners
+
+Run `scripts/port-plan/tables/native.sh TARGET FUNCTIONS LEDGER PRIVATE_DIR`
+with the target list, discovery’s `functions.tsv`, the typed port ledger
+and the private table directory. The ledger columns are `address`, `symbol`,
+`typed_owner`, `shim`, `patch` and `commit`. Use a full commit ID and a
+source location like `crates/engine/sim-ai/src/actor.rs:Actor::step`.
+
+The generator checks ancestry and looks for a named declaration in the
+source file. It derives the Rust path using conventional module names.
+This does not resolve visibility, re-exports or conditional compilation.
+The `rust` discovery column records incoming guest calls and resumes.
+Endpoints without a typed ledger owner go to `native-unresolved.tsv`.
+
+In `native.tsv`, the columns are `entry`, `crate`, `rust_path` and
+`evidence`. Only the exact first token `proved` permits aliasing. By
+default every owner is `unproved`. An optional fifth argument supplies
+reviewed proof attestations as TSV with header `entry`, `crate`,
+`rust_path`, `revision`, `status`, `proof`. Each must match the owner,
+name the current full checkout revision, have status `proved` and cite
+the accepted evidence. Approve only callable paths with replay coverage
+for the required behaviour. Regenerate after changing revisions.

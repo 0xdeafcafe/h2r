@@ -89,3 +89,71 @@ func TestStorageKeepsUnknownRecordsUnclassified(t *testing.T) {
 		t.Fatal(string(got))
 	}
 }
+
+func TestNativeOwnerEvidence(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, data string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	script, err := filepath.Abs("tables/native.awk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("crates/engine/sim-ai/src/actor/mod.rs", "pub const fn active() -> bool { true }\n")
+	target := write("target", "00000001\n00000002\n")
+	graph := write("graph", "entry\tmodule\tname\tbytes\tsection\tsource\twhy\tcallers\tslots\tinterior\trust\n"+
+		"00000001\t\t\t\t\t\t\t\t\t\t00000001\n00000002\t\t\t\t\t\t\t\t\t\t00000003\n")
+	ledger := write("ledger", "address\tsymbol\ttyped_owner\tshim\tpatch\tcommit\n"+
+		"00000001\tactive\tcrates/engine/sim-ai/src/actor/mod.rs:active\tno\tp\t"+strings.Repeat("a", 40)+"\n")
+	const row = "00000001\tsim-ai\tsim_ai::actor::active\t"
+	const header = "entry\tcrate\trust_path\trevision\tstatus\tproof\n"
+	for _, tc := range []struct {
+		proof, want string
+	}{
+		{"", "unproved"},
+		{row + "current\tproved\tcase-1\n", "proved"},
+		{row + "stale\tproved\tcase-1\n", ""},
+		{row + "current\tunproved\tcase-1\n", ""},
+		{strings.Replace(row, "active", "other", 1) + "current\tproved\tcase-1\n", ""},
+	} {
+		missing := write("missing", "")
+		proofs := write("proofs", header+tc.proof)
+		cmd := exec.Command("awk", "-v", "rev=current", "-v", "unresolved="+missing, "-f", script, target, graph, ledger, proofs)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if tc.want == "" {
+			if err == nil {
+				t.Fatalf("accepted %q", tc.proof)
+			}
+			continue
+		}
+		if err != nil || !strings.HasPrefix(string(out), row+tc.want+" ") || strings.Count(string(out), "\n") != 1 {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if b, err := os.ReadFile(missing); err != nil || !strings.HasPrefix(string(b), "00000002\t") {
+			t.Fatalf("endpoint-only row lost: %v %s", err, b)
+		}
+	}
+}
+
+func TestFolderOwnership(t *testing.T) {
+	input := filepath.Join(t.TempDir(), "modules.tsv")
+	const header = "module\tcrate\tside\tevidence\n"
+	const rows = "lib:actor_perception\tsim-ai\tsimulation\tfact\nactor_other\tsim-net\tsimulation\tfact\n"
+	if err := os.WriteFile(input, []byte(header+rows), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("awk", "-f", "tables/folders.awk", "tables/folders.tsv", input)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasSuffix(string(out), "\tperception\nactor_other\tsim-net\tsimulation\tfact\t\n") {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
