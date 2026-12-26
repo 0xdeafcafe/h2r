@@ -17,6 +17,10 @@
 //! the stick as its secondary ([`crate::pogo_loadout`]), so this hook
 //! leaves that call to it.
 //!
+//! **The game's own rows.** The feature also names the weapon slots the
+//! record can hold and the game's editor never offers (15, 16 and 20) for
+//! [`crate::variant_options`], from the main menu map's file.
+//!
 //! **Which tag.** A tag's path is not in guest memory, so the datum is read
 //! from the loaded map's file, found through the VFS as our skulls' tag is
 //! ([`crate::skulls_custom::MapLocator`]), once per map and scenario. Every
@@ -180,6 +184,24 @@ impl State {
         })))
     }
 
+    /// The weapon slots the game's editor leaves out, named from the main
+    /// menu map's file ([`crate::variant_options::weapon_slots`]).
+    fn editor_slots(&self) -> Result<crate::variant_options::Slots, String> {
+        const MENU: &str = "mainmenu";
+        let locate = self.maps.as_ref().ok_or("no map locator (no VFS)")?;
+        let file = locate(MENU, None).ok_or("no host file for the main menu map")?;
+        let say = |e: &dyn std::fmt::Display| format!("{}: {e}", file.path.display());
+        let reader = std::fs::File::open(&file.path).map_err(|e| say(&e))?;
+        let mut parsed =
+            ::map::Map::from_region(std::io::BufReader::new(reader), file.offset, file.len)
+                .map_err(|e| say(&e))?;
+        let slots = variants::schema::named_weapon_slots(&mut parsed);
+        if slots.is_empty() {
+            return Err(say(&"no weapon list with those entries"));
+        }
+        Ok(slots)
+    }
+
     /// The tag for the call whose stack is at `esp`, if the block asks for
     /// one of ours.
     fn decide(&self, m: &dyn GuestMemory, esp: u32) -> Option<u32> {
@@ -201,6 +223,8 @@ impl hooks::Feature for Weapons {
             .doc("docs/extensions/game/game-options.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        let slots = Arc::clone(&self.0);
+        crate::variant_options::set_weapon_slots(Arc::new(move || slots.editor_slots()));
         let me = Arc::clone(&self.0);
         b.raw().before(
             &points::STARTING_WEAPON_PICK,
@@ -326,6 +350,10 @@ mod tests {
     #[test]
     fn a_missing_locator_says_why_and_reads_nothing() {
         let w = Weapons::new(None);
+        assert_eq!(
+            w.0.editor_slots().unwrap_err(),
+            "no map locator (no VFS)"
+        );
         assert_eq!(
             w.0.read_tags("m", None, 1).unwrap_err(),
             "no map locator (no VFS)"

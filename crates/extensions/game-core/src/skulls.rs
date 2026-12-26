@@ -1011,17 +1011,51 @@ fn with_mission(on: &mut Set, mut ours: Vec<usize>, mission: &[usize]) -> (Vec<u
     (ours, added)
 }
 
-/// How strong our skulls are in the campaign starting for `profiles`, and
-/// what to log of their skull sets. No co-op message carries a strength, so
-/// a co-op game (`coop`) plays the usual one on every console.
-fn set_start(store: &Store, sets: &Sets, profiles: &[String], coop: bool) -> (Dials, Vec<String>) {
-    let mut lines = sets.lines(store, profiles);
-    let dials = sets.dials(store, profiles);
-    if coop && dials != Dials::default() {
-        lines.push("skull set: co-op plays our skulls at their usual strength, not the set's".to_owned());
-        return (Dials::default(), lines);
+/// Who says how strong our skulls are in the campaign starting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Strength {
+    /// This console alone: the player's skull set.
+    Own,
+    /// Co-op over Live: what the host's session says, on the host and on
+    /// its guests alike.
+    Told(Dials),
+    /// Co-op with no message that carries them (System Link): the usual
+    /// strengths on every console.
+    Untold,
+}
+
+impl Strength {
+    fn now(coop: bool) -> Self {
+        if !coop {
+            return Strength::Own;
+        }
+        match crate::coop_live::start_strengths() {
+            Some(told) => Strength::Told(told.as_ref().map(Dials::from_wire).unwrap_or_default()),
+            None => Strength::Untold,
+        }
     }
-    (dials, lines)
+}
+
+/// How strong our skulls are in the campaign starting for `profiles`, and
+/// what to log of their skull sets.
+fn set_start(store: &Store, sets: &Sets, profiles: &[String], strength: Strength) -> (Dials, Vec<String>) {
+    let mut lines = sets.lines(store, profiles);
+    let own = sets.dials(store, profiles);
+    match strength {
+        Strength::Own => (own, lines),
+        Strength::Told(told) => {
+            if told.to_wire() != own.to_wire() {
+                lines.push("skull set: our skulls are as strong as the lobby told the guests, not as the set picked since".to_owned());
+            }
+            (told, lines)
+        }
+        Strength::Untold => {
+            if own != Dials::default() {
+                lines.push("skull set: System Link co-op plays our skulls at their usual strength, not the set's".to_owned());
+            }
+            (Dials::default(), lines)
+        }
+    }
 }
 
 /// Apply the start selection when retail owns the options. The editor keeps
@@ -1062,9 +1096,14 @@ fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, opti
         } else {
             eprintln!("{line} (could not write the skulls)");
         }
-        let (dials, lines) = set_start(store, &sets, &profiles.0, coop);
+        let strength = Strength::now(coop);
+        let (dials, lines) = set_start(store, &sets, &profiles.0, strength);
         // A guest's and a resumed run's skulls are not the profile's.
-        if host.is_none() {
+        if host.is_some() {
+            if matches!(strength, Strength::Told(told) if told != Dials::default()) {
+                eprintln!("skull set: our skulls are as strong as the host's set makes them");
+            }
+        } else {
             for line in lines {
                 eprintln!("{line}");
             }
@@ -1819,21 +1858,31 @@ mod tests {
         assert_eq!(with_mission(&mut on, vec![17], &[]), (vec![17], vec![]));
     }
 
-    /// No message carries a set's strengths, so co-op plays the usual ones
-    /// everywhere, and says so.
+    /// Alone the set's strengths play; over Live what the host told, on
+    /// every console; on System Link, which carries none, the usual ones,
+    /// and the log says so.
     #[test]
-    fn a_sets_strengths_are_for_a_game_on_one_console() {
+    fn a_sets_strengths_are_the_same_on_every_console() {
         let sets = crate::skull_sets::tests::sets("start");
         let st = Store::defaults(crate::setting_defs::ALL);
         let chief = ["Chief".to_owned()];
-        assert_eq!(set_start(&st, &sets, &chief, true), (Dials::default(), vec![]));
+        assert_eq!(set_start(&st, &sets, &chief, Strength::Untold), (Dials::default(), vec![]));
         st.profile_text_set("Chief", skull_sets::KEY, crate::skull_sets::tests::LANDING).unwrap();
-        let (dials, lines) = set_start(&st, &sets, &chief, false);
+        let (dials, lines) = set_start(&st, &sets, &chief, Strength::Own);
         assert_eq!((dials.fall_safe, lines.len()), (2.0, 1));
         assert!(lines[0].contains("Hard landing"), "{lines:?}");
-        let (dials, lines) = set_start(&st, &sets, &chief, true);
+        let own = dials;
+        let (dials, lines) = set_start(&st, &sets, &chief, Strength::Untold);
         assert_eq!((dials, lines.len()), (Dials::default(), 2));
         assert!(lines[1].contains("usual strength"), "{lines:?}");
+        // The host plays what it advertised, which is its set.
+        let told = Dials::from_wire(&own.to_wire());
+        assert_eq!(set_start(&st, &sets, &chief, Strength::Told(told)).0, told);
+        assert_eq!(set_start(&st, &sets, &chief, Strength::Told(told)).1.len(), 1);
+        // A set picked after the lobby told the guests does not play.
+        let (dials, lines) = set_start(&st, &sets, &chief, Strength::Told(Dials::default()));
+        assert_eq!((dials, lines.len()), (Dials::default(), 2));
+        assert!(lines[1].contains("told the guests"), "{lines:?}");
     }
 
     /// Gold and silver as MCC scores them (docs/extensions/game/skulls.md "Gold and

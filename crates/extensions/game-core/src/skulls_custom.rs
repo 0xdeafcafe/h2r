@@ -52,6 +52,7 @@ use guest_layout::entry::{EntryFuture, GuestCall, Ret};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::view::{objects, players};
+use live_proto::session::SkullStrengths;
 use settings::{Store, Value};
 
 use crate::skulls::{self, ABOUT, COUNT, SKULLS};
@@ -203,6 +204,30 @@ impl Dials {
             fall_safe: v("fall_damage", "fall_safe", d.fall_safe),
             fall_damage_per_speed: v("fall_damage", "fall_damage_per_speed", d.fall_damage_per_speed),
             grenade_cap: v("unlimited_grenades", "grenade_cap", f32::from(d.grenade_cap)) as i8,
+        }
+    }
+
+    /// As a co-op session carries them (`live_proto::session`).
+    pub fn to_wire(self) -> SkullStrengths {
+        let milli = |v: f32| (v * 1000.0).round().clamp(1.0, f32::from(SkullStrengths::MAX)) as u16;
+        SkullStrengths {
+            fly_speed: milli(self.fly_speed),
+            gravity_scale: milli(self.gravity_scale),
+            fall_safe: milli(self.fall_safe),
+            fall_damage_per_speed: milli(self.fall_damage_per_speed),
+            grenade_cap: u16::from(self.grenade_cap.unsigned_abs()) * 1000,
+        }
+    }
+
+    /// What a co-op session's strengths play as, the same on every console.
+    pub fn from_wire(s: &SkullStrengths) -> Self {
+        let v = |milli: u16| f32::from(milli) / 1000.0;
+        Dials {
+            fly_speed: v(s.fly_speed),
+            gravity_scale: v(s.gravity_scale),
+            fall_safe: v(s.fall_safe),
+            fall_damage_per_speed: v(s.fall_damage_per_speed),
+            grenade_cap: (s.grenade_cap / 1000) as i8,
         }
     }
 

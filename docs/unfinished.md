@@ -35,8 +35,8 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
-| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, a message for a set's strengths in co-op, a settings check on System Link, Studio's own play button sending the settings | M | game |
-| [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size (stored, not enforced), slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character | L | game |
+| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, Studio's own play button sending the settings | M | game |
+| [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, team size, extra weapons, every weapon slot in the game's editor, lobby texts | names with any character | L | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |
 | [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | applying `map-variant` packs (M), Serenity deltas (refused by name, L) | L | |
 | [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed (S); running the title update is [its own design](formats/map/title-updates.md) | S | game |

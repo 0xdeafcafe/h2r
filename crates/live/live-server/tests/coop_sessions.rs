@@ -39,6 +39,7 @@ fn coop(visibility: session::Visibility) -> NewSession {
             name: Some("Outskirts".into()),
             difficulty: 2,
             fingerprint: None,
+            skull_strengths: None,
         }),
         ping_ms: None,
         variant_ext: None,
@@ -135,6 +136,7 @@ async fn coop_sessions_round_trip_and_filter() {
             name: Some("Outskirts".into()),
             difficulty: 3,
             fingerprint: None,
+            skull_strengths: None,
         }),
         ..Default::default()
     })

@@ -44,7 +44,7 @@ use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hooks::Flow;
-use live_proto::session::Campaign;
+use live_proto::session::{Campaign, SkullStrengths};
 use runtime::guest::Permissions;
 
 use crate::coop_probe::{self, Arm, Want};
@@ -640,6 +640,10 @@ struct Inner {
     session: Option<coop_probe::Session>,
     #[serde(skip)]
     live_network: bool,
+    /// How strong the host last advertised its skulls; `Some(None)` as
+    /// usual, `None` before it advertised.
+    #[serde(skip)]
+    strengths: Option<Option<SkullStrengths>>,
     /// Friends invited from the screen, by gamertag, oldest first.
     invited: Vec<String>,
     /// The friends screen's rows, as of its opening.
@@ -750,6 +754,9 @@ pub const PING_FRESH: std::time::Duration = std::time::Duration::from_secs(6);
 /// the guest watcher.
 /// The host's campaign skulls for these profiles.
 pub type HostSkulls = Box<dyn Fn(&[String]) -> Vec<u8> + Send + Sync>;
+/// How strong the host's skull set makes our skulls for these profiles;
+/// `None` for the usual strengths.
+pub type HostStrengths = Box<dyn Fn(&[String]) -> Option<SkullStrengths> + Send + Sync>;
 
 pub struct Lobby {
     levels: Vec<Level>,
@@ -759,6 +766,8 @@ pub struct Lobby {
     /// The host's campaign skulls (engine indices) for its signed-in
     /// profiles, read at arming.
     host_skulls: HostSkulls,
+    /// ([`Lobby::set_strengths`]).
+    host_strengths: Mutex<Option<HostStrengths>>,
     pub texts: Arc<Texts>,
     /// Names an imported level's built content by its map file stem
     /// ([`Lobby::set_fingerprints`]); the sandbox's, when none is set.
@@ -780,6 +789,7 @@ impl Lobby {
             arm,
             live,
             host_skulls,
+            host_strengths: Mutex::new(None),
             texts: Arc::default(),
             fingerprints: Mutex::new(None),
             named: Mutex::default(),
@@ -796,6 +806,32 @@ impl Lobby {
     pub fn set_fingerprints(&self, f: crate::sandbox::Fingerprints) {
         *self.fingerprints.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
         self.named.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    /// Sets what says how strong this console's skulls are as a host;
+    /// without it they are as usual.
+    pub fn set_strengths(&self, f: HostStrengths) {
+        *self.host_strengths.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+    /// How strong our skulls are in the co-op campaign starting now, as the
+    /// session says them: the host's as it advertised them, on the host and
+    /// on a guest alike (`Some(None)`: as usual). `None` where no message
+    /// carries them: System Link, and a lobby that never advertised.
+    pub fn start_strengths(&self) -> Option<Option<SkullStrengths>> {
+        let i = self.lock();
+        match &i.role {
+            Role::Guest(g) => Some(g.campaign.skull_strengths),
+            Role::Host if i.live_network => i.strengths,
+            Role::Host | Role::Idle => None,
+        }
+    }
+    /// Advertises the co-op campaign with the host's skulls, and keeps the
+    /// strengths it said for the start.
+    fn advertise(&self, live: &dyn Live) {
+        let profiles = self.lock().profiles.clone();
+        let skulls = (self.host_skulls)(&profiles);
+        let campaign = self.campaign();
+        self.lock().strengths = campaign.as_ref().map(|c| c.skull_strengths);
+        live.set_coop(campaign, (!skulls.is_empty()).then_some(skulls));
     }
     /// The fingerprint of an imported level on this console: the store's
     /// build identity of its content, so the same level built from the same
@@ -854,11 +890,14 @@ impl Lobby {
             (i.level, i.difficulty)
         };
         let level = self.levels.get(l)?;
+        let profiles = self.lock().profiles.clone();
+        let strengths = self.host_strengths.lock().unwrap_or_else(|e| e.into_inner());
         Some(Campaign {
             level: level.stem.clone(),
             campaign: level.campaign_key.clone(),
             name: level.name.clone(),
             fingerprint: self.fingerprint_of(level),
+            skull_strengths: strengths.as_ref().and_then(|f| f(&profiles)),
             difficulty: played_on(level, d),
         })
     }
@@ -885,9 +924,7 @@ impl Lobby {
             arm.arm(self.want());
         }
         if let Some(live) = &self.live {
-            let profiles = self.lock().profiles.clone();
-            let skulls = (self.host_skulls)(&profiles);
-            live.set_coop(self.campaign(), (!skulls.is_empty()).then_some(skulls));
+            self.advertise(live.as_ref());
         }
     }
     /// The Co-op Campaign row: host (unless joined to someone's co-op
@@ -1493,9 +1530,7 @@ impl Lobby {
         // A level we cannot name keeps what was advertised (the session
         // stays co-op on the server).
         if let (Some(live), Some(_)) = (&self.live, found) {
-            let profiles = self.lock().profiles.clone();
-            let skulls = (self.host_skulls)(&profiles);
-            live.set_coop(self.campaign(), (!skulls.is_empty()).then_some(skulls));
+            self.advertise(live.as_ref());
         }
     }
     /// One round of ping (the pinger thread, no guest memory held): a guest
@@ -1613,6 +1648,12 @@ pub(crate) fn take_lobby(
     } else {
         false
     }
+}
+
+/// How strong our skulls are in the co-op campaign starting now
+/// ([`Lobby::start_strengths`], `crate::skulls`).
+pub fn start_strengths() -> Option<Option<SkullStrengths>> {
+    lobby()?.start_strengths()
 }
 
 /// A co-op guest's host skulls, for the campaign start (`crate::skulls`).
@@ -2291,6 +2332,11 @@ pub fn install(
             if arm.is_some() { "" } else { "; the co-op hooks are off" }
         );
     }
+    let set_store = store.clone();
+    let strengths: HostStrengths = Box::new(move |profiles| {
+        let dials = crate::skull_sets::installed().dials(set_store.as_ref()?, profiles);
+        (dials != crate::skulls_custom::Dials::default()).then(|| dials.to_wire())
+    });
     let skulls: HostSkulls = Box::new(move |profiles| {
         let Some(store) = &store else {
             return Vec::new();
@@ -2305,6 +2351,7 @@ pub fn install(
     });
     let live: Arc<dyn Live> = hle;
     let lobby = Arc::new(Lobby::new(levels, arm, Some(Arc::clone(&live)), skulls));
+    lobby.set_strengths(strengths);
     let runs = take_lobby(
         &mut LOBBY.lock().unwrap_or_else(|e| e.into_inner()),
         Arc::clone(&lobby),

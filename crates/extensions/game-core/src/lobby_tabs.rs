@@ -296,6 +296,7 @@ pub enum Reason {
     KitBuilding,
     MapNoFirefight,
     MapNoSiege,
+    OneSeat,
 }
 
 /// The first reason's string id.
@@ -307,7 +308,7 @@ pub const CHANGE_MODE_TEXT: &str = "\u{e102} Change Game Mode";
 
 impl Reason {
     /// Every reason, for the string table.
-    pub const ALL: [Reason; 18] = [
+    pub const ALL: [Reason; 19] = [
         Reason::MatchmakingNeedsLive,
         Reason::NoPlaylists,
         Reason::CoOpNotOnSystemLink,
@@ -326,6 +327,7 @@ impl Reason {
         Reason::KitBuilding,
         Reason::MapNoFirefight,
         Reason::MapNoSiege,
+        Reason::OneSeat,
     ];
 
     /// The status line's sentence.
@@ -349,6 +351,7 @@ impl Reason {
             Reason::KitBuilding => "Preparing Firefight maps.",
             Reason::MapNoFirefight => "This map has no Firefight kit and no AI ground. Pick one that supports Firefight.",
             Reason::MapNoSiege => "This map has no Siege sites or flag stand. Pick one that supports Siege.",
+            Reason::OneSeat => "This campaign's mission is for one player. Pick another, or sign out the second player.",
         }
     }
 

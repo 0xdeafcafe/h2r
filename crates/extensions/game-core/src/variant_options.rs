@@ -12,15 +12,24 @@
 //! ours merged in value order, and the definition is pointed at it. The
 //! game's editor then lists, shows and stores them through its own code.
 //!
+//! The starting and secondary weapon lists also get the weapon slots the
+//! game plays and never offers ([`UNOFFERED_WEAPONS`]: 15, 16 and 20). Their
+//! names are the disc's, read once from the main menu map's file through
+//! the source the `variant-weapons` feature installs
+//! ([`set_weapon_slots`]). Without the file, or with the feature off, the
+//! lists go without them and the log says so.
+//!
 //! The labels are string ids of our "variant options" family, answered by
 //! the community variants' string hook. A definition already pointing into
 //! our page (the same tag memory loaded again) is left alone, and a
 //! definition the page has no room for keeps its retail block.
 
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use variants::SettingId;
 use variants::extra::{self, OPTIONS};
+use variants::schema::{UNOFFERED_WEAPONS, WEAPON_SETTINGS};
 
 use crate::community_variants::{GOOF_PAGES, Mem, OPTION_SIZE, PAGE_SIZE, SILY_OPTIONS};
 
@@ -30,17 +39,79 @@ pub const SIZE: u32 = 0x4000;
 
 /// The labels' string ids: one per [`OPTIONS`] entry.
 const IDS: crate::ui_kit::ids::Family = crate::ui_kit::ids::family("variant options");
-const _: () = assert!(OPTIONS.len() as u32 <= IDS.len);
+/// The weapon slots' label ids: the family's last ones, so [`OPTIONS`] can
+/// grow below them.
+const SLOT_IDS: u32 = IDS.len - UNOFFERED_WEAPONS.len() as u32;
+const _: () = assert!(OPTIONS.len() as u32 <= SLOT_IDS);
 
 /// The label id of [`OPTIONS`]`[k]`.
 pub fn label_id(k: usize) -> u32 {
     IDS.id(k as u32)
 }
 
+/// The label id of weapon slot `value`, one of [`UNOFFERED_WEAPONS`].
+pub fn slot_label_id(value: i32) -> Option<u32> {
+    let k = UNOFFERED_WEAPONS.iter().position(|(v, _)| *v == value)?;
+    Some(IDS.id(SLOT_IDS + k as u32))
+}
+
+/// Weapon slots and their names, as [`UNOFFERED_WEAPONS`] has the values.
+pub type Slots = Vec<(i32, String)>;
+/// Where the slots' names come from, or why they do not.
+pub type SlotSource = Arc<dyn Fn() -> Result<Slots, String> + Send + Sync>;
+
+#[derive(Default)]
+struct SlotNames {
+    source: Option<SlotSource>,
+    /// The names read, once the source has answered.
+    read: Option<Slots>,
+}
+
+static SLOTS: Mutex<SlotNames> = Mutex::new(SlotNames {
+    source: None,
+    read: None,
+});
+
+fn slot_names() -> MutexGuard<'static, SlotNames> {
+    SLOTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Says where the weapon slots' names are read from.
+pub fn set_weapon_slots(source: SlotSource) {
+    *slot_names() = SlotNames {
+        source: Some(source),
+        read: None,
+    };
+}
+
+/// The weapon slots to offer, read from the source the first time it can
+/// answer. Empty, with a log line, when it cannot.
+pub fn weapon_slots() -> Slots {
+    let mut names = slot_names();
+    if names.read.is_none()
+        && let Some(source) = names.source.clone()
+    {
+        match source() {
+            Ok(slots) => names.read = Some(slots),
+            Err(why) => logging::warn!(
+                target: "variant_options",
+                "weapon slots 15, 16 and 20 not added to the editor: {why}"
+            ),
+        }
+    }
+    names.read.clone().unwrap_or_default()
+}
+
 /// The text for one of our label ids.
 pub fn text(id: u32) -> Option<String> {
     if !IDS.owns(id) {
         return None;
+    }
+    if let Some(k) = (id - IDS.base).checked_sub(SLOT_IDS) {
+        let (value, _) = UNOFFERED_WEAPONS.get(k as usize)?;
+        let names = slot_names();
+        let (_, label) = names.read.as_ref()?.iter().find(|(v, _)| v == value)?;
+        return Some(label.clone());
     }
     OPTIONS
         .get((id - IDS.base) as usize)
@@ -81,42 +152,62 @@ fn definitions<M: Mem>(m: &M, goof: u32, tags: u32) -> Option<Vec<u32>> {
 }
 
 /// One definition's merged block: retail options as they are, ours with
-/// no default flag. `None` when it has nothing of ours to add.
-fn merged_block(id: SettingId, retail: &[u8]) -> Option<(Vec<u8>, usize)> {
+/// no default flag. `slots` join the two weapon settings. `None` when it
+/// has nothing of ours to add.
+fn merged_block(id: SettingId, retail: &[u8], slots: &Slots) -> Option<(Vec<u8>, usize)> {
     let options: Vec<&[u8]> = retail.chunks_exact(OPTION_SIZE as usize).collect();
     let values: Vec<i32> = options
         .iter()
         .map(|o| i32::from_le_bytes(o[4..8].try_into().unwrap()))
         .collect();
-    let merged = extra::merge(id, &values);
-    let added = merged.iter().filter(|r| r.is_err()).count();
-    if added == 0 {
-        return None;
-    }
-    let mut out = Vec::with_capacity(merged.len() * OPTION_SIZE as usize);
-    for r in merged {
-        match r {
-            Ok(i) => out.extend_from_slice(options[i]),
-            Err(k) => {
-                out.extend_from_slice(&0u32.to_le_bytes());
-                out.extend_from_slice(&OPTIONS[k].value.to_le_bytes());
-                out.extend_from_slice(&label_id(k).to_le_bytes());
+    let ours = |value: i32, label: u32| {
+        let mut o = 0u32.to_le_bytes().to_vec();
+        o.extend_from_slice(&value.to_le_bytes());
+        o.extend_from_slice(&label.to_le_bytes());
+        o
+    };
+    let mut rows: Vec<(i32, Vec<u8>)> = extra::merge(id, &values)
+        .into_iter()
+        .map(|r| match r {
+            Ok(i) => (values[i], options[i].to_vec()),
+            Err(k) => (OPTIONS[k].value, ours(OPTIONS[k].value, label_id(k))),
+        })
+        .collect();
+    if WEAPON_SETTINGS.contains(&id) {
+        for (value, _) in slots {
+            let Some(label) = slot_label_id(*value) else {
+                continue;
+            };
+            if rows.iter().any(|(v, _)| v == value) {
+                continue;
             }
+            let at = rows.iter().position(|(v, _)| v > value).unwrap_or(rows.len());
+            rows.insert(at, (*value, ours(*value, label)));
         }
     }
-    Some((out, added))
+    let added = rows.len() - options.len();
+    (added > 0).then(|| (rows.into_iter().flat_map(|(_, o)| o).collect(), added))
 }
 
 /// Points every definition with choices of ours at a merged copy of its
-/// options in `base..base + size`. The retail blocks are never written.
-/// `None` is a read failure before anything changed.
-pub fn extend<M: Mem>(m: &mut M, goof: u32, tags: u32, base: u32, size: u32) -> Option<Extended> {
+/// options in `base..base + size`, with `slots` among the weapons. The
+/// retail blocks are never written. `None` is a read failure before
+/// anything changed.
+pub fn extend<M: Mem>(
+    m: &mut M,
+    goof: u32,
+    tags: u32,
+    base: u32,
+    size: u32,
+    slots: &Slots,
+) -> Option<Extended> {
     let defs = definitions(m, goof, tags)?;
     let (end, mut at) = (base + size, base);
     let mut done = Extended::default();
     for sily in defs {
         let Some(setting) = m.u32(sily) else { continue };
-        if extra::for_setting(SettingId(setting)).next().is_none() {
+        let id = SettingId(setting);
+        if extra::for_setting(id).next().is_none() && !WEAPON_SETTINGS.contains(&id) {
             continue;
         }
         let (Some(n), Some(old)) = (m.u32(sily + SILY_OPTIONS), m.u32(sily + SILY_OPTIONS + 4))
@@ -130,7 +221,7 @@ pub fn extend<M: Mem>(m: &mut M, goof: u32, tags: u32, base: u32, size: u32) -> 
         if !m.rd(old, &mut retail) {
             continue;
         }
-        let Some((block, added)) = merged_block(SettingId(setting), &retail) else {
+        let Some((block, added)) = merged_block(id, &retail, slots) else {
             continue;
         };
         if at + block.len() as u32 > end {
@@ -257,7 +348,7 @@ mod tests {
                 b
             })
             .collect();
-        let done = extend(&mut m, GOOF, TAGS, BASE, SIZE).unwrap();
+        let done = extend(&mut m, GOOF, TAGS, BASE, SIZE, &Vec::new()).unwrap();
         // Weapons and respawn extended once each, though two pages name
         // them; shields have nothing of ours.
         assert_eq!(done.lists, 2);
@@ -288,22 +379,56 @@ mod tests {
 
         // Again (the same tag memory loaded again): nothing changes.
         let before = options(&m, sily_at(0));
-        assert_eq!(extend(&mut m, GOOF, TAGS, BASE, SIZE).unwrap().lists, 0);
+        assert_eq!(extend(&mut m, GOOF, TAGS, BASE, SIZE, &Vec::new()).unwrap().lists, 0);
         assert_eq!(options(&m, sily_at(0)), before);
+    }
+
+    /// The slots join both weapon lists where their values sort, with
+    /// labels of ours that say the disc's names, and no other list.
+    #[test]
+    fn the_weapon_slots_join_the_two_weapon_lists() {
+        const LAST: &[(u32, i32, u32)] = &[
+            (1, 0, 0x0700_0001),
+            (0, 14, 0x0700_0002),
+            (0, 17, 0x0700_0003),
+        ];
+        let mut m = world(&[(89, LAST), (94, LAST), (19, SHIELDS)]);
+        let slots: Slots = vec![(15, "Fifteen".into()), (20, "Twenty".into())];
+        let done = extend(&mut m, GOOF, TAGS, BASE, SIZE, &slots).unwrap();
+        assert_eq!(done.lists, 2);
+        let values = |k| -> Vec<i32> { options(&m, sily_at(k)).iter().map(|o| o.1).collect() };
+        assert_eq!(values(0), [0, 1, 14, 15, 17, 20]);
+        assert_eq!(values(1), [0, 14, 15, 17, 20]);
+        assert_eq!(options(&m, sily_at(2)), SHIELDS);
+        let fifteen = options(&m, sily_at(1))[2];
+        assert_eq!(fifteen, (0, 15, slot_label_id(15).unwrap()));
+        assert_eq!(slot_label_id(14), None);
+
+        // The names are read once, when the source can answer.
+        let id = slot_label_id(20).unwrap();
+        set_weapon_slots(Arc::new(|| Err("no disc".into())));
+        assert!(weapon_slots().is_empty());
+        assert_eq!(text(id), None);
+        let given = slots.clone();
+        set_weapon_slots(Arc::new(move || Ok(given.clone())));
+        assert_eq!(weapon_slots(), slots);
+        assert_eq!(text(id).as_deref(), Some("Twenty"));
+        assert_eq!(text(slot_label_id(16).unwrap()), None, "not on this disc");
+        assert!(!crate::community_variants::is_ours(id));
     }
 
     #[test]
     fn a_list_the_page_cannot_hold_stays_retail() {
         let mut m = world(&[(89, WEAPON), (17, RESPAWN)]);
         // Room for the weapons' four options only.
-        let done = extend(&mut m, GOOF, TAGS, BASE, 4 * OPTION_SIZE).unwrap();
+        let done = extend(&mut m, GOOF, TAGS, BASE, 4 * OPTION_SIZE, &Vec::new()).unwrap();
         assert_eq!((done.lists, done.no_room), (1, 1));
         assert_eq!(options(&m, sily_at(1)), RESPAWN);
         // A tag with no pages: nothing to do.
         let mut empty = Fake::default();
         empty.wr(GOOF, &[0; 0x40]);
         assert_eq!(
-            extend(&mut empty, GOOF, TAGS, BASE, SIZE),
+            extend(&mut empty, GOOF, TAGS, BASE, SIZE, &Vec::new()),
             Some(Extended::default())
         );
         // A page pointing nowhere is a read failure.
@@ -311,7 +436,7 @@ mod tests {
         broken.wr(GOOF, &[0; 0x40]);
         broken.set_u32(GOOF + GOOF_PAGES, 1);
         broken.set_u32(GOOF + GOOF_PAGES + 4, 0x9000_0000);
-        assert_eq!(extend(&mut broken, GOOF, TAGS, BASE, SIZE), None);
+        assert_eq!(extend(&mut broken, GOOF, TAGS, BASE, SIZE, &Vec::new()), None);
     }
 
     #[test]

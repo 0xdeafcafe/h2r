@@ -102,7 +102,7 @@ opened. A mission plays on what the campaign gives it
 |---|---|---|
 | `difficulty` | replaces the one chosen, as the mission is queued; a resumed run keeps its own | `campaign_menu::options` |
 | `skulls` | on with the players' own, found or not | `skulls::with_mission` |
-| `coop` | the co-op lobby takes no more players than this, and does not start a one-seat mission | `coop_live::Lobby::max_players` |
+| `coop` | the co-op lobby takes no more consoles than this; a one-seat mission does not start with two players on one console, and the lobby's status line says why | `coop_live::Lobby::max_players`, `lobby_mode::seats_refusal` |
 | `start` | the first player spawns there, each other on the nearest free starting location, then on a grid around it | `campaign_menu::mission`, `coop_players::spots` |
 | `end` | a player who enters the volume from outside wins the mission, as the level's scripts do with `game_won` | `campaign_menu::mission` |
 
@@ -117,6 +117,7 @@ does by itself.
 In co-op over Live the settings are part of the level's fingerprint
 (`Lobby::fingerprint_of`): a guest whose copy of the campaign sets a
 mission otherwise, or a host that sent no fingerprint for a mission this
-copy sets, is refused before the lobby. System Link has no such check.
+copy sets, is refused before the lobby. System Link needs no check: it
+offers no co-op campaign (`lobby_tabs::Reason::CoOpNotOnSystemLink`).
 The feature `campaign-missions` holds the start and the end
 ([switches.md](../../runtime/switches.md)).

@@ -1,8 +1,8 @@
 # Game options the game doesn't allow
 
-Status: Partly built. Sections 1 to 3 are built: the record's limits, our added choices, the extension block with its Live transport, the "More Options" page, movement speed and the weapons outside the globals list. Team size, slots 15, 16 and 20 in the game's own editor rows, and the lobby texts are not built; section 4 (names with any character) is a design.
-Code: `crates/formats/variants` (`ext`, `extra`, `record`, `schema`), `crates/extensions/game-core/src/variant_options.rs`, `variant_ext.rs`, `variant_page.rs`, `variant_weapons.rs`, `community_variants.rs`. Tests: listed under "Tests".
-Switch: `features.variant-more-options-row`, `features.variant-more-options`, `variant-vitality`, `variant-speed`, `variant-weapons`, `variant-ext-live` (feature ids), listed in [switches.md](../../runtime/switches.md).
+Status: Partly built. Sections 1 to 3 are built: the record's limits, our added choices, the extension block with its Live transport, the "More Options" page, movement speed, team size, slots 15, 16 and 20 in the game's own editor rows and the weapons outside the globals list, and the lobby's lines about them. Section 4 (names with any character) is a design.
+Code: `crates/formats/variants` (`ext`, `extra`, `record`, `schema`), `crates/extensions/game-core/src/variant_options.rs`, `variant_ext.rs`, `variant_page.rs`, `variant_teams.rs`, `variant_lobby.rs`, `variant_weapons.rs`, `community_variants.rs`. Tests: listed under "Tests".
+Switch: `features.variant-more-options-row`, `features.variant-more-options`, `variant-vitality`, `variant-speed`, `variant-teams`, `variant-weapons`, `variant-ext-live` (feature ids), listed in [switches.md](../../runtime/switches.md).
 
 The goals:
 
@@ -153,9 +153,11 @@ picking a weapon up) is not traced ("Not verified").
   (`variants::schema::{weapon_slots, weapon_label, add_weapon_slots}`):
   the main menu map's `mulg` tag, universal element 0, list `+0x68`; the
   label is the tag path's last part (a path ending
-  `\beam_rifle\beam_rifle` reads "Beam Rifle"). The game's own editor doesn't offer
-  them yet: its lists take our labels from fixed strings
-  (`boot::variant_options`), and these need the disc's names.
+  `\beam_rifle\beam_rifle` reads "Beam Rifle"). The game's own editor lists them too, under the
+  same names: `variant_weapons` reads them once from the main menu map's
+  file when the built-in variants first load, and `variant_options` adds
+  them to the starting and secondary weapon rows where their values sort.
+  Without that file the rows stay without them and the log says why.
 - **Needs the extension:** a weapon that isn't in that list (one of the
   other weapon tags the map has). The byte can't hold it past 0x14. An
   extension field names it, and a hook at `0x19eda0` returns that tag for
@@ -282,7 +284,7 @@ The table lists each option, whether the record can store it, and how it is offe
 | Fast respawn | storable (1 s, 2 s) | offered by us (no hooks, retail's 1 s floor stays); respawn 0 with cycling refused |
 | Gravity | needs the extension | scale `[0x51e9c4]` at game start, as Low Gravity |
 | Bounce Practice magnum, Bumper Cars | offered; Bumper Cars needs our "None" | built-ins |
-| Any weapon, from the globals list | storable (15, 16, 20) | name them from the disc; Studio offers them, the game's editor does not yet |
+| Any weapon, from the globals list | storable (15, 16, 20) | named from the disc; Studio and the game's editor offer them |
 | Any weapon, outside that list | needs the extension (built) | the block names a weapon of ours (`variants::ext_weapons`) and a hook on `0x19eda0` answers its tag; the record keeps a fallback |
 | Score above 250 | storable to 0x7fff | offer more steps |
 | Time above 1 h | storable to 0x7fff s (9 h 6 min) | offer more steps |
@@ -295,7 +297,7 @@ The table lists each option, whether the record can store it, and how it is offe
 | Unlimited grenades | needs the extension (built) | only a starting on/off bit; the host keeps every player's unit at four or more of each type each tick (the unit's counts at `+0x23e`, as the Unlimited Grenades skull) |
 | Mixed vehicle sets | mostly offered; some storable | each slot (light, second light, heavy, flying, two turrets) is its own byte, so mixes exist today; values in range but not offered (75: 2; 76, 77: 4; 79: 2, 3; 81, 82: 2, 3; 83: 18) and setting 80 (no row, `+0xd0` 0..4) are not traced and are not offered until they are; a vehicle outside the sets needs the extension and a placement hook |
 | Team count | storable (setting 93, `+0xb4` 0..8; built) | the retail editor has no row for it; a row on our "More Options" page and in Studio. Traced: the team set builder `0x157790` reads `[G+0x1f0]`, takes 0 as 8, caps it at the map's teams (`[[0x4e9ae8]+4]`, a mask) and adds the lowest unused teams to the players' until there are that many; the mask goes to `[[0x4e9ae8]+6]` |
-| Team size | needs the extension (not built) | nothing in the record; each console's profile picks its own player's team (configuration `+0x7c`) and no lobby code that limits a team's size is traced ("Not built") |
+| Team size | needs the extension (built) | nothing in the record; the host's configuration pass `0x65cb0` takes the team each player asks for, and ours places the players before it runs |
 | More than 16 players | impossible | the engine's player limit |
 
 ## Pages
