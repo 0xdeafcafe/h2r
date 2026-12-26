@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use super::Play;
 use super::link::Purpose;
 use crate::App;
+use crate::app::world_tool::WorldTool;
 
 /// Blocks in one call: what the game takes at once.
 const AT_ONCE: usize = 16;
@@ -81,6 +82,9 @@ impl Play {
     /// when that runs this level.
     pub(super) fn send_terrain(&mut self, app: &mut App, now: Instant) {
         app.desk_mut().terrain_tick();
+        if app.world_tool() == WorldTool::Paint && app.paints_things() {
+            app.paint_pieces();
+        }
         let here = self.is_paired()
             && self.map().is_some()
             && self.map() == app.session.map_name()

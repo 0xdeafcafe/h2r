@@ -79,7 +79,8 @@ fn a_level_without_a_sheet_says_its_ground_is_structure() {
     assert!(why.ends_with("has no ground sheet: its ground is structure"), "{why}");
     // Paint has something to do there all the same.
     app.take_world_tool(WorldTool::Paint).unwrap();
-    assert!(app.paints_things() && app.place_tools.scatter.brushing());
+    assert!(app.paints_things());
+    assert!(!app.place_tools.scatter.armed, "nothing is picked for the brush yet");
     app.take_world_tool(WorldTool::Select).unwrap();
     assert!(!app.place_tools.scatter.armed);
     assert_eq!(app.terrain.holding, Holding::Nothing);

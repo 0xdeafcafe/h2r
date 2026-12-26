@@ -27,6 +27,7 @@ use super::place_tools::AreaKind;
 use super::water::bare;
 use crate::viewport::desk::DeskMut;
 
+pub mod coat;
 pub mod sheet;
 #[cfg(test)]
 mod tests;
@@ -395,6 +396,10 @@ pub struct TerrainTool {
     /// Paint lays things from the palettes, not a layer of the ground. When
     /// nothing was chosen it does on a level without a sheet.
     pub things: Option<bool>,
+    /// The materials the open level has for the ground.
+    pub(crate) offers: coat::Offers,
+    /// The things from the palettes a drag of Paint lays.
+    pub(crate) picked: coat::Picked,
     /// Why the drag under way could not go on, so it is said once.
     said: Option<String>,
     sheet: Option<Sheet>,
@@ -427,6 +432,8 @@ impl Default for TerrainTool {
             outbox: BTreeSet::new(),
             game_refused: None,
             things: None,
+            offers: coat::Offers::default(),
+            picked: coat::Picked::default(),
             said: None,
             sheet: None,
             opening: None,
@@ -853,6 +860,7 @@ impl DeskMut<'_> {
         g.counted.clear();
         g.uncounted.clear();
         g.layer = 0;
+        (g.offers, g.picked) = Default::default();
     }
 
     /// Ground's or Paint's pointer on the sheet, or neither. What was under
@@ -1288,6 +1296,8 @@ impl DeskMut<'_> {
             Ok(None) => return self.info(if undo { "nothing to undo" } else { "nothing to redo" }),
             Err(why) => return self.error(why),
         }
+        let layers = self.terrain.sheet.as_ref().map_or(1, |s| s.ground().paint().materials.len());
+        self.terrain.layer = self.terrain.layer.min(layers - 1);
         if let Err(why) = self.terrain_write() {
             // The step goes back to where it was.
             if let Some(Ok(Some(change))) = self.terrain.sheet.as_mut().map(|s| step(s, !undo)) {
@@ -1322,7 +1332,9 @@ impl App {
         self.terrain_hold(if things { Holding::Nothing } else { Holding::Coat })?;
         let scatter = &mut self.place_tools.scatter;
         if things {
-            (scatter.armed, scatter.kind) = (true, AreaKind::Brush);
+            scatter.kind = AreaKind::Brush;
+            self.terrain.picked.stale();
+            self.paint_pieces();
         } else if scatter.brushing() {
             scatter.armed = false;
             scatter.brush.put_away();
