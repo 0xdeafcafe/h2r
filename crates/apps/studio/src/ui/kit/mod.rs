@@ -6,6 +6,7 @@
 pub(crate) mod bar;
 pub(crate) mod button;
 pub(crate) mod card;
+pub(crate) mod curve;
 pub(crate) mod drag;
 pub(crate) mod feedback;
 pub(crate) mod field;
