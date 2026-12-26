@@ -272,7 +272,7 @@ pub(crate) fn collect(
     super::path_tool::world(&desk, &mut marks);
     super::blockout::world(&desk, &mut marks);
     super::bsp_area::world(&desk, frame, &mut marks);
-    super::mesh_tool::world(app, mesh, &mut marks);
+    super::mesh_tool::world(&desk, mesh, &mut marks);
     physics_trail(&app.physics_lab, app.session.map_name(), frame, &mut marks);
     let own = marks.geometry();
     match state.live.as_ref() {

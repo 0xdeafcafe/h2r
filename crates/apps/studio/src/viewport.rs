@@ -695,7 +695,7 @@ impl ViewportView {
         let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
         // Edit mode's wire, selection and normals over the level.
         let by_game = app.pairing.placements.drawn_by_game();
-        self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
+        self.mesh_overlay(ui, &app.desk(), GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, &app.desk(), &drawn_by, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.

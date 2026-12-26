@@ -1280,7 +1280,7 @@ impl Studio {
         // Edit mode has the keys: the Blender preset on the open mesh
         // (docs/tools/mesh-edit/modeling.md, "Keys").
         let mut asked = Vec::new();
-        let taken = self.viewport.mesh_keys(ui, app, &mut asked);
+        let taken = self.viewport.mesh_keys(ui, &app.desk(), &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
         if taken {
             return;

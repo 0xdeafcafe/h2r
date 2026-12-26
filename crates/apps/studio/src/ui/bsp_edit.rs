@@ -184,7 +184,7 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>) {
     let act = |a: SurgeryAction| Action::Bsp(BspAction::Surgery(a));
     theme::group_header(ui, "Surgery");
-    if let Some(seal) = app.seal_status() {
+    if let Some(seal) = app.modeling.seal_status() {
         let colour = (!seal.seal.is_sealed()).then_some(theme::WARN);
         controls::readout(ui, &seal.line(), colour);
         ui.same_line();

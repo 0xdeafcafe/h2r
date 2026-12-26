@@ -61,6 +61,7 @@ impl App {
             areas: &self.areas,
             bsp: &self.bsp,
             modeling: &self.modeling,
+            surgery: &self.surgery,
             path_tool: &self.path_tool,
         }
     }
@@ -93,6 +94,7 @@ impl App {
             areas: &mut self.areas,
             bsp: &mut self.bsp,
             modeling: &self.modeling,
+            surgery: &self.surgery,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,

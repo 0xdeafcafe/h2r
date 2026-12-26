@@ -246,7 +246,7 @@ impl ViewportView {
         if !self.tool_armed()
             && let Some(target) = super::mesh_tool::mesh_target(&app.modeling)
         {
-            self.mesh_input(app, target, surface, pointer, press, actions);
+            self.mesh_input(&app.desk(), target, surface, pointer, press, actions);
             return;
         }
         // The geometry mode, or the level editor's BSP tab: the pointer
