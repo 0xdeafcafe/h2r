@@ -186,11 +186,21 @@ on round_start {
 
 #[test]
 fn a_mover_for_every_object_up_to_sixteen_and_a_seventeenth_stops_the_script() {
+    // Eight a tick, the most one tick starts.
     let src = "rules \"Many\" 1
 type slayer
 requires objects.move
 label platform: objects
-on round_start { for each platform p { move_to(p, vec(1.0, 1.0, 1.0), 5t) } }
+global var from: int = 0
+global var i: int = 0
+on tick {
+    i = 0
+    for each platform p {
+        if i >= from and i < from + 8 { move_to(p, vec(1.0, 1.0, 1.0), 60t) }
+        i = i + 1
+    }
+    from = from + 8
+}
 ";
     let run = |n: u32| {
         let mut g = FakeGame::with_players(1);
@@ -198,8 +208,10 @@ on round_start { for each platform p { move_to(p, vec(1.0, 1.0, 1.0), 5t) } }
             g.label("platform", PLATFORM + i, i as i32, i);
         }
         let mut vm = Vm::new(compile(src).unwrap(), 0, 0).unwrap();
-        vm.begin_tick(0);
-        vm.fire(&mut g, Input::RoundStart);
+        for tick in 0..3 {
+            vm.begin_tick(tick);
+            vm.update(&mut g);
+        }
         (vm.movers().len(), g.script_error.map(|e| e.kind))
     };
     assert_eq!(run(MAX_MOVERS as u32), (MAX_MOVERS, None));

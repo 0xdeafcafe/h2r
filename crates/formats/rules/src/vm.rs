@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use crate::bodies::Body;
 use crate::caps::{self, Entry, Kind, Order, VARIANT_FIELDS};
 use crate::ir::*;
+use crate::limits::{Spent, Write};
 use crate::policy;
 use crate::ty::{
     MAX_LABELLED, MAX_OBJECTIVES, MAX_PLAYERS, MAX_SQUADS, MAX_TEAMS, NONE, Ty, fixed, object_id, object_value,
@@ -281,31 +282,44 @@ pub enum ErrorKind {
     /// More than [`MAX_SHOWN_MARKERS`] markers shown at once
     /// (`show_marker`).
     Markers,
+    /// More of a kind of write in a tick or a second than its cap
+    /// ([`Write::cap`]).
+    Writes(Write),
 }
 
 impl ErrorKind {
+    /// The kinds with no more to say, by code; the writes' follow them.
+    const PLAIN: [ErrorKind; 14] = [
+        ErrorKind::Budget,
+        ErrorKind::TableRow,
+        ErrorKind::Objects,
+        ErrorKind::Queue,
+        ErrorKind::Squad,
+        ErrorKind::Zones,
+        ErrorKind::Body,
+        ErrorKind::Areas,
+        ErrorKind::Hud,
+        ErrorKind::Movers,
+        ErrorKind::Sight,
+        ErrorKind::Gates,
+        ErrorKind::Picks,
+        ErrorKind::Markers,
+    ];
+
     fn code(self) -> u8 {
-        self as u8
+        let at = match self {
+            ErrorKind::Writes(write) => Self::PLAIN.len() + write as usize,
+            plain => Self::PLAIN.iter().position(|&k| k == plain).expect("every plain kind is listed"),
+        };
+        at as u8
     }
 
     fn from_code(c: u8) -> Option<ErrorKind> {
-        Some(match c {
-            0 => ErrorKind::Budget,
-            1 => ErrorKind::TableRow,
-            2 => ErrorKind::Objects,
-            3 => ErrorKind::Queue,
-            4 => ErrorKind::Squad,
-            5 => ErrorKind::Zones,
-            6 => ErrorKind::Body,
-            7 => ErrorKind::Areas,
-            8 => ErrorKind::Hud,
-            9 => ErrorKind::Movers,
-            10 => ErrorKind::Sight,
-            11 => ErrorKind::Gates,
-            12 => ErrorKind::Picks,
-            13 => ErrorKind::Markers,
-            _ => return None,
-        })
+        let c = usize::from(c);
+        Self::PLAIN
+            .get(c)
+            .copied()
+            .or_else(|| Write::ALL.get(c - Self::PLAIN.len()).copied().map(ErrorKind::Writes))
     }
 }
 
@@ -418,6 +432,9 @@ pub struct RulesExt {
     /// ([`Vm::choose_loadout`]); `choice` reads the row. The row outlives a
     /// round, the window does not.
     pub loadout: [Window; MAX_PLAYERS],
+    /// The writes the script made this tick and this second, against their
+    /// caps ([`Write::cap`]).
+    pub spent: Spent,
 }
 
 /// One player's loadout window: the picker whose rows the player picks
@@ -640,8 +657,8 @@ const STATE_MAGIC: [u8; 4] = *b"H2RX";
 /// bodies; 4 the script role mask and the shown areas; 5 the show state;
 /// 6 the movers; 7 the sight table; 8 the open barriers; 9 the pickers and
 /// what each player picked; 10 the loadout windows; 11 the shown markers; 12
-/// the music.
-const STATE_VERSION: u8 = 12;
+/// the music; 13 the writes made against their caps.
+const STATE_VERSION: u8 = 13;
 
 /// No music, in the state's bytes.
 const NO_MUSIC: u16 = u16::MAX;
@@ -683,6 +700,7 @@ impl RulesExt {
         w.extend_from_slice(&self.ops.to_le_bytes());
         w.push(self.zone_events);
         w.extend_from_slice(&self.role_mask.to_le_bytes());
+        self.spent.encode(&mut w);
         match self.stopped {
             None => w.push(0),
             Some(e) => {
@@ -846,6 +864,9 @@ impl RulesExt {
         let ops = r.u32()?;
         let zone_events = r.u8()?;
         let role_mask = r.u16()?;
+        let at = r.at;
+        let spent = r.take(Spent::BYTES)?.try_into().map_err(|_| StateError::Malformed(at))?;
+        let spent = Spent::decode(spent);
         let stopped = match r.u8()? {
             0 => None,
             1 => {
@@ -1143,6 +1164,7 @@ impl RulesExt {
             picks,
             choices,
             loadout,
+            spent,
         })
     }
 }
@@ -1350,6 +1372,7 @@ impl Vm {
             picks: Vec::new(),
             choices: Vec::new(),
             loadout: [Window::default(); MAX_PLAYERS],
+            spent: Spent::default(),
         };
         Ok(Vm {
             role_traits: role_traits(&ir, options),
@@ -1476,6 +1499,7 @@ impl Vm {
         self.ext.tick = tick;
         self.ext.ops = 0;
         self.ext.zone_events = 0;
+        self.ext.spent.begin(tick);
     }
 
     /// Runs the handler for an event the host reported.
@@ -2508,13 +2532,26 @@ impl<'a> Run<'a> {
                 Ok(Some(if ty.valid(v, &sizes) { v } else { ty.zero() }))
             }
             Kind::Action => {
+                self.spend(game, e.id, &raw)?;
                 match e.order {
                     Order::Now => {
+                        let show = caps::is_show(e.id).then(|| self.ext.show.clone());
+                        let (open, music) = (self.ext.gates.len(), self.ext.music);
                         self.mover(game, e.id, &raw)?;
                         self.gate(game, e.id, &raw)?;
                         self.pick(e.id, &raw)?;
                         self.offer(e.id, &raw)?;
                         self.stand(game, e.id, &raw)?;
+                        // A call that leaves these as they were is no write.
+                        if show.is_some_and(|before| before != self.ext.show) {
+                            self.write(Write::Hud, 0)?;
+                        }
+                        if self.ext.gates.len() != open {
+                            self.write(Write::Gate, 0)?;
+                        }
+                        if self.ext.music != music {
+                            self.write(Write::Cue, crate::show::EVERYONE)?;
+                        }
                         let mut call = self.resolve(e, &raw);
                         if caps::is_message(e.id) {
                             // The holes' values follow the entry's own
@@ -2536,6 +2573,61 @@ impl<'a> Run<'a> {
                 Ok(None)
             }
         }
+    }
+
+    /// Counts one write to the players `to`: a script error past a cap.
+    fn write(&mut self, write: Write, to: crate::show::Audience) -> Result<(), ErrorKind> {
+        if self.ext.spent.take(write, to, self.ext.tick) {
+            Ok(())
+        } else {
+            Err(ErrorKind::Writes(write))
+        }
+    }
+
+    /// Counts an action call against the caps of what it writes, before it
+    /// is made or queued. The writes that count only when they change the
+    /// VM's state (the HUD, a barrier, the music) are counted after it.
+    fn spend(&mut self, game: &dyn Game, entry: u16, raw: &[i32]) -> Result<(), ErrorKind> {
+        use crate::show::{EVERYONE, player};
+        let one = |v: i32| u8::try_from(v).map_or(0, player);
+        let team = |v: i32| {
+            u8::try_from(v).map_or(0, |t| game.players_of_team(t).iter().fold(0, |mask, &slot| mask | player(slot)))
+        };
+        let (write, to) = match entry {
+            caps::id::TELEPORT => (Write::Teleport, 0),
+            caps::id::MOVE_TO => (Write::Move, 0),
+            caps::id::PUSH => (Write::Push, 0),
+            caps::id::HUNT => (Write::Squad, 0),
+            caps::id::SEAT | caps::id::EJECT | caps::id::UNLOAD | caps::id::PLACE_SQUAD_IN => (Write::Seat, 0),
+            caps::id::BOT_GO
+            | caps::id::BOT_HOLD
+            | caps::id::BOT_FOLLOW
+            | caps::id::BOT_ATTACK
+            | caps::id::BOT_FREE => (Write::Bot, one(raw[0])),
+            caps::id::MESSAGE => (Write::Cue, one(raw[0])),
+            caps::id::MESSAGE_TEAM => (Write::Cue, team(raw[0])),
+            caps::id::MESSAGE_ALL | caps::id::SAY | caps::id::ANNOUNCE => (Write::Cue, EVERYONE),
+            caps::id::SOUND_TO => (Write::Sound, one(raw[1])),
+            caps::id::SOUND_TO_TEAM => (Write::Sound, team(raw[1])),
+            caps::id::SOUND_TO_ALL | caps::id::SOUND_AT => (Write::Sound, EVERYONE),
+            _ => return Ok(()),
+        };
+        // A move of no object is no write.
+        if matches!(write, Write::Teleport | Write::Move | Write::Push) && object_id(raw[0]).is_none() {
+            return Ok(());
+        }
+        // One teleport an object and one order a squad a tick: the queue
+        // holds this tick's.
+        if matches!(write, Write::Teleport | Write::Squad)
+            && self.ext.queue.iter().any(|q| q.entry == entry && q.args.first() == raw.first())
+        {
+            return Err(ErrorKind::Writes(write));
+        }
+        self.write(write, to)?;
+        if write == Write::Sound {
+            self.write(Write::Cue, to)?;
+        }
+        Ok(())
     }
 
     /// `move_to` and `stop`: the movers in the VM's state. `move_to` starts
@@ -2944,6 +3036,47 @@ fn sorted_small(mut list: Vec<u8>, max: usize) -> Vec<i32> {
 mod tests {
     use super::*;
 
+    /// A script over a write's cap stops at that call, by name. A call that
+    /// changes nothing is no write, and a second later the cap is whole
+    /// again.
+    #[test]
+    fn a_script_over_a_writes_cap_stops_by_name() {
+        let run = |requires: &str, body: &str, ticks: u32| {
+            let src = format!(
+                "rules \"Loud\" 1\ntype slayer\nrequires {requires}\nlabel crate: objects\n\
+                 hud row: text at koth.hill\nglobal var n: int = 0\n\
+                 on tick {{ n = n + 1\n {body} }}\n"
+            );
+            let (ir, _) = crate::build(&src).unwrap();
+            let mut vm = Vm::new(ir, 0, 0).unwrap();
+            let mut g = crate::fake::FakeGame::with_players(2);
+            for i in 0..20 {
+                g.label("crate", 0x4001_0000 + i as u32, i, 1);
+            }
+            for t in 0..ticks {
+                vm.begin_tick(t);
+                vm.flush_queue(&mut g);
+                vm.update(&mut g);
+            }
+            g.script_error.map(|e| (e.tick, e.kind))
+        };
+        let caps = "hud.widgets, objects.move, audio.play";
+        let over = |write, tick| Some((tick, ErrorKind::Writes(write)));
+        assert_eq!(run(caps, "for each crate c { push(c, vec(0.0, 0.0, 1.0)) }", 1), over(Write::Push, 0));
+        assert_eq!(run(caps, "for each crate c { move_to(c, vec(0.0, 0.0, 1.0), 9t) }", 1), over(Write::Move, 0));
+        // Two sounds a tick are within the tick's cap, and the fifth tick is
+        // past a player's second.
+        let two = "sound_to_all(\"sound/a\")\nsound_to_all(\"sound/b\")";
+        assert_eq!(run(caps, two, 4), None);
+        assert_eq!(run(caps, two, 5), over(Write::Sound, 4));
+        assert_eq!(run(caps, &format!("if n % 30 <= 4 and n % 30 > 0 {{ {two} }}"), 90), None);
+        let twice = "if let c = first(crate) { teleport(c, vec(0.0, 0.0, 1.0))\nteleport(c, vec(0.0, 0.0, 2.0)) }";
+        assert_eq!(run(caps, twice, 1), over(Write::Teleport, 0));
+        // The same value again is no write, however often.
+        assert_eq!(run(caps, "for each crate c { hud_value(row, 1)\nhud_value(row, 1) }", 60), None);
+        assert_eq!(run(caps, "for each crate c { hud_value(row, 1)\nhud_value(row, 2) }", 1), over(Write::Hud, 0));
+    }
+
     #[test]
     fn splitmix64_matches_the_reference() {
         // Reference outputs for seed 0 (Vigna's splitmix64.c).
@@ -3127,6 +3260,12 @@ mod tests {
                 Choice { player: 0, slot: 1, row: 0 },
             ],
             loadout: std::array::from_fn(|i| Window { picker: (i % MAX_PICKS) as u8, count: 3, row: (i % 3) as u8 }),
+            spent: {
+                let mut spent = Spent::default();
+                spent.begin(9);
+                assert!(spent.take(Write::Sound, 0b101, 9) && spent.take(Write::Bot, 0b10, 9));
+                spent
+            },
         }
     }
 
@@ -3171,7 +3310,8 @@ mod tests {
         // The spawn rules sit before the held counters: team 0's kind byte
         // is the first of them.
         // After the spawn rules and bodies come the held counters, the
-        // shown zones, the show state and the movers (36 bytes each).
+        // shown zones, the show state, the movers (36 bytes each) and the rest
+        // up to the shown markers and the music.
         let e = ext();
         let held = 1 + 2 * (4 + 4 * MAX_TEAMS)
             + (1 + 2 * (4 + 1))
@@ -3189,7 +3329,9 @@ mod tests {
                         + if o.meter.is_some() { 9 } else { 1 }
                         + if o.ends.is_some() { 5 } else { 1 }
                 })
-                .sum::<usize>();
+                .sum::<usize>()
+            + (1 + 5 * e.markers.len())
+            + 2;
         let rules = (1 + 2 + 4) + (MAX_TEAMS - 2) + (1 + 4 + 1);
         let first = bytes.len() - held - MAX_TEAMS - rules;
         assert_eq!(bytes[first], 1, "team 0 has an Areas rule");
@@ -3637,6 +3779,7 @@ mod tests {
             loadout: [Window { picker: MAX_PICKS as u8 - 1, count: MAX_PICK_ROWS as u8, row: MAX_PICK_ROWS as u8 - 1 }; MAX_PLAYERS],
             markers: (0..MAX_SHOWN_MARKERS as u32).map(|z| (z, Some(7))).collect(),
             music: Some(u16::MAX - 1),
+            spent: Spent::decode(&[u8::MAX; Spent::BYTES]),
         };
         let bytes = e.encode();
         assert!(bytes.len() <= MAX_STATE_BYTES, "{} bytes", bytes.len());
@@ -3660,6 +3803,8 @@ mod tests {
             vm.fire(&mut g, Input::Kill { victim: 0, killer });
             vm.begin_tick(2);
             vm.flush_queue(&mut g);
+            // The order counts against its cap until its second is over.
+            vm.begin_tick(40);
             (vm.ext().encode(), g)
         };
         let (with, g) = run(Some(1));

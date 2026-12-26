@@ -109,6 +109,11 @@ unhostable entries: none
   over the budget of 100000`, and exits 1; `build` writes nothing. The IR
   cap is refused the same way. Live's check reports `ok: false`, and
   Live's save and publish refuse the script.
+- **Write caps**: messages, sounds, moves, pushes, bot orders and HUD changes
+  each have a most a tick and a second
+  (`docs/formats/rules/rules-world-limits.md`, "Caps on every write"). A call
+  over one is a script error: it stops the VM and ends the round. `check`
+  does not count them, so run the script (`h2 rules sim`).
 - **costliest handler** is where to cut. Loops multiply: `for each
   players` inside `for each objectives` is 16 x 8 bodies. Hoist a repeated
   read into a `let`.

@@ -839,6 +839,21 @@ pub fn is_message(entry: u16) -> bool {
     matches!(entry, id::MESSAGE | id::MESSAGE_TEAM | id::MESSAGE_ALL)
 }
 
+/// Whether `entry` writes the show state: a widget's or a waypoint's.
+pub fn is_show(entry: u16) -> bool {
+    is_mark(entry)
+        || matches!(
+            entry,
+            id::UNMARK
+                | id::HUD_VALUE
+                | id::HUD_FILL
+                | id::HUD_STYLE
+                | id::HUD_TEXT
+                | id::HUD_SHOW
+                | id::HUD_VALUE_FOR
+        )
+}
+
 /// Whether `entry` is one of the three forms of `mark(wp, at, to)`.
 pub fn is_mark(entry: u16) -> bool {
     matches!(entry, id::MARK | id::MARK_PLAYER | id::MARK_TEAM)

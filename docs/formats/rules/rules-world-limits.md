@@ -1,7 +1,7 @@
 # Rules world API: security, limits and performance
 
-Status: Design. Nothing here is built; it is the contract every slice of [rules-world-api.md](rules-world-api.md#implementation-plan) is held to.
-Code: none yet. The plan names `crates/formats/rules/src/verify.rs` (the refusals and the write estimate), `crates/formats/rules/src/caps.rs` (`Entry::cost`), `crates/formats/rules/tests/world_props.rs` (new) and `crates/extensions/game-rules/src/rules/guest.rs` (handle checks).
+Status: Design, but for the [caps](#caps-on-every-write) on the calls the VM has, which are built in the VM and on a client. It is the contract every slice of [rules-world-api.md](rules-world-api.md#implementation-plan) is held to.
+Code: `crates/formats/rules/src/limits.rs` (`Write::cap`, `Spent`), `crates/formats/rules/src/vm.rs` (`Run::spend`), `crates/extensions/game-rules/src/rules/world/show.rs` (`Heard`). The plan names `crates/formats/rules/src/verify.rs` (the refusals and the write estimate), `crates/formats/rules/src/caps.rs` (`Entry::cost`), `crates/formats/rules/tests/world_props.rs` (new) and `crates/extensions/game-rules/src/rules/guest.rs` (handle checks).
 Switch: none of its own; the `rules` feature of `H2_FEATURES` ([switches.md](../../runtime/switches.md)).
 
 The world API lets a script from any Live account move, push, order,
@@ -59,22 +59,35 @@ passed at run time is a **script error**, which ends the round.
 | `teleport` of an object | 16 | 64 | one per object a tick |
 | `teleport` of a player | 1 per player | 4 per player | |
 | `move_to`, `move_along` started | 8 | 32 | 16 movers alive, 4 of them vehicles |
-| `set_open` | 8 | 32 | 16 barriers open; a call for the state a barrier is already in puts nothing |
-| `offer_pick`, `pick_row` | 1 and 6 per picker | | 2 pickers of 6 rows; the round's end takes them; the host and a client each open one picker at a time and hold the next local player's back 30 s at most; a client's picks queue 8 deep and the host keeps 32 between ticks |
+| `set_open` | 32 | 64 | 16 barriers open; a call for the state a barrier is already in puts nothing and counts nothing |
+| `offer_pick`, `pick_row` | not counted: they are state, sent once a tick however often they change | | 2 pickers of 6 rows; the round's end takes them; the host and a client each open one picker at a time and hold the next local player's back 30 s at most; a client's picks queue 8 deep and the host keeps 32 between ticks |
 | `push` | 16 | 120 | 50 world units a second, for the push and for the object after it |
 | `launch` of a player | 1 per player | 10 per player | 50 world units a second |
-| squad orders | 16 | 64 | one per squad a tick |
-| bot orders | 1 per phantom | 4 per phantom | |
+| squad orders (`hunt`) | 16 | 64 | one per squad a tick |
+| bot orders | 1 per bot, 16 in all | 4 per bot, 64 in all | a mode goal (`bot_goal_*`) is not counted |
 | `seat`, `eject`, `unload`, `place_squad_in` | 8 | 16 | |
-| cues of every kind | 8 | 60 | 10 a second to any one player |
-| sounds | 4 | 8 per player | 4 playing per player; one music slot |
-| HUD and waypoint writes | 32 | 240 | 16 elements, 8 waypoints, 4 countdowns; a text 32 bytes after its holes |
+| cues: messages, sounds, spoken lines, announcements and changes of the music | 32 | 120 | 32 a second to any one player |
+| sounds | 4 | 8 per player, 120 in all | each is a cue as well; 4 playing per player; one music slot |
+| HUD and waypoint writes | 32 | 240 | a call that changes nothing counts nothing; 16 elements, 8 waypoints, 4 countdowns; a text 32 bytes after its holes |
 | show channel bytes to one client | 1,000 (one packet) | 600 | the state 255 bytes; the tag is inside the cap |
 | retained `sees` pairs | 32 traces | | 32 ordered pairs in the table |
 | objects alive from `create` | | | 64, as rules-engine.md "Budgets" |
 
-A `Viewer` enforces the cue, sound and byte caps itself, on what it
-receives, so a host that ignores them gains nothing.
+**Over a cap**, the call is not made: the script stops at it with a script
+error that names the kind of write and both of its caps ("too many sounds:
+at most 4 in one tick and 120 in a second, or 8 for one player"), in the
+log and in `rules.state` with the handler, and the round ends. The caps on
+messages and barriers leave room for what a mode does in one tick of
+ordinary play, such as a line to each of sixteen players or one round's
+barriers shut as the next's open, because going over ends the round. A
+second runs from its first write.
+
+A `Viewer` enforces the cue and sound caps itself, on what it receives, so
+a host that ignores them gains nothing: a cue over one is dropped and
+logged. Its second runs on its own clock and is half as long, since the
+network can bring a whole second's cues at once. It takes 64 walls, markers,
+music and picker cues a tick and 250 in its second, as the host repeats
+those. The byte cap is the plan's.
 
 ## No script value reaches engine memory unchecked
 

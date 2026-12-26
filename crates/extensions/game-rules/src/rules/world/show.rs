@@ -17,6 +17,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ::rules::limits::{Spent, Write};
 use ::rules::show::{self, Audience, Cue, HoleValue, Message, State, To};
 use ::rules::types::{StartLine, Type};
 use ::rules::vm::Arg;
@@ -220,6 +221,7 @@ pub fn held_bytes() -> Option<Vec<u8>> {
 /// empty.
 pub fn clear_held() {
     *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
+    *lock(&HEARD) = None;
     retract_held();
 }
 
@@ -574,6 +576,51 @@ pub async fn present(cx: &Cx, cues: &[ReceivedCue]) {
     }
 }
 
+/// The cues a client took, against the caps the host's script is held to
+/// ([`Write::cap`]): a host that sends more is not its script's.
+#[derive(Default)]
+struct Heard {
+    /// The host tick of the newest cue, which a tick's caps count over.
+    tick: Option<u32>,
+    spent: Spent,
+}
+
+static HEARD: Mutex<Option<Heard>> = Mutex::new(None);
+
+impl Heard {
+    /// Counts one cue of the host's `tick` at this machine's own tick `now`,
+    /// which the second counts over: the host does not choose it.
+    fn take(&mut self, now: u32, tick: u32, writes: &[(Write, Audience)]) -> Result<(), String> {
+        if self.tick != Some(tick) {
+            self.tick = Some(tick);
+            self.spent.begin_heard(now);
+        }
+        for &(write, to) in writes {
+            if !self.spent.take(write, to, now) {
+                return Err(format!("the host sent more {} than a client takes", write.cap().what));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a decoded cue counts as.
+fn writes_of(cue: &Cue) -> Vec<(Write, Audience)> {
+    match cue {
+        Cue::Message(message) => vec![(Write::Cue, message.audience)],
+        Cue::StartClip(_) => vec![(Write::Cue, show::EVERYONE)],
+        Cue::Sound(sound) => vec![(Write::Sound, sound.audience), (Write::Cue, sound.audience)],
+        Cue::Placed(_) => vec![(Write::Sound, show::EVERYONE), (Write::Cue, show::EVERYONE)],
+        Cue::Walls(_) | Cue::Markers { .. } | Cue::Pick(_) | Cue::Music(_) => vec![(Write::Standing, 0)],
+    }
+}
+
+/// Counts a decoded cue against the client's caps, or says which it is over.
+fn hear(cx: &Cx, received: &ReceivedCue, cue: &Cue) -> Result<(), String> {
+    let now = cx.read(::bots::guest::game_tick).unwrap_or(0);
+    lock(&HEARD).get_or_insert_default().take(now, received.tick, &writes_of(cue))
+}
+
 /// The newest walls cue a client acted on, as (tick, sequence), and the
 /// list it showed: a repeat of the same list, or an older cue arriving
 /// late, changes nothing.
@@ -633,7 +680,9 @@ fn take_markers(
 /// A markers cue on a client: the host's shown markers, drawn from this
 /// machine's own copy of the map (`super::walls::client_markers`).
 fn present_markers(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
-    let Cue::Markers { part, shown } = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())? else {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let Cue::Markers { part, shown } = decoded else {
         return Err("not a markers cue".into());
     };
     let shown = take_markers(&mut lock(&MARKERS_SEEN), (cue.tick, cue.sequence), part, shown);
@@ -647,7 +696,9 @@ fn present_markers(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
 /// A walls cue on a client: the host's shown areas, drawn from this
 /// machine's own copy of the map (`super::walls::client`).
 fn present_walls(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
-    let Cue::Walls(shown) = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())? else {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let Cue::Walls(shown) = decoded else {
         return Err("not a walls cue".into());
     };
     let key = (cue.tick, cue.sequence);
@@ -673,7 +724,9 @@ fn present_pick(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     let (_, strings, _) = cx
         .read(script_context)
         .ok_or_else(|| "the running script's blob is not on this machine".to_string())?;
-    let Cue::Pick(offer) = Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())? else {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let Cue::Pick(offer) = decoded else {
         return Err("not an offer cue".into());
     };
     let text = |i: u16| {
@@ -705,7 +758,9 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     let (ty, strings, tags) = cx
         .read(script_context)
         .ok_or_else(|| "the running script's blob is not on this machine".to_string())?;
-    let message = match Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())? {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let message = match decoded {
         Cue::StartClip(clip) if clip == ty => {
             crate::medal_announcer::announce_clip(ty.name());
             return Ok(());
@@ -782,6 +837,27 @@ mod tests {
             entry: caps::entry(entry, caps::API_VERSION).unwrap(),
             args,
         }
+    }
+
+    /// A client takes as many cues as a script may make and no more, whatever
+    /// ticks the host puts on them, and its own second brings them back.
+    #[test]
+    fn a_client_drops_the_cues_over_its_caps() {
+        let sound = |audience| writes_of(&Cue::Sound(show::SoundCue { audience, sound: 0 }));
+        let mut heard = Heard::default();
+        for _ in 0..4 {
+            assert_eq!(heard.take(100, 7, &sound(1)), Ok(()));
+        }
+        let why = heard.take(100, 7, &sound(1)).unwrap_err();
+        assert_eq!(why, "the host sent more sounds than a client takes");
+        // A new host tick each: the first player's second is what stops them.
+        let taken = (8..40).filter(|&tick| heard.take(100, tick, &sound(1)).is_ok()).count();
+        assert_eq!(taken, 4);
+        assert_eq!(heard.take(100, 40, &sound(2)), Ok(()), "the second player has their own");
+        assert_eq!(heard.take(130, 41, &sound(1)), Ok(()), "a new second");
+        let walls = writes_of(&Cue::Walls(Vec::new()));
+        let taken = (50..900).filter(|&tick| heard.take(131, tick, &walls).is_ok()).count();
+        assert_eq!(taken, usize::from(Write::Standing.cap().second));
     }
 
     /// Each part of the markers stands until a newer cue of that part

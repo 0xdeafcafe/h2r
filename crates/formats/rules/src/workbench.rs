@@ -818,6 +818,16 @@ fn kind_words(kind: ErrorKind) -> String {
             vm::MAX_PICKS - 1,
             vm::MAX_PICK_ROWS
         ),
+        ErrorKind::Writes(write) => {
+            let cap = write.cap();
+            let player = cap
+                .player
+                .map_or_else(String::new, |most| format!(", or {most} for one player"));
+            format!(
+                "too many {}: at most {} in one tick and {} in a second{player}",
+                cap.what, cap.tick, cap.second
+            )
+        }
     }
 }
 
