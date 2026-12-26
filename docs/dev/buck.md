@@ -145,7 +145,12 @@ instead, as `alsa-sys` and `libudev-sys` do.
 CI calls [the Buck workflow](../../.github/workflows/buck.yml) on
 `ubuntu-latest` inside the devenv shell, with buck2 from the release pinned in
 the workflow (`BUCK2_TAG`, `BUCK2_SHA256`, installed by
-`scripts/ci/install-buck2.sh`; bump both together). Two jobs:
+`scripts/ci/install-buck2.sh`; bump both together) and devenv from the
+nixpkgs commit pinned there (`DEVENV_NIXPKGS`, installed by
+`scripts/ci/install-devenv.sh`). That commit's devenv is the version
+`devenv.yaml` requires and is prebuilt in cache.nixos.org; the install never
+compiles, so a commit without a prebuilt one fails at once. Bump it with
+`require_version`. Two jobs:
 
 - `rules`, on every push to `master`, pull requests and manual dispatches,
   runs `go -C scripts/buck run . update --check` and `git diff
