@@ -1,6 +1,6 @@
 # The ground tool: one height sheet, shaped and sent live
 
-Status: Partly built. The core is written: the sheet, brushes, copies, cuts, water, joins, triangles, climb checks, paint, rules and looks. Erosion and making ground from a seed are not, nor are the Studio screen and the calls to the running game.
+Status: Partly built. The core is written; the Studio screen and the calls to the running game are not.
 Code: `crates/tools/ground-edit/src/lib.rs` (`Ground`, `Op`). Tests: `crates/tools/ground-edit/src/tests/`.
 Switch: none.
 
@@ -56,6 +56,8 @@ operation gives the same bits on every machine.
 | `join`, `unjoin` | meets a mesh piece's open rim, or lets go |
 | `paint` | sets the materials and the rules that lay them |
 | `fill` | paints an area by hand, or gives it back to the rules |
+| `erode` | rain cuts channels and lays down what it carries; loose slopes settle to their rest. Strength of each, and time in steps |
+| `regenerate` | new ground from a seed and a style: `hills`, `canyon`, `coast`, `mesa`, `snow_ridges` |
 
 A stroke's weight comes from the distance to its path, so it does not
 depend on how often the mouse was read. `Drag` uses that: each step works
@@ -67,6 +69,40 @@ ground the whole stroke would give (**Test**
 
 A height sheet has no upright wall and no overhang. The steepest wall is
 one cell wide, and a cave is a mesh piece with a join.
+
+### Weather and new ground
+
+Both work on an area or the whole map, and both are done in steps:
+
+```
+ Run::new(ground, op) ─► step ─► step ─► ... ─► finish: one Edit, one undo
+                          │ Change.blocks go to the game after each
+                          ├─ stop at any step: finish, and Run::op is the op so far
+                          └─ cancel: the ground as it was
+```
+
+| | `erode` | `regenerate` |
+|---|---|---|
+| Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 10 to 16 of weather |
+| Given | `rain` and `settle` 0 to 1, `rest` (the slope loose ground lies at, 34 degrees), `seed` | `style`, `seed`, `rise`, `scale`, `level`; each style has its own when they are left out |
+| Stopped after n | the same op with `time` n | the same op with `stop` n |
+
+Locked ground and joins stay, and so does hand paint; rules follow the new
+shape. The change eases in over `soft` world units from the area's edge and
+from anything that stays. `Op` on its own does every step at once and gives
+the same ground (**Test** `steps_add_up_to_the_op_and_one_undo`).
+
+| Style | Lays |
+|---|---|
+| `hills` | round hills with open ground between |
+| `canyon` | high ground cut by a winding floor through the middle, its walls in ledges |
+| `coast` | sea, a beach 12 units wide at 6 degrees, hills behind. The sea is the ground's water level; a whole map without one is given it, a part of a map is not |
+| `mesa` | a flat floor with flat-topped, steep hills, one in the middle |
+| `snow_ridges` | sharp ridges, long one way, with drifts between |
+
+Rain is drops, one after another: each runs downhill, takes ground while it
+is fast and lays it down where it slows, and later drops find the channels
+of earlier ones. Settling moves ground between neighbours and loses none.
 
 ### Paint
 
@@ -123,6 +159,17 @@ or from its name.
 Without what it needs a look is refused, naming it. `Dress.missing` lists
 what it went without. Hand paint stays, in the new material of its kind or
 else the bottom one.
+
+`h2 playspace slopes` measures where retail ground changes, for the looks'
+limits: for each level's visible surfaces under open sky it gives how steep
+each kind of ground is, and the slopes at which a steeper kind is a
+quarter, half and three quarters of the two. Half is a rule's `from`; the
+quarters are about a third of its `soft` apart.
+
+```sh
+h2 playspace slopes --out "$TMPDIR/ground-slopes.json"   # every level on the disc
+h2 playspace slopes coagulation zanzibar                 # some, to the screen
+```
 
 ### Triangles
 
@@ -186,6 +233,7 @@ with what is missing.
 ## Not verified
 
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
+- How erosion and the styles look in a game. The tests count what they move.
 - No stroke has gone to a running game, and no level has been built from a sheet.
 - How many surfaces the collision compiler splits on real ground, so how much of the 32,767 the default budget should leave.
 - The steepest slope a Warthog climbs (**S**: drive one up ramps in a game).

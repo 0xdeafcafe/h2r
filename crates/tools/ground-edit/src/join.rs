@@ -63,6 +63,14 @@ impl Join {
         Ok(o)
     }
 
+    /// Whether ops that remake whole areas leave the ground at `p` alone: what
+    /// the join took, eased to its rim, and a little round it for the strip.
+    fn keeps(&self, rim: &Outline, p: [f64; 2]) -> bool {
+        let round = f64::from(self.blend) + 2.0 * CELL;
+        let (lo, hi) = rim.bounds();
+        (0..2).all(|a| p[a] >= lo[a] - round && p[a] <= hi[a] + round) && rim.depth(p) >= -round
+    }
+
     /// The ground with this join on it.
     pub(crate) fn draft(&self, base: &Ground) -> Result<Draft> {
         let blend = within("join blend", self.blend, 0.0, 64.0)?;
@@ -121,6 +129,12 @@ pub(crate) fn covered(ground: &Ground, joins: &[Join]) -> Bits {
         }
     }
     out
+}
+
+/// Whether some join keeps the ground at a place as it is.
+pub(crate) fn keeper(ground: &Ground) -> impl Fn([f64; 2]) -> bool + '_ {
+    let rims: Vec<_> = ground.joins().iter().filter_map(|j| Some((j, j.rim().ok()?))).collect();
+    move |p| rims.iter().any(|(j, rim)| j.keeps(rim, p))
 }
 
 impl Ground {

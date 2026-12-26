@@ -26,6 +26,7 @@ pub(crate) static HELP: Help = Help {
         "h2 playspace archetypes TILES [--groups <N>] [--seed <N>] [--inside-only <MAPS>] [--out <FILE>]",
         "h2 playspace terrain MAP... --out <FILE> [--stats <FILE>] [--disc <ISO>]",
         "h2 playspace interiors MAP... --out <DIR> [--disc <ISO>]",
+        "h2 playspace slopes [MAP...] [--out <FILE>] [--disc <ISO>]",
     ],
     summary: "Measure the play-space profile of retail maps' collision.",
     commands: &[
@@ -33,10 +34,11 @@ pub(crate) static HELP: Help = Help {
         ("archetypes TILES", "group the spaces of a --tiles file into archetypes"),
         ("terrain MAP...", "sample each map's natural outdoor ground as 64 wu heightfield windows with their scenery; --out the windows (JSONL), --stats each style family's placement statistics"),
         ("interiors MAP...", "cut each map's roofed rooms at their doorways into chunks with door sockets; --out DIR gets chunks.jsonl and joins.json (matching sockets of different places)"),
+        ("slopes [MAP...]", "how steep each map's outdoor grass, dirt, sand, snow and rock is, and where one takes over from another (default: every level on the disc); --out the numbers as JSON"),
     ],
     options: &[
         ("--bsp <N>", "measure only this structure BSP (default: all)"),
-        ("--out <FILE>", "write the maps' mean profile as JSON (terrain: the windows as JSONL)"),
+        ("--out <FILE>", "write the maps' mean profile as JSON (terrain: the windows as JSONL; slopes: the numbers)"),
         ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
         ("--tiles <FILE>", "also cut each map into 32 wu spaces and write one JSON line per space"),
         ("--stats <FILE>", "terrain: write each style family's placement statistics as JSON"),
@@ -58,6 +60,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     }
     if args.first().map(String::as_str) == Some("interiors") {
         return super::playspace_interiors::run(args[1..].to_vec());
+    }
+    if args.first().map(String::as_str) == Some("slopes") {
+        return super::playspace_slopes::run(args[1..].to_vec());
     }
     let (mut maps, mut bsp, mut out, mut disc, mut tiles_out) = (Vec::new(), None, None, None, None);
     let mut tile_lines = String::new();

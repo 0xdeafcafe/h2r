@@ -41,6 +41,7 @@ mod object;
 mod package_cmd;
 mod playspace_cmd;
 mod playspace_interiors;
+mod playspace_slopes;
 mod playspace_terrain;
 mod rules_cmd;
 mod rules_editors;
