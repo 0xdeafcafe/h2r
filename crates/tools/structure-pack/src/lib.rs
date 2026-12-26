@@ -38,7 +38,7 @@ mod fixtures;
 pub use close::{Closed, Hole, Patch, PatchFace, Unclosed, Was, close};
 pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number};
 pub use foot::{Foot, Loose, Rim, foot};
-pub use level::{Cluster, Level};
+pub use level::{Cluster, Level, Light};
 pub use matter::{Matter, Words, matter};
 pub use recipe::{Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};

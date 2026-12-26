@@ -22,6 +22,8 @@ map.workspace = true
 # Which portals are doorways (`pathfind::interior`).
 pathfind = { path = "../../formats/pathfind" }
 scenario-core = { path = "../scenario-core" }
+# The level as a structure is cut from it.
+structure-pack = { path = "../structure-pack" }
 tags.workspace = true
 
 [lints]

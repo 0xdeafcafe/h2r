@@ -6361,6 +6361,7 @@ dependencies = [
  "map",
  "pathfind",
  "scenario-core",
+ "structure-pack",
  "tags",
 ]
 

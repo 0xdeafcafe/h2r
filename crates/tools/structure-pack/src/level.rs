@@ -19,6 +19,16 @@ impl Cluster {
     }
 }
 
+/// How the level's own lightmap lights a face.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Light {
+    /// The image of the lightmap's bitmap, and its palette.
+    pub page: u16,
+    pub palette: u8,
+    /// Where on the page each corner is.
+    pub at: [[f32; 2]; 3],
+}
+
 /// One structure BSP.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Level {
@@ -28,8 +38,9 @@ pub struct Level {
     /// By [`Part::Room`]'s number.
     pub clusters: Vec<Cluster>,
     pub portals: Vec<Portal>,
-    /// Each face's lightmap coordinates, or empty when the caller has none.
-    pub lightmap: Vec<[[f32; 2]; 3]>,
+    /// How each face is lit, `None` where it is not, or empty when the
+    /// caller did not read it.
+    pub lightmap: Vec<Option<Light>>,
     /// Places players start at and things they pick up lie at.
     pub played: Vec<Vec3>,
 }
