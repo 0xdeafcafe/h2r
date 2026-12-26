@@ -271,6 +271,65 @@ on tick {
 }
 
 #[test]
+fn a_push_adds_to_an_objects_velocity_at_the_boundary() {
+    let src = "rules \"Shove\" 1
+type slayer
+requires objects.move
+label crate: object
+global var phase: int = 0
+on tick {
+    phase = phase + 1
+    if phase == 1 { push(crate, vec(0.0, 0.0, 10.0)) }
+    if phase == 2 { push(crate, vec(4.0, 0.0, 0.0) - crate.velocity) }
+    if phase == 3 { push(crate, vec(0.0, 51.0, 0.0)) }
+}
+";
+    let mut g = FakeGame::with_players(1);
+    g.label("crate", PLATFORM, 0, 1);
+    g.object_velocities.insert(PLATFORM, at(1, 0, 0));
+    let mut vm = Vm::new(compile(src).unwrap(), 0, 0).unwrap();
+    let mut tick = |g: &mut FakeGame, t: u32| {
+        vm.begin_tick(t);
+        vm.update(g);
+        assert!(g.script_error.is_none());
+        let before = g.object_velocities[&PLATFORM];
+        vm.flush_queue(g);
+        (before, g.object_velocities[&PLATFORM])
+    };
+    assert_eq!(tick(&mut g, 1), (at(1, 0, 0), at(1, 0, 10)), "queued to the boundary");
+    assert_eq!(tick(&mut g, 2).1, at(4, 0, 0), "a push by the difference sets the velocity");
+    assert_eq!(tick(&mut g, 3).1, at(4, 0, 0), "over the bound: nothing pushed");
+    assert_eq!(g.refused.len(), 1);
+    assert_eq!(g.refused[0].0, "push");
+    assert_eq!(g.calls_to("push").len(), 3);
+}
+
+#[test]
+fn a_placed_sound_plays_at_a_point_or_where_an_object_is() {
+    let src = "rules \"Horn\" 1
+type slayer
+requires audio.play
+label pad: object
+on kill(victim, killer) {
+    sound_at(\"sound/horn\", vec(1.0, -2.0, 3.0))
+    sound_at(\"sound/horn\", pad)
+}
+";
+    let ir = compile(src).unwrap();
+    let mut g = FakeGame::with_players(1);
+    g.label("pad", PLATFORM, 0, 1);
+    g.object_positions.insert(PLATFORM, at(30, 40, 5));
+    let mut vm = Vm::new(ir, 0, 0).unwrap();
+    vm.begin_tick(1);
+    vm.fire(&mut g, Input::Kill { victim: 0, killer: None });
+    assert!(g.placed_sounds.is_empty(), "a queued call is made at the next boundary");
+    vm.begin_tick(2);
+    vm.flush_queue(&mut g);
+    let horn = || "sound/horn".to_string();
+    assert_eq!(g.placed_sounds, [(horn(), at(1, -2, 3)), (horn(), at(30, 40, 5))]);
+}
+
+#[test]
 fn vec_arithmetic_reads_and_a_let() {
     let src = "rules \"Math\" 1
 type slayer
@@ -436,7 +495,10 @@ fn a_players_unit_and_the_unbuilt_forms_are_refused_by_name() {
     assert!(m.contains("(R9)") && m.contains("is a player"), "{m}");
     let m = error_of("on tick { for each players q { move_to(q, vec(0.0, 0.0, 0.0), 10t) } }\n", "type.mismatch");
     assert!(m.contains("(R9)"), "{m}");
-    for (word, why) in [("move_along", "`path` label"), ("face", "(R2)"), ("attach", "not traced"), ("detach", "not traced")] {
+    let m = error_of("on tick { for each players q { push(q, vec(0.0, 0.0, 1.0)) } }\n", "type.mismatch");
+    assert!(m.contains("(R9)") && m.contains("is a player"), "{m}");
+    assert!(error_of("on tick { push(o, p) }\n", "type.mismatch").contains("expected vec"));
+    for (word, why) in [("move_along", "`path` label"), ("face", "(R2)"), ("attach", "not traced"), ("detach", "not traced"), ("launch", "(R9)"), ("set_velocity", "v - o.velocity")] {
         let m = error_of(&format!("on tick {{ {word}(o, p) }}\n"), "name.unknown");
         assert!(m.starts_with(&format!("{word} is not built")) && m.contains(why), "{word}: {m}");
     }

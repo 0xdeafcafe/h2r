@@ -86,6 +86,17 @@ pub struct FakeGame {
     pub messages: Vec<FakeMessage>,
     /// Sounds played, in call order (each is in [`FakeGame::calls`] too).
     pub sounds: Vec<FakeSound>,
+    /// Sounds played at a point, in call order: the sound's tag path and the
+    /// point in 16.16 world units.
+    pub placed_sounds: Vec<(String, [i32; 3])>,
+    /// Lines said (`say`), in call order: the unit and the line's name.
+    pub said: Vec<(u32, String)>,
+    /// The music playing (`music`), by its tag path; none for silence
+    /// (`vm::RulesExt::music`).
+    pub music: Option<String>,
+    /// Game events announced, in call order: the event as the script names
+    /// it and the player it is about.
+    pub announced: Vec<(String, u8)>,
     /// The retail event or original clip posted at each audible round start.
     pub start_lines: Vec<RoundLine>,
     /// What a point is called on the scoreboard and in the post-game, as
@@ -108,7 +119,7 @@ pub struct FakeGame {
     /// reads, set by a scenario, by `teleport` and by a mover's step.
     pub object_positions: BTreeMap<u32, [i32; 3]>,
     /// Each object's velocity in 16.16 world units a second: what
-    /// `object_vel` reads, set by a mover's step.
+    /// `object_vel` reads, set by a mover's step and by `push`.
     pub object_velocities: BTreeMap<u32, [i32; 3]>,
     /// The world's half-width in 16.16 world units: a `teleport` with a
     /// coordinate past it is refused, as the engine answers false for a
@@ -775,6 +786,7 @@ impl FakeGame {
             self.bodies.clear();
             self.shown.clear();
             self.markers.clear();
+            self.music = None;
             self.object_velocities.clear();
         }
         if let Input::Quit(p) = *input {
@@ -1009,6 +1021,35 @@ impl Game for FakeGame {
             }
             return;
         }
+        if call.entry.id == id::SOUND_AT {
+            if let [Arg::Tag(Some(path)), Arg::Fixed(x), Arg::Fixed(y), Arg::Fixed(z)] = call.args.as_slice() {
+                self.placed_sounds.push((path.clone(), [*x, *y, *z]));
+            }
+            return;
+        }
+        match (call.entry.id, call.args.first()) {
+            (id::MUSIC, Some(Arg::Tag(Some(path)))) => {
+                self.music = Some(path.clone());
+                return;
+            }
+            (id::MUSIC_STOP, _) => {
+                self.music = None;
+                return;
+            }
+            _ => {}
+        }
+        if call.entry.id == id::SAY {
+            if let [Arg::Object(Some(unit)), Arg::Text(line)] = call.args.as_slice() {
+                self.said.push((*unit, line.clone()));
+            }
+            return;
+        }
+        if call.entry.id == id::ANNOUNCE {
+            if let [Arg::Text(event), Arg::Player(Some(player))] = call.args.as_slice() {
+                self.announced.push((event.clone(), *player));
+            }
+            return;
+        }
         if matches!(
             call.entry.id,
             id::FLY | id::HOVER | id::SEAT | id::EJECT | id::UNLOAD | id::PLACE_SQUAD_IN
@@ -1096,6 +1137,16 @@ impl Game for FakeGame {
                     self.refused.push(("teleport", format!("{at:?} is outside the world")));
                 } else {
                     self.object_positions.insert(o, at);
+                }
+            }
+            return;
+        }
+        if call.entry.id == id::PUSH {
+            if let [Arg::Object(Some(o)), Arg::Fixed(x), Arg::Fixed(y), Arg::Fixed(z)] = call.args[..] {
+                let velocity = self.object_velocities.entry(o).or_default();
+                match crate::caps::pushed(*velocity, [x, y, z]) {
+                    Ok(v) => *velocity = v,
+                    Err(why) => self.refused.push(("push", why)),
                 }
             }
             return;
@@ -1418,6 +1469,36 @@ mod tests {
         );
         assert!(g.sounds.iter().all(|s| s.path == "sound/stinger"));
         assert_eq!(g.calls_to("sound_to").len(), 3);
+    }
+
+    #[test]
+    fn a_script_announces_a_game_event_about_a_player() {
+        let src = "rules \"Streak\" 1\ntype slayer\nrequires audio.play\n\
+                   on kill(victim, killer) { if let k = killer { announce(\"flavor.killing_spree\", k) } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = crate::vm::Vm::new(ir, 0, 0).unwrap();
+        let mut g = FakeGame::with_players(2);
+        vm.begin_tick(1);
+        vm.fire(&mut g, Input::Kill { victim: 0, killer: Some(1) });
+        assert!(g.announced.is_empty(), "a queued call is made at the next boundary");
+        vm.begin_tick(2);
+        vm.flush_queue(&mut g);
+        assert_eq!(g.announced, [("flavor.killing_spree".to_string(), 1)]);
+    }
+
+    #[test]
+    fn a_script_has_a_unit_say_a_line_at_the_boundary() {
+        let src = "rules \"Taunt\" 1\ntype slayer\nrequires audio.play\n\
+                   on damage(o, by, amount) { say(o, \"seefoe\") }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = crate::vm::Vm::new(ir, 0, 0).unwrap();
+        let mut g = FakeGame::with_players(2);
+        vm.begin_tick(1);
+        vm.fire(&mut g, Input::Damage { object: 0x5830_0019, by: Some(1), amount: 0x1_0000 });
+        assert!(g.said.is_empty(), "a queued call is made at the next boundary");
+        vm.begin_tick(2);
+        vm.flush_queue(&mut g);
+        assert_eq!(g.said, [(0x5830_0019, "seefoe".to_string())]);
     }
 
     #[test]

@@ -215,9 +215,11 @@ pub fn held_bytes() -> Option<Vec<u8>> {
     lock(&HELD).clone()
 }
 
-/// Forgets the held state and hides the HUDs it fed: a new match, a
-/// machine that left its session or a lost game starts it empty.
+/// Forgets the held state and hides the HUDs it fed, and forgets the music:
+/// a new match, a machine that left its session or a lost game starts it
+/// empty.
 pub fn clear_held() {
+    *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
     let held = lock(&HELD).take();
     if held.is_some() {
         hud::clear();
@@ -573,6 +575,31 @@ static WALLS_SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 /// A cue a client acted on, as (tick, sequence), and the list it showed.
 type Seen = ((u32, u8), Vec<(u32, Option<u8>)>);
 
+/// The newest music cue a client acted on, as (tick, sequence), and the
+/// music it plays, by tag path.
+struct MusicHeld {
+    seen: Option<(u32, u8)>,
+    on: Option<String>,
+}
+
+static MUSIC_HELD: Mutex<MusicHeld> = Mutex::new(MusicHeld { seen: None, on: None });
+
+impl MusicHeld {
+    /// Takes the music `to` at `key`: what stops and what starts, or none
+    /// when the cue is late or says nothing new.
+    fn take(&mut self, key: (u32, u8), to: Option<String>) -> Option<(Option<String>, Option<String>)> {
+        if self.seen.is_some_and(|at| key <= at) {
+            return None;
+        }
+        self.seen = Some(key);
+        if self.on == to {
+            return None;
+        }
+        let from = std::mem::replace(&mut self.on, to.clone());
+        Some((from, to))
+    }
+}
+
 /// The newest markers cue of each part a client acted on.
 type MarkersSeen = [Option<Seen>; show::MARKER_PARTS];
 const NO_MARKERS: MarkersSeen = [const { None }; show::MARKER_PARTS];
@@ -686,6 +713,30 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string());
         }
+        Cue::Placed(sound) => {
+            sound.check(&tags).map_err(|e| e.to_string())?;
+            let path = &tags[usize::from(sound.sound)].path;
+            return super::audio::play_placed(cx, sound.at, path)
+                .await
+                .map_err(|e| e.to_string());
+        }
+        // The music of the blob's tag table, or silence, on this machine.
+        Cue::Music(music) => {
+            let to = match music {
+                Some(music) => {
+                    show::check_music(music, &tags).map_err(|e| e.to_string())?;
+                    Some(tags[usize::from(music)].path.clone())
+                }
+                None => None,
+            };
+            let change = lock(&MUSIC_HELD).take((cue.tick, cue.sequence), to);
+            return match change {
+                Some((from, to)) => super::audio::change_music(cx, from.as_deref(), to.as_deref())
+                    .await
+                    .map_err(|e| e.to_string()),
+                None => Ok(()),
+            };
+        }
         Cue::Message(message) => message,
         Cue::Walls(_) => return Err("a walls cue is read before the blob".into()),
         Cue::Markers { .. } => return Err("a markers cue is read before the blob".into()),
@@ -738,6 +789,19 @@ mod tests {
         assert_eq!(take_markers(&mut seen, (8, 0), 0, vec![]), None, "late");
         assert_eq!(take_markers(&mut seen, (120, 0), 0, vec![]), Some(vec![row(3)]));
         assert_eq!(take_markers(&mut seen, (120, 1), 1, vec![]), Some(vec![]));
+    }
+
+    /// A client changes its music on a newer cue that says something new: a
+    /// repeat and a late cue change nothing.
+    #[test]
+    fn a_client_changes_its_music_once_and_ignores_a_late_cue() {
+        let mut held = MusicHeld { seen: None, on: None };
+        let calm = || Some("sound/calm".to_string());
+        assert_eq!(held.take((9, 0), calm()), Some((None, calm())));
+        assert_eq!(held.take((99, 0), calm()), None, "a repeat");
+        assert_eq!(held.take((40, 0), None), None, "late");
+        assert_eq!(held.take((120, 0), None), Some((calm(), None)));
+        assert_eq!(held.take((130, 0), None), None);
     }
 
     #[test]

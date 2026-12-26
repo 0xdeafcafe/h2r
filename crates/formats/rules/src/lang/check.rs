@@ -392,6 +392,8 @@ fn world_refusal(name: &str) -> Option<&'static str> {
     Some(match name {
         "move_along" => "it needs a `path` label, which the drop-ship slice builds; move_to takes one point",
         "face" => "whether the engine's position and facing flags carry a host-set facing to clients is not researched (R2); teleport and move_to keep the object's facing",
+        "launch" => "how the player's own machine takes a velocity the host sets is not researched (R9); push moves an object",
+        "set_velocity" => "push(o, v - o.velocity) gives an object the velocity v",
         "attach" | "detach" => "the engine's attach routine is not traced; move_to with the parent's position each tick follows it",
         _ => return None,
     })
@@ -1866,7 +1868,7 @@ impl<'s> Cx<'s> {
                 self.err("null.var", pos, format!("none is not a {n}; a {n} that may be none is {n}?"));
                 return None;
             }
-            (ExprKind::Str(s), Type::H(Handle::Tag | Handle::Weapon | Handle::Sound, _)) => {
+            (ExprKind::Str(s), Type::H(Handle::Tag | Handle::Weapon | Handle::Sound | Handle::Music, _)) => {
                 if s.is_empty() || s.len() > ir::MAX_TAG_BYTES {
                     self.err("limit", pos, "a tag path is 1 to 256 bytes");
                     return None;
@@ -2717,12 +2719,19 @@ impl<'s> Cx<'s> {
                 };
                 self.err("tag.group", e.pos, format!("{who} takes a weapon, and {x} is a tag. {hint}"));
             }
-            (Type::H(Handle::Tag | Handle::Weapon, _), Type::H(Handle::Sound, _)) => {
+            (Type::H(Handle::Tag | Handle::Weapon | Handle::Music, _), Type::H(Handle::Sound, _)) => {
                 let hint = match &e.kind {
                     ExprKind::Field(..) => "Declare the column as sound.",
                     _ => "Name a sound's tag path, or declare it as sound.",
                 };
                 self.err("tag.group", e.pos, format!("{who} takes a sound, and {x} is not one. {hint}"));
+            }
+            (Type::H(Handle::Tag | Handle::Weapon | Handle::Sound, _), Type::H(Handle::Music, _)) => {
+                let hint = match &e.kind {
+                    ExprKind::Field(..) => "Declare the column as music.",
+                    _ => "Name a looping sound's tag path, or declare it as music.",
+                };
+                self.err("tag.group", e.pos, format!("{who} takes music, and {x} is not. {hint}"));
             }
             (Type::Set(g), Type::Set(w)) => {
                 self.err("label.kind", e.pos, format!("{x} is {}, and {who} takes {}.", g.words(), w.words()));
@@ -2787,7 +2796,7 @@ impl<'s> Cx<'s> {
                 }
             },
             ExprKind::Str(s) => match want {
-                Some(Type::H(h @ (Handle::Tag | Handle::Weapon | Handle::Sound), _)) => {
+                Some(Type::H(h @ (Handle::Tag | Handle::Weapon | Handle::Sound | Handle::Music), _)) => {
                     if s.is_empty() || s.len() > ir::MAX_TAG_BYTES {
                         self.err("limit", pos, "a tag path is 1 to 256 bytes");
                         return None;
@@ -3549,8 +3558,20 @@ impl<'s> Cx<'s> {
         let mut ok = true;
         for (k, (a, &want)) in args.iter().zip(&wants).enumerate() {
             // The object moved and the place it goes to.
-            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2 {
+            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2
+                || entry.id == id::SOUND_AT && k == 1
+                || entry.id == id::PUSH && k == 0
+            {
                 ok &= self.moved_arg(a, want, k, offset_form, name).is_some();
+                continue;
+            }
+            if entry.id == id::SOUND_AT
+                && let ExprKind::Str(path) = &a.kind
+                && path.starts_with(crate::labels::ANNOUNCER)
+            {
+                let m = format!("{path} is the announcer's, which has no place: play it with sound_to, sound_to_team or sound_to_all");
+                self.err("type.mismatch", a.pos, m);
+                ok = false;
                 continue;
             }
             match self.expect(a, want, Some(name)) {
@@ -3590,16 +3611,34 @@ impl<'s> Cx<'s> {
                 ok = false;
             }
         }
+        if ok && let Some(a) = crate::voice::name_arg(entry.id).and_then(|k| args.get(k)) {
+            // Read by the checker and by a host at the start.
+            match &a.kind {
+                ExprKind::Str(event) if entry.id == id::ANNOUNCE => {
+                    if crate::voice::event(event).is_none() {
+                        self.err("event.unknown", a.pos, crate::voice::event_problem(event));
+                        ok = false;
+                    }
+                }
+                ExprKind::Str(_) => {}
+                _ => {
+                    let m = format!("{name} takes a name as a string written in the call");
+                    self.err("type.mismatch", a.pos, m);
+                    ok = false;
+                }
+            }
+        }
         if sig.result.is_none() && !no_value(self) {
             return None;
         }
         ok.then_some(sig.result)
     }
 
-    /// The object `teleport` and `move_to` move (a player is refused by
-    /// name: how the player's own machine takes a position the host sets is
+    /// The object `teleport`, `move_to` and `push` move (a player is refused by
+    /// name: how the player's own machine takes what the host sets is
     /// not researched) and the place it goes to: a `vec`, or an object,
     /// whose position it is (with an offset after it, only an object).
+    /// `sound_at`'s place is checked the same way.
     fn moved_arg(&mut self, a: &'s Expr, want: Type, k: usize, offset_form: bool, name: &'s str) -> Option<Type> {
         let saved = self.arg_of;
         self.arg_of = Some(name);
@@ -3634,7 +3673,7 @@ impl<'s> Cx<'s> {
         if got.handle() == Some(Handle::Player) {
             let x = describe(a);
             let m = format!(
-                "{name} moves an object, and {x} is a player. Moving a player's unit is not built: how the player's own machine takes a position the host sets is not researched (R9)."
+                "{name} moves an object, and {x} is a player. Moving a player's unit is not built: how the player's own machine takes a position or a velocity the host sets is not researched (R9)."
             );
             self.err("type.mismatch", a.pos, m);
             return None;

@@ -41,8 +41,8 @@ impl ShowCue {
     }
 }
 
-/// Whether the authority sends the walls cue, or the markers cues, now: the list changed since
-/// the last one (an emptied list included), or it is not empty and the
+/// Whether the authority sends the walls cue, or the markers cues, now: the
+/// list changed since the last one (an emptied list included), or it is not empty and the
 /// last one is `WALLS_REPEAT` ticks old. Nothing shown and nothing sent is
 /// nothing to say.
 pub fn walls_due(
@@ -55,6 +55,17 @@ pub fn walls_due(
         Some((sent, at)) => {
             sent != shown
                 || (!shown.is_empty() && tick.wrapping_sub(*at) >= ::rules::show::WALLS_REPEAT)
+        }
+    }
+}
+
+/// Whether the authority sends the music cue now, as [`walls_due`] says of a
+/// list: silence is the empty one.
+pub fn music_due(last: Option<(Option<u16>, u32)>, music: Option<u16>, tick: u32) -> bool {
+    match last {
+        None => music.is_some(),
+        Some((sent, at)) => {
+            sent != music || (music.is_some() && tick.wrapping_sub(at) >= ::rules::show::MUSIC_REPEAT)
         }
     }
 }
@@ -124,6 +135,28 @@ impl Runtime {
         if walls_due(self.marker_cue.as_ref(), shown, tick) {
             crate::rules::world::show::markers(tick, shown);
             self.marker_cue = Some((shown.to_vec(), tick));
+        }
+    }
+
+    /// Sends the music the script plays to the clients
+    /// (`::rules::show::Cue::Music`), as [`Runtime::send_walls`] sends its
+    /// areas.
+    pub fn send_music(&mut self, tick: u32) {
+        let music = match &self.status {
+            Status::Running(r) if r.authority == Some(true) && !self.film => r.vm.music(),
+            _ => return,
+        };
+        if music_due(self.music_cue, music, tick) {
+            crate::rules::world::show::push(tick, ::rules::show::Cue::Music(music));
+            self.music_cue = Some((music, tick));
+        }
+    }
+
+    /// Before the running script goes: the clients hear of the silence,
+    /// which no later tick would send.
+    pub fn silence_viewers(&mut self) {
+        if let (Some((Some(_), _)), Status::Running(r)) = (self.music_cue.take(), &self.status) {
+            crate::rules::world::show::push(r.vm.ext().tick, ::rules::show::Cue::Music(None));
         }
     }
 

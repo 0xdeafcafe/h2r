@@ -42,7 +42,8 @@ All are front-end types, erased before the IR as `zone` and `time` are
 | `vec` | three `fixed`: `vec(x, y, z)`, `.x`, `.y`, `.z`, `+`, `-`, `v * k` (`k` a `fixed`; a bare literal may lead), `length(v)`, `distance(a, b)`. World units in 16.16, so a coordinate is within ±32,768. It is the value of an expression or a `let`; it is not stored in a variable, option, table, parameter or result, and it has no `==`, order or `/` (the checker says so by name) | three `Fixed` registers kept together (`lang/lower.rs`, `vec_expr`); a `vec` read is three calls with an axis argument; `length` is the VM's `vec_length`, taken whole in 128 bits so no square overflows |
 | `vehicle` | an object whose tag is a vehicle; `as_vehicle(o)` gives a `vehicle?`. Not built: the vehicle entries take an `object` and the game refuses a call on one that is no vehicle ("Vehicles and drop ships") | `Object` |
 | `sound` | a tag path that must be a sound's, as `weapon` is a weapon's | `Tag`, with the tag table's group |
-| `line` | a dialogue vocalisation by name, checked at load against the map's dialogue names | `Text` |
+| `music` | a tag path that must be a looping sound's (`lsnd`) | `Tag`, with the tag table's group |
+| a dialogue line | a `text` written in the call, checked at the start against the names in the map's voice banks | `Text` |
 | label kind `path` | an ordered set of at least two labelled points, numbered from 0 with no gap and none twice; the start gate checks it (`labels::check`) and only `fly` takes it | `LabelKind::Path` in the label table, with the `numbered` flag |
 | `hud` and `waypoint` declarations | a fixed list of HUD elements and waypoint slots the script owns (below) | a header table |
 
@@ -65,7 +66,7 @@ other.
 | `teleport(p, at)` | `teleport_player` | HaloScript `object_teleport`'s body `0x29ffb0` through `PLAYER_PLACE_NEAR` (`0x14e970`), which takes the unit out of a vehicle first (**Code**, `crates/extensions/agent/src/sim/calls.rs`, `crates/extensions/game-core/src/coop_players.rs`) | refused by name: the checker says a player is not moved, citing R9 | position flag; **S** how a client's own predicted biped takes it |
 | `move_to(o, at, t)`, `stop(o)`; `on arrive(o)` | `move_to(Object, Fixed, Fixed, Fixed, Int)` and `stop(Object)`, now; the VM's own event | a **mover**: a `RulesExt` record (object, from, to, start tick, duration; `vm::Mover`, at most 16) the VM steps every tick in the order started, telling the game the place on the straight line from where the object was when `move_to` was called, and `to` exactly on the end tick, when `on arrive(o)` runs. `t` of 0 or less is one tick. A second `move_to` for an object replaces its mover with no `on arrive`; `stop` ends it with none; a seventeenth mover is a script error; the round's end clears them. The host puts the object at each step (`OBJECT_SET_TRANSFORM`) at the next boundary; the velocity of a step is not pushed (`OBJECT_SET_VELOCITY` needs two vectors in guest memory, and what marks the entity is R2) | named (**Code**); **S** that a client sees the move (R2, R3) | position flag |
 | `move_along(o, path, t)` | | | refused by name: it needs the `path` label kind, which W8 builds; `move_to` takes one point | |
-| `attach(o, to)`, `detach(o)` | `attach`, `detach` | no entry read; the object datum has a parent field, and HaloScript's `objects_attach` evaluator is not traced | untraced | nothing generic: only a unit's parent vehicle replicates (**E**). Until traced, `move_to` with the parent's `at` each tick is the script's follow |
+| `attach(o, to)`, `detach(o)` | `attach`, `detach` | no entry read; the object datum has a parent field, and HaloScript's `objects_attach` evaluator is not traced (R11). Needed: its address and arguments, and whether a client is told of the parent | untraced; refused by name | nothing generic: only a unit's parent vehicle replicates (**E**). Until traced, `move_to` with the parent's `at` each tick is the script's follow |
 | `set_open(o, open)` | `set_open(Object, Bool)`, now | a barrier opened or closed: the first `set_open(o, true)` notes where the object stands (`vm::Gate`, in `RulesExt::gates`, at most 16, the round's end closes them) and steps it 64 world units below, and `set_open(o, false)` steps it back and forgets it; asking for the state it is in does nothing, and a seventeenth open barrier is a script error. The steps are the host's puts (`OBJECT_SET_TRANSFORM`, as `teleport`), so the host adds no call; a put outside the world is a refused call, which the host tells the VM (`Vm::put_refused`, from `Runtime::finish`) when it was the put that opened a barrier: the VM forgets the barrier, so it stands closed in the state too and the next `set_open(o, true)` tries again | named (**Code**); whether the barrier stops blocking once put there and whether a client sees it move are R2 and R3 | position flag |
 | `set_power(o, f)`, `set_position(o, f)` on a device | `device_power`, `device_position` | Forge's device sinks ([forge-features.md](../../extensions/forge/forge-features.md#teleporters-buttons-and-triggers)); the engine setters are not traced | untraced | the device entity (type 16, **E**) |
 
@@ -374,10 +375,10 @@ Capability `audio.play` ("plays sounds, dialogue and music").
 | Script | Entry | Engine | Status | Synced by |
 |---|---|---|---|---|
 | `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a sound in the ears of a player, a team or everyone | `sound_to`, `sound_to_team`, `sound_to_all` | the game's own sound start at each audience player's living unit, at its head marker: `SOUND_START_AT_MARKER` (`0x1891d0`), the call a replicated dialogue line and `audio.play` make (**Code**, `crates/extensions/game-rules/src/rules/world/audio.rs`, `crates/extensions/game-rules/src/actor_net/client/guest.rs`). The one-shot allocator (`SOUND_IMPULSE_ALLOCATE`, `0x126000`) is the game's own behind it; `sound_impulse_start`'s body (`0x2a9e00`) is not used | named | a sound cue (`rules::show::SoundCue`, kind 2) with the audience mask and the sound's index in the blob's tag table, which a `Viewer` checks is a sound-group entry before it plays it at its own players |
-| `say(u, line)`: a unit speaks a line of its own voice | `say` | the unit's voice bank resolves the vocalisation (`0x1144a0`), `SOUND_START_AT_MARKER`, `BIPED_DIALOGUE_LIP_SYNC` (`0x109220`): the path a client plays a replicated line with (**Code**, `actor_net/client.rs`) | not built: no table of a map's dialogue names gives the `line` type its checked index | the actor channel's `Line` record, which exists |
-| `sound_at(s, o)`: a sound at an object or a point | `sound_at` | `SOUND_IMPULSE_ALLOCATE` admits a one-shot; the scripts' `sound_impulse_start` evaluator is `0x2a9e00`; its body is not read (R4) | traced | a `Cue` with the object's entity or the point |
-| `music(s)`, `music_stop()` | `music`, `music_stop` | a looping sound's start and stop: not traced (R5) | untraced | the show state's music slot, so a late machine starts it at the right offset |
-| `announce(event, p)`: a retail game event, with its retail line and announcer sound | `announce` | the game-engine event record and its responses (`0x19de80`, `0x19e890`, `0x19e770`, hud-kit.md); how a host raises one with a player is R5. The first argument is the retail event's kind number until R5 names them | traced | the game engine event (type 7), on System Link too |
+| `say(u, line)`: a unit speaks a line of its own voice | `say` | the unit's voice bank resolves the vocalisation (`0x1144a0`), `SOUND_START_AT_MARKER`, `BIPED_DIALOGUE_LIP_SYNC` (`0x109220`): the path a client plays a replicated line with (**Code**, `actor_net/client.rs`) | named (`rules/world/audio.rs::speak`) | the actor channel's `Line` record, sent with the game's own lines (`actor_net/dialogue.rs::say`) |
+| `sound_at(s, at)`: a sound at a point, or where an object or a zone is | `sound_at` | the game's own sound start at a point, `SOUND_START_AT_POINT` (`0x1895f0`), the one a breaking pane makes, with the point's place in the structure BSP from `COLLISION_LOCATION` (`0x11bed0`) (`rules/world/audio.rs::play_placed`) | named | a placed sound cue (`rules::show::PlacedCue`, kind 6): the sound's index and the point, which every machine plays for itself |
+| `music(s)`, `music_stop()`: one looping sound for everyone, until the other call, other music or the round's end | `music`, `music_stop` | the game's own start of a looping sound (`0x18a430`: the tag, no object, a scale of 1) and its stop (`0x18a4d0`: the tag in EDI) (`rules/world/audio.rs::change_music`) | named | a music cue (`rules::show::Cue::Music`, kind 7) with the music's index in the blob's tag table, or none for silence, sent when it changes and every 90 ticks while music plays |
+| `announce("flavor.killing_spree", p)`: one of the game's own events about a player, with its retail line and announcer sound | `announce` | an event record with the event's type and index and the player and their team as its cause, built by `GAME_EVENT_NEW` (`0x19ebb0`) and posted by `GAME_EVENT_POST` (`0x19eb90`) (`rules/start_line.rs::announce`) | named | the game engine event (type 7), on System Link too |
 
 A sound is a tag the loaded map holds, checked like any tag path: a `sound`
 is a string interned with the sound group (`TagGroup::Sound`), and the
@@ -393,8 +394,8 @@ sends the cue and plays the sound at the host's own players, and a machine
 that is not the authority makes neither. The running game holds no tag paths, so
 the host finds a sound by the loaded map's file: at each game start
 `world::audio::activate` reads the file through the VFS (the file the
-start gate's census reads) and installs a lookup from each `snd!` tag's
-path to its datum, the datum the game loaded the tag under
+start gate's census reads) and installs a lookup from each `snd!` and
+`lsnd` tag's path to its datum, the datum the game loaded the tag under
 (`world::audio::set_resolver`). A host with no lookup, or a loaded map that
 holds no sound tag at a path the script plays, refuses the script at the
 start, by the sound's path. A sound of a shared map (`shared.map`) is not
@@ -410,11 +411,46 @@ audience, dead or alive, joins it to the announcer's queue
 of ours refuses the script at the start, by its path (`audio::refusal`).
 The cue is the same sound cue, so a viewer and a film say it too.
 
-A script that names `say`, `sound_at`, `music`, `music_stop` or `announce`
-is refused at the start by the entry's name: R4 and R5 have not settled
-what each does on the host. `sound_at` waits on R4: the body of
-`sound_impulse_start` (`0x2a9e00`) is not read, so a positioned one-shot has
-no traced call to make.
+The event `announce` names is `"<block>.<event>"`, a string written in the
+call: the blocks and their events are `rules::voice::EVENTS`, the game's own
+names for the responses of its multiplayer globals (`mulg`,
+`crates/formats/tag-defs-data/defs/mulg.txt`). The blocks are `general`,
+`flavor`, `slayer`, `ctf`, `oddball`, `king`, `juggernaut`, `territories` and
+`assault`; any script may name any of them, whatever its type. Another name
+is the compile error `event.unknown`, and the verifier refuses a blob that
+holds one. The game picks who hears the event by the responses it has for it:
+the player it is about, the player's team, or everyone
+(`GAME_EVENT_SUBJECTS`, `0x19de80`). A response that needs a second player,
+such as a kill's victim, says nothing, since the record names none. Nothing
+is scored and no medal is counted.
+
+`sound_at`'s place is a `vec`, or an object or a zone, whose position it is
+when the call runs: the VM reads it, so the cue holds a point and no machine
+needs the object. The sound stays there if the object moves on. A player is
+no place; `p.unit` is, inside an `if let`. Every machine plays the
+sound, and the game's own falloff says who hears it, so a sound started far
+from everyone is silent and no error. An `announcer/` clip has no place and
+is a compile error.
+
+`music` and `music_stop` act at once on the VM's state
+(`RulesExt::music`, an index of the tag table), so a checkpoint, a film and
+a saved state carry the music. The authority compares the state with what it
+last started at each boundary and stops the one and starts the other. Asking
+for the music that already plays leaves it playing. The round's end, the
+game's end and a script error silence it. Music has no place and no audience:
+every machine plays it, and a machine that joins starts it from its
+beginning within 90 ticks, since the game's start takes no offset. One path
+is a `sound` or `music` in a script, not both.
+
+`say`'s line is a string written in the call, as the map's voice banks
+(`udlg`) name it: `"seefoe"`, `"pain_mjr"`, `"dth_fall"`. At each game start
+the host reads the names of every bank in the loaded map's file
+(`world::audio::lines_of`), and a script that says a line none of them has
+is refused by the line's name. The boundary finds the line in the speaker's
+own bank and plays it at its head with its lip sync. The speaker is an AI
+unit: a player's unit, a unit that is gone and a voice without the line are
+refused calls, reported by name. A client hears lines of the actors it draws.
+A bank whose data lies in a shared map's file adds no names.
 
 ### HUD
 
@@ -507,8 +543,8 @@ Halo 2's physics is Havok at an exact 30 Hz tick
 ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md),
 [high-framerate.md](../../extensions/game/high-framerate.md)). Biped state reads on the host
 require `hud.superbounce`.
-Writes need `physics.push` ("pushes objects") or `player.push` ("pushes
-players").
+A `push` of an object needs `objects.move`; a `launch` of a player is
+planned under `player.push` ("pushes players").
 
 | Script | Entry | Engine | Status |
 |---|---|---|---|
@@ -520,7 +556,8 @@ players").
 | `p.primed`: the player's level pair is in the state a landing bounces from | `primed`, a read of a player | the pair word of the biped's one pair against the level (`live_telemetry::havok_agents::fixed_pair`, **Code**) | named; its meaning is **Trace** in superbounce.md; the host answers from the chain's view of the biped (below): the level pair's word is the primed one |
 | `sees(a, b)`: nothing solid between two objects | `sees`, a VM read of the sight table (`RulesExt::sight`) | `AI_LINE_OF_SIGHT` (`0x29dd50`) over the collision query `0x1697c0`, awaited in `rules::runtime::run_work` via `rules::world::physics::trace_sight` and `firefight::guest::line_of_sight` | named; the host answers at the next tick boundary |
 | `touching(a, b)`, a contact's normal and impulse | reads | Havok's contact constraints (havok-runtime.md "Contacts"), read statically and never in a run | traced |
-| `set_velocity(o, v)`, `push(o, v)`; `launch(p, v)` | `set_velocity`, `push`; `launch` | `OBJECT_SET_VELOCITY` (`0xb7740`), `quiet` clear | named; **S** for a client's own predicted biped |
+| `push(o, v)` | `push(Object, Fixed, Fixed, Fixed)`, queued: `v` is a `vec` in world units a second, added to the object's velocity | the velocity its physics body has (`OBJECT_ROOT_VELOCITY` `0xba1d0`), then the engine's own impulse `0xb77d0` with the sum: it sets the object's velocity (`0xb7740`, `quiet` clear) and the body's (`0x1c4b00`), and wakes it (`rules/world/objects.rs`). An item at rest on a surface is let go first (`ITEM_DROP_RESET` `0x10c850`). A push over 50 world units a second is a refused call, and the object leaves at no more than 50 (`caps::pushed`). Also refused, recorded: a player's unit (R9), a carried or attached object, and a type a velocity does not move (scenery, a machine, a control). `push(o, v - o.velocity)` gives a velocity | named (**Code**); **S** that a resting crate moves on every machine |
+| `launch(p, v)` | `launch` | as `push`, on the player's unit | refused by name: how a client's own predicted biped takes a host-set velocity is R9 |
 
 **The physics events on the host.** The superbounce mode's medal chain
 (`bounce_model::Chain::step`, every listed player, bots included)

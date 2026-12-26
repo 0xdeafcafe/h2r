@@ -1303,6 +1303,7 @@ fn tag_places_offer_tag_paths() {
         weapons: vec!["objects/weapons/custom/gun/gun".into()],
         objects: vec![("objects/vehicles/warthog/warthog".into(), "vehi".into())],
         sounds: vec!["sound/custom/boom".into()],
+        music: vec!["sound/custom/theme".into()],
     };
     let head = "rules \"T\" 1\ntype slayer\non kill(victim, killer) {\n";
     // A weapon argument of `set_loadout`, caret in an unclosed string.
@@ -1335,6 +1336,19 @@ fn tag_places_offer_tag_paths() {
     let src = "rules \"T\" 1\ntype slayer\nglobal var cue: sound = \"\"\n";
     let l = complete_with(src, p(2, "global var cue: sound = \"".len() as u32), &cat);
     assert_eq!(labels(&l), vec!["sound/custom/boom"]);
+    // The argument of `music`: looping sounds alone.
+    let src = format!("{head}    music(\"\")\n}}\n");
+    let l = complete_with(&src, p(3, 4 + "music(\"".len() as u32), &cat);
+    assert_eq!(labels(&l), vec!["sound/custom/theme"]);
+}
+
+#[test]
+fn an_announced_event_is_offered_by_name() {
+    let src = "rules \"T\" 1\ntype slayer\non kill(victim, killer) {\n    announce(\"\", victim)\n}\n";
+    let l = complete(src, p(3, "    announce(\"".len() as u32));
+    let names = labels(&l);
+    assert!(names.contains(&"flavor.killing_spree") && names.contains(&"general.gained_lead"), "{names:?}");
+    assert!(!names.iter().any(|n| n.ends_with('_')), "an event with no name is not offered");
 }
 
 #[test]

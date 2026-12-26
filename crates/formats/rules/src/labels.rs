@@ -94,7 +94,7 @@ impl ObjectType {
             TagGroup::Any => true,
             TagGroup::Weapon => self == ObjectType::Weapon,
             // A sound is no object: the census holds sounds apart.
-            TagGroup::Sound => false,
+            TagGroup::Sound | TagGroup::Music => false,
         }
     }
 }
@@ -419,6 +419,7 @@ fn group_a(group: TagGroup) -> &'static str {
         TagGroup::Any => "an object",
         TagGroup::Weapon => "a weapon",
         TagGroup::Sound => "a sound",
+        TagGroup::Music => "music",
     }
 }
 

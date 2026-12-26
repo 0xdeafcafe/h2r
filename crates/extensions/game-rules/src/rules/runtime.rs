@@ -205,6 +205,17 @@ pub const ACTIONS: &[u16] = &[
     id::SOUND_TO,
     id::SOUND_TO_TEAM,
     id::SOUND_TO_ALL,
+    // Played at a point on every machine, and sent as a cue.
+    id::SOUND_AT,
+    // Spoken by an AI unit, and sent with the game's own lines
+    // (`super::world::audio::speak`).
+    id::SAY,
+    // Kept in the VM's state; the boundary plays what stands there
+    // (`super::world::audio::change_music`) and every machine is sent it.
+    id::MUSIC,
+    id::MUSIC_STOP,
+    // A game event posted at the boundary (`super::start_line::announce`).
+    id::ANNOUNCE,
     // Kept in the VM's state; the spawn chooser's hooks read it
     // (`super::world::spawns`), so no call is made at the boundary.
     id::SPAWN_AREAS,
@@ -241,6 +252,7 @@ pub const ACTIONS: &[u16] = &[
     // Put at the boundary (`super::world::objects`); the VM keeps a mover
     // and tells the game each tick's step.
     id::TELEPORT,
+    id::PUSH,
     id::MOVE_TO,
     id::STOP,
     // The VM keeps the open barriers and steps each to its place
@@ -395,6 +407,21 @@ pub enum Call {
     /// for this machine's players, made at the boundary by
     /// [`Runtime::pre_tick`] (`super::world::audio`).
     SoundTo { to: ::rules::show::To, path: String },
+    /// `sound_at`: a cue and a play at a point, in 16.16 world units, made
+    /// at the boundary by [`Runtime::pre_tick`] (`super::world::audio`).
+    SoundAt { at: [i32; 3], path: String },
+    /// The play of a placed sound the boundary published, on this machine.
+    PlayAt { at: [i32; 3], path: String },
+    /// `say`: an AI unit speaks a line of its own voice, by name
+    /// (`super::world::audio::speak`).
+    Say { unit: u32, line: String },
+    /// A change of the music this machine plays: the looping sound that
+    /// stops and the one that starts, by tag path
+    /// (`super::world::audio::change_music`).
+    Music { from: Option<String>, to: Option<String> },
+    /// `announce`: a game event with the player as its cause
+    /// (`super::start_line::announce`).
+    Announce { event: ::rules::voice::GameEvent, player: u8 },
     /// The play of a sound the boundary published: the sound's tag path to
     /// this machine's own players in the audience.
     Play {
@@ -411,6 +438,8 @@ pub enum Call {
     /// `teleport`, or a mover's step: the object put at a place
     /// (`super::world::objects`).
     Put(super::world::objects::Place),
+    /// `push`: a velocity added to the object's (`super::world::objects`).
+    Push(super::world::objects::Push),
     /// `offer_pick`: the value picker opened for one local player with the
     /// offer's rows (`super::world::pick`).
     OfferPick(super::world::pick::Ask),
@@ -446,8 +475,13 @@ impl Call {
             Call::NextRound => "next_round",
             Call::Message(_) => "message",
             Call::SoundTo { .. } | Call::Play { .. } => "sound",
+            Call::SoundAt { .. } | Call::PlayAt { .. } => "sound_at",
+            Call::Say { .. } => "say",
+            Call::Music { .. } => "music",
+            Call::Announce { .. } => "announce",
             Call::SetLoadout { .. } => "set_loadout",
             Call::Put(_) => "put_object",
+            Call::Push(_) => "push",
             Call::OfferPick(_) => "offer_pick",
             Call::OfferChoice(_) => "offer",
         }
@@ -791,6 +825,11 @@ pub struct Runtime {
     wall_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,
     /// The same for the shown markers (`super::world::show::markers`).
     marker_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,
+    /// The music last sent as a cue and the tick it was sent, as `wall_cue`.
+    music_cue: Option<(Option<u16>, u32)>,
+    /// The music this machine last started for the script, by tag path. It
+    /// plays on past the script unless a boundary stops it.
+    music_on: Option<String>,
     /// The pickers' offers last sent as `Pick` cues on the actor channel,
     /// and the tick they were sent: sent when they change and again every
     /// `::rules::show::PICK_REPEAT` ticks while any stands, so a machine
@@ -878,6 +917,8 @@ impl Runtime {
             objective_on: false,
             wall_cue: None,
             marker_cue: None,
+            music_cue: None,
+            music_on: None,
             pick_cue: None,
             show_cue: ShowCue::default(),
             bodies: Vec::new(),
@@ -1184,6 +1225,9 @@ impl Runtime {
         self.bodies.clear();
         self.store.remove();
         super::objectives::forget_made();
+        // The game stopped every looping sound with the last map.
+        self.music_on = None;
+        self.music_cue = None;
         if bots::guest::game_mode(m) != Some(MODE_MULTIPLAYER) {
             self.status = Status::Idle("not a multiplayer game");
             return "rules: idle: not a multiplayer game".into();
@@ -1445,6 +1489,7 @@ impl Runtime {
         logging::info!(target: "rules", "stopped: {why}");
         self.store.remove();
         ::bots::objective::script::clear(None);
+        self.silence_viewers();
         self.status = Status::Refused { hash, why };
         self.show_cue.forget();
     }
@@ -1467,7 +1512,14 @@ impl Runtime {
             });
         }
         let Status::Running(r) = &mut self.status else {
-            return None;
+            // The script went with its music on: this boundary stops it.
+            let from = Some(self.music_on.take()?);
+            return Some(Work {
+                tick,
+                ask_authority: false,
+                calls: vec![Call::Music { from, to: None }],
+                sight: Vec::new(),
+            });
         };
         if r.pre == Some(tick) {
             return None;
@@ -1517,21 +1569,24 @@ impl Runtime {
         // machine that is not the authority shows none.
         let (messages, rest): (Vec<Call>, Vec<Call>) = std::mem::take(&mut r.pending)
             .into_iter()
-            .partition(|c| matches!(c, Call::Message(_) | Call::SoundTo { .. }));
+            .partition(|c| matches!(c, Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. }));
         let mut plays = Vec::new();
         let held = match r.authority {
             Some(true) => {
                 let mut outgoing = Vec::new();
                 let mut sounds = Vec::new();
+                let mut placed = Vec::new();
                 for c in messages {
                     match c {
                         Call::Message(o) => outgoing.push(o),
                         Call::SoundTo { to, path } => sounds.push((to, path)),
+                        Call::SoundAt { at, path } => placed.push((at, path)),
                         _ => {}
                     }
                 }
                 super::world::show::publish(m, r.vm.ir(), tick, outgoing);
                 plays = super::world::audio::publish(m, r.vm.ir(), tick, sounds);
+                plays.extend(super::world::audio::publish_placed(r.vm.ir(), tick, placed));
                 Vec::new()
             }
             None => messages,
@@ -1540,6 +1595,13 @@ impl Runtime {
         let ask_authority = r.authority.is_none();
         let mut calls = rest;
         calls.extend(plays);
+        if r.authority == Some(true) {
+            let music = r.vm.music().map(|t| r.vm.ir().tags[usize::from(t)].path.clone());
+            if music != self.music_on {
+                let from = std::mem::replace(&mut self.music_on, music.clone());
+                calls.push(Call::Music { from, to: music });
+            }
+        }
         // The next local player to ask for a pick, on the authority and
         // never in a film, which replays the picks it recorded.
         if r.authority == Some(true)
@@ -1788,6 +1850,7 @@ impl Runtime {
         self.send_show();
         self.send_walls(tick);
         self.send_markers(tick);
+        self.send_music(tick);
         self.send_picks(tick);
     }
 
@@ -1858,6 +1921,7 @@ impl Runtime {
         self.store.remove();
         // The script's bot goals end with it (`bots::objective::script`).
         ::bots::objective::script::clear(None);
+        self.silence_viewers();
         self.status = Status::Idle("the game ended");
         self.wall_cue = None;
         self.marker_cue = None;

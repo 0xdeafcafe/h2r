@@ -203,6 +203,24 @@ fn an_unknown_entity_is_dropped_after_30_ticks() {
     );
 }
 
+/// A line is found by its name in the speaker's own bank; a player's unit
+/// speaks none.
+#[test]
+fn a_said_line_is_found_by_name_in_the_units_own_bank() {
+    const SEEFOE: u32 = 0x0600_0123;
+    let (mut g, pool) = guest();
+    let unit = bind(&mut g, &pool, ENTITY, BODY);
+    voice(&mut g, BODY);
+    let row = 0x64800 + u32::from(VOCALIZATION) * 0x10;
+    g.put_u32(row + 4, SEEFOE);
+    let speaker = guest::speaker(&g, unit).unwrap().expect("an AI unit");
+    assert_eq!(guest::line_row(&g, speaker, SEEFOE), Ok(Some(VOCALIZATION)));
+    assert_eq!(guest::line_sound(&g, speaker, VOCALIZATION), Ok(Some(DatumHandle(SOUND))));
+    assert_eq!(guest::line_row(&g, speaker, SEEFOE + 1), Ok(None));
+    g.put_u32(BODY + 0x13c, 0xec70_0000);
+    assert!(guest::speaker(&g, unit).unwrap().is_none());
+}
+
 #[test]
 fn a_client_writes_no_damage_or_position() {
     let (mut g, pool) = guest();

@@ -2,7 +2,7 @@
 
 pub mod client;
 pub mod creature;
-mod dialogue;
+pub mod dialogue;
 pub mod host;
 #[cfg(feature = "rules")]
 pub mod pick;
@@ -44,10 +44,11 @@ fn show_state() -> Option<Vec<u8>> {
     }
 }
 
-/// Forgets the show cues and the state waiting for the channel, and the
+/// Forgets the show cues, said lines and state waiting for the channel, and the
 /// state a client holds: a new match, a lost host tick or a snapshot
 /// restore starts it all empty.
 fn clear_show_cues() {
+    drop(dialogue::take_said());
     #[cfg(feature = "rules")]
     crate::rules::world::show::clear_cues();
     #[cfg(feature = "rules")]
@@ -168,6 +169,9 @@ impl Feature for Capture {
                     state.host = host::Host::default();
                     reset_peers();
                 }
+            }
+            for line in dialogue::take_said() {
+                state.lines.push(line);
             }
             let lines = state.lines.take();
             state.last_tick = Some(tick);

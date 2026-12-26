@@ -255,6 +255,10 @@ pub fn carry(old: &Ir, new: &Ir, ext: &mut RulesExt) {
             .text
             .and_then(|t| u16::try_from(moved(old, new, Ty::Text, i32::from(t), -1)).ok());
     }
+    ext.music = ext
+        .music
+        .and_then(|t| u16::try_from(moved(old, new, Ty::Tag, i32::from(t), NONE)).ok())
+        .filter(|&t| new.tags.get(usize::from(t)).is_some_and(|t| t.group == crate::ir::TagGroup::Music));
     let api = new.header.api_version;
     for q in &mut ext.queue {
         let Some(entry) = caps::entry(q.entry, api) else {

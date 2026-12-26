@@ -83,6 +83,7 @@ word only before a string; a handler may name a variable `preset`.
 | `tag` | a tag path string (a table column or `set_loadout` argument) |
 | `weapon` | a tag path that must be a weapon's (checked against the weapon group at load); goes where a `tag` is wanted |
 | `sound` | a tag path that must be a sound's (`snd!`); the start gate blocks a map that lacks it, by name; goes where a `tag` is wanted |
+| `music` | a tag path that must be a looping sound's (`lsnd`), for `music(...)`; goes where a `tag` is wanted |
 | `vec` | a point or an offset in world units: `vec(x, y, z)` of three `fixed`, `a + b`, `a - b`, `v * k`, `v.x`, `o.position`, `o.velocity`, `length(v)`, `distance(a, b)`. The value of an expression or a `let`; never stored in a variable, option, table, parameter or result, and no `==`, order or `/` |
 | `T?` | `player?`, `team?`, `object?`, `zone?`, `tag?`, `weapon?`: a handle that may be `none` |
 | `Class` | a kit class name string, for `place_squad` and `on actor_kill` |
@@ -317,6 +318,7 @@ game answers it from its `enter` and `leave` events.
 | `object_pos`, `object_vel` | object, int axis (0 x, 1 y, 2 z) | none | read, fixed | named (`o.position`, `o.velocity` and `o.speed` are three reads each and a `vec_length`) |
 | `vec_length` | fixed, fixed, fixed | none | VM, fixed | `length(v)`, `distance(a, b)`, `o.speed`; exact over any 16.16 vector |
 | `teleport` | object, vec, or object, or object and vec offset | `objects.move` | queued | named (a position outside the world is a refused call, recorded, that moves nothing) |
+| `push` | object, vec | `objects.move` | queued | named (the vec added to the object's velocity, in world units a second; refused, recorded: over 50, a player's unit, a carried or attached object, a type that never moves) |
 | `move_to` | object, vec or object, time | `objects.move` | now | named (a mover in the VM's state, at most 16, one a second for an object, stepped each tick, `on arrive(o)` on its end tick; a time of 0 is one tick) |
 | `stop` | object | `objects.move` | now | named (ends the object's mover with no `on arrive`) |
 | `set_open` | object, bool | `objects.move` | now | named (a barrier put 64 units below its place and back; a put the world refuses closes it again in the state) |
@@ -325,9 +327,9 @@ game answers it from its `enter` and `leave` events.
 | `airborne`, `crouching`, `primed` | player | none | read, bool | named (`p.airborne`, `p.crouching`, `p.primed` read the biped's airborne bit, crouch request or primed pair word; the host needs `requires hud.superbounce`; the fake answers from the scenario's `body`) |
 | `sees` | object, object | none | VM, bool | named (`sees(a, b)`: nothing solid between two live objects. The first request reads false. The host traces retained pairs at the next tick boundary before handlers run, so the first answer takes one tick. The VM drops a pair after 30 ticks without a request. A 33rd pair is a script error.) |
 
-`push`, `launch` and `set_velocity` have no entry: they wait on R9 (how a
-client's own predicted biped takes a host-set velocity), so a script that
-names one is a compile error.
+`launch` has no entry: it waits on R9 (how a client's own predicted biped
+takes a host-set velocity). Nor has `set_velocity`: write
+`push(o, v - o.velocity)`. A script that names either is a compile error.
 
 `hud name: text at koth.hill` declares a widget at a HUD kit element (kinds
 `text`, `banner`, `meter`; at most 16), `waypoint name [at koth.mark]` a
@@ -335,7 +337,10 @@ waypoint (at most 8), and `section "Name"` splits the script for the
 outline and folding. A name is the declaration's number, a `const`.
 | `message` | player, team or `all`; text | `hud.message` | now | untraced |
 | `sound_to`, `sound_to_team`, `sound_to_all` | sound, player; sound, team; sound | `audio.play` | queued | named (played at each audience player's unit, and sent to every machine as a cue; a host with no sound-tag lookup refuses the script by the sound's path) |
-| `say`, `sound_at`, `music`, `music_stop`, `announce` | | `audio.play` | queued | not built, traced or untraced: refused by name (research R4, R5) |
+| `announce` | `"<block>.<event>"`, player | `audio.play` | queued | named (the game's own event about the player, with its line and announcer sound: `"flavor.killing_spree"`, `"general.gained_lead"`, `"ctf.flag_captured"`; the names are `EVENTS` in `crates/formats/rules/src/voice.rs`, and another is a compile error) |
+| `sound_at` | sound, vec or object | `audio.play` | queued | named (played at the point, or where the object or zone is, on every machine; whoever is near enough hears it) |
+| `music`, `music_stop` | music; none | `audio.play` | now | named (one looping sound, `lsnd`, on every machine until the other call, other music or the round's end; a host whose map lacks it refuses the script by its path) |
+| `say` | object, line | `audio.play` | queued | named (an AI unit speaks a line of its own voice on every machine: `say(o, "seefoe")`; the line is written in the call, and a map with no such line refuses the script) |
 | `place_squad` | squad, Class, int, label | `ai.squads` | queued | named |
 | `place_squad_at` | squad, Class, int, int, int | `ai.squads` | queued | named |
 | `hunt`, `erase_squad` | squad | `ai.squads` | queued | named |
@@ -402,7 +407,7 @@ exits 1.
 | `a set is only allowed in for each, count, first and pick` | a set used as a value |
 | `a vec is the value of an expression, not a type to store` | a `vec` variable, option, column, parameter or result: keep x, y and z as `fixed` |
 | `<move_along, face, attach, detach> is not built: ...` | a name of the objects slice that waits on research or the drop-ship slice |
-| `teleport moves an object, and x is a player ... (R9)` | `teleport` or `move_to` of a player |
+| `teleport moves an object, and x is a player ... (R9)` | `teleport`, `move_to` or `push` of a player |
 | `fn x calls itself; recursion is not allowed` | recursion |
 | `an int option needs a range: int 1..5` | `option n: int = 3` |
 | `can't compare time with int in "p.held >= 1". Write 1s for a second or 30t for ticks.` (`unit.mix`) | a `time` mixed with an `int`; also a `timer` set from an `int` option |
