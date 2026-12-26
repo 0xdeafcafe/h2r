@@ -895,6 +895,10 @@ pub mod method {
     pub const STRUCTURE_IMPORT: &str = "structure.import";
     pub const STRUCTURE_GET: &str = "structure.get";
     pub const STRUCTURE_EXPORT: &str = "structure.export";
+    // Structures of the player's pack (docs/apps/studio/structure-pack.md, "In a level").
+    pub const STRUCTURE_PACK: &str = "structure.pack";
+    pub const STRUCTURE_PLACED: &str = "structure.placed";
+    pub const STRUCTURE_PLACE: &str = "structure.place";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";

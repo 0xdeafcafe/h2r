@@ -3,6 +3,7 @@
 //! off the UI thread, and written as a derived package in the data
 //! directory. The window's dialog and `map.new` start the same build;
 //! when it is done the Maps list refreshes and the new map opens.
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -13,6 +14,9 @@ use super::{Action, App};
 
 /// What a finished build wrote: `starter_map::write`'s answer.
 pub type Written = starter_map::Written;
+
+/// Reads a map of the open source by its file stem.
+type Disc = dyn Fn(&str) -> Result<Vec<u8>, String>;
 
 /// A new map building on its own thread.
 pub struct Running {
@@ -77,11 +81,12 @@ impl App {
         replace: bool,
         template: Template,
     ) -> Result<(), String> {
-        self.start_new_map_mesh(title, kind, replace, template, None)
+        self.start_new_map_mesh(title, kind, replace, template, None, false)
     }
 
     /// [`Self::start_new_map_with`] over an imported mesh as the level's
-    /// structure (`structure.import`), or none.
+    /// structure (`structure.import`), or none. `again` builds a package's own
+    /// map again, with the structures of the pack that stand in it.
     pub fn start_new_map_mesh(
         &mut self,
         title: &str,
@@ -89,6 +94,7 @@ impl App {
         replace: bool,
         template: Template,
         mesh: Option<starter_map::Mesh>,
+        again: bool,
     ) -> Result<(), String> {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
@@ -125,7 +131,13 @@ impl App {
                     .map_err(|e| format!("reading {stem}: {e}"))
             };
             let r = starter_map::build_with(&template, &req, &disc, mesh.as_ref())
-                .and_then(|built| starter_map::write(&built, &data, replace))
+                .and_then(|built| {
+                    if again {
+                        starter_map::write_again(&built, &data, &disc)
+                    } else {
+                        starter_map::write(&built, &data, replace)
+                    }
+                })
                 .map_err(|e| e.to_string());
             let _ = tx.send(r);
         });
@@ -152,6 +164,35 @@ impl App {
         kind: Kind,
         mesh: starter_map::Mesh,
     ) -> Result<(), String> {
+        self.start_rebuild(name, kind, format!("replacing the structure of {name}..."), move |data, name, disc| {
+            starter_map::restructure(data, name, &mesh, disc)
+        })
+    }
+
+    /// Start building package `name`, a map made by New map, with exactly the
+    /// structures of `placed` standing in it (`structure.place`,
+    /// `starter_map::place_structures`).
+    pub(crate) fn start_place_structures(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        placed: starter_map::placed::Placements,
+    ) -> Result<(), String> {
+        self.start_rebuild(name, kind, format!("standing structures in {name}..."), move |data, name, disc| {
+            starter_map::place_structures(data, name, &placed, disc)
+        })
+    }
+
+    /// Start `work` on package `name` on its own thread, saying `doing`. It
+    /// is given the data directory, the name and a reader of the open
+    /// source's shared caches.
+    fn start_rebuild(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        doing: String,
+        work: impl FnOnce(&Path, &str, &Disc) -> starter_map::Result<Written> + Send + 'static,
+    ) -> Result<(), String> {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
         }
@@ -170,7 +211,7 @@ impl App {
         let package = name.to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let disc = |stem: &str| -> Result<Vec<u8>, String> {
+            let disc = move |stem: &str| -> Result<Vec<u8>, String> {
                 let (_, (path, region)) = locations
                     .iter()
                     .find(|(s, _)| s == stem)
@@ -179,11 +220,11 @@ impl App {
                     .read_base()
                     .map_err(|e| format!("reading {stem}: {e}"))
             };
-            let r = starter_map::restructure(&data, &package, &mesh, &disc).map_err(|e| e.to_string());
+            let r = work(&data, &package, &disc).map_err(|e| e.to_string());
             let _ = tx.send(r);
         });
         self.new_map_error = None;
-        self.info(format!("replacing the structure of {name}..."));
+        self.info(doing);
         self.new_map = Some(Running {
             title: name.to_owned(),
             kind,
