@@ -28,6 +28,7 @@ mod layout;
 mod light;
 mod light_bake;
 mod mesh_ask;
+mod playlist_table;
 mod games_page;
 mod imports_page;
 mod tool_pages;
@@ -2153,15 +2154,20 @@ impl Studio {
 
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         mesh_ask::draw(ui, app);
-        // Unsaved changes.
-        if app.pending().is_some() && app.edits.picker.is_none() && !ui.is_popup_open(UNSAVED) {
+        playlist_table::draw(ui, app);
+        // Unsaved changes. Its Save can ask about the playlists first.
+        if app.pending().is_some()
+            && app.edits.picker.is_none()
+            && app.playlist_table.ask.is_none()
+            && !ui.is_popup_open(UNSAVED)
+        {
             ui.open_popup(UNSAVED);
         }
         if let Some(_m) = controls::auto_dialog(ui, UNSAVED, None) {
             // An exit or a map change: every unsaved edit, one list.
             if app.pending_list().is_some() {
                 pending_edits::draw(ui, app);
-                if app.pending().is_none() {
+                if app.pending().is_none() || app.playlist_table.ask.is_some() {
                     ui.close_current_popup();
                 }
                 return;
@@ -2217,7 +2223,7 @@ impl Studio {
             // prompt offers Export map... for them (`App::save_to_edit_target`).
             let beyond = match (tool, app.save_target()) {
                 (Surface::Scene, SaveTarget::EditTarget(id)) => {
-                    Some((id, app.session.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
+                    Some((id, app.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
                 }
                 _ => None,
             };
@@ -2264,7 +2270,7 @@ impl Studio {
             });
             if let Some(a) = answer {
                 app.resolve(a);
-                if app.pending().is_none() {
+                if app.pending().is_none() || app.playlist_table.ask.is_some() {
                     ui.close_current_popup();
                 }
             }

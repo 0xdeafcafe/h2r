@@ -172,7 +172,7 @@ pub fn publish(scan: Scan) {
 /// being built, so not on the game's thread.
 pub fn trouble(id: &MapId) -> Option<String> {
     let scan = lock().clone()?;
-    scan.trouble(id, super::installed)
+    scan.trouble(id, super::read_installed)
 }
 
 #[cfg(test)]

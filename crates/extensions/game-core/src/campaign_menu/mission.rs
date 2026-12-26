@@ -61,11 +61,31 @@ pub fn running_map<M: GuestMemory + ?Sized>(m: &M) -> Option<u32> {
     m.u32(globals.wrapping_add(OPTIONS_MODE + OPT_MAP)).ok()
 }
 
+/// Whether [`Missions`] is installed: with `campaign-missions` off the
+/// level's own start holds for every player.
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// Say whether [`Missions`] is installed, as `super::install` finds it.
+pub(super) fn set_on(on: bool) {
+    ON.store(on, Ordering::SeqCst);
+}
+
 /// The starting location the running mission's campaign names, when its
-/// level has it.
+/// level has it. None with `campaign-missions` off: player 1 is then at the
+/// level's start, and the others belong round that one.
 pub fn start_of<M: GuestMemory + ?Sized>(m: &M) -> Option<u16> {
-    let want = super::setup_of(running_map(m)?)?.start?;
-    level_start(m, want).ok()
+    start_when(ON.load(Ordering::SeqCst), m, |map| super::setup_of(map)?.start)
+}
+
+fn start_when<M: GuestMemory + ?Sized>(
+    on: bool,
+    m: &M,
+    named: impl FnOnce(u32) -> Option<u32>,
+) -> Option<u16> {
+    if !on {
+        return None;
+    }
+    level_start(m, named(running_map(m)?)?).ok()
 }
 
 /// `want` as a starting location of the loaded level that a player can spawn
@@ -479,6 +499,17 @@ mod tests {
         player(&mut g, 2, Some([0.0; 3]));
         player(&mut g, 3, Some([10.0, 0.0, 0.0]));
         assert_eq!(pick_start(&g, 2, two), Ok(None));
+    }
+
+    /// With the feature off player 1 is at the level's own start, so the
+    /// extra players' grid is not laid round the campaign's.
+    #[test]
+    fn the_campaigns_start_counts_only_with_the_feature_on() {
+        let g = level();
+        let named = |map: u32| (map == MAP).then_some(2);
+        assert_eq!(start_when(true, &g, named), Some(2));
+        assert_eq!(start_when(false, &g, named), None);
+        assert_eq!(start_when(true, &g, |_| Some(9)), None, "the level has no such start");
     }
 
     #[test]

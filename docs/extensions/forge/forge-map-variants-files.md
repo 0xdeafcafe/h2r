@@ -192,8 +192,10 @@ the map variant the session opens.
    from the base map's netgame flags with the variant's edits,
    `forge_doc::games::goal_games`). A variant with goals for all five game
    types that use them says "Goals for every game type.", and one with none
-   says "No goals.". While the base map is not ready to read, the line
-   leaves the game types out. A variant that cannot
+   says "No goals.". Until they are read the line says
+   "Reading its goals...", and a variant whose base map is not hashed yet
+   says "Checking this map..." and cannot be chosen; the open picker fills
+   both in (`picker::Pick::refresh`). A variant that cannot
    be used is listed with its reason as its description and cannot be chosen.
 3. The lobby's panel shows the variant's name on the line under the
    map's (`lobby_mode::panel_lines`).
@@ -230,6 +232,21 @@ the map variant the session opens.
 
 The row is absent when the `forge` feature is off. Only the party
 leader picks, as for the map.
+
+### What the lobby knows without waiting
+
+A build holds the `Maps` until it is done, and a hash reads a whole map,
+so the game thread does neither. `map_variant::known` keeps the answers:
+
+| Asked for | Read by | Until then |
+|---|---|---|
+| a map's SHA-256 (`map_variant::installed`) | the `map-hashes` thread; `map_variant::prime` asks for each listed map with variants when the lobby first shows a catalogue | `Installed::Unread`: the Map Variant picker says "Checking this map...", Change Map's pane that it is checking the map's variants, the start gate has no verdict, and the lobby does not move to another map |
+| a variant's goals (`goals::describe`), by map path and document id | the `map-variant-goals` thread, which reads each base map's placements once | "Reading its goals..." |
+| a pick's document on a map not hashed yet (`map_variant::pick`) | the build's thread | `Building <name>...` |
+| a built package (`known::package`) | the game thread, only while nothing holds the maps | a pick asks again on the build's thread; a starting game looks in `<data>/maps` (`known::on_disk`) |
+
+A map's hash asked for during a build arrives after the build. Threads
+that may wait use `map_variant::read_installed`.
 
 ### Materialising for a match
 

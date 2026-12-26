@@ -116,6 +116,69 @@ fn every_way_into_playlists_asks_for_a_live_admin() {
 /// An entry round-trips with its Forge map variant: given by the asset
 /// `forge.variant.list` answers, saved beside the exported file, back with
 /// it, and taken off again. A variant of another map is refused by name.
+/// Map variants for another version of the file at `path`, beside it.
+fn mismatch(path: &std::path::Path) -> PathBuf {
+    use live_proto::hopper::map_variants::{Table, beside, write_beside};
+    let table = Table::from([((0, 0), live_proto::maps::MapId([1; 32]))]);
+    write_beside(path, b"another version", &table).unwrap();
+    beside(path)
+}
+
+#[test]
+fn a_save_over_map_variants_that_were_not_read_is_refused_until_confirmed() {
+    let (t, mut app, mut api) = with_playlists("playlist-mismatch");
+    let file = t.path("multiplayer_hopper.dat");
+    let beside = mismatch(&file);
+    let was = std::fs::read(&beside).unwrap();
+    let to = json!({"doc": "playlists", "path": file.display().to_string()});
+    let refused = |r: Reply| {
+        let e = r.unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{e}");
+        assert!(e.message.contains("another version of the playlist file"), "{e}");
+        assert_eq!(e.data.unwrap()["why"], "map_variants_mismatch");
+    };
+    refused(api.call(&mut app, m::DOC_SAVE_AS, to.clone()));
+    assert_eq!(std::fs::read(&beside).unwrap(), was);
+    let mut sure = to;
+    sure["replace_map_variants"] = json!(true);
+    call(&mut api, &mut app, m::DOC_SAVE_AS, sure);
+    assert!(!beside.exists(), "the entries have no map variants");
+
+    // The same for the package item Save updates.
+    let saved = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc": "playlists"}));
+    let beside = mismatch(std::path::Path::new(saved["path"].as_str().unwrap()));
+    refused(api.call(&mut app, m::DOC_SAVE, json!({"doc": "playlists"})));
+    assert!(beside.exists() && app.playlist_table.ask.is_none(), "the window asks nothing");
+    let again = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc": "playlists", "replace_map_variants": true}));
+    assert_eq!(again["path"], saved["path"]);
+    assert!(!beside.exists());
+}
+
+#[test]
+fn the_window_asks_before_a_save_replaces_map_variants_and_the_held_quit_goes_on() {
+    use crate::app::Answer;
+    let (t, mut app, _) = with_playlists("playlist-mismatch-ask");
+    let file = t.path("multiplayer_hopper.dat");
+    let beside = mismatch(&file);
+    let was = std::fs::read(&file).unwrap();
+    app.hoppers.edit(|h| h[0].title = "Edited".into());
+
+    app.dispatch(Action::SaveHopper);
+    let why = app.playlist_table.ask.as_ref().map(|a| a.why.clone()).unwrap();
+    assert!(why.contains("another version of the playlist file"), "{why}");
+    app.playlist_table_answer(false);
+    assert!(app.playlist_table.ask.is_none() && app.hoppers.is_dirty() && beside.exists());
+    assert_eq!(std::fs::read(&file).unwrap(), was);
+
+    // From the unsaved-changes prompt: Quit waits for the answer.
+    app.dispatch(Action::Quit);
+    app.resolve(Answer::Save);
+    assert!(app.playlist_table.ask.is_some() && app.pending().is_some());
+    app.playlist_table_answer(true);
+    assert!(!app.hoppers.is_dirty() && !beside.exists());
+    assert!(app.pending().is_none() && app.should_quit());
+}
+
 #[test]
 fn an_entry_round_trips_with_its_map_variant() {
     use live_proto::hopper::defaults;

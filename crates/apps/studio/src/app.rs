@@ -119,6 +119,7 @@ pub mod mesh_tool;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
+pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
 pub mod playtest_sim;
@@ -1016,6 +1017,8 @@ pub struct App {
     ground: ground::GroundBuild,
     /// The playlist editor.
     pub hoppers: HopperSession,
+    /// A playlist save waiting for the user's word on what it replaces.
+    pub playlist_table: playlist_table::PlaylistTable,
     /// The playlist shown (0..16).
     pub hopper_selected: usize,
     /// The preset picked for the shown playlist, before it is applied.
@@ -1393,6 +1396,7 @@ impl App {
             bot_nav: Default::default(),
             ground: Default::default(),
             hoppers: HopperSession::new(),
+            playlist_table: Default::default(),
             hopper_selected: 0,
             hopper_preset: None,
             log: Vec::new(),
@@ -1611,7 +1615,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty(),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2009,7 +2013,7 @@ impl App {
                         Err(e) => self.error(e),
                     }
                 }
-                if !browsed || self.session.is_dirty() {
+                if !browsed || self.tool_dirty(ToolKind::Scenario) {
                     self.save_map();
                 }
             }
@@ -2019,7 +2023,9 @@ impl App {
             }
             Action::ExportMap(path) => self.export_map(&path),
             Action::SaveHopper if self.edits.uses_target() => {
-                self.save_to_target(action);
+                if !self.playlist_save_asks(&action) {
+                    self.save_to_target(action);
+                }
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => self.save_to_target(action),
@@ -2818,6 +2824,9 @@ impl App {
         ) {
             self.set_tab_item(Doc::Playlists, None, None);
         }
+        if matches!(action, Action::SaveHopperAs(_) | Action::ExportPlaylist(_)) && self.playlist_save_asks(&action) {
+            return;
+        }
         match action {
             Action::OpenHopper(path) => match self.hoppers.open_path(&path) {
                 Ok((format, left_out)) => {
@@ -3130,7 +3139,7 @@ impl App {
     /// File > Save for a map with no home of its own: the tags' draft is
     /// filed as patches in package `id` (`App::save_tags`), and the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
-    /// "Saving"). The other edits (`Session::edits_beyond_lines`:
+    /// "Saving"). The other edits ([`App::edits_beyond_lines`]:
     /// placements first) are neither, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -3175,7 +3184,7 @@ impl App {
             }
             self.push_geometry_changes();
         }
-        let beyond = self.session.edits_beyond_lines();
+        let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
@@ -3207,13 +3216,14 @@ impl App {
     #[cfg(test)]
     pub(crate) fn save_map_package(&mut self, form: &scenario_edit::PackageForm) {
         self.push_bitmap_changes();
+        let paths = self.paths_now();
         let r = self.session.save_package(form);
         if self.session_result(r).is_some() {
-            self.package_saved();
+            self.package_saved(&paths);
         }
     }
 
-    fn package_saved(&mut self) {
+    fn package_saved(&mut self, paths: &path_tool::Recipes) {
         self.saved_path = None;
         self.refresh_packages();
         let dir = self
@@ -3226,7 +3236,9 @@ impl App {
             .any(|e| e.key() == dir)
             .then(|| dir.to_owned());
         let file = self.paths_file_in(&self.session.maps_dir().join(dir));
-        self.paths_saved(&file);
+        if self.paths_saved(&file, paths) {
+            self.paths_landed(paths);
+        }
     }
 
     fn map_output_refusal(path: &Path) -> Option<String> {

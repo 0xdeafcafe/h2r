@@ -107,6 +107,12 @@ pub trait Sources: Send + Sync {
     fn ready(&self, _map: u32) -> bool {
         true
     }
+    /// Whether [`Self::census`] of `map` with a saved Forge map opens its
+    /// document without waiting for the map's hash; when it does not, the
+    /// hash is asked for and this is false.
+    fn hashed(&self, _map: u32) -> bool {
+        true
+    }
 }
 
 /// The lobby's gate: the last key and its verdict.
@@ -163,9 +169,12 @@ impl Gate {
         if self.key.as_ref() == Some(&input.key) {
             return;
         }
-        if input.key.script.is_some() && !sources.ready(input.key.map) {
-            // The map's level is being made ready (it is asked for): no
-            // verdict yet, and the next refresh checks again.
+        let key = &input.key;
+        if key.script.is_some()
+            && (!sources.ready(key.map) || (key.forge_map.is_some() && !sources.hashed(key.map)))
+        {
+            // The map's level is being made ready, or the map hashed (it is
+            // asked for): no verdict yet, and the next refresh checks again.
             self.key = None;
             self.verdict = Verdict::Clear;
             return;
@@ -549,6 +558,11 @@ impl Sources for InGame {
         vfs::level_map::as_background_reader(|| !v.resolves_on_use(&path) || !v.prepare(&path))
     }
 
+    fn hashed(&self, map: u32) -> bool {
+        crate::map_select::short_name_of(map)
+            .is_none_or(|base| crate::map_variant::installed(&base) != crate::map_variant::Installed::Unread)
+    }
+
     fn store_stamp(&self) -> String {
         let store = content::store::tags_root(&self.data);
         level_store::key::Game::ALL
@@ -568,7 +582,7 @@ impl InGame {
             .map(|file| {
                 let base = crate::map_select::short_name_of(map)
                     .ok_or_else(|| format!("map {map} is not in the catalogue"))?;
-                let installed = crate::map_variant::installed(&base);
+                let installed = crate::map_variant::read_installed(&base);
                 forge::files::variants::load(&self.data, &base, file, installed.as_ref())
                     .map_err(|e| e.to_string())
             })

@@ -29,6 +29,20 @@ pub enum Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// Why the map variants beside the playlist file at `path` are not that
+/// file's, if they are not: opening it leaves them out, and a save there
+/// replaces them. None with nothing beside it.
+pub fn unread_map_variants(path: &Path) -> Option<String> {
+    // With no file they are for one that is gone.
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let table = match read_beside(path, &bytes) {
+        Ok(table) => table,
+        Err(why) => return Some(why),
+    };
+    let (file, _) = read_file(&bytes).ok()?;
+    map_variants::give(&mut model::load(&file), &table).err()
+}
+
 /// How the file was stored, so a save writes it back the same way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {

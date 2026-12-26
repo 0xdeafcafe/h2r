@@ -17,4 +17,4 @@ pub mod model;
 pub mod presets;
 pub mod session;
 
-pub use session::{EditView, Error, Format, HopperSession, read_file, write_file};
+pub use session::{EditView, Error, Format, HopperSession, read_file, unread_map_variants, write_file};

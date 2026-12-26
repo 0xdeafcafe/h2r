@@ -94,7 +94,15 @@ impl Maps for Fake {
     }
 }
 
+/// `fake`, its map's hash read, as the picker finds it.
 fn library(fake: Fake) -> SharedMaps {
+    let maps = unread(fake);
+    known::read(&known::shared(), &maps, "fixture");
+    maps
+}
+
+/// `fake` with nothing read yet.
+fn unread(fake: Fake) -> SharedMaps {
     Arc::new(Mutex::new(Box::new(fake)))
 }
 
@@ -158,6 +166,77 @@ fn a_build_holds_the_start_until_it_is_done() {
     release.send(()).unwrap();
     worker.join().unwrap();
     assert_eq!(hold(), None);
+}
+
+/// The build holds the maps until the test lets it go, so a wait anywhere
+/// below would never end.
+#[test]
+fn nothing_the_game_thread_asks_waits_for_a_build() {
+    clear();
+    let (dir, file) = store("Castle");
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let (began, building) = std::sync::mpsc::channel::<()>();
+    struct Held(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+    impl Maps for Held {
+        fn installed(&self, _: &str) -> Option<Sha256> {
+            Some(hash())
+        }
+        fn cached(&self, _: &MapId) -> Option<PathBuf> {
+            None
+        }
+        fn build(&mut self, _: &ForgeDoc) -> Result<PathBuf, Refusal> {
+            self.0.send(()).unwrap();
+            self.1.recv().unwrap();
+            Ok("built".into())
+        }
+    }
+    let maps: SharedMaps = Arc::new(Mutex::new(Box::new(Held(began, wait))));
+    known::read(&known::shared(), &maps, "fixture");
+    let first = pick(&dir.0, "fixture", None, &file, &maps).unwrap();
+    building.recv().unwrap();
+
+    // The map being built is known, and another is asked for.
+    assert_eq!(known::hash(&maps, "fixture"), Installed::Read(Some(hash())));
+    assert_eq!(known::hash(&maps, "other"), Installed::Unread);
+    assert!(known::reading());
+    // A game that loaded a package starts, and other picks are held.
+    assert_eq!(run_from(&maps, MapId([9; 32])), Ok(None));
+    let kit = pick_kit("fixture", None, "Builder", &maps).unwrap();
+    assert_eq!(hold().as_deref(), Some("Building fixture\u{2026}"));
+    let other = pick_kit("other", None, "Builder", &maps).unwrap();
+    assert_eq!(hold().as_deref(), Some("Building other\u{2026}"));
+
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    for worker in [first, kit, other] {
+        worker.join().unwrap();
+    }
+    assert_eq!(hold(), None);
+    assert_eq!(picked().unwrap().map, "other", "the builds before it left the pick alone");
+    assert_eq!(known::hash(&maps, "other"), Installed::Read(Some(hash())));
+}
+
+#[test]
+fn a_pick_on_a_map_not_hashed_yet_opens_on_the_builds_thread() {
+    clear();
+    let (dir, file) = ground_store("Basin");
+    let before = known::changes();
+    let maps = unread(installed());
+    let worker = pick(&dir.0, "fixture", Some(7), &file, &maps).expect("a thread reads the hash");
+    assert!(ground_on(Some(7)), "the list says so already");
+    worker.join().unwrap();
+    assert!(known::changes() > before, "an open picker looks again");
+    let id = picked().unwrap().id.expect("the document opened");
+    assert_eq!(package().unwrap().0, id);
+    sync(Some(7));
+    assert_eq!(crate::lobby_start::map_variant(), Some(id));
+
+    // One this machine cannot use is refused there too.
+    clear();
+    let maps = unread(Fake::default());
+    pick(&dir.0, "fixture", Some(7), &file, &maps).unwrap().join().unwrap();
+    assert_eq!(refusal().unwrap().code, "variant_base_missing");
 }
 
 #[test]
@@ -506,6 +585,21 @@ fn a_replica_runs_the_document_of_the_package_it_loaded() {
     assert_eq!(begin_run_replica(), Ok(()));
     assert_eq!(running(), None);
     set_loaded(None);
+}
+
+/// A game that starts while a build holds the maps finds its package where
+/// the builds write them.
+#[test]
+fn a_built_package_is_found_on_disk_by_its_id() {
+    let data = Dir::new();
+    let maps = content::store::maps_dir(&data.0);
+    let staged = maps.join("staged");
+    fs::create_dir_all(&staged).unwrap();
+    let id = write_package(&staged, &doc("Basin"));
+    assert_eq!(known::on_disk(&data.0, &id), None);
+    let dir = maps.join(format!("forge-{}", &id.to_string()[..16]));
+    fs::rename(&staged, &dir).unwrap();
+    assert_eq!(known::on_disk(&data.0, &id), Some(dir));
 }
 
 /// `MapGate` builds a member's variant through the installed maps: the

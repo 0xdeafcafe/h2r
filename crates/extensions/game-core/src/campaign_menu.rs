@@ -685,6 +685,7 @@ pub fn install(
     let missions = registry
         .add(&mission::Missions { state, vfs, run: Arc::default() })
         .map_err(|e| anyhow::anyhow!("campaign missions: {e}"))?;
+    mission::set_on(missions);
     if !missions {
         logging::info!(
             target: "campaigns", "features.{} is off; a campaign's start and end for a mission are not used", mission::FEATURE

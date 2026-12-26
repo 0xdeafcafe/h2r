@@ -196,6 +196,26 @@ fn two_paths_keep_their_own_pieces() {
 }
 
 #[test]
+fn forge_mode_in_the_middle_of_a_drag_puts_the_point_back() {
+    use crate::app::path_tool::{Drag, Grip};
+    let t = Temp::new("path-drag-forge");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::PATH_ADD, line(3));
+    app.path_set_tool(true).unwrap();
+    app.path_select(Some("path-1")).unwrap();
+    let before = app.path_tool.doc.clone();
+    // As the viewport moves a point.
+    app.path_tool.drag = Some(Drag { grip: Grip::Point(1), before: before.clone(), from: [0.0; 2], moving: true });
+    app.path_tool.doc.recipe.points[1].position = [9.0, 0.0, 0.0];
+    app.path_touch();
+
+    app.forge_mode_begin("fixture", forge_doc::Sha256::of(b"an invented map")).unwrap();
+    app.paths_follow();
+    assert!(!app.path_tool.on && app.path_tool.drag.is_none() && !app.path_tool.dirty);
+    assert_eq!(app.path_tool.doc, before);
+}
+
+#[test]
 fn baking_forgets_the_recipe_and_keeps_the_pieces() {
     let t = Temp::new("path-bake");
     let (mut api, mut app) = level(&t);
@@ -205,6 +225,34 @@ fn baking_forgets_the_recipe_and_keeps_the_pieces() {
     assert!(paths(&mut api, &mut app).is_empty());
     assert_eq!(weapons(&app), placed);
     assert_eq!(refused(&mut api, &mut app, m::PATH_BAKE, json!({"id": "path-1"})).0, code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_baked_path_leaves_the_map_unsaved_until_its_file_forgets_it() {
+    let t = Temp::new("path-bake-unsaved");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // Two pieces in the room the two placed weapons leave: nothing grows.
+    app.dispatch(Action::DeleteEntry(BlockKind::Weapons, 0));
+    app.dispatch(Action::DeleteEntry(BlockKind::Weapons, 0));
+    let two = json!({"recipe": {"spacing": {"mode": "count", "count": 2}}, "id": "fence"});
+    call(&mut api, &mut app, m::PATH_ADD, with(line(3), two));
+    let saved = t.path("saved.map");
+    app.dispatch(Action::SaveMapAs(saved.clone()));
+    let file = crate::app::path_tool::paths_file_beside(&saved);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("fence"));
+    assert!(!app.tool_dirty(crate::app::ToolKind::Scenario));
+
+    call(&mut api, &mut app, m::PATH_BAKE, json!({"id": "fence"}));
+    assert!(!app.session.is_dirty(), "the scenario is as it was saved");
+    assert!(app.tool_dirty(crate::app::ToolKind::Scenario), "the file still has the path");
+    app.dispatch(Action::Quit);
+    assert!(app.pending().is_some() && !app.should_quit());
+    app.resolve(crate::app::Answer::Cancel);
+
+    app.dispatch(Action::Save);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("fence"));
+    assert!(!app.tool_dirty(crate::app::ToolKind::Scenario), "{:?}", app.log().last());
 }
 
 #[test]
@@ -336,6 +384,21 @@ fn a_drawing_waits_while_a_placed_path_is_picked() {
 }
 
 #[test]
+fn a_drawing_set_aside_outlives_undoing_the_path_picked_over_it() {
+    let t = Temp::new("path-draft-undo");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::PATH_ADD, line(3));
+    call(&mut api, &mut app, m::PATH_ADD, line(4));
+    call(&mut api, &mut app, m::PATH_TOOL, json!({"on": true, "through": [[0, 5, 0], [1, 5, 0], [2, 6, 0]]}));
+    call(&mut api, &mut app, m::PATH_TOOL, json!({"select": "path-2"}));
+    app.session.undo();
+    app.paths_follow();
+    call(&mut api, &mut app, m::PATH_TOOL, json!({"select": "path-1"}));
+    let back = call(&mut api, &mut app, m::PATH_TOOL, json!({"select": ""}));
+    assert_eq!(back["recipe"]["points"].as_array().unwrap().len(), 3);
+}
+
+#[test]
 fn every_scenery_piece_has_its_own_object_id() {
     let t = Temp::new("path-ids");
     let (mut api, mut app) = level(&t);
@@ -389,10 +452,21 @@ fn a_saved_map_keeps_its_recipes_beside_it_and_opens_with_them() {
     let set = call(&mut api, &mut again, m::PATH_SET, json!({"id": "fence", "recipe": {"spacing": {"mode": "piece_length"}}}));
     assert_eq!((set["placed"].as_array().unwrap().len(), weapons(&again).len()), (3, 3));
 
+    // Kept as pieces alone, the path is still in the file: a map whose Save
+    // goes to an edit target names it, and a whole copy is its save.
+    let mut kept = open(&t);
+    call(&mut api, &mut kept, m::PATH_BAKE, json!({"id": "fence"}));
+    kept.dispatch(Action::Save);
+    assert!(kept.log().iter().any(|l| l.status.is_error() && l.status.text().contains("paths")), "{:?}", kept.log().last());
+    assert!(kept.tool_dirty(crate::app::ToolKind::Scenario));
+    kept.dispatch(Action::ExportMap(t.path("copy.map")));
+    assert!(t.path("copy.map").is_file() && !kept.tool_dirty(crate::app::ToolKind::Scenario));
+
     // A recipe file that does not read is left alone.
     std::fs::write(&file, "{").unwrap();
     let mut broken = open(&t);
     assert!(paths(&mut api, &mut broken).is_empty());
-    broken.paths_saved(&file);
+    let recipes = broken.paths_now();
+    broken.paths_saved(&file, &recipes);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
 }

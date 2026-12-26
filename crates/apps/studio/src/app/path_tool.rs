@@ -346,6 +346,10 @@ pub struct PathTool {
     preview: Option<Preview>,
     /// A recipe file that did not read: a save leaves it alone.
     unread: Option<PathBuf>,
+    /// How many recipes the map's file may still hold were forgotten
+    /// ([`App::path_bake`]), and how many of those a save has written.
+    baked: u32,
+    baked_saved: u32,
 }
 
 impl PathTool {
@@ -395,9 +399,12 @@ impl App {
     /// Follow the open level: another one drops the paths of the last and
     /// reads its own; an edit or an undo finds the paths again.
     pub fn paths_follow(&mut self) {
-        // Forge mode, or a level closed, takes the tool away.
+        // Forge mode, or a level closed, takes the tool away, as Esc in a
+        // drag: the point goes back, or it would be written where the drag
+        // had it when the tool returns.
         if self.path_tool.on && self.path_off().is_some() {
-            (self.path_tool.on, self.path_tool.drag, self.path_tool.picker) = (false, None, None);
+            self.path_cancel_drag();
+            (self.path_tool.on, self.path_tool.picker) = (false, None);
         }
         let world = self.session.world_rev();
         if self.path_tool.world != Some(world) {
@@ -487,7 +494,10 @@ impl App {
             Some(id) => {
                 let p = t.placed.iter().find(|p| p.id == id).ok_or_else(|| format!("no path {id:?} on this level"))?;
                 let doc = t.revisions[p.revision].doc.clone();
-                if t.id.is_none() && !t.doc.recipe.points.is_empty() {
+                // An undone path's curve comes back with Redo: it does not
+                // take the place of a drawing already set aside.
+                let undone = t.was.is_some() && t.draft.is_some();
+                if t.id.is_none() && !t.doc.recipe.points.is_empty() && !undone {
                     t.draft = Some(std::mem::take(&mut t.doc));
                 }
                 doc
@@ -787,7 +797,9 @@ impl App {
     }
 
     /// Forget path `id`'s recipe and leave its pieces as plain placements.
-    /// It writes nothing in the scenario, so it is no undo step.
+    /// It writes nothing in the scenario, so it is no undo step; the map's
+    /// recipe file holds the path until a save, so the map counts as
+    /// unsaved ([`Self::paths_unsaved`]).
     pub fn path_bake(&mut self, id: &str) -> Result<usize, String> {
         self.paths_follow();
         let n = self.path_tool.find(id).ok_or_else(|| format!("no path {id:?} on this level"))?.entries.len();
@@ -796,6 +808,11 @@ impl App {
         }
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
+        // The file it is in, or will be once the write under way lands.
+        let file = self.saved_path().map(paths_file_beside).or_else(|| self.paths_file());
+        if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (self.saves.busy() || f.exists())) {
+            self.path_tool.baked += 1;
+        }
         self.paths_follow();
         self.info(format!("{id} is {n} plain placements"));
         Ok(n)
@@ -924,16 +941,10 @@ impl App {
         dir.join("sources").join(self.session.map_name().unwrap_or("map")).join(FILE)
     }
 
-    /// Write the recipes to `file`, once the placements they made are
-    /// saved. With no path and no file there is nothing to write.
-    pub fn paths_saved(&mut self, file: &Path) {
+    /// The recipes of the paths the level has now. A save takes them with
+    /// the map it writes: both are of the same moment.
+    pub fn paths_now(&mut self) -> Recipes {
         self.paths_follow();
-        if self.path_tool.placed.is_empty() && !file.exists() {
-            return;
-        }
-        if self.path_tool.unread.as_deref() == Some(file) {
-            return self.error(format!("the paths are not saved: {} did not read, so it is left as it is", file.display()));
-        }
         let paths = self
             .path_tool
             .placed
@@ -943,15 +954,52 @@ impl App {
                 Stored { id: p.id.clone(), recipe: doc.recipe.clone(), pieces: doc.pieces.iter().map(|p| self.path_stored(p)).collect() }
             })
             .collect();
-        let written = serde_json::to_string_pretty(&StoredPaths { paths }).map_err(|e| e.to_string()).and_then(|text| {
+        Recipes { stored: StoredPaths { paths }, unread: self.path_tool.unread.clone(), baked: self.path_tool.baked }
+    }
+
+    /// Whether the open map's recipe file holds a path its pieces were
+    /// kept without: opening the map again would bring it back.
+    pub fn paths_unsaved(&self) -> bool {
+        let t = &self.path_tool;
+        t.world == Some(self.session.world_rev()) && t.baked != t.baked_saved
+    }
+
+    /// What of the open map only a save of the whole map keeps: the
+    /// scenario's own ([`scenario_edit::Session::edits_beyond_lines`]) and
+    /// its paths' recipes.
+    pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
+        let mut beyond = self.session.edits_beyond_lines();
+        beyond.extend(self.paths_unsaved().then_some("paths"));
+        beyond
+    }
+
+    /// The open map's own save wrote `recipes`: a path kept as pieces since
+    /// is still unsaved.
+    pub fn paths_landed(&mut self, recipes: &Recipes) {
+        self.path_tool.baked_saved = recipes.baked;
+    }
+
+    /// Write `recipes` to `file`, once the placements they made are saved.
+    /// With no path and no file there is nothing to write. False when they
+    /// could not be written; the log says why.
+    pub fn paths_saved(&mut self, file: &Path, recipes: &Recipes) -> bool {
+        if recipes.stored.paths.is_empty() && !file.exists() {
+            return true;
+        }
+        if recipes.unread.as_deref() == Some(file) {
+            self.error(format!("the paths are not saved: {} did not read, so it is left as it is", file.display()));
+            return false;
+        }
+        let written = serde_json::to_string_pretty(&recipes.stored).map_err(|e| e.to_string()).and_then(|text| {
             if let Some(dir) = file.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
             std::fs::write(file, text + "\n").map_err(|e| e.to_string())
         });
-        if let Err(e) = written {
+        if let Err(e) = &written {
             self.error(format!("the map is saved, its paths are not: {}: {e}", file.display()));
         }
+        written.is_ok()
     }
 
     fn path_stored(&self, piece: &Piece) -> StoredPiece {
@@ -1039,6 +1087,16 @@ impl App {
 /// The recipe file beside the map file `map`: `<name>.paths.json`.
 pub fn paths_file_beside(map: &Path) -> PathBuf {
     map.with_extension(FILE)
+}
+
+/// A level's recipes, taken when its save began ([`App::paths_now`]).
+#[derive(Clone, Debug)]
+pub struct Recipes {
+    stored: StoredPaths,
+    /// The recipe file that did not read when the level opened.
+    unread: Option<PathBuf>,
+    /// [`PathTool`]'s count when they were taken.
+    baked: u32,
 }
 
 /// The recipe file: what a saved map's paths were made from.

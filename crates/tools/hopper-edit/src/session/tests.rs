@@ -186,8 +186,10 @@ fn a_map_variant_is_saved_beside_the_file() {
     // The file changed under it: the table's rows are not for this one.
     let mut other = sample();
     other.image_mut()[0x6140 + 0x48 + 0x248] ^= 1;
+    assert_eq!(unread_map_variants(&path), None, "they are this file's");
     std::fs::write(&path, other.image()).unwrap();
     let (_, left_out) = again.open_path(&path).unwrap();
+    assert_eq!(unread_map_variants(&path), left_out, "a save here would lose them");
     assert!(left_out.unwrap().contains("another version of the playlist file"));
     assert_eq!(again.hoppers().unwrap()[2].records[0].map_variant, None);
 
@@ -196,4 +198,5 @@ fn a_map_variant_is_saved_beside_the_file() {
     assert!(s.is_dirty());
     s.save_to(&path).unwrap();
     assert!(!beside(&path).exists());
+    assert_eq!(unread_map_variants(&path), None, "nothing beside it");
 }

@@ -141,4 +141,6 @@ mission otherwise, or a host that sent no fingerprint for a mission this
 copy sets, is refused before the lobby. System Link needs no check: it
 offers no co-op campaign (`lobby_tabs::Reason::CoOpNotOnSystemLink`).
 The feature `campaign-missions` holds the start and the end
-([switches.md](../../runtime/switches.md)).
+([switches.md](../../runtime/switches.md)). With it off every player
+starts by the level: `campaign_menu::mission::start_of` names no start for
+the co-op grid either.

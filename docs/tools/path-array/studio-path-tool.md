@@ -33,7 +33,7 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
 | Shift-click the ground with a path picked | adds a point to it |
 | Delete | takes the picked point out, unless a placement is selected |
 | Enter | places a new path |
-| Esc | steps out: the drag, the picked point, the picked path or drawing, then the tool |
+| Esc | steps out: the drag, the picked point, the picked path or drawing, then the tool. Forge mode takes the tool away and puts a dragged point back as Esc does |
 
 The panel down the picture's right edge holds the rest.
 
@@ -60,11 +60,11 @@ A placed path is a set of entries in the scenario's own placement blocks (scener
 | A piece takes its model's length along X to start with, and sits with its model's middle on the curve | `App::path_piece` |
 | A block with a rotation takes yaw, pitch and roll; one with a facing takes yaw alone. A block with no scale field ignores the scale, and the panel says so | `App::path_entries` |
 | Each scenery piece gets an object id of its own | `App::path_entries` |
-| **Keep pieces only** (`path.bake`) forgets the recipe. The scenario does not change, so it is no undo step | `App::path_bake` |
+| **Keep pieces only** (`path.bake`) forgets the recipe. The scenario does not change, so it is no undo step. A recipe the map's file holds is there until a save, so the map counts as unsaved and Save writes the file without it | `App::path_bake`, `App::paths_unsaved` |
 
 ### Where the recipes are kept
 
-The recipes are JSON, written when the map that holds their pieces is written.
+The recipes are JSON, written when the map that holds their pieces is written. They are the ones the level had when the save began (`App::paths_now`), as the map is, so a path changed during the write is unsaved in both.
 
 | Map | File |
 |---|---|
@@ -145,7 +145,7 @@ In Studio:
 - Points sit on the ground where they are clicked. The pieces between them follow the curve, not the ground.
 - The preview draws the first 1000 boxes (`PREVIEW_BOXES`); the budget counts them all.
 - A drawing that is not placed has no undo of its own and is not in the unsaved list.
-- Saving to an edit target stores no placements, and so no paths. **Export map** writes both.
+- Saving to an edit target stores no placements, and so no paths: Save names them as not saved. **Export map** writes both.
 
 ## Evidence
 

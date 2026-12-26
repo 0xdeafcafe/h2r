@@ -36,6 +36,8 @@ struct Running {
     /// `Saving lockout`.
     label: String,
     started: Instant,
+    /// The paths' recipes as the map was.
+    paths: path_tool::Recipes,
     rx: mpsc::Receiver<(SaveJob, Result<Saved, String>)>,
 }
 
@@ -149,9 +151,10 @@ impl App {
             Ok(job) => job,
             Err(e) => return self.error(e.to_string()),
         };
+        let paths = self.paths_now();
         if !self.aside() {
             let r = job.write().map_err(|e| e.to_string());
-            return self.land_save(&job, kind, r);
+            return self.land_save(&job, kind, &paths, r);
         }
         let map = self.session.map_name().unwrap_or("the map");
         let label = match &kind {
@@ -169,7 +172,7 @@ impl App {
         if let Err(e) = spawned {
             return self.error(format!("the save did not start: {e}"));
         }
-        self.saves.running = Some(Running { kind, label, started: Instant::now(), rx });
+        self.saves.running = Some(Running { kind, label, started: Instant::now(), paths, rx });
     }
 
     /// Take the write in flight once it is done. [`App::poll_loads`] calls
@@ -185,7 +188,7 @@ impl App {
         };
         let running = self.saves.running.take().expect("checked above");
         match done {
-            Some((job, r)) => self.land_save(&job, running.kind, r),
+            Some((job, r)) => self.land_save(&job, running.kind, &running.paths, r),
             None => self.error("the save stopped"),
         }
         if std::mem::take(&mut self.saves.bake) {
@@ -214,20 +217,26 @@ impl App {
         }
     }
 
-    /// What follows a write. One that lands on another map (its own was
-    /// closed meanwhile) says what it wrote and leaves that map alone.
-    fn land_save(&mut self, job: &SaveJob, kind: Kind, r: Result<Saved, String>) {
+    /// What follows a write: `paths`, the recipes of the paths in it, go
+    /// beside it. One that lands on another map (its own was closed
+    /// meanwhile) says what it wrote and leaves that map alone.
+    fn land_save(&mut self, job: &SaveJob, kind: Kind, paths: &path_tool::Recipes, r: Result<Saved, String>) {
         let saved = match r {
             Ok(saved) => saved,
             Err(e) => return self.error(e),
         };
         let n = saved.bytes();
         let open = self.session.is_of_open_map(job);
+        let beside = match &kind {
+            Kind::As(path) | Kind::Export(path) => Some(path_tool::paths_file_beside(path)),
+            Kind::Package => None,
+        };
+        // The write is the open map's own save, not a copy of it.
+        let mut own = false;
         match kind {
             Kind::As(path) if open => {
-                self.session.landed(job, &saved);
+                own = self.session.landed(job, &saved);
                 self.info(self.session.status().to_owned());
-                self.paths_saved(&path_tool::paths_file_beside(&path));
                 self.saved_path = Some(path);
             }
             Kind::As(path) => self.info(format!("saved {} ({n} bytes)", path.display())),
@@ -235,7 +244,7 @@ impl App {
                 self.game_maps_stale = true;
                 if self.session.landed(job, &saved) {
                     self.info(self.session.status().to_owned());
-                    self.package_saved();
+                    self.package_saved(paths);
                 } else {
                     self.refresh_packages();
                     self.info(format!("saved the map package ({n} bytes)"));
@@ -247,19 +256,22 @@ impl App {
                     SaveTarget::Package(dir) => Some(dir.display().to_string()),
                     SaveTarget::EditTarget(_) | SaveTarget::Nothing => None,
                 };
-                if open {
-                    self.paths_saved(&path_tool::paths_file_beside(&path));
-                }
                 match home.filter(|_| open) {
                     Some(home) => {
                         self.info(format!("exported {} ({n} bytes); Save still writes {home}", path.display()));
                     }
                     None => {
-                        self.session.landed(job, &saved);
+                        own = self.session.landed(job, &saved);
                         self.info(format!("exported {} ({n} bytes)", path.display()));
                     }
                 }
             }
+        }
+        if let Some(file) = beside
+            && self.paths_saved(&file, paths)
+            && own
+        {
+            self.paths_landed(paths);
         }
     }
 }
