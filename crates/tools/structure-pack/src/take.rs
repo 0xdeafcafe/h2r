@@ -499,6 +499,24 @@ mod tests {
     }
 
     #[test]
+    fn a_loose_rock_is_a_structure_of_one_piece() {
+        let mut s = Sketch::new();
+        s.ground([-9.0, -9.0], [9.0, 9.0], 0.0);
+        for (number, x) in [(4, 0.0), (5, 3.0)] {
+            s.part = Part::Object(number);
+            s.cuboid([x, 0.0, -0.5], [x + 1.0, 1.0, 1.0], GROUND);
+        }
+        let level = s.level();
+        // No volume, and ground stays behind: its number is enough.
+        let mut r = recipe(Vec::new());
+        r.placements = Some(vec![5]);
+        let t = took(&level, &r);
+        assert_eq!((t.placements.as_slice(), t.faces.len()), (&[5][..], 12));
+        assert_eq!((t.split, t.cuts.len(), t.ground), (0, 0, 0));
+        assert_eq!(t.bounds, [[3.0, 0.0, -0.5], [4.0, 1.0, 1.0]]);
+    }
+
+    #[test]
     fn rooms_glass_and_what_is_left_out() {
         let mut s = Sketch::new();
         for (room, x) in [(0, 0.0), (1, 10.0)] {
