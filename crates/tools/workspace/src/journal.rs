@@ -2,9 +2,10 @@
 //! into a package appends one change to `journal.yaml` in the package
 //! folder. A change has an id (`c-0001`), a name Studio makes from its rows,
 //! a time, an author and its rows: a field's disc, before and after values
-//! in a patch, a whole patch added, replaced or removed, or a file of the
+//! in a patch, a whole patch added, replaced or removed, a file of the
 //! package added, replaced or removed with its old and new bytes kept under
-//! `journal.blobs/` by hash. No `git`.
+//! `journal.blobs/` by hash, or a manifest field or item (`manifest.rs`).
+//! No `git`.
 //!
 //! ```yaml
 //! format: 1
@@ -36,6 +37,9 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
 use crate::patches::{self, Patch};
+
+mod manifest;
+pub use manifest::{HeaderRow, ItemRow, diff_manifest, undo_manifest};
 
 /// The journal's file in a package folder.
 pub const FILE: &str = "journal.yaml";
@@ -87,6 +91,8 @@ pub enum Row {
     Field(FieldRow),
     Patch(PatchRow),
     File(FileRow),
+    Header(HeaderRow),
+    Item(ItemRow),
 }
 
 /// A field's line in a plain `set` patch. `before` absent: the package did
@@ -190,21 +196,33 @@ enum Spot<'a> {
     Field(&'a str, &'a str, &'a str),
     Patch(&'a str),
     File(&'a str),
+    Header(&'a str),
 }
 
 impl Row {
-    fn spot(&self) -> Spot<'_> {
-        match self {
+    /// The place an item row writes is the item ([`ItemRow::wrote`]).
+    fn spot(&self) -> Option<Spot<'_>> {
+        Some(match self {
             Row::Field(f) => Spot::Field(&f.patch, &f.key, &f.field),
             Row::Patch(p) => Spot::Patch(&p.patch),
             Row::File(f) => Spot::File(&f.file),
-        }
+            Row::Header(h) => Spot::Header(&h.field),
+            Row::Item(_) => return None,
+        })
     }
 
     fn overlaps(&self, o: &Row) -> bool {
+        match (self, o) {
+            (Row::Item(a), Row::Item(b)) => return a.overlaps(b),
+            (Row::Item(i), Row::File(f)) | (Row::File(f), Row::Item(i)) => {
+                return f.item.as_ref().is_some_and(|it| i.wrote(it));
+            }
+            _ => {}
+        }
         match (self.spot(), o.spot()) {
-            (Spot::Field(p, ..), Spot::Patch(q)) | (Spot::Patch(p), Spot::Field(q, ..)) => p == q,
-            (a, b) => a == b,
+            (Some(Spot::Field(p, ..)), Some(Spot::Patch(q))) | (Some(Spot::Patch(p)), Some(Spot::Field(q, ..))) => p == q,
+            (Some(a), Some(b)) => a == b,
+            _ => false,
         }
     }
 
@@ -214,6 +232,8 @@ impl Row {
             Row::Field(f) => format!("{} {}", short(&f.key), f.field),
             Row::Patch(p) => format!("{} (patch {})", short(&p.key), p.patch),
             Row::File(f) => f.file.clone(),
+            Row::Header(h) => format!("package {}", h.field),
+            Row::Item(i) => format!("item {}", i.label()),
         }
     }
 }
@@ -358,14 +378,16 @@ fn plural(n: usize, one: &str) -> String {
 
 /// The name Studio gives a change from its rows: one field
 /// `battle_rifle · rounds 8 → 10`; one tag `battle_rifle · 3 fields`;
-/// several `3 tags · 7 fields`; a file `Added sounds/br.wav`.
+/// several `3 tags · 7 fields`; a file `Added sounds/br.wav`; a manifest
+/// field `package · credit.release 1 → 2`; an item
+/// `rules/slayer.rules · item added`.
 pub fn name_of(rows: &[Row]) -> String {
     let keys: std::collections::BTreeSet<&str> = rows
         .iter()
         .filter_map(|r| match r {
             Row::Field(f) => Some(f.key.as_str()),
             Row::Patch(p) => Some(p.key.as_str()),
-            Row::File(_) => None,
+            Row::File(_) | Row::Header(_) | Row::Item(_) => None,
         })
         .collect();
     let fields = rows.iter().filter(|r| matches!(r, Row::Field(_))).count();
@@ -380,7 +402,9 @@ pub fn name_of(rows: &[Row]) -> String {
     if rows.is_empty() {
         return "No change".into();
     }
-    if keys.is_empty() && files.len() == 1 {
+    let headers = rows.iter().filter(|r| matches!(r, Row::Header(_))).count();
+    let items = rows.iter().filter(|r| matches!(r, Row::Item(_))).count();
+    if rows.len() == 1 && files.len() == 1 {
         let f = files[0];
         let verb = match f.op {
             Op::Add => "Added",
@@ -418,6 +442,13 @@ pub fn name_of(rows: &[Row]) -> String {
                 };
                 return format!("{} · {what}", short(&p.key));
             }
+            Row::Header(h) => {
+                return match &h.after {
+                    Some(_) => format!("package · {} {} → {}", h.field, word(&h.before), word(&h.after)),
+                    None => format!("package · {} taken out", h.field),
+                };
+            }
+            Row::Item(i) => return i.name(),
             Row::File(_) => {}
         }
     }
@@ -430,8 +461,10 @@ pub fn name_of(rows: &[Row]) -> String {
     if fields + whole > 0 {
         parts.push(if whole == 0 { plural(fields, "field") } else { plural(fields + whole, "change") });
     }
-    if !files.is_empty() {
-        parts.push(plural(files.len(), "file"));
+    for (n, one) in [(files.len(), "file"), (items, "item"), (headers, "package field")] {
+        if n > 0 {
+            parts.push(plural(n, one));
+        }
     }
     parts.join(" · ")
 }
@@ -614,6 +647,13 @@ pub struct Plan {
     /// `Some` when a row is a patch's: the list to write.
     pub patches: Option<Vec<Patch>>,
     pub files: Vec<FileUndo>,
+    /// The change's manifest rows, which [`undo_manifest`] puts back.
+    pub manifest: Vec<Row>,
+}
+
+/// Why change `id` is not reverted: `what` holds something else.
+fn outside(id: &str, what: &str) -> String {
+    format!("{what} is not what {id} left: a write outside the journal changed it, so {id} is not reverted")
 }
 
 /// Where `list` puts patch `p` back: before the first patch with a larger
@@ -652,14 +692,14 @@ pub fn plan_revert(
             }
         }
     }
-    let outside = |what: String| {
-        Err(format!("{what} is not what {id} left: a write outside the journal changed it, so {id} is not reverted"))
-    };
+    let outside = |what: String| Err(outside(id, &what));
     let mut out = list.to_vec();
     let mut touched = false;
     let mut files = Vec::new();
+    let mut manifest = Vec::new();
     for r in &change.rows {
         match r {
+            Row::Header(_) | Row::Item(_) => manifest.push(r.clone()),
             Row::Field(f) => {
                 touched = true;
                 let held = out
@@ -726,6 +766,7 @@ pub fn plan_revert(
         name: format!("Reverted \"{}\"", change.name),
         patches: touched.then_some(out),
         files,
+        manifest,
     })
 }
 

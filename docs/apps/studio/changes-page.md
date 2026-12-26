@@ -57,7 +57,8 @@ agents**, which includes the Chat and the Director.
 Pick a change to see its ID, time, author and map reach beside the list.
 **Field**, **Disc**, **Before** and **After** show the tag field and the
 values the journal holds. Text files such as rules and YAML show a line
-diff, and other files show their kind and sizes.
+diff, and other files show their kind and sizes. A package field and a
+manifest item show their values before and after.
 
 **Rename** updates the change's name in its journal.
 **Revert this change** records a new change at the top and opens it.

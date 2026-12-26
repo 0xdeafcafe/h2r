@@ -1,7 +1,7 @@
 # A package's journal: its history of changes
 
-Status: Partly built. The journal is written by every Save of tag edits, by item saves through `put_source` and `put_item_file`, by a move and by a revert, shown on the Changes page's History tab, and read, renamed, moved and reverted over the agent API; the other `package_doc` writers (`package.set`, `package.item.*`, map grounds, mesh patches) write no change.
-Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc.rs` (`journal_file`, `restore_file`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
+Status: built. A Save, an item save, a manifest edit, a map ground, a geometry save, a map fork, a scenery batch, a move and a revert are each a change; "Rules and limits" lists the writes that are not.
+Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/tools/workspace/src/journal/manifest.rs` (`diff_manifest`, `undo_manifest`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc.rs` (`journal_file`, `Wrote`, `restore_file`, `restore_manifest`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
 Switch: none.
 
 A package is a group of changes to release. Each Save into a package
@@ -25,18 +25,20 @@ there, and a revert writes them back through the same Save path.
                           journal::record ─▶ <pkg>/journal.yaml   (c-0001, c-0002, …)
                                              <pkg>/journal.blobs/<sha256>  (file bytes)
  item save (put_source, put_item_file) ─▶ journal::file_row ─▶ record
+ manifest edit, map ground, geometry   ─▶ diff_manifest + file rows ─▶ record
 ```
 
 | Step | What happens | Where |
 |---|---|---|
 | Rows | The patch list before and after a write, compared by patch id: a line of a plain `set` patch that came, changed or went is a `field` row; a `block`, `raw`, `new` or `take` patch, a patch whose `on`, `maps` or `label` changed, and a labelled or off patch that went are one `patch` row holding the patch whole | `journal::diff_patches` |
 | Files | A file an item save writes is a `file` row: its bytes before and after kept under `journal.blobs/` by SHA-256, and the manifest entry the save added or took out | `journal::file_row`, `package_doc::journal_file` |
-| Name | One field: `battle_rifle · speed 2.5 → 4.0`; one tag: `battle_rifle · 3 fields`; several: `3 tags · 7 fields`; a file: `Added rules/slayer.rules`, `Saved …`, `Removed …`; a whole patch: `battle_rifle · turned off`, `battle_rifle · block added` | `journal::name_of` |
+| Manifest | `package.set` and `package.item.*`, the items a sound or music replacement adds, an AI ground, a geometry save, a map fork and a scenery batch compare the manifest before and after: a `[package]` or `[credit]` field is a `header` row, an `[[item]]` an `item` row, and each file the write wrote a `file` row, all in one change. An item under `patches/` that a patch lowers to has no row: the patch's says it | `journal::diff_manifest`, `package_doc::Wrote` |
+| Name | One field: `battle_rifle · speed 2.5 → 4.0`; one tag: `battle_rifle · 3 fields`; several: `3 tags · 7 fields`; a file: `Added rules/slayer.rules`, `Saved …`, `Removed …`; a whole patch: `battle_rifle · turned off`, `battle_rifle · block added`; a manifest edit: `package · credit.release 1 → 2`, `rules/slayer.rules · item changed`; `lockout · geometry edits`, `<map> · AI ground` | `journal::name_of` |
 | Author | `owner` for the window; a socket call is `agent`, a bound agent session `agent:<session>`, the Chat `chat`, the Director `director`. `Api::take` sets it for the call | `package_journal::{by, as_by}` |
 | Id | `c-0001`, one past the largest; never given again in the package | `journal::next_id` |
 | Rename | Any time; Save never asks for a name | `journal::rename` |
 | Move | `App::move_changes` copies a tag's lines to another package, verified by its build receipt, then takes them out of the first. Each journal records its side: `Moved 2 rows from Local scratch` (`moved_from`) and `Moved 2 rows to reach-br` (`moved_to`) | `package_journal.rs` |
-| Revert | Each row's `before` is written back: a field's value (or the line out, when the package did not hold it), a whole patch, a file's bytes with its manifest entry. The new patch list goes through `patches_write_as`, so it lowers and is verified as a Save is, and is recorded as `Reverted "<name>"` with `reverts: <id>`. Reverting the revert is redo | `journal::plan_revert`, `App::change_revert` |
+| Revert | Each row's `before` is written back: a field's value (or the line out, when the package did not hold it), a whole patch, a file's bytes with its manifest entry, a manifest field, an item at its place. The new patch list goes through `patches_write_as`, so it lowers and is verified as a Save is, and is recorded as `Reverted "<name>"` with `reverts: <id>`. Reverting the revert is redo | `journal::plan_revert`, `App::change_revert` |
 
 A change with no rows is not written: a Save that changes nothing leaves
 the journal as it was.
@@ -79,6 +81,15 @@ changes:
     after: 9ac2…
     size_before: 812
     size_after: 840
+  - kind: header
+    field: credit.release           # or a [package] field: name, requires, …
+    before: '1'                     # absent: the manifest did not have it
+    after: '2'
+  - kind: item
+    op: replace                     # add | replace | remove
+    at: 3                           # its place among the items
+    before: {kind: sound, source: sounds/br.wav, maps: all}
+    after: {kind: sound, source: sounds/br.wav, maps: [lockout]}
 ```
 
 | Field | Meaning |
@@ -101,6 +112,7 @@ the machine that made it.
 | `change.read {id, package?}` | one change with its rows |
 | `change.rename {id, name, package?}` | a new name |
 | `change.revert {id, package?}` | the revert, answered as the new change |
+| `change.rows`, `change.move` | a package's rows, and moving some to another package |
 | `tag.save` | gains `change: {package, id, name}` |
 
 `package` defaults to the package new changes join (the edit target, else
@@ -113,16 +125,21 @@ recorded.
 
 - A revert is refused, with the change to revert first, when a later change
   wrote a place it wrote: the same field of the same patch, the same patch,
-  or the same file. A field row and a patch row of the same patch overlap.
+  the same file, the same manifest field or the same item. A field row and
+  a patch row of the same patch overlap, and so do an item row and the
+  file row that added or took out that item.
 - A revert is refused when a place no longer holds what the change left: a
   write outside the journal changed it.
 - A revert is whole or refused; it never reverts some rows.
 - A patch made again by a revert goes back before the first patch with a
   larger id, where it applied before.
-- Writes that are not a Save, an item save, a move or a revert record no
-  change: `package.set`, `package.item.add/set/remove`, map grounds, mesh
-  patches, `ensure_items`. A revert over a place one of them changed is
-  refused as a write outside the journal.
+- An item row is the manifest's entry alone. Taking an item out leaves its
+  file in the folder, and reverting that puts the entry back.
+- A new package and an imported one start with no history. `asset.create`
+  (`app/assets/creation.rs`), and the files a sound or music replacement
+  (`app/sound_replace.rs`, `app/music.rs`) or a move copies in, record no
+  row. A revert over a place such a write changed is refused as a write
+  outside the journal.
 - `journal.blobs/` is never pruned.
 - A journal that does not read or write fails the write's answer (`<pkg> was written, but its journal was not: …`) after the package was written.
 

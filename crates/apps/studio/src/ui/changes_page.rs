@@ -83,7 +83,7 @@ impl MoveOpen {
         let rows: Vec<_> = change.rows.iter().filter(|row| match row {
             Row::Field(f) => f.after.is_some(),
             Row::Patch(p) => p.after.is_some(),
-            Row::File(_) => false,
+            Row::File(_) | Row::Header(_) | Row::Item(_) => false,
         }).map(Row::what).collect();
         if rows.is_empty() {
             return Err(format!("{} adds no saved rows to move", saved.id));

@@ -17,6 +17,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use ::workspace::journal::{self, Note, Row};
 use ::workspace::{
     Loaded, PACKAGES_DIR, Target, added_tag, build_map, builder, changes_map, check_package,
     check_set, forbidden_files, lock_findings, read_lock, scope_of, store_findings,
@@ -646,11 +647,54 @@ fn put_source(
 /// `rel` from `before` to `after`, with the manifest entry `item` the
 /// write added or took out.
 fn journal_file(id: &str, dir: &Path, rel: &str, item: Option<Item>, before: Option<&[u8]>, after: Option<&[u8]>) -> Res<()> {
-    use ::workspace::journal;
     let row = journal::file_row(dir, rel, item, before, after).map_err(Failed)?;
-    super::package_journal::record(id, dir, journal::Note::default(), row.into_iter().collect())
+    super::package_journal::record(id, dir, Note::default(), row.into_iter().collect())
         .map(drop)
         .map_err(Failed)
+}
+
+/// What a package write leaves in its journal: the manifest before and
+/// after, the files it wrote with their bytes before and after, and the
+/// change's name when Studio's own does not say it.
+#[derive(Default)]
+struct Wrote<'a> {
+    manifest: Option<(&'a Manifest, &'a Manifest)>,
+    files: Vec<(&'a str, Option<&'a [u8]>, Option<&'a [u8]>)>,
+    note: Note,
+}
+
+impl<'a> Wrote<'a> {
+    fn manifest(before: &'a Manifest, after: &'a Manifest) -> Self {
+        Self { manifest: Some((before, after)), ..Self::default() }
+    }
+
+    fn named(mut self, name: String) -> Self {
+        self.note.name = Some(name);
+        self
+    }
+
+    /// One change in package `id`'s journal; none when nothing changed.
+    fn record(self, id: &str, dir: &Path, mut rows: Vec<Row>) -> Res<()> {
+        for (rel, before, after) in self.files {
+            rows.extend(journal::file_row(dir, rel, None, before, after).map_err(Failed)?);
+        }
+        if let Some((before, after)) = self.manifest {
+            rows.extend(journal::diff_manifest(before, after).map_err(Failed)?);
+        }
+        super::package_journal::record(id, dir, self.note, rows).map(drop).map_err(Failed)
+    }
+}
+
+/// The manifest of local package `id`.
+pub(super) fn manifest_of(data: &Path, id: &str) -> Res<Manifest> {
+    Ok(known(data).local(id)?.0.package.manifest.clone())
+}
+
+/// A revert's manifest (`App::change_revert`), locked. The journal records
+/// the revert, not this write.
+pub(super) fn restore_manifest(data: &Path, id: &str, manifest: &Manifest) -> Res<()> {
+    let dir = local_dir(data, id)?;
+    commit(data, &dir, manifest).map(drop)
 }
 
 /// The folder of local package `id`.
@@ -826,6 +870,7 @@ pub fn set(data: &Path, id: &str, path: &str, value: &Value) -> Res {
     let (loaded, dir) = k.local(id)?;
     let manifest = edit_header(&loaded.package.manifest, path, value).map_err(Params)?;
     let l = commit(data, &dir, &manifest)?;
+    Wrote::manifest(&loaded.package.manifest, &manifest).record(id, &dir, Vec::new())?;
     let mut v = changed(id, &l);
     v["path"] = json!(path);
     v["value"] = value.clone();
@@ -846,6 +891,12 @@ fn item_index(m: &Manifest, index: usize) -> Res<()> {
 /// inputs?, tag?, maps?}`), at `at` or last. Its files must be in the
 /// package already.
 pub fn item_add(data: &Path, id: &str, item: &Value, at: Option<usize>) -> Res {
+    item_add_as(data, id, item, at, Note::default())
+}
+
+/// [`item_add`] with the journal's `note`: an item moved here from another
+/// package (`App::move_rows`).
+pub(super) fn item_add_as(data: &Path, id: &str, item: &Value, at: Option<usize>, note: Note) -> Res {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let item: Item =
@@ -860,6 +911,7 @@ pub fn item_add(data: &Path, id: &str, item: &Value, at: Option<usize>) -> Res {
     }
     manifest.items.insert(at, item);
     let l = commit(data, &dir, &manifest)?;
+    Wrote { note, ..Wrote::manifest(&loaded.package.manifest, &manifest) }.record(id, &dir, Vec::new())?;
     let mut v = changed(id, &l);
     v["item"] = json!(at);
     v["asset"] = json!(format!("item:{id}:{at}"));
@@ -887,6 +939,7 @@ pub fn item_set(data: &Path, id: &str, index: usize, path: &str, value: &Value) 
     let manifest: Manifest =
         serde_json::from_value(v).map_err(|e| Params(format!("item {index} {path}: {e}")))?;
     let l = commit(data, &dir, &manifest)?;
+    Wrote::manifest(&loaded.package.manifest, &manifest).record(id, &dir, Vec::new())?;
     let mut out = changed(id, &l);
     out["item"] = json!(index);
     out["path"] = json!(path);
@@ -896,12 +949,19 @@ pub fn item_set(data: &Path, id: &str, index: usize, path: &str, value: &Value) 
 /// `package.item.remove`: the item leaves the manifest; its files stay in
 /// the folder.
 pub fn item_remove(data: &Path, id: &str, index: usize) -> Res {
+    item_remove_as(data, id, index, Note::default())
+}
+
+/// [`item_remove`] with the journal's `note`: an item moved to another
+/// package (`App::move_rows`).
+pub(super) fn item_remove_as(data: &Path, id: &str, index: usize, note: Note) -> Res {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     item_index(&loaded.package.manifest, index)?;
     let mut manifest = loaded.package.manifest.clone();
     let gone = manifest.items.remove(index);
     let l = commit(data, &dir, &manifest)?;
+    Wrote { note, ..Wrote::manifest(&loaded.package.manifest, &manifest) }.record(id, &dir, Vec::new())?;
     let mut v = changed(id, &l);
     v["removed"] = serde_json::to_value(&gone).unwrap_or(Value::Null);
     v["index"] = json!(index);
@@ -937,6 +997,7 @@ pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String
     }
     if added {
         commit(data, &dir, &manifest)?;
+        Wrote::manifest(&loaded.package.manifest, &manifest).record(id, &dir, Vec::new())?;
     }
     Ok(added)
 }
@@ -1256,11 +1317,14 @@ pub fn put_map_ground(
     }
     let mut changed = existing.is_none() || renamed || inputs_changed;
     let mut written = Vec::new();
+    let mut files = Vec::new();
     for (rel, text) in [(&toml_file, toml.as_str()), (&ground, yaml)] {
         let path = dir.join(rel);
-        if std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
+        let old = std::fs::read(&path).ok();
+        if old.as_deref() == Some(text.as_bytes()) {
             continue;
         }
+        files.push((rel.as_str(), old, text.as_bytes()));
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
@@ -1277,6 +1341,12 @@ pub fn put_map_ground(
         }
         return Err(e);
     }
+    Wrote {
+        files: files.iter().map(|(rel, old, new)| (*rel, old.as_deref(), Some(*new))).collect(),
+        ..Wrote::manifest(&loaded.package.manifest, &manifest)
+    }
+    .named(format!("{name} \u{b7} AI ground"))
+    .record(id, &dir, Vec::new())?;
     Ok(GroundPut {
         item,
         ground,
@@ -1340,11 +1410,14 @@ pub fn put_map_patch(data: &Path, id: &str, map: &str, base: content_hash::Sha25
     }
     let mut changed = existing.is_none();
     let mut written = Vec::new();
+    let mut files = Vec::new();
     for (rel, bytes) in [(&patch_file, patch), (&base_file, toml.as_bytes())] {
         let path = dir.join(rel);
-        if std::fs::read(&path).is_ok_and(|b| b == bytes) {
+        let old = std::fs::read(&path).ok();
+        if old.as_deref() == Some(bytes) {
             continue;
         }
+        files.push((rel.as_str(), old, bytes));
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
         }
@@ -1360,6 +1433,12 @@ pub fn put_map_patch(data: &Path, id: &str, map: &str, base: content_hash::Sha25
         }
         return Err(e);
     }
+    Wrote {
+        files: files.iter().map(|(rel, old, new)| (*rel, old.as_deref(), Some(*new))).collect(),
+        ..Wrote::manifest(&loaded.package.manifest, &manifest)
+    }
+    .named(format!("{map} \u{b7} geometry edits"))
+    .record(id, &dir, Vec::new())?;
     Ok(PatchPut {
         item,
         patch: patch_file,

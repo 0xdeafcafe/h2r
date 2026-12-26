@@ -121,7 +121,6 @@ picking one up. Finished features are in [features.md](features.md).
 | [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Why, Layers, Values, Mind, Targets and Sim lenses, the ring (I2 to I7, I9) | L | game |
 | [Click to edit](apps/studio/click-to-edit.md) | C1 to C3 | one undo timeline (C4), clicking a live object (C5), a unique copy of a tag chain (C6) | M | |
 | [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | start and item previews, links, motion and flight previews (GO4 to GO11) | L | |
-| [Package journal](tools/workspace/package-journal.md) | Saves, item saves, moves and reverts, the History tab, `change.*` over the API | the writers that record nothing: `package.set`, `package.item.*`, map grounds, mesh patches | S | |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
 | [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener or issues a grant, the Agent panel | M | owner |
 | [Extract](apps/studio/extract.md) | sounds, models, bitmaps, strings, placements | BSP geometry, sound permutation names, an `h2` command | M | |
